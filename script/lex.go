@@ -1,0 +1,1686 @@
+package script
+
+import (
+	"bytes"
+	"fmt"
+	"io/ioutil"
+	"math"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var Obsfucate = false
+
+var ImportPaths = []string{
+	".",
+}
+
+var aliases = map[string]string{}
+
+// The "enhanced" pragma is shorthand for doing a #pragma on each of these
+// identifiers (e.g., "#pragma $int" making "int" an identifier for INTEGER.
+var enhancedIdentifiers = []string{
+	"$alias",
+	"$break",
+	"$case",
+	"$const",
+	"$enum",
+	"$init",
+	"$inline",
+	"$int",
+	"$len",
+	"$map",
+	"$switch",
+}
+
+var identifiers = map[string]int{
+	"$alias":        ALIAS,
+	"$break":        BREAK,
+	"$case":         CASE,
+	"$const":        CONST,
+	"$default":      DEFAULT,
+	"$enum":         ENUM,
+	"$error":        ERROR,
+	"$ifSwitch":     ISWITCH,
+	"$init":         INIT,
+	"$inline":       INLINE,
+	"$int":          INTEGER,
+	"$len":          LEN,
+	"$map":          MAP,
+	"$return":       IRETURN,
+	"$returnSwitch": RSWITCH,
+	"$switch":       SWITCH,
+	"$void":         VOID,
+	"$event":        EVENT_DECL,
+	"$getPrimNames": GETPRIMS,
+
+	"__LINE__": LINE,
+	"__PATH__": PATH,
+	"__DATE__": DATE,
+
+	// Standard LSL identifiers
+	"default":    STATE_DEFAULT,
+	"do":         DO,
+	"else":       ELSE,
+	"event":      EVENT,
+	"float":      FLOAT,
+	"for":        FOR,
+	"if":         IF,
+	"integer":    INTEGER,
+	"jump":       JUMP,
+	"key":        LLKEY,
+	"list":       LIST,
+	"print":      PRINT,
+	"quaternion": QUATERNION,
+	"return":     RETURN,
+	"rotation":   QUATERNION,
+	"state":      STATE,
+	"string":     STRING,
+	"vector":     VECTOR,
+	"while":      WHILE,
+}
+
+var num2ident = map[int]string{
+	integer:    "integer",
+	float:      "float",
+	text:       "text",
+	openp:      "openp",
+	closep:     "closep",
+	plus:       "plus",
+	minus:      "minus",
+	lt:         "lt",
+	gt:         "gt",
+	or:         "or",
+	and:        "and",
+	xor:        "xor",
+	mult:       "mult",
+	divide:     "divide",
+	not:        "not",
+	invert:     "invert",
+	mod:        "mod",
+	eq:         "eq",
+	mask:       "mask",
+	quote:      "quote",
+	backquote:  "backquote",
+	backslash:  "backslash",
+	leftshift:  "leftshift",
+	rightshift: "rightshift",
+	boolor:     "boolor",
+	booland:    "booland",
+	le:         "le",
+	ge:         "ge",
+	neq:        "neq",
+	equal:      "equal",
+	' ':        "space",
+	'\t':       "tab",
+	'\n':       "newline",
+}
+
+var assignment = map[KeyWord]bool{
+	'=':        true,
+	ADD_ASSIGN: true,
+	SUB_ASSIGN: true,
+	MUL_ASSIGN: true,
+	DIV_ASSIGN: true,
+	MOD_ASSIGN: true,
+	OR_ASSIGN:  true,
+	AND_ASSIGN: true,
+}
+
+var (
+	Verbose     = false
+	Debug       = false
+	initialized = false
+	ShowDebug   = false
+)
+
+func init() {
+	for k, v := range identifiers {
+		num2ident[v] = k
+	}
+
+}
+
+func debugf(format string, v ...interface{}) {
+	if ShowDebug {
+		fmt.Printf(format, v...)
+	}
+}
+
+var iconsts = map[string]int{}
+
+const (
+	isStarting = 1 << iota
+	isMiddle   = 1 << iota
+)
+
+var bTypes = [256]int{
+	'_': isStarting | isMiddle,
+	'$': isStarting,
+}
+
+func init() {
+	for i := 'a'; i <= 'z'; i++ {
+		bTypes[i] = isStarting | isMiddle
+	}
+	for i := 'A'; i <= 'Z'; i++ {
+		bTypes[i] = isStarting | isMiddle
+	}
+	for i := '0'; i <= '9'; i++ {
+		bTypes[i] = isMiddle
+	}
+}
+
+const (
+	bad = iota
+	integer
+	float
+	text
+
+	openp     = '('
+	closep    = ')'
+	plus      = '+'
+	minus     = '-'
+	lt        = '<'
+	gt        = '>'
+	or        = '|'
+	and       = '&'
+	xor       = '^'
+	mult      = '*'
+	divide    = '/'
+	not       = '!'
+	invert    = '~'
+	mod       = '%'
+	eq        = '='
+	mask      = '#'
+	quote     = '"'
+	squote    = '\''
+	backquote = '`'
+	backslash = '\\'
+
+	leftshift  = lt + 0x100
+	rightshift = gt + 0x100
+	boolor     = or + 0x100
+	booland    = and + 0x100
+
+	le    = lt + 0x200
+	ge    = gt + 0x200
+	neq   = not + 0x200
+	equal = eq + 0x100
+)
+
+type token struct {
+	kind  int
+	err   string
+	i     int
+	f     float64
+	s     string
+	left  *token
+	right *token
+
+	line  int
+	col   int
+	path  string
+	data  []byte
+	index int
+}
+
+func (t *token) String() string {
+	if t.kind == 0 {
+		return "EOF"
+	}
+	name, ok := num2ident[t.kind]
+	if ok {
+		name = fmt.Sprintf("%q", name)
+	} else if t.kind >= INTEGER && t.kind <= INITIALIZER {
+		name = yyToknames[3+t.kind-INTEGER]
+	} else {
+		name = fmt.Sprintf("%q", t.kind)
+	}
+	var text string
+	if t.s != "" {
+		text = fmt.Sprintf(" %q", t.s)
+	}
+	return fmt.Sprintf("%d:%d: %d: %s%s", t.line, t.col, t.kind, name, text)
+}
+
+type input struct {
+	path    string
+	data    []byte
+	i       int
+	line    int
+	col     int
+	imports int // what to return imports to
+}
+
+func (i input) String() string {
+	return indent(fmt.Sprintf("%s:%d:%d[%d] %s\n", i.path, i.line, i.col, i.i, i.data[i.i:]))
+}
+
+const (
+	ifNone = 0         // Normal mode
+	ifToss = 1 << iota // We are tossing text right now
+	ifElse             // We saw #else for this #if
+)
+
+type yyLex struct {
+	input
+	scope     *Scope // current scope
+	scopeId   int    // used to generate new scope IDs
+	allScopes []*Scope
+	fatal     bool
+	errors    []Error
+	warnings  []Error
+	stack     []input
+	comments  []string
+	defines   map[string][]byte
+	ignoring  []bool
+	mode      int
+	modes     []int // depth of #ifdefs
+	newlines  bool
+	lastToken *token
+	quick     bool
+	script    *Script
+	pragmas   map[string]bool
+	cxref     map[UniqueID][]Location
+	cxorder   []UniqueID
+	readXML   bool     // true if we should read the keywords XML file
+	date      string   // key of when this was compiled.
+	repcnt    int      // number of times to use repeat slice
+	repuse    bool     // true while gathering tokens for a #repeat
+	repeat    []*token // tokens in the last #repeat block
+	repdex    int      // next index in the repeat slice to use
+	replast   *token   // first token following a #endrepeat
+}
+
+type UniqueID struct {
+	Scope string
+	Name  string
+	Param bool
+}
+
+type Location struct {
+	File   string
+	Line   int
+	Column int
+}
+
+type Result struct {
+	Errors        []Error
+	Comments      []string
+	Script        *Script
+	Code          int
+	Fatal         bool
+	CXRef         map[UniqueID][]Location
+	CXRefIDs      []UniqueID
+	PrintCallTree func()
+}
+
+type Error struct {
+	File    string
+	Line    int
+	Column  int
+	Message string
+	Input   []byte
+	Index   int // index into Input where error is recorded
+}
+
+type Define struct {
+	Name  string
+	Value string
+}
+
+func Parse(path string, input []byte, pragmas []string, defines []Define) Result {
+	initialized = false
+	lex := newLexer(path, input)
+	for _, d := range defines {
+		lex.defines[d.Name] = []byte(d.Value)
+	}
+	for _, p := range pragmas {
+		lex.pragma(p)
+	}
+	code := lex.parse()
+	if code == 0 {
+		lex.optimize()
+	}
+	return lex.results(code)
+}
+
+/*
+func (x *yyLex) quickParse(input []byte) Result {
+	initialized = false
+	lex := newLexer("reparsing", input)
+	lex.defines = x.defines
+	lex.quick = true
+	return lex.parse()
+}
+*/
+
+// parseExpr parses input as an expression and either returns it as an Expression
+// or returns errors.  The Node will be a *CompoundExpression.
+func (x *yyLex) parseExpr(input string) (Expression, []Error) {
+	if x.fatal {
+		return nil, nil
+	}
+	lex := newLexer("expr", []byte("f() { ("+input+"); }"))
+	lex.parse()
+	if lex.script == nil || len(lex.errors) > 0 {
+		return nil, lex.errors
+	}
+	var expr Expression
+	lex.script.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		if ce, ok := n.(*CompoundExpression); ok {
+			expr = ce
+		}
+		return expr == nil
+	})
+	return expr, nil
+}
+
+func (x *yyLex) optimize() bool {
+	lex := x
+	if lex.fatal {
+		return false
+	}
+
+	defer func() { lex.script.Failed = lex.fatal }()
+	if lex.pragmas["print-tree-pre"] {
+		lex.script.PrintTree("", 0)
+	}
+	lex.script.Optimize()
+	if lex.fatal {
+		return false
+	}
+	if lex.pragmas["show-refs"] {
+		DisplayCounts(lex.script.CountVars())
+	}
+	if lex.pragmas["print-tree-post"] {
+		lex.script.PrintTree("", 0)
+	}
+	if lex.pragmas["show-elides"] && len(lex.script.Elided) > 0 {
+		fmt.Printf("//\n// Elides:\n")
+		for _, em := range lex.script.Elided {
+			if em.Elided() {
+				fmt.Printf("//   %s\n", em.Message)
+			}
+		}
+	}
+	return lex.fatal
+}
+
+func (x *yyLex) parse() int {
+	return yyParse(x)
+}
+
+func (x *yyLex) results(code int) Result {
+	r := Result{
+		Errors:        x.errors,
+		Comments:      x.comments,
+		Script:        x.script,
+		Code:          code,
+		Fatal:         x.fatal,
+		CXRef:         map[UniqueID][]Location{},
+		PrintCallTree: func() {},
+	}
+	if x.pragmas["print-call-tree"] {
+		r.PrintCallTree = x.script.PrintCallTree
+	}
+	for _, uid := range x.cxorder {
+		ref := x.cxref[uid]
+		switch {
+		case ref[0].File == "":
+		case ref[0].File == "~":
+			if len(ref) == 1 {
+				continue
+			}
+			ref = ref[1:]
+		case ref[0].File[0] == '$':
+			if len(ref) == 1 {
+				continue
+			}
+			ref = ref[1:]
+		}
+		r.CXRefIDs = append(r.CXRefIDs, uid)
+		r.CXRef[uid] = ref
+	}
+	return r
+}
+
+type number struct {
+	integer int
+	float   float64
+	isfloat bool
+}
+
+func newLexer(path string, data []byte) *yyLex {
+	x := &yyLex{
+		input:   input{path: path, data: data, line: 1},
+		defines: map[string][]byte{},
+		pragmas: map[string]bool{},
+		cxref:   map[UniqueID][]Location{},
+		date:    time.Now().Format("2006:01:02-15:04:05"),
+	}
+	x.initScope()
+	yy := yySymType{
+		lex:   x,
+		scope: x.scope,
+		file:  "builtin",
+		line:  0,
+	}
+	False = &IntConstant{yy: yy, Val: 0}
+	True = &IntConstant{yy: yy, Val: 1}
+	One = &IntConstant{yy: yy, Val: 1}
+	Zero = &FloatConstant{yy: yy, Val: 0}
+	OneFloat = &FloatConstant{yy: yy, Val: 1.0}
+	return x
+}
+
+func (x *yyLex) popScope() {
+	if s := x.scope.parent; s != nil {
+		x.scope = s
+	}
+}
+
+func (x *yyLex) newScope() *Scope {
+	x.scope = &Scope{
+		id:          fmt.Sprintf("_%d", x.scopeId),
+		parent:      x.scope,
+		lex:         x,
+		Identifiers: map[string]*Source{},
+	}
+	x.allScopes = append(x.allScopes, x.scope)
+	x.scopeId++
+	return x.scope
+}
+
+func (x *yyLex) addRef(uid UniqueID, loc Location) {
+	// If the uid passed isn't found, check to see if it is a
+	// parameter.  The scope:name is unique, the Param is just
+	// tagging along for the client.
+	var ref []Location
+	if ref = x.cxref[uid]; ref == nil {
+		uid2 := uid
+		uid2.Param = true
+		if ref = x.cxref[uid2]; ref != nil {
+			uid = uid2
+		}
+	}
+
+	if len(ref) == 0 {
+		x.cxorder = append(x.cxorder, uid)
+	}
+	for _, eloc := range ref {
+		if eloc == loc {
+			return
+		}
+	}
+	x.cxref[uid] = append(x.cxref[uid], loc)
+}
+
+func (x *yyLex) pushImport(name string, data []byte) {
+	x.stack = append(x.stack, x.input)
+	x.input = input{
+		path:    name,
+		line:    1,
+		data:    data,
+		imports: x.input.imports,
+	}
+}
+
+func trimInput(data []byte, i int) ([]byte, int) {
+	if i >= len(data) {
+		return nil, 0
+	}
+	if i > len(data) {
+		i = len(data)
+	}
+	front := i - 32
+	back := i + 32
+	if front < 0 {
+		front = 0
+	}
+	if front > len(data) {
+		front = len(data)
+	}
+	if back >= len(data) {
+		back = len(data)
+	}
+	return data[front:back], i - front
+}
+
+// Error is called by the parser on a parse error.
+func (x *yyLex) Error(s string) {
+	e := Error{
+		File:    x.path,
+		Line:    x.line,
+		Column:  x.col,
+		Input:   x.data,
+		Index:   x.i,
+		Message: s,
+	}
+	x.fatal = true
+	x.errors = append(x.errors, e)
+}
+
+func (e Error) String() string {
+	path := "Line "
+	if e.File != "" {
+		path = e.File + ":"
+	}
+	data, i := trimInput(e.Input, e.Index)
+	loc := " at EOF"
+	if len(e.Input) > 0 {
+		loc = indent(fmt.Sprintf("\n----\n%s<ERROR>%s\n----", data[:i], data[i:]))
+	}
+	loc = ""
+	return fmt.Sprintf("%s%d:%d %s%s", path, e.Line, e.Column, e.Message, loc)
+}
+
+func (yy *yySymType) Errorf(format string, v ...interface{}) {
+	if yy == nil {
+		fmt.Printf("FATAL yy:"+format+"\n", v...)
+	}
+	if yy.lex == nil {
+		fmt.Printf("FATAL lex:"+format+"\n", v...)
+	}
+	yy.lex.fatal = true
+	yy.lex.errors = append(yy.lex.errors, Error{
+		File:    yy.file,
+		Line:    yy.line,
+		Column:  yy.column,
+		Message: fmt.Sprintf(format, v...),
+		Input:   yy.data,
+		Index:   yy.index,
+	})
+}
+
+// Lex returns the next token for the parser, or 0 if EOF is hit.
+func (x *yyLex) Lex(yylval *yySymType) (kind int) {
+	if len(x.errors) >= 4 {
+		yylval.lex = x
+		yylval.Errorf("too many errors")
+		return 0
+	}
+	t := x.nextToken()
+	if t == nil {
+		return 0
+	}
+	yylval.lex = x
+	yylval.line = t.line
+	yylval.column = t.col
+	yylval.file = t.path
+	yylval.data = t.data
+	yylval.index = t.index
+	if Debug {
+		yyDebug = 3
+	}
+	yyErrorVerbose = true
+
+	switch t.kind {
+	case bad:
+		yylval.Errorf("%v", t.err)
+		return 0
+	case integer:
+		yylval.ival = int32(t.i)
+		return INTEGER_CONSTANT
+	case float:
+		yylval.fval = t.f
+		return FP_CONSTANT
+	case IDENTIFIER:
+		yylval.sval = t.s
+		return IDENTIFIER
+	case MAGIC:
+		yylval.sval = t.s
+		return MAGIC
+	case STRING_CONSTANT:
+		yylval.sval = t.s
+		return STRING_CONSTANT
+	case FORMATTED_STRING:
+		yylval.sval = t.s
+		return FORMATTED_STRING
+	case leftshift:
+		return SHIFT_LEFT
+	case rightshift:
+		return SHIFT_RIGHT
+	case boolor:
+		return BOOLEAN_OR
+	case booland:
+		return BOOLEAN_AND
+	case le:
+		return LEQ
+	case ge:
+		return GEQ
+	case neq:
+		return NEQ
+	case equal:
+		return EQ
+	case mask:
+		return '#'
+	case ';':
+		return t.kind
+	default:
+		return t.kind
+	}
+}
+
+func (x *yyLex) eatSpace() {
+	defer func() {
+		if r := recover(); r != nil {
+			return
+		}
+	}()
+	for {
+		b := x.peek()
+		if b != ' ' && b != '\t' {
+			return
+		}
+		x.get()
+	}
+}
+
+func findCol(data []byte) int {
+	j := bytes.LastIndexByte(data, '\n')
+	if j < 0 {
+		return len(data)
+	}
+	return len(data) - j
+}
+
+// returns everthing up to s and then moves the pointer past s.
+func (x *yyLex) eatTo(s string) (string, bool) {
+	start := x.i
+	i := bytes.Index(x.data[x.i:], []byte(s))
+	if i < 0 {
+		r := x.data[x.i:]
+		x.col = 0
+		x.line += bytes.Count(x.data[:x.i], []byte{'\n'})
+		x.i = len(x.data)
+		x.col = findCol(x.data)
+		return string(r), false
+	}
+	x.line += bytes.Count(x.data[start:x.i+i], []byte{'\n'})
+	x.i += i
+	r := string(x.data[start:x.i])
+	for _ = range []byte(s) {
+		x.get()
+	}
+	x.col = findCol(x.data)
+	return r, true
+}
+
+func (x *yyLex) peek() int {
+	// Actually call x.get to get the '\r' processing
+	b := x.get()
+	if b != 0 {
+		x.unget()
+	}
+	return b
+}
+
+func (x *yyLex) last() int {
+	if x.i > 1 {
+		return int(x.data[x.i-2])
+	}
+	return 0
+}
+
+func (x *yyLex) get() (r int) {
+	if x.mode&ifToss == 0 {
+		return x._get()
+	}
+	for {
+		b := x._get()
+		switch b {
+		case 0:
+			return 0
+		case '\n':
+			if x._get() == '#' {
+				return '#'
+			}
+		}
+	}
+}
+
+func (x *yyLex) _get() int {
+	for x.i >= len(x.data) {
+		if len(x.stack) == 0 {
+			return 0
+		}
+		x.input = x.stack[len(x.stack)-1]
+		x.stack = x.stack[:len(x.stack)-1]
+		if len(x.stack) == 0 {
+			initialized = true
+		}
+	}
+	b := x.data[x.i]
+
+	// Turn "\r\n" into "\n" and a bare "\r" into "\n"
+	if b == '\r' {
+		b = '\n'
+		if x.i+1 < len(x.data) && x.data[x.i+1] == '\n' {
+			x.i++
+		}
+	}
+	if b == '\n' {
+		x.line++
+		x.col = 0
+	} else {
+		x.col++
+	}
+	x.i++
+	return int(b)
+}
+
+func (x *yyLex) unget() {
+	if x.i == 0 {
+		return
+	}
+	x.i--
+	if x.data[x.i] == '\n' {
+		x.line--
+		x.col = 1
+	}
+	x.col--
+}
+
+func (x *yyLex) nextToken() (t *token) {
+	// Just return tokens from the #repeat block after seeing #endrepeat
+	if x.repuse {
+		// We finished the last repeat.
+		if x.repcnt == 0 {
+			x.repuse = false
+			t = x.replast
+			x.replast = nil
+			return t
+		}
+
+		// We finished the current repeat
+		if x.repdex >= len(x.repeat) {
+			x.repdex = 0
+			x.repcnt--
+			return x.nextToken()
+		}
+
+		x.repdex++
+		return x.repeat[x.repdex-1]
+	}
+
+	// If we finished our repeat then return the token that #endrepeat
+	// ate up.
+	if t = x.replast; t != nil {
+		x.replast = nil
+		return t
+	}
+
+	for {
+		t = x.nextToken1()
+		if x.repcnt == 0 {
+			return t
+		}
+		// x.repuse is set if the token we were given is the first
+		// token following the #endrepeat (it could be nil)
+
+		if x.repuse {
+			// Ignore an empty repeat
+			if len(x.repeat) == 0 {
+				x.repcnt = 0
+				x.repuse = false
+				return t
+			}
+			x.replast = t
+			// Recurse so we start pulling from x.repeat
+			return x.nextToken()
+		}
+		if t == nil {
+			x.Error("#repeat missing #endrepeat")
+			return nil
+		}
+		x.repeat = append(x.repeat, t)
+	}
+}
+
+func (x *yyLex) nextToken1() (t *token) {
+	line, col := 0, 0
+	defer func() {
+		x.lastToken = t
+		if t != nil {
+			t.line = line
+			t.col = col
+			t.path = x.path
+			t.data = x.data
+			t.index = x.i
+			debugf("--Token: %v\n", t)
+		}
+	}()
+	for {
+		line, col = x.line, x.col
+		switch b := x.get(); b {
+		case '\n':
+			// Compress multiple newlines into a single newline
+			// when we are passing newlines back
+			if x.newlines && x.lastToken.kind != '\n' {
+				return &token{kind: b}
+			}
+			continue
+		case ' ', '\t':
+			continue
+		case 0:
+			return nil
+		case divide:
+			switch x.peek() {
+			case divide:
+				x.get()
+				// Look for "//@" at the start of a line.
+				// If // was at the start of the line then the
+				// current column must be 2.
+				if x.col != 2 || x.peek() != '@' {
+					x.eatTo("\n")
+					if x.newlines {
+						// don't eat the newline when
+						// we are returning them
+						x.unget()
+					}
+					continue
+				}
+				x.unget()
+				x.unget()
+				c, _ := x.eatTo("\n")
+				return &token{kind: MAGIC, s: c}
+			case '*':
+				x.get()
+				_, ok := x.eatTo("*/")
+				if !ok {
+					return &token{kind: bad, err: fmt.Sprintf("missing closing */")}
+				}
+				continue
+			case eq:
+				x.get()
+				return &token{kind: DIV_ASSIGN}
+			default:
+				return &token{kind: b}
+			}
+		case ',':
+			// We cheat for lists, looking forward to see if the
+			// next non-whitepaces is a ']' or not.
+			for {
+				x.eatSpace()
+				if x.peek() != '\n' {
+					break
+				}
+				x.get()
+			}
+			if x.peek() == ']' {
+				b = x.get()
+			}
+			return &token{kind: b}
+		case '[', ']', ';', '{', '}', '@', '?':
+			return &token{kind: b}
+		case ':':
+			if x.peek() == '=' {
+				x.get()
+				return &token{kind: VAR_ASSIGN}
+			}
+			return &token{kind: b}
+		case openp, closep, invert:
+			return &token{kind: b}
+		case mask:
+			// Process lines that start with # internally.
+			if p := x.last(); p == 0 || p == '\n' {
+				x.cpp()
+				continue
+			}
+			return &token{kind: b}
+		case xor:
+			switch x.peek() {
+			case eq:
+				x.get()
+				return &token{kind: XOR_ASSIGN}
+			default:
+				return &token{kind: b}
+			}
+		case mult:
+			switch x.peek() {
+			case eq:
+				x.get()
+				return &token{kind: MUL_ASSIGN}
+			default:
+				return &token{kind: b}
+			}
+		case mod:
+			switch x.peek() {
+			case eq:
+				x.get()
+				return &token{kind: MOD_ASSIGN}
+			case backquote:
+				x.get()
+				t := x.getStringLit()
+				t.kind = FORMATTED_STRING
+				return t
+			case quote:
+				x.get()
+				t := x.getString()
+				t.kind = FORMATTED_STRING
+				return t
+			default:
+				return &token{kind: b}
+			}
+		case plus:
+			switch x.peek() {
+			case plus:
+				x.get()
+				return &token{kind: INC_OP}
+			case eq:
+				x.get()
+				return &token{kind: ADD_ASSIGN}
+			default:
+				return &token{kind: b}
+			}
+		case minus:
+			switch x.peek() {
+			case minus:
+				x.get()
+				return &token{kind: DEC_OP}
+			case eq:
+				x.get()
+				return &token{kind: SUB_ASSIGN}
+			default:
+				return &token{kind: b}
+			}
+		case or:
+			switch x.peek() {
+			case b:
+				x.get()
+				return &token{kind: b + 0x100}
+			case eq:
+				x.get()
+				return &token{kind: OR_ASSIGN}
+			}
+			return &token{kind: b}
+		case and:
+			switch x.peek() {
+			case b:
+				x.get()
+				return &token{kind: b + 0x100}
+			case eq:
+				x.get()
+				return &token{kind: AND_ASSIGN}
+			}
+			return &token{kind: b}
+		case lt, gt:
+			switch x.peek() {
+			case b:
+				x.get()
+				return &token{kind: b + 0x100}
+			case eq:
+				x.get()
+				return &token{kind: b + 0x200}
+			}
+			return &token{kind: b}
+		case not:
+			if x.peek() == eq {
+				x.get()
+				return &token{kind: neq}
+			}
+			return &token{kind: b}
+		case eq:
+			if x.peek() == b {
+				x.get()
+				return &token{kind: b + 0x100}
+			}
+			return &token{kind: b}
+		case '0':
+			switch c := x.peek(); c {
+			case 'x', 'X':
+				x.get()
+				return x.getHex()
+			case 'o', 'O':
+				x.get()
+				return x.getOctal()
+			case 'b', 'B':
+				x.get()
+				return x.getBinary()
+			default:
+				x.unget()
+				return x.getNumber()
+			}
+		case '.':
+			if c := x.peek(); c >= '0' && c <= '9' {
+				x.unget()
+				return x.getNumber()
+			}
+			return &token{kind: PERIOD}
+		case '1', '2', '3', '4', '5', '6', '7', '8', '9':
+			x.unget()
+			return x.getNumber()
+		case quote:
+			return x.getString()
+		case squote:
+			return x.getChar()
+		case backquote:
+			return x.getStringLit()
+		default:
+			if (bTypes[b] & isStarting) != 0 {
+				if t := x.getIdentifier(); t != nil {
+					return t
+				}
+				continue
+			}
+			return &token{kind: bad, err: fmt.Sprintf("a syntax error: %d (%q)", b, b)}
+		}
+		panic("cannot reach")
+	}
+}
+
+func (x *yyLex) getHex() *token {
+	var v int
+	for {
+		b := x.get()
+		switch {
+		case b == '_':
+		case b == 0:
+			return &token{kind: integer, i: v}
+		case b >= '0' && b <= '9':
+			v = (v << 4) | int(b-'0')
+		case b >= 'a' && b <= 'f':
+			v = (v << 4) | int(10+b-'a')
+		case b >= 'A' && b <= 'F':
+			v = (v << 4) | int(10+b-'A')
+		default:
+			x.unget()
+			return &token{kind: integer, i: v}
+		}
+	}
+}
+
+func (x *yyLex) getOctal() *token {
+	var v int
+	for {
+		b := x.get()
+		switch {
+		case b == '_':
+		case b == 0:
+			return &token{kind: integer, i: v}
+		case b >= '0' && b <= '7':
+			v = v<<3 + int(b-'0')
+		case b == '8' || b == '9':
+			return &token{kind: bad, err: fmt.Sprintf("invalid octal digit: %c", b)}
+		default:
+			x.unget()
+			return &token{kind: integer, i: v}
+		}
+	}
+}
+
+func (x *yyLex) getBinary() *token {
+	var v int
+	for {
+		b := x.get()
+		switch {
+		case b == '_':
+		case b == 0:
+			return &token{kind: integer, i: v}
+		case b == '0':
+			v <<= 1
+		case b == '1':
+			v = v<<1 + 1
+		case b >= '2' && b <= '9':
+			return &token{kind: bad, err: fmt.Sprintf("invalid binary digit: %c", b)}
+		default:
+			x.unget()
+			return &token{kind: integer, i: v}
+		}
+	}
+}
+
+func (x *yyLex) getNumber() *token {
+	var v int
+	for {
+		b := x.get()
+		switch {
+		case b == '_':
+		case b == 0:
+			return &token{kind: integer, i: v}
+		case b >= '0' && b <= '9':
+			v = v*10 + int(b-'0')
+		case b == '.':
+			return x.getFloat(float64(v))
+		case b == 'e' || b == 'E':
+			x.unget()
+			return x.getFloat(float64(v))
+		default:
+			x.unget()
+			return &token{kind: integer, i: v}
+		}
+	}
+}
+
+func (x *yyLex) getFloat(v float64) *token {
+	m := 0.1
+	for {
+		b := x.get()
+		switch {
+		case b == 0:
+			return &token{kind: float, f: v}
+		case b >= '0' && b <= '9':
+			v += m * float64(b-'0')
+			m = m * 0.1
+		case b == 'e' || b == 'E':
+			sign := 1
+			b := x.peek()
+			switch b {
+			case '-':
+				sign = -1
+				x.get()
+			case '+':
+				x.get()
+			}
+			var pow int
+			for {
+				b := x.get()
+				if b < '0' || b > '9' {
+					if b != 0 {
+						x.unget()
+					}
+					return &token{kind: float, f: v * math.Pow10(pow*sign)}
+				}
+				pow = pow*10 + int(b-'0')
+			}
+
+		default:
+			x.unget()
+			return &token{kind: float, f: v}
+		}
+	}
+}
+
+func (x *yyLex) getChar() *token {
+	var s strings.Builder
+	for {
+		b := x.get()
+		switch {
+		case b == 0:
+			return &token{kind: bad, err: "unterminated character constant"}
+		case b == squote:
+			v := s.String()
+			var i int
+			var r rune
+			for i, r = range v {
+				if i != 0 {
+					return &token{kind: bad, err: "invalid character constant"}
+				}
+			}
+			return &token{kind: integer, i: int(r)}
+		}
+		s.WriteByte(byte(b))
+	}
+}
+
+func (x *yyLex) getString() *token {
+	var s strings.Builder
+	for {
+		b := x.get()
+		switch {
+		case b == 0:
+			return &token{kind: bad, err: "unterminated string"}
+		case b == quote:
+			return &token{kind: STRING_CONSTANT, s: s.String()}
+		case b == backslash:
+			s.WriteByte(byte(b))
+			b = x.get()
+			if b == 0 {
+				return &token{kind: bad, err: "unterminated string"}
+			}
+		}
+		s.WriteByte(byte(b))
+	}
+}
+
+func (x *yyLex) getStringLit() *token {
+	var s strings.Builder
+	for {
+		b := x.get()
+		switch b {
+		case 0:
+			return &token{kind: bad, err: "unterminated string"}
+		case backquote:
+			return &token{kind: STRING_CONSTANT, s: s.String()}
+		case backslash, quote:
+			s.WriteByte(backslash)
+		case '\n':
+			s.WriteByte(backslash)
+			b = 'n'
+		case '\t':
+			s.WriteByte(backslash)
+			b = 't'
+		}
+		s.WriteByte(byte(b))
+	}
+}
+
+func (x *yyLex) getIdentifier() *token {
+	start := x.i - 1
+	for (bTypes[x.get()] & isMiddle) != 0 {
+	}
+	x.i--
+	if x.data[x.i] == '\n' {
+		x.line--
+		x.col = 0
+	}
+	s := string(x.data[start:x.i])
+	if line, ok := x.defines[s]; ok {
+		x.pushImport("#"+s, line)
+		return nil
+	}
+	s = getAlias(s)
+	t := &token{s: s, kind: identifiers[s]}
+	if t.kind == 0 {
+		if s[0] == '$' {
+			return &token{kind: bad, err: "invalid special keyword"}
+		}
+		t.kind = IDENTIFIER
+	}
+	return t
+}
+
+func getAlias(s string) string {
+	if as, ok := aliases[s]; ok {
+		return as
+	}
+	return s
+}
+
+func (x *yyLex) doImport(name string, decode bool) {
+	for _, path := range ImportPaths {
+		path = filepath.Join(path, name)
+		if data, err := ioutil.ReadFile(path); err == nil {
+			if !decode {
+				// This is a #include and not a #import
+				x.pushImport(path, data)
+				return
+			}
+			data, _ = DecodeData(data)
+			needDefine := x.input.imports == 0
+
+			x.input.imports++
+			if needDefine {
+				x.pushImport("import-done", []byte("\n#undef IMPORTED\n"))
+			}
+			x.pushImport(path, data)
+
+			// If nothing above us is imported then #define
+			// IMPORTED before we include this data and then
+			// #undef it when we are done with this data.
+			if needDefine {
+				x.pushImport("import-start", []byte("\n#define IMPORTED 1\n"))
+			}
+			return
+		}
+	}
+	yy := &yySymType{
+		lex:    x,
+		line:   x.line,
+		column: x.col,
+		file:   x.path,
+		data:   x.data,
+		index:  x.i,
+	}
+
+	yy.Errorf("%s: include not found", name)
+}
+
+// cppLine returns the next line of text, honoring \ newline.
+func (x *yyLex) cppLine() []byte {
+	start := x.i
+	for {
+		b := x._get()
+		switch b {
+		case 0, '\n':
+			if b != 0 && x.i != 0 {
+				// backup so the newline is processed again.
+				// needed for adjacent # directives.
+				x.i--
+				x.line--
+			}
+			// Turn \<NL> into <NL>
+			return bytes.Replace(x.data[start:x.i], []byte("\\\n"), []byte{'\n'}, -1)
+		case '\\':
+			x._get()
+		}
+	}
+}
+
+func getWord(line []byte) ([]byte, []byte) {
+	x := bytes.IndexAny(line, " \t\n")
+	if x < 0 {
+		x = len(line)
+	}
+	return line[:x], bytes.TrimSpace(line[x:])
+}
+
+func getQuotedWord(line []byte) (string, []byte) {
+	if len(line) < 2 || line[0] != '"' {
+		return "", line
+	}
+	x := bytes.IndexAny(line[1:], `"`)
+	if x < 0 {
+		return "", line
+		x = len(line)
+	}
+	return string(line[1 : x+1]), bytes.TrimSpace(line[x+2:])
+}
+
+func validIdentifier(name []byte) string {
+	if (bTypes[name[0]] & isStarting) == 0 {
+		return string(name) + " invalid name"
+	}
+	for _, b := range []byte(name[1:]) {
+		if (bTypes[b] & isMiddle) == 0 {
+			return string(name) + " invalid name"
+		}
+	}
+	return ""
+}
+
+func (x *yyLex) pragma(pragma string) {
+	if pragma == "" || pragma == "-" {
+		return
+	}
+	if pragma[0] == '-' {
+		delete(x.pragmas, pragma[1:])
+	} else {
+		x.pragmas[pragma] = true
+	}
+	switch pragma {
+	case "":
+	case "relabel":
+		Obsfucate = true
+	case "obsfucate":
+		Obsfucate = true
+		Space = ""
+		Newline = ""
+		Indent = ""
+	case "show-elides":
+	case "show-source":
+	case "no-elide":
+	case "no-map":
+	case "show-refs":
+	case "print-tree-pre":
+	case "print-tree-post":
+	case "print-call-tree":
+	case "show-debug":
+		ShowDebug = true
+	case "enhanced":
+		for _, pragma := range enhancedIdentifiers {
+			identifiers[pragma[1:]] = identifiers[pragma]
+		}
+	default:
+		if pragma[0] == '$' && identifiers[pragma] != 0 {
+			identifiers[pragma[1:]] = identifiers[pragma]
+			return
+		}
+		x.Error("Unknow pragma: " + pragma)
+	}
+}
+
+func (x *yyLex) cpp() {
+	line := bytes.TrimSpace(x.cppLine())
+	cmd, line := getWord(line)
+	switch string(cmd) {
+	case "pragma":
+		if x.mode&ifToss != 0 {
+			return
+		}
+		for _, pragma := range strings.Fields(string(line)) {
+			x.pragma(pragma)
+		}
+	case "path":
+		name, _ := getQuotedWord(line)
+		if name == "" {
+			x.Error("invalid #path path " + string(line))
+			return
+		}
+		x.path = name
+	case "include":
+		if x.mode&ifToss != 0 {
+			return
+		}
+		name, _ := getQuotedWord(line)
+		if name == "" {
+			x.Error("invalid #include path " + string(line))
+			return
+		}
+		x.doImport(name, false)
+	case "import":
+		if x.mode&ifToss != 0 {
+			return
+		}
+		name, _ := getQuotedWord(line)
+		if name == "" {
+			x.Error("invalid #import path " + string(line))
+			return
+		}
+		x.doImport(name, true)
+	case "preserve":
+		name, line := getWord(line)
+		if len(name) == 0 {
+			x.Error("#preserve requires an identifier")
+			return
+		}
+		if len(line) != 0 {
+			x.Error("#preserve takes only one identifier")
+			return
+		}
+		sname := string(name)
+		renameMap[sname] = sname
+	case "define":
+		if x.mode&ifToss != 0 {
+			return
+		}
+		name, line := getWord(line)
+		if len(name) == 0 {
+			x.Error("#define requires a name")
+			return
+		}
+		if _, ok := identifiers[string(name)]; ok {
+			x.Error("#define " + string(name) + " invalid name")
+			return
+		}
+		if e := validIdentifier(name); e != "" {
+			x.Error("#define " + e)
+			return
+		}
+		for _, b := range []byte(name[1:]) {
+			if (bTypes[b] & isMiddle) == 0 {
+				x.Error("#define " + string(name) + " invalid name")
+				return
+			}
+		}
+		if _, ok := x.defines[string(name)]; ok {
+			x.Error("redefined " + string(name))
+			return
+		}
+		val := make([]byte, len(line)+1)
+		copy(val, line)
+		// val[len(line)] = '\n'
+		val[len(line)] = ' '
+		x.defines[string(name)] = val
+	case "undef":
+		if x.mode&ifToss != 0 {
+			return
+		}
+		name, line := getWord(line)
+		if len(line) > 0 || len(name) == 0 {
+			x.Error("Usage: #undef NAME")
+			return
+		}
+		if e := validIdentifier(name); e != "" {
+			x.Error("#undef " + e)
+			return
+		}
+		delete(x.defines, string(name))
+	case "ifdef", "ifndef":
+		if x.mode&ifToss != 0 {
+			x.modes = append(x.modes, x.mode)
+			return
+		}
+		name, _ := getWord(line)
+		if len(name) == 0 {
+			x.Error("#ifdef requires a name")
+			return
+		}
+		x.modes = append(x.modes, x.mode)
+		if _, ok := x.defines[string(name)]; ok != (string(cmd) == "ifdef") {
+			x.mode = ifToss
+		}
+	case "else":
+		if len(x.modes) == 0 {
+			x.Error("#else with no #ifdef")
+			return
+		}
+		if (x.mode & ifElse) != 0 {
+			x.Error("#else already seen")
+			return
+		}
+		x.mode |= ifElse
+		x.mode ^= ifToss
+		x.mode |= (x.modes[len(x.modes)-1] & ifToss)
+		return
+	case "endif":
+		if len(x.modes) == 0 {
+			x.Error("#endif with no #ifdef")
+			return
+		}
+		x.mode = x.modes[len(x.modes)-1]
+		x.modes = x.modes[:len(x.modes)-1]
+	case "error":
+		if x.mode&ifToss == 0 {
+			x.Error("ERROR: " + string(line))
+		}
+	case "repeat":
+		if x.repcnt > 0 {
+			x.Error("#repeat within a #repeat")
+			return
+		}
+		w, _ := getWord(line)
+		ntimes, err := strconv.Atoi(string(w))
+		if err != nil || ntimes <= 0 {
+			x.Error("#repeat: invalid count: " + string(w))
+			return
+		}
+		x.repdex = 0
+		x.repeat = nil
+		x.repcnt = ntimes
+		x.repuse = false
+
+	case "endrepeat":
+		x.repuse = true
+	default:
+		x.Error("unknown directive: #" + string(cmd))
+	}
+}
+
+func convertInt(s string) int {
+	v, _ := convertIntPart(s)
+	return v
+}
+
+const (
+	maxFloat = 3.402823466e+38
+	minFloat = 1.401298464e-45
+)
+
+func convertFloat(s string) float64 {
+	n, s := convertIntPart(s)
+	v := float64(n)
+	if s == "" {
+		return v
+	}
+	if s[0] == '.' {
+		m := 0.1
+		for i, b := range s[1:] {
+			switch {
+			case b >= '0' && b <= '9':
+				v += m * float64(b-'0')
+				m = m * 0.1
+			case b == 'e' || b == 'E':
+				return v * math.Pow10(convertInt(s[i+1:]))
+			default:
+				return v
+			}
+		}
+	}
+	return v
+}
+
+func convertIntPart(s string) (v int, _ string) {
+	if s == "" {
+		return 0, ""
+	}
+	switch s[0] {
+	case '-':
+		s = s[1:]
+		if s == "" {
+			return 0, ""
+		}
+		defer func() {
+			v = -v
+		}()
+	case '+':
+		s = s[1:]
+	}
+	if s[0] == '0' {
+		switch s[1] {
+		case 'x', 'X':
+			for i, b := range s[2:] {
+				switch {
+				case b == '_':
+				case b >= '0' && b <= '9':
+					v = (v << 4) | int(b-'0')
+				case b >= 'a' && b <= 'f':
+					v = (v << 4) | int(10+b-'a')
+				case b >= 'A' && b <= 'F':
+					v = (v << 4) | int(10+b-'A')
+				default:
+					return v, s[2+i:]
+				}
+			}
+			return v, ""
+		case 'o', 'O':
+			for i, b := range s[2:] {
+				switch {
+				case b == '_':
+				case b >= '0' && b <= '7':
+					v = v<<3 + int(b-'0')
+				default:
+					return v, s[2+i:]
+				}
+			}
+			return v, ""
+		case 'b', 'B':
+			for i, b := range s[2:] {
+				switch {
+				case b == '_':
+				case b == '0':
+					v <<= 1
+				case b == '1':
+					v = v<<1 + 1
+				default:
+					return v, s[2+i:]
+				}
+			}
+			return v, ""
+		}
+	}
+	for i, b := range s {
+		switch {
+		case b == '_':
+		case b >= '0' && b <= '9':
+			v = v*10 + int(b-'0')
+		default:
+			return v, s[i:]
+		}
+	}
+	return v, ""
+}

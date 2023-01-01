@@ -1,0 +1,2118 @@
+package script
+
+// Need to add scoping and variable types
+
+import (
+	"bytes"
+	"fmt"
+	"math"
+	"path/filepath"
+	"strings"
+)
+
+// These are the possible modes to pass to Walk.
+const (
+	LeafNode   = iota // Passed to walkFn on leaf nodes
+	DepthFirst        // Walk current node after children
+	SelfFirst         // Walk current node before children
+	WalkBoth          // Call parent nodes before and after
+)
+
+// Newline can be changed to " " to eliminate newlines in the output.
+var Newline = "\n"
+var Space = " "
+
+// a walkFn is called when walking the tree.  A walkFn is called exactly once
+// for each node except when the walk mode is WalkBoth.  When using the WalkBoth
+// mode, the third argument will be one of :
+//
+//	SelfFirst:  parent node prior to walking children
+//	LeafNode: this node is a leaf node
+//	DepthFirst:  parent node after walking children
+type walkFn func(Node, []Node, int) bool
+
+type Node interface {
+	String() string
+
+	// The following methods are automatically generated
+	// and are found types_generated.go.
+	Walk(int, []Node, walkFn)
+	Replace(old, new Node) bool
+	Clone() Node
+	YY() yySymType
+	YYp() *yySymType
+	Parent() Node
+	SetParent(Node)
+	PrintTree(string, int)
+}
+
+type Skip interface {
+	Skip() bool
+}
+
+type Elider interface {
+	Elide(bool)
+	IsElided() bool
+	GetName() string
+}
+
+type Namer interface {
+	GetName() string
+}
+
+type EmptyWalk interface {
+	EmptyWalk()
+}
+
+type NumericConstant interface {
+	Expression
+	Float() *FloatConstant
+	Int() *IntConstant
+	Binop(KeyWord, Expression) Expression
+}
+
+type Expression interface {
+	Node
+	GetType() KeyWord
+}
+
+type Statement interface {
+	Node
+	amStatement()
+}
+
+type getSource interface {
+	getSource() *Source
+}
+
+type AStatement struct {
+	parent Node
+	yy     yySymType
+	Node   Node
+}
+
+func (s *AStatement) Skip() bool   { return s.Node == nil }
+func (s *AStatement) amStatement() {}
+func (s *AStatement) String() string {
+	if s.Node == nil {
+		return ""
+	}
+	if _, ok := s.Node.(Statement); ok {
+		return s.Node.String()
+	}
+	return fmt.Sprintf("%v;"+Newline, s.Node)
+}
+
+type Binop struct {
+	parent Node
+	yy     yySymType
+	Op     KeyWord
+	Left   Expression
+	Right  Expression
+}
+
+func (b *Binop) Skip() bool { return b.Left == nil && b.Right == nil }
+func (b *Binop) GetType() KeyWord {
+	switch {
+	case b.Left == nil && b.Right == nil:
+		return 0
+	case b.Left == nil:
+		return b.Right.GetType()
+	case b.Right == nil:
+		return b.Left.GetType()
+	case b.Op == '.':
+		return FLOAT
+	default:
+		return allowedOps[[3]KeyWord{b.Op, b.Left.GetType(), b.Right.GetType()}]
+	}
+}
+func (b *Binop) TreeData() string {
+	return fmt.Sprintf(" (%v)", b.Op)
+}
+func (b *Binop) String() string {
+	switch {
+	case b.Left == nil && b.Right == nil:
+		return ""
+	case b.Left == nil:
+		return b.Right.String()
+	case b.Right == nil:
+		return b.Left.String()
+	case b.Op == '.':
+		return fmt.Sprintf("%v%v%v", b.Left, b.Op, b.Right)
+	default:
+		return fmt.Sprintf("%v%s%v%s%v", b.Left, Space, b.Op, Space, b.Right)
+	}
+}
+
+type Block struct {
+	parent     Node
+	yy         yySymType
+	Statements []Statement
+}
+
+func (*Block) amStatement() {}
+func getBlock(n Node) *Block {
+	// getBlock returns the most deeply nested block in a set of nested
+	// blocks.
+	switch t := n.(type) {
+	case *AStatement:
+		return getBlock(t.Node)
+	case *Block:
+		if len(t.Statements) != 1 {
+			return t
+		}
+		if b := getBlock(t.Statements[0]); b != nil {
+			return b
+		}
+		return t
+	default:
+		return nil
+	}
+}
+func (b *Block) String() string {
+	b = getBlock(b)
+	var buf strings.Builder
+	fmt.Fprintf(&buf, "{"+Newline)
+	for _, s := range b.Statements {
+		fmt.Fprintf(&buf, "%v", indent(s))
+	}
+	i, ok := b.parent.(*If)
+	switch {
+	case !ok:
+		fmt.Fprintf(&buf, "}"+Newline)
+	case i.Body == b && i.Else != nil:
+		fmt.Fprintf(&buf, "}"+Space)
+	default:
+		fmt.Fprintf(&buf, "}"+Newline)
+	}
+	return buf.String()
+}
+
+type Break struct {
+	parent Node
+	yy     yySymType
+	Label  string
+}
+
+func (*Break) amStatement() {}
+func (b *Break) String() string {
+	if b.Label == "" {
+		// We probably do not have a lable to assign yet.
+		return fmt.Sprintf("jump NO_LABEL;" + Newline)
+	}
+	return fmt.Sprintf("jump %s;"+Newline, b.Label)
+}
+
+type Call struct {
+	parent     Node
+	yy         yySymType
+	Return     KeyWord // filled in once we know
+	Name       string
+	Parameters []Expression
+	Expr       Expression // only used when expanding an inline expression
+	Source     *Source
+}
+
+func (c *Call) GetType() KeyWord {
+	if c.Expr != nil {
+		return c.Expr.GetType()
+	}
+	if c.Return == 0 {
+		src := c.yy.Lookup(c.Name)
+		if src == nil {
+			return 0
+		}
+		if f, ok := src.Node.(*Function); ok {
+			return f.Return
+		}
+	}
+	return c.Return
+}
+func (c *Call) GetFunction() *Function {
+	src := c.yy.Lookup(c.Name)
+	if src == nil {
+		return nil
+	}
+	f, _ := src.Node.(*Function)
+	return f
+}
+func (c *Call) TreeData() string { return fmt.Sprintf(" (%s)", c.Name) }
+func (c *Call) String() string {
+	if c.Expr != nil {
+		return c.Expr.String()
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s(", c.Name)
+	for i, p := range c.Parameters {
+		if i != 0 {
+			fmt.Fprintf(&b, ","+Space)
+		}
+		fmt.Fprintf(&b, "%v", p)
+	}
+	fmt.Fprintf(&b, ")")
+	return b.String()
+}
+
+type Case struct {
+	parent     Node
+	yy         yySymType
+	Exprs      []Expression
+	Statements *StatementList
+}
+
+func makeSafe(e Expression) Expression {
+	if b, ok := e.(*Binop); ok {
+		return &CompoundExpression{
+			yy:   b.yy,
+			Expr: b,
+		}
+	}
+	return e
+}
+
+func (c *Case) ExpandWith(e Expression) Expression {
+	if e == nil {
+		if len(c.Exprs) == 1 {
+			return c.Exprs[0]
+		}
+		if len(c.Exprs) == 0 {
+			c.yy.Errorf("No expressions!")
+			return nil
+		}
+		e = makeSafe(c.Exprs[0])
+		for _, expr := range c.Exprs[1:] {
+			expr = makeSafe(expr)
+			e = &Binop{
+				yy:    expr.YY(),
+				Op:    BOOLEAN_OR,
+				Right: expr,
+				Left:  e,
+			}
+		}
+		return e
+	}
+	b := makeSafe(&Binop{
+		yy:    c.Exprs[0].YY(),
+		Op:    EQ,
+		Left:  e,
+		Right: makeSafe(c.Exprs[0]),
+	})
+	for _, expr := range c.Exprs[1:] {
+		expr = makeSafe(expr)
+		nb := &Binop{
+			yy: expr.YY(),
+			Op: BOOLEAN_OR,
+			Right: makeSafe(&Binop{
+				yy:    expr.YY(),
+				Op:    EQ,
+				Left:  e,
+				Right: expr,
+			}),
+			Left: b,
+		}
+		b = nb
+	}
+	return b
+}
+func (c *Case) AsBlock(mode int32) *Block {
+	switch mode {
+	case SWITCH, ISWITCH:
+		return &Block{
+			yy:         c.yy,
+			Statements: c.Statements.Statements,
+		}
+	case RSWITCH:
+		return &Block{
+			yy:         c.yy,
+			Statements: append(c.Statements.Statements, &Return{yy: c.yy}),
+		}
+	default:
+		c.yy.Errorf("Unuspported type %v", mode)
+		return &Block{
+			yy:         c.yy,
+			Statements: c.Statements.Statements,
+		}
+	}
+}
+func (c *Case) String() string { return "case statement was found" }
+
+type Comment struct {
+	parent Node
+	yy     yySymType
+	Val    string
+}
+
+func (c *Comment) String() string {
+	if Newline != "\n" {
+		return c.Val + "\n"
+	}
+	return c.Val
+}
+
+type CompoundExpression struct {
+	parent Node
+	yy     yySymType
+	Expr   Expression
+}
+
+func (c *CompoundExpression) Skip() bool       { return c.Expr == nil }
+func (c *CompoundExpression) GetType() KeyWord { return c.Expr.GetType() }
+func (c *CompoundExpression) String() string {
+	if c.Expr == nil {
+		return ""
+	}
+	return fmt.Sprintf("(%v)", c.Expr)
+}
+
+type Const struct {
+	parent   Node
+	yy       yySymType
+	Name     string
+	Value    Expression
+	internal bool
+}
+
+func (c *Const) Internal() bool   { return c.internal }
+func (*Const) amStatement()       {}
+func (c *Const) GetType() KeyWord { return c.Value.GetType() }
+func (c *Const) TreeData() string { return fmt.Sprintf(" (%s = %v)", c.Name, c.Value) }
+func (c *Const) String() string {
+	if !Verbose {
+		return ""
+	}
+	return fmt.Sprintf("/* const %s = %v */"+Newline, c.Name, c.Value)
+}
+
+type Consts struct {
+	parent Node
+	yy     yySymType
+	Consts []*Const
+}
+
+func (*Consts) amStatement()   {}
+func (*Consts) String() string { return "" }
+
+type Do struct {
+	parent Node
+	yy     yySymType
+	Expr   Expression
+	Body   Node
+	Label  string
+}
+
+func (*Do) amStatement() {}
+func (d *Do) String() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "do %vwhile(%v);"+Newline, d.Body, d.Expr)
+	if d.Label != "" {
+		fmt.Fprintf(&b, "@%s;"+Newline, d.Label)
+	}
+	return b.String()
+}
+
+type EmptyStatement struct {
+	parent Node
+	yy     yySymType
+}
+
+func (*EmptyStatement) amStatement()   {}
+func (*EmptyStatement) String() string { return ";" + Newline }
+
+type Enum struct {
+	parent Node
+	yy     yySymType
+	Enums  []*Const
+}
+
+func (e *Enum) amStatement() {}
+func (e *Enum) String() string {
+	if !Verbose {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "/* $enum ("+Newline)
+	for _, c := range e.Enums {
+		fmt.Fprintf(&b, "    %s = %v"+Newline, c.Name, c.Value)
+	}
+	fmt.Fprintf(&b, ") */"+Newline)
+	return b.String()
+}
+
+type Event struct {
+	parent     Node
+	yy         yySymType
+	Name       string
+	Parameters []*Variable
+	Body       Node
+	ElideEmpty bool
+}
+
+func (e *Event) String() string {
+	var b strings.Builder
+	if e.ElideEmpty {
+		b, ok := e.Body.(*Block)
+		if ok && len(b.Statements) == 0 {
+			return ""
+		}
+	}
+
+	fmt.Fprintf(&b, "%s(", e.Name)
+	for i, p := range e.Parameters {
+		if i != 0 {
+			fmt.Fprintf(&b, ","+Space)
+		}
+		fmt.Fprintf(&b, "%v", p)
+	}
+	fmt.Fprintf(&b, ")")
+	fmt.Fprintf(&b, Space+"%v", e.Body)
+	return b.String()
+}
+
+type EventDecl struct {
+	parent     Node
+	yy         yySymType
+	Name       string
+	Parameters []*Variable
+	Source     *Source
+}
+
+func (*EventDecl) EmptyWalk()       {}
+func (*EventDecl) String() string   { return "" }
+func (*EventDecl) GetType() KeyWord { return 0 }
+
+type Events struct {
+	parent Node
+	yy     yySymType
+	Events []*Event
+}
+
+func (e *Events) String() string {
+	return fmt.Sprintf("%v", e.Events)
+}
+
+type ExprList struct {
+	parent Node
+	yy     yySymType
+	Exprs  []Expression
+}
+
+func (*ExprList) GetType() KeyWord { return 0 }
+func (e *ExprList) String() string {
+	var b strings.Builder
+	for i, e := range e.Exprs {
+		if i != 0 {
+			fmt.Fprint(&b, ","+Space)
+		}
+		fmt.Fprint(&b, e)
+	}
+	return b.String()
+}
+
+type MapEntry struct {
+	parent Node
+	yy     yySymType
+	Key    Expression
+	Value  Expression
+}
+
+func (*MapEntry) GetType() KeyWord { return MAP }
+func (e *MapEntry) String() string {
+	return fmt.Sprintf("%v: %v", e.Key, e.Value)
+}
+
+type Map struct {
+	parent Node
+	yy     yySymType
+	Map    []Expression
+}
+
+func (*Map) GetType() KeyWord { return MAP }
+func (m *Map) Binop(op KeyWord, e Expression) Expression {
+	if !isConstant(m) || !isConstant(e) {
+		return nil
+	}
+	switch op {
+	case '+':
+		switch rhs := e.(type) {
+		case *Map:
+			for _, me := range rhs.Map {
+				me := me.(*MapEntry)
+				if i := m.entryIndex(me.Key); i >= 0 {
+					m.Map[i] = me
+				} else {
+					m.Map = append(m.Map, me)
+				}
+			}
+			return m
+		}
+	case '-', SUB_ASSIGN:
+		i := m.entryIndex(e)
+		if i >= 0 {
+			m.Map = append(m.Map[:i], m.Map[i+1:]...)
+			return m
+		}
+	default:
+		return nil
+	}
+	return nil
+}
+func (m *Map) entryIndex(e Expression) int {
+	k, ok := e.(*StringConstant)
+	if !ok {
+		return -1
+	}
+	for i, e := range m.Map {
+		e := e.(*MapEntry)
+		if sv, ok := e.Key.(*StringConstant); ok && sv.Val == k.Val {
+			return i
+		}
+	}
+	return -1
+}
+func (m *Map) toList() *List {
+	l := &List{
+		parent: m.parent,
+		yy:     m.yy,
+	}
+	for _, me := range m.Map {
+		me := me.(*MapEntry)
+		l.Exprs = append(l.Exprs, me.Key, me.Value)
+	}
+	return l
+
+}
+func (m *Map) String() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "[")
+	for i, e := range m.Map {
+		if i != 0 {
+			fmt.Fprint(&b, ","+Space)
+		}
+		fmt.Fprint(&b, e)
+	}
+	fmt.Fprintf(&b, "]")
+	return b.String()
+}
+
+type FloatConstant struct {
+	parent Node
+	yy     yySymType
+	Val    float64
+}
+
+func (f *FloatConstant) Float() *FloatConstant { return f }
+func (f *FloatConstant) Int() *IntConstant {
+	return &IntConstant{parent: f.parent, yy: f.YY(), Val: int32(f.Val)}
+}
+func (*FloatConstant) GetType() KeyWord { return FLOAT }
+func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
+	if !isConstant(e) {
+		return nil
+	}
+	tof := func(x float64) *FloatConstant {
+		return &FloatConstant{yy: f.yy, Val: x}
+	}
+	if f2, ok := e.(NumericConstant); ok {
+		switch op {
+		case EQ:
+			if f.Val == f2.Float().Val {
+				return &IntConstant{yy: f.yy, Val: 1}
+			}
+			return &IntConstant{yy: f.yy}
+		case '+':
+			return tof(f.Val + f2.Float().Val)
+		case '-':
+			return tof(f.Val - f2.Float().Val)
+		case '*':
+			return tof(f.Val * f2.Float().Val)
+		case '/':
+			return tof(f.Val / f2.Float().Val)
+		default:
+			return nil
+		}
+	}
+	// We only allow addition and mulitplication when the special
+	// is on the right side.
+	switch op {
+	case '+':
+	case '*':
+	default:
+		return nil
+	}
+	switch t := e.(type) {
+	case *Vector:
+		return &Vector{
+			yy: t.YY(),
+			X:  t.X.(NumericConstant).Float().Binop(op, f),
+			Y:  t.Y.(NumericConstant).Float().Binop(op, f),
+			Z:  t.Z.(NumericConstant).Float().Binop(op, f),
+		}
+	case *Quaternion:
+		return &Quaternion{
+			yy: t.YY(),
+			X:  t.X.(NumericConstant).Float().Binop(op, f),
+			Y:  t.Y.(NumericConstant).Float().Binop(op, f),
+			Z:  t.Z.(NumericConstant).Float().Binop(op, f),
+			S:  t.S.(NumericConstant).Float().Binop(op, f),
+		}
+	}
+	return nil
+}
+func (f *FloatConstant) TreeData() string { return fmt.Sprintf(" (%s)", f.String()) }
+func (f *FloatConstant) String() string {
+	fa := math.Abs(f.Val)
+	var s string
+	if fa < 1 || fa > 99999999999 {
+		s = fmt.Sprintf("%v", float32(f.Val))
+		if i := strings.IndexAny(s, "eE"); i > 0 {
+			if strings.Contains(s, ".") {
+				return s
+			}
+			return s[:i] + ".0" + s[i:]
+		}
+	} else {
+		s = fmt.Sprintf("%.7f", float32(f.Val))
+	}
+	if !strings.Contains(s, ".") {
+		return s + ".0"
+	}
+	for strings.HasSuffix(s, "0") {
+		if s[len(s)-2] == '.' {
+			break
+		}
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+type For struct {
+	parent Node
+	yy     yySymType
+	Expr1  Expression
+	Expr2  Expression
+	Expr3  Expression
+	Body   Node
+	Label  string
+}
+
+func (*For) amStatement() {}
+func (f *For) String() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "for%s(%v;%s%v;%s%v)%s%v"+Newline, Space, f.Expr1, Space, f.Expr2, Space, f.Expr3, Space, f.Body)
+	if f.Label != "" {
+		fmt.Fprintf(&b, "@%s;"+Newline, f.Label)
+	}
+	return b.String()
+}
+
+type Function struct {
+	parent     Node
+	yy         yySymType
+	Name       string
+	Return     KeyWord
+	Parameters []*Variable
+	Body       *Block
+	Source     *Source
+	Inits      *StatementList
+	Inlined    bool
+	Event      bool
+	Elided     bool
+}
+
+func (f *Function) Elide(v bool)     { f.Elided = v }
+func (f *Function) IsElided() bool   { return f.Elided }
+func (f *Function) GetName() string  { return f.Name }
+func (*Function) amStatement()       {}
+func (f *Function) Skip() bool       { return f.Body == nil }
+func (f *Function) GetType() KeyWord { return f.Return }
+func (f *Function) TreeData() string { return fmt.Sprintf(" (%s)", f.Name) }
+func (f *Function) String() string {
+	if f.Inlined { // || f.Body == nil {
+		return ""
+	}
+	var b strings.Builder
+	if f.Body == nil {
+		fmt.Fprintf(&b, "// ")
+	}
+	if f.Return != 0 {
+		fmt.Fprintf(&b, "%v ", f.Return)
+	}
+	fmt.Fprintf(&b, "%s(", f.Name)
+	for i, p := range f.Parameters {
+		if i != 0 {
+			fmt.Fprintf(&b, ", ")
+		}
+		fmt.Fprintf(&b, "%v", p)
+	}
+	if f.Body != nil {
+		fmt.Fprintf(&b, ")%s%v"+Newline, Space, f.Body)
+	} else {
+		fmt.Fprintf(&b, ");"+Newline)
+	}
+	return b.String()
+}
+func (f *Function) Same(f2 *Function) bool {
+	switch {
+	case f.Body != nil && f2.Body != nil:
+	case f.Event:
+	case f.Inlined:
+	case f.Name != f2.Name:
+	case f.Return != f2.Return:
+	case len(f.Parameters) != len(f2.Parameters):
+	default:
+		for i, p := range f.Parameters {
+			p2 := f2.Parameters[i]
+			if p.Type != p2.Type {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+type GlobalList struct {
+	parent  Node
+	yy      yySymType
+	Globals []Node
+}
+
+func (g *GlobalList) Skip() bool { return g == nil }
+func (g *GlobalList) String() string {
+	var b strings.Builder
+	for _, g := range g.Globals {
+		if g != nil {
+			fmt.Fprintf(&b, "%v", g)
+		}
+	}
+	return b.String()
+}
+
+type Init struct {
+	parent Node
+	yy     yySymType
+	Name   string
+	Block  *Block
+}
+
+func (*Init) amStatement() {}
+func (i *Init) String() string {
+	return ""
+}
+
+type IReturn struct {
+	parent Node
+	yy     yySymType
+}
+
+func (*IReturn) amStatement() {}
+func (r *IReturn) String() string {
+	return "return;" + Newline
+}
+
+type If struct {
+	parent Node
+	yy     yySymType
+	Expr   Expression
+	Body   Node
+	Else   Node
+}
+
+func isIf(n Node) bool {
+	_, ok := n.(*If)
+	return ok
+}
+
+func isBlock(n Node) bool {
+	_, ok := n.(*Block)
+	return ok
+}
+
+func (*If) amStatement() {}
+
+func (i *If) String() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "if%s(%v)", Space, i.Expr)
+	bb, ok := i.Body.(*Block)
+
+	switch {
+	case !ok:
+		fmt.Fprintf(&b, Newline+"%v", indent(i.Body))
+	case len(bb.Statements) != 1 || isIf(bb.Statements[0]):
+		fmt.Fprintf(&b, " %v", i.Body)
+	case isBlock(bb.Statements[0]):
+		fmt.Fprintf(&b, " %v", bb.Statements[0])
+	default:
+		fmt.Fprintf(&b, Newline+"%v", indent(bb.Statements[0]))
+	}
+	if i.Else == nil {
+		return b.String()
+	}
+
+	nl := Newline
+	if nl == "" {
+		nl = " "
+	}
+	bb, ok = i.Else.(*Block)
+	switch {
+	case isIf(i.Else):
+		fmt.Fprintf(&b, "else %v", i.Else)
+	case !ok:
+		fmt.Fprintf(&b, "else%s%v", nl, indent(i.Else))
+	case len(bb.Statements) != 1:
+		fmt.Fprintf(&b, "else %v", i.Else)
+	case isIf(bb.Statements[0]) || isBlock(bb.Statements[0]):
+		fmt.Fprintf(&b, "else %v", bb.Statements[0])
+	default:
+		fmt.Fprintf(&b, "else%s%v", nl, indent(bb.Statements[0]))
+	}
+	return b.String()
+}
+
+type IntConstant struct {
+	parent Node
+	yy     yySymType
+	Val    int32
+}
+
+func (*IntConstant) GetType() KeyWord { return INTEGER }
+func (i *IntConstant) Float() *FloatConstant {
+	return &FloatConstant{parent: i.parent, yy: i.yy, Val: float64(i.Val)}
+}
+func (i *IntConstant) Int() *IntConstant { return i }
+func (i *IntConstant) Binop(op KeyWord, e Expression) Expression {
+	if !isConstant(e) {
+		return nil
+	}
+	switch t := e.(type) {
+	case *FloatConstant, *Vector, *Quaternion:
+		return i.Float().Binop(op, e)
+	case *IntConstant:
+		switch op {
+		case '+':
+			return &IntConstant{yy: i.yy, Val: i.Val + t.Int().Val}
+		case '-':
+			return &IntConstant{yy: i.yy, Val: i.Val - t.Int().Val}
+		case '*':
+			return &IntConstant{yy: i.yy, Val: i.Val * t.Int().Val}
+		case '|':
+			return &IntConstant{yy: i.yy, Val: i.Val | t.Int().Val}
+		case '&':
+			return &IntConstant{yy: i.yy, Val: i.Val & t.Int().Val}
+		case '^':
+			return &IntConstant{yy: i.yy, Val: i.Val ^ t.Int().Val}
+		case '/':
+			return &IntConstant{yy: i.yy, Val: i.Val / t.Int().Val}
+		case '%':
+			return &IntConstant{yy: i.yy, Val: i.Val % t.Int().Val}
+		case SHIFT_LEFT:
+			if t.Int().Val < 0 {
+				i.yy.Errorf("Negaitve shift %d %v %v %v"+Newline, t.Int().Val, i, op, e)
+				return &IntConstant{yy: i.yy}
+			}
+			return &IntConstant{yy: i.yy, Val: i.Val << t.Int().Val}
+		case SHIFT_RIGHT:
+			if t.Int().Val < 0 {
+				i.yy.Errorf("Negaitve shift %d %v %v %v"+Newline, t.Int().Val, i, op, e)
+				return &IntConstant{yy: i.yy}
+			}
+			return &IntConstant{yy: i.yy, Val: i.Val >> t.Int().Val}
+		case BOOLEAN_OR:
+			if i.Val != 0 || t.Int().Val != 0 {
+				return &IntConstant{yy: i.yy, Val: 1}
+			}
+			return &IntConstant{yy: i.yy, Val: 0}
+		case BOOLEAN_AND:
+			if i.Val != 0 && t.Int().Val != 0 {
+				return &IntConstant{yy: i.yy, Val: 1}
+			}
+			return &IntConstant{yy: i.yy, Val: 0}
+		case EQ:
+			if i.Val == t.Int().Val {
+				return &IntConstant{yy: i.yy, Val: 1}
+			}
+			return &IntConstant{yy: i.yy, Val: 0}
+		case NEQ:
+			if i.Val != t.Int().Val {
+				return &IntConstant{yy: i.yy, Val: 1}
+			}
+			return &IntConstant{yy: i.yy, Val: 0}
+		case GEQ:
+			if i.Val >= t.Int().Val {
+				return &IntConstant{yy: i.yy, Val: 1}
+			}
+			return &IntConstant{yy: i.yy, Val: 0}
+		case LEQ:
+			if i.Val <= t.Int().Val {
+				return &IntConstant{yy: i.yy, Val: 1}
+			}
+			return &IntConstant{yy: i.yy, Val: 0}
+		case '>':
+			if i.Val > t.Int().Val {
+				return &IntConstant{yy: i.yy, Val: 1}
+			}
+			return &IntConstant{yy: i.yy, Val: 0}
+		case '<':
+			if i.Val < t.Int().Val {
+				return &IntConstant{yy: i.yy, Val: 1}
+			}
+			return &IntConstant{yy: i.yy, Val: 0}
+		}
+	}
+	return nil
+}
+func (i *IntConstant) TreeData() string { return fmt.Sprintf(" (%s)", i.String()) }
+func (i *IntConstant) String() string {
+	return fmt.Sprintf("%v", uint32(i.Val))
+}
+
+type Jump struct {
+	parent Node
+	yy     yySymType
+	Name   string
+}
+
+func (*Jump) amStatement()       {}
+func (j *Jump) TreeData() string { return fmt.Sprintf(" (%s)", j.Name) }
+func (j *Jump) String() string {
+	return fmt.Sprintf("jump %s;"+Newline, j.Name)
+}
+
+type KeyWord int
+
+func (k KeyWord) Replace(old, new Node) bool          { return false }
+func (k KeyWord) Walk(m int, chain []Node, wf walkFn) {}
+func (k KeyWord) String() string {
+	if k > ' ' && k <= '~' {
+		return fmt.Sprintf("%c", int(k))
+	}
+	switch k {
+	case 0:
+		return "void"
+	case FUNCTION:
+		return "function"
+	case INTEGER:
+		return "integer"
+	case FLOAT:
+		return "float"
+	case STRING:
+		return "string"
+	case LLKEY:
+		return "key"
+	case VECTOR:
+		return "vector"
+	case QUATERNION:
+		return "rotation"
+	case LIST:
+		return "list"
+	case MAP:
+		return "map"
+	case INC_OP:
+		return "++"
+	case DEC_OP:
+		return "--"
+	case ADD_ASSIGN:
+		return "+="
+	case SUB_ASSIGN:
+		return "-="
+	case MUL_ASSIGN:
+		return "*="
+	case DIV_ASSIGN:
+		return "/="
+	case MOD_ASSIGN:
+		return "%="
+	case VAR_ASSIGN:
+		return ":="
+	case EQ:
+		return "=="
+	case NEQ:
+		return "!="
+	case GEQ:
+		return ">="
+	case LEQ:
+		return "<="
+	case BOOLEAN_AND:
+		return "&&"
+	case BOOLEAN_OR:
+		return "||"
+	case SHIFT_LEFT:
+		return "<<"
+	case SHIFT_RIGHT:
+		return ">>"
+	case CONST:
+		return "const"
+	case VOID:
+		return "$void"
+	}
+	return fmt.Sprintf("T%d", k)
+}
+
+// An LStatement is like an AStatement but it is only used for the default
+// case of a switch statement.  The main difference is that it does not
+// need to print a ; after the value.
+type LStatement struct {
+	parent Node
+	yy     yySymType
+	Node   Node
+}
+
+func (s *LStatement) amStatement() {}
+func (s *LStatement) String() string {
+	if _, ok := s.Node.(Statement); ok {
+		return s.Node.String()
+	}
+	return fmt.Sprintf("%v", s.Node)
+}
+
+type LValue struct {
+	parent Node
+	yy     yySymType
+	Type   KeyWord
+	Name   string
+	Source *Source
+	Expr   Expression // filled in by inline expansion
+}
+
+func (l *LValue) GetType() KeyWord { return l.Type }
+func (l *LValue) TreeData() string { return fmt.Sprintf(" (%s)", l.Name) }
+func (l *LValue) String() string {
+	if l.Expr != nil {
+		return l.Expr.String()
+	}
+	return fmt.Sprintf("%s", l.Name)
+}
+func (n *LValue) isField() bool {
+	switch n.Name {
+	case "x", "y", "z", "s":
+	default:
+		return false
+	}
+	if op, ok := n.Parent().(*Binop); ok {
+		if op.Op == '.' && n == op.Right {
+			n.Type = FLOAT
+			return true
+		}
+	}
+	return false
+}
+
+type Label struct {
+	parent Node
+	yy     yySymType
+	Name   string
+	Source *Source
+}
+
+func (*Label) amStatement()       {}
+func (*Label) GetType() KeyWord   { return 0 }
+func (l *Label) TreeData() string { return fmt.Sprintf(" (%s)", l.Name) }
+func (l *Label) String() string {
+	return fmt.Sprintf("@ %s;"+Newline, l.Name)
+}
+
+type List struct {
+	parent Node
+	yy     yySymType
+	Exprs  []Expression
+}
+
+func (*List) GetType() KeyWord { return LIST }
+func (l *List) Binop(op KeyWord, e Expression) Expression {
+	if !isConstant(e) {
+		return nil
+	}
+	switch t := e.(type) {
+	case *List:
+		return &List{
+			yy:    l.yy,
+			Exprs: append(append([]Expression{}, l.Exprs...), t.Exprs...),
+		}
+	default:
+		return &List{
+			yy:    l.yy,
+			Exprs: append(append([]Expression{}, l.Exprs...), t),
+		}
+	}
+	return nil
+}
+func (l *List) String() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "[")
+	for i, e := range l.Exprs {
+		if i != 0 {
+			fmt.Fprintf(&b, ","+Space)
+		}
+		fmt.Fprintf(&b, "%v", e)
+	}
+	fmt.Fprintf(&b, "]")
+	return b.String()
+}
+
+type NoStatement struct {
+	parent Node
+	yy     yySymType
+}
+
+func (*NoStatement) EmptyWalk()     {}
+func (*NoStatement) amStatement()   {}
+func (*NoStatement) String() string { return "" }
+
+type Postfix struct {
+	parent Node
+	yy     yySymType
+	Op     KeyWord
+	Left   Expression
+}
+
+func (p *Postfix) GetType() KeyWord { return p.Left.GetType() }
+func (p *Postfix) String() string {
+	return fmt.Sprintf("%v%v", p.Left, p.Op)
+}
+
+type Prefix struct {
+	parent Node
+	yy     yySymType
+	Op     KeyWord
+	Right  Expression
+}
+
+func (p *Prefix) GetType() KeyWord { return p.Right.GetType() }
+func (p *Prefix) String() string {
+	return fmt.Sprintf("%v%v", p.Op, p.Right)
+}
+
+type Quaternion struct {
+	parent     Node
+	yy         yySymType
+	X, Y, Z, S Expression
+}
+
+func (*Quaternion) GetType() KeyWord { return QUATERNION }
+func (q *Quaternion) Binop(op KeyWord, e Expression) Expression {
+	if !isConstant(e) {
+		return nil
+	}
+	switch t := e.(type) {
+	case *IntConstant, *FloatConstant:
+		return &Quaternion{
+			yy: q.yy,
+			X:  q.X.(NumericConstant).Float().Binop(op, t),
+			Y:  q.Y.(NumericConstant).Float().Binop(op, t),
+			Z:  q.Z.(NumericConstant).Float().Binop(op, t),
+			S:  q.S.(NumericConstant).Float().Binop(op, t),
+		}
+	case *Quaternion:
+		switch op {
+		case EQ:
+			r := &IntConstant{yy: t.YY(), Val: 1}
+			v := constEval(&Binop{
+				Op:    EQ,
+				Left:  t.X,
+				Right: q.X,
+			})
+			if ic, ok := v.(*IntConstant); !ok || ic.Val != 1 {
+				r.Val = 0
+			}
+			v = constEval(&Binop{
+				Op:    EQ,
+				Left:  t.Y,
+				Right: q.Y,
+			})
+			if ic, ok := v.(*IntConstant); !ok || ic.Val != 1 {
+				r.Val = 0
+			}
+			v = constEval(&Binop{
+				Op:    EQ,
+				Left:  t.Z,
+				Right: q.Z,
+			})
+			if ic, ok := v.(*IntConstant); !ok || ic.Val != 1 {
+				r.Val = 0
+			}
+			v = constEval(&Binop{
+				Op:    EQ,
+				Left:  t.S,
+				Right: q.S,
+			})
+			if ic, ok := v.(*IntConstant); !ok || ic.Val != 1 {
+				r.Val = 0
+			}
+			return r
+		case '+', '-':
+			return &Quaternion{
+				yy: q.yy,
+				X:  q.X.(NumericConstant).Float().Binop(op, t.X),
+				Y:  q.Y.(NumericConstant).Float().Binop(op, t.Y),
+				Z:  q.Z.(NumericConstant).Float().Binop(op, t.Z),
+				S:  q.S.(NumericConstant).Float().Binop(op, t.S),
+			}
+		}
+	}
+	return nil
+}
+func (q *Quaternion) String() string {
+	return fmt.Sprintf("<%v,%s%v,%s%v,%s%v>", q.X, Space, q.Y, Space, q.Z, Space, q.S)
+}
+
+type Return struct {
+	parent Node
+	yy     yySymType
+	Expr   Expression
+}
+
+func (*Return) amStatement() {}
+func (r *Return) String() string {
+	if r.Expr == nil {
+		return "return;" + Newline
+	}
+	return fmt.Sprintf("return %v;"+Newline, r.Expr)
+}
+
+// IReturn is $return which is only valid in inlines functions that have no
+// return value.  These are used to cause the inlined function to return from
+// the callint state/function.
+type Script struct {
+	parent       Node
+	yy           yySymType
+	Globals      *GlobalList
+	GlobalElided []Node
+	States       *States
+	Failed       bool
+	Elided       []ElidedNode
+	Inits        map[string][]*Init
+	changed      bool
+	lexer        *yyLex
+}
+
+type ElidedNode struct {
+	parent  Node
+	yy      yySymType
+	Node    Node
+	Message string
+}
+
+func (e ElidedNode) Elided() bool {
+	el, ok := e.Node.(Elider)
+	return !ok || el.IsElided()
+}
+func (e ElidedNode) String() string { return "" }
+
+func (s *Script) Skip() bool { return s == nil }
+
+// HasStates returns true if s has states.
+// An lsl script must have states in order to compile.
+func (s *Script) HasStates() bool {
+	return s.States != nil
+}
+func (s *Script) String() string { return string(s.Bytes()) }
+func (s *Script) Bytes() []byte {
+	if s == nil {
+		return nil
+	}
+	var b bytes.Buffer
+	showSource := s.lexer.pragmas["show-source"]
+	if s.Globals != nil {
+		for _, g := range s.Globals.Globals {
+			if el, ok := g.(Elider); ok && el.IsElided() {
+				continue
+			}
+			if showSource {
+				fmt.Fprintf(&b, "// %s:%d"+Newline, g.YY().file, g.YY().line)
+			}
+			if s := fmt.Sprintf("%v", g); s != "" {
+				fmt.Fprintf(&b, "%v"+Newline, s)
+			}
+		}
+	}
+	if s.States != nil {
+		for _, s := range s.States.States {
+			if showSource {
+				fmt.Fprintf(&b, "// %s:%d"+Newline, s.YY().file, s.YY().line)
+			}
+			fmt.Fprintf(&b, "%v"+Newline, s)
+		}
+	}
+	if Newline != "\n" {
+		fmt.Fprintln(&b)
+	}
+	return b.Bytes()
+}
+
+type Slice struct {
+	parent Node
+	yy     yySymType
+	Type   KeyWord
+	RType  KeyWord
+	LHS    Expression
+	Start  Expression
+	Stop   Expression
+	Value  Expression
+	Source *Source
+}
+
+func (s *Slice) GetType() KeyWord {
+	return s.Type
+}
+
+func (s *Slice) debugf(format string, v ...interface{}) {
+	if filepath.Base(s.yy.file) == "test-pass-slice12" {
+		fmt.Printf(format, v...)
+	}
+}
+
+func (s *Slice) Expand() Expression {
+	if s.Type == 0 {
+		s.Type = s.LHS.GetType()
+	}
+
+	parent := s.parent
+	var me Node = s
+	if s.Value != nil {
+		s.RType = s.Value.GetType()
+	}
+	s.RType = 0
+Loop:
+	for s.RType == 0 && parent != nil {
+		switch t := parent.(type) {
+		case *AStatement:
+		case *Block:
+			if s.Type != MAP {
+				s.RType = s.Type
+				// s.yy.Errorf("could not find type of slice")
+				break Loop
+			}
+		case *If:
+			if me == t.Expr {
+				s.RType = INTEGER
+			}
+		case *Call:
+			f := t.GetFunction()
+			if f == nil {
+				break
+			}
+			for i, p := range t.Parameters {
+				if p == me {
+					s.RType = f.Parameters[i].GetType()
+				}
+			}
+		case *Vector, *Quaternion:
+			s.RType = FLOAT
+		case *Binop:
+			switch me {
+			case t.Left:
+				s.RType = t.Right.GetType()
+			case t.Right:
+				s.RType = t.Left.GetType()
+			default:
+				s.yy.Errorf("I am neither right nor left!" + Newline)
+			}
+		case *Slice:
+			if me == t.Start || me == t.Stop {
+				if s.Type == MAP {
+					s.RType = STRING
+				} else {
+					s.RType = INTEGER
+				}
+			}
+		case Expression:
+			s.RType = t.GetType()
+		}
+		// A Slice can never expand to a map
+		if s.RType == MAP {
+			s.RType = 0
+		}
+		me = parent
+		parent = parent.Parent()
+	}
+	if s.Type == MAP {
+		if s.Start != s.Stop {
+			s.Start.YYp().Errorf("maps cannot index ranges")
+			return nil
+		}
+		if s.Start.GetType() != STRING {
+			s.Start.YYp().Errorf("maps keys are strings")
+			return nil
+		}
+		if s.Value == nil {
+			if s.RType == LIST {
+				//BUG: this comes from a statement like:
+				//
+				//	string s;
+				//	map m;
+				//	s += m["key"]
+				s.Start.YYp().Errorf("map reference resolved to a list")
+				return nil
+			}
+			name := "__mapFind_" + s.RType.String()
+
+			if false {
+				// The only time our return type is a MAP is when we are
+				// acting as a boolean.
+				if s.RType == MAP {
+					name = "__mapExists"
+					s.RType = INTEGER
+				}
+			}
+			return &Call{
+				parent:     s.parent,
+				yy:         s.yy,
+				Return:     s.RType,
+				Name:       name,
+				Parameters: []Expression{s.LHS, s.Start},
+			}
+		}
+		// We are assigning into a map
+		b := &Binop{
+			parent: s.parent,
+			yy:     s.yy,
+			Left:   s.LHS,
+			Op:     '=',
+			Right: &Call{
+				parent: s.parent,
+				yy:     s.yy,
+				Return: LIST,
+				Name:   "__mapAdd",
+				Parameters: []Expression{s.LHS, &List{
+					parent: s.parent,
+					yy:     s.yy,
+					Exprs: []Expression{
+						s.Start, s.Value,
+					},
+				}},
+			},
+		}
+		return b
+	} else {
+		if t := s.Start.GetType(); t != INTEGER {
+			s.Start.YYp().Errorf("indicies must be integers, not %v (%v)", t, s)
+			return nil
+		}
+		if t := s.Stop.GetType(); t != INTEGER {
+			s.Stop.YYp().Errorf("indicies must be integers, not %v (%v)", t, s)
+			return nil
+		}
+	}
+
+	var left, right KeyWord
+
+	left = s.GetType()
+	switch left {
+	case LIST:
+	case STRING:
+	default:
+		s.yy.Errorf("cannot slice type %v", left)
+		return nil
+	}
+	if s.Value != nil {
+		right = s.Value.GetType()
+		switch {
+		case left == LIST && right == 0:
+			s.yy.Errorf("invalid member assignment: %v", s.RType)
+			return nil
+		case (left == STRING || left == STRING_CONSTANT) && right != STRING:
+			s.yy.Errorf("invalid string assignment: %v", s.RType)
+			return nil
+		}
+	}
+
+	switch {
+	case left == LIST && right == LIST:
+		// s.name[...] = []value
+		return &Binop{
+			yy:   s.yy,
+			Op:   '=',
+			Left: s.LHS,
+			Right: &Call{
+				yy:     s.yy,
+				Return: LIST,
+				Name:   "llListReplaceList",
+				Parameters: []Expression{
+					s.LHS,
+					s.Value,
+					s.Start,
+					s.Stop,
+				},
+			},
+		}
+	case left == LIST && right != 0:
+		// s.name[...] = value
+		return &Binop{
+			yy:   s.yy,
+			Op:   '=',
+			Left: s.LHS,
+			Right: &Call{
+				yy:     s.yy,
+				Return: LIST,
+				Name:   "llListReplaceList",
+				Parameters: []Expression{
+					s.LHS,
+					&List{
+						yy:    s.yy,
+						Exprs: []Expression{s.Value},
+					},
+					s.Start,
+					s.Stop,
+				},
+			},
+		}
+	case left == LIST:
+		var name string
+		var ret KeyWord
+		switch s.RType {
+		case LIST:
+			name = "llList2List"
+			ret = LIST
+		case STRING:
+			name = "llList2String"
+			ret = STRING
+		case INTEGER:
+			name = "llList2Integer"
+			ret = INTEGER
+		case FLOAT:
+			name = "llList2Float"
+			ret = FLOAT
+		case QUATERNION:
+			name = "llList2Rot"
+			ret = QUATERNION
+		case VECTOR:
+			name = "llList2Vector"
+			ret = VECTOR
+		case LLKEY:
+			name = "llList2Key"
+			ret = LLKEY
+		default:
+			s.yy.Errorf("invalid member assignment: %v", s.RType)
+		}
+		c := &Call{
+			yy:     s.yy,
+			Return: ret,
+			Name:   name,
+			Parameters: []Expression{
+				s.LHS,
+				s.Start,
+			},
+		}
+		if s.RType == LIST {
+			c.Parameters = append(c.Parameters, s.Stop)
+		} else if s.Stop != s.Start {
+			s.Stop.YYp().Errorf("only a single index value allowed %v[%v:%v]", s.LHS, s.Stop, s.Start)
+		}
+		return c
+	case left == STRING && right != 0:
+		if v, ok := s.Value.(*StringConstant); ok && v.Val == "" {
+			// This is a straight delete.
+			return &Binop{
+				yy:   s.yy,
+				Op:   '=',
+				Left: s.LHS,
+				Right: &Call{
+					yy:     s.yy,
+					Return: STRING,
+					Name:   "llDeleteSubString",
+					Parameters: []Expression{
+						s.LHS,
+						s.Start,
+						s.Stop,
+					},
+				},
+			}
+		}
+		// We use start:-1 to indicate an insert at position start.
+		// This is a little confusing, but I am not sure what
+		// else to do since s[1:1] is the same as s[1]
+		if v, ok := s.Stop.(*IntConstant); ok && v.Val == -1 {
+			return &Binop{
+				yy:   s.yy,
+				Op:   '=',
+				Left: s.LHS,
+				Right: &Call{
+					yy:     s.yy,
+					Return: STRING,
+					Name:   "llInsertString",
+					Parameters: []Expression{
+						s.LHS,
+						s.Start,
+						s.Value,
+					},
+				},
+			}
+		}
+		// Now we are replacing part of a string, so we want:
+		//
+		// s = llInsertString(llDeleteSubString(s, b, e), b, value)
+		return &Binop{
+			yy:   s.yy,
+			Op:   '=',
+			Left: s.LHS,
+			Right: &Call{
+				yy:     s.yy,
+				Return: STRING,
+				Name:   "llInsertString",
+				Parameters: []Expression{
+					&Call{
+						yy:     s.yy,
+						Return: STRING,
+						Name:   "llDeleteSubString",
+						Parameters: []Expression{
+							s.LHS,
+							s.Start,
+							s.Stop,
+						},
+					},
+					s.Start,
+					s.Value,
+				},
+			},
+		}
+	case left == STRING:
+		// the string s.name[...]
+		return &Call{
+			yy:     s.yy,
+			Return: STRING,
+			Name:   "llGetSubString",
+			Parameters: []Expression{
+				s.LHS,
+				s.Start,
+				s.Stop,
+			},
+		}
+	default:
+		s.yy.Errorf("unexpected slice combination of %v and %v", left, right)
+		return nil
+	}
+}
+func (s *Slice) String() string {
+	if s.Start == s.Stop {
+		return fmt.Sprintf("/* %v[%v] */", s.LHS, s.Start)
+	}
+	return fmt.Sprintf("/* %v[%v:%v] */", s.LHS, s.Start, s.Stop)
+}
+
+type State struct {
+	parent Node
+	yy     yySymType
+	Name   string
+	Events *Events
+}
+
+func (*State) GetType() KeyWord   { return 0 }
+func (s *State) TreeData() string { return fmt.Sprintf(" (%s)", s.Name) }
+func (s *State) String() string {
+	var b strings.Builder
+	if s.Name == "default" {
+		fmt.Fprintf(&b, "default%s{"+Newline, Space)
+	} else {
+		fmt.Fprintf(&b, "state %v%s{"+Newline, s.Name, Space)
+	}
+	for _, e := range s.Events.Events {
+		fmt.Fprintf(&b, "%v", indent(e))
+	}
+	fmt.Fprintf(&b, "}"+Newline)
+	return b.String()
+}
+
+type StatementList struct {
+	parent     Node
+	yy         yySymType
+	Statements []Statement
+}
+
+func (s *StatementList) String() string {
+	var b strings.Builder
+	for _, s := range s.Statements {
+		fmt.Fprintf(&b, "%v", s)
+	}
+	return b.String()
+}
+
+type States struct {
+	parent Node
+	yy     yySymType
+	States []*State
+}
+
+func (s *States) Skip() bool { return s == nil }
+func (s *States) String() string {
+	var parts []string
+	for _, w := range s.States {
+		parts = append(parts, fmt.Sprintf("%v", w))
+	}
+	return strings.Join(parts, ""+Newline)
+}
+
+// KeyWord does not have its Walk or Replace methods automatically created.
+type StringConstant struct {
+	parent Node
+	yy     yySymType
+	Val    string
+}
+
+func (*StringConstant) GetType() KeyWord { return STRING }
+func (s *StringConstant) Binop(op KeyWord, e Expression) Expression {
+	es, ok := e.(*StringConstant)
+	if !ok {
+		// turn "a" + ("b" + expr) into "ab" + expr
+		if op != '+' {
+			return nil
+		}
+		bo, ok := e.(*Binop)
+		if !ok || bo.Op != '+' {
+			return nil
+		}
+		ce := constEval(bo.Left)
+		if ce == nil {
+			return nil
+		}
+		es, ok := ce.(*StringConstant)
+		if !ok {
+			return nil
+		}
+		es.Val = s.Val + es.Val
+		bo.Left = es
+		return bo
+	}
+	switch op {
+	case '+':
+		return &StringConstant{yy: s.yy, Val: s.Val + es.Val}
+	case EQ:
+		v := int32(0)
+		if s.Val == es.Val {
+			v = 1
+		}
+		return &IntConstant{yy: s.yy, Val: v}
+	}
+	return nil
+}
+
+func (s *StringConstant) TreeData() string {
+	return fmt.Sprintf(" (%v)", s.String())
+}
+
+func (s *StringConstant) String() string {
+	r := strings.ReplaceAll(`"`+s.Val+`"`, "\n", `\n`)
+	return strings.ReplaceAll(r, "\t", `\t`)
+}
+
+// KeyWord does not have its Walk or Replace methods automatically created.
+type FormattedString struct {
+	parent Node
+	yy     yySymType
+	Val    string
+}
+
+func (*FormattedString) GetType() KeyWord { return FORMATTED_STRING }
+
+func (f *FormattedString) TreeData() string {
+	return fmt.Sprintf(" (%v)", f.String())
+}
+
+func (f *FormattedString) String() string {
+	r := strings.ReplaceAll(`"`+f.Val+`"`, "\n", `\n`)
+	return strings.ReplaceAll(r, "\t", `\t`)
+}
+
+type StringLiteral struct {
+	parent Node
+	yy     yySymType
+	Val    string
+}
+
+func (*StringLiteral) GetType() KeyWord { return STRING }
+func (s *StringLiteral) String() string { return s.Val }
+
+type Switch struct {
+	parent  Node
+	yy      yySymType
+	Cases   []*Case
+	Default *Case
+	Expr    Expression
+	Label   string
+	Mode    int32
+}
+
+func (s *Switch) amStatement() {}
+func (s *Switch) Expand() Statement {
+	if len(s.Cases) == 0 && s.Default == nil {
+		return nil
+	}
+	if s.Mode == ISWITCH && s.Default != nil {
+		s.Default.yy.Errorf("default statement in ifSwitch")
+	}
+	if len(s.Cases) == 0 {
+		return s.Default.AsBlock(s.Mode)
+	}
+	var expr Expression
+	var vd *VariableDecl
+
+	b := &Block{
+		yy: s.yy,
+	}
+
+	for {
+		ce, ok := s.Expr.(*CompoundExpression)
+		if !ok || hasSideEffect(s.Expr) {
+			break
+		}
+		s.Expr = ce.Expr
+	}
+
+	switch t := s.Expr.(type) {
+	case nil:
+		expr = nil
+	case *LValue:
+		expr = t
+	case *IntConstant, *FloatConstant:
+		expr = t
+	default:
+		vd = &VariableDecl{
+			yy:    s.Expr.YY(),
+			Type:  s.Expr.GetType(),
+			Name:  "__sw__",
+			Value: s.Expr,
+		}
+		if vd.yy.lex == nil {
+			panic("nil lex")
+		}
+		src := b.yy.scope.Add(&vd.yy, vd.Type, vd.Name, vd)
+		expr = &LValue{
+			yy:     vd.yy,
+			Type:   vd.Type,
+			Name:   vd.Name,
+			Source: src,
+		}
+		b.Statements = append(b.Statements, &AStatement{
+			yy:   vd.yy,
+			Node: vd,
+		})
+
+	}
+
+	switch s.Mode {
+	case ISWITCH:
+		for _, c := range s.Cases {
+			b.Statements = append(b.Statements, &If{
+				yy:   c.yy,
+				Expr: c.ExpandWith(expr),
+				Body: c.AsBlock(s.Mode),
+			})
+		}
+	case RSWITCH:
+		for _, c := range s.Cases {
+			b.Statements = append(b.Statements, &If{
+				yy:   c.yy,
+				Expr: c.ExpandWith(expr),
+				Body: c.AsBlock(s.Mode),
+			})
+		}
+		if s.Default != nil {
+			b.Statements = append(b.Statements, s.Default.AsBlock(s.Mode))
+		}
+	default:
+		var fif, lif *If
+		for _, c := range s.Cases {
+			nif := &If{
+				yy:   c.yy,
+				Expr: c.ExpandWith(expr),
+				Body: c.AsBlock(s.Mode),
+			}
+			if fif == nil {
+				fif = nif
+				lif = nif
+			} else {
+				lif.Else = &Block{
+					yy:         c.yy,
+					Statements: []Statement{nif},
+				}
+				lif = nif
+			}
+		}
+		if s.Default != nil {
+			lif.Else = s.Default.AsBlock(s.Mode)
+		}
+		b.Statements = append(b.Statements, fif)
+	}
+	b.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		if br, ok := n.(*Break); ok {
+			s.Label = nextLabel()
+			n.Parent().Replace(n, &Jump{
+				parent: br.parent,
+				yy:     s.yy,
+				Name:   s.Label,
+			})
+		}
+		return true
+	})
+	if s.Label != "" {
+		label := &Label{
+			yy:   s.yy,
+			Name: s.Label,
+		}
+		src := s.yy.scope.Add(&s.yy, 0, s.Label, label)
+		label.Source = src
+		b.Statements = append(b.Statements, label)
+	}
+	reparent(s.Parent().Parent())
+	return b
+}
+
+func (s *Switch) String() string {
+	return "Switch statement was found"
+}
+
+type SwitchState struct {
+	parent Node
+	yy     yySymType
+	Name   string
+}
+
+func (*SwitchState) amStatement()       {}
+func (s *SwitchState) TreeData() string { return fmt.Sprintf(" (%s)", s.Name) }
+func (s *SwitchState) String() string {
+	return fmt.Sprintf("state %s;"+Newline, s.Name)
+}
+
+type Typecast struct {
+	parent Node
+	yy     yySymType
+	Type   KeyWord
+	Value  Expression
+}
+
+func (t *Typecast) GetType() KeyWord { return t.Type }
+func (t *Typecast) String() string {
+	switch t.Value.(type) {
+	case NumericConstant, *LValue, *StringConstant, *Call, *CompoundExpression:
+		return fmt.Sprintf("(%v)%v", t.Type, t.Value)
+	default:
+		return fmt.Sprintf("(%v)(%v)", t.Type, t.Value)
+	}
+}
+
+type Variable struct {
+	parent Node
+	yy     yySymType
+	Type   KeyWord
+	Name   string
+	Source *Source
+	Elided bool
+}
+
+func (v *Variable) Elide(e bool)     { v.Elided = e }
+func (v *Variable) IsElided() bool   { return v.Elided }
+func (v *Variable) GetName() string  { return v.Name }
+func (v *Variable) GetType() KeyWord { return v.Type }
+func (v *Variable) TreeData() string { return fmt.Sprintf(" (%s)", v.Name) }
+func (v *Variable) String() string {
+	return fmt.Sprintf("%v %v", v.Type, v.Name)
+}
+
+type VariableDecl struct {
+	parent Node
+	yy     yySymType
+	Type   KeyWord
+	Name   string
+	Source *Source
+	Value  Expression // Initial value
+	Elided bool
+}
+
+func (v *VariableDecl) Elide(e bool)     { v.Elided = e }
+func (v *VariableDecl) IsElided() bool   { return v.Elided }
+func (v *VariableDecl) GetType() KeyWord { return v.Type }
+func (v *VariableDecl) Skip() bool       { return v.Name == "" }
+func (*VariableDecl) amStatement()       {}
+func (v *VariableDecl) GetName() string  { return v.Name }
+func (v *VariableDecl) TreeData() string {
+	return fmt.Sprintf(" (%v %v)", v.Type, v.Name)
+}
+func (v *VariableDecl) String() string {
+	switch {
+	case v.Name == "":
+		return ""
+	case v.Value != nil:
+		return fmt.Sprintf("%v %v%s=%s%v;"+Newline, v.Type, v.Name, Space, Space, v.Value)
+	default:
+		return fmt.Sprintf("%v %v;"+Newline, v.Type, v.Name)
+	}
+}
+
+type Vector struct {
+	parent  Node
+	yy      yySymType
+	X, Y, Z Expression
+}
+
+func (*Vector) GetType() KeyWord { return VECTOR }
+func (v *Vector) Binop(op KeyWord, e Expression) Expression {
+	if !isConstant(e) || !isConstant(v) {
+		return nil
+	}
+	switch t := e.(type) {
+	case *IntConstant, *FloatConstant:
+		return &Vector{
+			yy: t.YY(),
+			X:  v.X.(NumericConstant).Float().Binop(op, t),
+			Y:  v.Y.(NumericConstant).Float().Binop(op, t),
+			Z:  v.Z.(NumericConstant).Float().Binop(op, t),
+		}
+	case *Vector:
+		switch op {
+		case EQ:
+			r := &IntConstant{yy: t.YY(), Val: 1}
+			eq := constEval(&Binop{
+				Op:    EQ,
+				Left:  t.X,
+				Right: v.X,
+			})
+			if ic, ok := eq.(*IntConstant); !ok || ic.Val != 1 {
+				r.Val = 0
+			}
+			eq = constEval(&Binop{
+				Op:    EQ,
+				Left:  t.Y,
+				Right: v.Y,
+			})
+			if ic, ok := eq.(*IntConstant); !ok || ic.Val != 1 {
+				r.Val = 0
+			}
+			eq = constEval(&Binop{
+				Op:    EQ,
+				Left:  t.Z,
+				Right: v.Z,
+			})
+			if ic, ok := eq.(*IntConstant); !ok || ic.Val != 1 {
+				r.Val = 0
+			}
+			return r
+		case '+', '-':
+			return &Vector{
+				yy: t.YY(),
+				X:  v.X.(HasBinop).Binop(op, t.X),
+				Y:  v.Y.(HasBinop).Binop(op, t.Y),
+				Z:  v.Z.(HasBinop).Binop(op, t.Z),
+			}
+		}
+	}
+	return nil
+}
+func (v *Vector) String() string {
+	return fmt.Sprintf("<%v,%s%v,%s%v>", v.X, Space, v.Y, Space, v.Z)
+}
+
+type While struct {
+	parent Node
+	yy     yySymType
+	Expr   Expression
+	Body   Node
+	Label  string
+}
+
+func (*While) amStatement() {}
+func (w *While) String() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "while%s(%v)%s%v"+Newline, Space, w.Expr, Space, w.Body)
+	if w.Label != "" {
+		fmt.Fprintf(&b, "@%s;"+Newline, w.Label)
+	}
+	return b.String()
+}

@@ -1,0 +1,682 @@
+package script
+
+import (
+	"fmt"
+	"io"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
+
+	yindent "github.com/pborman/indent"
+)
+
+// These are used
+var (
+	NodeInterface            Node
+	NumericConstantInterface NumericConstant
+	ExpressionInterface      Expression
+	StatementInterface       Statement
+)
+
+var (
+	One      *IntConstant
+	True     *IntConstant
+	False    *IntConstant
+	Zero     *FloatConstant
+	OneFloat *FloatConstant
+)
+
+var Indent = "    "
+
+func indent(i interface{}) string {
+	return yindent.String(Indent, fmt.Sprintf("%v", i))
+}
+
+func indenter(w io.Writer) io.Writer {
+	return yindent.NewWriter(w, Indent)
+}
+
+func commenter(w io.Writer) io.Writer {
+	return yindent.NewWriter(w, "// ")
+}
+
+func Replace(t, n Node) bool {
+	if t.Parent().Replace(t, n) {
+		reparent(t.Parent())
+		return true
+	}
+	t.YYp().Errorf("Replace %T, %T (%v) failed\n%v", t, n, t.Parent(), callStack())
+	return false
+}
+
+func reparent(n Node) {
+	n.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		if len(chain) > 0 {
+			n.SetParent(chain[len(chain)-1])
+		}
+		return true
+	})
+}
+
+func nilClone(n Node) Node {
+	if n == nil {
+		return nil
+	}
+	return n.Clone()
+}
+
+func combine(t1, t2 KeyWord) KeyWord {
+	switch {
+	case t1 == t2:
+		return t1
+	case t1 == FLOAT:
+		return t1
+	case t2 == FLOAT:
+		return t2
+	default:
+		return t1
+	}
+}
+
+func isConstant(v interface{}) bool {
+	switch t := v.(type) {
+	case *FloatConstant:
+	case *IntConstant:
+	case *StringConstant:
+		//	case *Typecast:
+		//		return isConstant(t.Value)
+	case *Vector:
+		switch {
+		case !isConstant(t.X):
+		case !isConstant(t.Y):
+		case !isConstant(t.Z):
+		case !isNumber(t.X):
+		case !isNumber(t.Y):
+		case !isNumber(t.Z):
+		default:
+			return true
+		}
+		return false
+	case *Quaternion:
+		switch {
+		case !isConstant(t.X):
+		case !isConstant(t.Y):
+		case !isConstant(t.Z):
+		case !isConstant(t.S):
+		case !isNumber(t.X):
+		case !isNumber(t.Y):
+		case !isNumber(t.Z):
+		case !isNumber(t.S):
+		default:
+			return true
+		}
+		return false
+	case *List:
+		for _, e := range t.Exprs {
+			if e.GetType() == LIST {
+				return false
+			}
+			if !isConstant(e) {
+				return false
+			}
+		}
+		return true
+	case *Map:
+		for _, e := range t.Map {
+			e := e.(*MapEntry)
+			if !isConstant(e.Key) || !isConstant(e.Value) {
+				return false
+			}
+		}
+		return true
+	case *Const:
+	default:
+		return false
+	}
+	return true
+}
+
+func isNumeric(v interface{}) KeyWord {
+	switch v.(type) {
+	case *FloatConstant:
+		return FLOAT
+	case *IntConstant:
+		return INTEGER
+	default:
+		return 0
+	}
+}
+
+func isFalse(v Node) (b bool) {
+	switch t := v.(type) {
+	case *FloatConstant:
+		return t.Val == 0
+	case *IntConstant:
+		return t.Val == 0
+	case *StringConstant:
+		return t.Val == ""
+	case *List:
+		return len(t.Exprs) == 0
+	case *Map:
+		return len(t.Map) == 0
+	case *CompoundExpression:
+		return isFalse(t.Expr)
+	case *Binop:
+		switch t.Op {
+		case BOOLEAN_AND:
+			return isFalse(t.Left) || isFalse(t.Right)
+		case BOOLEAN_OR:
+			return isFalse(t.Left) && isFalse(t.Right)
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+func isTrue(v Node) (b bool) {
+	switch t := v.(type) {
+	case *FloatConstant:
+		return t.Val != 0
+	case *IntConstant:
+		return t.Val != 0
+	case *StringConstant:
+		return t.Val != ""
+	case *List:
+		return len(t.Exprs) != 0
+	case *Map:
+		return len(t.Map) != 0
+	case *CompoundExpression:
+		return isTrue(t.Expr)
+	case *Binop:
+		switch t.Op {
+		case BOOLEAN_AND:
+			return isTrue(t.Left) && isTrue(t.Right)
+		case BOOLEAN_OR:
+			return isTrue(t.Left) || isTrue(t.Right)
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+func promote(v1, v2 Expression) (NumericConstant, NumericConstant) {
+	tv1, tv2 := isNumeric(v1), isNumeric(v2)
+	switch {
+	case tv1 == 0 || tv2 == 0:
+		return nil, nil
+	case tv1 == tv2:
+		return v1.(NumericConstant), v2.(NumericConstant)
+	default:
+		return v1.(NumericConstant).Float(), v2.(NumericConstant).Float()
+	}
+
+}
+
+func isNumber(e Expression) bool {
+	return isNumeric(e) != 0
+}
+
+func toFloat(e Expression) Expression {
+	if !isNumber(e) {
+		return e
+	}
+	return e.(NumericConstant).Float()
+}
+
+func globalEval(e Expression) Expression {
+	switch t := e.(type) {
+	case *List:
+		for i, v := range t.Exprs {
+			ne := globalEval(v)
+			if ne == nil {
+				return nil
+			}
+			if _, ok := ne.(*List); ok {
+				return nil
+			}
+			t.Exprs[i] = ne
+		}
+		return t
+	case *Map:
+		for _, v := range t.Map {
+			v := v.(*MapEntry)
+			nk := globalEval(v.Key)
+			if nk == nil {
+				return nil
+			}
+			nv := globalEval(v.Value)
+			if nv == nil {
+				return nil
+			}
+			if _, ok := nv.(*List); ok {
+				return nil
+			}
+			v.Key = nk
+			v.Value = nv
+			//t.Map[i].Key = nk
+			//t.Map[i].Value = nv
+		}
+		return t
+	case *Vector:
+		v := &Vector{
+			yy: t.YY(),
+			X:  globalEval(t.X),
+			Y:  globalEval(t.Y),
+			Z:  globalEval(t.Z),
+		}
+		if isNumber(v.X) && isNumber(v.Y) && isNumber(v.Z) {
+			return v
+		}
+	case *Quaternion:
+		q := &Quaternion{
+			yy: t.YY(),
+			X:  globalEval(t.X),
+			Y:  globalEval(t.Y),
+			Z:  globalEval(t.Z),
+			S:  globalEval(t.S),
+		}
+		if isNumber(q.X) && isNumber(q.Y) && isNumber(q.Z) && isNumber(q.S) {
+			return q
+		}
+	case *IntConstant, *FloatConstant, *StringConstant:
+		return t
+	case *CompoundExpression:
+		return globalEval(t.Expr)
+	case *Prefix:
+		e := globalEval(t.Right)
+		if e == nil {
+			return e
+		}
+		switch t.Op {
+		case '-':
+			switch tt := e.(type) {
+			case *IntConstant:
+				return &IntConstant{yy: t.yy, Val: -tt.Val}
+			case *FloatConstant:
+				return &FloatConstant{yy: t.yy, Val: -tt.Val}
+			}
+			return nil
+		case '~':
+			switch tt := e.(type) {
+			case *IntConstant:
+				return &IntConstant{yy: t.yy, Val: ^tt.Val}
+			}
+			return nil
+		}
+		return nil
+	case *VariableDecl:
+		return t.Value
+	case *Binop:
+		left := globalEval(t.Left)
+		right := globalEval(t.Right)
+		if right == nil || left == nil {
+			return nil
+		}
+		switch tt := doBinop(t.yy, t.Op, left, right).(type) {
+		case *IntConstant, *FloatConstant, *StringConstant:
+			return tt
+		case *Vector, *Quaternion, *List:
+			if isConstant(tt) {
+				return tt
+			}
+		}
+	case *LValue:
+		src := t.yy.Lookup(t.Name)
+		if src == nil {
+			return nil
+		}
+		return globalEval(src.Node)
+	}
+	return nil
+}
+
+func constEval(e Expression) Expression {
+	if isConstant(e) {
+		return e
+	}
+	switch t := e.(type) {
+	case *IntConstant, *FloatConstant, *StringConstant:
+		return t
+	case *CompoundExpression:
+		return constEval(t.Expr)
+	case *Prefix:
+		e := constEval(t.Right)
+		if e == nil {
+			return e
+		}
+		switch t.Op {
+		case '-':
+			switch tt := e.(type) {
+			case *IntConstant:
+				return &IntConstant{yy: t.yy, Val: -tt.Val}
+			case *FloatConstant:
+				return &FloatConstant{yy: t.yy, Val: -tt.Val}
+			}
+			return nil
+		case '~':
+			switch tt := e.(type) {
+			case *IntConstant:
+				return &IntConstant{yy: t.yy, Val: ^tt.Val}
+			}
+			return nil
+		}
+		return nil
+	case *Const:
+		return constEval(t.Value)
+	case *Vector:
+	case *VariableDecl:
+		return t.Value
+	case *Binop:
+		right := constEval(t.Right)
+		left := constEval(t.Left)
+		if !isConstant(left) || !isConstant(right) {
+			return nil
+		}
+		switch tt := doBinop(t.yy, t.Op, left, right).(type) {
+		case *IntConstant, *FloatConstant, *StringConstant:
+			return tt
+		case *Vector, *Quaternion:
+			return tt
+		default:
+		}
+	case *Typecast:
+		return constTypecast(t)
+		// This apparently isn't needed.  It causes a problem where:
+		//	integer i = 1;
+		//	llOwnerSay(string(i));
+		// becomes:
+		//	llOwnerSay("1")
+		// because i's initial value is a constant.
+		//
+		// case *LValue:
+		// 	src := t.yy.Lookup(t.Name)
+		// 	if src == nil {
+		// 		return nil
+		// 	}
+		// 	return globalEval(src.Node)
+	}
+	return nil
+}
+
+func constTypecast(t *Typecast) Expression {
+	c := constEval(t.Value)
+	if c == nil {
+		return nil
+	}
+	switch e := c.(type) {
+	case *FloatConstant:
+		switch t.Type {
+		case STRING:
+			return &StringConstant{
+				yy:  t.yy,
+				Val: e.String(),
+			}
+		case INTEGER:
+			return e.Int()
+		case FLOAT:
+			return e
+		}
+	case *IntConstant:
+		switch t.Type {
+		case STRING:
+			// do not call e.String() here because
+			// that prints the the value as a uint.
+			return &StringConstant{
+				yy:  t.yy,
+				Val: fmt.Sprintf("%v", e.Val),
+			}
+		case FLOAT:
+			return e.Float()
+		case INTEGER:
+			return e
+		}
+	case *StringConstant:
+		switch t.Type {
+		case INTEGER:
+			return &IntConstant{
+				yy:  t.yy,
+				Val: int32(convertInt(e.Val)),
+			}
+		case FLOAT:
+			return &FloatConstant{
+				yy:  t.yy,
+				Val: convertFloat(e.Val),
+			}
+		case STRING:
+			return e
+		}
+	}
+	return nil
+}
+
+func isSpecialConstant(e Expression) bool {
+	switch e.(type) {
+	case *Vector, *Quaternion:
+		return true
+	}
+	return false
+}
+
+type HasBinop interface {
+	Binop(KeyWord, Expression) Expression
+}
+
+func doBinop(yy yySymType, op KeyWord, v1, v2 Expression) (expr Expression) {
+	defer func() {
+		if expr == nil {
+			expr = &Binop{
+				yy:    yy,
+				Op:    op,
+				Left:  v1,
+				Right: v2,
+			}
+		}
+	}()
+	bo, ok := v1.(HasBinop)
+	if !ok {
+		return nil
+	}
+	if e := bo.Binop(op, v2); e != nil {
+		return e
+	}
+	v1.Walk(DepthFirst, []Node{v1}, func(n Node, chain []Node, _ int) bool {
+		if s, ok := n.(*Slice); ok {
+			s.RType = v2.GetType()
+		}
+		return true
+	})
+	v2.Walk(DepthFirst, []Node{v2}, func(n Node, chain []Node, _ int) bool {
+		if s, ok := n.(*Slice); ok {
+			s.RType = v1.GetType()
+		}
+		return true
+	})
+
+	return nil
+}
+
+func b2i(b bool) Expression {
+	if b {
+		return True
+	}
+	return False
+}
+
+func (yy *yySymType) checkSlice(name interface{}) KeyWord {
+	var kind KeyWord
+
+	switch s := name.(type) {
+	case string:
+		src := yy.Lookup(s)
+		if src == nil {
+			// Don't throw an error, it might be a forward reference.
+			// It does mean we cannot use a forward reference variable
+			// as a slice.
+			// "%s undefined".Errorf(name)
+			return 0
+		}
+		switch t := src.Node.(type) {
+		case *Function:
+			kind = t.Return
+		case *Variable:
+			kind = t.Type
+		case *VariableDecl:
+			kind = t.Type
+		case *Const:
+			switch t.Value.(type) {
+			case *List:
+				kind = LIST
+			case *StringConstant:
+				kind = STRING
+			}
+		default:
+			yy.Errorf("No type for %T", src.Node)
+		}
+	case Expression:
+		kind = s.GetType()
+	case Node:
+		yy.Errorf("X Cannot slice %T %v\n", name, name)
+		return 0
+	default:
+		yy.Errorf("internal error: cannot slice %T\n", name)
+		return 0
+	}
+
+	switch kind {
+	case 0:
+		yy.Errorf("No type for %s", name)
+		return 0
+	case LIST:
+	case STRING:
+	case STRING_CONSTANT:
+	case MAP:
+	default:
+		yy.Errorf("slices must be of type string or list")
+		return 0
+	}
+	return kind
+}
+
+func (yy *yySymType) checkList(name string) KeyWord {
+	src := yy.Lookup(name)
+	if src == nil {
+		// Don't throw an error, it might be a forward reference.
+		// It does mean we cannot use a forward reference variable
+		// as a slice.
+		// yy.Errorf("%s undefined", name)
+		return 0
+	}
+	var kind KeyWord
+	switch t := src.Node.(type) {
+	case *Function:
+		kind = t.Return
+	case *Variable:
+		kind = t.Type
+	case *VariableDecl:
+		kind = t.Type
+	}
+	switch kind {
+	case 0:
+		yy.Errorf("No type for %T %s", src.Node, name)
+		return 0
+	case LIST:
+	case STRING:
+	case MAP:
+	default:
+		yy.Errorf("can only assign to list or string slice")
+		yy.Errorf("cannot slice %v", kind)
+		return 0
+	}
+	return kind
+}
+
+// isType returns true if all v's implement i where i is a pointer to an
+// interface, or they are all the same type has i.
+func isType(i interface{}, v ...interface{}) bool {
+	t1 := reflect.TypeOf(i)
+	if t1.Kind() == reflect.Ptr && t1.Elem().Kind() == reflect.Interface {
+		t1 = t1.Elem()
+		for _, i2 := range v {
+			t2 := reflect.TypeOf(i2)
+			if !t2.Implements(t1) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, i2 := range v {
+		t2 := reflect.TypeOf(i2)
+		if !t2.AssignableTo(t1) {
+			return false
+		}
+	}
+	return true
+}
+
+func hasSideEffect(n Node) bool {
+	if n == nil {
+		return false
+	}
+	found := false
+	n.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Call, *Return, *SwitchState, *Break, *Jump, *IReturn, *Variable, *VariableDecl, *Label:
+			found = true
+			return false
+		case *Binop:
+			if assignment[t.Op] {
+				found = true
+				return false
+			}
+		case *Postfix:
+			found = true
+			return false
+		case *Prefix:
+			if t.Op == INC_OP || t.Op == DEC_OP {
+				found = true
+			}
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+// wrapExpr wraps e in a CompoundExpression if e is not simple
+func wrapExpr(e Expression) Expression {
+	if isConstant(e) {
+		return e
+	}
+	switch e.(type) {
+	case *CompoundExpression:
+		return e
+	case *LValue:
+		return e
+	}
+	return &CompoundExpression{yy: e.YY(), Expr: e}
+}
+
+func callStack() string {
+	var b strings.Builder
+	for i := 1; ; i++ {
+		pc, file, line, ok := runtime.Caller(i)
+		if !ok {
+			break
+		}
+		f := runtime.FuncForPC(pc)
+		fmt.Fprintf(&b, "%s:%d %s()\n", filepath.Base(file), line, f.Name())
+	}
+	return b.String()
+}
+
+func getIntConstant(e Expression) (int, bool) {
+	if c := constEval(e); c != nil {
+		if ic, ok := c.(*IntConstant); ok {
+			return int(ic.Val), true
+		}
+	}
+	return 0, false
+}

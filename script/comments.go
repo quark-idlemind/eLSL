@@ -1,0 +1,194 @@
+package script
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/user"
+	"strings"
+
+	yindent "github.com/pborman/indent"
+)
+
+var Home string
+
+func init() {
+	Home = os.Getenv("HOME")
+	if Home == "" {
+		u, _ := user.Current()
+		if u != nil {
+			Home = u.HomeDir
+		}
+	}
+}
+
+var (
+	start    = []byte("\n//##-- Start of original code.  Do not edit.\n")
+	stop     = []byte("\n//##-- End of original code.  Do not edit.\n")
+	preMagic = []byte("// Code preprocessed")
+	myMagic  = []byte("//@ pre:")
+)
+
+// Encomment wraps data in comments like:
+//
+//	//##-- Start of original code.  Do not edit.
+//	//
+//	// $const    V = <1, 2, 3, 4>;
+//	// $const V2 = V / 2;
+//	//
+//	// default { state_entry(){
+//	// 	TRUE; FALSE;
+//	// 	PI; V; V2;
+//	// } }
+//	//
+//	//##-- End of original code.  Do not edit.
+func Encomment(data []byte) []byte {
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "%s", start[1:])
+	yindent.NewWriter(&b, "// ").Write(data)
+	s := stop
+	if len(data) == 0 || data[len(data)-1] == '\n' {
+		s = s[1:]
+	}
+	fmt.Fprintf(&b, "%s", s)
+	return b.Bytes()
+}
+
+// EncodeData runs source through the preprocessor and then returns a byte slice
+// continaining the the encoded data.  The encoded starts with the original
+// source with start and stop lines added and each line given a prefix followed
+// the the processed data.
+func EncodeData(source []byte) []byte {
+	var buf bytes.Buffer
+
+	r := Parse("", source, nil, nil)
+	if len(r.Errors) > 0 {
+		w := yindent.NewWriter(&buf, "// ")
+		if r.Fatal {
+			fmt.Fprintf(w, "Errors:\n")
+		} else {
+			fmt.Fprintf(w, "Warnings:\n")
+		}
+		for _, line := range r.Errors {
+			fmt.Fprintf(w, "%s\n", line)
+		}
+	}
+	buf.Write(Encomment(source))
+	if !r.Fatal && r.Script != nil {
+		buf.Write(r.Script.Bytes())
+	}
+	return buf.Bytes()
+}
+
+// Decode unwraps wrapped code.  It returns true if the code was wrapped
+// or false if the code was not wrapped.
+func DecodeData(data []byte) ([]byte, bool) {
+	var ndata []byte
+	if bytes.HasPrefix(data, start[1:]) {
+		ndata = data[len(start)-1:]
+	} else {
+		x := bytes.Index(data, start)
+		if x < 0 {
+			return data, false
+		}
+		ndata = data[x+len(start):]
+	}
+	y := bytes.Index(ndata, stop)
+	if y < 0 {
+		return data, false
+	}
+	return bytes.Replace(ndata[3:y], []byte("\n// "), []byte("\n"), -1), true
+
+}
+
+// IsEnhanced returns true if data either has been encoded by EncodeData or
+// it has a line starting "//@ pre:".
+func IsEnhanced(data []byte) bool {
+	if bytes.Contains(data, start) {
+		return true
+	}
+	i := bytes.Index(data, myMagic)
+	switch {
+	case i < 0:
+		return false
+	case i == 0:
+		return true
+	case data[i-1] == '\n':
+		return true
+	case i == 3 && bytes.Equal(data[i-3:i], []byte("// ")):
+		return true
+	case i > 3 && bytes.Equal(data[i-4:i], []byte("\n// ")):
+		return true
+	default:
+		return false
+	}
+}
+
+func EncodeDataExternal(data []byte, flags ...string) []byte {
+	cmd := exec.Command(Home+"/bin/lslparse", flags...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	cmd.Stdin = bytes.NewReader(data)
+	err := cmd.Run()
+	if err != nil {
+		var w bytes.Buffer
+		fmt.Fprintf(&w, "Failed: %v\n", err)
+		w.Write(stderr.Bytes())
+		w.Write(stdout.Bytes())
+		return w.Bytes()
+	}
+	return stdout.Bytes()
+}
+
+type Test struct {
+	Skip    bool
+	NoParse bool // true if the result is not expected to parse
+	Input   string
+	Output  string
+	Errors  []string
+	Err     error
+}
+
+func DecodeTest(data []byte) (*Test, error) {
+	var input, output, errors []string
+	mode := 0
+	var skip, noparse bool
+	for _, line := range strings.Split(string(data), "\n") {
+		switch line {
+		case "SKIP:":
+			skip = true
+		case "NOPARSE:":
+			noparse = true
+		case "INPUT:":
+			mode = 1
+		case "OUTPUT:":
+			mode = 2
+		case "ERROR:":
+			mode = 3
+		default:
+			if len(line) > 0 {
+				if line[0] != '\t' {
+					return nil, fmt.Errorf("Bad input: %q", line)
+				}
+				line = line[1:]
+			}
+			switch mode {
+			case 1:
+				input = append(input, line)
+			case 2:
+				output = append(output, line)
+			case 3:
+				errors = append(errors, line)
+			}
+		}
+	}
+	return &Test{
+		Skip:    skip,
+		NoParse: noparse,
+		Input:   strings.Join(input, "\n"),
+		Output:  strings.Join(output, "\n"),
+		Errors:  errors,
+	}, nil
+}

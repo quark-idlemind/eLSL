@@ -1,0 +1,160 @@
+A Script, which is an AST, is produced by grammar.y.
+Below are the elements that can be in the AST.  Items that are not included
+in the AST (such as elides) are not listed below.
+
+Script:
+	Globals -> GlobalList: Globals []Node (interface)
+	States	-> States:     States []*State
+	Inits	               map[string][]*Init
+
+Init:
+	Name                   string (may be empty)
+	Block                  *Block
+
+State:
+	Name                   string
+	State -> Events:       Events []*Event
+
+Event:
+	Name                   string
+	Parameters             []*Variable
+	Body                   Node (interface)
+
+	An event preceeded by % will be removed if it does nothing
+
+Variable:
+	Name                   string
+	Type                   KeyWord (STRING, LIST, ...)
+        Source                 *Source (I am not sure if this is produced)
+
+Block:
+	Statements             []Statement (interface)
+	'{' statements '}'
+
+Statement:
+	Node
+
+	; EmptyStatement
+	error ( string_constant )
+		-> AStatement -> Call $error
+	state NAME; SwitchState
+	jump NAME; Jump
+	@ NAME;  Label
+	return ; Return
+	return expr ; Return
+	ireturn ; IReturn
+	break ; Break
+	expression ; AStatement: Node
+	lvalue = expression; AStatement -> VariableDecl
+	{ ...}; AStatement -> Block
+
+VariableDecl
+	Name                   string
+        Value                  Expression (interface)
+
+A Node is a general Node in the AST.
+
+The Global Nodes are:
+
+	alias NAME = NAME;     an EmptyStatement in the AST, available to lexer
+	const type NAME [?]= CONSTANT;  StringConstant, IntegerConstant, FloatConstant
+	const (
+		NAME [?]= CONSTANT
+		...
+	) Consts               Consts []*Const
+	enum (
+		NAME = IntegerConstant
+		NAME
+		...
+	) Enum                 Enums []*Const
+	Function 
+	Init
+	Variables (possibly assigned)
+	EventDecl              Internal decleration of all events
+
+Function:
+	Return                 KeyWord
+	Name                   string
+        Parameters             []*Variable
+	Block                  *Block
+	Inlined                bool
+
+
+Statement syntax
+
+	;
+	error(STRING);:AStatement -> Call ($error)
+	state ID; : SwitchState
+	jump ID; : Jump
+	@ ID; : Label
+	return [expr]; :Return
+	$ireturn; :IReturn
+	break;: Break
+	expr; :AStatement -> Node
+	ID = expr; :AStatement -> VariableDecl
+	TYPE ID [,ID...];: []VariableDecl
+	TYPE ID = expr; : []VariableDecl
+	{ statements } : BLOCK
+	if expr BLOCK : If
+	if expr BLOCK else BLOCK : If
+	if (expr) statement : If
+	if (expr) statement else statement : If
+	for ( exprtlist, expr; exprlist) statement: For
+	for () : While
+	for (expr) statement : While
+	do statement while : Do
+	while (expr) statement : While
+	const ID = expr; Const
+	const ( ID = VAL [\n ID = VAL ...] ): Consts
+	enum ( ID [= VAL] [\n ID ...] ): Enum
+	exprlist: expr [, expr...]: ExprList
+	ID = expr; Binop =
+	ID [+-*/=&|^]= expr; Binop =
+	expr [+-*/=&|^=%] expr; Binop =
+	expr [==,!=,<,<=,>,>=, &&, ||, <<, >>] :Binop
+	-expr : IntConstant, FloatConstant, Prefix
+	~expr : Prefix
+	! expr: Prefix
+	~ expr: Prefix
+	# expr: Binop  : 1 << expr
+	expr -[+-*/=&|^] expr : Binop
+	++ID : Prefix
+	ID++ : Prefix
+	--ID : Prefix
+	ID-- : Prefix
+	( expr ) : CompoundExpression
+	(TYPE) expr: Typecast
+	TYPE (expr): Typecast
+	<x,y,z>: Vector
+	<x,y,z,s>: Quaternion
+	[ expr , ...]: List (trailing , allowed)
+	ID.[xyzs]; Binop
+	$len(expr); Call $len (must be a string or list)
+	ID(exprlist); Call
+
+	switch expands to if/else
+	switch { case EXPR: default: }
+	switch (expr) { case EXPR: default: }
+
+	ifSwitch expands to multiple ifs (no else)
+	ifSwitch { case EXPR: default: }
+	ifSwitch (expr) { case EXPR: default: }
+
+	returnSwitch is like an ifSwitch but a return is placed at the end of each case
+	returnSwitch { case EXPR: default: }
+	returnSwitch (expr) { case EXPR: default: }
+
+	Slices apply to lists and strings
+	Slice: [START], [START:STOP], [START:] [:STOP]
+	ID Slice
+	STRING Slice
+	Call SLICE
+	(expr) Slice
+
+	printf(format, ...)
+
+String Constants:
+	"..."
+	`...`
+
+	%StringConstant -> formatted string, contains zero or more %{expr}

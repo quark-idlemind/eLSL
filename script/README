@@ -1,0 +1,268 @@
+This pacakge converts Enhanced LSL into standard LSL.  Enhanced LSL contains
+many enhancements to LSL that are inspired by other languages.
+
+Most enhanced LSL keywords start with a $, e.g., $const.  The new keywords are:
+
+	$alias          *
+	$break          *
+	$case           *
+	$const          *
+	$default
+	$enum           *
+	$error
+	$ifSwitch
+	$init           *
+	$inline         *
+	$int            * (an aliase for integer)
+	$len            *
+	$return
+	$returnSwitch
+	$switch         *
+	$void
+	$event
+	$getPrimNames
+
+A #pragma directive can be used to indicate the $ is not required.  For example:
+
+	#pragma $const
+
+indicates that "const" should be an alias for "$const".  The keywords marked
+with a * automatially are aliased to their non-$ version.
+
+In addition to these keywords, to other keywords are available to help make
+debugging easier:
+
+	__LINE__    Expands to the current line number in the script
+	__PATH__    Expands to the name of the current source file
+
+#define NAME [value] - Define NAME to have value
+
+#ifdef NAME - conditional inclusion
+#else
+#endif
+
+#repeat N - repeat block N times.  N must be positive.
+#endrepeat
+
+	There is a bug that prevents use of a #repeat immediately following
+	an #endrepeat.  To get around this insert so no-op, like a ;.
+
+The new keywords have the following meanings:
+
+$alias - identifier aliasig in global scope:
+
+	$alias say = llOwnerSay;
+
+treats "say" as "llOwnerSay".
+
+$break - break out of a $switch, do, for, and while statements.  For example:
+
+	while (TRUE) {
+		if (x <= 0) {
+			$break;
+		}
+		x--;
+	}
+
+If x becomes less than or equal to zero the while loop will be terminated.
+
+$case - see $switch
+$const - introduce a constant.  There are two forms:
+
+	$const X = 1;
+	$const (
+		Y = 2
+		S = "foo"
+	)
+
+Any of the basic types may be used as a constant: integer, float, string, list,
+vector, rotation, or key.
+
+$default - see $switch
+$enum - create an enumerate list:
+
+	$enum (
+		first = 1
+		two
+		three
+	)
+
+The values of first, two, and three are 1, 2, and 3 repsectively.
+
+$error - introduces a compile time error.  For example:
+
+	if (MUST_BE_ZERO) {
+		$error("MUST_BE_ZERO not 0");
+	}
+
+$ifSwitch - see $switch
+$init - introduces an initialization function that will be executed prior to
+state_entry of the default state.  There are two forms:
+
+	$init { statements; }
+	$init name { statements; }
+
+The former will always be executed.  In the later, name is the name of a
+function and will only be executed if the function is not elided.  There can
+be multiple $init blocks with the same name.
+
+$inline - introduces an inlined function.
+
+	$inline string hello(string s ) { return "Hello " + s; }
+
+	string s;
+	foo() {
+		llOwnerSay(hello("World"));
+		llOwnerSay(hello(s));
+	}
+translates to:
+	string s;
+	foo() {
+		llOwnerSay("Hello World");
+		llOwnerSay("Hello " + s);
+	}
+
+$int - an alias for integer
+
+$len - returns the length of a string or list.  $len(x) will expand to either
+llStringLength(x) or llGetListLength(x) depending on the type of x.  When called
+on a constant it is computed inline, e.g., $len("abc") becomes 3.
+
+$return - when used in a $inline function causes the caller to return.  This
+can be used to make an inlined function return from an event state.
+
+$returnSwitch - see $switch
+
+$switch - provides a switch statement.  This is easiest to explain by example:
+
+	$switch (a) {
+	$case 1: llOwnerSay("one");
+	$case 2: llOwnerSay("two");
+	default: llOwnerSay("none");
+	}
+translates to:
+	if (a == 1) {
+		llOwnerSay("one");
+	} else if (a == 2) {
+		llOwnerSay("two");
+	} else {
+		llOwnerSay("none");
+	}
+
+The variants $ifSwitch and $returnSwitch translate the above to:
+
+	if (a == 1) {
+		llOwnerSay("one");
+	}
+	if (a == 2) {
+		llOwnerSay("two");
+	}
+	// $ifSwitch does not allow a default statement.
+
+	if (a == 1) {
+		llOwnerSay("one");
+		return;
+	}
+	if (a == 2) {
+		llOwnerSay("two");
+		return;
+	}
+	llOwnerSay("none");
+	return;
+
+These variants are typically not needed.
+
+$void - used internally to represent functions that have no return value
+$event - used internally to declare event types
+
+
+Enhanced LSL has several new operators as well: #, &=, |=, and ^=.
+
+The bitfield operater #.  A numeric constant following the # indicates a bit
+position.  For example, #3 translates to 8, or 1 << 3.
+
+The remaining operators are similar to +=.
+
+Enhanced LSL also supports modern type casts, e.g., string(1).
+
+There are also two new string types, string literals and formatted strings.
+
+A string literal is contained in back-qoutes, e.g., `string literal`  Unlike
+regular string constants, a string literal can contain newlines, backslashes,
+and quotes.  For example:
+
+	`\"Hello"
+	World`
+
+expands to:
+
+	"\\\"Hello\"\nWorld"
+
+Formatted strings are introduced with a %", e.g., %"formatted string".  Within
+the string macros are introduced with %{ and terminated with a }.  These can be
+any expression.  For example:  %"%{1+2}" would expand to "3".  These expressions
+most typically include variables.  Non-string expressions are automatically
+typecast to strings:
+
+	%"Hello %{world}. I count %{cnt}"
+may expand to
+	"Hello " + world + ". I count " + string(cnt)
+
+Enhanced LSL evaluates all constant expressions, reducing them to their simplest
+form.  For example:
+
+	integer i = 1 + 2;
+is translate to:
+	integer i = 3;
+
+This is helpful when declaring computed global values.  Enhanced LSL also allows
+evaluates global variable assignments that refer to another global variable:
+
+	integer x = 1;
+	integer y = x + 1;
+This will be translated to:
+	integer x = 1;
+	integer y = 2;
+
+Optimizations.
+
+Enhanced LSL does many optimizations.  Unused functions and variables are
+elided (removed).  Variables written to but never read are also elided (but
+preserving side effects, such as function calls).
+
+Impossible to reach statements are also elided.  For example:
+
+	if (0) {
+		llOwnerSay("I can't get here");
+	}
+
+will be elided.  A case like:
+
+	if (0 && foo()) {
+		llOwnerSay("I can't get here");
+	}
+
+will be translated to:
+
+	foo()
+
+Due to the way LSL is compiled, negative numbers require one more byte than
+positive numbers.  Because numbers are signed 32 bit values, each negative
+number can be represented by a positive number, e.g., 4294967295 is the same
+as -1.
+
+Enhanced LSL can automate the effort of populating prim variables using
+$getPrimNames:
+
+        $getPrimNames("Top" top, "The Face" face);
+
+This will generate a function names _getPrimNames that will declare the
+integer variables top and face and populate them with the link numbers of
+the prims that have the names "Top" and "The Face".
+
+Prims can be marked as required by preceeding them with an '!':
+
+        $getPrimNames(! "Top" top, ! "The Face" face);
+
+When at least 1 prim is marked as required then the global variable
+missingPrims is set to the number of prims that were not found.

@@ -1,0 +1,49 @@
+all: grammar.go types_all.go types_generated.go
+
+install: all
+	cd ..; go install
+
+auto:
+	autocmd --clear \
+		grammar.y -- make grammar.go --- \
+		.../*.go test_cases/\* -- go test
+
+FAKE=generators/fake.go
+GENERATE=generators/generate.go
+TYPES=generators/types.go
+
+grammar.go: grammar.y
+	@goyacc -o grammar.gox grammar.y
+	@sed -e 's,		//,//,' -e 's,line yaccpar,,' < grammar.gox | gofmt > grammar.go
+	@rm -f grammar.gox
+
+types_all.go: ${TYPES} types.go
+	go run ${TYPES} --list < types.go | gofmt > types_all.go
+
+types_generated.go: types.go ${GENERATE} ${FAKE} types_all.go
+	go run ${FAKE} < types.go > types_generated.go
+	go run ${GENERATE} > types_generated.gox
+	gofmt < types_generated.gox > types_generated.go
+	rm -f types_generated.gox
+
+clean:
+	rm -f grammar.gox y.output
+
+realclean: clean
+	rm -f types_generated.go types_all.go types_generated.gox
+
+autoy:
+	autocmd --clear grammar.y -- make grammar.go
+
+autot:
+	autocmd --clear .../*.go test_cases/\* -- go test
+
+autotv:
+	autocmd --clear .../*.go test_cases/\* -- go test --verbose
+
+test%:
+	autocmd --clear .../*.go test_cases/\* -- go test --tests $@
+
+LSLPARSE=$(shell which lslparse)
+otest%:
+	autocmd --clear ${LSLPARSE} test_cases/$@ -- ${LSLPARSE} test_cases/$@
