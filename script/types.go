@@ -1021,6 +1021,10 @@ func (k KeyWord) String() string {
 		return "/="
 	case MOD_ASSIGN:
 		return "%="
+	case LSHIFT_ASSIGN:
+		return "<<="
+	case RSHIFT_ASSIGN:
+		return ">>="
 	case VAR_ASSIGN:
 		return ":="
 	case EQ:

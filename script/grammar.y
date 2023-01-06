@@ -183,6 +183,8 @@ func (p *primNames) emit(w io.Writer) {
 %token                  OR_ASSIGN
 %token                  AND_ASSIGN
 %token                  XOR_ASSIGN
+%token			LSHIFT_ASSIGN
+%token			RSHIFT_ASSIGN
 
 %token			EQ
 %token			NEQ
@@ -278,7 +280,7 @@ func (p *primNames) emit(w io.Writer) {
 %type <vector>        vector_initializer
 %type <slice>         slice
 
-%right '=' MUL_ASSIGN DIV_ASSIGN MOD_ASSIGN ADD_ASSIGN SUB_ASSIGN OR_ASSIGN XOR_ASSIGN AND_ASSIGN VAR_ASSIGN
+%right '=' MUL_ASSIGN DIV_ASSIGN MOD_ASSIGN ADD_ASSIGN SUB_ASSIGN OR_ASSIGN XOR_ASSIGN AND_ASSIGN VAR_ASSIGN LSHIFT_ASSIGN RSHIFT_ASSIGN
 %left 	BOOLEAN_AND BOOLEAN_OR
 %left	'|'
 %left	'^'
@@ -1702,6 +1704,36 @@ expression
 			Right: &Binop{
 				yy:    yyDollar[3],
 				Op:    KeyWord('^'),
+				Left:  $1,
+				Right: $3,
+			},
+		}
+	}
+	| lvalue LSHIFT_ASSIGN expression
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Binop{
+			yy:   yyDollar[2],
+			Op:   KeyWord('='),
+			Left: $1,
+			Right: &Binop{
+				yy:    yyDollar[3],
+				Op:    SHIFT_LEFT,
+				Left:  $1,
+				Right: $3,
+			},
+		}
+	}
+	| lvalue RSHIFT_ASSIGN expression
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Binop{
+			yy:   yyDollar[2],
+			Op:   KeyWord('='),
+			Left: $1,
+			Right: &Binop{
+				yy:    yyDollar[3],
+				Op:    SHIFT_RIGHT,
 				Left:  $1,
 				Right: $3,
 			},

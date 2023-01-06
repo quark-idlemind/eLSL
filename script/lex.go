@@ -127,6 +127,8 @@ var assignment = map[KeyWord]bool{
 	MOD_ASSIGN: true,
 	OR_ASSIGN:  true,
 	AND_ASSIGN: true,
+	RSHIFT_ASSIGN: true,
+	LSHIFT_ASSIGN: true,
 }
 
 var (
@@ -1012,7 +1014,14 @@ func (x *yyLex) nextToken1() (t *token) {
 			switch x.peek() {
 			case b:
 				x.get()
-				return &token{kind: b + 0x100}
+				if x.peek() != eq {
+					return &token{kind: b + 0x100}
+				}
+				x.get()
+				if b == lt {
+					return &token{kind: LSHIFT_ASSIGN}
+				}
+				return &token{kind: RSHIFT_ASSIGN}
 			case eq:
 				x.get()
 				return &token{kind: b + 0x200}
@@ -1442,6 +1451,14 @@ func (x *yyLex) cpp() {
 			return
 		}
 		x.path = name
+	case "line":
+		sno, _ := getWord(line)
+		no, err := strconv.Atoi(string(sno))
+		if err != nil || no < 0 {
+			x.Error("invalid #line line number " + string(line))
+			return
+		}
+		x.line = no
 	case "include":
 		if x.mode&ifToss != 0 {
 			return

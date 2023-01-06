@@ -13,7 +13,7 @@
 //	if (0) { x = 1; }  -> ;
 //	if (0 && foo()) { x = 1; } -> if (0 && foo()) ;
 //
-// Missing operators &=. |=, and ^= are added.
+// Missing operators &=. |=, ^=, <<= and >>= are added.
 //
 // Modern typecasts:
 //
