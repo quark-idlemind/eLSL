@@ -13,13 +13,7 @@ func odebugf(format string, v ...interface{}) {
 }
 
 // Optmizations to be done:
-//
-//	change "x/1" to be just x
-//
-//	change x = x to be a no-op.
-//	x == x is always true if x is an LValue
-//		(x+1) == (x+1) should also always bee true
-//		ditto with x != 1 as always false
+//		(x+1) == (x+1) should also always be true
 //
 //	string strReplace(string str, string search, string replace) {
 //	    return llDumpList2String(llParseStringKeepNulls(str, [search], []), replace);
@@ -2135,7 +2129,8 @@ func (s *Script) Optimize1() {
 					return true
 				}
 			}
-			if t.Op == '=' {
+			switch t.Op {
+			case '=':
 				lr, rok := t.Right.(*LValue)
 				ll, lok := t.Left.(*LValue)
 				if rok && lok && lr.Name == ll.Name {
@@ -2143,8 +2138,7 @@ func (s *Script) Optimize1() {
 					s.changed = true
 				}
 				return true
-			}
-			if t.Op == EQ {
+			case EQ:
 				lr, rok := t.Right.(*LValue)
 				ll, lok := t.Left.(*LValue)
 				if rok && lok && lr.Name == ll.Name {
@@ -2152,8 +2146,7 @@ func (s *Script) Optimize1() {
 					s.changed = true
 				}
 				return true
-			}
-			if t.Op == NEQ {
+			case NEQ:
 				lr, rok := t.Right.(*LValue)
 				ll, lok := t.Left.(*LValue)
 				if rok && lok && lr.Name == ll.Name {
@@ -2161,43 +2154,98 @@ func (s *Script) Optimize1() {
 					s.changed = true
 				}
 				return true
-			}
-			right, ok := t.Right.(NumericConstant)
-			if t.Op != '/' || !ok {
-				return true
-			}
-			switch t.Left.GetType() {
-			case FLOAT, VECTOR:
-				// Invert division by a constant into
-				// a multiplication.
-				v := *right.Float()
-				if v.Val == 0 {
-					t.yy.Errorf("divide by 0")
-					return true
+			case '*':
+				if right, ok := t.Right.(NumericConstant); ok {
+					switch v := right.(type) {
+					case *IntConstant:
+						switch v.Val {
+						case 0:
+							if !hasSideEffect(t.Left) {
+								Replace(t, t.Right)
+								s.changed = true
+							}
+						case 1:
+							Replace(t, t.Left)
+							s.changed = true
+						}
+					case *FloatConstant:
+						if v.Val == 1 {
+							Replace(t, t.Left)
+							s.changed = true
+						}
+					}
+				} else if left, ok := t.Left.(NumericConstant); ok {
+					switch v := left.(type) {
+					case *IntConstant:
+						switch v.Val {
+						case 0:
+							if !hasSideEffect(t.Right) {
+								Replace(t, t.Left)
+								s.changed = true
+							}
+						case 1:
+							Replace(t, t.Right)
+							s.changed = true
+						}
+					case *FloatConstant:
+						if v.Val == 1 {
+							Replace(t, t.Left)
+							s.changed = true
+						}
+					}
 				}
-				v.Val = 1 / v.Val
-				t.Op = '*'
-				t.Right = &v
-				s.changed = true
-			case INTEGER:
-				i, ok := right.(*IntConstant)
-				if !ok {
-					return true
+			case '/':
+				if right, ok := t.Right.(NumericConstant); ok {
+					switch t.Left.GetType() {
+					case FLOAT, VECTOR:
+						// Invert division by a constant into
+						// a multiplication.
+						v := *right.Float()
+						if v.Val == 0 {
+							t.yy.Errorf("divide by 0")
+							return true
+						}
+						if v.Val == 1 {
+							Replace(t, t.Left)
+							s.changed = true
+							return true
+						}
+						v.Val = 1 / v.Val
+						t.Op = '*'
+						t.Right = &v
+						s.changed = true
+					case INTEGER:
+						i, ok := right.(*IntConstant)
+						if !ok {
+							return true
+						}
+						if i.Val == 0 {
+							t.yy.Errorf("divide by 0")
+							return true
+						}
+						if i.Val == 1 {
+							s.changed = true
+							Replace(t, t.Left)
+						}
+						// convert interger power of 2 divides into
+						// a right shift
+						if (i.Val & (i.Val - 1)) != 0 {
+							return true
+						}
+						pi := *i
+						pi.Val = int32(bits.TrailingZeros32(uint32(i.Val)))
+						t.Right = &pi
+						t.Op = SHIFT_RIGHT
+						s.changed = true
+					}
+				} else if left, ok := t.Left.(NumericConstant); ok {
+					if hasSideEffect(t.Right) {
+						return true
+					}
+					if left.Float().Val == 0 {
+						Replace(t, t.Left)
+					}
 				}
-				if i.Val == 0 {
-					t.yy.Errorf("divide by 0")
-					return true
-				}
-				// convert interger power of 2 divides into
-				// a right shift
-				if (i.Val & (i.Val - 1)) != 0 {
-					return true
-				}
-				pi := *i
-				pi.Val = int32(bits.TrailingZeros32(uint32(i.Val)))
-				t.Right = &pi
-				t.Op = SHIFT_RIGHT
-				s.changed = true
 			}
 		}
 		return true
@@ -2564,9 +2612,9 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{'+', LIST, QUATERNION}:              LIST,
 	[3]KeyWord{'+', LIST, STRING}:                  LIST,
 	[3]KeyWord{'+', LIST, VECTOR}:                  LIST,
-	[3]KeyWord{'+', MAP, MAP}:                      MAP,
 	[3]KeyWord{'+', LLKEY, LIST}:                   LIST,
 	[3]KeyWord{'+', LLKEY, STRING}:                 STRING,
+	[3]KeyWord{'+', MAP, MAP}:                      MAP,
 	[3]KeyWord{'+', QUATERNION, LIST}:              LIST,
 	[3]KeyWord{'+', QUATERNION, QUATERNION}:        QUATERNION,
 	[3]KeyWord{'+', STRING, LIST}:                  LIST,
@@ -2580,9 +2628,9 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{'-', INTEGER, 0}:                    INTEGER,
 	[3]KeyWord{'-', INTEGER, FLOAT}:                FLOAT,
 	[3]KeyWord{'-', INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{'-', MAP, STRING}:                   MAP,
 	[3]KeyWord{'-', QUATERNION, QUATERNION}:        QUATERNION,
 	[3]KeyWord{'-', VECTOR, VECTOR}:                VECTOR,
-	[3]KeyWord{'-', MAP, STRING}:                   MAP,
 	[3]KeyWord{'.', QUATERNION, FLOAT}:             FLOAT,
 	[3]KeyWord{'.', VECTOR, FLOAT}:                 FLOAT,
 	[3]KeyWord{'/', FLOAT, FLOAT}:                  FLOAT,
@@ -2602,11 +2650,11 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{'=', FLOAT, FLOAT}:                  FLOAT,
 	[3]KeyWord{'=', FLOAT, INTEGER}:                FLOAT,
 	[3]KeyWord{'=', INTEGER, INTEGER}:              INTEGER,
-	[3]KeyWord{'=', MAP, MAP}:                      MAP,
-	[3]KeyWord{'=', LIST, MAP}:                     LIST,
 	[3]KeyWord{'=', LIST, LIST}:                    LIST,
+	[3]KeyWord{'=', LIST, MAP}:                     LIST,
 	[3]KeyWord{'=', LLKEY, LLKEY}:                  LLKEY,
 	[3]KeyWord{'=', LLKEY, STRING}:                 LLKEY,
+	[3]KeyWord{'=', MAP, MAP}:                      MAP,
 	[3]KeyWord{'=', QUATERNION, QUATERNION}:        QUATERNION,
 	[3]KeyWord{'=', STRING, LLKEY}:                 STRING,
 	[3]KeyWord{'=', STRING, STRING}:                STRING,
@@ -2640,16 +2688,16 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{DIV_ASSIGN, FLOAT, INTEGER}:         FLOAT,
 	[3]KeyWord{DIV_ASSIGN, INTEGER, FLOAT}:         FLOAT,
 	[3]KeyWord{DIV_ASSIGN, INTEGER, INTEGER}:       INTEGER,
-	[3]KeyWord{DIV_ASSIGN, VECTOR, QUATERNION}:     QUATERNION,
 	[3]KeyWord{DIV_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
+	[3]KeyWord{DIV_ASSIGN, VECTOR, QUATERNION}:     QUATERNION,
 	[3]KeyWord{EQ, FLOAT, FLOAT}:                   INTEGER,
 	[3]KeyWord{EQ, FLOAT, INTEGER}:                 INTEGER,
 	[3]KeyWord{EQ, INTEGER, FLOAT}:                 INTEGER,
 	[3]KeyWord{EQ, INTEGER, INTEGER}:               INTEGER,
 	[3]KeyWord{EQ, LIST, LIST}:                     INTEGER,
-	[3]KeyWord{EQ, MAP, MAP}:                       INTEGER,
 	[3]KeyWord{EQ, LLKEY, LLKEY}:                   INTEGER,
 	[3]KeyWord{EQ, LLKEY, STRING}:                  INTEGER,
+	[3]KeyWord{EQ, MAP, MAP}:                       INTEGER,
 	[3]KeyWord{EQ, QUATERNION, QUATERNION}:         INTEGER,
 	[3]KeyWord{EQ, STRING, LLKEY}:                  INTEGER,
 	[3]KeyWord{EQ, STRING, STRING}:                 INTEGER,
@@ -2663,16 +2711,17 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{LEQ, FLOAT, INTEGER}:                INTEGER,
 	[3]KeyWord{LEQ, INTEGER, FLOAT}:                INTEGER,
 	[3]KeyWord{LEQ, INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{LSHIFT_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{MOD_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{MUL_ASSIGN, FLOAT, FLOAT}:           FLOAT,
 	[3]KeyWord{MUL_ASSIGN, FLOAT, INTEGER}:         FLOAT,
 	[3]KeyWord{MUL_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{MUL_ASSIGN, QUATERNION, FLOAT}:      QUATERNION,
 	[3]KeyWord{MUL_ASSIGN, QUATERNION, INTEGER}:    QUATERNION,
+	[3]KeyWord{MUL_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
 	[3]KeyWord{MUL_ASSIGN, VECTOR, FLOAT}:          VECTOR,
 	[3]KeyWord{MUL_ASSIGN, VECTOR, INTEGER}:        VECTOR,
 	[3]KeyWord{MUL_ASSIGN, VECTOR, QUATERNION}:     VECTOR,
-	[3]KeyWord{MUL_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
 	[3]KeyWord{NEQ, FLOAT, FLOAT}:                  INTEGER,
 	[3]KeyWord{NEQ, FLOAT, INTEGER}:                INTEGER,
 	[3]KeyWord{NEQ, INTEGER, FLOAT}:                INTEGER,
@@ -2684,15 +2733,16 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{NEQ, STRING, LLKEY}:                 INTEGER,
 	[3]KeyWord{NEQ, STRING, STRING}:                INTEGER,
 	[3]KeyWord{NEQ, VECTOR, VECTOR}:                INTEGER,
+	[3]KeyWord{RSHIFT_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{SHIFT_LEFT, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{SHIFT_RIGHT, INTEGER, INTEGER}:      INTEGER,
 	[3]KeyWord{SUB_ASSIGN, FLOAT, FLOAT}:           FLOAT,
 	[3]KeyWord{SUB_ASSIGN, FLOAT, INTEGER}:         FLOAT,
 	[3]KeyWord{SUB_ASSIGN, INTEGER, FLOAT}:         FLOAT,
 	[3]KeyWord{SUB_ASSIGN, INTEGER, INTEGER}:       INTEGER,
+	[3]KeyWord{SUB_ASSIGN, MAP, STRING}:            MAP,
 	[3]KeyWord{SUB_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
 	[3]KeyWord{SUB_ASSIGN, VECTOR, VECTOR}:         VECTOR,
-	[3]KeyWord{SUB_ASSIGN, MAP, STRING}:            MAP,
 }
 
 // CheckUndefined checks for undefined variables and functions as well as type
