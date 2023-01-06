@@ -19,3 +19,4 @@ script/types_generated.go
 script/y.output
 LSL Parse.pages
 r
+lslparse
