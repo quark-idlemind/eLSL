@@ -1,0 +1,10 @@
+module github.com/quark-idlemind/elsl
+
+go 1.19
+
+require (
+	github.com/clbanning/mxj v1.8.4
+	github.com/pborman/getopt/v2 v2.1.0
+	github.com/pborman/indent v1.1.1
+	github.com/pborman/options v1.3.0
+)
