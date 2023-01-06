@@ -1,0 +1,3 @@
+#!/bin/ksh
+
+../lslparse $1 | sed "s,^,// ,"
