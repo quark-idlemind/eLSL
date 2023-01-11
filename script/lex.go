@@ -295,6 +295,8 @@ type yyLex struct {
 	repeat    []*token // tokens in the last #repeat block
 	repdex    int      // next index in the repeat slice to use
 	replast   *token   // first token following a #endrepeat
+	uid2source map[UniqueID]*Source
+
 }
 
 type UniqueID struct {
@@ -302,6 +304,8 @@ type UniqueID struct {
 	Name  string
 	Param bool
 }
+
+var NullUniqueID UniqueID
 
 type Location struct {
 	File   string
@@ -462,6 +466,7 @@ func newLexer(path string, data []byte) *yyLex {
 		defines: map[string][]byte{},
 		pragmas: map[string]bool{},
 		cxref:   map[UniqueID][]Location{},
+		uid2source:   map[UniqueID]*Source{},
 		date:    time.Now().Format("2006:01:02-15:04:05"),
 	}
 	x.initScope()
@@ -498,6 +503,7 @@ func (x *yyLex) newScope() *Scope {
 }
 
 func (x *yyLex) addRef(uid UniqueID, loc Location) {
+	// If n is not nil then this is a decleration.
 	// If the uid passed isn't found, check to see if it is a
 	// parameter.  The scope:name is unique, the Param is just
 	// tagging along for the client.
@@ -1418,6 +1424,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "print-tree-pre":
 	case "print-tree-post":
 	case "print-call-tree":
+	case "elide-assignments":
 	case "show-debug":
 		ShowDebug = true
 	case "enhanced":
@@ -1446,8 +1453,8 @@ func (x *yyLex) cpp() {
 		}
 	case "path":
 		name, _ := getQuotedWord(line)
-		if name == "" {
-			x.Error("invalid #path path " + string(line))
+		if name == "" && false {
+			x.Error("invalid #path " + string(line))
 			return
 		}
 		x.path = name
@@ -1590,7 +1597,6 @@ func (x *yyLex) cpp() {
 		x.repeat = nil
 		x.repcnt = ntimes
 		x.repuse = false
-
 	case "endrepeat":
 		x.repuse = true
 	default:

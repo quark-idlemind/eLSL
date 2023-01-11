@@ -163,6 +163,9 @@ func (s *Script) Optimize() {
 		s.CheckUndefined()
 		s.CheckErrors()
 		s.CheckVars()
+		if s.lexer.pragmas["elide-assignments"] {
+			s.ElideUnusedAssignments()
+		}
 	}
 	s.Inline()
 	s.FixNot()
@@ -526,8 +529,7 @@ func (s *Script) CheckInit() {
 		}
 		def.Events.Events = append(def.Events.Events, se)
 	}
-	b := se.Body.(*Block)
-	b.Statements = append(blocks, b.Statements...)
+	se.Body.Statements = append(blocks, se.Body.Statements...)
 	reparent(se)
 }
 
@@ -646,11 +648,126 @@ func (s *Script) PlusPlus() {
 						Right:  n.Left,
 					})
 				}
-				fmt.Printf("Statement: %v\n", n.Op)
 			}
 		}
 		return true
 	})
+}
+
+func (s *Script) ElideUnusedAssignments() {
+	defer s.bailOnFailure()
+	changed := false
+	defer func() {
+		if changed {
+			s.changed = true
+		}
+	}()
+
+	type variable struct {
+		Type KeyWord
+		Name string
+		Uid  UniqueID
+		block *Block
+		n    Node // The node the variable is in
+	}
+
+	var variables []variable
+
+	// Look for multiple assignments to a variable prior to reference
+	// and collapse down to the final assignment.
+	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Function:
+			for _, p := range t.Parameters {
+				variables = append(variables, variable{
+					Uid:  p.Source.Uid,
+					Type: p.Type,
+					Name: p.Name,
+					n:    t,
+					block: t.Body,
+				})
+			}
+		case *Event:
+			for _, p := range t.Parameters {
+				variables = append(variables, variable{
+					Uid:  p.Source.Uid,
+					Type: p.Type,
+					Name: p.Name,
+					n:    t,
+					block: t.Body,
+				})
+			}
+		case *VariableDecl:
+			if notGlobal(n) {
+				variables = append(variables, variable{
+					Uid:  t.Source.Uid,
+					Type: t.Type,
+					Name: t.Name,
+					n:    t,
+					block: t.Parent().Parent().(*Block),
+				})
+			}
+		}
+		return true
+	})
+	for _, v := range variables {
+		s.elideAssignments(v.Uid, v.block, v.n)
+	}
+}
+
+func (s *Script) elideAssignments(uid UniqueID, b *Block, n Node) {
+	defer s.bailOnFailure()
+	changed := false
+	defer func() {
+		if changed {
+			s.changed = true
+		}
+	}()
+
+	if t, ok := n.(*VariableDecl); ok && t.Value != nil && b.VariableStatus(uid) != VReferenced {
+		t.Value = nil
+		changed = true
+	}
+	// This isn't really right as it does not handle the following:
+	//
+	//	integer i
+	//
+	//	i = 1;
+	//	if expr {
+	//		i = 2;
+	//	} else {
+	//		i = 3;
+	//	}
+	//	i = 4;
+	//	useme(i); // first reference to i.
+	//
+	// The assignements 1, 2, and 3 should all be removed as there is no
+	// way to use the values assigned.
+	for i, s := range b.Statements {
+		if s.VariableStatus(uid) != VAssigned {
+			continue
+		}
+		sn := Node(s)
+		if as, ok := sn.(*AStatement); ok {
+			sn = as.Node
+		}
+		fakeBlock := &Block{
+			Statements: b.Statements[i+1:],
+		}
+		if fakeBlock.VariableStatus(uid) != VAssigned {
+			continue
+		}
+		b, ok := sn.(*Binop)
+		if !ok || b.Op != '=' {
+			continue
+		}
+		gs, ok := Node(b.Left).(getSource)
+		if !ok || gs.getSource().Uid !=  uid {
+			continue
+		}
+		Replace(sn, b.Right)
+		changed = true
+	}
 }
 
 func (s *Script) Printf() {
@@ -2711,7 +2828,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{LEQ, FLOAT, INTEGER}:                INTEGER,
 	[3]KeyWord{LEQ, INTEGER, FLOAT}:                INTEGER,
 	[3]KeyWord{LEQ, INTEGER, INTEGER}:              INTEGER,
-	[3]KeyWord{LSHIFT_ASSIGN, INTEGER, INTEGER}:       INTEGER,
+	[3]KeyWord{LSHIFT_ASSIGN, INTEGER, INTEGER}:    INTEGER,
 	[3]KeyWord{MOD_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{MUL_ASSIGN, FLOAT, FLOAT}:           FLOAT,
 	[3]KeyWord{MUL_ASSIGN, FLOAT, INTEGER}:         FLOAT,
@@ -2733,7 +2850,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{NEQ, STRING, LLKEY}:                 INTEGER,
 	[3]KeyWord{NEQ, STRING, STRING}:                INTEGER,
 	[3]KeyWord{NEQ, VECTOR, VECTOR}:                INTEGER,
-	[3]KeyWord{RSHIFT_ASSIGN, INTEGER, INTEGER}:       INTEGER,
+	[3]KeyWord{RSHIFT_ASSIGN, INTEGER, INTEGER}:    INTEGER,
 	[3]KeyWord{SHIFT_LEFT, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{SHIFT_RIGHT, INTEGER, INTEGER}:      INTEGER,
 	[3]KeyWord{SUB_ASSIGN, FLOAT, FLOAT}:           FLOAT,
@@ -3141,6 +3258,19 @@ func (s *Script) CheckVars() {
 		}
 		return true
 	})
+}
+
+func notGlobal(n Node) bool {
+	for n != nil {
+		switch n.(type) {
+		case *Function:
+			return true
+		case *Event:
+			return true
+		}
+		n = n.Parent()
+	}
+	return false
 }
 
 func (s *Script) Revive() {

@@ -2180,10 +2180,10 @@ lvalue
 			switch $3 {
 			case "x", "y", "z", "s":
 			default:
-				yyDollar[3].Errorf("rotation element must be x, y, z, or s, not %s", $3)
+				yyDollar[3].Errorf("vector/rotation element must be x, y, z, or s, not %s", $3)
 			}
 		default:
-			yyDollar[1].Errorf("invalid type %d in %s.%s\n", lval.Type, $1, $3)
+			yyDollar[1].Errorf("invalid type %v in %s.%s\n", lval.Type, $1, $3)
 		}
 		$$ = &Binop{
 			yy:   yyDollar[2],

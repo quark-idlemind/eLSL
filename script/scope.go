@@ -9,8 +9,9 @@ import (
 var scopeStack []*Scope
 
 type Source struct {
-	Type        KeyWord // What type of thing this is
-	Name        string  // Name of the variable, const, function
+	Uid         UniqueID // Unique ID identifying this item
+	Type        KeyWord  // What type of thing this is
+	Name        string   // Name of the variable, const, function
 	Scope       *Scope
 	IsParameter bool // true if this is a parameter
 	Node        Expression
@@ -171,7 +172,7 @@ func (x *yyLex) initScope() {
 		}
 		f.Parameters = []*Variable{v0, v1}
 	}
-	// Constants are returned in text for and need to be parsed.  This
+	// Constants are returned in text form and need to be parsed.  This
 	// elminates the need to parse vectors and quaterinions.
 	x.pushImport("$builtin$", functions.Builtins)
 	x.pushImport("$internal constants$", llConstants)
@@ -250,17 +251,37 @@ func (s *Scope) Add(yy *yySymType, kind KeyWord, name string, node Expression) *
 }
 
 func (s *Scope) add(yy *yySymType, kind KeyWord, name string, node Expression, isParam bool) *Source {
+	uid := UniqueID{
+		Scope: s.id,
+		Name:  name,
+		Param: isParam,
+	}
+	// Normally each identifier should only be declared once except in the
+	// case of functions:
+	//	foo();
+	//	foo() {... }
+	// The first one has no body so this is just a forward decleration.  If
+	// the Node is a Fuction without any body then it was the forward
+	// decleration and can be ignored.  If not there is some internal error.
+/*
+	if src := s.lex.uid2source[uid]; src != nil {
+		f, ok := src.Node.(*Function)
+		if !ok || f.Body != nil {
+			node.YYp().Errorf("%s:%d:%d: %v added twice\n%#v\n%#v", yy.file, yy.line, yy.column, uid, src.Node, node)
+		}
+	}
+*/
+
 	src := &Source{
 		Type:  kind,
 		Name:  name,
 		Node:  node,
 		Scope: s,
+		Uid: uid,
 	}
-	yy.lex.addRef(UniqueID{
-		Scope: s.id,
-		Name:  name,
-		Param: isParam,
-	}, Location{
+	s.lex.uid2source[uid] = src
+
+	yy.lex.addRef(src.Uid, Location{
 		File:   yy.file,
 		Line:   yy.line,
 		Column: yy.column,
@@ -302,11 +323,9 @@ func (s *Scope) Lookup(name string) *Source {
 
 func (yy *yySymType) Lookup(name string) *Source {
 	for s := yy.scope; s != nil; s = s.parent {
+
 		if src := s.Lookup(name); src != nil {
-			yy.lex.addRef(UniqueID{
-				Scope: src.Scope.id,
-				Name:  name,
-			}, Location{
+			yy.lex.addRef(src.Uid, Location{
 				File:   yy.file,
 				Line:   yy.line,
 				Column: yy.column,

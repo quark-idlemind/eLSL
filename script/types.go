@@ -18,6 +18,36 @@ const (
 	WalkBoth          // Call parent nodes before and after
 )
 
+// These are the possible ways a node can use a variable.
+// A nodes value is based on that node and any child nodes.
+//
+// A variable is referenced if in any branch of the node there was a reference
+// prior to an assign, if any.  A variable is assigned only if all branches
+// assign the variable prior to any reference.
+type VStatus int
+
+const (
+	VIgnored    = VStatus(iota) // is not assigned or referenced
+	VReferenced                 // any branch is a reference
+	VAssigned                   // all branches are an assignment first
+	VPartial                    // was assigned in one, but not all branches
+)
+
+func (s VStatus) String() string {
+	switch s {
+	case VIgnored:
+		return "VIgnored"
+	case VReferenced:
+		return "VReferenced"
+	case VAssigned:
+		return "VAssigned"
+	case VPartial:
+		return "VPartial"
+	default:
+		return fmt.Sprintf("V-%d", s)
+	}
+}
+
 // Newline can be changed to " " to eliminate newlines in the output.
 var Newline = "\n"
 var Space = " "
@@ -37,6 +67,7 @@ type Node interface {
 	// The following methods are automatically generated
 	// and are found types_generated.go.
 	Walk(int, []Node, walkFn)
+	Children() []Node
 	Replace(old, new Node) bool
 	Clone() Node
 	YY() yySymType
@@ -44,6 +75,7 @@ type Node interface {
 	Parent() Node
 	SetParent(Node)
 	PrintTree(string, int)
+	VariableStatus(UniqueID) VStatus
 }
 
 type Skip interface {
@@ -83,12 +115,43 @@ type Statement interface {
 
 type getSource interface {
 	getSource() *Source
+	UID() UniqueID
 }
+
+type variableStatus interface {
+	variableStatus(UniqueID) VStatus
+}
+
+func ignoreNode(n Node) bool {
+	if n == nil {
+		return true
+	}
+	if e, ok := n.(Elider); ok {
+		if e.IsElided() {
+			return true
+		}
+	}
+	if s, ok := n.(Skip); ok {
+		if s.Skip() {
+			return true
+		}
+	}
+	return false
+}
+
+// Struct tags:
+//
+//	decl	Inidicates how many parents above us our scope is
+//	order	Order in which we should look at Nodes.  If a Node
+//		of level N is assigned or referenced you can ignore
+//		levels above N.  Multiple nodes of the same level
+//		must be evaluated in parallel.  An order of 0 means
+//		the statements should be evaluated serially.
 
 type AStatement struct {
 	parent Node
 	yy     yySymType
-	Node   Node
+	Node   Node `order:"0"`
 }
 
 func (s *AStatement) Skip() bool   { return s.Node == nil }
@@ -103,12 +166,19 @@ func (s *AStatement) String() string {
 	return fmt.Sprintf("%v;"+Newline, s.Node)
 }
 
+func (s *AStatement) variableStatus(uid UniqueID) VStatus {
+	if s.Node == nil {
+		return VIgnored
+	}
+	return s.Node.VariableStatus(uid)
+}
+
 type Binop struct {
 	parent Node
 	yy     yySymType
 	Op     KeyWord
-	Left   Expression
-	Right  Expression
+	Left   Expression `order:"0"`
+	Right  Expression `order:"0"`
 }
 
 func (b *Binop) Skip() bool { return b.Left == nil && b.Right == nil }
@@ -143,11 +213,30 @@ func (b *Binop) String() string {
 		return fmt.Sprintf("%v%s%v%s%v", b.Left, Space, b.Op, Space, b.Right)
 	}
 }
+func (b *Binop) variableStatus(uid UniqueID) (vs VStatus) {
+	if b.Left == nil && b.Right == nil {
+		fmt.Printf("Nil binop\n")
+		return VIgnored
+	}
+	if b.Right == nil || b.Left == nil {
+		fmt.Printf("Partial binop: %v\n", b)
+		return  VIgnored
+	}
+	left := b.Left.VariableStatus(uid)
+	right := b.Right.VariableStatus(uid)
+	if right == VReferenced {
+		return VReferenced
+	}
+	if lv, ok := b.Left.(*LValue); ok && b.Op == '=' && lv.Source.Uid == uid {
+		return VAssigned
+	}
+	return left
+}
 
 type Block struct {
 	parent     Node
 	yy         yySymType
-	Statements []Statement
+	Statements []Statement `order:"S0"`
 }
 
 func (*Block) amStatement() {}
@@ -187,6 +276,14 @@ func (b *Block) String() string {
 	}
 	return buf.String()
 }
+func (b *Block) variableStatus(uid UniqueID) (vs VStatus) {
+	for _, s := range b.Statements {
+		if ss := s.VariableStatus(uid); ss != VIgnored {
+			return ss
+		}
+	}
+	return VIgnored
+}
 
 type Break struct {
 	parent Node
@@ -208,8 +305,8 @@ type Call struct {
 	yy         yySymType
 	Return     KeyWord // filled in once we know
 	Name       string
-	Parameters []Expression
-	Expr       Expression // only used when expanding an inline expression
+	Parameters []Expression `order:"0"`
+	Expr       Expression   // only used when expanding an inline expression
 	Source     *Source
 }
 
@@ -252,12 +349,24 @@ func (c *Call) String() string {
 	fmt.Fprintf(&b, ")")
 	return b.String()
 }
+func (c *Call) variableStatus(uid UniqueID) VStatus {
+	for n := len(c.Parameters) - 1; n >= 0; n-- {
+		p := c.Parameters[n]
+		switch p.VariableStatus(uid) {
+		case VReferenced:
+			return VReferenced
+		case VAssigned:
+			return VAssigned
+		}
+	}
+	return VIgnored
+}
 
 type Case struct {
 	parent     Node
 	yy         yySymType
-	Exprs      []Expression
-	Statements *StatementList
+	Exprs      []Expression   `order:"0"`
+	Statements *StatementList `order:"0"`
 }
 
 func makeSafe(e Expression) Expression {
@@ -352,7 +461,7 @@ func (c *Comment) String() string {
 type CompoundExpression struct {
 	parent Node
 	yy     yySymType
-	Expr   Expression
+	Expr   Expression `order:"0"`
 }
 
 func (c *CompoundExpression) Skip() bool       { return c.Expr == nil }
@@ -362,6 +471,9 @@ func (c *CompoundExpression) String() string {
 		return ""
 	}
 	return fmt.Sprintf("(%v)", c.Expr)
+}
+func (c *CompoundExpression) variableStatus(uid UniqueID) VStatus {
+	return c.Expr.VariableStatus(uid)
 }
 
 type Const struct {
@@ -395,8 +507,8 @@ func (*Consts) String() string { return "" }
 type Do struct {
 	parent Node
 	yy     yySymType
-	Expr   Expression
-	Body   Node
+	Expr   Expression `order:"0"`
+	Body   Node       `order:"1"`
 	Label  string
 }
 
@@ -408,6 +520,12 @@ func (d *Do) String() string {
 		fmt.Fprintf(&b, "@%s;"+Newline, d.Label)
 	}
 	return b.String()
+}
+func (d *Do) variableStatus(uid UniqueID) VStatus {
+	if s := d.Body.VariableStatus(uid); s != VIgnored {
+		return s
+	}
+	return d.Expr.VariableStatus(uid)
 }
 
 type EmptyStatement struct {
@@ -442,16 +560,15 @@ type Event struct {
 	parent     Node
 	yy         yySymType
 	Name       string
-	Parameters []*Variable
-	Body       Node
+	Parameters []*Variable `decl:"0"`
+	Body       *Block        `order:"0"`
 	ElideEmpty bool
 }
 
 func (e *Event) String() string {
 	var b strings.Builder
 	if e.ElideEmpty {
-		b, ok := e.Body.(*Block)
-		if ok && len(b.Statements) == 0 {
+		if len(e.Body.Statements) == 0 {
 			return ""
 		}
 	}
@@ -472,7 +589,7 @@ type EventDecl struct {
 	parent     Node
 	yy         yySymType
 	Name       string
-	Parameters []*Variable
+	Parameters []*Variable `decl"true"`
 	Source     *Source
 }
 
@@ -506,6 +623,14 @@ func (e *ExprList) String() string {
 		fmt.Fprint(&b, e)
 	}
 	return b.String()
+}
+func (e *ExprList) variableStatus(uid UniqueID) VStatus {
+	for _, e := range e.Exprs {
+		if s := e.VariableStatus(uid); s != VIgnored {
+			return s
+		}
+	}
+	return VIgnored
 }
 
 type MapEntry struct {
@@ -688,10 +813,10 @@ func (f *FloatConstant) String() string {
 type For struct {
 	parent Node
 	yy     yySymType
-	Expr1  Expression
-	Expr2  Expression
-	Expr3  Expression
-	Body   Node
+	Expr1  Expression `order:"0"`
+	Expr2  Expression `order:"1"`
+	Expr3  Expression `order:"2"`
+	Body   Node       `order:"2"`
 	Label  string
 }
 
@@ -704,14 +829,26 @@ func (f *For) String() string {
 	}
 	return b.String()
 }
+func (f *For) variableStatus(uid UniqueID) VStatus {
+	if s := f.Expr1.VariableStatus(uid); s != VIgnored {
+		return s
+	}
+	if s := f.Expr2.VariableStatus(uid); s != VIgnored {
+		return s
+	}
+	if s := f.Body.VariableStatus(uid); s != VIgnored {
+		return s
+	}
+	return f.Expr3.VariableStatus(uid)
+}
 
 type Function struct {
 	parent     Node
 	yy         yySymType
 	Name       string
 	Return     KeyWord
-	Parameters []*Variable
-	Body       *Block
+	Parameters []*Variable `decl:"0"`
+	Body       *Block      `order:"0"`
 	Source     *Source
 	Inits      *StatementList
 	Inlined    bool
@@ -813,9 +950,9 @@ func (r *IReturn) String() string {
 type If struct {
 	parent Node
 	yy     yySymType
-	Expr   Expression
-	Body   Node
-	Else   Node
+	Expr   Expression `order:"0"`
+	Body   Node       `order:"1"`
+	Else   Node       `order:"1"`
 }
 
 func isIf(n Node) bool {
@@ -867,6 +1004,37 @@ func (i *If) String() string {
 		fmt.Fprintf(&b, "else%s%v", nl, indent(bb.Statements[0]))
 	}
 	return b.String()
+}
+func (i *If) variableStatus(uid UniqueID) VStatus {
+	if s := i.Expr.VariableStatus(uid); s != VIgnored {
+		return s
+	}
+	if i.Else == nil {
+		if i.Body.VariableStatus(uid) != VIgnored {
+			return VReferenced
+		}
+		return VIgnored
+	}
+	if i.Body == nil {
+		if i.Else.VariableStatus(uid) != VIgnored {
+			return VReferenced
+		}
+		return VIgnored
+	}
+	bs := i.Body.VariableStatus(uid)
+	es := i.Else.VariableStatus(uid)
+	switch {
+	case bs == es:
+		return bs
+	case bs == VReferenced || es == VReferenced:
+		return VReferenced
+	case bs == VAssigned || es == VAssigned:
+		return VPartial
+	case bs != VIgnored:
+		return bs
+	default:
+		return es
+	}
 }
 
 type IntConstant struct {
@@ -977,6 +1145,11 @@ func (j *Jump) TreeData() string { return fmt.Sprintf(" (%s)", j.Name) }
 func (j *Jump) String() string {
 	return fmt.Sprintf("jump %s;"+Newline, j.Name)
 }
+func (j *Jump) variableStatus(uid UniqueID) VStatus {
+	// We have no idea what the jump will do so we just say it
+	// references our variable.
+	return VReferenced
+}
 
 type KeyWord int
 
@@ -1057,7 +1230,7 @@ func (k KeyWord) String() string {
 type LStatement struct {
 	parent Node
 	yy     yySymType
-	Node   Node
+	Node   Node `order:"L0"`
 }
 
 func (s *LStatement) amStatement() {}
@@ -1067,12 +1240,15 @@ func (s *LStatement) String() string {
 	}
 	return fmt.Sprintf("%v", s.Node)
 }
+func (s *LStatement) variableStatus(uid UniqueID) VStatus {
+	return s.Node.VariableStatus(uid)
+}
 
 type LValue struct {
 	parent Node
 	yy     yySymType
 	Type   KeyWord
-	Name   string
+	Name   string `lvalue:"true"`
 	Source *Source
 	Expr   Expression // filled in by inline expansion
 }
@@ -1099,6 +1275,15 @@ func (n *LValue) isField() bool {
 	}
 	return false
 }
+func (n *LValue) variableStatus(uid UniqueID) VStatus {
+	if n == nil || n.Source == nil {
+		return VIgnored
+	}
+	if n.Source.Uid != uid {
+		return VIgnored
+	}
+	return VReferenced
+}
 
 type Label struct {
 	parent Node
@@ -1117,7 +1302,7 @@ func (l *Label) String() string {
 type List struct {
 	parent Node
 	yy     yySymType
-	Exprs  []Expression
+	Exprs  []Expression `order:"0"`
 }
 
 func (*List) GetType() KeyWord { return LIST }
@@ -1151,6 +1336,14 @@ func (l *List) String() string {
 	fmt.Fprintf(&b, "]")
 	return b.String()
 }
+func (l *List) variableStatus(uid UniqueID) VStatus {
+	for _, e := range l.Exprs {
+		if s := e.VariableStatus(uid); s != VIgnored {
+			return s
+		}
+	}
+	return VIgnored
+}
 
 type NoStatement struct {
 	parent Node
@@ -1165,30 +1358,39 @@ type Postfix struct {
 	parent Node
 	yy     yySymType
 	Op     KeyWord
-	Left   Expression
+	Left   Expression `order:"0"`
 }
 
 func (p *Postfix) GetType() KeyWord { return p.Left.GetType() }
 func (p *Postfix) String() string {
 	return fmt.Sprintf("%v%v", p.Left, p.Op)
 }
+func (p *Postfix) variableStatus(uid UniqueID) VStatus {
+	return p.Left.VariableStatus(uid)
+}
 
 type Prefix struct {
 	parent Node
 	yy     yySymType
 	Op     KeyWord
-	Right  Expression
+	Right  Expression `order:"0"`
 }
 
 func (p *Prefix) GetType() KeyWord { return p.Right.GetType() }
 func (p *Prefix) String() string {
 	return fmt.Sprintf("%v%v", p.Op, p.Right)
 }
+func (p *Prefix) variableStatus(uid UniqueID) VStatus {
+	return p.Right.VariableStatus(uid)
+}
 
 type Quaternion struct {
-	parent     Node
-	yy         yySymType
-	X, Y, Z, S Expression
+	parent Node
+	yy     yySymType
+	X      Expression `order:"0"`
+	Y      Expression `order:"0"`
+	Z      Expression `order:"0"`
+	S      Expression `order:"0"`
 }
 
 func (*Quaternion) GetType() KeyWord { return QUATERNION }
@@ -1257,11 +1459,23 @@ func (q *Quaternion) Binop(op KeyWord, e Expression) Expression {
 func (q *Quaternion) String() string {
 	return fmt.Sprintf("<%v,%s%v,%s%v,%s%v>", q.X, Space, q.Y, Space, q.Z, Space, q.S)
 }
+func (q *Quaternion) variableStatus(uid UniqueID) VStatus {
+	if s := q.X.VariableStatus(uid); s != VIgnored {
+		return s
+	}
+	if s := q.Y.VariableStatus(uid); s != VIgnored {
+		return s
+	}
+	if s := q.Z.VariableStatus(uid); s != VIgnored {
+		return s
+	}
+	return q.S.VariableStatus(uid)
+}
 
 type Return struct {
 	parent Node
 	yy     yySymType
-	Expr   Expression
+	Expr   Expression `order:"0"`
 }
 
 func (*Return) amStatement() {}
@@ -1270,6 +1484,9 @@ func (r *Return) String() string {
 		return "return;" + Newline
 	}
 	return fmt.Sprintf("return %v;"+Newline, r.Expr)
+}
+func (r Return) variableStatus(uid UniqueID) VStatus {
+	return r.Expr.VariableStatus(uid)
 }
 
 // IReturn is $return which is only valid in inlines functions that have no
@@ -1347,10 +1564,10 @@ type Slice struct {
 	yy     yySymType
 	Type   KeyWord
 	RType  KeyWord
-	LHS    Expression
-	Start  Expression
-	Stop   Expression
-	Value  Expression
+	LHS    Expression `order:"0"`
+	Start  Expression `order:"0"`
+	Stop   Expression `order:"0"`
+	Value  Expression `order:"0"`
 	Source *Source
 }
 
@@ -1718,7 +1935,7 @@ func (s *State) String() string {
 type StatementList struct {
 	parent     Node
 	yy         yySymType
-	Statements []Statement
+	Statements []Statement `order:"L0"`
 }
 
 func (s *StatementList) String() string {
@@ -1727,6 +1944,14 @@ func (s *StatementList) String() string {
 		fmt.Fprintf(&b, "%v", s)
 	}
 	return b.String()
+}
+func (s *StatementList) variableStatus(uid UniqueID) VStatus {
+	for _, s := range s.Statements {
+		if ss := s.VariableStatus(uid); ss != VIgnored {
+			return ss
+		}
+	}
+	return VIgnored
 }
 
 type States struct {
@@ -1827,9 +2052,9 @@ func (s *StringLiteral) String() string { return s.Val }
 type Switch struct {
 	parent  Node
 	yy      yySymType
-	Cases   []*Case
-	Default *Case
-	Expr    Expression
+	Cases   []*Case    `order:"0"`
+	Default *Case      `order:"0"`
+	Expr    Expression `order:"0"`
 	Label   string
 	Mode    int32
 }
@@ -1979,7 +2204,7 @@ type Typecast struct {
 	parent Node
 	yy     yySymType
 	Type   KeyWord
-	Value  Expression
+	Value  Expression `order:"0"`
 }
 
 func (t *Typecast) GetType() KeyWord { return t.Type }
@@ -1990,6 +2215,9 @@ func (t *Typecast) String() string {
 	default:
 		return fmt.Sprintf("(%v)(%v)", t.Type, t.Value)
 	}
+}
+func (t *Typecast)variableStatus(uid UniqueID) VStatus {
+	return t.Value.VariableStatus(uid)
 }
 
 type Variable struct {
@@ -2014,9 +2242,9 @@ type VariableDecl struct {
 	parent Node
 	yy     yySymType
 	Type   KeyWord
-	Name   string
+	Name   string `decl:"2"`
 	Source *Source
-	Value  Expression // Initial value
+	Value  Expression `order:"0"` // Initial value
 	Elided bool
 }
 
@@ -2039,11 +2267,23 @@ func (v *VariableDecl) String() string {
 		return fmt.Sprintf("%v %v;"+Newline, v.Type, v.Name)
 	}
 }
+func (v *VariableDecl) variableStatus(uid UniqueID) VStatus {
+	// We can ignore our own decleration.
+	if v.Source.Uid == uid {
+		return VIgnored
+	}
+	if v.Value == nil {
+		return VIgnored
+	}
+	return v.Value.VariableStatus(uid)
+}
 
 type Vector struct {
-	parent  Node
-	yy      yySymType
-	X, Y, Z Expression
+	parent Node
+	yy     yySymType
+	X      Expression `order:"0"`
+	Y      Expression `order:"0"`
+	Z      Expression `order:"0"`
 }
 
 func (*Vector) GetType() KeyWord { return VECTOR }
@@ -2102,12 +2342,21 @@ func (v *Vector) Binop(op KeyWord, e Expression) Expression {
 func (v *Vector) String() string {
 	return fmt.Sprintf("<%v,%s%v,%s%v>", v.X, Space, v.Y, Space, v.Z)
 }
+func (v *Vector) variableStatus(uid UniqueID) VStatus {
+	if s := v.X.VariableStatus(uid); s != VIgnored {
+		return s
+	}
+	if s := v.Y.VariableStatus(uid); s != VIgnored {
+		return s
+	}
+	return v.Z.VariableStatus(uid)
+}
 
 type While struct {
 	parent Node
 	yy     yySymType
-	Expr   Expression
-	Body   Node
+	Expr   Expression `order:"0"`
+	Body   Node       `order:"1"`
 	Label  string
 }
 
@@ -2119,4 +2368,10 @@ func (w *While) String() string {
 		fmt.Fprintf(&b, "@%s;"+Newline, w.Label)
 	}
 	return b.String()
+}
+func (w *While) variableStatus(uid UniqueID) VStatus {
+	if s := w.Expr.VariableStatus(uid); s != VIgnored {
+		return s
+	}
+	return w.Body.VariableStatus(uid)
 }

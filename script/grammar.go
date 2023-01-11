@@ -3321,10 +3321,10 @@ yydefault:
 				switch yyDollar[3].sval {
 				case "x", "y", "z", "s":
 				default:
-					yyDollar[3].Errorf("rotation element must be x, y, z, or s, not %s", yyDollar[3].sval)
+					yyDollar[3].Errorf("vector/rotation element must be x, y, z, or s, not %s", yyDollar[3].sval)
 				}
 			default:
-				yyDollar[1].Errorf("invalid type %d in %s.%s\n", lval.Type, yyDollar[1].sval, yyDollar[3].sval)
+				yyDollar[1].Errorf("invalid type %v in %s.%s\n", lval.Type, yyDollar[1].sval, yyDollar[3].sval)
 			}
 			yyVAL.expression = &Binop{
 				yy:   yyDollar[2],
