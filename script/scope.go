@@ -263,21 +263,21 @@ func (s *Scope) add(yy *yySymType, kind KeyWord, name string, node Expression, i
 	// The first one has no body so this is just a forward decleration.  If
 	// the Node is a Fuction without any body then it was the forward
 	// decleration and can be ignored.  If not there is some internal error.
-/*
-	if src := s.lex.uid2source[uid]; src != nil {
-		f, ok := src.Node.(*Function)
-		if !ok || f.Body != nil {
-			node.YYp().Errorf("%s:%d:%d: %v added twice\n%#v\n%#v", yy.file, yy.line, yy.column, uid, src.Node, node)
+	/*
+		if src := s.lex.uid2source[uid]; src != nil {
+			f, ok := src.Node.(*Function)
+			if !ok || f.Body != nil {
+				node.YYp().Errorf("%s:%d:%d: %v added twice\n%#v\n%#v", yy.file, yy.line, yy.column, uid, src.Node, node)
+			}
 		}
-	}
-*/
+	*/
 
 	src := &Source{
 		Type:  kind,
 		Name:  name,
 		Node:  node,
 		Scope: s,
-		Uid: uid,
+		Uid:   uid,
 	}
 	s.lex.uid2source[uid] = src
 

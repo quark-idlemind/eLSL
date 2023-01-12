@@ -119,14 +119,14 @@ var num2ident = map[int]string{
 }
 
 var assignment = map[KeyWord]bool{
-	'=':        true,
-	ADD_ASSIGN: true,
-	SUB_ASSIGN: true,
-	MUL_ASSIGN: true,
-	DIV_ASSIGN: true,
-	MOD_ASSIGN: true,
-	OR_ASSIGN:  true,
-	AND_ASSIGN: true,
+	'=':           true,
+	ADD_ASSIGN:    true,
+	SUB_ASSIGN:    true,
+	MUL_ASSIGN:    true,
+	DIV_ASSIGN:    true,
+	MOD_ASSIGN:    true,
+	OR_ASSIGN:     true,
+	AND_ASSIGN:    true,
 	RSHIFT_ASSIGN: true,
 	LSHIFT_ASSIGN: true,
 }
@@ -269,34 +269,33 @@ const (
 
 type yyLex struct {
 	input
-	scope     *Scope // current scope
-	scopeId   int    // used to generate new scope IDs
-	allScopes []*Scope
-	fatal     bool
-	errors    []Error
-	warnings  []Error
-	stack     []input
-	comments  []string
-	defines   map[string][]byte
-	ignoring  []bool
-	mode      int
-	modes     []int // depth of #ifdefs
-	newlines  bool
-	lastToken *token
-	quick     bool
-	script    *Script
-	pragmas   map[string]bool
-	cxref     map[UniqueID][]Location
-	cxorder   []UniqueID
-	readXML   bool     // true if we should read the keywords XML file
-	date      string   // key of when this was compiled.
-	repcnt    int      // number of times to use repeat slice
-	repuse    bool     // true while gathering tokens for a #repeat
-	repeat    []*token // tokens in the last #repeat block
-	repdex    int      // next index in the repeat slice to use
-	replast   *token   // first token following a #endrepeat
+	scope      *Scope // current scope
+	scopeId    int    // used to generate new scope IDs
+	allScopes  []*Scope
+	fatal      bool
+	errors     []Error
+	warnings   []Error
+	stack      []input
+	comments   []string
+	defines    map[string][]byte
+	ignoring   []bool
+	mode       int
+	modes      []int // depth of #ifdefs
+	newlines   bool
+	lastToken  *token
+	quick      bool
+	script     *Script
+	pragmas    map[string]bool
+	cxref      map[UniqueID][]Location
+	cxorder    []UniqueID
+	readXML    bool     // true if we should read the keywords XML file
+	date       string   // key of when this was compiled.
+	repcnt     int      // number of times to use repeat slice
+	repuse     bool     // true while gathering tokens for a #repeat
+	repeat     []*token // tokens in the last #repeat block
+	repdex     int      // next index in the repeat slice to use
+	replast    *token   // first token following a #endrepeat
 	uid2source map[UniqueID]*Source
-
 }
 
 type UniqueID struct {
@@ -462,12 +461,12 @@ type number struct {
 
 func newLexer(path string, data []byte) *yyLex {
 	x := &yyLex{
-		input:   input{path: path, data: data, line: 1},
-		defines: map[string][]byte{},
-		pragmas: map[string]bool{},
-		cxref:   map[UniqueID][]Location{},
-		uid2source:   map[UniqueID]*Source{},
-		date:    time.Now().Format("2006:01:02-15:04:05"),
+		input:      input{path: path, data: data, line: 1},
+		defines:    map[string][]byte{},
+		pragmas:    map[string]bool{},
+		cxref:      map[UniqueID][]Location{},
+		uid2source: map[UniqueID]*Source{},
+		date:       time.Now().Format("2006:01:02-15:04:05"),
 	}
 	x.initScope()
 	yy := yySymType{

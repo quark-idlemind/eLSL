@@ -67,7 +67,6 @@ type Node interface {
 	// The following methods are automatically generated
 	// and are found types_generated.go.
 	Walk(int, []Node, walkFn)
-	Children() []Node
 	Replace(old, new Node) bool
 	Clone() Node
 	YY() yySymType
@@ -151,7 +150,7 @@ func ignoreNode(n Node) bool {
 type AStatement struct {
 	parent Node
 	yy     yySymType
-	Node   Node `order:"0"`
+	Node   Node
 }
 
 func (s *AStatement) Skip() bool   { return s.Node == nil }
@@ -177,8 +176,8 @@ type Binop struct {
 	parent Node
 	yy     yySymType
 	Op     KeyWord
-	Left   Expression `order:"0"`
-	Right  Expression `order:"0"`
+	Left   Expression
+	Right  Expression
 }
 
 func (b *Binop) Skip() bool { return b.Left == nil && b.Right == nil }
@@ -220,7 +219,7 @@ func (b *Binop) variableStatus(uid UniqueID) (vs VStatus) {
 	}
 	if b.Right == nil || b.Left == nil {
 		fmt.Printf("Partial binop: %v\n", b)
-		return  VIgnored
+		return VIgnored
 	}
 	left := b.Left.VariableStatus(uid)
 	right := b.Right.VariableStatus(uid)
@@ -236,7 +235,7 @@ func (b *Binop) variableStatus(uid UniqueID) (vs VStatus) {
 type Block struct {
 	parent     Node
 	yy         yySymType
-	Statements []Statement `order:"S0"`
+	Statements []Statement
 }
 
 func (*Block) amStatement() {}
@@ -305,8 +304,8 @@ type Call struct {
 	yy         yySymType
 	Return     KeyWord // filled in once we know
 	Name       string
-	Parameters []Expression `order:"0"`
-	Expr       Expression   // only used when expanding an inline expression
+	Parameters []Expression
+	Expr       Expression // only used when expanding an inline expression
 	Source     *Source
 }
 
@@ -365,8 +364,8 @@ func (c *Call) variableStatus(uid UniqueID) VStatus {
 type Case struct {
 	parent     Node
 	yy         yySymType
-	Exprs      []Expression   `order:"0"`
-	Statements *StatementList `order:"0"`
+	Exprs      []Expression
+	Statements *StatementList
 }
 
 func makeSafe(e Expression) Expression {
@@ -461,7 +460,7 @@ func (c *Comment) String() string {
 type CompoundExpression struct {
 	parent Node
 	yy     yySymType
-	Expr   Expression `order:"0"`
+	Expr   Expression
 }
 
 func (c *CompoundExpression) Skip() bool       { return c.Expr == nil }
@@ -507,8 +506,8 @@ func (*Consts) String() string { return "" }
 type Do struct {
 	parent Node
 	yy     yySymType
-	Expr   Expression `order:"0"`
-	Body   Node       `order:"1"`
+	Expr   Expression
+	Body   Node
 	Label  string
 }
 
@@ -560,8 +559,8 @@ type Event struct {
 	parent     Node
 	yy         yySymType
 	Name       string
-	Parameters []*Variable `decl:"0"`
-	Body       *Block        `order:"0"`
+	Parameters []*Variable
+	Body       *Block
 	ElideEmpty bool
 }
 
@@ -589,7 +588,7 @@ type EventDecl struct {
 	parent     Node
 	yy         yySymType
 	Name       string
-	Parameters []*Variable `decl"true"`
+	Parameters []*Variable
 	Source     *Source
 }
 
@@ -813,10 +812,10 @@ func (f *FloatConstant) String() string {
 type For struct {
 	parent Node
 	yy     yySymType
-	Expr1  Expression `order:"0"`
-	Expr2  Expression `order:"1"`
-	Expr3  Expression `order:"2"`
-	Body   Node       `order:"2"`
+	Expr1  Expression
+	Expr2  Expression
+	Expr3  Expression
+	Body   Node
 	Label  string
 }
 
@@ -847,8 +846,8 @@ type Function struct {
 	yy         yySymType
 	Name       string
 	Return     KeyWord
-	Parameters []*Variable `decl:"0"`
-	Body       *Block      `order:"0"`
+	Parameters []*Variable
+	Body       *Block
 	Source     *Source
 	Inits      *StatementList
 	Inlined    bool
@@ -950,9 +949,9 @@ func (r *IReturn) String() string {
 type If struct {
 	parent Node
 	yy     yySymType
-	Expr   Expression `order:"0"`
-	Body   Node       `order:"1"`
-	Else   Node       `order:"1"`
+	Expr   Expression
+	Body   Node
+	Else   Node
 }
 
 func isIf(n Node) bool {
@@ -1230,7 +1229,7 @@ func (k KeyWord) String() string {
 type LStatement struct {
 	parent Node
 	yy     yySymType
-	Node   Node `order:"L0"`
+	Node   Node
 }
 
 func (s *LStatement) amStatement() {}
@@ -1248,7 +1247,7 @@ type LValue struct {
 	parent Node
 	yy     yySymType
 	Type   KeyWord
-	Name   string `lvalue:"true"`
+	Name   string
 	Source *Source
 	Expr   Expression // filled in by inline expansion
 }
@@ -1302,7 +1301,7 @@ func (l *Label) String() string {
 type List struct {
 	parent Node
 	yy     yySymType
-	Exprs  []Expression `order:"0"`
+	Exprs  []Expression
 }
 
 func (*List) GetType() KeyWord { return LIST }
@@ -1358,7 +1357,7 @@ type Postfix struct {
 	parent Node
 	yy     yySymType
 	Op     KeyWord
-	Left   Expression `order:"0"`
+	Left   Expression
 }
 
 func (p *Postfix) GetType() KeyWord { return p.Left.GetType() }
@@ -1373,7 +1372,7 @@ type Prefix struct {
 	parent Node
 	yy     yySymType
 	Op     KeyWord
-	Right  Expression `order:"0"`
+	Right  Expression
 }
 
 func (p *Prefix) GetType() KeyWord { return p.Right.GetType() }
@@ -1387,10 +1386,10 @@ func (p *Prefix) variableStatus(uid UniqueID) VStatus {
 type Quaternion struct {
 	parent Node
 	yy     yySymType
-	X      Expression `order:"0"`
-	Y      Expression `order:"0"`
-	Z      Expression `order:"0"`
-	S      Expression `order:"0"`
+	X      Expression
+	Y      Expression
+	Z      Expression
+	S      Expression
 }
 
 func (*Quaternion) GetType() KeyWord { return QUATERNION }
@@ -1475,7 +1474,7 @@ func (q *Quaternion) variableStatus(uid UniqueID) VStatus {
 type Return struct {
 	parent Node
 	yy     yySymType
-	Expr   Expression `order:"0"`
+	Expr   Expression
 }
 
 func (*Return) amStatement() {}
@@ -1564,10 +1563,10 @@ type Slice struct {
 	yy     yySymType
 	Type   KeyWord
 	RType  KeyWord
-	LHS    Expression `order:"0"`
-	Start  Expression `order:"0"`
-	Stop   Expression `order:"0"`
-	Value  Expression `order:"0"`
+	LHS    Expression
+	Start  Expression
+	Stop   Expression
+	Value  Expression
 	Source *Source
 }
 
@@ -1935,7 +1934,7 @@ func (s *State) String() string {
 type StatementList struct {
 	parent     Node
 	yy         yySymType
-	Statements []Statement `order:"L0"`
+	Statements []Statement
 }
 
 func (s *StatementList) String() string {
@@ -2052,9 +2051,9 @@ func (s *StringLiteral) String() string { return s.Val }
 type Switch struct {
 	parent  Node
 	yy      yySymType
-	Cases   []*Case    `order:"0"`
-	Default *Case      `order:"0"`
-	Expr    Expression `order:"0"`
+	Cases   []*Case
+	Default *Case
+	Expr    Expression
 	Label   string
 	Mode    int32
 }
@@ -2204,7 +2203,7 @@ type Typecast struct {
 	parent Node
 	yy     yySymType
 	Type   KeyWord
-	Value  Expression `order:"0"`
+	Value  Expression
 }
 
 func (t *Typecast) GetType() KeyWord { return t.Type }
@@ -2216,7 +2215,7 @@ func (t *Typecast) String() string {
 		return fmt.Sprintf("(%v)(%v)", t.Type, t.Value)
 	}
 }
-func (t *Typecast)variableStatus(uid UniqueID) VStatus {
+func (t *Typecast) variableStatus(uid UniqueID) VStatus {
 	return t.Value.VariableStatus(uid)
 }
 
@@ -2242,9 +2241,9 @@ type VariableDecl struct {
 	parent Node
 	yy     yySymType
 	Type   KeyWord
-	Name   string `decl:"2"`
+	Name   string
 	Source *Source
-	Value  Expression `order:"0"` // Initial value
+	Value  Expression
 	Elided bool
 }
 
@@ -2281,9 +2280,9 @@ func (v *VariableDecl) variableStatus(uid UniqueID) VStatus {
 type Vector struct {
 	parent Node
 	yy     yySymType
-	X      Expression `order:"0"`
-	Y      Expression `order:"0"`
-	Z      Expression `order:"0"`
+	X      Expression
+	Y      Expression
+	Z      Expression
 }
 
 func (*Vector) GetType() KeyWord { return VECTOR }
@@ -2355,8 +2354,8 @@ func (v *Vector) variableStatus(uid UniqueID) VStatus {
 type While struct {
 	parent Node
 	yy     yySymType
-	Expr   Expression `order:"0"`
-	Body   Node       `order:"1"`
+	Expr   Expression
+	Body   Node
 	Label  string
 }
 

@@ -664,11 +664,11 @@ func (s *Script) ElideUnusedAssignments() {
 	}()
 
 	type variable struct {
-		Type KeyWord
-		Name string
-		Uid  UniqueID
+		Type  KeyWord
+		Name  string
+		Uid   UniqueID
 		block *Block
-		n    Node // The node the variable is in
+		n     Node // The node the variable is in
 	}
 
 	var variables []variable
@@ -680,31 +680,36 @@ func (s *Script) ElideUnusedAssignments() {
 		case *Function:
 			for _, p := range t.Parameters {
 				variables = append(variables, variable{
-					Uid:  p.Source.Uid,
-					Type: p.Type,
-					Name: p.Name,
-					n:    t,
+					Uid:   p.Source.Uid,
+					Type:  p.Type,
+					Name:  p.Name,
+					n:     t,
 					block: t.Body,
 				})
 			}
 		case *Event:
 			for _, p := range t.Parameters {
 				variables = append(variables, variable{
-					Uid:  p.Source.Uid,
-					Type: p.Type,
-					Name: p.Name,
-					n:    t,
+					Uid:   p.Source.Uid,
+					Type:  p.Type,
+					Name:  p.Name,
+					n:     t,
 					block: t.Body,
 				})
 			}
 		case *VariableDecl:
 			if notGlobal(n) {
+				b := t.Parent().Parent().(*Block)
+				if t.Value != nil && b.VariableStatus(t.Source.Uid) != VReferenced {
+					t.Value = nil
+					changed = true
+				}
 				variables = append(variables, variable{
-					Uid:  t.Source.Uid,
-					Type: t.Type,
-					Name: t.Name,
-					n:    t,
-					block: t.Parent().Parent().(*Block),
+					Uid:   t.Source.Uid,
+					Type:  t.Type,
+					Name:  t.Name,
+					n:     t,
+					block: b,
 				})
 			}
 		}
@@ -715,7 +720,7 @@ func (s *Script) ElideUnusedAssignments() {
 	}
 }
 
-func (s *Script) elideAssignments(uid UniqueID, b *Block, n Node) {
+func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 	defer s.bailOnFailure()
 	changed := false
 	defer func() {
@@ -724,50 +729,46 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, n Node) {
 		}
 	}()
 
-	if t, ok := n.(*VariableDecl); ok && t.Value != nil && b.VariableStatus(uid) != VReferenced {
-		t.Value = nil
-		changed = true
-	}
-	// This isn't really right as it does not handle the following:
-	//
-	//	integer i
-	//
-	//	i = 1;
-	//	if expr {
-	//		i = 2;
-	//	} else {
-	//		i = 3;
-	//	}
-	//	i = 4;
-	//	useme(i); // first reference to i.
-	//
-	// The assignements 1, 2, and 3 should all be removed as there is no
-	// way to use the values assigned.
-	for i, s := range b.Statements {
-		if s.VariableStatus(uid) != VAssigned {
-			continue
+	b.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Binop:
+			if lv, ok := t.Left.(*LValue); ok && t.Op == '=' && lv.Source.Uid == uid {
+				p := Node(t)
+				for p.Parent() != Node(b) {
+					p = p.Parent()
+					if p == nil {
+						b.yy.Errorf("internal error: statement not in the block")
+						return true
+					}
+					// Walk up to the block that is the scope of the variable.
+					// As we walk up check to see if we are referenced and if
+					// so we need to keep this assignment.
+					if p.VariableStatus(uid) == VReferenced {
+						return true
+					}
+				}
+				// Once at the block find the statment our parent is in
+				// and then check the following statements to see if they
+				// will reassign our value.
+				for i, s := range b.Statements {
+					if Node(s) == p {
+						fakeBlock := &Block{
+							Statements: b.Statements[i+1:],
+						}
+						switch fakeBlock.VariableStatus(uid) {
+						case VAssigned:
+							Replace(t, t.Right)
+							changed = true
+						case VReferenced:
+							return true
+						}
+						return true
+					}
+				}
+			}
 		}
-		sn := Node(s)
-		if as, ok := sn.(*AStatement); ok {
-			sn = as.Node
-		}
-		fakeBlock := &Block{
-			Statements: b.Statements[i+1:],
-		}
-		if fakeBlock.VariableStatus(uid) != VAssigned {
-			continue
-		}
-		b, ok := sn.(*Binop)
-		if !ok || b.Op != '=' {
-			continue
-		}
-		gs, ok := Node(b.Left).(getSource)
-		if !ok || gs.getSource().Uid !=  uid {
-			continue
-		}
-		Replace(sn, b.Right)
-		changed = true
-	}
+		return true
+	})
 }
 
 func (s *Script) Printf() {
