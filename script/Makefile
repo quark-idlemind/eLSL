@@ -3,6 +3,16 @@ all: grammar.go types_all.go types_generated.go
 install: all
 	cd ..; go install
 
+yyfmt:
+	@echo yyfmt -w grammar.y
+	@yyfmt < grammar.y > grammar.yx
+	@if cmp -s grammar.y grammar.yx; then \
+		rm -f grammar.yx; \
+	else \
+		echo fixed; \
+		mv grammar.yx grammar.y; \
+	fi
+
 auto:
 	autocmd --clear \
 		grammar.y -- make grammar.go --- \
@@ -21,7 +31,7 @@ types_all.go: ${TYPES} types.go
 	go run ${TYPES} --list < types.go | gofmt > types_all.go
 
 types_generated.go: types.go ${GENERATE} ${FAKE} types_all.go
-	# Create a stub types_generated.go so we can still build the package
+	@# Create a stub types_generated.go so we can still build the package
 	go run ${FAKE} < types.go > types_generated.go
 	go run ${GENERATE} > types_generated.gox
 	gofmt < types_generated.gox > types_generated.go
