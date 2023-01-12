@@ -33,6 +33,19 @@ func main() {
 
 func yyfmt(data []byte) []byte {
 	var b bytes.Buffer
+	if len(data) < 5 {
+		return data
+	}
+	if string(data[:3]) == "%{\n" {
+		fmt.Fprintf(os.Stderr, "Found preamble\n")
+		x := bytes.Index(data, []byte("\n%}\n"))
+		if x > 0 {
+			b.Write(gofmt(data[3:x]))
+			data = data[x+4:]
+		}
+	} else {
+		fmt.Fprintf(os.Stderr, "didn't find preamble\n")
+	}
 	for {
 		x := bytes.Index(data, []byte("\n\t{\n"))
 		if x < 0 {
