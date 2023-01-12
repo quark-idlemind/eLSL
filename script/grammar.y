@@ -1507,8 +1507,8 @@ nextexpressionmap
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		me := &MapEntry{
-			yy: yyDollar[1],
-			Key: $1,
+			yy:    yyDollar[1],
+			Key:   $1,
 			Value: $3,
 		}
 		$$ = &Map{yy: yyDollar[1], Map: []Expression{me}}
@@ -1517,8 +1517,8 @@ nextexpressionmap
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		me := &MapEntry{
-			yy: yyDollar[1],
-			Key: $1,
+			yy:    yyDollar[1],
+			Key:   $1,
 			Value: $3,
 		}
 		$$ = $5
@@ -2139,7 +2139,7 @@ map_initializer
 			}
 		}
 		$$ = &Map{
-			yy:    yyDollar[1],
+			yy:  yyDollar[1],
 			Map: $3.Map,
 		}
 	}
