@@ -1435,6 +1435,10 @@ func (x *yyLex) pragma(pragma string) {
 			identifiers[pragma[1:]] = identifiers[pragma]
 			return
 		}
+		if len(pragma) > 2 && pragma[0] == '-' && pragma[1] == '$' && identifiers[pragma[1:]] != 0 {
+			delete(identifiers, pragma[2:])
+			return
+		}
 		x.Error("Unknow pragma: " + pragma)
 	}
 }
