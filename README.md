@@ -3,7 +3,7 @@
 The `lslprogram` compiles extended LSL into standard LSL.  The original extended LSL is provided as a comment in the produced LSL.
 
 # Types
-
+<details><summary>Show</summary>
 Type | Zero Value | Description
 --- | --- | ---
 `string` | `""` | unicode string
@@ -16,9 +16,11 @@ Type | Zero Value | Description
 `map` | `[]` | Key value pair built on top of lists
 
 In boolean operations, the zero value is false.  All other values are true.
-
+</details>
+ 
 # Identifiers
-
+<details><summary>Show</summary>
+ 
 Identifiers are used for variable names, function names, and keywords.  An identifier begins with an ascii upper or lower case letter, or an underscore (`_`).  The remaining characters can be any of the aforementioned characters as well as the decimal digits.  This can be described by the following regular expression:
 ```
 [\_A-Za-z][\_A-Za-z0-9]*
@@ -78,7 +80,10 @@ In addition to standard keywords there are additional extended keywords. These k
 * `$switch`
 * `$void`
 
+</details>
+ 
 # BNF
+<details><summary>Show</summary>
 
 Statements are similar to the C programming language.  They may be assignments, function calls, flow control, or expressions.  A `statement` is
 
@@ -178,6 +183,7 @@ Statements are similar to the C programming language.  They may be assignments, 
   * `case exprList:`
   * `case exprList: statement`
   * `default: statement`
+</details>
 
 # Predefined Constants
 The following constants are predefined:
@@ -189,7 +195,7 @@ __PATH__ | string constant of the current file's path name
 __DATE__ | string of the date processed formatted as `YYY:MM:DD-HH:MM:SS` in the current timezone using 24 hour notation.
 
 # Expressions
-
+<details><summary>Show</summary>
 ## types of expressions
 Word | Meaning
 --- | ---
@@ -225,14 +231,10 @@ Expressions (`expr`) have the following forms:
 * `list[int:int]`
 * `list[:int]`
 * `list[int:]`
-
+ </details>
+ 
 # Operators
-
-The following operators are supported using the following notations:
-
-
-# Operators
-
+<details><summary>Show</summary>
 All operators under the same subheading are of the same precedence.  The subheads are in order of precedence from high to low.
 
 ## right
@@ -330,9 +332,10 @@ Operator | Meaning
 `lvalue >>= int` |  shift lvalue left by int and assignment
 `lvalue := expr` | short hand for `any lvalue = expr`
 `const lvalue ?= constant` | assign constant lvalue to constant if not already assigned
-
+</details>
+ 
 # Pre-Processor Statements
-
+<details><summary>Show</summary>
 Extended LSL has a number of pre-processor inspired by the C language pre-processor.  Pre-processor statements begin with a `#` in column 0.
 
 ### #pragma directive ...
@@ -429,3 +432,4 @@ Repeat the code following up to `#endrepeat` N times.  `#repeat` blocks cannot b
 
 ### #endrepeat
 Terminate a `#repeat` block.
+<details>
