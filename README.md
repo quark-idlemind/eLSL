@@ -1,4 +1,4 @@
-# lslparse - A Second Life LSL Transpiler
+# lslparse - A Second Life LSL Optimizing Transpiler
 
 The `lslprogram` compiles extended LSL into standard LSL.  The original extended LSL is provided as a comment in the produced LSL.
 
