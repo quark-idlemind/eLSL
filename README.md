@@ -1,5 +1,6 @@
-lparse
-Enhanced LSL Parser
+# lslparse - A Second Life LSL Transpiler
+
+The `lslprogram` compiles extended LSL into standard LSL.  The original extended LSL is provided as a comment in the produced LSL.
 
 # Types
 
@@ -57,36 +58,25 @@ The following identifiers are standard LSL keywords:
 * `string`
 * `vector`
 
-In addition to standard keywords there are additional extended keywords. These keywords start with a `$` but are aliased to the names without the `$`.
+In addition to standard keywords there are additional extended keywords. These keywords start with a `$` but an alias from the name sans-`$` can be added using a `#pragma` directive
 
-* `alias`
-* `break`
-* `case`
-* `const`
-* `enum`
-* `init`
-* `inline`
-* `int`
-* `len`
-* `map`
-* `switch`
-
-There are also the following keywords with no aliases:
-
+* `$alias`
+* `$break`
+* `$case`
+* `$const`
+* `$enum`
 * `$error`
 * `$event`
 * `$getPrimNames`
 * `$ifSwitch`
+* `$init`
+* `$inline`
+* `$int`
+* `$len`
+* `$map`
 * `$returnSwitch`
+* `$switch`
 * `$void`
-
-Enhanced keywords can be aliased/unaliased to/from their name without the `$` by using a `#pragma` statement:
-
-```
-#pragma $keyword // make keyword an alias for $keyword
-#pragma -$keyword // remove keyword as an alias for $keyword
-```
-For example, to build existing LSL code that uses `int` the pragma `#pragma -$int` would be used.
 
 # BNF
 
@@ -340,3 +330,102 @@ Operator | Meaning
 `lvalue >>= int` |  shift lvalue left by int and assignment
 `lvalue := expr` | short hand for `any lvalue = expr`
 `const lvalue ?= constant` | assign constant lvalue to constant if not already assigned
+
+# Pre-Processor Statements
+
+Extended LSL has a number of pre-processor inspired by the C language pre-processor.  Pre-processor statements begin with a `#` in column 0.
+
+### #pragma directive ...
+
+The pragma directive is used to alter the operation of `lslparse`.  The various directives are
+
+#### relabel
+Replace all identifiers with generated identifiers in the output.
+
+#### obsfucate
+Replace all identifiers with generated identifiers in the output.  Remove any unneeded white space, including newlines and indents.
+
+#### show-elides
+Add a comment to the output that lists all statements and expressions that were elided during optimization.
+
+#### show-source
+Add a comment with source file and line of each statement produced.
+
+#### no-elide
+Do not elide and variables, expressions, statements, or functions
+
+#### no-map
+Do not include the builtin functions for maps.
+
+#### show-refs
+Produce a cross reference tree in the comments of the output.
+
+#### print-tree-pre
+Dump the abstract syntax tree prior to optimization.
+
+#### print-tree-post
+Dump the abstract syntax tree after to optimization.
+
+#### print-call-tree
+Dump a call tree as a comment in the output.
+
+#### elide-assignments
+Elide any unused assignments.
+
+#### show-debug
+Output lexer debugging information.
+
+#### enhanced
+Same as
+
+```
+##pragma $alias $break $case $const $enum $init $inline $int $len $map $switch
+```
+
+#### $identifier
+Make `identifier` an alias for `$identifier`.
+
+#### -$identifier
+Remove the alias of `identifier` for `$identifier`
+
+### #path "PATH"
+Set the value of __FILE__ to be PATH.
+
+### #line NUMBER
+Set the current line number to NUMBER.
+
+### #include "PATH"
+Include the file specified by PATH as if it were input.
+
+### #import "PATH"
+Similar to `#include` but decodes the original extended LSL from the file referenced by PATH.  Use `#import` when including a file that has already been processed by `lslparse`.
+
+### #preserve IDENTIFIER
+Do not replace IDENTIFIER when `#replace` or `#obsfucate` have been used.
+
+### #define IDENTIFIER [VALUE]
+Set the identifier as defined [and associated with the optional VALUE].  The IDENTIFIER will be replaced with VALUE when it occurs in the program.
+
+### #undef IDENTIFIER
+Remove the definition of IDENTIFIER, if any.
+
+### #ifdef IDENTIfiER
+Only include the following code, up to the matching `#endif`, if IDENTIFIER has been defined.
+
+### #ifndef IDENTIfiER
+Similar to `#ifdef` but include the following code when IDENTIFIER has not been defined.
+
+### #else
+Used between a `#ifdef` or `#ifndef` and the closing `#endif` to provide code that should be included when the initial condition is not met.
+
+### #endif
+Close the most recent unclosed `#ifdef` or `#endif`.
+
+### #error MESSAGE
+Produce an error with the supplied MESSAGE
+
+### #repeat N
+Repeat the code following up to `#endrepeat` N times.  `#repeat` blocks cannot be nested.
+
+### #endrepeat
+Terminate a `#repeat` block.
