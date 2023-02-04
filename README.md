@@ -83,101 +83,101 @@ In addition to standard keywords there are additional extended keywords. These k
 Statements are similar to the C programming language.  They may be assignments, function calls, flow control, or expressions.  A `statement` is
 
 * `program`
- * `globals default { eventList } stateList`
+  * `globals default { eventList } stateList`
 
 * `stateList`
- * `/*empty*/`
- * `state identifier { eventList }`
- * `state identifier { eventList } stateList`
+  * `/*empty*/`
+  * `state identifier { eventList }`
+  * `state identifier { eventList } stateList`
 
 * globals
- * `/*empty*/`
- * `global`
- * `global globals`
+  * `/*empty*/`
+  * `global`
+  * `global globals`
  
 * `global`
- * `type lvalueList;`
- * `type lvalue = constantExpr;`
- * `const lvalue = constantExpr;`
- * `const ( \n constList \n )`
- * `enum ( \n enumList \n )`
- * `function`
+  * `type lvalueList;`
+  * `type lvalue = constantExpr;`
+  * `const lvalue = constantExpr;`
+  * `const ( \n constList \n )`
+  * `enum ( \n enumList \n )`
+  * `function`
 
 * `function`
- * `identifier ( typeList ) block`
- * `type identifier ( typeList ) block`
+  * `identifier ( typeList ) block`
+  * `type identifier ( typeList ) block`
  
 * `block`
- * `{ }`
- * `{ statementList }`
+  * `{ }`
+  * `{ statementList }`
 * `statementList`
- * `statement`
- * `statement statementList`
+  * `statement`
+  * `statement statementList`
 * `constList`
- * `lvalue = constantExpr`
- * `lvalue = constantExpr \n constList`
+  * `lvalue = constantExpr`
+  * `lvalue = constantExpr \n constList`
 
 * `enumList`
- * `lvalue = constantExpr`
- * `lvalue = constantExpr \n lvalueList`
- * `lvalue = constantExpr \n enumList`
- * `lvalue = constantExpr \n lvalueList \n enumList`
+  * `lvalue = constantExpr`
+  * `lvalue = constantExpr \n lvalueList`
+  * `lvalue = constantExpr \n enumList`
+  * `lvalue = constantExpr \n lvalueList \n enumList`
 
 * `lvalueList`
- * `lvalue`
- * `lvalue lvalueList`
+  * `lvalue`
+  * `lvalue lvalueList`
 
 * `statement`
- * `expr;`
- * `type lvalueList;`
- * `type lvalue = expr;`
- * `block`
- * `if (expr) statement;`
- * `if (expr) statement else statement;`
- * `while (expr) statement;`
- * `do statement while(expr);`
- * `@ label;`
- * `jump label;`
- * `break;`
- * `const lvalue = constant;`
- * `state identifier;`
- * `return;`
- * `return expr;`
- * `for (exprList; expr; exprList) statement;`
- * `for (expr) statement;`
- * `for () statement;`
- * `switch { caseList }`
- * `switch (expr) { caseList }`
+  * `expr;`
+  * `type lvalueList;`
+  * `type lvalue = expr;`
+  * `block`
+  * `if (expr) statement;`
+  * `if (expr) statement else statement;`
+  * `while (expr) statement;`
+  * `do statement while(expr);`
+  * `@ label;`
+  * `jump label;`
+  * `break;`
+  * `const lvalue = constant;`
+  * `state identifier;`
+  * `return;`
+  * `return expr;`
+  * `for (exprList; expr; exprList) statement;`
+  * `for (expr) statement;`
+  * `for () statement;`
+  * `switch { caseList }`
+  * `switch (expr) { caseList }`
 
 * `type`
- * `string`
- * `key`
- * `int`
- * `integer`
- * `float`
- * `vector`
- * `rotation`
- * `quaternion`
- * `list`
+  * `string`
+  * `key`
+  * `int`
+  * `integer`
+  * `float`
+  * `vector`
+  * `rotation`
+  * `quaternion`
+  * `list`
 
 * `lvalueList`
- * `lvalue`
- * `lvalue lvalueList`
+  * `lvalue`
+  * `lvalue lvalueList`
 * `exprList`
- * `/*empty*/`
- * `expr`
- * `expr exprList`
+  * `/*empty*/`
+  * `expr`
+  * `expr exprList`
 * `statementList`
- * `/*empty*/`
- * `statement`
- * `statement statementList`
+  * `/*empty*/`
+  * `statement`
+  * `statement statementList`
 * `caseList`
- * `caseStatement`
- * `caseStatement caseList`
+  * `caseStatement`
+  * `caseStatement caseList`
 * `caseStatement`
- * `case exprList:`
- * `case exprList: statement`
- * `default: statement`
+  * `case exprList:`
+  * `case exprList: statement`
+  * `default: statement`
 
 # Predefined Constants
 The following constants are predefined:
