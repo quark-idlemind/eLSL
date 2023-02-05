@@ -1617,6 +1617,24 @@ expression
 			Parameters: []Expression{$4, $6},
 		}
 	}
+	| DATA LIST '(' expression ')'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       "llLinksetDataListKeys",
+			Parameters: []Expression{$4, End64K},
+		}
+	}
+	| DATA LIST '(' ')'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       "llLinksetDataListKeys",
+			Parameters: []Expression{ZeroInt, End64K},
+		}
+	}
 	| DATA MATCH '(' expression ',' expression ',' expression ')'
 	{
 		setScope(&yyVAL, yylex, yyDollar)
