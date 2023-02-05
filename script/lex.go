@@ -40,15 +40,19 @@ var identifiers = map[string]int{
 	"$break":        BREAK,
 	"$case":         CASE,
 	"$const":        CONST,
+	"$data":         DATA,
+	"$delete":       DELETE,
 	"$default":      DEFAULT,
 	"$enum":         ENUM,
 	"$error":        ERROR,
+	"$free":         FREE,
 	"$ifSwitch":     ISWITCH,
 	"$init":         INIT,
 	"$inline":       INLINE,
 	"$int":          INTEGER,
 	"$len":          LEN,
 	"$map":          MAP,
+	"$match":        MATCH,
 	"$return":       IRETURN,
 	"$returnSwitch": RSWITCH,
 	"$switch":       SWITCH,
@@ -478,7 +482,9 @@ func newLexer(path string, data []byte) *yyLex {
 	False = &IntConstant{yy: yy, Val: 0}
 	True = &IntConstant{yy: yy, Val: 1}
 	One = &IntConstant{yy: yy, Val: 1}
+	End64K = &IntConstant{yy: yy, Val: 65536}
 	Zero = &FloatConstant{yy: yy, Val: 0}
+	ZeroInt = &IntConstant{yy: yy, Val: 0}
 	OneFloat = &FloatConstant{yy: yy, Val: 1.0}
 	return x
 }

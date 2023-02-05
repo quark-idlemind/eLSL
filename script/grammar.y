@@ -139,6 +139,11 @@ func (p *primNames) emit(w io.Writer) {
 %token			LIST
 %token			MAP
 
+%token			DATA
+%token			DELETE
+%token			FREE
+%token			MATCH
+
 %token			STATE
 %token			EVENT
 %token			JUMP
@@ -1595,6 +1600,104 @@ slice
 
 expression
 	: unaryexpression
+	| DATA FREE
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       "llLinksetDataAvailable",
+		}
+	}
+	| DATA LIST '(' expression ',' expression ')'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       "llLinksetDataListKeys",
+			Parameters: []Expression{$4, $6},
+		}
+	}
+	| DATA MATCH '(' expression ',' expression ',' expression ')'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       "llLinksetDataFindKeys",
+			Parameters: []Expression{$4, $6, $8},
+		}
+	}
+	| DATA MATCH '(' expression ',' expression ')'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       "llLinksetDataFindKeys",
+			Parameters: []Expression{$4, $6, End64K},
+		}
+	}
+	| DATA MATCH '(' expression ')'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       "llLinksetDataFindKeys",
+			Parameters: []Expression{$4, ZeroInt, End64K},
+		}
+	}
+	| DATA '[' expression ']'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       "llLinksetDataRead",
+			Parameters: []Expression{$3},
+		}
+	}
+	| DATA '[' expression ',' expression ']'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       "llLinksetDataReadProtected",
+			Parameters: []Expression{$3,$5},
+		}
+	}
+	| DATA '[' expression ']' '=' expression
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       "llLinksetDataWrite",
+			Parameters: []Expression{$3,$6},
+		}
+	}
+	| DATA '[' expression ',' expression ']' '=' expression
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       "llLinksetDataWriteProtected",
+			Parameters: []Expression{$3,$8,$5},
+		}
+	}
+	| DELETE '(' expression ')'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       "llLinksetDataDelete",
+			Parameters: []Expression{$3},
+		}
+	}
+	| DELETE '(' expression ',' expression ')'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       "llLinksetDataDeleteProtected",
+			Parameters: []Expression{$3,$5},
+		}
+	}
 	| identifier slice '=' expression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
@@ -2010,6 +2113,14 @@ unarypostfixexpression
 			yy:   yyDollar[1],
 			Op:   KeyWord(DEC_OP),
 			Left: $1,
+		}
+	}
+	| LEN '(' DATA ')'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       "llLinksetDataCountKeys",
 		}
 	}
 	| LEN '(' expressionlist ')'

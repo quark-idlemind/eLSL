@@ -23,6 +23,8 @@ var (
 	One      *IntConstant
 	True     *IntConstant
 	False    *IntConstant
+	End64K   *IntConstant
+	ZeroInt  *IntConstant
 	Zero     *FloatConstant
 	OneFloat *FloatConstant
 )
