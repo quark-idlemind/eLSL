@@ -4,6 +4,7 @@ The `lslprogram` compiles extended LSL into standard LSL.  The original extended
 
 # Types
 <details><summary>Show</summary>
+
 Type | Zero Value | Description
 --- | --- | ---
 `string` | `""` | unicode string
@@ -27,15 +28,6 @@ Identifiers are used for variable names, function names, and keywords.  An ident
 ```
 In addition to these standard identifiers, there are enhanced LSL specific keywords that begin with `$`.
 
-## Predefined Identifiers
-
-Identifier | Value
---- | ---
-`FALSE` | `0`
-`TRUE` | `1`
-\_\_LINE__ | integer constant of the current line number
-\_\_PATH__ | string constant of the current file's path name
-\_\_DATE__ | string of the date processed formatted as `YYY:MM:DD-HH:MM:SS` in the current timezone using 24 hour notation.
 
 ## Keywords
 
@@ -64,21 +56,39 @@ In addition to standard keywords there are additional extended keywords. These k
 
 * `$alias`
 * `$break`
+* `$cap`
 * `$case`
 * `$const`
+* `$data`
+* `$delete`
 * `$enum`
 * `$error`
 * `$event`
+* `$find`
 * `$getPrimNames`
 * `$ifSwitch`
 * `$init`
 * `$inline`
 * `$int`
+* `$keys`
 * `$len`
 * `$map`
 * `$returnSwitch`
 * `$switch`
 * `$void`
+
+</details>
+
+## Predefined Identifiers
+<details><summary>Show</summary>
+
+Identifier | Value
+--- | ---
+`FALSE` | `0`
+`TRUE` | `1`
+\_\_LINE__ | integer constant of the current line number
+\_\_PATH__ | string constant of the current file's path name
+\_\_DATE__ | string of the date processed formatted as `YYY:MM:DD-HH:MM:SS` in the current timezone using 24 hour notation.
 
 </details>
  
@@ -95,7 +105,7 @@ Statements are similar to the C programming language.  They may be assignments, 
   * `state identifier { eventList }`
   * `state identifier { eventList } stateList`
 
-* globals
+* `globals`
   * `/*empty*/`
   * `global`
   * `global globals`
@@ -153,6 +163,21 @@ Statements are similar to the C programming language.  They may be assignments, 
   * `for () statement;`
   * `switch { caseList }`
   * `switch (expr) { caseList }`
+  * `builtin`
+
+* `builtin`
+  * `$len ( expr )`
+  * `$len ( $data )`
+  * `$cap ( $data )`
+  * `$delete ( $data )`
+  * `$delete ( $data, expr )`
+  * `$delete ( $data, expr, expr )`
+  * `$find ( $data, stringExpr )`
+  * `$find ( $data, stringExpr, intExpr )`
+  * `$find ( $data, stringExpr, intExpr, intExpr )`
+  * `$keys ( $data )`
+  * `$keys ( $data, intExpr )`
+  * `$keys ( $data, intExpr, intExpr )`
 
 * `type`
   * `string`
@@ -164,6 +189,7 @@ Statements are similar to the C programming language.  They may be assignments, 
   * `rotation`
   * `quaternion`
   * `list`
+  * `$map`
 
 * `lvalueList`
   * `lvalue`
@@ -183,59 +209,102 @@ Statements are similar to the C programming language.  They may be assignments, 
   * `case exprList:`
   * `case exprList: statement`
   * `default: statement`
+
+* `expr`
+  * `lvalue`
+  * `type(expr)`
+  * `(type)expr`
+  * `constant`
+  * `(expr)`
+  * `unop expr`
+  * `expr unop`
+  * `expr binop expr`
+  * `<expr, expr, expr>`
+  * `<expr, expr, expr, expr>`
+  * `[]`
+  * `[ expr ]`
+  * `[ expr, ... ]`
+  * `lvalue[stringExpr]`
+  * `function()`
+  * `function(exprList)`
+  * `stringExpr[intExpr]`
+  * `stringExpr[intExpr:intExpr]`
+  * `stringExpr[:intExpr]`
+  * `stringExpr[intExpr:]`
+  * `listExpr[intExpr]`
+  * `listExpr[intExpr:intExpr]`
+  * `listExpr[:intExpr]`
+  * `listExpr[intExpr:]`
+  * `$data [ stringExpr ]`
+  * `$data [ stringExpr, stringExpr ]`
+  * `$data [ stringExpr ] = stringExpr`
+  * `$data [ stringExpr, stringExpr ] = stringExpr`
+
+* `intExpr`
+  * an expression evaluating to an integer
+* `number`
+  *  an expression that evaluates to a float or integer
+* `lvalue`
+  * variable identifier
+  * `$data [ expr ]`
+  * `$data [ expr, expr ]`
+* `stringExpr`
+  * an expression evaluating to a string
+
 </details>
 
-# Predefined Constants
-The following constants are predefined:
-
-Constant | Meaning
---- | ---
-__LINE__ | integer constant of the current line number
-__PATH__ | string constant of the current file's path name
-__DATE__ | string of the date processed formatted as `YYY:MM:DD-HH:MM:SS` in the current timezone using 24 hour notation.
-
-# Expressions
+## Link Set Data
 <details><summary>Show</summary>
-## types of expressions
-Word | Meaning
---- | ---
-expr | an expression
-int | an expression evaluating to an integer
-number | an expression that evaluates to a float or integer
-lvalue | variable identifier
-string | an expression evaluating to a string
-any | any type (except `list`)
+Extended LSL has native suppport for Link Set Data.
+
+Expression | Translation
+---|---
+`$data[k, p] = expr` | `llLinksetDataWriteProtected(k, expr, p)`
+`$data[k, p]` | `llLinksetDataReadProtected(s, p)`
+`$data[k] = expr` | `llLinksetDataWrite(k, expr)`
+`$data[k]` | `llLinksetDataRead(k)`
+`$delete($data, k)` | `llLinksetDataDelete(k)`
+`$delete($data, k, p)` | `llLinksetDataDeleteProtected(k, p)`
+`$find($data, pat)` | `llLinksetDataFindKeys(pat, 0, 65536)`
+`$find($data, pat, s)` | `llLinksetDataFindKeys(pat, s, 65536)`
+`$find($data, pat, s, c)` | `llLinksetDataFindKeys(pat, s, c)`
+`$keys($data)` | `llLinksetDataListKeys(0, 65536)`
+`$keys($data, s)` | `llLinksetDataListKeys(s, 65536)`
+`$keys($data, s, c)` | `llLinksetDataListKeys(s, c)`
+`$cap($data)` | `llLinksetDataAvailable()`
+`$len($data)` | `llLinksetDataCountKeys()`
 
 
-Expressions (`expr`) have the following forms:
+</details>
 
-* `lvalue`
-* `constant`
-* `(expr)`
-* `unop expr`
-* `expr unop`
-* `expr binop expr`
-* `<expr, expr, expr>`
-* `<expr, expr, expr, expr>`
-* `[]`
-* `[ expr ]`
-* `[ expr, ... ]`
-* `lvalue[string]`
-* `function()`
-* `function(exprList)`
-* `string[int]`
-* `string[int:int]`
-* `string[:int]`
-* `string[int:]`
-* `list[int]`
-* `list[int:int]`
-* `list[:int]`
-* `list[int:]`
- </details>
+## slices
+<details><summary>Show</summary>
+Slices in Extended LSL are inspired by slices in the Go programming language.  A slice is considered an lvalue so the following is legitimate:
+
+```
+string str = "abcdef";
+str[2:3] = "CCC";
+// str is now "abCCCef";
+```
+
+Operation | Example | Translation 
+--- | --- | ---
+`stringExpr[intExpr]` | `str[i]` | `llGetSubString(s, i, i)`
+`stringExpr[intExpr:intExpr]` | `str[i:j]` | `llGetSubString(s, i, j)`
+`stringExpr[:intExpr]` | `str[:j]` | `llGetSubString(s, 0, j)`
+`stringExpr[intExpr:]` | `str[i:]` | `llGetSubString(s, i, -1)`
+`listExpr[intExpr]` | `array[i]` | `llList2String(s, i)`
+ | `Type(array[i])` | `llList2Type(s, i)`
+`listExpr[intExpr:intExpr]` | `array[i:j]` | `llList2List(s, i, j)`
+`listExpr[:intExpr]` | `array[:j]` | `llList2List(s, 0, j)`
+`listExpr[intExpr:]` | `array[i:]` | `llList2List(s, i, -1)`
+</details>
+
  
 # Operators
 <details><summary>Show</summary>
 All operators under the same subheading are of the same precedence.  The subheads are in order of precedence from high to low.
+
 
 ## right
 
