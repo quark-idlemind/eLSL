@@ -1,6 +1,317 @@
 # lslparse - A Second Life LSL Optimizing Transpiler
 
-The `lslprogram` compiles extended LSL into standard LSL.  The original extended LSL is provided as a comment in the produced LSL.
+`lslparse` compiles extended LSL into standard LSL.  The original extended LSL is provided as a comment in the produced LSL.
+
+# Usage
+
+Click on _Show_ below to see the help message from _lslparse_.
+<details><summary>Show</summary>
+
+```
+Usage: lslparse [-cenv] [--cxref] [--decode] [-D NAME[=VAL][,...]] [--elides] [--funcs] [-I PATH[,...]] [--obs] [-P NAME[,...]] [--preamble PATH[,...]] [parameters ...]
+ -c, --comment  include original source as a comment
+     --cxref    show identifier cross referene
+     --decode   just decode the input
+ -D, --define=NAME[=VAL][,...]
+                predefine values
+     --elides   show all elides
+ -e, --errors   include errors as comments
+     --funcs    display builtin functions
+ -I, --include=PATH[,...]
+                include paths
+ -n             do not display code, only errors
+     --obs      obsfucate the output
+ -P, --pragma=NAME[,...]
+                predeclared pragmas
+     --preamble=PATH[,...]
+                always parse PATH
+ -v             display additional information
+```
+
+</details>
+
+# Changes
+
+Extended LSL (eLSL) extends the standard LSL scripting language.  It is loosely inspired by the Go programming language.
+LSL has many annoying deficencies.  For example, the `+=` operator is available but the `&=` operator is not.  All of these types of operators are supported in
+eLSL:
+`+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `^=`, `|=`, `<<=`, `>>=`..
+
+#### Typecasting
+LSL uses the old, pre-ansi, C typecast nomenclature.  eLSL supports modern typecasting syntax:
+
+```
+		llOwnerSay(string(M));
+```
+#### Constant Folding
+LSL does not support constant folding.  The following script will not compile in LSL but will in eLSL:
+
+```
+integer M = 1024 * 1024;
+
+default {
+	state_entry() {
+		llOwnerSay((string)M);
+	}
+}
+```
+eLSL does compile time evaluation of all constant expressions.  eLSL also supports constants.  Consider the following:
+
+```
+	llOwnerSay(string(4 * 4));
+```
+LSL will actually do the multiplication at runtime.  With eLSL this is optimized to:
+
+
+```
+	llOwnerSay((string)16);
+```
+
+#### Constants and Enumeration
+eLSL supports compile time constants:
+
+```
+$const Option1 = 1;
+$const Option2 = 2;
+...
+	if (opt == Option1) {
+		llOwnerSay("Option One!");
+	}
+```
+The above example becomes:
+
+```
+	if (opt == 1) {
+		llOwnerSay("Option One!");
+	}
+```
+
+eLSL also supports enums and blocks of constants:
+
+```
+$const (
+	Option1 = 1
+	Option2 = 2
+)
+
+$enum (
+	Opt1 = 1
+	Opt2     // Assigned the value of 2
+	Opt3     // Assigned the value of 3
+}
+```
+
+#### Simple Inline Functions
+
+eLSL supports very simple inline functions.  Below are some examples of inline functions and their usage.  The produced LSL code follows each eLSL statement.
+
+```
+$inline say(string msg) { llOwnerSay(msg); }
+$inline integer len(list array) { return llGetListLength(array); }
+$inline debug(string msg) {
+	if (DEBUG == TRUE) {
+		say(msg);
+	}
+}
+...
+	say("a message");
+	llOwnerSay("a message");
+
+	debug("a debug message");
+	if (DEBUG == 1)
+	    llOwnerSay("a debug message");
+
+
+	num = length(array);
+	num = llGetListLength(array);
+
+```
+
+#### Switch Statments
+
+eLSL supports a Go styled switch statement:
+
+```
+
+// Make enable the use of
+// "switch" instead of "$switch"
+// and "case" instead of "$case"
+#pragma $switch $case
+
+	// eLSL
+	switch (num) {
+	case 1:
+	    say("a single item");
+	case 2, 3:
+	    say("a few items");
+	default:
+	    say("many items");
+	}
+
+	// LSL equivalent
+	if (num == 1)
+	    llOwnerSay("a single item");
+	else if ((num == 2) || (num == 3))
+	    llOwnerSay("a few items");
+	else
+	    llOwnerSay("many items");
+
+	// eLSL
+	switch {
+	case str == "one":
+	    say("It is 1");
+	case str == "two":
+	    say("It is 2");
+	}
+
+	// LSL equivalent
+	if (str == "one")
+	    llOwnerSay("It is 1");
+	else if (str == "two")
+	    llOwnerSay("It is 2");
+```
+
+In addition to $switch there are two other types of switches:
+
+```
+	// eLSL
+	// $ifSwitch trades off runtime for space
+	$ifSwitch (num) {
+	case 1:
+	    say("a single item");
+	case 2, 3:
+	    say("a few items");
+	}
+
+	// LSL equivalent
+	if (num == 1)
+	    llOwnerSay("a single item");
+	if ((num == 2) || (num == 3))
+	    llOwnerSay("a few items");
+
+	// eLSL
+	$returnSwitch {
+	case str == "one":
+	    say("It is 1");
+	case str == "two":
+	    say("It is 2");
+	}
+
+	// LSL equivalent
+	if (str == "one") {
+	    llOwnerSay("It is 1");
+	    return;
+	}
+	if (str == "two") {
+	    llOwnerSay("It is 2");
+	    return;
+	}
+
+```
+
+#### Slice Operations
+
+eLSL use the Go slice syntax.  Below are some examples followed by their LSL
+equivalent:
+
+```
+	list array, array2; 
+	string str, str2;
+	integer num, num2; 
+
+	str2 = str[1];
+	str2 = llGetSubString(str, 1, 1);
+
+	str2 = str[2:3];
+	str2 = llGetSubString(str, 2, 3);
+
+	str2 = array[4];
+	str2 = llList2String(array, 4);
+
+	num2 = array[5];
+	num2 = llList2Integer(array, 5);
+
+	array2 = array[6];
+	array2 = llList2List(array, 6, 6);
+
+	array2 = array[7:8];
+	array2 = llList2List(array, 7, 8);
+
+	array2[9] = str;
+	array2 = llListReplaceList(array2, [str], 9, 9);
+
+	array2[10] = array[11];
+	array2 = llListReplaceList(array2, llList2List(array, 11, 11), 10, 10);
+
+	array2[12:15] = array[16:17];
+	array2 = llListReplaceList(array2, llList2List(array, 16, 17), 12, 15);
+
+	str2[1:2] = str;
+	str2 = llInsertString(llDeleteSubString(str2, 1, 2), 1, str);
+```
+
+#### Formatted and Raw Strings
+
+eLSL supports standard strings, _raw_ strings, and _formatted_ strings:
+
+```
+	str = "standard string";
+	str = `a raw "string"`;
+
+	num = 1;
+	str = "two";
+
+	llOwnerSay(%"The value of num: %{num}.  The value of str:  %{str}");
+	llOwnerSay("The value of num: " + (string)num + ".  The value of str:  " + str);
+
+	llOwnerSay(%`The value of num: %{num}.  The value of str:  "%{str}"`);
+	llOwnerSay("The value of num: " + (string)num + ".  The value of str:  \"" + str + "\"");
+
+```
+
+#### Linkset Data native support.
+
+eLSL supports linkset data in a more convient form that the LSL function calls:
+
+Here is an example:
+
+```
+	string title = $data["title"];
+	$data["position"] = llGetPos();
+	$delete($data, "extra");
+```
+Here is the generated LSL code:
+
+```
+	string title = llLinksetDataRead("title");
+	llLinksetDataWrite("position", (string)llGetPos());
+	llLinksetDataDelete("extra");
+```
+
+#### The $len function.
+
+eLSL has a $len function.  This function returns the length of its argument.  The argument can be a string, a list, or `$data`.
+
+```
+	string title;
+	list array;
+
+	llOwnerSay("Length of title: " + string($len(title)));
+	llOwnerSay("Length of array: " + string($len(array)));
+	llOwnerSay("# of keys in linkset data: " + string($len($data)));
+```
+
+is translated to:
+
+```
+	string title;
+	list array;
+
+	llOwnerSay("Length of title: " + (string)llStringLength(title));
+	llOwnerSay("Length of array: " + (string)llGetListLength(array));
+	llOwnerSay("# of keys in linkset data: " + (string)llLinksetDataCountKeys());
+```
+
 
 # Types
 <details><summary>Show</summary>
@@ -91,95 +402,104 @@ Identifier | Value
 \_\_DATE__ | string of the date processed formatted as `YYY:MM:DD-HH:MM:SS` in the current timezone using 24 hour notation.
 
 </details>
+
+# Flow Control
+<details><summary>Show</summary>
+
+Extended LSL has the typical flow control 
+</details>
  
 # BNF
 <details><summary>Show</summary>
 
 Statements are similar to the C programming language.  They may be assignments, function calls, flow control, or expressions.  A `statement` is
 
-* `program`
-  * `globals default { eventList } stateList`
+* _program_
+  * _globals_ `default { ` _eventList_ `}` _stateList_
 
-* `stateList`
-  * `/*empty*/`
-  * `state identifier { eventList }`
-  * `state identifier { eventList } stateList`
+* _stateList_
+  * _empty_
+  * `state` _identifier_ `{` _eventList_ }`
+  * `state` _identifier_ `{` _eventList_ `}` _stateList_
 
-* `globals`
-  * `/*empty*/`
-  * `global`
-  * `global globals`
+* _globals_
+  * _empty_
+  * _global_
+  * _global globals_
  
-* `global`
-  * `type lvalueList;`
-  * `type lvalue = constantExpr;`
-  * `const lvalue = constantExpr;`
-  * `const ( \n constList \n )`
-  * `enum ( \n enumList \n )`
-  * `function`
+* _global_
+  * _type lvalueList_ `;`
+  * _type lvalue_ `=` _constantExpr_`;`
+  * `$const lvalue = constantExpr;`
+  * `$const ( \n` _constList_ `\n )`
+  * `$enum ( \n` _enumList_ `\n )`
+  * _function_
+  * `$init` _block_
+  * `$init` _identifier block_
 
-* `function`
-  * `identifier ( typeList ) block`
-  * `type identifier ( typeList ) block`
+* _function_
+  * _identifier_ '(' _typeList_ `)` _block_
+  * _type identifier_ '(' _typeList_ `)` _block_
  
-* `block`
+* _block_
   * `{ }`
-  * `{ statementList }`
-* `statementList`
-  * `statement`
-  * `statement statementList`
-* `constList`
-  * `lvalue = constantExpr`
-  * `lvalue = constantExpr \n constList`
+  * `{` _statementList_ `}`
+* _statementList_
+  * _statement_
+  * _statement statementList_
+* _constList_
+  * _lvalue_ `=` _constantExpr_
+  * _lvalue_ `=` _constantExpr_ `\n` _constList_
 
-* `enumList`
-  * `lvalue = constantExpr`
-  * `lvalue = constantExpr \n lvalueList`
-  * `lvalue = constantExpr \n enumList`
-  * `lvalue = constantExpr \n lvalueList \n enumList`
+* _enumList_
+  * _lvalue_ `=` _constantExpr_
+  * _lvalue_ `=` _constantExpr `\n` lvalueList_
+  * _lvalue_ `=` _constantExpr `\n` enumList_
+  * _lvalue_ `=` _constantExpr `\n` lvalueList `\n` enumList_
 
-* `lvalueList`
-  * `lvalue`
-  * `lvalue lvalueList`
+* _lvalueList_
+  * _lvalue_
+  * _lvalue lvalueList_
 
-* `statement`
-  * `expr;`
-  * `type lvalueList;`
-  * `type lvalue = expr;`
-  * `block`
-  * `if (expr) statement;`
-  * `if (expr) statement else statement;`
-  * `while (expr) statement;`
-  * `do statement while(expr);`
-  * `@ label;`
-  * `jump label;`
-  * `break;`
-  * `const lvalue = constant;`
-  * `state identifier;`
+* _statement_
+  * _expr_`;`
+  * _type lvalueList_`;`
+  * _type lvalue_ `=` _expr_`;`
+  * _block_
+  * `if` _expr_ _block_
+  * `if (` _expr_ `)` _statement_
+  * `if (` _expr_ `)` _statement_ `else` _statement_
+  * `while (` _expr_ `)` _statement_
+  * `do` _statement_ `while(` _expr_ `);`
+  * `@` _label_`;`
+  * `jump` _label_`;`
+  * `$break;`
+  * `$const` _lvalue_ `=` _constant_ `;`
+  * `state` _identifier_`;`
   * `return;`
-  * `return expr;`
-  * `for (exprList; expr; exprList) statement;`
-  * `for (expr) statement;`
-  * `for () statement;`
-  * `switch { caseList }`
-  * `switch (expr) { caseList }`
-  * `builtin`
+  * `return` _expr_`;`
+  * `for (` _exprList_ `;` _expr_ `;` _exprList_ `)`_ statement_
+  * `for (` _expr_ `)` _statement_`;`
+  * `for ()` _statement_`;`
+  * `$switch {` _caseList_ `}`
+  * `$switch (` _expr_ `) {` _caseList_ `}`
+  * _builtin_
 
-* `builtin`
-  * `$len ( expr )`
+* _builtin_
+  * `$len (` _expr_ `)`
   * `$len ( $data )`
   * `$cap ( $data )`
   * `$delete ( $data )`
-  * `$delete ( $data, expr )`
-  * `$delete ( $data, expr, expr )`
-  * `$find ( $data, stringExpr )`
-  * `$find ( $data, stringExpr, intExpr )`
-  * `$find ( $data, stringExpr, intExpr, intExpr )`
+  * `$delete ( $data,` _expr_ `)`
+  * `$delete ( $data,` _expr_ `, ` _expr_ `)`
+  * `$find ( $data,` _stringExpr_ `)`
+  * `$find ( $data, ` _stringExpr_ `,` _intExpr_ `)`
+  * `$find ( $data,` _stringExpr_ `,` _intExpr_ `,` _intExpr_ `)`
   * `$keys ( $data )`
-  * `$keys ( $data, intExpr )`
-  * `$keys ( $data, intExpr, intExpr )`
+  * `$keys ( $data,` _intExpr_ ` )`
+  * `$keys ( $data,` _intExpr_ `,` _intExpr_ `)`
 
-* `type`
+* _type_
   * `string`
   * `key`
   * `int`
@@ -191,64 +511,68 @@ Statements are similar to the C programming language.  They may be assignments, 
   * `list`
   * `$map`
 
-* `lvalueList`
-  * `lvalue`
-  * `lvalue lvalueList`
-* `exprList`
-  * `/*empty*/`
-  * `expr`
-  * `expr exprList`
-* `statementList`
-  * `/*empty*/`
-  * `statement`
-  * `statement statementList`
-* `caseList`
-  * `caseStatement`
-  * `caseStatement caseList`
-* `caseStatement`
-  * `case exprList:`
-  * `case exprList: statement`
-  * `default: statement`
+* _lvalueList_
+  * _lvalue_
+  * _lvalue lvalueList_
+* _exprList_
+  * _empty_
+  * _expr_
+  * _expr exprList_
+* _statementList_
+  * _empty_
+  * _statement_
+  * _statement statementList_
+* _caseList_
+  * _caseStatement_
+  * _caseStatement caseList_
+* _caseStatement_
+  * `case` _exprList_ `:`
+  * `case` _exprList_ `:` _statement_
+  * `default: ` _statement_
 
-* `expr`
-  * `lvalue`
-  * `type(expr)`
-  * `(type)expr`
-  * `constant`
-  * `(expr)`
-  * `unop expr`
-  * `expr unop`
-  * `expr binop expr`
-  * `<expr, expr, expr>`
-  * `<expr, expr, expr, expr>`
+* _expr_
+  * _lvalue_
+  * `type(` _expr_ `)`
+  * `(type)`_expr_
+  * _constant_
+  * `(` _expr_ `)`
+  * _unop expr_
+  * _expr unop_
+  * _expr binop expr_
+  * `<`_expr_`, `_expr_`, `_expr_`>`
+  * `<`_expr_`, `_expr_`, `_expr_`, `_expr_`>`
   * `[]`
-  * `[ expr ]`
-  * `[ expr, ... ]`
-  * `lvalue[stringExpr]`
-  * `function()`
-  * `function(exprList)`
-  * `stringExpr[intExpr]`
-  * `stringExpr[intExpr:intExpr]`
-  * `stringExpr[:intExpr]`
-  * `stringExpr[intExpr:]`
-  * `listExpr[intExpr]`
-  * `listExpr[intExpr:intExpr]`
-  * `listExpr[:intExpr]`
-  * `listExpr[intExpr:]`
-  * `$data [ stringExpr ]`
-  * `$data [ stringExpr, stringExpr ]`
-  * `$data [ stringExpr ] = stringExpr`
-  * `$data [ stringExpr, stringExpr ] = stringExpr`
+  * `[ `_expr_` ]`
+  * `[ `_expr_`, ... ]`
+  * _lvalue_`[`_stringExpr_`]`
+  * _function_`()`
+  * _function_`(`_exprList_`)`
+  * _stringExpr[`_intExpr]`
+  * _stringExpr[`_intExpr_ `:` _intExpr_`]`
+  * _stringExpr[:`_intExpr_]`
+  * _stringExpr[`_intExpr_`:]`
+  * _listExpr[`_intExpr]`
+  * _listExpr[`_intExpr_`:`_intExpr_`]`
+  * _listExpr[:`_intExpr_`]`
+  * _listExpr[`_intExpr_`:]`
+  * `$data [`_stringExpr_`]`
+  * `$data [`_stringExpr, stringExpr_`]`
+  * `$data [`_stringExpr_`] = `_stringExpr_
+  * `$data [`_stringExpr_`, `_stringExpr_`] = `_stringExpr_
+  * _mapList_
 
-* `intExpr`
+* _mapInitializer_
+  * `[` _mapList_ `]`
+* _mapList_
+  * _stringExpr_`:` _expr_
+  * _stringExpr_`:` _expr_ `,` _mapList_
+* _intExpr_
   * an expression evaluating to an integer
-* `number`
+* _number_
   *  an expression that evaluates to a float or integer
-* `lvalue`
+* _lvalue_
   * variable identifier
-  * `$data [ expr ]`
-  * `$data [ expr, expr ]`
-* `stringExpr`
+* _stringExpr_
   * an expression evaluating to a string
 
 </details>
@@ -451,7 +775,7 @@ Output lexer debugging information.
 Same as
 
 ```
-##pragma $alias $break $case $const $enum $init $inline $int $len $map $switch
+#pragma $alias $break $case $const $enum $init $inline $int $len $map $switch
 ```
 
 #### $identifier
@@ -501,4 +825,44 @@ Repeat the code following up to `#endrepeat` N times.  `#repeat` blocks cannot b
 
 ### #endrepeat
 Terminate a `#repeat` block.
-<details>
+</details>
+
+# Obsfucation
+
+The _lslparse_ program is able to obsfucate the output.  This is by no means secure, but it will make the reader have to spend some time to understand the code.
+
+Click Show to show an example of obsfucation.
+<details><summary>Show</summary>
+
+```
+#pragma obsfucate
+
+integer DEBUG;
+
+$inline say(string msg) { llOwnerSay(msg); }
+$inline integer length(list array) { return llGetListLength(array); }
+$inline debug(string msg) {
+	if (DEBUG == TRUE) {
+		say(msg);
+	}
+}
+
+default {
+    state_entry() {
+	int num;
+	list array;
+
+	say("a message");
+	debug("this is a drum");
+	num = length(array);
+	say(%"the number is %{num}");
+    
+    }
+}
+```
+Here is the obsfucated version:
+
+```
+integer _1;default{state_entry(){integer _2;list _3;llOwnerSay("a message");if(_1==1)llOwnerSay("this is a drum");_2=llGetListLength(_3);llOwnerSay("the number is "+(string)_2);}}
+```
+</details>
