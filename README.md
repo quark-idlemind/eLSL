@@ -4,7 +4,7 @@
 
 # Usage
 
-Click on _Show_ below to see the help message from _lslparse_.
+Click on _Show_ below to see the help message from `lslparse`.
 <details><summary>Show</summary>
 
 ```
@@ -27,8 +27,12 @@ Usage: lslparse [-cenv] [--cxref] [--decode] [-D NAME[=VAL][,...]] [--elides] [-
                 always parse PATH
  -v             display additional information
 ```
-
 </details>
+
+The `lslparse` program cannot be used directly with a Second Life viewer.
+The `EDITOR` variable is set to a program or script that will call `lslparse`
+to transpile eLSL into legal LSL.  One such program is the companion
+`sledit` program.
 
 # Changes
 
@@ -312,6 +316,25 @@ is translated to:
 	llOwnerSay("# of keys in linkset data: " + (string)llLinksetDataCountKeys());
 ```
 
+# Including and Importing Files
+
+eLSL support file inclusion using the familiar `#include` mechanism.
+This is very helpful for sharing definitions between scripts.  By necessity,
+included files must be found on the local filesystem.  The `-I` option to
+`lslparse` is used to specify where the include files are found.  The syntax
+is very simple:
+
+```
+#include "header.h"
+```
+This will cause this line to be replaced with the contents of the file named
+`header.h`.  Error messages will properly reflect the source of the error,
+including the name of the file.
+
+eLSL also supports importing eLSL scripts using `#import`.  eLSL scripts are
+normally stored with the original eLSL as a comment along with the produced
+code.  Using `#include` would include the file as is.  When `#import` is used
+the original eLSL is unwrapped and included.
 
 # Types
 <details><summary>Show</summary>
