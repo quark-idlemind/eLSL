@@ -165,6 +165,7 @@ func (p *primNames) emit(w io.Writer) {
 %token <sval>		PATH
 %token <sval>		STATE_DEFAULT
 %token <sval>		DATE
+%token <sval>		CHAR
 
 %token <ival>		INTEGER_CONSTANT
 %token <ival>		INTEGER_TRUE
@@ -548,6 +549,23 @@ string_constant
 	| DATE
 	{
 		$$ = yylex.(*yyLex).date
+	}
+	| CHAR '(' INTEGER_CONSTANT ')'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		if $3 == 0 {
+			$$ = string([]byte{0})
+		} else {
+			var buf [64]byte
+			i := len(buf)
+			n := $3
+			for n != 0 {
+				i--
+				buf[i] = byte(n & 0xff)
+				n >>= 8
+			}
+			$$ = string(buf[i:])
+		}
 	}
 	;
 

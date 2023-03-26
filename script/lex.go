@@ -40,6 +40,7 @@ var identifiers = map[string]int{
 	"$break":        BREAK,
 	"$cap":          CAP,
 	"$case":         CASE,
+	"$char":         CHAR,
 	"$const":        CONST,
 	"$data":         DATA,
 	"$find":         FIND,

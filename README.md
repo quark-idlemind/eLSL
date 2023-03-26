@@ -392,6 +392,7 @@ In addition to standard keywords there are additional extended keywords. These k
 * `$break`
 * `$cap`
 * `$case`
+* `$char`
 * `$const`
 * `$data`
 * `$delete`
@@ -509,7 +510,8 @@ Statements are similar to the C programming language.  They may be assignments, 
   * _builtin_
 
 * _builtin_
-  * `$len (` _expr_ `)`
+  * `$char(` _expr_ `)`
+  * `$len (` _number_ `)`
   * `$len ( $data )`
   * `$cap ( $data )`
   * `$delete ( $data )`
