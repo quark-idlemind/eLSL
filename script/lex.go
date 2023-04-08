@@ -237,6 +237,9 @@ type token struct {
 
 func (t *token) String() string {
 	if t.kind == 0 {
+		if t.err != "" {
+			return fmt.Sprintf("%d:%d: %s", t.line, t.col, t.err)
+		}
 		return "EOF"
 	}
 	name, ok := num2ident[t.kind]
@@ -250,6 +253,10 @@ func (t *token) String() string {
 	var text string
 	if t.s != "" {
 		text = fmt.Sprintf(" %q", t.s)
+	} else if t.i != 0 {
+		text = fmt.Sprintf(" %d", t.i)
+	} else if t.f != 0 {
+		text = fmt.Sprintf(" %f", t.f)
 	}
 	return fmt.Sprintf("%d:%d: %d: %s%s", t.line, t.col, t.kind, name, text)
 }
@@ -261,6 +268,7 @@ type input struct {
 	line    int
 	col     int
 	imports int // what to return imports to
+	pop     func()
 }
 
 func (i input) String() string {
@@ -275,33 +283,35 @@ const (
 
 type yyLex struct {
 	input
-	scope      *Scope // current scope
-	scopeId    int    // used to generate new scope IDs
-	allScopes  []*Scope
-	fatal      bool
-	errors     []Error
-	warnings   []Error
-	stack      []input
-	comments   []string
-	defines    map[string][]byte
-	ignoring   []bool
-	mode       int
-	modes      []int // depth of #ifdefs
-	newlines   bool
-	lastToken  *token
-	quick      bool
-	script     *Script
-	pragmas    map[string]bool
-	cxref      map[UniqueID][]Location
-	cxorder    []UniqueID
-	readXML    bool     // true if we should read the keywords XML file
-	date       string   // key of when this was compiled.
-	repcnt     int      // number of times to use repeat slice
-	repuse     bool     // true while gathering tokens for a #repeat
-	repeat     []*token // tokens in the last #repeat block
-	repdex     int      // next index in the repeat slice to use
-	replast    *token   // first token following a #endrepeat
-	uid2source map[UniqueID]*Source
+	scope        *Scope   // current scope
+	scopeId      int      // used to generate new scope IDs
+	pushedTokens []*token // results from a formatted string
+	inFormat     bool     // we are parsing a formatted string
+	allScopes    []*Scope
+	fatal        bool
+	errors       []Error
+	warnings     []Error
+	stack        []input
+	comments     []string
+	defines      map[string][]byte
+	ignoring     []bool
+	mode         int
+	modes        []int // depth of #ifdefs
+	newlines     bool
+	lastToken    *token
+	quick        bool
+	script       *Script
+	pragmas      map[string]bool
+	cxref        map[UniqueID][]Location
+	cxorder      []UniqueID
+	readXML      bool     // true if we should read the keywords XML file
+	date         string   // key of when this was compiled.
+	repcnt       int      // number of times to use repeat slice
+	repuse       bool     // true while gathering tokens for a #repeat
+	repeat       []*token // tokens in the last #repeat block
+	repdex       int      // next index in the repeat slice to use
+	replast      *token   // first token following a #endrepeat
+	uid2source   map[UniqueID]*Source
 }
 
 type UniqueID struct {
@@ -680,6 +690,158 @@ func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 	}
 }
 
+func (x *yyLex) parseFormattedString(formatToken *token) {
+	x.inFormat = true
+	defer func() { x.inFormat = false }()
+	s := formatToken.s
+	type part struct {
+		s string
+		t []*token
+	}
+
+	opened := *formatToken
+	opened.kind = '('
+	opened.data = nil
+	opened.s = ""
+
+	closed := *formatToken
+	closed.kind = ')'
+	closed.data = nil
+	closed.s = ""
+
+	plus := *formatToken
+	plus.kind = '+'
+	plus.s = ""
+	plus.data = nil
+
+	str := *formatToken
+	str.kind = STRING
+	str.s = ""
+	str.data = nil
+
+	notClosed := token{
+		err:  fmt.Sprintf("unclosed format string: %q", formatToken.s),
+		kind: bad,
+		col:  formatToken.col,
+		line: formatToken.line,
+		path: formatToken.path,
+	}
+	nestedFormat := token{
+		err:  fmt.Sprintf("format strings do not nest: %q", formatToken.s),
+		kind: bad,
+		col:  formatToken.col,
+		line: formatToken.line,
+		path: formatToken.path,
+	}
+
+	if len(x.pushedTokens) != 0 {
+		x.pushedTokens = []*token{&nestedFormat}
+		return
+	}
+
+	addToken := func(t *token) {
+		x.pushedTokens = append(x.pushedTokens, t)
+	}
+
+	if s == "" {
+		formatToken.kind = STRING_CONSTANT
+		addToken(formatToken)
+		return
+	}
+
+	var errToken *token
+	var parts []part
+	// probably should do something if len(x.pushedTokens) is not 0
+	defer func() {
+		if errToken != nil {
+			addToken(errToken)
+			return
+		}
+		if len(parts) == 1 && len(parts[0].t) == 0 {
+			formatToken.kind = STRING_CONSTANT
+			addToken(formatToken)
+			return
+		}
+
+		needPlus := false
+		if len(parts) > 1 {
+			addToken(&opened)
+		}
+		for _, p := range parts {
+			if needPlus {
+				addToken(&plus)
+			}
+			if p.s != "" {
+				t := *formatToken
+				t.s = p.s
+				t.kind = STRING_CONSTANT
+				addToken(&t)
+				needPlus = true
+			} else if len(p.t) == 0 {
+				needPlus = false
+			} else {
+				addToken(&str)
+				addToken(&opened)
+				for _, t := range p.t {
+					addToken(t)
+				}
+				addToken(&closed)
+				needPlus = true
+			}
+		}
+		if len(parts) > 1 {
+			addToken(&closed)
+		}
+	}()
+
+	for len(s) > 0 {
+		k := strings.Index(s, "%{") // } make % happy
+		if k < 0 {
+			parts = append(parts, part{s: s})
+			break
+		}
+		if k > 0 {
+			parts = append(parts, part{s: s[:k]})
+		}
+		s = s[k+2:]
+		oin := x.input
+		in := x.input
+		in.i = 0
+		in.data = []byte(s)
+		var tokens []*token
+		in.pop = func() {
+			errToken = &notClosed
+			x.input = oin
+		}
+		x.input = in
+		depth := 0
+	getTokens:
+		for {
+			t := x.nextToken1()
+			if t == nil {
+				in.pop()
+				return
+			}
+			switch t.kind {
+			case FORMATTED_STRING:
+				errToken = &nestedFormat
+				x.input = oin
+				return
+			case '{':
+				depth++
+			case '}':
+				if depth == 0 {
+					s = s[x.input.i:]
+					x.input = oin
+					parts = append(parts, part{t: tokens})
+					break getTokens
+				}
+			}
+			tokens = append(tokens, t)
+		}
+	}
+}
+
 func (x *yyLex) eatSpace() {
 	defer func() {
 		if r := recover(); r != nil {
@@ -760,6 +922,9 @@ func (x *yyLex) get() (r int) {
 
 func (x *yyLex) _get() int {
 	for x.i >= len(x.data) {
+		for x.pop != nil {
+			x.pop()
+		}
 		if len(x.stack) == 0 {
 			return 0
 		}
@@ -858,6 +1023,11 @@ func (x *yyLex) nextToken() (t *token) {
 
 func (x *yyLex) nextToken1() (t *token) {
 	line, col := 0, 0
+	if len(x.pushedTokens) > 0 {
+		t := x.pushedTokens[0]
+		x.pushedTokens = x.pushedTokens[1:]
+		return t
+	}
 	defer func() {
 		x.lastToken = t
 		if t != nil {
@@ -972,11 +1142,19 @@ func (x *yyLex) nextToken1() (t *token) {
 				x.get()
 				t := x.getStringLit()
 				t.kind = FORMATTED_STRING
+				if !x.inFormat {
+					x.parseFormattedString(t)
+					return x.nextToken1()
+				}
 				return t
 			case quote:
 				x.get()
 				t := x.getString()
 				t.kind = FORMATTED_STRING
+				if !x.inFormat {
+					x.parseFormattedString(t)
+					return x.nextToken1()
+				}
 				return t
 			default:
 				return &token{kind: b}
