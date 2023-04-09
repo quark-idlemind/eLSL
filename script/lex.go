@@ -690,155 +690,162 @@ func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 	}
 }
 
-func (x *yyLex) parseFormattedString(formatToken *token) {
+type part struct {
+	s string
+	t []*token
+}
+
+func (x *yyLex) getFormatted(lit bool) {
+
+	var parts []part
+	var errString string
+	defer func() {
+		if len(x.pushedTokens) != 0 {
+			return
+		}
+		if errString == "" {
+			x.addParts(parts)
+			return
+		} 
+		t := &token{
+			kind: bad,
+			err: errString,
+			line: x.line,
+			col: x.col,
+			path: x.path,
+		}
+		if x.lastToken != nil {
+			t.line = x.lastToken.line
+			t.col = x.lastToken.col
+			t.path = x.lastToken.path
+		}
+                x.pushedTokens = []*token{t}
+
+	}()
+	if x.inFormat {
+		errString =  fmt.Sprintf("format strings do not nest")
+		return
+	}
 	x.inFormat = true
 	defer func() { x.inFormat = false }()
-	s := formatToken.s
-	type part struct {
-		s string
-		t []*token
+
+	var s strings.Builder
+	for {
+		b := x.get()
+		switch {
+		case b == 0:
+					errString = "unterminated string 1"
+			return
+		case !lit && b == quote || lit && b == backquote:
+			if s.Len() > 0 || len(parts) == 0 {
+				parts = append(parts, part{s: s.String()})
+			}
+			return
+		case lit && b == backslash:
+			s.WriteByte(byte(b))
+			s.WriteByte(byte(b))
+		case !lit && b == backslash:
+			s.WriteByte(byte(b))
+			b = x.get()
+			if b == 0 {
+					errString = "unterminated string 2"
+				return
+			}
+			s.WriteByte(byte(b))
+		default:
+			s.WriteByte(byte(b))
+		case b == mod && x.peek() == '{': // } make % happy
+			x.get()
+			if s.Len() > 0 {
+				parts = append(parts, part{s: s.String()})
+			}
+			s.Reset()
+			depth := 1
+			var p part
+			start := x.i - 2
+		loop:
+			for {
+				t := x.nextToken1()
+				if t == nil {
+					errString = fmt.Sprintf("unclosed format string: %q", x.data[start:x.i])
+					return
+				}
+				switch t.kind {
+				case bad:
+					errString = t.err
+					return
+				case '{':
+					depth++
+				case '}':
+					depth--
+					if depth == 0 {
+						break loop
+					}
+				}
+				p.t = append(p.t, t)
+			}
+			parts = append(parts, p)
+		}
+	}
+}
+
+func (x *yyLex) addParts(parts []part) {
+	// last is used to fill in file location for inserted tokens.
+	last := x.lastToken
+	if last == nil {
+		last = &token{col: x.col, line: x.line, path: x.path}
 	}
 
-	opened := *formatToken
-	opened.kind = '('
-	opened.data = nil
-	opened.s = ""
-
-	closed := *formatToken
-	closed.kind = ')'
-	closed.data = nil
-	closed.s = ""
-
-	plus := *formatToken
-	plus.kind = '+'
-	plus.s = ""
-	plus.data = nil
-
-	str := *formatToken
-	str.kind = STRING
-	str.s = ""
-	str.data = nil
-
-	notClosed := token{
-		err:  fmt.Sprintf("unclosed format string: %q", formatToken.s),
-		kind: bad,
-		col:  formatToken.col,
-		line: formatToken.line,
-		path: formatToken.path,
-	}
-	nestedFormat := token{
-		err:  fmt.Sprintf("format strings do not nest: %q", formatToken.s),
-		kind: bad,
-		col:  formatToken.col,
-		line: formatToken.line,
-		path: formatToken.path,
+	newKind := func(kind int) *token {
+		return &token{kind: kind, col: last.col, line: last.line, path: last.path}
 	}
 
-	if len(x.pushedTokens) != 0 {
-		x.pushedTokens = []*token{&nestedFormat}
-		return
+	newString := func(s string) *token {
+		t := newKind(STRING_CONSTANT)
+		t.s = s
+		return t
 	}
 
-	addToken := func(t *token) {
-		x.pushedTokens = append(x.pushedTokens, t)
-	}
-
-	if s == "" {
-		formatToken.kind = STRING_CONSTANT
-		addToken(formatToken)
-		return
-	}
-
-	var errToken *token
-	var parts []part
-	// probably should do something if len(x.pushedTokens) is not 0
+	var pushed []*token
 	defer func() {
-		if errToken != nil {
-			addToken(errToken)
-			return
-		}
-		if len(parts) == 1 && len(parts[0].t) == 0 {
-			formatToken.kind = STRING_CONSTANT
-			addToken(formatToken)
-			return
-		}
-
-		needPlus := false
-		if len(parts) > 1 {
-			addToken(&opened)
-		}
-		for _, p := range parts {
-			if needPlus {
-				addToken(&plus)
-			}
-			if p.s != "" {
-				t := *formatToken
-				t.s = p.s
-				t.kind = STRING_CONSTANT
-				addToken(&t)
-				needPlus = true
-			} else if len(p.t) == 0 {
-				needPlus = false
-			} else {
-				addToken(&str)
-				addToken(&opened)
-				for _, t := range p.t {
-					addToken(t)
-				}
-				addToken(&closed)
-				needPlus = true
-			}
-		}
-		if len(parts) > 1 {
-			addToken(&closed)
-		}
+		x.pushedTokens = pushed
 	}()
+	addToken := func(t *token) {
+		pushed = append(pushed, t)
+		last = t
+	}
 
-	for len(s) > 0 {
-		k := strings.Index(s, "%{") // } make % happy
-		if k < 0 {
-			parts = append(parts, part{s: s})
-			break
+	// Need to do this here otherwise down below we will elide empty strings
+	if len(parts) == 1 && len(parts[0].t) == 0 {
+		addToken(newString(parts[0].s))
+		return
+	}
+
+	needPlus := false
+	if len(parts) > 1 {
+		addToken(newKind(openp))
+	}
+	for _, p := range parts {
+		if needPlus {
+			addToken(newKind(plus))
 		}
-		if k > 0 {
-			parts = append(parts, part{s: s[:k]})
-		}
-		s = s[k+2:]
-		oin := x.input
-		in := x.input
-		in.i = 0
-		in.data = []byte(s)
-		var tokens []*token
-		in.pop = func() {
-			errToken = &notClosed
-			x.input = oin
-		}
-		x.input = in
-		depth := 0
-	getTokens:
-		for {
-			t := x.nextToken1()
-			if t == nil {
-				in.pop()
-				return
+		if p.s != "" {
+			addToken(newString(p.s))
+			needPlus = true
+		} else if len(p.t) == 0 {
+			needPlus = false
+		} else {
+			addToken(newKind(STRING))
+			addToken(newKind(openp))
+			for _, t := range p.t {
+				addToken(t)
 			}
-			switch t.kind {
-			case FORMATTED_STRING:
-				errToken = &nestedFormat
-				x.input = oin
-				return
-			case '{':
-				depth++
-			case '}':
-				if depth == 0 {
-					s = s[x.input.i:]
-					x.input = oin
-					parts = append(parts, part{t: tokens})
-					break getTokens
-				}
-			}
-			tokens = append(tokens, t)
+			addToken(newKind(closep))
+			needPlus = true
 		}
+	}
+	if len(parts) > 1 {
+		addToken(newKind(closep))
 	}
 }
 
@@ -1022,6 +1029,11 @@ func (x *yyLex) nextToken() (t *token) {
 }
 
 func (x *yyLex) nextToken1() (t *token) {
+	defer func() {
+		if t != nil {
+			x.lastToken = t
+		}
+	}()
 	line, col := 0, 0
 	if len(x.pushedTokens) > 0 {
 		t := x.pushedTokens[0]
@@ -1140,22 +1152,12 @@ func (x *yyLex) nextToken1() (t *token) {
 				return &token{kind: MOD_ASSIGN}
 			case backquote:
 				x.get()
-				t := x.getStringLit()
-				t.kind = FORMATTED_STRING
-				if !x.inFormat {
-					x.parseFormattedString(t)
-					return x.nextToken1()
-				}
-				return t
+				x.getFormatted(true)
+				return x.nextToken1()
 			case quote:
 				x.get()
-				t := x.getString()
-				t.kind = FORMATTED_STRING
-				if !x.inFormat {
-					x.parseFormattedString(t)
-					return x.nextToken1()
-				}
-				return t
+				x.getFormatted(false)
+				return x.nextToken1()
 			default:
 				return &token{kind: b}
 			}
@@ -1181,7 +1183,6 @@ func (x *yyLex) nextToken1() (t *token) {
 			default:
 				return &token{kind: b}
 			}
-		case or:
 			switch x.peek() {
 			case b:
 				x.get()
