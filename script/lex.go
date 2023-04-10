@@ -3,8 +3,8 @@ package script
 import (
 	"bytes"
 	"fmt"
-	"io/ioutil"
 	"math"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -140,7 +140,7 @@ var assignment = map[KeyWord]bool{
 var (
 	Verbose     = false
 	Debug       = false
-	initialized = false
+	initialized = false //lint:ignore U1000 This could be useful later
 	ShowDebug   = false
 )
 
@@ -156,8 +156,6 @@ func debugf(format string, v ...interface{}) {
 		fmt.Printf(format, v...)
 	}
 }
-
-var iconsts = map[string]int{}
 
 const (
 	isStarting = 1 << iota
@@ -220,13 +218,11 @@ const (
 )
 
 type token struct {
-	kind  int
-	err   string
-	i     int
-	f     float64
-	s     string
-	left  *token
-	right *token
+	kind int
+	err  string
+	i    int
+	f    float64
+	s    string
 
 	line  int
 	col   int
@@ -290,28 +286,28 @@ type yyLex struct {
 	allScopes    []*Scope
 	fatal        bool
 	errors       []Error
-	warnings     []Error
-	stack        []input
-	comments     []string
-	defines      map[string][]byte
-	ignoring     []bool
-	mode         int
-	modes        []int // depth of #ifdefs
-	newlines     bool
-	lastToken    *token
-	quick        bool
-	script       *Script
-	pragmas      map[string]bool
-	cxref        map[UniqueID][]Location
-	cxorder      []UniqueID
-	readXML      bool     // true if we should read the keywords XML file
-	date         string   // key of when this was compiled.
-	repcnt       int      // number of times to use repeat slice
-	repuse       bool     // true while gathering tokens for a #repeat
-	repeat       []*token // tokens in the last #repeat block
-	repdex       int      // next index in the repeat slice to use
-	replast      *token   // first token following a #endrepeat
-	uid2source   map[UniqueID]*Source
+	// warnings     []Error
+	stack    []input
+	comments []string
+	defines  map[string][]byte
+	// ignoring     []bool
+	mode      int
+	modes     []int // depth of #ifdefs
+	newlines  bool
+	lastToken *token
+	// quick        bool
+	script     *Script
+	pragmas    map[string]bool
+	cxref      map[UniqueID][]Location
+	cxorder    []UniqueID
+	readXML    bool     // true if we should read the keywords XML file
+	date       string   // key of when this was compiled.
+	repcnt     int      // number of times to use repeat slice
+	repuse     bool     // true while gathering tokens for a #repeat
+	repeat     []*token // tokens in the last #repeat block
+	repdex     int      // next index in the repeat slice to use
+	replast    *token   // first token following a #endrepeat
+	uid2source map[UniqueID]*Source
 }
 
 type UniqueID struct {
@@ -367,37 +363,6 @@ func Parse(path string, input []byte, pragmas []string, defines []Define) Result
 		lex.optimize()
 	}
 	return lex.results(code)
-}
-
-/*
-func (x *yyLex) quickParse(input []byte) Result {
-	initialized = false
-	lex := newLexer("reparsing", input)
-	lex.defines = x.defines
-	lex.quick = true
-	return lex.parse()
-}
-*/
-
-// parseExpr parses input as an expression and either returns it as an Expression
-// or returns errors.  The Node will be a *CompoundExpression.
-func (x *yyLex) parseExpr(input string) (Expression, []Error) {
-	if x.fatal {
-		return nil, nil
-	}
-	lex := newLexer("expr", []byte("f() { ("+input+"); }"))
-	lex.parse()
-	if lex.script == nil || len(lex.errors) > 0 {
-		return nil, lex.errors
-	}
-	var expr Expression
-	lex.script.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
-		if ce, ok := n.(*CompoundExpression); ok {
-			expr = ce
-		}
-		return expr == nil
-	})
-	return expr, nil
 }
 
 func (x *yyLex) optimize() bool {
@@ -467,12 +432,6 @@ func (x *yyLex) results(code int) Result {
 		r.CXRef[uid] = ref
 	}
 	return r
-}
-
-type number struct {
-	integer int
-	float   float64
-	isfloat bool
 }
 
 func newLexer(path string, data []byte) *yyLex {
@@ -606,9 +565,11 @@ func (e Error) String() string {
 func (yy *yySymType) Errorf(format string, v ...interface{}) {
 	if yy == nil {
 		fmt.Printf("FATAL yy:"+format+"\n", v...)
+		return
 	}
 	if yy.lex == nil {
 		fmt.Printf("FATAL lex:"+format+"\n", v...)
+		return
 	}
 	yy.lex.fatal = true
 	yy.lex.errors = append(yy.lex.errors, Error{
@@ -723,7 +684,7 @@ func (x *yyLex) getFormatted(lit bool) {
 
 	}()
 	if x.inFormat {
-		errString = fmt.Sprintf("format strings do not nest")
+		errString = "format strings do not nest"
 		return
 	}
 	x.inFormat = true
@@ -733,6 +694,8 @@ func (x *yyLex) getFormatted(lit bool) {
 	for {
 		b := x.get()
 		switch {
+		default:
+			s.WriteByte(byte(b))
 		case b == 0:
 			errString = "unterminated string 1"
 			return
@@ -754,8 +717,6 @@ func (x *yyLex) getFormatted(lit bool) {
 				errString = "unterminated string 2"
 				return
 			}
-			s.WriteByte(byte(b))
-		default:
 			s.WriteByte(byte(b))
 		case b == mod && x.peek() == '{': // } make % happy
 			x.get()
@@ -890,7 +851,7 @@ func (x *yyLex) eatTo(s string) (string, bool) {
 	x.line += bytes.Count(x.data[start:x.i+i], []byte{'\n'})
 	x.i += i
 	r := string(x.data[start:x.i])
-	for _ = range []byte(s) {
+	for range []byte(s) {
 		x.get()
 	}
 	x.col = findCol(x.data)
@@ -1092,7 +1053,7 @@ func (x *yyLex) nextToken1() (t *token) {
 				x.get()
 				_, ok := x.eatTo("*/")
 				if !ok {
-					return &token{kind: bad, err: fmt.Sprintf("missing closing */")}
+					return &token{kind: bad, err: "missing closing */"}
 				}
 				continue
 			case eq:
@@ -1515,7 +1476,7 @@ func getAlias(s string) string {
 func (x *yyLex) doImport(name string, decode bool) {
 	for _, path := range ImportPaths {
 		path = filepath.Join(path, name)
-		if data, err := ioutil.ReadFile(path); err == nil {
+		if data, err := os.ReadFile(path); err == nil {
 			if !decode {
 				// This is a #include and not a #import
 				x.pushImport(path, data)
@@ -1820,8 +1781,8 @@ func convertInt(s string) int {
 }
 
 const (
-	maxFloat = 3.402823466e+38
-	minFloat = 1.401298464e-45
+	maxFloat = 3.402823466e+38 //lint:ignore U1000 Good to keep this around
+	minFloat = 1.401298464e-45 //lint:ignore U1000 Good to keep this around
 )
 
 func convertFloat(s string) float64 {

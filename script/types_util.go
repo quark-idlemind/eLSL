@@ -500,13 +500,6 @@ func doBinop(yy yySymType, op KeyWord, v1, v2 Expression) (expr Expression) {
 	return nil
 }
 
-func b2i(b bool) Expression {
-	if b {
-		return True
-	}
-	return False
-}
-
 func (yy *yySymType) checkSlice(name interface{}) KeyWord {
 	var kind KeyWord
 

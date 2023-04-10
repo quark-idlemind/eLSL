@@ -6,8 +6,6 @@ import (
 	"github.com/quark-idlemind/elsl/script/functions"
 )
 
-var scopeStack []*Scope
-
 type Source struct {
 	Uid         UniqueID // Unique ID identifying this item
 	Type        KeyWord  // What type of thing this is
@@ -479,7 +477,6 @@ func (x *yyLex) newEvent(name string, params []*Variable) {
 		Parameters: params,
 	}
 	x.scope.Add(yy, 0, name, e)
-	return
 }
 
 func (yy *yySymType) newVar(kind KeyWord, name string) *Variable {

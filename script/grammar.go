@@ -1,6 +1,8 @@
 //line grammar.y:2
 package script
 
+//lint:file-ignore SA4006 Ignore
+
 import __yyfmt__ "fmt"
 
 //line grammar.y:2

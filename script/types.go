@@ -1258,7 +1258,7 @@ func (l *LValue) String() string {
 	if l.Expr != nil {
 		return l.Expr.String()
 	}
-	return fmt.Sprintf("%s", l.Name)
+	return l.Name
 }
 func (n *LValue) isField() bool {
 	switch n.Name {

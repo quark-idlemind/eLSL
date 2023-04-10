@@ -3,14 +3,9 @@ package script
 import (
 	"fmt"
 	"math/bits"
-	"os"
 	"sort"
 	"strings"
 )
-
-func odebugf(format string, v ...interface{}) {
-	fmt.Fprintf(os.Stderr, format, v...)
-}
 
 // Optmizations to be done:
 //		(x+1) == (x+1) should also always be true
@@ -110,7 +105,7 @@ func (s *Script) Optimize() {
 	s.CollectInits()
 	reparent(s)
 	s.PlusPlus()
-	s.ExpandConst()            // Expand all constants
+	s.ExpandConst() // Expand all constants
 	s.ExpandLen()
 	s.BasicChecks()
 	s.SetTypes() // Set up the types of all of our slices
@@ -259,8 +254,8 @@ func (s *Script) PrintCallTree() {
 		if n2d {
 			return false
 		}
-		n1e := strings.Index(n1, "-") >= 0
-		n2e := strings.Index(n2, "-") >= 0
+		n1e := strings.Contains(n1, "-")
+		n2e := strings.Contains(n2, "-")
 		if n1e == n2e {
 			return n1 < n2
 		}
@@ -857,6 +852,14 @@ func (s *Script) ExpandLen() {
 					switch b.GetType() {
 					case STRING:
 						if isConstant(b.Left) && isConstant(b.Right) {
+							if c := sc.Binop(b.Op, b.Right); c != nil {
+								Replace(t, &IntConstant{
+									parent: b.parent,
+									yy:     b.yy,
+									Val:    int32(len(c.(*StringConstant).Val)),
+								})
+								return true
+							}
 						}
 						t.Name = "llStringLength"
 						return true
@@ -1292,6 +1295,7 @@ func (s *Script) SetTypes() {
 			e := t.yy.Lookup(t.Name)
 			if e == nil {
 				t.yy.Errorf("unknown event %s", t.Name)
+				break
 			}
 			ed, ok := e.Node.(*EventDecl)
 			if !ok {
@@ -2762,12 +2766,6 @@ func (s *Script) CheckUndefined() {
 		return true
 	})
 
-}
-
-func printChain(chain []Node, _ int) {
-	for i := len(chain) - 1; i >= 0; i-- {
-		fmt.Printf("%*s%T\n", i+1, "", chain[i])
-	}
 }
 
 func isLValue(n Node) bool {

@@ -3,7 +3,6 @@ package script
 import (
 	"flag"
 	"fmt"
-	"io/ioutil"
 	"os"
 	"sort"
 	"strings"
@@ -52,7 +51,7 @@ const (
 )
 
 func readTest(path string) (*Test, error) {
-	data, err := ioutil.ReadFile(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -203,12 +202,12 @@ func TestRegressions(t *testing.T) {
 		if !strings.HasSuffix(name, ".lsl") {
 			continue
 		}
-		input, err := ioutil.ReadFile(dir + "/" + name)
+		input, err := os.ReadFile(dir + "/" + name)
 		if err != nil {
 			t.Errorf("%v", err)
 			continue
 		}
-		wantb, err := ioutil.ReadFile(dir + "/" + name[:len(name)-3] + "out")
+		wantb, err := os.ReadFile(dir + "/" + name[:len(name)-3] + "out")
 		if err != nil {
 			t.Errorf("%v", err)
 			continue

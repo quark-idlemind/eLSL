@@ -24,10 +24,9 @@ func init() {
 }
 
 var (
-	start    = []byte("\n//##-- Start of original code.  Do not edit.\n")
-	stop     = []byte("\n//##-- End of original code.  Do not edit.\n")
-	preMagic = []byte("// Code preprocessed")
-	myMagic  = []byte("//@ pre:")
+	start   = []byte("\n//##-- Start of original code.  Do not edit.\n")
+	stop    = []byte("\n//##-- End of original code.  Do not edit.\n")
+	myMagic = []byte("//@ pre:")
 )
 
 // Encomment wraps data in comments like:
@@ -170,7 +169,7 @@ func DecodeTest(data []byte) (*Test, error) {
 		default:
 			if len(line) > 0 {
 				if line[0] != '\t' {
-					return nil, fmt.Errorf("Bad input: %q", line)
+					return nil, fmt.Errorf("bad input: %q", line)
 				}
 				line = line[1:]
 			}
