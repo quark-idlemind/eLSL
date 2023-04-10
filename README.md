@@ -822,7 +822,7 @@ Include the file specified by PATH as if it were input.
 Similar to `#include` but decodes the original extended LSL from the file referenced by PATH.  Use `#import` when including a file that has already been processed by `lslparse`.
 
 ### #preserve IDENTIFIER
-Do not replace IDENTIFIER when `#replace` or `#obsfucate` have been used.
+Do not replace IDENTIFIER when the pragma `replace` or `obsfucate` has been used.
 
 ### #define IDENTIFIER [VALUE]
 Set the identifier as defined [and associated with the optional VALUE].  The IDENTIFIER will be replaced with VALUE when it occurs in the program.
