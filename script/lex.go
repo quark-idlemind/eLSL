@@ -706,12 +706,12 @@ func (x *yyLex) getFormatted(lit bool) {
 		if errString == "" {
 			x.addParts(parts)
 			return
-		} 
+		}
 		t := &token{
 			kind: bad,
-			err: errString,
+			err:  errString,
 			line: x.line,
-			col: x.col,
+			col:  x.col,
 			path: x.path,
 		}
 		if x.lastToken != nil {
@@ -719,11 +719,11 @@ func (x *yyLex) getFormatted(lit bool) {
 			t.col = x.lastToken.col
 			t.path = x.lastToken.path
 		}
-                x.pushedTokens = []*token{t}
+		x.pushedTokens = []*token{t}
 
 	}()
 	if x.inFormat {
-		errString =  fmt.Sprintf("format strings do not nest")
+		errString = fmt.Sprintf("format strings do not nest")
 		return
 	}
 	x.inFormat = true
@@ -734,13 +734,16 @@ func (x *yyLex) getFormatted(lit bool) {
 		b := x.get()
 		switch {
 		case b == 0:
-					errString = "unterminated string 1"
+			errString = "unterminated string 1"
 			return
 		case !lit && b == quote || lit && b == backquote:
 			if s.Len() > 0 || len(parts) == 0 {
 				parts = append(parts, part{s: s.String()})
 			}
 			return
+		case lit && b == quote:
+			s.WriteByte(byte(backslash))
+			s.WriteByte(byte(b))
 		case lit && b == backslash:
 			s.WriteByte(byte(b))
 			s.WriteByte(byte(b))
@@ -748,7 +751,7 @@ func (x *yyLex) getFormatted(lit bool) {
 			s.WriteByte(byte(b))
 			b = x.get()
 			if b == 0 {
-					errString = "unterminated string 2"
+				errString = "unterminated string 2"
 				return
 			}
 			s.WriteByte(byte(b))
@@ -1183,6 +1186,7 @@ func (x *yyLex) nextToken1() (t *token) {
 			default:
 				return &token{kind: b}
 			}
+		case or:
 			switch x.peek() {
 			case b:
 				x.get()
@@ -1288,6 +1292,9 @@ func (x *yyLex) getHex() *token {
 			v = (v << 4) | int(10+b-'a')
 		case b >= 'A' && b <= 'F':
 			v = (v << 4) | int(10+b-'A')
+		case bTypes[b]&isStarting != 0:
+			return &token{kind: bad, err: fmt.Sprintf("invalid hex digit: %c", b)}
+
 		default:
 			x.unget()
 			return &token{kind: integer, i: v}
@@ -1305,7 +1312,7 @@ func (x *yyLex) getOctal() *token {
 			return &token{kind: integer, i: v}
 		case b >= '0' && b <= '7':
 			v = v<<3 + int(b-'0')
-		case b == '8' || b == '9':
+		case b == '8' || b == '9' || bTypes[b]&isStarting != 0:
 			return &token{kind: bad, err: fmt.Sprintf("invalid octal digit: %c", b)}
 		default:
 			x.unget()
@@ -1326,7 +1333,7 @@ func (x *yyLex) getBinary() *token {
 			v <<= 1
 		case b == '1':
 			v = v<<1 + 1
-		case b >= '2' && b <= '9':
+		case b >= '2' && b <= '9' || bTypes[b]&isStarting != 0:
 			return &token{kind: bad, err: fmt.Sprintf("invalid binary digit: %c", b)}
 		default:
 			x.unget()
@@ -1350,6 +1357,8 @@ func (x *yyLex) getNumber() *token {
 		case b == 'e' || b == 'E':
 			x.unget()
 			return x.getFloat(float64(v))
+		case bTypes[b]&isStarting != 0:
+			return &token{kind: bad, err: fmt.Sprintf("invalid digit: %c", b)}
 		default:
 			x.unget()
 			return &token{kind: integer, i: v}
@@ -1380,6 +1389,9 @@ func (x *yyLex) getFloat(v float64) *token {
 			var pow int
 			for {
 				b := x.get()
+				if bTypes[b]&isStarting != 0 {
+					return &token{kind: bad, err: fmt.Sprintf("invalid digit: %c", b)}
+				}
 				if b < '0' || b > '9' {
 					if b != 0 {
 						x.unget()
@@ -1388,6 +1400,8 @@ func (x *yyLex) getFloat(v float64) *token {
 				}
 				pow = pow*10 + int(b-'0')
 			}
+		case bTypes[b]&isStarting != 0:
+			return &token{kind: bad, err: fmt.Sprintf("invalid digit: %c", b)}
 
 		default:
 			x.unget()
@@ -1433,6 +1447,12 @@ func (x *yyLex) getString() *token {
 			if b == 0 {
 				return &token{kind: bad, err: "unterminated string"}
 			}
+		case b == '\t':
+			s.WriteByte(byte(backslash))
+			b = 't'
+		case b == '\n':
+			s.WriteByte(byte(backslash))
+			b = 'n'
 		}
 		s.WriteByte(byte(b))
 	}
@@ -1462,10 +1482,10 @@ func (x *yyLex) getStringLit() *token {
 
 func (x *yyLex) getIdentifier() *token {
 	start := x.i - 1
-	for (bTypes[x.get()] & isMiddle) != 0 {
+	for (bTypes[x.peek()] & isMiddle) != 0 {
+		x.get()
 	}
-	x.i--
-	if x.data[x.i] == '\n' {
+	if x.i < len(x.data) && x.data[x.i] == '\n' {
 		x.line--
 		x.col = 0
 	}

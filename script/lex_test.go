@@ -1,0 +1,367 @@
+package script
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+)
+
+func tokCheck(a, b *token) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	if a.kind != b.kind || a.err != b.err || a.i != b.i || a.s != b.s {
+		return false
+	}
+	return math.Abs(a.f-b.f) < .0000001
+}
+
+func nextToken(x *yyLex) *token {
+	for {
+		t := x.nextToken()
+		if t == nil || !strings.HasPrefix(t.path, "$") {
+			return t
+		}
+	}
+
+}
+
+func tok(kind int, values ...any) *token {
+	t := &token{kind: kind}
+	for _, v := range values {
+		switch c := v.(type) {
+		case string:
+			t.s = c
+		case int:
+			t.i = c
+		case float64:
+			t.f = c
+		default:
+			return &token{err: fmt.Sprintf("unsuppoerted type %T", v)}
+		}
+	}
+	return t
+}
+
+func TestLexTokens(t *testing.T) {
+	type test struct {
+		input  string
+		output []*token
+	}
+	for _, tt := range []test{
+		{
+			input: `"string"`,
+			output: []*token{
+				tok(STRING_CONSTANT, "string"),
+			},
+		}, {
+			input: "`lit string`",
+			output: []*token{
+				tok(STRING_CONSTANT, "lit string"),
+			},
+		}, {
+			input: "`" + `\n
+\t	string
+` + "`",
+			output: []*token{
+				tok(STRING_CONSTANT, `\\n\n\\t\tstring\n`),
+			},
+		}, {
+			input: `"\n
+\t	string
+ "`,
+			output: []*token{
+				tok(STRING_CONSTANT, `\n\n\t\tstring\n `),
+			},
+		},
+		{input: "1234", output: []*token{tok(integer, 1234)}},
+		{input: "01234", output: []*token{tok(integer, 1234)}},
+		{input: "1234a\n", output: []*token{&token{err: "invalid digit: a"}}},
+		{input: "0b10", output: []*token{tok(integer, 2)}},
+		{input: "0o12349\n", output: []*token{&token{err: "invalid octal digit: 9"}}},
+		{input: "0x1234", output: []*token{tok(integer, 0x1234)}},
+		{input: "0x1234g", output: []*token{&token{err: "invalid hex digit: g"}}},
+		{input: "0b12", output: []*token{&token{err: "invalid binary digit: 2"}}},
+		{input: ".1234", output: []*token{tok(float, .1234)}},
+		{input: "12.34", output: []*token{tok(float, 12.34)}},
+		{input: "12.34a", output: []*token{&token{err: "invalid digit: a"}}},
+		{input: "1.234e1", output: []*token{tok(float, 12.34)}},
+		{input: "1.234e-1", output: []*token{tok(float, 0.1234)}},
+		{input: "12.34e1a", output: []*token{&token{err: "invalid digit: a"}}},
+		{
+			input: "-1234", output: []*token{
+				tok(minus),
+				tok(integer, 1234),
+			},
+		}, {
+			input: "-12.34",
+			output: []*token{
+				tok(minus),
+				tok(float, 12.34),
+			},
+		},
+		{input: "/*comment*/abc", output: []*token{tok(IDENTIFIER, "abc")}},
+		{input: "abc/*comment*/", output: []*token{tok(IDENTIFIER, "abc")}},
+		{input: "ab/*comment*/c", output: []*token{
+			tok(IDENTIFIER, "ab"),
+			tok(IDENTIFIER, "c")}},
+		{input: "// comment\nx", output: []*token{tok(IDENTIFIER, "x")}},
+		{input: "y // comment\nx", output: []*token{
+			tok(IDENTIFIER, "y"),
+			tok(IDENTIFIER, "x")}},
+		{input: "y //\nx", output: []*token{
+			tok(IDENTIFIER, "y"),
+			tok(IDENTIFIER, "x")}},
+		{input: "abc", output: []*token{tok(IDENTIFIER, "abc")}},
+		{input: " abc", output: []*token{tok(IDENTIFIER, "abc")}},
+		{input: "abc ", output: []*token{tok(IDENTIFIER, "abc")}},
+		{input: " abc", output: []*token{tok(IDENTIFIER, "abc")}},
+
+		// Standard LSL identifiers
+		{input: "default", output: []*token{tok(STATE_DEFAULT, "default")}},
+		{input: "do", output: []*token{tok(DO, "do")}},
+		{input: "else", output: []*token{tok(ELSE, "else")}},
+		{input: "event", output: []*token{tok(EVENT, "event")}},
+		{input: "for", output: []*token{tok(FOR, "for")}},
+		{input: "if", output: []*token{tok(IF, "if")}},
+		{input: "jump", output: []*token{tok(JUMP, "jump")}},
+		{input: "print", output: []*token{tok(PRINT, "print")}},
+		{input: "return", output: []*token{tok(RETURN, "return")}},
+		{input: "state", output: []*token{tok(STATE, "state")}},
+		{input: "while", output: []*token{tok(WHILE, "while")}},
+
+		// Standard LSL types
+		{input: "string", output: []*token{tok(STRING, "string")}},
+		{input: "key", output: []*token{tok(LLKEY, "key")}},
+		{input: "integer", output: []*token{tok(INTEGER, "integer")}},
+		{input: "float", output: []*token{tok(FLOAT, "float")}},
+		{input: "list", output: []*token{tok(LIST, "list")}},
+		{input: "vector", output: []*token{tok(VECTOR, "vector")}},
+		{input: "quaternion", output: []*token{tok(QUATERNION, "quaternion")}},
+		{input: "rotation", output: []*token{tok(QUATERNION, "rotation")}},
+
+		// enhanced identifiers
+		{input: "$alias", output: []*token{tok(ALIAS, "$alias")}},
+		{input: "$break", output: []*token{tok(BREAK, "$break")}},
+		{input: "$cap", output: []*token{tok(CAP, "$cap")}},
+		{input: "$case", output: []*token{tok(CASE, "$case")}},
+		{input: "$char", output: []*token{tok(CHAR, "$char")}},
+		{input: "$const", output: []*token{tok(CONST, "$const")}},
+		{input: "$data", output: []*token{tok(DATA, "$data")}},
+		{input: "$find", output: []*token{tok(FIND, "$find")}},
+		{input: "$keys", output: []*token{tok(KEYS, "$keys")}},
+		{input: "$default", output: []*token{tok(DEFAULT, "$default")}},
+		{input: "$delete", output: []*token{tok(DELETE, "$delete")}},
+		{input: "$enum", output: []*token{tok(ENUM, "$enum")}},
+		{input: "$error", output: []*token{tok(ERROR, "$error")}},
+		{input: "$event", output: []*token{tok(EVENT_DECL, "$event")}},
+		{input: "$getPrimNames", output: []*token{tok(GETPRIMS, "$getPrimNames")}},
+		{input: "$ifSwitch", output: []*token{tok(ISWITCH, "$ifSwitch")}},
+		{input: "$init", output: []*token{tok(INIT, "$init")}},
+		{input: "$inline", output: []*token{tok(INLINE, "$inline")}},
+		{input: "$int", output: []*token{tok(INTEGER, "$int")}},
+		{input: "$len", output: []*token{tok(LEN, "$len")}},
+		{input: "$map", output: []*token{tok(MAP, "$map")}},
+		{input: "$return", output: []*token{tok(IRETURN, "$return")}},
+		{input: "$returnSwitch", output: []*token{tok(RSWITCH, "$returnSwitch")}},
+		{input: "$switch", output: []*token{tok(SWITCH, "$switch")}},
+		{input: "$void", output: []*token{tok(VOID, "$void")}},
+		{input: "__LINE__", output: []*token{tok(LINE, "__LINE__")}},
+		{input: "__PATH__", output: []*token{tok(PATH, "__PATH__")}},
+		{input: "__DATE__", output: []*token{tok(DATE, "__DATE__")}},
+
+		{input: " #", output: []*token{tok(mask)}}, // # cannot start in column 1
+		{input: ".", output: []*token{tok(PERIOD)}},
+		{input: "<=", output: []*token{tok(le)}},
+		{input: ">=", output: []*token{tok(ge)}},
+		{input: "!=", output: []*token{tok(neq)}},
+		{input: "==", output: []*token{tok(equal)}},
+		{input: "<<", output: []*token{tok(leftshift)}},
+		{input: ">>", output: []*token{tok(rightshift)}},
+		{input: "||", output: []*token{tok(boolor)}},
+		{input: "&&", output: []*token{tok(booland)}},
+		{input: "+=", output: []*token{tok(ADD_ASSIGN)}},
+		{input: "-=", output: []*token{tok(SUB_ASSIGN)}},
+		{input: "*=", output: []*token{tok(MUL_ASSIGN)}},
+		{input: "/=", output: []*token{tok(DIV_ASSIGN)}},
+		{input: "%=", output: []*token{tok(MOD_ASSIGN)}},
+		{input: "|=", output: []*token{tok(OR_ASSIGN)}},
+		{input: "&=", output: []*token{tok(AND_ASSIGN)}},
+		{input: "<<=", output: []*token{tok(LSHIFT_ASSIGN)}},
+		{input: ">>=", output: []*token{tok(RSHIFT_ASSIGN)}},
+		{input: "^=", output: []*token{tok(XOR_ASSIGN)}},
+		{input: "++", output: []*token{tok(INC_OP)}},
+		{input: "--", output: []*token{tok(DEC_OP)}},
+		{input: "//@", output: []*token{tok(MAGIC, "//@")}},
+		{input: ":=", output: []*token{tok(VAR_ASSIGN)}},
+
+		{input: ",a", output: []*token{tok(','), tok(IDENTIFIER, "a")}},
+		{input: ",]", output: []*token{tok(']')}},
+
+		{input: `%"abc"`, output: []*token{tok(STRING_CONSTANT, "abc")}},
+		{input: `%"%{"abc"}"`, output: []*token{
+			tok(STRING),
+			tok('('),
+			tok(STRING_CONSTANT, "abc"),
+			tok(')'),
+		}},
+		{input: `%"a%{b}c"`, output: []*token{
+			tok('('),
+			tok(STRING_CONSTANT, "a"),
+			tok('+'),
+			tok(STRING),
+			tok('('),
+			tok(IDENTIFIER, "b"),
+			tok(')'),
+			tok('+'),
+			tok(STRING_CONSTANT, "c"),
+			tok(')'),
+		}},
+
+		{input: "#repeat 2\nx\n#endrepeat", output: []*token{tok(IDENTIFIER, "x"), tok(IDENTIFIER, "x")}},
+		// Just verifying that these CPP statements are all correctly parsed.
+		{input: `#pragma`},
+		{input: `#path "abc"`},
+		{input: `#line 1`},
+		{input: `#include "abc"`},
+		{input: `#import "abc"`},
+		{input: `#preserved abc`},
+		{input: `#define abc`},
+		{input: `#undef abc`},
+
+		// Verify cpp lines must be at the start of a line
+		{input: ` #pragma`, output: []*token{
+			tok('#'),
+			tok(IDENTIFIER, "pragma"),
+		}},
+		{input: "\n #pragma", output: []*token{
+			tok('#'),
+			tok(IDENTIFIER, "pragma"),
+		}},
+	} {
+		t.Run(tt.input, func(t *testing.T) {
+			x := newLexer("testcase", []byte(tt.input))
+			for i, want := range tt.output {
+				tok := nextToken(x)
+				if !tokCheck(want, tok) {
+					t.Errorf("\nIn  : %s[%d]\nGot : %v\nWant: %v", tt.input, i, tok, want)
+				}
+			}
+			for {
+				tok := nextToken(x)
+				if tok == nil {
+					return
+				}
+				t.Errorf("Extra: %v", tok)
+			}
+		})
+	}
+}
+
+func TestLexTokens2(t *testing.T) {
+
+	// These are all symbols that represent themselves.
+	for _, c := range "!%&()*+,-/:;<=>?@[]^{|}~" {
+		// As the only input
+		t.Run(fmt.Sprintf("%c", c), func(t *testing.T) {
+			x := newLexer("testcase", []byte{byte(c)})
+			got := nextToken(x)
+			want := &token{kind: int(c)}
+			if !tokCheck(got, want) {
+				t.Errorf("\nIn  : %c\nGot : %v\nWant: %v", c, got, want)
+			}
+			for {
+				tok := nextToken(x)
+				if tok == nil {
+					return
+				}
+				t.Errorf("Extra: %v", tok)
+			}
+		})
+		// test with spaces on either side
+		s := fmt.Sprintf(" %c ", c)
+		t.Run(s, func(t *testing.T) {
+			x := newLexer("testcase", []byte{' ', byte(c), ' '})
+			got := nextToken(x)
+			want := &token{kind: int(c)}
+			if !tokCheck(got, want) {
+				t.Errorf("\nIn  : %c\nGot : %v\nWant: %v", c, got, want)
+			}
+			for {
+				tok := nextToken(x)
+				if tok == nil {
+					return
+				}
+				t.Errorf("Extra: %v", tok)
+			}
+		})
+
+		// test with identifier on either side
+		s = fmt.Sprintf("a%cb", c)
+		t.Run(s, func(t *testing.T) {
+			x := newLexer("testcase", []byte{'a', byte(c), 'b'})
+			got := nextToken(x)
+			want := tok(IDENTIFIER, "a")
+			if !tokCheck(got, want) {
+				t.Errorf("\nIn  : %c\nGot : %v\nWant: %v", c, got, want)
+			}
+			got = nextToken(x)
+			want = &token{kind: int(c)}
+			if !tokCheck(got, want) {
+				t.Errorf("\nIn  : %c\nGot : %v\nWant: %v", c, got, want)
+			}
+			got = nextToken(x)
+			want = tok(IDENTIFIER, "b")
+			if !tokCheck(got, want) {
+				t.Errorf("\nIn  : %c\nGot : %v\nWant: %v", c, got, want)
+			}
+			for {
+				tok := nextToken(x)
+				if tok == nil {
+					return
+				}
+				t.Errorf("Extra: %v", tok)
+			}
+		})
+	}
+}
+func TestLexErrors(t *testing.T) {
+	type test struct {
+		input  string
+		errors []string
+	}
+	for _, tt := range []test{
+		{input: "#error foo", errors: []string{"ERROR: foo"}},
+		{input: "#foo", errors: []string{"unknown directive: #foo"}},
+		{input: "#pragma foo", errors: []string{"Unknow pragma: foo"}},
+		{input: "#else", errors: []string{"#else with no #ifdef"}},
+		{input: "#endif", errors: []string{"#endif with no #ifdef"}},
+		{input: "#pragma", errors: []string{}},
+		{input: "#ifdef", errors: []string{"#ifdef requires a name"}},
+		{input: "#ifndef", errors: []string{"#ifdef requires a name"}},
+		{input: "#undef", errors: []string{"Usage: #undef NAME"}},
+		{input: "#repeat", errors: []string{"#repeat: invalid count: "}},
+		{input: "#repeat 2\n", errors: []string{"#repeat missing #endrepeat"}},
+	} {
+
+		t.Run("errors", func(t *testing.T) {
+			x := newLexer("testcase", []byte(tt.input))
+			for x.nextToken() != nil {
+			}
+			for i, want := range tt.errors {
+				if i >= len(x.errors) {
+					t.Errorf("Did not get error %q", want)
+				} else if x.errors[i].Message != want {
+					t.Errorf("Got message %q, want %q", x.errors[i].Message, want)
+				}
+			}
+			for i := len(tt.errors); i < len(x.errors); i++ {
+				t.Errorf("Extra error %q", x.errors[i].Message)
+			}
+		})
+	}
+}
