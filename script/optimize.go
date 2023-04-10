@@ -109,10 +109,8 @@ func (s *Script) Optimize() {
 	// These all should only need to be done once.
 	s.CollectInits()
 	reparent(s)
-	s.Printf()
 	s.PlusPlus()
 	s.ExpandConst()            // Expand all constants
-	s.ExpandFormattedStrings() // Expand %"..."
 	s.ExpandLen()
 	s.BasicChecks()
 	s.SetTypes() // Set up the types of all of our slices
@@ -584,55 +582,6 @@ func (s *Script) CollectInits() {
 	s.Globals.Globals = globals
 }
 
-func expandFormat(lexer yyLexer, yy yySymType, format string) (_e Expression) {
-	lex := lexer.(*yyLex)
-	x := strings.Index(format, "%{")
-	if x < 0 {
-		return &StringConstant{yy: yy, Val: format}
-	}
-	var parts []Expression
-	for len(format) > 0 {
-		x := strings.Index(format, "%{")
-		switch {
-		case x < 0:
-			parts = append(parts, &StringConstant{yy: yy, Val: format})
-			format = ""
-			continue
-		case x > 0:
-			parts = append(parts, &StringConstant{yy: yy, Val: format[:x]})
-			format = format[x+2:]
-		default:
-			format = format[2:]
-		}
-		x = strings.Index(format, "}")
-		if x < 0 {
-			yy.Errorf("printf %%{ missing }")
-			return nil
-		}
-		n, errs := parseExpr(lex, yy, format[:x])
-		format = format[x+1:]
-		lex.errors = append(lex.errors, errs...)
-		if n == nil {
-			return nil
-		}
-		if _, ok := n.(*StringConstant); ok {
-			parts = append(parts, n)
-		} else if n.GetType() == STRING {
-			parts = append(parts, n)
-		} else {
-			parts = append(parts, &Typecast{
-				yy:    yy,
-				Type:  STRING,
-				Value: n,
-			})
-		}
-	}
-	for end := len(parts) - 2; end >= 0; end-- {
-		parts[end] = doBinop(parts[end].YY(), '+', parts[end], parts[end+1])
-	}
-	return parts[0]
-}
-
 func (s *Script) PlusPlus() {
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, m int) bool {
 		switch t := n.(type) {
@@ -769,127 +718,6 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 		}
 		return true
 	})
-}
-
-func (s *Script) Printf() {
-	s.Walk(SelfFirst, nil, func(n Node, chain []Node, m int) bool {
-		switch t := n.(type) {
-		case *Call:
-			if t.Name != "printf" {
-				return true
-			}
-			if len(t.Parameters) == 0 {
-				t.yy.Errorf("printf requires at least 1 parameter")
-				return false
-			}
-			f, ok := t.Parameters[0].(*StringConstant)
-			if !ok {
-				t.yy.Errorf("printf format must be a string constant ")
-				return false
-			}
-
-			format := f.Val
-			t.Name = "llOwnerSay"
-			x := strings.Index(format, "%")
-			if x < 0 {
-				if len(t.Parameters) != 1 {
-					t.yy.Errorf("printf has no expressions but %d parameters", len(t.Parameters)-1)
-					return false
-				}
-				return true
-			}
-			var parts []Expression
-			params := t.Parameters[1:]
-			for len(format) > 0 {
-				var b rune
-				for x, b = range format {
-					if b == '%' {
-						break
-					}
-				}
-				// if x is the index of the final rune, even if
-				// it is '%'.  We just consume the entire format
-				// string.
-				if x == len(format)-1 {
-					parts = append(parts, &StringConstant{yy: f.yy, Val: format})
-					format = ""
-					continue
-				}
-				if x > 0 {
-					parts = append(parts, &StringConstant{yy: f.yy, Val: format[:x]})
-				}
-				b = rune(format[x+1])
-				format = format[x+2:]
-				if b == '%' {
-					continue
-				}
-				var p Expression
-				switch b {
-				case '%':
-					continue
-				case '{':
-					x = strings.Index(format, "}")
-					if x < 0 {
-						t.yy.Errorf("printf %%{ missing }")
-						return false
-					}
-					n, errs := parseExpr(s.lexer, t.yy, format[:x])
-					format = format[x+1:]
-					s.lexer.errors = append(s.lexer.errors, errs...)
-					if n == nil {
-						return false
-					}
-					p = n
-				case 'd', 'f', 's', 'v':
-				default:
-					t.yy.Errorf("printf unknown format %%%c", b)
-					return false
-				}
-
-				if p == nil && len(params) == 0 {
-					t.yy.Errorf("printf missing parameter for %%%c", b)
-					return false
-				}
-
-				if p == nil {
-					p = params[0]
-					params = params[1:]
-				}
-				if _, ok := p.(*StringConstant); ok {
-					parts = append(parts, p)
-				} else if p.GetType() == STRING {
-					parts = append(parts, p)
-				} else {
-					parts = append(parts, &Typecast{
-						yy:    t.yy,
-						Type:  STRING,
-						Value: p,
-					})
-				}
-			}
-			for end := len(parts) - 2; end >= 0; end-- {
-				parts[end] = doBinop(parts[end].YY(), '+', parts[end], parts[end+1])
-			}
-			t.Parameters = parts[:1]
-			// Our parameters have not been walked so
-			// we can just return true and it will be.
-			return true
-		}
-		return true
-	})
-	reparent(s)
-	if false {
-		s.Walk(DepthFirst, nil, func(n Node, chain []Node, m int) bool {
-			if e, ok := n.(Expression); ok {
-				if ce := constEval(e); ce != nil {
-					if ce != e {
-						Replace(n, ce)
-					}
-				}
-			}
-			return true
-		})
-	}
 }
 
 func (s *Script) ExpandLen() {
@@ -1082,38 +910,6 @@ func getLvalue(e Expression) Expression {
 		}
 	}
 	return e
-}
-
-func (s *Script) ExpandFormattedStrings() {
-	s.Walk(SelfFirst, nil, func(n Node, chain []Node, m int) bool {
-		switch t := n.(type) {
-		case *FormattedString:
-			Replace(n, expandFormat(s.lexer, t.yy, t.Val))
-			s.changed = true
-		}
-		return true
-	})
-	s.ExpandConst()
-	reparent(s)
-}
-func parseExpr(lexer yyLexer, yy yySymType, input string) (Expression, []Error) {
-	lex := lexer.(*yyLex)
-	expr, errs := lex.parseExpr(input)
-	if expr == nil {
-		return nil, errs
-	}
-	expr.Walk(SelfFirst, nil, func(n Node, chain []Node, m int) bool {
-		*(n.YYp()) = yy
-		switch t := n.(type) {
-		case *LValue:
-			t.Source = t.yy.Lookup(t.Name)
-			if t.Source != nil {
-				t.Type = t.Source.Type
-			}
-		}
-		return true
-	})
-	return expr, nil
 }
 
 func (s *Script) BasicChecks() {
