@@ -142,6 +142,7 @@ func EncodeDataExternal(data []byte, flags ...string) []byte {
 }
 
 type Test struct {
+	Name    string
 	Skip    bool
 	NoParse bool // true if the result is not expected to parse
 	Input   string
@@ -150,17 +151,32 @@ type Test struct {
 	Err     error
 }
 
-func DecodeTest(data []byte) (*Test, error) {
-	var input, output, errors []string
+// Empty returns true if all the fields are their zero value excluding Name.
+func (t *Test) Empty() bool {
+	return !t.Skip && !t.NoParse && t.Input == "" && t.Output == "" && len(t.Errors) == 0 && t.Err == nil
+}
+
+func DecodeTest(data []byte) ([]*Test, error) {
 	mode := 0
-	var skip, noparse bool
+	var tests []*Test
+	t := &Test{}
 	for _, line := range strings.Split(string(data), "\n") {
 		switch line {
 		case "SKIP:":
-			skip = true
+			t.Skip = true
 		case "NOPARSE:":
-			noparse = true
+			t.NoParse = true
+		case "NAME:":
+			if !t.Empty() {
+				tests = append(tests, t)
+				t = &Test{}
+			}
+			mode = 4
 		case "INPUT:":
+			if !t.Empty() {
+				tests = append(tests, t)
+				t = &Test{}
+			}
 			mode = 1
 		case "OUTPUT:":
 			mode = 2
@@ -175,19 +191,25 @@ func DecodeTest(data []byte) (*Test, error) {
 			}
 			switch mode {
 			case 1:
-				input = append(input, line)
+				if t.Input != "" {
+					t.Input += "\n"
+				}
+				t.Input += line
 			case 2:
-				output = append(output, line)
+				if t.Output != "" {
+					t.Output += "\n"
+				}
+				t.Output += line
 			case 3:
-				errors = append(errors, line)
+				t.Errors = append(t.Errors, line)
+			case 4:
+				t.Name = strings.TrimSpace(line)
 			}
 		}
 	}
-	return &Test{
-		Skip:    skip,
-		NoParse: noparse,
-		Input:   strings.Join(input, "\n"),
-		Output:  strings.Join(output, "\n"),
-		Errors:  errors,
-	}, nil
+	if !t.Empty() {
+		tests = append(tests, t)
+		t = &Test{}
+	}
+	return tests, nil
 }

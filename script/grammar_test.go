@@ -50,7 +50,7 @@ const (
 	Default = KeepMe
 )
 
-func readTest(path string) (*Test, error) {
+func readTest(path string) ([]*Test, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -87,16 +87,26 @@ func TestBasic(t *testing.T) {
 		if !runTest(name) {
 			continue
 		}
-		t.Run(name, func(t *testing.T) {
-			tt, err := readTest("test_cases/" + name)
+			tests, err := readTest("test_cases/" + name)
 			if err != nil {
 				failed[name] = true
 				t.Fatal(err)
 			}
-			if tt.Run(name, t) == false {
-				failed[name] = true
+			for i, tt := range tests {
+				myname := tt.Name
+				if myname == "" {
+					if len(tests) > 1 {
+						myname = fmt.Sprintf("%s-%d", name, i+1)
+					} else {
+						myname = name
+					}
+				}
+				t.Run(myname, func(t *testing.T) {
+						if tt.Run(myname, t) == false {
+							failed[name] = true
+						}
+				})
 			}
-		})
 	}
 	for n, v := range tests {
 		if v {

@@ -308,6 +308,7 @@ type yyLex struct {
 	repdex     int      // next index in the repeat slice to use
 	replast    *token   // first token following a #endrepeat
 	uid2source map[UniqueID]*Source
+	aliases    map[string]string;
 }
 
 type UniqueID struct {
@@ -439,6 +440,7 @@ func newLexer(path string, data []byte) *yyLex {
 		input:      input{path: path, data: data, line: 1},
 		defines:    map[string][]byte{},
 		pragmas:    map[string]bool{},
+		aliases:    map[string]string{},
 		cxref:      map[UniqueID][]Location{},
 		uid2source: map[UniqueID]*Source{},
 		date:       time.Now().Format("2006:01:02-15:04:05"),
@@ -623,9 +625,6 @@ func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 	case STRING_CONSTANT:
 		yylval.sval = t.s
 		return STRING_CONSTANT
-	case FORMATTED_STRING:
-		yylval.sval = t.s
-		return FORMATTED_STRING
 	case leftshift:
 		return SHIFT_LEFT
 	case rightshift:
@@ -1455,7 +1454,7 @@ func (x *yyLex) getIdentifier() *token {
 		x.pushImport("#"+s, line)
 		return nil
 	}
-	s = getAlias(s)
+	s = x.getAlias(s)
 	t := &token{s: s, kind: identifiers[s]}
 	if t.kind == 0 {
 		if s[0] == '$' {
@@ -1466,8 +1465,8 @@ func (x *yyLex) getIdentifier() *token {
 	return t
 }
 
-func getAlias(s string) string {
-	if as, ok := aliases[s]; ok {
+func (x *yyLex) getAlias(s string) string {
+	if as, ok := x.aliases[s]; ok {
 		return as
 	}
 	return s

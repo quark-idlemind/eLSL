@@ -1,14 +1,63 @@
-// This is a sample script written in Enhances LSL.  It is only meannt to demonstrate many of the features of LSL.
+// This is a sample script written in Enhances LSL.  It is only meannt to
+// demonstrate many of the features of LSL.
 #pragma enhanced
 
+// Formatted strings
+//
+// A Formated string is a string that starts with % and contains %{expr}:
+//
+//	%"N is %{n}, O is %{o}, Sum is %{n+o}"
+
+// Literal strings
+//
+// A literal string uses a ` instead of a ".  There is no escape expansion.
+// The next ` always closes a literal string (i.e., you cannot have a ` inside
+// a literal string.  Literal strings may also be formatted as above.
+//	`"Quotes" and \`
+
+// Inline functions:
+
+inline say(string m) { llOwnerSay(m); }
+inline integer addOne(int m) { return m + 1; }
+
+// Constants
+const One = 1;		// Simple assignment
+const (				// Block assignment (no semicolons)
+	Two = 2
+	Three = 3
+)
+const Four ?= 4;		// Conditional assignment
+const One ?= 2;			// Will not change previous assignment of One.
+const Eight = #3;		// Same a 1 << 3
+const TwoFiveSix = ##3;	// same as (1 << (1 << 3))
+
+const Hello = "Hello World";	// String contant
+const List = [One, 1];
+
+// Typecasts
+const TOne = (int)"1";
+const TTwo = int("2");
+
+showConsts(){
+	say(%"Consts: %{One} %{Two} %{Three} %{Four} %{Eight} %{TwoFiveSix}");
+say(%`
+%{Hello} [%{len(Hello)}]
+%{List}  [%{len(List)}]
+`);
+}
+
+// Init's are called at the start of default's state_entry.
+init {
+	showConsts();
+}
 
 const A = #4; // Equivalent to 1 << 4
 const (
 	B = 2
 	C = 3 * B	// Evaluated at compile time to 6
 
-	One = (string)1	// Old style typecasts
-	Two = string(2)	// Modern style typecasts
+	// One = (string)1	// Old style typecasts
+	// Two = string(2)	// Modern style typecasts
 
 	Greeting = ["Hello", "World"]
 )
@@ -27,9 +76,6 @@ unusedFuctionsAreElided() {
 
 int unusedVariablesAreElided;
 
-inline say(string msg) {
-	llOwnerSay(msg);
-}
 
 int chat(string msg) {
 	llSay(0, msg);

@@ -2021,24 +2021,6 @@ func (s *StringConstant) String() string {
 	return strings.ReplaceAll(r, "\t", `\t`)
 }
 
-// KeyWord does not have its Walk or Replace methods automatically created.
-type FormattedString struct {
-	parent Node
-	yy     yySymType
-	Val    string
-}
-
-func (*FormattedString) GetType() KeyWord { return FORMATTED_STRING }
-
-func (f *FormattedString) TreeData() string {
-	return fmt.Sprintf(" (%v)", f.String())
-}
-
-func (f *FormattedString) String() string {
-	r := strings.ReplaceAll(`"`+f.Val+`"`, "\n", `\n`)
-	return strings.ReplaceAll(r, "\t", `\t`)
-}
-
 type StringLiteral struct {
 	parent Node
 	yy     yySymType

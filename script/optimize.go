@@ -78,6 +78,8 @@ func (s *Script) Obsfucate() {
 	})
 }
 
+var maxloop1, maxloop2, tloop int
+
 func (s *Script) Optimize() {
 	defer func() {
 		switch r := recover(); r {
@@ -118,6 +120,7 @@ func (s *Script) Optimize() {
 	s.Inline()    // inline any needed function
 	s.FixNot()    // change if(!str) into if (str == "")
 	s.FixBool()   // change if(!str) into if (str == "")
+	s.CheckReturnTypes()
 
 	// Now loop over optmization steps until we no longer are changing
 	// anything.
@@ -131,17 +134,23 @@ func (s *Script) Optimize() {
 
 		s.changed = false
 		s.Optimize1()
-		s.Optimize2()
+		s.RemoveDeadCode()
 		s.OptimizeConstSlice()
 		s.OptimizeCalls()
 		s.CheckUndefined()
 		s.CheckErrors()
 		s.CheckVars()
 	}
+	loops := cnt
+	if cnt > maxloop1 {
+		maxloop1 = cnt
+		// fmt.Printf("maxloop1 is now %d\n", maxloop1)
+	}
 	s.CheckInit()
 	s.changed = true
 	// We need a second round of optimizations after we have
 	// handled all the init functions.
+	cnt = 0
 	for s.changed {
 		cnt++
 		if cnt > 50 {
@@ -150,20 +159,29 @@ func (s *Script) Optimize() {
 
 		s.changed = false
 		s.Optimize1()
-		s.Optimize2()
-		s.OptimizeConstSlice()
-		s.OptimizeCalls()
-		s.CheckUndefined()
+		// s.RemoveDeadCode()
+		// s.OptimizeConstSlice()
+		// s.OptimizeCalls()
+		// s.CheckUndefined()
 		s.CheckErrors()
-		s.CheckVars()
+		// s.CheckVars()
 		if s.lexer.pragmas["elide-assignments"] {
 			s.ElideUnusedAssignments()
 		}
 	}
-	s.Inline()
-	s.FixNot()
-	s.FixBool()
-	s.Revive()
+	loops += cnt
+	if loops > tloop {
+		tloop = loops
+		// fmt.Printf("tloop is now %d\n", tloop)
+	}
+	if cnt > maxloop2 {
+		maxloop2 = cnt
+		// fmt.Printf("maxloop2 is now %d\n", maxloop2)
+	}
+	// s.Inline()
+	// s.FixNot()
+	// s.FixBool()
+	// s.Revive()
 	s.CheckReturns()
 	if !s.lexer.pragmas["no-map"] {
 		s.AddBuiltins()
@@ -282,6 +300,8 @@ func (s *Script) PrintCallTree() {
 `)
 }
 
+// defaultReentry returns true if another state switches back to the default
+// state.
 func (s *Script) defaultReentry() (found bool) {
 	type Found struct{}
 	defer func() {
@@ -451,6 +471,9 @@ func (s *Script) CheckInit() {
 			}
 		}
 	}
+
+	// If we can reenter the default state then we have to make sure the
+	// init functions are only called once.
 	if len(blocks) > 0 && s.defaultReentry() {
 		v := &VariableDecl{
 			yy:   s.yy,
@@ -486,7 +509,7 @@ func (s *Script) CheckInit() {
 						},
 					}}, blocks...),
 			},
-		}
+	}
 		reparent(i)
 		blocks = []Statement{i}
 	}
@@ -723,11 +746,16 @@ func (s *Script) ExpandLen() {
 				return true
 			}
 			if len(t.Parameters) != 1 {
+				// This is an internal error as the parser
+				// already verifies there is one argument to
+				// len.
 				t.yy.Errorf("$len requires 1 parameter")
 				return false
 			}
 			p := t.Parameters[0]
 			switch p.GetType() {
+/*
+			// This is not possible as GetType never returns CONST
 			case CONST:
 				switch c := p.(type) {
 				case *StringConstant:
@@ -773,6 +801,7 @@ func (s *Script) ExpandLen() {
 				default:
 					t.yy.Errorf("$len does not support %T", c)
 				}
+*/
 			case STRING:
 				switch c := p.(type) {
 				case *StringConstant:
@@ -835,6 +864,10 @@ func (s *Script) ExpandLen() {
 					reparent(t)
 				}
 			default:
+				// This is always going to fall through to the
+				// last error statement. If we do happend to have
+				// 
+				// done elsewhere.
 				if b, ok := p.(*Binop); ok {
 					b.Left = getLvalue(b.Left)
 					b.Right = getLvalue(b.Right)
@@ -896,6 +929,7 @@ func (s *Script) ExpandConst() {
 	})
 }
 
+// This never gets called as the code that uses it never gets called.
 func getLvalue(e Expression) Expression {
 	lv, ok := e.(*LValue)
 	if !ok {
@@ -1046,6 +1080,8 @@ func ToBool(n Expression) Expression {
 			},
 		}
 	case LIST:
+		// We probably don't need this as later we will optimize the
+		// empty list back out.
 		return &CompoundExpression{
 			yy: yy,
 			Expr: &Binop{
@@ -1887,6 +1923,7 @@ func (s *Script) Optimize1() {
 				reparent(t.Parent())
 			}
 		case *State:
+			// This is a new state so we have not seen any events yet.
 			saw = map[string]bool{}
 		case *Event:
 			if saw[t.Name] {
@@ -1898,8 +1935,12 @@ func (s *Script) Optimize1() {
 			for _, s := range t.Statements {
 				switch b := s.(type) {
 				case *EmptyStatement, *NoStatement:
+					// Do not keep empty statements.
 					changed = true
 				case *Block:
+					// If a sublock declares no variables then we
+					// can merge it into our block.
+					// This will only go one level deep.
 					if len(b.yy.scope.Identifiers) == 0 {
 						changed = true
 						ss = append(ss, b.Statements...)
@@ -1919,6 +1960,10 @@ func (s *Script) Optimize1() {
 			switch len(t.Statements) {
 			case 0:
 			case 1:
+				// If we only have one statement and we are not
+				// an Event block or Function block then we can
+				// replace the block with the only statement in
+				// it.
 				switch t.Statements[0].(type) {
 				case *If:
 					// If statements may be in a block
@@ -1941,6 +1986,7 @@ func (s *Script) Optimize1() {
 				for {
 					switch t := p.(type) {
 					case *CompoundExpression:
+						// Turn a (expr) parameter into just the expr.
 						if t.Expr != nil {
 							changed = true
 							p = t.Expr
@@ -1962,6 +2008,7 @@ func (s *Script) Optimize1() {
 		}
 		return true
 	})
+
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
 		case *ExprList:
@@ -2263,7 +2310,7 @@ func (s *Script) FixBreaks() {
 	})
 }
 
-func (s *Script) Optimize2() {
+func (s *Script) CheckReturnTypes () {
 	defer s.bailOnFailure()
 	if s.States == nil && s.Globals == nil {
 		return
@@ -2275,6 +2322,7 @@ func (s *Script) Optimize2() {
 		}
 	}()
 
+	// Look for invalid return types
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		f, ok := n.(*Function)
 		if !ok {
@@ -2303,6 +2351,23 @@ func (s *Script) Optimize2() {
 		})
 		return false
 	})
+}
+
+func (s *Script) RemoveDeadCode() {
+	defer s.bailOnFailure()
+	if s.States == nil && s.Globals == nil {
+		return
+	}
+	changed := false
+	defer func() {
+		if changed {
+			s.changed = true
+		}
+	}()
+
+	if s.lexer.pragmas["no-elide"] {
+		return
+	}
 
 	// Dead code removeal after a return in a block
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
@@ -2316,6 +2381,7 @@ func (s *Script) Optimize2() {
 			case *Return, *Break, *SwitchState:
 				if i != len(b.Statements)-1 {
 					s.elide(b.Statements[i], "dead code")
+					// Remove all statements after b.Statements[i] (the return/break/switch)
 					b.Statements = b.Statements[:i+1]
 					changed = true
 					return true
@@ -2328,7 +2394,7 @@ func (s *Script) Optimize2() {
 	if s.Globals == nil {
 		return
 	}
-	if s.States != nil && !s.lexer.pragmas["no-elide"] {
+	if s.States != nil {
 		// This is a list of called functions
 		called := map[string]bool{}
 		s.States.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
@@ -2482,7 +2548,6 @@ func checkTypes(dst, src KeyWord) bool {
 	case STRING:
 		switch src {
 		case LLKEY:
-		case FORMATTED_STRING:
 		default:
 			return false
 		}
@@ -3243,7 +3308,7 @@ func (s *Script) Inline() {
 		parent := c.Parent()
 
 		// If we are not returning anything then we must be
-		// a statment.
+		// a statement.
 		if f.Return == 0 {
 			as, ok := parent.(*AStatement)
 			if !ok {

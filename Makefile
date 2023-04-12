@@ -4,6 +4,9 @@ lslparse:
 	(cd script && make)
 	go build
 
+sample:
+	autocmd --clear sample.lsl lslparse -- lslparse sample.lsl
+
 auto:
 	autocmd --clear \
 		script/grammar.y -- make grammar.go --- \

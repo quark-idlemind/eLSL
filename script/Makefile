@@ -13,6 +13,13 @@ yyfmt:
 		mv grammar.yx grammar.y; \
 	fi
 
+cover:	grammar.go
+	@if grep -q //line grammar.go; then \
+		mv grammar.go grammar.gox; \
+		sed "s,//line,// ," < grammar.gox > grammar.go; \
+	fi
+	go test -test.coverprofile profile.out && cover -html=profile.out
+
 auto:
 	autocmd --clear \
 		grammar.y -- make grammar.go --- \
@@ -26,6 +33,10 @@ grammar.go: grammar.y
 	@goyacc -o grammar.gox grammar.y
 	@sed -e 's,		//,//,' -e 's,line yaccpar,,' < grammar.gox | gofmt > grammar.go
 	@rm -f grammar.gox
+
+grammar:
+	rm -f grammar.go
+	${MAKE} grammar.go
 
 types_all.go: ${TYPES} types.go
 	go run ${TYPES} --list < types.go | gofmt > types_all.go

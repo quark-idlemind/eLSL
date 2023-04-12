@@ -23,3 +23,8 @@ lslparse
 go.sum
 script/functions/work/Ll*
 script/functions/work/work
+README.md.n
+samples/basic.lsl
+script/grammar.gox
+t.lsl
+

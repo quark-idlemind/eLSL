@@ -175,7 +175,6 @@ func (p *primNames) emit(w io.Writer) {
 %token <fval>		FP_CONSTANT
 
 %token <sval>		STRING_CONSTANT
-%token <sval>		FORMATTED_STRING
 %token <sval>		MAGIC
 
 %token			INC_OP
@@ -341,6 +340,8 @@ lscript_program
 	}
 	| states
 	{
+		// This code will almost never be used as by default we
+		// load up a whole bunch of globals prior to this.
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &Script{
 			yy:     yyDollar[1],
@@ -416,11 +417,11 @@ global
 	}
 	| ALIAS identifier '=' identifier ';'
 	{
-		if _, ok := aliases[$2]; ok {
+		lex := setScope(&yyVAL, yylex, yyDollar)
+		if _, ok := lex.aliases[$2]; ok {
 			yyDollar[2].Errorf("%s already aliased", $2)
 		}
-		aliases[$2] = $4
-		setScope(&yyVAL, yylex, yyDollar)
+		lex.aliases[$2] = $4
 		$$ = &EmptyStatement{yy: yyDollar[1]}
 	}
 	| INLINE global_function
@@ -672,11 +673,13 @@ typename
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = FLOAT
 	}
+ 
 	| STRING
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = STRING
 	}
+
 	| LLKEY
 	{
 		setScope(&yyVAL, yylex, yyDollar)
@@ -967,6 +970,7 @@ block
 	{
 		setScope(&yyVAL, yylex, yyDollar).popScope()
 		if $3 == nil {
+			// I don't think this is possible
 			panic(fmt.Sprintf("%s:%d: I am nil", yyVAL.file, yyVAL.line))
 		}
 		$$ = yyDollar[1].newBlock($3.Statements)
@@ -996,6 +1000,7 @@ statements
 				Statements: []Statement{t},
 			}
 		default:
+			// I don't think this is possible
 			yyDollar[1].Errorf("expecting a statement")
 		}
 	}
@@ -1005,10 +1010,12 @@ statements
 		$$ = $1
 		switch t := $2.(type) {
 		case *StatementList:
+			// I don't think this is possible
 			$1.Statements = append($1.Statements, t.Statements...)
 		case Statement:
 			$1.Statements = append($1.Statements, t)
 		default:
+			// I don't think this is possible
 			yyDollar[1].Errorf("expecting a statement")
 		}
 	}
@@ -1022,6 +1029,7 @@ one_statement
 			$$ = s
 			break
 		}
+		// I do not believe this is possible.
 		$$ = &EmptyStatement{yy: yyDollar[1]}
 		yyDollar[1].Errorf("must be a single statement")
 	}
@@ -1232,6 +1240,7 @@ statement
 	| WHILE '(' expression ')' one_statement
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		// This probably should be in the optimizer.
 		if isFalse($3) {
 			$5 = &EmptyStatement{yy: yyDollar[3]}
 		}
@@ -2237,11 +2246,6 @@ unarypostfixexpression
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = $1
 	}
-	| FORMATTED_STRING
-	{
-		setScope(&yyVAL, yylex, yyDollar)
-		$$ = &FormattedString{yy: yyDollar[1], Val: $1}
-	}
 	;
 
 vector_initializer
@@ -2335,14 +2339,7 @@ lvalue
 			default:
 				yyDollar[3].Errorf("rotation element must be x, y, z, or s, not %s", $3)
 			}
-		case 0:
-			// We are probably parsing a formatted string in which
-			// case we don't have a type yet.
-			switch $3 {
-			case "x", "y", "z", "s":
-			default:
-				yyDollar[3].Errorf("vector/rotation element must be x, y, z, or s, not %s", $3)
-			}
+
 		default:
 			yyDollar[1].Errorf("invalid type %v in %s.%s\n", lval.Type, $1, $3)
 		}
