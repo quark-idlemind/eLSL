@@ -18,7 +18,8 @@ cover:	grammar.go
 		mv grammar.go grammar.gox; \
 		sed "s,//line,// ," < grammar.gox > grammar.go; \
 	fi
-	go test -test.coverprofile profile.out && cover -html=profile.out
+	go test -test.coverprofile profile.out
+	cover -html=profile.out
 
 auto:
 	autocmd --clear \

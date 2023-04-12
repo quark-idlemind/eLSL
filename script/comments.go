@@ -64,11 +64,7 @@ func EncodeData(source []byte) []byte {
 	r := Parse("", source, nil, nil)
 	if len(r.Errors) > 0 {
 		w := yindent.NewWriter(&buf, "// ")
-		if r.Fatal {
-			fmt.Fprintf(w, "Errors:\n")
-		} else {
-			fmt.Fprintf(w, "Warnings:\n")
-		}
+		fmt.Fprintf(w, "Errors:\n")
 		for _, line := range r.Errors {
 			fmt.Fprintf(w, "%s\n", line)
 		}
@@ -77,7 +73,11 @@ func EncodeData(source []byte) []byte {
 	if !r.Fatal && r.Script != nil {
 		buf.Write(r.Script.Bytes())
 	}
-	return buf.Bytes()
+	data := buf.Bytes()
+	for len(data) > 1 && data[len(data)-1] == '\n' && data[len(data)-2] == '\n' {
+		data = data[:len(data)-1]
+	}
+	return data
 }
 
 // Decode unwraps wrapped code.  It returns true if the code was wrapped
@@ -97,7 +97,11 @@ func DecodeData(data []byte) ([]byte, bool) {
 	if y < 0 {
 		return data, false
 	}
-	return bytes.Replace(ndata[3:y], []byte("\n// "), []byte("\n"), -1), true
+	data = bytes.Replace(ndata[3:y], []byte("\n// "), []byte("\n"), -1)
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		data = append(data, '\n')
+	}
+	return data, true
 
 }
 
@@ -138,7 +142,11 @@ func EncodeDataExternal(data []byte, flags ...string) []byte {
 		w.Write(stdout.Bytes())
 		return w.Bytes()
 	}
-	return stdout.Bytes()
+	data = stdout.Bytes()
+	for len(data) > 1 && data[len(data)-1] == '\n' && data[len(data)-2] == '\n' {
+		data = data[:len(data)-1]
+	}
+	return data
 }
 
 type Test struct {
