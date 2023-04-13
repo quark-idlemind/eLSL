@@ -14,17 +14,17 @@
 # Dependency directories (remove the comment below to include it)
 # vendor/
 
+LSL Parse.pages
+README.md.n
+go.sum
+lslparse
+r
+samples/basic.lsl
+script/functions/work/Ll*
+script/functions/work/work
+script/grammar.gox
 script/types_all.go
 script/types_generated.go
 script/y.output
-LSL Parse.pages
-r
-lslparse
-go.sum
-script/functions/work/Ll*
-script/functions/work/work
-README.md.n
-samples/basic.lsl
-script/grammar.gox
 t.lsl
 
