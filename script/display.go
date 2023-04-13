@@ -1,0 +1,169 @@
+package script
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+var renameMap = map[string]string{}
+
+func (s *Script) Obsfucate() {
+	i := 0
+	getName := func(name string) string {
+		if strings.HasPrefix(name, "ll") {
+			return name
+		}
+		v := renameMap[name]
+		if v == "" {
+			i++
+			v = fmt.Sprintf("_%d", i)
+			renameMap[name] = v
+			renameMap[v] = v
+		}
+		return v
+	}
+
+	s.Walk(SelfFirst, nil, func(n Node, chain []Node, m int) bool {
+		switch t := n.(type) {
+		case *Function:
+			t.Name = getName(t.Name)
+			if t.Source != nil {
+				t.Source.Name = t.Name
+			}
+		case *VariableDecl:
+			t.Name = getName(t.Name)
+			if t.Source != nil {
+				t.Source.Name = t.Name
+			}
+		case *Call:
+			t.Name = getName(t.Name)
+			if t.Source != nil {
+				t.Source.Name = t.Name
+			}
+		case *Variable:
+			t.Name = getName(t.Name)
+			if t.Source != nil {
+				t.Source.Name = t.Name
+			}
+		case *LValue:
+			t.Name = getName(t.Name)
+			if t.Source != nil {
+				t.Source.Name = t.Name
+			}
+		}
+		return true
+	})
+}
+
+func (s *Script) PrintCallTree() {
+	if s == nil || s.States == nil {
+		return
+	}
+	var caller string
+	var chain []string
+	calls := map[string][]string{}
+
+	var wf func(n Node, _ []Node, m int) bool
+	wf = func(n Node, _ []Node, m int) bool {
+		switch t := n.(type) {
+		case *Call:
+			isLL := strings.HasPrefix(t.Name, "ll")
+
+			if inList(t.Name, chain) {
+				return false
+			}
+			chain = append(chain, t.Name)
+			defer func() {
+				chain = chain[:len(chain)-1]
+			}()
+			if inList(t.Name, calls[caller]) {
+				return false
+			}
+			if calls[t.Name] == nil && !isLL {
+				calls[t.Name] = []string{}
+			}
+			if !isLL {
+				calls[caller] = append(calls[caller], t.Name)
+			}
+			for _, e := range t.Parameters {
+				e.Walk(SelfFirst, nil, wf)
+			}
+			if t.Expr != nil {
+				t.Expr.Walk(SelfFirst, nil, wf)
+			}
+			ourCaller := caller
+			caller = t.Name
+			if t.Source != nil && t.Source.Node != nil && !isLL {
+				t.Source.Node.Walk(SelfFirst, nil, wf)
+			}
+
+			caller = ourCaller
+			return false
+		default:
+			return true
+		}
+	}
+
+	for _, state := range s.States.States {
+		for _, e := range state.Events.Events {
+			caller = state.Name + "-" + e.Name
+			e.Walk(SelfFirst, nil, wf)
+		}
+	}
+	var names []string
+	for caller := range calls {
+		names = append(names, caller)
+	}
+	// Sort the default state first
+	// Then sort by event
+	// Finally sort function name
+	sort.Slice(names, func(i, j int) bool {
+		n1, n2 := strings.ToLower(names[i]), strings.ToLower(names[j])
+		n1d := strings.HasPrefix(n1, "default-")
+		n2d := strings.HasPrefix(n2, "default-")
+		if n1d {
+			if !n2d {
+				return true
+			}
+			return n1 < n2
+		}
+		if n2d {
+			return false
+		}
+		n1e := strings.Contains(n1, "-")
+		n2e := strings.Contains(n2, "-")
+		if n1e == n2e {
+			return n1 < n2
+		}
+		if n1e {
+			return true
+		}
+		return false
+	})
+
+	fmt.Printf(`
+// Call Tree
+//
+`)
+	for _, caller := range names {
+		funcs := calls[caller]
+		sort.Strings(funcs)
+		fmt.Printf("//   %s\n", caller)
+		for _, f := range funcs {
+			fmt.Printf("//     %s\n", f)
+		}
+	}
+	fmt.Printf(`//
+
+`)
+}
+
+func inList(s string, list []string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
