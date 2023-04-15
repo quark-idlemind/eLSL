@@ -1086,6 +1086,16 @@ statement
 		$$ = n
 		yyDollar[1].addIdentifier(0, $2, n)
 	}
+	| identifier ':'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		n := &Label{
+			yy:   yyDollar[1],
+			Name: $1,
+		}
+		$$ = n
+		yyDollar[1].addIdentifier(0, $1, n)
+	}
 	| RETURN expression ';'
 	{
 		setScope(&yyVAL, yylex, yyDollar)
