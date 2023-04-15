@@ -76,6 +76,7 @@ var identifiers = map[string]int{
 	"if":         IF,
 	"integer":    INTEGER,
 	"jump":       JUMP,
+	"goto":       JUMP,
 	"key":        LLKEY,
 	"list":       LIST,
 	"print":      PRINT,
@@ -308,7 +309,7 @@ type yyLex struct {
 	repdex     int      // next index in the repeat slice to use
 	replast    *token   // first token following a #endrepeat
 	uid2source map[UniqueID]*Source
-	aliases    map[string]string;
+	aliases    map[string]string
 }
 
 type UniqueID struct {
