@@ -316,6 +316,10 @@ is translated to:
 	llOwnerSay("# of keys in linkset data: " + (string)llLinksetDataCountKeys());
 ```
 
+#### jump/goto and lables
+
+The new keyword `goto` is an alias for `jump`.  Labels can be specified either as `@ label;` or `label:`
+
 # Including and Importing Files
 
 eLSL support file inclusion using the familiar `#include` mechanism.
