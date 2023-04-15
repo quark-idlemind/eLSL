@@ -214,7 +214,6 @@ func (b *Binop) String() string {
 }
 func (b *Binop) variableStatus(uid UniqueID) (vs VStatus) {
 	if b.Left == nil && b.Right == nil {
-		fmt.Printf("Nil binop\n")
 		return VIgnored
 	}
 	if b.Right == nil || b.Left == nil {
