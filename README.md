@@ -782,6 +782,9 @@ Do not elide and variables, expressions, statements, or functions
 #### no-map
 Do not include the builtin functions for maps.
 
+#### no-optimize
+Do not optimize the code.
+
 #### show-refs
 Produce a cross reference tree in the comments of the output.
 
