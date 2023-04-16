@@ -377,7 +377,9 @@ func (x *yyLex) optimize() bool {
 	if lex.pragmas["print-tree-pre"] {
 		lex.script.PrintTree("", 0)
 	}
-	lex.script.Optimize()
+	if !lex.pragmas["no-optimize"] {
+		lex.script.Optimize()
+	}
 	if lex.fatal {
 		return false
 	}
@@ -1592,6 +1594,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "print-tree-post":
 	case "print-call-tree":
 	case "elide-assignments":
+	case "no-optimize":
 	case "show-debug":
 		ShowDebug = true
 	case "enhanced":
