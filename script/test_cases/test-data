@@ -1,0 +1,165 @@
+NAME:
+	test-pass-data1
+INPUT:
+	integer foo() {
+		return $cap($data);
+	}
+
+OUTPUT:
+	integer foo() {
+		return llLinksetDataAvailable();
+	}
+NAME:
+	test-pass-data10
+INPUT:
+	foo() {
+		$find($data, "pattern");
+	}
+
+OUTPUT:
+	foo() {
+		llLinksetDataFindKeys("pattern", 0, 65536);
+	}
+NAME:
+	test-pass-data11
+INPUT:
+	foo() {
+		$find($data, "pattern", 1);
+	}
+
+OUTPUT:
+	foo() {
+		llLinksetDataFindKeys("pattern", 1, 65536);
+	}
+NAME:
+	test-pass-data12
+INPUT:
+	foo() {
+		$find($data, "pattern", 1, 2);
+	}
+
+OUTPUT:
+	foo() {
+		llLinksetDataFindKeys("pattern", 1, 2);
+	}
+NAME:
+	test-pass-data13
+INPUT:
+	foo() {
+		$keys($data);
+	}
+
+OUTPUT:
+	foo() {
+		llLinksetDataListKeys(0, 65536);
+	}
+NAME:
+	test-pass-data14
+INPUT:
+	foo() {
+		$keys($data, 1);
+	}
+
+OUTPUT:
+	foo() {
+		llLinksetDataListKeys(1, 65536);
+	}
+NAME:
+	test-pass-data15
+INPUT:
+	foo() {
+		$keys($data, 1, 2);
+	}
+
+OUTPUT:
+	foo() {
+		llLinksetDataListKeys(1, 2);
+	}
+NAME:
+	test-pass-data16
+INPUT:
+	integer foo() {
+		return $len($data);
+	}
+
+OUTPUT:
+	integer foo() {
+		return llLinksetDataCountKeys();
+	}
+NAME:
+	test-pass-data2
+INPUT:
+	foo() {
+		$data["key"] = "value";
+	}
+
+OUTPUT:
+	foo() {
+		llLinksetDataWrite("key", "value");
+	}
+NAME:
+	test-pass-data3
+INPUT:
+	foo() {
+		$data["key", "pass"] = "value";
+	}
+
+OUTPUT:
+	foo() {
+		llLinksetDataWriteProtected("key", "value", "pass");
+	}
+NAME:
+	test-pass-data4
+INPUT:
+	string foo() {
+		return $data["key"];
+	}
+
+OUTPUT:
+	string foo() {
+		return llLinksetDataRead("key");
+	}
+NAME:
+	test-pass-data5
+INPUT:
+	string foo() {
+		return $data["key", "pass"];
+	}
+
+OUTPUT:
+	string foo() {
+		return llLinksetDataReadProtected("key", "pass");
+	}
+NAME:
+	test-pass-data7
+INPUT:
+	foo() {
+		$delete($data, "key");
+	}
+
+OUTPUT:
+	foo() {
+		llLinksetDataDelete("key");
+	}
+NAME:
+	test-pass-data8
+INPUT:
+	foo() {
+		$delete($data, "key", "pass");
+	}
+
+OUTPUT:
+	foo() {
+		llLinksetDataDeleteProtected("key", "pass");
+	}
+NAME:
+	test-pass-data9
+INPUT:
+	foo() {
+		$delete($data);
+	}
+
+OUTPUT:
+	foo() {
+		llLinksetDataReset();
+	}

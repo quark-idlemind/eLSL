@@ -1,0 +1,155 @@
+NAME:
+	1
+INPUT:
+	integer i;
+	string s;
+	string bar() {
+		return %"Hello %{s} World %{i + 1}";
+	}
+OUTPUT:
+	integer i;
+	string s;
+	string bar() {
+		return ("Hello " + s + " World " + (string)(i + 1));
+	}
+NAME:
+	2
+INPUT:
+	integer i;
+	string s;
+	string bar() {
+		return %`Hello %{s} "World" %{i + 1}`;
+	}
+OUTPUT:
+	integer i;
+	string s;
+	string bar() {
+		return ("Hello " + s + " \"World\" " + (string)(i + 1));
+	}
+NAME:
+	3
+INPUT:
+	integer on = TRUE;
+	integer visible = TRUE;
+	bar() {
+		float lglow;
+		vector color = <1,2,3>;
+		float alpha = 1.0;
+		llOwnerSay(%"glow=%{lglow} on=%{on} visible=%{visible} color=%{color} alpha=%{alpha}");
+	}
+OUTPUT:
+	integer on = 1;
+	integer visible = 1;
+	bar() {
+		float lglow;
+		vector color = <1.0, 2.0, 3.0>;
+		float alpha = 1.0;
+		llOwnerSay("glow=" + (string)lglow + " on=" + (string)on + " visible=" + (string)visible + " color=" + (string)color + " alpha=" + (string)alpha);
+	}
+NAME:
+	4
+INPUT:
+	#pragma enhanced
+
+	const magic = "mellon";
+	string magic2 = "MELLON";
+	const foo = [ 1, 2];
+	list array;
+
+	fail() {
+		llOwnerSay("len1 == " + string(len(magic)));
+		llOwnerSay(%"len2 == %{len(magic)}");
+		llOwnerSay(%"len3 == %{len(magic2)}");
+		llOwnerSay(%"len4 == %{len(magic2+magic)}");
+		llOwnerSay(%"len4 == %{len(magic+magic2)}");
+		llOwnerSay(%"len5 == %{len(foo)}");
+		llOwnerSay(%"len6 == %{len([1,2,3])}");
+		llOwnerSay(%"len8 == %{len(array)}");
+		llOwnerSay(%"len9 == %{len(magic + magic)}");
+	}
+OUTPUT:
+	string magic2 = "MELLON";
+	list array;
+
+	fail() {
+		llOwnerSay("len1 == 6");
+		llOwnerSay("len2 == 6");
+		llOwnerSay("len3 == " + (string)llStringLength(magic2));
+		llOwnerSay("len4 == " + (string)llStringLength(magic2 + "mellon"));
+		llOwnerSay("len4 == " + (string)llStringLength("mellon" + magic2));
+		llOwnerSay("len5 == 2");
+		llOwnerSay("len6 == 3");
+		llOwnerSay("len8 == " + (string)(array != []));
+		llOwnerSay("len9 == 12");
+	}
+NAME:
+	5
+INPUT:
+	#pragma enhanced
+
+	const magic = "mellon";
+	const x = 1;
+
+	inline int bar(int a) {
+		return a+2;
+	}
+
+	f() {
+		llOwnerSay(%"%{magic}");
+		llOwnerSay(%"%{bar(x)}");
+	}
+OUTPUT:
+	f() {
+		llOwnerSay("mellon");
+		llOwnerSay("3");
+	}
+NAME:
+	6
+INPUT:
+	#pragma enhanced
+
+	fail(string s) {
+		llOwnerSay(%`Name: %{llGetObjectName()}`);
+		llOwnerSay(%`Substr: %{s[1:2]}`);
+	}
+OUTPUT:
+	fail(string s) {
+		llOwnerSay("Name: " + llGetObjectName());
+		llOwnerSay("Substr: " + llGetSubString(s, 1, 2));
+	}
+NAME:
+	7
+INPUT:
+	#pragma enhanced
+
+	foo() {
+		vector v;
+		llOwnerSay(%"%{v.x}");
+	}
+OUTPUT:
+	foo() {
+		vector v;
+		llOwnerSay((string)(v.x));
+	}
+NAME:
+	8
+INPUT:
+	#pragma enhanced
+
+	inline int bar(int a) {
+		return a * 2 + 42;
+	}
+
+	foo() {
+		vector v;
+		llOwnerSay(%"%{bar(7)}");
+		llOwnerSay(%"%{bar(int(v.z)*bar(v.y))}");
+		llOwnerSay(%"%{bar(int(v.z))*bar(v.y)}");
+	}
+OUTPUT:
+	foo() {
+		vector v;
+		llOwnerSay("56");
+		llOwnerSay((string)(((integer)(v.z) * ((v.y) * 2 + 42)) * 2 + 42));
+		llOwnerSay((string)((((integer)(v.z)) * 2 + 42) * ((v.y) * 2 + 42)));
+	}

@@ -1,0 +1,239 @@
+NAME:
+	test-pass-init
+INPUT:
+	$init { llOwnerSay("a"); }
+	default {
+		state_entry() {
+			llOwnerSay("b");
+		}
+	}
+OUTPUT:
+	default {
+		state_entry() {
+			llOwnerSay("a");
+			llOwnerSay("b");
+		}
+	}
+NAME:
+	test-pass-init-inline
+INPUT:
+	$inline integer strstr(string str, string pat) {
+	    return llSubStringIndex(str, pat);
+	}
+	string str = "abc";
+	string bar = "abc";
+	$init {
+		llOwnerSay(string(strstr(str, "b")));
+	}
+	default {
+		state_entry(){ }
+	}
+OUTPUT:
+	string str = "abc";
+	default {
+		state_entry() {
+			llOwnerSay((string)llSubStringIndex(str, "b"));
+		}
+	}
+NAME:
+	test-pass-init-inline2
+INPUT:
+	#pragma $inline $int $init
+
+	string prefix;
+	inline say(string s) { llOwnerSay(prefix + s); }
+	inline sayn(int i) { say(string(i)); }
+	int x, y, z;
+	init {
+		sayn(x);
+	}
+	foo() { }
+	default {
+		state_entry(){}
+	}
+OUTPUT:
+	string prefix;
+	integer x;
+	default {
+		state_entry() {
+			llOwnerSay(prefix + ((string)x));
+		}
+	}
+NAME:
+	test-pass-init2
+INPUT:
+	$init { llOwnerSay("a"); }
+	default {
+		timer() { }
+	}
+OUTPUT:
+	default {
+		timer() { }
+		state_entry() {
+			llOwnerSay("a");
+		}
+	}
+NAME:
+	test-pass-init3
+INPUT:
+	$init { llOwnerSay("a"); }
+	default {
+		timer() { state default; }
+	}
+OUTPUT:
+	integer __init_called;
+	default {
+		timer() { state default; }
+		state_entry() {
+			if (__init_called == 0) {
+				__init_called = 1;
+				llOwnerSay("a");
+			}
+		}
+	}
+NAME:
+	test-pass-init4
+INPUT:
+	integer cnt;
+	$init foo { cnt++; llOwnerSay("ifoo"); }
+	$init bar { cnt++; llOwnerSay("ibar"); }
+	foo() { llOwnerSay("foo"); }
+	bar() { }
+	default {
+		state_entry() {
+			llOwnerSay("entry");
+		}
+	}
+OUTPUT:
+	default {
+		state_entry() {
+			llOwnerSay("entry");
+		}
+	}
+NAME:
+	test-pass-init5
+INPUT:
+	integer cnt;
+	$init foo { cnt++; llOwnerSay("ifoo"); }
+	$init bar { cnt++; llOwnerSay("ibar"); }
+	foo() { llOwnerSay("foo"); }
+	bar() {}
+	default {
+		state_entry() {
+			llOwnerSay("entry");
+			foo();
+		}
+	}
+OUTPUT:
+	integer cnt;
+	foo() { llOwnerSay("foo"); }
+	default {
+		state_entry() {
+			++cnt; llOwnerSay("ifoo");
+			llOwnerSay("entry");
+			foo();
+		}
+	}
+
+NAME:
+	test-pass-init6
+INPUT:
+	integer cnt;
+	$init foo { cnt++; llOwnerSay("ifoo"); }
+	$init bar { cnt++; llOwnerSay("ibar"); }
+	foo() { llOwnerSay("foo"); bar(); }
+	bar() { llOwnerSay("bar"); }
+	default {
+		state_entry() {
+			llOwnerSay("entry");
+			foo();
+		}
+	}
+OUTPUT:
+	integer cnt;
+	foo() { llOwnerSay("foo"); bar(); }
+	bar() { llOwnerSay("bar"); }
+	default {
+		state_entry() {
+			++cnt; llOwnerSay("ifoo");
+			++cnt; llOwnerSay("ibar");
+			llOwnerSay("entry");
+			foo();
+		}
+	}
+
+NAME:
+	test-pass-init7
+INPUT:
+	integer cnt;
+	$init foo { integer a; cnt+=a; llOwnerSay("ifoo"); }
+	$init bar { integer a; cnt+=a; llOwnerSay("ibar"); }
+	foo() { llOwnerSay("foo"); bar(); }
+	bar() { llOwnerSay("bar"); }
+	default {
+		state_entry() {
+			llOwnerSay("entry" + cnt);
+			foo();
+		}
+	}
+OUTPUT:
+	integer cnt;
+	foo() { llOwnerSay("foo"); bar(); }
+	bar() { llOwnerSay("bar"); }
+	default {
+		state_entry() {
+			{ integer a; cnt += a; llOwnerSay("ifoo"); }
+			{ integer a; cnt += a; llOwnerSay("ibar"); }
+			llOwnerSay("entry" + (string)cnt);
+			foo();
+		}
+	}
+
+NAME:
+	test-pass-init8
+INPUT:
+	integer cnt;
+	$init foo { integer a; cnt+=a; llOwnerSay("ifoo"); bar(); }
+	$init bar { integer a; cnt+=a; llOwnerSay("ibar"); }
+	foo() { llOwnerSay("foo"); }
+	bar() { llOwnerSay("bar"); }
+	default {
+		state_entry() {
+			llOwnerSay("entry" + cnt);
+			foo();
+		}
+	}
+OUTPUT:
+	integer cnt;
+	foo() { llOwnerSay("foo"); }
+	bar() { llOwnerSay("bar"); }
+	default {
+		state_entry() {
+			{ integer a; cnt += a; llOwnerSay("ifoo"); bar(); }
+			{ integer a; cnt += a; llOwnerSay("ibar"); }
+			llOwnerSay("entry" + (string)cnt);
+			foo();
+		}
+	}
+
+NAME:
+	test-pass-init9
+INPUT:
+	#pragma enhanced
+	const secret = "abc";
+	const uniqueChannel = 1;
+	int myChannel;
+	init {
+		myChannel = integer("0x" +  llSHA1String(string(llGetOwner()) + secret)[0:7]) + uniqueChannel;
+		llListen(myChannel, "", "", "");
+	}
+	default { state_entry() { } }
+
+
+OUTPUT:
+	integer myChannel;
+	default {
+		state_entry() {
+			myChannel = (integer)("0x" + llGetSubString(llSHA1String((string)llGetOwner() + "abc"), 0, 7)) + 1; llListen(myChannel, "", "", "");
+		}
+	 }

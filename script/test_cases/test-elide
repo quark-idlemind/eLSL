@@ -1,0 +1,450 @@
+NAME:
+	test-pass-elide-assignment-1
+INPUT:
+	#pragma elide-assignments
+	foo() {
+		integer i = 1;
+		i = 2;
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	foo() {
+		integer i;
+		i = 2;
+		llOwnerSay((string)i); 
+	}
+
+NAME:
+	test-pass-elide-assignment-2
+INPUT:
+	#pragma elide-assignments
+
+	foo() {
+		integer i = 1;
+		i = 2;
+		i = 3;
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	foo() {
+		integer i;
+		i = 3;
+		llOwnerSay((string)i); 
+	}
+
+NAME:
+	test-pass-elide-assignment-3
+INPUT:
+	#pragma elide-assignments
+
+	foo() {
+		integer i = 1;
+		i = 2;
+		i = 3;
+		i++;
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	foo() {
+		integer i;
+		i = 3;
+		++i;
+		llOwnerSay((string)i); 
+	}
+
+NAME:
+	test-pass-elide-assignment-4
+INPUT:
+	#pragma elide-assignments
+
+	foo() {
+		integer j;
+		integer i = 1;
+		i = 2;
+		if j {
+			i = 3;
+		}
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	foo() {
+		integer j;
+		integer i;
+		i = 2;
+		if (j)
+			i = 3;
+		llOwnerSay((string)i); 
+	}
+
+NAME:
+	test-pass-elide-assignment-5
+INPUT:
+	#pragma elide-assignments
+
+	foo() {
+		integer j;
+		integer i = 1;
+		i = 2;
+		if j {
+		} else {
+			i = 3;
+		}
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	foo() {
+		integer j;
+		integer i;
+		i = 2;
+		if (j) {
+		} else
+			i = 3;
+		llOwnerSay((string)i); 
+	}
+
+NAME:
+	test-pass-elide-assignment-6
+INPUT:
+	#pragma elide-assignments
+
+	foo() {
+		integer j;
+		integer i = 1;
+		i = 2;
+		while ((i = 1) != j) {
+			;
+		}
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	foo() {
+		integer j;
+		integer i;
+		while ((i = 1) != j) {
+		}
+		llOwnerSay((string)i); 
+	}
+
+NAME:
+	test-pass-elide-assignment-7
+INPUT:
+	#pragma elide-assignments
+
+	foo() {
+		integer j;
+		integer i = 1;
+		i = 2;
+		while (j) {
+			i = 1;
+		}
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	foo() {
+		integer j;
+		integer i;
+		while (j) {
+			i = 1;
+		}
+		llOwnerSay((string)i); 
+	}
+
+NAME:
+	test-pass-elide-assignment-8
+INPUT:
+	#pragma elide-assignments
+
+	foo() {
+		integer j;
+		integer i = 1;
+		i = 2;
+		do {
+			i = 1;
+		} while(j);
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	foo() {
+		integer j;
+		integer i;
+		do {
+			i = 1;
+		} while(j);
+		llOwnerSay((string)i); 
+	}
+
+NAME:
+	test-pass-elide-assignment-9
+INPUT:
+	#pragma elide-assignments
+
+	foo() {
+		integer j;
+		integer i = 1;
+		i = 2;
+		do {
+			j++;
+		} while(i = 1);
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	foo() {
+		integer j;
+		integer i;
+		do {
+			++j;
+		} while(i = 1);
+		llOwnerSay((string)i); 
+	}
+
+NAME:
+	test-pass-elide-assignment-10
+INPUT:
+	#pragma elide-assignments
+
+	integer bar(integer x) { return 0; }
+	foo() {
+		integer j;
+		integer i = 1;
+		bar(j);
+		i = 2;
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	integer bar(integer x) { return 0; }
+	foo() {
+		integer j;
+		integer i;
+		bar(j);
+		i = 2;
+		llOwnerSay((string)i); 
+	}
+
+NAME:
+	test-pass-elide-assignment-11
+INPUT:
+	#pragma elide-assignments
+
+	integer bar(integer x) { return 0; }
+	foo() {
+		integer j;
+		integer i = 1;
+		i = bar(j);
+		i = 2;
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	integer bar(integer x) { return 0; }
+	foo() {
+		integer j;
+		integer i;
+		bar(j);
+		i = 2;
+		llOwnerSay((string)i); 
+	}
+
+NAME:
+	test-pass-elide-assignment-12
+INPUT:
+	#pragma elide-assignments
+
+	integer bar(integer x) { return 0; }
+	foo() {
+		integer i = 1;
+		i = 2;
+		bar(i = 3);
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	integer bar(integer x) { return 0; }
+	foo() {
+		integer i;
+		bar(i = 3);
+		llOwnerSay((string)i); 
+	}
+
+NAME:
+	test-pass-elide-assignment-13
+INPUT:
+	#pragma elide-assignments
+
+	integer bar(integer x) { return 0; }
+	foo() {
+		integer i = 1;
+		i = 2;
+		i = bar(i = 3);
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	integer bar(integer x) { return 0; }
+	foo() {
+		integer i;
+		i = bar(i = 3);
+		llOwnerSay((string)i); 
+	}
+
+NAME:
+	test-pass-elide-assignment-14
+INPUT:
+	#pragma elide-assignments
+
+	integer bar(integer x) { return 0; }
+	foo() {
+		integer i = 1;
+		i = 2 && bar(1);
+		i = bar(i = 3);
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	integer bar(integer x) { return 0; }
+	foo() {
+		integer i;
+		bar(1);
+		i = bar(i = 3);
+		llOwnerSay((string)i); 
+	}
+
+NAME:
+	test-pass-elide-assignment-15
+INPUT:
+	#pragma elide-assignments
+
+	integer bar(integer x) { return 0; }
+	foo() {
+		// This is the line we want but currently it doesn't work the
+		// way we want it to.
+		// integer i = 1;
+		integer i;
+		i++ && bar(i = 2);
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	integer bar(integer x) { return 0; }
+	foo() {
+		integer i;
+		i++ && bar(i = 2);
+		llOwnerSay((string)i); 
+	}
+
+NAME:
+	test-pass-elide-assignment-16
+INPUT:
+	#pragma elide-assignments
+
+	foo(integer i) {
+		i = 1;
+		i = 2;
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	foo(integer i) {
+		i = 2;
+		llOwnerSay((string)i);
+	}
+NAME:
+	test-pass-elide-assignment-17
+INPUT:
+	#pragma elide-assignments $int
+
+	default {
+		listen(int n, string name, string msg, key id) {
+			n = 1;
+			n = 2;
+			llOwnerSay(string(n));
+		}
+	}
+OUTPUT:
+	default {
+		listen(integer n, string name, string msg, key id) {
+			n = 2;
+			llOwnerSay((string)n);
+		}
+	}
+NAME:
+	test-pass-elide-assignment-18
+INPUT:
+	#pragma elide-assignments $int
+
+	default {
+		listen(int n, string name, string msg, key id) {
+			// name = "name 1";
+			n = 1;
+			n = 2;
+			name = "name 2";
+			llOwnerSay(string(n) + name);
+		}
+	}
+OUTPUT:
+	default {
+		listen(integer n, string name, string msg, key id) {
+			n = 2;
+			name = "name 2";
+			llOwnerSay((string)n + name);
+		}
+	}
+NAME:
+	test-pass-elide-assignment-19
+INPUT:
+	#pragma elide-assignments $int
+
+	foo(int i, int j) {
+		i = (j = 1);
+		j = (i = (i = 2));
+		i = 3;
+		llOwnerSay(string(j+i));
+	}
+OUTPUT:
+	foo(integer i, integer j) {
+		j = 2;
+		i = 3;
+		llOwnerSay((string)(j + i));
+	}
+NAME:
+	test-pass-elide-function
+INPUT:
+	foo() { }
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+OUTPUT:
+	default { state_entry() { } }
+NAME:
+	test-pass-elide-function2
+INPUT:
+	foo(string s) { }
+	default {
+		state_entry() {
+			string s;
+			foo(s = "bob");
+			llOwnerSay(s);
+		}
+	}
+OUTPUT:
+	default { state_entry() { string s; { s = "bob"; } llOwnerSay(s); } }
+
+NAME:
+	test-pass-elide-if
+INPUT:
+	foo() {
+		integer a;
+
+		if (1) {
+			a == 2;
+		}
+		
+	}
+OUTPUT:
+	foo() { }
+NAME:
+	test-pass-elide-state
+INPUT:
+	default {
+		state_entry() { }
+		% timer() { }
+	}
+OUTPUT:
+	default {
+		state_entry() { }
+	}

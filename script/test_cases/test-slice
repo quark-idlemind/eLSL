@@ -1,0 +1,349 @@
+NAME:
+	test-err-slice1
+INPUT:
+	list foo;
+	list L = foo["str"];
+ERROR:
+	not a global constant
+	L not assigned constant value
+NAME:
+	test-err-slice10
+INPUT:
+	string s = "abc"[4];
+ERROR:
+	index out of range
+NAME:
+	test-err-slice11
+INPUT:
+	string s = "abc"[0:4];
+ERROR:
+	index out of range
+NAME:
+	test-err-slice12
+INPUT:
+	string s = "abc"[4:4];
+ERROR:
+	index out of range
+NAME:
+	test-err-slice13
+INPUT:
+	string s = "abc"[-4];
+ERROR:
+	index out of range
+NAME:
+	test-err-slice14
+INPUT:
+	foo() {
+		integer a;
+		a = a[1];
+	}
+ERROR:
+	slices must be of type string or list
+NAME:
+	test-err-slice15
+INPUT:
+	foo() {
+		integer a;
+		a[1] = a;
+	}
+ERROR:
+	cannot slice integer
+NAME:
+	test-err-slice16
+INPUT:
+	#pragma $int
+
+	list a;
+	default { listen(int ch, string name, key id, string msg) {
+		msg = a[a[1]:a[2]];
+		llOwnerSay(msg);
+	}}
+ERROR:
+	only a single index value allowed
+NAME:
+	test-err-slice2
+INPUT:
+	list L = foo["str":1];
+ERROR:
+	not a global constant
+	L not assigned constant value
+NAME:
+	test-err-slice3
+INPUT:
+	list L = foo[1:"bar"];
+ERROR:
+	not a global constant
+	L not assigned constant value
+NAME:
+	test-err-slice4
+INPUT:
+	string s = "foobar"["bar":1];
+ERROR:
+	indicies must be integers
+NAME:
+	test-err-slice5
+INPUT:
+	string s = "foobar"[1:"bar"];
+ERROR:
+	indicies must be integers
+NAME:
+	test-err-slice6
+INPUT:
+	string s = "foobar"["bar"];
+ERROR:
+	indicies must be integers
+	indicies must be integers
+NAME:
+	test-err-slice7
+INPUT:
+	foo() { list a; a["str"] = 1; }
+ERROR:
+	indicies must be integers
+NAME:
+	test-err-slice8
+INPUT:
+	foo() { list a; a["str":1] = 1; }
+ERROR:
+	indicies must be integers
+NAME:
+	test-err-slice9
+INPUT:
+	foo() { list a; a[1:"str"] = 1; }
+ERROR:
+	indicies must be integers
+NAME:
+	test-pass-slice1
+INPUT:
+	list aList;
+	foo (integer x) {
+		string s = aList[x];
+		llOwnerSay(s);
+	}
+OUTPUT:
+	list aList;
+
+	foo(integer x) {
+		string s = llList2String(aList, x);
+		llOwnerSay(s);
+	}
+NAME:
+	test-pass-slice10
+INPUT:
+	#pragma $int
+
+	list a;
+	string foo() {
+		return "abc";
+	}
+	default { listen(int ch, string name, key id, string msg) {
+		msg = foo()[a[1]:2];
+		llOwnerSay(msg);
+	}}
+OUTPUT:
+	list a;
+	string foo() {
+		return "abc";
+	}
+	default {
+		listen(integer ch, string name, key id, string msg) {
+			msg = llGetSubString(foo(), llList2Integer(a, 1), 2);
+			llOwnerSay(msg);
+		}
+	}
+NAME:
+	test-pass-slice11
+INPUT:
+	#pragma $int
+
+	list a;
+	default { listen(int ch, string name, key id, string msg) {
+		msg = (a[0])[a[1]:2];
+		llOwnerSay(msg);
+	}}
+OUTPUT:
+	list a;
+	default {
+		listen(integer ch, string name, key id, string msg) {
+			msg = llGetSubString(llList2String(a, 0), llList2Integer(a, 1), 2);
+			llOwnerSay(msg);
+		}
+	}
+NAME:
+	test-pass-slice12
+INPUT:
+	#pragma $int $ifSwitch
+
+	foo(string s) {
+		int i;
+		for (i = 0; i < 3; i++) {
+			ifSwitch(s[i]) {
+			case "0":
+				llOwnerSay("zero");
+			}
+		}
+	}
+OUTPUT:
+	foo(string s) {
+		integer i;
+		for (i = 0; i < 3; i++) {
+			string __sw__ = llGetSubString(s, i, i);
+			if (__sw__ == "0")
+				llOwnerSay("zero");
+		}
+	}
+
+NAME:
+	test-pass-slice13
+INPUT:
+	foo(string s) {
+		llOwnerSay(s[0:-1]);
+		llOwnerSay(s[:-1]);
+		llOwnerSay(s[2:3]);
+		llOwnerSay(s[2:]);
+		llOwnerSay(s[:2]);
+	}
+OUTPUT:
+	foo(string s) {
+		llOwnerSay(s);
+		llOwnerSay(s);
+		llOwnerSay(llGetSubString(s, 2, 3));
+		llOwnerSay(llGetSubString(s, 2, 4294967295));
+		llOwnerSay(llGetSubString(s, 0, 2));
+	}
+
+NAME:
+	test-pass-slice2
+INPUT:
+	$const s = "abc"[1];
+
+	foo() {
+		llOwnerSay(s);
+	}
+
+OUTPUT:
+	foo() {
+		llOwnerSay("b");
+	}
+NAME:
+	test-pass-slice3
+INPUT:
+	$const s = "abc"[1+1];
+
+	foo() {
+		llOwnerSay(s);
+	}
+
+OUTPUT:
+	foo() {
+		llOwnerSay("c");
+	}
+NAME:
+	test-pass-slice4
+INPUT:
+	$const x = 3;
+	$const s = "abcdef"[1+1:x+1];
+
+	foo() {
+		llOwnerSay(s);
+	}
+
+OUTPUT:
+	foo() {
+		llOwnerSay("cde");
+	}
+NAME:
+	test-pass-slice5
+INPUT:
+	default { state_entry() {
+		list a;
+		vector v = <a[0], a[1], a[2]>;
+		llOwnerSay(string(v));
+	}}
+OUTPUT:
+	default { state_entry() {
+		list a;
+		vector v = <llList2Float(a, 0), llList2Float(a, 1), llList2Float(a, 2)>;
+		llOwnerSay((string)v);
+	} }
+NAME:
+	test-pass-slice6
+INPUT:
+	#pragma $int
+
+	list a;
+	default { listen(int ch, string name, key id, string msg) {
+		ch = a[0];
+		name = a[1];
+		id = a[2];
+		msg = a[3];
+		llOwnerSay(string(ch) + string(id) + name + msg);
+	}}
+OUTPUT:
+	list a;
+	default {
+		listen(integer ch, string name, key id, string msg) {
+			ch = llList2Integer(a, 0);
+			name = llList2String(a, 1);
+			id = llList2Key(a, 2);
+			msg = llList2String(a, 3);
+			llOwnerSay((string)ch + (string)id + name + msg);
+		}
+	}
+NAME:
+	test-pass-slice7
+INPUT:
+	#pragma $int
+
+	list a;
+	default { listen(int ch, string name, key id, string msg) {
+		msg = a[a[1]];
+		llOwnerSay(msg);
+	}}
+OUTPUT:
+	list a;
+	default {
+		listen(integer ch, string name, key id, string msg) {
+			msg = llList2String(a, llList2Integer(a, 1));
+			llOwnerSay(msg);
+		}
+	}
+NAME:
+	test-pass-slice8
+INPUT:
+	#pragma $int
+
+	list a;
+	default { listen(int ch, string name, key id, string msg) {
+		msg = name[a[1]:a[2]];
+		llOwnerSay(msg);
+	}}
+OUTPUT:
+	list a;
+	default {
+		listen(integer ch, string name, key id, string msg) {
+			msg = llGetSubString(name, llList2Integer(a, 1), llList2Integer(a, 2)); 
+			llOwnerSay(msg);
+		}
+	}
+NAME:
+	test-pass-slice9
+INPUT:
+	#pragma $int
+
+	string foo() {
+		return "abc";
+	}
+	default { listen(int ch, string name, key id, string msg) {
+		msg = foo()[1:2];
+		llOwnerSay(msg);
+	}}
+OUTPUT:
+	string foo() {
+		return "abc";
+	}
+	default {
+		listen(integer ch, string name, key id, string msg) {
+			msg = llGetSubString(foo(), 1, 2);
+			llOwnerSay(msg);
+		}
+	}

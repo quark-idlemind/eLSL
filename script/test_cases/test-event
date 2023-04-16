@@ -1,0 +1,78 @@
+NAME:
+	test-err-event1
+INPUT:
+	foo() {
+		integer state_entry;
+	}
+
+ERROR:
+	state_entry: reserved word
+NAME:
+	test-err-event2
+INPUT:
+	integer state_entry;
+
+ERROR:
+	state_entry: reserved word
+NAME:
+	test-err-event3
+INPUT:
+	default {
+		on_rez(integer state_entry) { }
+	}
+
+ERROR:
+	state_entry: reserved word
+NAME:
+	test-err-event4
+INPUT:
+	foo(integer state_entry) { }
+	}
+
+ERROR:
+	state_entry: reserved word
+NAME:
+	test-err-event5
+INPUT:
+	default { state_entry() { }}
+	state bob { state_entry() { }}
+	state bob { state_entry() { }}
+
+ERROR:
+	redecleration of state bob
+NAME:
+	test-err-event6
+INPUT:
+	default { state_entry() { }}
+	state on_rez { state_entry() { }}
+
+ERROR:
+	on_rez: reserved word
+NAME:
+	test-err-event7
+INPUT:
+	integer bob;
+	default { state_entry() { }}
+	state bob { state_entry() { }}
+
+ERROR:
+	redecleration of bob
+NAME:
+	test-err-event9
+INPUT:
+	$const state_entry = 1;
+
+ERROR:
+	state_entry: reserved word
+NAME:
+	test-pass-event
+INPUT:
+	$event newEvent(integer a);
+	default {
+		newEvent(integer b) {
+			llOwnerSay(string(b));
+		}
+	}
+OUTPUT:
+	default { newEvent(integer b) { llOwnerSay((string)b); } }
+NOPARSE:
