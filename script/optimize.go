@@ -1714,6 +1714,21 @@ func (s *Script) Optimize1() {
 				}
 				t.Parameters[i] = p
 			}
+			// llGetListLength(array) -> (array != [])
+			if t.Name == "llGetListLength" && len(t.Parameters) == 1 {
+				Replace(t, makeSafe(&Binop{
+					parent: t.parent,
+					yy:     t.yy,
+					Left:	t.Parameters[0],
+					Right: &List{
+						parent: t.parent,
+						yy:     t.yy,
+					},
+					Op: NEQ,
+				}))
+				s.changed = true;
+				return true
+			}
 		}
 		return true
 	})
