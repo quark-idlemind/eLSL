@@ -1,0 +1,19 @@
+NAME:
+	float-constant
+
+INPUT:
+	integer foo(float f) {
+		if (f == 1.0) {
+			f = 123.0;
+			return 1;
+		}
+		return 0;
+	}
+OUTPUT:
+	integer foo(float f) {
+		if (f == 1) {
+			f = 123;
+			return 1;
+		}
+		return 0;
+	}

@@ -42,8 +42,8 @@ OUTPUT:
 	integer visible = 1;
 	bar() {
 		float lglow;
-		vector color = <1.0, 2.0, 3.0>;
-		float alpha = 1.0;
+		vector color = <1, 2, 3>;
+		float alpha = 1;
 		llOwnerSay("glow=" + (string)lglow + " on=" + (string)on + " visible=" + (string)visible + " color=" + (string)color + " alpha=" + (string)alpha);
 	}
 NAME:

@@ -1,0 +1,108 @@
+INPUT:
+	integer a; // elided: only used in functions that are never called.
+	integer b;
+	integer c; // elided: assignments only, no reads.
+	integer d; // elided: never written nor read
+
+	// elided: foo is never called
+	foo() {
+		bar();
+	}
+
+	// elided: bar is only called by foo which is never called
+	bar() {
+		a = 1;
+		llOwnerSay((string)a);
+		state never;
+	}
+	foobar() {
+		b = 2;
+		c = 3; // value never used
+		// c++;
+		// This should be removed because the only read of c is here.
+		state state2;
+	}
+	integer x = 0;
+	default {
+		state_entry() {
+			foobar();
+			llOwnerSay((string)b);
+			return; // this should be elided but isn't
+			llOwnerSay("the end is nigh"); // elided: dead code
+		}
+		timer() {
+			// Elided because this can never be true
+			if (x != x) {
+				llOwnerSay("elide me");
+			} else {
+				llOwnerSay("still here");
+			}
+			if (0) {
+				llOwnerSay("cannot be reached");
+			} else {
+				llOwnerSay("I can");
+			}
+			if (1) {
+				llOwnerSay("true");
+			} else {
+				llOwnerSay("cannot be reached");
+			}
+			// if (x++ == x) {
+			//	llOwnerSay("double x");
+			// }
+			//
+			// This should collapse down to:
+			//
+			// ++x;
+			// llOwnerSay("double x");
+		}
+		// elided: empty body
+		% touch_start(integer x) { }
+	}
+
+	// elided: it is only switched to by a function that is never called
+	state never {
+		state_entry() {
+			llOwnerSay("I cannot be reached");
+		}
+	}
+
+	// state2/3 are kept: foobar switches to state2 and foobar is called
+	state state2 {
+		state_entry() {
+			state state3;
+		}
+	}
+	state state3 {
+		state_entry() {
+			state default;
+		}
+	}
+OUTPUT:
+	integer b;
+	foobar() {
+		b = 2;
+		state state2;
+	}
+	default {
+		state_entry() {
+			foobar();
+			llOwnerSay((string)b);
+			return; 
+		}
+		timer() {
+			llOwnerSay("still here");
+			llOwnerSay("I can");
+			llOwnerSay("true");
+		}
+	}
+	state state2 {
+		state_entry() {
+			state state3;
+		}
+	}
+	state state3 {
+		state_entry() {
+			state default;
+		}
+	}

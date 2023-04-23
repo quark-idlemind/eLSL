@@ -43,11 +43,35 @@ func commenter(w io.Writer) io.Writer {
 	return yindent.NewWriter(w, "// ")
 }
 
+// Inherit copies standard values from t to n if they are not already set in n.
+func Inherit(t, n Node) {
+	if n.Parent() == nil {
+		n.SetParent(t.Parent())
+	}
+	tyy := t.YY()
+	yy := n.YYp()
+	if yy.line == 0 && yy.column == 0 && yy.file == "" {
+		yy.line = tyy.line
+		yy.column = tyy.column
+		yy.file = tyy.file
+	}
+	if yy.scope == nil {
+		yy.scope = tyy.scope
+	}
+	if yy.lex == nil {
+		yy.lex = tyy.lex
+	}
+}
+
 func Replace(t, n Node) bool {
+	Inherit(t, n)
 	if t.Parent().Replace(t, n) {
 		reparent(t.Parent())
-		return true
 	}
+	return true
+	// This would be an error but the Replace can fail when
+	// working on a vector or quaternion that have multiple
+	// values the same.
 	t.YYp().Errorf("Replace %T, %T (%v) failed\n%v", t, n, t.Parent(), callStack())
 	return false
 }
@@ -417,7 +441,8 @@ func constTypecast(t *Typecast) Expression {
 				Val: e.String(),
 			}
 		case INTEGER:
-			return e.Int()
+			// float(1) is cheaper than 1.0
+			return e
 		case FLOAT:
 			return e
 		}
@@ -431,7 +456,7 @@ func constTypecast(t *Typecast) Expression {
 				Val: fmt.Sprintf("%v", e.Val),
 			}
 		case FLOAT:
-			return e.Float()
+			return e
 		case INTEGER:
 			return e
 		}

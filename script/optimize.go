@@ -66,11 +66,15 @@ func (s *Script) Optimize() {
 	s.ExpandSwitchAndSlice() // Expand all switch and slicestatements
 	s.CheckSources()         // Make sure relevant Source fields are filled
 	s.CheckSwitchesAndSlices()
-	s.FixBreaks() // Turn brakes into jumps
+	s.FixBreaks() // Create lables for breaks (which are the same as jumps)
 	s.Inline()    // inline any needed function
+
 	s.FixNot()    // change if(!str) into if (str == "")
 	s.FixBool()   // change if(!str) into if (str == "")
 	s.CheckReturnTypes()
+
+	// Initial pass at removing unreachable code.
+	s.WalkStates(nil)
 
 	// Now loop over optmization steps until we no longer are changing
 	// anything.
@@ -84,12 +88,11 @@ func (s *Script) Optimize() {
 
 		s.changed = false
 		s.Optimize1()
-		s.RemoveDeadCode()
 		s.OptimizeConstSlice()
 		s.OptimizeCalls()
 		s.CheckUndefined()
-		s.CheckErrors()
 		s.CheckVars()
+		s.CheckErrors()
 	}
 	loops := cnt
 	if cnt > maxloop1 {
@@ -109,7 +112,6 @@ func (s *Script) Optimize() {
 
 		s.changed = false
 		s.Optimize1()
-		// s.RemoveDeadCode()
 		// s.OptimizeConstSlice()
 		// s.OptimizeCalls()
 		// s.CheckUndefined()
@@ -119,6 +121,9 @@ func (s *Script) Optimize() {
 			s.ElideUnusedAssignments()
 		}
 	}
+	s.WalkStates(nil)
+	s.CheckVars()
+	// s.FixTypecasts()
 	loops += cnt
 	if loops > tloop {
 		tloop = loops
@@ -1757,7 +1762,8 @@ func (s *Script) Optimize1() {
 					}
 				}
 			}
-			if t.Else == nil && isTrue(t.Expr) {
+			if isTrue(t.Expr) {
+				t.Else = nil // The else will never be called.
 				if hasSideEffect(t.Expr) {
 					if Replace(t, &Block{
 						yy: t.yy,
@@ -1801,14 +1807,43 @@ func (s *Script) Optimize1() {
 			}
 		case *Typecast:
 			if e := constTypecast(t); e != nil {
-				Replace(t, e)
-				changed = true
+				if t.Type != FLOAT || e.GetType() != INTEGER {
+					Replace(t, e)
+					changed = true
+				}
 				break
 			}
 			if t.Type == t.Value.GetType() {
 				Replace(t, t.Value)
 				changed = true
 				break
+			}
+		case *FloatConstant:
+			// Normally we replace whole value floats with
+			// integers as that is more efficient, however,
+			// that does not work right in lists as those
+			// will end up as ints and not floats in the list.
+			if _, ok := t.Parent().(*List); ok {
+				break
+			}
+			// _ListIndex places its parameter in a list.
+			if p, ok := t.Parent().(*Call); ok && p.Name == "_ListIndex" {
+				break
+			}
+			n := int32(t.Val)
+			if float64(n) == t.Val {
+				changed = true
+				if _, ok := t.Parent().(*List); !ok {
+					Replace(t, &IntConstant{ Val: n })
+					break
+				}
+				ic := &IntConstant{ Val: n }
+				Inherit(t, ic)
+				Replace(t, &Typecast{
+					yy: t.yy,
+					Type: FLOAT,
+					Value: ic,
+				})
 			}
 		case *Binop:
 			if isConstant(t.Right) && isConstant(t.Left) {
@@ -2009,21 +2044,21 @@ func (s *Script) FixBreaks() {
 					t.Label = nextLabel()
 					changed = true
 				}
-				b.Label = t.Label
+				Replace(b, &Jump{ Name: t.Label, })
 				return true
 			case *Do:
 				if t.Label == "" {
 					t.Label = nextLabel()
 					changed = true
 				}
-				b.Label = t.Label
+				Replace(b, &Jump{ Name: t.Label, })
 				return true
 			case *While:
 				if t.Label == "" {
 					t.Label = nextLabel()
 					changed = true
 				}
-				b.Label = t.Label
+				Replace(b, &Jump{ Name: t.Label, })
 				return true
 			case *Switch:
 				panic("There should be no switches")
@@ -2077,114 +2112,6 @@ func (s *Script) CheckReturnTypes () {
 	})
 }
 
-func (s *Script) RemoveDeadCode() {
-	defer s.bailOnFailure()
-	if s.States == nil && s.Globals == nil {
-		return
-	}
-	changed := false
-	defer func() {
-		if changed {
-			s.changed = true
-		}
-	}()
-
-	if s.lexer.pragmas["no-elide"] {
-		return
-	}
-
-	// Dead code removeal after a return in a block
-	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
-		return false
-		b, ok := n.(*Block)
-		if !ok {
-			return true
-		}
-		for i, st := range b.Statements {
-			switch st.(type) {
-			case *Return, *Break, *SwitchState:
-				if i != len(b.Statements)-1 {
-					s.elide(b.Statements[i], "dead code")
-					// Remove all statements after b.Statements[i] (the return/break/switch)
-					b.Statements = b.Statements[:i+1]
-					changed = true
-					return true
-				}
-			}
-		}
-		return true
-	})
-
-	if s.Globals == nil {
-		return
-	}
-	if s.States != nil {
-		// This is a list of called functions
-		called := map[string]bool{}
-		s.States.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
-			if c, ok := n.(*Call); ok {
-				called[c.Name] = true
-			}
-			return true
-		})
-		globals := s.Globals.Globals
-		found := true
-		for found {
-			found = false
-			for _, inits := range s.Inits {
-				for _, i := range inits {
-					i.Block.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
-						c, ok := n.(*Call)
-						if !ok {
-							return true
-						}
-						if !called[c.Name] {
-							found = true
-							called[c.Name] = true
-						}
-						return true
-					})
-
-				}
-			}
-			for _, g := range globals {
-				switch t := g.(type) {
-				case *Function:
-					if !called[t.Name] {
-						continue
-					}
-				case *Const, *VariableDecl:
-					continue
-				default:
-					continue
-				}
-				g.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
-					c, ok := n.(*Call)
-					if !ok {
-						return true
-					}
-					if !called[c.Name] {
-						found = true
-						called[c.Name] = true
-					}
-					return true
-				})
-			}
-		}
-		for _, g := range globals {
-			if el, ok := g.(Elider); ok && el.IsElided() {
-				continue
-			}
-			if f, ok := g.(*Function); ok && !called[f.Name] {
-				f.Elided = true
-				if !f.Inlined {
-					s.elide(f, "function")
-				}
-			}
-		}
-	}
-}
-
 func (s *Script) elide(n Node, what string) {
 	if _, ok := n.(*NoStatement); ok || n == nil {
 		return
@@ -2195,6 +2122,8 @@ func (s *Script) elide(n Node, what string) {
 			what = "function"
 		case *VariableDecl:
 			what = "variable"
+		case *State:
+			what = "state"
 		default:
 			what = fmt.Sprintf("%T", n)
 		}
@@ -2576,10 +2505,6 @@ func isLValue(n Node) bool {
 
 func (s *Script) CountVars() map[*Source]struct{} {
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
-		if f, ok := n.(*Function); ok && f.Inlined {
-			Replace(n, &NoStatement{})
-			return false
-		}
 		if s, ok := n.(getSource); ok {
 			src := s.getSource()
 			if src != nil {
@@ -2591,11 +2516,12 @@ func (s *Script) CountVars() map[*Source]struct{} {
 		return true
 	})
 	srcs := map[*Source]struct{}{}
+if true {
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		if s, ok := n.(getSource); ok {
 			src := s.getSource()
 			if src == nil {
-				return true
+				return false
 			}
 			loc := n.YY()
 			lval := isLValue(n)
@@ -2618,6 +2544,35 @@ func (s *Script) CountVars() map[*Source]struct{} {
 		}
 		return true
 	})
+} else {
+	// This mechanism does not elide unused variables.
+	s.WalkStates(func(n Node) {
+		if s, ok := n.(getSource); ok {
+			src := s.getSource()
+			if src == nil {
+				return
+			}
+			loc := n.YY()
+			lval := isLValue(n)
+			src.Refs = append(src.Refs, Ref{
+				File:   loc.file,
+				Line:   loc.line,
+				Column: loc.column,
+				LValue: lval,
+			})
+			if v, ok := n.(*VariableDecl); ok {
+				if v.Value != nil {
+					src.Write++
+				}
+			} else if lval {
+				src.Write++
+			} else {
+				src.Read++
+			}
+			srcs[src] = struct{}{}
+		}
+	})
+}
 	return srcs
 }
 
@@ -3154,6 +3109,7 @@ func (s *Script) Inline() {
 // Sweep the script looking for any statements that can never be called.
 // Only do this if we have states.
 func (s *Script) Sweep() {
+return
 	defer s.bailOnFailure()
 	// Clear out any previous results.
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
@@ -3206,6 +3162,7 @@ func (s *Script) Sweep() {
 }
 
 func Sweep(n Node) {
+	//
 	if n == nil {
 		return
 	}

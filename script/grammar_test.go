@@ -87,26 +87,26 @@ func TestBasic(t *testing.T) {
 		if !runTest(name) {
 			continue
 		}
-			tests, err := readTest("test_cases/" + name)
-			if err != nil {
-				failed[name] = true
-				t.Fatal(err)
-			}
-			for i, tt := range tests {
-				myname := tt.Name
-				if myname == "" {
-					if len(tests) > 1 {
-						myname = fmt.Sprintf("%s-%d", name, i+1)
-					} else {
-						myname = name
-					}
+		tests, err := readTest("test_cases/" + name)
+		if err != nil {
+			failed[name] = true
+			t.Fatal(err)
+		}
+		for i, tt := range tests {
+			myname := tt.Name
+			if myname == "" {
+				if len(tests) > 1 {
+					myname = fmt.Sprintf("%s-%d", name, i+1)
+				} else {
+					myname = name
 				}
-				t.Run(myname, func(t *testing.T) {
-						if tt.Run(myname, t) == false {
-							failed[name] = true
-						}
-				})
 			}
+			t.Run(name + ":" + myname, func(t *testing.T) {
+				if tt.Run(myname, t) == false {
+					failed[name] = true
+				}
+			})
+		}
 	}
 	for n, v := range tests {
 		if v {

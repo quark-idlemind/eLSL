@@ -71,6 +71,7 @@ type Node interface {
 	Clone() Node
 	YY() yySymType
 	YYp() *yySymType
+	SetYY(*yySymType)
 	Parent() Node
 	SetParent(Node)
 	PrintTree(string, int)
@@ -235,6 +236,7 @@ type Block struct {
 	parent     Node
 	yy         yySymType
 	Statements []Statement
+	returns    bool // used when looking for dead code.
 }
 
 func (*Block) amStatement() {}
@@ -291,6 +293,7 @@ type Break struct {
 
 func (*Break) amStatement() {}
 func (b *Break) String() string {
+	// This should not be called as we should have changed all breaks into jumps already.
 	if b.Label == "" {
 		// We probably do not have a lable to assign yet.
 		return fmt.Sprintf("jump NO_LABEL;" + Newline)

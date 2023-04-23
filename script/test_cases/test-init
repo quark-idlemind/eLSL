@@ -95,6 +95,7 @@ NAME:
 	test-pass-init4
 INPUT:
 	integer cnt;
+	#pragma elide-assignments
 	$init foo { cnt++; llOwnerSay("ifoo"); }
 	$init bar { cnt++; llOwnerSay("ibar"); }
 	foo() { llOwnerSay("foo"); }
