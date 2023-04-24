@@ -1,7 +1,7 @@
 NAME:
 	float-constant
 
-INPUT:
+INPUT:	foo(1)
 	integer foo(float f) {
 		if (f == 1.0) {
 			f = 123.0;

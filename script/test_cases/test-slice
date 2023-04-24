@@ -113,7 +113,7 @@ ERROR:
 	indicies must be integers
 NAME:
 	test-pass-slice1
-INPUT:
+INPUT:	foo(1)
 	list aList;
 	foo (integer x) {
 		string s = aList[x];
@@ -170,7 +170,7 @@ OUTPUT:
 	}
 NAME:
 	test-pass-slice12
-INPUT:
+INPUT:	foo("")
 	#pragma $int $ifSwitch
 
 	foo(string s) {
@@ -194,7 +194,7 @@ OUTPUT:
 
 NAME:
 	test-pass-slice13
-INPUT:
+INPUT:	foo("")
 	foo(string s) {
 		llOwnerSay(s[0:-1]);
 		llOwnerSay(s[:-1]);
@@ -213,7 +213,7 @@ OUTPUT:
 
 NAME:
 	test-pass-slice2
-INPUT:
+INPUT:	foo
 	$const s = "abc"[1];
 
 	foo() {
@@ -226,7 +226,7 @@ OUTPUT:
 	}
 NAME:
 	test-pass-slice3
-INPUT:
+INPUT:	foo
 	$const s = "abc"[1+1];
 
 	foo() {
@@ -239,7 +239,7 @@ OUTPUT:
 	}
 NAME:
 	test-pass-slice4
-INPUT:
+INPUT:	foo
 	$const x = 3;
 	$const s = "abcdef"[1+1:x+1];
 

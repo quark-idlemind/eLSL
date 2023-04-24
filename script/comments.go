@@ -157,6 +157,7 @@ type Test struct {
 	Output  string
 	Errors  []string
 	Err     error
+	trailer string
 }
 
 // Empty returns true if all the fields are their zero value excluding Name.
@@ -168,36 +169,36 @@ func DecodeTest(data []byte) ([]*Test, error) {
 	mode := 0
 	var tests []*Test
 	t := &Test{}
-	for _, line := range strings.Split(string(data), "\n") {
-		switch line {
-		case "SKIP:":
-			t.Skip = true
-		case "NOPARSE:":
-			t.NoParse = true
-		case "NAME:":
-			if !t.Empty() {
-				tests = append(tests, t)
-				t = &Test{}
+
+	addTest := func() {
+		t.Input += t.trailer
+		t.Output += t.trailer
+		tests = append(tests, t)
+		t = &Test{}
+		mode = 0
+	}
+
+	for i, line := range strings.Split(string(data), "\n") {
+		prefix := func(s string) bool { 
+			if !strings.HasPrefix(line, s) {
+				return false
 			}
-			mode = 4
-		case "INPUT:":
-			if !t.Empty() {
-				tests = append(tests, t)
-				t = &Test{}
-			}
-			mode = 1
-		case "OUTPUT:":
-			mode = 2
-		case "ERROR:":
-			mode = 3
-		default:
-			if len(line) > 0 {
-				if line[0] != '\t' {
-					return nil, fmt.Errorf("bad input: %q", line)
-				}
-				line = line[1:]
-			}
+			line = strings.TrimSpace(line[len(s):])
+			return true
+		}
+		switch {
+		case len(line) == 0:
 			switch mode {
+			case 1:
+				t.Input += "\n"
+			case 2:
+				t.Output += "\n"
+			}
+		case line[0] == '\t':
+			line = line[1:]
+			switch mode {
+			case 0:
+				fmt.Fprintf(os.Stderr, "Bad line %d: %s\n", i, line)
 			case 1:
 				if t.Input != "" {
 					t.Input += "\n"
@@ -213,11 +214,55 @@ func DecodeTest(data []byte) ([]*Test, error) {
 			case 4:
 				t.Name = strings.TrimSpace(line)
 			}
+		case line == "NAME:":
+			if !t.Empty() {
+				addTest()
+			}
+			mode = 4
+		case prefix("NAME:"):
+			if !t.Empty() {
+				addTest()
+			}
+			t.Name = line
+			mode = 0
+		case line == "SKIP:":
+			t.Skip = true
+		case line == "NOPARSE:":
+			t.NoParse = true
+		case line == "INPUT:":
+			if !t.Empty() {
+				addTest()
+			}
+			mode = 1
+		case line == "OUTPUT:":
+			mode = 2
+		case line == "ERROR:":
+			mode = 3
+		case prefix("INPUT:"):
+			if !t.Empty() {
+				addTest()
+			}
+			if line == "" {
+				mode = 1
+				break
+			}
+			if line[len(line)-1] != ')' {
+				line += "()"
+			}
+			t.trailer = fmt.Sprintf(`
+default {
+	state_entry() {
+		%s;
+	}
+}
+`, line)
+			mode = 1
+		default:
+			fmt.Fprintf(os.Stderr, "Invalid line: %s\n", line)
 		}
 	}
 	if !t.Empty() {
-		tests = append(tests, t)
-		t = &Test{}
+		addTest()
 	}
 	return tests, nil
 }

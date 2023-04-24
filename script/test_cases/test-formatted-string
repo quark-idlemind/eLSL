@@ -1,6 +1,6 @@
 NAME:
 	1
-INPUT:
+INPUT:	bar
 	integer i;
 	string s;
 	string bar() {
@@ -14,7 +14,7 @@ OUTPUT:
 	}
 NAME:
 	2
-INPUT:
+INPUT:	bar
 	integer i;
 	string s;
 	string bar() {
@@ -28,7 +28,7 @@ OUTPUT:
 	}
 NAME:
 	3
-INPUT:
+INPUT:	bar
 	integer on = TRUE;
 	integer visible = TRUE;
 	bar() {
@@ -48,7 +48,7 @@ OUTPUT:
 	}
 NAME:
 	4
-INPUT:
+INPUT:	fail
 	#pragma enhanced
 
 	const magic = "mellon";
@@ -84,7 +84,7 @@ OUTPUT:
 	}
 NAME:
 	5
-INPUT:
+INPUT:	f
 	#pragma enhanced
 
 	const magic = "mellon";
@@ -105,7 +105,7 @@ OUTPUT:
 	}
 NAME:
 	6
-INPUT:
+INPUT:	fail("")
 	#pragma enhanced
 
 	fail(string s) {
@@ -119,7 +119,7 @@ OUTPUT:
 	}
 NAME:
 	7
-INPUT:
+INPUT:	foo
 	#pragma enhanced
 
 	foo() {
@@ -133,7 +133,7 @@ OUTPUT:
 	}
 NAME:
 	8
-INPUT:
+INPUT:	foo
 	#pragma enhanced
 
 	inline int bar(int a) {

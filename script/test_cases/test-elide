@@ -1,6 +1,6 @@
 NAME:
 	test-pass-elide-assignment-1
-INPUT:
+INPUT:	foo
 	#pragma elide-assignments
 	foo() {
 		integer i = 1;
@@ -16,7 +16,7 @@ OUTPUT:
 
 NAME:
 	test-pass-elide-assignment-2
-INPUT:
+INPUT:	foo
 	#pragma elide-assignments
 
 	foo() {
@@ -34,7 +34,7 @@ OUTPUT:
 
 NAME:
 	test-pass-elide-assignment-3
-INPUT:
+INPUT:	foo
 	#pragma elide-assignments
 
 	foo() {
@@ -54,7 +54,7 @@ OUTPUT:
 
 NAME:
 	test-pass-elide-assignment-4
-INPUT:
+INPUT:	foo
 	#pragma elide-assignments
 
 	foo() {
@@ -78,7 +78,7 @@ OUTPUT:
 
 NAME:
 	test-pass-elide-assignment-5
-INPUT:
+INPUT:	foo
 	#pragma elide-assignments
 
 	foo() {
@@ -104,7 +104,7 @@ OUTPUT:
 
 NAME:
 	test-pass-elide-assignment-6
-INPUT:
+INPUT:	foo
 	#pragma elide-assignments
 
 	foo() {
@@ -127,7 +127,7 @@ OUTPUT:
 
 NAME:
 	test-pass-elide-assignment-7
-INPUT:
+INPUT:	foo
 	#pragma elide-assignments
 
 	foo() {
@@ -151,7 +151,7 @@ OUTPUT:
 
 NAME:
 	test-pass-elide-assignment-8
-INPUT:
+INPUT:	foo
 	#pragma elide-assignments
 
 	foo() {
@@ -175,7 +175,7 @@ OUTPUT:
 
 NAME:
 	test-pass-elide-assignment-9
-INPUT:
+INPUT:	foo
 	#pragma elide-assignments
 
 	foo() {
@@ -199,7 +199,7 @@ OUTPUT:
 
 NAME:
 	test-pass-elide-assignment-10
-INPUT:
+INPUT:	foo
 	#pragma elide-assignments
 
 	integer bar(integer x) { return 0; }
@@ -222,7 +222,7 @@ OUTPUT:
 
 NAME:
 	test-pass-elide-assignment-11
-INPUT:
+INPUT:	foo
 	#pragma elide-assignments
 
 	integer bar(integer x) { return 0; }
@@ -245,7 +245,7 @@ OUTPUT:
 
 NAME:
 	test-pass-elide-assignment-12
-INPUT:
+INPUT:	foo
 	#pragma elide-assignments
 
 	integer bar(integer x) { return 0; }
@@ -265,7 +265,7 @@ OUTPUT:
 
 NAME:
 	test-pass-elide-assignment-13
-INPUT:
+INPUT:	foo
 	#pragma elide-assignments
 
 	integer bar(integer x) { return 0; }
@@ -285,7 +285,7 @@ OUTPUT:
 
 NAME:
 	test-pass-elide-assignment-14
-INPUT:
+INPUT:	foo
 	#pragma elide-assignments
 
 	integer bar(integer x) { return 0; }
@@ -306,7 +306,7 @@ OUTPUT:
 
 NAME:
 	test-pass-elide-assignment-15
-INPUT:
+INPUT:	foo
 	#pragma elide-assignments
 
 	integer bar(integer x) { return 0; }
@@ -328,7 +328,7 @@ OUTPUT:
 
 NAME:
 	test-pass-elide-assignment-16
-INPUT:
+INPUT:	foo(1)
 	#pragma elide-assignments
 
 	foo(integer i) {
@@ -384,7 +384,7 @@ OUTPUT:
 	}
 NAME:
 	test-pass-elide-assignment-19
-INPUT:
+INPUT:	foo(1, 2)
 	#pragma elide-assignments $int
 
 	foo(int i, int j) {
@@ -426,17 +426,17 @@ OUTPUT:
 
 NAME:
 	test-pass-elide-if
-INPUT:
+INPUT:	foo()
 	foo() {
 		integer a;
 
 		if (1) {
 			a == 2;
 		}
-		
+		llOwnerSay("");
 	}
 OUTPUT:
-	foo() { }
+	foo() { llOwnerSay(""); }
 NAME:
 	test-pass-elide-state
 INPUT:
