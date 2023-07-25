@@ -1,6 +1,27 @@
 // Package xml provides a simpler interface to encoding/xml.
 //
-// The decoder has special handling for <script> tags.  The value of a <script> tag is the raw data up to </script>.  This is necessary as some web pages will include a '&' in their text rather than using "&amp;".
+// The decoder has special handling for <script> tags.  The value of a <script>
+// tag is the raw data up to </script>.  This is necessary as some web pages
+// will include a '&' in their text rather than using "&amp;".
+//
+// # Typical Usage
+//
+// The XML data is decoded either by calling one of the Decode functions or by
+// calling Decode on a decoder returned by one of the NewDeocder functions.
+//
+// Typically n.Keep("StartElement") is called.  This strips out the comments and
+// directives as well as any character data that does not appear to be of a
+// value.  An alternative is to call n.TrimSpace which removes any character
+// data nodes that contain only white space.
+//
+// The FindNode and FindNodeIndex methods are useful when searching for a
+// specific node.  For example, FindNode("key", "magic") will return the first
+// node found that matches "<key>magic</key>".  FindNodeIndex is useful when you
+// are interested in the nodes following the found node.
+//
+//	p, i := n.FindNodeIndex("key", "magic")
+//
+// returns the parent node.  p.Nodes[i] will be the node that is found.
 package xml
 
 import (
