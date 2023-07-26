@@ -479,3 +479,32 @@ func (n *Node) FindNodeIndex(name, value string) (*Node, int) {
 	}
 	return nil, 0
 }
+
+type Location struct {
+	Parent *Node
+	Index int
+}
+
+func (l Location) Node() *Node {
+	return l.Parent.Nodes[l.Index]
+}
+
+func (n *Node) FindNodeIndices(name, value string) []Location {
+	if n == nil {
+		return nil
+	}
+	var locations []Location
+	v, ok := n.Value()
+	if n.Name.Local == name && ok && v == value {
+		for i, child := range n.Parent.Nodes {
+			if child == n {
+				return []Location{{Parent: n.Parent, Index: i}}
+			}
+		}
+		return nil
+	}
+	for _, n := range n.Nodes {
+		locations = append(locations, n.FindNodeIndices(name, value)...)
+	}
+	return locations
+}
