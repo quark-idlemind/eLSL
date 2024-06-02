@@ -27,10 +27,12 @@ package xml
 import (
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"io/ioutil"
 	"os"
+	"strings"
 )
 
 // A Decode is used to decode XML data.
@@ -355,23 +357,22 @@ func (n *Node) Print(w io.Writer, indent string) {
 	if ok {
 		value = " " + value
 	}
-	fmt.Fprintf(w, "%s", indent)
 	switch t := n.Token.(type) {
 	case xml.StartElement:
-		fmt.Fprintf(w, "<%s>%s\n", t.Name.Local, value)
+		fmt.Fprintf(w, "%s<%s>%s\n", indent, t.Name.Local, value)
 	case xml.CharData:
-		fmt.Fprintf(w, "CharData: %q\n", t)
+		fmt.Fprintf(w, "%sCharData: %q\n", indent, t)
 	case xml.Comment:
-		fmt.Fprintf(w, "Comment: %q\n", t)
+		fmt.Fprintf(w, "%sComment: %q\n", indent, t)
 	case xml.Directive:
-		fmt.Fprintf(w, "Directive: %q\n", t)
+		fmt.Fprintf(w, "%sDirective: %q\n", indent, t)
 	case xml.EndElement:
-		fmt.Fprintf(w, "Unexpected End Element %s\n", t.Name.Local)
+		fmt.Fprintf(w, "%sUnexpected End Element %s\n", indent, t.Name.Local)
 	case xml.ProcInst:
-		fmt.Fprintf(w, "ProcInst Target %s: %q\n", t.Target, t.Inst)
+		fmt.Fprintf(w, "%sProcInst Target %s: %q\n", indent, t.Target, t.Inst)
 	default:
 		if t != nil || n.Name.Local != "root" {
-			fmt.Fprintf(w, "Unexpected Element type %T in %s\n", t, n.Name.Local)
+			fmt.Fprintf(w, "%sUnexpected Element type %T in %s\n", indent, t, n.Name.Local)
 		}
 	}
 	for _, attr := range n.Attrs {
@@ -465,7 +466,67 @@ func (n *Node) FindNode(name, value string) *Node {
 	return nil
 }
 
-// FindNodeIndex returns he parent node that the provided name and value
+func (n *Node) FindNodeContains(name, value string) *Node {
+	if n == nil {
+		return nil
+	}
+	v, ok := n.Value()
+	if n.Name.Local == name && ok && strings.Contains(v, value) {
+		return n
+	}
+	for _, n := range n.Nodes {
+		if nn := n.FindNodeContains(name, value); nn != nil {
+			return nn
+		}
+	}
+	return nil
+}
+
+var SkipChildren = errors.New("skip")
+
+func (n *Node) Walk(f func(n *Node) error) error {
+	if err := f(n); err != nil {
+		return err
+	}
+	for _, nn := range n.Nodes {
+		if err := nn.Walk(f); err != nil && err != SkipChildren {
+			return err
+		}
+	}
+	return nil
+}
+
+func (n *Node) GetAttr(name string) string {
+	for _, a := range n.Attrs {
+		if a.Name.Local == name {
+			return a.Value
+		}
+	}
+	return ""
+}
+
+// FindNodeAttr returns the first node found that has the provided attribute
+// with the provied value.  FindNodeAttr decends into n's children in order.
+func (n *Node) FindNodeAttr(name, attr, value string) *Node {
+	if n == nil {
+		return nil
+	}
+	if n.Name.Local == name {
+		for _, a := range n.Attrs {
+			if a.Name.Local == attr && a.Value == value {
+				return n
+			}
+		}
+	}
+	for _, n := range n.Nodes {
+		if nn := n.FindNodeAttr(name, attr, value); nn != nil {
+			return nn
+		}
+	}
+	return nil
+}
+
+// FindNodeIndex returns the parent node that the provided name and value
 // (<name>value</name) and an index in Nodes to the found node.
 func (n *Node) FindNodeIndex(name, value string) (*Node, int) {
 	n = n.FindNode(name, value)
@@ -482,7 +543,7 @@ func (n *Node) FindNodeIndex(name, value string) (*Node, int) {
 
 type Location struct {
 	Parent *Node
-	Index int
+	Index  int
 }
 
 func (l Location) Node() *Node {
