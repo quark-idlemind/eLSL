@@ -1,0 +1,13 @@
+github.com/clbanning/mxj v1.8.4 h1:HuhwZtbyvyOw+3Z1AowPkU87JkJUSv751ELWaiTpj8I=
+github.com/clbanning/mxj v1.8.4/go.mod h1:BVjHeAH+rl9rs6f+QIpeRl0tfu10SXn1pUSa5PVGJng=
+github.com/google/uuid v1.1.1 h1:Gkbcsh/GbpXz7lPftLA3P6TYMwjCLYm83jiFQZF/3gY=
+github.com/google/uuid v1.1.1/go.mod h1:TIyPZe4MgqvfeYDBFedMoGGpEw/LqOeaOT+nhxU+yHo=
+github.com/pborman/check v1.0.0 h1:WEOo4drikRTsM8wUWKWxlJMuymgttErm1mgJvBy7Sas=
+github.com/pborman/check v1.0.0/go.mod h1:pwrjaFRjDCNJI/Eknfw8q2FdBnG2lQUGZbErEho7aiE=
+github.com/pborman/getopt/v2 v2.0.0-20200816005738-fd0d075bf4de/go.mod h1:4NtW75ny4eBw9fO1bhtNdYTlZKYX5/tBLtsOpwKIKd0=
+github.com/pborman/getopt/v2 v2.1.0 h1:eNfR+r+dWLdWmV8g5OlpyrTYHkhVNxHBdN2cCrJmOEA=
+github.com/pborman/getopt/v2 v2.1.0/go.mod h1:4NtW75ny4eBw9fO1bhtNdYTlZKYX5/tBLtsOpwKIKd0=
+github.com/pborman/indent v1.1.1 h1:pqXSUg4KX/1sjXRMgaJrL3m22YsF2nxfsuDEMOR8MTk=
+github.com/pborman/indent v1.1.1/go.mod h1:FitS+t35kIYtB5xWTZAPhnmrxcciEEOdbyrrpz5K6Vw=
+github.com/pborman/options v1.3.0 h1:apfUtMoBLNi7EUcdIQJIrI9Rpi1xLMqRNV3i40uAEJA=
+github.com/pborman/options v1.3.0/go.mod h1:TePhqtRJmiKAWBaq4DaU8qHDmRIB3wEla6TjQwovSWM=

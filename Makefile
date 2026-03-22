@@ -2,7 +2,7 @@
 
 lslparse:
 	(cd script && make)
-	go build
+	go build -buildvcs=false
 
 sample:
 	autocmd --clear sample.lsl lslparse -- lslparse sample.lsl
@@ -22,10 +22,10 @@ grammar.go: grammar.y
 
 
 autoi:
-	autocmd --clear .../*.go ../code/\*.go -- go install
+	autocmd --clear .../*.go ../code/\*.go -- go install -buildvcs=false
 
 autob:
-	autocmd --clear .../*.go ../code/\*.go -- go build
+	autocmd --clear .../*.go ../code/\*.go -- go build -buildvcs=false
 
 clean:
 	(cd script && make clean)
