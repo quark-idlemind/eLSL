@@ -2023,6 +2023,10 @@ func nextLabel() string {
 	return fmt.Sprintf("L_%05d", labelIndex)
 }
 
+func ResetLabels() {
+	labelIndex = 0
+}
+
 var varIndex = 0
 
 func nextVar() string {
