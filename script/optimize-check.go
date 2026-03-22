@@ -1,0 +1,811 @@
+package script
+
+// defaultReentry returns true if another state switches back to the default
+// state.
+func (s *Script) defaultReentry() (found bool) {
+	type Found struct{}
+	defer func() {
+		_, found = recover().(Found)
+	}()
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		switch t := n.(type) {
+		case *SwitchState:
+			if t.Name == "default" {
+				panic(Found{})
+			}
+		}
+		return true
+	})
+	return false
+}
+
+func (s *Script) CheckYY() {
+	// Must not call s.bailOnFailure()
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		if n.YYp().lex == nil {
+			s.yy.Errorf("Missing lex in %T", n)
+		}
+		if n.YYp().scope == nil {
+			s.yy.Errorf("Missing scope in %T", n)
+		}
+		return true
+	})
+}
+
+func (s *Script) BasicChecks() {
+	defer s.bailOnFailure()
+	var f *Function
+	var e *Event
+	s.Walk(WalkBoth, nil, func(n Node, chain []Node, m int) bool {
+		switch t := n.(type) {
+		case *Event:
+			if m == SelfFirst {
+				e = t
+			} else {
+				e = nil
+			}
+		case *Function:
+			if m == SelfFirst {
+				f = t
+			} else {
+				f = nil
+			}
+		case *VariableDecl:
+			if t.Type == 0 && t.Value != nil {
+				if _, ok := t.Parent().(*AStatement); !ok {
+					n.YYp().Errorf("%s := %v may not be used as an expression", t.Name, t.Value)
+				}
+				t.Type = t.Value.GetType()
+			}
+		case *LValue:
+			// Make sure we have a type for this LValue
+			// as it may be referenced by *Return
+			if m == SelfFirst || t.isField() {
+				return true
+			}
+			if t.Source == nil {
+				t.Source = t.yy.Lookup(t.Name)
+			}
+			if t.Source == nil {
+				t.yy.Errorf("%s: undefined", n)
+				return true
+			}
+			if t.Source.Node == nil {
+				t.yy.Errorf("%s: nil node", n)
+				return true
+			}
+			if t.Type == 0 {
+				t.Type = t.Source.Node.GetType()
+			}
+		case *IReturn:
+			switch {
+			case f == nil:
+				n.YYp().Errorf("$return in event handler %s", e.Name)
+			case !f.Inlined:
+				n.YYp().Errorf("$return in non-inlined function %s()", f.Name)
+			case f.Return != 0:
+				n.YYp().Errorf("$return in %v %s()", f.Return, f.Name)
+			default:
+			}
+		case *Return:
+			if m == SelfFirst {
+				return true
+			}
+			var ret KeyWord
+			if t.Expr != nil {
+				ret = t.Expr.GetType()
+				if ret == 0 {
+					n.YYp().Errorf("void expression %T %v", t.Expr, t.Expr)
+				}
+			}
+			switch {
+			case e != nil && ret != 0:
+				n.YYp().Errorf("event handler %s has a %v return", e.Name, ret)
+			case e != nil:
+			case !checkTypes(f.Return, ret):
+				n.YYp().Errorf("%v %s() has %v return", f.Return, f.Name, ret)
+			}
+		case *Switch:
+			var cases []*Case
+
+		Cases:
+			for _, c := range t.Cases {
+				if len(c.Exprs) == 0 {
+					if t.Default != nil {
+						c.yy.Errorf("two default cases")
+					}
+					t.Default = c
+					continue
+				}
+				cases = append(cases, c)
+				if t.Expr == nil {
+					for _, e := range c.Exprs {
+						if isTrue(e) {
+							t.Default = nil
+							break Cases
+						}
+					}
+				}
+			}
+			t.Cases = cases
+		case *State:
+		}
+		return true
+	})
+}
+
+func (s *Script) CheckSwitchesAndSlices() {
+	defer s.bailOnFailure()
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		switch n.(type) {
+		case *Switch:
+			n.YYp().Errorf("unexpanded switch")
+		case *Slice:
+			n.YYp().Errorf("unexpanded slice")
+		}
+		return true
+	})
+}
+
+func ToBool(n Expression) Expression {
+	yy := n.YY()
+	switch n.GetType() {
+	case STRING:
+		return &CompoundExpression{
+			yy: yy,
+			Expr: &Binop{
+				yy:   yy,
+				Op:   NEQ,
+				Left: n,
+				Right: &StringConstant{
+					yy: yy,
+				},
+			},
+		}
+	case LIST:
+		// We probably don't need this as later we will optimize the
+		// empty list back out.
+		return &CompoundExpression{
+			yy: yy,
+			Expr: &Binop{
+				yy:   yy,
+				Op:   NEQ,
+				Left: n,
+				Right: &List{
+					yy: yy,
+				},
+			},
+		}
+	case VECTOR:
+		v := &CompoundExpression{
+			yy: yy,
+			Expr: &Binop{
+				yy:   yy,
+				Op:   NEQ,
+				Left: n,
+				Right: &Vector{
+					yy: yy,
+					X:  Zero,
+					Y:  Zero,
+					Z:  Zero,
+				},
+			},
+		}
+		return v
+	case QUATERNION:
+		return &CompoundExpression{
+			yy: yy,
+			Expr: &Binop{
+				yy:   yy,
+				Op:   NEQ,
+				Left: n,
+				Right: &Quaternion{
+					yy: yy,
+					X:  Zero,
+					Y:  Zero,
+					Z:  Zero,
+					S:  OneFloat,
+				},
+			},
+		}
+	default:
+		return nil
+	}
+}
+
+func (s *Script) FixBool() {
+	defer s.bailOnFailure()
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Binop:
+			if t.Op != BOOLEAN_AND && t.Op != BOOLEAN_OR {
+				return true
+			}
+			left := ToBool(t.Left)
+			right := ToBool(t.Right)
+			if left == nil && right == nil {
+				return true
+			}
+			if left != nil {
+				t.Left = left
+			}
+			if right != nil {
+				t.Right = right
+			}
+			s.changed = true
+			reparent(t)
+		}
+		return true
+	})
+}
+
+func (s *Script) FixNot() {
+	defer s.bailOnFailure()
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Prefix:
+			if t.Op != '!' {
+				return true
+			}
+			switch t.Right.GetType() {
+			case STRING:
+				if Replace(t, &CompoundExpression{
+					yy: t.yy,
+					Expr: &Binop{
+						yy:   t.yy,
+						Op:   EQ,
+						Left: t.Right,
+						Right: &StringConstant{
+							yy: t.yy,
+						},
+					},
+				}) {
+					reparent(t.Parent())
+					s.changed = true
+				}
+			case LIST:
+				if Replace(t, &CompoundExpression{
+					yy: t.yy,
+					Expr: &Binop{
+						yy:   t.yy,
+						Op:   EQ,
+						Left: t.Right,
+						Right: &List{
+							yy: t.yy,
+						},
+					},
+				}) {
+					reparent(t.Parent())
+					s.changed = true
+				}
+			case VECTOR:
+				if Replace(t, &CompoundExpression{
+					yy: t.yy,
+					Expr: &Binop{
+						yy:   t.yy,
+						Op:   EQ,
+						Left: t.Right,
+						Right: &Vector{
+							yy: t.yy,
+							X:  Zero,
+							Y:  Zero,
+							Z:  Zero,
+						},
+					},
+				}) {
+					reparent(t.Parent())
+					s.changed = true
+				}
+			case QUATERNION:
+				if Replace(t, &CompoundExpression{
+					yy: t.yy,
+					Expr: &Binop{
+						yy:   t.yy,
+						Op:   EQ,
+						Left: t.Right,
+						Right: &Quaternion{
+							yy: t.yy,
+							X:  Zero,
+							Y:  Zero,
+							Z:  Zero,
+							S:  OneFloat,
+						},
+					},
+				}) {
+					reparent(t.Parent())
+					s.changed = true
+				}
+			default:
+				return true
+			}
+		}
+		return true
+	})
+}
+
+func (s *Script) CheckSources() {
+	defer s.bailOnFailure()
+	reparent(s)
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		var src *Source
+		switch t := n.(type) {
+		case *Call:
+			if t.Source != nil {
+				return true
+			}
+			src = t.yy.Lookup(t.Name)
+			t.Source = src
+		case *EventDecl:
+			if t.Source != nil {
+				return true
+			}
+			src = t.yy.Lookup(t.Name)
+			t.Source = src
+		case *Label:
+			if t.Source != nil {
+				return true
+			}
+			src = t.yy.Lookup(t.Name)
+			t.Source = src
+		case *Variable:
+			if t.Source != nil {
+				return true
+			}
+			src = t.yy.Lookup(t.Name)
+			t.Source = src
+		case *VariableDecl:
+			if t.Source != nil {
+				return true
+			}
+			src = t.yy.Lookup(t.Name)
+			t.Source = src
+		case *Function:
+			if t.Source == nil {
+				t.yy.Errorf("Function %s has no source", t.Name)
+			}
+			return true
+		default:
+			return true
+		}
+		if src == nil {
+			n.YYp().Errorf("Failed to find source for %v", n)
+		}
+		return true
+	})
+}
+
+func (s *Script) CheckReturns() {
+	defer s.bailOnFailure()
+	if s.Globals == nil {
+		return
+	}
+	for _, g := range s.Globals.Globals {
+		f, ok := g.(*Function)
+		if !ok || f.Return == 0 {
+			continue
+		}
+		if !returns(f.Body) {
+			f.yy.Errorf("%s: missing return statement", f.Name)
+		}
+	}
+}
+
+func (s *Script) CheckReturnTypes() {
+	defer s.bailOnFailure()
+	if s.States == nil && s.Globals == nil {
+		return
+	}
+	changed := false
+	defer func() {
+		if changed {
+			s.changed = true
+		}
+	}()
+
+	// Look for invalid return types
+	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		f, ok := n.(*Function)
+		if !ok {
+			return true
+		}
+		var got KeyWord = -1
+		f.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+			r, ok := n.(*Return)
+			if !ok {
+				return true
+			}
+			var rt KeyWord
+			if r.Expr != nil {
+				rt = r.Expr.GetType()
+			}
+			switch {
+			case got == -1:
+				got = rt
+				if rt != f.Return {
+					r.yy.Errorf("%s: return type is %v, got %v", f.Name, f.Return, rt)
+				}
+			case got != rt:
+				r.yy.Errorf("multiple return types: %v and %v", rt, got)
+			}
+			return false
+		})
+		return false
+	})
+}
+
+func (s *Script) CheckErrors() {
+	defer s.bailOnFailure()
+	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		if c, ok := n.(*Call); ok && c.Name == "$error" {
+			c.yy.Errorf("%s", c.Parameters[0].(*StringConstant).Val)
+		}
+		return true
+	})
+}
+
+func returns(n Node) bool {
+	if n == nil {
+		return false
+	}
+	switch t := n.(type) {
+	case *Return:
+		return true
+	case *Block:
+		if len(t.Statements) == 0 {
+			return false
+		}
+		return returns(t.Statements[len(t.Statements)-1])
+	case *If:
+		return returns(t.Body) && returns(t.Else)
+	case *While:
+		return returns(t.Body)
+	case *Do:
+		return returns(t.Body)
+	case *AStatement:
+		return returns(t.Node)
+	case *For:
+		return returns(t.Body)
+	}
+	return false
+}
+
+func checkTypes(dst, src KeyWord) bool {
+	if dst == src {
+		return true
+	}
+	// check for things we can auto-typecast
+	switch dst {
+	case FLOAT:
+		switch src {
+		case INTEGER:
+		case CONST:
+		default:
+			return false
+		}
+		return true
+	case INTEGER:
+		switch src {
+		case FLOAT:
+		case CONST:
+		default:
+			return false
+		}
+		return true
+	case STRING:
+		switch src {
+		case LLKEY:
+		default:
+			return false
+		}
+		return true
+	case LLKEY:
+		return src == STRING
+	}
+	return false
+}
+
+// allowedOps maps operations to result values or 0
+// if the operation is not allowed.
+// Unary operations have 0 as the third int.
+var allowedOps = map[[3]KeyWord]KeyWord{
+	[3]KeyWord{'!', INTEGER, 0}:                    INTEGER,
+	[3]KeyWord{'#', INTEGER, 0}:                    INTEGER,
+	[3]KeyWord{'%', INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{'&', INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{'*', FLOAT, FLOAT}:                  FLOAT,
+	[3]KeyWord{'*', FLOAT, INTEGER}:                FLOAT,
+	[3]KeyWord{'*', FLOAT, QUATERNION}:             QUATERNION,
+	[3]KeyWord{'*', FLOAT, VECTOR}:                 VECTOR,
+	[3]KeyWord{'*', INTEGER, FLOAT}:                FLOAT,
+	[3]KeyWord{'*', INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{'*', INTEGER, QUATERNION}:           QUATERNION,
+	[3]KeyWord{'*', INTEGER, VECTOR}:               VECTOR,
+	[3]KeyWord{'*', QUATERNION, FLOAT}:             QUATERNION,
+	[3]KeyWord{'*', QUATERNION, INTEGER}:           QUATERNION,
+	[3]KeyWord{'*', QUATERNION, QUATERNION}:        QUATERNION,
+	[3]KeyWord{'*', VECTOR, FLOAT}:                 VECTOR,
+	[3]KeyWord{'*', VECTOR, INTEGER}:               VECTOR,
+	[3]KeyWord{'*', VECTOR, QUATERNION}:            VECTOR,
+	[3]KeyWord{'*', VECTOR, VECTOR}:                VECTOR,
+	[3]KeyWord{'+', FLOAT, 0}:                      FLOAT,
+	[3]KeyWord{'+', FLOAT, FLOAT}:                  FLOAT,
+	[3]KeyWord{'+', FLOAT, INTEGER}:                FLOAT,
+	[3]KeyWord{'+', INTEGER, 0}:                    INTEGER,
+	[3]KeyWord{'+', INTEGER, FLOAT}:                FLOAT,
+	[3]KeyWord{'+', INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{'+', INTEGER, LIST}:                 LIST,
+	[3]KeyWord{'+', LIST, FLOAT}:                   LIST,
+	[3]KeyWord{'+', LIST, INTEGER}:                 LIST,
+	[3]KeyWord{'+', LIST, LIST}:                    LIST,
+	[3]KeyWord{'+', LIST, LLKEY}:                   LIST,
+	[3]KeyWord{'+', LIST, QUATERNION}:              LIST,
+	[3]KeyWord{'+', LIST, STRING}:                  LIST,
+	[3]KeyWord{'+', LIST, VECTOR}:                  LIST,
+	[3]KeyWord{'+', LLKEY, LIST}:                   LIST,
+	[3]KeyWord{'+', LLKEY, STRING}:                 STRING,
+	[3]KeyWord{'+', MAP, MAP}:                      MAP,
+	[3]KeyWord{'+', QUATERNION, LIST}:              LIST,
+	[3]KeyWord{'+', QUATERNION, QUATERNION}:        QUATERNION,
+	[3]KeyWord{'+', STRING, LIST}:                  LIST,
+	[3]KeyWord{'+', STRING, LLKEY}:                 STRING,
+	[3]KeyWord{'+', STRING, STRING}:                STRING,
+	[3]KeyWord{'+', VECTOR, LIST}:                  LIST,
+	[3]KeyWord{'+', VECTOR, VECTOR}:                VECTOR,
+	[3]KeyWord{'-', FLOAT, 0}:                      FLOAT,
+	[3]KeyWord{'-', FLOAT, FLOAT}:                  FLOAT,
+	[3]KeyWord{'-', FLOAT, INTEGER}:                FLOAT,
+	[3]KeyWord{'-', INTEGER, 0}:                    INTEGER,
+	[3]KeyWord{'-', INTEGER, FLOAT}:                FLOAT,
+	[3]KeyWord{'-', INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{'-', MAP, STRING}:                   MAP,
+	[3]KeyWord{'-', QUATERNION, QUATERNION}:        QUATERNION,
+	[3]KeyWord{'-', VECTOR, VECTOR}:                VECTOR,
+	[3]KeyWord{'.', QUATERNION, FLOAT}:             FLOAT,
+	[3]KeyWord{'.', VECTOR, FLOAT}:                 FLOAT,
+	[3]KeyWord{'/', FLOAT, FLOAT}:                  FLOAT,
+	[3]KeyWord{'/', FLOAT, INTEGER}:                FLOAT,
+	[3]KeyWord{'/', INTEGER, FLOAT}:                FLOAT,
+	[3]KeyWord{'/', INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{'/', QUATERNION, FLOAT}:             QUATERNION,
+	[3]KeyWord{'/', QUATERNION, INTEGER}:           QUATERNION,
+	[3]KeyWord{'/', QUATERNION, QUATERNION}:        QUATERNION,
+	[3]KeyWord{'/', VECTOR, FLOAT}:                 VECTOR,
+	[3]KeyWord{'/', VECTOR, INTEGER}:               VECTOR,
+	[3]KeyWord{'/', VECTOR, QUATERNION}:            VECTOR,
+	[3]KeyWord{'<', FLOAT, FLOAT}:                  INTEGER,
+	[3]KeyWord{'<', FLOAT, INTEGER}:                INTEGER,
+	[3]KeyWord{'<', INTEGER, FLOAT}:                INTEGER,
+	[3]KeyWord{'<', INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{'=', FLOAT, FLOAT}:                  FLOAT,
+	[3]KeyWord{'=', FLOAT, INTEGER}:                FLOAT,
+	[3]KeyWord{'=', INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{'=', LIST, LIST}:                    LIST,
+	[3]KeyWord{'=', LIST, MAP}:                     LIST,
+	[3]KeyWord{'=', LLKEY, LLKEY}:                  LLKEY,
+	[3]KeyWord{'=', LLKEY, STRING}:                 LLKEY,
+	[3]KeyWord{'=', MAP, MAP}:                      MAP,
+	[3]KeyWord{'=', QUATERNION, QUATERNION}:        QUATERNION,
+	[3]KeyWord{'=', STRING, LLKEY}:                 STRING,
+	[3]KeyWord{'=', STRING, STRING}:                STRING,
+	[3]KeyWord{'=', VECTOR, VECTOR}:                VECTOR,
+	[3]KeyWord{'>', FLOAT, FLOAT}:                  INTEGER,
+	[3]KeyWord{'>', FLOAT, INTEGER}:                INTEGER,
+	[3]KeyWord{'>', INTEGER, FLOAT}:                INTEGER,
+	[3]KeyWord{'>', INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{'^', INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{'|', INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{'~', INTEGER, 0}:                    INTEGER,
+	[3]KeyWord{ADD_ASSIGN, FLOAT, FLOAT}:           FLOAT,
+	[3]KeyWord{ADD_ASSIGN, FLOAT, INTEGER}:         FLOAT,
+	[3]KeyWord{ADD_ASSIGN, INTEGER, FLOAT}:         FLOAT,
+	[3]KeyWord{ADD_ASSIGN, INTEGER, INTEGER}:       INTEGER,
+	[3]KeyWord{ADD_ASSIGN, LIST, FLOAT}:            LIST,
+	[3]KeyWord{ADD_ASSIGN, LIST, INTEGER}:          LIST,
+	[3]KeyWord{ADD_ASSIGN, LIST, LIST}:             LIST,
+	[3]KeyWord{ADD_ASSIGN, LIST, LLKEY}:            LIST,
+	[3]KeyWord{ADD_ASSIGN, LIST, QUATERNION}:       LIST,
+	[3]KeyWord{ADD_ASSIGN, LIST, STRING}:           LIST,
+	[3]KeyWord{ADD_ASSIGN, LIST, VECTOR}:           LIST,
+	[3]KeyWord{ADD_ASSIGN, MAP, MAP}:               MAP,
+	[3]KeyWord{ADD_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
+	[3]KeyWord{ADD_ASSIGN, STRING, STRING}:         STRING,
+	[3]KeyWord{ADD_ASSIGN, VECTOR, VECTOR}:         VECTOR,
+	[3]KeyWord{BOOLEAN_AND, INTEGER, INTEGER}:      INTEGER,
+	[3]KeyWord{BOOLEAN_OR, INTEGER, INTEGER}:       INTEGER,
+	[3]KeyWord{DEC_OP, INTEGER, 0}:                 INTEGER,
+	[3]KeyWord{DIV_ASSIGN, FLOAT, FLOAT}:           FLOAT,
+	[3]KeyWord{DIV_ASSIGN, FLOAT, INTEGER}:         FLOAT,
+	[3]KeyWord{DIV_ASSIGN, INTEGER, FLOAT}:         FLOAT,
+	[3]KeyWord{DIV_ASSIGN, INTEGER, INTEGER}:       INTEGER,
+	[3]KeyWord{DIV_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
+	[3]KeyWord{DIV_ASSIGN, VECTOR, QUATERNION}:     QUATERNION,
+	[3]KeyWord{EQ, FLOAT, FLOAT}:                   INTEGER,
+	[3]KeyWord{EQ, FLOAT, INTEGER}:                 INTEGER,
+	[3]KeyWord{EQ, INTEGER, FLOAT}:                 INTEGER,
+	[3]KeyWord{EQ, INTEGER, INTEGER}:               INTEGER,
+	[3]KeyWord{EQ, LIST, LIST}:                     INTEGER,
+	[3]KeyWord{EQ, LLKEY, LLKEY}:                   INTEGER,
+	[3]KeyWord{EQ, LLKEY, STRING}:                  INTEGER,
+	[3]KeyWord{EQ, MAP, MAP}:                       INTEGER,
+	[3]KeyWord{EQ, QUATERNION, QUATERNION}:         INTEGER,
+	[3]KeyWord{EQ, STRING, LLKEY}:                  INTEGER,
+	[3]KeyWord{EQ, STRING, STRING}:                 INTEGER,
+	[3]KeyWord{EQ, VECTOR, VECTOR}:                 INTEGER,
+	[3]KeyWord{GEQ, FLOAT, FLOAT}:                  INTEGER,
+	[3]KeyWord{GEQ, FLOAT, INTEGER}:                INTEGER,
+	[3]KeyWord{GEQ, INTEGER, FLOAT}:                INTEGER,
+	[3]KeyWord{GEQ, INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{INC_OP, INTEGER, 0}:                 INTEGER,
+	[3]KeyWord{LEQ, FLOAT, FLOAT}:                  INTEGER,
+	[3]KeyWord{LEQ, FLOAT, INTEGER}:                INTEGER,
+	[3]KeyWord{LEQ, INTEGER, FLOAT}:                INTEGER,
+	[3]KeyWord{LEQ, INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{LSHIFT_ASSIGN, INTEGER, INTEGER}:    INTEGER,
+	[3]KeyWord{MOD_ASSIGN, INTEGER, INTEGER}:       INTEGER,
+	[3]KeyWord{MUL_ASSIGN, FLOAT, FLOAT}:           FLOAT,
+	[3]KeyWord{MUL_ASSIGN, FLOAT, INTEGER}:         FLOAT,
+	[3]KeyWord{MUL_ASSIGN, INTEGER, INTEGER}:       INTEGER,
+	[3]KeyWord{MUL_ASSIGN, QUATERNION, FLOAT}:      QUATERNION,
+	[3]KeyWord{MUL_ASSIGN, QUATERNION, INTEGER}:    QUATERNION,
+	[3]KeyWord{MUL_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
+	[3]KeyWord{MUL_ASSIGN, VECTOR, FLOAT}:          VECTOR,
+	[3]KeyWord{MUL_ASSIGN, VECTOR, INTEGER}:        VECTOR,
+	[3]KeyWord{MUL_ASSIGN, VECTOR, QUATERNION}:     VECTOR,
+	[3]KeyWord{NEQ, FLOAT, FLOAT}:                  INTEGER,
+	[3]KeyWord{NEQ, FLOAT, INTEGER}:                INTEGER,
+	[3]KeyWord{NEQ, INTEGER, FLOAT}:                INTEGER,
+	[3]KeyWord{NEQ, INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{NEQ, LIST, LIST}:                    INTEGER,
+	[3]KeyWord{NEQ, LLKEY, LLKEY}:                  INTEGER,
+	[3]KeyWord{NEQ, LLKEY, STRING}:                 INTEGER,
+	[3]KeyWord{NEQ, QUATERNION, QUATERNION}:        INTEGER,
+	[3]KeyWord{NEQ, STRING, LLKEY}:                 INTEGER,
+	[3]KeyWord{NEQ, STRING, STRING}:                INTEGER,
+	[3]KeyWord{NEQ, VECTOR, VECTOR}:                INTEGER,
+	[3]KeyWord{RSHIFT_ASSIGN, INTEGER, INTEGER}:    INTEGER,
+	[3]KeyWord{SHIFT_LEFT, INTEGER, INTEGER}:       INTEGER,
+	[3]KeyWord{SHIFT_RIGHT, INTEGER, INTEGER}:      INTEGER,
+	[3]KeyWord{SUB_ASSIGN, FLOAT, FLOAT}:           FLOAT,
+	[3]KeyWord{SUB_ASSIGN, FLOAT, INTEGER}:         FLOAT,
+	[3]KeyWord{SUB_ASSIGN, INTEGER, FLOAT}:         FLOAT,
+	[3]KeyWord{SUB_ASSIGN, INTEGER, INTEGER}:       INTEGER,
+	[3]KeyWord{SUB_ASSIGN, MAP, STRING}:            MAP,
+	[3]KeyWord{SUB_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
+	[3]KeyWord{SUB_ASSIGN, VECTOR, VECTOR}:         VECTOR,
+}
+
+// CheckUndefined checks for undefined variables and functions as well as type
+// mismatches.
+func (s *Script) CheckUndefined() {
+	defer s.bailOnFailure()
+	reparent(s)
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		if n.YYp().lex == nil {
+			s.yy.Errorf("%d: %T s has no lexor", n.YYp().line, n)
+			return false
+		}
+		switch t := n.(type) {
+		case *Call:
+			src := t.yy.Lookup(t.Name)
+			if src == nil {
+				t.yy.Errorf("%s: undefined", t.Name)
+				return true
+			}
+			f, ok := src.Node.(*Function)
+			if !ok {
+				t.yy.Errorf("call of non-function %s", t.Name)
+				return true
+			}
+			if len(t.Parameters) != len(f.Parameters) {
+				t.yy.Errorf("%s takes %d parameters, passed %d", t.Name, len(f.Parameters), len(t.Parameters))
+				return true
+			}
+			if t.Name == "_ListIndex" && len(t.Parameters) == 2 {
+				// integer ListIndex(list array, any pattern);
+				t.Name = "llListFindList"
+				pattern := t.Parameters[1]
+				if _, ok := pattern.(*List); !ok {
+					list := &List{
+						parent: t.Parent(),
+						yy:     t.YY(),
+						Exprs:  []Expression{pattern},
+					}
+					pattern.SetParent(list)
+					t.Parameters[1] = list
+					s.changed = true
+				}
+				// Now relook us up as llListFindList.
+				src = t.yy.Lookup(t.Name)
+				if src == nil {
+					t.yy.Errorf("%s: undefined", t.Name)
+					return true
+				}
+				f, ok = src.Node.(*Function)
+				if !ok {
+					t.yy.Errorf("call of non-function %s", t.Name)
+					return true
+				}
+			}
+			for i, g := range t.Parameters {
+				w := f.Parameters[i]
+				switch {
+				case g == nil:
+					t.yy.Errorf("%s parameter %d is nil", t.Name, i)
+				case w == nil:
+					t.yy.Errorf("%s function parameter %d is nil", f.Name, i)
+				case w.Type == VOID:
+					// A void can take on any value
+				case !checkTypes(w.Type, g.GetType()):
+					t.yy.Errorf("%s parameter `%v %s' passed %v %v", t.Name, w.Type, w.Name, g.GetType(), g)
+				}
+			}
+		case *Binop:
+			if t.Left == nil || t.Right == nil {
+				return true
+			}
+			lt, rt := t.Left.GetType(), t.Right.GetType()
+			if allowedOps[[3]KeyWord{t.Op, lt, rt}] == 0 {
+				if t.Op == '+' {
+					switch KeyWord(STRING) {
+					case lt:
+						tc := &Typecast{
+							parent: t,
+							yy:     t.Right.YY(),
+							Type:   STRING,
+							Value:  t.Right,
+						}
+						t.Right.SetParent(tc)
+						t.Right = tc
+						s.changed = true
+						return true
+					case rt:
+						tc := &Typecast{
+							parent: t,
+							yy:     t.Left.YY(),
+							Type:   STRING,
+							Value:  t.Left,
+						}
+						t.Left.SetParent(tc)
+						t.Left = tc
+						s.changed = true
+						return true
+					}
+				}
+				t.yy.Errorf("%v %v %v: invalid type combination\n%v", lt, t.Op, rt, t.Parent())
+			}
+		}
+		return true
+	})
+
+}
+
+func isLValue(n Node) bool {
+	if v, ok := n.(*VariableDecl); ok {
+		return v.Value != nil
+	}
+	p := n.Parent()
+	for p != nil {
+		switch t := p.(type) {
+		case *Binop:
+			if assignment[t.Op] && t.Left == n {
+				return true
+			}
+		}
+		p = p.Parent()
+	}
+	return false
+}
+
+func notGlobal(n Node) bool {
+	for n != nil {
+		switch n.(type) {
+		case *Function:
+			return true
+		case *Event:
+			return true
+		}
+		n = n.Parent()
+	}
+	return false
+}
+
