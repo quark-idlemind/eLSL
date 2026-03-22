@@ -1805,6 +1805,16 @@ func (s *Script) Optimize1() {
 			if !hasSideEffect(t.Else) && !hasSideEffect(t.Body) {
 				Replace(t, &AStatement{yy: t.yy, Node: t.Expr})
 			}
+		case *While:
+			if isFalse(t.Expr) {
+				if hasSideEffect(t.Expr) {
+					Replace(t, &AStatement{yy: t.yy, Node: t.Expr})
+				} else {
+					Replace(t, &EmptyStatement{yy: t.yy})
+				}
+				changed = true
+				reparent(t.Parent())
+			}
 		case *Typecast:
 			if e := constTypecast(t); e != nil {
 				if t.Type != FLOAT || e.GetType() != INTEGER {
