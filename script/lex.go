@@ -24,6 +24,7 @@ var aliases = map[string]string{}
 var enhancedIdentifiers = []string{
 	"$alias",
 	"$break",
+	"$continue",
 	"$case",
 	"$const",
 	"$enum",
@@ -38,6 +39,7 @@ var enhancedIdentifiers = []string{
 var identifiers = map[string]int{
 	"$alias":        ALIAS,
 	"$break":        BREAK,
+	"$continue":     CONTINUE,
 	"$cap":          CAP,
 	"$case":         CASE,
 	"$char":         CHAR,

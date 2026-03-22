@@ -214,6 +214,7 @@ func (p *primNames) emit(w io.Writer) {
 %token                  CASE
 %token                  DEFAULT
 %token                  BREAK
+%token                  CONTINUE
 %token                  ENUM
 %token                  VOID
 %token                  EVENT_DECL
@@ -1122,6 +1123,13 @@ statement
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &Break{
+			yy: yyDollar[1],
+		}
+	}
+	| CONTINUE ';'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Continue{
 			yy: yyDollar[1],
 		}
 	}

@@ -66,8 +66,9 @@ func (s *Script) Optimize() {
 	s.ExpandSwitchAndSlice() // Expand all switch and slicestatements
 	s.CheckSources()         // Make sure relevant Source fields are filled
 	s.CheckSwitchesAndSlices()
-	s.FixBreaks() // Create lables for breaks (which are the same as jumps)
-	s.Inline()    // inline any needed function
+	s.FixBreaks()    // Create lables for breaks (which are the same as jumps)
+	s.FixContinues() // Create labels for continues
+	s.Inline()       // inline any needed function
 
 	s.FixNot()    // change if(!str) into if (str == "")
 	s.FixBool()   // change if(!str) into if (str == "")

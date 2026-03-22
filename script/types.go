@@ -301,6 +301,21 @@ func (b *Break) String() string {
 	return fmt.Sprintf("jump %s;"+Newline, b.Label)
 }
 
+type Continue struct {
+	parent Node
+	yy     yySymType
+	Label  string
+}
+
+func (*Continue) amStatement() {}
+func (c *Continue) String() string {
+	// This should not be called as we should have changed all continues into jumps already.
+	if c.Label == "" {
+		return fmt.Sprintf("jump NO_LABEL;" + Newline)
+	}
+	return fmt.Sprintf("jump %s;"+Newline, c.Label)
+}
+
 type Call struct {
 	parent     Node
 	yy         yySymType
@@ -506,11 +521,12 @@ func (*Consts) amStatement()   {}
 func (*Consts) String() string { return "" }
 
 type Do struct {
-	parent Node
-	yy     yySymType
-	Expr   Expression
-	Body   Node
-	Label  string
+	parent        Node
+	yy            yySymType
+	Expr          Expression
+	Body          Node
+	Label         string
+	ContinueLabel string
 }
 
 func (*Do) amStatement() {}
@@ -812,13 +828,14 @@ func (f *FloatConstant) String() string {
 }
 
 type For struct {
-	parent Node
-	yy     yySymType
-	Expr1  Expression
-	Expr2  Expression
-	Expr3  Expression
-	Body   Node
-	Label  string
+	parent        Node
+	yy            yySymType
+	Expr1         Expression
+	Expr2         Expression
+	Expr3         Expression
+	Body          Node
+	Label         string
+	ContinueLabel string
 }
 
 func (*For) amStatement() {}
@@ -2336,11 +2353,12 @@ func (v *Vector) variableStatus(uid UniqueID) VStatus {
 }
 
 type While struct {
-	parent Node
-	yy     yySymType
-	Expr   Expression
-	Body   Node
-	Label  string
+	parent        Node
+	yy            yySymType
+	Expr          Expression
+	Body          Node
+	Label         string
+	ContinueLabel string
 }
 
 func (*While) amStatement() {}
