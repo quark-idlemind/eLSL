@@ -26,7 +26,6 @@ func (s *Script) ExpandConst() {
 	})
 }
 
-
 func (s *Script) OptimizeConstSlice() {
 	defer s.bailOnFailure()
 	if s.States == nil && s.Globals == nil {

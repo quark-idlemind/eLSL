@@ -122,9 +122,9 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 		target := t.yy.Lookup(t.Name)
 		if target == nil {
 			// Labels created by FixBreaks/FixContinues are inserted
-		// after CheckSources and are not registered in scope.
-		// Their targets are always reachable via normal loop
-		// execution, so not following these jumps is correct.
+			// after CheckSources and are not registered in scope.
+			// Their targets are always reachable via normal loop
+			// execution, so not following these jumps is correct.
 			break
 		}
 		b, ok := target.Node.Parent().(*Block)

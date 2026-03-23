@@ -41,7 +41,7 @@ func yyfmt(data []byte) []byte {
 		x := bytes.Index(data, []byte("\n%}\n"))
 		if x > 0 {
 			b.Write(gofmt(data[3:x]))
-			b.Write(data[x+1:x+4])
+			b.Write(data[x+1 : x+4])
 			data = data[x+4:]
 		}
 	}

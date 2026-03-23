@@ -6,7 +6,6 @@
 //	Encryption: IV + Encrypted data.  IV always starts //@@
 //	Compression: zlib commpression
 //	PlainText
-//
 package code
 
 import (
@@ -28,9 +27,9 @@ var key = []byte{
 }
 
 // iv is our fixed IV so we get reproducable results and can do comparisons.
-var iv = []byte {
-'/', '/', '@', '@', 0x5a, 0x3e, 0x7a, 0xa0,
-0x3a, 0x92, 0x3c, 0x4d, 0x3b, 0xde, 0xad, 0xe6, 
+var iv = []byte{
+	'/', '/', '@', '@', 0x5a, 0x3e, 0x7a, 0xa0,
+	0x3a, 0x92, 0x3c, 0x4d, 0x3b, 0xde, 0xad, 0xe6,
 }
 
 const (
