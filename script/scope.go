@@ -7,15 +7,17 @@ import (
 )
 
 type Source struct {
-	Uid         UniqueID // Unique ID identifying this item
-	Type        KeyWord  // What type of thing this is
-	Name        string   // Name of the variable, const, function
-	Scope       *Scope
-	IsParameter bool // true if this is a parameter
-	Node        Expression
-	Read        int
-	Write       int
-	Refs        []Ref
+	Uid          UniqueID // Unique ID identifying this item
+	Type         KeyWord  // What type of thing this is
+	Name         string   // Name of the variable, const, function
+	Scope        *Scope
+	IsParameter  bool // true if this is a parameter
+	Node         Expression
+	Read         int
+	Write        int
+	Refs         []Ref
+	NoSideEffect bool // $noSideEffect: calls to this function have no side effects
+	Referenced   bool // $reference: keep this function even if unreached
 }
 
 type Ref struct {

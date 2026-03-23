@@ -221,6 +221,8 @@ func (p *primNames) emit(w io.Writer) {
 
 %token			PRINT
 %token			GETPRIMS
+%token			NOSIDEEFFECT
+%token			REFERENCE
 
 %token			PERIOD
 
@@ -449,6 +451,26 @@ global
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &AStatement{yy: yyDollar[1], Node: $1}
+	}
+	| NOSIDEEFFECT '(' identifier ')' ';'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		if src := yyDollar[3].Lookup($3); src != nil {
+			src.NoSideEffect = true
+		} else {
+			yyDollar[3].Errorf("$noSideEffect: unknown identifier %s", $3)
+		}
+		$$ = nil
+	}
+	| REFERENCE '(' identifier ')' ';'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		if src := yyDollar[3].Lookup($3); src != nil {
+			src.Referenced = true
+		} else {
+			yyDollar[3].Errorf("$reference: unknown identifier %s", $3)
+		}
+		$$ = nil
 	}
 	| MAGIC
 	{

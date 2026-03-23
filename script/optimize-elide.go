@@ -57,6 +57,9 @@ func (s *Script) WalkStates(fn func(Node)) {
 			if f, ok := global.(*Function); ok {
 				if f.yy.reached || f.Name == "_getPrimNames" {
 					nodes = append(nodes, f)
+				} else if f.Source != nil && f.Source.Referenced {
+					nodes = append(nodes, f)
+					delete(w.funcs, f.Name) // preserve body as-is
 				} else {
 					delete(w.funcs, f.Name)
 				}
