@@ -6,6 +6,46 @@ import (
 	"testing"
 )
 
+func TestDecodeTest(t *testing.T) {
+	// Non-test files should return nil, nil without any error output.
+	nonTests := []string{
+		"default {\n\tstate_entry() { }\n}\n",
+		"foo() { }\n",
+		"// just a comment\n",
+		"$noSideEffect(llAbs);\n",
+		"\n\nfoo() { }\n",
+	}
+	for _, s := range nonTests {
+		tests, err := DecodeTest([]byte(s))
+		if err != nil {
+			t.Errorf("non-test file returned error: %v\ninput: %q", err, s)
+		}
+		if len(tests) != 0 {
+			t.Errorf("non-test file returned %d tests, want 0\ninput: %q", len(tests), s)
+		}
+	}
+
+	// Test files should be recognised and parsed.
+	testFiles := []struct {
+		input    string
+		nTests   int
+	}{
+		{"NAME:\n\tmy-test\nINPUT:\n\tfoo\nOUTPUT:\n\tbar\n", 1},
+		{"INPUT:\n\tfoo\nOUTPUT:\n\tbar\n", 1},
+		{"INPUT: foo()\nOUTPUT:\n\tbar\n", 1},
+		{"\n\nNAME:\n\tmy-test\nINPUT:\n\tfoo\n", 1},
+	}
+	for _, tt := range testFiles {
+		tests, err := DecodeTest([]byte(tt.input))
+		if err != nil {
+			t.Errorf("test file returned error: %v\ninput: %q", err, tt.input)
+		}
+		if len(tests) != tt.nTests {
+			t.Errorf("test file returned %d tests, want %d\ninput: %q", len(tests), tt.nTests, tt.input)
+		}
+	}
+}
+
 func TestNewIsEnhanced(t *testing.T) {
 	for _, s := range []string{
 		"//@ pre: something",
