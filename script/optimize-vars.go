@@ -145,6 +145,9 @@ func (s *Script) elide(n Node, what string) {
 		Node:    n,
 		Message: msg,
 	})
+	if e, ok := n.(Elider); ok {
+		e.Elide(true)
+	}
 }
 
 func (s *Script) CheckVars() {
@@ -266,9 +269,8 @@ func (s *Script) CheckVars() {
 					if g != n {
 						continue
 					}
-					if e, ok := g.(Elider); ok {
+					if _, ok := g.(Elider); ok {
 						s.elide(g, "")
-						e.Elide(true)
 					} else {
 						t.YYp().Errorf("Eliding type %T", g)
 					}
