@@ -129,6 +129,7 @@ func (tt *Test) Run(name string, t *testing.T) bool {
 		return true
 	}
 	ResetLabels()
+	ResetVars()
 	r := Parse(name, []byte(tt.Input), nil, nil)
 	for _, err := range r.Errors {
 		t.Logf("Error: %v", err)

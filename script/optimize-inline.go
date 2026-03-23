@@ -9,6 +9,10 @@ func nextVar() string {
 	return fmt.Sprintf("_v_%d", varIndex)
 }
 
+func ResetVars() {
+	varIndex = 0
+}
+
 func (s *Script) OptimizeCalls() {
 	defer s.bailOnFailure()
 	if s.States == nil && s.Globals == nil {

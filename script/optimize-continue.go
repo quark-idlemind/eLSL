@@ -72,15 +72,16 @@ func insertContinueLabel(loop Node, bodyPtr *Node, label string) {
 		as.Node = block
 		return
 	}
-	lbl := &Label{Name: label}
+	yy := (*bodyPtr).YY()
+	lbl := &Label{Name: label, yy: yy}
 	switch b := (*bodyPtr).(type) {
 	case *Block:
 		lbl.parent = b
-		lbl.yy = b.yy
 		b.Statements = append(b.Statements, lbl)
 	default:
 		block := &Block{
 			parent:     loop,
+			yy:         yy,
 			Statements: []Statement{(*bodyPtr).(Statement), lbl},
 		}
 		lbl.parent = block
