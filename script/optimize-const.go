@@ -198,6 +198,24 @@ func getConstInt(e Expression) (int, bool) {
 	return int(c.Val), true
 }
 
+// isBoolContext reports whether n is used directly as a boolean condition
+// (i.e., it is the test expression of an if/while/do-while or the middle
+// expression of a for statement).
+func isBoolContext(n Node) bool {
+	p := n.Parent()
+	switch t := p.(type) {
+	case *If:
+		return Expression(t.Expr) == n.(Expression)
+	case *While:
+		return Expression(t.Expr) == n.(Expression)
+	case *Do:
+		return Expression(t.Expr) == n.(Expression)
+	case *For:
+		return Expression(t.Expr2) == n.(Expression)
+	}
+	return false
+}
+
 func (s *Script) Optimize1() {
 	defer s.bailOnFailure()
 	if s.States == nil && s.Globals == nil {
@@ -595,6 +613,21 @@ func (s *Script) Optimize1() {
 				if rok && lok && lr.Name == ll.Name {
 					Replace(t, &IntConstant{parent: lr.parent, yy: lr.yy, Val: 1})
 					s.changed = true
+					return true
+				}
+				if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
+					// llStringLength(s) == 0  →  s == ""
+					if c, ok := t.Left.(*Call); ok && c.Name == "llStringLength" && len(c.Parameters) == 1 {
+						Replace(t, &Binop{yy: t.yy, Op: EQ, Left: c.Parameters[0], Right: &StringConstant{yy: t.yy, Val: ""}})
+						changed = true
+						return true
+					}
+					// n == 0  →  !n  (integer operand)
+					if t.Left.GetType() == INTEGER {
+						Replace(t, &Prefix{yy: t.yy, Op: '!', Right: t.Left})
+						changed = true
+						return true
+					}
 				}
 				return true
 			case NEQ:
@@ -603,8 +636,32 @@ func (s *Script) Optimize1() {
 				if rok && lok && lr.Name == ll.Name {
 					Replace(t, &IntConstant{parent: lr.parent, yy: lr.yy, Val: 0})
 					s.changed = true
+					return true
+				}
+				if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
+					// llStringLength(s) != 0  →  s != ""
+					if c, ok := t.Left.(*Call); ok && c.Name == "llStringLength" && len(c.Parameters) == 1 {
+						Replace(t, &Binop{yy: t.yy, Op: NEQ, Left: c.Parameters[0], Right: &StringConstant{yy: t.yy, Val: ""}})
+						changed = true
+						return true
+					}
+					// n != 0  →  n  (only safe in boolean context)
+					if t.Left.GetType() == INTEGER && isBoolContext(t) {
+						Replace(t, t.Left)
+						changed = true
+						return true
+					}
 				}
 				return true
+			case '>':
+				// llStringLength(s) > 0  →  s != ""
+				if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
+					if c, ok := t.Left.(*Call); ok && c.Name == "llStringLength" && len(c.Parameters) == 1 {
+						Replace(t, &Binop{yy: t.yy, Op: NEQ, Left: c.Parameters[0], Right: &StringConstant{yy: t.yy, Val: ""}})
+						changed = true
+						return true
+					}
+				}
 			case '*':
 				if right, ok := t.Right.(NumericConstant); ok {
 					switch v := right.(type) {

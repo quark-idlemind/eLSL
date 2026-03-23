@@ -85,7 +85,7 @@ OUTPUT:
 	default {
 		timer() { state default; }
 		state_entry() {
-			if (__init_called == 0) {
+			if (!__init_called) {
 				__init_called = 1;
 				llOwnerSay("a");
 			}

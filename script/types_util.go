@@ -435,11 +435,10 @@ func constTypecast(t *Typecast) Expression {
 		case STRING:
 			return &StringConstant{
 				yy:  t.yy,
-				Val: e.String(),
+				Val: fmt.Sprintf("%.6f", float32(e.Val)),
 			}
 		case INTEGER:
-			// float(1) is cheaper than 1.0
-			return e
+			return &IntConstant{yy: t.yy, Val: int32(e.Val)}
 		case FLOAT:
 			return e
 		}
@@ -453,7 +452,7 @@ func constTypecast(t *Typecast) Expression {
 				Val: fmt.Sprintf("%v", e.Val),
 			}
 		case FLOAT:
-			return e
+			return &FloatConstant{yy: t.yy, Val: float64(e.Val)}
 		case INTEGER:
 			return e
 		}

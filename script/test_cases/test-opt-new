@@ -1,0 +1,168 @@
+NAME:	llStringLength == 0 becomes == ""
+INPUT:
+	foo(string s) {
+		if (llStringLength(s) == 0) llOwnerSay("empty");
+	}
+	default { state_entry() { foo("x"); } }
+OUTPUT:
+	foo(string s) {
+		if (s == "")
+			llOwnerSay("empty");
+	}
+	default {
+		state_entry() {
+			foo("x");
+		}
+	}
+
+NAME:	llStringLength != 0 becomes != ""
+INPUT:
+	foo(string s) {
+		if (llStringLength(s) != 0) llOwnerSay("non-empty");
+	}
+	default { state_entry() { foo("x"); } }
+OUTPUT:
+	foo(string s) {
+		if (s != "")
+			llOwnerSay("non-empty");
+	}
+	default {
+		state_entry() {
+			foo("x");
+		}
+	}
+
+NAME:	llStringLength > 0 becomes != ""
+INPUT:
+	foo(string s) {
+		if (llStringLength(s) > 0) llOwnerSay("non-empty");
+	}
+	default { state_entry() { foo("x"); } }
+OUTPUT:
+	foo(string s) {
+		if (s != "")
+			llOwnerSay("non-empty");
+	}
+	default {
+		state_entry() {
+			foo("x");
+		}
+	}
+
+NAME:	integer == 0 becomes !
+INPUT:
+	foo(integer n) {
+		if (n == 0) llOwnerSay("zero");
+	}
+	default { state_entry() { foo(0); } }
+OUTPUT:
+	foo(integer n) {
+		if (!n)
+			llOwnerSay("zero");
+	}
+	default {
+		state_entry() {
+			foo(0);
+		}
+	}
+
+NAME:	integer != 0 simplifies in boolean context
+INPUT:
+	foo(integer n) {
+		if (n != 0) llOwnerSay("nonzero");
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+	foo(integer n) {
+		if (n)
+			llOwnerSay("nonzero");
+	}
+	default {
+		state_entry() {
+			foo(1);
+		}
+	}
+
+NAME:	string constant concatenation folded
+INPUT:
+	foo() {
+		llOwnerSay("hello" + " world");
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("hello world");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	float constant cast to integer
+INPUT:
+	foo() {
+		integer n = (integer)3.7;
+		llOwnerSay((string)n);
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer n = 3;
+		llOwnerSay((string)n);
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	integer constant cast to float
+INPUT:
+	foo() {
+		float f = (float)42;
+		llOwnerSay((string)f);
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		float f = 42;
+		llOwnerSay((string)f);
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	integer constant cast to string
+INPUT:
+	foo() {
+		llOwnerSay((string)42);
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("42");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	float constant cast to string
+INPUT:
+	foo() {
+		llOwnerSay((string)3.5);
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("3.500000");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
