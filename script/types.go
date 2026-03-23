@@ -1674,12 +1674,7 @@ Loop:
 		}
 		if s.Value == nil {
 			if s.RType == LIST {
-				//BUG: this comes from a statement like:
-				//
-				//	string s;
-				//	map m;
-				//	s += m["key"]
-				s.Start.YYp().Errorf("map reference resolved to a list")
+				s.Start.YYp().Errorf("map reference resolved to a list (internal error)")
 				return nil
 			}
 			name := "__mapFind_" + s.RType.String()

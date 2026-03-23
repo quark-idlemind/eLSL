@@ -118,6 +118,11 @@ func (s *Script) ResolveMaps() {
 				}
 				reparent(t)
 			case '+', ADD_ASSIGN:
+				if lt != MAP {
+					// Left side is not a map (e.g. string += m["key"]).
+					// The map subscript will be expanded by ExpandSwitchAndSlice.
+					return true
+				}
 				if rt != MAP && rt != LIST {
 					t.yy.Errorf("RHS is not a map %v", t)
 					return true
