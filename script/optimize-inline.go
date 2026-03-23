@@ -444,7 +444,7 @@ func (s *Script) Inline() {
 		params := map[*Variable]Expression{}
 		for i, p := range f.Parameters {
 			cp := c.Parameters[i]
-			if !checkTypes(p.GetType(), cp.GetType()) {
+			if !checkTypesInline(p.GetType(), cp.GetType()) {
 				c.yy.Errorf("%s parameter %d is %v not %v", c.Name, i, p.GetType(), cp.GetType())
 			}
 			params[p] = cp

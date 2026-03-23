@@ -485,7 +485,6 @@ func checkTypes(dst, src KeyWord) bool {
 		return true
 	case INTEGER:
 		switch src {
-		case FLOAT:
 		case CONST:
 		default:
 			return false
@@ -502,6 +501,16 @@ func checkTypes(dst, src KeyWord) bool {
 		return src == STRING
 	}
 	return false
+}
+
+// checkTypesInline is like checkTypes but also allows float→integer,
+// used for inline function expansion where arguments substitute directly
+// into the body without runtime coercion.
+func checkTypesInline(dst, src KeyWord) bool {
+	if dst == INTEGER && src == FLOAT {
+		return true
+	}
+	return checkTypes(dst, src)
 }
 
 // allowedOps maps operations to result values or 0
@@ -737,6 +746,13 @@ func (s *Script) CheckUndefined() {
 					// A void can take on any value
 				case !checkTypes(w.Type, g.GetType()):
 					t.yy.Errorf("%s parameter `%v %s' passed %v %v", t.Name, w.Type, w.Name, g.GetType(), g)
+				}
+			}
+		case *VariableDecl:
+			if t.Value != nil && t.Type != 0 {
+				vt := t.Value.GetType()
+				if vt != 0 && !checkTypes(t.Type, vt) {
+					t.yy.Errorf("%v initialized with %v: type mismatch", t.Type, vt)
 				}
 			}
 		case *Binop:
