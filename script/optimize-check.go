@@ -147,6 +147,14 @@ func (s *Script) CheckSwitchesAndSlices() {
 	})
 }
 
+// zeroFloat and oneFloat create fresh FloatConstant nodes for use as AST
+// children. The Zero/OneFloat globals must not be used directly as AST
+// children: they are singletons, so sharing them across Quaternion/Vector
+// nodes leaves stale parent pointers after reparent(), causing Replace()
+// to fail when Optimize1 tries to fold them.
+func zeroFloat(yy yySymType) *FloatConstant { return &FloatConstant{yy: yy, Val: 0} }
+func oneFloat(yy yySymType) *FloatConstant  { return &FloatConstant{yy: yy, Val: 1.0} }
+
 func ToBool(n Expression) Expression {
 	yy := n.YY()
 	switch n.GetType() {
@@ -185,9 +193,9 @@ func ToBool(n Expression) Expression {
 				Left: n,
 				Right: &Vector{
 					yy: yy,
-					X:  Zero,
-					Y:  Zero,
-					Z:  Zero,
+					X:  zeroFloat(yy),
+					Y:  zeroFloat(yy),
+					Z:  zeroFloat(yy),
 				},
 			},
 		}
@@ -201,10 +209,10 @@ func ToBool(n Expression) Expression {
 				Left: n,
 				Right: &Quaternion{
 					yy: yy,
-					X:  Zero,
-					Y:  Zero,
-					Z:  Zero,
-					S:  OneFloat,
+					X:  zeroFloat(yy),
+					Y:  zeroFloat(yy),
+					Z:  zeroFloat(yy),
+					S:  oneFloat(yy),
 				},
 			},
 		}
@@ -287,9 +295,9 @@ func (s *Script) FixNot() {
 						Left: t.Right,
 						Right: &Vector{
 							yy: t.yy,
-							X:  Zero,
-							Y:  Zero,
-							Z:  Zero,
+							X:  zeroFloat(t.yy),
+							Y:  zeroFloat(t.yy),
+							Z:  zeroFloat(t.yy),
 						},
 					},
 				}) {
@@ -305,10 +313,10 @@ func (s *Script) FixNot() {
 						Left: t.Right,
 						Right: &Quaternion{
 							yy: t.yy,
-							X:  Zero,
-							Y:  Zero,
-							Z:  Zero,
-							S:  OneFloat,
+							X:  zeroFloat(t.yy),
+							Y:  zeroFloat(t.yy),
+							Z:  zeroFloat(t.yy),
+							S:  oneFloat(t.yy),
 						},
 					},
 				}) {

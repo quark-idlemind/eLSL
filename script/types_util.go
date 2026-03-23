@@ -67,11 +67,8 @@ func Replace(t, n Node) bool {
 	Inherit(t, n)
 	if t.Parent().Replace(t, n) {
 		reparent(t.Parent())
+		return true
 	}
-	return true
-	// This would be an error but the Replace can fail when
-	// working on a vector or quaternion that have multiple
-	// values the same.
 	t.YYp().Errorf("Replace %T, %T (%v) failed\n%v", t, n, t.Parent(), callStack())
 	return false
 }
