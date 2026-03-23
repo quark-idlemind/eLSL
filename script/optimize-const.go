@@ -10,8 +10,11 @@ func (s *Script) ExpandConst() {
 		switch t := n.(type) {
 		case *LValue:
 			if t.Source == nil {
-				// BUG - we were hitting this on rotation r; r.x
-				// t.yy.Errorf("LValue %s has no source", t.Name)
+				// Source can legitimately be nil here for two reasons:
+				// 1. Field accessors (r.x, v.y, etc.) are not scope entries.
+				// 2. Forward references to globals not yet seen in this pass.
+				// BasicChecks runs after ExpandConst and will catch any
+				// genuinely undefined LValues.
 				return true
 			}
 			switch v := t.Source.Node.(type) {
