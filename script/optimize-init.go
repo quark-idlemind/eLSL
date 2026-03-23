@@ -60,7 +60,7 @@ func (s *Script) CheckInit() {
 						},
 					}}, blocks...),
 			},
-	}
+		}
 		reparent(i)
 		blocks = []Statement{i}
 	}

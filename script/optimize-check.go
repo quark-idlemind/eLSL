@@ -808,4 +808,3 @@ func notGlobal(n Node) bool {
 	}
 	return false
 }
-

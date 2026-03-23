@@ -65,8 +65,8 @@ func (s *Script) Optimize() {
 	s.FixContinues() // Create labels for continues
 	s.Inline()       // inline any needed function
 
-	s.FixNot()    // change if(!str) into if (str == "")
-	s.FixBool()   // change if(!str) into if (str == "")
+	s.FixNot()  // change if(!str) into if (str == "")
+	s.FixBool() // change if(!str) into if (str == "")
 	s.CheckReturnTypes()
 
 	// Initial pass at removing unreachable code.

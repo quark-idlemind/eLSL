@@ -16,54 +16,54 @@ func (s *Script) ExpandLen() {
 			}
 			p := t.Parameters[0]
 			switch p.GetType() {
-/*
-			// This is not possible as GetType never returns CONST
-			case CONST:
-				switch c := p.(type) {
-				case *StringConstant:
-					s.changed = true
-					Replace(t, &IntConstant{
-						parent: c.parent,
-						yy:     c.yy,
-						Val:    int32(len(c.Val)),
-					})
-					return true
-				case *LValue:
-					if t.Source == nil {
-						t.Source = t.yy.Lookup(c.Name)
-						if t.Source == nil {
-							t.yy.Errorf("Constant %v is missing", c.Name)
-							return false
-						}
-					}
-					e := t.Source.Node
-					cn, ok := e.(*Const)
-					if !ok {
-						t.yy.Errorf("Constant %v is a %T", c.Name, e)
-						return false
-					}
-					switch v := cn.Value.(type) {
+			/*
+				// This is not possible as GetType never returns CONST
+				case CONST:
+					switch c := p.(type) {
 					case *StringConstant:
 						s.changed = true
 						Replace(t, &IntConstant{
 							parent: c.parent,
 							yy:     c.yy,
-							Val:    int32(len(v.Val)),
+							Val:    int32(len(c.Val)),
 						})
 						return true
-					case *List:
-						s.changed = true
-						Replace(t, &IntConstant{
-							parent: c.parent,
-							yy:     c.yy,
-							Val:    int32(len(v.Exprs)),
-						})
-						return true
+					case *LValue:
+						if t.Source == nil {
+							t.Source = t.yy.Lookup(c.Name)
+							if t.Source == nil {
+								t.yy.Errorf("Constant %v is missing", c.Name)
+								return false
+							}
+						}
+						e := t.Source.Node
+						cn, ok := e.(*Const)
+						if !ok {
+							t.yy.Errorf("Constant %v is a %T", c.Name, e)
+							return false
+						}
+						switch v := cn.Value.(type) {
+						case *StringConstant:
+							s.changed = true
+							Replace(t, &IntConstant{
+								parent: c.parent,
+								yy:     c.yy,
+								Val:    int32(len(v.Val)),
+							})
+							return true
+						case *List:
+							s.changed = true
+							Replace(t, &IntConstant{
+								parent: c.parent,
+								yy:     c.yy,
+								Val:    int32(len(v.Exprs)),
+							})
+							return true
+						}
+					default:
+						t.yy.Errorf("$len does not support %T", c)
 					}
-				default:
-					t.yy.Errorf("$len does not support %T", c)
-				}
-*/
+			*/
 			case STRING:
 				switch c := p.(type) {
 				case *StringConstant:

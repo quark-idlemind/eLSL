@@ -101,7 +101,7 @@ func TestBasic(t *testing.T) {
 					myname = name
 				}
 			}
-			t.Run(name + ":" + myname, func(t *testing.T) {
+			t.Run(name+":"+myname, func(t *testing.T) {
 				if tt.Run(myname, t) == false {
 					failed[name] = true
 				}

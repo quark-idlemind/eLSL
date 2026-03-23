@@ -179,7 +179,7 @@ func DecodeTest(data []byte) ([]*Test, error) {
 	}
 
 	for i, line := range strings.Split(string(data), "\n") {
-		prefix := func(s string) bool { 
+		prefix := func(s string) bool {
 			if !strings.HasPrefix(line, s) {
 				return false
 			}

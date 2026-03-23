@@ -38,21 +38,21 @@ func (s *Script) FixBreaks() {
 					t.Label = nextLabel()
 					changed = true
 				}
-				Replace(b, &Jump{ Name: t.Label, })
+				Replace(b, &Jump{Name: t.Label})
 				return true
 			case *Do:
 				if t.Label == "" {
 					t.Label = nextLabel()
 					changed = true
 				}
-				Replace(b, &Jump{ Name: t.Label, })
+				Replace(b, &Jump{Name: t.Label})
 				return true
 			case *While:
 				if t.Label == "" {
 					t.Label = nextLabel()
 					changed = true
 				}
-				Replace(b, &Jump{ Name: t.Label, })
+				Replace(b, &Jump{Name: t.Label})
 				return true
 			case *Switch:
 				panic("There should be no switches")

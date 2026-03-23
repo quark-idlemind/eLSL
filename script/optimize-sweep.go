@@ -18,63 +18,63 @@ func (s *Script) CountVars() map[*Source]struct{} {
 		return true
 	})
 	srcs := map[*Source]struct{}{}
-if true {
-	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
-		if s, ok := n.(getSource); ok {
-			src := s.getSource()
-			if src == nil {
-				return false
-			}
-			loc := n.YY()
-			lval := isLValue(n)
-			src.Refs = append(src.Refs, Ref{
-				File:   loc.file,
-				Line:   loc.line,
-				Column: loc.column,
-				LValue: lval,
-			})
-			if v, ok := n.(*VariableDecl); ok {
-				if v.Value != nil {
-					src.Write++
+	if true {
+		s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+			if s, ok := n.(getSource); ok {
+				src := s.getSource()
+				if src == nil {
+					return false
 				}
-			} else if lval {
-				src.Write++
-			} else {
-				src.Read++
-			}
-			srcs[src] = struct{}{}
-		}
-		return true
-	})
-} else {
-	// This mechanism does not elide unused variables.
-	s.WalkStates(func(n Node) {
-		if s, ok := n.(getSource); ok {
-			src := s.getSource()
-			if src == nil {
-				return
-			}
-			loc := n.YY()
-			lval := isLValue(n)
-			src.Refs = append(src.Refs, Ref{
-				File:   loc.file,
-				Line:   loc.line,
-				Column: loc.column,
-				LValue: lval,
-			})
-			if v, ok := n.(*VariableDecl); ok {
-				if v.Value != nil {
+				loc := n.YY()
+				lval := isLValue(n)
+				src.Refs = append(src.Refs, Ref{
+					File:   loc.file,
+					Line:   loc.line,
+					Column: loc.column,
+					LValue: lval,
+				})
+				if v, ok := n.(*VariableDecl); ok {
+					if v.Value != nil {
+						src.Write++
+					}
+				} else if lval {
 					src.Write++
+				} else {
+					src.Read++
 				}
-			} else if lval {
-				src.Write++
-			} else {
-				src.Read++
+				srcs[src] = struct{}{}
 			}
-			srcs[src] = struct{}{}
-		}
-	})
-}
+			return true
+		})
+	} else {
+		// This mechanism does not elide unused variables.
+		s.WalkStates(func(n Node) {
+			if s, ok := n.(getSource); ok {
+				src := s.getSource()
+				if src == nil {
+					return
+				}
+				loc := n.YY()
+				lval := isLValue(n)
+				src.Refs = append(src.Refs, Ref{
+					File:   loc.file,
+					Line:   loc.line,
+					Column: loc.column,
+					LValue: lval,
+				})
+				if v, ok := n.(*VariableDecl); ok {
+					if v.Value != nil {
+						src.Write++
+					}
+				} else if lval {
+					src.Write++
+				} else {
+					src.Read++
+				}
+				srcs[src] = struct{}{}
+			}
+		})
+	}
 	return srcs
 }
 
@@ -168,7 +168,7 @@ func removeIdentifier(n Node, s *Source) {
 // Sweep the script looking for any statements that can never be called.
 // Only do this if we have states.
 func (s *Script) Sweep() {
-return
+	return
 	defer s.bailOnFailure()
 	// Clear out any previous results.
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {

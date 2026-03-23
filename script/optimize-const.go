@@ -430,14 +430,14 @@ func (s *Script) Optimize1() {
 				Replace(t, makeSafe(&Binop{
 					parent: t.parent,
 					yy:     t.yy,
-					Left:	t.Parameters[0],
+					Left:   t.Parameters[0],
 					Right: &List{
 						parent: t.parent,
 						yy:     t.yy,
 					},
 					Op: NEQ,
 				}))
-				s.changed = true;
+				s.changed = true
 				return true
 			}
 		}
@@ -550,14 +550,14 @@ func (s *Script) Optimize1() {
 			if float64(n) == t.Val {
 				changed = true
 				if _, ok := t.Parent().(*List); !ok {
-					Replace(t, &IntConstant{ Val: n })
+					Replace(t, &IntConstant{Val: n})
 					break
 				}
-				ic := &IntConstant{ Val: n }
+				ic := &IntConstant{Val: n}
 				Inherit(t, ic)
 				Replace(t, &Typecast{
-					yy: t.yy,
-					Type: FLOAT,
+					yy:    t.yy,
+					Type:  FLOAT,
 					Value: ic,
 				})
 			}
