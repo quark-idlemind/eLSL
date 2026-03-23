@@ -565,10 +565,6 @@ func (s *Script) Inline() {
 				as.Node = nil
 				return true
 			}
-			if !ok {
-				f.yy.Errorf("body for function %s() not a block?!", c.Name)
-				return true
-			}
 			if Replace(as, block) {
 				parent = as.Parent()
 			} else {
