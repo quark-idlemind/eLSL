@@ -9,11 +9,15 @@ import (
 func TestDecodeTest(t *testing.T) {
 	// Non-test files should return nil, nil without any error output.
 	nonTests := []string{
-		"default {\n\tstate_entry() { }\n}\n",
-		"foo() { }\n",
-		"// just a comment\n",
-		"$noSideEffect(llAbs);\n",
-		"\n\nfoo() { }\n",
+		`default {
+	state_entry() { }
+}`,
+		`foo() { }`,
+		`// just a comment`,
+		`$noSideEffect(llAbs);`,
+		`
+
+foo() { }`,
 	}
 	for _, s := range nonTests {
 		tests, err := DecodeTest([]byte(s))
@@ -27,13 +31,28 @@ func TestDecodeTest(t *testing.T) {
 
 	// Test files should be recognised and parsed.
 	testFiles := []struct {
-		input    string
-		nTests   int
+		input  string
+		nTests int
 	}{
-		{"NAME:\n\tmy-test\nINPUT:\n\tfoo\nOUTPUT:\n\tbar\n", 1},
-		{"INPUT:\n\tfoo\nOUTPUT:\n\tbar\n", 1},
-		{"INPUT: foo()\nOUTPUT:\n\tbar\n", 1},
-		{"\n\nNAME:\n\tmy-test\nINPUT:\n\tfoo\n", 1},
+		{`NAME:
+	my-test
+INPUT:
+	foo
+OUTPUT:
+	bar`, 1},
+		{`INPUT:
+	foo
+OUTPUT:
+	bar`, 1},
+		{`INPUT: foo()
+OUTPUT:
+	bar`, 1},
+		{`
+
+NAME:
+	my-test
+INPUT:
+	foo`, 1},
 	}
 	for _, tt := range testFiles {
 		tests, err := DecodeTest([]byte(tt.input))
