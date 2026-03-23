@@ -168,19 +168,19 @@ func (t *Test) Empty() bool {
 func DecodeTest(data []byte) ([]*Test, error) {
 	// If the first non-blank line is not a recognized test keyword,
 	// treat the file as not a test file (no error, no tests).
+Check:
 	for _, line := range strings.Split(string(data), "\n") {
-		if line == "" {
-			continue
-		}
-		switch {
-		case line == "NAME:", line == "INPUT:", line == "OUTPUT:",
-			line == "ERROR:", line == "SKIP:", line == "NOPARSE:",
-			strings.HasPrefix(line, "NAME:"), strings.HasPrefix(line, "INPUT:"):
+		switch line {
+		case "":
+		case "NAME:", "INPUT:", "OUTPUT:", "ERROR:", "SKIP:", "NOPARSE:":
+			break Check
 			// recognized — proceed to full parse below
 		default:
+			if strings.HasPrefix(line, "NAME:") || strings.HasPrefix(line, "INPUT:") {
+				break Check
+			}
 			return nil, nil
 		}
-		break
 	}
 
 	mode := 0
