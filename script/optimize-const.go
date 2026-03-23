@@ -26,25 +26,6 @@ func (s *Script) ExpandConst() {
 	})
 }
 
-// This never gets called as the code that uses it never gets called.
-func getLvalue(e Expression) Expression {
-	lv, ok := e.(*LValue)
-	if !ok {
-		return e
-	}
-	if lv.Source == nil {
-		lv.Source = lv.yy.Lookup(lv.Name)
-		if lv.Source == nil {
-			return e
-		}
-	}
-	if v := constEval(lv.Source.Node); v != nil {
-		if c, ok := v.(*Const); ok {
-			return c.Value
-		}
-	}
-	return e
-}
 
 func (s *Script) OptimizeConstSlice() {
 	defer s.bailOnFailure()

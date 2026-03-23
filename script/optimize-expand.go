@@ -78,43 +78,8 @@ func (s *Script) ExpandLen() {
 					reparent(t)
 				}
 			default:
-				// This is always going to fall through to the
-				// last error statement. If we do happend to have
-				//
-				// done elsewhere.
-				if b, ok := p.(*Binop); ok {
-					b.Left = getLvalue(b.Left)
-					b.Right = getLvalue(b.Right)
-					sc, ok := b.Left.(*StringConstant)
-					if ok {
-						if c := sc.Binop(b.Op, b.Right); c != nil {
-							Replace(t, &IntConstant{
-								parent: b.parent,
-								yy:     b.yy,
-								Val:    int32(len(c.(*StringConstant).Val)),
-							})
-							return true
-						}
-					}
-					switch b.GetType() {
-					case STRING:
-						if isConstant(b.Left) && isConstant(b.Right) {
-							if c := sc.Binop(b.Op, b.Right); c != nil {
-								Replace(t, &IntConstant{
-									parent: b.parent,
-									yy:     b.yy,
-									Val:    int32(len(c.(*StringConstant).Val)),
-								})
-								return true
-							}
-						}
-						t.Name = "llStringLength"
-						return true
-					case LIST:
-						t.Name = "llGetListLength"
-						return true
-					}
-				}
+				// If this ever fires with a Binop argument, see git 2be5880
+				// for removed code that attempted to handle that case.
 				t.yy.Errorf("$len %T does not support type %d", p, p.GetType())
 				return false
 			}
