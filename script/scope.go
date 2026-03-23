@@ -468,7 +468,19 @@ func (x *yyLex) newEvent(name string, params []*Variable) {
 		scope: x.scope,
 	}
 	if src := x.scope.Lookup(name); src != nil {
-		// yy.Errorf("redecleration of event %s", name)
+		existing := src.Node.(*EventDecl)
+		mismatch := len(existing.Parameters) != len(params)
+		if !mismatch {
+			for i, p := range params {
+				if p.Type != existing.Parameters[i].Type {
+					mismatch = true
+					break
+				}
+			}
+		}
+		if mismatch {
+			yy.Errorf("redecleration of event %s with different signature", name)
+		}
 		return
 	}
 	e := &EventDecl{
