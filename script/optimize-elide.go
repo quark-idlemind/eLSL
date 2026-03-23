@@ -1,0 +1,233 @@
+package script
+
+import "fmt"
+
+var _ = fmt.Printf
+
+type walker struct {
+	funcs  map[string]*Function
+	states map[string]*State
+	fn     func(Node)
+}
+
+func reached(n Node) {
+	n.YYp().reached = true
+}
+
+func (s *Script) WalkStates(fn func(Node)) {
+	if s.States == nil {
+		return
+	}
+	w := &walker{
+		funcs:  map[string]*Function{},
+		states: map[string]*State{},
+	}
+
+	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		n.YYp().reached = false
+		return true
+	})
+	if globals := s.Globals; globals != nil {
+		for _, global := range globals.Globals {
+			if f, ok := global.(*Function); ok {
+				w.funcs[f.Name] = f
+			}
+		}
+	}
+	if states := s.States; states != nil {
+		for _, state := range states.States {
+			w.states[state.Name] = state
+		}
+	}
+
+	n, ok := w.states["default"]
+	if !ok {
+		return
+	}
+	n.YYp().reached = true
+	n.Walk(DepthFirst, nil, w.sweep)
+
+	for _, init := range s.Inits[""] {
+		init.Walk(DepthFirst, nil, w.sweep)
+	}
+
+	if globals := s.Globals; globals != nil {
+		var nodes []Node
+		for _, global := range globals.Globals {
+			if f, ok := global.(*Function); ok {
+				if f.yy.reached || f.Name == "_getPrimNames" {
+					nodes = append(nodes, f)
+				} else {
+					delete(w.funcs, f.Name)
+				}
+			} else {
+				nodes = append(nodes, global)
+			}
+		}
+		globals.Globals = nodes
+	}
+	if states := s.States; states != nil {
+		var nodes []*State
+		for _, state := range states.States {
+			if state.yy.reached {
+				nodes = append(nodes, state)
+			} else {
+				delete(w.states, state.Name)
+			}
+		}
+		states.States = nodes
+	}
+	for _, n := range w.funcs {
+		n.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			if st, ok := n.(Statement); ok && !st.YYp().reached {
+				Replace(n, &NoStatement{})
+			}
+			return true
+		})
+	}
+	for _, n := range w.states {
+		n.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			if st, ok := n.(Statement); ok && !st.YYp().reached {
+				Replace(n, &NoStatement{})
+			}
+			return true
+		})
+	}
+}
+
+func isLabel(n Node, name string) bool {
+	if label, ok := n.(*Label); ok && label.Name == name {
+		return true
+	}
+	return false
+}
+
+func (w *walker) sweep(n Node, chain []Node, _ int) bool {
+	if n.YYp().reached {
+		return false
+	}
+	if w.fn != nil {
+		w.fn(n)
+	}
+	n.YYp().reached = true
+	switch t := n.(type) {
+	default:
+		return true
+	case *Break:
+		panic("break")
+	case *Jump:
+		target := t.yy.Lookup(t.Name)
+		if target == nil {
+			// t.yy.Errorf("Label %s not found", t.Name)
+			break
+		}
+		b, ok := target.Node.Parent().(*Block)
+		if !ok {
+			t.yy.Errorf("Label %s not not in a block", t.Name)
+			break
+		}
+		found := false
+		// Now walk all the statements after us.
+		for _, s := range b.Statements {
+			if found {
+				s.Walk(DepthFirst, nil, w.sweep)
+			} else if isLabel(s, t.Name) {
+				found = true
+			}
+		}
+	case *Block:
+		elide := false
+		for i, sn := range t.Statements {
+			sn.YYp().reached = true
+			if _, ok := sn.(*Label); ok {
+				elide = false
+			}
+			if elide {
+				t.Statements[i] = &NoStatement{}
+				continue
+			}
+			switch st := sn.(type) {
+			case *Break:
+				panic("break")
+			case *Jump:
+				elide = true
+			case *Return:
+				elide = true
+				if st.Expr != nil {
+					st.Expr.Walk(DepthFirst, nil, w.sweep)
+				}
+			case *SwitchState:
+				elide = true
+			case *Block:
+				st.Walk(DepthFirst, nil, w.sweep)
+				elide = st.returns
+			case *AStatement:
+				// A block is normally found inside of an AStatement
+				sn.Walk(DepthFirst, nil, w.sweep)
+				if sb, ok := st.Node.(*Block); ok {
+					elide = sb.returns
+				}
+			default:
+				sn.Walk(DepthFirst, nil, w.sweep)
+			}
+		}
+		t.returns = elide
+		return false
+	case *Return:
+		if t.Expr != nil {
+			t.Expr.Walk(DepthFirst, nil, w.sweep)
+		}
+	case *Call:
+		if f, ok := w.funcs[t.Name]; ok {
+			f.Walk(DepthFirst, nil, w.sweep)
+			if f.Inits != nil {
+				f.Inits.Walk(DepthFirst, nil, w.sweep)
+			}
+		}
+	case *SwitchState:
+		if state, ok := w.states[t.Name]; ok {
+			state.Walk(DepthFirst, nil, w.sweep)
+		}
+	case *If:
+		t.Expr.Walk(DepthFirst, nil, w.sweep)
+		if !isFalse(t.Expr) {
+			t.Body.Walk(DepthFirst, nil, w.sweep)
+		} else {
+			if t.Else != nil {
+				Replace(t, t.Else)
+			} else {
+				Replace(t, &Block{})
+			}
+		}
+		if !isTrue(t.Expr) {
+			if t.Else != nil {
+				t.Else.Walk(DepthFirst, nil, w.sweep)
+			}
+		} else {
+			Replace(t, t.Body)
+		}
+	case *Do:
+		t.Expr.Walk(DepthFirst, nil, w.sweep)
+		if !isFalse(t.Expr) {
+			t.Body.Walk(DepthFirst, nil, w.sweep)
+		}
+	case *For:
+		if t.Expr1 != nil {
+			t.Expr1.Walk(DepthFirst, nil, w.sweep)
+		}
+		if t.Expr2 != nil {
+			t.Expr2.Walk(DepthFirst, nil, w.sweep)
+			if isFalse(t.Expr2) {
+				break
+			}
+		}
+		if t.Expr3 != nil {
+			t.Expr3.Walk(DepthFirst, nil, w.sweep)
+		}
+		t.Body.Walk(DepthFirst, nil, w.sweep)
+	case *While:
+		t.Body.Walk(DepthFirst, nil, w.sweep)
+		t.Expr.Walk(DepthFirst, nil, w.sweep)
+	}
+	return false
+}
