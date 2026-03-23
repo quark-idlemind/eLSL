@@ -355,6 +355,33 @@ func (s *Script) Optimize1() {
 					ss = append(ss, s)
 				}
 			}
+			// Remove jump X; @ X; pairs where no other jump in this
+			// block targets X. These arise from $continue in simple
+			// loop bodies and are no-ops.
+			for i := 0; i+1 < len(ss); i++ {
+				jmp, isJump := ss[i].(*Jump)
+				if !isJump {
+					continue
+				}
+				lbl, isLabel := ss[i+1].(*Label)
+				if !isLabel || lbl.Name != jmp.Name {
+					continue
+				}
+				count := 0
+				for _, st := range ss {
+					st.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+						if j, ok := n.(*Jump); ok && j.Name == jmp.Name {
+							count++
+						}
+						return true
+					})
+				}
+				if count == 1 {
+					ss = append(ss[:i], ss[i+2:]...)
+					changed = true
+					i--
+				}
+			}
 			t.Statements = ss
 			reparent(t.Parent())
 			// We cannot eliminate a scope that has variables
