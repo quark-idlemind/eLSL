@@ -63,7 +63,10 @@ func (s *Script) Optimize() {
 	s.CheckSwitchesAndSlices()
 	s.FixBreaks()    // Create lables for breaks (which are the same as jumps)
 	s.FixContinues() // Create labels for continues
-	s.Inline()       // inline any needed function
+	if s.lexer.pragmas["auto-inline"] {
+		s.AutoInline() // experimental: inline functions called exactly once
+	}
+	s.Inline() // inline any needed function
 
 	s.FixNot()  // change if(!str) into if (str == "")
 	s.FixBool() // change if(!str) into if (str == "")

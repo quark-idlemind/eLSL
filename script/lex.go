@@ -1601,6 +1601,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "print-tree-post":
 	case "print-call-tree":
 	case "elide-assignments":
+	case "auto-inline":
 	case "no-optimize":
 	case "show-debug":
 		ShowDebug = true
