@@ -214,35 +214,48 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 		if !Replace(as, body) {
 			as.Node = body
 		}
-		// Convert returns to jumps (same as existing Inline()).
-		var label string
-		body.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
-			r, ok := n.(*Return)
-			if !ok {
-				return true
-			}
-			if len(chain) > 1 {
-				if label == "" {
-					label = nextLabel()
-					body.Statements = append(body.Statements, &Label{yy: r.yy, Name: label})
-				}
-				Replace(r, &Jump{yy: r.yy, Name: label})
-				return true
-			}
-			b, ok := chain[0].(*Block)
-			if !ok || len(b.Statements) == 0 {
-				return true
-			}
-			if b.Statements[len(b.Statements)-1] != r {
-				return true
-			}
-			if r.Expr == nil {
-				b.Statements = b.Statements[:len(b.Statements)-1]
-			} else {
-				b.Statements[len(b.Statements)-1] = &AStatement{yy: r.yy, Node: r.Expr}
+		// Convert returns to jumps.
+		// Pre-collect all returns so we can identify the tail return before
+		// mutating the tree.  The tail return (last direct statement of body)
+		// falls through to the end label naturally, so it needs no jump.
+		var allReturns []*Return
+		body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			if r, ok := n.(*Return); ok {
+				allReturns = append(allReturns, r)
 			}
 			return true
 		})
+		// Identify the tail return: a Return that is the last statement of body.
+		var tailReturn *Return
+		if n := len(body.Statements); n > 0 {
+			if r, ok := body.Statements[n-1].(*Return); ok {
+				tailReturn = r
+			}
+		}
+		// Replace non-tail returns with jumps to an end label.
+		var label string
+		for _, r := range allReturns {
+			if r == tailReturn {
+				continue
+			}
+			if label == "" {
+				label = nextLabel()
+			}
+			Replace(r, &Jump{yy: r.yy, Name: label})
+		}
+		// Remove the tail return (execution falls through to end or label).
+		if tailReturn != nil {
+			n := len(body.Statements)
+			if tailReturn.Expr == nil {
+				body.Statements = body.Statements[:n-1]
+			} else {
+				body.Statements[n-1] = &AStatement{yy: tailReturn.yy, Node: tailReturn.Expr}
+			}
+		}
+		// Append the end label after the non-tail jumps.
+		if label != "" {
+			body.Statements = append(body.Statements, &Label{yy: body.yy, Name: label})
+		}
 		return true
 	}
 
@@ -339,6 +352,15 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 			}
 		}
 		Replace(r, &Jump{yy: yy, Name: endLabel})
+	}
+
+	// If the last statement of the body is a jump to endLabel, remove it:
+	// endLabelNode is placed immediately after body in the enclosing block,
+	// so execution falls through without an explicit jump.
+	if n := len(body.Statements); n > 0 {
+		if jmp, ok := body.Statements[n-1].(*Jump); ok && jmp.Name == endLabel {
+			body.Statements = body.Statements[:n-1]
+		}
 	}
 
 	// Insert the result variable declaration, the inlined body (as a nested
