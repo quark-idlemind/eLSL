@@ -83,6 +83,26 @@ func autoIsRecursive(f *Function) bool {
 	return found
 }
 
+// autoHasSideEffect reports whether expression e contains a Call node,
+// meaning evaluating it may have observable side effects.
+func autoHasSideEffect(e Expression) bool {
+	if e == nil {
+		return false
+	}
+	found := false
+	e.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if found {
+			return false
+		}
+		if _, ok := n.(*Call); ok {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
 // autoFindEnclosingStmt walks up the parent chain from n and returns the
 // immediate Statement child of a Block, together with that Block and the
 // index of the statement in its Statements slice.
@@ -127,9 +147,9 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 		}
 	}
 
-	// Decide which parameters need a temporary variable.
-	remap := map[*Variable]string{}
-	body.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+	// Count how many times each parameter is read in the body.
+	useCount := map[*Variable]int{}
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 		lval, ok := n.(*LValue)
 		if !ok {
 			return true
@@ -141,23 +161,25 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 		if !ok {
 			return true
 		}
-		p := params[v]
-		if p == nil {
-			return true
-		}
-		_, isBinop := p.(*Binop)
-		switch t := lval.Parent().(type) {
-		case *Binop:
-			if hasSideEffect(t) && remap[v] == "" {
-				remap[v] = nextVar()
-			}
-		default:
-			if isBinop && remap[v] == "" {
-				remap[v] = nextVar()
-			}
+		if _, isParam := params[v]; isParam {
+			useCount[v]++
 		}
 		return true
 	})
+
+	// Decide which parameters need a temporary variable.
+	// A temp is required when:
+	//   - the argument is a *Binop (original safety net for complex exprs), or
+	//   - the argument has side effects (contains a Call) AND is used more
+	//     than once — re-evaluating a side-effecting call on each use would
+	//     change the semantics of the original single call.
+	remap := map[*Variable]string{}
+	for v, p := range params {
+		_, isBinop := p.(*Binop)
+		if isBinop || (autoHasSideEffect(p) && useCount[v] > 1) {
+			remap[v] = nextVar()
+		}
+	}
 
 	// Create temp variables for remapped parameters and prepend to body.
 	srcs := map[*Variable]*Source{}
