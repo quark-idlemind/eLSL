@@ -35,6 +35,7 @@ to transpile eLSL into legal LSL.  One such program is the companion
 `sledit` program.
 
 # Changes
+<details><summary>Show</summary>
 
 Extended LSL (eLSL) extends the standard LSL scripting language.  It is loosely inspired by the Go programming language.
 LSL has many annoying deficencies.  For example, the `+=` operator is available but the `&=` operator is not.  All of these types of operators are supported in
@@ -42,12 +43,15 @@ eLSL:
 `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `^=`, `|=`, `<<=`, `>>=`..
 
 #### Typecasting
+<details><summary>Show</summary>
 LSL uses the old, pre-ansi, C typecast nomenclature.  eLSL supports modern typecasting syntax:
 
 ```
 		llOwnerSay(string(M));
 ```
+</details>
 #### Constant Folding
+<details><summary>Show</summary>
 LSL does not support constant folding.  The following script will not compile in LSL but will in eLSL:
 
 ```
@@ -71,7 +75,9 @@ LSL will actually do the multiplication at runtime.  With eLSL this is optimized
 	llOwnerSay((string)16);
 ```
 
+</details>
 #### Constants and Enumeration
+<details><summary>Show</summary>
 eLSL supports compile time constants:
 
 ```
@@ -105,7 +111,9 @@ $enum (
 }
 ```
 
+</details>
 #### Simple Inline Functions
+<details><summary>Show</summary>
 
 eLSL supports very simple inline functions.  Below are some examples of inline functions and their usage.  The produced LSL code follows each eLSL statement.
 
@@ -131,7 +139,9 @@ $inline debug(string msg) {
 
 ```
 
+</details>
 #### Switch Statments
+<details><summary>Show</summary>
 
 eLSL supports a Go styled switch statement:
 
@@ -213,7 +223,9 @@ In addition to $switch there are two other types of switches:
 
 ```
 
+</details>
 #### Slice Operations
+<details><summary>Show</summary>
 
 eLSL use the Go slice syntax.  Below are some examples followed by their LSL
 equivalent:
@@ -254,7 +266,9 @@ equivalent:
 	str2 = llInsertString(llDeleteSubString(str2, 1, 2), 1, str);
 ```
 
+</details>
 #### Formatted and Raw Strings
+<details><summary>Show</summary>
 
 eLSL supports standard strings, _raw_ strings, and _formatted_ strings:
 
@@ -273,7 +287,9 @@ eLSL supports standard strings, _raw_ strings, and _formatted_ strings:
 
 ```
 
+</details>
 #### Linkset Data native support.
+<details><summary>Show</summary>
 
 eLSL supports linkset data in a more convient form that the LSL function calls:
 
@@ -292,7 +308,9 @@ Here is the generated LSL code:
 	llLinksetDataDelete("extra");
 ```
 
+</details>
 #### The $len function.
+<details><summary>Show</summary>
 
 eLSL has a $len function.  This function returns the length of its argument.  The argument can be a string, a list, or `$data`.
 
@@ -316,11 +334,29 @@ is translated to:
 	llOwnerSay("# of keys in linkset data: " + (string)llLinksetDataCountKeys());
 ```
 
+</details>
 #### jump/goto and lables
+<details><summary>Show</summary>
 
 The new keyword `goto` is an alias for `jump`.  Labels can be specified either as `@ label;` or `label:`
 
+</details>
+#### Optmizations
+<details><summary>Show</summary>
+`lslparse` performs many optimizations.
+
+There are several expressions that are optmized (Byte Savings are approximated):
+
+Original | Optimized | Byte Savings | Comments
+--- | --- | --- | ---
+x == 0 | !x | 4 | only in a boolean context
+x != 0 | x | 10 | only in a boolean context
+llGetListLength(x) | x != [] | 26
+-1 | 4294967296 | 1 | This is true for all negative numbers
+</details>
+</details>
 # Including and Importing Files
+<details><summary>Show</summary>
 
 eLSL support file inclusion using the familiar `#include` mechanism.
 This is very helpful for sharing definitions between scripts.  By necessity,
@@ -340,6 +376,7 @@ normally stored with the original eLSL as a comment along with the produced
 code.  Using `#include` would include the file as is.  When `#import` is used
 the original eLSL is unwrapped and included.
 
+</details>
 # Types
 <details><summary>Show</summary>
 
