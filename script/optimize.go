@@ -119,6 +119,7 @@ func (s *Script) Optimize() {
 	}
 	s.WalkStates(nil)
 	s.CheckVars()
+	s.HoistConstants()
 	// s.FixTypecasts()
 	loops += cnt
 	if loops > tloop {

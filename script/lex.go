@@ -556,6 +556,7 @@ func (x *yyLex) Error(s string) {
 		Message: s,
 	}
 	x.fatal = true
+	x.newlines = false
 	x.errors = append(x.errors, e)
 }
 
