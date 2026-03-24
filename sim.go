@@ -1,0 +1,401 @@
+package simulator
+
+import (
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/quark-idlemind/elsl/script"
+)
+
+// Sim is an LSL script simulator.
+type Sim struct {
+	scr      *script.Script
+	globals  *Env
+	state    string
+	states   map[string]*script.State
+	funcs    map[string]*script.Function
+	builtins map[string]func(*Sim, []Value) Value
+	eventQ   []Event
+	Out      io.Writer      // output for llSay/llOwnerSay etc.
+	Prim     *PrimBase // prim this script is running inside (convenience accessor)
+	PrimFull Prim      // full typed prim (needed for PRIM_TYPE reflection)
+	Object   *Object   // the object (linked set) containing this prim
+	startT   time.Time
+	timer    float64 // timer interval (0 = off)
+}
+
+// New creates a Sim from a parsed script and initializes global state.
+// If p is nil, DefaultObject is used.
+func New(scr *script.Script, p Prim, out io.Writer) *Sim {
+	if p == nil {
+		p = DefaultObject()
+	}
+	s := &Sim{
+		scr:    scr,
+		states: make(map[string]*script.State),
+		funcs:  make(map[string]*script.Function),
+		Out:    out,
+		Prim:   p.Base(),
+		startT: time.Now(),
+	}
+	s.builtins = makeBuiltins()
+	s.globals = NewEnv(nil)
+	s.PrimFull = p
+	if p.Base().Object != nil {
+		s.Object = p.Base().Object
+	} else {
+		s.Object = &Object{Prims: []Prim{p}}
+		p.Base().Object = s.Object
+	}
+
+	// Pre-define common LSL constants (most are inlined by optimizer, but just in case)
+	s.globals.Define("TRUE", IntVal(1))
+	s.globals.Define("FALSE", IntVal(0))
+	s.globals.Define("NULL_KEY", KeyVal("00000000-0000-0000-0000-000000000000"))
+	s.globals.Define("ZERO_VECTOR", VectorVal(0, 0, 0))
+	s.globals.Define("ZERO_ROTATION", RotationVal(0, 0, 0, 1))
+	s.globals.Define("EOF", StringVal("\n\n\n"))
+	s.globals.Define("PI", FloatVal(3.14159274101257))
+	s.globals.Define("TWO_PI", FloatVal(6.28318548202515))
+	s.globals.Define("PI_BY_TWO", FloatVal(1.5707963705063))
+	s.globals.Define("DEG_TO_RAD", FloatVal(0.01745329238474))
+	s.globals.Define("RAD_TO_DEG", FloatVal(57.2957801818848))
+	s.globals.Define("SQRT2", FloatVal(1.41421353816986))
+	s.globals.Define("PUBLIC_CHANNEL", IntVal(0))
+	s.globals.Define("DEBUG_CHANNEL", IntVal(0x7FFFFFFF))
+	s.globals.Define("OBJECT_NAME", IntVal(1))
+	s.globals.Define("OBJECT_DESC", IntVal(2))
+	s.globals.Define("OBJECT_POS", IntVal(3))
+	s.globals.Define("OBJECT_ROT", IntVal(4))
+	s.globals.Define("OBJECT_VELOCITY", IntVal(5))
+	s.globals.Define("OBJECT_OWNER", IntVal(6))
+	s.globals.Define("OBJECT_GROUP", IntVal(7))
+	s.globals.Define("OBJECT_CREATOR", IntVal(8))
+	s.globals.Define("AGENT", IntVal(1))
+	s.globals.Define("ACTIVE", IntVal(2))
+	s.globals.Define("PASSIVE", IntVal(4))
+	s.globals.Define("SCRIPTED", IntVal(8))
+	s.globals.Define("CHANGED_INVENTORY", IntVal(1))
+	s.globals.Define("CHANGED_COLOR", IntVal(2))
+	s.globals.Define("CHANGED_SHAPE", IntVal(4))
+	s.globals.Define("CHANGED_SCALE", IntVal(8))
+	s.globals.Define("CHANGED_TEXTURE", IntVal(16))
+	s.globals.Define("CHANGED_LINK", IntVal(32))
+	s.globals.Define("CHANGED_ALLOWED_DROP", IntVal(64))
+	s.globals.Define("CHANGED_OWNER", IntVal(128))
+	s.globals.Define("CHANGED_REGION", IntVal(256))
+	s.globals.Define("CHANGED_TELEPORT", IntVal(512))
+
+	// PRIM_* constants
+	s.globals.Define("PRIM_MATERIAL", IntVal(2))
+	s.globals.Define("PRIM_PHYSICS", IntVal(3))
+	s.globals.Define("PRIM_TEMP_ON_REZ", IntVal(4))
+	s.globals.Define("PRIM_PHANTOM", IntVal(5))
+	s.globals.Define("PRIM_POSITION", IntVal(6))
+	s.globals.Define("PRIM_SIZE", IntVal(7))
+	s.globals.Define("PRIM_ROTATION", IntVal(8))
+	s.globals.Define("PRIM_TYPE", IntVal(9))
+	s.globals.Define("PRIM_TEXTURE", IntVal(17))
+	s.globals.Define("PRIM_COLOR", IntVal(18))
+	s.globals.Define("PRIM_BUMP_SHINY", IntVal(19))
+	s.globals.Define("PRIM_FULLBRIGHT", IntVal(20))
+	s.globals.Define("PRIM_FLEXIBLE", IntVal(21))
+	s.globals.Define("PRIM_POINT_LIGHT", IntVal(23))
+	s.globals.Define("PRIM_CAST_SHADOWS", IntVal(24))
+	s.globals.Define("PRIM_NAME", IntVal(27))
+	s.globals.Define("PRIM_DESC", IntVal(28))
+	s.globals.Define("PRIM_ROT_LOCAL", IntVal(29))
+	s.globals.Define("PRIM_OMEGA", IntVal(32))
+	s.globals.Define("PRIM_POS_LOCAL", IntVal(33))
+	s.globals.Define("PRIM_LINK_TARGET", IntVal(34))
+	s.globals.Define("PRIM_SLICE", IntVal(35))
+	s.globals.Define("PRIM_SPECULAR", IntVal(36))
+	s.globals.Define("PRIM_NORMAL", IntVal(37))
+	s.globals.Define("PRIM_ALPHA_MODE", IntVal(38))
+	s.globals.Define("PRIM_ALLOW_UNSIT", IntVal(40))
+	s.globals.Define("PRIM_SCRIPTED_SIT_ONLY", IntVal(41))
+	s.globals.Define("PRIM_SIT_TARGET", IntVal(42))
+
+	// PRIM_TYPE_* sub-constants
+	s.globals.Define("PRIM_TYPE_BOX", IntVal(0))
+	s.globals.Define("PRIM_TYPE_CYLINDER", IntVal(1))
+	s.globals.Define("PRIM_TYPE_PRISM", IntVal(2))
+	s.globals.Define("PRIM_TYPE_SPHERE", IntVal(3))
+	s.globals.Define("PRIM_TYPE_TORUS", IntVal(4))
+	s.globals.Define("PRIM_TYPE_TUBE", IntVal(5))
+	s.globals.Define("PRIM_TYPE_RING", IntVal(6))
+	s.globals.Define("PRIM_TYPE_SCULPT", IntVal(7))
+
+	// PRIM_MATERIAL_* sub-constants
+	s.globals.Define("PRIM_MATERIAL_STONE", IntVal(0))
+	s.globals.Define("PRIM_MATERIAL_METAL", IntVal(1))
+	s.globals.Define("PRIM_MATERIAL_GLASS", IntVal(2))
+	s.globals.Define("PRIM_MATERIAL_WOOD", IntVal(3))
+	s.globals.Define("PRIM_MATERIAL_FLESH", IntVal(4))
+	s.globals.Define("PRIM_MATERIAL_PLASTIC", IntVal(5))
+	s.globals.Define("PRIM_MATERIAL_RUBBER", IntVal(6))
+	s.globals.Define("PRIM_MATERIAL_LIGHT", IntVal(7))
+
+	// PRIM_HOLE_* sub-constants
+	s.globals.Define("PRIM_HOLE_DEFAULT", IntVal(0))
+	s.globals.Define("PRIM_HOLE_CIRCLE", IntVal(16))
+	s.globals.Define("PRIM_HOLE_SQUARE", IntVal(32))
+	s.globals.Define("PRIM_HOLE_TRIANGLE", IntVal(48))
+
+	// PRIM_SCULPT_* sub-constants
+	s.globals.Define("PRIM_SCULPT_TYPE_SPHERE", IntVal(1))
+	s.globals.Define("PRIM_SCULPT_TYPE_TORUS", IntVal(2))
+	s.globals.Define("PRIM_SCULPT_TYPE_PLANE", IntVal(3))
+	s.globals.Define("PRIM_SCULPT_TYPE_CYLINDER", IntVal(4))
+	s.globals.Define("PRIM_SCULPT_INVERT", IntVal(64))
+	s.globals.Define("PRIM_SCULPT_MIRROR", IntVal(128))
+
+	// PRIM_TEXGEN_* sub-constants
+	s.globals.Define("PRIM_TEXGEN_DEFAULT", IntVal(0))
+	s.globals.Define("PRIM_TEXGEN_PLANAR", IntVal(1))
+
+	// PRIM_SHINY_* sub-constants
+	s.globals.Define("PRIM_SHINY_NONE", IntVal(0))
+	s.globals.Define("PRIM_SHINY_LOW", IntVal(1))
+	s.globals.Define("PRIM_SHINY_MEDIUM", IntVal(2))
+	s.globals.Define("PRIM_SHINY_HIGH", IntVal(3))
+
+	// PRIM_BUMP_* sub-constants
+	s.globals.Define("PRIM_BUMP_NONE", IntVal(0))
+
+	// LINK_* constants
+	s.globals.Define("LINK_ROOT", IntVal(1))
+	s.globals.Define("LINK_SET", IntVal(-1))
+	s.globals.Define("LINK_ALL_CHILDREN", IntVal(-2))
+	s.globals.Define("LINK_ALL_OTHERS", IntVal(-3))
+	s.globals.Define("LINK_THIS", IntVal(-4))
+
+	// OBJECT_* extra constants (OBJECT_NAME..CREATOR already defined above)
+	s.globals.Define("OBJECT_RUNNING_SCRIPT_COUNT", IntVal(9))
+	s.globals.Define("OBJECT_TOTAL_SCRIPT_COUNT", IntVal(10))
+	s.globals.Define("OBJECT_SCRIPT_MEMORY", IntVal(11))
+	s.globals.Define("OBJECT_CHARACTER_TIME", IntVal(12))
+	s.globals.Define("OBJECT_ROOT", IntVal(13))
+	s.globals.Define("OBJECT_ATTACHED_POINT", IntVal(14))
+	s.globals.Define("OBJECT_PATHFINDING_TYPE", IntVal(15))
+	s.globals.Define("OBJECT_PHYSICS", IntVal(16))
+	s.globals.Define("OBJECT_PHANTOM", IntVal(17))
+	s.globals.Define("OBJECT_TEMP_ON_REZ", IntVal(18))
+	s.globals.Define("OBJECT_RENDER_WEIGHT", IntVal(19))
+	s.globals.Define("OBJECT_HOVER_HEIGHT", IntVal(20))
+	s.globals.Define("OBJECT_BODY_SHAPE_TYPE", IntVal(21))
+	s.globals.Define("OBJECT_LAST_OWNER_ID", IntVal(22))
+	s.globals.Define("OBJECT_CLICK_ACTION", IntVal(23))
+	s.globals.Define("OBJECT_OMEGA", IntVal(24))
+	s.globals.Define("OBJECT_PRIM_EQUIVALENCE", IntVal(25))
+	s.globals.Define("OBJECT_SERVER_COST", IntVal(26))
+	s.globals.Define("OBJECT_STREAMING_COST", IntVal(27))
+	s.globals.Define("OBJECT_PHYSICS_COST", IntVal(28))
+	s.globals.Define("OBJECT_AI_BEHAVIOR", IntVal(29))
+	s.globals.Define("OBJECT_REZZER_KEY", IntVal(30))
+
+	// ALL_SIDES constant
+	s.globals.Define("ALL_SIDES", IntVal(-1))
+
+	// Index states and functions
+	if scr.States != nil {
+		for _, st := range scr.States.States {
+			s.states[st.Name] = st
+		}
+	}
+
+	// Index global functions, initialize global variables and constants
+	if scr.Globals != nil {
+		for _, g := range scr.Globals.Globals {
+			switch n := g.(type) {
+			case *script.Function:
+				if !n.IsElided() {
+					s.funcs[n.Name] = n
+				}
+			case *script.VariableDecl:
+				if n.IsElided() {
+					continue
+				}
+				var v Value
+				if n.Value != nil {
+					v = s.eval(n.Value, s.globals)
+				} else {
+					v = ZeroValue(n.Type)
+				}
+				s.globals.Define(n.Name, v)
+			case *script.Const:
+				if n.Value != nil {
+					s.globals.Define(n.Name, s.eval(n.Value, s.globals))
+				}
+			case *script.Consts:
+				for _, c := range n.Consts {
+					if c.Value != nil {
+						s.globals.Define(c.Name, s.eval(c.Value, s.globals))
+					}
+				}
+			case *script.Enum:
+				for _, c := range n.Enums {
+					if c.Value != nil {
+						s.globals.Define(c.Name, s.eval(c.Value, s.globals))
+					}
+				}
+			}
+		}
+	}
+
+	return s
+}
+
+// EnqueueEvent adds an event to the queue.
+func (s *Sim) EnqueueEvent(name string, args ...Value) {
+	s.eventQ = append(s.eventQ, Event{Name: name, Args: args})
+}
+
+// Run dispatches all queued events (including state_entry for initial state).
+// The default state name is "default".
+func (s *Sim) Run(initialState string) {
+	s.state = initialState
+	s.EnqueueEvent("state_entry")
+	for len(s.eventQ) > 0 {
+		ev := s.eventQ[0]
+		s.eventQ = s.eventQ[1:]
+		s.dispatch(ev)
+	}
+}
+
+// dispatch finds and executes the named event handler in the current state.
+func (s *Sim) dispatch(ev Event) {
+	st, ok := s.states[s.state]
+	if !ok {
+		return
+	}
+	if st.Events == nil {
+		return
+	}
+	for _, e := range st.Events.Events {
+		if e.Name == ev.Name {
+			s.execEvent(e, ev.Args)
+			return
+		}
+	}
+}
+
+func (s *Sim) execEvent(e *script.Event, args []Value) {
+	env := NewEnv(s.globals)
+	for i, p := range e.Parameters {
+		var v Value
+		if i < len(args) {
+			v = args[i]
+		} else {
+			v = ZeroValue(p.Type)
+		}
+		env.Define(p.Name, v)
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			if ss, ok := r.(stateSignal); ok {
+				s.switchState(ss.name)
+				return
+			}
+			if _, ok := r.(returnSignal); ok {
+				return
+			}
+			panic(r)
+		}
+	}()
+	s.execBlock(e.Body, env)
+}
+
+func (s *Sim) switchState(name string) {
+	if _, ok := s.states[name]; !ok {
+		fmt.Fprintf(s.Out, "[sim] state %q not found\n", name)
+		return
+	}
+	// Fire state_exit in old state
+	s.dispatch(Event{Name: "state_exit"})
+	s.state = name
+	s.EnqueueEvent("state_entry")
+}
+
+// Elapsed returns seconds since sim was created.
+func (s *Sim) Elapsed() float64 {
+	return time.Since(s.startT).Seconds()
+}
+
+// PrimVecToVal converts a prim.Vector (float32) to a simulator Value.
+func PrimVecToVal(v Vector) Value {
+	return VectorVal(float64(v[0]), float64(v[1]), float64(v[2]))
+}
+
+// ValToPrimVec converts a simulator Value to a prim.Vector (float32).
+func ValToPrimVec(v Value) Vector {
+	vv := v.ToVector().vval
+	return Vector{float32(vv[0]), float32(vv[1]), float32(vv[2])}
+}
+
+// PrimRotToVal converts a prim.Rotation (float32) to a simulator Value.
+func PrimRotToVal(r Rotation) Value {
+	return RotationVal(float64(r[0]), float64(r[1]), float64(r[2]), float64(r[3]))
+}
+
+// ValToPrimRot converts a simulator Value to a prim.Rotation (float32).
+func ValToPrimRot(v Value) Rotation {
+	rr := v.ToRotation().rval
+	return Rotation{float32(rr[0]), float32(rr[1]), float32(rr[2]), float32(rr[3])}
+}
+
+// primForLink returns the full Prim for a given link number, or nil if out of range.
+// Link numbering: single-prim object uses 0; multi-prim uses 1-based (1=root).
+// LINK_ROOT (1) always returns the root prim.
+// LINK_THIS (-4) returns the script's own prim.
+func (s *Sim) primForLink(link int32) Prim {
+	const linkRoot = 1
+	const linkThis = -4
+	if link == linkThis {
+		return s.PrimFull
+	}
+	if s.Object == nil || len(s.Object.Prims) == 0 {
+		return s.PrimFull
+	}
+	n := int32(len(s.Object.Prims))
+	if n == 1 {
+		if link == 0 || link == linkRoot {
+			return s.Object.Prims[0]
+		}
+		return nil
+	}
+	// Multi-prim: link 1..n
+	if link < 1 || link > n {
+		return nil
+	}
+	return s.Object.Prims[link-1]
+}
+
+// callFunction executes a user-defined function and returns its result.
+func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
+	env := NewEnv(s.globals)
+	for i, p := range fn.Parameters {
+		var v Value
+		if i < len(args) {
+			v = args[i]
+		} else {
+			v = ZeroValue(p.Type)
+		}
+		env.Define(p.Name, v)
+	}
+	result := Value{}
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				if rs, ok := r.(returnSignal); ok {
+					result = rs.val
+					return
+				}
+				panic(r)
+			}
+		}()
+		s.execBlock(fn.Body, env)
+	}()
+	return result
+}
