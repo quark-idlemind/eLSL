@@ -1,5 +1,11 @@
 package script
 
+import (
+	"fmt"
+	"hash/fnv"
+	"sort"
+)
+
 // AutoInline inlines user-defined functions that are called exactly once.
 // It is enabled by the "auto-inline" pragma and is experimental.
 //
@@ -174,25 +180,65 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	//     than once — re-evaluating a side-effecting call on each use would
 	//     change the semantics of the original single call.
 	remap := map[*Variable]string{}
+	type plist struct {
+		n string
+		v *Variable
+		p Expression
+	}
+	var pls []plist
+	seen := map[string]bool{}
 	for v, p := range params {
-		_, isBinop := p.(*Binop)
-		if isBinop || (autoHasSideEffect(p) && useCount[v] > 1) {
-			remap[v] = nextVar()
+		yy := v.YYp()
+		// Create a unique and deterministic base name for this variable.
+		// Variables must be inserted in a deterministic order otherwise
+		// the sledit program will recompile a script and notice that
+		// something changed (due to map ordering).
+		h := fnv.New32a().Sum([]byte(fmt.Sprintf("%s_%d_%d", yy.file, yy.line, yy.column)))
+		n := fmt.Sprintf("__V_%s_%x", v.Name, h)
+		if seen[n] {
+			yy.Errorf("Saw %s more than once", n)
+		}
+		seen[n] = true
+		pls = append(pls, plist{n: n, v: v, p: p})
+	}
+
+	// Sort on the unique name.
+	sort.Slice(pls, func(i, j int) bool {
+		return pls[i].n < pls[j].n
+	})
+
+	// Now process the variables in deterministic order so nextVar will return
+	// the same value.
+	for _, pl := range pls {
+		_, isBinop := pl.p.(*Binop)
+		if isBinop || (autoHasSideEffect(pl.p) && useCount[pl.v] > 1) {
+			remap[pl.v] = pl.n + nextVar()
 		}
 	}
 
 	// Create temp variables for remapped parameters and prepend to body.
 	srcs := map[*Variable]*Source{}
+
+	type vlist struct {
+		name string
+		v    *Variable
+	}
+	var vars []vlist
 	for k, varName := range remap {
+		vars = append(vars, vlist{name: varName, v: k})
+	}
+	sort.Slice(vars, func(i, j int) bool {
+		return vars[i].name < vars[j].name
+	})
+	for _, e := range vars {
 		vd := &VariableDecl{
-			yy:    k.YY(),
-			Type:  k.GetType(),
-			Name:  varName,
-			Value: params[k],
+			yy:    e.v.YY(),
+			Type:  e.v.GetType(),
+			Name:  e.name,
+			Value: params[e.v],
 		}
-		src := body.yy.scope.Add(&vd.yy, vd.Type, vd.Name, vd)
-		srcs[k] = src
-		vd.Source = src
+		vd.Source = body.yy.scope.Add(&vd.yy, vd.Type, vd.Name, vd)
+		srcs[e.v] = vd.Source
 		body.Statements = append([]Statement{&AStatement{yy: vd.yy, Node: vd}}, body.Statements...)
 	}
 	reparent(body)
@@ -323,7 +369,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	}
 
 	// Declare result variable in the enclosing block's scope.
-	retVarName := nextVar()
+	retVarName := nextVar() + "_return"
 	retDecl := &VariableDecl{yy: yy, Type: f.Return, Name: retVarName}
 	retSrc := encBlock.yy.scope.Add(&retDecl.yy, f.Return, retVarName, retDecl)
 	retDecl.Source = retSrc
