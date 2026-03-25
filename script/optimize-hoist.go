@@ -4,13 +4,15 @@ import "fmt"
 
 // Thresholds for hoisting repeated constants to global variables.
 // These are based on measured bytecode costs:
-//   global integer declaration: ~22 bytes
-//   global float declaration:   ~30 bytes
-//   integer variable ref saves:  4 bytes vs integer constant
-//   float variable ref saves:    8 bytes vs float constant
+//
+//	global integer declaration: ~22 bytes
+//	global float declaration:   ~30 bytes
+//	integer variable ref saves:  4 bytes vs integer constant
+//	float variable ref saves:    8 bytes vs float constant
 //
 // Break-even: integer at 22/4 = 5.5 (hoist at >= 6 uses)
-//             float   at 30/8 = 3.75 (hoist at >= 4 uses)
+//
+//	float   at 30/8 = 3.75 (hoist at >= 4 uses)
 const (
 	hoistIntThreshold   = 6 // hoist integer constant if used this many times or more
 	hoistFloatThreshold = 4 // hoist float constant if used this many times or more
@@ -41,6 +43,9 @@ func skipForHoist(chain []Node, newDecls map[*VariableDecl]bool) bool {
 }
 
 func (s *Script) HoistConstants() {
+	if !s.lexer.pragmas["hoist"] {
+		return
+	}
 	defer s.bailOnFailure()
 
 	// --- Phase 1: count occurrences of each constant ---
@@ -66,9 +71,9 @@ func (s *Script) HoistConstants() {
 	// --- Phase 2: decide which constants to hoist ---
 
 	type hoistedConst struct {
-		name    string
-		typ     KeyWord
-		intVal  int32
+		name     string
+		typ      KeyWord
+		intVal   int32
 		floatVal float64
 	}
 

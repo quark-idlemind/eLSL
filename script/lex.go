@@ -1585,30 +1585,32 @@ func (x *yyLex) pragma(pragma string) {
 	}
 	switch pragma {
 	case "":
-	case "relabel":
-		Obsfucate = true
+	case "auto-inline":
+	case "elide-assignments":
+	case "hoist":
+	case "no-elide":
+	case "no-map":
+	case "no-optimize":
+	case "print-call-tree":
+	case "print-tree-post":
+	case "print-tree-pre":
+	case "show-elides":
+	case "show-refs":
+	case "show-source":
+
+	case "enhanced":
+		for _, pragma := range enhancedIdentifiers {
+			identifiers[pragma[1:]] = identifiers[pragma]
+		}
 	case "obsfucate":
 		Obsfucate = true
 		Space = ""
 		Newline = ""
 		Indent = ""
-	case "show-elides":
-	case "show-source":
-	case "no-elide":
-	case "no-map":
-	case "show-refs":
-	case "print-tree-pre":
-	case "print-tree-post":
-	case "print-call-tree":
-	case "elide-assignments":
-	case "auto-inline":
-	case "no-optimize":
+	case "relabel":
+		Obsfucate = true
 	case "show-debug":
 		ShowDebug = true
-	case "enhanced":
-		for _, pragma := range enhancedIdentifiers {
-			identifiers[pragma[1:]] = identifiers[pragma]
-		}
 	default:
 		if pragma[0] == '$' && identifiers[pragma] != 0 {
 			identifiers[pragma[1:]] = identifiers[pragma]
