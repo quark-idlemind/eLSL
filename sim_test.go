@@ -245,3 +245,57 @@ func TestListOps(t *testing.T) {
 		t.Errorf("got %q, want %q", got, "20")
 	}
 }
+
+func TestFindPrim(t *testing.T) {
+	// Build a small world: one single-prim object and one two-prim object.
+	//
+	//   objects[0]: root "Alpha"  (single prim)
+	//   objects[1]: root "Beta", child "Gamma"
+	makeBox := func(name, uuid string) *simulator.Box {
+		return &simulator.Box{PrimBase: simulator.PrimBase{UUID: uuid, Name: name}}
+	}
+
+	alphaUUID := simulator.NewUUID()
+	betaUUID := simulator.NewUUID()
+	gammaUUID := simulator.NewUUID()
+
+	alpha := makeBox("Alpha", alphaUUID)
+	beta := makeBox("Beta", betaUUID)
+	gamma := makeBox("Gamma", gammaUUID)
+
+	obj1 := &simulator.Object{Prims: []simulator.Prim{alpha}}
+	obj2 := &simulator.Object{Prims: []simulator.Prim{beta, gamma}}
+
+	objects := []*simulator.Object{obj1, obj2}
+
+	tests := []struct {
+		name string
+		want simulator.Prim
+	}{
+		// UUID lookups
+		{alphaUUID, alpha},
+		{betaUUID, beta},
+		{gammaUUID, gamma},
+		{"00000000-0000-0000-0000-000000000000", nil}, // UUID not present
+
+		// Root-prim name lookups
+		{"Alpha", alpha},
+		{"Beta", beta},
+
+		// NAME.CHILD lookups
+		{"Beta.Gamma", gamma},
+
+		// Not found
+		{"Gamma", nil}, // child prim, not a root
+		{"NoExist", nil},
+		{"Beta.NoExist", nil},
+		{"Alpha.Gamma", nil}, // Alpha has no children
+	}
+
+	for _, tc := range tests {
+		got := simulator.FindPrim(tc.name, objects)
+		if got != tc.want {
+			t.Errorf("FindPrim(%q) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

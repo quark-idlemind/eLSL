@@ -8,6 +8,7 @@ package simulator
 import (
 	"crypto/rand"
 	"fmt"
+	"strings"
 	"sync"
 )
 
@@ -17,7 +18,7 @@ const NullKey = "00000000-0000-0000-0000-000000000000"
 // NewUUID generates a random RFC 4122 version 4 UUID string.
 func NewUUID() string {
 	var b [16]byte
-	rand.Read(b[:]) //nolint:errcheck
+	rand.Read(b[:])             //nolint:errcheck
 	b[6] = (b[6] & 0x0f) | 0x40 // version 4
 	b[8] = (b[8] & 0x3f) | 0x80 // variant bits
 	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
@@ -177,3 +178,55 @@ type (
 		Type int    `prim:"2"`
 	}
 )
+
+// FindPrim finds the prim matching the name.  It returns nil if the prim cannot
+// be found.  The name can be one of:
+//
+//	The UUID of a particular prim
+//	The NAME of a root prim
+//	NAME.CHILD  a child prim named CHILD whose root is NAME
+func FindPrim(name string, objects []*Object) Prim {
+	// UUID lookup: UUIDs are read-only after construction so no lock is needed.
+	for _, obj := range objects {
+		for _, p := range obj.Prims {
+			if p.Base().UUID == name {
+				return p
+			}
+		}
+	}
+
+	// Root prim lookup by name.
+	for _, obj := range objects {
+		if len(obj.Prims) > 0 {
+			root := obj.Prims[0]
+			root.Base().Lock()
+			rootName := root.Base().Name
+			root.Base().Unlock()
+			if rootName == name {
+				return root
+			}
+		}
+	}
+
+	// NAME.CHILD lookup.
+	if strings.Contains(name, ".") {
+		for _, obj := range objects {
+			if len(obj.Prims) > 1 {
+				root := obj.Prims[0].Base()
+				root.Lock()
+				rootName := root.Name
+				root.Unlock()
+				for _, child := range obj.Prims[1:] {
+					child.Base().Lock()
+					childName := child.Base().Name
+					child.Base().Unlock()
+					if name == rootName+"."+childName {
+						return child
+					}
+				}
+			}
+		}
+	}
+
+	return nil
+}
