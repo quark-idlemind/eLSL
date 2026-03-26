@@ -5,6 +5,29 @@ import (
 	"strings"
 )
 
+// cloneExpr returns a shallow copy of a constant expression node so that
+// each use-site gets its own distinct node.  This prevents the hoist pass
+// from treating a shared node (still reachable through the *Const parent
+// chain) as already-visited-and-skipped.
+func cloneExpr(e Expression) Expression {
+	switch v := e.(type) {
+	case *IntConstant:
+		c := *v
+		return &c
+	case *FloatConstant:
+		c := *v
+		return &c
+	case *StringConstant:
+		c := *v
+		return &c
+	case *Vector:
+		return &Vector{yy: v.yy, X: cloneExpr(v.X), Y: cloneExpr(v.Y), Z: cloneExpr(v.Z)}
+	case *Quaternion:
+		return &Quaternion{yy: v.yy, X: cloneExpr(v.X), Y: cloneExpr(v.Y), Z: cloneExpr(v.Z), S: cloneExpr(v.S)}
+	}
+	return e
+}
+
 func (s *Script) ExpandConst() {
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, m int) bool {
 		switch t := n.(type) {
@@ -19,7 +42,7 @@ func (s *Script) ExpandConst() {
 			}
 			switch v := t.Source.Node.(type) {
 			case *Const:
-				Replace(t, v.Value)
+				Replace(t, cloneExpr(v.Value))
 			}
 		}
 		return true
@@ -743,6 +766,12 @@ func (s *Script) Optimize1() {
 						pi.Val = int32(bits.TrailingZeros32(uint32(i.Val)))
 						t.Right = &pi
 						t.Op = SHIFT_RIGHT
+						if p, ok := t.Parent().(*Binop); ok {
+							switch p.Op {
+							case '+', '-', '*', '/', '%':
+								Replace(t, &CompoundExpression{Expr: t})
+							}
+						}
 						s.changed = true
 					}
 				} else if left, ok := t.Left.(NumericConstant); ok {

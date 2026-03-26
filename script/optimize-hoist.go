@@ -1,6 +1,27 @@
 package script
 
-import "fmt"
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// hoistReplace performs the replacement for the hoist pass using the walk's
+// chain to find the true structural parent rather than the node's potentially-
+// stale parent field.  When the same constant node appears at multiple
+// positions in the tree (e.g. because two separate sub-trees share the same
+// pointer), t.Parent() may point to the wrong ancestor; the chain always
+// reflects the actual traversal path.
+func hoistReplace(t, newNode Node, chain []Node) {
+	if len(chain) == 0 {
+		return
+	}
+	directParent := chain[len(chain)-1]
+	Inherit(t, newNode)
+	newNode.SetParent(directParent)
+	directParent.Replace(t, newNode)
+	reparent(directParent)
+}
 
 // Thresholds for hoisting repeated constants to global variables.
 // These are based on measured bytecode costs:
@@ -35,6 +56,11 @@ func skipForHoist(chain []Node, newDecls map[*VariableDecl]bool) bool {
 			return true
 		case *VariableDecl:
 			if newDecls != nil && newDecls[v] {
+				return true
+			}
+			// Global variable initializers must be constants; skip them so we
+			// neither count nor replace their values.
+			if _, ok := v.Parent().(*GlobalList); ok {
 				return true
 			}
 		}
@@ -80,20 +106,19 @@ func (s *Script) HoistConstants() {
 	var hoisted []hoistedConst
 	intToName := map[int32]string{}
 	floatToName := map[float64]string{}
-	idx := 0
 
 	for val, cnt := range intCount {
 		if cnt >= hoistIntThreshold {
-			name := fmt.Sprintf("__K%d", idx)
-			idx++
+			name := fmt.Sprintf("_K_%d", uint32(val))
 			intToName[val] = name
 			hoisted = append(hoisted, hoistedConst{name: name, typ: INTEGER, intVal: val})
 		}
 	}
 	for val, cnt := range floatCount {
 		if cnt >= hoistFloatThreshold {
-			name := fmt.Sprintf("__K%d", idx)
-			idx++
+			// Mangle %g into a valid identifier: replace '-' with 'm', '.' with 'p', drop '+'.
+			s := strings.NewReplacer("-", "m", ".", "p", "+", "").Replace(fmt.Sprintf("%g", val))
+			name := "_K_" + s
 			floatToName[val] = name
 			hoisted = append(hoisted, hoistedConst{name: name, typ: FLOAT, floatVal: val})
 		}
@@ -102,6 +127,10 @@ func (s *Script) HoistConstants() {
 	if len(hoisted) == 0 {
 		return
 	}
+
+	sort.Slice(hoisted, func(i, j int) bool {
+		return hoisted[i].name < hoisted[j].name
+	})
 
 	// --- Phase 3: create global declarations and register in scope ---
 
@@ -146,12 +175,12 @@ func (s *Script) HoistConstants() {
 		case *IntConstant:
 			if name, ok := intToName[t.Val]; ok {
 				src := yy.Lookup(name)
-				Replace(t, &LValue{yy: yy, Type: INTEGER, Name: name, Source: src})
+				hoistReplace(t, &LValue{yy: yy, Type: INTEGER, Name: name, Source: src}, chain)
 			}
 		case *FloatConstant:
 			if name, ok := floatToName[t.Val]; ok {
 				src := yy.Lookup(name)
-				Replace(t, &LValue{yy: yy, Type: FLOAT, Name: name, Source: src})
+				hoistReplace(t, &LValue{yy: yy, Type: FLOAT, Name: name, Source: src}, chain)
 			}
 		}
 		return true
