@@ -1456,7 +1456,6 @@ func (x *yyLex) getIdentifier() *token {
 		x.get()
 	}
 	if x.i < len(x.data) && x.data[x.i] == '\n' {
-		x.line--
 		x.col = 0
 	}
 	s := string(x.data[start:x.i])
