@@ -11,3 +11,6 @@ type Event struct {
 type returnSignal struct{ val Value }
 type jumpSignal struct{ label string }
 type stateSignal struct{ name string }
+
+// stopEvent is sent on Sim.ch to terminate the Run loop (e.g. by llRemoveInventory).
+type stopEvent struct{}

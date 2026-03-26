@@ -3,6 +3,7 @@ package simulator
 import (
 	"fmt"
 	"io"
+	"sync/atomic"
 	"time"
 
 	"github.com/quark-idlemind/elsl/script"
@@ -10,19 +11,21 @@ import (
 
 // Sim is an LSL script simulator.
 type Sim struct {
-	scr      *script.Script
-	globals  *Env
-	state    string
-	states   map[string]*script.State
-	funcs    map[string]*script.Function
-	builtins map[string]func(*Sim, []Value) Value
-	eventQ   []Event
-	Out      io.Writer      // output for llSay/llOwnerSay etc.
-	Prim     *PrimBase // prim this script is running inside (convenience accessor)
-	PrimFull Prim      // full typed prim (needed for PRIM_TYPE reflection)
-	Object   *Object   // the object (linked set) containing this prim
-	startT   time.Time
-	timer    float64 // timer interval (0 = off)
+	scr        *script.Script
+	globals    *Env
+	state      string
+	states     map[string]*script.State
+	funcs      map[string]*script.Function
+	builtins   map[string]func(*Sim, []Value) Value
+	ch         chan any       // buffered queue carrying Event or stopEvent (capacity 64)
+	stopped    atomic.Bool   // set true when the script is terminated
+	Out        io.Writer     // output for llSay/llOwnerSay etc.
+	Prim       *PrimBase     // prim this script is running inside (convenience accessor)
+	PrimFull   Prim          // full typed prim (needed for PRIM_TYPE reflection)
+	Object     *Object       // the object (linked set) containing this prim
+	ScriptName string        // inventory name of this script
+	startT     time.Time
+	timer      float64 // timer interval (0 = off)
 }
 
 // New creates a Sim from a parsed script and initializes global state.
@@ -35,6 +38,7 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 		scr:    scr,
 		states: make(map[string]*script.State),
 		funcs:  make(map[string]*script.Function),
+		ch:     make(chan any, 64),
 		Out:    out,
 		Prim:   p.Base(),
 		startT: time.Now(),
@@ -247,20 +251,63 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 	return s
 }
 
-// EnqueueEvent adds an event to the queue.
+// EnqueueEvent sends an event to the script's event channel.
+// It is non-blocking: if the channel is full (64 events), the event is dropped.
+// Does nothing if the script has been stopped.
 func (s *Sim) EnqueueEvent(name string, args ...Value) {
-	s.eventQ = append(s.eventQ, Event{Name: name, Args: args})
+	if s.stopped.Load() {
+		return
+	}
+	select {
+	case s.ch <- Event{Name: name, Args: args}:
+	default: // drop if channel full (LSL silently drops excess events)
+	}
 }
 
-// Run dispatches all queued events (including state_entry for initial state).
-// The default state name is "default".
+// enqueueStop sends a stopEvent to terminate the Run loop.
+func (s *Sim) enqueueStop() {
+	if s.stopped.CompareAndSwap(false, true) {
+		s.ch <- stopEvent{}
+	}
+}
+
+// Run executes the script, blocking until a stopEvent is received or the channel is closed.
+// Meant to be called in a goroutine:
+//
+//	wg.Add(1)
+//	go func() { defer wg.Done(); sim.Run("default") }()
 func (s *Sim) Run(initialState string) {
 	s.state = initialState
 	s.EnqueueEvent("state_entry")
-	for len(s.eventQ) > 0 {
-		ev := s.eventQ[0]
-		s.eventQ = s.eventQ[1:]
-		s.dispatch(ev)
+	for msg := range s.ch {
+		switch ev := msg.(type) {
+		case Event:
+			s.dispatch(ev)
+		case stopEvent:
+			fmt.Printf("Stop event\n")
+			return
+		}
+	}
+	fmt.Printf("Channel is closed\n")
+}
+
+// Drain executes the script synchronously, processing events until the queue is empty.
+// Useful for tests and single-script command-line use where there are no external event sources.
+func (s *Sim) Drain(initialState string) {
+	s.state = initialState
+	s.EnqueueEvent("state_entry")
+	for {
+		select {
+		case msg := <-s.ch:
+			switch ev := msg.(type) {
+			case Event:
+				s.dispatch(ev)
+			case stopEvent:
+				return
+			}
+		default:
+			return
+		}
 	}
 }
 

@@ -55,6 +55,9 @@ type PrimJSON struct {
 	// Sculpt-specific
 	SculptMap  string `json:"sculptmap,omitempty"`
 	SculptType *int   `json:"sculpttype,omitempty"`
+
+	// Scripts to run in this prim (paths to .lsl files)
+	Scripts []string `json:"scripts,omitempty"`
 }
 
 // ObjectJSON is the JSON representation of an object (linked set of prims).
@@ -75,27 +78,43 @@ func LoadObjects(path string) ([]*Object, error) {
 
 // ParseObjects unmarshals JSON bytes into a slice of Objects.
 func ParseObjects(data []byte) ([]*Object, error) {
+	objects, _, err := ParseObjectsFull(data)
+	return objects, err
+}
+
+// ParseObjectsFull unmarshals JSON bytes and returns both the parsed Objects
+// and the raw ObjectJSON (which includes Scripts paths per prim).
+func ParseObjectsFull(data []byte) ([]*Object, []ObjectJSON, error) {
 	var raw []ObjectJSON
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, fmt.Errorf("parsing prim JSON: %w", err)
+		return nil, nil, fmt.Errorf("parsing prim JSON: %w", err)
 	}
 	objects := make([]*Object, len(raw))
 	for i, oj := range raw {
 		if len(oj.Prims) == 0 {
-			return nil, fmt.Errorf("object %d: prims list is empty", i)
+			return nil, nil, fmt.Errorf("object %d: prims list is empty", i)
 		}
 		obj := &Object{Prims: make([]Prim, len(oj.Prims))}
 		for j, pj := range oj.Prims {
 			p, err := parsePrimJSON(pj)
 			if err != nil {
-				return nil, fmt.Errorf("object %d prim %d: %w", i, j, err)
+				return nil, nil, fmt.Errorf("object %d prim %d: %w", i, j, err)
 			}
 			p.Base().Object = obj
 			obj.Prims[j] = p
 		}
 		objects[i] = obj
 	}
-	return objects, nil
+	return objects, raw, nil
+}
+
+// LoadObjectsFull reads a JSON file and returns both parsed Objects and raw ObjectJSON.
+func LoadObjectsFull(path string) ([]*Object, []ObjectJSON, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ParseObjectsFull(data)
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────

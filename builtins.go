@@ -903,8 +903,23 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	}
 
 	// ── Misc ────────────────────────────────────────────────────────────────
-	m["llGetScriptName"] = func(_ *Sim, _ []Value) Value {
-		return StringVal("Script")
+	m["llGetScriptName"] = func(s *Sim, _ []Value) Value {
+		return StringVal(s.ScriptName)
+	}
+	m["llRemoveInventory"] = func(s *Sim, args []Value) Value {
+		if len(args) > 0 && sarg(args, 0) == s.ScriptName {
+			pb := s.Prim
+			pb.Lock()
+			for i, sim := range pb.Scripts {
+				if sim == s {
+					pb.Scripts = append(pb.Scripts[:i], pb.Scripts[i+1:]...)
+					break
+				}
+			}
+			pb.Unlock()
+			s.enqueueStop()
+		}
+		return Value{}
 	}
 	m["llResetScript"] = func(s *Sim, _ []Value) Value {
 		// Re-trigger state_entry on current state

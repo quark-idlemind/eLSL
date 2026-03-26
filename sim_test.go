@@ -28,7 +28,7 @@ func runScriptOpts(t *testing.T, src string, pragmas []string, events ...string)
 	for _, ev := range events {
 		sim.EnqueueEvent(ev)
 	}
-	sim.Run("default")
+	sim.Drain("default")
 	return strings.TrimSpace(buf.String())
 }
 
@@ -205,7 +205,7 @@ func TestPrim(t *testing.T) {
 	var buf bytes.Buffer
 	p := simulator.DefaultObject()
 	sim := simulator.New(result.Script, p, &buf)
-	sim.Run("default")
+	sim.Drain("default")
 	got := strings.TrimSpace(buf.String())
 	want := "Object\nMyPrim"
 	if got != want {
