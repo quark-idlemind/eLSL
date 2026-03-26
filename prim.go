@@ -39,6 +39,13 @@ const (
 	MaxDesc     = 127   // Maximum UTF-8 length of the prim's description
 )
 
+// PassTouches constants for llPassTouches / PrimBase.PassTouches.
+const (
+	PassIfNotHandled = 0 // PASS_IF_NOT_HANDLED: pass touch to root only if no touch handler in this prim
+	PassAlways       = 1 // PASS_ALWAYS: always pass touch to root
+	PassNever        = 2 // PASS_NEVER: never pass touch to root
+)
+
 // A Prim is any type of prim.
 type Prim interface {
 	IsPrim() bool
@@ -82,13 +89,14 @@ type PrimBase struct {
 
 	mu sync.Mutex // guards all mutable fields below
 
-	Name  string // Name of the prim
-	Desc  string // Description of the prim
-	Type  int    // Type of the prim
-	Size  Vector
-	Pos   Vector   // Child prim's relative position or root prims location
-	Rot   Rotation // Child prim's relative rotation or root prims rotation
-	Group string   // UUID of the prim's group (NullKey if none)
+	Name        string // Name of the prim
+	Desc        string // Description of the prim
+	Type        int    // Type of the prim
+	Size        Vector
+	Pos         Vector   // Child prim's relative position or root prims location
+	Rot         Rotation // Child prim's relative rotation or root prims rotation
+	Group       string   // UUID of the prim's group (NullKey if none)
+	PassTouches int      // PASS_IF_NOT_HANDLED / PASS_ALWAYS / PASS_NEVER
 
 	Scripts []*Sim // Scripts running in this prim
 
@@ -178,6 +186,52 @@ type (
 		Type int    `prim:"2"`
 	}
 )
+
+// deliverToScripts enqueues eventName to every script in the list.
+func deliverToScripts(scripts []*Sim, eventName string, args []Value) {
+	for _, sim := range scripts {
+		sim.EnqueueEvent(eventName, args...)
+	}
+}
+
+// DeliverTouch routes a touch_start, touch, or touch_end event to the
+// appropriate scripts according to the prim's PassTouches setting.
+//
+//   - PassAlways: deliver to the root prim's scripts.
+//   - PassNever: deliver to this prim's scripts.
+//   - PassIfNotHandled: deliver to this prim's scripts if any of them has a
+//     handler for the event; otherwise deliver to the root prim's scripts.
+func (p *PrimBase) DeliverTouch(eventName string, args ...Value) {
+	p.Lock()
+	mode := p.PassTouches
+	scripts := append([]*Sim(nil), p.Scripts...)
+	p.Unlock()
+
+	root := p.Object.Prims[0].Base()
+
+	switch mode {
+	case PassAlways:
+		root.Lock()
+		rootScripts := append([]*Sim(nil), root.Scripts...)
+		root.Unlock()
+		deliverToScripts(rootScripts, eventName, args)
+
+	case PassNever:
+		deliverToScripts(scripts, eventName, args)
+
+	default: // PassIfNotHandled
+		for _, sim := range scripts {
+			if sim.HasEventHandler(eventName) {
+				deliverToScripts(scripts, eventName, args)
+				return
+			}
+		}
+		root.Lock()
+		rootScripts := append([]*Sim(nil), root.Scripts...)
+		root.Unlock()
+		deliverToScripts(rootScripts, eventName, args)
+	}
+}
 
 // FindPrim finds the prim matching the name.  It returns nil if the prim cannot
 // be found.  The name can be one of:

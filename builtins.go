@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
 )
 
 func makeBuiltins() map[string]func(*Sim, []Value) Value {
@@ -929,6 +928,17 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llSetScriptState"] = func(_ *Sim, _ []Value) Value { return Value{} }
 	m["llGetScriptState"] = func(_ *Sim, _ []Value) Value { return IntVal(1) }
 	m["llScriptProfiler"] = func(_ *Sim, _ []Value) Value { return Value{} }
+	m["llPassTouches"] = func(s *Sim, args []Value) Value {
+		// No effect when called from the root prim.
+		if len(s.Prim.Object.Prims) == 0 || s.Prim.Object.Prims[0].Base() == s.Prim {
+			return Value{}
+		}
+		pb := s.Prim
+		pb.Lock()
+		pb.PassTouches = int(iarg(args, 0))
+		pb.Unlock()
+		return Value{}
+	}
 
 	// Key generation stub
 	m["llGenerateKey"] = func(_ *Sim, _ []Value) Value {

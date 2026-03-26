@@ -299,3 +299,189 @@ func TestFindPrim(t *testing.T) {
 		}
 	}
 }
+
+func TestPassTouches(t *testing.T) {
+	// Build a two-prim object: root and one child.
+	root := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Root"}}
+	child := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Child"}}
+	obj := &simulator.Object{Prims: []simulator.Prim{root, child}}
+	root.Object = obj
+	child.Object = obj
+
+	parse := func(src string) *script.Script {
+		t.Helper()
+		result := script.Parse("test", []byte(src), nil, nil)
+		if result.Fatal || result.Script == nil || result.Script.Failed {
+			t.Fatal("parse failed")
+		}
+		return result.Script
+	}
+	run := func(scr *script.Script, prim simulator.Prim) {
+		t.Helper()
+		var buf bytes.Buffer
+		simulator.New(scr, prim, &buf).Drain("default")
+	}
+
+	// Called from the root prim: no effect regardless of argument.
+	scr := parse(`default { state_entry() { llPassTouches(PASS_ALWAYS); } }`)
+	run(scr, root)
+	if root.PassTouches != simulator.PassIfNotHandled {
+		t.Errorf("root prim PassTouches = %d after llPassTouches, want %d (no effect from root)",
+			root.PassTouches, simulator.PassIfNotHandled)
+	}
+
+	// Called from a child prim: each constant should be stored.
+	tests := []struct {
+		src  string
+		want int
+	}{
+		{`default { state_entry() { llPassTouches(PASS_ALWAYS); } }`, simulator.PassAlways},
+		{`default { state_entry() { llPassTouches(PASS_NEVER); } }`, simulator.PassNever},
+		{`default { state_entry() { llPassTouches(PASS_IF_NOT_HANDLED); } }`, simulator.PassIfNotHandled},
+	}
+	for _, tc := range tests {
+		child.PassTouches = simulator.PassIfNotHandled // reset
+		run(parse(tc.src), child)
+		if child.PassTouches != tc.want {
+			t.Errorf("child prim PassTouches = %d, want %d", child.PassTouches, tc.want)
+		}
+	}
+}
+
+func TestDeliverTouch(t *testing.T) {
+	// Build a two-prim object.  Each prim gets a script whose touch_start
+	// handler records that it was called via llOwnerSay.
+	const touchSrc = `default {
+		state_entry() {}
+		touch_start(integer n) { llOwnerSay("touched"); }
+	}`
+	const noTouchSrc = `default { state_entry() {} }`
+
+	parseAndSim := func(src string, prim simulator.Prim, buf *bytes.Buffer) *simulator.Sim {
+		t.Helper()
+		result := script.Parse("test", []byte(src), nil, nil)
+		if result.Fatal || result.Script == nil || result.Script.Failed {
+			t.Fatal("parse failed")
+		}
+		sim := simulator.New(result.Script, prim, buf)
+		// Prime the sim: run state_entry so s.state is set and handlers are registered.
+		sim.Drain("default")
+		return sim
+	}
+
+	type world struct {
+		root, child         *simulator.Box
+		rootSim, childSim   *simulator.Sim
+		rootBuf, childBuf   *bytes.Buffer
+	}
+
+	setup := func(rootSrc, childSrc string) world {
+		root := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Root"}}
+		child := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Child"}}
+		obj := &simulator.Object{Prims: []simulator.Prim{root, child}}
+		root.Object = obj
+		child.Object = obj
+
+		rootBuf := &bytes.Buffer{}
+		childBuf := &bytes.Buffer{}
+
+		rootSim := parseAndSim(rootSrc, root, rootBuf)
+		root.Scripts = []*simulator.Sim{rootSim}
+
+		childSim := parseAndSim(childSrc, child, childBuf)
+		child.Scripts = []*simulator.Sim{childSim}
+
+		return world{root, child, rootSim, childSim, rootBuf, childBuf}
+	}
+
+	// drain processes any events enqueued by DeliverTouch.
+	drain := func(w world) {
+		w.rootSim.DrainPending()
+		w.childSim.DrainPending()
+	}
+
+	touched := func(buf *bytes.Buffer) bool {
+		return strings.Contains(buf.String(), "touched")
+	}
+
+	// PASS_ALWAYS: event always goes to root, regardless of child handler.
+	t.Run("PassAlways_childHasHandler", func(t *testing.T) {
+		w := setup(touchSrc, touchSrc)
+		w.child.PassTouches = simulator.PassAlways
+		w.child.DeliverTouch("touch_start")
+		drain(w)
+		if !touched(w.rootBuf) {
+			t.Error("root should have received touch_start")
+		}
+		if touched(w.childBuf) {
+			t.Error("child should not have received touch_start")
+		}
+	})
+
+	t.Run("PassAlways_childNoHandler", func(t *testing.T) {
+		w := setup(touchSrc, noTouchSrc)
+		w.child.PassTouches = simulator.PassAlways
+		w.child.DeliverTouch("touch_start")
+		drain(w)
+		if !touched(w.rootBuf) {
+			t.Error("root should have received touch_start")
+		}
+		if touched(w.childBuf) {
+			t.Error("child should not have received touch_start")
+		}
+	})
+
+	// PASS_NEVER: event always stays in child, regardless of child handler.
+	t.Run("PassNever_childHasHandler", func(t *testing.T) {
+		w := setup(touchSrc, touchSrc)
+		w.child.PassTouches = simulator.PassNever
+		w.child.DeliverTouch("touch_start")
+		drain(w)
+		if touched(w.rootBuf) {
+			t.Error("root should not have received touch_start")
+		}
+		if !touched(w.childBuf) {
+			t.Error("child should have received touch_start")
+		}
+	})
+
+	t.Run("PassNever_childNoHandler", func(t *testing.T) {
+		w := setup(touchSrc, noTouchSrc)
+		w.child.PassTouches = simulator.PassNever
+		w.child.DeliverTouch("touch_start")
+		drain(w)
+		if touched(w.rootBuf) {
+			t.Error("root should not have received touch_start")
+		}
+		if touched(w.childBuf) {
+			t.Error("child should not have received touch_start (no handler)")
+		}
+	})
+
+	// PASS_IF_NOT_HANDLED: child handles if it has a handler, else root handles.
+	t.Run("PassIfNotHandled_childHasHandler", func(t *testing.T) {
+		w := setup(touchSrc, touchSrc)
+		w.child.PassTouches = simulator.PassIfNotHandled
+		w.child.DeliverTouch("touch_start")
+		drain(w)
+		if touched(w.rootBuf) {
+			t.Error("root should not have received touch_start (child handles it)")
+		}
+		if !touched(w.childBuf) {
+			t.Error("child should have received touch_start")
+		}
+	})
+
+	t.Run("PassIfNotHandled_childNoHandler", func(t *testing.T) {
+		w := setup(touchSrc, noTouchSrc)
+		w.child.PassTouches = simulator.PassIfNotHandled
+		w.child.DeliverTouch("touch_start")
+		drain(w)
+		if !touched(w.rootBuf) {
+			t.Error("root should have received touch_start (child has no handler)")
+		}
+		if touched(w.childBuf) {
+			t.Error("child should not have received touch_start")
+		}
+	})
+}

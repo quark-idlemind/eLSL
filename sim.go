@@ -17,13 +17,13 @@ type Sim struct {
 	states     map[string]*script.State
 	funcs      map[string]*script.Function
 	builtins   map[string]func(*Sim, []Value) Value
-	ch         chan any       // buffered queue carrying Event or stopEvent (capacity 64)
-	stopped    atomic.Bool   // set true when the script is terminated
-	Out        io.Writer     // output for llSay/llOwnerSay etc.
-	Prim       *PrimBase     // prim this script is running inside (convenience accessor)
-	PrimFull   Prim          // full typed prim (needed for PRIM_TYPE reflection)
-	Object     *Object       // the object (linked set) containing this prim
-	ScriptName string        // inventory name of this script
+	ch         chan any    // buffered queue carrying Event or stopEvent (capacity 64)
+	stopped    atomic.Bool // set true when the script is terminated
+	Out        io.Writer   // output for llSay/llOwnerSay etc.
+	Prim       *PrimBase   // prim this script is running inside (convenience accessor)
+	PrimFull   Prim        // full typed prim (needed for PRIM_TYPE reflection)
+	Object     *Object     // the object (linked set) containing this prim
+	ScriptName string      // inventory name of this script
 	startT     time.Time
 	timer      float64 // timer interval (0 = off)
 }
@@ -175,6 +175,10 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 	s.globals.Define("LINK_ALL_OTHERS", IntVal(-3))
 	s.globals.Define("LINK_THIS", IntVal(-4))
 
+	s.globals.Define("PASS_IF_NOT_HANDLED", IntVal(0))
+	s.globals.Define("PASS_ALWAYS", IntVal(1))
+	s.globals.Define("PASS_NEVER", IntVal(2))
+
 	// OBJECT_* extra constants (OBJECT_NAME..CREATOR already defined above)
 	s.globals.Define("OBJECT_RUNNING_SCRIPT_COUNT", IntVal(9))
 	s.globals.Define("OBJECT_TOTAL_SCRIPT_COUNT", IntVal(10))
@@ -309,6 +313,41 @@ func (s *Sim) Drain(initialState string) {
 			return
 		}
 	}
+}
+
+// DrainPending processes all events currently in the channel without sending a
+// new state_entry.  Useful after externally enqueueing events (e.g. from
+// DeliverTouch) when the sim is not running in a goroutine.
+func (s *Sim) DrainPending() {
+	for {
+		select {
+		case msg := <-s.ch:
+			switch ev := msg.(type) {
+			case Event:
+				s.dispatch(ev)
+			case stopEvent:
+				return
+			}
+		default:
+			return
+		}
+	}
+}
+
+// HasEventHandler reports whether the script has a handler for eventName in
+// its current state.  s.states is immutable after New, so no lock is needed;
+// s.state is read without a lock (acceptable in a simulation context).
+func (s *Sim) HasEventHandler(eventName string) bool {
+	st, ok := s.states[s.state]
+	if !ok || st.Events == nil {
+		return false
+	}
+	for _, e := range st.Events.Events {
+		if e.Name == eventName {
+			return true
+		}
+	}
+	return false
 }
 
 // dispatch finds and executes the named event handler in the current state.
