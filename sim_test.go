@@ -128,8 +128,8 @@ func TestVector(t *testing.T) {
 		llOwnerSay((string)v.x);
 	} }`
 	got := runScript(t, src)
-	if got != "1.0" {
-		t.Errorf("got %q, want %q", got, "1.0")
+	if got != "1.000000" {
+		t.Errorf("got %q, want %q", got, "1.000000")
 	}
 }
 
@@ -175,8 +175,8 @@ func TestFieldAssign(t *testing.T) {
 		llOwnerSay((string)v.x);
 	} }`
 	got := runScript(t, src)
-	if got != "10.0" {
-		t.Errorf("got %q, want %q", got, "10.0")
+	if got != "10.000000" {
+		t.Errorf("got %q, want %q", got, "10.000000")
 	}
 }
 

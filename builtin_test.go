@@ -73,18 +73,18 @@ func TestMathBuiltins(t *testing.T) {
 			// Store in variable to force runtime formatting (not compile-time folding).
 			"llFabs_negative",
 			`default { state_entry() { float r = llFabs(-3.5); llOwnerSay((string)r); } }`,
-			"3.5",
+			"3.500000",
 		},
 		{
 			// Use a variable argument to prevent compile-time constant folding.
 			"llSqrt",
 			`default { state_entry() { float x = 4.0; float r = llSqrt(x); llOwnerSay((string)r); } }`,
-			"2.0",
+			"2.000000",
 		},
 		{
 			"llPow",
 			`default { state_entry() { float b = 2.0; float r = llPow(b, 3.0); llOwnerSay((string)r); } }`,
-			"8.0",
+			"8.000000",
 		},
 		{
 			"llFloor_positive",
@@ -119,7 +119,7 @@ func TestMathBuiltins(t *testing.T) {
 		{
 			"llLog_one",
 			`default { state_entry() { float x = 1.0; float r = llLog(x); llOwnerSay((string)r); } }`,
-			"0.0",
+			"0.000000",
 		},
 		{
 			"llModPow",
@@ -151,32 +151,32 @@ func TestTrigBuiltins(t *testing.T) {
 		{
 			"llSin_zero",
 			`default { state_entry() { float x = 0.0; float r = llSin(x); llOwnerSay((string)r); } }`,
-			"0.0",
+			"0.000000",
 		},
 		{
 			"llCos_zero",
 			`default { state_entry() { float x = 0.0; float r = llCos(x); llOwnerSay((string)r); } }`,
-			"1.0",
+			"1.000000",
 		},
 		{
 			"llTan_zero",
 			`default { state_entry() { float x = 0.0; float r = llTan(x); llOwnerSay((string)r); } }`,
-			"0.0",
+			"0.000000",
 		},
 		{
 			"llAsin_zero",
 			`default { state_entry() { float x = 0.0; float r = llAsin(x); llOwnerSay((string)r); } }`,
-			"0.0",
+			"0.000000",
 		},
 		{
 			"llAcos_one",
 			`default { state_entry() { float x = 1.0; float r = llAcos(x); llOwnerSay((string)r); } }`,
-			"0.0",
+			"0.000000",
 		},
 		{
 			"llAtan2_zero",
 			`default { state_entry() { float x = 0.0; float y = 1.0; float r = llAtan2(x, y); llOwnerSay((string)r); } }`,
-			"0.0",
+			"0.000000",
 		},
 	}
 	for _, tc := range tests {
@@ -320,7 +320,7 @@ func TestListAccess(t *testing.T) {
 		{
 			"List2Float",
 			`default { state_entry() { list l = [1.5, 2.5]; llOwnerSay((string)llList2Float(l, 0)); } }`,
-			"1.5",
+			"1.500000",
 		},
 		{
 			"List2Key",
@@ -569,7 +569,7 @@ func TestObjectProperties(t *testing.T) {
 		} }`
 		got := runScript(t, src)
 		lines := strings.Split(got, "\n")
-		if len(lines) != 3 || lines[0] != "1.0" || lines[1] != "2.0" || lines[2] != "3.0" {
+		if len(lines) != 3 || lines[0] != "1.000000" || lines[1] != "2.000000" || lines[2] != "3.000000" {
 			t.Errorf("got %q", got)
 		}
 	})
@@ -581,8 +581,8 @@ func TestObjectProperties(t *testing.T) {
 			llOwnerSay((string)s.x);
 		} }`
 		got := runScript(t, src)
-		if got != "2.0" {
-			t.Errorf("got %q, want %q", got, "2.0")
+		if got != "2.000000" {
+			t.Errorf("got %q, want %q", got, "2.000000")
 		}
 	})
 

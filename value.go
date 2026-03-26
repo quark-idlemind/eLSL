@@ -13,7 +13,7 @@ import (
 type Kind int
 
 const (
-	KInt      Kind = iota
+	KInt Kind = iota
 	KFloat
 	KString
 	KKey
@@ -33,7 +33,7 @@ type Value struct {
 	rval [4]float64 // x, y, z, s
 }
 
-func IntVal(v int32) Value    { return Value{kind: KInt, ival: v} }
+func IntVal(v int32) Value     { return Value{kind: KInt, ival: v} }
 func FloatVal(v float64) Value { return Value{kind: KFloat, fval: v} }
 func StringVal(v string) Value { return Value{kind: KString, sval: v} }
 func KeyVal(v string) Value    { return Value{kind: KKey, sval: v} }
@@ -52,10 +52,10 @@ func RotationVal(x, y, z, s float64) Value {
 
 func (v Value) Kind() Kind { return v.kind }
 
-func (v Value) IVal() int32    { return v.ival }
-func (v Value) FVal() float64  { return v.fval }
-func (v Value) SVal() string   { return v.sval }
-func (v Value) LVal() []Value  { return v.lval }
+func (v Value) IVal() int32      { return v.ival }
+func (v Value) FVal() float64    { return v.fval }
+func (v Value) SVal() string     { return v.sval }
+func (v Value) LVal() []Value    { return v.lval }
 func (v Value) VVal() [3]float64 { return v.vval }
 func (v Value) RVal() [4]float64 { return v.rval }
 
@@ -330,13 +330,6 @@ func formatFloat(f float64) string {
 	if math.IsNaN(f) {
 		return "NaN"
 	}
-	// Use float32 precision like LSL
-	s := strconv.FormatFloat(float64(float32(f)), 'f', 6, 32)
-	if strings.Contains(s, ".") {
-		s = strings.TrimRight(s, "0")
-		if strings.HasSuffix(s, ".") {
-			s += "0"
-		}
-	}
-	return s
+	// Use float32 precision with 6 decimal places, matching LSL's (string) cast format.
+	return strconv.FormatFloat(float64(float32(f)), 'f', 6, 32)
 }
