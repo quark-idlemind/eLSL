@@ -80,7 +80,7 @@ func (s *Script) HoistConstants() {
 	floatCount := map[float64]int{}
 
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
-		// Skip Const definitions, vector/rotation literals — their component
+		// Skip Const definitions, vector/rotation literals -- their component
 		// values must stay as literals.
 		if skipForHoist(chain, nil) {
 			return false

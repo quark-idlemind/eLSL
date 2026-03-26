@@ -638,13 +638,13 @@ func (s *Script) Optimize1() {
 					return true
 				}
 				if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
-					// llStringLength(s) == 0  →  s == ""
+					// llStringLength(s) == 0  ->  s == ""
 					if c, ok := t.Left.(*Call); ok && c.Name == "llStringLength" && len(c.Parameters) == 1 {
 						Replace(t, &Binop{yy: t.yy, Op: EQ, Left: c.Parameters[0], Right: &StringConstant{yy: t.yy, Val: ""}})
 						changed = true
 						return true
 					}
-					// n == 0  →  !n  (integer operand)
+					// n == 0  ->  !n  (integer operand)
 					if t.Left.GetType() == INTEGER {
 						Replace(t, &Prefix{yy: t.yy, Op: '!', Right: t.Left})
 						changed = true
@@ -661,13 +661,13 @@ func (s *Script) Optimize1() {
 					return true
 				}
 				if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
-					// llStringLength(s) != 0  →  s != ""
+					// llStringLength(s) != 0  ->  s != ""
 					if c, ok := t.Left.(*Call); ok && c.Name == "llStringLength" && len(c.Parameters) == 1 {
 						Replace(t, &Binop{yy: t.yy, Op: NEQ, Left: c.Parameters[0], Right: &StringConstant{yy: t.yy, Val: ""}})
 						changed = true
 						return true
 					}
-					// n != 0  →  n  (only safe in boolean context)
+					// n != 0  ->  n  (only safe in boolean context)
 					if t.Left.GetType() == INTEGER && isBoolContext(t) {
 						Replace(t, t.Left)
 						changed = true
@@ -676,7 +676,7 @@ func (s *Script) Optimize1() {
 				}
 				return true
 			case '>':
-				// llStringLength(s) > 0  →  s != ""
+				// llStringLength(s) > 0  ->  s != ""
 				if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
 					if c, ok := t.Left.(*Call); ok && c.Name == "llStringLength" && len(c.Parameters) == 1 {
 						Replace(t, &Binop{yy: t.yy, Op: NEQ, Left: c.Parameters[0], Right: &StringConstant{yy: t.yy, Val: ""}})

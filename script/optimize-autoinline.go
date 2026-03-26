@@ -145,7 +145,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	body := f.Body.Clone().(*Block)
 	reparent(body)
 
-	// Build parameter → expression map (same heuristic as Inline()).
+	// Build parameter -> expression map (same heuristic as Inline()).
 	params := map[*Variable]Expression{}
 	for i, p := range f.Parameters {
 		if i < len(c.Parameters) {
@@ -177,7 +177,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	// A temp is required when:
 	//   - the argument is a *Binop (original safety net for complex exprs), or
 	//   - the argument has side effects (contains a Call) AND is used more
-	//     than once — re-evaluating a side-effecting call on each use would
+	//     than once -- re-evaluating a side-effecting call on each use would
 	//     change the semantics of the original single call.
 	remap := map[*Variable]string{}
 	type plist struct {
@@ -273,7 +273,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	if f.Return == 0 {
 		as, ok := c.Parent().(*AStatement)
 		if !ok {
-			return false // void function used as expression — skip
+			return false // void function used as expression -- skip
 		}
 		if len(body.Statements) == 0 {
 			as.Node = nil
@@ -365,7 +365,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 
 	_, encBlock, idx := autoFindEnclosingStmt(c)
 	if encBlock == nil {
-		return false // cannot find a block to insert into — skip
+		return false // cannot find a block to insert into -- skip
 	}
 
 	// Declare result variable in the enclosing block's scope.

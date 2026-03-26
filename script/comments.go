@@ -174,7 +174,7 @@ Check:
 		case "":
 		case "NAME:", "INPUT:", "OUTPUT:", "ERROR:", "SKIP:", "NOPARSE:":
 			break Check
-			// recognized — proceed to full parse below
+			// recognized -- proceed to full parse below
 		default:
 			if strings.HasPrefix(line, "NAME:") || strings.HasPrefix(line, "INPUT:") {
 				break Check

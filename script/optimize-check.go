@@ -511,7 +511,7 @@ func checkTypes(dst, src KeyWord) bool {
 	return false
 }
 
-// checkTypesInline is like checkTypes but also allows float→integer,
+// checkTypesInline is like checkTypes but also allows float->integer,
 // used for inline function expansion where arguments substitute directly
 // into the body without runtime coercion.
 func checkTypesInline(dst, src KeyWord) bool {

@@ -104,7 +104,7 @@ func (s *Script) OptimizeCalls() {
 			Replace(call, mkInt(call, int32(len(s))))
 			changed = true
 
-		// Math: integer → integer
+		// Math: integer -> integer
 		case "llAbs":
 			if len(call.Parameters) != 1 {
 				break
@@ -119,7 +119,7 @@ func (s *Script) OptimizeCalls() {
 			Replace(call, mkInt(call, int32(n)))
 			changed = true
 
-		// Math: float → float
+		// Math: float -> float
 		case "llFabs":
 			if len(call.Parameters) != 1 {
 				break
@@ -201,7 +201,7 @@ func (s *Script) OptimizeCalls() {
 			Replace(call, mkFloat(call, math.Log10(f)))
 			changed = true
 
-		// Math: float → integer
+		// Math: float -> integer
 		case "llFloor":
 			if len(call.Parameters) != 1 {
 				break
@@ -233,7 +233,7 @@ func (s *Script) OptimizeCalls() {
 			Replace(call, mkInt(call, int32(math.Round(f))))
 			changed = true
 
-		// Math: two floats → float
+		// Math: two floats -> float
 		case "llPow":
 			if len(call.Parameters) != 2 {
 				break
@@ -257,7 +257,7 @@ func (s *Script) OptimizeCalls() {
 			Replace(call, mkFloat(call, math.Atan2(y, x)))
 			changed = true
 
-		// Math: three integers → integer (modular exponentiation)
+		// Math: three integers -> integer (modular exponentiation)
 		case "llModPow":
 			if len(call.Parameters) != 3 {
 				break
@@ -275,7 +275,7 @@ func (s *Script) OptimizeCalls() {
 			Replace(call, mkInt(call, int32(result.Int64())))
 			changed = true
 
-		// String: string → string
+		// String: string -> string
 		case "llToLower":
 			if len(call.Parameters) != 1 {
 				break
