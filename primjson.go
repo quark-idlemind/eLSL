@@ -117,7 +117,7 @@ func LoadObjectsFull(path string) ([]*Object, []ObjectJSON, error) {
 	return ParseObjectsFull(data)
 }
 
-// ── helpers ──────────────────────────────────────────────────────────────────
+// -- helpers ------------------------------------------------------------------
 
 func parsePrimJSON(pj PrimJSON) (Prim, error) {
 	base := PrimBase{

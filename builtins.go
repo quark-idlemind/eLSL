@@ -16,7 +16,7 @@ import (
 func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m := map[string]func(*Sim, []Value) Value{}
 
-	// ── Output ──────────────────────────────────────────────────────────────
+	// -- Output --------------------------------------------------------------
 	say := func(s *Sim, args []Value) Value {
 		msg := ""
 		if len(args) >= 2 {
@@ -62,7 +62,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return Value{}
 	}
 
-	// ── Math ────────────────────────────────────────────────────────────────
+	// -- Math ----------------------------------------------------------------
 	m["llAbs"] = func(_ *Sim, args []Value) Value {
 		v := iarg(args, 0)
 		if v < 0 {
@@ -133,7 +133,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return IntVal(int32(result))
 	}
 
-	// ── String ──────────────────────────────────────────────────────────────
+	// -- String --------------------------------------------------------------
 	m["llStringLength"] = func(_ *Sim, args []Value) Value {
 		return IntVal(int32(utf8.RuneCountInString(sarg(args, 0))))
 	}
@@ -263,7 +263,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return StringVal(string(result))
 	}
 
-	// ── List ────────────────────────────────────────────────────────────────
+	// -- List ----------------------------------------------------------------
 	m["llGetListLength"] = func(_ *Sim, args []Value) Value {
 		return IntVal(int32(len(larg(args, 0))))
 	}
@@ -530,7 +530,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return FloatVal(0)
 	}
 
-	// ── Vector / Rotation ────────────────────────────────────────────────────
+	// -- Vector / Rotation ----------------------------------------------------
 	m["llVecNorm"] = func(_ *Sim, args []Value) Value {
 		v := varg(args, 0)
 		mag := math.Sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2])
@@ -589,7 +589,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	}
 	m["llAngleBetween"] = func(_ *Sim, args []Value) Value {
 		a, b := rarg(args, 0), rarg(args, 1)
-		// angle = 2*acos(|a·b|)
+		// angle = 2*acos(|a*b|)
 		dot := a[0]*b[0] + a[1]*b[1] + a[2]*b[2] + a[3]*b[3]
 		if dot > 1 {
 			dot = 1
@@ -612,7 +612,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return RotationVal(0, 0, 0, 1)
 	}
 
-	// ── Time ────────────────────────────────────────────────────────────────
+	// -- Time ----------------------------------------------------------------
 	m["llGetTime"] = func(s *Sim, _ []Value) Value {
 		return FloatVal(s.Elapsed())
 	}
@@ -648,7 +648,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return Value{}
 	}
 
-	// ── Object / World stubs ────────────────────────────────────────────────
+	// -- Object / World stubs ------------------------------------------------
 	m["llGetKey"] = func(s *Sim, _ []Value) Value {
 		return KeyVal(s.Prim.UUID)
 	}
@@ -805,7 +805,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 				result = append(result, IntVal(1))
 			case 11: // OBJECT_SCRIPT_MEMORY
 				result = append(result, IntVal(65536))
-			case 13: // OBJECT_ROOT — UUID is read-only, no lock needed
+			case 13: // OBJECT_ROOT -- UUID is read-only, no lock needed
 				if s.Object != nil && len(s.Object.Prims) > 0 {
 					result = append(result, KeyVal(s.Object.Prims[0].Base().UUID))
 				} else {
@@ -876,7 +876,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return IntVal(-1) // INVENTORY_NONE
 	}
 
-	// ── Type checking ────────────────────────────────────────────────────────
+	// -- Type checking --------------------------------------------------------
 	m["llGetListEntryType"] = func(_ *Sim, args []Value) Value {
 		l := larg(args, 0)
 		i := listIdx(int(iarg(args, 1)), len(l))
@@ -902,7 +902,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return IntVal(0)
 	}
 
-	// ── Misc ────────────────────────────────────────────────────────────────
+	// -- Misc ----------------------------------------------------------------
 	m["llGetScriptName"] = func(s *Sim, _ []Value) Value {
 		return StringVal(s.ScriptName)
 	}
@@ -959,7 +959,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llDetectedRot"] = func(_ *Sim, _ []Value) Value { return RotationVal(0, 0, 0, 1) }
 	m["llDetectedVel"] = func(_ *Sim, _ []Value) Value { return VectorVal(0, 0, 0) }
 
-	// llWhile-like (infinite-loop guard not needed — user's problem)
+	// llWhile-like (infinite-loop guard not needed -- user's problem)
 	// llHTTPRequest stub
 	m["llHTTPRequest"] = func(s *Sim, args []Value) Value {
 		fmt.Fprintf(s.Out, "[sim] HTTP %s\n", sarg(args, 0))
@@ -980,7 +980,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	return m
 }
 
-// ── helpers ─────────────────────────────────────────────────────────────────
+// -- helpers -----------------------------------------------------------------
 
 func iarg(args []Value, i int) int32 {
 	if i >= len(args) {
@@ -1042,7 +1042,7 @@ func listIdx(i, length int) int {
 	return i
 }
 
-// ── PRIM_TYPE reflect helpers ────────────────────────────────────────────────
+// -- PRIM_TYPE reflect helpers ------------------------------------------------
 
 // primTaggedFields returns the non-embedded fields of a prim struct that carry
 // a "prim" tag, sorted by their tag value (1-based position in the PRIM_TYPE
@@ -1117,7 +1117,7 @@ func setFieldFromValue(fv reflect.Value, v Value) {
 	}
 }
 
-// primTypeGetParams builds the PRIM_TYPE return list: [integer type, field1, field2, …]
+// primTypeGetParams builds the PRIM_TYPE return list: [integer type, field1, field2, ...]
 // where the shape fields are read in prim:"N" tag order via reflection.
 func primTypeGetParams(primIface Prim) []Value {
 	result := []Value{IntVal(int32(primIface.Base().Type))}
@@ -1129,7 +1129,7 @@ func primTypeGetParams(primIface Prim) []Value {
 
 // primTypeSetParams writes PRIM_TYPE sub-parameters back into the prim's shape
 // fields (in prim:"N" tag order) and returns the number of values consumed.
-// params[0] is the type integer (used to update PrimBase.Type); params[1…] are
+// params[0] is the type integer (used to update PrimBase.Type); params[1...] are
 // the shape-specific fields.
 func primTypeSetParams(primIface Prim, params []Value) int {
 	if len(params) == 0 {
@@ -1173,9 +1173,9 @@ func getPrimParams(_ *Sim, primIface Prim, params []Value) Value {
 			result = append(result, PrimVecToVal(p.Size))
 		case 8: // PRIM_ROTATION
 			result = append(result, PrimRotToVal(p.Rot))
-		case 9: // PRIM_TYPE — returns [type, <shape fields in prim:"N" tag order>]
+		case 9: // PRIM_TYPE -- returns [type, <shape fields in prim:"N" tag order>]
 			result = append(result, primTypeGetParams(primIface)...)
-		case 17: // PRIM_TEXTURE — takes face arg
+		case 17: // PRIM_TEXTURE -- takes face arg
 			if i < len(params) {
 				i++ // consume face argument
 			}
@@ -1185,22 +1185,22 @@ func getPrimParams(_ *Sim, primIface Prim, params []Value) Value {
 				VectorVal(0, 0, 0),
 				FloatVal(0),
 			)
-		case 18: // PRIM_COLOR — takes face arg
+		case 18: // PRIM_COLOR -- takes face arg
 			if i < len(params) {
 				i++ // consume face argument
 			}
 			result = append(result, VectorVal(1, 1, 1), FloatVal(1))
-		case 19: // PRIM_BUMP_SHINY — takes face arg
+		case 19: // PRIM_BUMP_SHINY -- takes face arg
 			if i < len(params) {
 				i++ // consume face argument
 			}
 			result = append(result, IntVal(0), IntVal(0))
-		case 20: // PRIM_FULLBRIGHT — takes face arg
+		case 20: // PRIM_FULLBRIGHT -- takes face arg
 			if i < len(params) {
 				i++ // consume face argument
 			}
 			result = append(result, IntVal(0))
-		case 21: // PRIM_FLEXIBLE — returns [active, softness, gravity, friction, wind, tension, force]
+		case 21: // PRIM_FLEXIBLE -- returns [active, softness, gravity, friction, wind, tension, force]
 			result = append(result,
 				IntVal(0),
 				IntVal(0),
@@ -1210,7 +1210,7 @@ func getPrimParams(_ *Sim, primIface Prim, params []Value) Value {
 				FloatVal(0),
 				VectorVal(0, 0, 0),
 			)
-		case 23: // PRIM_POINT_LIGHT — returns [active, color, intensity, radius, falloff]
+		case 23: // PRIM_POINT_LIGHT -- returns [active, color, intensity, radius, falloff]
 			result = append(result,
 				IntVal(0),
 				VectorVal(1, 1, 1),
@@ -1226,7 +1226,7 @@ func getPrimParams(_ *Sim, primIface Prim, params []Value) Value {
 			result = append(result, PrimRotToVal(p.Rot))
 		case 33: // PRIM_POS_LOCAL
 			result = append(result, PrimVecToVal(p.Pos))
-		case 34: // PRIM_LINK_TARGET — takes link arg, not a get param normally
+		case 34: // PRIM_LINK_TARGET -- takes link arg, not a get param normally
 			// consume link argument
 			if i < len(params) {
 				i++
@@ -1250,7 +1250,7 @@ func setPrimParams(_ *Sim, primIface Prim, params []Value) {
 		i++
 		switch code {
 		case 3: // PRIM_PHYSICS
-			// stub — no physics state tracked
+			// stub -- no physics state tracked
 			if i < len(params) {
 				i++
 			}
@@ -1277,10 +1277,10 @@ func setPrimParams(_ *Sim, primIface Prim, params []Value) {
 				p.Rot = ValToPrimRot(params[i])
 				i++
 			}
-		case 9: // PRIM_TYPE — [type, <shape fields in prim:"N" tag order>]
+		case 9: // PRIM_TYPE -- [type, <shape fields in prim:"N" tag order>]
 			consumed := primTypeSetParams(primIface, params[i:])
 			i += consumed
-		case 17: // PRIM_TEXTURE — [face, tex, repeats, offsets, rot]
+		case 17: // PRIM_TEXTURE -- [face, tex, repeats, offsets, rot]
 			// 5 args after the code
 			const texArgs = 5
 			end := i + texArgs
@@ -1288,35 +1288,35 @@ func setPrimParams(_ *Sim, primIface Prim, params []Value) {
 				end = len(params)
 			}
 			i = end
-		case 18: // PRIM_COLOR — [face, color, alpha]
+		case 18: // PRIM_COLOR -- [face, color, alpha]
 			const colArgs = 3
 			end := i + colArgs
 			if end > len(params) {
 				end = len(params)
 			}
 			i = end
-		case 19: // PRIM_BUMP_SHINY — [face, shiny, bump]
+		case 19: // PRIM_BUMP_SHINY -- [face, shiny, bump]
 			const bsArgs = 3
 			end := i + bsArgs
 			if end > len(params) {
 				end = len(params)
 			}
 			i = end
-		case 20: // PRIM_FULLBRIGHT — [face, enable]
+		case 20: // PRIM_FULLBRIGHT -- [face, enable]
 			const fbArgs = 2
 			end := i + fbArgs
 			if end > len(params) {
 				end = len(params)
 			}
 			i = end
-		case 21: // PRIM_FLEXIBLE — [active, softness, gravity, friction, wind, tension, force]
+		case 21: // PRIM_FLEXIBLE -- [active, softness, gravity, friction, wind, tension, force]
 			const flexArgs = 7
 			end := i + flexArgs
 			if end > len(params) {
 				end = len(params)
 			}
 			i = end
-		case 23: // PRIM_POINT_LIGHT — [active, color, intensity, radius, falloff]
+		case 23: // PRIM_POINT_LIGHT -- [active, color, intensity, radius, falloff]
 			const plArgs = 5
 			end := i + plArgs
 			if end > len(params) {
@@ -1343,12 +1343,12 @@ func setPrimParams(_ *Sim, primIface Prim, params []Value) {
 				p.Pos = ValToPrimVec(params[i])
 				i++
 			}
-		case 34: // PRIM_LINK_TARGET — consume link arg only; does not change the target in sim
+		case 34: // PRIM_LINK_TARGET -- consume link arg only; does not change the target in sim
 			if i < len(params) {
 				i++
 			}
 		default:
-			// unknown param — skip one argument conservatively
+			// unknown param -- skip one argument conservatively
 			if i < len(params) {
 				i++
 			}

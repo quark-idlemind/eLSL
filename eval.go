@@ -30,7 +30,7 @@ func (s *Sim) eval(expr script.Expression, env *Env) Value {
 		}
 		v, ok := env.Get(n.Name)
 		if !ok {
-			// Could be a builtin constant not yet defined — return zero
+			// Could be a builtin constant not yet defined -- return zero
 			return ZeroValue(n.Type)
 		}
 		return v
@@ -215,7 +215,7 @@ func (s *Sim) evalBinop(n *script.Binop, env *Env) Value {
 		return lv.GetField(field)
 	}
 
-	// Normal binary operator — evaluate both sides
+	// Normal binary operator -- evaluate both sides
 	lv := s.eval(n.Left, env)
 	rv := s.eval(n.Right, env)
 	return applyArith(n.Op, lv, rv)
@@ -292,7 +292,7 @@ func compoundOp(op script.KeyWord) script.KeyWord {
 func applyArith(op script.KeyWord, lv, rv Value) Value {
 	switch op {
 	case script.NEQ:
-		// The optimizer rewrites llGetListLength(x) → (x != []).
+		// The optimizer rewrites llGetListLength(x) -> (x != []).
 		// Detect the pattern and return the actual length.
 		if lv.kind == KList && rv.kind == KList && len(rv.lval) == 0 {
 			return IntVal(int32(len(lv.lval)))
@@ -472,14 +472,14 @@ func listOp(op script.KeyWord, lv, rv Value) Value {
 		// list subtraction: remove occurrences of rv from lv
 		return lv
 	case script.EQ:
-		// The optimizer rewrites llGetListLength(x) → (x != []).
+		// The optimizer rewrites llGetListLength(x) -> (x != []).
 		// Comparing against an empty list returns the length-as-boolean (0 = empty).
 		if len(rv.lval) == 0 {
 			return boolVal(len(lv.lval) == 0)
 		}
 		return boolVal(len(lv.lval) == len(rv.lval))
 	case script.NEQ:
-		// The optimizer rewrites llGetListLength(x) → (x != []).
+		// The optimizer rewrites llGetListLength(x) -> (x != []).
 		// Return the actual length so integer arithmetic works correctly.
 		if len(rv.lval) == 0 {
 			return IntVal(int32(len(lv.lval)))
@@ -607,7 +607,7 @@ func (s *Sim) evalCall(n *script.Call, env *Env) Value {
 	if bf, ok := s.builtins[n.Name]; ok {
 		return bf(s, args)
 	}
-	// Unknown — warn and return zero
+	// Unknown -- warn and return zero
 	fmt.Fprintf(s.Out, "[sim] unimplemented: %s\n", n.Name)
 	return ZeroValue(n.Return)
 }

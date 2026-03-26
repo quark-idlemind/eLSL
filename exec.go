@@ -10,7 +10,7 @@ func (s *Sim) execBlock(b *script.Block, env *Env) {
 		return
 	}
 	stmts := b.Statements
-	// Build label → index map for this block
+	// Build label -> index map for this block
 	labelIdx := make(map[string]int)
 	for i, stmt := range stmts {
 		if l, ok := unwrapStmt(stmt); ok {
@@ -154,7 +154,7 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 		panic(stateSignal{n.Name})
 
 	case *script.Function:
-		// function definition at statement level — register it
+		// function definition at statement level -- register it
 		s.funcs[n.Name] = n
 
 	case *script.Const, *script.Consts, *script.Enum, *script.Init:

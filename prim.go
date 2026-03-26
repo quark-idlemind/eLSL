@@ -74,7 +74,7 @@ const (
 // holding the mutex via Lock/Unlock.  Every prim in the same object shares the
 // same Owner value.
 type PrimBase struct {
-	// Read-only after construction — no lock required.
+	// Read-only after construction -- no lock required.
 	UUID   string
 	Owner  string
 	Object *Object // the object this prim belongs to

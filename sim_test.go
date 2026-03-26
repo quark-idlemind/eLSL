@@ -98,7 +98,7 @@ func TestFunctionCall(t *testing.T) {
 }
 
 func TestList(t *testing.T) {
-	// lslparse optimizes llGetListLength(x) → (x != []).
+	// lslparse optimizes llGetListLength(x) -> (x != []).
 	// The simulator recognizes (x != []) and returns the actual length.
 	src := `default { state_entry() {
 		list l = [1, 2, 3];
@@ -218,7 +218,7 @@ func TestPrim(t *testing.T) {
 }
 
 func TestListLengthIteration(t *testing.T) {
-	// llGetListLength → (x != []) optimization; simulator returns actual length.
+	// llGetListLength -> (x != []) optimization; simulator returns actual length.
 	src := `default { state_entry() {
 		list l = [10, 20, 30];
 		integer i;
