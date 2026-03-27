@@ -1155,6 +1155,16 @@ statement
 			yy: yyDollar[1],
 		}
 	}
+	| REFERENCE '(' identifier ')' ';'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		if src := yyDollar[3].Lookup($3); src != nil {
+			src.Referenced = true
+		} else {
+			yyDollar[3].Errorf("$reference: unknown identifier %s", $3)
+		}
+		$$ = &EmptyStatement{yy: yyDollar[1]}
+	}
 	| expression ';'
 	{
 		setScope(&yyVAL, yylex, yyDollar)
