@@ -13,6 +13,15 @@ type CLIState struct {
 	AvatarName string    // display name used as the chat sender name
 	Default    Prim      // default target prim for commands that take [OBJECT]
 	World      []*Object // all objects in the simulation
+	Out        io.Writer // destination for list output; defaults to os.Stdout if nil
+}
+
+// out returns the writer for list output.
+func (s *CLIState) out() io.Writer {
+	if s.Out != nil {
+		return s.Out
+	}
+	return os.Stdout
 }
 
 // cliOrigin is the avatar position used for CLI chat range calculations.
@@ -186,6 +195,26 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 		sayToTarget(state, t, ch, msg)
 		return true
 
+	case "list":
+		obj := (*Object)(nil)
+		if target != nil {
+			obj = target.Base().Object
+		} else if len(args) > 0 {
+			name, _ := args[0].AsString()
+			p := FindPrim(name, state.World)
+			if p == nil {
+				fmt.Fprintf(os.Stderr, "list: prim %q not found\n", name)
+				return true
+			}
+			obj = p.Base().Object
+		}
+		if obj != nil {
+			listPrims(state.out(), obj)
+		} else {
+			listObjects(state.out(), state.World)
+		}
+		return true
+
 	case "file":
 		if len(args) < 1 {
 			fmt.Fprintln(os.Stderr, "usage: file PATH")
@@ -208,6 +237,62 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 	default:
 		fmt.Fprintf(os.Stderr, "lslsim: unknown command %q\n", cmd)
 		return true
+	}
+}
+
+// primTypeName returns the world-JSON type string for a PrimType* constant.
+func primTypeName(t int) string {
+	switch t {
+	case PrimTypeBox:
+		return "box"
+	case PrimTypeCylinder:
+		return "cylinder"
+	case PrimTypePrism:
+		return "prism"
+	case PrimTypeSphere:
+		return "sphere"
+	case PrimTypeTorus:
+		return "torus"
+	case PrimTypeTube:
+		return "tube"
+	case PrimTypeRing:
+		return "ring"
+	case PrimTypeSculpt:
+		return "sculpt"
+	default:
+		return "unknown"
+	}
+}
+
+// listObjects prints one line per object: "<root-name> (<N> prim[s])".
+func listObjects(w io.Writer, objects []*Object) {
+	for _, obj := range objects {
+		if len(obj.Prims) == 0 {
+			continue
+		}
+		root := obj.Prims[0].Base()
+		root.Lock()
+		name := root.Name
+		root.Unlock()
+		n := len(obj.Prims)
+		noun := "prims"
+		if n == 1 {
+			noun = "prim"
+		}
+		fmt.Fprintf(w, "%s (%d %s)\n", name, n, noun)
+	}
+}
+
+// listPrims prints one line per prim in obj: "link <N>: <name> (<type>)".
+func listPrims(w io.Writer, obj *Object) {
+	for _, prim := range obj.Prims {
+		pb := prim.Base()
+		pb.Lock()
+		name := pb.Name
+		t := pb.Type
+		pb.Unlock()
+		link := primLinkNum(pb, obj)
+		fmt.Fprintf(w, "link %d: %s (%s)\n", link, name, primTypeName(t))
 	}
 }
 

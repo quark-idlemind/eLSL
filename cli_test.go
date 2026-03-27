@@ -417,6 +417,131 @@ func TestProcessCommandFile(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// ProcessCommand: list
+// ---------------------------------------------------------------------------
+
+// cliMultiPrim builds a two-prim object (root box + child sphere).
+func cliMultiPrim(rootName, childName string, pos Vector) (*Box, *Sphere) {
+	obj := &Object{}
+	root := &Box{PrimBase: PrimBase{
+		UUID:   NewUUID(),
+		Name:   rootName,
+		Type:   PrimTypeBox,
+		Object: obj,
+		Pos:    pos,
+	}}
+	child := &Sphere{PrimBase: PrimBase{
+		UUID:   NewUUID(),
+		Name:   childName,
+		Type:   PrimTypeSphere,
+		Object: obj,
+	}}
+	obj.Prims = []Prim{root, child}
+	return root, child
+}
+
+// TestProcessCommandListObjects verifies that "list" with no argument prints
+// one line per object showing the root prim name and prim count.
+func TestProcessCommandListObjects(t *testing.T) {
+	single := cliBox("Alpha", Vector{128, 128, 20})
+	root, _ := cliMultiPrim("Beta", "BetaChild", Vector{0, 0, 0})
+	objects := []*Object{single.Object, root.Object}
+	state := cliState(objects)
+	var buf bytes.Buffer
+	state.Out = &buf
+
+	ProcessCommand(tokenize(t, "list"), state) //nolint:errcheck
+
+	got := buf.String()
+	if !strings.Contains(got, "Alpha (1 prim)") {
+		t.Errorf("list: missing single-prim entry; output: %q", got)
+	}
+	if !strings.Contains(got, "Beta (2 prims)") {
+		t.Errorf("list: missing multi-prim entry; output: %q", got)
+	}
+}
+
+// TestProcessCommandListPrimsArg verifies that "list OBJECT" prints the prims
+// of the named object with their link numbers and types.
+func TestProcessCommandListPrimsArg(t *testing.T) {
+	root, _ := cliMultiPrim("Root", "Child", Vector{128, 128, 20})
+	objects := []*Object{root.Object}
+	state := cliState(objects)
+	var buf bytes.Buffer
+	state.Out = &buf
+
+	ProcessCommand(tokenize(t, "list Root"), state) //nolint:errcheck
+
+	got := buf.String()
+	if !strings.Contains(got, "link 1: Root (box)") {
+		t.Errorf("list Root: missing root prim line; output: %q", got)
+	}
+	if !strings.Contains(got, "link 2: Child (sphere)") {
+		t.Errorf("list Root: missing child prim line; output: %q", got)
+	}
+}
+
+// TestProcessCommandListPrimsPrefix verifies that "OBJECT list" (object as
+// command prefix) also prints the prims of that object.
+func TestProcessCommandListPrimsPrefix(t *testing.T) {
+	root, _ := cliMultiPrim("Root", "Child", Vector{128, 128, 20})
+	objects := []*Object{root.Object}
+	state := cliState(objects)
+	var buf bytes.Buffer
+	state.Out = &buf
+
+	ProcessCommand(tokenize(t, "Root list"), state) //nolint:errcheck
+
+	got := buf.String()
+	if !strings.Contains(got, "link 1: Root (box)") {
+		t.Errorf("Root list: missing root prim line; output: %q", got)
+	}
+	if !strings.Contains(got, "link 2: Child (sphere)") {
+		t.Errorf("Root list: missing child prim line; output: %q", got)
+	}
+}
+
+// TestProcessCommandListNotFound verifies that "list NOEXIST" prints an error
+// and returns true (continues).
+func TestProcessCommandListNotFound(t *testing.T) {
+	state := cliState(nil)
+	if !ProcessCommand(tokenize(t, "list NoSuchPrim"), state) {
+		t.Error("list with unknown prim should return true (continue)")
+	}
+}
+
+// TestProcessCommandListEmptyObject verifies that listObjects silently skips
+// Object entries that have no prims.
+func TestProcessCommandListEmptyObject(t *testing.T) {
+	empty := &Object{} // zero prims
+	real := cliBox("Real", Vector{128, 128, 20})
+	objects := []*Object{empty, real.Object}
+	state := cliState(objects)
+	var buf bytes.Buffer
+	state.Out = &buf
+
+	ProcessCommand(tokenize(t, "list"), state) //nolint:errcheck
+
+	got := buf.String()
+	if !strings.Contains(got, "Real") {
+		t.Errorf("list: non-empty object missing from output; got %q", got)
+	}
+	// Empty object should produce no line of its own.
+	if strings.Count(got, "\n") != 1 {
+		t.Errorf("list: expected exactly 1 output line, got: %q", got)
+	}
+}
+
+// TestCLIStateOutDefault verifies that out() falls back to os.Stdout when
+// CLIState.Out is nil.
+func TestCLIStateOutDefault(t *testing.T) {
+	state := &CLIState{}
+	if state.out() != os.Stdout {
+		t.Error("out() should return os.Stdout when Out is nil")
+	}
+}
+
+// ---------------------------------------------------------------------------
 // parseChatArgs
 // ---------------------------------------------------------------------------
 
@@ -600,5 +725,50 @@ func TestInteractiveReadError(t *testing.T) {
 	}
 	if err == io.EOF {
 		t.Errorf("expected non-EOF error, got EOF")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// primTypeName
+// ---------------------------------------------------------------------------
+
+// TestPrimTypeName verifies that every PrimType* constant maps to the
+// expected world-JSON string, and that an unknown value yields "unknown".
+func TestPrimTypeName(t *testing.T) {
+	tests := []struct {
+		t    int
+		want string
+	}{
+		{PrimTypeBox, "box"},
+		{PrimTypeCylinder, "cylinder"},
+		{PrimTypePrism, "prism"},
+		{PrimTypeSphere, "sphere"},
+		{PrimTypeTorus, "torus"},
+		{PrimTypeTube, "tube"},
+		{PrimTypeRing, "ring"},
+		{PrimTypeSculpt, "sculpt"},
+		{-1, "unknown"},
+	}
+	for _, tc := range tests {
+		if got := primTypeName(tc.t); got != tc.want {
+			t.Errorf("primTypeName(%d) = %q, want %q", tc.t, got, tc.want)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// ProcessCommand: file -- Interactive read error propagation
+// ---------------------------------------------------------------------------
+
+// TestProcessCommandFileReadError verifies that when Interactive returns a
+// non-EOF error (triggered by reading from a directory fd), the file command
+// prints the error to stderr and returns true (continues).
+func TestProcessCommandFileReadError(t *testing.T) {
+	state := cliState(nil)
+	// os.Open on a directory succeeds; Read on a directory fd returns EISDIR,
+	// which is non-nil and non-EOF, exercising the error-log branch.
+	dir := t.TempDir()
+	if !ProcessCommand(tokenize(t, "file "+dir), state) {
+		t.Error("file with read error should return true (continue)")
 	}
 }
