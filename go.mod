@@ -8,3 +8,5 @@ require (
 	github.com/pborman/indent v1.1.1
 	github.com/pborman/options v1.3.0
 )
+
+require github.com/infinera/gnmi v0.0.0-20210729022531-00e6b5bf010a // indirect
