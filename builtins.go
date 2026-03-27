@@ -16,29 +16,99 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m := map[string]func(*Sim, []Value) Value{}
 
 	// -- Output --------------------------------------------------------------
-	say := func(s *Sim, args []Value) Value {
-		msg := ""
-		if len(args) >= 2 {
-			msg = args[1].String()
-		} else if len(args) == 1 {
-			msg = args[0].String()
+
+	// broadcast delivers a listen event to all scripts in prims within rangeM
+	// metres of the caller, excluding the calling prim itself.
+	// Pass rangeM <= 0 to broadcast to the entire region with no distance limit.
+	broadcast := func(s *Sim, channel int32, msg string, rangeM float32) {
+		if s.World == nil {
+			return
 		}
-		fmt.Fprintln(s.Out, msg)
+		s.Prim.Lock()
+		senderName := s.Prim.Name
+		s.Prim.Unlock()
+		senderID := s.Prim.UUID // read-only after construction
+		listenArgs := []Value{IntVal(channel), StringVal(senderName), KeyVal(senderID), StringVal(msg)}
+		limitSq := rangeM * rangeM
+		senderPos := s.Prim.WorldPos()
+		for _, obj := range s.World {
+			for _, prim := range obj.Prims {
+				pb := prim.Base()
+				if pb == s.Prim {
+					continue
+				}
+				if rangeM > 0 && distanceSq(senderPos, pb.WorldPos()) > limitSq {
+					continue
+				}
+				pb.Lock()
+				scripts := append([]*Sim(nil), pb.Scripts...)
+				pb.Unlock()
+				for _, sim := range scripts {
+					if sim.ShouldDeliver(channel, senderName, senderID, msg) {
+						sim.EnqueueEvent("listen", listenArgs...)
+					}
+				}
+			}
+		}
+	}
+
+	sayToStdout := func(s *Sim, channel int32, msg string) {
+		if channel == 0 {
+			fmt.Fprintln(s.Out, msg)
+		}
+	}
+
+	m["llWhisper"] = func(s *Sim, args []Value) Value {
+		channel, msg := iarg(args, 0), sarg(args, 1)
+		sayToStdout(s, channel, msg)
+		broadcast(s, channel, msg, 10)
 		return Value{}
 	}
-	m["llSay"] = say
-	m["llShout"] = say
-	m["llWhisper"] = say
+	m["llSay"] = func(s *Sim, args []Value) Value {
+		channel, msg := iarg(args, 0), sarg(args, 1)
+		sayToStdout(s, channel, msg)
+		broadcast(s, channel, msg, 20)
+		return Value{}
+	}
+	m["llShout"] = func(s *Sim, args []Value) Value {
+		channel, msg := iarg(args, 0), sarg(args, 1)
+		sayToStdout(s, channel, msg)
+		broadcast(s, channel, msg, 100)
+		return Value{}
+	}
 	m["llOwnerSay"] = func(s *Sim, args []Value) Value {
 		if len(args) >= 1 {
 			fmt.Fprintln(s.Out, args[0].String())
 		}
 		return Value{}
 	}
-	m["llRegionSay"] = say
+	m["llRegionSay"] = func(s *Sim, args []Value) Value {
+		channel, msg := iarg(args, 0), sarg(args, 1)
+		sayToStdout(s, channel, msg)
+		broadcast(s, channel, msg, 0) // 0 = no distance limit
+		return Value{}
+	}
 	m["llRegionSayTo"] = func(s *Sim, args []Value) Value {
-		if len(args) >= 3 {
-			fmt.Fprintln(s.Out, args[2].String())
+		target := sarg(args, 0)
+		channel := iarg(args, 1)
+		msg := sarg(args, 2)
+		sayToStdout(s, channel, msg)
+		prim := FindPrim(target, s.World)
+		if prim == nil {
+			return Value{}
+		}
+		s.Prim.Lock()
+		senderName := s.Prim.Name
+		s.Prim.Unlock()
+		senderID := s.Prim.UUID
+		listenArgs := []Value{IntVal(channel), StringVal(senderName), KeyVal(senderID), StringVal(msg)}
+		prim.Base().Lock()
+		scripts := append([]*Sim(nil), prim.Base().Scripts...)
+		prim.Base().Unlock()
+		for _, sim := range scripts {
+			if sim.ShouldDeliver(channel, senderName, senderID, msg) {
+				sim.EnqueueEvent("listen", listenArgs...)
+			}
 		}
 		return Value{}
 	}
@@ -684,6 +754,26 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		s.Prim.Desc = sarg(args, 0)
 		return Value{}
 	}
+	m["llMessageLinked"] = func(s *Sim, args []Value) Value {
+		linknum := iarg(args, 0)
+		num := iarg(args, 1)
+		str := sarg(args, 2)
+		id := sarg(args, 3)
+		senderLink := primLinkNum(s.Prim, s.Object)
+		eventArgs := []Value{IntVal(senderLink), IntVal(num), StringVal(str), KeyVal(id)}
+		for _, prim := range s.linkedPrims(linknum) {
+			pb := prim.Base()
+			pb.Lock()
+			scripts := append([]*Sim(nil), pb.Scripts...)
+			pb.Unlock()
+			for _, sim := range scripts {
+				if sim.HasEventHandler("link_message") {
+					sim.EnqueueEvent("link_message", eventArgs...)
+				}
+			}
+		}
+		return Value{}
+	}
 	m["llGetNumberOfPrims"] = func(s *Sim, _ []Value) Value {
 		if s.Object != nil {
 			return IntVal(int32(len(s.Object.Prims)))
@@ -769,14 +859,28 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	}
 	m["llGetObjectDetails"] = func(s *Sim, args []Value) Value {
 		// key id = args[0], list params = args[1]
+		id := sarg(args, 0)
+		world := s.World
+		if world == nil && s.Object != nil {
+			world = []*Object{s.Object}
+		}
+		target := FindPrim(id, world)
+		if target == nil {
+			// id not found in the world -- return empty list (SL behavior)
+			return ListVal(nil)
+		}
+		pb := target.Base()
+
 		// Lock once for the whole call to get a consistent snapshot.
-		s.Prim.Lock()
-		name := s.Prim.Name
-		desc := s.Prim.Desc
-		pos := s.Prim.Pos
-		rot := s.Prim.Rot
-		group := s.Prim.Group
-		s.Prim.Unlock()
+		pb.Lock()
+		name := pb.Name
+		desc := pb.Desc
+		pos := pb.Pos
+		rot := pb.Rot
+		owner := pb.Owner
+		group := pb.Group
+		obj := pb.Object
+		pb.Unlock()
 
 		params := larg(args, 1)
 		var result []Value
@@ -793,11 +897,11 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 			case 5: // OBJECT_VELOCITY
 				result = append(result, VectorVal(0, 0, 0))
 			case 6: // OBJECT_OWNER
-				result = append(result, KeyVal(s.Prim.Owner)) // read-only
+				result = append(result, KeyVal(owner))
 			case 7: // OBJECT_GROUP
 				result = append(result, KeyVal(group))
 			case 8: // OBJECT_CREATOR
-				result = append(result, KeyVal(s.Prim.Owner)) // read-only
+				result = append(result, KeyVal(owner))
 			case 9: // OBJECT_RUNNING_SCRIPT_COUNT
 				result = append(result, IntVal(1))
 			case 10: // OBJECT_TOTAL_SCRIPT_COUNT
@@ -805,10 +909,10 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 			case 11: // OBJECT_SCRIPT_MEMORY
 				result = append(result, IntVal(65536))
 			case 13: // OBJECT_ROOT -- UUID is read-only, no lock needed
-				if s.Object != nil && len(s.Object.Prims) > 0 {
-					result = append(result, KeyVal(s.Object.Prims[0].Base().UUID))
+				if obj != nil && len(obj.Prims) > 0 {
+					result = append(result, KeyVal(obj.Prims[0].Base().UUID))
 				} else {
-					result = append(result, KeyVal(s.Prim.UUID))
+					result = append(result, KeyVal(pb.UUID))
 				}
 			case 16: // OBJECT_PHYSICS
 				result = append(result, IntVal(0))
@@ -899,6 +1003,54 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 			return IntVal(7) // TYPE_LIST
 		}
 		return IntVal(0)
+	}
+
+	// -- Listen --------------------------------------------------------------
+	m["llListen"] = func(s *Sim, args []Value) Value {
+		s.listenMu.Lock()
+		if len(s.listeners) >= 65 {
+			s.listenMu.Unlock()
+			fmt.Fprintf(s.Out, "Too Many Listeners\n")
+			s.enqueueStop()
+			panic(returnSignal{})
+		}
+		s.nextHandle++
+		h := s.nextHandle
+		s.listeners = append(s.listeners, listenRecord{
+			handle:  h,
+			channel: iarg(args, 0),
+			name:    sarg(args, 1),
+			id:      sarg(args, 2),
+			msg:     sarg(args, 3),
+			active:  true,
+		})
+		s.listenMu.Unlock()
+		return IntVal(h)
+	}
+	m["llListenRemove"] = func(s *Sim, args []Value) Value {
+		h := iarg(args, 0)
+		s.listenMu.Lock()
+		for i, l := range s.listeners {
+			if l.handle == h {
+				s.listeners = append(s.listeners[:i], s.listeners[i+1:]...)
+				break
+			}
+		}
+		s.listenMu.Unlock()
+		return Value{}
+	}
+	m["llListenControl"] = func(s *Sim, args []Value) Value {
+		h := iarg(args, 0)
+		active := iarg(args, 1) != 0
+		s.listenMu.Lock()
+		for i := range s.listeners {
+			if s.listeners[i].handle == h {
+				s.listeners[i].active = active
+				break
+			}
+		}
+		s.listenMu.Unlock()
+		return Value{}
 	}
 
 	// -- Misc ----------------------------------------------------------------
