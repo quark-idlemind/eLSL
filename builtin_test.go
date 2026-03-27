@@ -1045,3 +1045,132 @@ func TestSenderExcluded(t *testing.T) {
 		t.Errorf("prim should not receive its own llSay, got %q", buf.String())
 	}
 }
+
+// -- llMessageLinked ----------------------------------------------------------
+
+// linkedPair holds a 2-prim object (root=link1, child=link2) each with a script.
+type linkedPair struct {
+	rootSim, childSim *simulator.Sim
+	rootBuf, childBuf *bytes.Buffer
+}
+
+// buildLinkedPair creates a 2-prim object where root runs rootSrc and child
+// runs childSrc.  Both scripts are primed (state_entry has run) before the
+// function returns.
+func buildLinkedPair(t *testing.T, rootSrc, childSrc string) *linkedPair {
+	t.Helper()
+	root := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Root"}}
+	child := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Child"}}
+	obj := &simulator.Object{Prims: []simulator.Prim{root, child}}
+	root.Object = obj
+	child.Object = obj
+
+	rootBuf := &bytes.Buffer{}
+	rootSim := simulator.New(mustParse(t, rootSrc), root, rootBuf)
+	root.Scripts = []*simulator.Sim{rootSim}
+
+	childBuf := &bytes.Buffer{}
+	childSim := simulator.New(mustParse(t, childSrc), child, childBuf)
+	child.Scripts = []*simulator.Sim{childSim}
+
+	// Prime both sims: run state_entry so s.state is set and handlers registered.
+	rootSim.Drain("default")
+	childSim.Drain("default")
+
+	return &linkedPair{rootSim: rootSim, childSim: childSim, rootBuf: rootBuf, childBuf: childBuf}
+}
+
+// triggerLinked calls llMessageLinked via a fresh state_entry event on root,
+// then drains pending events on both sims.
+func triggerLinked(w *linkedPair) {
+	w.rootSim.EnqueueEvent("state_entry")
+	w.rootSim.DrainPending()
+	w.childSim.DrainPending()
+}
+
+const (
+	// senderSrc is the root prim's script.  The LINKCONST placeholder is
+	// replaced per test with the actual constant.
+	senderWithHandler = `default {
+		state_entry() { llMessageLinked(%s, 0, "msg", ""); }
+		link_message(integer sn, integer n, string s, key id) { llOwnerSay("root_got"); }
+	}`
+
+	receiverSrc = `default {
+		state_entry() {}
+		link_message(integer sn, integer n, string s, key id) { llOwnerSay("child_got"); }
+	}`
+
+	noHandlerSrc = `default { state_entry() {} }`
+)
+
+func TestMessageLinked_routing(t *testing.T) {
+	tests := []struct {
+		name      string
+		linkConst string
+		rootGets  bool
+		childGets bool
+	}{
+		{"LINK_THIS", "LINK_THIS", true, false},
+		{"LINK_SET", "LINK_SET", true, true},
+		{"LINK_ALL_CHILDREN", "LINK_ALL_CHILDREN", false, true},
+		{"LINK_ALL_OTHERS", "LINK_ALL_OTHERS", false, true}, // root is sender
+		{"specific_child", "2", false, true},
+		{"specific_root", "1", true, false},
+		{"invalid_link", "99", false, false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rootSrc := "default {\n\t\t\tstate_entry() { llMessageLinked(" + tc.linkConst + `, 0, "msg", ""); }
+			link_message(integer sn, integer n, string s, key id) { llOwnerSay("root_got"); }
+		}`
+			w := buildLinkedPair(t, rootSrc, receiverSrc)
+			triggerLinked(w)
+
+			rootGot := strings.Contains(w.rootBuf.String(), "root_got")
+			childGot := strings.Contains(w.childBuf.String(), "child_got")
+
+			if rootGot != tc.rootGets {
+				t.Errorf("root: got=%v, want=%v (output: %q)", rootGot, tc.rootGets, w.rootBuf.String())
+			}
+			if childGot != tc.childGets {
+				t.Errorf("child: got=%v, want=%v (output: %q)", childGot, tc.childGets, w.childBuf.String())
+			}
+		})
+	}
+}
+
+// TestMessageLinked_senderNum verifies the sender_num argument in the
+// link_message event is the sender's link number (root = 1, child = 2).
+func TestMessageLinked_senderNum(t *testing.T) {
+	// Root (link 1) sends to child (link 2).  Child records the sender_num.
+	rootSrc := `default {
+		state_entry() { llMessageLinked(2, 0, "", ""); }
+	}`
+	childSrc := `default {
+		state_entry() {}
+		link_message(integer sn, integer n, string s, key id) { llOwnerSay((string)sn); }
+	}`
+	w := buildLinkedPair(t, rootSrc, childSrc)
+	triggerLinked(w)
+
+	if !strings.Contains(w.childBuf.String(), "1") {
+		t.Errorf("sender_num should be 1 (root); child output: %q", w.childBuf.String())
+	}
+}
+
+// TestMessageLinked_noHandler verifies that a prim without a link_message
+// handler does not receive the event.
+func TestMessageLinked_noHandler(t *testing.T) {
+	rootSrc := `default {
+		state_entry() { llMessageLinked(LINK_SET, 0, "msg", ""); }
+	}`
+	w := buildLinkedPair(t, rootSrc, noHandlerSrc)
+	triggerLinked(w)
+
+	// Neither prim has a link_message handler, so nothing should be enqueued.
+	if w.childBuf.Len() != 0 {
+		t.Errorf("child without handler should produce no output; got %q", w.childBuf.String())
+	}
+}

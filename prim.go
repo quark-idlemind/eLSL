@@ -31,6 +31,32 @@ type (
 	Rotation [4]float32
 )
 
+// WorldPos returns the world-space position of p.  Child prim offsets require
+// applying the root's rotation to transform correctly; instead we always use
+// the root prim's position as a sufficient approximation for range checks.
+func (p *PrimBase) WorldPos() Vector {
+	if p.Object != nil && len(p.Object.Prims) > 0 {
+		root := p.Object.Prims[0].Base()
+		root.Lock()
+		pos := root.Pos
+		root.Unlock()
+		return pos
+	}
+	p.Lock()
+	pos := p.Pos
+	p.Unlock()
+	return pos
+}
+
+// distanceSq returns the squared Euclidean distance between two positions.
+// Using squared distance avoids a sqrt and is sufficient for range comparisons.
+func distanceSq(a, b Vector) float32 {
+	dx := a[0] - b[0]
+	dy := a[1] - b[1]
+	dz := a[2] - b[2]
+	return dx*dx + dy*dy + dz*dz
+}
+
 // These constants define LSL limits
 const (
 	MaxPrims    = 256.0 // Maximum number of prims in an object.
@@ -231,6 +257,20 @@ func (p *PrimBase) DeliverTouch(eventName string, args ...Value) {
 		root.Unlock()
 		deliverToScripts(rootScripts, eventName, args)
 	}
+}
+
+// primLinkNum returns the link number of p within obj.
+// Single-prim objects use link number 0; multi-prim objects use 1-based indexing.
+func primLinkNum(p *PrimBase, obj *Object) int32 {
+	if obj == nil || len(obj.Prims) == 1 {
+		return 0
+	}
+	for i, prim := range obj.Prims {
+		if prim.Base() == p {
+			return int32(i + 1)
+		}
+	}
+	return 0
 }
 
 // FindPrim finds the prim matching the name.  It returns nil if the prim cannot

@@ -3,11 +3,22 @@ package simulator
 import (
 	"fmt"
 	"io"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/quark-idlemind/elsl/script"
 )
+
+// listenRecord holds a single llListen registration.
+type listenRecord struct {
+	handle  int32
+	channel int32
+	name    string // empty = accept any sender name
+	id      string // empty or NullKey = accept any sender UUID
+	msg     string // empty = accept any message
+	active  bool
+}
 
 // Sim is an LSL script simulator.
 type Sim struct {
@@ -24,8 +35,13 @@ type Sim struct {
 	PrimFull   Prim        // full typed prim (needed for PRIM_TYPE reflection)
 	Object     *Object     // the object (linked set) containing this prim
 	ScriptName string      // inventory name of this script
+	World      []*Object   // all objects in the simulation; set after New for llSay broadcast
 	startT     time.Time
 	timer      float64 // timer interval (0 = off)
+
+	listenMu   sync.Mutex
+	listeners  []listenRecord
+	nextHandle int32
 }
 
 // New creates a Sim from a parsed script and initializes global state.
@@ -275,6 +291,11 @@ func (s *Sim) enqueueStop() {
 	}
 }
 
+// Stop terminates the script's Run loop.
+func (s *Sim) Stop() {
+	s.enqueueStop()
+}
+
 // Run executes the script, blocking until a stopEvent is received or the channel is closed.
 // Meant to be called in a goroutine:
 //
@@ -332,6 +353,30 @@ func (s *Sim) DrainPending() {
 			return
 		}
 	}
+}
+
+// ShouldDeliver reports whether the script has an active llListen registration
+// that matches the given channel, sender name, sender UUID, and message.
+// Called from broadcast (potentially a different goroutine), so listenMu is held.
+func (s *Sim) ShouldDeliver(channel int32, senderName, senderID, msg string) bool {
+	s.listenMu.Lock()
+	defer s.listenMu.Unlock()
+	for _, l := range s.listeners {
+		if !l.active || l.channel != channel {
+			continue
+		}
+		if l.name != "" && l.name != senderName {
+			continue
+		}
+		if l.id != "" && l.id != NullKey && l.id != senderID {
+			continue
+		}
+		if l.msg != "" && l.msg != msg {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 // HasEventHandler reports whether the script has a handler for eventName in
@@ -400,8 +445,56 @@ func (s *Sim) switchState(name string) {
 	}
 	// Fire state_exit in old state
 	s.dispatch(Event{Name: "state_exit"})
+	// Discard all pending events -- LSL clears the queue on state change.
+	s.drainChannel()
 	s.state = name
 	s.EnqueueEvent("state_entry")
+}
+
+// drainChannel discards all events currently queued in s.ch without processing them.
+func (s *Sim) drainChannel() {
+	for {
+		select {
+		case <-s.ch:
+		default:
+			return
+		}
+	}
+}
+
+// linkedPrims returns the set of prims in s.Object targeted by linknum.
+// The LINK_* constants are resolved as in LSL; an invalid specific link number
+// returns nil (fails silently).
+func (s *Sim) linkedPrims(linknum int32) []Prim {
+	if s.Object == nil {
+		return nil
+	}
+	prims := s.Object.Prims
+	switch linknum {
+	case -1: // LINK_SET -- all prims
+		return append([]Prim(nil), prims...)
+	case -2: // LINK_ALL_CHILDREN -- all prims except root
+		if len(prims) <= 1 {
+			return nil
+		}
+		return append([]Prim(nil), prims[1:]...)
+	case -3: // LINK_ALL_OTHERS -- all prims except the sender
+		result := make([]Prim, 0, len(prims))
+		for _, p := range prims {
+			if p.Base() != s.Prim {
+				result = append(result, p)
+			}
+		}
+		return result
+	case -4: // LINK_THIS -- sender's own prim
+		return []Prim{s.PrimFull}
+	default:
+		p := s.primForLink(linknum)
+		if p == nil {
+			return nil // invalid link number, fail silently
+		}
+		return []Prim{p}
+	}
 }
 
 // Elapsed returns seconds since sim was created.
