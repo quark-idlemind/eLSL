@@ -49,6 +49,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -69,7 +70,7 @@ func main() {
 
 	// World mode: load objects from JSON, start all scripts as goroutines.
 	if *worldFile != "" {
-		runWorld(*worldFile, os.Stdout, nil)
+		runWorld(*worldFile, os.Stdout)
 		return
 	}
 
@@ -110,10 +111,9 @@ func main() {
 	sim.Drain("default")
 }
 
-// runWorld loads a world JSON file and starts all scripts in all prims as
-// goroutines, then waits for all scripts to finish.  If f is not nil then
-// it is called with a slice of all Objects in the world.
-func runWorld(worldPath string, out *os.File, f func([]*simulator.Object)) {
+// runWorld loads a world JSON file, starts all scripts as goroutines, enters
+// interactive CLI mode, and waits for all scripts to finish after quit.
+func runWorld(worldPath string, out *os.File) {
 	objects, rawObjects, err := simulator.LoadObjectsFull(worldPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error loading world %s: %v\n", worldPath, err)
@@ -121,12 +121,13 @@ func runWorld(worldPath string, out *os.File, f func([]*simulator.Object)) {
 	}
 
 	var wg sync.WaitGroup
+	var allSims []*simulator.Sim
 
 	for oi, obj := range objects {
 		raw := rawObjects[oi]
 		for pi, prim := range obj.Prims {
 			if len(raw.Prims[pi].Scripts) == 0 {
-				continue;
+				continue
 			}
 			for _, scriptPath := range raw.Prims[pi].Scripts {
 				parsed := parseScriptFile(scriptPath)
@@ -138,20 +139,44 @@ func runWorld(worldPath string, out *os.File, f func([]*simulator.Object)) {
 				prim.Base().Lock()
 				prim.Base().Scripts = append(prim.Base().Scripts, sim)
 				prim.Base().Unlock()
+				allSims = append(allSims, sim)
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
-					fmt.Printf("entering defauilt\n")
 					sim.Run("default")
-					fmt.Printf("run returned\n")
 				}()
 			}
 		}
 	}
-	if f != nil {
-		go f(objects)
+
+	// Wire up World on every sim so broadcasts work.
+	for _, sim := range allSims {
+		sim.World = objects
 	}
 
+	// Choose a default target prim: root of the first object.
+	var defaultPrim simulator.Prim
+	if len(objects) > 0 && len(objects[0].Prims) > 0 {
+		defaultPrim = objects[0].Prims[0]
+	}
+
+	state := &simulator.CLIState{
+		AvatarID:   simulator.NewUUID(),
+		AvatarName: "Avatar",
+		Default:    defaultPrim,
+		World:      objects,
+	}
+
+	if err := simulator.Interactive(os.Stdin, "lslsim> ", func(tokens []simulator.Token) bool {
+		return simulator.ProcessCommand(tokens, state)
+	}); err != nil && err != io.EOF {
+		fmt.Fprintln(os.Stderr, err)
+	}
+
+	// Stop all running scripts then wait for them to exit.
+	for _, sim := range allSims {
+		sim.Stop()
+	}
 	wg.Wait()
 }
 
