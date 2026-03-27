@@ -2933,7 +2933,7 @@ func TestDispatch_noHandler(t *testing.T) {
 	sim.Drain("default") // processes state_entry, prints "started"
 	// Now enqueue a timer event (no handler) and drain it.
 	sim.EnqueueEvent("timer")
-	sim.DrainPending()   // processes timer (no handler, silently dropped)
+	sim.DrainPending() // processes timer (no handler, silently dropped)
 	got := strings.TrimSpace(buf.String())
 	if got != "started" {
 		t.Errorf("dispatch no handler: got %q, want started", got)

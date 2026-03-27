@@ -932,7 +932,6 @@ func TestHTTPRequest(t *testing.T) {
 	_ = got // result varies, just checking no panic
 }
 
-
 func runSimpleScript(t *testing.T, src string) string {
 	t.Helper()
 	result := script.Parse("test", []byte(src), nil, nil)

@@ -370,9 +370,9 @@ func TestDeliverTouch(t *testing.T) {
 	}
 
 	type world struct {
-		root, child         *simulator.Box
-		rootSim, childSim   *simulator.Sim
-		rootBuf, childBuf   *bytes.Buffer
+		root, child       *simulator.Box
+		rootSim, childSim *simulator.Sim
+		rootBuf, childBuf *bytes.Buffer
 	}
 
 	setup := func(rootSrc, childSrc string) world {

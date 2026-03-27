@@ -680,9 +680,9 @@ func TestListenBasic(t *testing.T) {
 	// Script B says on channel 1, Script A's listener fires.
 	srcB := `default { state_entry() { llSay(1, "hello"); } }`
 	w := buildWorldSim(t, listenRecvSrc, srcB)
-	w.simA.Drain("default")  // registers listener
-	w.simB.Drain("default")  // says "hello" -> enqueues listen in A
-	w.simA.DrainPending()    // processes listen event
+	w.simA.Drain("default") // registers listener
+	w.simB.Drain("default") // says "hello" -> enqueues listen in A
+	w.simA.DrainPending()   // processes listen event
 
 	got := strings.TrimSpace(w.bufA.String())
 	if got != "recv:hello" {
@@ -752,8 +752,8 @@ func TestListenRemove(t *testing.T) {
 	srcB := `default { state_entry() { llSay(1, "hello"); } }`
 
 	w := buildWorldSim(t, srcA, srcB)
-	w.simA.Drain("default")  // registers then removes listener
-	w.simB.Drain("default")  // sends say -- should not deliver
+	w.simA.Drain("default") // registers then removes listener
+	w.simB.Drain("default") // sends say -- should not deliver
 	w.simA.DrainPending()
 
 	got := strings.TrimSpace(w.bufA.String())

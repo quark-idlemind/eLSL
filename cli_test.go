@@ -364,7 +364,7 @@ func TestProcessCommandRegionSay(t *testing.T) {
 
 // TestProcessCommandSayTo verifies sayto delivers to the target prim only.
 func TestProcessCommandSayTo(t *testing.T) {
-	target := cliBox("Target", Vector{0, 0, 0})     // far from origin
+	target := cliBox("Target", Vector{0, 0, 0})        // far from origin
 	bystander := cliBox("Other", Vector{128, 128, 20}) // near origin
 	var targetBuf, otherBuf bytes.Buffer
 	targetSim := cliParseSim(t, listenSrc, target, &targetBuf)
@@ -428,11 +428,11 @@ func TestParseChatArgs(t *testing.T) {
 		wantOK  bool
 	}{
 		{"1 hello", 1, "hello", true},
-		{"0 hi there", 0, "hi there", true},    // multi-word joined with space
+		{"0 hi there", 0, "hi there", true}, // multi-word joined with space
 		{`42 "quoted msg"`, 42, "quoted msg", true},
-		{"notint msg", 0, "", false},             // non-integer channel
-		{"1", 0, "", false},                      // missing message
-		{"", 0, "", false},                       // empty
+		{"notint msg", 0, "", false}, // non-integer channel
+		{"1", 0, "", false},          // missing message
+		{"", 0, "", false},           // empty
 	}
 	for _, tc := range tests {
 		var args []Token
