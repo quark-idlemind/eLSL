@@ -369,7 +369,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	}
 
 	// Declare result variable in the enclosing block's scope.
-	retVarName := nextVar() + "_return"
+	retVarName := nextVar()
 	retDecl := &VariableDecl{yy: yy, Type: f.Return, Name: retVarName}
 	retSrc := encBlock.yy.scope.Add(&retDecl.yy, f.Return, retVarName, retDecl)
 	retDecl.Source = retSrc
