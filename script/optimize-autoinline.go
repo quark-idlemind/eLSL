@@ -2,7 +2,6 @@ package script
 
 import (
 	"fmt"
-	"hash/fnv"
 	"sort"
 )
 
@@ -186,20 +185,14 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 		p Expression
 	}
 	var pls []plist
-	seen := map[string]bool{}
+
 	for v, p := range params {
 		yy := v.YYp()
-		// Create a unique and deterministic base name for this variable.
-		// Variables must be inserted in a deterministic order otherwise
-		// the sledit program will recompile a script and notice that
-		// something changed (due to map ordering).
-		h := fnv.New32a().Sum([]byte(fmt.Sprintf("%s_%d_%d", yy.file, yy.line, yy.column)))
-		n := fmt.Sprintf("__V_%s_%x", v.Name, h)
-		if seen[n] {
-			yy.Errorf("Saw %s more than once", n)
-		}
-		seen[n] = true
-		pls = append(pls, plist{n: n, v: v, p: p})
+		pls = append(pls, plist{
+			n: fmt.Sprintf("%s_%d_%d", yy.file, yy.line, yy.column),
+			v: v,
+			p: p,
+		})
 	}
 
 	// Sort on the unique name.
@@ -212,7 +205,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	for _, pl := range pls {
 		_, isBinop := pl.p.(*Binop)
 		if isBinop || (autoHasSideEffect(pl.p) && useCount[pl.v] > 1) {
-			remap[pl.v] = pl.n + nextVar()
+			remap[pl.v] = nextVar()
 		}
 	}
 

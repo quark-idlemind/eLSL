@@ -11,7 +11,7 @@ var varIndex = 0
 
 func nextVar() string {
 	varIndex++
-	return fmt.Sprintf("_v_%d", varIndex)
+	return fmt.Sprintf("__v_%05d", varIndex)
 }
 
 func ResetVars() {
