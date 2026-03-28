@@ -114,7 +114,7 @@ func main() {
 // runWorld loads a world JSON file, starts all scripts as goroutines, enters
 // interactive CLI mode, and waits for all scripts to finish after quit.
 func runWorld(worldPath string, out *os.File) {
-	objects, rawObjects, err := simulator.LoadObjectsFull(worldPath)
+	objects, err := simulator.LoadObjects(worldPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error loading world %s: %v\n", worldPath, err)
 		os.Exit(1)
@@ -123,22 +123,34 @@ func runWorld(worldPath string, out *os.File) {
 	var wg sync.WaitGroup
 	var allSims []*simulator.Sim
 
-	for oi, obj := range objects {
-		raw := rawObjects[oi]
-		for pi, prim := range obj.Prims {
-			if len(raw.Prims[pi].Scripts) == 0 {
-				continue
-			}
-			for _, scriptPath := range raw.Prims[pi].Scripts {
-				parsed := parseScriptFile(scriptPath)
+	for _, obj := range objects {
+		for _, prim := range obj.Prims {
+			pb := prim.Base()
+			for _, item := range pb.Inventory {
+				if item.Type != simulator.InventoryScript || item.Disabled {
+					continue
+				}
+				var src []byte
+				scriptPath := item.Name // used in error messages for inline scripts
+				if simulator.ScriptDataIsPath(item.Data) {
+					scriptPath = item.Data
+					src, err = os.ReadFile(scriptPath)
+					if err != nil {
+						fmt.Fprintf(os.Stderr, "error reading %s: %v\n", scriptPath, err)
+						continue
+					}
+				} else {
+					src = []byte(item.Data)
+				}
+				parsed := parseScript(scriptPath, src)
 				if parsed == nil {
 					continue
 				}
 				sim := simulator.New(parsed, prim, out)
-				sim.ScriptName = filepath.Base(scriptPath)
-				prim.Base().Lock()
-				prim.Base().Scripts = append(prim.Base().Scripts, sim)
-				prim.Base().Unlock()
+				sim.ScriptName = item.Name
+				pb.Lock()
+				pb.Scripts = append(pb.Scripts, sim)
+				pb.Unlock()
 				allSims = append(allSims, sim)
 				wg.Add(1)
 				go func() {
@@ -180,14 +192,9 @@ func runWorld(worldPath string, out *os.File) {
 	wg.Wait()
 }
 
-// parseScriptFile reads and parses an LSL script file, printing errors to stderr.
+// parseScript compiles LSL source src, reporting errors against path.
 // Returns nil on failure.
-func parseScriptFile(path string) *script.Script {
-	src, err := os.ReadFile(path)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error reading %s: %v\n", path, err)
-		return nil
-	}
+func parseScript(path string, src []byte) *script.Script {
 	result := script.Parse(path, src, nil, nil)
 	for _, e := range result.Errors {
 		fmt.Fprintf(os.Stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
