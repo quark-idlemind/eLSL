@@ -179,6 +179,8 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	//     than once -- re-evaluating a side-effecting call on each use would
 	//     change the semantics of the original single call.
 	remap := map[*Variable]string{}
+
+	// First find all the variables we need to make temporaries for.
 	type plist struct {
 		n string
 		v *Variable
@@ -205,7 +207,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	for _, pl := range pls {
 		_, isBinop := pl.p.(*Binop)
 		if isBinop || (autoHasSideEffect(pl.p) && useCount[pl.v] > 1) {
-			remap[pl.v] = nextVar()
+			remap[pl.v] = nextVar() + "_" + pl.v.Name
 		}
 	}
 
