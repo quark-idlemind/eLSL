@@ -163,3 +163,29 @@ OUTPUT:
 	foo() {
 		llLinksetDataReset();
 	}
+NAME:
+	test-pass-data10
+INPUT: foo()
+	foo() {
+		llLinksetDataWrite("key1", "value");
+		llLinksetDataWrite("key2", "");
+	}
+
+OUTPUT:
+	foo() {
+		llLinksetDataWrite("key1", "value");
+		llLinksetDataDelete("key2");
+	}
+NAME:
+	test-pass-data11
+INPUT: foo()
+	foo() {
+		llLinksetDataWriteProtected("key1", "value", "pass");
+		llLinksetDataWriteProtected("key2", "", "pass");
+	}
+
+OUTPUT:
+	foo() {
+		llLinksetDataWriteProtected("key1", "value", "pass");
+		llLinksetDataDeleteProtected("key2", "pass");
+	}

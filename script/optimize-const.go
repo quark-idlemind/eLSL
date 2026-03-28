@@ -491,6 +491,21 @@ func (s *Script) Optimize1() {
 				s.changed = true
 				return true
 			}
+			if t.Name == "llLinksetDataWrite" && len(t.Parameters) == 2 {
+				if str, ok := t.Parameters[1].(*StringConstant); ok && str.Val == "" {
+					t.Name = "llLinksetDataDelete"
+					t.Parameters = t.Parameters[:1]
+					s.changed = true
+				}
+			}
+			if t.Name == "llLinksetDataWriteProtected" && len(t.Parameters) == 3 {
+				if str, ok := t.Parameters[1].(*StringConstant); ok && str.Val == "" {
+					t.Name = "llLinksetDataDeleteProtected"
+					t.Parameters[1] = t.Parameters[2]
+					t.Parameters = t.Parameters[:2]
+					s.changed = true
+				}
+			}
 		}
 		return true
 	})
