@@ -141,7 +141,7 @@ func TestNewEncodeData(t *testing.T) {
 			in: "x\n",
 			out: `
 // Errors:
-// Line 1:0 syntax error: unexpected $end, expecting '('
+// Line 2:0 syntax error: unexpected $end, expecting '('
 //##-- Start of original code.  Do not edit.
 // x
 //##-- End of original code.  Do not edit.
