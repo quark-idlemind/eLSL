@@ -25,6 +25,7 @@ func runScriptOpts(t *testing.T, src string, pragmas []string, events ...string)
 	}
 	var buf bytes.Buffer
 	sim := simulator.New(result.Script, nil, &buf)
+	sim.Prim.Scripts = []*simulator.Sim{sim}
 	for _, ev := range events {
 		sim.EnqueueEvent(ev)
 	}

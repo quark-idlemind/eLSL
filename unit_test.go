@@ -201,8 +201,109 @@ func TestParseObjects_error_unknown_type(t *testing.T) {
 	}
 }
 
+func TestScriptDataIsPath(t *testing.T) {
+	cases := []struct {
+		data string
+		want bool
+	}{
+		{"/path/to/script.lsl", true},  // absolute path
+		{"./script.lsl", true},         // relative path with ./
+		{"../script.lsl", true},        // relative path with ../
+		{".hidden", true},              // starts with dot
+		{"//not-a-path", false},        // double-slash is not a path
+		{"default { }", false},         // inline script text
+		{"", false},                    // empty string
+		{"/", false},                   // bare slash only (length < 2)
+	}
+	for _, c := range cases {
+		got := simulator.ScriptDataIsPath(c.data)
+		if got != c.want {
+			t.Errorf("ScriptDataIsPath(%q) = %v, want %v", c.data, got, c.want)
+		}
+	}
+}
+
+func TestParseObjectsFull_invalid_inventory_type(t *testing.T) {
+	data := []byte(`[{"prims":[{"type":"box","inventory":[{"name":"x","type":"bogus"}]}]}]`)
+	_, _, err := simulator.ParseObjectsFull(data)
+	if err == nil {
+		t.Error("expected error for unknown inventory type")
+	}
+}
+
+func TestParseObjectsFull_empty_inventory_name(t *testing.T) {
+	data := []byte(`[{"prims":[{"type":"box","inventory":[{"name":"","type":"script"}]}]}]`)
+	_, _, err := simulator.ParseObjectsFull(data)
+	if err == nil {
+		t.Error("expected error for empty inventory item name")
+	}
+}
+
+func TestParseObjectsFull_inventory_disabled(t *testing.T) {
+	data := []byte(`[{"prims":[{"type":"box","inventory":[{"name":"gift.lsl","type":"script","disabled":true}]}]}]`)
+	objects, _, err := simulator.ParseObjectsFull(data)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	item := objects[0].Prims[0].Base().Inventory[0]
+	if !item.Disabled {
+		t.Error("expected Disabled = true")
+	}
+}
+
+func TestParseObjectsFull_inventory_inline_script(t *testing.T) {
+	// Data that does not start with / or . is treated as inline text.
+	data := []byte(`[{"prims":[{"type":"box","inventory":[{"name":"hello","type":"script","data":"default{}"}]}]}]`)
+	objects, _, err := simulator.ParseObjectsFull(data)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	item := objects[0].Prims[0].Base().Inventory[0]
+	if simulator.ScriptDataIsPath(item.Data) {
+		t.Error("expected inline script data, not a path")
+	}
+	if item.Data != "default{}" {
+		t.Errorf("Data = %q, want %q", item.Data, "default{}")
+	}
+}
+
+func TestParseObjectsFull_inventory_defaults(t *testing.T) {
+	// UUID, Time, Creator, Perms should be filled in with defaults.
+	data := []byte(`[{"prims":[{"type":"box","inventory":[{"name":"n","type":"notecard"}]}]}]`)
+	objects, _, err := simulator.ParseObjectsFull(data)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	item := objects[0].Prims[0].Base().Inventory[0]
+	if item.UUID == "" || item.UUID == simulator.NullKey {
+		t.Error("UUID should be auto-generated")
+	}
+	if item.Time == "" {
+		t.Error("Time should be auto-generated")
+	}
+	if item.Perms[simulator.MaskOwner] != simulator.PermAll {
+		t.Errorf("MASK_OWNER perms = %d, want PERM_ALL", item.Perms[simulator.MaskOwner])
+	}
+}
+
+func TestParseObjectsFull_inventory_custom_perms(t *testing.T) {
+	// Explicit perms array should override defaults.
+	data := []byte(`[{"prims":[{"type":"box","inventory":[{"name":"n","type":"script","perms":[0,32768,0,0,0]}]}]}]`)
+	objects, _, err := simulator.ParseObjectsFull(data)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	item := objects[0].Prims[0].Base().Inventory[0]
+	if item.Perms[simulator.MaskBase] != 0 {
+		t.Errorf("MASK_BASE = %d, want 0", item.Perms[simulator.MaskBase])
+	}
+	if item.Perms[simulator.MaskOwner] != simulator.PermCopy {
+		t.Errorf("MASK_OWNER = %d, want PERM_COPY (%d)", item.Perms[simulator.MaskOwner], simulator.PermCopy)
+	}
+}
+
 func TestParseObjectsFull_returns_raw(t *testing.T) {
-	data := []byte(`[{"prims":[{"type":"box","scripts":["foo.lsl"]}]}]`)
+	data := []byte(`[{"prims":[{"type":"box","inventory":[{"name":"foo.lsl","type":"script","data":"./foo.lsl"}]}]}]`)
 	objects, raw, err := simulator.ParseObjectsFull(data)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -210,8 +311,16 @@ func TestParseObjectsFull_returns_raw(t *testing.T) {
 	if len(objects) != 1 || len(raw) != 1 {
 		t.Fatalf("expected 1 object and 1 raw entry")
 	}
-	if len(raw[0].Prims[0].Scripts) != 1 || raw[0].Prims[0].Scripts[0] != "foo.lsl" {
-		t.Errorf("Scripts not preserved in raw: %v", raw[0].Prims[0].Scripts)
+	if len(raw[0].Prims[0].Inventory) != 1 {
+		t.Fatalf("expected 1 inventory item in raw, got %d", len(raw[0].Prims[0].Inventory))
+	}
+	got := raw[0].Prims[0].Inventory[0]
+	if got.Name != "foo.lsl" || got.Type != "script" || got.Data != "./foo.lsl" {
+		t.Errorf("inventory item not preserved in raw: %+v", got)
+	}
+	// Prim inventory should also be populated at runtime.
+	if len(objects[0].Prims[0].Base().Inventory) != 1 {
+		t.Errorf("expected 1 runtime inventory item, got %d", len(objects[0].Prims[0].Base().Inventory))
 	}
 }
 
@@ -606,7 +715,7 @@ func TestLoadObjectsFull_from_file(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Remove(f.Name())
-	_, _ = f.WriteString(`[{"prims":[{"type":"sphere","name":"FullSphere","scripts":["s.lsl"]}]}]`)
+	_, _ = f.WriteString(`[{"prims":[{"type":"sphere","name":"FullSphere","inventory":[{"name":"s.lsl","type":"script","data":"./s.lsl"}]}]}]`)
 	f.Close()
 
 	objects, raw, err := simulator.LoadObjectsFull(f.Name())
@@ -619,8 +728,8 @@ func TestLoadObjectsFull_from_file(t *testing.T) {
 	if len(raw) != 1 {
 		t.Fatalf("want 1 raw entry, got %d", len(raw))
 	}
-	if raw[0].Prims[0].Scripts[0] != "s.lsl" {
-		t.Errorf("scripts: got %v, want [s.lsl]", raw[0].Prims[0].Scripts)
+	if raw[0].Prims[0].Inventory[0].Name != "s.lsl" {
+		t.Errorf("inventory name: got %v, want s.lsl", raw[0].Prims[0].Inventory[0].Name)
 	}
 }
 
@@ -946,4 +1055,34 @@ func runSimpleScript(t *testing.T, src string) string {
 	sim := simulator.New(result.Script, box, &buf)
 	sim.Drain("default")
 	return strings.TrimSpace(buf.String())
+}
+
+func TestNewScriptInventoryItem(t *testing.T) {
+	owner := "00000000-0000-0000-0000-000000000002"
+	item := simulator.NewScriptInventoryItem("myscript.lsl", "/path/to/myscript.lsl", owner)
+
+	if item.Name != "myscript.lsl" {
+		t.Errorf("Name = %q, want %q", item.Name, "myscript.lsl")
+	}
+	if item.Type != simulator.InventoryScript {
+		t.Errorf("Type = %d, want %d", item.Type, simulator.InventoryScript)
+	}
+	if item.UUID == "" || item.UUID == simulator.NullKey {
+		t.Errorf("UUID should be a non-null generated UUID, got %q", item.UUID)
+	}
+	if item.Time == "" {
+		t.Errorf("Time should not be empty")
+	}
+	if item.Creator != owner {
+		t.Errorf("Creator = %q, want %q", item.Creator, owner)
+	}
+	if item.Data != "/path/to/myscript.lsl" {
+		t.Errorf("Data = %q, want path", item.Data)
+	}
+	if item.Perms[simulator.MaskBase] != simulator.PermAll {
+		t.Errorf("MASK_BASE perms = %d, want PERM_ALL", item.Perms[simulator.MaskBase])
+	}
+	if item.Perms[simulator.MaskOwner] != simulator.PermAll {
+		t.Errorf("MASK_OWNER perms = %d, want PERM_ALL", item.Perms[simulator.MaskOwner])
+	}
 }

@@ -195,6 +195,48 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 	s.globals.Define("PASS_ALWAYS", IntVal(1))
 	s.globals.Define("PASS_NEVER", IntVal(2))
 
+	// LINKSETDATA_* action constants for the linkset_data event.
+	s.globals.Define("LINKSETDATA_RESET", IntVal(0))
+	s.globals.Define("LINKSETDATA_UPDATE", IntVal(1))
+	s.globals.Define("LINKSETDATA_DELETE", IntVal(2))
+	s.globals.Define("LINKSETDATA_MULTIDELETE", IntVal(3))
+
+	// LINKSETDATA_* error return codes.
+	s.globals.Define("LINKSETDATA_OK", IntVal(0))
+	s.globals.Define("LINKSETDATA_EMEMORY", IntVal(1))
+	s.globals.Define("LINKSETDATA_EPROTECTED", IntVal(2))
+	s.globals.Define("LINKSETDATA_ENOKEY", IntVal(3))
+
+	// INVENTORY_* type constants.
+	s.globals.Define("INVENTORY_ALL", IntVal(InventoryAll))
+	s.globals.Define("INVENTORY_TEXTURE", IntVal(InventoryTexture))
+	s.globals.Define("INVENTORY_SOUND", IntVal(InventorySound))
+	s.globals.Define("INVENTORY_LANDMARK", IntVal(InventoryLandmark))
+	s.globals.Define("INVENTORY_CLOTHING", IntVal(InventoryClothing))
+	s.globals.Define("INVENTORY_OBJECT", IntVal(InventoryObject))
+	s.globals.Define("INVENTORY_NOTECARD", IntVal(InventoryNotecard))
+	s.globals.Define("INVENTORY_SCRIPT", IntVal(InventoryScript))
+	s.globals.Define("INVENTORY_BODYPART", IntVal(InventoryBodyPart))
+	s.globals.Define("INVENTORY_ANIMATION", IntVal(InventoryAnimation))
+	s.globals.Define("INVENTORY_GESTURE", IntVal(InventoryGesture))
+	s.globals.Define("INVENTORY_SETTING", IntVal(InventorySetting))
+	s.globals.Define("INVENTORY_MATERIAL", IntVal(InventoryMaterial))
+	s.globals.Define("INVENTORY_NONE", IntVal(InventoryNone))
+
+	// MASK_* permission category constants.
+	s.globals.Define("MASK_BASE", IntVal(MaskBase))
+	s.globals.Define("MASK_OWNER", IntVal(MaskOwner))
+	s.globals.Define("MASK_GROUP", IntVal(MaskGroup))
+	s.globals.Define("MASK_EVERYONE", IntVal(MaskEveryone))
+	s.globals.Define("MASK_NEXT", IntVal(MaskNext))
+
+	// PERM_* permission bit constants.
+	s.globals.Define("PERM_ALL", IntVal(PermAll))
+	s.globals.Define("PERM_COPY", IntVal(PermCopy))
+	s.globals.Define("PERM_MODIFY", IntVal(PermModify))
+	s.globals.Define("PERM_MOVE", IntVal(PermMove))
+	s.globals.Define("PERM_TRANSFER", IntVal(PermTransfer))
+
 	// OBJECT_* extra constants (OBJECT_NAME..CREATOR already defined above)
 	s.globals.Define("OBJECT_RUNNING_SCRIPT_COUNT", IntVal(9))
 	s.globals.Define("OBJECT_TOTAL_SCRIPT_COUNT", IntVal(10))

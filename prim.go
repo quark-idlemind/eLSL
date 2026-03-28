@@ -78,6 +78,66 @@ type Prim interface {
 	Base() *PrimBase
 }
 
+// LinksetEntry holds a single key-value pair in the linkset datastore.
+// Pass is empty for unprotected keys.
+type LinksetEntry struct {
+	Value string
+	Pass  string // empty = unprotected
+}
+
+// INVENTORY_* type constants.  These are the integer values used by LSL.
+const (
+	InventoryAll       = -1
+	InventoryTexture   = 0
+	InventorySound     = 1
+	InventoryLandmark  = 3
+	InventoryClothing  = 5
+	InventoryObject    = 6
+	InventoryNotecard  = 7
+	InventoryScript    = 10
+	InventoryBodyPart  = 13
+	InventoryAnimation = 20
+	InventoryGesture   = 21
+	InventorySetting   = 56
+	InventoryMaterial  = 57
+	InventoryNone      = -1
+)
+
+// MASK_* permission category indices into InventoryItem.Perms.
+const (
+	MaskBase     = 0
+	MaskOwner    = 1
+	MaskGroup    = 2
+	MaskEveryone = 3
+	MaskNext     = 4
+)
+
+// PERM_* permission bit values.
+const (
+	PermAll      = 0x7FFFFFFF
+	PermCopy     = 0x00008000
+	PermModify   = 0x00004000
+	PermMove     = 0x00080000
+	PermTransfer = 0x00002000
+)
+
+// InventoryItem represents one item in a prim's inventory.
+// Data is type-specific: for scripts it is a file path or script text;
+// for notecards it is the notecard text; for objects it is JSON.
+// Perms holds [MASK_BASE, MASK_OWNER, MASK_GROUP, MASK_EVERYONE, MASK_NEXT].
+// Disabled is true for scripts received via llGiveInventory that cannot run.
+type InventoryItem struct {
+	Name     string // Name of the item (must be unique within a prim)
+	Desc     string // Description of the item
+	Type     int    // INVENTORY_* type constant
+	UUID     string // UUID of the item
+	Time     string // Acquire time in UTC: "YYYY-MM-DDThh:mm:ssZ"
+	Creator  string // UUID of the creator
+	Data     string // Type-specific data (script path/text, notecard text, object JSON)
+	Disabled bool   // true = script received via llGiveInventory; will not run
+	Perms    [5]int // Permissions by category: [BASE, OWNER, GROUP, EVERYONE, NEXT]
+}
+
 // An Object is one ore more linked prims.  The first prim is the root prim and
 // it's Pos and Rot are global positions.  All other prims are child prims and
 // their Pos and Rot are relative to the root prim.
@@ -86,7 +146,9 @@ type Prim interface {
 // object has multiple prims then ther link number is there index into Prims + 1
 // (the root prim in a multi-prim object is 1, not 0).
 type Object struct {
-	Prims []Prim
+	Prims       []Prim
+	ldMu        sync.RWMutex         // guards LinksetData
+	LinksetData map[string]LinksetEntry
 }
 
 // The various types of prims supported.  The simulator only keeps track of values set.  It does not simulate the object itself.
@@ -124,9 +186,8 @@ type PrimBase struct {
 	Group       string   // UUID of the prim's group (NullKey if none)
 	PassTouches int      // PASS_IF_NOT_HANDLED / PASS_ALWAYS / PASS_NEVER
 
-	Scripts []*Sim // Scripts running in this prim
-
-	// TODO: add support for inventory
+	Scripts   []*Sim          // Scripts running in this prim
+	Inventory []InventoryItem // Items in this prim's inventory
 }
 
 func (p *PrimBase) IsPrim() bool    { return true }

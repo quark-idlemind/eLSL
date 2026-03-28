@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand"
 	"reflect"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -969,15 +970,6 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llGetRegionFPS"] = func(_ *Sim, _ []Value) Value {
 		return FloatVal(45.0)
 	}
-	m["llGetInventoryNumber"] = func(_ *Sim, _ []Value) Value {
-		return IntVal(0)
-	}
-	m["llGetInventoryName"] = func(_ *Sim, _ []Value) Value {
-		return StringVal("")
-	}
-	m["llGetInventoryType"] = func(_ *Sim, _ []Value) Value {
-		return IntVal(-1) // INVENTORY_NONE
-	}
 
 	// -- Type checking --------------------------------------------------------
 	m["llGetListEntryType"] = func(_ *Sim, args []Value) Value {
@@ -1057,21 +1049,6 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llGetScriptName"] = func(s *Sim, _ []Value) Value {
 		return StringVal(s.ScriptName)
 	}
-	m["llRemoveInventory"] = func(s *Sim, args []Value) Value {
-		if len(args) > 0 && sarg(args, 0) == s.ScriptName {
-			pb := s.Prim
-			pb.Lock()
-			for i, sim := range pb.Scripts {
-				if sim == s {
-					pb.Scripts = append(pb.Scripts[:i], pb.Scripts[i+1:]...)
-					break
-				}
-			}
-			pb.Unlock()
-			s.enqueueStop()
-		}
-		return Value{}
-	}
 	m["llResetScript"] = func(s *Sim, _ []Value) Value {
 		// Re-trigger state_entry on current state
 		s.EnqueueEvent("state_entry")
@@ -1138,6 +1115,9 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llJsonValueType"] = func(_ *Sim, args []Value) Value {
 		return IntVal(0)
 	}
+
+	addLinksetDataBuiltins(m)
+	addInventoryBuiltins(m)
 
 	return m
 }
@@ -1516,4 +1496,586 @@ func setPrimParams(_ *Sim, primIface Prim, params []Value) {
 			}
 		}
 	}
+}
+
+// -- Linkset Data ------------------------------------------------------------
+
+// fireLinksetDataEvent delivers a linkset_data event to all scripts in the
+// object.  action is one of the LINKSETDATA_* action constants (0-3).
+func fireLinksetDataEvent(s *Sim, action int32, name, value string) {
+	evArgs := []Value{IntVal(action), StringVal(name), StringVal(value)}
+	for _, prim := range s.Object.Prims {
+		pb := prim.Base()
+		pb.Lock()
+		scripts := append([]*Sim(nil), pb.Scripts...)
+		pb.Unlock()
+		for _, sim := range scripts {
+			sim.EnqueueEvent("linkset_data", evArgs...)
+		}
+	}
+}
+
+// ldUsed returns the total bytes consumed in obj's linkset datastore.
+// Each key and value is counted as NUL-terminated: len(key)+1+len(value)+1.
+// Must be called while obj.ldMu is held (at minimum for reading).
+func ldUsed(obj *Object) int {
+	total := 0
+	for k, entry := range obj.LinksetData {
+		total += len(k) + 1 + len(entry.Value) + 1
+	}
+	return total
+}
+
+// LdMaxBytes is the maximum number of bytes the linkset datastore may hold.
+// It is a variable so tests can reduce it to exercise the limit logic.
+var LdMaxBytes = 131072 // 128 KB
+
+// addLinksetDataBuiltins registers all ll*LinksetData* functions.
+func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
+	m["llLinksetDataWrite"] = func(s *Sim, args []Value) Value {
+		name, value := sarg(args, 0), sarg(args, 1)
+		obj := s.Object
+		if value == "" {
+			// Empty value -> delete the key.
+			obj.ldMu.Lock()
+			entry, exists := obj.LinksetData[name]
+			if exists {
+				if entry.Pass != "" {
+					obj.ldMu.Unlock()
+					return IntVal(2) // LINKSETDATA_EPROTECTED
+				}
+				delete(obj.LinksetData, name)
+			}
+			obj.ldMu.Unlock()
+			if exists {
+				fireLinksetDataEvent(s, 2, name, "") // LINKSETDATA_DELETE
+			}
+			return IntVal(0)
+		}
+		obj.ldMu.Lock()
+		if obj.LinksetData == nil {
+			obj.LinksetData = make(map[string]LinksetEntry)
+		}
+		existing, exists := obj.LinksetData[name]
+		if exists && existing.Pass != "" {
+			obj.ldMu.Unlock()
+			return IntVal(2) // LINKSETDATA_EPROTECTED
+		}
+		// Check space.  For an update, the old value+NUL bytes are freed first.
+		// For a new key, the key name+NUL bytes are also charged.
+		used := ldUsed(obj)
+		if exists {
+			used -= len(existing.Value) + 1 // free old value+NUL
+		} else {
+			used += len(name) + 1 // new key: charge key name+NUL
+		}
+		if used+len(value)+1 > LdMaxBytes {
+			obj.ldMu.Unlock()
+			return IntVal(1) // LINKSETDATA_EMEMORY
+		}
+		obj.LinksetData[name] = LinksetEntry{Value: value}
+		obj.ldMu.Unlock()
+		fireLinksetDataEvent(s, 1, name, value) // LINKSETDATA_UPDATE
+		return IntVal(0)
+	}
+
+	m["llLinksetDataWriteProtected"] = func(s *Sim, args []Value) Value {
+		name, value, pass := sarg(args, 0), sarg(args, 1), sarg(args, 2)
+		obj := s.Object
+		if value == "" {
+			obj.ldMu.Lock()
+			existing, exists := obj.LinksetData[name]
+			if exists && existing.Pass != pass {
+				obj.ldMu.Unlock()
+				return IntVal(2) // LINKSETDATA_EPROTECTED
+			}
+			if exists {
+				delete(obj.LinksetData, name)
+			}
+			obj.ldMu.Unlock()
+			if exists {
+				fireLinksetDataEvent(s, 2, name, "") // LINKSETDATA_DELETE
+			}
+			return IntVal(0)
+		}
+		obj.ldMu.Lock()
+		if obj.LinksetData == nil {
+			obj.LinksetData = make(map[string]LinksetEntry)
+		}
+		existing, exists := obj.LinksetData[name]
+		if exists && existing.Pass != pass {
+			obj.ldMu.Unlock()
+			return IntVal(2) // LINKSETDATA_EPROTECTED
+		}
+		// Check space.  For an update, the old value+NUL bytes are freed first.
+		// For a new key, the key name+NUL bytes are also charged.
+		used := ldUsed(obj)
+		if exists {
+			used -= len(existing.Value) + 1 // free old value+NUL
+		} else {
+			used += len(name) + 1 // new key: charge key name+NUL
+		}
+		if used+len(value)+1 > LdMaxBytes {
+			obj.ldMu.Unlock()
+			return IntVal(1) // LINKSETDATA_EMEMORY
+		}
+		obj.LinksetData[name] = LinksetEntry{Value: value, Pass: pass}
+		obj.ldMu.Unlock()
+		fireLinksetDataEvent(s, 1, name, value) // LINKSETDATA_UPDATE
+		return IntVal(0)
+	}
+
+	m["llLinksetDataRead"] = func(s *Sim, args []Value) Value {
+		name := sarg(args, 0)
+		obj := s.Object
+		obj.ldMu.RLock()
+		entry, ok := obj.LinksetData[name]
+		obj.ldMu.RUnlock()
+		if !ok || entry.Pass != "" {
+			return StringVal("")
+		}
+		return StringVal(entry.Value)
+	}
+
+	m["llLinksetDataReadProtected"] = func(s *Sim, args []Value) Value {
+		name, pass := sarg(args, 0), sarg(args, 1)
+		obj := s.Object
+		obj.ldMu.RLock()
+		entry, ok := obj.LinksetData[name]
+		obj.ldMu.RUnlock()
+		if !ok || entry.Pass != pass {
+			return StringVal("")
+		}
+		return StringVal(entry.Value)
+	}
+
+	m["llLinksetDataDelete"] = func(s *Sim, args []Value) Value {
+		name := sarg(args, 0)
+		obj := s.Object
+		obj.ldMu.Lock()
+		existing, exists := obj.LinksetData[name]
+		if exists && existing.Pass != "" {
+			obj.ldMu.Unlock()
+			return Value{}
+		}
+		delete(obj.LinksetData, name)
+		obj.ldMu.Unlock()
+		if exists {
+			fireLinksetDataEvent(s, 2, name, "") // LINKSETDATA_DELETE
+		}
+		return Value{}
+	}
+
+	m["llLinksetDataDeleteProtected"] = func(s *Sim, args []Value) Value {
+		name, pass := sarg(args, 0), sarg(args, 1)
+		obj := s.Object
+		obj.ldMu.Lock()
+		existing, exists := obj.LinksetData[name]
+		if exists && existing.Pass != pass {
+			obj.ldMu.Unlock()
+			return Value{}
+		}
+		delete(obj.LinksetData, name)
+		obj.ldMu.Unlock()
+		if exists {
+			fireLinksetDataEvent(s, 2, name, "") // LINKSETDATA_DELETE
+		}
+		return Value{}
+	}
+
+	m["llLinksetDataDeleteFound"] = func(s *Sim, args []Value) Value {
+		pattern, pass := sarg(args, 0), sarg(args, 1)
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return ListVal([]Value{IntVal(0), IntVal(0)})
+		}
+		obj := s.Object
+		obj.ldMu.Lock()
+		var deleted []string
+		var skipped int32
+		for k, entry := range obj.LinksetData {
+			if !re.MatchString(k) {
+				continue
+			}
+			if entry.Pass != "" && entry.Pass != pass {
+				skipped++
+				continue
+			}
+			deleted = append(deleted, k)
+		}
+		for _, k := range deleted {
+			delete(obj.LinksetData, k)
+		}
+		obj.ldMu.Unlock()
+		if len(deleted) > 0 {
+			sort.Strings(deleted)
+			fireLinksetDataEvent(s, 3, strings.Join(deleted, ","), "") // LINKSETDATA_MULTIDELETE
+		}
+		return ListVal([]Value{IntVal(int32(len(deleted))), IntVal(skipped)})
+	}
+
+	m["llLinksetDataReset"] = func(s *Sim, args []Value) Value {
+		obj := s.Object
+		obj.ldMu.Lock()
+		obj.LinksetData = make(map[string]LinksetEntry)
+		obj.ldMu.Unlock()
+		fireLinksetDataEvent(s, 0, "", "") // LINKSETDATA_RESET
+		return Value{}
+	}
+
+	// llLinksetDataAvailable returns bytes free in the datastore.
+	m["llLinksetDataAvailable"] = func(s *Sim, _ []Value) Value {
+		obj := s.Object
+		obj.ldMu.RLock()
+		used := ldUsed(obj)
+		obj.ldMu.RUnlock()
+		avail := LdMaxBytes - used
+		if avail < 0 {
+			avail = 0
+		}
+		return IntVal(int32(avail))
+	}
+
+	m["llLinksetDataCountKeys"] = func(s *Sim, _ []Value) Value {
+		obj := s.Object
+		obj.ldMu.RLock()
+		n := int32(len(obj.LinksetData))
+		obj.ldMu.RUnlock()
+		return IntVal(n)
+	}
+
+	m["llLinksetDataCountFound"] = func(s *Sim, args []Value) Value {
+		pattern := sarg(args, 0)
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return IntVal(0)
+		}
+		obj := s.Object
+		obj.ldMu.RLock()
+		var n int32
+		for k := range obj.LinksetData {
+			if re.MatchString(k) {
+				n++
+			}
+		}
+		obj.ldMu.RUnlock()
+		return IntVal(n)
+	}
+
+	// llLinksetDataListKeys returns a sorted slice of keys starting at first,
+	// up to count items (count <= 0 means all remaining).
+	m["llLinksetDataListKeys"] = func(s *Sim, args []Value) Value {
+		first, count := iarg(args, 0), iarg(args, 1)
+		obj := s.Object
+		obj.ldMu.RLock()
+		keys := make([]string, 0, len(obj.LinksetData))
+		for k := range obj.LinksetData {
+			keys = append(keys, k)
+		}
+		obj.ldMu.RUnlock()
+		sort.Strings(keys)
+		if int(first) >= len(keys) {
+			return ListVal(nil)
+		}
+		keys = keys[first:]
+		if count > 0 && int(count) < len(keys) {
+			keys = keys[:count]
+		}
+		vals := make([]Value, len(keys))
+		for i, k := range keys {
+			vals[i] = StringVal(k)
+		}
+		return ListVal(vals)
+	}
+
+	// llLinksetDataFindKeys returns a sorted slice of keys matching regex,
+	// starting at first, up to count items (count <= 0 means all remaining).
+	m["llLinksetDataFindKeys"] = func(s *Sim, args []Value) Value {
+		pattern := sarg(args, 0)
+		first, count := iarg(args, 1), iarg(args, 2)
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return ListVal(nil)
+		}
+		obj := s.Object
+		obj.ldMu.RLock()
+		var keys []string
+		for k := range obj.LinksetData {
+			if re.MatchString(k) {
+				keys = append(keys, k)
+			}
+		}
+		obj.ldMu.RUnlock()
+		sort.Strings(keys)
+		if int(first) >= len(keys) {
+			return ListVal(nil)
+		}
+		keys = keys[first:]
+		if count > 0 && int(count) < len(keys) {
+			keys = keys[:count]
+		}
+		vals := make([]Value, len(keys))
+		for i, k := range keys {
+			vals[i] = StringVal(k)
+		}
+		return ListVal(vals)
+	}
+}
+
+// -- Inventory builtins -------------------------------------------------------
+
+// shoutDebug writes msg to s.Out prefixed with "[DEBUG]" to simulate a
+// message shouted on DEBUG_CHANNEL.
+func shoutDebug(s *Sim, msg string) {
+	fmt.Fprintf(s.Out, "[DEBUG] %s\n", msg)
+}
+
+// invFindItem returns the index of the item with the given name in
+// pb.Inventory, or -1 if not found.  The caller must hold pb.mu.
+func invFindItem(pb *PrimBase, name string) int {
+	for i := range pb.Inventory {
+		if pb.Inventory[i].Name == name {
+			return i
+		}
+	}
+	return -1
+}
+
+func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
+	m["llGetInventoryAcquireTime"] = func(s *Sim, args []Value) Value {
+		name := sarg(args, 0)
+		pb := s.Prim
+		pb.Lock()
+		idx := invFindItem(pb, name)
+		if idx < 0 {
+			pb.Unlock()
+			shoutDebug(s, "llGetInventoryAcquireTime: item not found: "+name)
+			return StringVal("")
+		}
+		t := pb.Inventory[idx].Time
+		pb.Unlock()
+		return StringVal(t)
+	}
+
+	m["llGetInventoryCreator"] = func(s *Sim, args []Value) Value {
+		name := sarg(args, 0)
+		pb := s.Prim
+		pb.Lock()
+		idx := invFindItem(pb, name)
+		if idx < 0 {
+			pb.Unlock()
+			shoutDebug(s, "llGetInventoryCreator: item not found: "+name)
+			return KeyVal(NullKey)
+		}
+		c := pb.Inventory[idx].Creator
+		pb.Unlock()
+		return KeyVal(c)
+	}
+
+	m["llGetInventoryDesc"] = func(s *Sim, args []Value) Value {
+		name := sarg(args, 0)
+		pb := s.Prim
+		pb.Lock()
+		idx := invFindItem(pb, name)
+		if idx < 0 {
+			pb.Unlock()
+			shoutDebug(s, "llGetInventoryDesc: item not found: "+name)
+			return StringVal("")
+		}
+		d := pb.Inventory[idx].Desc
+		pb.Unlock()
+		return StringVal(d)
+	}
+
+	// llGetInventoryKey returns the UUID of the named item, or NULL_KEY if the
+	// item is not in inventory or does not have copy+modify+transfer permissions.
+	m["llGetInventoryKey"] = func(s *Sim, args []Value) Value {
+		name := sarg(args, 0)
+		pb := s.Prim
+		pb.Lock()
+		idx := invFindItem(pb, name)
+		if idx < 0 {
+			pb.Unlock()
+			return KeyVal(NullKey) // no error shout per spec
+		}
+		item := pb.Inventory[idx]
+		pb.Unlock()
+		need := PermCopy | PermModify | PermTransfer
+		if item.Perms[MaskOwner]&need != need {
+			return KeyVal(NullKey)
+		}
+		return KeyVal(item.UUID)
+	}
+
+	// llGetInventoryName returns the name of item number (0-based) of the given
+	// type, or "" if there are fewer items.  No error is shouted.
+	m["llGetInventoryName"] = func(s *Sim, args []Value) Value {
+		invType := int(iarg(args, 0))
+		number := int(iarg(args, 1))
+		pb := s.Prim
+		pb.Lock()
+		defer pb.Unlock()
+		count := 0
+		for _, item := range pb.Inventory {
+			if invType == InventoryAll || item.Type == invType {
+				if count == number {
+					return StringVal(item.Name)
+				}
+				count++
+			}
+		}
+		return StringVal("")
+	}
+
+	m["llGetInventoryNumber"] = func(s *Sim, args []Value) Value {
+		invType := int(iarg(args, 0))
+		pb := s.Prim
+		pb.Lock()
+		defer pb.Unlock()
+		count := int32(0)
+		for _, item := range pb.Inventory {
+			if invType == InventoryAll || item.Type == invType {
+				count++
+			}
+		}
+		return IntVal(count)
+	}
+
+	m["llGetInventoryPermMask"] = func(s *Sim, args []Value) Value {
+		name := sarg(args, 0)
+		category := int(iarg(args, 1))
+		pb := s.Prim
+		pb.Lock()
+		idx := invFindItem(pb, name)
+		if idx < 0 {
+			pb.Unlock()
+			shoutDebug(s, "llGetInventoryPermMask: item not found: "+name)
+			return IntVal(0)
+		}
+		perm := 0
+		if category >= 0 && category < len(pb.Inventory[idx].Perms) {
+			perm = pb.Inventory[idx].Perms[category]
+		}
+		pb.Unlock()
+		return IntVal(int32(perm))
+	}
+
+	// llGetInventoryType returns the type of the named item, or INVENTORY_NONE
+	// if not found.  No error is shouted per spec.
+	m["llGetInventoryType"] = func(s *Sim, args []Value) Value {
+		name := sarg(args, 0)
+		pb := s.Prim
+		pb.Lock()
+		idx := invFindItem(pb, name)
+		if idx < 0 {
+			pb.Unlock()
+			return IntVal(InventoryNone)
+		}
+		t := pb.Inventory[idx].Type
+		pb.Unlock()
+		return IntVal(int32(t))
+	}
+
+	m["llRemoveInventory"] = func(s *Sim, args []Value) Value {
+		name := sarg(args, 0)
+		pb := s.Prim
+		pb.Lock()
+		// Remove from Inventory slice.
+		for i, item := range pb.Inventory {
+			if item.Name == name {
+				pb.Inventory = append(pb.Inventory[:i], pb.Inventory[i+1:]...)
+				break
+			}
+		}
+		// If the removed item is this script, also remove from Scripts and stop.
+		if name == s.ScriptName {
+			for i, sim := range pb.Scripts {
+				if sim == s {
+					pb.Scripts = append(pb.Scripts[:i], pb.Scripts[i+1:]...)
+					break
+				}
+			}
+			pb.Unlock()
+			s.enqueueStop()
+			panic(returnSignal{}) // interrupt execution immediately
+		}
+		pb.Unlock()
+		return Value{}
+	}
+
+	m["llSetInventoryPermMask"] = func(s *Sim, args []Value) Value {
+		name := sarg(args, 0)
+		category := int(iarg(args, 1))
+		mask := int(iarg(args, 2))
+		pb := s.Prim
+		pb.Lock()
+		idx := invFindItem(pb, name)
+		if idx >= 0 && category >= 0 && category < len(pb.Inventory[idx].Perms) {
+			pb.Inventory[idx].Perms[category] = mask
+		}
+		pb.Unlock()
+		return Value{}
+	}
+
+	// llAllowInventoryDrop only applies to avatars; no-op in the simulator.
+	m["llAllowInventoryDrop"] = func(_ *Sim, _ []Value) Value { return Value{} }
+
+	// llGiveAgentInventory informs the user what inventory item was given.
+	m["llGiveAgentInventory"] = func(s *Sim, args []Value) Value {
+		avatarID := sarg(args, 0)
+		name := sarg(args, 1)
+		pb := s.Prim
+		pb.Lock()
+		idx := invFindItem(pb, name)
+		if idx < 0 {
+			pb.Unlock()
+			shoutDebug(s, "llGiveAgentInventory: item not found: "+name)
+			return Value{}
+		}
+		itemType := pb.Inventory[idx].Type
+		pb.Unlock()
+		fmt.Fprintf(s.Out, "Giving %s (type %d) to %s\n", name, itemType, avatarID)
+		return Value{}
+	}
+
+	// llGiveInventory gives a copy of an inventory item to another object.
+	// Scripts given are disabled and do not run.
+	m["llGiveInventory"] = func(s *Sim, args []Value) Value {
+		targetID := sarg(args, 0)
+		name := sarg(args, 1)
+		pb := s.Prim
+		pb.Lock()
+		idx := invFindItem(pb, name)
+		if idx < 0 {
+			pb.Unlock()
+			shoutDebug(s, "llGiveInventory: item not found: "+name)
+			return Value{}
+		}
+		itemType := pb.Inventory[idx].Type
+		pb.Unlock()
+		fmt.Fprintf(s.Out, "Giving %s (type %d) to %s\n", name, itemType, targetID)
+		return Value{}
+	}
+
+	// llGiveInventoryList gives a list of inventory items to a target.
+	// Scripts given are disabled and do not run.
+	m["llGiveInventoryList"] = func(s *Sim, args []Value) Value {
+		targetID := sarg(args, 0)
+		folderName := sarg(args, 1)
+		items := larg(args, 2)
+		names := make([]string, 0, len(items))
+		for _, v := range items {
+			names = append(names, v.String())
+		}
+		fmt.Fprintf(s.Out, "Giving inventory list %q to %s: %v\n", folderName, targetID, names)
+		return Value{}
+	}
+
+	// llRemoteLoadScriptPin is a stub.  In a full simulation it would compile
+	// and run a script in the target object.
+	m["llRemoteLoadScriptPin"] = func(_ *Sim, _ []Value) Value { return Value{} }
+
+	// llSetRemoteScriptAccessPin sets the pin that allows remote script loading.
+	// The simulator tracks no per-prim pin state, so this is a no-op.
+	m["llSetRemoteScriptAccessPin"] = func(_ *Sim, _ []Value) Value { return Value{} }
 }

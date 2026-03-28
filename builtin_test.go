@@ -1174,3 +1174,1071 @@ func TestMessageLinked_noHandler(t *testing.T) {
 		t.Errorf("child without handler should produce no output; got %q", w.childBuf.String())
 	}
 }
+
+// -- LinksetData builtins ---------------------------------------------------
+
+func TestLinksetDataWriteRead(t *testing.T) {
+	src := `default { state_entry() {
+		llLinksetDataWrite("key1", "val1");
+		llOwnerSay(llLinksetDataRead("key1"));
+	} }`
+	got := runScript(t, src)
+	if got != "val1" {
+		t.Errorf("got %q, want %q", got, "val1")
+	}
+}
+
+func TestLinksetDataReadMissing(t *testing.T) {
+	src := `default { state_entry() {
+		string v = llLinksetDataRead("nokey");
+		llOwnerSay("'" + v + "'");
+	} }`
+	got := runScript(t, src)
+	if got != "''" {
+		t.Errorf("got %q, want empty string", got)
+	}
+}
+
+func TestLinksetDataWriteEmptyDeletes(t *testing.T) {
+	src := `default { state_entry() {
+		llLinksetDataWrite("k", "v");
+		llLinksetDataWrite("k", "");
+		string v = llLinksetDataRead("k");
+		llOwnerSay((string)llLinksetDataCountKeys() + ":" + v);
+	} }`
+	got := runScript(t, src)
+	if got != "0:" {
+		t.Errorf("got %q, want %q", got, "0:")
+	}
+}
+
+func TestLinksetDataWriteProtectedRead(t *testing.T) {
+	src := `default { state_entry() {
+		llLinksetDataWriteProtected("pk", "secret", "pass123");
+		string good = llLinksetDataReadProtected("pk", "pass123");
+		string bad  = llLinksetDataRead("pk");
+		llOwnerSay(good + ":" + bad);
+	} }`
+	got := runScript(t, src)
+	if got != "secret:" {
+		t.Errorf("got %q, want %q", got, "secret:")
+	}
+}
+
+func TestLinksetDataReadProtectedWrongPass(t *testing.T) {
+	src := `default { state_entry() {
+		llLinksetDataWriteProtected("pk", "secret", "pass123");
+		string v = llLinksetDataReadProtected("pk", "wrong");
+		llOwnerSay("'" + v + "'");
+	} }`
+	got := runScript(t, src)
+	if got != "''" {
+		t.Errorf("got %q, want empty string on wrong pass", got)
+	}
+}
+
+func TestLinksetDataWriteProtectedError(t *testing.T) {
+	// Writing an unprotected value over a protected key should fail.
+	src := `default { state_entry() {
+		llLinksetDataWriteProtected("k", "v", "secret");
+		integer rc = llLinksetDataWrite("k", "new");
+		llOwnerSay((string)rc);
+	} }`
+	got := runScript(t, src)
+	if got != "2" { // LINKSETDATA_EPROTECTED
+		t.Errorf("got %q, want \"2\" (LINKSETDATA_EPROTECTED)", got)
+	}
+}
+
+func TestLinksetDataDelete(t *testing.T) {
+	src := `default { state_entry() {
+		llLinksetDataWrite("k", "v");
+		llLinksetDataDelete("k");
+		llOwnerSay((string)llLinksetDataCountKeys());
+	} }`
+	got := runScript(t, src)
+	if got != "0" {
+		t.Errorf("got %q, want %q", got, "0")
+	}
+}
+
+func TestLinksetDataDeleteProtected(t *testing.T) {
+	src := `default { state_entry() {
+		llLinksetDataWriteProtected("k", "v", "pw");
+		llLinksetDataDeleteProtected("k", "pw");
+		llOwnerSay((string)llLinksetDataCountKeys());
+	} }`
+	got := runScript(t, src)
+	if got != "0" {
+		t.Errorf("got %q, want %q", got, "0")
+	}
+}
+
+func TestLinksetDataDeleteProtectedWrongPass(t *testing.T) {
+	// Delete with wrong pass should leave the key intact.
+	src := `default { state_entry() {
+		llLinksetDataWriteProtected("k", "v", "pw");
+		llLinksetDataDeleteProtected("k", "wrong");
+		llOwnerSay((string)llLinksetDataCountKeys());
+	} }`
+	got := runScript(t, src)
+	if got != "1" {
+		t.Errorf("got %q, want %q", got, "1")
+	}
+}
+
+func TestLinksetDataReset(t *testing.T) {
+	src := `default { state_entry() {
+		llLinksetDataWrite("a", "1");
+		llLinksetDataWrite("b", "2");
+		llLinksetDataReset();
+		llOwnerSay((string)llLinksetDataCountKeys());
+	} }`
+	got := runScript(t, src)
+	if got != "0" {
+		t.Errorf("got %q, want %q", got, "0")
+	}
+}
+
+func TestLinksetDataCountKeys(t *testing.T) {
+	src := `default { state_entry() {
+		llLinksetDataWrite("a", "1");
+		llLinksetDataWrite("b", "2");
+		llLinksetDataWrite("c", "3");
+		llOwnerSay((string)llLinksetDataCountKeys());
+	} }`
+	got := runScript(t, src)
+	if got != "3" {
+		t.Errorf("got %q, want %q", got, "3")
+	}
+}
+
+func TestLinksetDataAvailable(t *testing.T) {
+	src := `default { state_entry() {
+		integer n = llLinksetDataAvailable();
+		llOwnerSay((string)(n > 0));
+	} }`
+	got := runScript(t, src)
+	if got != "1" {
+		t.Errorf("llLinksetDataAvailable should return positive value, got %q", got)
+	}
+}
+
+func TestLinksetDataListKeys(t *testing.T) {
+	src := `default { state_entry() {
+		llLinksetDataWrite("apple", "1");
+		llLinksetDataWrite("banana", "2");
+		llLinksetDataWrite("cherry", "3");
+		list keys = llLinksetDataListKeys(0, 0);
+		llOwnerSay(llList2String(keys, 0) + "," + llList2String(keys, 1) + "," + llList2String(keys, 2));
+	} }`
+	got := runScript(t, src)
+	if got != "apple,banana,cherry" {
+		t.Errorf("got %q, want %q", got, "apple,banana,cherry")
+	}
+}
+
+func TestLinksetDataListKeysPaginated(t *testing.T) {
+	src := `default { state_entry() {
+		llLinksetDataWrite("a", "1");
+		llLinksetDataWrite("b", "2");
+		llLinksetDataWrite("c", "3");
+		list keys = llLinksetDataListKeys(1, 2);
+		llOwnerSay((string)llGetListLength(keys) + ":" + llList2String(keys, 0));
+	} }`
+	got := runScript(t, src)
+	if got != "2:b" {
+		t.Errorf("got %q, want %q", got, "2:b")
+	}
+}
+
+func TestLinksetDataCountFound(t *testing.T) {
+	src := `default { state_entry() {
+		llLinksetDataWrite("foo_a", "1");
+		llLinksetDataWrite("foo_b", "2");
+		llLinksetDataWrite("bar_c", "3");
+		llOwnerSay((string)llLinksetDataCountFound("^foo_"));
+	} }`
+	got := runScript(t, src)
+	if got != "2" {
+		t.Errorf("got %q, want %q", got, "2")
+	}
+}
+
+func TestLinksetDataFindKeys(t *testing.T) {
+	src := `default { state_entry() {
+		llLinksetDataWrite("foo_a", "1");
+		llLinksetDataWrite("foo_b", "2");
+		llLinksetDataWrite("bar_c", "3");
+		list keys = llLinksetDataFindKeys("^foo_", 0, 0);
+		llOwnerSay(llList2String(keys, 0) + "," + llList2String(keys, 1));
+	} }`
+	got := runScript(t, src)
+	if got != "foo_a,foo_b" {
+		t.Errorf("got %q, want %q", got, "foo_a,foo_b")
+	}
+}
+
+func TestLinksetDataDeleteFound(t *testing.T) {
+	src := `default { state_entry() {
+		llLinksetDataWrite("foo_a", "1");
+		llLinksetDataWrite("foo_b", "2");
+		llLinksetDataWrite("bar_c", "3");
+		list result = llLinksetDataDeleteFound("^foo_", "");
+		llOwnerSay((string)llList2Integer(result, 0) + ":" + (string)llLinksetDataCountKeys());
+	} }`
+	got := runScript(t, src)
+	if got != "2:1" {
+		t.Errorf("got %q, want %q", got, "2:1")
+	}
+}
+
+func TestLinksetDataDeleteFoundSkipsProtected(t *testing.T) {
+	src := `default { state_entry() {
+		llLinksetDataWriteProtected("foo_a", "1", "pw");
+		llLinksetDataWrite("foo_b", "2");
+		list result = llLinksetDataDeleteFound("^foo_", "");
+		integer deleted = llList2Integer(result, 0);
+		integer skipped = llList2Integer(result, 1);
+		llOwnerSay((string)deleted + ":" + (string)skipped);
+	} }`
+	got := runScript(t, src)
+	if got != "1:1" {
+		t.Errorf("got %q, want %q", got, "1:1")
+	}
+}
+
+// TestLinksetDataEvent verifies that linkset_data events are delivered to
+// all scripts in the linkset when the datastore is modified.
+func TestLinksetDataEvent(t *testing.T) {
+	// Script in the root prim writes data; the linkset_data handler in the
+	// same script should receive the event.
+	src := `default {
+		state_entry() { llLinksetDataWrite("k", "v"); }
+		linkset_data(integer action, string name, string value) {
+			llOwnerSay((string)action + ":" + name + ":" + value);
+		}
+	}`
+	got := runScript(t, src)
+	if got != "1:k:v" { // LINKSETDATA_UPDATE
+		t.Errorf("got %q, want %q", got, "1:k:v")
+	}
+}
+
+func TestLinksetDataEventDelete(t *testing.T) {
+	src := `default {
+		state_entry() {
+			llLinksetDataWrite("k", "v");
+			llLinksetDataDelete("k");
+		}
+		linkset_data(integer action, string name, string value) {
+			if (action == LINKSETDATA_DELETE)
+				llOwnerSay("del:" + name);
+		}
+	}`
+	got := runScript(t, src)
+	if got != "del:k" {
+		t.Errorf("got %q, want %q", got, "del:k")
+	}
+}
+
+func TestLinksetDataEventReset(t *testing.T) {
+	src := `default {
+		state_entry() { llLinksetDataReset(); }
+		linkset_data(integer action, string name, string value) {
+			if (action == LINKSETDATA_RESET)
+				llOwnerSay("reset");
+		}
+	}`
+	got := runScript(t, src)
+	if got != "reset" {
+		t.Errorf("got %q, want %q", got, "reset")
+	}
+}
+
+// TestLinksetDataEventMultiPrim verifies that linkset_data events reach scripts
+// in all prims of the same object.
+func TestLinksetDataEventMultiPrim(t *testing.T) {
+	rootSrc := `default {
+		state_entry() { llLinksetDataWrite("k", "hello"); }
+	}`
+	childSrc := `default {
+		state_entry() {}
+		linkset_data(integer action, string name, string value) {
+			llOwnerSay("got:" + value);
+		}
+	}`
+	root := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Root"}}
+	child := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Name: "Child"}}
+	obj := &simulator.Object{Prims: []simulator.Prim{root, child}}
+	root.Object = obj
+	child.Object = obj
+
+	rootBuf := &bytes.Buffer{}
+	rootSim := simulator.New(mustParse(t, rootSrc), root, rootBuf)
+	root.Scripts = []*simulator.Sim{rootSim}
+
+	childBuf := &bytes.Buffer{}
+	childSim := simulator.New(mustParse(t, childSrc), child, childBuf)
+	child.Scripts = []*simulator.Sim{childSim}
+
+	childSim.Drain("default") // register handlers in child
+	rootSim.Drain("default")  // writes linkset data -> enqueues event in child
+	childSim.DrainPending()   // process the event
+
+	got := strings.TrimSpace(childBuf.String())
+	if got != "got:hello" {
+		t.Errorf("child did not receive linkset_data event; got %q", got)
+	}
+}
+
+// -- LinksetData runtime-empty-string paths ---------------------------------
+//
+// The optimizer replaces llLinksetDataWrite(k, "") with llLinksetDataDelete(k)
+// at compile time when the second argument is a string literal.  To exercise
+// the runtime value == "" branch we must use a variable so the optimizer
+// cannot determine the value at compile time.
+
+// emptyVar is a helper that returns a runtime empty string via a variable.
+// Using llList2String([], 0) forces a runtime call so the optimizer does not
+// replace the Write call with Delete.
+const emptyVarSrc = `string runtimeEmpty() { list l = []; return llList2String(l, 0); }`
+
+func TestLinksetDataWriteRuntimeEmptyNoKey(t *testing.T) {
+	// Write with runtime empty value on a non-existing key: no-op, 0 returned.
+	src := emptyVarSrc + `
+default { state_entry() {
+	string e = runtimeEmpty();
+	integer rc = llLinksetDataWrite("missing", e);
+	llOwnerSay((string)rc + ":" + (string)llLinksetDataCountKeys());
+} }`
+	got := runScript(t, src)
+	if got != "0:0" {
+		t.Errorf("got %q, want %q", got, "0:0")
+	}
+}
+
+func TestLinksetDataWriteRuntimeEmptyDeletesKey(t *testing.T) {
+	// Write with runtime empty value on an existing unprotected key deletes it.
+	src := emptyVarSrc + `
+default { state_entry() {
+	llLinksetDataWrite("k", "v");
+	string e = runtimeEmpty();
+	integer rc = llLinksetDataWrite("k", e);
+	llOwnerSay((string)rc + ":" + (string)llLinksetDataCountKeys());
+} }`
+	got := runScript(t, src)
+	if got != "0:0" {
+		t.Errorf("got %q, want %q", got, "0:0")
+	}
+}
+
+func TestLinksetDataWriteRuntimeEmptyProtectedKey(t *testing.T) {
+	// Write with runtime empty value on a protected key returns EPROTECTED.
+	src := emptyVarSrc + `
+default { state_entry() {
+	llLinksetDataWriteProtected("k", "v", "pw");
+	string e = runtimeEmpty();
+	integer rc = llLinksetDataWrite("k", e);
+	llOwnerSay((string)rc + ":" + (string)llLinksetDataCountKeys());
+} }`
+	got := runScript(t, src)
+	if got != "2:1" { // LINKSETDATA_EPROTECTED, key still present
+		t.Errorf("got %q, want %q", got, "2:1")
+	}
+}
+
+func TestLinksetDataWriteProtectedRuntimeEmptyCorrectPass(t *testing.T) {
+	// WriteProtected with runtime empty value and correct pass deletes the key.
+	src := emptyVarSrc + `
+default { state_entry() {
+	llLinksetDataWriteProtected("k", "v", "pw");
+	string e = runtimeEmpty();
+	integer rc = llLinksetDataWriteProtected("k", e, "pw");
+	llOwnerSay((string)rc + ":" + (string)llLinksetDataCountKeys());
+} }`
+	got := runScript(t, src)
+	if got != "0:0" {
+		t.Errorf("got %q, want %q", got, "0:0")
+	}
+}
+
+func TestLinksetDataWriteProtectedRuntimeEmptyWrongPass(t *testing.T) {
+	// WriteProtected with runtime empty value and wrong pass returns EPROTECTED.
+	src := emptyVarSrc + `
+default { state_entry() {
+	llLinksetDataWriteProtected("k", "v", "pw");
+	string e = runtimeEmpty();
+	integer rc = llLinksetDataWriteProtected("k", e, "wrong");
+	llOwnerSay((string)rc + ":" + (string)llLinksetDataCountKeys());
+} }`
+	got := runScript(t, src)
+	if got != "2:1" { // LINKSETDATA_EPROTECTED, key still present
+		t.Errorf("got %q, want %q", got, "2:1")
+	}
+}
+
+func TestLinksetDataWriteProtectedWrongPassNonEmpty(t *testing.T) {
+	// WriteProtected with non-empty value and wrong pass returns EPROTECTED.
+	src := `default { state_entry() {
+	llLinksetDataWriteProtected("k", "v", "pw");
+	integer rc = llLinksetDataWriteProtected("k", "newval", "wrong");
+	llOwnerSay((string)rc);
+} }`
+	got := runScript(t, src)
+	if got != "2" { // LINKSETDATA_EPROTECTED
+		t.Errorf("got %q, want %q", got, "2")
+	}
+}
+
+func TestLinksetDataDeleteProtectedKeyIgnored(t *testing.T) {
+	// llLinksetDataDelete on a protected key silently does nothing.
+	src := `default { state_entry() {
+	llLinksetDataWriteProtected("k", "v", "pw");
+	llLinksetDataDelete("k");
+	llOwnerSay((string)llLinksetDataCountKeys());
+} }`
+	got := runScript(t, src)
+	if got != "1" {
+		t.Errorf("got %q, want %q (protected key must survive unprotected delete)", got, "1")
+	}
+}
+
+func TestLinksetDataDeleteFoundBadRegex(t *testing.T) {
+	// llLinksetDataDeleteFound with an invalid regex returns [0, 0].
+	src := `default { state_entry() {
+	list r = llLinksetDataDeleteFound("[invalid", "");
+	llOwnerSay((string)llList2Integer(r, 0) + ":" + (string)llList2Integer(r, 1));
+} }`
+	got := runScript(t, src)
+	if got != "0:0" {
+		t.Errorf("got %q, want %q", got, "0:0")
+	}
+}
+
+func TestLinksetDataCountFoundBadRegex(t *testing.T) {
+	// llLinksetDataCountFound with an invalid regex returns 0.
+	src := `default { state_entry() {
+	llLinksetDataWrite("k", "v");
+	llOwnerSay((string)llLinksetDataCountFound("[invalid"));
+} }`
+	got := runScript(t, src)
+	if got != "0" {
+		t.Errorf("got %q, want %q", got, "0")
+	}
+}
+
+func TestLinksetDataListKeysFirstPastEnd(t *testing.T) {
+	// first index beyond the number of keys returns an empty list.
+	src := `default { state_entry() {
+	llLinksetDataWrite("a", "1");
+	list keys = llLinksetDataListKeys(5, 0);
+	llOwnerSay((string)llGetListLength(keys));
+} }`
+	got := runScript(t, src)
+	if got != "0" {
+		t.Errorf("got %q, want %q", got, "0")
+	}
+}
+
+func TestLinksetDataListKeysCountTruncates(t *testing.T) {
+	// count smaller than remaining keys truncates the result.
+	src := `default { state_entry() {
+	llLinksetDataWrite("a", "1");
+	llLinksetDataWrite("b", "2");
+	llLinksetDataWrite("c", "3");
+	list keys = llLinksetDataListKeys(0, 2);
+	llOwnerSay((string)llGetListLength(keys) + ":" + llList2String(keys, 0));
+} }`
+	got := runScript(t, src)
+	if got != "2:a" {
+		t.Errorf("got %q, want %q", got, "2:a")
+	}
+}
+
+func TestLinksetDataFindKeysBadRegex(t *testing.T) {
+	// llLinksetDataFindKeys with an invalid regex returns an empty list.
+	src := `default { state_entry() {
+	llLinksetDataWrite("k", "v");
+	list keys = llLinksetDataFindKeys("[invalid", 0, 0);
+	llOwnerSay((string)llGetListLength(keys));
+} }`
+	got := runScript(t, src)
+	if got != "0" {
+		t.Errorf("got %q, want %q", got, "0")
+	}
+}
+
+func TestLinksetDataFindKeysFirstPastEnd(t *testing.T) {
+	// first index beyond matching keys returns an empty list.
+	src := `default { state_entry() {
+	llLinksetDataWrite("a", "1");
+	list keys = llLinksetDataFindKeys(".*", 5, 0);
+	llOwnerSay((string)llGetListLength(keys));
+} }`
+	got := runScript(t, src)
+	if got != "0" {
+		t.Errorf("got %q, want %q", got, "0")
+	}
+}
+
+func TestLinksetDataFindKeysCountTruncates(t *testing.T) {
+	// count smaller than matching keys truncates the result.
+	src := `default { state_entry() {
+	llLinksetDataWrite("a", "1");
+	llLinksetDataWrite("b", "2");
+	llLinksetDataWrite("c", "3");
+	list keys = llLinksetDataFindKeys(".*", 0, 2);
+	llOwnerSay((string)llGetListLength(keys) + ":" + llList2String(keys, 0));
+} }`
+	got := runScript(t, src)
+	if got != "2:a" {
+		t.Errorf("got %q, want %q", got, "2:a")
+	}
+}
+
+
+// -- LinksetData size limits ------------------------------------------------
+//
+// These tests set LdMaxBytes to 16 so the limit logic can be exercised without
+// writing large amounts of data.  Byte costs with NUL termination:
+//   key="k",    value="v"    -> 1+1+1+1 =  4 bytes
+//   key="k1",   value="v1"   -> 2+1+2+1 =  6 bytes   (total 10 after both)
+//   key="k123", value="v123" -> 4+1+4+1 = 10 bytes
+
+func TestLinksetDataSizeLimits(t *testing.T) {
+	old := simulator.LdMaxBytes
+	simulator.LdMaxBytes = 16
+	t.Cleanup(func() { simulator.LdMaxBytes = old })
+
+	// k=v (4 bytes) and k1=v1 (6 bytes) fit; together they use 10 of 16 bytes.
+	// k123=v123 (10 bytes) would require 20 total -> EMEMORY.
+	// After deleting k1=v1 (10-6=4 used), k123=v123 fits (4+10=14 <= 16).
+	src := `default { state_entry() {
+		integer rc1 = llLinksetDataWrite("k",    "v");
+		integer rc2 = llLinksetDataWrite("k1",   "v1");
+		integer rc3 = llLinksetDataWrite("k123", "v123");
+		llLinksetDataDelete("k1");
+		integer rc4 = llLinksetDataWrite("k123", "v123");
+		llOwnerSay((string)rc1 + ":" + (string)rc2 + ":" + (string)rc3 + ":" + (string)rc4);
+	} }`
+	got := runScript(t, src)
+	if got != "0:0:1:0" {
+		t.Errorf("got %q, want %q", got, "0:0:1:0")
+	}
+}
+
+func TestLinksetDataAvailableAccurate(t *testing.T) {
+	// After writing k=v (4 bytes) with LdMaxBytes=16, available = 12.
+	old := simulator.LdMaxBytes
+	simulator.LdMaxBytes = 16
+	t.Cleanup(func() { simulator.LdMaxBytes = old })
+
+	src := `default { state_entry() {
+		llLinksetDataWrite("k", "v");
+		llOwnerSay((string)llLinksetDataAvailable());
+	} }`
+	got := runScript(t, src)
+	if got != "12" {
+		t.Errorf("got %q, want %q", got, "12")
+	}
+}
+
+func TestLinksetDataWriteProtectedOOM(t *testing.T) {
+	// llLinksetDataWriteProtected obeys the same size limit.
+	old := simulator.LdMaxBytes
+	simulator.LdMaxBytes = 16
+	t.Cleanup(func() { simulator.LdMaxBytes = old })
+
+	src := `default { state_entry() {
+		llLinksetDataWrite("k",    "v");
+		llLinksetDataWrite("k1",   "v1");
+		integer rc = llLinksetDataWriteProtected("k123", "v123", "pw");
+		llOwnerSay((string)rc);
+	} }`
+	got := runScript(t, src)
+	if got != "1" {
+		t.Errorf("got %q, want \"1\" (LINKSETDATA_EMEMORY)", got)
+	}
+}
+
+func TestLinksetDataAvailableClampedAtZero(t *testing.T) {
+	// When used bytes exceed LdMaxBytes, Available returns 0 not negative.
+	old := simulator.LdMaxBytes
+	simulator.LdMaxBytes = 2
+	t.Cleanup(func() { simulator.LdMaxBytes = old })
+
+	prim := simulator.DefaultObject()
+	obj := prim.Base().Object
+	obj.LinksetData = map[string]simulator.LinksetEntry{
+		"k": {Value: "v"}, // 1+1+1+1=4 bytes > LdMaxBytes=2
+	}
+	var buf bytes.Buffer
+	src := `default { state_entry() { llOwnerSay((string)llLinksetDataAvailable()); } }`
+	sim := simulator.New(mustParse(t, src), prim, &buf)
+	sim.Prim.Scripts = []*simulator.Sim{sim}
+	sim.Drain("default")
+	got := strings.TrimSpace(buf.String())
+	if got != "0" {
+		t.Errorf("got %q, want %q", got, "0")
+	}
+}
+
+func TestLinksetDataUpdateReclaimsSpace(t *testing.T) {
+	// Updating an existing key frees the old value bytes before checking space.
+	// k=v (4 bytes) fills 4 of 6 bytes; updating k to value "vv" (net +1) fits.
+	// Updating k to "vvvv" (net +3, total 7) exceeds 6 -> EMEMORY.
+	old := simulator.LdMaxBytes
+	simulator.LdMaxBytes = 6
+	t.Cleanup(func() { simulator.LdMaxBytes = old })
+
+	src := `default { state_entry() {
+		llLinksetDataWrite("k", "v");
+		integer rc1 = llLinksetDataWrite("k", "vv");
+		integer rc2 = llLinksetDataWrite("k", "vvvv");
+		llOwnerSay((string)rc1 + ":" + (string)rc2);
+	} }`
+	// After k=v: used=4, free=2.
+	// Update k to vv: freed 1+1=2, need 2+1=3; used = 4-2+3 = 5 <= 6 -> ok.
+	// Update k to vvvv: freed 2+1=3, need 4+1=5; used = 5-3+5 = 7 > 6 -> EMEMORY.
+	got := runScript(t, src)
+	if got != "0:1" {
+		t.Errorf("got %q, want %q", got, "0:1")
+	}
+}
+
+func TestLinksetDataWriteProtectedUpdateReclaimsSpace(t *testing.T) {
+	// llLinksetDataWriteProtected also reclaims old value bytes on update.
+	old := simulator.LdMaxBytes
+	simulator.LdMaxBytes = 6
+	t.Cleanup(func() { simulator.LdMaxBytes = old })
+
+	src := `default { state_entry() {
+		llLinksetDataWriteProtected("k", "v", "pw");
+		integer rc = llLinksetDataWriteProtected("k", "vv", "pw");
+		llOwnerSay((string)rc);
+	} }`
+	// After k=v: used=4, free=2.
+	// Update k to vv: freed 2, need 3; used = 4-2+3 = 5 <= 6 -> ok.
+	got := runScript(t, src)
+	if got != "0" {
+		t.Errorf("got %q, want %q", got, "0")
+	}
+}
+
+// -- Inventory builtins -------------------------------------------------------
+
+// runScriptWithInventory runs src on a prim pre-loaded with items.
+// The sim's ScriptName is set to scriptName so llRemoveInventory self-removal works.
+func runScriptWithInventory(t *testing.T, scriptName string, items []simulator.InventoryItem, src string) string {
+	t.Helper()
+	result := script.Parse("test", []byte(src), nil, nil)
+	if result.Fatal || result.Script == nil || result.Script.Failed {
+		for _, e := range result.Errors {
+			t.Logf("parse error: %s:%d: %s", e.File, e.Line, e.Message)
+		}
+		t.Fatal("parse failed")
+	}
+	prim := simulator.DefaultObject()
+	prim.Base().Inventory = items
+	var buf bytes.Buffer
+	sim := simulator.New(result.Script, prim, &buf)
+	sim.ScriptName = scriptName
+	prim.Base().Scripts = []*simulator.Sim{sim}
+	sim.Drain("default")
+	return strings.TrimSpace(buf.String())
+}
+
+// makeScriptItem creates an INVENTORY_SCRIPT item with full permissions.
+func makeScriptItem(name string) simulator.InventoryItem {
+	return simulator.InventoryItem{
+		Name:    name,
+		Desc:    "A script",
+		Type:    simulator.InventoryScript,
+		UUID:    "00000000-0000-0000-0000-000000000042",
+		Time:    "2024-01-01T00:00:00Z",
+		Creator: "00000000-0000-0000-0000-000000000002",
+		Perms: [5]int{
+			simulator.MaskBase:     simulator.PermAll,
+			simulator.MaskOwner:    simulator.PermAll,
+			simulator.MaskGroup:    0,
+			simulator.MaskEveryone: 0,
+			simulator.MaskNext:     simulator.PermAll,
+		},
+	}
+}
+
+func TestInventoryNumber(t *testing.T) {
+	items := []simulator.InventoryItem{
+		makeScriptItem("alpha"),
+		makeScriptItem("beta"),
+		{Name: "card", Type: simulator.InventoryNotecard, UUID: simulator.NullKey},
+	}
+	src := `default { state_entry() {
+		integer total  = llGetInventoryNumber(INVENTORY_ALL);
+		integer scripts = llGetInventoryNumber(INVENTORY_SCRIPT);
+		integer notes  = llGetInventoryNumber(INVENTORY_NOTECARD);
+		integer textures = llGetInventoryNumber(INVENTORY_TEXTURE);
+		llOwnerSay((string)total+":"+(string)scripts+":"+(string)notes+":"+(string)textures);
+	} }`
+	got := runScriptWithInventory(t, "", items, src)
+	if got != "3:2:1:0" {
+		t.Errorf("got %q, want %q", got, "3:2:1:0")
+	}
+}
+
+func TestInventoryName(t *testing.T) {
+	items := []simulator.InventoryItem{
+		makeScriptItem("first"),
+		makeScriptItem("second"),
+	}
+	src := `default { state_entry() {
+		string n0 = llGetInventoryName(INVENTORY_SCRIPT, 0);
+		string n1 = llGetInventoryName(INVENTORY_SCRIPT, 1);
+		string n2 = llGetInventoryName(INVENTORY_SCRIPT, 2);
+		llOwnerSay(n0+":"+n1+":"+n2);
+	} }`
+	got := runScriptWithInventory(t, "", items, src)
+	if got != "first:second:" {
+		t.Errorf("got %q, want %q", got, "first:second:")
+	}
+}
+
+func TestInventoryNameAll(t *testing.T) {
+	items := []simulator.InventoryItem{
+		makeScriptItem("s1"),
+		{Name: "nc", Type: simulator.InventoryNotecard, UUID: simulator.NullKey},
+	}
+	src := `default { state_entry() {
+		string n0 = llGetInventoryName(INVENTORY_ALL, 0);
+		string n1 = llGetInventoryName(INVENTORY_ALL, 1);
+		string n2 = llGetInventoryName(INVENTORY_ALL, 2);
+		llOwnerSay(n0+":"+n1+":"+n2);
+	} }`
+	got := runScriptWithInventory(t, "", items, src)
+	if got != "s1:nc:" {
+		t.Errorf("got %q, want %q", got, "s1:nc:")
+	}
+}
+
+func TestInventoryType(t *testing.T) {
+	items := []simulator.InventoryItem{
+		makeScriptItem("myscript"),
+	}
+	src := `default { state_entry() {
+		integer t1 = llGetInventoryType("myscript");
+		integer t2 = llGetInventoryType("missing");
+		llOwnerSay((string)t1+":"+(string)t2);
+	} }`
+	got := runScriptWithInventory(t, "", items, src)
+	// INVENTORY_SCRIPT=10, INVENTORY_NONE=-1
+	if got != "10:-1" {
+		t.Errorf("got %q, want %q", got, "10:-1")
+	}
+}
+
+func TestInventoryAcquireTime(t *testing.T) {
+	items := []simulator.InventoryItem{makeScriptItem("s")}
+	items[0].Time = "2025-06-15T12:30:00Z"
+	src := `default { state_entry() {
+		string t = llGetInventoryAcquireTime("s");
+		llOwnerSay(t);
+	} }`
+	got := runScriptWithInventory(t, "", items, src)
+	if got != "2025-06-15T12:30:00Z" {
+		t.Errorf("got %q, want %q", got, "2025-06-15T12:30:00Z")
+	}
+}
+
+func TestInventoryAcquireTimeMissing(t *testing.T) {
+	src := `default { state_entry() {
+		string t = llGetInventoryAcquireTime("no_such");
+		llOwnerSay("["+t+"]");
+	} }`
+	got := runScriptWithInventory(t, "", nil, src)
+	// Should print debug line then empty string result.
+	if !strings.Contains(got, "[DEBUG]") {
+		t.Errorf("expected [DEBUG] line, got %q", got)
+	}
+	if !strings.Contains(got, "[]") {
+		t.Errorf("expected empty-string result [], got %q", got)
+	}
+}
+
+func TestInventoryCreator(t *testing.T) {
+	items := []simulator.InventoryItem{makeScriptItem("s")}
+	src := `default { state_entry() {
+		key c = llGetInventoryCreator("s");
+		llOwnerSay((string)c);
+	} }`
+	got := runScriptWithInventory(t, "", items, src)
+	if got != "00000000-0000-0000-0000-000000000002" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestInventoryCreatorMissing(t *testing.T) {
+	src := `default { state_entry() {
+		key c = llGetInventoryCreator("ghost");
+		llOwnerSay((string)c);
+	} }`
+	got := runScriptWithInventory(t, "", nil, src)
+	if !strings.Contains(got, "[DEBUG]") {
+		t.Errorf("expected [DEBUG] line, got %q", got)
+	}
+	if !strings.Contains(got, simulator.NullKey) {
+		t.Errorf("expected NULL_KEY, got %q", got)
+	}
+}
+
+func TestInventoryDesc(t *testing.T) {
+	items := []simulator.InventoryItem{makeScriptItem("s")}
+	items[0].Desc = "my description"
+	src := `default { state_entry() {
+		string d = llGetInventoryDesc("s");
+		llOwnerSay(d);
+	} }`
+	got := runScriptWithInventory(t, "", items, src)
+	if got != "my description" {
+		t.Errorf("got %q, want %q", got, "my description")
+	}
+}
+
+func TestInventoryDescMissing(t *testing.T) {
+	src := `default { state_entry() {
+		string d = llGetInventoryDesc("gone");
+		llOwnerSay("["+d+"]");
+	} }`
+	got := runScriptWithInventory(t, "", nil, src)
+	if !strings.Contains(got, "[DEBUG]") {
+		t.Errorf("expected [DEBUG] line, got %q", got)
+	}
+	if !strings.Contains(got, "[]") {
+		t.Errorf("expected empty result, got %q", got)
+	}
+}
+
+func TestInventoryKeyFullPerms(t *testing.T) {
+	// Item with full permissions should return its UUID.
+	items := []simulator.InventoryItem{makeScriptItem("s")}
+	src := `default { state_entry() {
+		key k = llGetInventoryKey("s");
+		llOwnerSay((string)k);
+	} }`
+	got := runScriptWithInventory(t, "", items, src)
+	if got != "00000000-0000-0000-0000-000000000042" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestInventoryKeyRestrictedPerms(t *testing.T) {
+	// Item missing copy permission should return NULL_KEY.
+	item := makeScriptItem("s")
+	item.Perms[simulator.MaskOwner] = simulator.PermModify | simulator.PermTransfer // no copy
+	src := `default { state_entry() {
+		key k = llGetInventoryKey("s");
+		llOwnerSay((string)k);
+	} }`
+	got := runScriptWithInventory(t, "", []simulator.InventoryItem{item}, src)
+	if got != simulator.NullKey {
+		t.Errorf("got %q, want NULL_KEY", got)
+	}
+}
+
+func TestInventoryKeyMissing(t *testing.T) {
+	// Missing item returns NULL_KEY with no error shout.
+	src := `default { state_entry() {
+		key k = llGetInventoryKey("absent");
+		llOwnerSay((string)k);
+	} }`
+	got := runScriptWithInventory(t, "", nil, src)
+	if strings.Contains(got, "[DEBUG]") {
+		t.Errorf("should not shout debug for missing key, got %q", got)
+	}
+	if got != simulator.NullKey {
+		t.Errorf("got %q, want NULL_KEY", got)
+	}
+}
+
+func TestInventoryPermMask(t *testing.T) {
+	items := []simulator.InventoryItem{makeScriptItem("s")}
+	src := `default { state_entry() {
+		integer base  = llGetInventoryPermMask("s", MASK_BASE);
+		integer owner = llGetInventoryPermMask("s", MASK_OWNER);
+		integer group = llGetInventoryPermMask("s", MASK_GROUP);
+		llOwnerSay((string)base+":"+(string)owner+":"+(string)group);
+	} }`
+	got := runScriptWithInventory(t, "", items, src)
+	want := "2147483647:2147483647:0" // PERM_ALL:PERM_ALL:0
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestInventoryPermMaskMissing(t *testing.T) {
+	src := `default { state_entry() {
+		integer p = llGetInventoryPermMask("none", MASK_OWNER);
+		llOwnerSay((string)p);
+	} }`
+	got := runScriptWithInventory(t, "", nil, src)
+	if !strings.Contains(got, "[DEBUG]") {
+		t.Errorf("expected [DEBUG] line, got %q", got)
+	}
+	if !strings.Contains(got, "0") {
+		t.Errorf("expected 0 result, got %q", got)
+	}
+}
+
+func TestSetInventoryPermMask(t *testing.T) {
+	items := []simulator.InventoryItem{makeScriptItem("s")}
+	src := `default { state_entry() {
+		llSetInventoryPermMask("s", MASK_GROUP, PERM_COPY);
+		integer g = llGetInventoryPermMask("s", MASK_GROUP);
+		llOwnerSay((string)g);
+	} }`
+	got := runScriptWithInventory(t, "", items, src)
+	want := "32768" // PERM_COPY = 0x8000
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestSetInventoryPermMaskMissing(t *testing.T) {
+	// Setting perms on a missing item is a no-op (no crash).
+	src := `default { state_entry() {
+		llSetInventoryPermMask("ghost", MASK_OWNER, PERM_ALL);
+		llOwnerSay("ok");
+	} }`
+	got := runScriptWithInventory(t, "", nil, src)
+	if got != "ok" {
+		t.Errorf("got %q, want %q", got, "ok")
+	}
+}
+
+func TestRemoveInventory(t *testing.T) {
+	items := []simulator.InventoryItem{
+		makeScriptItem("a"),
+		makeScriptItem("b"),
+	}
+	src := `default { state_entry() {
+		llRemoveInventory("a");
+		integer n = llGetInventoryNumber(INVENTORY_SCRIPT);
+		llOwnerSay((string)n);
+	} }`
+	got := runScriptWithInventory(t, "runner", items, src)
+	if got != "1" {
+		t.Errorf("got %q, want %q", got, "1")
+	}
+}
+
+func TestRemoveInventorySelfScript(t *testing.T) {
+	// Removing this script stops its execution.
+	items := []simulator.InventoryItem{makeScriptItem("self.lsl")}
+	src := `default { state_entry() {
+		llRemoveInventory("self.lsl");
+		llOwnerSay("should not reach");
+	} }`
+	got := runScriptWithInventory(t, "self.lsl", items, src)
+	if got != "" {
+		t.Errorf("got %q, want empty (script should stop)", got)
+	}
+}
+
+func TestAllowInventoryDrop(t *testing.T) {
+	// No-op; just ensure it doesn't crash.
+	src := `default { state_entry() {
+		llAllowInventoryDrop(TRUE);
+		llOwnerSay("ok");
+	} }`
+	got := runScript(t, src)
+	if got != "ok" {
+		t.Errorf("got %q, want %q", got, "ok")
+	}
+}
+
+func TestGiveInventory(t *testing.T) {
+	items := []simulator.InventoryItem{makeScriptItem("gift.lsl")}
+	src := `default { state_entry() {
+		llGiveInventory("00000000-0000-0000-0000-000000000099", "gift.lsl");
+	} }`
+	got := runScriptWithInventory(t, "", items, src)
+	if !strings.Contains(got, "gift.lsl") {
+		t.Errorf("expected gift.lsl in output, got %q", got)
+	}
+	if !strings.Contains(got, "00000000-0000-0000-0000-000000000099") {
+		t.Errorf("expected target ID in output, got %q", got)
+	}
+}
+
+func TestGiveInventoryMissing(t *testing.T) {
+	src := `default { state_entry() {
+		llGiveInventory("00000000-0000-0000-0000-000000000099", "nobody");
+		llOwnerSay("after");
+	} }`
+	got := runScriptWithInventory(t, "", nil, src)
+	if !strings.Contains(got, "[DEBUG]") {
+		t.Errorf("expected [DEBUG] line, got %q", got)
+	}
+	if !strings.Contains(got, "after") {
+		t.Errorf("expected 'after' in output, got %q", got)
+	}
+}
+
+func TestGiveAgentInventory(t *testing.T) {
+	items := []simulator.InventoryItem{makeScriptItem("prize.lsl")}
+	src := `default { state_entry() {
+		llGiveAgentInventory("00000000-0000-0000-0000-000000000007", "prize.lsl");
+	} }`
+	got := runScriptWithInventory(t, "", items, src)
+	if !strings.Contains(got, "prize.lsl") {
+		t.Errorf("expected prize.lsl in output, got %q", got)
+	}
+}
+
+func TestGiveAgentInventoryMissing(t *testing.T) {
+	src := `default { state_entry() {
+		llGiveAgentInventory("00000000-0000-0000-0000-000000000007", "nope");
+		llOwnerSay("done");
+	} }`
+	got := runScriptWithInventory(t, "", nil, src)
+	if !strings.Contains(got, "[DEBUG]") {
+		t.Errorf("expected [DEBUG] line, got %q", got)
+	}
+	if !strings.Contains(got, "done") {
+		t.Errorf("expected 'done' in output, got %q", got)
+	}
+}
+
+func TestGiveInventoryList(t *testing.T) {
+	src := `default { state_entry() {
+		llGiveInventoryList("00000000-0000-0000-0000-000000000005", "MyFolder", ["item1", "item2"]);
+	} }`
+	got := runScript(t, src)
+	if !strings.Contains(got, "MyFolder") {
+		t.Errorf("expected folder name in output, got %q", got)
+	}
+}
+
+func TestRemoteLoadScriptPin(t *testing.T) {
+	// Stub - just should not crash.
+	src := `default { state_entry() {
+		llRemoteLoadScriptPin("00000000-0000-0000-0000-000000000001", "script", 1234, TRUE, 0);
+		llOwnerSay("ok");
+	} }`
+	got := runScript(t, src)
+	if got != "ok" {
+		t.Errorf("got %q, want %q", got, "ok")
+	}
+}
+
+func TestSetRemoteScriptAccessPin(t *testing.T) {
+	// No-op stub.
+	src := `default { state_entry() {
+		llSetRemoteScriptAccessPin(9999);
+		llOwnerSay("ok");
+	} }`
+	got := runScript(t, src)
+	if got != "ok" {
+		t.Errorf("got %q, want %q", got, "ok")
+	}
+}
