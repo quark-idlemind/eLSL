@@ -757,7 +757,7 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 	if f2, ok := e.(NumericConstant); ok {
 		switch op {
 		case EQ:
-			if f.Val == f2.Float().Val {
+			if float32(f.Val) == float32(f2.Float().Val) {
 				return &IntConstant{yy: f.yy, Val: 1}
 			}
 			return &IntConstant{yy: f.yy}
