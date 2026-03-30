@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"io"
 	"io/ioutil"
+	"net/http"
 	"os"
 	"strings"
 )
@@ -52,6 +53,8 @@ func NewDecoder(r io.Reader) (*Decoder, error) {
 	}
 	b := bytes.NewBuffer(data)
 	d := xml.NewDecoder(b)
+	d.AutoClose = append(d.AutoClose, "meta")
+	d.Strict = false
 	return &Decoder{
 		input:   data,
 		b:       b,
@@ -59,10 +62,28 @@ func NewDecoder(r io.Reader) (*Decoder, error) {
 	}, nil
 }
 
+func DecodeHTTP(path, cache string) (*Node, error) {
+	resp, err := http.Get(path)
+	if err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		return nil, err
+	}
+	if cache != "" {
+		os.WriteFile(cache, data, 0600)
+	}
+	return NewDecoderFromData(data).Decode()
+}
+
 // NewDecoderFromData returns a new xml decoder to decode the passed data.
 func NewDecoderFromData(data []byte) *Decoder {
 	b := bytes.NewBuffer(data)
 	d := xml.NewDecoder(b)
+	d.AutoClose = append(d.AutoClose, "meta")
+	d.Strict = false
 	return &Decoder{
 		input:   data,
 		b:       b,
@@ -375,13 +396,23 @@ func (n *Node) Print(w io.Writer, indent string) {
 			fmt.Fprintf(w, "%sUnexpected Element type %T in %s\n", indent, t, n.Name.Local)
 		}
 	}
+	// fmt.Fprintf(w, "%s  Lineage: %s\n", indent, n.Lineage())
 	for _, attr := range n.Attrs {
 		fmt.Fprintf(w, "%s  Attr: %q=%q\n", indent, attr.Name.Local, attr.Value)
 	}
-	if value == "" {
-		for _, node := range n.Nodes {
-			node.Print(w, indent+"  ")
+	// fmt.Fprintf(w, "%s  Children: %d\n", indent, len(n.Nodes))
+	for _, node := range n.Nodes {
+		node.Print(w, indent+"  ")
+	}
+}
+func (n *Node) Lineage() string {
+	var s string
+	for {
+		n = n.Parent
+		if n == nil {
+			return s
 		}
+		s = n.Name.Local + "." + s
 	}
 }
 
@@ -406,7 +437,9 @@ func (d *Decoder) decode(node *Node) (*Node, error) {
 			if err == io.EOF {
 				return node, nil
 			}
-			return node, err
+			fmt.Fprintln(os.Stderr, err)
+			continue
+			return node, fmt.Errorf("Token: %v", err)
 		}
 		// Always dup the token as it may be corrupted when we
 		// call Token() again.
@@ -433,9 +466,12 @@ func (d *Decoder) decode(node *Node) (*Node, error) {
 				nnode.Nodes = []*Node{&Node{Token: xml.CharData(buf)}}
 			}
 			sn, err := d.decode(nnode)
-			node.Nodes = append(node.Nodes, sn)
-			if err != nil {
-				return node, err
+			if sn != nil {
+				node.Nodes = append(node.Nodes, sn)
+				if err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					// return node, fmt.Errorf("decode: %v", err)
+				}
 			}
 		case xml.EndElement:
 			for _, nn := range node.Nodes {
@@ -524,6 +560,29 @@ func (n *Node) FindNodeAttr(name, attr, value string) *Node {
 		}
 	}
 	return nil
+}
+
+// FindAllNodeAttr returns a slice of all nodes found that have the provided
+// attribute with the provied value.  FindAllNodeAttr decends into n's children
+// in order.
+func (n *Node) FindAllNodeAttr(name, attr, value string) []*Node {
+	if n == nil {
+		return nil
+	}
+	var nodes []*Node
+	if n.Name.Local == name {
+		for _, a := range n.Attrs {
+			if a.Name.Local == attr && a.Value == value {
+				nodes = append(nodes, n)
+			}
+		}
+	}
+	for _, n := range n.Nodes {
+		if nn := n.FindAllNodeAttr(name, attr, value); nn != nil {
+			nodes = append(nodes, nn...)
+		}
+	}
+	return nodes
 }
 
 // FindNodeIndex returns the parent node that the provided name and value
