@@ -1,4 +1,4 @@
-all: grammar.go types_all.go types_generated.go
+all: grammar.go types_all.go types_generated.go functions/decl/declarations.go
 
 install: all
 	cd ..; go install
@@ -70,3 +70,9 @@ test%:
 LSLPARSE=$(shell which lslparse)
 otest%:
 	autocmd --clear ${LSLPARSE} test_cases/$@ -- ${LSLPARSE} test_cases/$@
+
+functions/update/update: functions/update/update.go functions/decl/decl.go
+	(cd functions/update && go build)
+
+functions/decl/declarations.go: functions/update/update
+	(cd functions/update && ./update --what all --go) > functions/decl/declarations.go
