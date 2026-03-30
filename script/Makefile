@@ -76,3 +76,7 @@ functions/update/update: functions/update/update.go functions/decl/decl.go
 
 functions/decl/declarations.go: functions/update/update
 	(cd functions/update && ./update --what all --go) > functions/decl/declarations.go
+
+decls:
+	rm -f functions/decl/declarations.go
+	(cd functions/update && ./update --what all --go) > functions/decl/declarations.go
