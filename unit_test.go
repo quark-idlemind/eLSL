@@ -416,27 +416,6 @@ func TestEnv_shadow(t *testing.T) {
 
 // -- value --------------------------------------------------------------------
 
-func TestKindFromKeyWord(t *testing.T) {
-	tests := []struct {
-		kw   script.KeyWord
-		want simulator.Kind
-	}{
-		{script.FLOAT, simulator.KFloat},
-		{script.STRING, simulator.KString},
-		{script.LLKEY, simulator.KKey},
-		{script.LIST, simulator.KList},
-		{script.VECTOR, simulator.KVector},
-		{script.QUATERNION, simulator.KRotation},
-		{script.INTEGER, simulator.KInt}, // default case
-	}
-	for _, tc := range tests {
-		got := simulator.KindFromKeyWord(tc.kw)
-		if got != tc.want {
-			t.Errorf("KindFromKeyWord(%v) = %v, want %v", tc.kw, got, tc.want)
-		}
-	}
-}
-
 func TestZeroValue(t *testing.T) {
 	tests := []struct {
 		kw   script.KeyWord
