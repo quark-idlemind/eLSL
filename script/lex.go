@@ -596,7 +596,7 @@ func (yy *yySymType) Errorf(format string, v ...interface{}) {
 
 // Lex returns the next token for the parser, or 0 if EOF is hit.
 func (x *yyLex) Lex(yylval *yySymType) (kind int) {
-	if len(x.errors) >= 4 {
+	if len(x.errors) >= 8 {
 		yylval.lex = x
 		yylval.Errorf("too many errors")
 		return 0
