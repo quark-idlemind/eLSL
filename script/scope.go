@@ -1,9 +1,10 @@
 package script
 
 import (
+	"bytes"
 	"fmt"
 
-	"github.com/quark-idlemind/elsl/script/functions"
+	"github.com/quark-idlemind/elsl/script/functions/decl"
 )
 
 type Source struct {
@@ -62,8 +63,6 @@ type Scope struct {
 }
 
 var (
-	llFunctions  []*functions.Function
-	llConstants  []byte
 	eventSources = map[string]*Source{}
 
 	// These are my builtin constants.
@@ -78,9 +77,6 @@ var (
 )
 
 func (x *yyLex) initScope() {
-	if llFunctions == nil && x.readXML {
-		llFunctions, llConstants = functions.Get()
-	}
 	eventSources = map[string]*Source{}
 	x.newScope()
 	yy := yySymType{
@@ -90,16 +86,15 @@ func (x *yyLex) initScope() {
 		lex:   x,
 	}
 
-	// Functions with return types (void means none) are LSL functions.
-	// Functions with no return type are event declerations.
-	for _, fun := range llFunctions {
-		var f *Function
-		if fun.Return != "" {
-			f = yy.newFunction(yy.makeFunction(str2type[fun.Return], fun.Name))
-		}
+	var llConstants bytes.Buffer
 
+	for _, d := range decl.Declerations {
+		if d.Return == "" {
+			fmt.Fprintf(&llConstants, "%v\n", d)
+			continue
+		}
 		var params []*Variable
-		for _, p := range fun.Params {
+		for _, p := range d.Params {
 			v := &Variable{
 				yy:   yy,
 				Type: str2type[p.Type],
@@ -112,10 +107,11 @@ func (x *yyLex) initScope() {
 			}
 			params = append(params, v)
 		}
-		if fun.Return == "" {
-			x.newEvent(fun.Name, params)
+		if d.Return == "$event" {
+			x.newEvent(d.Name, params)
 			continue
 		}
+		f := yy.newFunction(yy.makeFunction(str2type[d.Return], d.Name))
 		f.Source = &Source{
 			Type: f.Return,
 			Name: f.Name,
@@ -174,8 +170,7 @@ func (x *yyLex) initScope() {
 	}
 	// Constants are returned in text form and need to be parsed.  This
 	// elminates the need to parse vectors and quaterinions.
-	x.pushImport("$builtin$", functions.Builtins)
-	x.pushImport("$internal constants$", llConstants)
+	x.pushImport("$internal constants$", llConstants.Bytes())
 	x.pushImport("$map functions$", []byte(`
 		string __mapString(list a);
 		list __mapAdd(list a, list b);
@@ -187,38 +182,6 @@ func (x *yyLex) initScope() {
 		rotation __mapFind_rotation(list a, string b);
 		vector __mapFind_vector(list a, string b);
 		integer __mapExists(list a, string b);
-	`))
-
-	// These are functions that are probably not in the XML file.
-	x.pushImport("$missing functions$", []byte(`
-		string llChar( integer val );
-		integer llGetDayLength( );
-		integer llGetDayOffset( );
-		list llGetEnvironment( vector pos, list params );
-		string llGetInventoryAcquireTime( string item );
-		vector llGetMoonDirection( );
-		rotation llGetMoonRotation( );
-		list llGetObjectAnimationNames( );
-		integer llGetRegionDayLength( );
-		integer llGetRegionDayOffset( );
-		vector llGetRegionMoonDirection( );
-		rotation llGetRegionMoonRotation( );
-		vector llGetRegionSunDirection( );
-		rotation llGetRegionSunRotation( );
-		rotation llGetSunRotation( );
-		integer llHash( string val );
-		vector llLinear2sRGB( vector color );
-		key llName2Key( string name );
-		integer llOpenFloater( string floater_name, string url, list params );
-		integer llOrd( string val, integer index );
-		integer llReplaceAgentEnvironment( key agent_id, float transition, string environment );
-		key llRequestUserKey( string username );
-		$void llSetAgentEnvironment( key agent_id, float transition, list params );
-		integer llSitOnLink( key agent_id, integer link );
-		vector llsRGB2Linear( vector srgb );
-		$void llStartObjectAnimation( string anim );
-		$void llStopObjectAnimation( string anim );
-		$void llTargetedEmail( integer target, string subject, string message );
 	`))
 
 	for name, val := range builtinConstants {
