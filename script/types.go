@@ -122,23 +122,6 @@ type variableStatus interface {
 	variableStatus(UniqueID) VStatus
 }
 
-func ignoreNode(n Node) bool {
-	if n == nil {
-		return true
-	}
-	if e, ok := n.(Elider); ok {
-		if e.IsElided() {
-			return true
-		}
-	}
-	if s, ok := n.(Skip); ok {
-		if s.Skip() {
-			return true
-		}
-	}
-	return false
-}
-
 // Struct tags:
 //
 //	decl	Inidicates how many parents above us our scope is
