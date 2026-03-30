@@ -68,6 +68,10 @@ type lexer struct {
 	r io.Reader
 }
 
+func ParseBuf(data []byte) (tokenChan <-chan Token, continueChan chan<- bool) {
+	return Parse(bytes.NewBuffer(data))
+}
+
 // Parse parses input from r and sends tokens to tokenChan.  Parse will pause
 // reading from r after sending a NewLine token to the tokenChan.  To continue
 // processing the caller must send true to continueChan.  Sending false to
