@@ -13,13 +13,13 @@ import (
 type Kind int
 
 const (
-	KInt Kind = iota
-	KFloat
-	KString
-	KKey
-	KList
-	KVector
-	KRotation
+	KInt      = Kind(script.INTEGER)
+	KFloat    = Kind(script.FLOAT)
+	KString   = Kind(script.STRING)
+	KKey      = Kind(script.LLKEY)
+	KList     = Kind(script.LIST)
+	KVector   = Kind(script.VECTOR)
+	KRotation = Kind(script.QUATERNION)
 )
 
 // Value is a discriminated union for all LSL runtime types.
@@ -76,26 +76,6 @@ func (v Value) IsTrue() bool {
 		return v.rval != [4]float64{0, 0, 0, 1}
 	}
 	return false
-}
-
-// KindFromKeyWord converts a script.KeyWord type to a Kind.
-func KindFromKeyWord(kw script.KeyWord) Kind {
-	switch kw {
-	case script.FLOAT:
-		return KFloat
-	case script.STRING:
-		return KString
-	case script.LLKEY:
-		return KKey
-	case script.LIST:
-		return KList
-	case script.VECTOR:
-		return KVector
-	case script.QUATERNION:
-		return KRotation
-	default:
-		return KInt
-	}
 }
 
 // ZeroValue returns the LSL zero value for the given script type.
