@@ -10,10 +10,6 @@ type walker struct {
 	fn     func(Node)
 }
 
-func reached(n Node) {
-	n.YYp().reached = true
-}
-
 func (s *Script) WalkStates(fn func(Node)) {
 	if s.States == nil {
 		return
