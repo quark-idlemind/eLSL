@@ -1697,7 +1697,6 @@ func TestLinksetDataFindKeysCountTruncates(t *testing.T) {
 	}
 }
 
-
 // -- LinksetData size limits ------------------------------------------------
 //
 // These tests set LdMaxBytes to 16 so the limit logic can be exercised without

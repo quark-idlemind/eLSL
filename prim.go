@@ -147,7 +147,7 @@ type InventoryItem struct {
 // (the root prim in a multi-prim object is 1, not 0).
 type Object struct {
 	Prims       []Prim
-	ldMu        sync.RWMutex         // guards LinksetData
+	ldMu        sync.RWMutex // guards LinksetData
 	LinksetData map[string]LinksetEntry
 }
 

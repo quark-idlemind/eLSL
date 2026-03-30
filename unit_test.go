@@ -206,14 +206,14 @@ func TestScriptDataIsPath(t *testing.T) {
 		data string
 		want bool
 	}{
-		{"/path/to/script.lsl", true},  // absolute path
-		{"./script.lsl", true},         // relative path with ./
-		{"../script.lsl", true},        // relative path with ../
-		{".hidden", true},              // starts with dot
-		{"//not-a-path", false},        // double-slash is not a path
-		{"default { }", false},         // inline script text
-		{"", false},                    // empty string
-		{"/", false},                   // bare slash only (length < 2)
+		{"/path/to/script.lsl", true}, // absolute path
+		{"./script.lsl", true},        // relative path with ./
+		{"../script.lsl", true},       // relative path with ../
+		{".hidden", true},             // starts with dot
+		{"//not-a-path", false},       // double-slash is not a path
+		{"default { }", false},        // inline script text
+		{"", false},                   // empty string
+		{"/", false},                  // bare slash only (length < 2)
 	}
 	for _, c := range cases {
 		got := simulator.ScriptDataIsPath(c.data)
