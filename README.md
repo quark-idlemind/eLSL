@@ -801,17 +801,22 @@ Extended LSL has a number of pre-processor inspired by the C language pre-proces
 
 The pragma directive is used to alter the operation of `lslparse`.  The various directives are
 
-#### relabel
-Replace all identifiers with generated identifiers in the output.
+#### auto-inline
+Experimental feature that inlines any function deemed to be safe to inline.
 
-#### obsfucate
-Replace all identifiers with generated identifiers in the output.  Remove any unneeded white space, including newlines and indents.
+#### elide-assignments
+Elide any unused assignments.
 
-#### show-elides
-Add a comment to the output that lists all statements and expressions that were elided during optimization.
+#### enhanced
+Same as
 
-#### show-source
-Add a comment with source file and line of each statement produced.
+```
+#pragma $alias $break $case $const $enum $init $inline $int $len $map $switch
+```
+
+#### hoist
+Experimental feature that converts multiple uses of the same constant to a
+variable.  This appears to not save the anticipated space and may be removed.
 
 #### no-elide
 Do not elide and variables, expressions, statements, or functions
@@ -822,8 +827,8 @@ Do not include the builtin functions for maps.
 #### no-optimize
 Do not optimize the code.
 
-#### show-refs
-Produce a cross reference tree in the comments of the output.
+#### print-call-tree
+Dump a call tree as a comment in the output.
 
 #### print-tree-pre
 Dump the abstract syntax tree prior to optimization.
@@ -831,21 +836,23 @@ Dump the abstract syntax tree prior to optimization.
 #### print-tree-post
 Dump the abstract syntax tree after to optimization.
 
-#### print-call-tree
-Dump a call tree as a comment in the output.
+#### relabel
+Replace all identifiers with generated identifiers in the output.
 
-#### elide-assignments
-Elide any unused assignments.
+#### obsfucate
+Replace all identifiers with generated identifiers in the output.  Remove any unneeded white space, including newlines and indents.
 
 #### show-debug
 Output lexer debugging information.
 
-#### enhanced
-Same as
+#### show-elides
+Add a comment to the output that lists all statements and expressions that were elided during optimization.
 
-```
-#pragma $alias $break $case $const $enum $init $inline $int $len $map $switch
-```
+#### show-source
+Add a comment with source file and line of each statement produced.
+
+#### show-refs
+Produce a cross reference tree in the comments of the output.
 
 #### $identifier
 Make `identifier` an alias for `$identifier`.
