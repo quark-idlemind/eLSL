@@ -2,9 +2,7 @@ package script
 
 import (
 	"fmt"
-	"io"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"strings"
 
@@ -33,14 +31,6 @@ var Indent = "    "
 
 func indent(i interface{}) string {
 	return yindent.String(Indent, fmt.Sprintf("%v", i))
-}
-
-func indenter(w io.Writer) io.Writer {
-	return yindent.NewWriter(w, Indent)
-}
-
-func commenter(w io.Writer) io.Writer {
-	return yindent.NewWriter(w, "// ")
 }
 
 // Inherit copies standard values from t to n if they are not already set in n.
@@ -87,19 +77,6 @@ func nilClone(n Node) Node {
 		return nil
 	}
 	return n.Clone()
-}
-
-func combine(t1, t2 KeyWord) KeyWord {
-	switch {
-	case t1 == t2:
-		return t1
-	case t1 == FLOAT:
-		return t1
-	case t2 == FLOAT:
-		return t2
-	default:
-		return t1
-	}
 }
 
 func isConstant(v interface{}) bool {
@@ -223,19 +200,6 @@ func isTrue(v Node) (b bool) {
 	default:
 		return false
 	}
-}
-
-func promote(v1, v2 Expression) (NumericConstant, NumericConstant) {
-	tv1, tv2 := isNumeric(v1), isNumeric(v2)
-	switch {
-	case tv1 == 0 || tv2 == 0:
-		return nil, nil
-	case tv1 == tv2:
-		return v1.(NumericConstant), v2.(NumericConstant)
-	default:
-		return v1.(NumericConstant).Float(), v2.(NumericConstant).Float()
-	}
-
 }
 
 func isNumber(e Expression) bool {
@@ -475,14 +439,6 @@ func constTypecast(t *Typecast) Expression {
 	return nil
 }
 
-func isSpecialConstant(e Expression) bool {
-	switch e.(type) {
-	case *Vector, *Quaternion:
-		return true
-	}
-	return false
-}
-
 type HasBinop interface {
 	Binop(KeyWord, Expression) Expression
 }
@@ -607,29 +563,6 @@ func (yy *yySymType) checkList(name string) KeyWord {
 		return 0
 	}
 	return kind
-}
-
-// isType returns true if all v's implement i where i is a pointer to an
-// interface, or they are all the same type has i.
-func isType(i interface{}, v ...interface{}) bool {
-	t1 := reflect.TypeOf(i)
-	if t1.Kind() == reflect.Ptr && t1.Elem().Kind() == reflect.Interface {
-		t1 = t1.Elem()
-		for _, i2 := range v {
-			t2 := reflect.TypeOf(i2)
-			if !t2.Implements(t1) {
-				return false
-			}
-		}
-		return true
-	}
-	for _, i2 := range v {
-		t2 := reflect.TypeOf(i2)
-		if !t2.AssignableTo(t1) {
-			return false
-		}
-	}
-	return true
 }
 
 func hasSideEffect(n Node) bool {
