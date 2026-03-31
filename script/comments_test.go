@@ -218,12 +218,12 @@ bint foo() { return 1; }
 `[1:],
 		},
 	} {
-		out := string(EncodeDataExternal([]byte(tt.in), "-c", "-e"))
+		out := string(EncodeDataExternal([]byte(tt.in), "-c", "-e", "--norc"))
 		if out != tt.out {
 			t.Errorf("#%d: Got :\n%s:::\nWant:\n %s:::", i, out, tt.out)
 		}
 	}
-	out := string(EncodeDataExternal([]byte(""), "-c", "-e", "-x"))
+	out := string(EncodeDataExternal([]byte(""), "-c", "-e", "-x", "--norc"))
 	want := "Failed: exit status 1\n"
 	if !strings.HasPrefix(out, want) {
 		t.Errorf("With error: Got:\n%s\nWant: %s", out, want)
