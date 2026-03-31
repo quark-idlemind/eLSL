@@ -108,9 +108,9 @@ func (x *yyLex) initScope() {
 
 	var llConstants bytes.Buffer
 
-if x.definitions == nil {
-	panic("nil definitions")
-}
+	if x.definitions == nil {
+		panic("nil definitions")
+	}
 
 	for name, c := range x.definitions.Constants {
 		if c.Type == "string" {

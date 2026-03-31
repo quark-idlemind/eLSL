@@ -450,19 +450,19 @@ func (x *yyLex) results(code int) Result {
 func newLexer(path string, data []byte, defs *definitions.Definitions) *yyLex {
 	if defs == nil {
 		var err error
-		defs, err = definitions.Load(definitions.Source, definitions.Cache, time.Hour * 24)
+		defs, err = definitions.Load(definitions.Source, definitions.Cache, time.Hour*24)
 		if err != nil {
 			panic(err)
 		}
 	}
 	x := &yyLex{
-		input:      input{path: path, data: data, line: 1},
-		defines:    map[string][]byte{},
-		pragmas:    map[string]bool{},
-		aliases:    map[string]string{},
-		cxref:      map[UniqueID][]Location{},
-		uid2source: map[UniqueID]*Source{},
-		date:       time.Now().Format("2006:01:02-15:04:05"),
+		input:       input{path: path, data: data, line: 1},
+		defines:     map[string][]byte{},
+		pragmas:     map[string]bool{},
+		aliases:     map[string]string{},
+		cxref:       map[UniqueID][]Location{},
+		uid2source:  map[UniqueID]*Source{},
+		date:        time.Now().Format("2006:01:02-15:04:05"),
 		definitions: defs,
 	}
 	x.initScope()
