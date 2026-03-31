@@ -80,3 +80,6 @@ functions/decl/declarations.go: functions/update/update
 decls:
 	rm -f functions/decl/declarations.go
 	(cd functions/update && ./update --what all --go) > functions/decl/declarations.go
+
+definitions/lsl_definitions.yaml:
+	(cd definitions && curl -O https://raw.githubusercontent.com/secondlife/lsl-definitions/refs/heads/main/lsl_definitions.yaml)
