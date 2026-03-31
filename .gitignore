@@ -19,6 +19,7 @@ README.md.n
 lslparse
 r
 samples/basic.lsl
+script/definitions/lsl_definitions.yaml
 script/functions/WebCache
 script/functions/update/update
 script/functions/work/Ll*
@@ -28,4 +29,3 @@ script/types_all.go
 script/types_generated.go
 script/y.output
 t.lsl
-
