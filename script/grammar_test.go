@@ -130,7 +130,7 @@ func (tt *Test) Run(name string, t *testing.T) bool {
 	}
 	ResetLabels()
 	ResetVars()
-	r := Parse(name, []byte(tt.Input), nil, nil)
+	r := Parse(name, []byte(tt.Input), nil, nil, nil)
 	for _, err := range r.Errors {
 		t.Logf("Error: %v", err)
 	}
@@ -154,7 +154,7 @@ func (tt *Test) Run(name string, t *testing.T) bool {
 			// not parse, but is correct anyhow.
 			return true
 		}
-		if r := Parse(name+".out", []byte(got), nil, nil); len(r.Errors) != 0 {
+		if r := Parse(name+".out", []byte(got), nil, nil, nil); len(r.Errors) != 0 {
 			t.Errorf("Result does not parse\n%s", got)
 			return false
 		}
@@ -225,7 +225,7 @@ func TestRegressions(t *testing.T) {
 			continue
 		}
 		want := string(wantb)
-		r := Parse(name, input, nil, nil)
+		r := Parse(name, input, nil, nil, nil)
 		if len(r.Errors) > 0 {
 			for _, err := range r.Errors {
 				t.Errorf("%s %v", name, err)

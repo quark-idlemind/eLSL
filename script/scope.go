@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"fmt"
 
-	"github.com/quark-idlemind/elsl/script/functions/decl"
+	"github.com/quark-idlemind/elsl/script/definitions"
 )
 
 type Source struct {
@@ -76,6 +76,26 @@ var (
 	}
 )
 
+func argsToParams(yy yySymType, args []map[string]definitions.Type) []*Variable {
+	var params []*Variable
+	for _, arg := range args {
+		for name, p := range arg {
+			v := &Variable{
+				yy:   yy,
+				Type: str2type[p.Type],
+				Name: name,
+			}
+			v.Source = &Source{
+				Type: v.Type,
+				Name: name,
+				Node: v,
+			}
+			params = append(params, v)
+		}
+	}
+	return params
+}
+
 func (x *yyLex) initScope() {
 	eventSources = map[string]*Source{}
 	x.newScope()
@@ -88,36 +108,28 @@ func (x *yyLex) initScope() {
 
 	var llConstants bytes.Buffer
 
-	for _, d := range decl.Declerations {
-		if d.Return == "" {
-			fmt.Fprintf(&llConstants, "%v\n", d)
-			continue
+if x.definitions == nil {
+	panic("nil definitions")
+}
+
+	for name, c := range x.definitions.Constants {
+		if c.Type == "string" {
+			fmt.Fprintf(&llConstants, "$const %s = \"%s\";\n", name, c.Value)
+		} else {
+			fmt.Fprintf(&llConstants, "$const %s = %s;\n", name, c.Value)
 		}
-		var params []*Variable
-		for _, p := range d.Params {
-			v := &Variable{
-				yy:   yy,
-				Type: str2type[p.Type],
-				Name: p.Name,
-			}
-			v.Source = &Source{
-				Type: v.Type,
-				Name: v.Name,
-				Node: v,
-			}
-			params = append(params, v)
+	}
+	for name, e := range x.definitions.Events {
+		x.newEvent(name, argsToParams(yy, e.Arguments))
+	}
+	for name, f := range x.definitions.Functions {
+		nf := yy.newFunction(yy.makeFunction(str2type[f.Return], name))
+		nf.Parameters = argsToParams(yy, f.Arguments)
+		nf.Source = &Source{
+			Type: str2type[f.Return],
+			Name: name,
+			Node: nf,
 		}
-		if d.Return == "$event" {
-			x.newEvent(d.Name, params)
-			continue
-		}
-		f := yy.newFunction(yy.makeFunction(str2type[d.Return], d.Name))
-		f.Source = &Source{
-			Type: f.Return,
-			Name: f.Name,
-			Node: f,
-		}
-		f.Parameters = params
 	}
 	{
 		f := yy.newFunction(yy.makeFunction(0, "$error"))

@@ -11,4 +11,7 @@ require (
 	golang.org/x/net v0.0.0-20210726213435-c6fcb2dbf985
 )
 
-require github.com/infinera/gnmi v0.0.0-20210729022531-00e6b5bf010a
+require (
+	github.com/infinera/gnmi v0.0.0-20210729022531-00e6b5bf010a
+	gopkg.in/yaml.v3 v3.0.0-20200615113413-eeeca48fe776
+)

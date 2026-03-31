@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/quark-idlemind/elsl/script/definitions"
 )
 
 var Obsfucate = false
@@ -303,19 +305,20 @@ type yyLex struct {
 	newlines  bool
 	lastToken *token
 	// quick        bool
-	script     *Script
-	pragmas    map[string]bool
-	cxref      map[UniqueID][]Location
-	cxorder    []UniqueID
-	readXML    bool     // true if we should read the keywords XML file
-	date       string   // key of when this was compiled.
-	repcnt     int      // number of times to use repeat slice
-	repuse     bool     // true while gathering tokens for a #repeat
-	repeat     []*token // tokens in the last #repeat block
-	repdex     int      // next index in the repeat slice to use
-	replast    *token   // first token following a #endrepeat
-	uid2source map[UniqueID]*Source
-	aliases    map[string]string
+	script      *Script
+	pragmas     map[string]bool
+	cxref       map[UniqueID][]Location
+	cxorder     []UniqueID
+	readXML     bool     // true if we should read the keywords XML file
+	date        string   // key of when this was compiled.
+	repcnt      int      // number of times to use repeat slice
+	repuse      bool     // true while gathering tokens for a #repeat
+	repeat      []*token // tokens in the last #repeat block
+	repdex      int      // next index in the repeat slice to use
+	replast     *token   // first token following a #endrepeat
+	uid2source  map[UniqueID]*Source
+	aliases     map[string]string
+	definitions *definitions.Definitions
 }
 
 type UniqueID struct {
@@ -357,9 +360,9 @@ type Define struct {
 	Value string
 }
 
-func Parse(path string, input []byte, pragmas []string, defines []Define) Result {
+func Parse(path string, input []byte, pragmas []string, defines []Define, defs *definitions.Definitions) Result {
 	initialized = false
-	lex := newLexer(path, input)
+	lex := newLexer(path, input, defs)
 	for _, d := range defines {
 		lex.defines[d.Name] = []byte(d.Value)
 	}
@@ -444,7 +447,14 @@ func (x *yyLex) results(code int) Result {
 	return r
 }
 
-func newLexer(path string, data []byte) *yyLex {
+func newLexer(path string, data []byte, defs *definitions.Definitions) *yyLex {
+	if defs == nil {
+		var err error
+		defs, err = definitions.Load(definitions.Source, definitions.Cache, time.Hour * 24)
+		if err != nil {
+			panic(err)
+		}
+	}
 	x := &yyLex{
 		input:      input{path: path, data: data, line: 1},
 		defines:    map[string][]byte{},
@@ -453,6 +463,7 @@ func newLexer(path string, data []byte) *yyLex {
 		cxref:      map[UniqueID][]Location{},
 		uid2source: map[UniqueID]*Source{},
 		date:       time.Now().Format("2006:01:02-15:04:05"),
+		definitions: defs,
 	}
 	x.initScope()
 	yy := yySymType{
