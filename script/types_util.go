@@ -357,6 +357,54 @@ func constEval(e Expression) Expression {
 	case *VariableDecl:
 		return t.Value
 	case *Binop:
+		// Special case: constant vector/quaternion field access, e.g. <1,2,3>.x
+		// The right side is an *LValue field name, not a constant, so handle
+		// before the generic constEval(right) path.
+		if t.Op == '.' {
+			if lv, ok := t.Right.(*LValue); ok {
+				left := constEval(t.Left)
+				if left == nil && isConstant(t.Left) {
+					left = t.Left
+				}
+				var comp Expression
+				switch vec := left.(type) {
+				case *Vector:
+					switch lv.Name {
+					case "x":
+						comp = vec.X
+					case "y":
+						comp = vec.Y
+					case "z":
+						comp = vec.Z
+					}
+				case *Quaternion:
+					switch lv.Name {
+					case "x":
+						comp = vec.X
+					case "y":
+						comp = vec.Y
+					case "z":
+						comp = vec.Z
+					case "s":
+						comp = vec.S
+					}
+				}
+				if comp != nil {
+					c := constEval(comp)
+					if c == nil {
+						c = comp
+					}
+					// Vector/rotation components are always float in LSL.
+					// Restore FloatConstant if Optimize1 narrowed to int.
+					switch ic := c.(type) {
+					case *IntConstant:
+						return &FloatConstant{yy: t.yy, Val: float64(ic.Val)}
+					case *FloatConstant:
+						return c
+					}
+				}
+			}
+		}
 		right := constEval(t.Right)
 		left := constEval(t.Left)
 		if !isConstant(left) || !isConstant(right) {
@@ -388,8 +436,26 @@ func constEval(e Expression) Expression {
 	return nil
 }
 
+// lslVecComp formats a numeric constant as a vector/rotation component
+// string using LSL float32 precision (5 decimal places).
+func lslVecComp(e Expression) (string, bool) {
+	switch v := e.(type) {
+	case *IntConstant:
+		return fmt.Sprintf("%.5f", float32(v.Val)), true
+	case *FloatConstant:
+		return fmt.Sprintf("%.5f", float32(v.Val)), true
+	}
+	return "", false
+}
+
 func constTypecast(t *Typecast) Expression {
 	c := constEval(t.Value)
+	if c == nil {
+		// constEval returns nil for constant vectors/quaternions; try direct.
+		if isConstant(t.Value) {
+			c = t.Value
+		}
+	}
 	if c == nil {
 		return nil
 	}
@@ -435,6 +501,40 @@ func constTypecast(t *Typecast) Expression {
 		case STRING:
 			return e
 		}
+	case *Vector:
+		if t.Type != STRING {
+			return nil
+		}
+		xs, ok1 := lslVecComp(constEval(e.X))
+		ys, ok2 := lslVecComp(constEval(e.Y))
+		zs, ok3 := lslVecComp(constEval(e.Z))
+		if !ok1 || !ok2 || !ok3 {
+			xs, ok1 = lslVecComp(e.X)
+			ys, ok2 = lslVecComp(e.Y)
+			zs, ok3 = lslVecComp(e.Z)
+		}
+		if !ok1 || !ok2 || !ok3 {
+			return nil
+		}
+		return &StringConstant{yy: t.yy, Val: fmt.Sprintf("<%s, %s, %s>", xs, ys, zs)}
+	case *Quaternion:
+		if t.Type != STRING {
+			return nil
+		}
+		xs, ok1 := lslVecComp(constEval(e.X))
+		ys, ok2 := lslVecComp(constEval(e.Y))
+		zs, ok3 := lslVecComp(constEval(e.Z))
+		ss, ok4 := lslVecComp(constEval(e.S))
+		if !ok1 || !ok2 || !ok3 || !ok4 {
+			xs, ok1 = lslVecComp(e.X)
+			ys, ok2 = lslVecComp(e.Y)
+			zs, ok3 = lslVecComp(e.Z)
+			ss, ok4 = lslVecComp(e.S)
+		}
+		if !ok1 || !ok2 || !ok3 || !ok4 {
+			return nil
+		}
+		return &StringConstant{yy: t.yy, Val: fmt.Sprintf("<%s, %s, %s, %s>", xs, ys, zs, ss)}
 	}
 	return nil
 }

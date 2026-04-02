@@ -1,0 +1,69 @@
+NAME:	regression000
+INPUT:
+	default {
+		state_entry() {
+			llSetPos(ZERO_VECTOR);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+		llSetPos(<0, 0, 0>);
+	    }
+	}
+NAME:	regression001
+INPUT:
+	default {
+		state_entry() {
+			llSetPos(ZERO_VECTOR);
+			llSetPos(ZERO_VECTOR);
+			llSetPos(ZERO_VECTOR);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+		llSetPos(<0, 0, 0>);
+		llSetPos(<0, 0, 0>);
+		llSetPos(<0, 0, 0>);
+	    }
+	}
+NAME:	regression002
+INPUT:
+	vector v;
+	default {
+		state_entry() { ; }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	    }
+	}
+NAME:	regression003
+INPUT:
+	vector v;
+	default {
+		state_entry() {
+			llSetPos(ZERO_VECTOR);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+		llSetPos(<0, 0, 0>);
+	    }
+	}
+NAME:	regression004
+INPUT:
+	vector v = ZERO_VECTOR;
+	default {
+		state_entry() {
+			llSetPos(ZERO_VECTOR);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+		llSetPos(<0, 0, 0>);
+	    }
+	}

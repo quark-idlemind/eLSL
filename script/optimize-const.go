@@ -612,6 +612,11 @@ func (s *Script) Optimize1() {
 			if p, ok := t.Parent().(*Call); ok && p.Name == "_ListIndex" {
 				break
 			}
+			// A float directly inside (string)(...) must keep its float
+			// type so that constTypecast produces "N.NNNNNN" rather than "N".
+			if tc, ok := t.Parent().(*Typecast); ok && tc.Type == STRING {
+				break
+			}
 			n := int32(t.Val)
 			if float64(n) == t.Val {
 				changed = true
@@ -628,6 +633,13 @@ func (s *Script) Optimize1() {
 				})
 			}
 		case *Binop:
+			if e := constEval(t); e != nil && e != Expression(t) {
+				if isConstant(e) {
+					Replace(t, e)
+					s.changed = true
+					return true
+				}
+			}
 			if isConstant(t.Right) && isConstant(t.Left) {
 				e := doBinop(t.yy, t.Op, t.Left, t.Right)
 				if isConstant(e) {

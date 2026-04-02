@@ -738,12 +738,26 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 		return &FloatConstant{yy: f.yy, Val: x}
 	}
 	if f2, ok := e.(NumericConstant); ok {
-		switch op {
-		case EQ:
-			if float32(f.Val) == float32(f2.Float().Val) {
+		boolInt := func(b bool) *IntConstant {
+			if b {
 				return &IntConstant{yy: f.yy, Val: 1}
 			}
-			return &IntConstant{yy: f.yy}
+			return &IntConstant{yy: f.yy, Val: 0}
+		}
+		a, b := float32(f.Val), float32(f2.Float().Val)
+		switch op {
+		case EQ:
+			return boolInt(a == b)
+		case NEQ:
+			return boolInt(a != b)
+		case '>':
+			return boolInt(a > b)
+		case '<':
+			return boolInt(a < b)
+		case GEQ:
+			return boolInt(a >= b)
+		case LEQ:
+			return boolInt(a <= b)
 		case '+':
 			return tof(f.Val + f2.Float().Val)
 		case '-':
@@ -1309,6 +1323,14 @@ type List struct {
 func (*List) GetType() KeyWord { return LIST }
 func (l *List) Binop(op KeyWord, e Expression) Expression {
 	if !isConstant(e) {
+		return nil
+	}
+	// In LSL, list != list2 returns len(list) - len(list2), not a boolean.
+	// Handle NEQ specially so constant folding produces an integer result.
+	if op == NEQ {
+		if other, ok := e.(*List); ok {
+			return &IntConstant{yy: l.yy, Val: int32(len(l.Exprs) - len(other.Exprs))}
+		}
 		return nil
 	}
 	switch t := e.(type) {

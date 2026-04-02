@@ -314,7 +314,13 @@ func (yy *yySymType) Lookup(name string) *Source {
 func (yy *yySymType) lookupConst(name string) Expression {
 	src := yy.Lookup(name)
 	if src != nil && src.Type == CONST {
-		return src.Node.(*Const).Value
+		// Clone the value so each reference gets its own independent copy.
+		// Returning the shared Const.Value directly causes the same node to
+		// appear in multiple places in the AST.  reparent() then sets stale
+		// parent pointers on the shared children, causing Replace() to fail
+		// when Optimize1 tries to fold them (e.g. FloatConstant -> IntConstant
+		// inside a <0.0, 0.0, 0.0> vector).
+		return cloneExpr(src.Node.(*Const).Value)
 	}
 	return nil
 }

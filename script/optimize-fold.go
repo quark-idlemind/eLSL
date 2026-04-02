@@ -1,0 +1,610 @@
+package script
+
+// FoldWriteChains folds local variables whose value is fully determined by a
+// constant initial value followed by a sequence of self-modifying statements
+// (++/--, +=/-=/*=, field assignment, etc.) with constant operands.
+//
+// If the variable has exactly one block of "real" reads (uses where the value
+// is actually consumed) and all preceding accesses are pure constant-computable
+// writes, the final value is computed at compile time, substituted at every
+// read site, and all write statements (including the declaration) are elided.
+func (s *Script) FoldWriteChains() {
+	if s.lexer.pragmas["no-elide"] {
+		return
+	}
+	defer s.bailOnFailure()
+	changed := false
+	defer func() {
+		if changed {
+			s.changed = true
+		}
+	}()
+
+	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		block, ok := n.(*Block)
+		if !ok || !notGlobal(block) {
+			return true
+		}
+		for i, stmt := range block.Statements {
+			aStmt, ok := stmt.(*AStatement)
+			if !ok {
+				continue
+			}
+			decl, ok := aStmt.Node.(*VariableDecl)
+			if !ok || decl.Source == nil {
+				continue
+			}
+			var initVal Expression
+			if decl.Value != nil {
+				initVal = constEval(decl.Value)
+			} else {
+				initVal = foldDefaultVal(decl.yy, decl.Type)
+			}
+			if initVal == nil || !isConstant(initVal) {
+				continue
+			}
+			// If Optimize1 converted the float init to IntConstant, restore the
+			// float type so ++ stays in float domain and (string) yields "N.NNNNNN".
+			if decl.Type == FLOAT {
+				if ic, ok2 := initVal.(*IntConstant); ok2 {
+					initVal = &FloatConstant{yy: ic.yy, Val: float64(ic.Val)}
+				}
+			}
+			if s.tryFoldChain(decl.Source, initVal, block.Statements[i+1:], aStmt) {
+				changed = true
+			}
+		}
+		return true
+	})
+}
+
+// foldDefaultVal returns the LSL default value for a given type.
+func foldDefaultVal(yy yySymType, typ KeyWord) Expression {
+	zero := &FloatConstant{yy: yy, Val: 0}
+	switch typ {
+	case INTEGER:
+		return &IntConstant{yy: yy, Val: 0}
+	case FLOAT:
+		return zero
+	case STRING:
+		return &StringConstant{yy: yy, Val: ""}
+	case VECTOR:
+		return &Vector{yy: yy, X: zero, Y: zero, Z: zero}
+	case QUATERNION:
+		one := &FloatConstant{yy: yy, Val: 1}
+		return &Quaternion{yy: yy, X: zero, Y: zero, Z: zero, S: one}
+	case LIST:
+		return &List{yy: yy}
+	}
+	return nil
+}
+
+// tryFoldChain scans stmts after a VariableDecl to see if the variable can be
+// fully constant-folded.  Returns true if it succeeds.
+func (s *Script) tryFoldChain(src *Source, initVal Expression, stmts []Statement, declStmt *AStatement) bool {
+	uid := src.Uid
+	currentVal := initVal
+
+	// write statements to elide (includes the decl)
+	var elimStmts []*AStatement
+
+	// statement containing the read(s) -- may be nil if no read yet
+	var readAStmt *AStatement
+
+	for _, stmt := range stmts {
+		if !foldHasUID(stmt, uid) {
+			continue
+		}
+
+		aStmt, ok := stmt.(*AStatement)
+		if !ok {
+			// Control-flow node (if/while/for) references our var -- bail.
+			return false
+		}
+
+		if readAStmt != nil {
+			// Variable referenced again after the real-read statement.
+			return false
+		}
+
+		newVal, isWrite := foldEvalWrite(uid, currentVal, aStmt)
+		if isWrite {
+			if newVal == nil {
+				return false // write is not constant-computable
+			}
+			currentVal = newVal
+			elimStmts = append(elimStmts, aStmt)
+			continue
+		}
+
+		// Not a recognized write pattern -- treat as the real-read statement.
+		// Verify it contains at least one read of our variable.
+		if !foldHasReadUID(aStmt, uid) {
+			return false
+		}
+		readAStmt = aStmt
+	}
+
+	if readAStmt == nil {
+		return false // never read -- let CheckVars handle it
+	}
+
+	// For list-typed variables, substituting [] is only safe when every
+	// read is directly in a (lvalue != []) comparison.  Any other context
+	// (indexing, function arguments, arithmetic) can produce errors or
+	// unexpected results on an empty list.
+	if _, ok := currentVal.(*List); ok {
+		if !foldListSafe(readAStmt, uid) {
+			return false
+		}
+	}
+
+	// Replace every read-site LValue inside the read statement with the
+	// computed constant.  When the LValue appears as the base of a field
+	// access (v.x), replace the entire field-access Binop with the
+	// specific component value so we do not produce un-reducible
+	// expressions like <0,0,0>.x in the output.
+	replaced := false
+	readAStmt.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		lv, ok := n.(*LValue)
+		if !ok || lv.Source == nil || lv.Source.Uid != uid || isLValue(lv) {
+			return true
+		}
+		if parent, ok2 := lv.Parent().(*Binop); ok2 && parent.Op == '.' && !isLValue(parent) {
+			if fieldLV, ok3 := parent.Right.(*LValue); ok3 {
+				if fieldVal := foldGetField(currentVal, fieldLV.Name); fieldVal != nil {
+					Replace(parent, fieldVal.Clone().(Expression))
+					replaced = true
+					return true
+				}
+			}
+		}
+		Replace(lv, currentVal.Clone().(Expression))
+		replaced = true
+		return true
+	})
+	if !replaced {
+		return false
+	}
+
+	// Elide the declaration and all intermediate write statements.
+	s.elide(declStmt, "folded write chain")
+	declStmt.Node = nil
+	for _, ws := range elimStmts {
+		s.elide(ws, "folded write chain")
+		ws.Node = nil
+	}
+	return true
+}
+
+// foldListSafe reports whether every read of uid within n is directly the left
+// operand of a (uid != []) comparison.  This is the only context where
+// substituting an empty list is guaranteed not to trigger a constant-folder
+// error (e.g. out-of-range index) or alter observable behaviour.
+func foldListSafe(n Node, uid UniqueID) bool {
+	safe := true
+	n.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if !safe {
+			return false
+		}
+		lv, ok := n.(*LValue)
+		if !ok || lv.Source == nil || lv.Source.Uid != uid || isLValue(lv) {
+			return true
+		}
+		parent, ok2 := lv.Parent().(*Binop)
+		if !ok2 || parent.Op != NEQ {
+			safe = false
+			return false
+		}
+		rlist, ok3 := parent.Right.(*List)
+		if !ok3 || len(rlist.Exprs) != 0 {
+			safe = false
+			return false
+		}
+		return true
+	})
+	return safe
+}
+
+// foldHasUID reports whether any LValue in n references uid.
+func foldHasUID(n Node, uid UniqueID) bool {
+	found := false
+	n.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if found {
+			return false
+		}
+		lv, ok := n.(*LValue)
+		if ok && lv.Source != nil && lv.Source.Uid == uid {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// foldHasReadUID reports whether n contains a non-write LValue reference to uid.
+func foldHasReadUID(n Node, uid UniqueID) bool {
+	found := false
+	n.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if found {
+			return false
+		}
+		lv, ok := n.(*LValue)
+		if ok && lv.Source != nil && lv.Source.Uid == uid && !isLValue(lv) {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// foldEvalWrite tries to interpret aStmt as a constant write to uid.
+// Returns (newVal, true) if it is a write (newVal is nil if not computable),
+// or (nil, false) if it is not a write at all.
+func foldEvalWrite(uid UniqueID, cur Expression, aStmt *AStatement) (Expression, bool) {
+	yy := aStmt.yy
+	switch t := aStmt.Node.(type) {
+	case *Postfix:
+		lv, ok := t.Left.(*LValue)
+		if !ok || lv.Source == nil || lv.Source.Uid != uid {
+			return nil, false
+		}
+		if t.Op != INC_OP && t.Op != DEC_OP {
+			return nil, false
+		}
+		return foldApplyDelta(yy, cur, t.Op), true
+
+	case *Prefix:
+		lv, ok := t.Right.(*LValue)
+		if !ok || lv.Source == nil || lv.Source.Uid != uid {
+			return nil, false
+		}
+		if t.Op != INC_OP && t.Op != DEC_OP {
+			return nil, false
+		}
+		return foldApplyDelta(yy, cur, t.Op), true
+
+	case *Binop:
+		if !assignment[t.Op] {
+			return nil, false
+		}
+		switch lhs := t.Left.(type) {
+		case *LValue:
+			if lhs.Source == nil || lhs.Source.Uid != uid {
+				return nil, false
+			}
+			rhs := constEval(t.Right)
+			if rhs == nil {
+				return nil, true // write but non-computable RHS
+			}
+			if t.Op == '=' {
+				// If the variable holds a float but the RHS is an
+				// integer, promote to float so (string)f yields the
+				// correct "N.NNNNN" representation instead of "N".
+				if _, curIsFloat := cur.(*FloatConstant); curIsFloat {
+					if ic, ok := rhs.(*IntConstant); ok {
+						return &FloatConstant{yy: ic.yy, Val: float64(ic.Val)}, true
+					}
+				}
+				return rhs, true
+			}
+			result := constEval(&Binop{yy: yy, Op: foldBaseOp(t.Op), Left: cur, Right: rhs})
+			return result, true
+
+		case *Binop:
+			// Field write: v.field = expr  or  v.field op= expr
+			if lhs.Op != '.' {
+				return nil, false
+			}
+			outerLV, ok := lhs.Left.(*LValue)
+			if !ok || outerLV.Source == nil || outerLV.Source.Uid != uid {
+				return nil, false
+			}
+			fieldLV, ok := lhs.Right.(*LValue)
+			if !ok {
+				return nil, false
+			}
+			rhs := constEval(t.Right)
+			if rhs == nil {
+				return nil, true
+			}
+			if t.Op != '=' {
+				fieldCur := foldGetField(cur, fieldLV.Name)
+				if fieldCur == nil {
+					return nil, true
+				}
+				rhs = constEval(&Binop{yy: yy, Op: foldBaseOp(t.Op), Left: fieldCur, Right: rhs})
+				if rhs == nil {
+					return nil, true
+				}
+			}
+			return foldSetField(cur, fieldLV.Name, rhs), true
+		}
+	}
+	return nil, false
+}
+
+// foldApplyDelta applies a ++ or -- to a constant numeric expression.
+func foldApplyDelta(yy yySymType, val Expression, op KeyWord) Expression {
+	d := float64(1)
+	if op == DEC_OP {
+		d = -1
+	}
+	switch t := val.(type) {
+	case *IntConstant:
+		return &IntConstant{yy: yy, Val: t.Val + int32(d)}
+	case *FloatConstant:
+		return &FloatConstant{yy: yy, Val: t.Val + d}
+	}
+	return nil
+}
+
+// foldBaseOp maps a compound-assignment operator to its base operator.
+func foldBaseOp(op KeyWord) KeyWord {
+	switch op {
+	case ADD_ASSIGN:
+		return '+'
+	case SUB_ASSIGN:
+		return '-'
+	case MUL_ASSIGN:
+		return '*'
+	case DIV_ASSIGN:
+		return '/'
+	case MOD_ASSIGN:
+		return '%'
+	case OR_ASSIGN:
+		return '|'
+	case AND_ASSIGN:
+		return '&'
+	case RSHIFT_ASSIGN:
+		return SHIFT_RIGHT
+	case LSHIFT_ASSIGN:
+		return SHIFT_LEFT
+	}
+	return 0
+}
+
+// foldGetField returns the named component of a constant vector or rotation.
+// Vector and rotation components are always float in LSL; if Optimize1 has
+// already narrowed the stored component to IntConstant, restore FloatConstant
+// so that downstream (string) casts produce "N.NNNNNN" rather than "N".
+func foldGetField(v Expression, field string) Expression {
+	toFloat := func(e Expression) Expression {
+		if ic, ok := e.(*IntConstant); ok {
+			return &FloatConstant{yy: ic.yy, Val: float64(ic.Val)}
+		}
+		return e
+	}
+	switch t := v.(type) {
+	case *Vector:
+		switch field {
+		case "x":
+			return toFloat(t.X)
+		case "y":
+			return toFloat(t.Y)
+		case "z":
+			return toFloat(t.Z)
+		}
+	case *Quaternion:
+		switch field {
+		case "x":
+			return toFloat(t.X)
+		case "y":
+			return toFloat(t.Y)
+		case "z":
+			return toFloat(t.Z)
+		case "s":
+			return toFloat(t.S)
+		}
+	}
+	return nil
+}
+
+// foldSetField returns a clone of v with the named component replaced by val.
+func foldSetField(v Expression, field string, val Expression) Expression {
+	switch t := v.(type) {
+	case *Vector:
+		c := &Vector{yy: t.yy, X: t.X, Y: t.Y, Z: t.Z}
+		switch field {
+		case "x":
+			c.X = val
+		case "y":
+			c.Y = val
+		case "z":
+			c.Z = val
+		default:
+			return nil
+		}
+		return c
+	case *Quaternion:
+		c := &Quaternion{yy: t.yy, X: t.X, Y: t.Y, Z: t.Z, S: t.S}
+		switch field {
+		case "x":
+			c.X = val
+		case "y":
+			c.Y = val
+		case "z":
+			c.Z = val
+		case "s":
+			c.S = val
+		default:
+			return nil
+		}
+		return c
+	}
+	return nil
+}
+
+// FoldGlobalWriteChains folds global variables whose value is fully
+// constant-computable and that are referenced exclusively within a single
+// function body.  The same write-chain semantics as FoldWriteChains apply:
+// a constant initial value followed by constant writes, then one read block.
+func (s *Script) FoldGlobalWriteChains() {
+	if s.lexer.pragmas["no-elide"] {
+		return
+	}
+	if s.Globals == nil {
+		return
+	}
+	defer s.bailOnFailure()
+	changed := false
+	defer func() {
+		if changed {
+			s.changed = true
+		}
+	}()
+
+	for _, g := range s.Globals.Globals {
+		decl, ok := g.(*VariableDecl)
+		if !ok || decl.Source == nil || decl.Source.Referenced {
+			continue
+		}
+		var initVal Expression
+		if decl.Value != nil {
+			initVal = constEval(decl.Value)
+			if initVal == nil && isConstant(decl.Value) {
+				initVal = decl.Value
+			}
+		} else {
+			initVal = foldDefaultVal(decl.yy, decl.Type)
+			// Global list/map variables without an explicit initializer
+			// represent mutable state visible to the whole script; do not
+			// fold them using the implicit default value.
+			if _, isList := initVal.(*List); isList {
+				continue
+			}
+		}
+		if initVal == nil || !isConstant(initVal) {
+			continue
+		}
+		// Restore float type if Optimize1 converted the init to IntConstant.
+		if decl.Type == FLOAT {
+			if ic, ok2 := initVal.(*IntConstant); ok2 {
+				initVal = &FloatConstant{yy: ic.yy, Val: float64(ic.Val)}
+			}
+		}
+
+		uid := decl.Source.Uid
+
+		// Find the single function that contains all references to this
+		// global.  Bail if any reference is outside a function or in
+		// more than one function.
+		var targetFn *Function
+		onlyOneFn := true
+		s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+			lv, ok2 := n.(*LValue)
+			if !ok2 || lv.Source == nil || lv.Source.Uid != uid {
+				return true
+			}
+			// Find the enclosing function (walk chain in reverse).
+			var fn *Function
+			for i := len(chain) - 1; i >= 0; i-- {
+				if f, ok3 := chain[i].(*Function); ok3 {
+					fn = f
+					break
+				}
+			}
+			if fn == nil {
+				onlyOneFn = false
+				return false
+			}
+			if targetFn == nil {
+				targetFn = fn
+			} else if targetFn != fn {
+				onlyOneFn = false
+				return false
+			}
+			return !onlyOneFn
+		})
+		if !onlyOneFn || targetFn == nil {
+			continue
+		}
+
+		if s.tryFoldGlobal(decl, uid, initVal, targetFn.Body.Statements) {
+			changed = true
+		}
+	}
+}
+
+// tryFoldGlobal applies the write-chain fold to a global variable that is
+// used exclusively inside one function.  stmts is the function body.
+func (s *Script) tryFoldGlobal(decl *VariableDecl, uid UniqueID, initVal Expression, stmts []Statement) bool {
+	currentVal := initVal
+	var elimStmts []*AStatement
+	var readAStmt *AStatement
+
+	for _, stmt := range stmts {
+		if !foldHasUID(stmt, uid) {
+			continue
+		}
+		aStmt, ok := stmt.(*AStatement)
+		if !ok {
+			// Control-flow node references the global -- bail.
+			return false
+		}
+		if readAStmt != nil {
+			// Referenced again after the real-read statement.
+			return false
+		}
+		newVal, isWrite := foldEvalWrite(uid, currentVal, aStmt)
+		if isWrite {
+			if newVal == nil {
+				return false // non-computable write
+			}
+			currentVal = newVal
+			elimStmts = append(elimStmts, aStmt)
+			continue
+		}
+		if !foldHasReadUID(aStmt, uid) {
+			return false
+		}
+		readAStmt = aStmt
+	}
+
+	if readAStmt == nil {
+		return false // never read -- let CheckVars handle it
+	}
+
+	// Same list-safety guard as tryFoldChain.
+	if _, ok := currentVal.(*List); ok {
+		if !foldListSafe(readAStmt, uid) {
+			return false
+		}
+	}
+
+	// Replace every read-site LValue with the computed constant.
+	replaced := false
+	readAStmt.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		lv, ok := n.(*LValue)
+		if !ok || lv.Source == nil || lv.Source.Uid != uid || isLValue(lv) {
+			return true
+		}
+		if parent, ok2 := lv.Parent().(*Binop); ok2 && parent.Op == '.' && !isLValue(parent) {
+			if fieldLV, ok3 := parent.Right.(*LValue); ok3 {
+				if fieldVal := foldGetField(currentVal, fieldLV.Name); fieldVal != nil {
+					Replace(parent, fieldVal.Clone().(Expression))
+					replaced = true
+					return true
+				}
+			}
+		}
+		Replace(lv, currentVal.Clone().(Expression))
+		replaced = true
+		return true
+	})
+	if !replaced {
+		return false
+	}
+
+	// Elide the intermediate write statements from the function body.
+	for _, ws := range elimStmts {
+		s.elide(ws, "folded global write chain")
+		ws.Node = nil
+	}
+
+	// Mark the global declaration as elided so it is skipped in output.
+	s.elide(decl, "folded global write chain")
+	decl.Elide(true)
+
+	return true
+}
