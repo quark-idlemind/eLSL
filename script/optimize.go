@@ -63,9 +63,6 @@ func (s *Script) Optimize() {
 	s.CheckSwitchesAndSlices()
 	s.FixBreaks()    // Create lables for breaks (which are the same as jumps)
 	s.FixContinues() // Create labels for continues
-	if s.lexer.pragmas["auto-inline"] {
-		s.AutoInline() // experimental: inline functions called exactly once
-	}
 	s.Inline() // inline any needed function
 
 	s.FixNot()  // change if(!str) into if (str == "")
@@ -90,8 +87,13 @@ func (s *Script) Optimize() {
 		s.OptimizeConstSlice()
 		s.OptimizeCalls()
 		s.CheckUndefined()
+		s.FoldWriteChains()
+		s.FoldGlobalWriteChains()
 		s.CheckVars()
 		s.CheckErrors()
+		if s.lexer.pragmas["auto-inline"] {
+			s.AutoInline() // experimental: inline functions called exactly once
+		}
 	}
 	loops := cnt
 	if cnt > maxloop1 {
