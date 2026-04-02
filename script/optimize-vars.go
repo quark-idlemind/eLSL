@@ -216,6 +216,71 @@ func (s *Script) CheckVars() {
 
 	s.CountVars()
 
+	// Replace reads of write-once constant variables with their constant
+	// value.  A VariableDecl with an initial value contributes Write=1;
+	// if that is the only write and the value is a compile-time constant,
+	// every read site can be replaced with a clone of that constant.
+	// After replacement CountVars is re-run so the elision pass below
+	// sees accurate Read/Write counts and can remove the now-unused decl.
+	propagated := false
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		t, ok := n.(*VariableDecl)
+		if !ok || t.Source == nil || t.Source.Write != 1 {
+			return true
+		}
+		// $reference pins the variable; do not propagate it away.
+		if t.Source.Referenced {
+			return true
+		}
+		if t.Value == nil || !isConstant(t.Value) {
+			return true
+		}
+		// Do not propagate a variable that is modified through field
+		// assignment (e.g. v.x = 10).  CountVars does not count such
+		// operations as writes to v, so Write==1 does not rule them out;
+		// scan explicitly before touching any read site.
+		fieldWrite := false
+		s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+			lv, ok := n.(*LValue)
+			if !ok || lv.Source != t.Source {
+				return !fieldWrite
+			}
+			if p, ok2 := lv.Parent().(*Binop); ok2 && p.Op == '.' && isLValue(p) {
+				fieldWrite = true
+			}
+			return !fieldWrite
+		})
+		if fieldWrite {
+			return true
+		}
+		s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+			lv, ok := n.(*LValue)
+			if !ok || lv.Source != t.Source || isLValue(lv) {
+				return true
+			}
+			// Skip reads that are part of a ++/-- operation; those
+			// are also writes and would make no sense with a literal.
+			if p, ok2 := lv.Parent().(*Prefix); ok2 {
+				if p.Op == INC_OP || p.Op == DEC_OP {
+					return true
+				}
+			}
+			if p, ok2 := lv.Parent().(*Postfix); ok2 {
+				if p.Op == INC_OP || p.Op == DEC_OP {
+					return true
+				}
+			}
+			Replace(lv, t.Value.Clone().(Expression))
+			changed = true
+			propagated = true
+			return true
+		})
+		return true
+	})
+	if propagated {
+		s.CountVars()
+	}
+
 	if s.lexer.pragmas["no-elide"] {
 		return
 	}
@@ -241,6 +306,9 @@ func (s *Script) CheckVars() {
 				break
 			}
 			if t.Source.Write > 1 {
+				break
+			}
+			if t.Source.Referenced {
 				break
 			}
 			switch parent := chain[len(chain)-1].(type) {
