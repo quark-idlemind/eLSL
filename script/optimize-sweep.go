@@ -40,6 +40,17 @@ func (s *Script) CountVars() map[*Source]struct{} {
 				src.Write++
 			} else {
 				src.Read++
+				// ++/-- also writes back to the variable.  Count the extra
+				// write so that a variable modified by ++ or -- is not
+				// mistaken for a write-once constant and incorrectly
+				// propagated to its initial value.
+				if lv, ok2 := n.(*LValue); ok2 {
+					if p, ok3 := lv.Parent().(*Postfix); ok3 && (p.Op == INC_OP || p.Op == DEC_OP) {
+						src.Write++
+					} else if p, ok3 := lv.Parent().(*Prefix); ok3 && (p.Op == INC_OP || p.Op == DEC_OP) {
+						src.Write++
+					}
+				}
 			}
 			srcs[src] = struct{}{}
 		}
