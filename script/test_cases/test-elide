@@ -9,9 +9,7 @@ INPUT:	foo
 	}
 OUTPUT:
 	foo() {
-		integer i;
-		i = 2;
-		llOwnerSay((string)i); 
+		llOwnerSay("2");
 	}
 
 NAME:
@@ -27,9 +25,7 @@ INPUT:	foo
 	}
 OUTPUT:
 	foo() {
-		integer i;
-		i = 3;
-		llOwnerSay((string)i); 
+		llOwnerSay("3");
 	}
 
 NAME:
@@ -46,10 +42,7 @@ INPUT:	foo
 	}
 OUTPUT:
 	foo() {
-		integer i;
-		i = 3;
-		++i;
-		llOwnerSay((string)i); 
+		llOwnerSay("4");
 	}
 
 NAME:
@@ -213,11 +206,8 @@ INPUT:	foo
 OUTPUT:
 	integer bar(integer x) { return 0; }
 	foo() {
-		integer j;
-		integer i;
-		bar(j);
-		i = 2;
-		llOwnerSay((string)i); 
+		bar(0);
+		llOwnerSay("2");
 	}
 
 NAME:
@@ -236,11 +226,10 @@ INPUT:	foo
 OUTPUT:
 	integer bar(integer x) { return 0; }
 	foo() {
-		integer j;
 		integer i;
-		bar(j);
+		bar(0);
 		i = 2;
-		llOwnerSay((string)i); 
+		llOwnerSay((string)i);
 	}
 
 NAME:

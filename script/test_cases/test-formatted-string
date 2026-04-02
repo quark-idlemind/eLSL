@@ -38,13 +38,8 @@ INPUT:	bar
 		llOwnerSay(%"glow=%{lglow} on=%{on} visible=%{visible} color=%{color} alpha=%{alpha}");
 	}
 OUTPUT:
-	integer on = 1;
-	integer visible = 1;
 	bar() {
-		float lglow;
-		vector color = <1, 2, 3>;
-		float alpha = 1;
-		llOwnerSay("glow=" + (string)lglow + " on=" + (string)on + " visible=" + (string)visible + " color=" + (string)color + " alpha=" + (string)alpha);
+		llOwnerSay("glow=0.000000 on=1 visible=1 color=<1.00000, 2.00000, 3.00000> alpha=1.000000");
 	}
 NAME:
 	4
@@ -68,15 +63,13 @@ INPUT:	fail
 		llOwnerSay(%"len9 == %{len(magic + magic)}");
 	}
 OUTPUT:
-	string magic2 = "MELLON";
 	list array;
-
 	fail() {
 		llOwnerSay("len1 == 6");
 		llOwnerSay("len2 == 6");
-		llOwnerSay("len3 == " + (string)llStringLength(magic2));
-		llOwnerSay("len4 == " + (string)llStringLength(magic2 + "mellon"));
-		llOwnerSay("len4 == " + (string)llStringLength("mellon" + magic2));
+		llOwnerSay("len3 == 6");
+		llOwnerSay("len4 == 12");
+		llOwnerSay("len4 == 12");
 		llOwnerSay("len5 == 2");
 		llOwnerSay("len6 == 3");
 		llOwnerSay("len8 == " + (string)(array != []));
@@ -128,8 +121,7 @@ INPUT:	foo
 	}
 OUTPUT:
 	foo() {
-		vector v;
-		llOwnerSay((string)(v.x));
+		llOwnerSay("0.000000");
 	}
 NAME:
 	8

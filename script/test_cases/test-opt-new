@@ -108,8 +108,7 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer n = 3;
-		llOwnerSay((string)n);
+		llOwnerSay("3");
 	}
 	default {
 		state_entry() {
@@ -126,8 +125,7 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		float f = 42;
-		llOwnerSay((string)f);
+		llOwnerSay("42.000000");
 	}
 	default {
 		state_entry() {

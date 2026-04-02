@@ -29,10 +29,9 @@ INPUT:
 		state_entry(){ }
 	}
 OUTPUT:
-	string str = "abc";
 	default {
 		state_entry() {
-			llOwnerSay((string)llSubStringIndex(str, "b"));
+			llOwnerSay("1");
 		}
 	}
 NAME:
