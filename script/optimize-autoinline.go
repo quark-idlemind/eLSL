@@ -13,6 +13,7 @@ import (
 // function body is large.  The pragma exists so the trade-off can be
 // evaluated per-script.
 func (s *Script) AutoInline() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	reparent(s)
 
@@ -138,6 +139,7 @@ func autoInsertBefore(b *Block, idx int, stmts []Statement) {
 // autoInlineOne inlines function f at call site c.
 // Returns true if inlining was performed.
 func (s *Script) autoInlineOne(c *Call, f *Function) bool {
+	defer s.TraceIn()()
 	yy := c.yy
 
 	// Clone the function body.

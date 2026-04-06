@@ -59,6 +59,7 @@ func mkString(call *Call, val string) *StringConstant {
 }
 
 func (s *Script) OptimizeCalls() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	if s.States == nil && s.Globals == nil {
 		return
@@ -380,6 +381,7 @@ func (s *Script) OptimizeCalls() {
 }
 
 func (s *Script) FindElides() {
+	defer s.TraceIn()()
 	if s.Globals == nil {
 		return
 	}
@@ -393,6 +395,7 @@ func (s *Script) FindElides() {
 }
 
 func (s *Script) Revive() {
+	defer s.TraceIn()()
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
 		case *LValue:
@@ -405,6 +408,7 @@ func (s *Script) Revive() {
 }
 
 func (s *Script) Inline() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	reparent(s)
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {

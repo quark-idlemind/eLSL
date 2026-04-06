@@ -29,6 +29,7 @@ func cloneExpr(e Expression) Expression {
 }
 
 func (s *Script) ExpandConst() {
+	defer s.TraceIn()()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, m int) bool {
 		switch t := n.(type) {
 		case *LValue:
@@ -50,6 +51,7 @@ func (s *Script) ExpandConst() {
 }
 
 func (s *Script) OptimizeConstSlice() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	if s.States == nil && s.Globals == nil {
 		return
@@ -239,6 +241,7 @@ func isBoolContext(n Node) bool {
 }
 
 func (s *Script) Optimize1() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	if s.States == nil && s.Globals == nil {
 		return

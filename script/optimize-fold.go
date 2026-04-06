@@ -9,6 +9,7 @@ package script
 // writes, the final value is computed at compile time, substituted at every
 // read site, and all write statements (including the declaration) are elided.
 func (s *Script) FoldWriteChains() {
+	defer s.TraceIn()()
 	if s.lexer.pragmas["no-elide"] {
 		return
 	}
@@ -82,6 +83,7 @@ func foldDefaultVal(yy yySymType, typ KeyWord) Expression {
 // tryFoldChain scans stmts after a VariableDecl to see if the variable can be
 // fully constant-folded.  Returns true if it succeeds.
 func (s *Script) tryFoldChain(src *Source, initVal Expression, stmts []Statement, declStmt *AStatement) bool {
+	defer s.TraceIn()()
 	uid := src.Uid
 	currentVal := initVal
 
@@ -440,6 +442,7 @@ func foldSetField(v Expression, field string, val Expression) Expression {
 // function body.  The same write-chain semantics as FoldWriteChains apply:
 // a constant initial value followed by constant writes, then one read block.
 func (s *Script) FoldGlobalWriteChains() {
+	defer s.TraceIn()()
 	if s.lexer.pragmas["no-elide"] {
 		return
 	}
@@ -529,6 +532,7 @@ func (s *Script) FoldGlobalWriteChains() {
 // tryFoldGlobal applies the write-chain fold to a global variable that is
 // used exclusively inside one function.  stmts is the function body.
 func (s *Script) tryFoldGlobal(decl *VariableDecl, uid UniqueID, initVal Expression, stmts []Statement) bool {
+	defer s.TraceIn()()
 	currentVal := initVal
 	var elimStmts []*AStatement
 	var readAStmt *AStatement

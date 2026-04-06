@@ -1,6 +1,7 @@
 package script
 
 func (s *Script) ExpandLen() {
+	defer s.TraceIn()()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, m int) bool {
 		switch t := n.(type) {
 		case *Call:
@@ -91,6 +92,7 @@ func (s *Script) ExpandLen() {
 }
 
 func (s *Script) ExpandSwitchAndSlice() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {

@@ -3,6 +3,7 @@ package script
 // defaultReentry returns true if another state switches back to the default
 // state.
 func (s *Script) defaultReentry() (found bool) {
+	defer s.TraceIn()()
 	type Found struct{}
 	defer func() {
 		_, found = recover().(Found)
@@ -33,6 +34,7 @@ func (s *Script) CheckYY() {
 }
 
 func (s *Script) BasicChecks() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	var f *Function
 	var e *Event
@@ -135,6 +137,7 @@ func (s *Script) BasicChecks() {
 }
 
 func (s *Script) CheckSwitchesAndSlices() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch n.(type) {
@@ -222,6 +225,7 @@ func ToBool(n Expression) Expression {
 }
 
 func (s *Script) FixBool() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
@@ -248,6 +252,7 @@ func (s *Script) FixBool() {
 }
 
 func (s *Script) FixNot() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
@@ -332,6 +337,7 @@ func (s *Script) FixNot() {
 }
 
 func (s *Script) CheckSources() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	reparent(s)
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
@@ -383,6 +389,7 @@ func (s *Script) CheckSources() {
 }
 
 func (s *Script) CheckReturns() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	if s.Globals == nil {
 		return
@@ -399,6 +406,7 @@ func (s *Script) CheckReturns() {
 }
 
 func (s *Script) CheckReturnTypes() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	if s.States == nil && s.Globals == nil {
 		return
@@ -442,6 +450,7 @@ func (s *Script) CheckReturnTypes() {
 }
 
 func (s *Script) CheckErrors() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		if c, ok := n.(*Call); ok && c.Name == "$error" {
@@ -694,6 +703,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 // CheckUndefined checks for undefined variables and functions as well as type
 // mismatches.
 func (s *Script) CheckUndefined() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	reparent(s)
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {

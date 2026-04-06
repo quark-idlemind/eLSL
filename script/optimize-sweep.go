@@ -6,6 +6,7 @@ import (
 )
 
 func (s *Script) CountVars() map[*Source]struct{} {
+	defer s.TraceIn()()
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		if s, ok := n.(getSource); ok {
 			src := s.getSource()
@@ -149,6 +150,7 @@ func removeIdentifier(n Node, s *Source) {
 // Sweep the script looking for any statements that can never be called.
 // Only do this if we have states.
 func (s *Script) Sweep() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	// Clear out any previous results.
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {

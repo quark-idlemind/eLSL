@@ -23,9 +23,14 @@ func (s *Script) bailOnFailure() {
 	}
 }
 
+func (s *Script) TraceIn() func() {
+	return s.yy.lex.TraceIn(1)
+}
+
 var maxloop1, maxloop2, tloop int
 
 func (s *Script) Optimize() {
+	defer s.TraceIn()()
 	defer func() {
 		switch r := recover(); r {
 		case bail:
@@ -63,7 +68,7 @@ func (s *Script) Optimize() {
 	s.CheckSwitchesAndSlices()
 	s.FixBreaks()    // Create lables for breaks (which are the same as jumps)
 	s.FixContinues() // Create labels for continues
-	s.Inline() // inline any needed function
+	s.Inline()       // inline any needed function
 
 	s.FixNot()  // change if(!str) into if (str == "")
 	s.FixBool() // change if(!str) into if (str == "")

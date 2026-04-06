@@ -1,6 +1,7 @@
 package script
 
 func (s *Script) CheckInit() {
+	defer s.TraceIn()()
 	if s.Globals == nil {
 		return
 	}
@@ -102,6 +103,7 @@ func (s *Script) CheckInit() {
 
 // CollectInits moves Init blocks out of Globals and into s.Inits
 func (s *Script) CollectInits() {
+	defer s.TraceIn()()
 	s.Inits = map[string][]*Init{}
 	if s.Globals == nil {
 		return
@@ -139,6 +141,7 @@ func (s *Script) CollectInits() {
 }
 
 func (s *Script) PlusPlus() {
+	defer s.TraceIn()()
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, m int) bool {
 		switch t := n.(type) {
 		case *AStatement:

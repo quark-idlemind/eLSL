@@ -72,6 +72,7 @@ func (s *Script) HoistConstants() {
 	if !s.lexer.pragmas["hoist"] {
 		return
 	}
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 
 	// --- Phase 1: count occurrences of each constant ---

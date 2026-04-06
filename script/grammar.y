@@ -309,6 +309,7 @@ start
 	: program
 	{
 		lex := setScope(&yyVAL, yylex, yyDollar)
+		lex.Trace("start")
 		lex.script = $1
 	}
 	;

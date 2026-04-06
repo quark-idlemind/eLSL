@@ -14,6 +14,7 @@ func ResetLabels() {
 }
 
 func (s *Script) FixBreaks() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	if s.States == nil && s.Globals == nil {
 		return

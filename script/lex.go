@@ -3,6 +3,7 @@ package script
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -319,6 +320,8 @@ type yyLex struct {
 	uid2source  map[UniqueID]*Source
 	aliases     map[string]string
 	definitions *definitions.Definitions
+	trace       io.WriteCloser
+	traceDepth  int
 }
 
 type UniqueID struct {
@@ -364,6 +367,15 @@ func Parse(path string, input []byte, pragmas []string, defines []Define, defs *
 	initialized = false
 	lex := newLexer(path, input, defs)
 	for _, d := range defines {
+		if d.Name == "TRACE_FILE" && lex.trace == nil {
+			fp, err := os.Create(d.Value)
+			if err == nil {
+				lex.trace = fp
+				defer fp.Close()
+			} else {
+				fmt.Printf("// failed to open trace file: %v\n", err)
+			}
+		}
 		lex.defines[d.Name] = []byte(d.Value)
 	}
 	for _, p := range pragmas {
@@ -535,6 +547,35 @@ func (x *yyLex) pushImport(name string, data []byte) {
 	}
 }
 
+// Trace records a trace of what is happening if x.trace is not nil
+func (x *yyLex) Trace(format string, v ...any) {
+	if x.trace == nil {
+		return
+	}
+
+	path := "Line "
+	if x.path != "" {
+		path = x.path + ":"
+	}
+	where := fmt.Sprintf("%s %s%d:%d", strings.TrimSpace(callStackN(2, 2)), path, x.line, x.col)
+	what := strings.TrimSpace(fmt.Sprintf(format, v...))
+	fmt.Fprintf(x.trace, "%*s%s %s\n", x.traceDepth, "", where, what)
+}
+
+// TraceIn increases the depth of the trace.  It returns a function to set the depth back.
+// Normally this is called as: defer TraceIn(0)()
+func (x *yyLex) TraceIn(depth int) func() {
+	if x.trace == nil {
+		return func() {}
+	}
+	odepth := x.traceDepth
+	x.traceDepth += 2
+	fmt.Fprintf(x.trace, "%*s%s\n", x.traceDepth, "", strings.TrimSpace(callStackN(depth+2, depth+2)))
+	return func() {
+		x.traceDepth = odepth
+	}
+}
+
 func trimInput(data []byte, i int) ([]byte, int) {
 	if i >= len(data) {
 		return nil, 0
@@ -566,6 +607,7 @@ func (x *yyLex) Error(s string) {
 		Index:   x.i,
 		Message: s,
 	}
+	x.Trace("%s", s)
 	x.fatal = true
 	x.newlines = false
 	x.errors = append(x.errors, e)

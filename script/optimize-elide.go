@@ -11,6 +11,7 @@ type walker struct {
 }
 
 func (s *Script) WalkStates(fn func(Node)) {
+	defer s.TraceIn()()
 	if s.States == nil {
 		return
 	}
@@ -57,6 +58,7 @@ func (s *Script) WalkStates(fn func(Node)) {
 					nodes = append(nodes, f)
 					delete(w.funcs, f.Name) // preserve body as-is
 				} else {
+					f.yy.lex.Trace("Elide function %s", f.Name)
 					delete(w.funcs, f.Name)
 				}
 			} else {
@@ -71,6 +73,7 @@ func (s *Script) WalkStates(fn func(Node)) {
 			if state.yy.reached {
 				nodes = append(nodes, state)
 			} else {
+				state.yy.lex.Trace("Elide statement")
 				delete(w.states, state.Name)
 			}
 		}
@@ -79,6 +82,7 @@ func (s *Script) WalkStates(fn func(Node)) {
 	for _, n := range w.funcs {
 		n.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 			if st, ok := n.(Statement); ok && !st.YYp().reached {
+				st.YYp().lex.Trace("Elide statement")
 				Replace(n, &NoStatement{})
 			}
 			return true
@@ -87,6 +91,7 @@ func (s *Script) WalkStates(fn func(Node)) {
 	for _, n := range w.states {
 		n.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 			if st, ok := n.(Statement); ok && !st.YYp().reached {
+				st.YYp().lex.Trace("Elide statement")
 				Replace(n, &NoStatement{})
 			}
 			return true
@@ -145,6 +150,7 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 				elide = false
 			}
 			if elide {
+				t.yy.lex.Trace("Elide statement")
 				t.Statements[i] = &NoStatement{}
 				continue
 			}
@@ -196,8 +202,10 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 			t.Body.Walk(DepthFirst, nil, w.sweep)
 		} else {
 			if t.Else != nil {
+				t.YYp().lex.Trace("Elide if, keep else")
 				Replace(t, t.Else)
 			} else {
+				t.YYp().lex.Trace("Elide if")
 				Replace(t, &Block{})
 			}
 		}

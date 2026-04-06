@@ -715,14 +715,18 @@ func wrapExpr(e Expression) Expression {
 }
 
 func callStack() string {
+	return callStackN(1, 1024)
+}
+
+func callStackN(min, max int) string {
 	var b strings.Builder
-	for i := 1; ; i++ {
+	for i := min; i <= max; i++ {
 		pc, file, line, ok := runtime.Caller(i)
 		if !ok {
 			break
 		}
 		f := runtime.FuncForPC(pc)
-		fmt.Fprintf(&b, "%s:%d %s()\n", filepath.Base(file), line, f.Name())
+		fmt.Fprintf(&b, "%s:%d %s()\n", filepath.Base(file), line, strings.TrimPrefix(f.Name(), "github.com/quark-idlemind/elsl/"))
 	}
 	return b.String()
 }

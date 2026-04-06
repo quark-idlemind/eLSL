@@ -3,6 +3,7 @@ package script
 import "fmt"
 
 func (s *Script) ElideUnusedAssignments() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	changed := false
 	defer func() {
@@ -69,6 +70,7 @@ func (s *Script) ElideUnusedAssignments() {
 }
 
 func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	changed := false
 	defer func() {
@@ -120,6 +122,7 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 }
 
 func (s *Script) elide(n Node, what string) {
+	defer s.TraceIn()()
 	if _, ok := n.(*NoStatement); ok || n == nil {
 		return
 	}
@@ -151,6 +154,7 @@ func (s *Script) elide(n Node, what string) {
 }
 
 func (s *Script) CheckVars() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	changed := false
 	defer func() {

@@ -1,6 +1,7 @@
 package script
 
 func (s *Script) SetTypes() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	reparent(s)
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
@@ -48,6 +49,7 @@ func (s *Script) SetTypes() {
 }
 
 func (s *Script) ResolveMaps() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	reparent(s)
 	// Step 1: convert everything into function calls

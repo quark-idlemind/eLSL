@@ -1,6 +1,7 @@
 package script
 
 func (s *Script) FixContinues() {
+	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	if s.States == nil && s.Globals == nil {
 		return
