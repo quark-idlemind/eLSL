@@ -26,9 +26,9 @@ auto:
 		grammar.y -- make grammar.go --- \
 		.../*.go test_cases/\* -- go test
 
-FAKE=./generators/fake
-GENERATE=./generators/generate
-TYPES=./generators/types
+FAKE=./generators/fake/fake.go
+GENERATE=./generators/generate/generate.go
+TYPES=./generators/types/types.go
 
 grammar.go: grammar.y
 	@goyacc -o grammar.gox grammar.y
