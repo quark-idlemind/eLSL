@@ -260,7 +260,12 @@ func (s *Script) Optimize1() {
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
 		case *LValue:
-			if isConstant(t.Expr) {
+			// This was: if isConstant(t.Expr)
+			// But inlining non-numeric/non-string values
+			// is probably not profitable unless they
+			// are only used once.
+			switch t.Expr.(type) {
+			case *FloatConstant, *IntConstant, *StringConstant:
 				if Replace(t, constEval(t.Expr)) {
 					changed = true
 					reparent(t.Parent())
@@ -559,16 +564,28 @@ func (s *Script) Optimize1() {
 				break
 			}
 			if isFalse(t.Expr) {
-				if t.Else != nil {
+				switch {
+				case t.Else != nil && hasSideEffect(t.Expr):
+					if Replace(t, &Block{
+						yy: t.yy,
+						Statements: []Statement{
+							&AStatement{yy: t.yy, Node: t.Expr},
+							t.Else.(Statement),
+						},
+					}) {
+						changed = true
+						reparent(t.Parent())
+					}
+				case t.Else != nil:
 					if Replace(t, t.Else) {
 						changed = true
 						reparent(t.Parent())
 					}
-				} else if hasSideEffect(t.Expr) {
+				case hasSideEffect(t.Expr):
 					Replace(t, &AStatement{yy: t.yy, Node: t.Expr})
 					changed = true
 					reparent(t.Parent())
-				} else {
+				default:
 					Replace(t, &EmptyStatement{yy: t.yy})
 					changed = true
 					reparent(t.Parent())
