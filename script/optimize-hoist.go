@@ -26,17 +26,17 @@ func hoistReplace(t, newNode Node, chain []Node) {
 // Thresholds for hoisting repeated constants to global variables.
 // These are based on measured bytecode costs:
 //
-//	global integer declaration: ~22 bytes
-//	global float declaration:   ~30 bytes
-//	integer variable ref saves:  4 bytes vs integer constant
-//	float variable ref saves:    8 bytes vs float constant
-//
-// Break-even: integer at 22/4 = 5.5 (hoist at >= 6 uses)
-//
-//	float   at 30/8 = 3.75 (hoist at >= 4 uses)
+//	global integer declaration w/assignment: 26 bytes
+//	global integer declaration w/o assignment: 22 bytes
+//	global float declaration w/assignment:   40 bytes
+//	global float declaration w/o assignment:   30 bytes
+//	integer variable ref saves:  0 bytes vs positive integer constant
+//	integer variable ref saves:  0 bytes vs negative integer constant
+//	float variable ref saves:    3 bytes vs positive float constant
+//	float variable ref saves:    4 bytes vs negative float constant
 const (
-	hoistIntThreshold   = 6 // hoist integer constant if used this many times or more
-	hoistFloatThreshold = 4 // hoist float constant if used this many times or more
+	hoistPositiveFloatThreshold = 14 // hoist float constant if used this many times or more
+	hoistNegativeFloatThreshold = 11 // hoist float constant if used this many times or more
 )
 
 // HoistConstants is a final optimization pass that promotes frequently-used
@@ -77,7 +77,6 @@ func (s *Script) HoistConstants() {
 
 	// --- Phase 1: count occurrences of each constant ---
 
-	intCount := map[int32]int{}
 	floatCount := map[float64]int{}
 
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
@@ -87,8 +86,6 @@ func (s *Script) HoistConstants() {
 			return false
 		}
 		switch t := n.(type) {
-		case *IntConstant:
-			intCount[t.Val]++
 		case *FloatConstant:
 			floatCount[t.Val]++
 		}
@@ -105,24 +102,20 @@ func (s *Script) HoistConstants() {
 	}
 
 	var hoisted []hoistedConst
-	intToName := map[int32]string{}
 	floatToName := map[float64]string{}
 
-	for val, cnt := range intCount {
-		if cnt >= hoistIntThreshold {
-			name := fmt.Sprintf("_K_%d", uint32(val))
-			intToName[val] = name
-			hoisted = append(hoisted, hoistedConst{name: name, typ: INTEGER, intVal: val})
-		}
-	}
 	for val, cnt := range floatCount {
-		if cnt >= hoistFloatThreshold {
-			// Mangle %g into a valid identifier: replace '-' with 'm', '.' with 'p', drop '+'.
-			s := strings.NewReplacer("-", "m", ".", "p", "+", "").Replace(fmt.Sprintf("%g", val))
-			name := "_K_" + s
-			floatToName[val] = name
-			hoisted = append(hoisted, hoistedConst{name: name, typ: FLOAT, floatVal: val})
+		if val >= 0 && cnt < hoistPositiveFloatThreshold {
+			continue;
 		}
+		if val <0 && cnt < hoistNegativeFloatThreshold {
+			continue;
+		}
+		// Mangle %g into a valid identifier: replace '-' with 'm', '.' with 'p', drop '+'.
+		s := strings.NewReplacer("-", "m", ".", "p", "+", "").Replace(fmt.Sprintf("%g", val))
+		name := "_K_" + s
+		floatToName[val] = name
+		hoisted = append(hoisted, hoistedConst{name: name, typ: FLOAT, floatVal: val})
 	}
 
 	if len(hoisted) == 0 {
@@ -141,8 +134,6 @@ func (s *Script) HoistConstants() {
 	for _, h := range hoisted {
 		var value Expression
 		switch h.typ {
-		case INTEGER:
-			value = &IntConstant{yy: yy, Val: h.intVal}
 		case FLOAT:
 			value = &FloatConstant{yy: yy, Val: h.floatVal}
 		}
@@ -173,11 +164,6 @@ func (s *Script) HoistConstants() {
 			return false
 		}
 		switch t := n.(type) {
-		case *IntConstant:
-			if name, ok := intToName[t.Val]; ok {
-				src := yy.Lookup(name)
-				hoistReplace(t, &LValue{yy: yy, Type: INTEGER, Name: name, Source: src}, chain)
-			}
 		case *FloatConstant:
 			if name, ok := floatToName[t.Val]; ok {
 				src := yy.Lookup(name)
