@@ -183,6 +183,22 @@ func (x *yyLex) initScope() {
 	// Constants are returned in text form and need to be parsed.  This
 	// elminates the need to parse vectors and quaterinions.
 	x.pushImport("$internal constants$", llConstants.Bytes())
+	x.pushImport("$missing constants$", []byte(`
+		$const VISUAL_ARM_LENGTH = 693;
+		$const VISUAL_HAND_SIZE = 675;
+		$const VISUAL_HEAD_SIZE = 682;
+		$const VISUAL_HEEL_HEIGHT = 198;
+		$const VISUAL_HEIGHT = 33;
+		$const VISUAL_HIP_LENGTH = 842;
+		$const VISUAL_HOVER = 11001;
+		$const VISUAL_LEG_LENGTH = 692;
+		$const VISUAL_MALE = 80;
+		$const VISUAL_NECK_LENGTH = 756;
+		$const VISUAL_PLATFORM_HEIGHT = 503;
+		$const VISUAL_SHOE_HEIGHT = 616;
+		$const VISUAL_TORSO_LENGTH = 38;
+		$const VISUAL_WAIST_HEIGHT = 814;
+	`));
 	x.pushImport("$map functions$", []byte(`
 		string __mapString(list a);
 		list __mapAdd(list a, list b);
