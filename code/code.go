@@ -145,7 +145,7 @@ func (d *Data) Decode() error {
 	return nil
 }
 
-// Encode encodes the data in d.Decoded and places the rncoded results in
+// Encode encodes the data in d.Decoded and places the encoded results in
 // d.Encoded.  If d.Compress is true then decoded data is first compressed.
 // If d.Encryption is not PlainText then the data is encrypted.
 func (d *Data) Encode() error {
