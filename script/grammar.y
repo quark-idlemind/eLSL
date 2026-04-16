@@ -1322,18 +1322,18 @@ statement
 		$7.Mode = $2
 		$$ = yyDollar[2].newBlock([]Statement{$7})
 	}
-	| lvalue '=' range
+	| FOR lvalue '=' range
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		$3.Target = $1.(*LValue)
-		$$ = $3
+		$4.Target = $2.(*LValue)
+		$$ = $4
 	}
-	| lvalue ',' lvalue '=' range
+	| FOR lvalue ',' lvalue '=' range
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		$5.I = $1.(*LValue)
-		$5.Target = $3.(*LValue)
-		$$ = $5
+		$6.I = $2.(*LValue)
+		$6.Target = $4.(*LValue)
+		$$ = $6
 	}
 	;
 
