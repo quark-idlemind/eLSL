@@ -118,3 +118,22 @@ func (s *Script) ExpandSwitchAndSlice() {
 		return true
 	})
 }
+
+func (s *Script) ExpandRange() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Range:
+			ex := t.Expand()
+			if ex != nil {
+				s.changed = true
+				if !Replace(t, ex) {
+					t.yy.Errorf("failed to replace slice")
+				}
+			}
+			reparent(t.parent)
+		}
+		return true
+	})
+}

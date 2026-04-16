@@ -58,6 +58,7 @@ func (s *Script) Optimize() {
 	reparent(s)
 	s.PlusPlus()
 	s.ExpandConst() // Expand all constants
+	s.ExpandRange() // Expand all range statements
 	s.ExpandLen()
 	s.BasicChecks()
 	s.SetTypes() // Set up the types of all of our slices

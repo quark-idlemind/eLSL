@@ -62,6 +62,7 @@ var identifiers = map[string]int{
 	"$init":         INIT,
 	"$inline":       INLINE,
 	"$noSideEffect": NOSIDEEFFECT,
+	"$range":        RANGE,
 	"$reference":    REFERENCE,
 	"$int":          INTEGER,
 	"$len":          LEN,

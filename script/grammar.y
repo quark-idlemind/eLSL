@@ -127,6 +127,7 @@ func (p *primNames) emit(w io.Writer) {
 	consti        *Const
 	anything      interface{}
 	slice         *Slice
+	rrange         *Range
 	eventdecl     *EventDecl
 }
 
@@ -223,6 +224,7 @@ func (p *primNames) emit(w io.Writer) {
 %token			GETPRIMS
 %token			NOSIDEEFFECT
 %token			REFERENCE
+%token			RANGE
 
 %token			PERIOD
 
@@ -289,6 +291,7 @@ func (p *primNames) emit(w io.Writer) {
 %type <variabledecls> declaration
 %type <vector>        vector_initializer
 %type <slice>         slice
+%type <rrange>        range
 
 %right '=' MUL_ASSIGN DIV_ASSIGN MOD_ASSIGN ADD_ASSIGN SUB_ASSIGN OR_ASSIGN XOR_ASSIGN AND_ASSIGN VAR_ASSIGN LSHIFT_ASSIGN RSHIFT_ASSIGN
 %left 	BOOLEAN_AND BOOLEAN_OR
@@ -1318,6 +1321,52 @@ statement
 		$7.Expr = $4
 		$7.Mode = $2
 		$$ = yyDollar[2].newBlock([]Statement{$7})
+	}
+	| lvalue '=' range
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$3.Target = $1.(*LValue)
+		$$ = $3
+	}
+	| lvalue ',' lvalue '=' range
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$5.I = $1.(*LValue)
+		$5.Target = $3.(*LValue)
+		$$ = $5
+	}
+	;
+
+range
+	: RANGE '(' expression ')' block
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Range {
+			yy: yyDollar[1],
+			List: $3,
+			Body: $5,
+		}
+	}
+	| RANGE '(' expression ',' expression ')' block
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Range {
+			yy: yyDollar[1],
+			List: $3,
+			Stride: $5,
+			Body: $7,
+		}
+	}
+	| RANGE '(' expression ',' expression ',' expression ')' block
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Range {
+			yy: yyDollar[1],
+			List: $3,
+			Stride: $5,
+			Index: $7,
+			Body: $9,
+		}
 	}
 	;
 

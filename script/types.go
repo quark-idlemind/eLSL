@@ -1495,6 +1495,133 @@ func (q *Quaternion) variableStatus(uid UniqueID) VStatus {
 	return q.S.VariableStatus(uid)
 }
 
+// A Range has the following syntax:
+//
+//	[I], Target = Range(List, [Stride, [Index]]) { Body }
+type Range struct {
+	parent Node
+	Source *Source
+	yy     yySymType
+	Target *LValue
+	I      *LValue
+	List   Expression
+	Stride Expression
+	Index  Expression
+	Body   *Block
+}
+
+func (*Range) amStatement() {}
+func (r *Range) String() string {
+	return "range statement was found" + Newline
+}
+func (r Range) variableStatus(uid UniqueID) VStatus {
+	if s := r.Target.VariableStatus(uid); s != VIgnored {
+		return s
+	}
+	if s := r.List.VariableStatus(uid); s != VIgnored {
+		return s
+	}
+	if s := r.Stride.VariableStatus(uid); s != VIgnored {
+		return s
+	}
+	if s := r.Index.VariableStatus(uid); s != VIgnored {
+		return s
+	}
+	return r.Body.variableStatus(uid)
+}
+
+func (r *Range) Expand() Statement {
+	fmt.Printf("Range is being expanded\n")
+	block := &Block{
+		yy:     r.yy,
+		parent: r.parent,
+	}
+
+	nvd := &VariableDecl{
+		yy:   r.yy,
+		Type: INTEGER,
+		Name: "__n__",
+		Value: &Call{
+			yy:         r.yy,
+			Name:       "$len",
+			Parameters: []Expression{r.List},
+		},
+	}
+	n := &LValue{
+		yy:     r.yy,
+		Type:   nvd.Type,
+		Name:   nvd.Name,
+		Source: r.yy.scope.Add(&nvd.yy, nvd.Type, nvd.Name, nvd),
+	}
+
+	block.Statements = []Statement{nvd}
+
+	if r.I == nil {
+		vd := &VariableDecl{
+			yy:   r.yy,
+			Type: INTEGER,
+			Name: "__i__",
+		}
+		src := r.yy.scope.Add(&vd.yy, vd.Type, vd.Name, vd)
+
+		block.Statements = append(block.Statements, vd)
+		r.I = &LValue{
+			yy:     r.yy,
+			Type:   INTEGER,
+			Name:   "__i__",
+			Source: src,
+		}
+	}
+	if r.Index == nil {
+		r.Index = ZeroInt
+	}
+	if r.Stride == nil {
+		r.Stride = One
+	}
+	block.Statements = append(block.Statements, &For{
+		yy: r.yy,
+		Expr1: &Binop{
+			yy:    r.I.YY(),
+			Op:    '=',
+			Left:  r.I,
+			Right: r.Index,
+		},
+		Expr2: &Binop{
+			yy:    r.I.YY(),
+			Op:    '<',
+			Left:  r.I,
+			Right: n,
+		},
+		Expr3: &Binop{
+			yy:    r.I.YY(),
+			Op:    KeyWord(ADD_ASSIGN),
+			Left:  r.I,
+			Right: r.Stride,
+		},
+		Body: r.Body,
+	})
+
+	r.Body.Statements = append([]Statement{
+		&AStatement{
+			yy: r.I.YY(),
+			Node: &Binop{
+				yy:   r.I.YY(),
+				Op:   KeyWord('='),
+				Left: r.Target,
+				Right: &Slice{
+					yy:    r.yy,
+					Type:  r.List.GetType(),
+					RType: r.Target.GetType(),
+					LHS:   r.List,
+					Start: r.I,
+					Stop:  r.I,
+				},
+			},
+		},
+	}, r.Body.Statements...)
+	return block
+}
+
 type Return struct {
 	parent Node
 	yy     yySymType
