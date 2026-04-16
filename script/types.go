@@ -1531,7 +1531,6 @@ func (r Range) variableStatus(uid UniqueID) VStatus {
 }
 
 func (r *Range) Expand() Statement {
-	fmt.Printf("Range is being expanded\n")
 	block := &Block{
 		yy:     r.yy,
 		parent: r.parent,
