@@ -239,6 +239,12 @@ func (s *Script) CheckVars() {
 		if t.Value == nil || !isConstant(t.Value) {
 			return true
 		}
+		// A List literal copied to every read site bloats the output when
+		// the variable is read more than once.  Only inline when there is
+		// exactly one read.
+		if _, isList := t.Value.(*List); isList && t.Source.Read != 1 {
+			return true
+		}
 		// Do not propagate a variable that is modified through field
 		// assignment (e.g. v.x = 10).  CountVars does not count such
 		// operations as writes to v, so Write==1 does not rule them out;
