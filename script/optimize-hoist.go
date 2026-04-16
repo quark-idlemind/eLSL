@@ -106,10 +106,10 @@ func (s *Script) HoistConstants() {
 
 	for val, cnt := range floatCount {
 		if val >= 0 && cnt < hoistPositiveFloatThreshold {
-			continue;
+			continue
 		}
-		if val <0 && cnt < hoistNegativeFloatThreshold {
-			continue;
+		if val < 0 && cnt < hoistNegativeFloatThreshold {
+			continue
 		}
 		// Mangle %g into a valid identifier: replace '-' with 'm', '.' with 'p', drop '+'.
 		s := strings.NewReplacer("-", "m", ".", "p", "+", "").Replace(fmt.Sprintf("%g", val))

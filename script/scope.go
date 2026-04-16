@@ -198,7 +198,7 @@ func (x *yyLex) initScope() {
 		$const VISUAL_SHOE_HEIGHT = 616;
 		$const VISUAL_TORSO_LENGTH = 38;
 		$const VISUAL_WAIST_HEIGHT = 814;
-	`));
+	`))
 	x.pushImport("$map functions$", []byte(`
 		string __mapString(list a);
 		list __mapAdd(list a, list b);
