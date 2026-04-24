@@ -214,7 +214,7 @@ func Read(fp io.Reader) (*Definitions, error) {
 		return nil, err
 	}
 	d := yaml.NewDecoder(fp)
-	d.KnownFields(true)
+	// d.KnownFields(true)
 	var defs Definitions
 	if err := d.Decode(&defs); err != nil {
 		return nil, err
