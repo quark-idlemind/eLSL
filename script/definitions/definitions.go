@@ -151,7 +151,7 @@ func decodeString(s string) (ret string) {
 			if err != nil {
 				panic(err)
 			}
-			b += string(n)
+			b += string(rune(n))
 			s = s[3:]
 		case 'r':
 			b += "\r"
