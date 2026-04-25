@@ -1,0 +1,85 @@
+NAME:
+	test-err-repeat1
+INPUT:
+
+	#repeat 1
+
+ERROR:
+
+	#repeat missing #endrepeat
+	
+
+
+NAME:
+	test-err-repeat2
+INPUT:
+
+	#repeat 0
+
+ERROR:
+	#repeat: invalid count: 0
+
+
+NAME:
+	test-err-repeat3
+INPUT:
+
+	#repeat -1
+
+ERROR:
+	#repeat: invalid count: -1
+
+
+NAME:
+	test-err-repeat4
+INPUT:
+
+	#repeat abc def
+
+ERROR:
+	#repeat: invalid count: abc
+
+
+NAME:
+	test-err-repeat5
+INPUT:
+
+	#repeat 1
+	#repeat 1
+
+ERROR:
+
+	#repeat within a #repeat
+	
+
+
+NAME:
+	test-pass-repeat1
+INPUT:	foo
+	foo() {
+	#repeat 2
+		llOwnerSay("Hello World");
+	#endrepeat
+	}
+
+OUTPUT:
+	foo() {
+		llOwnerSay("Hello World");
+		llOwnerSay("Hello World");
+	}
+
+
+NAME:
+	test-pass-repeat2
+INPUT:	foo
+	#repeat 1
+	foo() {
+		llOwnerSay("Hello World");
+	}
+	#endrepeat
+
+OUTPUT:
+	foo() {
+		llOwnerSay("Hello World");
+	}
+

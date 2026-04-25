@@ -1,0 +1,32 @@
+NAME:
+	test-err-builtin1
+INPUT:
+	default{ llOwnerSay(integer a) {} }
+ERROR:
+	invalid event llOwnerSay
+
+
+NAME:
+	test-err-global1
+INPUT:
+	integer a = foo();
+ERROR:
+	not a global constant
+	a not assigned constant value
+
+
+NAME:
+	test-err-include1
+INPUT:
+	#include "erewhon.h"
+ERROR:
+	erewhon.h: include not found
+
+
+NAME:
+	test-err-directive1
+INPUT:
+	#bob
+ERROR:
+	unknown directive: #bob
+

@@ -1,0 +1,39 @@
+NAME:
+	test-err-state1
+INPUT:
+	default{ foo() {} }
+ERROR:
+	unknown event foo
+
+
+NAME:
+	test-err-state2
+INPUT:
+	default{ foo(integer a) {} }
+ERROR:
+	unknown event foo
+
+
+NAME:
+	test-err-state3
+INPUT:
+	default{ listen() {} }
+ERROR:
+	event listen requires 4 parameters, got 0
+
+
+NAME:
+	test-err-state4
+INPUT:
+	default{ state_entry(integer a) {} }
+ERROR:
+	event state_entry requires 0 parameters, got 1
+
+
+NAME:
+	test-err-state5
+INPUT:
+	default{ touch(string s) {} }
+ERROR:
+	touch parameter `integer NumberOfTouches' passed string
+

@@ -1,0 +1,45 @@
+NAME:
+	test-pass-string
+INPUT:	foo()
+	string foo() {
+		return `"bar	\
+	`;
+	}
+OUTPUT:
+	string foo() { return "\"bar\t\\\n"; }
+
+
+NAME:
+	test-pass-string+
+INPUT:	foo
+	foo() {
+		llOwnerSay("hello" + 1);
+		llOwnerSay(2 + "hello");
+		llOwnerSay("Pos: " + llGetPos());
+	}
+OUTPUT:
+	foo() {
+		llOwnerSay("hello1");
+		llOwnerSay("2hello");
+		llOwnerSay("Pos: " + (string)llGetPos());
+	}
+
+
+NAME:
+	test-pass-substring
+INPUT:	foo("")
+	foo(string s) {
+		s[1:2] = "";
+		s[3:4] = "abc";
+		s[1] = "";
+		s[2] = "abc";
+	}
+OUTPUT:
+	foo(string s) {
+		s = llDeleteSubString(s, 1, 2);
+		s = llInsertString(llDeleteSubString(s, 3, 4), 3, "abc");
+		s = llDeleteSubString(s, 1, 1);
+		s = llInsertString(llDeleteSubString(s, 2, 2), 2, "abc");
+	}
+
+

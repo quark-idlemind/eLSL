@@ -1,0 +1,98 @@
+NAME:
+	test-pass-getprims
+INPUT:
+	$getPrimNames(
+		"a" a,
+		"a b" a_b,
+		! "1 % Prim" prim1);
+
+	bar () {
+		llOwnerSay("Hello");
+	}
+	foo() {
+	}
+	$init foo {
+		bar();
+	}
+
+	default {
+		state_entry() {
+			llOwnerSay(string(a));
+			llOwnerSay(string(a_b));
+			llOwnerSay(string(prim1));
+			llOwnerSay(string(missingPrims));
+		}
+	}
+OUTPUT:
+	integer missingPrims;
+	integer a;
+	integer a_b;
+	integer prim1;
+
+	_getPrimNames() {
+		integer _gpnN = llGetNumberOfPrims();
+		missingPrims = _gpnN;
+		integer _gpnP;
+		while (++_gpnP <= _gpnN) {
+			string __gpnName = llGetLinkName(_gpnP);
+			if (__gpnName == "a" && !a) {
+				a = _gpnP; missingPrims -= 1;
+			} else if (__gpnName == "a b" && !a_b) {
+				a_b = _gpnP; missingPrims -= 1;
+			} else if (__gpnName == "1 % Prim" && !prim1) {
+				prim1 = _gpnP; missingPrims -= 1;
+			}
+		}
+		if (!prim1) llOwnerSay("Required prim '1 % Prim' is missing");
+	}
+	default {
+		state_entry() {
+			_getPrimNames();
+			llOwnerSay((string)a);
+			llOwnerSay((string)a_b);
+			llOwnerSay((string)prim1);
+			llOwnerSay((string)missingPrims);
+		}
+	}
+
+
+
+NAME:
+	test-pass-getprims1
+INPUT:
+	$getPrimNames("a" a);
+
+	bar () {
+		llOwnerSay("Hello");
+	}
+	foo() {
+	}
+	$init foo {
+		bar();
+	}
+
+	default {
+		state_entry() {
+			llOwnerSay(string(a));
+		}
+	}
+OUTPUT:
+	integer a;
+
+	_getPrimNames() {
+		integer _gpnN = llGetNumberOfPrims();
+		integer _gpnP;
+		while (++_gpnP <= _gpnN) {
+			string __gpnName = llGetLinkName(_gpnP);
+			if (__gpnName == "a" && !a)
+				a = _gpnP;
+		}
+	}
+	default {
+		state_entry() {
+			_getPrimNames();
+			llOwnerSay((string)a);
+		}
+	}
+
+

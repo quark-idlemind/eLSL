@@ -1,0 +1,74 @@
+NAME:
+	test-err-break1
+INPUT:
+	default { state_entry() { $break; } }
+ERROR:
+	$break not in for, do, while, or $switch
+
+
+NAME:
+	test-err-break2
+INPUT:
+	foo() {
+		integer i;
+		if (i)
+			$break;
+	}
+	default { state_entry() { foo(); } }
+ERROR:
+	$break not in for, do, while, or $switch
+
+
+NAME:
+	test-err-break3
+INPUT:
+	foo() {
+		{
+			$break;
+		}
+	}
+	default { state_entry() { foo(); } }
+ERROR:
+	$break not in for, do, while, or $switch
+
+
+NAME:
+	test-pass-break
+INPUT:
+	foo(string s) {
+		for () {
+			if (s == "") {
+				$break;
+				s += "z";
+			}
+			{
+				string y = s + "2";
+				s += "1";
+				$break;
+				llOwnerSay(y);
+				s += "2";
+			}
+			s += "x";
+			$break;
+			s += "y";
+		}
+		llOwnerSay("this");
+		state new;
+		llOwnerSay("that");
+	}
+	default { state_entry() { foo(""); } }
+OUTPUT:
+	foo(string s) {
+		while (1) {
+			if (s == "")
+				jump L_00001;
+			s += "1";
+			jump L_00001;
+		}
+		
+		@L_00001;
+		llOwnerSay("this");
+		state new;
+	}
+	default { state_entry() { foo(""); } }
+

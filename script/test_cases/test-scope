@@ -1,0 +1,84 @@
+NAME:	local variable shadows global
+INPUT:
+	integer x;
+	foo() {
+		integer x;
+		x = 5;
+		llOwnerSay((string)x);
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("5");
+	}
+	default { state_entry() { foo(); } }
+
+NAME:	parameter shadows global
+INPUT:
+	integer x;
+	foo(integer x) {
+		x += 1;
+		llOwnerSay((string)x);
+	}
+	default { state_entry() { foo(3); } }
+OUTPUT:
+	foo(integer x) {
+		x += 1;
+		llOwnerSay((string)x);
+	}
+	default { state_entry() { foo(3); } }
+
+NAME:	inner block variable shadows outer block variable
+INPUT:
+	foo() {
+		integer x;
+		x = 1;
+		{
+			integer x;
+			x = 2;
+			llOwnerSay((string)x);
+		}
+		llOwnerSay((string)x);
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		{
+			llOwnerSay("2");
+		}
+		llOwnerSay("1");
+	}
+	default { state_entry() { foo(); } }
+
+NAME:	same name in different functions is allowed
+INPUT:
+	foo() {
+		integer x;
+		x = 1;
+		llOwnerSay((string)x);
+	}
+	bar() {
+		string x;
+		x = "hello";
+		llOwnerSay(x);
+	}
+	default { state_entry() { foo(); bar(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("1");
+	}
+	bar() {
+		llOwnerSay("hello");
+	}
+	default { state_entry() { foo(); bar(); } }
+
+NAME:	redeclaration in same scope is an error
+INPUT:
+	foo() {
+		integer x;
+		integer x;
+		llOwnerSay((string)x);
+	}
+	default { state_entry() { foo(); } }
+ERROR:
+	redecleration of integer x

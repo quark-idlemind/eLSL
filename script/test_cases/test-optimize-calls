@@ -1,0 +1,51 @@
+NAME:	llStringLength constant folded
+INPUT:
+	bar(integer n) { llOwnerSay((string)n); }
+	foo() {
+		bar(llStringLength("hello"));
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	bar(integer n) {
+		llOwnerSay((string)n);
+	}
+	foo() {
+		bar(5);
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llGetSubString full range eliminated
+INPUT:
+	foo(string s) {
+		llOwnerSay(llGetSubString(s, 0, -1));
+	}
+	default { state_entry() { foo("x"); } }
+OUTPUT:
+	foo(string s) {
+		llOwnerSay(s);
+	}
+	default {
+		state_entry() {
+			foo("x");
+		}
+	}
+
+NAME:	llList2List full range eliminated
+INPUT:
+	foo(list a) {
+		llOwnerSay(llList2String(llList2List(a, 0, -1), 0));
+	}
+	default { state_entry() { foo([]); } }
+OUTPUT:
+	foo(list a) {
+		llOwnerSay(llList2String(a, 0));
+	}
+	default {
+		state_entry() {
+			foo([]);
+		}
+	}

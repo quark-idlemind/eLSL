@@ -1,0 +1,166 @@
+NAME:
+	test-pass-if-dead-code-elision
+INPUT:	foo("")
+	foo(string s) {
+		if (s == "foo");
+		integer n;
+		if (n)
+			return;
+		while(n++ < 10);
+		if (n++);
+		if (n) {
+			state newstate;
+		}
+		if (n) {
+			foo(s);
+		}
+	}
+OUTPUT:
+	foo(string s) {
+		integer n;
+		if (n)
+			return;
+		while (n++ < 10) ;
+		n++;
+		if (n)
+			state newstate;
+		if (n)
+			foo(s);
+	}
+
+NAME:
+	test-pass-if-nested-else-if
+INPUT:	foo("")
+	foo(string s) {
+		if (s == "1") {
+			if (s == "2") {
+				llOwnerSay("1");
+			}
+		} else if (s == "3") {
+			if (s == "4") {
+				llOwnerSay("3");
+			} else {
+				llOwnerSay("4");
+			}
+		} else if (s == "5") {
+			llOwnerSay("5");
+		} else {
+			if (s == "6") {
+				llOwnerSay("6");
+			}
+		}
+	}
+OUTPUT:
+	foo(string s) {
+		if (s == "1") {
+			if (s == "2")
+				llOwnerSay("1");
+		} else if (s == "3") {
+			if (s == "4")
+				llOwnerSay("3");
+			else
+				llOwnerSay("4");
+		} else if (s == "5")
+			llOwnerSay("5");
+		else if (s == "6")
+			llOwnerSay("6");
+	}
+
+NAME:
+	test-pass-if-missing-parens-single
+INPUT:	foo("")
+	// This does not yet work.
+	foo(string s) {
+		if s == "foo" {
+			llOwnerSay("foo");
+		}
+	}
+OUTPUT:
+	foo(string s) {
+		if (s == "foo")
+			llOwnerSay("foo");
+	}
+
+NAME:
+	test-pass-if-missing-parens-else
+INPUT:	foo("")
+	// This does not yet work.
+	foo(string s) {
+		if s == "foo" {
+			llOwnerSay("foo");
+		} else {
+			llOwnerSay("bar");
+		}
+	}
+OUTPUT:
+	foo(string s) {
+		if (s == "foo")
+			llOwnerSay("foo");
+		else
+			llOwnerSay("bar");
+	}
+
+NAME:
+	test-pass-if-missing-parens-else-no-braces
+INPUT:	foo("")
+	// This does not yet work.
+	foo(string s) {
+		if s == "foo" {
+			llOwnerSay("foo");
+		} else
+			llOwnerSay("bar");
+	}
+OUTPUT:
+	foo(string s) {
+		if (s == "foo")
+			llOwnerSay("foo");
+		else
+			llOwnerSay("bar");
+	}
+
+NAME:
+	test-pass-ifswitch-with-arg
+INPUT:	foo(1)
+	integer z;
+	foo(integer a) {
+		$ifSwitch (a) {
+		$case 1: llOwnerSay("one");
+		$case z + 1: llOwnerSay("two");
+		$case 3: llOwnerSay("three");
+		}
+	}
+OUTPUT:
+	integer z;
+	foo(integer a) {
+		if (a == 1) llOwnerSay("one");
+		if (a == (z + 1)) llOwnerSay("two");
+		if (a == 3) llOwnerSay("three");
+	}
+
+NAME:
+	test-pass-ifswitch-no-arg
+INPUT:	foo(1)
+	integer z;
+	foo(integer a) {
+		$ifSwitch {
+		$case z == 1: llOwnerSay("one");
+		$case z == z + 1: llOwnerSay("two");
+		$case z == 3: llOwnerSay("three");
+		}
+	}
+OUTPUT:
+	integer z;
+	foo(integer a) {
+		if (z == 1) llOwnerSay("one");
+		if (z == z + 1) llOwnerSay("two");
+		if (z == 3) llOwnerSay("three");
+	}
+
+NAME:
+	test-err-if-missing-condition-parens
+INPUT:
+	foo(integer a) {
+		if a llOwnerSay("two");
+	}
+ERROR:
+	syntax error: unexpected IDENTIFIER

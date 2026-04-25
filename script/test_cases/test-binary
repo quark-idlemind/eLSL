@@ -1,0 +1,96 @@
+NAME:
+	test-pass-binary
+INPUT:	foo
+	foo() {
+		llOwnerSay(string(0b101010));
+		llOwnerSay(string(0B101010));
+		llOwnerSay(string(0b_10_1010));
+	}
+OUTPUT:
+	foo() {
+		llOwnerSay("42");
+		llOwnerSay("42");
+		llOwnerSay("42");
+	}
+
+
+NAME:
+	test-pass-char
+INPUT:	foo
+	foo() {
+		llOwnerSay($char(0x21));
+		llOwnerSay("A" + $char(0x21));
+		llOwnerSay($char(0x21) + "B");
+		llOwnerSay("A" + $char(0x21) + "B");
+		llOwnerSay($char(0x2123));
+	}
+
+OUTPUT:
+	foo() {
+		llOwnerSay("!");
+		llOwnerSay("A!");
+		llOwnerSay("!B");
+		llOwnerSay("A!B");
+		llOwnerSay("!#");
+	}
+
+
+
+NAME:
+	test-pass-float
+INPUT:	foo
+	f(float f) { llFabs(f); }
+	foo() {
+		f(1e5);
+		f(1e9);
+		f(1e10);
+		f(1e11);
+		f(1e12);
+		f(1e+12);
+		f(1e-12);
+		f(.0001234567);
+		f(.0000001234567);
+	}
+
+OUTPUT:
+	f(float f) { llFabs(f); }
+	foo() {
+		f(100000);
+		f(1000000000);
+		f(10000000000.0);
+		f(1.0e+11);
+		f(1.0e+12);
+		f(1.0e+12);
+		f(1.0e-12); 
+		f(0.0001234567);
+		f(1.234567e-07);
+	}
+
+
+NAME:
+	test-pass-assign1
+INPUT:	foo(1)
+	foo(integer x) {
+		llOwnerSay(string(x = x));
+		x = x;
+		x = (x = (x = x));
+	}
+OUTPUT:
+	foo(integer x) {
+		llOwnerSay((string)x);
+	}
+
+
+NAME:
+	test-pass-comma1
+INPUT:
+	list a = [ 1, 2, ];
+	default {
+		state_entry() {
+			llOwnerSay(string(a));
+		}
+	}
+
+OUTPUT:
+	default { state_entry() { llOwnerSay((string)([1, 2])); } }
+

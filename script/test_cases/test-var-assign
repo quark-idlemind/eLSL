@@ -1,0 +1,63 @@
+NAME:
+	test-pass-var-assign
+INPUT:	foo(); bar()
+	string i;
+	integer foo() {
+		i := 1;
+		f := 2.0;
+		s := "abc";
+		a := [];
+		v := <1,1,1>;
+		c := foo();
+		i1 := i + c;
+		i2 := i1 + foo();
+		i += integer(string(a));
+		i += integer(string(v));
+		i += integer(s);
+		i += i2;
+		i += f;
+		return i;
+
+	}
+
+	integer bar() {
+		return integer(i);
+
+	}
+
+OUTPUT:
+	string i;
+	integer foo() {
+		integer i = 1;
+		integer c = foo();
+		integer i1 = i + c;
+		integer i2 = i1 + foo();
+		i += (integer)((string)([]));
+		i += 0;
+		i += 0;
+		i += i2;
+		i += 2;
+		return i;
+	}
+	integer bar() {
+		return (integer)i;
+	}
+
+
+NAME:
+	test-pass-var-assign2
+INPUT:	foo
+	integer i;
+	integer foo() {
+		i := i;
+		i++;
+		return i++;
+	}
+
+OUTPUT:
+	integer foo() {
+		integer i = 0;
+		++i;
+		return i++;
+	}
+

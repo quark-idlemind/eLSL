@@ -1,0 +1,44 @@
+NAME:
+	test-pass-returnSwitch
+INPUT:	foo(1)
+	integer z;
+	foo(integer a) {
+		$returnSwitch (a) {
+		$case 1: llOwnerSay("one");
+		$case z + 1: llOwnerSay("two");
+		$case 3: llOwnerSay("three");
+		$default: llOwnerSay("four");
+		}
+	}
+OUTPUT:
+	integer z;
+	foo(integer a) {
+		if (a == 1) { llOwnerSay("one"); return; }
+		if (a == (z + 1)) { llOwnerSay("two"); return; }
+		if (a == 3) { llOwnerSay("three"); return; }
+		llOwnerSay("four"); return;
+	}
+
+
+NAME:
+	test-pass-returnSwitch2
+INPUT:	foo(1)
+	integer z;
+	foo(integer a) {
+		$returnSwitch {
+		$case z == 1: llOwnerSay("one");
+		$case z == z + 1: llOwnerSay("two");
+		$case z == 3: llOwnerSay("three");
+		$default: llOwnerSay("four");
+		}
+	}
+OUTPUT:
+	integer z;
+	foo(integer a) {
+		if (z == 1) { llOwnerSay("one"); return; }
+		if (z == z + 1) { llOwnerSay("two"); return; }
+		if (z == 3) { llOwnerSay("three"); return; }
+		llOwnerSay("four"); return;
+	}
+
+

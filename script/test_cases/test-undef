@@ -1,0 +1,23 @@
+NAME:
+	test-err-undef1
+INPUT:
+	#undef abc 1
+ERROR:
+	Usage: #undef NAME
+
+
+NAME:
+	test-err-undef2
+INPUT:
+	#undef
+ERROR:
+	Usage: #undef NAME
+
+
+NAME:
+	test-err-undef3
+INPUT:
+	#undef 123
+ERROR:
+	#undef 123 invalid name
+

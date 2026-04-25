@@ -1,4 +1,4 @@
-NAME:	regression000
+NAME:	test-pass-regression-zero-vector-constant
 INPUT:
 	default {
 		state_entry() {
@@ -11,7 +11,7 @@ OUTPUT:
 		llSetPos(<0, 0, 0>);
 	    }
 	}
-NAME:	regression001
+NAME:	test-pass-regression-zero-vector-repeated
 INPUT:
 	default {
 		state_entry() {
@@ -28,7 +28,7 @@ OUTPUT:
 		llSetPos(<0, 0, 0>);
 	    }
 	}
-NAME:	regression002
+NAME:	test-pass-regression-unused-variable-empty-body
 INPUT:
 	vector v;
 	default {
@@ -39,7 +39,7 @@ OUTPUT:
 	    state_entry() {
 	    }
 	}
-NAME:	regression003
+NAME:	test-pass-regression-unused-variable-with-const
 INPUT:
 	vector v;
 	default {
@@ -53,7 +53,7 @@ OUTPUT:
 		llSetPos(<0, 0, 0>);
 	    }
 	}
-NAME:	regression004
+NAME:	test-pass-regression-used-variable-with-const
 INPUT:
 	vector v = ZERO_VECTOR;
 	default {
@@ -67,3 +67,27 @@ OUTPUT:
 		llSetPos(<0, 0, 0>);
 	    }
 	}
+NAME:	test-pass-regression-division
+INPUT:  foo
+        $const X = 0.5;
+        $const I = 8;
+        float f;
+        vector v;
+        $int i;
+        foo() {
+                f = f / X;
+                v = v / X;
+                i = i / I;
+                i += I;
+        }
+OUTPUT:
+        float f;
+        vector v;
+        integer i;
+        foo() {
+                f = f * 2;
+                v = v * 2;
+                i = i >> 3;
+                i += 8;
+        }
+

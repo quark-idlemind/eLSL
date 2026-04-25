@@ -1,4 +1,4 @@
-NAME:	llStringLength == 0 becomes == ""
+NAME:	test-pass-opt-strlen-eq-zero
 INPUT:
 	foo(string s) {
 		if (llStringLength(s) == 0) llOwnerSay("empty");
@@ -15,7 +15,7 @@ OUTPUT:
 		}
 	}
 
-NAME:	llStringLength != 0 becomes != ""
+NAME:	test-pass-opt-strlen-ne-zero
 INPUT:
 	foo(string s) {
 		if (llStringLength(s) != 0) llOwnerSay("non-empty");
@@ -32,7 +32,7 @@ OUTPUT:
 		}
 	}
 
-NAME:	llStringLength > 0 becomes != ""
+NAME:	test-pass-opt-strlen-gt-zero
 INPUT:
 	foo(string s) {
 		if (llStringLength(s) > 0) llOwnerSay("non-empty");
@@ -49,7 +49,7 @@ OUTPUT:
 		}
 	}
 
-NAME:	integer == 0 becomes !
+NAME:	test-pass-opt-int-eq-zero-becomes-not
 INPUT:
 	foo(integer n) {
 		if (n == 0) llOwnerSay("zero");
@@ -66,7 +66,7 @@ OUTPUT:
 		}
 	}
 
-NAME:	integer != 0 simplifies in boolean context
+NAME:	test-pass-opt-int-ne-zero-boolean
 INPUT:
 	foo(integer n) {
 		if (n != 0) llOwnerSay("nonzero");
@@ -83,7 +83,7 @@ OUTPUT:
 		}
 	}
 
-NAME:	string constant concatenation folded
+NAME:	test-pass-opt-string-concat-fold
 INPUT:
 	foo() {
 		llOwnerSay("hello" + " world");
@@ -99,7 +99,7 @@ OUTPUT:
 		}
 	}
 
-NAME:	float constant cast to integer
+NAME:	test-pass-opt-float-cast-int
 INPUT:
 	foo() {
 		integer n = (integer)3.7;
@@ -116,7 +116,7 @@ OUTPUT:
 		}
 	}
 
-NAME:	integer constant cast to float
+NAME:	test-pass-opt-int-cast-float
 INPUT:
 	foo() {
 		float f = (float)42;
@@ -133,7 +133,7 @@ OUTPUT:
 		}
 	}
 
-NAME:	integer constant cast to string
+NAME:	test-pass-opt-int-cast-string
 INPUT:
 	foo() {
 		llOwnerSay((string)42);
@@ -149,7 +149,7 @@ OUTPUT:
 		}
 	}
 
-NAME:	float constant cast to string
+NAME:	test-pass-opt-float-cast-string
 INPUT:
 	foo() {
 		llOwnerSay((string)3.5);

@@ -1,0 +1,115 @@
+NAME:
+	test-pass-pi
+INPUT:
+	#pragma no-elide
+	float a = PI;
+OUTPUT:
+	float a = 3.1415927;
+
+
+NAME:
+	test-pass-pi-by-two
+INPUT:
+	#pragma no-elide
+	float a = PI_BY_TWO;
+OUTPUT:
+	float a = 1.5707964;
+
+
+NAME:
+	test-pass-two-pi
+INPUT:
+	#pragma no-elide
+	float a = TWO_PI;
+OUTPUT:
+	float a = 6.2831855;
+
+
+NAME:
+	test-pass-deg-to-rad
+INPUT:
+	#pragma no-elide
+	float a = DEG_TO_RAD;
+OUTPUT:
+	float a = 0.017453292;
+
+
+NAME:
+	test-pass-rad-to-deg
+INPUT:
+	#pragma no-elide
+	float a = RAD_TO_DEG;
+OUTPUT:
+	float a = 57.2957802;
+
+
+NAME:
+	test-pass-octal
+INPUT:	foo
+	foo() {
+		llOwnerSay(string(0o123));
+		llOwnerSay(string(0O123));
+		llOwnerSay(string(0o_1_23));
+	}
+OUTPUT:
+	foo() {
+		llOwnerSay("83");
+		llOwnerSay("83");
+		llOwnerSay("83");
+	}
+
+
+NAME:
+	test-pass-hexidecimal
+INPUT:	foo()
+	foo() {
+		llOwnerSay(string(0x123));
+		llOwnerSay(string(0x123));
+		llOwnerSay(string(0x_1_23));
+	}
+OUTPUT:
+	foo() {
+		llOwnerSay("291");
+		llOwnerSay("291");
+		llOwnerSay("291");
+	}
+
+
+NAME:
+	test-pass-decimal
+INPUT:	foo
+	foo() {
+		llOwnerSay(string(42));
+		llOwnerSay(string(042));
+		llOwnerSay(string(00_42));
+	}
+OUTPUT:
+	foo() {
+		llOwnerSay("42");
+		llOwnerSay("42");
+		llOwnerSay("42");
+	}
+
+
+NAME:
+	test-pass-numbers
+INPUT:
+	#pragma $int
+	int j;
+	default { state_entry() {
+		integer i = -1 + j;
+		llOwnerSay(string(i));
+		llOwnerSay(string(-1));
+		llOwnerSay(string(-2));
+		llOwnerSay(string(i + 1));
+	}}
+OUTPUT:
+	integer j;
+	default { state_entry() {
+		integer i = 4294967295 + j;
+		llOwnerSay((string)i);
+		llOwnerSay("-1");
+		llOwnerSay("-2");
+		llOwnerSay((string)(i + 1));
+	} }
+

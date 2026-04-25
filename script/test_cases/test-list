@@ -1,0 +1,45 @@
+NAME:
+	test-err-list1
+INPUT:
+	list a = [1, [2, 3], 4];
+ERROR:
+	lists must not contain lists
+
+
+NAME:	once
+INPUT:	foo()
+	integer bar() { return 1; }
+	foo() {
+		list a = ["one", "two", "three"];
+		integer i = bar();
+		llOwnerSay(a[1]);
+		llOwnerSay(a[i]);
+	}
+OUTPUT:
+	integer bar() { return 1; }
+	foo() {
+		integer i = bar();
+		llOwnerSay("two"); 
+		llOwnerSay(llList2String(["one", "two", "three"], i));
+	}
+
+
+NAME:	twice
+INPUT:	foo()
+	integer bar() { return 1; }
+	foo() {
+		list a = ["one", "two", "three"];
+		integer i = bar();
+		llOwnerSay(a[1]);
+		llOwnerSay(a[i]);
+		llOwnerSay(a[i]);
+	}
+OUTPUT:
+	integer bar() { return 1; }
+	foo() {
+		list a = ["one", "two", "three"];
+		integer i = bar();
+		llOwnerSay("two");
+		llOwnerSay(llList2String(a, i));
+		llOwnerSay(llList2String(a, i));
+	}

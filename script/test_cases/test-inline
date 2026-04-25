@@ -1,0 +1,232 @@
+NAME:
+	test-pass-inline-simple
+INPUT:	bob("")
+	$inline foo(string s) {
+		llOwnerSay(s);
+	}
+	bob(string s) {
+		foo("a" + s);
+	}
+OUTPUT:
+	bob(string s) {
+	    llOwnerSay("a" + s);
+	}
+NAME:
+	test-pass-inline-conditional
+INPUT:	bob("")
+	$inline foo(string s, integer ok) {
+		if (ok) {
+			llOwnerSay(s);
+		}
+	}
+	bob(string s) {
+		integer a;
+		foo("a" + s, a == 0);
+	}
+OUTPUT:
+	bob(string s) {
+		integer a;
+		if (!a)
+			llOwnerSay("a" + s);
+	}
+NAME:
+	test-pass-inline-global
+INPUT:	foo
+	integer verbose;
+	$inline sendMessage(integer ch, string msg) {
+		if (verbose) {
+			llOwnerSay(string(ch) + ": " + msg);
+		}
+		llSay(ch, msg);
+	}
+	foo() {
+		sendMessage(1, "hello");
+	}
+OUTPUT:
+	integer verbose;
+
+	foo() {
+		if (verbose)
+			llOwnerSay("1: hello");
+		llSay(1, "hello");
+	}
+NAME:
+	test-pass-inline-multi-global
+INPUT:	foo
+	integer verbose;
+	integer debug;
+	$inline sendMessage(integer ch, string msg) {
+		if (debug) {
+			llOwnerSay(string(ch) + ": " + msg);
+		}
+		llSay(ch, msg);
+	}
+	foo() {
+		if (verbose) sendMessage(1, "hello");
+	}
+OUTPUT:
+	integer verbose;
+	
+	integer debug;
+	
+	foo() {
+	    if (verbose) {
+	        if (debug)
+	            llOwnerSay("1: hello");
+	        llSay(1, "hello");
+	    }
+	}
+NAME:
+	test-pass-inline-return
+INPUT:	bob("")
+	$inline foo(string s) {
+		llOwnerSay(s);
+		return;
+	}
+	bob(string s) {
+		foo("a" + s);
+	}
+OUTPUT:
+	bob(string s) {
+	    llOwnerSay("a" + s);
+	}
+NAME:
+	test-pass-inline-optim
+INPUT:	bob("")
+	$inline string foo(string t) {
+		return t + "es";
+	}
+	string bob(string s) {
+		return s + (foo("a" + s));
+	}
+OUTPUT:
+	string bob(string s) {
+	    return s + (("a" + s) + "es");
+	}
+NAME:
+	test-pass-inline-unused
+INPUT:	bob("")
+	$inline foo(string s, integer i) {
+		llGetSubString(s, i, i);
+		llOwnerSay(s);
+	}
+	integer x;
+	bob(string s) {
+		foo("a" + s, x + x/2);
+		foo("a" + s, x + x/3);
+	}
+OUTPUT:
+	integer x;
+	
+	bob(string s) {
+	    llGetSubString("a" + s, x + (x >> 1), x + (x >> 1));
+	    llOwnerSay("a" + s);
+	    llGetSubString("a" + s, x + x / 3, x + x / 3);
+	    llOwnerSay("a" + s);
+	}
+NAME:
+	test0064
+INPUT:	bar
+	$inline foo() { }
+	
+	bar() {
+		foo();
+		llOwnerSay("Hello World");
+	}
+OUTPUT:
+	bar() {
+	    llOwnerSay("Hello World");
+	}
+NAME:
+	test0065
+INPUT:	foo
+	string v = "version";
+	$inline string getVersion() {
+		return v;
+	}
+	foo() {
+		string ver = getVersion();
+		llOwnerSay(ver);
+	}
+OUTPUT:
+	foo() {
+	    llOwnerSay("version");
+	}
+
+NAME:
+	test0066
+INPUT:	foo
+	string v = "version";
+	$inline string getVersion() {
+		return v;
+	}
+	foo() {
+		string ver = "a" + getVersion();
+		llOwnerSay(ver);
+	}
+OUTPUT:
+	foo() {
+		llOwnerSay("aversion");
+	}
+NAME:
+	test-pass-inline-complex
+INPUT:	foo
+	$inline string getVersion() {
+		return "version";
+	}
+	foo() {
+		llOwnerSay(getVersion());
+	}
+OUTPUT:
+	foo() {
+	    llOwnerSay("version");
+	}
+NAME:
+	test0068
+INPUT:	foo
+	string v = "version";
+	$inline string getVersion() {
+		return v;
+	}
+	foo() {
+		llOwnerSay(getVersion());
+	}
+OUTPUT:
+	foo() {
+	    llOwnerSay("version");
+	}
+NAME:
+	test0069
+INPUT:	foo
+	integer a;
+	integer b;
+	$inline integer get() {
+		return a + b;
+	}
+	foo() {
+		integer m = 2 * get();
+		llOwnerSay(string(m));
+	}
+OUTPUT:
+	foo() {
+	    llOwnerSay("0");
+	}
+NAME:
+	test0074
+INPUT:	bar
+	integer a;
+	$inline foo() {
+		if (a) {
+			$return;
+		}
+		llOwnerSay(string(a));
+	}
+	bar() { foo(); }
+OUTPUT:
+	integer a;
+	
+	bar() {
+		if (a)
+			return;
+		llOwnerSay((string)a);
+	}

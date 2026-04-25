@@ -1,0 +1,373 @@
+NAME:	Shift assign
+
+INPUT:	foo(1)
+	integer foo(integer a) {
+		a >>= 1;
+		a <<= 2;
+		return a + 3;
+	}
+
+OUTPUT:
+	integer foo(integer a) {
+		a = a >> 1;
+		a = a << 2;
+		return a + 3;
+	}
+
+NAME:	Mod assign
+
+INPUT:	foo(1)
+	integer foo(integer a) {
+		a %= 7;
+		return a;
+	}
+OUTPUT:
+	integer foo(integer a) {
+		a %= 7;
+		return a;
+	}
+
+NAME:	enum no assignment
+INPUT:
+	$enum (
+		a
+	)
+OUTPUT:
+
+NAME:	const expression
+INPUT:
+	$const a = 1 + foo();
+ERROR:
+	consts must be constants
+
+NAME:	const as statement
+INPUT:	foo()
+	integer a = -1;
+	integer b = -1.0;
+	foo() {
+		$const a = 1;
+		llOwnerSay("");
+	}
+OUTPUT:
+	foo() { llOwnerSay(""); }
+
+NAME:	empty while
+INPUT:
+	foo() {
+		while (0) foo();
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	default { state_entry() { } }
+
+NAME:	for expression
+INPUT:
+	foo() {
+		for (0) llOwnerSay("");
+		for (1; 0; 2) llOWnerSay("");
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	default { state_entry() { } }
+
+NAME:	error string
+INPUT:
+	foo() {
+		$error("foo-error") ;
+	}
+ERROR:
+	error string:2:1 foo-error
+
+NAME:	multiple statements
+INPUT:
+	integer foo() {
+		integer a; integer b;
+		return 1; return 2;
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	integer foo() { return 1; }
+	default { state_entry() { foo(); } }
+
+NAME:	required prim name
+INPUT:
+	$getPrimNames(! "foo" a, "bar" b);
+	default { state_entry() { ; } }
+OUTPUT:
+	integer a;
+	integer b;
+	_getPrimNames() {
+		integer _gpnN = llGetNumberOfPrims();
+		integer _gpnP;
+		while (++_gpnP <= _gpnN) {
+			string __gpnName = llGetLinkName(_gpnP);
+			if (__gpnName == "foo" && !a)
+				a = _gpnP;
+			else if (__gpnName == "bar" && !b)
+				b = _gpnP;
+		}
+		if (!a)
+			llOwnerSay("Required prim 'foo' is missing");
+	}
+	default { state_entry() { _getPrimNames(); } }
+
+NAME:	multiple states
+INPUT:
+	default {
+		state_entry() {
+			state state1;
+		}
+	}
+	state state1 {
+		state_entry() {
+			state state2;
+		}
+	}
+	state state2 {
+		state_entry() {
+			state default;
+		}
+	}
+OUTPUT:
+	default {
+		state_entry() {
+			state state1;
+		}
+	}
+	state state1 {
+		state_entry() {
+			state state2;
+		}
+	}
+	state state2 {
+		state_entry() {
+			state default;
+		}
+	}
+
+NAME:	non-constant slice index
+INPUT:	foo(1)
+	string foo(int a) {
+		return "abcdefg"[a:a+2];
+	}
+OUTPUT:
+	string foo(integer a) {
+		return llGetSubString("abcdefg", a, a + 2);
+	}
+
+NAME:	Unary Operators
+INPUT:	foo(); bob(); jim(); bill()
+	float foo() {
+		return -12.25;
+	}
+	integer bar() {
+		return -1234;
+	}
+	integer bob() {
+		return ~ bar();
+	}
+	integer jim() {
+		return # bar();
+	}
+	integer bill() {
+		return - bar();
+	}
+	
+OUTPUT:
+	float foo() {
+		return -12.25;
+	}
+	integer bar() {
+		return 4294966062;
+	}
+	integer bob() {
+		return ~bar();
+	}
+	integer jim() {
+		return 1 << bar();
+	}
+	integer bill() {
+		return -bar();
+	}
+
+NAME:	binop expression
+INPUT:	foo(1, 2); bar(3, 4)
+	integer foo(integer a, integer b) {
+		return a % b;
+	}
+	integer bar(integer a, integer b) {
+		return a > b;
+	}
+OUTPUT:
+	integer foo(integer a, integer b) {
+		return a % b;
+	}
+	integer bar(integer a, integer b) {
+		return a > b;
+	}
+
+NAME:	bad quaternion
+INPUT:
+	quaternion q;
+	float foo() {
+		return q.a;
+	}
+ERROR:
+	rotation element must be x, y, z, or s, not a
+
+NAME:	list in map
+INPUT:
+	foo() {
+		int a = 7;
+		list b = [1,2,3];
+		$map m = [[ "a": a, "b": b]];
+	}
+ERROR:
+	maps must not contain lists
+
+NAME:	empty map
+INPUT:	foo
+	#pragma no-elide
+	foo() {
+		$map m = [[]];
+	}
+OUTPUT:
+	foo() {
+		list m = [];
+	}
+
+NAME:	constants
+INPUT:	foo()
+	foo() {
+		(string)1;
+		(string)-1;
+		(string)1.0;
+		(string)-1.0;
+		llDie();
+	}
+OUTPUT:
+	foo() { llDie(); }
+
+NAME:	print error
+INPUT:
+	foo() {
+		print("abc");
+	}
+ERROR:
+	print is an internal LL function
+
+NAME:	zero
+INPUT:	foo
+	foo() {
+		$char(0);
+		__DATE__;
+		llDie();
+	}
+OUTPUT:
+	foo() { llDie(); }
+
+NAME:	alias
+INPUT:
+	$alias a = a;
+	$alias a = b;
+ERROR:
+	a already aliased
+
+NAME:	bad init
+INPUT:
+	integer x;
+	$init foo { x = 1; }
+	$init x { foo(); }
+ERROR:
+	$init for unknown function foo
+	$init for non-function function x
+
+NAME:	bad len
+INPUT:
+	foo() { $len(); }}
+ERROR:
+	$len takes exactly 1 argument
+
+NAME:	len integer
+INPUT:
+	$const a = 1;
+	foo() { $len(a); }
+ERROR:
+	$len *script.IntConstant does not support type 57346
+
+NAME:	len binop
+INPUT:	foo
+	bar(integer n) { llOwnerSay(string(n)); }
+	foo() { bar($len("a" + string(1))); }
+OUTPUT:
+	bar(integer n) { llOwnerSay((string)n); }
+	foo() { bar(2); }
+
+NAME:	compound len
+INPUT:	foo
+	int i;
+	foo() {
+		// I am not sure why these are not being elided
+		string a, b;
+		list c, d;
+		i += $len(a+b);
+		i += $len(c+d);
+		i += $len("abc" + "def");
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	integer i;
+	foo() {
+		list c;
+		list d;
+		i += 0;
+		i += (c + d != []);
+		i += 6;
+		llOwnerSay((string)i);
+	}
+
+NAME:	test list
+INPUT:	foo
+	foo() {
+		list a;
+		if a {
+			llOwnerSay("hi");
+		}
+	}
+OUTPUT:
+	foo() {
+		list a;
+		if (a)
+			llOwnerSay("hi");
+	}
+
+NAME:	label test
+INPUT:	foo
+	int x;
+	foo() {
+		if x {
+			goto label;
+		}
+		llOwnerSay("hello");
+	label:
+		llOwnerSay("bye");
+	}
+OUTPUT:
+	integer x;
+	foo() {
+		if (x)
+			jump label;
+		llOwnerSay("hello");
+	@ label;
+		llOwnerSay("bye");
+	}
+
+NAME:	llGetListLength
+INPUT:	foo([])
+	int foo(list a) {
+		return llGetListLength(a);
+	}
+OUTPUT:
+	integer foo(list a) {
+		return (a != []);
+	}

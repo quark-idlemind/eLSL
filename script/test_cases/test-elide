@@ -437,3 +437,571 @@ OUTPUT:
 	default {
 		state_entry() { }
 	}
+
+NAME:
+	test-pass-elide-var-single
+INPUT:
+	#pragma no-elide
+	integer a;
+OUTPUT:
+	integer a;
+NAME:
+	test-pass-elide-var-multiple
+INPUT:
+	#pragma no-elide
+	integer a;
+	integer b;
+OUTPUT:
+	integer a;
+	
+	integer b;
+NAME:
+	test-pass-elide-var-inline
+INPUT:
+	#pragma no-elide
+	integer a;integer b;
+OUTPUT:
+	integer a;
+	
+	integer b;
+NAME:
+	test-pass-elide-list-multiline
+INPUT:
+	#pragma no-elide
+	list L = [
+	1,
+	2,
+	];
+OUTPUT:
+	list L = [1, 2];
+NAME:
+	test-pass-elide-list-inline
+INPUT:
+	#pragma no-elide
+	list L = [1,2,];
+OUTPUT:
+	list L = [1, 2];
+NAME:
+	test-pass-elide-var-comma
+INPUT:
+	#pragma no-elide
+	integer a, b;
+OUTPUT:
+	integer a;
+	
+	integer b;
+NAME:
+	test-pass-elide-func-vars
+INPUT:	foo
+	#pragma no-elide
+	foo() { integer a; integer b; }
+OUTPUT:
+	foo() {
+	    integer a;
+	    integer b;
+	}
+NAME:
+	test-pass-elide-func-comma
+INPUT:	foo
+	#pragma no-elide
+	foo() { integer a, b; }
+OUTPUT:
+	foo() {
+	    integer a;
+	    integer b;
+	}
+NAME:
+	test-pass-elide-var-init
+INPUT:
+	#pragma no-elide
+	integer a = 1;
+OUTPUT:
+	integer a = 1;
+NAME:
+	test-pass-elide-fold-arith
+INPUT:
+	#pragma no-elide
+	integer a = 1;
+	integer b = a + 1;
+OUTPUT:
+	integer a = 1;
+	
+	integer b = 2;
+NAME:
+	test-pass-elide-fold-string
+INPUT:
+	#pragma no-elide
+	string a = "foo";
+	string b = a + "bar";
+OUTPUT:
+	string a = "foo";
+	
+	string b = "foobar";
+NAME:
+	test-pass-elide-fold-vector
+INPUT:
+	#pragma no-elide
+	vector a = <1,2,3>;
+	vector b = <1,2,3> * 2;
+	vector c = <2,4,6> / 2;
+	vector d = <2,4,6> / 2.0;
+OUTPUT:
+	vector a = <1, 2, 3>;
+	vector b = <2, 4, 6>;
+	vector c = <1, 2, 3>;
+	vector d = <1, 2, 3>;
+NAME:
+	test-pass-elide-vector-intdiv
+INPUT:
+	#pragma no-elide
+	vector a = <1/2,2,3>;
+	vector b = <1,2,3> * 2;
+OUTPUT:
+	vector a = <0, 2, 3>;
+	vector b = <2, 4, 6>;
+NAME:
+	test-pass-elide-vector-floatdiv1
+INPUT:
+	#pragma no-elide
+	vector a = <1./2,2,3>;
+	vector b = <1,2,3> * 2;
+OUTPUT:
+	vector a = <0.5, 2, 3>;
+	vector b = <2, 4, 6>;
+NAME:
+	test-pass-elide-vector-floatmul
+INPUT:
+	#pragma no-elide
+	vector a = <1,2,3>;
+	vector b = <1,2,3> * 2.0;
+OUTPUT:
+	vector a = <1, 2, 3>;
+	vector b = <2, 4, 6>;
+NAME:
+	test-pass-elide-vector-revmul
+INPUT:
+	#pragma no-elide
+	vector a = <1,2,3>;
+	vector b = 2 * <1,2,3>;
+OUTPUT:
+	vector a = <1, 2, 3>;
+	vector b = <2, 4, 6>;
+NAME:
+	test-pass-elide-vector-chain
+INPUT:
+	#pragma no-elide
+	vector a = <1,2,3>;
+	vector b = 2 * <1,2,3> * 2;
+OUTPUT:
+	vector a = <1, 2, 3>;
+	vector b = <4, 8, 12>;
+NAME:
+	test-pass-elide-vector-mul-div
+INPUT:
+	#pragma no-elide
+	vector a = <1,2,3>;
+	vector b = 2 * <1,2,3> / 2;
+OUTPUT:
+	vector a = <1, 2, 3>;
+	vector b = <1, 2, 3>;
+NAME:
+	test-pass-elide-vector-div
+INPUT:
+	#pragma no-elide
+	vector a = <1,2,3>;
+	vector b = <1,2,3> / 2;
+OUTPUT:
+	vector a = <1, 2, 3>;
+	vector b = <0.5, 1, 1.5>;
+NAME:
+	test-pass-elide-func-single
+INPUT:	foo
+	#pragma no-elide
+	foo() { integer a; }
+OUTPUT:
+	foo() {
+	    integer a;
+	}
+NAME:
+	test0038
+INPUT:
+	#pragma no-elide
+	$const A = 1;
+	integer a = A + 2;
+OUTPUT:
+	integer a = 3;
+NAME:
+	test0039
+INPUT:
+	#pragma no-elide
+	integer a = OBJECT_PRIM_COUNT;
+	key b = NULL_KEY;
+	vector v = TOUCH_INVALID_TEXCOORD;
+	rotation r = ZERO_ROTATION;
+OUTPUT:
+	integer a = 30;
+	
+	key b = "00000000-0000-0000-0000-000000000000";
+	vector v = <4294967295, 4294967295, 0>;
+	rotation r = <0, 0, 0, 1>;
+NAME:
+	test0040
+INPUT:
+	#pragma no-elide
+	string s = "JSON_ARRAY";
+OUTPUT:
+	string s = "JSON_ARRAY";
+NAME:
+	test0041
+INPUT:
+	#pragma no-elide
+	string s = JSON_ARRAY;
+OUTPUT:
+	string s = "﷒";
+NAME:
+	test0042
+INPUT:
+	#pragma no-elide
+	string s = "\nbob\t";
+OUTPUT:
+	string s = "\nbob\t";
+NAME:
+	test0043
+INPUT:
+	#pragma no-elide
+	string s = SEPARATOR;
+OUTPUT:
+	string s = "";
+NAME:
+	test0044
+INPUT:
+	#pragma no-elide
+	string s = "\\";
+OUTPUT:
+	string s = "\\";
+NAME:
+	test0045
+INPUT:	foo
+	#pragma no-elide
+	foo() {
+		integer a;
+		string s;
+		a = (integer)s;
+	}
+OUTPUT:
+	foo() {
+	    integer a;
+	    string s;
+	    a = (integer)s;
+	}
+NAME:
+	test0046
+INPUT:	foo
+	#pragma no-elide
+	foo() {
+		integer a;
+		string s;
+		s = string(a + a);
+	}
+OUTPUT:
+	foo() {
+	    integer a;
+	    string s;
+	    s = (string)(a + a);
+	}
+NAME:
+	test0070
+INPUT:	foo
+	#pragma no-elide
+	foo() {
+		integer a;
+		a |= 1;
+		a ^= 1;
+		a &= 1;
+	}
+OUTPUT:
+	foo() {
+	    integer a;
+	    a = a | 1;
+	    a = a ^ 1;
+	    a = a & 1;
+	}
+NAME:
+	test0071
+INPUT:	foo
+	#pragma no-elide
+	foo() {
+		integer a;
+		a += 1;
+		a -= 1;
+		a *= 1;
+		a /= 1;
+	}
+OUTPUT:
+	foo() {
+	    integer a;
+	    a += 1;
+	    a -= 1;
+	    a *= 1;
+	    a /= 1;
+	}
+NAME:
+	test0072
+INPUT:	foo
+	#pragma no-elide
+	foo() {
+		vector v;
+		rotation r;
+		v *= r;
+		v /= r;
+	}
+OUTPUT:
+	foo() {
+	    vector v;
+	    rotation r;
+	    v *= r;
+	    v /= r;
+	}
+NAME:
+	test0073
+INPUT:	foo
+	#pragma no-elide
+	foo() {
+		vector v = ZERO_VECTOR;
+		rotation r = ZERO_ROTATION;
+	}
+OUTPUT:
+	foo() {
+	    vector v = <0, 0, 0>;
+	    rotation r = <0, 0, 0, 1>;
+	}
+NAME:
+	test0076
+INPUT:
+	#pragma no-elide
+	#define FOO "bar"
+	string s = FOO;
+OUTPUT:
+	string s = "bar";
+NAME:
+	test0077
+INPUT:
+	#pragma no-elide
+	#define FOO "bar"
+	string s = FOO;
+	#undef FOO
+	string FOO;
+OUTPUT:
+	string s = "bar";
+	
+	string FOO;
+NAME:
+	test0080
+INPUT:
+	#pragma no-elide
+	#ifdef FOO
+	integer a;
+	#endif
+	#define FOO
+	#ifdef FOO
+	integer b;
+	#endif
+	integer c;
+OUTPUT:
+	integer b;
+	
+	integer c;
+NAME:
+	test0081
+INPUT:
+	#pragma no-elide
+	#ifndef FOO
+	integer a;
+	#endif
+	#define FOO
+	#ifndef FOO
+	integer b;
+	#endif
+	integer c;
+OUTPUT:
+	integer a;
+	
+	integer c;
+NAME:
+	test0082
+INPUT:
+	#pragma no-elide
+	#define FOO
+	#ifdef FOO
+	integer a;
+	#endif
+	integer b;
+OUTPUT:
+	integer a;
+	
+	integer b;
+NAME:
+	test0083
+INPUT:
+	#pragma no-elide
+	#define FOO
+	#ifdef FOO
+	integer a;
+	# ifdef FOO
+	integer b;
+	#  ifdef BAR
+	this is an  error
+	#   ifdef BAR
+	another error
+	#   endif
+	#  endif
+	integer c;
+	# endif
+	integer d;
+	#endif
+OUTPUT:
+	integer a;
+	
+	integer b;
+	
+	integer c;
+	
+	integer d;
+NAME:
+	test0089
+INPUT:
+	#pragma no-elide
+	$const (
+		X = 1
+		Y = 2
+		Z = 3
+	)
+	vector v = <X, Y, Z>;
+OUTPUT:
+	vector v = <1, 2, 3>;
+NAME:
+	test0090
+INPUT:
+	#pragma no-elide
+	$const (
+		A = 1
+		B = 2.0
+		C = "thr" + "ee"
+		D = [ 4 ]
+		E = <5,6,7>
+		F = <8,9,10,11>
+	)
+	list L = [A, B, C] + D + E + [F];
+OUTPUT:
+	list L = [1, 2.0, "three", 4, <5, 6, 7>, <8, 9, 10, 11>];
+NAME:
+	test0091
+INPUT:
+	#pragma no-elide
+	$const (
+		X ?= 1.5
+		Y ?= X + 1
+		Z ?= Y + 1
+		X ?= 4.5
+	)
+	vector v = <X, Y, Z>;
+OUTPUT:
+	vector v = <1.5, 2.5, 3.5>;
+NAME:
+	test0095
+INPUT:
+	#pragma no-elide
+	$enum (
+		a = 1
+		b // this is b
+		c // this is c
+	)
+	list L = [a,b,c];
+OUTPUT:
+	list L = [1, 2, 3];
+NAME:
+	test0099
+INPUT:
+	#pragma no-elide
+	#ifdef FOO
+	integer a;
+	#else
+	integer b;
+	#endif
+OUTPUT:
+	integer b;
+NAME:
+	test0100
+INPUT:
+	#pragma no-elide
+	#define FOO
+	#ifdef FOO
+	integer a;
+	#else
+	integer b;
+	#endif
+OUTPUT:
+	integer a;
+NAME:
+	test0101
+INPUT:
+	#pragma no-elide
+	#define FOO
+	#ifdef FOO
+	#ifdef BAR
+	integer a;
+	#else
+	integer b;
+	#endif
+	#endif
+OUTPUT:
+	integer b;
+NAME:
+	test0102
+INPUT:
+	#pragma no-elide
+	#ifdef FOO
+	#ifdef BAR
+	integer a;
+	#else
+	integer b;
+	#endif
+	#endif
+	integer c;
+OUTPUT:
+	integer c;
+NAME:
+	test0103
+INPUT:
+	#pragma no-elide
+	#define FOO
+	#ifdef BAR
+	#ifdef FOO
+	integer a;
+	#else
+	integer b;
+	#endif
+	#endif
+	integer c;
+OUTPUT:
+	integer c;
+NAME:
+	test0104
+INPUT:
+	#pragma no-elide
+	#define FOO
+	#ifdef BAR
+	#define FOO
+	#ifdef FOO
+	integer a;
+	#else
+	integer b;
+	#endif
+	#else
+	integer c;
+	#endif
+	integer d;
+OUTPUT:
+	integer c;
+	
+	integer d;

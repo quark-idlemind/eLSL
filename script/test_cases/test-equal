@@ -1,0 +1,37 @@
+NAME:
+	test-pass-equal1
+INPUT:	foo(1)
+	foo(integer x) {
+		if (x != x) {
+			llOwnerSay("one");
+		} else {
+			llOwnerSay("two");
+		}
+		if (x != x) {
+			llOwnerSay("three");
+		}
+		while (x) if (x != x) { llOwnerSay("loop"); }
+		do if (x != x) { llOwnerSay("loop"); }
+		while (x);
+	}
+OUTPUT:
+	foo(integer x) {
+		llOwnerSay("two");
+		while (x) ;
+		do ; while(x);
+	}
+
+
+NAME:
+	test-pass-equal2
+INPUT:	foo(1)
+	foo(integer x) {
+		if (x == x) {
+			llOwnerSay(string(x = x));
+		}
+	}
+OUTPUT:
+	foo(integer x) {
+		llOwnerSay((string)x);
+	}
+

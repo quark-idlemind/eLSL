@@ -1,0 +1,49 @@
+NAME:
+	test-err-decl1
+INPUT:
+	foo();
+	foo(integer a) { llOwnerSay("Hello"); }
+	bar() { llOwnerSay("World"); }
+ERROR:
+	redecleration of void foo as void foo
+
+
+NAME:
+	test-err-decl2
+INPUT:
+	foo();
+	string foo() { return "Hello"; }
+ERROR:
+	redecleration of void foo as string foo
+
+
+NAME:
+	test-err-decl3
+INPUT:
+	string foo(integer a) { llOwnerSay("Hello"); }
+	foo();
+	bar() { llOwnerSay("World"); }
+ERROR:
+	redecleration of string foo as void foo
+
+
+NAME:
+	test-pass-decl1
+INPUT:	foo(); bar()
+	foo();
+	foo() { llOwnerSay("Hello"); }
+	foo();
+	bar() { llOwnerSay("World"); }
+OUTPUT:
+	foo() { llOwnerSay("Hello"); } bar() { llOwnerSay("World"); }
+
+
+NAME:
+	test-pass-decl2
+INPUT:	foo
+	foo();
+	string bar(integer a);
+	foo() { llOwnerSay("Hello"); }
+OUTPUT:
+	foo() { llOwnerSay("Hello"); }
+

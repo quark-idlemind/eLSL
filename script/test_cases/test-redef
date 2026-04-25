@@ -1,0 +1,34 @@
+NAME:
+	test-err-redef1
+INPUT:
+	integer a;
+	string a;
+	default { state_entry() {
+		foo();
+	}}
+ERROR:
+	redecleration of integer a as string a
+
+
+NAME:
+	test-err-redef2
+INPUT:
+	integer a;
+	integer a;
+	default { state_entry() {
+		foo();
+	}}
+ERROR:
+	redecleration of integer a
+
+
+NAME:
+	test-err-redef3
+INPUT:
+	default {
+		state_entry(){}
+		state_entry(){}
+	}
+ERROR:
+	multiple declerations of state state_entry
+

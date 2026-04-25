@@ -1,0 +1,144 @@
+NAME:
+	const-block-line-numbers
+INPUT:
+	$const (
+	    A = 1
+	    B
+	    C
+	    D
+	)
+
+	default {
+		state_entry() {
+			;
+		}
+	}
+ERROR:
+	:4:
+	syntax error
+
+NAME:
+	enum-block-line-numbers
+INPUT:
+	$enum (
+	    A = 1
+	    B
+	    C
+	    D
+	)
+
+	default {
+		state_entry() {
+			x;
+		}
+	}
+ERROR:
+	:10:2 x: undefined
+
+NAME:
+	test-err-constq
+INPUT:
+	$const qx = <1,2,3,4>;
+	$const qx = <2,2,3,4>;
+	$const qy = <1,2,3,4>;
+	$const qy = <1,3,3,4>;
+	$const qz = <1,2,3,4>;
+	$const qz = <1,2,4,4>;
+	$const qs = <1,2,3,4>;
+	$const qs = <1,2,3,5>;
+
+ERROR:
+	const qx changed value from <1.0, 2.0, 3.0, 4.0> to <2.0, 2.0, 3.0, 4.0>
+	const qy changed value from <1.0, 2.0, 3.0, 4.0> to <1.0, 3.0, 3.0, 4.0>
+	const qz changed value from <1.0, 2.0, 3.0, 4.0> to <1.0, 2.0, 4.0, 4.0>
+	const qs changed value from <1.0, 2.0, 3.0, 4.0> to <1.0, 2.0, 3.0, 5.0>
+
+
+NAME:
+	test-err-constv
+INPUT:
+	$const vx = <1,2,3>;
+	$const vx = <2,2,3>;
+	$const vy = <1,2,3>;
+	$const vy = <1,3,3>;
+	$const vz = <1,2,3>;
+	$const vz = <1,2,4>;
+
+ERROR:
+	const vx changed value from <1.0, 2.0, 3.0> to <2.0, 2.0, 3.0>
+	const vy changed value from <1.0, 2.0, 3.0> to <1.0, 3.0, 3.0>
+	const vz changed value from <1.0, 2.0, 3.0> to <1.0, 2.0, 4.0>
+
+
+
+
+NAME:	assign float variable to integer variable
+INPUT:
+	default {
+		state_entry() {
+			float f;
+			integer i;
+			i = f;
+		}
+	}
+ERROR:
+	integer = float: invalid type combination
+
+NAME:	initialize integer variable with float variable
+INPUT:
+	default {
+		state_entry() {
+			float f;
+			integer i = f;
+		}
+	}
+ERROR:
+	type mismatch
+
+NAME:	pass float variable to integer parameter
+INPUT:
+	foo(integer n) { llOwnerSay((string)n); }
+	default {
+		state_entry() {
+			float f;
+			foo(f);
+		}
+	}
+ERROR:
+	passed float
+
+NAME:	return float variable from integer function
+INPUT:
+	integer foo() {
+		float f;
+		return f;
+	}
+	default { state_entry() { llOwnerSay((string)foo()); } }
+ERROR:
+	has float return
+
+NAME:
+	test-err-formatted-string
+INPUT:
+	#pragma enhanced
+
+	string bar(int a) {
+		return string(a);
+	}
+	foo() {
+		int a;
+		say(%"%{bar(a)");
+	}
+ERROR:
+	8:5 unterminated string
+	9:1 syntax error: unexpected $end, expecting ')'
+
+
+
+NAME:
+	test-err-list1
+INPUT:
+	list a = [1, [2, 3], 4];
+ERROR:
+	lists must not contain lists
+

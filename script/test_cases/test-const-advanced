@@ -1,0 +1,385 @@
+NAME:	llAbs positive
+INPUT:
+	foo() { llOwnerSay((string)llAbs(5)); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("5");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llAbs negative
+INPUT:
+	foo() { llOwnerSay((string)llAbs(-7)); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("7");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llFabs
+INPUT:
+	foo() { llOwnerSay((string)llFabs(-2.5)); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("2.500000");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llFloor
+INPUT:
+	foo() { llOwnerSay((string)llFloor(3.7)); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("3");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llCeil
+INPUT:
+	foo() { llOwnerSay((string)llCeil(3.2)); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("4");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llRound
+INPUT:
+	foo() { llOwnerSay((string)llRound(3.5)); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("4");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llSqrt
+INPUT:
+	foo() { llOwnerSay((string)llSqrt(4.0)); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("2.000000");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llSin
+INPUT:
+	foo() { llOwnerSay((string)llSin(0.0)); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("0.000000");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llCos
+INPUT:
+	foo() { llOwnerSay((string)llCos(0.0)); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("1.000000");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llPow
+INPUT:
+	foo() { llOwnerSay((string)llPow(2.0, 10.0)); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("1024.000000");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llAtan2
+INPUT:
+	foo() { llOwnerSay((string)llAtan2(0.0, 1.0)); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("0.000000");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llModPow
+INPUT:
+	foo() { llOwnerSay((string)llModPow(2, 10, 1000)); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("24");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llToLower
+INPUT:
+	foo() { llOwnerSay(llToLower("Hello World")); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("hello world");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llToUpper
+INPUT:
+	foo() { llOwnerSay(llToUpper("Hello World")); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("HELLO WORLD");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llInsertString
+INPUT:
+	foo() { llOwnerSay(llInsertString("helo", 3, "l")); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("hello");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llDeleteSubString
+INPUT:
+	foo() { llOwnerSay(llDeleteSubString("hello world", 5, 10)); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("hello");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llChar
+INPUT:
+	foo() { llOwnerSay(llChar(65)); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("A");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llOrd
+INPUT:
+	foo() { llOwnerSay((string)llOrd("ABC", 1)); }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("66");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:
+	test-pass-const-int
+INPUT:	foo
+	$const b = 2;
+	integer a = 1;
+	foo() {
+		llOwnerSay(string(a));
+		llOwnerSay(string(b));
+	}
+OUTPUT:
+	foo() {
+	    llOwnerSay("1");
+	    llOwnerSay("2");
+	}
+
+
+
+NAME:
+	test-pass-const-list
+INPUT:	foo
+	$const a = ["foo", 1, <1,2,3>];
+	$const s = "abc";
+	foo() {
+		llOwnerSay(s[0]);
+		llOwnerSay(s[0:1]);
+		llOwnerSay(a[0]);
+		integer i = a[1];
+		llOwnerSay(string(i));
+		list aa = llList2List(a, 1, -1);
+		list bb = llList2List(aa, 1, 1);
+		llOwnerSay(string(aa));
+		llOwnerSay(string(bb));
+		llOwnerSay(string(llSubStringIndex(s, "")));
+		llOwnerSay(string(llSubStringIndex(s, "c")));
+		llOwnerSay(string(llSubStringIndex(s, "e")));
+	}
+OUTPUT:
+	foo() {
+	    llOwnerSay("a");
+	    llOwnerSay("ab");
+	    llOwnerSay("foo");
+	    llOwnerSay("1");
+	    llOwnerSay((string)([1, <1, 2, 3>]));
+	    llOwnerSay((string)([<1, 2, 3>]));
+	    llOwnerSay("0");
+	    llOwnerSay("2");
+	    llOwnerSay("-1");
+	}
+
+
+NAME:	llList2String constant list
+INPUT:
+	foo() {
+		llOwnerSay(llList2String(["hello", "world"], 0));
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("hello");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llList2Integer constant list
+INPUT:
+	foo() {
+		llOwnerSay((string)llList2Integer([10, 20, 30], 1));
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("20");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llGetSubString constant string
+INPUT:
+	foo() {
+		llOwnerSay(llGetSubString("hello", 1, 3));
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("ell");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llSubStringIndex constant strings
+INPUT:
+	foo() {
+		llOwnerSay((string)llSubStringIndex("hello world", "world"));
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("6");
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	llList2List constant list sliced
+INPUT:
+	foo() {
+		list l;
+		l = llList2List([10, 20, 30, 40], 1, 2);
+		llOwnerSay(llList2String(l, 0));
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		list l;
+		l = [20, 30];
+		llOwnerSay(llList2String(l, 0));
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}

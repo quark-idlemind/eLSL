@@ -1,0 +1,23 @@
+NAME:	order of decleration
+INPUT:
+	string foobar() {
+		return foo();
+	}
+	string foo() {
+		return bar;
+	}
+	string bar = "foo";
+
+	default {
+		state_entry() { foobar(); }
+	}
+OUTPUT:
+	string foobar() {
+		return foo();
+	}
+	string foo() {
+		return "foo";
+	}
+	default {
+		state_entry() { foobar(); }
+	}

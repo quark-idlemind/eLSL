@@ -1,0 +1,55 @@
+NAME:
+	test-err-divide1
+INPUT:
+	float foo(float x) {
+		x = x / 2;
+		x = x / 0;
+		return x;
+	}
+ERROR:
+	divide by 0
+
+
+NAME:
+	test-err-divide2
+INPUT:
+	integer foo(integer x) {
+		x = x / 2;
+		x = x / 0;
+		return x;
+	}
+ERROR:
+	divide by 0
+
+
+NAME:
+	test-pass-divide1
+INPUT:	foo(1)
+	float foo(float x) {
+		x = x / 2;
+		return x;
+	}
+OUTPUT:
+	float foo(float x) {
+		x = x * 0.5;
+		return x;
+	}
+
+
+NAME:
+	test-pass-divide2
+INPUT:	foo(1)
+	integer foo(integer x) {
+		x = x / 2;
+		x = x / 8;
+		x = x / 3;
+		return x;
+	}
+OUTPUT:
+	integer foo(integer x) {
+		x = x >> 1;
+		x = x >> 3;
+		x = x / 3;
+		return x;
+	}
+

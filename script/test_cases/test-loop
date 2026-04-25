@@ -1,0 +1,474 @@
+NAME:
+	test-pass-for-basic
+INPUT:
+	foo() {
+		integer i;
+		for (i = 0; i < 10; i++)
+			llOwnerSay("hi");
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		for (i = 0; i < 10; i++)
+			llOwnerSay("hi");
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-for-empty-becomes-while-true
+INPUT:
+	foo() {
+		for ()
+			llOwnerSay("hi");
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		while (1)
+			llOwnerSay("hi");
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-for-condition-only-becomes-while
+INPUT:
+	foo() {
+		integer i;
+		for (i < 10)
+			i++;
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		while (i < 10)
+			++i;
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-for-empty-init
+INPUT:
+	foo() {
+		integer i;
+		for (; i < 10; i++)
+			llOwnerSay("hi");
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		for (; i < 10; i++)
+			llOwnerSay("hi");
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-for-multiple-init-post
+INPUT:
+	foo() {
+		integer i;
+		integer j;
+		for (i = 0, j = 10; i < j; i++, j--)
+			llOwnerSay("hi");
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		integer j;
+		for (i = 0, j = 10; i < j; i++, j--)
+			llOwnerSay("hi");
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-for-compound-assignment-post
+INPUT:
+	foo() {
+		integer i;
+		for (i = 0; i < 10; i += 2)
+			llOwnerSay("hi");
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		for (i = 0; i < 10; i += 2)
+			llOwnerSay("hi");
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-for-nested
+INPUT:
+	foo() {
+		integer i;
+		integer j;
+		for (i = 0; i < 3; i++)
+			for (j = 0; j < 3; j++)
+				llOwnerSay("hi");
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		integer j;
+		for (i = 0; i < 3; i++)
+			for (j = 0; j < 3; j++)
+				llOwnerSay("hi");
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-while-basic
+INPUT:
+	foo() {
+		integer i;
+		while (i < 10)
+			i++;
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		while (i < 10)
+			++i;
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-while-block-body
+INPUT:
+	foo() {
+		integer i;
+		while (i < 10) {
+			llOwnerSay("hi");
+			i++;
+		}
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		while (i < 10) {
+			llOwnerSay("hi");
+			++i;
+		}
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-while-false-condition-eliminated
+INPUT:
+	foo() {
+		while (0)
+			llOwnerSay("never");
+		llOwnerSay("after");
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("after");
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-while-nested
+INPUT:
+	foo() {
+		integer i;
+		integer j;
+		while (i < 3) {
+			j = 0;
+			while (j < 3) {
+				llOwnerSay("hi");
+				j++;
+			}
+			i++;
+		}
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		integer j;
+		while (i < 3) {
+			j = 0;
+			while (j < 3) {
+				llOwnerSay("hi");
+				++j;
+			}
+			++i;
+		}
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-do-while-basic
+INPUT:
+	foo() {
+		integer i;
+		do {
+			llOwnerSay("hi");
+			i++;
+		} while (i < 10);
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		do {
+			llOwnerSay("hi");
+			++i;
+		} while(i < 10);
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-do-while-false-condition-runs-once
+INPUT:
+	foo() {
+		integer i;
+		do {
+			llOwnerSay("once");
+			i++;
+		} while (0);
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		do {
+			llOwnerSay("once");
+			++i;
+		} while(0);
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-do-while-single-statement-body
+INPUT:
+	foo() {
+		integer i;
+		do
+			i++;
+		while (i < 10);
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		do ++i;
+		while(i < 10);
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-do-while-nested
+INPUT:
+	foo() {
+		integer i;
+		integer j;
+		do {
+			j = 0;
+			do {
+				llOwnerSay("hi");
+				j++;
+			} while (j < 3);
+			i++;
+		} while (i < 3);
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		integer j;
+		do {
+			j = 0;
+			do {
+				llOwnerSay("hi");
+				++j;
+			} while(j < 3);
+			++i;
+		} while(i < 3);
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-break-in-for-with-break
+INPUT:
+	foo(string s) {
+		for () {
+			if (s == "") {
+				$break;
+				s += "z";
+			}
+			{
+				string y = s + "2";
+				s += "1";
+				$break;
+				llOwnerSay(y);
+				s += "2";
+			}
+			s += "x";
+			$break;
+			s += "y";
+		}
+		llOwnerSay("this");
+		state new;
+		llOwnerSay("that");
+	}
+	default { state_entry() { foo(""); } }
+OUTPUT:
+	foo(string s) {
+		while (1) {
+			if (s == "")
+				jump L_00001;
+			s += "1";
+			jump L_00001;
+		}
+
+		@L_00001;
+		llOwnerSay("this");
+		state new;
+	}
+	default { state_entry() { foo(""); } }
+
+NAME:
+	test-pass-break-in-while-loop
+INPUT:
+	foo() {
+		integer i;
+		while (i < 10) {
+			if (i == 5)
+				$break;
+			i++;
+		}
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		while (i < 10) {
+			if (i == 5)
+				jump L_00001;
+			++i;
+		}
+		@L_00001;
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-break-in-do-while-loop
+INPUT:
+	foo() {
+		integer i;
+		do {
+			if (i == 5)
+				$break;
+			i++;
+		} while (i < 10);
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		do {
+			if (i == 5)
+				jump L_00001;
+			++i;
+		} while(i < 10);
+		@L_00001;
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-break-in-standard-for-loop
+INPUT:
+	foo() {
+		integer i;
+		for (i = 0; i < 10; i++) {
+			if (i == 5)
+				$break;
+			llOwnerSay("hi");
+		}
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		for (i = 0; i < 10; i++) {
+			if (i == 5)
+				jump L_00001;
+			llOwnerSay("hi");
+		}
+		@L_00001;
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-pass-break-only-breaks-innermost-loop
+INPUT:
+	foo() {
+		integer i;
+		integer j;
+		while (i < 3) {
+			j = 0;
+			while (j < 3) {
+				if (j == 1)
+					$break;
+				j++;
+			}
+			i++;
+		}
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		integer j;
+		while (i < 3) {
+			j = 0;
+			while (j < 3) {
+				if (j == 1)
+					jump L_00001;
+				++j;
+			}
+			@L_00001;
+			++i;
+		}
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	test-err-break-outside-loop-in-state
+INPUT:
+	default { state_entry() { $break; } }
+ERROR:
+	$break not in for, do, while, or $switch
+
+NAME:
+	test-err-break-outside-loop-in-function
+INPUT:
+	foo() {
+		integer i;
+		if (i)
+			$break;
+	}
+	default { state_entry() { foo(); } }
+ERROR:
+	$break not in for, do, while, or $switch
+
+NAME:
+	test-err-break-outside-loop-in-block
+INPUT:
+	foo() {
+		{
+			$break;
+		}
+	}
+	default { state_entry() { foo(); } }
+ERROR:
+	$break not in for, do, while, or $switch

@@ -1,0 +1,440 @@
+NAME:
+	test0000
+INPUT:
+
+OUTPUT:
+
+NAME:
+	test-pass-misc-dead-func
+INPUT:
+	foo() { integer a; }
+	default { state_entry(){} }
+OUTPUT:
+	default {
+	    state_entry() {
+	    }
+	}
+NAME:
+	test-pass-misc-dead-string
+INPUT:
+	foo() { integer a; llOwnerSay(""); }
+	default { state_entry(){foo();} }
+OUTPUT:
+	foo() { llOwnerSay(""); }
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
+NAME:
+	test-pass-misc-comment-norm
+INPUT:
+	foo() { integer a; llOwnerSay(""); } // a comment
+	// a comment
+	default { state_entry(){foo();} } // another comment
+OUTPUT:
+	foo() { llOwnerSay(""); }
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
+NAME:
+	test-pass-misc-block-comment
+INPUT:
+	foo() { /*integer a;*/ llOwnerSay(""); }
+	default { state_entry(){foo();} }
+OUTPUT:
+	foo() {
+		llOwnerSay("");
+	}
+	
+	
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
+NAME:
+	test-pass-misc-nested-if
+INPUT:
+	bar() { llOwnerSay(""); }
+	foo() { integer a; llOwnerSay(""); }
+	default { state_entry(){foo();} }
+OUTPUT:
+	foo() {
+		llOwnerSay("");
+	}
+	
+	
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
+NAME:
+	test-pass-misc-nested-loop
+INPUT:
+	bar() { llOwnerSay(""); }
+	foo() { integer a; bar(); }
+	default { state_entry(){foo();} }
+OUTPUT:
+	bar() {
+		llOwnerSay("");
+	}
+	
+	
+	foo() {
+	    bar();
+	}
+	
+	
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
+NAME:
+	test-pass-misc-switch
+INPUT:
+	default {
+		state_entry(){
+			integer a;
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	    }
+	}
+NAME:
+	test-pass-misc-expr-stmt
+INPUT:
+	// not a special line
+OUTPUT:
+
+NAME:
+	test-pass-misc-dead-global
+INPUT:
+	integer a;
+	default { state_entry() { } }
+OUTPUT:
+	default {
+	    state_entry() {
+	    }
+	}
+NAME:
+	test-pass-misc-multi-escape
+INPUT:	foo
+	integer bar() { return 1; }
+	foo() {
+		integer a;
+		string s;
+		a = integer(s);
+		a = integer("1");
+		s = string(a++);
+		s = string(integer(s));
+		s = string(bar());
+	}
+OUTPUT:
+	integer bar() { return 1; }
+	foo() {
+	    integer a;
+	    string s;
+	    a = (integer)s;
+	    a = 1;
+	    s = (string)(a++);
+	    s = (string)((integer)s);
+	    s = (string)bar();
+	}
+NAME:
+	test0051
+INPUT:	foo
+	$const Debug = FALSE;
+	$inline sendMessage(integer ch, string msg) {
+		if (Debug) {
+			llOwnerSay(string(ch) + ": " + msg);
+		}
+		llSay(ch, msg);
+	}
+	foo() {
+		sendMessage(1, "hello");
+	}
+OUTPUT:
+	foo() {
+	    llSay(1, "hello");
+	}
+NAME:
+	test0057
+INPUT:	foo
+	integer foo() {
+		return ((((1))));
+	}
+OUTPUT:
+	integer foo() {
+	    return 1;
+	}
+NAME:
+	test0058
+INPUT:	foo
+	integer bar() { return 0; }
+	integer foo() {
+		return ((bar() + 1) + 2);
+	}
+OUTPUT:
+	integer bar() {
+	    return 0;
+	}
+	
+	
+	integer foo() {
+	    return ((bar() + 1) + 2);
+	}
+NAME:
+	test0059
+INPUT:
+	// Check the eliding of unused variables.
+	integer a;       // Used
+	integer b;       // Unused
+	integer c = 1;   // Unused and no side effect
+	integer foo() {
+		return 1;
+	}
+	default { state_entry() {
+		// We are going to dump out "integer d; d = 1;"
+		// But we really shouldn't.
+		integer d;               // Assigned to f
+		integer f = (d = foo());     // Usused but has side effect
+		integer g = a + 1;       // Unused and no side effect
+		integer h;               // Unused
+		integer i = foo();       // Unused but has a side effect
+		integer j;               // Used below
+		integer k = (j + foo()); // Usused but has side effect
+		llOwnerSay(string(a));
+		return;
+	}}
+OUTPUT:
+	integer a;
+	
+	integer foo() {
+	    return 1;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        foo();
+	        foo();
+	        foo();
+		llOwnerSay((string)a);
+	        return;
+	    }
+	}
+NAME:
+	test0060
+INPUT:
+	// Check the eliding of unused variables.
+	integer a;       // Used
+	integer b;       // Unused
+	integer c = 1;   // Unused and no side effect
+	integer foo(integer a) { return 1; }
+	default { state_entry() {
+		// We are going to dump out "integer d; d = 1;"
+		// But we really shouldn't.
+		integer d;                // Assigned to f
+		integer f = (d = foo(1)); // Usused but has side effect
+		integer g = a + 1;        // Unused and no side effect
+		integer h;                // Unused
+		integer i = foo(2);       // Unused but has a side effect
+		integer j;                // Used below
+		integer k = (j + foo(3)); // Used below 
+		a = foo(a+k);
+	}}
+OUTPUT:
+	integer a;
+
+	integer foo(integer a) {
+	    return 1;
+	}
+
+
+	default {
+	    state_entry() {
+	        foo(1);
+	        foo(2);
+	        integer k = (0 + foo(3));
+	        a = foo(a + k);
+	    }
+	}
+NAME:
+	test0061
+INPUT:	foo
+	integer foo() {
+		return a;
+	}
+	integer a;
+OUTPUT:
+	integer foo() {
+	    return a;
+	}
+	
+	
+	integer a;
+NAME:
+	test0062
+INPUT:	foo
+	foo() {
+		if (1) {
+			llOwnerSay("true");
+		}
+	}
+OUTPUT:
+	foo() {
+	    llOwnerSay("true");
+	}
+NAME:
+	test0063
+INPUT:	foo
+	$const DEBUG = 1;
+	$const DEBUG ?= 0;
+	
+	$inline Debug(string msg) {
+		if (DEBUG) {
+			llOwnerSay(msg);
+		}
+	}
+	
+	foo() {
+		Debug("hello world");
+	}
+OUTPUT:
+	foo() {
+	    llOwnerSay("hello world");
+	}
+NAME:
+	test0078
+INPUT:	foo
+	#define FOO llOwnerSay(\
+		"hello world" \
+	);
+	foo() {
+		FOO
+	}
+OUTPUT:
+	foo() {
+	    llOwnerSay("hello world");
+	}
+NAME:
+	test0079
+INPUT:	foo
+	#define FOO llOwnerSay(\
+		"hello world" \
+	);
+	foo() {
+		FOO FOO
+	}
+OUTPUT:
+	foo() {
+	    llOwnerSay("hello world");
+	    llOwnerSay("hello world");
+	}
+NAME:
+	test0087
+INPUT:	foo
+	foo() {
+		integer a;
+		$switch (((a))) {
+		$case 1:
+			llOwnerSay("1");
+		$case 2:
+			llOwnerSay("2");
+		$case 3 * a:
+			llOwnerSay("3");
+		$default:
+			llOwnerSay("4");
+		}
+	}
+OUTPUT:
+	foo() {
+		integer a;
+		if (a == 1)
+			llOwnerSay("1");
+		else if (a == 2)
+			llOwnerSay("2");
+		else if (a == (3 * a))
+			llOwnerSay("3");
+		else
+			llOwnerSay("4");
+	}
+NAME:
+	test0092
+INPUT:	foo
+	list L1 = [1,2,3];
+	list L2 = [4,5,6,];
+	s(list l) { llOwnerSay(""); }
+	foo() {
+		s(L1);
+		s(L2);
+	}
+OUTPUT:
+	s(list l) {
+		llOwnerSay("");
+	}
+	foo() {
+		s([1, 2, 3]);
+		s([4, 5, 6]);
+	}
+
+NAME:
+	test0093
+INPUT:	foo
+	list L1 = [
+		1,
+		2,
+		3,
+	];
+	s(list l) { llOwnerSay(""); }
+	foo() {
+		s(L1);
+	}
+OUTPUT:
+	s(list l) {
+		llOwnerSay("");
+	}
+	
+	
+	foo() {
+	    s([1, 2, 3]);
+	}
+NAME:
+	test0097
+INPUT:
+	foo() {
+		llOwnerSay(s);
+	}
+	string s;
+	default { state_entry() { foo(); }}
+OUTPUT:
+	foo() {
+	    llOwnerSay("");
+	}
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
+NAME:
+	test0098
+INPUT:
+	default{ state_entry() {
+		llOwnerSay("Hello");
+		return;
+		llOwnerSay("World");
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("Hello");
+	        return;
+	    }
+	}

@@ -1,0 +1,210 @@
+NAME:
+	test-err-continue1
+INPUT:
+	foo() {
+		$continue;
+	}
+	default { state_entry() { foo(); } }
+ERROR:
+	$continue not in for, do, or while
+
+
+NAME:
+	test-err-continue2
+INPUT:
+	foo() {
+		integer i;
+		if (i)
+			$continue;
+	}
+	default { state_entry() { foo(); } }
+ERROR:
+	$continue not in for, do, or while
+
+
+NAME:
+	test-err-continue3
+INPUT:
+	foo() {
+		{
+			$continue;
+		}
+	}
+	default { state_entry() { foo(); } }
+ERROR:
+	$continue not in for, do, or while
+
+
+NAME:	basic for continue
+INPUT:
+	default {
+		state_entry() {
+			integer i;
+			for (i = 0; i < 10; i++) {
+				if (i == 5) $continue;
+				llOwnerSay((string)i);
+			}
+		}
+	}
+OUTPUT:
+	default {
+		state_entry() {
+			integer i;
+			for (i = 0; i < 10; i++) {
+				if (i == 5)
+					jump L_00001;
+				llOwnerSay((string)i);
+				@ L_00001;
+			}
+		}
+	}
+
+NAME:	while continue
+INPUT:
+	foo() {
+		integer i;
+		while (i < 10) {
+			if (i == 5) $continue;
+			++i;
+		}
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		while (i < 10) {
+			if (i == 5)
+				jump L_00001;
+			++i;
+			@ L_00001;
+		}
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	do-while continue
+INPUT:
+	foo() {
+		integer i;
+		do {
+			if (i == 5) $continue;
+			++i;
+		} while(i < 10);
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		do {
+			if (i == 5)
+				jump L_00001;
+			++i;
+			@ L_00001;
+		} while(i < 10);
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	multiple continues same loop
+INPUT:
+	foo() {
+		integer i;
+		for (i = 0; i < 10; i++) {
+			if (i == 3) $continue;
+			if (i == 7) $continue;
+			llOwnerSay((string)i);
+		}
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		for (i = 0; i < 10; i++) {
+			if (i == 3)
+				jump L_00001;
+			if (i == 7)
+				jump L_00001;
+			llOwnerSay((string)i);
+			@ L_00001;
+		}
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	continue applies to innermost loop
+INPUT:
+	foo() {
+		integer i;
+		integer j;
+		while (i < 3) {
+			j = 0;
+			while (j < 3) {
+				if (j == 1) $continue;
+				++j;
+			}
+			++i;
+		}
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		integer j;
+		while (i < 3) {
+			j = 0;
+			while (j < 3) {
+				if (j == 1)
+					jump L_00001;
+				++j;
+				@ L_00001;
+			}
+			++i;
+		}
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	continue with single-statement while body
+INPUT:
+	foo(integer i) {
+		while (i < 10)
+			$continue;
+	}
+	default { state_entry() { foo(0); } }
+OUTPUT:
+	default {
+		state_entry() {
+		}
+	}
+
+NAME:	continue with single-statement for body
+INPUT:
+	foo() {
+		integer i;
+		for (i = 0; i < 10; i++)
+			$continue;
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		for (i = 0; i < 10; i++) {
+		}
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}

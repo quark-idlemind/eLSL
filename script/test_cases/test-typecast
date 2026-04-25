@@ -1,0 +1,126 @@
+NAME:
+	test-pass-typecast
+INPUT:	foo
+	s(string s) { llOwnerSay(""); }
+	i(integer i) { llOwnerSay(""); }
+	f(float f) { llOwnerSay(""); }
+	list a;
+	foo() {
+		s(string(llList2String(a, 1)));
+		s(string(1));
+		s(string(1.25));
+		s(string("foo"));
+		i(integer(float(__LINE__) + 1));
+		f(float(__LINE__));
+		i(integer("1"));
+		i(integer("1.999"));
+		i(integer("0x10"));
+		i(integer("0o10"));
+		i(integer("0b10"));
+		f(float("1.25"));
+	}
+
+OUTPUT:
+	s(string s) { llOwnerSay(""); }
+	i(integer i) { llOwnerSay(""); }
+	f(float f) { llOwnerSay(""); }
+	list a;
+	foo() {
+		s(llList2String(a, 1));
+		s("1");
+		s("1.250000");
+		s("foo");
+		i(11);
+		f(11);
+		i(1);
+		i(1);
+		i(16);
+		i(8);
+		i(2);
+		f(1.25);
+	}
+
+
+NAME:
+	redundant cast eliminated
+INPUT:	foo("")
+	foo(string s) {
+		llOwnerSay(string(s));
+	}
+OUTPUT:
+	foo(string s) {
+		llOwnerSay(s);
+	}
+
+NAME:
+	c-style and function-style casts produce same output
+INPUT:	foo(1)
+	foo(integer i) {
+		llOwnerSay((string)i);
+		llOwnerSay(string(i));
+	}
+OUTPUT:
+	foo(integer i) {
+		llOwnerSay((string)i);
+		llOwnerSay((string)i);
+	}
+
+NAME:
+	cast in complex expression
+INPUT:	foo(1)
+	foo(integer i) {
+		float f = float(i) * 2.5;
+		llOwnerSay((string)f);
+	}
+OUTPUT:
+	foo(integer i) {
+		float f = (float)i * 2.5;
+		llOwnerSay((string)f);
+	}
+
+NAME:
+	string and key auto-promote to each other
+INPUT:
+	foo() {
+		key k;
+		string s;
+		k = s;
+		s = k;
+		llOwnerSay(s);
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		key k;
+		string s;
+		k = s;
+		s = k;
+		llOwnerSay(s);
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	integer auto-promotes to float in assignment
+INPUT:
+	foo() {
+		float f;
+		f = 3;
+		llOwnerSay((string)f);
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("3.000000");
+	}
+	default { state_entry() { foo(); } }
+
+NAME:
+	nested cast
+INPUT:	foo(1)
+	foo(integer i) {
+		llOwnerSay(string(float(i)));
+	}
+OUTPUT:
+	foo(integer i) {
+		llOwnerSay((string)((float)i));
+	}

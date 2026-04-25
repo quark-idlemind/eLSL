@@ -1,0 +1,161 @@
+NAME:	init one default with entry
+INPUT:
+	// Testing Script.CheckInit
+	$init {
+		llOwnerSay("x");
+	}
+	default {
+		state_entry() {
+			llOwnerSay("y");
+		}
+	}
+OUTPUT:
+	default {
+		state_entry() {
+			llOwnerSay("x");
+			llOwnerSay("y");
+		}
+	}
+NAME:	init one default with no entry
+INPUT:
+	$init {
+		llOwnerSay("x");
+	}
+	default {
+		timer() { }
+	}
+OUTPUT:
+	default {
+		timer() { }
+		state_entry() {
+			llOwnerSay("x");
+		}
+	}
+NAME:	init multi default with entry
+INPUT:
+	$init {
+		llOwnerSay("x");
+	}
+	default {
+		state_entry() {
+			llOwnerSay("y");
+			state foo;
+		}
+	}
+	state foo {
+		state_entry() {
+			state default;
+		}
+	}
+OUTPUT:
+	integer __init_called;
+	default {
+		state_entry() {
+			if (!__init_called) {
+				__init_called = 1;
+				llOwnerSay("x");
+			}
+			llOwnerSay("y");
+			state foo;
+		}
+	}
+	state foo {
+		state_entry() {
+			state default;
+		}
+	}
+NAME:	init multi default with no entry
+INPUT:
+	$init {
+		llOwnerSay("x");
+	}
+	default {
+		timer() { state foo; }
+	}
+	state foo {
+		state_entry() {
+			state default;
+		}
+	}
+OUTPUT:
+	integer __init_called;
+	default {
+		timer() { state foo; }
+		state_entry() {
+			if (!__init_called) {
+				__init_called = 1;
+				llOwnerSay("x");
+			}
+		}
+	}
+	state foo {
+		state_entry() {
+			state default;
+		}
+	}
+
+NAME:	++
+INPUT:	foo
+	// Check Script.PlusPlus
+	// a++ -> ++a
+	integer a;
+	foo() {
+		a++;
+	}
+OUTPUT:
+	integer a;
+	foo() {
+		++a;
+	}
+
+NAME:	--
+INPUT:	foo
+	// Check a-- -> --a
+	integer a;
+	foo() {
+		a--;
+	}
+OUTPUT:
+	integer a;
+	foo() {
+		--a;
+	}
+
+NAME:	++ in expr
+INPUT:	foo
+	integer a;
+	integer foo() {
+		return a++;
+	}
+OUTPUT:
+	integer a;
+	integer foo() {
+		return a++;
+	}
+
+NAME:	-- in expr
+INPUT:	foo
+	integer a;
+	integer foo() {
+		return a--;
+	}
+OUTPUT:
+	integer a;
+	integer foo() {
+		return a--;
+	}
+
+NAME:	multiple ++
+INPUT:	foo(1)
+	integer foo(integer x) {
+		x++;
+		x = x++;
+		return (x++);
+	}
+
+OUTPUT:
+	integer foo(integer x) {
+		++x;
+		x = x++;
+		return (x++);
+	}

@@ -1,0 +1,318 @@
+NAME:	test-err-switch1
+INPUT:
+	foo() {
+		integer a;
+		$switch {
+		$case a == 1: llOwnerSay("1");
+		$default: ;
+		$default: ;
+		}
+	}
+ERROR:
+	two default cases
+
+
+NAME:	switch1
+INPUT:	foo()
+	foo() {
+		integer a;
+		$switch {
+		$case a == 1:
+			llOwnerSay("1");
+		$case a == 2:
+			llOwnerSay("2");
+		$case a == 3:
+			llOwnerSay("3");
+			llOwnerSay("3a");
+		$default:
+			llOwnerSay("4");
+		}
+	}
+OUTPUT:
+	foo() {
+		integer a;
+		if (a == 1)
+			llOwnerSay("1");
+		else if (a == 2)
+			llOwnerSay("2");
+		else if (a == 3) {
+			llOwnerSay("3");
+			llOwnerSay("3a");
+		} else
+			llOwnerSay("4");
+	}
+
+
+NAME:	switch10
+INPUT:
+	#pragma $case
+
+	default{ listen(integer ch, string name, string msg, key id) {
+		$switch (msg) {
+		case "one":
+			llOwnerSay("one");
+		case "two":
+			llOwnerSay("two");
+		default:
+			if (msg == "three") {
+				llOwnerSay("three");
+			}
+		}
+	}}
+
+OUTPUT:
+	default { listen(integer ch, string name, string msg, key id) {
+		if (msg == "one")
+			llOwnerSay("one");
+		else if (msg == "two")
+			llOwnerSay("two");
+		else if (msg == "three")
+			llOwnerSay("three");
+	} }
+
+
+NAME:	switch2
+INPUT:	foo
+	foo() {
+		integer a;
+		integer b;
+		$switch (1){
+		$case a:
+			llOwnerSay("1");
+		$case b = a+1:
+			llOwnerSay("2");
+		$case a+2:
+			llOwnerSay("3");
+		$default:
+			llOwnerSay("4");
+		}
+		llOwnerSay(string(b));
+	}
+OUTPUT:
+	foo() {
+		integer a;
+		integer b;
+		if (1 == a)
+			llOwnerSay("1");
+		else if (1 == (b = a + 1))
+			llOwnerSay("2");
+		else if (1 == (a + 2))
+			llOwnerSay("3");
+		else
+			llOwnerSay("4");
+		llOwnerSay((string)b);
+	}
+
+
+NAME:	switch3
+INPUT:	foo
+	foo() {
+		integer a;
+		$switch (a) {
+		$case 1:
+			llOwnerSay("1");
+		$case 2:
+			llOwnerSay("2");
+		$case 3:
+			llOwnerSay("3");
+		$default:
+			llOwnerSay("4");
+		}
+	}
+OUTPUT:
+	foo() {
+		integer a;
+		if (a == 1)
+			llOwnerSay("1");
+		else if (a == 2)
+			llOwnerSay("2");
+		else if (a == 3)
+			llOwnerSay("3");
+		else
+			llOwnerSay("4");
+	}
+
+
+NAME:	switch4
+INPUT:
+	#pragma no-elide
+	$enum (
+		X = 1
+		Y
+		Z
+	)
+	vector v = <X, Y, Z>;
+OUTPUT:
+	vector v = <1, 2, 3>;
+
+
+NAME:	switch5
+INPUT:	foo
+	#pragma $switch $case
+	foo() {
+		integer a;
+		switch {
+		case a == 1, a == 2:
+			llOwnerSay("1");
+		case a == 3:
+			llOwnerSay("3");
+		default:
+			llOwnerSay("4");
+		}
+	}
+OUTPUT:
+	foo() {
+		integer a;
+		if ((a == 1) || (a == 2))
+			llOwnerSay("1");
+		else if (a == 3)
+			llOwnerSay("3");
+		else
+			llOwnerSay("4");
+	}
+
+
+NAME:	switch6
+INPUT:	foo
+	#pragma $switch $case
+	foo() {
+		integer a;
+		switch (a) {
+		case 1, 2, 3, 4:
+			llOwnerSay("1");
+		case 5:
+			llOwnerSay("3");
+		default:
+			llOwnerSay("4");
+		}
+	}
+OUTPUT:
+	foo() {
+		integer a;
+		if ((a == 1) || (a == 2) || (a == 3) || (a == 4))
+			llOwnerSay("1");
+		else if (a == 5)
+			llOwnerSay("3");
+		else
+			llOwnerSay("4");
+	}
+
+
+NAME:	switch7
+INPUT:
+	#pragma $switch $case
+	default { state_entry() {
+		integer a;
+		switch {
+		case a == 1, a == 2, 3:
+			llOwnerSay("1");
+		case 3:
+			llOwnerSay("3");
+		default:
+			llOwnerSay("4");
+		}
+	}}
+OUTPUT:
+	default {
+		state_entry() {
+			llOwnerSay("1");
+		}
+	}
+
+
+
+NAME:	switch8
+INPUT:
+	#pragma $switch $case
+	default { state_entry() {
+		integer a;
+		switch {
+		case a == 1, a == 2:
+			llOwnerSay("1");
+		case a == 3:
+			if (a) {
+				$break;
+			}
+			llOwnerSay("3");
+		default:
+			llOwnerSay("4");
+		}
+	}}
+OUTPUT:
+	 default {
+		state_entry() {
+			integer a;
+			{
+				if ((a == 1) || (a == 2))
+					llOwnerSay("1");
+				else if (a == 3) {
+					if (a)
+						jump L_00001;
+					llOwnerSay("3");
+				} else
+					llOwnerSay("4");
+				@ L_00001;
+			}
+		}
+	}
+
+
+NAME:	switch9
+INPUT:
+	#pragma $case
+
+	default{ listen(integer ch, string name, string msg, key id) {
+		$returnSwitch (msg) {
+		case "one":
+			llOwnerSay("one");
+		case "two":
+			llOwnerSay("two");
+		default:
+			if (msg == "three") {
+				llOwnerSay("three");
+			}
+		}
+	}}
+
+OUTPUT:
+	default { listen(integer ch, string name, string msg, key id) {
+		if (msg == "one") {
+			llOwnerSay("one");
+			return;
+		}
+		if (msg == "two") {
+			llOwnerSay("two");
+			return;
+		}
+		if (msg == "three")
+			llOwnerSay("three");
+		return;
+	} }
+
+NAME:	default in switch
+INPUT:
+        #pragma $switch $case
+
+        string s;
+        default { 
+                state_entry() {
+                        switch (s) {
+                        case "foo": llOwnerSay("foofoo");
+                        case "bar": llOwnerSay("barbar");
+                        default: llOwnerSay("default");
+                        }
+                }
+        }
+OUTPUT:
+        string s;
+        default {
+                state_entry() {
+                        if (s == "foo")
+                                llOwnerSay("foofoo");
+                        else if (s == "bar")
+                                llOwnerSay("barbar");
+                        else
+                                llOwnerSay("default");
+                }
+        }
+

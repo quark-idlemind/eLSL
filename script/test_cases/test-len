@@ -1,0 +1,175 @@
+NAME:
+	test-err-len1
+INPUT:
+	integer a = $len("a", "b");
+ERROR:
+	$len takes exactly 1 argument
+
+
+NAME:
+	test-err-len2
+INPUT:
+	integer a = $len(1);
+ERROR:
+	a not assigned constant value
+
+
+NAME:	string literal to constant
+INPUT:
+	bar(integer n) { llOwnerSay((string)n); }
+	foo() {
+		bar($len("hello"));
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	bar(integer n) {
+		llOwnerSay((string)n);
+	}
+	foo() {
+		bar(5);
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	string variable to llStringLength
+INPUT:
+	bar(integer n) { llOwnerSay((string)n); }
+	foo(string s) {
+		bar($len(s));
+	}
+	default { state_entry() { foo("x"); } }
+OUTPUT:
+	bar(integer n) {
+		llOwnerSay((string)n);
+	}
+	foo(string s) {
+		bar(llStringLength(s));
+	}
+	default {
+		state_entry() {
+			foo("x");
+		}
+	}
+
+NAME:	list literal to constant
+INPUT:
+	bar(integer n) { llOwnerSay((string)n); }
+	foo() {
+		bar($len([1, 2, 3]));
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	bar(integer n) {
+		llOwnerSay((string)n);
+	}
+	foo() {
+		bar(3);
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	list variable to llGetListLength
+INPUT:
+	foo(list lst) {
+		if ($len(lst))
+			llOwnerSay("non-empty");
+	}
+	default { state_entry() { foo([1, 2, 3]); } }
+OUTPUT:
+	foo(list lst) {
+		if (lst != [])
+			llOwnerSay("non-empty");
+	}
+	default {
+		state_entry() {
+			foo([1, 2, 3]);
+		}
+	}
+
+NAME:	empty string literal is zero
+INPUT:
+	bar(integer n) { llOwnerSay((string)n); }
+	foo() {
+		bar($len(""));
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	bar(integer n) {
+		llOwnerSay((string)n);
+	}
+	foo() {
+		bar(0);
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	empty list literal is zero
+INPUT:
+	bar(integer n) { llOwnerSay((string)n); }
+	foo() {
+		bar($len([]));
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	bar(integer n) {
+		llOwnerSay((string)n);
+	}
+	foo() {
+		bar(0);
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	map literal to constant
+INPUT:
+	#pragma enhanced no-map
+	bar(integer n) { llOwnerSay((string)n); }
+	foo() {
+		bar($len([["a":1, "b":2, "c":3]]));
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	bar(integer n) {
+		llOwnerSay((string)n);
+	}
+	foo() {
+		bar(3);
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}
+
+NAME:	map variable length
+INPUT:
+	#pragma enhanced no-map
+	bar(integer n) { llOwnerSay((string)n); }
+	foo(map m) {
+		bar($len(m));
+	}
+	default { state_entry() { foo([["a":1, "b":2]]); } }
+OUTPUT:
+	bar(integer n) {
+		llOwnerSay((string)n);
+	}
+	foo(list m) {
+		bar((m != []) >> 1);
+	}
+	default {
+		state_entry() {
+			foo(["a", 1, "b", 2]);
+		}
+	}

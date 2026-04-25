@@ -76,3 +76,114 @@ INPUT:
 OUTPUT:
 	default { newEvent(integer b) { llOwnerSay((string)b); } }
 NOPARSE:
+
+NAME:
+	test-pass-event-all-handlers
+INPUT:
+	default {
+		state_entry() {}
+		state_exit() {}
+		touch_start(integer a) {}
+		touch(integer a) {}
+		touch_end(integer c) {}
+		collision_start(integer d) {}
+		collision(integer e) {}
+		collision_end(integer f) {}
+		land_collision_start(vector g) {}
+		land_collision(vector h) {}
+		land_collision_end(vector i) {}
+		at_target(integer j, vector k, vector l) {}
+		not_at_target() {}
+		at_rot_target(integer m, rotation n, rotation o) {}
+		not_at_rot_target() {}
+		money(key p, integer q) {}
+		email(string r, string s, string t, string u, integer v) {}
+		run_time_permissions(integer w) {}
+		changed(integer x) {}
+		attach(key y) {}
+		dataserver(key z, string aa) {}
+		moving_start() {}
+		moving_end() {}
+		timer() {}
+		listen(integer bb, string cc, key dd, string ee) {}
+		sensor(integer ff) {}
+		no_sensor() {}
+		control(key gg, integer hh, integer ii) {}
+		on_rez(integer jj) {}
+		object_rez(key kk) {}
+		link_message(integer ll,  integer mm, string nn, key oo) {}
+		remote_data(integer pp,  key qq,  key rr,  string ss, integer tt, string uu) {}
+		http_response(key vv,  integer ww,  list xx, string yy) {}
+		http_request(key zz,  string aaa, string bbb) {}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	    }
+	    state_exit() {
+	    }
+	    touch_start(integer a) {
+	    }
+	    touch(integer a) {
+	    }
+	    touch_end(integer c) {
+	    }
+	    collision_start(integer d) {
+	    }
+	    collision(integer e) {
+	    }
+	    collision_end(integer f) {
+	    }
+	    land_collision_start(vector g) {
+	    }
+	    land_collision(vector h) {
+	    }
+	    land_collision_end(vector i) {
+	    }
+	    at_target(integer j, vector k, vector l) {
+	    }
+	    not_at_target() {
+	    }
+	    at_rot_target(integer m, rotation n, rotation o) {
+	    }
+	    not_at_rot_target() {
+	    }
+	    money(key p, integer q) {
+	    }
+	    email(string r, string s, string t, string u, integer v) {
+	    }
+	    run_time_permissions(integer w) {
+	    }
+	    changed(integer x) {
+	    }
+	    attach(key y) {
+	    }
+	    dataserver(key z, string aa) {
+	    }
+	    moving_start() {
+	    }
+	    moving_end() {
+	    }
+	    timer() {
+	    }
+	    listen(integer bb, string cc, key dd, string ee) {
+	    }
+	    sensor(integer ff) {
+	    }
+	    no_sensor() {
+	    }
+	    control(key gg, integer hh, integer ii) {
+	    }
+	    on_rez(integer jj) {
+	    }
+	    object_rez(key kk) {
+	    }
+	    link_message(integer ll, integer mm, string nn, key oo) {
+	    }
+	    remote_data(integer pp, key qq, key rr, string ss, integer tt, string uu) {
+	    }
+	    http_response(key vv, integer ww, list xx, string yy) {
+	    }
+	    http_request(key zz, string aaa, string bbb) {
+	    }
+	}

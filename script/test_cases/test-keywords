@@ -1,0 +1,90 @@
+NAME:	nosideeffect-builtin
+INPUT:
+	$noSideEffect(llAbs);
+	foo() {
+		llAbs(5);
+		llOwnerSay("Here");
+	}
+OUTPUT:
+	foo() { llOwnerSay("Here"); }
+
+NAME:	nosideeffect-user
+INPUT:
+	integer computePure(integer n) { return n * 2; }
+	$noSideEffect(computePure);
+	foo() {
+		computePure(3);
+		llOwnerSay("Here");
+	}
+	default {
+		state_entry() { foo(); }
+	}
+OUTPUT:
+	foo() { llOwnerSay("Here"); }
+	default { state_entry() { foo(); } }
+
+NAME:	nosideeffect-keeps-side-effect-args
+INPUT:
+	$noSideEffect(llAbs);
+	integer sideEffect(integer n) { llOwnerSay("side"); return n; }
+	foo() {
+		llAbs(sideEffect(1));
+		llOwnerSay("Here");
+	}
+OUTPUT:
+	integer sideEffect(integer n) { llOwnerSay("side"); return n; }
+	foo() {
+		llAbs(sideEffect(1));
+		llOwnerSay("Here");
+	}
+
+NAME:	reference-keeps-unreached
+INPUT:
+	foo() { llOwnerSay("foo"); }
+	$reference(foo);
+	default {
+		state_entry() {
+			llOwnerSay("Here");
+		}
+	}
+OUTPUT:
+	foo() { llOwnerSay("foo"); }
+	default { state_entry() { llOwnerSay("Here"); } }
+
+NAME:	reference-with-nosideeffect
+INPUT:
+	$noSideEffect(llAbs);
+	foo() { }
+	$reference(foo);
+	default {
+		state_entry() {
+			llAbs(5);
+			llOwnerSay("Here");
+		}
+	}
+OUTPUT:
+	foo() { }
+	default { state_entry() { llOwnerSay("Here"); } }
+
+NAME:	disable-keyword
+INPUT:	foo()
+	#pragma enhanced
+	#pragma -$switch
+	int foo() {
+		int switch = 4;
+		return switch;
+	}
+OUTPUT:
+	integer foo() {
+		return 4;
+	}
+
+NAME:	void
+INPUT:	foo
+	$void foo() {
+		llOwnerSay("Hello");
+	}
+OUTPUT:
+	foo() {
+		llOwnerSay("Hello");
+	}

@@ -1,0 +1,41 @@
+NAME:
+	test-pass-ifSwitch
+INPUT:	foo(1)
+	integer z;
+	foo(integer a) {
+		$ifSwitch (a) {
+		$case 1: llOwnerSay("one");
+		$case z + 1: llOwnerSay("two");
+		$case 3: llOwnerSay("three");
+		}
+	}
+OUTPUT:
+	integer z;
+	foo(integer a) {
+		if (a == 1) llOwnerSay("one");
+		if (a == (z + 1)) llOwnerSay("two");
+		if (a == 3) llOwnerSay("three");
+	}
+
+
+
+NAME:
+	test-pass-ifSwitch2
+INPUT:	foo(1)
+	integer z;
+	foo(integer a) {
+		$ifSwitch {
+		$case z == 1: llOwnerSay("one");
+		$case z == z + 1: llOwnerSay("two");
+		$case z == 3: llOwnerSay("three");
+		}
+	}
+OUTPUT:
+	integer z;
+	foo(integer a) {
+		if (z == 1) llOwnerSay("one");
+		if (z == z + 1) llOwnerSay("two");
+		if (z == 3) llOwnerSay("three");
+	}
+
+
