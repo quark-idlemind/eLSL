@@ -314,7 +314,7 @@ OUTPUT:
 			jump L_00001;
 		}
 
-		@L_00001;
+		@ L_00001;
 		llOwnerSay("this");
 		state new;
 	}
@@ -339,7 +339,7 @@ OUTPUT:
 				jump L_00001;
 			++i;
 		}
-		@L_00001;
+		@ L_00001;
 	}
 	default { state_entry() { foo(); } }
 
@@ -362,7 +362,7 @@ OUTPUT:
 				jump L_00001;
 			++i;
 		} while(i < 10);
-		@L_00001;
+		@ L_00001;
 	}
 	default { state_entry() { foo(); } }
 
@@ -385,7 +385,7 @@ OUTPUT:
 				jump L_00001;
 			llOwnerSay("hi");
 		}
-		@L_00001;
+		@ L_00001;
 	}
 	default { state_entry() { foo(); } }
 
@@ -416,7 +416,7 @@ OUTPUT:
 					jump L_00001;
 				++j;
 			}
-			@L_00001;
+			@ L_00001;
 			++i;
 		}
 	}

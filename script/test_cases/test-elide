@@ -129,9 +129,8 @@ OUTPUT:
 	foo() {
 		integer j;
 		integer i;
-		while (j) {
+		while (j)
 			i = 1;
-		}
 		llOwnerSay((string)i); 
 	}
 
@@ -152,9 +151,9 @@ OUTPUT:
 	foo() {
 		integer j;
 		integer i;
-		do {
+		do
 			i = 1;
-		} while(j);
+		while(j);
 		llOwnerSay((string)i); 
 	}
 
@@ -175,9 +174,9 @@ OUTPUT:
 	foo() {
 		integer j;
 		integer i;
-		do {
+		do
 			++j;
-		} while(i = 1);
+		while(i = 1);
 		llOwnerSay((string)i); 
 	}
 
@@ -390,7 +389,7 @@ INPUT:
 		}
 	}
 OUTPUT:
-	default { state_entry() { string s; { s = "bob"; } llOwnerSay(s); } }
+	default { state_entry() { string s; s = "bob"; llOwnerSay(s); } }
 
 NAME:	if
 INPUT:	foo()

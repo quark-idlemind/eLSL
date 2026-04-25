@@ -168,5 +168,6 @@ func (s *Script) Optimize() {
 	if !s.lexer.pragmas["no-map"] {
 		s.AddBuiltins()
 	}
+	s.Simplify()
 	reparent(s)
 }

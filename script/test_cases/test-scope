@@ -43,9 +43,7 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		{
-			llOwnerSay("2");
-		}
+		llOwnerSay("2");
 		llOwnerSay("1");
 	}
 	default { state_entry() { foo(); } }
