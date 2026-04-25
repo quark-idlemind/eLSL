@@ -1,11 +1,11 @@
-NAME:	test-err-builtin1
+NAME:	err-builtin1
 INPUT:
 	default{ llOwnerSay(integer a) {} }
 ERROR:
 	invalid event llOwnerSay
 
 
-NAME:	test-err-global1
+NAME:	err-global1
 INPUT:
 	integer a = foo();
 ERROR:
@@ -13,14 +13,14 @@ ERROR:
 	a not assigned constant value
 
 
-NAME:	test-err-include1
+NAME:	err-include1
 INPUT:
 	#include "erewhon.h"
 ERROR:
 	erewhon.h: include not found
 
 
-NAME:	test-err-directive1
+NAME:	err-directive1
 INPUT:
 	#bob
 ERROR:

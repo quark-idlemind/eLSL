@@ -1,4 +1,4 @@
-NAME:	test-pass-typecast
+NAME:	typecast
 INPUT:	foo
 	s(string s) { llOwnerSay(""); }
 	i(integer i) { llOwnerSay(""); }

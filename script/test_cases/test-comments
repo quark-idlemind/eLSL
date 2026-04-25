@@ -1,14 +1,14 @@
-NAME:	test-pass-comment-triple
+NAME:	comment-triple
 INPUT:
 	///@ not a special line
 OUTPUT:
 
-NAME:	test-pass-comment-special
+NAME:	comment-special
 INPUT:
 	//@ a special line
 OUTPUT:
 	//@ a special line
-NAME:	test-pass-comment-in-comment
+NAME:	comment-in-comment
 INPUT:
 	// //@ not a special line
 OUTPUT:

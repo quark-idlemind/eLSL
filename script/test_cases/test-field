@@ -1,4 +1,4 @@
-NAME:	test-err-field1
+NAME:	err-field1
 INPUT:
 	default { state_entry() {
 		vector v;
@@ -9,7 +9,7 @@ ERROR:
 	vector element must be x, y, or z
 
 
-NAME:	test-err-field2
+NAME:	err-field2
 INPUT:
 	default { state_entry() {
 		float a;
@@ -19,7 +19,7 @@ ERROR:
 	invalid type float in a.x
 
 
-NAME:	test-err-field3
+NAME:	err-field3
 INPUT:
 	default { state_entry() {
 		integer a;

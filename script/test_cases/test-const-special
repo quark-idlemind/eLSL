@@ -33,7 +33,7 @@ INPUT:
 ERROR:
 	:10:2 x: undefined
 
-NAME:	test-err-constq
+NAME:	err-constq
 INPUT:
 	$const qx = <1,2,3,4>;
 	$const qx = <2,2,3,4>;
@@ -51,7 +51,7 @@ ERROR:
 	const qs changed value from <1.0, 2.0, 3.0, 4.0> to <1.0, 2.0, 3.0, 5.0>
 
 
-NAME:	test-err-constv
+NAME:	err-constv
 INPUT:
 	$const vx = <1,2,3>;
 	$const vx = <2,2,3>;
@@ -113,7 +113,7 @@ INPUT:
 ERROR:
 	has float return
 
-NAME:	test-err-formatted-string
+NAME:	err-formatted-string
 INPUT:
 	#pragma enhanced
 
@@ -130,7 +130,7 @@ ERROR:
 
 
 
-NAME:	test-err-list1
+NAME:	err-list1
 INPUT:
 	list a = [1, [2, 3], 4];
 ERROR:

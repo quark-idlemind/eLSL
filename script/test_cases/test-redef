@@ -1,4 +1,4 @@
-NAME:	test-err-redef1
+NAME:	err-redef1
 INPUT:
 	integer a;
 	string a;
@@ -9,7 +9,7 @@ ERROR:
 	redecleration of integer a as string a
 
 
-NAME:	test-err-redef2
+NAME:	err-redef2
 INPUT:
 	integer a;
 	integer a;
@@ -20,7 +20,7 @@ ERROR:
 	redecleration of integer a
 
 
-NAME:	test-err-redef3
+NAME:	err-redef3
 INPUT:
 	default {
 		state_entry(){}

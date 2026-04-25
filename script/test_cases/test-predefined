@@ -1,0 +1,20 @@
+NAME:	line-test
+INPUT:
+	default { state_entry() {
+		llOwnerSay(string(__LINE__));
+		llOwnerSay(string(__LINE__-1));
+		llOwnerSay(string(__LINE__+1));
+		llOwnerSay(__PATH__ + ":"+ string(__LINE__));
+	}}
+OUTPUT:
+	default { state_entry() { llOwnerSay("2"); llOwnerSay("2"); llOwnerSay("5"); llOwnerSay("line-test:5"); } }
+
+NAME:	path-test
+INPUT:
+	#path "foo"
+	default { state_entry() {
+		llOwnerSay(__PATH__);
+		llOwnerSay("file: " + __PATH__);
+	}}
+OUTPUT:
+	default { state_entry() { llOwnerSay("foo"); llOwnerSay("file: foo"); } }

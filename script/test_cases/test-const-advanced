@@ -250,7 +250,7 @@ OUTPUT:
 		}
 	}
 
-NAME:	test-pass-const-int
+NAME:	const-int
 INPUT:	foo
 	$const b = 2;
 	integer a = 1;
@@ -266,7 +266,7 @@ OUTPUT:
 
 
 
-NAME:	test-pass-const-list
+NAME:	const-list
 INPUT:	foo
 	$const a = ["foo", 1, <1,2,3>];
 	$const s = "abc";

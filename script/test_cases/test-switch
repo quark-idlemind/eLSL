@@ -1,4 +1,4 @@
-NAME:	test-err-switch1
+NAME:	err-switch1
 INPUT:
 	foo() {
 		integer a;
@@ -291,28 +291,28 @@ OUTPUT:
 
 NAME:	default in switch
 INPUT:
-        #pragma $switch $case
+	#pragma $switch $case
 
-        string s;
-        default { 
-                state_entry() {
-                        switch (s) {
-                        case "foo": llOwnerSay("foofoo");
-                        case "bar": llOwnerSay("barbar");
-                        default: llOwnerSay("default");
-                        }
-                }
-        }
+	string s;
+	default { 
+		state_entry() {
+			switch (s) {
+			case "foo": llOwnerSay("foofoo");
+			case "bar": llOwnerSay("barbar");
+			default: llOwnerSay("default");
+			}
+		}
+	}
 OUTPUT:
-        string s;
-        default {
-                state_entry() {
-                        if (s == "foo")
-                                llOwnerSay("foofoo");
-                        else if (s == "bar")
-                                llOwnerSay("barbar");
-                        else
-                                llOwnerSay("default");
-                }
-        }
+	string s;
+	default {
+		state_entry() {
+			if (s == "foo")
+				llOwnerSay("foofoo");
+			else if (s == "bar")
+				llOwnerSay("barbar");
+			else
+				llOwnerSay("default");
+		}
+	}
 

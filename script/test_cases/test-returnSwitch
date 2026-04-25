@@ -1,4 +1,4 @@
-NAME:	test-pass-returnSwitch
+NAME:	returnSwitch
 INPUT:	foo(1)
 	integer z;
 	foo(integer a) {
@@ -19,7 +19,7 @@ OUTPUT:
 	}
 
 
-NAME:	test-pass-returnSwitch2
+NAME:	returnSwitch2
 INPUT:	foo(1)
 	integer z;
 	foo(integer a) {

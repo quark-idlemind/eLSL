@@ -1,4 +1,4 @@
-NAME:	test-pass-inline-simple
+NAME:	simple
 INPUT:	bob("")
 	$inline foo(string s) {
 		llOwnerSay(s);
@@ -10,7 +10,7 @@ OUTPUT:
 	bob(string s) {
 	    llOwnerSay("a" + s);
 	}
-NAME:	test-pass-inline-conditional
+NAME:	conditional
 INPUT:	bob("")
 	$inline foo(string s, integer ok) {
 		if (ok) {
@@ -27,7 +27,7 @@ OUTPUT:
 		if (!a)
 			llOwnerSay("a" + s);
 	}
-NAME:	test-pass-inline-global
+NAME:	global
 INPUT:	foo
 	integer verbose;
 	$inline sendMessage(integer ch, string msg) {
@@ -47,7 +47,7 @@ OUTPUT:
 			llOwnerSay("1: hello");
 		llSay(1, "hello");
 	}
-NAME:	test-pass-inline-multi-global
+NAME:	multi-global
 INPUT:	foo
 	integer verbose;
 	integer debug;
@@ -72,7 +72,7 @@ OUTPUT:
 	        llSay(1, "hello");
 	    }
 	}
-NAME:	test-pass-inline-return
+NAME:	return
 INPUT:	bob("")
 	$inline foo(string s) {
 		llOwnerSay(s);
@@ -85,7 +85,7 @@ OUTPUT:
 	bob(string s) {
 	    llOwnerSay("a" + s);
 	}
-NAME:	test-pass-inline-optim
+NAME:	optim
 INPUT:	bob("")
 	$inline string foo(string t) {
 		return t + "es";
@@ -97,7 +97,7 @@ OUTPUT:
 	string bob(string s) {
 	    return s + (("a" + s) + "es");
 	}
-NAME:	test-pass-inline-unused
+NAME:	unused
 INPUT:	bob("")
 	$inline foo(string s, integer i) {
 		llGetSubString(s, i, i);
@@ -158,7 +158,7 @@ OUTPUT:
 	foo() {
 		llOwnerSay("aversion");
 	}
-NAME:	test-pass-inline-complex
+NAME:	complex
 INPUT:	foo
 	$inline string getVersion() {
 		return "version";

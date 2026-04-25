@@ -3,7 +3,7 @@ INPUT:
 
 OUTPUT:
 
-NAME:	test-pass-misc-dead-func
+NAME:	misc-dead-func
 INPUT:
 	foo() { integer a; }
 	default { state_entry(){} }
@@ -12,7 +12,7 @@ OUTPUT:
 	    state_entry() {
 	    }
 	}
-NAME:	test-pass-misc-dead-string
+NAME:	misc-dead-string
 INPUT:
 	foo() { integer a; llOwnerSay(""); }
 	default { state_entry(){foo();} }
@@ -23,7 +23,7 @@ OUTPUT:
 	        foo();
 	    }
 	}
-NAME:	test-pass-misc-comment-norm
+NAME:	misc-comment-norm
 INPUT:
 	foo() { integer a; llOwnerSay(""); } // a comment
 	// a comment
@@ -35,7 +35,7 @@ OUTPUT:
 	        foo();
 	    }
 	}
-NAME:	test-pass-misc-block-comment
+NAME:	misc-block-comment
 INPUT:
 	foo() { /*integer a;*/ llOwnerSay(""); }
 	default { state_entry(){foo();} }
@@ -50,7 +50,7 @@ OUTPUT:
 	        foo();
 	    }
 	}
-NAME:	test-pass-misc-nested-if
+NAME:	misc-nested-if
 INPUT:
 	bar() { llOwnerSay(""); }
 	foo() { integer a; llOwnerSay(""); }
@@ -66,7 +66,7 @@ OUTPUT:
 	        foo();
 	    }
 	}
-NAME:	test-pass-misc-nested-loop
+NAME:	misc-nested-loop
 INPUT:
 	bar() { llOwnerSay(""); }
 	foo() { integer a; bar(); }
@@ -87,7 +87,7 @@ OUTPUT:
 	        foo();
 	    }
 	}
-NAME:	test-pass-misc-switch
+NAME:	misc-switch
 INPUT:
 	default {
 		state_entry(){
@@ -99,12 +99,12 @@ OUTPUT:
 	    state_entry() {
 	    }
 	}
-NAME:	test-pass-misc-expr-stmt
+NAME:	misc-expr-stmt
 INPUT:
 	// not a special line
 OUTPUT:
 
-NAME:	test-pass-misc-dead-global
+NAME:	misc-dead-global
 INPUT:
 	integer a;
 	default { state_entry() { } }
@@ -113,7 +113,7 @@ OUTPUT:
 	    state_entry() {
 	    }
 	}
-NAME:	test-pass-misc-multi-escape
+NAME:	misc-multi-escape
 INPUT:	foo
 	integer bar() { return 1; }
 	foo() {

@@ -1,4 +1,4 @@
-NAME:	test-pass-for-basic
+NAME:	for-basic
 INPUT:
 	foo() {
 		integer i;
@@ -14,7 +14,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-for-empty-becomes-while-true
+NAME:	for-empty-becomes-while-true
 INPUT:
 	foo() {
 		for ()
@@ -28,7 +28,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-for-condition-only-becomes-while
+NAME:	for-condition-only-becomes-while
 INPUT:
 	foo() {
 		integer i;
@@ -44,7 +44,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-for-empty-init
+NAME:	for-empty-init
 INPUT:
 	foo() {
 		integer i;
@@ -60,7 +60,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-for-multiple-init-post
+NAME:	for-multiple-init-post
 INPUT:
 	foo() {
 		integer i;
@@ -78,7 +78,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-for-compound-assignment-post
+NAME:	for-compound-assignment-post
 INPUT:
 	foo() {
 		integer i;
@@ -94,7 +94,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-for-nested
+NAME:	for-nested
 INPUT:
 	foo() {
 		integer i;
@@ -114,7 +114,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-while-basic
+NAME:	while-basic
 INPUT:
 	foo() {
 		integer i;
@@ -130,7 +130,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-while-block-body
+NAME:	while-block-body
 INPUT:
 	foo() {
 		integer i;
@@ -150,7 +150,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-while-false-condition-eliminated
+NAME:	while-false-condition-eliminated
 INPUT:
 	foo() {
 		while (0)
@@ -164,7 +164,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-while-nested
+NAME:	while-nested
 INPUT:
 	foo() {
 		integer i;
@@ -194,7 +194,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-do-while-basic
+NAME:	do-while-basic
 INPUT:
 	foo() {
 		integer i;
@@ -214,7 +214,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-do-while-false-condition-runs-once
+NAME:	do-while-false-condition-runs-once
 INPUT:
 	foo() {
 		integer i;
@@ -234,7 +234,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-do-while-single-statement-body
+NAME:	do-while-single-statement-body
 INPUT:
 	foo() {
 		integer i;
@@ -251,7 +251,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-do-while-nested
+NAME:	do-while-nested
 INPUT:
 	foo() {
 		integer i;
@@ -281,7 +281,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-break-in-for-with-break
+NAME:	break-in-for-with-break
 INPUT:
 	foo(string s) {
 		for () {
@@ -320,7 +320,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(""); } }
 
-NAME:	test-pass-break-in-while-loop
+NAME:	break-in-while-loop
 INPUT:
 	foo() {
 		integer i;
@@ -343,7 +343,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-break-in-do-while-loop
+NAME:	break-in-do-while-loop
 INPUT:
 	foo() {
 		integer i;
@@ -366,7 +366,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-break-in-standard-for-loop
+NAME:	break-in-standard-for-loop
 INPUT:
 	foo() {
 		integer i;
@@ -389,7 +389,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-pass-break-only-breaks-innermost-loop
+NAME:	break-only-breaks-innermost-loop
 INPUT:
 	foo() {
 		integer i;
@@ -422,13 +422,13 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:	test-err-break-outside-loop-in-state
+NAME:	err-break-outside-loop-in-state
 INPUT:
 	default { state_entry() { $break; } }
 ERROR:
 	$break not in for, do, while, or $switch
 
-NAME:	test-err-break-outside-loop-in-function
+NAME:	err-break-outside-loop-in-function
 INPUT:
 	foo() {
 		integer i;
@@ -439,7 +439,7 @@ INPUT:
 ERROR:
 	$break not in for, do, while, or $switch
 
-NAME:	test-err-break-outside-loop-in-block
+NAME:	err-break-outside-loop-in-block
 INPUT:
 	foo() {
 		{

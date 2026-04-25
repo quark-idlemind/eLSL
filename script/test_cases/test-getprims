@@ -1,4 +1,4 @@
-NAME:	test-pass-getprims
+NAME:	getprims
 INPUT:
 	$getPrimNames(
 		"a" a,
@@ -56,7 +56,7 @@ OUTPUT:
 
 
 
-NAME:	test-pass-getprims1
+NAME:	getprims1
 INPUT:
 	$getPrimNames("a" a);
 

@@ -1,4 +1,4 @@
-NAME:	test-err-call1
+NAME:	err-call1
 INPUT:
 	default { state_entry() {
 		integer a;
@@ -8,7 +8,7 @@ ERROR:
 	call of non-function a
 
 
-NAME:	test-err-call2
+NAME:	err-call2
 INPUT:
 	bar() {
 		foo(1,2);
@@ -23,7 +23,7 @@ ERROR:
 	foo takes 1 parameters, passed 2
 
 
-NAME:	test-err-call3
+NAME:	err-call3
 INPUT:
 	foo(integer a) {
 	}
@@ -39,7 +39,7 @@ ERROR:
 	foobar: undefined
 
 
-NAME:	test-err-call4
+NAME:	err-call4
 INPUT:
 	foo(integer a) {
 		llFabs(1.);
@@ -51,7 +51,7 @@ ERROR:
 	foo parameter `integer a' passed string
 
 
-NAME:	test-err-call5
+NAME:	err-call5
 INPUT:
 	bar() {
 		foo();
@@ -64,7 +64,7 @@ ERROR:
 	foo takes 1 parameters, passed 0
 
 
-NAME:	test-err-call6
+NAME:	err-call6
 INPUT:
 	bar() {
 		foo("str");
@@ -77,7 +77,7 @@ ERROR:
 	foo parameter `integer a' passed string
 
 
-NAME:	test-err-call7
+NAME:	err-call7
 INPUT:
 	string foo;
 	foo() { }
@@ -88,7 +88,7 @@ ERROR:
 	redecleration of string foo as void foo()
 
 
-NAME:	test-err-call8
+NAME:	err-call8
 INPUT:
 	foo() { }
 	string foo;

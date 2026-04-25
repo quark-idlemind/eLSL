@@ -1,4 +1,4 @@
-NAME:	test-err-repeat1
+NAME:	err-repeat1
 INPUT:
 
 	#repeat 1
@@ -9,7 +9,7 @@ ERROR:
 	
 
 
-NAME:	test-err-repeat2
+NAME:	err-repeat2
 INPUT:
 
 	#repeat 0
@@ -18,7 +18,7 @@ ERROR:
 	#repeat: invalid count: 0
 
 
-NAME:	test-err-repeat3
+NAME:	err-repeat3
 INPUT:
 
 	#repeat -1
@@ -27,7 +27,7 @@ ERROR:
 	#repeat: invalid count: -1
 
 
-NAME:	test-err-repeat4
+NAME:	err-repeat4
 INPUT:
 
 	#repeat abc def
@@ -36,7 +36,7 @@ ERROR:
 	#repeat: invalid count: abc
 
 
-NAME:	test-err-repeat5
+NAME:	err-repeat5
 INPUT:
 
 	#repeat 1
@@ -48,7 +48,7 @@ ERROR:
 	
 
 
-NAME:	test-pass-repeat1
+NAME:	repeat1
 INPUT:	foo
 	foo() {
 	#repeat 2
@@ -63,7 +63,7 @@ OUTPUT:
 	}
 
 
-NAME:	test-pass-repeat2
+NAME:	repeat2
 INPUT:	foo
 	#repeat 1
 	foo() {

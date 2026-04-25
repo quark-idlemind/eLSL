@@ -1,4 +1,4 @@
-NAME:	test-pass-equal1
+NAME:	equal1
 INPUT:	foo(1)
 	foo(integer x) {
 		if (x != x) {
@@ -21,7 +21,7 @@ OUTPUT:
 	}
 
 
-NAME:	test-pass-equal2
+NAME:	equal2
 INPUT:	foo(1)
 	foo(integer x) {
 		if (x == x) {

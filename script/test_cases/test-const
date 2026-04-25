@@ -1,4 +1,4 @@
-NAME:	test-err-const
+NAME:	err-const
 INPUT:
 	$const x = 1;
 	$const x = 2;
@@ -14,7 +14,7 @@ ERROR:
 
 
 
-NAME:	test-err-const1
+NAME:	err-const1
 INPUT:
 	$const x = "one";
 	$const x = "two";
@@ -22,7 +22,7 @@ ERROR:
 	const x changed value from "one" to "two"
 
 
-NAME:	test-err-const2
+NAME:	err-const2
 INPUT:
 	integer x;
 	$const X ?= x;
@@ -30,7 +30,7 @@ ERROR:
 	consts must be constants
 
 
-NAME:	test-pass-const
+NAME:	const
 INPUT:	foo
 	$const x = 1;
 	$const x = 2 - 1;

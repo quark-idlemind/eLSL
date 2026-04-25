@@ -1,4 +1,4 @@
-NAME:	test-pass-data1
+NAME:	data1
 INPUT: foo()
 	integer foo() {
 		return $cap($data);
@@ -8,7 +8,7 @@ OUTPUT:
 	integer foo() {
 		return llLinksetDataAvailable();
 	}
-NAME:	test-pass-data10
+NAME:	data10
 INPUT: foo()
 	foo() {
 		$find($data, "pattern");
@@ -18,7 +18,7 @@ OUTPUT:
 	foo() {
 		llLinksetDataFindKeys("pattern", 0, 65536);
 	}
-NAME:	test-pass-data11
+NAME:	data11
 INPUT: foo()
 	foo() {
 		$find($data, "pattern", 1);
@@ -28,7 +28,7 @@ OUTPUT:
 	foo() {
 		llLinksetDataFindKeys("pattern", 1, 65536);
 	}
-NAME:	test-pass-data12
+NAME:	data12
 INPUT: foo()
 	foo() {
 		$find($data, "pattern", 1, 2);
@@ -38,7 +38,7 @@ OUTPUT:
 	foo() {
 		llLinksetDataFindKeys("pattern", 1, 2);
 	}
-NAME:	test-pass-data13
+NAME:	data13
 INPUT: foo()
 	foo() {
 		$keys($data);
@@ -48,7 +48,7 @@ OUTPUT:
 	foo() {
 		llLinksetDataListKeys(0, 65536);
 	}
-NAME:	test-pass-data14
+NAME:	data14
 INPUT: foo()
 	foo() {
 		$keys($data, 1);
@@ -58,7 +58,7 @@ OUTPUT:
 	foo() {
 		llLinksetDataListKeys(1, 65536);
 	}
-NAME:	test-pass-data15
+NAME:	data15
 INPUT: foo()
 	foo() {
 		$keys($data, 1, 2);
@@ -68,7 +68,7 @@ OUTPUT:
 	foo() {
 		llLinksetDataListKeys(1, 2);
 	}
-NAME:	test-pass-data16
+NAME:	data16
 INPUT: foo()
 	integer foo() {
 		return $len($data);
@@ -78,7 +78,7 @@ OUTPUT:
 	integer foo() {
 		return llLinksetDataCountKeys();
 	}
-NAME:	test-pass-data2
+NAME:	data2
 INPUT: foo()
 	foo() {
 		$data["key"] = "value";
@@ -88,7 +88,7 @@ OUTPUT:
 	foo() {
 		llLinksetDataWrite("key", "value");
 	}
-NAME:	test-pass-data3
+NAME:	data3
 INPUT: foo()
 	foo() {
 		$data["key", "pass"] = "value";
@@ -98,7 +98,7 @@ OUTPUT:
 	foo() {
 		llLinksetDataWriteProtected("key", "value", "pass");
 	}
-NAME:	test-pass-data4
+NAME:	data4
 INPUT: foo()
 	string foo() {
 		return $data["key"];
@@ -108,7 +108,7 @@ OUTPUT:
 	string foo() {
 		return llLinksetDataRead("key");
 	}
-NAME:	test-pass-data5
+NAME:	data5
 INPUT: foo()
 	string foo() {
 		return $data["key", "pass"];
@@ -118,7 +118,7 @@ OUTPUT:
 	string foo() {
 		return llLinksetDataReadProtected("key", "pass");
 	}
-NAME:	test-pass-data7
+NAME:	data7
 INPUT: foo()
 	foo() {
 		$delete($data, "key");
@@ -128,7 +128,7 @@ OUTPUT:
 	foo() {
 		llLinksetDataDelete("key");
 	}
-NAME:	test-pass-data8
+NAME:	data8
 INPUT: foo()
 	foo() {
 		$delete($data, "key", "pass");
@@ -138,7 +138,7 @@ OUTPUT:
 	foo() {
 		llLinksetDataDeleteProtected("key", "pass");
 	}
-NAME:	test-pass-data9
+NAME:	data9
 INPUT: foo()
 	foo() {
 		$delete($data);
@@ -148,7 +148,7 @@ OUTPUT:
 	foo() {
 		llLinksetDataReset();
 	}
-NAME:	test-pass-data10
+NAME:	data10
 INPUT: foo()
 	foo() {
 		llLinksetDataWrite("key1", "value");
@@ -160,7 +160,7 @@ OUTPUT:
 		llLinksetDataWrite("key1", "value");
 		llLinksetDataDelete("key2");
 	}
-NAME:	test-pass-data11
+NAME:	data11
 INPUT: foo()
 	foo() {
 		llLinksetDataWriteProtected("key1", "value", "pass");
