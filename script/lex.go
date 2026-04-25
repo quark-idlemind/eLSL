@@ -399,6 +399,11 @@ func (x *yyLex) optimize() bool {
 	if lex.pragmas["print-tree-pre"] {
 		lex.script.PrintTree("", 0)
 	}
+
+	if !lex.script.Translate() {
+		return false
+	}
+
 	if !lex.pragmas["no-optimize"] {
 		lex.script.Optimize()
 	}
@@ -1649,7 +1654,6 @@ func (x *yyLex) pragma(pragma string) {
 	case "show-elides":
 	case "show-refs":
 	case "show-source":
-	case "translate":
 
 	case "enhanced":
 		for _, pragma := range enhancedIdentifiers {

@@ -29,6 +29,42 @@ func (s *Script) TraceIn() func() {
 
 var maxloop1, maxloop2, tloop int
 
+func (s *Script) Translate() (okay bool) {
+	defer s.TraceIn()()
+	defer func() {
+		switch r := recover(); r {
+		case bail:
+			okay = false
+		case nil:
+		default:
+			panic(r)
+		}
+	}()
+
+	s.ExpandAlias()
+	s.ExpandPragmas()
+	s.ExpandForSimple()
+	s.ExpandConst() // Expand all constants
+	s.ExpandLen()
+	s.ExpandRange() // Expand all range statements
+
+	// These all should only need to be done once.
+	s.CollectInits()
+	reparent(s)
+	s.BasicChecks()
+	s.SetTypes() // Set up the types of all of our slices
+	s.ResolveMaps()
+	reparent(s)
+	s.ExpandSwitchAndSlice() // Expand all switch and slicestatements
+	s.CheckSources()         // Make sure relevant Source fields are filled
+	s.CheckSwitchesAndSlices()
+	s.FixBreaks()    // Create lables for breaks (which are the same as jumps)
+	s.FixContinues() // Create labels for continues
+	s.Inline()       // inline any needed function
+	reparent(s)
+	return true
+}
+
 func (s *Script) Optimize() {
 	defer s.TraceIn()()
 	defer func() {
@@ -51,31 +87,6 @@ func (s *Script) Optimize() {
 				}
 			}
 		}()
-	}
-
-	s.ExpandAlias()
-	s.ExpandPragmas()
-	s.ExpandForSimple()
-	s.ExpandConst() // Expand all constants
-	s.ExpandLen()
-	s.ExpandRange() // Expand all range statements
-
-	// These all should only need to be done once.
-	s.CollectInits()
-	reparent(s)
-	s.BasicChecks()
-	s.SetTypes() // Set up the types of all of our slices
-	s.ResolveMaps()
-	reparent(s)
-	s.ExpandSwitchAndSlice() // Expand all switch and slicestatements
-	s.CheckSources()         // Make sure relevant Source fields are filled
-	s.CheckSwitchesAndSlices()
-	s.FixBreaks()    // Create lables for breaks (which are the same as jumps)
-	s.FixContinues() // Create labels for continues
-	s.Inline()       // inline any needed function
-	if s.lexer.pragmas["translate"] {
-		reparent(s);
-		return
 	}
 
 	s.PlusPlus()
