@@ -1,5 +1,4 @@
-NAME:
-	test-pass-ifSwitch
+NAME:	test-pass-ifSwitch
 INPUT:	foo(1)
 	integer z;
 	foo(integer a) {
@@ -19,8 +18,7 @@ OUTPUT:
 
 
 
-NAME:
-	test-pass-ifSwitch2
+NAME:	test-pass-ifSwitch2
 INPUT:	foo(1)
 	integer z;
 	foo(integer a) {

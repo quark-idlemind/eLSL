@@ -1,5 +1,4 @@
-NAME:
-	test-pass-string
+NAME:	test-pass-string
 INPUT:	foo()
 	string foo() {
 		return `"bar	\
@@ -9,8 +8,7 @@ OUTPUT:
 	string foo() { return "\"bar\t\\\n"; }
 
 
-NAME:
-	test-pass-string+
+NAME:	test-pass-string+
 INPUT:	foo
 	foo() {
 		llOwnerSay("hello" + 1);
@@ -25,8 +23,7 @@ OUTPUT:
 	}
 
 
-NAME:
-	test-pass-substring
+NAME:	test-pass-substring
 INPUT:	foo("")
 	foo(string s) {
 		s[1:2] = "";

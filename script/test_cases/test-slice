@@ -1,37 +1,31 @@
-NAME:
-	test-err-slice1
+NAME:	test-err-slice1
 INPUT:
 	list foo;
 	list L = foo["str"];
 ERROR:
 	not a global constant
 	L not assigned constant value
-NAME:
-	test-err-slice10
+NAME:	test-err-slice10
 INPUT:
 	string s = "abc"[4];
 ERROR:
 	index out of range
-NAME:
-	test-err-slice11
+NAME:	test-err-slice11
 INPUT:
 	string s = "abc"[0:4];
 ERROR:
 	index out of range
-NAME:
-	test-err-slice12
+NAME:	test-err-slice12
 INPUT:
 	string s = "abc"[4:4];
 ERROR:
 	index out of range
-NAME:
-	test-err-slice13
+NAME:	test-err-slice13
 INPUT:
 	string s = "abc"[-4];
 ERROR:
 	index out of range
-NAME:
-	test-err-slice14
+NAME:	test-err-slice14
 INPUT:
 	foo() {
 		integer a;
@@ -39,8 +33,7 @@ INPUT:
 	}
 ERROR:
 	slices must be of type string or list
-NAME:
-	test-err-slice15
+NAME:	test-err-slice15
 INPUT:
 	foo() {
 		integer a;
@@ -48,8 +41,7 @@ INPUT:
 	}
 ERROR:
 	cannot slice integer
-NAME:
-	test-err-slice16
+NAME:	test-err-slice16
 INPUT:
 	#pragma $int
 
@@ -60,59 +52,50 @@ INPUT:
 	}}
 ERROR:
 	only a single index value allowed
-NAME:
-	test-err-slice2
+NAME:	test-err-slice2
 INPUT:
 	list L = foo["str":1];
 ERROR:
 	not a global constant
 	L not assigned constant value
-NAME:
-	test-err-slice3
+NAME:	test-err-slice3
 INPUT:
 	list L = foo[1:"bar"];
 ERROR:
 	not a global constant
 	L not assigned constant value
-NAME:
-	test-err-slice4
+NAME:	test-err-slice4
 INPUT:
 	string s = "foobar"["bar":1];
 ERROR:
 	indicies must be integers
-NAME:
-	test-err-slice5
+NAME:	test-err-slice5
 INPUT:
 	string s = "foobar"[1:"bar"];
 ERROR:
 	indicies must be integers
-NAME:
-	test-err-slice6
+NAME:	test-err-slice6
 INPUT:
 	string s = "foobar"["bar"];
 ERROR:
 	indicies must be integers
 	indicies must be integers
-NAME:
-	test-err-slice7
+NAME:	test-err-slice7
 INPUT:
 	foo() { list a; a["str"] = 1; }
 ERROR:
 	indicies must be integers
-NAME:
-	test-err-slice8
+NAME:	test-err-slice8
 INPUT:
 	foo() { list a; a["str":1] = 1; }
 ERROR:
 	indicies must be integers
-NAME:
-	test-err-slice9
+NAME:	test-err-slice9
 INPUT:
 	foo() { list a; a[1:"str"] = 1; }
 ERROR:
 	indicies must be integers
-NAME:
-	test-pass-slice1
+NAME:	test-pass-slice1
 INPUT:	foo(1)
 	list aList;
 	foo (integer x) {
@@ -126,8 +109,7 @@ OUTPUT:
 		string s = llList2String(aList, x);
 		llOwnerSay(s);
 	}
-NAME:
-	test-pass-slice10
+NAME:	test-pass-slice10
 INPUT:
 	#pragma $int
 
@@ -150,8 +132,7 @@ OUTPUT:
 			llOwnerSay(msg);
 		}
 	}
-NAME:
-	test-pass-slice11
+NAME:	test-pass-slice11
 INPUT:
 	#pragma $int
 
@@ -168,8 +149,7 @@ OUTPUT:
 			llOwnerSay(msg);
 		}
 	}
-NAME:
-	test-pass-slice12
+NAME:	test-pass-slice12
 INPUT:	foo("")
 	#pragma $int $ifSwitch
 
@@ -192,8 +172,7 @@ OUTPUT:
 		}
 	}
 
-NAME:
-	test-pass-slice13
+NAME:	test-pass-slice13
 INPUT:	foo("")
 	foo(string s) {
 		llOwnerSay(s[0:-1]);
@@ -211,8 +190,7 @@ OUTPUT:
 		llOwnerSay(llGetSubString(s, 0, 2));
 	}
 
-NAME:
-	test-pass-slice2
+NAME:	test-pass-slice2
 INPUT:	foo
 	$const s = "abc"[1];
 
@@ -224,8 +202,7 @@ OUTPUT:
 	foo() {
 		llOwnerSay("b");
 	}
-NAME:
-	test-pass-slice3
+NAME:	test-pass-slice3
 INPUT:	foo
 	$const s = "abc"[1+1];
 
@@ -237,8 +214,7 @@ OUTPUT:
 	foo() {
 		llOwnerSay("c");
 	}
-NAME:
-	test-pass-slice4
+NAME:	test-pass-slice4
 INPUT:	foo
 	$const x = 3;
 	$const s = "abcdef"[1+1:x+1];
@@ -251,8 +227,7 @@ OUTPUT:
 	foo() {
 		llOwnerSay("cde");
 	}
-NAME:
-	test-pass-slice5
+NAME:	test-pass-slice5
 INPUT:
 	default { state_entry() {
 		list a;
@@ -265,8 +240,7 @@ OUTPUT:
 		vector v = <llList2Float(a, 0), llList2Float(a, 1), llList2Float(a, 2)>;
 		llOwnerSay((string)v);
 	} }
-NAME:
-	test-pass-slice6
+NAME:	test-pass-slice6
 INPUT:
 	#pragma $int
 
@@ -289,8 +263,7 @@ OUTPUT:
 			llOwnerSay((string)ch + (string)id + name + msg);
 		}
 	}
-NAME:
-	test-pass-slice7
+NAME:	test-pass-slice7
 INPUT:
 	#pragma $int
 
@@ -307,8 +280,7 @@ OUTPUT:
 			llOwnerSay(msg);
 		}
 	}
-NAME:
-	test-pass-slice8
+NAME:	test-pass-slice8
 INPUT:
 	#pragma $int
 
@@ -325,8 +297,7 @@ OUTPUT:
 			llOwnerSay(msg);
 		}
 	}
-NAME:
-	test-pass-slice9
+NAME:	test-pass-slice9
 INPUT:
 	#pragma $int
 

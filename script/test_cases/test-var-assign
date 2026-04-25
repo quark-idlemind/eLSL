@@ -1,5 +1,4 @@
-NAME:
-	test-pass-var-assign
+NAME:	test-pass-var-assign
 INPUT:	foo(); bar()
 	string i;
 	integer foo() {
@@ -44,8 +43,7 @@ OUTPUT:
 	}
 
 
-NAME:
-	test-pass-var-assign2
+NAME:	test-pass-var-assign2
 INPUT:	foo
 	integer i;
 	integer foo() {

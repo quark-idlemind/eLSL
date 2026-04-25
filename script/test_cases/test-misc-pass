@@ -1,11 +1,9 @@
-NAME:
-	test0000
+NAME:	test0000
 INPUT:
 
 OUTPUT:
 
-NAME:
-	test-pass-misc-dead-func
+NAME:	test-pass-misc-dead-func
 INPUT:
 	foo() { integer a; }
 	default { state_entry(){} }
@@ -14,8 +12,7 @@ OUTPUT:
 	    state_entry() {
 	    }
 	}
-NAME:
-	test-pass-misc-dead-string
+NAME:	test-pass-misc-dead-string
 INPUT:
 	foo() { integer a; llOwnerSay(""); }
 	default { state_entry(){foo();} }
@@ -26,8 +23,7 @@ OUTPUT:
 	        foo();
 	    }
 	}
-NAME:
-	test-pass-misc-comment-norm
+NAME:	test-pass-misc-comment-norm
 INPUT:
 	foo() { integer a; llOwnerSay(""); } // a comment
 	// a comment
@@ -39,8 +35,7 @@ OUTPUT:
 	        foo();
 	    }
 	}
-NAME:
-	test-pass-misc-block-comment
+NAME:	test-pass-misc-block-comment
 INPUT:
 	foo() { /*integer a;*/ llOwnerSay(""); }
 	default { state_entry(){foo();} }
@@ -55,8 +50,7 @@ OUTPUT:
 	        foo();
 	    }
 	}
-NAME:
-	test-pass-misc-nested-if
+NAME:	test-pass-misc-nested-if
 INPUT:
 	bar() { llOwnerSay(""); }
 	foo() { integer a; llOwnerSay(""); }
@@ -72,8 +66,7 @@ OUTPUT:
 	        foo();
 	    }
 	}
-NAME:
-	test-pass-misc-nested-loop
+NAME:	test-pass-misc-nested-loop
 INPUT:
 	bar() { llOwnerSay(""); }
 	foo() { integer a; bar(); }
@@ -94,8 +87,7 @@ OUTPUT:
 	        foo();
 	    }
 	}
-NAME:
-	test-pass-misc-switch
+NAME:	test-pass-misc-switch
 INPUT:
 	default {
 		state_entry(){
@@ -107,14 +99,12 @@ OUTPUT:
 	    state_entry() {
 	    }
 	}
-NAME:
-	test-pass-misc-expr-stmt
+NAME:	test-pass-misc-expr-stmt
 INPUT:
 	// not a special line
 OUTPUT:
 
-NAME:
-	test-pass-misc-dead-global
+NAME:	test-pass-misc-dead-global
 INPUT:
 	integer a;
 	default { state_entry() { } }
@@ -123,8 +113,7 @@ OUTPUT:
 	    state_entry() {
 	    }
 	}
-NAME:
-	test-pass-misc-multi-escape
+NAME:	test-pass-misc-multi-escape
 INPUT:	foo
 	integer bar() { return 1; }
 	foo() {
@@ -147,8 +136,7 @@ OUTPUT:
 	    s = (string)((integer)s);
 	    s = (string)bar();
 	}
-NAME:
-	test0051
+NAME:	test0051
 INPUT:	foo
 	$const Debug = FALSE;
 	$inline sendMessage(integer ch, string msg) {
@@ -164,8 +152,7 @@ OUTPUT:
 	foo() {
 	    llSay(1, "hello");
 	}
-NAME:
-	test0057
+NAME:	test0057
 INPUT:	foo
 	integer foo() {
 		return ((((1))));
@@ -174,8 +161,7 @@ OUTPUT:
 	integer foo() {
 	    return 1;
 	}
-NAME:
-	test0058
+NAME:	test0058
 INPUT:	foo
 	integer bar() { return 0; }
 	integer foo() {
@@ -190,8 +176,7 @@ OUTPUT:
 	integer foo() {
 	    return ((bar() + 1) + 2);
 	}
-NAME:
-	test0059
+NAME:	test0059
 INPUT:
 	// Check the eliding of unused variables.
 	integer a;       // Used
@@ -230,8 +215,7 @@ OUTPUT:
 	        return;
 	    }
 	}
-NAME:
-	test0060
+NAME:	test0060
 INPUT:
 	// Check the eliding of unused variables.
 	integer a;       // Used
@@ -266,8 +250,7 @@ OUTPUT:
 	        a = foo(a + k);
 	    }
 	}
-NAME:
-	test0061
+NAME:	test0061
 INPUT:	foo
 	integer foo() {
 		return a;
@@ -280,8 +263,7 @@ OUTPUT:
 	
 	
 	integer a;
-NAME:
-	test0062
+NAME:	test0062
 INPUT:	foo
 	foo() {
 		if (1) {
@@ -292,8 +274,7 @@ OUTPUT:
 	foo() {
 	    llOwnerSay("true");
 	}
-NAME:
-	test0063
+NAME:	test0063
 INPUT:	foo
 	$const DEBUG = 1;
 	$const DEBUG ?= 0;
@@ -311,8 +292,7 @@ OUTPUT:
 	foo() {
 	    llOwnerSay("hello world");
 	}
-NAME:
-	test0078
+NAME:	test0078
 INPUT:	foo
 	#define FOO llOwnerSay(\
 		"hello world" \
@@ -324,8 +304,7 @@ OUTPUT:
 	foo() {
 	    llOwnerSay("hello world");
 	}
-NAME:
-	test0079
+NAME:	test0079
 INPUT:	foo
 	#define FOO llOwnerSay(\
 		"hello world" \
@@ -338,8 +317,7 @@ OUTPUT:
 	    llOwnerSay("hello world");
 	    llOwnerSay("hello world");
 	}
-NAME:
-	test0087
+NAME:	test0087
 INPUT:	foo
 	foo() {
 		integer a;
@@ -366,8 +344,7 @@ OUTPUT:
 		else
 			llOwnerSay("4");
 	}
-NAME:
-	test0092
+NAME:	test0092
 INPUT:	foo
 	list L1 = [1,2,3];
 	list L2 = [4,5,6,];
@@ -385,8 +362,7 @@ OUTPUT:
 		s([4, 5, 6]);
 	}
 
-NAME:
-	test0093
+NAME:	test0093
 INPUT:	foo
 	list L1 = [
 		1,
@@ -406,8 +382,7 @@ OUTPUT:
 	foo() {
 	    s([1, 2, 3]);
 	}
-NAME:
-	test0097
+NAME:	test0097
 INPUT:
 	foo() {
 		llOwnerSay(s);
@@ -423,8 +398,7 @@ OUTPUT:
 	        foo();
 	    }
 	}
-NAME:
-	test0098
+NAME:	test0098
 INPUT:
 	default{ state_entry() {
 		llOwnerSay("Hello");

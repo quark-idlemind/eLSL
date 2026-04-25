@@ -1,13 +1,11 @@
-NAME:
-	test-err-return1
+NAME:	test-err-return1
 INPUT:
 	 default { state_entry() { $return; } }
 ERROR:
 	$return in event handler state_entry
 
 
-NAME:
-	test-err-return10
+NAME:	test-err-return10
 INPUT:
 	integer foo(integer a) {
 		while (a) {
@@ -20,8 +18,7 @@ ERROR:
 	foo: missing return statement
 
 
-NAME:
-	test-err-return11
+NAME:	test-err-return11
 INPUT:
 	integer foo(integer a) {
 		do {
@@ -34,8 +31,7 @@ ERROR:
 	foo: missing return statement
 
 
-NAME:
-	test-err-return12
+NAME:	test-err-return12
 INPUT:
 	integer foo(integer a) {
 		for (a = 0; a < 10; a++)  {
@@ -48,8 +44,7 @@ ERROR:
 	foo: missing return statement
 
 
-NAME:
-	test-err-return13
+NAME:	test-err-return13
 INPUT:
 	$inline foo(integer a){
 		llOwnerSay(string(a));
@@ -63,8 +58,7 @@ ERROR:
 	return not at end of inline function foo()
 
 
-NAME:
-	test-err-return14
+NAME:	test-err-return14
 INPUT:
 	$inline string foo(integer a){
 		string s;
@@ -78,32 +72,28 @@ ERROR:
 	inline function foo() must be a single return statement
 
 
-NAME:
-	test-err-return2
+NAME:	test-err-return2
 INPUT:
 	foo () { $return; }
 ERROR:
 	$return in non-inlined function
 
 
-NAME:
-	test-err-return3
+NAME:	test-err-return3
 INPUT:
 	integer foo() { return; }
 ERROR:
 	integer foo() has void return
 
 
-NAME:
-	test-err-return4
+NAME:	test-err-return4
 INPUT:
 	integer foo() { return "bob"; }
 ERROR:
 	integer foo() has string return
 
 
-NAME:
-	test-err-return5
+NAME:	test-err-return5
 INPUT:
 	integer foo(integer a) {
 		if (a == 1) {
@@ -120,8 +110,7 @@ ERROR:
 	integer foo() has void return
 
 
-NAME:
-	test-err-return6
+NAME:	test-err-return6
 INPUT:
 	integer foo(integer a) {
 	}
@@ -129,8 +118,7 @@ ERROR:
 	foo: missing return statement
 
 
-NAME:
-	test-err-return7
+NAME:	test-err-return7
 INPUT:
 	integer foo(integer a) {
 		if (a) {
@@ -141,8 +129,7 @@ ERROR:
 	foo: missing return statement
 
 
-NAME:
-	test-err-return8
+NAME:	test-err-return8
 INPUT:
 	integer foo(integer a) {
 		if (a) {
@@ -155,8 +142,7 @@ ERROR:
 	foo: missing return statement
 
 
-NAME:
-	test-err-return9
+NAME:	test-err-return9
 INPUT:
 	integer foo(integer a) {
 		if (a) {

@@ -1,13 +1,11 @@
-NAME:
-	test-err-len1
+NAME:	test-err-len1
 INPUT:
 	integer a = $len("a", "b");
 ERROR:
 	$len takes exactly 1 argument
 
 
-NAME:
-	test-err-len2
+NAME:	test-err-len2
 INPUT:
 	integer a = $len(1);
 ERROR:

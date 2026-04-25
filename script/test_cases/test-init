@@ -1,5 +1,4 @@
-NAME:
-	test-pass-init
+NAME:	test-pass-init
 INPUT:
 	$init { llOwnerSay("a"); }
 	default {
@@ -14,8 +13,7 @@ OUTPUT:
 			llOwnerSay("b");
 		}
 	}
-NAME:
-	test-pass-init-inline
+NAME:	test-pass-init-inline
 INPUT:
 	$inline integer strstr(string str, string pat) {
 	    return llSubStringIndex(str, pat);
@@ -34,8 +32,7 @@ OUTPUT:
 			llOwnerSay("1");
 		}
 	}
-NAME:
-	test-pass-init-inline2
+NAME:	test-pass-init-inline2
 INPUT:
 	#pragma $inline $int $init
 
@@ -58,8 +55,7 @@ OUTPUT:
 			llOwnerSay(prefix + ((string)x));
 		}
 	}
-NAME:
-	test-pass-init2
+NAME:	test-pass-init2
 INPUT:
 	$init { llOwnerSay("a"); }
 	default {
@@ -72,8 +68,7 @@ OUTPUT:
 			llOwnerSay("a");
 		}
 	}
-NAME:
-	test-pass-init3
+NAME:	test-pass-init3
 INPUT:
 	$init { llOwnerSay("a"); }
 	default {
@@ -90,8 +85,7 @@ OUTPUT:
 			}
 		}
 	}
-NAME:
-	test-pass-init4
+NAME:	test-pass-init4
 INPUT:
 	integer cnt;
 	#pragma elide-assignments
@@ -110,8 +104,7 @@ OUTPUT:
 			llOwnerSay("entry");
 		}
 	}
-NAME:
-	test-pass-init5
+NAME:	test-pass-init5
 INPUT:
 	integer cnt;
 	$init foo { cnt++; llOwnerSay("ifoo"); }
@@ -135,8 +128,7 @@ OUTPUT:
 		}
 	}
 
-NAME:
-	test-pass-init6
+NAME:	test-pass-init6
 INPUT:
 	integer cnt;
 	$init foo { cnt++; llOwnerSay("ifoo"); }
@@ -162,8 +154,7 @@ OUTPUT:
 		}
 	}
 
-NAME:
-	test-pass-init7
+NAME:	test-pass-init7
 INPUT:
 	integer cnt;
 	$init foo { integer a; cnt+=a; llOwnerSay("ifoo"); }
@@ -189,8 +180,7 @@ OUTPUT:
 		}
 	}
 
-NAME:
-	test-pass-init8
+NAME:	test-pass-init8
 INPUT:
 	integer cnt;
 	$init foo { integer a; cnt+=a; llOwnerSay("ifoo"); bar(); }
@@ -216,8 +206,7 @@ OUTPUT:
 		}
 	}
 
-NAME:
-	test-pass-init9
+NAME:	test-pass-init9
 INPUT:
 	#pragma enhanced
 	const secret = "abc";

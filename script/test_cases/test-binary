@@ -1,5 +1,4 @@
-NAME:
-	test-pass-binary
+NAME:	test-pass-binary
 INPUT:	foo
 	foo() {
 		llOwnerSay(string(0b101010));
@@ -14,8 +13,7 @@ OUTPUT:
 	}
 
 
-NAME:
-	test-pass-char
+NAME:	test-pass-char
 INPUT:	foo
 	foo() {
 		llOwnerSay($char(0x21));
@@ -36,8 +34,7 @@ OUTPUT:
 
 
 
-NAME:
-	test-pass-float
+NAME:	test-pass-float
 INPUT:	foo
 	f(float f) { llFabs(f); }
 	foo() {
@@ -67,8 +64,7 @@ OUTPUT:
 	}
 
 
-NAME:
-	test-pass-assign1
+NAME:	test-pass-assign1
 INPUT:	foo(1)
 	foo(integer x) {
 		llOwnerSay(string(x = x));
@@ -81,8 +77,7 @@ OUTPUT:
 	}
 
 
-NAME:
-	test-pass-comma1
+NAME:	test-pass-comma1
 INPUT:
 	list a = [ 1, 2, ];
 	default {

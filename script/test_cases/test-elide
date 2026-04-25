@@ -1,5 +1,4 @@
-NAME:
-	test-pass-elide-assignment-1
+NAME:	test-pass-elide-assignment-1
 INPUT:	foo
 	#pragma elide-assignments
 	foo() {
@@ -12,8 +11,7 @@ OUTPUT:
 		llOwnerSay("2");
 	}
 
-NAME:
-	test-pass-elide-assignment-2
+NAME:	test-pass-elide-assignment-2
 INPUT:	foo
 	#pragma elide-assignments
 
@@ -28,8 +26,7 @@ OUTPUT:
 		llOwnerSay("3");
 	}
 
-NAME:
-	test-pass-elide-assignment-3
+NAME:	test-pass-elide-assignment-3
 INPUT:	foo
 	#pragma elide-assignments
 
@@ -45,8 +42,7 @@ OUTPUT:
 		llOwnerSay("4");
 	}
 
-NAME:
-	test-pass-elide-assignment-4
+NAME:	test-pass-elide-assignment-4
 INPUT:	foo
 	#pragma elide-assignments
 
@@ -69,8 +65,7 @@ OUTPUT:
 		llOwnerSay((string)i); 
 	}
 
-NAME:
-	test-pass-elide-assignment-5
+NAME:	test-pass-elide-assignment-5
 INPUT:	foo
 	#pragma elide-assignments
 
@@ -95,8 +90,7 @@ OUTPUT:
 		llOwnerSay((string)i); 
 	}
 
-NAME:
-	test-pass-elide-assignment-6
+NAME:	test-pass-elide-assignment-6
 INPUT:	foo
 	#pragma elide-assignments
 
@@ -118,8 +112,7 @@ OUTPUT:
 		llOwnerSay((string)i); 
 	}
 
-NAME:
-	test-pass-elide-assignment-7
+NAME:	test-pass-elide-assignment-7
 INPUT:	foo
 	#pragma elide-assignments
 
@@ -142,8 +135,7 @@ OUTPUT:
 		llOwnerSay((string)i); 
 	}
 
-NAME:
-	test-pass-elide-assignment-8
+NAME:	test-pass-elide-assignment-8
 INPUT:	foo
 	#pragma elide-assignments
 
@@ -166,8 +158,7 @@ OUTPUT:
 		llOwnerSay((string)i); 
 	}
 
-NAME:
-	test-pass-elide-assignment-9
+NAME:	test-pass-elide-assignment-9
 INPUT:	foo
 	#pragma elide-assignments
 
@@ -190,8 +181,7 @@ OUTPUT:
 		llOwnerSay((string)i); 
 	}
 
-NAME:
-	test-pass-elide-assignment-10
+NAME:	test-pass-elide-assignment-10
 INPUT:	foo
 	#pragma elide-assignments
 
@@ -210,8 +200,7 @@ OUTPUT:
 		llOwnerSay("2");
 	}
 
-NAME:
-	test-pass-elide-assignment-11
+NAME:	test-pass-elide-assignment-11
 INPUT:	foo
 	#pragma elide-assignments
 
@@ -232,8 +221,7 @@ OUTPUT:
 		llOwnerSay((string)i);
 	}
 
-NAME:
-	test-pass-elide-assignment-12
+NAME:	test-pass-elide-assignment-12
 INPUT:	foo
 	#pragma elide-assignments
 
@@ -252,8 +240,7 @@ OUTPUT:
 		llOwnerSay((string)i); 
 	}
 
-NAME:
-	test-pass-elide-assignment-13
+NAME:	test-pass-elide-assignment-13
 INPUT:	foo
 	#pragma elide-assignments
 
@@ -272,8 +259,7 @@ OUTPUT:
 		llOwnerSay((string)i); 
 	}
 
-NAME:
-	test-pass-elide-assignment-14
+NAME:	test-pass-elide-assignment-14
 INPUT:	foo
 	#pragma elide-assignments
 
@@ -293,8 +279,7 @@ OUTPUT:
 		llOwnerSay((string)i); 
 	}
 
-NAME:
-	test-pass-elide-assignment-15
+NAME:	test-pass-elide-assignment-15
 INPUT:	foo
 	#pragma elide-assignments
 
@@ -315,8 +300,7 @@ OUTPUT:
 		llOwnerSay((string)i); 
 	}
 
-NAME:
-	test-pass-elide-assignment-16
+NAME:	test-pass-elide-assignment-16
 INPUT:	foo(1)
 	#pragma elide-assignments
 
@@ -330,8 +314,7 @@ OUTPUT:
 		i = 2;
 		llOwnerSay((string)i);
 	}
-NAME:
-	test-pass-elide-assignment-17
+NAME:	test-pass-elide-assignment-17
 INPUT:
 	#pragma elide-assignments $int
 
@@ -349,8 +332,7 @@ OUTPUT:
 			llOwnerSay((string)n);
 		}
 	}
-NAME:
-	test-pass-elide-assignment-18
+NAME:	test-pass-elide-assignment-18
 INPUT:
 	#pragma elide-assignments $int
 
@@ -371,8 +353,7 @@ OUTPUT:
 			llOwnerSay((string)n + name);
 		}
 	}
-NAME:
-	test-pass-elide-assignment-19
+NAME:	test-pass-elide-assignment-19
 INPUT:	foo(1, 2)
 	#pragma elide-assignments $int
 
@@ -388,8 +369,7 @@ OUTPUT:
 		i = 3;
 		llOwnerSay((string)(j + i));
 	}
-NAME:
-	test-pass-elide-function
+NAME:	test-pass-elide-function
 INPUT:
 	foo() { }
 	default {
@@ -399,8 +379,7 @@ INPUT:
 	}
 OUTPUT:
 	default { state_entry() { } }
-NAME:
-	test-pass-elide-function2
+NAME:	test-pass-elide-function2
 INPUT:
 	foo(string s) { }
 	default {
@@ -413,8 +392,7 @@ INPUT:
 OUTPUT:
 	default { state_entry() { string s; { s = "bob"; } llOwnerSay(s); } }
 
-NAME:
-	test-pass-elide-if
+NAME:	test-pass-elide-if
 INPUT:	foo()
 	foo() {
 		integer a;
@@ -426,8 +404,7 @@ INPUT:	foo()
 	}
 OUTPUT:
 	foo() { llOwnerSay(""); }
-NAME:
-	test-pass-elide-state
+NAME:	test-pass-elide-state
 INPUT:
 	default {
 		state_entry() { }
@@ -438,15 +415,13 @@ OUTPUT:
 		state_entry() { }
 	}
 
-NAME:
-	test-pass-elide-var-single
+NAME:	test-pass-elide-var-single
 INPUT:
 	#pragma no-elide
 	integer a;
 OUTPUT:
 	integer a;
-NAME:
-	test-pass-elide-var-multiple
+NAME:	test-pass-elide-var-multiple
 INPUT:
 	#pragma no-elide
 	integer a;
@@ -455,8 +430,7 @@ OUTPUT:
 	integer a;
 	
 	integer b;
-NAME:
-	test-pass-elide-var-inline
+NAME:	test-pass-elide-var-inline
 INPUT:
 	#pragma no-elide
 	integer a;integer b;
@@ -464,8 +438,7 @@ OUTPUT:
 	integer a;
 	
 	integer b;
-NAME:
-	test-pass-elide-list-multiline
+NAME:	test-pass-elide-list-multiline
 INPUT:
 	#pragma no-elide
 	list L = [
@@ -474,15 +447,13 @@ INPUT:
 	];
 OUTPUT:
 	list L = [1, 2];
-NAME:
-	test-pass-elide-list-inline
+NAME:	test-pass-elide-list-inline
 INPUT:
 	#pragma no-elide
 	list L = [1,2,];
 OUTPUT:
 	list L = [1, 2];
-NAME:
-	test-pass-elide-var-comma
+NAME:	test-pass-elide-var-comma
 INPUT:
 	#pragma no-elide
 	integer a, b;
@@ -490,8 +461,7 @@ OUTPUT:
 	integer a;
 	
 	integer b;
-NAME:
-	test-pass-elide-func-vars
+NAME:	test-pass-elide-func-vars
 INPUT:	foo
 	#pragma no-elide
 	foo() { integer a; integer b; }
@@ -500,8 +470,7 @@ OUTPUT:
 	    integer a;
 	    integer b;
 	}
-NAME:
-	test-pass-elide-func-comma
+NAME:	test-pass-elide-func-comma
 INPUT:	foo
 	#pragma no-elide
 	foo() { integer a, b; }
@@ -510,15 +479,13 @@ OUTPUT:
 	    integer a;
 	    integer b;
 	}
-NAME:
-	test-pass-elide-var-init
+NAME:	test-pass-elide-var-init
 INPUT:
 	#pragma no-elide
 	integer a = 1;
 OUTPUT:
 	integer a = 1;
-NAME:
-	test-pass-elide-fold-arith
+NAME:	test-pass-elide-fold-arith
 INPUT:
 	#pragma no-elide
 	integer a = 1;
@@ -527,8 +494,7 @@ OUTPUT:
 	integer a = 1;
 	
 	integer b = 2;
-NAME:
-	test-pass-elide-fold-string
+NAME:	test-pass-elide-fold-string
 INPUT:
 	#pragma no-elide
 	string a = "foo";
@@ -537,8 +503,7 @@ OUTPUT:
 	string a = "foo";
 	
 	string b = "foobar";
-NAME:
-	test-pass-elide-fold-vector
+NAME:	test-pass-elide-fold-vector
 INPUT:
 	#pragma no-elide
 	vector a = <1,2,3>;
@@ -550,8 +515,7 @@ OUTPUT:
 	vector b = <2, 4, 6>;
 	vector c = <1, 2, 3>;
 	vector d = <1, 2, 3>;
-NAME:
-	test-pass-elide-vector-intdiv
+NAME:	test-pass-elide-vector-intdiv
 INPUT:
 	#pragma no-elide
 	vector a = <1/2,2,3>;
@@ -559,8 +523,7 @@ INPUT:
 OUTPUT:
 	vector a = <0, 2, 3>;
 	vector b = <2, 4, 6>;
-NAME:
-	test-pass-elide-vector-floatdiv1
+NAME:	test-pass-elide-vector-floatdiv1
 INPUT:
 	#pragma no-elide
 	vector a = <1./2,2,3>;
@@ -568,8 +531,7 @@ INPUT:
 OUTPUT:
 	vector a = <0.5, 2, 3>;
 	vector b = <2, 4, 6>;
-NAME:
-	test-pass-elide-vector-floatmul
+NAME:	test-pass-elide-vector-floatmul
 INPUT:
 	#pragma no-elide
 	vector a = <1,2,3>;
@@ -577,8 +539,7 @@ INPUT:
 OUTPUT:
 	vector a = <1, 2, 3>;
 	vector b = <2, 4, 6>;
-NAME:
-	test-pass-elide-vector-revmul
+NAME:	test-pass-elide-vector-revmul
 INPUT:
 	#pragma no-elide
 	vector a = <1,2,3>;
@@ -586,8 +547,7 @@ INPUT:
 OUTPUT:
 	vector a = <1, 2, 3>;
 	vector b = <2, 4, 6>;
-NAME:
-	test-pass-elide-vector-chain
+NAME:	test-pass-elide-vector-chain
 INPUT:
 	#pragma no-elide
 	vector a = <1,2,3>;
@@ -595,8 +555,7 @@ INPUT:
 OUTPUT:
 	vector a = <1, 2, 3>;
 	vector b = <4, 8, 12>;
-NAME:
-	test-pass-elide-vector-mul-div
+NAME:	test-pass-elide-vector-mul-div
 INPUT:
 	#pragma no-elide
 	vector a = <1,2,3>;
@@ -604,8 +563,7 @@ INPUT:
 OUTPUT:
 	vector a = <1, 2, 3>;
 	vector b = <1, 2, 3>;
-NAME:
-	test-pass-elide-vector-div
+NAME:	test-pass-elide-vector-div
 INPUT:
 	#pragma no-elide
 	vector a = <1,2,3>;
@@ -613,8 +571,7 @@ INPUT:
 OUTPUT:
 	vector a = <1, 2, 3>;
 	vector b = <0.5, 1, 1.5>;
-NAME:
-	test-pass-elide-func-single
+NAME:	test-pass-elide-func-single
 INPUT:	foo
 	#pragma no-elide
 	foo() { integer a; }
@@ -622,16 +579,14 @@ OUTPUT:
 	foo() {
 	    integer a;
 	}
-NAME:
-	test0038
+NAME:	test0038
 INPUT:
 	#pragma no-elide
 	$const A = 1;
 	integer a = A + 2;
 OUTPUT:
 	integer a = 3;
-NAME:
-	test0039
+NAME:	test0039
 INPUT:
 	#pragma no-elide
 	integer a = OBJECT_PRIM_COUNT;
@@ -644,43 +599,37 @@ OUTPUT:
 	key b = "00000000-0000-0000-0000-000000000000";
 	vector v = <4294967295, 4294967295, 0>;
 	rotation r = <0, 0, 0, 1>;
-NAME:
-	test0040
+NAME:	test0040
 INPUT:
 	#pragma no-elide
 	string s = "JSON_ARRAY";
 OUTPUT:
 	string s = "JSON_ARRAY";
-NAME:
-	test0041
+NAME:	test0041
 INPUT:
 	#pragma no-elide
 	string s = JSON_ARRAY;
 OUTPUT:
 	string s = "﷒";
-NAME:
-	test0042
+NAME:	test0042
 INPUT:
 	#pragma no-elide
 	string s = "\nbob\t";
 OUTPUT:
 	string s = "\nbob\t";
-NAME:
-	test0043
+NAME:	test0043
 INPUT:
 	#pragma no-elide
 	string s = SEPARATOR;
 OUTPUT:
 	string s = "";
-NAME:
-	test0044
+NAME:	test0044
 INPUT:
 	#pragma no-elide
 	string s = "\\";
 OUTPUT:
 	string s = "\\";
-NAME:
-	test0045
+NAME:	test0045
 INPUT:	foo
 	#pragma no-elide
 	foo() {
@@ -694,8 +643,7 @@ OUTPUT:
 	    string s;
 	    a = (integer)s;
 	}
-NAME:
-	test0046
+NAME:	test0046
 INPUT:	foo
 	#pragma no-elide
 	foo() {
@@ -709,8 +657,7 @@ OUTPUT:
 	    string s;
 	    s = (string)(a + a);
 	}
-NAME:
-	test0070
+NAME:	test0070
 INPUT:	foo
 	#pragma no-elide
 	foo() {
@@ -726,8 +673,7 @@ OUTPUT:
 	    a = a ^ 1;
 	    a = a & 1;
 	}
-NAME:
-	test0071
+NAME:	test0071
 INPUT:	foo
 	#pragma no-elide
 	foo() {
@@ -745,8 +691,7 @@ OUTPUT:
 	    a *= 1;
 	    a /= 1;
 	}
-NAME:
-	test0072
+NAME:	test0072
 INPUT:	foo
 	#pragma no-elide
 	foo() {
@@ -762,8 +707,7 @@ OUTPUT:
 	    v *= r;
 	    v /= r;
 	}
-NAME:
-	test0073
+NAME:	test0073
 INPUT:	foo
 	#pragma no-elide
 	foo() {
@@ -775,16 +719,14 @@ OUTPUT:
 	    vector v = <0, 0, 0>;
 	    rotation r = <0, 0, 0, 1>;
 	}
-NAME:
-	test0076
+NAME:	test0076
 INPUT:
 	#pragma no-elide
 	#define FOO "bar"
 	string s = FOO;
 OUTPUT:
 	string s = "bar";
-NAME:
-	test0077
+NAME:	test0077
 INPUT:
 	#pragma no-elide
 	#define FOO "bar"
@@ -795,8 +737,7 @@ OUTPUT:
 	string s = "bar";
 	
 	string FOO;
-NAME:
-	test0080
+NAME:	test0080
 INPUT:
 	#pragma no-elide
 	#ifdef FOO
@@ -811,8 +752,7 @@ OUTPUT:
 	integer b;
 	
 	integer c;
-NAME:
-	test0081
+NAME:	test0081
 INPUT:
 	#pragma no-elide
 	#ifndef FOO
@@ -827,8 +767,7 @@ OUTPUT:
 	integer a;
 	
 	integer c;
-NAME:
-	test0082
+NAME:	test0082
 INPUT:
 	#pragma no-elide
 	#define FOO
@@ -840,8 +779,7 @@ OUTPUT:
 	integer a;
 	
 	integer b;
-NAME:
-	test0083
+NAME:	test0083
 INPUT:
 	#pragma no-elide
 	#define FOO
@@ -867,8 +805,7 @@ OUTPUT:
 	integer c;
 	
 	integer d;
-NAME:
-	test0089
+NAME:	test0089
 INPUT:
 	#pragma no-elide
 	$const (
@@ -879,8 +816,7 @@ INPUT:
 	vector v = <X, Y, Z>;
 OUTPUT:
 	vector v = <1, 2, 3>;
-NAME:
-	test0090
+NAME:	test0090
 INPUT:
 	#pragma no-elide
 	$const (
@@ -894,8 +830,7 @@ INPUT:
 	list L = [A, B, C] + D + E + [F];
 OUTPUT:
 	list L = [1, 2.0, "three", 4, <5, 6, 7>, <8, 9, 10, 11>];
-NAME:
-	test0091
+NAME:	test0091
 INPUT:
 	#pragma no-elide
 	$const (
@@ -907,8 +842,7 @@ INPUT:
 	vector v = <X, Y, Z>;
 OUTPUT:
 	vector v = <1.5, 2.5, 3.5>;
-NAME:
-	test0095
+NAME:	test0095
 INPUT:
 	#pragma no-elide
 	$enum (
@@ -919,8 +853,7 @@ INPUT:
 	list L = [a,b,c];
 OUTPUT:
 	list L = [1, 2, 3];
-NAME:
-	test0099
+NAME:	test0099
 INPUT:
 	#pragma no-elide
 	#ifdef FOO
@@ -930,8 +863,7 @@ INPUT:
 	#endif
 OUTPUT:
 	integer b;
-NAME:
-	test0100
+NAME:	test0100
 INPUT:
 	#pragma no-elide
 	#define FOO
@@ -942,8 +874,7 @@ INPUT:
 	#endif
 OUTPUT:
 	integer a;
-NAME:
-	test0101
+NAME:	test0101
 INPUT:
 	#pragma no-elide
 	#define FOO
@@ -956,8 +887,7 @@ INPUT:
 	#endif
 OUTPUT:
 	integer b;
-NAME:
-	test0102
+NAME:	test0102
 INPUT:
 	#pragma no-elide
 	#ifdef FOO
@@ -970,8 +900,7 @@ INPUT:
 	integer c;
 OUTPUT:
 	integer c;
-NAME:
-	test0103
+NAME:	test0103
 INPUT:
 	#pragma no-elide
 	#define FOO
@@ -985,8 +914,7 @@ INPUT:
 	integer c;
 OUTPUT:
 	integer c;
-NAME:
-	test0104
+NAME:	test0104
 INPUT:
 	#pragma no-elide
 	#define FOO

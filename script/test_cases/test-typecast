@@ -1,5 +1,4 @@
-NAME:
-	test-pass-typecast
+NAME:	test-pass-typecast
 INPUT:	foo
 	s(string s) { llOwnerSay(""); }
 	i(integer i) { llOwnerSay(""); }
@@ -41,8 +40,7 @@ OUTPUT:
 	}
 
 
-NAME:
-	redundant cast eliminated
+NAME:	redundant cast eliminated
 INPUT:	foo("")
 	foo(string s) {
 		llOwnerSay(string(s));
@@ -52,8 +50,7 @@ OUTPUT:
 		llOwnerSay(s);
 	}
 
-NAME:
-	c-style and function-style casts produce same output
+NAME:	c-style and function-style casts produce same output
 INPUT:	foo(1)
 	foo(integer i) {
 		llOwnerSay((string)i);
@@ -65,8 +62,7 @@ OUTPUT:
 		llOwnerSay((string)i);
 	}
 
-NAME:
-	cast in complex expression
+NAME:	cast in complex expression
 INPUT:	foo(1)
 	foo(integer i) {
 		float f = float(i) * 2.5;
@@ -78,8 +74,7 @@ OUTPUT:
 		llOwnerSay((string)f);
 	}
 
-NAME:
-	string and key auto-promote to each other
+NAME:	string and key auto-promote to each other
 INPUT:
 	foo() {
 		key k;
@@ -99,8 +94,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:
-	integer auto-promotes to float in assignment
+NAME:	integer auto-promotes to float in assignment
 INPUT:
 	foo() {
 		float f;
@@ -114,8 +108,7 @@ OUTPUT:
 	}
 	default { state_entry() { foo(); } }
 
-NAME:
-	nested cast
+NAME:	nested cast
 INPUT:	foo(1)
 	foo(integer i) {
 		llOwnerSay(string(float(i)));

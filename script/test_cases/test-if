@@ -1,5 +1,4 @@
-NAME:
-	test-pass-if-dead-code-elision
+NAME:	test-pass-if-dead-code-elision
 INPUT:	foo("")
 	foo(string s) {
 		if (s == "foo");
@@ -28,8 +27,7 @@ OUTPUT:
 			foo(s);
 	}
 
-NAME:
-	test-pass-if-nested-else-if
+NAME:	test-pass-if-nested-else-if
 INPUT:	foo("")
 	foo(string s) {
 		if (s == "1") {
@@ -66,8 +64,7 @@ OUTPUT:
 			llOwnerSay("6");
 	}
 
-NAME:
-	test-pass-if-missing-parens-single
+NAME:	test-pass-if-missing-parens-single
 INPUT:	foo("")
 	// This does not yet work.
 	foo(string s) {
@@ -81,8 +78,7 @@ OUTPUT:
 			llOwnerSay("foo");
 	}
 
-NAME:
-	test-pass-if-missing-parens-else
+NAME:	test-pass-if-missing-parens-else
 INPUT:	foo("")
 	// This does not yet work.
 	foo(string s) {
@@ -100,8 +96,7 @@ OUTPUT:
 			llOwnerSay("bar");
 	}
 
-NAME:
-	test-pass-if-missing-parens-else-no-braces
+NAME:	test-pass-if-missing-parens-else-no-braces
 INPUT:	foo("")
 	// This does not yet work.
 	foo(string s) {
@@ -118,8 +113,7 @@ OUTPUT:
 			llOwnerSay("bar");
 	}
 
-NAME:
-	test-pass-ifswitch-with-arg
+NAME:	test-pass-ifswitch-with-arg
 INPUT:	foo(1)
 	integer z;
 	foo(integer a) {
@@ -137,8 +131,7 @@ OUTPUT:
 		if (a == 3) llOwnerSay("three");
 	}
 
-NAME:
-	test-pass-ifswitch-no-arg
+NAME:	test-pass-ifswitch-no-arg
 INPUT:	foo(1)
 	integer z;
 	foo(integer a) {
@@ -156,8 +149,7 @@ OUTPUT:
 		if (z == 3) llOwnerSay("three");
 	}
 
-NAME:
-	test-err-if-missing-condition-parens
+NAME:	test-err-if-missing-condition-parens
 INPUT:
 	foo(integer a) {
 		if a llOwnerSay("two");

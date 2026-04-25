@@ -1,5 +1,4 @@
-NAME:
-	test-err-divide1
+NAME:	test-err-divide1
 INPUT:
 	float foo(float x) {
 		x = x / 2;
@@ -10,8 +9,7 @@ ERROR:
 	divide by 0
 
 
-NAME:
-	test-err-divide2
+NAME:	test-err-divide2
 INPUT:
 	integer foo(integer x) {
 		x = x / 2;
@@ -22,8 +20,7 @@ ERROR:
 	divide by 0
 
 
-NAME:
-	test-pass-divide1
+NAME:	test-pass-divide1
 INPUT:	foo(1)
 	float foo(float x) {
 		x = x / 2;
@@ -36,8 +33,7 @@ OUTPUT:
 	}
 
 
-NAME:
-	test-pass-divide2
+NAME:	test-pass-divide2
 INPUT:	foo(1)
 	integer foo(integer x) {
 		x = x / 2;

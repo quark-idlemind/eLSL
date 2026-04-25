@@ -1,5 +1,4 @@
-NAME:
-	test-pass-pi
+NAME:	test-pass-pi
 INPUT:
 	#pragma no-elide
 	float a = PI;
@@ -7,8 +6,7 @@ OUTPUT:
 	float a = 3.1415927;
 
 
-NAME:
-	test-pass-pi-by-two
+NAME:	test-pass-pi-by-two
 INPUT:
 	#pragma no-elide
 	float a = PI_BY_TWO;
@@ -16,8 +14,7 @@ OUTPUT:
 	float a = 1.5707964;
 
 
-NAME:
-	test-pass-two-pi
+NAME:	test-pass-two-pi
 INPUT:
 	#pragma no-elide
 	float a = TWO_PI;
@@ -25,8 +22,7 @@ OUTPUT:
 	float a = 6.2831855;
 
 
-NAME:
-	test-pass-deg-to-rad
+NAME:	test-pass-deg-to-rad
 INPUT:
 	#pragma no-elide
 	float a = DEG_TO_RAD;
@@ -34,8 +30,7 @@ OUTPUT:
 	float a = 0.017453292;
 
 
-NAME:
-	test-pass-rad-to-deg
+NAME:	test-pass-rad-to-deg
 INPUT:
 	#pragma no-elide
 	float a = RAD_TO_DEG;
@@ -43,8 +38,7 @@ OUTPUT:
 	float a = 57.2957802;
 
 
-NAME:
-	test-pass-octal
+NAME:	test-pass-octal
 INPUT:	foo
 	foo() {
 		llOwnerSay(string(0o123));
@@ -59,8 +53,7 @@ OUTPUT:
 	}
 
 
-NAME:
-	test-pass-hexidecimal
+NAME:	test-pass-hexidecimal
 INPUT:	foo()
 	foo() {
 		llOwnerSay(string(0x123));
@@ -75,8 +68,7 @@ OUTPUT:
 	}
 
 
-NAME:
-	test-pass-decimal
+NAME:	test-pass-decimal
 INPUT:	foo
 	foo() {
 		llOwnerSay(string(42));
@@ -91,8 +83,7 @@ OUTPUT:
 	}
 
 
-NAME:
-	test-pass-numbers
+NAME:	test-pass-numbers
 INPUT:
 	#pragma $int
 	int j;

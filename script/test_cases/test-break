@@ -1,13 +1,11 @@
-NAME:
-	test-err-break1
+NAME:	test-err-break1
 INPUT:
 	default { state_entry() { $break; } }
 ERROR:
 	$break not in for, do, while, or $switch
 
 
-NAME:
-	test-err-break2
+NAME:	test-err-break2
 INPUT:
 	foo() {
 		integer i;
@@ -19,8 +17,7 @@ ERROR:
 	$break not in for, do, while, or $switch
 
 
-NAME:
-	test-err-break3
+NAME:	test-err-break3
 INPUT:
 	foo() {
 		{
@@ -32,8 +29,7 @@ ERROR:
 	$break not in for, do, while, or $switch
 
 
-NAME:
-	test-pass-break
+NAME:	test-pass-break
 INPUT:
 	foo(string s) {
 		for () {

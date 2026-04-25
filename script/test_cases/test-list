@@ -1,5 +1,4 @@
-NAME:
-	test-err-list1
+NAME:	test-err-list1
 INPUT:
 	list a = [1, [2, 3], 4];
 ERROR:

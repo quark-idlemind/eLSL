@@ -1,5 +1,4 @@
-NAME:
-	test-err-enum1
+NAME:	test-err-enum1
 INPUT:
 	$enum (
 		X = "abc"
@@ -8,8 +7,7 @@ ERROR:
 	enums must be constant integers
 
 
-NAME:
-	test-err-enum2
+NAME:	test-err-enum2
 INPUT:
 	integer a;
 	$enum (

@@ -1,5 +1,4 @@
-NAME:
-	test-pass-inline-simple
+NAME:	test-pass-inline-simple
 INPUT:	bob("")
 	$inline foo(string s) {
 		llOwnerSay(s);
@@ -11,8 +10,7 @@ OUTPUT:
 	bob(string s) {
 	    llOwnerSay("a" + s);
 	}
-NAME:
-	test-pass-inline-conditional
+NAME:	test-pass-inline-conditional
 INPUT:	bob("")
 	$inline foo(string s, integer ok) {
 		if (ok) {
@@ -29,8 +27,7 @@ OUTPUT:
 		if (!a)
 			llOwnerSay("a" + s);
 	}
-NAME:
-	test-pass-inline-global
+NAME:	test-pass-inline-global
 INPUT:	foo
 	integer verbose;
 	$inline sendMessage(integer ch, string msg) {
@@ -50,8 +47,7 @@ OUTPUT:
 			llOwnerSay("1: hello");
 		llSay(1, "hello");
 	}
-NAME:
-	test-pass-inline-multi-global
+NAME:	test-pass-inline-multi-global
 INPUT:	foo
 	integer verbose;
 	integer debug;
@@ -76,8 +72,7 @@ OUTPUT:
 	        llSay(1, "hello");
 	    }
 	}
-NAME:
-	test-pass-inline-return
+NAME:	test-pass-inline-return
 INPUT:	bob("")
 	$inline foo(string s) {
 		llOwnerSay(s);
@@ -90,8 +85,7 @@ OUTPUT:
 	bob(string s) {
 	    llOwnerSay("a" + s);
 	}
-NAME:
-	test-pass-inline-optim
+NAME:	test-pass-inline-optim
 INPUT:	bob("")
 	$inline string foo(string t) {
 		return t + "es";
@@ -103,8 +97,7 @@ OUTPUT:
 	string bob(string s) {
 	    return s + (("a" + s) + "es");
 	}
-NAME:
-	test-pass-inline-unused
+NAME:	test-pass-inline-unused
 INPUT:	bob("")
 	$inline foo(string s, integer i) {
 		llGetSubString(s, i, i);
@@ -124,8 +117,7 @@ OUTPUT:
 	    llGetSubString("a" + s, x + x / 3, x + x / 3);
 	    llOwnerSay("a" + s);
 	}
-NAME:
-	test0064
+NAME:	test0064
 INPUT:	bar
 	$inline foo() { }
 	
@@ -137,8 +129,7 @@ OUTPUT:
 	bar() {
 	    llOwnerSay("Hello World");
 	}
-NAME:
-	test0065
+NAME:	test0065
 INPUT:	foo
 	string v = "version";
 	$inline string getVersion() {
@@ -153,8 +144,7 @@ OUTPUT:
 	    llOwnerSay("version");
 	}
 
-NAME:
-	test0066
+NAME:	test0066
 INPUT:	foo
 	string v = "version";
 	$inline string getVersion() {
@@ -168,8 +158,7 @@ OUTPUT:
 	foo() {
 		llOwnerSay("aversion");
 	}
-NAME:
-	test-pass-inline-complex
+NAME:	test-pass-inline-complex
 INPUT:	foo
 	$inline string getVersion() {
 		return "version";
@@ -181,8 +170,7 @@ OUTPUT:
 	foo() {
 	    llOwnerSay("version");
 	}
-NAME:
-	test0068
+NAME:	test0068
 INPUT:	foo
 	string v = "version";
 	$inline string getVersion() {
@@ -195,8 +183,7 @@ OUTPUT:
 	foo() {
 	    llOwnerSay("version");
 	}
-NAME:
-	test0069
+NAME:	test0069
 INPUT:	foo
 	integer a;
 	integer b;
@@ -211,8 +198,7 @@ OUTPUT:
 	foo() {
 	    llOwnerSay("0");
 	}
-NAME:
-	test0074
+NAME:	test0074
 INPUT:	bar
 	integer a;
 	$inline foo() {

@@ -1,5 +1,4 @@
-NAME:
-	test-pass-vector-field-div
+NAME:	test-pass-vector-field-div
 INPUT:
 	default {
 		state_entry() {

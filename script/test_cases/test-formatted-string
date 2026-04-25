@@ -1,5 +1,4 @@
-NAME:
-	test-pass-formatted-string-double-quote
+NAME:	test-pass-formatted-string-double-quote
 INPUT:	bar
 	integer i;
 	string s;
@@ -12,8 +11,7 @@ OUTPUT:
 	string bar() {
 		return ("Hello " + s + " World " + (string)(i + 1));
 	}
-NAME:
-	test-pass-formatted-string-backtick
+NAME:	test-pass-formatted-string-backtick
 INPUT:	bar
 	integer i;
 	string s;
@@ -26,8 +24,7 @@ OUTPUT:
 	string bar() {
 		return ("Hello " + s + " \"World\" " + (string)(i + 1));
 	}
-NAME:
-	test-pass-formatted-string-multivar
+NAME:	test-pass-formatted-string-multivar
 INPUT:	bar
 	integer on = TRUE;
 	integer visible = TRUE;
@@ -41,8 +38,7 @@ OUTPUT:
 	bar() {
 		llOwnerSay("glow=0.000000 on=1 visible=1 color=<1.00000, 2.00000, 3.00000> alpha=1.000000");
 	}
-NAME:
-	test-pass-formatted-string-len-enhanced
+NAME:	test-pass-formatted-string-len-enhanced
 INPUT:	fail
 	#pragma enhanced
 
@@ -75,8 +71,7 @@ OUTPUT:
 		llOwnerSay("len8 == " + (string)(array != []));
 		llOwnerSay("len9 == 12");
 	}
-NAME:
-	test-pass-formatted-string-const-inline
+NAME:	test-pass-formatted-string-const-inline
 INPUT:	f
 	#pragma enhanced
 
@@ -96,8 +91,7 @@ OUTPUT:
 		llOwnerSay("mellon");
 		llOwnerSay("3");
 	}
-NAME:
-	test-pass-formatted-string-backtick-function
+NAME:	test-pass-formatted-string-backtick-function
 INPUT:	fail("")
 	#pragma enhanced
 
@@ -110,8 +104,7 @@ OUTPUT:
 		llOwnerSay("Name: " + llGetObjectName());
 		llOwnerSay("Substr: " + llGetSubString(s, 1, 2));
 	}
-NAME:
-	test-pass-formatted-string-vector-field
+NAME:	test-pass-formatted-string-vector-field
 INPUT:	foo
 	#pragma enhanced
 
@@ -123,8 +116,7 @@ OUTPUT:
 	foo() {
 		llOwnerSay("0.000000");
 	}
-NAME:
-	test-pass-formatted-string-complex-inline
+NAME:	test-pass-formatted-string-complex-inline
 INPUT:	foo
 	#pragma enhanced
 

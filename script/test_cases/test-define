@@ -1,29 +1,25 @@
-NAME:
-	test-err-define1
+NAME:	test-err-define1
 INPUT:
 	#define
 ERROR:
 	#define requires a name
 
 
-NAME:
-	test-err-define2
+NAME:	test-err-define2
 INPUT:
 	#define 123
 ERROR:
 	#define 123 invalid name
 
 
-NAME:
-	test-err-define3
+NAME:	test-err-define3
 INPUT:
 	#define a.b
 ERROR:
 	#define a.b invalid name
 
 
-NAME:
-	test-err-define4
+NAME:	test-err-define4
 INPUT:
 	#define A
 	#define A

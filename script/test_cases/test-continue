@@ -1,5 +1,4 @@
-NAME:
-	test-err-continue1
+NAME:	test-err-continue1
 INPUT:
 	foo() {
 		$continue;
@@ -9,8 +8,7 @@ ERROR:
 	$continue not in for, do, or while
 
 
-NAME:
-	test-err-continue2
+NAME:	test-err-continue2
 INPUT:
 	foo() {
 		integer i;
@@ -22,8 +20,7 @@ ERROR:
 	$continue not in for, do, or while
 
 
-NAME:
-	test-err-continue3
+NAME:	test-err-continue3
 INPUT:
 	foo() {
 		{
