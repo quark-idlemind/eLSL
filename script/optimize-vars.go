@@ -239,11 +239,64 @@ func (s *Script) CheckVars() {
 		if t.Value == nil || !isConstant(t.Value) {
 			return true
 		}
-		// A List literal copied to every read site bloats the output when
-		// the variable is read more than once.  Only inline when there is
-		// exactly one read.
-		if _, isList := t.Value.(*List); isList && t.Source.Read != 1 {
-			return true
+		// When a constant list variable is read more than once, inlining it
+		// at every site would duplicate the literal.  However, reads via
+		// constant-indexed calls (e.g. llList2String(a, 1)) will be folded
+		// away by OptimizeConstSlice once the literal is inlined, so they
+		// do not contribute to bloat.  Fold those reads in place now, then
+		// re-count: if more than one non-foldable read remains, keep the
+		// variable rather than bloating the output.
+		if cList, isList := t.Value.(*List); isList && t.Source.Read != 1 {
+			foldedAny := false
+			s.Walk(DepthFirst, nil, func(inner Node, _ []Node, _ int) bool {
+				lv, ok := inner.(*LValue)
+				if !ok || lv.Source != t.Source || isLValue(lv) {
+					return true
+				}
+				call, ok := lv.Parent().(*Call)
+				if !ok || len(call.Parameters) == 0 || call.Parameters[0] != Expression(lv) {
+					return true
+				}
+				var replacement Expression
+				switch call.Name {
+				case "llList2String", "llList2Key", "llList2Integer",
+					"llList2Float", "llList2Vector", "llList2Quaternion":
+					if len(call.Parameters) < 2 {
+						return true
+					}
+					index, ok := getIndex(call.Name, call.Parameters[1], len(cList.Exprs))
+					if !ok {
+						return true
+					}
+					replacement = cList.Exprs[index].Clone().(Expression)
+				case "llList2List":
+					if len(call.Parameters) < 3 {
+						return true
+					}
+					start, stop, ok := getIndicies(call.Name, call.Parameters[1], call.Parameters[2], len(cList.Exprs))
+					if !ok {
+						return true
+					}
+					exprs := make([]Expression, stop-start+1)
+					for i, e := range cList.Exprs[start : stop+1] {
+						exprs[i] = e.Clone().(Expression)
+					}
+					replacement = &List{yy: cList.yy, Exprs: exprs}
+				default:
+					return true
+				}
+				if Replace(call, replacement) {
+					changed = true
+					foldedAny = true
+				}
+				return true
+			})
+			if foldedAny {
+				s.CountVars()
+			}
+			if t.Source.Read != 1 {
+				return true
+			}
 		}
 		// Do not propagate a variable that is modified through field
 		// assignment (e.g. v.x = 10).  CountVars does not count such
