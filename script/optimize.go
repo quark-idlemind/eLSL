@@ -56,14 +56,13 @@ func (s *Script) Optimize() {
 	s.ExpandAlias()
 	s.ExpandPragmas()
 	s.ExpandForSimple()
+	s.ExpandConst() // Expand all constants
+	s.ExpandLen()
+	s.ExpandRange() // Expand all range statements
 
 	// These all should only need to be done once.
 	s.CollectInits()
 	reparent(s)
-	s.PlusPlus()
-	s.ExpandConst() // Expand all constants
-	s.ExpandRange() // Expand all range statements
-	s.ExpandLen()
 	s.BasicChecks()
 	s.SetTypes() // Set up the types of all of our slices
 	s.ResolveMaps()
@@ -74,7 +73,12 @@ func (s *Script) Optimize() {
 	s.FixBreaks()    // Create lables for breaks (which are the same as jumps)
 	s.FixContinues() // Create labels for continues
 	s.Inline()       // inline any needed function
+	if s.lexer.pragmas["translate"] {
+		reparent(s);
+		return
+	}
 
+	s.PlusPlus()
 	s.FixNot()  // change if(!str) into if (str == "")
 	s.FixBool() // change if(!str) into if (str == "")
 	s.CheckReturnTypes()

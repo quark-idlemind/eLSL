@@ -1649,6 +1649,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "show-elides":
 	case "show-refs":
 	case "show-source":
+	case "translate":
 
 	case "enhanced":
 		for _, pragma := range enhancedIdentifiers {
