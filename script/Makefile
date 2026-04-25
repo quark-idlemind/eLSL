@@ -64,8 +64,11 @@ autot:
 autotv:
 	autocmd --clear .../*.go test_cases/\* -- go test --verbose
 
+auto/test%:
+	autocmd --clear .../*.go test_cases/\* -- go test --tests $(@F)
+
 test%:
-	autocmd --clear .../*.go test_cases/\* -- go test --tests $@
+	go test --tests $@
 
 LSLPARSE=$(shell which lslparse)
 otest%:
