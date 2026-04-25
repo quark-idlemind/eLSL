@@ -270,6 +270,41 @@ func globalEval(e Expression) Expression {
 		}
 	case *IntConstant, *FloatConstant, *StringConstant:
 		return t
+	case *Slice:
+		if t.Type != STRING {
+			return nil
+		}
+		sc, ok1 := t.LHS.(*StringConstant)
+		if !ok1 {
+			return nil
+		}
+		si, ok2 := t.Start.(*IntConstant)
+		if !ok2 {
+			t.Start.YYp().Errorf("indicies must be integers: %v", t.Start)
+			return nil
+		}
+		ei, ok3 := t.Stop.(*IntConstant)
+		if !ok3 {
+			t.Stop.YYp().Errorf("indicies must be integers: %v", t.Stop)
+			return nil
+		}
+		s, e := si.Val, ei.Val
+		n := int32(len(sc.Val))
+		if s < 0 {
+			s += n
+		}
+		if e < 0 {
+			e += n
+		}
+		if s < 0 || s >= n || e < 0 || e >= n {
+			t.yy.Errorf("index out of range")
+			return nil
+		}
+		if s > e {
+			t.yy.Errorf("index out of order")
+			return nil
+		}
+		return &StringConstant{yy: t.yy, Val: sc.Val[s : e+1]}
 	case *CompoundExpression:
 		return globalEval(t.Expr)
 	case *Prefix:
@@ -432,6 +467,41 @@ func constEval(e Expression) Expression {
 		// 		return nil
 		// 	}
 		// 	return globalEval(src.Node)
+	case *Slice:
+		if t.Type != STRING {
+			return nil
+		}
+		sc, ok1 := t.LHS.(*StringConstant)
+		if !ok1 {
+			return nil
+		}
+		startEval := constEval(t.Start)
+		si, ok2 := startEval.(*IntConstant)
+		if !ok2 {
+			return nil
+		}
+		stopEval := constEval(t.Stop)
+		ei, ok3 := stopEval.(*IntConstant)
+		if !ok3 {
+			return nil
+		}
+		s, e := si.Val, ei.Val
+		n := int32(len(sc.Val))
+		if s < 0 {
+			s += n
+		}
+		if e < 0 {
+			e += n
+		}
+		if s < 0 || s >= n || e < 0 || e >= n {
+			t.yy.Errorf("index out of range")
+			return nil
+		}
+		if s > e {
+			t.yy.Errorf("index out of order")
+			return nil
+		}
+		return &StringConstant{yy: t.yy, Val: sc.Val[s : e+1]}
 	}
 	return nil
 }

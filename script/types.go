@@ -131,6 +131,16 @@ type variableStatus interface {
 //		must be evaluated in parallel.  An order of 0 means
 //		the statements should be evaluated serially.
 
+type Alias struct {
+	parent Node
+	yy     yySymType
+	From   string
+	To     string
+}
+
+func (*Alias) amStatement()     {}
+func (a *Alias) String() string { return "" }
+
 type AStatement struct {
 	parent Node
 	yy     yySymType
@@ -1376,6 +1386,24 @@ type NoStatement struct {
 func (*NoStatement) EmptyWalk()     {}
 func (*NoStatement) amStatement()   {}
 func (*NoStatement) String() string { return "" }
+
+type NoSideEffectDecl struct {
+	parent   Node
+	yy       yySymType
+	FuncName string
+}
+
+func (*NoSideEffectDecl) amStatement()   {}
+func (*NoSideEffectDecl) String() string { return "" }
+
+type ReferenceDecl struct {
+	parent   Node
+	yy       yySymType
+	FuncName string
+}
+
+func (*ReferenceDecl) amStatement()   {}
+func (*ReferenceDecl) String() string { return "" }
 
 type Postfix struct {
 	parent Node

@@ -53,6 +53,10 @@ func (s *Script) Optimize() {
 		}()
 	}
 
+	s.ExpandAlias()
+	s.ExpandPragmas()
+	s.ExpandForSimple()
+
 	// These all should only need to be done once.
 	s.CollectInits()
 	reparent(s)

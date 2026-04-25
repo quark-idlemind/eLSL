@@ -1517,7 +1517,6 @@ func (x *yyLex) getIdentifier() *token {
 		x.pushImport("#"+s, line)
 		return nil
 	}
-	s = x.getAlias(s)
 	t := &token{s: s, kind: identifiers[s]}
 	if t.kind == 0 {
 		if s[0] == '$' {

@@ -424,12 +424,8 @@ global
 	}
 	| ALIAS identifier '=' identifier ';'
 	{
-		lex := setScope(&yyVAL, yylex, yyDollar)
-		if _, ok := lex.aliases[$2]; ok {
-			yyDollar[2].Errorf("%s already aliased", $2)
-		}
-		lex.aliases[$2] = $4
-		$$ = &EmptyStatement{yy: yyDollar[1]}
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Alias{yy: yyDollar[1], From: $2, To: $4}
 	}
 	| INLINE global_function
 	{
@@ -459,22 +455,12 @@ global
 	| NOSIDEEFFECT '(' identifier ')' ';'
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		if src := yyDollar[3].Lookup($3); src != nil {
-			src.NoSideEffect = true
-		} else {
-			yyDollar[3].Errorf("$noSideEffect: unknown identifier %s", $3)
-		}
-		$$ = nil
+		$$ = &NoSideEffectDecl{yy: yyDollar[1], FuncName: $3}
 	}
 	| REFERENCE '(' identifier ')' ';'
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		if src := yyDollar[3].Lookup($3); src != nil {
-			src.Referenced = true
-		} else {
-			yyDollar[3].Errorf("$reference: unknown identifier %s", $3)
-		}
-		$$ = nil
+		$$ = &ReferenceDecl{yy: yyDollar[1], FuncName: $3}
 	}
 	| MAGIC
 	{
@@ -578,23 +564,6 @@ string_constant
 	{
 		$$ = yylex.(*yyLex).date
 	}
-	| CHAR '(' INTEGER_CONSTANT ')'
-	{
-		setScope(&yyVAL, yylex, yyDollar)
-		if $3 == 0 {
-			$$ = string([]byte{0})
-		} else {
-			var buf [64]byte
-			i := len(buf)
-			n := $3
-			for n != 0 {
-				i--
-				buf[i] = byte(n & 0xff)
-				n >>= 8
-			}
-			$$ = string(buf[i:])
-		}
-	}
 	;
 
 constant
@@ -611,50 +580,28 @@ constant
 	| string_constant slice
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		$$ = &StringConstant{yy: yyDollar[1], Val: $1}
-		if isConstant($2.Start) && isConstant($2.Stop) {
-			var s, e int32
-			if t, ok := $2.Start.(*IntConstant); ok {
-				s = t.Val
-			} else {
-				yyDollar[2].Errorf("10: indicies must be integers: %v", $2.Start)
-			}
-			if t, ok := $2.Stop.(*IntConstant); ok {
-				e = t.Val
-			} else {
-				yyDollar[2].Errorf("11: indicies must be integers: %v", $2.Stop)
-			}
-			if s < 0 {
-				s += int32(len($1))
-			}
-			if e < 0 {
-				e += int32(len($1))
-			}
-			switch {
-			case s < 0, s >= int32(len($1)), e < 0, e >= int32(len($1)):
-				yyDollar[2].Errorf("index out of range")
-			case s > e:
-				yyDollar[2].Errorf("index out of order")
-			default:
-				$$ = &StringConstant{yy: yyDollar[1], Val: $1[s : e+1]}
-			}
-		} else {
-			$$ = &Call{
-				yy:     yyDollar[1],
-				Return: STRING,
-				Name:   "llGetSubString",
-				Parameters: []Expression{
-					$$,
-					$2.Start,
-					$2.Stop,
-				},
-			}
+		$$ = &Slice{
+			yy:    yyDollar[1],
+			LHS:   &StringConstant{yy: yyDollar[1], Val: $1},
+			Start: $2.Start,
+			Stop:  $2.Stop,
+			Type:  STRING,
 		}
 	}
 	| string_constant
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &StringConstant{yy: yyDollar[1], Val: $1}
+	}
+	| CHAR '(' INTEGER_CONSTANT ')'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Return:     STRING,
+			Name:       "$char",
+			Parameters: []Expression{&IntConstant{yy: yyDollar[3], Val: $3}},
+		}
 	}
 	;
 
@@ -1262,24 +1209,19 @@ statement
 	| FOR '(' ')' one_statement
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		// This is the Go synonym for while (TRUE)
-		$$ = &While{
-			yy:   yyDollar[1],
-			Expr: True,
-			Body: $4,
+		$$ = &For{
+			yy:    yyDollar[1],
+			Expr2: True,
+			Body:  $4,
 		}
 	}
 	| FOR '(' expression ')' one_statement
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		// This is the Go synonym for while (expression)
-		if isFalse($3) {
-			$5 = &EmptyStatement{yy: yyDollar[3]}
-		}
-		$$ = &While{
-			yy:   yyDollar[1],
-			Expr: $3,
-			Body: $5,
+		$$ = &For{
+			yy:    yyDollar[1],
+			Expr2: $3,
+			Body:  $5,
 		}
 	}
 	| DO one_statement WHILE '(' expression ')' ';'
@@ -1294,10 +1236,6 @@ statement
 	| WHILE '(' expression ')' one_statement
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		// This probably should be in the optimizer.
-		if isFalse($3) {
-			$5 = &EmptyStatement{yy: yyDollar[3]}
-		}
 		$$ = &While{
 			yy:   yyDollar[1],
 			Expr: $3,
