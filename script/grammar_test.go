@@ -142,29 +142,18 @@ func (tt *Test) Run(name string, t *testing.T) bool {
 		got := r.Script.String()
 		sgot := strings.TrimSpace(trim(got))
 		swant := strings.TrimSpace(trim(tt.Output))
-		if tt.NoParse {
-			// The test of $event produces results that will
-			// not parse, but is correct anyhow.  That should
-			// be the only test that defines NOPARSE.
-			if sgot != swant {
-				t.Errorf("\nGot:  %s\nWant: %s", sgot, swant)
-				if verbose {
-					t.Errorf("Formatted Got:\n%s\n", r.Script)
-					t.Errorf("Formatted Want:\n%s\n", tt.Output)
-				}
-				return false
-			}
-			return true
-		}
-		// The test of $event produces results that will
-		// not parse, but is correct anyhow.  That should
-		// be the only test that defines NOPARSE.
 		if sgot != swant {
 			t.Errorf("\nGot:  %s\nWant: %s", sgot, swant)
 			if verbose {
 				t.Errorf("Formatted Got:\n%s\n", r.Script)
 				t.Errorf("Formatted Want:\n%s\n", tt.Output)
 			}
+		}
+		if tt.NoParse {
+			// The test of $event produces results that will
+			// not parse, but is correct anyhow.  That should
+			// be the only test that defines NOPARSE.
+			return sgot == swant
 		}
 		if r := Parse(name+".out", []byte(got), nil, nil, nil); len(r.Errors) != 0 {
 			t.Errorf("Result does not parse\n%s", got)
@@ -173,29 +162,37 @@ func (tt *Test) Run(name string, t *testing.T) bool {
 			}
 			return false
 		}
+		if sgot == swant {
+			return true
+		}
 		want := Parse(name+".out", []byte(tt.Output), r.Pragmas, nil, nil)
-		if  len(want.Errors) != 0 {
+		if len(want.Errors) != 0 {
 			t.Errorf("Want does not parse\n%s", tt.Output)
 			for _, e := range r.Errors {
 				t.Error(e)
 			}
 			return false
 		}
-		if sgot != swant {
-			return false
-		}
 		diffs := want.Script.Compare(r.Script)
 		if len(diffs) == 0 {
+			if sgot != swant {
+				return false
+			}
 			return true
 		}
-		// r.Script.PrintTree("GOT", 0)
-		// want.Script.PrintTree("WANT", 0)
+		if verbose {
+			t.Errorf("GOT: %v\n", r.Script)
+			t.Errorf("GOT: %v\n", sgot)
+			r.Script.PrintTree("GOT", 0)
+			fmt.Println()
+			want.Script.PrintTree("WANT", 0)
+			t.Errorf("WANT: %v\n", want.Script)
+			t.Errorf("WANT: %v\n", swant)
+			fmt.Println()
+		}
 		for _, line := range diffs {
 			t.Error(line)
 		}
-t.Errorf("GOT: %v\n", r.Script)
-t.Errorf("GOT: %v\n", sgot)
-t.Errorf("WANT: %v\n", want.Script)
 		return false
 	case len(tt.Errors) == 0:
 		if r.Fatal {
