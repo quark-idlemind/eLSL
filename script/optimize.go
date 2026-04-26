@@ -89,7 +89,6 @@ func (s *Script) Optimize() {
 		}()
 	}
 
-	s.PlusPlus()
 	s.FixNot()  // change if(!str) into if (str == "")
 	s.FixBool() // change if(!str) into if (str == "")
 	s.CheckReturnTypes()
@@ -108,13 +107,13 @@ func (s *Script) Optimize() {
 		}
 		s.changed = false
 		s.Optimize1()
+		s.OptimizeMath()
 		s.OptimizeConstSlice()
 		s.OptimizeCalls()
 		s.CheckUndefined()
 		s.FoldWriteChains()
 		s.FoldGlobalWriteChains()
 		s.CheckVars()
-		s.OptimizeMath()
 		s.CheckErrors()
 		if s.lexer.pragmas["auto-inline"] {
 			s.AutoInline() // experimental: inline functions called exactly once
@@ -138,6 +137,7 @@ func (s *Script) Optimize() {
 
 		s.changed = false
 		s.Optimize1()
+		s.OptimizeMath()
 		// s.OptimizeConstSlice()
 		// s.OptimizeCalls()
 		// s.CheckUndefined()

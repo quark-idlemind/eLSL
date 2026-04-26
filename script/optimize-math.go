@@ -58,10 +58,11 @@ func (s *Script) OptimizeMath() {
 		}
 	}()
 
+	noElide := s.lexer.pragmas["no-elide"]
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
 		case *AStatement:
-			if mathStmt(t) {
+			if mathStmt(t, noElide) {
 				changed = true
 				reparent(t.Parent())
 			}
@@ -87,7 +88,10 @@ func (s *Script) OptimizeMath() {
 
 // mathStmt applies statement-context strength reductions to the inner
 // expression of an AStatement.  Returns true if a replacement was made.
-func mathStmt(t *AStatement) bool {
+// noElide mirrors the no-elide pragma; when set, the Read > 0 guard on
+// compound-assignment rewrites is lifted because CheckVars will not elide
+// variables in that mode anyway.
+func mathStmt(t *AStatement, noElide bool) bool {
 	switch n := t.Node.(type) {
 	case *Postfix:
 		// x++  ->  ++x  (8 -> 6 bytes)
@@ -102,52 +106,67 @@ func mathStmt(t *AStatement) bool {
 		if !ok {
 			return false
 		}
+		// Compound-assignment rewrites introduce a read of the variable
+		// (e.g. x -= 1 -> --x changes Read count 0->1) which would
+		// prevent CheckVars from eliding never-read variables.  Guard
+		// with Read > 0: the rewrite is deferred until CheckVars has
+		// confirmed the variable is actually used somewhere.
+		// The guard is lifted under no-elide because elision is disabled.
+		read := noElide || (lv.Source != nil && lv.Source.Read > 0)
 		switch n.Op {
 		case ADD_ASSIGN:
 			// x += 1  ->  ++x  (10 -> 6 bytes)
-			if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 {
-				Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: INC_OP, Right: lv})
-				return true
+			if read {
+				if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 {
+					Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: INC_OP, Right: lv})
+					return true
+				}
 			}
 		case SUB_ASSIGN:
 			// x -= 1  ->  --x  (10 -> 6 bytes)
-			if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 {
-				Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: DEC_OP, Right: lv})
-				return true
+			if read {
+				if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 {
+					Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: DEC_OP, Right: lv})
+					return true
+				}
 			}
 		case MUL_ASSIGN:
-			if ic, ok2 := n.Right.(*IntConstant); ok2 {
-				switch ic.Val {
-				case -1:
-					// x *= -1  ->  x = -x  (11 -> 5 bytes)
-					lv2 := lv.Clone().(*LValue)
-					Replace(n, &Binop{
-						parent: n.parent, yy: n.yy, Op: '=',
-						Left:  lv,
-						Right: &Prefix{parent: n.parent, yy: n.yy, Op: '-', Right: lv2},
-					})
-					return true
-				case 2:
-					// x *= 2  ->  x += x  (10 -> 6 bytes, integer only)
-					if lv.GetType() == INTEGER {
+			if read {
+				if ic, ok2 := n.Right.(*IntConstant); ok2 {
+					switch ic.Val {
+					case -1:
+						// x *= -1  ->  x = -x  (11 -> 5 bytes)
 						lv2 := lv.Clone().(*LValue)
 						Replace(n, &Binop{
-							parent: n.parent, yy: n.yy, Op: ADD_ASSIGN,
-							Left: lv, Right: lv2,
+							parent: n.parent, yy: n.yy, Op: '=',
+							Left:  lv,
+							Right: &Prefix{parent: n.parent, yy: n.yy, Op: '-', Right: lv2},
 						})
 						return true
+					case 2:
+						// x *= 2  ->  x += x  (10 -> 6 bytes, integer only)
+						if lv.GetType() == INTEGER {
+							lv2 := lv.Clone().(*LValue)
+							Replace(n, &Binop{
+								parent: n.parent, yy: n.yy, Op: ADD_ASSIGN,
+								Left: lv, Right: lv2,
+							})
+							return true
+						}
 					}
 				}
 			}
 		case LSHIFT_ASSIGN:
 			// x <<= 1  ->  x += x  (14 -> 6 bytes, integer only)
-			if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 && lv.GetType() == INTEGER {
-				lv2 := lv.Clone().(*LValue)
-				Replace(n, &Binop{
-					parent: n.parent, yy: n.yy, Op: ADD_ASSIGN,
-					Left: lv, Right: lv2,
-				})
-				return true
+			if read {
+				if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 && lv.GetType() == INTEGER {
+					lv2 := lv.Clone().(*LValue)
+					Replace(n, &Binop{
+						parent: n.parent, yy: n.yy, Op: ADD_ASSIGN,
+						Left: lv, Right: lv2,
+					})
+					return true
+				}
 			}
 		}
 	}

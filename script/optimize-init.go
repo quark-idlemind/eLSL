@@ -140,24 +140,3 @@ func (s *Script) CollectInits() {
 	s.Globals.Globals = globals
 }
 
-func (s *Script) PlusPlus() {
-	defer s.TraceIn()()
-	s.Walk(SelfFirst, nil, func(n Node, chain []Node, m int) bool {
-		switch t := n.(type) {
-		case *AStatement:
-			switch n := t.Node.(type) {
-			case *Postfix:
-				switch n.Op {
-				case INC_OP, DEC_OP:
-					Replace(n, &Prefix{
-						parent: n.parent,
-						yy:     n.yy,
-						Op:     n.Op,
-						Right:  n.Left,
-					})
-				}
-			}
-		}
-		return true
-	})
-}
