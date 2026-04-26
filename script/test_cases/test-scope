@@ -23,7 +23,7 @@ INPUT:
 	default { state_entry() { foo(3); } }
 OUTPUT:
 	foo(integer x) {
-		x += 1;
+		++x;
 		llOwnerSay((string)x);
 	}
 	default { state_entry() { foo(3); } }

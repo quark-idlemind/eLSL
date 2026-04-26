@@ -20,7 +20,7 @@ OUTPUT:
 		if (n)
 			return;
 		while (n++ < 10) ;
-		n++;
+		++n;
 		if (n)
 			state newstate;
 		if (n)

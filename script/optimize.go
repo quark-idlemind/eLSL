@@ -106,7 +106,6 @@ func (s *Script) Optimize() {
 		if cnt > 50 {
 			panic("looping")
 		}
-
 		s.changed = false
 		s.Optimize1()
 		s.OptimizeConstSlice()
@@ -115,6 +114,7 @@ func (s *Script) Optimize() {
 		s.FoldWriteChains()
 		s.FoldGlobalWriteChains()
 		s.CheckVars()
+		s.OptimizeMath()
 		s.CheckErrors()
 		if s.lexer.pragmas["auto-inline"] {
 			s.AutoInline() // experimental: inline functions called exactly once

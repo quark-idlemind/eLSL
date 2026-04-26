@@ -1,0 +1,412 @@
+package script
+
+import "math/bits"
+
+// OptimizeMath performs arithmetic and comparison expression reductions in a
+// single depth-first pass.  This consolidates all numeric-strength-reduction
+// rules into one place; the intention is to remove duplicates from the other
+// optimization passes once this pass is integrated into the pipeline.
+//
+// Byte counts are from Omei Qunhua's Second Life wiki page on Mono bytecode
+// sizes for local integer variables.
+//
+// Statement-context reductions:
+//
+//	x++      ->  ++x        (8 -> 6 bytes)
+//	x--      ->  --x        (8 -> 6 bytes)
+//	x += 1   ->  ++x        (10 -> 6 bytes)
+//	x -= 1   ->  --x        (10 -> 6 bytes)
+//	x *= -1  ->  x = -x     (11 -> 5 bytes)
+//	x *= 2   ->  x += x     (10 -> 6 bytes, integer LValue only)
+//	x <<= 1  ->  x += x     (14 -> 6 bytes, integer LValue only)
+//
+// Expression-context reductions:
+//
+//	N.0        ->  N              (whole-valued float -> integer constant)
+//	a == a     ->  1              (same lvalue)
+//	a != a     ->  0              (same lvalue)
+//	a = a      ->  a              (no-op self-assignment)
+//	n == 0     ->  !n             (integer)
+//	n != 0     ->  n              (integer, boolean context only)
+//	n != m     ->  n ^ m          (integer, boolean context, 8 -> 4 bytes)
+//	x * 2      ->  x + x          (integer, side-effect-free, 10 -> 6 bytes)
+//	2 * x      ->  x + x          (integer, side-effect-free)
+//	x << 1     ->  x + x          (integer, side-effect-free, 14 -> 6 bytes)
+//	x * 0      ->  0              (no side effects on x)
+//	0 * x      ->  0              (no side effects on x)
+//	x * 1      ->  x
+//	1 * x      ->  x
+//	x / c      ->  x * (1/c)      (float/vector, constant divisor)
+//	x / 1      ->  x              (integer)
+//	x / 2^n    ->  x >> n         (integer, exact power of two)
+//	0 / x      ->  0              (no side effects on x)
+//	llGetListLength(l)       ->  (l != [])
+//	llStringLength(s) == 0  ->  s == ""
+//	llStringLength(s) != 0  ->  s != ""
+//	llStringLength(s) > 0   ->  s != ""
+func (s *Script) OptimizeMath() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	if s.States == nil && s.Globals == nil {
+		return
+	}
+	reparent(s)
+	changed := false
+	defer func() {
+		if changed {
+			s.changed = true
+		}
+	}()
+
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		switch t := n.(type) {
+		case *AStatement:
+			if mathStmt(t) {
+				changed = true
+				reparent(t.Parent())
+			}
+		case *FloatConstant:
+			if mathFloat(t) {
+				changed = true
+				reparent(t.Parent())
+			}
+		case *Call:
+			if mathCall(t) {
+				changed = true
+				reparent(t.Parent())
+			}
+		case *Binop:
+			if mathBinop(t) {
+				changed = true
+				reparent(t.Parent())
+			}
+		}
+		return true
+	})
+}
+
+// mathStmt applies statement-context strength reductions to the inner
+// expression of an AStatement.  Returns true if a replacement was made.
+func mathStmt(t *AStatement) bool {
+	switch n := t.Node.(type) {
+	case *Postfix:
+		// x++  ->  ++x  (8 -> 6 bytes)
+		// x--  ->  --x
+		switch n.Op {
+		case INC_OP, DEC_OP:
+			Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: n.Op, Right: n.Left})
+			return true
+		}
+	case *Binop:
+		lv, ok := n.Left.(*LValue)
+		if !ok {
+			return false
+		}
+		switch n.Op {
+		case ADD_ASSIGN:
+			// x += 1  ->  ++x  (10 -> 6 bytes)
+			if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 {
+				Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: INC_OP, Right: lv})
+				return true
+			}
+		case SUB_ASSIGN:
+			// x -= 1  ->  --x  (10 -> 6 bytes)
+			if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 {
+				Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: DEC_OP, Right: lv})
+				return true
+			}
+		case MUL_ASSIGN:
+			if ic, ok2 := n.Right.(*IntConstant); ok2 {
+				switch ic.Val {
+				case -1:
+					// x *= -1  ->  x = -x  (11 -> 5 bytes)
+					lv2 := lv.Clone().(*LValue)
+					Replace(n, &Binop{
+						parent: n.parent, yy: n.yy, Op: '=',
+						Left:  lv,
+						Right: &Prefix{parent: n.parent, yy: n.yy, Op: '-', Right: lv2},
+					})
+					return true
+				case 2:
+					// x *= 2  ->  x += x  (10 -> 6 bytes, integer only)
+					if lv.GetType() == INTEGER {
+						lv2 := lv.Clone().(*LValue)
+						Replace(n, &Binop{
+							parent: n.parent, yy: n.yy, Op: ADD_ASSIGN,
+							Left: lv, Right: lv2,
+						})
+						return true
+					}
+				}
+			}
+		case LSHIFT_ASSIGN:
+			// x <<= 1  ->  x += x  (14 -> 6 bytes, integer only)
+			if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 && lv.GetType() == INTEGER {
+				lv2 := lv.Clone().(*LValue)
+				Replace(n, &Binop{
+					parent: n.parent, yy: n.yy, Op: ADD_ASSIGN,
+					Left: lv, Right: lv2,
+				})
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// mathFloat converts a whole-valued FloatConstant to an IntConstant, except
+// where the float type must be preserved: inside a list, inside _ListIndex
+// (which places its argument in a list), or directly under a (string) typecast.
+func mathFloat(t *FloatConstant) bool {
+	switch p := t.Parent().(type) {
+	case *List:
+		return false
+	case *Typecast:
+		if p.Type == STRING {
+			return false
+		}
+	case *Call:
+		if p.Name == "_ListIndex" {
+			return false
+		}
+	}
+	n := int32(t.Val)
+	if float64(n) != t.Val {
+		return false
+	}
+	Replace(t, &IntConstant{yy: t.yy, Val: n})
+	return true
+}
+
+// mathCall replaces llGetListLength(l) with (l != []).
+func mathCall(t *Call) bool {
+	if t.Name == "llGetListLength" && len(t.Parameters) == 1 {
+		Replace(t, makeSafe(&Binop{
+			parent: t.parent,
+			yy:     t.yy,
+			Left:   t.Parameters[0],
+			Right:  &List{parent: t.parent, yy: t.yy},
+			Op:     NEQ,
+		}))
+		return true
+	}
+	return false
+}
+
+// mathBinop applies strength-reduction rules to a Binop node.
+// Returns true if a replacement or in-place modification was made.
+func mathBinop(t *Binop) bool {
+	// Constant folding: evaluate at compile time when both sides are constants.
+	if isConstant(t.Right) && isConstant(t.Left) {
+		if e := doBinop(t.yy, t.Op, t.Left, t.Right); isConstant(e) {
+			Replace(t, e)
+			return true
+		}
+	}
+	// Partial constant folding through constEval.
+	if e := constEval(t); e != nil && e != Expression(t) {
+		if isConstant(e) {
+			Replace(t, e)
+			return true
+		}
+	}
+
+	switch t.Op {
+	case '=':
+		// a = a  ->  a  (no-op self-assignment)
+		lr, rok := t.Right.(*LValue)
+		ll, lok := t.Left.(*LValue)
+		if rok && lok && lr.Name == ll.Name {
+			Replace(t, t.Left)
+			return true
+		}
+
+	case EQ:
+		lr, rok := t.Right.(*LValue)
+		ll, lok := t.Left.(*LValue)
+		if rok && lok && lr.Name == ll.Name {
+			// a == a  ->  1
+			Replace(t, &IntConstant{parent: lr.parent, yy: lr.yy, Val: 1})
+			return true
+		}
+		if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
+			// llStringLength(s) == 0  ->  s == ""
+			if c, ok := t.Left.(*Call); ok && c.Name == "llStringLength" && len(c.Parameters) == 1 {
+				Replace(t, &Binop{yy: t.yy, Op: EQ, Left: c.Parameters[0], Right: &StringConstant{yy: t.yy}})
+				return true
+			}
+			// n == 0  ->  !n  (integer operand)
+			if t.Left.GetType() == INTEGER {
+				Replace(t, &Prefix{yy: t.yy, Op: '!', Right: t.Left})
+				return true
+			}
+		}
+
+	case NEQ:
+		lr, rok := t.Right.(*LValue)
+		ll, lok := t.Left.(*LValue)
+		if rok && lok && lr.Name == ll.Name {
+			// a != a  ->  0
+			Replace(t, &IntConstant{parent: lr.parent, yy: lr.yy, Val: 0})
+			return true
+		}
+		if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
+			// llStringLength(s) != 0  ->  s != ""
+			if c, ok := t.Left.(*Call); ok && c.Name == "llStringLength" && len(c.Parameters) == 1 {
+				Replace(t, &Binop{yy: t.yy, Op: NEQ, Left: c.Parameters[0], Right: &StringConstant{yy: t.yy}})
+				return true
+			}
+			// n != 0  ->  n  (integer, boolean context only)
+			if t.Left.GetType() == INTEGER && isBoolContext(t) {
+				Replace(t, t.Left)
+				return true
+			}
+		}
+		// n != m  ->  n ^ m  (integer, boolean context, 8 -> 4 bytes)
+		// Only when both operands are side-effect-free; otherwise the
+		// assignment inside (e.g. "(i=1) != j") must keep its != form
+		// so that downstream passes can track the assignment correctly.
+		if t.Left.GetType() == INTEGER && t.Right.GetType() == INTEGER &&
+			isBoolContext(t) && !hasSideEffect(t.Left) && !hasSideEffect(t.Right) {
+			Replace(t, &Binop{yy: t.yy, Op: '^', Left: t.Left, Right: t.Right})
+			return true
+		}
+
+	case '>':
+		// llStringLength(s) > 0  ->  s != ""
+		if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
+			if c, ok := t.Left.(*Call); ok && c.Name == "llStringLength" && len(c.Parameters) == 1 {
+				Replace(t, &Binop{yy: t.yy, Op: NEQ, Left: c.Parameters[0], Right: &StringConstant{yy: t.yy}})
+				return true
+			}
+		}
+
+	case '*':
+		if right, ok := t.Right.(NumericConstant); ok {
+			switch v := right.(type) {
+			case *IntConstant:
+				switch v.Val {
+				case 0:
+					// x * 0  ->  0
+					if !hasSideEffect(t.Left) {
+						Replace(t, t.Right)
+						return true
+					}
+				case 1:
+					// x * 1  ->  x
+					Replace(t, t.Left)
+					return true
+				case 2:
+					// x * 2  ->  x + x  (integer local variable, 10 -> 6 bytes)
+					// Restricted to plain LValues (Expr==nil) because inlined parameters
+					// carry the parameter's INTEGER type even when the argument is a float.
+					if lv, ok2 := t.Left.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
+						Replace(t, &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: t.Left.Clone().(Expression)})
+						return true
+					}
+				}
+			case *FloatConstant:
+				if v.Val == 1 {
+					// x * 1.0  ->  x
+					Replace(t, t.Left)
+					return true
+				}
+			}
+		} else if left, ok := t.Left.(NumericConstant); ok {
+			switch v := left.(type) {
+			case *IntConstant:
+				switch v.Val {
+				case 0:
+					// 0 * x  ->  0
+					if !hasSideEffect(t.Right) {
+						Replace(t, t.Left)
+						return true
+					}
+				case 1:
+					// 1 * x  ->  x
+					Replace(t, t.Right)
+					return true
+				case 2:
+					// 2 * x  ->  x + x  (integer local variable, 10 -> 6 bytes)
+					if lv, ok2 := t.Right.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
+						Replace(t, &Binop{yy: t.yy, Op: '+', Left: t.Right, Right: t.Right.Clone().(Expression)})
+						return true
+					}
+				}
+			case *FloatConstant:
+				if v.Val == 1 {
+					// 1.0 * x  ->  x
+					Replace(t, t.Right)
+					return true
+				}
+			}
+		}
+
+	case '/':
+		if right, ok := t.Right.(NumericConstant); ok {
+			switch t.Left.GetType() {
+			case FLOAT, VECTOR:
+				// x / c  ->  x * (1/c)  (float/vector divisor)
+				v := *right.Float()
+				if v.Val == 0 {
+					t.yy.Errorf("divide by 0")
+					return false
+				}
+				if v.Val == 1 {
+					Replace(t, t.Left)
+					return true
+				}
+				v.Val = 1 / v.Val
+				t.Op = '*'
+				t.Right = &v
+				return true
+			case INTEGER:
+				i, ok := right.(*IntConstant)
+				if !ok {
+					return false
+				}
+				if i.Val == 0 {
+					t.yy.Errorf("divide by 0")
+					return false
+				}
+				if i.Val == 1 {
+					Replace(t, t.Left)
+					return true
+				}
+				// x / 2^n  ->  x >> n  (integer, exact power of two)
+				if (i.Val & (i.Val - 1)) != 0 {
+					return false
+				}
+				pi := *i
+				pi.Val = int32(bits.TrailingZeros32(uint32(i.Val)))
+				t.Right = &pi
+				t.Op = SHIFT_RIGHT
+				// Wrap in parens if inside an expression that would mis-parse.
+				if p, ok := t.Parent().(*Binop); ok {
+					switch p.Op {
+					case '+', '-', '*', '/', '%':
+						Replace(t, &CompoundExpression{Expr: t})
+					}
+				}
+				return true
+			}
+		} else if left, ok := t.Left.(NumericConstant); ok {
+			// 0 / x  ->  0  (no side effects on denominator)
+			if !hasSideEffect(t.Right) && left.Float().Val == 0 {
+				Replace(t, t.Left)
+				return true
+			}
+		}
+
+	case SHIFT_LEFT:
+		// x << 1  ->  x + x  (integer local variable, 14 -> 6 bytes)
+		if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 1 {
+			if lv, ok2 := t.Left.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
+				Replace(t, &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: t.Left.Clone().(Expression)})
+				return true
+			}
+		}
+	}
+
+	return false
+}
