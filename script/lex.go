@@ -348,6 +348,7 @@ type Result struct {
 	CXRef         map[UniqueID][]Location
 	CXRefIDs      []UniqueID
 	PrintCallTree func()
+	Pragmas       []string
 }
 
 type Error struct {
@@ -431,6 +432,14 @@ func (x *yyLex) parse() int {
 	return yyParse(x)
 }
 
+func (x *yyLex) pragmaList() []string {
+	var pragmas []string
+	for p := range x.pragmas {
+		pragmas = append(pragmas, p)
+	}
+	return pragmas
+}
+
 func (x *yyLex) results(code int) Result {
 	r := Result{
 		Errors:        x.errors,
@@ -440,6 +449,7 @@ func (x *yyLex) results(code int) Result {
 		Fatal:         x.fatal,
 		CXRef:         map[UniqueID][]Location{},
 		PrintCallTree: func() {},
+		Pragmas:       x.pragmaList(),
 	}
 	if x.pragmas["print-call-tree"] {
 		r.PrintCallTree = x.script.PrintCallTree

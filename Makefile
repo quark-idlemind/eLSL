@@ -4,6 +4,10 @@ lslparse:
 	(cd script && make)
 	go build -buildvcs=false
 
+install: 
+	(cd script && make)
+	go install -buildvcs=false
+
 sample:
 	autocmd --clear sample.lsl lslparse -- lslparse sample.lsl
 

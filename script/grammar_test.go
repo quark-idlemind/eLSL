@@ -139,26 +139,64 @@ func (tt *Test) Run(name string, t *testing.T) bool {
 		t.Errorf("internal error, have both ERROR and OUTPUT")
 		return true
 	case len(tt.Errors) == 0 && len(r.Errors) == 0:
-		got := strings.TrimSpace(trim(r.Script.String()))
-		want := strings.TrimSpace(trim(tt.Output))
-		if got != want {
-			t.Errorf("\nGot:  %s\nWant: %s", got, want)
+		got := r.Script.String()
+		sgot := strings.TrimSpace(trim(got))
+		swant := strings.TrimSpace(trim(tt.Output))
+		if tt.NoParse {
+			// The test of $event produces results that will
+			// not parse, but is correct anyhow.  That should
+			// be the only test that defines NOPARSE.
+			if sgot != swant {
+				t.Errorf("\nGot:  %s\nWant: %s", sgot, swant)
+				if verbose {
+					t.Errorf("Formatted Got:\n%s\n", r.Script)
+					t.Errorf("Formatted Want:\n%s\n", tt.Output)
+				}
+				return false
+			}
+			return true
+		}
+		// The test of $event produces results that will
+		// not parse, but is correct anyhow.  That should
+		// be the only test that defines NOPARSE.
+		if sgot != swant {
+			t.Errorf("\nGot:  %s\nWant: %s", sgot, swant)
 			if verbose {
 				t.Errorf("Formatted Got:\n%s\n", r.Script)
 				t.Errorf("Formatted Want:\n%s\n", tt.Output)
 			}
-			return false
-		}
-		if tt.NoParse {
-			// The test of $event produces results that will
-			// not parse, but is correct anyhow.
-			return true
 		}
 		if r := Parse(name+".out", []byte(got), nil, nil, nil); len(r.Errors) != 0 {
 			t.Errorf("Result does not parse\n%s", got)
+			for _, e := range r.Errors {
+				t.Error(e)
+			}
 			return false
 		}
-		return true
+		want := Parse(name+".out", []byte(tt.Output), r.Pragmas, nil, nil)
+		if  len(want.Errors) != 0 {
+			t.Errorf("Want does not parse\n%s", tt.Output)
+			for _, e := range r.Errors {
+				t.Error(e)
+			}
+			return false
+		}
+		if sgot != swant {
+			return false
+		}
+		diffs := want.Script.Compare(r.Script)
+		if len(diffs) == 0 {
+			return true
+		}
+		// r.Script.PrintTree("GOT", 0)
+		// want.Script.PrintTree("WANT", 0)
+		for _, line := range diffs {
+			t.Error(line)
+		}
+t.Errorf("GOT: %v\n", r.Script)
+t.Errorf("GOT: %v\n", sgot)
+t.Errorf("WANT: %v\n", want.Script)
+		return false
 	case len(tt.Errors) == 0:
 		if r.Fatal {
 			t.Error("Fatal errors")

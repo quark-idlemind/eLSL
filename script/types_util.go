@@ -79,6 +79,26 @@ func nilClone(n Node) Node {
 	return n.Clone()
 }
 
+type nodeComparer interface {
+	compareNode(o Node) []string
+}
+
+func nilCompareNodes(n, o Node) []string {
+	switch {
+	case n == nil && o == nil:
+		return nil
+	case n == nil || o == nil:
+		return []string{"nil vs non-nil"}
+	}
+	if nc, ok := n.(nodeComparer); ok {
+		return nc.compareNode(o)
+	}
+	if n.String() != o.String() {
+		return []string{fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String())}
+	}
+	return nil
+}
+
 func isConstant(v interface{}) bool {
 	switch t := v.(type) {
 	case *FloatConstant:

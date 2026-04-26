@@ -962,6 +962,9 @@ func (i *Init) String() string {
 	return ""
 }
 
+// IReturn is $return which is only valid in inlines functions that have no
+// return value.  These are used to cause the inlined function to return from
+// the callint state/function.
 type IReturn struct {
 	parent Node
 	yy     yySymType
@@ -1666,9 +1669,6 @@ func (r Return) variableStatus(uid UniqueID) VStatus {
 	return r.Expr.VariableStatus(uid)
 }
 
-// IReturn is $return which is only valid in inlines functions that have no
-// return value.  These are used to cause the inlined function to return from
-// the callint state/function.
 type Script struct {
 	parent       Node
 	yy           yySymType

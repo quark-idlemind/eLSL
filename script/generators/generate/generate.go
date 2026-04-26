@@ -69,6 +69,8 @@ func (n *%s) VariableStatus(uid UniqueID) VStatus {
 		genTree(sf)
 		genReplace(sf)
 		genClone(sf)
+		genCompare(sf)
+		genCompareNode(sf)
 		fmt.Println()
 	}
 }
@@ -343,6 +345,103 @@ func (n *%s) Clone() Node {%s
 	}
 
 	fmt.Printf("\n\t}\n}")
+}
+
+func genCompare(sf reflect.StructField) {
+	tt := sf.Type.Elem()
+	nn := tt.NumField()
+
+	fmt.Printf(`
+func (n *%s) Compare(o *%s) (diffs []string) {`, sf.Name, sf.Name)
+
+	for ii := 0; ii < nn; ii++ {
+		ssf := tt.Field(ii)
+		if specials[ssf.Name] {
+			continue
+		}
+		sst := ssf.Type
+
+		switch {
+		case sst.Kind() == reflect.Map:
+			// maps are not structurally compared
+
+		case sst.Kind() == reflect.Slice:
+			elem := sst.Elem()
+			switch elem.Kind() {
+			case reflect.Ptr:
+				fmt.Printf(`
+	if len(n.%[1]s) != len(o.%[1]s) {
+		diffs = append(diffs, fmt.Sprintf("%[1]s: len %%d != %%d", len(n.%[1]s), len(o.%[1]s)))
+	} else {
+		for i, v := range n.%[1]s {
+			ov := o.%[1]s[i]
+			switch {
+			case v == nil && ov == nil:
+			case v == nil || ov == nil:
+				diffs = append(diffs, fmt.Sprintf("%[1]s[%%d]: nil vs non-nil", i))
+			default:
+				for _, d := range v.Compare(ov) {
+					diffs = append(diffs, fmt.Sprintf("%[1]s[%%d].%%s", i, d))
+				}
+			}
+		}
+	}`, ssf.Name)
+
+			case reflect.Interface:
+				fmt.Printf(`
+	if len(n.%[1]s) != len(o.%[1]s) {
+		diffs = append(diffs, fmt.Sprintf("%[1]s: len %%d != %%d", len(n.%[1]s), len(o.%[1]s)))
+	} else {
+		for i, v := range n.%[1]s {
+			for _, d := range nilCompareNodes(v, o.%[1]s[i]) {
+				diffs = append(diffs, fmt.Sprintf("%[1]s[%%d].%%s", i, d))
+			}
+		}
+	}`, ssf.Name)
+			}
+
+		case sst.Kind() == reflect.Interface:
+			fmt.Printf(`
+	for _, d := range nilCompareNodes(n.%[1]s, o.%[1]s) {
+		diffs = append(diffs, "%[1]s."+d)
+	}`, ssf.Name)
+
+		case sst.Kind() == reflect.Ptr:
+			fmt.Printf(`
+	switch {
+	case n.%[1]s == nil && o.%[1]s == nil:
+	case n.%[1]s == nil || o.%[1]s == nil:
+		diffs = append(diffs, "%[1]s: nil vs non-nil")
+	default:
+		for _, d := range n.%[1]s.Compare(o.%[1]s) {
+			diffs = append(diffs, "%[1]s."+d)
+		}
+	}`, ssf.Name)
+
+		default:
+			fmt.Printf(`
+	if n.%[1]s != o.%[1]s {
+		diffs = append(diffs, fmt.Sprintf("%[1]s: %%v != %%v", n.%[1]s, o.%[1]s))
+	}`, ssf.Name)
+		}
+	}
+
+	fmt.Print(`
+	if len(diffs) == 0 && n.String() != o.String() {
+		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
+	}
+	return
+}`)
+}
+
+func genCompareNode(sf reflect.StructField) {
+	fmt.Printf(`
+func (n *%[1]s) compareNode(o Node) []string {
+	if o2, ok := o.(*%[1]s); ok {
+		return n.Compare(o2)
+	}
+	return []string{fmt.Sprintf("type: %%T vs %%T", n, o)}
+}`, sf.Name)
 }
 
 func genSource(sf reflect.StructField) {
