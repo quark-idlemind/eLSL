@@ -112,61 +112,55 @@ func mathStmt(t *AStatement, noElide bool) bool {
 		// with Read > 0: the rewrite is deferred until CheckVars has
 		// confirmed the variable is actually used somewhere.
 		// The guard is lifted under no-elide because elision is disabled.
-		read := noElide || (lv.Source != nil && lv.Source.Read > 0)
+		if !(noElide || (lv.Source != nil && lv.Source.Read > 0)) {
+			return false
+		}
 		switch n.Op {
 		case ADD_ASSIGN:
 			// x += 1  ->  ++x  (10 -> 6 bytes)
-			if read {
-				if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 {
-					Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: INC_OP, Right: lv})
-					return true
-				}
+			if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 {
+				Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: INC_OP, Right: lv})
+				return true
 			}
 		case SUB_ASSIGN:
 			// x -= 1  ->  --x  (10 -> 6 bytes)
-			if read {
-				if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 {
-					Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: DEC_OP, Right: lv})
-					return true
-				}
+			if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 {
+				Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: DEC_OP, Right: lv})
+				return true
 			}
 		case MUL_ASSIGN:
-			if read {
-				if ic, ok2 := n.Right.(*IntConstant); ok2 {
-					switch ic.Val {
-					case -1:
-						// x *= -1  ->  x = -x  (11 -> 5 bytes)
+			if ic, ok2 := n.Right.(*IntConstant); ok2 {
+				switch ic.Val {
+				case -1:
+					// x *= -1  ->  x = -x  (11 -> 5 bytes)
+					lv2 := lv.Clone().(*LValue)
+					Replace(n, &Binop{
+						parent: n.parent, yy: n.yy, Op: '=',
+						Left:  lv,
+						Right: &Prefix{parent: n.parent, yy: n.yy, Op: '-', Right: lv2},
+					})
+					return true
+				case 2:
+					// x *= 2  ->  x += x  (10 -> 6 bytes, integer only)
+					if lv.GetType() == INTEGER {
 						lv2 := lv.Clone().(*LValue)
 						Replace(n, &Binop{
-							parent: n.parent, yy: n.yy, Op: '=',
-							Left:  lv,
-							Right: &Prefix{parent: n.parent, yy: n.yy, Op: '-', Right: lv2},
+							parent: n.parent, yy: n.yy, Op: ADD_ASSIGN,
+							Left: lv, Right: lv2,
 						})
 						return true
-					case 2:
-						// x *= 2  ->  x += x  (10 -> 6 bytes, integer only)
-						if lv.GetType() == INTEGER {
-							lv2 := lv.Clone().(*LValue)
-							Replace(n, &Binop{
-								parent: n.parent, yy: n.yy, Op: ADD_ASSIGN,
-								Left: lv, Right: lv2,
-							})
-							return true
-						}
 					}
 				}
 			}
 		case LSHIFT_ASSIGN:
 			// x <<= 1  ->  x += x  (14 -> 6 bytes, integer only)
-			if read {
-				if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 && lv.GetType() == INTEGER {
-					lv2 := lv.Clone().(*LValue)
-					Replace(n, &Binop{
-						parent: n.parent, yy: n.yy, Op: ADD_ASSIGN,
-						Left: lv, Right: lv2,
-					})
-					return true
-				}
+			if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 && lv.GetType() == INTEGER {
+				lv2 := lv.Clone().(*LValue)
+				Replace(n, &Binop{
+					parent: n.parent, yy: n.yy, Op: ADD_ASSIGN,
+					Left: lv, Right: lv2,
+				})
+				return true
 			}
 		}
 	}
