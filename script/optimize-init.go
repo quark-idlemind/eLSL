@@ -139,4 +139,3 @@ func (s *Script) CollectInits() {
 	}
 	s.Globals.Globals = globals
 }
-
