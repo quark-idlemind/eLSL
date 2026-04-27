@@ -389,7 +389,6 @@ Type | Zero Value | Description
 `vector` | `<0, 0, 0>` | \<X, Y, Z>; elements are floats
 `quaternion, rotation` | `<0, 0, 0, 1>` | \<X, Y, Z, S>; elements are floats
 `list` | `[]` | Array of elements.  Each element can be of any type other than list.
-`map` | `[]` | Key value pair built on top of lists
 
 In boolean operations, the zero value is false.  All other values are true.
 </details>
@@ -448,7 +447,6 @@ In addition to standard keywords there are additional extended keywords. These k
 * `$int`
 * `$keys`
 * `$len`
-* `$map`
 * `$returnSwitch`
 * `$switch`
 * `$void`
@@ -575,7 +573,6 @@ Statements are similar to the C programming language.  They may be assignments, 
   * `rotation`
   * `quaternion`
   * `list`
-  * `$map`
 
 * _lvalueList_
   * _lvalue_
@@ -625,13 +622,7 @@ Statements are similar to the C programming language.  They may be assignments, 
   * `$data [`_stringExpr, stringExpr_`]`
   * `$data [`_stringExpr_`] = `_stringExpr_
   * `$data [`_stringExpr_`, `_stringExpr_`] = `_stringExpr_
-  * _mapList_
 
-* _mapInitializer_
-  * `[` _mapList_ `]`
-* _mapList_
-  * _stringExpr_`:` _expr_
-  * _stringExpr_`:` _expr_ `,` _mapList_
 * _intExpr_
   * an expression evaluating to an integer
 * _number_
@@ -707,7 +698,6 @@ Operator | Meaning
 `lvalue++` | post-op increment
 `--lvalue` | pre-op decrement
 `lvalue--` | post-op decrement
-`?lvalue[stringExpr]` | existence check of map element
 
 ## left
 
@@ -811,7 +801,7 @@ Elide any unused assignments.
 Same as
 
 ```
-#pragma $alias $break $case $const $enum $init $inline $int $len $map $switch
+#pragma $alias $break $case $const $enum $init $inline $int $len $switch
 ```
 
 #### hoist
@@ -820,9 +810,6 @@ variable.  This appears to not save the anticipated space and may be removed.
 
 #### no-elide
 Do not elide and variables, expressions, statements, or functions
-
-#### no-map
-Do not include the builtin functions for maps.
 
 #### no-optimize
 Do not optimize the code.

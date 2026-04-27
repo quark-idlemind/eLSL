@@ -1654,7 +1654,6 @@ func (x *yyLex) pragma(pragma string) {
 	case "elide-assignments":
 	case "hoist":
 	case "no-elide":
-	case "no-map":
 	case "no-optimize":
 	case "print-call-tree":
 	case "print-tree-post":

@@ -31,8 +31,8 @@ const One ?= 2;			// Will not change previous assignment of One.
 const Eight = #3;		// Same a 1 << 3
 const TwoFiveSix = ##3;	// same as (1 << (1 << 3))
 
-const Hello = "Hello World";	// String contant
-const List = [One, 1];
+const Hello = "Hello World";	// String constant
+const List = [One, 1];		// Literal constant
 
 // Typecasts
 const TOne = (int)"1";
@@ -202,13 +202,6 @@ default {
 		x += a[3];
 		a[1:3] = ["Two", "Three"];
 		a[0] = "Three";
-
-		map m; // = [ "One": 1, "Two": 2 ];
-		m["One"] = 1;
-		m["Two"] = 2;
-		if (?m["Three"]) {
-			say("I am not printed beause the above is false");
-		}
 
 		int d, e, f;
 		d = -1;
