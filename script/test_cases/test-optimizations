@@ -159,3 +159,97 @@ OUTPUT:
 		x = x++;
 		return (x++);
 	}
+
+NAME:	multiply by small constants
+INPUT:	foo(1)
+	integer foo(integer x) {
+		integer a = x * 2;
+		integer b = x * 3;
+		integer c = x * 4;
+		return a + b + c;
+	}
+OUTPUT:
+	integer foo(integer x) {
+		integer a = x + x;
+		integer b = x + x + x;
+		integer c = x + x + x + x;
+		return a + b + c;
+	}
+
+NAME:	multiply-assign by small constants
+INPUT:	foo(1)
+	integer foo(integer x) {
+		x *= 2;
+		llOwnerSay(string(x));
+		x *= 3;
+		llOwnerSay(string(x));
+		x *= 4;
+		llOwnerSay(string(x));
+		return x;
+	}
+OUTPUT:
+	integer foo(integer x) {
+		x += x;
+		llOwnerSay((string)x);
+		x = x + x + x;
+		llOwnerSay((string)x);
+		x = x + x + x + x;
+		llOwnerSay((string)x);
+		return x;
+	}
+
+NAME:	left shift small constants
+INPUT:	foo(1)
+	integer foo(integer x) {
+		integer a = x << 1;
+		integer b = x << 2;
+		return a + b;
+	}
+OUTPUT:
+	integer foo(integer x) {
+		integer a = x + x;
+		integer b = x + x + x + x;
+		return a + b;
+	}
+
+NAME:	left shift large constant
+INPUT:	foo(1)
+	integer foo(integer x) {
+		return x << 3;
+	}
+OUTPUT:
+	integer foo(integer x) {
+		return x * 8;
+	}
+
+NAME:	left shift zero
+INPUT:	foo(1)
+	integer foo(integer x) {
+		return x << 0;
+	}
+OUTPUT:
+	integer foo(integer x) {
+		return x;
+	}
+
+NAME:	shift-assign
+INPUT:	foo(1)
+	integer foo(integer x) {
+		x <<= 1;
+		llOwnerSay(string(x));
+		x <<= 2;
+		llOwnerSay(string(x));
+		x <<= 3;
+		llOwnerSay(string(x));
+		return x;
+	}
+OUTPUT:
+	integer foo(integer x) {
+		x = x + x;
+		llOwnerSay((string)x);
+		x = x + x + x + x;
+		llOwnerSay((string)x);
+		x = x * 8;
+		llOwnerSay((string)x);
+		return x;
+	}

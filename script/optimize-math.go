@@ -20,9 +20,8 @@ import "math/bits"
 //	x *= 2   ->  x += x         (10 -> 6 bytes, integer LValue only)
 //	x *= 3   ->  x = (x+x)+x   (integer LValue only)
 //	x *= 4   ->  x = (x+x)+(x+x) (integer LValue only)
-//	x <<= 1  ->  x += x         (14 -> 6 bytes, integer LValue only)
-//	x <<= 2  ->  x = (x+x)+(x+x) (integer LValue only)
-//	x <<= n  ->  x *= (2^n)     (n >= 3, integer LValue only)
+//	(x <<= n is grammar-expanded to x = x<<n at parse time; optimized via
+//	 the SHIFT_LEFT expression rule below)
 //
 // Expression-context reductions:
 //
@@ -185,39 +184,6 @@ func mathStmt(t *AStatement, noElide bool) bool {
 							Left:  lv,
 							Right: &Binop{parent: n.parent, yy: n.yy, Op: '+', Left: xx1, Right: xx2},
 						})
-						return true
-					}
-				}
-			}
-		case LSHIFT_ASSIGN:
-			if ic, ok2 := n.Right.(*IntConstant); ok2 && lv.GetType() == INTEGER {
-				switch ic.Val {
-				case 1:
-					// x <<= 1  ->  x += x  (14 -> 6 bytes)
-					lv2 := lv.Clone().(*LValue)
-					Replace(n, &Binop{
-						parent: n.parent, yy: n.yy, Op: ADD_ASSIGN,
-						Left: lv, Right: lv2,
-					})
-					return true
-				case 2:
-					// x <<= 2  ->  x = (x+x)+(x+x)
-					lv2 := lv.Clone().(*LValue)
-					lv3 := lv.Clone().(*LValue)
-					lv4 := lv.Clone().(*LValue)
-					xx1 := &Binop{parent: n.parent, yy: n.yy, Op: '+', Left: lv2, Right: lv3}
-					xx2 := &Binop{parent: n.parent, yy: n.yy, Op: '+', Left: lv4, Right: lv.Clone().(Expression)}
-					Replace(n, &Binop{
-						parent: n.parent, yy: n.yy, Op: '=',
-						Left:  lv,
-						Right: &Binop{parent: n.parent, yy: n.yy, Op: '+', Left: xx1, Right: xx2},
-					})
-					return true
-				default:
-					// x <<= n  ->  x *= (2^n)  for n >= 3  (shift call cheaper as multiply)
-					if ic.Val > 2 && ic.Val < 31 {
-						n.Op = MUL_ASSIGN
-						n.Right = &IntConstant{yy: n.yy, Val: int32(1) << ic.Val}
 						return true
 					}
 				}
