@@ -16,9 +16,13 @@ import "math/bits"
 //	x--      ->  --x        (8 -> 6 bytes)
 //	x += 1   ->  ++x        (10 -> 6 bytes)
 //	x -= 1   ->  --x        (10 -> 6 bytes)
-//	x *= -1  ->  x = -x     (11 -> 5 bytes)
-//	x *= 2   ->  x += x     (10 -> 6 bytes, integer LValue only)
-//	x <<= 1  ->  x += x     (14 -> 6 bytes, integer LValue only)
+//	x *= -1  ->  x = -x         (11 -> 5 bytes)
+//	x *= 2   ->  x += x         (10 -> 6 bytes, integer LValue only)
+//	x *= 3   ->  x = (x+x)+x   (integer LValue only)
+//	x *= 4   ->  x = (x+x)+(x+x) (integer LValue only)
+//	x <<= 1  ->  x += x         (14 -> 6 bytes, integer LValue only)
+//	x <<= 2  ->  x = (x+x)+(x+x) (integer LValue only)
+//	x <<= n  ->  x *= (2^n)     (n >= 3, integer LValue only)
 //
 // Expression-context reductions:
 //
@@ -29,9 +33,14 @@ import "math/bits"
 //	n == 0     ->  !n             (integer)
 //	n != 0     ->  n              (integer, boolean context only)
 //	n != m     ->  n ^ m          (integer, boolean context, 8 -> 4 bytes)
-//	x * 2      ->  x + x          (integer, side-effect-free, 10 -> 6 bytes)
-//	2 * x      ->  x + x          (integer, side-effect-free)
-//	x << 1     ->  x + x          (integer, side-effect-free, 14 -> 6 bytes)
+//	x * 2      ->  x + x            (integer LValue, 10 -> 6 bytes)
+//	2 * x      ->  x + x            (integer LValue)
+//	x * 3      ->  (x+x)+x          (integer LValue)
+//	x * 4      ->  (x+x)+(x+x)      (integer LValue)
+//	x << 0     ->  x                (any side-effect-free integer)
+//	x << 1     ->  x+x              (LValue) or x*2 (expression)
+//	x << 2     ->  (x+x)+(x+x)      (LValue) or x*4 (expression)
+//	x << n     ->  x*(2^n)          (n >= 3, side-effect-free integer)
 //	x * 0      ->  0              (no side effects on x)
 //	0 * x      ->  0              (no side effects on x)
 //	x * 1      ->  x
@@ -150,17 +159,68 @@ func mathStmt(t *AStatement, noElide bool) bool {
 						})
 						return true
 					}
+				case 3:
+					// x *= 3  ->  x = (x+x)+x
+					if lv.GetType() == INTEGER {
+						lv2 := lv.Clone().(*LValue)
+						lv3 := lv.Clone().(*LValue)
+						xx := &Binop{parent: n.parent, yy: n.yy, Op: '+', Left: lv2, Right: lv3}
+						Replace(n, &Binop{
+							parent: n.parent, yy: n.yy, Op: '=',
+							Left:  lv,
+							Right: &Binop{parent: n.parent, yy: n.yy, Op: '+', Left: xx, Right: lv.Clone().(Expression)},
+						})
+						return true
+					}
+				case 4:
+					// x *= 4  ->  x = (x+x)+(x+x)
+					if lv.GetType() == INTEGER {
+						lv2 := lv.Clone().(*LValue)
+						lv3 := lv.Clone().(*LValue)
+						lv4 := lv.Clone().(*LValue)
+						xx1 := &Binop{parent: n.parent, yy: n.yy, Op: '+', Left: lv2, Right: lv3}
+						xx2 := &Binop{parent: n.parent, yy: n.yy, Op: '+', Left: lv4, Right: lv.Clone().(Expression)}
+						Replace(n, &Binop{
+							parent: n.parent, yy: n.yy, Op: '=',
+							Left:  lv,
+							Right: &Binop{parent: n.parent, yy: n.yy, Op: '+', Left: xx1, Right: xx2},
+						})
+						return true
+					}
 				}
 			}
 		case LSHIFT_ASSIGN:
-			// x <<= 1  ->  x += x  (14 -> 6 bytes, integer only)
-			if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 && lv.GetType() == INTEGER {
-				lv2 := lv.Clone().(*LValue)
-				Replace(n, &Binop{
-					parent: n.parent, yy: n.yy, Op: ADD_ASSIGN,
-					Left: lv, Right: lv2,
-				})
-				return true
+			if ic, ok2 := n.Right.(*IntConstant); ok2 && lv.GetType() == INTEGER {
+				switch ic.Val {
+				case 1:
+					// x <<= 1  ->  x += x  (14 -> 6 bytes)
+					lv2 := lv.Clone().(*LValue)
+					Replace(n, &Binop{
+						parent: n.parent, yy: n.yy, Op: ADD_ASSIGN,
+						Left: lv, Right: lv2,
+					})
+					return true
+				case 2:
+					// x <<= 2  ->  x = (x+x)+(x+x)
+					lv2 := lv.Clone().(*LValue)
+					lv3 := lv.Clone().(*LValue)
+					lv4 := lv.Clone().(*LValue)
+					xx1 := &Binop{parent: n.parent, yy: n.yy, Op: '+', Left: lv2, Right: lv3}
+					xx2 := &Binop{parent: n.parent, yy: n.yy, Op: '+', Left: lv4, Right: lv.Clone().(Expression)}
+					Replace(n, &Binop{
+						parent: n.parent, yy: n.yy, Op: '=',
+						Left:  lv,
+						Right: &Binop{parent: n.parent, yy: n.yy, Op: '+', Left: xx1, Right: xx2},
+					})
+					return true
+				default:
+					// x <<= n  ->  x *= (2^n)  for n >= 3  (shift call cheaper as multiply)
+					if ic.Val > 2 && ic.Val < 31 {
+						n.Op = MUL_ASSIGN
+						n.Right = &IntConstant{yy: n.yy, Val: int32(1) << ic.Val}
+						return true
+					}
+				}
 			}
 		}
 	}
@@ -317,6 +377,21 @@ func mathBinop(t *Binop) bool {
 						Replace(t, &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: t.Left.Clone().(Expression)})
 						return true
 					}
+				case 3:
+					// x * 3  ->  (x+x)+x  (integer local variable)
+					if lv, ok2 := t.Left.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
+						xx := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: lv.Clone().(Expression)}
+						Replace(t, &Binop{yy: t.yy, Op: '+', Left: xx, Right: lv.Clone().(Expression)})
+						return true
+					}
+				case 4:
+					// x * 4  ->  (x+x)+(x+x)  (integer local variable)
+					if lv, ok2 := t.Left.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
+						xx1 := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: lv.Clone().(Expression)}
+						xx2 := &Binop{yy: t.yy, Op: '+', Left: lv.Clone().(Expression), Right: lv.Clone().(Expression)}
+						Replace(t, &Binop{yy: t.yy, Op: '+', Left: xx1, Right: xx2})
+						return true
+					}
 				}
 			case *FloatConstant:
 				if v.Val == 1 {
@@ -343,6 +418,19 @@ func mathBinop(t *Binop) bool {
 					// 2 * x  ->  x + x  (integer local variable, 10 -> 6 bytes)
 					if lv, ok2 := t.Right.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
 						Replace(t, &Binop{yy: t.yy, Op: '+', Left: t.Right, Right: t.Right.Clone().(Expression)})
+						return true
+					}
+				case 3:
+					if lv, ok2 := t.Right.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
+						xx := &Binop{yy: t.yy, Op: '+', Left: t.Right, Right: lv.Clone().(Expression)}
+						Replace(t, &Binop{yy: t.yy, Op: '+', Left: xx, Right: lv.Clone().(Expression)})
+						return true
+					}
+				case 4:
+					if lv, ok2 := t.Right.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
+						xx1 := &Binop{yy: t.yy, Op: '+', Left: t.Right, Right: lv.Clone().(Expression)}
+						xx2 := &Binop{yy: t.yy, Op: '+', Left: lv.Clone().(Expression), Right: lv.Clone().(Expression)}
+						Replace(t, &Binop{yy: t.yy, Op: '+', Left: xx1, Right: xx2})
 						return true
 					}
 				}
@@ -412,10 +500,56 @@ func mathBinop(t *Binop) bool {
 		}
 
 	case SHIFT_LEFT:
-		// x << 1  ->  x + x  (integer local variable, 14 -> 6 bytes)
-		if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 1 {
-			if lv, ok2 := t.Left.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
-				Replace(t, &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: t.Left.Clone().(Expression)})
+		// Left shift is compiled to a function call (~13 bytes); addition and
+		// multiplication are cheaper.  For a plain LValue, small shifts use
+		// addition chains; for non-LValue expressions or larger shifts, multiply
+		// by the power of two (saves ~2-4 bytes vs the shift call).
+		ic, ok := t.Right.(*IntConstant)
+		if !ok || ic.Val < 0 {
+			break
+		}
+		isIntLV := func(e Expression) (*LValue, bool) {
+			lv, ok := e.(*LValue)
+			return lv, ok && lv.Expr == nil && lv.GetType() == INTEGER
+		}
+		switch ic.Val {
+		case 0:
+			// x << 0  ->  x
+			if !hasSideEffect(t.Left) {
+				Replace(t, t.Left)
+				return true
+			}
+		case 1:
+			// x << 1  ->  x + x  (plain LValue, 14 -> 4+ bytes)
+			if lv, ok := isIntLV(t.Left); ok {
+				Replace(t, &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: lv.Clone().(Expression)})
+				return true
+			}
+			// expr << 1  ->  expr * 2  (saves ~2 bytes over shift call)
+			if t.Left.GetType() == INTEGER && !hasSideEffect(t.Left) {
+				t.Op = '*'
+				t.Right = &IntConstant{yy: t.yy, Val: 2}
+				return true
+			}
+		case 2:
+			// x << 2  ->  (x+x)+(x+x)  (plain LValue, ~14 -> 8 bytes)
+			if lv, ok := isIntLV(t.Left); ok {
+				xx1 := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: lv.Clone().(Expression)}
+				xx2 := &Binop{yy: t.yy, Op: '+', Left: lv.Clone().(Expression), Right: lv.Clone().(Expression)}
+				Replace(t, &Binop{yy: t.yy, Op: '+', Left: xx1, Right: xx2})
+				return true
+			}
+			// expr << 2  ->  expr * 4  (saves ~2 bytes)
+			if t.Left.GetType() == INTEGER && !hasSideEffect(t.Left) {
+				t.Op = '*'
+				t.Right = &IntConstant{yy: t.yy, Val: 4}
+				return true
+			}
+		default:
+			// x << n  ->  x * (2^n)  for n >= 3  (multiply cheaper than shift call)
+			if ic.Val < 31 && t.Left.GetType() == INTEGER && !hasSideEffect(t.Left) {
+				t.Op = '*'
+				t.Right = &IntConstant{yy: t.yy, Val: int32(1) << ic.Val}
 				return true
 			}
 		}

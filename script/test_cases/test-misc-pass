@@ -339,7 +339,7 @@ OUTPUT:
 			llOwnerSay("1");
 		else if (a == 2)
 			llOwnerSay("2");
-		else if (a == (3 * a))
+		else if (a == (a + a + a))
 			llOwnerSay("3");
 		else
 			llOwnerSay("4");

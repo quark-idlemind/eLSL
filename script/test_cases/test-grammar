@@ -10,7 +10,7 @@ INPUT:	foo(1)
 OUTPUT:
 	integer foo(integer a) {
 		a = a >> 1;
-		a = a << 2;
+		a = a + a + a + a;
 		return a + 3;
 	}
 
