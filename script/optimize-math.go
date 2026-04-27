@@ -232,6 +232,19 @@ func mathCall(t *Call) bool {
 	return false
 }
 
+// mathInArith wraps an addition chain in CompoundExpression when it is
+// produced inside an arithmetic context that would mis-parse without parens.
+// Mirrors the same guard used by the division-to-shift conversion.
+func mathInArith(chain *Binop, parent Node) Expression {
+	if p, ok := parent.(*Binop); ok {
+		switch p.Op {
+		case '+', '-', '*', '/', '%':
+			return &CompoundExpression{yy: chain.yy, Expr: chain}
+		}
+	}
+	return chain
+}
+
 // mathBinop applies strength-reduction rules to a Binop node.
 // Returns true if a replacement or in-place modification was made.
 func mathBinop(t *Binop) bool {
@@ -340,14 +353,16 @@ func mathBinop(t *Binop) bool {
 					// Restricted to plain LValues (Expr==nil) because inlined parameters
 					// carry the parameter's INTEGER type even when the argument is a float.
 					if lv, ok2 := t.Left.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
-						Replace(t, &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: t.Left.Clone().(Expression)})
+						chain := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: lv.Clone().(Expression)}
+						Replace(t, mathInArith(chain, t.Parent()))
 						return true
 					}
 				case 3:
 					// x * 3  ->  (x+x)+x  (integer local variable)
 					if lv, ok2 := t.Left.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
 						xx := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: lv.Clone().(Expression)}
-						Replace(t, &Binop{yy: t.yy, Op: '+', Left: xx, Right: lv.Clone().(Expression)})
+						chain := &Binop{yy: t.yy, Op: '+', Left: xx, Right: lv.Clone().(Expression)}
+						Replace(t, mathInArith(chain, t.Parent()))
 						return true
 					}
 				case 4:
@@ -355,7 +370,8 @@ func mathBinop(t *Binop) bool {
 					if lv, ok2 := t.Left.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
 						xx1 := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: lv.Clone().(Expression)}
 						xx2 := &Binop{yy: t.yy, Op: '+', Left: lv.Clone().(Expression), Right: lv.Clone().(Expression)}
-						Replace(t, &Binop{yy: t.yy, Op: '+', Left: xx1, Right: xx2})
+						chain := &Binop{yy: t.yy, Op: '+', Left: xx1, Right: xx2}
+						Replace(t, mathInArith(chain, t.Parent()))
 						return true
 					}
 				}
@@ -383,20 +399,23 @@ func mathBinop(t *Binop) bool {
 				case 2:
 					// 2 * x  ->  x + x  (integer local variable, 10 -> 6 bytes)
 					if lv, ok2 := t.Right.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
-						Replace(t, &Binop{yy: t.yy, Op: '+', Left: t.Right, Right: t.Right.Clone().(Expression)})
+						chain := &Binop{yy: t.yy, Op: '+', Left: t.Right, Right: lv.Clone().(Expression)}
+						Replace(t, mathInArith(chain, t.Parent()))
 						return true
 					}
 				case 3:
 					if lv, ok2 := t.Right.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
 						xx := &Binop{yy: t.yy, Op: '+', Left: t.Right, Right: lv.Clone().(Expression)}
-						Replace(t, &Binop{yy: t.yy, Op: '+', Left: xx, Right: lv.Clone().(Expression)})
+						chain := &Binop{yy: t.yy, Op: '+', Left: xx, Right: lv.Clone().(Expression)}
+						Replace(t, mathInArith(chain, t.Parent()))
 						return true
 					}
 				case 4:
 					if lv, ok2 := t.Right.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
 						xx1 := &Binop{yy: t.yy, Op: '+', Left: t.Right, Right: lv.Clone().(Expression)}
 						xx2 := &Binop{yy: t.yy, Op: '+', Left: lv.Clone().(Expression), Right: lv.Clone().(Expression)}
-						Replace(t, &Binop{yy: t.yy, Op: '+', Left: xx1, Right: xx2})
+						chain := &Binop{yy: t.yy, Op: '+', Left: xx1, Right: xx2}
+						Replace(t, mathInArith(chain, t.Parent()))
 						return true
 					}
 				}
@@ -488,7 +507,8 @@ func mathBinop(t *Binop) bool {
 		case 1:
 			// x << 1  ->  x + x  (plain LValue, 14 -> 4+ bytes)
 			if lv, ok := isIntLV(t.Left); ok {
-				Replace(t, &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: lv.Clone().(Expression)})
+				chain := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: lv.Clone().(Expression)}
+				Replace(t, mathInArith(chain, t.Parent()))
 				return true
 			}
 			// expr << 1  ->  expr * 2  (saves ~2 bytes over shift call)
@@ -502,7 +522,8 @@ func mathBinop(t *Binop) bool {
 			if lv, ok := isIntLV(t.Left); ok {
 				xx1 := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: lv.Clone().(Expression)}
 				xx2 := &Binop{yy: t.yy, Op: '+', Left: lv.Clone().(Expression), Right: lv.Clone().(Expression)}
-				Replace(t, &Binop{yy: t.yy, Op: '+', Left: xx1, Right: xx2})
+				chain := &Binop{yy: t.yy, Op: '+', Left: xx1, Right: xx2}
+				Replace(t, mathInArith(chain, t.Parent()))
 				return true
 			}
 			// expr << 2  ->  expr * 4  (saves ~2 bytes)
