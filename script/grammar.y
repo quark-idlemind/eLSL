@@ -100,12 +100,10 @@ func (p *primNames) emit(w io.Writer) {
 	event         *Event
 	events        *Events
 	exprlist      *ExprList
-	exprmap       *Map
 	floatconstant *FloatConstant
 	function      *Function
 	intconstant   *IntConstant
 	list          *List
-	dict          *Map
 	quaternion    *Quaternion
 	script        *Script
 	state         *State
@@ -138,7 +136,6 @@ func (p *primNames) emit(w io.Writer) {
 %token			VECTOR
 %token			QUATERNION
 %token			LIST
-%token			MAP
 
 %token			CAP
 %token			DATA
@@ -252,8 +249,6 @@ func (p *primNames) emit(w io.Writer) {
 %type <expression>    unarypostfixexpression
 %type <exprlist>      expressionlist
 %type <exprlist>      nextexpressionlist
-%type <exprmap>       expressionmap
-%type <exprmap>       nextexpressionmap
 %type <floatconstant> fp_constant
 %type <function>      function_parameters
 %type <function>      global_function
@@ -263,7 +258,6 @@ func (p *primNames) emit(w io.Writer) {
 %type <intconstant>   integer_constant
 %type <keyword>       typename
 %type <list>          list_initializer
-%type <dict>          map_initializer
 %type <node>          global
 %type <quaternion>    quaternion_initializer
 %type <scope>         startscope
@@ -673,11 +667,6 @@ typename
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = LIST
-	}
-	| MAP
-	{
-		setScope(&yyVAL, yylex, yyDollar)
-		$$ = MAP
 	}
 	;
 
@@ -1560,44 +1549,6 @@ declaration
 	}
 	;
 
-expressionmap
-	: /* empty */
-	{
-		yyVAL.lex = setScope(&yyVAL, yylex, yyDollar)
-		yyVAL.scope = yyVAL.lex.scope
-		setScope(&yyVAL, yylex, yyDollar)
-		$$ = &Map{yy: yyVAL}
-	}
-	| nextexpressionmap
-	{
-		setScope(&yyVAL, yylex, yyDollar)
-		$$ = $1
-	}
-
-nextexpressionmap
-	: expression ':' expression
-	{
-		setScope(&yyVAL, yylex, yyDollar)
-		me := &MapEntry{
-			yy:    yyDollar[1],
-			Key:   $1,
-			Value: $3,
-		}
-		$$ = &Map{yy: yyDollar[1], Map: []Expression{me}}
-	}
-	| expression ':' expression ',' nextexpressionmap
-	{
-		setScope(&yyVAL, yylex, yyDollar)
-		me := &MapEntry{
-			yy:    yyDollar[1],
-			Key:   $1,
-			Value: $3,
-		}
-		$$ = $5
-		$5.Map = append([]Expression{me}, $5.Map...)
-	}
-	;
-
 expressionlist
 	: /* empty */
 	{
@@ -2192,11 +2143,6 @@ unarypostfixexpression
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = $1
 	}
-	| map_initializer
-	{
-		setScope(&yyVAL, yylex, yyDollar)
-		$$ = $1
-	}
 	| lvalue
 	{
 		setScope(&yyVAL, yylex, yyDollar)
@@ -2230,15 +2176,6 @@ unarypostfixexpression
 			yy:         yyDollar[1],
 			Name:       "$len",
 			Parameters: $3.Exprs,
-		}
-	}
-	| '?' identifier '[' expression ']'
-	{
-		setScope(&yyVAL, yylex, yyDollar)
-		$$ = &Call{
-			yy:         yyDollar[1],
-			Name:       "__mapExists",
-			Parameters: []Expression{yyDollar[2].newLValue($2), $4},
 		}
 	}
 	| identifier '(' expressionlist ')'
@@ -2329,25 +2266,6 @@ list_initializer
 		}
 	}
 	;
-
-map_initializer
-	: '[' '[' expressionmap ']' ']' %prec INITIALIZER
-	{
-		setScope(&yyVAL, yylex, yyDollar)
-		for _, e := range $3.Map {
-			e := e.(*MapEntry)
-			if e.Key.GetType() == LIST || e.Value.GetType() == LIST {
-				yyDollar[3].Errorf("maps must not contain lists")
-				break
-			}
-		}
-		$$ = &Map{
-			yy:  yyDollar[1],
-			Map: $3.Map,
-		}
-	}
-	;
-	
 
 lvalue
 	: identifier

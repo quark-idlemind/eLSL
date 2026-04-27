@@ -643,92 +643,6 @@ func (e *ExprList) variableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 
-type MapEntry struct {
-	parent Node
-	yy     yySymType
-	Key    Expression
-	Value  Expression
-}
-
-func (*MapEntry) GetType() KeyWord { return MAP }
-func (e *MapEntry) String() string {
-	return fmt.Sprintf("%v: %v", e.Key, e.Value)
-}
-
-type Map struct {
-	parent Node
-	yy     yySymType
-	Map    []Expression
-}
-
-func (*Map) GetType() KeyWord { return MAP }
-func (m *Map) Binop(op KeyWord, e Expression) Expression {
-	if !isConstant(m) || !isConstant(e) {
-		return nil
-	}
-	switch op {
-	case '+':
-		switch rhs := e.(type) {
-		case *Map:
-			for _, me := range rhs.Map {
-				me := me.(*MapEntry)
-				if i := m.entryIndex(me.Key); i >= 0 {
-					m.Map[i] = me
-				} else {
-					m.Map = append(m.Map, me)
-				}
-			}
-			return m
-		}
-	case '-', SUB_ASSIGN:
-		i := m.entryIndex(e)
-		if i >= 0 {
-			m.Map = append(m.Map[:i], m.Map[i+1:]...)
-			return m
-		}
-	default:
-		return nil
-	}
-	return nil
-}
-func (m *Map) entryIndex(e Expression) int {
-	k, ok := e.(*StringConstant)
-	if !ok {
-		return -1
-	}
-	for i, e := range m.Map {
-		e := e.(*MapEntry)
-		if sv, ok := e.Key.(*StringConstant); ok && sv.Val == k.Val {
-			return i
-		}
-	}
-	return -1
-}
-func (m *Map) toList() *List {
-	l := &List{
-		parent: m.parent,
-		yy:     m.yy,
-	}
-	for _, me := range m.Map {
-		me := me.(*MapEntry)
-		l.Exprs = append(l.Exprs, me.Key, me.Value)
-	}
-	return l
-
-}
-func (m *Map) String() string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "[")
-	for i, e := range m.Map {
-		if i != 0 {
-			fmt.Fprint(&b, ","+Space)
-		}
-		fmt.Fprint(&b, e)
-	}
-	fmt.Fprintf(&b, "]")
-	return b.String()
-}
-
 type FloatConstant struct {
 	parent Node
 	yy     yySymType
@@ -1206,8 +1120,6 @@ func (k KeyWord) String() string {
 		return "rotation"
 	case LIST:
 		return "list"
-	case MAP:
-		return "map"
 	case INC_OP:
 		return "++"
 	case DEC_OP:
@@ -1774,11 +1686,9 @@ Loop:
 		switch t := parent.(type) {
 		case *AStatement:
 		case *Block:
-			if s.Type != MAP {
-				s.RType = s.Type
-				// s.yy.Errorf("could not find type of slice")
-				break Loop
-			}
+			s.RType = s.Type
+			// s.yy.Errorf("could not find type of slice")
+			break Loop
 		case *If:
 			if me == t.Expr {
 				s.RType = INTEGER
@@ -1806,84 +1716,21 @@ Loop:
 			}
 		case *Slice:
 			if me == t.Start || me == t.Stop {
-				if s.Type == MAP {
-					s.RType = STRING
-				} else {
-					s.RType = INTEGER
-				}
+				s.RType = INTEGER
 			}
 		case Expression:
 			s.RType = t.GetType()
 		}
-		// A Slice can never expand to a map
-		if s.RType == MAP {
-			s.RType = 0
-		}
 		me = parent
 		parent = parent.Parent()
 	}
-	if s.Type == MAP {
-		if s.Start != s.Stop {
-			s.Start.YYp().Errorf("maps cannot index ranges")
-			return nil
-		}
-		if s.Start.GetType() != STRING {
-			s.Start.YYp().Errorf("maps keys are strings")
-			return nil
-		}
-		if s.Value == nil {
-			if s.RType == LIST {
-				s.Start.YYp().Errorf("map reference resolved to a list (internal error)")
-				return nil
-			}
-			name := "__mapFind_" + s.RType.String()
-
-			if false {
-				// The only time our return type is a MAP is when we are
-				// acting as a boolean.
-				if s.RType == MAP {
-					name = "__mapExists"
-					s.RType = INTEGER
-				}
-			}
-			return &Call{
-				parent:     s.parent,
-				yy:         s.yy,
-				Return:     s.RType,
-				Name:       name,
-				Parameters: []Expression{s.LHS, s.Start},
-			}
-		}
-		// We are assigning into a map
-		b := &Binop{
-			parent: s.parent,
-			yy:     s.yy,
-			Left:   s.LHS,
-			Op:     '=',
-			Right: &Call{
-				parent: s.parent,
-				yy:     s.yy,
-				Return: LIST,
-				Name:   "__mapAdd",
-				Parameters: []Expression{s.LHS, &List{
-					parent: s.parent,
-					yy:     s.yy,
-					Exprs: []Expression{
-						s.Start, s.Value,
-					},
-				}},
-			},
-		}
-		return b
-	} else {
-		if t := s.Start.GetType(); t != INTEGER {
-			s.Start.YYp().Errorf("indicies must be integers, not %v (%v)", t, s)
-			return nil
-		}
-		if t := s.Stop.GetType(); t != INTEGER {
-			s.Stop.YYp().Errorf("indicies must be integers, not %v (%v)", t, s)
-			return nil
-		}
+	if t := s.Start.GetType(); t != INTEGER {
+		s.Start.YYp().Errorf("indicies must be integers, not %v (%v)", t, s)
+		return nil
+	}
+	if t := s.Stop.GetType(); t != INTEGER {
+		s.Stop.YYp().Errorf("indicies must be integers, not %v (%v)", t, s)
+		return nil
 	}
 
 	var left, right KeyWord

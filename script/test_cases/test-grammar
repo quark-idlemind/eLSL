@@ -215,27 +215,6 @@ INPUT:
 ERROR:
 	rotation element must be x, y, z, or s, not a
 
-NAME:	list in map
-INPUT:
-	foo() {
-		int a = 7;
-		list b = [1,2,3];
-		$map m = [[ "a": a, "b": b]];
-	}
-ERROR:
-	maps must not contain lists
-
-NAME:	empty map
-INPUT:	foo
-	#pragma no-elide
-	foo() {
-		$map m = [[]];
-	}
-OUTPUT:
-	foo() {
-		list m = [];
-	}
-
 NAME:	constants
 INPUT:	foo()
 	foo() {

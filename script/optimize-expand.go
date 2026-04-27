@@ -156,43 +156,6 @@ func (s *Script) ExpandLen() {
 				default:
 					t.Name = "llGetListLength"
 				}
-			case MAP:
-				t.Name = "llGetListLength"
-				lex := p.YY()
-				switch c := p.(type) {
-				case *Map:
-					s.changed = true
-					Replace(t, &IntConstant{
-						parent: t,
-						yy:     lex,
-						Val:    int32(len(c.Map)),
-					})
-				default:
-					s.changed = true
-					binop := &Binop{
-						parent: t,
-						yy:     lex,
-						Op:     '/',
-					}
-					call := &Call{
-						parent: binop,
-						yy:     lex,
-						Name:   "llGetListLength",
-						Return: INTEGER,
-						Parameters: []Expression{
-							p,
-						},
-					}
-					two := &IntConstant{
-						parent: binop,
-						yy:     lex,
-						Val:    2,
-					}
-					binop.Left = call
-					binop.Right = two
-					Replace(t, binop)
-					reparent(t)
-				}
 			default:
 				// If this ever fires with a Binop argument, see git 2be5880
 				// for removed code that attempted to handle that case.

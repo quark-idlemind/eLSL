@@ -233,7 +233,6 @@ var str2type = map[string]KeyWord{
 	"quaternion": QUATERNION,
 	"rotation":   QUATERNION,
 	"list":       LIST,
-	"map":        MAP,
 	"void":       0,
 }
 

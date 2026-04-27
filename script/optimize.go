@@ -53,7 +53,6 @@ func (s *Script) Translate() (okay bool) {
 	reparent(s)
 	s.BasicChecks()
 	s.SetTypes() // Set up the types of all of our slices
-	s.ResolveMaps()
 	reparent(s)
 	s.ExpandSwitchAndSlice() // Expand all switch and slicestatements
 	s.CheckSources()         // Make sure relevant Source fields are filled
@@ -165,9 +164,6 @@ func (s *Script) Optimize() {
 	// s.FixBool()
 	// s.Revive()
 	s.CheckReturns()
-	if !s.lexer.pragmas["no-map"] {
-		s.AddBuiltins()
-	}
 	s.Simplify()
 	reparent(s)
 }

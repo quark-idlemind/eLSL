@@ -165,7 +165,6 @@ func TestLexTokens(t *testing.T) {
 		{input: "$inline", output: []*token{tok(INLINE, "$inline")}},
 		{input: "$int", output: []*token{tok(INTEGER, "$int")}},
 		{input: "$len", output: []*token{tok(LEN, "$len")}},
-		{input: "$map", output: []*token{tok(MAP, "$map")}},
 		{input: "$return", output: []*token{tok(IRETURN, "$return")}},
 		{input: "$returnSwitch", output: []*token{tok(RSWITCH, "$returnSwitch")}},
 		{input: "$switch", output: []*token{tok(SWITCH, "$switch")}},

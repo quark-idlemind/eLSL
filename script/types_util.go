@@ -142,14 +142,6 @@ func isConstant(v interface{}) bool {
 			}
 		}
 		return true
-	case *Map:
-		for _, e := range t.Map {
-			e := e.(*MapEntry)
-			if !isConstant(e.Key) || !isConstant(e.Value) {
-				return false
-			}
-		}
-		return true
 	case *Const:
 	default:
 		return false
@@ -178,8 +170,6 @@ func isFalse(v Node) (b bool) {
 		return t.Val == ""
 	case *List:
 		return len(t.Exprs) == 0
-	case *Map:
-		return len(t.Map) == 0
 	case *CompoundExpression:
 		return isFalse(t.Expr)
 	case *Binop:
@@ -205,8 +195,6 @@ func isTrue(v Node) (b bool) {
 		return t.Val != ""
 	case *List:
 		return len(t.Exprs) != 0
-	case *Map:
-		return len(t.Map) != 0
 	case *CompoundExpression:
 		return isTrue(t.Expr)
 	case *Binop:
@@ -245,26 +233,6 @@ func globalEval(e Expression) Expression {
 				return nil
 			}
 			t.Exprs[i] = ne
-		}
-		return t
-	case *Map:
-		for _, v := range t.Map {
-			v := v.(*MapEntry)
-			nk := globalEval(v.Key)
-			if nk == nil {
-				return nil
-			}
-			nv := globalEval(v.Value)
-			if nv == nil {
-				return nil
-			}
-			if _, ok := nv.(*List); ok {
-				return nil
-			}
-			v.Key = nk
-			v.Value = nv
-			//t.Map[i].Key = nk
-			//t.Map[i].Value = nv
 		}
 		return t
 	case *Vector:
@@ -714,7 +682,6 @@ func (yy *yySymType) checkSlice(name interface{}) KeyWord {
 	case LIST:
 	case STRING:
 	case STRING_CONSTANT:
-	case MAP:
 	default:
 		yy.Errorf("slices must be of type string or list")
 		return 0
@@ -746,7 +713,6 @@ func (yy *yySymType) checkList(name string) KeyWord {
 		return 0
 	case LIST:
 	case STRING:
-	case MAP:
 	default:
 		yy.Errorf("can only assign to list or string slice")
 		yy.Errorf("cannot slice %v", kind)
