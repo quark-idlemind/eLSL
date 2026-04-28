@@ -156,3 +156,104 @@ INPUT:
 	}
 ERROR:
 	syntax error: unexpected IDENTIFIER
+
+NAME:	if nesting
+INPUT:
+	integer a;
+	foo() {
+		if (a > 10 || a < 2) {
+			if (a != 0) {
+				llOwnerSay("x");
+			}
+		}
+		
+	}
+OUTPUT:
+	integer a;
+	foo() {
+		if ((a) && (a > 10 || a < 2))
+			llOwnerSay("x");
+	}
+
+NAME:	if nesting with else 1
+INPUT:
+	integer a;
+	foo() {
+		if (a > 10 || a < 2) {
+			if (a != 0) {
+				llOwnerSay("x");
+			} else {
+				llOwnerSay("0");
+			}
+		}
+		
+	}
+OUTPUT:
+	integer a;
+	foo() {
+		if (a > 10 || a < 2)
+			if (a)
+				llOwnerSay("x");
+			else
+				llOwnerSay("0");
+	}
+
+NAME:	if nesting with else 2
+INPUT:
+	integer a;
+	foo() {
+		if (a > 10 || a < 2) {
+			if (a != 0) {
+				llOwnerSay("x");
+			}
+		}else {
+			llOwnerSay("0");
+		}
+		
+	}
+OUTPUT:
+	integer a;
+	foo() {
+		if (a > 10 || a < 2) {
+			if (a)
+				llOwnerSay("x");
+		} else
+			llOwnerSay("0");
+	}
+
+NAME:	if nesting with side effect 1
+INPUT:
+	integer a;
+	foo() {
+		if (a > 10 || a < 2) {
+			if (++a != 0) {
+				llOwnerSay("x");
+			}
+		}
+		
+	}
+OUTPUT:
+	integer a;
+	foo() {
+		if (a > 10 || a < 2)
+			if (++a)
+				llOwnerSay("x");
+	}
+
+NAME:	if nesting with side effect 2
+INPUT:
+	integer a;
+	foo() {
+		if (a > 10 || ++a < 2) {
+			if (a != 0) {
+				llOwnerSay("x");
+			}
+		}
+		
+	}
+OUTPUT:
+	integer a;
+	foo() {
+		if ((a) && (a > 10 || ++a < 2))
+			llOwnerSay("x");
+	}
