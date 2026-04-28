@@ -1442,15 +1442,16 @@ func (q *Quaternion) variableStatus(uid UniqueID) VStatus {
 //
 //	[I], Target = Range(List, [Stride, [Index]]) { Body }
 type Range struct {
-	parent Node
-	Source *Source
-	yy     yySymType
-	Target *LValue
-	I      *LValue
-	List   Expression
-	Stride Expression
-	Index  Expression
-	Body   *Block
+	parent  Node
+	Source  *Source
+	yy      yySymType
+	Target  *LValue
+	I       *LValue
+	List    Expression
+	Stride  Expression
+	Index   Expression
+	Reverse bool
+	Body    *Block
 }
 
 func (*Range) amStatement() {}
@@ -1474,6 +1475,9 @@ func (r Range) variableStatus(uid UniqueID) VStatus {
 }
 
 func (r *Range) Expand() Statement {
+	if r.Reverse {
+		return r.reverseExpand()
+	}
 	block := &Block{
 		yy:     r.yy,
 		parent: r.parent,
@@ -1539,6 +1543,79 @@ func (r *Range) Expand() Statement {
 			Op:    KeyWord(ADD_ASSIGN),
 			Left:  r.I,
 			Right: r.Stride,
+		},
+		Body: r.Body,
+	})
+
+	r.Body.Statements = append([]Statement{
+		&AStatement{
+			yy: r.I.YY(),
+			Node: &Binop{
+				yy:   r.I.YY(),
+				Op:   KeyWord('='),
+				Left: r.Target,
+				Right: &Slice{
+					yy:    r.yy,
+					Type:  r.List.GetType(),
+					RType: r.Target.GetType(),
+					LHS:   r.List,
+					Start: r.I,
+					Stop:  r.I,
+				},
+			},
+		},
+	}, r.Body.Statements...)
+	return block
+}
+
+func (r *Range) reverseExpand() Statement {
+	block := &Block{
+		yy:     r.yy,
+		parent: r.parent,
+	}
+
+	block.Statements = []Statement{}
+
+	if r.I == nil {
+		vd := &VariableDecl{
+			yy:   r.yy,
+			Type: INTEGER,
+			Name: "__i__",
+		}
+		src := r.yy.scope.Add(&vd.yy, vd.Type, vd.Name, vd)
+
+		block.Statements = append(block.Statements, vd)
+		r.I = &LValue{
+			yy:     r.yy,
+			Type:   INTEGER,
+			Name:   "__i__",
+			Source: src,
+		}
+	}
+
+	block.Statements = append(block.Statements, &For{
+		yy: r.yy,
+		Expr1: &Binop{
+			yy:   r.I.YY(),
+			Op:   '=',
+			Left: r.I,
+			Right: &Call{
+				yy:         r.yy,
+				Name:       "$len",
+				Parameters: []Expression{r.List},
+			},
+		},
+		Expr2: &Binop{
+			yy:    r.I.YY(),
+			Op:    '>',
+			Left:  r.I,
+			Right: ZeroInt,
+		},
+		Expr3: &Binop{
+			yy:    r.I.YY(),
+			Op:    KeyWord(SUB_ASSIGN),
+			Left:  r.I,
+			Right: One,
 		},
 		Body: r.Body,
 	})

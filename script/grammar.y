@@ -222,6 +222,7 @@ func (p *primNames) emit(w io.Writer) {
 %token			NOSIDEEFFECT
 %token			REFERENCE
 %token			RANGE
+%token			REVRANGE
 
 %token			PERIOD
 
@@ -1293,6 +1294,27 @@ range
 			Stride: $5,
 			Index: $7,
 			Body: $9,
+		}
+	}
+	| REVRANGE '(' expression ')' block
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Range {
+			yy: yyDollar[1],
+			List: $3,
+			Body: $5,
+			Reverse: true,
+		}
+	}
+	| REVRANGE '(' expression ',' expression ')' block
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Range {
+			yy: yyDollar[1],
+			List: $3,
+			Stride: $5,
+			Body: $7,
+			Reverse: true,
 		}
 	}
 	;
