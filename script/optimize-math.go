@@ -545,6 +545,12 @@ func mathBinop(t *Binop) bool {
 		if !ok {
 			return false
 		}
+		// Guard: converting += 1 to ++x introduces a read of lv in CountVars
+		// (Prefix DEC/INC counts as Read+Write, Binop assignment counts as
+		// Write only).  Defer to mathStmt which has the noElide override.
+		if lv.Source == nil || lv.Source.Read == 0 {
+			return false
+		}
 		// x += 1  ->  ++x  (10 -> 6 bytes)
 		if ic, ok2 := t.Right.(*IntConstant); ok2 && ic.Val == 1 {
 			Replace(t, &Prefix{parent: t.parent, yy: t.yy, Op: INC_OP, Right: lv})
@@ -553,6 +559,10 @@ func mathBinop(t *Binop) bool {
 	case SUB_ASSIGN:
 		lv, ok := t.Left.(*LValue)
 		if !ok {
+			return false
+		}
+		// Same guard as ADD_ASSIGN above.
+		if lv.Source == nil || lv.Source.Read == 0 {
 			return false
 		}
 		// x -= 1  ->  --x  (10 -> 6 bytes)
