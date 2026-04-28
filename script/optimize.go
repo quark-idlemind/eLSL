@@ -45,8 +45,8 @@ func (s *Script) Translate() (okay bool) {
 	s.ExpandPragmas()
 	s.ExpandForSimple()
 	s.ExpandConst() // Expand all constants
-	s.ExpandLen()
 	s.ExpandRange() // Expand all range statements
+	s.ExpandLen()
 
 	// These all should only need to be done once.
 	s.CollectInits()
