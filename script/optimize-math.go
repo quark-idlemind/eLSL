@@ -540,6 +540,26 @@ func mathBinop(t *Binop) bool {
 				return true
 			}
 		}
+	case ADD_ASSIGN:
+		lv, ok := t.Left.(*LValue)
+		if !ok {
+			return false
+		}
+		// x += 1  ->  ++x  (10 -> 6 bytes)
+		if ic, ok2 := t.Right.(*IntConstant); ok2 && ic.Val == 1 {
+			Replace(t, &Prefix{parent: t.parent, yy: t.yy, Op: INC_OP, Right: lv})
+			return true
+		}
+	case SUB_ASSIGN:
+		lv, ok := t.Left.(*LValue)
+		if !ok {
+			return false
+		}
+		// x -= 1  ->  --x  (10 -> 6 bytes)
+		if ic, ok2 := t.Right.(*IntConstant); ok2 && ic.Val == 1 {
+			Replace(t, &Prefix{parent: t.parent, yy: t.yy, Op: DEC_OP, Right: lv})
+			return true
+		}
 	}
 
 	return false
