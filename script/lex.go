@@ -322,6 +322,8 @@ type yyLex struct {
 	definitions *definitions.Definitions
 	trace       io.WriteCloser
 	traceDepth  int
+	passes1     int // number of passes through the first optimizer loop
+	passes2     int // number of passes through the second optimizer loop
 }
 
 type UniqueID struct {
@@ -348,6 +350,8 @@ type Result struct {
 	CXRefIDs      []UniqueID
 	PrintCallTree func()
 	Pragmas       []string
+	Passes1       int // number of passes through the optimizer
+	Passes2       int // number of passes through the optimizer
 }
 
 type Error struct {
@@ -449,6 +453,8 @@ func (x *yyLex) results(code int) Result {
 		CXRef:         map[UniqueID][]Location{},
 		PrintCallTree: func() {},
 		Pragmas:       x.pragmaList(),
+		Passes1:       x.passes1,
+		Passes2:       x.passes2,
 	}
 	if x.pragmas["print-call-tree"] {
 		r.PrintCallTree = x.script.PrintCallTree

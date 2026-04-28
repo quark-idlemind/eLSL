@@ -100,6 +100,7 @@ func (s *Script) Optimize() {
 	cnt := 0
 	s.changed = true
 	for s.changed {
+		s.lexer.passes1++
 		cnt++
 		if cnt > 50 {
 			panic("looping")
@@ -129,6 +130,7 @@ func (s *Script) Optimize() {
 	// handled all the init functions.
 	cnt = 0
 	for s.changed {
+		s.lexer.passes2++
 		cnt++
 		if cnt > 50 {
 			panic("looping")
