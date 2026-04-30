@@ -1311,6 +1311,15 @@ type NoSideEffectDecl struct {
 func (*NoSideEffectDecl) amStatement()   {}
 func (*NoSideEffectDecl) String() string { return "" }
 
+type HasSideEffectDecl struct {
+	parent   Node
+	yy       yySymType
+	FuncName string
+}
+
+func (*HasSideEffectDecl) amStatement()   {}
+func (*HasSideEffectDecl) String() string { return "" }
+
 type ReferenceDecl struct {
 	parent   Node
 	yy       yySymType

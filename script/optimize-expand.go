@@ -50,9 +50,16 @@ func (s *Script) ExpandPragmas() {
 		switch t := n.(type) {
 		case *NoSideEffectDecl:
 			if src := t.yy.Lookup(t.FuncName); src != nil {
-				src.NoSideEffect = true
+				src.SideEffect = NoSideEffect
 			} else {
 				t.yy.Errorf("$noSideEffect: unknown identifier %s", t.FuncName)
+			}
+			Replace(t, &EmptyStatement{yy: t.yy})
+		case *HasSideEffectDecl:
+			if src := t.yy.Lookup(t.FuncName); src != nil {
+				src.SideEffect = HasSideEffect
+			} else {
+				t.yy.Errorf("$hasSideEffect: unknown identifier %s", t.FuncName)
 			}
 			Replace(t, &EmptyStatement{yy: t.yy})
 		case *ReferenceDecl:

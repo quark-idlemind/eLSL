@@ -220,6 +220,7 @@ func (p *primNames) emit(w io.Writer) {
 %token			PRINT
 %token			GETPRIMS
 %token			NOSIDEEFFECT
+%token			HASSIDEEFFECT
 %token			REFERENCE
 %token			RANGE
 %token			REVRANGE
@@ -451,6 +452,11 @@ global
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &NoSideEffectDecl{yy: yyDollar[1], FuncName: $3}
+	}
+	| HASSIDEEFFECT '(' identifier ')' ';'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &HasSideEffectDecl{yy: yyDollar[1], FuncName: $3}
 	}
 	| REFERENCE '(' identifier ')' ';'
 	{

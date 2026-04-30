@@ -7,18 +7,26 @@ import (
 	"github.com/quark-idlemind/elsl/script/definitions"
 )
 
+type SideEffect int
+
+const (
+	SideEffectUnknown SideEffect = iota
+	HasSideEffect
+	NoSideEffect
+)
+
 type Source struct {
-	Uid          UniqueID // Unique ID identifying this item
-	Type         KeyWord  // What type of thing this is
-	Name         string   // Name of the variable, const, function
-	Scope        *Scope
-	IsParameter  bool // true if this is a parameter
-	Node         Expression
-	Read         int
-	Write        int
-	Refs         []Ref
-	NoSideEffect bool // $noSideEffect: calls to this function have no side effects
-	Referenced   bool // $reference: keep this function even if unreached
+	Uid         UniqueID // Unique ID identifying this item
+	Type        KeyWord  // What type of thing this is
+	Name        string   // Name of the variable, const, function
+	Scope       *Scope
+	IsParameter bool // true if this is a parameter
+	Node        Expression
+	Read        int
+	Write       int
+	Refs        []Ref
+	SideEffect  SideEffect // $noSideEffect / $hasSideEffect pragma
+	Referenced  bool       // $reference: keep this function even if unreached
 }
 
 type Ref struct {
