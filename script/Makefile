@@ -1,4 +1,4 @@
-all: grammar.go types_all.go types_generated.go
+all: side-effect.go grammar.go types_all.go types_generated.go
 
 install: all
 	cd ..; go install
@@ -73,3 +73,6 @@ test%:
 LSLPARSE=$(shell which lslparse)
 otest%:
 	autocmd --clear ${LSLPARSE} test_cases/$@ -- ${LSLPARSE} test_cases/$@
+
+side-effect.go: NoSideEffect.txt HasSideEffect.txt side-effect.sh
+	./side-effect.sh > side-effect.go
