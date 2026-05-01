@@ -729,11 +729,14 @@ func hasSideEffect(n Node) bool {
 	n.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
 		case *Call:
-			if t.Source != nil && t.Source.SideEffect == NoSideEffect {
+			if found {
+				return false
+			}
+			if t.Source == nil {
 				return true // descend into arguments
 			}
-			found = true
-			return false
+			found = t.Source.SideEffect != NoSideEffect
+			return !found
 		case *Return, *SwitchState, *Break, *Jump, *IReturn, *Variable, *VariableDecl, *Label:
 			found = true
 			return false

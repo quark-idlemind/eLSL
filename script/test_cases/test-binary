@@ -36,6 +36,7 @@ OUTPUT:
 
 NAME:	float
 INPUT:	foo
+	$hasSideEffect(llFabs);
 	f(float f) { llFabs(f); }
 	foo() {
 		f(1e5);

@@ -139,6 +139,7 @@ func (x *yyLex) initScope() {
 			Node: nf,
 		}
 	}
+	x.pushImport("$side effects$", sideEffectSrc)
 	{
 		f := yy.newFunction(yy.makeFunction(0, "$error"))
 		f.Parameters = []*Variable{

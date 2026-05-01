@@ -266,6 +266,8 @@ Check:
 			if line[len(line)-1] != ')' {
 				line += "()"
 			}
+			x := strings.Index(line, "(")
+			t.Input = fmt.Sprintf("$hasSideEffect(%s);\n", line[:x])
 			t.trailer = fmt.Sprintf(`
 default {
 	state_entry() {

@@ -99,6 +99,7 @@ OUTPUT:
 	}
 NAME:	unused
 INPUT:	bob("")
+	$hasSideEffect(llGetSubString);
 	$inline foo(string s, integer i) {
 		llGetSubString(s, i, i);
 		llOwnerSay(s);

@@ -10,6 +10,7 @@ OUTPUT:
 	}
 NAME:	data10
 INPUT: foo()
+	$hasSideEffect(llLinksetDataFindKeys);
 	foo() {
 		$find($data, "pattern");
 	}
@@ -20,6 +21,7 @@ OUTPUT:
 	}
 NAME:	data11
 INPUT: foo()
+	$hasSideEffect(llLinksetDataFindKeys);
 	foo() {
 		$find($data, "pattern", 1);
 	}
@@ -30,6 +32,7 @@ OUTPUT:
 	}
 NAME:	data12
 INPUT: foo()
+	$hasSideEffect(llLinksetDataFindKeys);
 	foo() {
 		$find($data, "pattern", 1, 2);
 	}
@@ -40,6 +43,7 @@ OUTPUT:
 	}
 NAME:	data13
 INPUT: foo()
+	$hasSideEffect(llLinksetDataListKeys);
 	foo() {
 		$keys($data);
 	}
@@ -50,6 +54,7 @@ OUTPUT:
 	}
 NAME:	data14
 INPUT: foo()
+	$hasSideEffect(llLinksetDataListKeys);
 	foo() {
 		$keys($data, 1);
 	}
@@ -60,6 +65,7 @@ OUTPUT:
 	}
 NAME:	data15
 INPUT: foo()
+	$hasSideEffect(llLinksetDataListKeys);
 	foo() {
 		$keys($data, 1, 2);
 	}

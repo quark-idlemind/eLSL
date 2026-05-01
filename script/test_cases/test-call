@@ -41,6 +41,7 @@ ERROR:
 
 NAME:	err-call4
 INPUT:
+	$hasSideEffect(llFabs);
 	foo(integer a) {
 		llFabs(1.);
 	}

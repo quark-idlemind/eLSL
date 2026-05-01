@@ -111,6 +111,7 @@ func (s *Script) Optimize() {
 		s.OptimizeConstSlice()
 		s.OptimizeCalls()
 		s.CheckUndefined()
+		s.CheckSideEfects()
 		s.FoldWriteChains()
 		s.FoldGlobalWriteChains()
 		s.CheckVars()

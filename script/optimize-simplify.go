@@ -34,17 +34,6 @@ func (s *Script) Simplify() {
 			n = a
 		}
 		switch t := n.(type) {
-		case *Event:
-			return true
-			if len(t.Body.Statements) == 0 {
-				pt := t.parent.(*Events)
-				for i, e := range pt.Events {
-					if e == t {
-						pt.Events = append(pt.Events[:i], pt.Events[i+1:]...)
-						break
-					}
-				}
-			}
 		case *Do:
 			if appendLabel("do", t.Label, t) {
 				t.Label = ""
