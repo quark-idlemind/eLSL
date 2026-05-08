@@ -120,11 +120,14 @@ func (s *Script) Optimize() {
 		s.FoldWriteChains()
 		s.FoldGlobalWriteChains()
 		s.CheckVars()
-		s.CheckErrors()
 		if s.lexer.pragmas["auto-inline"] {
 			s.AutoInline() // experimental: inline functions called exactly once
 		}
 	}
+	// $error calls are only created at parse time; they can't appear
+	// during optimization.  Hoisting CheckErrors out of the loop saves
+	// one walk per inner iteration.
+	s.CheckErrors()
 	loops := cnt
 	if cnt > maxloop1 {
 		maxloop1 = cnt
@@ -145,11 +148,11 @@ func (s *Script) Optimize() {
 		s.changed = false
 		s.Optimize1()
 		s.Rewrite()
-		s.CheckErrors()
 		if s.lexer.pragmas["elide-assignments"] {
 			s.ElideUnusedAssignments()
 		}
 	}
+	s.CheckErrors()
 	s.WalkStates(nil)
 	s.CheckVars()
 	s.HoistConstants()
