@@ -15,15 +15,15 @@ func (s *Script) WalkStates(fn func(Node)) {
 	if s.States == nil {
 		return
 	}
+	// New epoch -- everything's reached field still holds the previous
+	// epoch's value, so isReached() is automatically false on entry.
+	s.lexer.reachEpoch++
+
 	w := &walker{
 		funcs:  map[string]*Function{},
 		states: map[string]*State{},
 	}
 
-	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
-		n.YYp().reached = false
-		return true
-	})
 	if globals := s.Globals; globals != nil {
 		for _, global := range globals.Globals {
 			if f, ok := global.(*Function); ok {
@@ -41,7 +41,7 @@ func (s *Script) WalkStates(fn func(Node)) {
 	if !ok {
 		return
 	}
-	n.YYp().reached = true
+	markReached(n)
 	n.Walk(DepthFirst, nil, w.sweep)
 
 	for _, init := range s.Inits[""] {
@@ -52,7 +52,7 @@ func (s *Script) WalkStates(fn func(Node)) {
 		var nodes []Node
 		for _, global := range globals.Globals {
 			if f, ok := global.(*Function); ok {
-				if f.yy.reached || f.Name == "_getPrimNames" {
+				if isReached(f) || f.Name == "_getPrimNames" {
 					nodes = append(nodes, f)
 				} else if f.Source != nil && f.Source.Referenced {
 					nodes = append(nodes, f)
@@ -70,7 +70,7 @@ func (s *Script) WalkStates(fn func(Node)) {
 	if states := s.States; states != nil {
 		var nodes []*State
 		for _, state := range states.States {
-			if state.yy.reached {
+			if isReached(state) {
 				nodes = append(nodes, state)
 			} else {
 				state.yy.lex.Trace("Elide statement")
@@ -81,7 +81,7 @@ func (s *Script) WalkStates(fn func(Node)) {
 	}
 	for _, n := range w.funcs {
 		n.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
-			if st, ok := n.(Statement); ok && !st.YYp().reached {
+			if st, ok := n.(Statement); ok && !isReached(st) {
 				st.YYp().lex.Trace("Elide statement")
 				Replace(n, &NoStatement{})
 			}
@@ -90,7 +90,7 @@ func (s *Script) WalkStates(fn func(Node)) {
 	}
 	for _, n := range w.states {
 		n.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
-			if st, ok := n.(Statement); ok && !st.YYp().reached {
+			if st, ok := n.(Statement); ok && !isReached(st) {
 				st.YYp().lex.Trace("Elide statement")
 				Replace(n, &NoStatement{})
 			}
@@ -107,13 +107,13 @@ func isLabel(n Node, name string) bool {
 }
 
 func (w *walker) sweep(n Node, chain []Node, _ int) bool {
-	if n.YYp().reached {
+	if isReached(n) {
 		return false
 	}
 	if w.fn != nil {
 		w.fn(n)
 	}
-	n.YYp().reached = true
+	markReached(n)
 	switch t := n.(type) {
 	default:
 		return true
@@ -145,7 +145,7 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 	case *Block:
 		elide := false
 		for i, sn := range t.Statements {
-			sn.YYp().reached = true
+			markReached(sn)
 			if _, ok := sn.(*Label); ok {
 				elide = false
 			}

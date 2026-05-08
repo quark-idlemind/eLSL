@@ -93,7 +93,7 @@ type yySymType struct {
 	file     string
 	data     []byte // source where error came from
 	index    int    // index into source at end of token
-	reached  bool
+	reached  int // epoch counter; matches yy.lex.reachEpoch when marked
 	oldScope int
 	scope    *Scope
 

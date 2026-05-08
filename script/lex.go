@@ -326,6 +326,7 @@ type yyLex struct {
 	traceDepth  int
 	passes1     int // number of passes through the first optimizer loop
 	passes2     int // number of passes through the second optimizer loop
+	reachEpoch  int // current "reached" epoch; incremented per Sweep/WalkStates
 }
 
 type UniqueID struct {

@@ -146,16 +146,29 @@ func removeIdentifier(n Node, s *Source) {
 	}
 }
 
+// isReached reports whether n has been marked reached in the current
+// reachEpoch.  Mark is per-pass; the global lex.reachEpoch counter is
+// incremented at the start of Sweep / WalkStates so all previously-set
+// 'reached' values are automatically stale on entry.
+func isReached(n Node) bool {
+	yy := n.YYp()
+	return yy.reached == yy.lex.reachEpoch
+}
+
+// markReached records n as reached in the current reachEpoch.
+func markReached(n Node) {
+	yy := n.YYp()
+	yy.reached = yy.lex.reachEpoch
+}
+
 // Sweep the script looking for any statements that can never be called.
 // Only do this if we have states.
 func (s *Script) Sweep() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
-	// Clear out any previous results.
-	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
-		n.YYp().reached = false
-		return true
-	})
+	// Bump the epoch -- previous "reached" values become automatically
+	// stale.  This replaces an O(tree-size) clear walk.
+	s.lexer.reachEpoch++
 
 	// Sweep each event handler
 	if s.States != nil {
@@ -191,8 +204,7 @@ func (s *Script) Sweep() {
 			return true
 		}
 		for i, st := range b.Statements {
-			yy := st.YY()
-			if !yy.reached {
+			if !isReached(st) {
 				s.elide(st, "unreachable code")
 				b.Statements[i] = &NoStatement{}
 			}
@@ -223,11 +235,11 @@ func Sweep(n Node) {
 		return
 	}
 	// Don't loop from Jumps!
-	if n.YYp().reached {
+	if isReached(n) {
 		return
 	}
 	if c, ok := n.(*Call); ok {
-		n.YYp().reached = true
+		markReached(n)
 		for _, p := range c.Parameters {
 			Sweep(p)
 		}
@@ -236,7 +248,7 @@ func Sweep(n Node) {
 		}
 		return
 	}
-	n.YYp().reached = true
+	markReached(n)
 
 	switch t := n.(type) {
 	case *Init:
@@ -278,7 +290,7 @@ func Sweep(n Node) {
 		if src == nil {
 			return
 		}
-		src.Node.YYp().reached = true
+		markReached(src.Node)
 		b, ok := src.Node.Parent().(*Block)
 		if ok {
 			for i, s := range b.Statements {
@@ -306,14 +318,14 @@ func SweepExpr(n Node) {
 	if _, ok := n.(Expression); !ok {
 		return
 	}
-	if n.YYp().reached {
+	if isReached(n) {
 		return
 	}
 	n.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		if c, ok := n.(*Call); ok {
 			Sweep(c)
 		}
-		n.YYp().reached = true
+		markReached(n)
 		return true
 	})
 }
