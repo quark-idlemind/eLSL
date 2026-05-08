@@ -166,13 +166,14 @@ INPUT:
 				llOwnerSay("x");
 			}
 		}
-		
+
 	}
 OUTPUT:
 	integer a;
 	foo() {
-		if ((a) && (a > 10 || a < 2))
-			llOwnerSay("x");
+		if (a > 10 || a < 2)
+			if (a)
+				llOwnerSay("x");
 	}
 
 NAME:	if nesting with else 1
@@ -249,11 +250,12 @@ INPUT:
 				llOwnerSay("x");
 			}
 		}
-		
+
 	}
 OUTPUT:
 	integer a;
 	foo() {
-		if ((a) && (a > 10 || ++a < 2))
-			llOwnerSay("x");
+		if (a > 10 || ++a < 2)
+			if (a)
+				llOwnerSay("x");
 	}

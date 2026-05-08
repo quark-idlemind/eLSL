@@ -111,34 +111,6 @@ func (s *Script) Simplify() {
 			// LSL only supports float32 so make sure our floats don't have
 			// extra precision.
 			t.Val = float64(float32(t.Val))
-		case *If:
-			//    if (expr1)
-			//        if (expr2)
-			//            body
-			//    -> if (expr2 && expr1) body
-			//
-			// There must be no else clause in either statement.
-			// expr2 can have no side effects.  LSL evaluates right
-			// to left so we place expr2 on the left hand side so
-			// expr1 is evaluated first.
-			if ci, ok := t.Body.(*If); ok && t.Else == nil && ci.Else == nil && !hasSideEffect(ci.Expr) {
-				t.Expr = &Binop{
-					parent: n.Parent(),
-					yy:     n.YY(),
-					Op:     BOOLEAN_AND,
-					Right: &CompoundExpression{
-						parent: n.Parent(),
-						yy:     n.YY(),
-						Expr:   t.Expr,
-					},
-					Left: &CompoundExpression{
-						parent: n.Parent(),
-						yy:     n.YY(),
-						Expr:   ci.Expr,
-					},
-				}
-				t.Body = ci.Body
-			}
 		}
 		return true
 	})
