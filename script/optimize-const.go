@@ -1,9 +1,5 @@
 package script
 
-import (
-	"strings"
-)
-
 // cloneExpr returns a shallow copy of a constant expression node so that
 // each use-site gets its own distinct node.  This prevents the hoist pass
 // from treating a shared node (still reachable through the *Const parent
@@ -47,118 +43,6 @@ func (s *Script) ExpandConst() {
 		}
 		return true
 	})
-}
-
-func (s *Script) OptimizeConstSlice() {
-	defer s.TraceIn()()
-	defer s.bailOnFailure()
-	if s.States == nil && s.Globals == nil {
-		return
-	}
-	s.reparentIfNeeded()
-	changed := false
-	defer func() {
-		if changed {
-			s.changed = true
-		}
-	}()
-
-	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
-		call, ok := n.(*Call)
-		if !ok || len(call.Parameters) == 0 {
-			return true
-		}
-
-		value := getConstValue(call.Parameters[0])
-		if value == nil {
-			return true
-		}
-
-		yy := n.YYp()
-		switch call.Name {
-		case "llList2String",
-			"llList2Key",
-			"llList2Integer",
-			"llList2Float",
-			"llList2Vector",
-			"llList2Quaternion":
-			cList, ok := value.(*List)
-			if !ok {
-				yy.Errorf("%s called with constant %v", call.Name, value.GetType())
-				return false
-			}
-			index, ok := getIndex(call.Name, call.Parameters[1], len(cList.Exprs))
-			if !ok {
-				return true
-			}
-			if Replace(call, cList.Exprs[index]) {
-				changed = true
-				return false
-			}
-		case "llList2List":
-			cList, ok := value.(*List)
-			if !ok {
-				yy.Errorf("%s called with constant %v", call.Name, value.GetType())
-				return false
-			}
-			start, stop, ok := getIndicies(call.Name, call.Parameters[1], call.Parameters[2], len(cList.Exprs))
-			if !ok {
-				return true
-			}
-			if Replace(call, &List{
-				parent: call.parent,
-				yy:     cList.yy,
-				Exprs:  cList.Exprs[start : stop+1],
-			}) {
-				changed = true
-				return false
-			}
-		case "llGetSubString":
-			sc, ok := value.(*StringConstant)
-			if !ok {
-				yy.Errorf("%s called with constant %v", call.Name, value.GetType())
-				return false
-			}
-			start, stop, ok := getIndicies(call.Name, call.Parameters[1], call.Parameters[2], len(sc.Val))
-			if !ok {
-				return true
-			}
-			if Replace(call, &StringConstant{
-				parent: call.parent,
-				yy:     sc.yy,
-				Val:    sc.Val[start : stop+1],
-			}) {
-				changed = true
-				return false
-			}
-		case "llSubStringIndex":
-			source, ok := value.(*StringConstant)
-			if !ok {
-				return true
-			}
-			pattern, ok := getConstValue(call.Parameters[1]).(*StringConstant)
-			if !ok {
-				return true
-			}
-			if Replace(call, &IntConstant{
-				parent: call.parent,
-				yy:     source.yy,
-				Val:    int32(strings.Index(source.Val, pattern.Val)),
-			}) {
-				changed = true
-				return false
-			}
-
-			if _, ok := value.(*StringConstant); !ok {
-				yy.Errorf("%s called with constant %v", call.Name, value.GetType())
-				return false
-			}
-		default:
-			return true
-		}
-		return true
-	})
-	s.Sweep()
 }
 
 func getConstValue(e Expression) Expression {
@@ -254,17 +138,6 @@ func (s *Script) Optimize1() {
 	saw := map[string]bool{}
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
-		case *LValue:
-			// This was: if isConstant(t.Expr)
-			// But inlining non-numeric/non-string values
-			// is probably not profitable unless they
-			// are only used once.
-			switch t.Expr.(type) {
-			case *FloatConstant, *IntConstant, *StringConstant:
-				if Replace(t, constEval(t.Expr)) {
-					changed = true
-				}
-			}
 		case *AStatement:
 			if e, ok := t.Node.(Expression); ok && !hasSideEffect(e) {
 				if Replace(t, &EmptyStatement{yy: t.yy}) {
@@ -337,28 +210,6 @@ func (s *Script) Optimize1() {
 				Replace(t, &EmptyStatement{yy: t.yy})
 				t.Node = nil
 			default:
-			}
-		case *CompoundExpression:
-			// ((expr)) -> (expr)
-			if ce, ok := t.Expr.(*CompoundExpression); ok {
-				changed = true
-				t.Expr = ce.Expr
-				reparent(t)
-			}
-			// (constant) -> constant
-			if isConstant(t.Expr) {
-				Replace(t, constEval(t.Expr))
-				changed = true
-				return true
-			}
-			// (a) -> a
-			switch et := t.Expr.(type) {
-			case *LValue:
-				changed = true
-				Replace(t, et)
-			case *Call:
-				changed = true
-				Replace(t, et)
 			}
 		case *State:
 			// This is a new state so we have not seen any events yet.
@@ -571,19 +422,6 @@ func (s *Script) Optimize1() {
 					Replace(t, &EmptyStatement{yy: t.yy})
 				}
 				changed = true
-			}
-		case *Typecast:
-			if e := constTypecast(t); e != nil {
-				if t.Type != FLOAT || e.GetType() != INTEGER {
-					Replace(t, e)
-					changed = true
-				}
-				break
-			}
-			if t.Type == t.Value.GetType() {
-				Replace(t, t.Value)
-				changed = true
-				break
 			}
 		}
 		return true

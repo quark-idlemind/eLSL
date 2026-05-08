@@ -1,0 +1,545 @@
+package script
+
+import (
+	"math"
+	"math/big"
+	"strings"
+)
+
+// Rewrite is the unified per-node bottom-up rewrite pass.  It applies in
+// one DepthFirst walk every local rewrite that previously lived in
+// OptimizeMath, OptimizeCalls, OptimizeConstSlice, FixNot, FixBool, and
+// the expression-level cases of Optimize1.  Order within a single node
+// visit goes constant-folding -> identity-call removal -> strength
+// reduction -> bool/not coercion -> shape cleanups.
+//
+// The outer fixed-point loop in Optimize handles cross-node convergence
+// (e.g. when one rule produces a node shape another rule could simplify
+// further) -- this pass only guarantees that every applicable rule has
+// been considered once per node per iteration.
+func (s *Script) Rewrite() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	if s.States == nil && s.Globals == nil {
+		return
+	}
+	s.reparentIfNeeded()
+
+	noElide := s.lexer.pragmas["no-elide"]
+	changed := false
+	defer func() {
+		if changed {
+			s.changed = true
+		}
+	}()
+
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		switch t := n.(type) {
+		case *AStatement:
+			if mathStmt(t, noElide) {
+				changed = true
+			}
+		case *FloatConstant:
+			if mathFloat(t) {
+				changed = true
+			}
+		case *Call:
+			// Constant-fold first (compile-time evaluation of pure ll calls):
+			// it removes the call entirely and the rest of the chain has
+			// nothing left to do.
+			if foldConstCall(t) {
+				changed = true
+				return true
+			}
+			if foldConstSlice(t) {
+				changed = true
+				return true
+			}
+			if mathCall(t) {
+				changed = true
+			}
+		case *Binop:
+			if mathBinop(t) {
+				changed = true
+				return true
+			}
+			if t.Op == BOOLEAN_AND || t.Op == BOOLEAN_OR {
+				if fixBoolBinop(t) {
+					changed = true
+				}
+			}
+		case *Prefix:
+			if t.Op == '!' {
+				if fixNotPrefix(t) {
+					changed = true
+				}
+			}
+		case *Typecast:
+			if optimizeTypecast(t) {
+				changed = true
+			}
+		case *CompoundExpression:
+			if unwrapCompound(t) {
+				changed = true
+			}
+		case *LValue:
+			if foldConstLValue(t) {
+				changed = true
+			}
+		}
+		return true
+	})
+}
+
+// foldConstLValue replaces an LValue whose Expr is a literal constant
+// with that constant.  Inlining non-numeric/non-string values is left
+// alone; bigger constants only pay off when each use is folded into
+// further simplifications.
+func foldConstLValue(t *LValue) bool {
+	switch t.Expr.(type) {
+	case *FloatConstant, *IntConstant, *StringConstant:
+		return Replace(t, constEval(t.Expr))
+	}
+	return false
+}
+
+// unwrapCompound removes redundant CompoundExpression wrappers:
+// ((expr)) -> (expr); (constant) -> constant; (lvalue) -> lvalue;
+// (call) -> call.
+func unwrapCompound(t *CompoundExpression) bool {
+	changed := false
+	if ce, ok := t.Expr.(*CompoundExpression); ok {
+		t.Expr = ce.Expr
+		reparent(t)
+		changed = true
+	}
+	if isConstant(t.Expr) {
+		if Replace(t, constEval(t.Expr)) {
+			return true
+		}
+	}
+	switch et := t.Expr.(type) {
+	case *LValue:
+		if Replace(t, et) {
+			return true
+		}
+	case *Call:
+		if Replace(t, et) {
+			return true
+		}
+	}
+	return changed
+}
+
+// optimizeTypecast applies the two cleanups previously in Optimize1's
+// second walk: constant-folding the cast value, and removing the cast
+// when source and target types match.
+func optimizeTypecast(t *Typecast) bool {
+	if e := constTypecast(t); e != nil {
+		if t.Type != FLOAT || e.GetType() != INTEGER {
+			return Replace(t, e)
+		}
+		return false
+	}
+	if t.Type == t.Value.GetType() {
+		return Replace(t, t.Value)
+	}
+	return false
+}
+
+// fixNotPrefix replaces `!x` with the explicit equality form when x is
+// not an integer (LSL's `!` is only defined on integers).  Originally
+// FixNot in optimize-check.go.
+func fixNotPrefix(t *Prefix) bool {
+	switch t.Right.GetType() {
+	case STRING:
+		return Replace(t, &CompoundExpression{
+			yy: t.yy,
+			Expr: &Binop{
+				yy:    t.yy,
+				Op:    EQ,
+				Left:  t.Right,
+				Right: &StringConstant{yy: t.yy},
+			},
+		})
+	case LIST:
+		return Replace(t, &CompoundExpression{
+			yy: t.yy,
+			Expr: &Binop{
+				yy:    t.yy,
+				Op:    EQ,
+				Left:  t.Right,
+				Right: &List{yy: t.yy},
+			},
+		})
+	case VECTOR:
+		return Replace(t, &CompoundExpression{
+			yy: t.yy,
+			Expr: &Binop{
+				yy:   t.yy,
+				Op:   EQ,
+				Left: t.Right,
+				Right: &Vector{
+					yy: t.yy,
+					X:  zeroFloat(t.yy),
+					Y:  zeroFloat(t.yy),
+					Z:  zeroFloat(t.yy),
+				},
+			},
+		})
+	case QUATERNION:
+		return Replace(t, &CompoundExpression{
+			yy: t.yy,
+			Expr: &Binop{
+				yy:   t.yy,
+				Op:   EQ,
+				Left: t.Right,
+				Right: &Quaternion{
+					yy: t.yy,
+					X:  zeroFloat(t.yy),
+					Y:  zeroFloat(t.yy),
+					Z:  zeroFloat(t.yy),
+					S:  oneFloat(t.yy),
+				},
+			},
+		})
+	}
+	return false
+}
+
+// fixBoolBinop coerces non-integer operands of && and || into integer
+// boolean expressions via ToBool.  Originally FixBool in
+// optimize-check.go.
+func fixBoolBinop(t *Binop) bool {
+	left := ToBool(t.Left)
+	right := ToBool(t.Right)
+	if left == nil && right == nil {
+		return false
+	}
+	if left != nil {
+		t.Left = left
+	}
+	if right != nil {
+		t.Right = right
+	}
+	reparent(t)
+	return true
+}
+
+// foldConstCall implements the constant-folding rules previously in
+// OptimizeCalls.  Returns true if the call site was replaced with its
+// computed value.  Only fires when every relevant argument is a
+// compile-time constant; the helper functions return ok=false when
+// they aren't.
+func foldConstCall(call *Call) bool {
+	if len(call.Parameters) == 0 {
+		return false
+	}
+	switch call.Name {
+	case "llGetSubString", "llList2List":
+		// llGetSubString(s, 0, -1) -> s
+		// llList2List(a, 0, -1) -> a
+		if len(call.Parameters) != 3 {
+			return false
+		}
+		var stop int
+		start, ok := getIntConstant(call.Parameters[1])
+		if ok {
+			stop, _ = getIntConstant(call.Parameters[2])
+		}
+		if start != 0 || stop != -1 {
+			return false
+		}
+		return Replace(call, call.Parameters[0])
+
+	case "llStringLength":
+		s, ok := getConstString(call.Parameters[0])
+		if !ok {
+			return false
+		}
+		return Replace(call, mkInt(call, int32(len(s))))
+
+	case "llAbs":
+		n, ok := getIntConstant(call.Parameters[0])
+		if !ok {
+			return false
+		}
+		if n < 0 {
+			n = -n
+		}
+		return Replace(call, mkInt(call, int32(n)))
+
+	case "llFabs":
+		f, ok := getConstFloat(call.Parameters[0])
+		if !ok {
+			return false
+		}
+		return Replace(call, mkFloat(call, math.Abs(f)))
+	case "llSqrt":
+		f, ok := getConstFloat(call.Parameters[0])
+		if !ok {
+			return false
+		}
+		return Replace(call, mkFloat(call, math.Sqrt(f)))
+	case "llSin":
+		f, ok := getConstFloat(call.Parameters[0])
+		if !ok {
+			return false
+		}
+		return Replace(call, mkFloat(call, math.Sin(f)))
+	case "llCos":
+		f, ok := getConstFloat(call.Parameters[0])
+		if !ok {
+			return false
+		}
+		return Replace(call, mkFloat(call, math.Cos(f)))
+	case "llTan":
+		f, ok := getConstFloat(call.Parameters[0])
+		if !ok {
+			return false
+		}
+		return Replace(call, mkFloat(call, math.Tan(f)))
+	case "llAsin":
+		f, ok := getConstFloat(call.Parameters[0])
+		if !ok {
+			return false
+		}
+		return Replace(call, mkFloat(call, math.Asin(f)))
+	case "llLog":
+		f, ok := getConstFloat(call.Parameters[0])
+		if !ok {
+			return false
+		}
+		return Replace(call, mkFloat(call, math.Log(f)))
+	case "llLog10":
+		f, ok := getConstFloat(call.Parameters[0])
+		if !ok {
+			return false
+		}
+		return Replace(call, mkFloat(call, math.Log10(f)))
+
+	case "llFloor":
+		f, ok := getConstFloat(call.Parameters[0])
+		if !ok {
+			return false
+		}
+		return Replace(call, mkInt(call, int32(math.Floor(f))))
+	case "llCeil":
+		f, ok := getConstFloat(call.Parameters[0])
+		if !ok {
+			return false
+		}
+		return Replace(call, mkInt(call, int32(math.Ceil(f))))
+	case "llRound":
+		f, ok := getConstFloat(call.Parameters[0])
+		if !ok {
+			return false
+		}
+		return Replace(call, mkInt(call, int32(math.Round(f))))
+
+	case "llPow":
+		if len(call.Parameters) != 2 {
+			return false
+		}
+		base, ok1 := getConstFloat(call.Parameters[0])
+		exp, ok2 := getConstFloat(call.Parameters[1])
+		if !ok1 || !ok2 {
+			return false
+		}
+		return Replace(call, mkFloat(call, math.Pow(base, exp)))
+	case "llAtan2":
+		if len(call.Parameters) != 2 {
+			return false
+		}
+		y, ok1 := getConstFloat(call.Parameters[0])
+		x, ok2 := getConstFloat(call.Parameters[1])
+		if !ok1 || !ok2 {
+			return false
+		}
+		return Replace(call, mkFloat(call, math.Atan2(y, x)))
+
+	case "llModPow":
+		if len(call.Parameters) != 3 {
+			return false
+		}
+		base, ok1 := getIntConstant(call.Parameters[0])
+		exp, ok2 := getIntConstant(call.Parameters[1])
+		mod, ok3 := getIntConstant(call.Parameters[2])
+		if !ok1 || !ok2 || !ok3 || mod == 0 {
+			return false
+		}
+		b := new(big.Int).SetInt64(int64(base))
+		e := new(big.Int).SetInt64(int64(exp))
+		m := new(big.Int).SetInt64(int64(mod))
+		result := new(big.Int).Exp(b, e, m)
+		return Replace(call, mkInt(call, int32(result.Int64())))
+
+	case "llToLower":
+		s, ok := getConstString(call.Parameters[0])
+		if !ok {
+			return false
+		}
+		return Replace(call, mkString(call, strings.ToLower(s)))
+	case "llToUpper":
+		s, ok := getConstString(call.Parameters[0])
+		if !ok {
+			return false
+		}
+		return Replace(call, mkString(call, strings.ToUpper(s)))
+
+	case "llInsertString":
+		if len(call.Parameters) != 3 {
+			return false
+		}
+		dst, ok1 := getConstString(call.Parameters[0])
+		pos, ok2 := getIntConstant(call.Parameters[1])
+		src, ok3 := getConstString(call.Parameters[2])
+		if !ok1 || !ok2 || !ok3 {
+			return false
+		}
+		if pos < 0 {
+			pos = 0
+		}
+		if pos > len(dst) {
+			pos = len(dst)
+		}
+		return Replace(call, mkString(call, dst[:pos]+src+dst[pos:]))
+	case "llDeleteSubString":
+		if len(call.Parameters) != 3 {
+			return false
+		}
+		s, ok1 := getConstString(call.Parameters[0])
+		start, ok2 := getIntConstant(call.Parameters[1])
+		end, ok3 := getIntConstant(call.Parameters[2])
+		if !ok1 || !ok2 || !ok3 {
+			return false
+		}
+		n := len(s)
+		if start < 0 {
+			start += n
+		}
+		if end < 0 {
+			end += n
+		}
+		if start < 0 {
+			start = 0
+		}
+		if end >= n {
+			end = n - 1
+		}
+		if start > end || start >= n || end < 0 {
+			return false
+		}
+		return Replace(call, mkString(call, s[:start]+s[end+1:]))
+
+	case "llChar":
+		n, ok := getIntConstant(call.Parameters[0])
+		if !ok {
+			return false
+		}
+		return Replace(call, mkString(call, string(rune(n))))
+	case "llOrd":
+		if len(call.Parameters) != 2 {
+			return false
+		}
+		s, ok1 := getConstString(call.Parameters[0])
+		pos, ok2 := getIntConstant(call.Parameters[1])
+		if !ok1 || !ok2 {
+			return false
+		}
+		runes := []rune(s)
+		if pos < 0 || pos >= len(runes) {
+			return Replace(call, mkInt(call, 0))
+		}
+		return Replace(call, mkInt(call, int32(runes[pos])))
+	}
+	return false
+}
+
+// foldConstSlice implements the constant-list/string slicing folds
+// previously in OptimizeConstSlice.  These overlap partially with
+// foldConstCall (e.g. llList2List) but the logic differs: this pass
+// folds llList2X/llGetSubString of a *constant collection* with any
+// in-range index, while foldConstCall only handles the (0, -1) full-
+// slice identity.
+func foldConstSlice(call *Call) bool {
+	if len(call.Parameters) == 0 {
+		return false
+	}
+	value := getConstValue(call.Parameters[0])
+	if value == nil {
+		return false
+	}
+	yy := call.YYp()
+	switch call.Name {
+	case "llList2String", "llList2Key", "llList2Integer",
+		"llList2Float", "llList2Vector", "llList2Quaternion":
+		cList, ok := value.(*List)
+		if !ok {
+			yy.Errorf("%s called with constant %v", call.Name, value.GetType())
+			return false
+		}
+		if len(call.Parameters) < 2 {
+			return false
+		}
+		index, ok := getIndex(call.Name, call.Parameters[1], len(cList.Exprs))
+		if !ok {
+			return false
+		}
+		return Replace(call, cList.Exprs[index])
+	case "llList2List":
+		cList, ok := value.(*List)
+		if !ok {
+			yy.Errorf("%s called with constant %v", call.Name, value.GetType())
+			return false
+		}
+		if len(call.Parameters) < 3 {
+			return false
+		}
+		start, stop, ok := getIndicies(call.Name, call.Parameters[1], call.Parameters[2], len(cList.Exprs))
+		if !ok {
+			return false
+		}
+		return Replace(call, &List{
+			parent: call.parent,
+			yy:     cList.yy,
+			Exprs:  cList.Exprs[start : stop+1],
+		})
+	case "llGetSubString":
+		sc, ok := value.(*StringConstant)
+		if !ok {
+			yy.Errorf("%s called with constant %v", call.Name, value.GetType())
+			return false
+		}
+		if len(call.Parameters) < 3 {
+			return false
+		}
+		start, stop, ok := getIndicies(call.Name, call.Parameters[1], call.Parameters[2], len(sc.Val))
+		if !ok {
+			return false
+		}
+		return Replace(call, &StringConstant{
+			parent: call.parent,
+			yy:     sc.yy,
+			Val:    sc.Val[start : stop+1],
+		})
+	case "llSubStringIndex":
+		source, ok := value.(*StringConstant)
+		if !ok {
+			return false
+		}
+		if len(call.Parameters) < 2 {
+			return false
+		}
+		pattern, ok := getConstValue(call.Parameters[1]).(*StringConstant)
+		if !ok {
+			return false
+		}
+		return Replace(call, &IntConstant{
+			parent: call.parent,
+			yy:     source.yy,
+			Val:    int32(strings.Index(source.Val, pattern.Val)),
+		})
+	}
+	return false
+}

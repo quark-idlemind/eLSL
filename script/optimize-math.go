@@ -52,44 +52,6 @@ import "math/bits"
 //	llStringLength(s) == 0  ->  s == ""
 //	llStringLength(s) != 0  ->  s != ""
 //	llStringLength(s) > 0   ->  s != ""
-func (s *Script) OptimizeMath() {
-	defer s.TraceIn()()
-	defer s.bailOnFailure()
-	if s.States == nil && s.Globals == nil {
-		return
-	}
-	s.reparentIfNeeded()
-	changed := false
-	defer func() {
-		if changed {
-			s.changed = true
-		}
-	}()
-
-	noElide := s.lexer.pragmas["no-elide"]
-	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
-		switch t := n.(type) {
-		case *AStatement:
-			if mathStmt(t, noElide) {
-				changed = true
-			}
-		case *FloatConstant:
-			if mathFloat(t) {
-				changed = true
-			}
-		case *Call:
-			if mathCall(t) {
-				changed = true
-			}
-		case *Binop:
-			if mathBinop(t) {
-				changed = true
-			}
-		}
-		return true
-	})
-}
-
 // mathStmt applies statement-context strength reductions to the inner
 // expression of an AStatement.  Returns true if a replacement was made.
 // noElide mirrors the no-elide pragma; when set, the Read > 0 guard on

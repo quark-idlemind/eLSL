@@ -95,15 +95,15 @@ func (s *Script) Optimize() {
 		}()
 	}
 
-	s.FixNot()  // change if(!str) into if (str == "")
-	s.FixBool() // change if(!str) into if (str == "")
 	s.CheckReturnTypes()
 
 	// Initial pass at removing unreachable code.
 	s.WalkStates(nil)
 
 	// Now loop over optmization steps until we no longer are changing
-	// anything.
+	// anything.  The unified Rewrite pass replaces what used to be
+	// separate FixNot, FixBool, OptimizeMath, OptimizeConstSlice, and
+	// OptimizeCalls walks: 5 tree traversals folded into 1.
 	cnt := 0
 	s.changed = true
 	for s.changed {
@@ -114,9 +114,7 @@ func (s *Script) Optimize() {
 		}
 		s.changed = false
 		s.Optimize1()
-		s.OptimizeMath()
-		s.OptimizeConstSlice()
-		s.OptimizeCalls()
+		s.Rewrite()
 		s.CheckUndefined()
 		s.CheckSideEfects()
 		s.FoldWriteChains()
@@ -146,12 +144,8 @@ func (s *Script) Optimize() {
 
 		s.changed = false
 		s.Optimize1()
-		s.OptimizeMath()
-		// s.OptimizeConstSlice()
-		// s.OptimizeCalls()
-		// s.CheckUndefined()
+		s.Rewrite()
 		s.CheckErrors()
-		// s.CheckVars()
 		if s.lexer.pragmas["elide-assignments"] {
 			s.ElideUnusedAssignments()
 		}
@@ -169,10 +163,6 @@ func (s *Script) Optimize() {
 		maxloop2 = cnt
 		// fmt.Printf("maxloop2 is now %d\n", maxloop2)
 	}
-	// s.Inline()
-	// s.FixNot()
-	// s.FixBool()
-	// s.Revive()
 	s.CheckReturns()
 	s.Simplify()
 	reparent(s)
