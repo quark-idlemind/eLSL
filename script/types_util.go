@@ -55,8 +55,12 @@ func Inherit(t, n Node) {
 
 func Replace(t, n Node) bool {
 	Inherit(t, n)
-	if t.Parent().Replace(t, n) {
-		reparent(t.Parent())
+	parent := t.Parent()
+	if parent.Replace(t, n) {
+		// n's own parent is set by Inherit; walk only n's subtree to fix
+		// any descendant pointers that came in pointing somewhere stale.
+		n.SetParent(parent)
+		reparent(n)
 		return true
 	}
 	t.YYp().Errorf("Replace %T, %T (%v) failed\n%v", t, n, t.Parent(), callStack())

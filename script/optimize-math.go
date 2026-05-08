@@ -58,7 +58,7 @@ func (s *Script) OptimizeMath() {
 	if s.States == nil && s.Globals == nil {
 		return
 	}
-	reparent(s)
+	s.reparentIfNeeded()
 	changed := false
 	defer func() {
 		if changed {
@@ -72,22 +72,18 @@ func (s *Script) OptimizeMath() {
 		case *AStatement:
 			if mathStmt(t, noElide) {
 				changed = true
-				reparent(t.Parent())
 			}
 		case *FloatConstant:
 			if mathFloat(t) {
 				changed = true
-				reparent(t.Parent())
 			}
 		case *Call:
 			if mathCall(t) {
 				changed = true
-				reparent(t.Parent())
 			}
 		case *Binop:
 			if mathBinop(t) {
 				changed = true
-				reparent(t.Parent())
 			}
 		}
 		return true

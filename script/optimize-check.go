@@ -273,7 +273,6 @@ func (s *Script) FixNot() {
 						},
 					},
 				}) {
-					reparent(t.Parent())
 					s.changed = true
 				}
 			case LIST:
@@ -288,7 +287,6 @@ func (s *Script) FixNot() {
 						},
 					},
 				}) {
-					reparent(t.Parent())
 					s.changed = true
 				}
 			case VECTOR:
@@ -306,7 +304,6 @@ func (s *Script) FixNot() {
 						},
 					},
 				}) {
-					reparent(t.Parent())
 					s.changed = true
 				}
 			case QUATERNION:
@@ -325,7 +322,6 @@ func (s *Script) FixNot() {
 						},
 					},
 				}) {
-					reparent(t.Parent())
 					s.changed = true
 				}
 			default:
@@ -339,7 +335,7 @@ func (s *Script) FixNot() {
 func (s *Script) CheckSources() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
-	reparent(s)
+	s.reparentIfNeeded()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		var src *Source
 		switch t := n.(type) {
@@ -698,7 +694,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 func (s *Script) CheckUndefined() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
-	reparent(s)
+	s.reparentIfNeeded()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		if n.YYp().lex == nil {
 			s.yy.Errorf("%d: %T s has no lexor", n.YYp().line, n)

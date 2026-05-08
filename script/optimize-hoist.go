@@ -152,8 +152,9 @@ func (s *Script) HoistConstants() {
 	s.Globals.Globals = append(newGlobals, s.Globals.Globals...)
 	s.changed = true
 
-	// Reparent so the new nodes have proper parents before Phase 4 walks them.
-	reparent(s)
+	// Reparent only the globals list so Phase 4 sees current parents on
+	// the freshly-prepended decls; the rest of the tree was untouched.
+	reparent(s.Globals)
 
 	// --- Phase 4: replace matching constants with variable references ---
 
@@ -172,6 +173,4 @@ func (s *Script) HoistConstants() {
 		}
 		return true
 	})
-
-	reparent(s)
 }

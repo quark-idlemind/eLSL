@@ -15,7 +15,7 @@ import (
 func (s *Script) AutoInline() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
-	reparent(s)
+	s.reparentIfNeeded()
 
 	// Phase 1: count call sites for each user-defined function.
 	callCount := map[string]int{}
@@ -68,7 +68,7 @@ func (s *Script) AutoInline() {
 	for _, cand := range candidates {
 		if s.autoInlineOne(cand.call, cand.fn) {
 			s.changed = true
-			reparent(s)
+			s.needsReparent = true
 		}
 	}
 }

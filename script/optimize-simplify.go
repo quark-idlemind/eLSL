@@ -26,7 +26,7 @@ func appendLabel(statement, label string, n Node) bool {
 
 func (s *Script) Simplify() {
 	defer s.TraceIn()()
-	reparent(s)
+	s.reparentIfNeeded()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, m int) bool {
 		if ie, ok := n.(Elider); ok && ie.IsElided() {
 			a := &AStatement{}

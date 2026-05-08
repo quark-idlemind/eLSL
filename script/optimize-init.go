@@ -20,6 +20,10 @@ func (s *Script) CheckInit() {
 		if f, ok := g.(*Function); ok {
 			if f.Inits != nil {
 				blocks = append(blocks, f.Inits.Statements...)
+				// Init blocks are now owned by state_entry; clearing
+				// keeps each subtree single-parent so reparent stays
+				// localized.
+				f.Inits = nil
 			}
 		}
 	}

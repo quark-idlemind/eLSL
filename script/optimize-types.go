@@ -3,7 +3,7 @@ package script
 func (s *Script) SetTypes() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
-	reparent(s)
+	s.reparentIfNeeded()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
 		case *Call:

@@ -1668,16 +1668,28 @@ func (r Return) variableStatus(uid UniqueID) VStatus {
 }
 
 type Script struct {
-	parent       Node
-	yy           yySymType
-	Globals      *GlobalList
-	GlobalElided []Node
-	States       *States
-	Failed       bool
-	Elided       []ElidedNode
-	Inits        map[string][]*Init
-	changed      bool
-	lexer        *yyLex
+	parent        Node
+	yy            yySymType
+	Globals       *GlobalList
+	GlobalElided  []Node
+	States        *States
+	Failed        bool
+	Elided        []ElidedNode
+	Inits         map[string][]*Init
+	changed       bool
+	needsReparent bool
+	lexer         *yyLex
+}
+
+// reparentIfNeeded does a full-tree reparent only if some pass has marked
+// the tree dirty since the last reparent.  Use this at the start of any
+// pass whose rules read Parent() and require it to be current; it
+// replaces an unconditional `reparent(s)`.
+func (s *Script) reparentIfNeeded() {
+	if s.needsReparent {
+		reparent(s)
+		s.needsReparent = false
+	}
 }
 
 type ElidedNode struct {

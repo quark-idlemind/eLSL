@@ -55,7 +55,7 @@ func (s *Script) OptimizeConstSlice() {
 	if s.States == nil && s.Globals == nil {
 		return
 	}
-	reparent(s)
+	s.reparentIfNeeded()
 	changed := false
 	defer func() {
 		if changed {
@@ -93,7 +93,6 @@ func (s *Script) OptimizeConstSlice() {
 			}
 			if Replace(call, cList.Exprs[index]) {
 				changed = true
-				reparent(call.Parent())
 				return false
 			}
 		case "llList2List":
@@ -112,7 +111,6 @@ func (s *Script) OptimizeConstSlice() {
 				Exprs:  cList.Exprs[start : stop+1],
 			}) {
 				changed = true
-				reparent(call.Parent())
 				return false
 			}
 		case "llGetSubString":
@@ -131,7 +129,6 @@ func (s *Script) OptimizeConstSlice() {
 				Val:    sc.Val[start : stop+1],
 			}) {
 				changed = true
-				reparent(call.Parent())
 				return false
 			}
 		case "llSubStringIndex":
@@ -149,7 +146,6 @@ func (s *Script) OptimizeConstSlice() {
 				Val:    int32(strings.Index(source.Val, pattern.Val)),
 			}) {
 				changed = true
-				reparent(call.Parent())
 				return false
 			}
 
@@ -245,7 +241,7 @@ func (s *Script) Optimize1() {
 	if s.States == nil && s.Globals == nil {
 		return
 	}
-	reparent(s)
+	s.reparentIfNeeded()
 	changed := false
 	defer func() {
 		if changed {
@@ -267,13 +263,11 @@ func (s *Script) Optimize1() {
 			case *FloatConstant, *IntConstant, *StringConstant:
 				if Replace(t, constEval(t.Expr)) {
 					changed = true
-					reparent(t.Parent())
 				}
 			}
 		case *AStatement:
 			if e, ok := t.Node.(Expression); ok && !hasSideEffect(e) {
 				if Replace(t, &EmptyStatement{yy: t.yy}) {
-					reparent(t.Parent())
 					changed = true
 					return false
 				}
@@ -282,11 +276,10 @@ func (s *Script) Optimize1() {
 			case *CompoundExpression:
 				changed = true
 				t.Node = e.Expr
-				reparent(t.Parent())
+				reparent(t)
 			case *Block:
 				if Replace(t, e) {
 					changed = true
-					reparent(t.Parent())
 				}
 			case *Call:
 				// If we are calling a function that has no side
@@ -322,14 +315,12 @@ func (s *Script) Optimize1() {
 					}
 				}
 				Replace(t, b)
-				reparent(t.Parent())
 				changed = true
 				return false
 			case *VariableDecl:
 			case *Enum:
 				Replace(t, &EmptyStatement{yy: t.yy})
 				t.Node = nil
-				reparent(t.Parent())
 			case *Binop:
 				var n Node
 				n, replace := trimBinop(e)
@@ -342,11 +333,9 @@ func (s *Script) Optimize1() {
 			case *StringConstant:
 				Replace(t, &EmptyStatement{yy: t.yy})
 				t.Node = nil
-				reparent(t.Parent())
 			case *LValue:
 				Replace(t, &EmptyStatement{yy: t.yy})
 				t.Node = nil
-				reparent(t.Parent())
 			default:
 			}
 		case *CompoundExpression:
@@ -354,7 +343,7 @@ func (s *Script) Optimize1() {
 			if ce, ok := t.Expr.(*CompoundExpression); ok {
 				changed = true
 				t.Expr = ce.Expr
-				reparent(t.Parent())
+				reparent(t)
 			}
 			// (constant) -> constant
 			if isConstant(t.Expr) {
@@ -367,11 +356,9 @@ func (s *Script) Optimize1() {
 			case *LValue:
 				changed = true
 				Replace(t, et)
-				reparent(t.Parent())
 			case *Call:
 				changed = true
 				Replace(t, et)
-				reparent(t.Parent())
 			}
 		case *State:
 			// This is a new state so we have not seen any events yet.
@@ -430,7 +417,7 @@ func (s *Script) Optimize1() {
 				}
 			}
 			t.Statements = ss
-			reparent(t.Parent())
+			reparent(t)
 			// We cannot eliminate a scope that has variables
 			if len(t.yy.scope.Identifiers) >= 0 {
 				break
@@ -453,13 +440,13 @@ func (s *Script) Optimize1() {
 					// case *Block:
 					default:
 						if Replace(t, t.Statements[0]) {
-							reparent(t.Parent())
 							changed = true
 						}
 					}
 				}
 			}
 		case *Call:
+			callChanged := false
 			for i, p := range t.Parameters {
 				for {
 					switch t := p.(type) {
@@ -467,21 +454,24 @@ func (s *Script) Optimize1() {
 						// Turn a (expr) parameter into just the expr.
 						if t.Expr != nil {
 							changed = true
+							callChanged = true
 							p = t.Expr
-							reparent(t.Parent())
 							continue
 						}
 					case *LValue:
 						if t.Expr != nil {
 							changed = true
+							callChanged = true
 							p = t.Expr
-							reparent(t.Parent())
 							continue
 						}
 					}
 					break
 				}
 				t.Parameters[i] = p
+			}
+			if callChanged {
+				reparent(t)
 			}
 			if t.Name == "llLinksetDataWrite" && len(t.Parameters) == 2 {
 				if str, ok := t.Parameters[1].(*StringConstant); ok && str.Val == "" {
@@ -508,7 +498,6 @@ func (s *Script) Optimize1() {
 			if len(t.Exprs) == 1 {
 				if Replace(t, t.Exprs[0]) {
 					changed = true
-					reparent(t.Parent())
 				}
 
 			}
@@ -522,7 +511,6 @@ func (s *Script) Optimize1() {
 				if e.Expr != nil {
 					if Replace(t.Expr, e.Expr) {
 						changed = true
-						reparent(t)
 					}
 				}
 			}
@@ -537,12 +525,10 @@ func (s *Script) Optimize1() {
 						},
 					}) {
 						changed = true
-						reparent(t.Parent())
 					}
 				} else {
 					if Replace(t, t.Body) {
 						changed = true
-						reparent(t.Parent())
 					}
 				}
 				break
@@ -558,21 +544,17 @@ func (s *Script) Optimize1() {
 						},
 					}) {
 						changed = true
-						reparent(t.Parent())
 					}
 				case t.Else != nil:
 					if Replace(t, t.Else) {
 						changed = true
-						reparent(t.Parent())
 					}
 				case hasSideEffect(t.Expr):
 					Replace(t, &AStatement{yy: t.yy, Node: t.Expr})
 					changed = true
-					reparent(t.Parent())
 				default:
 					Replace(t, &EmptyStatement{yy: t.yy})
 					changed = true
-					reparent(t.Parent())
 				}
 				break
 			}
@@ -589,7 +571,6 @@ func (s *Script) Optimize1() {
 					Replace(t, &EmptyStatement{yy: t.yy})
 				}
 				changed = true
-				reparent(t.Parent())
 			}
 		case *Typecast:
 			if e := constTypecast(t); e != nil {

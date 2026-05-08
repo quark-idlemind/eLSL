@@ -215,7 +215,7 @@ func (s *Script) CheckVars() {
 		return true
 	})
 	if changed {
-		reparent(s)
+		s.needsReparent = true
 	}
 
 	s.CountVars()

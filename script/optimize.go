@@ -41,6 +41,10 @@ func (s *Script) Translate() (okay bool) {
 		}
 	}()
 
+	// The parser leaves parent pointers unset; mark dirty so the first
+	// pass that reads Parent() triggers an initial reparent.
+	s.needsReparent = true
+
 	s.ExpandAlias()
 	s.ExpandPragmas()
 	s.ExpandForSimple()
@@ -48,19 +52,22 @@ func (s *Script) Translate() (okay bool) {
 	s.ExpandRange() // Expand all range statements
 	s.ExpandLen()
 
-	// These all should only need to be done once.
+	// CollectInits rebuilds Globals.Globals; the new globals slice has
+	// fewer entries but the surviving children's parents are still valid.
+	// BasicChecks reads Parent(), so make sure pointers are current.
 	s.CollectInits()
-	reparent(s)
+	s.needsReparent = true
+	s.reparentIfNeeded()
+
 	s.BasicChecks()
-	s.SetTypes() // Set up the types of all of our slices
-	reparent(s)
+	s.SetTypes()             // Set up the types of all of our slices
 	s.ExpandSwitchAndSlice() // Expand all switch and slicestatements
 	s.CheckSources()         // Make sure relevant Source fields are filled
 	s.CheckSwitchesAndSlices()
 	s.FixBreaks()    // Create lables for breaks (which are the same as jumps)
 	s.FixContinues() // Create labels for continues
 	s.Inline()       // inline any needed function
-	reparent(s)
+	s.reparentIfNeeded()
 	return true
 }
 

@@ -2,7 +2,7 @@ package script
 
 func (s *Script) ExpandAlias() {
 	defer s.TraceIn()()
-	reparent(s)
+	s.reparentIfNeeded()
 	aliases := map[string]string{}
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		a, ok := n.(*Alias)
@@ -41,7 +41,7 @@ func (s *Script) ExpandAlias() {
 		}
 		return true
 	})
-	reparent(s)
+	s.reparentIfNeeded()
 }
 
 func (s *Script) ExpandPragmas() {
@@ -72,7 +72,7 @@ func (s *Script) ExpandPragmas() {
 		}
 		return true
 	})
-	reparent(s)
+	s.reparentIfNeeded()
 }
 
 func (s *Script) ExpandForSimple() {
@@ -91,7 +91,7 @@ func (s *Script) ExpandForSimple() {
 		s.changed = true
 		return true
 	})
-	reparent(s)
+	s.reparentIfNeeded()
 }
 
 func (s *Script) ExpandLen() {
@@ -173,7 +173,7 @@ func (s *Script) ExpandLen() {
 		}
 		return true
 	})
-	reparent(s)
+	s.reparentIfNeeded()
 }
 
 func (s *Script) ExpandSwitchAndSlice() {
@@ -182,14 +182,12 @@ func (s *Script) ExpandSwitchAndSlice() {
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
 		case *Switch:
-			b, ok := t.Parent().(*Block)
-			if !ok {
+			if _, ok := t.Parent().(*Block); !ok {
 				t.yy.Errorf("switch parent is of type %T", t.Parent())
 				break
 			}
-			b.Replace(t, t.Expand())
+			Replace(t, t.Expand())
 			s.changed = true
-			reparent(t.Parent())
 		case *Slice:
 			ex := t.Expand()
 			if ex != nil {
@@ -198,7 +196,6 @@ func (s *Script) ExpandSwitchAndSlice() {
 					t.yy.Errorf("failed to replace slice")
 				}
 			}
-			reparent(t.parent)
 		}
 		return true
 	})
@@ -217,7 +214,6 @@ func (s *Script) ExpandRange() {
 					t.yy.Errorf("failed to replace slice")
 				}
 			}
-			reparent(t.parent)
 		}
 		return true
 	})

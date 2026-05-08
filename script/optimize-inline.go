@@ -64,7 +64,7 @@ func (s *Script) OptimizeCalls() {
 	if s.States == nil && s.Globals == nil {
 		return
 	}
-	reparent(s)
+	s.reparentIfNeeded()
 	changed := false
 	defer func() {
 		if changed {
@@ -410,7 +410,7 @@ func (s *Script) Revive() {
 func (s *Script) Inline() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
-	reparent(s)
+	s.reparentIfNeeded()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		c, ok := n.(*Call)
 		if !ok {
