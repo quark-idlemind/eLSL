@@ -348,6 +348,41 @@ func (s *Script) CheckErrors() {
 	})
 }
 
+// CheckGlobalConstants reports any global VariableDecl whose initializer
+// did not fold to a compile-time constant.  Initializers are stored
+// as-is by the parser and reduced by the optimizer (foldConstCall,
+// constEval, CheckVars constant propagation, ...); anything that
+// survives those passes is genuinely non-constant.
+func (s *Script) CheckGlobalConstants() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	if s.Globals == nil {
+		return
+	}
+	for _, g := range s.Globals.Globals {
+		decl, ok := g.(*VariableDecl)
+		if !ok {
+			continue
+		}
+		if e, isElider := g.(Elider); isElider && e.IsElided() {
+			continue
+		}
+		if decl.Value == nil {
+			continue // uninitialized -- defaulted at runtime
+		}
+		if isConstant(decl.Value) {
+			continue
+		}
+		// constEval handles a few shapes (Prefix, CompoundExpression,
+		// Binop, Typecast, vector field access) that isConstant rejects.
+		if v := constEval(decl.Value); v != nil && isConstant(v) {
+			decl.Value = v
+			continue
+		}
+		decl.Value.YYp().Errorf("%s not assigned constant value", decl.Name)
+	}
+}
+
 func returns(n Node) bool {
 	if n == nil {
 		return false

@@ -9,7 +9,7 @@ NAME:	err-len2
 INPUT:
 	integer a = $len(1);
 ERROR:
-	a not assigned constant value
+	$len
 
 
 NAME:	string literal to constant

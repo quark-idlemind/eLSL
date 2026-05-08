@@ -3,28 +3,27 @@ INPUT:
 	list foo;
 	list L = foo["str"];
 ERROR:
-	not a global constant
-	L not assigned constant value
+	indicies must be integers
 NAME:	err-slice10
 INPUT:
 	string s = "abc"[4];
 ERROR:
-	index out of range
+	out of range
 NAME:	err-slice11
 INPUT:
 	string s = "abc"[0:4];
 ERROR:
-	index out of range
+	out of range
 NAME:	err-slice12
 INPUT:
 	string s = "abc"[4:4];
 ERROR:
-	index out of range
+	out of range
 NAME:	err-slice13
 INPUT:
 	string s = "abc"[-4];
 ERROR:
-	index out of range
+	out of range
 NAME:	err-slice14
 INPUT:
 	foo() {
@@ -56,14 +55,12 @@ NAME:	err-slice2
 INPUT:
 	list L = foo["str":1];
 ERROR:
-	not a global constant
-	L not assigned constant value
+	foo: undefined
 NAME:	err-slice3
 INPUT:
 	list L = foo[1:"bar"];
 ERROR:
-	not a global constant
-	L not assigned constant value
+	foo: undefined
 NAME:	err-slice4
 INPUT:
 	string s = "foobar"["bar":1];

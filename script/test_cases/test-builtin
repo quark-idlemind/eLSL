@@ -9,8 +9,7 @@ NAME:	err-global1
 INPUT:
 	integer a = foo();
 ERROR:
-	not a global constant
-	a not assigned constant value
+	foo: undefined
 
 
 NAME:	err-include1

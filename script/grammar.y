@@ -537,14 +537,11 @@ global_variables
 	'=' expression ';'
 	{
 		setScope(&yyVAL,yylex, yyDollar)
-		v := globalEval($4)
-		if v == nil {
-			yyDollar[4].Errorf("not a global constant")
-		}
-		if !isConstant(v) {
-			yyDollar[4].Errorf("%s not assigned constant value", $1.Name)
-		}
-		$<variabledecl>2.Value = v
+		// Store the initializer expression as-is.  CheckGlobalConstants
+		// (run after the optimizer folds calls / typecasts / arithmetic)
+		// verifies that every reachable global ends up with a constant
+		// Value, so initializers like `float sq2 = llSqrt(2);` work.
+		$<variabledecl>2.Value = $4
 		$$ = &GlobalList{
 			yy:      yyDollar[1],
 			Globals: []Node{$<variabledecl>2},

@@ -1531,14 +1531,11 @@ yydefault:
 //line grammar.y:538
 		{
 			setScope(&yyVAL, yylex, yyDollar)
-			v := globalEval(yyDollar[4].expression)
-			if v == nil {
-				yyDollar[4].Errorf("not a global constant")
-			}
-			if !isConstant(v) {
-				yyDollar[4].Errorf("%s not assigned constant value", yyDollar[1].variable.Name)
-			}
-			yyDollar[2].variabledecl.Value = v
+			// Store the initializer expression as-is.  CheckGlobalConstants
+			// (run after the optimizer folds calls / typecasts / arithmetic)
+			// verifies that every reachable global ends up with a constant
+			// Value, so initializers like `float sq2 = llSqrt(2);` work.
+			yyDollar[2].variabledecl.Value = yyDollar[4].expression
 			yyVAL.globallist = &GlobalList{
 				yy:      yyDollar[1],
 				Globals: []Node{yyDollar[2].variabledecl},
