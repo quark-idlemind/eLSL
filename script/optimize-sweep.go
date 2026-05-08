@@ -7,53 +7,52 @@ import (
 
 func (s *Script) CountVars() map[*Source]struct{} {
 	defer s.TraceIn()()
-	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
-		if s, ok := n.(getSource); ok {
-			src := s.getSource()
-			if src != nil {
-				src.Read = 0
-				src.Write = 0
-				src.Refs = nil
-			}
-		}
-		return true
-	})
+	// Single walk that lazy-clears each Source the first time it is
+	// encountered, then accumulates Read/Write/Refs across all visits.
+	// Replaces the previous two-walk version (clear-then-count).
 	srcs := map[*Source]struct{}{}
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
-		if s, ok := n.(getSource); ok {
-			src := s.getSource()
-			if src == nil {
-				return false
+		g, ok := n.(getSource)
+		if !ok {
+			return true
+		}
+		src := g.getSource()
+		if src == nil {
+			return false
+		}
+		if _, seen := srcs[src]; !seen {
+			src.Read = 0
+			src.Write = 0
+			src.Refs = nil
+			srcs[src] = struct{}{}
+		}
+		loc := n.YY()
+		lval := isLValue(n)
+		src.Refs = append(src.Refs, Ref{
+			File:   loc.file,
+			Line:   loc.line,
+			Column: loc.column,
+			LValue: lval,
+		})
+		if v, ok := n.(*VariableDecl); ok {
+			if v.Value != nil {
+				src.Write++
 			}
-			loc := n.YY()
-			lval := isLValue(n)
-			src.Refs = append(src.Refs, Ref{
-				File:   loc.file,
-				Line:   loc.line,
-				Column: loc.column,
-				LValue: lval,
-			})
-			if v, ok := n.(*VariableDecl); ok {
-				if v.Value != nil {
+		} else if lval {
+			src.Write++
+		} else {
+			src.Read++
+			// ++/-- also writes back to the variable.  Count the extra
+			// write so that a variable modified by ++ or -- is not
+			// mistaken for a write-once constant and incorrectly
+			// propagated to its initial value.
+			if lv, ok2 := n.(*LValue); ok2 {
+				if p, ok3 := lv.Parent().(*Postfix); ok3 && (p.Op == INC_OP || p.Op == DEC_OP) {
+					src.Write++
+				} else if p, ok3 := lv.Parent().(*Prefix); ok3 && (p.Op == INC_OP || p.Op == DEC_OP) {
 					src.Write++
 				}
-			} else if lval {
-				src.Write++
-			} else {
-				src.Read++
-				// ++/-- also writes back to the variable.  Count the extra
-				// write so that a variable modified by ++ or -- is not
-				// mistaken for a write-once constant and incorrectly
-				// propagated to its initial value.
-				if lv, ok2 := n.(*LValue); ok2 {
-					if p, ok3 := lv.Parent().(*Postfix); ok3 && (p.Op == INC_OP || p.Op == DEC_OP) {
-						src.Write++
-					} else if p, ok3 := lv.Parent().(*Prefix); ok3 && (p.Op == INC_OP || p.Op == DEC_OP) {
-						src.Write++
-					}
-				}
 			}
-			srcs[src] = struct{}{}
 		}
 		return true
 	})
