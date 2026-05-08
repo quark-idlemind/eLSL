@@ -4,6 +4,8 @@ import (
 	"math"
 	"math/big"
 	"strings"
+
+	"github.com/quark-idlemind/elsl/script/lslmath"
 )
 
 // Rewrite is the unified per-node bottom-up rewrite pass.  It applies in
@@ -286,37 +288,37 @@ func foldConstCall(call *Call) bool {
 		if !ok {
 			return false
 		}
-		return Replace(call, mkFloat(call, math.Sin(f)))
+		return Replace(call, mkFloat32(call, lslmath.LLSin(float32(f))))
 	case "llCos":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
 			return false
 		}
-		return Replace(call, mkFloat(call, math.Cos(f)))
+		return Replace(call, mkFloat32(call, lslmath.LLCos(float32(f))))
 	case "llTan":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
 			return false
 		}
-		return Replace(call, mkFloat(call, math.Tan(f)))
+		return Replace(call, mkFloat32(call, lslmath.LLTan(float32(f))))
 	case "llAsin":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
 			return false
 		}
-		return Replace(call, mkFloat(call, math.Asin(f)))
+		return Replace(call, mkFloat32(call, lslmath.LLAsin(float32(f))))
 	case "llLog":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
 			return false
 		}
-		return Replace(call, mkFloat(call, math.Log(f)))
+		return Replace(call, mkFloat32(call, lslmath.LLLog(float32(f))))
 	case "llLog10":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
 			return false
 		}
-		return Replace(call, mkFloat(call, math.Log10(f)))
+		return Replace(call, mkFloat32(call, lslmath.LLLog10(float32(f))))
 
 	case "llFloor":
 		f, ok := getConstFloat(call.Parameters[0])
@@ -357,6 +359,23 @@ func foldConstCall(call *Call) bool {
 			return false
 		}
 		return Replace(call, mkFloat(call, math.Atan2(y, x)))
+
+	case "llEuler2Rot":
+		if len(call.Parameters) != 1 {
+			return false
+		}
+		v, ok := call.Parameters[0].(*Vector)
+		if !ok {
+			return false
+		}
+		x, ok1 := getConstFloat(v.X)
+		y, ok2 := getConstFloat(v.Y)
+		z, ok3 := getConstFloat(v.Z)
+		if !ok1 || !ok2 || !ok3 {
+			return false
+		}
+		q := lslmath.LLEuler2Rot([3]float32{float32(x), float32(y), float32(z)})
+		return Replace(call, mkQuaternion(call, q.X, q.Y, q.Z, q.S))
 
 	case "llModPow":
 		if len(call.Parameters) != 3 {
