@@ -1550,13 +1550,6 @@ func (x *yyLex) getIdentifier() *token {
 	return t
 }
 
-func (x *yyLex) getAlias(s string) string {
-	if as, ok := x.aliases[s]; ok {
-		return as
-	}
-	return s
-}
-
 func (x *yyLex) doImport(name string, decode bool) {
 	for _, path := range ImportPaths {
 		path = filepath.Join(path, name)

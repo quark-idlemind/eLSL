@@ -402,19 +402,6 @@ func (yy *yySymType) newConst(name string, value Expression) *Const {
 	return c
 }
 
-func (yy *yySymType) addGlobalVariable(kind KeyWord, name string, v *VariableDecl) {
-	if src := yy.scope.Lookup(name); src != nil {
-		yy.Errorf("redecleration of %v %s as %v %s", src.Type, src.Name, kind, name)
-		return
-	}
-	// Always add global variables at the global level.
-	s := yy.scope
-	for s.parent != nil {
-		s = s.parent
-	}
-	s.Add(yy, kind, name, v)
-}
-
 func (s *State) add() {
 	scope := s.yy.scope
 	for scope.parent != nil {
@@ -518,15 +505,7 @@ func (yy *yySymType) newParam(kind KeyWord, name string) *Variable {
 	return v
 }
 
-func (yy *yySymType) newInt(name string) *Variable    { return yy.newVar(KeyWord(INTEGER), name) }
-func (yy *yySymType) newFloat(name string) *Variable  { return yy.newVar(KeyWord(FLOAT), name) }
-func (yy *yySymType) newKey(name string) *Variable    { return yy.newVar(KeyWord(LLKEY), name) }
 func (yy *yySymType) newString(name string) *Variable { return yy.newVar(KeyWord(STRING), name) }
-func (yy *yySymType) newList(name string) *Variable   { return yy.newVar(KeyWord(LIST), name) }
-func (yy *yySymType) newQuaternion(name string) *Variable {
-	return yy.newVar(KeyWord(QUATERNION), name)
-}
-func (yy *yySymType) newVector(name string) *Variable { return yy.newVar(KeyWord(VECTOR), name) }
 
 func (yy *yySymType) newBlock(s []Statement) *Block {
 	if yy.scope == nil {
@@ -579,12 +558,5 @@ func (yy *yySymType) newLValue(name string) (l *LValue) {
 		Type:   kind,
 		Name:   name,
 		Source: src,
-	}
-}
-
-func (yy *yySymType) newGlobalList(node Node) *GlobalList {
-	return &GlobalList{
-		yy:      *yy,
-		Globals: []Node{node},
 	}
 }
