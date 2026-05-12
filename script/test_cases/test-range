@@ -1,0 +1,96 @@
+NAME:	range on call
+INPUT:
+	default {
+		state_entry() {
+			key k;
+			string s;
+			for s = $range(llGetAttachedList(k)) {
+				llOwnerSay(s);
+			}
+		}
+	}
+OUTPUT:
+	default { state_entry() {
+		key k;
+		string s;
+		{
+			list __list__ = llGetAttachedList(k);
+			integer __n__ = (__list__ != []);
+			integer __i__;
+			for (__i__ = 0; __i__ < __n__; ++__i__) {
+				s = llList2String(__list__, __i__);
+				llOwnerSay(s);
+			}
+		}
+	} }
+
+NAME:	range on list
+INPUT:
+	default { state_entry() {
+			list myList;
+			string s;
+			for s = $range(myList) {
+				llOwnerSay(s);
+			}
+	} }
+OUTPUT:
+	default { state_entry() {
+		list myList;
+		string s;
+		{
+			integer __n__ = (myList != []);
+			integer __i__;
+			for (__i__ = 0; __i__ < __n__; ++__i__) {
+				s = llList2String(myList, __i__);
+				llOwnerSay(s);
+			}
+		}
+	} }
+
+NAME:	egnar on call
+INPUT:
+	default {
+		state_entry() {
+			key k;
+			string s;
+			for s = $egnar(llGetAttachedList(k)) {
+				llOwnerSay(s);
+			}
+		}
+	}
+OUTPUT:
+	default { state_entry() {
+		key k;
+		string s;
+		{
+			list __list__ = llGetAttachedList(k);
+			integer __i__;
+			for (__i__ = (__list__ != []); __i__ > 0; --__i__) {
+				s = llList2String(__list__, __i__);
+				llOwnerSay(s);
+			}
+		}
+	} }
+
+NAME:	egnar on list
+INPUT:
+	default { state_entry() {
+			list myList;
+			string s;
+			for s = $egnar(myList) {
+				llOwnerSay(s);
+			}
+	} }
+OUTPUT:
+	default { state_entry() {
+		list myList;
+		string s;
+		{
+			integer __i__;
+			for (__i__ = (myList != []); __i__ > 0; --__i__) {
+				s = llList2String(myList, __i__);
+				llOwnerSay(s);
+			}
+		}
+	} }
+
