@@ -1492,6 +1492,24 @@ func (r *Range) Expand() Statement {
 		parent: r.parent,
 	}
 
+	list := r.List
+	if _, ok := list.(*LValue); !ok {
+		nld := &VariableDecl{
+			yy:    r.yy,
+			Type:  LIST,
+			Name:  "__list__",
+			Value: r.List,
+		}
+
+		list = &LValue{
+			yy:     r.yy,
+			Type:   nld.Type,
+			Name:   nld.Name,
+			Source: r.yy.scope.Add(&nld.yy, nld.Type, nld.Name, nld),
+		}
+		block.Statements = []Statement{nld}
+	}
+
 	nvd := &VariableDecl{
 		yy:   r.yy,
 		Type: INTEGER,
@@ -1499,7 +1517,7 @@ func (r *Range) Expand() Statement {
 		Value: &Call{
 			yy:         r.yy,
 			Name:       "$len",
-			Parameters: []Expression{r.List},
+			Parameters: []Expression{list},
 		},
 	}
 	n := &LValue{
@@ -1509,7 +1527,7 @@ func (r *Range) Expand() Statement {
 		Source: r.yy.scope.Add(&nvd.yy, nvd.Type, nvd.Name, nvd),
 	}
 
-	block.Statements = []Statement{nvd}
+	block.Statements = append(block.Statements, nvd)
 
 	if r.I == nil {
 		vd := &VariableDecl{
@@ -1565,9 +1583,9 @@ func (r *Range) Expand() Statement {
 				Left: r.Target,
 				Right: &Slice{
 					yy:    r.yy,
-					Type:  r.List.GetType(),
+					Type:  list.GetType(),
 					RType: r.Target.GetType(),
-					LHS:   r.List,
+					LHS:   list,
 					Start: r.I,
 					Stop:  r.I,
 				},
@@ -1583,7 +1601,23 @@ func (r *Range) reverseExpand() Statement {
 		parent: r.parent,
 	}
 
-	block.Statements = []Statement{}
+	list := r.List
+	if _, ok := list.(*LValue); !ok {
+		nld := &VariableDecl{
+			yy:    r.yy,
+			Type:  LIST,
+			Name:  "__list__",
+			Value: r.List,
+		}
+
+		list = &LValue{
+			yy:     r.yy,
+			Type:   nld.Type,
+			Name:   nld.Name,
+			Source: r.yy.scope.Add(&nld.yy, nld.Type, nld.Name, nld),
+		}
+		block.Statements = []Statement{nld}
+	}
 
 	if r.I == nil {
 		vd := &VariableDecl{
@@ -1611,7 +1645,7 @@ func (r *Range) reverseExpand() Statement {
 			Right: &Call{
 				yy:         r.yy,
 				Name:       "$len",
-				Parameters: []Expression{r.List},
+				Parameters: []Expression{list},
 			},
 		},
 		Expr2: &Binop{
@@ -1638,9 +1672,9 @@ func (r *Range) reverseExpand() Statement {
 				Left: r.Target,
 				Right: &Slice{
 					yy:    r.yy,
-					Type:  r.List.GetType(),
+					Type:  list.GetType(),
 					RType: r.Target.GetType(),
-					LHS:   r.List,
+					LHS:   list,
 					Start: r.I,
 					Stop:  r.I,
 				},
