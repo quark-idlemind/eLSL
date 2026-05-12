@@ -46,7 +46,6 @@ var sideEffectSrc = []byte(`
 	$noSideEffect(llEuler2Rot);
 	$noSideEffect(llFabs);
 	$noSideEffect(llFloor);
-	$noSideEffect(llFrand);
 	$noSideEffect(llGetAccel);
 	$noSideEffect(llGetAgentInfo);
 	$noSideEffect(llGetAgentLanguage);
@@ -222,7 +221,6 @@ var sideEffectSrc = []byte(`
 	$noSideEffect(llListFindListNext);
 	$noSideEffect(llListFindStrided);
 	$noSideEffect(llListInsertList);
-	$noSideEffect(llListRandomize);
 	$noSideEffect(llListReplaceList);
 	$noSideEffect(llListSort);
 	$noSideEffect(llListSortStrided);

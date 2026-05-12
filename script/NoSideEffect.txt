@@ -43,7 +43,6 @@ llEscapeURL
 llEuler2Rot
 llFabs
 llFloor
-llFrand
 llGetAccel
 llGetAgentInfo
 llGetAgentLanguage
@@ -219,7 +218,6 @@ llListFindList
 llListFindListNext
 llListFindStrided
 llListInsertList
-llListRandomize
 llListReplaceList
 llListSort
 llListSortStrided
