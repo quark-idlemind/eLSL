@@ -170,5 +170,6 @@ func (s *Script) Optimize() {
 	}
 	s.CheckReturns()
 	s.Simplify()
+	s.UnusedParams()
 	reparent(s)
 }

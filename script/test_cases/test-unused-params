@@ -1,0 +1,127 @@
+NAME:	basic-unused
+INPUT:
+	#pragma unusedParams
+	foo(integer x) {
+		llOwnerSay("hi");
+	}
+	default {
+		state_entry() {
+			foo(1);
+		}
+	}
+OUTPUT:
+	foo() { llOwnerSay("hi"); }
+	default { state_entry() { foo(); } }
+
+NAME:	basic-used
+INPUT:	foo(1)
+	#pragma unusedParams
+	foo(integer x) {
+		llOwnerSay((string)x);
+	}
+OUTPUT:
+	foo(integer x) { llOwnerSay((string)x); }
+
+NAME:	mixed-params
+INPUT:
+	#pragma unusedParams
+	foo(integer x, integer y) {
+		llOwnerSay((string)y);
+	}
+	default {
+		state_entry() {
+			foo(1, 2);
+		}
+	}
+OUTPUT:
+	foo(integer y) { llOwnerSay((string)y); }
+	default { state_entry() { foo(2); } }
+
+NAME:	multiple-callers
+INPUT:
+	#pragma unusedParams
+	foo(integer x, integer y) {
+		llOwnerSay((string)y);
+	}
+	default {
+		state_entry() {
+			foo(1, 2);
+		}
+		touch_start(integer n) {
+			foo(3, 4);
+		}
+	}
+OUTPUT:
+	foo(integer y) { llOwnerSay((string)y); }
+	default {
+		state_entry() { foo(2); }
+		touch_start(integer n) { foo(4); }
+	}
+
+NAME:	no-unused
+INPUT:	foo(1, 2)
+	#pragma unusedParams
+	foo(integer x, integer y) {
+		llOwnerSay((string)x + (string)y);
+	}
+OUTPUT:
+	foo(integer x, integer y) { llOwnerSay((string)x + (string)y); }
+
+NAME:	event-unchanged
+INPUT:
+	#pragma unusedParams
+	default {
+		listen(integer channel, string name, string msg, key id) {
+			llOwnerSay(msg);
+		}
+	}
+OUTPUT:
+	default {
+		listen(integer channel, string name, string msg, key id) {
+			llOwnerSay(msg);
+		}
+	}
+
+NAME:	side-effect-arg-conserved
+INPUT:
+	#pragma unusedParams
+	integer g;
+	foo(integer x) {
+		llOwnerSay("hi");
+	}
+	default {
+		state_entry() {
+			foo(1);
+		}
+		touch_start(integer n) {
+			foo(g++);
+		}
+	}
+OUTPUT:
+	integer g;
+	foo(integer x) { llOwnerSay("hi"); }
+	default {
+		state_entry() { foo(1); }
+		touch_start(integer n) { foo(g++); }
+	}
+
+NAME:	branch-used
+INPUT:	foo(1)
+	#pragma unusedParams
+	foo(integer x) {
+		if (1) {
+			llOwnerSay((string)x);
+		}
+	}
+OUTPUT:
+	foo(integer x) {
+		llOwnerSay((string)x);
+	}
+
+NAME:	no-pragma
+INPUT:	foo(1)
+	foo(integer x) {
+		llOwnerSay("hi");
+	}
+OUTPUT:
+	foo(integer x) { llOwnerSay("hi"); }
