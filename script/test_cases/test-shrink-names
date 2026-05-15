@@ -1,0 +1,144 @@
+NAME:	basic-function
+INPUT:
+	#pragma shrinkNames
+	myFunc(integer myParam) {
+		llOwnerSay((string)myParam);
+	}
+	default {
+		state_entry() {
+			myFunc(42);
+		}
+	}
+OUTPUT:
+	a(integer b) { llOwnerSay((string)b); }
+	default { state_entry() { a(42); } }
+
+NAME:	global-variable
+INPUT:
+	#pragma shrinkNames
+	integer myGlobal;
+	default {
+		state_entry() {
+			myGlobal = 1;
+			llOwnerSay((string)myGlobal);
+		}
+	}
+OUTPUT:
+	integer a;
+	default { state_entry() { a = 1; llOwnerSay((string)a); } }
+
+NAME:	multiple-identifiers
+INPUT:
+	#pragma shrinkNames
+	integer alpha;
+	integer beta;
+	default {
+		state_entry() {
+			alpha = 1;
+			beta = 2;
+			llOwnerSay((string)(alpha + beta));
+		}
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	default { state_entry() { a = 1; b = 2; llOwnerSay((string)(a + b)); } }
+
+NAME:	no-rename-default-state
+INPUT:
+	#pragma shrinkNames
+	default {
+		state_entry() {
+			llOwnerSay("hi");
+		}
+	}
+OUTPUT:
+	default { state_entry() { llOwnerSay("hi"); } }
+
+NAME:	state-renamed
+INPUT:
+	#pragma shrinkNames
+	default {
+		state_entry() {
+			state active;
+		}
+	}
+	state active {
+		state_entry() {
+			llOwnerSay("active");
+		}
+	}
+OUTPUT:
+	default { state_entry() { state a; } }
+	state a { state_entry() { llOwnerSay("active"); } }
+
+NAME:	event-handler-name-unchanged
+INPUT:
+	#pragma shrinkNames
+	default {
+		touch_start(integer num_detected) {
+			llOwnerSay((string)num_detected);
+		}
+	}
+OUTPUT:
+	default { touch_start(integer a) { llOwnerSay((string)a); } }
+
+NAME:	builtin-not-renamed
+INPUT:
+	#pragma shrinkNames
+	default {
+		state_entry() {
+			llOwnerSay("hello");
+		}
+	}
+OUTPUT:
+	default { state_entry() { llOwnerSay("hello"); } }
+
+NAME:	reference-pragma-protected
+INPUT:
+	#pragma shrinkNames
+	$reference(myFunc);
+	myFunc() {
+		llOwnerSay("hi");
+	}
+	default {
+		state_entry() {
+			myFunc();
+		}
+	}
+OUTPUT:
+	myFunc() { llOwnerSay("hi"); }
+	default { state_entry() { myFunc(); } }
+
+NAME:	no-pragma
+INPUT:
+	myVar(integer x) {
+		llOwnerSay((string)x);
+	}
+	default {
+		state_entry() {
+			myVar(1);
+		}
+	}
+OUTPUT:
+	myVar(integer x) { llOwnerSay((string)x); }
+	default { state_entry() { myVar(1); } }
+
+NAME:	frequency-ordering
+INPUT:
+	#pragma shrinkNames
+	integer rarely;
+	integer often;
+	default {
+		state_entry() {
+			rarely = 1;
+			often = 1;
+			often = often + 1;
+			often = often + 1;
+			llOwnerSay((string)(often + rarely));
+		}
+	}
+OUTPUT:
+	integer b;
+	integer a;
+	default { state_entry() { b = 1; a = 1; a = a + 1; a = a + 1; llOwnerSay((string)(a + b)); } }

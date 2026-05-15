@@ -171,5 +171,6 @@ func (s *Script) Optimize() {
 	s.CheckReturns()
 	s.Simplify()
 	s.UnusedParams()
+	s.ShrinkNames()
 	reparent(s)
 }

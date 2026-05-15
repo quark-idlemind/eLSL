@@ -1,0 +1,230 @@
+package script
+
+import "sort"
+
+// ShrinkNames renames every user-defined identifier to the shortest available
+// name, ordered by reference frequency so the most-used identifiers get the
+// shortest names.  Enabled by #pragma shrinkNames.
+//
+// Alphabet: a-z (26), A-Z (26), then two-character combinations aa-ZZ (2704).
+// Names that collide with LSL keywords, type names, builtin functions,
+// constants, or events are skipped.
+//
+// This pass must run LAST in the pipeline: it makes names unreadable and no
+// subsequent pass should run after it.
+func (s *Script) ShrinkNames() {
+	defer s.TraceIn()()
+	if !s.lexer.pragmas["shrinkNames"] {
+		return
+	}
+
+	forbidden := s.shrinkBuildForbidden()
+
+	// --- Phase 1: collect unique Source objects to rename. ---
+	// We use a pointer-keyed map to deduplicate: the same Source is reached
+	// from its declaration (Variable/VariableDecl/Function) and from every
+	// reference (LValue/Call) that points to it.
+	srcs := map[*Source]struct{}{}
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		// Labels: Jump nodes carry only a Name with no Source pointer, so
+		// we cannot update the jump target.  Skip label sources entirely.
+		if _, isLabel := n.(*Label); isLabel {
+			return true
+		}
+		g, ok := n.(getSource)
+		if !ok {
+			return true
+		}
+		src := g.getSource()
+		if src == nil || src.Name == "" {
+			return true
+		}
+		if forbidden[src.Name] || src.Referenced {
+			return true
+		}
+		// Defensive guard: event handler Function entries must not be renamed.
+		if f, isFunc := n.(*Function); isFunc && f.Event {
+			return true
+		}
+		srcs[src] = struct{}{}
+		return true
+	})
+
+	// Collect non-default state names and count SwitchState references.
+	stateFreq := map[string]int{}
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		switch t := n.(type) {
+		case *State:
+			if t.Name != "default" {
+				if _, seen := stateFreq[t.Name]; !seen {
+					stateFreq[t.Name] = 0
+				}
+			}
+		case *SwitchState:
+			if t.Name != "default" {
+				stateFreq[t.Name]++
+			}
+		}
+		return true
+	})
+
+	// --- Phase 2: sort sources by (Read+Write) descending, name ascending. ---
+	srcList := make([]*Source, 0, len(srcs))
+	for src := range srcs {
+		srcList = append(srcList, src)
+	}
+	sort.Slice(srcList, func(i, j int) bool {
+		fi := srcList[i].Read + srcList[i].Write
+		fj := srcList[j].Read + srcList[j].Write
+		if fi != fj {
+			return fi > fj
+		}
+		return srcList[i].Name < srcList[j].Name
+	})
+
+	stateNames := make([]string, 0, len(stateFreq))
+	for name := range stateFreq {
+		stateNames = append(stateNames, name)
+	}
+	sort.Slice(stateNames, func(i, j int) bool {
+		ci, cj := stateFreq[stateNames[i]], stateFreq[stateNames[j]]
+		if ci != cj {
+			return ci > cj
+		}
+		return stateNames[i] < stateNames[j]
+	})
+
+	// --- Phase 3: assign short names from the alphabet. ---
+	gen := &shrinkGen{forbidden: forbidden}
+
+	uidToName := make(map[UniqueID]string, len(srcList))
+	for _, src := range srcList {
+		uidToName[src.Uid] = gen.next()
+	}
+
+	stateToName := make(map[string]string, len(stateNames))
+	for _, sn := range stateNames {
+		stateToName[sn] = gen.next()
+	}
+
+	// --- Phase 4: patch the AST. ---
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Variable:
+			if t.Source != nil {
+				if nn, ok := uidToName[t.Source.Uid]; ok {
+					t.Name = nn
+					t.Source.Name = nn
+				}
+			}
+		case *VariableDecl:
+			if t.Source != nil {
+				if nn, ok := uidToName[t.Source.Uid]; ok {
+					t.Name = nn
+					t.Source.Name = nn
+				}
+			}
+		case *LValue:
+			if t.Source != nil {
+				if nn, ok := uidToName[t.Source.Uid]; ok {
+					t.Name = nn
+				}
+			}
+		case *Function:
+			if t.Source != nil {
+				if nn, ok := uidToName[t.Source.Uid]; ok {
+					t.Name = nn
+					t.Source.Name = nn
+				}
+			}
+		case *Call:
+			if t.Source != nil {
+				if nn, ok := uidToName[t.Source.Uid]; ok {
+					t.Name = nn
+				}
+			}
+		case *State:
+			if t.Name != "default" {
+				if nn, ok := stateToName[t.Name]; ok {
+					t.Name = nn
+				}
+			}
+		case *SwitchState:
+			if t.Name != "default" {
+				if nn, ok := stateToName[t.Name]; ok {
+					t.Name = nn
+				}
+			}
+		}
+		return true
+	})
+}
+
+// shrinkBuildForbidden returns a set of names that must never be used as
+// generated short identifiers.
+func (s *Script) shrinkBuildForbidden() map[string]bool {
+	forbidden := map[string]bool{"default": true}
+
+	// LSL keywords and type names from the lexer identifier table.  Skip
+	// lslparse-extension names (prefix '$') since our alphabet never generates
+	// those characters.
+	for name := range identifiers {
+		if len(name) > 0 && name[0] != '$' {
+			forbidden[name] = true
+		}
+	}
+
+	// Builtin functions, events, and constants from the definitions file.
+	if s.lexer.definitions != nil {
+		for name := range s.lexer.definitions.Functions {
+			forbidden[name] = true
+		}
+		for name := range s.lexer.definitions.Events {
+			forbidden[name] = true
+		}
+		for name := range s.lexer.definitions.Constants {
+			forbidden[name] = true
+		}
+	}
+
+	// Internal lslparse constants (NULL, SEPARATOR, ...).
+	for name := range builtinConstants {
+		forbidden[name] = true
+	}
+
+	return forbidden
+}
+
+// shrinkGen generates names from the alphabet sequence, skipping forbidden ones.
+type shrinkGen struct {
+	forbidden map[string]bool
+	idx       int
+}
+
+func (g *shrinkGen) next() string {
+	for {
+		name := shrinkIdxToName(g.idx)
+		g.idx++
+		if !g.forbidden[name] {
+			return name
+		}
+	}
+}
+
+// shrinkAlphabet defines the character pool: lowercase then uppercase.
+const shrinkAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+// shrinkIdxToName maps an index to its name in the sequence:
+//
+//	0-25   -> a-z
+//	26-51  -> A-Z
+//	52-103 -> aa, ab, ..., aZ
+//	...
+func shrinkIdxToName(idx int) string {
+	n := len(shrinkAlphabet)
+	if idx < n {
+		return string(shrinkAlphabet[idx])
+	}
+	idx -= n
+	return string([]byte{shrinkAlphabet[idx/n], shrinkAlphabet[idx%n]})
+}

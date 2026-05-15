@@ -1663,6 +1663,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "hoist":
 	case "no-elide":
 	case "no-optimize":
+	case "shrinkNames":
 	case "unusedParams":
 	case "print-call-tree":
 	case "print-tree-post":
