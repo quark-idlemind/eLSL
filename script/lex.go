@@ -1529,6 +1529,11 @@ func (x *yyLex) getStringLit() *token {
 
 func (x *yyLex) getIdentifier() *token {
 	start := x.i - 1
+	if x.data[start] == '$' && x.peek() == '(' {
+		x.get()
+		return &token{kind: L2R}
+	}
+
 	for (bTypes[x.peek()] & isMiddle) != 0 {
 		x.get()
 	}

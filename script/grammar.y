@@ -158,6 +158,8 @@ func (p *primNames) emit(w io.Writer) {
 %token                  ALIAS
 %token                  INIT
 
+%token			L2R // Left to Right expression
+
 %token <sval>		LEN
 %token <sval>		IDENTIFIER
 %token <sval>		PATH
@@ -1184,6 +1186,27 @@ statement
 			Else: $7,
 		}
 	}
+	| IF L2R expression ')' one_statement	%prec LOWER_THAN_ELSE
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &If{
+			yy:          yyDollar[1],
+			Expr:        $3,
+			Body:        $5,
+			LeftToRight: true,
+		}
+	}
+	| IF L2R expression ')' one_statement ELSE one_statement %prec ELSE
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &If{
+			yy:          yyDollar[1],
+			Expr:        $3,
+			Body:        $5,
+			LeftToRight: true,
+			Else:        $7,
+		}
+	}
 	| FOR '(' expressionlist ';' expression ';' expressionlist ')' one_statement
 	{
 		setScope(&yyVAL, yylex, yyDollar)
@@ -1272,8 +1295,8 @@ range
 	: RANGE '(' expression ')' block
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		$$ = &Range {
-			yy: yyDollar[1],
+		$$ = &Range{
+			yy:   yyDollar[1],
 			List: $3,
 			Body: $5,
 		}
@@ -1281,42 +1304,42 @@ range
 	| RANGE '(' expression ',' expression ')' block
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		$$ = &Range {
-			yy: yyDollar[1],
-			List: $3,
+		$$ = &Range{
+			yy:     yyDollar[1],
+			List:   $3,
 			Stride: $5,
-			Body: $7,
+			Body:   $7,
 		}
 	}
 	| RANGE '(' expression ',' expression ',' expression ')' block
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		$$ = &Range {
-			yy: yyDollar[1],
-			List: $3,
+		$$ = &Range{
+			yy:     yyDollar[1],
+			List:   $3,
 			Stride: $5,
-			Index: $7,
-			Body: $9,
+			Index:  $7,
+			Body:   $9,
 		}
 	}
 	| REVRANGE '(' expression ')' block
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		$$ = &Range {
-			yy: yyDollar[1],
-			List: $3,
-			Body: $5,
+		$$ = &Range{
+			yy:      yyDollar[1],
+			List:    $3,
+			Body:    $5,
 			Reverse: true,
 		}
 	}
 	| REVRANGE '(' expression ',' expression ')' block
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		$$ = &Range {
-			yy: yyDollar[1],
-			List: $3,
-			Stride: $5,
-			Body: $7,
+		$$ = &Range{
+			yy:      yyDollar[1],
+			List:    $3,
+			Stride:  $5,
+			Body:    $7,
 			Reverse: true,
 		}
 	}
@@ -1752,8 +1775,8 @@ linkset_data
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &Call{
-			yy:         yyDollar[1],
-			Name:       "llLinksetDataReset",
+			yy:   yyDollar[1],
+			Name: "llLinksetDataReset",
 		}
 	}
 	| DELETE '(' DATA ','  expression ')'

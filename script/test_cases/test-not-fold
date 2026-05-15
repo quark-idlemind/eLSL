@@ -1,0 +1,115 @@
+NAME:	not-lt
+INPUT:
+	integer k;
+	foo() {
+	    if (!(k < 2))
+	        llOwnerSay("x");
+	}
+OUTPUT:
+	integer k;
+	foo() {
+	    if (k >= 2)
+	        llOwnerSay("x");
+	}
+
+NAME:	not-gt
+INPUT:
+	integer k;
+	foo() {
+	    if (!(k > 2))
+	        llOwnerSay("x");
+	}
+OUTPUT:
+	integer k;
+	foo() {
+	    if (k <= 2)
+	        llOwnerSay("x");
+	}
+
+NAME:	not-leq
+INPUT:
+	integer k;
+	foo() {
+	    if (!(k <= 2))
+	        llOwnerSay("x");
+	}
+OUTPUT:
+	integer k;
+	foo() {
+	    if (k > 2)
+	        llOwnerSay("x");
+	}
+
+NAME:	not-geq
+INPUT:
+	integer k;
+	foo() {
+	    if (!(k >= 2))
+	        llOwnerSay("x");
+	}
+OUTPUT:
+	integer k;
+	foo() {
+	    if (k < 2)
+	        llOwnerSay("x");
+	}
+
+NAME:	not-eq
+INPUT:
+	integer k;
+	foo() {
+	    if (!(k == 2))
+	        llOwnerSay("x");
+	}
+OUTPUT:
+	integer k;
+	foo() {
+	    if (k ^ 2)
+	        llOwnerSay("x");
+	}
+
+NAME:	not-neq
+INPUT:
+	integer k;
+	foo() {
+	    if (!(k != 2))
+	        llOwnerSay("x");
+	}
+OUTPUT:
+	integer k;
+	foo() {
+	    if (k == 2)
+	        llOwnerSay("x");
+	}
+
+NAME:	not-call-unchanged
+INPUT:
+	integer foo() { return 1; }
+	bar() {
+	    if (!foo())
+	        llOwnerSay("x");
+	}
+OUTPUT:
+	integer foo() { return 1; }
+	bar() {
+	    if (!foo())
+	        llOwnerSay("x");
+	}
+
+NAME:	l2r-not-fold-synergy
+INPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if $( !(a < 2) && !(b > 5) ) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (a >= 2)
+	        if (b <= 5)
+	            llOwnerSay("yes");
+	}

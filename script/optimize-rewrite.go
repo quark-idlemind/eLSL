@@ -149,10 +149,38 @@ func optimizeTypecast(t *Typecast) bool {
 	return false
 }
 
+// negateComparison returns the logical complement of op such that
+// !(A op B) == (A neg B) for all A, B.  Returns ok=false for operators
+// without a simple complement (&&, ||, arithmetic, etc.).
+func negateComparison(op KeyWord) (KeyWord, bool) {
+	switch op {
+	case '<':
+		return GEQ, true
+	case '>':
+		return LEQ, true
+	case LEQ:
+		return '>', true
+	case GEQ:
+		return '<', true
+	case EQ:
+		return NEQ, true
+	case NEQ:
+		return EQ, true
+	}
+	return 0, false
+}
+
 // fixNotPrefix replaces `!x` with the explicit equality form when x is
 // not an integer (LSL's `!` is only defined on integers).  Originally
 // FixNot in optimize-check.go.
 func fixNotPrefix(t *Prefix) bool {
+	right := unwrapExpr(t.Right)
+	if b, ok := right.(*Binop); ok {
+		if neg, ok := negateComparison(b.Op); ok {
+			b.Op = neg
+			return Replace(t, b)
+		}
+	}
 	switch t.Right.GetType() {
 	case STRING:
 		return Replace(t, &CompoundExpression{

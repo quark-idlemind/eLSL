@@ -890,11 +890,12 @@ func (r *IReturn) String() string {
 }
 
 type If struct {
-	parent Node
-	yy     yySymType
-	Expr   Expression
-	Body   Node
-	Else   Node
+	parent      Node
+	yy          yySymType
+	Expr        Expression
+	Body        Node
+	LeftToRight bool // If true, operate left to right with short circuit
+	Else        Node
 }
 
 func isIf(n Node) bool {
@@ -977,6 +978,179 @@ func (i *If) variableStatus(uid UniqueID) VStatus {
 	default:
 		return es
 	}
+}
+
+// unwrapExpr strips any chain of CompoundExpression wrappers from expr.
+func unwrapExpr(expr Expression) Expression {
+	for {
+		ce, ok := expr.(*CompoundExpression)
+		if !ok {
+			return expr
+		}
+		expr = ce.Expr
+	}
+}
+
+// isAndOnly returns true when expr contains no BOOLEAN_OR node.
+// CompoundExpression wrappers are stripped before inspection.
+// Comparison and arithmetic Binops are treated as leaves.
+func isAndOnly(expr Expression) bool {
+	expr = unwrapExpr(expr)
+	b, ok := expr.(*Binop)
+	if !ok {
+		return true
+	}
+	if b.Op == BOOLEAN_OR {
+		return false
+	}
+	if b.Op == BOOLEAN_AND {
+		return isAndOnly(b.Left) && isAndOnly(b.Right)
+	}
+	return true
+}
+
+// isOrOnly returns true when expr contains no BOOLEAN_AND node.
+// CompoundExpression wrappers are stripped before inspection.
+// Comparison and arithmetic Binops are treated as leaves.
+func isOrOnly(expr Expression) bool {
+	expr = unwrapExpr(expr)
+	b, ok := expr.(*Binop)
+	if !ok {
+		return true
+	}
+	if b.Op == BOOLEAN_AND {
+		return false
+	}
+	if b.Op == BOOLEAN_OR {
+		return isOrOnly(b.Left) && isOrOnly(b.Right)
+	}
+	return true
+}
+
+// expandL2RAnd converts an AND-rooted expression into nested if statements.
+// For non-AND expressions it wraps them in a single If.
+func expandL2RAnd(expr Expression, body Statement, yy yySymType) Statement {
+	expr = unwrapExpr(expr)
+	if b, ok := expr.(*Binop); ok && b.Op == BOOLEAN_AND {
+		inner := expandL2RAnd(b.Right, body, yy)
+		return expandL2RAnd(b.Left, inner, yy)
+	}
+	return &If{yy: yy, Expr: expr, Body: body}
+}
+
+// newLabel allocates a fresh label, registers it in scope, and returns both
+// the name and the Label node ready to place in the tree.
+func newLabel(yy yySymType) (string, *Label) {
+	name := nextLabel()
+	lbl := &Label{yy: yy, Name: name}
+	lbl.Source = yy.scope.Add(&yy, 0, name, lbl)
+	return name, lbl
+}
+
+// genFalseJump returns statements that fall through when expr is true,
+// and jump to falseLabel when expr is false.
+func genFalseJump(expr Expression, falseLabel string, yy yySymType) []Statement {
+	expr = unwrapExpr(expr)
+	b, ok := expr.(*Binop)
+	if !ok || (b.Op != BOOLEAN_AND && b.Op != BOOLEAN_OR) {
+		return []Statement{&If{yy: yy, Expr: &Prefix{yy: yy, Op: '!', Right: expr}, Body: &Jump{yy: yy, Name: falseLabel}}}
+	}
+	if b.Op == BOOLEAN_AND {
+		return append(genFalseJump(b.Left, falseLabel, yy), genFalseJump(b.Right, falseLabel, yy)...)
+	}
+	// OR(A, B): jump to trueLabel if A is true, else check B
+	trueName, trueLbl := newLabel(yy)
+	var stmts []Statement
+	stmts = append(stmts, genTrueJump(b.Left, trueName, yy)...)
+	stmts = append(stmts, genFalseJump(b.Right, falseLabel, yy)...)
+	stmts = append(stmts, trueLbl)
+	return stmts
+}
+
+// genTrueJump returns statements that jump to trueLabel when expr is true,
+// and fall through when expr is false.
+func genTrueJump(expr Expression, trueLabel string, yy yySymType) []Statement {
+	expr = unwrapExpr(expr)
+	b, ok := expr.(*Binop)
+	if !ok || (b.Op != BOOLEAN_AND && b.Op != BOOLEAN_OR) {
+		return []Statement{&If{yy: yy, Expr: expr, Body: &Jump{yy: yy, Name: trueLabel}}}
+	}
+	if b.Op == BOOLEAN_OR {
+		return append(genTrueJump(b.Left, trueLabel, yy), genTrueJump(b.Right, trueLabel, yy)...)
+	}
+	// AND(A, B): if A is false bail out, else check B
+	falseName, falseLbl := newLabel(yy)
+	var stmts []Statement
+	stmts = append(stmts, genFalseJump(b.Left, falseName, yy)...)
+	stmts = append(stmts, genTrueJump(b.Right, trueLabel, yy)...)
+	stmts = append(stmts, falseLbl)
+	return stmts
+}
+
+// collectOrTerms flattens an OR chain into a slice of leaf expressions.
+// CompoundExpression wrappers are stripped at each level.
+func collectOrTerms(expr Expression) []Expression {
+	expr = unwrapExpr(expr)
+	b, ok := expr.(*Binop)
+	if !ok || b.Op != BOOLEAN_OR {
+		return []Expression{expr}
+	}
+	return append(collectOrTerms(b.Left), collectOrTerms(b.Right)...)
+}
+
+// genOrDeMorgan generates the De Morgan negation shell for an OR chain.
+// Falls through to body when expr is true; jumps to endLabel when expr is false.
+// Requires that expr is OR-only (no AND nodes).
+func genOrDeMorgan(expr Expression, endLabel string, yy yySymType) []Statement {
+	terms := collectOrTerms(expr)
+	// Build inside-out: innermost term jumps, each outer wraps in if (!term).
+	n := len(terms)
+	stmts := []Statement{&If{yy: yy, Expr: &Prefix{yy: yy, Op: '!', Right: terms[n-1]}, Body: &Jump{yy: yy, Name: endLabel}}}
+	for i := n - 2; i >= 0; i-- {
+		stmts = []Statement{&If{yy: yy, Expr: &Prefix{yy: yy, Op: '!', Right: terms[i]}, Body: &Block{yy: yy, Statements: stmts}}}
+	}
+	return stmts
+}
+
+// Expand converts an L2R if into standard nested ifs/jumps.
+// Returns nil when LeftToRight is false.
+func (i *If) Expand() Statement {
+	if !i.LeftToRight {
+		return nil
+	}
+
+	body := i.Body.(Statement)
+
+	if i.Else == nil {
+		if isAndOnly(i.Expr) {
+			return expandL2RAnd(i.Expr, body, i.yy)
+		}
+		endName, endLbl := newLabel(i.yy)
+		var cond []Statement
+		if isOrOnly(i.Expr) {
+			cond = genOrDeMorgan(i.Expr, endName, i.yy)
+		} else {
+			cond = genFalseJump(i.Expr, endName, i.yy)
+		}
+		var stmts []Statement
+		stmts = append(stmts, cond...)
+		stmts = append(stmts, body, endLbl)
+		return &Block{yy: i.yy, Statements: stmts}
+	}
+
+	// Else case
+	elseName, elseLbl := newLabel(i.yy)
+	endName, endLbl := newLabel(i.yy)
+
+	cond := genFalseJump(i.Expr, elseName, i.yy)
+	var stmts []Statement
+	stmts = append(stmts, cond...)
+	stmts = append(stmts, body)
+	stmts = append(stmts, &Jump{yy: i.yy, Name: endName})
+	stmts = append(stmts, elseLbl)
+	stmts = append(stmts, i.Else.(Statement))
+	stmts = append(stmts, endLbl)
+	return &Block{yy: i.yy, Statements: stmts}
 }
 
 type IntConstant struct {

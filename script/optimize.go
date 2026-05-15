@@ -61,7 +61,8 @@ func (s *Script) Translate() (okay bool) {
 
 	s.BasicChecks()
 	s.SetTypes()             // Set up the types of all of our slices
-	s.ExpandSwitchAndSlice() // Expand all switch and slicestatements
+	s.ExpandSwitchAndSlice() // Expand all switch and slice statements
+	s.ExpandLeftToRight()    // Expand all $(...) if conditions
 	s.CheckSources()         // Make sure relevant Source fields are filled
 	s.CheckSwitchesAndSlices()
 	s.FixBreaks()    // Create lables for breaks (which are the same as jumps)

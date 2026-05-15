@@ -218,3 +218,23 @@ func (s *Script) ExpandRange() {
 		return true
 	})
 }
+
+func (s *Script) ExpandLeftToRight() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		t, ok := n.(*If)
+		if !ok || !t.LeftToRight {
+			return true
+		}
+		ex := t.Expand()
+		if ex != nil {
+			s.changed = true
+			if !Replace(t, ex) {
+				t.yy.Errorf("failed to replace if l2r")
+			}
+		}
+		return true
+	})
+	s.reparentIfNeeded()
+}

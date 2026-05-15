@@ -1,0 +1,301 @@
+NAME:	and-simple
+INPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if $( a && b ) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (a)
+	        if (b)
+	            llOwnerSay("yes");
+	}
+
+NAME:	and-three
+INPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if $( a && b && c ) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if (a)
+	        if (b)
+	            if (c)
+	                llOwnerSay("yes");
+	}
+
+NAME:	and-calls
+INPUT:
+	integer foo() { return 1; }
+	integer bar() { return 0; }
+	baz() {
+	    if $( foo() && bar() ) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer foo() { return 1; }
+	integer bar() { return 0; }
+	baz() {
+	    if (foo())
+	        if (bar())
+	            llOwnerSay("yes");
+	}
+
+NAME:	and-else
+INPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if $( a && b ) {
+	        llOwnerSay("yes");
+	    } else {
+	        llOwnerSay("no");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (!a)
+	        jump L_00001;
+	    if (!b)
+	        jump L_00001;
+	    llOwnerSay("yes");
+	    jump L_00002;
+	    @ L_00001;
+	    llOwnerSay("no");
+	    @ L_00002;
+	}
+
+NAME:	or-simple
+INPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if $( a || b ) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (!a)
+	        if (!b)
+	            jump L_00001;
+	    llOwnerSay("yes");
+	    @ L_00001;
+	}
+
+NAME:	or-three
+INPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if $( a || b || c ) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if (!a)
+	        if (!b)
+	            if (!c)
+	                jump L_00001;
+	    llOwnerSay("yes");
+	    @ L_00001;
+	}
+
+NAME:	or-calls
+INPUT:
+	integer foo() { return 1; }
+	integer bar() { return 0; }
+	baz() {
+	    if $( foo() || bar() ) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer foo() { return 1; }
+	integer bar() { return 0; }
+	baz() {
+	    if (!foo())
+	        if (!bar())
+	            jump L_00001;
+	    llOwnerSay("yes");
+	    @ L_00001;
+	}
+
+NAME:	or-else
+INPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if $( a || b ) {
+	        llOwnerSay("yes");
+	    } else {
+	        llOwnerSay("no");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (a)
+	        jump L_00003;
+	    if (!b)
+	        jump L_00001;
+	    @ L_00003;
+	    llOwnerSay("yes");
+	    jump L_00002;
+	    @ L_00001;
+	    llOwnerSay("no");
+	    @ L_00002;
+	}
+
+NAME:	single-expr
+INPUT:
+	integer a;
+	foo() {
+	    if $( a ) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	foo() {
+	    if (a)
+	        llOwnerSay("yes");
+	}
+
+NAME:	mixed-and-or
+INPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if $( a && b || c ) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if (!a)
+	        jump L_00003;
+	    if (b)
+	        jump L_00002;
+	    @ L_00003;
+	    if (!c)
+	        jump L_00001;
+	    @ L_00002;
+	    llOwnerSay("yes");
+	    @ L_00001;
+	}
+
+NAME:	and-compound
+INPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if $( a == 1 && (b == 2 && c == 3) ) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if (a == 1)
+	        if (b == 2)
+	            if (c == 3)
+	                llOwnerSay("yes");
+	}
+
+NAME:	or-compound
+INPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if $( a == 1 || (b == 2 || c == 3) ) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if (a ^ 1)
+	        if (b ^ 2)
+	            if (c ^ 3)
+	                jump L_00001;
+	    llOwnerSay("yes");
+	    @ L_00001;
+	}
+
+NAME:	mixed-compound
+INPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if $( a == 1 && (b == 2 || c == 3) ) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if (a ^ 1)
+	        jump L_00001;
+	    if (b == 2)
+	        jump L_00002;
+	    if (c ^ 3)
+	        jump L_00001;
+	    @ L_00002;
+	    llOwnerSay("yes");
+	    @ L_00001;
+	}
+
+NAME:	regular-if-unchanged
+INPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (a && b) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (a && b)
+	        llOwnerSay("yes");
+	}
