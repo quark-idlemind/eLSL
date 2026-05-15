@@ -3,7 +3,7 @@ INPUT:
 	#pragma no-elide
 	float a = PI;
 OUTPUT:
-	float a = 3.1415927;
+	float a = 3.14159274;
 
 
 NAME:	pi-by-two
@@ -11,7 +11,7 @@ INPUT:
 	#pragma no-elide
 	float a = PI_BY_TWO;
 OUTPUT:
-	float a = 1.5707964;
+	float a = 1.57079637;
 
 
 NAME:	two-pi
@@ -19,7 +19,7 @@ INPUT:
 	#pragma no-elide
 	float a = TWO_PI;
 OUTPUT:
-	float a = 6.2831855;
+	float a = 6.28318548;
 
 
 NAME:	deg-to-rad
@@ -35,7 +35,7 @@ INPUT:
 	#pragma no-elide
 	float a = RAD_TO_DEG;
 OUTPUT:
-	float a = 57.2957802;
+	float a = 57.29578018;
 
 
 NAME:	octal

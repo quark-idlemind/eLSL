@@ -1,0 +1,37 @@
+NAME:	negative float global
+INPUT:
+	#pragma no-elide
+	float g = -1.5;
+OUTPUT:
+	float g = ((float)-1.5);
+
+NAME:	negative float return
+INPUT:	foo
+	float foo() {
+		return -12.25;
+	}
+OUTPUT:
+	float foo() {
+		return ((float)-12.25);
+	}
+
+NAME:	positive float unchanged
+INPUT:
+	#pragma no-elide
+	float g = 1.5;
+OUTPUT:
+	float g = 1.5;
+
+NAME:	negative float in vector
+INPUT:
+	#pragma no-elide
+	vector v = <1.5, -2.5, 3.5>;
+OUTPUT:
+	vector v = <1.5, ((float)-2.5), 3.5>;
+
+NAME:	negative float in quaternion
+INPUT:
+	#pragma no-elide
+	rotation r = <0.5, -0.5, 0.5, -0.5>;
+OUTPUT:
+	rotation r = <0.5, ((float)-0.5), 0.5, ((float)-0.5)>;

@@ -176,7 +176,7 @@ INPUT:	foo(); bob(); jim(); bill()
 	
 OUTPUT:
 	float foo() {
-		return -12.25;
+		return ((float)-12.25);
 	}
 	integer bar() {
 		return 4294966062;

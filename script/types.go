@@ -5,7 +5,6 @@ package script
 import (
 	"bytes"
 	"fmt"
-	"math"
 	"path/filepath"
 	"strings"
 )
@@ -723,10 +722,17 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 }
 func (f *FloatConstant) TreeData() string { return fmt.Sprintf(" (%s)", f.String()) }
 func (f *FloatConstant) String() string {
-	fa := math.Abs(f.Val)
+	if f.Val < 0 {
+		return fmt.Sprintf("((float)-%s)", formatFloat(-f.Val))
+	}
+	return formatFloat(f.Val)
+}
+
+// formatFloat formats a non-negative float64 as an LSL float literal.
+func formatFloat(v float64) string {
 	var s string
-	if fa < 1 || fa > 99999999999 {
-		s = fmt.Sprintf("%v", float32(f.Val))
+	if v < 1 || v > 99999999999 {
+		s = fmt.Sprintf("%v", float32(v))
 		if i := strings.IndexAny(s, "eE"); i > 0 {
 			if strings.Contains(s, ".") {
 				return s
@@ -734,7 +740,7 @@ func (f *FloatConstant) String() string {
 			return s[:i] + ".0" + s[i:]
 		}
 	} else {
-		s = fmt.Sprintf("%.7f", float32(f.Val))
+		s = fmt.Sprintf("%.8f", float32(v))
 	}
 	if !strings.Contains(s, ".") {
 		return s + ".0"
