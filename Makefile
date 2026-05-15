@@ -16,14 +16,13 @@ auto:
 		script/grammar.y -- make grammar.go --- \
 		.../*.go test_cases/\* -- go install
 
-test:
+auto/test:
 	cd script; autocmd --clear \
 		grammar.y -- make grammar.go --- \
 		.../*.go test_cases/\* -- go test
 
 grammar.go: grammar.y
 	cd script make grammar.go
-
 
 autoi:
 	autocmd --clear .../*.go ../code/\*.go -- go install -buildvcs=false
@@ -45,7 +44,7 @@ autot:
 	cd script && autocmd --clear .../*.go test_cases/\* -- go test
 
 LSLPARSE=$(shell which lslparse)
-test%:
+atest%:
 	autocmd --clear \
 		script/grammar.y -- make grammar.go --- \
 		.../*.go test_cases/\* -- go install --- \
