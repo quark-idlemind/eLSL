@@ -38,7 +38,8 @@ OUTPUT:
 				a = _gpnP; --missingPrims;
 			} else if (__gpnName == "a b" && !a_b) {
 				a_b = _gpnP; --missingPrims;
-			} else if (__gpnName == "1 % Prim" && !prim1) {
+			} else if (__gpnName == "1 % Prim")
+			if (!prim1) {
 				prim1 = _gpnP; --missingPrims;
 			}
 		}
@@ -82,8 +83,9 @@ OUTPUT:
 		integer _gpnP;
 		while (++_gpnP <= _gpnN) {
 			string __gpnName = llGetLinkName(_gpnP);
-			if (__gpnName == "a" && !a)
-				a = _gpnP;
+			if (__gpnName == "a")
+				if (!a)
+					a = _gpnP;
 		}
 	}
 	default {

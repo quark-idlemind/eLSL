@@ -118,6 +118,7 @@ func (s *Script) Optimize() {
 		s.Rewrite()
 		s.CheckUndefined()
 		s.CheckSideEfects()
+		s.ExpandPureAndIf()
 		s.FoldWriteChains()
 		s.FoldGlobalWriteChains()
 		s.CheckVars()

@@ -283,7 +283,7 @@ OUTPUT:
 	    @ L_00001;
 	}
 
-NAME:	regular-if-unchanged
+NAME:	regular-if-expanded
 INPUT:
 	integer a;
 	integer b;
@@ -296,6 +296,7 @@ OUTPUT:
 	integer a;
 	integer b;
 	foo() {
-	    if (a && b)
-	        llOwnerSay("yes");
+	    if (a)
+	        if (b)
+	            llOwnerSay("yes");
 	}

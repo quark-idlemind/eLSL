@@ -1,0 +1,152 @@
+NAME:	pure-and-two
+INPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (a && b) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (a)
+	        if (b)
+	            llOwnerSay("yes");
+	}
+
+NAME:	pure-and-three
+INPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if (a && b && c) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if (a)
+	        if (b)
+	            if (c)
+	                llOwnerSay("yes");
+	}
+
+NAME:	pure-and-comparisons
+INPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (a > 0 && b < 10) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (a > 0)
+	        if (b < 10)
+	            llOwnerSay("yes");
+	}
+
+NAME:	pure-and-with-else-unchanged
+INPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (a && b) {
+	        llOwnerSay("yes");
+	    } else {
+	        llOwnerSay("no");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (a && b)
+	        llOwnerSay("yes");
+	    else
+	        llOwnerSay("no");
+	}
+
+NAME:	pure-and-side-effect-unchanged
+INPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (a++ && b) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (a++ && b)
+	        llOwnerSay("yes");
+	}
+
+NAME:	pure-and-with-or-unchanged
+INPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if (a && b || c) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if (a && b || c)
+	        llOwnerSay("yes");
+	}
+
+NAME:	pure-and-builtin-no-side-effect
+INPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (llAbs(a) && llAbs(b)) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	foo() {
+	    if (llAbs(a))
+	        if (llAbs(b))
+	            llOwnerSay("yes");
+	}
+
+NAME:	pure-and-compound-parens
+INPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if ((a && b) && c) {
+	        llOwnerSay("yes");
+	    }
+	}
+OUTPUT:
+	integer a;
+	integer b;
+	integer c;
+	foo() {
+	    if (a)
+	        if (b)
+	            if (c)
+	                llOwnerSay("yes");
+	}

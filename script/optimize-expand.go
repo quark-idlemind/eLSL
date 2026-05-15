@@ -238,3 +238,39 @@ func (s *Script) ExpandLeftToRight() {
 	})
 	s.reparentIfNeeded()
 }
+
+// ExpandPureAndIf rewrites "if (a && b && c) { body }" into nested ifs when
+// the condition is AND-only (no ||) and has no side effects. This is safe
+// because with no side effects, short-circuiting the right side of && produces
+// the same result but uses less bytecode. Regular (non-L2R) ifs only.
+func (s *Script) ExpandPureAndIf() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		t, ok := n.(*If)
+		if !ok || t.LeftToRight || t.Else != nil {
+			return true
+		}
+		// Condition must have && at the outermost level (after stripping parens).
+		unwrapped := unwrapExpr(t.Expr)
+		b, ok := unwrapped.(*Binop)
+		if !ok || b.Op != BOOLEAN_AND {
+			return true
+		}
+		// Condition must be AND-only: no || anywhere in the tree.
+		if !isAndOnly(t.Expr) {
+			return true
+		}
+		// Only safe when the condition has no side effects.
+		if hasSideEffect(t.Expr) {
+			return true
+		}
+		ex := expandL2RAnd(t.Expr, t.Body.(Statement), t.yy)
+		s.changed = true
+		if !Replace(t, ex) {
+			t.yy.Errorf("failed to replace pure-and if")
+		}
+		return true
+	})
+	s.reparentIfNeeded()
+}

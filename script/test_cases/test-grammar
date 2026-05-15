@@ -103,8 +103,9 @@ OUTPUT:
 			string __gpnName = llGetLinkName(_gpnP);
 			if (__gpnName == "foo" && !a)
 				a = _gpnP;
-			else if (__gpnName == "bar" && !b)
-				b = _gpnP;
+			else if (__gpnName == "bar")
+				if (!b)
+					b = _gpnP;
 		}
 		if (!a)
 			llOwnerSay("Required prim 'foo' is missing");
