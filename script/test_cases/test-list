@@ -18,8 +18,8 @@ OUTPUT:
 	integer bar() { return 1; }
 	foo() {
 		integer i = bar();
-		llOwnerSay("two"); 
-		llOwnerSay(llList2String(["one", "two", "three"], i));
+		llOwnerSay("two");
+		llOwnerSay(llList2String((list)"one" + "two" + "three", i));
 	}
 
 
@@ -36,7 +36,7 @@ INPUT:	foo()
 OUTPUT:
 	integer bar() { return 1; }
 	foo() {
-		list a = ["one", "two", "three"];
+		list a = (list)"one" + "two" + "three";
 		integer i = bar();
 		llOwnerSay("two");
 		llOwnerSay(llList2String(a, i));

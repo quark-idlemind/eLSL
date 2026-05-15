@@ -1,0 +1,65 @@
+NAME:	two elements runtime
+INPUT:	foo(1, 2)
+	foo(integer x, integer y) {
+		llOwnerSay(string([x, y]));
+	}
+OUTPUT:
+	foo(integer x, integer y) {
+		llOwnerSay((string)((list)x + y));
+	}
+
+
+NAME:	three elements runtime
+INPUT:	foo(1, 1.5, "")
+	foo(integer a, float b, string c) {
+		list l = [a, b, c];
+		llOwnerSay(string(l));
+	}
+OUTPUT:
+	foo(integer a, float b, string c) {
+		list l = (list)a + b + c;
+		llOwnerSay((string)l);
+	}
+
+
+NAME:	empty list unchanged
+INPUT:	foo([])
+	foo(list l) {
+		if (l == [])
+			llOwnerSay("empty");
+	}
+OUTPUT:
+	foo(list l) {
+		if (l == [])
+			llOwnerSay("empty");
+	}
+
+
+NAME:	global list unchanged
+INPUT:
+	#pragma no-elide
+	list g = [1, 2, 3];
+OUTPUT:
+	list g = [1, 2, 3];
+
+
+NAME:	constant folding preferred over cast
+INPUT:	foo()
+	foo() {
+		llOwnerSay(llList2String(["hello", "world"], 0));
+	}
+OUTPUT:
+	foo() {
+		llOwnerSay("hello");
+	}
+
+
+NAME:	non-constant index uses cast form
+INPUT:	foo(0)
+	foo(integer i) {
+		llOwnerSay(llList2String(["a", "b", "c"], i));
+	}
+OUTPUT:
+	foo(integer i) {
+		llOwnerSay(llList2String((list)"a" + "b" + "c", i));
+	}

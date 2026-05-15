@@ -86,7 +86,7 @@ OUTPUT:
 	}
 	default {
 		state_entry() {
-			foo([1, 2, 3]);
+			foo((list)1 + 2 + 3);
 		}
 	}
 

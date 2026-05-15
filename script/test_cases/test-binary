@@ -86,5 +86,5 @@ INPUT:
 	}
 
 OUTPUT:
-	default { state_entry() { llOwnerSay((string)([1, 2])); } }
+	default { state_entry() { llOwnerSay((string)((list)1 + 2)); } }
 

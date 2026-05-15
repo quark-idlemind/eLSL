@@ -358,8 +358,8 @@ OUTPUT:
 		llOwnerSay("");
 	}
 	foo() {
-		s([1, 2, 3]);
-		s([4, 5, 6]);
+		s((list)1 + 2 + 3);
+		s((list)4 + 5 + 6);
 	}
 
 NAME:	test0093
@@ -380,7 +380,7 @@ OUTPUT:
 	
 	
 	foo() {
-	    s([1, 2, 3]);
+	    s((list)1 + 2 + 3);
 	}
 NAME:	test0097
 INPUT:

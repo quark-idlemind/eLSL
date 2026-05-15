@@ -290,8 +290,8 @@ OUTPUT:
 	    llOwnerSay("ab");
 	    llOwnerSay("foo");
 	    llOwnerSay("1");
-	    llOwnerSay((string)([1, <1, 2, 3>]));
-	    llOwnerSay((string)([<1, 2, 3>]));
+	    llOwnerSay((string)((list)1 + <1, 2, 3>));
+	    llOwnerSay((string)((list)(<1, 2, 3>)));
 	    llOwnerSay("0");
 	    llOwnerSay("2");
 	    llOwnerSay("-1");
@@ -373,7 +373,7 @@ INPUT:
 OUTPUT:
 	foo() {
 		list l;
-		l = [20, 30];
+		l = (list)20 + 30;
 		llOwnerSay(llList2String(l, 0));
 	}
 	default {

@@ -93,6 +93,29 @@ func (s *Script) Rewrite() {
 	})
 }
 
+// RewriteListLiterals converts all remaining non-empty list literals in
+// executable code to the (list)a + b + ... form, which the LSL Mono
+// compiler encodes more compactly.  This runs after the main optimization
+// loop so that constant folding (foldConstSlice) can first eliminate
+// lists that are fully computable at compile time.
+func (s *Script) RewriteListLiterals() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	if s.States == nil && s.Globals == nil {
+		return
+	}
+	s.reparentIfNeeded()
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		t, ok := n.(*List)
+		if !ok {
+			return true
+		}
+		rewriteListLiteral(t, chain)
+		return true
+	})
+	s.reparentIfNeeded()
+}
+
 // foldConstLValue replaces an LValue whose Expr is a literal constant
 // with that constant.  Inlining non-numeric/non-string values is left
 // alone; bigger constants only pay off when each use is folded into
@@ -589,4 +612,57 @@ func foldConstSlice(call *Call) bool {
 		})
 	}
 	return false
+}
+
+// inGlobalVarInit reports whether chain shows the current node is inside
+// the initializer of a global VariableDecl.  In that context list literals
+// must stay as-is because (list)a + b is not a compile-time constant and
+// would cause CheckGlobalConstants to report an error.
+func inGlobalVarInit(chain []Node) bool {
+	for i, n := range chain {
+		if _, ok := n.(*GlobalList); ok {
+			if i+1 < len(chain) {
+				_, ok := chain[i+1].(*VariableDecl)
+				return ok
+			}
+		}
+	}
+	return false
+}
+
+// inConstNode reports whether any ancestor in chain is a *Const node.
+// $const list values must not be transformed because they are used as
+// compile-time constants by foldConstSlice and by the constant-propagation
+// machinery.
+func inConstNode(chain []Node) bool {
+	for _, n := range chain {
+		if _, ok := n.(*Const); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// rewriteListLiteral converts a non-empty list literal [a, b, c, ...] to
+// (list)a + b + c + ..., which the LSL Mono compiler encodes more compactly
+// than the bracket form.  Empty lists, lists inside global variable
+// initializers, and lists inside $const declarations are left unchanged.
+func rewriteListLiteral(t *List, chain []Node) bool {
+	if len(t.Exprs) == 0 || inGlobalVarInit(chain) || inConstNode(chain) {
+		return false
+	}
+	var expr Expression = &Typecast{
+		yy:    t.yy,
+		Type:  LIST,
+		Value: t.Exprs[0],
+	}
+	for _, e := range t.Exprs[1:] {
+		expr = &Binop{
+			yy:    t.yy,
+			Op:    '+',
+			Left:  expr,
+			Right: e,
+		}
+	}
+	return Replace(t, expr)
 }

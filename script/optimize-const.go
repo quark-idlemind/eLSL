@@ -19,6 +19,12 @@ func cloneExpr(e Expression) Expression {
 		return &Vector{yy: v.yy, X: cloneExpr(v.X), Y: cloneExpr(v.Y), Z: cloneExpr(v.Z)}
 	case *Quaternion:
 		return &Quaternion{yy: v.yy, X: cloneExpr(v.X), Y: cloneExpr(v.Y), Z: cloneExpr(v.Z), S: cloneExpr(v.S)}
+	case *List:
+		exprs := make([]Expression, len(v.Exprs))
+		for i, e := range v.Exprs {
+			exprs[i] = cloneExpr(e)
+		}
+		return &List{yy: v.yy, Exprs: exprs}
 	}
 	return e
 }
