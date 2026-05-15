@@ -63,3 +63,66 @@ OUTPUT:
 	foo(integer i) {
 		llOwnerSay(llList2String((list)"a" + "b" + "c", i));
 	}
+
+
+NAME:	list append one element
+INPUT:	foo()
+	foo() {
+		list a;
+		a += [42];
+		llOwnerSay((string)a);
+	}
+OUTPUT:
+	foo() {
+		list a;
+		a += 42;
+		llOwnerSay((string)a);
+	}
+
+
+NAME:	list append two elements
+INPUT:	foo()
+	foo() {
+		list a;
+		a += [1, 2];
+		llOwnerSay((string)a);
+	}
+OUTPUT:
+	foo() {
+		list a;
+		a += 1;
+		a += 2;
+		llOwnerSay((string)a);
+	}
+
+
+NAME:	list append three elements
+INPUT:	foo()
+	foo() {
+		list a;
+		a += [1, 2, 3];
+		llOwnerSay((string)a);
+	}
+OUTPUT:
+	foo() {
+		list a;
+		a += 1;
+		a += 2;
+		a += 3;
+		llOwnerSay((string)a);
+	}
+
+
+NAME:	list append four elements unchanged
+INPUT:	foo()
+	foo() {
+		list a;
+		a += [1, 2, 3, 4];
+		llOwnerSay((string)a);
+	}
+OUTPUT:
+	foo() {
+		list a;
+		a += (list)1 + 2 + 3 + 4;
+		llOwnerSay((string)a);
+	}

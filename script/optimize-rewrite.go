@@ -93,6 +93,82 @@ func (s *Script) Rewrite() {
 	})
 }
 
+// RewriteListAppends rewrites `list_var += [e1..en]` (1 <= n <= 3) into
+// separate `list_var += e1; ...; list_var += en` statements.  Adding a
+// single element to a list is cheaper than adding a list to a list; the
+// per-element form beats the combined list form up to 3 elements.  At 4+
+// elements RewriteListLiterals produces (list)e1+e2+... which is already
+// optimal.  This runs before RewriteListLiterals so that those small list
+// literals are never passed to the Mono compiler in bracket form.
+func (s *Script) RewriteListAppends() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	if s.States == nil && s.Globals == nil {
+		return
+	}
+	s.reparentIfNeeded()
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		b, ok := n.(*Block)
+		if !ok {
+			return true
+		}
+		i := 0
+		for i < len(b.Statements) {
+			stmts := expandListAppend(b.Statements[i])
+			if stmts == nil {
+				i++
+				continue
+			}
+			tail := append([]Statement{}, b.Statements[i+1:]...)
+			b.Statements = append(b.Statements[:i], stmts...)
+			b.Statements = append(b.Statements, tail...)
+			i += len(stmts)
+		}
+		return true
+	})
+	s.reparentIfNeeded()
+}
+
+// expandListAppend checks whether stmt is `list_var += [e1..en]` with
+// 1 <= n <= 3 and returns n replacement statements; otherwise nil.
+func expandListAppend(stmt Statement) []Statement {
+	as, ok := stmt.(*AStatement)
+	if !ok {
+		return nil
+	}
+	bin, ok := as.Node.(*Binop)
+	if !ok || bin.Op != ADD_ASSIGN {
+		return nil
+	}
+	lv, ok := bin.Left.(*LValue)
+	if !ok || lv.GetType() != LIST {
+		return nil
+	}
+	lst, ok := bin.Right.(*List)
+	if !ok || len(lst.Exprs) == 0 || len(lst.Exprs) >= 4 {
+		return nil
+	}
+	stmts := make([]Statement, len(lst.Exprs))
+	for j, e := range lst.Exprs {
+		var lvNode Expression
+		if j == 0 {
+			lvNode = lv
+		} else {
+			lvNode = lv.Clone().(*LValue)
+		}
+		stmts[j] = &AStatement{
+			yy: as.yy,
+			Node: &Binop{
+				yy:   bin.yy,
+				Op:   ADD_ASSIGN,
+				Left: lvNode,
+				Right: e,
+			},
+		}
+	}
+	return stmts
+}
+
 // RewriteListLiterals converts all remaining non-empty list literals in
 // executable code to the (list)a + b + ... form, which the LSL Mono
 // compiler encodes more compactly.  This runs after the main optimization
