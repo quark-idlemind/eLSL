@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/quark-idlemind/elsl/script"
-	"github.com/quark-idlemind/elsl/simulator"
+	"github.com/quark-idlemind/lslsim/simulator"
 )
 
 // -- Float arithmetic ---------------------------------------------------------

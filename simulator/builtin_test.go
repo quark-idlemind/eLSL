@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/quark-idlemind/elsl/script"
-	"github.com/quark-idlemind/elsl/simulator"
+	"github.com/quark-idlemind/lslsim/simulator"
 )
 
 // mustParse parses an LSL script and fails the test on error.
