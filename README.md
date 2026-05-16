@@ -1,931 +1,983 @@
-# lslparse - A Second Life LSL Optimizing Transpiler
+# lslparse: Features and Optimizations
 
-`lslparse` compiles extended LSL into standard LSL.  The original extended LSL is provided as a comment in the produced LSL.
+## Introduction
 
-# Usage
+**lslparse** is a powerful transpiler and optimizer that transforms
+**eLSL** (extended LSL) into standard, runnable LSL. It gives LSL
+developers modern language features, cleaner syntax, and a sophisticated
+multi-pass optimizer that dramatically reduces script size and
+bytecode cost — all while keeping the original eLSL source embedded
+as a comment block so you can re-import and edit it later.
 
-Click on _Show_ below to see the help message from `lslparse`.
-<details><summary>Show</summary>
+### Why use lslparse?
 
-```
-Usage: lslparse [-cenv] [--cxref] [--decode] [-D NAME[=VAL][,...]] [--elides] [--funcs] [-I PATH[,...]] [--obs] [-P NAME[,...]] [--preamble PATH[,...]] [parameters ...]
- -c, --comment  include original source as a comment
-     --cxref    show identifier cross referene
-     --decode   just decode the input
- -D, --define=NAME[=VAL][,...]
-                predefine values
-     --elides   show all elides
- -e, --errors   include errors as comments
-     --funcs    display builtin functions
- -I, --include=PATH[,...]
-                include paths
- -n             do not display code, only errors
-     --obs      obfuscate the output
- -P, --pragma=NAME[,...]
-                predeclared pragmas
-     --preamble=PATH[,...]
-                always parse PATH
- -v             display additional information
-```
-</details>
+- **Write cleaner, more maintainable code** with constants, enums, switch statements, inline functions, string/list slicing, formatted strings, and more.
+- **Ship smaller, faster scripts** — the optimizer routinely saves hundreds of bytes and reduces runtime cost through constant folding, dead-code elimination, strength reductions, and name shrinking.
+- **Zero runtime overhead** — all extensions are compiled away; the output is pure LSL that runs exactly like hand-written code.
 
-The `lslparse` program cannot be used directly with a Second Life viewer.
-The `EDITOR` variable is set to a program or script that will call `lslparse`
-to transpile eLSL into legal LSL.  One such program is the companion
-`sledit` program.
+### Key Highlights for LSL Developers
 
-# Changes
-<details><summary>Show</summary>
+**Modern Syntax & Productivity**
 
-Extended LSL (eLSL) extends the standard LSL scripting language.  It is loosely inspired by the Go programming language.
-LSL has many annoying deficencies.  For example, the `+=` operator is available but the `&=` operator is not.  All of these types of operators are supported in
-eLSL:
-`+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `^=`, `|=`, `<<=`, `>>=`..
+- `$const` / `$enum` with full constant folding and arithmetic
+- Multiple variable declarations, extended assignment operators (`&=`, `|=`, `<<=`, etc.), and conditional defaults (`?=`)
+- **Switch statements** (`$switch`, `$ifSwitch`, `$returnSwitch`) — no more giant `if/else` chains
+- **$range** iteration for lists (including strided data) and reverse iteration with `$egnar`
+- Go-style **string and list slicing** (`str[i:j]`, `list[i:j] = sub`, etc.)
+- **Formatted strings**: `%"Value: %{var}"` → automatic casting + concatenation
+- Raw strings with backticks: `` `{"json": "with \"quotes\""}` ``
+- Concise **Linkset Data** syntax: `$data[key]`, `$data[key] = value`, `$keys($data)`, etc.
 
-#### Typecasting
-<details><summary>Show</summary>
-LSL uses the old, pre-ansi, C typecast nomenclature.  eLSL supports modern typecasting syntax:
+**Powerful Control Flow**
 
-```
-		llOwnerSay(string(M));
-```
-</details>
-#### Constant Folding
-<details><summary>Show</summary>
-LSL does not support constant folding.  The following script will not compile in LSL but will in eLSL:
+- `$inline` functions (with `$return`) that are fully expanded at call sites
+- `$init` blocks that run once at startup (with optional per-function naming)
+- `$break` / `$continue`, C-style labels, and `goto`
+- Boolean and multi-case switches
 
-```
-integer M = 1024 * 1024;
+**Optimization Superpowers** (automatic unless disabled)
 
-default {
-	state_entry() {
-		llOwnerSay((string)M);
-	}
-}
-```
-eLSL does compile time evaluation of all constant expressions.  eLSL also supports constants.  Consider the following:
+- Constant folding & propagation (including complex expressions and built-in calls)
+- Dead code / dead variable / unused parameter removal
+- Write-chain folding, list-append splitting, arithmetic strength reductions
+- Boolean expression simplification, float-to-int promotion, and more
+- **Name shrinking** and full **obfuscation** mode for maximum size reduction
+- Optional constant hoisting for repeated floats
 
-```
-	llOwnerSay(string(4 * 4));
-```
-LSL will actually do the multiplication at runtime.  With eLSL this is optimized to:
+**Developer-Friendly Tooling**
 
+- Full C-style preprocessor (`#include`, `#define`, `#ifdef`, `#repeat`, etc.)
+- Pragmas for fine control (`#pragma shrinkNames`, `auto-inline`, `obfuscate`, etc.)
+- Semantic checks, cross-references, and debug output options
+- Configuration via `.lslrc` files and rich command-line interface
 
-```
-	llOwnerSay((string)16);
-```
+Whether you're building complex scripts with hundreds of functions
+or just want cleaner, more readable code that compiles smaller,
+lslparse makes LSL development feel modern while delivering
+production-ready, optimized output.
 
-</details>
-#### Constants and Enumeration
-<details><summary>Show</summary>
-eLSL supports compile time constants:
+See the rest of this document for full details on [Language
+Extensions](#language-extensions), [Control Flow](#control-flow),
+the [Optimization Pipeline](#optimization-pipeline), and all available
+pragmas and flags.
 
-```
-$const Option1 = 1;
-$const Option2 = 2;
-...
-	if (opt == Option1) {
-		llOwnerSay("Option One!");
-	}
-```
-The above example becomes:
+## Development and Credits
+
+**lslparse** was originally written by **Quark Idlemind** to make
+writing LSL less painful. The new syntax was heavily inspired by
+the [Go programming language](https://golang.org). Over time it
+evolved to include a comprehensive optimization pipeline.
+
+More recently, Quark has used agentic coding techniques to refactor
+and significantly enhance the tool. Quark also studied Sei Lisa’s
+excellent [LSL-PyOptimizer](https://github.com/Sei-Lisa/LSL-PyOptimizer)
+for additional optimization ideas that were missing from **lslparse**.
+
+## Language Extensions
+
+### New Keywords
+
+All new keywords are delineated by a leading `$`, preventing any name conflicts.
+The need for a `$` can be removed by using a `#pragma` statement.  For example,
+`#pragma $int` makes `int` into an alias for `$int`.
+
+### Constants and Enumerations
+
+LSL has no compile-time constants.  eLSL provides them:
 
 ```
-	if (opt == 1) {
-		llOwnerSay("Option One!");
-	}
-```
+$const MAX_ITEMS = 64;
+$const PREFIX = "item_";
 
-eLSL also supports enums and blocks of constants:
-
-```
+// Block form -- values separated by newlines
 $const (
-	Option1 = 1
-	Option2 = 2
+    RED   = 1
+    GREEN = 2
+    BLUE  = 4
 )
 
+// Enumeration -- values auto-increment from the starting point
 $enum (
-	Opt1 = 1
-	Opt2     // Assigned the value of 2
-	Opt3     // Assigned the value of 3
+    STATE_IDLE  = 0
+    STATE_BUSY      // 1
+    STATE_ERROR     // 2
+)
+```
+
+Every use of a constant is replaced by its literal value at compile time.
+Arithmetic on constants is folded, so `$const PAGE = 4 * 1024;` produces the
+literal `4096` wherever `PAGE` appears.
+
+### Multiple Variable Declarations
+
+Several variables of the same type may be declared on one line:
+
+```
+integer a, b, c;
+```
+
+### Type Shorthands
+
+`$int` is an alias for `integer`.
+
+### Extended Assignment Operators
+
+LSL provides `+=`, `-=`, `*=`, `/=`, and `%=`.  eLSL adds:
+
+```
+x &=  mask;     // bitwise AND
+x ^=  bits;     // bitwise XOR
+x |=  bits;     // bitwise OR
+x <<= n;        // left shift
+x >>= n;        // right shift
+```
+
+### Conditional Assignment
+
+```
+$const DEFAULT ?= 10;
+```
+
+Assigns the constant only if it has not already been assigned, making
+`?=` useful for providing default values in shared header files.
+
+### Modern Typecast Syntax
+
+LSL uses the old C-style cast form `(type)expr`.  eLSL also accepts the
+function-call style common in modern languages:
+
+```
+string s = string(myInteger);
+integer n = integer(myFloat);
+```
+
+Both forms are accepted; the output always uses LSL's `(type)` form.
+
+## Control Flow
+
+### Switch Statement
+
+LSL has no switch statement.  eLSL provides three variants.
+
+**$switch** -- compiled to a chain of `if/else if` statements.  The expression
+is evaluated once (stored in a temporary variable when not a plain variable
+reference) and each case is tested in order.  Runtime performance is identical
+to a hand-written `if/else if` chain.
+
+```
+$switch (channel) {
+$case 10:
+    handleChat();
+$case 20, 30:
+    handleRemote();
+$default:
+    ignore();
 }
 ```
 
-</details>
-#### Simple Inline Functions
-<details><summary>Show</summary>
+**$ifSwitch** -- compiled as a sequence of independent if statements.  Every
+case is tested regardless of whether an earlier case matched.  Useful when
+multiple cases can apply to the same value and each must execute.
 
-eLSL supports very simple inline functions.  Below are some examples of inline functions and their usage.  The produced LSL code follows each eLSL statement.
+```
+$ifSwitch (flags) {
+$case FLAG_A:
+    doA();
+$case FLAG_B:
+    doB();
+}
+```
+
+**$returnSwitch** -- each case executes and then returns.  Useful for
+functions that dispatch on a value and return early.
+
+The `#pragma $switch $case` directive enables `switch` and `case` as aliases
+so the `$` prefix is not required, matching the style of other languages.
+
+**No fall-through:** unlike C, execution does not fall through from one case
+to the next.
+
+**Boolean switch:** omitting the parenthesized expression tests each case
+condition as a full boolean expression:
+
+```
+$switch {
+$case str == "one": handleOne();
+$case str == "two": handleTwo();
+}
+```
+
+### $break and $continue
+
+`$break` exits the enclosing switch or loop.  `$continue` skips the rest of
+the current loop body and advances to the next iteration.  Both are compiled
+to `jump` and labels.
+
+### for Loop Simplification
+
+A `for` loop with no init and no increment is simplified to `while`:
+
+```
+for (; condition; ) { body }
+// becomes:
+while (condition) { body }
+```
+
+Two additional short forms are accepted:
+
+```
+for () { ... }      // infinite loop: while (1) { ... }
+for (expr) { ... }  // condition-only: while (expr) { ... }
+```
+
+### $range -- Strided List Iteration
+
+LSL has no foreach construct.  `$range` generates the iteration boilerplate
+for both simple lists and strided lists (where each record spans N elements):
+
+```
+string item;
+for item = $range(words) {
+    llOwnerSay(item);
+}
+```
+
+```
+list people;    // layout: name, age, height, name, age, height, ...
+integer index;
+string name;
+
+for index, name = $range(people, 3) {
+    integer age    = llList2Integer(people, index + 1);
+    float   height = llList2Float  (people, index + 2);
+}
+```
+
+`$egnar` iterates the same strided layout in reverse.
+
+### goto and Labels
+
+`goto` is an alias for LSL's `jump`.  Labels may be written either as
+`@label;` (LSL style) or `label:` (C style).
+
+## Inline Functions
+
+Mark a function `$inline` and every call site is replaced by the function
+body.  This eliminates function-call overhead and allows the optimizer to see
+through the body.  Use `$return` inside an inline function body instead of
+`return`.
 
 ```
 $inline say(string msg) { llOwnerSay(msg); }
-$inline integer len(list array) { return llGetListLength(array); }
-$inline debug(string msg) {
-	if (DEBUG == TRUE) {
-		say(msg);
-	}
+$inline integer max(integer a, integer b) {
+    if (a > b) $return a;
+    $return b;
 }
-...
-	say("a message");
-	llOwnerSay("a message");
-
-	debug("a debug message");
-	if (DEBUG == 1)
-	    llOwnerSay("a debug message");
-
-
-	num = length(array);
-	num = llGetListLength(array);
-
 ```
 
-</details>
-#### Switch Statments
-<details><summary>Show</summary>
+The `auto-inline` pragma (see Pragmas) automatically inlines functions that
+are called exactly once.
 
-eLSL supports a Go styled switch statement:
+## Initialization Blocks
 
-```
-
-// Make enable the use of
-// "switch" instead of "$switch"
-// and "case" instead of "$case"
-#pragma $switch $case
-
-	// eLSL
-	switch (num) {
-	case 1:
-	    say("a single item");
-	case 2, 3:
-	    say("a few items");
-	default:
-	    say("many items");
-	}
-
-	// LSL equivalent
-	if (num == 1)
-	    llOwnerSay("a single item");
-	else if ((num == 2) || (num == 3))
-	    llOwnerSay("a few items");
-	else
-	    llOwnerSay("many items");
-
-	// eLSL
-	switch {
-	case str == "one":
-	    say("It is 1");
-	case str == "two":
-	    say("It is 2");
-	}
-
-	// LSL equivalent
-	if (str == "one")
-	    llOwnerSay("It is 1");
-	else if (str == "two")
-	    llOwnerSay("It is 2");
-```
-
-In addition to $switch there are two other types of switches:
+`$init` blocks run once at `state_entry`, guarded by a flag so they do not
+re-execute on re-entry.
 
 ```
-	// eLSL
-	// $ifSwitch trades off runtime for space
-	$ifSwitch (num) {
-	case 1:
-	    say("a single item");
-	case 2, 3:
-	    say("a few items");
-	}
-
-	// LSL equivalent
-	if (num == 1)
-	    llOwnerSay("a single item");
-	if ((num == 2) || (num == 3))
-	    llOwnerSay("a few items");
-
-	// eLSL
-	$returnSwitch {
-	case str == "one":
-	    say("It is 1");
-	case str == "two":
-	    say("It is 2");
-	}
-
-	// LSL equivalent
-	if (str == "one") {
-	    llOwnerSay("It is 1");
-	    return;
-	}
-	if (str == "two") {
-	    llOwnerSay("It is 2");
-	    return;
-	}
-
+$init {
+    llListen(PUBLIC_CHANNEL, "", NULL_KEY, "");
+    setupMap();
+}
 ```
 
-</details>
-#### Slice Operations
-<details><summary>Show</summary>
+Named `$init` blocks can be associated with a specific function: a named
+`$init name { ... }` block is emitted in `state_entry` if and only if
+function `name` was not eliminated as dead code.  If `name` is reachable
+anywhere in the script, the block always runs at startup; if the optimizer
+removes `name` as unreachable, the block is silently dropped with it.
 
-eLSL use the Go slice syntax.  Below are some examples followed by their LSL
-equivalent:
+## String and List Slicing
 
-```
-	list array, array2; 
-	string str, str2;
-	integer num, num2; 
+eLSL provides Go-style slice syntax for strings and lists.  The transpiler
+expands these to the appropriate `ll` function calls.
 
-	str2 = str[1];
-	str2 = llGetSubString(str, 1, 1);
+| eLSL expression    | LSL equivalent                             |
+|--------------------|--------------------------------------------|
+| `str[i]`           | `llGetSubString(str, i, i)`                |
+| `str[i:j]`         | `llGetSubString(str, i, j)`                |
+| `str[:j]`          | `llGetSubString(str, 0, j)`                |
+| `str[i:]`          | `llGetSubString(str, i, -1)`               |
+| `str[i:j] = s`     | `llInsertString(llDeleteSubString(str,i,j), i, s)` |
+| `list[i]`          | `llList2String(list, i)` (string context)  |
+| `Type(list[i])`    | `llList2Type(list, i)`                     |
+| `list[i:j]`        | `llList2List(list, i, j)`                  |
+| `list[i:j] = sub`  | `llListReplaceList(list, sub, i, j)`       |
 
-	str2 = str[2:3];
-	str2 = llGetSubString(str, 2, 3);
+When a slice is used in an assignment context with a typed target variable,
+the correct `llList2X` function is chosen automatically based on the variable
+type.
 
-	str2 = array[4];
-	str2 = llList2String(array, 4);
+## Formatted and Raw Strings
 
-	num2 = array[5];
-	num2 = llList2Integer(array, 5);
-
-	array2 = array[6];
-	array2 = llList2List(array, 6, 6);
-
-	array2 = array[7:8];
-	array2 = llList2List(array, 7, 8);
-
-	array2[9] = str;
-	array2 = llListReplaceList(array2, [str], 9, 9);
-
-	array2[10] = array[11];
-	array2 = llListReplaceList(array2, llList2List(array, 11, 11), 10, 10);
-
-	array2[12:15] = array[16:17];
-	array2 = llListReplaceList(array2, llList2List(array, 16, 17), 12, 15);
-
-	str2[1:2] = str;
-	str2 = llInsertString(llDeleteSubString(str2, 1, 2), 1, str);
-```
-
-</details>
-#### Formatted and Raw Strings
-<details><summary>Show</summary>
-
-eLSL supports standard strings, _raw_ strings, and _formatted_ strings:
+**Formatted strings** embed expressions directly into a string literal,
+eliminating the repetitive casting and concatenation that LSL requires:
 
 ```
-	str = "standard string";
-	str = `a raw "string"`;
+// eLSL
+llOwnerSay(%"The value of num: %{num}.  Label: %{label}");
 
-	num = 1;
-	str = "two";
-
-	llOwnerSay(%"The value of num: %{num}.  The value of str:  %{str}");
-	llOwnerSay("The value of num: " + (string)num + ".  The value of str:  " + str);
-
-	llOwnerSay(%`The value of num: %{num}.  The value of str:  "%{str}"`);
-	llOwnerSay("The value of num: " + (string)num + ".  The value of str:  \"" + str + "\"");
-
+// LSL equivalent
+llOwnerSay("The value of num: " + (string)num + ".  Label: " + label);
 ```
 
-</details>
-#### Linkset Data native support.
-<details><summary>Show</summary>
-
-eLSL supports linkset data in a more convient form that the LSL function calls:
-
-Here is an example:
+**Raw strings** are delimited by backticks and require no escaping of
+embedded double quotes:
 
 ```
-	string title = $data["title"];
-	$data["position"] = llGetPos();
-	$delete($data, "extra");
-```
-Here is the generated LSL code:
-
-```
-	string title = llLinksetDataRead("title");
-	llLinksetDataWrite("position", (string)llGetPos());
-	llLinksetDataDelete("extra");
+string json = `{"key": "value"}`;
 ```
 
-</details>
-#### The $len function.
-<details><summary>Show</summary>
-
-eLSL has a $len function.  This function returns the length of its argument.  The argument can be a string, a list, or `$data`.
+Formatted and raw strings can be combined:
 
 ```
-	string title;
-	list array;
-
-	llOwnerSay("Length of title: " + string($len(title)));
-	llOwnerSay("Length of array: " + string($len(array)));
-	llOwnerSay("# of keys in linkset data: " + string($len($data)));
+llOwnerSay(%`Result: "%{value}"`);
 ```
 
-is translated to:
+## Linkset Data Native Syntax
+
+LSL's Linkset Data API requires long function-call syntax.  eLSL provides
+concise native syntax:
+
+| eLSL                        | LSL equivalent                                    |
+|-----------------------------|---------------------------------------------------|
+| `$data[k]`                  | `llLinksetDataRead(k)`                            |
+| `$data[k] = v`              | `llLinksetDataWrite(k, v)`                        |
+| `$data[k, p]`               | `llLinksetDataReadProtected(k, p)`                |
+| `$data[k, p] = v`           | `llLinksetDataWriteProtected(k, v, p)`            |
+| `$delete($data, k)`         | `llLinksetDataDelete(k)`                          |
+| `$delete($data, k, p)`      | `llLinksetDataDeleteProtected(k, p)`              |
+| `$find($data, pat)`         | `llLinksetDataFindKeys(pat, 0, 65536)`            |
+| `$find($data, pat, s)`      | `llLinksetDataFindKeys(pat, s, 65536)`            |
+| `$find($data, pat, s, c)`   | `llLinksetDataFindKeys(pat, s, c)`                |
+| `$keys($data)`              | `llLinksetDataListKeys(0, 65536)`                 |
+| `$keys($data, s)`           | `llLinksetDataListKeys(s, 65536)`                 |
+| `$keys($data, s, c)`        | `llLinksetDataListKeys(s, c)`                     |
+| `$cap($data)`               | `llLinksetDataAvailable()`                        |
+| `$len($data)`               | `llLinksetDataCountKeys()`                        |
+
+## Compile-Time Builtins
+
+| Builtin              | Meaning                                              |
+|----------------------|------------------------------------------------------|
+| `$len(expr)`         | Length of a string, list, or `$data` key count; folded to a constant when the argument is constant |
+| `$char(N)`           | Integer to single-character string literal           |
+| `__LINE__`           | Current source line number as an integer constant    |
+| `__PATH__`           | Current source file path as a string constant        |
+| `__DATE__`           | Build date/time as a string (`YYYY:MM:DD-HH:MM:SS`) |
+| `$error("msg")`      | Emit a compile-time error and stop compilation       |
+| `$getPrimNames(...)` | Generate prim-detection helper functions             |
+
+## Side-Effect Annotations
 
 ```
-	string title;
-	list array;
-
-	llOwnerSay("Length of title: " + (string)llStringLength(title));
-	llOwnerSay("Length of array: " + (string)llGetListLength(array));
-	llOwnerSay("# of keys in linkset data: " + (string)llLinksetDataCountKeys());
+$noSideEffect(myFunc);    // tell the optimizer myFunc has no side effects
+$hasSideEffect(myFunc);   // tell the optimizer myFunc has side effects
+$reference(myFunc);       // prevent myFunc from being removed as dead code
 ```
 
-</details>
-#### jump/goto and lables
-<details><summary>Show</summary>
+`$noSideEffect` allows the optimizer to eliminate calls to `myFunc` when the
+return value is not used.  This is useful for wrapper functions that simply
+read state.
 
-The new keyword `goto` is an alias for `jump`.  Labels can be specified either as `@ label;` or `label:`
+`$hasSideEffect` is the counterpart: it explicitly marks a function as having
+side effects, preventing the optimizer from removing calls to it even when
+their return value is discarded.
 
-</details>
-#### Optmizations
-<details><summary>Show</summary>
-`lslparse` performs many optimizations.
+`$reference` prevents a function from being eliminated even when no call site
+is visible, which is necessary for functions called through reflection or
+registered as callbacks in ways the optimizer cannot trace.
 
-There are several expressions that are optmized (Byte Savings are approximated):
+## Predefined Constants
 
-Original | Optimized | Byte Savings | Comments
---- | --- | --- | ---
-x == 0 | !x | 4 | only in a boolean context
-x != 0 | x | 10 | only in a boolean context
-llGetListLength(x) | x != [] | 26
--1 | 4294967296 | 1 | This is true for all negative numbers
-</details>
-</details>
-# Including and Importing Files
-<details><summary>Show</summary>
+The following constants are injected automatically without any declaration:
 
-eLSL support file inclusion using the familiar `#include` mechanism.
-This is very helpful for sharing definitions between scripts.  By necessity,
-included files must be found on the local filesystem.  The `-I` option to
-`lslparse` is used to specify where the include files are found.  The syntax
-is very simple:
+| Identifier      | Value                                    |
+|-----------------|------------------------------------------|
+| `NULL`          | Null character (ASCII 0) as a string     |
+| `SEPARATOR`     | Non-printable string separator character |
+| `SEPARATOR1`-`SEPARATOR4` | Additional separator characters |
+
+## Function Aliasing
+
+At global scope, `$alias NewName = ExistingName;` makes `NewName` a synonym
+for `ExistingName` everywhere in the script:
 
 ```
-#include "header.h"
-```
-This will cause this line to be replaced with the contents of the file named
-`header.h`.  Error messages will properly reflect the source of the error,
-including the name of the file.
-
-eLSL also supports importing eLSL scripts using `#import`.  eLSL scripts are
-normally stored with the original eLSL as a comment along with the produced
-code.  Using `#include` would include the file as is.  When `#import` is used
-the original eLSL is unwrapped and included.
-
-</details>
-# Types
-<details><summary>Show</summary>
-
-Type | Zero Value | Description
---- | --- | ---
-`string` | `""` | unicode string
-`key` | | `""` | similar to string, typically a UUID
-`int, integer` | `0` | 32 bit signed integer
-`float` | `0.0` | 32 bit floating point
-`vector` | `<0, 0, 0>` | \<X, Y, Z>; elements are floats
-`quaternion, rotation` | `<0, 0, 0, 1>` | \<X, Y, Z, S>; elements are floats
-`list` | `[]` | Array of elements.  Each element can be of any type other than list.
-
-In boolean operations, the zero value is false.  All other values are true.
-</details>
- 
-# Identifiers
-<details><summary>Show</summary>
- 
-Identifiers are used for variable names, function names, and keywords.  An identifier begins with an ascii upper or lower case letter, or an underscore (`_`).  The remaining characters can be any of the aforementioned characters as well as the decimal digits.  This can be described by the following regular expression:
-```
-[\_A-Za-z][\_A-Za-z0-9]*
-```
-In addition to these standard identifiers, there are enhanced LSL specific keywords that begin with `$`.
-
-
-## Keywords
-
-The following identifiers are standard LSL keywords:
-
-* `default`
-* `do`
-* `else`
-* `event`
-* `float`
-* `for`
-* `if`
-* `integer`
-* `jump`
-* `key`
-* `list`
-* `print`
-* `quaternion`
-* `return`
-* `rotation`
-* `state`
-* `string`
-* `vector`
-
-In addition to standard keywords there are additional extended keywords. These keywords start with a `$` but an alias from the name sans-`$` can be added using a `#pragma` directive
-
-* `$alias`
-* `$break`
-* `$cap`
-* `$case`
-* `$char`
-* `$const`
-* `$data`
-* `$delete`
-* `$enum`
-* `$error`
-* `$event`
-* `$find`
-* `$getPrimNames`
-* `$ifSwitch`
-* `$init`
-* `$inline`
-* `$int`
-* `$keys`
-* `$len`
-* `$returnSwitch`
-* `$switch`
-* `$void`
-
-</details>
-
-## Predefined Identifiers
-<details><summary>Show</summary>
-
-Identifier | Value
---- | ---
-`FALSE` | `0`
-`TRUE` | `1`
-\_\_LINE__ | integer constant of the current line number
-\_\_PATH__ | string constant of the current file's path name
-\_\_DATE__ | string of the date processed formatted as `YYY:MM:DD-HH:MM:SS` in the current timezone using 24 hour notation.
-
-</details>
-
-# Flow Control
-<details><summary>Show</summary>
-
-Extended LSL has the typical flow control 
-</details>
- 
-# BNF
-<details><summary>Show</summary>
-
-Statements are similar to the C programming language.  They may be assignments, function calls, flow control, or expressions.  A `statement` is
-
-* _program_
-  * _globals_ `default { ` _eventList_ `}` _stateList_
-
-* _stateList_
-  * _empty_
-  * `state` _identifier_ `{` _eventList_ }`
-  * `state` _identifier_ `{` _eventList_ `}` _stateList_
-
-* _globals_
-  * _empty_
-  * _global_
-  * _global globals_
- 
-* _global_
-  * _type lvalueList_ `;`
-  * _type lvalue_ `=` _constantExpr_`;`
-  * `$const lvalue = constantExpr;`
-  * `$const ( \n` _constList_ `\n )`
-  * `$enum ( \n` _enumList_ `\n )`
-  * _function_
-  * `$init` _block_
-  * `$init` _identifier block_
-
-* _function_
-  * _identifier_ '(' _typeList_ `)` _block_
-  * _type identifier_ '(' _typeList_ `)` _block_
- 
-* _block_
-  * `{ }`
-  * `{` _statementList_ `}`
-* _statementList_
-  * _statement_
-  * _statement statementList_
-* _constList_
-  * _lvalue_ `=` _constantExpr_
-  * _lvalue_ `=` _constantExpr_ `\n` _constList_
-
-* _enumList_
-  * _lvalue_ `=` _constantExpr_
-  * _lvalue_ `=` _constantExpr `\n` lvalueList_
-  * _lvalue_ `=` _constantExpr `\n` enumList_
-  * _lvalue_ `=` _constantExpr `\n` lvalueList `\n` enumList_
-
-* _lvalueList_
-  * _lvalue_
-  * _lvalue lvalueList_
-
-* _statement_
-  * _expr_`;`
-  * _type lvalueList_`;`
-  * _type lvalue_ `=` _expr_`;`
-  * _block_
-  * `if` _expr_ _block_
-  * `if (` _expr_ `)` _statement_
-  * `if (` _expr_ `)` _statement_ `else` _statement_
-  * `while (` _expr_ `)` _statement_
-  * `do` _statement_ `while(` _expr_ `);`
-  * `@` _label_`;`
-  * `jump` _label_`;`
-  * `$break;`
-  * `$const` _lvalue_ `=` _constant_ `;`
-  * `state` _identifier_`;`
-  * `return;`
-  * `return` _expr_`;`
-  * `for (` _exprList_ `;` _expr_ `;` _exprList_ `)`_ statement_
-  * `for (` _expr_ `)` _statement_`;`
-  * `for ()` _statement_`;`
-  * `$switch {` _caseList_ `}`
-  * `$switch (` _expr_ `) {` _caseList_ `}`
-  * _builtin_
-
-* _builtin_
-  * `$char(` _expr_ `)`
-  * `$len (` _number_ `)`
-  * `$len ( $data )`
-  * `$cap ( $data )`
-  * `$delete ( $data )`
-  * `$delete ( $data,` _expr_ `)`
-  * `$delete ( $data,` _expr_ `, ` _expr_ `)`
-  * `$find ( $data,` _stringExpr_ `)`
-  * `$find ( $data, ` _stringExpr_ `,` _intExpr_ `)`
-  * `$find ( $data,` _stringExpr_ `,` _intExpr_ `,` _intExpr_ `)`
-  * `$keys ( $data )`
-  * `$keys ( $data,` _intExpr_ ` )`
-  * `$keys ( $data,` _intExpr_ `,` _intExpr_ `)`
-
-* _type_
-  * `string`
-  * `key`
-  * `int`
-  * `integer`
-  * `float`
-  * `vector`
-  * `rotation`
-  * `quaternion`
-  * `list`
-
-* _lvalueList_
-  * _lvalue_
-  * _lvalue lvalueList_
-* _exprList_
-  * _empty_
-  * _expr_
-  * _expr exprList_
-* _statementList_
-  * _empty_
-  * _statement_
-  * _statement statementList_
-* _caseList_
-  * _caseStatement_
-  * _caseStatement caseList_
-* _caseStatement_
-  * `case` _exprList_ `:`
-  * `case` _exprList_ `:` _statement_
-  * `default: ` _statement_
-
-* _expr_
-  * _lvalue_
-  * `type(` _expr_ `)`
-  * `(type)`_expr_
-  * _constant_
-  * `(` _expr_ `)`
-  * _unop expr_
-  * _expr unop_
-  * _expr binop expr_
-  * `<`_expr_`, `_expr_`, `_expr_`>`
-  * `<`_expr_`, `_expr_`, `_expr_`, `_expr_`>`
-  * `[]`
-  * `[ `_expr_` ]`
-  * `[ `_expr_`, ... ]`
-  * _lvalue_`[`_stringExpr_`]`
-  * _function_`()`
-  * _function_`(`_exprList_`)`
-  * _stringExpr[`_intExpr]`
-  * _stringExpr[`_intExpr_ `:` _intExpr_`]`
-  * _stringExpr[:`_intExpr_]`
-  * _stringExpr[`_intExpr_`:]`
-  * _listExpr[`_intExpr]`
-  * _listExpr[`_intExpr_`:`_intExpr_`]`
-  * _listExpr[:`_intExpr_`]`
-  * _listExpr[`_intExpr_`:]`
-  * `$data [`_stringExpr_`]`
-  * `$data [`_stringExpr, stringExpr_`]`
-  * `$data [`_stringExpr_`] = `_stringExpr_
-  * `$data [`_stringExpr_`, `_stringExpr_`] = `_stringExpr_
-
-* _intExpr_
-  * an expression evaluating to an integer
-* _number_
-  *  an expression that evaluates to a float or integer
-* _lvalue_
-  * variable identifier
-* _stringExpr_
-  * an expression evaluating to a string
-
-</details>
-
-## Link Set Data
-<details><summary>Show</summary>
-Extended LSL has native suppport for Link Set Data.
-
-Expression | Translation
----|---
-`$data[k, p] = expr` | `llLinksetDataWriteProtected(k, expr, p)`
-`$data[k, p]` | `llLinksetDataReadProtected(s, p)`
-`$data[k] = expr` | `llLinksetDataWrite(k, expr)`
-`$data[k]` | `llLinksetDataRead(k)`
-`$delete($data, k)` | `llLinksetDataDelete(k)`
-`$delete($data, k, p)` | `llLinksetDataDeleteProtected(k, p)`
-`$find($data, pat)` | `llLinksetDataFindKeys(pat, 0, 65536)`
-`$find($data, pat, s)` | `llLinksetDataFindKeys(pat, s, 65536)`
-`$find($data, pat, s, c)` | `llLinksetDataFindKeys(pat, s, c)`
-`$keys($data)` | `llLinksetDataListKeys(0, 65536)`
-`$keys($data, s)` | `llLinksetDataListKeys(s, 65536)`
-`$keys($data, s, c)` | `llLinksetDataListKeys(s, c)`
-`$cap($data)` | `llLinksetDataAvailable()`
-`$len($data)` | `llLinksetDataCountKeys()`
-
-
-</details>
-
-## slices
-<details><summary>Show</summary>
-Slices in Extended LSL are inspired by slices in the Go programming language.  A slice is considered an lvalue so the following is legitimate:
-
-```
-string str = "abcdef";
-str[2:3] = "CCC";
-// str is now "abCCCef";
+$alias say = llOwnerSay;
+// all calls to say(...) are replaced by llOwnerSay(...)
 ```
 
-Operation | Example | Translation 
---- | --- | ---
-`stringExpr[intExpr]` | `str[i]` | `llGetSubString(s, i, i)`
-`stringExpr[intExpr:intExpr]` | `str[i:j]` | `llGetSubString(s, i, j)`
-`stringExpr[:intExpr]` | `str[:j]` | `llGetSubString(s, 0, j)`
-`stringExpr[intExpr:]` | `str[i:]` | `llGetSubString(s, i, -1)`
-`listExpr[intExpr]` | `array[i]` | `llList2String(s, i)`
- | `Type(array[i])` | `llList2Type(s, i)`
-`listExpr[intExpr:intExpr]` | `array[i:j]` | `llList2List(s, i, j)`
-`listExpr[:intExpr]` | `array[:j]` | `llList2List(s, 0, j)`
-`listExpr[intExpr:]` | `array[i:]` | `llList2List(s, i, -1)`
-</details>
+## Custom Event Declarations
 
- 
-# Operators
-<details><summary>Show</summary>
-All operators under the same subheading are of the same precedence.  The subheads are in order of precedence from high to low.
+`$event name(params);` declares a custom event type for use with the
+internal event dispatch system.
 
+## Preserved Comment Lines
 
-## right
-
-Operator | Meaning
---- | ---
-`# int`  | evaluates to `1 << int`
-`! expr` | boolean negation
-`~ int` | bitwise negation
-`++lvalue` | pre-op increment
-`lvalue++` | post-op increment
-`--lvalue` | pre-op decrement
-`lvalue--` | post-op decrement
-
-## left
-
-Operator | Meaning
---- | ---
-`number * number` | multiplication
-`number / number` | division
-`number % number` | modulus
-
-## left
-
-Operator | Meaning
---- | ---
-`expr + expr` | addition
-`number - number` | subraction
-
-## left
-
-Operator | Meaning
---- | ---
-`int << int`| left shift
-`int >> int`| right shift
-
-## left
-
-Operator | Meaning
---- | ---
-`number < number`| less than
-`number <= number`| less than or equal
-`number > number`| greater than
-`number >= number`| greater than or equal
-
-## left
-
-Operator | Meaning
---- | ---
-`expr == expr`| equality
-`expr != expr`| inequality
-
-## left
-
-Operator | Meaning
---- | ---
-`int & int`| bitwise and
-
-## left
-
-Operator | Meaning
---- | ---
-`int ^ int`| bitwise exclusive or
-
-## left
-
-Operator | Meaning
---- | ---
-`int \| int`| bitwise or
-
-
-## left
-
-Operator | Meaning
---- | ---
-`expr && expr`| boolean and
-`expr \|\| expr`| boolean or
-
-
-## assignment operators (right)
-
-Operator | Meaning
---- | ---
-`lvalue = expr`| assignment
-`lvalue += expr` | addition and assignment
-`lvalue -= number` |  subtraction and assignment
-`lvalue *= number` | multiplication and assignment
-`lvalue /= number` |  division and assignment
-`lvalue %= int` |  modulus and assignment
-`lvalue &= int` |  bitwise and and assignment
-`lvalue ^= int` |  bitwise xor and assignment
-`lvalue \|= int` |  bitwise or and assignment
-`lvalue <<= int` |  shift lvalue right by int and assignment
-`lvalue >>= int` |  shift lvalue left by int and assignment
-`lvalue := expr` | short hand for `any lvalue = expr`
-`const lvalue ?= constant` | assign constant lvalue to constant if not already assigned
-</details>
- 
-# Pre-Processor Statements
-<details><summary>Show</summary>
-Extended LSL has a number of pre-processor inspired by the C language pre-processor.  Pre-processor statements begin with a `#` in column 0.
-
-### #pragma directive ...
-
-The pragma directive is used to alter the operation of `lslparse`.  The various directives are
-
-#### auto-inline
-Experimental feature that inlines any function deemed to be safe to inline.
-
-#### elide-assignments
-Elide any unused assignments.
-
-#### enhanced
-Same as
+A comment line that begins with `//@` at column 1 is passed through to the
+output unchanged.  All other `//` and `/* */` comments are discarded during
+compilation.
 
 ```
-#pragma $alias $break $case $const $enum $init $inline $int $len $switch
+//@ This line appears verbatim in the compiled output.
+// This line is removed.
 ```
 
-#### hoist
-Experimental feature that converts multiple uses of the same constant to a
-variable.  This appears to not save the anticipated space and may be removed.
+## Pre-Processor Directives
 
-#### no-elide
-Do not elide and variables, expressions, statements, or functions
+eLSL has a C-inspired pre-processor.  Pre-processor lines begin with `#` in
+column 0.
 
-#### no-optimize
-Do not optimize the code.
+| Directive              | Meaning                                         |
+|------------------------|-------------------------------------------------|
+| `#include "PATH"`      | Insert the contents of PATH as input            |
+| `#import "PATH"`       | Like `#include` but unwraps eLSL source stored in a compiled output file |
+| `#define ID [VALUE]`   | Define a macro                                  |
+| `#undef ID`            | Remove a macro definition                       |
+| `#ifdef ID` / `#ifndef ID` | Conditional compilation                    |
+| `#else` / `#endif`     | Conditional compilation delimiters             |
+| `#error MSG`           | Emit a compile-time error                       |
+| `#repeat N` / `#endrepeat` | Repeat the enclosed code N times          |
+| `#pragma NAME ...`     | Set a pragma (see Pragmas below)                |
+| `#path "PATH"`         | Override the path used in diagnostic messages   |
+| `#line NUMBER`         | Override the current line number                |
+| `#preserve ID`         | Prevent ID from being renamed by obfuscation    |
 
-#### print-call-tree
-Dump a call tree as a comment in the output.
+## Pragmas
 
-#### print-tree-pre
-Dump the abstract syntax tree prior to optimization.
+Pragmas are set with `#pragma NAME` in source or with `-P NAME` on the
+command line.  A pragma applies from the point it appears to the end of the
+file.
 
-#### print-tree-post
-Dump the abstract syntax tree after to optimization.
+| Pragma              | Effect                                                   |
+|---------------------|----------------------------------------------------------|
+| `auto-inline`       | (Experimental) Automatically inline functions called exactly once |
+| `elide-assignments` | Remove assignments that are overwritten before being read |
+| `no-elide`          | Disable all dead-code and dead-variable elision          |
+| `no-optimize`       | Disable the entire optimization pipeline                 |
+| `shrinkNames`       | Rename all user-defined identifiers to the shortest possible names, ordered by usage frequency (most-used gets single-letter names) |
+| `unusedParams`      | Remove function parameters that are never read           |
+| `obfuscate`         | Rename all identifiers and strip all whitespace (implies `relabel`) |
+| `relabel`           | Replace all identifiers with generated names             |
+| `hoist`             | (Experimental) Promote frequently-repeated float constants to global variables |
+| `print-call-tree`   | Dump the function call tree as a comment in the output   |
+| `print-tree-pre`    | Dump the AST before optimization as a comment            |
+| `print-tree-post`   | Dump the AST after optimization as a comment             |
+| `show-debug`        | Enable verbose internal debug output                     |
+| `show-elides`       | Add comments listing every eliminated statement or variable |
+| `show-source`       | Add comments showing the source file and line for each output statement |
+| `show-refs`         | Add a cross-reference tree to the output                 |
+| `enhanced`          | Enable aliases for the most common `$` keywords          |
+| `$IDENTIFIER`       | Make `IDENTIFIER` an alias for `$IDENTIFIER`             |
+| `-$IDENTIFIER`      | Remove the alias                                         |
 
-#### relabel
-Replace all identifiers with generated identifiers in the output.
+#### `#pragma enhanced`
 
-#### obfuscate
-Replace all identifiers with generated identifiers in the output.  Remove any unneeded white space, including newlines and indents.
+The `enhanced` pragma is the same as the following pragmas:
 
-#### show-debug
-Output lexer debugging information.
+*  `$alias`
+*  `$break`
+*  `$continue`
+*  `$cap`
+*  `$case`
+*  `$char`
+*  `$const`
+*  `$data`
+*  `$egnar`
+*  `$find`
+*  `$keys`
+*  `$default`
+*  `$delete`
+*  `$enum`
+*  `$error`
+*  `$event`
+*  `$getPrimNames`
 
-#### show-elides
-Add a comment to the output that lists all statements and expressions that were elided during optimization.
 
-#### show-source
-Add a comment with source file and line of each statement produced.
+## Configuration Files
 
-#### show-refs
-Produce a cross reference tree in the comments of the output.
+**lslparse** automatically reads configuration from `.lslrc` files. This allows you to set project-wide or user-wide defaults without having to specify the same flags every time you run the tool.
 
-#### $identifier
-Make `identifier` an alias for `$identifier`.
+### Search Order
 
-#### -$identifier
-Remove the alias of `identifier` for `$identifier`
+The tool searches for `.lslrc` files in this order (later files override earlier ones):
 
-### #path "PATH"
-Set the value of __FILE__ to be PATH.
+1. `$HOME/.lslrc` (your home directory)
+2. `.lslrc` in the current directory (or ancestor directories, walking upward toward the root)
 
-### #line NUMBER
-Set the current line number to NUMBER.
+If you specify a source file on the command line, it starts searching from that file’s directory and walks upward.  
+You can disable RC loading entirely with `--norc`.
 
-### #include "PATH"
-Include the file specified by PATH as if it were input.
+### File Format
 
-### #import "PATH"
-Similar to `#include` but decodes the original extended LSL from the file referenced by PATH.  Use `#import` when including a file that has already been processed by `lslparse`.
+The `.lslrc` file is a simple line-based text file. Blank lines and lines starting with `#` are ignored.
 
-### #preserve IDENTIFIER
-Do not replace IDENTIFIER when the pragma `replace` or `obfuscate` has been used.
-
-### #define IDENTIFIER [VALUE]
-Set the identifier as defined [and associated with the optional VALUE].  The IDENTIFIER will be replaced with VALUE when it occurs in the program.
-
-### #undef IDENTIFIER
-Remove the definition of IDENTIFIER, if any.
-
-### #ifdef IDENTIfiER
-Only include the following code, up to the matching `#endif`, if IDENTIFIER has been defined.
-
-### #ifndef IDENTIfiER
-Similar to `#ifdef` but include the following code when IDENTIFIER has not been defined.
-
-### #else
-Used between a `#ifdef` or `#ifndef` and the closing `#endif` to provide code that should be included when the initial condition is not met.
-
-### #endif
-Close the most recent unclosed `#ifdef` or `#endif`.
-
-### #error MESSAGE
-Produce an error with the supplied MESSAGE
-
-### #repeat N
-Repeat the code following up to `#endrepeat` N times.  `#repeat` blocks cannot be nested.
-
-### #endrepeat
-Terminate a `#repeat` block.
-</details>
-
-# Obsfucation
-
-The _lslparse_ program is able to obfuscate the output.  This is by no means secure, but it will make the reader have to spend some time to understand the code.
-
-Click Show to show an example of obsfucation.
-<details><summary>Show</summary>
+Each line has the form:
 
 ```
-#pragma obfuscate
+key = value
+```
 
+or (for append-style):
+
+```
+key += value
+```
+
+**Supported keys:**
+
+| Key              | Meaning                                                                 | Example |
+|------------------|-------------------------------------------------------------------------|---------|
+| `.verbose`       | Enable verbose output (1 = on, 0 = off)                                 | `.verbose = 1` |
+| `.include`       | Add include search path(s)                                              | `.include = /path/to/libs` |
+| `.pragma`        | Activate a pragma                                                       | `.pragma = shrinkNames` |
+| `.preamble`      | Always parse this file before the main source                           | `.preamble = common.eLSL` |
+| `NAME`           | Define a macro (any key that doesn’t start with `.`)                    | `DEBUG = 1`<br>`MAX_ITEMS = 64` |
+
+You can define multiple values for the same key by using `+=`:
+
+```ini
+.include = /usr/local/lsl/lib
+.include += ./vendor
+.pragma = obfuscate
+.pragma += shrinkNames
+```
+
+### Examples
+
+**Global user config** (`~/.lslrc`):
+
+```ini
+# Always include my common library
+.preamble = ~/lsl/common.eLSL
+
+# Default include paths
+.include = ~/lsl/include
+.include += ./lib
+
+# Enable useful optimizations by default
+.pragma = shrinkNames
+.pragma += elide-assignments
+.pragma += auto-inline
+
+# Debugging
+.verbose = 0
+DEBUG = 1
+```
+
+**Project-specific config** (in your script folder):
+
+```ini
+# Project-wide settings override global ones
+.pragma = no-obfuscate
+MAX_VERSION = 2026.1
+```
+
+### Notes
+
+- Command-line flags always take precedence over `.lslrc` settings.
+- Macro definitions from `.lslrc` are treated like `-D` flags and are available to `#ifdef`, `$const`, etc.
+- The file supports the same syntax as command-line `--define`, `--pragma`, etc.
+
+This makes it easy to maintain consistent build settings across an entire LSL project.
+
+### `~/.cache/lslparse/lsl_definitions.yaml`
+
+This file is automatically created and updated by **lslparse** from
+[raw.githubusercontent.com](https://raw.githubusercontent.com/secondlife/lsl-definitions/refs/heads/main/lsl_definitions.yaml).
+The cached copy is updated by **lslparse** when it is over one day
+old.
+
+## Command-Line Flags
+
+| Flag                   | Meaning                                                  |
+|------------------------|----------------------------------------------------------|
+| `-c`, `--comment`      | Embed the original eLSL source as a comment in the output |
+| `--cxref`              | Print an identifier cross-reference and exit             |
+| `--decode`             | Decode a previously encoded (commented) script and exit  |
+| `-D`, `--define=K[=V]` | Pre-define macros before parsing                         |
+| `-e`, `--errors`       | Embed parse errors as comments rather than stopping      |
+| `--elides`             | Print all elided (removed) items to stderr               |
+| `-I`, `--include=PATH` | Add a directory to the include search path               |
+| `-n`                   | Suppress output; print errors only                       |
+| `--obs`                | Obfuscate output (strip whitespace, rename identifiers)  |
+| `--path=PATH`          | Override the source path used in diagnostic messages     |
+| `-P`, `--pragma=NAME`  | Pre-declare pragmas before parsing begins                |
+| `--preamble=PATH`      | Parse additional files before the main source            |
+| `-v`                   | Verbose diagnostic output                                |
+| `--norc`               | Do not load `.lslrc` configuration files                 |
+| `--info`               | Print the number of optimizer passes to stdout           |
+| `--defage=DURATION`    | Maximum age of the built-in function definition cache    |
+| `--defcache=PATH`      | Path to the definition cache file                        |
+| `--defsource=URL`      | URL of the remote function definitions source            |
+
+## Optimization Pipeline
+
+lslparse runs a structured multi-pass pipeline.  Most optimization passes
+iterate until no further changes occur, typically converging in a small number of passes.
+
+All bytecode sizes cited below are approximate Mono runtime values.
+
+### Constant Folding
+
+Arithmetic, string concatenation, and comparison operations on compile-time
+constants are evaluated at compile time.  This works for all numeric types
+(integer, float, vector, rotation) and strings.
+
+```
+integer BUFSIZE = 16 * 1024;   // output: integer BUFSIZE = 16384;
+string PREFIX = "item_" + "x"; // output: string PREFIX = "item_x";
+```
+
+Constant folding also applies to:
+- Typecast expressions: `(integer)3.7` -> `3`
+- Unary minus: `-(5)` -> `-5`
+- Compound expressions: `((3 + 4))` -> `7`
+
+### Constant Propagation
+
+Variables that are assigned exactly once and never modified are treated as
+constants.  Their value is substituted at every use site and the variable
+declaration is removed.
+
+```
+integer limit = 100;
+// ... (limit is never modified) ...
+if (count < limit) { ... }
+// output: if (count < 100) { ... }  -- declaration removed
+```
+
+### Write Chain Folding
+
+When a local variable (or global variable used in only one function) starts
+with a constant value and is only modified by constant operations before its
+single read point, the entire sequence is evaluated at compile time.  The
+variable and all intermediate writes are removed.
+
+```
+integer n = 10;
+n += 5;
+n *= 2;
+llOwnerSay((string)n);
+// output: llOwnerSay("30");  -- n and all assignments removed
+```
+
+This works for all types including vectors and rotations, including field
+assignments like `v.x = 1.0`.
+
+### Dead Code Elimination
+
+**Unreachable functions and states:** The optimizer performs a reachability
+analysis starting from the `default` state.  Functions and states that can
+never be reached are removed entirely.  Use `$reference(name)` to prevent a
+function from being elided.
+
+**Dead branches:** `if(TRUE)`, `if(1)`, `if(FALSE)`, `if(0)` are resolved at
+compile time and the untaken branch is removed.
+
+**Dead loops:** `while(FALSE)` bodies are removed.
+
+**Unreachable statements:** Code after an unconditional `return`, `jump`, or
+`state` change is removed.
+
+**Unused variables:** Local and global variables that are never read are
+removed, along with their declarations and any writes.
+
+**Unused function parameters:** With `#pragma unusedParams`, function
+parameters that are never read inside the function body are removed from both
+the function declaration and all call sites (provided no call site passes a
+side-effect-producing argument at that position).
+
+**Dead expressions:** Expressions with no side effects whose result is
+discarded are removed.
+
+**Unused assignments:** With `#pragma elide-assignments`, assignments to a
+variable that are overwritten before the variable is ever read are removed.
+
+### Identity Simplifications
+
+Calls that are equivalent to a no-op are replaced with the argument directly:
+
+| Original                       | Optimized |
+|--------------------------------|-----------|
+| `llGetSubString(s, 0, -1)`     | `s`       |
+| `llList2List(a, 0, -1)`        | `a`       |
+
+### Typecast Removal
+
+A typecast to the same type the expression already has is removed.
+
+```
+integer n;
+integer x = (integer)n;  // output: integer x = n;
+```
+
+### Float-to-Integer Promotion
+
+Whole-valued float literals outside of list and vector/rotation contexts are
+replaced by their integer equivalents, saving bytes in the bytecode.
+
+```
+float x = 2.0;  // 2.0 -> 2 where safe
+```
+
+### Boolean Expression Optimization
+
+Several patterns in boolean (condition) contexts are rewritten to shorter
+equivalents:
+
+| Original          | Optimized | Byte savings | Notes                        |
+|-------------------|-----------|--------------|------------------------------|
+| `n == 0`          | `!n`      | ~4 bytes     | integer operand              |
+| `n != 0`          | `n`       | ~10 bytes    | boolean context only         |
+| `n != m`          | `n ^ m`   | ~4 bytes     | integer, boolean context, no side effects |
+| `a == a`          | `1`       | --           | same variable both sides     |
+| `a != a`          | `0`       | --           | same variable both sides     |
+
+The `!` operator applied to non-integer types is rewritten to an explicit
+equality comparison so LSL sees only valid syntax:
+
+| Original | Optimized              |
+|----------|------------------------|
+| `!str`   | `str == ""`            |
+| `!list`  | `list == []`           |
+| `!vec`   | `vec == <0,0,0>`       |
+| `!rot`   | `rot == <0,0,0,1>`     |
+
+Negated comparisons (`!(a < b)`) are simplified to their complement
+(`a >= b`).
+
+When an `if/else` has a negated condition, the branches are swapped and the
+`!` is dropped, saving one bytecode instruction:
+
+| Original                              | Optimized                             |
+|---------------------------------------|---------------------------------------|
+| `if (!a) { T } else { F }`            | `if (a) { F } else { T }`             |
+
+The operands of `&&` and `||` are coerced to integer boolean form when
+needed, so non-integer types work correctly in logical expressions.
+
+### List Literal Encoding
+
+Non-empty list literals are rewritten to the typecast-and-add form, which
+the LSL Mono compiler encodes more compactly than the bracket form.  This
+pass runs after all constant folding so that lists reducible at compile
+time are fully eliminated first.
+
+| Original          | Optimized              |
+|-------------------|------------------------|
+| `[a]`             | `(list)a`              |
+| `[a, b]`          | `(list)a + b`          |
+| `[a, b, c]`       | `(list)a + b + c`      |
+
+Empty lists (`[]`) and lists in global variable initializers are not
+transformed.
+
+### List Append Splitting
+
+When appending 1-3 elements to a list variable with `+=`, a single-element
+append is cheaper than a list-to-list append.  The optimizer splits short
+list literals on the right-hand side into separate per-element statements.
+At 4+ elements the typecast-and-add form (from List Literal Encoding) is
+already optimal and the list is left intact.
+
+| Original               | Optimized                        |
+|------------------------|----------------------------------|
+| `a += [x]`             | `a += x`                         |
+| `a += [x, y]`          | `a += x; a += y`                 |
+| `a += [x, y, z]`       | `a += x; a += y; a += z`         |
+| `a += [w, x, y, z]`    | `a += (list)w + x + y + z`       |
+
+### List and String Length Shortcuts
+
+| Original                          | Optimized       | Byte savings |
+|-----------------------------------|-----------------|--------------|
+| `llGetListLength(x) > 0`          | `x != []`       | ~26 bytes    |
+| `llGetListLength(x) != 0`         | `x != []`       | ~26 bytes    |
+| `llStringLength(s) == 0`          | `s == ""`       | --           |
+| `llStringLength(s) != 0`          | `s != ""`       | --           |
+| `llStringLength(s) > 0`           | `s != ""`       | --           |
+
+### Arithmetic Strength Reductions
+
+Operations that are semantically equivalent but cheaper in bytecode are
+substituted automatically:
+
+| Original         | Optimized          | Byte savings | Notes                   |
+|------------------|--------------------|--------------|-------------------------|
+| `x++`            | `++x`              | ~2 bytes     | statement context       |
+| `x--`            | `--x`              | ~2 bytes     | statement context       |
+| `x += 1`         | `++x`              | ~4 bytes     |                         |
+| `x -= 1`         | `--x`              | ~4 bytes     |                         |
+| `x *= -1`        | `x = -x`           | ~6 bytes     |                         |
+| `x *= 2`         | `x += x`           | ~4 bytes     | integer variable        |
+| `x * 2`          | `x + x`            | ~4 bytes     | integer variable        |
+| `x * 3`          | `(x+x)+x`          | --           | integer variable        |
+| `x * 4`          | `(x+x)+(x+x)`      | --           | integer variable        |
+| `x * 0`          | `0`                | --           | when x has no side effect |
+| `x * 1`          | `x`                | --           |                         |
+| `x / 1`          | `x`                | --           | integer                 |
+| `x / 2^n`        | `x >> n`           | --           | integer exact power-of-two |
+| `x / c`          | `x * (1/c)`        | --           | float/vector, constant divisor |
+| `0 / x`          | `0`                | --           | when x has no side effect |
+| `x << 0`         | `x`                | --           | side-effect-free only   |
+| `x << 1`         | `x + x`            | ~10 bytes    | integer variable        |
+| `x << 2`         | `(x+x)+(x+x)`      | ~6 bytes     | integer variable        |
+| `x << n`         | `x * (2^n)`        | ~2 bytes     | n >= 3, cheaper than shift call |
+
+LSL's left-shift operator compiles to a function call (~13 bytes); addition
+and multiplication are shorter.
+
+### Negative Integer Literals
+
+Negative integer constants are emitted as their unsigned 32-bit (two's
+complement) representation.  For example, `-1` is output as `4294967295`
+and `-2` as `4294967294`.  LSL's Mono runtime encodes large positive
+integer literals in fewer bytes than a negative literal preceded by a
+unary-minus operator, saving one byte per occurrence.
+
+### Negative Float Literals
+
+Negative float literals are emitted as `((float)-x)` rather than `-x`.
+In Mono bytecode, this form saves one byte per occurrence because the Mono
+runtime encodes the typecast form more compactly than the unary-minus form.
+
+### Linkset Data Write Optimization
+
+| Original                              | Optimized                         |
+|---------------------------------------|-----------------------------------|
+| `llLinksetDataWrite(key, "")`         | `llLinksetDataDelete(key)`        |
+| `llLinksetDataWriteProtected(key, "", pass)` | `llLinksetDataDeleteProtected(key, pass)` |
+
+Writing an empty string to a Linkset Data key is equivalent to deleting it,
+and `llLinksetDataDelete` is shorter.
+
+### Builtin Function Constant Folding
+
+When arguments to LSL built-in functions are all compile-time constants, the
+call is evaluated at compile time and replaced with the result:
+
+| Functions folded |
+|------------------|
+| `llAbs`, `llFabs` |
+| `llSqrt`, `llPow`, `llLog`, `llLog10` |
+| `llSin`, `llCos`, `llTan`, `llAsin`, `llAtan2` |
+| `llFloor`, `llCeil`, `llRound` |
+| `llEuler2Rot` (when argument vector is constant) |
+| `llModPow` |
+| `llStringLength`, `llGetSubString`, `llSubStringIndex` |
+| `llToUpper`, `llToLower` |
+| `llInsertString`, `llDeleteSubString` |
+| `llChar`, `llOrd` |
+| `llList2String`, `llList2Key`, `llList2Integer`, `llList2Float`, `llList2Vector`, `llList2Quaternion` |
+| `llList2List` |
+
+Trigonometric functions use LSL's actual float32 math library so that the
+folded result exactly matches what the viewer would produce at runtime.
+
+### Redundant Self-Assignment Removal
+
+```
+a = a;  // removed entirely
+```
+
+### Jump-Label Pair Elision
+
+A `jump` that targets the label immediately following it is removed, along
+with the label when it is no longer needed.
+
+### Empty Statement and Block Cleanup
+
+- Empty statements are removed.
+- Single-statement blocks are unwrapped (the braces are dropped) where safe.
+- Nested blocks with no variable declarations are merged.
+
+### Side-Effect-Free AND Expansion
+
+`if (a && b && c) { body }` where the entire condition contains only AND
+operators and no side effects is rewritten as nested `if` statements:
+
+```
+if (a) if (b) if (c) { body }
+```
+
+This reduces bytecode because each inner `if` compiles more compactly than
+the combined boolean expression.
+
+### Constant Hoisting (opt-in)
+
+With `#pragma hoist`, frequently-repeated float constants are promoted to
+global variables.  A single global variable reference costs fewer bytes than
+repeating the same float literal at every use site.  The pass runs after all
+other optimizations so that constants consolidated by earlier passes are
+visible.
+
+### Name Shrinking (opt-in)
+
+With `#pragma shrinkNames`, every user-defined identifier (variables,
+functions, states) is renamed to the shortest available name.  Names are
+assigned in order of usage frequency: the most-used identifier gets a
+single-letter name, the next most-used gets the next letter, and so on.
+Names that would collide with LSL keywords, built-in functions, or event
+names are skipped.
+
+This typically saves hundreds of bytes on large scripts.
+
+### Unused Parameter Removal (opt-in)
+
+With `#pragma unusedParams`, parameters that are declared in a function
+signature but never read inside the body are removed from both the
+declaration and all call sites.  Arguments at removed positions are dropped
+from every call as long as none of them has side effects.
+
+## Semantic Checks
+
+Beyond optimization, lslparse validates the script and reports:
+
+- Type mismatches in expressions and assignments
+- Undefined identifiers
+- Missing or mismatched return types
+- Use of undefined variables (before assignment)
+- Global variable initializers that are not compile-time constants
+- Incorrect argument counts to built-in functions
+- `$error("msg")` directives in source
+
+## Obfuscation
+
+With `--obs` or `#pragma obfuscate`, lslparse:
+
+1. Renames all user-defined identifiers to short generated names.
+2. Removes all whitespace, indentation, and newlines from the output.
+
+The result is compact and difficult to read, but functionally identical.
+LSL's source-view protections are weak; this is not a security mechanism but
+does raise the effort required to understand the code.
+
+Example:
+
+```
+// Input
 integer DEBUG;
-
 $inline say(string msg) { llOwnerSay(msg); }
-$inline integer length(list array) { return llGetListLength(array); }
-$inline debug(string msg) {
-	if (DEBUG == TRUE) {
-		say(msg);
-	}
-}
-
 default {
     state_entry() {
-	int num;
-	list array;
-
-	say("a message");
-	debug("this is a drum");
-	num = length(array);
-	say(%"the number is %{num}");
-    
+        int num;
+        say("hello");
+        num = 42;
+        llOwnerSay((string)num);
     }
 }
-```
-Here is the obfuscated version:
 
+// Output
+integer _1;default{state_entry(){integer _2;llOwnerSay("hello");_2=42;llOwnerSay("42");}}
 ```
-integer _1;default{state_entry(){integer _2;list _3;llOwnerSay("a message");if(_1==1)llOwnerSay("this is a drum");_2=llGetListLength(_3);llOwnerSay("the number is "+(string)_2);}}
-```
-</details>
