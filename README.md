@@ -133,6 +133,9 @@ integer base8 = 0o77_77;
 float   big   = 1_234.567_89;
 ```
 
+The base prefixes are case-insensitive: `0x`/`0X`, `0o`/`0O`, and `0b`/`0B`
+are all accepted.
+
 ### Extended Assignment Operators
 
 LSL provides `+=`, `-=`, `*=`, `/=`, and `%=`.  eLSL adds:
