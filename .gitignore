@@ -26,7 +26,5 @@ script/functions/update/update
 script/functions/work/Ll*
 script/functions/work/work
 script/grammar.gox
-script/types_all.go
-script/types_generated.go
 script/y.output
 t.lsl
