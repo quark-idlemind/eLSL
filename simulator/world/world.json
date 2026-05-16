@@ -1,0 +1,11 @@
+[{
+	"prims": [{
+		"type": "box",
+		"name": "Root",
+		"pos":  [128.0, 128.0, 25.0],
+		"size": [1.0, 1.0, 0.5],
+		"inventory": [
+			{"name": "s.lsl", "type": "script", "data": "./s.lsl"}
+		]
+	}]
+} ]

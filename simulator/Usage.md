@@ -1,0 +1,157 @@
+# lslsim
+
+`lslsim` is a command-line LSL script simulator.  It parses and runs LSL
+scripts without a Second Life server, printing `llSay`/`llOwnerSay` output
+to stdout.
+
+## Building
+
+```
+go build ./cmd/lslsim
+```
+
+## Modes
+
+### Single-script mode
+
+Runs one script in a default single-prim box named "Object".
+
+```
+lslsim <script.lsl> [event [args...]]
+```
+
+`state_entry` is always dispatched first.  If an event name is supplied it
+is dispatched immediately after.
+
+**Event argument types**
+
+| Format | LSL type |
+|---|---|
+| `42` | integer |
+| `3.14` | float |
+| `<1,2,3>` | vector |
+| `<0,0,0,1>` | rotation |
+| `hello` or `"hello world"` | string / key |
+
+**Examples**
+
+```
+# Fire state_entry only
+lslsim myscript.lsl
+
+# Fire touch_start with num_detected = 1
+lslsim myscript.lsl touch_start 1
+
+# Fire listen with channel 0, sender name "", sender UUID "", message "hello"
+lslsim myscript.lsl listen 0 "" "" hello
+```
+
+### World mode
+
+Loads a JSON world file, starts all scripts as goroutines, then enters an
+interactive CLI.  Type `quit` to stop all scripts and exit.
+
+```
+lslsim -world <world.json>
+```
+
+## World JSON format
+
+The world file is a JSON array of objects.  Each object contains a `prims`
+array.  The first prim is the root prim (link 1 in a multi-prim object, link
+0 in a single-prim object).
+
+```json
+[
+  {
+    "prims": [
+      {
+        "type":    "box",
+        "name":    "Root",
+        "desc":    "",
+        "pos":     [128.0, 128.0, 25.0],
+        "size":    [1.0, 1.0, 0.5],
+        "rot":     [0.0, 0.0, 0.0, 1.0],
+        "scripts": ["path/to/script.lsl"]
+      },
+      {
+        "type": "sphere",
+        "name": "Child",
+        "pos":  [0.0, 0.0, 0.75]
+      }
+    ]
+  }
+]
+```
+
+**Prim fields** (all optional except `type`)
+
+| Field | Type | Description |
+|---|---|---|
+| `type` | string | Prim shape: `box`, `cylinder`, `prism`, `sphere`, `torus`, `tube`, `ring`, `sculpt` |
+| `name` | string | Prim name (default `"Object"`) |
+| `desc` | string | Prim description |
+| `pos` | [x, y, z] | Position; child prim positions are relative to the root |
+| `size` | [x, y, z] | Size in metres |
+| `rot` | [x, y, z, s] | Rotation quaternion |
+| `scripts` | [path, ...] | LSL source files to run in this prim |
+
+## Interactive CLI (world mode)
+
+After all scripts start, `lslsim` presents a `lslsim> ` prompt.  Most
+commands accept an optional leading object name to target a specific prim;
+without it the command targets the default prim (the root prim of the first
+object).
+
+```
+[OBJECT] <command> [args...]
+```
+
+### Commands
+
+| Command | Description |
+|---|---|
+| `quit` | Stop all scripts and exit |
+| `say CHANNEL MESSAGE` | Chat at normal range (20 m) on CHANNEL |
+| `whisper CHANNEL MESSAGE` | Chat at whisper range (10 m) on CHANNEL |
+| `shout CHANNEL MESSAGE` | Chat at shout range (100 m) on CHANNEL |
+| `region-say CHANNEL MESSAGE` | Chat across the entire region (no range limit) |
+| `[OBJECT] sayto CHANNEL MESSAGE` | Deliver chat directly to one prim, bypassing range |
+| `[OBJECT] touch [FACE] [[x,y] ...]` | Send touch_start / touch / touch_end to a prim |
+| `default OBJECT` | Change the default target prim |
+| `avatar UUID` | Set the avatar UUID reported as the chat sender |
+| `file PATH` | Read and execute commands from a file |
+
+**CHANNEL** is an integer (use `0` for public chat).
+
+**OBJECT** is a prim name or UUID.  Names are matched against root prims
+first; use `NAME.CHILDNAME` to target a child prim.
+
+### Touch syntax
+
+```
+# Touch with default UV coords (0.5, 0.5) on the default prim
+touch
+
+# Touch a named prim on face 2
+Root touch 2
+
+# Touch with explicit UV coordinates
+touch [0.3, 0.7] [0.1, 0.9]
+```
+
+### CLI examples
+
+```
+# Send "hello" on channel 0 to all nearby scripts
+say 0 hello
+
+# Send a private message directly to the "Vendor" prim on channel -99
+Vendor sayto -99 "buy something"
+
+# Touch the root prim of the first object
+touch
+
+# Load a batch of commands from a file
+file setup.cli
+```
