@@ -14,7 +14,7 @@ import (
 	"github.com/quark-idlemind/elsl/script/definitions"
 )
 
-var Obsfucate = false
+var Obfuscate = false
 
 var ImportPaths = []string{
 	".",
@@ -1676,13 +1676,13 @@ func (x *yyLex) pragma(pragma string) {
 		for _, pragma := range enhancedIdentifiers {
 			identifiers[pragma[1:]] = identifiers[pragma]
 		}
-	case "obsfucate":
-		Obsfucate = true
+	case "obfuscate":
+		Obfuscate = true
 		Space = ""
 		Newline = ""
 		Indent = ""
 	case "relabel":
-		Obsfucate = true
+		Obfuscate = true
 	case "show-debug":
 		ShowDebug = true
 	default:

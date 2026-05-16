@@ -8,7 +8,7 @@ import (
 
 var renameMap = map[string]string{}
 
-func (s *Script) Obsfucate() {
+func (s *Script) Obfuscate() {
 	i := 0
 	getName := func(name string) string {
 		if strings.HasPrefix(name, "ll") {

@@ -20,7 +20,7 @@ Usage: lslparse [-cenv] [--cxref] [--decode] [-D NAME[=VAL][,...]] [--elides] [-
  -I, --include=PATH[,...]
                 include paths
  -n             do not display code, only errors
-     --obs      obsfucate the output
+     --obs      obfuscate the output
  -P, --pragma=NAME[,...]
                 predeclared pragmas
      --preamble=PATH[,...]
@@ -826,7 +826,7 @@ Dump the abstract syntax tree after to optimization.
 #### relabel
 Replace all identifiers with generated identifiers in the output.
 
-#### obsfucate
+#### obfuscate
 Replace all identifiers with generated identifiers in the output.  Remove any unneeded white space, including newlines and indents.
 
 #### show-debug
@@ -860,7 +860,7 @@ Include the file specified by PATH as if it were input.
 Similar to `#include` but decodes the original extended LSL from the file referenced by PATH.  Use `#import` when including a file that has already been processed by `lslparse`.
 
 ### #preserve IDENTIFIER
-Do not replace IDENTIFIER when the pragma `replace` or `obsfucate` has been used.
+Do not replace IDENTIFIER when the pragma `replace` or `obfuscate` has been used.
 
 ### #define IDENTIFIER [VALUE]
 Set the identifier as defined [and associated with the optional VALUE].  The IDENTIFIER will be replaced with VALUE when it occurs in the program.
@@ -892,13 +892,13 @@ Terminate a `#repeat` block.
 
 # Obsfucation
 
-The _lslparse_ program is able to obsfucate the output.  This is by no means secure, but it will make the reader have to spend some time to understand the code.
+The _lslparse_ program is able to obfuscate the output.  This is by no means secure, but it will make the reader have to spend some time to understand the code.
 
 Click Show to show an example of obsfucation.
 <details><summary>Show</summary>
 
 ```
-#pragma obsfucate
+#pragma obfuscate
 
 integer DEBUG;
 
@@ -923,7 +923,7 @@ default {
     }
 }
 ```
-Here is the obsfucated version:
+Here is the obfuscated version:
 
 ```
 integer _1;default{state_entry(){integer _2;list _3;llOwnerSay("a message");if(_1==1)llOwnerSay("this is a drum");_2=llGetListLength(_3);llOwnerSay("the number is "+(string)_2);}}
