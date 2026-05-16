@@ -33,6 +33,7 @@ Just some text
 	want := `
   CharData: "\n"
   <key> value
+    CharData: "value"
   CharData: "\n"
   Comment: "A comment"
   CharData: "\n"
@@ -41,6 +42,7 @@ Just some text
   Directive: "a directive"
   CharData: "\nJust some text\n"
   <script> bad&worse
+    CharData: "bad&worse"
   CharData: "\n"
 `[1:]
 	var buf bytes.Buffer
@@ -122,16 +124,21 @@ func TestDecodeData(t *testing.T) {
   <map>
     CharData: "\n  "
     <key> field1
+      CharData: "field1"
     CharData: "\n  "
     <string> value1
+      CharData: "value1"
     CharData: "\n  "
     <key> field2
+      CharData: "field2"
     CharData: "\n  "
     <array>
       CharData: "\n    "
       <string> line 1
+        CharData: "line 1"
       CharData: "\n    "
       <string> line 2
+        CharData: "line 2"
       CharData: "\n  "
     CharData: "\n"
   CharData: "\n"
