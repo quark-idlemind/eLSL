@@ -1420,6 +1420,7 @@ func (x *yyLex) getFloat(v float64) *token {
 		switch {
 		case b == 0:
 			return &token{kind: float, f: v}
+		case b == '_':
 		case b >= '0' && b <= '9':
 			v += m * float64(b-'0')
 			m = m * 0.1

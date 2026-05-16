@@ -130,11 +130,8 @@ integer pop   = 1_000_000;
 integer mask  = 0xFF_00_FF;
 integer flags = 0b1010_0011;
 integer base8 = 0o77_77;
-float   big   = 1_234.567;
+float   big   = 1_234.567_89;
 ```
-
-Underscores are supported in the integer part of a float literal but not in
-the fractional part.
 
 ### Extended Assignment Operators
 
