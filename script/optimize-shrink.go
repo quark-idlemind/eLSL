@@ -69,11 +69,23 @@ func (s *Script) ShrinkNames() {
 	})
 
 	// --- Phase 2: sort sources by (Read+Write) descending, name ascending. ---
+	// Collect keys first, sort by Uid for a deterministic base order, then
+	// apply a stable frequency sort so ties preserve that base order.
 	srcList := make([]*Source, 0, len(srcs))
 	for src := range srcs {
 		srcList = append(srcList, src)
 	}
 	sort.Slice(srcList, func(i, j int) bool {
+		ui, uj := srcList[i].Uid, srcList[j].Uid
+		if ui.Scope != uj.Scope {
+			return ui.Scope < uj.Scope
+		}
+		if ui.Name != uj.Name {
+			return ui.Name < uj.Name
+		}
+		return !ui.Param && uj.Param
+	})
+	sort.SliceStable(srcList, func(i, j int) bool {
 		fi := srcList[i].Read + srcList[i].Write
 		fj := srcList[j].Read + srcList[j].Write
 		if fi != fj {
@@ -86,7 +98,8 @@ func (s *Script) ShrinkNames() {
 	for name := range stateFreq {
 		stateNames = append(stateNames, name)
 	}
-	sort.Slice(stateNames, func(i, j int) bool {
+	sort.Strings(stateNames)
+	sort.SliceStable(stateNames, func(i, j int) bool {
 		ci, cj := stateFreq[stateNames[i]], stateFreq[stateNames[j]]
 		if ci != cj {
 			return ci > cj
