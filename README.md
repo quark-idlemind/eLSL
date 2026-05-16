@@ -120,6 +120,22 @@ integer a, b, c;
 
 `$int` is an alias for `integer`.
 
+### Numeric Literal Separators
+
+Underscores may appear inside integer and float literals as visual separators
+and are ignored by the compiler.  All integer bases support them:
+
+```
+integer pop   = 1_000_000;
+integer mask  = 0xFF_00_FF;
+integer flags = 0b1010_0011;
+integer base8 = 0o77_77;
+float   big   = 1_234.567;
+```
+
+Underscores are supported in the integer part of a float literal but not in
+the fractional part.
+
 ### Extended Assignment Operators
 
 LSL provides `+=`, `-=`, `*=`, `/=`, and `%=`.  eLSL adds:
