@@ -96,6 +96,58 @@ OUTPUT:
 	        llOwnerSay("x");
 	}
 
+NAME:	flip-if-not-int
+INPUT:
+	integer a;
+	foo() {
+	    if (!a) {
+	        llOwnerSay("zero");
+	    } else {
+	        llOwnerSay("nonzero");
+	    }
+	}
+OUTPUT:
+	integer a;
+	foo() {
+	    if (a)
+	        llOwnerSay("nonzero");
+	    else
+	        llOwnerSay("zero");
+	}
+
+NAME:	flip-if-not-call
+INPUT:
+	integer foo() { return 1; }
+	bar() {
+	    if (!foo()) {
+	        llOwnerSay("false");
+	    } else {
+	        llOwnerSay("true");
+	    }
+	}
+OUTPUT:
+	integer foo() { return 1; }
+	bar() {
+	    if (foo())
+	        llOwnerSay("true");
+	    else
+	        llOwnerSay("false");
+	}
+
+NAME:	flip-if-not-no-else-unchanged
+INPUT:
+	integer a;
+	foo() {
+	    if (!a)
+	        llOwnerSay("zero");
+	}
+OUTPUT:
+	integer a;
+	foo() {
+	    if (!a)
+	        llOwnerSay("zero");
+	}
+
 NAME:	l2r-not-fold-synergy
 INPUT:
 	integer a;

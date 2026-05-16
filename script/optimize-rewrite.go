@@ -76,6 +76,10 @@ func (s *Script) Rewrite() {
 					changed = true
 				}
 			}
+		case *If:
+			if flipIfNot(t) {
+				changed = true
+			}
 		case *Typecast:
 			if optimizeTypecast(t) {
 				changed = true
@@ -334,6 +338,23 @@ func fixNotPrefix(t *Prefix) bool {
 		})
 	}
 	return false
+}
+
+// flipIfNot rewrites `if (!a) { T } else { F }` to `if (a) { F } else { T }`.
+// Swapping the branches eliminates the NOT instruction, saving one bytecode op.
+// Only fires when an else branch exists; without one there is nothing to swap.
+func flipIfNot(t *If) bool {
+	if t.Else == nil {
+		return false
+	}
+	p, ok := unwrapExpr(t.Expr).(*Prefix)
+	if !ok || p.Op != '!' {
+		return false
+	}
+	t.Expr = p.Right
+	t.Body, t.Else = t.Else, t.Body
+	reparent(t)
+	return true
 }
 
 // fixBoolBinop coerces non-integer operands of && and || into integer
