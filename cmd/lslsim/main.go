@@ -57,7 +57,7 @@ import (
 	"sync"
 
 	"github.com/quark-idlemind/elsl/script"
-	"github.com/quark-idlemind/elsl/simulator"
+	"github.com/quark-idlemind/lslsim/simulator"
 )
 
 func main() {
