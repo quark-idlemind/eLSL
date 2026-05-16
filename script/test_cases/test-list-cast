@@ -126,3 +126,42 @@ OUTPUT:
 		a += (list)1 + 2 + 3 + 4;
 		llOwnerSay((string)a);
 	}
+
+
+NAME:	binop second element grouped
+INPUT:	foo(1, 2, 3)
+	foo(integer a, integer b, integer c) {
+		list l = [a, b + c];
+		llOwnerSay((string)l);
+	}
+OUTPUT:
+	foo(integer a, integer b, integer c) {
+		list l = (list)a + (b + c);
+		llOwnerSay((string)l);
+	}
+
+
+NAME:	binop first element grouped
+INPUT:	foo(1, 2, 3)
+	foo(integer a, integer b, integer c) {
+		list l = [a + b, c];
+		llOwnerSay((string)l);
+	}
+OUTPUT:
+	foo(integer a, integer b, integer c) {
+		list l = (list)(a + b) + c;
+		llOwnerSay((string)l);
+	}
+
+
+NAME:	binop both elements grouped
+INPUT:	foo(1, 2, 3, 4)
+	foo(integer a, integer b, integer c, integer d) {
+		list l = [a + b, c + d];
+		llOwnerSay((string)l);
+	}
+OUTPUT:
+	foo(integer a, integer b, integer c, integer d) {
+		list l = (list)(a + b) + (c + d);
+		llOwnerSay((string)l);
+	}

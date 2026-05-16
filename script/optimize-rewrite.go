@@ -744,6 +744,16 @@ func inConstNode(chain []Node) bool {
 // (list)a + b + c + ..., which the LSL Mono compiler encodes more compactly
 // than the bracket form.  Empty lists, lists inside global variable
 // initializers, and lists inside $const declarations are left unchanged.
+
+// groupIfBinop wraps e in parentheses if it is a *Binop, so that
+// [a, b+c] -> (list)a + (b+c) rather than (list)a + b + c.
+func groupIfBinop(yy yySymType, e Expression) Expression {
+	if _, ok := e.(*Binop); ok {
+		return &CompoundExpression{yy: yy, Expr: e}
+	}
+	return e
+}
+
 func rewriteListLiteral(t *List, chain []Node) bool {
 	if len(t.Exprs) == 0 || inGlobalVarInit(chain) || inConstNode(chain) {
 		return false
@@ -751,14 +761,14 @@ func rewriteListLiteral(t *List, chain []Node) bool {
 	var expr Expression = &Typecast{
 		yy:    t.yy,
 		Type:  LIST,
-		Value: t.Exprs[0],
+		Value: groupIfBinop(t.yy, t.Exprs[0]),
 	}
 	for _, e := range t.Exprs[1:] {
 		expr = &Binop{
 			yy:    t.yy,
 			Op:    '+',
 			Left:  expr,
-			Right: e,
+			Right: groupIfBinop(t.yy, e),
 		}
 	}
 	return Replace(t, expr)
