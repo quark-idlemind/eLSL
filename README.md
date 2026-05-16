@@ -197,8 +197,8 @@ so the `$` prefix is not required, matching the style of other languages.
 **No fall-through:** unlike C, execution does not fall through from one case
 to the next.
 
-**Boolean switch:** omitting the parenthesized expression tests each case
-condition as a full boolean expression:
+**Boolean switch:** omitting the parenthesized expression (or passing `TRUE`)
+tests each case condition as a full boolean expression:
 
 ```
 $switch {
@@ -743,6 +743,8 @@ equivalents:
 | `n != m`          | `n ^ m`   | ~4 bytes     | integer, boolean context, no side effects |
 | `a == a`          | `1`       | --           | same variable both sides     |
 | `a != a`          | `0`       | --           | same variable both sides     |
+| `1 == (a == b)`   | `a == b`  | ~4 bytes     | 1 compared to any comparison/boolean op |
+| `(a == b) == 1`   | `a == b`  | ~4 bytes     | symmetric form               |
 
 The `!` operator applied to non-integer types is rewritten to an explicit
 equality comparison so LSL sees only valid syntax:

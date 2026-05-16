@@ -316,3 +316,26 @@ OUTPUT:
 		}
 	}
 
+NAME:	switch-true
+INPUT:	foo("")
+	$const TRUE = 1;
+	foo(string s) {
+		$switch (TRUE) {
+		$case s == "foo":
+			llOwnerSay("foo");
+		$case s == "bar":
+			llOwnerSay("bar");
+		$default:
+			llOwnerSay("other");
+		}
+	}
+OUTPUT:
+	foo(string s) {
+		if (s == "foo")
+			llOwnerSay("foo");
+		else if (s == "bar")
+			llOwnerSay("bar");
+		else
+			llOwnerSay("other");
+	}
+

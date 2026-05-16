@@ -29,6 +29,8 @@ import "math/bits"
 //	a == a     ->  1              (same lvalue)
 //	a != a     ->  0              (same lvalue)
 //	a = a      ->  a              (no-op self-assignment)
+//	1 == cmp   ->  cmp            (cmp is a comparison/boolean binop)
+//	cmp == 1   ->  cmp            (cmp is a comparison/boolean binop)
 //	n == 0     ->  !n             (integer)
 //	n != 0     ->  n              (integer, boolean context only)
 //	n != m     ->  n ^ m          (integer, boolean context, 8 -> 4 bytes)
@@ -52,6 +54,21 @@ import "math/bits"
 //	llStringLength(s) == 0  ->  s == ""
 //	llStringLength(s) != 0  ->  s != ""
 //	llStringLength(s) > 0   ->  s != ""
+
+// isBoolBinop reports whether e (after stripping any CompoundExpression
+// wrappers) is a Binop whose operator always produces 0 or 1.  Returns the
+// unwrapped Binop so the caller can replace with it directly.
+func isBoolBinop(e Expression) *Binop {
+	b, ok := unwrapExpr(e).(*Binop)
+	if !ok {
+		return nil
+	}
+	switch b.Op {
+	case EQ, NEQ, '<', '>', LEQ, GEQ, BOOLEAN_AND, BOOLEAN_OR:
+		return b
+	}
+	return nil
+}
 // mathStmt applies statement-context strength reductions to the inner
 // expression of an AStatement.  Returns true if a replacement was made.
 // noElide mirrors the no-elide pragma; when set, the Read > 0 guard on
@@ -238,6 +255,20 @@ func mathBinop(t *Binop) bool {
 			// a == a  ->  1
 			Replace(t, &IntConstant{parent: lr.parent, yy: lr.yy, Val: 1})
 			return true
+		}
+		// 1 == cmp  ->  cmp  (and cmp == 1  ->  cmp)
+		// Safe because comparison/boolean ops always return 0 or 1.
+		if ic, ok := t.Left.(*IntConstant); ok && ic.Val == 1 {
+			if inner := isBoolBinop(t.Right); inner != nil {
+				Replace(t, inner)
+				return true
+			}
+		}
+		if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 1 {
+			if inner := isBoolBinop(t.Left); inner != nil {
+				Replace(t, inner)
+				return true
+			}
 		}
 		if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
 			// llStringLength(s) == 0  ->  s == ""
