@@ -176,7 +176,41 @@ integer n = integer(myFloat);
 
 Both forms are accepted; the output always uses LSL's `(type)` form.
 
+### Function Forward Declarations
+
+A function declaration with `;` in place of a body is a forward declaration.
+This allows mutually recursive functions to be written in any order:
+
+```
+integer isEven(integer n);
+
+integer isOdd(integer n) {
+    if (n == 0) return FALSE;
+    return isEven(n - 1);
+}
+
+integer isEven(integer n) {
+    if (n == 0) return TRUE;
+    return isOdd(n - 1);
+}
+```
+
 ## Control Flow
+
+### if Without Parentheses
+
+When the body is a braced block, the parentheses around the condition may be
+omitted (Go style):
+
+```
+if count > 0 {
+    llOwnerSay("positive");
+} else {
+    llOwnerSay("not positive");
+}
+```
+
+The traditional `if (expr) statement` form is still accepted.
 
 ### Switch Statement
 
@@ -340,6 +374,10 @@ When a slice is used in an assignment context with a typed target variable,
 the correct `llList2X` function is chosen automatically based on the variable
 type.
 
+**Note:** eLSL slice ranges are inclusive on both ends.  `str[1:2]` on
+`"abcd"` yields `"bc"`, whereas Go's `s[1:2]` yields `"b"`.  Negative indices
+count from the end: `str[-1:]` is the last character.
+
 ## Formatted and Raw Strings
 
 **Formatted strings** embed expressions directly into a string literal,
@@ -443,7 +481,28 @@ $alias say = llOwnerSay;
 ## Custom Event Declarations
 
 `$event name(params);` declares a custom event type for use with the
-internal event dispatch system.
+internal event dispatch system.  All standard LSL events are declared this
+way internally; if Second Life introduces a new event not yet known to the
+compiler it can be declared with this syntax.
+
+## Elidable Event Handlers
+
+Prefixing an event handler with `%` marks it as elidable: if the body is
+empty after optimization, the handler is omitted from the output entirely.
+Without `%`, an empty handler is always emitted.
+
+```
+%timer() {
+    // omitted when body is empty after optimization
+}
+
+state_entry() {
+    // always emitted, even when empty
+}
+```
+
+This is useful in library files that provide a default handler which may
+reduce to nothing after inlining or constant folding.
 
 ## Preserved Comment Lines
 
