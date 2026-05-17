@@ -308,6 +308,7 @@ after optimization, the handler is removed from the output entirely.
 statement     ::= ';'
                 | expression ';'
                 | declaration ';'
+                | struct_var_decl
                 | infer_decl ';'
                 | block
                 | state_switch
@@ -334,11 +335,10 @@ statement     ::= ';'
 declaration   ::= typename IDENTIFIER
                 | typename IDENTIFIER { ',' IDENTIFIER }
                 | typename IDENTIFIER '=' expression
-                | struct_var_decl
 ```
 
-The `struct_var_decl` form (see section 3.13) is also valid inside a function
-body, providing block-scoped struct variables.
+`struct_var_decl` (see section 3.13) is a direct statement alternative because
+it already includes its own terminating `;`.
 
 ### 5.2 Inferred-Type Declaration
 

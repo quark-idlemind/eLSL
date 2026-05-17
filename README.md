@@ -572,7 +572,7 @@ vector, rotation).  The compiler maps every struct variable to a plain LSL
 `list`; field accesses become `llList2X` and `llListReplaceList` calls.  No
 struct construct survives into the generated output.
 
-### Declaration (global only)
+### Type Declaration (global only)
 
 ```
 $struct Point {
@@ -586,6 +586,8 @@ Field names must be unique within a struct; struct names must be unique across
 all globals.
 
 ### Singleton variable
+
+Struct variables may be declared at global scope or inside any block:
 
 ```
 $struct Point p;                              // list p = [0, 0];
@@ -605,7 +607,7 @@ p.Y = 10;          // p = llListReplaceList(p, [10], 1, 1);
 ### Array variable
 
 An array variable holds a sequence of struct instances packed end-to-end in
-one flat list.
+one flat list.  Array variables may also be declared inside a block.
 
 ```
 $struct Point []points;                       // list points = [];

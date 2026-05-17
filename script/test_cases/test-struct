@@ -197,12 +197,42 @@ OUTPUT:
 	foo(integer n) {
 	    pairs += n;
 	    pairs += n;
-	    llOwnerSay((string)(pairs != []));
+	    llOwnerSay((string)((pairs != []) >> 1));
 	}
 
 	default {
 	    state_entry() {
 	        foo(1);
+	    }
+	}
+
+
+NAME:	struct-array-len-no-init
+INPUT:
+	$struct Pair {
+	    A integer
+	    B integer
+	}
+	$struct Pair []pairs;
+	foo(integer n) {
+	    pairs += $struct Pair{A: n, B: n + 1};
+	}
+	default { state_entry() {
+	    foo(5);
+	    llOwnerSay(string($len(pairs)));
+	} }
+OUTPUT:
+	list pairs = [];
+
+	foo(integer n) {
+	    pairs += n;
+	    pairs += n + 1;
+	}
+
+	default {
+	    state_entry() {
+	        foo(5);
+	        llOwnerSay((string)((pairs != []) >> 1));
 	    }
 	}
 
@@ -256,6 +286,57 @@ OUTPUT:
 	foo(integer n) {
 	    v = llListReplaceList(v, (list)n, 0, 0);
 	    llOwnerSay((string)llList2Integer(v, 1));
+	}
+
+	default {
+	    state_entry() {
+	        foo(1);
+	    }
+	}
+
+NAME:	struct-singleton-local
+INPUT:
+	$struct Vec2 {
+	    X integer
+	    Y integer
+	}
+	foo(integer n) {
+	    $struct Vec2 v;
+	    v.X = n;
+	    llOwnerSay((string)v.X);
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+
+	foo(integer n) {
+	    list v = (list)0 + 0;
+	    v = llListReplaceList(v, (list)n, 0, 0);
+	    llOwnerSay((string)llList2Integer(v, 0));
+	}
+
+	default {
+	    state_entry() {
+	        foo(1);
+	    }
+	}
+
+NAME:	struct-array-local
+INPUT:
+	$struct Item {
+	    ID integer
+	}
+	foo(integer n) {
+	    $struct Item []items;
+	    items += $struct Item{ID: n};
+	    llOwnerSay((string)$len(items));
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+
+	foo(integer n) {
+	    list items = [];
+	    items += n;
+	    llOwnerSay((string)(items != []));
 	}
 
 	default {

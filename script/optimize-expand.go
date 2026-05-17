@@ -162,6 +162,15 @@ func (s *Script) ExpandLen() {
 					})
 				default:
 					t.Name = "llGetListLength"
+					if nFields := s.structArrayFieldCount(p); nFields > 1 {
+						s.changed = true
+						Replace(t, &Binop{
+							yy:    t.yy,
+							Op:    '/',
+							Left:  t,
+							Right: &IntConstant{yy: t.yy, Val: int32(nFields)},
+						})
+					}
 				}
 			default:
 				// If this ever fires with a Binop argument, see git 2be5880
@@ -273,4 +282,26 @@ func (s *Script) ExpandPureAndIf() {
 		return true
 	})
 	s.reparentIfNeeded()
+}
+
+// structArrayFieldCount returns the number of fields in the struct type backing
+// a struct-array LValue, or 0 if p is not a struct array variable.
+func (s *Script) structArrayFieldCount(p Expression) int {
+	lv, ok := p.(*LValue)
+	if !ok || lv.Source == nil {
+		return 0
+	}
+	vd, ok := lv.Source.Node.(*VariableDecl)
+	if !ok || !vd.IsArray || vd.StructName == "" {
+		return 0
+	}
+	if s.Globals == nil {
+		return 0
+	}
+	for _, g := range s.Globals.Globals {
+		if st, ok := g.(*Struct); ok && st.Name == vd.StructName {
+			return len(st.Fields)
+		}
+	}
+	return 0
 }

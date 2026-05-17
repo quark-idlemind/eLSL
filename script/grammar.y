@@ -1167,6 +1167,19 @@ statement
 		}
 		$$ = sl
 	}
+	| struct_var_decl
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		if len($1) == 1 {
+			$$ = &AStatement{yy: yyDollar[1], Node: $1[0]}
+			break
+		}
+		sl := &StatementList{yy: yyDollar[1]}
+		for _, v := range $1 {
+			sl.Statements = append(sl.Statements, &AStatement{yy: yyDollar[1], Node: v})
+		}
+		$$ = sl
+	}
 	| startscope block
 	{
 		setScope(&yyVAL, yylex, yyDollar).popScope()
@@ -1795,11 +1808,6 @@ declaration
 		setScope(&yyVAL,yylex, yyDollar)
 		$<variabledecl>3.Value = $5
 		$$ = append($$, $<variabledecl>3)
-	}
-	| struct_var_decl
-	{
-		setScope(&yyVAL, yylex, yyDollar)
-		$$ = $1
 	}
 	;
 
