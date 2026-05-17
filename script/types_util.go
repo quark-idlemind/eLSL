@@ -103,7 +103,6 @@ func nilCompareNodes(n, o Node) []string {
 	return nil
 }
 
-
 func isConstant(v interface{}) bool {
 	switch t := v.(type) {
 	case *FloatConstant:

@@ -3685,7 +3685,8 @@ func (n *Script) Walk(m int, chain []Node, wf walkFn) {
 				sn.Walk(m, cchain, wf)
 			}
 		}
-	}
+	} //Ignoreing map Structs
+
 	if m == DepthFirst || m == WalkBoth {
 		wf(n, chain, DepthFirst)
 	}
@@ -3766,6 +3767,7 @@ func (n *Script) Clone() Node {
 		Failed:        n.Failed,
 		Elided:        n.Elided,
 		Inits:         n.Inits,
+		Structs:       n.Structs,
 		changed:       n.changed,
 		needsReparent: n.needsReparent,
 		lexer:         n.lexer,
@@ -4354,6 +4356,390 @@ func (n *StringLiteral) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
+func (n *Struct) YY() yySymType       { return n.yy }
+func (n *Struct) YYp() *yySymType     { return &n.yy }
+func (n *Struct) SetYY(yy *yySymType) { n.yy = *yy }
+func (n *Struct) Parent() Node        { return n.parent }
+func (n *Struct) SetParent(p Node)    { n.parent = p }
+func (n *Struct) VariableStatus(uid UniqueID) VStatus {
+	if n == nil {
+		return VIgnored
+	}
+	var node Node
+	node = n
+	if vs, ok := node.(variableStatus); ok {
+		return vs.variableStatus(uid)
+	}
+	return VIgnored
+}
+func (*Struct) Walk(m int, chain []Node, wf walkFn) {}
+func (n *Struct) PrintTree(name string, depth int) {
+	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+	depth++
+	for i, c := range n.Fields {
+		aname := fmt.Sprintf("[%d]Fields", i)
+		c.PrintTree(aname, depth)
+	}
+}
+func (*Struct) Replace(old, new Node) bool { return false }
+func (n *Struct) Clone() Node {
+	var sFields []*StructFieldDecl
+	for _, x := range n.Fields {
+		if x == nil {
+			sFields = append(sFields, nil)
+		} else {
+			sFields = append(sFields, nilClone(x).(*StructFieldDecl))
+		}
+	}
+	return &Struct{
+		yy:     n.yy,
+		Name:   n.Name,
+		Fields: sFields,
+	}
+}
+func (n *Struct) Compare(o *Struct) (diffs []string) {
+	if n.Name != o.Name {
+		diffs = append(diffs, fmt.Sprintf("Name: %v != %v", n.Name, o.Name))
+	}
+	if len(n.Fields) != len(o.Fields) {
+		diffs = append(diffs, fmt.Sprintf("Fields: len %d != %d", len(n.Fields), len(o.Fields)))
+	} else {
+		for i, v := range n.Fields {
+			ov := o.Fields[i]
+			switch {
+			case v == nil && ov == nil:
+			case v == nil || ov == nil:
+				diffs = append(diffs, fmt.Sprintf("Fields[%d]: nil vs non-nil", i))
+			default:
+				for _, d := range v.Compare(ov) {
+					diffs = append(diffs, fmt.Sprintf("Fields[%d].%s", i, d))
+				}
+			}
+		}
+	}
+	if len(diffs) == 0 && n.String() != o.String() {
+		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
+	}
+	return
+}
+func (n *Struct) compareNode(o Node) []string {
+	if o2, ok := o.(*Struct); ok {
+		return n.Compare(o2)
+	}
+	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
+}
+
+func (n *StructFieldDecl) YY() yySymType       { return n.yy }
+func (n *StructFieldDecl) YYp() *yySymType     { return &n.yy }
+func (n *StructFieldDecl) SetYY(yy *yySymType) { n.yy = *yy }
+func (n *StructFieldDecl) Parent() Node        { return n.parent }
+func (n *StructFieldDecl) SetParent(p Node)    { n.parent = p }
+func (n *StructFieldDecl) VariableStatus(uid UniqueID) VStatus {
+	if n == nil {
+		return VIgnored
+	}
+	var node Node
+	node = n
+	if vs, ok := node.(variableStatus); ok {
+		return vs.variableStatus(uid)
+	}
+	return VIgnored
+}
+func (*StructFieldDecl) Walk(m int, chain []Node, wf walkFn) {}
+func (n *StructFieldDecl) PrintTree(name string, depth int) {
+	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+	depth++
+}
+func (*StructFieldDecl) Replace(old, new Node) bool { return false }
+func (n *StructFieldDecl) Clone() Node {
+	return &StructFieldDecl{
+		yy:   n.yy,
+		Name: n.Name,
+		Type: n.Type,
+	}
+}
+func (n *StructFieldDecl) Compare(o *StructFieldDecl) (diffs []string) {
+	if n.Name != o.Name {
+		diffs = append(diffs, fmt.Sprintf("Name: %v != %v", n.Name, o.Name))
+	}
+	if n.Type != o.Type {
+		diffs = append(diffs, fmt.Sprintf("Type: %v != %v", n.Type, o.Type))
+	}
+	if len(diffs) == 0 && n.String() != o.String() {
+		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
+	}
+	return
+}
+func (n *StructFieldDecl) compareNode(o Node) []string {
+	if o2, ok := o.(*StructFieldDecl); ok {
+		return n.Compare(o2)
+	}
+	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
+}
+
+func (n *StructFieldRef) YY() yySymType       { return n.yy }
+func (n *StructFieldRef) YYp() *yySymType     { return &n.yy }
+func (n *StructFieldRef) SetYY(yy *yySymType) { n.yy = *yy }
+func (n *StructFieldRef) Parent() Node        { return n.parent }
+func (n *StructFieldRef) SetParent(p Node)    { n.parent = p }
+func (n *StructFieldRef) VariableStatus(uid UniqueID) VStatus {
+	if n == nil {
+		return VIgnored
+	}
+	var node Node
+	node = n
+	if vs, ok := node.(variableStatus); ok {
+		return vs.variableStatus(uid)
+	}
+	return VIgnored
+}
+func (n *StructFieldRef) Walk(m int, chain []Node, wf walkFn) {
+	if m == SelfFirst || m == WalkBoth {
+		if !wf(n, chain, SelfFirst) {
+			return
+		}
+	}
+	cchain := append(chain, n)
+	if n.Var != nil {
+		n.Var.Walk(m, cchain, wf)
+	}
+	if n.Index != nil {
+		n.Index.Walk(m, cchain, wf)
+	}
+	if m == DepthFirst || m == WalkBoth {
+		wf(n, chain, DepthFirst)
+	}
+}
+func (n *StructFieldRef) PrintTree(name string, depth int) {
+	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+	depth++
+	if n.Var != nil {
+		n.Var.PrintTree("Var", depth)
+	}
+	if n.Index != nil {
+		n.Index.PrintTree("Index", depth)
+	}
+}
+func (n *StructFieldRef) Replace(old, new Node) bool {
+	found := false
+	if n.Var == old {
+		found = true
+		nn, ok := new.(*LValue)
+		if !ok {
+			return false
+		}
+		n.Var = nn
+	}
+	if n.Index == old {
+		found = true
+		nn, ok := new.(Expression)
+		if !ok {
+			return false
+		}
+		n.Index = nn
+	}
+	return found
+}
+func (n *StructFieldRef) Clone() Node {
+	var vVar *LValue
+	if n.Var != nil {
+		vVar = n.Var.Clone().(*LValue)
+	}
+	var vIndex Expression
+	if n.Index != nil {
+		vIndex = n.Index.Clone().(Expression)
+	}
+	return &StructFieldRef{
+		yy:         n.yy,
+		Var:        vVar,
+		Index:      vIndex,
+		Field:      n.Field,
+		StructName: n.StructName,
+	}
+}
+func (n *StructFieldRef) Compare(o *StructFieldRef) (diffs []string) {
+	switch {
+	case n.Var == nil && o.Var == nil:
+	case n.Var == nil || o.Var == nil:
+		diffs = append(diffs, "Var: nil vs non-nil")
+	default:
+		for _, d := range n.Var.Compare(o.Var) {
+			diffs = append(diffs, "Var."+d)
+		}
+	}
+	for _, d := range nilCompareNodes(n.Index, o.Index) {
+		diffs = append(diffs, "Index."+d)
+	}
+	if n.Field != o.Field {
+		diffs = append(diffs, fmt.Sprintf("Field: %v != %v", n.Field, o.Field))
+	}
+	if n.StructName != o.StructName {
+		diffs = append(diffs, fmt.Sprintf("StructName: %v != %v", n.StructName, o.StructName))
+	}
+	if len(diffs) == 0 && n.String() != o.String() {
+		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
+	}
+	return
+}
+func (n *StructFieldRef) compareNode(o Node) []string {
+	if o2, ok := o.(*StructFieldRef); ok {
+		return n.Compare(o2)
+	}
+	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
+}
+
+func (n *StructLiteral) YY() yySymType       { return n.yy }
+func (n *StructLiteral) YYp() *yySymType     { return &n.yy }
+func (n *StructLiteral) SetYY(yy *yySymType) { n.yy = *yy }
+func (n *StructLiteral) Parent() Node        { return n.parent }
+func (n *StructLiteral) SetParent(p Node)    { n.parent = p }
+func (n *StructLiteral) VariableStatus(uid UniqueID) VStatus {
+	if n == nil {
+		return VIgnored
+	}
+	var node Node
+	node = n
+	if vs, ok := node.(variableStatus); ok {
+		return vs.variableStatus(uid)
+	}
+	return VIgnored
+}
+func (n *StructLiteral) Walk(m int, chain []Node, wf walkFn) {
+	if m == SelfFirst || m == WalkBoth {
+		if !wf(n, chain, SelfFirst) {
+			return
+		}
+	}
+	cchain := append(chain, n)
+	for _, sn := range n.Names {
+		if sn != nil {
+			sn.Walk(m, cchain, wf)
+		}
+	}
+	for _, sn := range n.Values {
+		if sn != nil {
+			sn.Walk(m, cchain, wf)
+		}
+	}
+	if m == DepthFirst || m == WalkBoth {
+		wf(n, chain, DepthFirst)
+	}
+}
+func (n *StructLiteral) PrintTree(name string, depth int) {
+	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+	depth++
+	for i, c := range n.Names {
+		aname := fmt.Sprintf("[%d]Names", i)
+		c.PrintTree(aname, depth)
+	}
+	for i, c := range n.Values {
+		aname := fmt.Sprintf("[%d]Values", i)
+		c.PrintTree(aname, depth)
+	}
+}
+func (n *StructLiteral) Replace(old, new Node) bool {
+	found := false
+	{
+		ln := len(n.Names)
+		for i := 0; i < ln; i++ {
+			if n.Names[i] == old {
+				found = true
+				if new == nil {
+					n.Names = append(n.Names[:i], n.Names[i+1:]...)
+					continue
+				}
+				nn, ok := new.(*StringConstant)
+				if !ok {
+					return false
+				}
+				n.Names[i] = nn
+			}
+		}
+	}
+	{
+		ln := len(n.Values)
+		for i := 0; i < ln; i++ {
+			if n.Values[i] == old {
+				found = true
+				if new == nil {
+					n.Values = append(n.Values[:i], n.Values[i+1:]...)
+					continue
+				}
+				nn, ok := new.(Expression)
+				if !ok {
+					return false
+				}
+				n.Values[i] = nn
+			}
+		}
+	}
+	return found
+}
+func (n *StructLiteral) Clone() Node {
+	var sNames []*StringConstant
+	for _, x := range n.Names {
+		if x == nil {
+			sNames = append(sNames, nil)
+		} else {
+			sNames = append(sNames, nilClone(x).(*StringConstant))
+		}
+	}
+	var sValues []Expression
+	for _, x := range n.Values {
+		if x == nil {
+			sValues = append(sValues, nil)
+		} else {
+			sValues = append(sValues, nilClone(x).(Expression))
+		}
+	}
+	return &StructLiteral{
+		yy:         n.yy,
+		StructName: n.StructName,
+		Names:      sNames,
+		Values:     sValues,
+	}
+}
+func (n *StructLiteral) Compare(o *StructLiteral) (diffs []string) {
+	if n.StructName != o.StructName {
+		diffs = append(diffs, fmt.Sprintf("StructName: %v != %v", n.StructName, o.StructName))
+	}
+	if len(n.Names) != len(o.Names) {
+		diffs = append(diffs, fmt.Sprintf("Names: len %d != %d", len(n.Names), len(o.Names)))
+	} else {
+		for i, v := range n.Names {
+			ov := o.Names[i]
+			switch {
+			case v == nil && ov == nil:
+			case v == nil || ov == nil:
+				diffs = append(diffs, fmt.Sprintf("Names[%d]: nil vs non-nil", i))
+			default:
+				for _, d := range v.Compare(ov) {
+					diffs = append(diffs, fmt.Sprintf("Names[%d].%s", i, d))
+				}
+			}
+		}
+	}
+	if len(n.Values) != len(o.Values) {
+		diffs = append(diffs, fmt.Sprintf("Values: len %d != %d", len(n.Values), len(o.Values)))
+	} else {
+		for i, v := range n.Values {
+			for _, d := range nilCompareNodes(v, o.Values[i]) {
+				diffs = append(diffs, fmt.Sprintf("Values[%d].%s", i, d))
+			}
+		}
+	}
+	if len(diffs) == 0 && n.String() != o.String() {
+		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
+	}
+	return
+}
+func (n *StructLiteral) compareNode(o Node) []string {
+	if o2, ok := o.(*StructLiteral); ok {
+		return n.Compare(o2)
+	}
+	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
+}
+
 func (n *Switch) YY() yySymType       { return n.yy }
 func (n *Switch) YYp() *yySymType     { return &n.yy }
 func (n *Switch) SetYY(yy *yySymType) { n.yy = *yy }
@@ -4768,12 +5154,14 @@ func (n *VariableDecl) Clone() Node {
 		vValue = n.Value.Clone().(Expression)
 	}
 	return &VariableDecl{
-		yy:     n.yy,
-		Type:   n.Type,
-		Name:   n.Name,
-		Source: n.Source,
-		Value:  vValue,
-		Elided: n.Elided,
+		yy:         n.yy,
+		Type:       n.Type,
+		Name:       n.Name,
+		Source:     n.Source,
+		Value:      vValue,
+		Elided:     n.Elided,
+		StructName: n.StructName,
+		IsArray:    n.IsArray,
 	}
 }
 func (n *VariableDecl) Compare(o *VariableDecl) (diffs []string) {
@@ -4785,6 +5173,12 @@ func (n *VariableDecl) Compare(o *VariableDecl) (diffs []string) {
 	}
 	for _, d := range nilCompareNodes(n.Value, o.Value) {
 		diffs = append(diffs, "Value."+d)
+	}
+	if n.StructName != o.StructName {
+		diffs = append(diffs, fmt.Sprintf("StructName: %v != %v", n.StructName, o.StructName))
+	}
+	if n.IsArray != o.IsArray {
+		diffs = append(diffs, fmt.Sprintf("IsArray: %v != %v", n.IsArray, o.IsArray))
 	}
 	if len(diffs) == 0 && n.String() != o.String() {
 		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))

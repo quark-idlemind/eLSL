@@ -38,6 +38,7 @@ var enhancedIdentifiers = []string{
 	"$hasSideEffect",
 	"$noSideEffect",
 	"$reference",
+	"$struct",
 	"$switch",
 }
 
@@ -70,6 +71,7 @@ var identifiers = map[string]int{
 	"$len":           LEN,
 	"$return":        IRETURN,
 	"$returnSwitch":  RSWITCH,
+	"$struct":        STRUCT,
 	"$switch":        SWITCH,
 	"$void":          VOID,
 

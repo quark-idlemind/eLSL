@@ -304,7 +304,7 @@ func (s *Scope) add(yy *yySymType, kind KeyWord, name string, node Expression, i
 		t.Source = src
 	case *Label:
 		t.Source = src
-	case *Const, *State:
+	case *Const, *State, *Struct:
 	default:
 		fmt.Printf("// ignore %s %T %v\n", name, node, node)
 	}

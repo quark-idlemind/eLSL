@@ -51,6 +51,7 @@ func (s *Script) Translate() (okay bool) {
 	s.ExpandConst() // Expand all constants
 	s.ExpandRange() // Expand all range statements
 	s.ExpandLen()
+	s.ExpandStructs() // Lower all $struct declarations and usages
 
 	// CollectInits rebuilds Globals.Globals; the new globals slice has
 	// fewer entries but the surviving children's parents are still valid.

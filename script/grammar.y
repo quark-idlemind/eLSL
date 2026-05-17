@@ -216,6 +216,7 @@ func (p *primNames) emit(w io.Writer) {
 %token                  BREAK
 %token                  CONTINUE
 %token                  ENUM
+%token                  STRUCT
 %token                  VOID
 %token                  EVENT_DECL
 
@@ -290,6 +291,14 @@ func (p *primNames) emit(w io.Writer) {
 %type <vector>        vector_initializer
 %type <slice>         slice
 %type <rrange>        range
+%type <node>          struct_decl
+%type <expression>    struct_literal
+%type <expression>    struct_named_literal
+%type <expression>    field_inits
+%type <anything>      struct_fields
+%type <variabledecls> struct_var_decl
+%type <list>          struct_array_init
+%type <list>          struct_literal_list
 
 %right '=' MUL_ASSIGN DIV_ASSIGN MOD_ASSIGN ADD_ASSIGN SUB_ASSIGN OR_ASSIGN XOR_ASSIGN AND_ASSIGN VAR_ASSIGN LSHIFT_ASSIGN RSHIFT_ASSIGN
 %left 	BOOLEAN_AND BOOLEAN_OR
@@ -450,6 +459,11 @@ global
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &AStatement{yy: yyDollar[1], Node: $1}
 	}
+	| struct_decl
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = $1
+	}
 	| NOSIDEEFFECT '(' identifier ')' ';'
 	{
 		setScope(&yyVAL, yylex, yyDollar)
@@ -547,6 +561,16 @@ global_variables
 		$$ = &GlobalList{
 			yy:      yyDollar[1],
 			Globals: []Node{$<variabledecl>2},
+		}
+	}
+	| struct_var_decl
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &GlobalList{
+			yy: yyDollar[1],
+		}
+		for _, v := range $1 {
+			$$.Globals = append($$.Globals, v)
 		}
 	}
 	;
@@ -1499,6 +1523,183 @@ enum
 	}
 	;
 
+struct_decl
+	: STRUCT identifier '{' send_newlines maybenl struct_fields maybenl '}'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		yylex.(*yyLex).newlines = false
+		fields := $6.([]*StructFieldDecl)
+		s := &Struct{
+			yy:     yyDollar[1],
+			Name:   $2,
+			Fields: fields,
+		}
+		yyDollar[2].addIdentifier(STRUCT, $2, s)
+		$$ = s
+	}
+	;
+
+struct_fields
+	: identifier typename
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		if $2 == LIST {
+			yyDollar[2].Errorf("struct fields cannot be of type list")
+		}
+		$$ = []*StructFieldDecl{{yy: yyDollar[1], Name: $1, Type: $2}}
+	}
+	| struct_fields '\n' identifier typename
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		if $4 == LIST {
+			yyDollar[4].Errorf("struct fields cannot be of type list")
+		}
+		fields := $1.([]*StructFieldDecl)
+		for _, f := range fields {
+			if f.Name == $3 {
+				yyDollar[3].Errorf("duplicate field name %s in struct", $3)
+				break
+			}
+		}
+		$$ = append(fields, &StructFieldDecl{yy: yyDollar[3], Name: $3, Type: $4})
+	}
+	;
+
+struct_var_decl
+	: STRUCT identifier identifier ';'
+	{
+		// struct NAME var; -> singleton, no init
+		setScope(&yyVAL, yylex, yyDollar)
+		v := &VariableDecl{
+			yy:         yyDollar[1],
+			Type:       LIST,
+			Name:       $3,
+			StructName: $2,
+			IsArray:    false,
+		}
+		yyDollar[1].addIdentifier(LIST, $3, v)
+		$$ = []*VariableDecl{v}
+	}
+	| STRUCT identifier '[' ']' identifier ';'
+	{
+		// struct NAME []var; -> array, no init
+		setScope(&yyVAL, yylex, yyDollar)
+		v := &VariableDecl{
+			yy:         yyDollar[1],
+			Type:       LIST,
+			Name:       $5,
+			StructName: $2,
+			IsArray:    true,
+		}
+		yyDollar[1].addIdentifier(LIST, $5, v)
+		$$ = []*VariableDecl{v}
+	}
+	| STRUCT identifier identifier '=' struct_literal ';'
+	{
+		// struct NAME var = $struct NAME{...};
+		setScope(&yyVAL, yylex, yyDollar)
+		v := &VariableDecl{
+			yy:         yyDollar[1],
+			Type:       LIST,
+			Name:       $3,
+			Value:      $5,
+			StructName: $2,
+			IsArray:    false,
+		}
+		yyDollar[1].addIdentifier(LIST, $3, v)
+		$$ = []*VariableDecl{v}
+	}
+	| STRUCT identifier '[' ']' identifier '=' struct_array_init ';'
+	{
+		// struct NAME []var = { {F:V,...}, ... };
+		setScope(&yyVAL, yylex, yyDollar)
+		v := &VariableDecl{
+			yy:         yyDollar[1],
+			Type:       LIST,
+			Name:       $5,
+			Value:      $7,
+			StructName: $2,
+			IsArray:    true,
+		}
+		yyDollar[1].addIdentifier(LIST, $5, v)
+		$$ = []*VariableDecl{v}
+	}
+	;
+
+// struct_named_literal is used in expression context (e.g., list += $struct N{...}).
+struct_named_literal
+	: STRUCT identifier '{' field_inits '}'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		sl := $4.(*StructLiteral)
+		sl.StructName = $2
+		$$ = sl
+	}
+	;
+
+// struct_literal includes the short form {field_inits} for use in var-decl context.
+struct_literal
+	: struct_named_literal
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = $1
+	}
+	| '{' field_inits '}'
+	{
+		// Short form: struct type is known from the enclosing var decl.
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = $2
+	}
+	;
+
+field_inits
+	: /* empty */
+	{
+		yyVAL.lex = setScope(&yyVAL, yylex, yyDollar)
+		yyVAL.scope = yyVAL.lex.scope
+		$$ = &StructLiteral{yy: yyVAL}
+	}
+	| identifier ':' expression
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &StructLiteral{
+			yy:     yyDollar[1],
+			Names:  []*StringConstant{{yy: yyDollar[1], Val: $1}},
+			Values: []Expression{$3},
+		}
+	}
+	| identifier ':' expression ',' field_inits
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		sl := $5.(*StructLiteral)
+		sl.Names = append([]*StringConstant{{yy: yyDollar[1], Val: $1}}, sl.Names...)
+		sl.Values = append([]Expression{$3}, sl.Values...)
+		$$ = sl
+	}
+	;
+
+struct_array_init
+	: '{' struct_literal_list '}'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = $2
+	}
+	;
+
+struct_literal_list
+	: struct_literal
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &List{yy: yyDollar[1], Exprs: []Expression{$1}}
+	}
+	| struct_literal ',' struct_literal_list
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = $3
+		$3.Exprs = append([]Expression{$1}, $3.Exprs...)
+	}
+	;
+
 maybenl
 	: /*empty*/
 	{
@@ -1594,6 +1795,11 @@ declaration
 		setScope(&yyVAL,yylex, yyDollar)
 		$<variabledecl>3.Value = $5
 		$$ = append($$, $<variabledecl>3)
+	}
+	| struct_var_decl
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = $1
 	}
 	;
 
@@ -1801,6 +2007,7 @@ linkset_data
 
 expression
 	: unaryexpression
+	| struct_named_literal
 	| linkset_data
 	| identifier slice '=' expression
 	{
@@ -2331,11 +2538,36 @@ lvalue
 		lval := yyDollar[1].newLValue($1)
 		debugf("Get LValue: %s %v\n", $1, lval.Type)
 		switch lval.Type {
+		case LIST:
+			// Could be a struct-backed list variable.
+			src := yyDollar[1].Lookup($1)
+			if src != nil {
+				if vd, ok := src.Node.(*VariableDecl); ok && vd.StructName != "" && !vd.IsArray {
+					$$ = &StructFieldRef{
+						yy:         yyDollar[2],
+						Var:        lval,
+						Field:      $3,
+						StructName: vd.StructName,
+					}
+					break
+				}
+			}
+			yyDollar[1].Errorf("invalid type %v in %s.%s\n", lval.Type, $1, $3)
 		case VECTOR:
 			switch $3 {
 			case "x", "y", "z":
 			default:
 				yyDollar[3].Errorf("vector element must be x, y, or z, not %s", $3)
+			}
+			$$ = &Binop{
+				yy:   yyDollar[2],
+				Op:   '.',
+				Left: lval,
+				Right: &LValue{
+					yy:   yyDollar[1],
+					Type: FLOAT,
+					Name: $3,
+				},
 			}
 		case QUATERNION:
 			switch $3 {
@@ -2343,19 +2575,43 @@ lvalue
 			default:
 				yyDollar[3].Errorf("rotation element must be x, y, z, or s, not %s", $3)
 			}
-
+			$$ = &Binop{
+				yy:   yyDollar[2],
+				Op:   '.',
+				Left: lval,
+				Right: &LValue{
+					yy:   yyDollar[1],
+					Type: FLOAT,
+					Name: $3,
+				},
+			}
 		default:
 			yyDollar[1].Errorf("invalid type %v in %s.%s\n", lval.Type, $1, $3)
+			$$ = lval
 		}
-		$$ = &Binop{
-			yy:   yyDollar[2],
-			Op:   '.',
-			Left: lval,
-			Right: &LValue{
-				yy:   yyDollar[1],
-				Type: FLOAT,
-				Name: $3,
-			},
+	}
+	| identifier '[' expression ']' PERIOD identifier
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		lval := yyDollar[1].newLValue($1)
+		src := yyDollar[1].Lookup($1)
+		if src == nil {
+			yyDollar[1].Errorf("%s: undefined", $1)
+			$$ = lval
+			break
+		}
+		vd, ok := src.Node.(*VariableDecl)
+		if !ok || vd.StructName == "" || !vd.IsArray {
+			yyDollar[1].Errorf("%s: not a struct array variable", $1)
+			$$ = lval
+			break
+		}
+		$$ = &StructFieldRef{
+			yy:         yyDollar[5],
+			Var:        lval,
+			Index:      $3,
+			Field:      $6,
+			StructName: vd.StructName,
 		}
 	}
 	;

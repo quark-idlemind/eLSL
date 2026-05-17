@@ -1890,6 +1890,7 @@ type Script struct {
 	Failed        bool
 	Elided        []ElidedNode
 	Inits         map[string][]*Init
+	Structs       map[string]*Struct // struct type table, populated by ExpandStructs
 	changed       bool
 	needsReparent bool
 	lexer         *yyLex
@@ -2552,13 +2553,15 @@ func (v *Variable) String() string {
 }
 
 type VariableDecl struct {
-	parent Node
-	yy     yySymType
-	Type   KeyWord
-	Name   string
-	Source *Source
-	Value  Expression
-	Elided bool
+	parent     Node
+	yy         yySymType
+	Type       KeyWord
+	Name       string
+	Source     *Source
+	Value      Expression
+	Elided     bool
+	StructName string // non-empty when this var is a struct-backed list
+	IsArray    bool   // true when declared as struct N []v
 }
 
 func (v *VariableDecl) Elide(e bool)     { v.Elided = e }
@@ -2663,6 +2666,80 @@ func (v *Vector) variableStatus(uid UniqueID) VStatus {
 		return s
 	}
 	return v.Z.VariableStatus(uid)
+}
+
+// StructFieldDecl is one field in a $struct declaration.
+// Using a proper Node type (with parent/yy) so the generator handles it correctly.
+type StructFieldDecl struct {
+	parent Node
+	yy     yySymType
+	Name   string
+	Type   KeyWord
+}
+
+func (*StructFieldDecl) EmptyWalk()         {}
+func (*StructFieldDecl) GetType() KeyWord   { return 0 }
+func (f *StructFieldDecl) String() string   { return fmt.Sprintf("%v %s", f.Type, f.Name) }
+func (f *StructFieldDecl) TreeData() string { return fmt.Sprintf(" (%s %v)", f.Name, f.Type) }
+
+// Struct is a compile-time struct declaration.
+// It appears in Script.Globals but emits nothing to generated LSL.
+type Struct struct {
+	parent Node
+	yy     yySymType
+	Name   string
+	Fields []*StructFieldDecl
+}
+
+func (*Struct) EmptyWalk()         {}
+func (*Struct) Skip() bool         { return false }
+func (s *Struct) GetName() string  { return s.Name }
+func (*Struct) GetType() KeyWord   { return 0 }
+func (*Struct) String() string     { return "" }
+func (s *Struct) TreeData() string { return fmt.Sprintf(" (%s)", s.Name) }
+
+// StructLiteral is a "$struct NAME { Field: Value, ... }" expression.
+// It is lowered into a concatenated list before code generation.
+// Names uses *StringConstant so the generator can walk/clone them correctly.
+type StructLiteral struct {
+	parent     Node
+	yy         yySymType
+	StructName string             // struct type name
+	Names      []*StringConstant  // field names in user source order
+	Values     []Expression       // corresponding initializer values
+}
+
+func (*StructLiteral) GetType() KeyWord { return 0 }
+func (s *StructLiteral) String() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "$struct %s{", s.StructName)
+	for i, name := range s.Names {
+		if i != 0 {
+			fmt.Fprint(&b, ", ")
+		}
+		fmt.Fprintf(&b, "%s: %v", name.Val, s.Values[i])
+	}
+	fmt.Fprint(&b, "}")
+	return b.String()
+}
+
+// StructFieldRef represents var.Field (singleton) or var[i].Field (array).
+// It is lowered into an llList2X call (read) or llListReplaceList (write).
+type StructFieldRef struct {
+	parent     Node
+	yy         yySymType
+	Var        *LValue    // backing list variable
+	Index      Expression // nil for singleton; integer expression for array
+	Field      string
+	StructName string // struct type name; resolved during ExpandStructs
+}
+
+func (s *StructFieldRef) GetType() KeyWord { return 0 } // resolved during ExpandStructs
+func (s *StructFieldRef) String() string {
+	if s.Index == nil {
+		return fmt.Sprintf("%s.%s", s.Var, s.Field)
+	}
+	return fmt.Sprintf("%s[%v].%s", s.Var, s.Index, s.Field)
 }
 
 type While struct {

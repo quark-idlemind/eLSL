@@ -51,6 +51,10 @@ type AllTypes struct {
 	States             *States
 	StringConstant     *StringConstant
 	StringLiteral      *StringLiteral
+	Struct             *Struct
+	StructFieldDecl    *StructFieldDecl
+	StructFieldRef     *StructFieldRef
+	StructLiteral      *StructLiteral
 	Switch             *Switch
 	SwitchState        *SwitchState
 	Typecast           *Typecast

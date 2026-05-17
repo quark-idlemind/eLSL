@@ -1,0 +1,265 @@
+NAME:	err-struct-list-field
+INPUT:
+	$struct Bad {
+	    Nums list
+	}
+ERROR:
+	struct fields cannot be of type list
+
+
+NAME:	err-struct-dup-field
+INPUT:
+	$struct Bad {
+	    X integer
+	    X float
+	}
+ERROR:
+	duplicate field name X in struct
+
+
+NAME:	err-struct-unknown-var
+INPUT:
+	$struct Good {
+	    X integer
+	}
+	$struct Unknown v;
+ERROR:
+	unknown struct type "Unknown"
+
+
+NAME:	err-struct-bad-field
+INPUT:
+	$struct Good {
+	    X integer
+	}
+	$struct Good v;
+	default { state_entry() {
+	    integer n = v.Z;
+	}}
+ERROR:
+	struct Good has no field "Z"
+
+
+NAME:	struct-singleton-no-init
+INPUT:
+	$struct Vec2 {
+	    X integer
+	    Y integer
+	}
+	$struct Vec2 v;
+	foo(integer n) {
+	    v.X = n;
+	    llOwnerSay((string)v.X);
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+	list v = [0, 0];
+
+	foo(integer n) {
+	    v = llListReplaceList(v, (list)n, 0, 0);
+	    llOwnerSay((string)llList2Integer(v, 0));
+	}
+
+	default {
+	    state_entry() {
+	        foo(1);
+	    }
+	}
+
+
+NAME:	struct-singleton-full-init
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	$struct Point p = $struct Point{X: 10, Y: 20};
+	foo(integer n) {
+	    p.X = n;
+	    llOwnerSay((string)p.Y);
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+	list p = [10, 20];
+
+	foo(integer n) {
+	    p = llListReplaceList(p, (list)n, 0, 0);
+	    llOwnerSay((string)llList2Integer(p, 1));
+	}
+
+	default {
+	    state_entry() {
+	        foo(1);
+	    }
+	}
+
+
+NAME:	struct-singleton-partial-init
+INPUT:
+	$struct Data {
+	    Name string
+	    Value integer
+	}
+	$struct Data d = $struct Data{Value: 42};
+	foo(string s) {
+	    d.Name = s;
+	    llOwnerSay(d.Name);
+	}
+	default { state_entry() { foo("hello"); } }
+OUTPUT:
+	list d = ["", 42];
+
+	foo(string s) {
+	    d = llListReplaceList(d, (list)s, 0, 0);
+	    llOwnerSay(llList2String(d, 0));
+	}
+
+	default {
+	    state_entry() {
+	        foo("hello");
+	    }
+	}
+
+
+NAME:	struct-singleton-write
+INPUT:
+	$struct Box {
+	    W integer
+	    H integer
+	}
+	$struct Box b;
+	foo(integer w, integer h) {
+	    b.W = w;
+	    b.H = h;
+	    llOwnerSay((string)b.W);
+	}
+	default { state_entry() { foo(1, 2); } }
+OUTPUT:
+	list b = [0, 0];
+
+	foo(integer w, integer h) {
+	    b = llListReplaceList(b, (list)w, 0, 0);
+	    b = llListReplaceList(b, (list)h, 1, 1);
+	    llOwnerSay((string)llList2Integer(b, 0));
+	}
+
+	default {
+	    state_entry() {
+	        foo(1, 2);
+	    }
+	}
+
+
+NAME:	struct-array-no-init
+INPUT:
+	$struct Item {
+	    ID integer
+	}
+	$struct Item []items;
+	foo(integer n) {
+	    items += $struct Item{ID: n};
+	    llOwnerSay((string)$len(items));
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+	list items = [];
+
+	foo(integer n) {
+	    items += n;
+	    llOwnerSay((string)(items != []));
+	}
+
+	default {
+	    state_entry() {
+	        foo(1);
+	    }
+	}
+
+
+NAME:	struct-array-init
+INPUT:
+	$struct Pair {
+	    A integer
+	    B integer
+	}
+	$struct Pair []pairs = {
+	    $struct Pair{A: 1, B: 2},
+	    $struct Pair{A: 3, B: 4}
+	};
+	foo(integer n) {
+	    pairs += $struct Pair{A: n, B: n};
+	    llOwnerSay((string)$len(pairs));
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+	list pairs = [1, 2, 3, 4];
+
+	foo(integer n) {
+	    pairs += n;
+	    pairs += n;
+	    llOwnerSay((string)(pairs != []));
+	}
+
+	default {
+	    state_entry() {
+	        foo(1);
+	    }
+	}
+
+
+NAME:	struct-array-read-const-index
+INPUT:
+	$struct Pair {
+	    A integer
+	    B integer
+	}
+	$struct Pair []pairs;
+	foo(integer n) {
+	    pairs += $struct Pair{A: n, B: n + 1};
+	    llOwnerSay((string)pairs[0].A);
+	    llOwnerSay((string)pairs[0].B);
+	}
+	default { state_entry() { foo(5); } }
+OUTPUT:
+	list pairs = [];
+
+	foo(integer n) {
+	    pairs += n;
+	    pairs += n + 1;
+	    llOwnerSay((string)llList2Integer(pairs, 0));
+	    llOwnerSay((string)llList2Integer(pairs, 1));
+	}
+
+	default {
+	    state_entry() {
+	        foo(5);
+	    }
+	}
+
+
+NAME:	struct-pragma-spelling
+INPUT:
+	#pragma $struct
+	struct TwoField {
+	    X integer
+	    Y integer
+	}
+	struct TwoField v = struct TwoField{X: 5, Y: 6};
+	foo(integer n) {
+	    v.X = n;
+	    llOwnerSay((string)v.Y);
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+	list v = [5, 6];
+
+	foo(integer n) {
+	    v = llListReplaceList(v, (list)n, 0, 0);
+	    llOwnerSay((string)llList2Integer(v, 1));
+	}
+
+	default {
+	    state_entry() {
+	        foo(1);
+	    }
+	}
