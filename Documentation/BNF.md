@@ -56,6 +56,8 @@ for `integer`.
 
 ```
 global        ::= global_variables
+                | struct_decl
+                | struct_var_decl
                 | global_function
                 | '$inline' global_function
                 | init_block
@@ -215,6 +217,69 @@ discarded.
 magic_comment ::= "//@" REST_OF_LINE
 ```
 
+### 3.12 Struct Declarations
+
+`$struct` declares a compile-time record type.  It is a global-only construct
+that emits nothing to the generated LSL; the backing storage is a plain `list`.
+
+```
+struct_decl   ::= '$struct' IDENTIFIER '{' struct_fields '}'
+
+struct_fields ::= field_entry { NEWLINE field_entry }
+
+field_entry   ::= IDENTIFIER typename_no_list
+
+typename_no_list
+              ::= 'integer' | 'float' | 'string' | 'key'
+                | 'vector' | 'quaternion' | 'rotation'
+```
+
+Field names must be unique within a struct. `list` is not allowed as a field
+type (no nested structs either). The body uses significant newlines, like
+`$enum` and `$const(...)` blocks.
+
+### 3.13 Struct Variable Declarations
+
+Struct variables are declared at global scope (via `global_variables`) or
+local scope (via `declaration`).  Both singleton and array forms are supported.
+
+```
+struct_var_decl
+              ::= '$struct' IDENTIFIER IDENTIFIER ';'
+                | '$struct' IDENTIFIER '[' ']' IDENTIFIER ';'
+                | '$struct' IDENTIFIER IDENTIFIER '=' struct_literal ';'
+                | '$struct' IDENTIFIER '[' ']' IDENTIFIER '='
+                      struct_array_init ';'
+```
+
+The first `IDENTIFIER` is the struct type name; the second is the variable
+name.  `[]` before the variable name declares an array (zero or more elements).
+
+```
+struct_literal
+              ::= '$struct' IDENTIFIER '{' field_inits '}'
+                | '{' field_inits '}'           (* short form: type from context *)
+
+struct_named_literal
+              ::= '$struct' IDENTIFIER '{' field_inits '}'
+
+field_inits   ::= (* empty *)
+                | field_init { ',' field_init }
+
+field_init    ::= IDENTIFIER ':' expression
+
+struct_array_init
+              ::= '{' struct_literal { ',' struct_literal } '}'
+```
+
+Field initialisers may appear in any order. Omitted fields receive the zero
+value for their type (`""`, `0`, `0.0`, `(key)""`, `ZERO_VECTOR`,
+`ZERO_ROTATION`).
+
+The short form `{ field_inits }` (no `$struct NAME` prefix) is valid only on
+the right-hand side of a typed struct variable declaration. Use the named form
+`$struct NAME{ ... }` in expression context (e.g., with `+=`).
+
 ---
 
 ## 4. State Declarations
@@ -269,7 +334,11 @@ statement     ::= ';'
 declaration   ::= typename IDENTIFIER
                 | typename IDENTIFIER { ',' IDENTIFIER }
                 | typename IDENTIFIER '=' expression
+                | struct_var_decl
 ```
+
+The `struct_var_decl` form (see section 3.13) is also valid inside a function
+body, providing block-scoped struct variables.
 
 ### 5.2 Inferred-Type Declaration
 
@@ -406,11 +475,16 @@ three-argument form.
 
 ```
 expression    ::= unary_expr
+                | struct_named_literal
                 | linkset_data_expr
                 | IDENTIFIER slice '=' expression
                 | lvalue assign_op expression
                 | expression binary_op expression
 ```
+
+`struct_named_literal` (the `$struct NAME{...}` form, see section 3.13) is
+valid wherever an expression is expected. It is commonly used on the right-hand
+side of a list `+=` to append a struct to an array variable.
 
 ### 6.1 Assignment Operators (right-associative)
 
@@ -490,12 +564,19 @@ postfix_expr  ::= vector_lit
 ```
 lvalue        ::= IDENTIFIER
                 | IDENTIFIER '.' component
+                | IDENTIFIER '.' IDENTIFIER           (* struct singleton field *)
+                | IDENTIFIER '[' expression ']' '.' IDENTIFIER  (* struct array field *)
 
 component     ::= 'x' | 'y' | 'z' | 's'
 ```
 
 `.x`, `.y`, `.z` are valid for vector and quaternion values. `.s` is valid for
 quaternion only.
+
+`IDENTIFIER '.' IDENTIFIER` is a struct field access when the left-hand
+identifier resolves to a singleton struct variable. `IDENTIFIER '[' expr ']' '.'
+IDENTIFIER` accesses field `IDENTIFIER` of element `expr` in a struct array
+variable. Both forms may appear as lvalues (read or write).
 
 ### 6.7 Expression List
 
@@ -715,7 +796,7 @@ requires `#pragma enhanced` or a specific `#pragma $keyword`):
     $enum      $error     $event     $find      $getPrimNames
     $hasSideEffect   $ifSwitch   $init    $inline    $int
     $keys      $len       $noSideEffect   $range   $reference
-    $return    $returnSwitch   $switch   $void
+    $return    $returnSwitch   $struct   $switch   $void
 
 Compile-time expansion identifiers:
 
