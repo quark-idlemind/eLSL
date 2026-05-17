@@ -505,6 +505,18 @@ func (yy *yySymType) newParam(kind KeyWord, name string) *Variable {
 	return v
 }
 
+func (yy *yySymType) newStructParam(structName string, isArray bool, name string) *Variable {
+	v := &Variable{
+		yy:         *yy,
+		Type:       LIST,
+		Name:       name,
+		StructName: structName,
+		IsArray:    isArray,
+	}
+	yy._addIdentifier(LIST, name, v, true)
+	return v
+}
+
 func (yy *yySymType) newString(name string) *Variable { return yy.newVar(KeyWord(STRING), name) }
 
 func (yy *yySymType) newBlock(s []Statement) *Block {

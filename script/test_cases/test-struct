@@ -467,6 +467,82 @@ OUTPUT:
 	    }
 	}
 
+NAME:	struct-param-singleton
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	show($struct Point p) {
+	    llOwnerSay(string(p.X) + " " + string(p.Y));
+	}
+	$struct Point []arr;
+	foo(integer n) {
+	    arr += $struct Point{X: n, Y: n + 1};
+	}
+	default { state_entry() {
+	    foo(3);
+	    show(arr[0]);
+	} }
+OUTPUT:
+	show(list p) {
+	    llOwnerSay((string)llList2Integer(p, 0) + " " + (string)llList2Integer(p, 1));
+	}
+
+	list arr = [];
+
+	foo(integer n) {
+	    arr += n;
+	    arr += n + 1;
+	}
+
+	default {
+	    state_entry() {
+	        foo(3);
+	        show(llList2List(arr, 0, 1));
+	    }
+	}
+
+NAME:	struct-param-array
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	$struct Point []arr;
+	showFirst($struct Point []pts) {
+	    llOwnerSay(string(pts[0].X));
+	    llOwnerSay(string($len(pts)));
+	}
+	foo(integer n) {
+	    arr += $struct Point{X: n, Y: n + 1};
+	}
+	default { state_entry() {
+	    foo(3);
+	    foo(5);
+	    showFirst(arr);
+	} }
+OUTPUT:
+	list arr = [];
+
+	showFirst(list pts) {
+	    llOwnerSay((string)llList2Integer(pts, 0));
+	    llOwnerSay((string)((pts != []) >> 1));
+	}
+
+	foo(integer n) {
+	    arr += n;
+	    arr += n + 1;
+	}
+
+	default {
+	    state_entry() {
+	        foo(3);
+	        foo(5);
+	        showFirst(arr);
+	    }
+	}
+
 NAME:	err-struct-bad-field-case
 INPUT:
 	$struct Point {

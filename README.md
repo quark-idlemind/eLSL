@@ -657,9 +657,29 @@ all normal struct field-access syntax.
 Without the pragma, `struct` remains a valid user identifier and any existing
 scripts that use it as a function or variable name continue to compile.
 
+### Struct function parameters
+
+Singleton and array struct types may be used as function parameters.  The
+parameter is treated as a plain `list` in the generated code, but field access
+syntax works inside the function body:
+
+```
+show($struct Point p) {
+    llOwnerSay(string(p.X));      // llList2Integer(p, 0)
+}
+
+sumX($struct Point []pts) {
+    llOwnerSay(string(pts[0].X)); // llList2Integer(pts, 0)
+    llOwnerSay(string($len(pts)));
+}
+```
+
+Lists in LSL are passed by value, so modifying a parameter does not affect
+the caller's variable.
+
 ### Limitations
 
-- No struct-typed function parameters or return values (planned as future work).
+- No struct-typed function return values (planned as future work).
 - Variable-index array access (`points[i].X`) emits a multiplication at
   runtime (`2*i + 0`).  For small structs in tight loops this is cheap; wide
   structs with many fields incur proportionally more work.

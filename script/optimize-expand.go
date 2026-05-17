@@ -291,15 +291,15 @@ func (s *Script) structArrayFieldCount(p Expression) int {
 	if !ok || lv.Source == nil {
 		return 0
 	}
-	vd, ok := lv.Source.Node.(*VariableDecl)
-	if !ok || !vd.IsArray || vd.StructName == "" {
+	structName, isArray := structNodeInfo(lv.Source.Node)
+	if !isArray || structName == "" {
 		return 0
 	}
 	if s.Globals == nil {
 		return 0
 	}
 	for _, g := range s.Globals.Globals {
-		if st, ok := g.(*Struct); ok && st.Name == vd.StructName {
+		if st, ok := g.(*Struct); ok && st.Name == structName {
 			return len(st.Fields)
 		}
 	}

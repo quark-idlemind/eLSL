@@ -78,6 +78,18 @@ $init {
 func (p *primNames) emit(w io.Writer) {
 	template.Must(template.New("t").Parse(primTemplate)).Execute(w, p)
 }
+
+// structNodeInfo returns the StructName and IsArray for a VariableDecl or
+// Variable node, supporting both local/global variables and function parameters.
+func structNodeInfo(node Node) (structName string, isArray bool) {
+	switch n := node.(type) {
+	case *VariableDecl:
+		return n.StructName, n.IsArray
+	case *Variable:
+		return n.StructName, n.IsArray
+	}
+	return "", false
+}
 %}
 
 %union {
@@ -834,6 +846,18 @@ function_parameter
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = yyDollar[1].newParam($1, $2)
+	}
+	| STRUCT identifier identifier
+	{
+		// $struct T name -- singleton struct parameter
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = yyDollar[1].newStructParam($2, false, $3)
+	}
+	| STRUCT identifier '[' ']' identifier
+	{
+		// $struct T []name -- array struct parameter
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = yyDollar[1].newStructParam($2, true, $5)
 	}
 	;
 
@@ -2577,15 +2601,16 @@ lvalue
 		debugf("Get LValue: %s %v\n", $1, lval.Type)
 		switch lval.Type {
 		case LIST:
-			// Could be a struct-backed list variable.
+			// Could be a struct-backed list variable or parameter.
 			src := yyDollar[1].Lookup($1)
 			if src != nil {
-				if vd, ok := src.Node.(*VariableDecl); ok && vd.StructName != "" && !vd.IsArray {
+				structName, isArray := structNodeInfo(src.Node)
+				if structName != "" && !isArray {
 					$$ = &StructFieldRef{
 						yy:         yyDollar[2],
 						Var:        lval,
 						Field:      $3,
-						StructName: vd.StructName,
+						StructName: structName,
 					}
 					break
 				}
@@ -2638,8 +2663,8 @@ lvalue
 			$$ = lval
 			break
 		}
-		vd, ok := src.Node.(*VariableDecl)
-		if !ok || vd.StructName == "" || !vd.IsArray {
+		structName, isArray := structNodeInfo(src.Node)
+		if structName == "" || !isArray {
 			yyDollar[1].Errorf("%s: not a struct array variable", $1)
 			$$ = lval
 			break
@@ -2649,7 +2674,7 @@ lvalue
 			Var:        lval,
 			Index:      $3,
 			Field:      $6,
-			StructName: vd.StructName,
+			StructName: structName,
 		}
 	}
 	;

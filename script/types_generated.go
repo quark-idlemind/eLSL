@@ -5060,11 +5060,13 @@ func (n *Variable) PrintTree(name string, depth int) {
 func (*Variable) Replace(old, new Node) bool { return false }
 func (n *Variable) Clone() Node {
 	return &Variable{
-		yy:     n.yy,
-		Type:   n.Type,
-		Name:   n.Name,
-		Source: n.Source,
-		Elided: n.Elided,
+		yy:         n.yy,
+		Type:       n.Type,
+		Name:       n.Name,
+		Source:     n.Source,
+		Elided:     n.Elided,
+		StructName: n.StructName,
+		IsArray:    n.IsArray,
 	}
 }
 func (n *Variable) Compare(o *Variable) (diffs []string) {

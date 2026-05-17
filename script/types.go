@@ -2535,12 +2535,14 @@ func (t *Typecast) variableStatus(uid UniqueID) VStatus {
 }
 
 type Variable struct {
-	parent Node
-	yy     yySymType
-	Type   KeyWord
-	Name   string
-	Source *Source
-	Elided bool
+	parent     Node
+	yy         yySymType
+	Type       KeyWord
+	Name       string
+	Source     *Source
+	Elided     bool
+	StructName string // non-empty when this param is a struct-backed list
+	IsArray    bool   // true when declared as $struct T []name
 }
 
 func (v *Variable) Elide(e bool)     { v.Elided = e }

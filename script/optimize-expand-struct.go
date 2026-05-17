@@ -297,10 +297,10 @@ func (s *Script) lowerStructRead(ref *StructFieldRef) bool {
 		return false
 	}
 	if ref.Index == nil && ref.Var != nil {
-		// Verify singleton context
+		// Verify singleton context.
 		src := ref.yy.Lookup(ref.Var.Name)
 		if src != nil {
-			if vd, ok2 := src.Node.(*VariableDecl); ok2 && vd.IsArray {
+			if _, isArray := structNodeInfo(src.Node); isArray {
 				ref.yy.Errorf("use var[i].%s for array struct %s", ref.Field, ref.Var.Name)
 				return false
 			}
@@ -406,11 +406,11 @@ func (s *Script) scaleStructArraySlices() {
 		if !ok || lv.Source == nil {
 			return true
 		}
-		vd, ok := lv.Source.Node.(*VariableDecl)
-		if !ok || !vd.IsArray || vd.StructName == "" {
+		structName, isArray := structNodeInfo(lv.Source.Node)
+		if !isArray || structName == "" {
 			return true
 		}
-		st := s.Structs[vd.StructName]
+		st := s.Structs[structName]
 		if st == nil {
 			return true
 		}

@@ -103,10 +103,14 @@ function_params
 
 function_param
               ::= typename IDENTIFIER
+                | '$struct' IDENTIFIER IDENTIFIER
+                | '$struct' IDENTIFIER '[' ']' IDENTIFIER
 ```
 
 A function with no leading typename, or one with `$void`, returns no value.
-The `$inline` modifier inlines every call site.
+The `$inline` modifier inlines every call site.  Struct parameters are
+lowered to `list` in the output; field access and slice syntax work inside
+the function body exactly as for local struct variables.
 
 ### 3.3 Init Blocks
 
