@@ -42,6 +42,10 @@ as a comment block so you can re-import and edit it later.
 - [Inline Functions](#inline-functions)
 - [Initialization Blocks](#initialization-blocks)
 - [String and List Slicing](#string-and-list-slicing)
+- [Structures](#structures)
+  - [Declaration (global only)](#declaration-global-only)
+  - [Singleton variable](#singleton-variable)
+  - [Array variable](#array-variable)
 - [Formatted and Raw Strings](#formatted-and-raw-strings)
 - [Linkset Data Native Syntax](#linkset-data-native-syntax)
 - [Preprocessor and Metaprogramming](#preprocessor-and-metaprogramming)
@@ -559,6 +563,89 @@ type.
 **Note:** eLSL slice ranges are inclusive on both ends.  `str[1:2]` on
 `"abcd"` yields `"bc"`, whereas Go's `s[1:2]` yields `"b"`.  Negative indices
 count from the end: `str[-1:]` is the last character.
+
+## Structures
+
+The `$struct` keyword declares a compile-time record type.  Each struct is a
+fixed-width collection of primitive LSL fields (integer, float, string, key,
+vector, rotation).  The compiler maps every struct variable to a plain LSL
+`list`; field accesses become `llList2X` and `llListReplaceList` calls.  No
+struct construct survives into the generated output.
+
+### Declaration (global only)
+
+```
+$struct Point {
+    X integer
+    Y integer
+}
+```
+
+Field types must be primitive.  `list` and nested `$struct` are not allowed.
+Field names must be unique within a struct; struct names must be unique across
+all globals.
+
+### Singleton variable
+
+```
+$struct Point p;                              // list p = [0, 0];
+$struct Point p = $struct Point{X: 3, Y: 4}; // list p = [3, 4];
+```
+
+Field initializers may be in any order.  Omitted fields receive the zero value
+for their type (`""`, `0`, `0.0`, `(key)""`, `ZERO_VECTOR`, `ZERO_ROTATION`).
+
+Reading and writing fields:
+
+```
+integer x = p.X;   // integer x = llList2Integer(p, 0);
+p.Y = 10;          // p = llListReplaceList(p, [10], 1, 1);
+```
+
+### Array variable
+
+An array variable holds a sequence of struct instances packed end-to-end in
+one flat list.
+
+```
+$struct Point []points;                       // list points = [];
+
+// Initialiser with literal elements:
+$struct Point []pts = {
+    $struct Point{X: 1, Y: 2},
+    $struct Point{X: 3, Y: 4}
+};                                            // list pts = [1, 2, 3, 4];
+
+// Append one element at runtime:
+points += $struct Point{X: n, Y: m};         // points += [n, m];
+
+// Read element i (0-based):
+integer x = points[i].X;                     // llList2Integer(points, 2*i + 0)
+integer y = points[i].Y;                     // llList2Integer(points, 2*i + 1)
+```
+
+The element count is `$len(points) / 2` (divide by the number of fields).
+
+### Keyword spelling
+
+`$struct` is always available.  The bare keyword `struct` is enabled by:
+
+```
+#pragma $struct       // enable for this file only
+#pragma enhanced      // enable all eLSL keywords including struct
+```
+
+Without the pragma, `struct` remains a valid user identifier and any existing
+scripts that use it as a function or variable name continue to compile.
+
+### Limitations
+
+- No struct-typed function parameters or return values (planned as future work).
+- No direct assignment between two struct variables; copy field-by-field if
+  needed.
+- Variable-index array access (`points[i].X`) emits a multiplication at
+  runtime (`2*i + 0`).  For small structs in tight loops this is cheap; wide
+  structs with many fields incur proportionally more work.
 
 ## Formatted and Raw Strings
 
