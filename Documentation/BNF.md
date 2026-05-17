@@ -241,7 +241,7 @@ type (no nested structs either). The body uses significant newlines, like
 ### 3.13 Struct Variable Declarations
 
 Struct variables are declared at global scope (via `global_variables`) or
-local scope (via `declaration`).  Both singleton and array forms are supported.
+local scope (via `statement`).  Both singleton and array forms are supported.
 
 ```
 struct_var_decl
@@ -250,10 +250,23 @@ struct_var_decl
                 | '$struct' IDENTIFIER IDENTIFIER '=' struct_literal ';'
                 | '$struct' IDENTIFIER '[' ']' IDENTIFIER '='
                       struct_array_init ';'
+                | '$struct' IDENTIFIER IDENTIFIER '=' expression ';'
+                | '$struct' IDENTIFIER '[' ']' IDENTIFIER '=' expression ';'
 ```
 
 The first `IDENTIFIER` is the struct type name; the second is the variable
 name.  `[]` before the variable name declares an array (zero or more elements).
+
+The `expression` forms allow initialisation from another struct variable
+(copy), from an array element extraction (`arr[i]`), or from an array slice
+(`arr[i:j]`).  When the source is a struct array, the compiler automatically
+scales the indices by the field count:
+
+```
+$struct Point e   = points[i];    // list e   = llList2List(points, i*2, i*2+1);
+$struct Point []s = points[i:j];  // list s   = llList2List(points, i*2, (j+1)*2-1);
+$struct Point q   = p;            // list q   = p;
+```
 
 ```
 struct_literal

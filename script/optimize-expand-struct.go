@@ -23,6 +23,10 @@ func (s *Script) ExpandStructs() {
 
 	s.reparentIfNeeded()
 
+	// Scale struct array slice indices to flat-list coordinates before any
+	// VariableDecl lowering clears the StructName / IsArray fields.
+	s.scaleStructArraySlices()
+
 	// Loop until the tree is fully lowered.  Expanding a compound-assign
 	// creates new StructFieldRef nodes that need another pass.
 	for {
@@ -380,4 +384,89 @@ func (s *Script) expandStructCompoundAssign(b *Binop, ref *StructFieldRef) bool 
 	}
 	Replace(b, newNode)
 	return true
+}
+
+// scaleStructArraySlices rewrites read-only Slice nodes whose LHS is a struct
+// array variable so that the Start/Stop indices refer to flat-list positions
+// rather than struct-element positions.
+//
+// This must run before lowerStructVarDecl clears the StructName/IsArray fields
+// on VariableDecl nodes; once those fields are cleared we can no longer tell
+// which list variables were struct arrays.
+//
+// Only read slices (Value == nil) are scaled; write slices on struct arrays
+// are not supported.
+func (s *Script) scaleStructArraySlices() {
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		sl, ok := n.(*Slice)
+		if !ok || sl.Value != nil {
+			return true
+		}
+		lv, ok := sl.LHS.(*LValue)
+		if !ok || lv.Source == nil {
+			return true
+		}
+		vd, ok := lv.Source.Node.(*VariableDecl)
+		if !ok || !vd.IsArray || vd.StructName == "" {
+			return true
+		}
+		st := s.Structs[vd.StructName]
+		if st == nil {
+			return true
+		}
+		N := len(st.Fields)
+		if N <= 1 {
+			return true
+		}
+
+		origStart := sl.Start
+		origStop := sl.Stop
+		isSingle := (origStart == origStop) // pointer equality: grammar sets both to same node
+
+		// Scale start: origStart * N
+		sl.Start = structIdxScale(origStart, N, sl.yy)
+
+		if isSingle {
+			// pairs[i] -> llList2List(pairs, i*N, i*N + N-1)
+			sl.Stop = &Binop{
+				yy:    sl.yy,
+				Op:    '+',
+				Left:  structIdxScale(origStart.Clone().(Expression), N, sl.yy),
+				Right: &IntConstant{yy: sl.yy, Val: int32(N - 1)},
+			}
+		} else {
+			// pairs[i:j] -> llList2List(pairs, i*N, (j+1)*N - 1)
+			sl.Stop = &Binop{
+				yy:    sl.yy,
+				Op:    '-',
+				Left: &Binop{
+					yy:    sl.yy,
+					Op:    '*',
+					Left: &Binop{
+						yy:    sl.yy,
+						Op:    '+',
+						Left:  origStop,
+						Right: &IntConstant{yy: sl.yy, Val: 1},
+					},
+					Right: &IntConstant{yy: sl.yy, Val: int32(N)},
+				},
+				Right: &IntConstant{yy: sl.yy, Val: 1},
+			}
+		}
+		s.needsReparent = true
+		return true
+	})
+}
+
+// structIdxScale returns expr * N, or expr itself when N == 1.
+func structIdxScale(expr Expression, N int, yy yySymType) Expression {
+	if N == 1 {
+		return expr
+	}
+	return &Binop{
+		yy:    yy,
+		Op:    '*',
+		Left:  expr,
+		Right: &IntConstant{yy: yy, Val: int32(N)},
+	}
 }

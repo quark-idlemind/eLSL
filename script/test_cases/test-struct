@@ -369,3 +369,111 @@ OUTPUT:
 	        foo(1);
 	    }
 	}
+
+NAME:	struct-singleton-assign-var
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	$struct Point []arr;
+	foo(integer x, integer y) {
+	    arr += $struct Point{X: x, Y: y};
+	    $struct Point elem = arr[0];
+	    $struct Point copy = elem;
+	    llOwnerSay(string(copy.X));
+	}
+	default { state_entry() { foo(3, 4); } }
+OUTPUT:
+	list arr = [];
+
+	foo(integer x, integer y) {
+	    arr += x;
+	    arr += y;
+	    list elem = llList2List(arr, 0, 1);
+	    list copy = elem;
+	    llOwnerSay((string)llList2Integer(copy, 0));
+	}
+
+	default {
+	    state_entry() {
+	        foo(3, 4);
+	    }
+	}
+
+NAME:	struct-array-element-extract
+INPUT:
+	$struct Pair {
+	    A integer
+	    B integer
+	}
+	$struct Pair []arr;
+	foo(integer n) {
+	    arr += $struct Pair{A: n, B: n + 1};
+	    arr += $struct Pair{A: n + 2, B: n + 3};
+	    $struct Pair e1 = arr[1];
+	    llOwnerSay(string(e1.A));
+	    llOwnerSay(string(e1.B));
+	}
+	default { state_entry() { foo(10); } }
+OUTPUT:
+	list arr = [];
+
+	foo(integer n) {
+	    arr += n;
+	    arr += n + 1;
+	    arr += n + 2;
+	    arr += n + 3;
+	    list e1 = llList2List(arr, 2, 3);
+	    llOwnerSay((string)llList2Integer(e1, 0));
+	    llOwnerSay((string)llList2Integer(e1, 1));
+	}
+
+	default {
+	    state_entry() {
+	        foo(10);
+	    }
+	}
+
+NAME:	struct-array-slice
+INPUT:
+	$struct Pair {
+	    A integer
+	    B integer
+	}
+	$struct Pair []arr;
+	foo(integer n) {
+	    arr += $struct Pair{A: n, B: n + 1};
+	    arr += $struct Pair{A: n + 2, B: n + 3};
+	    $struct Pair []sub = arr[0:1];
+	    llOwnerSay(string(sub[1].A));
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+	list arr = [];
+
+	foo(integer n) {
+	    arr += n;
+	    arr += n + 1;
+	    arr += n + 2;
+	    arr += n + 3;
+	    list sub = llList2List(arr, 0, 3);
+	    llOwnerSay((string)llList2Integer(sub, 2));
+	}
+
+	default {
+	    state_entry() {
+	        foo(1);
+	    }
+	}
+
+NAME:	err-struct-bad-field-case
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	$struct Point v;
+	default { state_entry() { llOwnerSay(string(v.x)); } }
+ERROR:
+	struct Point has no field "x"

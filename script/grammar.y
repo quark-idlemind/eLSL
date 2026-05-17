@@ -1637,6 +1637,36 @@ struct_var_decl
 		yyDollar[1].addIdentifier(LIST, $5, v)
 		$$ = []*VariableDecl{v}
 	}
+	| STRUCT identifier identifier '=' expression ';'
+	{
+		// struct NAME var = expr; (variable copy, element extraction, etc.)
+		setScope(&yyVAL, yylex, yyDollar)
+		v := &VariableDecl{
+			yy:         yyDollar[1],
+			Type:       LIST,
+			Name:       $3,
+			Value:      $5,
+			StructName: $2,
+			IsArray:    false,
+		}
+		yyDollar[1].addIdentifier(LIST, $3, v)
+		$$ = []*VariableDecl{v}
+	}
+	| STRUCT identifier '[' ']' identifier '=' expression ';'
+	{
+		// struct NAME []var = expr; (slice, variable copy, etc.)
+		setScope(&yyVAL, yylex, yyDollar)
+		v := &VariableDecl{
+			yy:         yyDollar[1],
+			Type:       LIST,
+			Name:       $5,
+			Value:      $7,
+			StructName: $2,
+			IsArray:    true,
+		}
+		yyDollar[1].addIdentifier(LIST, $5, v)
+		$$ = []*VariableDecl{v}
+	}
 	;
 
 // struct_named_literal is used in expression context (e.g., list += $struct N{...}).

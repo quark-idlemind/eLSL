@@ -592,6 +592,7 @@ Struct variables may be declared at global scope or inside any block:
 ```
 $struct Point p;                              // list p = [0, 0];
 $struct Point p = $struct Point{X: 3, Y: 4}; // list p = [3, 4];
+$struct Point q = p;                          // list q = p;  (copy)
 ```
 
 Field initializers may be in any order.  Omitted fields receive the zero value
@@ -628,6 +629,22 @@ integer y = points[i].Y;                     // llList2Integer(points, 2*i + 1)
 
 The element count is `$len(points) / 2` (divide by the number of fields).
 
+### Extracting elements and slicing
+
+A single struct element can be extracted from an array into a singleton
+variable, and a contiguous range of elements can be extracted into a new array
+variable.  Index arithmetic (multiplying by the field count) is emitted
+automatically.
+
+```
+$struct Point e = points[i];        // list e = llList2List(points, i*2, i*2+1);
+$struct Point []sub = points[i:j];  // list sub = llList2List(points, i*2, (j+1)*2-1);
+```
+
+The slice bounds follow LSL's inclusive convention: `points[i:j]` includes
+elements `i` through `j`.  The extracted singleton or array can be used with
+all normal struct field-access syntax.
+
 ### Keyword spelling
 
 `$struct` is always available.  The bare keyword `struct` is enabled by:
@@ -643,11 +660,10 @@ scripts that use it as a function or variable name continue to compile.
 ### Limitations
 
 - No struct-typed function parameters or return values (planned as future work).
-- No direct assignment between two struct variables; copy field-by-field if
-  needed.
 - Variable-index array access (`points[i].X`) emits a multiplication at
   runtime (`2*i + 0`).  For small structs in tight loops this is cheap; wide
   structs with many fields incur proportionally more work.
+- Write slices on struct arrays (`arr[i] = val`) are not supported.
 
 ## Formatted and Raw Strings
 
