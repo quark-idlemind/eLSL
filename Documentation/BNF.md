@@ -1,0 +1,828 @@
+# Enhanced LSL Grammar (BNF)
+
+This document describes the complete grammar of Enhanced LSL as accepted by
+lslparse. Enhanced LSL is a strict superset of standard LSL; all valid LSL is
+valid input. Extended features use `$`-prefixed keywords, or unprefixed aliases
+when the `enhanced` pragma (or a specific `#pragma $keyword`) is active.
+
+Notation used in this document:
+
+    ::=       production definition
+    |         alternative
+    [ X ]     optional (zero or one occurrence)
+    { X }     zero or more occurrences
+    ( X | Y ) grouping of alternatives
+    UPPER     terminal token
+    lower     non-terminal
+    'x'       literal character or string
+
+---
+
+## 1. Program Structure
+
+```
+program       ::= globals states
+                | globals
+                | states
+
+globals       ::= global { global }
+
+states        ::= default_state { named_state }
+```
+
+A file with no `default` state is treated as a library (globals only).
+
+---
+
+## 2. Types
+
+```
+typename      ::= 'integer'
+                | 'float'
+                | 'string'
+                | 'key'
+                | 'vector'
+                | 'quaternion'
+                | 'rotation'       (* alias for quaternion *)
+                | 'list'
+```
+
+With `#pragma $int` or `#pragma enhanced`, `int` is also accepted as an alias
+for `integer`.
+
+---
+
+## 3. Global Declarations
+
+```
+global        ::= global_variables
+                | global_function
+                | '$inline' global_function
+                | init_block
+                | alias_decl
+                | event_type_decl
+                | const_stmt
+                | consts_block
+                | enum_block
+                | nosideeffect_decl
+                | hassideeffect_decl
+                | reference_decl
+                | getprims_stmt
+                | magic_comment
+```
+
+### 3.1 Variable Declarations
+
+```
+global_variables
+              ::= typename IDENTIFIER ';'
+                | typename IDENTIFIER { ',' IDENTIFIER } ';'
+                | typename IDENTIFIER '=' expression ';'
+```
+
+Multiple names share one type. The initializer form accepts any expression
+whose value the optimizer can fold to a constant (e.g., `float sq2 = llSqrt(2);`
+is legal).
+
+### 3.2 Function Declarations
+
+```
+global_function
+              ::= function_decl block
+                | function_decl ';'        (* forward declaration *)
+                | getprims_stmt
+
+function_decl ::= IDENTIFIER '(' [ function_params ] ')'
+                | '$void' IDENTIFIER '(' [ function_params ] ')'
+                | typename IDENTIFIER '(' [ function_params ] ')'
+
+function_params
+              ::= function_param { ',' function_param }
+
+function_param
+              ::= typename IDENTIFIER
+```
+
+A function with no leading typename, or one with `$void`, returns no value.
+The `$inline` modifier inlines every call site.
+
+### 3.3 Init Blocks
+
+```
+init_block    ::= '$init' IDENTIFIER block
+                | '$init' block
+```
+
+Init blocks are injected into the `state_entry` event of the `default` state
+at script startup. The optional name controls ordering when multiple init blocks
+are present.
+
+### 3.4 Alias Declarations
+
+```
+alias_decl    ::= '$alias' IDENTIFIER '=' IDENTIFIER ';'
+```
+
+Creates a new name for an existing function. Calls to the new name compile as
+calls to the original.
+
+### 3.5 Custom Event Declarations
+
+```
+event_type_decl
+              ::= '$event' IDENTIFIER '(' ')' ';'
+                | '$event' IDENTIFIER '(' function_params ')' ';'
+```
+
+Declares a custom event name and its parameter signature. Required before
+using a user-defined event in a state body.
+
+### 3.6 Constant Declarations
+
+Single constant (valid at global scope and inside function bodies):
+
+```
+const_stmt    ::= '$const' IDENTIFIER '=' constant_expr ';'
+                | '$const' IDENTIFIER '?=' constant_expr ';'
+```
+
+The `?=` form is a conditional define: the name is defined only if it does not
+already exist in scope.
+
+Block of constants (global scope only; uses significant newlines):
+
+```
+consts_block  ::= '$const' '(' const_entry { NEWLINE const_entry } ')'
+
+const_entry   ::= IDENTIFIER '=' constant_expr
+                | IDENTIFIER '?=' constant_expr
+```
+
+### 3.7 Enum Declarations
+
+```
+enum_block    ::= '$enum' '(' enum_entries ')'
+                | '$enum' '(' IDENTIFIER '=' INTEGER_CONSTANT NEWLINE enum_entries ')'
+
+enum_entries  ::= { IDENTIFIER NEWLINE }
+```
+
+Without a start value, enum values begin at 0 and increment by 1. With a start
+value, the first name receives that value and subsequent names increment from it.
+Only the first entry may carry an explicit value.
+
+### 3.8 Side-Effect Pragmas
+
+```
+nosideeffect_decl ::= '$noSideEffect' '(' IDENTIFIER ')' ';'
+hassideeffect_decl ::= '$hasSideEffect' '(' IDENTIFIER ')' ';'
+```
+
+`$noSideEffect` marks a function as pure; the optimizer may remove calls whose
+result is unused. `$hasSideEffect` overrides a built-in purity assumption.
+
+### 3.9 Reference Pragma
+
+```
+reference_decl ::= '$reference' '(' IDENTIFIER ')' ';'
+```
+
+At global scope, prevents the named function from being elided by the optimizer
+even if no reachable call exists.
+
+### 3.10 Prim Name Lookup
+
+```
+getprims_stmt ::= '$getPrimNames' '(' prim_list ')' ';'
+
+prim_list     ::= prim_entry { ',' prim_entry }
+
+prim_entry    ::= STRING_CONSTANT IDENTIFIER
+                | '!' STRING_CONSTANT IDENTIFIER
+```
+
+Generates `_getPrimNames()` and integer link-number variables. The function
+is called automatically at startup via `$init`. A `!` prefix marks a prim as
+required; if not found, a warning is emitted at runtime.
+
+### 3.11 Magic Comments
+
+A line comment beginning with `//@` at column 1 is a magic comment. It is
+preserved verbatim in the output. Ordinary `//` and `/* */` comments are
+discarded.
+
+```
+magic_comment ::= "//@" REST_OF_LINE
+```
+
+---
+
+## 4. State Declarations
+
+```
+default_state ::= 'default' '{' state_body '}'
+
+named_state   ::= 'state' IDENTIFIER '{' state_body '}'
+
+state_body    ::= { event_handler }
+
+event_handler ::= IDENTIFIER '(' ')' block
+                | IDENTIFIER '(' function_params ')' block
+                | '%' IDENTIFIER '(' ')' block
+                | '%' IDENTIFIER '(' function_params ')' block
+```
+
+The optional `%` prefix marks a handler as elidable: if the body is empty
+after optimization, the handler is removed from the output entirely.
+
+---
+
+## 5. Statements
+
+```
+statement     ::= ';'
+                | expression ';'
+                | declaration ';'
+                | infer_decl ';'
+                | block
+                | state_switch
+                | jump_stmt
+                | label_stmt
+                | return_stmt
+                | ireturn_stmt
+                | break_stmt
+                | continue_stmt
+                | error_stmt
+                | reference_stmt
+                | if_stmt
+                | for_stmt
+                | do_stmt
+                | while_stmt
+                | const_stmt
+                | switch_stmt
+                | range_stmt
+```
+
+### 5.1 Local Variable Declaration
+
+```
+declaration   ::= typename IDENTIFIER
+                | typename IDENTIFIER { ',' IDENTIFIER }
+                | typename IDENTIFIER '=' expression
+```
+
+### 5.2 Inferred-Type Declaration
+
+```
+infer_decl    ::= IDENTIFIER ':=' expression
+```
+
+Declares a new local variable whose type is inferred from the right-hand
+expression. The name must not already be in scope.
+
+### 5.3 Block
+
+```
+block         ::= '{' '}'
+                | '{' { statement } '}'
+```
+
+A block introduces a new scope.
+
+### 5.4 Control Flow
+
+```
+state_switch  ::= 'state' IDENTIFIER ';'
+                | 'state' 'default' ';'
+
+jump_stmt     ::= 'jump' IDENTIFIER ';'
+                | 'goto' IDENTIFIER ';'    (* goto is an alias for jump *)
+
+label_stmt    ::= '@' IDENTIFIER ';'       (* preferred Enhanced LSL form *)
+                | IDENTIFIER ':'           (* standard LSL form *)
+
+return_stmt   ::= 'return' ';'
+                | 'return' expression ';'
+
+ireturn_stmt  ::= '$return' ';'
+
+break_stmt    ::= '$break' ';'
+
+continue_stmt ::= '$continue' ';'
+
+error_stmt    ::= '$error' '(' STRING_CONSTANT ')' ';'
+
+reference_stmt ::= '$reference' '(' IDENTIFIER ')' ';'
+```
+
+`$return` is an inline return: it jumps to the end of the nearest enclosing
+inlined function body. `$break` and `$continue` apply to the immediately
+enclosing loop or switch. `$reference` at statement scope marks a local
+identifier as referenced, preventing elision.
+
+### 5.5 If Statement
+
+```
+if_stmt       ::= 'if' expression block [ 'else' statement ]
+                | 'if' '(' expression ')' statement [ 'else' statement ]
+                | 'if' '$(' expression ')' statement [ 'else' statement ]
+```
+
+The first form uses a block directly without parentheses around the condition
+(an Enhanced LSL convenience). The `$(` form (L2R marker) requests that the
+condition be evaluated strictly left-to-right.
+
+### 5.6 For, Do, While
+
+```
+for_stmt      ::= 'for' '(' expr_list ';' expression ';' expr_list ')' statement
+                | 'for' '(' ')' statement
+                | 'for' '(' expression ')' statement
+
+do_stmt       ::= 'do' statement 'while' '(' expression ')' ';'
+
+while_stmt    ::= 'while' '(' expression ')' statement
+```
+
+`for()` is an infinite loop. `for(expr)` is a while-style loop with no init
+or post expression.
+
+### 5.7 Switch Statement
+
+```
+switch_stmt   ::= switch_kw [ '(' expression ')' ] '{' switch_cases '}'
+
+switch_kw     ::= '$switch'
+                | '$returnSwitch'
+                | '$ifSwitch'
+
+switch_cases  ::= { switch_case }
+
+switch_case   ::= '$case' expr_list ':' { statement }
+                | ( 'default' | '$default' ) ':' { statement }
+```
+
+`$switch` compiles to an if/else if chain so only the first matching case
+executes. Supports `default` as a final fallback.
+
+`$ifSwitch` compiles to a series of independent `if` statements, so multiple
+cases can match and all matching bodies execute. Does not support `default`
+(there is no "none matched" condition when cases are independent).
+
+`$returnSwitch` also compiles to independent `if` statements, but inserts an
+implicit `return` at the end of each case body. Supports `default` as a
+fallback return case.
+
+Without an expression, `switch { ... }` is equivalent to `switch (TRUE) { ... }`.
+
+### 5.8 Range-For Statement
+
+```
+range_stmt    ::= 'for' lvalue '=' range_expr
+                | 'for' lvalue ',' lvalue '=' range_expr
+
+range_expr    ::= '$range'  '(' expression ')' block
+                | '$range'  '(' expression ',' expression ')' block
+                | '$range'  '(' expression ',' expression ',' expression ')' block
+                | '$egnar'  '(' expression ')' block
+                | '$egnar'  '(' expression ',' expression ')' block
+```
+
+Iterates over a list. `$range` iterates forward; `$egnar` iterates in reverse.
+
+Arguments:
+
+    $range(list)                   -- iterate every element
+    $range(list, stride)           -- iterate with stride
+    $range(list, stride, index)    -- iterate with stride; bind index variable
+
+In `for i, v = $range(...)`, the first lvalue receives the current element
+index and the second receives the element value. `$egnar` does not support the
+three-argument form.
+
+---
+
+## 6. Expressions
+
+```
+expression    ::= unary_expr
+                | linkset_data_expr
+                | IDENTIFIER slice '=' expression
+                | lvalue assign_op expression
+                | expression binary_op expression
+```
+
+### 6.1 Assignment Operators (right-associative)
+
+```
+assign_op     ::= '='
+                | '+=' | '-=' | '*=' | '/=' | '%='
+                | '|=' | '&=' | '^='
+                | '<<=' | '>>='
+```
+
+`|=`, `&=`, `^=`, `<<=`, `>>=` are desugared to `lvalue = lvalue OP expr`.
+
+### 6.2 Binary Operators
+
+Listed from lowest to highest precedence (all left-associative):
+
+```
+binary_op     ::= '||'              (* boolean or  *)
+                | '&&'              (* boolean and *)
+                | '|'               (* bitwise or  *)
+                | '^'               (* bitwise xor *)
+                | '&'               (* bitwise and *)
+                | '==' | '!='
+                | '<' | '<=' | '>' | '>='
+                | '<<' | '>>'
+                | '+' | '-'
+                | '*' | '/' | '%'
+```
+
+### 6.3 Unary Expressions
+
+```
+unary_expr    ::= '-' expression
+                | '!' expression
+                | '~' expression
+                | '#' expression           (* sugar for 1 << expression *)
+                | '++' lvalue
+                | '--' lvalue
+                | typecast_expr
+                | postfix_expr
+                | '(' expression ')'
+                | '(' expression ')' slice
+```
+
+`# expr` is shorthand for `1 << expr`, useful for building bitmasks.
+
+### 6.4 Typecast Expressions
+
+```
+typecast_expr ::= '(' typename ')' lvalue
+                | '(' typename ')' constant
+                | '(' typename ')' postfix_expr
+                | '(' typename ')' '(' expression ')'
+                | typename '(' expression ')'         (* function-call style *)
+```
+
+### 6.5 Postfix Expressions
+
+```
+postfix_expr  ::= vector_lit
+                | quaternion_lit
+                | list_lit
+                | lvalue
+                | lvalue '++'
+                | lvalue '--'
+                | '$len' '(' expression ')'
+                | IDENTIFIER '(' [ expr_list ] ')'
+                | IDENTIFIER '(' [ expr_list ] ')' slice
+                | IDENTIFIER slice
+                | constant
+```
+
+`$len(expr)` returns the length of a list or string.
+
+### 6.6 LValues
+
+```
+lvalue        ::= IDENTIFIER
+                | IDENTIFIER '.' component
+
+component     ::= 'x' | 'y' | 'z' | 's'
+```
+
+`.x`, `.y`, `.z` are valid for vector and quaternion values. `.s` is valid for
+quaternion only.
+
+### 6.7 Expression List
+
+```
+expr_list     ::= expression { ',' expression }
+```
+
+### 6.8 Slice Expressions
+
+```
+slice         ::= '[' expression ']'
+                | '[' expression ':' expression ']'
+                | '[' expression ':' ']'
+                | '[' ':' expression ']'
+```
+
+Slices select elements from a list or characters from a string by index.
+`[n]` selects element n. `[a:b]` selects from a to b inclusive. `[a:]`
+selects from a to the end (index -1). `[:b]` selects from 0 to b.
+
+Slices can be applied to: identifiers, function call results, parenthesized
+expressions, and string constants.
+
+### 6.9 Linkset Data Expressions
+
+Enhanced shorthand for `llLinksetData*` built-in functions:
+
+```
+linkset_data_expr
+              ::= '$cap'  '(' '$data' ')'
+                | '$len'  '(' '$data' ')'
+                | '$keys' '(' '$data' ')'
+                | '$keys' '(' '$data' ',' expression ')'
+                | '$keys' '(' '$data' ',' expression ',' expression ')'
+                | '$find' '(' '$data' ',' expression ')'
+                | '$find' '(' '$data' ',' expression ',' expression ')'
+                | '$find' '(' '$data' ',' expression ',' expression ',' expression ')'
+                | '$data' '[' expression ']'
+                | '$data' '[' expression ',' expression ']'
+                | '$data' '[' expression ']' '=' expression
+                | '$data' '[' expression ',' expression ']' '=' expression
+                | '$delete' '(' '$data' ')'
+                | '$delete' '(' '$data' ',' expression ')'
+                | '$delete' '(' '$data' ',' expression ',' expression ')'
+```
+
+Mapping to LSL built-ins:
+
+    $cap($data)               -> llLinksetDataAvailable()
+    $len($data)               -> llLinksetDataCountKeys()
+    $keys($data)              -> llLinksetDataListKeys(0, 65536)
+    $keys($data, s)           -> llLinksetDataListKeys(s, 65536)
+    $keys($data, s, e)        -> llLinksetDataListKeys(s, e)
+    $find($data, p)           -> llLinksetDataFindKeys(p, 0, 65536)
+    $find($data, p, s)        -> llLinksetDataFindKeys(p, s, 65536)
+    $find($data, p, s, e)     -> llLinksetDataFindKeys(p, s, e)
+    $data[k]                  -> llLinksetDataRead(k)
+    $data[k, pw]              -> llLinksetDataReadProtected(k, pw)
+    $data[k] = v              -> llLinksetDataWrite(k, v)
+    $data[k, pw] = v          -> llLinksetDataWriteProtected(k, v, pw)
+    $delete($data)            -> llLinksetDataReset()
+    $delete($data, k)         -> llLinksetDataDelete(k)
+    $delete($data, k, pw)     -> llLinksetDataDeleteProtected(k, pw)
+
+---
+
+## 7. Literals and Constants
+
+### 7.1 Integer Constants
+
+```
+integer_constant
+              ::= DECIMAL_LIT
+                | HEX_LIT
+                | OCTAL_LIT
+                | BINARY_LIT
+                | CHAR_LIT
+                | '__LINE__'
+
+DECIMAL_LIT   ::= DIGIT { DIGIT | '_' }
+HEX_LIT       ::= ( '0x' | '0X' ) HEX_DIGIT { HEX_DIGIT | '_' }
+OCTAL_LIT     ::= ( '0o' | '0O' ) OCT_DIGIT { OCT_DIGIT | '_' }
+BINARY_LIT    ::= ( '0b' | '0B' ) BIN_DIGIT { BIN_DIGIT | '_' }
+CHAR_LIT      ::= "'" UNICODE_CHAR "'"
+
+DIGIT         ::= [0-9]
+HEX_DIGIT     ::= [0-9A-Fa-f]
+OCT_DIGIT     ::= [0-7]
+BIN_DIGIT     ::= [01]
+```
+
+Underscores may appear inside numeric literals as visual separators
+(`1_000_000`, `0xFF_FF`). `__LINE__` expands to the current source line
+number as an integer. `CHAR_LIT` yields the Unicode code point of the
+enclosed character.
+
+### 7.2 Float Constants
+
+```
+float_constant
+              ::= DECIMAL_LIT '.' { DIGIT } [ EXPONENT ]
+                | DECIMAL_LIT EXPONENT
+                | '.' DIGIT { DIGIT } [ EXPONENT ]
+
+EXPONENT      ::= ( 'e' | 'E' ) [ '+' | '-' ] DECIMAL_LIT
+```
+
+### 7.3 String Constants
+
+```
+string_constant
+              ::= '"' { string_char } '"'
+                | '`' { raw_char } '`'
+                | '__PATH__'
+                | '__DATE__'
+```
+
+Standard strings (`"..."`) support the escape sequences `\\`, `\"`, `\n`,
+`\t`. Literal tab and newline characters inside the string are automatically
+converted to `\t` and `\n`. Raw strings (`` `...` ``) treat backslashes
+literally; `\`, `"`, tab, and newline are auto-escaped in the output.
+
+`__PATH__` expands to the source file path. `__DATE__` expands to the
+compilation timestamp in the form `YYYY:MM:DD-HH:MM:SS`.
+
+### 7.4 Character-Code Constant
+
+```
+'$char' '(' INTEGER_CONSTANT ')'
+```
+
+Produces a one-character string from a Unicode code point. The argument must
+be a compile-time integer constant.
+
+### 7.5 Formatted Strings
+
+```
+formatted_string
+              ::= '%"' { fmtchar | '%{' expression '}' } '"'
+                | '%`' { raw_fmtchar | '%{' expression '}' } '`'
+```
+
+`%{expr}` interpolation slots are desugared at the lexer level to
+`(string)(expr)` and concatenated with adjacent string fragments. The
+backtick variant applies raw-string escaping rules to the surrounding
+literal text.
+
+### 7.6 Vector and Quaternion Literals
+
+```
+vector_lit      ::= '<' expression ',' expression ',' expression '>'
+
+quaternion_lit  ::= '<' expression ',' expression ',' expression ',' expression '>'
+```
+
+### 7.7 List Literals
+
+```
+list_lit        ::= '[' [ expr_list ] ']'
+```
+
+Lists may not contain lists.
+
+---
+
+## 8. Operator Precedence
+
+From lowest to highest precedence:
+
+```
+Level  Operators                                        Associativity
+-----  -----------------------------------------------  -------------
+ 1     = += -= *= /= %= |= &= ^= <<= >>=               right
+ 2     && ||                                            left
+ 3     |                                                left
+ 4     ^                                                left
+ 5     &                                                left
+ 6     == !=                                            left
+ 7     < <= > >=                                        left
+ 8     << >>                                            left
+ 9     + -                                              left
+10     * / %                                            left
+11     # ! ~ ++ --    (prefix)                          right
+```
+
+`# expr` is sugar for `1 << expr`.
+
+---
+
+## 9. Lexical Elements
+
+### 9.1 Identifiers
+
+```
+IDENTIFIER    ::= ID_START { ID_CONT }
+
+ID_START      ::= [A-Za-z_]
+ID_CONT       ::= [A-Za-z0-9_]
+```
+
+Identifiers starting with `$` are reserved for built-in Enhanced LSL keywords
+and may not be used as user-defined names.
+
+### 9.2 Keywords
+
+Standard LSL keywords (always reserved):
+
+    default   do       else    float    for       if
+    integer   jump     goto    key      list      print
+    quaternion  return  rotation  state  string  vector  while
+
+Enhanced LSL keywords (the `$` prefix is always valid; the unprefixed form
+requires `#pragma enhanced` or a specific `#pragma $keyword`):
+
+    $alias     $break     $cap       $case      $char
+    $const     $data      $default   $delete    $egnar
+    $enum      $error     $event     $find      $getPrimNames
+    $hasSideEffect   $ifSwitch   $init    $inline    $int
+    $keys      $len       $noSideEffect   $range   $reference
+    $return    $returnSwitch   $switch   $void
+
+Compile-time expansion identifiers:
+
+    __LINE__   __PATH__   __DATE__
+
+### 9.3 L2R Marker
+
+The two-character sequence `$(` is recognized as the L2R (left-to-right)
+token. It opens an `if` condition that requests left-to-right evaluation
+order. The matching `)` closes it (no separate token class).
+
+### 9.4 Operators and Punctuation
+
+Single-character:
+
+    + - * / % = < > & | ^ ~ ! # @ ? ; , . : [ ] { } ( )
+
+Multi-character:
+
+    ++  --  ==  !=  <=  >=  <<  >>  &&  ||
+    +=  -=  *=  /=  %=  |=  &=  ^=  <<=  >>=  :=
+
+The `:=` operator (VAR_ASSIGN) is used in the inferred-type local declaration
+form `IDENTIFIER := expression`.
+
+### 9.5 Comments
+
+    // ...       line comment; discarded
+    /* ... */    block comment; discarded
+    //@ ...      magic comment at column 1; preserved in output
+
+---
+
+## 10. Preprocessor Directives
+
+Preprocessor lines begin with `#` at column 1.
+
+```
+directive     ::= '#pragma'   pragma_name { pragma_name }
+                | '#define'   IDENTIFIER  rest_of_line
+                | '#undef'    IDENTIFIER
+                | '#ifdef'    IDENTIFIER
+                | '#ifndef'   IDENTIFIER
+                | '#else'
+                | '#endif'
+                | '#include'  '"' path '"'
+                | '#import'   '"' path '"'
+                | '#line'     DECIMAL_LIT
+                | '#path'     '"' name '"'
+                | '#error'    rest_of_line
+                | '#preserve' IDENTIFIER
+                | '#repeat'   DECIMAL_LIT
+                | '#endrepeat'
+```
+
+**`#pragma NAME`** - enables a named behavior flag. Multiple names on one
+line are each applied. A `-NAME` prefix disables a previously set pragma.
+
+**`#define NAME VALUE`** - defines a text macro. Keywords may not be
+shadowed. Macros cannot be redefined.
+
+**`#undef NAME`** - removes a macro definition.
+
+**`#ifdef / #ifndef / #else / #endif`** - conditional compilation based on
+whether NAME is defined.
+
+**`#include "path"`** - includes the file verbatim at the current position.
+
+**`#import "path"`** - includes an lslparse library file. The preprocessor
+defines `IMPORTED` while the file is being processed and undefines it after.
+
+**`#line NUMBER`** - overrides the line number used in error messages.
+
+**`#path "name"`** - overrides the file path used in error messages.
+
+**`#error MESSAGE`** - emits a compile error (only when not in a skipped
+`#ifdef` block).
+
+**`#preserve NAME`** - prevents NAME from being renamed during obfuscation.
+
+**`#repeat N ... #endrepeat`** - repeats the enclosed token stream N times.
+N must be a positive decimal integer.
+
+---
+
+## 11. Pragmas
+
+Applied via `#pragma NAME` or a command-line `-pragma NAME` flag.
+
+| Pragma             | Effect                                                        |
+|--------------------|---------------------------------------------------------------|
+| `enhanced`         | Enable $ keywords without the $ prefix                        |
+| `auto-inline`      | Automatically inline single-call-site functions               |
+| `elide-assignments`| Remove assignments whose value is never subsequently read     |
+| `hoist`            | Hoist loop-invariant expressions out of loops                 |
+| `no-elide`         | Disable dead-code elision                                     |
+| `no-optimize`      | Disable the optimizer entirely                                |
+| `shrinkNames`      | Shorten identifier names to reduce script byte count          |
+| `unusedParams`     | Warn on unused function parameters                            |
+| `obfuscate`        | Remove all whitespace and rename all identifiers              |
+| `relabel`          | Rename identifiers only (no whitespace removal)               |
+| `print-call-tree`  | Print the function call tree after optimization               |
+| `print-tree-pre`   | Print the AST before optimization                             |
+| `print-tree-post`  | Print the AST after optimization                              |
+| `show-elides`      | Print elided functions/expressions after optimization         |
+| `show-refs`        | Print variable reference counts after optimization            |
+| `show-debug`       | Enable verbose debug output during compilation                |
+| `show-source`      | Include source locations in output                            |
+| `$keyword`         | Enable one $ keyword without its $ prefix                     |
+| `-$keyword`        | Disable a previously enabled $ keyword alias                  |
