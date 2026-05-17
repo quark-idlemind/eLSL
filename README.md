@@ -1,19 +1,68 @@
 # lslparse: Features and Optimizations
 
-## Introduction
-
 **lslparse** is a powerful transpiler and optimizer that transforms
 **eLSL** (extended LSL) into standard, runnable LSL. It gives LSL
 developers modern language features, cleaner syntax, and a sophisticated
 multi-pass optimizer that dramatically reduces script size and
-bytecode cost — all while keeping the original eLSL source embedded
+bytecode cost -- all while keeping the original eLSL source embedded
 as a comment block so you can re-import and edit it later.
 
 ### Why use lslparse?
 
 - **Write cleaner, more maintainable code** with constants, enums, switch statements, inline functions, string/list slicing, formatted strings, and more.
-- **Ship smaller, faster scripts** — the optimizer routinely saves hundreds of bytes and reduces runtime cost through constant folding, dead-code elimination, strength reductions, and name shrinking.
-- **Zero runtime overhead** — all extensions are compiled away; the output is pure LSL that runs exactly like hand-written code.
+- **Ship smaller, faster scripts** -- the optimizer routinely saves hundreds of bytes and reduces runtime cost through constant folding, dead-code elimination, strength reductions, and name shrinking.
+- **Zero runtime overhead** -- all extensions are compiled away; the output is pure LSL that runs exactly like hand-written code.
+
+## Table of Contents
+
+- [Introduction](#introduction)
+  - [Key Highlights for LSL Developers](#key-highlights-for-lsl-developers)
+- [Getting Started](#getting-started)
+  - [Viewer Integration](#viewer-integration)
+  - [Command-Line Flags](#command-line-flags)
+  - [Configuration Files](#configuration-files)
+- [Language Extensions](#language-extensions)
+  - [New Keywords](#new-keywords)
+  - [Constants and Enumerations](#constants-and-enumerations)
+  - [Multiple Variable Declarations](#multiple-variable-declarations)
+  - [Type Shorthands](#type-shorthands)
+  - [Numeric Literal Separators](#numeric-literal-separators)
+  - [Extended Assignment Operators](#extended-assignment-operators)
+  - [Conditional Assignment](#conditional-assignment)
+  - [Modern Typecast Syntax](#modern-typecast-syntax)
+  - [Character Literals](#character-literals)
+  - [Function Forward Declarations](#function-forward-declarations)
+- [Control Flow](#control-flow)
+  - [if Without Parentheses](#if-without-parentheses)
+  - [Switch Statement](#switch-statement)
+  - [$break and $continue](#break-and-continue)
+  - [for Loop Simplification](#for-loop-simplification)
+  - [$range -- Strided List Iteration](#range----strided-list-iteration)
+  - [goto and Labels](#goto-and-labels)
+- [Inline Functions](#inline-functions)
+- [Initialization Blocks](#initialization-blocks)
+- [String and List Slicing](#string-and-list-slicing)
+- [Formatted and Raw Strings](#formatted-and-raw-strings)
+- [Linkset Data Native Syntax](#linkset-data-native-syntax)
+- [Preprocessor and Metaprogramming](#preprocessor-and-metaprogramming)
+  - [Pre-Processor Directives](#pre-processor-directives)
+  - [Pragmas](#pragmas)
+  - [Compile-Time Builtins](#compile-time-builtins)
+- [Optimization Pipeline](#optimization-pipeline)
+- [Developer Tools and Annotations](#developer-tools-and-annotations)
+  - [Side-Effect Annotations](#side-effect-annotations)
+  - [Elidable Event Handlers](#elidable-event-handlers)
+  - [Preserved Comment Lines](#preserved-comment-lines)
+  - [L2R Evaluation Marker](#l2r-evaluation-marker)
+  - [Predefined Constants](#predefined-constants)
+  - [Function Aliasing](#function-aliasing)
+  - [Custom Event Declarations](#custom-event-declarations)
+- [Semantic Checks](#semantic-checks)
+- [Obfuscation](#obfuscation)
+- [Development and Credits](#development-and-credits)
+- [See Also](#see-also)
+
+## Introduction
 
 ### Key Highlights for LSL Developers
 
@@ -21,10 +70,10 @@ as a comment block so you can re-import and edit it later.
 
 - `$const` / `$enum` with full constant folding and arithmetic
 - Multiple variable declarations, extended assignment operators (`&=`, `|=`, `<<=`, etc.), and conditional defaults (`?=`)
-- **Switch statements** (`$switch`, `$ifSwitch`, `$returnSwitch`) — no more giant `if/else` chains
+- **Switch statements** (`$switch`, `$ifSwitch`, `$returnSwitch`) -- no more giant `if/else` chains
 - **$range** iteration for lists (including strided data) and reverse iteration with `$egnar`
 - Go-style **string and list slicing** (`str[i:j]`, `list[i:j] = sub`, etc.)
-- **Formatted strings**: `%"Value: %{var}"` → automatic casting + concatenation
+- **Formatted strings**: `%"Value: %{var}"` -> automatic casting + concatenation
 - Raw strings with backticks: `` `{"json": "with \"quotes\""}` ``
 - Concise **Linkset Data** syntax: `$data[key]`, `$data[key] = value`, `$keys($data)`, etc.
 
@@ -61,24 +110,131 @@ Extensions](#language-extensions), [Control Flow](#control-flow),
 the [Optimization Pipeline](#optimization-pipeline), and all available
 pragmas and flags.
 
-## Viewer Integration
+## Getting Started
+
+### Viewer Integration
 
 The `lslparse` program cannot be used directly with a Second Life viewer.
 The `EDITOR` environment variable must be set to a program or script that
 calls `lslparse` to transpile eLSL into standard LSL before the viewer
 receives the output.
 
-## Development and Credits
+### Command-Line Flags
 
-**lslparse** was originally written by **Quark Idlemind** to make
-writing LSL less painful. The new syntax was heavily inspired by
-the [Go programming language](https://golang.org). Over time it
-evolved to include a comprehensive optimization pipeline.
+| Flag                   | Meaning                                                  |
+|------------------------|----------------------------------------------------------|
+| `-c`, `--comment`      | Embed the original eLSL source as a comment in the output |
+| `--cxref`              | Print an identifier cross-reference and exit             |
+| `--decode`             | Decode a previously encoded (commented) script and exit  |
+| `-D`, `--define=K[=V]` | Pre-define macros before parsing                         |
+| `-e`, `--errors`       | Embed parse errors as comments rather than stopping      |
+| `--elides`             | Print all elided (removed) items to stderr               |
+| `-I`, `--include=PATH` | Add a directory to the include search path               |
+| `-n`                   | Suppress output; print errors only                       |
+| `--obs`                | Obfuscate output (strip whitespace, rename identifiers)  |
+| `--path=PATH`          | Override the source path used in diagnostic messages     |
+| `-P`, `--pragma=NAME`  | Pre-declare pragmas before parsing begins                |
+| `--preamble=PATH`      | Parse additional files before the main source            |
+| `-v`                   | Verbose diagnostic output                                |
+| `--norc`               | Do not load `.lslrc` configuration files                 |
+| `--info`               | Print the number of optimizer passes to stdout           |
+| `--defage=DURATION`    | Maximum age of the built-in function definition cache    |
+| `--defcache=PATH`      | Path to the definition cache file                        |
+| `--defsource=URL`      | URL of the remote function definitions source            |
 
-More recently, Quark has used agentic coding techniques to refactor
-and significantly enhance the tool. Quark also studied Sei Lisa’s
-excellent [LSL-PyOptimizer](https://github.com/Sei-Lisa/LSL-PyOptimizer)
-for additional optimization ideas that were missing from **lslparse**.
+### Configuration Files
+
+**lslparse** automatically reads configuration from `.lslrc` files. This allows you to set project-wide or user-wide defaults without having to specify the same flags every time you run the tool.
+
+#### Search Order
+
+The tool searches for `.lslrc` files in this order (later files override earlier ones):
+
+1. `$HOME/.lslrc` (your home directory)
+2. `.lslrc` in the current directory (or ancestor directories, walking upward toward the root)
+
+If you specify a source file on the command line, it starts searching from that file's directory and walks upward.  
+You can disable RC loading entirely with `--norc`.
+
+#### File Format
+
+The `.lslrc` file is a simple line-based text file. Blank lines and lines starting with `#` are ignored.
+
+Each line has the form:
+
+```
+key = value
+```
+
+or (for append-style):
+
+```
+key += value
+```
+
+**Supported keys:**
+
+| Key              | Meaning                                                                 | Example |
+|------------------|-------------------------------------------------------------------------|---------|
+| `.verbose`       | Enable verbose output (1 = on, 0 = off)                                 | `.verbose = 1` |
+| `.include`       | Add include search path(s)                                              | `.include = /path/to/libs` |
+| `.pragma`        | Activate a pragma                                                       | `.pragma = shrinkNames` |
+| `.preamble`      | Always parse this file before the main source                           | `.preamble = common.eLSL` |
+| `NAME`           | Define a macro (any key that doesn't start with `.`)                    | `DEBUG = 1`<br>`MAX_ITEMS = 64` |
+
+You can define multiple values for the same key by using `+=`:
+
+```ini
+.include = /usr/local/lsl/lib
+.include += ./vendor
+.pragma = obfuscate
+.pragma += shrinkNames
+```
+
+#### Examples
+
+**Global user config** (`~/.lslrc`):
+
+```ini
+# Always include my common library
+.preamble = ~/lsl/common.eLSL
+
+# Default include paths
+.include = ~/lsl/include
+.include += ./lib
+
+# Enable useful optimizations by default
+.pragma = shrinkNames
+.pragma += elide-assignments
+.pragma += auto-inline
+
+# Debugging
+.verbose = 0
+DEBUG = 1
+```
+
+**Project-specific config** (in your script folder):
+
+```ini
+# Project-wide settings override global ones
+.pragma = no-obfuscate
+MAX_VERSION = 2026.1
+```
+
+#### Notes
+
+- Command-line flags always take precedence over `.lslrc` settings.
+- Macro definitions from `.lslrc` are treated like `-D` flags and are available to `#ifdef`, `$const`, etc.
+- The file supports the same syntax as command-line `--define`, `--pragma`, etc.
+
+This makes it easy to maintain consistent build settings across an entire LSL project.
+
+#### `~/.cache/lslparse/lsl_definitions.yaml`
+
+This file is automatically created and updated by **lslparse** from
+[raw.githubusercontent.com](https://raw.githubusercontent.com/secondlife/lsl-definitions/refs/heads/main/lsl_definitions.yaml).
+The cached copy is updated by **lslparse** when it is over one day
+old.
 
 ## Language Extensions
 
@@ -126,6 +282,18 @@ integer a, b, c;
 ### Type Shorthands
 
 `$int` is an alias for `integer`.
+
+`$void` may be used in place of no return type to make it explicit that a
+function returns no value:
+
+```
+$void doSomething() {
+    llOwnerSay("done");
+}
+```
+
+Both `$void funcName(...)` and `funcName(...)` declare a void function;
+`$void` is purely for readability.
 
 ### Numeric Literal Separators
 
@@ -175,6 +343,20 @@ integer n = integer(myFloat);
 ```
 
 Both forms are accepted; the output always uses LSL's `(type)` form.
+
+### Character Literals
+
+A single character enclosed in single quotes is an integer constant equal to
+the Unicode code point of that character:
+
+```
+integer tab     = '\t';
+integer newline = '\n';
+integer space   = ' ';
+```
+
+Escape sequences `\t` and `\n` are recognized.  Character literals are
+compile-time constants and may appear anywhere an integer constant is valid.
 
 ### Function Forward Declarations
 
@@ -426,96 +608,9 @@ concise native syntax:
 | `$cap($data)`               | `llLinksetDataAvailable()`                        |
 | `$len($data)`               | `llLinksetDataCountKeys()`                        |
 
-## Compile-Time Builtins
+## Preprocessor and Metaprogramming
 
-| Builtin              | Meaning                                              |
-|----------------------|------------------------------------------------------|
-| `$len(expr)`         | Length of a string, list, or `$data` key count; folded to a constant when the argument is constant |
-| `$char(N)`           | Integer to single-character string literal           |
-| `__LINE__`           | Current source line number as an integer constant    |
-| `__PATH__`           | Current source file path as a string constant        |
-| `__DATE__`           | Build date/time as a string (`YYYY:MM:DD-HH:MM:SS`) |
-| `$error("msg")`      | Emit a compile-time error and stop compilation       |
-| `$getPrimNames(...)` | Generate prim-detection helper functions             |
-
-## Side-Effect Annotations
-
-```
-$noSideEffect(myFunc);    // tell the optimizer myFunc has no side effects
-$hasSideEffect(myFunc);   // tell the optimizer myFunc has side effects
-$reference(myFunc);       // prevent myFunc from being removed as dead code
-```
-
-`$noSideEffect` allows the optimizer to eliminate calls to `myFunc` when the
-return value is not used.  This is useful for wrapper functions that simply
-read state.
-
-`$hasSideEffect` is the counterpart: it explicitly marks a function as having
-side effects, preventing the optimizer from removing calls to it even when
-their return value is discarded.
-
-`$reference` prevents a function from being eliminated even when no call site
-is visible, which is necessary for functions called through reflection or
-registered as callbacks in ways the optimizer cannot trace.
-
-## Predefined Constants
-
-The following constants are injected automatically without any declaration:
-
-| Identifier      | Value                                    |
-|-----------------|------------------------------------------|
-| `NULL`          | Null character (ASCII 0) as a string     |
-| `SEPARATOR`     | Non-printable string separator character |
-| `SEPARATOR1`-`SEPARATOR4` | Additional separator characters |
-
-## Function Aliasing
-
-At global scope, `$alias NewName = ExistingName;` makes `NewName` a synonym
-for `ExistingName` everywhere in the script:
-
-```
-$alias say = llOwnerSay;
-// all calls to say(...) are replaced by llOwnerSay(...)
-```
-
-## Custom Event Declarations
-
-`$event name(params);` declares a custom event type for use with the
-internal event dispatch system.  All standard LSL events are declared this
-way internally; if Second Life introduces a new event not yet known to the
-compiler it can be declared with this syntax.
-
-## Elidable Event Handlers
-
-Prefixing an event handler with `%` marks it as elidable: if the body is
-empty after optimization, the handler is omitted from the output entirely.
-Without `%`, an empty handler is always emitted.
-
-```
-%timer() {
-    // omitted when body is empty after optimization
-}
-
-state_entry() {
-    // always emitted, even when empty
-}
-```
-
-This is useful in library files that provide a default handler which may
-reduce to nothing after inlining or constant folding.
-
-## Preserved Comment Lines
-
-A comment line that begins with `//@` at column 1 is passed through to the
-output unchanged.  All other `//` and `/* */` comments are discarded during
-compilation.
-
-```
-//@ This line appears verbatim in the compiled output.
-// This line is removed.
-```
-
-## Pre-Processor Directives
+### Pre-Processor Directives
 
 eLSL has a C-inspired pre-processor.  Pre-processor lines begin with `#` in
 column 0.
@@ -535,7 +630,7 @@ column 0.
 | `#line NUMBER`         | Override the current line number                |
 | `#preserve ID`         | Prevent ID from being renamed by obfuscation    |
 
-## Pragmas
+### Pragmas
 
 Pragmas are set with `#pragma NAME` in source or with `-P NAME` on the
 command line.  A pragma applies from the point it appears to the end of the
@@ -585,128 +680,26 @@ The `enhanced` pragma is the same as the following pragmas:
 *  `$event`
 *  `$getPrimNames`
 
+### Compile-Time Builtins
 
-## Configuration Files
-
-**lslparse** automatically reads configuration from `.lslrc` files. This allows you to set project-wide or user-wide defaults without having to specify the same flags every time you run the tool.
-
-### Search Order
-
-The tool searches for `.lslrc` files in this order (later files override earlier ones):
-
-1. `$HOME/.lslrc` (your home directory)
-2. `.lslrc` in the current directory (or ancestor directories, walking upward toward the root)
-
-If you specify a source file on the command line, it starts searching from that file’s directory and walks upward.  
-You can disable RC loading entirely with `--norc`.
-
-### File Format
-
-The `.lslrc` file is a simple line-based text file. Blank lines and lines starting with `#` are ignored.
-
-Each line has the form:
-
-```
-key = value
-```
-
-or (for append-style):
-
-```
-key += value
-```
-
-**Supported keys:**
-
-| Key              | Meaning                                                                 | Example |
-|------------------|-------------------------------------------------------------------------|---------|
-| `.verbose`       | Enable verbose output (1 = on, 0 = off)                                 | `.verbose = 1` |
-| `.include`       | Add include search path(s)                                              | `.include = /path/to/libs` |
-| `.pragma`        | Activate a pragma                                                       | `.pragma = shrinkNames` |
-| `.preamble`      | Always parse this file before the main source                           | `.preamble = common.eLSL` |
-| `NAME`           | Define a macro (any key that doesn’t start with `.`)                    | `DEBUG = 1`<br>`MAX_ITEMS = 64` |
-
-You can define multiple values for the same key by using `+=`:
-
-```ini
-.include = /usr/local/lsl/lib
-.include += ./vendor
-.pragma = obfuscate
-.pragma += shrinkNames
-```
-
-### Examples
-
-**Global user config** (`~/.lslrc`):
-
-```ini
-# Always include my common library
-.preamble = ~/lsl/common.eLSL
-
-# Default include paths
-.include = ~/lsl/include
-.include += ./lib
-
-# Enable useful optimizations by default
-.pragma = shrinkNames
-.pragma += elide-assignments
-.pragma += auto-inline
-
-# Debugging
-.verbose = 0
-DEBUG = 1
-```
-
-**Project-specific config** (in your script folder):
-
-```ini
-# Project-wide settings override global ones
-.pragma = no-obfuscate
-MAX_VERSION = 2026.1
-```
-
-### Notes
-
-- Command-line flags always take precedence over `.lslrc` settings.
-- Macro definitions from `.lslrc` are treated like `-D` flags and are available to `#ifdef`, `$const`, etc.
-- The file supports the same syntax as command-line `--define`, `--pragma`, etc.
-
-This makes it easy to maintain consistent build settings across an entire LSL project.
-
-### `~/.cache/lslparse/lsl_definitions.yaml`
-
-This file is automatically created and updated by **lslparse** from
-[raw.githubusercontent.com](https://raw.githubusercontent.com/secondlife/lsl-definitions/refs/heads/main/lsl_definitions.yaml).
-The cached copy is updated by **lslparse** when it is over one day
-old.
-
-## Command-Line Flags
-
-| Flag                   | Meaning                                                  |
-|------------------------|----------------------------------------------------------|
-| `-c`, `--comment`      | Embed the original eLSL source as a comment in the output |
-| `--cxref`              | Print an identifier cross-reference and exit             |
-| `--decode`             | Decode a previously encoded (commented) script and exit  |
-| `-D`, `--define=K[=V]` | Pre-define macros before parsing                         |
-| `-e`, `--errors`       | Embed parse errors as comments rather than stopping      |
-| `--elides`             | Print all elided (removed) items to stderr               |
-| `-I`, `--include=PATH` | Add a directory to the include search path               |
-| `-n`                   | Suppress output; print errors only                       |
-| `--obs`                | Obfuscate output (strip whitespace, rename identifiers)  |
-| `--path=PATH`          | Override the source path used in diagnostic messages     |
-| `-P`, `--pragma=NAME`  | Pre-declare pragmas before parsing begins                |
-| `--preamble=PATH`      | Parse additional files before the main source            |
-| `-v`                   | Verbose diagnostic output                                |
-| `--norc`               | Do not load `.lslrc` configuration files                 |
-| `--info`               | Print the number of optimizer passes to stdout           |
-| `--defage=DURATION`    | Maximum age of the built-in function definition cache    |
-| `--defcache=PATH`      | Path to the definition cache file                        |
-| `--defsource=URL`      | URL of the remote function definitions source            |
+| Builtin              | Meaning                                              |
+|----------------------|------------------------------------------------------|
+| `$len(expr)`         | Length of a string, list, or `$data` key count; folded to a constant when the argument is constant |
+| `$char(N)`           | Integer to single-character string literal           |
+| `__LINE__`           | Current source line number as an integer constant    |
+| `__PATH__`           | Current source file path as a string constant        |
+| `__DATE__`           | Build date/time as a string (`YYYY:MM:DD-HH:MM:SS`) |
+| `$error("msg")`      | Emit a compile-time error and stop compilation       |
+| `$getPrimNames(...)` | Generate prim-detection helper functions             |
 
 ## Optimization Pipeline
 
 lslparse runs a structured multi-pass pipeline.  Most optimization passes
-iterate until no further changes occur, typically converging in a small number of passes.
+iterate until no further changes occur, typically converging in a small number
+of passes.  The pipeline covers constant folding and propagation, dead code
+elimination, arithmetic and boolean strength reductions, list encoding
+rewrites, negative literal encoding, name shrinking, and more.  Each pass is
+described in detail below.
 
 All bytecode sizes cited below are approximate Mono runtime values.
 
@@ -1024,6 +1017,101 @@ signature but never read inside the body are removed from both the
 declaration and all call sites.  Arguments at removed positions are dropped
 from every call as long as none of them has side effects.
 
+## Developer Tools and Annotations
+
+### Side-Effect Annotations
+
+```
+$noSideEffect(myFunc);    // tell the optimizer myFunc has no side effects
+$hasSideEffect(myFunc);   // tell the optimizer myFunc has side effects
+$reference(myFunc);       // prevent myFunc from being removed as dead code
+```
+
+`$noSideEffect` allows the optimizer to eliminate calls to `myFunc` when the
+return value is not used.  This is useful for wrapper functions that simply
+read state.
+
+`$hasSideEffect` is the counterpart: it explicitly marks a function as having
+side effects, preventing the optimizer from removing calls to it even when
+their return value is discarded.
+
+`$reference` prevents a function from being eliminated even when no call site
+is visible, which is necessary for functions called through reflection or
+registered as callbacks in ways the optimizer cannot trace.
+
+### Elidable Event Handlers
+
+Prefixing an event handler with `%` marks it as elidable: if the body is
+empty after optimization, the handler is omitted from the output entirely.
+Without `%`, an empty handler is always emitted.
+
+```
+%timer() {
+    // omitted when body is empty after optimization
+}
+
+state_entry() {
+    // always emitted, even when empty
+}
+```
+
+This is useful in library files that provide a default handler which may
+reduce to nothing after inlining or constant folding.
+
+### Preserved Comment Lines
+
+A comment line that begins with `//@` at column 1 is passed through to the
+output unchanged.  All other `//` and `/* */` comments are discarded during
+compilation.
+
+```
+//@ This line appears verbatim in the compiled output.
+// This line is removed.
+```
+
+### L2R Evaluation Marker
+
+The token `$(` introduces an `if` condition that requests strict
+left-to-right evaluation order for the boolean expression:
+
+```
+if $( a() && b() ) {
+    doSomething();
+}
+```
+
+Normally the LSL VM evaluates operands in an implementation-defined order
+for some operators.  The `$(` form guarantees that each sub-expression is
+evaluated strictly left to right, which matters when the sub-expressions have
+observable side effects.  The closing `)` ends the condition as normal.
+
+### Predefined Constants
+
+The following constants are injected automatically without any declaration:
+
+| Identifier      | Value                                    |
+|-----------------|------------------------------------------|
+| `NULL`          | Null character (ASCII 0) as a string     |
+| `SEPARATOR`     | Non-printable string separator character |
+| `SEPARATOR1`-`SEPARATOR4` | Additional separator characters |
+
+### Function Aliasing
+
+At global scope, `$alias NewName = ExistingName;` makes `NewName` a synonym
+for `ExistingName` everywhere in the script:
+
+```
+$alias say = llOwnerSay;
+// all calls to say(...) are replaced by llOwnerSay(...)
+```
+
+### Custom Event Declarations
+
+`$event name(params);` declares a custom event type for use with the
+internal event dispatch system.  All standard LSL events are declared this
+way internally; if Second Life introduces a new event not yet known to the
+compiler it can be declared with this syntax.
+
 ## Semantic Checks
 
 Beyond optimization, lslparse validates the script and reports:
@@ -1065,3 +1153,19 @@ default {
 // Output
 integer _1;default{state_entry(){integer _2;llOwnerSay("hello");_2=42;llOwnerSay("42");}}
 ```
+
+## Development and Credits
+
+**lslparse** was originally written by **Quark Idlemind** to make
+writing LSL less painful. The new syntax was heavily inspired by
+the [Go programming language](https://golang.org). Over time it
+evolved to include a comprehensive optimization pipeline.
+
+More recently, Quark has used agentic coding techniques to refactor
+and significantly enhance the tool. Quark also studied Sei Lisa's
+excellent [LSL-PyOptimizer](https://github.com/Sei-Lisa/LSL-PyOptimizer)
+for additional optimization ideas that were missing from **lslparse**.
+
+## See Also
+
+- [Full Grammar Reference](Documentation/BNF.md)
