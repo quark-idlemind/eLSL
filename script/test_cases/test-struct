@@ -309,8 +309,33 @@ INPUT:
 OUTPUT:
 
 	foo(integer n) {
-	    list v = (list)0 + 0;
-	    v = llListReplaceList(v, (list)n, 0, 0);
+	    list v = (list)n + 0;
+	    llOwnerSay((string)llList2Integer(v, 0));
+	}
+
+	default {
+	    state_entry() {
+	        foo(1);
+	    }
+	}
+
+NAME:	struct-local-multi-init
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	foo(integer n) {
+	    $struct Point v;
+	    v.Y = 1;
+	    v.X = n;
+	    llOwnerSay((string)v.X);
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+
+	foo(integer n) {
+	    list v = (list)n + 1;
 	    llOwnerSay((string)llList2Integer(v, 0));
 	}
 

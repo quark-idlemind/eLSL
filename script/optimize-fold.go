@@ -612,3 +612,131 @@ func (s *Script) tryFoldGlobal(decl *VariableDecl, uid UniqueID, initVal Express
 
 	return true
 }
+
+// FoldStructInit folds consecutive llListReplaceList assignments that
+// immediately follow a local list VariableDecl into the initializer.
+// This collapses the pattern produced by ExpandStructs for struct singletons:
+//
+//   list v = [0, 0];
+//   v = llListReplaceList(v, (list)n, 0, 0);
+// ->
+//   list v = [n, 0];
+//
+// Multiple out-of-order assignments are handled:
+//
+//   list v = [0, 0];
+//   v = llListReplaceList(v, (list)1, 1, 1);
+//   v = llListReplaceList(v, (list)n, 0, 0);
+// ->
+//   list v = [n, 1];
+//
+// The fold is safe when neither the replaced init expression nor the
+// replacement value has a side effect.
+func (s *Script) FoldStructInit() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	changed := false
+	defer func() {
+		if changed {
+			s.changed = true
+			s.needsReparent = true
+		}
+	}()
+
+	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		block, ok := n.(*Block)
+		if !ok || !notGlobal(block) {
+			return true
+		}
+		for i, stmt := range block.Statements {
+			aStmt, ok := stmt.(*AStatement)
+			if !ok {
+				continue
+			}
+			decl, ok := aStmt.Node.(*VariableDecl)
+			if !ok || decl.Type != LIST || decl.Source == nil || decl.Value == nil {
+				continue
+			}
+			initList, ok := decl.Value.(*List)
+			if !ok || len(initList.Exprs) == 0 {
+				continue
+			}
+
+			uid := decl.Source.Uid
+			exprs := make([]Expression, len(initList.Exprs))
+			copy(exprs, initList.Exprs)
+
+			var toElide []*AStatement
+			for _, next := range block.Statements[i+1:] {
+				nextA, ok := next.(*AStatement)
+				if !ok {
+					break
+				}
+				idx, val, ok := matchListReplace(nextA, uid)
+				if !ok {
+					break
+				}
+				if idx < 0 || idx >= len(exprs) {
+					break
+				}
+				if hasSideEffect(exprs[idx]) || hasSideEffect(val) {
+					break
+				}
+				exprs[idx] = val
+				toElide = append(toElide, nextA)
+			}
+
+			if len(toElide) == 0 {
+				continue
+			}
+
+			initList.Exprs = exprs
+			for _, ws := range toElide {
+				s.elide(ws, "folded into list init")
+				ws.Node = nil
+			}
+			changed = true
+		}
+		return true
+	})
+}
+
+// matchListReplace reports whether aStmt is a single-element llListReplaceList
+// write to the variable identified by uid:
+//
+//   v = llListReplaceList(v, [val], idx, idx)
+//
+// where idx is a non-negative integer constant and val does not read v.
+// Returns the index, the replacement value, and whether the match succeeded.
+func matchListReplace(aStmt *AStatement, uid UniqueID) (int, Expression, bool) {
+	b, ok := aStmt.Node.(*Binop)
+	if !ok || b.Op != '=' {
+		return 0, nil, false
+	}
+	lhs, ok := b.Left.(*LValue)
+	if !ok || lhs.Source == nil || lhs.Source.Uid != uid {
+		return 0, nil, false
+	}
+	call, ok := b.Right.(*Call)
+	if !ok || call.Name != "llListReplaceList" || len(call.Parameters) != 4 {
+		return 0, nil, false
+	}
+	baseLV, ok := call.Parameters[0].(*LValue)
+	if !ok || baseLV.Source == nil || baseLV.Source.Uid != uid {
+		return 0, nil, false
+	}
+	valList, ok := call.Parameters[1].(*List)
+	if !ok || len(valList.Exprs) != 1 {
+		return 0, nil, false
+	}
+	startC, ok1 := call.Parameters[2].(*IntConstant)
+	endC, ok2 := call.Parameters[3].(*IntConstant)
+	if !ok1 || !ok2 || startC.Val != endC.Val || startC.Val < 0 {
+		return 0, nil, false
+	}
+	val := valList.Exprs[0]
+	if foldHasUID(val, uid) {
+		return 0, nil, false
+	}
+	return int(startC.Val), val, true
+}

@@ -120,6 +120,7 @@ func (s *Script) Optimize() {
 		s.CheckUndefined()
 		s.CheckSideEfects()
 		s.ExpandPureAndIf()
+		s.FoldStructInit()
 		s.FoldWriteChains()
 		s.FoldGlobalWriteChains()
 		s.CheckVars()
@@ -151,6 +152,7 @@ func (s *Script) Optimize() {
 		s.changed = false
 		s.Optimize1()
 		s.Rewrite()
+		s.FoldStructInit()
 		if s.lexer.pragmas["elide-assignments"] {
 			s.ElideUnusedAssignments()
 		}
