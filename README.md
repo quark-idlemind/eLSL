@@ -61,6 +61,13 @@ Extensions](#language-extensions), [Control Flow](#control-flow),
 the [Optimization Pipeline](#optimization-pipeline), and all available
 pragmas and flags.
 
+## Viewer Integration
+
+The `lslparse` program cannot be used directly with a Second Life viewer.
+The `EDITOR` environment variable must be set to a program or script that
+calls `lslparse` to transpile eLSL into standard LSL before the viewer
+receives the output.
+
 ## Development and Credits
 
 **lslparse** was originally written by **Quark Idlemind** to make
