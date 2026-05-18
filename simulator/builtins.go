@@ -2,15 +2,14 @@ package simulator
 
 import (
 	"fmt"
-	"math"
-	"math/rand"
 	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
+
+	"github.com/quark-idlemind/lslsim/lsl"
 )
 
 func makeBuiltins() map[string]func(*Sim, []Value) Value {
@@ -134,552 +133,181 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 
 	// -- Math ----------------------------------------------------------------
 	m["llAbs"] = func(_ *Sim, args []Value) Value {
-		v := iarg(args, 0)
-		if v < 0 {
-			return IntVal(-v)
-		}
-		return IntVal(v)
+		return fromLSLInt(lsl.LLAbs(toLSLInt(args, 0)))
 	}
 	m["llFabs"] = func(_ *Sim, args []Value) Value {
-		return FloatVal(math.Abs(farg(args, 0)))
+		return fromLSLFloat(lsl.LLFabs(toLSLFloat(args, 0)))
 	}
 	m["llSqrt"] = func(_ *Sim, args []Value) Value {
-		return FloatVal(math.Sqrt(farg(args, 0)))
+		return fromLSLFloat(lsl.LLSqrt(toLSLFloat(args, 0)))
 	}
 	m["llPow"] = func(_ *Sim, args []Value) Value {
-		return FloatVal(math.Pow(farg(args, 0), farg(args, 1)))
+		return fromLSLFloat(lsl.LLPow(toLSLFloat(args, 0), toLSLFloat(args, 1)))
 	}
 	m["llFloor"] = func(_ *Sim, args []Value) Value {
-		return IntVal(int32(math.Floor(farg(args, 0))))
+		return fromLSLInt(lsl.LLFloor(toLSLFloat(args, 0)))
 	}
 	m["llCeil"] = func(_ *Sim, args []Value) Value {
-		return IntVal(int32(math.Ceil(farg(args, 0))))
+		return fromLSLInt(lsl.LLCeil(toLSLFloat(args, 0)))
 	}
 	m["llRound"] = func(_ *Sim, args []Value) Value {
-		return IntVal(int32(math.Round(farg(args, 0))))
+		return fromLSLInt(lsl.LLRound(toLSLFloat(args, 0)))
 	}
 	m["llLog"] = func(_ *Sim, args []Value) Value {
-		return FloatVal(math.Log(farg(args, 0)))
+		return fromLSLFloat(lsl.LLLog(toLSLFloat(args, 0)))
 	}
 	m["llLog10"] = func(_ *Sim, args []Value) Value {
-		return FloatVal(math.Log10(farg(args, 0)))
+		return fromLSLFloat(lsl.LLLog10(toLSLFloat(args, 0)))
 	}
 	m["llSin"] = func(_ *Sim, args []Value) Value {
-		return FloatVal(math.Sin(farg(args, 0)))
+		return fromLSLFloat(lsl.LLSin(toLSLFloat(args, 0)))
 	}
 	m["llCos"] = func(_ *Sim, args []Value) Value {
-		return FloatVal(math.Cos(farg(args, 0)))
+		return fromLSLFloat(lsl.LLCos(toLSLFloat(args, 0)))
 	}
 	m["llTan"] = func(_ *Sim, args []Value) Value {
-		return FloatVal(math.Tan(farg(args, 0)))
+		return fromLSLFloat(lsl.LLTan(toLSLFloat(args, 0)))
 	}
 	m["llAsin"] = func(_ *Sim, args []Value) Value {
-		return FloatVal(math.Asin(farg(args, 0)))
+		return fromLSLFloat(lsl.LLAsin(toLSLFloat(args, 0)))
 	}
 	m["llAcos"] = func(_ *Sim, args []Value) Value {
-		return FloatVal(math.Acos(farg(args, 0)))
+		return fromLSLFloat(lsl.LLAcos(toLSLFloat(args, 0)))
 	}
 	m["llAtan2"] = func(_ *Sim, args []Value) Value {
-		return FloatVal(math.Atan2(farg(args, 0), farg(args, 1)))
+		return fromLSLFloat(lsl.LLAtan2(toLSLFloat(args, 0), toLSLFloat(args, 1)))
 	}
 	m["llFrand"] = func(_ *Sim, args []Value) Value {
-		mag := farg(args, 0)
-		return FloatVal(rand.Float64() * mag)
+		return fromLSLFloat(lsl.LLFrand(toLSLFloat(args, 0)))
 	}
 	m["llModPow"] = func(_ *Sim, args []Value) Value {
-		base, exp, mod := int64(iarg(args, 0)), int64(iarg(args, 1)), int64(iarg(args, 2))
-		if mod == 0 {
-			return IntVal(0)
-		}
-		result := int64(1)
-		base = base % mod
-		for exp > 0 {
-			if exp%2 == 1 {
-				result = (result * base) % mod
-			}
-			exp /= 2
-			base = (base * base) % mod
-		}
-		return IntVal(int32(result))
+		return fromLSLInt(lsl.LLModPow(toLSLInt(args, 0), toLSLInt(args, 1), toLSLInt(args, 2)))
 	}
 
 	// -- String --------------------------------------------------------------
 	m["llStringLength"] = func(_ *Sim, args []Value) Value {
-		return IntVal(int32(utf8.RuneCountInString(sarg(args, 0))))
+		return fromLSLInt(lsl.LLStringLength(toLSLString(args, 0)))
 	}
 	m["llGetSubString"] = func(_ *Sim, args []Value) Value {
-		s := sarg(args, 0)
-		runes := []rune(s)
-		n := len(runes)
-		start := lslIndex(iarg(args, 1), n)
-		end := lslIndex(iarg(args, 2), n)
-		if start < 0 || end < 0 || start > end {
-			return StringVal("")
-		}
-		if start >= n {
-			return StringVal("")
-		}
-		if end >= n {
-			end = n - 1
-		}
-		return StringVal(string(runes[start : end+1]))
+		return fromLSLString(lsl.LLGetSubString(toLSLString(args, 0), toLSLInt(args, 1), toLSLInt(args, 2)))
 	}
 	m["llDeleteSubString"] = func(_ *Sim, args []Value) Value {
-		s := sarg(args, 0)
-		runes := []rune(s)
-		n := len(runes)
-		start := lslIndex(iarg(args, 1), n)
-		end := lslIndex(iarg(args, 2), n)
-		if start < 0 || start > end || start >= n {
-			return StringVal(s)
-		}
-		if end >= n {
-			end = n - 1
-		}
-		return StringVal(string(append(runes[:start], runes[end+1:]...)))
+		return fromLSLString(lsl.LLDeleteSubString(toLSLString(args, 0), toLSLInt(args, 1), toLSLInt(args, 2)))
 	}
 	m["llInsertString"] = func(_ *Sim, args []Value) Value {
-		s := sarg(args, 0)
-		runes := []rune(s)
-		n := len(runes)
-		pos := int(iarg(args, 1))
-		ins := []rune(sarg(args, 2))
-		if pos < 0 {
-			pos = n + pos + 1
-		}
-		if pos < 0 {
-			pos = 0
-		}
-		if pos > n {
-			pos = n
-		}
-		result := make([]rune, 0, n+len(ins))
-		result = append(result, runes[:pos]...)
-		result = append(result, ins...)
-		result = append(result, runes[pos:]...)
-		return StringVal(string(result))
+		return fromLSLString(lsl.LLInsertString(toLSLString(args, 0), toLSLInt(args, 1), toLSLString(args, 2)))
 	}
 	m["llSubStringIndex"] = func(_ *Sim, args []Value) Value {
-		s := sarg(args, 0)
-		sub := sarg(args, 1)
-		idx := strings.Index(s, sub)
-		return IntVal(int32(idx))
+		return fromLSLInt(lsl.LLSubStringIndex(toLSLString(args, 0), toLSLString(args, 1)))
 	}
 	m["llToUpper"] = func(_ *Sim, args []Value) Value {
-		return StringVal(strings.ToUpper(sarg(args, 0)))
+		return fromLSLString(lsl.LLToUpper(toLSLString(args, 0)))
 	}
 	m["llToLower"] = func(_ *Sim, args []Value) Value {
-		return StringVal(strings.ToLower(sarg(args, 0)))
+		return fromLSLString(lsl.LLToLower(toLSLString(args, 0)))
 	}
 	m["llStringTrim"] = func(_ *Sim, args []Value) Value {
-		s := sarg(args, 0)
-		mode := iarg(args, 1)
-		switch mode {
-		case 1: // STRING_TRIM_HEAD
-			return StringVal(strings.TrimLeft(s, " \t\n\r"))
-		case 2: // STRING_TRIM_TAIL
-			return StringVal(strings.TrimRight(s, " \t\n\r"))
-		default:
-			return StringVal(strings.TrimSpace(s))
-		}
+		return fromLSLString(lsl.LLStringTrim(toLSLString(args, 0), toLSLInt(args, 1)))
 	}
 	m["llStringToBase64"] = func(_ *Sim, args []Value) Value {
-		import_b64 := func(s string) string {
-			const b64chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-			b := []byte(s)
-			var result strings.Builder
-			for i := 0; i < len(b); i += 3 {
-				var block [3]byte
-				n := copy(block[:], b[i:])
-				result.WriteByte(b64chars[(block[0]>>2)&0x3F])
-				result.WriteByte(b64chars[((block[0]&3)<<4)|((block[1]>>4)&0xF)])
-				if n > 1 {
-					result.WriteByte(b64chars[((block[1]&0xF)<<2)|((block[2]>>6)&0x3)])
-				} else {
-					result.WriteByte('=')
-				}
-				if n > 2 {
-					result.WriteByte(b64chars[block[2]&0x3F])
-				} else {
-					result.WriteByte('=')
-				}
-			}
-			return result.String()
-		}
-		return StringVal(import_b64(sarg(args, 0)))
+		return fromLSLString(lsl.LLStringToBase64(toLSLString(args, 0)))
 	}
 	m["llBase64ToString"] = func(_ *Sim, args []Value) Value {
-		// Simple base64 decode
-		s := sarg(args, 0)
-		const b64chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-		decode := func(c byte) int {
-			idx := strings.IndexByte(b64chars, c)
-			return idx
-		}
-		var result []byte
-		for i := 0; i+3 < len(s); i += 4 {
-			a, b, c, d := decode(s[i]), decode(s[i+1]), decode(s[i+2]), decode(s[i+3])
-			if a < 0 || b < 0 {
-				break
-			}
-			result = append(result, byte((a<<2)|(b>>4)))
-			if s[i+2] != '=' && c >= 0 {
-				result = append(result, byte(((b&0xF)<<4)|(c>>2)))
-				if s[i+3] != '=' && d >= 0 {
-					result = append(result, byte(((c&3)<<6)|d))
-				}
-			}
-		}
-		return StringVal(string(result))
+		return fromLSLString(lsl.LLBase64ToString(toLSLString(args, 0)))
 	}
 
 	// -- List ----------------------------------------------------------------
 	m["llGetListLength"] = func(_ *Sim, args []Value) Value {
-		return IntVal(int32(len(larg(args, 0))))
+		return fromLSLInt(lsl.LLGetListLength(toLSLList(args, 0)))
 	}
 	m["llList2String"] = func(_ *Sim, args []Value) Value {
-		l := larg(args, 0)
-		i := int(iarg(args, 1))
-		i = listIdx(i, len(l))
-		if i < 0 || i >= len(l) {
-			return StringVal("")
-		}
-		return StringVal(l[i].String())
+		return fromLSLString(lsl.LLList2String(toLSLList(args, 0), toLSLInt(args, 1)))
 	}
 	m["llList2Integer"] = func(_ *Sim, args []Value) Value {
-		l := larg(args, 0)
-		i := int(iarg(args, 1))
-		i = listIdx(i, len(l))
-		if i < 0 || i >= len(l) {
-			return IntVal(0)
-		}
-		return l[i].ToInt()
+		return fromLSLInt(lsl.LLList2Integer(toLSLList(args, 0), toLSLInt(args, 1)))
 	}
 	m["llList2Float"] = func(_ *Sim, args []Value) Value {
-		l := larg(args, 0)
-		i := int(iarg(args, 1))
-		i = listIdx(i, len(l))
-		if i < 0 || i >= len(l) {
-			return FloatVal(0)
-		}
-		return l[i].ToFloat()
+		return fromLSLFloat(lsl.LLList2Float(toLSLList(args, 0), toLSLInt(args, 1)))
 	}
 	m["llList2Vector"] = func(_ *Sim, args []Value) Value {
-		l := larg(args, 0)
-		i := int(iarg(args, 1))
-		i = listIdx(i, len(l))
-		if i < 0 || i >= len(l) {
-			return VectorVal(0, 0, 0)
-		}
-		return l[i].ToVector()
+		return fromLSLVec(lsl.LLList2Vector(toLSLList(args, 0), toLSLInt(args, 1)))
 	}
 	m["llList2Rot"] = func(_ *Sim, args []Value) Value {
-		l := larg(args, 0)
-		i := int(iarg(args, 1))
-		i = listIdx(i, len(l))
-		if i < 0 || i >= len(l) {
-			return RotationVal(0, 0, 0, 1)
-		}
-		return l[i].ToRotation()
+		return fromLSLRot(lsl.LLList2Rot(toLSLList(args, 0), toLSLInt(args, 1)))
 	}
 	m["llList2Key"] = func(_ *Sim, args []Value) Value {
-		l := larg(args, 0)
-		i := int(iarg(args, 1))
-		i = listIdx(i, len(l))
-		if i < 0 || i >= len(l) {
-			return KeyVal("00000000-0000-0000-0000-000000000000")
-		}
-		return KeyVal(l[i].String())
+		return fromLSLKey(lsl.LLList2Key(toLSLList(args, 0), toLSLInt(args, 1)))
 	}
 	m["llList2List"] = func(_ *Sim, args []Value) Value {
-		l := larg(args, 0)
-		n := len(l)
-		start := lslIndex(iarg(args, 1), n)
-		end := lslIndex(iarg(args, 2), n)
-		if start < 0 || end < start || start >= n {
-			return ListVal(nil)
-		}
-		if end >= n {
-			end = n - 1
-		}
-		cp := make([]Value, end-start+1)
-		copy(cp, l[start:end+1])
-		return ListVal(cp)
+		return fromLSLList(lsl.LLList2List(toLSLList(args, 0), toLSLInt(args, 1), toLSLInt(args, 2)))
 	}
 	m["llListReplaceList"] = func(_ *Sim, args []Value) Value {
-		dest := larg(args, 0)
-		src := larg(args, 1)
-		n := len(dest)
-		start := lslIndex(iarg(args, 2), n)
-		end := lslIndex(iarg(args, 3), n)
-		if start < 0 {
-			start = 0
-		}
-		if end >= n {
-			end = n - 1
-		}
-		var result []Value
-		result = append(result, dest[:start]...)
-		result = append(result, src...)
-		if end+1 < n {
-			result = append(result, dest[end+1:]...)
-		}
-		return ListVal(result)
+		return fromLSLList(lsl.LLListReplaceList(toLSLList(args, 0), toLSLList(args, 1), toLSLInt(args, 2), toLSLInt(args, 3)))
 	}
 	m["llListInsertList"] = func(_ *Sim, args []Value) Value {
-		dest := larg(args, 0)
-		src := larg(args, 1)
-		pos := int(iarg(args, 2))
-		n := len(dest)
-		if pos < 0 {
-			pos = n + pos
-		}
-		if pos < 0 {
-			pos = 0
-		}
-		if pos > n {
-			pos = n
-		}
-		var result []Value
-		result = append(result, dest[:pos]...)
-		result = append(result, src...)
-		result = append(result, dest[pos:]...)
-		return ListVal(result)
+		return fromLSLList(lsl.LLListInsertList(toLSLList(args, 0), toLSLList(args, 1), toLSLInt(args, 2)))
 	}
 	m["llDeleteSubList"] = func(_ *Sim, args []Value) Value {
-		l := larg(args, 0)
-		n := len(l)
-		start := lslIndex(iarg(args, 1), n)
-		end := lslIndex(iarg(args, 2), n)
-		if start < 0 || start > end {
-			return ListVal(append([]Value{}, l...))
-		}
-		if end >= n {
-			end = n - 1
-		}
-		var result []Value
-		result = append(result, l[:start]...)
-		if end+1 < n {
-			result = append(result, l[end+1:]...)
-		}
-		return ListVal(result)
+		return fromLSLList(lsl.LLDeleteSubList(toLSLList(args, 0), toLSLInt(args, 1), toLSLInt(args, 2)))
 	}
 	m["llListFindList"] = func(_ *Sim, args []Value) Value {
-		haystack := larg(args, 0)
-		needle := larg(args, 1)
-		if len(needle) == 0 {
-			return IntVal(0)
-		}
-		for i := 0; i <= len(haystack)-len(needle); i++ {
-			match := true
-			for j, v := range needle {
-				if !valEqual(haystack[i+j], v) {
-					match = false
-					break
-				}
-			}
-			if match {
-				return IntVal(int32(i))
-			}
-		}
-		return IntVal(-1)
+		return fromLSLInt(lsl.LLListFindList(toLSLList(args, 0), toLSLList(args, 1)))
 	}
 	m["llDumpList2String"] = func(_ *Sim, args []Value) Value {
-		l := larg(args, 0)
-		sep := sarg(args, 1)
-		parts := make([]string, len(l))
-		for i, v := range l {
-			parts[i] = v.String()
-		}
-		return StringVal(strings.Join(parts, sep))
+		return fromLSLString(lsl.LLDumpList2String(toLSLList(args, 0), toLSLString(args, 1)))
 	}
 	m["llList2CSV"] = func(_ *Sim, args []Value) Value {
-		l := larg(args, 0)
-		parts := make([]string, len(l))
-		for i, v := range l {
-			parts[i] = v.String()
-		}
-		return StringVal(strings.Join(parts, ", "))
+		return fromLSLString(lsl.LLList2CSV(toLSLList(args, 0)))
 	}
 	m["llCSV2List"] = func(_ *Sim, args []Value) Value {
-		s := sarg(args, 0)
-		parts := strings.Split(s, ",")
-		vals := make([]Value, len(parts))
-		for i, p := range parts {
-			vals[i] = StringVal(strings.TrimSpace(p))
-		}
-		return ListVal(vals)
+		return fromLSLList(lsl.LLCSV2List(toLSLString(args, 0)))
 	}
 	m["llParseString2List"] = func(_ *Sim, args []Value) Value {
-		s := sarg(args, 0)
-		seps := larg(args, 1)
-		// Simple split on each separator
-		result := []string{s}
-		for _, sep := range seps {
-			sepStr := sep.String()
-			if sepStr == "" {
-				continue
-			}
-			var next []string
-			for _, part := range result {
-				sub := strings.Split(part, sepStr)
-				next = append(next, sub...)
-			}
-			result = next
-		}
-		vals := make([]Value, 0, len(result))
-		for _, r := range result {
-			if r != "" {
-				vals = append(vals, StringVal(r))
-			}
-		}
-		return ListVal(vals)
+		return fromLSLList(lsl.LLParseString2List(toLSLString(args, 0), toLSLList(args, 1), toLSLList(args, 2)))
 	}
 	m["llParseStringKeepNulls"] = func(_ *Sim, args []Value) Value {
-		s := sarg(args, 0)
-		seps := larg(args, 1)
-		result := []string{s}
-		for _, sep := range seps {
-			sepStr := sep.String()
-			if sepStr == "" {
-				continue
-			}
-			var next []string
-			for _, part := range result {
-				next = append(next, strings.Split(part, sepStr)...)
-			}
-			result = next
-		}
-		vals := make([]Value, len(result))
-		for i, r := range result {
-			vals[i] = StringVal(r)
-		}
-		return ListVal(vals)
+		return fromLSLList(lsl.LLParseStringKeepNulls(toLSLString(args, 0), toLSLList(args, 1), toLSLList(args, 2)))
 	}
 	m["llListSort"] = func(_ *Sim, args []Value) Value {
-		l := append([]Value{}, larg(args, 0)...)
-		stride := int(iarg(args, 1))
-		asc := iarg(args, 2) != 0
-		if stride < 1 {
-			stride = 1
-		}
-		// Sort chunks of stride by first element
-		chunks := make([][]Value, len(l)/stride)
-		for i := range chunks {
-			chunks[i] = l[i*stride : (i+1)*stride]
-		}
-		sort.SliceStable(chunks, func(i, j int) bool {
-			a, b := chunks[i][0], chunks[j][0]
-			var less bool
-			switch a.kind {
-			case KInt:
-				less = a.ival < b.ToInt().ival
-			case KFloat:
-				less = a.fval < b.ToFloat().fval
-			default:
-				less = a.String() < b.String()
-			}
-			if asc {
-				return less
-			}
-			return !less
-		})
-		var result []Value
-		for _, chunk := range chunks {
-			result = append(result, chunk...)
-		}
-		return ListVal(result)
+		return fromLSLList(lsl.LLListSort(toLSLList(args, 0), toLSLInt(args, 1), toLSLInt(args, 2)))
 	}
 	m["llListRandomize"] = func(_ *Sim, args []Value) Value {
-		l := append([]Value{}, larg(args, 0)...)
-		rand.Shuffle(len(l), func(i, j int) { l[i], l[j] = l[j], l[i] })
-		return ListVal(l)
+		return fromLSLList(lsl.LLListRandomize(toLSLList(args, 0), toLSLInt(args, 1)))
 	}
 	m["llListStatistics"] = func(_ *Sim, args []Value) Value {
-		// Returns various stats; return 0.0 for simplicity
-		return FloatVal(0)
+		return fromLSLFloat(lsl.LLListStatistics(toLSLInt(args, 0), toLSLList(args, 1)))
 	}
 
 	// -- Vector / Rotation ----------------------------------------------------
 	m["llVecNorm"] = func(_ *Sim, args []Value) Value {
-		v := varg(args, 0)
-		mag := math.Sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2])
-		if mag == 0 {
-			return VectorVal(0, 0, 0)
-		}
-		return VectorVal(v[0]/mag, v[1]/mag, v[2]/mag)
+		return fromLSLVec(lsl.LLVecNorm(toLSLVec(args, 0)))
 	}
 	m["llVecMag"] = func(_ *Sim, args []Value) Value {
-		v := varg(args, 0)
-		return FloatVal(math.Sqrt(v[0]*v[0] + v[1]*v[1] + v[2]*v[2]))
+		return fromLSLFloat(lsl.LLVecMag(toLSLVec(args, 0)))
 	}
 	m["llVecDist"] = func(_ *Sim, args []Value) Value {
-		a, b := varg(args, 0), varg(args, 1)
-		dx, dy, dz := a[0]-b[0], a[1]-b[1], a[2]-b[2]
-		return FloatVal(math.Sqrt(dx*dx + dy*dy + dz*dz))
+		return fromLSLFloat(lsl.LLVecDist(toLSLVec(args, 0), toLSLVec(args, 1)))
 	}
 	m["llEuler2Rot"] = func(_ *Sim, args []Value) Value {
-		v := varg(args, 0)
-		// Convert Euler angles (roll, pitch, yaw) to quaternion
-		cx, cy, cz := math.Cos(v[0]/2), math.Cos(v[1]/2), math.Cos(v[2]/2)
-		sx, sy, sz := math.Sin(v[0]/2), math.Sin(v[1]/2), math.Sin(v[2]/2)
-		return RotationVal(
-			sx*cy*cz+cx*sy*sz,
-			cx*sy*cz-sx*cy*sz,
-			cx*cy*sz+sx*sy*cz,
-			cx*cy*cz-sx*sy*sz,
-		)
+		return fromLSLRot(lsl.LLEuler2Rot(toLSLVec(args, 0)))
 	}
 	m["llRot2Euler"] = func(_ *Sim, args []Value) Value {
-		r := rarg(args, 0)
-		x, y, z, s := r[0], r[1], r[2], r[3]
-		roll := math.Atan2(2*(s*x+y*z), 1-2*(x*x+y*y))
-		pitch := math.Asin(2 * (s*y - z*x))
-		yaw := math.Atan2(2*(s*z+x*y), 1-2*(y*y+z*z))
-		return VectorVal(roll, pitch, yaw)
+		return fromLSLVec(lsl.LLRot2Euler(toLSLRot(args, 0)))
 	}
 	m["llRot2Angle"] = func(_ *Sim, args []Value) Value {
-		r := rarg(args, 0)
-		s := r[3]
-		if s > 1 {
-			s = 1
-		} else if s < -1 {
-			s = -1
-		}
-		return FloatVal(2 * math.Acos(s))
+		return fromLSLFloat(lsl.LLRot2Angle(toLSLRot(args, 0)))
 	}
 	m["llRot2Axis"] = func(_ *Sim, args []Value) Value {
-		r := rarg(args, 0)
-		x, y, z, s := r[0], r[1], r[2], r[3]
-		sinA := math.Sqrt(1 - s*s)
-		if sinA < 0.0005 {
-			return VectorVal(0, 0, 1)
-		}
-		return VectorVal(x/sinA, y/sinA, z/sinA)
+		return fromLSLVec(lsl.LLRot2Axis(toLSLRot(args, 0)))
 	}
 	m["llAngleBetween"] = func(_ *Sim, args []Value) Value {
-		a, b := rarg(args, 0), rarg(args, 1)
-		// angle = 2*acos(|a*b|)
-		dot := a[0]*b[0] + a[1]*b[1] + a[2]*b[2] + a[3]*b[3]
-		if dot > 1 {
-			dot = 1
-		} else if dot < -1 {
-			dot = -1
-		}
-		return FloatVal(2 * math.Acos(math.Abs(dot)))
+		return fromLSLFloat(lsl.LLAngleBetween(toLSLRot(args, 0), toLSLRot(args, 1)))
 	}
 	m["llNormalizeRot"] = func(_ *Sim, args []Value) Value {
-		r := rarg(args, 0)
-		mag := math.Sqrt(r[0]*r[0] + r[1]*r[1] + r[2]*r[2] + r[3]*r[3])
-		if mag == 0 {
-			return RotationVal(0, 0, 0, 1)
-		}
-		return RotationVal(r[0]/mag, r[1]/mag, r[2]/mag, r[3]/mag)
+		return fromLSLRot(lsl.LLNormalizeRot(toLSLRot(args, 0)))
 	}
 	m["llAxes2Rot"] = func(_ *Sim, args []Value) Value {
-		// Convert forward/left/up axes to rotation
-		// Simplified: return identity rotation
-		return RotationVal(0, 0, 0, 1)
+		return fromLSLRot(lsl.LLAxes2Rot(toLSLVec(args, 0), toLSLVec(args, 1), toLSLVec(args, 2)))
 	}
 
 	// -- Time ----------------------------------------------------------------
@@ -973,28 +601,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 
 	// -- Type checking --------------------------------------------------------
 	m["llGetListEntryType"] = func(_ *Sim, args []Value) Value {
-		l := larg(args, 0)
-		i := listIdx(int(iarg(args, 1)), len(l))
-		if i < 0 || i >= len(l) {
-			return IntVal(0) // TYPE_INVALID
-		}
-		switch l[i].kind {
-		case KInt:
-			return IntVal(1) // TYPE_INTEGER
-		case KFloat:
-			return IntVal(2) // TYPE_FLOAT
-		case KString:
-			return IntVal(3) // TYPE_STRING
-		case KKey:
-			return IntVal(4) // TYPE_KEY
-		case KVector:
-			return IntVal(5) // TYPE_VECTOR
-		case KRotation:
-			return IntVal(6) // TYPE_ROTATION
-		case KList:
-			return IntVal(7) // TYPE_LIST
-		}
-		return IntVal(0)
+		return fromLSLInt(lsl.LLGetListEntryType(toLSLList(args, 0), toLSLInt(args, 1)))
 	}
 
 	// -- Listen --------------------------------------------------------------
@@ -1071,8 +678,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 
 	// Key generation stub
 	m["llGenerateKey"] = func(_ *Sim, _ []Value) Value {
-		return KeyVal(fmt.Sprintf("00000000-0000-0000-%04x-%012x",
-			rand.Intn(0xFFFF), rand.Int63n(0xFFFFFFFFFFFF)))
+		return fromLSLKey(lsl.LLGenerateKey())
 	}
 
 	// Printf-style output (lslparse extension)
@@ -1164,24 +770,6 @@ func rarg(args []Value, i int) [4]float64 {
 		return [4]float64{0, 0, 0, 1}
 	}
 	return args[i].ToRotation().rval
-}
-
-// lslIndex converts an LSL index (possibly negative) to a Go index.
-// Negative indices count from the end.
-func lslIndex(idx int32, length int) int {
-	i := int(idx)
-	if i < 0 {
-		i = length + i
-	}
-	return i
-}
-
-// listIdx converts an LSL list index (negative = from end) to a Go index.
-func listIdx(i, length int) int {
-	if i < 0 {
-		i = length + i
-	}
-	return i
 }
 
 // -- PRIM_TYPE reflect helpers ------------------------------------------------
