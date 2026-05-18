@@ -142,6 +142,9 @@ receives the output.
 | `-v`                   | Verbose diagnostic output                                |
 | `--norc`               | Do not load `.lslrc` configuration files                 |
 | `--info`               | Print the number of optimizer passes to stdout           |
+| `--std`                | Accept only standard LSL syntax; reject all eLSL extensions |
+| `--noopt`              | Disable all optimizations (shortcut for `-P no-optimize`) |
+| `--pp`                 | Pretty-print mode: implies `--std` and `--noopt`; reformats standard LSL without any optimization |
 | `--defage=DURATION`    | Maximum age of the built-in function definition cache    |
 | `--defcache=PATH`      | Path to the definition cache file                        |
 | `--defsource=URL`      | URL of the remote function definitions source            |
@@ -767,6 +770,7 @@ file.
 | `elide-assignments` | Remove assignments that are overwritten before being read |
 | `no-elide`          | Disable all dead-code and dead-variable elision          |
 | `no-optimize`       | Disable the entire optimization pipeline                 |
+| `standard`          | Accept only standard LSL syntax; reject all eLSL extensions (set by `--std` or `--pp`) |
 | `shrinkNames`       | Rename all user-defined identifiers to the shortest possible names, ordered by usage frequency (most-used gets single-letter names) |
 | `unusedParams`      | Remove function parameters that are never read           |
 | `obfuscate`         | Rename all identifiers and strip all whitespace (implies `relabel`) |

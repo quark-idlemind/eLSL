@@ -343,7 +343,7 @@ Both tools support inlining, but with different maturity and scope.
 | Decode embedded source and exit                      | Yes (`--decode`)                         | No               |
 | Output to file                                       | Stdout only (redirect required)          | Yes (`-o`)       |
 | Error messages for automated processing              | No                                       | Yes (`--emap`)   |
-| Pretty-print without optimization                    | No                                       | Yes (`--prettify`) |
+| Pretty-print without optimization                    | Yes (`--pp`)                             | Yes (`--prettify`) |
 | Separate builtins / function-data files              | No                                       | Yes (`-b`, `-L`) |
 | Resource limits for sandboxed execution              | No                                       | Yes (undocumented `-O rsrclimit`) |
 
@@ -399,6 +399,12 @@ Both tools support inlining, but with different maturity and scope.
 - **Project configuration.** `.lslrc` files allow project-wide settings
   without repeating flags on every invocation.
 
+- **Pretty-print and standard-mode validation.** `--pp` (implies `--std` +
+  `--noopt`) reformats standard LSL without any optimization, identical in
+  purpose to PyOptimizer's `--prettify`.  `--std` alone enforces strict
+  standard LSL syntax without disabling optimization, which is useful for
+  validating that a script uses no eLSL extensions before submitting it.
+
 - **ListAdd transformation.** Both optimizers convert `[a, b, c]` to
   `(list)a + b + c`, which is shorter in Mono bytecode.  lslparse applies
   this as a final post-optimization pass so that compile-time constant
@@ -419,9 +425,6 @@ Both tools support inlining, but with different maturity and scope.
 - **Value range tracking.** Integer and float expression nodes carry minimum
   and maximum value bounds, enabling range-aware constant folding that
   lslparse does not perform.
-
-- **Prettify mode.** Can reformat a script without optimizing it, useful for
-  reading obfuscated scripts or normalizing whitespace.
 
 - **External preprocessor integration.** Using `cpp` or `mcpp` gives access
   to C99 features (variadic macros, token pasting, etc.) that lslparse's
@@ -466,5 +469,5 @@ Both tools support inlining, but with different maturity and scope.
 | Semantic type checking             | Yes      | Yes             |
 | Diagnostic / debug output          | Extensive| Minimal         |
 | Project config files               | Yes      | No              |
-| Pretty-print mode                  | No       | Yes             |
+| Pretty-print mode                  | Yes      | Yes             |
 | Source round-trip (#import)        | Yes      | Partial (header) |
