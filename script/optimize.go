@@ -45,6 +45,11 @@ func (s *Script) Translate() (okay bool) {
 	// pass that reads Parent() triggers an initial reparent.
 	s.needsReparent = true
 
+	if s.lexer.pragmas["standard"] {
+		s.reparentIfNeeded()
+		return true
+	}
+
 	s.ExpandAlias()
 	s.ExpandPragmas()
 	s.ExpandForSimple()
