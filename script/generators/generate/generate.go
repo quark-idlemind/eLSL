@@ -426,7 +426,7 @@ func (n *%s) Compare(o *%s) (diffs []string) {`, sf.Name, sf.Name)
 		}
 	}
 
-	fmt.Print(`
+	fmt.Printf("%s", `
 	if len(diffs) == 0 && n.String() != o.String() {
 		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
 	}
