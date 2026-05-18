@@ -1124,7 +1124,7 @@ func (x *yyLex) nextToken1() (t *token) {
 				// Look for "//@" at the start of a line.
 				// If // was at the start of the line then the
 				// current column must be 2.
-				if x.col != 2 || x.peek() != '@' {
+				if x.col != 2 || x.peek() != '@' || x.standard() {
 					x.eatTo("\n")
 					if x.newlines {
 						// don't eat the newline when
@@ -1168,6 +1168,10 @@ func (x *yyLex) nextToken1() (t *token) {
 			return &token{kind: b}
 		case ':':
 			if x.peek() == '=' {
+				if x.standard() {
+					x.get()
+					return &token{kind: bad, err: ":= not allowed in standard mode"}
+				}
 				x.get()
 				return &token{kind: VAR_ASSIGN}
 			}
@@ -1177,8 +1181,15 @@ func (x *yyLex) nextToken1() (t *token) {
 		case mask:
 			// Process lines that start with # internally.
 			if p := x.last(); p == 0 || p == '\n' {
+				if x.standard() {
+					x.cppLine()
+					return &token{kind: bad, err: "# directives not allowed in standard mode"}
+				}
 				x.cpp()
 				continue
+			}
+			if x.standard() {
+				return &token{kind: bad, err: "# operator not allowed in standard mode"}
 			}
 			return &token{kind: b}
 		case xor:
@@ -1203,10 +1214,16 @@ func (x *yyLex) nextToken1() (t *token) {
 				x.get()
 				return &token{kind: MOD_ASSIGN}
 			case backquote:
+				if x.standard() {
+					return &token{kind: bad, err: "formatted strings not allowed in standard mode"}
+				}
 				x.get()
 				x.getFormatted(true)
 				return x.nextToken1()
 			case quote:
+				if x.standard() {
+					return &token{kind: bad, err: "formatted strings not allowed in standard mode"}
+				}
 				x.get()
 				x.getFormatted(false)
 				return x.nextToken1()
@@ -1291,9 +1308,15 @@ func (x *yyLex) nextToken1() (t *token) {
 				return x.getHex()
 			case 'o', 'O':
 				x.get()
+				if x.standard() {
+					return &token{kind: bad, err: "octal literals not allowed in standard mode"}
+				}
 				return x.getOctal()
 			case 'b', 'B':
 				x.get()
+				if x.standard() {
+					return &token{kind: bad, err: "binary literals not allowed in standard mode"}
+				}
 				return x.getBinary()
 			default:
 				x.unget()
@@ -1311,8 +1334,14 @@ func (x *yyLex) nextToken1() (t *token) {
 		case quote:
 			return x.getString()
 		case squote:
+			if x.standard() {
+				return &token{kind: bad, err: "character literals not allowed in standard mode"}
+			}
 			return x.getChar()
 		case backquote:
+			if x.standard() {
+				return &token{kind: bad, err: "backtick strings not allowed in standard mode"}
+			}
 			return x.getStringLit()
 		default:
 			if (bTypes[b] & isStarting) != 0 {
@@ -1333,6 +1362,10 @@ func (x *yyLex) getHex() *token {
 		b := x.get()
 		switch {
 		case b == '_':
+			if x.standard() {
+				x.unget()
+				return &token{kind: integer, i: v}
+			}
 		case b == 0:
 			return &token{kind: integer, i: v}
 		case b >= '0' && b <= '9':
@@ -1397,6 +1430,10 @@ func (x *yyLex) getNumber() *token {
 		b := x.get()
 		switch {
 		case b == '_':
+			if x.standard() {
+				x.unget()
+				return &token{kind: integer, i: v}
+			}
 		case b == 0:
 			return &token{kind: integer, i: v}
 		case b >= '0' && b <= '9':
@@ -1423,6 +1460,10 @@ func (x *yyLex) getFloat(v float64) *token {
 		case b == 0:
 			return &token{kind: float, f: v}
 		case b == '_':
+			if x.standard() {
+				x.unget()
+				return &token{kind: float, f: v}
+			}
 		case b >= '0' && b <= '9':
 			v += m * float64(b-'0')
 			m = m * 0.1
@@ -1532,9 +1573,17 @@ func (x *yyLex) getStringLit() *token {
 
 func (x *yyLex) getIdentifier() *token {
 	start := x.i - 1
-	if x.data[start] == '$' && x.peek() == '(' {
-		x.get()
-		return &token{kind: L2R}
+	if x.data[start] == '$' {
+		if x.standard() {
+			for (bTypes[x.peek()] & isMiddle) != 0 {
+				x.get()
+			}
+			return &token{kind: bad, err: "$ keywords not allowed in standard mode"}
+		}
+		if x.peek() == '(' {
+			x.get()
+			return &token{kind: L2R}
+		}
 	}
 
 	for (bTypes[x.peek()] & isMiddle) != 0 {
@@ -1554,6 +1603,12 @@ func (x *yyLex) getIdentifier() *token {
 			return &token{kind: bad, err: "invalid special keyword"}
 		}
 		t.kind = IDENTIFIER
+	}
+	if x.standard() {
+		switch t.kind {
+		case LINE, PATH, DATE:
+			t.kind = IDENTIFIER
+		}
 	}
 	return t
 }
@@ -1650,6 +1705,19 @@ func validIdentifier(name []byte) string {
 	return ""
 }
 
+func (x *yyLex) standard() bool {
+	if !x.pragmas["standard"] {
+		return false
+	}
+	// Internal source files (paths starting with $) contain built-in
+	// definitions that use extended syntax.  Exempt them from standard
+	// mode restrictions so the parser can always initialize correctly.
+	if len(x.path) > 0 && x.path[0] == '$' {
+		return false
+	}
+	return true
+}
+
 func (x *yyLex) pragma(pragma string) {
 	if pragma == "" || pragma == "-" {
 		return
@@ -1667,6 +1735,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "no-elide":
 	case "no-optimize":
 	case "shrinkNames":
+	case "standard":
 	case "unusedParams":
 	case "print-call-tree":
 	case "print-tree-post":

@@ -1610,6 +1610,9 @@ yydefault:
 //line grammar.y:532
 		{
 			setScope(&yyVAL, yylex, yyDollar)
+			if yylex.(*yyLex).standard() {
+				yyDollar[1].Errorf("multiple variable declarations not allowed in standard mode")
+			}
 			v := &VariableDecl{
 				yy:   yyDollar[1],
 				Type: yyDollar[1].variable.Type,
@@ -1633,7 +1636,7 @@ yydefault:
 		}
 	case 26:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:556
+//line grammar.y:559
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.variabledecl = &VariableDecl{
@@ -1645,7 +1648,7 @@ yydefault:
 		}
 	case 27:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:566
+//line grammar.y:569
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			// Store the initializer expression as-is.  CheckGlobalConstants
@@ -1660,7 +1663,7 @@ yydefault:
 		}
 	case 28:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:579
+//line grammar.y:582
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.globallist = &GlobalList{
@@ -1672,41 +1675,44 @@ yydefault:
 		}
 	case 29:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:592
+//line grammar.y:595
 		{
 			yyVAL.sval = yyDollar[1].sval
 		}
 	case 30:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:596
+//line grammar.y:599
 		{
 			yyVAL.sval = yyDollar[1].file
 		}
 	case 31:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:600
+//line grammar.y:603
 		{
 			yyVAL.sval = yylex.(*yyLex).date
 		}
 	case 32:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:607
+//line grammar.y:610
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = yyDollar[1].intconstant
 		}
 	case 33:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:612
+//line grammar.y:615
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = yyDollar[1].floatconstant
 		}
 	case 34:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:617
+//line grammar.y:620
 		{
 			setScope(&yyVAL, yylex, yyDollar)
+			if yylex.(*yyLex).standard() {
+				yyDollar[1].Errorf("slice operations not allowed in standard mode")
+			}
 			yyVAL.expression = &Slice{
 				yy:    yyDollar[1],
 				LHS:   &StringConstant{yy: yyDollar[1], Val: yyDollar[1].sval},
@@ -1717,14 +1723,14 @@ yydefault:
 		}
 	case 35:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:628
+//line grammar.y:634
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &StringConstant{yy: yyDollar[1], Val: yyDollar[1].sval}
 		}
 	case 36:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:633
+//line grammar.y:639
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -1736,91 +1742,91 @@ yydefault:
 		}
 	case 37:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:646
+//line grammar.y:652
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.floatconstant = &FloatConstant{yy: yyDollar[1], Val: yyDollar[1].fval}
 		}
 	case 38:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:651
+//line grammar.y:657
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.floatconstant = &FloatConstant{yy: yyDollar[1], Val: -yyDollar[2].fval}
 		}
 	case 39:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:659
+//line grammar.y:665
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.intconstant = &IntConstant{yy: yyDollar[1], Val: yyDollar[1].ival}
 		}
 	case 40:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:664
+//line grammar.y:670
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.intconstant = &IntConstant{yy: yyDollar[1], Val: -yyDollar[2].ival}
 		}
 	case 41:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:669
+//line grammar.y:675
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.intconstant = &IntConstant{yy: yyDollar[1], Val: int32(yyDollar[1].line)}
 		}
 	case 42:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:677
+//line grammar.y:683
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.keyword = INTEGER
 		}
 	case 43:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:682
+//line grammar.y:688
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.keyword = FLOAT
 		}
 	case 44:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:688
+//line grammar.y:694
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.keyword = STRING
 		}
 	case 45:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:694
+//line grammar.y:700
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.keyword = LLKEY
 		}
 	case 46:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:699
+//line grammar.y:705
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.keyword = VECTOR
 		}
 	case 47:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:704
+//line grammar.y:710
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.keyword = QUATERNION
 		}
 	case 48:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:709
+//line grammar.y:715
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.keyword = LIST
 		}
 	case 49:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:717
+//line grammar.y:723
 		{
 			lex := setScope(&yyVAL, yylex, yyDollar)
 			lex.newEvent(yyDollar[2].sval, nil)
@@ -1828,7 +1834,7 @@ yydefault:
 		}
 	case 50:
 		yyDollar = yyS[yypt-7 : yypt+1]
-//line grammar.y:723
+//line grammar.y:729
 		{
 			lex := setScope(&yyVAL, yylex, yyDollar)
 			lex.newEvent(yyDollar[2].sval, yyDollar[5].function.Parameters)
@@ -1836,7 +1842,7 @@ yydefault:
 		}
 	case 51:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:733
+//line grammar.y:739
 		{
 			lex := setScope(&yyVAL, yylex, yyDollar)
 			yyDollar[1].function.Body = yyDollar[2].block
@@ -1845,7 +1851,7 @@ yydefault:
 		}
 	case 52:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:740
+//line grammar.y:746
 		{
 			lex := setScope(&yyVAL, yylex, yyDollar)
 			yyDollar[1].newFunction(yyDollar[1].function)
@@ -1854,7 +1860,7 @@ yydefault:
 		}
 	case 53:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:747
+//line grammar.y:753
 		{
 			lex := setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.function = nil
@@ -1877,52 +1883,52 @@ yydefault:
 		}
 	case 54:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:771
+//line grammar.y:777
 		{
 			yyVAL.strings = []string{" " + yyDollar[1].sval, yyDollar[2].sval}
 		}
 	case 55:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:775
+//line grammar.y:781
 		{
 			yyVAL.strings = []string{"!" + yyDollar[2].sval, yyDollar[3].sval}
 		}
 	case 56:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:779
+//line grammar.y:785
 		{
 			yyVAL.strings = append([]string{" " + yyDollar[1].sval, yyDollar[2].sval}, yyDollar[4].strings...)
 		}
 	case 57:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:783
+//line grammar.y:789
 		{
 			yyVAL.strings = append([]string{"!" + yyDollar[2].sval, yyDollar[3].sval}, yyDollar[5].strings...)
 		}
 	case 58:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:791
+//line grammar.y:797
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.function = yyDollar[1].makeFunction(0, yyDollar[1].sval)
 		}
 	case 59:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:796
+//line grammar.y:802
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.function = yyDollar[2].makeFunction(0, yyDollar[2].sval)
 		}
 	case 60:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:801
+//line grammar.y:807
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.function = yyDollar[1].makeFunction(yyDollar[1].variable.Type, yyDollar[1].variable.Name)
 		}
 	case 61:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:806
+//line grammar.y:812
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.function = yyDollar[1].makeFunction(0, yyDollar[1].sval)
@@ -1930,7 +1936,7 @@ yydefault:
 		}
 	case 62:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:812
+//line grammar.y:818
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.function = yyDollar[2].makeFunction(0, yyDollar[2].sval)
@@ -1938,7 +1944,7 @@ yydefault:
 		}
 	case 63:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:818
+//line grammar.y:824
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.function = yyDollar[1].makeFunction(yyDollar[1].variable.Type, yyDollar[1].variable.Name)
@@ -1946,7 +1952,7 @@ yydefault:
 		}
 	case 64:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:827
+//line grammar.y:833
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.function = &Function{
@@ -1956,7 +1962,7 @@ yydefault:
 		}
 	case 65:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:835
+//line grammar.y:841
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.function = &Function{
@@ -1966,14 +1972,14 @@ yydefault:
 		}
 	case 66:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:846
+//line grammar.y:852
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.variable = yyDollar[1].newParam(yyDollar[1].keyword, yyDollar[2].sval)
 		}
 	case 67:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:851
+//line grammar.y:857
 		{
 			// $struct T name -- singleton struct parameter
 			setScope(&yyVAL, yylex, yyDollar)
@@ -1981,7 +1987,7 @@ yydefault:
 		}
 	case 68:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:857
+//line grammar.y:863
 		{
 			// $struct T []name -- array struct parameter
 			setScope(&yyVAL, yylex, yyDollar)
@@ -1989,7 +1995,7 @@ yydefault:
 		}
 	case 69:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:866
+//line grammar.y:872
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.states = &States{
@@ -1999,7 +2005,7 @@ yydefault:
 		}
 	case 70:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:874
+//line grammar.y:880
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.states = &States{
@@ -2009,7 +2015,7 @@ yydefault:
 		}
 	case 71:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:885
+//line grammar.y:891
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.states = &States{
@@ -2019,7 +2025,7 @@ yydefault:
 		}
 	case 72:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:893
+//line grammar.y:899
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.states = &States{
@@ -2029,7 +2035,7 @@ yydefault:
 		}
 	case 73:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:904
+//line grammar.y:910
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.state = &State{
@@ -2041,7 +2047,7 @@ yydefault:
 		}
 	case 74:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:917
+//line grammar.y:923
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.state = &State{
@@ -2053,7 +2059,7 @@ yydefault:
 		}
 	case 75:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:930
+//line grammar.y:936
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.events = &Events{
@@ -2063,7 +2069,7 @@ yydefault:
 		}
 	case 76:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:938
+//line grammar.y:944
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.events = yyDollar[2].events
@@ -2071,20 +2077,23 @@ yydefault:
 		}
 	case 77:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:947
+//line grammar.y:953
 		{
 			yyVAL.event = yyDollar[1].event
 		}
 	case 78:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:951
+//line grammar.y:957
 		{
+			if yylex.(*yyLex).standard() {
+				yyDollar[1].Errorf("%% event prefix not allowed in standard mode")
+			}
 			yyDollar[2].event.ElideEmpty = true
 			yyVAL.event = yyDollar[2].event
 		}
 	case 79:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:959
+//line grammar.y:968
 		{
 			setScope(&yyVAL, yylex, yyDollar).popScope()
 			yyVAL.event = &Event{
@@ -2095,7 +2104,7 @@ yydefault:
 		}
 	case 80:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:968
+//line grammar.y:977
 		{
 			setScope(&yyVAL, yylex, yyDollar).popScope()
 			yyVAL.event = &Event{
@@ -2107,14 +2116,14 @@ yydefault:
 		}
 	case 81:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:982
+//line grammar.y:991
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.block = yyDollar[1].newBlock(nil)
 		}
 	case 82:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:987
+//line grammar.y:996
 		{
 			setScope(&yyVAL, yylex, yyDollar).popScope()
 			if yyDollar[3].statementlist == nil {
@@ -2125,7 +2134,7 @@ yydefault:
 		}
 	case 83:
 		yyDollar = yyS[yypt-0 : yypt+1]
-//line grammar.y:999
+//line grammar.y:1008
 		{
 			yyVAL.file = yyDollar[0].file
 			yyVAL.line = yyDollar[0].line
@@ -2134,7 +2143,7 @@ yydefault:
 		}
 	case 84:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:1009
+//line grammar.y:1018
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			switch t := yyDollar[1].anything.(type) {
@@ -2152,7 +2161,7 @@ yydefault:
 		}
 	case 85:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:1025
+//line grammar.y:1034
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.statementlist = yyDollar[1].statementlist
@@ -2169,7 +2178,7 @@ yydefault:
 		}
 	case 86:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:1043
+//line grammar.y:1052
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if s, ok := yyDollar[1].anything.(Statement); ok {
@@ -2182,14 +2191,14 @@ yydefault:
 		}
 	case 87:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:1056
+//line grammar.y:1065
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &EmptyStatement{yy: yyDollar[1]}
 		}
 	case 88:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:1061
+//line grammar.y:1070
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &AStatement{
@@ -2203,7 +2212,7 @@ yydefault:
 		}
 	case 89:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1073
+//line grammar.y:1082
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &SwitchState{
@@ -2213,7 +2222,7 @@ yydefault:
 		}
 	case 90:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1081
+//line grammar.y:1090
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &SwitchState{
@@ -2223,7 +2232,7 @@ yydefault:
 		}
 	case 91:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1089
+//line grammar.y:1098
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &Jump{
@@ -2233,7 +2242,7 @@ yydefault:
 		}
 	case 92:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1097
+//line grammar.y:1106
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			n := &Label{
@@ -2245,7 +2254,7 @@ yydefault:
 		}
 	case 93:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:1107
+//line grammar.y:1116
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			n := &Label{
@@ -2257,7 +2266,7 @@ yydefault:
 		}
 	case 94:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1117
+//line grammar.y:1126
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &Return{
@@ -2267,7 +2276,7 @@ yydefault:
 		}
 	case 95:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:1125
+//line grammar.y:1134
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &Return{
@@ -2276,7 +2285,7 @@ yydefault:
 		}
 	case 96:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:1132
+//line grammar.y:1141
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &IReturn{
@@ -2285,7 +2294,7 @@ yydefault:
 		}
 	case 97:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:1139
+//line grammar.y:1148
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &Break{
@@ -2294,7 +2303,7 @@ yydefault:
 		}
 	case 98:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:1146
+//line grammar.y:1155
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &Continue{
@@ -2303,7 +2312,7 @@ yydefault:
 		}
 	case 99:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:1153
+//line grammar.y:1162
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if src := yyDollar[3].Lookup(yyDollar[3].sval); src != nil {
@@ -2315,14 +2324,14 @@ yydefault:
 		}
 	case 100:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:1163
+//line grammar.y:1172
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &AStatement{yy: yyDollar[1], Node: yyDollar[1].expression}
 		}
 	case 101:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:1168
+//line grammar.y:1177
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			decl := &VariableDecl{
@@ -2338,7 +2347,7 @@ yydefault:
 		}
 	case 102:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:1182
+//line grammar.y:1191
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if len(yyDollar[1].variabledecls) == 1 {
@@ -2353,7 +2362,7 @@ yydefault:
 		}
 	case 103:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:1195
+//line grammar.y:1204
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if len(yyDollar[1].variabledecls) == 1 {
@@ -2368,14 +2377,14 @@ yydefault:
 		}
 	case 104:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:1208
+//line grammar.y:1217
 		{
 			setScope(&yyVAL, yylex, yyDollar).popScope()
 			yyVAL.anything = &AStatement{yy: yyDollar[2], Node: yyDollar[2].block}
 		}
 	case 105:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1213
+//line grammar.y:1222
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &If{
@@ -2386,7 +2395,7 @@ yydefault:
 		}
 	case 106:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:1222
+//line grammar.y:1231
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &If{
@@ -2398,7 +2407,7 @@ yydefault:
 		}
 	case 107:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:1232
+//line grammar.y:1241
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &If{
@@ -2409,7 +2418,7 @@ yydefault:
 		}
 	case 108:
 		yyDollar = yyS[yypt-7 : yypt+1]
-//line grammar.y:1241
+//line grammar.y:1250
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &If{
@@ -2421,7 +2430,7 @@ yydefault:
 		}
 	case 109:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:1251
+//line grammar.y:1260
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &If{
@@ -2433,7 +2442,7 @@ yydefault:
 		}
 	case 110:
 		yyDollar = yyS[yypt-7 : yypt+1]
-//line grammar.y:1261
+//line grammar.y:1270
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &If{
@@ -2446,7 +2455,7 @@ yydefault:
 		}
 	case 111:
 		yyDollar = yyS[yypt-9 : yypt+1]
-//line grammar.y:1272
+//line grammar.y:1281
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if isFalse(yyDollar[5].expression) {
@@ -2463,9 +2472,12 @@ yydefault:
 		}
 	case 112:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:1287
+//line grammar.y:1296
 		{
 			setScope(&yyVAL, yylex, yyDollar)
+			if yylex.(*yyLex).standard() {
+				yyDollar[1].Errorf("for() not allowed in standard mode")
+			}
 			yyVAL.anything = &For{
 				yy:    yyDollar[1],
 				Expr2: True,
@@ -2474,9 +2486,12 @@ yydefault:
 		}
 	case 113:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:1296
+//line grammar.y:1308
 		{
 			setScope(&yyVAL, yylex, yyDollar)
+			if yylex.(*yyLex).standard() {
+				yyDollar[1].Errorf("for(expr) not allowed in standard mode")
+			}
 			yyVAL.anything = &For{
 				yy:    yyDollar[1],
 				Expr2: yyDollar[3].expression,
@@ -2485,7 +2500,7 @@ yydefault:
 		}
 	case 114:
 		yyDollar = yyS[yypt-7 : yypt+1]
-//line grammar.y:1305
+//line grammar.y:1320
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &Do{
@@ -2496,7 +2511,7 @@ yydefault:
 		}
 	case 115:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:1314
+//line grammar.y:1329
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = &While{
@@ -2507,14 +2522,14 @@ yydefault:
 		}
 	case 116:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:1323
+//line grammar.y:1338
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.anything = yyDollar[1].statement
 		}
 	case 117:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:1328
+//line grammar.y:1343
 		{
 			setScope(&yyVAL, yylex, yyDollar).popScope()
 			yyDollar[4].switcher.Mode = yyDollar[2].ival
@@ -2522,7 +2537,7 @@ yydefault:
 		}
 	case 118:
 		yyDollar = yyS[yypt-8 : yypt+1]
-//line grammar.y:1334
+//line grammar.y:1349
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyDollar[7].switcher.Expr = yyDollar[4].expression
@@ -2531,7 +2546,7 @@ yydefault:
 		}
 	case 119:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:1341
+//line grammar.y:1356
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyDollar[4].rrange.Target = yyDollar[2].expression.(*LValue)
@@ -2539,7 +2554,7 @@ yydefault:
 		}
 	case 120:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:1347
+//line grammar.y:1362
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyDollar[6].rrange.I = yyDollar[2].expression.(*LValue)
@@ -2548,7 +2563,7 @@ yydefault:
 		}
 	case 121:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:1357
+//line grammar.y:1372
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.rrange = &Range{
@@ -2559,7 +2574,7 @@ yydefault:
 		}
 	case 122:
 		yyDollar = yyS[yypt-7 : yypt+1]
-//line grammar.y:1366
+//line grammar.y:1381
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.rrange = &Range{
@@ -2571,7 +2586,7 @@ yydefault:
 		}
 	case 123:
 		yyDollar = yyS[yypt-9 : yypt+1]
-//line grammar.y:1376
+//line grammar.y:1391
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.rrange = &Range{
@@ -2584,7 +2599,7 @@ yydefault:
 		}
 	case 124:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:1387
+//line grammar.y:1402
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.rrange = &Range{
@@ -2596,7 +2611,7 @@ yydefault:
 		}
 	case 125:
 		yyDollar = yyS[yypt-7 : yypt+1]
-//line grammar.y:1397
+//line grammar.y:1412
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.rrange = &Range{
@@ -2609,28 +2624,28 @@ yydefault:
 		}
 	case 126:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:1411
+//line grammar.y:1426
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.ival = SWITCH
 		}
 	case 127:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:1416
+//line grammar.y:1431
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.ival = RSWITCH
 		}
 	case 128:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:1421
+//line grammar.y:1436
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.ival = ISWITCH
 		}
 	case 129:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:1429
+//line grammar.y:1444
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.switcher = &Switch{
@@ -2640,7 +2655,7 @@ yydefault:
 		}
 	case 130:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:1437
+//line grammar.y:1452
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			cases := append([]*Case{yyDollar[1].switchcase}, yyDollar[2].switcher.Cases...)
@@ -2651,7 +2666,7 @@ yydefault:
 		}
 	case 131:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:1449
+//line grammar.y:1464
 		{
 			setScope(&yyVAL, yylex, yyDollar).popScope()
 			yyVAL.switchcase = &Case{
@@ -2662,7 +2677,7 @@ yydefault:
 		}
 	case 132:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:1458
+//line grammar.y:1473
 		{
 			setScope(&yyVAL, yylex, yyDollar).popScope()
 			yyVAL.switchcase = &Case{
@@ -2672,14 +2687,14 @@ yydefault:
 		}
 	case 135:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1474
+//line grammar.y:1489
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.statement = yyDollar[2].statement
 		}
 	case 136:
 		yyDollar = yyS[yypt-7 : yypt+1]
-//line grammar.y:1482
+//line grammar.y:1497
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yylex.(*yyLex).newlines = false
@@ -2687,7 +2702,7 @@ yydefault:
 		}
 	case 137:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1491
+//line grammar.y:1506
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			v := constEval(yyDollar[3].expression)
@@ -2699,7 +2714,7 @@ yydefault:
 		}
 	case 138:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:1501
+//line grammar.y:1516
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yyDollar[1].Lookup(yyDollar[1].sval) != nil {
@@ -2715,7 +2730,7 @@ yydefault:
 		}
 	case 139:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:1518
+//line grammar.y:1533
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.globallist = &GlobalList{
@@ -2725,7 +2740,7 @@ yydefault:
 		}
 	case 140:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1526
+//line grammar.y:1541
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyDollar[1].globallist.Globals = append(yyDollar[1].globallist.Globals, yyDollar[3].statement)
@@ -2733,7 +2748,7 @@ yydefault:
 		}
 	case 141:
 		yyDollar = yyS[yypt-7 : yypt+1]
-//line grammar.y:1535
+//line grammar.y:1550
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			var s []*Const
@@ -2744,7 +2759,7 @@ yydefault:
 		}
 	case 142:
 		yyDollar = yyS[yypt-11 : yypt+1]
-//line grammar.y:1544
+//line grammar.y:1559
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yylex.(*yyLex).newlines = false
@@ -2764,7 +2779,7 @@ yydefault:
 		}
 	case 143:
 		yyDollar = yyS[yypt-8 : yypt+1]
-//line grammar.y:1565
+//line grammar.y:1580
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yylex.(*yyLex).newlines = false
@@ -2779,7 +2794,7 @@ yydefault:
 		}
 	case 144:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:1581
+//line grammar.y:1596
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yyDollar[2].keyword == LIST {
@@ -2789,7 +2804,7 @@ yydefault:
 		}
 	case 145:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:1589
+//line grammar.y:1604
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yyDollar[4].keyword == LIST {
@@ -2806,7 +2821,7 @@ yydefault:
 		}
 	case 146:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:1607
+//line grammar.y:1622
 		{
 			// struct NAME var; -> singleton, no init
 			setScope(&yyVAL, yylex, yyDollar)
@@ -2822,7 +2837,7 @@ yydefault:
 		}
 	case 147:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:1621
+//line grammar.y:1636
 		{
 			// struct NAME []var; -> array, no init
 			setScope(&yyVAL, yylex, yyDollar)
@@ -2838,7 +2853,7 @@ yydefault:
 		}
 	case 148:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:1635
+//line grammar.y:1650
 		{
 			// struct NAME var = $struct NAME{...};
 			setScope(&yyVAL, yylex, yyDollar)
@@ -2855,7 +2870,7 @@ yydefault:
 		}
 	case 149:
 		yyDollar = yyS[yypt-8 : yypt+1]
-//line grammar.y:1650
+//line grammar.y:1665
 		{
 			// struct NAME []var = { {F:V,...}, ... };
 			setScope(&yyVAL, yylex, yyDollar)
@@ -2872,7 +2887,7 @@ yydefault:
 		}
 	case 150:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:1665
+//line grammar.y:1680
 		{
 			// struct NAME var = expr; (variable copy, element extraction, etc.)
 			setScope(&yyVAL, yylex, yyDollar)
@@ -2889,7 +2904,7 @@ yydefault:
 		}
 	case 151:
 		yyDollar = yyS[yypt-8 : yypt+1]
-//line grammar.y:1680
+//line grammar.y:1695
 		{
 			// struct NAME []var = expr; (slice, variable copy, etc.)
 			setScope(&yyVAL, yylex, yyDollar)
@@ -2906,7 +2921,7 @@ yydefault:
 		}
 	case 152:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:1699
+//line grammar.y:1714
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			sl := yyDollar[4].expression.(*StructLiteral)
@@ -2915,14 +2930,14 @@ yydefault:
 		}
 	case 153:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:1710
+//line grammar.y:1725
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = yyDollar[1].expression
 		}
 	case 154:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1715
+//line grammar.y:1730
 		{
 			// Short form: struct type is known from the enclosing var decl.
 			setScope(&yyVAL, yylex, yyDollar)
@@ -2930,7 +2945,7 @@ yydefault:
 		}
 	case 155:
 		yyDollar = yyS[yypt-0 : yypt+1]
-//line grammar.y:1724
+//line grammar.y:1739
 		{
 			yyVAL.lex = setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.scope = yyVAL.lex.scope
@@ -2938,7 +2953,7 @@ yydefault:
 		}
 	case 156:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1730
+//line grammar.y:1745
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &StructLiteral{
@@ -2949,7 +2964,7 @@ yydefault:
 		}
 	case 157:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:1739
+//line grammar.y:1754
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			sl := yyDollar[5].expression.(*StructLiteral)
@@ -2959,21 +2974,21 @@ yydefault:
 		}
 	case 158:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1750
+//line grammar.y:1765
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.list = yyDollar[2].list
 		}
 	case 159:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:1758
+//line grammar.y:1773
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.list = &List{yy: yyDollar[1], Exprs: []Expression{yyDollar[1].expression}}
 		}
 	case 160:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1763
+//line grammar.y:1778
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.list = yyDollar[3].list
@@ -2981,7 +2996,7 @@ yydefault:
 		}
 	case 161:
 		yyDollar = yyS[yypt-0 : yypt+1]
-//line grammar.y:1772
+//line grammar.y:1787
 		{
 			yyVAL.file = yyDollar[0].file
 			yyVAL.line = yyDollar[0].line
@@ -2990,14 +3005,14 @@ yydefault:
 		}
 	case 162:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:1779
+//line grammar.y:1794
 		{
 			yyVAL.lex = setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.scope = yyVAL.lex.scope
 		}
 	case 163:
 		yyDollar = yyS[yypt-0 : yypt+1]
-//line grammar.y:1786
+//line grammar.y:1801
 		{
 			yyVAL.file = yyDollar[0].file
 			yyVAL.line = yyDollar[0].line
@@ -3008,7 +3023,7 @@ yydefault:
 		}
 	case 164:
 		yyDollar = yyS[yypt-0 : yypt+1]
-//line grammar.y:1798
+//line grammar.y:1813
 		{
 			yyVAL.file = yyDollar[0].file
 			yyVAL.line = yyDollar[0].line
@@ -3018,14 +3033,14 @@ yydefault:
 		}
 	case 165:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1806
+//line grammar.y:1821
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.strings = append([]string{yyDollar[1].sval}, yyDollar[3].strings...)
 		}
 	case 166:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:1814
+//line grammar.y:1829
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			v := &VariableDecl{
@@ -3040,9 +3055,12 @@ yydefault:
 		}
 	case 167:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1827
+//line grammar.y:1842
 		{
 			setScope(&yyVAL, yylex, yyDollar)
+			if yylex.(*yyLex).standard() {
+				yyDollar[1].Errorf("multiple variable declarations not allowed in standard mode")
+			}
 			v := &VariableDecl{
 				yy:   yyDollar[1],
 				Type: yyDollar[1].keyword,
@@ -3064,7 +3082,7 @@ yydefault:
 		}
 	case 168:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:1849
+//line grammar.y:1867
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.variabledecl = &VariableDecl{
@@ -3077,7 +3095,7 @@ yydefault:
 		}
 	case 169:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:1860
+//line grammar.y:1878
 		{
 			yyDollar[3].lex = yyDollar[1].lex
 			setScope(&yyVAL, yylex, yyDollar)
@@ -3086,7 +3104,7 @@ yydefault:
 		}
 	case 170:
 		yyDollar = yyS[yypt-0 : yypt+1]
-//line grammar.y:1870
+//line grammar.y:1888
 		{
 			yyVAL.lex = setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.scope = yyVAL.lex.scope
@@ -3095,21 +3113,21 @@ yydefault:
 		}
 	case 171:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:1877
+//line grammar.y:1895
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.exprlist = yyDollar[1].exprlist
 		}
 	case 172:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:1885
+//line grammar.y:1903
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.exprlist = &ExprList{yy: yyDollar[1], Exprs: []Expression{yyDollar[1].expression}}
 		}
 	case 173:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1890
+//line grammar.y:1908
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.exprlist = yyDollar[3].exprlist
@@ -3117,7 +3135,7 @@ yydefault:
 		}
 	case 174:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:1899
+//line grammar.y:1917
 		{
 			yyVAL.slice = &Slice{
 				yy:    yyDollar[1],
@@ -3127,7 +3145,7 @@ yydefault:
 		}
 	case 175:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:1907
+//line grammar.y:1925
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.slice = &Slice{
@@ -3138,7 +3156,7 @@ yydefault:
 		}
 	case 176:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:1916
+//line grammar.y:1934
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.slice = &Slice{
@@ -3149,7 +3167,7 @@ yydefault:
 		}
 	case 177:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:1925
+//line grammar.y:1943
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.slice = &Slice{
@@ -3160,7 +3178,7 @@ yydefault:
 		}
 	case 178:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:1937
+//line grammar.y:1955
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -3170,7 +3188,7 @@ yydefault:
 		}
 	case 179:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:1945
+//line grammar.y:1963
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -3180,7 +3198,7 @@ yydefault:
 		}
 	case 180:
 		yyDollar = yyS[yypt-8 : yypt+1]
-//line grammar.y:1953
+//line grammar.y:1971
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -3191,7 +3209,7 @@ yydefault:
 		}
 	case 181:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:1962
+//line grammar.y:1980
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -3202,7 +3220,7 @@ yydefault:
 		}
 	case 182:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:1971
+//line grammar.y:1989
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -3213,7 +3231,7 @@ yydefault:
 		}
 	case 183:
 		yyDollar = yyS[yypt-10 : yypt+1]
-//line grammar.y:1980
+//line grammar.y:1998
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -3224,7 +3242,7 @@ yydefault:
 		}
 	case 184:
 		yyDollar = yyS[yypt-8 : yypt+1]
-//line grammar.y:1989
+//line grammar.y:2007
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -3235,7 +3253,7 @@ yydefault:
 		}
 	case 185:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:1998
+//line grammar.y:2016
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -3246,7 +3264,7 @@ yydefault:
 		}
 	case 186:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:2007
+//line grammar.y:2025
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -3257,7 +3275,7 @@ yydefault:
 		}
 	case 187:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:2016
+//line grammar.y:2034
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -3268,7 +3286,7 @@ yydefault:
 		}
 	case 188:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:2025
+//line grammar.y:2043
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -3279,7 +3297,7 @@ yydefault:
 		}
 	case 189:
 		yyDollar = yyS[yypt-8 : yypt+1]
-//line grammar.y:2034
+//line grammar.y:2052
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -3290,7 +3308,7 @@ yydefault:
 		}
 	case 190:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:2043
+//line grammar.y:2061
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -3300,7 +3318,7 @@ yydefault:
 		}
 	case 191:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:2051
+//line grammar.y:2069
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -3311,7 +3329,7 @@ yydefault:
 		}
 	case 192:
 		yyDollar = yyS[yypt-8 : yypt+1]
-//line grammar.y:2060
+//line grammar.y:2078
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -3322,9 +3340,12 @@ yydefault:
 		}
 	case 196:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:2075
+//line grammar.y:2093
 		{
 			setScope(&yyVAL, yylex, yyDollar)
+			if yylex.(*yyLex).standard() {
+				yyDollar[1].Errorf("slice operations not allowed in standard mode")
+			}
 			yyDollar[2].slice.yy = yyDollar[1]
 			yyDollar[2].slice.Type = yyDollar[1].checkList(yyDollar[1].sval)
 			yyDollar[2].slice.LHS = yyDollar[1].newLValue(yyDollar[1].sval)
@@ -3333,7 +3354,7 @@ yydefault:
 		}
 	case 197:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2084
+//line grammar.y:2105
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Binop{
@@ -3345,7 +3366,7 @@ yydefault:
 		}
 	case 198:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2094
+//line grammar.y:2115
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Binop{
@@ -3357,7 +3378,7 @@ yydefault:
 		}
 	case 199:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2104
+//line grammar.y:2125
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Binop{
@@ -3369,7 +3390,7 @@ yydefault:
 		}
 	case 200:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2114
+//line grammar.y:2135
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Binop{
@@ -3381,7 +3402,7 @@ yydefault:
 		}
 	case 201:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2124
+//line grammar.y:2145
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Binop{
@@ -3393,7 +3414,7 @@ yydefault:
 		}
 	case 202:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2134
+//line grammar.y:2155
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Binop{
@@ -3405,7 +3426,7 @@ yydefault:
 		}
 	case 203:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2144
+//line grammar.y:2165
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Binop{
@@ -3422,7 +3443,7 @@ yydefault:
 		}
 	case 204:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2159
+//line grammar.y:2180
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Binop{
@@ -3439,7 +3460,7 @@ yydefault:
 		}
 	case 205:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2174
+//line grammar.y:2195
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Binop{
@@ -3456,7 +3477,7 @@ yydefault:
 		}
 	case 206:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2189
+//line grammar.y:2210
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Binop{
@@ -3473,7 +3494,7 @@ yydefault:
 		}
 	case 207:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2204
+//line grammar.y:2225
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Binop{
@@ -3490,133 +3511,133 @@ yydefault:
 		}
 	case 208:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2219
+//line grammar.y:2240
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], EQ, yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 209:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2224
+//line grammar.y:2245
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], NEQ, yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 210:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2229
+//line grammar.y:2250
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], LEQ, yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 211:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2234
+//line grammar.y:2255
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], GEQ, yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 212:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2239
+//line grammar.y:2260
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], '<', yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 213:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2244
+//line grammar.y:2265
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], '>', yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 214:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2249
+//line grammar.y:2270
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], '+', yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 215:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2254
+//line grammar.y:2275
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], '-', yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 216:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2259
+//line grammar.y:2280
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], '*', yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 217:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2264
+//line grammar.y:2285
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], '/', yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 218:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2269
+//line grammar.y:2290
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], '%', yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 219:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2274
+//line grammar.y:2295
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], '&', yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 220:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2279
+//line grammar.y:2300
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], '|', yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 221:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2284
+//line grammar.y:2305
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], '^', yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 222:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2289
+//line grammar.y:2310
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], BOOLEAN_AND, yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 223:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2294
+//line grammar.y:2315
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], BOOLEAN_OR, yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 224:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2299
+//line grammar.y:2320
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], SHIFT_LEFT, yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 225:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2304
+//line grammar.y:2325
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], SHIFT_RIGHT, yyDollar[1].expression, yyDollar[3].expression)
 		}
 	case 226:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:2312
+//line grammar.y:2333
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			switch t := yyDollar[2].expression.(type) {
@@ -3634,7 +3655,7 @@ yydefault:
 		}
 	case 227:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:2328
+//line grammar.y:2349
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Prefix{
@@ -3645,7 +3666,7 @@ yydefault:
 		}
 	case 228:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:2337
+//line grammar.y:2358
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Prefix{
@@ -3656,14 +3677,14 @@ yydefault:
 		}
 	case 229:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:2346
+//line grammar.y:2367
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = doBinop(yyDollar[2], SHIFT_LEFT, One, yyDollar[2].expression)
 		}
 	case 230:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:2351
+//line grammar.y:2372
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Prefix{
@@ -3674,7 +3695,7 @@ yydefault:
 		}
 	case 231:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:2360
+//line grammar.y:2381
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Prefix{
@@ -3685,21 +3706,21 @@ yydefault:
 		}
 	case 232:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:2369
+//line grammar.y:2390
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = yyDollar[1].typecast
 		}
 	case 233:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:2374
+//line grammar.y:2395
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = yyDollar[1].expression
 		}
 	case 234:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2379
+//line grammar.y:2400
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if isNumeric(yyDollar[2].expression) != 0 {
@@ -3713,16 +3734,19 @@ yydefault:
 		}
 	case 235:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:2391
+//line grammar.y:2412
 		{
 			setScope(&yyVAL, yylex, yyDollar)
+			if yylex.(*yyLex).standard() {
+				yyDollar[1].Errorf("slice operations not allowed in standard mode")
+			}
 			yyDollar[4].slice.yy = yyDollar[1]
 			yyDollar[4].slice.LHS = yyDollar[2].expression
 			yyVAL.expression = yyDollar[4].slice
 		}
 	case 236:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:2401
+//line grammar.y:2425
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.typecast = &Typecast{
@@ -3733,7 +3757,7 @@ yydefault:
 		}
 	case 237:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:2410
+//line grammar.y:2434
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.typecast = &Typecast{
@@ -3744,7 +3768,7 @@ yydefault:
 		}
 	case 238:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:2419
+//line grammar.y:2443
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.typecast = &Typecast{
@@ -3755,7 +3779,7 @@ yydefault:
 		}
 	case 239:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:2428
+//line grammar.y:2452
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.typecast = &Typecast{
@@ -3766,7 +3790,7 @@ yydefault:
 		}
 	case 240:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:2437
+//line grammar.y:2461
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.typecast = &Typecast{
@@ -3777,35 +3801,35 @@ yydefault:
 		}
 	case 241:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:2449
+//line grammar.y:2473
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = yyDollar[1].vector
 		}
 	case 242:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:2454
+//line grammar.y:2478
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = yyDollar[1].quaternion
 		}
 	case 243:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:2459
+//line grammar.y:2483
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = yyDollar[1].list
 		}
 	case 244:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:2464
+//line grammar.y:2488
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = yyDollar[1].expression
 		}
 	case 245:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:2469
+//line grammar.y:2493
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Postfix{
@@ -3816,7 +3840,7 @@ yydefault:
 		}
 	case 246:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:2478
+//line grammar.y:2502
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Postfix{
@@ -3827,7 +3851,7 @@ yydefault:
 		}
 	case 247:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:2487
+//line grammar.y:2511
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if len(yyDollar[3].exprlist.Exprs) != 1 {
@@ -3841,7 +3865,7 @@ yydefault:
 		}
 	case 248:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:2499
+//line grammar.y:2523
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = &Call{
@@ -3852,9 +3876,12 @@ yydefault:
 		}
 	case 249:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:2508
+//line grammar.y:2532
 		{
 			setScope(&yyVAL, yylex, yyDollar)
+			if yylex.(*yyLex).standard() {
+				yyDollar[1].Errorf("slice operations not allowed in standard mode")
+			}
 			yyDollar[5].slice.LHS = &Call{
 				yy:         yyDollar[1],
 				Name:       yyDollar[1].sval,
@@ -3865,9 +3892,12 @@ yydefault:
 		}
 	case 250:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:2519
+//line grammar.y:2546
 		{
 			setScope(&yyVAL, yylex, yyDollar)
+			if yylex.(*yyLex).standard() {
+				yyDollar[1].Errorf("slice operations not allowed in standard mode")
+			}
 			yyDollar[2].slice.yy = yyDollar[1]
 			yyDollar[2].slice.Type = yyDollar[1].checkSlice(yyDollar[1].sval)
 			yyDollar[2].slice.LHS = yyDollar[1].newLValue(yyDollar[1].sval)
@@ -3875,7 +3905,7 @@ yydefault:
 		}
 	case 251:
 		yyDollar = yyS[yypt-4 : yypt+1]
-//line grammar.y:2527
+//line grammar.y:2557
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyDollar[1].Errorf("print is an internal LL function")
@@ -3887,14 +3917,14 @@ yydefault:
 		}
 	case 252:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:2537
+//line grammar.y:2567
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.expression = yyDollar[1].expression
 		}
 	case 253:
 		yyDollar = yyS[yypt-7 : yypt+1]
-//line grammar.y:2545
+//line grammar.y:2575
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.vector = &Vector{
@@ -3906,7 +3936,7 @@ yydefault:
 		}
 	case 254:
 		yyDollar = yyS[yypt-9 : yypt+1]
-//line grammar.y:2558
+//line grammar.y:2588
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.quaternion = &Quaternion{
@@ -3919,7 +3949,7 @@ yydefault:
 		}
 	case 255:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2572
+//line grammar.y:2602
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			for _, e := range yyDollar[2].exprlist.Exprs {
@@ -3935,7 +3965,7 @@ yydefault:
 		}
 	case 256:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:2589
+//line grammar.y:2619
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if c := yyDollar[1].lookupConst(yyDollar[1].sval); c != nil {
@@ -3946,7 +3976,7 @@ yydefault:
 		}
 	case 257:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2598
+//line grammar.y:2628
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			lval := yyDollar[1].newLValue(yyDollar[1].sval)
@@ -4007,7 +4037,7 @@ yydefault:
 		}
 	case 258:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:2657
+//line grammar.y:2687
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			lval := yyDollar[1].newLValue(yyDollar[1].sval)
@@ -4033,7 +4063,7 @@ yydefault:
 		}
 	case 259:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:2684
+//line grammar.y:2714
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL = yyDollar[1]
@@ -4041,7 +4071,7 @@ yydefault:
 		}
 	case 260:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:2693
+//line grammar.y:2723
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL = yyDollar[2]
@@ -4049,7 +4079,7 @@ yydefault:
 		}
 	case 261:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2699
+//line grammar.y:2729
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL = yyDollar[2]

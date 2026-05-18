@@ -531,6 +531,9 @@ global_variables
 	| name_type identifier_list ';'
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf("multiple variable declarations not allowed in standard mode")
+		}
 		v := &VariableDecl{
 			yy:   yyDollar[1],
 			Type: $1.Type,
@@ -616,6 +619,9 @@ constant
 	| string_constant slice
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf("slice operations not allowed in standard mode")
+		}
 		$$ = &Slice{
 			yy:    yyDollar[1],
 			LHS:   &StringConstant{yy: yyDollar[1], Val: $1},
@@ -949,6 +955,9 @@ event
 	}
 	| '%' event1
 	{
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf("%% event prefix not allowed in standard mode")
+		}
 		$2.ElideEmpty = true
 		$$ = $2
 	}
@@ -1286,6 +1295,9 @@ statement
 	| FOR '(' ')' one_statement
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf("for() not allowed in standard mode")
+		}
 		$$ = &For{
 			yy:    yyDollar[1],
 			Expr2: True,
@@ -1295,6 +1307,9 @@ statement
 	| FOR '(' expression ')' one_statement
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf("for(expr) not allowed in standard mode")
+		}
 		$$ = &For{
 			yy:    yyDollar[1],
 			Expr2: $3,
@@ -1826,6 +1841,9 @@ declaration
 	| typename identifier identifier_list
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf("multiple variable declarations not allowed in standard mode")
+		}
 		v := &VariableDecl{
 			yy:   yyDollar[1],
 			Type: $1,
@@ -2074,6 +2092,9 @@ expression
 	| identifier slice '=' expression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf("slice operations not allowed in standard mode")
+		}
 		$2.yy = yyDollar[1]
 		$2.Type = yyDollar[1].checkList($1)
 		$2.LHS = yyDollar[1].newLValue($1)
@@ -2390,6 +2411,9 @@ unaryexpression
 	| '(' expression ')' slice
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf("slice operations not allowed in standard mode")
+		}
 		$4.yy = yyDollar[1]
 		$4.LHS = $2
 		$$ = $4
@@ -2507,6 +2531,9 @@ unarypostfixexpression
 	| identifier '(' expressionlist ')' slice
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf("slice operations not allowed in standard mode")
+		}
 		$5.LHS = &Call{
 			yy:         yyDollar[1],
 			Name:       $1,
@@ -2518,6 +2545,9 @@ unarypostfixexpression
 	| identifier slice
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf("slice operations not allowed in standard mode")
+		}
 		$2.yy = yyDollar[1]
 		$2.Type = yyDollar[1].checkSlice($1)
 		$2.LHS = yyDollar[1].newLValue($1)
