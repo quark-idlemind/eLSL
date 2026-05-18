@@ -148,7 +148,7 @@ OUTPUT:
 
 NAME:	non-constant slice index
 INPUT:	foo(1)
-	string foo(int a) {
+	string foo($int a) {
 		return "abcdefg"[a:a+2];
 	}
 OUTPUT:
@@ -285,7 +285,7 @@ OUTPUT:
 
 NAME:	compound len
 INPUT:	foo
-	int i;
+	$int i;
 	foo() {
 		// I am not sure why these are not being elided
 		string a, b;
@@ -296,14 +296,8 @@ INPUT:	foo
 		llOwnerSay(string(i));
 	}
 OUTPUT:
-	integer i;
 	foo() {
-		list c;
-		list d;
-		i += 0;
-		i += (c + d != []);
-		i += 6;
-		llOwnerSay((string)i);
+		llOwnerSay("6");
 	}
 
 NAME:	test list
@@ -323,7 +317,7 @@ OUTPUT:
 
 NAME:	label test
 INPUT:	foo
-	int x;
+	$int x;
 	foo() {
 		if x {
 			goto label;
@@ -344,7 +338,7 @@ OUTPUT:
 
 NAME:	llGetListLength
 INPUT:	foo([])
-	int foo(list a) {
+	$int foo(list a) {
 		return llGetListLength(a);
 	}
 OUTPUT:
