@@ -57,6 +57,10 @@ func (s *Script) Rewrite() {
 				changed = true
 				return true
 			}
+			if foldChainListOp(t) {
+				changed = true
+				return true
+			}
 			if mathCall(t) {
 				changed = true
 			}
@@ -649,7 +653,7 @@ func foldConstSlice(call *Call) bool {
 	yy := call.YYp()
 	switch call.Name {
 	case "llList2String", "llList2Key", "llList2Integer",
-		"llList2Float", "llList2Vector", "llList2Quaternion":
+		"llList2Float", "llList2Vector", "llList2Quaternion", "llList2Rot":
 		cList, ok := value.(*List)
 		if !ok {
 			yy.Errorf("%s called with constant %v", call.Name, value.GetType())
@@ -662,7 +666,13 @@ func foldConstSlice(call *Call) bool {
 		if !ok {
 			return false
 		}
-		return Replace(call, cList.Exprs[index])
+		elem := cList.Exprs[index]
+		// Add a type cast when the element type does not match what the
+		// function is expected to return (e.g. llList2String on an integer).
+		if target := listFuncElemType(call.Name); target != 0 && elem.GetType() != target {
+			return Replace(call, &Typecast{yy: *yy, Type: target, Value: elem})
+		}
+		return Replace(call, elem)
 	case "llList2List":
 		cList, ok := value.(*List)
 		if !ok {
@@ -716,6 +726,222 @@ func foldConstSlice(call *Call) bool {
 			yy:     source.yy,
 			Val:    int32(strings.Index(source.Val, pattern.Val)),
 		})
+	}
+	return false
+}
+
+// flattenListChain decomposes a list-building expression into its constituent
+// elements.  It handles the three forms produced by the optimizer:
+//
+//	*List{Exprs: [...]}            -- literal list
+//	Typecast(LIST, scalar)         -- (list)scalar: a 1-element list
+//	Binop(+, chain, scalar_or_list) -- append or concatenate
+//
+// An LValue of LIST type is opaque; flattenListChain returns nil when one is
+// encountered so that callers know the structure cannot be determined.
+// The caller is responsible for cloning elements before mutating them.
+func flattenListChain(expr Expression) []Expression {
+	switch t := expr.(type) {
+	case *List:
+		return append([]Expression{}, t.Exprs...)
+	case *Typecast:
+		if t.Type != LIST {
+			return nil
+		}
+		if t.Value.GetType() == LIST {
+			// (list)list_expr -- identity cast; flatten the inner expression.
+			return flattenListChain(t.Value)
+		}
+		return []Expression{t.Value}
+	case *Binop:
+		if t.Op != '+' || t.GetType() != LIST {
+			return nil
+		}
+		left := flattenListChain(t.Left)
+		if left == nil {
+			return nil
+		}
+		if t.Right.GetType() == LIST {
+			// Right side is a list being concatenated -- recurse.
+			right := flattenListChain(t.Right)
+			if right == nil {
+				return nil
+			}
+			return append(left, right...)
+		}
+		// Right is a scalar being appended as a single element.
+		return append(left, t.Right)
+	}
+	return nil // opaque (LValue, Call, etc.)
+}
+
+// listFuncElemType returns the type each llList2X function extracts from
+// the list.  Returns 0 for functions that do not extract a typed element.
+func listFuncElemType(name string) KeyWord {
+	switch name {
+	case "llList2String":
+		return STRING
+	case "llList2Key":
+		return LLKEY
+	case "llList2Integer":
+		return INTEGER
+	case "llList2Float":
+		return FLOAT
+	case "llList2Vector":
+		return VECTOR
+	case "llList2Rot":
+		return QUATERNION
+	}
+	return 0
+}
+
+// foldChainListOp folds calls to the listed LSL list functions when the list
+// argument is a known-structure chain (a *Binop / *Typecast tree) whose
+// element count and positions are statically known.  It complements
+// foldConstSlice, which handles *List literals, and foldConstCall, which
+// handles fully-constant arguments.
+//
+// For index-access functions (llList2String etc.) with a constant in-range
+// index, it extracts the element and adds the required type cast.
+// For structural functions (llList2List, llDeleteSubList, llListInsertList,
+// llListReplaceList) it rebuilds the list from the known elements.
+// For llGetListLength it returns the exact compile-time count.
+func foldChainListOp(call *Call) bool {
+	switch call.Name {
+	case "llGetListLength",
+		"llList2String", "llList2Key",
+		"llList2Integer", "llList2Float",
+		"llList2Vector", "llList2Rot",
+		"llList2List", "llDeleteSubList",
+		"llListInsertList", "llListReplaceList":
+	default:
+		return false
+	}
+
+	if len(call.Parameters) == 0 {
+		return false
+	}
+	listArg := call.Parameters[0]
+	if listArg.GetType() != LIST {
+		return false
+	}
+	// *List literals are already handled by foldConstSlice.
+	if _, isLiteral := listArg.(*List); isLiteral {
+		return false
+	}
+	elems := flattenListChain(listArg)
+	if elems == nil {
+		return false
+	}
+
+	yy := call.YYp()
+
+	switch call.Name {
+	case "llGetListLength":
+		return Replace(call, &IntConstant{yy: *yy, Val: int32(len(elems))})
+
+	case "llList2String", "llList2Key",
+		"llList2Integer", "llList2Float",
+		"llList2Vector", "llList2Rot":
+		if len(call.Parameters) < 2 {
+			return false
+		}
+		idx, ok := getIndex(call.Name, call.Parameters[1], len(elems))
+		if !ok {
+			return false
+		}
+		elem := elems[idx].Clone().(Expression)
+		// Add a type cast when the element type does not already match what
+		// the function is expected to return.
+		if target := listFuncElemType(call.Name); target != 0 && elem.GetType() != target {
+			elem = &Typecast{yy: *yy, Type: target, Value: elem}
+		}
+		return Replace(call, elem)
+
+	case "llList2List":
+		if len(call.Parameters) < 3 {
+			return false
+		}
+		start, stop, ok := getIndicies(call.Name, call.Parameters[1], call.Parameters[2], len(elems))
+		if !ok {
+			return false
+		}
+		sub := make([]Expression, stop-start+1)
+		for i, e := range elems[start : stop+1] {
+			sub[i] = e.Clone().(Expression)
+		}
+		return Replace(call, &List{yy: *yy, Exprs: sub})
+
+	case "llDeleteSubList":
+		if len(call.Parameters) < 3 {
+			return false
+		}
+		start, stop, ok := getIndicies(call.Name, call.Parameters[1], call.Parameters[2], len(elems))
+		if !ok {
+			return false
+		}
+		result := make([]Expression, 0, len(elems)-(stop-start+1))
+		for i, e := range elems {
+			if i < start || i > stop {
+				result = append(result, e.Clone().(Expression))
+			}
+		}
+		return Replace(call, &List{yy: *yy, Exprs: result})
+
+	case "llListInsertList":
+		// llListInsertList(dst, src, pos): insert src into dst before pos.
+		if len(call.Parameters) < 3 {
+			return false
+		}
+		srcElems := flattenListChain(call.Parameters[1])
+		if srcElems == nil {
+			return false
+		}
+		posIdx, ok := getIndex(call.Name, call.Parameters[2], len(elems)+1)
+		if !ok {
+			return false
+		}
+		result := make([]Expression, 0, len(elems)+len(srcElems))
+		for i, e := range elems {
+			if i == posIdx {
+				for _, s := range srcElems {
+					result = append(result, s.Clone().(Expression))
+				}
+			}
+			result = append(result, e.Clone().(Expression))
+		}
+		if posIdx >= len(elems) {
+			for _, s := range srcElems {
+				result = append(result, s.Clone().(Expression))
+			}
+		}
+		return Replace(call, &List{yy: *yy, Exprs: result})
+
+	case "llListReplaceList":
+		// llListReplaceList(dst, src, start, end): replace dst[start:end] with src.
+		if len(call.Parameters) < 4 {
+			return false
+		}
+		srcElems := flattenListChain(call.Parameters[1])
+		if srcElems == nil {
+			return false
+		}
+		start, stop, ok := getIndicies(call.Name, call.Parameters[2], call.Parameters[3], len(elems))
+		if !ok {
+			return false
+		}
+		result := make([]Expression, 0, len(elems)-(stop-start+1)+len(srcElems))
+		for i, e := range elems {
+			if i == start {
+				for _, s := range srcElems {
+					result = append(result, s.Clone().(Expression))
+				}
+			}
+			if i < start || i > stop {
+				result = append(result, e.Clone().(Expression))
+			}
+		}
+		return Replace(call, &List{yy: *yy, Exprs: result})
 	}
 	return false
 }

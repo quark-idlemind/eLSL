@@ -110,7 +110,7 @@ INPUT:	foo(42)
 	}
 OUTPUT:
 	foo(integer x) {
-		llOwnerSay(llList2String([] + x, 0));
+		llOwnerSay((string)x);
 	}
 
 
@@ -122,7 +122,7 @@ INPUT:	foo(1.5)
 	}
 OUTPUT:
 	foo(float f) {
-		llOwnerSay(llList2String([] + f, 0));
+		llOwnerSay((string)f);
 	}
 
 
@@ -134,7 +134,7 @@ INPUT:	foo("hi")
 	}
 OUTPUT:
 	foo(string s) {
-		llOwnerSay(llList2String([] + s, 0));
+		llOwnerSay(s);
 	}
 
 
@@ -146,7 +146,7 @@ INPUT:	foo(<1.5, 2.5, 3.5>)
 	}
 OUTPUT:
 	foo(vector v) {
-		llOwnerSay(llList2String([] + v, 0));
+		llOwnerSay((string)v);
 	}
 
 
@@ -158,7 +158,7 @@ INPUT:	foo(<0.5, 0.5, 0.5, 0.5>)
 	}
 OUTPUT:
 	foo(rotation r) {
-		llOwnerSay(llList2String([] + r, 0));
+		llOwnerSay((string)r);
 	}
 
 
@@ -170,7 +170,7 @@ INPUT:	foo((key)"00000000-0000-0000-0000-000000000000")
 	}
 OUTPUT:
 	foo(key k) {
-		llOwnerSay(llList2String([] + k, 0));
+		llOwnerSay((string)k);
 	}
 
 
@@ -243,7 +243,7 @@ INPUT:	foo(10, 20, 30, 40)
 	}
 OUTPUT:
 	foo(integer a, integer b, integer c, integer d) {
-		llOwnerSay(llList2String((list)a + b + c + d, 2));
+		llOwnerSay((string)c);
 	}
 
 
@@ -256,7 +256,7 @@ INPUT:	foo(10, 20)
 	}
 OUTPUT:
 	foo(integer a, integer b) {
-		llOwnerSay(llList2String((list)99 + 100 + a + b, 2));
+		llOwnerSay((string)a);
 	}
 
 
@@ -273,5 +273,5 @@ INPUT:	foo(1, 2, 3)
 	}
 OUTPUT:
 	foo(integer x, integer y, integer z) {
-		llOwnerSay(llList2String((list)0 + x + y + z, 3));
+		llOwnerSay((string)z);
 	}

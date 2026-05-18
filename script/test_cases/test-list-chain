@@ -7,11 +7,11 @@ INPUT:	foo(1, 2)
 	}
 OUTPUT:
 	foo(integer x, integer y) {
-		llOwnerSay(llList2String((list)x + y, 0));
+		llOwnerSay((string)x);
 	}
 
 
-NAME:	constant list prepend merged into chain
+NAME:	constant list prepend merged, index 0 folds to constant
 INPUT:	foo(1, 2)
 	foo(integer x, integer y) {
 		list a = [1, 2];
@@ -20,7 +20,7 @@ INPUT:	foo(1, 2)
 	}
 OUTPUT:
 	foo(integer x, integer y) {
-		llOwnerSay(llList2String((list)1 + 2 + x + y, 0));
+		llOwnerSay("1");
 	}
 
 
@@ -32,7 +32,7 @@ INPUT:	foo(1, 2)
 	}
 OUTPUT:
 	foo(integer x, integer y) {
-		llOwnerSay(llList2String((list)x + y, 0));
+		llOwnerSay((string)x);
 	}
 
 
@@ -77,7 +77,7 @@ INPUT:	foo(1, 2, 3)
 	}
 OUTPUT:
 	foo(integer x, integer y, integer z) {
-		llOwnerSay(llList2String((list)x + y + z, 0));
+		llOwnerSay((string)x);
 	}
 
 
