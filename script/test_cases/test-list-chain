@@ -1,0 +1,94 @@
+NAME:	empty list prepend eliminated
+INPUT:	foo(1, 2)
+	foo(integer x, integer y) {
+		list a;
+		list p = (list)x + y;
+		llOwnerSay(llList2String(a + p, 0));
+	}
+OUTPUT:
+	foo(integer x, integer y) {
+		llOwnerSay(llList2String((list)x + y, 0));
+	}
+
+
+NAME:	constant list prepend merged into chain
+INPUT:	foo(1, 2)
+	foo(integer x, integer y) {
+		list a = [1, 2];
+		list p = (list)x + y;
+		llOwnerSay(llList2String(a + p, 0));
+	}
+OUTPUT:
+	foo(integer x, integer y) {
+		llOwnerSay(llList2String((list)1 + 2 + x + y, 0));
+	}
+
+
+NAME:	non-const list variable inlined into call
+INPUT:	foo(1, 2)
+	foo(integer x, integer y) {
+		list p = (list)x + y;
+		llOwnerSay(llList2String(p, 0));
+	}
+OUTPUT:
+	foo(integer x, integer y) {
+		llOwnerSay(llList2String((list)x + y, 0));
+	}
+
+
+NAME:	dep modified after list decl prevents fold
+INPUT:	foo(1)
+	foo(integer x) {
+		integer n = x;
+		list p = (list)n + x;
+		n = 0;
+		llOwnerSay(llList2String(p, 0));
+	}
+OUTPUT:
+	foo(integer x) {
+		integer n = x;
+		list p = (list)n + x;
+		n = 0;
+		llOwnerSay(llList2String(p, 0));
+	}
+
+
+NAME:	multi-read list variable kept
+INPUT:	foo(1, 2)
+	foo(integer x, integer y) {
+		list p = (list)x + y;
+		llOwnerSay(llList2String(p, 0));
+		llOwnerSay(llList2String(p, 1));
+	}
+OUTPUT:
+	foo(integer x, integer y) {
+		list p = (list)x + y;
+		llOwnerSay(llList2String(p, 0));
+		llOwnerSay(llList2String(p, 1));
+	}
+
+
+NAME:	three-variable chain fully merged
+INPUT:	foo(1, 2, 3)
+	foo(integer x, integer y, integer z) {
+		list b = (list)x + y;
+		list c = b + z;
+		llOwnerSay(llList2String(c, 0));
+	}
+OUTPUT:
+	foo(integer x, integer y, integer z) {
+		llOwnerSay(llList2String((list)x + y + z, 0));
+	}
+
+
+NAME:	empty list identity both sides
+INPUT:	foo([])
+	foo(list x) {
+		list a;
+		list b;
+		llOwnerSay(llList2String(a + x + b, 0));
+	}
+OUTPUT:
+	foo(list x) {
+		llOwnerSay(llList2String(x, 0));
+	}

@@ -249,6 +249,15 @@ func optimizeTypecast(t *Typecast) bool {
 	if t.Type == t.Value.GetType() {
 		return Replace(t, t.Value)
 	}
+	// list_expr + (list)T  ->  list_expr + T  when T is a non-list scalar.
+	// In a list-append context the cast is redundant: both list+(list)T and
+	// list+T append T as a single element.
+	if t.Type == LIST && t.Value.GetType() != LIST {
+		if p, ok := t.Parent().(*Binop); ok && p.Op == '+' &&
+			p.Right == Expression(t) && p.Left.GetType() == LIST {
+			return Replace(t, t.Value)
+		}
+	}
 	return false
 }
 

@@ -309,8 +309,7 @@ INPUT:
 OUTPUT:
 
 	foo(integer n) {
-	    list v = (list)n + 0;
-	    llOwnerSay((string)llList2Integer(v, 0));
+	    llOwnerSay((string)n);
 	}
 
 	default {
@@ -335,8 +334,7 @@ INPUT:
 OUTPUT:
 
 	foo(integer n) {
-	    list v = (list)n + 1;
-	    llOwnerSay((string)llList2Integer(v, 0));
+	    llOwnerSay((string)n);
 	}
 
 	default {
@@ -390,9 +388,7 @@ OUTPUT:
 	foo(integer x, integer y) {
 	    arr += x;
 	    arr += y;
-	    list elem = llList2List(arr, 0, 1);
-	    list copy = elem;
-	    llOwnerSay((string)llList2Integer(copy, 0));
+	    llOwnerSay((string)llList2Integer(llList2List(arr, 0, 1), 0));
 	}
 
 	default {
@@ -457,8 +453,7 @@ OUTPUT:
 	    arr += n + 1;
 	    arr += n + 2;
 	    arr += n + 3;
-	    list sub = llList2List(arr, 0, 3);
-	    llOwnerSay((string)llList2Integer(sub, 2));
+	    llOwnerSay((string)llList2Integer(llList2List(arr, 0, 3), 2));
 	}
 
 	default {

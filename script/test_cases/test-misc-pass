@@ -258,11 +258,8 @@ INPUT:	foo
 	integer a;
 OUTPUT:
 	integer foo() {
-	    return a;
+		return 0;
 	}
-	
-	
-	integer a;
 NAME:	test0062
 INPUT:	foo
 	foo() {

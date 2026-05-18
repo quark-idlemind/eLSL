@@ -239,6 +239,29 @@ func mathBinop(t *Binop) bool {
 	}
 
 	switch t.Op {
+	case '+':
+		if t.GetType() == LIST {
+			// [] + expr  ->  expr
+			if l, ok2 := t.Left.(*List); ok2 && len(l.Exprs) == 0 {
+				Replace(t, t.Right)
+				return true
+			}
+			// expr + []  ->  expr
+			if r, ok2 := t.Right.(*List); ok2 && len(r.Exprs) == 0 {
+				Replace(t, t.Left)
+				return true
+			}
+			// A + (B + C)  ->  (A + B) + C
+			// Left-rotate right-heavy chains so that any redundant (list)
+			// cast at the start of a sub-chain ends up as the right operand
+			// of an outer + and can be stripped by optimizeTypecast.
+			if inner, ok2 := t.Right.(*Binop); ok2 && inner.Op == '+' && inner.GetType() == LIST {
+				newLeft := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: inner.Left}
+				Replace(t, &Binop{yy: t.yy, Op: '+', Left: newLeft, Right: inner.Right})
+				return true
+			}
+		}
+
 	case '=':
 		// a = a  ->  a  (no-op self-assignment)
 		lr, rok := t.Right.(*LValue)

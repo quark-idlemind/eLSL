@@ -42,6 +42,14 @@ func (s *Script) FoldWriteChains() {
 				initVal = foldDefaultVal(decl.yy, decl.Type)
 			}
 			if initVal == nil || !isConstant(initVal) {
+				// Non-constant list variable: inline at the single read site
+				// when the initializer is side-effect-free and all variables it
+				// references are single-write (stable across the function).
+				if decl.Type == LIST && decl.Value != nil && !hasSideEffect(decl.Value) {
+					if s.tryFoldNonConstList(decl.Source, decl.Value, block.Statements[i+1:], aStmt) {
+						changed = true
+					}
+				}
 				continue
 			}
 			// If Optimize1 converted the float init to IntConstant, restore the
@@ -90,23 +98,37 @@ func (s *Script) tryFoldChain(src *Source, initVal Expression, stmts []Statement
 	// write statements to elide (includes the decl)
 	var elimStmts []*AStatement
 
-	// statement containing the read(s) -- may be nil if no read yet
-	var readAStmt *AStatement
+	// statement containing the read(s) -- may be nil if no read yet.
+	// Node (not *AStatement) so that terminal statements like Return work.
+	var readAStmt Node
 
 	for _, stmt := range stmts {
 		if !foldHasUID(stmt, uid) {
 			continue
 		}
 
-		aStmt, ok := stmt.(*AStatement)
-		if !ok {
-			// Control-flow node (if/while/for) references our var -- bail.
-			return false
-		}
-
 		if readAStmt != nil {
 			// Variable referenced again after the real-read statement.
 			return false
+		}
+
+		aStmt, ok := stmt.(*AStatement)
+		if !ok {
+			// Only Return is a valid non-expression read terminal.
+			// if/while/for and other control-flow nodes -- bail.
+			if _, isReturn := stmt.(*Return); !isReturn {
+				return false
+			}
+			if !foldHasReadUID(stmt, uid) {
+				return false
+			}
+			// Bail if uid is also modified in the Return expression
+			// (e.g. return a++ would produce return 0++ after substitution).
+			if foldStmtWritesUID(stmt, uid) {
+				return false
+			}
+			readAStmt = stmt
+			continue
 		}
 
 		newVal, isWrite := foldEvalWrite(uid, currentVal, aStmt)
@@ -179,10 +201,11 @@ func (s *Script) tryFoldChain(src *Source, initVal Expression, stmts []Statement
 	return true
 }
 
-// foldListSafe reports whether every read of uid within n is directly the left
-// operand of a (uid != []) comparison.  This is the only context where
-// substituting an empty list is guaranteed not to trigger a constant-folder
-// error (e.g. out-of-range index) or alter observable behaviour.
+// foldListSafe reports whether every read of uid within n is in a context
+// where substituting the (possibly empty) list value is guaranteed safe --
+// either directly in a (uid != []) comparison, or as the left operand of a
+// list + expression.  The latter is safe because [] + expr == expr for any
+// list expr (no element-index operation is performed on the substituted list).
 func foldListSafe(n Node, uid UniqueID) bool {
 	safe := true
 	n.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
@@ -194,18 +217,160 @@ func foldListSafe(n Node, uid UniqueID) bool {
 			return true
 		}
 		parent, ok2 := lv.Parent().(*Binop)
-		if !ok2 || parent.Op != NEQ {
+		if !ok2 {
 			safe = false
 			return false
 		}
-		rlist, ok3 := parent.Right.(*List)
-		if !ok3 || len(rlist.Exprs) != 0 {
-			safe = false
-			return false
+		// Safe context 1: uid != []
+		if parent.Op == NEQ {
+			rlist, ok3 := parent.Right.(*List)
+			if !ok3 || len(rlist.Exprs) != 0 {
+				safe = false
+				return false
+			}
+			return true
+		}
+		// Safe context 2: uid is either operand of a list +.
+		// [] + expr == expr and expr + [] == expr, so substituting any list
+		// value here is safe -- no element-index operation is performed.
+		if parent.Op == '+' && parent.GetType() == LIST {
+			return true
+		}
+		safe = false
+		return false
+	})
+	return safe
+}
+
+// tryFoldNonConstList inlines a local list variable whose initializer is a
+// non-constant, side-effect-free expression.  It is safe when no variable
+// referenced in the initializer is modified between the list declaration and
+// its single read site.
+//
+// If the variable is read exactly once and the dependency check passes, the
+// initializer is substituted at the read site and the declaration is elided.
+func (s *Script) tryFoldNonConstList(src *Source, initVal Expression, stmts []Statement, declStmt *AStatement) bool {
+	defer s.TraceIn()()
+	uid := src.Uid
+
+	// Collect UIDs of all variables referenced in initVal so we can watch
+	// for modifications between the declaration and the read site.
+	var depUIDs []UniqueID
+	initVal.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		lv, ok := n.(*LValue)
+		if ok && lv.Source != nil {
+			depUIDs = append(depUIDs, lv.Source.Uid)
 		}
 		return true
 	})
-	return safe
+
+	// Scan stmts: find the single read of uid, bailing if any dep is
+	// written before the read or if uid itself is written.
+	var readAStmt Node
+	for _, stmt := range stmts {
+		if !foldHasUID(stmt, uid) {
+			// Stmt doesn't reference uid directly, but it might write a dep.
+			// Only matters before we find the read.
+			if readAStmt == nil {
+				for _, depUID := range depUIDs {
+					if foldStmtWritesUID(stmt, depUID) {
+						return false // dep modified before p is read
+					}
+				}
+			}
+			continue
+		}
+		if readAStmt != nil {
+			return false // uid appears in more than one statement
+		}
+		aStmt, ok := stmt.(*AStatement)
+		if !ok {
+			// Only Return is a valid non-expression read terminal.
+			if _, isReturn := stmt.(*Return); !isReturn {
+				return false // control-flow node -- bail
+			}
+			if !foldHasReadUID(stmt, uid) {
+				return false
+			}
+			if foldStmtWritesUID(stmt, uid) {
+				return false // uid also modified in Return (e.g. return p++)
+			}
+			readAStmt = stmt
+			continue
+		}
+		// Reject intermediate writes to uid (e.g. p += x after declaration).
+		if _, isWrite := foldEvalWrite(uid, &List{}, aStmt); isWrite {
+			return false
+		}
+		if !foldHasReadUID(aStmt, uid) {
+			return false
+		}
+		readAStmt = aStmt
+	}
+	if readAStmt == nil {
+		return false // never read -- let CheckVars handle it
+	}
+
+	// Substitute initVal at every read site within readAStmt.
+	replaced := false
+	readAStmt.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		lv, ok := n.(*LValue)
+		if !ok || lv.Source == nil || lv.Source.Uid != uid || isLValue(lv) {
+			return true
+		}
+		Replace(lv, initVal.Clone().(Expression))
+		replaced = true
+		return true
+	})
+	if !replaced {
+		return false
+	}
+
+	s.elide(declStmt, "non-const list fold")
+	declStmt.Node = nil
+	return true
+}
+
+// foldStmtWritesUID reports whether stmt contains a write to uid.
+// Used to detect dep modifications between a list declaration and its read.
+func foldStmtWritesUID(stmt Node, uid UniqueID) bool {
+	found := false
+	stmt.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if found {
+			return false
+		}
+		switch t := n.(type) {
+		case *Binop:
+			if assignment[t.Op] {
+				if lv, ok := t.Left.(*LValue); ok && lv.Source != nil && lv.Source.Uid == uid {
+					found = true
+					return false
+				}
+				if b, ok := t.Left.(*Binop); ok && b.Op == '.' {
+					if lv, ok2 := b.Left.(*LValue); ok2 && lv.Source != nil && lv.Source.Uid == uid {
+						found = true
+						return false
+					}
+				}
+			}
+		case *Prefix:
+			if t.Op == INC_OP || t.Op == DEC_OP {
+				if lv, ok := t.Right.(*LValue); ok && lv.Source != nil && lv.Source.Uid == uid {
+					found = true
+					return false
+				}
+			}
+		case *Postfix:
+			if t.Op == INC_OP || t.Op == DEC_OP {
+				if lv, ok := t.Left.(*LValue); ok && lv.Source != nil && lv.Source.Uid == uid {
+					found = true
+					return false
+				}
+			}
+		}
+		return true
+	})
+	return found
 }
 
 // foldHasUID reports whether any LValue in n references uid.
@@ -535,16 +700,30 @@ func (s *Script) tryFoldGlobal(decl *VariableDecl, uid UniqueID, initVal Express
 	defer s.TraceIn()()
 	currentVal := initVal
 	var elimStmts []*AStatement
-	var readAStmt *AStatement
+	var readAStmt Node
 
 	for _, stmt := range stmts {
 		if !foldHasUID(stmt, uid) {
 			continue
 		}
+		if readAStmt != nil {
+			return false
+		}
 		aStmt, ok := stmt.(*AStatement)
 		if !ok {
-			// Control-flow node references the global -- bail.
-			return false
+			// Only Return is a valid non-expression read terminal.
+			// Control-flow nodes -- bail.
+			if _, isReturn := stmt.(*Return); !isReturn {
+				return false
+			}
+			if !foldHasReadUID(stmt, uid) {
+				return false
+			}
+			if foldStmtWritesUID(stmt, uid) {
+				return false // uid also modified in Return (e.g. return a++)
+			}
+			readAStmt = stmt
+			continue
 		}
 		if readAStmt != nil {
 			// Referenced again after the real-read statement.

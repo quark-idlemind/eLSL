@@ -17,8 +17,7 @@ INPUT:	foo(1, 1.5, "")
 	}
 OUTPUT:
 	foo(integer a, float b, string c) {
-		list l = (list)a + b + c;
-		llOwnerSay((string)l);
+		llOwnerSay((string)((list)a + b + c));
 	}
 
 
@@ -136,8 +135,7 @@ INPUT:	foo(1, 2, 3)
 	}
 OUTPUT:
 	foo(integer a, integer b, integer c) {
-		list l = (list)a + (b + c);
-		llOwnerSay((string)l);
+		llOwnerSay((string)((list)a + (b + c)));
 	}
 
 
@@ -149,8 +147,7 @@ INPUT:	foo(1, 2, 3)
 	}
 OUTPUT:
 	foo(integer a, integer b, integer c) {
-		list l = (list)(a + b) + c;
-		llOwnerSay((string)l);
+		llOwnerSay((string)((list)(a + b) + c));
 	}
 
 
@@ -162,6 +159,5 @@ INPUT:	foo(1, 2, 3, 4)
 	}
 OUTPUT:
 	foo(integer a, integer b, integer c, integer d) {
-		list l = (list)(a + b) + (c + d);
-		llOwnerSay((string)l);
+		llOwnerSay((string)((list)(a + b) + (c + d)));
 	}

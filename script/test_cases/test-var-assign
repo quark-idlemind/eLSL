@@ -25,7 +25,6 @@ INPUT:	foo(); bar()
 	}
 
 OUTPUT:
-	string i;
 	integer foo() {
 		integer i = 1;
 		integer c = foo();
@@ -39,7 +38,7 @@ OUTPUT:
 		return i;
 	}
 	integer bar() {
-		return (integer)i;
+		return 0;
 	}
 
 

@@ -219,7 +219,6 @@ INPUT:
 	integer a;
 OUTPUT:
 	integer foo() {
-		return a;
+		return 0;
 	}
-	integer a;
 
