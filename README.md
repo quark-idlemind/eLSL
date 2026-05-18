@@ -1000,6 +1000,68 @@ already optimal and the list is left intact.
 | `a += [x, y, z]`       | `a += x; a += y; a += z`         |
 | `a += [w, x, y, z]`    | `a += (list)w + x + y + z`       |
 
+### List-Chain Variable Inlining
+
+A local list variable written once and read once is inlined at its sole
+read site when all variables in its initializer are not modified between
+the declaration and the use.  This eliminates the temporary variable and
+often enables further constant-folding downstream.
+
+```
+list p = (list)x + y;
+llOwnerSay(llList2String(p, 0));
+// becomes:
+llOwnerSay((string)x);
+```
+
+When a constant list is prepended the chains are merged:
+
+```
+list a = [1, 2];
+list p = (list)x + y;
+return a + p;
+// becomes:
+return (list)1 + 2 + x + y;
+```
+
+Several supporting rewrites produce the canonical flat form:
+
+| Original            | Optimized       | Notes                                   |
+|---------------------|-----------------|-----------------------------------------|
+| `[] + list_expr`    | `list_expr`     | only when right operand is LIST type    |
+| `list_expr + []`    | `list_expr`     | only when left operand is LIST type     |
+| `A + (B + C)`       | `(A + B) + C`   | left-rotation to flatten right-heavy chains |
+| `list + (list)T`    | `list + T`      | redundant cast in list-append position  |
+
+### Known-Structure List Function Folding
+
+When a list function's first argument is a known-structure
+`(list)e0 + e1 + e2 + ...` chain whose elements are individually
+identifiable, the call is resolved at compile time even when the elements
+are runtime variables.
+
+| Function                           | Condition           | Result                        |
+|------------------------------------|---------------------|-------------------------------|
+| `llGetListLength(chain)`           | known-length chain  | exact element count           |
+| `llList2String(chain, i)`          | constant in-range i | element i cast to string      |
+| `llList2Integer/Float/Vector/Rot/Key(chain, i)` | constant i | element i (with cast if needed) |
+| `llList2List(chain, s, e)`         | constant s, e       | sub-chain as list             |
+| `llDeleteSubList(chain, s, e)`     | constant s, e       | chain with range removed      |
+| `llListInsertList(dst, src, p)`    | constant p, src decomposable | merged chain        |
+| `llListReplaceList(dst, src, s, e)` | constant s, e, src decomposable | merged chain  |
+
+Combined with list-chain inlining, entire build-then-access patterns
+collapse:
+
+```
+list a = [0];
+list b = a + (list)x + y;
+list c = b + z;
+llOwnerSay(llList2String(c, 3));
+// becomes:
+llOwnerSay((string)z);
+```
+
 ### List and String Length Shortcuts
 
 | Original                          | Optimized       | Byte savings |

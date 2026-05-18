@@ -147,6 +147,7 @@ Both tools fold constant expressions at compile time.
 |------------------------------------------------------|----------|-----------------|
 | Variables assigned exactly once propagated as constants | Yes   | Yes (via DCR + ConstFold) |
 | Write chain folding (seq. of const ops folded away)  | Yes      | Partial (single-assignment propagation only) |
+| Non-constant single-use list variable inlined at read site | Yes | No                       |
 | Global variable propagation                          | Yes (single-function globals) | Yes |
 
 ### 4.3 Dead Code Elimination
@@ -213,6 +214,11 @@ Both tools fold constant expressions at compile time.
 | `llStringLength(s) > 0` -> `s != ""`                | Yes      | Yes             |
 | `[a,b,c]` -> `(list)a + b + c` (ListAdd)            | Yes      | Yes (ListAdd, on) |
 | `a += [x,y,z]` -> `a += x; a += y; a += z` (1-3 elems) | Yes  | No              |
+| `[] + list` -> `list`, `list + []` -> `list`         | Yes      | No              |
+| `list + (list)T` -> `list + T` (redundant append cast) | Yes    | No              |
+| `llList2X(chain, const_i)` element extraction from known-structure chain | Yes | No |
+| `llGetListLength(chain)` -> exact count (known-length chain) | Yes | No          |
+| `llList2List` / `llDeleteSubList` / `llListInsertList` / `llListReplaceList` on known-structure chains | Yes | No |
 | `llGetSubString(s, 0, -1)` -> `s`                   | Yes      | Yes             |
 | `llList2List(a, 0, -1)` -> `a`                      | Yes      | Yes             |
 | Adjacent string constants concatenated               | Yes (for pure constants) | Yes (AddStrings, off by default) |
