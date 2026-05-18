@@ -242,12 +242,14 @@ func mathBinop(t *Binop) bool {
 	case '+':
 		if t.GetType() == LIST {
 			// [] + expr  ->  expr
-			if l, ok2 := t.Left.(*List); ok2 && len(l.Exprs) == 0 {
+			// Only safe when expr is already LIST type.  [] + scalar creates a
+			// one-element list; replacing it with the scalar changes the type.
+			if l, ok2 := t.Left.(*List); ok2 && len(l.Exprs) == 0 && t.Right.GetType() == LIST {
 				Replace(t, t.Right)
 				return true
 			}
-			// expr + []  ->  expr
-			if r, ok2 := t.Right.(*List); ok2 && len(r.Exprs) == 0 {
+			// expr + []  ->  expr  (same type-safety guard)
+			if r, ok2 := t.Right.(*List); ok2 && len(r.Exprs) == 0 && t.Left.GetType() == LIST {
 				Replace(t, t.Left)
 				return true
 			}

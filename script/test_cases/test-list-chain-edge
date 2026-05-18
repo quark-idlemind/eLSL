@@ -1,0 +1,277 @@
+NAME:	dep modified in nested if body
+INPUT:	foo(1, 2)
+	foo(integer x, integer n) {
+		list p = (list)x + n;
+		if (x > 0) { n = 0; }
+		llOwnerSay(llList2String(p, 0));
+	}
+OUTPUT:
+	foo(integer x, integer n) {
+		list p = (list)x + n;
+		if (x > 0)
+			n = 0;
+		llOwnerSay(llList2String(p, 0));
+	}
+
+
+NAME:	dep modified by ++ after list decl
+INPUT:	foo(1, 2)
+	foo(integer x, integer n) {
+		list p = (list)x + n;
+		++n;
+		llOwnerSay(llList2String(p, 0));
+	}
+OUTPUT:
+	foo(integer x, integer n) {
+		list p = (list)x + n;
+		++n;
+		llOwnerSay(llList2String(p, 0));
+	}
+
+
+NAME:	dep modified in while loop body
+INPUT:	foo(1, 3)
+	foo(integer x, integer n) {
+		list p = (list)x + n;
+		while (n > 0) { n--; }
+		llOwnerSay(llList2String(p, 0));
+	}
+OUTPUT:
+	foo(integer x, integer n) {
+		list p = (list)x + n;
+		while (n > 0) --n;
+		llOwnerSay(llList2String(p, 0));
+	}
+
+
+NAME:	dep modified via field write
+INPUT:	foo(<1.5, 2.5, 3.5>)
+	foo(vector v) {
+		list p = (list)(v.x) + v.y;
+		v.x = 0;
+		llOwnerSay(llList2String(p, 0));
+	}
+OUTPUT:
+	foo(vector v) {
+		list p = (list)(v.x) + v.y;
+		v.x = 0;
+		llOwnerSay(llList2String(p, 0));
+	}
+
+
+// -----------------------------------------------------------------------
+// Safety: p itself is written after its declaration.
+
+NAME:	list var written again after decl
+INPUT:	foo(1, 2, 3)
+	foo(integer x, integer y, integer z) {
+		list p = (list)x + y;
+		p += z;
+		llOwnerSay(llList2String(p, 0));
+	}
+OUTPUT:
+	foo(integer x, integer y, integer z) {
+		list p = (list)x + y;
+		p += z;
+		llOwnerSay(llList2String(p, 0));
+	}
+
+
+// -----------------------------------------------------------------------
+// Safety: p is read inside a control-flow block; the optimizer must not
+// cross the branch barrier when scanning for the single read site.
+
+NAME:	list var read inside if body
+INPUT:	foo(1, 2)
+	foo(integer x, integer y) {
+		list p = (list)x + y;
+		if (x > 0) {
+			llOwnerSay(llList2String(p, 0));
+		}
+	}
+OUTPUT:
+	foo(integer x, integer y) {
+		list p = (list)x + y;
+		if (x > 0)
+			llOwnerSay(llList2String(p, 0));
+	}
+
+
+// -----------------------------------------------------------------------
+// Type safety: [] + scalar must NOT be simplified to just the scalar.
+// [] + scalar produces a one-element list, which is a different type
+// from the scalar itself.
+
+NAME:	empty list plus integer keeps list type
+INPUT:	foo(42)
+	foo(integer x) {
+		list a;
+		llOwnerSay(llList2String(a + x, 0));
+	}
+OUTPUT:
+	foo(integer x) {
+		llOwnerSay(llList2String([] + x, 0));
+	}
+
+
+NAME:	empty list plus float keeps list type
+INPUT:	foo(1.5)
+	foo(float f) {
+		list a;
+		llOwnerSay(llList2String(a + f, 0));
+	}
+OUTPUT:
+	foo(float f) {
+		llOwnerSay(llList2String([] + f, 0));
+	}
+
+
+NAME:	empty list plus string keeps list type
+INPUT:	foo("hi")
+	foo(string s) {
+		list a;
+		llOwnerSay(llList2String(a + s, 0));
+	}
+OUTPUT:
+	foo(string s) {
+		llOwnerSay(llList2String([] + s, 0));
+	}
+
+
+NAME:	empty list plus vector keeps list type
+INPUT:	foo(<1.5, 2.5, 3.5>)
+	foo(vector v) {
+		list a;
+		llOwnerSay(llList2String(a + v, 0));
+	}
+OUTPUT:
+	foo(vector v) {
+		llOwnerSay(llList2String([] + v, 0));
+	}
+
+
+NAME:	empty list plus rotation keeps list type
+INPUT:	foo(<0.5, 0.5, 0.5, 0.5>)
+	foo(rotation r) {
+		list a;
+		llOwnerSay(llList2String(a + r, 0));
+	}
+OUTPUT:
+	foo(rotation r) {
+		llOwnerSay(llList2String([] + r, 0));
+	}
+
+
+NAME:	empty list plus key keeps list type
+INPUT:	foo((key)"00000000-0000-0000-0000-000000000000")
+	foo(key k) {
+		list a;
+		llOwnerSay(llList2String(a + k, 0));
+	}
+OUTPUT:
+	foo(key k) {
+		llOwnerSay(llList2String([] + k, 0));
+	}
+
+
+// -----------------------------------------------------------------------
+// Type safety: [] + list IS simplified because the result type is preserved.
+
+NAME:	empty list plus list simplifies correctly
+INPUT:	foo((list)42)
+	foo(list x) {
+		list a;
+		llOwnerSay(llList2String(a + x, 0));
+	}
+OUTPUT:
+	foo(list x) {
+		llOwnerSay(llList2String(x, 0));
+	}
+
+
+// -----------------------------------------------------------------------
+// Return type preservation: returning [] + scalar must stay as a list
+// expression, not collapse to the scalar and break the return type.
+
+NAME:	return empty list plus vector preserves list return type
+INPUT:
+	list foo(vector v) {
+		list a;
+		return a + v;
+	}
+	default { state_entry() {
+		llOwnerSay(llList2String(foo(<1.0,2.0,3.0>), 0));
+	}}
+OUTPUT:
+	list foo(vector v) {
+		return [] + v;
+	}
+	default {
+		state_entry() {
+			llOwnerSay(llList2String(foo(<1, 2, 3>), 0));
+		}
+	}
+
+
+// -----------------------------------------------------------------------
+// Correctness: return a++ must NOT fold the constant into 0++ (invalid).
+
+NAME:	return global postfix-increment not folded
+INPUT:	foo
+	integer g;
+	integer foo() {
+		return g++;
+	}
+OUTPUT:
+	integer g;
+	integer foo() {
+		return g++;
+	}
+
+
+// -----------------------------------------------------------------------
+// Element ordering: verify the order of elements is preserved after
+// inlining and merging chains.
+
+NAME:	four-element chain preserves element order
+INPUT:	foo(10, 20, 30, 40)
+	foo(integer a, integer b, integer c, integer d) {
+		list p1 = (list)a + b;
+		list p2 = (list)c + d;
+		list r = p1 + p2;
+		llOwnerSay(llList2String(r, 2));
+	}
+OUTPUT:
+	foo(integer a, integer b, integer c, integer d) {
+		llOwnerSay(llList2String((list)a + b + c + d, 2));
+	}
+
+
+NAME:	constant list prepend preserves order
+INPUT:	foo(10, 20)
+	foo(integer a, integer b) {
+		list p = (list)a + b;
+		list q = [99, 100] + p;
+		llOwnerSay(llList2String(q, 2));
+	}
+OUTPUT:
+	foo(integer a, integer b) {
+		llOwnerSay(llList2String((list)99 + 100 + a + b, 2));
+	}
+
+
+// -----------------------------------------------------------------------
+// Multi-element chain built step by step, used only once.
+
+NAME:	three-step chain all inlined
+INPUT:	foo(1, 2, 3)
+	foo(integer x, integer y, integer z) {
+		list a = [0];
+		list b = a + (list)x + y;
+		list c = b + z;
+		llOwnerSay(llList2String(c, 3));
+	}
+OUTPUT:
+	foo(integer x, integer y, integer z) {
+		llOwnerSay(llList2String((list)0 + x + y + z, 3));
+	}
