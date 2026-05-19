@@ -1,0 +1,70 @@
+NAME:	[x * 1.0] must preserve float result type
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        list L = [x * 1.0];
+	        llOwnerSay((string)L);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        llOwnerSay((string)((list)(x * 1.0)));
+	    }
+	}
+RESULT:
+	5.000000
+
+NAME:	(string)(x + 0.0) must preserve float conversion
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        string s = (string)(x + 0.0);
+	        llOwnerSay(s);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        string s = (string)(x + 0.0);
+	        llOwnerSay(s);
+	    }
+	}
+RESULT:
+	5.000000
+
+NAME:	(list)(x * 1.0) must preserve float element type
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        list L = (list)(x * 1.0);
+	        llOwnerSay((string)L);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        llOwnerSay((string)((list)(x * 1.0)));
+	    }
+	}
+RESULT:
+	5.000000
+
+NAME:	[f / 1.0] keeps float element type
+INPUT:
+	default {
+	    state_entry() {
+	        float f = _new_float(5.0);
+	        list L = [f / 1.0];
+	        llOwnerSay((string)L);
+	    }
+	}
+RESULT:
+	5.000000
+

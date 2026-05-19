@@ -246,30 +246,16 @@ func mathStmt(t *AStatement, noElide bool) bool {
 }
 
 // mathFloat converts a whole-valued FloatConstant to an IntConstant, except
-// where the float type must be preserved at runtime:
-//   - inside a list literal
-//   - inside _ListIndex (which places its argument in a list)
-//   - directly under a (string) typecast
-//   - directly under a (list) typecast (list element retains its type)
-//   - as the argument to _new_float (identity function — preserves caller's type)
-//   - inside any Binop whose result type is LIST (so `L + 0.0`, `L += 0.0`, etc.
-//     continue to append a float rather than an integer).
+// where the float type would be observable at runtime.  Float-to-int
+// conversion is unsafe if the value is eventually used as a list element, in
+// a (string) or (list) cast, or in _new_float (which preserves its argument's
+// runtime type).  The check walks up through Binop and Prefix ancestors
+// because the float-ness propagates: e.g. `[x + 0.0]` has 0.0 inside a Binop
+// inside a List, and `[x * 1.0]` would otherwise let `x * 1 -> x` drop the
+// float promotion.
 func mathFloat(t *FloatConstant) bool {
-	switch p := t.Parent().(type) {
-	case *List:
+	if floatTypeObserved(t.Parent()) {
 		return false
-	case *Typecast:
-		if p.Type == STRING || p.Type == LIST {
-			return false
-		}
-	case *Call:
-		if p.Name == "_ListIndex" || p.Name == "_new_float" {
-			return false
-		}
-	case *Binop:
-		if p.GetType() == LIST {
-			return false
-		}
 	}
 	n := int32(t.Val)
 	if float64(n) != t.Val {
@@ -277,6 +263,36 @@ func mathFloat(t *FloatConstant) bool {
 	}
 	Replace(t, &IntConstant{yy: t.yy, Val: n})
 	return true
+}
+
+// floatTypeObserved reports whether converting a FloatConstant somewhere
+// under `p` to an equivalent IntConstant would change observable runtime
+// behaviour.  Walks up through Binop/Prefix chains because the float
+// type-ness propagates through arithmetic until it hits a type-observing
+// boundary (List, Typecast to STRING or LIST, _new_float argument) or a
+// type-isolating one (any other Typecast, any other Call, assignment).
+func floatTypeObserved(p Node) bool {
+	for p != nil {
+		switch n := p.(type) {
+		case *List:
+			return true
+		case *Typecast:
+			return n.Type == STRING || n.Type == LIST
+		case *Call:
+			return n.Name == "_ListIndex" || n.Name == "_new_float"
+		case *Binop:
+			if n.GetType() == LIST {
+				return true
+			}
+			// Arithmetic propagates the float type up; keep walking.
+		case *Prefix:
+			// Unary +/- preserve type; keep walking.
+		default:
+			return false
+		}
+		p = p.Parent()
+	}
+	return false
 }
 
 // mathCall replaces llGetListLength(l) with (l != []).
@@ -505,9 +521,13 @@ func mathBinop(t *Binop) bool {
 				}
 			case *FloatConstant:
 				if v.Val == 1 {
-					// x * 1.0  ->  x
-					Replace(t, t.Left)
-					return true
+					// x * 1.0  ->  x  (only when types match: int*1.0 is FLOAT,
+					// dropping 1.0 would change the result to INTEGER which is
+					// observable in list element / (string) / (list) contexts)
+					if t.Left.GetType() == t.GetType() {
+						Replace(t, t.Left)
+						return true
+					}
 				}
 			}
 		} else if left, ok := t.Left.(NumericConstant); ok {
@@ -549,9 +569,11 @@ func mathBinop(t *Binop) bool {
 				}
 			case *FloatConstant:
 				if v.Val == 1 {
-					// 1.0 * x  ->  x
-					Replace(t, t.Right)
-					return true
+					// 1.0 * x  ->  x  (only when types match — see x * 1.0)
+					if t.Right.GetType() == t.GetType() {
+						Replace(t, t.Right)
+						return true
+					}
 				}
 			}
 		}
