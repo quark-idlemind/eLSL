@@ -208,17 +208,14 @@ func (x *yyLex) initScope() {
 		$const VISUAL_TORSO_LENGTH = 38;
 		$const VISUAL_WAIST_HEIGHT = 814;
 	`))
-	x.pushImport("$map functions$", []byte(`
-		string __mapString(list a);
-		list __mapAdd(list a, list b);
-		list __mapDelete(list a, string b);
-		string __mapFind_string(list a, string b);
-		integer __mapFind_integer(list a, string b);
-		float __mapFind_float(list a, string b);
-		key __mapFind_key(list a, string b);
-		rotation __mapFind_rotation(list a, string b);
-		vector __mapFind_vector(list a, string b);
-		integer __mapExists(list a, string b);
+	x.pushImport("$test functions$", []byte(`
+		integer _new_integer(integer v);
+		float _new_float(float v);
+		string _new_string(string v);
+		key _new_key(key v);
+		vector _new_vector(vector v);
+		quaternion _new_quaternion(quaternion v);
+		list _new_list(list v);
 	`))
 
 	for name, val := range builtinConstants {

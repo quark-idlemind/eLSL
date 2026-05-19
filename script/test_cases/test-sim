@@ -1,0 +1,7 @@
+NAME:	Simple Simulator Test
+INPUT:
+	default { state_entry() {
+		llOwnerSay("Hello World");
+	}}
+RESULT:
+	Hello World

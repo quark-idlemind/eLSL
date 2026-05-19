@@ -1,0 +1,56 @@
+NAME: _new_integer identity
+INPUT:
+	default { state_entry() {
+		llOwnerSay((string)_new_integer(42));
+	}}
+RESULT:
+	42
+
+NAME: _new_float identity
+INPUT:
+	default { state_entry() {
+		llOwnerSay((string)_new_float(3.5));
+	}}
+RESULT:
+	3.500000
+
+NAME: _new_string identity
+INPUT:
+	default { state_entry() {
+		llOwnerSay(_new_string("hello"));
+	}}
+RESULT:
+	hello
+
+NAME: _new_key identity
+INPUT:
+	default { state_entry() {
+		llOwnerSay((string)_new_key("00000000-0000-0000-0000-000000000001"));
+	}}
+RESULT:
+	00000000-0000-0000-0000-000000000001
+
+NAME: _new_vector identity
+INPUT:
+	default { state_entry() {
+		llOwnerSay((string)_new_vector(<1.0, 2.0, 3.0>));
+	}}
+RESULT:
+	<1.000000, 2.000000, 3.000000>
+
+NAME: _new_quaternion identity
+INPUT:
+	default { state_entry() {
+		llOwnerSay((string)_new_quaternion(<0.0, 0.0, 0.0, 1.0>));
+	}}
+RESULT:
+	<0.000000, 0.000000, 0.000000, 1.000000>
+
+NAME: _new_list identity
+INPUT:
+	default { state_entry() {
+		list l = _new_list(["hello", 42]);
+		llOwnerSay(llDumpList2String(l, ","));
+	}}
+RESULT:
+	hello,42
