@@ -86,7 +86,7 @@ INPUT:
 	integer G = 0;
 	integer bump() { G++; return 10; }
 	default { state_entry() {
-		integer x = _new_integer(5);
+		integer x = 5;
 		x += bump();
 		x = 0;
 		llOwnerSay((string)G);
@@ -103,7 +103,7 @@ OUTPUT:
 	
 	default {
 	    state_entry() {
-	        integer x = _new_integer(5);
+	        integer x = 5;
 	        x += bump();
 	        x = 0;
 	        llOwnerSay((string)G);
@@ -403,7 +403,7 @@ RESULT:
 NAME:	Snapshot of variable before loop not affected by loop body
 INPUT:
 	default { state_entry() {
-		integer x = _new_integer(10);
+		integer x = 10;
 		integer snapshot = x;
 		while (x > 0) { x--; }
 		llOwnerSay((string)snapshot);
@@ -412,7 +412,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer x = _new_integer(10);
+	        integer x = 10;
 	        integer snapshot = x;
 	        while (x > 0) --x;
 	        
@@ -794,7 +794,7 @@ INPUT:
 	integer bump() { G++; return 42; }
 	integer useSecond(integer ignored, integer used) { return used; }
 	default { state_entry() {
-		integer r = useSecond(bump(), _new_integer(99));
+		integer r = useSecond(bump(), 99);
 		llOwnerSay((string)r);
 		llOwnerSay((string)G);
 	}}
@@ -814,7 +814,7 @@ OUTPUT:
 	
 	default {
 	    state_entry() {
-	        integer r = useSecond(bump(), _new_integer(99));
+	        integer r = useSecond(bump(), 99);
 	        llOwnerSay((string)r);
 	        llOwnerSay((string)G);
 	    }
@@ -827,7 +827,7 @@ NAME:	Multiple writes to global inside loop: each write sticks
 INPUT:
 	integer G = 0;
 	default { state_entry() {
-		integer i = _new_integer(0);
+		integer i = 0;
 		while (i < 3) {
 			G = i * i;
 			i++;
@@ -839,7 +839,7 @@ OUTPUT:
 	
 	default {
 	    state_entry() {
-	        integer i = _new_integer(0);
+	        integer i = 0;
 	        while (i < 3) {
 	            G = i * i;
 	            ++i;
@@ -856,7 +856,7 @@ INPUT:
 	default { state_entry() {
 		integer a = _new_integer(5);
 		integer b = a;
-		a = _new_integer(99);
+		a = 99;
 		llOwnerSay((string)b);
 		llOwnerSay((string)a);
 	}}
@@ -865,7 +865,7 @@ OUTPUT:
 	    state_entry() {
 	        integer a = _new_integer(5);
 	        integer b = a;
-	        a = _new_integer(99);
+	        a = 99;
 	        llOwnerSay((string)b);
 	        llOwnerSay((string)a);
 	    }
@@ -985,10 +985,10 @@ INPUT:
 	integer G = 0;
 	integer bump() { G++; return G; }
 	default { state_entry() {
-		integer x = _new_integer(1);
+		integer x = 1;
 		x = bump();
 		x = bump();
-		x = _new_integer(99);
+		x = 99;
 		llOwnerSay((string)x);
 		llOwnerSay((string)G);
 	}}
@@ -1003,10 +1003,10 @@ OUTPUT:
 	
 	default {
 	    state_entry() {
-	        integer x = _new_integer(1);
+	        integer x = 1;
 	        x = bump();
 	        x = bump();
-	        x = _new_integer(99);
+	        x = 99;
 	        llOwnerSay((string)x);
 	        llOwnerSay((string)G);
 	    }

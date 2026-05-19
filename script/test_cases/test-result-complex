@@ -35,7 +35,7 @@ RESULT:
 NAME:	Strength reduction inside loop with accumulator
 INPUT:
 	default { state_entry() {
-		integer i = _new_integer(0);
+		integer i = 0;
 		integer sum = 0;
 		while (i < 5) {
 			sum = sum + i * 1;
@@ -46,7 +46,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer i = _new_integer(0);
+	        integer i = 0;
 	        integer sum = 0;
 	        while (i < 5) {
 	            sum = sum + i;
@@ -228,7 +228,7 @@ INPUT:
 		return n + sumTo(n - 1);
 	}
 	default { state_entry() {
-		integer n = _new_integer(10);
+		integer n = 10;
 		llOwnerSay((string)sumTo(n));
 		llOwnerSay((string)(sumTo(n) * 1));
 		llOwnerSay((string)(0 + sumTo(n)));
@@ -243,10 +243,9 @@ OUTPUT:
 	
 	default {
 	    state_entry() {
-	        integer n = _new_integer(10);
-	        llOwnerSay((string)sumTo(n));
-	        llOwnerSay((string)sumTo(n));
-	        llOwnerSay((string)(0 + sumTo(n)));
+	        llOwnerSay((string)sumTo(10));
+	        llOwnerSay((string)sumTo(10));
+	        llOwnerSay((string)(0 + sumTo(10)));
 	    }
 	}
 RESULT:
@@ -343,7 +342,7 @@ RESULT:
 NAME:	Loop with bit-pattern accumulation
 INPUT:
 	default { state_entry() {
-		integer i = _new_integer(0);
+		integer i = 0;
 		integer acc = 0;
 		while (i < 8) {
 			acc = acc | (1 << i);
@@ -354,7 +353,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer i = _new_integer(0);
+	        integer i = 0;
 	        integer acc = 0;
 	        while (i < 8) {
 	            acc = acc | (1 << i);
@@ -376,11 +375,11 @@ INPUT:
 	default { state_entry() {
 		inc();
 		inc();
-		add(_new_integer(3));
+		add(3);
 		llOwnerSay((string)G);
 		reset();
 		llOwnerSay((string)G);
-		add(_new_integer(10));
+		add(10);
 		inc();
 		llOwnerSay((string)G);
 	}}
@@ -406,11 +405,11 @@ OUTPUT:
 	    state_entry() {
 	        inc();
 	        inc();
-	        add(_new_integer(3));
+	        add(3);
 	        llOwnerSay((string)G);
 	        reset();
 	        llOwnerSay((string)G);
-	        add(_new_integer(10));
+	        add(10);
 	        inc();
 	        llOwnerSay((string)G);
 	    }
@@ -484,7 +483,7 @@ NAME:	List built in loop with length check as condition
 INPUT:
 	default { state_entry() {
 		list l = [];
-		integer i = _new_integer(0);
+		integer i = 0;
 		while (i < 4) {
 			l += [i * i];
 			i++;
@@ -496,7 +495,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        list l = [];
-	        integer i = _new_integer(0);
+	        integer i = 0;
 	        while (i < 4) {
 	            l += i * i;
 	            ++i;
@@ -604,10 +603,10 @@ INPUT:
 	integer isOdd(integer n) { if (n == 0) return 0; return isEven(n - 1); }
 	integer isEven(integer n) { if (n == 0) return 1; return isOdd(n - 1); }
 	default { state_entry() {
-		llOwnerSay((string)isEven(_new_integer(4)));
-		llOwnerSay((string)isOdd(_new_integer(4)));
-		llOwnerSay((string)isEven(_new_integer(7)));
-		llOwnerSay((string)isOdd(_new_integer(7)));
+		llOwnerSay((string)isEven(4));
+		llOwnerSay((string)isOdd(4));
+		llOwnerSay((string)isEven(7));
+		llOwnerSay((string)isOdd(7));
 	}}
 OUTPUT:
 	integer isOdd(integer n) {
@@ -626,10 +625,10 @@ OUTPUT:
 	
 	default {
 	    state_entry() {
-	        llOwnerSay((string)isEven(_new_integer(4)));
-	        llOwnerSay((string)isOdd(_new_integer(4)));
-	        llOwnerSay((string)isEven(_new_integer(7)));
-	        llOwnerSay((string)isOdd(_new_integer(7)));
+	        llOwnerSay((string)isEven(4));
+	        llOwnerSay((string)isOdd(4));
+	        llOwnerSay((string)isEven(7));
+	        llOwnerSay((string)isOdd(7));
 	    }
 	}
 RESULT:
@@ -775,7 +774,7 @@ NAME:	Loop unroll equivalence: manual vs loop
 INPUT:
 	default { state_entry() {
 		integer manual = 1 + 4 + 9 + 16 + 25;
-		integer i = _new_integer(1);
+		integer i = 1;
 		integer loop_sum = 0;
 		while (i <= 5) {
 			loop_sum += i * i;
@@ -788,7 +787,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer i = _new_integer(1);
+	        integer i = 1;
 	        integer loop_sum = 0;
 	        while (i <= 5) {
 	            loop_sum += i * i;
@@ -936,7 +935,7 @@ NAME:	Complex list manipulation preserves order
 INPUT:
 	default { state_entry() {
 		list nums = [];
-		integer i = _new_integer(5);
+		integer i = 5;
 		while (i > 0) {
 			nums = [i] + nums;
 			i--;
@@ -949,7 +948,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        list nums = [];
-	        integer i = _new_integer(5);
+	        integer i = 5;
 	        while (i > 0) {
 	            nums = (list)i + nums;
 	            --i;
@@ -995,11 +994,11 @@ INPUT:
 		return "large";
 	}
 	default { state_entry() {
-		llOwnerSay(classify(_new_integer(-1)));
-		llOwnerSay(classify(_new_integer(0)));
-		llOwnerSay(classify(_new_integer(5)));
-		llOwnerSay(classify(_new_integer(50)));
-		llOwnerSay(classify(_new_integer(500)));
+		llOwnerSay(classify(-1));
+		llOwnerSay(classify(0));
+		llOwnerSay(classify(5));
+		llOwnerSay(classify(50));
+		llOwnerSay(classify(500));
 	}}
 OUTPUT:
 	string classify(integer n) {
@@ -1017,11 +1016,11 @@ OUTPUT:
 	
 	default {
 	    state_entry() {
-	        llOwnerSay(classify(_new_integer(4294967295)));
-	        llOwnerSay(classify(_new_integer(0)));
-	        llOwnerSay(classify(_new_integer(5)));
-	        llOwnerSay(classify(_new_integer(50)));
-	        llOwnerSay(classify(_new_integer(500)));
+	        llOwnerSay(classify(4294967295));
+	        llOwnerSay(classify(0));
+	        llOwnerSay(classify(5));
+	        llOwnerSay(classify(50));
+	        llOwnerSay(classify(500));
 	    }
 	}
 RESULT:
