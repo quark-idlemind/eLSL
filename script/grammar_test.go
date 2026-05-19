@@ -138,9 +138,43 @@ func TestBasic(t *testing.T) {
 	fmt.Printf("Failed tests:\n%s\n", strings.Join(names, " "))
 }
 
+func runSimTest(tt *script.Test, name string, t *testing.T) bool {
+	if tt.Output != "" || len(tt.Errors) > 0 {
+		t.Errorf("internal error: RESULT cannot be combined with OUTPUT or ERROR")
+		return false
+	}
+	want := strings.TrimSpace(tt.Result)
+	pass := true
+	for _, pragmas := range [][]string{{"no-optimize"}, nil} {
+		label := "optimized"
+		if len(pragmas) > 0 {
+			label = "no-optimize"
+		}
+		script.ResetLabels()
+		script.ResetVars()
+		r := script.Parse(name, []byte(tt.Input), pragmas, nil, nil)
+		if r.Fatal || r.Script == nil {
+			for _, e := range r.Errors {
+				t.Errorf("%s parse: %v", label, e)
+			}
+			t.Errorf("%s: parse failed", label)
+			return false
+		}
+		got := simOwnerSay(r.Script)
+		if got != want {
+			t.Errorf("%s:\nGot:  %q\nWant: %q", label, got, want)
+			pass = false
+		}
+	}
+	return pass
+}
+
 func runScriptTest(tt *script.Test, name string, t *testing.T) bool {
 	if tt.Skip {
 		return true
+	}
+	if tt.Result != "" {
+		return runSimTest(tt, name, t)
 	}
 	script.ResetLabels()
 	script.ResetVars()
