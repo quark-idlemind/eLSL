@@ -1,0 +1,531 @@
+NAME:	Inline + constant fold eliminates dead branch
+INPUT:
+	integer clamp(integer v, integer lo, integer hi) {
+		if (v < lo) return lo;
+		if (v > hi) return hi;
+		return v;
+	}
+	default { state_entry() {
+		llOwnerSay((string)clamp(5, 1, 10));
+		llOwnerSay((string)clamp(-3, 0, 10));
+		llOwnerSay((string)clamp(15, 0, 10));
+	}}
+RESULT:
+	5
+	0
+	10
+
+NAME:	Strength reduction inside loop with accumulator
+INPUT:
+	default { state_entry() {
+		integer i = _new_integer(0);
+		integer sum = 0;
+		while (i < 5) {
+			sum = sum + i * 1;
+			i = i + 1;
+		}
+		llOwnerSay((string)(sum + 0));
+	}}
+RESULT:
+	10
+
+NAME:	Double negation cancelled through function boundary
+INPUT:
+	integer neg(integer x) { return -x; }
+	default { state_entry() {
+		integer v = _new_integer(42);
+		llOwnerSay((string)(-neg(v)));
+	}}
+RESULT:
+	42
+
+NAME:	Bitwise ops + arithmetic combined
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(0xAB);
+		integer lo = x & 0x0F;
+		integer hi = (x >> 4) & 0x0F;
+		llOwnerSay((string)(hi * 16 + lo));
+		llOwnerSay((string)((lo | (hi << 4))));
+	}}
+RESULT:
+	171
+	171
+
+NAME:	Dead assignment before return elided
+INPUT:
+	integer compute(integer n) {
+		integer result = n * 2;
+		result = result + 1;
+		integer unused = result * 100;
+		return result;
+	}
+	default { state_entry() {
+		llOwnerSay((string)compute(_new_integer(5)));
+	}}
+RESULT:
+	11
+
+NAME:	Constant hoisting across if branches
+INPUT:
+	integer G = 0;
+	integer sideEffect(integer v) { G += v; return G; }
+	default { state_entry() {
+		integer x = _new_integer(3);
+		integer base = 100;
+		integer result;
+		if (x > 2) {
+			result = base + x * x;
+		} else {
+			result = base - x;
+		}
+		llOwnerSay((string)result);
+	}}
+RESULT:
+	109
+
+NAME:	Write-chain fold with type cast
+INPUT:
+	default { state_entry() {
+		float f = _new_float(3.0);
+		f = f + 1.0;
+		f = f * 2.0;
+		integer i = (integer)f;
+		llOwnerSay((string)i);
+	}}
+RESULT:
+	8
+
+NAME:	LSL evaluates both sides of && and || regardless
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return G; }
+	default { state_entry() {
+		integer x = _new_integer(0);
+		if (x && bump()) llOwnerSay("branch");
+		llOwnerSay((string)G);
+		x = _new_integer(1);
+		if (x || bump()) llOwnerSay("yes");
+		llOwnerSay((string)G);
+	}}
+RESULT:
+	1
+	yes
+	2
+
+NAME:	Recursive accumulate with multiple optimizable sub-expressions
+INPUT:
+	integer sumTo(integer n) {
+		if (n <= 0) return 0;
+		return n + sumTo(n - 1);
+	}
+	default { state_entry() {
+		integer n = _new_integer(10);
+		llOwnerSay((string)sumTo(n));
+		llOwnerSay((string)(sumTo(n) * 1));
+		llOwnerSay((string)(0 + sumTo(n)));
+	}}
+RESULT:
+	55
+	55
+	55
+
+NAME:	Nested function calls with strength reductions
+INPUT:
+	integer double(integer n) { return n * 2; }
+	integer addOne(integer n) { return n + 1; }
+	integer subOne(integer n) { return n - 1; }
+	default { state_entry() {
+		integer x = _new_integer(5);
+		llOwnerSay((string)(double(addOne(x)) + 0));
+		llOwnerSay((string)(double(subOne(x)) * 1));
+		llOwnerSay((string)(1 * double(x)));
+	}}
+RESULT:
+	12
+	8
+	10
+
+NAME:	String build with dead intermediate
+INPUT:
+	default { state_entry() {
+		string s = _new_string("hello");
+		string dead = s + " ignored";
+		s = s + " world";
+		llOwnerSay(s);
+	}}
+RESULT:
+	hello world
+
+NAME:	Multi-pass: dead code + fold + elide
+INPUT:
+	integer f(integer x) {
+		integer a = x * 0;
+		integer b = x + 0;
+		integer c = x / 1;
+		return b + c;
+	}
+	default { state_entry() {
+		llOwnerSay((string)f(_new_integer(7)));
+	}}
+RESULT:
+	14
+
+NAME:	Loop with bit-pattern accumulation
+INPUT:
+	default { state_entry() {
+		integer i = _new_integer(0);
+		integer acc = 0;
+		while (i < 8) {
+			acc = acc | (1 << i);
+			i++;
+		}
+		llOwnerSay((string)acc);
+	}}
+RESULT:
+	255
+
+NAME:	Global modified by multiple function paths
+INPUT:
+	integer G = 0;
+	inc() { G++; }
+	add(integer n) { G += n; }
+	reset() { G = 0; }
+	default { state_entry() {
+		inc();
+		inc();
+		add(_new_integer(3));
+		llOwnerSay((string)G);
+		reset();
+		llOwnerSay((string)G);
+		add(_new_integer(10));
+		inc();
+		llOwnerSay((string)G);
+	}}
+RESULT:
+	5
+	0
+	11
+
+NAME:	Precomputed vs runtime expression gives same result
+INPUT:
+	default { state_entry() {
+		integer compile_time = (2 + 3) * (4 - 1) + (10 / 2) - (3 % 2);
+		integer x = _new_integer(2);
+		integer y = _new_integer(3);
+		integer z = _new_integer(4);
+		integer runtime = (x + y) * (z - 1) + (10 / 2) - (3 % 2);
+		if (compile_time == runtime) llOwnerSay("equal");
+		else llOwnerSay("different");
+		llOwnerSay((string)compile_time);
+	}}
+RESULT:
+	equal
+	19
+
+NAME:	Ternary-style pattern: if-else as expression via function
+INPUT:
+	integer iif(integer cond, integer a, integer b) {
+		if (cond) return a;
+		return b;
+	}
+	default { state_entry() {
+		integer x = _new_integer(7);
+		llOwnerSay((string)iif(x > 5, x * x, x + 1));
+		llOwnerSay((string)iif(x < 5, x * x, x + 1));
+	}}
+RESULT:
+	49
+	8
+
+NAME:	List built in loop with length check as condition
+INPUT:
+	default { state_entry() {
+		list l = [];
+		integer i = _new_integer(0);
+		while (i < 4) {
+			l += [i * i];
+			i++;
+		}
+		llOwnerSay((string)llGetListLength(l));
+		llOwnerSay(llDumpList2String(l, ","));
+	}}
+RESULT:
+	4
+	0,1,4,9
+
+NAME:	XOR-swap idiom correctness
+INPUT:
+	default { state_entry() {
+		integer a = _new_integer(13);
+		integer b = _new_integer(27);
+		a = a ^ b;
+		b = a ^ b;
+		a = a ^ b;
+		llOwnerSay((string)a);
+		llOwnerSay((string)b);
+	}}
+RESULT:
+	27
+	13
+
+NAME:	Complex string formatting with arithmetic
+INPUT:
+	default { state_entry() {
+		integer w = _new_integer(640);
+		integer h = _new_integer(480);
+		integer area = w * h;
+		integer half = area / 2;
+		string label = (string)w + "x" + (string)h;
+		llOwnerSay(label);
+		llOwnerSay((string)area);
+		llOwnerSay((string)half);
+	}}
+RESULT:
+	640x480
+	307200
+	153600
+
+NAME:	Chained comparisons via intermediate booleans
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(5);
+		integer in_range = (x >= 1) && (x <= 10);
+		integer out_of_range = (x < 0) || (x > 100);
+		if (in_range) llOwnerSay("in");
+		if (!out_of_range) llOwnerSay("not out");
+		llOwnerSay((string)in_range);
+		llOwnerSay((string)out_of_range);
+	}}
+RESULT:
+	in
+	not out
+	1
+	0
+
+NAME:	Mutual recursion correctness
+INPUT:
+	integer isEven(integer n);
+	integer isOdd(integer n) { if (n == 0) return 0; return isEven(n - 1); }
+	integer isEven(integer n) { if (n == 0) return 1; return isOdd(n - 1); }
+	default { state_entry() {
+		llOwnerSay((string)isEven(_new_integer(4)));
+		llOwnerSay((string)isOdd(_new_integer(4)));
+		llOwnerSay((string)isEven(_new_integer(7)));
+		llOwnerSay((string)isOdd(_new_integer(7)));
+	}}
+RESULT:
+	1
+	0
+	0
+	1
+
+NAME:	Dead branch + variable elision + constant fold chain
+INPUT:
+	integer process(integer n) {
+		integer doubled = n * 2;
+		integer tripled = n * 3;
+		if (1) {
+			return doubled + tripled;
+		}
+		return 0;
+	}
+	default { state_entry() {
+		llOwnerSay((string)process(_new_integer(4)));
+	}}
+RESULT:
+	20
+
+NAME:	Cascading assignments with strength reductions at each step
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(8);
+		x += 0;
+		x -= 0;
+		x *= 1;
+		x /= 1;
+		x = x + 0;
+		x = x - 0;
+		x = x * 1;
+		x = 0 + x;
+		x = 1 * x;
+		llOwnerSay((string)x);
+	}}
+RESULT:
+	8
+
+NAME:	String repeated concatenation matches manual result
+INPUT:
+	string repeat3(string s) {
+		return s + s + s;
+	}
+	default { state_entry() {
+		string s = _new_string("ab");
+		string r = repeat3(s);
+		llOwnerSay(r);
+		llOwnerSay((string)llStringLength(r));
+	}}
+RESULT:
+	ababab
+	6
+
+NAME:	Nested ifs flattened by optimizer preserve semantics
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(5);
+		integer y = _new_integer(3);
+		string result;
+		if (x > 0) {
+			if (y > 0) {
+				if (x > y) {
+					result = "x wins";
+				} else {
+					result = "y wins";
+				}
+			} else {
+				result = "y neg";
+			}
+		} else {
+			result = "x neg";
+		}
+		llOwnerSay(result);
+	}}
+RESULT:
+	x wins
+
+NAME:	Loop unroll equivalence: manual vs loop
+INPUT:
+	default { state_entry() {
+		integer manual = 1 + 4 + 9 + 16 + 25;
+		integer i = _new_integer(1);
+		integer loop_sum = 0;
+		while (i <= 5) {
+			loop_sum += i * i;
+			i++;
+		}
+		if (manual == loop_sum) llOwnerSay("match");
+		else llOwnerSay("mismatch");
+		llOwnerSay((string)manual);
+	}}
+RESULT:
+	match
+	55
+
+NAME:	Global counter + function result combined
+INPUT:
+	integer G = 0;
+	integer next() { G++; return G; }
+	default { state_entry() {
+		integer a = next() + next();
+		integer b = next() * 1 + 0;
+		llOwnerSay((string)a);
+		llOwnerSay((string)b);
+		llOwnerSay((string)G);
+	}}
+RESULT:
+	3
+	3
+	3
+
+NAME:	Integer division and modulo identities
+INPUT:
+	default { state_entry() {
+		integer n = _new_integer(17);
+		integer d = _new_integer(5);
+		integer q = n / d;
+		integer r = n % d;
+		llOwnerSay((string)(q * d + r));
+		llOwnerSay((string)(n == q * d + r));
+	}}
+RESULT:
+	17
+	1
+
+NAME:	Bitwise complement double cancels
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(0x12345678);
+		integer y = ~~x;
+		llOwnerSay((string)(x == y));
+		llOwnerSay((string)y);
+	}}
+RESULT:
+	1
+	305419896
+
+NAME:	Mixed float and integer arithmetic with casts
+INPUT:
+	default { state_entry() {
+		integer n = _new_integer(7);
+		float f = (float)n / 2.0;
+		integer half_floor = (integer)f;
+		float reconstructed = (float)half_floor + (f - (float)half_floor);
+		llOwnerSay((string)half_floor);
+		llOwnerSay((string)f);
+	}}
+RESULT:
+	3
+	3.500000
+
+NAME:	Function with unused parameters still returns correctly
+INPUT:
+	integer add_ignore_extra(integer a, integer b, integer ignored) {
+		return a + b;
+	}
+	default { state_entry() {
+		llOwnerSay((string)add_ignore_extra(_new_integer(10), _new_integer(20), _new_integer(99)));
+	}}
+RESULT:
+	30
+
+NAME:	Complex list manipulation preserves order
+INPUT:
+	default { state_entry() {
+		list nums = [];
+		integer i = _new_integer(5);
+		while (i > 0) {
+			nums = [i] + nums;
+			i--;
+		}
+		llOwnerSay((string)llGetListLength(nums));
+		llOwnerSay(llList2String(nums, 0));
+		llOwnerSay(llList2String(nums, 4));
+	}}
+RESULT:
+	5
+	1
+	5
+
+NAME:	Strength reduction in expression tree
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(6);
+		integer y = _new_integer(4);
+		integer result = (x * 1 + 0) * (1 * y + 0) / 1 - 0;
+		llOwnerSay((string)result);
+	}}
+RESULT:
+	24
+
+NAME:	Multiple return paths all correct
+INPUT:
+	string classify(integer n) {
+		if (n < 0) return "negative";
+		if (n == 0) return "zero";
+		if (n < 10) return "small";
+		if (n < 100) return "medium";
+		return "large";
+	}
+	default { state_entry() {
+		llOwnerSay(classify(_new_integer(-1)));
+		llOwnerSay(classify(_new_integer(0)));
+		llOwnerSay(classify(_new_integer(5)));
+		llOwnerSay(classify(_new_integer(50)));
+		llOwnerSay(classify(_new_integer(500)));
+	}}
+RESULT:
+	negative
+	zero
+	small
+	medium
+	large
