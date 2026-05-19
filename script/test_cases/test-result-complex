@@ -50,7 +50,7 @@ OUTPUT:
 	        integer sum = 0;
 	        while (i < 5) {
 	            sum = sum + i;
-	            i = i + 1;
+	            ++i;
 	        }
 	        
 	        llOwnerSay((string)sum);
@@ -118,7 +118,7 @@ INPUT:
 OUTPUT:
 	integer compute(integer n) {
 	    integer result = n + n;
-	    result = result + 1;
+	    ++result;
 	    return result;
 	}
 	
@@ -174,7 +174,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        float f = _new_float(3);
-	        f = f + 1;
+	        ++f;
 	        f = f * 2;
 	        integer i = (integer)f;
 	        llOwnerSay((string)i);
@@ -869,7 +869,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer x = _new_integer(305419896);
-	        integer y = ~~x;
+	        integer y = x;
 	        llOwnerSay((string)(x == y));
 	        llOwnerSay((string)y);
 	    }

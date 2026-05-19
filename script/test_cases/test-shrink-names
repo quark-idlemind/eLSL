@@ -141,4 +141,4 @@ INPUT:
 OUTPUT:
 	integer b;
 	integer a;
-	default { state_entry() { b = 1; a = 1; a = a + 1; a = a + 1; llOwnerSay((string)(a + b)); } }
+	default { state_entry() { b = 1; a = 1; ++a; ++a; llOwnerSay((string)(a + b)); } }

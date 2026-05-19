@@ -315,7 +315,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer x = _new_integer(5);
-	        llOwnerSay((string)(!(!x)));
+	        llOwnerSay((string)(x != 0));
 	    }
 	}
 RESULT:
@@ -331,7 +331,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer x = _new_integer(5);
-	        llOwnerSay((string)(!(!(!x))));
+	        llOwnerSay((string)(!x));
 	    }
 	}
 RESULT:
@@ -1087,8 +1087,8 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer x = _new_integer(3735928559);
-	        llOwnerSay((string)(x == ~~x));
+	        _new_integer(3735928559);
+	        llOwnerSay("1");
 	    }
 	}
 RESULT:

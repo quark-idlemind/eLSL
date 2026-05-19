@@ -280,7 +280,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer x = _new_integer(42);
-	        llOwnerSay((string)(~~~x));
+	        llOwnerSay((string)(~x));
 	    }
 	}
 RESULT:

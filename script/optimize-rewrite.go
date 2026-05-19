@@ -75,6 +75,22 @@ func (s *Script) Rewrite() {
 				}
 			}
 		case *Prefix:
+			if t.Op == '~' {
+				if inner, ok := t.Right.(*Prefix); ok && inner.Op == '~' {
+					// ~~x  ->  x
+					Replace(t, inner.Right)
+					changed = true
+					return true
+				}
+			}
+			if t.Op == '-' {
+				if inner, ok := t.Right.(*Prefix); ok && inner.Op == '-' {
+					// -(-x)  ->  x
+					Replace(t, inner.Right)
+					changed = true
+					return true
+				}
+			}
 			if t.Op == '!' {
 				if fixNotPrefix(t) {
 					changed = true
@@ -291,6 +307,14 @@ func negateComparison(op KeyWord) (KeyWord, bool) {
 // FixNot in optimize-check.go.
 func fixNotPrefix(t *Prefix) bool {
 	right := unwrapExpr(t.Right)
+	// !(!x)  ->  x != 0  (double NOT normalises to boolean)
+	// Depth-first guarantees the inner ! has already been processed; if the
+	// inner was a comparison it has been negated to a Binop by now and this
+	// check will simply not match, letting the Binop path below handle it.
+	if inner, ok := right.(*Prefix); ok && inner.Op == '!' {
+		Replace(t, &Binop{yy: t.yy, Op: NEQ, Left: inner.Right, Right: &IntConstant{yy: t.yy, Val: 0}})
+		return true
+	}
 	if b, ok := right.(*Binop); ok {
 		if neg, ok := negateComparison(b.Op); ok {
 			b.Op = neg

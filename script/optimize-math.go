@@ -19,6 +19,8 @@ import "math/bits"
 //	x *= 1   ->  no-op
 //	x /= 1   ->  no-op
 //	x /= -1  ->  x = -x
+//	x = x+1  ->  ++x
+//	x = x-1  ->  --x
 //	x += 1   ->  ++x        (10 -> 6 bytes)
 //	x -= 1   ->  --x        (10 -> 6 bytes)
 //	x *= -1  ->  x = -x         (11 -> 5 bytes)
@@ -110,6 +112,23 @@ func mathStmt(t *AStatement, noElide bool) bool {
 			return false
 		}
 		switch n.Op {
+		case '=':
+			// x = x + 1  ->  ++x  (13 -> 6 bytes)
+			// x = x - 1  ->  --x
+			if rhs, ok := n.Right.(*Binop); ok {
+				if rhslv, ok2 := rhs.Left.(*LValue); ok2 && rhslv.Source.Uid == lv.Source.Uid {
+					if ic, ok3 := rhs.Right.(*IntConstant); ok3 && ic.Val == 1 {
+						switch rhs.Op {
+						case '+':
+							Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: INC_OP, Right: lv})
+							return true
+						case '-':
+							Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: DEC_OP, Right: lv})
+							return true
+						}
+					}
+				}
+			}
 		case ADD_ASSIGN:
 			if ic, ok2 := n.Right.(*IntConstant); ok2 {
 				switch ic.Val {

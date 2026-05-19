@@ -82,7 +82,7 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 	b.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
 		case *Binop:
-			if lv, ok := t.Left.(*LValue); ok && t.Op == '=' && lv.Source.Uid == uid {
+			if lv, ok := t.Left.(*LValue); ok && assignment[t.Op] && lv.Source.Uid == uid {
 				p := Node(t)
 				for p.Parent() != Node(b) {
 					p = p.Parent()
