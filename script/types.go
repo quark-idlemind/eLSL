@@ -2706,9 +2706,9 @@ func (s *Struct) TreeData() string { return fmt.Sprintf(" (%s)", s.Name) }
 type StructLiteral struct {
 	parent     Node
 	yy         yySymType
-	StructName string             // struct type name
-	Names      []*StringConstant  // field names in user source order
-	Values     []Expression       // corresponding initializer values
+	StructName string            // struct type name
+	Names      []*StringConstant // field names in user source order
+	Values     []Expression      // corresponding initializer values
 }
 
 func (*StructLiteral) GetType() KeyWord { return 0 }

@@ -796,18 +796,22 @@ func (s *Script) tryFoldGlobal(decl *VariableDecl, uid UniqueID, initVal Express
 // immediately follow a local list VariableDecl into the initializer.
 // This collapses the pattern produced by ExpandStructs for struct singletons:
 //
-//   list v = [0, 0];
-//   v = llListReplaceList(v, (list)n, 0, 0);
+//	list v = [0, 0];
+//	v = llListReplaceList(v, (list)n, 0, 0);
+//
 // ->
-//   list v = [n, 0];
+//
+//	list v = [n, 0];
 //
 // Multiple out-of-order assignments are handled:
 //
-//   list v = [0, 0];
-//   v = llListReplaceList(v, (list)1, 1, 1);
-//   v = llListReplaceList(v, (list)n, 0, 0);
+//	list v = [0, 0];
+//	v = llListReplaceList(v, (list)1, 1, 1);
+//	v = llListReplaceList(v, (list)n, 0, 0);
+//
 // ->
-//   list v = [n, 1];
+//
+//	list v = [n, 1];
 //
 // The fold is safe when neither the replaced init expression nor the
 // replacement value has a side effect.
@@ -883,7 +887,7 @@ func (s *Script) FoldStructInit() {
 // matchListReplace reports whether aStmt is a single-element llListReplaceList
 // write to the variable identified by uid:
 //
-//   v = llListReplaceList(v, [val], idx, idx)
+//	v = llListReplaceList(v, [val], idx, idx)
 //
 // where idx is a non-negative integer constant and val does not read v.
 // Returns the index, the replacement value, and whether the match succeeded.

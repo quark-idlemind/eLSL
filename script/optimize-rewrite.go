@@ -167,9 +167,9 @@ func expandListAppend(stmt Statement) []Statement {
 		stmts[j] = &AStatement{
 			yy: as.yy,
 			Node: &Binop{
-				yy:   bin.yy,
-				Op:   ADD_ASSIGN,
-				Left: lvNode,
+				yy:    bin.yy,
+				Op:    ADD_ASSIGN,
+				Left:  lvNode,
 				Right: e,
 			},
 		}

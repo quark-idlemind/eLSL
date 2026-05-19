@@ -69,6 +69,7 @@ func isBoolBinop(e Expression) *Binop {
 	}
 	return nil
 }
+
 // mathStmt applies statement-context strength reductions to the inner
 // expression of an AStatement.  Returns true if a replacement was made.
 // noElide mirrors the no-elide pragma; when set, the Read > 0 guard on

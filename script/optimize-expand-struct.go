@@ -437,11 +437,11 @@ func (s *Script) scaleStructArraySlices() {
 		} else {
 			// pairs[i:j] -> llList2List(pairs, i*N, (j+1)*N - 1)
 			sl.Stop = &Binop{
-				yy:    sl.yy,
-				Op:    '-',
+				yy: sl.yy,
+				Op: '-',
 				Left: &Binop{
-					yy:    sl.yy,
-					Op:    '*',
+					yy: sl.yy,
+					Op: '*',
 					Left: &Binop{
 						yy:    sl.yy,
 						Op:    '+',

@@ -382,7 +382,7 @@
 //	$getPrimNames("Face" facePrim, "Back" backPrim);
 //	$getPrimNames(! "Face" facePrim, "Back" backPrim);
 //
-// Structures
+// # Structures
 //
 // The $struct keyword declares a compile-time struct type.  A struct is a
 // fixed-width collection of primitive fields (integer, float, string, key,
