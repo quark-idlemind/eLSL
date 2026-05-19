@@ -79,7 +79,6 @@ func getIndicies(name string, e1, e2 Expression, limit int) (int, int, bool) {
 		return 0, 0, false
 	}
 	if start > stop {
-		e1.YYp().Errorf("%s start %d > stop %d", name, start, stop)
 		return 0, 0, false
 	}
 	return start, stop, true

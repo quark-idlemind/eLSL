@@ -1438,6 +1438,21 @@ func (l *List) Binop(op KeyWord, e Expression) Expression {
 		}
 		return nil
 	}
+	// In LSL, list == list2 returns 1 if both have the same length.
+	if op == EQ {
+		if other, ok := e.(*List); ok {
+			v := int32(0)
+			if len(l.Exprs) == len(other.Exprs) {
+				v = 1
+			}
+			return &IntConstant{yy: l.yy, Val: v}
+		}
+		return nil
+	}
+	// Only '+' is valid for list concatenation.
+	if op != '+' {
+		return nil
+	}
 	switch t := e.(type) {
 	case *List:
 		return &List{
@@ -1450,7 +1465,6 @@ func (l *List) Binop(op KeyWord, e Expression) Expression {
 			Exprs: append(append([]Expression{}, l.Exprs...), t),
 		}
 	}
-	return nil
 }
 func (l *List) String() string {
 	var b strings.Builder

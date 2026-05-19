@@ -192,6 +192,9 @@ func (x *yyLex) initScope() {
 	// Constants are returned in text form and need to be parsed.  This
 	// elminates the need to parse vectors and quaterinions.
 	x.pushImport("$internal constants$", llConstants.Bytes())
+	x.pushImport("$missing functions$", []byte(`
+		rotation llNormalizeRot(rotation Rotation);
+	`))
 	x.pushImport("$missing constants$", []byte(`
 		$const VISUAL_ARM_LENGTH = 693;
 		$const VISUAL_HAND_SIZE = 675;

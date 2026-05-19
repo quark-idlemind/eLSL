@@ -17,7 +17,8 @@ func (s *Script) SetTypes() {
 				t.yy.Errorf("call of non-function %s", t.Name)
 				return true
 			}
-			if len(t.Parameters) != len(f.Parameters) {
+			tooFew := len(t.Parameters) < len(f.Parameters) && len(t.Parameters) == 0
+			if len(t.Parameters) > len(f.Parameters) || tooFew {
 				t.yy.Errorf("%s takes %d parameters, passed %d", t.Name, len(f.Parameters), len(t.Parameters))
 				return true
 			}

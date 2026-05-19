@@ -269,6 +269,9 @@ func (s *Script) CheckVars() {
 						return true
 					}
 					replacement = cList.Exprs[index].Clone().(Expression)
+					if target := listFuncElemType(call.Name); target != 0 && replacement.GetType() != target {
+						replacement = &Typecast{yy: cList.yy, Type: target, Value: replacement}
+					}
 				case "llList2List":
 					if len(call.Parameters) < 3 {
 						return true

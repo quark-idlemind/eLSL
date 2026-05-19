@@ -578,6 +578,9 @@ func foldConstCall(call *Call) bool {
 			return false
 		}
 		if pos < 0 {
+			pos = len(dst) + pos + 1
+		}
+		if pos < 0 {
 			pos = 0
 		}
 		if pos > len(dst) {

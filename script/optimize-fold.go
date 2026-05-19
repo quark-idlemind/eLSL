@@ -175,6 +175,13 @@ func (s *Script) tryFoldChain(src *Source, initVal Expression, stmts []Statement
 			return true
 		}
 		if parent, ok2 := lv.Parent().(*Binop); ok2 && parent.Op == '.' && !isLValue(parent) {
+			// Don't fold a field access that is itself being incremented/decremented.
+			if pp, ok3 := parent.Parent().(*Postfix); ok3 && (pp.Op == INC_OP || pp.Op == DEC_OP) {
+				return true
+			}
+			if pp, ok3 := parent.Parent().(*Prefix); ok3 && (pp.Op == INC_OP || pp.Op == DEC_OP) {
+				return true
+			}
 			if fieldLV, ok3 := parent.Right.(*LValue); ok3 {
 				if fieldVal := foldGetField(currentVal, fieldLV.Name); fieldVal != nil {
 					Replace(parent, fieldVal.Clone().(Expression))
@@ -763,6 +770,13 @@ func (s *Script) tryFoldGlobal(decl *VariableDecl, uid UniqueID, initVal Express
 			return true
 		}
 		if parent, ok2 := lv.Parent().(*Binop); ok2 && parent.Op == '.' && !isLValue(parent) {
+			// Don't fold a field access that is itself being incremented/decremented.
+			if pp, ok3 := parent.Parent().(*Postfix); ok3 && (pp.Op == INC_OP || pp.Op == DEC_OP) {
+				return true
+			}
+			if pp, ok3 := parent.Parent().(*Prefix); ok3 && (pp.Op == INC_OP || pp.Op == DEC_OP) {
+				return true
+			}
 			if fieldLV, ok3 := parent.Right.(*LValue); ok3 {
 				if fieldVal := foldGetField(currentVal, fieldLV.Name); fieldVal != nil {
 					Replace(parent, fieldVal.Clone().(Expression))

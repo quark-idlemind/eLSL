@@ -51,6 +51,13 @@ func (s *Script) CountVars() map[*Source]struct{} {
 					src.Write++
 				} else if p, ok3 := lv.Parent().(*Prefix); ok3 && (p.Op == INC_OP || p.Op == DEC_OP) {
 					src.Write++
+				} else if pb, ok3 := lv.Parent().(*Binop); ok3 && pb.Op == '.' && pb.Left == Expression(lv) {
+					// v in v.x -- check if the whole field expression is being incremented.
+					if pp, ok4 := pb.Parent().(*Postfix); ok4 && (pp.Op == INC_OP || pp.Op == DEC_OP) {
+						src.Write++
+					} else if pp, ok4 := pb.Parent().(*Prefix); ok4 && (pp.Op == INC_OP || pp.Op == DEC_OP) {
+						src.Write++
+					}
 				}
 			}
 		}
