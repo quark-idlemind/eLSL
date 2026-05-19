@@ -120,7 +120,7 @@ func mathStmt(t *AStatement, noElide bool) bool {
 			if lv.GetType() == LIST {
 				return false
 			}
-			if rhs, ok := n.Right.(*Binop); ok {
+			if rhs, ok := unwrapExpr(n.Right).(*Binop); ok {
 				if rhslv, ok2 := rhs.Left.(*LValue); ok2 && rhslv.Source.Uid == lv.Source.Uid {
 					if ic, ok3 := rhs.Right.(*IntConstant); ok3 && ic.Val == 1 {
 						switch rhs.Op {
@@ -464,8 +464,11 @@ func mathBinop(t *Binop) bool {
 			case *IntConstant:
 				switch v.Val {
 				case 0:
-					// x * 0  ->  0
-					if !hasSideEffect(t.Left) {
+					// x * 0  ->  0  (integer only)
+					// Replacing with IntConstant(0) would change the type for
+					// vector/quaternion (zero vector vs integer 0, parse error)
+					// or for float-in-list (element stringifies as "0" vs "0.000000").
+					if !hasSideEffect(t.Left) && t.GetType() == INTEGER {
 						Replace(t, t.Right)
 						return true
 					}
@@ -512,8 +515,8 @@ func mathBinop(t *Binop) bool {
 			case *IntConstant:
 				switch v.Val {
 				case 0:
-					// 0 * x  ->  0
-					if !hasSideEffect(t.Right) {
+					// 0 * x  ->  0  (integer only — see x * 0 case above)
+					if !hasSideEffect(t.Right) && t.GetType() == INTEGER {
 						Replace(t, t.Left)
 						return true
 					}

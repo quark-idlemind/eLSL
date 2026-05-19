@@ -1,0 +1,39 @@
+NAME:	v * 0 must produce zero vector not integer 0
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <_new_float(1.0), 2.0, 3.0>;
+	        vector w = v * 0;
+	        llOwnerSay((string)w);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector v = <_new_float(1.0), 2, 3>;
+	        vector w = v * 0;
+	        llOwnerSay((string)w);
+	    }
+	}
+RESULT:
+	<0.000000, 0.000000, 0.000000>
+
+NAME:	[f * 0] must keep float element type
+INPUT:
+	default {
+	    state_entry() {
+	        float f = _new_float(2.5);
+	        list L = [f * 0];
+	        llOwnerSay((string)L);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float f = _new_float(2.5);
+	        llOwnerSay((string)((list)(f * 0)));
+	    }
+	}
+RESULT:
+	0.000000
+
