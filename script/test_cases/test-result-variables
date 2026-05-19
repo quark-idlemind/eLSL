@@ -1,0 +1,103 @@
+NAME:	Increment chain
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(5);
+		x++;
+		x++;
+		llOwnerSay((string)x);
+	}}
+RESULT:
+	7
+
+NAME:	Compound assignment chain
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(10);
+		x += 5;
+		x *= 2;
+		llOwnerSay((string)x);
+	}}
+RESULT:
+	30
+
+NAME:	Variable squared
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(7);
+		x = x * x;
+		llOwnerSay((string)x);
+	}}
+RESULT:
+	49
+
+NAME:	Unused variable does not affect output
+INPUT:
+	default { state_entry() {
+		integer unused = 99;
+		llOwnerSay("done");
+	}}
+RESULT:
+	done
+
+NAME:	Two variables interact
+INPUT:
+	default { state_entry() {
+		integer a = _new_integer(3);
+		integer b = _new_integer(4);
+		integer c = a * a + b * b;
+		llOwnerSay((string)c);
+	}}
+RESULT:
+	25
+
+NAME:	String concatenation accumulation
+INPUT:
+	default { state_entry() {
+		string s = _new_string("hello");
+		s += " ";
+		s += "world";
+		llOwnerSay(s);
+	}}
+RESULT:
+	hello world
+
+NAME:	Float write chain
+INPUT:
+	default { state_entry() {
+		float x = 1.0;
+		x += 1.0;
+		x += 1.0;
+		llOwnerSay((string)x);
+	}}
+RESULT:
+	3.000000
+
+NAME:	Preincrement vs postincrement same value
+INPUT:
+	default { state_entry() {
+		integer a = _new_integer(5);
+		integer b = _new_integer(5);
+		a++;
+		++b;
+		if (a == b) llOwnerSay("equal");
+		else llOwnerSay("different");
+	}}
+RESULT:
+	equal
+
+NAME:	Global simple literal read
+INPUT:
+	integer G = 42;
+	default { state_entry() { llOwnerSay((string)G); }}
+RESULT:
+	42
+
+NAME:	Overwritten assignment elided correctly
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(99);
+		x = 7;
+		llOwnerSay((string)x);
+	}}
+RESULT:
+	7

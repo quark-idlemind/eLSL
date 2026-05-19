@@ -1,0 +1,128 @@
+NAME:	If true branch taken
+INPUT:
+	default { state_entry() { if (1) llOwnerSay("yes"); else llOwnerSay("no"); }}
+RESULT:
+	yes
+
+NAME:	If false branch taken
+INPUT:
+	default { state_entry() { if (0) llOwnerSay("yes"); else llOwnerSay("no"); }}
+RESULT:
+	no
+
+NAME:	If comparison greater
+INPUT:
+	default { state_entry() { if (_new_integer(3) > _new_integer(2)) llOwnerSay("yes"); else llOwnerSay("no"); }}
+RESULT:
+	yes
+
+NAME:	While loop sum
+INPUT:
+	default { state_entry() {
+		integer i = _new_integer(1);
+		integer sum = 0;
+		while (i <= 5) { sum += i; i++; }
+		llOwnerSay((string)sum);
+	}}
+RESULT:
+	15
+
+NAME:	For loop product
+INPUT:
+	default { state_entry() {
+		integer i;
+		integer prod = _new_integer(1);
+		for (i = 1; i <= 4; i++) { prod *= i; }
+		llOwnerSay((string)prod);
+	}}
+RESULT:
+	24
+
+NAME:	Do-while loop
+INPUT:
+	default { state_entry() {
+		integer i = _new_integer(0);
+		do { i++; } while (i < 3);
+		llOwnerSay((string)i);
+	}}
+RESULT:
+	3
+
+NAME:	Early return function sign
+INPUT:
+	integer sign(integer n) {
+		if (n < 0) return -1;
+		if (n > 0) return 1;
+		return 0;
+	}
+	default { state_entry() {
+		llOwnerSay((string)sign(_new_integer(-5)));
+		llOwnerSay((string)sign(_new_integer(0)));
+		llOwnerSay((string)sign(_new_integer(7)));
+	}}
+RESULT:
+	-1
+	0
+	1
+
+NAME:	Unreachable code after return not executed
+INPUT:
+	integer f() { return 1; llOwnerSay("dead"); return 2; }
+	default { state_entry() { llOwnerSay((string)f()); }}
+RESULT:
+	1
+
+NAME:	State transition
+INPUT:
+	default { state_entry() { state active; } }
+	state active { state_entry() { llOwnerSay("active"); } }
+RESULT:
+	active
+
+NAME:	Boolean AND evaluates both operands
+INPUT:
+	integer called = 0;
+	integer sideEffect() { called++; return 1; }
+	default { state_entry() {
+		if (_new_integer(0) && sideEffect()) llOwnerSay("yes");
+		llOwnerSay((string)called);
+	}}
+RESULT:
+	1
+
+NAME:	Boolean OR evaluates both operands
+INPUT:
+	integer called = 0;
+	integer sideEffect() { called++; return 0; }
+	default { state_entry() {
+		if (_new_integer(1) || sideEffect()) llOwnerSay("yes");
+		llOwnerSay((string)called);
+	}}
+RESULT:
+	yes
+	1
+
+NAME:	Nested if
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(5);
+		if (x > 0) {
+			if (x > 3) llOwnerSay("big");
+			else llOwnerSay("medium");
+		} else {
+			llOwnerSay("negative");
+		}
+	}}
+RESULT:
+	big
+
+NAME:	Jump over code
+INPUT:
+	default { state_entry() {
+		jump done;
+		llOwnerSay("skipped");
+		@done;
+		llOwnerSay("reached");
+	}}
+RESULT:
+	reached

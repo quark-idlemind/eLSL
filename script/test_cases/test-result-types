@@ -1,0 +1,77 @@
+NAME:	String cast of positive integer
+INPUT:
+	default { state_entry() { llOwnerSay((string)42); }}
+RESULT:
+	42
+
+NAME:	String cast of negative integer
+INPUT:
+	default { state_entry() { llOwnerSay((string)(-7)); }}
+RESULT:
+	-7
+
+NAME:	String cast of zero
+INPUT:
+	default { state_entry() { llOwnerSay((string)0); }}
+RESULT:
+	0
+
+NAME:	Integer cast of float truncates toward zero positive
+INPUT:
+	default { state_entry() { llOwnerSay((string)((integer)(3.9))); }}
+RESULT:
+	3
+
+NAME:	Integer cast of float truncates toward zero negative
+INPUT:
+	default { state_entry() { llOwnerSay((string)((integer)(-3.9))); }}
+RESULT:
+	-3
+
+NAME:	Integer cast of float zero
+INPUT:
+	default { state_entry() { llOwnerSay((string)((integer)(0.1))); }}
+RESULT:
+	0
+
+NAME:	Integer cast of valid string
+INPUT:
+	default { state_entry() { llOwnerSay((string)((integer)("42"))); }}
+RESULT:
+	42
+
+NAME:	Integer cast of invalid string returns zero
+INPUT:
+	default { state_entry() { llOwnerSay((string)((integer)("bad"))); }}
+RESULT:
+	0
+
+NAME:	Integer cast of hex string
+INPUT:
+	default { state_entry() { llOwnerSay((string)((integer)("0x10"))); }}
+RESULT:
+	16
+
+NAME:	Float cast of integer
+INPUT:
+	default { state_entry() { llOwnerSay((string)((float)(3))); }}
+RESULT:
+	3.000000
+
+NAME:	Float cast of zero integer
+INPUT:
+	default { state_entry() { llOwnerSay((string)((float)(0))); }}
+RESULT:
+	0.000000
+
+NAME:	List wrapping integer has length one
+INPUT:
+	default { state_entry() { list l = (list)42; llOwnerSay((string)llGetListLength(l)); }}
+RESULT:
+	1
+
+NAME:	List wrapping string has length one
+INPUT:
+	default { state_entry() { list l = (list)"hello"; llOwnerSay((string)llGetListLength(l)); }}
+RESULT:
+	1

@@ -1,0 +1,93 @@
+NAME:	Concatenate two strings
+INPUT:
+	default { state_entry() { llOwnerSay("foo" + "bar"); }}
+RESULT:
+	foobar
+
+NAME:	Concatenate three strings
+INPUT:
+	default { state_entry() { llOwnerSay("a" + "b" + "c"); }}
+RESULT:
+	abc
+
+NAME:	Concatenate with empty left
+INPUT:
+	default { state_entry() { llOwnerSay("" + "hello"); }}
+RESULT:
+	hello
+
+NAME:	Concatenate with empty right
+INPUT:
+	default { state_entry() { llOwnerSay("hello" + ""); }}
+RESULT:
+	hello
+
+NAME:	llStringLength nonempty
+INPUT:
+	default { state_entry() { llOwnerSay((string)llStringLength("hello")); }}
+RESULT:
+	5
+
+NAME:	llStringLength empty
+INPUT:
+	default { state_entry() { llOwnerSay((string)llStringLength("")); }}
+RESULT:
+	0
+
+NAME:	llToUpper
+INPUT:
+	default { state_entry() { llOwnerSay(llToUpper("hello world")); }}
+RESULT:
+	HELLO WORLD
+
+NAME:	llToLower
+INPUT:
+	default { state_entry() { llOwnerSay(llToLower("HELLO WORLD")); }}
+RESULT:
+	hello world
+
+NAME:	llSubStringIndex found
+INPUT:
+	default { state_entry() { llOwnerSay((string)llSubStringIndex("hello world","world")); }}
+RESULT:
+	6
+
+NAME:	llSubStringIndex not found
+INPUT:
+	default { state_entry() { llOwnerSay((string)llSubStringIndex("hello","xyz")); }}
+RESULT:
+	-1
+
+NAME:	llGetSubString
+INPUT:
+	default { state_entry() { llOwnerSay(llGetSubString("hello world", 6, 10)); }}
+RESULT:
+	world
+
+NAME:	llDeleteSubString
+INPUT:
+	default { state_entry() { llOwnerSay(llDeleteSubString("hello world", 5, 10)); }}
+RESULT:
+	hello
+
+NAME:	String equality true
+INPUT:
+	default { state_entry() { if ("abc" == "abc") llOwnerSay("yes"); else llOwnerSay("no"); }}
+RESULT:
+	yes
+
+NAME:	String equality false
+INPUT:
+	default { state_entry() { if ("abc" == "xyz") llOwnerSay("yes"); else llOwnerSay("no"); }}
+RESULT:
+	no
+
+NAME:	String variable concatenation
+INPUT:
+	default { state_entry() {
+		string a = _new_string("hello");
+		string b = _new_string(" world");
+		llOwnerSay(a + b);
+	}}
+RESULT:
+	hello world

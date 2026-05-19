@@ -1,0 +1,113 @@
+NAME:	Integer add
+INPUT:
+	default { state_entry() { llOwnerSay((string)(3 + 4)); }}
+RESULT:
+	7
+
+NAME:	Integer subtract
+INPUT:
+	default { state_entry() { llOwnerSay((string)(10 - 3)); }}
+RESULT:
+	7
+
+NAME:	Integer multiply
+INPUT:
+	default { state_entry() { llOwnerSay((string)(6 * 7)); }}
+RESULT:
+	42
+
+NAME:	Integer divide truncates toward zero
+INPUT:
+	default { state_entry() { llOwnerSay((string)(10 / 3)); }}
+RESULT:
+	3
+
+NAME:	Integer modulo
+INPUT:
+	default { state_entry() { llOwnerSay((string)(10 % 3)); }}
+RESULT:
+	1
+
+NAME:	Unary minus
+INPUT:
+	default { state_entry() { llOwnerSay((string)(-42)); }}
+RESULT:
+	-42
+
+NAME:	Bitwise NOT
+INPUT:
+	default { state_entry() { llOwnerSay((string)(~0)); }}
+RESULT:
+	-1
+
+NAME:	Bitwise AND
+INPUT:
+	default { state_entry() { llOwnerSay((string)(0xFF & 0x0F)); }}
+RESULT:
+	15
+
+NAME:	Bitwise OR
+INPUT:
+	default { state_entry() { llOwnerSay((string)(0xF0 | 0x0F)); }}
+RESULT:
+	255
+
+NAME:	Bitwise XOR
+INPUT:
+	default { state_entry() { llOwnerSay((string)(0xFF ^ 0x0F)); }}
+RESULT:
+	240
+
+NAME:	Left shift
+INPUT:
+	default { state_entry() { llOwnerSay((string)(1 << 4)); }}
+RESULT:
+	16
+
+NAME:	Right shift
+INPUT:
+	default { state_entry() { llOwnerSay((string)(256 >> 3)); }}
+RESULT:
+	32
+
+NAME:	Compound expression
+INPUT:
+	default { state_entry() { llOwnerSay((string)((2 + 3) * (4 - 1))); }}
+RESULT:
+	15
+
+NAME:	Strength reduction x*0 equals 0
+INPUT:
+	default { state_entry() { integer x = _new_integer(99); llOwnerSay((string)(x * 0)); }}
+RESULT:
+	0
+
+NAME:	Strength reduction x/1 equals x
+INPUT:
+	default { state_entry() { integer x = _new_integer(42); llOwnerSay((string)(x / 1)); }}
+RESULT:
+	42
+
+NAME:	Strength reduction x+0 equals x
+INPUT:
+	default { state_entry() { integer x = _new_integer(5); llOwnerSay((string)(x + 0)); }}
+RESULT:
+	5
+
+NAME:	Float add exact values
+INPUT:
+	default { state_entry() { llOwnerSay((string)(2.0 + 3.0)); }}
+RESULT:
+	5.000000
+
+NAME:	Float multiply exact values
+INPUT:
+	default { state_entry() { llOwnerSay((string)(4.0 * 0.5)); }}
+RESULT:
+	2.000000
+
+NAME:	Integer negation double
+INPUT:
+	default { state_entry() { integer x = _new_integer(7); llOwnerSay((string)(-(-x))); }}
+RESULT:
+	7

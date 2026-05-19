@@ -1,0 +1,130 @@
+NAME:	List length three elements
+INPUT:
+	default { state_entry() {
+		list l = [1, 2, 3];
+		llOwnerSay((string)llGetListLength(l));
+	}}
+RESULT:
+	3
+
+NAME:	List length empty
+INPUT:
+	default { state_entry() {
+		list l = [];
+		llOwnerSay((string)llGetListLength(l));
+	}}
+RESULT:
+	0
+
+NAME:	llList2String access first
+INPUT:
+	default { state_entry() {
+		list l = [10, 20, 30];
+		llOwnerSay(llList2String(l, 0));
+	}}
+RESULT:
+	10
+
+NAME:	llList2String access middle
+INPUT:
+	default { state_entry() {
+		list l = [10, 20, 30];
+		llOwnerSay(llList2String(l, 1));
+	}}
+RESULT:
+	20
+
+NAME:	llList2Integer
+INPUT:
+	default { state_entry() {
+		list l = [10, 20, 30];
+		llOwnerSay((string)llList2Integer(l, 2));
+	}}
+RESULT:
+	30
+
+NAME:	List concatenation
+INPUT:
+	default { state_entry() {
+		list a = [1, 2];
+		list b = [3, 4];
+		list c = a + b;
+		llOwnerSay((string)llGetListLength(c));
+	}}
+RESULT:
+	4
+
+NAME:	llGetListLength after append
+INPUT:
+	default { state_entry() {
+		list l = [1, 2, 3];
+		l += [4];
+		llOwnerSay((string)llGetListLength(l));
+	}}
+RESULT:
+	4
+
+NAME:	List in if condition uses length check
+INPUT:
+	default { state_entry() {
+		list l = [1, 2, 3];
+		if (llGetListLength(l) > 0) llOwnerSay("nonempty");
+		else llOwnerSay("empty");
+	}}
+RESULT:
+	nonempty
+
+NAME:	llDumpList2String
+INPUT:
+	default { state_entry() {
+		list l = [1, 2, 3];
+		llOwnerSay(llDumpList2String(l, ","));
+	}}
+RESULT:
+	1,2,3
+
+NAME:	llList2List slice
+INPUT:
+	default { state_entry() {
+		list l = [10, 20, 30, 40, 50];
+		list s = llList2List(l, 1, 3);
+		llOwnerSay((string)llGetListLength(s));
+		llOwnerSay((string)llList2Integer(s, 0));
+	}}
+RESULT:
+	3
+	20
+
+NAME:	llListFindList found
+INPUT:
+	default { state_entry() {
+		list haystack = [1, 2, 3, 4, 5];
+		list needle = [3, 4];
+		llOwnerSay((string)llListFindList(haystack, needle));
+	}}
+RESULT:
+	2
+
+NAME:	llListFindList not found
+INPUT:
+	default { state_entry() {
+		list haystack = [1, 2, 3];
+		list needle = [9];
+		llOwnerSay((string)llListFindList(haystack, needle));
+	}}
+RESULT:
+	-1
+
+NAME:	Iterate list with llGetListLength
+INPUT:
+	default { state_entry() {
+		list l = [10, 20, 30];
+		integer i;
+		string out;
+		for (i = 0; i < llGetListLength(l); i++) {
+			out = out + llList2String(l, i) + " ";
+		}
+		llOwnerSay(out);
+	}}
+RESULT:
+	10 20 30
