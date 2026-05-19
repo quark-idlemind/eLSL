@@ -47,7 +47,6 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -55,29 +54,44 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/pborman/options"
 	"github.com/quark-idlemind/elsl/script"
+	"github.com/quark-idlemind/elsl/script/definitions"
 	"github.com/quark-idlemind/lslsim/simulator"
 )
 
+var flags = &struct {
+	World     string        `getopt:"--word=PATH JSON file describing world objects"`
+	DefAge    time.Duration `getopt:"--defage=DURATION how old the cache can get"`
+	DefCache  string        `getopt:"--defcache=PATH location of the definitions cache"`
+	DefSource string        `getopt:"--defsours=URL location of the definitions"`
+}{
+	DefCache:  definitions.Cache,
+	DefSource: definitions.Source,
+	DefAge:    time.Hour * 24,
+}
+
 func main() {
-	worldFile := flag.String("world", "", "JSON file describing world objects")
-	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: lslsim [-world <prims.json>] [<script.lsl> [event [args...]]]")
-		flag.PrintDefaults()
+	options.SetParameters("[-world <prims.json>] [<script.lsl> [event [args...]]]")
+	args := options.RegisterAndParse(flags)
+
+	defs, err := definitions.Load(flags.DefSource, flags.DefCache, flags.DefAge)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Failed to load definitions: %v\n", err)
+		os.Exit(1)
 	}
-	flag.Parse()
 
 	// World mode: load objects from JSON, start all scripts as goroutines.
-	if *worldFile != "" {
-		runWorld(*worldFile, os.Stdout)
+	if flags.World != "" {
+		runWorld(flags.World, os.Stdout, defs)
 		return
 	}
 
 	// Legacy single-script mode: args[0] is the script path.
-	args := flag.Args()
 	if len(args) < 1 {
-		flag.Usage()
+		options.PrintUsage(os.Stderr)
 		os.Exit(1)
 	}
 
@@ -88,7 +102,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	result := script.Parse(path, src, nil, nil)
+	result := script.Parse(path, src, nil, nil, defs)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		for _, e := range result.Errors {
 			fmt.Fprintf(os.Stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
@@ -113,7 +127,7 @@ func main() {
 
 // runWorld loads a world JSON file, starts all scripts as goroutines, enters
 // interactive CLI mode, and waits for all scripts to finish after quit.
-func runWorld(worldPath string, out *os.File) {
+func runWorld(worldPath string, out *os.File, defs *definitions.Definitions) {
 	objects, err := simulator.LoadObjects(worldPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error loading world %s: %v\n", worldPath, err)
@@ -142,7 +156,7 @@ func runWorld(worldPath string, out *os.File) {
 				} else {
 					src = []byte(item.Data)
 				}
-				parsed := parseScript(scriptPath, src)
+				parsed := parseScript(scriptPath, src, defs)
 				if parsed == nil {
 					continue
 				}
@@ -194,8 +208,8 @@ func runWorld(worldPath string, out *os.File) {
 
 // parseScript compiles LSL source src, reporting errors against path.
 // Returns nil on failure.
-func parseScript(path string, src []byte) *script.Script {
-	result := script.Parse(path, src, nil, nil)
+func parseScript(path string, src []byte, defs *definitions.Definitions) *script.Script {
+	result := script.Parse(path, src, nil, nil, defs)
 	for _, e := range result.Errors {
 		fmt.Fprintf(os.Stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
 	}
