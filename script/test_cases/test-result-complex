@@ -173,7 +173,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        float f = _new_float(3);
+	        float f = _new_float(3.0);
 	        ++f;
 	        f = f * 2;
 	        integer i = (integer)f;

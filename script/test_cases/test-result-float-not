@@ -1,0 +1,36 @@
+NAME:	double NOT of non-zero float
+INPUT:
+	default {
+	    state_entry() {
+	        float f = _new_float(3.5);
+	        llOwnerSay((string)(!(!f)));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float f = _new_float(3.5);
+	        llOwnerSay((string)(f != 0));
+	    }
+	}
+RESULT:
+	1
+
+NAME:	double NOT of zero float
+INPUT:
+	default {
+	    state_entry() {
+	        float z = _new_float(0.0);
+	        llOwnerSay((string)(!(!z)));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float z = _new_float(0.0);
+	        llOwnerSay((string)(z != 0));
+	    }
+	}
+RESULT:
+	0
+

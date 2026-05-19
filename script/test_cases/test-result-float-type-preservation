@@ -1,0 +1,102 @@
+NAME:	(list) cast of float constant must preserve float type
+INPUT:
+	default {
+	    state_entry() {
+	        list A = (list)3.0;
+	        list B = (list)0.0;
+	        llOwnerSay((string)A);
+	        llOwnerSay((string)B);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((list)3.0));
+	        llOwnerSay((string)((list)0.0));
+	    }
+	}
+RESULT:
+	3.000000
+	0.000000
+
+NAME:	(list) cast of _new_float must preserve float type
+INPUT:
+	default {
+	    state_entry() {
+	        list A = (list)_new_float(3.0);
+	        list B = (list)_new_float(0.0);
+	        llOwnerSay((string)A);
+	        llOwnerSay((string)B);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list A = (list)_new_float(3.0);
+	        list B = (list)_new_float(0.0);
+	        llOwnerSay((string)A);
+	        llOwnerSay((string)B);
+	    }
+	}
+RESULT:
+	3.000000
+	0.000000
+
+NAME:	List with float element stringifies with 6 decimals
+INPUT:
+	default {
+	    state_entry() {
+	        list F = [0.0];
+	        list I = [0];
+	        llOwnerSay((string)F);
+	        llOwnerSay((string)I);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((list)0.0));
+	        llOwnerSay((string)((list)0));
+	    }
+	}
+RESULT:
+	0.000000
+	0
+
+NAME:	L += 0.0 vs L += 0 must produce different list element types
+INPUT:
+	integer G = 0;
+	list bump_list() { G++; return [_new_integer(1)]; }
+	default {
+	    state_entry() {
+	        list A = bump_list();
+	        A += 0.0;
+	        list B = bump_list();
+	        B += 0;
+	        llOwnerSay((string)A);
+	        llOwnerSay((string)B);
+	    }
+	}
+OUTPUT:
+	integer G = 0;
+	
+	list bump_list() {
+	    ++G;
+	    return (list)_new_integer(1);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        list A = bump_list();
+	        A += 0.0;
+	        list B = bump_list();
+	        B += 0;
+	        llOwnerSay((string)A);
+	        llOwnerSay((string)B);
+	    }
+	}
+RESULT:
+	1, 0.000000
+	1, 0
+

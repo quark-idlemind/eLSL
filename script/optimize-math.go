@@ -246,18 +246,28 @@ func mathStmt(t *AStatement, noElide bool) bool {
 }
 
 // mathFloat converts a whole-valued FloatConstant to an IntConstant, except
-// where the float type must be preserved: inside a list, inside _ListIndex
-// (which places its argument in a list), or directly under a (string) typecast.
+// where the float type must be preserved at runtime:
+//   - inside a list literal
+//   - inside _ListIndex (which places its argument in a list)
+//   - directly under a (string) typecast
+//   - directly under a (list) typecast (list element retains its type)
+//   - as the argument to _new_float (identity function — preserves caller's type)
+//   - inside any Binop whose result type is LIST (so `L + 0.0`, `L += 0.0`, etc.
+//     continue to append a float rather than an integer).
 func mathFloat(t *FloatConstant) bool {
 	switch p := t.Parent().(type) {
 	case *List:
 		return false
 	case *Typecast:
-		if p.Type == STRING {
+		if p.Type == STRING || p.Type == LIST {
 			return false
 		}
 	case *Call:
-		if p.Name == "_ListIndex" {
+		if p.Name == "_ListIndex" || p.Name == "_new_float" {
+			return false
+		}
+	case *Binop:
+		if p.GetType() == LIST {
 			return false
 		}
 	}
