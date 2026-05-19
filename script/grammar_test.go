@@ -1,12 +1,16 @@
-package script
+package script_test
 
 import (
+	"bytes"
 	"flag"
 	"fmt"
 	"os"
 	"sort"
 	"strings"
 	"testing"
+
+	script "github.com/quark-idlemind/elsl/script"
+	"github.com/quark-idlemind/lslsim/simulator"
 )
 
 var _ = fmt.Printf
@@ -50,12 +54,22 @@ const (
 	Default = KeepMe
 )
 
-func readTest(path string) ([]*Test, error) {
+func readTest(path string) ([]*script.Test, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return DecodeTest(data)
+	return script.DecodeTest(data)
+}
+
+// simOwnerSay runs scr through the simulator and returns all llOwnerSay output,
+// trimmed and joined.  Use it to compare behaviour before and after optimization.
+func simOwnerSay(scr *script.Script) string {
+	var buf bytes.Buffer
+	sim := simulator.New(scr, nil, &buf)
+	sim.Prim.Scripts = []*simulator.Sim{sim}
+	sim.Drain("default")
+	return strings.TrimSpace(buf.String())
 }
 
 func runTest(name string) bool {
@@ -102,7 +116,7 @@ func TestBasic(t *testing.T) {
 				}
 			}
 			t.Run(name+":"+myname, func(t *testing.T) {
-				if tt.Run(myname, t) == false {
+				if runScriptTest(tt, myname, t) == false {
 					failed[name] = true
 				}
 			})
@@ -124,13 +138,13 @@ func TestBasic(t *testing.T) {
 	fmt.Printf("Failed tests:\n%s\n", strings.Join(names, " "))
 }
 
-func (tt *Test) Run(name string, t *testing.T) bool {
+func runScriptTest(tt *script.Test, name string, t *testing.T) bool {
 	if tt.Skip {
 		return true
 	}
-	ResetLabels()
-	ResetVars()
-	r := Parse(name, []byte(tt.Input), nil, nil, nil)
+	script.ResetLabels()
+	script.ResetVars()
+	r := script.Parse(name, []byte(tt.Input), nil, nil, nil)
 	for _, err := range r.Errors {
 		t.Logf("Error: %v", err)
 	}
@@ -155,7 +169,7 @@ func (tt *Test) Run(name string, t *testing.T) bool {
 			// be the only test that defines NOPARSE.
 			return sgot == swant
 		}
-		if r := Parse(name+".out", []byte(got), nil, nil, nil); len(r.Errors) != 0 {
+		if r := script.Parse(name+".out", []byte(got), nil, nil, nil); len(r.Errors) != 0 {
 			t.Errorf("Result does not parse\n%s", got)
 			for _, e := range r.Errors {
 				t.Error(e)
@@ -165,7 +179,7 @@ func (tt *Test) Run(name string, t *testing.T) bool {
 		if sgot == swant {
 			return true
 		}
-		want := Parse(name+".out", []byte(tt.Output), r.Pragmas, nil, nil)
+		want := script.Parse(name+".out", []byte(tt.Output), r.Pragmas, nil, nil)
 		if len(want.Errors) != 0 {
 			t.Errorf("Want does not parse\n%s", tt.Output)
 			for _, e := range r.Errors {
@@ -260,7 +274,7 @@ func TestRegressions(t *testing.T) {
 			continue
 		}
 		want := string(wantb)
-		r := Parse(name, input, nil, nil, nil)
+		r := script.Parse(name, input, nil, nil, nil)
 		if len(r.Errors) > 0 {
 			for _, err := range r.Errors {
 				t.Errorf("%s %v", name, err)
