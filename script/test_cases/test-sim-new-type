@@ -6,6 +6,16 @@ INPUT:
 RESULT:
 	42
 
+NAME: _new_integer does not optimize
+INPUT:
+	default { state_entry() {
+		llOwnerSay((string)_new_integer(42));
+	}}
+OUTPUT:
+	default { state_entry() {
+		llOwnerSay((string)_new_integer(42));
+	} }
+
 NAME: _new_float identity
 INPUT:
 	default { state_entry() {
@@ -13,6 +23,16 @@ INPUT:
 	}}
 RESULT:
 	3.500000
+
+NAME: _new_float does not optimize
+INPUT:
+	default { state_entry() {
+		llOwnerSay((string)_new_float(3.5));
+	}}
+OUTPUT:
+	default { state_entry() {
+		llOwnerSay((string)_new_float(3.5));
+	} }
 
 NAME: _new_string identity
 INPUT:
@@ -22,6 +42,16 @@ INPUT:
 RESULT:
 	hello
 
+NAME: _new_string does not optimize
+INPUT:
+	default { state_entry() {
+		llOwnerSay(_new_string("hello"));
+	}}
+OUTPUT:
+	default { state_entry() {
+		llOwnerSay(_new_string("hello"));
+	} }
+
 NAME: _new_key identity
 INPUT:
 	default { state_entry() {
@@ -29,6 +59,16 @@ INPUT:
 	}}
 RESULT:
 	00000000-0000-0000-0000-000000000001
+
+NAME: _new_key does not optimize
+INPUT:
+	default { state_entry() {
+		llOwnerSay((string)_new_key("00000000-0000-0000-0000-000000000001"));
+	}}
+OUTPUT:
+	default { state_entry() {
+		llOwnerSay((string)_new_key("00000000-0000-0000-0000-000000000001"));
+	} }
 
 NAME: _new_vector identity
 INPUT:
@@ -38,6 +78,16 @@ INPUT:
 RESULT:
 	<1.000000, 2.000000, 3.000000>
 
+NAME: _new_vector does not optimize
+INPUT:
+	default { state_entry() {
+		llOwnerSay((string)_new_vector(<1.0, 2.0, 3.0>));
+	}}
+OUTPUT:
+	default { state_entry() {
+		llOwnerSay((string)_new_vector(<1, 2, 3>));
+	} }
+
 NAME: _new_quaternion identity
 INPUT:
 	default { state_entry() {
@@ -45,6 +95,16 @@ INPUT:
 	}}
 RESULT:
 	<0.000000, 0.000000, 0.000000, 1.000000>
+
+NAME: _new_quaternion does not optimize
+INPUT:
+	default { state_entry() {
+		llOwnerSay((string)_new_quaternion(<0.0, 0.0, 0.0, 1.0>));
+	}}
+OUTPUT:
+	default { state_entry() {
+		llOwnerSay((string)_new_quaternion(<0, 0, 0, 1>));
+	} }
 
 NAME: _new_list identity
 INPUT:
@@ -54,3 +114,15 @@ INPUT:
 	}}
 RESULT:
 	hello,42
+
+NAME: _new_list does not optimize
+INPUT:
+	default { state_entry() {
+		list l = _new_list(["hello", 42]);
+		llOwnerSay(llDumpList2String(l, ","));
+	}}
+OUTPUT:
+	default { state_entry() {
+		list l = _new_list((list)"hello" + 42);
+		llOwnerSay(llDumpList2String(l, ","));
+	} }
