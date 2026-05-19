@@ -1857,7 +1857,7 @@ func TestGetSubString_edgeCases(t *testing.T) {
 	// end >= n -> clamp to n-1
 	src := `default { state_entry() {
 		string s = "hello";
-		string r = llGetSubString(s, 2, 99);
+		string r = llGetSubString(s, 2, _new_integer(99));
 		llOwnerSay(r);
 	} }`
 	got := runScript(t, src)
@@ -1868,7 +1868,7 @@ func TestGetSubString_edgeCases(t *testing.T) {
 	// start >= n -> ""
 	src = `default { state_entry() {
 		string s = "hi";
-		string r = llGetSubString(s, 99, 99);
+		string r = llGetSubString(s, _new_integer(99), _new_integer(99));
 		llOwnerSay((string)llStringLength(r));
 	} }`
 	got = runScript(t, src)
@@ -1960,9 +1960,9 @@ func TestList2Funcs_outOfBounds(t *testing.T) {
 	// All llList2* functions should return zero/empty when index is OOB.
 	src := `default { state_entry() {
 		list l = [42];
-		string s = llList2String(l, 99);
-		integer i = llList2Integer(l, 99);
-		float f = llList2Float(l, 99);
+		string s = llList2String(l, _new_integer(99));
+		integer i = llList2Integer(l, _new_integer(99));
+		float f = llList2Float(l, _new_integer(99));
 		llOwnerSay((string)llStringLength(s) + " " + (string)i + " " + (string)f);
 	} }`
 	got := runScript(t, src)
@@ -1974,9 +1974,9 @@ func TestList2Funcs_outOfBounds(t *testing.T) {
 func TestList2VectorRotKey_outOfBounds(t *testing.T) {
 	src := `default { state_entry() {
 		list l = [];
-		vector v = llList2Vector(l, 0);
-		rotation r = llList2Rot(l, 0);
-		key k = llList2Key(l, 0);
+		vector v = llList2Vector(l, _new_integer(0));
+		rotation r = llList2Rot(l, _new_integer(0));
+		key k = llList2Key(l, _new_integer(0));
 		// Zero vector, identity rotation, NullKey
 		llOwnerSay((string)llStringLength((string)k));
 	} }`
@@ -1993,7 +1993,7 @@ func TestList2List_outOfBounds(t *testing.T) {
 	src := `default { state_entry() {
 		list l = [1, 2, 3];
 		// start >= n
-		list r = llList2List(l, 99, 99);
+		list r = llList2List(l, _new_integer(99), _new_integer(99));
 		llOwnerSay((string)llGetListLength(r));
 	} }`
 	got := runScript(t, src)
@@ -2704,7 +2704,7 @@ func TestList2List_endClamp(t *testing.T) {
 	src := `default { state_entry() {
 		list l = [1, 2, 3];
 		// start=0, end=99 -> clamp end to n-1=2 -> [1,2,3]
-		list r = llList2List(l, 0, 99);
+		list r = llList2List(l, 0, _new_integer(99));
 		llOwnerSay((string)llGetListLength(r));
 	} }`
 	got := runScript(t, src)

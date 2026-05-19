@@ -338,7 +338,7 @@ func TestListAccess(t *testing.T) {
 		},
 		{
 			"List2String_oob",
-			`default { state_entry() { list l = ["a"]; llOwnerSay("|" + llList2String(l, 5) + "|"); } }`,
+			`default { state_entry() { list l = ["a"]; llOwnerSay("|" + llList2String(l, _new_integer(5)) + "|"); } }`,
 			"||",
 		},
 	}
@@ -1502,7 +1502,7 @@ func TestLinksetDataEventMultiPrim(t *testing.T) {
 // emptyVar is a helper that returns a runtime empty string via a variable.
 // Using llList2String([], 0) forces a runtime call so the optimizer does not
 // replace the Write call with Delete.
-const emptyVarSrc = `string runtimeEmpty() { list l = []; return llList2String(l, 0); }`
+const emptyVarSrc = `string runtimeEmpty() { list l = []; return llList2String(l, _new_integer(0)); }`
 
 func TestLinksetDataWriteRuntimeEmptyNoKey(t *testing.T) {
 	// Write with runtime empty value on a non-existing key: no-op, 0 returned.
@@ -2186,7 +2186,7 @@ func TestGiveInventoryMissing(t *testing.T) {
 func TestGiveAgentInventory(t *testing.T) {
 	items := []simulator.InventoryItem{makeScriptItem("prize.lsl")}
 	src := `default { state_entry() {
-		llGiveAgentInventory("00000000-0000-0000-0000-000000000007", "prize.lsl");
+		llGiveAgentInventory("00000000-0000-0000-0000-000000000007", "MyFolder", ["prize.lsl"], []);
 	} }`
 	got := runScriptWithInventory(t, "", items, src)
 	if !strings.Contains(got, "prize.lsl") {
@@ -2196,7 +2196,7 @@ func TestGiveAgentInventory(t *testing.T) {
 
 func TestGiveAgentInventoryMissing(t *testing.T) {
 	src := `default { state_entry() {
-		llGiveAgentInventory("00000000-0000-0000-0000-000000000007", "nope");
+		llGiveAgentInventory("00000000-0000-0000-0000-000000000007", "MyFolder", ["nope"], []);
 		llOwnerSay("done");
 	} }`
 	got := runScriptWithInventory(t, "", nil, src)

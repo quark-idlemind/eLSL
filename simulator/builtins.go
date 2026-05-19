@@ -1617,22 +1617,26 @@ func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
 	// llAllowInventoryDrop only applies to avatars; no-op in the simulator.
 	m["llAllowInventoryDrop"] = func(_ *Sim, _ []Value) Value { return Value{} }
 
-	// llGiveAgentInventory informs the user what inventory item was given.
+	// llGiveAgentInventory gives inventory items to an agent.
+	// Signature: integer llGiveAgentInventory(key agent, string folder, list inventory, list options)
 	m["llGiveAgentInventory"] = func(s *Sim, args []Value) Value {
 		avatarID := sarg(args, 0)
-		name := sarg(args, 1)
+		items := larg(args, 2)
 		pb := s.Prim
-		pb.Lock()
-		idx := invFindItem(pb, name)
-		if idx < 0 {
+		for _, item := range items {
+			name := item.String()
+			pb.Lock()
+			idx := invFindItem(pb, name)
+			if idx < 0 {
+				pb.Unlock()
+				shoutDebug(s, "llGiveAgentInventory: item not found: "+name)
+				continue
+			}
+			itemType := pb.Inventory[idx].Type
 			pb.Unlock()
-			shoutDebug(s, "llGiveAgentInventory: item not found: "+name)
-			return Value{}
+			fmt.Fprintf(s.Out, "Giving %s (type %d) to %s\n", name, itemType, avatarID)
 		}
-		itemType := pb.Inventory[idx].Type
-		pb.Unlock()
-		fmt.Fprintf(s.Out, "Giving %s (type %d) to %s\n", name, itemType, avatarID)
-		return Value{}
+		return IntVal(0)
 	}
 
 	// llGiveInventory gives a copy of an inventory item to another object.
