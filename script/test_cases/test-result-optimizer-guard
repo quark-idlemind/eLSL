@@ -449,3 +449,67 @@ OUTPUT:
 RESULT:
 	5
 
+NAME:	isBoolContext: !(!x) in && operand reduces to x
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(5);
+		integer y = _new_integer(1);
+		if (!(!x) && y) llOwnerSay("yes");
+		else llOwnerSay("no");
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        integer y = _new_integer(1);
+	        if (x && y)
+	            llOwnerSay("yes");
+	        else
+	            llOwnerSay("no");
+	    }
+	}
+RESULT:
+	yes
+
+NAME:	isBoolContext: !(!x) in || operand reduces to x
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(0);
+		integer y = _new_integer(1);
+		if (!(!x) || y) llOwnerSay("yes");
+		else llOwnerSay("no");
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(0);
+	        integer y = _new_integer(1);
+	        if (x || y)
+	            llOwnerSay("yes");
+	        else
+	            llOwnerSay("no");
+	    }
+	}
+RESULT:
+	yes
+
+NAME:	isBoolContext: !(!x) in if condition reduces to x
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(5);
+		if (!(!x)) llOwnerSay("yes");
+		else llOwnerSay("no");
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        if (x)
+	            llOwnerSay("yes");
+	        else
+	            llOwnerSay("no");
+	    }
+	}
+RESULT:
+	yes
+

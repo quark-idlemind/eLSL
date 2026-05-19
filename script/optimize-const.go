@@ -120,6 +120,10 @@ func isBoolContext(n Node) bool {
 		return Expression(t.Expr) == n.(Expression)
 	case *For:
 		return Expression(t.Expr2) == n.(Expression)
+	case *Binop:
+		return t.Op == BOOLEAN_AND || t.Op == BOOLEAN_OR
+	case *Prefix:
+		return t.Op == '!'
 	}
 	return false
 }
