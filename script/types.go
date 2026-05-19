@@ -253,18 +253,18 @@ func getBlock(n Node) *Block {
 func (b *Block) String() string {
 	b = getBlock(b)
 	var buf strings.Builder
-	fmt.Fprintf(&buf, "{"+Newline)
+	fmt.Fprint(&buf, "{"+Newline)
 	for _, s := range b.Statements {
 		fmt.Fprintf(&buf, "%v", indent(s))
 	}
 	i, ok := b.parent.(*If)
 	switch {
 	case !ok:
-		fmt.Fprintf(&buf, "}"+Newline)
+		fmt.Fprint(&buf, "}"+Newline)
 	case i.Body == b && i.Else != nil:
-		fmt.Fprintf(&buf, "}"+Space)
+		fmt.Fprint(&buf, "}"+Space)
 	default:
-		fmt.Fprintf(&buf, "}"+Newline)
+		fmt.Fprint(&buf, "}"+Newline)
 	}
 	return buf.String()
 }
@@ -288,7 +288,7 @@ func (b *Break) String() string {
 	// This should not be called as we should have changed all breaks into jumps already.
 	if b.Label == "" {
 		// We probably do not have a lable to assign yet.
-		return fmt.Sprintf("jump NO_LABEL;" + Newline)
+		return "jump NO_LABEL;" + Newline
 	}
 	return fmt.Sprintf("jump %s;"+Newline, b.Label)
 }
@@ -303,7 +303,7 @@ func (*Continue) amStatement() {}
 func (c *Continue) String() string {
 	// This should not be called as we should have changed all continues into jumps already.
 	if c.Label == "" {
-		return fmt.Sprintf("jump NO_LABEL;" + Newline)
+		return "jump NO_LABEL;" + Newline
 	}
 	return fmt.Sprintf("jump %s;"+Newline, c.Label)
 }
@@ -350,7 +350,7 @@ func (c *Call) String() string {
 	fmt.Fprintf(&b, "%s(", c.Name)
 	for i, p := range c.Parameters {
 		if i != 0 {
-			fmt.Fprintf(&b, ","+Space)
+			fmt.Fprint(&b, ","+Space)
 		}
 		fmt.Fprintf(&b, "%v", p)
 	}
@@ -557,11 +557,11 @@ func (e *Enum) String() string {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "/* $enum ("+Newline)
+	fmt.Fprint(&b, "/* $enum ("+Newline)
 	for _, c := range e.Enums {
 		fmt.Fprintf(&b, "    %s = %v"+Newline, c.Name, c.Value)
 	}
-	fmt.Fprintf(&b, ") */"+Newline)
+	fmt.Fprint(&b, ") */"+Newline)
 	return b.String()
 }
 
@@ -585,7 +585,7 @@ func (e *Event) String() string {
 	fmt.Fprintf(&b, "%s(", e.Name)
 	for i, p := range e.Parameters {
 		if i != 0 {
-			fmt.Fprintf(&b, ","+Space)
+			fmt.Fprint(&b, ","+Space)
 		}
 		fmt.Fprintf(&b, "%v", p)
 	}
@@ -829,7 +829,7 @@ func (f *Function) String() string {
 	if f.Body != nil {
 		fmt.Fprintf(&b, ")%s%v"+Newline, Space, f.Body)
 	} else {
-		fmt.Fprintf(&b, ");"+Newline)
+		fmt.Fprint(&b, ");"+Newline)
 	}
 	return b.String()
 }
@@ -1457,7 +1457,7 @@ func (l *List) String() string {
 	fmt.Fprintf(&b, "[")
 	for i, e := range l.Exprs {
 		if i != 0 {
-			fmt.Fprintf(&b, ","+Space)
+			fmt.Fprint(&b, ","+Space)
 		}
 		fmt.Fprintf(&b, "%v", e)
 	}
@@ -2025,7 +2025,7 @@ Loop:
 			case t.Right:
 				s.RType = t.Left.GetType()
 			default:
-				s.yy.Errorf("I am neither right nor left!" + Newline)
+				s.yy.Errorf("%s", "I am neither right nor left!"+Newline)
 			}
 		case *Slice:
 			if me == t.Start || me == t.Stop {
@@ -2260,7 +2260,7 @@ func (s *State) String() string {
 	for _, e := range s.Events.Events {
 		fmt.Fprintf(&b, "%v", indent(e))
 	}
-	fmt.Fprintf(&b, "}"+Newline)
+	fmt.Fprint(&b, "}"+Newline)
 	return b.String()
 }
 

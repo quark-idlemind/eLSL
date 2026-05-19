@@ -258,7 +258,7 @@ func (t *token) String() string {
 	} else if t.kind >= INTEGER && t.kind <= INITIALIZER {
 		name = yyToknames[3+t.kind-INTEGER]
 	} else {
-		name = fmt.Sprintf("%q", t.kind)
+		name = fmt.Sprintf("%d", t.kind)
 	}
 	var text string
 	if t.s != "" {
@@ -1350,7 +1350,7 @@ func (x *yyLex) nextToken1() (t *token) {
 				}
 				continue
 			}
-			return &token{kind: bad, err: fmt.Sprintf("a syntax error: %d (%q)", b, b)}
+			return &token{kind: bad, err: fmt.Sprintf("a syntax error: %d (%q)", b, rune(b))}
 		}
 		panic("cannot reach")
 	}
