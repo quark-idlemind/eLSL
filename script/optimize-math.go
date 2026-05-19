@@ -115,6 +115,11 @@ func mathStmt(t *AStatement, noElide bool) bool {
 		case '=':
 			// x = x + 1  ->  ++x  (13 -> 6 bytes)
 			// x = x - 1  ->  --x
+			// Not safe on lists: `L = L + 1` appends 1 (LIST + INTEGER),
+			// which is not the same as ++L (which is undefined for lists).
+			if lv.GetType() == LIST {
+				return false
+			}
 			if rhs, ok := n.Right.(*Binop); ok {
 				if rhslv, ok2 := rhs.Left.(*LValue); ok2 && rhslv.Source.Uid == lv.Source.Uid {
 					if ic, ok3 := rhs.Right.(*IntConstant); ok3 && ic.Val == 1 {
@@ -130,6 +135,12 @@ func mathStmt(t *AStatement, noElide bool) bool {
 				}
 			}
 		case ADD_ASSIGN:
+			// For lists, `list += k` (any integer k) appends k to the list;
+			// it is not an arithmetic increment.  No identity / strength
+			// reduction rule applies.
+			if lv.GetType() == LIST {
+				return false
+			}
 			if ic, ok2 := n.Right.(*IntConstant); ok2 {
 				switch ic.Val {
 				case 0:
@@ -329,22 +340,29 @@ func mathBinop(t *Binop) bool {
 				return true
 			}
 		}
-		// x + 0  ->  x
-		if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
-			Replace(t, t.Left)
-			return true
-		}
-		// 0 + x  ->  x
-		if ic, ok := t.Left.(*IntConstant); ok && ic.Val == 0 {
-			Replace(t, t.Right)
-			return true
+		// For lists, `list + 0` appends 0 to the list; the identity rule
+		// would drop the appended element.  Same for `0 + list`.
+		if t.GetType() != LIST {
+			// x + 0  ->  x
+			if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
+				Replace(t, t.Left)
+				return true
+			}
+			// 0 + x  ->  x
+			if ic, ok := t.Left.(*IntConstant); ok && ic.Val == 0 {
+				Replace(t, t.Right)
+				return true
+			}
 		}
 
 	case '-':
-		// x - 0  ->  x
-		if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
-			Replace(t, t.Left)
-			return true
+		// x - 0  ->  x  (subtraction is not defined on lists in LSL, so
+		// the LIST guard is defensive rather than required)
+		if t.GetType() != LIST {
+			if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
+				Replace(t, t.Left)
+				return true
+			}
 		}
 
 	case '=':
@@ -653,6 +671,10 @@ func mathBinop(t *Binop) bool {
 	case ADD_ASSIGN:
 		lv, ok := t.Left.(*LValue)
 		if !ok {
+			return false
+		}
+		// `list += k` appends k; not an arithmetic increment.
+		if lv.GetType() == LIST {
 			return false
 		}
 		// Guard: converting += 1 to ++x introduces a read of lv in CountVars

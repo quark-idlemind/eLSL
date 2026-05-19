@@ -1,0 +1,106 @@
+NAME:	list + 0 must append 0, not drop it
+INPUT:
+	integer G = 0;
+	list bump_list() { G++; return [G, G, G]; }
+	default {
+	    state_entry() {
+	        list L = bump_list() + 0;
+	        llOwnerSay((string)llGetListLength(L));
+	    }
+	}
+OUTPUT:
+	list bump_list() {
+	    return (list)1 + 1 + 1;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        list L = bump_list() + 0;
+	        llOwnerSay((string)(L != []));
+	    }
+	}
+RESULT:
+	4
+
+NAME:	list += 0 must append 0, not become no-op
+INPUT:
+	integer G = 0;
+	list bump_list() { G++; return [G, G, G]; }
+	default {
+	    state_entry() {
+	        list L = bump_list();
+	        L += 0;
+	        llOwnerSay((string)llGetListLength(L));
+	    }
+	}
+OUTPUT:
+	list bump_list() {
+	    return (list)1 + 1 + 1;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        list L = bump_list();
+	        L += 0;
+	        llOwnerSay((string)(L != []));
+	    }
+	}
+RESULT:
+	4
+
+NAME:	L = L + 1 must append 1, not become ++L
+INPUT:
+	integer G = 0;
+	list bump_list() { G++; return [G, G, G]; }
+	default {
+	    state_entry() {
+	        list L = bump_list();
+	        L = L + 1;
+	        llOwnerSay((string)llGetListLength(L));
+	    }
+	}
+OUTPUT:
+	list bump_list() {
+	    return (list)1 + 1 + 1;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        list L = bump_list();
+	        L = L + 1;
+	        llOwnerSay((string)(L != []));
+	    }
+	}
+RESULT:
+	4
+
+NAME:	list += 1 must append 1, not become ++L
+INPUT:
+	integer G = 0;
+	list bump_list() { G++; return [G, G, G]; }
+	default {
+	    state_entry() {
+	        list L = bump_list();
+	        L += 1;
+	        llOwnerSay((string)llGetListLength(L));
+	    }
+	}
+OUTPUT:
+	list bump_list() {
+	    return (list)1 + 1 + 1;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        list L = bump_list();
+	        L += 1;
+	        llOwnerSay((string)(L != []));
+	    }
+	}
+RESULT:
+	4
+

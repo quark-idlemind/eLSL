@@ -1114,7 +1114,7 @@ OUTPUT:
 	
 	default {
 	    state_entry() {
-	        integer x = -(-bump());
+	        integer x = bump();
 	        llOwnerSay((string)x);
 	        llOwnerSay((string)G);
 	    }

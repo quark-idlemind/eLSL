@@ -296,7 +296,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        float f = _new_float(3.5);
-	        llOwnerSay((string)(-(-f)));
+	        llOwnerSay((string)f);
 	    }
 	}
 RESULT:
@@ -312,7 +312,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer x = _new_integer(2147483648);
-	        llOwnerSay((string)(-(-x)));
+	        llOwnerSay((string)x);
 	    }
 	}
 RESULT:

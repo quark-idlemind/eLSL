@@ -76,7 +76,7 @@ func (s *Script) Rewrite() {
 			}
 		case *Prefix:
 			if t.Op == '~' {
-				if inner, ok := t.Right.(*Prefix); ok && inner.Op == '~' {
+				if inner, ok := unwrapExpr(t.Right).(*Prefix); ok && inner.Op == '~' {
 					// ~~x  ->  x
 					Replace(t, inner.Right)
 					changed = true
@@ -84,7 +84,7 @@ func (s *Script) Rewrite() {
 				}
 			}
 			if t.Op == '-' {
-				if inner, ok := t.Right.(*Prefix); ok && inner.Op == '-' {
+				if inner, ok := unwrapExpr(t.Right).(*Prefix); ok && inner.Op == '-' {
 					// -(-x)  ->  x
 					Replace(t, inner.Right)
 					changed = true

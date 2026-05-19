@@ -224,7 +224,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer x = _new_integer(7);
-	        llOwnerSay((string)(-(-x)));
+	        llOwnerSay((string)x);
 	    }
 	}
 RESULT:
