@@ -156,6 +156,7 @@ type Test struct {
 	Input   string
 	Output  string
 	Errors  []string
+	Result  string
 	Err     error
 	trailer string
 }
@@ -172,14 +173,16 @@ Check:
 	for _, line := range strings.Split(string(data), "\n") {
 		switch line {
 		case "":
-		case "NAME:", "INPUT:", "OUTPUT:", "ERROR:", "SKIP:", "NOPARSE:":
+		case "NAME:", "INPUT:", "OUTPUT:", "ERROR:", "SKIP:", "NOPARSE:", "RESULT:":
 			break Check
 			// recognized -- proceed to full parse below
 		default:
 			if strings.HasPrefix(line, "NAME:") || strings.HasPrefix(line, "INPUT:") {
 				break Check
 			}
-			return nil, nil
+			if !strings.HasPrefix(line, "//") {
+				return nil, nil
+			}
 		}
 	}
 
@@ -204,6 +207,8 @@ Check:
 			return true
 		}
 		switch {
+		case prefix("//"):
+			;
 		case len(line) == 0:
 			switch mode {
 			case 1:
@@ -230,6 +235,11 @@ Check:
 				t.Errors = append(t.Errors, line)
 			case 4:
 				t.Name = strings.TrimSpace(line)
+			case 5:
+				if t.Result != "" {
+					t.Result += "\n"
+				}
+				t.Result += line
 			}
 		case line == "NAME:":
 			if !t.Empty() {
@@ -255,6 +265,8 @@ Check:
 			mode = 2
 		case line == "ERROR:":
 			mode = 3
+		case line == "RESULT:":
+			mode = 5
 		case prefix("INPUT:"):
 			if !t.Empty() {
 				addTest()
