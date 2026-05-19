@@ -139,8 +139,8 @@ func TestBasic(t *testing.T) {
 }
 
 func runSimTest(tt *script.Test, name string, t *testing.T) bool {
-	if tt.Output != "" || len(tt.Errors) > 0 {
-		t.Errorf("internal error: RESULT cannot be combined with OUTPUT or ERROR")
+	if len(tt.Errors) > 0 {
+		t.Errorf("internal error: RESULT cannot be combined with ERROR")
 		return false
 	}
 	want := strings.TrimSpace(tt.Result)
@@ -164,6 +164,16 @@ func runSimTest(tt *script.Test, name string, t *testing.T) bool {
 		if got != want {
 			t.Errorf("%s:\nGot:  %q\nWant: %q", label, got, want)
 			pass = false
+		}
+		// When OUTPUT is provided and we are on the optimized path,
+		// also verify the optimizer produced the expected LSL code.
+		if tt.Output != "" && len(pragmas) == 0 {
+			gotCode := strings.TrimSpace(trim(r.Script.String()))
+			wantCode := strings.TrimSpace(trim(tt.Output))
+			if gotCode != wantCode {
+				t.Errorf("optimized code:\nGot:  %s\nWant: %s", gotCode, wantCode)
+				pass = false
+			}
 		}
 	}
 	return pass

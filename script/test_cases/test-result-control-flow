@@ -1,18 +1,39 @@
 NAME:	If true branch taken
 INPUT:
 	default { state_entry() { if (1) llOwnerSay("yes"); else llOwnerSay("no"); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("yes");
+	    }
+	}
 RESULT:
 	yes
 
 NAME:	If false branch taken
 INPUT:
 	default { state_entry() { if (0) llOwnerSay("yes"); else llOwnerSay("no"); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("no");
+	    }
+	}
 RESULT:
 	no
 
 NAME:	If comparison greater
 INPUT:
 	default { state_entry() { if (_new_integer(3) > _new_integer(2)) llOwnerSay("yes"); else llOwnerSay("no"); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        if (_new_integer(3) > _new_integer(2))
+	            llOwnerSay("yes");
+	        else
+	            llOwnerSay("no");
+	    }
+	}
 RESULT:
 	yes
 
@@ -24,6 +45,19 @@ INPUT:
 		while (i <= 5) { sum += i; i++; }
 		llOwnerSay((string)sum);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i = _new_integer(1);
+	        integer sum = 0;
+	        while (i <= 5) {
+	            sum += i;
+	            ++i;
+	        }
+	        
+	        llOwnerSay((string)sum);
+	    }
+	}
 RESULT:
 	15
 
@@ -35,6 +69,16 @@ INPUT:
 		for (i = 1; i <= 4; i++) { prod *= i; }
 		llOwnerSay((string)prod);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i;
+	        integer prod = _new_integer(1);
+	        for (i = 1; i <= 4; i++) prod *= i;
+	        
+	        llOwnerSay((string)prod);
+	    }
+	}
 RESULT:
 	24
 
@@ -45,6 +89,15 @@ INPUT:
 		do { i++; } while (i < 3);
 		llOwnerSay((string)i);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i = _new_integer(0);
+	        do ++i;
+	        while(i < 3);
+	        llOwnerSay((string)i);
+	    }
+	}
 RESULT:
 	3
 
@@ -60,6 +113,23 @@ INPUT:
 		llOwnerSay((string)sign(_new_integer(0)));
 		llOwnerSay((string)sign(_new_integer(7)));
 	}}
+OUTPUT:
+	integer sign(integer n) {
+	    if (n < 0)
+	        return 4294967295;
+	    if (n > 0)
+	        return 1;
+	    return 0;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay((string)sign(_new_integer(4294967291)));
+	        llOwnerSay((string)sign(_new_integer(0)));
+	        llOwnerSay((string)sign(_new_integer(7)));
+	    }
+	}
 RESULT:
 	-1
 	0
@@ -69,6 +139,17 @@ NAME:	Unreachable code after return not executed
 INPUT:
 	integer f() { return 1; llOwnerSay("dead"); return 2; }
 	default { state_entry() { llOwnerSay((string)f()); }}
+OUTPUT:
+	integer f() {
+	    return 1;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f());
+	    }
+	}
 RESULT:
 	1
 
@@ -76,6 +157,18 @@ NAME:	State transition
 INPUT:
 	default { state_entry() { state active; } }
 	state active { state_entry() { llOwnerSay("active"); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        state active;
+	    }
+	}
+	
+	state active {
+	    state_entry() {
+	        llOwnerSay("active");
+	    }
+	}
 RESULT:
 	active
 
@@ -87,6 +180,22 @@ INPUT:
 		if (_new_integer(0) && sideEffect()) llOwnerSay("yes");
 		llOwnerSay((string)called);
 	}}
+OUTPUT:
+	integer called = 0;
+	
+	integer sideEffect() {
+	    ++called;
+	    return 1;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        if (_new_integer(0) && sideEffect())
+	            llOwnerSay("yes");
+	        llOwnerSay((string)called);
+	    }
+	}
 RESULT:
 	1
 
@@ -98,6 +207,22 @@ INPUT:
 		if (_new_integer(1) || sideEffect()) llOwnerSay("yes");
 		llOwnerSay((string)called);
 	}}
+OUTPUT:
+	integer called = 0;
+	
+	integer sideEffect() {
+	    ++called;
+	    return 0;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        if (_new_integer(1) || sideEffect())
+	            llOwnerSay("yes");
+	        llOwnerSay((string)called);
+	    }
+	}
 RESULT:
 	yes
 	1
@@ -113,6 +238,19 @@ INPUT:
 			llOwnerSay("negative");
 		}
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        if (x > 0) {
+	            if (x > 3)
+	                llOwnerSay("big");
+	            else
+	                llOwnerSay("medium");
+	        } else
+	            llOwnerSay("negative");
+	    }
+	}
 RESULT:
 	big
 
@@ -124,5 +262,12 @@ INPUT:
 		@done;
 		llOwnerSay("reached");
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("reached");
+	    }
+	}
 RESULT:
 	reached
+

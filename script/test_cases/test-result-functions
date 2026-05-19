@@ -2,6 +2,17 @@ NAME:	Simple function call
 INPUT:
 	integer double(integer n) { return n * 2; }
 	default { state_entry() { llOwnerSay((string)double(_new_integer(5))); }}
+OUTPUT:
+	integer double(integer n) {
+	    return n + n;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay((string)double(_new_integer(5)));
+	    }
+	}
 RESULT:
 	10
 
@@ -13,6 +24,19 @@ INPUT:
 		llOwnerSay((string)square(_new_integer(4)));
 		llOwnerSay((string)square(_new_integer(5)));
 	}}
+OUTPUT:
+	integer square(integer n) {
+	    return n * n;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay((string)square(_new_integer(3)));
+	        llOwnerSay((string)square(_new_integer(4)));
+	        llOwnerSay((string)square(_new_integer(5)));
+	    }
+	}
 RESULT:
 	9
 	16
@@ -22,6 +46,19 @@ NAME:	Factorial recursive
 INPUT:
 	integer fact(integer n) { if (n <= 1) return 1; return n * fact(n - 1); }
 	default { state_entry() { llOwnerSay((string)fact(_new_integer(5))); }}
+OUTPUT:
+	integer fact(integer n) {
+	    if (n <= 1)
+	        return 1;
+	    return n * fact(n - 1);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay((string)fact(_new_integer(5)));
+	    }
+	}
 RESULT:
 	120
 
@@ -32,6 +69,19 @@ INPUT:
 		return fib(n - 1) + fib(n - 2);
 	}
 	default { state_entry() { llOwnerSay((string)fib(_new_integer(8))); }}
+OUTPUT:
+	integer fib(integer n) {
+	    if (n <= 1)
+	        return n;
+	    return fib(n - 1) + fib(n - 2);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay((string)fib(_new_integer(8)));
+	    }
+	}
 RESULT:
 	21
 
@@ -40,6 +90,22 @@ INPUT:
 	integer add(integer a, integer b) { return a + b; }
 	integer mul(integer a, integer b) { return a * b; }
 	default { state_entry() { llOwnerSay((string)add(mul(_new_integer(2), _new_integer(3)), mul(_new_integer(4), _new_integer(5)))); }}
+OUTPUT:
+	integer add(integer a, integer b) {
+	    return a + b;
+	}
+	
+	
+	integer mul(integer a, integer b) {
+	    return a * b;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay((string)add(mul(_new_integer(2), _new_integer(3)), mul(_new_integer(4), _new_integer(5))));
+	    }
+	}
 RESULT:
 	26
 
@@ -47,6 +113,17 @@ NAME:	String function
 INPUT:
 	string greet(string name) { return "Hello " + name; }
 	default { state_entry() { llOwnerSay(greet(_new_string("World"))); }}
+OUTPUT:
+	string greet(string name) {
+	    return "Hello " + name;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay(greet(_new_string("World")));
+	    }
+	}
 RESULT:
 	Hello World
 
@@ -60,6 +137,22 @@ INPUT:
 		increment();
 		llOwnerSay((string)counter);
 	}}
+OUTPUT:
+	integer counter = 0;
+	
+	increment() {
+	    ++counter;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        increment();
+	        increment();
+	        increment();
+	        llOwnerSay((string)counter);
+	    }
+	}
 RESULT:
 	3
 
@@ -69,6 +162,17 @@ INPUT:
 	default { state_entry() {
 		llOwnerSay((string)(add3(_new_integer(1), _new_integer(2), _new_integer(3)) + add3(_new_integer(4), _new_integer(5), _new_integer(6))));
 	}}
+OUTPUT:
+	integer add3(integer a, integer b, integer c) {
+	    return a + b + c;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(add3(_new_integer(1), _new_integer(2), _new_integer(3)) + add3(_new_integer(4), _new_integer(5), _new_integer(6))));
+	    }
+	}
 RESULT:
 	21
 
@@ -77,5 +181,22 @@ INPUT:
 	integer double(integer n) { return n * 2; }
 	integer quadruple(integer n) { return double(double(n)); }
 	default { state_entry() { llOwnerSay((string)quadruple(_new_integer(3))); }}
+OUTPUT:
+	integer double(integer n) {
+	    return n + n;
+	}
+	
+	
+	integer quadruple(integer n) {
+	    return double(double(n));
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay((string)quadruple(_new_integer(3)));
+	    }
+	}
 RESULT:
 	12
+

@@ -10,6 +10,23 @@ INPUT:
 		llOwnerSay((string)clamp(-3, 0, 10));
 		llOwnerSay((string)clamp(15, 0, 10));
 	}}
+OUTPUT:
+	integer clamp(integer v, integer lo, integer hi) {
+	    if (v < lo)
+	        return lo;
+	    if (v > hi)
+	        return hi;
+	    return v;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay((string)clamp(5, 1, 10));
+	        llOwnerSay((string)clamp(4294967293, 0, 10));
+	        llOwnerSay((string)clamp(15, 0, 10));
+	    }
+	}
 RESULT:
 	5
 	0
@@ -26,6 +43,19 @@ INPUT:
 		}
 		llOwnerSay((string)(sum + 0));
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i = _new_integer(0);
+	        integer sum = 0;
+	        while (i < 5) {
+	            sum = sum + i;
+	            i = i + 1;
+	        }
+	        
+	        llOwnerSay((string)(sum + 0));
+	    }
+	}
 RESULT:
 	10
 
@@ -36,6 +66,18 @@ INPUT:
 		integer v = _new_integer(42);
 		llOwnerSay((string)(-neg(v)));
 	}}
+OUTPUT:
+	integer neg(integer x) {
+	    return -x;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        integer v = _new_integer(42);
+	        llOwnerSay((string)(-neg(v)));
+	    }
+	}
 RESULT:
 	42
 
@@ -48,6 +90,16 @@ INPUT:
 		llOwnerSay((string)(hi * 16 + lo));
 		llOwnerSay((string)((lo | (hi << 4))));
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(171);
+	        integer lo = x & 15;
+	        integer hi = (x >> 4) & 15;
+	        llOwnerSay((string)(hi * 16 + lo));
+	        llOwnerSay((string)(lo | (hi * 16)));
+	    }
+	}
 RESULT:
 	171
 	171
@@ -63,6 +115,19 @@ INPUT:
 	default { state_entry() {
 		llOwnerSay((string)compute(_new_integer(5)));
 	}}
+OUTPUT:
+	integer compute(integer n) {
+	    integer result = n + n;
+	    result = result + 1;
+	    return result;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay((string)compute(_new_integer(5)));
+	    }
+	}
 RESULT:
 	11
 
@@ -81,6 +146,18 @@ INPUT:
 		}
 		llOwnerSay((string)result);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(3);
+	        integer result;
+	        if (x > 2)
+	            result = 100 + x * x;
+	        else
+	            result = 100 - x;
+	        llOwnerSay((string)result);
+	    }
+	}
 RESULT:
 	109
 
@@ -93,6 +170,16 @@ INPUT:
 		integer i = (integer)f;
 		llOwnerSay((string)i);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float f = _new_float(3);
+	        f = f + 1;
+	        f = f * 2;
+	        integer i = (integer)f;
+	        llOwnerSay((string)i);
+	    }
+	}
 RESULT:
 	8
 
@@ -108,6 +195,27 @@ INPUT:
 		if (x || bump()) llOwnerSay("yes");
 		llOwnerSay((string)G);
 	}}
+OUTPUT:
+	integer G = 0;
+	
+	integer bump() {
+	    ++G;
+	    return G;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        integer x = _new_integer(0);
+	        if (x && bump())
+	            llOwnerSay("branch");
+	        llOwnerSay((string)G);
+	        x = _new_integer(1);
+	        if (x || bump())
+	            llOwnerSay("yes");
+	        llOwnerSay((string)G);
+	    }
+	}
 RESULT:
 	1
 	yes
@@ -125,6 +233,22 @@ INPUT:
 		llOwnerSay((string)(sumTo(n) * 1));
 		llOwnerSay((string)(0 + sumTo(n)));
 	}}
+OUTPUT:
+	integer sumTo(integer n) {
+	    if (n <= 0)
+	        return 0;
+	    return n + sumTo(n - 1);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        integer n = _new_integer(10);
+	        llOwnerSay((string)sumTo(n));
+	        llOwnerSay((string)sumTo(n));
+	        llOwnerSay((string)(0 + sumTo(n)));
+	    }
+	}
 RESULT:
 	55
 	55
@@ -141,6 +265,30 @@ INPUT:
 		llOwnerSay((string)(double(subOne(x)) * 1));
 		llOwnerSay((string)(1 * double(x)));
 	}}
+OUTPUT:
+	integer double(integer n) {
+	    return n + n;
+	}
+	
+	
+	integer addOne(integer n) {
+	    return n + 1;
+	}
+	
+	
+	integer subOne(integer n) {
+	    return n - 1;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        llOwnerSay((string)(double(addOne(x)) + 0));
+	        llOwnerSay((string)double(subOne(x)));
+	        llOwnerSay((string)double(x));
+	    }
+	}
 RESULT:
 	12
 	8
@@ -154,6 +302,14 @@ INPUT:
 		s = s + " world";
 		llOwnerSay(s);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string s = _new_string("hello");
+	        s = s + " world";
+	        llOwnerSay(s);
+	    }
+	}
 RESULT:
 	hello world
 
@@ -168,6 +324,19 @@ INPUT:
 	default { state_entry() {
 		llOwnerSay((string)f(_new_integer(7)));
 	}}
+OUTPUT:
+	integer f(integer x) {
+	    integer b = x + 0;
+	    integer c = x;
+	    return b + c;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(_new_integer(7)));
+	    }
+	}
 RESULT:
 	14
 
@@ -182,6 +351,19 @@ INPUT:
 		}
 		llOwnerSay((string)acc);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i = _new_integer(0);
+	        integer acc = 0;
+	        while (i < 8) {
+	            acc = acc | (1 << i);
+	            ++i;
+	        }
+	        
+	        llOwnerSay((string)acc);
+	    }
+	}
 RESULT:
 	255
 
@@ -202,6 +384,37 @@ INPUT:
 		inc();
 		llOwnerSay((string)G);
 	}}
+OUTPUT:
+	integer G = 0;
+	
+	inc() {
+	    ++G;
+	}
+	
+	
+	add(integer n) {
+	    G += n;
+	}
+	
+	
+	reset() {
+	    G = 0;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        inc();
+	        inc();
+	        add(_new_integer(3));
+	        llOwnerSay((string)G);
+	        reset();
+	        llOwnerSay((string)G);
+	        add(_new_integer(10));
+	        inc();
+	        llOwnerSay((string)G);
+	    }
+	}
 RESULT:
 	5
 	0
@@ -219,6 +432,20 @@ INPUT:
 		else llOwnerSay("different");
 		llOwnerSay((string)compile_time);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(2);
+	        integer y = _new_integer(3);
+	        integer z = _new_integer(4);
+	        integer runtime = (x + y) * (z - 1) + 5 - 1;
+	        if (19 == runtime)
+	            llOwnerSay("equal");
+	        else
+	            llOwnerSay("different");
+	        llOwnerSay("19");
+	    }
+	}
 RESULT:
 	equal
 	19
@@ -234,6 +461,21 @@ INPUT:
 		llOwnerSay((string)iif(x > 5, x * x, x + 1));
 		llOwnerSay((string)iif(x < 5, x * x, x + 1));
 	}}
+OUTPUT:
+	integer iif(integer cond, integer a, integer b) {
+	    if (cond)
+	        return a;
+	    return b;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        integer x = _new_integer(7);
+	        llOwnerSay((string)iif(x > 5, x * x, x + 1));
+	        llOwnerSay((string)iif(x < 5, x * x, x + 1));
+	    }
+	}
 RESULT:
 	49
 	8
@@ -250,6 +492,20 @@ INPUT:
 		llOwnerSay((string)llGetListLength(l));
 		llOwnerSay(llDumpList2String(l, ","));
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list l = [];
+	        integer i = _new_integer(0);
+	        while (i < 4) {
+	            l += i * i;
+	            ++i;
+	        }
+	        
+	        llOwnerSay((string)(l != []));
+	        llOwnerSay(llDumpList2String(l, ","));
+	    }
+	}
 RESULT:
 	4
 	0,1,4,9
@@ -265,6 +521,18 @@ INPUT:
 		llOwnerSay((string)a);
 		llOwnerSay((string)b);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(13);
+	        integer b = _new_integer(27);
+	        a = a ^ b;
+	        b = a ^ b;
+	        a = a ^ b;
+	        llOwnerSay((string)a);
+	        llOwnerSay((string)b);
+	    }
+	}
 RESULT:
 	27
 	13
@@ -281,6 +549,19 @@ INPUT:
 		llOwnerSay((string)area);
 		llOwnerSay((string)half);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer w = _new_integer(640);
+	        integer h = _new_integer(480);
+	        integer area = w * h;
+	        integer half = area >> 1;
+	        string label = (string)w + "x" + (string)h;
+	        llOwnerSay(label);
+	        llOwnerSay((string)area);
+	        llOwnerSay((string)half);
+	    }
+	}
 RESULT:
 	640x480
 	307200
@@ -297,6 +578,20 @@ INPUT:
 		llOwnerSay((string)in_range);
 		llOwnerSay((string)out_of_range);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        integer in_range = (x >= 1) && (x <= 10);
+	        integer out_of_range = (x < 0) || (x > 100);
+	        if (in_range)
+	            llOwnerSay("in");
+	        if (!out_of_range)
+	            llOwnerSay("not out");
+	        llOwnerSay((string)in_range);
+	        llOwnerSay((string)out_of_range);
+	    }
+	}
 RESULT:
 	in
 	not out
@@ -314,6 +609,29 @@ INPUT:
 		llOwnerSay((string)isEven(_new_integer(7)));
 		llOwnerSay((string)isOdd(_new_integer(7)));
 	}}
+OUTPUT:
+	integer isOdd(integer n) {
+	    if (!n)
+	        return 0;
+	    return isEven(n - 1);
+	}
+	
+	
+	integer isEven(integer n) {
+	    if (!n)
+	        return 1;
+	    return isOdd(n - 1);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay((string)isEven(_new_integer(4)));
+	        llOwnerSay((string)isOdd(_new_integer(4)));
+	        llOwnerSay((string)isEven(_new_integer(7)));
+	        llOwnerSay((string)isOdd(_new_integer(7)));
+	    }
+	}
 RESULT:
 	1
 	0
@@ -333,6 +651,19 @@ INPUT:
 	default { state_entry() {
 		llOwnerSay((string)process(_new_integer(4)));
 	}}
+OUTPUT:
+	integer process(integer n) {
+	    integer doubled = n + n;
+	    integer tripled = n + n + n;
+	    return doubled + tripled;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay((string)process(_new_integer(4)));
+	    }
+	}
 RESULT:
 	20
 
@@ -351,6 +682,20 @@ INPUT:
 		x = 1 * x;
 		llOwnerSay((string)x);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(8);
+	        x += 0;
+	        x -= 0;
+	        x *= 1;
+	        x /= 1;
+	        x = x + 0;
+	        x = x - 0;
+	        x = 0 + x;
+	        llOwnerSay((string)x);
+	    }
+	}
 RESULT:
 	8
 
@@ -365,6 +710,20 @@ INPUT:
 		llOwnerSay(r);
 		llOwnerSay((string)llStringLength(r));
 	}}
+OUTPUT:
+	string repeat3(string s) {
+	    return s + s + s;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        string s = _new_string("ab");
+	        string r = repeat3(s);
+	        llOwnerSay(r);
+	        llOwnerSay((string)llStringLength(r));
+	    }
+	}
 RESULT:
 	ababab
 	6
@@ -390,6 +749,25 @@ INPUT:
 		}
 		llOwnerSay(result);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        integer y = _new_integer(3);
+	        string result;
+	        if (x > 0) {
+	            if (y > 0) {
+	                if (x > y)
+	                    result = "x wins";
+	                else
+	                    result = "y wins";
+	            } else
+	                result = "y neg";
+	        } else
+	            result = "x neg";
+	        llOwnerSay(result);
+	    }
+	}
 RESULT:
 	x wins
 
@@ -407,6 +785,23 @@ INPUT:
 		else llOwnerSay("mismatch");
 		llOwnerSay((string)manual);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i = _new_integer(1);
+	        integer loop_sum = 0;
+	        while (i <= 5) {
+	            loop_sum += i * i;
+	            ++i;
+	        }
+	        
+	        if (55 == loop_sum)
+	            llOwnerSay("match");
+	        else
+	            llOwnerSay("mismatch");
+	        llOwnerSay("55");
+	    }
+	}
 RESULT:
 	match
 	55
@@ -422,6 +817,24 @@ INPUT:
 		llOwnerSay((string)b);
 		llOwnerSay((string)G);
 	}}
+OUTPUT:
+	integer G = 0;
+	
+	integer next() {
+	    ++G;
+	    return G;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        integer a = next() + next();
+	        integer b = next() + 0;
+	        llOwnerSay((string)a);
+	        llOwnerSay((string)b);
+	        llOwnerSay((string)G);
+	    }
+	}
 RESULT:
 	3
 	3
@@ -437,6 +850,17 @@ INPUT:
 		llOwnerSay((string)(q * d + r));
 		llOwnerSay((string)(n == q * d + r));
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer n = _new_integer(17);
+	        integer d = _new_integer(5);
+	        integer q = n / d;
+	        integer r = n % d;
+	        llOwnerSay((string)(q * d + r));
+	        llOwnerSay((string)(n == q * d + r));
+	    }
+	}
 RESULT:
 	17
 	1
@@ -449,6 +873,15 @@ INPUT:
 		llOwnerSay((string)(x == y));
 		llOwnerSay((string)y);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(305419896);
+	        integer y = ~~x;
+	        llOwnerSay((string)(x == y));
+	        llOwnerSay((string)y);
+	    }
+	}
 RESULT:
 	1
 	305419896
@@ -463,6 +896,16 @@ INPUT:
 		llOwnerSay((string)half_floor);
 		llOwnerSay((string)f);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer n = _new_integer(7);
+	        float f = (float)n * 0.5;
+	        integer half_floor = (integer)f;
+	        llOwnerSay((string)half_floor);
+	        llOwnerSay((string)f);
+	    }
+	}
 RESULT:
 	3
 	3.500000
@@ -475,6 +918,17 @@ INPUT:
 	default { state_entry() {
 		llOwnerSay((string)add_ignore_extra(_new_integer(10), _new_integer(20), _new_integer(99)));
 	}}
+OUTPUT:
+	integer add_ignore_extra(integer a, integer b, integer ignored) {
+	    return a + b;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay((string)add_ignore_extra(_new_integer(10), _new_integer(20), _new_integer(99)));
+	    }
+	}
 RESULT:
 	30
 
@@ -491,6 +945,21 @@ INPUT:
 		llOwnerSay(llList2String(nums, 0));
 		llOwnerSay(llList2String(nums, 4));
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list nums = [];
+	        integer i = _new_integer(5);
+	        while (i > 0) {
+	            nums = (list)i + nums;
+	            --i;
+	        }
+	        
+	        llOwnerSay((string)(nums != []));
+	        llOwnerSay(llList2String(nums, 0));
+	        llOwnerSay(llList2String(nums, 4));
+	    }
+	}
 RESULT:
 	5
 	1
@@ -504,6 +973,15 @@ INPUT:
 		integer result = (x * 1 + 0) * (1 * y + 0) / 1 - 0;
 		llOwnerSay((string)result);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(6);
+	        integer y = _new_integer(4);
+	        integer result = (x + 0) * (y + 0) - 0;
+	        llOwnerSay((string)result);
+	    }
+	}
 RESULT:
 	24
 
@@ -523,9 +1001,33 @@ INPUT:
 		llOwnerSay(classify(_new_integer(50)));
 		llOwnerSay(classify(_new_integer(500)));
 	}}
+OUTPUT:
+	string classify(integer n) {
+	    if (n < 0)
+	        return "negative";
+	    if (!n)
+	        return "zero";
+	    if (n < 10)
+	        return "small";
+	    if (n < 100)
+	        return "medium";
+	    return "large";
+	}
+	
+	
+	default {
+	    state_entry() {
+	        llOwnerSay(classify(_new_integer(4294967295)));
+	        llOwnerSay(classify(_new_integer(0)));
+	        llOwnerSay(classify(_new_integer(5)));
+	        llOwnerSay(classify(_new_integer(50)));
+	        llOwnerSay(classify(_new_integer(500)));
+	    }
+	}
 RESULT:
 	negative
 	zero
 	small
 	medium
 	large
+

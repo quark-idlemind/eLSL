@@ -1,84 +1,168 @@
 NAME:	Concatenate two strings
 INPUT:
 	default { state_entry() { llOwnerSay("foo" + "bar"); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("foobar");
+	    }
+	}
 RESULT:
 	foobar
 
 NAME:	Concatenate three strings
 INPUT:
 	default { state_entry() { llOwnerSay("a" + "b" + "c"); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("abc");
+	    }
+	}
 RESULT:
 	abc
 
 NAME:	Concatenate with empty left
 INPUT:
 	default { state_entry() { llOwnerSay("" + "hello"); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("hello");
+	    }
+	}
 RESULT:
 	hello
 
 NAME:	Concatenate with empty right
 INPUT:
 	default { state_entry() { llOwnerSay("hello" + ""); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("hello");
+	    }
+	}
 RESULT:
 	hello
 
 NAME:	llStringLength nonempty
 INPUT:
 	default { state_entry() { llOwnerSay((string)llStringLength("hello")); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("5");
+	    }
+	}
 RESULT:
 	5
 
 NAME:	llStringLength empty
 INPUT:
 	default { state_entry() { llOwnerSay((string)llStringLength("")); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("0");
+	    }
+	}
 RESULT:
 	0
 
 NAME:	llToUpper
 INPUT:
 	default { state_entry() { llOwnerSay(llToUpper("hello world")); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("HELLO WORLD");
+	    }
+	}
 RESULT:
 	HELLO WORLD
 
 NAME:	llToLower
 INPUT:
 	default { state_entry() { llOwnerSay(llToLower("HELLO WORLD")); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("hello world");
+	    }
+	}
 RESULT:
 	hello world
 
 NAME:	llSubStringIndex found
 INPUT:
 	default { state_entry() { llOwnerSay((string)llSubStringIndex("hello world","world")); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("6");
+	    }
+	}
 RESULT:
 	6
 
 NAME:	llSubStringIndex not found
 INPUT:
 	default { state_entry() { llOwnerSay((string)llSubStringIndex("hello","xyz")); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("-1");
+	    }
+	}
 RESULT:
 	-1
 
 NAME:	llGetSubString
 INPUT:
 	default { state_entry() { llOwnerSay(llGetSubString("hello world", 6, 10)); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("world");
+	    }
+	}
 RESULT:
 	world
 
 NAME:	llDeleteSubString
 INPUT:
 	default { state_entry() { llOwnerSay(llDeleteSubString("hello world", 5, 10)); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("hello");
+	    }
+	}
 RESULT:
 	hello
 
 NAME:	String equality true
 INPUT:
 	default { state_entry() { if ("abc" == "abc") llOwnerSay("yes"); else llOwnerSay("no"); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("yes");
+	    }
+	}
 RESULT:
 	yes
 
 NAME:	String equality false
 INPUT:
 	default { state_entry() { if ("abc" == "xyz") llOwnerSay("yes"); else llOwnerSay("no"); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("no");
+	    }
+	}
 RESULT:
 	no
 
@@ -89,5 +173,14 @@ INPUT:
 		string b = _new_string(" world");
 		llOwnerSay(a + b);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string a = _new_string("hello");
+	        string b = _new_string(" world");
+	        llOwnerSay(a + b);
+	    }
+	}
 RESULT:
 	hello world
+

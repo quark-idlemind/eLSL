@@ -4,6 +4,12 @@ INPUT:
 		list l = [1, 2, 3];
 		llOwnerSay((string)llGetListLength(l));
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("3");
+	    }
+	}
 RESULT:
 	3
 
@@ -13,6 +19,12 @@ INPUT:
 		list l = [];
 		llOwnerSay((string)llGetListLength(l));
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("0");
+	    }
+	}
 RESULT:
 	0
 
@@ -22,6 +34,12 @@ INPUT:
 		list l = [10, 20, 30];
 		llOwnerSay(llList2String(l, 0));
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("10");
+	    }
+	}
 RESULT:
 	10
 
@@ -31,6 +49,12 @@ INPUT:
 		list l = [10, 20, 30];
 		llOwnerSay(llList2String(l, 1));
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("20");
+	    }
+	}
 RESULT:
 	20
 
@@ -40,6 +64,12 @@ INPUT:
 		list l = [10, 20, 30];
 		llOwnerSay((string)llList2Integer(l, 2));
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("30");
+	    }
+	}
 RESULT:
 	30
 
@@ -51,6 +81,12 @@ INPUT:
 		list c = a + b;
 		llOwnerSay((string)llGetListLength(c));
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("4");
+	    }
+	}
 RESULT:
 	4
 
@@ -61,6 +97,14 @@ INPUT:
 		l += [4];
 		llOwnerSay((string)llGetListLength(l));
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list l = (list)1 + 2 + 3;
+	        l += 4;
+	        llOwnerSay((string)(l != []));
+	    }
+	}
 RESULT:
 	4
 
@@ -71,6 +115,12 @@ INPUT:
 		if (llGetListLength(l) > 0) llOwnerSay("nonempty");
 		else llOwnerSay("empty");
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("nonempty");
+	    }
+	}
 RESULT:
 	nonempty
 
@@ -80,6 +130,12 @@ INPUT:
 		list l = [1, 2, 3];
 		llOwnerSay(llDumpList2String(l, ","));
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llDumpList2String((list)1 + 2 + 3, ","));
+	    }
+	}
 RESULT:
 	1,2,3
 
@@ -91,6 +147,13 @@ INPUT:
 		llOwnerSay((string)llGetListLength(s));
 		llOwnerSay((string)llList2Integer(s, 0));
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("3");
+	        llOwnerSay("20");
+	    }
+	}
 RESULT:
 	3
 	20
@@ -102,6 +165,12 @@ INPUT:
 		list needle = [3, 4];
 		llOwnerSay((string)llListFindList(haystack, needle));
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llListFindList((list)1 + 2 + 3 + 4 + 5, (list)3 + 4));
+	    }
+	}
 RESULT:
 	2
 
@@ -112,6 +181,12 @@ INPUT:
 		list needle = [9];
 		llOwnerSay((string)llListFindList(haystack, needle));
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llListFindList((list)1 + 2 + 3, (list)9));
+	    }
+	}
 RESULT:
 	-1
 
@@ -126,5 +201,17 @@ INPUT:
 		}
 		llOwnerSay(out);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list l = (list)10 + 20 + 30;
+	        integer i;
+	        string out;
+	        for (i = 0; i < (l != []); i++) out = out + llList2String(l, i) + " ";
+	        
+	        llOwnerSay(out);
+	    }
+	}
 RESULT:
 	10 20 30
+

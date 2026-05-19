@@ -6,6 +6,15 @@ INPUT:
 		x++;
 		llOwnerSay((string)x);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        ++x;
+	        ++x;
+	        llOwnerSay((string)x);
+	    }
+	}
 RESULT:
 	7
 
@@ -17,6 +26,15 @@ INPUT:
 		x *= 2;
 		llOwnerSay((string)x);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(10);
+	        x += 5;
+	        x += x;
+	        llOwnerSay((string)x);
+	    }
+	}
 RESULT:
 	30
 
@@ -27,6 +45,14 @@ INPUT:
 		x = x * x;
 		llOwnerSay((string)x);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(7);
+	        x = x * x;
+	        llOwnerSay((string)x);
+	    }
+	}
 RESULT:
 	49
 
@@ -36,6 +62,12 @@ INPUT:
 		integer unused = 99;
 		llOwnerSay("done");
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("done");
+	    }
+	}
 RESULT:
 	done
 
@@ -47,6 +79,15 @@ INPUT:
 		integer c = a * a + b * b;
 		llOwnerSay((string)c);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(3);
+	        integer b = _new_integer(4);
+	        integer c = a * a + b * b;
+	        llOwnerSay((string)c);
+	    }
+	}
 RESULT:
 	25
 
@@ -58,6 +99,15 @@ INPUT:
 		s += "world";
 		llOwnerSay(s);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string s = _new_string("hello");
+	        s += " ";
+	        s += "world";
+	        llOwnerSay(s);
+	    }
+	}
 RESULT:
 	hello world
 
@@ -69,6 +119,12 @@ INPUT:
 		x += 1.0;
 		llOwnerSay((string)x);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("3.000000");
+	    }
+	}
 RESULT:
 	3.000000
 
@@ -82,6 +138,19 @@ INPUT:
 		if (a == b) llOwnerSay("equal");
 		else llOwnerSay("different");
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(5);
+	        integer b = _new_integer(5);
+	        ++a;
+	        ++b;
+	        if (a == b)
+	            llOwnerSay("equal");
+	        else
+	            llOwnerSay("different");
+	    }
+	}
 RESULT:
 	equal
 
@@ -89,6 +158,12 @@ NAME:	Global simple literal read
 INPUT:
 	integer G = 42;
 	default { state_entry() { llOwnerSay((string)G); }}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("42");
+	    }
+	}
 RESULT:
 	42
 
@@ -99,5 +174,14 @@ INPUT:
 		x = 7;
 		llOwnerSay((string)x);
 	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(99);
+	        x = 7;
+	        llOwnerSay((string)x);
+	    }
+	}
 RESULT:
 	7
+
