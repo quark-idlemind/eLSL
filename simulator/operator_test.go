@@ -563,7 +563,7 @@ func TestGetLinkKey(t *testing.T) {
 	result := script.Parse("test", []byte(`default { state_entry() {
 		key k = llGetLinkKey(1);
 		llOwnerSay((string)k);
-	} }`), nil, nil)
+	} }`), nil, nil, nil)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -1056,7 +1056,7 @@ func TestPrimLinkThis(t *testing.T) {
 	box := simulator.DefaultObject()
 	ownKey := box.Base().UUID
 
-	result := script.Parse("test", []byte(src), nil, nil)
+	result := script.Parse("test", []byte(src), nil, nil, nil)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -1079,7 +1079,7 @@ func TestPrimLinkRoot_single(t *testing.T) {
 		UUID:  simulator.NewUUID(),
 		Owner: simulator.NullKey,
 	}}
-	result := script.Parse("test", []byte(src), nil, nil)
+	result := script.Parse("test", []byte(src), nil, nil, nil)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -2325,7 +2325,7 @@ default { state_entry() {
 func TestEnqueueEvent_afterStop(t *testing.T) {
 	// After Drain completes, s.stopped is set; further EnqueueEvent calls are no-ops.
 	src := `default { state_entry() { llOwnerSay("started"); } }`
-	result := script.Parse("test", []byte(src), nil, nil)
+	result := script.Parse("test", []byte(src), nil, nil, nil)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -2348,7 +2348,7 @@ func TestShouldDeliver_filters(t *testing.T) {
 		llListen(42, "", "", "");
 		llOwnerSay("ok");
 	} }`
-	result := script.Parse("test", []byte(src), nil, nil)
+	result := script.Parse("test", []byte(src), nil, nil, nil)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -2370,7 +2370,7 @@ func TestShouldDeliver_filters(t *testing.T) {
 		llListen(1, "Bob", "", "hello");
 		llOwnerSay("ok");
 	} }`
-	result2 := script.Parse("test", []byte(src2), nil, nil)
+	result2 := script.Parse("test", []byte(src2), nil, nil, nil)
 	if result2.Fatal || result2.Script == nil || result2.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -2399,7 +2399,7 @@ func TestHasEventHandler(t *testing.T) {
 		state_entry() { llOwnerSay("ok"); }
 		touch_start(integer n) { llOwnerSay("touch"); }
 	}`
-	result := script.Parse("test", []byte(src), nil, nil)
+	result := script.Parse("test", []byte(src), nil, nil, nil)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -2924,7 +2924,7 @@ func TestDispatch_noHandler(t *testing.T) {
 	// Dispatching an event that has no handler should silently do nothing.
 	// Use Drain first to establish state, then DrainPending for the extra event.
 	src := `default { state_entry() { llOwnerSay("started"); } }`
-	result := script.Parse("test", []byte(src), nil, nil)
+	result := script.Parse("test", []byte(src), nil, nil, nil)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -3164,7 +3164,7 @@ func TestHasEventHandler_noState(t *testing.T) {
 	// HasEventHandler returns false when s.state is not in s.states.
 	// Before Drain() is called, s.state == "" which is not in states.
 	src := `default { state_entry() { llOwnerSay("hi"); } }`
-	result := script.Parse("test", []byte(src), nil, nil)
+	result := script.Parse("test", []byte(src), nil, nil, nil)
 	if result.Fatal || result.Script == nil {
 		t.Fatal("parse failed")
 	}
@@ -3182,7 +3182,7 @@ func TestDispatch_beforeDrain(t *testing.T) {
 	// dispatch returns early when s.state is not in s.states.
 	// Calling DrainPending before Drain means state is "" -> !ok.
 	src := `default { state_entry() { llOwnerSay("hi"); } }`
-	result := script.Parse("test", []byte(src), nil, nil)
+	result := script.Parse("test", []byte(src), nil, nil, nil)
 	if result.Fatal || result.Script == nil {
 		t.Fatal("parse failed")
 	}
@@ -3208,7 +3208,7 @@ default {
         llOwnerSay("ready");
     }
 }`
-	result := script.Parse("test", []byte(src), nil, nil)
+	result := script.Parse("test", []byte(src), nil, nil, nil)
 	if result.Fatal || result.Script == nil {
 		t.Fatal("parse failed")
 	}

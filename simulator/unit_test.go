@@ -723,7 +723,7 @@ func TestLoadObjectsFull_file_not_found(t *testing.T) {
 
 func TestElapsed(t *testing.T) {
 	src := `default { state_entry() { } }`
-	result := script.Parse("test", []byte(src), nil, nil)
+	result := script.Parse("test", []byte(src), nil, nil, nil)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -830,7 +830,7 @@ func TestGetPrimType_sculpt_string_field(t *testing.T) {
 		list r = llGetPrimitiveParams([9]);
 		llOwnerSay((string)llGetListLength(r));
 	} }`
-	result := script.Parse("test", []byte(src), nil, nil)
+	result := script.Parse("test", []byte(src), nil, nil, nil)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -857,7 +857,7 @@ func TestSetPrimType_sculpt_string_field(t *testing.T) {
 		list r = llGetPrimitiveParams([9]);
 		llOwnerSay(llList2String(r, 1));
 	} }`
-	result := script.Parse("test", []byte(src), nil, nil)
+	result := script.Parse("test", []byte(src), nil, nil, nil)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -1022,7 +1022,7 @@ func TestHTTPRequest(t *testing.T) {
 
 func runSimpleScript(t *testing.T, src string) string {
 	t.Helper()
-	result := script.Parse("test", []byte(src), nil, nil)
+	result := script.Parse("test", []byte(src), nil, nil, nil)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		for _, e := range result.Errors {
 			t.Logf("parse error: %s", e)

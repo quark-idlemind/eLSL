@@ -12,7 +12,7 @@ import (
 // mustParse parses an LSL script and fails the test on error.
 func mustParse(t *testing.T, src string) *script.Script {
 	t.Helper()
-	result := script.Parse("test", []byte(src), nil, nil)
+	result := script.Parse("test", []byte(src), nil, nil, nil)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		for _, e := range result.Errors {
 			t.Logf("parse error: %s:%d: %s", e.File, e.Line, e.Message)
@@ -617,7 +617,7 @@ func TestObjectProperties(t *testing.T) {
 
 		result := script.Parse("test", []byte(`default { state_entry() {
 			llOwnerSay((string)llGetNumberOfPrims());
-		} }`), nil, nil)
+		} }`), nil, nil, nil)
 		if result.Fatal || result.Script == nil || result.Script.Failed {
 			t.Fatal("parse failed")
 		}
@@ -1029,7 +1029,7 @@ func TestSenderExcluded(t *testing.T) {
 		}
 	}`
 	// Use a single-prim world -- no other prims to receive.
-	result := script.Parse("test", []byte(srcA), nil, nil)
+	result := script.Parse("test", []byte(srcA), nil, nil, nil)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -1831,7 +1831,7 @@ func TestLinksetDataWriteProtectedUpdateReclaimsSpace(t *testing.T) {
 // The sim's ScriptName is set to scriptName so llRemoveInventory self-removal works.
 func runScriptWithInventory(t *testing.T, scriptName string, items []simulator.InventoryItem, src string) string {
 	t.Helper()
-	result := script.Parse("test", []byte(src), nil, nil)
+	result := script.Parse("test", []byte(src), nil, nil, nil)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		for _, e := range result.Errors {
 			t.Logf("parse error: %s:%d: %s", e.File, e.Line, e.Message)

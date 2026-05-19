@@ -722,6 +722,15 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return IntVal(0)
 	}
 
+	// -- Test helpers --------------------------------------------------------
+	m["_new_integer"] = func(_ *Sim, args []Value) Value { return args[0] }
+	m["_new_float"] = func(_ *Sim, args []Value) Value { return args[0] }
+	m["_new_string"] = func(_ *Sim, args []Value) Value { return args[0] }
+	m["_new_key"] = func(_ *Sim, args []Value) Value { return args[0] }
+	m["_new_vector"] = func(_ *Sim, args []Value) Value { return args[0] }
+	m["_new_quaternion"] = func(_ *Sim, args []Value) Value { return args[0] }
+	m["_new_list"] = func(_ *Sim, args []Value) Value { return args[0] }
+
 	addLinksetDataBuiltins(m)
 	addInventoryBuiltins(m)
 
