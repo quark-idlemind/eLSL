@@ -687,8 +687,6 @@ OUTPUT:
 	    integer a;
 	    ++a;
 	    --a;
-	    a *= 1;
-	    a /= 1;
 	}
 NAME:	test0072
 INPUT:	foo

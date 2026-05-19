@@ -1,0 +1,451 @@
+NAME:	Item 1: 0 + x result correct
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(5);
+		llOwnerSay((string)(0 + x));
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	5
+
+NAME:	Item 1: x - 0 result correct
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(5);
+		llOwnerSay((string)(x - 0));
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	5
+
+NAME:	Item 1: bump() + 0 preserves call and value
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 7; }
+	default { state_entry() {
+		integer r = bump() + 0;
+		llOwnerSay((string)r);
+		llOwnerSay((string)G);
+	}}
+OUTPUT:
+	integer G = 0;
+	
+	integer bump() {
+	    ++G;
+	    return 7;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        integer r = bump();
+	        llOwnerSay((string)r);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	7
+	1
+
+NAME:	Item 1: 0 + bump() preserves call and value
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 7; }
+	default { state_entry() {
+		integer r = 0 + bump();
+		llOwnerSay((string)r);
+		llOwnerSay((string)G);
+	}}
+OUTPUT:
+	integer G = 0;
+	
+	integer bump() {
+	    ++G;
+	    return 7;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        integer r = bump();
+	        llOwnerSay((string)r);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	7
+	1
+
+NAME:	Item 1: float x + 0.0 result correct
+INPUT:
+	default { state_entry() {
+		float f = _new_float(3.5);
+		llOwnerSay((string)(f + 0.0));
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float f = _new_float(3.5);
+	        llOwnerSay((string)f);
+	    }
+	}
+RESULT:
+	3.500000
+
+NAME:	Item 2: bump() >> 0 does not elide call
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 7; }
+	default { state_entry() {
+		integer r = bump() >> 0;
+		llOwnerSay((string)r);
+		llOwnerSay((string)G);
+	}}
+OUTPUT:
+	integer G = 0;
+	
+	integer bump() {
+	    ++G;
+	    return 7;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        integer r = bump() >> 0;
+	        llOwnerSay((string)r);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	7
+	1
+
+NAME:	Item 2: x >> 1 not affected by zero-shift rule
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(8);
+		llOwnerSay((string)(x >> 1));
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(8);
+	        llOwnerSay((string)(x >> 1));
+	    }
+	}
+RESULT:
+	4
+
+NAME:	Item 3: x += 0 value unchanged
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(5);
+		x += 0;
+		llOwnerSay((string)x);
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	5
+
+NAME:	Item 3: x -= 0 value unchanged
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(5);
+		x -= 0;
+		llOwnerSay((string)x);
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	5
+
+NAME:	Item 3: x *= 1 value unchanged
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(5);
+		x *= 1;
+		llOwnerSay((string)x);
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	5
+
+NAME:	Item 3: x /= 1 value unchanged
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(42);
+		x /= 1;
+		llOwnerSay((string)x);
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(42);
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	42
+
+NAME:	Item 3: x *= -1 still negates not treated as identity
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(5);
+		x *= -1;
+		llOwnerSay((string)x);
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        x = -x;
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	-5
+
+NAME:	Item 3: x /= -1 still negates not treated as identity
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(5);
+		x /= -1;
+		llOwnerSay((string)x);
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        x = -x;
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	-5
+
+NAME:	Item 3: float f += 0.0 value correct
+INPUT:
+	default { state_entry() {
+		float f = _new_float(3.5);
+		f += 0.0;
+		llOwnerSay((string)f);
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float f = _new_float(3.5);
+	        llOwnerSay((string)f);
+	    }
+	}
+RESULT:
+	3.500000
+
+NAME:	Item 4: triple complement reduces to single complement
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(42);
+		llOwnerSay((string)(~~~x));
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(42);
+	        llOwnerSay((string)(~~~x));
+	    }
+	}
+RESULT:
+	-43
+
+NAME:	Item 5: float double negation result correct
+INPUT:
+	default { state_entry() {
+		float f = _new_float(3.5);
+		llOwnerSay((string)(-(-f)));
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float f = _new_float(3.5);
+	        llOwnerSay((string)(-(-f)));
+	    }
+	}
+RESULT:
+	3.500000
+
+NAME:	Item 5: MIN_INT double negation stays MIN_INT
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(-2147483648);
+		llOwnerSay((string)(-(-x)));
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(2147483648);
+	        llOwnerSay((string)(-(-x)));
+	    }
+	}
+RESULT:
+	-2147483648
+
+NAME:	Item 6: double NOT of true comparison gives 1
+INPUT:
+	default { state_entry() {
+		integer a = _new_integer(3);
+		integer b = _new_integer(7);
+		llOwnerSay((string)(!(!(a < b))));
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(3);
+	        integer b = _new_integer(7);
+	        llOwnerSay((string)(a < b));
+	    }
+	}
+RESULT:
+	1
+
+NAME:	Item 6: double NOT of false comparison gives 0
+INPUT:
+	default { state_entry() {
+		integer a = _new_integer(3);
+		integer b = _new_integer(7);
+		llOwnerSay((string)(!(!(a > b))));
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(3);
+	        integer b = _new_integer(7);
+	        llOwnerSay((string)(a > b));
+	    }
+	}
+RESULT:
+	0
+
+NAME:	Item 7: x = y + 1 with different variable not converted to ++x
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(0);
+		integer y = _new_integer(5);
+		x = y + 1;
+		llOwnerSay((string)x);
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(0);
+	        integer y = _new_integer(5);
+	        x = y + 1;
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	6
+
+NAME:	Item 7: x = x + 2 not converted to ++x
+INPUT:
+	default { state_entry() {
+		integer x = _new_integer(3);
+		x = x + 2;
+		llOwnerSay((string)x);
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(3);
+	        x = x + 2;
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	5
+
+NAME:	Item 8: read between compound assign and overwrite keeps compound
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 10; }
+	default { state_entry() {
+		integer x = 5;
+		x += bump();
+		llOwnerSay((string)x);
+		x = 0;
+		llOwnerSay((string)x);
+		llOwnerSay((string)G);
+	}}
+OUTPUT:
+	integer G = 0;
+	
+	integer bump() {
+	    ++G;
+	    return 10;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        integer x = 5;
+	        x += bump();
+	        llOwnerSay((string)x);
+	        x = 0;
+	        llOwnerSay((string)x);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	15
+	0
+	1
+
+NAME:	Item 9: conditional overwrite keeps initializer
+INPUT:
+	default { state_entry() {
+		integer cond = _new_integer(0);
+		integer x = 5;
+		if (cond) { x = 10; }
+		llOwnerSay((string)x);
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer cond = _new_integer(0);
+	        integer x = 5;
+	        if (cond)
+	            x = 10;
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	5
+

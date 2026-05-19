@@ -53,7 +53,7 @@ OUTPUT:
 	            i = i + 1;
 	        }
 	        
-	        llOwnerSay((string)(sum + 0));
+	        llOwnerSay((string)sum);
 	    }
 	}
 RESULT:
@@ -245,7 +245,7 @@ OUTPUT:
 	    state_entry() {
 	        llOwnerSay((string)sumTo(10));
 	        llOwnerSay((string)sumTo(10));
-	        llOwnerSay((string)(0 + sumTo(10)));
+	        llOwnerSay((string)sumTo(10));
 	    }
 	}
 RESULT:
@@ -283,7 +283,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer x = _new_integer(5);
-	        llOwnerSay((string)(double(addOne(x)) + 0));
+	        llOwnerSay((string)double(addOne(x)));
 	        llOwnerSay((string)double(subOne(x)));
 	        llOwnerSay((string)double(x));
 	    }
@@ -325,7 +325,7 @@ INPUT:
 	}}
 OUTPUT:
 	integer f(integer x) {
-	    integer b = x + 0;
+	    integer b = x;
 	    integer c = x;
 	    return b + c;
 	}
@@ -685,13 +685,6 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer x = _new_integer(8);
-	        x += 0;
-	        x -= 0;
-	        x *= 1;
-	        x /= 1;
-	        x = x + 0;
-	        x = x - 0;
-	        x = 0 + x;
 	        llOwnerSay((string)x);
 	    }
 	}
@@ -828,7 +821,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer a = next() + next();
-	        integer b = next() + 0;
+	        integer b = next();
 	        llOwnerSay((string)a);
 	        llOwnerSay((string)b);
 	        llOwnerSay((string)G);
@@ -977,7 +970,7 @@ OUTPUT:
 	    state_entry() {
 	        integer x = _new_integer(6);
 	        integer y = _new_integer(4);
-	        integer result = (x + 0) * (y + 0) - 0;
+	        integer result = x * y;
 	        llOwnerSay((string)result);
 	    }
 	}

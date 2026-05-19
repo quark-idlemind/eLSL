@@ -31,8 +31,6 @@ OUTPUT:
 		integer i1 = i + c;
 		integer i2 = i1 + foo();
 		i += (integer)((string)([]));
-		i += 0;
-		i += 0;
 		i += i2;
 		i += 2;
 		return i;

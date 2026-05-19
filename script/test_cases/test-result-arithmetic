@@ -187,7 +187,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer x = _new_integer(5);
-	        llOwnerSay((string)(x + 0));
+	        llOwnerSay((string)x);
 	    }
 	}
 RESULT:

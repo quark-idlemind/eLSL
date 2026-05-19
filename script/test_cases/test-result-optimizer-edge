@@ -575,7 +575,7 @@ OUTPUT:
 	    state_entry() {
 	        integer x = _new_integer(42);
 	        llOwnerSay((string)x);
-	        llOwnerSay((string)(x >> 0));
+	        llOwnerSay((string)x);
 	    }
 	}
 RESULT:

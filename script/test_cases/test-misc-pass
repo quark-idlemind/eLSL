@@ -246,7 +246,7 @@ OUTPUT:
 	    state_entry() {
 	        foo(1);
 	        foo(2);
-	        integer k = (0 + foo(3));
+	        integer k = foo(3);
 	        a = foo(a + k);
 	    }
 	}

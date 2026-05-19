@@ -14,6 +14,11 @@ import "math/bits"
 //
 //	x++      ->  ++x        (8 -> 6 bytes)
 //	x--      ->  --x        (8 -> 6 bytes)
+//	x += 0   ->  no-op
+//	x -= 0   ->  no-op
+//	x *= 1   ->  no-op
+//	x /= 1   ->  no-op
+//	x /= -1  ->  x = -x
 //	x += 1   ->  ++x        (10 -> 6 bytes)
 //	x -= 1   ->  --x        (10 -> 6 bytes)
 //	x *= -1  ->  x = -x         (11 -> 5 bytes)
@@ -38,6 +43,10 @@ import "math/bits"
 //	2 * x      ->  x + x            (integer LValue)
 //	x * 3      ->  (x+x)+x          (integer LValue)
 //	x * 4      ->  (x+x)+(x+x)      (integer LValue)
+//	x + 0      ->  x
+//	0 + x      ->  x
+//	x - 0      ->  x
+//	x >> 0     ->  x                (any side-effect-free integer)
 //	x << 0     ->  x                (any side-effect-free integer)
 //	x << 1     ->  x+x              (LValue) or x*2 (expression)
 //	x << 2     ->  (x+x)+(x+x)      (LValue) or x*4 (expression)
@@ -48,6 +57,7 @@ import "math/bits"
 //	1 * x      ->  x
 //	x / c      ->  x * (1/c)      (float/vector, constant divisor)
 //	x / 1      ->  x              (integer)
+//	x / -1     ->  -x             (integer)
 //	x / 2^n    ->  x >> n         (integer, exact power of two)
 //	0 / x      ->  0              (no side effects on x)
 //	llGetListLength(l)       ->  (l != [])
@@ -101,20 +111,38 @@ func mathStmt(t *AStatement, noElide bool) bool {
 		}
 		switch n.Op {
 		case ADD_ASSIGN:
-			// x += 1  ->  ++x  (10 -> 6 bytes)
-			if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 {
-				Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: INC_OP, Right: lv})
-				return true
+			if ic, ok2 := n.Right.(*IntConstant); ok2 {
+				switch ic.Val {
+				case 0:
+					// x += 0  ->  no-op
+					Replace(n, lv)
+					return true
+				case 1:
+					// x += 1  ->  ++x  (10 -> 6 bytes)
+					Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: INC_OP, Right: lv})
+					return true
+				}
 			}
 		case SUB_ASSIGN:
-			// x -= 1  ->  --x  (10 -> 6 bytes)
-			if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 1 {
-				Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: DEC_OP, Right: lv})
-				return true
+			if ic, ok2 := n.Right.(*IntConstant); ok2 {
+				switch ic.Val {
+				case 0:
+					// x -= 0  ->  no-op
+					Replace(n, lv)
+					return true
+				case 1:
+					// x -= 1  ->  --x  (10 -> 6 bytes)
+					Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: DEC_OP, Right: lv})
+					return true
+				}
 			}
 		case MUL_ASSIGN:
 			if ic, ok2 := n.Right.(*IntConstant); ok2 {
 				switch ic.Val {
+				case 1:
+					// x *= 1  ->  no-op
+					Replace(n, lv)
+					return true
 				case -1:
 					// x *= -1  ->  x = -x  (11 -> 5 bytes)
 					lv2 := lv.Clone().(*LValue)
@@ -162,6 +190,24 @@ func mathStmt(t *AStatement, noElide bool) bool {
 						})
 						return true
 					}
+				}
+			}
+		case DIV_ASSIGN:
+			if ic, ok2 := n.Right.(*IntConstant); ok2 {
+				switch ic.Val {
+				case 1:
+					// x /= 1  ->  no-op
+					Replace(n, lv)
+					return true
+				case -1:
+					// x /= -1  ->  x = -x
+					lv2 := lv.Clone().(*LValue)
+					Replace(n, &Binop{
+						parent: n.parent, yy: n.yy, Op: '=',
+						Left:  lv,
+						Right: &Prefix{parent: n.parent, yy: n.yy, Op: '-', Right: lv2},
+					})
+					return true
 				}
 			}
 		}
@@ -263,6 +309,23 @@ func mathBinop(t *Binop) bool {
 				Replace(t, &Binop{yy: t.yy, Op: '+', Left: newLeft, Right: inner.Right})
 				return true
 			}
+		}
+		// x + 0  ->  x
+		if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
+			Replace(t, t.Left)
+			return true
+		}
+		// 0 + x  ->  x
+		if ic, ok := t.Left.(*IntConstant); ok && ic.Val == 0 {
+			Replace(t, t.Right)
+			return true
+		}
+
+	case '-':
+		// x - 0  ->  x
+		if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
+			Replace(t, t.Left)
+			return true
 		}
 
 	case '=':
@@ -474,6 +537,11 @@ func mathBinop(t *Binop) bool {
 					Replace(t, t.Left)
 					return true
 				}
+				if i.Val == -1 {
+					// x / -1  ->  -x
+					Replace(t, &Prefix{yy: t.yy, Op: '-', Right: t.Left})
+					return true
+				}
 				// x / 2^n  ->  x >> n  (integer, exact power of two)
 				if (i.Val & (i.Val - 1)) != 0 {
 					return false
@@ -552,6 +620,14 @@ func mathBinop(t *Binop) bool {
 			if ic.Val < 31 && t.Left.GetType() == INTEGER && !hasSideEffect(t.Left) {
 				t.Op = '*'
 				t.Right = &IntConstant{yy: t.yy, Val: int32(1) << ic.Val}
+				return true
+			}
+		}
+	case SHIFT_RIGHT:
+		if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
+			// x >> 0  ->  x
+			if !hasSideEffect(t.Left) {
+				Replace(t, t.Left)
 				return true
 			}
 		}
