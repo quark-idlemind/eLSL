@@ -154,6 +154,31 @@ func (s *Script) Inline() {
 			params[p] = cp
 		}
 		remap := map[*Variable]string{}
+		// Any parameter whose argument has side effects must be bound to a
+		// temp variable so the argument is evaluated exactly once.  Without
+		// this:
+		//   - If the parameter is used multiple times in the body, the
+		//     argument's side effect runs multiple times (e.g. `twice(bump())`
+		//     where twice returns `x + x` would call bump() twice).
+		//   - If the parameter is unused, the side effect is dropped
+		//     entirely.
+		// For void inline functions the downstream VariableDecl initialization
+		// in the block preserves the call.  For value-returning inlines the
+		// body must remain a single return statement, so we can't insert temps
+		// there — skip the inline and let the regular call mechanism run.
+		if f.Return == 0 {
+			for v, p := range params {
+				if hasSideEffect(p) {
+					remap[v] = nextVar()
+				}
+			}
+		} else {
+			for _, p := range params {
+				if hasSideEffect(p) {
+					return true
+				}
+			}
+		}
 		block.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 			lval, ok := n.(*LValue)
 			if !ok {

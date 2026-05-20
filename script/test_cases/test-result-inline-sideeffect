@@ -1,0 +1,35 @@
+NAME:	$inline must not duplicate side-effect arguments
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 7; }
+	$inline integer twice(integer x) {
+	    return x + x;
+	}
+	default {
+	    state_entry() {
+	        integer y = twice(bump());
+	        llOwnerSay((string)y);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	14
+	1
+
+NAME:	$inline void function must call side-effect argument even if param is unused
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 7; }
+	$inline foo(integer x) {
+	    llOwnerSay("hi");
+	}
+	default {
+	    state_entry() {
+	        foo(bump());
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	hi
+	1
+
