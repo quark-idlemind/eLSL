@@ -9,8 +9,34 @@ Add a new optimizer pass that, within a single basic block of a function or even
 
 A call qualifies as "nullary pure built-in" when:
 - It is a `Call` node with zero `Parameters`.
-- Its `Source.SideEffect == NoSideEffect` (either built-in pureness from the definitions file, or user-marked via `$noSideEffect`).
+- Its name is on the **idempotent whitelist** (see below).  `Source.SideEffect == NoSideEffect` is **not** sufficient: `llGetScale()` is `NoSideEffect` (it doesn't modify state) but returns different values if the script or an external resize event changes scale between calls.  CSE requires the stronger property *"calling twice returns the same value"*.
 - The return type is a primitive (`INTEGER`, `FLOAT`, `STRING`, `LLKEY`, `VECTOR`, `QUATERNION`, `LIST`).
+
+### The idempotent whitelist
+
+A function is **idempotent within a basic block** if:
+- It does not modify state (i.e. `NoSideEffect`), AND
+- The state it reads cannot be modified between the start and end of any basic block that contains the call.
+
+For a single-threaded LSL script, "the state it reads cannot be modified between two adjacent calls" means: no statement between the two calls can invoke any other function (because any function could in principle change observable state).
+
+The simplest safe whitelist is functions whose return value is invariant for the script's lifetime:
+
+| Function       | Returns                         | Why invariant within a script run |
+|----------------|---------------------------------|-----------------------------------|
+| `llGetOwner`   | key of the prim's owner         | Owner only changes on transfer/deed, both of which reset the script |
+| `llGetKey`     | this prim's UUID                | Prim UUID is stable from rez to delete |
+| `llGetCreator` | original creator's UUID         | Never changes |
+
+These three are the only functions safe to coalesce across arbitrary intervening statements.  Other built-ins like `llGetScale`, `llGetPos`, `llGetRot`, `llGetWallclock`, `llGetGMTclock` are `NoSideEffect` but return time- or state-dependent values — they MUST NOT be coalesced unless the implementer adds a separate, more careful "no intervening mutator call" analysis.
+
+The whitelist lives in `optimize-cse.go` as `var idempotentBuiltins = map[string]bool{"llGetOwner": true, "llGetKey": true, "llGetCreator": true}`.  Extending the list is a separate change with its own justification per function.
+
+### Future extension: more invasive script-lifetime caching
+
+The three idempotent built-ins above are not just invariant within a basic block — they are invariant for the script's entire run.  A separate, more invasive optimization (out of scope for this plan) would hoist them to globals initialized once in `default.state_entry` and in `on_rez` of every state.  That would beat in-function CSE for any function called from more than one event handler.
+
+This per-block CSE pass is a stepping stone; do it first because it's local and easy to verify.
 
 A "basic block" for this pass is a `*Block` (`script/types.go`) whose statements run sequentially without any branch (`*If`, `*While`, `*For`, `*Do`, `*Switch`, `*SwitchState`, `*Jump`, `*Label`, `*Return`, `*Break`) interrupting the cached-call's validity.
 
@@ -93,12 +119,12 @@ Anchor the declaration to the **first call site's enclosing top-level statement*
 Apply these checks in order. If any fails, skip the group.
 
 1. **Nullary**: `len(c.Parameters) == 0`. Calls with arguments are out of scope.
-2. **Pure**: `c.Source != nil && c.Source.SideEffect == NoSideEffect`. Without this, the call may have observable side effects we'd be coalescing away.
-3. **Built-in only**: `c.Source.Node` must be `nil` or a built-in declaration (i.e. not a user `*Function`). User functions are out of scope.
-4. **Return type is primitive**: `c.Return` must be one of `INTEGER`, `FLOAT`, `STRING`, `LLKEY`, `VECTOR`, `QUATERNION`, or `LIST`. (Note: `LIST` caches the reference, which is cheap; this is fine because the call is pure so it always returns the same list.)
-5. **At least 4 occurrences in this basic block**.
-6. **No write to a variable named in any call's arguments** between the chosen declaration anchor and any of the call sites. For nullary calls this guard is trivially satisfied (no arguments to alias), but write the helper to leave room for the parameter-bearing extension later.
-7. **The declaration anchor is not in global scope**. Globals can't have arbitrary initializers in LSL.
+2. **On the idempotent whitelist**: `idempotentBuiltins[c.Name] == true`.  `Source.SideEffect == NoSideEffect` is NOT sufficient (see explanation above re `llGetScale`).
+3. **Return type is primitive**: `c.Return` must be one of `INTEGER`, `FLOAT`, `STRING`, `LLKEY`, `VECTOR`, `QUATERNION`, or `LIST`.
+4. **At least 4 occurrences in this basic block**.
+5. **The declaration anchor is not in global scope**. Globals can't have arbitrary initializers in LSL.
+
+(The "no write to a variable named in any call's arguments" guard from earlier drafts is unneeded for nullary calls — there are no arguments to alias.  When the pass is later extended to parameter-bearing calls, that guard becomes essential.)
 
 ## Coding style: mirror existing passes
 
@@ -126,127 +152,21 @@ For each `*Call` node to replace, build an `*LValue` referencing the new `*Sourc
 
 ## Tests to write FIRST
 
-Write these in `script/test_cases/`. Run each with
+The whitelist-based design rules out using the user-function `bump()` tracer pattern directly (user functions aren't on the whitelist).  Tests fall into two categories:
+
+- **OUTPUT tests** verify the rewrite shape: that the post-optimize source contains exactly one call where the input had four.
+- **RESULT tests** verify behavioural equivalence: the cached value used in subsequent uses matches the original call's return value.
+
+Write these in `script/test_cases/`.  Run each with
 `go test ./script/ -run "TestBasic/<name>" -v`.
 
-### test-result-cse-nullary-basic
+### test-output-cse-llGetOwner-hoist
 
-Verifies that hoisting preserves the call count.
+Pins the shape: four `llGetOwner()` calls in one basic block coalesce to one.
 
 ```
-NAME:	cse nullary pure built-in called many times
+NAME:	cse hoists 4 llGetOwner calls into a single temp
 INPUT:
-	integer G = 0;
-	integer pureBump() { G++; return 7; }
-	$noSideEffect(pureBump);
-	default {
-	    state_entry() {
-	        integer a = pureBump();
-	        integer b = pureBump();
-	        integer c = pureBump();
-	        integer d = pureBump();
-	        // CSE should hoist: G should bump only once
-	        llOwnerSay((string)(a + b + c + d));
-	        llOwnerSay((string)G);
-	    }
-	}
-RESULT:
-	28
-	1
-```
-
-The user is lying about `pureBump` being side-effect-free (it bumps G), but that's exactly what the test is checking: when the optimizer trusts `$noSideEffect`, it should hoist, and the test verifies the call count.
-
-### test-result-cse-not-pure
-
-A side-effecting nullary built-in must NOT be coalesced.
-
-```
-NAME:	cse must not coalesce side-effecting calls
-INPUT:
-	integer G = 0;
-	integer impureBump() { G++; return 1; }
-	$hasSideEffect(impureBump);
-	default {
-	    state_entry() {
-	        integer a = impureBump();
-	        integer b = impureBump();
-	        integer c = impureBump();
-	        integer d = impureBump();
-	        llOwnerSay((string)(a + b + c + d));
-	        llOwnerSay((string)G);
-	    }
-	}
-RESULT:
-	4
-	4
-```
-
-### test-result-cse-branch-boundary
-
-Calls in different basic blocks should not coalesce across the boundary.
-
-```
-NAME:	cse respects basic block boundaries
-INPUT:
-	integer G = 0;
-	integer pureBump() { G++; return 1; }
-	$noSideEffect(pureBump);
-	default {
-	    state_entry() {
-	        integer a = pureBump();
-	        integer b = pureBump();
-	        integer total = a + b;
-	        if (total > 0) {
-	            integer c = pureBump();
-	            integer d = pureBump();
-	            total += c + d;
-	        }
-	        llOwnerSay((string)total);
-	        // Two basic blocks (outer body, then if-body) each had 2 calls -
-	        // not enough to coalesce at N=4. G must reflect 4 actual calls.
-	        llOwnerSay((string)G);
-	    }
-	}
-RESULT:
-	4
-	4
-```
-
-### test-result-cse-threshold
-
-3 calls is below the threshold; do NOT hoist.
-
-```
-NAME:	cse threshold: 3 calls is below break-even
-INPUT:
-	integer G = 0;
-	integer pureBump() { G++; return 1; }
-	$noSideEffect(pureBump);
-	default {
-	    state_entry() {
-	        integer a = pureBump();
-	        integer b = pureBump();
-	        integer c = pureBump();
-	        llOwnerSay((string)(a + b + c));
-	        llOwnerSay((string)G);
-	    }
-	}
-RESULT:
-	3
-	3
-```
-
-Both no-optimize and optimized must give `3\n3` — i.e. the user's lie about `pureBump` being pure must NOT have been exploited (because the pass didn't fire below threshold).
-
-### test-output-cse-shape (OPTIONAL — only after pass works correctly)
-
-A small OUTPUT test pinning the post-optimize shape. This is brittle if naming changes; write it only after the RESULT tests pass and the pass output is stable. Example:
-
-```
-NAME:	cse hoists 4 calls into a single temp
-INPUT:
-	$noSideEffect(llGetOwner);
 	default {
 	    state_entry() {
 	        key a = llGetOwner();
@@ -269,9 +189,157 @@ OUTPUT:
 	}
 ```
 
-(The exact temp name will depend on `nextVar()` state; check the actual output after the pass runs and adjust the OUTPUT block to match.)
+The exact temp name will depend on `nextVar()` state at test time; check the actual output and adjust the OUTPUT block accordingly.  Mirror the trick used in `test-result-autoinline-arg-order` where the temp name was determined empirically.
 
-Note: `llGetOwner` is already marked `$noSideEffect` by lsl-definitions, so the explicit `$noSideEffect(llGetOwner)` in the source is redundant — kept here for clarity.
+### test-result-cse-llGetOwner-equivalence
+
+Verifies that no-optimize and optimized produce the same string.  Both should run and produce the owner key concatenated four times.
+
+```
+NAME:	cse llGetOwner behaviour matches no-optimize
+INPUT:
+	default {
+	    state_entry() {
+	        key a = llGetOwner();
+	        key b = llGetOwner();
+	        key c = llGetOwner();
+	        key d = llGetOwner();
+	        // Equal-pair comparisons: should all be 1 (true) in either mode.
+	        integer ab = (a == b);
+	        integer cd = (c == d);
+	        integer ac = (a == c);
+	        llOwnerSay((string)(ab + cd + ac));
+	    }
+	}
+RESULT:
+	3
+```
+
+### test-output-cse-not-llGetScale
+
+`llGetScale` is `NoSideEffect` but NOT on the idempotent whitelist (scale can change).  Four calls must remain four calls in the output.
+
+```
+NAME:	cse must not coalesce llGetScale (not idempotent)
+INPUT:
+	default {
+	    state_entry() {
+	        vector a = llGetScale();
+	        vector b = llGetScale();
+	        vector c = llGetScale();
+	        vector d = llGetScale();
+	        llOwnerSay((string)(a + b + c + d));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector a = llGetScale();
+	        vector b = llGetScale();
+	        vector c = llGetScale();
+	        vector d = llGetScale();
+	        llOwnerSay((string)(a + b + c + d));
+	    }
+	}
+```
+
+### test-output-cse-branch-boundary
+
+Calls in different basic blocks must NOT coalesce across the boundary.  Two calls in the outer block plus two inside the `if` body is below threshold in each block — no hoist.
+
+```
+NAME:	cse respects basic block boundaries
+INPUT:
+	integer flag = 1;
+	default {
+	    state_entry() {
+	        key a = llGetOwner();
+	        key b = llGetOwner();
+	        if (flag) {
+	            key c = llGetOwner();
+	            key d = llGetOwner();
+	            llOwnerSay((string)(a == b) + (string)(c == d));
+	        }
+	    }
+	}
+OUTPUT:
+	integer flag = 1;
+	
+	default {
+	    state_entry() {
+	        key a = llGetOwner();
+	        key b = llGetOwner();
+	        if (flag) {
+	            key c = llGetOwner();
+	            key d = llGetOwner();
+	            llOwnerSay((string)(a == b) + (string)(c == d));
+	        }
+	    }
+	}
+```
+
+### test-output-cse-threshold
+
+3 calls is below the threshold; the pass must NOT hoist.
+
+```
+NAME:	cse threshold: 3 calls below break-even, no hoist
+INPUT:
+	default {
+	    state_entry() {
+	        key a = llGetOwner();
+	        key b = llGetOwner();
+	        key c = llGetOwner();
+	        llOwnerSay((string)(a == b) + (string)(b == c));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        key a = llGetOwner();
+	        key b = llGetOwner();
+	        key c = llGetOwner();
+	        llOwnerSay((string)(a == b) + (string)(b == c));
+	    }
+	}
+```
+
+### Optional follow-up: opt-in `$idempotent(name)` annotation
+
+To enable the `bump()` tracer pattern for user-function testing and to let users opt in to CSE for their own pure-and-idempotent helpers, add a `$idempotent(name)` annotation.  Grammar work mirrors `$noSideEffect` in `grammar.y` and `optimize-expand.go` `ExpandPragmas`.  Add a `Source.Idempotent bool` field.  Extend the whitelist check in the CSE pass:
+
+```go
+if !idempotentBuiltins[c.Name] && !(c.Source != nil && c.Source.Idempotent) {
+    continue
+}
+```
+
+With that, write a fifth test using the `bump()` tracer:
+
+```
+NAME:	cse hoists user $idempotent function (bump tracer)
+INPUT:
+	integer G = 0;
+	integer userPure() { G++; return 7; }
+	$idempotent(userPure);
+	default {
+	    state_entry() {
+	        integer a = userPure();
+	        integer b = userPure();
+	        integer c = userPure();
+	        integer d = userPure();
+	        llOwnerSay((string)(a + b + c + d));
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	28
+	1
+```
+
+This is the only test that can actually count calls (because the user lies about idempotence and we observe the discrepancy).  Without `$idempotent`, the other tests above can only verify shape and value equivalence — call-count verification is impossible for built-ins.
+
+The `$idempotent` annotation is *not* a prerequisite for the CSE pass; it can be added in a follow-up commit if desired.
 
 ## Pre-commit checklist
 
