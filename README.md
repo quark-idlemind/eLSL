@@ -1381,3 +1381,4 @@ for additional optimization ideas that were missing from **lslparse**.
 ## See Also
 
 - [Full Grammar Reference](Documentation/BNF.md)
+- [Optimizer Safety Guide](Documentation/OptimizerSafety.md) — required reading before adding or extending an optimization pass.

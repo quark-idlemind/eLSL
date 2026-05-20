@@ -1,0 +1,495 @@
+# Optimizer Safety Guide
+
+A practical guide for anyone — human or Claude — adding new optimizations,
+extending existing passes, or modifying the lowering pipeline in
+`script/optimize-*.go` and `script/types.go`.
+
+The audit history that produced this guide:
+**15 adversarial rounds, 41 correctness bugs found and fixed**, all of the
+same handful of shapes.  This document exists so you do not have to
+rediscover them.
+
+## 1. The Two Dominant Bug Classes
+
+Every correctness bug found in the audit fits one of these patterns.
+
+### 1.1 Side-effect mishandling
+
+The optimizer rewrites an expression in a way that changes how many
+times — or in what order — its side-effecting subterms run.
+
+Three sub-patterns:
+
+- **Drop**: the optimization deletes a subterm.  Original ran it once,
+  optimized runs it zero times.
+- **Duplicate**: the optimization clones a subterm and uses both copies.
+  Original ran it once, optimized runs it twice.
+- **Reorder**: the optimization moves a subterm past another
+  side-effecting statement.  Original ran them in order A, B; optimized
+  runs them in order B, A.
+
+Examples from the audit:
+
+| Pattern   | Where it bit us                                            |
+|-----------|------------------------------------------------------------|
+| Drop      | `llGetListLength((list)bump() + bump())` folded to `2`     |
+| Drop      | `$len([bump()])` folded to `1`                             |
+| Drop      | `<fbump(), 0, 0, 1> == <0, 0, 0, 1>` folded to `0`         |
+| Drop      | `[bump()] != [1, 2, 3]` folded to `-2`                     |
+| Drop      | `#pragma elide-assignments` killed `int x = bump()`        |
+| Duplicate | `s[bump():3] = "X"` expanded to two `bump()` calls         |
+| Duplicate | `$inline twice(integer x) { return x+x; }` with side-effect arg |
+| Duplicate | `arr[bump()].X = v` evaluated `bump()` twice               |
+| Reorder   | `auto-inline` substituted arg at use site past body statements |
+
+### 1.2 Type leaks
+
+The optimizer changes the runtime type of a value in a context where
+the type is observable.  In LSL, this matters most for **float vs
+integer**, because `(string)1.0` is `"1.000000"` and `(string)1` is
+`"1"`.  Same for list elements: `[1.0]` stringifies differently from
+`[1]`.
+
+Examples from the audit:
+
+| Original                | Wrong rewrite        | What broke                    |
+|-------------------------|----------------------|-------------------------------|
+| `[2.0]`                 | `[2]`                | `llDumpList2String([2.0], ",")` |
+| `(string)2.0`           | `(string)2`          | output `"2"` instead of `"2.000000"` |
+| `_new_float(2.0)`       | `_new_float(2)`      | runtime type assertion fails  |
+
+This class is structurally closed by `floatTypeObserved` in
+`optimize-math.go`: walks up Binop/Prefix/Compound chains, returns
+`true` (do not convert) for the type-observing wrappers and a
+fail-safe `true` for any unrecognised wrapper type.
+
+## 2. The Two Reliability Maps You Must Internalize
+
+### 2.1 When is `hasSideEffect` reliable?
+
+`hasSideEffect` only returns accurate answers for `Call` nodes
+**after** `CheckSideEfects` has run.  Before that, `Call.Source` may be
+`nil` and the helper underreports.
+
+| Pass / function                          | Phase            | `hasSideEffect` reliable? |
+|------------------------------------------|------------------|---------------------------|
+| `ExpandAlias`, `ExpandPragmas`           | Translate        | No                        |
+| `ExpandConst`, `ExpandRange`             | Translate        | No                        |
+| `ExpandLen`, `ExpandStructs`             | Translate        | No                        |
+| `ExpandSwitchAndSlice`, `Slice.Expand`   | Translate        | No                        |
+| `ExpandLeftToRight`                      | Translate        | No                        |
+| `Inline`                                 | Translate (end)  | No                        |
+| Everything inside `Optimize()`'s main loop | Optimize       | **Yes**                   |
+| `Optimize1`, `Rewrite`, `mathBinop`      | Optimize         | **Yes**                   |
+| `FoldStructInit`, `FoldWriteChains`      | Optimize         | **Yes**                   |
+| `Sweep` / `optimize-elide.go`            | Optimize         | **Yes**                   |
+| `ElideUnusedAssignments`                 | Optimize         | **Yes**                   |
+
+Source of truth: `optimize.go` — `Translate()` runs first (always, even
+under `no-optimize`), then `Optimize()` is gated by the pragma.
+`CheckSideEfects()` is called inside the `Optimize()` main loop at the
+top of every iteration.
+
+If you write an optimization for a pre-`CheckSideEfects` pass, do **not**
+call `hasSideEffect`.  Use a conservative whitelist instead:
+
+```go
+// structIndexNotTrivial — borrow this exact pattern.
+func structIndexNotTrivial(e Expression) bool {
+    switch t := e.(type) {
+    case *IntConstant, *FloatConstant:
+        return false
+    case *LValue:
+        return false
+    case *CompoundExpression:
+        return structIndexNotTrivial(t.Expr)
+    }
+    return true
+}
+```
+
+Anything else — `Call`, `Binop`, `Prefix` on a non-LValue, anything you
+have not enumerated — is rejected.  The user must hoist.
+
+### 2.2 When is converting a `FloatConstant` to `IntConstant` safe?
+
+Use `floatTypeObserved(parent)` from `optimize-math.go`.  It walks up
+the AST looking for the first **type-observing** ancestor.  The list
+of safe (non-observing) wrappers is small and explicit:
+
+- `Binop` whose result type is not `LIST`
+- `Prefix` (unary +/-)
+- `CompoundExpression` (parens)
+- `Vector`, `Quaternion` — components auto-promote at runtime
+- `AStatement`, `If`, `While`, `Do`, `For`, `Return` — boundary statements
+
+Anything not on that list returns `true` (do not convert).  This is the
+**fail-safe default**: if you add a new wrapper node type to the
+grammar, the optimizer will conservatively skip the float-to-int
+conversion for values inside it.  Better to miss an optimization than
+silently corrupt a runtime value.
+
+If you want to enable the conversion for a new wrapper type, add it to
+the explicit allowlist with a comment explaining why.
+
+## 3. The Side-Effect Checklist
+
+Apply this checklist **every time** you write code that rewrites an
+expression tree.  These are the questions every past bug failed to
+answer correctly.
+
+### Before calling `Replace(parent, newExpr)`
+
+1. **Does `newExpr` reference every side-effectful subterm of `parent`
+   that was in the original?**  If you are extracting a single element
+   from a list and the other elements have side effects, you have
+   dropped them.  Guard with `hasSideEffect` (in optimize) or a
+   conservative whitelist (in translate).
+
+2. **Does `newExpr` reference any subterm more than once?**  If so, you
+   have duplicated its side effects.  Either guard with
+   `!hasSideEffect`, hoist into a temp, or reject with an error message
+   asking the user to hoist manually.
+
+3. **Does the order of side-effecting subterms in `newExpr` match the
+   original?**  LSL parameter evaluation order is fixed; reorderings
+   change observable trace.
+
+### Before calling `node.Clone()`
+
+`Clone()` is the most dangerous primitive in the optimizer.  Every
+audit round that found a duplication bug found a `.Clone()` of a user
+expression.  Before cloning ask:
+
+1. **Is the thing I am cloning user input or a constant?**  Constants
+   (`IntConstant`, `FloatConstant`, `StringConstant`, `Vector`/`Quaternion`
+   of constants, `List` of constants) are pure — clone freely.  LValues
+   are also pure (just memory reads) — clone freely.
+
+2. **Is it anything else?**  Anything that could contain a `Call`,
+   assignment, or `++`/`--` must not be cloned without an SE guard.
+   The audit shows that in practice this means: cloning any user
+   expression that is not certified constant or LValue is a bug
+   waiting to be filed.
+
+The safe `Clone()` callers in the codebase today:
+
+| File / line                          | What it clones      | Why safe                                |
+|--------------------------------------|---------------------|-----------------------------------------|
+| `optimize-fold.go` chain folders     | `currentVal`        | `constEval` guarantees constants only  |
+| `optimize-math.go` `x*2 → x+x`       | LValue              | LValue reads are pure                  |
+| `optimize-inline.go` `f.Body.Clone()` | function body      | Definition, not user expression        |
+| `optimize-rewrite.go` `expandListAppend` | LValue          | LValue reads are pure                  |
+| `optimize-rewrite.go` `foldChainListOp` | list elements    | guarded by `hasSideEffect` checks      |
+
+If you are about to add a new `Clone()` call, write a one-line comment
+naming the invariant that keeps it safe.
+
+### Before walking up to a parent and mutating
+
+`optimize-inline.go` once contained `if len(f.Body.Statements) == 0`
+where `block.Statements` was meant.  The fields look identical at a
+glance but `block` had been cloned and mutated — `f.Body` had not.
+**Whenever you clone-then-mutate, only consult the cloned-and-mutated
+copy.**  If you find yourself reading from the original, double-check
+why.
+
+## 4. Constancy Checks on Both Sides
+
+Every `HasBinop` implementation in `types.go` (`Vector.Binop`,
+`Quaternion.Binop`, `List.Binop`, `IntConstant.Binop`, etc.) folds an
+operation between two values.  The fold is **only safe when both
+operands are constants** — otherwise the fold drops the non-constant
+side's side effects.
+
+For `IntConstant`, `FloatConstant`, `StringConstant` the receiver is
+constant by construction, so the check `!isConstant(e)` on the argument
+is sufficient.
+
+For composite types (`Vector`, `Quaternion`, `List`) the receiver can be
+a literal containing arbitrary expressions: `<fbump(), 0, 0>`,
+`[bump()]`.  These need **both** checks:
+
+```go
+func (q *Quaternion) Binop(op KeyWord, e Expression) Expression {
+    if !isConstant(e) || !isConstant(q) {   // BOTH must be checked
+        return nil
+    }
+    ...
+}
+```
+
+If you add a new composite literal type that can contain arbitrary
+expressions, its `Binop` method needs the same dual check.
+
+## 5. Pragma Respect
+
+Some pragmas tell the optimizer to suppress an otherwise-safe
+optimization.  Each must be checked at every relevant elision site,
+not just one.
+
+| Pragma / annotation       | What it pins         | Checked via                |
+|---------------------------|----------------------|----------------------------|
+| `$reference(name)`        | Variable/function declaration **and** its writes | `Source.Referenced`  |
+| `$noSideEffect(name)`     | Call may be elided if return unused | `Source.SideEffect == NoSideEffect` |
+| `$hasSideEffect(name)`    | Call may not be elided | `Source.SideEffect == HasSideEffect` |
+| `#pragma no-elide`        | Disable elision passes globally | `s.lexer.pragmas["no-elide"]` |
+| `#pragma no-optimize`     | Disable `Optimize()` entirely | `s.lexer.pragmas["no-optimize"]` in `lex.go` |
+
+The audit found `$reference` was honored at the variable-declaration
+elision site but **not** at the assignment-LHS-nullify site, so writes
+to `$reference`d variables were being dropped silently.  When you add
+a new elision rule, grep `Source.Referenced` and add the check to your
+new site too.
+
+## 6. Lowering vs Optimization
+
+The pipeline has two phases:
+
+- **`Translate()`** — runs always, even under `no-optimize`.  Lowers
+  eLSL constructs that have no direct LSL equivalent (`$switch`, `$range`,
+  `$struct`, slicing, `$len`, `$char`, `$inline`).  A bug here breaks
+  *every* compile, not just optimized ones.
+
+- **`Optimize()`** — gated by the `no-optimize` pragma.  Iterates
+  rewrite passes until fixed point.  A bug here only breaks optimized
+  output.
+
+If you find that both `no-optimize` and optimized produce the same
+wrong answer in a RESULT test, the bug is in `Translate()` (or in the
+simulator).  If only the optimized run is wrong, the bug is in
+`Optimize()`.
+
+## 7. Testing — How to Catch These Bugs Before Merge
+
+### 7.1 The RESULT test pattern
+
+The harness at `script/grammar_test.go` runs every RESULT test
+**twice**: once with `#pragma no-optimize`, once with default
+optimizations.  Both runs must produce the same trimmed string in the
+RESULT section.
+
+This double-run is your single best safety net.  Any optimization
+that produces a different runtime trace than the unoptimized form
+fails the test.  Use this:
+
+```
+NAME:   short description
+INPUT:
+    integer G = 0;
+    integer bump() { G++; return 5; }
+    default {
+        state_entry() {
+            // exercise the construct you're optimizing
+            ...
+            llOwnerSay((string)G);   // prove the call count
+        }
+    }
+RESULT:
+    expected output
+    N                              // expected G value
+```
+
+### 7.2 The `bump()` tracer pattern
+
+```go
+integer G = 0;
+integer bump() { G++; return /* whatever value you need */; }
+```
+
+Place `bump()` in the position you suspect the optimizer might drop or
+duplicate.  Compare the final `G` value against the expected count.
+Variants:
+
+- `string Trace = ""; string mark(string s) { Trace += s; return s; }` —
+  proves **order** as well as count.
+- `float fbump() { G++; return 1.0; }` — for float contexts where
+  integer-typed bump would be promoted away.
+
+### 7.3 OUTPUT tests
+
+When the runtime behaviour is hard to observe via the simulator
+(`$reference` is the canonical example: external observers only),
+write an OUTPUT test that pins the expected post-optimization LSL
+source.  The harness compares it textually.
+
+### 7.4 What to do when the test fails
+
+If your new optimization causes existing RESULT tests to fail, **read
+the failing test before changing the test's RESULT line**.  The
+test may be exposing a real bug in your optimization, not stale
+expected output.  If the test really does describe stale behaviour,
+update it but explain in the commit message why.
+
+For OUTPUT tests that broke because the optimizer's output changed
+shape (not semantics), regenerate via:
+
+```
+cd script && go run generators/genoutput/main.go -force
+```
+
+Only RESULT tests are auto-regenerated.  Non-RESULT tests (like
+`test-struct`, `test-divide`, `test-elide`) need manual updates.
+
+## 8. Common Anti-Patterns
+
+Each of these has been a real bug.  Watch for them in code review.
+
+### 8.1 "Just return false if it doesn't fold"
+
+```go
+// BAD: hides the bug
+if e := constEval(&Binop{Op: EQ, Left: a, Right: b}); e != nil {
+    if ic, ok := e.(*IntConstant); ok && ic.Val == 1 {
+        return r  // mark as equal
+    }
+}
+// otherwise leave r alone, default 0
+```
+
+The `Quaternion.Binop` EQ fold did exactly this.  When `a` was
+`fbump()` and `b` was `0`, `constEval` returned `nil` (not foldable),
+so `r` stayed `0` — silently dropping the call.
+
+**Rule:** before any compile-time fold, prove that the inputs you are
+about to discard are pure.  Pure means constant, LValue, or guarded by
+`hasSideEffect` (in optimize) or `structIndexNotTrivial` (in
+translate).
+
+### 8.2 "Drop the variable if it's never read"
+
+```go
+// BAD: drops side effects in initializer
+if t.Value != nil && b.VariableStatus(uid) != VReferenced {
+    t.Value = nil          // <-- side effects gone
+}
+```
+
+`ElideUnusedAssignments` had this bug.  Fix:
+
+```go
+if t.Value != nil && b.VariableStatus(uid) != VReferenced && !hasSideEffect(t.Value) {
+    t.Value = nil
+}
+```
+
+Or, better, hoist `t.Value` to a standalone statement so its side
+effects still run — `CheckVars` does this for the
+"unused-initialized-variable" case.
+
+### 8.3 "Check original size, mutate clone"
+
+```go
+body := f.Body.Clone().(*Block)
+// ... insert temp declarations into body.Statements ...
+if len(f.Body.Statements) == 0 {  // BAD: checks original, drops temps
+    return
+}
+```
+
+`$inline` had this exact bug.  When the body was empty *originally*
+but the SE-args pass had prepended temp declarations to the clone, the
+shortcut fired and dropped them.
+
+**Rule:** after `Clone()`, never read from the original except to copy
+fields that you intentionally do not mutate.
+
+### 8.4 "Drop indices because they're not in the fold"
+
+```go
+// BAD: drops parameter[1] and parameter[2] when they have side effects
+case "llGetSubString", "llList2List":
+    start, _ := getIntConstant(call.Parameters[1])
+    stop, _  := getIntConstant(call.Parameters[2])
+    if start == 0 && stop == -1 {
+        return Replace(call, call.Parameters[0])  // moves param[0]
+    }
+```
+
+This particular case is safe because `getIntConstant` only succeeds on
+IntConstants (pure).  But the **pattern** is dangerous: any time you
+drop a parameter that might contain a Call, you have dropped a side
+effect.  Always be able to point to the line that proves the dropped
+parameter is pure.
+
+### 8.5 "Vector receiver checks constancy of e but not of receiver"
+
+```go
+// BAD: this was the actual Quaternion.Binop bug
+func (q *Quaternion) Binop(op KeyWord, e Expression) Expression {
+    if !isConstant(e) {       // <-- missing the q check
+        return nil
+    }
+    ...
+    q.X.(NumericConstant)     // panic if q.X is not constant
+}
+```
+
+If the receiver type can contain arbitrary expressions (Vector,
+Quaternion, List), check **both** sides.
+
+### 8.6 "Inline at use site is the same as evaluating at the call"
+
+```go
+// $inline integer wrap(integer x) {
+//     mark(2);
+//     return x + mark(3);  // <-- x substituted HERE in original
+// }
+// wrap(mark(1));            // <-- mark(1) supposed to run BEFORE mark(2)
+```
+
+Inlining x at the use site reorders mark(1) past mark(2).  Auto-inline
+had this bug.  Fix: if the arg has any side effects, **always** create
+a temp at the inline-prologue so it evaluates up front, regardless of
+useCount.
+
+## 9. The Pre-Commit Checklist
+
+Before submitting any change to the optimizer:
+
+- [ ] **`go test ./script/`** passes.  All RESULT tests run twice
+      (optimized + no-optimize); both must match.
+- [ ] If you added a `Replace(t, subtree)` or a `Clone()` call, you
+      have written or quoted the invariant that justifies it (in
+      comments, commit message, or both).
+- [ ] If your optimization is in `Translate()` (i.e. before
+      `CheckSideEfects` runs), you used a conservative whitelist —
+      not `hasSideEffect`.
+- [ ] You wrote at least one RESULT test using the `bump()` tracer
+      pattern that exercises the new optimization with a side-effecting
+      operand.
+- [ ] If you added a new `HasBinop`/fold-style method that can take a
+      composite literal receiver, you checked `!isConstant(receiver)`
+      as well as `!isConstant(e)`.
+- [ ] If you added a new elision rule, you `grep`'d for
+      `Source.Referenced` and `Source.SideEffect` and added the
+      pragma-respect checks to the new site.
+- [ ] If you removed an existing optimization, you removed its row
+      from `README.md` too.
+
+## 10. Where to Look When Something Breaks
+
+| Symptom                                | First place to look                          |
+|----------------------------------------|----------------------------------------------|
+| Both `no-optimize` and optimized fail RESULT | `Translate()` passes or simulator       |
+| Only optimized fails RESULT            | `Optimize()` main loop                       |
+| `Source` field nil, panic in fold      | The pass runs before `CheckSideEfects`       |
+| Side effect ran too many times         | A `Clone()` of user expression without guard |
+| Side effect did not run                | A `Replace(t, subtree)` where `subtree` does not include the SE branch |
+| Float printed as int (`"1"` vs `"1.000000"`) | `mathFloat` / `floatTypeObserved` missed a context |
+| Optimized identifier missing definition | `f.Inlined` makes `String()` return `""` — the AST still has the def, only the printer hides it |
+
+## 11. When in Doubt
+
+The conservative choice is **always** to refuse the optimization (or
+emit an error asking the user to refactor).  Missed optimizations are
+visible only as bytecode size; corrupted side effects produce silent
+runtime bugs.  A script that runs 10 bytes longer but produces the
+correct output is infinitely better than one that runs 10 bytes
+shorter and silently drops a function call.
+
+The audit memo at
+`~/.claude/projects/-elsl-project/memory/project_optimizer_audit.md`
+(when present) tracks audited passes, remaining suspects, and probe
+techniques.  Reading it before starting new optimizer work will save
+you rediscovery.
