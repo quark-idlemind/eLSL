@@ -49,7 +49,11 @@ func (s *Script) ElideUnusedAssignments() {
 		case *VariableDecl:
 			if notGlobal(n) {
 				b := t.Parent().Parent().(*Block)
-				if t.Value != nil && b.VariableStatus(t.Source.Uid) != VReferenced {
+				// Drop the initializer only if it has no side effects.
+				// Otherwise CheckVars later will hoist the value to a
+				// standalone statement; dropping it here would silently
+				// remove the side effects.
+				if t.Value != nil && b.VariableStatus(t.Source.Uid) != VReferenced && !hasSideEffect(t.Value) {
 					t.Value = nil
 					changed = true
 				}

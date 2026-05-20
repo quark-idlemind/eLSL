@@ -1,0 +1,17 @@
+NAME:	elide-assignments must not drop side-effectful initializer
+INPUT:
+	#pragma elide-assignments
+	integer G = 0;
+	integer bump() { G++; return 42; }
+	default {
+	    state_entry() {
+	        integer x = bump();
+	        x = 100;
+	        llOwnerSay((string)x);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	100
+	1
+
