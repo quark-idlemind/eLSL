@@ -29,3 +29,50 @@ RESULT:
 	5
 	1
 
+NAME:	llList2List literal must preserve side effects in dropped elements
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 99; }
+	default {
+	    state_entry() {
+	        list L = llList2List([bump(), 5, 6, 7], 1, 2);
+	        llOwnerSay((string)llGetListLength(L));
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	2
+	1
+
+NAME:	llDeleteSubList must preserve side effects in removed elements
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 99; }
+	list make_chain() { return (list)bump() + 5 + 6; }
+	default {
+	    state_entry() {
+	        list L = llDeleteSubList(make_chain(), 0, 0);
+	        llOwnerSay((string)llGetListLength(L));
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	2
+	1
+
+NAME:	llListReplaceList must preserve side effects in replaced elements
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 99; }
+	list make_chain() { return (list)bump() + 5 + 6; }
+	default {
+	    state_entry() {
+	        list L = llListReplaceList(make_chain(), [10], 0, 0);
+	        llOwnerSay((string)llGetListLength(L));
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	3
+	1
+

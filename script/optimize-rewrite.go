@@ -721,6 +721,12 @@ func foldConstSlice(call *Call) bool {
 		if !ok {
 			return false
 		}
+		// Only fold when the dropped elements have no side effects.
+		for i, e := range cList.Exprs {
+			if (i < start || i > stop) && hasSideEffect(e) {
+				return false
+			}
+		}
 		return Replace(call, &List{
 			parent: call.parent,
 			yy:     cList.yy,
@@ -909,6 +915,12 @@ func foldChainListOp(call *Call) bool {
 		if !ok {
 			return false
 		}
+		// Only fold when the dropped chain elements have no side effects.
+		for i, e := range elems {
+			if (i < start || i > stop) && hasSideEffect(e) {
+				return false
+			}
+		}
 		sub := make([]Expression, stop-start+1)
 		for i, e := range elems[start : stop+1] {
 			sub[i] = e.Clone().(Expression)
@@ -922,6 +934,12 @@ func foldChainListOp(call *Call) bool {
 		start, stop, ok := getIndicies(call.Name, call.Parameters[1], call.Parameters[2], len(elems))
 		if !ok {
 			return false
+		}
+		// Only fold when the removed chain elements have no side effects.
+		for i, e := range elems {
+			if i >= start && i <= stop && hasSideEffect(e) {
+				return false
+			}
 		}
 		result := make([]Expression, 0, len(elems)-(stop-start+1))
 		for i, e := range elems {
@@ -972,6 +990,12 @@ func foldChainListOp(call *Call) bool {
 		start, stop, ok := getIndicies(call.Name, call.Parameters[2], call.Parameters[3], len(elems))
 		if !ok {
 			return false
+		}
+		// Only fold when the replaced chain elements have no side effects.
+		for i, e := range elems {
+			if i >= start && i <= stop && hasSideEffect(e) {
+				return false
+			}
 		}
 		result := make([]Expression, 0, len(elems)-(stop-start+1)+len(srcElems))
 		for i, e := range elems {
