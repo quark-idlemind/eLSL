@@ -1,0 +1,30 @@
+NAME:	list != literal with side-effect element must call it
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 99; }
+	default {
+	    state_entry() {
+	        integer a = [bump()] != [1, 2, 3];
+	        llOwnerSay((string)a);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	1
+	1
+
+NAME:	list == literal with side-effect element must call it
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 99; }
+	default {
+	    state_entry() {
+	        integer b = [bump()] == [1, 2, 3];
+	        llOwnerSay((string)b);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	0
+	1
+

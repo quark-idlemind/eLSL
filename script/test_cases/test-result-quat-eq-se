@@ -1,0 +1,15 @@
+NAME:	quaternion equality with side-effect component must call it
+INPUT:
+	integer G = 0;
+	float fbump() { G++; return 0.0; }
+	default {
+	    state_entry() {
+	        integer b = (<fbump(), 0, 0, 1> == <0, 0, 0, 1>);
+	        llOwnerSay((string)b);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	1
+	1
+

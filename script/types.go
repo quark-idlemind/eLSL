@@ -1427,7 +1427,7 @@ type List struct {
 
 func (*List) GetType() KeyWord { return LIST }
 func (l *List) Binop(op KeyWord, e Expression) Expression {
-	if !isConstant(e) {
+	if !isConstant(e) || !isConstant(l) {
 		return nil
 	}
 	// In LSL, list != list2 returns len(list) - len(list2), not a boolean.
@@ -1564,7 +1564,7 @@ type Quaternion struct {
 
 func (*Quaternion) GetType() KeyWord { return QUATERNION }
 func (q *Quaternion) Binop(op KeyWord, e Expression) Expression {
-	if !isConstant(e) {
+	if !isConstant(e) || !isConstant(q) {
 		return nil
 	}
 	switch t := e.(type) {
