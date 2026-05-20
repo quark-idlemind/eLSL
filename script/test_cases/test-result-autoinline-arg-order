@@ -1,0 +1,20 @@
+NAME:	auto-inline must evaluate arg side effects before body runs
+INPUT:
+	#pragma auto-inline
+	string Trace = "";
+	integer mark(integer ch) { Trace += (string)ch; return ch; }
+	integer wrap(integer x) {
+	    mark(2);
+	    return x + mark(3);
+	}
+	default {
+	    state_entry() {
+	        integer y = wrap(mark(1));
+	        llOwnerSay((string)y);
+	        llOwnerSay(Trace);
+	    }
+	}
+RESULT:
+	4
+	123
+

@@ -208,10 +208,14 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	// the same value.
 	for _, pl := range pls {
 		_, isBinop := pl.p.(*Binop)
-		// Force a temp when the argument has side effects AND the parameter
-		// is not used exactly once: > 1 use would duplicate the side effect,
-		// 0 uses would drop it entirely.
-		if isBinop || (autoHasSideEffect(pl.p) && useCount[pl.v] != 1) {
+		// Force a temp when the argument has any side effects.  In LSL the
+		// call evaluates all arguments before any body statement runs;
+		// substituting the argument expression at the parameter's use site
+		// reorders the side effects relative to body statements that come
+		// before that use.  Even when useCount == 1, the body may run
+		// (side-effectful) statements before reaching the parameter use, so
+		// the argument must be evaluated up front into a temp.
+		if isBinop || autoHasSideEffect(pl.p) {
 			remap[pl.v] = nextVar() + "_" + pl.v.Name
 		}
 	}
