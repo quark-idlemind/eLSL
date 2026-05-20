@@ -198,9 +198,14 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 		}
 	case *If:
 		t.Expr.Walk(DepthFirst, nil, w.sweep)
+		exprPure := !hasSideEffect(t.Expr)
 		if !isFalse(t.Expr) {
 			t.Body.Walk(DepthFirst, nil, w.sweep)
-		} else {
+		} else if exprPure {
+			// Condition is constant-false and side-effect-free; eliminate.
+			// If the condition has side effects (e.g. `0 && bump()` — LSL has
+			// no short-circuit, both operands run), keep the if statement so
+			// downstream codegen still evaluates the condition.
 			if t.Else != nil {
 				t.YYp().lex.Trace("Elide if, keep else")
 				Replace(t, t.Else)
@@ -213,7 +218,7 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 			if t.Else != nil {
 				t.Else.Walk(DepthFirst, nil, w.sweep)
 			}
-		} else {
+		} else if exprPure {
 			Replace(t, t.Body)
 		}
 	case *Do:

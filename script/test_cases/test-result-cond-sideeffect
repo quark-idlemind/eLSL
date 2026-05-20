@@ -1,0 +1,62 @@
+NAME:	if (0 && bump()) must still call bump (LSL is no-short-circuit)
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 1; }
+	default {
+	    state_entry() {
+	        if (0 && bump()) {
+	            llOwnerSay("never");
+	        }
+	        llOwnerSay((string)G);
+	    }
+	}
+OUTPUT:
+	integer G = 0;
+	
+	integer bump() {
+	    ++G;
+	    return 1;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        bump();
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	1
+
+NAME:	if (1 || bump()) must still call bump (LSL is no-short-circuit)
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 0; }
+	default {
+	    state_entry() {
+	        if (1 || bump()) {
+	            llOwnerSay("a");
+	        }
+	        llOwnerSay((string)G);
+	    }
+	}
+OUTPUT:
+	integer G = 0;
+	
+	integer bump() {
+	    ++G;
+	    return 0;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        bump();
+	        llOwnerSay("a");
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	a
+	1
+

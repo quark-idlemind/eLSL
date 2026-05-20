@@ -1,0 +1,31 @@
+NAME:	do { ... } while (0) executes body once
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 1; }
+	default {
+	    state_entry() {
+	        do {
+	            bump();
+	        } while (0);
+	        llOwnerSay((string)G);
+	    }
+	}
+OUTPUT:
+	integer G = 0;
+	
+	integer bump() {
+	    ++G;
+	    return 1;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        do bump();
+	        while(0);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	1
+
