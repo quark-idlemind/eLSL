@@ -1,0 +1,15 @@
+NAME:	llGetListLength on chain with side-effect elements must call them
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 0; }
+	default {
+	    state_entry() {
+	        integer n = llGetListLength((list)bump() + bump() + bump());
+	        llOwnerSay((string)n);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	3
+	3
+

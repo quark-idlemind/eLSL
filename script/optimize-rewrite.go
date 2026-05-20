@@ -879,6 +879,13 @@ func foldChainListOp(call *Call) bool {
 
 	switch call.Name {
 	case "llGetListLength":
+		// Folding to the literal count drops every element; only safe
+		// when no element has side effects.
+		for _, e := range elems {
+			if hasSideEffect(e) {
+				return false
+			}
+		}
 		return Replace(call, &IntConstant{yy: *yy, Val: int32(len(elems))})
 
 	case "llList2String", "llList2Key",
