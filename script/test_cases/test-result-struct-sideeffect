@@ -1,0 +1,44 @@
+NAME:	struct field assignment with side effect preserves call
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	integer G = 0;
+	integer bump() { G++; return 7; }
+	default {
+	    state_entry() {
+	        $struct Point p;
+	        p.X = 10;
+	        p.Y = 20;
+	        p.X = bump();
+	        llOwnerSay((string)p.X);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	7
+	1
+
+NAME:	struct field compound assignment with side effect
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	integer G = 0;
+	integer bump() { G++; return 5; }
+	default {
+	    state_entry() {
+	        $struct Point p;
+	        p.X = 10;
+	        p.Y = 20;
+	        p.X += bump();
+	        llOwnerSay((string)p.X);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	15
+	1
+

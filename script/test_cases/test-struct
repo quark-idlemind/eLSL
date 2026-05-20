@@ -548,3 +548,33 @@ INPUT:
 	default { state_entry() { llOwnerSay(string(v.x)); } }
 ERROR:
 	struct Point has no field "x"
+NAME:	err-struct-array-idx-sideeffect-write
+INPUT:
+	$struct Point {
+	    X integer
+	}
+	integer G = 0;
+	integer bump() { G++; return 0; }
+	default { state_entry() {
+	    $struct Point[] arr;
+	    arr[bump()].X = 99;
+	} }
+ERROR:
+	struct array index with side effects: hoist `bump()` into a local variable before the assignment
+
+
+NAME:	err-struct-array-idx-sideeffect-compound
+INPUT:
+	$struct Point {
+	    X integer
+	}
+	integer G = 0;
+	integer bump() { G++; return 0; }
+	default { state_entry() {
+	    $struct Point[] arr;
+	    arr[0].X = 5;
+	    arr[bump()].X += 1;
+	} }
+ERROR:
+	struct array index with side effects: hoist `bump()` into a local variable before the compound assignment
+

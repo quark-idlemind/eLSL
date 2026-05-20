@@ -259,6 +259,25 @@ func structFieldInfo(st *Struct, fieldName string, yy yySymType) (int, KeyWord, 
 	return 0, 0, false
 }
 
+// structIndexNotTrivial reports whether the struct array index expression is
+// anything other than a clearly side-effect-free read of a constant or local
+// variable.  ExpandStructs runs before CheckSideEfects, so the global
+// hasSideEffect helper underreports side effects for unresolved Calls.  A
+// conservative whitelist is safer: only allow constants and LValues.  Anything
+// else (Call, Binop, Prefix on an LValue, etc.) is rejected and the user must
+// hoist the index manually.
+func structIndexNotTrivial(e Expression) bool {
+	switch t := e.(type) {
+	case *IntConstant, *FloatConstant:
+		return false
+	case *LValue:
+		return false
+	case *CompoundExpression:
+		return structIndexNotTrivial(t.Expr)
+	}
+	return true
+}
+
 // structOffsetExpr returns the list index expression for a field access.
 // For singletons: constant fieldIdx.
 // For arrays:     N * index + fieldIdx.
@@ -329,6 +348,16 @@ func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
 	if !ok {
 		return false
 	}
+	// The offset expression is used in both index slots of
+	// llListReplaceList.  If the user-provided index has side effects,
+	// evaluating the offset twice runs them twice.  Refuse to lower —
+	// the user can hoist the side-effectful index manually.  ExpandStructs
+	// runs before CheckSideEfects so user-function side effects aren't
+	// known yet; treat any non-trivial index as potentially side-effectful.
+	if ref.Index != nil && structIndexNotTrivial(ref.Index) {
+		ref.yy.Errorf("struct array index with side effects: hoist `%v` into a local variable before the assignment", ref.Index)
+		return false
+	}
 	offset := structOffsetExpr(len(st.Fields), idx, ref.Index, b.yy)
 	newNode := &Binop{
 		yy:   b.yy,
@@ -368,6 +397,14 @@ func (s *Script) expandStructCompoundAssign(b *Binop, ref *StructFieldRef) bool 
 		baseOp = '%'
 	default:
 		// AND_ASSIGN, OR_ASSIGN, etc. are already expanded by the grammar.
+		return false
+	}
+	// The compound expansion duplicates `ref` (including its Index) on
+	// both sides of the new assignment.  If the index has side effects,
+	// this evaluates them multiple times.  Refuse to expand.  See
+	// lowerStructWrite for why hasSideEffect can't be trusted here.
+	if ref.Index != nil && structIndexNotTrivial(ref.Index) {
+		ref.yy.Errorf("struct array index with side effects: hoist `%v` into a local variable before the compound assignment", ref.Index)
 		return false
 	}
 	rhs := &Binop{

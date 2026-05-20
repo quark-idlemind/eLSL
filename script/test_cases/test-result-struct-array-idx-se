@@ -1,0 +1,39 @@
+NAME:	struct array with non-side-effect index works correctly
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	default {
+	    state_entry() {
+	        $struct Point[] arr;
+	        integer i = 0;
+	        arr[i].X = 99;
+	        llOwnerSay((string)arr[0].X);
+	    }
+	}
+RESULT:
+	99
+
+NAME:	hoisted index workaround preserves side effects exactly once
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	integer G = 0;
+	integer bump() { G++; return 0; }
+	default {
+	    state_entry() {
+	        $struct Point[] arr;
+	        arr[0].X = 1;
+	        integer i = bump();
+	        arr[i].X = 99;
+	        llOwnerSay((string)arr[0].X);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	99
+	1
+
