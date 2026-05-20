@@ -208,7 +208,10 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	// the same value.
 	for _, pl := range pls {
 		_, isBinop := pl.p.(*Binop)
-		if isBinop || (autoHasSideEffect(pl.p) && useCount[pl.v] > 1) {
+		// Force a temp when the argument has side effects AND the parameter
+		// is not used exactly once: > 1 use would duplicate the side effect,
+		// 0 uses would drop it entirely.
+		if isBinop || (autoHasSideEffect(pl.p) && useCount[pl.v] != 1) {
 			remap[pl.v] = nextVar() + "_" + pl.v.Name
 		}
 	}

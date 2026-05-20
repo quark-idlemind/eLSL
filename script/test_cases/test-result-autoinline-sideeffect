@@ -1,0 +1,37 @@
+NAME:	auto-inline of unused-param void function must preserve side-effect arg
+INPUT:
+	#pragma auto-inline
+	integer G = 0;
+	integer bump() { G++; return 7; }
+	unused(integer x) {
+	    llOwnerSay("hi");
+	}
+	default {
+	    state_entry() {
+	        unused(bump());
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	hi
+	1
+
+NAME:	auto-inline of value-returning function with multi-use side-effect arg
+INPUT:
+	#pragma auto-inline
+	integer G = 0;
+	integer bump() { G++; return G; }
+	integer twice(integer x) {
+	    return x + x;
+	}
+	default {
+	    state_entry() {
+	        integer y = twice(bump());
+	        llOwnerSay((string)y);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	2
+	1
+
