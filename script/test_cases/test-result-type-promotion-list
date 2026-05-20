@@ -116,3 +116,26 @@ OUTPUT:
 RESULT:
 	-5.000000
 
+NAME:	float global constant must keep float type when inlined into a list
+INPUT:
+	float Zero = 0.0;
+	float Three = 3.0;
+	default {
+	    state_entry() {
+	        list A = [Zero];
+	        list B = [Three];
+	        llOwnerSay((string)A);
+	        llOwnerSay((string)B);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((list)0.0));
+	        llOwnerSay((string)((list)3.0));
+	    }
+	}
+RESULT:
+	0.000000
+	3.000000
+

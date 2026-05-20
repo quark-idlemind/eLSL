@@ -290,6 +290,12 @@ func floatTypeObserved(p Node) bool {
 			// Unary +/- preserve type; keep walking.
 		case *CompoundExpression:
 			// Parens preserve type; keep walking.
+		case *VariableDecl:
+			// Initializer of a `float` decl: globals get inlined as the
+			// stored constant value, so converting 0.0 -> 0 here would
+			// substitute integer 0 at every use of the constant, losing
+			// the float-ness at any list/string-cast site that reads it.
+			return n.Type == FLOAT
 		default:
 			return false
 		}
