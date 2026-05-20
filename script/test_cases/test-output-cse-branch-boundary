@@ -1,0 +1,25 @@
+NAME:	cse respects basic block boundaries
+INPUT:
+	default {
+	    touch_start(integer n) {
+	        key a = llGetOwner();
+	        key b = llGetOwner();
+	        if (n > 0) {
+	            key c = llGetOwner();
+	            key d = llGetOwner();
+	            llOwnerSay((string)(a == b) + (string)(c == d));
+	        }
+	    }
+	}
+OUTPUT:
+	default {
+	    touch_start(integer n) {
+	        key a = llGetOwner();
+	        key b = llGetOwner();
+	        if (n > 0) {
+	            key c = llGetOwner();
+	            key d = llGetOwner();
+	            llOwnerSay((string)(a == b) + (string)(c == d));
+	        }
+	    }
+	}
