@@ -1,0 +1,20 @@
+NAME:	cse threshold: 3 calls at break-even, hoist fires
+INPUT:
+	default {
+	    state_entry() {
+	        key a = llGetOwner();
+	        key b = llGetOwner();
+	        key c = llGetOwner();
+	        llOwnerSay((string)(a == b) + (string)(b == c));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        key __v_00001 = llGetOwner();
+	        key a = __v_00001;
+	        key b = __v_00001;
+	        key c = __v_00001;
+	        llOwnerSay((string)(a == b) + (string)(b == c));
+	    }
+	}

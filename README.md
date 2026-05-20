@@ -1218,7 +1218,8 @@ The idempotent whitelist:
 | `llGetKey`     | Prim UUID is stable from rez to delete                     |
 | `llGetCreator` | Never changes                                              |
 
-Break-even: N=4 calls (32*4=128 bytes vs 48+32+8+4*8=120 bytes with CSE).
+Break-even: N=3 calls (32*3=96 bytes vs 48+32+2+3*2=88 bytes with CSE;
+local variable read costs 2 bytes).
 A basic block ends at any branch statement (`if`, `while`, `for`, `do`,
 `switch`, `state`, `jump`, `label`, `return`, `break`, `continue`).
 

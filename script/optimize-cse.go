@@ -42,8 +42,9 @@ func isBranchBoundary(stmt Statement) bool {
 // CSENullaryBuiltins replaces repeated calls to idempotent nullary built-ins
 // within a single basic block with a single cached local variable.
 //
-// Break-even is 4 calls: 32*4=128 bytes vs 48+32+8+4*8=120 bytes.  Groups
-// with fewer than 4 calls are left unchanged.
+// Break-even is 3 calls: 32*3=96 bytes vs 48+32+2+3*2=88 bytes with CSE
+// (local variable read costs 2 bytes, not 8).  Groups with fewer than 3
+// calls are left unchanged.
 func (s *Script) CSENullaryBuiltins() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
@@ -77,7 +78,7 @@ func coalesceCallsInBlock(block *Block) bool {
 
 	flushGroups := func() {
 		for name, calls := range groups {
-			if len(calls) < 4 {
+			if len(calls) < 3 {
 				continue
 			}
 			if hoistCallGroup(block, calls, name) {
