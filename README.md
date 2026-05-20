@@ -1203,6 +1203,28 @@ if (a) if (b) if (c) { body }
 This reduces bytecode because each inner `if` compiles more compactly than
 the combined boolean expression.
 
+### Common Subexpression Elimination for Idempotent Built-ins
+
+When a nullary built-in function whose return value is invariant for the
+script's entire run appears four or more times in a single basic block, it is
+called once and the result is cached in a local variable.  All subsequent uses
+within the block are replaced with reads of the cache.
+
+The idempotent whitelist:
+
+| Function       | Why invariant                                              |
+|----------------|------------------------------------------------------------|
+| `llGetOwner`   | Owner only changes on transfer/deed, both reset the script |
+| `llGetKey`     | Prim UUID is stable from rez to delete                     |
+| `llGetCreator` | Never changes                                              |
+
+Break-even: N=4 calls (32*4=128 bytes vs 48+32+8+4*8=120 bytes with CSE).
+A basic block ends at any branch statement (`if`, `while`, `for`, `do`,
+`switch`, `state`, `jump`, `label`, `return`, `break`, `continue`).
+
+Functions with `NoSideEffect` but state-dependent return values (e.g.
+`llGetScale`, `llGetPos`) are deliberately excluded from the whitelist.
+
 ### Constant Hoisting (opt-in)
 
 With `#pragma hoist`, frequently-repeated float constants are promoted to
