@@ -124,6 +124,7 @@ func (s *Script) Optimize() {
 		s.Rewrite()
 		s.CheckUndefined()
 		s.CheckSideEfects()
+		s.CSENullaryBuiltins()
 		s.ExpandPureAndIf()
 		s.FoldStructInit()
 		s.FoldWriteChains()
