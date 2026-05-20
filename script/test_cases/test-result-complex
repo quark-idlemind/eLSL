@@ -554,7 +554,7 @@ OUTPUT:
 	        integer w = _new_integer(640);
 	        integer h = _new_integer(480);
 	        integer area = w * h;
-	        integer half = area >> 1;
+	        integer half = area / 2;
 	        string label = (string)w + "x" + (string)h;
 	        llOwnerSay(label);
 	        llOwnerSay((string)area);

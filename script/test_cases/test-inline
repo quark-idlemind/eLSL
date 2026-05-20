@@ -113,7 +113,7 @@ OUTPUT:
 	integer x;
 	
 	bob(string s) {
-	    llGetSubString("a" + s, x + (x >> 1), x + (x >> 1));
+	    llGetSubString("a" + s, x + x / 2, x + x / 2);
 	    llOwnerSay("a" + s);
 	    llGetSubString("a" + s, x + x / 3, x + x / 3);
 	    llOwnerSay("a" + s);

@@ -197,7 +197,7 @@ OUTPUT:
 	foo(integer n) {
 	    pairs += n;
 	    pairs += n;
-	    llOwnerSay((string)((pairs != []) >> 1));
+	    llOwnerSay((string)((pairs != []) / 2));
 	}
 
 	default {
@@ -232,7 +232,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        foo(5);
-	        llOwnerSay((string)((pairs != []) >> 1));
+	        llOwnerSay((string)((pairs != []) / 2));
 	    }
 	}
 
@@ -522,7 +522,7 @@ OUTPUT:
 
 	showFirst(list pts) {
 	    llOwnerSay((string)llList2Integer(pts, 0));
-	    llOwnerSay((string)((pts != []) >> 1));
+	    llOwnerSay((string)((pts != []) / 2));
 	}
 
 	foo(integer n) {

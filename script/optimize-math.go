@@ -1,6 +1,5 @@
 package script
 
-import "math/bits"
 
 // OptimizeMath performs arithmetic and comparison expression reductions in a
 // single depth-first pass.  This consolidates all numeric-strength-reduction
@@ -60,7 +59,6 @@ import "math/bits"
 //	x / c      ->  x * (1/c)      (float/vector, constant divisor)
 //	x / 1      ->  x              (integer)
 //	x / -1     ->  -x             (integer)
-//	x / 2^n    ->  x >> n         (integer, exact power of two)
 //	0 / x      ->  0              (no side effects on x)
 //	llGetListLength(l)       ->  (l != [])
 //	llStringLength(s) == 0  ->  s == ""
@@ -637,22 +635,14 @@ func mathBinop(t *Binop) bool {
 					Replace(t, &Prefix{yy: t.yy, Op: '-', Right: t.Left})
 					return true
 				}
-				// x / 2^n  ->  x >> n  (integer, exact power of two)
-				if (i.Val & (i.Val - 1)) != 0 {
-					return false
-				}
-				pi := *i
-				pi.Val = int32(bits.TrailingZeros32(uint32(i.Val)))
-				t.Right = &pi
-				t.Op = SHIFT_RIGHT
-				// Wrap in parens if inside an expression that would mis-parse.
-				if p, ok := t.Parent().(*Binop); ok {
-					switch p.Op {
-					case '+', '-', '*', '/', '%':
-						Replace(t, &CompoundExpression{Expr: t})
-					}
-				}
-				return true
+				// `x / 2^n -> x >> n` is unsafe for signed x: integer
+				// division truncates toward zero, but arithmetic right
+				// shift truncates toward negative infinity.  They differ
+				// when x < 0 and the division has a non-zero remainder
+				// (e.g. -1/2 = 0 but -1>>1 = -1).  Without static sign
+				// information on x, the rewrite would silently corrupt
+				// results, so leave the division alone.
+				return false
 			}
 		} else if left, ok := t.Left.(NumericConstant); ok {
 			// 0 / x  ->  0  (no side effects on denominator)

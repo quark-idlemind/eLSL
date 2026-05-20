@@ -1,0 +1,36 @@
+NAME:	Integer division by 2 of -1 truncates toward zero, must not become >> 1
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(-1);
+	        llOwnerSay((string)(a / 2));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(4294967295);
+	        llOwnerSay((string)(a / 2));
+	    }
+	}
+RESULT:
+	0
+
+NAME:	Integer division by 2 of -3 truncates toward zero, must not become >> 1
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(-3);
+	        llOwnerSay((string)(a / 2));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(4294967293);
+	        llOwnerSay((string)(a / 2));
+	    }
+	}
+RESULT:
+	-1
+
