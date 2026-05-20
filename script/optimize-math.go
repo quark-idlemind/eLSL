@@ -296,8 +296,22 @@ func floatTypeObserved(p Node) bool {
 			// substitute integer 0 at every use of the constant, losing
 			// the float-ness at any list/string-cast site that reads it.
 			return n.Type == FLOAT
-		default:
+		case *Vector, *Quaternion:
+			// Vector/quaternion components are stored as floats at
+			// runtime; integer literals in component positions are
+			// auto-promoted.  Safe to convert.
 			return false
+		case *AStatement, *If, *While, *Do, *For, *Return:
+			// Statement / control-flow / return boundaries.  The value
+			// either gets discarded, is used as a boolean condition, or
+			// flows to a typed consumer (assignment LHS, return type)
+			// that handles integer-to-float promotion.  Safe to convert.
+			return false
+		default:
+			// Fail-safe: any wrapper node type not explicitly enumerated
+			// is treated as type-observing.  Better to miss the
+			// optimization than to silently corrupt a value's runtime type.
+			return true
 		}
 		p = p.Parent()
 	}
