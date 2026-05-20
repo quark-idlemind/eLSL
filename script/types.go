@@ -2207,6 +2207,14 @@ Loop:
 		// Now we are replacing part of a string, so we want:
 		//
 		// s = llInsertString(llDeleteSubString(s, b, e), b, value)
+		//
+		// b is duplicated.  Slice.Expand runs before CheckSideEfects, so
+		// hasSideEffect is unreliable here.  Reject non-trivial Start to
+		// avoid double evaluation; user must hoist the index manually.
+		if structIndexNotTrivial(s.Start) {
+			s.Start.YYp().Errorf("string slice assignment index has potential side effects; hoist it to a temporary variable: %v", s.Start)
+			return nil
+		}
 		return &Binop{
 			yy:   s.yy,
 			Op:   '=',
