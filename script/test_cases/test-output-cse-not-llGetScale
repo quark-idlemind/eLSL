@@ -1,0 +1,21 @@
+NAME:	cse must not coalesce llGetScale (not idempotent)
+INPUT:
+	default {
+	    state_entry() {
+	        vector a = llGetScale();
+	        vector b = llGetScale();
+	        vector c = llGetScale();
+	        vector d = llGetScale();
+	        llOwnerSay((string)(a + b + c + d));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector a = llGetScale();
+	        vector b = llGetScale();
+	        vector c = llGetScale();
+	        vector d = llGetScale();
+	        llOwnerSay((string)(a + b + c + d));
+	    }
+	}
