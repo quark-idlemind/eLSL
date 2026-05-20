@@ -460,6 +460,16 @@ func (s *Script) scaleStructArraySlices() {
 		origStop := sl.Stop
 		isSingle := (origStart == origStop) // pointer equality: grammar sets both to same node
 
+		// Singleton element extraction (arr[i]) duplicates the index expression
+		// across the start and stop slots of the lowered llList2List call.
+		// If the index has side effects, this evaluates them twice.  Reject —
+		// the user can hoist into a local variable.  Same conservative
+		// whitelist as struct array assignment (see structIndexNotTrivial).
+		if isSingle && structIndexNotTrivial(origStart) {
+			sl.yy.Errorf("struct array index with side effects: hoist `%v` into a local variable before the element extraction", origStart)
+			return true
+		}
+
 		// Scale start: origStart * N
 		sl.Start = structIdxScale(origStart, N, sl.yy)
 

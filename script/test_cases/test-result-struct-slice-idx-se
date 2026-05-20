@@ -1,0 +1,23 @@
+NAME:	hoisted struct element extract index preserves side effect exactly once
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	integer G = 0;
+	integer bump() { G++; return 0; }
+	default {
+	    state_entry() {
+	        $struct Point[] arr;
+	        arr[0].X = 10;
+	        arr[0].Y = 20;
+	        integer i = bump();
+	        $struct Point p = arr[i];
+	        llOwnerSay((string)p.X);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	10
+	1
+

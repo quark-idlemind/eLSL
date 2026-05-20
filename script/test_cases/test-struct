@@ -578,3 +578,18 @@ INPUT:
 ERROR:
 	struct array index with side effects: hoist `bump()` into a local variable before the compound assignment
 
+NAME:	err-struct-array-idx-sideeffect-extract
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	integer G = 0;
+	integer bump() { G++; return 0; }
+	default { state_entry() {
+	    $struct Point[] arr;
+	    $struct Point p = arr[bump()];
+	} }
+ERROR:
+	struct array index with side effects: hoist `bump()` into a local variable before the element extraction
+
