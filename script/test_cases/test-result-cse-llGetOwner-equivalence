@@ -1,0 +1,16 @@
+NAME:	cse llGetOwner behaviour matches no-optimize
+INPUT:
+	default {
+	    state_entry() {
+	        key a = llGetOwner();
+	        key b = llGetOwner();
+	        key c = llGetOwner();
+	        key d = llGetOwner();
+	        integer ab = (a == b);
+	        integer cd = (c == d);
+	        integer ac = (a == c);
+	        llOwnerSay((string)(ab + cd + ac));
+	    }
+	}
+RESULT:
+	3
