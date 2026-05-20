@@ -1,0 +1,15 @@
+NAME:	$len of list literal with side-effect elements must evaluate them
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 0; }
+	default {
+	    state_entry() {
+	        integer n = $len([bump(), bump(), bump()]);
+	        llOwnerSay((string)n);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	3
+	3
+

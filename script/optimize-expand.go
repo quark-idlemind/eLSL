@@ -154,6 +154,22 @@ func (s *Script) ExpandLen() {
 			case LIST:
 				switch c := p.(type) {
 				case *List:
+					// $len([...]) folds to the literal count, but only
+					// if every element is trivial.  ExpandLen runs before
+					// CheckSideEfects so hasSideEffect is unreliable; use
+					// the conservative whitelist (constants and LValues
+					// only) used by struct array indexing.
+					anySE := false
+					for _, e := range c.Exprs {
+						if structIndexNotTrivial(e) {
+							anySE = true
+							break
+						}
+					}
+					if anySE {
+						t.Name = "llGetListLength"
+						return true
+					}
 					s.changed = true
 					Replace(t, &IntConstant{
 						parent: c.parent,
