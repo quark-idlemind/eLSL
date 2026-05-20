@@ -567,6 +567,12 @@ type.
 `"abcd"` yields `"bc"`, whereas Go's `s[1:2]` yields `"b"`.  Negative indices
 count from the end: `str[-1:]` is the last character.
 
+**Side-effect indices:** the string replace form `str[i:j] = s` expands to
+`str = llInsertString(llDeleteSubString(str,i,j), i, s)` which references
+`i` twice.  If `i` has potential side effects (a function call or any
+expression that is not a constant or simple variable read), the compiler
+rejects the slice and asks you to hoist the index into a local first.
+
 ## Structures
 
 The `$struct` keyword declares a compile-time record type.  Each struct is a
@@ -686,7 +692,12 @@ the caller's variable.
 - Variable-index array access (`points[i].X`) emits a multiplication at
   runtime (`2*i + 0`).  For small structs in tight loops this is cheap; wide
   structs with many fields incur proportionally more work.
-- Write slices on struct arrays (`arr[i] = val`) are not supported.
+- Range writes on struct arrays (`arr[i:j] = sub`) are not supported.
+- The index in single-element array access (`arr[i].X`, `arr[i].X = v`,
+  `arr[i].X += v`, and singleton extraction `Point e = arr[i]`) must be a
+  constant or simple variable read.  Indices with potential side effects
+  (e.g. `arr[bump()]`) are rejected because the lowering would evaluate the
+  index twice; the user must hoist the index into a local first.
 
 ## Formatted and Raw Strings
 
@@ -895,7 +906,12 @@ compile time and the untaken branch is removed.
 `state` change is removed.
 
 **Unused variables:** Local and global variables that are never read are
-removed, along with their declarations and any writes.
+removed, along with their declarations and any writes.  The right-hand
+side of any dropped assignment is preserved as a standalone statement when
+it has side effects (a function call, increment, or compound assignment),
+so that observable behaviour is unchanged.  `$reference(name)` pins a
+variable so its writes are preserved even when no in-script reader exists
+(intended for variables observed by external tooling).
 
 **Unused function parameters:** With `#pragma unusedParams`, function
 parameters that are never read inside the function body are removed from both
@@ -907,6 +923,8 @@ discarded are removed.
 
 **Unused assignments:** With `#pragma elide-assignments`, assignments to a
 variable that are overwritten before the variable is ever read are removed.
+Side effects on the right-hand side are preserved the same way as for
+unused-variable elision.
 
 ### Identity Simplifications
 
@@ -928,8 +946,12 @@ integer x = (integer)n;  // output: integer x = n;
 
 ### Float-to-Integer Promotion
 
-Whole-valued float literals outside of list and vector/rotation contexts are
-replaced by their integer equivalents, saving bytes in the bytecode.
+Whole-valued float literals are replaced by their integer equivalents,
+saving bytes in the bytecode, except in contexts where the float-ness is
+observable: list elements, `(string)` casts, `(list)` casts, `_new_float`
+arguments, and `float`-typed global initializers.  Vector and rotation
+components are stored as floats at runtime regardless, so integer literals
+in those positions are auto-promoted and the substitution is safe.
 
 ```
 float x = 2.0;  // 2.0 -> 2 where safe
@@ -1095,7 +1117,6 @@ substituted automatically:
 | `x * 0`          | `0`                | --           | when x has no side effect |
 | `x * 1`          | `x`                | --           |                         |
 | `x / 1`          | `x`                | --           | integer                 |
-| `x / 2^n`        | `x >> n`           | --           | integer exact power-of-two |
 | `x / c`          | `x * (1/c)`        | --           | float/vector, constant divisor |
 | `0 / x`          | `0`                | --           | when x has no side effect |
 | `x << 0`         | `x`                | --           | side-effect-free only   |
