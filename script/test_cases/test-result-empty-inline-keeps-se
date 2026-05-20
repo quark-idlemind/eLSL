@@ -1,0 +1,15 @@
+NAME:	$inline with empty body must still evaluate side-effect args
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 5; }
+	$inline noop(integer x) {
+	}
+	default {
+	    state_entry() {
+	        noop(bump());
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	1
+

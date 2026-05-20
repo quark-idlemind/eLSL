@@ -290,7 +290,12 @@ func (s *Script) Inline() {
 				c.yy.Errorf("using void function %s() as an expression", c.Name)
 				return true
 			}
-			if len(f.Body.Statements) == 0 {
+			// Use block.Statements rather than f.Body.Statements: even when
+			// the original function body is empty, the parameter-temp pass
+			// above may have prepended VariableDecl statements that hold
+			// side-effectful argument expressions.  Dropping the call would
+			// lose those side effects.
+			if len(block.Statements) == 0 {
 				as.Node = nil
 				return true
 			}
