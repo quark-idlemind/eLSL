@@ -65,6 +65,54 @@ INPUT:
 	        llOwnerSay((string)L);
 	    }
 	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float f = _new_float(5.0);
+	        llOwnerSay((string)((list)f));
+	    }
+	}
 RESULT:
 	5.000000
+
+NAME:	L += (x + 0.0) must append float
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        list L = [1, 2];
+	        L += (x + 0.0);
+	        llOwnerSay((string)L);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        list L = (list)1 + 2;
+	        L += (x + 0.0);
+	        llOwnerSay((string)L);
+	    }
+	}
+RESULT:
+	1, 2, 5.000000
+
+NAME:	[-(x + 0.0)] preserves float through Prefix and CompoundExpression
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        list L = [-(x + 0.0)];
+	        llOwnerSay((string)L);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = _new_integer(5);
+	        llOwnerSay((string)((list)(-(x + 0.0))));
+	    }
+	}
+RESULT:
+	-5.000000
 

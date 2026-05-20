@@ -267,10 +267,11 @@ func mathFloat(t *FloatConstant) bool {
 
 // floatTypeObserved reports whether converting a FloatConstant somewhere
 // under `p` to an equivalent IntConstant would change observable runtime
-// behaviour.  Walks up through Binop/Prefix chains because the float
-// type-ness propagates through arithmetic until it hits a type-observing
-// boundary (List, Typecast to STRING or LIST, _new_float argument) or a
-// type-isolating one (any other Typecast, any other Call, assignment).
+// behaviour.  Walks up through Binop/Prefix/CompoundExpression chains
+// because the float type-ness propagates through arithmetic and parens
+// until it hits a type-observing boundary (List, Typecast to STRING or
+// LIST, _new_float argument) or a type-isolating one (any other Typecast,
+// any other Call, assignment).
 func floatTypeObserved(p Node) bool {
 	for p != nil {
 		switch n := p.(type) {
@@ -287,6 +288,8 @@ func floatTypeObserved(p Node) bool {
 			// Arithmetic propagates the float type up; keep walking.
 		case *Prefix:
 			// Unary +/- preserve type; keep walking.
+		case *CompoundExpression:
+			// Parens preserve type; keep walking.
 		default:
 			return false
 		}
