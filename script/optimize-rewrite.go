@@ -693,6 +693,14 @@ func foldConstSlice(call *Call) bool {
 		if !ok {
 			return false
 		}
+		// Only fold when the dropped elements have no side effects; the
+		// optimization replaces the whole call with one element, silently
+		// removing any other elements' side effects (e.g. `bump()` calls).
+		for i, e := range cList.Exprs {
+			if i != index && hasSideEffect(e) {
+				return false
+			}
+		}
 		elem := cList.Exprs[index]
 		// Add a type cast when the element type does not match what the
 		// function is expected to return (e.g. llList2String on an integer).
@@ -876,6 +884,14 @@ func foldChainListOp(call *Call) bool {
 		idx, ok := getIndex(call.Name, call.Parameters[1], len(elems))
 		if !ok {
 			return false
+		}
+		// Only fold when the dropped chain elements have no side effects;
+		// the optimization replaces the whole call with one element,
+		// silently removing any other elements' side effects.
+		for i, e := range elems {
+			if i != idx && hasSideEffect(e) {
+				return false
+			}
 		}
 		elem := elems[idx].Clone().(Expression)
 		// Add a type cast when the element type does not already match what

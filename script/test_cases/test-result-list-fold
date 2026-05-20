@@ -1,0 +1,35 @@
+NAME:	llList2String on float list element folded correctly
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [_new_float(1.5), _new_float(2.5)];
+	        llOwnerSay(llList2String(L, 0));
+	        llOwnerSay(llList2String(L, 1));
+	    }
+	}
+RESULT:
+	1.500000
+	2.500000
+
+NAME:	llList2Float on float list returns float
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [_new_float(3.5)];
+	        llOwnerSay((string)llList2Float(L, 0));
+	    }
+	}
+RESULT:
+	3.500000
+
+NAME:	llList2Integer on float list truncates
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [_new_float(3.7)];
+	        llOwnerSay((string)llList2Integer(L, 0));
+	    }
+	}
+RESULT:
+	3
+

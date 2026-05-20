@@ -1,0 +1,31 @@
+NAME:	llList2Integer must preserve side effects in dropped chain elements
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 42; }
+	default {
+	    state_entry() {
+	        integer x = llList2Integer([bump(), 5], 1);
+	        llOwnerSay((string)x);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	5
+	1
+
+NAME:	llList2Integer on list chain must preserve dropped side effects
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 42; }
+	list make_chain() { return (list)bump() + 5; }
+	default {
+	    state_entry() {
+	        integer x = llList2Integer(make_chain(), 1);
+	        llOwnerSay((string)x);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	5
+	1
+
