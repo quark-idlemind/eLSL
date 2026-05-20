@@ -366,7 +366,10 @@ func (s *Script) CheckVars() {
 			}
 			switch l := t.Left.(type) {
 			case *LValue:
-				if l.Source.Read > 0 {
+				// $reference pins the variable; external code may
+				// observe writes to it, so the assignment must stay
+				// even if no in-script read consumes the value.
+				if l.Source.Read > 0 || l.Source.Referenced {
 					return true
 				}
 				t.Left = nil

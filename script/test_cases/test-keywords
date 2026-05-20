@@ -88,3 +88,23 @@ OUTPUT:
 	foo() {
 		llOwnerSay("Hello");
 	}
+NAME:	reference-preserves-write
+INPUT:
+	integer myvar = 0;
+	$reference(myvar);
+	default {
+	    state_entry() {
+	        myvar = 42;
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	integer myvar = 0;
+	
+	default {
+	    state_entry() {
+	        myvar = 42;
+	        llOwnerSay("done");
+	    }
+	}
+

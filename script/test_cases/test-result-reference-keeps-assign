@@ -1,0 +1,13 @@
+NAME:	$reference must preserve assignments to the variable
+INPUT:
+	integer myvar;
+	$reference(myvar);
+	default {
+	    state_entry() {
+	        myvar = 42;
+	        llOwnerSay((string)myvar);
+	    }
+	}
+RESULT:
+	42
+
