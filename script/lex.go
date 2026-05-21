@@ -60,6 +60,7 @@ var identifiers = map[string]int{
 	"$error":         ERROR,
 	"$event":         EVENT_DECL,
 	"$getPrimNames":  GETPRIMS,
+	"$idempotent":    IDEMPOTENT,
 	"$ifSwitch":      ISWITCH,
 	"$init":          INIT,
 	"$inline":        INLINE,

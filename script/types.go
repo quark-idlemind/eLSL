@@ -870,6 +870,22 @@ func (g *GlobalList) String() string {
 	return b.String()
 }
 
+const (
+	IdempotentNever  = iota // This function is never idempotent
+	IdempotentAlways        // This function is always idempotent
+	IdempotentRezzed        // This function is idempotent while rezzed
+)
+
+type IdempotentDecl struct {
+	parent   Node
+	yy       yySymType
+	FuncName string
+	State    int
+}
+
+func (*IdempotentDecl) amStatement()   {}
+func (*IdempotentDecl) String() string { return "" }
+
 type Init struct {
 	parent Node
 	yy     yySymType

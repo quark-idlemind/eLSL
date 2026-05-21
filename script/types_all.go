@@ -28,6 +28,7 @@ type AllTypes struct {
 	GlobalList         *GlobalList
 	HasSideEffectDecl  *HasSideEffectDecl
 	IReturn            *IReturn
+	IdempotentDecl     *IdempotentDecl
 	If                 *If
 	Init               *Init
 	IntConstant        *IntConstant

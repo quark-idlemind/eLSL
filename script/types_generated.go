@@ -2314,6 +2314,54 @@ func (n *IReturn) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
+func (n *IdempotentDecl) YY() yySymType       { return n.yy }
+func (n *IdempotentDecl) YYp() *yySymType     { return &n.yy }
+func (n *IdempotentDecl) SetYY(yy *yySymType) { n.yy = *yy }
+func (n *IdempotentDecl) Parent() Node        { return n.parent }
+func (n *IdempotentDecl) SetParent(p Node)    { n.parent = p }
+func (n *IdempotentDecl) VariableStatus(uid UniqueID) VStatus {
+	if n == nil {
+		return VIgnored
+	}
+	var node Node
+	node = n
+	if vs, ok := node.(variableStatus); ok {
+		return vs.variableStatus(uid)
+	}
+	return VIgnored
+}
+func (n *IdempotentDecl) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
+func (n *IdempotentDecl) PrintTree(name string, depth int) {
+	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+	depth++
+}
+func (*IdempotentDecl) Replace(old, new Node) bool { return false }
+func (n *IdempotentDecl) Clone() Node {
+	return &IdempotentDecl{
+		yy:       n.yy,
+		FuncName: n.FuncName,
+		State:    n.State,
+	}
+}
+func (n *IdempotentDecl) Compare(o *IdempotentDecl) (diffs []string) {
+	if n.FuncName != o.FuncName {
+		diffs = append(diffs, fmt.Sprintf("FuncName: %v != %v", n.FuncName, o.FuncName))
+	}
+	if n.State != o.State {
+		diffs = append(diffs, fmt.Sprintf("State: %v != %v", n.State, o.State))
+	}
+	if len(diffs) == 0 && n.String() != o.String() {
+		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
+	}
+	return
+}
+func (n *IdempotentDecl) compareNode(o Node) []string {
+	if o2, ok := o.(*IdempotentDecl); ok {
+		return n.Compare(o2)
+	}
+	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
+}
+
 func (n *If) YY() yySymType       { return n.yy }
 func (n *If) YYp() *yySymType     { return &n.yy }
 func (n *If) SetYY(yy *yySymType) { n.yy = *yy }
@@ -5075,6 +5123,12 @@ func (n *Variable) Compare(o *Variable) (diffs []string) {
 	}
 	if n.Name != o.Name {
 		diffs = append(diffs, fmt.Sprintf("Name: %v != %v", n.Name, o.Name))
+	}
+	if n.StructName != o.StructName {
+		diffs = append(diffs, fmt.Sprintf("StructName: %v != %v", n.StructName, o.StructName))
+	}
+	if n.IsArray != o.IsArray {
+		diffs = append(diffs, fmt.Sprintf("IsArray: %v != %v", n.IsArray, o.IsArray))
 	}
 	if len(diffs) == 0 && n.String() != o.String() {
 		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))

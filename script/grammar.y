@@ -180,8 +180,6 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 %token <sval>		CHAR
 
 %token <ival>		INTEGER_CONSTANT
-%token <ival>		INTEGER_TRUE
-%token <ival>		INTEGER_FALSE
 %token <ival>		LINE
 
 %token <fval>		FP_CONSTANT
@@ -239,6 +237,7 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 %token			REFERENCE
 %token			RANGE
 %token			REVRANGE
+%token			IDEMPOTENT
 
 %token			PERIOD
 
@@ -490,6 +489,22 @@ global
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &ReferenceDecl{yy: yyDollar[1], FuncName: $3}
+	}
+	| IDEMPOTENT '(' identifier ','  identifier ')' ';'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		id := &IdempotentDecl{yy: yyDollar[1], FuncName: $3}
+		$$ = id
+		switch ($5) {
+		case "never":
+			id.State = IdempotentNever
+		case "always":
+			id.State = IdempotentAlways
+		case "rezzed":
+			id.State = IdempotentRezzed
+		default:
+			yyDollar[1].Errorf("invalid idempotent type: %q", $5)
+		}
 	}
 	| MAGIC
 	{
