@@ -653,11 +653,6 @@ fp_constant
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &FloatConstant{yy: yyDollar[1], Val: $1}
 	}
-	| '-' FP_CONSTANT
-	{
-		setScope(&yyVAL, yylex, yyDollar)
-		$$ = &FloatConstant{yy: yyDollar[1], Val: -$2}
-	}
 	;
 
 integer_constant
@@ -665,11 +660,6 @@ integer_constant
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &IntConstant{yy: yyDollar[1], Val: $1}
-	}
-	| '-' INTEGER_CONSTANT
-	{
-		setScope(&yyVAL, yylex, yyDollar)
-		$$ = &IntConstant{yy: yyDollar[1], Val: -$2}
 	}
 	| LINE
 	{
@@ -1646,15 +1636,17 @@ struct_var_decl
 		yyDollar[1].addIdentifier(LIST, $5, v)
 		$$ = []*VariableDecl{v}
 	}
-	| STRUCT identifier identifier '=' struct_literal ';'
+	| STRUCT identifier identifier '=' '{' field_inits '}' ';'
 	{
-		// struct NAME var = $struct NAME{...};
+		// struct NAME var = {field:val, ...};
+		// Short form only: named-form `= $struct NAME{...}` is handled by the
+		// `= expression ;` rule below (expression includes struct_named_literal).
 		setScope(&yyVAL, yylex, yyDollar)
 		v := &VariableDecl{
 			yy:         yyDollar[1],
 			Type:       LIST,
 			Name:       $3,
-			Value:      $5,
+			Value:      $6,
 			StructName: $2,
 			IsArray:    false,
 		}
@@ -2421,7 +2413,7 @@ unaryexpression
 	;
 
 typecast
-	: '(' typename ')' lvalue
+	: '(' typename ')' unarypostfixexpression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &Typecast{
@@ -2430,22 +2422,22 @@ typecast
 			Value: $4,
 		}
 	}
-	| '(' typename ')' constant
+	| '(' typename ')' '-' FP_CONSTANT
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &Typecast{
 			yy:    yyDollar[1],
 			Type:  $2,
-			Value: $4,
+			Value: &FloatConstant{yy: yyDollar[4], Val: -$5},
 		}
 	}
-	| '(' typename ')' unarypostfixexpression
+	| '(' typename ')' '-' INTEGER_CONSTANT
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &Typecast{
 			yy:    yyDollar[1],
 			Type:  $2,
-			Value: $4,
+			Value: &IntConstant{yy: yyDollar[4], Val: -$5},
 		}
 	}
 	| '(' typename ')' '(' expression ')'
