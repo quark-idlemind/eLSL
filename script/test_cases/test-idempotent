@@ -1,0 +1,20 @@
+NAME: never
+INPUT:
+	$idempotent(a, never);
+OUTPUT:
+
+NAME: always
+INPUT:
+	$idempotent(a, always);
+OUTPUT:
+
+NAME: rezzed
+INPUT:
+	$idempotent(a, rezzed);
+OUTPUT:
+
+NAME: bad
+INPUT:
+	$idempotent(a, bad);
+ERROR:
+	invalid idempotent type: "bad"
