@@ -1,20 +1,33 @@
 NAME: never
 INPUT:
-	$idempotent(a, never);
+	foo() { }
+	$idempotent(foo, never);
 OUTPUT:
+	foo() { }
 
 NAME: always
 INPUT:
-	$idempotent(a, always);
+	foo() { }
+	$idempotent(foo, always);
 OUTPUT:
+	foo() { }
 
 NAME: rezzed
 INPUT:
-	$idempotent(a, rezzed);
+	foo() { }
+	$idempotent(foo, rezzed);
 OUTPUT:
+	foo() { }
 
-NAME: bad
+NAME: bad state
 INPUT:
-	$idempotent(a, bad);
+	foo() { }
+	$idempotent(foo, bad);
 ERROR:
 	invalid idempotent type: "bad"
+
+NAME: unknown function
+INPUT:
+	$idempotent(foo, never);
+ERROR:
+	unknown identifier foo

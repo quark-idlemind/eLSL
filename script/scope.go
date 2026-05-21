@@ -27,6 +27,7 @@ type Source struct {
 	Refs        []Ref
 	SideEffect  SideEffect // $noSideEffect / $hasSideEffect pragma
 	Referenced  bool       // $reference: keep this function even if unreached
+	Idempotent  int        // $idempotent state
 }
 
 type Ref struct {

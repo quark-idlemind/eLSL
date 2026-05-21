@@ -69,6 +69,13 @@ func (s *Script) ExpandPragmas() {
 				t.yy.Errorf("$reference: unknown identifier %s", t.FuncName)
 			}
 			Replace(t, &EmptyStatement{yy: t.yy})
+		case *IdempotentDecl:
+			if src := t.yy.Lookup(t.FuncName); src != nil {
+				src.Idempotent = t.State
+			} else {
+				t.yy.Errorf("$idempotent: unknown identifier %s", t.FuncName)
+			}
+			Replace(t, &EmptyStatement{yy: t.yy})
 		}
 		return true
 	})
