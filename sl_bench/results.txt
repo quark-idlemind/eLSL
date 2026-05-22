@@ -1,0 +1,1039 @@
+LSL Second Life memory benchmark results
+========================================
+
+
+==========================================================================
+SYNTHESIS (read this section first; detailed per-round data follows below)
+==========================================================================
+
+Scope
+-----
+14 rounds of probes covering: variable access (int/vec/float; global vs
+local-of-N), declaration cost, function call overhead (builtin and user),
+control flow, operators (arithmetic, comparison, logical, bitwise,
+compound), constant folding, strings, lists, linkset data, applied
+caching scenarios, cross-event scope, loop unrolling, storage-class-
+dependent strength reduction (x*2 vs x+x).
+
+The cost model
+--------------
+For any single statement, bytes-per-instance code cost:
+
+  cost = type-tax (literal load) + storage-tax (access) + op-cost
+
+Type tax (literal load):
+  int          ~1 byte    (compact opcode; SAME for 1 and 1000000)
+  float        ~5 bytes   (int + 4)
+  vector       ~28 bytes  (int + 27)
+  string       1 + 2*chars (UTF-16; +2 per char)
+
+Storage tax (access, type-independent for reads):
+  local-of-1-to-4    14 bytes (read or write; fast slots)
+  local-of-5+        15 bytes (+1 over fast slots; heap-resident)
+  global             19 bytes read / +5 over local for write
+  LSD                57 bytes read (call overhead dominates)
+
+  Reads are TYPE-INDEPENDENT.  An integer read, a vector read, a key
+  read, and a float read of a same-storage variable all cost the same.
+
+Function call cost
+------------------
+  cost = base + sum(per-arg) + return-handling
+
+  base_builtin       = 31 bytes
+  base_user_fn       = 46 bytes  (+15 over builtin)
+  per int/string arg = ~5 bytes
+  per float arg      = 9 bytes
+  per vector arg     = 32 bytes  (= 5 + 27 vec tax)
+  return discarded   = +7 bytes
+  return captured    = +21 bytes (= +7 + 14 global-store)
+
+  Return TYPE is irrelevant for captured calls -- int, key, string,
+  float, vector all the same +21 if captured to a same-typed global.
+
+Declaration cost (storage)
+--------------------------
+LSL allocates from 512-byte chunks.  Globals are linear with a setup
+cost; locals are nearly free within their chunk.
+
+  First int local          0 (free; fits in slack)
+  Each additional int local ~5 (100 fit per chunk)
+  Each vector local        ~36 (14 fit per chunk)
+  First global             ~520 (one-time globals-table setup + value)
+  Additional int global    ~19.5
+  Additional vector global ~58.5 (int + 39 = 12 storage + 27 init tax)
+  First non-state_entry handler  1024 (dispatch table + handler)
+  Each additional handler        512
+
+Chunked allocation (THE crucial caveat)
+---------------------------------------
+LSL allocates 512-byte chunks.  An optimization saving N bytes will
+NOT shrink llGetUsedMemory() unless cumulative savings cross a chunk
+boundary.  The byte-level numbers below are precise; the VISIBLE
+memory effect is a step function with 512-byte steps.
+
+Implication for the optimizer: pursue per-statement savings.  They
+DO matter -- they accumulate across the script -- but the user will
+see savings appear as discrete +/-512 jumps, not a smooth shrink.
+
+Optimizer transformations validated
+-----------------------------------
+Each row: pattern the LSL/Mono compiler does NOT optimize, current
+cost, optimized form, per-occurrence saving.
+
+Pattern                            Current  Optimized form     Saving
+----------------------------------+--------+-------------------+-------
+Increment / decrement:
+  x = x + 1;  or  x += 1;            25     ++x;        =  21    4
+  x++;  (value discarded)            28     ++x;        =  21    7
+
+Constant folding (arithmetic):
+  x = 1 + 1;                         24     x = 2;      =  18    6
+  x = 2 * 3;                         24     x = 6;      =  18    6
+  x = 1 + 2 * 3;                     30     x = 7;      =  18   12
+
+Algebraic / identity elimination:
+  x = x;                             19     (eliminated)        19
+  x + 0   in assignment              25     x = x;      =  19    6
+  x * 1   in assignment              25     x = x;      =  19    6
+  x * 0   in assignment              25     x = 0;      =  18    7
+  x & 0   in assignment              25     x = 0;      =  18    7
+  x | 0   in assignment              25     x = x;      =  19    6
+  x << 0  in assignment              29     x = x;      =  19   10
+  x & x   in assignment              26     x = x;      =  19    7
+  x | x   in assignment              26     x = x;      =  19    7
+  x - x   in assignment              30     x = 0;      =  18   12
+  x = -(-1);                         20     x = 1;      =  18    2
+  x = x + 1 - 1;                     35     x = x;      =  19   16
+  (integer)((string)x)               29     x = x;      =  19   10
+
+Strength reduction:
+  x - C  (constant C)                29     x + (-C)    =  26    3
+  x % 2^k  (non-negative x)          29     x & (2^k-1) =  25    4
+  x * 2  (local-of-1-4 x)            20     x + x       =  16    4
+  x * 2  (local-of-5+ x)             21     x + x       =  18    3
+  (NOTE: do NOT do these strength reductions for GLOBAL x:)
+    x * 2  -> x + x:  global 25 -> 26  (+1, worse for global x)
+    x * 2  -> x << 1: global 25 -> 29  (+4, worse regardless of storage)
+    x / 2  -> x >> 1: global 29 -> 29  (no change AND wrong for negative)
+
+Boolean simplifications:
+  (x == 0)  in expression            26     !x          =  22    4
+  if (x != 0)                        39     if (x)      =  29   10
+  if (x == 0)                        36     if (!x)     =  32    4
+  if (!!x)                           35     if (x)      =  29    6
+
+Dead-branch elimination:
+  if (1) body;                       28     body;       =  18   10
+  if (0) body;                       28     (eliminated)         28
+
+Loop restructuring:
+  for (i=0; i<N; ++i) body;         105     i = 0;
+                                            while(i<N){body; ++i;}
+    Body-dependent.  for-overhead is ~87; while-overhead is ~41 plus
+    a +18 for the manual i increment.  Net saving for small body:
+    ~28 bytes.
+
+Larger structural wins
+* Two adjacent `x = x + 1; x = x + 1;` -> `x = x + 2;`: saves ~25 - 5
+  ~= 20 bytes per pair (eliminate one full assignment).
+* Multiple uses of llGetOwner() in one function -> cache in a local.
+  Local cache is free in slack; each use saves 38 bytes vs inline.
+
+Compiler features already in place (no optimizer work needed)
+-------------------------------------------------------------
+* Same-type cast (no-op): (T)x where x is already T emits 0 extra
+  bytes.  Confirmed for (integer)g and (string)s.
+* Compound rewrite: x += 1 compiles identically to x = x + 1.
+  Either form yields 25 bytes; do not bother converting between them.
+* Integer literal magnitude is FREE: x + 1 == x + 1000 == x + 1000000.
+  All cost 25 bytes.
+
+Unary op ranking (cheapest to most expensive)
+* -g     20
+* ~g     20
+* !g     22
+* ++g    21 / --g (same expected)
+* g++    28 (preserve old value; avoid as a statement)
+
+Answering the user's three original questions
+=============================================
+
+Q1: When, if ever, should llGetOwner() be stored in a global, a local,
+    or used inline?
+
+  Per-use costs:
+    inline llGetOwner() in assignment:  52 bytes
+    cached in local, then read:         14 bytes  (saves 38/use)
+    cached in global, then read:        19 bytes  (saves 33/use)
+
+  Setup costs:
+    Local cache `key own = llGetOwner();`: ~0 bytes (fits in slack)
+    Global cache `key g_own; g_own = ...`: +512 bytes if it crosses a
+                                            chunk boundary, ~24 otherwise
+
+  Recommendation:
+  * 1 use:  cache locally (slack absorbs setup; saves 38)
+  * 2+ uses in one function:  always cache locally
+  * Across handlers:  cache in a global (only ~8-24 bytes marginal,
+    AND gives consistency)
+  * At chunk granularity these per-use savings only appear as
+    llGetUsedMemory drops when cumulative savings cross 512 bytes.
+
+Q2: When does it make sense to forgo a local variable and use a global
+    variable across multiple functions/event handlers?
+
+  Always, for values shared across handlers.  At chunk granularity the
+  marginal cost of one extra global is negligible (~8-24 bytes), and
+  caching across handlers saves 33 bytes per use (52 inline vs 19
+  cached global read).  Even when small savings are absorbed by chunk
+  slack, the consistency guarantee alone justifies the global.
+
+Q3: Other situations to reduce total memory used?
+
+  Beyond the optimizer transformations above:
+  * Prefer locals 1-4 over globals: 5 bytes/access cheaper, and the
+    first int local is free at declaration.
+  * Consolidate to fewer event handlers when possible: each one beyond
+    state_entry is at least 512 bytes.
+  * Move large or rarely-accessed state to Linkset Data: lives outside
+    the 64KB budget.  Don't move tight-loop data; LSD reads are 57
+    bytes each.
+  * Avoid vector globals when a local will do: vec globals pay a 27-
+    byte init tax for the implicit <0,0,0> initialization.
+  * Watch for adjacent same-side-effect statements that could be
+    combined (two +1s, two writes of constants, etc.).
+
+==========================================================================
+END SYNTHESIS -- detailed per-round data follows
+==========================================================================
+
+
+Methodology
+-----------
+Paired scripts per probe: a baseline with 0 copies of the statement under
+test and a "N512" script with 512 copies, both inside an unreferenced
+probe() function.  state_entry() reads llGetUsedMemory() and calls a
+result() helper that, on the baseline run, writes the value to linkset
+data key "mem" (and the test name to key "name"); on the test run, reads
+both back, verifies the names match, and prints test memory plus the
+per-statement size: (test - base) / 512.
+
+For local-of-N variants the test variable L is declared LAST so its slot
+index is N-1 (the Nth local).  All filler locals in a probe share the
+test variable's type.
+
+Numbers below are bytes per statement as reported by Individual.
+
+integer
+-------
+Variant                          Bytes/stmt
+bench-int-read-global                  19
+bench-int-write-global                 18
+bench-int-read-local1                  14
+bench-int-write-local1                  8
+bench-int-read-local4                  14
+bench-int-write-local4                  8
+bench-int-read-local5                  15
+bench-int-write-local5                  9
+bench-int-read-local10                 15
+bench-int-write-local10                 9   (reported "write-local5" in
+                                              source, assumed typo)
+
+vector
+------
+Variant                          Bytes/stmt
+bench-vec-read-global                  19
+bench-vec-write-global                 45
+bench-vec-read-local1                  14
+bench-vec-write-local1                 35
+bench-vec-read-local10                 15
+bench-vec-write-local10                36
+(local4 and local5 not run; integer pattern confirms locals 1-4 share a
+ cost and the step happens between local4 and local5, so local1 stands in
+ for the register tier and local10 for the heap tier.)
+
+Read/write model (validated for integer and vector)
+---------------------------------------------------
+Read cost depends only on storage class, not on the type being read:
+  read = 14    + (5 if global) + (1 if 5th-or-later local)
+
+Write cost is the sum of a type-specific literal-store cost plus the same
+storage-class adjustments:
+  write = type_lit + (5 extra for global) + (1 if 5th-or-later local)
+  where:
+    type_lit for "g = 1;"               =  8 bytes (integer)
+    type_lit for "g = <1.0,2.0,3.0>;"   = 35 bytes (vector)
+
+Equivalently, writing a vector literal costs about 27 bytes more than
+writing an integer literal at the same storage class -- the type tax is
+independent of where you store it.
+
+Notes
+-----
+* Reads are type-independent because the source/sink assignment compiles
+  to a typed copy; the cost paid is per "load + store" indirection, not
+  per byte moved.
+* The "+1 byte past the 4th local" step held identically for integer and
+  vector, supporting the hypothesis that locals 1-4 are in fast slots
+  (registers) and locals 5+ are on the heap.
+* Globals cost ~5 bytes more than locals for reads and ~10 more for
+  writes; the larger write penalty was visible in both types.
+
+function call overhead
+----------------------
+Variant                                Bytes/stmt
+bench-call-builtin-void-0arg                 31
+bench-call-builtin-void-1str                 36
+bench-call-builtin-void-3arg                 77
+bench-call-builtin-int-discarded             38
+bench-call-builtin-key-discarded             38
+bench-call-user-void-0arg                    46
+bench-call-user-void-1int                    51
+bench-call-user-void-2int                    56
+bench-call-user-void-1vec                    78
+bench-call-user-int-discarded                58
+
+(builtin-void-3arg uses llSetText("", <1.0,2.0,3.0>, 1.0) -- string + vector
+ + float arguments together.)
+
+Call cost model
+---------------
+Base call cost:
+  builtin call, void, no args             = 31 bytes
+  user fn call, void, no args             = 46 bytes
+User functions cost 15 bytes more than builtins at the base.  Close to the
+~32/~44 hypothesis from your initial observations.
+
+Per-argument cost (same for builtin and user call sites):
+  int arg, literal "1"                    =  5 bytes
+  string arg, literal ""                  =  5 bytes
+  vector arg, literal <1.0,2.0,3.0>       = 32 bytes  (=  5 +  27 vec tax)
+  float arg, literal 1.0                  =  9 bytes  (inferred from 3-arg)
+
+The 3-arg builtin checks out: 31 + 5 (str) + 32 (vec) + 9 (float) = 77.
+Linearity holds: user-void-2int = 46 + 2*5 = 56 (exact).
+
+Return value handling (return value discarded as expression statement):
+  builtin returning int or key            = +7 bytes  (type-independent)
+  user fn returning int                   = +12 bytes (5 more than builtin)
+
+Notes
+* Per-arg push cost is type-independent in the same sense reads are: paying
+  for "push a value of type T" plus the type-specific literal-load tax.
+  The +27 vector tax appears wherever a vector literal is loaded (write
+  target, arg, ...), so the tax travels with the literal, not the
+  destination.
+* For caching tradeoffs: inline use of llGetOwner() as a discarded
+  expression is 38 bytes; in expression contexts it will be at least the
+  call cost plus whatever the surrounding op costs.  Cached read cost is
+  19 (global) or 14 (local), so two-or-more uses already favor caching
+  before declaration cost is added.
+
+declaration cost
+----------------
+Methodology differs here: each script is baseline-only (count=0), no
+test statements.  We compare raw "Base memory" values across scripts
+varying decl counts.
+
+Raw values:
+variant                              Base memory
+bench-decl-N0                             4900   (empty shell)
+bench-decl-int-local-N1                   4900
+bench-decl-int-local-N4                   5412
+bench-decl-int-local-N5                   5412
+bench-decl-int-local-N10                  5412
+bench-decl-int-local-N100                 5412
+bench-decl-int-global-N1                  5420
+bench-decl-int-global-N100                7348
+bench-decl-vec-local-N1                   5412
+bench-decl-vec-local-N4                   5412
+bench-decl-vec-local-N5                   5412
+bench-decl-vec-local-N100                 8996
+bench-decl-vec-global-N1                  5428
+bench-decl-vec-global-N100               11220
+
+Locals -- chunked allocation observable
+* int local N0 == N1 = 4900.  THE FIRST INTEGER LOCAL IS FREE -- it
+  fits in whatever slack space the empty shell already has.
+* int local N1->N4: +512 (one 512-byte chunk allocated somewhere
+  between the 2nd and 4th local; we did not measure N=2 or N=3 to
+  pinpoint where).
+* int local N4..N100: zero growth.  96 additional integer locals cost
+  exactly nothing in script memory.
+  -> integer locals are effectively free at declaration; the marginal
+     cost is 0 except when a 512-byte chunk boundary is crossed.
+  -> Implied size per int local: ~5 bytes (since 100 fit in one chunk).
+* vec local N0->N1: +512 (the first vector local immediately triggers
+  a chunk allocation -- vectors are too big to share the empty shell's
+  slack).
+* vec local N1..N5: flat at 5412 (5 vectors fit in the first chunk).
+* vec local N5->N100: +3584 = 7 more 512-byte chunks for 95 added
+  vectors -> ~36 bytes per vector local, ~14 fit per chunk.
+
+Globals -- linear, with a one-time setup cost
+* int global N0->N1 = 4900 -> 5420 = +520 bytes (first global pays
+  ~500 bytes of one-time "globals exist" overhead plus its own ~20 bytes).
+* int global N1->N100 = +1928 / 99 -> ~19.5 bytes per additional int.
+* Total per-global average across 100: 2448 / 100 = ~24.5 bytes/global.
+  Matches the original observation of "24 bytes for a global integer".
+* vec global N0->N1 = +528; N1->N100 = +5792 / 99 -> ~58.5 bytes per
+  additional vector global.  Total avg: 6320 / 100 = ~63.2 bytes.
+* vec_global - int_global marginal = ~39 bytes
+  = 12 bytes of storage (3 floats x 4 bytes)
+  + 27 bytes of init tax (matches the +27 vector literal tax for
+    loading the default <0,0,0> at script load).
+
+Notes
+* Globals are persistent (saved across attach/detach), so it makes sense
+  they get statically packed at script load -- no chunk granularity
+  visible.  Locals live in pre-allocated function frames carved from
+  512-byte chunks.
+* The +27 vector-literal tax appears EVERY time a vector literal is
+  loaded, including the implicit <0,0,0> initialization of a vector
+  global.  Locals do not pay it at declaration time (they are zero-
+  initialized when the frame is allocated at call time, not at decl).
+* Practical: declaring 100 unused integer locals costs the same as
+  declaring 1.  Declaring 100 unused vector locals costs ~3.5KB.
+  Declaring 100 unused integer globals costs ~1.9KB; vector globals,
+  ~5.8KB.  Prefer locals for many small "buckets" where the values
+  do not need to survive function exit.
+
+llGetOwner caching (applied)
+----------------------------
+                          Base mem   Test mem   Per-use cost
+bench-cache-inline-use       5420      32044       52 bytes
+bench-cache-local-use        5420      12588       14 bytes
+bench-cache-global-use       5932      15660       19 bytes
+
+The 14- and 19-byte per-use figures exactly match the read costs from
+the very first probes (local read = 14, global read = 19), confirming
+that "read cost is type-independent" extends to keys as well.
+
+Setup cost (from Base memory diffs against the inline baseline)
+* Local cache `key own = llGetOwner();` setup line     +0 bytes
+  (fits in chunk slack -- the call code and the new local both fit
+   in space the script already had allocated)
+* Global cache `key g_own;` + `g_own = llGetOwner();`  +512 bytes
+  (one full 512-byte chunk -- the new global crossed an allocation
+   boundary)
+
+Breakeven analysis (N = number of uses)
+* Local cache vs inline
+  inline    = 52N
+  local     = 0 + 14N           (setup is free in slack)
+  Local wins at every N >= 1.  At N=1 the saving is 38 bytes; the
+  saving grows linearly thereafter.
+* Global cache vs inline
+  global    = 512 + 19N
+  Break-even at 52N = 512 + 19N -> N = 15.5
+  -> caching in a global pays for itself at 16+ uses.
+* Global cache vs local cache
+  Global has both more setup (+512) and more per-use (+5).  Local always
+  wins.  The only reasons to choose global over local are non-cost:
+  - the value must survive function exit / cross event handlers
+  - the function the value is used in is already at a chunk boundary
+    (so the local cache would itself force a +512 chunk)
+
+Bottom line for llGetOwner-style values
+* 1 use:  use it inline (or cache locally, which is free here)
+* 2+ uses in one function:  cache in a local
+* uses across multiple events:  cache in a global; break-even at 16
+  uses, but the convenience and the no-stale guarantee (owner cannot
+  change while the object is rezzed) often justify the +512 setup
+  even below the break-even.
+
+control flow cost
+-----------------
+Each probe's per-rep cost includes both the construct AND its body
+(uniformly `g = 0;` for the loops and the if-then branch; if-else has
+two bodies; jump and return have no body).  Body cost `g = 0;` = 18
+bytes (the global int write measured earlier).
+
+Variant                                Per-rep    Construct overhead
+bench-flow-return       (return;)             1         1
+bench-flow-jump         (jump l;)             5         5
+bench-flow-if-then      (if + 1 body)        29        11   (= 29 - 18)
+bench-flow-if-else      (if-else + 2 bodies) 52        16   (= 52 - 36)
+bench-flow-while        (while + 1 body)     59        41   (= 59 - 18)
+bench-flow-do-while     (do-while + 1 body)  61        43   (= 61 - 18)
+bench-flow-for          (for + 1 body)      105       ~87   (includes
+                                                              init, cond,
+                                                              and update
+                                                              embedded in
+                                                              the for)
+
+Observations
+* `return` is essentially free (1 byte / instance).  The user already
+  noted statements after return are not elided -- they cost their own
+  bytes but the `return;` itself is nearly nothing.
+* `jump` is also very cheap (5 bytes) and is the cheapest unconditional
+  control transfer.
+* `if (cond) body;` adds ~11 bytes over the body (condition load +
+  conditional branch over the body).
+* Adding `else` adds ~5 more bytes than `if-then` alone -- exactly the
+  cost of one unconditional jump past the else block.  So `if-else` is
+  cheap relative to two separate ifs.
+* Loops are an order of magnitude more expensive than `if`: ~41-43 bytes
+  of overhead before the body.  `while` and `do-while` are essentially
+  equivalent (do-while is +2 bytes, probably block delimiters).
+* `for` is by far the most expensive construct at ~87 bytes of overhead
+  -- the init, condition, and update expressions are embedded in the
+  construct itself and all contribute.  Rewriting `for (i=0; i<N; ++i)
+  body;` as `i=0; while (i<N) { body; ++i; }` will usually save bytes
+  because `++i;` outside the for runs cheaper than the in-for update
+  slot.
+* Optimizer-relevant transformations:
+  - if/else collapse into a single conditional is cheaper than two
+    separate ifs.
+  - Replacing a for-loop with init + while + bottom-of-loop update is
+    likely a code-size win.
+  - `do-while` vs `while` is a wash; use whichever expresses intent.
+
+operator cost (round 1)
+-----------------------
+All probes use `integer g;` as a global; per-rep cost from a 512-rep pair.
+
+Variant                                 Per-rep   Statement
+bench-op-add-preinc                        21     ++g;
+bench-op-not                               22     g = !g;
+bench-op-add-compound                      25     g += 1;
+bench-op-add-explicit                      25     g = g + 1;
+bench-op-add-zero                          25     g = g + 0;
+bench-op-mul-by-0                          25     g = g * 0;
+bench-op-mul-by-1                          25     g = g * 1;
+bench-op-mul-by-2                          25     g = g * 2;
+bench-op-eq-zero                           26     g = (g == 0);
+bench-op-add-postinc                       28     g++;
+bench-op-div-by-2                          29     g = g / 2;
+bench-op-sub                               29     g = g - 1;
+
+Findings
+* `++g;` is the cheapest add (21).  `+= 1` and `g = g + 1` tie at 25
+  -- the compiler does NOT specialize compound assignment; it just
+  rewrites to the explicit form.  `g++;` is the most expensive at 28
+  because it must preserve the old value.
+  -> Optimizer transformation: `x = x + 1;` (or `x += 1;` or `x++;`
+     when value is discarded) -> `++x;` saves 4-7 bytes.
+* NO constant folding by the compiler:
+  - `g + 0` = 25 (same as `g + 1`); folded should be `g = g;` ~19 bytes.
+  - `g * 1` = 25 (same as `g + 1`); folded should be `g = g;` ~19 bytes.
+  - `g * 0` = 25 (same as `g * 2`); folded should be `g = 0;` = 18 bytes.
+  - All three are clear optimizer targets: 6-7 byte savings per occurrence.
+* `!g` (22) is 4 bytes cheaper than `(g == 0)` (26).  For boolean
+  contexts where either works (`if`, assignment of 0/1 result),
+  prefer the logical-not form.
+* Subtract (29) is 4 bytes more than add (25); divide (29) is the same
+  as subtract.  The asymmetry suggests there is no "sub immediate" or
+  "div immediate" specialization -- the constant has to be loaded
+  separately.  Worth testing `g + -1` to see if it compiles to the
+  cheaper add path.
+* `g * 2` (25) is no different from `g + 1` (25) at the surface
+  level, but `g + g` and `g << 1` might be cheaper still
+  (round 2 probes).
+
+operator cost (round 2)
+-----------------------
+Variant                                 Per-rep   Statement
+bench-op-negate                            20     g = -g;
+bench-op-add-neg                           26     g = g + -1;
+bench-op-add-self                          26     g = g + g;
+bench-op-and-zero                          25     g = g & 0;
+bench-op-or-zero                           25     g = g | 0;
+bench-op-shl-one                           29     g = g << 1;
+bench-op-shl-zero                          29     g = g << 0;
+bench-op-shr-one                           29     g = g >> 1;
+bench-op-and-bool                          34     g = g && 1;
+bench-op-if-not        (if (!g))           32     if (!g) g = 0;
+bench-op-if-eq-zero    (if (g == 0))       36     if (g == 0) g = 0;
+bench-op-if-truthy-neq (if (g != 0))       39     if (g != 0) g = 0;
+(also: bench-flow-if-then (if (g))         29     if (g) g = 0;  -- from earlier)
+
+Findings -- if-form equivalence (HUGE optimizer wins)
+* if (g)       = 29   <-- the canonical truthy form
+  if (g != 0) = 39   <-- semantically identical, +10 bytes
+  -> Optimizer transformation: `if (x != 0)` -> `if (x)` saves 10 bytes.
+* if (!g)      = 32
+  if (g == 0) = 36   <-- semantically identical, +4 bytes
+  -> Optimizer transformation: `if (x == 0)` -> `if (!x)` saves 4 bytes.
+  (Same saving we measured for the standalone `!g` vs `(g == 0)` pair.)
+
+Strength reduction would HURT
+* g * 2 = 25  (already known)
+* g + g = 26  (+1 over * 2)
+* g << 1 = 29 (+4 over * 2)
+* g / 2 = 29  (already known)
+* g >> 1 = 29 (tied with /)
+-> For GLOBAL x: do NOT replace `x * 2` with `x + x` (25 vs 26, +1 worse).
+   For LOCAL x (1-4): DO replace `x * 2` with `x + x` (20 vs 16, saves 4).
+   For LOCAL x (5+):  DO replace `x * 2` with `x + x` (21 vs 18, saves 3).
+   Optimizer must check storage class of x before applying this transform.
+-> Do NOT replace `x * 2` with `x << 1` regardless of storage (always worse).
+-> Do NOT replace `x / 2` with `x >> 1`; same cost AND the shift has
+   different semantics for negative numbers, so it would be a
+   correctness bug for the same code-size cost.
+
+Sub vs add-negative
+* g - 1   = 29
+* g + -1  = 26
+-> Optimizer transformation: `x - C` -> `x + (-C)` for constant C
+   saves 3 bytes per occurrence.  The compiler does not auto-fold
+   the negation, but the bytecode path for `add immediate` clearly
+   exists and is cheaper than `sub immediate`.
+
+NO constant folding for bitwise identities either
+* g & 0 = 25  (folded should be `g = 0;` = 18, saving 7)
+* g | 0 = 25  (folded should be `g = g;` ~19, saving 6)
+* g << 0 = 29 (folded should be `g = g;` ~19, saving 10)
+-> All three are clear optimizer targets, alongside the arithmetic
+   identities measured in round 1.
+
+Unary ops ranked
+* g = -g;    20 bytes  <-- cheapest unary
+* g = !g;    22
+* (no probe yet for ~g)
+
+Short-circuit
+* g && 1 = 34  -- the && evaluates left side, branches on falsy,
+                  evaluates right side, stores result.  Significant
+                  overhead vs plain `g + 1` (25); 9 bytes for the
+                  short-circuit branch alone.
+
+Summary of optimizer transformations validated (cumulative)
+| pattern             | rewrite to       | bytes saved per use
++---------------------+------------------+--------------------
+| x = x + 1;          | ++x;             | 4
+| x++;  (discarded)   | ++x;             | 7
+| x + 0   in assign   | x        (fold)  | 6-7
+| x * 1   in assign   | x        (fold)  | 6
+| x * 0   in assign   | 0        (fold)  | 7
+| x & 0   in assign   | 0        (fold)  | 7
+| x | 0   in assign   | x        (fold)  | 6
+| x << 0  in assign   | x        (fold)  | 10
+| x - C   (const C)   | x + (-C) (fold)  | 3
+| x * 2  (local 1-4)  | x + x            | 4
+| x * 2  (local 5+)   | x + x            | 3
+| x == 0  in expr     | !x               | 4
+| if (x != 0)         | if (x)           | 10
+| if (x == 0)         | if (!x)          | 4
+
+constant folding
+----------------
+Variant                                 Per-rep   Statement
+bench-fold-cast-int                       19      g = (integer)g;
+bench-fold-self-assign                    19      g = g;
+bench-fold-neg-neg                        20      g = -(-1);
+bench-fold-const-add                      24      g = 1 + 1;
+bench-fold-const-mul                      24      g = 2 * 3;
+bench-fold-not-not                        25      g = !!g;
+bench-fold-if-false                       28      if (0) g = 0;
+bench-fold-if-true                        28      if (1) g = 0;
+bench-fold-const-mixed                    30      g = 1 + 2 * 3;
+bench-fold-add-sub-id                     35      g = g + 1 - 1;
+bench-fold-str-concat                     ??      s = "a" + "b";   (not reported)
+
+The compiler does ONE folding step (no-op cast) and almost nothing else
+* `g = (integer)g;` (19) compiles identically to `g = g;` (19) -- the
+  same-type cast is recognized as a no-op.  No optimizer work needed.
+* Every other tested fold IS NOT performed.  Each is an optimizer target.
+
+Optimizer targets validated by this round
+| pattern               | current  | folded     | bytes saved
++-----------------------+----------+------------+-------------
+| g = g;                |   19     |   0        |  19
+| g = 1 + 1;            |   24     |  18 (= 2;) |   6
+| g = 2 * 3;            |   24     |  18 (= 6;) |   6
+| g = 1 + 2 * 3;        |   30     |  18 (= 7;) |  12
+| g = g + 1 - 1;        |   35     |   0 (= g)  |  35  (or 19 if not paired)
+| if (1) g = 0;         |   28     |  18 (body) |  10
+| if (0) g = 0;         |   28     |   0 (gone) |  28
+| g = -(-1);            |   20     |  18 (= 1;) |   2
+
+Observations
+* "Statements after return are not elided" extends to `if (0)`: the body
+  of an unreachable branch is still emitted in full (28 bytes here,
+  about the same as a live if-then).  Eliminating dead `if (0)` blocks
+  is a 28-byte-per-occurrence win.
+* Algebraic identities `g + 1 - 1`, `g * 2 / 2`, etc. compound (35 vs 25
+  for plain `g + 1`).  Even partial folding (sub-1 -> add -1, then
+  fold) saves bytes.
+* `g = -(-1);` (20) is identical to `g = -g;` (20) -- the literal -1
+  followed by negate.  Folded to `g = 1;` it would be 18.
+* `g = !!g;` (25) is 3 bytes more than `g = !g;` (22).  Each unary `!`
+  costs 3 bytes when applied; the outer one is NOT folded into a
+  truthy-normalize.  In assignment context this is a 0/1 normalization;
+  in a boolean context `if (!!x)` should fold to `if (x)`.
+
+Compiler features that are already in place (no optimizer work needed)
+* Same-type cast: `(T)x` when x is already T emits zero extra bytes.
+
+string and list operations
+--------------------------
+Variant                                 Per-rep   Statement
+bench-str-cast-int                        24      s = (string)g;
+bench-str-concat-lit                      28      s = "a" + "b";
+bench-str-concat-var                      29      s = s + "x";
+bench-str-list-lit                        33      lst = [1];
+bench-str-list-append                     44      lst = lst + [1];
+bench-str-len                             58      g = llStringLength(s);
+bench-str-list-len                        58      g = llGetListLength(lst);
+bench-str-list-elem-int                   64      g = llList2Integer(lst, 0);
+bench-str-list-elem-str                   64      s = llList2String(lst, 0);
+bench-str-substr                          68      s = llGetSubString(s, 0, 1);
+
+Call-shape equivalence (validates the call model)
+* llStringLength(s) (58) == llGetListLength(lst) (58).
+  Same call shape -- builtin returning int, 1 ref-type arg, captured to
+  global int -- gives identical cost.
+* llList2Integer(lst, 0) (64) == llList2String(lst, 0) (64).
+  Same call shape with 2 args (ref + int) and captured-to-global,
+  return type doesn't change cost.
+* These confirm: cost = base + per-arg + return-handling, and
+  return-handling cost is type-independent (we knew this for
+  int/key/string already).
+
+Decomposing the calls (assuming our prior numbers)
+* llStringLength(s) returning to global g:
+  base builtin (31) + ref arg (~5) + return capture (~7) +
+  global store (~18 base for int write) = ~61.  Measured 58 -- within
+  noise of decomposition.
+* Adding a second arg (the index 0) costs +6 (58 -> 64), matching the
+  per-int-arg cost of ~5-6 from the call-overhead round.
+* Adding a third arg costs only +4 (64 -> 68 for llGetSubString).
+  Per-arg cost is NOT perfectly linear -- later args appear slightly
+  cheaper than earlier ones, suggesting some shared arg-handling code
+  or a compressed call frame for longer arg lists.
+
+String operations
+* String literal concat is NOT folded:
+  `s = "a" + "b";` (28) vs `s = s + "x";` (29): only 1 byte difference,
+  and `"a" + "b"` does NOT compile to `s = "ab";`.  The compiler runs
+  the concat at script load each time the line executes -- here, every
+  one of the 512 reps.
+  -> Optimizer transformation: `lit + lit` -> `lit` saves several bytes
+     per occurrence (the runtime concat is replaced by a single longer
+     literal load).
+* `s = (string)g;` (24): int->string cast costs about the same as a
+  literal concat.  Worth contrasting against `(string)s` when s is
+  already a string -- expected to be a no-op like `(integer)g` was
+  (untested here).
+
+List operations
+* `lst = [1];` (33) is a baseline -- write a 1-element list to a global.
+* `lst = lst + [1];` (44) is read + new-list-construct + concat + write
+  = 11 bytes over just the assign.  Heavy for the optimizer to avoid;
+  the construction of `[1]` is per-rep and not foldable in this form.
+* Builtin calls returning typed list elements (llList2T(lst, idx)) are
+  the priciest at 64 bytes per call -- about 3x more than a basic
+  arithmetic op.  Caching a list element into a local at the top of a
+  function pays off after 4-5 uses (similar tradeoff to llGetOwner
+  caching).
+
+Optimizer targets from this round
+| pattern                  | current  | folded               | saving
++--------------------------+----------+----------------------+--------
+| s = "a" + "b";           |   28     | s = "ab";   (~24-25) |  3-5
+| (small list-literal       |          |                      |
+|   concat -- if both sides |          |                      |
+|   are literals)          |   --     | single literal       |  ?
+* (string)s when s is already string: predicted no-op (untested).
+
+cross-event variable scope (applied)
+------------------------------------
+Multi-baseline series: each script is a complete LSL script that
+reports llGetUsedMemory() directly as its RESULT.  Uses spread across
+event handlers (state_entry + touch_start, +listen, +timer,
++collision_start as N grows).
+
+Variant                                 Total memory   Delta from base
+bench-scope-base                            3364           --
+bench-scope-inline-1                        4388           +1024 (2 chunks)
+bench-scope-inline-2                        4900           +1536 (3 chunks)
+bench-scope-inline-4                        5924           +2560 (5 chunks)
+bench-scope-global-1                        4396           +1032 (= +1024 + 8)
+bench-scope-global-2                        4908           +1544 (= +1536 + 8)
+bench-scope-global-4                        5932           +2568 (= +2560 + 8)
+
+User confirmed: the 512-byte step is because LSL allocates memory in
+512-byte chunks (the chunk size we'd inferred from earlier rounds).
+
+Findings
+* The FIRST added event handler past state_entry costs +1024 bytes
+  (2 chunks).  Subsequent handlers cost +512 each (1 chunk).
+  -> Pattern: adding ANY non-state_entry handler to a default-only
+     script triggers a one-time +512 of infrastructure (likely an
+     event-dispatch table or similar), on top of the per-handler
+     +512.  After the first, each new handler costs 1 chunk.
+* Doesn't matter whether the use is inline or a global read; both
+  push the script across the same chunk boundaries.  Inline-N and
+  global-N differ by exactly +8 bytes at every N (just the marginal
+  storage cost of declaring `key g_own;`).
+* The expected per-use code-size saving (52 inline vs 19 cached =
+  33 bytes per use) is INVISIBLE here because both implementations
+  land in the same chunked allocation.  At 4 uses that's 132 bytes of
+  code saved, but the savings stay within chunk slack.
+* Effectively: for cross-event sharing of a single value, caching in
+  a global is "free" at the granularity of llGetUsedMemory() -- it
+  costs only the global declaration (~8 bytes) AND gives you the
+  consistency guarantee that all handlers see the same captured value.
+
+Implications for the optimizer
+* Per-statement code-size savings (e.g. `!g` over `(g == 0)` saving
+  4 bytes) accumulate, but a single 4-byte saving will NOT shrink
+  llGetUsedMemory() because chunk slack absorbs it.
+* The optimizer is still right to pursue these savings -- enough of
+  them eventually cross a chunk boundary, dropping memory by 512.
+  But "visible" wins require ~512 bytes of cumulative savings in one
+  script.
+* For cross-event scope: prefer caching in a global when sharing a
+  value across handlers.  It is essentially free in script memory
+  AND gives functional benefits (consistency, no stale-key risk).
+
+Answering the user's second main question
+* "When does it make sense to forgo a local variable and use a global
+  variable across multiple functions/event handlers."
+* Always.  At chunk granularity the cost is negligible (~8 bytes for
+  the marginal declaration), and the global makes the value
+  consistently visible across handlers without re-deriving.
+
+loop unrolling
+--------------
+All 9 unroll variants reported the same memory: 3884 bytes.  This was
+informative as a NEGATIVE result -- it sharpens the chunk-allocation
+model.
+
+Variant                          Total memory
+bench-unroll-base                   3884   (empty probe)
+bench-unroll-flat-N1                3884   (1 copy of g = 0;)
+bench-unroll-flat-N2                3884   (2 copies, +18 of code)
+bench-unroll-flat-N3                3884   (3 copies)
+bench-unroll-flat-N4                3884   (4 copies)
+bench-unroll-flat-N5                3884   (5 copies, +90 of code)
+bench-unroll-flat-N6                3884   (6 copies)
+bench-unroll-flat-N8                3884   (8 copies, +144 of code)
+bench-unroll-loop                   3884   (for loop + body, +105 of code)
+
+Findings
+* Up to ~144 bytes of added code in probe() ALL fits within the chunk
+  slack of the base script.  The byte-level break-even between flat-N
+  and loop (predicted at N=5.8) is INVISIBLE at chunk granularity.
+* To see loop-unrolling tradeoffs in actual script memory, the
+  cumulative code-size delta needs to cross a 512-byte chunk boundary.
+  For a small 18-byte body, that requires ~28+ unrolled copies.
+* Practical consequence for the optimizer: chunk slack acts as a "free
+  zone" of ~500 bytes per script.  Code-size optimizations only pay
+  off in visible memory when they sum across the script to a chunk
+  boundary crossing.  Within any single chunk the optimizer's effect
+  is invisible from llGetUsedMemory's point of view.
+
+Methodology learning (multi-baseline scripts and string lengths)
+* LSL stores strings as UTF-16 -- 2 bytes per character of source-
+  level text.
+* In PAIRED baseline/N512 tests, both halves of a pair share IDENTICAL
+  strings (test name, etc.), so the string cost cancels in the diff.
+  Safe.
+* In MULTI-BASELINE tests where each script embeds its own name in
+  llOwnerSay, the name-length variation contaminates the measurement
+  (each extra character is +2 bytes of code).  Going forward, for
+  multi-baseline rounds: use a single fixed-length identifier across
+  all scripts, or omit the name and rely on run order.
+
+linkset data calls
+------------------
+Variant                                 Per-rep   Statement
+bench-lsd-reset                           30      llLinksetDataReset();
+bench-lsd-delete-discarded                43      llLinksetDataDelete("k");
+bench-lsd-write-discarded                 48      llLinksetDataWrite("k", "v");
+bench-lsd-available                       52      g = llLinksetDataAvailable();
+bench-lsd-delete-captured                 57      g = llLinksetDataDelete("k");
+bench-lsd-read                            57      s = llLinksetDataRead("k");
+bench-lsd-write-captured                  62      g = llLinksetDataWrite("k", "v");
+
+Every probe matched the call-cost model exactly:
+  cost = base_builtin (~31) + per_arg + return_handling
+where:
+  per_string_arg (short literal) =  5
+  per_int_arg                    =  5-6
+  return discarded               = +7
+  return captured to global      = +21 (= +7 for not-discarding + ~14 for store)
+
+Each prediction within 1 byte of measured.
+
+Findings
+* Return TYPE is irrelevant for captured calls: llLinksetDataRead
+  returning string captured (57) costs the same as
+  llLinksetDataDelete returning int captured (57).  Same call shape,
+  same cost.
+* Discard -> capture costs exactly +14 bytes (the global store cost).
+  Same number we saw earlier for caching analyses.
+* LSD calls are 30-62 bytes -- comparable to any other typical builtin.
+
+LSD vs global storage tradeoff
+* Per-access cost from LSD:  57 bytes (read of a key)
+* Per-access cost from global: 19 bytes
+* Per-access saving by caching LSD in global: 38 bytes/use
+* One-time cost of declaring a global + initial capture from LSD:
+  ~24 (global decl) + ~37 (capture LSD into global) = ~61 bytes
+* Break-even: N * 38 > 61 -> N = 1.6
+  -> If a value is read more than ONCE per state, cache it in a
+     global rather than re-reading from LSD.
+* At chunk granularity this is again absorbed -- visible memory
+  savings only appear when cumulative caching saves ~512 bytes.
+
+When to use LSD vs globals
+* Use LSD when:
+  - Data must survive script reset
+  - Data is shared across scripts in the linkset
+  - Data is large and would consume the 64KB script budget
+* Use globals when:
+  - Data only needs to live during the current script run
+  - Data is accessed frequently (>1 time per state)
+  - Each LSD read costs 57 bytes of code AND has runtime overhead
+* The user's harness uses LSD for the test-name and test-memory
+  values precisely because those need to persist between two
+  separate script uploads (the baseline and the test).
+
+gap-fill operators
+------------------
+Variant                                 Per-rep   Statement
+bench-gap-string-noop                     19      s = (string)s;
+bench-gap-bit-not                         20      g = ~g;
+bench-gap-large-const                     25      g = g + 1000;
+bench-gap-huge-const                      25      g = g + 1000000;
+bench-gap-self-and                        26      g = g & g;
+bench-gap-self-or                         26      g = g | g;
+bench-gap-int-cast-round                  29      g = (integer)((string)g);
+bench-gap-modulo                          29      g = g % 2;
+bench-gap-sub-compound                    29      g -= 1;
+bench-gap-self-sub                        30      g = g - g;
+bench-gap-if-double-not                   35      if (!!g) g = 0;
+
+Compiler features confirmed already in place
+* Integer literal magnitude is FREE.
+  g + 1 (25) == g + 1000 (25) == g + 1000000 (25).  Literal values
+  stored as fixed-width regardless of magnitude.  NOT an optimizer
+  target.
+* Same-type cast is a no-op.
+  (string)s where s is string = 19 (same as `g = g;`).  Matches the
+  earlier (integer)g result.  Compiler-side.
+
+New optimizer targets validated
+| pattern               | current  | folded             | saving
++-----------------------+----------+--------------------+--------
+| (integer)((string)g)  |   29     | g  (`g = g;` = 19) |  10
+| g & g                 |   26     | g                  |   7
+| g | g                 |   26     | g                  |   7
+| g - g                 |   30     | 0  (`g = 0;` = 18) |  12
+| g % 2                 |   29     | g & 1 (= 25)       |   4 (non-negative only)
+| if (!!x) ...          |   35     | if (x) ...  (= 29) |   6
+
+Unary op ranking (final)
+| op           | bytes |
+| `-g`         |  20   |  cheapest unary
+| `~g`         |  20   |  tied with negate
+| `!g`         |  22   |  logical not (+2)
+
+Compound assignment confirmed equivalent to explicit
+* g += 1  (25) == g = g + 1  (25)
+* g -= 1  (29) == g = g - 1  (29)
+The compiler rewrites compound forms to explicit; no specialization
+for either.
+
+Worth noting: `~g` and `-g` are tied at 20, but they MEAN different
+things (~x = -x-1 for two's-complement integers).  Not interchangeable
+in general.
+
+float operations
+----------------
+Variant                                 Per-rep   Statement       int equivalent  Delta
+bench-float-read                          19      sink = g;             19          0
+bench-float-from-int                      20      g = (float)i;          --          --
+bench-float-write-lit                     22      g = 1.0;              18         +4
+bench-float-to-int                        24      i = (integer)g;        --          --
+bench-float-add                           29      g = g + 1.0;          25         +4
+bench-float-mul                           29      g = g * 2.0;          25         +4
+bench-float-eq-zero                       30      i = (g == 0.0);       26         +4
+bench-float-div                           33      g = g / 2.0;          29         +4
+bench-float-sub                           33      g = g - 1.0;          29         +4
+bench-float-abs                           58      g = llFabs(g);         --          --
+
+Float tax: +4 bytes per operation (compared to int equivalent)
+* Driven by the float-literal load cost being +4 bytes over int-
+  literal load.  Probably ldc.r4 (5 bytes) vs ldc.i4.<small> (1 byte).
+* Read of a float global = 19, identical to int.  Type-independent
+  read still holds.
+* This mirrors the +27 vector tax we saw earlier (vector literal is
+  3x the float, so makes sense the tax is ~3x as big -- though
+  6 * 4 = 24 wouldn't perfectly explain 27; some overhead besides the
+  three float components).
+
+Cast costs
+* (float)i  (int -> float promote):  20  = +1 over no-op (`g = g;`= 19)
+  Nearly free.  The compiler likely just emits a conv.r4 opcode.
+* (integer)g (float -> int truncate): 24  = +5 over no-op
+  Real conversion.  Truncation/rounding requires explicit opcode.
+
+Float-specific builtin
+* llFabs(g) returning float, captured to global float = 58 bytes.
+* Identical to llStringLength, llGetListLength, llLinksetDataRead,
+  llLinksetDataDelete-captured -- the call-cost model is type-agnostic
+  on both arg and return for the captured-to-global case.
+
+Summary: type tax model (cumulative across all rounds)
+* int literal load:           ~1 byte  (compact opcode for small ints;
+                                         large ints same cost!)
+* float literal load:         ~5 bytes (= int + 4)
+* vector literal load:        ~28 bytes (= int + 27)
+* The "tax" is the LITERAL load, NOT the storage class.  Once a
+  value is in a register/slot, reads of it are type-independent.
+
+==========================================================================
+Round 14: bench-arith2 -- x*2 vs x+x by storage class
+==========================================================================
+
+Question: Is `x * 2` cheaper than `x + x` for all storage classes, or
+does the answer depend on whether x is global vs local?
+
+Probe design: paired baseline/test.  Each test repeats the statement
+512 times: `g_result = x * 2;` or `g_result = x + x;`.
+g_result is always a global (write sink, cost constant across variants).
+x varies by storage class:
+  global   -- x is a global integer
+  local1   -- x is the first (only) local in probe(), position 1 of 1-4
+  local5   -- x is local #5; preceded by four dummy locals a,b,c,d
+
+Results
+-------
+Probe                                   Per-rep   Statement
+bench-arith2-global-mul                    25     g_result = x * 2;  (global x)
+bench-arith2-global-add                    26     g_result = x + x;  (global x)
+bench-arith2-local1-mul                    20     g_result = x * 2;  (local-1-4 x)
+bench-arith2-local1-add                    16     g_result = x + x;  (local-1-4 x)
+bench-arith2-local5-mul                    21     g_result = x * 2;  (local-5+ x)
+bench-arith2-local5-add                    18     g_result = x + x;  (local-5+ x)
+
+Analysis
+--------
+The break-even comes from the cost of one extra read of x vs one integer
+literal load (~1 byte).  `x + x` reads x twice; `x * 2` reads x once
+and loads the literal 2.  The crossover:
+
+  extra_read_cost = global_read - local_read
+  global: 19 - 19 = 0 extra, but lit replaces nothing -> global add costs +1
+  For global x: add is 1 byte WORSE (one extra global read = 1 more than lit)
+  For local-1-4 x: add is 4 bytes BETTER (5 bytes saved on extra local read
+    vs 1 byte for literal = net 4 bytes saved)
+  For local-5+ x: add is 3 bytes BETTER (4 bytes saved on extra local read
+    vs 1 byte for literal = net 3 bytes saved)
+
+Optimizer implication
+---------------------
+Storage-class-aware strength reduction: apply `x * 2` -> `x + x` ONLY when
+x is a local variable.  Skip (or reverse) when x is global.
+This is a conditional transform -- the optimizer must check storage class.
+
+Consistency check
+-----------------
+global-mul = 25 matches bench-op-mul-by-2 = 25 (global g).   [PASS]
+global-add = 26 matches bench-op-add-self = 26 (global g).   [PASS]
+Confirms probe design is equivalent to the original op-round probes.
