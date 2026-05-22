@@ -8,10 +8,13 @@ All values are integers (fractional parts are zero in every case).
 | Name                             | Statement                          | Bytes | Comment                                         |
 |----------------------------------|------------------------------------|------:|-------------------------------------------------|
 | arith2-global-add                | `g_result = x + x;`                |    26 | g_result and x are global                       |
+| arith2-global-add3               | `g_result = x + x + x;`            |    33 | g_result and x are global                       |
 | arith2-global-mul                | `g_result = x * 2;`                |    25 | g_result and x are global                       |
 | arith2-local1-add                | `g_result = x + x;`                |    16 | g_result global, x is local 1-4                 |
+| arith2-local1-add3               | `g_result = x + x + x;`            |    18 | g_result global, x is local 1-4                 |
 | arith2-local1-mul                | `g_result = x * 2;`                |    20 | g_result global, x is local 1-4                 |
 | arith2-local5-add                | `g_result = x + x;`                |    18 | g_result global, x is local 5+                  |
+| arith2-local5-add3               | `g_result = x + x + x;`            |    21 | g_result global, x is local 5+                  |
 | arith2-local5-mul                | `g_result = x * 2;`                |    21 | g_result global, x is local 5+                  |
 | bench-cache-global-use           | `sink = g_own;`                    |    19 | g_own is global key pre-loaded from llGetOwner() |
 | bench-cache-inline-use           | `sink = llGetOwner();`             |    53 | inline call every use                           |

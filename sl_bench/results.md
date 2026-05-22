@@ -902,14 +902,14 @@ register/slot, reads of it are type-independent (always 14 / 15 / 19 by storage)
 
 ---
 
-### Round 14: x\*2 vs x+x by Storage Class (bench-arith2)
+### Round 14: x\*2 vs x+x vs x+x+x by Storage Class (bench-arith2)
 
 **Question:** Is `x * 2` cheaper than `x + x` for all storage classes, or does the
-answer depend on whether x is global vs local?
+answer depend on whether x is global vs local? And how does `x + x + x` compare?
 
-Probe design: paired baseline/test. Each test repeats the statement 512 times:
-`g_result = x * 2;` or `g_result = x + x;`. `g_result` is always a global (write sink,
-cost constant across variants). `x` varies by storage class:
+Probe design: paired baseline/test. Each test repeats the statement 512 times.
+`g_result` is always a global (write sink, cost constant across variants). `x` varies
+by storage class:
 
 - `global` — x is a global integer
 - `local1` — x is the first (only) local in `probe()`, position 1 of 1–4
@@ -917,16 +917,19 @@ cost constant across variants). `x` varies by storage class:
 
 **Results**
 
-| Probe                   | Per-rep | Statement                          |
-|-------------------------|---------|------------------------------------|
-| bench-arith2-global-mul | 25      | `g_result = x * 2;` (global x)     |
-| bench-arith2-global-add | 26      | `g_result = x + x;` (global x)     |
-| bench-arith2-local1-mul | 20      | `g_result = x * 2;` (local-1-4 x)  |
-| bench-arith2-local1-add | 16      | `g_result = x + x;` (local-1-4 x)  |
-| bench-arith2-local5-mul | 21      | `g_result = x * 2;` (local-5+ x)   |
-| bench-arith2-local5-add | 18      | `g_result = x + x;` (local-5+ x)   |
+| Probe                    | Per-rep | Statement                            |
+|--------------------------|---------|--------------------------------------|
+| bench-arith2-global-mul  | 25      | `g_result = x * 2;` (global x)       |
+| bench-arith2-global-add  | 26      | `g_result = x + x;` (global x)       |
+| bench-arith2-global-add3 | 33      | `g_result = x + x + x;` (global x)   |
+| bench-arith2-local1-mul  | 20      | `g_result = x * 2;` (local-1-4 x)    |
+| bench-arith2-local1-add  | 16      | `g_result = x + x;` (local-1-4 x)    |
+| bench-arith2-local1-add3 | 18      | `g_result = x + x + x;` (local-1-4 x)|
+| bench-arith2-local5-mul  | 21      | `g_result = x * 2;` (local-5+ x)     |
+| bench-arith2-local5-add  | 18      | `g_result = x + x;` (local-5+ x)     |
+| bench-arith2-local5-add3 | 21      | `g_result = x + x + x;` (local-5+ x) |
 
-**Analysis**
+**Analysis — x+x vs x\*2**
 
 The break-even comes from the cost of one extra read of x vs one integer literal load
 (~1 byte). `x + x` reads x twice; `x * 2` reads x once and loads the literal 2.
@@ -937,10 +940,40 @@ The break-even comes from the cost of one extra read of x vs one integer literal
 | local-of-1-4  | add is 4 bytes **better** (5 bytes saved on extra local read vs 1 byte for literal = net 4 saved) |
 | local-of-5+   | add is 3 bytes **better** (4 bytes saved on extra local read vs 1 byte for literal = net 3 saved) |
 
-**Optimizer implication**
+**Analysis — x+x+x marginal cost per extra term**
 
-Apply `x * 2` → `x + x` **only when x is a local variable**. Skip (or reverse) when
-x is global. The optimizer must check storage class before applying this transform.
+Each additional `+ x` in the expression adds one read of x and one add operation.
+The marginal cost of this (read + add) by storage class:
+
+| Storage class | x+x+x vs x+x | Derivation              |
+|---------------|:------------:|-------------------------|
+| global        | +7 bytes     | global_read(2) + add(5) |
+| local-of-1-4  | +2 bytes     | local1_read + add       |
+| local-of-5+   | +3 bytes     | local5_read + add       |
+
+(The absolute split between read cost and add cost is not independently observable
+from these probes, but the sum is exact.)
+
+**Crossover: x+x+x vs x\*2 by storage class**
+
+| Storage class | x+x+x | x*2 | Winner         |
+|---------------|------:|----:|----------------|
+| global        |    33 |  25 | `x*2` by 8     |
+| local-of-1-4  |    18 |  20 | `x+x+x` by 2   |
+| local-of-5+   |    21 |  21 | **tied**       |
+
+The local-5+ tie is exact: both forms cost 21 bytes. The global preference for `x*2`
+grows stronger as the expression gets longer (each extra term costs 7 bytes for a
+global read, vs 1 byte for the multiply's integer literal).
+
+**Optimizer implications**
+
+Apply `x * 2` → `x + x` **only when x is a local variable** (saves 4 bytes for
+local-1-4, 3 bytes for local-5+). Skip or reverse when x is global.
+
+For `x + x + x` vs `x * 3` (not yet measured), these results predict:
+- For global x, `x * 3` is likely much cheaper (the pattern already favors multiply).
+- For local x, `x + x + x` may be competitive or cheaper depending on multiply cost.
 
 **Consistency check**
 
