@@ -7,8 +7,9 @@
 
 When two local variables of the same type in the same function have
 **non-overlapping live ranges**, they can be merged into a single
-variable.  The merge eliminates one local declaration.  At ~48 bytes
-per local declaration, every successful merge saves about 48 bytes.
+variable.  The merge eliminates one local declaration.  At ~56 bytes
+per integer local declaration (code + runtime frame; bench-frame,
+2026-05-22), every successful merge saves about 56 bytes.
 
 A variable's *live range* is the set of program points between its
 first write (or declaration with an initializer) and its last read.
@@ -23,17 +24,31 @@ the lslparse output — Mono then allocates one slot instead of two.
 
 Byte costs (measured empirically on Mono):
 
-| Operation | Bytes |
-|-----------|-------|
-| Local declaration `integer x;` | 48 |
-| Local variable access | 8 |
+| Operation | Bytes | Source |
+|-----------|-------|--------|
+| Local declaration `integer x;` (code + runtime frame) | ~56 | bench-frame |
+| Local variable write (slot 1–4)                       |   8 | bench-int  |
+| Local variable read (slot 1–4)                        |  14 | bench-int  |
+| Local variable read (slot 5+)                         |  15 | bench-int  |
 
 Per-merge cost-benefit:
-- Saved: one declaration = 48 bytes.
+- Saved: one declaration = ~56 bytes (code + runtime frame; integer
+  measured via bench-frame, 2026-05-22; other types not yet measured
+  but expected similar order of magnitude).
 - Added: possibly a fresh assignment to re-initialize the slot before
   the second variable's use, if the source code relied on
   zero-initialization.  An assignment is ~8 bytes.
-- Net: ~40 bytes per merge, minimum.
+- Bonus: if one of the merged variables was in slot 5+ and the merged
+  slot falls within slots 1–4, every access to that variable becomes
+  1 byte cheaper (15 → 14 bytes).  LSL assigns slots sequentially and
+  does not reuse slots across parallel sub-scopes (bench-par, 2026-05-22),
+  so this bonus applies when a merge pulls the second variable back
+  into the fast-slot window.
+- Note: even locals in UNEXECUTED branches (else/dead code) are
+  pre-allocated in the frame at call time (bench-frame, 2026-05-22).
+  The variable-reuse pass eliminates the slot in all cases.
+- Net: ~48 bytes per merge, minimum; potentially more if the merge
+  also lowers a variable's slot number into the fast-slot range.
 
 Real example from `/tmp/s.lsl`'s `chooseBackdrop`:
 
@@ -56,8 +71,9 @@ chooseBackdrop(key id) {
 
 The two `list info` variables (1) and (2) have disjoint live ranges:
 (1) is dead after the first loop ends; (2) starts fresh in the second
-loop.  Merging them saves 48 bytes.  A script with many such patterns
-saves accordingly.
+loop.  Merging them eliminates one declaration (~56 bytes for integer;
+list locals will differ but are expected to be at least as costly).
+A script with many such patterns saves accordingly.
 
 ## Scope and non-goals
 
@@ -480,7 +496,7 @@ This is a subset of `OptimizerSafety.md` §9 specialized to this pass.
       (consistent with other size-reducing passes).
 - [ ] `README.md`'s Optimization Pipeline section gains a new entry
       naming the pass and explaining the cost calculation.
-- [ ] Commit message explains the byte-cost math (48 bytes per
+- [ ] Commit message explains the byte-cost math (~56 bytes per
       eliminated declaration vs ~8 bytes for the re-init assignment).
 
 ## What this pass deliberately does not attempt

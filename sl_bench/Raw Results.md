@@ -98,6 +98,10 @@ All values are integers (fractional parts are zero in every case).
 | bench-vec-write-local4           | `L = <1.0, 2.0, 3.0>;`            |    35 | vector literal write to local, position 4       |
 | bench-vec-write-local5           | `L = <1.0, 2.0, 3.0>;`            |    36 | vector literal write to local, position 5       |
 | bench-vec-write-local10          | `L = <1.0, 2.0, 3.0>;`            |    36 | vector literal write to local, position 10      |
+| bench-par-ref4                   | `g_result = x;`                   |    14 | sub-scope local, slot 4 (3 outer locals); fast  |
+| bench-par-ref5                   | `g_result = x;`                   |    15 | sub-scope local, slot 5 (4 outer locals); slow  |
+| bench-par-sub2                   | `g_result = y;`                   |    15 | 2nd parallel sub-scope local (slot 5); no reuse |
+| bench-par-sub3                   | `g_result = z;`                   |    15 | 3rd parallel sub-scope local (slot 5); no reuse |
 
 ---
 
@@ -214,3 +218,17 @@ up to ~144 bytes of added code without crossing a 512-byte boundary.
 | bench-unroll-flat-N6|  3884 |     0 | 6 copies                                    |
 | bench-unroll-flat-N8|  3884 |     0 | 8 copies (+144 bytes of code, still no jump)|
 | bench-unroll-loop   |  3884 |     0 | `for (integer i=0; i<N; ++i) g = 0;` loop  |
+
+---
+
+## Function Frame Pre-Allocation (bench-frame)
+
+Absolute `llGetUsedMemory()` reported from *inside* a running function after an
+`if (1) { scope1 } else { scope2 }` block. Only scope1 executes. All variables in
+both scopes are declared and assigned. Delta relative to `bench-frame-base` (3876).
+
+| Name                | Bytes | Delta  | Comment                                              |
+|---------------------|------:|-------:|------------------------------------------------------|
+| bench-frame-base    |  3876 |      0 | Empty branches; anchor                               |
+| bench-frame-0001    |  3876 |      0 | 1 local in each scope; fits in chunk slack           |
+| bench-frame-0129    | 11044 |  +7168 | 1 in scope1, 129 in scope2 (never-executed else)     |

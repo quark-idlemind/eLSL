@@ -36,6 +36,15 @@ Storage tax (access, type-independent for reads):
   Reads are TYPE-INDEPENDENT.  An integer read, a vector read, a key
   read, and a float read of a same-storage variable all cost the same.
 
+  Fast-slot budget is per FUNCTION FRAME, not per sub-scope.  Parallel
+  (non-nested) sub-scopes do NOT each get an independent slot-1-4 window.
+  Slots are assigned sequentially across the entire function regardless of
+  scope structure.  If a function has 3 outer locals (slots 1-3) and two
+  parallel sub-scopes each declaring 1 local, the first sub-scope's local
+  is slot 4 (14 bytes) and the second sub-scope's local is slot 5 (15
+  bytes).  The sub-scope boundary does not reset the counter.  (Verified:
+  bench-par round.)
+
 Function call cost
 ------------------
   cost = base + sum(per-arg) + return-handling
@@ -1037,3 +1046,77 @@ Consistency check
 global-mul = 25 matches bench-op-mul-by-2 = 25 (global g).   [PASS]
 global-add = 26 matches bench-op-add-self = 26 (global g).   [PASS]
 Confirms probe design is equivalent to the original op-round probes.
+
+parallel sub-scope slot assignment (bench-par)
+----------------------------------------------
+Question: do parallel (non-nested) sub-scopes each get an independent
+fast-slot (1-4) window, or is the slot budget shared across the whole
+function frame?
+
+Probe structure: function with 3 outer locals (a, b, c = slots 1-3),
+then N parallel sub-scopes each with 1 integer local.  Statement
+measured: g_result = <local> (512 repetitions in the sub-scope under
+test).
+
+Probe                     RESULT   Interpretation
+bench-par-ref4             14.0    sub-scope local is slot 4 (fast)
+bench-par-ref5             15.0    sub-scope local is slot 5 with 4 outer
+bench-par-sub2             15.0    2nd parallel sub-scope local = slot 5
+bench-par-sub3             15.0    3rd parallel sub-scope local = slot 5
+
+Findings
+* The fast-slot window (slots 1-4) is a property of the whole function
+  frame, not of each individual sub-scope.
+* Slot assignment is sequential across the entire function regardless of
+  sub-scope structure.  After the 3 outer locals consume slots 1-3, the
+  first sub-scope's local takes slot 4 (fast), and all subsequent
+  parallel sub-scopes' locals take slot 5+ (slow), each paying +1 byte
+  per access.
+* No slot reuse.  Parallel sub-scopes cannot share a slot even though
+  their variables are never live simultaneously.  The LSL/Mono compiler
+  does not perform liveness analysis or dead-slot recycling.
+
+Optimizer implication
+---------------------
+* A function that tries to "game" the fast-slot window by factoring
+  variables into parallel sub-scopes does NOT gain any advantage past
+  the first 4 slots in the function frame.
+* To maximize fast-slot usage: keep the total local count across all
+  scopes within a function to 4 or fewer.  If you need more locals,
+  the 5th and beyond each pay +1 byte per access regardless of how
+  they are scoped.
+
+function frame allocation (bench-frame)
+----------------------------------------
+Question: when a function is called, are locals in an UNEXECUTED branch
+(else of `if (1)`) pre-allocated in the frame, or only allocated when
+that branch actually runs?
+
+Method: standalone scripts (multi-baseline) where the function is called
+from state_entry and reports llGetUsedMemory() from INSIDE the running
+function, after the if/else block.  Structure: `if (1) { scope1 } else
+{ scope2 }`.  Only scope1 runs.  All variables in both scopes are
+declared and assigned.
+
+Script                  Memory    Delta
+bench-frame-base         3876     --   (empty branches, anchor)
+bench-frame-0001         3876      0   (1 local in each scope)
+bench-frame-0129        11044  +7168   (1 in scope1, 129 in scope2)
+
+Findings
+* bench-frame-base == bench-frame-0001 = 3876.  Adding 1 local to each
+  scope (with assignments) fits in existing chunk slack; zero visible cost.
+* bench-frame-0129 = 11044.  Adding 128 more locals to the UNEXECUTED
+  else-branch causes +7168 bytes (14 chunks).
+* YES, else-branch locals count.  LSL/Mono pre-allocates the entire
+  function frame -- ALL declared slots across all branches -- at the
+  moment the function is called.  The frame does not shrink or grow as
+  branches are taken.
+* Per-extra-local cost: 7168 / 128 = 56 bytes (combined static code and
+  runtime frame allocation; this measurement cannot separate the two).
+
+Optimizer implication
+* Local variables in dead branches still consume frame memory.  There is
+  no "free" scoping trick to declare many variables and avoid the cost.
+  Every declared local in any branch of a function contributes to the
+  frame, and to the total memory charged by llGetUsedMemory().

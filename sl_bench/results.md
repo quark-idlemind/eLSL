@@ -6,11 +6,12 @@
 
 ### Scope
 
-14 rounds of probes covering: variable access (int/vec/float; global vs local-of-N),
+16 rounds of probes covering: variable access (int/vec/float; global vs local-of-N),
 declaration cost, function call overhead (builtin and user), control flow, operators
 (arithmetic, comparison, logical, bitwise, compound), constant folding, strings, lists,
 linkset data, applied caching scenarios, cross-event scope, loop unrolling,
-storage-class-dependent strength reduction (x\*2 vs x+x).
+storage-class-dependent strength reduction (x\*2 vs x+x), parallel sub-scope slot
+assignment, function frame pre-allocation for unexecuted branches.
 
 ---
 
@@ -40,6 +41,19 @@ For any single statement, bytes-per-instance code cost:
 
 Reads are **type-independent**. An integer read, a vector read, a key read, and a float
 read of a same-storage variable all cost the same.
+
+The fast-slot budget (slots 1–4) is **per function frame**, not per sub-scope. Parallel
+(non-nested) sub-scopes do not each get an independent slot-1-4 window. Slot assignment
+is sequential across the entire function: if a function has 3 outer locals (slots 1–3)
+and two parallel sub-scopes each declaring one local, the first sub-scope's local is slot
+4 (14 bytes) and the second's is slot 5 (15 bytes). The sub-scope boundary does not reset
+the counter. (Verified: bench-par round.)
+
+**The entire function frame is allocated at call time.** Locals declared in an unexecuted
+branch (e.g., the `else` of `if (1)`) still consume memory. Adding 128 integer locals to
+a never-executed else branch increased `llGetUsedMemory()` by 7168 bytes (14 × 512) when
+the function was called. There is no scoping trick to declare variables "for free" in dead
+branches. (Verified: bench-frame round.)
 
 #### Function Call Cost
 
@@ -979,3 +993,89 @@ For `x + x + x` vs `x * 3` (not yet measured), these results predict:
 
 - global-mul = 25 matches bench-op-mul-by-2 = 25 (global g). ✓
 - global-add = 26 matches bench-op-add-self = 26 (global g). ✓
+
+---
+
+### Round 15: Parallel Sub-Scope Slot Assignment (bench-par)
+
+**Question:** Does the fast-slot window (slots 1–4 = 14 bytes/access) apply
+independently to each parallel sub-scope, or is it a single budget for the whole
+function frame?
+
+**Probe structure:** A function with 3 outer integer locals (a, b, c = slots 1–3),
+then N parallel sub-scopes each declaring one integer local. The measured statement
+is `g_result = <local>;` (read local, write global), repeated 512 times in the
+sub-scope under test.
+
+#### Results
+
+| Probe          | Structure                                     | RESULT     |
+|----------------|-----------------------------------------------|-----------|
+| bench-par-ref4 | 3 outer + 1 sub-scope, 512 reads of x         | 14.0 bytes |
+| bench-par-ref5 | 4 outer + 1 sub-scope, 512 reads of x         | 15.0 bytes |
+| bench-par-sub2 | 3 outer + 2 parallel sub-scopes, 512 reads in 2nd | 15.0 bytes |
+| bench-par-sub3 | 3 outer + 3 parallel sub-scopes, 512 reads in 3rd | 15.0 bytes |
+
+ref4 and ref5 are anchors (known: slot 4 = 14, slot 5 = 15). sub2 and sub3 are the
+key measurements.
+
+#### Findings
+
+- The fast-slot budget is a **single pool for the entire function frame**. Sub-scope
+  boundaries do not reset the slot counter.
+- After 3 outer locals (slots 1–3), the first sub-scope's local takes slot 4 (fast).
+  The second sub-scope's local takes slot 5 (slow), paying +1 byte per access.
+- **No slot reuse.** Even though sub-scope 1's variable and sub-scope 2's variable are
+  never live simultaneously, LSL/Mono assigns them distinct sequential slots. The
+  compiler does not perform liveness analysis or dead-slot recycling.
+
+#### Optimizer implication
+
+Restructuring locals into parallel sub-scopes does not extend the fast-slot window.
+To maximize fast-slot benefit, keep the total local count across all scopes within
+a function to 4 or fewer. The 5th local and beyond each cost 15 bytes per access
+regardless of how the code is structured.
+
+---
+
+### Round 16: Function Frame Pre-Allocation for Unexecuted Branches (bench-frame)
+
+**Question:** When a function is called, are locals in an unexecuted branch (the `else`
+of `if (1)`) pre-allocated in the frame, or only allocated if that branch actually runs?
+
+**Method:** Multi-baseline scripts. The function `test()` is called from `state_entry`.
+It reports `llGetUsedMemory()` from *inside* the running function, after the if/else
+block. Structure: `if (1) { scope1 } else { scope2 }`. Only scope1 runs. All variables
+in both scopes are declared and assigned.
+
+#### Results
+
+| Script              | Memory  | Delta  | Notes                                    |
+|---------------------|--------:|-------:|------------------------------------------|
+| bench-frame-base    |   3876  |  —     | Empty branches; anchor                   |
+| bench-frame-0001    |   3876  |    0   | 1 local in each scope                    |
+| bench-frame-0129    |  11044  | +7168  | 1 in scope1, 129 in scope2 (else branch) |
+
+All three probe names are 16 characters (equal length) to prevent UTF-16 string
+contamination.
+
+#### Findings
+
+- `bench-frame-base` equals `bench-frame-0001` (both 3876). Adding one local to each
+  scope with an assignment fits in existing chunk slack — zero visible cost.
+- `bench-frame-0129` is 7168 bytes larger. The 128 extra locals in the **never-executed**
+  else branch caused a 14-chunk increase.
+- **Conclusion: YES, else-branch locals count.** LSL/Mono pre-allocates the entire
+  function frame — all declared variable slots across all branches — at the moment the
+  function is called. The frame does not grow or shrink dynamically as branches are taken.
+- Per-extra-local cost: 7168 / 128 = **56 bytes** (combined static bytecode + runtime
+  frame; this measurement cannot separate the two contributions).
+
+#### Optimizer implication
+
+Local variables in dead branches still consume frame memory. There is no way to declare
+variables "for free" by putting them in an unexecuted else block. Every declared local
+in any branch contributes to the function frame charged by `llGetUsedMemory()`. The
+variable-reuse pass (`Plan-VariableReuse.md`) is therefore even more valuable: merging
+two disjoint-range locals into one eliminates not just the declaration byte cost but also
+the runtime frame slot for the eliminated variable.

@@ -1206,7 +1206,7 @@ the combined boolean expression.
 ### Common Subexpression Elimination for Idempotent Built-ins
 
 When a nullary built-in function whose return value is invariant for the
-script's entire run appears four or more times in a single basic block, it is
+script's entire run appears three or more times in a single basic block, it is
 called once and the result is cached in a local variable.  All subsequent uses
 within the block are replaced with reads of the cache.
 
@@ -1218,8 +1218,8 @@ The idempotent whitelist:
 | `llGetKey`     | Prim UUID is stable from rez to delete                     |
 | `llGetCreator` | Never changes                                              |
 
-Break-even: N=3 calls (32*3=96 bytes vs 48+32+2+3*2=88 bytes with CSE;
-local variable read costs 2 bytes).
+Break-even: N=3 calls (3×53=159 bytes without CSE vs 56+53+3×14=151
+bytes with CSE; costs from bench-cache and bench-frame, 2026-05-22).
 A basic block ends at any branch statement (`if`, `while`, `for`, `do`,
 `switch`, `state`, `jump`, `label`, `return`, `break`, `continue`).
 

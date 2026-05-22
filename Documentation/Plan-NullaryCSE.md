@@ -44,20 +44,29 @@ A "basic block" for this pass is a `*Block` (`script/types.go`) whose statements
 
 Byte costs (measured empirically on Mono):
 
-| Operation | Bytes |
-|-----------|-------|
-| Built-in call (e.g. `llGetOwner()`) | ~32 |
-| Local declaration `key x;` | 48 |
-| Local read (used in expression) | 8 |
+| Operation | Bytes | Source |
+|-----------|------:|--------|
+| `sink = llGetOwner();` (inline call, global sink) | 53 | bench-cache |
+| Local declaration `key x;` (code + runtime frame) | ~56 | bench-frame (integer); key not yet measured separately |
+| Local read, slot 1–4 (e.g. `sink = own;`)         | 14 | bench-cache / bench-int |
+| Local read, slot 5+                                | 15 | bench-int |
+
+Note: the `key x = llGetOwner();` init step (call + store to local) costs approximately
+the same as the inline form (~53 bytes); the per-local declaration overhead (~56 bytes)
+is charged on top of that.
 
 Replacing N occurrences of a nullary pure call with N reads of one cached local:
-- Without CSE: `N * 32 = 32N`
-- With CSE: `48 (decl) + 32 (init call) + 8 (init store) + N * 8 = 88 + 8N`
-- Break-even: `32N = 88 + 8N → 24N = 88 → N = 4` (round up)
+- Without CSE: `N * 53`
+- With CSE: `56 (decl/frame) + 53 (init call to local) + N * 14 (local reads)`
+- Break-even: `53N = 109 + 14N → 39N = 109 → N ≈ 2.8` → **N = 3**
 
-So the pass should only fire when the same call appears **4 or more times** in a basic block.
+So the pass should only fire when the same call appears **3 or more times** in a basic
+block.  (Previous estimate was 4; the corrected cost model shifts the break-even down
+by one.)
 
-In the user's reference script (`/tmp/s.lsl`), `startup()` calls `llGetOwner()` five times in one basic block — savings ~32 bytes from that single function alone.
+In the user's reference script (`/tmp/s.lsl`), `startup()` calls `llGetOwner()` five
+times in one basic block — savings ≈ `5*53 − (56 + 53 + 5*14)` = `265 − 179` = **86
+bytes** from that single function alone.
 
 ## Scope and non-goals
 
