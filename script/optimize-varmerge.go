@@ -1,0 +1,402 @@
+package script
+
+import "fmt"
+
+// isAncestorScope returns true if candidate is ancestor-or-equal to s.
+func isAncestorScope(candidate, s *Scope) bool {
+	for s != nil {
+		if s == candidate {
+			return true
+		}
+		s = s.parent
+	}
+	return false
+}
+
+// scopesOverlap returns true when scopes a and b can both be active at the
+// same time.  Two scopes overlap when one is an ancestor (or equal) of the
+// other.  Variables with overlapping scopes cannot share a slot.
+func scopesOverlap(a, b *Scope) bool {
+	return isAncestorScope(a, b) || isAncestorScope(b, a)
+}
+
+// hasJump returns true if any Jump node exists anywhere under n.
+func hasJump(n Node) bool {
+	found := false
+	n.Walk(DepthFirst, nil, func(node Node, _ []Node, _ int) bool {
+		if _, ok := node.(*Jump); ok {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// zeroExprForType returns the zero-value expression for the given LSL type.
+// This extends zeroExprFor (which does not handle LIST) to cover all types.
+func zeroExprForType(t KeyWord, yy yySymType) Expression {
+	if t == LIST {
+		return &List{yy: yy}
+	}
+	return zeroExprFor(t, yy)
+}
+
+// MergeVars merges local variables in non-overlapping (sibling) scopes of the
+// same type into a single slot, reducing per-call memory footprint.
+// Enabled by #pragma mergeVars.
+//
+// Phase 1: merge sibling-scope locals into synthetic _sl* slots.
+// Phase 2: reuse parameter slots for locals declared after the parameter's
+// last read.
+func (s *Script) MergeVars() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+
+	if !s.lexer.pragmas["mergeVars"] {
+		return
+	}
+
+	changed := false
+	defer func() {
+		if changed {
+			s.changed = true
+		}
+	}()
+
+	slotCounter := 0
+
+	type localVar struct {
+		decl  *VariableDecl
+		stmt  *AStatement // the AStatement wrapping the decl in its block
+		block *Block      // block that directly owns stmt
+		scope *Scope      // vd.yy.scope at declaration time
+		src   *Source
+	}
+
+	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		// Handle both Function and Event bodies.
+		var body *Block
+		var params []*Variable
+		switch fn := n.(type) {
+		case *Function:
+			if fn.Body == nil {
+				return true
+			}
+			body = fn.Body
+			params = fn.Parameters
+		case *Event:
+			if fn.Body == nil {
+				return true
+			}
+			body = fn.Body
+			params = fn.Parameters
+		default:
+			return true
+		}
+
+		// Skip any function/event that contains jump statements;
+		// a jump could enter a scope without executing the declaration.
+		if hasJump(body) {
+			return true
+		}
+
+		// syntheticUIDs tracks the UIDs of _sl* slots created by phase 1.
+		// Phase 2 skips these (they need special removal logic not yet implemented).
+		syntheticUIDs := map[UniqueID]bool{}
+
+		// ---------------------------------------------------------------
+		// Phase 1: sibling-scope merging
+		// ---------------------------------------------------------------
+
+		// Collect all local VariableDecl nodes in this body.
+		var vars []localVar
+		body.Walk(DepthFirst, nil, func(inner Node, innerChain []Node, _ int) bool {
+			vd, ok := inner.(*VariableDecl)
+			if !ok {
+				return true
+			}
+			src := vd.Source
+			if src == nil || src.IsParameter || src.Referenced {
+				return true
+			}
+			if vd.StructName != "" {
+				return true
+			}
+			// Find the AStatement and Block that directly own this decl.
+			// innerChain is the ancestor list; walk inward-to-outward.
+			var ownerStmt *AStatement
+			var ownerBlock *Block
+			for i := len(innerChain) - 1; i >= 0; i-- {
+				if as, ok2 := innerChain[i].(*AStatement); ok2 {
+					ownerStmt = as
+				} else if b, ok2 := innerChain[i].(*Block); ok2 && ownerStmt != nil {
+					ownerBlock = b
+					break
+				}
+			}
+			if ownerStmt == nil || ownerBlock == nil {
+				return true
+			}
+			vars = append(vars, localVar{
+				decl:  vd,
+				stmt:  ownerStmt,
+				block: ownerBlock,
+				scope: vd.yy.scope,
+				src:   src,
+			})
+			return true
+		})
+
+		if len(vars) >= 2 {
+			// Partition by type; only same-type variables can share a slot.
+			byType := map[KeyWord][]int{}
+			for i, v := range vars {
+				byType[v.decl.Type] = append(byType[v.decl.Type], i)
+			}
+
+			for _, indices := range byType {
+				if len(indices) < 2 {
+					continue
+				}
+
+				// Build conflict graph: two variables conflict when their scopes
+				// overlap (one is an ancestor of the other).
+				sz := len(indices)
+				conflicts := make([]map[int]bool, sz)
+				for i := range conflicts {
+					conflicts[i] = map[int]bool{}
+				}
+				for i := 0; i < sz; i++ {
+					for j := i + 1; j < sz; j++ {
+						ia, ib := indices[i], indices[j]
+						if scopesOverlap(vars[ia].scope, vars[ib].scope) {
+							conflicts[i][j] = true
+							conflicts[j][i] = true
+						}
+					}
+				}
+
+				// Greedy coloring: assign each variable a color so that no two
+				// conflicting variables share the same color.
+				color := make([]int, sz)
+				for i := range color {
+					color[i] = -1
+				}
+				for i := range indices {
+					used := map[int]bool{}
+					for j := range conflicts[i] {
+						if color[j] >= 0 {
+							used[color[j]] = true
+						}
+					}
+					c := 0
+					for used[c] {
+						c++
+					}
+					color[i] = c
+				}
+
+				// Group by color; only process groups with >= 2 members.
+				colorGroups := map[int][]int{}
+				for i, c := range color {
+					colorGroups[c] = append(colorGroups[c], i)
+				}
+
+				for _, members := range colorGroups {
+					if len(members) < 2 {
+						continue
+					}
+
+					// Create a slot declaration at the function/event body top.
+					typ := vars[indices[members[0]]].decl.Type
+					slotName := fmt.Sprintf("_sl%d", slotCounter)
+					slotCounter++
+
+					yy := body.yy
+					slotDecl := &VariableDecl{
+						yy:   yy,
+						Type: typ,
+						Name: slotName,
+					}
+					// scope.Add registers slotDecl in uid2source and sets
+					// slotDecl.Source automatically (see scope.go add case *VariableDecl).
+					yy.scope.Add(&yy, typ, slotName, slotDecl)
+					slotSrc := slotDecl.Source
+					s.lexer.uid2source[slotSrc.Uid] = slotSrc
+					syntheticUIDs[slotSrc.Uid] = true
+
+					// Prepend the slot declaration to the body.
+					body.Statements = append(
+						[]Statement{&AStatement{yy: yy, Node: slotDecl}},
+						body.Statements...,
+					)
+
+					// Transform each member: replace its VariableDecl with an
+					// assignment to the slot, and rename all LValue references.
+					for _, mi := range members {
+						v := vars[indices[mi]]
+						vd := v.decl
+						vdYY := vd.yy
+
+						slotLV := &LValue{
+							yy:     vdYY,
+							Type:   typ,
+							Name:   slotName,
+							Source: slotSrc,
+						}
+
+						// Use a zero-init if the original variable had no initializer.
+						var initExpr Expression
+						if vd.Value != nil {
+							initExpr = vd.Value.Clone().(Expression)
+						} else {
+							initExpr = zeroExprForType(typ, vdYY)
+						}
+
+						v.stmt.Node = &Binop{
+							yy:    vdYY,
+							Op:    '=',
+							Left:  slotLV,
+							Right: initExpr,
+						}
+
+						// Rename all LValue references from this member's source
+						// to the slot source throughout the entire body.
+						body.Walk(DepthFirst, nil, func(inner Node, _ []Node, _ int) bool {
+							lv, ok2 := inner.(*LValue)
+							if !ok2 || lv.Source != v.src {
+								return true
+							}
+							lv.Name = slotName
+							lv.Source = slotSrc
+							return true
+						})
+					}
+
+					changed = true
+				}
+			}
+		}
+
+		// ---------------------------------------------------------------
+		// Phase 2: parameter slot reuse
+		//
+		// For each parameter p (type T): if p is not read after statement
+		// lastReadIdx, any body-level local of type T declared at index >
+		// lastReadIdx can be merged into p's slot (no new decl needed).
+		// ---------------------------------------------------------------
+		if len(params) == 0 {
+			s.needsReparent = true
+			return true
+		}
+
+		// Re-scan body.Statements for body-level VariableDecls.
+		// (Phase 1 may have prepended _sl* decls and converted inner decls
+		// to assignments, so we re-scan the current state of body.Statements.)
+		type bodyVar struct {
+			idx  int
+			decl *VariableDecl
+			src  *Source
+			stmt *AStatement
+		}
+		var bodyDecls []bodyVar
+		for i, stmt := range body.Statements {
+			as, ok := stmt.(*AStatement)
+			if !ok {
+				continue
+			}
+			vd, ok2 := as.Node.(*VariableDecl)
+			if !ok2 {
+				continue
+			}
+			src := vd.Source
+			if src == nil || src.IsParameter || src.Referenced || vd.StructName != "" {
+				continue
+			}
+			// Skip synthetic _sl* slots created by phase 1; merging them into
+			// a parameter requires removing the declaration from body.Statements,
+			// which needs careful index fixup not yet implemented.
+			if syntheticUIDs[src.Uid] {
+				continue
+			}
+			bodyDecls = append(bodyDecls, bodyVar{i, vd, src, as})
+		}
+
+		if len(bodyDecls) > 0 {
+			for _, param := range params {
+				if param.Source == nil || param.Type == 0 {
+					continue
+				}
+				if param.Source.Referenced {
+					continue
+				}
+
+				// Find the last body-statement index where param is read.
+				// Scan forward, updating on each VReferenced hit.
+				lastReadIdx := -1
+				for i, stmt := range body.Statements {
+					b := &Block{Statements: []Statement{stmt}}
+					if b.VariableStatus(param.Source.Uid) == VReferenced {
+						lastReadIdx = i
+					}
+				}
+
+				// Find the first compatible body-level candidate.
+				for di := range bodyDecls {
+					bv := &bodyDecls[di]
+					if bv.src == nil {
+						continue // already consumed by a previous param
+					}
+					if bv.idx <= lastReadIdx {
+						continue // declared before (or at) param's last read
+					}
+					if bv.decl.Type != param.Type {
+						continue
+					}
+
+					// Merge bv into param's slot.
+					// Replace the VariableDecl with: param = initExpr_or_zero
+					var initExpr Expression
+					if bv.decl.Value != nil {
+						initExpr = bv.decl.Value.Clone().(Expression)
+					} else {
+						initExpr = zeroExprForType(param.Type, bv.decl.yy)
+					}
+
+					pYY := bv.decl.yy
+					paramLV := &LValue{
+						yy:     pYY,
+						Type:   param.Type,
+						Name:   param.Name,
+						Source: param.Source,
+					}
+					bv.stmt.Node = &Binop{
+						yy:    pYY,
+						Op:    '=',
+						Left:  paramLV,
+						Right: initExpr,
+					}
+
+					// Rename all LValue references from bv.src to param.Source.
+					oldSrc := bv.src
+					body.Walk(DepthFirst, nil, func(inner Node, _ []Node, _ int) bool {
+						lv, ok3 := inner.(*LValue)
+						if !ok3 || lv.Source != oldSrc {
+							return true
+						}
+						lv.Name = param.Name
+						lv.Source = param.Source
+						return true
+					})
+
+					bv.src = nil // mark consumed so subsequent params don't reuse
+					changed = true
+					break // one merge per parameter
+				}
+			}
+		}
+
+		s.needsReparent = true
+		return true
+	})
+}

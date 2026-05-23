@@ -166,6 +166,11 @@ func (s *Script) Optimize() {
 	s.CheckErrors()
 	s.WalkStates(nil)
 	s.CheckVars()
+	s.MergeVars()
+	if s.changed {
+		s.changed = false
+		s.CheckVars()
+	}
 	s.HoistConstants()
 	s.RewriteListAppends()
 	s.RewriteListLiterals()

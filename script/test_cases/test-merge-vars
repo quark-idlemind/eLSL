@@ -1,0 +1,226 @@
+NAME:	basic-int-merge
+INPUT:
+	#pragma mergeVars
+	myFunc() {
+		if (_new_integer(1) > 0) {
+			integer a = _new_integer(5);
+			llOwnerSay((string)a);
+		} else {
+			integer b = _new_integer(7);
+			llOwnerSay((string)b);
+		}
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+		integer _sl0;
+		if (_new_integer(1) > 0) {
+			_sl0 = _new_integer(5);
+			llOwnerSay((string)_sl0);
+		} else {
+			_sl0 = _new_integer(7);
+			llOwnerSay((string)_sl0);
+		}
+	}
+	default { state_entry() { myFunc(); } }
+
+NAME:	nested-no-merge
+INPUT:
+	#pragma mergeVars
+	myFunc() {
+		integer outer = _new_integer(1);
+		{
+			integer inner = _new_integer(2);
+			llOwnerSay((string)(outer + inner));
+		}
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+		integer outer = _new_integer(1);
+		{ integer inner = _new_integer(2); llOwnerSay((string)(outer + inner)); }
+	}
+	default { state_entry() { myFunc(); } }
+
+NAME:	jump-no-merge
+INPUT:
+	#pragma mergeVars
+	myFunc() {
+		if (_new_integer(1) > 0) {
+			integer a = _new_integer(5);
+			jump done;
+			llOwnerSay((string)a);
+		} else {
+			integer b = _new_integer(7);
+			llOwnerSay((string)b);
+		}
+		@ done;
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+		if (_new_integer(1) > 0) {
+			_new_integer(5);
+			jump done;
+		} else {
+			integer b = _new_integer(7);
+			llOwnerSay((string)b);
+		}
+		@ done;
+	}
+	default { state_entry() { myFunc(); } }
+
+NAME:	type-mismatch-no-merge
+INPUT:
+	#pragma mergeVars
+	myFunc() {
+		if (_new_integer(1) > 0) {
+			integer a = _new_integer(5);
+			llOwnerSay((string)a);
+		} else {
+			float b = _new_float(7.0);
+			llOwnerSay((string)b);
+		}
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+		if (_new_integer(1) > 0) {
+			integer a = _new_integer(5);
+			llOwnerSay((string)a);
+		} else {
+			float b = _new_float(7.0);
+			llOwnerSay((string)b);
+		}
+	}
+	default { state_entry() { myFunc(); } }
+
+NAME:	zero-init-insertion
+INPUT:
+	#pragma mergeVars
+	myFunc() {
+		integer result;
+		if (_new_integer(1) > 0) {
+			integer x;
+			x = _new_integer(10);
+			result = result + x;
+		} else {
+			integer y;
+			y = _new_integer(42);
+			result = result + y;
+		}
+		llOwnerSay((string)result);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+		integer _sl0;
+		integer result;
+		if (_new_integer(1) > 0) {
+			_sl0 = 0;
+			_sl0 = _new_integer(10);
+			result = result + _sl0;
+		} else {
+			_sl0 = 0;
+			_sl0 = _new_integer(42);
+			result = result + _sl0;
+		}
+		llOwnerSay((string)result);
+	}
+	default { state_entry() { myFunc(); } }
+
+NAME:	three-way-merge
+INPUT:
+	#pragma mergeVars
+	myFunc() {
+		integer r;
+		if (_new_integer(1) == 1) {
+			integer a = _new_integer(10);
+			r = a;
+		} else if (_new_integer(1) == 2) {
+			integer b = _new_integer(20);
+			r = b;
+		} else {
+			integer c = _new_integer(30);
+			r = c;
+		}
+		llOwnerSay((string)r);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+		integer _sl0;
+		integer r;
+		if (_new_integer(1) == 1) {
+			_sl0 = _new_integer(10);
+			r = _sl0;
+		} else if (_new_integer(1) == 2) {
+			_sl0 = _new_integer(20);
+			r = _sl0;
+		} else {
+			_sl0 = _new_integer(30);
+			r = _sl0;
+		}
+		llOwnerSay((string)r);
+	}
+	default { state_entry() { myFunc(); } }
+
+NAME:	no-pragma
+INPUT:
+	myFunc() {
+		if (_new_integer(1) > 0) {
+			integer a = _new_integer(5);
+			llOwnerSay((string)a);
+		} else {
+			integer b = _new_integer(7);
+			llOwnerSay((string)b);
+		}
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+		if (_new_integer(1) > 0) {
+			integer a = _new_integer(5);
+			llOwnerSay((string)a);
+		} else {
+			integer b = _new_integer(7);
+			llOwnerSay((string)b);
+		}
+	}
+	default { state_entry() { myFunc(); } }
+
+NAME:	param-slot-reuse-basic
+INPUT:
+	#pragma mergeVars
+	myFunc(integer p) {
+		if (p == 1) { llOwnerSay("one"); }
+		else        { llOwnerSay("other"); }
+		integer local = _new_integer(5);
+		llOwnerSay((string)local);
+	}
+	default { state_entry() { myFunc(1); } }
+OUTPUT:
+	myFunc(integer p) {
+		if (p == 1) llOwnerSay("one");
+		else llOwnerSay("other");
+		p = _new_integer(5);
+		llOwnerSay((string)p);
+	}
+	default { state_entry() { myFunc(1); } }
+
+NAME:	param-still-live-no-merge
+INPUT:
+	#pragma mergeVars
+	myFunc(integer p) {
+		if (p == 1) { llOwnerSay("one"); }
+		integer local = _new_integer(5);
+		llOwnerSay((string)(local + p));
+	}
+	default { state_entry() { myFunc(1); } }
+OUTPUT:
+	myFunc(integer p) {
+		if (p == 1) llOwnerSay("one");
+		integer local = _new_integer(5);
+		llOwnerSay((string)(local + p));
+	}
+	default { state_entry() { myFunc(1); } }
