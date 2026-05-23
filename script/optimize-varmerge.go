@@ -294,10 +294,11 @@ func (s *Script) MergeVars() {
 		// (Phase 1 may have prepended _sl* decls and converted inner decls
 		// to assignments, so we re-scan the current state of body.Statements.)
 		type bodyVar struct {
-			idx  int
-			decl *VariableDecl
-			src  *Source
-			stmt *AStatement
+			idx       int
+			decl      *VariableDecl
+			src       *Source
+			stmt      *AStatement
+			synthetic bool // true for _sl* slots created by phase 1
 		}
 		var bodyDecls []bodyVar
 		for i, stmt := range body.Statements {
@@ -313,13 +314,13 @@ func (s *Script) MergeVars() {
 			if src == nil || src.IsParameter || src.Referenced || vd.StructName != "" {
 				continue
 			}
-			// Skip synthetic _sl* slots created by phase 1; merging them into
-			// a parameter requires removing the declaration from body.Statements,
-			// which needs careful index fixup not yet implemented.
-			if syntheticUIDs[src.Uid] {
-				continue
-			}
-			bodyDecls = append(bodyDecls, bodyVar{i, vd, src, as})
+			bodyDecls = append(bodyDecls, bodyVar{
+				idx:       i,
+				decl:      vd,
+				src:       src,
+				stmt:      as,
+				synthetic: syntheticUIDs[src.Uid],
+			})
 		}
 
 		if len(bodyDecls) > 0 {
@@ -347,10 +348,55 @@ func (s *Script) MergeVars() {
 					if bv.src == nil {
 						continue // already consumed by a previous param
 					}
-					if bv.idx <= lastReadIdx {
-						continue // declared before (or at) param's last read
-					}
 					if bv.decl.Type != param.Type {
+						continue
+					}
+
+					if bv.synthetic {
+						// Synthetic _sl* slot: eligible if it is not used (read or
+						// written) anywhere in body.Statements[0..lastReadIdx].
+						// The _sl* VariableDecl itself returns VIgnored for its own
+						// uid, so only actual reads/writes in that range disqualify.
+						if lastReadIdx >= 0 {
+							prefix := &Block{Statements: body.Statements[:lastReadIdx+1]}
+							if prefix.VariableStatus(bv.src.Uid) != VIgnored {
+								continue
+							}
+						}
+
+						// Remove the _sl* declaration from body.Statements.
+						rmIdx := bv.idx
+						body.Statements = append(
+							body.Statements[:rmIdx],
+							body.Statements[rmIdx+1:]...,
+						)
+
+						// Shift all bodyDecl indices that were above the removed slot.
+						for di2 := range bodyDecls {
+							if bodyDecls[di2].idx > rmIdx {
+								bodyDecls[di2].idx--
+							}
+						}
+
+						// Rename all _sl* LValues to param throughout body.
+						oldSrc := bv.src
+						body.Walk(DepthFirst, nil, func(inner Node, _ []Node, _ int) bool {
+							lv, ok3 := inner.(*LValue)
+							if !ok3 || lv.Source != oldSrc {
+								return true
+							}
+							lv.Name = param.Name
+							lv.Source = param.Source
+							return true
+						})
+
+						bv.src = nil
+						changed = true
+						break
+					}
+
+					// Regular local: declaration must be after param's last read.
+					if bv.idx <= lastReadIdx {
 						continue
 					}
 

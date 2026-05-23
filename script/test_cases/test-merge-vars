@@ -224,3 +224,56 @@ OUTPUT:
 		llOwnerSay((string)(local + p));
 	}
 	default { state_entry() { myFunc(1); } }
+
+NAME:	param-sl-reuse-basic
+INPUT:
+	#pragma mergeVars
+	myFunc(integer p) {
+		llOwnerSay((string)p);
+		if (_new_integer(1) > 0) {
+			integer a = _new_integer(5);
+			llOwnerSay((string)a);
+		} else {
+			integer b = _new_integer(7);
+			llOwnerSay((string)b);
+		}
+	}
+	default { state_entry() { myFunc(1); } }
+OUTPUT:
+	myFunc(integer p) {
+		llOwnerSay((string)p);
+		if (_new_integer(1) > 0) {
+			p = _new_integer(5);
+			llOwnerSay((string)p);
+		} else {
+			p = _new_integer(7);
+			llOwnerSay((string)p);
+		}
+	}
+	default { state_entry() { myFunc(1); } }
+
+NAME:	param-sl-no-merge-overlap
+INPUT:
+	#pragma mergeVars
+	myFunc(integer p) {
+		if (_new_integer(1) > 0) {
+			integer a = _new_integer(5);
+			llOwnerSay((string)(a + p));
+		} else {
+			integer b = _new_integer(7);
+			llOwnerSay((string)b);
+		}
+	}
+	default { state_entry() { myFunc(1); } }
+OUTPUT:
+	myFunc(integer p) {
+		integer _sl0;
+		if (_new_integer(1) > 0) {
+			_sl0 = _new_integer(5);
+			llOwnerSay((string)(_sl0 + p));
+		} else {
+			_sl0 = _new_integer(7);
+			llOwnerSay((string)_sl0);
+		}
+	}
+	default { state_entry() { myFunc(1); } }
