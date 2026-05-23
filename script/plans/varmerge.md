@@ -5,6 +5,74 @@ It is intended for Sonnet 4.6 to implement without further input.
 
 ---
 
+## Status (as of 2026-05-23)
+
+**COMPLETE.**  Both phases are implemented, tested, and committed.
+
+| Section | Status | Notes |
+|---------|--------|-------|
+| §3 Algorithm Overview | DONE | Implemented as specified |
+| §4.1 Pragma gate | DONE | `#pragma mergeVars` gates the pass |
+| §4.2 New file | DONE | `script/optimize-varmerge.go` created; `script/lex.go` also needed a `case "mergeVars":` line in the pragma whitelist (plan said only `optimize.go` would be touched -- this was an omission in the plan) |
+| §4.3 `hasJump` | DONE | Implemented as specified |
+| §4.4 `zeroExprForType` | DONE | Implemented as specified |
+| §4.5 Data structures | DONE | `localVar` struct as specified |
+| §4.6 Full `MergeVars` | DONE | See deviations below |
+| §4.7 Pipeline insertion | DONE | Inserted in `optimize.go` as specified |
+| §5 Edge cases | DONE | All handled |
+| §6 Test cases | DONE | 7 phase-1 tests; used `_new_integer()` instead of constants or forward-declared `condition()` -- see §6 deviation note |
+| §7 Approach validation | DONE | Confirmed before coding |
+| §8.1–8.6 Parameter slot reuse | DONE | Implemented; see §8 deviation notes |
+| §8.7 Parameter reuse tests | DONE | 4 tests added (2 regular-local, 2 `_sl*`-synthetic) |
+
+### Implementation deviations from the plan
+
+**§4.6 / §8.3 -- `lastReadIdx` algorithm:**
+The plan describes a tail-block backward scan using `Block.VariableStatus(uid)`.
+The actual implementation uses a **forward scan of single-statement blocks** instead:
+```go
+lastReadIdx := -1
+for i, stmt := range body.Statements {
+    b := &Block{Statements: []Statement{stmt}}
+    if b.VariableStatus(param.Source.Uid) == VReferenced {
+        lastReadIdx = i
+    }
+}
+```
+Reason: `Block.variableStatus` returns on the **first** non-`VIgnored` result,
+not the last.  A backward tail-block scan would find the last i where the tail
+has ANY read, but because the tail may contain multiple reads, it can't
+distinguish which statement contains the last read.  The forward
+single-statement scan is correct and equivalent.
+
+**§8.5 -- `_sl*` absorption: no extra `p = zero_or_init` insertion needed:**
+The plan says to insert `p = zero_or_init` at the former `_sl*` declaration
+site.  In practice, phase 1 already inserts zero-init assignments inside the
+branches (e.g., `_sl0 = 0;`) for every member that lacked an initializer.
+After renaming those to `p`, the zero-inits (`p = 0;`) are already in place
+and can be elided by the subsequent `CheckVars` pass if they are overwritten
+before any read.  No extra insertion is needed.
+
+**§6 -- Test cases use `_new_integer()` not constants:**
+The plan's example inputs used integer constants (`5`, `7`) and a
+forward-declared `condition()` function.  Integer constants get constant-folded
+and `if (constant)` gets simplified, obscuring the merge.  Forward declarations
+print as `// integer condition();` (commented out) in the output, breaking the
+OUTPUT comparison.  The actual tests use `_new_integer(integer v)`, a built-in
+test helper (declared in `scope.go`'s `initScope`) that has a side effect and
+prevents folding.
+
+**§6.5 -- Zero-init cleanup:**
+The plan claimed `CheckVars` would always clean up zero-init assignments left
+by `MergeVars`.  In practice, `ElideUnusedAssignments` (which does the cleanup)
+only runs inside the main optimization loop, **not** after `MergeVars`.  The
+extra `CheckVars` call added in §4.7 handles only the case where `CheckVars`
+itself can prove the zero-init is overwritten before any read.  The test case
+`zero-init-insertion` reflects the actual output (zero-inits remain when the
+variable IS read later).
+
+---
+
 ## 0. Background
 
 In LSL/Mono all local variables are allocated when a function is entered,
@@ -79,7 +147,7 @@ of if/else-if, etc.).
 
 ---
 
-## 3. Algorithm Overview
+## 3. Algorithm Overview  ✓ DONE
 
 Per function/event body:
 
@@ -107,9 +175,9 @@ whose value is never read before being overwritten.
 
 ---
 
-## 4. Detailed Implementation
+## 4. Detailed Implementation  ✓ DONE
 
-### 4.1 Pragma Gate
+### 4.1 Pragma Gate  ✓
 
 Gate on `#pragma mergeVars`.  Add the check at the top of `MergeVars()`:
 
@@ -121,7 +189,7 @@ if !s.lexer.pragmas["mergeVars"] {
 
 Pattern identical to `ShrinkNames`, `HoistConstants`, `UnusedParams`.
 
-### 4.2 New File: `script/optimize-varmerge.go`
+### 4.2 New File: `script/optimize-varmerge.go`  ✓ (also added `case "mergeVars":` to `lex.go` pragma whitelist -- plan omission)
 
 Create this file in the `script` package.  It contains:
 
@@ -134,7 +202,7 @@ Create this file in the `script` package.  It contains:
 Do NOT add anything to existing files except the two call sites in `optimize.go`
 (section 4.7 below).
 
-### 4.3 Helper: `hasJump`
+### 4.3 Helper: `hasJump`  ✓
 
 ```go
 // hasJump returns true if any Jump node exists anywhere under n.
@@ -150,7 +218,7 @@ func hasJump(n Node) bool {
 }
 ```
 
-### 4.4 Helper: `zeroExprForType`
+### 4.4 Helper: `zeroExprForType`  ✓
 
 The existing `zeroExprFor` in `optimize-expand-struct.go` does not handle
 LIST.  Provide a version that does:
@@ -164,7 +232,7 @@ func zeroExprForType(t KeyWord, yy yySymType) Expression {
 }
 ```
 
-### 4.5 Data Structures Inside `MergeVars`
+### 4.5 Data Structures Inside `MergeVars`  ✓
 
 ```go
 type localVar struct {
@@ -176,7 +244,7 @@ type localVar struct {
 }
 ```
 
-### 4.6 Full `MergeVars` Function
+### 4.6 Full `MergeVars` Function  ✓ (see §8 deviation notes for lastReadIdx algorithm and _sl* absorption)
 
 Below is a pseudocode-annotated sketch; implement this literally in Go.
 
@@ -428,7 +496,7 @@ func (s *Script) MergeVars() {
    have different `Scope.id`), but it is simpler to just keep the counter
    monotonically increasing.
 
-### 4.7 Pipeline Insertion in `optimize.go`
+### 4.7 Pipeline Insertion in `optimize.go`  ✓
 
 In the `Optimize()` function, after the second optimization loop ends and
 `CheckVars` has run, add:
@@ -464,7 +532,7 @@ The exact insertion point (showing context from `optimize.go`):
 
 ---
 
-## 5. Edge Cases
+## 5. Edge Cases  ✓ DONE
 
 | Situation | Handling |
 |-----------|----------|
@@ -482,7 +550,14 @@ The exact insertion point (showing context from `optimize.go`):
 
 ---
 
-## 6. Test Cases
+## 6. Test Cases  ✓ DONE
+
+> **Deviation:** Tests use `_new_integer(integer v)` (a built-in test helper
+> in `initScope`) rather than integer constants or `condition()`.  Integer
+> constants get constant-folded.  Forward declarations print as
+> `// integer condition();` (commented out), breaking OUTPUT comparisons.
+> `_new_integer` has a side effect that prevents folding and is always available
+> in the test environment.
 
 Add a new test case file `script/test_cases/test-merge-vars`.  Use the same
 format as `test-shrink-names` (NAME/INPUT/OUTPUT blocks).
@@ -610,6 +685,13 @@ OUTPUT:
 
 ### 6.5 Zero-init insertion and cleanup
 
+> **Deviation:** The plan claimed `CheckVars` would clean up zero-init
+> assignments.  In practice `ElideUnusedAssignments` (which does this) only
+> runs inside the main optimisation loop, not after `MergeVars`.  The extra
+> `CheckVars` call in §4.7 handles only the narrow case where the zero-init is
+> provably overwritten before any read.  The real test (`zero-init-insertion`)
+> checks that zero-inits **remain** when the merged slot IS read later.
+
 When a variable has no initializer, a zero-init is inserted.  If the variable
 is immediately assigned before any read, `CheckVars` (run after `MergeVars`)
 should elide the zero-init.
@@ -700,7 +782,7 @@ OUTPUT:
 
 ---
 
-## 7. Approach Validation Before Coding
+## 7. Approach Validation Before Coding  ✓ DONE
 
 Before writing `optimize-varmerge.go`, verify the following by reading the
 relevant existing optimizer code:
@@ -727,7 +809,7 @@ relevant existing optimizer code:
 
 ---
 
-## 8. Extension: Parameter Slot Reuse
+## 8. Extension: Parameter Slot Reuse  ✓ DONE
 
 This section describes an extension to `MergeVars` that reuses parameter slots
 for local variables once the parameter value is no longer needed.  It is more
@@ -770,7 +852,7 @@ The AST transformation is otherwise identical: replace the local's
 `VariableDecl` with a `Binop` assignment to the parameter, rename all
 `LValue` references from the local's `Source` to the parameter's `Source`.
 
-### 8.3 Liveness Check: "Is the parameter dead after point X?"
+### 8.3 Liveness Check: "Is the parameter dead after point X?"  ✓ (implemented differently -- see status deviation note)
 
 Use the existing `VariableStatus` infrastructure.  Given the function body and
 a split index `i` (the statement after which we claim the parameter is dead):
@@ -799,7 +881,7 @@ last reference.  This is conservative and safe: we may miss some merge
 opportunities, but we will never incorrectly merge a parameter that is still
 live.
 
-### 8.4 Finding Compatible Local Variables
+### 8.4 Finding Compatible Local Variables  ✓
 
 After establishing that parameter `p` (type T) is dead after statement index
 `i`, collect all `VariableDecl` nodes in the function whose:
@@ -816,7 +898,7 @@ from phase 1).  The parameter slot counts as an additional "color" in the
 graph coloring: assign `p`'s color to the highest-frequency eligible local,
 and let the remaining locals continue through phase 1's coloring.
 
-### 8.5 Interaction with Phase 1
+### 8.5 Interaction with Phase 1  ✓ (see status deviation note re: no extra insertion needed)
 
 Run parameter reuse AFTER the sibling-scope pass within the same `MergeVars`
 function.  The phase 1 pass may have already merged some locals together.
@@ -832,12 +914,12 @@ parameter slot:
    (i.e., the first statement that now references `p` in its new local-variable
    role; this is actually the first merged local's original declaration point).
 
-### 8.6 Gate
+### 8.6 Gate  ✓
 
 Parameter reuse is part of `#pragma mergeVars` — no separate pragma needed.
 It is simply an additional sub-pass that runs if the basic pass is enabled.
 
-### 8.7 Test Cases for Parameter Reuse
+### 8.7 Test Cases for Parameter Reuse  ✓ (4 tests: 2 regular-local, 2 _sl*-synthetic)
 
 Add to `script/test_cases/test-merge-vars`:
 
@@ -892,19 +974,18 @@ OUTPUT:
 
 ---
 
-## 9. Files Modified
+## 9. Files Modified  ✓ DONE
 
-| File | Change |
-|------|--------|
-| `script/optimize-varmerge.go` | **Create (new file)** -- all new code |
-| `script/optimize.go` | Add 5 lines after `s.CheckVars()` (section 4.7) |
-| `script/test_cases/test-merge-vars` | **Create (new file)** -- test cases |
-
-No other files need modification.
+| File | Change | Status |
+|------|--------|--------|
+| `script/optimize-varmerge.go` | **Create (new file)** -- all new code | ✓ created |
+| `script/optimize.go` | Add 5 lines after `s.CheckVars()` (section 4.7) | ✓ done |
+| `script/lex.go` | Add `case "mergeVars":` to pragma whitelist | ✓ done (plan omission) |
+| `script/test_cases/test-merge-vars` | **Create (new file)** -- 11 test cases | ✓ created |
 
 ---
 
-## 9. Build and Test
+## 10. Build and Test  ✓ DONE
 
 ```
 cd ~/lsl/lslparse/script
