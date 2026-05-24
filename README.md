@@ -148,7 +148,7 @@ receives the output.
 | `--pp`                 | Pretty-print mode: implies `--std` and `--noopt`; reformats standard LSL without any optimization |
 | `--defage=DURATION`    | Maximum age of the built-in function definition cache    |
 | `--defcache=PATH`      | Path to the definition cache file                        |
-| `--defsours=URL`       | URL of the remote function definitions source            |
+| `--defsource=URL`      | URL of the remote function definitions source            |
 
 ### Configuration Files
 
@@ -1309,6 +1309,11 @@ their return value is discarded.
 `$reference` prevents a function from being eliminated even when no call site
 is visible, which is necessary for functions called through reflection or
 registered as callbacks in ways the optimizer cannot trace.
+
+`$idempotent(funcName, state)` is reserved for a future optimization and is
+currently a no-op.  The `state` argument must be one of `"always"`,
+`"never"`, or `"rezzed"`.  Declarations are accepted and parsed but have no
+effect on the optimizer.
 
 ### Elidable Event Handlers
 
