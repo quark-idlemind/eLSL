@@ -58,11 +58,10 @@ INPUT:	foo
 OUTPUT:
 	foo() {
 		integer j;
-		integer i;
-		i = 2;
+		integer i = 2;
 		if (j)
 			i = 3;
-		llOwnerSay((string)i); 
+		llOwnerSay((string)i);
 	}
 
 NAME:	assignment-5
@@ -82,12 +81,11 @@ INPUT:	foo
 OUTPUT:
 	foo() {
 		integer j;
-		integer i;
-		i = 2;
+		integer i = 2;
 		if (j) {
 		} else
 			i = 3;
-		llOwnerSay((string)i); 
+		llOwnerSay((string)i);
 	}
 
 NAME:	assignment-6
@@ -214,10 +212,8 @@ INPUT:	foo
 OUTPUT:
 	integer bar(integer x) { return 0; }
 	foo() {
-		integer i;
 		bar(0);
-		i = 2;
-		llOwnerSay((string)i);
+		llOwnerSay((string)2);
 	}
 
 NAME:	assignment-12
@@ -652,9 +648,8 @@ INPUT:	foo
 	}
 OUTPUT:
 	foo() {
-	    integer a;
-	    string s;
-	    s = (string)(a + a);
+		integer a;
+		string s = (string)(a + a);
 	}
 NAME:	test0070
 INPUT:	foo

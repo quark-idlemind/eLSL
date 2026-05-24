@@ -13,13 +13,13 @@ INPUT:
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-		integer _sl0;
+		integer __ZZ0;
 		if (_new_integer(1) > 0) {
-			_sl0 = _new_integer(5);
-			llOwnerSay((string)_sl0);
+			__ZZ0 = _new_integer(5);
+			llOwnerSay((string)__ZZ0);
 		} else {
-			_sl0 = _new_integer(7);
-			llOwnerSay((string)_sl0);
+			__ZZ0 = _new_integer(7);
+			llOwnerSay((string)__ZZ0);
 		}
 	}
 	default { state_entry() { myFunc(); } }
@@ -114,20 +114,70 @@ INPUT:
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-		integer _sl0;
+		integer __ZZ0;
 		integer result;
 		if (_new_integer(1) > 0) {
-			_sl0 = 0;
-			_sl0 = _new_integer(10);
-			result = result + _sl0;
+			__ZZ0 = _new_integer(10);
+			result = result + __ZZ0;
 		} else {
-			_sl0 = 0;
-			_sl0 = _new_integer(42);
-			result = result + _sl0;
+			__ZZ0 = _new_integer(42);
+			result = result + __ZZ0;
 		}
 		llOwnerSay((string)result);
 	}
 	default { state_entry() { myFunc(); } }
+
+NAME:	zero-init-insertion-keep
+INPUT:
+	#pragma mergeVars
+	myFunc() {
+		integer result;
+		if (_new_integer(1) > 0) {
+			integer x;
+			x = x + _new_integer(10);
+			result = result + x;
+		} else {
+			integer y;
+			y = y + _new_integer(42);
+			result = result + y;
+		}
+		llOwnerSay((string)result);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+		integer __ZZ0;
+		integer result;
+		if (_new_integer(1) > 0) {
+			__ZZ0 = 0;
+			__ZZ0 = __ZZ0 + _new_integer(10);
+			result = result + __ZZ0;
+		} else {
+			__ZZ0 = 0;
+			__ZZ0 = __ZZ0 + _new_integer(42);
+			result = result + __ZZ0;
+		}
+		llOwnerSay((string)result);
+	}
+	default { state_entry() { myFunc(); } }
+
+NAME:	zero-init-param-slot
+INPUT:
+	#pragma mergeVars
+	myFunc(integer p) {
+		llOwnerSay((string)p);
+		integer x;
+		x = _new_integer(5);
+		llOwnerSay((string)x);
+	}
+	default { state_entry() { myFunc(1); } }
+OUTPUT:
+	myFunc(integer p) {
+		llOwnerSay((string)p);
+		p = _new_integer(5);
+		llOwnerSay((string)p);
+	}
+	default { state_entry() { myFunc(1); } }
 
 NAME:	three-way-merge
 INPUT:
@@ -149,17 +199,17 @@ INPUT:
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-		integer _sl0;
+		integer __ZZ0;
 		integer r;
 		if (_new_integer(1) == 1) {
-			_sl0 = _new_integer(10);
-			r = _sl0;
+			__ZZ0 = _new_integer(10);
+			r = __ZZ0;
 		} else if (_new_integer(1) == 2) {
-			_sl0 = _new_integer(20);
-			r = _sl0;
+			__ZZ0 = _new_integer(20);
+			r = __ZZ0;
 		} else {
-			_sl0 = _new_integer(30);
-			r = _sl0;
+			__ZZ0 = _new_integer(30);
+			r = __ZZ0;
 		}
 		llOwnerSay((string)r);
 	}
@@ -267,13 +317,13 @@ INPUT:
 	default { state_entry() { myFunc(1); } }
 OUTPUT:
 	myFunc(integer p) {
-		integer _sl0;
+		integer __ZZ0;
 		if (_new_integer(1) > 0) {
-			_sl0 = _new_integer(5);
-			llOwnerSay((string)(_sl0 + p));
+			__ZZ0 = _new_integer(5);
+			llOwnerSay((string)(__ZZ0 + p));
 		} else {
-			_sl0 = _new_integer(7);
-			llOwnerSay((string)_sl0);
+			__ZZ0 = _new_integer(7);
+			llOwnerSay((string)__ZZ0);
 		}
 	}
 	default { state_entry() { myFunc(1); } }

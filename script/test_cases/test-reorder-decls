@@ -1,0 +1,236 @@
+NAME:	basic-reorder-no-init
+INPUT:
+	#pragma reorderDecls
+	myFunc() {
+		integer rare;
+		integer frequent;
+		frequent = 1;
+		frequent = frequent + 1;
+		frequent = frequent + 1;
+		rare = frequent;
+		llOwnerSay((string)frequent + " " + (string)rare);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+		integer frequent = 1;
+		integer rare;
+		++frequent;
+		++frequent;
+		rare = frequent;
+		llOwnerSay((string)frequent + " " + (string)rare);
+	}
+	default { state_entry() { myFunc(); } }
+
+NAME:	init-dependency-kept
+INPUT:
+	#pragma reorderDecls
+	myFunc() {
+		integer a = _new_integer(5);
+		integer b = a + 1;
+		llOwnerSay((string)b);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+		integer a = _new_integer(5);
+		integer b = a + 1;
+		llOwnerSay((string)b);
+	}
+	default { state_entry() { myFunc(); } }
+
+NAME:	no-pragma
+INPUT:
+	myFunc() {
+		integer rare;
+		integer frequent;
+		frequent = 1;
+		frequent = frequent + 1;
+		rare = frequent;
+		llOwnerSay((string)(frequent + rare));
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+		integer rare;
+		integer frequent = 1;
+		++frequent;
+		rare = frequent;
+		llOwnerSay((string)(frequent + rare));
+	}
+	default { state_entry() { myFunc(); } }
+
+NAME:	init-dependency-separated
+INPUT:
+	#pragma reorderDecls
+	myFunc() {
+		integer a = _new_integer(5);
+		integer b = a + 1;
+		b = _new_integer(b);
+		b = _new_integer(b);
+		b = _new_integer(b);
+		b = _new_integer(b);
+		b = _new_integer(b);
+		b = _new_integer(b);
+		b = _new_integer(b);
+		b = _new_integer(b);
+		b = _new_integer(b);
+		b = _new_integer(b);
+		llOwnerSay((string)b);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+		integer b;
+		integer a = _new_integer(5);
+		b = a + 1;
+		b = _new_integer(b);
+		b = _new_integer(b);
+		b = _new_integer(b);
+		b = _new_integer(b);
+		b = _new_integer(b);
+		b = _new_integer(b);
+		b = _new_integer(b);
+		b = _new_integer(b);
+		b = _new_integer(b);
+		b = _new_integer(b);
+		llOwnerSay((string)b);
+	}
+	default { state_entry() { myFunc(); } }
+
+NAME:	merge-then-reorder-result-first
+INPUT:
+	#pragma mergeVars
+	#pragma reorderDecls
+	myFunc() {
+		integer result;
+		if (_new_integer(1) > 0) {
+			integer a = _new_integer(10);
+			result = a;
+			result = _new_integer(result);
+			result = _new_integer(result);
+			result = _new_integer(result);
+			result = _new_integer(result);
+		} else {
+			integer b = _new_integer(20);
+			result = b;
+		}
+		llOwnerSay((string)result);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+		integer result;
+		integer __ZZ0;
+		if (_new_integer(1) > 0) {
+			__ZZ0 = _new_integer(10);
+			result = __ZZ0;
+			result = _new_integer(result);
+			result = _new_integer(result);
+			result = _new_integer(result);
+			result = _new_integer(result);
+		} else {
+			__ZZ0 = _new_integer(20);
+			result = __ZZ0;
+		}
+		llOwnerSay((string)result);
+	}
+	default { state_entry() { myFunc(); } }
+
+NAME:	merge-then-reorder
+INPUT:
+	#pragma mergeVars
+	#pragma reorderDecls
+	myFunc() {
+		integer result;
+		if (_new_integer(1) > 0) {
+			integer a = _new_integer(10);
+			result = result + a + a + a;
+		} else {
+			integer b = _new_integer(20);
+			result = result + b;
+		}
+		llOwnerSay((string)result);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+		integer __ZZ0;
+		integer result;
+		if (_new_integer(1) > 0) {
+			__ZZ0 = _new_integer(10);
+			result = result + __ZZ0 + __ZZ0 + __ZZ0;
+		} else {
+			__ZZ0 = _new_integer(20);
+			result = result + __ZZ0;
+		}
+		llOwnerSay((string)result);
+	}
+	default { state_entry() { myFunc(); } }
+
+NAME:	side-effect-order-preserved
+INPUT:
+	#pragma reorderDecls
+	integer sideA() { llOwnerSay("A"); return 1; }
+	integer sideB() { llOwnerSay("B"); return 2; }
+	myFunc() {
+		integer rare = sideA();
+		integer freq = sideB();
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		freq = freq + 1;
+		llOwnerSay((string)(rare + freq));
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	integer sideA() {
+		llOwnerSay("A");
+		return 1;
+	}
+	integer sideB() {
+		llOwnerSay("B");
+		return 2;
+	}
+	myFunc() {
+		integer rare = sideA();
+		integer freq = sideB();
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		++freq;
+		llOwnerSay((string)(rare + freq));
+	}
+	default { state_entry() { myFunc(); } }

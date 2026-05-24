@@ -1,0 +1,136 @@
+NAME:	no-init-fold-param
+INPUT:
+	myFunc(integer p) {
+		integer a;
+		a = p;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { myFunc(0); } }
+OUTPUT:
+	myFunc(integer p) {
+		integer a = p;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { myFunc(0); } }
+
+NAME:	const-init-overwrite-param
+INPUT:
+	myFunc(integer p) {
+		integer a = 3;
+		a = p;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { myFunc(0); } }
+OUTPUT:
+	myFunc(integer p) {
+		integer a = p;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { myFunc(0); } }
+
+NAME:	non-adjacent-fold
+INPUT:
+	myFunc(integer p) {
+		integer a = 3;
+		llOwnerSay("start");
+		a = p;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { myFunc(0); } }
+OUTPUT:
+	myFunc(integer p) {
+		integer a = p;
+		llOwnerSay("start");
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { myFunc(0); } }
+
+NAME:	motivating-example
+INPUT:
+	myFunc(integer p, integer q) {
+		integer a = 3;
+		integer b;
+		b = q;
+		a = p;
+		llOwnerSay((string)a);
+		llOwnerSay((string)b);
+	}
+	default { state_entry() { myFunc(1, 2); } }
+OUTPUT:
+	myFunc(integer p, integer q) {
+		integer a = p;
+		integer b = q;
+		llOwnerSay((string)a);
+		llOwnerSay((string)b);
+	}
+	default { state_entry() { myFunc(1, 2); } }
+
+NAME:	no-fold-read-before-write
+INPUT:
+	myFunc(integer p, integer q) {
+		integer a = p;
+		llOwnerSay((string)a);
+		a = q;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { myFunc(0, 1); } }
+OUTPUT:
+	myFunc(integer p, integer q) {
+		integer a = p;
+		llOwnerSay((string)a);
+		a = q;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { myFunc(0, 1); } }
+
+NAME:	no-fold-side-effect-init
+INPUT:
+	myFunc(integer p) {
+		integer a = _new_integer(5);
+		a = p;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { myFunc(0); } }
+OUTPUT:
+	myFunc(integer p) {
+		integer a = _new_integer(5);
+		a = p;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { myFunc(0); } }
+
+NAME:	no-fold-side-effect-rhs
+INPUT:
+	myFunc() {
+		integer a = 3;
+		a = _new_integer(5);
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+		integer a = 3;
+		a = _new_integer(5);
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { myFunc(); } }
+
+NAME:	no-fold-modified-between
+INPUT:
+	myFunc(integer p) {
+		integer q = p;
+		integer a = 3;
+		++q;
+		a = q;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { myFunc(0); } }
+OUTPUT:
+	myFunc(integer p) {
+		integer q = p;
+		integer a = 3;
+		++q;
+		a = q;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { myFunc(0); } }

@@ -1,0 +1,226 @@
+package script
+
+// ElideDeadInits removes dead initial values from body-level VariableDecl
+// nodes when the initial value is overwritten before being read.
+//
+// Algorithm: for each body-level VariableDecl D with a side-effect-free
+// initializer (or no initializer), scan forward through body.Statements
+// for the first read or write of D's variable.  If the first occurrence is
+// a write-only, body-level simple assignment W (i.e. VariableStatus returns
+// VAssigned), and W's RHS is "transportable" to D's position, D's
+// initializer is replaced with W's RHS and W is removed.
+//
+// "Transportable" means:
+//   - W's RHS has no side effects
+//   - Every variable referenced by W's RHS is either a parameter/global
+//     (not in the body-level declIdx map) or is declared before D in the body
+//   - None of those referenced variables have been written in
+//     body.Statements[D+1 .. W-1]
+//
+// Bodies containing jump statements are skipped (as in MergeVars/ReorderDecls)
+// because a goto can bypass a declaration, invalidating the analysis.
+func (s *Script) ElideDeadInits() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+
+	changed := false
+	defer func() {
+		if changed {
+			s.changed = true
+		}
+	}()
+
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		var body *Block
+		switch fn := n.(type) {
+		case *Function:
+			if fn.Body == nil {
+				return true
+			}
+			body = fn.Body
+		case *Event:
+			if fn.Body == nil {
+				return true
+			}
+			body = fn.Body
+		default:
+			return true
+		}
+
+		if hasJump(body) {
+			return true
+		}
+
+		if elideDeadInitsBody(body) {
+			changed = true
+			s.needsReparent = true
+		}
+		return true
+	})
+}
+
+// elideDeadInitsBody applies dead-init elision to one function/event body.
+// Returns true if any change was made.
+func elideDeadInitsBody(body *Block) bool {
+	// Build declIdx: UID -> statement index for body-level VariableDecls.
+	// isTransportable uses this to confirm that variables referenced by
+	// W's RHS are already in scope at D's position.
+	declIdx := map[UniqueID]int{}
+	for i, stmt := range body.Statements {
+		as, ok := stmt.(*AStatement)
+		if !ok {
+			continue
+		}
+		vd, ok2 := as.Node.(*VariableDecl)
+		if !ok2 {
+			continue
+		}
+		if vd.Source != nil {
+			declIdx[vd.Source.Uid] = i
+		}
+	}
+
+	changed := false
+	for i := 0; i < len(body.Statements); i++ {
+		as, ok := body.Statements[i].(*AStatement)
+		if !ok {
+			continue
+		}
+		vd, ok2 := as.Node.(*VariableDecl)
+		if !ok2 {
+			continue
+		}
+		src := vd.Source
+		if src == nil || src.IsParameter || src.Referenced || vd.StructName != "" {
+			continue
+		}
+		// Skip when D's initializer has side effects: removing it would drop
+		// a required evaluation (e.g. integer a = foo(); a = 6; must still
+		// call foo()).
+		if vd.Value != nil && hasSideEffect(vd.Value) {
+			continue
+		}
+
+		// Scan forward for the first read or write of src.Uid.
+		writtenSinceD := map[UniqueID]bool{}
+		for wi := i + 1; wi < len(body.Statements); wi++ {
+			stmt := body.Statements[wi]
+			status := stmt.VariableStatus(src.Uid)
+			switch status {
+			case VIgnored:
+				// Accumulate writes made by this intermediate statement so
+				// isTransportable can verify W's RHS hasn't been invalidated.
+				collectWriteTargets(stmt, writtenSinceD)
+				continue
+
+			case VAssigned:
+				// First occurrence is a write-only assignment.  Only proceed
+				// when it is a direct body-level simple assignment:
+				//   src = rhs
+				was, ok3 := stmt.(*AStatement)
+				if !ok3 {
+					break
+				}
+				bin, ok4 := was.Node.(*Binop)
+				if !ok4 || bin.Op != '=' {
+					break
+				}
+				lv, ok5 := bin.Left.(*LValue)
+				if !ok5 || lv.Source != src {
+					break
+				}
+				rhs := bin.Right
+				// RHS with side effects cannot be moved to an earlier position
+				// (reordering may change observable behaviour).
+				if hasSideEffect(rhs) {
+					break
+				}
+				if !isTransportable(rhs, i, declIdx, writtenSinceD) {
+					break
+				}
+				// Replace D's initializer with rhs and remove W.
+				vd.Value = rhs.Clone().(Expression)
+				body.Statements = append(
+					body.Statements[:wi],
+					body.Statements[wi+1:]...,
+				)
+				// Shift declIdx for declarations that were after wi.
+				for uid, idx := range declIdx {
+					if idx > wi {
+						declIdx[uid] = idx - 1
+					}
+				}
+				changed = true
+
+			default:
+				// VReferenced or VPartial: variable is read before it is
+				// unconditionally written; cannot elide the initializer.
+			}
+			break
+		}
+	}
+	return changed
+}
+
+// collectWriteTargets records all variables written anywhere inside n into
+// the written map.  This covers writes inside nested blocks, loops, etc.
+func collectWriteTargets(n Node, written map[UniqueID]bool) {
+	n.Walk(SelfFirst, nil, func(inner Node, _ []Node, _ int) bool {
+		switch t := inner.(type) {
+		case *Binop:
+			if assignment[t.Op] {
+				if lv, ok := t.Left.(*LValue); ok && lv.Source != nil {
+					written[lv.Source.Uid] = true
+				}
+			}
+		case *Postfix:
+			if lv, ok := t.Left.(*LValue); ok && lv.Source != nil {
+				written[lv.Source.Uid] = true
+			}
+		case *Prefix:
+			if t.Op == INC_OP || t.Op == DEC_OP {
+				if lv, ok := t.Right.(*LValue); ok && lv.Source != nil {
+					written[lv.Source.Uid] = true
+				}
+			}
+		}
+		return true
+	})
+}
+
+// isTransportable reports whether expr can safely be evaluated at the
+// position of body.Statements[declI] (i.e. hoisted from its current
+// location without changing program semantics).
+//
+// Conditions (caller must have already verified no side effects):
+//   - Every LValue in expr is either not a body-level local (parameter or
+//     global), or is declared at body-statement index < declI.
+//   - None of those LValues appears in writtenSinceD (meaning they have not
+//     been written between D and the write statement W).
+func isTransportable(expr Expression, declI int, declIdx map[UniqueID]int, writtenSinceD map[UniqueID]bool) bool {
+	ok := true
+	expr.Walk(SelfFirst, nil, func(inner Node, _ []Node, _ int) bool {
+		if !ok {
+			return false
+		}
+		lv, isLV := inner.(*LValue)
+		if !isLV {
+			return true
+		}
+		if lv.Source == nil {
+			return true
+		}
+		// Modified between D and W?
+		if writtenSinceD[lv.Source.Uid] {
+			ok = false
+			return false
+		}
+		// Declared at or after D in the body (not yet in scope at D)?
+		if idx, inBody := declIdx[lv.Source.Uid]; inBody && idx >= declI {
+			ok = false
+			return false
+		}
+		return true
+	})
+	return ok
+}

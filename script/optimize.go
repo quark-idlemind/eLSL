@@ -167,10 +167,12 @@ func (s *Script) Optimize() {
 	s.WalkStates(nil)
 	s.CheckVars()
 	s.MergeVars()
+	s.ElideDeadInits()
 	if s.changed {
 		s.changed = false
 		s.CheckVars()
 	}
+	s.ReorderDecls()
 	s.HoistConstants()
 	s.RewriteListAppends()
 	s.RewriteListLiterals()

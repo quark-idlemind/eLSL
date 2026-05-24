@@ -1738,6 +1738,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "shrinkNames":
 	case "standard":
 	case "mergeVars":
+	case "reorderDecls":
 	case "unusedParams":
 	case "print-call-tree":
 	case "print-tree-post":

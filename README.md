@@ -59,6 +59,7 @@ as a comment block so you can re-import and edit it later.
   - [Preserved Comment Lines](#preserved-comment-lines)
   - [L2R Evaluation Marker](#l2r-evaluation-marker)
   - [Predefined Constants](#predefined-constants)
+  - [Reserved Identifier Prefix](#reserved-identifier-prefix)
   - [Function Aliasing](#function-aliasing)
   - [Custom Event Declarations](#custom-event-declarations)
 - [Semantic Checks](#semantic-checks)
@@ -1329,6 +1330,15 @@ The following constants are injected automatically without any declaration:
 | `NULL`          | Null character (ASCII 0) as a string     |
 | `SEPARATOR`     | Non-printable string separator character |
 | `SEPARATOR1`-`SEPARATOR4` | Additional separator characters |
+
+### Reserved Identifier Prefix
+
+Identifiers beginning with `__ZZ` are reserved for use by the optimizer
+itself.  Internal passes (currently variable-slot merging) synthesize
+fresh names using this prefix.  User code must not declare any
+identifier (variable, parameter, function, state, or label) whose name
+starts with `__ZZ`; if such a name appears in user source it may be
+shadowed or renamed unpredictably by later passes.
 
 ### Function Aliasing
 

@@ -1908,6 +1908,9 @@ func (r *Return) String() string {
 	return fmt.Sprintf("return %v;"+Newline, r.Expr)
 }
 func (r Return) variableStatus(uid UniqueID) VStatus {
+	if r.Expr == nil {
+		return VIgnored
+	}
 	return r.Expr.VariableStatus(uid)
 }
 

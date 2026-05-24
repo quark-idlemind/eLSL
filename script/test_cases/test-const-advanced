@@ -372,9 +372,7 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		list l;
-		l = (list)20 + 30;
-		llOwnerSay(llList2String(l, 0));
+		llOwnerSay(llList2String((list)20 + 30, 0));
 	}
 	default {
 		state_entry() {

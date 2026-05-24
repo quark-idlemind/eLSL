@@ -45,7 +45,7 @@ func zeroExprForType(t KeyWord, yy yySymType) Expression {
 // same type into a single slot, reducing per-call memory footprint.
 // Enabled by #pragma mergeVars.
 //
-// Phase 1: merge sibling-scope locals into synthetic _sl* slots.
+// Phase 1: merge sibling-scope locals into synthetic __ZZ* slots.
 // Phase 2: reuse parameter slots for locals declared after the parameter's
 // last read.
 func (s *Script) MergeVars() {
@@ -100,7 +100,7 @@ func (s *Script) MergeVars() {
 			return true
 		}
 
-		// syntheticUIDs tracks the UIDs of _sl* slots created by phase 1.
+		// syntheticUIDs tracks the UIDs of __ZZ* slots created by phase 1.
 		// Phase 2 skips these (they need special removal logic not yet implemented).
 		syntheticUIDs := map[UniqueID]bool{}
 
@@ -209,7 +209,7 @@ func (s *Script) MergeVars() {
 
 					// Create a slot declaration at the function/event body top.
 					typ := vars[indices[members[0]]].decl.Type
-					slotName := fmt.Sprintf("_sl%d", slotCounter)
+					slotName := fmt.Sprintf("__ZZ%d", slotCounter)
 					slotCounter++
 
 					yy := body.yy
@@ -245,19 +245,49 @@ func (s *Script) MergeVars() {
 							Source: slotSrc,
 						}
 
-						// Use a zero-init if the original variable had no initializer.
+						// Use a zero-init if the original variable had no initializer,
+						// unless the immediately-following statement in the same block
+						// is a direct, write-only assignment to this variable -- in
+						// that case the zero-init would be a dead store, so we remove
+						// the decl statement from the block entirely.
 						var initExpr Expression
 						if vd.Value != nil {
 							initExpr = vd.Value.Clone().(Expression)
 						} else {
-							initExpr = zeroExprForType(typ, vdYY)
+							skipZero := false
+							for si, s := range v.block.Statements {
+								if s != v.stmt {
+									continue
+								}
+								if si+1 < len(v.block.Statements) {
+									if as, ok := v.block.Statements[si+1].(*AStatement); ok {
+										if bin, ok2 := as.Node.(*Binop); ok2 && bin.Op == '=' {
+											if lv, ok3 := bin.Left.(*LValue); ok3 &&
+												lv.Source == v.src &&
+												bin.Right.VariableStatus(v.src.Uid) == VIgnored {
+												v.block.Statements = append(
+													v.block.Statements[:si],
+													v.block.Statements[si+1:]...,
+												)
+												skipZero = true
+											}
+										}
+									}
+								}
+								break
+							}
+							if !skipZero {
+								initExpr = zeroExprForType(typ, vdYY)
+							}
 						}
 
-						v.stmt.Node = &Binop{
-							yy:    vdYY,
-							Op:    '=',
-							Left:  slotLV,
-							Right: initExpr,
+						if initExpr != nil {
+							v.stmt.Node = &Binop{
+								yy:    vdYY,
+								Op:    '=',
+								Left:  slotLV,
+								Right: initExpr,
+							}
 						}
 
 						// Rename all LValue references from this member's source
@@ -291,14 +321,14 @@ func (s *Script) MergeVars() {
 		}
 
 		// Re-scan body.Statements for body-level VariableDecls.
-		// (Phase 1 may have prepended _sl* decls and converted inner decls
+		// (Phase 1 may have prepended __ZZ* decls and converted inner decls
 		// to assignments, so we re-scan the current state of body.Statements.)
 		type bodyVar struct {
 			idx       int
 			decl      *VariableDecl
 			src       *Source
 			stmt      *AStatement
-			synthetic bool // true for _sl* slots created by phase 1
+			synthetic bool // true for __ZZ* slots created by phase 1
 		}
 		var bodyDecls []bodyVar
 		for i, stmt := range body.Statements {
@@ -353,9 +383,9 @@ func (s *Script) MergeVars() {
 					}
 
 					if bv.synthetic {
-						// Synthetic _sl* slot: eligible if it is not used (read or
+						// Synthetic __ZZ* slot: eligible if it is not used (read or
 						// written) anywhere in body.Statements[0..lastReadIdx].
-						// The _sl* VariableDecl itself returns VIgnored for its own
+						// The __ZZ* VariableDecl itself returns VIgnored for its own
 						// uid, so only actual reads/writes in that range disqualify.
 						if lastReadIdx >= 0 {
 							prefix := &Block{Statements: body.Statements[:lastReadIdx+1]}
@@ -364,7 +394,7 @@ func (s *Script) MergeVars() {
 							}
 						}
 
-						// Remove the _sl* declaration from body.Statements.
+						// Remove the __ZZ* declaration from body.Statements.
 						rmIdx := bv.idx
 						body.Statements = append(
 							body.Statements[:rmIdx],
@@ -378,7 +408,7 @@ func (s *Script) MergeVars() {
 							}
 						}
 
-						// Rename all _sl* LValues to param throughout body.
+						// Rename all __ZZ* LValues to param throughout body.
 						oldSrc := bv.src
 						body.Walk(DepthFirst, nil, func(inner Node, _ []Node, _ int) bool {
 							lv, ok3 := inner.(*LValue)
@@ -401,26 +431,52 @@ func (s *Script) MergeVars() {
 					}
 
 					// Merge bv into param's slot.
-					// Replace the VariableDecl with: param = initExpr_or_zero
+					// Replace the VariableDecl with: param = initExpr_or_zero.
+					// If the variable had no initializer, check whether the
+					// immediately-following body statement is a direct, write-only
+					// assignment to this variable.  If so the zero-init would be a
+					// dead store -- remove the decl statement instead.
+					pYY := bv.decl.yy
 					var initExpr Expression
+					zeroRemoved := false
 					if bv.decl.Value != nil {
 						initExpr = bv.decl.Value.Clone().(Expression)
-					} else {
-						initExpr = zeroExprForType(param.Type, bv.decl.yy)
+					} else if bv.idx+1 < len(body.Statements) {
+						if as, ok := body.Statements[bv.idx+1].(*AStatement); ok {
+							if bin, ok2 := as.Node.(*Binop); ok2 && bin.Op == '=' {
+								if lv, ok3 := bin.Left.(*LValue); ok3 &&
+									lv.Source == bv.src &&
+									bin.Right.VariableStatus(bv.src.Uid) == VIgnored {
+									body.Statements = append(
+										body.Statements[:bv.idx],
+										body.Statements[bv.idx+1:]...,
+									)
+									for di2 := range bodyDecls {
+										if bodyDecls[di2].idx > bv.idx {
+											bodyDecls[di2].idx--
+										}
+									}
+									zeroRemoved = true
+								}
+							}
+						}
 					}
-
-					pYY := bv.decl.yy
-					paramLV := &LValue{
-						yy:     pYY,
-						Type:   param.Type,
-						Name:   param.Name,
-						Source: param.Source,
-					}
-					bv.stmt.Node = &Binop{
-						yy:    pYY,
-						Op:    '=',
-						Left:  paramLV,
-						Right: initExpr,
+					if !zeroRemoved {
+						if initExpr == nil {
+							initExpr = zeroExprForType(param.Type, pYY)
+						}
+						paramLV := &LValue{
+							yy:     pYY,
+							Type:   param.Type,
+							Name:   param.Name,
+							Source: param.Source,
+						}
+						bv.stmt.Node = &Binop{
+							yy:    pYY,
+							Op:    '=',
+							Left:  paramLV,
+							Right: initExpr,
+						}
 					}
 
 					// Rename all LValue references from bv.src to param.Source.
