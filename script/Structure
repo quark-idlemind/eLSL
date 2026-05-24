@@ -70,7 +70,7 @@ The Global Nodes are:
 	Function 
 	Init
 	Variables (possibly assigned)
-	EventDecl              Internal decleration of all events
+	EventDecl              Internal declaration of all events
 
 Function:
 	Return                 KeyWord

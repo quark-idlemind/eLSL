@@ -222,7 +222,7 @@ func (s *Script) Inline() {
 		for k, v := range remap {
 			_ = k.Name
 			_ = v
-			// We need to add a variable decleration for v and
+			// We need to add a variable declaration for v and
 			// assign it the value of p.  Future references to k
 			// should be switched to v.
 			vd := &VariableDecl{

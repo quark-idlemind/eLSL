@@ -191,7 +191,7 @@ func (x *yyLex) initScope() {
 		f.Parameters = []*Variable{v0, v1}
 	}
 	// Constants are returned in text form and need to be parsed.  This
-	// elminates the need to parse vectors and quaterinions.
+	// eliminates the need to parse vectors and quaternions.
 	x.pushImport("$internal constants$", llConstants.Bytes())
 	x.pushImport("$missing functions$", []byte(`
 		rotation llNormalizeRot(rotation Rotation);
@@ -260,9 +260,9 @@ func (s *Scope) add(yy *yySymType, kind KeyWord, name string, node Expression, i
 	// case of functions:
 	//	foo();
 	//	foo() {... }
-	// The first one has no body so this is just a forward decleration.  If
+	// The first one has no body so this is just a forward declaration.  If
 	// the Node is a Fuction without any body then it was the forward
-	// decleration and can be ignored.  If not there is some internal error.
+	// declaration and can be ignored.  If not there is some internal error.
 	/*
 		if src := s.lex.uid2source[uid]; src != nil {
 			f, ok := src.Node.(*Function)
@@ -375,9 +375,9 @@ func (yy *yySymType) _addIdentifier(kind KeyWord, name string, node Expression, 
 		} else if _, ok := src.Node.(*EventDecl); ok {
 			yy.Errorf("%s: reserved word", name)
 		} else if src.Type == kind {
-			yy.Errorf("redecleration of %v %s", kind, name)
+			yy.Errorf("redeclaration of %v %s", kind, name)
 		} else {
-			yy.Errorf("redecleration of %v %s as %v %s", src.Type, src.Name, kind, name)
+			yy.Errorf("redeclaration of %v %s as %v %s", src.Type, src.Name, kind, name)
 		}
 		debugf("Found %v already\n", name)
 		return src
@@ -413,9 +413,9 @@ func (s *State) add() {
 		case *EventDecl:
 			s.yy.Errorf("%s: reserved word", s.Name)
 		case *State:
-			s.yy.Errorf("redecleration of state %s", s.Name)
+			s.yy.Errorf("redeclaration of state %s", s.Name)
 		default:
-			s.yy.Errorf("redecleration of %s", s.Name)
+			s.yy.Errorf("redeclaration of %s", s.Name)
 		}
 		return
 	}
@@ -428,13 +428,13 @@ func (yy *yySymType) newFunction(f *Function) *Function {
 		switch f2 := src.Node.(type) {
 		case *Function:
 			if !f.Same(f2) {
-				yy.Errorf("redecleration of %v %s as %v %s", src.Type, src.Name, f.Return, f.Name)
+				yy.Errorf("redeclaration of %v %s as %v %s", src.Type, src.Name, f.Return, f.Name)
 			}
 			if f.Body == nil {
 				return f
 			}
 		default:
-			yy.Errorf("redecleration of %v %s as %v %s()", src.Type, src.Name, f.Return, f.Name)
+			yy.Errorf("redeclaration of %v %s as %v %s()", src.Type, src.Name, f.Return, f.Name)
 		}
 	}
 
@@ -474,7 +474,7 @@ func (x *yyLex) newEvent(name string, params []*Variable) {
 			}
 		}
 		if mismatch {
-			yy.Errorf("redecleration of event %s with different signature", name)
+			yy.Errorf("redeclaration of event %s with different signature", name)
 		}
 		return
 	}

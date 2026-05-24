@@ -4,7 +4,7 @@ INPUT:
 	foo(integer a) { llOwnerSay("Hello"); }
 	bar() { llOwnerSay("World"); }
 ERROR:
-	redecleration of void foo as void foo
+	redeclaration of void foo as void foo
 
 
 NAME:	err-decl2
@@ -12,7 +12,7 @@ INPUT:
 	foo();
 	string foo() { return "Hello"; }
 ERROR:
-	redecleration of void foo as string foo
+	redeclaration of void foo as string foo
 
 
 NAME:	err-decl3
@@ -21,7 +21,7 @@ INPUT:
 	foo();
 	bar() { llOwnerSay("World"); }
 ERROR:
-	redecleration of string foo as void foo
+	redeclaration of string foo as void foo
 
 
 NAME:	decl1

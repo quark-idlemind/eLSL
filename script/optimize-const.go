@@ -225,7 +225,7 @@ func (s *Script) Optimize1() {
 			saw = map[string]bool{}
 		case *Event:
 			if saw[t.Name] {
-				t.yy.Errorf("multiple declerations of state %s", t.Name)
+				t.yy.Errorf("multiple declarations of state %s", t.Name)
 			}
 			saw[t.Name] = true
 		case *Block:

@@ -86,7 +86,7 @@ INPUT:
 		foo();
 	}}
 ERROR:
-	redecleration of string foo as void foo()
+	redeclaration of string foo as void foo()
 
 
 NAME:	err-call8
@@ -97,5 +97,5 @@ INPUT:
 		foo();
 	}}
 ERROR:
-	redecleration of void foo as string foo
+	redeclaration of void foo as string foo
 

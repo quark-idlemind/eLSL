@@ -6,7 +6,7 @@ INPUT:
 		foo();
 	}}
 ERROR:
-	redecleration of integer a as string a
+	redeclaration of integer a as string a
 
 
 NAME:	err-redef2
@@ -17,7 +17,7 @@ INPUT:
 		foo();
 	}}
 ERROR:
-	redecleration of integer a
+	redeclaration of integer a
 
 
 NAME:	err-redef3
@@ -27,5 +27,5 @@ INPUT:
 		state_entry(){}
 	}
 ERROR:
-	multiple declerations of state state_entry
+	multiple declarations of state state_entry
 

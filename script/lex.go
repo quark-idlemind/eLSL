@@ -540,7 +540,7 @@ func (x *yyLex) newScope() *Scope {
 }
 
 func (x *yyLex) addRef(uid UniqueID, loc Location) {
-	// If n is not nil then this is a decleration.
+	// If n is not nil then this is a declaration.
 	// If the uid passed isn't found, check to see if it is a
 	// parameter.  The scope:name is unique, the Param is just
 	// tagging along for the client.

@@ -1,4 +1,4 @@
-NAME:	order of decleration
+NAME:	order of declaration
 INPUT:
 	string foobar() {
 		return foo();

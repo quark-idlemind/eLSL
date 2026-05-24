@@ -173,7 +173,7 @@
 //
 //	integer a, b, c;
 //
-// All comments starting with "//@" at the begining of a line are preserved.
+// All comments starting with "//@" at the beginning of a line are preserved.
 //
 // Limited inline functionality is included.  Only simple functions should be
 // inlined.  Inline functions that return a value must only be one statement, a

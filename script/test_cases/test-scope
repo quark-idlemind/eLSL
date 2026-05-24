@@ -79,4 +79,4 @@ INPUT:
 	}
 	default { state_entry() { foo(); } }
 ERROR:
-	redecleration of integer x
+	redeclaration of integer x

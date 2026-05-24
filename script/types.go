@@ -2627,7 +2627,7 @@ func (v *VariableDecl) String() string {
 	}
 }
 func (v *VariableDecl) variableStatus(uid UniqueID) VStatus {
-	// We can ignore our own decleration.
+	// We can ignore our own declaration.
 	if v.Source.Uid == uid {
 		return VIgnored
 	}

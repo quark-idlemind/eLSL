@@ -34,7 +34,7 @@ INPUT:
 	state bob { state_entry() { }}
 
 ERROR:
-	redecleration of state bob
+	redeclaration of state bob
 NAME:	err-event6
 INPUT:
 	default { state_entry() { }}
@@ -49,7 +49,7 @@ INPUT:
 	state bob { state_entry() { }}
 
 ERROR:
-	redecleration of bob
+	redeclaration of bob
 NAME:	err-event9
 INPUT:
 	$const state_entry = 1;
