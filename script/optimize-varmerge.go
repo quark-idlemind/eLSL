@@ -1,6 +1,9 @@
 package script
 
-import "fmt"
+import (
+	"fmt"
+	"sort"
+)
 
 // isAncestorScope returns true if candidate is ancestor-or-equal to s.
 func isAncestorScope(candidate, s *Scope) bool {
@@ -154,7 +157,16 @@ func (s *Script) MergeVars() {
 				byType[v.decl.Type] = append(byType[v.decl.Type], i)
 			}
 
-			for _, indices := range byType {
+			// Sort type keys for a deterministic processing order so that
+			// the prepended slot declarations always appear in the same order.
+			typeKeys := make([]KeyWord, 0, len(byType))
+			for k := range byType {
+				typeKeys = append(typeKeys, k)
+			}
+			sort.Slice(typeKeys, func(a, b int) bool { return typeKeys[a] < typeKeys[b] })
+
+			for _, typ := range typeKeys {
+				indices := byType[typ]
 				if len(indices) < 2 {
 					continue
 				}
@@ -202,7 +214,15 @@ func (s *Script) MergeVars() {
 					colorGroups[c] = append(colorGroups[c], i)
 				}
 
-				for _, members := range colorGroups {
+				// Sort color keys for a deterministic slot-creation order.
+				colors := make([]int, 0, len(colorGroups))
+				for c := range colorGroups {
+					colors = append(colors, c)
+				}
+				sort.Ints(colors)
+
+				for _, c := range colors {
+					members := colorGroups[c]
 					if len(members) < 2 {
 						continue
 					}
