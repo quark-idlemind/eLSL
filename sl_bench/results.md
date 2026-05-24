@@ -6,12 +6,13 @@
 
 ### Scope
 
-16 rounds of probes covering: variable access (int/vec/float; global vs local-of-N),
+17 rounds of probes covering: variable access (int/vec/float; global vs local-of-N),
 declaration cost, function call overhead (builtin and user), control flow, operators
 (arithmetic, comparison, logical, bitwise, compound), constant folding, strings, lists,
 linkset data, applied caching scenarios, cross-event scope, loop unrolling,
 storage-class-dependent strength reduction (x\*2 vs x+x), parallel sub-scope slot
-assignment, function frame pre-allocation for unexecuted branches.
+assignment, function frame pre-allocation for unexecuted branches, parameter-vs-local
+fast-slot interaction.
 
 ---
 
@@ -54,6 +55,12 @@ branch (e.g., the `else` of `if (1)`) still consume memory. Adding 128 integer l
 a never-executed else branch increased `llGetUsedMemory()` by 7168 bytes (14 × 512) when
 the function was called. There is no scoping trick to declare variables "for free" in dead
 branches. (Verified: bench-frame round.)
+
+**Function parameters do NOT consume local fast slots.** A function with 2 integer
+parameters `p1, p2` and 3 integer locals `a, b, c` gives `c` a read cost of 14 bytes
+(fast slot), not 15. Locals have their own independent 1-4 slot window; parameters are
+in a separate region. `ReorderDecls` therefore uses `fast_slots_available = 4` regardless
+of parameter count. (Verified: bench-param-slot round, 2026-05-23.)
 
 #### Function Call Cost
 
@@ -1079,3 +1086,26 @@ in any branch contributes to the function frame charged by `llGetUsedMemory()`. 
 variable-reuse pass (`Plan-VariableReuse.md`) is therefore even more valuable: merging
 two disjoint-range locals into one eliminates not just the declaration byte cost but also
 the runtime frame slot for the eliminated variable.
+
+---
+
+### Round 17: Parameter Fast-Slot Interaction (bench-param-slot)
+
+**Question:** Do function parameters consume fast slots (slots 1-4) for local variables?
+If a function has K parameters, do locals start at slot K+1 (leaving 4-K fast slots),
+or do locals have an independent 1-4 window?
+
+**Probe:** `probe(integer p1, integer p2)` with 3 integer locals `a, b, c`.  Measured
+read cost of `c` (the 3rd local, which would be slot 5 if params consumed fast slots,
+slot 3 if independent).
+
+| Probe             | Result   |
+|-------------------|----------|
+| bench-param-slot  | 14 bytes |
+
+**Interpretation:** `c` costs 14 bytes (fast-slot rate), not 15 (slow-slot rate).
+Parameters do **not** consume local fast slots.  Locals start at slot 1 regardless
+of how many parameters the function has.
+
+**Implication for ReorderDecls:** `fast_slots_available = 4` for all functions
+unconditionally; parameter count is not subtracted from the fast-slot budget.

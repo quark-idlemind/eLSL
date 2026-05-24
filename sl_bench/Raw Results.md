@@ -232,3 +232,9 @@ both scopes are declared and assigned. Delta relative to `bench-frame-base` (387
 | bench-frame-base    |  3876 |      0 | Empty branches; anchor                               |
 | bench-frame-0001    |  3876 |      0 | 1 local in each scope; fits in chunk slack           |
 | bench-frame-0129    | 11044 |  +7168 | 1 in scope1, 129 in scope2 (never-executed else)     |
+
+## Round 17: Parameter Fast-Slot Interaction (bench-param-slot)
+
+| Name              | Bytes | Comment                                                        |
+|-------------------|------:|----------------------------------------------------------------|
+| bench-param-slot  |    14 | read of 3rd local in func w/ 2 params; fast slot (not slow)   |
