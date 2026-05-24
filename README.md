@@ -43,7 +43,7 @@ as a comment block so you can re-import and edit it later.
 - [Initialization Blocks](#initialization-blocks)
 - [String and List Slicing](#string-and-list-slicing)
 - [Structures](#structures)
-  - [Declaration (global only)](#declaration-global-only)
+  - [Type Declaration (global only)](#type-declaration-global-only)
   - [Singleton variable](#singleton-variable)
   - [Array variable](#array-variable)
 - [Formatted and Raw Strings](#formatted-and-raw-strings)
@@ -148,7 +148,7 @@ receives the output.
 | `--pp`                 | Pretty-print mode: implies `--std` and `--noopt`; reformats standard LSL without any optimization |
 | `--defage=DURATION`    | Maximum age of the built-in function definition cache    |
 | `--defcache=PATH`      | Path to the definition cache file                        |
-| `--defsource=URL`      | URL of the remote function definitions source            |
+| `--defsours=URL`       | URL of the remote function definitions source            |
 
 ### Configuration Files
 
@@ -788,6 +788,8 @@ file.
 | `obfuscate`         | Rename all identifiers and strip all whitespace (implies `relabel`) |
 | `relabel`           | Replace all identifiers with generated names             |
 | `hoist`             | (Experimental) Promote frequently-repeated float constants to global variables |
+| `mergeVars`         | Merge sibling-scope locals of the same type into one slot, and reuse parameter slots for body-level locals declared after the parameter's last read |
+| `reorderDecls`      | Reorder the leading run of body-level declarations by usage frequency so the most-used locals land in the cheap 1-4 fast-slot window |
 | `print-call-tree`   | Dump the function call tree as a comment in the output   |
 | `print-tree-pre`    | Dump the AST before optimization as a comment            |
 | `print-tree-post`   | Dump the AST after optimization as a comment             |
@@ -805,21 +807,19 @@ The `enhanced` pragma is the same as the following pragmas:
 
 *  `$alias`
 *  `$break`
-*  `$continue`
-*  `$cap`
 *  `$case`
-*  `$char`
 *  `$const`
-*  `$data`
-*  `$egnar`
-*  `$find`
-*  `$keys`
-*  `$default`
-*  `$delete`
+*  `$continue`
 *  `$enum`
-*  `$error`
-*  `$event`
-*  `$getPrimNames`
+*  `$hasSideEffect`
+*  `$init`
+*  `$inline`
+*  `$int`
+*  `$len`
+*  `$noSideEffect`
+*  `$reference`
+*  `$struct`
+*  `$switch`
 
 ### Compile-Time Builtins
 
@@ -1169,7 +1169,7 @@ call is evaluated at compile time and replaced with the result:
 | `llToUpper`, `llToLower` |
 | `llInsertString`, `llDeleteSubString` |
 | `llChar`, `llOrd` |
-| `llList2String`, `llList2Key`, `llList2Integer`, `llList2Float`, `llList2Vector`, `llList2Quaternion` |
+| `llList2String`, `llList2Key`, `llList2Integer`, `llList2Float`, `llList2Vector`, `llList2Rot` |
 | `llList2List` |
 
 Trigonometric functions use LSL's actual float32 math library so that the
@@ -1219,13 +1219,48 @@ The idempotent whitelist:
 | `llGetKey`     | Prim UUID is stable from rez to delete                     |
 | `llGetCreator` | Never changes                                              |
 
-Break-even: N=3 calls (3×53=159 bytes without CSE vs 56+53+3×14=151
+Break-even: N=3 calls (3×52=156 bytes without CSE vs 56+52+3×14=150
 bytes with CSE; costs from bench-cache and bench-frame, 2026-05-22).
 A basic block ends at any branch statement (`if`, `while`, `for`, `do`,
 `switch`, `state`, `jump`, `label`, `return`, `break`, `continue`).
 
 Functions with `NoSideEffect` but state-dependent return values (e.g.
 `llGetScale`, `llGetPos`) are deliberately excluded from the whitelist.
+
+### Local Variable Slot Merging (opt-in)
+
+With `#pragma mergeVars`, local variables in non-overlapping (sibling) scopes
+of the same type are merged into a single slot, reducing per-call memory.
+Phase 1 collapses sibling-scope locals into a synthetic `__ZZ*` slot so the
+second scope reuses the first slot's allocation instead of declaring a new one.
+Phase 2 reuses parameter slots for body-level locals that are first declared
+after the parameter's last read.  Bodies containing `jump` statements are
+skipped because a `goto` can bypass a declaration.
+
+### Dead Init Elimination
+
+When a body-level variable is declared with no initializer (or an implicit
+zero) and its first use is a simple write with a side-effect-free RHS, the
+write is folded into the declaration and the separate assignment is removed.
+
+```
+// before
+integer x;
+x = n + 1;
+
+// after
+integer x = n + 1;
+```
+
+### Declaration Reordering for Fast-Slot Promotion (opt-in)
+
+With `#pragma reorderDecls`, the leading run of body-level variable
+declarations is reordered by usage frequency so the most-used locals land
+in the fast-access window (slots 1-4, 14 bytes/access vs 15 bytes for
+slot 5+).  Dependency edges between initializers are respected; when a
+high-frequency declaration's initializer references a lower-frequency
+variable, the initializer may be separated out as a standalone assignment
+if the byte saving exceeds the zero-init overhead.
 
 ### Constant Hoisting (opt-in)
 
