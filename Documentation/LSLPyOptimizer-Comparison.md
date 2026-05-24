@@ -285,6 +285,40 @@ the function body are removed from both the declaration and every call site,
 as long as no removed argument position contains a side-effect-producing
 expression.  PyOptimizer has no equivalent.
 
+### 4.14 Common Subexpression Elimination for Idempotent Built-ins (lslparse only)
+
+When a nullary built-in whose return value is invariant for the script's
+lifetime (`llGetOwner`, `llGetKey`, `llGetCreator`) appears three or more
+times in a single basic block, lslparse hoists one call into a local variable
+and replaces subsequent occurrences with reads of that local.  Break-even is
+N=3 calls.  PyOptimizer has no equivalent.
+
+### 4.15 Local Variable Slot Merging (lslparse only)
+
+With `#pragma mergeVars`, local variables in non-overlapping (sibling) scopes
+of the same type are merged into a single slot, reducing per-call memory.
+Phase 1 collapses sibling-scope locals into a synthetic `__ZZ*` slot.
+Phase 2 reuses parameter slots for body-level locals declared after the
+parameter's last read.  PyOptimizer has no equivalent.
+
+### 4.16 Dead Init Elimination (lslparse only)
+
+When a body-level variable is declared with no initializer (or an implicit
+zero) and its first use is a simple write with a side-effect-free RHS,
+lslparse folds the assignment into the declaration and removes the separate
+statement.  This runs unconditionally as part of the default pipeline.
+PyOptimizer does not perform this specific transformation.
+
+### 4.17 Declaration Reordering for Fast-Slot Promotion (lslparse only)
+
+With `#pragma reorderDecls`, lslparse reorders the leading run of body-level
+declarations by usage frequency so the most-used locals land in the four
+fast-access slots (14 bytes/access) rather than slower slots (15 bytes/access).
+Dependency edges between initializers are respected; a high-frequency
+declaration may have its initializer separated into a standalone assignment
+when the byte saving exceeds the zero-init overhead.  PyOptimizer has no
+equivalent.
+
 ---
 
 ## 5. Inline Functions
@@ -386,6 +420,15 @@ Both tools support inlining, but with different maturity and scope.
 - **Write chain folding.** A sequence of constant writes to a variable is
   collapsed and the variable eliminated entirely.
 
+- **CSE for idempotent built-ins.** Repeated calls to `llGetOwner`,
+  `llGetKey`, or `llGetCreator` within a basic block are hoisted into a
+  single local cache at three or more uses.
+
+- **Variable slot merging and declaration reordering.** `#pragma mergeVars`
+  merges locals in sibling scopes and reuses parameter slots; `#pragma
+  reorderDecls` promotes the most-used locals into the four cheap fast-access
+  slots.  Both reduce per-call bytecode cost.
+
 - **AND-expansion.** `if (a && b && c)` with side-effect-free operands is
   rewritten as nested `if` statements for smaller bytecode.
 
@@ -464,6 +507,10 @@ Both tools support inlining, but with different maturity and scope.
 | Inline functions                   | Yes (full)| Yes (experimental) |
 | Unused parameter removal           | Yes      | No              |
 | Constant hoisting                  | Yes      | No              |
+| CSE for idempotent built-ins       | Yes      | No              |
+| Variable slot merging              | Yes      | No              |
+| Dead init elimination              | Yes      | No              |
+| Declaration reordering (fast-slot) | Yes      | No              |
 | Name shrinking                     | Yes      | Yes             |
 | Full obfuscation (+ whitespace)    | Yes      | No              |
 | Semantic type checking             | Yes      | Yes             |
