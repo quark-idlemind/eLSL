@@ -166,6 +166,18 @@ func (t *Test) Empty() bool {
 	return !t.Skip && !t.NoParse && t.Input == "" && t.Output == "" && len(t.Errors) == 0 && t.Err == nil
 }
 
+// DecodeTest parser modes: indented content captured under each section
+// keyword (NAME:, INPUT:, OUTPUT:, ERROR:, RESULT:) is appended to the
+// matching Test field.  modeNone means no active capturing section.
+const (
+	modeNone = iota
+	modeInput
+	modeOutput
+	modeError
+	modeName
+	modeResult
+)
+
 func DecodeTest(data []byte) ([]*Test, error) {
 	// If the first non-blank line is not a recognized test keyword,
 	// treat the file as not a test file (no error, no tests).
@@ -186,7 +198,7 @@ Check:
 		}
 	}
 
-	mode := 0
+	mode := modeNone
 	var tests []*Test
 	t := &Test{}
 
@@ -195,7 +207,7 @@ Check:
 		t.Output += t.trailer
 		tests = append(tests, t)
 		t = &Test{}
-		mode = 0
+		mode = modeNone
 	}
 
 	for i, line := range strings.Split(string(data), "\n") {
@@ -211,31 +223,31 @@ Check:
 			;
 		case len(line) == 0:
 			switch mode {
-			case 1:
+			case modeInput:
 				t.Input += "\n"
-			case 2:
+			case modeOutput:
 				t.Output += "\n"
 			}
 		case line[0] == '\t':
 			line = line[1:]
 			switch mode {
-			case 0:
-				fmt.Fprintf(os.Stderr, "Bad line %d: %s\n", i, line)
-			case 1:
+			case modeNone:
+				fmt.Fprintf(os.Stderr, "Bad line %d: indented content without an active section keyword (expected NAME:, INPUT:, OUTPUT:, ERROR:, or RESULT: above): %s\n", i, line)
+			case modeInput:
 				if t.Input != "" {
 					t.Input += "\n"
 				}
 				t.Input += line
-			case 2:
+			case modeOutput:
 				if t.Output != "" {
 					t.Output += "\n"
 				}
 				t.Output += line
-			case 3:
+			case modeError:
 				t.Errors = append(t.Errors, line)
-			case 4:
+			case modeName:
 				t.Name = strings.TrimSpace(line)
-			case 5:
+			case modeResult:
 				if t.Result != "" {
 					t.Result += "\n"
 				}
@@ -245,13 +257,13 @@ Check:
 			if !t.Empty() {
 				addTest()
 			}
-			mode = 4
+			mode = modeName
 		case prefix("NAME:"):
 			if !t.Empty() {
 				addTest()
 			}
 			t.Name = line
-			mode = 0
+			mode = modeNone
 		case line == "SKIP:":
 			t.Skip = true
 		case line == "NOPARSE:":
@@ -260,19 +272,19 @@ Check:
 			if !t.Empty() {
 				addTest()
 			}
-			mode = 1
+			mode = modeInput
 		case line == "OUTPUT:":
-			mode = 2
+			mode = modeOutput
 		case line == "ERROR:":
-			mode = 3
+			mode = modeError
 		case line == "RESULT:":
-			mode = 5
+			mode = modeResult
 		case prefix("INPUT:"):
 			if !t.Empty() {
 				addTest()
 			}
 			if line == "" {
-				mode = 1
+				mode = modeInput
 				break
 			}
 			if line[len(line)-1] != ')' {
@@ -287,7 +299,7 @@ default {
 	}
 }
 `, line)
-			mode = 1
+			mode = modeInput
 		default:
 			fmt.Fprintf(os.Stderr, "Invalid line: %s\n", line)
 		}
