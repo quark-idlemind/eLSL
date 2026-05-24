@@ -14,14 +14,6 @@ import (
 	"github.com/quark-idlemind/elsl/script/definitions"
 )
 
-var Obfuscate = false
-
-var ImportPaths = []string{
-	".",
-}
-
-var aliases = map[string]string{}
-
 // The "enhanced" pragma is shorthand for doing a #pragma on each of these
 // identifiers (e.g., "#pragma $int" making "int" an identifier for INTEGER.
 var enhancedIdentifiers = []string{
@@ -152,22 +144,28 @@ var assignment = map[KeyWord]bool{
 	LSHIFT_ASSIGN: true,
 }
 
-var (
-	Verbose     = false
-	Debug       = false
-	initialized = false //lint:ignore U1000 This could be useful later
-	ShowDebug   = false
-)
+// Debug controls verbose goyacc parser tracing.  Process-wide (because the
+// generated parser keeps the trace level in a package-level yyDebug global).
+// Set before the package init runs -- the init() wires it to yyDebug once at
+// program start.  Debug mode is all-or-nothing for the process.
+var Debug = false
 
 func init() {
 	for k, v := range identifiers {
 		num2ident[v] = k
 	}
-
+	// yyErrorVerbose and yyDebug are package-level globals in the generated
+	// grammar.go.  Setting them here (once, at program start) rather than on
+	// every token fetch eliminates data races under -race when multiple
+	// *yyLex instances run concurrently.
+	yyErrorVerbose = true
+	if Debug {
+		yyDebug = 3
+	}
 }
 
-func debugf(format string, v ...interface{}) {
-	if ShowDebug {
+func (x *yyLex) debugf(format string, v ...interface{}) {
+	if x.showDebug {
 		fmt.Printf(format, v...)
 	}
 }
@@ -330,6 +328,34 @@ type yyLex struct {
 	passes1     int // number of passes through the first optimizer loop
 	passes2     int // number of passes through the second optimizer loop
 	reachEpoch  int // current "reached" epoch; incremented per Sweep/WalkStates
+
+	// per-parse mutable state
+	labelIndex   int
+	varIndex     int
+	eventSources map[string]*Source
+	renameMap    map[string]string
+	initialized  bool
+	identifiers  map[string]int // per-parse copy of package identifiers
+	num2ident    map[int]string // derived from identifiers; used by token.String
+
+	// per-parse configuration (copied from LSLParse by applyConfig)
+	verbose     bool
+	showDebug   bool
+	importPaths []string
+	indent      string
+	newline     string
+	space       string
+	obfuscate   bool
+
+	// per-parse AST singleton templates (one copy per parse to avoid
+	// cross-parse parent-pointer corruption; see optimize-check.go:155)
+	False    *IntConstant
+	True     *IntConstant
+	One      *IntConstant
+	End64K   *IntConstant
+	ZeroInt  *IntConstant
+	Zero     *FloatConstant
+	OneFloat *FloatConstant
 }
 
 type UniqueID struct {
@@ -352,6 +378,7 @@ type Result struct {
 	Script        *Script
 	Code          int
 	Fatal         bool
+	Obfuscate     bool // true if "#pragma obfuscate" was seen
 	CXRef         map[UniqueID][]Location
 	CXRefIDs      []UniqueID
 	PrintCallTree func()
@@ -372,31 +399,6 @@ type Error struct {
 type Define struct {
 	Name  string
 	Value string
-}
-
-func Parse(path string, input []byte, pragmas []string, defines []Define, defs *definitions.Definitions) Result {
-	initialized = false
-	lex := newLexer(path, input, defs)
-	for _, d := range defines {
-		if d.Name == "TRACE_FILE" && lex.trace == nil {
-			fp, err := os.Create(d.Value)
-			if err == nil {
-				lex.trace = fp
-				defer fp.Close()
-			} else {
-				fmt.Printf("// failed to open trace file: %v\n", err)
-			}
-		}
-		lex.defines[d.Name] = []byte(d.Value)
-	}
-	for _, p := range pragmas {
-		lex.pragma(p)
-	}
-	code := lex.parse()
-	if code == 0 {
-		lex.optimize()
-	}
-	return lex.results(code)
 }
 
 func (x *yyLex) optimize() bool {
@@ -495,14 +497,27 @@ func newLexer(path string, data []byte, defs *definitions.Definitions) *yyLex {
 		}
 	}
 	x := &yyLex{
-		input:       input{path: path, data: data, line: 1},
-		defines:     map[string][]byte{},
-		pragmas:     map[string]bool{},
-		aliases:     map[string]string{},
-		cxref:       map[UniqueID][]Location{},
-		uid2source:  map[UniqueID]*Source{},
-		date:        time.Now().Format("2006:01:02-15:04:05"),
-		definitions: defs,
+		input:        input{path: path, data: data, line: 1},
+		defines:      map[string][]byte{},
+		pragmas:      map[string]bool{},
+		aliases:      map[string]string{},
+		cxref:        map[UniqueID][]Location{},
+		uid2source:   map[UniqueID]*Source{},
+		date:         time.Now().Format("2006:01:02-15:04:05"),
+		definitions:  defs,
+		eventSources: map[string]*Source{},
+		renameMap:    map[string]string{},
+	}
+	// Copy the package-level keyword tables so that per-parse pragma
+	// mutations ("enhanced", "$keyword", "-$keyword") do not bleed across
+	// parse calls.
+	x.identifiers = make(map[string]int, len(identifiers))
+	for k, v := range identifiers {
+		x.identifiers[k] = v
+	}
+	x.num2ident = make(map[int]string, len(num2ident))
+	for k, v := range num2ident {
+		x.num2ident[k] = v
 	}
 	x.initScope()
 	yy := yySymType{
@@ -511,13 +526,13 @@ func newLexer(path string, data []byte, defs *definitions.Definitions) *yyLex {
 		file:  "builtin",
 		line:  0,
 	}
-	False = &IntConstant{yy: yy, Val: 0}
-	True = &IntConstant{yy: yy, Val: 1}
-	One = &IntConstant{yy: yy, Val: 1}
-	End64K = &IntConstant{yy: yy, Val: 65536}
-	Zero = &FloatConstant{yy: yy, Val: 0}
-	ZeroInt = &IntConstant{yy: yy, Val: 0}
-	OneFloat = &FloatConstant{yy: yy, Val: 1.0}
+	x.False = &IntConstant{yy: yy, Val: 0}
+	x.True = &IntConstant{yy: yy, Val: 1}
+	x.One = &IntConstant{yy: yy, Val: 1}
+	x.End64K = &IntConstant{yy: yy, Val: 65536}
+	x.Zero = &FloatConstant{yy: yy, Val: 0}
+	x.ZeroInt = &IntConstant{yy: yy, Val: 0}
+	x.OneFloat = &FloatConstant{yy: yy, Val: 1.0}
 	return x
 }
 
@@ -691,11 +706,6 @@ func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 	yylval.file = t.path
 	yylval.data = t.data
 	yylval.index = t.index
-	if Debug {
-		yyDebug = 3
-	}
-	yyErrorVerbose = true
-
 	switch t.kind {
 	case bad:
 		yylval.Errorf("%v", t.err)
@@ -991,7 +1001,7 @@ func (x *yyLex) _get() int {
 		x.input = x.stack[len(x.stack)-1]
 		x.stack = x.stack[:len(x.stack)-1]
 		if len(x.stack) == 0 {
-			initialized = true
+			x.initialized = true
 		}
 	}
 	b := x.data[x.i]
@@ -1101,7 +1111,7 @@ func (x *yyLex) nextToken1() (t *token) {
 			t.path = x.path
 			t.data = x.data
 			t.index = x.i
-			debugf("--Token: %v\n", t)
+			x.debugf("--Token: %v\n", t)
 		}
 	}()
 	for {
@@ -1598,7 +1608,7 @@ func (x *yyLex) getIdentifier() *token {
 		x.pushImport("#"+s, line)
 		return nil
 	}
-	t := &token{s: s, kind: identifiers[s]}
+	t := &token{s: s, kind: x.identifiers[s]}
 	if t.kind == 0 {
 		if s[0] == '$' {
 			return &token{kind: bad, err: "invalid special keyword"}
@@ -1615,7 +1625,7 @@ func (x *yyLex) getIdentifier() *token {
 }
 
 func (x *yyLex) doImport(name string, decode bool) {
-	for _, path := range ImportPaths {
+	for _, path := range x.importPaths {
 		path = filepath.Join(path, name)
 		if data, err := os.ReadFile(path); err == nil {
 			if !decode {
@@ -1749,24 +1759,24 @@ func (x *yyLex) pragma(pragma string) {
 
 	case "enhanced":
 		for _, pragma := range enhancedIdentifiers {
-			identifiers[pragma[1:]] = identifiers[pragma]
+			x.identifiers[pragma[1:]] = x.identifiers[pragma]
 		}
 	case "obfuscate":
-		Obfuscate = true
-		Space = ""
-		Newline = ""
-		Indent = ""
+		x.obfuscate = true
+		x.space = ""
+		x.newline = ""
+		x.indent = ""
 	case "relabel":
-		Obfuscate = true
+		x.obfuscate = true
 	case "show-debug":
-		ShowDebug = true
+		x.showDebug = true
 	default:
-		if pragma[0] == '$' && identifiers[pragma] != 0 {
-			identifiers[pragma[1:]] = identifiers[pragma]
+		if pragma[0] == '$' && x.identifiers[pragma] != 0 {
+			x.identifiers[pragma[1:]] = x.identifiers[pragma]
 			return
 		}
-		if len(pragma) > 2 && pragma[0] == '-' && pragma[1] == '$' && identifiers[pragma[1:]] != 0 {
-			delete(identifiers, pragma[2:])
+		if len(pragma) > 2 && pragma[0] == '-' && pragma[1] == '$' && x.identifiers[pragma[1:]] != 0 {
+			delete(x.identifiers, pragma[2:])
 			return
 		}
 		x.Error("Unknow pragma: " + pragma)
@@ -1830,7 +1840,7 @@ func (x *yyLex) cpp() {
 			return
 		}
 		sname := string(name)
-		renameMap[sname] = sname
+		x.renameMap[sname] = sname
 	case "define":
 		if x.mode&ifToss != 0 {
 			return
@@ -1840,7 +1850,7 @@ func (x *yyLex) cpp() {
 			x.Error("#define requires a name")
 			return
 		}
-		if _, ok := identifiers[string(name)]; ok {
+		if _, ok := x.identifiers[string(name)]; ok {
 			x.Error("#define " + string(name) + " invalid name")
 			return
 		}

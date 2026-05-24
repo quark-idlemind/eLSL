@@ -61,7 +61,7 @@ func Encomment(data []byte) []byte {
 func EncodeData(source []byte) []byte {
 	var buf bytes.Buffer
 
-	r := Parse("", source, nil, nil, nil)
+	r := New(nil).Parse("", source)
 	if len(r.Errors) > 0 {
 		w := yindent.NewWriter(&buf, "// ")
 		fmt.Fprintf(w, "Errors:\n")
@@ -220,7 +220,7 @@ Check:
 		}
 		switch {
 		case prefix("//"):
-			;
+
 		case len(line) == 0:
 			switch mode {
 			case modeInput:

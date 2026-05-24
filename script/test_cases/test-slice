@@ -148,7 +148,7 @@ OUTPUT:
 	}
 NAME:	slice12
 INPUT:	foo("")
-	#pragma $int $ifSwitch
+	#pragma $int $ifSwitch $case
 
 	foo(string s) {
 		int i;

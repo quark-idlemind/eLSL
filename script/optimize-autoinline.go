@@ -216,7 +216,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 		// (side-effectful) statements before reaching the parameter use, so
 		// the argument must be evaluated up front into a temp.
 		if isBinop || autoHasSideEffect(pl.p) {
-			remap[pl.v] = nextVar() + "_" + pl.v.Name
+			remap[pl.v] = yy.lex.nextVar() + "_" + pl.v.Name
 		}
 	}
 
@@ -311,7 +311,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 				continue
 			}
 			if label == "" {
-				label = nextLabel()
+				label = r.yy.lex.nextLabel()
 			}
 			Replace(r, &Jump{yy: r.yy, Name: label})
 		}
@@ -373,7 +373,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	}
 
 	// Declare result variable in the enclosing block's scope.
-	retVarName := nextVar()
+	retVarName := yy.lex.nextVar()
 	retDecl := &VariableDecl{yy: yy, Type: f.Return, Name: retVarName}
 	retSrc := encBlock.yy.scope.Add(&retDecl.yy, f.Return, retVarName, retDecl)
 	retDecl.Source = retSrc
@@ -381,7 +381,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	// Create the end label that all returns will jump to.  Register it in
 	// the call-site scope so that Sweep's Lookup can find it and correctly
 	// mark the code after the label as reachable.
-	endLabel := nextLabel()
+	endLabel := yy.lex.nextLabel()
 	endLabelNode := &Label{yy: yy, Name: endLabel}
 	endLabelSrc := yy.scope.Add(&yy, 0, endLabel, endLabelNode)
 	endLabelNode.Source = endLabelSrc

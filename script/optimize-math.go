@@ -1,6 +1,5 @@
 package script
 
-
 // OptimizeMath performs arithmetic and comparison expression reductions in a
 // single depth-first pass.  This consolidates all numeric-strength-reduction
 // rules into one place; the intention is to remove duplicates from the other

@@ -22,7 +22,7 @@ func (s *Script) FixContinues() {
 			switch t := p.(type) {
 			case *For:
 				if t.ContinueLabel == "" {
-					t.ContinueLabel = nextLabel()
+					t.ContinueLabel = s.yy.lex.nextLabel()
 					insertContinueLabel(t, &t.Body, t.ContinueLabel)
 					changed = true
 				}
@@ -30,7 +30,7 @@ func (s *Script) FixContinues() {
 				return true
 			case *Do:
 				if t.ContinueLabel == "" {
-					t.ContinueLabel = nextLabel()
+					t.ContinueLabel = s.yy.lex.nextLabel()
 					insertContinueLabel(t, &t.Body, t.ContinueLabel)
 					changed = true
 				}
@@ -38,7 +38,7 @@ func (s *Script) FixContinues() {
 				return true
 			case *While:
 				if t.ContinueLabel == "" {
-					t.ContinueLabel = nextLabel()
+					t.ContinueLabel = s.yy.lex.nextLabel()
 					insertContinueLabel(t, &t.Body, t.ContinueLabel)
 					changed = true
 				}

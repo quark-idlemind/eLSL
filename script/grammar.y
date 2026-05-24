@@ -1305,7 +1305,7 @@ statement
 		}
 		$$ = &For{
 			yy:    yyDollar[1],
-			Expr2: True,
+			Expr2: yyDollar[1].lex.True,
 			Body:  $4,
 		}
 	}
@@ -1841,7 +1841,7 @@ declaration
 			Name: $2,
 		}
 
-		debugf("New %s %v\n", $2, $1)
+		yyDollar[1].lex.debugf("New %s %v\n", $2, $1)
 		yyDollar[1].addIdentifier($1, $2, v)
 		$$ = append($$, v)
 	}
@@ -1989,7 +1989,7 @@ linkset_data
 		$$ = &Call{
 			yy:         yyDollar[1],
 			Name:       "llLinksetDataListKeys",
-			Parameters: []Expression{$5, End64K},
+			Parameters: []Expression{$5, yyDollar[1].lex.End64K},
 		}
 	}
 	| KEYS '(' DATA ')'
@@ -1998,7 +1998,7 @@ linkset_data
 		$$ = &Call{
 			yy:         yyDollar[1],
 			Name:       "llLinksetDataListKeys",
-			Parameters: []Expression{ZeroInt, End64K},
+			Parameters: []Expression{yyDollar[1].lex.ZeroInt, yyDollar[1].lex.End64K},
 		}
 	}
 	| FIND '(' DATA ',' expression ',' expression ',' expression ')'
@@ -2016,7 +2016,7 @@ linkset_data
 		$$ = &Call{
 			yy:         yyDollar[1],
 			Name:       "llLinksetDataFindKeys",
-			Parameters: []Expression{$5, $7, End64K},
+			Parameters: []Expression{$5, $7, yyDollar[1].lex.End64K},
 		}
 	}
 	| FIND '(' DATA ',' expression ')'
@@ -2025,7 +2025,7 @@ linkset_data
 		$$ = &Call{
 			yy:         yyDollar[1],
 			Name:       "llLinksetDataFindKeys",
-			Parameters: []Expression{$5, ZeroInt, End64K},
+			Parameters: []Expression{$5, yyDollar[1].lex.ZeroInt, yyDollar[1].lex.End64K},
 		}
 	}
 	| DATA '[' expression ']'
@@ -2373,7 +2373,7 @@ unaryexpression
 	| '#'  expression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		$$ = doBinop(yyDollar[2], SHIFT_LEFT, One, $2)
+		$$ = doBinop(yyDollar[2], SHIFT_LEFT, yyDollar[2].lex.One, $2)
 	}
 	| INC_OP lvalue
 	{
@@ -2635,7 +2635,7 @@ lvalue
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		lval := yyDollar[1].newLValue($1)
-		debugf("Get LValue: %s %v\n", $1, lval.Type)
+		yyDollar[1].lex.debugf("Get LValue: %s %v\n", $1, lval.Type)
 		switch lval.Type {
 		case LIST:
 			// Could be a struct-backed list variable or parameter.

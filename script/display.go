@@ -6,20 +6,19 @@ import (
 	"strings"
 )
 
-var renameMap = map[string]string{}
-
 func (s *Script) Obfuscate() {
+	rm := s.yy.lex.renameMap
 	i := 0
 	getName := func(name string) string {
 		if strings.HasPrefix(name, "ll") {
 			return name
 		}
-		v := renameMap[name]
+		v := rm[name]
 		if v == "" {
 			i++
 			v = fmt.Sprintf("_%d", i)
-			renameMap[name] = v
-			renameMap[v] = v
+			rm[name] = v
+			rm[v] = v
 		}
 		return v
 	}

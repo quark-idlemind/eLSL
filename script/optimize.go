@@ -27,8 +27,6 @@ func (s *Script) TraceIn() func() {
 	return s.yy.lex.TraceIn(1)
 }
 
-var maxloop1, maxloop2, tloop int
-
 func (s *Script) Translate() (okay bool) {
 	defer s.TraceIn()()
 	defer func() {
@@ -138,11 +136,6 @@ func (s *Script) Optimize() {
 	// during optimization.  Hoisting CheckErrors out of the loop saves
 	// one walk per inner iteration.
 	s.CheckErrors()
-	loops := cnt
-	if cnt > maxloop1 {
-		maxloop1 = cnt
-		// fmt.Printf("maxloop1 is now %d\n", maxloop1)
-	}
 	s.CheckInit()
 	s.changed = true
 	// We need a second round of optimizations after we have
@@ -177,15 +170,6 @@ func (s *Script) Optimize() {
 	s.RewriteListAppends()
 	s.RewriteListLiterals()
 	s.CheckGlobalConstants()
-	loops += cnt
-	if loops > tloop {
-		tloop = loops
-		// fmt.Printf("tloop is now %d\n", tloop)
-	}
-	if cnt > maxloop2 {
-		maxloop2 = cnt
-		// fmt.Printf("maxloop2 is now %d\n", maxloop2)
-	}
 	s.CheckReturns()
 	s.Simplify()
 	s.UnusedParams()

@@ -47,7 +47,10 @@ func (s VStatus) String() string {
 	}
 }
 
-// Newline can be changed to " " to eliminate newlines in the output.
+// Newline, Space, and Indent are read by AST String() methods after Parse
+// returns.  They are written by (*LSLParse).Parse at the start of each parse
+// call; concurrent writes from different goroutines are serialized by
+// formatMu.  See the Option B note in lslparse.go.
 var Newline = "\n"
 var Space = " "
 
@@ -497,7 +500,7 @@ func (*Const) amStatement()       {}
 func (c *Const) GetType() KeyWord { return c.Value.GetType() }
 func (c *Const) TreeData() string { return fmt.Sprintf(" (%s = %v)", c.Name, c.Value) }
 func (c *Const) String() string {
-	if !Verbose {
+	if !c.yy.lex.verbose {
 		return ""
 	}
 	return fmt.Sprintf("/* const %s = %v */"+Newline, c.Name, c.Value)
@@ -553,7 +556,7 @@ type Enum struct {
 
 func (e *Enum) amStatement() {}
 func (e *Enum) String() string {
-	if !Verbose {
+	if !e.yy.lex.verbose {
 		return ""
 	}
 	var b strings.Builder
@@ -1063,7 +1066,7 @@ func expandL2RAnd(expr Expression, body Statement, yy yySymType) Statement {
 // newLabel allocates a fresh label, registers it in scope, and returns both
 // the name and the Label node ready to place in the tree.
 func newLabel(yy yySymType) (string, *Label) {
-	name := nextLabel()
+	name := yy.lex.nextLabel()
 	lbl := &Label{yy: yy, Name: name}
 	lbl.Source = yy.scope.Add(&yy, 0, name, lbl)
 	return name, lbl
@@ -1756,10 +1759,10 @@ func (r *Range) Expand() Statement {
 		}
 	}
 	if r.Index == nil {
-		r.Index = ZeroInt
+		r.Index = r.yy.lex.ZeroInt
 	}
 	if r.Stride == nil {
-		r.Stride = One
+		r.Stride = r.yy.lex.One
 	}
 	block.Statements = append(block.Statements, &For{
 		yy: r.yy,
@@ -1862,13 +1865,13 @@ func (r *Range) reverseExpand() Statement {
 			yy:    r.I.YY(),
 			Op:    '>',
 			Left:  r.I,
-			Right: ZeroInt,
+			Right: r.yy.lex.ZeroInt,
 		},
 		Expr3: &Binop{
 			yy:    r.I.YY(),
 			Op:    KeyWord(SUB_ASSIGN),
 			Left:  r.I,
-			Right: One,
+			Right: r.yy.lex.One,
 		},
 		Body: r.Body,
 	})
@@ -2517,7 +2520,7 @@ func (s *Switch) Expand() Statement {
 	}
 	b.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		if br, ok := n.(*Break); ok {
-			s.Label = nextLabel()
+			s.Label = s.yy.lex.nextLabel()
 			n.Parent().Replace(n, &Jump{
 				parent: br.parent,
 				yy:     s.yy,

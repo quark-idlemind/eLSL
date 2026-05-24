@@ -175,7 +175,7 @@ func TestLLEuler2Rot(t *testing.T) {
 		// per-component ULP tolerance; 0 = exact
 		xULP, yULP, zULP, sULP uint32
 		// skip marks tests that cannot match due to platform sin/cos differences.
-		skip   bool
+		skip    bool
 		skipMsg string
 	}
 	cases := []qcase{

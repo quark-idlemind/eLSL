@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	yindent "github.com/pborman/indent"
 )
@@ -17,15 +18,9 @@ var (
 	StatementInterface       Statement
 )
 
-var (
-	One      *IntConstant
-	True     *IntConstant
-	False    *IntConstant
-	End64K   *IntConstant
-	ZeroInt  *IntConstant
-	Zero     *FloatConstant
-	OneFloat *FloatConstant
-)
+// formatMu serializes writes to the package-level Newline/Space/Indent vars
+// from concurrent (*LSLParse).Parse calls (Option B).
+var formatMu sync.Mutex
 
 var Indent = "    "
 

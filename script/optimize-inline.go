@@ -4,15 +4,9 @@ import (
 	"fmt"
 )
 
-var varIndex = 0
-
-func nextVar() string {
-	varIndex++
-	return fmt.Sprintf("__v_%05d", varIndex)
-}
-
-func ResetVars() {
-	varIndex = 0
+func (x *yyLex) nextVar() string {
+	x.varIndex++
+	return fmt.Sprintf("__v_%05d", x.varIndex)
 }
 
 // getConstFloat extracts a float64 from an integer or float constant expression.
@@ -169,7 +163,7 @@ func (s *Script) Inline() {
 		if f.Return == 0 {
 			for v, p := range params {
 				if hasSideEffect(p) {
-					remap[v] = nextVar()
+					remap[v] = c.yy.lex.nextVar()
 				}
 			}
 		} else {
@@ -199,19 +193,19 @@ func (s *Script) Inline() {
 			case *If:
 			case *Binop:
 				if hasSideEffect(t) && remap[v] == "" {
-					remap[v] = nextVar()
+					remap[v] = c.yy.lex.nextVar()
 				}
 			default:
 
 				if complex && remap[v] == "" {
-					remap[v] = nextVar()
+					remap[v] = c.yy.lex.nextVar()
 				}
 			}
 			if false {
 				switch p.(type) {
 				case *Binop:
 					if remap[v] == "" {
-						remap[v] = nextVar()
+						remap[v] = c.yy.lex.nextVar()
 					}
 				}
 			}
@@ -316,7 +310,7 @@ func (s *Script) Inline() {
 				}
 				if len(chain) > 1 {
 					if label == "" {
-						label = nextLabel()
+						label = r.yy.lex.nextLabel()
 						block.Statements = append(block.Statements, &Label{
 							parent: r.parent,
 							yy:     r.yy,

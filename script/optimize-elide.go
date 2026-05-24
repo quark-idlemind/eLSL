@@ -1,9 +1,5 @@
 package script
 
-import "fmt"
-
-var _ = fmt.Printf
-
 type walker struct {
 	funcs  map[string]*Function
 	states map[string]*State

@@ -2,15 +2,9 @@ package script
 
 import "fmt"
 
-var labelIndex = 0
-
-func nextLabel() string {
-	labelIndex++
-	return fmt.Sprintf("L_%05d", labelIndex)
-}
-
-func ResetLabels() {
-	labelIndex = 0
+func (x *yyLex) nextLabel() string {
+	x.labelIndex++
+	return fmt.Sprintf("L_%05d", x.labelIndex)
 }
 
 func (s *Script) FixBreaks() {
@@ -36,21 +30,21 @@ func (s *Script) FixBreaks() {
 			switch t := p.(type) {
 			case *For:
 				if t.Label == "" {
-					t.Label = nextLabel()
+					t.Label = s.yy.lex.nextLabel()
 					changed = true
 				}
 				Replace(b, &Jump{Name: t.Label})
 				return true
 			case *Do:
 				if t.Label == "" {
-					t.Label = nextLabel()
+					t.Label = s.yy.lex.nextLabel()
 					changed = true
 				}
 				Replace(b, &Jump{Name: t.Label})
 				return true
 			case *While:
 				if t.Label == "" {
-					t.Label = nextLabel()
+					t.Label = s.yy.lex.nextLabel()
 					changed = true
 				}
 				Replace(b, &Jump{Name: t.Label})

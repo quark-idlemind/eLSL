@@ -150,9 +150,9 @@ func runSimTest(tt *script.Test, name string, t *testing.T) bool {
 		if len(pragmas) > 0 {
 			label = "no-optimize"
 		}
-		script.ResetLabels()
-		script.ResetVars()
-		r := script.Parse(name, []byte(tt.Input), pragmas, nil, nil)
+		pp := script.New(nil)
+		pp.Pragmas = pragmas
+		r := pp.Parse(name, []byte(tt.Input))
 		if r.Fatal || r.Script == nil {
 			for _, e := range r.Errors {
 				t.Errorf("%s parse: %v", label, e)
@@ -186,9 +186,7 @@ func runScriptTest(tt *script.Test, name string, t *testing.T) bool {
 	if tt.Result != "" {
 		return runSimTest(tt, name, t)
 	}
-	script.ResetLabels()
-	script.ResetVars()
-	r := script.Parse(name, []byte(tt.Input), nil, nil, nil)
+	r := script.New(nil).Parse(name, []byte(tt.Input))
 	for _, err := range r.Errors {
 		t.Logf("Error: %v", err)
 	}
@@ -213,7 +211,7 @@ func runScriptTest(tt *script.Test, name string, t *testing.T) bool {
 			// be the only test that defines NOPARSE.
 			return sgot == swant
 		}
-		if r := script.Parse(name+".out", []byte(got), nil, nil, nil); len(r.Errors) != 0 {
+		if r := script.New(nil).Parse(name+".out", []byte(got)); len(r.Errors) != 0 {
 			t.Errorf("Result does not parse\n%s", got)
 			for _, e := range r.Errors {
 				t.Error(e)
@@ -223,7 +221,9 @@ func runScriptTest(tt *script.Test, name string, t *testing.T) bool {
 		if sgot == swant {
 			return true
 		}
-		want := script.Parse(name+".out", []byte(tt.Output), r.Pragmas, nil, nil)
+		wp := script.New(nil)
+		wp.Pragmas = r.Pragmas
+		want := wp.Parse(name+".out", []byte(tt.Output))
 		if len(want.Errors) != 0 {
 			t.Errorf("Want does not parse\n%s", tt.Output)
 			for _, e := range r.Errors {
@@ -318,7 +318,7 @@ func TestRegressions(t *testing.T) {
 			continue
 		}
 		want := string(wantb)
-		r := script.Parse(name, input, nil, nil, nil)
+		r := script.New(nil).Parse(name, input)
 		if len(r.Errors) > 0 {
 			for _, err := range r.Errors {
 				t.Errorf("%s %v", name, err)

@@ -72,8 +72,6 @@ type Scope struct {
 }
 
 var (
-	eventSources = map[string]*Source{}
-
 	// These are my builtin constants.
 	builtinConstants = map[string]interface{}{
 		"NULL":       "\000",
@@ -106,7 +104,7 @@ func argsToParams(yy yySymType, args []map[string]definitions.Type) []*Variable 
 }
 
 func (x *yyLex) initScope() {
-	eventSources = map[string]*Source{}
+	x.eventSources = map[string]*Source{}
 	x.newScope()
 	yy := yySymType{
 		file:  "~",
@@ -301,7 +299,7 @@ func (s *Scope) add(yy *yySymType, kind KeyWord, name string, node Expression, i
 	case *EventDecl:
 		// It is not allowed to use event names for variables so
 		// we always look here first
-		eventSources[name] = src
+		s.lex.eventSources[name] = src
 		t.Source = src
 	case *Label:
 		t.Source = src
@@ -315,8 +313,8 @@ func (s *Scope) add(yy *yySymType, kind KeyWord, name string, node Expression, i
 // Lookup only looks at the current scope level.  It does not examine
 // higher level scopes.
 func (s *Scope) Lookup(name string) *Source {
-	if s := eventSources[name]; s != nil {
-		return s
+	if src := s.lex.eventSources[name]; src != nil {
+		return src
 	}
 	return s.Identifiers[name]
 }
@@ -379,7 +377,7 @@ func (yy *yySymType) _addIdentifier(kind KeyWord, name string, node Expression, 
 		} else {
 			yy.Errorf("redeclaration of %v %s as %v %s", src.Type, src.Name, kind, name)
 		}
-		debugf("Found %v already\n", name)
+		yy.lex.debugf("Found %v already\n", name)
 		return src
 	}
 	return yy.scope.add(yy, kind, name, node, isParam)
@@ -534,23 +532,23 @@ func (yy *yySymType) newLValue(name string) (l *LValue) {
 	if yy.lex == nil {
 		fmt.Printf("// newLValue called for %s with no lexor\n", name)
 	}
-	debugf("\nnewLValue(%s)\n\n", name)
+	yy.lex.debugf("\nnewLValue(%s)\n\n", name)
 	defer func() {
-		debugf("newLValue(%s) -> %s %v\n", name, l.Name, l.Type)
+		yy.lex.debugf("newLValue(%s) -> %s %v\n", name, l.Name, l.Type)
 	}()
 	src := yy.Lookup(name)
 	if src == nil {
 		// yy.Errorf("%s: undefined", name)
-		debugf("Not defined\n")
+		yy.lex.debugf("Not defined\n")
 		return &LValue{yy: *yy, Name: name}
 	}
 	var kind KeyWord
 	switch t := src.Node.(type) {
 	case *Variable:
-		debugf("Variable: %v\n", t)
+		yy.lex.debugf("Variable: %v\n", t)
 		kind = t.Type
 	case *VariableDecl:
-		debugf("VariableDecl: %v\n", t)
+		yy.lex.debugf("VariableDecl: %v\n", t)
 		kind = t.Type
 	case *Const:
 		switch c := t.Value.(type) {
@@ -561,11 +559,11 @@ func (yy *yySymType) newLValue(name string) (l *LValue) {
 			return &LValue{yy: *yy, Name: name}
 		}
 	default:
-		debugf("Not a variable\n")
+		yy.lex.debugf("Not a variable\n")
 		yy.Errorf("%s: not a variable, is %T %v", name, t, t)
 		return &LValue{yy: *yy, Name: name}
 	}
-	debugf("Declare %v as %v\n", name, kind)
+	yy.lex.debugf("Declare %v as %v\n", name, kind)
 	return &LValue{
 		yy:     *yy,
 		Type:   kind,

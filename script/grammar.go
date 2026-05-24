@@ -2486,7 +2486,7 @@ yydefault:
 			}
 			yyVAL.anything = &For{
 				yy:    yyDollar[1],
-				Expr2: True,
+				Expr2: yyDollar[1].lex.True,
 				Body:  yyDollar[4].statement,
 			}
 		}
@@ -3057,7 +3057,7 @@ yydefault:
 				Name: yyDollar[2].sval,
 			}
 
-			debugf("New %s %v\n", yyDollar[2].sval, yyDollar[1].keyword)
+			yyDollar[1].lex.debugf("New %s %v\n", yyDollar[2].sval, yyDollar[1].keyword)
 			yyDollar[1].addIdentifier(yyDollar[1].keyword, yyDollar[2].sval, v)
 			yyVAL.variabledecls = append(yyVAL.variabledecls, v)
 		}
@@ -3223,7 +3223,7 @@ yydefault:
 			yyVAL.expression = &Call{
 				yy:         yyDollar[1],
 				Name:       "llLinksetDataListKeys",
-				Parameters: []Expression{yyDollar[5].expression, End64K},
+				Parameters: []Expression{yyDollar[5].expression, yyDollar[1].lex.End64K},
 			}
 		}
 	case 181:
@@ -3234,7 +3234,7 @@ yydefault:
 			yyVAL.expression = &Call{
 				yy:         yyDollar[1],
 				Name:       "llLinksetDataListKeys",
-				Parameters: []Expression{ZeroInt, End64K},
+				Parameters: []Expression{yyDollar[1].lex.ZeroInt, yyDollar[1].lex.End64K},
 			}
 		}
 	case 182:
@@ -3256,7 +3256,7 @@ yydefault:
 			yyVAL.expression = &Call{
 				yy:         yyDollar[1],
 				Name:       "llLinksetDataFindKeys",
-				Parameters: []Expression{yyDollar[5].expression, yyDollar[7].expression, End64K},
+				Parameters: []Expression{yyDollar[5].expression, yyDollar[7].expression, yyDollar[1].lex.End64K},
 			}
 		}
 	case 184:
@@ -3267,7 +3267,7 @@ yydefault:
 			yyVAL.expression = &Call{
 				yy:         yyDollar[1],
 				Name:       "llLinksetDataFindKeys",
-				Parameters: []Expression{yyDollar[5].expression, ZeroInt, End64K},
+				Parameters: []Expression{yyDollar[5].expression, yyDollar[1].lex.ZeroInt, yyDollar[1].lex.End64K},
 			}
 		}
 	case 185:
@@ -3688,7 +3688,7 @@ yydefault:
 //line grammar.y:2374
 		{
 			setScope(&yyVAL, yylex, yyDollar)
-			yyVAL.expression = doBinop(yyDollar[2], SHIFT_LEFT, One, yyDollar[2].expression)
+			yyVAL.expression = doBinop(yyDollar[2], SHIFT_LEFT, yyDollar[2].lex.One, yyDollar[2].expression)
 		}
 	case 229:
 		yyDollar = yyS[yypt-2 : yypt+1]
@@ -3988,7 +3988,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			lval := yyDollar[1].newLValue(yyDollar[1].sval)
-			debugf("Get LValue: %s %v\n", yyDollar[1].sval, lval.Type)
+			yyDollar[1].lex.debugf("Get LValue: %s %v\n", yyDollar[1].sval, lval.Type)
 			switch lval.Type {
 			case LIST:
 				// Could be a struct-backed list variable or parameter.

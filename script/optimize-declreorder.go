@@ -283,8 +283,8 @@ func (s *Script) reorderBody(body *Block) {
 			assignStmt := &AStatement{
 				yy: bvYY,
 				Node: &Binop{
-					yy:  bvYY,
-					Op:  '=',
+					yy: bvYY,
+					Op: '=',
 					Left: &LValue{
 						yy:     bvYY,
 						Type:   d.vd.Type,
