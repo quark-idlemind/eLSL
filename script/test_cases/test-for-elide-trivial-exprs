@@ -1,0 +1,68 @@
+NAME:	for-elide-side-effect-free-init
+INPUT:
+	foo(integer n) {
+	    integer i;
+	    for (0; i < n; i++)
+	        llOwnerSay("hi");
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+	foo(integer n) {
+	    integer i;
+	    for (; i < n; i++)
+	        llOwnerSay("hi");
+	}
+	default { state_entry() { foo(1); } }
+
+NAME:	for-elide-side-effect-free-post
+INPUT:
+	foo(integer n) {
+	    integer i;
+	    for (i = 0; i < n; 1)
+	        i++;
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+	foo(integer n) {
+	    integer i;
+	    for (i = 0; i < n; )
+	        ++i;
+	}
+	default { state_entry() { foo(1); } }
+
+NAME:	for-keep-side-effect-init-and-post
+INPUT:
+	foo(integer n) {
+	    integer i;
+	    for (i = 0; i < n; i++)
+	        llOwnerSay("hi");
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+	foo(integer n) {
+	    integer i;
+	    for (i = 0; i < n; i++)
+	        llOwnerSay("hi");
+	}
+	default { state_entry() { foo(1); } }
+
+NAME:	for-elide-init-integration-with-elide-assignments
+INPUT:
+	#pragma elide-assignments
+	foo(integer n) {
+	    integer i;
+	    for (i = 0; i < n; i++)
+	        llOwnerSay("a");
+	    for (i = 0; i < n; i++)
+	        llOwnerSay("b");
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+	foo(integer n) {
+	    integer i;
+	    for (; i < n; i++)
+	        llOwnerSay("a");
+	    for (i = 0; i < n; i++)
+	        llOwnerSay("b");
+	}
+	default { state_entry() { foo(1); } }

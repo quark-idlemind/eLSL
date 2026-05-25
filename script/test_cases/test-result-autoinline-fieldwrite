@@ -1,0 +1,33 @@
+NAME:	auto-inline must create temp for non-variable vector arg when body writes a field
+INPUT:
+	#pragma auto-inline
+	integer setAndCheck(vector v) {
+	    v.z = 5.0;
+	    return (integer)v.z;
+	}
+	default {
+	    state_entry() {
+	        string s = "0,0,0";
+	        integer n = setAndCheck((vector)s);
+	        llOwnerSay((string)n);
+	    }
+	}
+RESULT:
+	5
+
+NAME:	auto-inline must create temp for non-variable vector arg with compound field write
+INPUT:
+	#pragma auto-inline
+	integer clampY(vector v) {
+	    while (v.y > 1.0) v.y -= 1.0;
+	    return (integer)v.y;
+	}
+	default {
+	    state_entry() {
+	        string s = "0,2.5,0";
+	        integer n = clampY((vector)s);
+	        llOwnerSay((string)n);
+	    }
+	}
+RESULT:
+	0

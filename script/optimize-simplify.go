@@ -44,6 +44,28 @@ func (s *Script) Simplify() {
 				t.Label = ""
 				t.ContinueLabel = ""
 			}
+			// Drop side-effect-free init/increment expressions from for-loops.
+			// A for-init reduced to a constant (e.g. "0" left when
+			// elide-assignments strips a redundant "i=0") contributes nothing;
+			// replace it with an empty ExprList so we emit
+			// "for (; cond; incr)" rather than "for (0; cond; incr)".
+			// Same logic applies to the for-increment.
+			if t.Expr1 != nil && !hasSideEffect(t.Expr1) {
+				el, ok := t.Expr1.(*ExprList)
+				if !ok || len(el.Exprs) > 0 {
+					empty := &ExprList{yy: t.yy}
+					empty.SetParent(t)
+					t.Expr1 = empty
+				}
+			}
+			if t.Expr3 != nil && !hasSideEffect(t.Expr3) {
+				el, ok := t.Expr3.(*ExprList)
+				if !ok || len(el.Exprs) > 0 {
+					empty := &ExprList{yy: t.yy}
+					empty.SetParent(t)
+					t.Expr3 = empty
+				}
+			}
 		case *While:
 			if appendLabel("while", t.Label, t) {
 				t.Label = ""

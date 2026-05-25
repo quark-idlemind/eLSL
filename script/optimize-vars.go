@@ -49,11 +49,19 @@ func (s *Script) ElideUnusedAssignments() {
 		case *VariableDecl:
 			if notGlobal(n) {
 				b := t.Parent().Parent().(*Block)
-				// Drop the initializer only if it has no side effects.
-				// Otherwise CheckVars later will hoist the value to a
-				// standalone statement; dropping it here would silently
-				// remove the side effects.
-				if t.Value != nil && b.VariableStatus(t.Source.Uid) != VReferenced && !hasSideEffect(t.Value) {
+				// Drop the initializer only when all execution paths through
+				// the enclosing block assign the variable before any read
+				// (VAssigned), and the initializer has no side effects.
+				//
+				// The previous condition "!= VReferenced" also accepted
+				// VPartial (assigned on some branches but not all).
+				// Block.variableStatus stops at the first non-VIgnored
+				// statement, so a partial-write block masks any subsequent
+				// read and returns VPartial instead of VReferenced.  That
+				// caused initializers like "texture = SelectorTexture" to be
+				// wrongly removed even though the initial value was used on
+				// paths that skipped the write branch.
+				if t.Value != nil && b.VariableStatus(t.Source.Uid) == VAssigned && !hasSideEffect(t.Value) {
 					t.Value = nil
 					changed = true
 				}

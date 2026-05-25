@@ -213,7 +213,6 @@ func (b *Binop) variableStatus(uid UniqueID) (vs VStatus) {
 		return VIgnored
 	}
 	if b.Right == nil || b.Left == nil {
-		fmt.Printf("Partial binop: %v\n", b)
 		return VIgnored
 	}
 	left := b.Left.VariableStatus(uid)

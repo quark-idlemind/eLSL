@@ -470,6 +470,16 @@ for (; condition; ) { body }
 while (condition) { body }
 ```
 
+For-loop init and increment expressions with no side effects are removed.
+This cleans up output when, for example, `elide-assignments` reduces a
+redundant `i = 0` init to the bare constant `0`:
+
+```
+for (0; i < n; i++) { ... }
+// becomes:
+for (; i < n; i++) { ... }
+```
+
 Two additional short forms are accepted:
 
 ```

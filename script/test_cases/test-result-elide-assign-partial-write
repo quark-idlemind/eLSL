@@ -1,0 +1,20 @@
+NAME:	elide-assignments must not remove init when a partial-write branch masks a later read
+INPUT:
+	#pragma elide-assignments
+	string setTexture(integer n) {
+	    string texture = "default";
+	    if (n == 1) {
+	        llOwnerSay("branch1");
+	    } else {
+	        texture = "custom";
+	    }
+	    return texture;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay(setTexture(1));
+	    }
+	}
+RESULT:
+	branch1
+	default

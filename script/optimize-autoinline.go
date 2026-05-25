@@ -89,6 +89,56 @@ func autoIsRecursive(f *Function) bool {
 	return found
 }
 
+// autoIsSimpleVar reports whether e is a plain variable reference: a bare
+// LValue with no substituted Expr.  Such an expression is safe to use as
+// the base of a field write (e.g. v.y -= 1) after substitution, because
+// the variable itself is a persistent, addressable location.  A typecast,
+// a binop, or any other compound expression is not addressable and cannot
+// be assigned through.
+func autoIsSimpleVar(e Expression) bool {
+	lv, ok := e.(*LValue)
+	return ok && lv.Expr == nil
+}
+
+// autoParamIsWritten reports whether variable v is used in a write position
+// anywhere in body.  Write positions include:
+//   - direct assignment: v = expr
+//   - field-component write: v.x = expr, v.y += expr, etc.
+//
+// A temp variable is required when the argument is not a simple variable
+// reference and the parameter appears in any write position, because only
+// a persistent variable can serve as an assignment target.
+func autoParamIsWritten(v *Variable, body *Block) bool {
+	found := false
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if found {
+			return false
+		}
+		lval, ok := n.(*LValue)
+		if !ok || lval.Source == nil {
+			return true
+		}
+		sv, ok := lval.Source.Node.(*Variable)
+		if !ok || sv != v {
+			return true
+		}
+		// Direct write: v is the left side of an assignment operator.
+		if isLValue(lval) {
+			found = true
+			return false
+		}
+		// Field write: v.x = expr (parent is '.', and that '.' is an lvalue).
+		if p, ok2 := lval.Parent().(*Binop); ok2 && p.Op == '.' && Node(p.Left) == Node(lval) {
+			if isLValue(p) {
+				found = true
+				return false
+			}
+		}
+		return true
+	})
+	return found
+}
+
 // autoHasSideEffect reports whether expression e contains a Call node,
 // meaning evaluating it may have observable side effects.
 func autoHasSideEffect(e Expression) bool {
@@ -208,14 +258,30 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	// the same value.
 	for _, pl := range pls {
 		_, isBinop := pl.p.(*Binop)
-		// Force a temp when the argument has any side effects.  In LSL the
-		// call evaluates all arguments before any body statement runs;
-		// substituting the argument expression at the parameter's use site
-		// reorders the side effects relative to body statements that come
-		// before that use.  Even when useCount == 1, the body may run
-		// (side-effectful) statements before reaching the parameter use, so
-		// the argument must be evaluated up front into a temp.
-		if isBinop || autoHasSideEffect(pl.p) {
+		needsTemp := false
+		switch {
+		case isBinop:
+			// Legacy safety net: complex arithmetic expression.
+			needsTemp = true
+		case autoHasSideEffect(pl.p):
+			// Force a temp when the argument has any side effects.  In LSL
+			// the call evaluates all arguments before any body statement
+			// runs; substituting the argument expression at the parameter's
+			// use site reorders the side effects relative to body statements
+			// that come before that use.  Even when useCount == 1, the body
+			// may run (side-effectful) statements before reaching the
+			// parameter use, so the argument must be evaluated up front into
+			// a temp.
+			needsTemp = true
+		case !autoIsSimpleVar(pl.p) && autoParamIsWritten(pl.v, body):
+			// The argument is not a plain variable reference (e.g. it is a
+			// typecast or other compound expression) and the body writes to
+			// the parameter -- directly or via a field component.  Only a
+			// plain variable is addressable, so the write would be lost or
+			// cause a runtime error without a temp.
+			needsTemp = true
+		}
+		if needsTemp {
 			remap[pl.v] = yy.lex.nextVar() + "_" + pl.v.Name
 		}
 	}

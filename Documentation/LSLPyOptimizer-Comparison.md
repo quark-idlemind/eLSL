@@ -57,6 +57,7 @@ differ sharply in their design goals and language coverage.
 | `.lslrc` configuration files        | Project-wide settings searched upward from the home directory                                    |
 | `goto` / C-style labels (`label:`)  | `goto` as alias for `jump`; labels may use `label:` as well as `@label;`                        |
 | `for (; cond; )` -> `while`         | Empty-init, empty-increment `for` simplified to `while` during parse                            |
+| `for` init/post side-effect elision | Side-effect-free `for` init/increment expressions (e.g. `0` left by `elide-assignments`) are removed at `Simplify` time, producing `for (; cond; incr)` or `for (init; cond; )` |
 | `$struct`                           | Compile-time record type mapping to a flat LSL list; field reads/writes lower to `llList2X` / `llListReplaceList`; singleton and array forms; struct decls emit nothing to output |
 
 ### 2.2 Extensions present in LSL-PyOptimizer only
