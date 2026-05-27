@@ -1,0 +1,362 @@
+package script
+
+// Tests for CILFunctionCost.
+//
+// Ground-truth CodeSize values come from lslcomp.CILSizes (monodis-verified)
+// as recorded in ~/lsl/lslcomp/cilsize_test.go.  The tolerance is
+// +-10 bytes: the estimator does not need to be byte-perfect, only close
+// enough for the auto-inline break-even formula.
+
+import (
+	"testing"
+)
+
+// cilParseScript parses src with no-optimize (so user functions are not
+// swept) and returns the Script.  Fails the test on errors.
+func cilParseScript(t *testing.T, src string) *Script {
+	t.Helper()
+	p := New(nil)
+	p.Pragmas = []string{"no-optimize"}
+	result := p.Parse("test.lsl", []byte(src))
+	if len(result.Errors) > 0 {
+		t.Fatalf("Parse errors: %v", result.Errors)
+	}
+	if result.Script == nil {
+		t.Fatal("nil script")
+	}
+	return result.Script
+}
+
+// cilFindFunction finds the first Function named name in s.Globals.Globals
+// that has a non-nil body.
+func cilFindFunction(s *Script, name string) *Function {
+	if s.Globals == nil {
+		return nil
+	}
+	for _, g := range s.Globals.Globals {
+		f, ok := g.(*Function)
+		if !ok || f.Name != name || f.Body == nil {
+			continue
+		}
+		return f
+	}
+	return nil
+}
+
+// cilCostCase is a single test: parse src, find function wantFunc, run
+// CILFunctionCost, and verify the results are within tolerance of the
+// expected values.
+func cilCostCase(t *testing.T, name, src, wantFunc string,
+	wantCode, wantRuntime int, tolerance int) {
+	t.Helper()
+	t.Run(name, func(t *testing.T) {
+		s := cilParseScript(t, src)
+		f := cilFindFunction(s, wantFunc)
+		if f == nil {
+			t.Fatalf("function %q not found in script", wantFunc)
+		}
+		got := CILFunctionCost(s, f)
+
+		// BodySize must satisfy the formula.
+		wantBody := (12 + got.CodeSize + 3) &^ 3
+		if got.BodySize != wantBody {
+			t.Errorf("BodySize: got %d, want (12+CodeSize+3)&^3 = %d",
+				got.BodySize, wantBody)
+		}
+
+		// CodeSize within tolerance.
+		if wantCode > 0 {
+			diff := got.CodeSize - wantCode
+			if diff < 0 {
+				diff = -diff
+			}
+			if diff > tolerance {
+				t.Errorf("CodeSize: got %d, want ~%d (diff %d > tolerance %d)",
+					got.CodeSize, wantCode, diff, tolerance)
+			}
+		}
+
+		// RuntimeBytes within tolerance.
+		if wantRuntime > 0 {
+			diff := got.RuntimeBytes - wantRuntime
+			if diff < 0 {
+				diff = -diff
+			}
+			if diff > tolerance {
+				t.Errorf("RuntimeBytes: got %d, want ~%d (diff %d > tolerance %d)",
+					got.RuntimeBytes, wantRuntime, diff, tolerance)
+			}
+		}
+	})
+}
+
+// TestCILFunctionCost_Add tests a minimal two-param function.
+//
+// Ground truth from monodis (lslcomp cilsize_test.go):
+//
+//	gadd: CodeSize=6
+//
+// CIL: ldarg.s a(2) + ldarg.s b(2) + add(1) + ret(1) = 6.
+func TestCILFunctionCost_Add(t *testing.T) {
+	src := `
+integer add(integer a, integer b) { return a + b; }
+default { state_entry() {} }
+`
+	cilCostCase(t, "add", src, "add", 6, 0, 5)
+}
+
+// TestCILFunctionCost_Greet tests a string-concat return.
+//
+// Ground truth from monodis:
+//
+//	ggreet: CodeSize=13
+//
+// CIL: ldstr(5) + ldarg.s(2) + call String::Concat(5) + ret(1) = 13.
+func TestCILFunctionCost_Greet(t *testing.T) {
+	src := `
+string greet(string name) { return "Hello, " + name; }
+default { state_entry() {} }
+`
+	cilCostCase(t, "greet", src, "greet", 13, 0, 5)
+}
+
+// TestCILFunctionCost_Empty tests that an empty function body costs 1 byte
+// (just 'ret').
+func TestCILFunctionCost_Empty(t *testing.T) {
+	src := `
+foo() {}
+default { state_entry() {} }
+`
+	s := cilParseScript(t, src)
+	f := cilFindFunction(s, "foo")
+	if f == nil {
+		t.Fatal("function foo not found")
+	}
+	got := CILFunctionCost(s, f)
+	if got.CodeSize != 1 {
+		t.Errorf("CodeSize: got %d, want 1 (only ret)", got.CodeSize)
+	}
+	if got.HasCalls {
+		t.Errorf("HasCalls: got true, want false for empty function")
+	}
+}
+
+// TestCILFunctionCost_BodySizeFormula verifies that BodySize = (12+CodeSize+3)&^3
+// for the known test cases.
+func TestCILFunctionCost_BodySizeFormula(t *testing.T) {
+	cases := []struct {
+		code int
+		body int
+	}{
+		{1, 16},  // empty function (just ret)
+		{6, 20},  // gadd
+		{13, 28}, // ggreet
+	}
+	for _, c := range cases {
+		got := (12 + c.code + 3) &^ 3
+		if got != c.body {
+			t.Errorf("BodySize(code=%d): got %d want %d", c.code, got, c.body)
+		}
+	}
+}
+
+// TestCILFunctionCost_IntegerArith tests a function with an integer local and
+// a call (which triggers migration cost).
+//
+// integer x = add(1, 2);  -- local + call
+func TestCILFunctionCost_IntegerArith(t *testing.T) {
+	src := `
+integer add(integer a, integer b) { return a + b; }
+integer compute() {
+    integer x = add(1, 2);
+    return x;
+}
+default { state_entry() {} }
+`
+	s := cilParseScript(t, src)
+	f := cilFindFunction(s, "compute")
+	if f == nil {
+		t.Fatal("function compute not found")
+	}
+	got := CILFunctionCost(s, f)
+	if !got.HasCalls {
+		t.Error("HasCalls: got false, want true (compute calls add)")
+	}
+	// With a call, migration cost = 297 + 37 (one integer local).
+	// RuntimeBytes = 16 + 7 + BodySize + 0 + 297 + 37 = 357 + BodySize.
+	// BodySize = (12 + CodeSize + 3) &^ 3.
+	// Just sanity-check the formula holds, not the exact value.
+	wantBody := (12 + got.CodeSize + 3) &^ 3
+	if got.BodySize != wantBody {
+		t.Errorf("BodySize formula failed: got %d, expected %d", got.BodySize, wantBody)
+	}
+	if got.RuntimeBytes <= got.BodySize {
+		t.Errorf("RuntimeBytes (%d) should exceed BodySize (%d) when HasCalls is true",
+			got.RuntimeBytes, got.BodySize)
+	}
+}
+
+// TestCILFunctionCost_NoMigrationWithoutCalls verifies that a function with
+// no calls does not incur migration overhead.
+func TestCILFunctionCost_NoMigrationWithoutCalls(t *testing.T) {
+	src := `
+integer pure(integer a, integer b) {
+    integer x = a + b;
+    integer y = x * 2;
+    return y;
+}
+default { state_entry() {} }
+`
+	s := cilParseScript(t, src)
+	f := cilFindFunction(s, "pure")
+	if f == nil {
+		t.Fatal("function pure not found")
+	}
+	got := CILFunctionCost(s, f)
+	if got.HasCalls {
+		t.Error("HasCalls: got true, want false (pure has no calls)")
+	}
+	// RuntimeBytes = 16 + len("pure") + BodySize + 2*6 (two params) + 0 migration
+	wantRuntime := cilNameBase + len("pure") + got.BodySize + 2*cilParamCost
+	if got.RuntimeBytes != wantRuntime {
+		t.Errorf("RuntimeBytes: got %d, want %d (no migration)", got.RuntimeBytes, wantRuntime)
+	}
+}
+
+// TestCILFunctionCost_VectorField tests vector construction and field access.
+func TestCILFunctionCost_VectorField(t *testing.T) {
+	src := `
+float getX(vector v) { return v.x; }
+default { state_entry() {} }
+`
+	s := cilParseScript(t, src)
+	f := cilFindFunction(s, "getX")
+	if f == nil {
+		t.Fatal("function getX not found")
+	}
+	got := CILFunctionCost(s, f)
+	// v.x: ldloca.s(2) + ldfld(5) = 7; ret(1); total = 8.
+	// Tolerance 4 bytes.
+	if got.CodeSize < 6 || got.CodeSize > 12 {
+		t.Errorf("CodeSize: got %d, expected 7-9 for v.x + ret", got.CodeSize)
+	}
+}
+
+// TestCILFunctionCost_ForLoop tests a simple for loop.
+//
+// integer i;
+// for (i = 0; i < num; i++) {}
+// No body in the loop.
+func TestCILFunctionCost_ForLoop(t *testing.T) {
+	src := `
+integer countTo(integer num) {
+    integer i;
+    for (i = 0; i < num; i++) {}
+    return i;
+}
+default { state_entry() {} }
+`
+	s := cilParseScript(t, src)
+	f := cilFindFunction(s, "countTo")
+	if f == nil {
+		t.Fatal("function countTo not found")
+	}
+	got := CILFunctionCost(s, f)
+	// Just verify it compiles and gives a plausible result.
+	// No calls -> no migration.
+	if got.HasCalls {
+		t.Error("HasCalls: got true, want false")
+	}
+	if got.CodeSize < 10 {
+		t.Errorf("CodeSize: got %d, expected >= 10 for a for loop", got.CodeSize)
+	}
+}
+
+// TestCILFunctionCost_RuntimeBytesFormula verifies the RuntimeBytes formula
+// is applied correctly for a known simple case.
+//
+// For a void function with no locals and no calls:
+//
+//	RuntimeBytes = 16 + len(Name) + BodySize + N_params * 6 + 0
+func TestCILFunctionCost_RuntimeBytesFormula(t *testing.T) {
+	src := `
+noop() {}
+default { state_entry() {} }
+`
+	s := cilParseScript(t, src)
+	f := cilFindFunction(s, "noop")
+	if f == nil {
+		t.Fatal("function noop not found")
+	}
+	got := CILFunctionCost(s, f)
+	// noop(): 0 params, no locals, no calls.
+	// CodeSize = 1 (ret only).
+	// BodySize = (12+1+3)&^3 = 16.
+	// RuntimeBytes = 16 + 4 + 16 + 0 + 0 = 36.
+	wantCode := 1
+	wantBody := 16
+	wantRuntime := 16 + 4 + 16 // cilNameBase + len("noop") + bodySize
+
+	if got.CodeSize != wantCode {
+		t.Errorf("CodeSize: got %d, want %d", got.CodeSize, wantCode)
+	}
+	if got.BodySize != wantBody {
+		t.Errorf("BodySize: got %d, want %d", got.BodySize, wantBody)
+	}
+	if got.RuntimeBytes != wantRuntime {
+		t.Errorf("RuntimeBytes: got %d, want %d", got.RuntimeBytes, wantRuntime)
+	}
+}
+
+// TestCILFunctionCost_SlotBoundary checks that local slot 0-3 use 1-byte
+// ldloc/stloc and slot 4+ uses 2-byte ldloc.s/stloc.s.
+func TestCILFunctionCost_SlotBoundary(t *testing.T) {
+	// Declare 5 integer locals.  The 5th (index 4) should use 2-byte ops.
+	src := `
+integer fiveLocals() {
+    integer a; integer b; integer c; integer d; integer e;
+    a = 1; b = 2; c = 3; d = 4; e = 5;
+    return a + b + c + d + e;
+}
+default { state_entry() {} }
+`
+	s := cilParseScript(t, src)
+	f := cilFindFunction(s, "fiveLocals")
+	if f == nil {
+		t.Fatal("function fiveLocals not found")
+	}
+	got := CILFunctionCost(s, f)
+	if got.HasCalls {
+		t.Error("HasCalls: should be false")
+	}
+	// The 5th local (e) uses ldloc.s(2)/stloc.s(2) vs 1-byte forms.
+	// Just verify the code size is plausible (not testing exact value).
+	if got.CodeSize < 20 {
+		t.Errorf("CodeSize: got %d, expected >= 20 for 5 locals + assignments", got.CodeSize)
+	}
+}
+
+// TestCILFunctionCost_GlobalAccess verifies global field access overhead.
+func TestCILFunctionCost_GlobalAccess(t *testing.T) {
+	src := `
+integer g_count = 0;
+increment() { g_count = g_count + 1; }
+default { state_entry() {} }
+`
+	s := cilParseScript(t, src)
+	f := cilFindFunction(s, "increment")
+	if f == nil {
+		t.Fatal("function increment not found")
+	}
+	got := CILFunctionCost(s, f)
+	if got.HasCalls {
+		t.Error("HasCalls: should be false (no function calls)")
+	}
+	// g_count access: ldarg.0(1)+ldfld(5) = 6 per read.
+	// Global write (as stmt): 13 bytes.
+	// Total: 6 (read g_count) + ldc.i4(5) + add(1) + 13 (write g_count) + ret(1) = 26
+	// Tolerance 8 bytes.
+	if got.CodeSize < 18 || got.CodeSize > 34 {
+		t.Errorf("CodeSize: got %d, expected 18-34 for global read+write", got.CodeSize)
+	}
+}

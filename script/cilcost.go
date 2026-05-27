@@ -1,0 +1,649 @@
+package script
+
+// CILCost holds the estimated CIL cost of a single user-defined function.
+// The formula and constants are calibrated with autobench on 2026-05-25.
+type CILCost struct {
+	// CodeSize is the estimated number of IL instruction bytes.
+	CodeSize int
+	// BodySize is (12 + CodeSize + 3) &^ 3 (fat header + code, 4-aligned).
+	BodySize int
+	// RuntimeBytes is the estimated Mono heap cost in llGetUsedMemory() units.
+	//
+	//   RuntimeBytes = 16 + len(Name) + BodySize + N_params*6
+	//                + (HasCalls ? 297 + sum(LocalMigCost[type]) : 0)
+	RuntimeBytes int
+	// HasCalls is true when the method body contains any call.
+	HasCalls bool
+}
+
+// cilCostCtx carries state through the AST walk.
+//
+// Variable identity is tracked via *Source pointers (the stable identity for
+// both local VariableDecl entries and function parameters).
+//
+//   - A local VariableDecl node v has its own *Source stored in v.Source.
+//     When an LValue in the same scope refers to that local, lval.Source is
+//     the same *Source pointer.
+//
+//   - A function parameter p (*Variable) has p.Source pointing to its *Source.
+//     LValues that refer to the parameter share the same *Source.
+type cilCostCtx struct {
+	// localSlot maps Source -> CIL slot index (0-based).
+	localSlot map[*Source]int
+	// localType maps Source -> declared LSL type (for migration cost).
+	localType map[*Source]KeyWord
+	// nextSlot is the next slot to assign.
+	nextSlot int
+	// paramSrcs is the set of *Sources for function parameters.
+	paramSrcs map[*Source]bool
+	// globalSrcs is the set of *Sources for script-level global variables.
+	globalSrcs map[*Source]bool
+	// hasCalls is set to true when any call is encountered.
+	hasCalls bool
+	// locals is the ordered list of local variable types for migration cost.
+	// Order matches slot assignment order.
+	locals []KeyWord
+	// inDeclInit is true when counting cost inside a VariableDecl.Value.
+	// In declaration context, the store does NOT use dup/pop.
+	inDeclInit bool
+}
+
+// buildSlotMap assigns a CIL slot number to every local VariableDecl in the
+// function body and returns an initialized cilCostCtx.
+// The caller must populate ctx.globalSrcs before the cost walk.
+func buildSlotMap(f *Function) *cilCostCtx {
+	ctx := &cilCostCtx{
+		localSlot:  make(map[*Source]int),
+		localType:  make(map[*Source]KeyWord),
+		paramSrcs:  make(map[*Source]bool),
+		globalSrcs: make(map[*Source]bool),
+	}
+	// Record parameter Sources so we can distinguish them from locals.
+	for _, p := range f.Parameters {
+		if p.Source != nil {
+			ctx.paramSrcs[p.Source] = true
+		}
+	}
+	// Walk the body to assign CIL slot numbers to local VariableDecl nodes.
+	if f.Body != nil {
+		f.Body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			vd, ok := n.(*VariableDecl)
+			if !ok || vd.Source == nil {
+				return true
+			}
+			// Skip parameters (they are args, not locals).
+			if ctx.paramSrcs[vd.Source] {
+				return true
+			}
+			// Assign slot only once (handles re-declarations in inner scopes).
+			if _, already := ctx.localSlot[vd.Source]; !already {
+				ctx.localSlot[vd.Source] = ctx.nextSlot
+				ctx.localType[vd.Source] = vd.Type
+				ctx.nextSlot++
+				ctx.locals = append(ctx.locals, vd.Type)
+			}
+			return true
+		})
+	}
+	return ctx
+}
+
+// storeBySlot returns the byte count of the stloc instruction for slot.
+func storeBySlot(slot int) int {
+	if slot <= 3 {
+		return 1 // stloc.0 .. stloc.3
+	}
+	return 2 // stloc.s N
+}
+
+// loadBySlot returns the byte count of the ldloc instruction for slot.
+func loadBySlot(slot int) int {
+	if slot <= 3 {
+		return 1 // ldloc.0 .. ldloc.3
+	}
+	return 2 // ldloc.s N
+}
+
+// storeSrc returns the store instruction size for the given source.
+func (ctx *cilCostCtx) storeSrc(src *Source) int {
+	slot, ok := ctx.localSlot[src]
+	if !ok {
+		return 2 // unknown local: use 2-byte form as conservative estimate
+	}
+	return storeBySlot(slot)
+}
+
+// loadSrc returns the load instruction size for the given source.
+func (ctx *cilCostCtx) loadSrc(src *Source) int {
+	slot, ok := ctx.localSlot[src]
+	if !ok {
+		return 2
+	}
+	return loadBySlot(slot)
+}
+
+// exprCost returns the estimated CIL bytes needed to push the result of e onto
+// the evaluation stack.  It does NOT include any subsequent store instruction.
+func (ctx *cilCostCtx) exprCost(e Expression) int {
+	if e == nil {
+		return 0
+	}
+	switch e := e.(type) {
+	case *IntConstant:
+		return 5 // ldc.i4 N (Linden compiler always uses the 5-byte long form)
+
+	case *FloatConstant:
+		return 9 // ldc.r8 (64-bit double)
+
+	case *StringConstant, *StringLiteral:
+		return 5 // ldstr
+
+	case *LValue:
+		return ctx.lvalueCost(e)
+
+	case *CompoundExpression:
+		if e.Expr != nil {
+			return ctx.exprCost(e.Expr)
+		}
+		return 0
+
+	case *Binop:
+		return ctx.binopCost(e)
+
+	case *Prefix:
+		return ctx.prefixCost(e)
+
+	case *Postfix:
+		return ctx.postfixCost(e)
+
+	case *Call:
+		ctx.hasCalls = true
+		return ctx.callCost(e)
+
+	case *Typecast:
+		return ctx.typecastCost(e)
+
+	case *Vector:
+		// <x, y, z>: load each component + call CreateVector (5 bytes)
+		return ctx.exprCost(e.X) + ctx.exprCost(e.Y) + ctx.exprCost(e.Z) + 5
+
+	case *Quaternion:
+		// <x, y, z, s>: load each component + call CreateQuaternion (5 bytes)
+		return ctx.exprCost(e.X) + ctx.exprCost(e.Y) + ctx.exprCost(e.Z) + ctx.exprCost(e.S) + 5
+
+	case *List:
+		// [] or [expr, ...]: newobj ArrayList (5) + ~7 per element
+		cost := 5
+		for _, elem := range e.Exprs {
+			cost += ctx.exprCost(elem) + 7
+		}
+		return cost
+
+	case *ExprList:
+		// Comma-separated expression list used in for-loop init/post.
+		// Each sub-expression is evaluated as a statement; results are
+		// discarded.  Assignments and ++/-- already include their own pops.
+		total := 0
+		for _, expr := range e.Exprs {
+			total += ctx.exprCost(expr)
+		}
+		return total
+	}
+
+	// Unknown expression node: conservative overestimate.
+	return 10
+}
+
+// nodeStmtCost returns the estimated CIL byte cost of a Node that is expected
+// to be a Statement (e.g. an if/while/for body stored as Node).
+func (ctx *cilCostCtx) nodeStmtCost(n Node) int {
+	if n == nil {
+		return 0
+	}
+	if stmt, ok := n.(Statement); ok {
+		return ctx.stmtCost(stmt)
+	}
+	return 5 // conservative fallback
+}
+
+// lvalueCost returns the byte count of loading LValue lv onto the stack.
+func (ctx *cilCostCtx) lvalueCost(lv *LValue) int {
+	// When an LValue has a substituted Expr (from inline expansion),
+	// delegate to that expression.
+	if lv.Expr != nil {
+		return ctx.exprCost(lv.Expr)
+	}
+	if lv.Source == nil {
+		return 5 // unknown: conservative
+	}
+	if ctx.globalSrcs[lv.Source] {
+		return 6 // ldarg.0 (1) + ldfld (5)
+	}
+	if ctx.paramSrcs[lv.Source] {
+		return 2 // ldarg.s N (always 2 bytes regardless of index)
+	}
+	return ctx.loadSrc(lv.Source) // 1 (slot 0-3) or 2 (slot 4+)
+}
+
+// assignStoreCost returns the byte count of the store sequence for an
+// assignment to LValue lv (NOT in a VariableDecl initializer, so dup/pop
+// are emitted).
+func (ctx *cilCostCtx) assignStoreCost(lv *LValue) int {
+	if lv.Source == nil {
+		return 5
+	}
+	if ctx.globalSrcs[lv.Source] {
+		// ldarg.0(1) + stfld(5) + ldarg.0(1) + ldfld(5) + pop(1) = 13
+		return 13
+	}
+	if ctx.paramSrcs[lv.Source] {
+		// dup(1) + starg.s(2) + pop(1) = 4
+		return 4
+	}
+	// local: dup(1) + stloc.N(1-2) + pop(1)
+	return 1 + ctx.storeSrc(lv.Source) + 1
+}
+
+// binopCost returns the CIL byte cost for a Binop expression.
+func (ctx *cilCostCtx) binopCost(b *Binop) int {
+	switch b.Op {
+	case '=':
+		// Assignment expression: evaluate rhs, then store.
+		ec := ctx.exprCost(b.Right)
+		lv, ok := b.Left.(*LValue)
+		if !ok {
+			return ec + 5
+		}
+		return ec + ctx.assignStoreCost(lv)
+
+	case '+', '-', '*', '/', '%':
+		// left operand + right operand + 1-byte opcode
+		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 1
+
+	case '&', '|', '^':
+		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 1
+
+	case SHIFT_LEFT, SHIFT_RIGHT:
+		// shl / shr: 1 byte
+		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 1
+
+	case '<', '>':
+		// reversed operands + clt/cgt (2-byte 0xFE prefix opcode)
+		return ctx.exprCost(b.Right) + ctx.exprCost(b.Left) + 2
+
+	case LEQ, GEQ:
+		// reversed + cgt/clt (2) + NOT (ldc.i4.0(1) + ceq(2)) = +5
+		return ctx.exprCost(b.Right) + ctx.exprCost(b.Left) + 5
+
+	case EQ:
+		// ceq (2 bytes)
+		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 2
+
+	case NEQ:
+		// ceq(2) + ldc.i4.0(1) + ceq(2) = +5
+		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 5
+
+	case BOOLEAN_AND:
+		// short-circuit: left + brfalse(5) + right + br(5) + 2x ldc.i4(1 each)
+		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 5 + 5 + 1 + 1
+
+	case BOOLEAN_OR:
+		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 5 + 5 + 1 + 1
+
+	case '.':
+		// Vector/rotation field read: ldloca.s (2) + ldfld (5) = 7.
+		// The left-side ldloc is replaced by ldloca.s (same 2 bytes regardless
+		// of slot), so we do not add the left operand's exprCost.
+		return 7
+
+	case ADD_ASSIGN, SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN, MOD_ASSIGN:
+		// op-assign: load lvalue, load rhs, op(1), then store
+		lv, ok := b.Left.(*LValue)
+		if !ok {
+			return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 1 + 5
+		}
+		loadCost := ctx.lvalueCost(lv)
+		storeCost := ctx.assignStoreCost(lv)
+		return loadCost + ctx.exprCost(b.Right) + 1 + storeCost
+	}
+
+	// Unrecognised operator: conservative fallback.
+	return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 1
+}
+
+// incDecCost returns the CIL byte cost for a prefix or postfix
+// increment/decrement on LValue lv.  Both prefix and postfix emit the same
+// bytecode sequence when used as statements:
+//
+//	ldloc.N, ldloc.N, ldc.i4.1, add/sub, dup, stloc.N, pop, pop
+func (ctx *cilCostCtx) incDecCost(lv *LValue) int {
+	if lv == nil || lv.Source == nil {
+		return 10
+	}
+	if ctx.globalSrcs[lv.Source] {
+		// Global ++/-- approximate: 20 bytes
+		return 20
+	}
+	if ctx.paramSrcs[lv.Source] {
+		// ldarg.s(2) + ldarg.s(2) + ldc.i4.1(1) + add(1) + dup(1) + starg.s(2) + pop(1) + pop(1) = 11
+		return 11
+	}
+	load := ctx.loadSrc(lv.Source)   // 1 or 2
+	store := ctx.storeSrc(lv.Source) // 1 or 2
+	// ldloc + ldloc + ldc.i4.1 + add/sub + dup + stloc + pop + pop
+	return load + load + 1 + 1 + 1 + store + 1 + 1
+}
+
+// prefixCost returns the CIL byte cost for a prefix expression (++i, --i,
+// unary -, !, ~).
+func (ctx *cilCostCtx) prefixCost(p *Prefix) int {
+	switch p.Op {
+	case INC_OP, DEC_OP:
+		lv, ok := p.Right.(*LValue)
+		if !ok {
+			return 10
+		}
+		return ctx.incDecCost(lv)
+	case '!':
+		// boolean NOT: ldc.i4.0(1) + ceq(2) = 3 extra bytes after operand
+		return ctx.exprCost(p.Right) + 3
+	case '-':
+		// unary minus: neg (1 byte)
+		return ctx.exprCost(p.Right) + 1
+	case '~':
+		// bitwise NOT: not (1 byte)
+		return ctx.exprCost(p.Right) + 1
+	}
+	return ctx.exprCost(p.Right) + 1
+}
+
+// postfixCost returns the CIL byte cost for a postfix increment/decrement
+// (i++ or i--).  The compiler emits the same bytecode as prefix for statement
+// usage.
+func (ctx *cilCostCtx) postfixCost(p *Postfix) int {
+	lv, ok := p.Left.(*LValue)
+	if !ok {
+		return 10
+	}
+	return ctx.incDecCost(lv)
+}
+
+// callCost returns the CIL byte cost for a Call expression.
+func (ctx *cilCostCtx) callCost(c *Call) int {
+	argCost := 0
+	for _, a := range c.Parameters {
+		argCost += ctx.exprCost(a)
+	}
+	if c.Source == nil || c.Source.Node == nil {
+		// Built-in static call: args + call(5)
+		return argCost + 5
+	}
+	if _, ok := c.Source.Node.(*Function); ok {
+		// User-defined instance method: ldarg.0(1) + args + call(5)
+		return 1 + argCost + 5
+	}
+	return argCost + 5
+}
+
+// typecastCost returns the CIL byte cost for a Typecast expression.
+func (ctx *cilCostCtx) typecastCost(t *Typecast) int {
+	inner := ctx.exprCost(t.Value)
+	srcType := t.Value.GetType()
+	switch t.Type {
+	case INTEGER:
+		switch srcType {
+		case FLOAT:
+			return inner + 1 // conv.i4
+		default:
+			return inner + 5 // call parse / static method
+		}
+	case FLOAT:
+		switch srcType {
+		case INTEGER:
+			return inner + 1 // conv.r8
+		default:
+			return inner + 5
+		}
+	case STRING:
+		switch srcType {
+		case LLKEY:
+			return inner // key IS string at runtime: 0 extra bytes
+		default:
+			return inner + 5 // call toString variant
+		}
+	case LLKEY:
+		return inner // key IS string: 0 extra bytes
+	case VECTOR:
+		return inner + 5
+	case QUATERNION:
+		return inner + 5
+	case LIST:
+		// newobj ArrayList + add: ~15 bytes
+		return inner + 15
+	default:
+		return inner + 5
+	}
+}
+
+// stmtCost returns the estimated CIL byte cost of a Statement.
+func (ctx *cilCostCtx) stmtCost(s Statement) int {
+	if s == nil {
+		return 0
+	}
+	switch s := s.(type) {
+	case *AStatement:
+		if s.Node == nil {
+			return 0
+		}
+		// AStatement may wrap a VariableDecl (declaration-as-statement).
+		if vd, ok := s.Node.(*VariableDecl); ok {
+			return ctx.varDeclCost(vd)
+		}
+		e, ok := s.Node.(Expression)
+		if !ok {
+			return 5
+		}
+		cost := ctx.exprCost(e)
+		// Non-void expression as statement: pop the result off the stack.
+		if e.GetType() != 0 {
+			cost++ // pop (1)
+		}
+		return cost
+
+	case *VariableDecl:
+		return ctx.varDeclCost(s)
+
+	case *Return:
+		if s.Expr != nil {
+			return ctx.exprCost(s.Expr) + 1 // expr + ret(1)
+		}
+		return 1 // ret
+
+	case *Block:
+		total := 0
+		for _, stmt := range s.Statements {
+			total += ctx.stmtCost(stmt)
+		}
+		return total
+
+	case *If:
+		// condition + brfalse(5) + then_body [+ br(5) + else_body]
+		cost := ctx.exprCost(s.Expr) + 5 + ctx.nodeStmtCost(s.Body)
+		if s.Else != nil {
+			cost += 5 + ctx.nodeStmtCost(s.Else)
+		}
+		return cost
+
+	case *While:
+		// LabelTop: condition + brfalse(5) + body + br(5)
+		return ctx.exprCost(s.Expr) + 5 + ctx.nodeStmtCost(s.Body) + 5
+
+	case *Do:
+		// LabelTop: body + condition + brtrue(5)
+		return ctx.nodeStmtCost(s.Body) + ctx.exprCost(s.Expr) + 5
+
+	case *For:
+		// For.Expr1 = init ExprList (may be nil)
+		// For.Expr2 = condition expression (may be nil or a constant true)
+		// For.Expr3 = post ExprList (may be nil)
+		// For.Body  = body Node
+		initCost := 0
+		if s.Expr1 != nil {
+			initCost = ctx.exprCost(s.Expr1)
+		}
+		condCost := 0
+		if s.Expr2 != nil {
+			condCost = ctx.exprCost(s.Expr2)
+		}
+		postCost := 0
+		if s.Expr3 != nil {
+			postCost = ctx.exprCost(s.Expr3)
+		}
+		// init + LabelTop: condition + brfalse(5) + body + post + br(5)
+		return initCost + condCost + 5 + ctx.nodeStmtCost(s.Body) + postCost + 5
+
+	case *Jump:
+		return 5 // br LabelN (long form)
+
+	case *Label:
+		return 0 // labels occupy no CIL bytes
+
+	case *EmptyStatement:
+		return 0
+
+	case *IReturn:
+		return 1 // ret
+	}
+
+	// Conservative fallback for unrecognised statement types.
+	return 5
+}
+
+// varDeclCost returns the estimated CIL byte cost of a VariableDecl.
+func (ctx *cilCostCtx) varDeclCost(vd *VariableDecl) int {
+	if vd.Source == nil {
+		return 0
+	}
+	if ctx.globalSrcs[vd.Source] {
+		// Global variable initialisation happens in .ctor, not in this function.
+		return 0
+	}
+	if vd.Value == nil {
+		// No explicit initializer: compiler emits the type's zero value.
+		switch vd.Type {
+		case INTEGER:
+			// ldc.i4.0 (1) + stloc.N
+			return 1 + ctx.storeSrc(vd.Source)
+		case FLOAT:
+			// ldc.r8 0.0 (9) + stloc.N
+			return 9 + ctx.storeSrc(vd.Source)
+		case STRING:
+			// ldstr "" (5) + stloc.N
+			return 5 + ctx.storeSrc(vd.Source)
+		case LLKEY:
+			// key is string at runtime
+			return 5 + ctx.storeSrc(vd.Source)
+		case VECTOR:
+			// ldc.r8 x3 (27) + call CreateVector (5) + stloc.N
+			return 9*3 + 5 + ctx.storeSrc(vd.Source)
+		case QUATERNION:
+			// ldc.r8 x4 (36) + call CreateQuaternion (5) + stloc.N
+			return 9*4 + 5 + ctx.storeSrc(vd.Source)
+		case LIST:
+			// newobj ArrayList (5) + stloc.N
+			return 5 + ctx.storeSrc(vd.Source)
+		default:
+			return 5 + ctx.storeSrc(vd.Source)
+		}
+	}
+	// Explicit initializer: declaration context uses no dup/pop.
+	prev := ctx.inDeclInit
+	ctx.inDeclInit = true
+	cost := ctx.exprCost(vd.Value) + ctx.storeSrc(vd.Source)
+	ctx.inDeclInit = prev
+	return cost
+}
+
+// Migration cost table (per local variable type, when the method has calls).
+var cilLocalMigCost = map[KeyWord]int{
+	INTEGER:    37,
+	FLOAT:      40,
+	STRING:     36,
+	LLKEY:      40,
+	VECTOR:     40,
+	QUATERNION: 40,
+	LIST:       36,
+}
+
+const (
+	cilNameBase      = 16  // fixed per-method PE metadata overhead
+	cilMigrationBase = 297 // migration checkpoint base when any call is present
+	cilParamCost     = 6   // PE Param table row cost per explicit parameter
+	// CILCallOverhead is the per-call-site overhead removed when a user-defined
+	// function is inlined: ldarg.0 (1) + call (5).
+	CILCallOverhead = 6
+)
+
+// CILFunctionCost estimates the CIL memory cost of user-defined function f
+// within script s.  It returns a zero CILCost for functions with no body.
+//
+// The estimate is suitable for the auto-inline break-even formula:
+//
+//	Inline when N*(C-I) < D, where:
+//	  D = cost.RuntimeBytes   -- cost of keeping the definition
+//	  C = cost.CodeSize       -- instruction bytes of the function body
+//	  I = CILCallOverhead     -- bytes removed per call site when inlined
+//	  N = number of call sites
+func CILFunctionCost(s *Script, f *Function) CILCost {
+	if f == nil || f.Body == nil {
+		return CILCost{}
+	}
+
+	// Build global variable set: any top-level *VariableDecl in Globals.Globals.
+	globalSrcs := map[*Source]bool{}
+	if s != nil && s.Globals != nil {
+		for _, g := range s.Globals.Globals {
+			vd, ok := g.(*VariableDecl)
+			if !ok || vd.Source == nil {
+				continue
+			}
+			globalSrcs[vd.Source] = true
+		}
+	}
+
+	ctx := buildSlotMap(f)
+	ctx.globalSrcs = globalSrcs
+
+	// Sum the cost of each statement in the body.
+	codeSize := 0
+	for _, stmt := range f.Body.Statements {
+		codeSize += ctx.stmtCost(stmt)
+	}
+	// The compiler always appends a final 'ret'.
+	codeSize++
+
+	bodySize := (12 + codeSize + 3) &^ 3
+
+	// Compute migration cost (only when the method makes any call).
+	migration := 0
+	if ctx.hasCalls {
+		migration = cilMigrationBase
+		for _, t := range ctx.locals {
+			c, ok := cilLocalMigCost[t]
+			if !ok {
+				c = 40 // conservative for unknown types
+			}
+			migration += c
+		}
+	}
+
+	nParams := len(f.Parameters)
+	runtimeBytes := cilNameBase + len(f.Name) + bodySize + nParams*cilParamCost + migration
+
+	return CILCost{
+		CodeSize:     codeSize,
+		BodySize:     bodySize,
+		RuntimeBytes: runtimeBytes,
+		HasCalls:     ctx.hasCalls,
+	}
+}

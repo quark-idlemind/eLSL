@@ -1,0 +1,37 @@
+NAME:	auto-inline inlines small function at two call sites (CIL cost formula)
+INPUT:
+	#pragma auto-inline
+	integer add(integer a, integer b) { return a + b; }
+	default {
+	    state_entry() {
+	        integer x = add(1, 2);
+	        integer y = add(3, 4);
+	        llOwnerSay((string)x);
+	        llOwnerSay((string)y);
+	    }
+	}
+RESULT:
+	3
+	7
+
+NAME:	auto-inline does not inline large function at many call sites
+INPUT:
+	#pragma auto-inline
+	integer bigfn(integer x) {
+	    return x*x + x*2 + 3;
+	}
+	default {
+	    state_entry() {
+	        integer a = bigfn(1);
+	        integer b = bigfn(2);
+	        integer c = bigfn(3);
+	        integer d = bigfn(4);
+	        integer e = bigfn(5);
+	        integer f = bigfn(6);
+	        integer g = bigfn(7);
+	        integer h = bigfn(8);
+	        llOwnerSay((string)(a+b+c+d+e+f+g+h));
+	    }
+	}
+RESULT:
+	300

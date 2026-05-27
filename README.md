@@ -532,8 +532,13 @@ $inline integer max(integer a, integer b) {
 }
 ```
 
-The `auto-inline` pragma (see Pragmas) automatically inlines functions that
-are called exactly once.
+The `auto-inline` pragma (see Pragmas) automatically inlines small functions
+using a CIL byte-cost break-even formula.  A function is inlined at all its
+call sites when `N * (C - I) < D`, where N is the number of call sites, C is
+the estimated CIL code-size of the function body, I = 6 is the per-call
+overhead (call + ldarg chain), and D is the estimated Mono heap size of the
+function method object.  Simple wrappers (body <= call overhead) are always
+inlined regardless of call count.
 
 ## Initialization Blocks
 
@@ -788,7 +793,7 @@ file.
 
 | Pragma              | Effect                                                   |
 |---------------------|----------------------------------------------------------|
-| `auto-inline`       | (Experimental) Automatically inline functions called exactly once |
+| `auto-inline`       | (Experimental) Automatically inline functions whose CIL body-size cost breaks even against inlining at all call sites |
 | `elide-assignments` | Remove assignments that are overwritten before being read |
 | `no-elide`          | Disable all dead-code and dead-variable elision          |
 | `no-optimize`       | Disable the entire optimization pipeline                 |

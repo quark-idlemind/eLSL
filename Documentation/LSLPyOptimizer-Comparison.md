@@ -38,7 +38,7 @@ differ sharply in their design goals and language coverage.
 | Boolean `$switch`                   | `$switch` without a parenthesized expression (or with `TRUE`) tests each `$case` as a full boolean condition |
 | `$range` / `$egnar`                 | Foreach-style iteration over plain lists and strided lists; `$egnar` iterates in reverse         |
 | `$inline` functions                 | Fully supported (not experimental); call sites replaced by body; `$return` inside body           |
-| `auto-inline` pragma                | Automatically inlines functions that are called exactly once                                     |
+| `auto-inline` pragma                | Automatically inlines functions using a CIL break-even formula: inline when `N*(C-I) < D` (N=call-sites, C=body code-size, I=6 call overhead, D=Mono method heap cost); simple wrappers always inlined |
 | `$init` blocks                      | Run-once initialization blocks, guarded against re-entry on `state_entry`                        |
 | String/list slicing (`s[i:j]`)      | Go-style slice notation expanded to `llGetSubString`, `llList2List`, etc.                        |
 | Formatted strings (`%"...%{expr}"`) | Inline expressions inside string literals; avoids manual casting and concatenation               |
@@ -330,7 +330,7 @@ Both tools support inlining, but with different maturity and scope.
 |-----------------------------------|---------------------------------------------|-------------------------------------------|
 | Mechanism                         | `$inline` keyword on function definition    | `/* pragma inline */` comment on function |
 | Status                            | Fully supported                             | Experimental (off by default)             |
-| `auto-inline` (single-call sites) | Yes (opt-in pragma)                         | No                                        |
+| `auto-inline` (break-even CIL formula) | Yes (opt-in pragma; inlines small functions at multiple call sites when profitable) | No |
 | `$return` inside inline body      | Yes (required; `return` is a compile error) | Uses ordinary `return`                    |
 | Recursive inline detection        | Yes (compile-time error)                    | Yes (`EExpansionLoop` exception)          |
 

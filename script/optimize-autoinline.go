@@ -5,8 +5,18 @@ import (
 	"sort"
 )
 
-// AutoInline inlines user-defined functions that are called exactly once.
+// AutoInline inlines user-defined functions when it is profitable to do so
+// according to the CIL break-even formula.
+//
 // It is enabled by the "auto-inline" pragma and is experimental.
+//
+// A function with N call sites is inlined when:
+//
+//	N * (C - I) < D
+//
+// where D = RuntimeBytes of the function definition, C = estimated CIL
+// CodeSize of the function body, and I = CILCallOverhead (6 bytes per site).
+// When C <= I the function is always inlined regardless of N.
 //
 // Functions with multiple return paths are inlined using a result variable
 // and a jump to a trailing label, which may increase bytecode size when the
@@ -35,7 +45,7 @@ func (s *Script) AutoInline() {
 		return true
 	})
 
-	// Phase 2: collect (call, function) pairs for single-call functions.
+	// Phase 2: collect (call, function) pairs for profitable functions.
 	type candidate struct {
 		call *Call
 		fn   *Function
@@ -44,9 +54,6 @@ func (s *Script) AutoInline() {
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		c, ok := n.(*Call)
 		if !ok {
-			return true
-		}
-		if callCount[c.Name] != 1 {
 			return true
 		}
 		src := c.yy.Lookup(c.Name)
@@ -60,6 +67,9 @@ func (s *Script) AutoInline() {
 		if autoIsRecursive(f) {
 			return true
 		}
+		if !s.shouldAutoInline(f, callCount[c.Name]) {
+			return true
+		}
 		candidates = append(candidates, candidate{c, f})
 		return true
 	})
@@ -71,6 +81,34 @@ func (s *Script) AutoInline() {
 			s.needsReparent = true
 		}
 	}
+}
+
+// shouldAutoInline returns true when inlining function f at n call sites
+// is predicted to reduce total script memory.
+//
+// Break-even formula (all units: CIL bytes):
+//
+//	D = RuntimeBytes(f)  -- cost of keeping the function definition
+//	C = CodeSize(f)      -- instruction bytes of the function body
+//	I = CILCallOverhead  -- overhead per call site (ldarg.0 + call = 6)
+//
+// Inline when: D + n*I > n*C  i.e.  n*(C-I) < D  (when C > I)
+//
+//	always inline         (when C <= I)
+func (s *Script) shouldAutoInline(f *Function, n int) bool {
+	if n == 0 {
+		return false
+	}
+	cost := CILFunctionCost(s, f)
+	D := cost.RuntimeBytes
+	C := cost.CodeSize
+
+	if C <= CILCallOverhead {
+		// Inlining saves bytes at every call site; always inline.
+		return true
+	}
+	// Integer break-even: inline when n*(C-I) < D.
+	return n*(C-CILCallOverhead) < D
 }
 
 // autoIsRecursive reports whether f directly calls itself.
