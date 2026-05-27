@@ -8,6 +8,7 @@ package script
 // enough for the auto-inline break-even formula.
 
 import (
+	"bytes"
 	"testing"
 )
 
@@ -17,7 +18,8 @@ func cilParseScript(t *testing.T, src string) *Script {
 	t.Helper()
 	p := New(nil)
 	p.Pragmas = []string{"no-optimize"}
-	result := p.Parse("test.lsl", []byte(src))
+	var output bytes.Buffer
+	result := p.Parse(&output, "test.lsl", []byte(src))
 	if len(result.Errors) > 0 {
 		t.Fatalf("Parse errors: %v", result.Errors)
 	}

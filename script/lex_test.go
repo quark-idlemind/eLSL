@@ -1,6 +1,7 @@
 package script
 
 import (
+	"bytes"
 	"fmt"
 	"math"
 	"strings"
@@ -243,7 +244,8 @@ func TestLexTokens(t *testing.T) {
 		}},
 	} {
 		t.Run(tt.input, func(t *testing.T) {
-			x := newLexer("testcase", []byte(tt.input), nil)
+			var output bytes.Buffer
+			x := newLexer(&output, "testcase", []byte(tt.input), nil)
 			for i, want := range tt.output {
 				tok := nextToken(x)
 				if !tokCheck(want, tok) {
@@ -267,7 +269,8 @@ func TestLexTokens2(t *testing.T) {
 	for _, c := range "!%&()*+,-/:;<=>?@[]^{|}~" {
 		// As the only input
 		t.Run(fmt.Sprintf("%c", c), func(t *testing.T) {
-			x := newLexer("testcase", []byte{byte(c)}, nil)
+			var output bytes.Buffer
+			x := newLexer(&output, "testcase", []byte{byte(c)}, nil)
 			got := nextToken(x)
 			want := &token{kind: int(c)}
 			if !tokCheck(got, want) {
@@ -284,7 +287,8 @@ func TestLexTokens2(t *testing.T) {
 		// test with spaces on either side
 		s := fmt.Sprintf(" %c ", c)
 		t.Run(s, func(t *testing.T) {
-			x := newLexer("testcase", []byte{' ', byte(c), ' '}, nil)
+			var output bytes.Buffer
+			x := newLexer(&output, "testcase", []byte{' ', byte(c), ' '}, nil)
 			got := nextToken(x)
 			want := &token{kind: int(c)}
 			if !tokCheck(got, want) {
@@ -302,7 +306,8 @@ func TestLexTokens2(t *testing.T) {
 		// test with identifier on either side
 		s = fmt.Sprintf("a%cb", c)
 		t.Run(s, func(t *testing.T) {
-			x := newLexer("testcase", []byte{'a', byte(c), 'b'}, nil)
+			var output bytes.Buffer
+			x := newLexer(&output, "testcase", []byte{'a', byte(c), 'b'}, nil)
 			got := nextToken(x)
 			want := tok(IDENTIFIER, "a")
 			if !tokCheck(got, want) {
@@ -348,7 +353,8 @@ func TestLexErrors(t *testing.T) {
 	} {
 
 		t.Run("errors", func(t *testing.T) {
-			x := newLexer("testcase", []byte(tt.input), nil)
+			var output bytes.Buffer
+			x := newLexer(&output, "testcase", []byte(tt.input), nil)
 			for x.nextToken() != nil {
 			}
 			for i, want := range tt.errors {

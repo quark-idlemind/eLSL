@@ -1,6 +1,7 @@
 package script_test
 
 import (
+	"bytes"
 	"sync"
 	"testing"
 	"time"
@@ -33,7 +34,8 @@ func TestConcurrentParse(t *testing.T) {
 			go func(src string) {
 				defer wg.Done()
 				p := script.New(defs)
-				r := p.Parse("test.lsl", []byte(src))
+				var output bytes.Buffer
+				r := p.Parse(&output, "test.lsl", []byte(src))
 				if r.Fatal {
 					t.Errorf("parse failed for %q: %v", src, r.Errors)
 				}

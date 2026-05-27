@@ -61,7 +61,7 @@ func Encomment(data []byte) []byte {
 func EncodeData(source []byte) []byte {
 	var buf bytes.Buffer
 
-	r := New(nil).Parse("", source)
+	r := New(nil).Parse(os.Stdout, "", source)
 	if len(r.Errors) > 0 {
 		w := yindent.NewWriter(&buf, "// ")
 		fmt.Fprintf(w, "Errors:\n")

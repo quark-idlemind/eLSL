@@ -2,6 +2,7 @@ package script
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/quark-idlemind/elsl/script/definitions"
@@ -68,7 +69,7 @@ func New(defs *definitions.Definitions) *LSLParse {
 // Parse parses input as LSL source.  See LSLParse for concurrency rules.
 // On return, p.Obfuscate reflects whether the parsed script contained
 // "#pragma obfuscate".
-func (p *LSLParse) Parse(path string, input []byte) Result {
+func (p *LSLParse) Parse(output io.Writer, path string, input []byte) Result {
 	// Write formatting settings to package-level vars so that AST
 	// String() methods (called after Parse returns) can read them.
 	// formatMu serializes concurrent writes from different goroutines.
@@ -81,7 +82,7 @@ func (p *LSLParse) Parse(path string, input []byte) Result {
 
 	// newLexer loads defs from cache when nil, preserving the old behaviour
 	// for callers that pass nil Definitions (e.g. internal EncodeData).
-	lex := newLexer(path, input, p.Definitions)
+	lex := newLexer(output, path, input, p.Definitions)
 	lex.applyConfig(p)
 
 	for _, d := range p.Defines {

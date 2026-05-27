@@ -489,7 +489,7 @@ func (x *yyLex) results(code int) Result {
 	return r
 }
 
-func newLexer(path string, data []byte, defs *definitions.Definitions) *yyLex {
+func newLexer(output io.Writer, path string, data []byte, defs *definitions.Definitions) *yyLex {
 	if defs == nil {
 		var err error
 		defs, err = definitions.Load(definitions.Source, definitions.Cache, time.Hour*24)
@@ -508,7 +508,7 @@ func newLexer(path string, data []byte, defs *definitions.Definitions) *yyLex {
 		definitions:  defs,
 		eventSources: map[string]*Source{},
 		renameMap:    map[string]string{},
-		output:       os.Stdout,
+		output:       output,
 	}
 	// Copy the package-level keyword tables so that per-parse pragma
 	// mutations ("enhanced", "$keyword", "-$keyword") do not bleed across
