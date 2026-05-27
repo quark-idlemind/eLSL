@@ -5,15 +5,15 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 
 	script "github.com/quark-idlemind/elsl/script"
 	"github.com/quark-idlemind/lslsim/simulator"
 )
-
-var _ = fmt.Printf
 
 var tests = map[string]bool{}
 var verbose bool
@@ -93,7 +93,11 @@ func TestBasic(t *testing.T) {
 		t.Fatal(err)
 	}
 	sort.Strings(names)
+	var fmu sync.Mutex
 	failed := map[string]bool{}
+	var wg sync.WaitGroup
+	throttle := make(chan struct{}, runtime.NumCPU())
+	cnt := 1
 	for _, name := range names {
 		if !strings.HasPrefix(name, "test") {
 			continue
@@ -101,27 +105,39 @@ func TestBasic(t *testing.T) {
 		if !runTest(name) {
 			continue
 		}
+
 		tests, err := readTest("test_cases/" + name)
 		if err != nil {
+			fmu.Lock()
 			failed[name] = true
+			fmu.Unlock()
 			t.Fatal(err)
 		}
 		for i, tt := range tests {
-			myname := tt.Name
-			if myname == "" {
-				if len(tests) > 1 {
-					myname = fmt.Sprintf("%s-%d", name, i+1)
-				} else {
-					myname = name
+			throttle <- struct{}{}
+			wg.Add(1)
+			cnt++
+			go func() {
+				defer func() { <-throttle; wg.Done() }()
+				myname := tt.Name
+				if myname == "" {
+					if len(tests) > 1 {
+						myname = fmt.Sprintf("%s-%d", name, i+1)
+					} else {
+						myname = name
+					}
 				}
-			}
-			t.Run(name+":"+myname, func(t *testing.T) {
-				if runScriptTest(tt, myname, t) == false {
-					failed[name] = true
-				}
-			})
+				t.Run(name+":"+myname, func(t *testing.T) {
+					if runScriptTest(tt, myname, t) == false {
+						fmu.Lock()
+						failed[name] = true
+						fmu.Unlock()
+					}
+				})
+			}()
 		}
 	}
+	wg.Wait()
 	for n, v := range tests {
 		if v {
 			t.Errorf("unknown test: %s", n)
@@ -152,7 +168,8 @@ func runSimTest(tt *script.Test, name string, t *testing.T) bool {
 		}
 		pp := script.New(nil)
 		pp.Pragmas = pragmas
-		r := pp.Parse(name, []byte(tt.Input))
+		var output bytes.Buffer
+		r := pp.Parse(&output, name, []byte(tt.Input))
 		if r.Fatal || r.Script == nil {
 			for _, e := range r.Errors {
 				t.Errorf("%s parse: %v", label, e)
@@ -186,7 +203,8 @@ func runScriptTest(tt *script.Test, name string, t *testing.T) bool {
 	if tt.Result != "" {
 		return runSimTest(tt, name, t)
 	}
-	r := script.New(nil).Parse(name, []byte(tt.Input))
+	var output bytes.Buffer
+	r := script.New(nil).Parse(&output, name, []byte(tt.Input))
 	for _, err := range r.Errors {
 		t.Logf("Error: %v", err)
 	}
@@ -211,7 +229,8 @@ func runScriptTest(tt *script.Test, name string, t *testing.T) bool {
 			// be the only test that defines NOPARSE.
 			return sgot == swant
 		}
-		if r := script.New(nil).Parse(name+".out", []byte(got)); len(r.Errors) != 0 {
+		var output bytes.Buffer
+		if r := script.New(nil).Parse(&output, name+".out", []byte(got)); len(r.Errors) != 0 {
 			t.Errorf("Result does not parse\n%s", got)
 			for _, e := range r.Errors {
 				t.Error(e)
@@ -223,7 +242,7 @@ func runScriptTest(tt *script.Test, name string, t *testing.T) bool {
 		}
 		wp := script.New(nil)
 		wp.Pragmas = r.Pragmas
-		want := wp.Parse(name+".out", []byte(tt.Output))
+		want := wp.Parse(&output, name+".out", []byte(tt.Output))
 		if len(want.Errors) != 0 {
 			t.Errorf("Want does not parse\n%s", tt.Output)
 			for _, e := range r.Errors {
@@ -318,7 +337,8 @@ func TestRegressions(t *testing.T) {
 			continue
 		}
 		want := string(wantb)
-		r := script.New(nil).Parse(name, input)
+		var output bytes.Buffer
+		r := script.New(nil).Parse(&output, name, input)
 		if len(r.Errors) > 0 {
 			for _, err := range r.Errors {
 				t.Errorf("%s %v", name, err)
