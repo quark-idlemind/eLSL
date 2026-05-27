@@ -91,7 +91,7 @@ func (p *LSLParse) Parse(path string, input []byte) Result {
 				lex.trace = fp
 				defer fp.Close()
 			} else {
-				fmt.Printf("// failed to open trace file: %v\n", err)
+				fmt.Fprintf(lex.output, "// failed to open trace file: %v\n", err)
 			}
 		}
 		lex.defines[d.Name] = []byte(d.Value)

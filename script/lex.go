@@ -166,7 +166,7 @@ func init() {
 
 func (x *yyLex) debugf(format string, v ...interface{}) {
 	if x.showDebug {
-		fmt.Printf(format, v...)
+		fmt.Fprintf(x.output, format, v...)
 	}
 }
 
@@ -325,9 +325,10 @@ type yyLex struct {
 	definitions *definitions.Definitions
 	trace       io.WriteCloser
 	traceDepth  int
-	passes1     int // number of passes through the first optimizer loop
-	passes2     int // number of passes through the second optimizer loop
-	reachEpoch  int // current "reached" epoch; incremented per Sweep/WalkStates
+	output      io.Writer // destination for diagnostic/verbose output; defaults to os.Stdout
+	passes1     int       // number of passes through the first optimizer loop
+	passes2     int       // number of passes through the second optimizer loop
+	reachEpoch  int       // current "reached" epoch; incremented per Sweep/WalkStates
 
 	// per-parse mutable state
 	labelIndex   int
@@ -409,7 +410,7 @@ func (x *yyLex) optimize() bool {
 
 	defer func() { lex.script.Failed = lex.fatal }()
 	if lex.pragmas["print-tree-pre"] {
-		lex.script.PrintTree("", 0)
+		lex.script.PrintTree(lex.output, "", 0)
 	}
 
 	if !lex.script.Translate() {
@@ -423,16 +424,16 @@ func (x *yyLex) optimize() bool {
 		return false
 	}
 	if lex.pragmas["show-refs"] {
-		DisplayCounts(lex.script.CountVars())
+		DisplayCounts(lex.output, lex.script.CountVars())
 	}
 	if lex.pragmas["print-tree-post"] {
-		lex.script.PrintTree("", 0)
+		lex.script.PrintTree(lex.output, "", 0)
 	}
 	if lex.pragmas["show-elides"] && len(lex.script.Elided) > 0 {
-		fmt.Printf("//\n// Elides:\n")
+		fmt.Fprintf(lex.output, "//\n// Elides:\n")
 		for _, em := range lex.script.Elided {
 			if em.Elided() {
-				fmt.Printf("//   %s\n", em.Message)
+				fmt.Fprintf(lex.output, "//   %s\n", em.Message)
 			}
 		}
 	}
@@ -507,6 +508,7 @@ func newLexer(path string, data []byte, defs *definitions.Definitions) *yyLex {
 		definitions:  defs,
 		eventSources: map[string]*Source{},
 		renameMap:    map[string]string{},
+		output:       os.Stdout,
 	}
 	// Copy the package-level keyword tables so that per-parse pragma
 	// mutations ("enhanced", "$keyword", "-$keyword") do not bleed across
@@ -671,11 +673,11 @@ func (e Error) String() string {
 
 func (yy *yySymType) Errorf(format string, v ...interface{}) {
 	if yy == nil {
-		fmt.Printf("FATAL yy:"+format+"\n", v...)
+		fmt.Fprintf(os.Stdout, "FATAL yy:"+format+"\n", v...)
 		return
 	}
 	if yy.lex == nil {
-		fmt.Printf("FATAL lex:"+format+"\n", v...)
+		fmt.Fprintf(os.Stdout, "FATAL lex:"+format+"\n", v...)
 		return
 	}
 	yy.lex.fatal = true

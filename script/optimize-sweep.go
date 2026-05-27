@@ -2,6 +2,7 @@ package script
 
 import (
 	"fmt"
+	"io"
 	"sort"
 )
 
@@ -66,7 +67,7 @@ func (s *Script) CountVars() map[*Source]struct{} {
 	return srcs
 }
 
-func DisplayCounts(srcs map[*Source]struct{}) {
+func DisplayCounts(w io.Writer, srcs map[*Source]struct{}) {
 	var srcList []*Source
 	for src := range srcs {
 		srcList = append(srcList, src)
@@ -112,19 +113,19 @@ func DisplayCounts(srcs map[*Source]struct{}) {
 		}
 		if ref.file != lastfile {
 			if lastfile != "\000" {
-				fmt.Println("//")
+				fmt.Fprintln(w, "//")
 			}
 			lastfile = ref.file
 			if ref.file != "~" {
-				fmt.Printf("// File %s:\n", ref.file)
+				fmt.Fprintf(w, "// File %s:\n", ref.file)
 			} else {
-				fmt.Printf("// Builtins:\n")
+				fmt.Fprintf(w, "// Builtins:\n")
 			}
 		}
 		if ref.line < 0 {
-			fmt.Printf("//     %-8v %s%s [%d,%d]", src.Type, src.Name, annotate, src.Write, src.Read)
+			fmt.Fprintf(w, "//     %-8v %s%s [%d,%d]", src.Type, src.Name, annotate, src.Write, src.Read)
 		} else {
-			fmt.Printf("// %3d %-8v %s%s [%d,%d]", ref.line, src.Type, src.Name, annotate, src.Write, src.Read)
+			fmt.Fprintf(w, "// %3d %-8v %s%s [%d,%d]", ref.line, src.Type, src.Name, annotate, src.Write, src.Read)
 		}
 		for _, r := range src.Refs {
 			var file string
@@ -132,12 +133,12 @@ func DisplayCounts(srcs map[*Source]struct{}) {
 				file = r.File + ":"
 			}
 			if r.LValue {
-				fmt.Printf(" &%s%d", file, r.Line)
+				fmt.Fprintf(w, " &%s%d", file, r.Line)
 			} else {
-				fmt.Printf(" %s%d", file, r.Line)
+				fmt.Fprintf(w, " %s%d", file, r.Line)
 			}
 		}
-		fmt.Println()
+		fmt.Fprintln(w)
 	}
 }
 

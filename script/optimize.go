@@ -88,13 +88,13 @@ func (s *Script) Optimize() {
 	}()
 
 	if false {
-		fmt.Printf("Input:\n%v\n", s)
+		fmt.Fprintf(s.lexer.output, "Input:\n%v\n", s)
 		defer func() {
-			fmt.Printf("Output:\n%v\n", s)
-			fmt.Printf("Elides:\n")
+			fmt.Fprintf(s.lexer.output, "Output:\n%v\n", s)
+			fmt.Fprintf(s.lexer.output, "Elides:\n")
 			for _, em := range s.Elided {
 				if em.Elided() {
-					fmt.Printf("%s\n", em.Message)
+					fmt.Fprintf(s.lexer.output, "%s\n", em.Message)
 				}
 			}
 		}()

@@ -3,6 +3,7 @@ package script
 import (
 	"bytes"
 	"fmt"
+	"os"
 
 	"github.com/quark-idlemind/elsl/script/definitions"
 )
@@ -305,7 +306,7 @@ func (s *Scope) add(yy *yySymType, kind KeyWord, name string, node Expression, i
 		t.Source = src
 	case *Const, *State, *Struct:
 	default:
-		fmt.Printf("// ignore %s %T %v\n", name, node, node)
+		fmt.Fprintf(s.lex.output, "// ignore %s %T %v\n", name, node, node)
 	}
 	return src
 }
@@ -530,7 +531,7 @@ func (yy *yySymType) newBlock(s []Statement) *Block {
 
 func (yy *yySymType) newLValue(name string) (l *LValue) {
 	if yy.lex == nil {
-		fmt.Printf("// newLValue called for %s with no lexor\n", name)
+		fmt.Fprintf(os.Stdout, "// newLValue called for %s with no lexor\n", name)
 	}
 	yy.lex.debugf("\nnewLValue(%s)\n\n", name)
 	defer func() {

@@ -3,7 +3,10 @@ package script
 
 //lint:file-ignore U1000 Ignore all unused code, it's generated
 
-import "fmt"
+import (
+	"fmt"
+	"io"
+)
 
 func (n *AStatement) YY() yySymType       { return n.yy }
 func (n *AStatement) YYp() *yySymType     { return &n.yy }
@@ -38,11 +41,11 @@ func (n *AStatement) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *AStatement) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *AStatement) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.Node != nil {
-		n.Node.PrintTree("Node", depth)
+		n.Node.PrintTree(w, "Node", depth)
 	}
 }
 func (n *AStatement) Replace(old, new Node) bool {
@@ -100,8 +103,8 @@ func (n *Alias) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *Alias) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *Alias) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Alias) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 }
 func (*Alias) Replace(old, new Node) bool { return false }
@@ -167,14 +170,14 @@ func (n *Binop) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Binop) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+func (n *Binop) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
 	depth++
 	if n.Left != nil {
-		n.Left.PrintTree("Left", depth)
+		n.Left.PrintTree(w, "Left", depth)
 	}
 	if n.Right != nil {
-		n.Right.PrintTree("Right", depth)
+		n.Right.PrintTree(w, "Right", depth)
 	}
 }
 func (n *Binop) Replace(old, new Node) bool {
@@ -267,12 +270,12 @@ func (n *Block) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Block) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Block) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	for i, c := range n.Statements {
 		aname := fmt.Sprintf("[%d]Statements", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 }
 func (n *Block) Replace(old, new Node) bool {
@@ -353,8 +356,8 @@ func (n *Break) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *Break) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *Break) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Break) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 }
 func (*Break) Replace(old, new Node) bool { return false }
@@ -422,15 +425,15 @@ func (n *Call) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Call) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+func (n *Call) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
 	depth++
 	for i, c := range n.Parameters {
 		aname := fmt.Sprintf("[%d]Parameters", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 	if n.Expr != nil {
-		n.Expr.PrintTree("Expr", depth)
+		n.Expr.PrintTree(w, "Expr", depth)
 	}
 }
 func (n *Call) Replace(old, new Node) bool {
@@ -550,15 +553,15 @@ func (n *Case) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Case) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Case) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	for i, c := range n.Exprs {
 		aname := fmt.Sprintf("[%d]Exprs", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 	if n.Statements != nil {
-		n.Statements.PrintTree("Statements", depth)
+		n.Statements.PrintTree(w, "Statements", depth)
 	}
 }
 func (n *Case) Replace(old, new Node) bool {
@@ -657,8 +660,8 @@ func (n *Comment) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *Comment) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *Comment) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Comment) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 }
 func (*Comment) Replace(old, new Node) bool { return false }
@@ -717,11 +720,11 @@ func (n *CompoundExpression) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *CompoundExpression) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *CompoundExpression) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.Expr != nil {
-		n.Expr.PrintTree("Expr", depth)
+		n.Expr.PrintTree(w, "Expr", depth)
 	}
 }
 func (n *CompoundExpression) Replace(old, new Node) bool {
@@ -792,14 +795,14 @@ func (n *Const) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Const) PrintTree(name string, depth int) {
+func (n *Const) PrintTree(w io.Writer, name string, depth int) {
 	if n.Internal() {
 		return
 	}
-	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
 	depth++
 	if n.Value != nil {
-		n.Value.PrintTree("Value", depth)
+		n.Value.PrintTree(w, "Value", depth)
 	}
 }
 func (n *Const) Replace(old, new Node) bool {
@@ -880,12 +883,12 @@ func (n *Consts) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Consts) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Consts) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	for i, c := range n.Consts {
 		aname := fmt.Sprintf("[%d]Consts", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 }
 func (n *Consts) Replace(old, new Node) bool {
@@ -969,8 +972,8 @@ func (n *Continue) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *Continue) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *Continue) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Continue) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 }
 func (*Continue) Replace(old, new Node) bool { return false }
@@ -1029,14 +1032,14 @@ func (n *Do) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Do) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Do) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.Expr != nil {
-		n.Expr.PrintTree("Expr", depth)
+		n.Expr.PrintTree(w, "Expr", depth)
 	}
 	if n.Body != nil {
-		n.Body.PrintTree("Body", depth)
+		n.Body.PrintTree(w, "Body", depth)
 	}
 }
 func (n *Do) Replace(old, new Node) bool {
@@ -1131,11 +1134,11 @@ func (n *ElidedNode) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *ElidedNode) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *ElidedNode) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.Node != nil {
-		n.Node.PrintTree("Node", depth)
+		n.Node.PrintTree(w, "Node", depth)
 	}
 }
 func (n *ElidedNode) Replace(old, new Node) bool {
@@ -1197,8 +1200,8 @@ func (n *EmptyStatement) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *EmptyStatement) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *EmptyStatement) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *EmptyStatement) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 }
 func (*EmptyStatement) Replace(old, new Node) bool { return false }
@@ -1252,12 +1255,12 @@ func (n *Enum) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Enum) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Enum) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	for i, c := range n.Enums {
 		aname := fmt.Sprintf("[%d]Enums", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 }
 func (n *Enum) Replace(old, new Node) bool {
@@ -1359,15 +1362,15 @@ func (n *Event) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Event) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Event) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	for i, c := range n.Parameters {
 		aname := fmt.Sprintf("[%d]Parameters", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 	if n.Body != nil {
-		n.Body.PrintTree("Body", depth)
+		n.Body.PrintTree(w, "Body", depth)
 	}
 }
 func (n *Event) Replace(old, new Node) bool {
@@ -1488,12 +1491,12 @@ func (n *EventDecl) UID() UniqueID {
 	return NullUniqueID
 }
 func (*EventDecl) Walk(m int, chain []Node, wf walkFn) {}
-func (n *EventDecl) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *EventDecl) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	for i, c := range n.Parameters {
 		aname := fmt.Sprintf("[%d]Parameters", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 }
 func (*EventDecl) Replace(old, new Node) bool { return false }
@@ -1577,12 +1580,12 @@ func (n *Events) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Events) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Events) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	for i, c := range n.Events {
 		aname := fmt.Sprintf("[%d]Events", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 }
 func (n *Events) Replace(old, new Node) bool {
@@ -1681,12 +1684,12 @@ func (n *ExprList) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *ExprList) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *ExprList) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	for i, c := range n.Exprs {
 		aname := fmt.Sprintf("[%d]Exprs", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 }
 func (n *ExprList) Replace(old, new Node) bool {
@@ -1763,8 +1766,8 @@ func (n *FloatConstant) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *FloatConstant) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *FloatConstant) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+func (n *FloatConstant) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
 	depth++
 }
 func (*FloatConstant) Replace(old, new Node) bool { return false }
@@ -1829,20 +1832,20 @@ func (n *For) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *For) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *For) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.Expr1 != nil {
-		n.Expr1.PrintTree("Expr1", depth)
+		n.Expr1.PrintTree(w, "Expr1", depth)
 	}
 	if n.Expr2 != nil {
-		n.Expr2.PrintTree("Expr2", depth)
+		n.Expr2.PrintTree(w, "Expr2", depth)
 	}
 	if n.Expr3 != nil {
-		n.Expr3.PrintTree("Expr3", depth)
+		n.Expr3.PrintTree(w, "Expr3", depth)
 	}
 	if n.Body != nil {
-		n.Body.PrintTree("Body", depth)
+		n.Body.PrintTree(w, "Body", depth)
 	}
 }
 func (n *For) Replace(old, new Node) bool {
@@ -1990,18 +1993,18 @@ func (n *Function) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Function) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+func (n *Function) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
 	depth++
 	for i, c := range n.Parameters {
 		aname := fmt.Sprintf("[%d]Parameters", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 	if n.Body != nil {
-		n.Body.PrintTree("Body", depth)
+		n.Body.PrintTree(w, "Body", depth)
 	}
 	if n.Inits != nil {
-		n.Inits.PrintTree("Inits", depth)
+		n.Inits.PrintTree(w, "Inits", depth)
 	}
 }
 func (n *Function) Replace(old, new Node) bool {
@@ -2165,12 +2168,12 @@ func (n *GlobalList) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *GlobalList) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *GlobalList) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	for i, c := range n.Globals {
 		aname := fmt.Sprintf("[%d]Globals", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 }
 func (n *GlobalList) Replace(old, new Node) bool {
@@ -2247,8 +2250,8 @@ func (n *HasSideEffectDecl) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *HasSideEffectDecl) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *HasSideEffectDecl) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *HasSideEffectDecl) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 }
 func (*HasSideEffectDecl) Replace(old, new Node) bool { return false }
@@ -2291,8 +2294,8 @@ func (n *IReturn) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *IReturn) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *IReturn) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *IReturn) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 }
 func (*IReturn) Replace(old, new Node) bool { return false }
@@ -2331,8 +2334,8 @@ func (n *IdempotentDecl) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *IdempotentDecl) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *IdempotentDecl) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *IdempotentDecl) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 }
 func (*IdempotentDecl) Replace(old, new Node) bool { return false }
@@ -2398,17 +2401,17 @@ func (n *If) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *If) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *If) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.Expr != nil {
-		n.Expr.PrintTree("Expr", depth)
+		n.Expr.PrintTree(w, "Expr", depth)
 	}
 	if n.Body != nil {
-		n.Body.PrintTree("Body", depth)
+		n.Body.PrintTree(w, "Body", depth)
 	}
 	if n.Else != nil {
-		n.Else.PrintTree("Else", depth)
+		n.Else.PrintTree(w, "Else", depth)
 	}
 }
 func (n *If) Replace(old, new Node) bool {
@@ -2515,11 +2518,11 @@ func (n *Init) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Init) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Init) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.Block != nil {
-		n.Block.PrintTree("Block", depth)
+		n.Block.PrintTree(w, "Block", depth)
 	}
 }
 func (n *Init) Replace(old, new Node) bool {
@@ -2587,8 +2590,8 @@ func (n *IntConstant) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *IntConstant) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *IntConstant) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+func (n *IntConstant) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
 	depth++
 }
 func (*IntConstant) Replace(old, new Node) bool { return false }
@@ -2631,8 +2634,8 @@ func (n *Jump) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *Jump) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *Jump) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+func (n *Jump) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
 	depth++
 }
 func (*Jump) Replace(old, new Node) bool { return false }
@@ -2688,11 +2691,11 @@ func (n *LStatement) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *LStatement) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *LStatement) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.Node != nil {
-		n.Node.PrintTree("Node", depth)
+		n.Node.PrintTree(w, "Node", depth)
 	}
 }
 func (n *LStatement) Replace(old, new Node) bool {
@@ -2770,11 +2773,11 @@ func (n *LValue) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *LValue) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+func (n *LValue) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
 	depth++
 	if n.Expr != nil {
-		n.Expr.PrintTree("Expr", depth)
+		n.Expr.PrintTree(w, "Expr", depth)
 	}
 }
 func (n *LValue) Replace(old, new Node) bool {
@@ -2848,8 +2851,8 @@ func (n *Label) UID() UniqueID {
 	return NullUniqueID
 }
 func (n *Label) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *Label) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+func (n *Label) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
 	depth++
 }
 func (*Label) Replace(old, new Node) bool { return false }
@@ -2908,12 +2911,12 @@ func (n *List) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *List) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *List) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	for i, c := range n.Exprs {
 		aname := fmt.Sprintf("[%d]Exprs", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 }
 func (n *List) Replace(old, new Node) bool {
@@ -2990,8 +2993,8 @@ func (n *NoSideEffectDecl) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *NoSideEffectDecl) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *NoSideEffectDecl) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *NoSideEffectDecl) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 }
 func (*NoSideEffectDecl) Replace(old, new Node) bool { return false }
@@ -3034,8 +3037,8 @@ func (n *NoStatement) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (*NoStatement) Walk(m int, chain []Node, wf walkFn) {}
-func (n *NoStatement) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *NoStatement) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 }
 func (*NoStatement) Replace(old, new Node) bool { return false }
@@ -3087,11 +3090,11 @@ func (n *Postfix) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Postfix) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Postfix) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.Left != nil {
-		n.Left.PrintTree("Left", depth)
+		n.Left.PrintTree(w, "Left", depth)
 	}
 }
 func (n *Postfix) Replace(old, new Node) bool {
@@ -3166,11 +3169,11 @@ func (n *Prefix) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Prefix) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Prefix) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.Right != nil {
-		n.Right.PrintTree("Right", depth)
+		n.Right.PrintTree(w, "Right", depth)
 	}
 }
 func (n *Prefix) Replace(old, new Node) bool {
@@ -3254,20 +3257,20 @@ func (n *Quaternion) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Quaternion) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Quaternion) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.X != nil {
-		n.X.PrintTree("X", depth)
+		n.X.PrintTree(w, "X", depth)
 	}
 	if n.Y != nil {
-		n.Y.PrintTree("Y", depth)
+		n.Y.PrintTree(w, "Y", depth)
 	}
 	if n.Z != nil {
-		n.Z.PrintTree("Z", depth)
+		n.Z.PrintTree(w, "Z", depth)
 	}
 	if n.S != nil {
-		n.S.PrintTree("S", depth)
+		n.S.PrintTree(w, "S", depth)
 	}
 }
 func (n *Quaternion) Replace(old, new Node) bool {
@@ -3408,26 +3411,26 @@ func (n *Range) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Range) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Range) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.Target != nil {
-		n.Target.PrintTree("Target", depth)
+		n.Target.PrintTree(w, "Target", depth)
 	}
 	if n.I != nil {
-		n.I.PrintTree("I", depth)
+		n.I.PrintTree(w, "I", depth)
 	}
 	if n.List != nil {
-		n.List.PrintTree("List", depth)
+		n.List.PrintTree(w, "List", depth)
 	}
 	if n.Stride != nil {
-		n.Stride.PrintTree("Stride", depth)
+		n.Stride.PrintTree(w, "Stride", depth)
 	}
 	if n.Index != nil {
-		n.Index.PrintTree("Index", depth)
+		n.Index.PrintTree(w, "Index", depth)
 	}
 	if n.Body != nil {
-		n.Body.PrintTree("Body", depth)
+		n.Body.PrintTree(w, "Body", depth)
 	}
 }
 func (n *Range) Replace(old, new Node) bool {
@@ -3588,8 +3591,8 @@ func (n *ReferenceDecl) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *ReferenceDecl) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *ReferenceDecl) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *ReferenceDecl) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 }
 func (*ReferenceDecl) Replace(old, new Node) bool { return false }
@@ -3645,11 +3648,11 @@ func (n *Return) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Return) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Return) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.Expr != nil {
-		n.Expr.PrintTree("Expr", depth)
+		n.Expr.PrintTree(w, "Expr", depth)
 	}
 }
 func (n *Return) Replace(old, new Node) bool {
@@ -3739,18 +3742,18 @@ func (n *Script) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Script) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Script) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.Globals != nil {
-		n.Globals.PrintTree("Globals", depth)
+		n.Globals.PrintTree(w, "Globals", depth)
 	}
 	for i, c := range n.GlobalElided {
 		aname := fmt.Sprintf("[%d]GlobalElided", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 	if n.States != nil {
-		n.States.PrintTree("States", depth)
+		n.States.PrintTree(w, "States", depth)
 	}
 }
 func (n *Script) Replace(old, new Node) bool {
@@ -3916,20 +3919,20 @@ func (n *Slice) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Slice) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Slice) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.LHS != nil {
-		n.LHS.PrintTree("LHS", depth)
+		n.LHS.PrintTree(w, "LHS", depth)
 	}
 	if n.Start != nil {
-		n.Start.PrintTree("Start", depth)
+		n.Start.PrintTree(w, "Start", depth)
 	}
 	if n.Stop != nil {
-		n.Stop.PrintTree("Stop", depth)
+		n.Stop.PrintTree(w, "Stop", depth)
 	}
 	if n.Value != nil {
-		n.Value.PrintTree("Value", depth)
+		n.Value.PrintTree(w, "Value", depth)
 	}
 }
 func (n *Slice) Replace(old, new Node) bool {
@@ -4057,11 +4060,11 @@ func (n *State) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *State) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+func (n *State) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
 	depth++
 	if n.Events != nil {
-		n.Events.PrintTree("Events", depth)
+		n.Events.PrintTree(w, "Events", depth)
 	}
 }
 func (n *State) Replace(old, new Node) bool {
@@ -4144,12 +4147,12 @@ func (n *StatementList) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *StatementList) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *StatementList) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	for i, c := range n.Statements {
 		aname := fmt.Sprintf("[%d]Statements", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 }
 func (n *StatementList) Replace(old, new Node) bool {
@@ -4244,12 +4247,12 @@ func (n *States) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *States) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *States) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	for i, c := range n.States {
 		aname := fmt.Sprintf("[%d]States", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 }
 func (n *States) Replace(old, new Node) bool {
@@ -4333,8 +4336,8 @@ func (n *StringConstant) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *StringConstant) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *StringConstant) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+func (n *StringConstant) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
 	depth++
 }
 func (*StringConstant) Replace(old, new Node) bool { return false }
@@ -4377,8 +4380,8 @@ func (n *StringLiteral) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *StringLiteral) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *StringLiteral) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *StringLiteral) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 }
 func (*StringLiteral) Replace(old, new Node) bool { return false }
@@ -4421,12 +4424,12 @@ func (n *Struct) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (*Struct) Walk(m int, chain []Node, wf walkFn) {}
-func (n *Struct) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+func (n *Struct) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
 	depth++
 	for i, c := range n.Fields {
 		aname := fmt.Sprintf("[%d]Fields", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 }
 func (*Struct) Replace(old, new Node) bool { return false }
@@ -4494,8 +4497,8 @@ func (n *StructFieldDecl) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (*StructFieldDecl) Walk(m int, chain []Node, wf walkFn) {}
-func (n *StructFieldDecl) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+func (n *StructFieldDecl) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
 	depth++
 }
 func (*StructFieldDecl) Replace(old, new Node) bool { return false }
@@ -4558,14 +4561,14 @@ func (n *StructFieldRef) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *StructFieldRef) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *StructFieldRef) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.Var != nil {
-		n.Var.PrintTree("Var", depth)
+		n.Var.PrintTree(w, "Var", depth)
 	}
 	if n.Index != nil {
-		n.Index.PrintTree("Index", depth)
+		n.Index.PrintTree(w, "Index", depth)
 	}
 }
 func (n *StructFieldRef) Replace(old, new Node) bool {
@@ -4673,16 +4676,16 @@ func (n *StructLiteral) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *StructLiteral) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *StructLiteral) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	for i, c := range n.Names {
 		aname := fmt.Sprintf("[%d]Names", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 	for i, c := range n.Values {
 		aname := fmt.Sprintf("[%d]Values", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 }
 func (n *StructLiteral) Replace(old, new Node) bool {
@@ -4826,18 +4829,18 @@ func (n *Switch) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Switch) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Switch) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	for i, c := range n.Cases {
 		aname := fmt.Sprintf("[%d]Cases", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}
 	if n.Default != nil {
-		n.Default.PrintTree("Default", depth)
+		n.Default.PrintTree(w, "Default", depth)
 	}
 	if n.Expr != nil {
-		n.Expr.PrintTree("Expr", depth)
+		n.Expr.PrintTree(w, "Expr", depth)
 	}
 }
 func (n *Switch) Replace(old, new Node) bool {
@@ -4967,8 +4970,8 @@ func (n *SwitchState) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }
 func (n *SwitchState) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
-func (n *SwitchState) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+func (n *SwitchState) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
 	depth++
 }
 func (*SwitchState) Replace(old, new Node) bool { return false }
@@ -5024,11 +5027,11 @@ func (n *Typecast) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Typecast) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Typecast) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.Value != nil {
-		n.Value.PrintTree("Value", depth)
+		n.Value.PrintTree(w, "Value", depth)
 	}
 }
 func (n *Typecast) Replace(old, new Node) bool {
@@ -5101,8 +5104,8 @@ func (n *Variable) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, LeafNode)
 	}
 }
-func (n *Variable) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+func (n *Variable) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
 	depth++
 }
 func (*Variable) Replace(old, new Node) bool { return false }
@@ -5185,11 +5188,11 @@ func (n *VariableDecl) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *VariableDecl) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+func (n *VariableDecl) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
 	depth++
 	if n.Value != nil {
-		n.Value.PrintTree("Value", depth)
+		n.Value.PrintTree(w, "Value", depth)
 	}
 }
 func (n *VariableDecl) Replace(old, new Node) bool {
@@ -5284,17 +5287,17 @@ func (n *Vector) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *Vector) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *Vector) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.X != nil {
-		n.X.PrintTree("X", depth)
+		n.X.PrintTree(w, "X", depth)
 	}
 	if n.Y != nil {
-		n.Y.PrintTree("Y", depth)
+		n.Y.PrintTree(w, "Y", depth)
 	}
 	if n.Z != nil {
-		n.Z.PrintTree("Z", depth)
+		n.Z.PrintTree(w, "Z", depth)
 	}
 }
 func (n *Vector) Replace(old, new Node) bool {
@@ -5400,14 +5403,14 @@ func (n *While) Walk(m int, chain []Node, wf walkFn) {
 		wf(n, chain, DepthFirst)
 	}
 }
-func (n *While) PrintTree(name string, depth int) {
-	fmt.Printf("%*s%s: %T\n", depth, "", name, n)
+func (n *While) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
 	depth++
 	if n.Expr != nil {
-		n.Expr.PrintTree("Expr", depth)
+		n.Expr.PrintTree(w, "Expr", depth)
 	}
 	if n.Body != nil {
-		n.Body.PrintTree("Body", depth)
+		n.Body.PrintTree(w, "Body", depth)
 	}
 }
 func (n *While) Replace(old, new Node) bool {

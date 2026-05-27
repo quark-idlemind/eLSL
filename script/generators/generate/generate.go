@@ -40,7 +40,10 @@ package script
 
 //lint:file-ignore U1000 Ignore all unused code, it's generated
 
-import "fmt"
+import (
+	"fmt"
+	"io"
+)
 `)
 	t := reflect.TypeOf(script.AllTypes{})
 	n := t.NumField()
@@ -468,7 +471,7 @@ func genTree(sf reflect.StructField) {
 	tt := sf.Type.Elem()
 	nn := tt.NumField()
 	fmt.Printf(`
-func (n *%s) PrintTree(name string, depth int) {`, sf.Name)
+func (n *%s) PrintTree(w io.Writer, name string, depth int) {`, sf.Name)
 	if sf.Type.Implements(Internal) {
 		fmt.Printf(`
 	if n.Internal() {
@@ -477,11 +480,11 @@ func (n *%s) PrintTree(name string, depth int) {`, sf.Name)
 	}
 	if sf.Type.Implements(TreeData) {
 		fmt.Printf(`
-	fmt.Printf("%%*s%%s: %%T%%s\n", depth, "", name, n, n.TreeData())
+	fmt.Fprintf(w, "%%*s%%s: %%T%%s\n", depth, "", name, n, n.TreeData())
 	depth++`)
 	} else {
 		fmt.Printf(`
-	fmt.Printf("%%*s%%s: %%T\n", depth, "", name, n)
+	fmt.Fprintf(w, "%%*s%%s: %%T\n", depth, "", name, n)
 	depth++`)
 	}
 	for ii := 0; ii < nn; ii++ {
@@ -500,13 +503,13 @@ func (n *%s) PrintTree(name string, depth int) {`, sf.Name)
 		if !isSlice {
 			fmt.Printf(`
 	if n.%s != nil {
-		n.%s.PrintTree("%s", depth)
+		n.%s.PrintTree(w, "%s", depth)
 	}`, ssf.Name, ssf.Name, ssf.Name)
 		} else {
 			fmt.Printf(`
 	for i, c := range n.%s {
 		aname := fmt.Sprintf("[%%d]%s", i)
-		c.PrintTree(aname, depth)
+		c.PrintTree(w, aname, depth)
 	}`, ssf.Name, ssf.Name)
 		}
 	}

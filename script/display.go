@@ -141,19 +141,19 @@ func (s *Script) PrintCallTree() {
 		return false
 	})
 
-	fmt.Printf(`
+	fmt.Fprintf(s.lexer.output, `
 // Call Tree
 //
 `)
 	for _, caller := range names {
 		funcs := calls[caller]
 		sort.Strings(funcs)
-		fmt.Printf("//   %s\n", caller)
+		fmt.Fprintf(s.lexer.output, "//   %s\n", caller)
 		for _, f := range funcs {
-			fmt.Printf("//     %s\n", f)
+			fmt.Fprintf(s.lexer.output, "//     %s\n", f)
 		}
 	}
-	fmt.Printf(`//
+	fmt.Fprintf(s.lexer.output, `//
 
 `)
 }

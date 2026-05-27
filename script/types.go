@@ -5,6 +5,7 @@ package script
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strings"
 )
@@ -76,7 +77,7 @@ type Node interface {
 	SetYY(*yySymType)
 	Parent() Node
 	SetParent(Node)
-	PrintTree(string, int)
+	PrintTree(io.Writer, string, int)
 	VariableStatus(UniqueID) VStatus
 }
 
@@ -2014,7 +2015,11 @@ func (s *Slice) GetType() KeyWord {
 
 func (s *Slice) debugf(format string, v ...interface{}) {
 	if filepath.Base(s.yy.file) == "test-pass-slice12" {
-		fmt.Printf(format, v...)
+		if s.yy.lex != nil {
+			fmt.Fprintf(s.yy.lex.output, format, v...)
+		} else {
+			fmt.Printf(format, v...)
+		}
 	}
 }
 

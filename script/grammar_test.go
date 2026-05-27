@@ -241,9 +241,9 @@ func runScriptTest(tt *script.Test, name string, t *testing.T) bool {
 		if verbose {
 			t.Errorf("GOT: %v\n", r.Script)
 			t.Errorf("GOT: %v\n", sgot)
-			r.Script.PrintTree("GOT", 0)
+			r.Script.PrintTree(os.Stdout, "GOT", 0)
 			fmt.Println()
-			want.Script.PrintTree("WANT", 0)
+			want.Script.PrintTree(os.Stdout, "WANT", 0)
 			t.Errorf("WANT: %v\n", want.Script)
 			t.Errorf("WANT: %v\n", swant)
 			fmt.Println()
