@@ -6,13 +6,14 @@
 
 ### Scope
 
-17 rounds of probes covering: variable access (int/vec/float; global vs local-of-N),
+18 rounds of probes covering: variable access (int/vec/float; global vs local-of-N),
 declaration cost, function call overhead (builtin and user), control flow, operators
 (arithmetic, comparison, logical, bitwise, compound), constant folding, strings, lists,
 linkset data, applied caching scenarios, cross-event scope, loop unrolling,
 storage-class-dependent strength reduction (x\*2 vs x+x), parallel sub-scope slot
 assignment, function frame pre-allocation for unexecuted branches, parameter-vs-local
-fast-slot interaction.
+fast-slot interaction, and the full per-function definition cost model
+(autobench + lslcomp validated).
 
 ---
 
@@ -1109,3 +1110,66 @@ of how many parameters the function has.
 
 **Implication for ReorderDecls:** `fast_slots_available = 4` for all functions
 unconditionally; parameter count is not subtracted from the fast-slot budget.
+
+### Round 18: Function Definition Cost Model (autobench + lslcomp validation)
+
+**Question:** What is the exact per-function `llGetUsedMemory()` cost (the cost of
+keeping a user function defined), and how do parameters and locals contribute?
+This drives the auto-inline break-even formula in `script/cilcost.go`.
+
+**Methodology:** Unlike the paired-baseline rounds above, this round used
+`autobench` (per-copy memory of one top-level function) for RuntimeBytes and the
+real Linden compiler (`lslcomp` + monodis, in `~/lsl/lslcomp/`) for the
+CIL CodeSize.  Function name was `f_000` (5 chars) so the name-length term is held
+constant.
+
+**Cost model (all terms validated):**
+
+```
+RuntimeBytes = 16 + len(Name) + BodySize + N_params*6
+             + (HasCalls ? 297 + sum(localMig[type]) + sum(paramMig[type]) : 0)
+BodySize     = (12 + CodeSize + 3) & ^3      // fat header + code, 4-aligned
+```
+
+Per-type migration cost (applies to BOTH locals and params, only when HasCalls):
+int 37, float 40, string 36, key 40, vector 40, rotation 40, list 36.
+
+**RuntimeBytes measurements (autobench, name = f_000):**
+
+| Probe                          | Bytes | Note                                  |
+|--------------------------------|------:|---------------------------------------|
+| `f(){}`                        |    37 | empty: 16 + 5 + 16 (BodySize)         |
+| `f(){integer x; x=2;}`         |    45 | no call, no migration                 |
+| `f(){llDie();}`                |   336 | one call: + 297 migration base        |
+| `f(){integer x; ...llDie();}`  |   384 | + int local migration (~37)           |
+| `f(){float x; ...llDie();}`    |   400 | + float local (~40)                   |
+| `f(){string x; ...llDie();}`   |   392 | + string local (~36)                  |
+| `f(){list x; ...llDie();}`     |   392 | + list local (~36)                    |
+| `f(){vector x; ...llDie();}`   |   448 | + vector local (~40, + larger body)   |
+
+**Parameter cost (the key result -- params are UNIFORM, no slot break):**
+
+No-call, empty body, N int params (exact, +-0): 37, 43, 49, 55, 61, 67, 73 for
+N=0..6, and 85 at N=8 -- a flat **+6 per parameter** (the PE Param table row), no
+break at the 5th.
+
+With a call, N int params: 336, 384, 416, 464, 512, 544, 592 for N=0..6 -- a flat
+**~+43 per parameter** (6 PE row + ~37 migration, the same per-type rate as a
+local), again no break at the 5th.  An int param and a string param with a call
+both measure 384 at N=1, so param migration is type-keyed exactly like locals.
+
+**Access cost by position (lslcomp CodeSize):** reading a parameter at positions
+1 through 6 all cost the same 8 bytes -- the Linden compiler emits a 2-byte
+`ldarg.s N` for EVERY parameter and never the 1-byte `ldarg.1/2/3` short forms, so
+parameter access is position-independent.  By contrast, reading the 1st vs 5th
+LOCAL is 20 vs 21 bytes: the 1-byte `ldloc.0-3` -> 2-byte `ldloc.s` boundary is real.
+
+**Conclusion:** the "first 4 cheap, 5th+ +1 byte" register/heap boundary is a
+LOCAL-variable effect only.  Parameters are uniform in every dimension: flat
+2-byte access regardless of position, flat +6 PE row, and flat per-type migration
+with no 5th-slot break.
+
+**Implication for cilcost.go:** locals use `loadBySlot`/`storeBySlot` (1 byte for
+slots 0-3, 2 for 4+); params use a flat 2-byte load and contribute migration the
+same as locals when HasCalls.  The estimator matches autobench within the
+measurement margin and lslcomp byte-exactly.

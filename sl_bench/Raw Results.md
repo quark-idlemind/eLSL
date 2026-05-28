@@ -238,3 +238,41 @@ both scopes are declared and assigned. Delta relative to `bench-frame-base` (387
 | Name              | Bytes | Comment                                                        |
 |-------------------|------:|----------------------------------------------------------------|
 | bench-param-slot  |    14 | read of 3rd local in func w/ 2 params; fast slot (not slow)   |
+
+---
+
+## Round 18: Function Definition Cost Model (autobench + lslcomp)
+
+Per-function `llGetUsedMemory()` via autobench (function name `f_000`, 5 chars).
+
+| Probe                         | Bytes |
+|-------------------------------|------:|
+| `f(){}`                       |    37 |
+| `f(){integer x; x=2;}`        |    45 |
+| `f(){llDie();}`               |   336 |
+| `f(){integer x; ...llDie();}` |   384 |
+| `f(){float x; ...llDie();}`   |   400 |
+| `f(){string x; ...llDie();}`  |   392 |
+| `f(){list x; ...llDie();}`    |   392 |
+| `f(){vector x; ...llDie();}`  |   448 |
+
+No-call, N int params (empty body), exact:
+
+| N params | 0  | 1  | 2  | 3  | 4  | 5  | 6  | 8  |
+|----------|---:|---:|---:|---:|---:|---:|---:|---:|
+| Bytes    | 37 | 43 | 49 | 55 | 61 | 67 | 73 | 85 |
+
+With a call, N int params:
+
+| N params | 0   | 1   | 2   | 3   | 4   | 5   | 6   |
+|----------|----:|----:|----:|----:|----:|----:|----:|
+| Bytes    | 336 | 384 | 416 | 464 | 512 | 544 | 592 |
+
+Param vs local access cost by position (lslcomp CIL CodeSize):
+
+| Probe                | CodeSize |
+|----------------------|---------:|
+| read param 1 (of 6)  |        8 |
+| read param 2..6      |        8 |
+| read local 1 (of 5)  |       20 |
+| read local 5 (of 5)  |       21 |
