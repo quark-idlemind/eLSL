@@ -28,24 +28,16 @@ type CILCost struct {
 //   - A function parameter p (*Variable) has p.Source pointing to its *Source.
 //     LValues that refer to the parameter share the same *Source.
 type cilCostCtx struct {
-	// localSlot maps Source -> CIL slot index (0-based).
-	localSlot map[*Source]int
-	// localType maps Source -> declared LSL type (for migration cost).
-	localType map[*Source]KeyWord
-	// nextSlot is the next slot to assign.
-	nextSlot int
-	// paramSrcs is the set of *Sources for function parameters.
-	paramSrcs map[*Source]bool
-	// globalSrcs is the set of *Sources for script-level global variables.
-	globalSrcs map[*Source]bool
-	// hasCalls is set to true when any call is encountered.
-	hasCalls bool
-	// locals is the ordered list of local variable types for migration cost.
+	localSlot  map[*Source]int     // Source -> CIL slot index (0-based).
+	localType  map[*Source]KeyWord // Source -> declared LSL type (for migration cost).
+	nextSlot   int                 // next slot to assign.
+	paramSrcs  map[*Source]bool    // set of *Sources for function parameters.
+	globalSrcs map[*Source]bool    // set of *Sources for script-level global variables.
+	hasCalls   bool                // set to true when any call is encountered.
+	locals     []KeyWord           // The ordered list of local variable types for migration cost.
 	// Order matches slot assignment order.
-	locals []KeyWord
-	// inDeclInit is true when counting cost inside a VariableDecl.Value.
+	inDeclInit bool // true when counting cost inside a VariableDecl.Value.
 	// In declaration context, the store does NOT use dup/pop.
-	inDeclInit bool
 }
 
 // buildSlotMap assigns a CIL slot number to every local VariableDecl in the
