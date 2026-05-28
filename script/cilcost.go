@@ -1,5 +1,10 @@
 package script
 
+import (
+	"fmt"
+	"io"
+)
+
 // CILCost holds the estimated CIL cost of a single user-defined function.
 // The formula and constants are calibrated with autobench on 2026-05-25.
 type CILCost struct {
@@ -41,10 +46,10 @@ type cilCostCtx struct {
 	// In declaration context, the store does NOT use dup/pop.
 }
 
-// buildSlotMap assigns a CIL slot number to every local VariableDecl in the
-// function body and returns an initialized cilCostCtx.
+// buildSlotMapParts assigns a CIL slot number to every local VariableDecl in
+// body (excluding params) and returns an initialized cilCostCtx.
 // The caller must populate ctx.globalSrcs before the cost walk.
-func buildSlotMap(f *Function) *cilCostCtx {
+func buildSlotMapParts(params []*Variable, body *Block) *cilCostCtx {
 	ctx := &cilCostCtx{
 		localSlot:  make(map[*Source]int),
 		localType:  make(map[*Source]KeyWord),
@@ -52,14 +57,14 @@ func buildSlotMap(f *Function) *cilCostCtx {
 		globalSrcs: make(map[*Source]bool),
 	}
 	// Record parameter Sources so we can distinguish them from locals.
-	for _, p := range f.Parameters {
+	for _, p := range params {
 		if p.Source != nil {
 			ctx.paramSrcs[p.Source] = true
 		}
 	}
 	// Walk the body to assign CIL slot numbers to local VariableDecl nodes.
-	if f.Body != nil {
-		f.Body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+	if body != nil {
+		body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 			vd, ok := n.(*VariableDecl)
 			if !ok || vd.Source == nil {
 				return true
@@ -79,6 +84,11 @@ func buildSlotMap(f *Function) *cilCostCtx {
 		})
 	}
 	return ctx
+}
+
+// buildSlotMap is a convenience wrapper around buildSlotMapParts for functions.
+func buildSlotMap(f *Function) *cilCostCtx {
+	return buildSlotMapParts(f.Parameters, f.Body)
 }
 
 // storeBySlot returns the byte count of the stloc instruction for slot.
@@ -695,12 +705,10 @@ func stmtTerminates(n Node) bool {
 //	  C = cost.CodeSize       -- instruction bytes of the function body
 //	  I = CILCallOverhead     -- bytes removed per call site when inlined
 //	  N = number of call sites
-func CILFunctionCost(s *Script, f *Function) CILCost {
-	if f == nil || f.Body == nil {
-		return CILCost{}
-	}
-
-	// Build global variable set: any top-level *VariableDecl in Globals.Globals.
+//
+// cilBuildGlobalSrcs returns a set of *Source for every top-level
+// *VariableDecl in s.Globals.  Used to populate cilCostCtx.globalSrcs.
+func cilBuildGlobalSrcs(s *Script) map[*Source]bool {
 	globalSrcs := map[*Source]bool{}
 	if s != nil && s.Globals != nil {
 		for _, g := range s.Globals.Globals {
@@ -711,20 +719,24 @@ func CILFunctionCost(s *Script, f *Function) CILCost {
 			globalSrcs[vd.Source] = true
 		}
 	}
+	return globalSrcs
+}
 
-	ctx := buildSlotMap(f)
+// cilCallableCost computes the CILCost for a callable (function or event)
+// given its parameters, body, and name length.
+func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs map[*Source]bool) CILCost {
+	ctx := buildSlotMapParts(params, body)
 	ctx.globalSrcs = globalSrcs
 
-	// Sum the cost of each statement in the body.
 	codeSize := 0
-	for _, stmt := range f.Body.Statements {
+	for _, stmt := range body.Statements {
 		codeSize += ctx.stmtCost(stmt)
 	}
 	// The compiler appends a final 'ret' only when control can fall off the
 	// end of the body.  A body that always returns (a trailing return, or an
 	// if/else whose arms all return) emits that 'ret' itself on every path
 	// (counted by stmtCost), so adding one here would double it.
-	if !stmtTerminates(f.Body) {
+	if !stmtTerminates(body) {
 		codeSize++
 	}
 
@@ -739,13 +751,13 @@ func CILFunctionCost(s *Script, f *Function) CILCost {
 		for _, t := range ctx.locals {
 			migration += localMigCost(t)
 		}
-		for _, p := range f.Parameters {
+		for _, p := range params {
 			migration += localMigCost(p.GetType())
 		}
 	}
 
-	nParams := len(f.Parameters)
-	runtimeBytes := cilNameBase + len(f.Name) + bodySize + nParams*cilParamCost + migration
+	nParams := len(params)
+	runtimeBytes := cilNameBase + nameLen + bodySize + nParams*cilParamCost + migration
 
 	return CILCost{
 		CodeSize:     codeSize,
@@ -753,4 +765,162 @@ func CILFunctionCost(s *Script, f *Function) CILCost {
 		RuntimeBytes: runtimeBytes,
 		HasCalls:     ctx.hasCalls,
 	}
+}
+
+func CILFunctionCost(s *Script, f *Function) CILCost {
+	if f == nil || f.Body == nil {
+		return CILCost{}
+	}
+	return cilCallableCost(f.Parameters, f.Body, len(f.Name), cilBuildGlobalSrcs(s))
+}
+
+// CILEventCost estimates the CIL memory cost of event handler e in state,
+// using the same model as CILFunctionCost.  The CIL method name is derived
+// from the state and event names (e.g. "default_state_entry").
+func CILEventCost(s *Script, state *State, e *Event) CILCost {
+	if e == nil || e.Body == nil {
+		return CILCost{}
+	}
+	nameLen := len(e.Name)
+	if state != nil {
+		nameLen += 1 + len(state.Name)
+	}
+	return cilCallableCost(e.Parameters, e.Body, nameLen, cilBuildGlobalSrcs(s))
+}
+
+// CILItemCost holds the estimated CIL cost of one named script element.
+type CILItemCost struct {
+	Name         string // function/event name, or global variable name
+	RuntimeBytes int    // estimated Mono heap bytes
+}
+
+// ScriptCILCost holds a per-element breakdown of estimated script size.
+// All costs are in estimated Mono heap bytes as returned by llGetUsedMemory().
+// The estimate omits chunk-alignment effects (512-byte steps) and the
+// invisible overhead injected by the SL server compiler (.ctor preamble,
+// dispatch tables, PE assembly header), so absolute totals will differ from
+// llGetUsedMemory(); deltas between two ScriptCILCost values are accurate.
+type ScriptCILCost struct {
+	Globals   []CILItemCost // one entry per non-elided global variable
+	Functions []CILItemCost // one entry per non-elided user-defined function
+	Events    []CILItemCost // one entry per event handler, named "state.event"
+	Total     int           // sum of all RuntimeBytes
+}
+
+func (c *ScriptCILCost) Print(w io.Writer) {
+	t := 0
+	for _, ci := range c.Globals {
+		t += ci.RuntimeBytes
+	}
+	fmt.Fprintf(w, "Globals: %d\n", t)
+	t = 0
+	for _, ci := range c.Functions {
+		t += ci.RuntimeBytes
+	}
+	fmt.Fprintf(w, "Functions: %d\n", t)
+	t = 0
+	for _, ci := range c.Events {
+		t += ci.RuntimeBytes
+		fmt.Fprintf(w, "%s(): %d\n", ci.Name, ci.RuntimeBytes)
+	}
+	fmt.Fprintf(w, "Events: %d\n", t)
+	fmt.Fprintf(w, "Total: %d\n", c.Total)
+}
+
+// cilGlobalSectionBase is the one-time .ctor method + globals-table overhead
+// paid when any global variable exists, calibrated from sl_bench results.
+const cilGlobalSectionBase = 500
+
+// cilGlobalTypeCost is the per-field cost (field metadata + .ctor zero-init
+// code) for each LSL type, calibrated from sl_bench Round N results.
+// int/float/string/key: ~19.5 bytes -> 20.
+// vector: int + 39 extra -> 59.
+// quaternion: not directly measured; estimated at vector + one extra float (~14).
+// list: not directly measured; estimated close to int.
+var cilGlobalTypeCost = map[KeyWord]int{
+	INTEGER:    20,
+	FLOAT:      20,
+	STRING:     20,
+	LLKEY:      20,
+	VECTOR:     59,
+	QUATERNION: 73,
+	LIST:       22,
+}
+
+// CILScriptCost computes the estimated Mono heap cost for every element of s.
+// Call it once after Translate and once after Optimize; subtract totals to
+// measure savings.  Elided functions and globals are excluded.
+func (s *Script) CILScriptCost() *ScriptCILCost {
+	var result ScriptCILCost
+	if s == nil {
+		return nil
+	}
+
+	globalSrcs := cilBuildGlobalSrcs(s)
+	hasGlobals := false
+
+	if s.Globals != nil {
+		for _, g := range s.Globals.Globals {
+			switch n := g.(type) {
+			case *VariableDecl:
+				if n.IsElided() || n.Name == "" {
+					continue
+				}
+				if !hasGlobals {
+					hasGlobals = true
+					// One-time .ctor method + globals-table overhead.
+					item := CILItemCost{Name: "global.ctor", RuntimeBytes: cilGlobalSectionBase}
+					result.Globals = append(result.Globals, item)
+					result.Total += cilGlobalSectionBase
+				}
+				cost := cilGlobalTypeCost[n.Type]
+				if cost == 0 {
+					cost = 20 // conservative fallback for unknown types
+				}
+				// Non-zero initializer: add expression evaluation bytes in .ctor.
+				if n.Value != nil {
+					ctx := &cilCostCtx{
+						localSlot:  make(map[*Source]int),
+						localType:  make(map[*Source]KeyWord),
+						paramSrcs:  make(map[*Source]bool),
+						globalSrcs: globalSrcs,
+						inDeclInit: true,
+					}
+					cost += ctx.exprCost(n.Value)
+				}
+				result.Globals = append(result.Globals, CILItemCost{Name: n.Name, RuntimeBytes: cost})
+				result.Total += cost
+
+			case *Function:
+				if n.IsElided() || n.Body == nil {
+					continue
+				}
+				fc := CILFunctionCost(s, n)
+				result.Functions = append(result.Functions, CILItemCost{Name: n.Name, RuntimeBytes: fc.RuntimeBytes})
+				result.Total += fc.RuntimeBytes
+			}
+		}
+	}
+
+	if s.States != nil {
+		for _, state := range s.States.States {
+			if state.Events == nil {
+				continue
+			}
+			for _, e := range state.Events.Events {
+				if e.Body == nil {
+					continue
+				}
+				if e.ElideEmpty && len(e.Body.Statements) == 0 {
+					continue
+				}
+				ec := CILEventCost(s, state, e)
+				name := state.Name + "." + e.Name
+				result.Events = append(result.Events, CILItemCost{Name: name, RuntimeBytes: ec.RuntimeBytes})
+				result.Total += ec.RuntimeBytes
+			}
+		}
+	}
+
+	return &result
 }

@@ -330,6 +330,9 @@ type yyLex struct {
 	passes2     int       // number of passes through the second optimizer loop
 	reachEpoch  int       // current "reached" epoch; incremented per Sweep/WalkStates
 
+	preCILCost  *ScriptCILCost
+	postCILCost *ScriptCILCost
+
 	// per-parse mutable state
 	labelIndex   int
 	varIndex     int
@@ -386,6 +389,8 @@ type Result struct {
 	Pragmas       []string
 	Passes1       int // number of passes through the optimizer
 	Passes2       int // number of passes through the optimizer
+	PreCILCost    *ScriptCILCost
+	PostCILCost   *ScriptCILCost
 }
 
 type Error struct {
@@ -417,8 +422,10 @@ func (x *yyLex) optimize() bool {
 		return false
 	}
 
+	x.preCILCost = lex.script.CILScriptCost()
 	if !lex.pragmas["no-optimize"] {
 		lex.script.Optimize()
+		x.postCILCost = lex.script.CILScriptCost()
 	}
 	if lex.fatal {
 		return false
@@ -468,6 +475,8 @@ func (x *yyLex) results(code int) Result {
 		Pragmas:       x.pragmaList(),
 		Passes1:       x.passes1,
 		Passes2:       x.passes2,
+		PreCILCost:    x.preCILCost,
+		PostCILCost:   x.postCILCost,
 	}
 	if x.pragmas["print-call-tree"] {
 		r.PrintCallTree = x.script.PrintCallTree
