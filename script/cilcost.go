@@ -115,6 +115,32 @@ func (ctx *cilCostCtx) loadSrc(src *Source) int {
 	return loadBySlot(slot)
 }
 
+// exprStmtCost returns the cost of evaluating e in statement position, where
+// any value it leaves on the stack is discarded with a 'pop'.  Used for
+// expression statements (via stmtCost), for-loop init and post expressions,
+// and the elements of an ExprList (each sub-expression of a comma list is a
+// discarded statement).  Returns 0 for nil.
+func (ctx *cilCostCtx) exprStmtCost(e Expression) int {
+	if e == nil {
+		return 0
+	}
+	// An ExprList is itself a sequence of discarded statements; delegate so
+	// each sub-expression pays its own discard and we don't add an extra pop
+	// on top.
+	if el, ok := e.(*ExprList); ok {
+		total := 0
+		for _, sub := range el.Exprs {
+			total += ctx.exprStmtCost(sub)
+		}
+		return total
+	}
+	cost := ctx.exprCost(e)
+	if e.GetType() != 0 {
+		cost++ // discard the result
+	}
+	return cost
+}
+
 // exprCost returns the estimated CIL bytes needed to push the result of e onto
 // the evaluation stack.  It does NOT include any subsequent store instruction.
 func (ctx *cilCostCtx) exprCost(e Expression) int {
@@ -176,12 +202,12 @@ func (ctx *cilCostCtx) exprCost(e Expression) int {
 		return cost
 
 	case *ExprList:
-		// Comma-separated expression list used in for-loop init/post.
-		// Each sub-expression is evaluated as a statement; results are
-		// discarded.  Assignments and ++/-- already include their own pops.
+		// Comma-separated expression list used in for-loop init/post.  Each
+		// sub-expression is evaluated as a statement: its value is discarded
+		// with a 'pop' added by exprStmtCost.
 		total := 0
 		for _, expr := range e.Exprs {
-			total += ctx.exprCost(expr)
+			total += ctx.exprStmtCost(expr)
 		}
 		return total
 	}
@@ -300,8 +326,9 @@ func (ctx *cilCostCtx) binopCost(b *Binop) int {
 		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 1
 
 	case SHIFT_LEFT, SHIFT_RIGHT:
-		// shl / shr: 1 byte
-		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 1
+		// shl / shr: the LSL compiler masks the shift count before shifting,
+		// so the measured op cost is 5 bytes, not the bare 1-byte opcode.
+		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 5
 
 	case '<', '>':
 		// reversed operands + clt/cgt (2-byte 0xFE prefix opcode)
@@ -320,11 +347,13 @@ func (ctx *cilCostCtx) binopCost(b *Binop) int {
 		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 5
 
 	case BOOLEAN_AND:
-		// short-circuit: left + brfalse(5) + right + br(5) + 2x ldc.i4(1 each)
-		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 5 + 5 + 1 + 1
+		// short-circuit && materializing a 0/1 result; measured op overhead
+		// (branches + result) is 10 bytes beyond the operands.
+		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 10
 
 	case BOOLEAN_OR:
-		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 5 + 5 + 1 + 1
+		// short-circuit ||; measured op overhead is 7 bytes.
+		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 7
 
 	case '.':
 		// Vector/rotation field read: ldloca.s (2) + ldfld (5) = 7.
@@ -419,11 +448,15 @@ func (ctx *cilCostCtx) callCost(c *Call) int {
 		// Built-in static call: args + call(5)
 		return argCost + 5
 	}
-	if _, ok := c.Source.Node.(*Function); ok {
-		// User-defined instance method: ldarg.0(1) + args + call(5)
+	// A user-defined function is an instance method of the script class, so
+	// the call pushes 'this' first: ldarg.0(1) + args + call(5).  Built-in
+	// library functions are static calls with no 'this'.  Both resolve to a
+	// *Function, but a built-in is a signature only (nil Body) while a
+	// user function has a body.
+	if f, ok := c.Source.Node.(*Function); ok && f.Body != nil {
 		return 1 + argCost + 5
 	}
-	return argCost + 5
+	return argCost + 5 // static built-in call
 }
 
 // typecastCost returns the CIL byte cost for a Typecast expression.
@@ -481,15 +514,11 @@ func (ctx *cilCostCtx) stmtCost(s Statement) int {
 			return ctx.varDeclCost(vd)
 		}
 		if e, ok := s.Node.(Expression); ok {
-			cost := ctx.exprCost(e)
 			// A value-producing expression used as a statement leaves its
-			// result on the stack (exprCost contract), so the compiler emits a
-			// single 'pop' to discard it.  This is the only place that discard
-			// is counted -- assignStoreCost and incDecCost deliberately omit it.
-			if e.GetType() != 0 {
-				cost++ // pop (1)
-			}
-			return cost
+			// result on the stack (exprCost contract); exprStmtCost adds the
+			// single 'pop' that discards it.  assignStoreCost and incDecCost
+			// deliberately omit that pop so this is the only place it lives.
+			return ctx.exprStmtCost(e)
 		}
 		// AStatement may also wrap a nested Statement, e.g. a Block used as
 		// the body of an if/while/for.
@@ -531,22 +560,13 @@ func (ctx *cilCostCtx) stmtCost(s Statement) int {
 		return ctx.nodeStmtCost(s.Body) + ctx.exprCost(s.Expr) + 5
 
 	case *For:
-		// For.Expr1 = init ExprList (may be nil)
-		// For.Expr2 = condition expression (may be nil or a constant true)
-		// For.Expr3 = post ExprList (may be nil)
+		// For.Expr1 = init ExprList (may be nil) -- discarded statement
+		// For.Expr2 = condition expression (may be nil) -- value tested by brfalse
+		// For.Expr3 = post ExprList (may be nil) -- discarded statement
 		// For.Body  = body Node
-		initCost := 0
-		if s.Expr1 != nil {
-			initCost = ctx.exprCost(s.Expr1)
-		}
-		condCost := 0
-		if s.Expr2 != nil {
-			condCost = ctx.exprCost(s.Expr2)
-		}
-		postCost := 0
-		if s.Expr3 != nil {
-			postCost = ctx.exprCost(s.Expr3)
-		}
+		initCost := ctx.exprStmtCost(s.Expr1)
+		condCost := ctx.exprCost(s.Expr2)
+		postCost := ctx.exprStmtCost(s.Expr3)
 		// init + LabelTop: condition + brfalse(5) + body + post + br(5)
 		return initCost + condCost + 5 + ctx.nodeStmtCost(s.Body) + postCost + 5
 
@@ -642,15 +662,25 @@ const (
 	CILCallOverhead = 6
 )
 
-// endsInReturn reports whether the last statement of a body is a return,
-// which already emits the method's final 'ret' instruction.
-func endsInReturn(stmts []Statement) bool {
-	if len(stmts) == 0 {
-		return false
-	}
-	switch stmts[len(stmts)-1].(type) {
+// stmtTerminates reports whether executing n always transfers control away
+// (via return) so that control cannot fall through to the following
+// instruction.  When a function body terminates, the compiler does not append
+// a trailing 'ret' -- the returns already emit one on every path.  An if
+// terminates only when it has an else and both arms terminate; an if that can
+// fall through (no else, or a non-terminating arm) does not.
+func stmtTerminates(n Node) bool {
+	switch s := n.(type) {
 	case *Return, *IReturn:
 		return true
+	case *AStatement:
+		return stmtTerminates(s.Node)
+	case *Block:
+		if len(s.Statements) == 0 {
+			return false
+		}
+		return stmtTerminates(s.Statements[len(s.Statements)-1])
+	case *If:
+		return s.Else != nil && stmtTerminates(s.Body) && stmtTerminates(s.Else)
 	}
 	return false
 }
@@ -691,9 +721,10 @@ func CILFunctionCost(s *Script, f *Function) CILCost {
 		codeSize += ctx.stmtCost(stmt)
 	}
 	// The compiler appends a final 'ret' only when control can fall off the
-	// end of the body.  A body that already ends in a 'return' emits that
-	// 'ret' itself (counted by stmtCost), so adding one here would double it.
-	if !endsInReturn(f.Body.Statements) {
+	// end of the body.  A body that always returns (a trailing return, or an
+	// if/else whose arms all return) emits that 'ret' itself on every path
+	// (counted by stmtCost), so adding one here would double it.
+	if !stmtTerminates(f.Body) {
 		codeSize++
 	}
 
