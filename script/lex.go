@@ -325,7 +325,7 @@ type yyLex struct {
 	definitions *definitions.Definitions
 	trace       io.WriteCloser
 	traceDepth  int
-	output      io.Writer // destination for diagnostic/verbose output; defaults to os.Stdout
+	output      io.Writer // where parse-time output is written.
 	passes1     int       // number of passes through the first optimizer loop
 	passes2     int       // number of passes through the second optimizer loop
 	reachEpoch  int       // current "reached" epoch; incremented per Sweep/WalkStates
