@@ -452,6 +452,10 @@ func (x *yyLex) pragmaList() []string {
 	return pragmas
 }
 
+func (x *yyLex) Commentf(format string, v ...any) {
+	x.comments = append(x.comments, fmt.Sprintf(format, v...))
+}
+
 func (x *yyLex) results(code int) Result {
 	r := Result{
 		Errors:        x.errors,

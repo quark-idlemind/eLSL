@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -368,5 +369,18 @@ func TestLexErrors(t *testing.T) {
 				t.Errorf("Extra error %q", x.errors[i].Message)
 			}
 		})
+	}
+}
+
+func TestLexCommentf(t *testing.T) {
+	x := newLexer(nil, "testcase", []byte{}, nil)
+	x.Commentf("Hello World")
+	x.Commentf("%s World", "Goodbye")
+	want := []string{
+		"Hello World",
+		"Goodbye World",
+	}
+	if !reflect.DeepEqual(x.comments, want) {
+		t.Errorf("Got %+v, want %+v", x.comments, want)
 	}
 }
