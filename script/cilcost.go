@@ -10,7 +10,8 @@ type CILCost struct {
 	// RuntimeBytes is the estimated Mono heap cost in llGetUsedMemory() units.
 	//
 	//   RuntimeBytes = 16 + len(Name) + BodySize + N_params*6
-	//                + (HasCalls ? 297 + sum(LocalMigCost[type]) : 0)
+	//                + (HasCalls ? 297 + sum(LocalMigCost[localtype])
+	//                            + sum(LocalMigCost[paramtype]) : 0)
 	RuntimeBytes int
 	// HasCalls is true when the method body contains any call.
 	HasCalls bool
@@ -622,6 +623,16 @@ var cilLocalMigCost = map[KeyWord]int{
 	LIST:       36,
 }
 
+// localMigCost returns the per-variable migration state-save cost for a
+// variable of the given type when the method makes any call.  Parameters
+// incur this cost too, at the same per-type rate as locals.
+func localMigCost(t KeyWord) int {
+	if c, ok := cilLocalMigCost[t]; ok {
+		return c
+	}
+	return 40 // conservative for unknown types
+}
+
 const (
 	cilNameBase      = 16  // fixed per-method PE metadata overhead
 	cilMigrationBase = 297 // migration checkpoint base when any call is present
@@ -688,16 +699,17 @@ func CILFunctionCost(s *Script, f *Function) CILCost {
 
 	bodySize := (12 + codeSize + 3) &^ 3
 
-	// Compute migration cost (only when the method makes any call).
+	// Compute migration cost (only when the method makes any call).  Both
+	// locals and parameters occupy migratable slots at the same per-type
+	// rate; parameters additionally pay the PE Param row counted below.
 	migration := 0
 	if ctx.hasCalls {
 		migration = cilMigrationBase
 		for _, t := range ctx.locals {
-			c, ok := cilLocalMigCost[t]
-			if !ok {
-				c = 40 // conservative for unknown types
-			}
-			migration += c
+			migration += localMigCost(t)
+		}
+		for _, p := range f.Parameters {
+			migration += localMigCost(p.GetType())
 		}
 	}
 
