@@ -74,11 +74,103 @@ func (s *Script) AutoInline() {
 		return true
 	})
 
-	// Phase 3: inline each candidate.
+	// Phase 3: inline each candidate and collect per-function records.
+	//
+	// shouldAutoInline is re-evaluated here (not just in Phase 2) because
+	// earlier iterations may have inlined callees into f, growing its body
+	// and flipping the break-even calculation.  Bodies only grow from
+	// inlining, so once a function fails the re-check it will never become
+	// profitable again; noInline caches that decision to skip remaining
+	// call sites without redundant CIL cost recomputation.
+	type inlineSite struct {
+		context string // enclosing event or function name at the call site
+		file    string
+		line    int
+	}
+	type inlineRecord struct {
+		fn        *Function
+		callCount int
+		cost      CILCost
+		sites     []inlineSite
+	}
+	var recordOrder []string
+	records := map[string]*inlineRecord{}
+	noInline := map[string]bool{}
+
 	for _, cand := range candidates {
+		if noInline[cand.fn.Name] {
+			continue
+		}
+		if !s.shouldAutoInline(cand.fn, callCount[cand.fn.Name]) {
+			noInline[cand.fn.Name] = true
+			continue
+		}
+		// Capture call-site info before the node may be replaced.
+		site := inlineSite{
+			context: autoFindContext(cand.call),
+			file:    cand.call.yy.file,
+			line:    cand.call.yy.line,
+		}
 		if s.autoInlineOne(cand.call, cand.fn) {
+			rec := records[cand.fn.Name]
+			if rec == nil {
+				rec = &inlineRecord{
+					fn:        cand.fn,
+					callCount: callCount[cand.fn.Name],
+					cost:      CILFunctionCost(s, cand.fn),
+				}
+				records[cand.fn.Name] = rec
+				recordOrder = append(recordOrder, cand.fn.Name)
+			}
+			rec.sites = append(rec.sites, site)
 			s.changed = true
 			s.needsReparent = true
+		}
+	}
+
+	// Phase 4: emit one grouped comment block per inlined function.
+	// effectiveMult returns the total number of times a call site in the
+	// named context ends up in the final output, following the inlining
+	// chain recursively.  A context not in records was not inlined, so it
+	// contributes exactly one copy.
+	var effectiveMult func(context string) int
+	effectiveMult = func(context string) int {
+		callerRec := records[context]
+		if callerRec == nil {
+			return 1
+		}
+		total := 0
+		for _, site := range callerRec.sites {
+			total += effectiveMult(site.context)
+		}
+		return total
+	}
+
+	for _, name := range recordOrder {
+		rec := records[name]
+		f := rec.fn
+		D := rec.cost.RuntimeBytes
+		C := rec.cost.CodeSize
+		n := len(rec.sites)
+		s.lexer.Commentf("// inlined %s() [%s:%d] function_cost=%d call_count=%d inline_cost=%d call_cost=%d",
+			f.Name, f.yy.file, f.yy.line, D, rec.callCount, C, CILCallOverhead)
+		effectiveCopies := 0
+		hasCascade := false
+		for _, site := range rec.sites {
+			mult := effectiveMult(site.context)
+			effectiveCopies += mult
+			if mult > 1 {
+				hasCascade = true
+				s.lexer.Commentf("//    %s [%s:%d] x%d", site.context, site.file, site.line, mult)
+			} else {
+				s.lexer.Commentf("//    %s [%s:%d]", site.context, site.file, site.line)
+			}
+		}
+		if hasCascade {
+			s.lexer.Commentf("//    old_cost=%d inline_cost=%d effective_copies=%d effective_inline_cost=%d",
+				D+n*CILCallOverhead, n*C, effectiveCopies, effectiveCopies*C)
+		} else {
+			s.lexer.Commentf("//    old_cost=%d inline_cost=%d", D+n*CILCallOverhead, n*C)
 		}
 	}
 }
@@ -554,6 +646,22 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	// Replace the call expression with a reference to the result variable.
 	Replace(c, &LValue{yy: yy, Type: f.Return, Name: retVarName, Source: retSrc})
 	return true
+}
+
+// autoFindContext walks up the parent chain from n and returns the name of the
+// nearest enclosing Event or Function, or "?" if none is found.
+func autoFindContext(n Node) string {
+	cur := n.Parent()
+	for cur != nil {
+		switch t := cur.(type) {
+		case *Event:
+			return t.Name
+		case *Function:
+			return t.Name
+		}
+		cur = cur.Parent()
+	}
+	return "?"
 }
 
 // autoSubstituteExpr replaces the Call node c (held in parent) with expr.
