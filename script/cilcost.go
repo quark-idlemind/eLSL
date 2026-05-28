@@ -164,10 +164,13 @@ func (ctx *cilCostCtx) exprCost(e Expression) int {
 		return ctx.exprCost(e.X) + ctx.exprCost(e.Y) + ctx.exprCost(e.Z) + ctx.exprCost(e.S) + 5
 
 	case *List:
-		// [] or [expr, ...]: newobj ArrayList (5) + ~7 per element
+		// [] or [expr, ...]: newobj ArrayList (5) + per-element add.  Each
+		// element is dup + load + (box) + callvirt Add; value types pay an
+		// extra box, so the overhead is 10 for int/float/vector/rotation and
+		// 5 for the already-boxed string/key/list.
 		cost := 5
 		for _, elem := range e.Exprs {
-			cost += ctx.exprCost(elem) + 7
+			cost += ctx.exprCost(elem) + listElemOverhead(elem.GetType())
 		}
 		return cost
 
@@ -239,6 +242,42 @@ func (ctx *cilCostCtx) assignStoreCost(lv *LValue) int {
 	return 1 + ctx.storeSrc(lv.Source)
 }
 
+// arithOpCost returns the byte cost of an arithmetic operator (+, -, *, /, %)
+// given its operands.  Native integer/float math is a 1-byte opcode, but any
+// string, list, vector, or rotation operand makes the operator a runtime call
+// (~5 bytes): string/list concatenation, vector/rotation arithmetic, and the
+// vector dot/cross products (which take vector operands even when the result
+// is a float).
+func arithOpCost(left, right Expression) int {
+	if isCallTypedOperand(left) || isCallTypedOperand(right) {
+		return 5
+	}
+	return 1
+}
+
+// isCallTypedOperand reports whether an operand's type makes an arithmetic
+// operator compile to a runtime call rather than a native opcode.
+func isCallTypedOperand(e Expression) bool {
+	switch e.GetType() {
+	case STRING, LLKEY, LIST, VECTOR, QUATERNION:
+		return true
+	}
+	return false
+}
+
+// listElemOverhead returns the per-element byte cost of appending a value of
+// the given type to a list literal, excluding the cost of evaluating the
+// element itself.  Value types are boxed (overhead 10); reference types
+// (string/key/list) are not (overhead 5).
+func listElemOverhead(t KeyWord) int {
+	switch t {
+	case STRING, LLKEY, LIST:
+		return 5
+	default:
+		return 10
+	}
+}
+
 // binopCost returns the CIL byte cost for a Binop expression.
 func (ctx *cilCostCtx) binopCost(b *Binop) int {
 	switch b.Op {
@@ -252,8 +291,9 @@ func (ctx *cilCostCtx) binopCost(b *Binop) int {
 		return ec + ctx.assignStoreCost(lv)
 
 	case '+', '-', '*', '/', '%':
-		// left operand + right operand + 1-byte opcode
-		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 1
+		// left operand + right operand + operator.  Integer/float math is a
+		// 1-byte opcode; string/list/vector/rotation operands make it a call.
+		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + arithOpCost(b.Left, b.Right)
 
 	case '&', '|', '^':
 		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 1
@@ -292,14 +332,17 @@ func (ctx *cilCostCtx) binopCost(b *Binop) int {
 		return 7
 
 	case ADD_ASSIGN, SUB_ASSIGN, MUL_ASSIGN, DIV_ASSIGN, MOD_ASSIGN:
-		// op-assign: load lvalue, load rhs, op(1), then store
+		// op-assign: load lvalue, load rhs, op, then store.  As with the
+		// plain arithmetic ops, the operator is a call for string, list,
+		// vector, and rotation operands and a 1-byte opcode otherwise.
+		op := arithOpCost(b.Left, b.Right)
 		lv, ok := b.Left.(*LValue)
 		if !ok {
-			return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 1 + 5
+			return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + op + 5
 		}
 		loadCost := ctx.lvalueCost(lv)
 		storeCost := ctx.assignStoreCost(lv)
-		return loadCost + ctx.exprCost(b.Right) + 1 + storeCost
+		return loadCost + ctx.exprCost(b.Right) + op + storeCost
 	}
 
 	// Unrecognised operator: conservative fallback.
@@ -436,19 +479,23 @@ func (ctx *cilCostCtx) stmtCost(s Statement) int {
 		if vd, ok := s.Node.(*VariableDecl); ok {
 			return ctx.varDeclCost(vd)
 		}
-		e, ok := s.Node.(Expression)
-		if !ok {
-			return 5
+		if e, ok := s.Node.(Expression); ok {
+			cost := ctx.exprCost(e)
+			// A value-producing expression used as a statement leaves its
+			// result on the stack (exprCost contract), so the compiler emits a
+			// single 'pop' to discard it.  This is the only place that discard
+			// is counted -- assignStoreCost and incDecCost deliberately omit it.
+			if e.GetType() != 0 {
+				cost++ // pop (1)
+			}
+			return cost
 		}
-		cost := ctx.exprCost(e)
-		// A value-producing expression used as a statement leaves its result
-		// on the stack (exprCost contract), so the compiler emits a single
-		// 'pop' to discard it.  This is the only place that discard is
-		// counted -- assignStoreCost and incDecCost deliberately omit it.
-		if e.GetType() != 0 {
-			cost++ // pop (1)
+		// AStatement may also wrap a nested Statement, e.g. a Block used as
+		// the body of an if/while/for.
+		if st, ok := s.Node.(Statement); ok {
+			return ctx.stmtCost(st)
 		}
-		return cost
+		return 5
 
 	case *VariableDecl:
 		return ctx.varDeclCost(s)
