@@ -218,22 +218,25 @@ func (ctx *cilCostCtx) lvalueCost(lv *LValue) int {
 }
 
 // assignStoreCost returns the byte count of the store sequence for an
-// assignment to LValue lv (NOT in a VariableDecl initializer, so dup/pop
-// are emitted).
+// assignment to LValue lv (NOT in a VariableDecl initializer, so a 'dup' is
+// emitted to leave the assigned value on the stack as the expression's
+// result).  Per the exprCost contract the result is left on the stack; the
+// statement-level discard 'pop' is added once by stmtCost and is NOT
+// included here.
 func (ctx *cilCostCtx) assignStoreCost(lv *LValue) int {
 	if lv.Source == nil {
-		return 5
-	}
-	if ctx.globalSrcs[lv.Source] {
-		// ldarg.0(1) + stfld(5) + ldarg.0(1) + ldfld(5) + pop(1) = 13
-		return 13
-	}
-	if ctx.paramSrcs[lv.Source] {
-		// dup(1) + starg.s(2) + pop(1) = 4
 		return 4
 	}
-	// local: dup(1) + stloc.N(1-2) + pop(1)
-	return 1 + ctx.storeSrc(lv.Source) + 1
+	if ctx.globalSrcs[lv.Source] {
+		// ldarg.0(1) + stfld(5) + ldarg.0(1) + ldfld(5) = 12
+		return 12
+	}
+	if ctx.paramSrcs[lv.Source] {
+		// dup(1) + starg.s(2) = 3
+		return 3
+	}
+	// local: dup(1) + stloc.N(1-2)
+	return 1 + ctx.storeSrc(lv.Source)
 }
 
 // binopCost returns the CIL byte cost for a Binop expression.
@@ -304,26 +307,28 @@ func (ctx *cilCostCtx) binopCost(b *Binop) int {
 }
 
 // incDecCost returns the CIL byte cost for a prefix or postfix
-// increment/decrement on LValue lv.  Both prefix and postfix emit the same
-// bytecode sequence when used as statements:
+// increment/decrement on LValue lv.  The full statement sequence is:
 //
 //	ldloc.N, ldloc.N, ldc.i4.1, add/sub, dup, stloc.N, pop, pop
+//
+// Per the exprCost contract this returns the value-on-stack cost (one 'pop'
+// removed); the statement-level discard 'pop' is added once by stmtCost.
 func (ctx *cilCostCtx) incDecCost(lv *LValue) int {
 	if lv == nil || lv.Source == nil {
-		return 10
+		return 9
 	}
 	if ctx.globalSrcs[lv.Source] {
-		// Global ++/-- approximate: 20 bytes
-		return 20
+		// Global ++/-- approximate: 19 bytes (value-on-stack form).
+		return 19
 	}
 	if ctx.paramSrcs[lv.Source] {
-		// ldarg.s(2) + ldarg.s(2) + ldc.i4.1(1) + add(1) + dup(1) + starg.s(2) + pop(1) + pop(1) = 11
-		return 11
+		// ldarg.s(2) + ldarg.s(2) + ldc.i4.1(1) + add(1) + dup(1) + starg.s(2) + pop(1) = 10
+		return 10
 	}
 	load := ctx.loadSrc(lv.Source)   // 1 or 2
 	store := ctx.storeSrc(lv.Source) // 1 or 2
-	// ldloc + ldloc + ldc.i4.1 + add/sub + dup + stloc + pop + pop
-	return load + load + 1 + 1 + 1 + store + 1 + 1
+	// ldloc + ldloc + ldc.i4.1 + add/sub + dup + stloc + pop
+	return load + load + 1 + 1 + 1 + store + 1
 }
 
 // prefixCost returns the CIL byte cost for a prefix expression (++i, --i,
@@ -436,7 +441,10 @@ func (ctx *cilCostCtx) stmtCost(s Statement) int {
 			return 5
 		}
 		cost := ctx.exprCost(e)
-		// Non-void expression as statement: pop the result off the stack.
+		// A value-producing expression used as a statement leaves its result
+		// on the stack (exprCost contract), so the compiler emits a single
+		// 'pop' to discard it.  This is the only place that discard is
+		// counted -- assignStoreCost and incDecCost deliberately omit it.
 		if e.GetType() != 0 {
 			cost++ // pop (1)
 		}
@@ -576,6 +584,19 @@ const (
 	CILCallOverhead = 6
 )
 
+// endsInReturn reports whether the last statement of a body is a return,
+// which already emits the method's final 'ret' instruction.
+func endsInReturn(stmts []Statement) bool {
+	if len(stmts) == 0 {
+		return false
+	}
+	switch stmts[len(stmts)-1].(type) {
+	case *Return, *IReturn:
+		return true
+	}
+	return false
+}
+
 // CILFunctionCost estimates the CIL memory cost of user-defined function f
 // within script s.  It returns a zero CILCost for functions with no body.
 //
@@ -611,8 +632,12 @@ func CILFunctionCost(s *Script, f *Function) CILCost {
 	for _, stmt := range f.Body.Statements {
 		codeSize += ctx.stmtCost(stmt)
 	}
-	// The compiler always appends a final 'ret'.
-	codeSize++
+	// The compiler appends a final 'ret' only when control can fall off the
+	// end of the body.  A body that already ends in a 'return' emits that
+	// 'ret' itself (counted by stmtCost), so adding one here would double it.
+	if !endsInReturn(f.Body.Statements) {
+		codeSize++
+	}
 
 	bodySize := (12 + codeSize + 3) &^ 3
 
