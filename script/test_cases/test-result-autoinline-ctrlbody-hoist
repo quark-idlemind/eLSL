@@ -1,0 +1,32 @@
+NAME:	auto-inline general case must not hoist a call out of an unbraced while body
+INPUT:
+	#pragma auto-inline
+	string Trace = "";
+	integer tick() { Trace += "t"; return 1; }
+	default {
+	    state_entry() {
+	        integer i = 0;
+	        while (i < 3) i = i + tick();
+	        llOwnerSay(Trace);
+	    }
+	}
+RESULT:
+	ttt
+
+NAME:	auto-inline general case must not make a conditional side effect unconditional
+INPUT:
+	#pragma auto-inline
+	integer G;
+	integer Flag;
+	integer bumpAndGet() { G = G + 1; return G; }
+	default {
+	    state_entry() {
+	        integer x;
+	        if (Flag) x = bumpAndGet();
+	        llOwnerSay((string)G);
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	0
+	0

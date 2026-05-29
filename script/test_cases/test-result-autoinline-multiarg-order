@@ -1,0 +1,16 @@
+NAME:	auto-inline must evaluate multiple side-effecting args left-to-right
+INPUT:
+	#pragma auto-inline
+	string Trace = "";
+	integer mark(integer ch) { Trace += (string)ch; return ch; }
+	integer addxy(integer x, integer y) { return x + y; }
+	default {
+	    state_entry() {
+	        integer z = addxy(mark(1), mark(2));
+	        llOwnerSay((string)z);
+	        llOwnerSay(Trace);
+	    }
+	}
+RESULT:
+	3
+	12

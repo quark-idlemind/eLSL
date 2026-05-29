@@ -322,6 +322,36 @@ func autoInLoopCond(n Node) bool {
 	return false
 }
 
+// autoEnclosingStmtInBlock reports whether the statement that the general
+// inlining strategy would insert before lives directly in a Block, rather than
+// being the bare (unbraced) body or else-branch of an if/while/for/do.
+//
+// autoFindEnclosingStmt walks up to the nearest statement whose parent is a
+// Block.  When the call sits in an unbraced control-flow body that statement is
+// not in a Block, so the walk steps over the control-flow node and inserts the
+// result-variable setup into the OUTER block -- hoisting the inlined body out
+// of the conditional (its side effects then run unconditionally) or out of the
+// loop (they then run only once).  The general case must bail in that case.
+//
+// A control-flow node is only disqualifying when the child reached is the
+// statement body/branch; condition and for-init/post expressions are not
+// statements, so the walk passes through them (loop-evaluated positions are
+// handled separately by autoInLoopCond, and a for-init or if-condition is
+// correctly evaluated once before the construct).
+func autoEnclosingStmtInBlock(n Node) bool {
+	for cur := Node(n); cur != nil; cur = cur.Parent() {
+		switch cur.Parent().(type) {
+		case *Block:
+			return true
+		case *If, *While, *For, *Do:
+			if _, isStmt := cur.(Statement); isStmt {
+				return false
+			}
+		}
+	}
+	return false
+}
+
 // autoFindEnclosingStmt walks up the parent chain from n and returns the
 // immediate Statement child of a Block, together with that Block and the
 // index of the statement in its Statements slice.
@@ -448,7 +478,14 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 		}
 	}
 
-	// Create temp variables for remapped parameters and prepend to body.
+	// Create temp variables for remapped parameters and prepend them to the
+	// body in parameter (left-to-right) order.  SL evaluates call arguments
+	// left-to-right, so the temp initializers -- which capture the argument
+	// expressions and may carry side effects -- must run in that same order.
+	// The sort key (the zero-padded nextVar name) is assigned in parameter
+	// order, so ascending order is parameter order.  Build the decls into a
+	// slice and prepend the whole slice at once; prepending one decl at a time
+	// would reverse their order.
 	srcs := map[*Variable]*Source{}
 
 	type vlist struct {
@@ -462,6 +499,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	sort.Slice(vars, func(i, j int) bool {
 		return vars[i].name < vars[j].name
 	})
+	decls := make([]Statement, 0, len(vars))
 	for _, e := range vars {
 		vd := &VariableDecl{
 			yy:    e.v.YY(),
@@ -471,8 +509,9 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 		}
 		vd.Source = body.yy.scope.Add(&vd.yy, vd.Type, vd.Name, vd)
 		srcs[e.v] = vd.Source
-		body.Statements = append([]Statement{&AStatement{yy: vd.yy, Node: vd}}, body.Statements...)
+		decls = append(decls, &AStatement{yy: vd.yy, Node: vd})
 	}
+	body.Statements = append(decls, body.Statements...)
 	reparent(body)
 
 	// Substitute parameters throughout the body.
@@ -611,6 +650,13 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	// post-increment): the setup code would only run once before the loop,
 	// leaving __result stale on subsequent iterations.
 	if autoInLoopCond(c) {
+		return false
+	}
+
+	// Do not run the general strategy when the enclosing statement is the bare
+	// body of an if/while/for/do; inserting setup before it would hoist the
+	// inlined body out of the construct.  See autoEnclosingStmtInBlock.
+	if !autoEnclosingStmtInBlock(c) {
 		return false
 	}
 
