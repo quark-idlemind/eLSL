@@ -605,16 +605,18 @@ func foldConstCall(call *Call) bool {
 		if !ok1 || !ok2 || !ok3 {
 			return false
 		}
+		// Index by code point (rune), not byte: LSL strings are not byte-indexed.
+		dr := []rune(dst)
 		if pos < 0 {
-			pos = len(dst) + pos + 1
+			pos = len(dr) + pos + 1
 		}
 		if pos < 0 {
 			pos = 0
 		}
-		if pos > len(dst) {
-			pos = len(dst)
+		if pos > len(dr) {
+			pos = len(dr)
 		}
-		return Replace(call, mkString(call, dst[:pos]+src+dst[pos:]))
+		return Replace(call, mkString(call, string(dr[:pos])+src+string(dr[pos:])))
 	case "llDeleteSubString":
 		if len(call.Parameters) != 3 {
 			return false
@@ -625,7 +627,9 @@ func foldConstCall(call *Call) bool {
 		if !ok1 || !ok2 || !ok3 {
 			return false
 		}
-		n := len(s)
+		// Index by code point (rune), not byte.
+		rs := []rune(s)
+		n := len(rs)
 		if start < 0 {
 			start += n
 		}
@@ -641,7 +645,7 @@ func foldConstCall(call *Call) bool {
 		if start > end || start >= n || end < 0 {
 			return false
 		}
-		return Replace(call, mkString(call, s[:start]+s[end+1:]))
+		return Replace(call, mkString(call, string(rs[:start])+string(rs[end+1:])))
 
 	case "llChar":
 		n, ok := getIntConstant(call.Parameters[0])
@@ -745,14 +749,16 @@ func foldConstSlice(call *Call) bool {
 		if len(call.Parameters) < 3 {
 			return false
 		}
-		start, stop, ok := getIndicies(call.Name, call.Parameters[1], call.Parameters[2], len(sc.Val))
+		// Operate on the decoded value, indexed by code point (rune).
+		runes := []rune(decodeLSLString(sc.Val))
+		start, stop, ok := getIndicies(call.Name, call.Parameters[1], call.Parameters[2], len(runes))
 		if !ok {
 			return false
 		}
 		return Replace(call, &StringConstant{
 			parent: call.parent,
 			yy:     sc.yy,
-			Val:    sc.Val[start : stop+1],
+			Val:    encodeLSLString(string(runes[start : stop+1])),
 		})
 	case "llSubStringIndex":
 		source, ok := value.(*StringConstant)
@@ -766,10 +772,17 @@ func foldConstSlice(call *Call) bool {
 		if !ok {
 			return false
 		}
+		// Code-point index of the match, not byte offset; -1 if absent.
+		hay := decodeLSLString(source.Val)
+		b := strings.Index(hay, decodeLSLString(pattern.Val))
+		idx := int32(-1)
+		if b >= 0 {
+			idx = int32(utf8.RuneCountInString(hay[:b]))
+		}
 		return Replace(call, &IntConstant{
 			parent: call.parent,
 			yy:     source.yy,
-			Val:    int32(strings.Index(source.Val, pattern.Val)),
+			Val:    idx,
 		})
 	}
 	return false
