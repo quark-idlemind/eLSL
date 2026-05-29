@@ -590,9 +590,9 @@ func TestValue_String(t *testing.T) {
 		{simulator.FloatVal(0), "0.000000"},
 		{simulator.StringVal("hello"), "hello"},
 		{simulator.KeyVal("abc"), "abc"},
-		{simulator.VectorVal(1, 2, 3), "<1.000000, 2.000000, 3.000000>"},
-		{simulator.RotationVal(0, 0, 0, 1), "<0.000000, 0.000000, 0.000000, 1.000000>"},
-		{simulator.ListVal([]simulator.Value{simulator.IntVal(1), simulator.StringVal("a")}), "1, a"},
+		{simulator.VectorVal(1, 2, 3), "<1.00000, 2.00000, 3.00000>"},
+		{simulator.RotationVal(0, 0, 0, 1), "<0.00000, 0.00000, 0.00000, 1.00000>"},
+		{simulator.ListVal([]simulator.Value{simulator.IntVal(1), simulator.StringVal("a")}), "1a"},
 		{simulator.ListVal(nil), ""},
 	}
 	for _, tc := range tests {
@@ -723,7 +723,7 @@ func TestLoadObjectsFull_file_not_found(t *testing.T) {
 
 func TestElapsed(t *testing.T) {
 	src := `default { state_entry() { } }`
-	result := script.Parse("test", []byte(src), nil, nil, nil)
+	result := lslParse("test", []byte(src))
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -830,7 +830,7 @@ func TestGetPrimType_sculpt_string_field(t *testing.T) {
 		list r = llGetPrimitiveParams([9]);
 		llOwnerSay((string)llGetListLength(r));
 	} }`
-	result := script.Parse("test", []byte(src), nil, nil, nil)
+	result := lslParse("test", []byte(src))
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -857,7 +857,7 @@ func TestSetPrimType_sculpt_string_field(t *testing.T) {
 		list r = llGetPrimitiveParams([9]);
 		llOwnerSay(llList2String(r, 1));
 	} }`
-	result := script.Parse("test", []byte(src), nil, nil, nil)
+	result := lslParse("test", []byte(src))
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -878,7 +878,7 @@ func TestRotationBuiltinsCoverage(t *testing.T) {
 		rotation r = <0.0, 0.0, 0.0, 1.0>;
 		llOwnerSay((string)llRot2Axis(r));
 	} }`)
-	if !strings.Contains(got, "0.000000") {
+	if !strings.Contains(got, "0.00000") {
 		t.Errorf("llRot2Axis identity: got %q", got)
 	}
 
@@ -916,7 +916,7 @@ func TestLocalPosRot(t *testing.T) {
 		llSetLocalRot(r);
 		llOwnerSay((string)llGetLocalRot());
 	} }`)
-	if !strings.Contains(got, "1.000000") {
+	if !strings.Contains(got, "1.00000") {
 		t.Errorf("llGetLocalRot: got %q", got)
 	}
 }
@@ -955,12 +955,12 @@ func TestSetRot(t *testing.T) {
 }
 
 func TestListStatisticsAndRandomize(t *testing.T) {
-	// llListStatistics stub always returns 0.0.
+	// op 5 == LIST_STAT_STD_DEV; sample std dev of [1,2,3] = sqrt(2/2) = 1.0.
 	got := runSimpleScript(t, `default { state_entry() {
 		float s = llListStatistics(5, [1, 2, 3]);
 		llOwnerSay((string)s);
 	} }`)
-	if got != "0.000000" {
+	if got != "1.000000" {
 		t.Errorf("llListStatistics: got %q", got)
 	}
 
@@ -1022,7 +1022,7 @@ func TestHTTPRequest(t *testing.T) {
 
 func runSimpleScript(t *testing.T, src string) string {
 	t.Helper()
-	result := script.Parse("test", []byte(src), nil, nil, nil)
+	result := lslParse("test", []byte(src))
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		for _, e := range result.Errors {
 			t.Logf("parse error: %s", e)

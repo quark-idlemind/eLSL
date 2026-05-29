@@ -82,10 +82,12 @@ func lslListToVals(l lsl.List) []Value {
 	return out
 }
 
-func fromLSLInt(i lsl.Integer) Value     { return IntVal(int32(i)) }
-func fromLSLFloat(f lsl.Float) Value     { return FloatVal(float64(f)) }
-func fromLSLString(s lsl.String) Value   { return StringVal(string(s)) }
-func fromLSLKey(k lsl.Key) Value         { return KeyVal(string(k)) }
-func fromLSLList(l lsl.List) Value       { return ListVal(lslListToVals(l)) }
-func fromLSLVec(v lsl.Vector) Value      { return VectorVal(float64(v.X), float64(v.Y), float64(v.Z)) }
-func fromLSLRot(q lsl.Quaternion) Value  { return RotationVal(float64(q.X), float64(q.Y), float64(q.Z), float64(q.S)) }
+func fromLSLInt(i lsl.Integer) Value   { return IntVal(int32(i)) }
+func fromLSLFloat(f lsl.Float) Value   { return FloatVal(float64(f)) }
+func fromLSLString(s lsl.String) Value { return StringVal(string(s)) }
+func fromLSLKey(k lsl.Key) Value       { return KeyVal(string(k)) }
+func fromLSLList(l lsl.List) Value     { return ListVal(lslListToVals(l)) }
+func fromLSLVec(v lsl.Vector) Value    { return VectorVal(float64(v.X), float64(v.Y), float64(v.Z)) }
+func fromLSLRot(q lsl.Quaternion) Value {
+	return RotationVal(float64(q.X), float64(q.Y), float64(q.Z), float64(q.S))
+}

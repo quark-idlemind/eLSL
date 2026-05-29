@@ -19,7 +19,8 @@ import (
 // via Drain, and registers the sim in prim.Scripts so event delivery works.
 func cliParseSim(t *testing.T, src string, prim *Box, buf *bytes.Buffer) *Sim {
 	t.Helper()
-	result := script.Parse("test", []byte(src), nil, nil, nil)
+	p := script.New(nil)
+	result := p.Parse(os.Stdout, "test", []byte(src))
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}

@@ -1,6 +1,7 @@
 package lsl
 
 import (
+	"math"
 	"math/rand"
 	"sort"
 	"strings"
@@ -259,6 +260,98 @@ func LLListRandomize(l List, stride Integer) List {
 }
 
 func LLListStatistics(op Integer, l List) Float {
+	// Collect the numeric (integer/float) entries; non-numeric entries are
+	// ignored, matching LSL.
+	var nums []float64
+	for _, e := range l {
+		switch v := e.(type) {
+		case Integer:
+			nums = append(nums, float64(v))
+		case Float:
+			nums = append(nums, float64(v))
+		}
+	}
+	n := len(nums)
+	if n == 0 {
+		return 0
+	}
+	switch op {
+	case 8: // LIST_STAT_NUM_COUNT
+		return Float(n)
+	case 6: // LIST_STAT_SUM
+		s := 0.0
+		for _, x := range nums {
+			s += x
+		}
+		return Float(s)
+	case 7: // LIST_STAT_SUM_SQUARES
+		s := 0.0
+		for _, x := range nums {
+			s += x * x
+		}
+		return Float(s)
+	case 3: // LIST_STAT_MEAN
+		s := 0.0
+		for _, x := range nums {
+			s += x
+		}
+		return Float(s / float64(n))
+	case 1: // LIST_STAT_MIN
+		m := nums[0]
+		for _, x := range nums {
+			if x < m {
+				m = x
+			}
+		}
+		return Float(m)
+	case 2: // LIST_STAT_MAX
+		m := nums[0]
+		for _, x := range nums {
+			if x > m {
+				m = x
+			}
+		}
+		return Float(m)
+	case 0: // LIST_STAT_RANGE
+		mn, mx := nums[0], nums[0]
+		for _, x := range nums {
+			if x < mn {
+				mn = x
+			}
+			if x > mx {
+				mx = x
+			}
+		}
+		return Float(mx - mn)
+	case 4: // LIST_STAT_MEDIAN
+		sorted := append([]float64(nil), nums...)
+		sort.Float64s(sorted)
+		if n%2 == 1 {
+			return Float(sorted[n/2])
+		}
+		return Float((sorted[n/2-1] + sorted[n/2]) / 2.0)
+	case 5: // LIST_STAT_STD_DEV
+		if n < 2 {
+			return 0
+		}
+		mean := 0.0
+		for _, x := range nums {
+			mean += x
+		}
+		mean /= float64(n)
+		ss := 0.0
+		for _, x := range nums {
+			d := x - mean
+			ss += d * d
+		}
+		return Float(math.Sqrt(ss / float64(n-1))) // sample std dev (n-1)
+	case 9: // LIST_STAT_GEOMETRIC_MEAN
+		prod := 1.0
+		for _, x := range nums {
+			prod *= x
+		}
+		return Float(math.Pow(prod, 1.0/float64(n)))
+	}
 	return 0
 }
 

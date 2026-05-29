@@ -1,0 +1,60 @@
+# LSL conformance suite
+
+These probes pin lslsim's behavior to **real Second Life**.  Each `<name>.lsl`
+script emits self-labeled `RESULT: label=value` lines; the matching
+`<name>.expected` file holds the identical lines captured in-world from real SL
+(via `~/bin/automate`).  `run.sh` runs each probe through lslsim and diffs the
+output against the golden.
+
+The purpose is to keep lslsim a trustworthy oracle: an unoptimized script and
+its optimized counterpart can only be meaningfully compared in lslsim if lslsim
+itself faithfully reproduces SL.  When that confidence is established, `lslsim -O`
+is used to run the optimized form.
+
+## Running
+
+```
+./run.sh                 # uses `lslsim` on PATH
+./run.sh /path/to/lslsim # or point at a specific binary
+```
+
+Probes are run **unoptimized** (lslsim's default), which is what SL does with
+raw uploaded source.  Do not pass `-O` here -- that would test the optimizer,
+not conformance.
+
+## Rounds
+
+| File | What it pins down |
+|------|-------------------|
+| `eval-order` | function-arg order (L2R), binary-operator operand order (R2L), absence of short-circuit on `&&`/`\|\|`, list-literal element order |
+| `operators`  | every binary/unary/assignment/inc-dec operator across integer, float, vector, rotation, string, list; casts; mixed int/float promotion |
+| `flow`       | if/else-if, dangling-else binding, while, do-while, for (incl. comma init/incr), nested loops, jump (forward/back/break/continue), early return |
+| `state`      | `state` skips trailing code; `state_exit` precedes the new `state_entry`; globals persist across a state change (order-sensitive) |
+| `builtins`   | string / base64 / list / integer & float math (incl. trig & log precision) builtins |
+| `escapes`    | string-literal escapes: `\"` `\\` `\n`, and the LSL quirk `\t` -> four spaces; unknown `\<c>` -> `<c>` |
+| `json`       | `llJsonGetValue` / `llJsonSetValue` / `llJsonValueType` over scalars, nesting, arrays, bool/null, `JSON_APPEND`, `JSON_DELETE` |
+| `liststats`  | every `llListStatistics` operation (SUM, MEAN, MIN/MAX, RANGE, MEDIAN, STD_DEV (sample, n-1), SUM_SQUARES, NUM_COUNT, GEOMETRIC_MEAN) |
+
+## How the golden files were captured
+
+Golden output is the ground truth from real Second Life, not from lslsim.  To
+regenerate one after confirming SL's behavior:
+
+```
+automate ./NAME.lsl | sed 's/^[^:]*: //' | sort > NAME.expected
+```
+
+Omit `| sort` for `state` (its order is significant).  `automate` prints only
+the text after `RESULT:`, prefixed by the file path; the `sed` strips that
+prefix.
+
+## Notes for probe authors
+
+* Use only builtins lslsim implements, and report results as strings so they
+  survive chat.  For values that don't print legibly (control chars, the
+  unicode `JSON_*` constants), report `llStringToBase64(...)` or compare to a
+  constant and report the `1`/`0`.
+* Float-to-string is 6 decimals for a lone float but **5 decimals per component**
+  for vectors/rotations -- that asymmetry is real SL behavior and is pinned here.
+* These files live under `testdata/`, which the Go toolchain ignores, so they
+  never affect `go build`/`go test`.

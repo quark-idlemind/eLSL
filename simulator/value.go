@@ -124,6 +124,46 @@ func (v Value) Cast(kw script.KeyWord) Value {
 	return v
 }
 
+// parseLSLInt mimics LSL's (integer)"..." cast: skip leading whitespace, an
+// optional sign, then either 0x-prefixed hex digits or decimal digits, stopping
+// at the first character that isn't valid (so "12abc" -> 12).  No valid digits
+// yields 0.  Unlike strconv, trailing junk is tolerated rather than an error.
+func parseLSLInt(s string) int32 {
+	s = strings.TrimSpace(s)
+	i := 0
+	neg := false
+	if i < len(s) && (s[i] == '+' || s[i] == '-') {
+		neg = s[i] == '-'
+		i++
+	}
+	var n int64
+	if i+1 < len(s) && s[i] == '0' && (s[i+1] == 'x' || s[i+1] == 'X') {
+		j := i + 2
+		for j < len(s) && isHexDigit(s[j]) {
+			j++
+		}
+		if j > i+2 {
+			n, _ = strconv.ParseInt(s[i+2:j], 16, 64)
+		}
+	} else {
+		j := i
+		for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+			j++
+		}
+		if j > i {
+			n, _ = strconv.ParseInt(s[i:j], 10, 64)
+		}
+	}
+	if neg {
+		n = -n
+	}
+	return int32(n)
+}
+
+func isHexDigit(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
 func (v Value) ToInt() Value {
 	switch v.kind {
 	case KInt:
@@ -131,23 +171,7 @@ func (v Value) ToInt() Value {
 	case KFloat:
 		return IntVal(int32(v.fval))
 	case KString, KKey:
-		s := strings.TrimSpace(v.sval)
-		if strings.HasPrefix(s, "0x") || strings.HasPrefix(s, "0X") {
-			n, err := strconv.ParseInt(s[2:], 16, 64)
-			if err != nil {
-				return IntVal(0)
-			}
-			return IntVal(int32(n))
-		}
-		n, err := strconv.ParseInt(s, 10, 64)
-		if err == nil {
-			return IntVal(int32(n))
-		}
-		f, err := strconv.ParseFloat(s, 64)
-		if err == nil {
-			return IntVal(int32(f))
-		}
-		return IntVal(0)
+		return IntVal(parseLSLInt(v.sval))
 	}
 	return IntVal(0)
 }
@@ -284,23 +308,32 @@ func (v Value) String() string {
 	case KKey:
 		return v.sval
 	case KList:
+		// LSL's (string) cast concatenates element strings with NO separator.
 		var parts []string
 		for _, e := range v.lval {
 			parts = append(parts, e.String())
 		}
-		return strings.Join(parts, ", ")
+		return strings.Join(parts, "")
 	case KVector:
+		// Vector/rotation components stringify with 5 decimals (a lone float uses 6).
 		return fmt.Sprintf("<%s, %s, %s>",
-			formatFloat(v.vval[0]), formatFloat(v.vval[1]), formatFloat(v.vval[2]))
+			formatFloatPrec(v.vval[0], 5), formatFloatPrec(v.vval[1], 5), formatFloatPrec(v.vval[2], 5))
 	case KRotation:
 		return fmt.Sprintf("<%s, %s, %s, %s>",
-			formatFloat(v.rval[0]), formatFloat(v.rval[1]),
-			formatFloat(v.rval[2]), formatFloat(v.rval[3]))
+			formatFloatPrec(v.rval[0], 5), formatFloatPrec(v.rval[1], 5),
+			formatFloatPrec(v.rval[2], 5), formatFloatPrec(v.rval[3], 5))
 	}
 	return ""
 }
 
 func formatFloat(f float64) string {
+	return formatFloatPrec(f, 6)
+}
+
+// formatFloatPrec formats f at float32 precision with prec decimal places.
+// LSL's (string) cast uses 6 places for a lone float and 5 for vector/rotation
+// components.
+func formatFloatPrec(f float64, prec int) string {
 	if math.IsInf(f, 1) {
 		return "Infinity"
 	}
@@ -310,6 +343,5 @@ func formatFloat(f float64) string {
 	if math.IsNaN(f) {
 		return "NaN"
 	}
-	// Use float32 precision with 6 decimal places, matching LSL's (string) cast format.
-	return strconv.FormatFloat(float64(float32(f)), 'f', 6, 32)
+	return strconv.FormatFloat(float64(float32(f)), 'f', prec, 32)
 }

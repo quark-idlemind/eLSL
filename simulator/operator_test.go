@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/quark-idlemind/elsl/script"
 	"github.com/quark-idlemind/lslsim/simulator"
 )
 
@@ -560,10 +559,10 @@ func TestGetLinkKey(t *testing.T) {
 	root.Object = obj
 	child.Object = obj
 
-	result := script.Parse("test", []byte(`default { state_entry() {
+	result := lslParse("test", []byte(`default { state_entry() {
 		key k = llGetLinkKey(1);
 		llOwnerSay((string)k);
-	} }`), nil, nil, nil)
+	} }`))
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -1056,7 +1055,7 @@ func TestPrimLinkThis(t *testing.T) {
 	box := simulator.DefaultObject()
 	ownKey := box.Base().UUID
 
-	result := script.Parse("test", []byte(src), nil, nil, nil)
+	result := lslParse("test", []byte(src))
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -1079,7 +1078,7 @@ func TestPrimLinkRoot_single(t *testing.T) {
 		UUID:  simulator.NewUUID(),
 		Owner: simulator.NullKey,
 	}}
-	result := script.Parse("test", []byte(src), nil, nil, nil)
+	result := lslParse("test", []byte(src))
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -1491,7 +1490,7 @@ func TestVectorDivOps(t *testing.T) {
 		float f = 1.5;
 		llOwnerSay((string)(a / f));
 	} }`
-	if got := runScript(t, src); got != "<2.000000, 1.000000, 0.500000>" {
+	if got := runScript(t, src); got != "<2.00000, 1.00000, 0.50000>" {
 		t.Errorf("vector/float: got %q", got)
 	}
 
@@ -1503,7 +1502,7 @@ func TestVectorDivOps(t *testing.T) {
 		vector result = v / r;
 		llOwnerSay((string)result);
 	} }`
-	if got := runScript(t, src); got != "<1.000000, 0.000000, 0.000000>" {
+	if got := runScript(t, src); got != "<1.00000, 0.00000, 0.00000>" {
 		t.Errorf("vector/rotation: got %q", got)
 	}
 }
@@ -2163,7 +2162,7 @@ func TestDetectedStubs(t *testing.T) {
 	} }`
 	got := runScript(t, src)
 	// pos = <0,0,0>, rot.s = 1, vel = <0,0,0>
-	if !strings.Contains(got, "0.000000") {
+	if !strings.Contains(got, "0.00000") {
 		t.Errorf("detected stubs: got %q", got)
 	}
 }
@@ -2325,7 +2324,7 @@ default { state_entry() {
 func TestEnqueueEvent_afterStop(t *testing.T) {
 	// After Drain completes, s.stopped is set; further EnqueueEvent calls are no-ops.
 	src := `default { state_entry() { llOwnerSay("started"); } }`
-	result := script.Parse("test", []byte(src), nil, nil, nil)
+	result := lslParse("test", []byte(src))
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -2348,7 +2347,7 @@ func TestShouldDeliver_filters(t *testing.T) {
 		llListen(42, "", "", "");
 		llOwnerSay("ok");
 	} }`
-	result := script.Parse("test", []byte(src), nil, nil, nil)
+	result := lslParse("test", []byte(src))
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -2370,7 +2369,7 @@ func TestShouldDeliver_filters(t *testing.T) {
 		llListen(1, "Bob", "", "hello");
 		llOwnerSay("ok");
 	} }`
-	result2 := script.Parse("test", []byte(src2), nil, nil, nil)
+	result2 := lslParse("test", []byte(src2))
 	if result2.Fatal || result2.Script == nil || result2.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -2399,7 +2398,7 @@ func TestHasEventHandler(t *testing.T) {
 		state_entry() { llOwnerSay("ok"); }
 		touch_start(integer n) { llOwnerSay("touch"); }
 	}`
-	result := script.Parse("test", []byte(src), nil, nil, nil)
+	result := lslParse("test", []byte(src))
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -2924,7 +2923,7 @@ func TestDispatch_noHandler(t *testing.T) {
 	// Dispatching an event that has no handler should silently do nothing.
 	// Use Drain first to establish state, then DrainPending for the extra event.
 	src := `default { state_entry() { llOwnerSay("started"); } }`
-	result := script.Parse("test", []byte(src), nil, nil, nil)
+	result := lslParse("test", []byte(src))
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}
@@ -3164,7 +3163,7 @@ func TestHasEventHandler_noState(t *testing.T) {
 	// HasEventHandler returns false when s.state is not in s.states.
 	// Before Drain() is called, s.state == "" which is not in states.
 	src := `default { state_entry() { llOwnerSay("hi"); } }`
-	result := script.Parse("test", []byte(src), nil, nil, nil)
+	result := lslParse("test", []byte(src))
 	if result.Fatal || result.Script == nil {
 		t.Fatal("parse failed")
 	}
@@ -3182,7 +3181,7 @@ func TestDispatch_beforeDrain(t *testing.T) {
 	// dispatch returns early when s.state is not in s.states.
 	// Calling DrainPending before Drain means state is "" -> !ok.
 	src := `default { state_entry() { llOwnerSay("hi"); } }`
-	result := script.Parse("test", []byte(src), nil, nil, nil)
+	result := lslParse("test", []byte(src))
 	if result.Fatal || result.Script == nil {
 		t.Fatal("parse failed")
 	}
@@ -3208,7 +3207,7 @@ default {
         llOwnerSay("ready");
     }
 }`
-	result := script.Parse("test", []byte(src), nil, nil, nil)
+	result := lslParse("test", []byte(src))
 	if result.Fatal || result.Script == nil {
 		t.Fatal("parse failed")
 	}

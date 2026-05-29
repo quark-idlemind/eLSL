@@ -2,6 +2,7 @@ package simulator_test
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 
@@ -16,7 +17,9 @@ func runScript(t *testing.T, src string, events ...string) string {
 
 func runScriptOpts(t *testing.T, src string, pragmas []string, events ...string) string {
 	t.Helper()
-	result := script.Parse("test", []byte(src), pragmas, nil, nil)
+	p := script.New(nil)
+	p.Pragmas = pragmas
+	result := p.Parse(os.Stdout, "test", []byte(src))
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		for _, e := range result.Errors {
 			t.Logf("parse error: %s:%d: %s", e.File, e.Line, e.Message)
@@ -199,7 +202,7 @@ func TestPrim(t *testing.T) {
 		llSetObjectName("MyPrim");
 		llOwnerSay(llGetObjectName());
 	} }`
-	result := script.Parse("test", []byte(src), nil, nil, nil)
+	result := lslParse("test", []byte(src))
 	if result.Fatal {
 		t.Fatal("parse failed")
 	}
@@ -311,7 +314,7 @@ func TestPassTouches(t *testing.T) {
 
 	parse := func(src string) *script.Script {
 		t.Helper()
-		result := script.Parse("test", []byte(src), nil, nil, nil)
+		result := lslParse("test", []byte(src))
 		if result.Fatal || result.Script == nil || result.Script.Failed {
 			t.Fatal("parse failed")
 		}
@@ -360,7 +363,7 @@ func TestDeliverTouch(t *testing.T) {
 
 	parseAndSim := func(src string, prim simulator.Prim, buf *bytes.Buffer) *simulator.Sim {
 		t.Helper()
-		result := script.Parse("test", []byte(src), nil, nil, nil)
+		result := lslParse("test", []byte(src))
 		if result.Fatal || result.Script == nil || result.Script.Failed {
 			t.Fatal("parse failed")
 		}

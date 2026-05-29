@@ -1,0 +1,17 @@
+dangling=a_notb
+dowhile=10
+elseif=two
+for_basic=01234
+for_comma=0/10;1/9;2/8;
+if_false=F
+if_true=T
+jump_back=012
+jump_break=0;1;2;10;
+jump_cont=0134
+jump_fwd=ac
+nested=0;1;10;11;20;21;
+ret_neg=-1
+ret_pos=1
+ret_zero=0
+while_seq=12345
+while_sum=15

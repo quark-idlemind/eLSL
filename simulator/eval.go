@@ -2,9 +2,37 @@ package simulator
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/quark-idlemind/elsl/script"
 )
+
+// decodeLSLString turns the raw text of a string literal (which lslparse keeps
+// verbatim for re-emission) into its runtime value by applying LSL's escape
+// rules: \n -> newline, \t -> FOUR SPACES (an LSL quirk), and every other
+// \<c> -> <c> (the backslash is dropped), so \" -> " and \\ -> \.
+func decodeLSLString(s string) string {
+	if !strings.ContainsRune(s, '\\') {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			i++
+			switch s[i] {
+			case 'n':
+				b.WriteByte('\n')
+			case 't':
+				b.WriteString("    ")
+			default:
+				b.WriteByte(s[i])
+			}
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
 
 // eval evaluates an expression and returns its value.
 func (s *Sim) eval(expr script.Expression, env *Env) Value {
@@ -19,10 +47,10 @@ func (s *Sim) eval(expr script.Expression, env *Env) Value {
 		return FloatVal(n.Val)
 
 	case *script.StringConstant:
-		return StringVal(n.Val)
+		return StringVal(decodeLSLString(n.Val))
 
 	case *script.StringLiteral:
-		return StringVal(n.Val)
+		return StringVal(decodeLSLString(n.Val))
 
 	case *script.LValue:
 		if n.Expr != nil {

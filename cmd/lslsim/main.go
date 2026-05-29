@@ -67,6 +67,7 @@ var flags = &struct {
 	DefAge    time.Duration `getopt:"--defage=DURATION how old the cache can get"`
 	DefCache  string        `getopt:"--defcache=PATH location of the definitions cache"`
 	DefSource string        `getopt:"--defsours=URL location of the definitions"`
+	Optimize  bool          `getopt:"-O --optimize"`
 }{
 	DefCache:  definitions.Cache,
 	DefSource: definitions.Source,
@@ -102,7 +103,11 @@ func main() {
 		os.Exit(1)
 	}
 
-	result := script.New(defs).Parse(os.Stdout, path, src)
+	p := script.New(defs)
+	if !flags.Optimize {
+                p.Pragmas = append(p.Pragmas, "no-optimize")
+	}
+	result := p.Parse(os.Stdout, path, src)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		for _, e := range result.Errors {
 			fmt.Fprintf(os.Stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
@@ -209,7 +214,11 @@ func runWorld(worldPath string, out *os.File, defs *definitions.Definitions) {
 // parseScript compiles LSL source src, reporting errors against path.
 // Returns nil on failure.
 func parseScript(path string, src []byte, defs *definitions.Definitions) *script.Script {
-	result := script.New(defs).Parse(os.Stdout, path, src)
+	p := script.New(defs)
+	if !flags.Optimize {
+                p.Pragmas = append(p.Pragmas, "no-optimize")
+	}
+	result := p.Parse(os.Stdout, path, src)
 	for _, e := range result.Errors {
 		fmt.Fprintf(os.Stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
 	}

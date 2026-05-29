@@ -4,6 +4,7 @@ package simulator
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 
@@ -12,7 +13,8 @@ import (
 
 func parseScript(t *testing.T, src string) *script.Script {
 	t.Helper()
-	result := script.Parse("test", []byte(src), nil, nil, nil)
+	p := script.New(nil)
+	result := p.Parse(os.Stdout, "test", []byte(src))
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		t.Fatal("parse failed")
 	}

@@ -713,13 +713,13 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 
 	// JSON functions (stubs)
 	m["llJsonGetValue"] = func(_ *Sim, args []Value) Value {
-		return StringVal("")
+		return StringVal(jsonGetValue(args[0].String(), args[1].lval))
 	}
 	m["llJsonSetValue"] = func(_ *Sim, args []Value) Value {
-		return StringVal("{}")
+		return StringVal(jsonSetValue(args[0].String(), args[1].lval, args[2].String()))
 	}
 	m["llJsonValueType"] = func(_ *Sim, args []Value) Value {
-		return IntVal(0)
+		return StringVal(jsonValueType(args[0].String(), args[1].lval))
 	}
 
 	// -- Test helpers --------------------------------------------------------
