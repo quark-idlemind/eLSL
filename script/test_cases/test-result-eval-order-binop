@@ -1,0 +1,29 @@
+NAME:	SL evaluates binary-operator operands right-to-left
+INPUT:
+	string Trace = "";
+	integer mark(integer ch) { Trace += (string)ch; return ch; }
+	default {
+	    state_entry() {
+	        integer z = mark(1) + mark(2);
+	        llOwnerSay((string)z);
+	        llOwnerSay(Trace);
+	    }
+	}
+RESULT:
+	3
+	21
+
+NAME:	non-short-circuit && also evaluates operands right-to-left
+INPUT:
+	string Trace = "";
+	integer mark(integer ch) { Trace += (string)ch; return ch; }
+	default {
+	    state_entry() {
+	        integer z = mark(1) && mark(2);
+	        llOwnerSay((string)z);
+	        llOwnerSay(Trace);
+	    }
+	}
+RESULT:
+	1
+	21

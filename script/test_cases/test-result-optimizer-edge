@@ -458,7 +458,7 @@ RESULT:
 	3
 	2
 
-NAME:	Left-to-right evaluation order of binary + with side effects
+NAME:	right-to-left operand evaluation of binary + with side effects (SL evaluates RHS first)
 INPUT:
 	integer G = 0;
 	integer f() { G += 1; return G; }
@@ -491,10 +491,10 @@ OUTPUT:
 	    }
 	}
 RESULT:
-	12
+	21
 	11
 
-NAME:	Left-to-right evaluation order of subtraction with side effects
+NAME:	right-to-left operand evaluation of subtraction with side effects (SL evaluates RHS first)
 INPUT:
 	integer G = 0;
 	integer f() { G += 1; return G; }
@@ -527,7 +527,7 @@ OUTPUT:
 	    }
 	}
 RESULT:
-	-10
+	1
 	11
 
 NAME:	For loop init and condition and update all evaluated
