@@ -146,31 +146,33 @@ func (s *Script) AutoInline() {
 		return total
 	}
 
-	for _, name := range recordOrder {
-		rec := records[name]
-		f := rec.fn
-		D := rec.cost.RuntimeBytes
-		C := rec.cost.CodeSize
-		n := len(rec.sites)
-		s.lexer.Commentf("// inlined %s() [%s:%d] function_cost=%d call_count=%d inline_cost=%d call_cost=%d",
-			f.Name, f.yy.file, f.yy.line, D, rec.callCount, C, CILCallOverhead)
-		effectiveCopies := 0
-		hasCascade := false
-		for _, site := range rec.sites {
-			mult := effectiveMult(site.context)
-			effectiveCopies += mult
-			if mult > 1 {
-				hasCascade = true
-				s.lexer.Commentf("//    %s [%s:%d] x%d", site.context, site.file, site.line, mult)
-			} else {
-				s.lexer.Commentf("//    %s [%s:%d]", site.context, site.file, site.line)
+	if s.lexer.pragmas["show-inlines"] {
+		for _, name := range recordOrder {
+			rec := records[name]
+			f := rec.fn
+			D := rec.cost.RuntimeBytes
+			C := rec.cost.CodeSize
+			n := len(rec.sites)
+			s.lexer.Commentf("//: inlined %s() [%s:%d] function_cost=%d call_count=%d inline_cost=%d call_cost=%d",
+				f.Name, f.yy.file, f.yy.line, D, rec.callCount, C, CILCallOverhead)
+			effectiveCopies := 0
+			hasCascade := false
+			for _, site := range rec.sites {
+				mult := effectiveMult(site.context)
+				effectiveCopies += mult
+				if mult > 1 {
+					hasCascade = true
+					s.lexer.Commentf("//:    %s [%s:%d] x%d", site.context, site.file, site.line, mult)
+				} else {
+					s.lexer.Commentf("//:    %s [%s:%d]", site.context, site.file, site.line)
+				}
 			}
-		}
-		if hasCascade {
-			s.lexer.Commentf("//    old_cost=%d inline_cost=%d effective_copies=%d effective_inline_cost=%d",
-				D+n*CILCallOverhead, n*C, effectiveCopies, effectiveCopies*C)
-		} else {
-			s.lexer.Commentf("//    old_cost=%d inline_cost=%d", D+n*CILCallOverhead, n*C)
+			if hasCascade {
+				s.lexer.Commentf("//:    old_cost=%d inline_cost=%d effective_copies=%d effective_inline_cost=%d",
+					D+n*CILCallOverhead, n*C, effectiveCopies, effectiveCopies*C)
+			} else {
+				s.lexer.Commentf("//:    old_cost=%d inline_cost=%d", D+n*CILCallOverhead, n*C)
+			}
 		}
 	}
 }
@@ -289,6 +291,37 @@ func autoHasSideEffect(e Expression) bool {
 	return found
 }
 
+// autoInLoopCond reports whether n lies inside a position that is evaluated
+// on every iteration of an enclosing loop: the condition of a while loop
+// (While.Expr), the condition of a for loop (For.Expr2), or the
+// post-increment expression of a for loop (For.Expr3).
+//
+// The general inlining strategy (result variable + end label) must not be
+// applied at such sites because the setup code inserted before the loop only
+// runs once, leaving the result variable stale after the first iteration.
+func autoInLoopCond(n Node) bool {
+	prev := n
+	cur := n.Parent()
+	for cur != nil {
+		switch t := cur.(type) {
+		case *While:
+			if Node(t.Expr) == prev {
+				return true
+			}
+		case *For:
+			if t.Expr2 != nil && Node(t.Expr2) == prev {
+				return true
+			}
+			if t.Expr3 != nil && Node(t.Expr3) == prev {
+				return true
+			}
+		}
+		prev = cur
+		cur = cur.Parent()
+	}
+	return false
+}
+
 // autoFindEnclosingStmt walks up the parent chain from n and returns the
 // immediate Statement child of a Block, together with that Block and the
 // index of the statement in its Statements slice.
@@ -403,12 +436,11 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 			// parameter use, so the argument must be evaluated up front into
 			// a temp.
 			needsTemp = true
-		case !autoIsSimpleVar(pl.p) && autoParamIsWritten(pl.v, body):
-			// The argument is not a plain variable reference (e.g. it is a
-			// typecast or other compound expression) and the body writes to
-			// the parameter -- directly or via a field component.  Only a
-			// plain variable is addressable, so the write would be lost or
-			// cause a runtime error without a temp.
+		case autoParamIsWritten(pl.v, body):
+			// LSL is pass-by-value: writes to a parameter must not affect the
+			// caller's variable.  When the arg is a complex expression
+			// (non-variable), a temp is also required for addressability --
+			// e.g. "((vector)s).x = 5" is not valid.
 			needsTemp = true
 		}
 		if needsTemp {
@@ -461,11 +493,22 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 			return true
 		}
 		if varName := remap[v]; varName != "" {
-			e.Expr = &LValue{yy: p.YY(), Type: v.Type, Name: varName, Source: srcs[v]}
+			// Replace the parameter LValue with a fresh LValue for the temp
+			// variable.  Using Replace (not Expr overlay) ensures that
+			// optimizer passes which count reads and writes via Source.Uid
+			// (e.g. CountVars/CheckVars) see the temp variable directly,
+			// rather than through an Expr chain that they do not follow for
+			// write-position detection.
+			newLV := &LValue{yy: p.YY(), Type: v.Type, Name: varName, Source: srcs[v]}
+			if !Replace(e, newLV) {
+				// Fallback: Replace failed (parent unknown); use Expr overlay.
+				e.Expr = newLV
+				reparent(e)
+			}
 		} else {
 			e.Expr = wrapExpr(p)
+			reparent(e)
 		}
-		reparent(e)
 		return true
 	})
 
@@ -562,6 +605,14 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	//   }
 	//   @__end_N;
 	//   <original statement using __result instead of the call>
+	//
+	// This strategy cannot be applied when the call is in a repeatedly-
+	// evaluated position of a loop (while condition, for condition or
+	// post-increment): the setup code would only run once before the loop,
+	// leaving __result stale on subsequent iterations.
+	if autoInLoopCond(c) {
+		return false
+	}
 
 	_, encBlock, idx := autoFindEnclosingStmt(c)
 	if encBlock == nil {

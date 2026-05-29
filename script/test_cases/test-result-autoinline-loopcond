@@ -1,0 +1,38 @@
+NAME:	auto-inline must not apply general case when call is in a while condition
+INPUT:
+	#pragma auto-inline
+	integer G;
+	integer countDown() {
+	    if (G <= 0) return 0;
+	    G--;
+	    return 1;
+	}
+	default {
+	    state_entry() {
+	        G = 3;
+	        while (countDown()) { }
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	0
+
+NAME:	auto-inline must not apply general case when call is in a for condition
+INPUT:
+	#pragma auto-inline
+	integer G;
+	integer countDown() {
+	    if (G <= 0) return 0;
+	    G--;
+	    return 1;
+	}
+	default {
+	    state_entry() {
+	        G = 3;
+	        integer i;
+	        for (i = 0; countDown(); i++) { }
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	0
