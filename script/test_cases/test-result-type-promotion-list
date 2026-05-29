@@ -95,7 +95,7 @@ OUTPUT:
 	    }
 	}
 RESULT:
-	1, 2, 5.000000
+	125.000000
 
 NAME:	[-(x + 0.0)] preserves float through Prefix and CompoundExpression
 INPUT:

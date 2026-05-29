@@ -92,7 +92,7 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		llOwnerSay("<10.000000, 20.000000, 30.000000>");
+		llOwnerSay("<10.00000, 20.00000, 30.00000>");
 	}
 	default {
 		state_entry() {
@@ -110,7 +110,7 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		llOwnerSay("<0.000000, 0.000000, 0.000000, 1.000000>");
+		llOwnerSay("<0.00000, 0.00000, 0.00000, 1.00000>");
 	}
 	default {
 		state_entry() {

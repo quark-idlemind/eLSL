@@ -494,13 +494,14 @@ func constEval(e Expression) Expression {
 }
 
 // lslVecComp formats a numeric constant as a vector/rotation component
-// string using LSL float32 precision (5 decimal places).
+// string using LSL float32 precision (5 decimal places).  A lone (string)float
+// cast uses 6 places, but vector/rotation components use 5 -- see constTypecast.
 func lslVecComp(e Expression) (string, bool) {
 	switch v := e.(type) {
 	case *IntConstant:
-		return fmt.Sprintf("%.6f", float32(v.Val)), true
+		return fmt.Sprintf("%.5f", float32(v.Val)), true
 	case *FloatConstant:
-		return fmt.Sprintf("%.6f", float32(v.Val)), true
+		return fmt.Sprintf("%.5f", float32(v.Val)), true
 	}
 	return "", false
 }

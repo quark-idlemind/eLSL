@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/big"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/quark-idlemind/elsl/script/lslmath"
 )
@@ -444,7 +445,9 @@ func foldConstCall(call *Call) bool {
 		if !ok {
 			return false
 		}
-		return Replace(call, mkInt(call, int32(len(s))))
+		// getConstString returns the decoded value; count characters (runes),
+		// matching the simulator's llStringLength.
+		return Replace(call, mkInt(call, int32(utf8.RuneCountInString(s))))
 
 	case "llAbs":
 		n, ok := getIntConstant(call.Parameters[0])
@@ -522,7 +525,8 @@ func foldConstCall(call *Call) bool {
 		if !ok {
 			return false
 		}
-		return Replace(call, mkInt(call, int32(math.Round(f))))
+		// LSL rounds halves toward +infinity (floor(f+0.5)), not away from zero.
+		return Replace(call, mkInt(call, int32(math.Floor(f+0.5))))
 
 	case "llPow":
 		if len(call.Parameters) != 2 {
@@ -1065,6 +1069,19 @@ func groupIfBinop(yy yySymType, e Expression) Expression {
 
 func rewriteListLiteral(t *List, chain []Node) bool {
 	if len(t.Exprs) == 0 || inGlobalVarInit(chain) || inConstNode(chain) {
+		return false
+	}
+	// A list literal evaluates its elements left-to-right, but the
+	// (list)a + b + ... form below evaluates right-to-left (binary + operands
+	// are evaluated right-to-left in LSL).  Reversing the order of two or more
+	// side-effecting elements is observable, so keep the literal in that case.
+	sideEffects := 0
+	for _, e := range t.Exprs {
+		if hasSideEffect(e) {
+			sideEffects++
+		}
+	}
+	if sideEffects >= 2 {
 		return false
 	}
 	var expr Expression = &Typecast{

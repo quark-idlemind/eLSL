@@ -460,6 +460,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{'!', INTEGER, 0}:                    INTEGER,
 	[3]KeyWord{'#', INTEGER, 0}:                    INTEGER,
 	[3]KeyWord{'%', INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{'%', VECTOR, VECTOR}:                VECTOR,
 	[3]KeyWord{'&', INTEGER, INTEGER}:              INTEGER,
 	[3]KeyWord{'*', FLOAT, FLOAT}:                  FLOAT,
 	[3]KeyWord{'*', FLOAT, INTEGER}:                FLOAT,

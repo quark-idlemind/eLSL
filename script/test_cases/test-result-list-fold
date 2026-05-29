@@ -10,7 +10,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        list L = (list)_new_float(1.5) + _new_float(2.5);
+	        list L = [_new_float(1.5), _new_float(2.5)];
 	        llOwnerSay(llList2String(L, 0));
 	        llOwnerSay(llList2String(L, 1));
 	    }

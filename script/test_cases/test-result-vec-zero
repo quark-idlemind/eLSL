@@ -16,7 +16,7 @@ OUTPUT:
 	    }
 	}
 RESULT:
-	<0.000000, 0.000000, 0.000000>
+	<0.00000, 0.00000, 0.00000>
 
 NAME:	[f * 0] must keep float element type
 INPUT:

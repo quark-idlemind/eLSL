@@ -2,7 +2,61 @@ package script
 
 import (
 	"fmt"
+	"strings"
 )
+
+// decodeLSLString turns the raw text of a string literal (which the parser
+// keeps verbatim for re-emission) into its runtime value, applying LSL's escape
+// rules: \n -> newline, \t -> FOUR SPACES (an LSL quirk), and every other
+// \<c> -> <c> (the backslash is dropped), so \" -> " and \\ -> \.  This must
+// match the simulator's decoder so folded results equal runtime results.
+func decodeLSLString(s string) string {
+	if !strings.ContainsRune(s, '\\') {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			i++
+			switch s[i] {
+			case 'n':
+				b.WriteByte('\n')
+			case 't':
+				b.WriteString("    ")
+			default:
+				b.WriteByte(s[i])
+			}
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+// encodeLSLString is the inverse used when a fold produces a new string literal:
+// it escapes the characters that must not appear raw in source ("\\, \n, \r).
+// Other characters (including spaces produced by a decoded \t) stay literal.
+func encodeLSLString(s string) string {
+	if !strings.ContainsAny(s, "\"\\\n\r") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '"':
+			b.WriteString("\\\"")
+		case '\\':
+			b.WriteString("\\\\")
+		case '\n':
+			b.WriteString("\\n")
+		case '\r':
+			b.WriteString("\\r")
+		default:
+			b.WriteByte(s[i])
+		}
+	}
+	return b.String()
+}
 
 func (x *yyLex) nextVar() string {
 	x.varIndex++
@@ -34,7 +88,9 @@ func getConstString(e Expression) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return s.Val, true
+	// Callers compute on the string's VALUE (length, case, substrings), so
+	// hand back the decoded form, not the raw escaped source text.
+	return decodeLSLString(s.Val), true
 }
 
 func mkFloat(call *Call, val float64) *FloatConstant {
@@ -50,7 +106,9 @@ func mkInt(call *Call, val int32) *IntConstant {
 }
 
 func mkString(call *Call, val string) *StringConstant {
-	return &StringConstant{parent: call.parent, yy: call.yy, Val: val}
+	// val is a real string value; re-escape it so the stored literal re-emits
+	// (and re-decodes) correctly.
+	return &StringConstant{parent: call.parent, yy: call.yy, Val: encodeLSLString(val)}
 }
 
 func mkVector(call *Call, x, y, z float32) *Vector {

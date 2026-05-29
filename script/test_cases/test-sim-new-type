@@ -76,7 +76,7 @@ INPUT:
 		llOwnerSay((string)_new_vector(<1.0, 2.0, 3.0>));
 	}}
 RESULT:
-	<1.000000, 2.000000, 3.000000>
+	<1.00000, 2.00000, 3.00000>
 
 NAME: _new_vector does not optimize
 INPUT:
@@ -94,7 +94,7 @@ INPUT:
 		llOwnerSay((string)_new_quaternion(<0.0, 0.0, 0.0, 1.0>));
 	}}
 RESULT:
-	<0.000000, 0.000000, 0.000000, 1.000000>
+	<0.00000, 0.00000, 0.00000, 1.00000>
 
 NAME: _new_quaternion does not optimize
 INPUT:
