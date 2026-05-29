@@ -224,9 +224,15 @@ func (s *Sim) evalBinop(n *script.Binop, env *Env) Value {
 		return lv.GetField(field)
 	}
 
-	// Normal binary operator -- evaluate both sides
-	lv := s.eval(n.Left, env)
+	// Normal binary operator.  SL/Mono evaluates a binary expression's RIGHT
+	// operand before its LEFT operand (verified in-world: mark(1) + mark(2)
+	// traces "21").  This applies to all non-assignment operators, including
+	// && and || -- LSL does not short-circuit, so both sides are always
+	// evaluated, right side first.  Only the evaluation order changes here;
+	// applyArith still receives the operands in (left, right) position so
+	// non-commutative results (-, /, %, shifts, comparisons) are unchanged.
 	rv := s.eval(n.Right, env)
+	lv := s.eval(n.Left, env)
 	return applyArith(n.Op, lv, rv)
 }
 
