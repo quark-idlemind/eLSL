@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -493,15 +494,25 @@ func constEval(e Expression) Expression {
 	return nil
 }
 
-// lslVecComp formats a numeric constant as a vector/rotation component
-// string using LSL float32 precision (5 decimal places).  A lone (string)float
-// cast uses 6 places, but vector/rotation components use 5 -- see constTypecast.
-func lslVecComp(e Expression) (string, bool) {
+// floatToLSLString renders f the way LSL's (string) cast does, routing through
+// the lexer's float2str so the "full-float" pragma is honored (it forces 7
+// digits).  prec is 6 for a lone float and 5 for a vector/rotation component.
+// lex may be nil for synthesized nodes, in which case full-float cannot apply.
+func floatToLSLString(lex *yyLex, f float64, prec int) string {
+	if lex != nil {
+		return lex.float2str(f, prec)
+	}
+	return strconv.FormatFloat(f, 'f', prec, 32)
+}
+
+// lslVecComp formats a numeric constant as a vector/rotation component string
+// (5 decimal places; a lone (string)float cast uses 6 -- see constTypecast).
+func lslVecComp(lex *yyLex, e Expression) (string, bool) {
 	switch v := e.(type) {
 	case *IntConstant:
-		return fmt.Sprintf("%.5f", float32(v.Val)), true
+		return floatToLSLString(lex, float64(v.Val), 5), true
 	case *FloatConstant:
-		return fmt.Sprintf("%.5f", float32(v.Val)), true
+		return floatToLSLString(lex, v.Val, 5), true
 	}
 	return "", false
 }
@@ -517,13 +528,14 @@ func constTypecast(t *Typecast) Expression {
 	if c == nil {
 		return nil
 	}
+	lex := t.yy.lex
 	switch e := c.(type) {
 	case *FloatConstant:
 		switch t.Type {
 		case STRING:
 			return &StringConstant{
 				yy:  t.yy,
-				Val: fmt.Sprintf("%.6f", float32(e.Val)),
+				Val: floatToLSLString(lex, e.Val, 6),
 			}
 		case INTEGER:
 			return &IntConstant{yy: t.yy, Val: int32(e.Val)}
@@ -563,13 +575,13 @@ func constTypecast(t *Typecast) Expression {
 		if t.Type != STRING {
 			return nil
 		}
-		xs, ok1 := lslVecComp(constEval(e.X))
-		ys, ok2 := lslVecComp(constEval(e.Y))
-		zs, ok3 := lslVecComp(constEval(e.Z))
+		xs, ok1 := lslVecComp(lex, constEval(e.X))
+		ys, ok2 := lslVecComp(lex, constEval(e.Y))
+		zs, ok3 := lslVecComp(lex, constEval(e.Z))
 		if !ok1 || !ok2 || !ok3 {
-			xs, ok1 = lslVecComp(e.X)
-			ys, ok2 = lslVecComp(e.Y)
-			zs, ok3 = lslVecComp(e.Z)
+			xs, ok1 = lslVecComp(lex, e.X)
+			ys, ok2 = lslVecComp(lex, e.Y)
+			zs, ok3 = lslVecComp(lex, e.Z)
 		}
 		if !ok1 || !ok2 || !ok3 {
 			return nil
@@ -579,15 +591,15 @@ func constTypecast(t *Typecast) Expression {
 		if t.Type != STRING {
 			return nil
 		}
-		xs, ok1 := lslVecComp(constEval(e.X))
-		ys, ok2 := lslVecComp(constEval(e.Y))
-		zs, ok3 := lslVecComp(constEval(e.Z))
-		ss, ok4 := lslVecComp(constEval(e.S))
+		xs, ok1 := lslVecComp(lex, constEval(e.X))
+		ys, ok2 := lslVecComp(lex, constEval(e.Y))
+		zs, ok3 := lslVecComp(lex, constEval(e.Z))
+		ss, ok4 := lslVecComp(lex, constEval(e.S))
 		if !ok1 || !ok2 || !ok3 || !ok4 {
-			xs, ok1 = lslVecComp(e.X)
-			ys, ok2 = lslVecComp(e.Y)
-			zs, ok3 = lslVecComp(e.Z)
-			ss, ok4 = lslVecComp(e.S)
+			xs, ok1 = lslVecComp(lex, e.X)
+			ys, ok2 = lslVecComp(lex, e.Y)
+			zs, ok3 = lslVecComp(lex, e.Z)
+			ss, ok4 = lslVecComp(lex, e.S)
 		}
 		if !ok1 || !ok2 || !ok3 || !ok4 {
 			return nil

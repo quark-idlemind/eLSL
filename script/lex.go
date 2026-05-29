@@ -1776,6 +1776,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "":
 	case "auto-inline":
 	case "elide-assignments":
+	case "full-float":
 	case "hoist":
 	case "no-elide":
 	case "no-optimize":
@@ -1992,6 +1993,13 @@ const (
 	maxFloat = 3.402823466e+38 //lint:ignore U1000 Good to keep this around
 	minFloat = 1.401298464e-45 //lint:ignore U1000 Good to keep this around
 )
+
+func (x *yyLex) float2str(f float64, prec int) string {
+	if x.pragmas["full-float"] {
+		prec = 7
+	}
+	return strconv.FormatFloat(float64(f), 'f', prec, 32)
+}
 
 func convertFloat(s string) float64 {
 	n, s := convertIntPart(s)
