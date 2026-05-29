@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	lindent "github.com/pborman/indent"
 	"github.com/quark-idlemind/elsl/script/definitions"
 )
 
@@ -422,10 +423,10 @@ func (x *yyLex) optimize() bool {
 		return false
 	}
 
-	x.preCILCost = lex.script.CILScriptCost()
+	lex.preCILCost = lex.script.CILScriptCost()
 	if !lex.pragmas["no-optimize"] {
 		lex.script.Optimize()
-		x.postCILCost = lex.script.CILScriptCost()
+		lex.postCILCost = lex.script.CILScriptCost()
 	}
 	if lex.fatal {
 		return false
@@ -437,11 +438,29 @@ func (x *yyLex) optimize() bool {
 		lex.script.PrintTree(lex.output, "", 0)
 	}
 	if lex.pragmas["show-elides"] && len(lex.script.Elided) > 0 {
-		fmt.Fprintf(lex.output, "//\n// Elides:\n")
+		fmt.Fprintf(lex.output, "//:\n//: Elides:\n")
 		for _, em := range lex.script.Elided {
 			if em.Elided() {
-				fmt.Fprintf(lex.output, "//   %s\n", em.Message)
+				fmt.Fprintf(lex.output, "//:   %s\n", em.Message)
 			}
+		}
+	}
+	// This is should be changed.  Right now only inlining information will
+	// be in the comments field but in the future there may be other things.
+	if lex.pragmas["show-inlines"] {
+		fmt.Fprint(lex.output, "//:\n//: Inlining:\n")
+		for _, comment := range lex.comments {
+			fmt.Fprintln(lex.output, comment)
+		}
+	}
+	if lex.pragmas["show-savings"] {
+		if lex.preCILCost != nil {
+			fmt.Fprint(lex.output, "//:\n//: Pre Optimization Costs:\n")
+			lex.preCILCost.Print(lindent.NewWriter(lex.output, "//:    "))
+		}
+		if lex.postCILCost != nil {
+			fmt.Fprint(lex.output, "//:\n//: Post Optimization Costs:\n")
+			lex.postCILCost.Print(lindent.NewWriter(lex.output, "//:    "))
 		}
 	}
 	return lex.fatal
@@ -1771,6 +1790,8 @@ func (x *yyLex) pragma(pragma string) {
 	case "show-elides":
 	case "show-refs":
 	case "show-source":
+	case "show-inlines":
+	case "show-savings":
 
 	case "enhanced":
 		for _, pragma := range enhancedIdentifiers {

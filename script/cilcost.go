@@ -811,11 +811,13 @@ func (c *ScriptCILCost) Print(w io.Writer) {
 	t := 0
 	for _, ci := range c.Globals {
 		t += ci.RuntimeBytes
+		fmt.Fprintf(w, "%s(): %d\n", ci.Name, ci.RuntimeBytes)
 	}
 	fmt.Fprintf(w, "Globals: %d\n", t)
 	t = 0
 	for _, ci := range c.Functions {
 		t += ci.RuntimeBytes
+		fmt.Fprintf(w, "%s(): %d\n", ci.Name, ci.RuntimeBytes)
 	}
 	fmt.Fprintf(w, "Functions: %d\n", t)
 	t = 0
@@ -850,6 +852,27 @@ var cilGlobalTypeCost = map[KeyWord]int{
 // CILScriptCost computes the estimated Mono heap cost for every element of s.
 // Call it once after Translate and once after Optimize; subtract totals to
 // measure savings.  Elided functions and globals are excluded.
+// cilOrigStateName recovers the original state name before ShrinkNames
+// renamed it.  State.add() registers the state in the root scope under the
+// original name; ShrinkNames mutates State.Name but not the Identifiers key,
+// so we can find the original by searching for a Source whose Node is this
+// state.  Falls back to the current name if not found.
+func cilOrigStateName(state *State) string {
+	scope := state.yy.scope
+	for scope != nil && scope.parent != nil {
+		scope = scope.parent
+	}
+	if scope == nil {
+		return state.Name
+	}
+	for origName, src := range scope.Identifiers {
+		if st, ok := src.Node.(*State); ok && st == state {
+			return origName
+		}
+	}
+	return state.Name
+}
+
 func (s *Script) CILScriptCost() *ScriptCILCost {
 	var result ScriptCILCost
 	if s == nil {
@@ -888,7 +911,12 @@ func (s *Script) CILScriptCost() *ScriptCILCost {
 					}
 					cost += ctx.exprCost(n.Value)
 				}
-				result.Globals = append(result.Globals, CILItemCost{Name: n.Name, RuntimeBytes: cost})
+				// Use Uid.Name: ShrinkNames mutates Source.Name but never Uid.Name.
+				origName := n.Name
+				if n.Source != nil {
+					origName = n.Source.Uid.Name
+				}
+				result.Globals = append(result.Globals, CILItemCost{Name: origName, RuntimeBytes: cost})
 				result.Total += cost
 
 			case *Function:
@@ -896,7 +924,11 @@ func (s *Script) CILScriptCost() *ScriptCILCost {
 					continue
 				}
 				fc := CILFunctionCost(s, n)
-				result.Functions = append(result.Functions, CILItemCost{Name: n.Name, RuntimeBytes: fc.RuntimeBytes})
+				origName := n.Name
+				if n.Source != nil {
+					origName = n.Source.Uid.Name
+				}
+				result.Functions = append(result.Functions, CILItemCost{Name: origName, RuntimeBytes: fc.RuntimeBytes})
 				result.Total += fc.RuntimeBytes
 			}
 		}
@@ -915,7 +947,7 @@ func (s *Script) CILScriptCost() *ScriptCILCost {
 					continue
 				}
 				ec := CILEventCost(s, state, e)
-				name := state.Name + "." + e.Name
+				name := cilOrigStateName(state) + "." + e.Name
 				result.Events = append(result.Events, CILItemCost{Name: name, RuntimeBytes: ec.RuntimeBytes})
 				result.Total += ec.RuntimeBytes
 			}

@@ -809,6 +809,8 @@ file.
 | `print-tree-pre`    | Dump the AST before optimization as a comment            |
 | `print-tree-post`   | Dump the AST after optimization as a comment             |
 | `show-debug`        | Enable verbose internal debug output                     |
+| `show-savings`      | Add comments showing the savings                         |
+| `show-inline`       | Add comments showing what was inlined                         |
 | `show-elides`       | Add comments listing every eliminated statement or variable |
 | `show-source`       | Add comments showing the source file and line for each output statement |
 | `show-refs`         | Add a cross-reference tree to the output                 |
