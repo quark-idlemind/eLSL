@@ -34,6 +34,7 @@ not conformance.
 | `escapes`    | string-literal escapes: `\"` `\\` `\n`, and the LSL quirk `\t` -> four spaces; unknown `\<c>` -> `<c>` |
 | `json`       | `llJsonGetValue` / `llJsonSetValue` / `llJsonValueType` over scalars, nesting, arrays, bool/null, `JSON_APPEND`, `JSON_DELETE` |
 | `liststats`  | every `llListStatistics` operation (SUM, MEAN, MIN/MAX, RANGE, MEDIAN, STD_DEV (sample, n-1), SUM_SQUARES, NUM_COUNT, GEOMETRIC_MEAN) |
+| `unicode`    | non-ASCII strings are indexed by CODE POINT (a supplementary emoji has length 1): `llStringLength`, `llGetSubString`, `llSubStringIndex`, `llDeleteSubString`, `llInsertString` |
 
 ## How the golden files were captured
 

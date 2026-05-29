@@ -65,7 +65,12 @@ func LLInsertString(s String, pos Integer, ins String) String {
 }
 
 func LLSubStringIndex(s, sub String) Integer {
-	return Integer(strings.Index(string(s), string(sub)))
+	// LSL indexes by code point, not byte: count the runes before the match.
+	b := strings.Index(string(s), string(sub))
+	if b < 0 {
+		return -1
+	}
+	return Integer(utf8.RuneCountInString(string(s)[:b]))
 }
 
 func LLToUpper(s String) String {
