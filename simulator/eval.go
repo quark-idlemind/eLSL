@@ -158,6 +158,10 @@ func (s *Sim) evalPostfix(n *script.Postfix, env *Env) Value {
 func (s *Sim) modifyLValue(lhs script.Expression, env *Env, fn func(Value) Value) Value {
 	switch l := lhs.(type) {
 	case *script.LValue:
+		if l.Expr != nil {
+			// Inliner substitution overlays an Expr on the original LValue.
+			return s.modifyLValue(l.Expr, env, fn)
+		}
 		ptr := env.GetPtr(l.Name)
 		if ptr == nil {
 			panic(fmt.Sprintf("undefined variable: %s", l.Name))
@@ -182,9 +186,14 @@ func (s *Sim) modifyLValue(lhs script.Expression, env *Env, fn func(Value) Value
 	panic(fmt.Sprintf("modifyLValue: unhandled lvalue type %T", lhs))
 }
 
-// lvalueName extracts the variable name from a simple LValue.
+// lvalueName extracts the variable name from an LValue, following the Expr
+// indirection that the inline-substitution pass uses to overlay parameter
+// references with their argument expressions.
 func lvalueName(expr script.Expression) string {
 	if lv, ok := expr.(*script.LValue); ok {
+		if lv.Expr != nil {
+			return lvalueName(lv.Expr)
+		}
 		return lv.Name
 	}
 	panic(fmt.Sprintf("expected LValue, got %T", expr))
@@ -239,6 +248,12 @@ func (s *Sim) evalLValue(lhs script.Expression, env *Env) Value {
 func (s *Sim) assignTo(lhs script.Expression, val Value, env *Env) {
 	switch l := lhs.(type) {
 	case *script.LValue:
+		if l.Expr != nil {
+			// Inliner substitution overlays an Expr on the original LValue.
+			// Follow the chain to reach the actual variable.
+			s.assignTo(l.Expr, val, env)
+			return
+		}
 		ptr := env.GetPtr(l.Name)
 		if ptr == nil {
 			panic(fmt.Sprintf("undefined variable: %s", l.Name))
