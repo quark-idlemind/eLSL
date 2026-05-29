@@ -102,7 +102,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	result := script.Parse(path, src, nil, nil, defs)
+	result := script.New(defs).Parse(os.Stdout, path, src)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		for _, e := range result.Errors {
 			fmt.Fprintf(os.Stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
@@ -209,7 +209,7 @@ func runWorld(worldPath string, out *os.File, defs *definitions.Definitions) {
 // parseScript compiles LSL source src, reporting errors against path.
 // Returns nil on failure.
 func parseScript(path string, src []byte, defs *definitions.Definitions) *script.Script {
-	result := script.Parse(path, src, nil, nil, defs)
+	result := script.New(defs).Parse(os.Stdout, path, src)
 	for _, e := range result.Errors {
 		fmt.Fprintf(os.Stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
 	}
