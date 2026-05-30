@@ -147,6 +147,8 @@ func (s *Script) AutoInline() {
 	}
 
 	if s.lexer.pragmas["show-inlines"] {
+		s.lexer.Commentf("//:")
+		s.lexer.Commentf("//: Inlining:\n")
 		for _, name := range recordOrder {
 			rec := records[name]
 			f := rec.fn

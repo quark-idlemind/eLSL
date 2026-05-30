@@ -445,13 +445,8 @@ func (x *yyLex) optimize() bool {
 			}
 		}
 	}
-	// This is should be changed.  Right now only inlining information will
-	// be in the comments field but in the future there may be other things.
-	if lex.pragmas["show-inlines"] {
-		fmt.Fprint(lex.output, "//:\n//: Inlining:\n")
-		for _, comment := range lex.comments {
-			fmt.Fprintln(lex.output, comment)
-		}
+	for _, comment := range lex.comments {
+		fmt.Fprintln(lex.output, comment)
 	}
 	if lex.pragmas["show-savings"] {
 		if lex.preCILCost != nil {
