@@ -212,7 +212,17 @@ the initializer and stay necessary; others (the decl-initializer restore at
 
 ## C6 -- Deduplicate `x += 1 -> ++x` between mathStmt and mathBinop
 
-TAG: `neutral` -- RISK: low
+TAG: `neutral` -- RISK: low -- **DONE**
+
+DONE (2026-05-30). Extracted `reduceIncDecAssign(n *Binop, allowReadZero bool)`
+in `script/optimize-math.go`; both the transform and its Read>0 guard now live
+there. `mathStmt` calls it with the `noElide` flag (preserving the no-elide
+override); `mathBinop`'s ADD_ASSIGN/SUB_ASSIGN cases collapse to a single
+`return reduceIncDecAssign(t, false)`. Pure refactor: full suite green, no
+`test_cases` output changed (corpus CIL total unchanged). Existing coverage:
+`test-result-optimizer-edge` asserts `G += 1; return G;` -> `++G; return G;`,
+which (Rewrite visiting the Binop before its AStatement) exercises the helper
+via the mathBinop path.
 
 The `+= 1 -> ++x` / `-= 1 -> --x` strength reduction exists twice in
 `script/optimize-math.go`:

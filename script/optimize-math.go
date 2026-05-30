@@ -79,6 +79,41 @@ func isBoolBinop(e Expression) *Binop {
 	return nil
 }
 
+// reduceIncDecAssign rewrites the compound-assignment Binop `lv += 1` to `++lv`
+// and `lv -= 1` to `--lv` -- the one strength reduction shared by mathStmt
+// (statement context) and mathBinop (sub-expression context).  The rewrite
+// turns a write-only assignment into a read-modify-write, adding a read of lv
+// that would stop CheckVars from eliding a never-read variable, so it is
+// deferred until lv has a confirmed read; allowReadZero (the no-elide pragma)
+// lifts that guard since elision is disabled in that mode.  Returns true if it
+// replaced n.
+func reduceIncDecAssign(n *Binop, allowReadZero bool) bool {
+	if n.Op != ADD_ASSIGN && n.Op != SUB_ASSIGN {
+		return false
+	}
+	lv, ok := n.Left.(*LValue)
+	if !ok {
+		return false
+	}
+	// `list += k` appends k; it is not an arithmetic increment.
+	if lv.GetType() == LIST {
+		return false
+	}
+	if !(allowReadZero || (lv.Source != nil && lv.Source.Read > 0)) {
+		return false
+	}
+	ic, ok := n.Right.(*IntConstant)
+	if !ok || ic.Val != 1 {
+		return false
+	}
+	var op KeyWord = INC_OP
+	if n.Op == SUB_ASSIGN {
+		op = DEC_OP
+	}
+	Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: op, Right: lv})
+	return true
+}
+
 // mathStmt applies statement-context strength reductions to the inner
 // expression of an AStatement.  Returns true if a replacement was made.
 // noElide mirrors the no-elide pragma; when set, the Read > 0 guard on
@@ -108,6 +143,10 @@ func mathStmt(t *AStatement, noElide bool) bool {
 		if !(noElide || (lv.Source != nil && lv.Source.Read > 0)) {
 			return false
 		}
+		// x += 1 -> ++x and x -= 1 -> --x (shared with mathBinop).
+		if reduceIncDecAssign(n, noElide) {
+			return true
+		}
 		switch n.Op {
 		case '=':
 			// x = x + 1  ->  ++x  (13 -> 6 bytes)
@@ -134,34 +173,22 @@ func mathStmt(t *AStatement, noElide bool) bool {
 		case ADD_ASSIGN:
 			// For lists, `list += k` (any integer k) appends k to the list;
 			// it is not an arithmetic increment.  No identity / strength
-			// reduction rule applies.
+			// reduction rule applies.  (+= 1 -> ++x is handled by
+			// reduceIncDecAssign above.)
 			if lv.GetType() == LIST {
 				return false
 			}
-			if ic, ok2 := n.Right.(*IntConstant); ok2 {
-				switch ic.Val {
-				case 0:
-					// x += 0  ->  no-op
-					Replace(n, lv)
-					return true
-				case 1:
-					// x += 1  ->  ++x  (10 -> 6 bytes)
-					Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: INC_OP, Right: lv})
-					return true
-				}
+			if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 0 {
+				// x += 0  ->  no-op
+				Replace(n, lv)
+				return true
 			}
 		case SUB_ASSIGN:
-			if ic, ok2 := n.Right.(*IntConstant); ok2 {
-				switch ic.Val {
-				case 0:
-					// x -= 0  ->  no-op
-					Replace(n, lv)
-					return true
-				case 1:
-					// x -= 1  ->  --x  (10 -> 6 bytes)
-					Replace(n, &Prefix{parent: n.parent, yy: n.yy, Op: DEC_OP, Right: lv})
-					return true
-				}
+			// (-= 1 -> --x is handled by reduceIncDecAssign above.)
+			if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 0 {
+				// x -= 0  ->  no-op
+				Replace(n, lv)
+				return true
 			}
 		case MUL_ASSIGN:
 			if ic, ok2 := n.Right.(*IntConstant); ok2 {
@@ -715,40 +742,12 @@ func mathBinop(t *Binop) bool {
 				return true
 			}
 		}
-	case ADD_ASSIGN:
-		lv, ok := t.Left.(*LValue)
-		if !ok {
-			return false
-		}
-		// `list += k` appends k; not an arithmetic increment.
-		if lv.GetType() == LIST {
-			return false
-		}
-		// Guard: converting += 1 to ++x introduces a read of lv in CountVars
-		// (Prefix DEC/INC counts as Read+Write, Binop assignment counts as
-		// Write only).  Defer to mathStmt which has the noElide override.
-		if lv.Source == nil || lv.Source.Read == 0 {
-			return false
-		}
-		// x += 1  ->  ++x  (10 -> 6 bytes)
-		if ic, ok2 := t.Right.(*IntConstant); ok2 && ic.Val == 1 {
-			Replace(t, &Prefix{parent: t.parent, yy: t.yy, Op: INC_OP, Right: lv})
-			return true
-		}
-	case SUB_ASSIGN:
-		lv, ok := t.Left.(*LValue)
-		if !ok {
-			return false
-		}
-		// Same guard as ADD_ASSIGN above.
-		if lv.Source == nil || lv.Source.Read == 0 {
-			return false
-		}
-		// x -= 1  ->  --x  (10 -> 6 bytes)
-		if ic, ok2 := t.Right.(*IntConstant); ok2 && ic.Val == 1 {
-			Replace(t, &Prefix{parent: t.parent, yy: t.yy, Op: DEC_OP, Right: lv})
-			return true
-		}
+	case ADD_ASSIGN, SUB_ASSIGN:
+		// x += 1 -> ++x and x -= 1 -> --x, shared with mathStmt.  A sub-
+		// expression has no enclosing AStatement to re-check, so it cannot
+		// honour no-elide here (allowReadZero=false); mathStmt handles the
+		// no-elide case on the statement form.
+		return reduceIncDecAssign(t, false)
 	}
 
 	return false
