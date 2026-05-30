@@ -193,29 +193,20 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 			state.Walk(DepthFirst, nil, w.sweep)
 		}
 	case *If:
+		// Reachability marking only: walk the branch(es) that can execute.
+		// Constant-if folding -- pure and side-effecting alike -- is owned by
+		// Optimize1, which runs after this pass (in the optimize loop); folding
+		// here too just duplicated a subset of that logic.  The walk conditions
+		// below are unchanged, so which branches are marked reachable (and thus
+		// which functions/states survive elision) is identical to before.
 		t.Expr.Walk(DepthFirst, nil, w.sweep)
-		exprPure := !hasSideEffect(t.Expr)
 		if !isFalse(t.Expr) {
 			t.Body.Walk(DepthFirst, nil, w.sweep)
-		} else if exprPure {
-			// Condition is constant-false and side-effect-free; eliminate.
-			// If the condition has side effects (e.g. `0 && bump()` — LSL has
-			// no short-circuit, both operands run), keep the if statement so
-			// downstream codegen still evaluates the condition.
-			if t.Else != nil {
-				t.YYp().lex.Trace("Elide if, keep else")
-				Replace(t, t.Else)
-			} else {
-				t.YYp().lex.Trace("Elide if")
-				Replace(t, &Block{})
-			}
 		}
 		if !isTrue(t.Expr) {
 			if t.Else != nil {
 				t.Else.Walk(DepthFirst, nil, w.sweep)
 			}
-		} else if exprPure {
-			Replace(t, t.Body)
 		}
 	case *Do:
 		t.Expr.Walk(DepthFirst, nil, w.sweep)

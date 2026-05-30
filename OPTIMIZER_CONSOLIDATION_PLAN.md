@@ -134,7 +134,29 @@ Recommendation: do C1 first; treat C2 as a follow-up only if C1 lands cleanly.
 
 ## C3 -- Share constant-`if` folding between Optimize1 and WalkStates/sweep
 
-TAG: `neutral` -- RISK: low-medium
+TAG: `neutral` -- RISK: low-medium -- **DONE**
+
+DONE (2026-05-30). Rather than extract a shared helper (the two bodies diverge:
+Optimize1 handles side-effecting constant conditions and unwraps the condition;
+sweep only pruned pure ones, interleaved with its reachability walk), the
+duplication was *eliminated*: sweep's structural pruning (the `Replace` calls in
+its `*If` case, `script/optimize-elide.go`) was removed, leaving its
+branch-walking untouched. Optimize1 is now the sole constant-`if` folder.
+
+Why neutral: sweep's pruning only ever removed constant `if`s that Optimize1
+also removes, and Optimize1 always runs after the first WalkStates (in the
+optimize loop) and folds every constant `if` there; by the final WalkStates no
+constant `if` survives the loop, so that run's pruning never fired. The walk
+conditions (`!isFalse` / `!isTrue`) are unchanged, so which branches are marked
+reachable -- and therefore which functions/states survive elision -- is
+identical. Verified: full suite green; targeted reachability/elision cases pass;
+explicit before/after on a constant-`if` program with a dead-branch-only
+function gives identical output and CIL total (416 == 416), with that function
+still elided.
+
+---
+
+Original sketch (kept for context):
 
 Constant-condition `if` folding is implemented twice:
 
