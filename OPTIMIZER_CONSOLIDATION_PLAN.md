@@ -160,7 +160,32 @@ folder for late-constant conditions; confirm via CIL equality if attempted.
 
 ## C4 -- Deduplicate block/empty-statement compaction (Optimize1 vs Simplify)
 
-TAG: `neutral` -- RISK: low-medium
+TAG: `neutral` -- RISK: low-medium -- **DONE**
+
+DONE (2026-05-30). Investigation found that Optimize1's single-statement-block
+collapse (`script/optimize-const.go`, the `case *Block:` tail) was **dead
+code**: it was guarded by `if len(t.yy.scope.Identifiers) >= 0 { break }`, and a
+map length is never negative, so the guard always broke before the collapse ran.
+It duplicated -- in stale, less-correct form -- the live collapse in `Simplify`.
+Removed the dead code; `Simplify` is now the sole owner of single-statement
+collapse. Provably neutral (unreachable code cannot affect output); full suite
+green, corpus output unchanged.
+
+The empty-statement removal that remains in both passes was left as-is: the
+loops drop different placeholder types by design (Optimize1 drops
+EmptyStatement/NoStatement and merges scopeless sub-blocks in the same pass;
+Simplify drops EmptyStatement/`AStatement{nil}`), reflecting their different
+pipeline positions. Factoring out the shared one-liner is not worth the churn.
+
+NEW CANDIDATE (separate, `changing`): the always-true guard looks like a typo
+for `> 0`. Fixing it would make Optimize1 collapse single-statement scopeless
+blocks *inside the loop*, which could expose further loop-pass optimizations
+that today only happen at the end via Simplify. That is an output-changing
+change needing its own CIL check and approval -- not part of this neutral C4.
+
+---
+
+Original sketch (kept for context):
 
 Three places maintain their own "compact a block's statement list" loop:
 

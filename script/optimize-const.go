@@ -270,33 +270,12 @@ func (s *Script) Optimize1() {
 			}
 			t.Statements = ss
 			reparent(t)
-			// We cannot eliminate a scope that has variables
-			if len(t.yy.scope.Identifiers) >= 0 {
-				break
-			}
-			switch len(t.Statements) {
-			case 0:
-			case 1:
-				// If we only have one statement and we are not
-				// an Event block or Function block then we can
-				// replace the block with the only statement in
-				// it.
-				switch t.Statements[0].(type) {
-				case *If:
-					// If statements may be in a block
-					// to make else work properly.
-				default:
-					switch t.Parent().(type) {
-					case *Event:
-					case *Function:
-					// case *Block:
-					default:
-						if Replace(t, t.Statements[0]) {
-							changed = true
-						}
-					}
-				}
-			}
+			// Single-statement-block collapse is intentionally not done here.
+			// The previous guard (`len(scope.Identifiers) >= 0`) was always
+			// true -- a map length is never negative -- so the collapse that
+			// followed it was unreachable dead code.  Simplify owns that
+			// transform, with the correct if/else-dangling and state/function
+			// guards; keeping it in one place avoids two diverging copies.
 		case *Call:
 			callChanged := false
 			for i, p := range t.Parameters {
