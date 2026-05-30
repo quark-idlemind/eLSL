@@ -249,9 +249,12 @@ func (s *Script) Optimize1() {
 					ss = append(ss, s)
 				}
 			}
-			// Remove jump X; @ X; pairs where no other jump in this
-			// block targets X. These arise from $continue in simple
-			// loop bodies and are no-ops.
+			// Remove a jump that is immediately followed by its own target
+			// label.  Falling through reaches exactly where the jump went, so
+			// the jump is redundant no matter how many other jumps target the
+			// label.  The label itself is left for ElideDeadLabels (run in this
+			// loop), which drops it once nothing targets it.  These pairs arise
+			// from $continue in simple loop bodies and from lowering.
 			for i := 0; i+1 < len(ss); i++ {
 				jmp, isJump := ss[i].(*Jump)
 				if !isJump {
@@ -261,20 +264,9 @@ func (s *Script) Optimize1() {
 				if !isLabel || lbl.Name != jmp.Name {
 					continue
 				}
-				count := 0
-				for _, st := range ss {
-					st.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
-						if j, ok := n.(*Jump); ok && j.Name == jmp.Name {
-							count++
-						}
-						return true
-					})
-				}
-				if count == 1 {
-					ss = append(ss[:i], ss[i+2:]...)
-					changed = true
-					i--
-				}
+				ss = append(ss[:i], ss[i+1:]...)
+				changed = true
+				i--
 			}
 			t.Statements = ss
 			reparent(t)

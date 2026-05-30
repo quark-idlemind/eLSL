@@ -205,3 +205,30 @@ OUTPUT:
 			foo();
 		}
 	}
+
+NAME:	trailing continue drops jump even with other continues
+INPUT:
+	foo() {
+		integer i;
+		for (i = 0; i < 10; i++) {
+			if (i == 3) $continue;
+			llOwnerSay((string)i);
+			$continue;
+		}
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		integer i;
+		for (i = 0; i < 10; i++) {
+			if (i == 3)
+				jump L_00001;
+			llOwnerSay((string)i);
+			@ L_00001;
+		}
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}

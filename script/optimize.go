@@ -124,6 +124,7 @@ func (s *Script) Optimize() {
 		}
 		s.changed = false
 		s.Optimize1()
+		s.ElideDeadLabels()
 		s.Rewrite()
 		s.CheckUndefined()
 		s.CheckSideEfects()
@@ -155,6 +156,7 @@ func (s *Script) Optimize() {
 
 		s.changed = false
 		s.Optimize1()
+		s.ElideDeadLabels()
 		s.Rewrite()
 		s.FoldStructInit()
 		if s.lexer.pragmas["elide-assignments"] {
@@ -177,10 +179,11 @@ func (s *Script) Optimize() {
 	s.CheckGlobalConstants()
 	s.CheckReturns()
 	s.Simplify()
-	// Run after Simplify: it lowers loop break/continue labels (For/While/Do
-	// .Label fields) into real Label nodes, so by now every label -- including
-	// a break label whose jump was swept as unreachable -- is a Label node and
-	// visible to the dead-label scan.
+	// ElideDeadLabels also runs inside the optimize loops above (reaping labels
+	// freed by Optimize1's jump removal), but this final run is still needed:
+	// Simplify lowers loop break labels (For/While/Do .Label fields) into real
+	// Label nodes, so only now is a break label -- e.g. one whose jump was swept
+	// as unreachable -- a Label node visible to the dead-label scan.
 	s.ElideDeadLabels()
 	s.UnusedParams()
 	s.ShrinkNames()

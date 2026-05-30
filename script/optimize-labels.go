@@ -15,14 +15,21 @@ func (x *yyLex) nextLabel() string {
 // value-returning function whose only return was the tail return.  The tail
 // return becomes "result = expr; jump end;", the trailing jump is then dropped
 // (it would fall straight through), and the end-label is left behind with
-// nothing jumping to it.
+// nothing jumping to it.  More generally, Optimize1 drops any jump whose target
+// label is the immediately following statement; when that was the label's last
+// jump this pass reaps the freed label.
+//
+// It runs both inside the optimization loop (so a label freed by the in-loop
+// jump removal is reaped promptly, letting the emptied body reach the remaining
+// passes) and once at the end (after Simplify lowers loop break labels from the
+// loop node's string field into real Label nodes -- only that final run can see
+// those).  Continue labels are already real Label nodes (inserted by
+// FixContinues) and so are visible to the in-loop run.
 //
 // Labels are scoped to their enclosing event or function: a jump can only
 // target a label in the same body.  The analysis is therefore per body --
 // collect every name a Jump targets, then drop every Label statement whose name
-// is not in that set.  Loop break/continue labels are string fields on the
-// loop node (lowered to Label nodes later, by Simplify) and always have a
-// matching jump, so they are never removed here.
+// is not in that set.
 func (s *Script) ElideDeadLabels() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
