@@ -270,12 +270,16 @@ func (s *Script) Optimize1() {
 			}
 			t.Statements = ss
 			reparent(t)
-			// Single-statement-block collapse is intentionally not done here.
-			// The previous guard (`len(scope.Identifiers) >= 0`) was always
-			// true -- a map length is never negative -- so the collapse that
-			// followed it was unreachable dead code.  Simplify owns that
-			// transform, with the correct if/else-dangling and state/function
-			// guards; keeping it in one place avoids two diverging copies.
+			// Single-statement-block collapse is intentionally NOT done here;
+			// Simplify owns it (once, at end of pipeline).  The old guard here
+			// (`len(scope.Identifiers) >= 0`) was always true -- a map length is
+			// never negative -- so the collapse that followed was dead code.
+			// Enabling it in this loop was tried and rejected: (1) an Init body
+			// is typed *Block and cannot hold a bare statement, and Init nodes
+			// still exist mid-loop (Simplify runs after CheckInit lowers them);
+			// (2) collapsing `{ @L }` into a bare `@L` loop body hides a soon-to-
+			// be-dead continue label from ElideDeadLabels (which only scans Block
+			// statements), so the label -- and its enclosing function -- survive.
 		case *Call:
 			callChanged := false
 			for i, p := range t.Parameters {

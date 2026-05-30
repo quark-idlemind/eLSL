@@ -199,11 +199,19 @@ EmptyStatement/NoStatement and merges scopeless sub-blocks in the same pass;
 Simplify drops EmptyStatement/`AStatement{nil}`), reflecting their different
 pipeline positions. Factoring out the shared one-liner is not worth the churn.
 
-NEW CANDIDATE (separate, `changing`): the always-true guard looks like a typo
-for `> 0`. Fixing it would make Optimize1 collapse single-statement scopeless
-blocks *inside the loop*, which could expose further loop-pass optimizations
-that today only happen at the end via Simplify. That is an output-changing
-change needing its own CIL check and approval -- not part of this neutral C4.
+NEW CANDIDATE -- INVESTIGATED AND REJECTED (2026-05-30): the always-true guard
+looked like a typo for `> 0`, which would make Optimize1 collapse single-
+statement scopeless blocks inside the loop.  Prototyped and measured: it exposes
+no win and actively regresses.  (1) Context fragility: an Init body is typed
+*Block and cannot hold a bare statement; Init nodes still exist mid-loop (they
+are lowered later by CheckInit), so the collapse panics on `Replace`.  (2) Even
+with a parent allow-list, collapsing `{ @L }` into a bare `@L` loop body hides a
+soon-to-be-dead continue label from ElideDeadLabels (which only scans Block
+statements) -- the label and its enclosing function then survive elision
+(test-continue "single-statement while body" regressed: foo no longer elided).
+Simplify does this safely only because it runs after both hazards are gone.
+Conclusion: leave single-statement collapse to Simplify (as C4 did).  Finding
+recorded in the code comment at the collapse site so it is not re-attempted.
 
 ---
 
