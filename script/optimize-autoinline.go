@@ -22,7 +22,12 @@ import (
 // and a jump to a trailing label, which may increase bytecode size when the
 // function body is large.  The pragma exists so the trade-off can be
 // evaluated per-script.
-func (s *Script) AutoInline() {
+// inlinePass performs one inlining sweep and reports whether it inlined any
+// call.  When forcedOnly is true only $inline (forced) functions are
+// considered; otherwise cost-profitable functions are considered too (gated by
+// the auto-inline pragma inside shouldInline).  $no_inline functions are never
+// inlined.  See shouldInline for the policy.
+func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	s.reparentIfNeeded()
@@ -46,12 +51,17 @@ func (s *Script) AutoInline() {
 	})
 
 	// Phase 2: collect (call, function) pairs for profitable functions.
+	// Walk DepthFirst so a nested call is collected (and therefore inlined in
+	// Phase 3) before the call that encloses it.  Inlining innermost-first
+	// means an enclosing call no longer sees an un-inlined inner call as a
+	// side effect, so it does not force an unnecessary argument temp.
 	type candidate struct {
 		call *Call
 		fn   *Function
 	}
 	var candidates []candidate
-	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+	recursiveReported := map[string]bool{}
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		c, ok := n.(*Call)
 		if !ok {
 			return true
@@ -61,13 +71,24 @@ func (s *Script) AutoInline() {
 			return true
 		}
 		f, ok := src.Node.(*Function)
-		if !ok || f.Inlined || f.Body == nil {
+		if !ok || f.Body == nil {
+			return true
+		}
+		if forcedOnly && !f.Inlined {
 			return true
 		}
 		if autoIsRecursive(f) {
+			// A forced $inline function cannot be expanded if it calls
+			// itself; the definition is dropped (Function.String returns ""),
+			// so silently skipping would leave dangling calls.  Error instead
+			// (once per function, not per call site).
+			if f.Inlined && !recursiveReported[f.Name] {
+				recursiveReported[f.Name] = true
+				f.yy.Errorf("$inline function %s() is recursive and cannot be inlined", f.Name)
+			}
 			return true
 		}
-		if !s.shouldAutoInline(f, callCount[c.Name]) {
+		if !s.shouldInline(f, callCount[c.Name]) {
 			return true
 		}
 		candidates = append(candidates, candidate{c, f})
@@ -101,7 +122,7 @@ func (s *Script) AutoInline() {
 		if noInline[cand.fn.Name] {
 			continue
 		}
-		if !s.shouldAutoInline(cand.fn, callCount[cand.fn.Name]) {
+		if !s.shouldInline(cand.fn, callCount[cand.fn.Name]) {
 			noInline[cand.fn.Name] = true
 			continue
 		}
@@ -125,6 +146,13 @@ func (s *Script) AutoInline() {
 			rec.sites = append(rec.sites, site)
 			s.changed = true
 			s.needsReparent = true
+			didInline = true
+		} else if cand.fn.Inlined {
+			// Forced inline that autoInlineOne could not perform (e.g. a void
+			// function used as an expression, or an unhandled call context).
+			// The definition will not be emitted, so this must be an error
+			// rather than a silently dropped call.
+			cand.call.yy.Errorf("$inline function %s() could not be inlined at this call site", cand.fn.Name)
 		}
 	}
 
@@ -177,6 +205,40 @@ func (s *Script) AutoInline() {
 			}
 		}
 	}
+	return didInline
+}
+
+// AutoInline is the cost-based inlining pass run inside the Optimize loop.  It
+// also picks up any $inline (forced) calls, though inlineForced has normally
+// already expanded those in Translate.
+func (s *Script) AutoInline() { s.inlinePass(false) }
+
+// inlineForced expands every $inline (forced) function to a fixpoint.  It runs
+// in Translate so $inline works regardless of the auto-inline pragma and even
+// under --noopt (Optimize, and thus AutoInline, does not run there).  Cascading
+// -- a $inline function that calls another $inline function -- is handled by
+// repeating until no forced call remains; direct recursion is rejected in
+// inlinePass.
+func (s *Script) inlineForced() {
+	for s.inlinePass(true) {
+	}
+}
+
+// shouldInline is the inlining policy.  $no_inline never inlines; $inline
+// always inlines (forced, ignoring cost); otherwise inline only when the
+// auto-inline pragma is set and the CIL break-even formula (shouldAutoInline)
+// predicts a memory saving.
+func (s *Script) shouldInline(f *Function, n int) bool {
+	if f.NoInline {
+		return false
+	}
+	if f.Inlined {
+		return true
+	}
+	if !s.lexer.pragmas["auto-inline"] {
+		return false
+	}
+	return s.shouldAutoInline(f, n)
 }
 
 // shouldAutoInline returns true when inlining function f at n call sites
@@ -548,12 +610,8 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	// Now process the variables in deterministic order so nextVar will return
 	// the same value.
 	for _, pl := range pls {
-		_, isBinop := pl.p.(*Binop)
 		needsTemp := false
 		switch {
-		case isBinop:
-			// Legacy safety net: complex arithmetic expression.
-			needsTemp = true
 		case autoHasSideEffect(pl.p):
 			// Force a temp when the argument has any side effects.  In LSL
 			// the call evaluates all arguments before any body statement
@@ -680,16 +738,24 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 				tailReturn = r
 			}
 		}
-		// Replace non-tail returns with jumps to an end label.
+		// Replace non-tail returns with jumps to an end label.  Use the
+		// call-site yy for both the label and the jumps, and register the label
+		// in that scope, so Sweep's Lookup can resolve the jump target and mark
+		// the label (and code after it) reachable -- otherwise Sweep treats the
+		// label as dead, removes it, and orphans the jump.  This mirrors the
+		// value-returning path below.
 		var label string
+		var endLabelNode *Label
 		for _, r := range allReturns {
 			if r == tailReturn {
 				continue
 			}
-			if label == "" {
-				label = r.yy.lex.nextLabel()
+			if endLabelNode == nil {
+				label = yy.lex.nextLabel()
+				endLabelNode = &Label{yy: yy, Name: label}
+				endLabelNode.Source = yy.scope.Add(&yy, 0, label, endLabelNode)
 			}
-			Replace(r, &Jump{yy: r.yy, Name: label})
+			Replace(r, &Jump{yy: yy, Name: label})
 		}
 		// Remove the tail return (execution falls through to end or label).
 		if tailReturn != nil {
@@ -701,8 +767,8 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 			}
 		}
 		// Append the end label after the non-tail jumps.
-		if label != "" {
-			body.Statements = append(body.Statements, &Label{yy: body.yy, Name: label})
+		if endLabelNode != nil {
+			body.Statements = append(body.Statements, endLabelNode)
 		}
 		return true
 	}

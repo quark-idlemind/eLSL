@@ -37,8 +37,9 @@ differ sharply in their design goals and language coverage.
 | `$switch` / `$ifSwitch` / `$returnSwitch` | Three switch variants: if/else-chain, independent-if, and early-return forms           |
 | Boolean `$switch`                   | `$switch` without a parenthesized expression (or with `TRUE`) tests each `$case` as a full boolean condition |
 | `$range` / `$egnar`                 | Foreach-style iteration over plain lists and strided lists; `$egnar` iterates in reverse         |
-| `$inline` functions                 | Fully supported (not experimental); call sites replaced by body; `$return` inside body           |
-| `auto-inline` pragma                | Automatically inlines functions using a CIL break-even formula: inline when `N*(C-I) < D` (N=call-sites, C=body code-size, I=6 call overhead, D=Mono method heap cost); simple wrappers always inlined |
+| `$inline` functions                 | Fully supported; forced (always expanded, ignores cost); shares the `auto-inline` inliner, so side-effect/written args are bound to a temp and labels are rewritten; `$return` inside body; recursive or void-used-as-expression `$inline` is an error |
+| `$no_inline` functions              | Marks a function so the `auto-inline` cost heuristic never inlines it                              |
+| `auto-inline` pragma                | Automatically inlines functions using a CIL break-even formula: inline when `N*(C-I) < D` (N=call-sites, C=body code-size, I=6 call overhead, D=Mono method heap cost); simple wrappers always inlined; `$inline` forces, `$no_inline` forbids |
 | `$init` blocks                      | Run-once initialization blocks, guarded against re-entry on `state_entry`                        |
 | String/list slicing (`s[i:j]`)      | Go-style slice notation expanded to `llGetSubString`, `llList2List`, etc.                        |
 | Formatted strings (`%"...%{expr}"`) | Inline expressions inside string literals; avoids manual casting and concatenation               |

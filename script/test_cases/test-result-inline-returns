@@ -1,0 +1,31 @@
+NAME:	$inline void function with an early return inlines (return becomes a jump; dead code dropped)
+INPUT:
+	$inline foo(integer a){
+		llOwnerSay((string)a);
+		return;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() {
+		foo(7);
+	}}
+RESULT:
+	7
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("7");
+	    }
+	}
+
+NAME:	$inline value function with multiple statements inlines (general result-variable path)
+INPUT:
+	$inline string foo(integer a){
+		string s;
+		s = (string)a;
+		return s;
+	}
+	default { state_entry() {
+		llOwnerSay(foo(7));
+	}}
+RESULT:
+	7

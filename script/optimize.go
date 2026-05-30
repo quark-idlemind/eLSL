@@ -71,7 +71,7 @@ func (s *Script) Translate() (okay bool) {
 	s.CheckSwitchesAndSlices()
 	s.FixBreaks()    // Create lables for breaks (which are the same as jumps)
 	s.FixContinues() // Create labels for continues
-	s.Inline()       // inline any needed function
+	s.inlineForced() // expand $inline functions (forced; shares autoInlineOne)
 	s.reparentIfNeeded()
 	return true
 }

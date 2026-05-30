@@ -1,8 +1,14 @@
 # Inline Consolidation Plan
 
-Status: NEW (planning complete, not yet implemented)
-Author context: written 2026-05-30; will likely be implemented in a fresh
-context window, so this document is self-contained.
+Status: DONE (implemented 2026-05-30).  $inline is now a forced directive
+implemented by autoInlineOne (driven by inlineForced from Translate),
+$no_inline was added, and the old optimize-inline.go Inline() pass was deleted.
+Notable deviations from the plan below: a latent Sweep/elide bug (NoStatement
+placeholders created without a yy) had to be fixed; candidate collection was
+switched to DepthFirst (innermost-first) and the autoInlineOne Binop "safety
+net" temp was removed so $inline output stays clean; the void-path end-label is
+now registered in scope like the value path.  Kept as a design/rationale record.
+Author context: written 2026-05-30; self-contained.
 
 ## Goal
 

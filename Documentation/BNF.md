@@ -60,6 +60,7 @@ global        ::= global_variables
                 | struct_var_decl
                 | global_function
                 | '$inline' global_function
+                | '$no_inline' global_function
                 | init_block
                 | alias_decl
                 | event_type_decl
@@ -108,9 +109,11 @@ function_param
 ```
 
 A function with no leading typename, or one with `$void`, returns no value.
-The `$inline` modifier inlines every call site.  Struct parameters are
-lowered to `list` in the output; field access and slice syntax work inside
-the function body exactly as for local struct variables.
+The `$inline` modifier forces the function to be expanded at every call site
+(and emits no definition); `$no_inline` forbids inlining, even under the
+`auto-inline` pragma.  Struct parameters are lowered to `list` in the output;
+field access and slice syntax work inside the function body exactly as for
+local struct variables.
 
 ### 3.3 Init Blocks
 
@@ -812,7 +815,8 @@ requires `#pragma enhanced` or a specific `#pragma $keyword`):
     $const     $data      $default   $delete    $egnar
     $enum      $error     $event     $find      $getPrimNames
     $hasSideEffect   $ifSwitch   $init    $inline    $int
-    $keys      $len       $noSideEffect   $range   $reference
+    $keys      $len       $no_inline   $noSideEffect   $range
+    $reference
     $return    $returnSwitch   $struct   $switch   $void
 
 Compile-time expansion identifiers:

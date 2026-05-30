@@ -197,6 +197,12 @@ the clone a fresh name and rewriting the jumps and loop break/continue targets
 that reference it.  Any new pass that clones a body and may place more than one
 copy in the same scope must do the same.
 
+Both `$inline` (forced) and `auto-inline` (cost-based) now run through the same
+routine, `autoInlineOne`: `shouldInline` decides the disposition (`$inline`
+always, `$no_inline` never, otherwise the cost formula), `inlineForced` drives
+`$inline` from `Translate` (so it works under `--noopt`), and the `Optimize`
+loop drives the cost-based case.  There is no second inliner to keep in sync.
+
 ### Before walking up to a parent and mutating
 
 `optimize-inline.go` once contained `if len(f.Body.Statements) == 0`

@@ -532,13 +532,31 @@ $inline integer max(integer a, integer b) {
 }
 ```
 
+`$inline` is a *forced* directive: the function is always expanded, regardless
+of cost, and its definition emits nothing.  It is implemented by the same
+inliner as `auto-inline` (below), so it gets the same argument handling --
+side-effecting or written-through arguments are bound to a temporary so they
+evaluate exactly once -- and the same label rewriting.  A `$inline` function
+that cannot be expanded (it is recursive, or it returns `void` yet is used as
+an expression) is a compile error, since its definition is not emitted.
+
+Mark a function `$no_inline` to do the opposite: it is never inlined, even when
+the `auto-inline` pragma would otherwise find it profitable.  Use this to keep
+a function out of line (for example to cap script size or to keep a stack frame
+for debugging).
+
+```
+$no_inline log(string m) { llOwnerSay(m); }   // kept as a real function
+```
+
 The `auto-inline` pragma (see Pragmas) automatically inlines small functions
 using a CIL byte-cost break-even formula.  A function is inlined at all its
 call sites when `N * (C - I) < D`, where N is the number of call sites, C is
 the estimated CIL code-size of the function body, I = 6 is the per-call
 overhead (call + ldarg chain), and D is the estimated Mono heap size of the
 function method object.  Simple wrappers (body <= call overhead) are always
-inlined regardless of call count.
+inlined regardless of call count.  `$inline` forces inlining and `$no_inline`
+forbids it; both override the cost formula.
 
 Any label inside an inlined body (a user `@label`, a `$continue` label, or an
 end-label left by an earlier inline) is given a fresh, unique name at each
@@ -839,6 +857,7 @@ The `enhanced` pragma is the same as the following pragmas:
 *  `$inline`
 *  `$int`
 *  `$len`
+*  `$no_inline`
 *  `$noSideEffect`
 *  `$reference`
 *  `$struct`

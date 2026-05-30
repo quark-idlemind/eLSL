@@ -800,6 +800,7 @@ type Function struct {
 	Source     *Source
 	Inits      *StatementList
 	Inlined    bool
+	NoInline   bool
 	Event      bool
 	Elided     bool
 }

@@ -1,0 +1,65 @@
+NAME:	$no_inline keeps a function that auto-inline would otherwise inline
+INPUT:
+	#pragma auto-inline
+	$no_inline say(string m) { llOwnerSay(m); }
+	talk(string m) { llOwnerSay(m); }
+	default {
+	    state_entry() {
+	        say("a");
+	        say("b");
+	        talk("c");
+	        talk("d");
+	    }
+	}
+OUTPUT:
+	say(string m) {
+	    llOwnerSay(m);
+	}
+	default {
+	    state_entry() {
+	        say("a");
+	        say("b");
+	        llOwnerSay("c");
+	        llOwnerSay("d");
+	    }
+	}
+
+NAME:	$no_inline function still runs correctly (behaviour preserved)
+INPUT:
+	#pragma auto-inline
+	$no_inline say(string m) { llOwnerSay(m); }
+	default {
+	    state_entry() {
+	        say("x");
+	        say("y");
+	    }
+	}
+RESULT:
+	x
+	y
+
+NAME:	$inline pass-by-value: writing a parameter does not corrupt a literal argument
+INPUT:
+	$inline integer addOne(integer x) {
+	    x = x + 1;
+	    return x;
+	}
+	default { state_entry() {
+	    llOwnerSay((string)addOne(1));
+	}}
+RESULT:
+	2
+
+NAME:	recursive $inline is rejected
+INPUT:
+	$inline integer fib(integer n) { return fib(n - 1) + 1; }
+	default { state_entry() { llOwnerSay((string)fib(3)); } }
+ERROR:
+	$inline function fib() is recursive and cannot be inlined
+
+NAME:	void $inline used as an expression is rejected
+INPUT:
+	$inline foo(integer a) { llOwnerSay((string)a); }
+	default { state_entry() { integer x = foo(1); } }
+ERROR:
+	$inline function foo() could not be inlined at this call site

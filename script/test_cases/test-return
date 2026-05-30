@@ -44,34 +44,6 @@ ERROR:
 	foo: missing return statement
 
 
-NAME:	err-return13
-INPUT:
-	$inline foo(integer a){
-		llOwnerSay(string(a));
-		return;
-		llOwnerSay(string(a));
-	}
-	default { state_entry() {
-		foo(1);
-	}}
-ERROR:
-	return not at end of inline function foo()
-
-
-NAME:	err-return14
-INPUT:
-	$inline string foo(integer a){
-		string s;
-		s = string(a);
-		return s;
-	}
-	default { state_entry() {
-		foo(1);
-	}}
-ERROR:
-	inline function foo() must be a single return statement
-
-
 NAME:	err-return2
 INPUT:
 	foo () { $return; }

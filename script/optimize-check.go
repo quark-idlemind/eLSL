@@ -443,16 +443,6 @@ func checkTypes(dst, src KeyWord) bool {
 	return false
 }
 
-// checkTypesInline is like checkTypes but also allows float->integer,
-// used for inline function expansion where arguments substitute directly
-// into the body without runtime coercion.
-func checkTypesInline(dst, src KeyWord) bool {
-	if dst == INTEGER && src == FLOAT {
-		return true
-	}
-	return checkTypes(dst, src)
-}
-
 // allowedOps maps operations to result values or 0
 // if the operation is not allowed.
 // Unary operations have 0 as the third int.

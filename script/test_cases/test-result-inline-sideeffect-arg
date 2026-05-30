@@ -1,4 +1,4 @@
-NAME:	value-returning $inline that bails on side-effect arg still resolves
+NAME:	value-returning $inline with a side-effect arg binds it to a temp (evaluated once)
 INPUT:
 	integer G = 0;
 	integer bump() { G++; return 5; }

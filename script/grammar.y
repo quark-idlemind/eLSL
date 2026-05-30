@@ -164,6 +164,7 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 %token			VARIABLE
 
 %token			INLINE
+%token			NOINLINE
 %token			IRETURN
 %token                  CONST
 %token                  ERROR
@@ -449,6 +450,12 @@ global
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$2.Inlined = true
+		$$ = $2
+	}
+	| NOINLINE global_function
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$2.NoInline = true
 		$$ = $2
 	}
 	| event_decl
