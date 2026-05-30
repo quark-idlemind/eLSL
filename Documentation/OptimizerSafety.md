@@ -185,6 +185,18 @@ The safe `Clone()` callers in the codebase today:
 If you are about to add a new `Clone()` call, write a one-line comment
 naming the invariant that keeps it safe.
 
+**Cloning a body duplicates its labels.**  A function body is safe to clone
+for inlining (it is a definition, not a user expression), but the clone keeps
+every label name verbatim.  Inlining a callee that contains a label -- a user
+`@label`, a `$continue` label, or an end-label left by an *earlier* inline --
+at two call sites in one event/function emits the same label twice, which
+Second Life rejects (it compiles fine in the simulator, so a RESULT test will
+*not* catch it; assert distinct labels with an OUTPUT test).  `autoRelabel` in
+`optimize-autoinline.go` closes this for `auto-inline` by giving every label in
+the clone a fresh name and rewriting the jumps and loop break/continue targets
+that reference it.  Any new pass that clones a body and may place more than one
+copy in the same scope must do the same.
+
 ### Before walking up to a parent and mutating
 
 `optimize-inline.go` once contained `if len(f.Body.Statements) == 0`

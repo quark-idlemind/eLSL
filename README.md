@@ -540,6 +540,11 @@ overhead (call + ldarg chain), and D is the estimated Mono heap size of the
 function method object.  Simple wrappers (body <= call overhead) are always
 inlined regardless of call count.
 
+Any label inside an inlined body (a user `@label`, a `$continue` label, or an
+end-label left by an earlier inline) is given a fresh, unique name at each
+inline site.  Without this, inlining a callee at two call sites in one
+event/function would emit the same label twice -- which Second Life rejects.
+
 ## Initialization Blocks
 
 `$init` blocks run once at `state_entry`, guarded by a flag so they do not

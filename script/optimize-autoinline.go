@@ -381,6 +381,95 @@ func autoInsertBefore(b *Block, idx int, stmts []Statement) {
 	b.Statements = append(b.Statements, tail...)
 }
 
+// autoRelabel gives every label DEFINED inside a freshly cloned inline body a
+// fresh, globally-unique name and rewrites the jumps and loop break/continue
+// targets that reference it.
+//
+// Inlining clones the callee body verbatim, so any label it contains -- a user
+// "@name", a continue-label inserted by FixContinues, or an end-label left
+// behind by an earlier inline of a different callee -- keeps its original name.
+// When the same callee is inlined at more than one call site within a single
+// event or function those names appear more than once, and Second Life rejects
+// a script that defines the same label twice in one function/event.  Renaming
+// per inline instance makes every copy self-consistent and collision-free.
+//
+// Labels in a well-formed LSL function body are only ever the target of jumps
+// within that same body, so the definitions and references inside the clone
+// form a closed set; rewriting them all is both safe and complete.  Each
+// renamed *Label is re-registered under its new name in its own (cloned) scope
+// -- the scope the cloned jumps also resolve through -- so the reachability
+// sweep that runs after inlining can still find jump targets via Lookup.  Loop
+// break/continue strings carry no *Label node and were never registered (Sweep
+// tolerates that), so they are renamed in place without re-registration.
+func autoRelabel(body *Block) {
+	rename := map[string]string{}
+	def := func(old string) {
+		if old != "" {
+			if _, seen := rename[old]; !seen {
+				rename[old] = body.yy.lex.nextLabel()
+			}
+		}
+	}
+
+	// Phase 1: assign a fresh name to every label defined in the body.
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Label:
+			def(t.Name)
+		case *For:
+			def(t.Label)
+			def(t.ContinueLabel)
+		case *While:
+			def(t.Label)
+			def(t.ContinueLabel)
+		case *Do:
+			def(t.Label)
+			def(t.ContinueLabel)
+		}
+		return true
+	})
+	if len(rename) == 0 {
+		return
+	}
+
+	// Phase 2: apply the renaming to every definition and reference.
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Label:
+			t.Name = rename[t.Name]
+			if t.yy.scope != nil {
+				t.Source = t.yy.scope.Add(&t.yy, 0, t.Name, t)
+			}
+		case *Jump:
+			if nw, ok := rename[t.Name]; ok {
+				t.Name = nw
+			}
+		case *For:
+			if nw, ok := rename[t.Label]; ok {
+				t.Label = nw
+			}
+			if nw, ok := rename[t.ContinueLabel]; ok {
+				t.ContinueLabel = nw
+			}
+		case *While:
+			if nw, ok := rename[t.Label]; ok {
+				t.Label = nw
+			}
+			if nw, ok := rename[t.ContinueLabel]; ok {
+				t.ContinueLabel = nw
+			}
+		case *Do:
+			if nw, ok := rename[t.Label]; ok {
+				t.Label = nw
+			}
+			if nw, ok := rename[t.ContinueLabel]; ok {
+				t.ContinueLabel = nw
+			}
+		}
+		return true
+	})
+}
+
 // autoInlineOne inlines function f at call site c.
 // Returns true if inlining was performed.
 func (s *Script) autoInlineOne(c *Call, f *Function) bool {
@@ -390,6 +479,13 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	// Clone the function body.
 	body := f.Body.Clone().(*Block)
 	reparent(body)
+
+	// Give every label inside the clone a fresh, unique name.  Cloning copies
+	// label names verbatim, so inlining the same callee at more than one call
+	// site in a single event/function would emit the same label twice -- which
+	// Second Life rejects.  Renaming per inline instance keeps each copy
+	// collision-free.  See autoRelabel.
+	autoRelabel(body)
 
 	// Build parameter -> expression map (same heuristic as Inline()).
 	params := map[*Variable]Expression{}
