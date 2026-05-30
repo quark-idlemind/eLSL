@@ -1,0 +1,110 @@
+NAME:	void tail recursion is rewritten as a loop (tail call -> param reassign + jump)
+INPUT:
+	countDown(integer n) {
+	    if (n <= 0) return;
+	    llOwnerSay((string)n);
+	    countDown(n - 1);
+	}
+	default { state_entry() { countDown(3); } }
+RESULT:
+	3
+	2
+	1
+OUTPUT:
+	countDown(integer n) {
+	    @ L_00001;
+	    if (n <= 0)
+	        return;
+	    llOwnerSay((string)n);
+	    --n;
+	    jump L_00001;
+	}
+	default {
+	    state_entry() {
+	        countDown(3);
+	    }
+	}
+
+NAME:	tail call as the last statement of an if-branch is rewritten as a loop
+INPUT:
+	loop(integer n) {
+	    llOwnerSay((string)n);
+	    if (n > 0)
+	        loop(n - 1);
+	}
+	default { state_entry() { loop(2); } }
+RESULT:
+	2
+	1
+	0
+OUTPUT:
+	loop(integer n) {
+	    @ L_00001;
+	    llOwnerSay((string)n);
+	    if (n > 0) {
+	        --n;
+	        jump L_00001;
+	    }
+	}
+	default {
+	    state_entry() {
+	        loop(2);
+	    }
+	}
+
+NAME:	value-returning tail recursion (accumulator) is rewritten as a loop
+INPUT:
+	integer sum(integer n, integer acc) {
+	    if (n <= 0) return acc;
+	    return sum(n - 1, acc + n);
+	}
+	default { state_entry() { llOwnerSay((string)sum(5, 0)); } }
+RESULT:
+	15
+OUTPUT:
+	integer sum(integer n, integer acc) {
+	    @ L_00001;
+	    if (n <= 0)
+	        return acc;
+	    integer __v_00001_n = n - 1;
+	    integer __v_00002_acc = acc + n;
+	    n = __v_00001_n;
+	    acc = __v_00002_acc;
+	    jump L_00001;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)sum(5, 0));
+	    }
+	}
+
+NAME:	tail call with cross-referencing arguments evaluates them before reassigning (temps)
+INPUT:
+	integer go(integer a, integer b, integer k) {
+	    if (k <= 0) return a;
+	    return go(b, a, k - 1);
+	}
+	default { state_entry() { llOwnerSay((string)go(1, 2, 3)); } }
+RESULT:
+	2
+
+NAME:	non-tail self-call (result used by an enclosing operator) stays recursive
+INPUT:
+	integer fact(integer n) {
+	    if (n <= 1) return 1;
+	    return n * fact(n - 1);
+	}
+	default { state_entry() { llOwnerSay((string)fact(5)); } }
+RESULT:
+	120
+OUTPUT:
+	integer fact(integer n) {
+	    if (n <= 1)
+	        return 1;
+	    return n * fact(n - 1);
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)fact(5));
+	    }
+	}

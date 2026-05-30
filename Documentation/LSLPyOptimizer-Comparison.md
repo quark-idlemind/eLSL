@@ -253,6 +253,7 @@ LSL-PyOptimizer has a dedicated function-argument optimizer that lslparse lacks:
 | Empty statement removal                              | Yes      | Yes             |
 | Single-statement block unwrapping                    | Yes      | Yes             |
 | Nested block merging (no variable decls)             | Yes      | Yes             |
+| Tail-recursion elimination (self-tail-call -> loop)  | Yes      | No              |
 | Typecast to same type removed                        | Yes      | Yes             |
 | Explicit cast insertion (`ExplicitCast`)             | No       | Yes (off, diagnostic use) |
 | Tab-in-string warning / handling                     | No       | Yes (WarnTabs / FoldTabs) |

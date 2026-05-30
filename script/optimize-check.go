@@ -390,6 +390,12 @@ func returns(n Node) bool {
 	switch t := n.(type) {
 	case *Return:
 		return true
+	case *Jump:
+		// An unconditional jump transfers control away, so this path does not
+		// fall off the end without returning.  Tail-recursion elimination turns
+		// "return f(...)" into "<reassign params>; jump top", and a user goto
+		// can do the same; either way the jump terminates the path here.
+		return true
 	case *Block:
 		if len(t.Statements) == 0 {
 			return false

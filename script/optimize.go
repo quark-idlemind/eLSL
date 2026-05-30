@@ -102,6 +102,11 @@ func (s *Script) Optimize() {
 
 	s.CheckReturnTypes()
 
+	// Turn self-tail-calls into loops before the main loop, so the resulting
+	// parameter reassignments and any now-dead code are cleaned up by the
+	// passes below.
+	s.TailRecursion()
+
 	// Initial pass at removing unreachable code.
 	s.WalkStates(nil)
 

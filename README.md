@@ -1238,6 +1238,29 @@ falls through and is dropped, orphaning the label), or a loop break-label
 whose `$break` became unreachable.  Labels are scoped per event/function, so
 the analysis is done per body.
 
+### Tail-Recursion Elimination
+
+A self-call in tail position -- the whole expression of a `return f(...)`, or a
+`f(...)` statement that is the last thing `f` does on its path -- is rewritten
+into a loop: the call arguments are assigned back to the parameters and control
+jumps to a label at the top of the body.  This reuses a single stack frame
+instead of recursing.  Arguments are still evaluated once, left to right; when
+an argument reads a parameter that an earlier assignment would overwrite (e.g.
+`f(b, a)`), the arguments are captured in temporaries first.
+
+```
+countDown(integer n) {                 countDown(integer n) {
+    if (n <= 0) return;                    @top;
+    llOwnerSay((string)n);        ->       if (n <= 0) return;
+    countDown(n - 1);                      llOwnerSay((string)n);
+}                                          --n;
+                                           jump top;
+                                       }
+```
+
+A self-call that is not in tail position (its result feeds an enclosing
+operator, or code runs after it) is left as ordinary recursion.
+
 ### Empty Statement and Block Cleanup
 
 - Empty statements are removed.
