@@ -214,7 +214,10 @@ func (s *Script) Sweep() {
 		for i, st := range b.Statements {
 			if !isReached(st) {
 				s.elide(st, "unreachable code")
-				b.Statements[i] = &NoStatement{}
+				// Carry the replaced statement's yy so the placeholder has a
+				// valid lexer: a later isReached/markReached on it (before the
+				// next pass drops NoStatements) would otherwise nil-deref.
+				b.Statements[i] = &NoStatement{yy: st.YY()}
 			}
 		}
 		return true

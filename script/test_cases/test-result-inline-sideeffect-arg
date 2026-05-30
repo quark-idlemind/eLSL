@@ -1,0 +1,18 @@
+NAME:	value-returning $inline that bails on side-effect arg still resolves
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 5; }
+	$inline integer twice(integer x) {
+	    return x + x;
+	}
+	default {
+	    state_entry() {
+	        integer a = twice(bump());
+	        llOwnerSay((string)a);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	10
+	1
+

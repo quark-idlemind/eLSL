@@ -79,7 +79,7 @@ func (s *Script) WalkStates(fn func(Node)) {
 		n.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 			if st, ok := n.(Statement); ok && !isReached(st) {
 				st.YYp().lex.Trace("Elide statement")
-				Replace(n, &NoStatement{})
+				Replace(n, &NoStatement{yy: n.YY()})
 			}
 			return true
 		})
@@ -88,7 +88,7 @@ func (s *Script) WalkStates(fn func(Node)) {
 		n.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 			if st, ok := n.(Statement); ok && !isReached(st) {
 				st.YYp().lex.Trace("Elide statement")
-				Replace(n, &NoStatement{})
+				Replace(n, &NoStatement{yy: n.YY()})
 			}
 			return true
 		})
@@ -147,7 +147,7 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 			}
 			if elide {
 				t.yy.lex.Trace("Elide statement")
-				t.Statements[i] = &NoStatement{}
+				t.Statements[i] = &NoStatement{yy: sn.YY()}
 				continue
 			}
 			switch st := sn.(type) {
