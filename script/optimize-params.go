@@ -1,13 +1,13 @@
 package script
 
 // UnusedParams removes parameters from user-defined functions when no call
-// site reads that parameter's value.  Enabled by #pragma unusedParams.
+// site reads that parameter's value.  Enabled by #pragma unused-params.
 //
 // The conservative v1 approach: if any call site passes a side-effect
 // argument at a candidate index, the parameter is left in place.
 func (s *Script) UnusedParams() {
 	defer s.TraceIn()()
-	if !s.lexer.pragmas["unusedParams"] {
+	if !s.lexer.pragmas["unused-params"] {
 		return
 	}
 

@@ -911,8 +911,8 @@ Applied via `#pragma NAME` or a command-line `-pragma NAME` flag.
 | `hoist`            | Hoist loop-invariant expressions out of loops                 |
 | `no-elide`         | Disable dead-code elision                                     |
 | `no-optimize`      | Disable the optimizer entirely                                |
-| `shrinkNames`      | Shorten identifier names to reduce script byte count          |
-| `unusedParams`     | Warn on unused function parameters                            |
+| `shrink-names`      | Shorten identifier names to reduce script byte count          |
+| `unused-params`     | Warn on unused function parameters                            |
 | `obfuscate`        | Remove all whitespace and rename all identifiers              |
 | `relabel`          | Rename identifiers only (no whitespace removal)               |
 | `print-call-tree`  | Print the function call tree after optimization               |

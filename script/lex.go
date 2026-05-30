@@ -1773,21 +1773,41 @@ func (x *yyLex) pragma(pragma string) {
 	case "elide-assignments":
 	case "full-float":
 	case "hoist":
+	case "merge-vars":
 	case "no-elide":
 	case "no-optimize":
-	case "shrinkNames":
-	case "standard":
-	case "mergeVars":
-	case "reorderDecls":
-	case "unusedParams":
 	case "print-call-tree":
 	case "print-tree-post":
 	case "print-tree-pre":
+	case "reorder-decls":
 	case "show-elides":
-	case "show-refs":
-	case "show-source":
 	case "show-inlines":
+	case "show-refs":
 	case "show-savings":
+	case "show-source":
+	case "shrink-names":
+	case "standard":
+	case "unused-params":
+
+	case "-auto-inline":
+	case "-elide-assignments":
+	case "-full-float":
+	case "-hoist":
+	case "-merge-vars":
+	case "-no-elide":
+	case "-no-optimize":
+	case "-print-call-tree":
+	case "-print-tree-post":
+	case "-print-tree-pre":
+	case "-reorder-decls":
+	case "-show-elides":
+	case "-show-inlines":
+	case "-show-refs":
+	case "-show-savings":
+	case "-show-source":
+	case "-shrink-names":
+	case "-standard":
+	case "-unused-params":
 
 	case "enhanced":
 		for _, pragma := range enhancedIdentifiers {

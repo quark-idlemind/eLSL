@@ -1,6 +1,6 @@
-NAME:	void-return-mergeVars
+NAME:	void-return-merge-vars
 INPUT:
-	#pragma mergeVars
+	#pragma merge-vars
 	myFunc(integer a) {
 		if (a) {
 			return;
@@ -19,7 +19,7 @@ OUTPUT:
 
 NAME:	void-return-in-if-unrelated-param
 INPUT:
-	#pragma mergeVars
+	#pragma merge-vars
 	myFunc(integer a, integer b) {
 		if (b) {
 			return;

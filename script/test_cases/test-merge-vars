@@ -1,6 +1,6 @@
 NAME:	basic-int-merge
 INPUT:
-	#pragma mergeVars
+	#pragma merge-vars
 	myFunc() {
 		if (_new_integer(1) > 0) {
 			integer a = _new_integer(5);
@@ -26,7 +26,7 @@ OUTPUT:
 
 NAME:	nested-no-merge
 INPUT:
-	#pragma mergeVars
+	#pragma merge-vars
 	myFunc() {
 		integer outer = _new_integer(1);
 		{
@@ -44,7 +44,7 @@ OUTPUT:
 
 NAME:	jump-no-merge
 INPUT:
-	#pragma mergeVars
+	#pragma merge-vars
 	myFunc() {
 		if (_new_integer(1) > 0) {
 			integer a = _new_integer(5);
@@ -72,7 +72,7 @@ OUTPUT:
 
 NAME:	type-mismatch-no-merge
 INPUT:
-	#pragma mergeVars
+	#pragma merge-vars
 	myFunc() {
 		if (_new_integer(1) > 0) {
 			integer a = _new_integer(5);
@@ -97,7 +97,7 @@ OUTPUT:
 
 NAME:	zero-init-insertion
 INPUT:
-	#pragma mergeVars
+	#pragma merge-vars
 	myFunc() {
 		integer result;
 		if (_new_integer(1) > 0) {
@@ -129,7 +129,7 @@ OUTPUT:
 
 NAME:	zero-init-insertion-keep
 INPUT:
-	#pragma mergeVars
+	#pragma merge-vars
 	myFunc() {
 		integer result;
 		if (_new_integer(1) > 0) {
@@ -163,7 +163,7 @@ OUTPUT:
 
 NAME:	zero-init-param-slot
 INPUT:
-	#pragma mergeVars
+	#pragma merge-vars
 	myFunc(integer p) {
 		llOwnerSay((string)p);
 		integer x;
@@ -181,7 +181,7 @@ OUTPUT:
 
 NAME:	three-way-merge
 INPUT:
-	#pragma mergeVars
+	#pragma merge-vars
 	myFunc() {
 		integer r;
 		if (_new_integer(1) == 1) {
@@ -241,7 +241,7 @@ OUTPUT:
 
 NAME:	param-slot-reuse-basic
 INPUT:
-	#pragma mergeVars
+	#pragma merge-vars
 	myFunc(integer p) {
 		if (p == 1) { llOwnerSay("one"); }
 		else        { llOwnerSay("other"); }
@@ -260,7 +260,7 @@ OUTPUT:
 
 NAME:	param-still-live-no-merge
 INPUT:
-	#pragma mergeVars
+	#pragma merge-vars
 	myFunc(integer p) {
 		if (p == 1) { llOwnerSay("one"); }
 		integer local = _new_integer(5);
@@ -277,7 +277,7 @@ OUTPUT:
 
 NAME:	param-sl-reuse-basic
 INPUT:
-	#pragma mergeVars
+	#pragma merge-vars
 	myFunc(integer p) {
 		llOwnerSay((string)p);
 		if (_new_integer(1) > 0) {
@@ -304,7 +304,7 @@ OUTPUT:
 
 NAME:	param-sl-no-merge-overlap
 INPUT:
-	#pragma mergeVars
+	#pragma merge-vars
 	myFunc(integer p) {
 		if (_new_integer(1) > 0) {
 			integer a = _new_integer(5);

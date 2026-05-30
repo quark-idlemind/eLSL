@@ -57,7 +57,7 @@ every call site.
 Only applies to user-defined functions, not to event handlers (which have
 fixed LSL signatures).
 
-This feature is enabled with `#pragma unusedParams` and is disabled by
+This feature is enabled with `#pragma unused-params` and is disabled by
 default.  Enabling by default will like require many test cases to be
 re-written.
 
@@ -231,7 +231,7 @@ System-defined names (LSL builtins, keywords, event names) are never renamed.
 The renamed script is semantically identical but nearly unreadable.
 
 This pass should be **opt-in**, gated behind a pragma or command-line flag,
-because it destroys debuggability.  Suggested flag: `$shrinkNames` pragma
+because it destroys debuggability.  Suggested flag: `$shrink-names` pragma
 at the top of the script, or a `-shrink` CLI flag.
 
 ### Name alphabet
@@ -347,7 +347,7 @@ if s.Options.ShrinkNames {
 }
 ```
 
-Use the `#pragma shrinkNames` to set set this field.  It is parsed
+Use the `#pragma shrink-names` to set set this field.  It is parsed
 in `optimize-expand.go` (alongside other pragmas like `$noSideEffect`).
 
 #### Insertion in pipeline

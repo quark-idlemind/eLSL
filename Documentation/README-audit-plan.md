@@ -35,8 +35,8 @@ line 1722) contains two pragmas not in the README:
 
 | Pragma         | What it does                                       |
 |----------------|----------------------------------------------------|
-| `mergeVars`    | Merge sibling-scope locals of the same type into one slot, and reuse parameter slots for body-level locals declared after the parameter's last read.  See `script/optimize-varmerge.go`. |
-| `reorderDecls` | Reorder the leading run of body-level declarations by usage frequency so most-used locals land in the cheap 1-4 fast-slot window.  Respects data dependencies and side-effect order.  See `script/optimize-declreorder.go`. |
+| `merge-vars`    | Merge sibling-scope locals of the same type into one slot, and reuse parameter slots for body-level locals declared after the parameter's last read.  See `script/optimize-varmerge.go`. |
+| `reorder-decls` | Reorder the leading run of body-level declarations by usage frequency so most-used locals land in the cheap 1-4 fast-slot window.  Respects data dependencies and side-effect order.  See `script/optimize-declreorder.go`. |
 
 Add both rows to the pragma table in alphabetical-by-spirit order
 (the existing table is roughly grouped: optimization pragmas first,
@@ -50,7 +50,7 @@ Write Chain Folding, Dead Code Elimination, etc.).  Three recent
 passes are not described:
 
 - **Local Variable Slot Merging** (`MergeVars`, gated on
-  `#pragma mergeVars`).  Implementation in
+  `#pragma merge-vars`).  Implementation in
   `script/optimize-varmerge.go`.  Sibling-scope merge (phase 1) plus
   parameter slot reuse (phase 2).
 - **Dead Init Elimination** (`ElideDeadInits`, runs unconditionally).
@@ -58,7 +58,7 @@ passes are not described:
   `integer x; x = pure_expr;` at body level into
   `integer x = pure_expr;` when the RHS is transportable.
 - **Declaration Reordering for Fast-Slot Promotion** (`ReorderDecls`,
-  gated on `#pragma reorderDecls`).  Implementation in
+  gated on `#pragma reorder-decls`).  Implementation in
   `script/optimize-declreorder.go`.  Frequency-ordered placement of
   the leading run of declarations, with optional init separation when
   byte savings exceed implicit zero-init cost.

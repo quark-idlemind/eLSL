@@ -5,7 +5,7 @@ package script
 // variables are declared first, promoting them into the 4-slot fast-access
 // window (slots 1-4 cost 14 bytes/access; slots 5+ cost 15 bytes/access).
 //
-// Enabled by #pragma reorderDecls.
+// Enabled by #pragma reorder-decls.
 //
 // Bench result (bench-param-slot, 2026-05-23): function parameters do NOT
 // consume local fast slots.  Locals always get their own 1-4 window.
@@ -46,7 +46,7 @@ func (s *Script) ReorderDecls() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
 
-	if !s.lexer.pragmas["reorderDecls"] {
+	if !s.lexer.pragmas["reorder-decls"] {
 		return
 	}
 

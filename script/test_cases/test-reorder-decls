@@ -1,6 +1,6 @@
 NAME:	basic-reorder-no-init
 INPUT:
-	#pragma reorderDecls
+	#pragma reorder-decls
 	myFunc() {
 		integer rare;
 		integer frequent;
@@ -24,7 +24,7 @@ OUTPUT:
 
 NAME:	init-dependency-kept
 INPUT:
-	#pragma reorderDecls
+	#pragma reorder-decls
 	myFunc() {
 		integer a = _new_integer(5);
 		integer b = a + 1;
@@ -62,7 +62,7 @@ OUTPUT:
 
 NAME:	init-dependency-separated
 INPUT:
-	#pragma reorderDecls
+	#pragma reorder-decls
 	myFunc() {
 		integer a = _new_integer(5);
 		integer b = a + 1;
@@ -100,8 +100,8 @@ OUTPUT:
 
 NAME:	merge-then-reorder-result-first
 INPUT:
-	#pragma mergeVars
-	#pragma reorderDecls
+	#pragma merge-vars
+	#pragma reorder-decls
 	myFunc() {
 		integer result;
 		if (_new_integer(1) > 0) {
@@ -139,8 +139,8 @@ OUTPUT:
 
 NAME:	merge-then-reorder
 INPUT:
-	#pragma mergeVars
-	#pragma reorderDecls
+	#pragma merge-vars
+	#pragma reorder-decls
 	myFunc() {
 		integer result;
 		if (_new_integer(1) > 0) {
@@ -170,7 +170,7 @@ OUTPUT:
 
 NAME:	side-effect-order-preserved
 INPUT:
-	#pragma reorderDecls
+	#pragma reorder-decls
 	integer sideA() { llOwnerSay("A"); return 1; }
 	integer sideB() { llOwnerSay("B"); return 2; }
 	myFunc() {

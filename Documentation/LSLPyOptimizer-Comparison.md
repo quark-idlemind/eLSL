@@ -165,7 +165,7 @@ Both tools fold constant expressions at compile time.
 | Unused global variables                              | Yes      | Yes (DCR)       |
 | Dead expressions (SEF, result discarded)             | Yes      | Yes (DCR)       |
 | Overwritten-before-read assignments (elide-assignments) | Yes (opt-in pragma) | Partial (via single-read tracking) |
-| Unused function parameters (unusedParams)            | Yes (opt-in pragma) | No              |
+| Unused function parameters (unused-params)            | Yes (opt-in pragma) | No              |
 
 ### 4.4 Boolean and Comparison Optimizations
 
@@ -268,7 +268,7 @@ LSL-PyOptimizer has a dedicated function-argument optimizer that lslparse lacks:
 
 | Feature                                              | lslparse | LSL-PyOptimizer |
 |------------------------------------------------------|----------|-----------------|
-| Rename identifiers to shortest names by usage freq  | Yes (`shrinkNames` pragma) | Yes (`ShrinkNames` option, off by default) |
+| Rename identifiers to shortest names by usage freq  | Yes (`shrink-names` pragma) | Yes (`ShrinkNames` option, off by default) |
 | Skip names that collide with LSL keywords/builtins  | Yes      | Yes             |
 | Rename local variables separately from globals       | Yes      | Yes             |
 | `#preserve` to protect specific names from renaming | Yes      | No              |
@@ -282,7 +282,7 @@ equivalent.
 
 ### 4.13 Unused Parameter Removal (lslparse only)
 
-With `#pragma unusedParams`, function parameters that are never read inside
+With `#pragma unused-params`, function parameters that are never read inside
 the function body are removed from both the declaration and every call site,
 as long as no removed argument position contains a side-effect-producing
 expression.  PyOptimizer has no equivalent.
@@ -297,7 +297,7 @@ N=3 calls.  PyOptimizer has no equivalent.
 
 ### 4.15 Local Variable Slot Merging (lslparse only)
 
-With `#pragma mergeVars`, local variables in non-overlapping (sibling) scopes
+With `#pragma merge-vars`, local variables in non-overlapping (sibling) scopes
 of the same type are merged into a single slot, reducing per-call memory.
 Phase 1 collapses sibling-scope locals into a synthetic `__ZZ*` slot.
 Phase 2 reuses parameter slots for body-level locals declared after the
@@ -313,7 +313,7 @@ PyOptimizer does not perform this specific transformation.
 
 ### 4.17 Declaration Reordering for Fast-Slot Promotion (lslparse only)
 
-With `#pragma reorderDecls`, lslparse reorders the leading run of body-level
+With `#pragma reorder-decls`, lslparse reorders the leading run of body-level
 declarations by usage frequency so the most-used locals land in the four
 fast-access slots (14 bytes/access) rather than slower slots (15 bytes/access).
 Dependency edges between initializers are respected; a high-frequency
@@ -426,9 +426,9 @@ Both tools support inlining, but with different maturity and scope.
   `llGetKey`, or `llGetCreator` within a basic block are hoisted into a
   single local cache at three or more uses.
 
-- **Variable slot merging and declaration reordering.** `#pragma mergeVars`
+- **Variable slot merging and declaration reordering.** `#pragma merge-vars`
   merges locals in sibling scopes and reuses parameter slots; `#pragma
-  reorderDecls` promotes the most-used locals into the four cheap fast-access
+  reorder-decls` promotes the most-used locals into the four cheap fast-access
   slots.  Both reduce per-call bytecode cost.
 
 - **AND-expansion.** `if (a && b && c)` with side-effect-free operands is

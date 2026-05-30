@@ -4,7 +4,7 @@ import "sort"
 
 // ShrinkNames renames every user-defined identifier to the shortest available
 // name, ordered by reference frequency so the most-used identifiers get the
-// shortest names.  Enabled by #pragma shrinkNames.
+// shortest names.  Enabled by #pragma shrink-names.
 //
 // Alphabet: a-z (26), A-Z (26), then two-character combinations aa-ZZ (2704).
 // Names that collide with LSL keywords, type names, builtin functions,
@@ -14,7 +14,7 @@ import "sort"
 // subsequent pass should run after it.
 func (s *Script) ShrinkNames() {
 	defer s.TraceIn()()
-	if !s.lexer.pragmas["shrinkNames"] {
+	if !s.lexer.pragmas["shrink-names"] {
 		return
 	}
 

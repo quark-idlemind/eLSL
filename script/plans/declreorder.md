@@ -208,10 +208,10 @@ we separated it rather than omitting it).
 
 ## 5. Pragma Gate
 
-Gate on `#pragma reorderDecls`.  Pattern identical to `MergeVars`, `ShrinkNames`, etc.
+Gate on `#pragma reorder-decls`.  Pattern identical to `MergeVars`, `ShrinkNames`, etc.
 
 ```go
-if !s.lexer.pragmas["reorderDecls"] {
+if !s.lexer.pragmas["reorder-decls"] {
     return
 }
 ```
@@ -254,7 +254,7 @@ Two no-init declarations; the one used more often should end up first.
 ```
 NAME:   basic-reorder-no-init
 INPUT:
-    #pragma reorderDecls
+    #pragma reorder-decls
     myFunc() {
         integer rare;
         integer frequent;
@@ -286,7 +286,7 @@ require separation and savings < cost, keep them in original order.
 ```
 NAME:   init-dependency-kept
 INPUT:
-    #pragma reorderDecls
+    #pragma reorder-decls
     myFunc() {
         integer a = 5;
         integer b = a + 1;
@@ -347,8 +347,8 @@ most-referenced merged slot gets slot 1.
 ```
 NAME:   merge-then-reorder
 INPUT:
-    #pragma mergeVars
-    #pragma reorderDecls
+    #pragma merge-vars
+    #pragma reorder-decls
     myFunc() {
         integer result;
         if (llGetAgentCount() > 0) {

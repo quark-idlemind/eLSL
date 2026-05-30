@@ -1,6 +1,6 @@
 NAME:	basic-unused
 INPUT:
-	#pragma unusedParams
+	#pragma unused-params
 	foo(integer x) {
 		llOwnerSay("hi");
 	}
@@ -15,7 +15,7 @@ OUTPUT:
 
 NAME:	basic-used
 INPUT:	foo(1)
-	#pragma unusedParams
+	#pragma unused-params
 	foo(integer x) {
 		llOwnerSay((string)x);
 	}
@@ -24,7 +24,7 @@ OUTPUT:
 
 NAME:	mixed-params
 INPUT:
-	#pragma unusedParams
+	#pragma unused-params
 	foo(integer x, integer y) {
 		llOwnerSay((string)y);
 	}
@@ -39,7 +39,7 @@ OUTPUT:
 
 NAME:	multiple-callers
 INPUT:
-	#pragma unusedParams
+	#pragma unused-params
 	foo(integer x, integer y) {
 		llOwnerSay((string)y);
 	}
@@ -60,7 +60,7 @@ OUTPUT:
 
 NAME:	no-unused
 INPUT:	foo(1, 2)
-	#pragma unusedParams
+	#pragma unused-params
 	foo(integer x, integer y) {
 		llOwnerSay((string)x + (string)y);
 	}
@@ -69,7 +69,7 @@ OUTPUT:
 
 NAME:	event-unchanged
 INPUT:
-	#pragma unusedParams
+	#pragma unused-params
 	default {
 		listen(integer channel, string name, string msg, key id) {
 			llOwnerSay(msg);
@@ -84,7 +84,7 @@ OUTPUT:
 
 NAME:	side-effect-arg-conserved
 INPUT:
-	#pragma unusedParams
+	#pragma unused-params
 	integer g;
 	foo(integer x) {
 		llOwnerSay("hi");
@@ -107,7 +107,7 @@ OUTPUT:
 
 NAME:	branch-used
 INPUT:	foo(1)
-	#pragma unusedParams
+	#pragma unused-params
 	foo(integer x) {
 		if (1) {
 			llOwnerSay((string)x);

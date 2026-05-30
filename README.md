@@ -101,7 +101,7 @@ as a comment block so you can re-import and edit it later.
 **Developer-Friendly Tooling**
 
 - Full C-style preprocessor (`#include`, `#define`, `#ifdef`, `#repeat`, etc.)
-- Pragmas for fine control (`#pragma shrinkNames`, `auto-inline`, `obfuscate`, etc.)
+- Pragmas for fine control (`#pragma shrink-names`, `auto-inline`, `obfuscate`, etc.)
 - Semantic checks, cross-references, and debug output options
 - Configuration via `.lslrc` files and rich command-line interface
 
@@ -186,7 +186,7 @@ key += value
 |------------------|-------------------------------------------------------------------------|---------|
 | `.verbose`       | Enable verbose output (1 = on, 0 = off)                                 | `.verbose = 1` |
 | `.include`       | Add include search path(s)                                              | `.include = /path/to/libs` |
-| `.pragma`        | Activate a pragma                                                       | `.pragma = shrinkNames` |
+| `.pragma`        | Activate a pragma                                                       | `.pragma = shrink-names` |
 | `.preamble`      | Always parse this file before the main source                           | `.preamble = common.eLSL` |
 | `NAME`           | Define a macro (any key that doesn't start with `.`)                    | `DEBUG = 1`<br>`MAX_ITEMS = 64` |
 
@@ -196,7 +196,7 @@ You can define multiple values for the same key by using `+=`:
 .include = /usr/local/lsl/lib
 .include += ./vendor
 .pragma = obfuscate
-.pragma += shrinkNames
+.pragma += shrink-names
 ```
 
 #### Examples
@@ -212,7 +212,7 @@ You can define multiple values for the same key by using `+=`:
 .include += ./lib
 
 # Enable useful optimizations by default
-.pragma = shrinkNames
+.pragma = shrink-names
 .pragma += elide-assignments
 .pragma += auto-inline
 
@@ -804,13 +804,13 @@ file.
 | `no-elide`          | Disable all dead-code and dead-variable elision          |
 | `no-optimize`       | Disable the entire optimization pipeline                 |
 | `standard`          | Accept only standard LSL syntax; reject all eLSL extensions (set by `--std` or `--pp`) |
-| `shrinkNames`       | Rename all user-defined identifiers to the shortest possible names, ordered by usage frequency (most-used gets single-letter names) |
-| `unusedParams`      | Remove function parameters that are never read           |
+| `shrink-names`       | Rename all user-defined identifiers to the shortest possible names, ordered by usage frequency (most-used gets single-letter names) |
+| `unused-params`      | Remove function parameters that are never read           |
 | `obfuscate`         | Rename all identifiers and strip all whitespace (implies `relabel`) |
 | `relabel`           | Replace all identifiers with generated names             |
 | `hoist`             | (Experimental) Promote frequently-repeated float constants to global variables |
-| `mergeVars`         | Merge sibling-scope locals of the same type into one slot, and reuse parameter slots for body-level locals declared after the parameter's last read |
-| `reorderDecls`      | Reorder the leading run of body-level declarations by usage frequency so the most-used locals land in the cheap 1-4 fast-slot window |
+| `merge-vars`         | Merge sibling-scope locals of the same type into one slot, and reuse parameter slots for body-level locals declared after the parameter's last read |
+| `reorder-decls`      | Reorder the leading run of body-level declarations by usage frequency so the most-used locals land in the cheap 1-4 fast-slot window |
 | `print-call-tree`   | Dump the function call tree as a comment in the output   |
 | `print-tree-pre`    | Dump the AST before optimization as a comment            |
 | `print-tree-post`   | Dump the AST after optimization as a comment             |
@@ -937,7 +937,7 @@ so that observable behaviour is unchanged.  `$reference(name)` pins a
 variable so its writes are preserved even when no in-script reader exists
 (intended for variables observed by external tooling).
 
-**Unused function parameters:** With `#pragma unusedParams`, function
+**Unused function parameters:** With `#pragma unused-params`, function
 parameters that are never read inside the function body are removed from both
 the function declaration and all call sites (provided no call site passes a
 side-effect-producing argument at that position).
@@ -1262,7 +1262,7 @@ Functions with `NoSideEffect` but state-dependent return values (e.g.
 
 ### Local Variable Slot Merging (opt-in)
 
-With `#pragma mergeVars`, local variables in non-overlapping (sibling) scopes
+With `#pragma merge-vars`, local variables in non-overlapping (sibling) scopes
 of the same type are merged into a single slot, reducing per-call memory.
 Phase 1 collapses sibling-scope locals into a synthetic `__ZZ*` slot so the
 second scope reuses the first slot's allocation instead of declaring a new one.
@@ -1287,7 +1287,7 @@ integer x = n + 1;
 
 ### Declaration Reordering for Fast-Slot Promotion (opt-in)
 
-With `#pragma reorderDecls`, the leading run of body-level variable
+With `#pragma reorder-decls`, the leading run of body-level variable
 declarations is reordered by usage frequency so the most-used locals land
 in the fast-access window (slots 1-4, 14 bytes/access vs 15 bytes for
 slot 5+).  Dependency edges between initializers are respected; when a
@@ -1305,7 +1305,7 @@ visible.
 
 ### Name Shrinking (opt-in)
 
-With `#pragma shrinkNames`, every user-defined identifier (variables,
+With `#pragma shrink-names`, every user-defined identifier (variables,
 functions, states) is renamed to the shortest available name.  Names are
 assigned in order of usage frequency: the most-used identifier gets a
 single-letter name, the next most-used gets the next letter, and so on.
@@ -1316,7 +1316,7 @@ This typically saves hundreds of bytes on large scripts.
 
 ### Unused Parameter Removal (opt-in)
 
-With `#pragma unusedParams`, parameters that are declared in a function
+With `#pragma unused-params`, parameters that are declared in a function
 signature but never read inside the body are removed from both the
 declaration and all call sites.  Arguments at removed positions are dropped
 from every call as long as none of them has side effects.

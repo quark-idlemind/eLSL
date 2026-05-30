@@ -46,7 +46,7 @@ func zeroExprForType(t KeyWord, yy yySymType) Expression {
 
 // MergeVars merges local variables in non-overlapping (sibling) scopes of the
 // same type into a single slot, reducing per-call memory footprint.
-// Enabled by #pragma mergeVars.
+// Enabled by #pragma merge-vars.
 //
 // Phase 1: merge sibling-scope locals into synthetic __ZZ* slots.
 // Phase 2: reuse parameter slots for locals declared after the parameter's
@@ -55,7 +55,7 @@ func (s *Script) MergeVars() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
 
-	if !s.lexer.pragmas["mergeVars"] {
+	if !s.lexer.pragmas["merge-vars"] {
 		return
 	}
 

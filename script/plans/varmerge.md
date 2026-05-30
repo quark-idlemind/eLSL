@@ -12,8 +12,8 @@ It is intended for Sonnet 4.6 to implement without further input.
 | Section | Status | Notes |
 |---------|--------|-------|
 | §3 Algorithm Overview | DONE | Implemented as specified |
-| §4.1 Pragma gate | DONE | `#pragma mergeVars` gates the pass |
-| §4.2 New file | DONE | `script/optimize-varmerge.go` created; `script/lex.go` also needed a `case "mergeVars":` line in the pragma whitelist (plan said only `optimize.go` would be touched -- this was an omission in the plan) |
+| §4.1 Pragma gate | DONE | `#pragma merge-vars` gates the pass |
+| §4.2 New file | DONE | `script/optimize-varmerge.go` created; `script/lex.go` also needed a `case "merge-vars":` line in the pragma whitelist (plan said only `optimize.go` would be touched -- this was an omission in the plan) |
 | §4.3 `hasJump` | DONE | Implemented as specified |
 | §4.4 `zeroExprForType` | DONE | Implemented as specified |
 | §4.5 Data structures | DONE | `localVar` struct as specified |
@@ -179,17 +179,17 @@ whose value is never read before being overwritten.
 
 ### 4.1 Pragma Gate  ✓
 
-Gate on `#pragma mergeVars`.  Add the check at the top of `MergeVars()`:
+Gate on `#pragma merge-vars`.  Add the check at the top of `MergeVars()`:
 
 ```go
-if !s.lexer.pragmas["mergeVars"] {
+if !s.lexer.pragmas["merge-vars"] {
     return
 }
 ```
 
 Pattern identical to `ShrinkNames`, `HoistConstants`, `UnusedParams`.
 
-### 4.2 New File: `script/optimize-varmerge.go`  ✓ (also added `case "mergeVars":` to `lex.go` pragma whitelist -- plan omission)
+### 4.2 New File: `script/optimize-varmerge.go`  ✓ (also added `case "merge-vars":` to `lex.go` pragma whitelist -- plan omission)
 
 Create this file in the `script` package.  It contains:
 
@@ -253,7 +253,7 @@ func (s *Script) MergeVars() {
     defer s.TraceIn()()
     defer s.bailOnFailure()
 
-    if !s.lexer.pragmas["mergeVars"] {
+    if !s.lexer.pragmas["merge-vars"] {
         return
     }
 
@@ -567,7 +567,7 @@ format as `test-shrink-names` (NAME/INPUT/OUTPUT blocks).
 ```
 NAME:   basic-int-merge
 INPUT:
-    #pragma mergeVars
+    #pragma merge-vars
     myFunc() {
         if (1) {
             integer a = 5;
@@ -593,7 +593,7 @@ OUTPUT:
 ```
 
 Note: the optimizer will fold `if (1)` and simplify further if other pragmas
-are in effect; for the test use `#pragma mergeVars` alone so that folding does
+are in effect; for the test use `#pragma merge-vars` alone so that folding does
 not obscure the merge.  If the constant-folding optimizer runs unconditionally
 (not pragma-gated), choose a non-constant condition such as `if (llGetAgentCount() > 0)`.
 
@@ -604,7 +604,7 @@ Two variables where one is nested inside the other must NOT be merged.
 ```
 NAME:   nested-no-merge
 INPUT:
-    #pragma mergeVars
+    #pragma merge-vars
     myFunc() {
         integer outer = 1;
         {
@@ -626,7 +626,7 @@ OUTPUT:
 ```
 NAME:   jump-no-merge
 INPUT:
-    #pragma mergeVars
+    #pragma merge-vars
     myFunc() {
         if (1) {
             integer a = 5;
@@ -659,7 +659,7 @@ OUTPUT:
 ```
 NAME:   type-mismatch-no-merge
 INPUT:
-    #pragma mergeVars
+    #pragma merge-vars
     myFunc() {
         if (1) {
             integer a = 5;
@@ -699,7 +699,7 @@ should elide the zero-init.
 ```
 NAME:   zero-init-cleanup
 INPUT:
-    #pragma mergeVars
+    #pragma merge-vars
     myFunc() {
         integer result;
         if (llGetAgentCount() > 0) {
@@ -730,7 +730,7 @@ slot.
 ```
 NAME:   three-way-merge
 INPUT:
-    #pragma mergeVars
+    #pragma merge-vars
     integer condition();
     myFunc() {
         integer r;
@@ -916,7 +916,7 @@ parameter slot:
 
 ### 8.6 Gate  ✓
 
-Parameter reuse is part of `#pragma mergeVars` — no separate pragma needed.
+Parameter reuse is part of `#pragma merge-vars` — no separate pragma needed.
 It is simply an additional sub-pass that runs if the basic pass is enabled.
 
 ### 8.7 Test Cases for Parameter Reuse  ✓ (4 tests: 2 regular-local, 2 _sl*-synthetic)
@@ -926,7 +926,7 @@ Add to `script/test_cases/test-merge-vars`:
 ```
 NAME:   param-slot-reuse-basic
 INPUT:
-    #pragma mergeVars
+    #pragma merge-vars
     integer condition();
     myFunc(integer p) {
         if (p == 1) { llOwnerSay("one"); }
@@ -952,7 +952,7 @@ The declaration `integer local = condition();` becomes `p = condition();`.
 ```
 NAME:   param-still-live-no-merge
 INPUT:
-    #pragma mergeVars
+    #pragma merge-vars
     integer condition();
     myFunc(integer p) {
         if (p == 1) { llOwnerSay("one"); }
@@ -980,7 +980,7 @@ OUTPUT:
 |------|--------|--------|
 | `script/optimize-varmerge.go` | **Create (new file)** -- all new code | ✓ created |
 | `script/optimize.go` | Add 5 lines after `s.CheckVars()` (section 4.7) | ✓ done |
-| `script/lex.go` | Add `case "mergeVars":` to pragma whitelist | ✓ done (plan omission) |
+| `script/lex.go` | Add `case "merge-vars":` to pragma whitelist | ✓ done (plan omission) |
 | `script/test_cases/test-merge-vars` | **Create (new file)** -- 11 test cases | ✓ created |
 
 ---

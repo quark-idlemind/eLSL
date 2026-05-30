@@ -1,6 +1,6 @@
 NAME:	basic-function
 INPUT:
-	#pragma shrinkNames
+	#pragma shrink-names
 	myFunc(integer myParam) {
 		llOwnerSay((string)myParam);
 	}
@@ -15,7 +15,7 @@ OUTPUT:
 
 NAME:	global-variable
 INPUT:
-	#pragma shrinkNames
+	#pragma shrink-names
 	integer myGlobal;
 	default {
 		state_entry() {
@@ -29,7 +29,7 @@ OUTPUT:
 
 NAME:	multiple-identifiers
 INPUT:
-	#pragma shrinkNames
+	#pragma shrink-names
 	integer alpha;
 	integer beta;
 	default {
@@ -46,7 +46,7 @@ OUTPUT:
 
 NAME:	no-rename-default-state
 INPUT:
-	#pragma shrinkNames
+	#pragma shrink-names
 	default {
 		state_entry() {
 			llOwnerSay("hi");
@@ -57,7 +57,7 @@ OUTPUT:
 
 NAME:	state-renamed
 INPUT:
-	#pragma shrinkNames
+	#pragma shrink-names
 	default {
 		state_entry() {
 			state active;
@@ -74,7 +74,7 @@ OUTPUT:
 
 NAME:	event-handler-name-unchanged
 INPUT:
-	#pragma shrinkNames
+	#pragma shrink-names
 	default {
 		touch_start(integer num_detected) {
 			llOwnerSay((string)num_detected);
@@ -85,7 +85,7 @@ OUTPUT:
 
 NAME:	builtin-not-renamed
 INPUT:
-	#pragma shrinkNames
+	#pragma shrink-names
 	default {
 		state_entry() {
 			llOwnerSay("hello");
@@ -96,7 +96,7 @@ OUTPUT:
 
 NAME:	reference-pragma-protected
 INPUT:
-	#pragma shrinkNames
+	#pragma shrink-names
 	$reference(myFunc);
 	myFunc() {
 		llOwnerSay("hi");
@@ -126,7 +126,7 @@ OUTPUT:
 
 NAME:	frequency-ordering
 INPUT:
-	#pragma shrinkNames
+	#pragma shrink-names
 	integer rarely;
 	integer often;
 	default {
