@@ -7,6 +7,72 @@ func (x *yyLex) nextLabel() string {
 	return fmt.Sprintf("L_%05d", x.labelIndex)
 }
 
+// ElideDeadLabels removes labels that no jump targets.  A label is purely a
+// jump target, so one that nothing jumps to is a no-op marker: dropping it
+// never changes behaviour, and it wastes bytes.
+//
+// Such labels arise from lowering -- most commonly the end-label of an inlined
+// value-returning function whose only return was the tail return.  The tail
+// return becomes "result = expr; jump end;", the trailing jump is then dropped
+// (it would fall straight through), and the end-label is left behind with
+// nothing jumping to it.
+//
+// Labels are scoped to their enclosing event or function: a jump can only
+// target a label in the same body.  The analysis is therefore per body --
+// collect every name a Jump targets, then drop every Label statement whose name
+// is not in that set.  Loop break/continue labels are string fields on the
+// loop node (lowered to Label nodes later, by Simplify) and always have a
+// matching jump, so they are never removed here.
+func (s *Script) ElideDeadLabels() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.reparentIfNeeded()
+
+	elideIn := func(body *Block) {
+		if body == nil {
+			return
+		}
+		targeted := map[string]bool{}
+		body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			if j, ok := n.(*Jump); ok {
+				targeted[j.Name] = true
+			}
+			return true
+		})
+		body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			b, ok := n.(*Block)
+			if !ok {
+				return true
+			}
+			w := 0
+			for _, st := range b.Statements {
+				if lbl, ok := st.(*Label); ok && !targeted[lbl.Name] {
+					s.changed = true
+					continue
+				}
+				b.Statements[w] = st
+				w++
+			}
+			b.Statements = b.Statements[:w]
+			return true
+		})
+	}
+
+	// Jumps and labels only live inside function and event bodies; process
+	// each body on its own and do not descend into it from the outer walk.
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Function:
+			elideIn(t.Body)
+			return false
+		case *Event:
+			elideIn(t.Body)
+			return false
+		}
+		return true
+	})
+}
+
 func (s *Script) FixBreaks() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()

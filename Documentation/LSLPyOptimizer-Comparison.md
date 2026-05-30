@@ -160,6 +160,7 @@ Both tools fold constant expressions at compile time.
 | Dead branches (`if(TRUE)`, `if(0)`)                 | Yes      | Yes (DCR + ConstFold) |
 | Dead loops (`while(FALSE)`)                          | Yes      | Yes             |
 | Unreachable statements after unconditional jump/return | Yes    | Yes             |
+| Dead labels (no `jump` targets the label)            | Yes      | Yes (DCR)       |
 | Unused local variables                               | Yes      | Yes (DCR)       |
 | Unused global variables                              | Yes      | Yes (DCR)       |
 | Dead expressions (SEF, result discarded)             | Yes      | Yes (DCR)       |

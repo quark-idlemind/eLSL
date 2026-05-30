@@ -1209,6 +1209,16 @@ a = a;  // removed entirely
 A `jump` that targets the label immediately following it is removed, along
 with the label when it is no longer needed.
 
+### Dead Label Elimination
+
+A label that no `jump` targets is removed.  A label is purely a jump target,
+so one nothing jumps to is a no-op that only wastes bytes.  Such labels are
+left behind by lowering -- for example the end-label of an inlined value-
+returning function whose only return was the tail return (the trailing jump
+falls through and is dropped, orphaning the label), or a loop break-label
+whose `$break` became unreachable.  Labels are scoped per event/function, so
+the analysis is done per body.
+
 ### Empty Statement and Block Cleanup
 
 - Empty statements are removed.

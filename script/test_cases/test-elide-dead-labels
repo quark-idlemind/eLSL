@@ -1,0 +1,113 @@
+NAME:	a label that nothing jumps to is removed; a live loop label is kept
+INPUT:
+	default {
+	    state_entry() {
+	        integer i = 0;
+	        @loop;
+	        llOwnerSay((string)i);
+	        i = i + 1;
+	        if (i < 2) jump loop;
+	        @dead;
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	0
+	1
+	done
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i = 0;
+	        @ loop;
+	        llOwnerSay((string)i);
+	        ++i;
+	        if (i < 2)
+	            jump loop;
+	        llOwnerSay("done");
+	    }
+	}
+
+NAME:	a label targeted only by a jump in a nested block is kept (per-body scope, not block-local)
+INPUT:
+	integer flag;
+	default {
+	    state_entry() {
+	        if (flag) {
+	            jump done;
+	        }
+	        llOwnerSay("middle");
+	        @done;
+	        llOwnerSay("end");
+	    }
+	}
+RESULT:
+	middle
+	end
+OUTPUT:
+	integer flag;
+	default {
+	    state_entry() {
+	        if (flag)
+	            jump done;
+	        llOwnerSay("middle");
+	        @ done;
+	        llOwnerSay("end");
+	    }
+	}
+
+NAME:	a loop break-label whose jump was swept as unreachable is removed (lowered to a Label node only by Simplify)
+INPUT:
+	default {
+	    state_entry() {
+	        integer i;
+	        while (i < 3) {
+	            llOwnerSay("x");
+	            return;
+	            $break;
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	x
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i;
+	        while (i < 3) {
+	            llOwnerSay("x");
+	            return;
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+
+NAME:	auto-inline leaves no dead end-label when a value-returning callee falls through its tail return
+INPUT:
+	#pragma auto-inline
+	integer g;
+	integer setup() {
+	    g = g + 1;
+	    llOwnerSay("s");
+	    return g;
+	}
+	default {
+	    state_entry() {
+	        setup();
+	        setup();
+	    }
+	}
+RESULT:
+	s
+	s
+OUTPUT:
+	integer g;
+	default {
+	    state_entry() {
+	        ++g;
+	        llOwnerSay("s");
+	        ++g;
+	        llOwnerSay("s");
+	    }
+	}

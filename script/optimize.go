@@ -172,6 +172,11 @@ func (s *Script) Optimize() {
 	s.CheckGlobalConstants()
 	s.CheckReturns()
 	s.Simplify()
+	// Run after Simplify: it lowers loop break/continue labels (For/While/Do
+	// .Label fields) into real Label nodes, so by now every label -- including
+	// a break label whose jump was swept as unreachable -- is a Label node and
+	// visible to the dead-label scan.
+	s.ElideDeadLabels()
 	s.UnusedParams()
 	s.ShrinkNames()
 	reparent(s)
