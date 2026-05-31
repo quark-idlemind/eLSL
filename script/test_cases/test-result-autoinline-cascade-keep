@@ -1,0 +1,47 @@
+NAME:	auto-inline break-even accounts for cascade: a helper duplicated via a multiply-inlined wrapper is kept
+INPUT:
+	#pragma auto-inline
+	// big() is called once, from wrap().  wrap() is called 3 times, so wrap is
+	// inlined 3x -- which would replicate big()'s body 3 times.  The break-even
+	// must use the effective copy count (3), not the direct call count (1): at 3
+	// copies, keeping big() as a function is far cheaper (measured 825 vs 1360
+	// bytes).  Before the cascade fix, big() was inlined (3 copies).
+	integer big(integer x) {
+	    integer a = x + 1;
+	    integer b = a * 2;
+	    integer c = b - 3;
+	    integer d = c * c;
+	    integer e = d + a + b + c;
+	    return e + x;
+	}
+	wrap() {
+	    integer r = big(2);
+	    llOwnerSay((string)r);
+	}
+	default {
+	    state_entry() {
+	        wrap();
+	        wrap();
+	        wrap();
+	    }
+	}
+OUTPUT:
+	integer big(integer x) {
+	    integer a = x + 1;
+	    integer b = a + a;
+	    integer c = b - 3;
+	    integer d = c * c;
+	    integer e = d + a + b + c;
+	    return e + x;
+	}
+	default {
+	    state_entry() {
+	        { integer r = big(2); llOwnerSay((string)r); }
+	        { integer r = big(2); llOwnerSay((string)r); }
+	        { integer r = big(2); llOwnerSay((string)r); }
+	    }
+	}
+RESULT:
+	23
+	23
+	23

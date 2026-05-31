@@ -32,9 +32,20 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 	defer s.bailOnFailure()
 	s.reparentIfNeeded()
 
-	// Phase 1: count call sites for each user-defined function.
+	// Phase 1: count call sites for each user-defined function and record the
+	// caller->callee edges so the break-even decision can account for cascade:
+	// a function inlined into a caller that is itself inlined N times appears N
+	// times in the output, not once.
 	callCount := map[string]int{}
+	funcByName := map[string]*Function{}
+	// edges[callee][callerContext] is the number of calls to callee that appear
+	// directly inside callerContext (a function or event name).
+	edges := map[string]map[string]int{}
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		if fn, ok := n.(*Function); ok {
+			funcByName[fn.Name] = fn
+			return true
+		}
 		c, ok := n.(*Call)
 		if !ok {
 			return true
@@ -47,8 +58,60 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			return true
 		}
 		callCount[c.Name]++
+		ctx := autoFindContext(c)
+		if edges[c.Name] == nil {
+			edges[c.Name] = map[string]int{}
+		}
+		edges[c.Name][ctx]++
 		return true
 	})
+
+	// effectiveCopies(name) estimates how many times the body of function `name`
+	// will appear in the final output once every profitable caller is inlined.
+	// A call inside a caller that will itself be inlined is multiplied by that
+	// caller's own effective copy count; a call inside an event -- or a function
+	// that will not be inlined -- counts once.  Without this, the break-even
+	// formula uses the raw direct call count and under-counts cascade: e.g. a
+	// helper called once from a function that is inlined twice ends up with two
+	// copies, not one.  willInline mirrors shouldInline but feeds it the
+	// effective count.  The recursion climbs the call graph toward events;
+	// candidates are non-recursive (recursive functions are excluded below), and
+	// a `computing` guard keeps any unexpected cycle finite.
+	copiesMemo := map[string]int{}
+	computing := map[string]bool{}
+	willInlineMemo := map[string]bool{}
+	willInlineDone := map[string]bool{}
+	var effectiveCopies func(name string) int
+	willInline := func(name string) bool {
+		if willInlineDone[name] {
+			return willInlineMemo[name]
+		}
+		f := funcByName[name]
+		res := f != nil && s.shouldInline(f, effectiveCopies(name))
+		willInlineDone[name] = true
+		willInlineMemo[name] = res
+		return res
+	}
+	effectiveCopies = func(name string) int {
+		if v, ok := copiesMemo[name]; ok {
+			return v
+		}
+		if computing[name] {
+			return callCount[name] // cycle guard: fall back to the direct count
+		}
+		computing[name] = true
+		total := 0
+		for ctx, c := range edges[name] {
+			if ctx != name && willInline(ctx) {
+				total += c * effectiveCopies(ctx)
+			} else {
+				total += c
+			}
+		}
+		computing[name] = false
+		copiesMemo[name] = total
+		return total
+	}
 
 	// Phase 2: collect (call, function) pairs for profitable functions.
 	// Walk DepthFirst so a nested call is collected (and therefore inlined in
@@ -88,7 +151,7 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			}
 			return true
 		}
-		if !s.shouldInline(f, callCount[c.Name]) {
+		if !s.shouldInline(f, effectiveCopies(c.Name)) {
 			return true
 		}
 		candidates = append(candidates, candidate{c, f})
@@ -122,7 +185,7 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 		if noInline[cand.fn.Name] {
 			continue
 		}
-		if !s.shouldInline(cand.fn, callCount[cand.fn.Name]) {
+		if !s.shouldInline(cand.fn, effectiveCopies(cand.fn.Name)) {
 			noInline[cand.fn.Name] = true
 			continue
 		}

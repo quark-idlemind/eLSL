@@ -1,8 +1,8 @@
 NAME:	auto-inline cascade: a callee whose body gained an end-label from a prior inline must get fresh labels per inline instance
 INPUT:
-	#pragma auto-inline
+	#pragma enhanced auto-inline
 	integer g;
-	integer mid() {
+	inline integer mid() {
 	    g = g + 1;
 	    if (g > 5) return 1;
 	    return 2;
