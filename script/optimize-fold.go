@@ -322,7 +322,24 @@ func (s *Script) tryFoldNonConstList(src *Source, initVal Expression, stmts []St
 		return false // never read -- let CheckVars handle it
 	}
 
-	// Substitute initVal at every read site within readAStmt.
+	// Only fold when the variable is read exactly once.  The initializer is
+	// non-constant (a function call, a list construction, ...), so cloning it
+	// into multiple read sites duplicates that work -- e.g. a single
+	// llGetLinkPrimitiveParams call feeding both llList2String(dims, 0) and
+	// llList2String(dims, 1) would become two calls.  Keep the temp instead.
+	reads := 0
+	readAStmt.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		lv, ok := n.(*LValue)
+		if ok && lv.Source != nil && lv.Source.Uid == uid && !isLValue(lv) {
+			reads++
+		}
+		return true
+	})
+	if reads != 1 {
+		return false
+	}
+
+	// Substitute initVal at the read site within readAStmt.
 	replaced := false
 	readAStmt.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
 		lv, ok := n.(*LValue)

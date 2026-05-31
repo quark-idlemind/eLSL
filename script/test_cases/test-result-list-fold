@@ -55,3 +55,20 @@ OUTPUT:
 RESULT:
 	3
 
+
+NAME:	non-const list temp read twice in one statement is not duplicated
+INPUT:
+	#pragma enhanced
+	foo(string s) {
+	    list dims = llCSV2List(s);
+	    llOwnerSay(llList2String(dims, 0) + ":" + llList2String(dims, 1));
+	}
+	default { state_entry() { foo(_new_string("10,20")); } }
+OUTPUT:
+	foo(string s) {
+	    list dims = llCSV2List(s);
+	    llOwnerSay(llList2String(dims, 0) + ":" + llList2String(dims, 1));
+	}
+	default { state_entry() { foo(_new_string("10,20")); } }
+RESULT:
+	10:20
