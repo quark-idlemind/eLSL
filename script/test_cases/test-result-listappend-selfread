@@ -1,0 +1,56 @@
+NAME:	list append with element reading the appended list
+INPUT:
+	integer seed() { return 10; }
+	list L;
+	default {
+	    state_entry() {
+	        L = [seed()];
+	        L += [llGetListLength(L), llGetListLength(L)];
+	        llOwnerSay(llList2CSV(L));
+	    }
+	}
+RESULT:
+	10, 1, 1
+
+NAME:	list append element reading the global list via a function call
+INPUT:
+	list L;
+	integer getLen() { return llGetListLength(L); }
+	integer seed() { return 10; }
+	default {
+	    state_entry() {
+	        L = [seed()];
+	        L += [5, getLen()];
+	        llOwnerSay(llList2CSV(L));
+	    }
+	}
+RESULT:
+	10, 5, 1
+
+NAME:	first element may read the list (still safe to expand)
+INPUT:
+	integer seed() { return 10; }
+	list L;
+	default {
+	    state_entry() {
+	        L = [seed()];
+	        L += [llGetListLength(L), 5];
+	        llOwnerSay(llList2CSV(L));
+	    }
+	}
+RESULT:
+	10, 1, 5
+
+NAME:	plain scalar append unaffected by the guard
+INPUT:
+	integer seed() { return 7; }
+	list L;
+	default {
+	    state_entry() {
+	        L = [seed()];
+	        L += [1, 2, 3];
+	        llOwnerSay(llList2CSV(L));
+	    }
+	}
+RESULT:
+	7, 1, 2, 3

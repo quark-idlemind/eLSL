@@ -1,0 +1,118 @@
+NAME:	or-of-and a||b&&c: a false b true c true -> a,b,c true
+INPUT:
+	string LOG = "";
+	integer A; integer B; integer C;
+	integer pa() { LOG += "a"; return A; }
+	integer pb() { LOG += "b"; return B; }
+	integer pc() { LOG += "c"; return C; }
+	default {
+	    state_entry() {
+	        A = 0; B = 1; C = 1;
+	        if $( pa() || pb() && pc() ) { LOG += "Y"; } else { LOG += "N"; }
+	        llOwnerSay(LOG);
+	    }
+	}
+RESULT:
+	abcY
+
+NAME:	or-of-and a||b&&c parses as (a||b)&&c (LSL equal precedence): a true c false
+INPUT:
+	string LOG = "";
+	integer A; integer B; integer C;
+	integer pa() { LOG += "a"; return A; }
+	integer pb() { LOG += "b"; return B; }
+	integer pc() { LOG += "c"; return C; }
+	default {
+	    state_entry() {
+	        A = 1; B = 0; C = 0;
+	        if $( pa() || pb() && pc() ) { LOG += "Y"; } else { LOG += "N"; }
+	        llOwnerSay(LOG);
+	    }
+	}
+RESULT:
+	acN
+
+NAME:	or-of-and a||b&&c: a false b false -> a,b only (c skipped) false
+INPUT:
+	string LOG = "";
+	integer A; integer B; integer C;
+	integer pa() { LOG += "a"; return A; }
+	integer pb() { LOG += "b"; return B; }
+	integer pc() { LOG += "c"; return C; }
+	default {
+	    state_entry() {
+	        A = 0; B = 0; C = 1;
+	        if $( pa() || pb() && pc() ) { LOG += "Y"; } else { LOG += "N"; }
+	        llOwnerSay(LOG);
+	    }
+	}
+RESULT:
+	abN
+
+NAME:	negation $(!pa() && pb()): a false -> !a true, eval b true
+INPUT:
+	string LOG = "";
+	integer A; integer B;
+	integer pa() { LOG += "a"; return A; }
+	integer pb() { LOG += "b"; return B; }
+	default {
+	    state_entry() {
+	        A = 0; B = 1;
+	        if $( !pa() && pb() ) { LOG += "Y"; } else { LOG += "N"; }
+	        llOwnerSay(LOG);
+	    }
+	}
+RESULT:
+	abY
+
+NAME:	nested $((pa||pb)&&pc): a false b true c true -> a,b,c true
+INPUT:
+	string LOG = "";
+	integer A; integer B; integer C;
+	integer pa() { LOG += "a"; return A; }
+	integer pb() { LOG += "b"; return B; }
+	integer pc() { LOG += "c"; return C; }
+	default {
+	    state_entry() {
+	        A = 0; B = 1; C = 1;
+	        if $( (pa() || pb()) && pc() ) { LOG += "Y"; } else { LOG += "N"; }
+	        llOwnerSay(LOG);
+	    }
+	}
+RESULT:
+	abcY
+
+NAME:	nested $((pa||pb)&&pc): a false b false -> a,b only, false
+INPUT:
+	string LOG = "";
+	integer A; integer B; integer C;
+	integer pa() { LOG += "a"; return A; }
+	integer pb() { LOG += "b"; return B; }
+	integer pc() { LOG += "c"; return C; }
+	default {
+	    state_entry() {
+	        A = 0; B = 0; C = 1;
+	        if $( (pa() || pb()) && pc() ) { LOG += "Y"; } else { LOG += "N"; }
+	        llOwnerSay(LOG);
+	    }
+	}
+RESULT:
+	abN
+
+NAME:	four-term and $(pa&&pb&&pc&&pd): third false -> a,b,c only
+INPUT:
+	string LOG = "";
+	integer A; integer B; integer C; integer D;
+	integer pa() { LOG += "a"; return A; }
+	integer pb() { LOG += "b"; return B; }
+	integer pc() { LOG += "c"; return C; }
+	integer pd() { LOG += "d"; return D; }
+	default {
+	    state_entry() {
+	        A = 1; B = 1; C = 0; D = 1;
+	        if $( pa() && pb() && pc() && pd() ) { LOG += "Y"; } else { LOG += "N"; }
+	        llOwnerSay(LOG);
+	    }
+	}
+RESULT:
+	abcN

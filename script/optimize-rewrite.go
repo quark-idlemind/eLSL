@@ -132,6 +132,7 @@ func (s *Script) RewriteListAppends() {
 		return
 	}
 	s.reparentIfNeeded()
+	globalSrcs := cilBuildGlobalSrcs(s)
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		b, ok := n.(*Block)
 		if !ok {
@@ -139,7 +140,7 @@ func (s *Script) RewriteListAppends() {
 		}
 		i := 0
 		for i < len(b.Statements) {
-			stmts := expandListAppend(b.Statements[i])
+			stmts := expandListAppend(b.Statements[i], globalSrcs)
 			if stmts == nil {
 				i++
 				continue
@@ -154,9 +155,22 @@ func (s *Script) RewriteListAppends() {
 	s.reparentIfNeeded()
 }
 
+// containsCall reports whether e contains a function call anywhere.
+func containsCall(e Expression) bool {
+	found := false
+	e.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if _, ok := n.(*Call); ok {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
 // expandListAppend checks whether stmt is `list_var += [e1..en]` with
 // 1 <= n <= 3 and returns n replacement statements; otherwise nil.
-func expandListAppend(stmt Statement) []Statement {
+func expandListAppend(stmt Statement, globalSrcs map[*Source]bool) []Statement {
 	as, ok := stmt.(*AStatement)
 	if !ok {
 		return nil
@@ -172,6 +186,22 @@ func expandListAppend(stmt Statement) []Statement {
 	lst, ok := bin.Right.(*List)
 	if !ok || len(lst.Exprs) == 0 || len(lst.Exprs) >= 4 {
 		return nil
+	}
+	// `lst += [e1..en]` evaluates every element against the pre-append lst and
+	// only then appends.  Rewriting to sequential `lst += ei` appends e1..e(i-1)
+	// before ei is evaluated, so any element after the first that observes lst
+	// would see a longer list.  An element observes lst by naming it directly,
+	// or -- when lst is global -- by calling a function that reads it.  Bail in
+	// either case.  The first element is always safe: it runs before any append
+	// in both forms.
+	lstGlobal := lv.Source == nil || globalSrcs[lv.Source]
+	for _, e := range lst.Exprs[1:] {
+		if exprNameSet(e)[lv.Name] {
+			return nil
+		}
+		if lstGlobal && containsCall(e) {
+			return nil
+		}
 	}
 	stmts := make([]Statement, len(lst.Exprs))
 	for j, e := range lst.Exprs {

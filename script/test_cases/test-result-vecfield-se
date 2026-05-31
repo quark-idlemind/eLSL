@@ -1,0 +1,59 @@
+NAME:	vector var with SE component, read a field, effect runs once
+INPUT:
+	integer G;
+	integer bump() { ++G; return 5; }
+	default {
+	    state_entry() {
+	        vector v = <bump(), 2, 3>;
+	        float f = v.x;
+	        llOwnerSay((string)f);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	5.000000
+	1
+
+NAME:	vector var with SE component, read OTHER field, effect still runs
+INPUT:
+	integer G;
+	integer bump() { ++G; return 7; }
+	default {
+	    state_entry() {
+	        vector v = <bump(), 2, 3>;
+	        float f = v.y;
+	        llOwnerSay((string)f);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	2.000000
+	1
+
+NAME:	vector var with SE component then field write
+INPUT:
+	integer G;
+	integer bump() { ++G; return 5; }
+	default {
+	    state_entry() {
+	        vector v = <bump(), 2, 3>;
+	        v.y = 10;
+	        llOwnerSay((string)v);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	<5.00000, 10.00000, 3.00000>
+	1
+
+NAME:	constant vector field folding still works (no side effect)
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <1, 2, 3>;
+	        v.y = 10;
+	        llOwnerSay((string)v);
+	    }
+	}
+RESULT:
+	<1.00000, 10.00000, 3.00000>

@@ -238,6 +238,21 @@ element has a side effect and that effect is a write a pure sibling reads:
 `[g, g++]` becomes `(list)g + (g++)`, where the `++` runs first and the read
 sees the new value.  `listElemReorderSafe` performs that dependency check.
 
+### Splitting a list append into sequential appends exposes the partial list
+
+`expandListAppend` rewrites `lst += [e1, e2, e3]` into `lst += e1; lst += e2;
+lst += e3;` (the per-element form is smaller in Mono).  The original evaluates
+the whole `[e1, e2, e3]` literal *against the pre-append `lst`* and only then
+appends; the sequential form appends `e1 .. e(i-1)` before `ei` is evaluated.
+So any element after the first that observes `lst` sees a longer list -- e.g.
+`L += [llGetListLength(L), llGetListLength(L)]` yields `..., 1, 1` unsplit but
+`..., 1, 2` split.  The guard bails when any element past the first names `lst`
+directly, or -- when `lst` is a global -- contains a function call (which could
+read the global `lst`).  The first element is always safe: it runs before any
+append in both forms.  A list append's only effect on shared state is mutating
+`lst` itself (LSL lists are values, not references), so no other read can be
+disturbed.
+
 ## 4. Constancy Checks on Both Sides
 
 Every `HasBinop` implementation in `types.go` (`Vector.Binop`,

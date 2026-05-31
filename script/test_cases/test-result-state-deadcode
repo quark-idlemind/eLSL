@@ -1,0 +1,75 @@
+NAME:	code after unconditional state change is dead
+INPUT:
+	integer G;
+	default {
+	    state_entry() {
+	        G = 1;
+	        state two;
+	        G = 99;
+	    }
+	}
+	state two {
+	    state_entry() {
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	1
+
+NAME:	side effects before state change still happen
+INPUT:
+	integer G;
+	default {
+	    state_entry() {
+	        G = 5;
+	        G = G + 10;
+	        state two;
+	        G = 99;
+	    }
+	}
+	state two {
+	    state_entry() {
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	15
+
+NAME:	state after return is unreachable, return wins
+INPUT:
+	integer G;
+	default {
+	    state_entry() {
+	        G = 7;
+	        llOwnerSay((string)G);
+	        return;
+	        state two;
+	    }
+	}
+	state two {
+	    state_entry() {
+	        llOwnerSay("UNREACHED");
+	    }
+	}
+RESULT:
+	7
+
+NAME:	conditional state change, code after runs when not taken
+INPUT:
+	integer G;
+	cond() { G = 0; }
+	default {
+	    state_entry() {
+	        cond();
+	        if (G) state two;
+	        G = 42;
+	        llOwnerSay((string)G);
+	    }
+	}
+	state two {
+	    state_entry() {
+	        llOwnerSay("TWO");
+	    }
+	}
+RESULT:
+	42
