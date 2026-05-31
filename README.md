@@ -1316,6 +1316,10 @@ With `#pragma merge-vars`, local variables in non-overlapping (sibling) scopes
 of the same type are merged into a single slot, reducing per-call memory.
 Phase 1 collapses sibling-scope locals into a synthetic `__ZZ*` slot so the
 second scope reuses the first slot's allocation instead of declaring a new one.
+Two locals are treated as conflicting (and kept apart) when one's declaring
+block lexically encloses the other's; this nesting is read from the AST block
+structure rather than the scope tree, so it stays correct after passes such as
+auto-inline synthesize new nested blocks without rebuilding scopes.
 Phase 2 reuses parameter slots for body-level locals that are first declared
 after the parameter's last read.  Bodies containing `jump` statements are
 skipped because a `goto` can bypass a declaration.

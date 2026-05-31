@@ -5,22 +5,31 @@ import (
 	"sort"
 )
 
-// isAncestorScope returns true if candidate is ancestor-or-equal to s.
-func isAncestorScope(candidate, s *Scope) bool {
-	for s != nil {
-		if s == candidate {
+// blockChainContains reports whether blk appears anywhere in chain.
+func blockChainContains(chain []*Block, blk *Block) bool {
+	for _, b := range chain {
+		if b == blk {
 			return true
 		}
-		s = s.parent
 	}
 	return false
 }
 
-// scopesOverlap returns true when scopes a and b can both be active at the
-// same time.  Two scopes overlap when one is an ancestor (or equal) of the
-// other.  Variables with overlapping scopes cannot share a slot.
-func scopesOverlap(a, b *Scope) bool {
-	return isAncestorScope(a, b) || isAncestorScope(b, a)
+// blocksOverlap returns true when two locals can both be live at the same
+// time, in which case they cannot share a slot.  Each local carries the chain
+// of Block ancestors that enclose its declaration (outermost..owning block).
+// Two locals overlap when one's owning block lexically encloses (or equals)
+// the other's -- i.e. the owning block of one appears in the ancestor chain of
+// the other.  Locals in disjoint sibling blocks never overlap.
+//
+// This is computed from the AST block nesting rather than the Scope.parent
+// tree: passes such as auto-inline synthesize nested blocks without rebuilding
+// the scope tree, leaving Scope.parent pointers that do not reflect lexical
+// nesting (sibling scopes for blocks that are actually nested).  Trusting that
+// stale tree merged simultaneously-live variables and miscompiled the script.
+func blocksOverlap(aChain []*Block, aBlock *Block, bChain []*Block, bBlock *Block) bool {
+	return blockChainContains(bChain, aBlock) ||
+		blockChainContains(aChain, bBlock)
 }
 
 // hasJump returns true if any Jump node exists anywhere under n.
@@ -69,11 +78,11 @@ func (s *Script) MergeVars() {
 	slotCounter := 0
 
 	type localVar struct {
-		decl  *VariableDecl
-		stmt  *AStatement // the AStatement wrapping the decl in its block
-		block *Block      // block that directly owns stmt
-		scope *Scope      // vd.yy.scope at declaration time
-		src   *Source
+		decl       *VariableDecl
+		stmt       *AStatement // the AStatement wrapping the decl in its block
+		block      *Block      // block that directly owns stmt
+		blockChain []*Block    // enclosing blocks, outermost..owning (lexical nesting)
+		src        *Source
 	}
 
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
@@ -140,12 +149,21 @@ func (s *Script) MergeVars() {
 			if ownerStmt == nil || ownerBlock == nil {
 				return true
 			}
+			// Record the lexical block-nesting chain (a fresh copy; the walker
+			// reuses innerChain's backing array between calls).  Used for
+			// interference testing instead of the scope tree.
+			var blockChain []*Block
+			for _, anc := range innerChain {
+				if b, ok2 := anc.(*Block); ok2 {
+					blockChain = append(blockChain, b)
+				}
+			}
 			vars = append(vars, localVar{
-				decl:  vd,
-				stmt:  ownerStmt,
-				block: ownerBlock,
-				scope: vd.yy.scope,
-				src:   src,
+				decl:       vd,
+				stmt:       ownerStmt,
+				block:      ownerBlock,
+				blockChain: blockChain,
+				src:        src,
 			})
 			return true
 		})
@@ -171,8 +189,8 @@ func (s *Script) MergeVars() {
 					continue
 				}
 
-				// Build conflict graph: two variables conflict when their scopes
-				// overlap (one is an ancestor of the other).
+				// Build conflict graph: two variables conflict when their
+				// declaring blocks overlap lexically (one encloses the other).
 				sz := len(indices)
 				conflicts := make([]map[int]bool, sz)
 				for i := range conflicts {
@@ -181,7 +199,10 @@ func (s *Script) MergeVars() {
 				for i := 0; i < sz; i++ {
 					for j := i + 1; j < sz; j++ {
 						ia, ib := indices[i], indices[j]
-						if scopesOverlap(vars[ia].scope, vars[ib].scope) {
+						if blocksOverlap(
+							vars[ia].blockChain, vars[ia].block,
+							vars[ib].blockChain, vars[ib].block,
+						) {
 							conflicts[i][j] = true
 							conflicts[j][i] = true
 						}

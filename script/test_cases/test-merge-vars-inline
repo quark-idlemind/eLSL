@@ -1,0 +1,24 @@
+NAME:	merge-vars must not merge an enclosing local across inlined sibling blocks
+INPUT:
+	#pragma auto-inline merge-vars
+	// Regression: auto-inline synthesizes nested blocks without rebuilding the
+	// Scope.parent tree, so MergeVars' old scope-tree interference test saw
+	// nested blocks as siblings and merged simultaneously-live locals into one
+	// slot.  Here `ts` is live across both inlined `digits` blocks; corrupting
+	// the merge makes the second `digits(ts)` read block 1's leftover values.
+	// Interference is now computed from the real AST block nesting.
+	integer digits(string d) {
+	    integer a = (integer)llGetSubString(d, 0, 0);
+	    integer b = (integer)llGetSubString(d, 1, 1);
+	    return a * 10 + b;
+	}
+	default {
+	    state_entry() {
+	        string ts = _new_string("12");
+	        integer base = digits("9" + ts);
+	        integer cur = digits(ts);
+	        llOwnerSay((string)(cur * 1000 + base));
+	    }
+	}
+RESULT:
+	12091
