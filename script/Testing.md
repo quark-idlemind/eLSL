@@ -1,0 +1,210 @@
+# Test File Format
+
+Test files live in `test_cases/` and are plain-text files whose names begin
+with `test`.  The test harness (`grammar_test.go`) reads every such file,
+decodes it via `script.DecodeTest` (defined in `comments.go`), and runs each
+test case in parallel.
+
+## Test Case Structure
+
+A single test file contains one or more test cases.  Each test case is a
+sequence of tagged sections.  Section keywords appear at column 0 (no
+indentation).  Content lines for a section must begin with a single tab
+character (`\t`).
+
+### Required Sections
+
+| Keyword  | Description                                            |
+|----------|--------------------------------------------------------|
+| `NAME:`  | Human-readable test name.  Should be on the same line as the keyword (`NAME: foo`) but can be on the next line with a tab prefix. |
+| `INPUT:` | The LSL source code to be parsed and optimized.  It may contain an optional statement that will become part of the `state_entry` code. |
+
+### Optional Sections
+
+| Keyword      | Description                                                        |
+|--------------|--------------------------------------------------------------------|
+| `OUTPUT:`    | Expected LSL source code after parsing + optimization.  If omitted the test is purely a simulator (RESULT) test and no code comparison is done. |
+| `ERROR:`     | One or more tab-prefixed error substrings that must appear in the parser's error output.  A test may have `ERROR` or `OUTPUT`, never both. |
+| `RESULT:`    | Expected runtime output (joined `llOwnerSay` calls, trimmed).  When present the test is run through the lslsim simulator. A test that has a `RESULT` can have an `OUTPUT` but cannot have an `ERROR`|
+| `SKIP:`      | Marker that tells the harness to skip this test entirely.  No content lines follow. |
+| `NOPARSE:`   | Marker meaning the generated `OUTPUT` is not expected to successfully parse again.  Only use when the output contains constructs the parser cannot ingest (e.g. `$event`).  No content lines follow. |
+
+### Comments
+
+Lines that start with `//` or `\t//` are comments and are silently ignored by the
+decoder.
+
+### Blank Lines
+
+A blank line inside an `INPUT:` or `OUTPUT:` section appends a `\n` to that
+section's content.  A blank line between test cases simply separates them
+visually.
+
+## Section Details
+
+### NAME:
+
+```
+NAME:    short-descriptive-name
+```
+
+or inline:
+
+```
+NAME:    short-descriptive-name
+INPUT:    ...
+```
+
+If multiple tests share a file and a test has no `NAME:`, the harness
+generates one as `<filename>-<N>` (only when the file has more than one
+test).
+
+### INPUT:
+
+Full multi-line form (most common):
+
+```
+INPUT:
+<tab>default { state_entry() { llOwnerSay("hello"); } }
+```
+
+Shorthand single-line form:
+
+- `INPUT: foo` -- the value `foo` does not end with `)`, so the harness
+  appends `()` and wraps it as:
+  ```
+  $hasSideEffect(foo());
+  default { state_entry() { foo(); } }
+  ```
+- `INPUT: foo(1)` -- ends with `)`, wrapped as:
+  ```
+  $hasSideEffect(foo(1));
+  default { state_entry() { foo(1); } }
+  ```
+
+This shorthand is convenient for tests that call a function with arguments and
+want the boiler-free wrapper generated automatically.
+
+### OUTPUT:
+
+The expected text of `r.Script.String()` after parsing and optimizing.  Compared
+both textually (whitespace-normalized via the `trim()` function that collapses
+runs of spaces/tabs/newlines into a single space) and structurally (by
+re-parsing the generated output and calling `want.Script.Compare(r.Script)`).
+If the structural comparison yields zero diffs the test passes even if the
+textual comparison differs.
+
+Every `OUTPUT` is also re-parsed (unless `NOPARSE:` is set) to ensure the
+optimizer produces valid LSL.
+
+### ERROR:
+
+One or more tab-prefixed lines, each a substring that must appear somewhere in
+the combined error output from the parser:
+
+```
+ERROR:
+<tab>consts must be constants
+```
+
+Multiple error lines are checked independently -- each one just needs to be a
+substring of the full error text.
+
+### RESULT:
+
+One or more tab-prefixed lines representing the expected runtime output from
+`llOwnerSay` calls when the script is executed through the lslsim simulator.
+Lines are compared against the simulator's output (trimmed, joined with newlines).
+
+When `RESULT:` is present the harness runs the test twice:
+1. With `#pragma no-optimize` -- verifies the unoptimized script produces the
+   expected result.
+2. Without pragmas (optimized) -- verifies the optimized script produces the
+   same result.  If `OUTPUT:` is also present the optimized generated code is
+   compared against `OUTPUT:` as well.
+
+This ensures the optimizer does not change runtime behavior.
+
+### SKIP:
+
+```
+SKIP:
+```
+
+A bare marker with no content.  Tells the harness to skip this test completely.
+
+### NOPARSE:
+
+```
+NOPARSE:
+```
+
+A bare marker with no content.  Used when the `OUTPUT` contains constructs
+that the parser cannot re-parse (e.g. `$event` definitions).  When set the
+harness only does a textual comparison and skips the re-parse validation step.
+
+## Test Case Examples
+
+### Basic parse + optimize (no simulation)
+
+```
+NAME:    Shift assign
+INPUT:    foo(1)
+<tab>integer foo(integer a) {
+<tab>    a >>= 1;
+<tab>    a <<= 2;
+<tab>    return a + 3;
+<tab>    }
+OUTPUT:
+<tab>integer foo(integer a) {
+<tab>    a = a >> 1;
+<tab>    a = a + a + a + a;
+<tab>    return a + 3;
+<tab>    }
+```
+
+### Parse error test
+
+```
+NAME:    const expression
+INPUT:
+<tab>$const a = 1 + foo();
+ERROR:
+<tab>consts must be constants
+```
+
+### Simulator test (RESULT)
+
+```
+NAME:    Concatenate two strings
+INPUT:
+<tab>default { state_entry() { llOwnerSay("foo" + "bar"); }}
+OUTPUT:
+<tab>default {
+<tab>    state_entry() {
+<tab>        llOwnerSay("foobar");
+<tab>     }
+<tab>    }
+RESULT:
+<tab>foobar
+```
+
+### Simulator test without OUTPUT
+
+A test may have `RESULT:` without `OUTPUT:` -- in that case only simulator
+behavior is checked.
+
+## File Naming
+
+- Files must start with `test` (the harness filters on `strings.HasPrefix(name, "test")`).
+- No file extension is used.
+- Descriptive names after the prefix help organize tests (e.g.
+  `test-result-autoinline-crossblock`, `test-grammar`, `test-string`).
+
+## Running Tests
+
+```bash
+go test ./script -run TestBasic
+go test ./script -run TestBasic -tests test-grammar        # single file
+go test ./script -run TestBasic -verbose                     # detailed diffs
+```
