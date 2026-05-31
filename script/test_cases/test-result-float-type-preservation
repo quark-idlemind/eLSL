@@ -114,6 +114,8 @@ OUTPUT:
 	        llOwnerSay("5.000000");
 	    }
 	}
+RESULT:
+	5.000000
 
 NAME:	float write chain with integer initializer stays float
 INPUT:
@@ -130,6 +132,8 @@ OUTPUT:
 	        llOwnerSay("6.000000");
 	    }
 	}
+RESULT:
+	6.000000
 
 NAME:	global float with integer initializer folds as a float
 INPUT:
@@ -148,6 +152,8 @@ OUTPUT:
 	        f();
 	    }
 	}
+RESULT:
+	6.000000
 
 NAME:	vector component fold preserves float type
 INPUT:
@@ -164,6 +170,8 @@ OUTPUT:
 	        llOwnerSay("2.000000");
 	    }
 	}
+RESULT:
+	2.000000
 
 NAME:	float reassigned to integer constant stays float
 INPUT:
@@ -180,4 +188,6 @@ OUTPUT:
 	        llOwnerSay("5.000000");
 	    }
 	}
+RESULT:
+	5.000000
 

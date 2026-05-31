@@ -262,11 +262,12 @@ Actions taken instead of removal:
     `test_cases/test-result-float-type-preservation`, one per guard path, so the
     guards can no longer look dead / be silently removed.
 
-Side finding (separate, NOT fixed here): the simulator (lslsim) does not promote
-an integer literal assigned to a scalar `float` variable -- `float c = 5;
-(string)c` yields `"5"` in-sim instead of SL's `"5.000000"` (the vector-component
-case is handled correctly).  This is why the new cases are OUTPUT-only rather
-than RESULT-checked.  Worth a future lslsim fix.
+Side finding (now FIXED in lslsim): the simulator did not promote an integer
+stored into a float slot -- `float c = 5; (string)c` yielded `"5"` instead of
+SL's `"5.000000"`.  Fixed in lslsim commit b8d9e26 (add a coerce helper applied
+at the five storage/binding boundaries that lacked it).  With the sim fixed,
+the five new regression cases are now RESULT-checked (verified in both optimized
+and no-optimize modes), not just OUTPUT-checked.
 
 ---
 
