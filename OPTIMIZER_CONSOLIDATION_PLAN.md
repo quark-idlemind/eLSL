@@ -242,7 +242,35 @@ Output stays identical; one source of truth for block shape.
 
 ## C5 -- Remove now-dead "restore float type" guards in the fold passes
 
-TAG: `neutral` -- RISK: medium (needs a proof)
+TAG: `neutral` -- RISK: medium (needs a proof) -- **INVESTIGATED: guards are LIVE, not removed**
+
+DONE (2026-05-30) -- premise was wrong, no guards removed.  Disabling all four
+restores and exercising each path empirically corrupted float -> int in every
+case (`"6.000000"` -> `"6"`, `"5.000000"` -> `"5"`, vector field `"2.000000"` ->
+`"2"`).  They are all live.  The `IntConstant` they restore does NOT come from a
+`mathFloat` narrowing of a float-decl init (floatTypeObserved does prevent that);
+it comes from legitimate integers in a float context: `float f = 5;`,
+`float f = 1+1;`, a float reassigned to an int constant, and vector/quaternion
+components (which `mathFloat` *is* allowed to narrow -- floatTypeObserved returns
+false there).  They looked dead only because no test exercised the
+integer-in-float case (the corpus had only `0.0`-style inits).
+
+Actions taken instead of removal:
+  - Fixed the misleading comments (the "Optimize1 converted the float init"
+    attribution was wrong) to state the real cause.
+  - Added five OUTPUT-only regression cases to
+    `test_cases/test-result-float-type-preservation`, one per guard path, so the
+    guards can no longer look dead / be silently removed.
+
+Side finding (separate, NOT fixed here): the simulator (lslsim) does not promote
+an integer literal assigned to a scalar `float` variable -- `float c = 5;
+(string)c` yields `"5"` in-sim instead of SL's `"5.000000"` (the vector-component
+case is handled correctly).  This is why the new cases are OUTPUT-only rather
+than RESULT-checked.  Worth a future lslsim fix.
+
+---
+
+Original sketch (kept for context):
 
 `Rewrite`'s `mathFloat` (`script/optimize-math.go:253-316`) narrows a
 whole-valued `FloatConstant` to `IntConstant`, but only when

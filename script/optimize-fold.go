@@ -52,8 +52,12 @@ func (s *Script) FoldWriteChains() {
 				}
 				continue
 			}
-			// If Optimize1 converted the float init to IntConstant, restore the
-			// float type so ++ stays in float domain and (string) yields "N.NNNNNN".
+			// An integer-valued initializer of a float variable (e.g.
+			// `float f = 5;` or `float f = 1+1;`) is an IntConstant -- a genuine
+			// integer in a float slot, NOT a mathFloat narrowing (floatTypeObserved
+			// prevents narrowing float-decl inits).  Restore the float type before
+			// folding so the value stays float and a later (string) cast yields
+			// "N.NNNNNN" rather than "N".
 			if decl.Type == FLOAT {
 				if ic, ok2 := initVal.(*IntConstant); ok2 {
 					initVal = &FloatConstant{yy: ic.yy, Val: float64(ic.Val)}
@@ -539,9 +543,10 @@ func foldBaseOp(op KeyWord) KeyWord {
 }
 
 // foldGetField returns the named component of a constant vector or rotation.
-// Vector and rotation components are always float in LSL; if Optimize1 has
-// already narrowed the stored component to IntConstant, restore FloatConstant
-// so that downstream (string) casts produce "N.NNNNNN" rather than "N".
+// Vector and rotation components are always float in LSL; mathFloat is allowed
+// to narrow whole-valued components to IntConstant (floatTypeObserved returns
+// false for vector/quaternion positions), so restore FloatConstant here so that
+// downstream (string) casts produce "N.NNNNNN" rather than "N".
 func foldGetField(v Expression, field string) Expression {
 	toFloat := func(e Expression) Expression {
 		if ic, ok := e.(*IntConstant); ok {
@@ -652,7 +657,9 @@ func (s *Script) FoldGlobalWriteChains() {
 		if initVal == nil || !isConstant(initVal) {
 			continue
 		}
-		// Restore float type if Optimize1 converted the init to IntConstant.
+		// An integer-valued initializer of a float global (e.g. `float G = 5;`)
+		// is an IntConstant; restore float type before folding so a later
+		// (string) cast yields "N.NNNNNN".  See FoldWriteChains for details.
 		if decl.Type == FLOAT {
 			if ic, ok2 := initVal.(*IntConstant); ok2 {
 				initVal = &FloatConstant{yy: ic.yy, Val: float64(ic.Val)}

@@ -100,3 +100,84 @@ RESULT:
 	10.000000
 	10
 
+NAME:	float var with integer initializer folds as a float
+INPUT:
+	default {
+	    state_entry() {
+	        float c = 5;
+	        llOwnerSay((string)c);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("5.000000");
+	    }
+	}
+
+NAME:	float write chain with integer initializer stays float
+INPUT:
+	default {
+	    state_entry() {
+	        float a = 5;
+	        a += 1;
+	        llOwnerSay((string)a);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("6.000000");
+	    }
+	}
+
+NAME:	global float with integer initializer folds as a float
+INPUT:
+	float G = 5;
+	f() {
+	    G += 1;
+	    llOwnerSay((string)G);
+	}
+	default { state_entry() { f(); } }
+OUTPUT:
+	f() {
+	    llOwnerSay("6.000000");
+	}
+	default {
+	    state_entry() {
+	        f();
+	    }
+	}
+
+NAME:	vector component fold preserves float type
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <1, 2, 3>;
+	        v.x += 1.0;
+	        llOwnerSay((string)v.x);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("2.000000");
+	    }
+	}
+
+NAME:	float reassigned to integer constant stays float
+INPUT:
+	default {
+	    state_entry() {
+	        float d = 1.0;
+	        d = 5;
+	        llOwnerSay((string)d);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("5.000000");
+	    }
+	}
+
