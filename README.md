@@ -10,7 +10,7 @@ as a comment block so you can re-import and edit it later.
 ### Why use lslparse?
 
 - **Write cleaner, more maintainable code** with constants, enums, switch statements, inline functions, string/list slicing, formatted strings, and more.
-- **Ship smaller, faster scripts** -- the optimizer routinely saves hundreds of bytes and reduces runtime cost through constant folding, dead-code elimination, strength reductions, and name shrinking.
+- **Ship smaller scripts** -- the optimizer reduces script bytecode size through constant folding, dead-code elimination, strength reductions, and name shrinking, routinely saving hundreds of bytes.
 - **Zero runtime overhead** -- all extensions are compiled away; the output is pure LSL that runs exactly like hand-written code.
 
 ## Table of Contents
@@ -95,12 +95,12 @@ as a comment block so you can re-import and edit it later.
 - Dead code / dead variable / unused parameter removal
 - Write-chain folding, list-append splitting, arithmetic strength reductions
 - Boolean expression simplification, float-to-int promotion, and more
-- **Name shrinking** and full **obfuscation** mode for maximum size reduction
+- **Name shrinking** for maximum size reduction, and **obfuscation** mode to make scripts harder to read
 - Optional constant hoisting for repeated floats
 
 **Developer-Friendly Tooling**
 
-- Full C-style preprocessor (`#include`, `#define`, `#ifdef`, `#repeat`, etc.)
+- C-style preprocessor (`#include`, `#define`, `#ifdef`, `#repeat`, etc.)
 - Pragmas for fine control (`#pragma shrink-names`, `auto-inline`, `obfuscate`, etc.)
 - Semantic checks, cross-references, and debug output options
 - Configuration via `.lslrc` files and rich command-line interface
@@ -156,12 +156,12 @@ receives the output.
 
 #### Search Order
 
-The tool searches for `.lslrc` files in this order (later files override earlier ones):
+The tool reads configuration files in this order:
 
-1. `$HOME/.lslrc` (your home directory)
-2. `.lslrc` in the current directory (or ancestor directories, walking upward toward the root)
+1. `$HOME/.lslrc` (your home directory) — always loaded if it exists
+2. `.lslrc` walking upward from the current directory (or source file's directory) toward the root — stops at the first one found
 
-If you specify a source file on the command line, it starts searching from that file's directory and walks upward.  
+If you specify a source file on the command line, it starts searching from that file's directory.  
 You can disable RC loading entirely with `--norc`.
 
 #### File Format
@@ -309,11 +309,11 @@ Underscores may appear inside integer and float literals as visual separators
 and are ignored by the compiler.  All integer bases support them:
 
 ```
-integer pop   = 1_000_000;
-integer mask  = 0xFF_00_FF;
-integer flags = 0b1010_0011;
-integer base8 = 0o77_77;
-float   big   = 1_234.567_89;
+integer decimal = 1_000_000;
+integer hex     = 0xFF_00_FF;
+integer binary  = 0b1010_0011;
+integer octal   = 0o77_77;
+float   number  = 1_234.567_89;
 ```
 
 The base prefixes are case-insensitive: `0x`/`0X`, `0o`/`0O`, and `0b`/`0B`
@@ -368,20 +368,18 @@ compile-time constants and may appear anywhere an integer constant is valid.
 
 ### Function Forward Declarations
 
-A function declaration with `;` in place of a body is a forward declaration.
-This allows mutually recursive functions to be written in any order:
+A function declaration with `;` in place of a body declares a function without
+defining it.  This is used to declare built-in functions that lslparse does not
+yet recognize:
 
 ```
-integer isEven(integer n);
+// Declare a newly-added built-in function
+integer llMyNewFunction(string arg);
 
-integer isOdd(integer n) {
-    if (n == 0) return FALSE;
-    return isEven(n - 1);
-}
-
-integer isEven(integer n) {
-    if (n == 0) return TRUE;
-    return isOdd(n - 1);
+default {
+    state_entry() {
+        llMyNewFunction("test");
+    }
 }
 ```
 
@@ -417,14 +415,15 @@ $case 10:
     handleChat();
 $case 20, 30:
     handleRemote();
-$default:
+default:
     ignore();
 }
 ```
 
 **$ifSwitch** -- compiled as a sequence of independent if statements.  Every
 case is tested regardless of whether an earlier case matched.  Useful when
-multiple cases can apply to the same value and each must execute.
+multiple cases can apply to the same value and each must execute.  Note: `default`
+is not compatible with `$ifSwitch`.
 
 ```
 $ifSwitch (flags) {
@@ -510,7 +509,7 @@ for index, name = $range(people, 3) {
 }
 ```
 
-`$egnar` iterates the same strided layout in reverse.
+`$egnar` iterates a list in reverse with a stride of 1.
 
 ### goto and Labels
 
@@ -521,14 +520,13 @@ for index, name = $range(people, 3) {
 
 Mark a function `$inline` and every call site is replaced by the function
 body.  This eliminates function-call overhead and allows the optimizer to see
-through the body.  Use `$return` inside an inline function body instead of
-`return`.
+through the body.
 
 ```
 $inline say(string msg) { llOwnerSay(msg); }
 $inline integer max(integer a, integer b) {
-    if (a > b) $return a;
-    $return b;
+    if (a > b) return a;
+    return b;
 }
 ```
 
@@ -541,9 +539,9 @@ that cannot be expanded (it is recursive, or it returns `void` yet is used as
 an expression) is a compile error, since its definition is not emitted.
 
 Mark a function `$no_inline` to do the opposite: it is never inlined, even when
-the `auto-inline` pragma would otherwise find it profitable.  Use this to keep
-a function out of line (for example to cap script size or to keep a stack frame
-for debugging).
+the `auto-inline` pragma would otherwise find it profitable.  Use this when the
+optimizer's cost estimate is incorrect and inlining would actually increase
+script size.
 
 ```
 $no_inline log(string m) { llOwnerSay(m); }   // kept as a real function
@@ -565,8 +563,8 @@ event/function would emit the same label twice -- which Second Life rejects.
 
 ## Initialization Blocks
 
-`$init` blocks run once at `state_entry`, guarded by a flag so they do not
-re-execute on re-entry.
+`$init` blocks run exactly once when the script first starts, guarded by a flag
+so they never execute again, even if the script re-enters `state_entry`.
 
 ```
 $init {
@@ -695,12 +693,8 @@ all normal struct field-access syntax.
 
 ### Keyword spelling
 
-`$struct` is always available.  The bare keyword `struct` is enabled by:
-
-```
-#pragma $struct       // enable for this file only
-#pragma enhanced      // enable all eLSL keywords including struct
-```
+`$struct` is always available.  The bare keyword `struct` is enabled with
+`#pragma $struct`.
 
 Without the pragma, `struct` remains a valid user identifier and any existing
 scripts that use it as a function or variable name continue to compile.
@@ -752,7 +746,8 @@ llOwnerSay("The value of num: " + (string)num + ".  Label: " + label);
 ```
 
 **Raw strings** are delimited by backticks and require no escaping of
-embedded double quotes:
+embedded double quotes.  Note: raw strings cannot contain backticks, as they
+have no escape syntax:
 
 ```
 string json = `{"key": "value"}`;
@@ -1042,8 +1037,10 @@ needed, so non-integer types work correctly in logical expressions.
 
 Non-empty list literals are rewritten to the typecast-and-add form, which
 the LSL Mono compiler encodes more compactly than the bracket form.  This
-pass runs after all constant folding so that lists reducible at compile
-time are fully eliminated first.
+optimization is only applied when the elements have no side effects, as the
+transformation changes the evaluation order.  This pass runs after all
+constant folding so that lists reducible at compile time are fully eliminated
+first.
 
 | Original          | Optimized              |
 |-------------------|------------------------|
@@ -1144,7 +1141,9 @@ llOwnerSay((string)z);
 ### Arithmetic Strength Reductions
 
 Operations that are semantically equivalent but cheaper in bytecode are
-substituted automatically:
+substituted automatically.  Note: some transformations depend on whether the
+variable is global or local, as global variables are more expensive to access
+and the savings calculation differs.
 
 | Original         | Optimized          | Byte savings | Notes                   |
 |------------------|--------------------|--------------|-------------------------|
