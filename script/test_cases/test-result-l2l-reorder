@@ -1,0 +1,15 @@
+NAME:	llList2List chain fold must not reorder 2+ surviving side effects
+INPUT:
+	string LOG = "";
+	integer tA() { LOG += "A"; return 1; }
+	integer tB() { LOG += "B"; return 2; }
+	default {
+	    state_entry() {
+	        list r = llList2List((list)tA() + tB() + 99, 0, 1);
+	        llOwnerSay(llList2CSV(r));
+	        llOwnerSay(LOG);
+	    }
+	}
+RESULT:
+	1, 2
+	BA

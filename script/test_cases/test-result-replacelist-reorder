@@ -1,0 +1,16 @@
+NAME:	llListReplaceList chain fold must not reorder surviving tail vs src
+INPUT:
+	string LOG = "";
+	integer tA() { LOG += "A"; return 1; }
+	integer tC() { LOG += "C"; return 3; }
+	integer tD() { LOG += "D"; return 4; }
+	default {
+	    state_entry() {
+	        list r = llListReplaceList((list)tA() + 5 + tC(), (list)tD(), 1, 1);
+	        llOwnerSay(llList2CSV(r));
+	        llOwnerSay(LOG);
+	    }
+	}
+RESULT:
+	1, 4, 3
+	CAD

@@ -1,0 +1,13 @@
+NAME:	list literal [g, g++] must not be reversed (pure read depends on the write)
+INPUT:
+	integer G = 5;
+	default {
+	    state_entry() {
+	        list r = [G, G++];
+	        llOwnerSay(llList2CSV(r));
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	5, 5
+	6

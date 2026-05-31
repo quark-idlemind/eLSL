@@ -180,7 +180,7 @@ The safe `Clone()` callers in the codebase today:
 | `optimize-math.go` `x*2 → x+x`       | LValue              | LValue reads are pure                  |
 | `optimize-inline.go` `f.Body.Clone()` | function body      | Definition, not user expression        |
 | `optimize-rewrite.go` `expandListAppend` | LValue          | LValue reads are pure                  |
-| `optimize-rewrite.go` `foldChainListOp` | list elements    | guarded by `hasSideEffect` checks      |
+| `optimize-rewrite.go` `foldChainListOp` | list elements    | `hasSideEffect` guards on dropped elements + `replaceCallWithList` reorder guard |
 
 If you are about to add a new `Clone()` call, write a one-line comment
 naming the invariant that keeps it safe.
@@ -211,6 +211,32 @@ glance but `block` had been cloned and mutated — `f.Body` had not.
 **Whenever you clone-then-mutate, only consult the cloned-and-mutated
 copy.**  If you find yourself reading from the original, double-check
 why.
+
+### Rebuilding a list chain as a literal reverses evaluation order
+
+A list *chain* `(list)a + b + c` evaluates its elements **right-to-left**
+(LSL `+` is right-to-left), but a list *literal* `[a, b, c]` evaluates them
+**left-to-right**.  `foldChainListOp` rebuilds structural list calls
+(`llList2List`, `llDeleteSubList`, `llListInsertList`, `llListReplaceList`)
+from a source chain into a literal.  When the literal that results keeps two
+or more side-effecting elements, the order of those side effects flips and the
+fold miscompiles -- e.g. `llList2List((list)tA() + tB() + 99, 0, 1)` evaluated
+`B, A` but the naive fold `[tA(), tB()]` evaluates `A, B`.
+
+The guard is `replaceCallWithList`: it bails when the rebuilt list holds `>= 2`
+side-effecting elements.  This is exactly the threshold `rewriteListLiteral`
+uses to decide whether it may turn a literal back into a chain, so a result
+that passes the guard is later re-emitted as a chain and its original
+right-to-left order is restored.  The separate per-case `hasSideEffect` guards
+on *dropped* elements remain necessary -- they prevent losing a dropped
+element's effect entirely, which the reorder guard does not cover.
+
+The mirror image lives in `rewriteListLiteral`, which turns literals into
+chains: reversing two or more side-effecting elements is observable, so it
+keeps the literal at `>= 2`.  It must also keep the literal when *exactly one*
+element has a side effect and that effect is a write a pure sibling reads:
+`[g, g++]` becomes `(list)g + (g++)`, where the `++` runs first and the read
+sees the new value.  `listElemReorderSafe` performs that dependency check.
 
 ## 4. Constancy Checks on Both Sides
 

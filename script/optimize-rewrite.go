@@ -949,7 +949,7 @@ func foldChainListOp(call *Call) bool {
 		for i, e := range elems[start : stop+1] {
 			sub[i] = e.Clone().(Expression)
 		}
-		return Replace(call, &List{yy: *yy, Exprs: sub})
+		return replaceCallWithList(call, yy, sub)
 
 	case "llDeleteSubList":
 		if len(call.Parameters) < 3 {
@@ -971,7 +971,7 @@ func foldChainListOp(call *Call) bool {
 				result = append(result, e.Clone().(Expression))
 			}
 		}
-		return Replace(call, &List{yy: *yy, Exprs: result})
+		return replaceCallWithList(call, yy, result)
 
 	case "llListInsertList":
 		// llListInsertList(dst, src, pos): insert src into dst before pos.
@@ -1000,7 +1000,7 @@ func foldChainListOp(call *Call) bool {
 				result = append(result, s.Clone().(Expression))
 			}
 		}
-		return Replace(call, &List{yy: *yy, Exprs: result})
+		return replaceCallWithList(call, yy, result)
 
 	case "llListReplaceList":
 		// llListReplaceList(dst, src, start, end): replace dst[start:end] with src.
@@ -1032,7 +1032,7 @@ func foldChainListOp(call *Call) bool {
 				result = append(result, e.Clone().(Expression))
 			}
 		}
-		return Replace(call, &List{yy: *yy, Exprs: result})
+		return replaceCallWithList(call, yy, result)
 	}
 	return false
 }
@@ -1066,10 +1066,109 @@ func inConstNode(chain []Node) bool {
 	return false
 }
 
-// rewriteListLiteral converts a non-empty list literal [a, b, c, ...] to
-// (list)a + b + c + ..., which the LSL Mono compiler encodes more compactly
-// than the bracket form.  Empty lists, lists inside global variable
-// initializers, and lists inside $const declarations are left unchanged.
+// atLeastTwoSideEffects reports whether two or more expressions in es have a
+// side effect.
+func atLeastTwoSideEffects(es []Expression) bool {
+	n := 0
+	for _, e := range es {
+		if hasSideEffect(e) {
+			if n++; n >= 2 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// replaceCallWithList replaces call with the list literal [result...] unless
+// result holds two or more side-effecting elements.  foldChainListOp rebuilds a
+// structural list call into a literal whose elements evaluate left-to-right,
+// but the source list chain evaluated them right-to-left (LSL '+' is R2L).
+// When at most one element has a side effect the later RewriteListLiterals pass
+// turns the literal back into a chain, restoring the original order; with two
+// or more it keeps the literal and the order would change, so the fold bails.
+func replaceCallWithList(call *Call, yy *yySymType, result []Expression) bool {
+	if atLeastTwoSideEffects(result) {
+		return false
+	}
+	return Replace(call, &List{yy: *yy, Exprs: result})
+}
+
+// exprNameSet returns the set of variable names referenced anywhere in e.
+func exprNameSet(e Expression) map[string]bool {
+	names := map[string]bool{}
+	e.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if lv, ok := n.(*LValue); ok {
+			names[lv.Name] = true
+		}
+		return true
+	})
+	return names
+}
+
+// exprWriteSet returns the set of variable names e may assign to, and whether
+// e contains a side-effecting (or unresolved) function call whose write set is
+// unknown -- such a call may touch any global.
+func exprWriteSet(e Expression) (writes map[string]bool, seCall bool) {
+	writes = map[string]bool{}
+	e.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Call:
+			if t.Source == nil || t.Source.SideEffect != NoSideEffect {
+				seCall = true
+			}
+		case *Binop:
+			if assignment[t.Op] {
+				for name := range exprNameSet(t.Left) {
+					writes[name] = true
+				}
+			}
+		case *Postfix:
+			for name := range exprNameSet(t.Left) {
+				writes[name] = true
+			}
+		case *Prefix:
+			if t.Op == INC_OP || t.Op == DEC_OP {
+				for name := range exprNameSet(t.Right) {
+					writes[name] = true
+				}
+			}
+		}
+		return true
+	})
+	return writes, seCall
+}
+
+// listElemReorderSafe reports whether reversing the evaluation order of a list
+// literal's elements is observationally safe when exactly one element, se, has
+// a side effect and every other element (others) is pure.  The (list)a + b +
+// ... form evaluates right-to-left, so se is moved past the pure elements;
+// that is safe only when se writes no variable a pure element reads.  A
+// side-effecting call may write any global, so in that case only constants are
+// provably independent of it.
+func listElemReorderSafe(se Expression, others []Expression) bool {
+	writes, seCall := exprWriteSet(se)
+	if seCall {
+		for _, e := range others {
+			if !isConstant(e) {
+				return false
+			}
+		}
+		return true
+	}
+	if len(writes) == 0 {
+		return true
+	}
+	for _, e := range others {
+		names := exprNameSet(e)
+		for w := range writes {
+			if names[w] {
+				return false
+			}
+		}
+	}
+	return true
+}
 
 // groupIfBinop wraps e in parentheses if it is a *Binop, so that
 // [a, b+c] -> (list)a + (b+c) rather than (list)a + b + c.
@@ -1080,6 +1179,10 @@ func groupIfBinop(yy yySymType, e Expression) Expression {
 	return e
 }
 
+// rewriteListLiteral converts a non-empty list literal [a, b, c, ...] to
+// (list)a + b + c + ..., which the LSL Mono compiler encodes more compactly
+// than the bracket form.  Empty lists, lists inside global variable
+// initializers, and lists inside $const declarations are left unchanged.
 func rewriteListLiteral(t *List, chain []Node) bool {
 	if len(t.Exprs) == 0 || inGlobalVarInit(chain) || inConstNode(chain) {
 		return false
@@ -1089,13 +1192,30 @@ func rewriteListLiteral(t *List, chain []Node) bool {
 	// are evaluated right-to-left in LSL).  Reversing the order of two or more
 	// side-effecting elements is observable, so keep the literal in that case.
 	sideEffects := 0
-	for _, e := range t.Exprs {
+	seIndex := -1
+	for i, e := range t.Exprs {
 		if hasSideEffect(e) {
 			sideEffects++
+			seIndex = i
 		}
 	}
 	if sideEffects >= 2 {
 		return false
+	}
+	// With exactly one side-effecting element the reversal still changes a
+	// value if that element writes state a pure sibling reads (e.g. [g, g++]
+	// becomes (list)g + (g++): the ++ runs first and the read sees the new
+	// value).  Keep the literal unless the reorder is provably safe.
+	if sideEffects == 1 {
+		others := make([]Expression, 0, len(t.Exprs)-1)
+		for i, e := range t.Exprs {
+			if i != seIndex {
+				others = append(others, e)
+			}
+		}
+		if !listElemReorderSafe(t.Exprs[seIndex], others) {
+			return false
+		}
 	}
 	var expr Expression = &Typecast{
 		yy:    t.yy,

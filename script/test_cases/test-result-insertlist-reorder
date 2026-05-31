@@ -1,0 +1,16 @@
+NAME:	llListInsertList chain fold must not reorder dst/src side effects
+INPUT:
+	string LOG = "";
+	integer tA() { LOG += "A"; return 1; }
+	integer tB() { LOG += "B"; return 2; }
+	integer tC() { LOG += "C"; return 3; }
+	default {
+	    state_entry() {
+	        list r = llListInsertList((list)tA() + tB(), (list)tC(), 1);
+	        llOwnerSay(llList2CSV(r));
+	        llOwnerSay(LOG);
+	    }
+	}
+RESULT:
+	1, 3, 2
+	BAC
