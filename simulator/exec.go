@@ -89,6 +89,7 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 		} else {
 			v = ZeroValue(n.Type)
 		}
+		v = coerce(v, Kind(n.Type))
 		env.Define(n.Name, v)
 
 	case *script.If:

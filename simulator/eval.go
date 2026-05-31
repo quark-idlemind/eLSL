@@ -292,7 +292,8 @@ func (s *Sim) assignTo(lhs script.Expression, val Value, env *Env) {
 		if ptr == nil {
 			panic(fmt.Sprintf("undefined variable: %s", l.Name))
 		}
-		*ptr = val
+		// Storing into a typed slot promotes int -> float (e.g. float d; d = 5;).
+		*ptr = coerce(val, ptr.kind)
 	case *script.Binop:
 		if l.Op == '.' {
 			varName := lvalueName(l.Left)

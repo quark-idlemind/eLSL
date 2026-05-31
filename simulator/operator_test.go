@@ -2580,6 +2580,44 @@ func TestVariableDecl_noInit_noOptimize(t *testing.T) {
 	}
 }
 
+// -- int -> float promotion when stored into a float slot --------------------
+//
+// LSL implicitly promotes an integer to a float when it is stored into a float
+// slot.  Run unoptimized so the simulator (not the optimizer's constant folder)
+// performs the promotion at each boundary: local decl, reassignment, parameter
+// binding, return value, and global decl.
+func TestIntToFloatPromotion_noOptimize(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"local decl", `default { state_entry() {
+			float c = 5;
+			llOwnerSay((string)c);
+		} }`, "5.000000"},
+		{"reassignment", `default { state_entry() {
+			float d = 1.0;
+			d = 5;
+			llOwnerSay((string)d);
+		} }`, "5.000000"},
+		{"param binding", `f(float x) { llOwnerSay((string)x); }
+			default { state_entry() { f(5); } }`, "5.000000"},
+		{"return value", `float g() { return 5; }
+			default { state_entry() { llOwnerSay((string)g()); } }`, "5.000000"},
+		{"global decl", `float G = 5;
+			default { state_entry() { llOwnerSay((string)G); } }`, "5.000000"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := runScriptOpts(t, c.src, []string{"no-optimize"})
+			if got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 // -- #pragma no-optimize: Consts/Enum global initialization ------------------
 
 func TestGlobalConsts_noOptimize(t *testing.T) {

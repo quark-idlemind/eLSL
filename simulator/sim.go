@@ -289,6 +289,7 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 				} else {
 					v = ZeroValue(n.Type)
 				}
+				v = coerce(v, Kind(n.Type))
 				s.globals.Define(n.Name, v)
 			case *script.Const:
 				if n.Value != nil {
@@ -603,7 +604,8 @@ func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
 		} else {
 			v = ZeroValue(p.Type)
 		}
-		env.Define(p.Name, v)
+		// Passing an int argument to a float parameter promotes it.
+		env.Define(p.Name, coerce(v, Kind(p.Type)))
 	}
 	result := Value{}
 	func() {
@@ -618,5 +620,6 @@ func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
 		}()
 		s.execBlock(fn.Body, env)
 	}()
-	return result
+	// Returning an int from a float-typed function promotes it.
+	return coerce(result, Kind(fn.Return))
 }

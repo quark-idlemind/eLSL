@@ -124,6 +124,19 @@ func (v Value) Cast(kw script.KeyWord) Value {
 	return v
 }
 
+// coerce applies the implicit conversion LSL performs when a value is stored
+// into a slot of the given runtime kind.  The only implicit promotion LSL does
+// is integer -> float (e.g. `float f = 5;`, `f = 5;`, passing an int to a float
+// parameter, or returning an int from a float function).  Every other type
+// mismatch is rejected at compile time, so values of any other kind are
+// returned unchanged.
+func coerce(v Value, target Kind) Value {
+	if target == KFloat && v.kind == KInt {
+		return v.ToFloat()
+	}
+	return v
+}
+
 // parseLSLInt mimics LSL's (integer)"..." cast: skip leading whitespace, an
 // optional sign, then either 0x-prefixed hex digits or decimal digits, stopping
 // at the first character that isn't valid (so "12abc" -> 12).  No valid digits
