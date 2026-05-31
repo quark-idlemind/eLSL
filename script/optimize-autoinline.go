@@ -883,14 +883,13 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 		Replace(r, &Jump{yy: yy, Name: endLabel})
 	}
 
-	// If the last statement of the body is a jump to endLabel, remove it:
-	// endLabelNode is placed immediately after body in the enclosing block,
-	// so execution falls through without an explicit jump.
-	if n := len(body.Statements); n > 0 {
-		if jmp, ok := body.Statements[n-1].(*Jump); ok && jmp.Name == endLabel {
-			body.Statements = body.Statements[:n-1]
-		}
-	}
+	// The body's trailing "jump endLabel" (left by converting the tail return)
+	// falls straight through to endLabelNode, which autoInsertBefore places
+	// immediately after the body block below.  It is not removed here: Optimize1's
+	// fall-through-jump rule drops it -- the in-block case once a scopeless body is
+	// merged into the enclosing block, or the cross-block case (a nested block
+	// ending in a jump whose enclosing-block successor is the target label) when
+	// the body keeps its own scope.
 
 	// Insert the result variable declaration, the inlined body (as a nested
 	// block), and the end label into the enclosing block before the original

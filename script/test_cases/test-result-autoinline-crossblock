@@ -1,0 +1,29 @@
+NAME:	cross-block fall-through jump removed (multi-return inline body keeps its own scope)
+INPUT:
+	#pragma auto-inline
+	integer pick(integer a){
+		integer t;
+		t = a + 1;
+		if (t > 9) return 99;
+		return t;
+	}
+	default { state_entry() { llOwnerSay((string)pick(3)); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer __v_00001;
+	        {
+	            integer t;
+	            t = 4;
+	            if (t > 9) {
+	                __v_00001 = 99;
+	                jump L_00001;
+	            }
+	            __v_00001 = t;
+	        }
+	        @ L_00001;
+	        llOwnerSay((string)__v_00001);
+	    }
+	}
+RESULT:
+	4

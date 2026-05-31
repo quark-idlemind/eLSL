@@ -104,7 +104,24 @@ Verification: corpus CIL total must not increase (expected: equal or smaller).
 
 ## C2 -- Fall-through-jump pass; let AutoInline stop hand-removing its tail jump
 
-TAG: `neutral` -- RISK: medium -- optional (larger than C1)
+TAG: `neutral` -- RISK: medium -- **DONE**
+
+DONE (2026-05-30).  Rather than a whole new pass, extended C1's fall-through-jump
+rule in Optimize1 to also handle the cross-block shape: a `jump X` that is the
+last statement of a nested block whose enclosing-block successor is `@X`.  With
+that in place, AutoInline's bespoke tail-jump removal (the old `optimize-
+autoinline.go:886-893`) is redundant and was deleted -- the trailing `jump
+endLabel` it used to strip is now dropped by Optimize1 (the in-block case once a
+scopeless body merges into the enclosing block, or the cross-block case when the
+body keeps its own scope).  Verified: full suite green (all OUTPUT-pinned inline
+tests unchanged); before/after CIL on a two-site multi-return inline equal
+(592 == 592); new regression `test_cases/test-result-autoinline-crossblock`
+pins the cross-block case (which no prior OUTPUT test exercised -- RESULT-only
+inline tests cannot detect a surviving redundant jump).
+
+---
+
+Original sketch (kept for context):
 
 `AutoInline` lowers a value-returning inline by turning every `return e` into
 `__result = e; jump __end` and appending `@__end` after the inlined body. It

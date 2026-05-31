@@ -1225,12 +1225,16 @@ a = a;  // removed entirely
 
 ### Jump-Label Pair Elision
 
-A `jump` whose target label is the immediately following statement is removed:
-falling through reaches exactly where the jump went, so the jump is redundant
-regardless of how many other jumps target that label.  The label itself is left
-to Dead Label Elimination (below), which drops it once no jump targets it; both
-run inside the optimization loop, so a label freed by removing its last jump is
-reaped promptly and the emptied body is visible to the remaining passes.
+A `jump` whose target label is the next statement *executed* is removed: falling
+through reaches exactly where the jump went, so the jump is redundant regardless
+of how many other jumps target that label.  Two shapes are handled: a `jump X`
+directly before `@X`, and a `jump X` that is the last statement of a nested block
+whose enclosing-block successor is `@X` (the cross-block case left behind by
+inlining a multi-return function whose body keeps its own scope).  The label
+itself is left to Dead Label Elimination (below), which drops it once no jump
+targets it; both run inside the optimization loop, so a label freed by removing
+its last jump is reaped promptly and the emptied body is visible to the
+remaining passes.
 
 ### Dead Label Elimination
 

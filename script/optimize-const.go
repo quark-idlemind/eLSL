@@ -249,24 +249,38 @@ func (s *Script) Optimize1() {
 					ss = append(ss, s)
 				}
 			}
-			// Remove a jump that is immediately followed by its own target
-			// label.  Falling through reaches exactly where the jump went, so
-			// the jump is redundant no matter how many other jumps target the
-			// label.  The label itself is left for ElideDeadLabels (run in this
-			// loop), which drops it once nothing targets it.  These pairs arise
-			// from $continue in simple loop bodies and from lowering.
+			// Remove a jump that is immediately followed (in execution order) by
+			// its own target label: falling through reaches exactly where the
+			// jump went, so the jump is redundant no matter how many other jumps
+			// target the label.  Two shapes are handled:
+			//
+			//	jump X; @X            -- jump directly before its label
+			//	{ ...; jump X } @X    -- jump as the last statement of a nested
+			//	                         block whose enclosing-block successor is @X
+			//
+			// The label is left for ElideDeadLabels (run in this loop), which
+			// drops it once nothing targets it.  These arise from $continue in
+			// simple loop bodies and from lowering (e.g. AutoInline's end label).
 			for i := 0; i+1 < len(ss); i++ {
-				jmp, isJump := ss[i].(*Jump)
-				if !isJump {
-					continue
-				}
 				lbl, isLabel := ss[i+1].(*Label)
-				if !isLabel || lbl.Name != jmp.Name {
+				if !isLabel {
 					continue
 				}
-				ss = append(ss[:i], ss[i+1:]...)
-				changed = true
-				i--
+				switch cur := ss[i].(type) {
+				case *Jump:
+					if cur.Name == lbl.Name {
+						ss = append(ss[:i], ss[i+1:]...)
+						changed = true
+						i--
+					}
+				case *Block:
+					if n := len(cur.Statements); n > 0 {
+						if jmp, ok := cur.Statements[n-1].(*Jump); ok && jmp.Name == lbl.Name {
+							cur.Statements = cur.Statements[:n-1]
+							changed = true
+						}
+					}
+				}
 			}
 			t.Statements = ss
 			reparent(t)
