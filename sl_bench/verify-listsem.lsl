@@ -12,26 +12,27 @@ default {
     state_entry() {
         // 1. List append: the whole [..] literal is evaluated against the
         //    pre-append list, THEN appended.  Both reads see length 1.
+        // automate returns only the text AFTER "RESULT:", so the tag goes after it.
         list L = [10];
         L += [llGetListLength(L), llGetListLength(L)];
-        llOwnerSay("\nappend-literal RESULT: " + llList2CSV(L));
+        llOwnerSay("\nRESULT: append-literal " + llList2CSV(L));
 
         // 2. The sequential-append form the optimizer used to produce: the
         //    second read sees the already-appended element (length 2).
         list S = [10];
         S += llGetListLength(S);
         S += llGetListLength(S);
-        llOwnerSay("\nappend-split RESULT: " + llList2CSV(S));
+        llOwnerSay("\nRESULT: append-split " + llList2CSV(S));
 
         // 3. List literal evaluates its elements left-to-right.
         gLOG = "";
         list M = [tA(), tB(), tC()];
-        llOwnerSay("\nliteral-order RESULT: " + gLOG + " val " + llList2CSV(M));
+        llOwnerSay("\nRESULT: literal-order " + gLOG + " val " + llList2CSV(M));
 
         // 4. List chain ((list)a + b + c) evaluates right-to-left (LSL '+').
         gLOG = "";
         list N = (list)tA() + tB() + tC();
-        llOwnerSay("\nchain-order RESULT: " + gLOG + " val " + llList2CSV(N));
+        llOwnerSay("\nRESULT: chain-order " + gLOG + " val " + llList2CSV(N));
 
         llOwnerSay("DONE");
     }
