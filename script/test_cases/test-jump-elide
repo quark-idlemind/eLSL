@@ -1,0 +1,114 @@
+// Jump elision based on the true fall-through successor.  A jump whose next
+// executable/label statement -- found by falling out through enclosing blocks
+// and if then/else arms -- is its own target label is redundant and removed;
+// ElideDeadLabels then reaps the now-untargeted label.  See test/jump.lsl.
+
+NAME:	cascade-arms
+// Each arm of an if/else cascade ends in a jump to a label that immediately
+// follows the whole cascade.  Every arm falls through to exactly that label, so
+// all four jumps (and the label) go.  The else arms are never mistaken for a
+// then-arm's successor.
+INPUT:
+	foo(integer x) {
+		{
+			if (x > 2) {
+				llOwnerSay("a");
+				jump done;
+			} else if (x > 1) {
+				llOwnerSay("b");
+				jump done;
+			} else {
+				llOwnerSay("c");
+				jump done;
+			}
+		}
+		@ done;
+		llOwnerSay("end");
+	}
+	default { state_entry() { foo(3); } }
+OUTPUT:
+	foo(integer x) {
+		if (x > 2)
+			llOwnerSay("a");
+		else if (x > 1)
+			llOwnerSay("b");
+		else
+			llOwnerSay("c");
+		llOwnerSay("end");
+	}
+	default { state_entry() { foo(3); } }
+
+NAME:	deep-blocks
+// A jump buried as the last statement of several plain nested blocks whose
+// outermost successor is the label.  The jump, the label, and the emptied
+// blocks all disappear.
+INPUT:
+	foo() {
+		{
+			{
+				{
+					jump skip;
+				}
+			}
+		}
+		@ skip;
+		llOwnerSay("after");
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("after");
+	}
+	default { state_entry() { foo(); } }
+
+NAME:	loop-keep
+// A jump that is the last statement of a loop body must NOT be elided: falling
+// through loops back to the test, it does not reach the label after the loop.
+INPUT:
+	foo() {
+		while (llFrand(1.0) > 0.5) {
+			llOwnerSay("loop");
+			jump out;
+		}
+		@ out;
+		llOwnerSay("done");
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		while (llFrand(1) > 0.5) {
+			llOwnerSay("loop");
+			jump out;
+		}
+		@ out;
+		llOwnerSay("done");
+	}
+	default { state_entry() { foo(); } }
+
+NAME:	stmt-between-keep
+// A real statement sits between the if and the label, so the then-arm jump's
+// fall-through successor is that statement, not the label -- the jump is kept.
+// This guards against eliding on "a label appears somewhere later".
+INPUT:
+	foo(integer a) {
+		if (a) {
+			jump skip;
+		} else {
+			llOwnerSay("else");
+		}
+		llOwnerSay("between");
+		@ skip;
+		llOwnerSay("after");
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+	foo(integer a) {
+		if (a)
+			jump skip;
+		else
+			llOwnerSay("else");
+		llOwnerSay("between");
+		@ skip;
+		llOwnerSay("after");
+	}
+	default { state_entry() { foo(1); } }

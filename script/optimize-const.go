@@ -249,41 +249,35 @@ func (s *Script) Optimize1() {
 					ss = append(ss, s)
 				}
 			}
-			// Remove a jump that is immediately followed (in execution order) by
-			// its own target label: falling through reaches exactly where the
-			// jump went, so the jump is redundant no matter how many other jumps
-			// target the label.  Two shapes are handled:
-			//
-			//	jump X; @X            -- jump directly before its label
-			//	{ ...; jump X } @X    -- jump as the last statement of a nested
-			//	                         block whose enclosing-block successor is @X
-			//
-			// The label is left for ElideDeadLabels (run in this loop), which
-			// drops it once nothing targets it.  These arise from $continue in
-			// simple loop bodies and from lowering (e.g. AutoInline's end label).
-			for i := 0; i+1 < len(ss); i++ {
-				lbl, isLabel := ss[i+1].(*Label)
-				if !isLabel {
-					continue
-				}
-				switch cur := ss[i].(type) {
-				case *Jump:
-					if cur.Name == lbl.Name {
-						ss = append(ss[:i], ss[i+1:]...)
-						changed = true
-						i--
-					}
-				case *Block:
-					if n := len(cur.Statements); n > 0 {
-						if jmp, ok := cur.Statements[n-1].(*Jump); ok && jmp.Name == lbl.Name {
-							cur.Statements = cur.Statements[:n-1]
-							changed = true
-						}
-					}
-				}
-			}
 			t.Statements = ss
 			reparent(t)
+			// Remove any jump whose fall-through successor is its own target
+			// label: falling through reaches exactly where the jump went, so the
+			// jump is redundant no matter how many other jumps target the label.
+			// fallThrough finds that successor, looking past the end of nested
+			// blocks and out through if then/else branches (the sibling branch is
+			// never the successor) and stopping at a loop or function/event body.
+			// This catches both `jump X; @X` and a jump buried as the last
+			// statement of arbitrarily nested blocks or if/else arms whose
+			// enclosing successor is @X (see test/jump.lsl).
+			//
+			// We reparent first so each direct child's parent chain is current,
+			// then compact in place.  The label is left for ElideDeadLabels (run
+			// in this loop), which drops it once nothing targets it.  These arise
+			// from $continue in simple loop bodies and from lowering (e.g.
+			// AutoInline's end label).
+			w := 0
+			for _, st := range t.Statements {
+				if j, ok := st.(*Jump); ok {
+					if lbl, ok := fallThrough(j).(*Label); ok && lbl.Name == j.Name {
+						changed = true
+						continue
+					}
+				}
+				t.Statements[w] = st
+				w++
+			}
+			t.Statements = t.Statements[:w]
 			// Single-statement-block collapse is intentionally NOT done here;
 			// Simplify owns it (once, at end of pipeline).  The old guard here
 			// (`len(scope.Identifiers) >= 0`) was always true -- a map length is

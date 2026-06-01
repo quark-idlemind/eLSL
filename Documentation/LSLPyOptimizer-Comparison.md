@@ -249,7 +249,7 @@ LSL-PyOptimizer has a dedicated function-argument optimizer that lslparse lacks:
 | Feature                                              | lslparse | LSL-PyOptimizer |
 |------------------------------------------------------|----------|-----------------|
 | Redundant self-assignment (`a = a`) removal          | Yes      | Yes             |
-| Jump targeting the immediately following label removed | Yes    | Yes             |
+| Jump whose fall-through successor is its target label removed | Yes | Yes        |
 | Empty statement removal                              | Yes      | Yes             |
 | Single-statement block unwrapping                    | Yes      | Yes             |
 | Nested block merging (no variable decls)             | Yes      | Yes             |

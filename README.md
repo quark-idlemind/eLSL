@@ -1246,14 +1246,19 @@ a = a;  // removed entirely
 
 A `jump` whose target label is the next statement *executed* is removed: falling
 through reaches exactly where the jump went, so the jump is redundant regardless
-of how many other jumps target that label.  Two shapes are handled: a `jump X`
-directly before `@X`, and a `jump X` that is the last statement of a nested block
-whose enclosing-block successor is `@X` (the cross-block case left behind by
-inlining a multi-return function whose body keeps its own scope).  The label
-itself is left to Dead Label Elimination (below), which drops it once no jump
-targets it; both run inside the optimization loop, so a label freed by removing
-its last jump is reaped promptly and the emptied body is visible to the
-remaining passes.
+of how many other jumps target that label.  The "next statement executed" is the
+jump's true fall-through successor, found by walking outward through the parent
+chain: past the end of any enclosing blocks, and out of an `if`'s then- or
+else-branch to the statement after the whole `if` (a sibling branch is never the
+fall-through successor).  The walk stops -- and the jump is kept -- when
+fall-through would loop back through an enclosing `for`/`while`/`do` or return
+from the function or event body.  This handles a `jump X` directly before `@X`, a
+`jump X` ending an arbitrarily nested block, and the common case of a `jump X`
+ending each arm of an `if`/`else` cascade whose successor is `@X` (e.g. the
+multi-return tail an inlined function leaves behind).  The label itself is left
+to Dead Label Elimination (below), which drops it once no jump targets it; both
+run inside the optimization loop, so a label freed by removing its last jump is
+reaped promptly and the emptied body is visible to the remaining passes.
 
 ### Dead Label Elimination
 

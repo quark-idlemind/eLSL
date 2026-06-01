@@ -291,6 +291,31 @@ its dialog channel `(integer)msg` read the callee's `string msg` sort-hint local
 -> `0` (the owner menu escaped only because its colliding local was dead-
 eliminated).  RESULT regression: `test-result-autoinline-arg-capture`.
 
+### Eliding a jump is safe only at its true fall-through successor
+
+`Optimize1` drops a `jump X` when its fall-through successor is `@X` -- removing
+the jump then lets control fall exactly where the jump went.  The successor is
+**not** simply the next sibling statement: a jump can be buried as the last
+statement of nested blocks or `if` arms.  `fallThrough` (optimize-labels.go)
+finds it by walking outward through the parent chain -- past the end of enclosing
+blocks, and out of an `if`'s then-/else-branch to the statement after the whole
+`if`.
+
+Two boundaries are correctness-critical and `fallThrough` returns `nil` (do not
+elide) at both:
+
+- **Loop bodies.**  Falling off the end of a `for`/`while`/`do` body loops back
+  to the test; it does *not* reach a label after the loop.  Eliding a loop-body
+  jump-to-after-the-loop would turn a break into an infinite loop.
+- **Function/event bodies.**  Falling off the end returns; there is no sibling
+  label to reach.
+
+Also note the sibling `if` branch is never a then-arm's successor (control skips
+the else when the then falls through), so a then-arm `jump X` must not be elided
+just because the else arm, or any later-but-not-immediate statement, is `@X`.
+OUTPUT regressions: `test-jump-elide` (cascade + deep-block elision plus the
+loop-keep and statement-between-keep negatives) and `test-jump`.
+
 ## 4. Constancy Checks on Both Sides
 
 Every `HasBinop` implementation in `types.go` (`Vector.Binop`,

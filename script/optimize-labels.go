@@ -7,6 +7,55 @@ func (x *yyLex) nextLabel() string {
 	return fmt.Sprintf("L_%05d", x.labelIndex)
 }
 
+// isExecutable reports whether s is a real statement for fall-through scanning.
+// Empty and no-op statements are skipped when looking for the statement that a
+// fall-through reaches; everything else counts -- including a Label, which is
+// exactly what a redundant jump may fall through to.
+func isExecutable(s Statement) bool {
+	switch s.(type) {
+	case *EmptyStatement, *NoStatement:
+		return false
+	}
+	return true
+}
+
+// fallThrough returns the statement that execution reaches when stmt -- assumed
+// to be the last executable statement of its block -- falls through instead of
+// transferring control elsewhere.  It walks outward through the parent chain:
+// leaving a block lands on that block's next executable statement; leaving an
+// if's then- or else-branch lands after the whole if (the sibling branch is
+// never the fall-through successor).  It returns nil when fall-through does not
+// reach a sibling statement -- i.e. it would loop back through an enclosing
+// for/while/do or return from the enclosing function or event body.
+//
+// This is what lets Optimize1 drop a jump whose target label is its true
+// fall-through successor even when the jump is buried several blocks deep -- for
+// example the last statement of each arm of an if/else cascade whose successor
+// is that label (see test/jump.lsl).
+func fallThrough(stmt Statement) Statement {
+	var n Node = stmt
+	for {
+		switch p := n.Parent().(type) {
+		case *Block:
+			i := 0
+			for ; i < len(p.Statements) && Node(p.Statements[i]) != n; i++ {
+			}
+			for i++; i < len(p.Statements); i++ {
+				if isExecutable(p.Statements[i]) {
+					return p.Statements[i]
+				}
+			}
+			n = p // stmt was the block's last statement; leave the block.
+		case *If:
+			n = p // leaving either branch leaves the whole if.
+		default:
+			// A loop body (control loops back), a function/event body
+			// (control returns), or a detached node: no sibling label.
+			return nil
+		}
+	}
+}
+
 // ElideDeadLabels removes labels that no jump targets.  A label is purely a
 // jump target, so one that nothing jumps to is a no-op marker: dropping it
 // never changes behaviour, and it wastes bytes.

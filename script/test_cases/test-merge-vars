@@ -59,14 +59,12 @@ INPUT:
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-		if (_new_integer(1) > 0) {
+		if (_new_integer(1) > 0)
 			_new_integer(5);
-			jump done;
-		} else {
+		else {
 			integer b = _new_integer(7);
 			llOwnerSay((string)b);
 		}
-		@ done;
 	}
 	default { state_entry() { myFunc(); } }
 
