@@ -2,6 +2,7 @@ package script
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -76,5 +77,50 @@ func TestProvenanceInit(t *testing.T) {
 	}
 	if _, ok := funcs["state_entry"]; !ok {
 		t.Errorf("event state_entry not stamped; funcs=%v", funcs)
+	}
+}
+
+// TestProvenancePrint checks that the String() methods emit the provenance
+// comments under #pragma provenance.  It uses substring checks (not a full
+// OUTPUT compare) because #pragma no-optimize emits many empty ";" statements
+// that are irrelevant here.
+func TestProvenancePrint(t *testing.T) {
+	src := "#pragma provenance\n" + // 1
+		"#pragma no-optimize\n" + // 2
+		"integer glob;\n" + // 3
+		"foo(integer a) {\n" + // 4
+		"integer x;\n" + // 5
+		"x = a + 1;\n" + // 6
+		"if (x > 2) {\n" + // 7
+		"glob = x;\n" + // 8
+		"}\n" + // 9
+		"}\n" + // 10
+		"default {\n" + // 11
+		"state_entry() {\n" + // 12
+		"llOwnerSay(\"a\\nb\");\n" + // 13 (escaped newline stays one line)
+		"}\n" + // 14
+		"}\n" // 15
+
+	var out bytes.Buffer
+	r := New(nil).Parse(&out, "test.lsl", []byte(src))
+	if len(r.Errors) != 0 {
+		t.Fatalf("unexpected parse errors: %v", r.Errors)
+	}
+	got := r.Script.String()
+
+	want := []string{
+		"integer glob; //# :3::glob",                 // global: empty function, has name
+		"foo(integer a) { //# :4:foo",                // function header line (block's "{")
+		"integer x; //# :5:foo:x",                    // local decl: function + name
+		"x = a + 1; //# :6:foo",                      // statement in foo
+		"glob = x; //# :8:foo",                       // statement inside the if body
+		"state_entry() { //# :12:state_entry",        // event header line
+		"llOwnerSay(\"a\\nb\"); //# :13:state_entry", // escaped multi-line string -> one line
+	}
+	for _, w := range want {
+		if !strings.Contains(got, w) {
+			t.Errorf("missing annotated line:\n  want substring: %q\n--- got ---\n%s", w, got)
+			break
+		}
 	}
 }

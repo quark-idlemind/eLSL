@@ -160,7 +160,7 @@ func (s *AStatement) String() string {
 	if _, ok := s.Node.(Statement); ok {
 		return s.Node.String()
 	}
-	return fmt.Sprintf("%v;"+Newline, s.Node)
+	return fmt.Sprintf("%v;%s"+Newline, s.Node, s.ProvComment())
 }
 
 func (s *AStatement) variableStatus(uid UniqueID) VStatus {
@@ -256,20 +256,25 @@ func getBlock(n Node) *Block {
 	}
 }
 func (b *Block) String() string {
+	// The brace lines carry this block's own provenance (its enclosing function
+	// and the source line of its "{"), captured before getBlock may unwrap to an
+	// inner block.  This is correct for inlined bodies too: the cloned block
+	// keeps the callee's provenance, whereas its parent would be the host.
+	prov := b.ProvComment()
 	b = getBlock(b)
 	var buf strings.Builder
-	fmt.Fprint(&buf, "{"+Newline)
+	fmt.Fprint(&buf, "{"+prov+Newline)
 	for _, s := range b.Statements {
 		fmt.Fprintf(&buf, "%v", indent(s))
 	}
 	i, ok := b.parent.(*If)
 	switch {
 	case !ok:
-		fmt.Fprint(&buf, "}"+Newline)
+		fmt.Fprint(&buf, "}"+prov+Newline)
 	case i.Body == b && i.Else != nil:
 		fmt.Fprint(&buf, "}"+Space)
 	default:
-		fmt.Fprint(&buf, "}"+Newline)
+		fmt.Fprint(&buf, "}"+prov+Newline)
 	}
 	return buf.String()
 }
@@ -530,9 +535,9 @@ type Do struct {
 func (*Do) amStatement() {}
 func (d *Do) String() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "do %vwhile(%v);"+Newline, d.Body, d.Expr)
+	fmt.Fprintf(&b, "do %vwhile(%v);%s"+Newline, d.Body, d.Expr, d.ProvComment())
 	if d.Label != "" {
-		fmt.Fprintf(&b, "@%s;"+Newline, d.Label)
+		fmt.Fprintf(&b, "@%s;%s"+Newline, d.Label, d.ProvComment())
 	}
 	return b.String()
 }
@@ -778,7 +783,7 @@ func (f *For) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "for%s(%v;%s%v;%s%v)%s%v"+Newline, Space, f.Expr1, Space, f.Expr2, Space, f.Expr3, Space, f.Body)
 	if f.Label != "" {
-		fmt.Fprintf(&b, "@%s;"+Newline, f.Label)
+		fmt.Fprintf(&b, "@%s;%s"+Newline, f.Label, f.ProvComment())
 	}
 	return b.String()
 }
@@ -839,7 +844,7 @@ func (f *Function) String() string {
 	if f.Body != nil {
 		fmt.Fprintf(&b, ")%s%v"+Newline, Space, f.Body)
 	} else {
-		fmt.Fprint(&b, ");"+Newline)
+		fmt.Fprint(&b, ");"+f.ProvComment()+Newline)
 	}
 	return b.String()
 }
@@ -950,13 +955,13 @@ func (i *If) String() string {
 
 	switch {
 	case !ok:
-		fmt.Fprintf(&b, Newline+"%v", indent(i.Body))
+		fmt.Fprintf(&b, "%s"+Newline+"%v", i.ProvComment(), indent(i.Body))
 	case len(bb.Statements) != 1 || isIf(bb.Statements[0]):
 		fmt.Fprintf(&b, " %v", i.Body)
 	case isBlock(bb.Statements[0]):
 		fmt.Fprintf(&b, " %v", bb.Statements[0])
 	default:
-		fmt.Fprintf(&b, Newline+"%v", indent(bb.Statements[0]))
+		fmt.Fprintf(&b, "%s"+Newline+"%v", i.ProvComment(), indent(bb.Statements[0]))
 	}
 	if i.Else == nil {
 		return b.String()
@@ -971,13 +976,13 @@ func (i *If) String() string {
 	case isIf(i.Else):
 		fmt.Fprintf(&b, "else %v", i.Else)
 	case !ok:
-		fmt.Fprintf(&b, "else%s%v", nl, indent(i.Else))
+		fmt.Fprintf(&b, "else%s%s%v", i.ProvComment(), nl, indent(i.Else))
 	case len(bb.Statements) != 1:
 		fmt.Fprintf(&b, "else %v", i.Else)
 	case isIf(bb.Statements[0]) || isBlock(bb.Statements[0]):
 		fmt.Fprintf(&b, "else %v", bb.Statements[0])
 	default:
-		fmt.Fprintf(&b, "else%s%v", nl, indent(bb.Statements[0]))
+		fmt.Fprintf(&b, "else%s%s%v", i.ProvComment(), nl, indent(bb.Statements[0]))
 	}
 	return b.String()
 }
@@ -1293,7 +1298,7 @@ type Jump struct {
 func (*Jump) amStatement()       {}
 func (j *Jump) TreeData() string { return fmt.Sprintf(" (%s)", j.Name) }
 func (j *Jump) String() string {
-	return fmt.Sprintf("jump %s;"+Newline, j.Name)
+	return fmt.Sprintf("jump %s;%s"+Newline, j.Name, j.ProvComment())
 }
 func (j *Jump) variableStatus(uid UniqueID) VStatus {
 	// We have no idea what the jump will do so we just say it
@@ -1445,7 +1450,7 @@ func (*Label) amStatement()       {}
 func (*Label) GetType() KeyWord   { return 0 }
 func (l *Label) TreeData() string { return fmt.Sprintf(" (%s)", l.Name) }
 func (l *Label) String() string {
-	return fmt.Sprintf("@ %s;"+Newline, l.Name)
+	return fmt.Sprintf("@ %s;%s"+Newline, l.Name, l.ProvComment())
 }
 
 type List struct {
@@ -1917,9 +1922,9 @@ type Return struct {
 func (*Return) amStatement() {}
 func (r *Return) String() string {
 	if r.Expr == nil {
-		return "return;" + Newline
+		return "return;" + r.ProvComment() + Newline
 	}
-	return fmt.Sprintf("return %v;"+Newline, r.Expr)
+	return fmt.Sprintf("return %v;%s"+Newline, r.Expr, r.ProvComment())
 }
 func (r Return) variableStatus(uid UniqueID) VStatus {
 	if r.Expr == nil {
@@ -2313,14 +2318,14 @@ func (s *State) TreeData() string { return fmt.Sprintf(" (%s)", s.Name) }
 func (s *State) String() string {
 	var b strings.Builder
 	if s.Name == "default" {
-		fmt.Fprintf(&b, "default%s{"+Newline, Space)
+		fmt.Fprintf(&b, "default%s{%s"+Newline, Space, s.ProvComment())
 	} else {
-		fmt.Fprintf(&b, "state %v%s{"+Newline, s.Name, Space)
+		fmt.Fprintf(&b, "state %v%s{%s"+Newline, s.Name, Space, s.ProvComment())
 	}
 	for _, e := range s.Events.Events {
 		fmt.Fprintf(&b, "%v", indent(e))
 	}
-	fmt.Fprint(&b, "}"+Newline)
+	fmt.Fprint(&b, "}"+s.ProvComment()+Newline)
 	return b.String()
 }
 
@@ -2641,9 +2646,9 @@ func (v *VariableDecl) String() string {
 	case v.Name == "":
 		return ""
 	case v.Value != nil:
-		return fmt.Sprintf("%v %v%s=%s%v;"+Newline, v.Type, v.Name, Space, Space, v.Value)
+		return fmt.Sprintf("%v %v%s=%s%v;%s"+Newline, v.Type, v.Name, Space, Space, v.Value, v.ProvComment())
 	default:
-		return fmt.Sprintf("%v %v;"+Newline, v.Type, v.Name)
+		return fmt.Sprintf("%v %v;%s"+Newline, v.Type, v.Name, v.ProvComment())
 	}
 }
 func (v *VariableDecl) variableStatus(uid UniqueID) VStatus {
@@ -2820,7 +2825,7 @@ func (w *While) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "while%s(%v)%s%v"+Newline, Space, w.Expr, Space, w.Body)
 	if w.Label != "" {
-		fmt.Fprintf(&b, "@%s;"+Newline, w.Label)
+		fmt.Fprintf(&b, "@%s;%s"+Newline, w.Label, w.ProvComment())
 	}
 	return b.String()
 }
