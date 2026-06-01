@@ -426,6 +426,10 @@ func (x *yyLex) optimize() bool {
 		return false
 	}
 
+	if lex.pragmas["provenance"] {
+		lex.script.InitProvenance()
+	}
+
 	lex.preCILCost = lex.script.CILScriptCost()
 	if !lex.pragmas["no-optimize"] {
 		lex.script.Optimize()

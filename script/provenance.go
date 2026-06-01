@@ -52,3 +52,83 @@ func (lex *yyLex) provComment(p []Provenance) string {
 	}
 	return b.String()
 }
+
+// InitProvenance stamps a one-entry Provenance slice onto every line-emitting
+// node, recording where it originated in the source: file (empty for the main
+// file), 1-based line, the enclosing function/event, and -- for variable
+// declarations -- the declared name.  It runs after Translate and before
+// Optimize (only under #pragma provenance), so the un-optimized tree is already
+// annotated and later passes (Clone through inlining, merge-vars appends, other
+// synthesizers) can carry or extend it.
+func (s *Script) InitProvenance() {
+	base := s.lexer.basePath
+	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		fn := enclosingFunc(n, chain)
+		switch t := n.(type) {
+		case *AStatement:
+			t.Provenance = oneProv(base, &t.yy, fn, "")
+		case *Block:
+			t.Provenance = oneProv(base, &t.yy, fn, "")
+		case *VariableDecl:
+			t.Provenance = oneProv(base, &t.yy, fn, t.Name)
+		case *If:
+			t.Provenance = oneProv(base, &t.yy, fn, "")
+		case *While:
+			t.Provenance = oneProv(base, &t.yy, fn, "")
+		case *For:
+			t.Provenance = oneProv(base, &t.yy, fn, "")
+		case *Do:
+			t.Provenance = oneProv(base, &t.yy, fn, "")
+		case *Return:
+			t.Provenance = oneProv(base, &t.yy, fn, "")
+		case *Jump:
+			t.Provenance = oneProv(base, &t.yy, fn, "")
+		case *Label:
+			t.Provenance = oneProv(base, &t.yy, fn, "")
+		case *State:
+			t.Provenance = oneProv(base, &t.yy, fn, "")
+		case *Function:
+			t.Provenance = oneProv(base, &t.yy, fn, "")
+		case *Event:
+			t.Provenance = oneProv(base, &t.yy, fn, "")
+		}
+		return true
+	})
+}
+
+// enclosingFunc returns the name of the function or event a node was written
+// in.  A *Function/*Event node names itself; any other node uses the nearest
+// such ancestor; a node outside every function (a global or state header)
+// returns "".
+func enclosingFunc(n Node, chain []Node) string {
+	if name, ok := funcName(n); ok {
+		return name
+	}
+	for i := len(chain) - 1; i >= 0; i-- {
+		if name, ok := funcName(chain[i]); ok {
+			return name
+		}
+	}
+	return ""
+}
+
+// funcName returns the name and true if n is a function or event handler.
+func funcName(n Node) (string, bool) {
+	switch t := n.(type) {
+	case *Function:
+		return t.Name, true
+	case *Event:
+		return t.Name, true
+	}
+	return "", false
+}
+
+// oneProv builds the single-entry slice for a node from its yy location, with
+// File blanked when the node came from the main file.
+func oneProv(base string, yy *yySymType, fn, name string) []Provenance {
+	file := yy.file
+	if file == base {
+		file = ""
+	}
+	return []Provenance{{File: file, Line: yy.line, Function: fn, Name: name}}
+}

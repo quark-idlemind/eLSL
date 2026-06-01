@@ -1423,6 +1423,7 @@ func (n *Event) Clone() Node {
 	}
 	return &Event{
 		yy:         n.yy,
+		Provenance: n.Provenance,
 		Name:       n.Name,
 		Parameters: sParameters,
 		Body:       vBody,
@@ -1472,6 +1473,7 @@ func (n *Event) compareNode(o Node) []string {
 	}
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
+func (n *Event) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
 func (n *EventDecl) YY() yySymType       { return n.yy }
 func (n *EventDecl) YYp() *yySymType     { return &n.yy }

@@ -1,0 +1,80 @@
+package script
+
+import (
+	"bytes"
+	"testing"
+)
+
+// TestProvenanceInit checks that the post-parse InitProvenance pass stamps
+// line-emitting nodes with their source origin (file, line, function, name).
+func TestProvenanceInit(t *testing.T) {
+	// Line numbers matter below; keep this layout in sync with the asserts.
+	src := "#pragma provenance\n" + // 1
+		"#pragma no-optimize\n" + // 2
+		"integer g;\n" + // 3
+		"foo() {\n" + // 4
+		"integer x;\n" + // 5
+		"x = 1;\n" + // 6
+		"}\n" + // 7
+		"default {\n" + // 8
+		"state_entry() {\n" + // 9
+		"llOwnerSay(\"hi\");\n" + // 10
+		"}\n" + // 11
+		"}\n" // 12
+
+	var out bytes.Buffer
+	r := New(nil).Parse(&out, "test.lsl", []byte(src))
+	if len(r.Errors) != 0 {
+		t.Fatalf("unexpected parse errors: %v", r.Errors)
+	}
+
+	type vkey struct{ fn, name string }
+	vars := map[vkey]Provenance{}
+	funcs := map[string]Provenance{}
+	r.Script.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		switch v := n.(type) {
+		case *VariableDecl:
+			if len(v.Provenance) == 1 {
+				vars[vkey{v.Provenance[0].Function, v.Provenance[0].Name}] = v.Provenance[0]
+			}
+		case *Function:
+			if len(v.Provenance) == 1 {
+				funcs[v.Provenance[0].Function] = v.Provenance[0]
+			}
+		case *Event:
+			if len(v.Provenance) == 1 {
+				funcs[v.Provenance[0].Function] = v.Provenance[0]
+			}
+		}
+		return true
+	})
+
+	// Local x in foo: function "foo", name "x", main file (""), line 5.
+	if p, ok := vars[vkey{"foo", "x"}]; !ok {
+		t.Errorf("no provenance for local x in foo; vars=%v", vars)
+	} else {
+		if p.File != "" {
+			t.Errorf("x.File = %q, want \"\"", p.File)
+		}
+		if p.Line != 5 {
+			t.Errorf("x.Line = %d, want 5", p.Line)
+		}
+	}
+
+	// Global g: no enclosing function, line 3.
+	if p, ok := vars[vkey{"", "g"}]; !ok {
+		t.Errorf("no provenance for global g; vars=%v", vars)
+	} else if p.Line != 3 {
+		t.Errorf("g.Line = %d, want 3", p.Line)
+	}
+
+	// The function and the event are stamped with their own names.
+	if p, ok := funcs["foo"]; !ok {
+		t.Errorf("function foo not stamped; funcs=%v", funcs)
+	} else if p.Line != 4 {
+		t.Errorf("foo.Line = %d, want 4", p.Line)
+	}
+	if _, ok := funcs["state_entry"]; !ok {
+		t.Errorf("event state_entry not stamped; funcs=%v", funcs)
+	}
+}

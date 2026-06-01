@@ -574,6 +574,7 @@ func (e *Enum) String() string {
 type Event struct {
 	parent     Node
 	yy         yySymType
+	Provenance []Provenance
 	Name       string
 	Parameters []*Variable
 	Body       *Block
