@@ -56,44 +56,58 @@ func (lex *yyLex) provComment(p []Provenance) string {
 // InitProvenance stamps a one-entry Provenance slice onto every line-emitting
 // node, recording where it originated in the source: file (empty for the main
 // file), 1-based line, the enclosing function/event, and -- for variable
-// declarations -- the declared name.  It runs after Translate and before
-// Optimize (only under #pragma provenance), so the un-optimized tree is already
-// annotated and later passes (Clone through inlining, merge-vars appends, other
-// synthesizers) can carry or extend it.
+// declarations -- the declared name.
+//
+// It is idempotent (skips already-stamped nodes) and runs twice under #pragma
+// provenance: once before Translate and once after.  The pre-Translate pass
+// stamps the original tree, so nodes cloned by inlining -- forced inlines run
+// during Translate, auto-inlines during Optimize -- carry their callee's origin
+// for free via Clone.  The post-Translate pass fills nodes that lowering created
+// (switch/break/continue -> if/jump/label, inliner temps); those sit in the
+// correct function's chain and so get the right name.
 func (s *Script) InitProvenance() {
 	base := s.lexer.basePath
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		fn := enclosingFunc(n, chain)
 		switch t := n.(type) {
 		case *AStatement:
-			t.Provenance = oneProv(base, &t.yy, fn, "")
+			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, "")
 		case *Block:
-			t.Provenance = oneProv(base, &t.yy, fn, "")
+			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, "")
 		case *VariableDecl:
-			t.Provenance = oneProv(base, &t.yy, fn, t.Name)
+			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, t.Name)
 		case *If:
-			t.Provenance = oneProv(base, &t.yy, fn, "")
+			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, "")
 		case *While:
-			t.Provenance = oneProv(base, &t.yy, fn, "")
+			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, "")
 		case *For:
-			t.Provenance = oneProv(base, &t.yy, fn, "")
+			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, "")
 		case *Do:
-			t.Provenance = oneProv(base, &t.yy, fn, "")
+			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, "")
 		case *Return:
-			t.Provenance = oneProv(base, &t.yy, fn, "")
+			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, "")
 		case *Jump:
-			t.Provenance = oneProv(base, &t.yy, fn, "")
+			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, "")
 		case *Label:
-			t.Provenance = oneProv(base, &t.yy, fn, "")
+			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, "")
 		case *State:
-			t.Provenance = oneProv(base, &t.yy, fn, "")
+			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, "")
 		case *Function:
-			t.Provenance = oneProv(base, &t.yy, fn, "")
+			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, "")
 		case *Event:
-			t.Provenance = oneProv(base, &t.yy, fn, "")
+			t.Provenance = stamp(t.Provenance, base, &t.yy, fn, "")
 		}
 		return true
 	})
+}
+
+// stamp returns cur unchanged when it already holds provenance (idempotent),
+// otherwise a fresh one-entry slice from the node's yy location.
+func stamp(cur []Provenance, base string, yy *yySymType, fn, name string) []Provenance {
+	if len(cur) != 0 {
+		return cur
+	}
+	return oneProv(base, yy, fn, name)
 }
 
 // enclosingFunc returns the name of the function or event a node was written
@@ -124,8 +138,13 @@ func funcName(n Node) (string, bool) {
 }
 
 // oneProv builds the single-entry slice for a node from its yy location, with
-// File blanked when the node came from the main file.
+// File blanked when the node came from the main file.  A node with no real
+// source location (line 0) gets no provenance, so genuinely synthetic lines
+// carry no comment.
 func oneProv(base string, yy *yySymType, fn, name string) []Provenance {
+	if yy == nil || yy.line == 0 {
+		return nil
+	}
 	file := yy.file
 	if file == base {
 		file = ""

@@ -279,6 +279,11 @@ func (s *Script) MergeVars() {
 						vd := v.decl
 						vdYY := vd.yy
 
+						// Carry each merged variable's origin onto the slot decl
+						// so #pragma provenance can list them all.  (Empty when
+						// the pragma is off, since nothing was stamped.)
+						slotDecl.Provenance = append(slotDecl.Provenance, vd.Provenance...)
+
 						slotLV := &LValue{
 							yy:     vdYY,
 							Type:   typ,

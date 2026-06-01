@@ -422,6 +422,13 @@ func (x *yyLex) optimize() bool {
 		lex.script.PrintTree(lex.output, "", 0)
 	}
 
+	if lex.pragmas["provenance"] {
+		// Stamp before Translate so inlined clones (forced inlines run during
+		// Translate) carry their callee's origin; the post-Translate pass fills
+		// nodes that lowering creates.  InitProvenance is idempotent.
+		lex.script.InitProvenance()
+	}
+
 	if !lex.script.Translate() {
 		return false
 	}
@@ -434,6 +441,11 @@ func (x *yyLex) optimize() bool {
 	if !lex.pragmas["no-optimize"] {
 		lex.script.Optimize()
 		lex.postCILCost = lex.script.CILScriptCost()
+		if lex.pragmas["provenance"] {
+			// Fill nodes synthesized during Optimize (e.g. auto-inline temps);
+			// merge-vars slots already carry their merged origins.
+			lex.script.InitProvenance()
+		}
 	}
 	if lex.fatal {
 		return false

@@ -124,3 +124,57 @@ func TestProvenancePrint(t *testing.T) {
 		}
 	}
 }
+
+func mustParseProv(t *testing.T, src string) string {
+	t.Helper()
+	var out bytes.Buffer
+	r := New(nil).Parse(&out, "test.lsl", []byte(src))
+	if len(r.Errors) != 0 {
+		t.Fatalf("unexpected parse errors: %v", r.Errors)
+	}
+	return r.Script.String()
+}
+
+// TestProvenanceForcedInline checks that a forced (`inline`) function inlined
+// during Translate still reports the callee as the origin -- the pre-Translate
+// stamp is carried into the cloned body by Clone.
+func TestProvenanceForcedInline(t *testing.T) {
+	src := "#pragma enhanced provenance\n" + // 1
+		"inline say(string s) {\n" + // 2
+		"llOwnerSay(s);\n" + // 3
+		"}\n" + // 4
+		"default {\n" + // 5
+		"state_entry() {\n" + // 6
+		"say(\"hi\");\n" + // 7
+		"}\n" + // 8
+		"}\n" // 9
+	got := mustParseProv(t, src)
+	if !strings.Contains(got, "llOwnerSay(\"hi\"); //# :3:say") {
+		t.Errorf("inlined line should name the callee (say:3):\n%s", got)
+	}
+}
+
+// TestProvenanceMergeVars checks that a merge-vars slot lists every merged
+// variable's origin.
+func TestProvenanceMergeVars(t *testing.T) {
+	src := "#pragma enhanced provenance merge-vars\n" + // 1
+		"foo(integer a) {\n" + // 2
+		"{\n" + // 3
+		"integer x;\n" + // 4
+		"x = a + 1;\n" + // 5
+		"llOwnerSay((string)x);\n" + // 6
+		"llOwnerSay((string)x);\n" + // 7
+		"}\n" + // 8
+		"{\n" + // 9
+		"integer found;\n" + // 10
+		"found = a + 2;\n" + // 11
+		"llOwnerSay((string)found);\n" + // 12
+		"llOwnerSay((string)found);\n" + // 13
+		"}\n" + // 14
+		"}\n" + // 15
+		"default { state_entry() { foo(llGetUnixTime()); } }\n" // 16
+	got := mustParseProv(t, src)
+	if !strings.Contains(got, "//# :4:foo:x, :10:foo:found") {
+		t.Errorf("merge-vars slot should list both merged origins (x:4, found:10):\n%s", got)
+	}
+}
