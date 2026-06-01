@@ -377,6 +377,7 @@ Both tools support inlining, but with different maturity and scope.
 | Call tree dump                                       | Yes (`print-call-tree` pragma)           | No               |
 | Show-elides (list eliminated items)                  | Yes (`show-elides` / `--elides`)         | No               |
 | Show-source (per-statement source location)          | Yes (`show-source` pragma)               | No               |
+| Provenance (per-line origin: file:line:function[:name], traces inlining and merge-vars) | Yes (`provenance` pragma) | No |
 | Identifier cross-reference and exit                  | Yes (`--cxref`)                          | No               |
 | Decode embedded source and exit                      | Yes (`--decode`)                         | No               |
 | Output to file                                       | Stdout only (redirect required)          | Yes (`-o`)       |

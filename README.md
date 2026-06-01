@@ -832,10 +832,30 @@ file.
 | `show-inline`       | Add comments showing what was inlined                         |
 | `show-elides`       | Add comments listing every eliminated statement or variable |
 | `show-source`       | Add comments showing the source file and line for each output statement |
+| `provenance`        | Append a trailing `//# file:line:function[:name]` to every output line tracing it to its original source -- inlined lines name the inlined function, and a merged-variable slot lists all its origins |
 | `show-refs`         | Add a cross-reference tree to the output                 |
 | `enhanced`          | Enable aliases for the most common `$` keywords          |
 | `$IDENTIFIER`       | Make `IDENTIFIER` an alias for `$IDENTIFIER`             |
 | `-$IDENTIFIER`      | Remove the alias                                         |
+
+#### `#pragma provenance`
+
+A debugging aid that appends a trailing `//#` comment to every output line,
+tracing it back to the original source: the file (empty for the main file), the
+line, the function or event it was written in, and -- for variable
+declarations -- the original name(s):
+
+```lsl
+    llOwnerSay("hello"); //# :3:say
+    integer __ZZ0; //# :4:foo:x, :10:foo:found
+```
+
+Because the comment records the *original* function, an inlined statement names
+the function it was written in (`say` above) rather than the one it now lives
+in, and a `merge-vars` slot lists every variable merged into it.  Lines with no
+source origin (purely synthetic ones) are left uncommented.  This is a
+finer-grained companion to `show-source`, which prefixes only globals,
+functions, and states with a `// file:line` line.
 
 #### `#pragma enhanced`
 
