@@ -1,0 +1,52 @@
+// Regression: auto-inline must not let a callee local capture a parameter
+// argument's free variable.  The inliner renames labels and temp'd parameters
+// but keeps callee locals' names; a non-side-effecting argument is substituted
+// inline at each parameter use.  When the callee declares a (live, non-constant)
+// local sharing a name with a caller variable referenced by such an argument,
+// the splice is captured by the local.  Found in a user script:
+// `showMenu(id, int(msg))` inlined into link_message (param `msg`) -- the
+// dialog channel `(integer)msg` read the callee's sort-hint local instead.
+//
+// The globals/llList2String keep the values non-constant so the optimizer does
+// not const-fold the argument away (which would mask the capture), and the
+// callee local is read so it is not dead-eliminated.
+
+NAME:	inlined callee local must not capture a string argument
+INPUT:
+	#pragma auto-inline
+	list gL;
+	list gM;
+	show(string label) {
+	    string msg = llList2String(gM, 0);
+	    llOwnerSay(label + "/" + msg);
+	}
+	default {
+	    state_entry() {
+	        gL += "CALLER";
+	        gM += "LOCAL";
+	        string msg = llList2String(gL, 0);
+	        show(msg);
+	    }
+	}
+RESULT:
+	CALLER/LOCAL
+
+NAME:	inlined callee local must not capture an int(arg) channel (a user script shape)
+INPUT:
+	#pragma auto-inline
+	list gC;
+	list gL;
+	report(integer chan) {
+	    string msg = llList2String(gL, 0);
+	    llOwnerSay(msg + " " + (string)chan);
+	}
+	default {
+	    state_entry() {
+	        gC += "77";
+	        gL += "hint";
+	        string msg = llList2String(gC, 0);
+	        report((integer)msg);
+	    }
+	}
+RESULT:
+	hint 77

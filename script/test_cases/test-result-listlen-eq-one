@@ -1,0 +1,62 @@
+// Regression: `llGetListLength(L) == 1` must not be miscompiled to `(L != [])`.
+//
+// For lists, `(L != [])` evaluates to the list LENGTH, not a 0/1 boolean, so
+// rewriting `len(L) == 1` to `(L != [])` makes the test true for any non-empty
+// list (and yields the length, not 0/1, in a value context).  The optimizer's
+// `cmp == 1 -> cmp` peephole (optimize-math.go EQ case) treated the list `!=`
+// as boolean.  A mutable global list defeats compile-time length folding so the
+// real `llGetListLength` rewrite is exercised.
+
+NAME:	len(list)==1 value context, 3-element list must be 0 not the length
+INPUT:
+	list L;
+	default {
+	    state_entry() {
+	        L = [10, 20, 30];
+	        llOwnerSay((string)(llGetListLength(L) == 1));
+	    }
+	}
+RESULT:
+	0
+
+NAME:	len(list)==1 if condition, 3-element list takes the else branch
+INPUT:
+	list L;
+	default {
+	    state_entry() {
+	        L = [10, 20, 30];
+	        if (llGetListLength(L) == 1)
+	            llOwnerSay("one");
+	        else
+	            llOwnerSay("many");
+	    }
+	}
+RESULT:
+	many
+
+NAME:	1==len(list) value context, 3-element list must be 0 not the length
+INPUT:
+	list L;
+	default {
+	    state_entry() {
+	        L = [10, 20, 30];
+	        llOwnerSay((string)(1 == llGetListLength(L)));
+	    }
+	}
+RESULT:
+	0
+
+NAME:	len(list)==1 true case still works for a 1-element list
+INPUT:
+	list L;
+	default {
+	    state_entry() {
+	        L = [10];
+	        if (llGetListLength(L) == 1)
+	            llOwnerSay("one");
+	        else
+	            llOwnerSay("many");
+	    }
+	}
+RESULT:
+	one

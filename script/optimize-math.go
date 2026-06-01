@@ -73,7 +73,17 @@ func isBoolBinop(e Expression) *Binop {
 		return nil
 	}
 	switch b.Op {
-	case EQ, NEQ, '<', '>', LEQ, GEQ, BOOLEAN_AND, BOOLEAN_OR:
+	case EQ, NEQ:
+		// List == / != are NOT 0/1-valued: `==` is true-iff-equal-length and
+		// `!=` yields the length difference, so `L != []` is the list length.
+		// Reporting them as boolean lets `(L != []) == 1` collapse to
+		// `(L != [])`, miscompiling `llGetListLength(L) == 1` (which the
+		// llGetListLength -> (l != []) rewrite produces).
+		if b.Left.GetType() == LIST || b.Right.GetType() == LIST {
+			return nil
+		}
+		return b
+	case '<', '>', LEQ, GEQ, BOOLEAN_AND, BOOLEAN_OR:
 		return b
 	}
 	return nil

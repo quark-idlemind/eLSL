@@ -418,6 +418,45 @@ func autoHasSideEffect(e Expression) bool {
 	return found
 }
 
+// autoBodyLocalNames returns the set of names of variables declared as locals
+// inside the (cloned) inline body.  Locals keep their original names through
+// inlining -- only labels (autoRelabel) and temp'd parameters are renamed -- so
+// an argument substituted inline at a parameter use captures a caller variable
+// whose name matches one of these locals.
+func autoBodyLocalNames(body *Block) map[string]bool {
+	names := map[string]bool{}
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if vd, ok := n.(*VariableDecl); ok {
+			names[vd.Name] = true
+		}
+		return true
+	})
+	return names
+}
+
+// autoArgCaptured reports whether splicing expression p inline would let a
+// callee local capture one of p's variable references -- i.e. p names a
+// variable whose name is in localNames.  Such an argument must be evaluated
+// into a uniquely-named temp instead (whose initializer runs above the body's
+// locals, where the caller's name is still in scope).
+func autoArgCaptured(p Expression, localNames map[string]bool) bool {
+	if p == nil || len(localNames) == 0 {
+		return false
+	}
+	captured := false
+	p.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if captured {
+			return false
+		}
+		if lv, ok := n.(*LValue); ok && localNames[lv.Name] {
+			captured = true
+			return false
+		}
+		return true
+	})
+	return captured
+}
+
 // autoInLoopCond reports whether n lies inside a position that is evaluated
 // on every iteration of an enclosing loop: the condition of a while loop
 // (While.Expr), the condition of a for loop (For.Expr2), or the
@@ -670,6 +709,10 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 		return pls[i].n < pls[j].n
 	})
 
+	// Names of locals declared in the body.  An argument substituted inline at
+	// a parameter use is otherwise captured by a body local of the same name.
+	localNames := autoBodyLocalNames(body)
+
 	// Now process the variables in deterministic order so nextVar will return
 	// the same value.
 	for _, pl := range pls {
@@ -684,6 +727,12 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 			// may run (side-effectful) statements before reaching the
 			// parameter use, so the argument must be evaluated up front into
 			// a temp.
+			needsTemp = true
+		case autoArgCaptured(pl.p, localNames):
+			// The argument references a caller variable whose name collides
+			// with a body local.  Substituting it inline would let the local
+			// capture the reference; the temp's initializer is prepended above
+			// the body's locals, where the caller name is still in scope.
 			needsTemp = true
 		case autoParamIsWritten(pl.v, body):
 			// LSL is pass-by-value: writes to a parameter must not affect the

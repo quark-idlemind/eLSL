@@ -41,6 +41,7 @@ Examples from the audit:
 | Duplicate | `$inline twice(integer x) { return x+x; }` with side-effect arg |
 | Duplicate | `arr[bump()].X = v` evaluated `bump()` twice               |
 | Reorder   | `auto-inline` substituted arg at use site past body statements |
+| Capture   | `auto-inline` substituted arg whose free var shadows a body local |
 
 ### 1.2 Type leaks
 
@@ -252,6 +253,43 @@ read the global `lst`).  The first element is always safe: it runs before any
 append in both forms.  A list append's only effect on shared state is mutating
 `lst` itself (LSL lists are values, not references), so no other read can be
 disturbed.
+
+### A list `==` / `!=` is not a 0/1 boolean
+
+For lists these operators compare *lengths*, not contents, and do **not** return
+a clean boolean: `L != []` evaluates to the list's element count (which is why
+`llGetListLength(L)` is rewritten to `(L != [])`), and `L == M` reflects length
+equality rather than 0/1.  Any peephole that assumes a comparison "always
+returns 0 or 1" must therefore exclude list-typed operands.
+
+`isBoolBinop` (`optimize-math.go`) feeds the `cmp == 1 -> cmp` / `1 == cmp ->
+cmp` strip.  It returns `nil` for an `EQ`/`NEQ` whose either operand is `LIST`.
+Without that guard, `llGetListLength(L) == 1` -- which the length rewrite turns
+into `(L != []) == 1` -- would collapse to `(L != [])`, i.e. the list length,
+making the test true for *any* non-empty list (and yielding the count, not 0/1,
+in a value context).  Found in `a user script`'s `changed()`/`CHANGED_LINK` handler
+(`len(newPanels) == 1`).  RESULT regression: `test-result-listlen-eq-one`.
+(`< > <= >=` are not valid on lists, and `&& ||` genuinely yield 0/1, so only
+`EQ`/`NEQ` need the type guard.)
+
+### Inlining a substituted argument must not be captured by a body local
+
+`autoInlineOne` renames labels (`autoRelabel`) and temp'd parameters to fresh
+names, but callee **locals keep their original names** -- the pass relies on the
+inlined body being a nested block.  A parameter whose argument has no side
+effect and is not written is substituted *inline* at each use
+(`e.Expr = wrapExpr(p)`).  If that argument references a caller variable whose
+name matches a body local, the splice lands inside the local's scope and is
+captured.
+
+Guard: a parameter is also forced into a temp when its argument references a
+name declared as a body local (`autoArgCaptured` over `autoBodyLocalNames`).
+The temp's initializer is prepended above the body's locals, so it still binds
+to the caller's variable.  Without it, `a user script`'s
+`showMenu(id, int(msg))` inlined into `link_message` (parameter `msg`) had
+its dialog channel `(integer)msg` read the callee's `string msg` sort-hint local
+-> `0` (the owner menu escaped only because its colliding local was dead-
+eliminated).  RESULT regression: `test-result-autoinline-arg-capture`.
 
 ## 4. Constancy Checks on Both Sides
 
