@@ -145,9 +145,10 @@ func (*Alias) amStatement()     {}
 func (a *Alias) String() string { return "" }
 
 type AStatement struct {
-	parent Node
-	yy     yySymType
-	Node   Node
+	parent     Node
+	yy         yySymType
+	Provenance []Provenance
+	Node       Node
 }
 
 func (s *AStatement) Skip() bool   { return s.Node == nil }
@@ -230,6 +231,7 @@ func (b *Binop) variableStatus(uid UniqueID) (vs VStatus) {
 type Block struct {
 	parent     Node
 	yy         yySymType
+	Provenance []Provenance
 	Statements []Statement
 	returns    bool // used when looking for dead code.
 }
@@ -518,6 +520,7 @@ func (*Consts) String() string { return "" }
 type Do struct {
 	parent        Node
 	yy            yySymType
+	Provenance    []Provenance
 	Expr          Expression
 	Body          Node
 	Label         string
@@ -760,6 +763,7 @@ func formatFloat(v float64) string {
 type For struct {
 	parent        Node
 	yy            yySymType
+	Provenance    []Provenance
 	Expr1         Expression
 	Expr2         Expression
 	Expr3         Expression
@@ -793,6 +797,7 @@ func (f *For) variableStatus(uid UniqueID) VStatus {
 type Function struct {
 	parent     Node
 	yy         yySymType
+	Provenance []Provenance
 	Name       string
 	Return     KeyWord
 	Parameters []*Variable
@@ -918,6 +923,7 @@ func (r *IReturn) String() string {
 type If struct {
 	parent      Node
 	yy          yySymType
+	Provenance  []Provenance
 	Expr        Expression
 	Body        Node
 	LeftToRight bool // If true, operate left to right with short circuit
@@ -1277,9 +1283,10 @@ func (i *IntConstant) String() string {
 }
 
 type Jump struct {
-	parent Node
-	yy     yySymType
-	Name   string
+	parent     Node
+	yy         yySymType
+	Provenance []Provenance
+	Name       string
 }
 
 func (*Jump) amStatement()       {}
@@ -1426,10 +1433,11 @@ func (n *LValue) variableStatus(uid UniqueID) VStatus {
 }
 
 type Label struct {
-	parent Node
-	yy     yySymType
-	Name   string
-	Source *Source
+	parent     Node
+	yy         yySymType
+	Provenance []Provenance
+	Name       string
+	Source     *Source
 }
 
 func (*Label) amStatement()       {}
@@ -1899,9 +1907,10 @@ func (r *Range) reverseExpand() Statement {
 }
 
 type Return struct {
-	parent Node
-	yy     yySymType
-	Expr   Expression
+	parent     Node
+	yy         yySymType
+	Provenance []Provenance
+	Expr       Expression
 }
 
 func (*Return) amStatement() {}
@@ -2291,10 +2300,11 @@ func (s *Slice) String() string {
 }
 
 type State struct {
-	parent Node
-	yy     yySymType
-	Name   string
-	Events *Events
+	parent     Node
+	yy         yySymType
+	Provenance []Provenance
+	Name       string
+	Events     *Events
 }
 
 func (*State) GetType() KeyWord   { return 0 }
@@ -2606,6 +2616,7 @@ func (v *Variable) String() string {
 type VariableDecl struct {
 	parent     Node
 	yy         yySymType
+	Provenance []Provenance
 	Type       KeyWord
 	Name       string
 	Source     *Source
@@ -2796,6 +2807,7 @@ func (s *StructFieldRef) String() string {
 type While struct {
 	parent        Node
 	yy            yySymType
+	Provenance    []Provenance
 	Expr          Expression
 	Body          Node
 	Label         string

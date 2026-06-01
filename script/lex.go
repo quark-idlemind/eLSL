@@ -295,6 +295,7 @@ const (
 
 type yyLex struct {
 	input
+	basePath     string   // original main-file path; provenance reports "" for it
 	scope        *Scope   // current scope
 	scopeId      int      // used to generate new scope IDs
 	pushedTokens []*token // results from a formatted string
@@ -528,6 +529,7 @@ func newLexer(output io.Writer, path string, data []byte, defs *definitions.Defi
 	}
 	x := &yyLex{
 		input:        input{path: path, data: data, line: 1},
+		basePath:     path,
 		defines:      map[string][]byte{},
 		pragmas:      map[string]bool{},
 		aliases:      map[string]string{},
@@ -1781,6 +1783,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "print-call-tree":
 	case "print-tree-post":
 	case "print-tree-pre":
+	case "provenance":
 	case "reorder-decls":
 	case "show-elides":
 	case "show-inlines":
@@ -1801,6 +1804,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "-print-call-tree":
 	case "-print-tree-post":
 	case "-print-tree-pre":
+	case "-provenance":
 	case "-reorder-decls":
 	case "-show-elides":
 	case "-show-inlines":

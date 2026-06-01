@@ -74,6 +74,7 @@ func (n *%s) VariableStatus(uid UniqueID) VStatus {
 		genClone(sf)
 		genCompare(sf)
 		genCompareNode(sf)
+		genProvComment(sf)
 		fmt.Println()
 	}
 }
@@ -281,12 +282,13 @@ func (n *%s) Replace(old, new Node) bool {
 }
 
 var specials = map[string]bool{
-	"Source": true,
-	"Scope":  true,
-	"Elided": true,
-	"lexer":  true,
-	"parent": true,
-	"yy":     true,
+	"Source":     true,
+	"Scope":      true,
+	"Elided":     true,
+	"lexer":      true,
+	"parent":     true,
+	"yy":         true,
+	"Provenance": true,
 }
 
 func genClone(sf reflect.StructField) {
@@ -445,6 +447,18 @@ func (n *%[1]s) compareNode(o Node) []string {
 	}
 	return []string{fmt.Sprintf("type: %%T vs %%T", n, o)}
 }`, sf.Name)
+}
+
+// genProvComment emits a per-type ProvComment wrapper for every node type that
+// carries a Provenance field, so the hand-written String() methods can append
+// provenance with a simple node-method call.  The lexer method does the pragma
+// check and formatting (see provenance.go).
+func genProvComment(sf reflect.StructField) {
+	if _, ok := sf.Type.Elem().FieldByName("Provenance"); !ok {
+		return
+	}
+	fmt.Printf(`
+func (n *%s) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }`, sf.Name)
 }
 
 func genSource(sf reflect.StructField) {

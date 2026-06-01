@@ -66,8 +66,9 @@ func (n *AStatement) Clone() Node {
 		vNode = n.Node.Clone().(Node)
 	}
 	return &AStatement{
-		yy:   n.yy,
-		Node: vNode,
+		yy:         n.yy,
+		Provenance: n.Provenance,
+		Node:       vNode,
 	}
 }
 func (n *AStatement) Compare(o *AStatement) (diffs []string) {
@@ -85,6 +86,7 @@ func (n *AStatement) compareNode(o Node) []string {
 	}
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
+func (n *AStatement) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
 func (n *Alias) YY() yySymType       { return n.yy }
 func (n *Alias) YYp() *yySymType     { return &n.yy }
@@ -310,6 +312,7 @@ func (n *Block) Clone() Node {
 	}
 	return &Block{
 		yy:         n.yy,
+		Provenance: n.Provenance,
 		Statements: sStatements,
 		returns:    n.returns,
 	}
@@ -338,6 +341,7 @@ func (n *Block) compareNode(o Node) []string {
 	}
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
+func (n *Block) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
 func (n *Break) YY() yySymType       { return n.yy }
 func (n *Break) YYp() *yySymType     { return &n.yy }
@@ -1073,6 +1077,7 @@ func (n *Do) Clone() Node {
 	}
 	return &Do{
 		yy:            n.yy,
+		Provenance:    n.Provenance,
 		Expr:          vExpr,
 		Body:          vBody,
 		Label:         n.Label,
@@ -1103,6 +1108,7 @@ func (n *Do) compareNode(o Node) []string {
 	}
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
+func (n *Do) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
 func (n *ElidedNode) YY() yySymType       { return n.yy }
 func (n *ElidedNode) YYp() *yySymType     { return &n.yy }
@@ -1903,6 +1909,7 @@ func (n *For) Clone() Node {
 	}
 	return &For{
 		yy:            n.yy,
+		Provenance:    n.Provenance,
 		Expr1:         vExpr1,
 		Expr2:         vExpr2,
 		Expr3:         vExpr3,
@@ -1941,6 +1948,7 @@ func (n *For) compareNode(o Node) []string {
 	}
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
+func (n *For) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
 func (n *Function) YY() yySymType       { return n.yy }
 func (n *Function) YYp() *yySymType     { return &n.yy }
@@ -2063,6 +2071,7 @@ func (n *Function) Clone() Node {
 	}
 	return &Function{
 		yy:         n.yy,
+		Provenance: n.Provenance,
 		Name:       n.Name,
 		Return:     n.Return,
 		Parameters: sParameters,
@@ -2136,6 +2145,7 @@ func (n *Function) compareNode(o Node) []string {
 	}
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
+func (n *Function) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
 func (n *GlobalList) YY() yySymType       { return n.yy }
 func (n *GlobalList) YYp() *yySymType     { return &n.yy }
@@ -2461,6 +2471,7 @@ func (n *If) Clone() Node {
 	}
 	return &If{
 		yy:          n.yy,
+		Provenance:  n.Provenance,
 		Expr:        vExpr,
 		Body:        vBody,
 		LeftToRight: n.LeftToRight,
@@ -2491,6 +2502,7 @@ func (n *If) compareNode(o Node) []string {
 	}
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
+func (n *If) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
 func (n *Init) YY() yySymType       { return n.yy }
 func (n *Init) YYp() *yySymType     { return &n.yy }
@@ -2645,8 +2657,9 @@ func (n *Jump) PrintTree(w io.Writer, name string, depth int) {
 func (*Jump) Replace(old, new Node) bool { return false }
 func (n *Jump) Clone() Node {
 	return &Jump{
-		yy:   n.yy,
-		Name: n.Name,
+		yy:         n.yy,
+		Provenance: n.Provenance,
+		Name:       n.Name,
 	}
 }
 func (n *Jump) Compare(o *Jump) (diffs []string) {
@@ -2664,6 +2677,7 @@ func (n *Jump) compareNode(o Node) []string {
 	}
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
+func (n *Jump) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
 func (n *LStatement) YY() yySymType       { return n.yy }
 func (n *LStatement) YYp() *yySymType     { return &n.yy }
@@ -2862,9 +2876,10 @@ func (n *Label) PrintTree(w io.Writer, name string, depth int) {
 func (*Label) Replace(old, new Node) bool { return false }
 func (n *Label) Clone() Node {
 	return &Label{
-		yy:     n.yy,
-		Name:   n.Name,
-		Source: n.Source,
+		yy:         n.yy,
+		Provenance: n.Provenance,
+		Name:       n.Name,
+		Source:     n.Source,
 	}
 }
 func (n *Label) Compare(o *Label) (diffs []string) {
@@ -2882,6 +2897,7 @@ func (n *Label) compareNode(o Node) []string {
 	}
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
+func (n *Label) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
 func (n *List) YY() yySymType       { return n.yy }
 func (n *List) YYp() *yySymType     { return &n.yy }
@@ -3677,8 +3693,9 @@ func (n *Return) Clone() Node {
 		vExpr = n.Expr.Clone().(Expression)
 	}
 	return &Return{
-		yy:   n.yy,
-		Expr: vExpr,
+		yy:         n.yy,
+		Provenance: n.Provenance,
+		Expr:       vExpr,
 	}
 }
 func (n *Return) Compare(o *Return) (diffs []string) {
@@ -3696,6 +3713,7 @@ func (n *Return) compareNode(o Node) []string {
 	}
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
+func (n *Return) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
 func (n *Script) YY() yySymType       { return n.yy }
 func (n *Script) YYp() *yySymType     { return &n.yy }
@@ -4089,9 +4107,10 @@ func (n *State) Clone() Node {
 		vEvents = n.Events.Clone().(*Events)
 	}
 	return &State{
-		yy:     n.yy,
-		Name:   n.Name,
-		Events: vEvents,
+		yy:         n.yy,
+		Provenance: n.Provenance,
+		Name:       n.Name,
+		Events:     vEvents,
 	}
 }
 func (n *State) Compare(o *State) (diffs []string) {
@@ -4118,6 +4137,7 @@ func (n *State) compareNode(o Node) []string {
 	}
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
+func (n *State) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
 func (n *StatementList) YY() yySymType       { return n.yy }
 func (n *StatementList) YYp() *yySymType     { return &n.yy }
@@ -5218,6 +5238,7 @@ func (n *VariableDecl) Clone() Node {
 	}
 	return &VariableDecl{
 		yy:         n.yy,
+		Provenance: n.Provenance,
 		Type:       n.Type,
 		Name:       n.Name,
 		Source:     n.Source,
@@ -5254,6 +5275,7 @@ func (n *VariableDecl) compareNode(o Node) []string {
 	}
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
+func (n *VariableDecl) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
 func (n *Vector) YY() yySymType       { return n.yy }
 func (n *Vector) YYp() *yySymType     { return &n.yy }
@@ -5448,6 +5470,7 @@ func (n *While) Clone() Node {
 	}
 	return &While{
 		yy:            n.yy,
+		Provenance:    n.Provenance,
 		Expr:          vExpr,
 		Body:          vBody,
 		Label:         n.Label,
@@ -5478,3 +5501,4 @@ func (n *While) compareNode(o Node) []string {
 	}
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
+func (n *While) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
