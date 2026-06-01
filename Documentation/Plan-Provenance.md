@@ -98,6 +98,11 @@ A slice (not a single value) because a merge-vars slot decl carries one entry
 per merged original, each possibly from a different file/function.  An **empty**
 slice means "no comment".
 
+A **value** slice `[]Provenance` (not `[]*Provenance`) is correct and simpler --
+verified empirically (regenerate + build) given the two generator changes in
+"Generator changes" below.  The `Provenance` *type* must be defined in its own
+file, **not** in `types.go`.
+
 Key property that makes this cheap: the generated `Clone()`
 (`script/types_generated.go`, produced by `generators/generate/generate.go`)
 copies every field except `parent`.  So if provenance is stamped on the
@@ -189,16 +194,29 @@ them and tags the line where the construct ends.
 
 ### Generator changes
 
-`generators/generate/generate.go` walks struct fields by reflection to emit
-`Clone`, `Walk`, `Replace`, `Compare`, `Source`, `Tree`.  The new field must be
-classified as a non-Node scalar (like `yy`), so that:
-- `Clone` shallow-copies the slice (it must **not** try to element-`Clone`
-  `Provenance`, which has no `Clone` method);
-- `Walk`/`Replace`/`Tree`/`Source` ignore it (it is not a child node);
-- `Compare` **ignores** it -- structural comparison must treat two trees as
-  equal regardless of provenance, or the OUTPUT-test re-parse+`Compare` step
-  would fail (re-parsed output has no provenance).  Extend the existing skip set
-  (the `"parent": true` map in the generator).
+Two concrete changes are required (both verified by a throwaway add-field +
+regenerate + build):
+
+1. **Add `"Provenance"` to the `specials` map** in `generators/generate/generate.go`
+   (alongside `Source`, `yy`, `parent`, ...).  The generic slice path in
+   `genClone` emits `nilClone(x).(T)` and -- for a value slice -- `if x == nil`;
+   neither compiles, because `Provenance` is not a `Node` (`nilClone` takes a
+   `Node`) and a struct value cannot be compared to `nil`.  This is *why* a bare
+   field breaks the generator (the concern that prompted the `[]*Provenance`
+   question -- but a pointer slice fails the same `nilClone`/Node check, so the
+   fix is `specials`, not pointers).  With it in `specials`, `Clone` emits
+   `Provenance: n.Provenance,` (a shallow header copy, correct for a value
+   slice), `Compare` skips it (structural comparison must ignore provenance, or
+   the OUTPUT re-parse+`Compare` step fails), and `Walk`/`Replace`/`Tree`/
+   `Source` skip it anyway because its element type does not implement `Node`.
+
+2. **Define the `Provenance` type in its own file, not `types.go`.** The
+   type-list and `fake` generators read `types.go` (via stdin) and would
+   register `Provenance` as an AST node, emitting `YY()`/`Parent()`/`Clone()`/...
+   methods that reference the nonexistent `yy`/`parent` fields (observed:
+   `*Provenance has no field or method yy`).  Defining it elsewhere keeps it out
+   of `AllTypes`/fakes while the *field* (declared in `types.go`) is still
+   handled via `specials`.
 
 Additionally, for every type that has a `Provenance` field, the generator emits
 the `ProvComment()` wrapper described above (`return n.yy.lex.provComment(
@@ -209,17 +227,18 @@ n.Provenance)`), so the hand-written `String()` methods stay simple.
 Each phase builds, keeps the full suite green, and is independently reviewable.
 
 ### Phase 1 -- Infrastructure (no behavior change)
-- Add the `Provenance` type and the `Provenance []Provenance` field to the
-  line-emitting node types in `types.go`.
+- Define the `Provenance` type in **its own file** (e.g. `script/provenance.go`),
+  not `types.go` (see Generator changes, reason 2).
+- Add the `Provenance []Provenance` field (value slice) to the line-emitting
+  node types in `types.go`.
 - Add `basePath` to `yyLex`; set it at construction.
 - Register `provenance` as a known pragma.  Add the `provMarker` constant and
   the lexer method `provComment([]Provenance) string` (reads
   `pragmas["provenance"]`; returns "" when off or the slice is empty).  Have the
   generator emit a per-type `ProvComment()` wrapper for each type with a
   `Provenance` field.
-- Teach the generator to treat `Provenance`/`[]Provenance` as a non-Node scalar
-  (shallow `Clone`, ignored by `Walk`/`Replace`/`Compare`/`Source`/`Tree`); run
-  `cd script && make`.
+- Add `"Provenance"` to the generator's `specials` map (see Generator changes,
+  reason 1); run `cd script && make`.
 - Done: builds; `go test ./...` unchanged; toggling the pragma does nothing yet.
 
 ### Phase 2 -- Initialization pass (post-parse, pre-optimize)
