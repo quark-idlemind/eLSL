@@ -242,17 +242,14 @@ OUTPUT:
 	 default {
 		state_entry() {
 			integer a;
-			{
-				if ((a == 1) || (a == 2))
-					llOwnerSay("1");
-				else if (a == 3) {
-					if (a)
-						jump L_00001;
-					llOwnerSay("3");
-				} else
-					llOwnerSay("4");
-				@ L_00001;
-			}
+			if ((a == 1) || (a == 2))
+				llOwnerSay("1");
+			else if (a == 3) {
+				if (a)
+					return;
+				llOwnerSay("3");
+			} else
+				llOwnerSay("4");
 		}
 	}
 

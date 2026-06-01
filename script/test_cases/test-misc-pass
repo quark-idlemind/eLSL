@@ -174,7 +174,7 @@ OUTPUT:
 	
 	
 	integer foo() {
-	    return ((bar() + 1) + 2);
+	    return (bar() + 3);
 	}
 NAME:	test0059
 INPUT:

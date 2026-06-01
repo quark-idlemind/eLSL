@@ -75,10 +75,9 @@ OUTPUT:
 	    if (!b)
 	        jump L_00001;
 	    llOwnerSay("yes");
-	    jump L_00002;
+	    return;
 	    @ L_00001;
 	    llOwnerSay("no");
-	    @ L_00002;
 	}
 
 NAME:	or-simple
@@ -96,9 +95,8 @@ OUTPUT:
 	foo() {
 	    if (!a)
 	        if (!b)
-	            jump L_00001;
+	            return;
 	    llOwnerSay("yes");
-	    @ L_00001;
 	}
 
 NAME:	or-three
@@ -119,9 +117,8 @@ OUTPUT:
 	    if (!a)
 	        if (!b)
 	            if (!c)
-	                jump L_00001;
+	                return;
 	    llOwnerSay("yes");
-	    @ L_00001;
 	}
 
 NAME:	or-calls
@@ -139,9 +136,8 @@ OUTPUT:
 	baz() {
 	    if (!foo())
 	        if (!bar())
-	            jump L_00001;
+	            return;
 	    llOwnerSay("yes");
-	    @ L_00001;
 	}
 
 NAME:	or-else
@@ -165,10 +161,9 @@ OUTPUT:
 	        jump L_00001;
 	    @ L_00003;
 	    llOwnerSay("yes");
-	    jump L_00002;
+	    return;
 	    @ L_00001;
 	    llOwnerSay("no");
-	    @ L_00002;
 	}
 
 NAME:	single-expr
@@ -207,10 +202,9 @@ OUTPUT:
 	        jump L_00002;
 	    @ L_00003;
 	    if (!c)
-	        jump L_00001;
+	        return;
 	    @ L_00002;
 	    llOwnerSay("yes");
-	    @ L_00001;
 	}
 
 NAME:	and-compound
@@ -252,9 +246,8 @@ OUTPUT:
 	    if (a ^ 1)
 	        if (b ^ 2)
 	            if (c ^ 3)
-	                jump L_00001;
+	                return;
 	    llOwnerSay("yes");
-	    @ L_00001;
 	}
 
 NAME:	mixed-compound
@@ -273,14 +266,13 @@ OUTPUT:
 	integer c;
 	foo() {
 	    if (a ^ 1)
-	        jump L_00001;
+	        return;
 	    if (b == 2)
 	        jump L_00002;
 	    if (c ^ 3)
-	        jump L_00001;
+	        return;
 	    @ L_00002;
 	    llOwnerSay("yes");
-	    @ L_00001;
 	}
 
 NAME:	regular-if-expanded

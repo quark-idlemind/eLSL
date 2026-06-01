@@ -124,6 +124,7 @@ func (s *Script) Optimize() {
 		}
 		s.changed = false
 		s.Optimize1()
+		s.JumpToReturn()
 		s.ElideDeadLabels()
 		s.Rewrite()
 		s.CheckUndefined()

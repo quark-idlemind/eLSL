@@ -316,6 +316,62 @@ just because the else arm, or any later-but-not-immediate statement, is `@X`.
 OUTPUT regressions: `test-jump-elide` (cascade + deep-block elision plus the
 loop-keep and statement-between-keep negatives) and `test-jump`.
 
+### Converting a jump to a return is safe only for a tail label in void context
+
+`JumpToReturn` (optimize-labels.go) rewrites `jump L` to `return;` when `@L`
+sits at the **tail** of the enclosing body -- nothing executable runs between the
+label and the body's end, so reaching `L` is the same as returning.  `Optimize1`
+deliberately *keeps* such a jump (its fall-through boundary returns `nil` at a
+body, see above); this pass is what handles it.  `labelReturns` reuses the
+`fallThrough` walk but succeeds only on reaching a `*Function`/`*Event` -- it
+returns `false` for a loop ancestor (control loops back, not returns) and for any
+executable statement after the label (reaching it would run that code, not
+return).
+
+Two restrictions are correctness-critical:
+
+- **Void context only.**  The pass runs only on events (always void) and
+  functions with no return type (`Function.Return == 0`).  In a value-returning
+  function a bare `return;` is a type error, and falling off the end yields a
+  default value rather than an explicit return, so the substitution would be
+  unsound.
+- **Tail position.**  If any executable statement follows `@L`, jumping to `L`
+  runs that statement; returning skips it.  `labelReturns` rejects this case.
+
+The transformation is iterative-safe: once a tail jump is converted and its
+label reaped, a label that previously had code after it (that label) may itself
+become a tail and convert on a later loop iteration.  OUTPUT/RESULT regressions:
+`test-jump-return` (void-function and event positives, a RESULT behaviour check,
+plus non-tail-label and loop-label negatives).
+
+### Reassociating an associative integer chain to gather constant operands
+
+`foldAssocConst` (optimize-math.go) rewrites `(e OP C) OP D` (in any operand
+order, OP one of `+`/`*`) to `e OP (C OP D)` for **integer** operands, collapsing
+a left-associative chain like `e * 24 * 60 * 60 * 10` to `e * 864000` or
+`e + 1 + 2 + 3 + 4` to `e + 10`.  This is exact for integers: both `+` and `*`
+are associative in Z/2^32 and LSL integer arithmetic wraps rather than traps, so
+the folded constant -- computed with Go's `int32` wraparound -- is bit-identical
+to the chained result (regression `mul-chain-result-overflow` proves the overflow
+case).
+
+Three restrictions:
+
+- **Integer only.**  The guard `t.GetType() == INTEGER` (on both the outer node
+  and the inner op) excludes float, where neither `+` nor `*` is associative
+  under rounding.  Regressions `float-mul-chain-kept`, `float-add-chain-kept`.
+- **Same operator.**  `inner.Op != t.Op` bails, so a `+` is never reassociated
+  with a `*` (they are not mutually associative).
+- **Order preservation.**  The fold fires only when one operand is a literal and
+  the other is the same op with a literal, so exactly one non-constant operand
+  survives; it keeps its place (with any parentheses it needs), and constants
+  carry no side effects, so a side-effecting operand is still evaluated once in
+  its original order.
+
+The constant and the inner op are located through `unwrapExpr`, so redundant
+parentheses (`CompoundExpression`) do not block the fold -- `(e * 2) * 3 * 4`
+still collapses to `e * 24` (regressions `paren-mul-chain`, `paren-add-chain`).
+
 ## 4. Constancy Checks on Both Sides
 
 Every `HasBinop` implementation in `types.go` (`Vector.Binop`,

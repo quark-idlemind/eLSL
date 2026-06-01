@@ -1189,6 +1189,29 @@ and the savings calculation differs.
 LSL's left-shift operator compiles to a function call (~13 bytes); addition
 and multiplication are shorter.
 
+### Associative Integer Chain Constant Folding
+
+LSL parses `+` and `*` left-associative, so `e * 24 * 60 * 60 * 10` is
+`(((e * 24) * 60) * 60) * 10` -- the literals are never adjacent, so the
+ordinary both-operands-constant folder cannot combine them.  This pass gathers
+the constant operands of an associative integer chain into a single literal,
+for both `+` and `*`, and sees through redundant parentheses:
+
+```
+e * 24 * 60 * 60 * 10   ->   e * 864000
+e + 1 + 2 + 3 + 4       ->   e + 10
+(e * 2) * 3 * 4         ->   e * 24        // parens do not block the fold
+```
+
+It is restricted to **integer** `+` and `*`, where it is exact: both are
+associative in Z/2^32 and LSL integers wrap on overflow (they never trap), so
+the folded constant -- computed with the same 32-bit wraparound -- gives a
+bit-identical result.  The single non-constant operand keeps its place, so a
+side-effecting operand is still evaluated once, in order.  Float `+`/`*` are
+**not** folded (neither is associative under rounding).  Measured saving: 18
+bytes for the four-operand chains above (43 -> 25 bytes), plus 6 bytes recovered
+when redundant parentheses previously blocked a full fold (31 -> 25 bytes).
+
 ### Negative Integer Literals
 
 Negative integer constants are emitted as their unsigned 32-bit (two's
@@ -1259,6 +1282,30 @@ multi-return tail an inlined function leaves behind).  The label itself is left
 to Dead Label Elimination (below), which drops it once no jump targets it; both
 run inside the optimization loop, so a label freed by removing its last jump is
 reaped promptly and the emptied body is visible to the remaining passes.
+
+### Jump-to-Return Conversion
+
+A `jump L` is rewritten to `return;` when reaching `L` is equivalent to
+returning -- that is, when `@L` sits at the tail of the enclosing function or
+event body, with nothing executable between the label and the body's end.  This
+is the companion to Jump-Label Pair Elision: that pass removes a jump whose
+target immediately follows it, but deliberately keeps a jump to the body's
+*end*-label (where there is code between the jump and the label, or the jump is
+buried in an `if` branch); this pass converts those to `return`.  The freed
+label is then dropped by Dead Label Elimination.  The conversion is restricted
+to void context (events, and functions with no return type): a bare `return;`
+is invalid in a value-returning function, and falling off the end of one yields
+a default value rather than an explicit return.  Saves ~4 bytes per converted
+jump (the jump and the orphaned label, minus the return).
+
+```
+foo(integer x) {
+    if (x)
+        jump done;          // output: if (x) return;
+    llOwnerSay("work");
+    @ done;                 // output: label removed
+}
+```
 
 ### Dead Label Elimination
 

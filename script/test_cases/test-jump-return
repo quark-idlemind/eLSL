@@ -1,0 +1,143 @@
+// Jump-to-body-tail becomes a return.  When a jump's target label sits at the
+// tail of a void function or event body -- nothing executable between the label
+// and the body's end -- reaching it is equivalent to returning.  JumpToReturn
+// rewrites the jump to `return;` and ElideDeadLabels reaps the freed label.
+//
+// fallThrough (and the in-loop jump removal that uses it) deliberately stops at
+// a function/event body, so a jump to the body's end-label -- with code between
+// the jump and the label -- is otherwise left in place.  This pass handles it.
+// Restricted to void context: a bare `return;` is invalid in a value-returning
+// function, and falling off the end of one yields a default, not a return.
+//
+// autobench (2026-06-01): `if (g) jump L; g = 1; @L;` is 71 bytes, `if (g)
+// return; g = 1;` is 67 -- an exact 4-byte saving per converted jump.
+
+NAME:	void-tail-jump
+// Void function: the conditional jump's target is the body-tail label.  The
+// jump becomes a return and the label is reaped.
+INPUT:
+	foo(integer x) {
+		if (x)
+			jump done;
+		llOwnerSay("work");
+		@ done;
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+	foo(integer x) {
+		if (x)
+			return;
+		llOwnerSay("work");
+	}
+	default { state_entry() { foo(1); } }
+
+NAME:	event-tail-jump
+// Events are always void.  Same conversion in an event body.
+INPUT:
+	default {
+		touch_start(integer n) {
+			if (n)
+				jump out;
+			llOwnerSay("touched");
+			@ out;
+		}
+	}
+OUTPUT:
+	default {
+		touch_start(integer n) {
+			if (n)
+				return;
+			llOwnerSay("touched");
+		}
+	}
+
+NAME:	tail-jump-result
+// Behaviour preservation: a block-child jump (not a trivial fall-through to its
+// label, so the in-loop removal leaves it) converts to return.  The runtime
+// result is identical with and without optimization.
+INPUT:
+	integer g;
+	foo(integer x) {
+		if (x) {
+			g = 1;
+			jump done;
+		}
+		g = 2;
+		@ done;
+	}
+	default {
+		state_entry() {
+			foo(1);
+			llOwnerSay((string)g);
+			foo(0);
+			llOwnerSay((string)g);
+		}
+	}
+OUTPUT:
+	integer g;
+	foo(integer x) {
+		if (x) {
+			g = 1;
+			return;
+		}
+		g = 2;
+	}
+	default {
+		state_entry() {
+			foo(1);
+			llOwnerSay((string)g);
+			foo(0);
+			llOwnerSay((string)g);
+		}
+	}
+RESULT:
+	1
+	2
+
+NAME:	non-tail-label-kept
+// The label is NOT at the body tail (executable code follows it), so reaching it
+// is not a return; the jump is left intact.
+INPUT:
+	foo(integer x) {
+		if (x)
+			jump mid;
+		llOwnerSay("a");
+		@ mid;
+		llOwnerSay("b");
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+	foo(integer x) {
+		if (x)
+			jump mid;
+		llOwnerSay("a");
+		@ mid;
+		llOwnerSay("b");
+	}
+	default { state_entry() { foo(1); } }
+
+NAME:	loop-label-kept
+// The label ends a loop body, so reaching it loops back rather than returning;
+// converting the jump to a return would wrongly exit the function.  Left intact.
+INPUT:
+	integer g;
+	foo() {
+		while (g) {
+			if (g)
+				jump again;
+			llOwnerSay("x");
+			@ again;
+		}
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	integer g;
+	foo() {
+		while (g) {
+			if (g)
+				jump again;
+			llOwnerSay("x");
+			@ again;
+		}
+	}
+	default { state_entry() { foo(); } }

@@ -380,6 +380,63 @@ func mathInArith(chain *Binop, parent Node) Expression {
 	return chain
 }
 
+// splitIntConst returns the integer-constant operand of t and the other operand
+// (in that order), or (nil, nil) when neither operand is an integer constant.
+// Redundant parentheses are seen through (unwrapExpr) on each operand.
+func splitIntConst(t *Binop) (*IntConstant, Expression) {
+	if c, ok := unwrapExpr(t.Right).(*IntConstant); ok {
+		return c, t.Left
+	}
+	if c, ok := unwrapExpr(t.Left).(*IntConstant); ok {
+		return c, t.Right
+	}
+	return nil, nil
+}
+
+// foldAssocConst gathers the integer constant operands of an associative
+// arithmetic chain.  LSL parses '+' and '*' left-associative, so `e OP c1 OP c2
+// OP c3` is `((e OP c1) OP c2) OP c3` and the literals are never adjacent for the
+// both-operands-constant folder.  When t is `inner OP C` (or `C OP inner`) with
+// OP one of '+'/'*', C an integer constant, and inner -- seen through any
+// redundant parentheses -- itself an integer OP carrying an integer constant D,
+// this returns `<non-const operand> OP (C OP D)`.  Applied bottom-up by the
+// DepthFirst Rewrite walk it collapses the whole chain to one operation; the
+// result is the same op at the same spot, so no precedence re-wrap is needed.
+//
+// Integer only: '+' and '*' are both associative in Z/2^32 and LSL integer
+// arithmetic wraps (never traps), so the folded constant -- computed with the
+// same int32 wraparound -- is bit-identical including overflow.  Float is
+// excluded (neither is associative under rounding).  Exactly one non-constant
+// operand survives and keeps its place (with any parentheses it needs), so a
+// side-effecting operand is evaluated once, in order.
+func foldAssocConst(t *Binop) Expression {
+	if (t.Op != '+' && t.Op != '*') || t.GetType() != INTEGER {
+		return nil
+	}
+	outerC, other := splitIntConst(t)
+	if outerC == nil {
+		return nil
+	}
+	inner, ok := unwrapExpr(other).(*Binop)
+	if !ok || inner.Op != t.Op || inner.GetType() != INTEGER {
+		return nil
+	}
+	innerC, rest := splitIntConst(inner)
+	if innerC == nil {
+		return nil
+	}
+	folded := innerC.Val + outerC.Val
+	if t.Op == '*' {
+		folded = innerC.Val * outerC.Val
+	}
+	return &Binop{
+		yy:    t.yy,
+		Op:    t.Op,
+		Left:  rest,
+		Right: &IntConstant{yy: t.yy, Val: folded},
+	}
+}
+
 // mathBinop applies strength-reduction rules to a Binop node.
 // Returns true if a replacement or in-place modification was made.
 func mathBinop(t *Binop) bool {
@@ -396,6 +453,13 @@ func mathBinop(t *Binop) bool {
 			Replace(t, e)
 			return true
 		}
+	}
+
+	// Gather the constant operands of an associative integer +/* chain that
+	// left-associative parsing (and explicit parentheses) keep apart.
+	if e := foldAssocConst(t); e != nil {
+		Replace(t, e)
+		return true
 	}
 
 	switch t.Op {

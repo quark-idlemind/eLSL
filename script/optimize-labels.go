@@ -56,6 +56,95 @@ func fallThrough(stmt Statement) Statement {
 	}
 }
 
+// labelReturns reports whether reaching label lbl is equivalent to returning
+// from its enclosing function or event -- i.e. nothing executable runs between
+// the label and the body's end.  It walks outward like fallThrough but, rather
+// than seeking a sibling successor, it succeeds only on reaching a *Function or
+// *Event body (control falls off the end, which returns).  Any executable
+// statement after the label, or a loop ancestor (control loops back), means the
+// label is not a tail and reaching it is not a return.
+func labelReturns(lbl *Label) bool {
+	var n Node = lbl
+	for {
+		switch p := n.Parent().(type) {
+		case *Block:
+			i := 0
+			for ; i < len(p.Statements) && Node(p.Statements[i]) != n; i++ {
+			}
+			for i++; i < len(p.Statements); i++ {
+				if isExecutable(p.Statements[i]) {
+					return false // executable code follows the label
+				}
+			}
+			n = p // label was the block's last statement; leave the block.
+		case *If:
+			n = p // leaving either branch leaves the whole if.
+		case *Function, *Event:
+			return true // fell off the body end -- a return
+		default:
+			return false // loop body (loops back) or detached node
+		}
+	}
+}
+
+// JumpToReturn converts `jump L` into `return;` when reaching label L is
+// equivalent to returning -- L sits at the tail of the enclosing void function
+// or event body (see labelReturns).  ElideDeadLabels (next in the optimize loop)
+// reaps L once its last jump is gone.
+//
+// The in-loop jump removal (Optimize1, via fallThrough) deliberately stops at a
+// function/event body, so a jump whose target is the body's end-label -- with
+// code between the jump and the label, or buried in an if branch -- is otherwise
+// left in place.  This pass handles that case.  Restricted to void context: a
+// bare `return;` is invalid in a value-returning function, and falling off the
+// end of one yields a default value rather than an explicit return, so the
+// rewrite would be unsound there.
+func (s *Script) JumpToReturn() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	reparent(s) // labelReturns walks Parent(); make the pointers current
+
+	convert := func(body *Block) {
+		if body == nil {
+			return
+		}
+		// Collect the names of labels that sit at the body tail.
+		tail := map[string]bool{}
+		body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			if lbl, ok := n.(*Label); ok && labelReturns(lbl) {
+				tail[lbl.Name] = true
+			}
+			return true
+		})
+		if len(tail) == 0 {
+			return
+		}
+		body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			if j, ok := n.(*Jump); ok && tail[j.Name] {
+				Replace(j, &Return{yy: j.yy})
+				s.changed = true
+			}
+			return true
+		})
+	}
+
+	// Jumps and labels only live inside function and event bodies; process each
+	// body on its own and do not descend into it from the outer walk.
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Function:
+			if t.Return == 0 { // void functions only
+				convert(t.Body)
+			}
+			return false
+		case *Event:
+			convert(t.Body) // events are always void
+			return false
+		}
+		return true
+	})
+}
+
 // ElideDeadLabels removes labels that no jump targets.  A label is purely a
 // jump target, so one that nothing jumps to is a no-op marker: dropping it
 // never changes behaviour, and it wastes bytes.

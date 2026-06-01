@@ -1,0 +1,109 @@
+// Constant gathering in an associative integer arithmetic chain (`+` and `*`).
+// LSL parses both left-associative, so `e + 1 + 2 + 3` is `((e+1)+2)+3` and the
+// literals are never adjacent for the both-operands-constant folder.
+// foldAssocConst (mathBinop, optimize-math.go) reassociates the constant
+// operands into one, seeing through redundant parentheses (CompoundExpression):
+//   e * 24 * 60 * 60 * 10   ->  e * 864000
+//   e + 1 + 2 + 3 + 4       ->  e + 10
+//   (e * 2) * 3 * 4         ->  e * 24      (parens do not block the fold)
+//
+// Safe for integers only: `+` and `*` are both associative in Z/2^32 and LSL
+// integer arithmetic wraps (never traps), so the folded constant -- computed
+// with the same int32 wraparound -- is bit-identical including overflow.  The
+// single non-constant operand keeps its place, so side effects run once in
+// order.  Float is excluded (neither op is associative under rounding).
+//
+// autobench (2026-06-01): both `r = g*24*60*60*10` and `r = g+1+2+3+4` are 43
+// bytes, vs 25 for the folded single op -- 18 bytes each.  The parens case
+// `r = (g*2)*12` is 31 bytes vs 25 for `r = g*24` -- 6 bytes recovered.
+
+NAME:	mul-chain-builtin-base
+// A side-effecting (non-constant) base multiplied by a chain of constants.
+INPUT:
+	integer foo() { return llGetUnixTime() * 24 * 60 * 60 * 10; }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	integer foo() { return llGetUnixTime() * 864000; }
+	default { state_entry() { foo(); } }
+
+NAME:	mul-chain-lvalue-base
+// Plain integer LValue base; constants outside {0..4} (which trigger the
+// x*N -> add-chain strength reduction).
+INPUT:
+	integer foo(integer g) { return g * 24 * 60; }
+	default { state_entry() { llOwnerSay((string)foo(7)); } }
+OUTPUT:
+	integer foo(integer g) { return g * 1440; }
+	default { state_entry() { llOwnerSay((string)foo(7)); } }
+RESULT:
+	10080
+
+NAME:	mul-chain-result-overflow
+// Wraparound safety: 100000 * 100000 overflows int32; the folded constant must
+// equal the chained product modulo 2^32 (1410065408).
+INPUT:
+	integer foo(integer g) { return g * 100000 * 100000; }
+	default { state_entry() { llOwnerSay((string)foo(1)); } }
+OUTPUT:
+	integer foo(integer g) { return g * 1410065408; }
+	default { state_entry() { llOwnerSay((string)foo(1)); } }
+RESULT:
+	1410065408
+
+NAME:	add-chain-builtin-base
+// The addition analog: a non-constant base plus a chain of constants.
+INPUT:
+	integer foo() { return llGetUnixTime() + 1 + 2 + 3 + 4; }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	integer foo() { return llGetUnixTime() + 10; }
+	default { state_entry() { foo(); } }
+
+NAME:	add-chain-lvalue-base
+// Plain integer LValue base; behaviour verified through the simulator.
+INPUT:
+	integer foo(integer g) { return g + 1 + 2 + 3 + 4; }
+	default { state_entry() { llOwnerSay((string)foo(100)); } }
+OUTPUT:
+	integer foo(integer g) { return g + 10; }
+	default { state_entry() { llOwnerSay((string)foo(100)); } }
+RESULT:
+	110
+
+NAME:	paren-mul-chain
+// Explicit parentheses around an inner sub-product wrap it in a
+// CompoundExpression; the fold sees through it and still reaches `* 24`.
+INPUT:
+	integer foo() { return ((integer)llFrand(100.0) * 2) * 3 * 4; }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	integer foo() { return (integer)llFrand(100) * 24; }
+	default { state_entry() { foo(); } }
+
+NAME:	paren-add-chain
+// Same parenthesization-transparency for an addition chain.
+INPUT:
+	integer foo() { return ((integer)llFrand(100.0) + 2) + 3 + 4; }
+	default { state_entry() { foo(); } }
+OUTPUT:
+	integer foo() { return (integer)llFrand(100) + 9; }
+	default { state_entry() { foo(); } }
+
+NAME:	float-mul-chain-kept
+// Float multiply is not associative (rounding), so a float chain is left intact.
+// (Fractional literals are used so the constants round-trip as floats.)
+INPUT:
+	float foo(float g) { return g * 2.5 * 3.5; }
+	default { state_entry() { foo(1.5); } }
+OUTPUT:
+	float foo(float g) { return g * 2.5 * 3.5; }
+	default { state_entry() { foo(1.5); } }
+
+NAME:	float-add-chain-kept
+// Float addition is likewise not associative; the chain is left intact.
+INPUT:
+	float foo(float g) { return g + 2.5 + 3.5; }
+	default { state_entry() { foo(1.5); } }
+OUTPUT:
+	float foo(float g) { return g + 2.5 + 3.5; }
+	default { state_entry() { foo(1.5); } }

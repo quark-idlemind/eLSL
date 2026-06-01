@@ -206,6 +206,7 @@ Both tools fold constant expressions at compile time.
 | `x << 1` -> `x + x` (integer var)           | Yes      | No              |
 | `x << 2` -> `(x+x)+(x+x)`                  | Yes      | No              |
 | `x << n` -> `x * 2^n` (n >= 3)             | Yes      | No              |
+| `e * 24 * 60 * 10` -> `e * 14400`, `e + 1 + 2 + 3` -> `e + 6` (associative integer chain const-folding, through parens) | Yes | No |
 
 ### 4.6 List and String Optimizations
 
@@ -250,6 +251,7 @@ LSL-PyOptimizer has a dedicated function-argument optimizer that lslparse lacks:
 |------------------------------------------------------|----------|-----------------|
 | Redundant self-assignment (`a = a`) removal          | Yes      | Yes             |
 | Jump whose fall-through successor is its target label removed | Yes | Yes        |
+| Jump to a body-tail label -> `return` (void context)  | Yes      | No              |
 | Empty statement removal                              | Yes      | Yes             |
 | Single-statement block unwrapping                    | Yes      | Yes             |
 | Nested block merging (no variable decls)             | Yes      | Yes             |
