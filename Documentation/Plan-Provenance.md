@@ -17,7 +17,9 @@ uploaded to Second Life as-is; the LSL compiler strips comments anyway.
 
 ## Output format
 
-A distinct marker `//#` so the comments are trivially greppable:
+A distinct marker -- the package constant `provMarker` (default `//#`), so it is
+defined once and never hardcoded at a call site -- making the comments trivially
+greppable:
 
 ```
 //# File:Line:Function                      -- a statement line
@@ -134,35 +136,56 @@ swapped as `#include`s are pushed/popped on `lex.stack`.  Add a separate
 
 ### Printing mechanism (the hard part)
 
-Comments are produced at print time, by the `String()` methods, gated by a
-package-level toggle (e.g. `ShowProvenance bool`) set under `formatMu` next to
-`Newline`/`Space` in `(*LSLParse).Parse`.
+The `String()` methods call the comment emitter **unconditionally** and let it
+return `""` when the feature is off, so no on/off checks litter the printing
+code.  The emitter lives on the lexer, which already owns the pragma state:
 
-The subtlety is brace ownership.  A `if (cond) {` line is `If.String()` emitting
-`if (cond) ` followed by the body `Block`, whose `String()` emits `{`+Newline.
-So the *header line's* terminating newline is emitted by **Block**, not the
-construct.  Likewise the closing `}` line.  Therefore:
+```go
+func (lex *yyLex) provComment(p []Provenance) string {
+    if lex == nil || !lex.pragmas["provenance"] || len(p) == 0 {
+        return ""
+    }
+    // " " + provMarker + " " + entries joined ", " as File:Line:Function[:Name]
+}
+```
 
-- Introduce a helper `provTag(node) string` returning ` //# ...` (or `""` when
-  the mode is off or the slice is empty), formatting each entry as
-  `File:Line:Function[:Name]`, comma-joined.
-- In `Block.String()`, tag the opening `{` and closing `}` lines with the
-  **owning construct's** provenance.  `Block` already inspects `b.parent` (for
-  else spacing); reuse that: when the parent is `If`/`While`/`For`/`Function`/
-  `DoWhile`, tag braces with the parent's provenance; for a bare block, use the
-  block's own.
-- `AStatement` (expression statement) and `VariableDecl` tag their own
-  `;`+Newline.  `VariableDecl` uses the `:Name` form and may list multiple
-  entries.
+A node reaches its lexer through `yy.lex` (every node carries `yy`, and
+`yySymType` holds `lex *yyLex`).  The **generator** emits a thin per-type wrapper
+for every type that has a `Provenance` field, so `String()` just calls a method
+on the node itself:
+
+```go
+func (n *T) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
+```
+
+Reading `pragmas["provenance"]` per call means there is no separate package-level
+toggle to set and clear, and -- because each node uses *its own* lexer -- it is
+concurrency-safe across scripts without `formatMu` (unlike the shared
+`Newline`/`Space` globals).  The marker is the `provMarker` constant, never a
+literal at the call site.
+
+The remaining subtlety is brace ownership.  A `if (cond) {` line is
+`If.String()` emitting `if (cond) ` followed by the body `Block`, whose
+`String()` emits `{`+Newline -- so the *header line's* terminating newline (and
+the closing `}` line's) is emitted by **Block**, not the construct.  Therefore:
+
+- `AStatement` (expression statement) and `VariableDecl` append their own
+  `ProvComment()` before their `;`+Newline.  `VariableDecl` may list several
+  entries (the merged-origin case).
+- `Block.String()` tags the opening `{` and closing `}` lines with the **owning
+  construct's** comment.  `Block` already inspects `b.parent` (for else
+  spacing); reuse that: when the parent is `If`/`While`/`For`/`Function`/
+  `DoWhile`, call the parent's `ProvComment()`; for a bare block, use the
+  block's own.  (Block therefore also carries a `Provenance` field.)
 - Braceless bodies (`if (cond)\n  stmt;`), single-line `if`/`else`, labels
   (`@L;`), `jump`, `return`, `state`, `do`/`while`, and the
   `FunctionDecl`/`EventDecl` headers each have their own line-terminating
-  newline site that must call `provTag`.
+  newline site that must append the relevant node's `ProvComment()`.
 
 Multi-line string literals need no special handling: the newlines inside a
 string are part of the `StringConstant`'s rendered text, not the structural
-`Newline`, so `provTag` (which is only inserted at structural newlines)
-naturally skips them and tags the line where the construct ends.
+`Newline`, so a comment (only appended at structural newlines) naturally skips
+them and tags the line where the construct ends.
 
 ### Generator changes
 
@@ -177,6 +200,10 @@ classified as a non-Node scalar (like `yy`), so that:
   would fail (re-parsed output has no provenance).  Extend the existing skip set
   (the `"parent": true` map in the generator).
 
+Additionally, for every type that has a `Provenance` field, the generator emits
+the `ProvComment()` wrapper described above (`return n.yy.lex.provComment(
+n.Provenance)`), so the hand-written `String()` methods stay simple.
+
 ## Phases
 
 Each phase builds, keeps the full suite green, and is independently reviewable.
@@ -185,8 +212,11 @@ Each phase builds, keeps the full suite green, and is independently reviewable.
 - Add the `Provenance` type and the `Provenance []Provenance` field to the
   line-emitting node types in `types.go`.
 - Add `basePath` to `yyLex`; set it at construction.
-- Register `provenance` as a known pragma; add the `ShowProvenance` print toggle
-  (set under `formatMu`, default off).
+- Register `provenance` as a known pragma.  Add the `provMarker` constant and
+  the lexer method `provComment([]Provenance) string` (reads
+  `pragmas["provenance"]`; returns "" when off or the slice is empty).  Have the
+  generator emit a per-type `ProvComment()` wrapper for each type with a
+  `Provenance` field.
 - Teach the generator to treat `Provenance`/`[]Provenance` as a non-Node scalar
   (shallow `Clone`, ignored by `Walk`/`Replace`/`Compare`/`Source`/`Tree`); run
   `cd script && make`.
@@ -202,9 +232,10 @@ Each phase builds, keeps the full suite green, and is independently reviewable.
 - Done: every eligible node has a populated slice after parse (unit-tested).
 
 ### Phase 3 -- Printing
-- Implement `provTag` and insert it at every line-terminating newline site in
-  the line-emitting `String()` methods, with `Block` consulting its parent for
-  brace ownership.
+- Append `n.ProvComment()` (generated in Phase 1) at every line-terminating
+  newline site in the line-emitting `String()` methods -- unconditionally; the
+  emitter returns "" when off.  `Block` calls its parent's `ProvComment()` for
+  brace lines.
 - Tests (with `#pragma provenance` + `#pragma no-optimize`): exact-output checks
   for a nested if/else/brace block mirroring the example above; a multi-line
   string case; a variable decl.  Add as `test_cases/` OUTPUT tests.
@@ -216,7 +247,9 @@ Each phase builds, keeps the full suite green, and is independently reviewable.
 - Synthesizers: arg-temp decl <- call-site argument; return-temp decl <- call
   site; each `__v = expr;` <- the `return expr;` it replaced (already via
   Clone); inserted label/jump <- the statement that forced it; switch/break/
-  continue lowering <- source.
+  continue lowering <- source.  Copying the source node's `yy` (the usual
+  pattern) brings both its provenance baseline and its `yy.lex`, so the
+  synthesized node's `ProvComment()` resolves.
 - Tests (with `#pragma provenance`, optimizer on): inline a function and check
   the inlined lines name the callee; merge two locals and check the slot decl
   lists both; reproduce the `a user script` `showMenu` temp shape.
@@ -242,3 +275,7 @@ Each phase builds, keeps the full suite green, and is independently reviewable.
   embedded `input.path`.
 - **Aliasing.**  `Clone` shallow-copies the slice header; merge-vars and other
   appenders must copy-on-append so they never mutate a shared backing array.
+- **Nil lexer.**  `ProvComment()` resolves through `yy.lex`; a node built from a
+  bare `yySymType{}` would have a nil lexer.  The emitter guards `lex == nil`
+  (returns ""), and synthesizers copy `yy` from their source node, so this only
+  affects nodes that have no provenance to print anyway.
