@@ -28,3 +28,8 @@ script/functions/work/work
 script/grammar.gox
 script/y.output
 t.lsl
+
+CodeReview.md
+Doc/
+primparams.lsl
+test/
