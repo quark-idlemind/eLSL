@@ -418,6 +418,30 @@ func autoHasSideEffect(e Expression) bool {
 	return found
 }
 
+// inlineNeedsCast reports whether binding an argument of type `from` to a
+// parameter of type `to` performs an implicit conversion that direct inline
+// substitution would silently drop.  These are exactly LSL's implicit
+// assignment conversions whose source and target types differ: int->float and
+// the key<->string pair (see the '=' rows of allowedOps in optimize-check.go).
+// The conversion is observable because list element type tags are preserved --
+// e.g. llListFindList treats a key and a string of identical text as distinct,
+// so a key argument left un-cast for a string parameter changes behaviour when
+// the parameter feeds a type-sensitive list operation.
+func inlineNeedsCast(from, to KeyWord) bool {
+	if from == 0 || to == 0 || from == to {
+		return false
+	}
+	switch {
+	case to == FLOAT && from == INTEGER:
+		return true
+	case to == LLKEY && from == STRING:
+		return true
+	case to == STRING && from == LLKEY:
+		return true
+	}
+	return false
+}
+
 // autoBodyLocalNames returns the set of names of variables declared as locals
 // inside the (cloned) inline body.  Locals keep their original names through
 // inlining -- only labels (autoRelabel) and temp'd parameters are renamed -- so
@@ -813,7 +837,22 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 				reparent(e)
 			}
 		} else {
-			e.Expr = wrapExpr(p)
+			sub := wrapExpr(p)
+			if inlineNeedsCast(p.GetType(), v.Type) {
+				// The call boundary performs an implicit argument->parameter
+				// conversion (int->float, string->key, key->string).  Direct
+				// substitution emits the argument with its OWN type, dropping
+				// that conversion -- e.g. a key argument bound to a string
+				// parameter stays a key.  This is observable because list
+				// element types are preserved: key != string in
+				// llListFindList and similar.  Re-insert the cast.  Wrap it in
+				// a CompoundExpression so it is parenthesized in any enclosing
+				// context: an unparenthesized nested cast like "(list)(string)id"
+				// is rejected by LSL, but "(list)((string)id)" is fine.  (The
+				// temp path above already converts via its VariableDecl type.)
+				sub = &CompoundExpression{yy: p.YY(), Expr: &Typecast{yy: p.YY(), Type: v.Type, Value: sub}}
+			}
+			e.Expr = sub
 			reparent(e)
 		}
 		return true

@@ -1,0 +1,87 @@
+// Regression: auto-inline must preserve the implicit argument->parameter
+// conversion that the call boundary performs.  When a function is inlined a
+// non-temp'd argument is substituted directly at each parameter use; if the
+// argument's type differs from the parameter's (an implicit int->float or
+// key<->string conversion) the raw argument was emitted with its OWN type,
+// silently dropping the conversion.  This is observable because list element
+// types are preserved -- llListFindList treats a key and a string of identical
+// text as distinct (confirmed in SL: orig=0 buggy=-1 fixed=0).  The inliner now
+// re-inserts the cast, parenthesized via a CompoundExpression so an enclosing
+// cast like "(list)..." stays valid LSL (the bare "(list)(string)a" form is
+// rejected).  The temp path already converts through its VariableDecl type.
+// Found reviewing a user script: addItem(string id) called with a key.
+
+NAME:	inline key argument into a string parameter keeps the (string) cast
+INPUT:
+	#pragma auto-inline
+	list reg;
+	integer find(string p) {
+	    return llListFindList(reg, [p]);
+	}
+	default {
+	    state_entry() {
+	        key a = llGetOwner();
+	        if (find(a) >= 0)
+	            llOwnerSay("hit");
+	    }
+	}
+OUTPUT:
+	list reg;
+
+	default {
+	    state_entry() {
+	        key a = llGetOwner();
+	        if (llListFindList(reg, (list)((string)a)) >= 0)
+	            llOwnerSay("hit");
+	    }
+	}
+
+NAME:	inline string argument into a key parameter keeps the (key) cast
+INPUT:
+	#pragma auto-inline
+	list reg;
+	integer find(key p) {
+	    return llListFindList(reg, [p]);
+	}
+	default {
+	    state_entry() {
+	        string a = llGetSubString(llGetTimestamp(), 0, 7);
+	        if (find(a) >= 0)
+	            llOwnerSay("hit");
+	    }
+	}
+OUTPUT:
+	list reg;
+
+	default {
+	    state_entry() {
+	        string a = llGetSubString(llGetTimestamp(), 0, 7);
+	        if (llListFindList(reg, (list)((key)a)) >= 0)
+	            llOwnerSay("hit");
+	    }
+	}
+
+NAME:	inline integer argument into a float parameter keeps the (float) cast
+INPUT:
+	#pragma auto-inline
+	list reg;
+	integer find(float p) {
+	    return llListFindList(reg, [p]);
+	}
+	default {
+	    state_entry() {
+	        integer a = llGetUnixTime();
+	        if (find(a) >= 0)
+	            llOwnerSay("hit");
+	    }
+	}
+OUTPUT:
+	list reg;
+
+	default {
+	    state_entry() {
+	        integer a = llGetUnixTime();
+	        if (llListFindList(reg, (list)((float)a)) >= 0)
+	            llOwnerSay("hit");
+	    }
+	}

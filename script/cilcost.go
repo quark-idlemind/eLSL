@@ -295,6 +295,11 @@ func arithOpCost(left, right Expression) int {
 // isCallTypedOperand reports whether an operand's type makes an arithmetic
 // operator compile to a runtime call rather than a native opcode.
 func isCallTypedOperand(e Expression) bool {
+	if e == nil {
+		// Defensive: an elided assignment's operand can be nil (see
+		// binopCost, which already handles that case before reaching here).
+		return false
+	}
 	switch e.GetType() {
 	case STRING, LLKEY, LIST, VECTOR, QUATERNION:
 		return true
@@ -317,6 +322,20 @@ func listElemOverhead(t KeyWord) int {
 
 // binopCost returns the CIL byte cost for a Binop expression.
 func (ctx *cilCostCtx) binopCost(b *Binop) int {
+	// elideAssignments nils the Left of an assignment Binop to mark the store
+	// as dead: only its Right is still evaluated (for side effects).  This
+	// mirrors Binop.String/GetType, which emit/type just the surviving side.
+	// Honour the same convention here so the operator switch below never
+	// dereferences a nil operand (arithOpCost -> isCallTypedOperand).
+	switch {
+	case b.Left == nil && b.Right == nil:
+		return 0
+	case b.Left == nil:
+		return ctx.exprCost(b.Right)
+	case b.Right == nil:
+		return ctx.exprCost(b.Left)
+	}
+
 	switch b.Op {
 	case '=':
 		// Assignment expression: evaluate rhs, then store.

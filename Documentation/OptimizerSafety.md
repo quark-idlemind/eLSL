@@ -58,11 +58,14 @@ Examples from the audit:
 | `[2.0]`                 | `[2]`                | `llDumpList2String([2.0], ",")` |
 | `(string)2.0`           | `(string)2`          | output `"2"` instead of `"2.000000"` |
 | `_new_float(2.0)`       | `_new_float(2)`      | runtime type assertion fails  |
+| `f(key)`/`string p`; `[p]` | inlined arg kept as `key` | `llListFindList` over a string list returns -1 (key != string) |
 
 This class is structurally closed by `floatTypeObserved` in
 `optimize-math.go`: walks up Binop/Prefix/Compound chains, returns
 `true` (do not convert) for the type-observing wrappers and a
-fail-safe `true` for any unrecognised wrapper type.
+fail-safe `true` for any unrecognised wrapper type.  The auto-inline
+argument-binding variant is closed by `inlineNeedsCast` (see sec 3,
+"Inlining must preserve the implicit argument->parameter conversion").
 
 ## 2. The Two Reliability Maps You Must Internalize
 
@@ -290,6 +293,52 @@ to the caller's variable.  Without it, `a user script`'s
 its dialog channel `(integer)msg` read the callee's `string msg` sort-hint local
 -> `0` (the owner menu escaped only because its colliding local was dead-
 eliminated).  RESULT regression: `test-result-autoinline-arg-capture`.
+
+### Inlining must preserve the implicit argument->parameter conversion
+
+A function call performs an implicit conversion when an argument's type differs
+from the parameter's: LSL allows `int->float` and `key<->string` at an
+assignment/binding (the `'='` rows of `allowedOps`).  When `auto-inline`
+substitutes a non-temp'd argument directly at a parameter use
+(`e.Expr = wrapExpr(p)`), it was emitting the argument with its **own** type,
+dropping that conversion.  Mostly invisible (a `string` and the `key` it came
+from print and concatenate identically), but **list element types are
+preserved**, and `llListFindList` (and `==`/`!=` on list elements) treat a
+`key` and a same-text `string` as distinct.  So `f(string id)` called with a
+`key` and inlined, where `id` feeds `llListFindList(stringList, [id])`, searched
+the list with a `key` element and never matched -- confirmed in SL:
+`orig=0 buggy=-1 fixed=0`.
+
+Guard: `inlineNeedsCast(from, to)` (optimize-autoinline.go) reports the three
+differing implicit conversions (`int->float`, `string->key`, `key->string`);
+when it fires the substituted argument is wrapped `(to)arg`.  The cast is itself
+wrapped in a `CompoundExpression` so it is parenthesized in any enclosing
+context -- an unparenthesized nested cast like `(list)(string)id` is rejected by
+LSL, but `(list)((string)id)` is fine.  The temp path needs no change: its
+`VariableDecl{Type: paramType, Value: arg}` already carries the conversion.
+Found reviewing `a user script` (`addItem(string id)` called with a
+key; there it was masked by an outer `(string)id` guard and `llList2String`
+reads, but it is a latent miscompile in general).  OUTPUT regression:
+`test-inline-arg-cast` (all three conversion directions).
+
+### The cost model must honour the elided-store (nil-`Left`) convention
+
+`elideAssignments` (optimize-vars.go) marks a dead, write-only store by setting
+the assignment `Binop`'s `Left` to `nil` -- the surviving `Right` is still
+evaluated for its side effects.  `Binop.Skip`/`String`/`GetType`/
+`variableStatus` all special-case `Left == nil` (emit/type just the surviving
+side).  The CIL cost model (`cilcost.go`) was the one place that did not: when
+such a store sat in the body of an auto-inline candidate, `shouldAutoInline` ->
+`CILFunctionCost` walked it and `binopCost`'s op-assign case called
+`arithOpCost(b.Left, b.Right)` with `b.Left == nil`, panicking in
+`isCallTypedOperand` (nil-pointer deref).  `binopCost` now mirrors the
+convention up front (`Left==nil && Right==nil -> 0`; one side nil -> the other
+side's cost), and `isCallTypedOperand` is nil-safe as defence in depth.
+Trigger: a write-only variable mutated by `+=`/`=` inside an inline candidate
+(e.g. `store(integer k){ dead += k; ... }` with `dead` never read).  Found
+while reviewing a user script; regression: `test-inline-deadstore-cost`.
+Lesson: any new traversal that reads `Binop.Left`/`Right` must handle the
+nil-operand (elided-store) shape, exactly as the display/type methods do.
 
 ### Eliding a jump is safe only at its true fall-through successor
 

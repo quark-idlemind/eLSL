@@ -1,0 +1,31 @@
+// Regression: the CIL cost model must tolerate an assignment Binop whose Left
+// has been nil'd by elideAssignments (a dead, write-only store -- only the
+// Right survives, for its side effects; see Binop.String/GetType).  When such a
+// store sits in the body of an auto-inline candidate, shouldAutoInline ->
+// CILFunctionCost walks it during the inline decision.  binopCost's op-assign
+// case called arithOpCost(b.Left, b.Right) without a nil guard, so b.Left == nil
+// crashed isCallTypedOperand with a nil-pointer deref.  binopCost now honours
+// the nil-operand convention (and isCallTypedOperand is nil-safe).  Triggered by
+// `store(integer k){ dead += k; ... }` where `dead` is a write-only global:
+// inlining considers `store`, costs its body, and the dead `dead += k` has been
+// reduced to a nil-Left Binop.  Found while reviewing a user script.
+
+NAME:	cost model survives an elided (nil-Left) op-assign in an inline candidate
+INPUT:
+	#pragma auto-inline
+	integer dead;
+	store(integer k) {
+	    dead += k;
+	    llOwnerSay("hi");
+	}
+	default {
+	    state_entry() {
+	        store(1);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	    }
+	}
