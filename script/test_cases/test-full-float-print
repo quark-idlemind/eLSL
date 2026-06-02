@@ -1,0 +1,55 @@
+NAME:	full-precision float printer
+INPUT:
+	// Non-negative version: exact integer part, then extract fractional digits
+	// one at a time until the remainder is zero (capped at 18).  Honors the full
+	// float32 mantissa for any magnitude, including tiny values via leading zeros.
+	string uftos(float f) {
+	    integer ip = (integer)f;
+	    f -= ip;
+	    string r;
+	    integer i;
+	    for (i = 0; f != 0 && i < 18; i++) {
+	        f *= 10.0;
+	        integer d = (integer)f;
+	        r += (string)d;
+	        f -= d;
+	    }
+	    if (r == "") r = "0";
+	    return (string)ip + "." + r;
+	}
+	// Signed version (self-contained).
+	string ftos(float f) {
+	    string s;
+	    if (f < 0) { s = "-"; f = -f; }
+	    integer ip = (integer)f;
+	    f -= ip;
+	    string r;
+	    integer i;
+	    for (i = 0; f != 0 && i < 18; i++) {
+	        f *= 10.0;
+	        integer d = (integer)f;
+	        r += (string)d;
+	        f -= d;
+	    }
+	    if (r == "") r = "0";
+	    return s + (string)ip + "." + r;
+	}
+	default { state_entry() {
+	    llOwnerSay(ftos(0.000000001));
+	    llOwnerSay(ftos(1234.5678));
+	    llOwnerSay(ftos((float)16777217));
+	    llOwnerSay(ftos(3.14159265));
+	    llOwnerSay(ftos(-2.5));
+	    llOwnerSay(ftos(-0.000000001));
+	    llOwnerSay(uftos(0.1));
+	    llOwnerSay(uftos(0.5));
+	} }
+RESULT:
+	0.000000000999999904
+	1234.5677490234375
+	16777216.0
+	3.141592741012573242
+	-2.5
+	-0.000000000999999904
+	0.1
+	0.5
