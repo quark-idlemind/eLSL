@@ -1,0 +1,61 @@
+NAME:	exact decimal of a float32 (handles the float32 extremes)
+INPUT:
+	// Multiply a non-negative decimal-string bignum by a small integer.
+	string bmul(string num, integer mul) {
+	    integer carry = 0;
+	    string out = "";
+	    integer i = llStringLength(num) - 1;
+	    for (; i >= 0; i--) {
+	        integer p = ((integer)llGetSubString(num, i, i)) * mul + carry;
+	        out = (string)(p % 10) + out;
+	        carry = p / 10;
+	    }
+	    while (carry > 0) { out = (string)(carry % 10) + out; carry /= 10; }
+	    return out;
+	}
+	// Exact decimal expansion of a float32.  f = m * 2^e (m a 24-bit integer, e an
+	// integer); the *2 // /2 scaling is exact in float.  e>=0: value = m*2^e (an
+	// integer).  e<0: value = m*5^k / 10^k with k=-e, then the decimal point goes k
+	// digits from the right (trailing fractional zeros stripped).
+	string ftos(float f) {
+	    if (f == 0.0) return "0";
+	    string sign = "";
+	    if (f < 0) { sign = "-"; f = -f; }
+	    integer e = 0;
+	    while (f >= 16777216.0) { f *= 0.5; e++; }
+	    while (f < 8388608.0)   { f *= 2.0; e--; }
+	    string num = (string)((integer)f);
+	    integer i;
+	    if (e >= 0) {
+	        for (i = 0; i < e; i++) num = bmul(num, 2);
+	        return sign + num;
+	    }
+	    integer k = -e;
+	    for (i = 0; i < k; i++) num = bmul(num, 5);
+	    while (k > 0 && llGetSubString(num, -1, -1) == "0") { num = llGetSubString(num, 0, -2); k--; }
+	    if (k == 0) return sign + num;
+	    integer L = llStringLength(num);
+	    if (L <= k) {
+	        string z = "";
+	        for (i = 0; i < k - L; i++) z += "0";
+	        return sign + "0." + z + num;
+	    }
+	    return sign + llGetSubString(num, 0, L - k - 1) + "." + llGetSubString(num, L - k, -1);
+	}
+	default { state_entry() {
+	    llOwnerSay(ftos(3.402823466e38));    // largest float32
+	    llOwnerSay(ftos(1.17549435e-38));    // smallest positive normal
+	    llOwnerSay(ftos(1.4012984643e-45));  // smallest positive subnormal
+	    llOwnerSay(ftos(1234.5678));
+	    llOwnerSay(ftos(-2.5));
+	    llOwnerSay(ftos((float)16777217));
+	    llOwnerSay(ftos(0.0));
+	} }
+RESULT:
+	340282346638528859811704183484516925440
+	0.000000000000000000000000000000000000011754943508222875079687365372222456778186655567720875215087517062784172594547271728515625
+	0.00000000000000000000000000000000000000000000140129846432481707092372958328991613128026194187651577175706828388979108268586060148663818836212158203125
+	1234.5677490234375
+	-2.5
+	16777216
+	0
