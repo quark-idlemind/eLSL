@@ -15,8 +15,11 @@ type CILCost struct {
 	// RuntimeBytes is the estimated Mono heap cost in llGetUsedMemory() units.
 	//
 	//   RuntimeBytes = 16 + len(Name) + BodySize + N_params*6
-	//                + (HasCalls ? 297 + sum(LocalMigCost[localtype])
+	//                + (migrates ? 269 + sum(LocalMigCost[localtype])
 	//                            + sum(LocalMigCost[paramtype]) : 0)
+	//
+	// where migrates = HasCalls || HasLoop: a method saves its frame at a
+	// migration checkpoint when it makes any call OR contains any loop.
 	RuntimeBytes int
 	// HasCalls is true when the method body contains any call.
 	HasCalls bool
@@ -40,6 +43,7 @@ type cilCostCtx struct {
 	paramSrcs  map[*Source]bool    // set of *Sources for function parameters.
 	globalSrcs map[*Source]bool    // set of *Sources for script-level global variables.
 	hasCalls   bool                // set to true when any call is encountered.
+	hasLoop    bool                // set to true when any loop is encountered (loops migrate too).
 	locals     []KeyWord           // The ordered list of local variable types for migration cost.
 	// Order matches slot assignment order.
 	inDeclInit bool // true when counting cost inside a VariableDecl.Value.
@@ -279,17 +283,41 @@ func (ctx *cilCostCtx) assignStoreCost(lv *LValue) int {
 	return 1 + ctx.storeSrc(lv.Source)
 }
 
-// arithOpCost returns the byte cost of an arithmetic operator (+, -, *, /, %)
-// given its operands.  Native integer/float math is a 1-byte opcode, but any
-// string, list, vector, or rotation operand makes the operator a runtime call
-// (~5 bytes): string/list concatenation, vector/rotation arithmetic, and the
-// vector dot/cross products (which take vector operands even when the result
-// is a float).
-func arithOpCost(left, right Expression) int {
+// arithOpCost returns the byte cost of an arithmetic operator (+, -, *, /, %,
+// or the matching op-assign form) given its operator and operands.  Any string,
+// list, vector, or rotation operand makes the operator a runtime call (~5
+// bytes): string/list concatenation, vector/rotation arithmetic, and the vector
+// dot/cross products (which take vector operands even when the result is a
+// float).  For native integer/float operands, autobench shows +/*/their
+// op-assigns compile to a 1-byte opcode, but -, /, % cost ~4 bytes more (the
+// subtract/divide/modulo runtime paths -- e.g. `p / 10` measures 4 bytes over
+// `p + 10` at every storage class).
+func arithOpCost(op KeyWord, left, right Expression) int {
 	if isCallTypedOperand(left) || isCallTypedOperand(right) {
 		return 5
 	}
+	switch op {
+	case '-', '/', '%', SUB_ASSIGN, DIV_ASSIGN, MOD_ASSIGN:
+		return 5
+	}
 	return 1
+}
+
+// exprContainsCall reports whether evaluating e performs a function call.
+// Used to charge cilCallSpill on value-producing operators that combine a
+// call result (see binopCost).
+func exprContainsCall(e Expression) bool {
+	if e == nil {
+		return false
+	}
+	found := false
+	e.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if _, ok := n.(*Call); ok {
+			found = true
+		}
+		return !found // prune once a call is found
+	})
+	return found
 }
 
 // isCallTypedOperand reports whether an operand's type makes an arithmetic
@@ -336,9 +364,18 @@ func (ctx *cilCostCtx) binopCost(b *Binop) int {
 		return ctx.exprCost(b.Left)
 	}
 
+	// A value-producing operator that combines a call result (or a value live
+	// across a call) pays cilCallSpill on top of its opcode (see
+	// exprContainsCall).  The plain '=' store and the '.' field read do not.
+	spill := 0
+	if exprContainsCall(b.Left) || exprContainsCall(b.Right) {
+		spill = cilCallSpill
+	}
+
 	switch b.Op {
 	case '=':
-		// Assignment expression: evaluate rhs, then store.
+		// Assignment expression: evaluate rhs, then store.  No spill: the
+		// result is stored directly, not fed to another operator.
 		ec := ctx.exprCost(b.Right)
 		lv, ok := b.Left.(*LValue)
 		if !ok {
@@ -347,41 +384,45 @@ func (ctx *cilCostCtx) binopCost(b *Binop) int {
 		return ec + ctx.assignStoreCost(lv)
 
 	case '+', '-', '*', '/', '%':
-		// left operand + right operand + operator.  Integer/float math is a
-		// 1-byte opcode; string/list/vector/rotation operands make it a call.
-		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + arithOpCost(b.Left, b.Right)
+		// left operand + right operand + operator.  Integer/float +/* are a
+		// 1-byte opcode; -, /, % cost more, and string/list/vector/rotation
+		// operands make it a call (see arithOpCost).
+		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + arithOpCost(b.Op, b.Left, b.Right) + spill
 
 	case '&', '|', '^':
-		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 1
+		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 1 + spill
 
 	case SHIFT_LEFT, SHIFT_RIGHT:
 		// shl / shr: the LSL compiler masks the shift count before shifting,
 		// so the measured op cost is 5 bytes, not the bare 1-byte opcode.
-		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 5
+		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 5 + spill
 
 	case '<', '>':
 		// reversed operands + clt/cgt (2-byte 0xFE prefix opcode)
-		return ctx.exprCost(b.Right) + ctx.exprCost(b.Left) + 2
+		return ctx.exprCost(b.Right) + ctx.exprCost(b.Left) + 2 + spill
 
 	case LEQ, GEQ:
 		// reversed + cgt/clt (2) + NOT (ldc.i4.0(1) + ceq(2)) = +5
-		return ctx.exprCost(b.Right) + ctx.exprCost(b.Left) + 5
+		return ctx.exprCost(b.Right) + ctx.exprCost(b.Left) + 5 + spill
 
 	case EQ:
 		// ceq (2 bytes)
-		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 2
+		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 2 + spill
 
 	case NEQ:
 		// ceq(2) + ldc.i4.0(1) + ceq(2) = +5
-		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 5
+		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 5 + spill
 
 	case BOOLEAN_AND:
 		// short-circuit && materializing a 0/1 result; measured op overhead
-		// (branches + result) is 10 bytes beyond the operands.
+		// (branches + result) is 10 bytes beyond the operands.  No call spill:
+		// the operands are branched on, not combined while one is held live
+		// across the other's call.
 		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 10
 
 	case BOOLEAN_OR:
-		// short-circuit ||; measured op overhead is 7 bytes.
+		// short-circuit ||; measured op overhead is 7 bytes.  No call spill
+		// (see BOOLEAN_AND).
 		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 7
 
 	case '.':
@@ -394,14 +435,14 @@ func (ctx *cilCostCtx) binopCost(b *Binop) int {
 		// op-assign: load lvalue, load rhs, op, then store.  As with the
 		// plain arithmetic ops, the operator is a call for string, list,
 		// vector, and rotation operands and a 1-byte opcode otherwise.
-		op := arithOpCost(b.Left, b.Right)
+		op := arithOpCost(b.Op, b.Left, b.Right)
 		lv, ok := b.Left.(*LValue)
 		if !ok {
-			return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + op + 5
+			return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + op + 5 + spill
 		}
 		loadCost := ctx.lvalueCost(lv)
 		storeCost := ctx.assignStoreCost(lv)
-		return loadCost + ctx.exprCost(b.Right) + op + storeCost
+		return loadCost + ctx.exprCost(b.Right) + op + storeCost + spill
 	}
 
 	// Unrecognised operator: conservative fallback.
@@ -468,24 +509,41 @@ func (ctx *cilCostCtx) postfixCost(p *Postfix) int {
 }
 
 // callCost returns the CIL byte cost for a Call expression.
+//
+// Per-argument cost is the argument expression's own load cost (exprCost),
+// which autobench confirms is exactly right (e.g. +6 per global-int argument
+// for both built-in and user calls).  The error in the old model was the call
+// BASE: it charged only the bare call opcode (5), but a call site in Mono LSL
+// carries substantial fixed overhead -- argument marshalling, the runtime
+// dispatch wrapper, and a per-call migration checkpoint.  autobench measures a
+// 0-arg call base of ~31 bytes (built-in) and ~48 bytes (user), and a
+// value-returning call costs ~10 (built-in) / ~13 (user) more than a void one
+// to bring the result back onto the evaluation stack.  (The result's
+// subsequent store/discard is counted by assignStoreCost / the statement pop,
+// not here.)
 func (ctx *cilCostCtx) callCost(c *Call) int {
 	argCost := 0
 	for _, a := range c.Parameters {
 		argCost += ctx.exprCost(a)
 	}
-	if c.Source == nil || c.Source.Node == nil {
-		// Built-in static call: args + call(5)
-		return argCost + 5
+	// A user-defined function is an instance method of the script class;
+	// built-in library functions are static calls.  Both resolve to a
+	// *Function, but a built-in is a signature only (nil Body) while a user
+	// function has a body.
+	user := false
+	if c.Source != nil && c.Source.Node != nil {
+		if f, ok := c.Source.Node.(*Function); ok && f.Body != nil {
+			user = true
+		}
 	}
-	// A user-defined function is an instance method of the script class, so
-	// the call pushes 'this' first: ldarg.0(1) + args + call(5).  Built-in
-	// library functions are static calls with no 'this'.  Both resolve to a
-	// *Function, but a built-in is a signature only (nil Body) while a
-	// user function has a body.
-	if f, ok := c.Source.Node.(*Function); ok && f.Body != nil {
-		return 1 + argCost + 5
+	base, ret := cilBuiltinCallBase, cilBuiltinCallRet
+	if user {
+		base, ret = cilUserCallBase, cilUserCallRet
 	}
-	return argCost + 5 // static built-in call
+	if c.GetType() == 0 {
+		ret = 0 // void call leaves nothing on the stack
+	}
+	return argCost + base + ret
 }
 
 // typecastCost returns the CIL byte cost for a Typecast expression.
@@ -581,23 +639,28 @@ func (ctx *cilCostCtx) stmtCost(s Statement) int {
 		return cost
 
 	case *While:
-		// LabelTop: condition + brfalse(5) + body + br(5)
-		return ctx.exprCost(s.Expr) + 5 + ctx.nodeStmtCost(s.Body) + 5
+		// LabelTop: condition + brfalse(5) + body + back-edge.  autobench shows
+		// the back-edge region costs cilLoopBack (~31), not a bare br(5): Mono
+		// inserts a per-iteration event/time-slice checkpoint at every loop.
+		ctx.hasLoop = true
+		return ctx.exprCost(s.Expr) + 5 + ctx.nodeStmtCost(s.Body) + cilLoopBack
 
 	case *Do:
-		// LabelTop: body + condition + brtrue(5)
-		return ctx.nodeStmtCost(s.Body) + ctx.exprCost(s.Expr) + 5
+		// LabelTop: body + condition + conditional back-edge (cilDoBack).
+		ctx.hasLoop = true
+		return ctx.nodeStmtCost(s.Body) + ctx.exprCost(s.Expr) + cilDoBack
 
 	case *For:
 		// For.Expr1 = init ExprList (may be nil) -- discarded statement
 		// For.Expr2 = condition expression (may be nil) -- value tested by brfalse
 		// For.Expr3 = post ExprList (may be nil) -- discarded statement
 		// For.Body  = body Node
+		ctx.hasLoop = true
 		initCost := ctx.exprStmtCost(s.Expr1)
 		condCost := ctx.exprCost(s.Expr2)
 		postCost := ctx.exprStmtCost(s.Expr3)
-		// init + LabelTop: condition + brfalse(5) + body + post + br(5)
-		return initCost + condCost + 5 + ctx.nodeStmtCost(s.Body) + postCost + 5
+		// init + LabelTop: condition + brfalse(5) + body + post + back-edge
+		return initCost + condCost + 5 + ctx.nodeStmtCost(s.Body) + postCost + cilLoopBack
 
 	case *Jump:
 		return 5 // br LabelN (long form)
@@ -684,12 +747,52 @@ func localMigCost(t KeyWord) int {
 
 const (
 	cilNameBase      = 16  // fixed per-method PE metadata overhead
-	cilMigrationBase = 297 // migration checkpoint base when any call is present
+	cilMigrationBase = 269 // migration checkpoint base when the method migrates
 	cilParamCost     = 6   // PE Param table row cost per explicit parameter
+
+	// Call-site costs (autobench-calibrated 2026-06-02).  The base is the
+	// 0-argument call cost; arguments are added separately as their own load
+	// cost.  ret is the extra cost a value-returning call pays to bring its
+	// result onto the evaluation stack (0 for void).
+	cilBuiltinCallBase = 31
+	cilBuiltinCallRet  = 10
+	cilUserCallBase    = 48
+	cilUserCallRet     = 13
+
+	// Loop back-edge cost (autobench-calibrated 2026-06-02): the per-iteration
+	// region after a loop body costs far more than a bare br(5) because Mono
+	// inserts an event/time-slice checkpoint at every back-edge.  while/for
+	// pay cilLoopBack; do-while's single bottom test pays cilDoBack.
+	cilLoopBack = 31
+	cilDoBack   = 38
+
+	// cilCallSpill is the extra cost a value-producing operator pays when its
+	// operand subtree contains a function call.  A call is a preemption point
+	// in Mono LSL: a value combined with (or live across) a call result must
+	// be spilled to migration-safe storage and reloaded.  autobench: `x =
+	// call + 1` costs ~40 more than `x = var + 1`, and each further operator
+	// over a call-containing expression adds another ~40 (`call*a+b` -> ~80).
+	cilCallSpill = 40
+
 	// CILCallOverhead is the per-call-site overhead removed when a user-defined
-	// function is inlined: ldarg.0 (1) + call (5).
-	CILCallOverhead = 6
+	// function is inlined: the call base.  Inlining a call site replaces
+	// "evaluate args; call f" with f's body acting on those args, so the args
+	// remain but this fixed call cost disappears.  cilCallOverhead adds the
+	// value-return cost for a value-returning function.
+	CILCallOverhead = cilUserCallBase
 )
+
+// cilCallOverhead returns the per-call-site cost removed when user function f
+// is inlined: the call base, plus -- for a value-returning function -- the cost
+// of bringing the result onto the evaluation stack.  Argument evaluation
+// happens in both the called and inlined forms, so it is not part of the
+// removed overhead.
+func cilCallOverhead(f *Function) int {
+	if f != nil && f.Return != 0 {
+		return cilUserCallBase + cilUserCallRet
+	}
+	return cilUserCallBase
+}
 
 // stmtTerminates reports whether executing n always transfers control away
 // (via return) so that control cannot fall through to the following
@@ -761,11 +864,15 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 
 	bodySize := (12 + codeSize + 3) &^ 3
 
-	// Compute migration cost (only when the method makes any call).  Both
-	// locals and parameters occupy migratable slots at the same per-type
-	// rate; parameters additionally pay the PE Param row counted below.
+	// Compute migration cost.  A method migrates (saves its frame at a
+	// checkpoint) when it makes any call OR contains any loop -- autobench
+	// shows a loop-only, call-free function still pays the full migration base
+	// (a call-free `for`/`while` function costs ~270 more than an equivalent
+	// straight-line one).  Both locals and parameters occupy migratable slots
+	// at the same per-type rate; parameters additionally pay the PE Param row
+	// counted below.
 	migration := 0
-	if ctx.hasCalls {
+	if ctx.hasCalls || ctx.hasLoop {
 		migration = cilMigrationBase
 		for _, t := range ctx.locals {
 			migration += localMigCost(t)

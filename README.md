@@ -550,11 +550,14 @@ $no_inline log(string m) { llOwnerSay(m); }   // kept as a real function
 The `auto-inline` pragma (see Pragmas) automatically inlines small functions
 using a CIL byte-cost break-even formula.  A function is inlined at all its
 call sites when `N * (C - I) < D`, where N is the number of call sites, C is
-the estimated CIL code-size of the function body, I = 6 is the per-call
-overhead (call + ldarg chain), and D is the estimated Mono heap size of the
-function method object.  Simple wrappers (body <= call overhead) are always
-inlined regardless of call count.  `$inline` forces inlining and `$no_inline`
-forbids it; both override the cost formula.
+the estimated CIL code-size of the function body, I is the per-call-site cost
+removed by inlining (a Mono function call is expensive: ~48 bytes, plus ~13
+more for a value-returning function), and D is the estimated Mono heap size of
+the function method object.  Simple wrappers (body <= call overhead) are always
+inlined regardless of call count.  The cost model (`script/cilcost.go`) is
+calibrated against real in-world `llGetUsedMemory()` measurements; see that
+file for the per-construct constants.  `$inline` forces inlining and
+`$no_inline` forbids it; both override the cost formula.
 
 Any label inside an inlined body (a user `@label`, a `$continue` label, or an
 end-label left by an earlier inline) is given a fresh, unique name at each

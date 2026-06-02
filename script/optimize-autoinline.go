@@ -245,9 +245,10 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			f := rec.fn
 			D := rec.cost.RuntimeBytes
 			C := rec.cost.CodeSize
+			I := cilCallOverhead(f)
 			n := len(rec.sites)
 			s.lexer.Commentf("//: inlined %s() [%s:%d] function_cost=%d call_count=%d inline_cost=%d call_cost=%d",
-				f.Name, f.yy.file, f.yy.line, D, rec.callCount, C, CILCallOverhead)
+				f.Name, f.yy.file, f.yy.line, D, rec.callCount, C, I)
 			effectiveCopies := 0
 			hasCascade := false
 			for _, site := range rec.sites {
@@ -262,9 +263,9 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			}
 			if hasCascade {
 				s.lexer.Commentf("//:    old_cost=%d inline_cost=%d effective_copies=%d effective_inline_cost=%d",
-					D+n*CILCallOverhead, n*C, effectiveCopies, effectiveCopies*C)
+					D+n*I, n*C, effectiveCopies, effectiveCopies*C)
 			} else {
-				s.lexer.Commentf("//:    old_cost=%d inline_cost=%d", D+n*CILCallOverhead, n*C)
+				s.lexer.Commentf("//:    old_cost=%d inline_cost=%d", D+n*I, n*C)
 			}
 		}
 	}
@@ -309,13 +310,18 @@ func (s *Script) shouldInline(f *Function, n int) bool {
 //
 // Break-even formula (all units: CIL bytes):
 //
-//	D = RuntimeBytes(f)  -- cost of keeping the function definition
-//	C = CodeSize(f)      -- instruction bytes of the function body
-//	I = CILCallOverhead  -- overhead per call site (ldarg.0 + call = 6)
+//	D = RuntimeBytes(f)   -- cost of keeping the function definition
+//	C = CodeSize(f)       -- instruction bytes of the function body
+//	I = cilCallOverhead(f)-- fixed call-site cost removed by inlining (the call
+//	                         base ~48, plus ~13 for a value-returning function)
 //
 // Inline when: D + n*I > n*C  i.e.  n*(C-I) < D  (when C > I)
 //
 //	always inline         (when C <= I)
+//
+// I is the real Mono call-site cost, not the bare ldarg.0+call opcode (6) the
+// model charged before recalibration -- undercounting I made inlining look far
+// less profitable than it is, so the old model skewed too conservative.
 func (s *Script) shouldAutoInline(f *Function, n int) bool {
 	if n == 0 {
 		return false
@@ -323,13 +329,14 @@ func (s *Script) shouldAutoInline(f *Function, n int) bool {
 	cost := CILFunctionCost(s, f)
 	D := cost.RuntimeBytes
 	C := cost.CodeSize
+	I := cilCallOverhead(f)
 
-	if C <= CILCallOverhead {
+	if C <= I {
 		// Inlining saves bytes at every call site; always inline.
 		return true
 	}
 	// Integer break-even: inline when n*(C-I) < D.
-	return n*(C-CILCallOverhead) < D
+	return n*(C-I) < D
 }
 
 // autoIsRecursive reports whether f directly calls itself.
