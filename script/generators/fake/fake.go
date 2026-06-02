@@ -64,16 +64,17 @@ func main() {
 	sort.Strings(names)
 	for _, name := range names {
 		fmt.Println(strings.Replace(`
-func (*TYPE) Walk(m int, chain []Node, wf walkFn) {}
+func (*TYPE) Walk(m int, chain []Node, wf walkFn)           {}
 func (*TYPE) PrintTree(w io.Writer, name string, depth int) {}
-func (*TYPE) Replace(old, new Node) bool { return false }
-func (*TYPE) Clone() Node { return nil}
-func (*TYPE) YY() yySymType    { return yySymType{} }
-func (*TYPE) SetYY(*yySymType)   { return }
-func (*TYPE) YYp() *yySymType    { return &yySymType{} }
-func (*TYPE) Parent() Node     { return nil }
-func (*TYPE) VariableStatus(UniqueID) VStatus { return 0 }
-func (*TYPE) SetParent(p Node) { }`, "TYPE", name, -1))
+func (*TYPE) Replace(old, new Node) bool                    { return false }
+func (*TYPE) Clone() Node                                   { return nil }
+func (*TYPE) YY() yySymType                                 { return yySymType{} }
+func (*TYPE) SetYY(*yySymType)                              { return }
+func (*TYPE) YYp() *yySymType                               { return &yySymType{} }
+func (*TYPE) Parent() Node                                  { return nil }
+func (*TYPE) ProvComment() string                           { return "" }
+func (*TYPE) VariableStatus(UniqueID) VStatus               { return 0 }
+func (*TYPE) SetParent(p Node)                              {}`, "TYPE", name, -1))
 
 	}
 }
