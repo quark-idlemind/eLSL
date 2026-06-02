@@ -127,6 +127,7 @@ Both tools fold constant expressions at compile time.
 | Vector / rotation arithmetic                         | Yes      | Yes             |
 | Comparison operators                                 | Yes      | Yes             |
 | Typecast of constants                                | Yes      | Yes             |
+| `(string)` float cast precision                      | Yes (SL's lossy 7 significant digits; `full-float` pragma opts out to full precision) | Yes |
 | Unary minus on constants                             | Yes      | Yes             |
 | Adjacent string literal merging (same as `AddStrings`) | Yes (always, when both are constants) | Off by default (can increase size) |
 | `llAbs`, `llFabs`                                    | Yes      | Yes             |

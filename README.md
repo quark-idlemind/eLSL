@@ -813,7 +813,7 @@ file.
 |---------------------|----------------------------------------------------------|
 | `auto-inline`       | (Experimental) Automatically inline functions whose CIL body-size cost breaks even against inlining at all call sites |
 | `elide-assignments` | Remove assignments that are overwritten before being read |
-| `full-float`        | write floating point constants with 7 digits of precision |
+| `full-float`        | when constant-folding a `(string)` float cast, write the full-precision value instead of Second Life's lossy 7-significant-digit form |
 | `no-elide`          | Disable all dead-code and dead-variable elision          |
 | `no-optimize`       | Disable the entire optimization pipeline                 |
 | `standard`          | Accept only standard LSL syntax; reject all eLSL extensions (set by `--std` or `--pp`) |
@@ -1014,6 +1014,18 @@ in those positions are auto-promoted and the substitution is safe.
 ```
 float x = 2.0;  // 2.0 -> 2 where safe
 ```
+
+### Float-to-String Folding Precision
+
+When a `(string)` cast of a constant float is folded, the resulting literal
+matches what Second Life prints at runtime.  SL renders a float through Mono's
+`float.ToString()`, which keeps only 7 significant digits, and then to 6 decimal
+places (5 for a vector/rotation component).  A large-magnitude value is
+therefore rounded -- e.g. `(string)16777217.0` folds to `"16777220.000000"`
+(the float32 value is `16777216`, displayed at 7 significant digits), not
+`"16777216.000000"`.  The `full-float` pragma opts out, emitting the full
+unrounded value (`"16777216.0000000"`) for programmers who want the precise
+number rather than SL's lossy display.
 
 ### Boolean Expression Optimization
 

@@ -2033,9 +2033,18 @@ const (
 
 func (x *yyLex) float2str(f float64, prec int) string {
 	if x.pragmas["full-float"] {
-		prec = 7
+		// The programmer opted out of SL's lossy (string) display: emit the
+		// full float32 value at extra precision rather than the rounded value.
+		return strconv.FormatFloat(float64(f), 'f', 7, 32)
 	}
-	return strconv.FormatFloat(float64(f), 'f', prec, 32)
+	// LSL's (string) cast renders a float through Mono's float.ToString(),
+	// which keeps only 7 significant digits, and then to prec decimal places
+	// (6 for a lone float, 5 for a vector/rotation component).  Round to 7
+	// significant digits first so a large-magnitude value folds to what SL
+	// would print at runtime -- e.g. (string)16777216.0 is "16777220.000000",
+	// not "16777216.000000".
+	g7, _ := strconv.ParseFloat(strconv.FormatFloat(float64(float32(f)), 'g', 7, 32), 64)
+	return strconv.FormatFloat(g7, 'f', prec, 64)
 }
 
 func convertFloat(s string) float64 {

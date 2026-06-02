@@ -1,0 +1,18 @@
+NAME:	(string) float uses SL's 7 significant digits
+INPUT:
+	default { state_entry() { llOwnerSay((string)16777217.0); } }
+RESULT:
+	16777220.000000
+
+NAME:	(string) vector component uses 7 significant digits
+INPUT:
+	default { state_entry() { llOwnerSay((string)<16777217.0, 0.0, 0.0>); } }
+RESULT:
+	<16777220.00000, 0.00000, 0.00000>
+
+NAME:	full-float pragma folds (string) float to the full number
+INPUT:
+	#pragma full-float
+	default { state_entry() { llOwnerSay((string)16777217.0); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("16777216.0000000"); } }

@@ -421,6 +421,27 @@ The constant and the inner op are located through `unwrapExpr`, so redundant
 parentheses (`CompoundExpression`) do not block the fold -- `(e * 2) * 3 * 4`
 still collapses to `e * 24` (regressions `paren-mul-chain`, `paren-add-chain`).
 
+### Folding a `(string)` float cast must reproduce SL's lossy display
+
+`constTypecast` (types_util.go) folds `(string)<floatConst>` into a string
+literal, so that literal must equal what Second Life would print at runtime,
+not the full-precision value.  SL renders a float through Mono's
+`float.ToString()`, which keeps only **7 significant digits**, and then to the
+fixed decimal count (`6` for a lone float, `5` for a vector/rotation component
+via `lslVecComp`).  `float2str`/`floatToLSLString` therefore round to 7
+significant digits before formatting: `(string)16777217.0` folds to
+`"16777220.000000"` (the float32 value is `16777216`, shown at 7 sig-figs), not
+`"16777216.000000"`.  Emitting the unrounded value would be a miscompile -- the
+folded string literal is printed verbatim in-world, so it would differ from the
+runtime `(string)` cast.  Verified against real SL via `automate`; regression
+`test-float-string-precision` (RESULT dual-run for scalar and vector, plus the
+`full-float` OUTPUT case).  The `full-float` pragma is the explicit opt-out: it
+emits the full-precision value for a programmer who wants the exact number and
+accepts that it differs from SL's display.  This is a *display* concern only --
+the folded numeric value is unchanged; `FloatConstant.String()` (the float
+*literal* emitter, `formatFloat` in types.go) keeps full precision so emitted
+literals still re-parse to the identical float32.
+
 ## 4. Constancy Checks on Both Sides
 
 Every `HasBinop` implementation in `types.go` (`Vector.Binop`,

@@ -494,15 +494,18 @@ func constEval(e Expression) Expression {
 	return nil
 }
 
-// floatToLSLString renders f the way LSL's (string) cast does, routing through
-// the lexer's float2str so the "full-float" pragma is honored (it forces 7
-// digits).  prec is 6 for a lone float and 5 for a vector/rotation component.
-// lex may be nil for synthesized nodes, in which case full-float cannot apply.
+// floatToLSLString renders f the way LSL's (string) cast does: 7 significant
+// digits (Mono's float.ToString), then prec decimal places -- 6 for a lone
+// float and 5 for a vector/rotation component.  It routes through the lexer's
+// float2str so the "full-float" pragma can opt out of the lossy rounding and
+// emit the full number instead.  lex may be nil for synthesized nodes, in which
+// case full-float cannot apply but the default (SL-faithful) rounding still does.
 func floatToLSLString(lex *yyLex, f float64, prec int) string {
 	if lex != nil {
 		return lex.float2str(f, prec)
 	}
-	return strconv.FormatFloat(f, 'f', prec, 32)
+	g7, _ := strconv.ParseFloat(strconv.FormatFloat(float64(float32(f)), 'g', 7, 32), 64)
+	return strconv.FormatFloat(g7, 'f', prec, 64)
 }
 
 // lslVecComp formats a numeric constant as a vector/rotation component string
