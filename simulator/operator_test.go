@@ -66,6 +66,66 @@ func TestFloatArithmetic(t *testing.T) {
 	}
 }
 
+// -- Single-precision (float32) semantics -------------------------------------
+
+// LSL floats are 32-bit in Second Life.  Each of these computes a result that
+// differs between single and double precision, so the `want` values (what SL
+// actually prints, verified in-world) would all fail if the simulator evaluated
+// in float64.  See value.go (f32 storage + the 7-significant-digit (string)
+// formatter) and the float32 arithmetic in eval.go.  These run with
+// "no-optimize" so the simulator does the arithmetic and formatting itself
+// rather than the lslparse optimizer constant-folding it away.
+func TestFloatSinglePrecision(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want string // what SL prints; float64 would give the value in the comment
+	}{
+		{
+			// (float)16777217's float32 value is 16777216 (2^24+1 is not
+			// representable), and (string) renders that at 7 significant digits
+			// as "16777220.000000".  float64 would keep 16777217.000000.
+			"int_to_float_loses_precision",
+			`default { state_entry() { float r = (float)16777217; llOwnerSay((string)r); } }`,
+			"16777220.000000",
+		},
+		{
+			// 1e8's float32 ulp is 8, so +1 is absorbed; float64 -> 100000001.
+			"add_absorbed_by_magnitude",
+			`default { state_entry() { float a = 100000000.0; float b = 1.0; float r = a + b; llOwnerSay((string)r); } }`,
+			"100000000.000000",
+		},
+		{
+			// Vector component addition is single precision too.
+			"vector_add_single_precision",
+			`default { state_entry() { vector a = <100000000.0, 0, 0>; vector b = <1.0, 0, 0>; llOwnerSay((string)(a + b)); } }`,
+			"<100000000.00000, 0.00000, 0.00000>",
+		},
+		{
+			// Dot product: 1e8*1 + 1*1 + 0; the +1 is absorbed at float32.
+			"dot_product_single_precision",
+			`default { state_entry() { vector a = <100000000.0, 1.0, 0>; vector b = <1.0, 1.0, 0>; llOwnerSay((string)(a * b)); } }`,
+			"100000000.000000",
+		},
+		{
+			// Vector * integer: the int is converted to float32 (16777216)
+			// before the multiply; (string) then renders the component at 7
+			// significant digits as 16777220.  float64 would scale by 16777217.
+			"vector_times_big_int",
+			`default { state_entry() { vector a = <1.0, 0, 0>; llOwnerSay((string)(a * 16777217)); } }`,
+			"<16777220.00000, 0.00000, 0.00000>",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runScriptOpts(t, tc.src, []string{"no-optimize"})
+			if got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // -- Bitwise and shift operators ----------------------------------------------
 
 func TestBitwiseOps(t *testing.T) {

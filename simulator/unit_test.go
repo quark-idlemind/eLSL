@@ -372,7 +372,9 @@ func TestEnv_mustget_defined(t *testing.T) {
 	e := simulator.NewEnv(nil)
 	e.Define("y", simulator.FloatVal(3.14))
 	v := e.MustGet("y")
-	if v.FVal() != 3.14 {
+	// LSL floats are single precision, so FloatVal stores the float32 value of
+	// 3.14 (3.140000104904175 as a float64), matching Second Life.
+	if v.FVal() != float64(float32(3.14)) {
 		t.Errorf("MustGet returned wrong value: %v", v.FVal())
 	}
 }

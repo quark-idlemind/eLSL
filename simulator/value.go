@@ -33,8 +33,16 @@ type Value struct {
 	rval [4]float64 // x, y, z, s
 }
 
+// f32 rounds a float64 to the nearest IEEE-754 single-precision value (kept in
+// a float64 for storage).  An LSL float -- and every component of an LSL vector
+// or rotation -- is a 32-bit float in Second Life, so all float values stored
+// in a Value pass through here.  This makes the simulator's stored values, and
+// therefore the +/-/* arithmetic built on them, round to single precision
+// exactly as SL's Mono runtime does.
+func f32(v float64) float64 { return float64(float32(v)) }
+
 func IntVal(v int32) Value     { return Value{kind: KInt, ival: v} }
-func FloatVal(v float64) Value { return Value{kind: KFloat, fval: v} }
+func FloatVal(v float64) Value { return Value{kind: KFloat, fval: f32(v)} }
 func StringVal(v string) Value { return Value{kind: KString, sval: v} }
 func KeyVal(v string) Value    { return Value{kind: KKey, sval: v} }
 func ListVal(v []Value) Value {
@@ -44,10 +52,10 @@ func ListVal(v []Value) Value {
 	return Value{kind: KList, lval: v}
 }
 func VectorVal(x, y, z float64) Value {
-	return Value{kind: KVector, vval: [3]float64{x, y, z}}
+	return Value{kind: KVector, vval: [3]float64{f32(x), f32(y), f32(z)}}
 }
 func RotationVal(x, y, z, s float64) Value {
-	return Value{kind: KRotation, rval: [4]float64{x, y, z, s}}
+	return Value{kind: KRotation, rval: [4]float64{f32(x), f32(y), f32(z), f32(s)}}
 }
 
 func (v Value) Kind() Kind { return v.kind }
@@ -196,7 +204,10 @@ func (v Value) ToFloat() Value {
 	case KInt:
 		return FloatVal(float64(v.ival))
 	case KString, KKey:
-		f, err := strconv.ParseFloat(strings.TrimSpace(v.sval), 64)
+		// bitSize 32 so the parse rounds the decimal to the nearest float32
+		// directly (SL's (float)"..." cast is single precision); FloatVal then
+		// stores it unchanged.
+		f, err := strconv.ParseFloat(strings.TrimSpace(v.sval), 32)
 		if err != nil {
 			return FloatVal(0)
 		}
@@ -215,9 +226,9 @@ func (v Value) ToVector() Value {
 			s = s[1 : len(s)-1]
 			parts := strings.SplitN(s, ",", 3)
 			if len(parts) == 3 {
-				x, _ := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
-				y, _ := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
-				z, _ := strconv.ParseFloat(strings.TrimSpace(parts[2]), 64)
+				x, _ := strconv.ParseFloat(strings.TrimSpace(parts[0]), 32)
+				y, _ := strconv.ParseFloat(strings.TrimSpace(parts[1]), 32)
+				z, _ := strconv.ParseFloat(strings.TrimSpace(parts[2]), 32)
 				return VectorVal(x, y, z)
 			}
 		}
@@ -235,10 +246,10 @@ func (v Value) ToRotation() Value {
 			s = s[1 : len(s)-1]
 			parts := strings.SplitN(s, ",", 4)
 			if len(parts) == 4 {
-				x, _ := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
-				y, _ := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
-				z, _ := strconv.ParseFloat(strings.TrimSpace(parts[2]), 64)
-				sv, _ := strconv.ParseFloat(strings.TrimSpace(parts[3]), 64)
+				x, _ := strconv.ParseFloat(strings.TrimSpace(parts[0]), 32)
+				y, _ := strconv.ParseFloat(strings.TrimSpace(parts[1]), 32)
+				z, _ := strconv.ParseFloat(strings.TrimSpace(parts[2]), 32)
+				sv, _ := strconv.ParseFloat(strings.TrimSpace(parts[3]), 32)
 				return RotationVal(x, y, z, sv)
 			}
 		}
@@ -275,7 +286,7 @@ func (v Value) GetField(field string) Value {
 
 // WithField returns a copy of v with the named field replaced by fv.
 func (v Value) WithField(field string, fv Value) Value {
-	f := fv.ToFloat().fval
+	f := f32(fv.ToFloat().fval)
 	switch v.kind {
 	case KVector:
 		nv := v
@@ -343,9 +354,14 @@ func formatFloat(f float64) string {
 	return formatFloatPrec(f, 6)
 }
 
-// formatFloatPrec formats f at float32 precision with prec decimal places.
-// LSL's (string) cast uses 6 places for a lone float and 5 for vector/rotation
-// components.
+// formatFloatPrec formats f the way Second Life's (string) cast does: with prec
+// decimal places (6 for a lone float, 5 for a vector/rotation component) but
+// only 7 significant digits of precision.  SL runs on Mono, whose
+// float.ToString() keeps 7 significant digits (G7), so a value whose integer
+// part already has 7+ digits is rounded there before the decimals are filled in
+// -- e.g. (string)16777216.0 is "16777220.000000", not "16777216.000000", and
+// (string)1234.56775 is "1234.568000".  We reproduce that by rounding to 7
+// significant digits first, then formatting to prec decimal places.
 func formatFloatPrec(f float64, prec int) string {
 	if math.IsInf(f, 1) {
 		return "Infinity"
@@ -356,5 +372,6 @@ func formatFloatPrec(f float64, prec int) string {
 	if math.IsNaN(f) {
 		return "NaN"
 	}
-	return strconv.FormatFloat(float64(float32(f)), 'f', prec, 32)
+	g7, _ := strconv.ParseFloat(strconv.FormatFloat(float64(float32(f)), 'g', 7, 32), 64)
+	return strconv.FormatFloat(g7, 'f', prec, 64)
 }

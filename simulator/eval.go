@@ -468,25 +468,31 @@ func intIntOp(op script.KeyWord, a, b int32) Value {
 }
 
 func floatFloatOp(op script.KeyWord, a, b float64) Value {
+	// LSL floats are single precision.  Round the operands to float32 and let
+	// Go evaluate in float32 so each operation rounds once, to nearest float32,
+	// exactly as SL's Mono runtime does.  This matters most for '/' (a float64
+	// divide rounded afterwards can double-round) and for an int operand wider
+	// than 24 bits, which SL converts to float32 before the operation.
+	x, y := float32(a), float32(b)
 	switch op {
 	case '+':
-		return FloatVal(a + b)
+		return FloatVal(float64(x + y))
 	case '-':
-		return FloatVal(a - b)
+		return FloatVal(float64(x - y))
 	case '*':
-		return FloatVal(a * b)
+		return FloatVal(float64(x * y))
 	case '/':
-		return FloatVal(a / b)
+		return FloatVal(float64(x / y))
 	case '%':
-		return FloatVal(float64(int32(a) % int32(b)))
+		return FloatVal(float64(int32(x) % int32(y)))
 	case '<':
-		return boolVal(a < b)
+		return boolVal(x < y)
 	case '>':
-		return boolVal(a > b)
+		return boolVal(x > y)
 	case script.LEQ:
-		return boolVal(a <= b)
+		return boolVal(x <= y)
 	case script.GEQ:
-		return boolVal(a >= b)
+		return boolVal(x >= y)
 	}
 	panic(fmt.Sprintf("floatFloatOp: unhandled op %v", op))
 }
@@ -540,26 +546,35 @@ func listOp(op script.KeyWord, lv, rv Value) Value {
 }
 
 func vectorOp(op script.KeyWord, lv, rv Value) Value {
+	// All vector arithmetic is single precision in SL.  Work in float32 so each
+	// component multiply/divide/sum rounds once to float32 (the VectorVal /
+	// FloatVal constructors also round, but computing in float32 first avoids
+	// double-rounding and matches SL's per-operation rounding for division and
+	// the multi-term dot/cross products).
+	a := [3]float32{float32(lv.vval[0]), float32(lv.vval[1]), float32(lv.vval[2])}
 	switch op {
 	case '+':
 		if rv.kind == KVector {
-			return VectorVal(lv.vval[0]+rv.vval[0], lv.vval[1]+rv.vval[1], lv.vval[2]+rv.vval[2])
+			b := [3]float32{float32(rv.vval[0]), float32(rv.vval[1]), float32(rv.vval[2])}
+			return VectorVal(float64(a[0]+b[0]), float64(a[1]+b[1]), float64(a[2]+b[2]))
 		}
 	case '-':
 		if rv.kind == KVector {
-			return VectorVal(lv.vval[0]-rv.vval[0], lv.vval[1]-rv.vval[1], lv.vval[2]-rv.vval[2])
+			b := [3]float32{float32(rv.vval[0]), float32(rv.vval[1]), float32(rv.vval[2])}
+			return VectorVal(float64(a[0]-b[0]), float64(a[1]-b[1]), float64(a[2]-b[2]))
 		}
 	case '*':
 		switch rv.kind {
 		case KFloat:
-			f := rv.fval
-			return VectorVal(lv.vval[0]*f, lv.vval[1]*f, lv.vval[2]*f)
+			f := float32(rv.fval)
+			return VectorVal(float64(a[0]*f), float64(a[1]*f), float64(a[2]*f))
 		case KInt:
-			f := float64(rv.ival)
-			return VectorVal(lv.vval[0]*f, lv.vval[1]*f, lv.vval[2]*f)
+			f := float32(rv.ival)
+			return VectorVal(float64(a[0]*f), float64(a[1]*f), float64(a[2]*f))
 		case KVector:
 			// dot product
-			return FloatVal(lv.vval[0]*rv.vval[0] + lv.vval[1]*rv.vval[1] + lv.vval[2]*rv.vval[2])
+			b := [3]float32{float32(rv.vval[0]), float32(rv.vval[1]), float32(rv.vval[2])}
+			return FloatVal(float64(a[0]*b[0] + a[1]*b[1] + a[2]*b[2]))
 		case KRotation:
 			// vector * rotation
 			return vectorRotate(lv, rv)
@@ -567,11 +582,11 @@ func vectorOp(op script.KeyWord, lv, rv Value) Value {
 	case '/':
 		switch rv.kind {
 		case KFloat:
-			f := rv.fval
-			return VectorVal(lv.vval[0]/f, lv.vval[1]/f, lv.vval[2]/f)
+			f := float32(rv.fval)
+			return VectorVal(float64(a[0]/f), float64(a[1]/f), float64(a[2]/f))
 		case KInt:
-			f := float64(rv.ival)
-			return VectorVal(lv.vval[0]/f, lv.vval[1]/f, lv.vval[2]/f)
+			f := float32(rv.ival)
+			return VectorVal(float64(a[0]/f), float64(a[1]/f), float64(a[2]/f))
 		case KRotation:
 			// vector / rotation = vector * conjugate
 			return vectorRotate(lv, rotConjugate(rv))
@@ -579,8 +594,11 @@ func vectorOp(op script.KeyWord, lv, rv Value) Value {
 	case '%':
 		if rv.kind == KVector {
 			// cross product
-			a, b := lv.vval, rv.vval
-			return VectorVal(a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0])
+			b := [3]float32{float32(rv.vval[0]), float32(rv.vval[1]), float32(rv.vval[2])}
+			return VectorVal(
+				float64(a[1]*b[2]-a[2]*b[1]),
+				float64(a[2]*b[0]-a[0]*b[2]),
+				float64(a[0]*b[1]-a[1]*b[0]))
 		}
 	case script.EQ:
 		if rv.kind == KVector {
@@ -617,13 +635,14 @@ func rotationOp(op script.KeyWord, lv, rv Value) Value {
 }
 
 func rotMul(a, b Value) Value {
-	ax, ay, az, as_ := a.rval[0], a.rval[1], a.rval[2], a.rval[3]
-	bx, by, bz, bs := b.rval[0], b.rval[1], b.rval[2], b.rval[3]
+	// Single precision, per-operation rounding (see vectorOp).
+	ax, ay, az, as_ := float32(a.rval[0]), float32(a.rval[1]), float32(a.rval[2]), float32(a.rval[3])
+	bx, by, bz, bs := float32(b.rval[0]), float32(b.rval[1]), float32(b.rval[2]), float32(b.rval[3])
 	return RotationVal(
-		as_*bx+ax*bs+ay*bz-az*by,
-		as_*by-ax*bz+ay*bs+az*bx,
-		as_*bz+ax*by-ay*bx+az*bs,
-		as_*bs-ax*bx-ay*by-az*bz,
+		float64(as_*bx+ax*bs+ay*bz-az*by),
+		float64(as_*by-ax*bz+ay*bs+az*bx),
+		float64(as_*bz+ax*by-ay*bx+az*bs),
+		float64(as_*bs-ax*bx-ay*by-az*bz),
 	)
 }
 
