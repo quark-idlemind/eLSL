@@ -547,7 +547,21 @@ func (ctx *cilCostCtx) callCost(c *Call) int {
 	if c.GetType() == 0 {
 		ret = 0 // void call leaves nothing on the stack
 	}
-	return argCost + base + ret
+	// Nested-call spill: an argument that is itself (or contains) a call is a
+	// preemption point reached while the partially-built argument list -- and,
+	// for a user call, the pushed 'this' -- is live on the stack, forcing a
+	// spill/reload, the same mechanism as the binop call-spill (exprContainsCall).
+	// autobench: f(a, g(x)) costs ~cilCallSpill more than f(a, b).  Charged per
+	// call-containing argument (each is a separate preemption holding more
+	// stack).  The real magnitude is context-dependent (larger when the inner
+	// call returns/handles a list), so this is approximate but right in sign.
+	spill := 0
+	for _, a := range c.Parameters {
+		if exprContainsCall(a) {
+			spill += cilCallSpill
+		}
+	}
+	return argCost + base + ret + spill
 }
 
 // typecastCost returns the CIL byte cost for a Typecast expression.
