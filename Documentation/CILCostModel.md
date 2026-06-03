@@ -2,7 +2,7 @@
 
 Working notes for `script/cilcost.go` -- the per-function CIL-byte and Mono-heap
 cost estimator that feeds the auto-inline break-even formula.  Validation
-procedure and lessons from the 2026-05 calibration round.
+procedure and lessons from the 2026-05 and 2026-06 calibration rounds.
 
 ## What the estimator outputs
 
@@ -15,13 +15,65 @@ Formula:
 
 ```
 RuntimeBytes = 16 + len(Name) + BodySize + N_params*6
-             + (HasCalls ? 297 + sum(localMig[localtype])
+             + (migrates ? 269 + sum(localMig[localtype])
                          + sum(localMig[paramtype]) : 0)
 BodySize     = (12 + CodeSize + 3) & ~3
+migrates     = HasCalls || HasLoop
 ```
 
-`localMig` per type (applies to locals AND params when HasCalls):
+`localMig` per type (applies to locals AND params when it migrates):
 int 37, float 40, string 36, key 40, vector 40, rotation 40, list 36.
+
+A method saves its frame at a migration checkpoint when it makes any call OR
+contains any loop -- a call-free `for`/`while` still pays the full 269 base.
+
+`CodeSize` is built from per-construct costs.  The call-site and loop costs were
+recalibrated against autobench on **2026-06-02** (the older model charged only
+the bare call/branch opcode and read ~30-50% low on call/loop-heavy functions):
+
+| construct | CodeSize contribution |
+|-----------|-----------------------|
+| built-in call site | 31 base + args (+10 if value-returning) |
+| user call site | 48 base + args (+13 if value-returning) |
+| call contained in an argument | +40 spill per call-containing arg |
+| value-op whose **left** operand contains a call | +40 spill (R-to-L eval) |
+| `while` / `for` back-edge | 31 (per-iteration checkpoint, not a bare `br`) |
+| `do`-`while` back-edge | 38 |
+| `-`, `/`, `%` and their op-assigns | +4 over `+` / `*` |
+| `return`ing `if` that has an `else` | +24 (Linden codegen bloat) |
+
+Constants live in `cilcost.go`: `cilMigrationBase`, `cilBuiltinCallBase`/`Ret`,
+`cilUserCallBase`/`Ret`, `cilCallSpill`, `cilLoopBack`, `cilDoBack`,
+`cilReturnElsePenalty`.  The regression anchor is `cilcost_calib_test.go`.
+
+## Marginal vs absolute: what RuntimeBytes deliberately does NOT include
+
+RuntimeBytes is calibrated against autobench **copy** mode, which measures the
+*marginal* cost of one more copy of a function, `(mem_N - mem_0) / N`.  That is
+the right quantity for both jobs this model serves: the auto-inline break-even (a
+delta) and `#pragma show-savings` (pre/post deltas).
+
+Copy mode amortizes away anything the runtime allocates **once per script**, so
+those costs are intentionally absent here:
+
+- **Per-distinct-built-in import (~20 bytes, one-time).**  autobench *padding*
+  mode (`-1`, absolute) charges ~20 bytes the first time a script calls a given
+  built-in (the import-table entry).  It is paid once regardless of how many
+  call sites use that built-in, and it is invariant under optimization (inlining
+  or removing a caller does not drop the built-in from the script), so it cancels
+  in every show-savings delta and never changes an inline decision.  Modeling it
+  would only inflate absolute totals, so RuntimeBytes omits it on purpose.  (The
+  per-call-site dispatch cost -- 31/48 in CodeSize -- and the per-migrating-method
+  base -- 269 -- are *different* things: those are marginal, paid by every call
+  site / every migrating method, and ARE modeled.)
+- **`.ctor` preamble, dispatch tables, PE assembly header** -- one-time, omitted
+  (see the `ScriptCILCost` doc comment).  The globals `.ctor` + table is the one
+  one-time cost that IS modeled (`cilGlobalSectionBase` = 500), because it
+  appears/disappears with the presence of any global.
+
+Bottom line: absolute totals from this model read below an `autobench -1`
+measurement by these one-time amounts, but **deltas are accurate**, which is what
+the model is for.  Validate cost-rule changes against copy mode, not padding mode.
 
 ## Validation procedure
 
@@ -35,7 +87,7 @@ trusting it:
 2. **Estimator value.**  In `script/`, parse the same source with pragma
    `no-optimize` and call `CILFunctionCost`.  Compare to the lslcomp number.
 3. **RuntimeBytes via autobench** (skill `autobench`, binary `~/bin/autobench`).
-   `autobench --code "f_COUNT(){...}"` returns per-copy memory with a printed
+   `autobench --code "f_CNT(){...}"` returns per-copy memory with a printed
    `±M` margin.  Requires the SL environment live; never two in parallel.
 4. Delete the scratch tests before committing.
 
@@ -91,8 +143,8 @@ land here too.
 
 ## Gaps still on trust (not validated in the 2026-05 round)
 
-- `do` / `while` individual byte costs (only the buildList while-loop case
-  was measured end-to-end).
+- `do`-`while` body internals (the loop back-edge costs `cilLoopBack`=31 /
+  `cilDoBack`=38 were calibrated 2026-06-02; full do-loop bodies remain on trust).
 - Value-returning functions inlined via the result-variable path (multi-
   return).
 - Vector / rotation literal construction (`<1,2,3>`, `<1,2,3,4>`).
@@ -113,6 +165,10 @@ above.
 ## Recent calibration commits (for the audit trail)
 
 ```
+05ec69d cilcost: account for Linden's returning-if/else codegen bloat
+a40a94a cilcost: spill for a call passed as an argument to another call
+4cbc71e cilcost: call-spill only on the left operand (right-to-left eval)
+878c6b9 cilcost: recalibrate the CIL cost model against in-world autobench
 bc89eb0 Tighten CIL cost: builtin calls, &&/||/shift, terminator analysis
 f3cffc4 sl_bench Round 18: function definition cost model
 fca9b10 Add parameter migration cost to CIL RuntimeBytes estimate

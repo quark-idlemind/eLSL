@@ -20,6 +20,17 @@ type CILCost struct {
 	//
 	// where migrates = HasCalls || HasLoop: a method saves its frame at a
 	// migration checkpoint when it makes any call OR contains any loop.
+	//
+	// RuntimeBytes tracks autobench *copy* (marginal) cost.  It deliberately
+	// OMITS the ~20-byte one-time per-distinct-built-in import (the import-table
+	// entry, visible only in absolute / `autobench -1` measurement).  That cost
+	// is paid once per script no matter how many sites call the built-in, and it
+	// is invariant under optimization (inlining or removing a caller does not drop
+	// the built-in from the script), so it cancels in every show-savings delta and
+	// never changes an inline decision.  Modeling it would only inflate absolute
+	// totals.  NB: the 269 migration base and the 31/48 call-site bases are NOT
+	// that import -- they are marginal (paid per migrating method / per call site)
+	// and ARE modeled.
 	RuntimeBytes int
 	// HasCalls is true when the method body contains any call.
 	HasCalls bool
