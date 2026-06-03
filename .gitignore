@@ -33,3 +33,6 @@ CodeReview.md
 Doc/
 primparams.lsl
 test/
+
+# CIL cost-model validation: real function names (do not commit)
+sl_bench/cilcost-validation/NAMES.tsv
