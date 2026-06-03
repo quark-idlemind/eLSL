@@ -653,6 +653,17 @@ func (ctx *cilCostCtx) stmtCost(s Statement) int {
 		cost := ctx.exprCost(s.Expr) + 5 + ctx.nodeStmtCost(s.Body)
 		if s.Else != nil {
 			cost += 5 + ctx.nodeStmtCost(s.Else)
+			// Linden codegen bloat: when the then-branch terminates (returns)
+			// and an else is present, the Linden compiler emits
+			// ~cilReturnElsePenalty extra bytes -- invisible in clean CIL
+			// (lslcomp/monodis), real in llGetUsedMemory.  A closed
+			// if/else-if/.../else chain of returning branches (e.g.
+			// a returning lookup table) pays this at every level; autobench shows
+			// each returning branch followed by an else costs ~24 more, while
+			// the same chain with assigning branches does not.
+			if stmtTerminates(s.Body) {
+				cost += cilReturnElsePenalty
+			}
 		}
 		return cost
 
@@ -791,6 +802,10 @@ const (
 	// call + 1` costs ~40 more than `x = var + 1`, and each further operator
 	// over a call-containing expression adds another ~40 (`call*a+b` -> ~80).
 	cilCallSpill = 40
+
+	// cilReturnElsePenalty is the Linden codegen overhead for an `if` whose
+	// then-branch returns and which has an `else` (see stmtCost *If).
+	cilReturnElsePenalty = 24
 
 	// CILCallOverhead is the per-call-site overhead removed when a user-defined
 	// function is inlined: the call base.  Inlining a call site replaces
