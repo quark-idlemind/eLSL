@@ -364,11 +364,15 @@ func (ctx *cilCostCtx) binopCost(b *Binop) int {
 		return ctx.exprCost(b.Left)
 	}
 
-	// A value-producing operator that combines a call result (or a value live
-	// across a call) pays cilCallSpill on top of its opcode (see
-	// exprContainsCall).  The plain '=' store and the '.' field read do not.
+	// A value-producing operator pays cilCallSpill when a value must be held
+	// on the stack across a call.  LSL evaluates operands right-to-left, so for
+	// "A op B" the model evaluates B first (its result sits on the stack) and A
+	// second; a spill is forced only when A -- the left operand -- contains a
+	// call, because B's already-computed value must survive that call.  A call
+	// in the right operand runs first with nothing held across it, so it does
+	// NOT spill.  (The plain '=' store and the '.' field read never spill.)
 	spill := 0
-	if exprContainsCall(b.Left) || exprContainsCall(b.Right) {
+	if exprContainsCall(b.Left) {
 		spill = cilCallSpill
 	}
 
