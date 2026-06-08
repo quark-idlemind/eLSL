@@ -1,4 +1,4 @@
-# lslparse: Features and Optimizations
+# lslparsm: Features and Optimizations
 
 **lslparse** is a powerful transpiler and optimizer that transforms
 **eLSL** (extended LSL) into standard, runnable LSL. It gives LSL
