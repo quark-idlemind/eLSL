@@ -16,8 +16,17 @@ cheaper than the shift call) instead of an add chain.  Verified in-world via
 autobench (global integer): `I*=2` 25 vs add-chain 26; `I=I*3` 25 vs 33;
 `I<<1`/`I<<2` 29 each lower to `I*2`/`I*4` at 25.  Regression test:
 `script/test_cases/test-global-strength-reduction` (OUTPUT pins the kept
-forms) and `test-adversarial-global-arith`.  The local-5+ refinements in
-Section 2 (case 3 neutral, case 4 regression for slots 5+) remain open.
+forms) and `test-adversarial-global-arith`.
+
+Section 2 refinements (FIXED 2026-06-08): the `x * 4` add-chain reduction is
+removed entirely (MUL_ASSIGN case 4, mathBinop `*` case 4 both sides, and the
+SHIFT_LEFT case-2 LValue add chain -- `x << 2` now lowers to `x * 4`).
+Re-measured in-world: `x*4` add chain is a tie on a fast slot (10 vs 10) and a
+regression on a slow slot (56 vs 58), so multiply is kept everywhere.  The
+`x * 3` reduction is left applied to all locals: it is a +2 win on fast slots
+(10 vs 8) and a measured tie on slot-5+ (56 vs 56), never a regression, and
+the final slot is not known when the reduction runs (ReorderDecls is later),
+so a slot gate would save nothing and risk losing the fast-slot win.
 
 The `x * N` and `x << 1/2` rewrites carried this guard:
 
@@ -103,11 +112,12 @@ The optimizer's existing guard restricts these rewrites to plain local LValues,
 so the direction is correct -- but the guard must also exclude local-5+ for the
 x*3 rewrite (which is neutral for local-5+ and a regression for globals).
 
-**Action:** update OPTIMIZER_VALIDATION.md (done).  Refine the guard on the
-`case 3` arms (`optimize-math.go:194/526`) to apply only to local-1-4 variables.
-The `case 2` arms (`optimize-math.go:184/520/572`) may apply to all locals (saves
-4 for local-1-4, 3 for local-5+); keep or restrict based on whether the +3 saving
-for local-5+ is worth the complexity.
+**Action:** update OPTIMIZER_VALIDATION.md (done).  Original plan was to refine
+the `case 3` arms to local-1-4 only.  Superseded 2026-06-08: re-measurement put
+`x*3` at a tie on slot-5+ (56 vs 56), not a regression, and the final slot is
+unknown when the reduction runs (ReorderDecls is later), so the `case 3` arms
+are left applied to all locals (a +2 win on fast slots, harmless on slow).  The
+`case 2` arms remain applied to all locals.  Both are global-guarded (Section 1).
 
 ### x * 4 -- resolved without a new probe
 
@@ -128,9 +138,11 @@ From these marginals, `x + x + x + x` costs:
 | local-5+ | 18 | +3, +3 | 24 | 21 | **-3** (regression) |
 
 The `x * 4 → (x+x)+(x+x)` rewrite saves 0 bytes for local-1-4 and causes a
-3-byte regression for local-5+.  No probe is needed: **remove** the `case 4`
-arms at `optimize-math.go:534-540` (expression) and `optimize-math.go:205-220`
-(statement) entirely.
+3-byte regression for local-5+.  DONE 2026-06-08: the `case 4` arms (statement
+and both expression sides) and the SHIFT_LEFT case-2 LValue add chain are
+removed; `x * 4` and `x << 2` now stay/lower to a multiply.  Direct in-world
+re-measurement confirmed the add chain is a fast-slot tie (10 vs 10) and a
+slow-slot regression (56 vs 58).
 
 ---
 

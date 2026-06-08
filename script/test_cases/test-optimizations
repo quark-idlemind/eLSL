@@ -172,7 +172,7 @@ OUTPUT:
 	integer foo(integer x) {
 		integer a = x + x;
 		integer b = x + x + x;
-		integer c = x + x + x + x;
+		integer c = x * 4;
 		return a + b + c;
 	}
 
@@ -193,7 +193,7 @@ OUTPUT:
 		llOwnerSay((string)x);
 		x = x + x + x;
 		llOwnerSay((string)x);
-		x = x + x + x + x;
+		x *= 4;
 		llOwnerSay((string)x);
 		return x;
 	}
@@ -208,7 +208,7 @@ INPUT:	foo(1)
 OUTPUT:
 	integer foo(integer x) {
 		integer a = x + x;
-		integer b = x + x + x + x;
+		integer b = x * 4;
 		return a + b;
 	}
 
@@ -247,7 +247,7 @@ OUTPUT:
 	integer foo(integer x) {
 		x = x + x;
 		llOwnerSay((string)x);
-		x = x + x + x + x;
+		x = x * 4;
 		llOwnerSay((string)x);
 		x = x * 8;
 		llOwnerSay((string)x);

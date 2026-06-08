@@ -22,9 +22,10 @@ package script
 //	x += 1   ->  ++x        (10 -> 6 bytes)
 //	x -= 1   ->  --x        (10 -> 6 bytes)
 //	x *= -1  ->  x = -x         (11 -> 5 bytes)
-//	x *= 2   ->  x += x         (10 -> 6 bytes, integer LValue only)
-//	x *= 3   ->  x = (x+x)+x   (integer LValue only)
-//	x *= 4   ->  x = (x+x)+(x+x) (integer LValue only)
+//	x *= 2   ->  x += x         (10 -> 6 bytes, integer local LValue only)
+//	x *= 3   ->  x = (x+x)+x   (integer local LValue only)
+//	(x *= 4 is left as multiply: the add chain ties for fast-slot locals
+//	 and regresses slot-5+; globals keep all mul forms -- see isGlobalVar)
 //	(x <<= n is grammar-expanded to x = x<<n at parse time; optimized via
 //	 the SHIFT_LEFT expression rule below)
 //
@@ -39,17 +40,17 @@ package script
 //	n == 0     ->  !n             (integer)
 //	n != 0     ->  n              (integer, boolean context only)
 //	n != m     ->  n ^ m          (integer, boolean context, 8 -> 4 bytes)
-//	x * 2      ->  x + x            (integer LValue, 10 -> 6 bytes)
-//	2 * x      ->  x + x            (integer LValue)
-//	x * 3      ->  (x+x)+x          (integer LValue)
-//	x * 4      ->  (x+x)+(x+x)      (integer LValue)
+//	x * 2      ->  x + x            (integer local LValue, 10 -> 6 bytes)
+//	2 * x      ->  x + x            (integer local LValue)
+//	x * 3      ->  (x+x)+x          (integer local LValue)
+//	(x * 4 left as-is: add chain ties for fast slots, regresses slot-5+)
 //	x + 0      ->  x
 //	0 + x      ->  x
 //	x - 0      ->  x
 //	x >> 0     ->  x                (any side-effect-free integer)
 //	x << 0     ->  x                (any side-effect-free integer)
-//	x << 1     ->  x+x              (LValue) or x*2 (expression)
-//	x << 2     ->  (x+x)+(x+x)      (LValue) or x*4 (expression)
+//	x << 1     ->  x+x              (local LValue) or x*2 (expression)
+//	x << 2     ->  x*4              (side-effect-free integer)
 //	x << n     ->  x*(2^n)          (n >= 3, side-effect-free integer)
 //	x * 0      ->  0              (no side effects on x)
 //	0 * x      ->  0              (no side effects on x)
@@ -259,21 +260,10 @@ func mathStmt(t *AStatement, noElide bool) bool {
 						})
 						return true
 					}
-				case 4:
-					// x *= 4  ->  x = (x+x)+(x+x)  (integer local only)
-					if lv.GetType() == INTEGER && !isGlobalVar(lv) {
-						lv2 := lv.Clone().(*LValue)
-						lv3 := lv.Clone().(*LValue)
-						lv4 := lv.Clone().(*LValue)
-						xx1 := &Binop{parent: n.parent, yy: n.yy, Op: '+', Left: lv2, Right: lv3}
-						xx2 := &Binop{parent: n.parent, yy: n.yy, Op: '+', Left: lv4, Right: lv.Clone().(Expression)}
-						Replace(n, &Binop{
-							parent: n.parent, yy: n.yy, Op: '=',
-							Left:  lv,
-							Right: &Binop{parent: n.parent, yy: n.yy, Op: '+', Left: xx1, Right: xx2},
-						})
-						return true
-					}
+					// x *= 4 is left as-is: x = (x+x)+(x+x) is a tie for fast-slot
+					// locals and a regression for slot-5+ (measured), so the
+					// add-chain reduction is not worth it.  (x <<= 2 becomes
+					// x = x * 4 via the SHIFT_LEFT rule.)
 				}
 			}
 		case DIV_ASSIGN:
@@ -651,15 +641,8 @@ func mathBinop(t *Binop) bool {
 						Replace(t, mathInArith(chain, t.Parent()))
 						return true
 					}
-				case 4:
-					// x * 4  ->  (x+x)+(x+x)  (integer local variable, not globals)
-					if lv, ok2 := t.Left.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER && !isGlobalVar(lv) {
-						xx1 := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: lv.Clone().(Expression)}
-						xx2 := &Binop{yy: t.yy, Op: '+', Left: lv.Clone().(Expression), Right: lv.Clone().(Expression)}
-						chain := &Binop{yy: t.yy, Op: '+', Left: xx1, Right: xx2}
-						Replace(t, mathInArith(chain, t.Parent()))
-						return true
-					}
+					// x * 4 is left as-is: the (x+x)+(x+x) add chain is a tie for
+					// fast-slot locals and a regression for slot-5+ (measured).
 				}
 			case *FloatConstant:
 				if v.Val == 1 {
@@ -700,14 +683,7 @@ func mathBinop(t *Binop) bool {
 						Replace(t, mathInArith(chain, t.Parent()))
 						return true
 					}
-				case 4:
-					if lv, ok2 := t.Right.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER && !isGlobalVar(lv) {
-						xx1 := &Binop{yy: t.yy, Op: '+', Left: t.Right, Right: lv.Clone().(Expression)}
-						xx2 := &Binop{yy: t.yy, Op: '+', Left: lv.Clone().(Expression), Right: lv.Clone().(Expression)}
-						chain := &Binop{yy: t.yy, Op: '+', Left: xx1, Right: xx2}
-						Replace(t, mathInArith(chain, t.Parent()))
-						return true
-					}
+					// 4 * x is left as-is (see x * 4 above).
 				}
 			case *FloatConstant:
 				if v.Val == 1 {
@@ -811,15 +787,9 @@ func mathBinop(t *Binop) bool {
 				return true
 			}
 		case 2:
-			// x << 2  ->  (x+x)+(x+x)  (plain LValue, ~14 -> 8 bytes)
-			if lv, ok := isIntLV(t.Left); ok {
-				xx1 := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: lv.Clone().(Expression)}
-				xx2 := &Binop{yy: t.yy, Op: '+', Left: lv.Clone().(Expression), Right: lv.Clone().(Expression)}
-				chain := &Binop{yy: t.yy, Op: '+', Left: xx1, Right: xx2}
-				Replace(t, mathInArith(chain, t.Parent()))
-				return true
-			}
-			// expr << 2  ->  expr * 4  (saves ~2 bytes)
+			// x << 2  ->  x * 4  (the (x+x)+(x+x) add chain is a tie for
+			// fast-slot locals and a regression for slot-5+, so prefer the
+			// multiply, which reads x once and beats the shift call).
 			if t.Left.GetType() == INTEGER && !hasSideEffect(t.Left) {
 				t.Op = '*'
 				t.Right = &IntConstant{yy: t.yy, Val: 4}
