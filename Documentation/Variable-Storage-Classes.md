@@ -68,7 +68,7 @@ See `sl_bench/results.txt` "Type tax" and "Storage tax" sections for full tables
 - `merge-vars`: Can merge locals (including across some scopes) but must respect fast-slot economics and liveness.
 - `merge-vars-inline`: Special handling because inlining creates nested blocks; fast slots are still per-outermost function frame.
 - Inlining decisions (auto-inline, $inline): The cost model in `script/cilcost.go` is at the CIL/Mono layer. The LSL access costs above are what the final emitted LSL pays. Inlining a small wrapper often wins because it eliminates call overhead + repeated global/local accesses.
-- Strength reduction / math opts (`optimize-math.go`): Some reductions (e.g. `*2` → `+ self`) are storage-class dependent. On globals they can be neutral or regressions (see `OPTIMIZER_FINDINGS.md` and the global-arith adversarial tests).
+- Strength reduction / math opts (`optimize-math.go`): Some reductions (e.g. `*2` → `+ self`) are storage-class dependent. On globals they ~~can be neutral or regressions~~ <u>are regressions (+1/+8/+11 bytes for `*2`/`*3`/`<<2`, measured)</u> (see `OPTIMIZER_FINDINGS.md` and the global-arith adversarial tests). <u>As of commits 2b1f759 / 34345a5 the optimizer suppresses these on globals (`isGlobalVar`) and the `*4` add-chain is removed entirely (it was a tie on fast slots, a regression on slot-5+).</u>
 - `shrink-names`, obfuscation, etc.: Mostly orthogonal to storage class, but name length affects global declaration cost slightly.
 
 ## Related Documents (read selectively)
