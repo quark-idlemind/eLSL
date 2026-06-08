@@ -6,9 +6,20 @@ found and what needs to be done.
 
 ---
 
-## 1. Bug: Missing isGlobal Guard (fix required)
+## 1. Bug: Missing isGlobal Guard (FIXED 2026-06-08)
 
-The `x * N` and `x << 1/2` rewrites carry this guard:
+Resolved: `isGlobalVar` added to `optimize-math.go` and applied to every
+add-chain reduction (MUL_ASSIGN 2/3/4, mathBinop `*` 2/3/4 both operand
+sides, and the SHIFT_LEFT `isIntLV` closure).  Globals now keep the multiply
+form; shifts on globals lower to multiply-by-power-of-two (a single read,
+cheaper than the shift call) instead of an add chain.  Verified in-world via
+autobench (global integer): `I*=2` 25 vs add-chain 26; `I=I*3` 25 vs 33;
+`I<<1`/`I<<2` 29 each lower to `I*2`/`I*4` at 25.  Regression test:
+`script/test_cases/test-global-strength-reduction` (OUTPUT pins the kept
+forms) and `test-adversarial-global-arith`.  The local-5+ refinements in
+Section 2 (case 3 neutral, case 4 regression for slots 5+) remain open.
+
+The `x * N` and `x << 1/2` rewrites carried this guard:
 
 ```go
 lv.Expr == nil && lv.GetType() == INTEGER

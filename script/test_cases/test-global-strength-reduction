@@ -1,19 +1,24 @@
-// Coverage for integer strength reductions (x*2 -> x+x, x*=2 -> x+=x, shifts, etc.)
-// and constant folding of unmodified globals.
+// Coverage for integer strength reductions (x*2 -> x+x, x*=2 -> x+=x, x*3,
+// x*4, shifts) and how they interact with storage class.
 //
-// These reductions are applied by the optimizer to both locals and globals.
-// While they are known to be wins for local variables (especially the cheap
-// 1-4 slots), applying them to globals is a deliberate representation choice
-// (G += G is semantically equivalent to G = G * 2 and is believed to be
-// size-neutral or better in practice).
+// These reductions trade a multiply for repeated reads of the operand.  That
+// is a win for locals (a local read is cheap) but a REGRESSION for globals:
+// each extra read of a global costs ~7 bytes (a global_read plus the add),
+// while the original multiply reads it once.  Measured in-world via autobench
+// on an integer global: x*2 -> x+x is +1 byte, x*3 -> x+x+x is +8, and
+// x<<2 -> x+x+x+x is +11.  See OPTIMIZER_FINDINGS.md.
 //
-// Unmodified global constants are fully constant-propagated and the
-// globals themselves may be eliminated if unused after folding.
+// Policy (enforced by isGlobalVar in optimize-math.go): the add-chain
+// reductions fire on locals only.  On globals the multiply form is kept, and
+// shifts on globals are lowered to multiply by a power of two (cheaper than
+// the shift call and still a single read) rather than to an add chain.
 //
-// RESULT sections verify semantics are preserved.  The emitted forms
-// are what the current optimizer produces.
+// RESULT sections verify semantics are preserved (dual-run no-opt vs opt).
+// OUTPUT sections pin the emitted shape so a regression that reintroduced the
+// add chains on globals would be caught (pure RESULT would not catch it -- the
+// values are unchanged; only the size regresses).
 
-NAME:	global integer mul and shift must not strength-reduce (size regression)
+NAME:	global integer mul/shift not add-reduced (locals still are)
 INPUT:
 	integer G;
 	default {
@@ -33,10 +38,10 @@ OUTPUT:
 
 	default {
 	    state_entry() {
-	        G += G;
-	        G = G + G + G;
-	        G = G + G;
-	        G = G + G + G + G;
+	        G *= 2;
+	        G = G * 3;
+	        G = G * 2;
+	        G = G * 4;
 	        integer loc = 7;
 	        loc += loc;
 	        loc = loc + loc + loc;
@@ -46,7 +51,7 @@ OUTPUT:
 RESULT:
 	0,42
 
-NAME:	global in expression context mul by 2/3/4 kept
+NAME:	unmodified const global folded through expression-context muls
 INPUT:
 	integer G = 10;
 	integer useG() { return G * 2 + G * 3 + G * 4; }

@@ -124,6 +124,26 @@ func reduceIncDecAssign(n *Binop, allowReadZero bool) bool {
 	return true
 }
 
+// isGlobalVar reports whether lv refers to a global variable.  The integer
+// strength reductions that expand into repeated reads of the operand
+// (x*2 -> x+x, x*3 -> x+x+x, x*4 and x<<n add chains) are wins for locals
+// but regressions for globals: each extra read of a global costs ~7 bytes
+// (a global_read plus the add) where the original multiply reads it once.
+// Measured in-world (autobench): on a global integer x*2 -> x+x is +1 byte,
+// x*3 -> x+x+x is +8, x<<2 -> x+x+x+x is +11.  See OPTIMIZER_FINDINGS.md.
+// Parents are current here because Rewrite reparents before walking.
+func isGlobalVar(lv *LValue) bool {
+	if lv == nil || lv.Source == nil || lv.Source.IsParameter {
+		return false
+	}
+	vd, ok := lv.Source.Node.(*VariableDecl)
+	if !ok {
+		return false
+	}
+	_, ok = vd.Parent().(*GlobalList)
+	return ok
+}
+
 // mathStmt applies statement-context strength reductions to the inner
 // expression of an AStatement.  Returns true if a replacement was made.
 // noElide mirrors the no-elide pragma; when set, the Read > 0 guard on
@@ -217,8 +237,8 @@ func mathStmt(t *AStatement, noElide bool) bool {
 					})
 					return true
 				case 2:
-					// x *= 2  ->  x += x  (10 -> 6 bytes, integer only)
-					if lv.GetType() == INTEGER {
+					// x *= 2  ->  x += x  (10 -> 6 bytes, integer local only)
+					if lv.GetType() == INTEGER && !isGlobalVar(lv) {
 						lv2 := lv.Clone().(*LValue)
 						Replace(n, &Binop{
 							parent: n.parent, yy: n.yy, Op: ADD_ASSIGN,
@@ -227,8 +247,8 @@ func mathStmt(t *AStatement, noElide bool) bool {
 						return true
 					}
 				case 3:
-					// x *= 3  ->  x = (x+x)+x
-					if lv.GetType() == INTEGER {
+					// x *= 3  ->  x = (x+x)+x  (integer local only)
+					if lv.GetType() == INTEGER && !isGlobalVar(lv) {
 						lv2 := lv.Clone().(*LValue)
 						lv3 := lv.Clone().(*LValue)
 						xx := &Binop{parent: n.parent, yy: n.yy, Op: '+', Left: lv2, Right: lv3}
@@ -240,8 +260,8 @@ func mathStmt(t *AStatement, noElide bool) bool {
 						return true
 					}
 				case 4:
-					// x *= 4  ->  x = (x+x)+(x+x)
-					if lv.GetType() == INTEGER {
+					// x *= 4  ->  x = (x+x)+(x+x)  (integer local only)
+					if lv.GetType() == INTEGER && !isGlobalVar(lv) {
 						lv2 := lv.Clone().(*LValue)
 						lv3 := lv.Clone().(*LValue)
 						lv4 := lv.Clone().(*LValue)
@@ -617,22 +637,23 @@ func mathBinop(t *Binop) bool {
 					// x * 2  ->  x + x  (integer local variable, 10 -> 6 bytes)
 					// Restricted to plain LValues (Expr==nil) because inlined parameters
 					// carry the parameter's INTEGER type even when the argument is a float.
-					if lv, ok2 := t.Left.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
+					// Excludes globals (see isGlobalVar): the extra read is a regression.
+					if lv, ok2 := t.Left.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER && !isGlobalVar(lv) {
 						chain := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: lv.Clone().(Expression)}
 						Replace(t, mathInArith(chain, t.Parent()))
 						return true
 					}
 				case 3:
-					// x * 3  ->  (x+x)+x  (integer local variable)
-					if lv, ok2 := t.Left.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
+					// x * 3  ->  (x+x)+x  (integer local variable, not globals)
+					if lv, ok2 := t.Left.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER && !isGlobalVar(lv) {
 						xx := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: lv.Clone().(Expression)}
 						chain := &Binop{yy: t.yy, Op: '+', Left: xx, Right: lv.Clone().(Expression)}
 						Replace(t, mathInArith(chain, t.Parent()))
 						return true
 					}
 				case 4:
-					// x * 4  ->  (x+x)+(x+x)  (integer local variable)
-					if lv, ok2 := t.Left.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
+					// x * 4  ->  (x+x)+(x+x)  (integer local variable, not globals)
+					if lv, ok2 := t.Left.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER && !isGlobalVar(lv) {
 						xx1 := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: lv.Clone().(Expression)}
 						xx2 := &Binop{yy: t.yy, Op: '+', Left: lv.Clone().(Expression), Right: lv.Clone().(Expression)}
 						chain := &Binop{yy: t.yy, Op: '+', Left: xx1, Right: xx2}
@@ -666,21 +687,21 @@ func mathBinop(t *Binop) bool {
 					Replace(t, t.Right)
 					return true
 				case 2:
-					// 2 * x  ->  x + x  (integer local variable, 10 -> 6 bytes)
-					if lv, ok2 := t.Right.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
+					// 2 * x  ->  x + x  (integer local variable, not globals)
+					if lv, ok2 := t.Right.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER && !isGlobalVar(lv) {
 						chain := &Binop{yy: t.yy, Op: '+', Left: t.Right, Right: lv.Clone().(Expression)}
 						Replace(t, mathInArith(chain, t.Parent()))
 						return true
 					}
 				case 3:
-					if lv, ok2 := t.Right.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
+					if lv, ok2 := t.Right.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER && !isGlobalVar(lv) {
 						xx := &Binop{yy: t.yy, Op: '+', Left: t.Right, Right: lv.Clone().(Expression)}
 						chain := &Binop{yy: t.yy, Op: '+', Left: xx, Right: lv.Clone().(Expression)}
 						Replace(t, mathInArith(chain, t.Parent()))
 						return true
 					}
 				case 4:
-					if lv, ok2 := t.Right.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER {
+					if lv, ok2 := t.Right.(*LValue); ok2 && lv.Expr == nil && lv.GetType() == INTEGER && !isGlobalVar(lv) {
 						xx1 := &Binop{yy: t.yy, Op: '+', Left: t.Right, Right: lv.Clone().(Expression)}
 						xx2 := &Binop{yy: t.yy, Op: '+', Left: lv.Clone().(Expression), Right: lv.Clone().(Expression)}
 						chain := &Binop{yy: t.yy, Op: '+', Left: xx1, Right: xx2}
@@ -761,9 +782,13 @@ func mathBinop(t *Binop) bool {
 		if !ok || ic.Val < 0 {
 			break
 		}
+		// Globals are excluded (isGlobalVar): the add-chain expansion below is
+		// a regression for them.  A global instead falls through to the
+		// expr<<n -> expr*(2^n) rules, which read it once and beat the shift
+		// call without adding repeated reads.
 		isIntLV := func(e Expression) (*LValue, bool) {
 			lv, ok := e.(*LValue)
-			return lv, ok && lv.Expr == nil && lv.GetType() == INTEGER
+			return lv, ok && lv.Expr == nil && lv.GetType() == INTEGER && !isGlobalVar(lv)
 		}
 		switch ic.Val {
 		case 0:

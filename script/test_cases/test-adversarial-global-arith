@@ -64,13 +64,13 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        G2 = 5;
-	        G2 += G2;
-	        G1 = G1 + G1 + G1;
-	        G1 = G1 + G1;
-	        G2 = G2 + G2 + G2 + G2;
+	        G2 *= 2;
+	        G1 = G1 * 3;
+	        G1 = G1 * 2;
+	        G2 = G2 * 4;
 	        integer __v_00001;
-	        G1 += G1;
-	        G2 = G2 + G2 + G2;
+	        G1 *= 2;
+	        G2 = G2 * 3;
 	        __v_00001 = G1 + G2;
 	        integer r1 = __v_00001;
 	        integer __v_00002;
@@ -100,12 +100,12 @@ OUTPUT:
 	            ++G1;
 	        integer i = 0;
 	        while (i < 3) {
-	            G2 += G2;
+	            G2 *= 2;
 	            ++i;
 	        }
 
-	        if (G1 + G1 > 1000)
-	            History += G1 + G1;
+	        if (G1 * 2 > 1000)
+	            History += G1 * 2;
 	        llOwnerSay(llDumpList2String(History, ",") + "|" + (string)r2 + "|" + (string)G2);
 	    }
 	}
