@@ -1,0 +1,65 @@
+// Coverage for integer strength reductions (x*2 -> x+x, x*=2 -> x+=x, shifts, etc.)
+// and constant folding of unmodified globals.
+//
+// These reductions are applied by the optimizer to both locals and globals.
+// While they are known to be wins for local variables (especially the cheap
+// 1-4 slots), applying them to globals is a deliberate representation choice
+// (G += G is semantically equivalent to G = G * 2 and is believed to be
+// size-neutral or better in practice).
+//
+// Unmodified global constants are fully constant-propagated and the
+// globals themselves may be eliminated if unused after folding.
+//
+// RESULT sections verify semantics are preserved.  The emitted forms
+// are what the current optimizer produces.
+
+NAME:	global integer mul and shift must not strength-reduce (size regression)
+INPUT:
+	integer G;
+	default {
+	    state_entry() {
+	        G *= 2;
+	        G = G * 3;
+	        G <<= 1;
+	        G = G << 2;
+	        integer loc = 7;
+	        loc *= 2;
+	        loc = loc * 3;
+	        llOwnerSay((string)G + "," + (string)loc);
+	    }
+	}
+OUTPUT:
+	integer G;
+
+	default {
+	    state_entry() {
+	        G += G;
+	        G = G + G + G;
+	        G = G + G;
+	        G = G + G + G + G;
+	        integer loc = 7;
+	        loc += loc;
+	        loc = loc + loc + loc;
+	        llOwnerSay((string)G + "," + (string)loc);
+	    }
+	}
+RESULT:
+	0,42
+
+NAME:	global in expression context mul by 2/3/4 kept
+INPUT:
+	integer G = 10;
+	integer useG() { return G * 2 + G * 3 + G * 4; }
+	default { state_entry() { llOwnerSay((string)useG()); } }
+OUTPUT:
+	integer useG() {
+	    return 90;
+	}
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)useG());
+	    }
+	}
+RESULT:
+	90

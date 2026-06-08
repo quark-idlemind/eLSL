@@ -1,0 +1,103 @@
+// Integration test stressing repeated non-invariant reads (llGetPos, llGetScale,
+// same-key $data/llLinksetDataRead) when helpers are auto-inlined.
+// Also exercises $inline, idempotent CSE (llGetOwner), and writes that should
+// block incorrect hoisting/CSE.
+// Derived from adversarial-repeated-state.lsl
+
+NAME: repeated non-invariant reads under auto-inline + $inline
+INPUT:
+	#pragma enhanced auto-inline
+
+	$inline vector getHudInfo() {
+	    vector p = llGetPos();
+	    vector s = llGetScale();
+	    return p + s;
+	}
+
+	integer readModeTwice() {
+	    string m1 = $data["mode"];
+	    string m2 = $data["mode"];
+	    integer same = 0;
+	    if (m1 == m2) same = 1;
+	    return same;
+	}
+
+	default {
+	    state_entry() {
+	        vector v1 = getHudInfo();
+	        vector v2 = getHudInfo();
+
+	        integer modes = readModeTwice() + readModeTwice();
+
+	        key o1 = llGetOwner();
+	        key o2 = llGetOwner();
+
+	        $data["mode"] = "active";
+	        vector p3 = llGetPos();
+	        string m3 = $data["mode"];
+
+	        list summary = [v1.x, v2.y, modes, (o1 == o2), p3.z, m3];
+	        llOwnerSay(llDumpList2String(summary, ","));
+
+	        integer modes2 = readModeTwice();
+	        llOwnerSay((string)modes2);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector __v_00001;
+	        {
+	            vector p = llGetPos();
+	            vector s = llGetScale();
+	            __v_00001 = p + s;
+	        }
+	        vector v1 = __v_00001;
+	        vector __v_00002;
+	        {
+	            vector p = llGetPos();
+	            vector s = llGetScale();
+	            __v_00002 = p + s;
+	        }
+	        vector v2 = __v_00002;
+	        integer __v_00003;
+	        {
+	            string m1 = llLinksetDataRead("mode");
+	            string m2 = llLinksetDataRead("mode");
+	            integer same = 0;
+	            if (m1 == m2)
+	                same = 1;
+	            __v_00003 = same;
+	        }
+	        integer __v_00004;
+	        {
+	            string m1 = llLinksetDataRead("mode");
+	            string m2 = llLinksetDataRead("mode");
+	            integer same = 0;
+	            if (m1 == m2)
+	                same = 1;
+	            __v_00004 = same;
+	        }
+	        integer modes = __v_00003 + __v_00004;
+	        key o1 = llGetOwner();
+	        key o2 = llGetOwner();
+	        llLinksetDataWrite("mode", "active");
+	        vector p3 = llGetPos();
+	        string m3 = llLinksetDataRead("mode");
+	        llOwnerSay(llDumpList2String((list)(v1.x) + (v2.y) + modes + (o1 == o2) + (p3.z) + m3, ","));
+	        integer __v_00005;
+	        {
+	            string m1 = llLinksetDataRead("mode");
+	            string m2 = llLinksetDataRead("mode");
+	            integer same = 0;
+	            if (m1 == m2)
+	                same = 1;
+	            __v_00005 = same;
+	        }
+	        integer modes2 = __v_00005;
+	        llOwnerSay((string)modes2);
+	    }
+	}
+RESULT:
+	0.500000,0.500000,2,1,0.000000,active
+	1

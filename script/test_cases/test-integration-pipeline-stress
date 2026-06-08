@@ -1,0 +1,93 @@
+// Integration test exercising many lowering + optimization passes in one script.
+// Goal: catch emergent bugs from pass ordering, convergence, Clone + reparent,
+// side-effect handling across inlining + folding + list rewrites + CSE + merge +
+// dead elision + simplify + shrink.
+//
+// Features exercised:
+// - $inline (forced) + auto-inline candidate (small wrapper)
+// - $struct singleton and array, field read/write, $len on array
+// - $range (strided and simple) whose list source can be folded/rewritten
+// - list literal with side-effect elements + potential chain rewrite
+// - write chains (local and global) that Fold* should handle
+// - CSENullaryBuiltins on llGetOwner (idempotent) vs llGetPos (not)
+// - auto-inline interacting with subsequent MergeVars / ReorderDecls
+// - labels/jumps from $break in switch and $continue in range body
+// - dead code after const fold + state reachability
+// - $data read (non-invariant) repeated, to pair with advisory task
+// - final ShrinkNames + Simplify + ElideDeadLabels
+//
+// A RESULT section (dual no-opt vs opt via harness) is the primary guard for
+// semantic correctness. An OUTPUT section pins a plausible post-optimize shape
+// (will need update if passes change emission, but helps detect gross changes).
+// If any multi-pass interaction miscompiles (drop/dupe/reorder SE, type leak,
+// capture, bad label dup after inline, etc.), either RESULT or OUTPUT (or reparse)
+// will fail.
+
+#pragma enhanced auto-inline merge-vars
+
+$struct Pt {
+    X integer
+    Y integer
+}
+
+$inline integer addXY($struct Pt p) {
+    return p.X + p.Y;
+}
+
+integer smallWrap(integer v) {
+    return v + 1;   // auto-inline candidate
+}
+
+integer G = 0;
+integer bump() { ++G; return G; }
+
+default {
+    $init {
+        // repeated non-invariant read of linkset data (should not be CSE'd;
+        // currently no advisory comment is emitted -- see open task)
+        if ($data["mode"] == "init") {
+            $data["mode"] = "run";
+        }
+    }
+
+    state_entry() {
+        $struct Pt []pts = {
+            $struct Pt{X: 1, Y: 10},
+            $struct Pt{X: 2, Y: 20}
+        };
+
+        // range over struct array (lowered to index math); body has continue/break
+        integer sum = 0;
+        integer idx;
+        $struct Pt p;
+        for idx, p = $range(pts, 2) {
+            if (p.X == 1) { continue; }
+            sum += addXY(p);   // inlined forced
+            if (sum > 100) { break; }
+        }
+
+        // list chain with SE that should not reorder incorrectly
+        list L = [bump(), 99, bump()];
+        // write chain on local that should fold
+        integer w = 5;
+        w += 3;
+        w *= 2;
+        // nullary CSE opportunity (llGetOwner) and non-CSE (llGetPos)
+        key own1 = llGetOwner();
+        key own2 = llGetOwner();
+        vector pos1 = llGetPos();
+        vector pos2 = llGetPos();
+        // call smallWrap enough times to be profitable for auto-inline
+        integer r = smallWrap(40) + smallWrap(41) + smallWrap(42);
+
+        llOwnerSay((string)sum + "," + (string)w + "," + (string)$len(L) +
+                   "," + (string)(own1 == own2) + "," + (string)(pos1 == pos2) +
+                   "," + (string)r + "," + (string)G);
+
+        // dead after unconditional return should be removed by WalkStates + elide
+        return;
+        llOwnerSay("dead");
+    }
+}
+RESULT:
+	20,16,3,1,0,126,2

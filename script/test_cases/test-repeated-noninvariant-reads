@@ -1,0 +1,50 @@
+// Ensure repeated reads of non-idempotent / non-invariant externals are not
+// CSE'd even when auto-inline brings them into the same basic block.
+//
+// Candidates: llGetPos/llGetScale/llGetRot (prim state can change), 
+// llLinksetDataRead* (other scripts or external can mutate LSD).
+//
+// Current optimizer correctly excludes them from idempotentBuiltins and
+// the nullary CSE pass (see test-output-cse-not-llGetScale and optimize-cse.go).
+// This test adds:
+// - auto-inline of a helper that does repeated reads of the same prim state
+//   and same LSD key, so the reads land in one block in the caller.
+// - A RESULT that would diverge if a read were incorrectly elided or hoisted
+//   across a mutation that the unoptimized path sees.
+// - No OUTPUT pinning of the advisory comment yet (the feature in the open
+//   NEW task in Tasks.md is not implemented); when implemented, this test
+//   (or an augmented version) can be extended with a comment expectation.
+//
+// The test also includes one *idempotent* nullary (llGetOwner) that *should*
+// be CSE'd by CSENullaryBuiltins after inlining.
+
+#pragma auto-inline
+
+integer helper(vector seed) {
+    // repeated non-invariant reads
+    vector p1 = llGetPos();
+    vector p2 = llGetPos();
+    // repeated LSD read of same key (value can be changed by other scripts)
+    string m1 = llLinksetDataRead("mode");
+    string m2 = llLinksetDataRead("mode");
+    // one idempotent that can be CSE'd
+    key own1 = llGetOwner();
+    key own2 = llGetOwner();
+    // side effect between some reads to make any wrong hoisting visible
+    llOwnerSay((string)seed.x);
+    return (integer)(p1.x + p2.y) + (m1 == m2 ? 1 : 0) + (own1 == own2 ? 100 : 0);
+}
+
+default {
+    state_entry() {
+        // call twice so the helper is a candidate; inlining brings the
+        // repeated reads into state_entry block
+        integer a = helper(<1,0,0>);
+        integer b = helper(<2,0,0>);
+        llOwnerSay((string)(a + b));
+    }
+}
+RESULT:
+	1
+	1
+	204

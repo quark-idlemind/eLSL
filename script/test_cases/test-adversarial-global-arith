@@ -1,0 +1,113 @@
+// Integration test for global arithmetic strength reductions interacting with
+// forced/auto inlining, loops, list construction, and $data (non-invariant state).
+// Derived from adversarial-global-arith.lsl
+
+NAME: global-arith strength reduction + inlining + $data
+INPUT:
+	#pragma enhanced auto-inline
+
+	integer G1 = 100;
+	integer G2;
+	list    History;
+
+	$inline integer scaleGlobal(integer factor) {
+	    G1 *= factor;
+	    G2 = G2 * 3;
+	    return G1 + G2;
+	}
+
+	integer smallHelper(integer x) {
+	    integer local = x;
+	    local *= 2;
+	    return local + 1;
+	}
+
+	default {
+	    state_entry() {
+	        G2 = 5;
+	        G2 *= 2;
+	        G1 = G1 * 3;
+	        G1 <<= 1;
+	        G2 = G2 << 2;
+
+	        integer r1 = scaleGlobal(2);
+
+	        integer r2 = smallHelper(10) + smallHelper(20) + smallHelper(30);
+
+	        History += [G1, G2, r1];
+
+	        $data["g1"] = (string)G1;
+	        if ($data["mode"] == "test") {
+	            G1 += 1;
+	        }
+
+	        integer i = 0;
+	        while (i < 3) {
+	            G2 *= 2;
+	            i++;
+	        }
+
+	        if (G1 * 2 > 1000) {
+	            History += [G1 << 1];
+	        }
+
+	        llOwnerSay(llDumpList2String(History, ",") + "|" + (string)r2 + "|" + (string)G2);
+	    }
+	}
+OUTPUT:
+	integer G1 = 100;
+
+	integer G2;
+
+	list History;
+
+	default {
+	    state_entry() {
+	        G2 = 5;
+	        G2 += G2;
+	        G1 = G1 + G1 + G1;
+	        G1 = G1 + G1;
+	        G2 = G2 + G2 + G2 + G2;
+	        integer __v_00001;
+	        G1 += G1;
+	        G2 = G2 + G2 + G2;
+	        __v_00001 = G1 + G2;
+	        integer r1 = __v_00001;
+	        integer __v_00002;
+	        {
+	            integer local = 10;
+	            local += local;
+	            __v_00002 = local + 1;
+	        }
+	        integer __v_00003;
+	        {
+	            integer local = 20;
+	            local += local;
+	            __v_00003 = local + 1;
+	        }
+	        integer __v_00004;
+	        {
+	            integer local = 30;
+	            local += local;
+	            __v_00004 = local + 1;
+	        }
+	        integer r2 = __v_00002 + __v_00003 + __v_00004;
+	        History += G1;
+	        History += G2;
+	        History += r1;
+	        llLinksetDataWrite("g1", (string)G1);
+	        if (llLinksetDataRead("mode") == "test")
+	            ++G1;
+	        integer i = 0;
+	        while (i < 3) {
+	            G2 += G2;
+	            ++i;
+	        }
+
+	        if (G1 + G1 > 1000)
+	            History += G1 + G1;
+	        llOwnerSay(llDumpList2String(History, ",") + "|" + (string)r2 + "|" + (string)G2);
+	    }
+	}
+RESULT:
+	1200,120,1320,2400|123|960
