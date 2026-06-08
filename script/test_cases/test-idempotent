@@ -31,3 +31,11 @@ INPUT:
 	$idempotent(foo, never);
 ERROR:
 	unknown identifier foo
+
+NAME: no-optimize with idempotent decl (EmptyStatement elided from globals)
+INPUT:
+	#pragma no-optimize
+	foo() { }
+	$idempotent(foo, never);
+OUTPUT:
+	foo() { }

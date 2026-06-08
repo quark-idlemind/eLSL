@@ -73,6 +73,27 @@ func (s *Script) Translate() (okay bool) {
 	s.FixContinues() // Create labels for continues
 	s.inlineForced() // expand $inline functions (forced; shares autoInlineOne)
 	s.reparentIfNeeded()
+
+	// At the end of the translation step, remove any EmptyStatements from
+	// the global list.  These are inserted by ExpandAlias (for $alias decls)
+	// and ExpandPragmas (for $noSideEffect, $hasSideEffect, $reference,
+	// $idempotent decls) as placeholders.  EmptyStatement.String prints as
+	// ";", so leaving them produces extraneous semicolons in the emitted
+	// LSL (especially visible under #pragma no-optimize, which skips the
+	// optimizer passes that would otherwise clean up).  We do the elision
+	// here (in Translate, which always runs) rather than only in Optimize
+	// so that --noopt output is clean.
+	if s.Globals != nil {
+		ng := make([]Node, 0, len(s.Globals.Globals))
+		for _, g := range s.Globals.Globals {
+			if _, ok := g.(*EmptyStatement); ok {
+				continue
+			}
+			ng = append(ng, g)
+		}
+		s.Globals.Globals = ng
+	}
+
 	return true
 }
 
