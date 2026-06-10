@@ -97,7 +97,13 @@ func main() {
 	}
 
 	path := args[0]
-	src, err := os.ReadFile(path)
+	var src []byte
+	if path == "-" {
+		path = "stdin"
+		src, err = io.ReadAll(os.Stdin)
+	} else {
+		src, err = os.ReadFile(path)
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error reading %s: %v\n", path, err)
 		os.Exit(1)
@@ -105,7 +111,7 @@ func main() {
 
 	p := script.New(defs)
 	if !flags.Optimize {
-                p.Pragmas = append(p.Pragmas, "no-optimize")
+		p.Pragmas = append(p.Pragmas, "no-optimize")
 	}
 	result := p.Parse(os.Stdout, path, src)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
@@ -216,7 +222,7 @@ func runWorld(worldPath string, out *os.File, defs *definitions.Definitions) {
 func parseScript(path string, src []byte, defs *definitions.Definitions) *script.Script {
 	p := script.New(defs)
 	if !flags.Optimize {
-                p.Pragmas = append(p.Pragmas, "no-optimize")
+		p.Pragmas = append(p.Pragmas, "no-optimize")
 	}
 	result := p.Parse(os.Stdout, path, src)
 	for _, e := range result.Errors {
