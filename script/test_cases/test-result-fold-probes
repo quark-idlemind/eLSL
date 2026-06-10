@@ -1,0 +1,40 @@
+// Regressions (fabel review 2026-06-09, fixed 2026-06-10) for
+// optimize-fold.go.
+
+// (a) FoldGlobalWriteChains: all refs of G live in one
+// function, but that function is called twice; G carries state ACROSS calls.
+// Folding the chain to a constant would freeze the first call's value, so a
+// written global must never fold.
+NAME: global write chain in twice-called function
+INPUT:
+	integer G = 0;
+	integer f() {
+	    G += 1;
+	    return G;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f());
+	        llOwnerSay((string)f());
+	    }
+	}
+RESULT:
+	1
+	2
+
+// (b) tryFoldNonConstList: list init depends on global G; an intervening
+// CALL writes G (invisible to the syntactic foldStmtWritesUID dep check).
+// Substituting the initializer at the read site would read the new G.
+NAME: nonconst list fold dep written via call
+INPUT:
+	integer G = 1;
+	wr() { G = 99; }
+	default {
+	    state_entry() {
+	        list p = [G, 2];
+	        wr();
+	        llOwnerSay(llList2String(p, 0));
+	    }
+	}
+RESULT:
+	1

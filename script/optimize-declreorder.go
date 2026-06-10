@@ -1,5 +1,7 @@
 package script
 
+import "sort"
+
 // ReorderDecls reorders the initial contiguous run of top-level local variable
 // declarations in each function/event body so the most-frequently accessed
 // variables are declared first, promoting them into the 4-slot fast-access
@@ -200,8 +202,17 @@ func (s *Script) reorderBody(body *Block) {
 	result := make([]*AStatement, 0, len(decls))
 
 	// separatedStmts: assignment statements for Group B inits that were
-	// separated from their declarations.
-	var separatedStmts []*AStatement
+	// separated from their declarations, with the decl's original index.
+	// They are emitted in ORIGINAL declaration order: separation order is
+	// frequency-driven, but a separated init may read another separated
+	// variable (a = b + 1 after b = c + 1), and in valid LSL an initializer
+	// only references earlier declarations, so original order satisfies
+	// every such dependency.
+	type sepAssign struct {
+		origIdx int
+		stmt    *AStatement
+	}
+	var separatedStmts []sepAssign
 
 	// popBest picks the highest-frequency eligible node; ties broken by
 	// original index (lower = earlier in source = preferred).
@@ -294,7 +305,8 @@ func (s *Script) reorderBody(body *Block) {
 					Right: origInit.Clone().(Expression),
 				},
 			}
-			separatedStmts = append(separatedStmts, assignStmt)
+			separatedStmts = append(separatedStmts,
+				sepAssign{origIdx: d.origIdx, stmt: assignStmt})
 			remaining[bestSep] = 0
 			deps[bestSep] = map[int]bool{}
 			eligible = append(eligible, bestSep)
@@ -341,12 +353,16 @@ func (s *Script) reorderBody(body *Block) {
 
 	// Rebuild body.Statements:
 	//   [reordered decls] ++ [separated init assignments] ++ [original non-header body]
+	// Separated assignments run in original declaration order (see above).
+	sort.Slice(separatedStmts, func(i, j int) bool {
+		return separatedStmts[i].origIdx < separatedStmts[j].origIdx
+	})
 	newStmts := make([]Statement, 0, len(body.Statements))
 	for _, stmt := range result {
 		newStmts = append(newStmts, stmt)
 	}
-	for _, stmt := range separatedStmts {
-		newStmts = append(newStmts, stmt)
+	for _, sep := range separatedStmts {
+		newStmts = append(newStmts, sep.stmt)
 	}
 	newStmts = append(newStmts, body.Statements[headerLen:]...)
 	body.Statements = newStmts

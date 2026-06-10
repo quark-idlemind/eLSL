@@ -1,0 +1,58 @@
+// Probes (fabel review 2026-06-09): same three autoInlineOne suspects as
+// test-result-inline-probes, but via the cost-based auto-inline pragma so
+// the no-optimize run keeps the real calls (dual-run can judge).
+
+NAME: autoinline non-call SE arg used twice
+INPUT:
+	#pragma auto-inline
+	integer G = 0;
+	integer twice(integer x) { return x + x; }
+	default {
+	    state_entry() {
+	        integer r = twice(G++);
+	        llOwnerSay((string)r);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	0
+	1
+
+NAME: autoinline arg reads variable the body writes
+INPUT:
+	#pragma auto-inline
+	integer G = 1;
+	integer f(integer p) {
+	    G = 99;
+	    return p + p;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(G));
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	2
+	99
+
+NAME: autoinline general path hoists body past right operand
+INPUT:
+	#pragma auto-inline
+	string T = "";
+	string m() { T += "m"; return "x"; }
+	integer f2(integer x) {
+	    T += "f";
+	    if (x) return 10;
+	    return 20;
+	}
+	default {
+	    state_entry() {
+	        integer r = f2(1) + llStringLength(m());
+	        llOwnerSay((string)r);
+	        llOwnerSay(T);
+	    }
+	}
+RESULT:
+	11
+	mf

@@ -1,0 +1,21 @@
+// Probe (fabel review 2026-06-09): foldChainListOp rebuilds a list *chain*
+// (R2L evaluation) into a list *literal* (L2R evaluation).  Its reorder guard
+// (replaceCallWithList) passes when at most ONE element has a side effect,
+// assuming RewriteListLiterals later re-emits the literal as a chain and
+// restores the order.  But rewriteListLiteral's listElemReorderSafe KEEPS the
+// literal when that single side-effecting element writes a variable a pure
+// sibling reads -- exactly the case where the order flip is observable.
+NAME: chain fold single-SE kept-literal reorder
+INPUT:
+	integer G = 0;
+	integer tA() { G = 5; return 1; }
+	default {
+	    state_entry() {
+	        list L = llDeleteSubList((list)tA() + G + 7, 2, 2);
+	        llOwnerSay(llDumpList2String(L, ","));
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	1,0
+	5

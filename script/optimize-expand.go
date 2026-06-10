@@ -1,5 +1,7 @@
 package script
 
+import "unicode/utf8"
+
 func (s *Script) ExpandAlias() {
 	defer s.TraceIn()()
 	s.reparentIfNeeded()
@@ -149,11 +151,15 @@ func (s *Script) ExpandLen() {
 			case STRING:
 				switch c := p.(type) {
 				case *StringConstant:
+					// Count code points of the DECODED literal, matching
+					// the llStringLength lowering below: $len("héllo") is
+					// 5, not the 6 encoded UTF-8 bytes, and an escape like
+					// \n counts as 1 character, not 2.
 					s.changed = true
 					Replace(t, &IntConstant{
 						parent: c.parent,
 						yy:     c.yy,
-						Val:    int32(len(c.Val)),
+						Val:    int32(utf8.RuneCountInString(decodeLSLString(c.Val))),
 					})
 				default:
 					t.Name = "llStringLength"

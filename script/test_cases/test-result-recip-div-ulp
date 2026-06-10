@@ -1,0 +1,19 @@
+// Probe (fabel review 2026-06-09): mathBinop rewrites float `x / c` to
+// `x * (1/c)` for any constant c.  This is exact only when c is a power of
+// two; otherwise the reciprocal rounds and the product can differ from the
+// quotient by 1 ulp.  x = 5.0, c = 3.0: float32 5/3 = 0x3FD55555 but
+// 5 * (float32)(1/3.0) rounds to 0x3FD55556.  The 1-ulp difference is made
+// visible by multiplying by 2^24 (exact) and casting to integer.
+NAME: float divide to reciprocal multiply ulp drift
+INPUT:
+	float X = 0.0;
+	setX() { X = 5.0; }
+	default {
+	    state_entry() {
+	        setX();
+	        float f = X / 3.0;
+	        llOwnerSay((string)((integer)(f * 16777216.0)));
+	    }
+	}
+RESULT:
+	27962026

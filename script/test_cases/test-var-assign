@@ -24,6 +24,9 @@ INPUT:	foo(); bar()
 
 	}
 
+// 2026-06-09: `i += 2.0` is no longer narrowed to `i += 2`: with an INTEGER
+// sibling, narrowing changes float arithmetic (f32 round-trip then truncate)
+// into integer arithmetic, observable for large i.  See floatTypeObserved.
 OUTPUT:
 	integer foo() {
 		integer i = 1;
@@ -32,7 +35,7 @@ OUTPUT:
 		integer i2 = i1 + foo();
 		i += (integer)((string)([]));
 		i += i2;
-		i += 2;
+		i += 2.0;
 		return i;
 	}
 	integer bar() {

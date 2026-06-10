@@ -603,7 +603,11 @@ func foldConstCall(call *Call) bool {
 		base, ok1 := getIntConstant(call.Parameters[0])
 		exp, ok2 := getIntConstant(call.Parameters[1])
 		mod, ok3 := getIntConstant(call.Parameters[2])
-		if !ok1 || !ok2 || !ok3 || mod == 0 {
+		// Negative modulus: SL does NOT reduce (llModPow(2,3,-5) returned 8
+		// in-world) while big.Int.Exp reduces by |m|.  Negative exponent:
+		// big.Int.Exp returns nil when base is not invertible mod m, and
+		// SL's behavior there is unverified.  Bail on both edges.
+		if !ok1 || !ok2 || !ok3 || exp < 0 || mod <= 0 {
 			return false
 		}
 		b := new(big.Int).SetInt64(int64(base))
@@ -638,9 +642,9 @@ func foldConstCall(call *Call) bool {
 		// Index by code point (rune), not byte: LSL strings are not byte-indexed.
 		dr := []rune(dst)
 		if pos < 0 {
-			pos = len(dr) + pos + 1
-		}
-		if pos < 0 {
+			// SL clamps ANY negative position to 0 (no end-relative
+			// indexing here: llInsertString("abc", -1, "X") is "Xabc"
+			// in-world, not "abcX").
 			pos = 0
 		}
 		if pos > len(dr) {
@@ -682,6 +686,10 @@ func foldConstCall(call *Call) bool {
 		if !ok {
 			return false
 		}
+		if n == 0 {
+			// SL returns the empty string, not a 1-char NUL string.
+			return Replace(call, mkString(call, ""))
+		}
 		return Replace(call, mkString(call, string(rune(n))))
 	case "llOrd":
 		if len(call.Parameters) != 2 {
@@ -693,6 +701,9 @@ func foldConstCall(call *Call) bool {
 			return false
 		}
 		runes := []rune(s)
+		if pos < 0 {
+			pos += len(runes) // SL indexes negatives from the end
+		}
 		if pos < 0 || pos >= len(runes) {
 			return Replace(call, mkInt(call, 0))
 		}
@@ -1111,15 +1122,28 @@ func atLeastTwoSideEffects(es []Expression) bool {
 }
 
 // replaceCallWithList replaces call with the list literal [result...] unless
-// result holds two or more side-effecting elements.  foldChainListOp rebuilds a
-// structural list call into a literal whose elements evaluate left-to-right,
-// but the source list chain evaluated them right-to-left (LSL '+' is R2L).
-// When at most one element has a side effect the later RewriteListLiterals pass
-// turns the literal back into a chain, restoring the original order; with two
-// or more it keeps the literal and the order would change, so the fold bails.
+// doing so could reorder side effects.  foldChainListOp rebuilds a structural
+// list call into a literal whose elements evaluate left-to-right, but the
+// source list chain evaluated them right-to-left (LSL '+' is R2L).  With two
+// or more side-effecting elements the order flip is observable, so the fold
+// bails.  With exactly one, the later RewriteListLiterals pass usually turns
+// the literal back into a chain, restoring the original order -- but that pass
+// KEEPS the literal precisely when listElemReorderSafe fails (the element
+// writes state a pure sibling reads), so the same predicate must hold here.
 func replaceCallWithList(call *Call, yy *yySymType, result []Expression) bool {
 	if atLeastTwoSideEffects(result) {
 		return false
+	}
+	for i, e := range result {
+		if hasSideEffect(e) {
+			others := make([]Expression, 0, len(result)-1)
+			others = append(others, result[:i]...)
+			others = append(others, result[i+1:]...)
+			if !listElemReorderSafe(e, others) {
+				return false
+			}
+			break
+		}
 	}
 	return Replace(call, &List{yy: *yy, Exprs: result})
 }

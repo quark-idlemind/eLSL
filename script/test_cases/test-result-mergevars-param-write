@@ -1,0 +1,22 @@
+// Probe (fabel review 2026-06-09): MergeVars phase 2 reuses a parameter's
+// slot for a local declared after the parameter's last READ -- but a later
+// WRITE to the parameter is not a read, does not advance lastReadIdx, and
+// is kept by CheckVars (the param has earlier reads).  After the merge the
+// write clobbers the local.  (x's initializer is non-constant so constant
+// propagation does not remove it before MergeVars runs.)
+NAME: mergevars param written after last read clobbers merged local
+INPUT:
+	#pragma merge-vars
+	integer f(integer p) {
+	    integer keep = p + 1;
+	    integer x = keep + 3;
+	    p = 99;
+	    return x + keep;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(1));
+	    }
+	}
+RESULT:
+	7

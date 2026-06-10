@@ -139,13 +139,12 @@ NAME:	global float with integer initializer folds as a float
 INPUT:
 	float G = 5;
 	f() {
-	    G += 1;
 	    llOwnerSay((string)G);
 	}
 	default { state_entry() { f(); } }
 OUTPUT:
 	f() {
-	    llOwnerSay("6.000000");
+	    llOwnerSay("5.000000");
 	}
 	default {
 	    state_entry() {
@@ -153,7 +152,7 @@ OUTPUT:
 	    }
 	}
 RESULT:
-	6.000000
+	5.000000
 
 NAME:	vector component fold preserves float type
 INPUT:

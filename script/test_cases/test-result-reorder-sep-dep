@@ -1,0 +1,67 @@
+// Probe (fabel review 2026-06-09): ReorderDecls separation clears a
+// separated decl's dependency edges and appends the separated assignments
+// in SEPARATION order (frequency-driven), not dependency order.  When two
+// separated inits depend on each other (a = b + 1 separated before
+// b = c + 1), the dependent assignment runs first and reads the zero init.
+NAME: reorderdecls separated assignments dependency order
+INPUT:
+	#pragma reorder-decls
+	integer seed() { return 1; }
+	default {
+	    state_entry() {
+	        integer t = 0;
+	        integer c = seed();
+	        integer b = c + 1;
+	        integer a = b + 1;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += a;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	t += b;
+	        llOwnerSay((string)a);
+	        llOwnerSay((string)t);
+	    }
+	}
+RESULT:
+	3
+	115

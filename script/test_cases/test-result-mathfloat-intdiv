@@ -1,0 +1,36 @@
+// Probe (fabel review 2026-06-09): mathFloat narrows a whole-valued float
+// constant to an integer by walking UP for type-observing ancestors
+// (floatTypeObserved), but never considers the SIBLING operand.  When the
+// other operand is INTEGER, narrowing the constant changes the operation
+// itself from float arithmetic to integer arithmetic:
+//   - '/' becomes integer division (truncation): I / 2.0 -> I / 2
+//   - '*'/'+' wrap at int32 where float would not: I * 100000.0 -> I * 100000
+NAME: whole float divisor narrowed to integer divisor
+INPUT:
+	integer I = 0;
+	setI() { I = 3; }
+	default {
+	    state_entry() {
+	        setI();
+	        float f = 0.0;
+	        f = I / 2.0;
+	        llOwnerSay((string)f);
+	    }
+	}
+RESULT:
+	1.500000
+
+NAME: whole float multiplicand narrowed causes int32 wrap
+INPUT:
+	integer I = 0;
+	setI() { I = 100000; }
+	default {
+	    state_entry() {
+	        setI();
+	        float f = 0.0;
+	        f = I * 100000.0;
+	        llOwnerSay((string)f);
+	    }
+	}
+RESULT:
+	10000000000.000000

@@ -200,8 +200,8 @@ Both tools fold constant expressions at compile time.
 | `x * 0` -> `0` (SEF)                        | Yes      | Yes             |
 | `x * 1` -> `x`                              | Yes      | Yes             |
 | `x / 1` -> `x`                              | Yes      | Yes             |
-| `x / c` -> `x * (1/c)` (float constant)     | Yes      | No              |
-| `x / 2^n` -> `x >> n` (integer)             | Yes      | No              |
+| `x / c` -> `x * (1/c)` (float, power-of-two c only -- other reciprocals round, 1-ulp drift) | Yes | No |
+| `x / 2^n` -> `x >> n` (integer)             | No (deliberate: shift truncates toward -inf, division toward 0) | No |
 | `0 / x` -> `0` (SEF)                        | Yes      | No              |
 | `x << 0` -> `x`                             | Yes      | No              |
 | `x << 1` -> `x + x` (integer var)           | Yes      | No              |
@@ -420,13 +420,17 @@ Both tools support inlining, but with different maturity and scope.
 
 - **Strength reductions.** lslparse applies a wider set of arithmetic
   strength reductions: increment/decrement normalization, `x*2 -> x+x`,
-  shift-to-multiply conversions, and reciprocal-multiply for float division.
+  shift-to-multiply conversions, and reciprocal-multiply for float division
+  by a power-of-two constant (other divisors are kept: the rounded
+  reciprocal would drift the result by 1 ulp).
 
 - **Constant hoisting and unused-parameter removal.** Both are opt-in passes
   with no PyOptimizer equivalent.
 
-- **Write chain folding.** A sequence of constant writes to a variable is
-  collapsed and the variable eliminated entirely.
+- **Write chain folding.** A sequence of constant writes to a local variable
+  is collapsed and the variable eliminated entirely.  A constant global used
+  in a single function is folded only when that function never writes it (a
+  written global carries state across calls).
 
 - **CSE for idempotent built-ins.** Repeated calls to `llGetOwner`,
   `llGetKey`, or `llGetCreator` within a basic block are hoisted into a

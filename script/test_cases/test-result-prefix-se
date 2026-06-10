@@ -1,0 +1,28 @@
+// Probes (fabel review 2026-06-09): hasSideEffect's *Prefix case returns
+// false (no descent) for every prefix op except ++/--, so a call nested
+// under unary -, !, or ~ is reported side-effect-free and elision drops it.
+NAME: unary minus hides call side effect from elision
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 5; }
+	default {
+	    state_entry() {
+	        integer x = -bump();
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	1
+
+NAME: logical not hides call side effect from elision
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 5; }
+	default {
+	    state_entry() {
+	        integer x = !bump();
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	1

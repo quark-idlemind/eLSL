@@ -103,6 +103,7 @@ func elideDeadInitsBody(body *Block) bool {
 
 		// Scan forward for the first read or write of src.Uid.
 		writtenSinceD := map[UniqueID]bool{}
+		callWroteGlobals := false
 		for wi := i + 1; wi < len(body.Statements); wi++ {
 			stmt := body.Statements[wi]
 			status := stmt.VariableStatus(src.Uid)
@@ -110,7 +111,12 @@ func elideDeadInitsBody(body *Block) bool {
 			case VIgnored:
 				// Accumulate writes made by this intermediate statement so
 				// isTransportable can verify W's RHS hasn't been invalidated.
+				// A call can write globals collectWriteTargets cannot see, so
+				// track those separately.
 				collectWriteTargets(stmt, writtenSinceD)
+				if !callWroteGlobals && stmtHasGlobalWritingCall(stmt) {
+					callWroteGlobals = true
+				}
 				continue
 
 			case VAssigned:
@@ -135,7 +141,7 @@ func elideDeadInitsBody(body *Block) bool {
 				if hasSideEffect(rhs) {
 					break
 				}
-				if !isTransportable(rhs, i, declIdx, writtenSinceD) {
+				if !isTransportable(rhs, i, declIdx, writtenSinceD, callWroteGlobals) {
 					break
 				}
 				// Replace D's initializer with rhs and remove W.
@@ -197,7 +203,10 @@ func collectWriteTargets(n Node, written map[UniqueID]bool) {
 //     global), or is declared at body-statement index < declI.
 //   - None of those LValues appears in writtenSinceD (meaning they have not
 //     been written between D and the write statement W).
-func isTransportable(expr Expression, declI int, declIdx map[UniqueID]int, writtenSinceD map[UniqueID]bool) bool {
+//   - When callWroteGlobals is set (a statement between D and W contains a
+//     call that may write globals), expr must not read any global -- the
+//     syntactic writtenSinceD set cannot see writes made inside a callee.
+func isTransportable(expr Expression, declI int, declIdx map[UniqueID]int, writtenSinceD map[UniqueID]bool, callWroteGlobals bool) bool {
 	ok := true
 	expr.Walk(SelfFirst, nil, func(inner Node, _ []Node, _ int) bool {
 		if !ok {
@@ -212,6 +221,11 @@ func isTransportable(expr Expression, declI int, declIdx map[UniqueID]int, writt
 		}
 		// Modified between D and W?
 		if writtenSinceD[lv.Source.Uid] {
+			ok = false
+			return false
+		}
+		// Possibly modified by an intervening call?
+		if callWroteGlobals && isGlobalVar(lv) {
 			ok = false
 			return false
 		}

@@ -296,8 +296,11 @@ INPUT:	foo
 		llOwnerSay(string(i));
 	}
 OUTPUT:
+	integer i;
+	
 	foo() {
-		llOwnerSay("6");
+		i += 6;
+		llOwnerSay((string)i);
 	}
 
 NAME:	test list

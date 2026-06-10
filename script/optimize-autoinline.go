@@ -405,8 +405,12 @@ func autoParamIsWritten(v *Variable, body *Block) bool {
 	return found
 }
 
-// autoHasSideEffect reports whether expression e contains a Call node,
-// meaning evaluating it may have observable side effects.
+// autoHasSideEffect reports whether evaluating expression e may have
+// observable side effects: a Call, an assignment, or an inc/dec.  It is
+// deliberately syntactic (no hasSideEffect): inlineForced runs at the end of
+// Translate, before CheckSideEfects, where hasSideEffect underreports.
+// Non-call writes matter just as much as calls here -- an argument like
+// `G++` substituted at two parameter uses would run twice.
 func autoHasSideEffect(e Expression) bool {
 	if e == nil {
 		return false
@@ -416,13 +420,214 @@ func autoHasSideEffect(e Expression) bool {
 		if found {
 			return false
 		}
-		if _, ok := n.(*Call); ok {
+		switch t := n.(type) {
+		case *Call:
 			found = true
 			return false
+		case *Binop:
+			if assignment[t.Op] {
+				found = true
+				return false
+			}
+		case *Postfix:
+			found = true
+			return false
+		case *Prefix:
+			if t.Op == INC_OP || t.Op == DEC_OP {
+				found = true
+				return false
+			}
 		}
 		return true
 	})
 	return found
+}
+
+// autoBodyWriteNames returns the set of variable names the body writes via a
+// direct assignment, field write, or ++/--, plus whether the body contains a
+// call that may write state (any call not proven NoSideEffect).  Used to
+// decide when an argument must be captured in a temp: the body can only
+// modify state a caller-scope argument reads through a global, either by
+// writing it directly (the names set) or through a side-effecting call.
+func autoBodyWriteNames(body *Block) (writes map[string]bool, seCall bool) {
+	writes = map[string]bool{}
+	writeBase := func(e Expression) {
+		switch lhs := e.(type) {
+		case *LValue:
+			writes[lhs.Name] = true
+		case *Binop: // field write: v.x = ..., v.x++
+			if lhs.Op == '.' {
+				if lv, ok := lhs.Left.(*LValue); ok {
+					writes[lv.Name] = true
+				}
+			}
+		}
+	}
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Call:
+			// Only a USER function can write this script's globals; builtin
+			// side effects (chat, physics, ...) live outside script memory.
+			// Builtins resolve to a *Function with Body == nil.
+			if t.Source == nil {
+				seCall = true // unresolved: assume the worst
+			} else if f, ok := t.Source.Node.(*Function); ok && f.Body != nil &&
+				t.Source.SideEffect != NoSideEffect {
+				seCall = true
+			}
+		case *Binop:
+			if assignment[t.Op] {
+				writeBase(t.Left)
+			}
+		case *Postfix:
+			writeBase(t.Left)
+		case *Prefix:
+			if t.Op == INC_OP || t.Op == DEC_OP {
+				writeBase(t.Right)
+			}
+		}
+		return true
+	})
+	return writes, seCall
+}
+
+// autoArgStaleAfterBody reports whether substituting argument p at its
+// parameter's use sites could read state the inlined body has already
+// modified.  A real call binds the parameter to the argument's VALUE before
+// the body runs (pass-by-value); inline substitution re-evaluates the
+// argument at each use, after body statements have run.  That changes the
+// value when the body directly writes a variable the argument names, or --
+// since a callee can only reach caller-visible state through globals -- when
+// the argument reads any global and the body makes a side-effecting call.
+func autoArgStaleAfterBody(p Expression, bodyWrites map[string]bool, bodySECall bool) bool {
+	if p == nil {
+		return false
+	}
+	stale := false
+	p.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if stale {
+			return false
+		}
+		lv, ok := n.(*LValue)
+		if !ok {
+			return true
+		}
+		if bodyWrites[lv.Name] {
+			stale = true
+			return false
+		}
+		if bodySECall && isGlobalVar(lv) {
+			stale = true
+			return false
+		}
+		return true
+	})
+	return stale
+}
+
+// autoBodyObservable reports whether the inlined body (post-substitution,
+// including any prepended argument-temp initializers) has effects observable
+// outside it: a side-effecting call (builtin or user), a write to a global,
+// or a state change.  Writes to its own locals and parameters are invisible
+// to the caller.  Builtin side-effect classification comes from the
+// definitions tables, so it is valid even in Translate (inlineForced);
+// user functions are still SideEffectUnknown there, which conservatively
+// counts as observable.  Hoisting an unobservable body above the enclosing
+// statement cannot change the program trace.
+func autoBodyObservable(body *Block) bool {
+	obs := false
+	checkWrite := func(e Expression) {
+		switch lhs := e.(type) {
+		case *LValue:
+			if lhs.Source == nil || isGlobalVar(lhs) {
+				obs = true
+			}
+		case *Binop: // field write: v.x = ..., v.x++
+			if lhs.Op == '.' {
+				if lv, ok := lhs.Left.(*LValue); ok && (lv.Source == nil || isGlobalVar(lv)) {
+					obs = true
+				}
+			}
+		}
+	}
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if obs {
+			return false
+		}
+		switch t := n.(type) {
+		case *Call:
+			if t.Source == nil || t.Source.SideEffect != NoSideEffect {
+				obs = true
+				return false
+			}
+		case *SwitchState:
+			obs = true
+			return false
+		case *Binop:
+			if assignment[t.Op] {
+				checkWrite(t.Left)
+			}
+		case *Postfix:
+			checkWrite(t.Left)
+		case *Prefix:
+			if t.Op == INC_OP || t.Op == DEC_OP {
+				checkWrite(t.Right)
+			}
+		}
+		return !obs
+	})
+	return obs
+}
+
+// autoEffectsBeforeCall reports whether, within its enclosing statement, any
+// side-effecting subexpression evaluates BEFORE call c under LSL's evaluation
+// order: call arguments left-to-right, binary operands RIGHT-to-left, list
+// elements left-to-right.  The general inlining strategy moves c's body in
+// front of the whole statement, which would reorder c's effects ahead of any
+// such subexpression.  Unrecognized parent shapes are treated conservatively
+// as having earlier effects.
+func autoEffectsBeforeCall(c *Call) bool {
+	var child Node = c
+	for parent := c.Parent(); parent != nil; child, parent = parent, parent.Parent() {
+		switch p := parent.(type) {
+		case *Call:
+			// Arguments evaluate left-to-right; the dispatch runs after.
+			for _, q := range p.Parameters {
+				if Node(q) == child {
+					break
+				}
+				if autoHasSideEffect(q) {
+					return true
+				}
+			}
+		case *Binop:
+			// Operands evaluate right-to-left: when child is the LEFT
+			// operand the right one has already run.
+			if Node(p.Left) == child && p.Right != nil && autoHasSideEffect(p.Right) {
+				return true
+			}
+		case *List:
+			// Elements evaluate left-to-right.
+			for _, q := range p.Exprs {
+				if Node(q) == child {
+					break
+				}
+				if autoHasSideEffect(q) {
+					return true
+				}
+			}
+		case *CompoundExpression, *Typecast, *Prefix, *Postfix:
+			// No sibling subexpressions.
+		case *AStatement, *Return, *VariableDecl, *If:
+			return false // statement boundary; nothing evaluates before
+		default:
+			// Vector/quaternion components, ExprList, or anything not
+			// enumerated: evaluation order not modeled here -- assume the
+			// worst so the call is kept.
+			return true
+		}
+	}
+	return false
 }
 
 // inlineNeedsCast reports whether binding an argument of type `from` to a
@@ -744,6 +949,11 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	// a parameter use is otherwise captured by a body local of the same name.
 	localNames := autoBodyLocalNames(body)
 
+	// State the body writes (directly or, for globals, via any side-effecting
+	// call).  An argument reading such state must be captured in a temp so it
+	// keeps its at-call-time value (pass-by-value snapshot).
+	bodyWrites, bodySECall := autoBodyWriteNames(body)
+
 	// Now process the variables in deterministic order so nextVar will return
 	// the same value.
 	for _, pl := range pls {
@@ -764,6 +974,12 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 			// with a body local.  Substituting it inline would let the local
 			// capture the reference; the temp's initializer is prepended above
 			// the body's locals, where the caller name is still in scope.
+			needsTemp = true
+		case autoArgStaleAfterBody(pl.p, bodyWrites, bodySECall):
+			// The body writes state the argument reads (directly, or via a
+			// call when the argument reads a global).  A real call snapshots
+			// the argument's value before the body runs; substitution at the
+			// use sites would observe the body's writes.
 			needsTemp = true
 		case autoParamIsWritten(pl.v, body):
 			// LSL is pass-by-value: writes to a parameter must not affect the
@@ -979,6 +1195,21 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	// body of an if/while/for/do; inserting setup before it would hoist the
 	// inlined body out of the construct.  See autoEnclosingStmtInBlock.
 	if !autoEnclosingStmtInBlock(c) {
+		return false
+	}
+
+	// The general strategy moves the inlined body in front of the whole
+	// statement.  LSL evaluates binop operands right-to-left and call
+	// arguments left-to-right, so other side-effecting subexpressions of the
+	// statement may run BEFORE this call (e.g. m() in `f(1) + m()`); hoisting
+	// an OBSERVABLE body above them would reorder the trace.  Keep the call
+	// in that case.  (For a cost-based candidate this often resolves on a
+	// later loop iteration, once the earlier-evaluated call has itself been
+	// inlined; for $inline it surfaces as the "could not be inlined" error
+	// and the user must hoist.)  An unobservable body -- local writes and
+	// NoSideEffect calls only, including the prepended argument temps --
+	// commutes with anything and may always be hoisted.
+	if autoEffectsBeforeCall(c) && autoBodyObservable(body) {
 		return false
 	}
 

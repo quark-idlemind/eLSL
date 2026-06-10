@@ -150,6 +150,12 @@ func (s *Script) tryFoldChain(src *Source, initVal Expression, stmts []Statement
 		if !foldHasReadUID(aStmt, uid) {
 			return false
 		}
+		// Bail if uid is also modified inside the read statement
+		// (e.g. y = x + (x++)): substituting the reads and eliding the
+		// decl would orphan the write, emitting y = 3 + (3++).
+		if foldStmtWritesUID(aStmt, uid) {
+			return false
+		}
 		readAStmt = aStmt
 	}
 
@@ -265,12 +271,18 @@ func (s *Script) tryFoldNonConstList(src *Source, initVal Expression, stmts []St
 	uid := src.Uid
 
 	// Collect UIDs of all variables referenced in initVal so we can watch
-	// for modifications between the declaration and the read site.
+	// for modifications between the declaration and the read site.  A global
+	// dependency can also be written by a CALL the syntactic dep check below
+	// cannot see into, so remember whether any dep is a global.
 	var depUIDs []UniqueID
+	depHasGlobal := false
 	initVal.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
 		lv, ok := n.(*LValue)
 		if ok && lv.Source != nil {
 			depUIDs = append(depUIDs, lv.Source.Uid)
+			if isGlobalVar(lv) {
+				depHasGlobal = true
+			}
 		}
 		return true
 	})
@@ -283,6 +295,9 @@ func (s *Script) tryFoldNonConstList(src *Source, initVal Expression, stmts []St
 			// Stmt doesn't reference uid directly, but it might write a dep.
 			// Only matters before we find the read.
 			if readAStmt == nil {
+				if depHasGlobal && stmtHasGlobalWritingCall(stmt) {
+					return false // a call may write a global dep
+				}
 				for _, depUID := range depUIDs {
 					if foldStmtWritesUID(stmt, depUID) {
 						return false // dep modified before p is read
@@ -309,8 +324,10 @@ func (s *Script) tryFoldNonConstList(src *Source, initVal Expression, stmts []St
 			readAStmt = stmt
 			continue
 		}
-		// Reject intermediate writes to uid (e.g. p += x after declaration).
-		if _, isWrite := foldEvalWrite(uid, &List{}, aStmt); isWrite {
+		// Reject any write to uid -- a whole-statement write (p += x
+		// after the declaration) or one nested inside the read statement
+		// (substituting the read would orphan or reorder the write).
+		if foldStmtWritesUID(aStmt, uid) {
 			return false
 		}
 		if !foldHasReadUID(aStmt, uid) {
@@ -320,6 +337,14 @@ func (s *Script) tryFoldNonConstList(src *Source, initVal Expression, stmts []St
 	}
 	if readAStmt == nil {
 		return false // never read -- let CheckVars handle it
+	}
+
+	// Substitution moves the initializer's evaluation from the declaration
+	// into the read statement.  If that statement also contains a call that
+	// may write a global dep, the dep could be read after the write where it
+	// was originally read before the whole statement.
+	if depHasGlobal && stmtHasGlobalWritingCall(readAStmt) {
+		return false
 	}
 
 	// Only fold when the variable is read exactly once.  The initializer is
@@ -357,6 +382,38 @@ func (s *Script) tryFoldNonConstList(src *Source, initVal Expression, stmts []St
 	s.elide(declStmt, "non-const list fold")
 	declStmt.Node = nil
 	return true
+}
+
+// stmtHasGlobalWritingCall reports whether n contains a call that may write a
+// script global: a side-effecting USER function, or a call whose Source is
+// unresolved.  Builtins are excluded -- their side effects (chat, physics,
+// ...) live outside script memory, so they can never modify a script global.
+// Builtins resolve to a *Function with Body == nil.  Syntactic dependency
+// checks (foldStmtWritesUID, collectWriteTargets) cannot see writes made
+// inside a callee, so passes that move an expression past a statement must
+// treat such a call as a write to every global the expression reads.
+func stmtHasGlobalWritingCall(n Node) bool {
+	found := false
+	n.Walk(DepthFirst, nil, func(inner Node, _ []Node, _ int) bool {
+		if found {
+			return false
+		}
+		c, ok := inner.(*Call)
+		if !ok {
+			return true
+		}
+		if c.Source == nil {
+			found = true // unresolved: assume the worst
+			return false
+		}
+		if f, ok2 := c.Source.Node.(*Function); ok2 && f.Body != nil &&
+			c.Source.SideEffect != NoSideEffect {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
 }
 
 // foldStmtWritesUID reports whether stmt contains a write to uid.
@@ -633,8 +690,10 @@ func foldSetField(v Expression, field string, val Expression) Expression {
 
 // FoldGlobalWriteChains folds global variables whose value is fully
 // constant-computable and that are referenced exclusively within a single
-// function body.  The same write-chain semantics as FoldWriteChains apply:
-// a constant initial value followed by constant writes, then one read block.
+// function body.  Unlike FoldWriteChains, only READ-ONLY globals qualify:
+// any write makes the global stateful across calls of that function, so the
+// per-body write-chain interpretation locals get would miscompile (see
+// tryFoldGlobal).
 func (s *Script) FoldGlobalWriteChains() {
 	defer s.TraceIn()()
 	if s.lexer.pragmas["no-elide"] {
@@ -725,12 +784,16 @@ func (s *Script) FoldGlobalWriteChains() {
 	}
 }
 
-// tryFoldGlobal applies the write-chain fold to a global variable that is
-// used exclusively inside one function.  stmts is the function body.
+// tryFoldGlobal substitutes the constant initial value of a READ-ONLY global
+// variable that is used exclusively inside one function.  stmts is the
+// function body.  Any write to the global bails the fold: unlike a local, a
+// global carries its value ACROSS calls of the function (and across event
+// invocations), so a "write chain" within one body is stateful -- the second
+// call must see the first call's value, which a fold would freeze at the
+// statically-computed one.
 func (s *Script) tryFoldGlobal(decl *VariableDecl, uid UniqueID, initVal Expression, stmts []Statement) bool {
 	defer s.TraceIn()()
 	currentVal := initVal
-	var elimStmts []*AStatement
 	var readAStmt Node
 
 	for _, stmt := range stmts {
@@ -739,6 +802,9 @@ func (s *Script) tryFoldGlobal(decl *VariableDecl, uid UniqueID, initVal Express
 		}
 		if readAStmt != nil {
 			return false
+		}
+		if foldStmtWritesUID(stmt, uid) {
+			return false // written global is stateful across calls
 		}
 		aStmt, ok := stmt.(*AStatement)
 		if !ok {
@@ -750,23 +816,7 @@ func (s *Script) tryFoldGlobal(decl *VariableDecl, uid UniqueID, initVal Express
 			if !foldHasReadUID(stmt, uid) {
 				return false
 			}
-			if foldStmtWritesUID(stmt, uid) {
-				return false // uid also modified in Return (e.g. return a++)
-			}
 			readAStmt = stmt
-			continue
-		}
-		if readAStmt != nil {
-			// Referenced again after the real-read statement.
-			return false
-		}
-		newVal, isWrite := foldEvalWrite(uid, currentVal, aStmt)
-		if isWrite {
-			if newVal == nil {
-				return false // non-computable write
-			}
-			currentVal = newVal
-			elimStmts = append(elimStmts, aStmt)
 			continue
 		}
 		if !foldHasReadUID(aStmt, uid) {
@@ -815,12 +865,6 @@ func (s *Script) tryFoldGlobal(decl *VariableDecl, uid UniqueID, initVal Express
 	})
 	if !replaced {
 		return false
-	}
-
-	// Elide the intermediate write statements from the function body.
-	for _, ws := range elimStmts {
-		s.elide(ws, "folded global write chain")
-		ws.Node = nil
 	}
 
 	// Mark the global declaration as elided so it is skipped in output.

@@ -1,0 +1,44 @@
+// lslsim now implements llModPow's unsigned-32-bit semantics, llInsertString's
+// negative-position clamp, and llChar/llOrd (lslsim Fix-Plan.md items
+// 2.1-2.3), so the constant folds in test-foldconst-sl-edges are now also
+// dual-run-visible via RESULT.
+
+NAME: llModPow negative exponent matches fold (RESULT)
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llModPow(2, -1, 5));
+	        llOwnerSay((string)llModPow(2, 3, -5));
+	    }
+	}
+RESULT:
+	3
+	8
+
+NAME: llChar/llOrd match fold (RESULT)
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[" + llChar(0) + "]");
+	        llOwnerSay(llChar(65));
+	        llOwnerSay((string)llOrd("abc", -1));
+	        llOwnerSay((string)llOrd("abc", -4));
+	    }
+	}
+RESULT:
+	[]
+	A
+	99
+	0
+
+NAME: llInsertString negative position matches fold (RESULT)
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llInsertString("abc", -1, "X"));
+	        llOwnerSay(llInsertString("abc", -5, "X"));
+	    }
+	}
+RESULT:
+	Xabc
+	Xabc

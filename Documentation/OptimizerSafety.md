@@ -294,6 +294,123 @@ its dialog channel `(integer)msg` read the callee's `string msg` sort-hint local
 -> `0` (the owner menu escaped only because its colliding local was dead-
 eliminated).  RESULT regression: `test-result-autoinline-arg-capture`.
 
+### Inline argument side effects, snapshots, and hoist order (2026-06 review fixes)
+
+Three related `autoInlineOne` invariants, all violated by the original code and
+fixed together (fabel review 2026-06-09/10):
+
+1. **A side-effecting argument means more than a Call.**  `autoHasSideEffect`
+   (the needsTemp test) originally detected only `*Call` nodes, so `twice(G++)`
+   substituted `G++` at both parameter uses and incremented twice.  It now also
+   reports assignment Binops, Postfix, and INC/DEC Prefix.  It stays syntactic
+   on purpose: `inlineForced` runs at the end of Translate, before
+   `CheckSideEfects`, where `hasSideEffect` underreports.
+
+2. **Substitution must preserve the pass-by-value snapshot.**  A real call
+   binds the parameter to the argument's value BEFORE the body runs; inline
+   substitution re-evaluates the argument at each use.  When the body writes a
+   variable the argument reads -- directly, or (for an argument reading a
+   global) via any user-function call -- the substituted reads see the body's
+   writes: `f(G)` with `f(integer p) { G = 99; return p + p; }` returned 198
+   instead of 2.  Guard: `autoArgStaleAfterBody` over `autoBodyWriteNames`
+   forces a temp.  Builtin calls are exempt from the global-write assumption:
+   a builtin can never write a script global (its effects live outside script
+   memory).
+
+3. **The general (result-variable) strategy hoists the body above the whole
+   statement -- which reorders it past subexpressions that evaluate FIRST.**
+   LSL evaluates binop operands right-to-left and call arguments
+   left-to-right, so in `f2(1) + m()` the `m()` call runs before `f2`.
+   Hoisting f2's multi-return body above the statement produced trace "fm"
+   instead of "mf".  Guard: `autoEffectsBeforeCall` (which models exactly
+   those evaluation-order rules and is conservative for unmodeled parents)
+   bails the general strategy -- but only when `autoBodyObservable` says the
+   inlined body (including prepended argument temps) has effects visible
+   outside it: a side-effecting call, a global write, or a state change.  An
+   unobservable body commutes with anything and may always be hoisted; this
+   keeps pure helpers (the common case) inlining exactly as before.  A
+   cost-based candidate that bails here usually succeeds on a later loop
+   iteration, after the earlier-evaluated call has itself been inlined; a
+   forced `$inline` surfaces the documented "could not be inlined" error and
+   the user hoists the conflicting operand manually.
+
+RESULT regressions: `test-result-autoinline-probes` (cost-based path; the
+dual run exposes all three).  `test-result-inline-probes` covers the forced
+`$inline` path -- note its expectations are HAND-DERIVED from call semantics,
+because $inline expands in Translate, which runs in both harness modes, so
+the dual run alone cannot judge it (its third case is an ERROR test for the
+hoist refusal).
+
+### 2026-06 review fixes: moved code vs. unseen writes and SL numeric edges
+
+The remaining fabel-review fixes (Bugs 1, 2, 4, 5, 6, 7, 9, 13-16; fixed
+2026-06-10).  Each is a one-line invariant worth internalizing:
+
+- **Chain->literal folds need the same reorder predicate as literal->chain.**
+  `replaceCallWithList` assumed a 1-side-effect literal would be re-emitted
+  as a chain (restoring R2L order) by RewriteListLiterals -- but that pass
+  KEEPS the literal exactly when `listElemReorderSafe` fails, which is
+  exactly when the flip is observable.  Both directions now apply the same
+  predicate.  (`test-result-chainfold-one-se-reorder`)
+
+- **A written global is stateful across calls.**  FoldGlobalWriteChains
+  treated one function body as a linear write chain, but the function can be
+  called twice -- the second call must see the first call's value.  Only
+  READ-ONLY globals fold.  (`test-result-fold-probes` case a)
+
+- **A "read statement" can also write the variable.**  tryFoldChain's
+  AStatement read path substituted the computed constant into `y = x + (x++)`
+  and elided the decl, emitting `y = 3 + (3++)`.  Every read path now bails
+  via `foldStmtWritesUID` when the statement also writes the uid.
+  (`test-result-fold-readwrite`)
+
+- **Syntactic write scans cannot see writes inside a callee.**  Scanning for
+  assignment/inc-dec nodes misses `wr() { G = 99; }`.  Any pass that moves an
+  expression past a statement must treat a side-effecting USER call (or a
+  call with unresolved Source) as a write to every global the expression
+  reads -- `stmtHasGlobalWritingCall` (optimize-fold.go), used by
+  tryFoldNonConstList and ElideDeadInits/isTransportable.  Builtins are
+  exempt: they can never write a script global.  (`test-result-fold-probes`
+  case b, `test-result-elidedead-dep-call`)
+
+- **`x/c -> x*(1/c)` is exact only for power-of-two c.**  Any other
+  reciprocal rounds, and the product can differ from the quotient by 1 ulp
+  (float32 5/3 vs 5*(1/3.0)).  The rewrite requires math.Frexp frac ==
+  +/-0.5 and a float32-exact reciprocal.  (`test-result-recip-div-ulp`)
+
+- **A slot-reuse boundary is the last REFERENCE, not the last read.**
+  MergeVars phase 2 reused a parameter's slot after its last read; a later
+  WRITE to the parameter (kept by CheckVars because of the earlier reads)
+  clobbered the merged local.  Boundary is now any non-VIgnored status.
+  (`test-result-mergevars-param-write`)
+
+- **Separated initializers run in original declaration order.**  ReorderDecls
+  emitted them in separation (frequency) order, letting `a = b + 1` run
+  before `b = c + 1`.  In valid LSL an initializer only references earlier
+  declarations, so original order satisfies every dependency.
+  (`test-result-reorder-sep-dep`)
+
+- **A single-index slice assignment aliases its index node.**  Slice.Expand's
+  list branches put the SAME `s.Start` node in both llListReplaceList index
+  slots, so `L[bump()] = 9` ran bump() twice.  Translate-phase (hasSideEffect
+  unreliable), so the guard is the syntactic `structIndexNotTrivial` hoist
+  error the string path already used.  (`test-slice-list-index-se`)
+
+- **Constant folds of builtins must match in-world SL, not a plausible
+  formula.**  Ground-truthed via automate (sl_bench/verify-foldsem.lsl):
+  llModPow does not reduce by a negative modulus (fold bails on exp<0 and
+  mod<=0); llChar(0) is "" (not a 1-char NUL); llInsertString clamps ANY
+  negative position to 0 (no end-relative indexing); llOrd indexes negatives
+  from the end.  lslsim shared some of the wrong formulas, so the dual run
+  was blind here -- regressions are OUTPUT pins (`test-foldconst-sl-edges`),
+  and fixing lslsim is companion work.
+
+- **$len of a string literal counts decoded code points.**  ExpandLen used
+  `len(c.Val)` -- the ENCODED byte length -- while the non-constant lowering
+  is llStringLength (rune count of the decoded string).  Fold via
+  `utf8.RuneCountInString(decodeLSLString(...))`.  Translate-phase, dual-run
+  blind: OUTPUT pins (`test-len-runes`).
+
 ### Inlining must preserve the implicit argument->parameter conversion
 
 A function call performs an implicit conversion when an argument's type differs

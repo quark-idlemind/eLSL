@@ -1,0 +1,18 @@
+// Probe (fabel review 2026-06-09): ElideDeadInits hoists a write's RHS into
+// the declaration's initializer.  collectWriteTargets only sees SYNTACTIC
+// writes in the intermediate statements, so a global dependency written by
+// an intervening CALL is invisible and the RHS is evaluated too early.
+NAME: elidedeadinits dep written via call between decl and write
+INPUT:
+	integer G = 1;
+	wr() { G = 99; }
+	default {
+	    state_entry() {
+	        integer a;
+	        wr();
+	        a = G;
+	        llOwnerSay((string)a);
+	    }
+	}
+RESULT:
+	99

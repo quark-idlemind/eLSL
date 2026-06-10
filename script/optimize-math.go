@@ -1,5 +1,7 @@
 package script
 
+import "math"
+
 // OptimizeMath performs arithmetic and comparison expression reductions in a
 // single depth-first pass.  This consolidates all numeric-strength-reduction
 // rules into one place; the intention is to remove duplicates from the other
@@ -56,7 +58,7 @@ package script
 //	0 * x      ->  0              (no side effects on x)
 //	x * 1      ->  x
 //	1 * x      ->  x
-//	x / c      ->  x * (1/c)      (float/vector, constant divisor)
+//	x / c      ->  x * (1/c)      (float/vector, power-of-two divisor)
 //	x / 1      ->  x              (integer)
 //	x / -1     ->  -x             (integer)
 //	0 / x      ->  0              (no side effects on x)
@@ -327,6 +329,20 @@ func floatTypeObserved(p Node) bool {
 			return n.Name == "_ListIndex" || n.Name == "_new_float"
 		case *Binop:
 			if n.GetType() == LIST {
+				return true
+			}
+			// An INTEGER operand anywhere on the Binop chain means narrowing
+			// the float constant changes the OPERATION, not just the type tag:
+			// int/int division truncates (`f = i / 2.0` -> `f = i / 2`),
+			// int*int and int+int wrap at int32 where float would not, and
+			// comparisons become integer compares (observable near the float32
+			// 2^24 precision boundary).  The constant's own side of the chain
+			// is FLOAT-typed by construction, so this only fires for the
+			// sibling operand.  Conservative: blocks some value-safe
+			// narrowings (e.g. `f = i + 2.0` without overflow), which is a
+			// missed optimization, never a miscompile.
+			if (n.Left != nil && n.Left.GetType() == INTEGER) ||
+				(n.Right != nil && n.Right.GetType() == INTEGER) {
 				return true
 			}
 			// Arithmetic propagates the float type up; keep walking.
@@ -710,7 +726,18 @@ func mathBinop(t *Binop) bool {
 					Replace(t, t.Left)
 					return true
 				}
-				v.Val = 1 / v.Val
+				// Only exact when c is a power of two whose reciprocal is
+				// float32-representable.  For any other divisor 1/c rounds,
+				// and x*(1/c) can differ from x/c by 1 ulp (e.g. 5.0/3.0 vs
+				// 5.0*(1/3.0)).
+				if frac, _ := math.Frexp(v.Val); frac != 0.5 && frac != -0.5 {
+					return false
+				}
+				recip := 1 / v.Val
+				if float64(float32(recip)) != recip {
+					return false // overflows or loses bits in float32
+				}
+				v.Val = recip
 				t.Op = '*'
 				t.Right = &v
 				return true

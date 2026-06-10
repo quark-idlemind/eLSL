@@ -766,8 +766,10 @@ func hasSideEffect(n Node) bool {
 		case *Prefix:
 			if t.Op == INC_OP || t.Op == DEC_OP {
 				found = true
+				return false
 			}
-			return false
+			// Unary -, !, ~, + carry no effect themselves but their operand
+			// can (e.g. -bump()): descend.
 		}
 		return true
 	})

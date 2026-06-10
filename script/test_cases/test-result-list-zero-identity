@@ -9,8 +9,11 @@ INPUT:
 	    }
 	}
 OUTPUT:
+	integer G = 0;
+	
 	list bump_list() {
-	    return (list)1 + 1 + 1;
+	    ++G;
+	    return (list)G + G + G;
 	}
 	
 	
@@ -35,8 +38,11 @@ INPUT:
 	    }
 	}
 OUTPUT:
+	integer G = 0;
+	
 	list bump_list() {
-	    return (list)1 + 1 + 1;
+	    ++G;
+	    return (list)G + G + G;
 	}
 	
 	
@@ -62,8 +68,11 @@ INPUT:
 	    }
 	}
 OUTPUT:
+	integer G = 0;
+	
 	list bump_list() {
-	    return (list)1 + 1 + 1;
+	    ++G;
+	    return (list)G + G + G;
 	}
 	
 	
@@ -89,8 +98,11 @@ INPUT:
 	    }
 	}
 OUTPUT:
+	integer G = 0;
+	
 	list bump_list() {
-	    return (list)1 + 1 + 1;
+	    ++G;
+	    return (list)G + G + G;
 	}
 	
 	

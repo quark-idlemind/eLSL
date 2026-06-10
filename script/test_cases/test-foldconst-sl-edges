@@ -1,0 +1,102 @@
+// Regressions (fabel review 2026-06-09, Bug 2, fixed 2026-06-10) for
+// foldConstCall edges where the old fold diverged from in-world SL (ground
+// truth gathered via sl_bench/verify-foldsem.lsl).  These are OUTPUT tests:
+// lslsim either does not implement the builtin (llChar/llOrd) or used to
+// share the wrong formula (llModPow/llInsertString), so the RESULT dual-run
+// is blind to this class.
+
+NAME: llModPow negative modulus does not fold
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llModPow(2, 3, -5));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llModPow(2, 3, 4294967291));
+	    }
+	}
+
+NAME: llModPow negative exponent does not fold
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llModPow(2, -1, 5));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llModPow(2, 4294967295, 5));
+	    }
+	}
+
+NAME: llModPow ordinary arguments still fold
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llModPow(2, 10, 100));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("24");
+	    }
+	}
+
+NAME: llChar zero folds to the empty string
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[" + llChar(0) + "]");
+	        llOwnerSay(llChar(65));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[]");
+	        llOwnerSay("A");
+	    }
+	}
+
+NAME: llInsertString clamps any negative position to zero
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llInsertString("abc", -1, "X"));
+	        llOwnerSay(llInsertString("abc", -5, "X"));
+	        llOwnerSay(llInsertString("abc", 1, "X"));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("Xabc");
+	        llOwnerSay("Xabc");
+	        llOwnerSay("aXbc");
+	    }
+	}
+
+NAME: llOrd indexes negatives from the end
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llOrd("abc", -1));
+	        llOwnerSay((string)llOrd("abc", -3));
+	        llOwnerSay((string)llOrd("abc", -4));
+	        llOwnerSay((string)llOrd("abc", 1));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("99");
+	        llOwnerSay("97");
+	        llOwnerSay("0");
+	        llOwnerSay("98");
+	    }
+	}

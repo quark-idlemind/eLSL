@@ -2124,6 +2124,18 @@ Loop:
 		}
 	}
 
+	// A single-index list slice assignment (L[i] = value) aliases the SAME
+	// index node into both llListReplaceList index slots, so a non-trivial
+	// index would be evaluated twice (L[bump()] = 9 would run bump() twice).
+	// Slice.Expand runs before CheckSideEfects, so hasSideEffect is
+	// unreliable here.  Reject non-trivial indices like the string replace
+	// path below; the user must hoist the index manually.
+	if left == LIST && s.Value != nil && s.Start == s.Stop &&
+		structIndexNotTrivial(s.Start) {
+		s.Start.YYp().Errorf("list slice assignment index has potential side effects; hoist it to a temporary variable: %v", s.Start)
+		return nil
+	}
+
 	switch {
 	case left == LIST && right == LIST:
 		// s.name[...] = []value

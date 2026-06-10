@@ -611,7 +611,9 @@ count from the end: `str[-1:]` is the last character.
 `str = llInsertString(llDeleteSubString(str,i,j), i, s)` which references
 `i` twice.  If `i` has potential side effects (a function call or any
 expression that is not a constant or simple variable read), the compiler
-rejects the slice and asks you to hoist the index into a local first.
+rejects the slice and asks you to hoist the index into a local first.  The
+same rule applies to the single-index list assignment `list[i] = v`, which
+expands to `llListReplaceList(list, (list)v, i, i)` -- `i` twice again.
 
 ## Structures
 
@@ -935,10 +937,10 @@ if (count < limit) { ... }
 
 ### Write Chain Folding
 
-When a local variable (or global variable used in only one function) starts
-with a constant value and is only modified by constant operations before its
-single read point, the entire sequence is evaluated at compile time.  The
-variable and all intermediate writes are removed.
+When a local variable starts with a constant value and is only modified by
+constant operations before its single read point, the entire sequence is
+evaluated at compile time.  The variable and all intermediate writes are
+removed.
 
 ```
 integer n = 10;
@@ -950,6 +952,11 @@ llOwnerSay((string)n);
 
 This works for all types including vectors and rotations, including field
 assignments like `v.x = 1.0`.
+
+A global variable with a constant initializer that is used in only one
+function is folded the same way, but only when that function never WRITES
+it: unlike a local, a global keeps its value across calls, so a written
+global is stateful and is left alone.
 
 ### Dead Code Elimination
 
@@ -1194,7 +1201,7 @@ and the savings calculation differs.
 | `x * 0`          | `0`                | --           | when x has no side effect |
 | `x * 1`          | `x`                | --           |                         |
 | `x / 1`          | `x`                | --           | integer                 |
-| `x / c`          | `x * (1/c)`        | --           | float/vector, constant divisor |
+| `x / c`          | `x * (1/c)`        | --           | float/vector, power-of-two divisor (any other reciprocal rounds and could drift the result by 1 ulp) |
 | `0 / x`          | `0`                | --           | when x has no side effect |
 | `x << 0`         | `x`                | --           | side-effect-free only   |
 | `x << 1`         | `x + x`            | ~10 bytes    | integer variable        |
@@ -1263,7 +1270,7 @@ call is evaluated at compile time and replaced with the result:
 | `llSin`, `llCos`, `llTan`, `llAsin`, `llAtan2` |
 | `llFloor`, `llCeil`, `llRound` |
 | `llEuler2Rot` (when argument vector is constant) |
-| `llModPow` |
+| `llModPow` (positive exponent and modulus only; SL's negative-modulus behavior is not reproduced) |
 | `llStringLength`, `llGetSubString`, `llSubStringIndex` |
 | `llToUpper`, `llToLower` |
 | `llInsertString`, `llDeleteSubString` |

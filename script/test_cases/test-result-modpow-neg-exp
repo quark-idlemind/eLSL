@@ -1,0 +1,13 @@
+// Probe (fabel review 2026-06-10): llModPow reinterprets all arguments as
+// uint32 (no signed reduction, no modular inverse for negative exponents).
+// In-world: llModPow(2, -1, 5) == 3 (== 2^4294967295 mod 5).  This pins the
+// dual-run (constant-fold vs lslsim) to the SL-correct value.
+NAME: llmodpow negative exponent fold vs sim
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llModPow(2, -1, 5));
+	    }
+	}
+RESULT:
+	3

@@ -1,0 +1,65 @@
+// Regressions (fabel review 2026-06-09, fixed same day): three autoInlineOne
+// bugs via the forced $inline path.  NOTE: $inline expands in Translate, which
+// runs in BOTH harness modes, so these RESULT expectations are hand-derived
+// from real call semantics -- never from "what both runs print".
+
+// (A) A side-effecting non-call argument (G++) must be captured in a temp,
+// not substituted at each parameter use (it would increment twice).
+NAME: inline non-call SE arg used twice
+INPUT:
+	integer G = 0;
+	$inline integer twice(integer x) { return x + x; }
+	default {
+	    state_entry() {
+	        integer r = twice(G++);
+	        llOwnerSay((string)r);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	0
+	1
+
+// (B) Pass-by-value snapshot: the body writes global G, so the argument G
+// must be captured in a temp before the body runs.
+NAME: inline arg reads variable the body writes
+INPUT:
+	integer G = 1;
+	$inline integer f(integer p) {
+	    G = 99;
+	    return p + p;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(G));
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	2
+	99
+
+// (C) General-path hoist reorder: binop operands evaluate RIGHT-to-left, so
+// in `f2(1) + m()` the m() call runs before f2.  Hoisting f2's multi-return
+// body above the statement would reorder the trace, so the inliner refuses
+// -- and for a forced $inline that surfaces as a compile error rather than
+// a silent miscompile.  (The cost-based auto-inline variant of this case,
+// in test-result-autoinline-probes, converges to a correct inline instead.)
+NAME: inline general path refuses hoist past earlier-evaluated operand
+INPUT:
+	string T = "";
+	integer m() { T += "m"; return 1; }
+	$inline integer f2(integer x) {
+	    T += "f";
+	    if (x) return 10;
+	    return 20;
+	}
+	default {
+	    state_entry() {
+	        integer r = f2(1) + m();
+	        llOwnerSay((string)r);
+	        llOwnerSay(T);
+	    }
+	}
+ERROR:
+	could not be inlined

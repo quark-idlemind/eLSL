@@ -357,9 +357,12 @@ func (s *Script) MergeVars() {
 		// ---------------------------------------------------------------
 		// Phase 2: parameter slot reuse
 		//
-		// For each parameter p (type T): if p is not read after statement
-		// lastReadIdx, any body-level local of type T declared at index >
-		// lastReadIdx can be merged into p's slot (no new decl needed).
+		// For each parameter p (type T): if p is not referenced after
+		// statement lastRefIdx, any body-level local of type T declared at
+		// index > lastRefIdx can be merged into p's slot (no new decl
+		// needed).  The boundary must advance on WRITES as well as reads: a
+		// write to p after its last read is kept by CheckVars (p has earlier
+		// reads), and after a merge it would clobber the local.
 		// ---------------------------------------------------------------
 		if len(params) == 0 {
 			s.needsReparent = true
@@ -408,13 +411,13 @@ func (s *Script) MergeVars() {
 					continue
 				}
 
-				// Find the last body-statement index where param is read.
-				// Scan forward, updating on each VReferenced hit.
-				lastReadIdx := -1
+				// Find the last body-statement index where param is
+				// referenced -- read OR written (any non-VIgnored status).
+				lastRefIdx := -1
 				for i, stmt := range body.Statements {
 					b := &Block{Statements: []Statement{stmt}}
-					if b.VariableStatus(param.Source.Uid) == VReferenced {
-						lastReadIdx = i
+					if b.VariableStatus(param.Source.Uid) != VIgnored {
+						lastRefIdx = i
 					}
 				}
 
@@ -430,11 +433,11 @@ func (s *Script) MergeVars() {
 
 					if bv.synthetic {
 						// Synthetic __ZZ* slot: eligible if it is not used (read or
-						// written) anywhere in body.Statements[0..lastReadIdx].
+						// written) anywhere in body.Statements[0..lastRefIdx].
 						// The __ZZ* VariableDecl itself returns VIgnored for its own
 						// uid, so only actual reads/writes in that range disqualify.
-						if lastReadIdx >= 0 {
-							prefix := &Block{Statements: body.Statements[:lastReadIdx+1]}
+						if lastRefIdx >= 0 {
+							prefix := &Block{Statements: body.Statements[:lastRefIdx+1]}
 							if prefix.VariableStatus(bv.src.Uid) != VIgnored {
 								continue
 							}
@@ -471,8 +474,9 @@ func (s *Script) MergeVars() {
 						break
 					}
 
-					// Regular local: declaration must be after param's last read.
-					if bv.idx <= lastReadIdx {
+					// Regular local: declaration must be after param's last
+					// reference (read or write).
+					if bv.idx <= lastRefIdx {
 						continue
 					}
 

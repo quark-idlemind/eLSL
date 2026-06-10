@@ -1,0 +1,24 @@
+// Regression (fabel review 2026-06-09, Bug 9, fixed 2026-06-10): ExpandLen
+// folded $len("...") to the byte length of the ENCODED literal; the
+// non-constant lowering is llStringLength, which counts code points of the
+// decoded string.  $len("héllo") must be 5 (not 6 UTF-8 bytes) and an escape
+// like \n counts as 1 character (not 2).  ExpandLen runs in Translate, so
+// the RESULT dual-run is blind to this -- OUTPUT pins the constant.
+
+NAME: len counts code points not encoded bytes
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)$len("héllo"));
+	        llOwnerSay((string)$len("a\nb"));
+	        llOwnerSay((string)$len("abc"));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("5");
+	        llOwnerSay("3");
+	        llOwnerSay("3");
+	    }
+	}
