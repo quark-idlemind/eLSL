@@ -2,6 +2,37 @@ package script
 
 import "fmt"
 
+// declBlockHasLabelAfter reports whether t's enclosing block contains a
+// *Label statement at or after t's own position.  Used to block constant
+// propagation of a write-once local across a jump that may bypass the
+// declaration (see isLabelStmt).
+func declBlockHasLabelAfter(t *VariableDecl) bool {
+	aStmt, ok := t.Parent().(*AStatement)
+	if !ok {
+		return false
+	}
+	block, ok := aStmt.Parent().(*Block)
+	if !ok {
+		return false
+	}
+	idx := -1
+	for i, stmt := range block.Statements {
+		if stmt == Statement(aStmt) {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return false
+	}
+	for _, stmt := range block.Statements[idx+1:] {
+		if isLabelStmt(stmt) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Script) ElideUnusedAssignments() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
@@ -249,6 +280,14 @@ func (s *Script) CheckVars() {
 			return true
 		}
 		if t.Value == nil || !isConstant(t.Value) {
+			return true
+		}
+		// A label later in the same block is a join point with unknown
+		// predecessors: a jump may reach it having bypassed this
+		// declaration entirely, leaving the variable at its type default
+		// rather than this constant.  See FoldWriteChains/isLabelStmt for
+		// the same reasoning.
+		if declBlockHasLabelAfter(t) {
 			return true
 		}
 		// When a constant list variable is read more than once, inlining it

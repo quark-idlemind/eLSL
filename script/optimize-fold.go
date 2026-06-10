@@ -92,6 +92,20 @@ func foldDefaultVal(yy yySymType, typ KeyWord) Expression {
 	return nil
 }
 
+// isLabelStmt reports whether stmt is (or wraps) a *Label.  Labels are
+// constructed directly as Statements but the statement-list grammar rule
+// wraps every statement in an *AStatement, so both forms can occur.
+func isLabelStmt(stmt Statement) bool {
+	if _, ok := stmt.(*Label); ok {
+		return true
+	}
+	if aStmt, ok := stmt.(*AStatement); ok {
+		_, ok := aStmt.Node.(*Label)
+		return ok
+	}
+	return false
+}
+
 // tryFoldChain scans stmts after a VariableDecl to see if the variable can be
 // fully constant-folded.  Returns true if it succeeds.
 func (s *Script) tryFoldChain(src *Source, initVal Expression, stmts []Statement, declStmt *AStatement) bool {
@@ -107,6 +121,14 @@ func (s *Script) tryFoldChain(src *Source, initVal Expression, stmts []Statement
 	var readAStmt Node
 
 	for _, stmt := range stmts {
+		// A label is a join point with unknown predecessors: a jump may
+		// reach it having bypassed the writes (or even the declaration)
+		// tracked so far, so currentVal can no longer be trusted.  Bail
+		// before any further write/read is folded against it.
+		if readAStmt == nil && isLabelStmt(stmt) {
+			return false
+		}
+
 		if !foldHasUID(stmt, uid) {
 			continue
 		}
@@ -291,6 +313,12 @@ func (s *Script) tryFoldNonConstList(src *Source, initVal Expression, stmts []St
 	// written before the read or if uid itself is written.
 	var readAStmt Node
 	for _, stmt := range stmts {
+		// A label is a join point: a jump may reach it having bypassed the
+		// declaration or a dep write tracked so far, so the dependency
+		// analysis below can no longer be trusted.  See tryFoldChain.
+		if readAStmt == nil && isLabelStmt(stmt) {
+			return false
+		}
 		if !foldHasUID(stmt, uid) {
 			// Stmt doesn't reference uid directly, but it might write a dep.
 			// Only matters before we find the read.

@@ -411,6 +411,45 @@ The remaining fabel-review fixes (Bugs 1, 2, 4, 5, 6, 7, 9, 13-16; fixed
   `utf8.RuneCountInString(decodeLSLString(...))`.  Translate-phase, dual-run
   blind: OUTPUT pins (`test-len-runes`).
 
+### A `@label` is a join point: write-chain const-prop must not cross it (E8, 2026-06-10)
+
+`FoldWriteChains`/`tryFoldChain`, `tryFoldNonConstList`, and the write-once
+constant propagation in `CheckVars` (optimize-vars.go) all track a local
+variable's value across the statements following its declaration.  None of
+them had any handling of `*Label`, so a value tracked before a label survived
+across it -- even though a `jump` can reach that label having bypassed the
+declaration or a tracked write entirely.  Two live-confirmed cases
+(`sl_bench/verify-edge-06-mergevars.lsl`, `verify-edge-30-deadstore.lsl`):
+
+```
+if (one()) jump skip;
+integer x = 5;
+@skip;
+llOwnerSay((string)x);   // live SL: 0 (x's decl was skipped -> type default)
+                         // buggy opt folded this to 5
+
+integer x = 5;
+if (one()) jump skip;
+x = 7;
+@skip;
+llOwnerSay((string)x);   // live SL: 5 (the x = 7 was skipped)
+                         // buggy opt folded this to 7
+```
+
+A label is a join point with unknown predecessors, so any value tracked
+before it must be treated as unknown afterward.  Fix: `isLabelStmt`
+(optimize-fold.go) recognizes a `*Label` (directly or wrapped in
+`*AStatement`, both forms occur); `tryFoldChain` and `tryFoldNonConstList`
+bail outright if a label appears before the read site is found, and
+`declBlockHasLabelAfter` (optimize-vars.go) blocks the write-once constant
+propagation when a label follows the declaration in the same block.  Once
+labels kill tracked values, a `jump` itself needs no special handling.
+`FoldGlobalWriteChains`/`tryFoldGlobal` is unaffected: it only folds
+READ-ONLY globals, so `currentVal` is always the compile-time initializer
+regardless of control flow.  `$switch` lowering is also unaffected -- case
+arms sit inside `If` blocks, which already reset write-chain tracking.
+(`test-result-fold-label-join`)
+
 ### Inlining must preserve the implicit argument->parameter conversion
 
 A function call performs an implicit conversion when an argument's type differs

@@ -1,0 +1,36 @@
+// Regression: a label is a join point with unknown predecessors.  A jump may
+// reach the label having bypassed a tracked declaration or write, so the
+// optimizer's local write-chain const-prop (FoldWriteChains and the
+// write-once constant propagation in CheckVars) must not assume a value
+// tracked before the label still holds after it.
+
+NAME:	declaration jumped over reads as the type default, not the initializer
+INPUT:
+	integer one() { return 1; }
+	default {
+	    state_entry() {
+	        if (one())
+	            jump skip;
+	        integer x = 5;
+	        @skip;
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	0
+
+NAME:	overwrite jumped over must not be applied at the read site
+INPUT:
+	integer one() { return 1; }
+	default {
+	    state_entry() {
+	        integer x = 5;
+	        if (one())
+	            jump skip;
+	        x = 7;
+	        @skip;
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	5
