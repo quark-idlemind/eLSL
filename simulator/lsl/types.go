@@ -2,7 +2,6 @@ package lsl
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 )
@@ -27,7 +26,9 @@ type (
 	Rotation = Quaternion
 )
 
-// AsInteger converts an LSL value (any of the LSL types) to Integer.
+// AsInteger converts an LSL value (any of the LSL types) to Integer.  String
+// values prefix-parse like (integer)"..." in SL (see ParseLSLInt); Key values
+// do not convert (UNPROBED but matches current sim behavior, Fix-Plan.md 2.10).
 func AsInteger(v any) Integer {
 	switch x := v.(type) {
 	case Integer:
@@ -35,29 +36,15 @@ func AsInteger(v any) Integer {
 	case Float:
 		return Integer(x)
 	case String:
-		s := strings.TrimSpace(string(x))
-		if strings.HasPrefix(s, "0x") || strings.HasPrefix(s, "0X") {
-			n, err := strconv.ParseInt(s[2:], 16, 64)
-			if err == nil {
-				return Integer(n)
-			}
-		}
-		n, err := strconv.ParseInt(s, 10, 64)
-		if err == nil {
-			return Integer(n)
-		}
-		f, err := strconv.ParseFloat(s, 64)
-		if err == nil {
-			return Integer(f)
-		}
-		return 0
+		return Integer(ParseLSLInt(string(x)))
 	case Key:
 		return 0
 	}
 	return 0
 }
 
-// AsFloat converts an LSL value to Float.
+// AsFloat converts an LSL value to Float.  String values prefix-parse like
+// (float)"..." in SL (see ParseLSLFloat); Key values do not convert.
 func AsFloat(v any) Float {
 	switch x := v.(type) {
 	case Integer:
@@ -65,11 +52,7 @@ func AsFloat(v any) Float {
 	case Float:
 		return x
 	case String:
-		f, err := strconv.ParseFloat(strings.TrimSpace(string(x)), 32)
-		if err != nil {
-			return 0
-		}
-		return Float(f)
+		return Float(ParseLSLFloat(string(x)))
 	case Key:
 		return 0
 	}
@@ -159,17 +142,13 @@ func parseQuaternion(s string) Quaternion {
 	return Quaternion{S: 1}
 }
 
+// formatFloat formats f for list/string conversion (llList2String,
+// llDumpList2String, etc) using SL's G7 rule -- see FormatFloatPrec.  Vector
+// and Quaternion components use this same 6-decimal form (probed in-world:
+// llList2String([<1.0,2.0,3.0>],0) == "<1.000000, 2.000000, 3.000000>"),
+// unlike the (string) cast of a vector which uses 5 decimals.
 func formatFloat(f Float) string {
-	if math.IsInf(float64(f), 1) {
-		return "Infinity"
-	}
-	if math.IsInf(float64(f), -1) {
-		return "-Infinity"
-	}
-	if math.IsNaN(float64(f)) {
-		return "NaN"
-	}
-	return strconv.FormatFloat(float64(f), 'f', 6, 32)
+	return FormatFloatPrec(float64(f), 6)
 }
 
 // lslIdx converts an LSL index (possibly negative) to a Go index.

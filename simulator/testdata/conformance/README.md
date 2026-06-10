@@ -35,6 +35,7 @@ not conformance.
 | `json`       | `llJsonGetValue` / `llJsonSetValue` / `llJsonValueType` over scalars, nesting, arrays, bool/null, `JSON_APPEND`, `JSON_DELETE` |
 | `liststats`  | every `llListStatistics` operation (SUM, MEAN, MIN/MAX, RANGE, MEDIAN, STD_DEV (sample, n-1), SUM_SQUARES, NUM_COUNT, GEOMETRIC_MEAN) |
 | `unicode`    | non-ASCII strings are indexed by CODE POINT (a supplementary emoji has length 1): `llStringLength`, `llGetSubString`, `llSubStringIndex`, `llDeleteSubString`, `llInsertString` |
+| `edge`       | boundary and quirk behavior: integer overflow wrap, shift counts outside 0..31, string-to-number parsing quirks (hex, overflow, junk), Infinity/NaN/-0.0, out-of-range float-to-integer casts, llRound at halves, math-builtin domain edges, malformed vector/rotation casts, key truthiness, conditional truthiness of every type, inverted/out-of-range indices, the type-strict llList2X / llListFindList matrix, list-context float formatting, llListSort strides, llParseString2List separator limit, list `!=` length semantics.  Math-Error triggers (any division/modulo by zero, INT_MIN / -1, llAbs(INT_MIN), llModPow(x,y,0)) are deliberately EXCLUDED -- they halt the in-world script before `DONE` |
 
 ## How the golden files were captured
 

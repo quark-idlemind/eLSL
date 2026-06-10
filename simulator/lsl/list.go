@@ -5,6 +5,7 @@ import (
 	"math/rand"
 	"sort"
 	"strings"
+	"unicode/utf8"
 )
 
 func LLGetListLength(l List) Integer {
@@ -19,65 +20,142 @@ func LLList2String(l List, i Integer) String {
 	return AsString(l[idx])
 }
 
+// LLList2Integer converts the element to Integer.  SL does not convert
+// freely between types: Integer/Float numerics convert, String prefix-parses
+// (ParseLSLInt), and Key/Vector/Quaternion all yield 0 (probed in-world,
+// Fix-Plan.md item 2.10).
 func LLList2Integer(l List, i Integer) Integer {
 	idx := lslIdx(i, len(l))
 	if idx < 0 || idx >= len(l) {
 		return 0
 	}
-	return AsInteger(l[idx])
+	switch x := l[idx].(type) {
+	case Integer:
+		return x
+	case Float:
+		return Integer(x)
+	case String:
+		return Integer(ParseLSLInt(string(x)))
+	}
+	return 0
 }
 
+// LLList2Float converts the element to Float; same matrix as LLList2Integer.
 func LLList2Float(l List, i Integer) Float {
 	idx := lslIdx(i, len(l))
 	if idx < 0 || idx >= len(l) {
 		return 0
 	}
-	return AsFloat(l[idx])
+	switch x := l[idx].(type) {
+	case Integer:
+		return Float(x)
+	case Float:
+		return x
+	case String:
+		return Float(ParseLSLFloat(string(x)))
+	}
+	return 0
 }
 
+// LLList2Vector returns the element only if it is itself a Vector; everything
+// else (including a string like "<1,2,3>", which does NOT parse) yields
+// ZERO_VECTOR (probed in-world, Fix-Plan.md item 2.10).
 func LLList2Vector(l List, i Integer) Vector {
 	idx := lslIdx(i, len(l))
 	if idx < 0 || idx >= len(l) {
 		return Vector{}
 	}
-	return AsVector(l[idx])
+	if v, ok := l[idx].(Vector); ok {
+		return v
+	}
+	return Vector{}
 }
 
+// LLList2Rot returns the element only if it is itself a Quaternion;
+// everything else yields <0,0,0,1> (probed in-world, Fix-Plan.md item 2.10).
 func LLList2Rot(l List, i Integer) Quaternion {
 	idx := lslIdx(i, len(l))
 	if idx < 0 || idx >= len(l) {
 		return Quaternion{S: 1}
 	}
-	return AsQuaternion(l[idx])
+	if q, ok := l[idx].(Quaternion); ok {
+		return q
+	}
+	return Quaternion{S: 1}
 }
 
+// LLList2Key returns the element's text only if it is a String or Key;
+// everything else (and out-of-range) yields "" -- NOT NULL_KEY (probed
+// in-world, Fix-Plan.md item 2.10).
 func LLList2Key(l List, i Integer) Key {
 	idx := lslIdx(i, len(l))
 	if idx < 0 || idx >= len(l) {
-		return "00000000-0000-0000-0000-000000000000"
+		return ""
 	}
-	return AsKey(l[idx])
+	switch x := l[idx].(type) {
+	case String:
+		return Key(x)
+	case Key:
+		return x
+	}
+	return ""
 }
 
 func LLList2List(l List, start, end Integer) List {
 	n := len(l)
 	st := lslIdx(start, n)
 	en := lslIdx(end, n)
-	if st < 0 || en < st || st >= n {
+	if st > en {
+		// Inverted ("exclusion") range: prefix[0..end] + suffix[start..n-1],
+		// keeping original order (probed in-world, Fix-Plan.md item 2.11).
+		result := List{}
+		if pe := en; pe >= 0 {
+			if pe >= n {
+				pe = n - 1
+			}
+			result = append(result, l[:pe+1]...)
+		}
+		if ss := st; ss < n {
+			if ss < 0 {
+				ss = 0
+			}
+			result = append(result, l[ss:]...)
+		}
+		return result
+	}
+	lo, hi, ok := rangeKeep(st, en, n)
+	if !ok {
 		return List{}
 	}
-	if en >= n {
-		en = n - 1
-	}
-	cp := make(List, en-st+1)
-	copy(cp, l[st:en+1])
+	cp := make(List, hi-lo+1)
+	copy(cp, l[lo:hi+1])
 	return cp
 }
 
+// LLListReplaceList implements SL's edge-case behavior for out-of-range and
+// inverted start/end (probed in-world, Fix-Plan.md item 2.12):
+//
+//  1. end still negative after wrapping -> dest unchanged, src dropped.
+//  2. start >= len(dest) -> append src (end ignored).
+//  3. start > end (inverted, in range) -> dest[end+1..start-1] + src.
+//  4. normal -> dest[0..start-1] + src + dest[end+1..], clamping start >= 0
+//     and end <= len(dest)-1 (the start<0-but-end>=0 combination is UNPROBED;
+//     this clamp is the conservative guess).
 func LLListReplaceList(dest, src List, start, end Integer) List {
 	n := len(dest)
 	st := lslIdx(start, n)
 	en := lslIdx(end, n)
+	if en < 0 {
+		return append(List{}, dest...)
+	}
+	if st >= n {
+		result := append(List{}, dest...)
+		return append(result, src...)
+	}
+	if st > en {
+		result := append(List{}, dest[en+1:st]...)
+		return append(result, src...)
+	}
 	if st < 0 {
 		st = 0
 	}
@@ -87,9 +165,7 @@ func LLListReplaceList(dest, src List, start, end Integer) List {
 	var result List
 	result = append(result, dest[:st]...)
 	result = append(result, src...)
-	if en+1 < n {
-		result = append(result, dest[en+1:]...)
-	}
+	result = append(result, dest[en+1:]...)
 	return result
 }
 
@@ -116,11 +192,32 @@ func LLDeleteSubList(l List, start, end Integer) List {
 	n := len(l)
 	st := lslIdx(start, n)
 	en := lslIdx(end, n)
-	if st < 0 || st > en {
-		return append(List{}, l...)
+	if st > en {
+		// Inverted ("exclusion") range: deleting prefix[0..end]+suffix[start..]
+		// keeps the complement [end+1..start-1] (probed in-world,
+		// Fix-Plan.md item 2.11).
+		lo, hi := en+1, st-1
+		if lo < 0 {
+			lo = 0
+		}
+		if hi >= n {
+			hi = n - 1
+		}
+		if lo > hi || lo >= n || hi < 0 {
+			return List{}
+		}
+		cp := make(List, hi-lo+1)
+		copy(cp, l[lo:hi+1])
+		return cp
+	}
+	if st < 0 {
+		st = 0
 	}
 	if en >= n {
 		en = n - 1
+	}
+	if st > en {
+		return append(List{}, l...)
 	}
 	var result List
 	result = append(result, l[:st]...)
@@ -165,97 +262,244 @@ func LLList2CSV(l List) String {
 	return String(strings.Join(parts, ", "))
 }
 
+// LLCSV2List splits on commas that are not nested inside angle brackets
+// (so a vector/rotation literal like "<1,2,3>" stays a single element), then
+// strips at most one leading space from each element -- trailing whitespace
+// and any extra leading whitespace is kept (probed in-world, Fix-Plan.md
+// item 2.14).
 func LLCSV2List(s String) List {
-	parts := strings.Split(string(s), ",")
+	str := string(s)
+	var parts []string
+	depth := 0
+	last := 0
+	for i, c := range str {
+		switch c {
+		case '<':
+			depth++
+		case '>':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				parts = append(parts, str[last:i])
+				last = i + 1
+			}
+		}
+	}
+	parts = append(parts, str[last:])
+
 	vals := make(List, len(parts))
 	for i, p := range parts {
-		vals[i] = String(strings.TrimSpace(p))
+		vals[i] = String(strings.TrimPrefix(p, " "))
 	}
 	return vals
 }
 
-func LLParseString2List(s String, seps, spacers List) List {
-	result := []string{string(s)}
+// parseStringList implements the shared scan for llParseString2List and
+// llParseStringKeepNulls (probed in-world, Fix-Plan.md item 2.15): a single
+// left-to-right scan over s, testing each separator (in list order) then
+// each spacer (in list order) at every position.  The first match wins;
+// separators are discarded, spacers are emitted as their own element.  Only
+// the first 8 non-empty separators and first 8 non-empty spacers are used.
+// llParseString2List drops empty parts; llParseStringKeepNulls keeps them
+// (spacer elements are never empty since empty spacers are ignored).
+func parseStringList(s String, seps, spacers List, keepNulls bool) List {
+	str := string(s)
+
+	var sepStrs, spacerStrs []string
 	for _, sep := range seps {
-		sepStr := string(AsString(sep))
-		if sepStr == "" {
+		if len(sepStrs) >= 8 {
+			break
+		}
+		if ss := string(AsString(sep)); ss != "" {
+			sepStrs = append(sepStrs, ss)
+		}
+	}
+	for _, sp := range spacers {
+		if len(spacerStrs) >= 8 {
+			break
+		}
+		if ss := string(AsString(sp)); ss != "" {
+			spacerStrs = append(spacerStrs, ss)
+		}
+	}
+
+	var vals List
+	tokenStart := 0
+	for i := 0; i < len(str); {
+		rest := str[i:]
+		matched := false
+		for _, sep := range sepStrs {
+			if strings.HasPrefix(rest, sep) {
+				vals = append(vals, String(str[tokenStart:i]))
+				i += len(sep)
+				tokenStart = i
+				matched = true
+				break
+			}
+		}
+		if matched {
 			continue
 		}
-		var next []string
-		for _, part := range result {
-			next = append(next, strings.Split(part, sepStr)...)
+		for _, sp := range spacerStrs {
+			if strings.HasPrefix(rest, sp) {
+				vals = append(vals, String(str[tokenStart:i]), String(sp))
+				i += len(sp)
+				tokenStart = i
+				matched = true
+				break
+			}
 		}
-		result = next
-	}
-	vals := make(List, 0, len(result))
-	for _, r := range result {
-		if r != "" {
-			vals = append(vals, String(r))
-		}
-	}
-	return vals
-}
-
-func LLParseStringKeepNulls(s String, seps, spacers List) List {
-	result := []string{string(s)}
-	for _, sep := range seps {
-		sepStr := string(AsString(sep))
-		if sepStr == "" {
+		if matched {
 			continue
 		}
-		var next []string
-		for _, part := range result {
-			next = append(next, strings.Split(part, sepStr)...)
-		}
-		result = next
+		_, size := utf8.DecodeRuneInString(rest)
+		i += size
 	}
-	vals := make(List, len(result))
-	for i, r := range result {
-		vals[i] = String(r)
-	}
-	return vals
-}
+	vals = append(vals, String(str[tokenStart:]))
 
-func LLListSort(l List, stride, ascending Integer) List {
-	cp := make(List, len(l))
-	copy(cp, l)
-	s := int(stride)
-	if s < 1 {
-		s = 1
+	if keepNulls {
+		return vals
 	}
-	nChunks := len(cp) / s
-	chunks := make([]List, nChunks)
-	for i := range chunks {
-		chunks[i] = cp[i*s : (i+1)*s]
-	}
-	asc := ascending != 0
-	sort.SliceStable(chunks, func(i, j int) bool {
-		a, b := chunks[i][0], chunks[j][0]
-		var less bool
-		switch ax := a.(type) {
-		case Integer:
-			less = ax < AsInteger(b)
-		case Float:
-			less = ax < AsFloat(b)
-		default:
-			less = string(AsString(a)) < string(AsString(b))
+	out := make(List, 0, len(vals))
+	for _, v := range vals {
+		if v.(String) != "" {
+			out = append(out, v)
 		}
-		if asc {
-			return less
-		}
-		return !less
-	})
-	out := make(List, 0, len(cp))
-	for _, chunk := range chunks {
-		out = append(out, chunk...)
 	}
 	return out
 }
 
+func LLParseString2List(s String, seps, spacers List) List {
+	return parseStringList(s, seps, spacers, false)
+}
+
+func LLParseStringKeepNulls(s String, seps, spacers List) List {
+	return parseStringList(s, seps, spacers, true)
+}
+
+// listTypeClass groups elements for llListSort: only elements whose head
+// class matches are reordered relative to each other (probed in-world,
+// Fix-Plan.md item 2.13 -- e.g. llListSort([2, 1.9], 1, 1) == [2, 1.9]
+// because Integer and Float are separate classes).
+func listTypeClass(v any) int {
+	switch v.(type) {
+	case Integer:
+		return 0
+	case Float:
+		return 1
+	case String:
+		return 2
+	case Vector:
+		return 3
+	case Key:
+		return 4
+	case Quaternion:
+		return 5
+	case List:
+		return 6
+	}
+	return -1
+}
+
+// listLess compares two head elements of the same type class for ascending
+// order (probed in-world, Fix-Plan.md item 2.13).  Quaternion and List
+// classes are left in their original relative order: rotation ordering is
+// UNPROBED and lists-of-lists were not probed either.
+func listLess(class int, a, b any) bool {
+	switch class {
+	case 0:
+		return a.(Integer) < b.(Integer)
+	case 1:
+		return a.(Float) < b.(Float)
+	case 2:
+		return string(a.(String)) < string(b.(String))
+	case 3:
+		return LLVecMag(a.(Vector)) < LLVecMag(b.(Vector))
+	case 4:
+		// Key ordering is UNPROBED; assume ordinal string comparison.
+		return string(a.(Key)) < string(b.(Key))
+	}
+	return false
+}
+
+// LLListSort sorts l in chunks of size stride, grouping chunks by the type
+// class of their first element and sorting only within each class (probed
+// in-world, Fix-Plan.md item 2.13).  If len(l) is not a multiple of stride,
+// l is returned unchanged (the prior implementation silently dropped the
+// remainder).
+func LLListSort(l List, stride, ascending Integer) List {
+	s := int(stride)
+	if s < 1 {
+		s = 1
+	}
+	if len(l)%s != 0 {
+		return append(List{}, l...)
+	}
+	nChunks := len(l) / s
+	chunks := make([]List, nChunks)
+	for i := range chunks {
+		chunks[i] = l[i*s : (i+1)*s]
+	}
+	asc := ascending != 0
+
+	// Group chunk indices by the type class of their head element.
+	groups := map[int][]int{}
+	for i, chunk := range chunks {
+		class := listTypeClass(chunk[0])
+		groups[class] = append(groups[class], i)
+	}
+
+	out := make([]List, nChunks)
+	copy(out, chunks)
+	for class, indices := range groups {
+		if class == 5 || class == 6 || class == -1 || len(indices) < 2 {
+			// Quaternion/List/unknown classes: leave unsorted within class.
+			continue
+		}
+		group := make([]List, len(indices))
+		for i, idx := range indices {
+			group[i] = chunks[idx]
+		}
+		sort.SliceStable(group, func(i, j int) bool {
+			if asc {
+				return listLess(class, group[i][0], group[j][0])
+			}
+			return listLess(class, group[j][0], group[i][0])
+		})
+		for i, idx := range indices {
+			out[idx] = group[i]
+		}
+	}
+
+	result := make(List, 0, len(l))
+	for _, chunk := range out {
+		result = append(result, chunk...)
+	}
+	return result
+}
+
+// LLListRandomize shuffles l in stride-sized chunks, keeping each chunk's
+// elements together (the prior implementation ignored stride entirely).
 func LLListRandomize(l List, stride Integer) List {
-	cp := make(List, len(l))
-	copy(cp, l)
-	rand.Shuffle(len(cp), func(i, j int) { cp[i], cp[j] = cp[j], cp[i] })
+	s := int(stride)
+	if s < 1 {
+		s = 1
+	}
+	if len(l)%s != 0 {
+		return append(List{}, l...)
+	}
+	nChunks := len(l) / s
+	order := make([]int, nChunks)
+	for i := range order {
+		order[i] = i
+	}
+	rand.Shuffle(nChunks, func(i, j int) { order[i], order[j] = order[j], order[i] })
+	cp := make(List, 0, len(l))
+	for _, idx := range order {
+		cp = append(cp, l[idx*s:(idx+1)*s]...)
+	}
 	return cp
 }
 

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+
+	"github.com/quark-idlemind/elsl/script/lslmath"
 )
 
 func LLAbs(i Integer) Integer {
@@ -39,32 +41,34 @@ func LLRound(f Float) Integer {
 	return Integer(math.Floor(float64(f) + 0.5))
 }
 
+// LLLog matches SL: llLog(x) returns 0 for x <= 0 instead of -Inf/NaN.
 func LLLog(f Float) Float {
-	return Float(math.Log(float64(f)))
+	return Float(lslmath.LLLog(float32(f)))
 }
 
+// LLLog10 matches SL: llLog10(x) returns 0 for x <= 0 instead of -Inf/NaN.
 func LLLog10(f Float) Float {
-	return Float(math.Log10(float64(f)))
+	return Float(lslmath.LLLog10(float32(f)))
 }
 
 func LLSin(f Float) Float {
-	return Float(math.Sin(float64(f)))
+	return Float(lslmath.LLSin(float32(f)))
 }
 
 func LLCos(f Float) Float {
-	return Float(math.Cos(float64(f)))
+	return Float(lslmath.LLCos(float32(f)))
 }
 
 func LLTan(f Float) Float {
-	return Float(math.Tan(float64(f)))
+	return Float(lslmath.LLTan(float32(f)))
 }
 
 func LLAsin(f Float) Float {
-	return Float(math.Asin(float64(f)))
+	return Float(lslmath.LLAsin(float32(f)))
 }
 
 func LLAcos(f Float) Float {
-	return Float(math.Acos(float64(f)))
+	return Float(lslmath.LLAcos(float32(f)))
 }
 
 func LLAtan2(y, x Float) Float {
@@ -75,21 +79,27 @@ func LLFrand(mag Float) Float {
 	return Float(rand.Float64() * float64(mag))
 }
 
+// LLModPow matches Second Life's behavior: all three arguments are
+// reinterpreted as uint32 (no signed reduction, no modular inverse for
+// negative exponents -- they become huge positive exponents mod 2^32),
+// and the uint32 result is reinterpreted as int32.
 func LLModPow(base, exp, mod Integer) Integer {
-	b, e, m := int64(base), int64(exp), int64(mod)
+	b := uint64(uint32(base))
+	e := uint64(uint32(exp))
+	m := uint64(uint32(mod))
 	if m == 0 {
 		return 0
 	}
-	result := int64(1)
-	b = b % m
+	r := uint64(1)
+	b %= m
 	for e > 0 {
-		if e%2 == 1 {
-			result = (result * b) % m
+		if e&1 == 1 {
+			r = r * b % m
 		}
-		e /= 2
-		b = (b * b) % m
+		e >>= 1
+		b = b * b % m
 	}
-	return Integer(result)
+	return Integer(uint32(r))
 }
 
 func LLGenerateKey() Key {

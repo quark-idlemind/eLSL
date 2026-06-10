@@ -200,6 +200,12 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llSubStringIndex"] = func(_ *Sim, args []Value) Value {
 		return fromLSLInt(lsl.LLSubStringIndex(toLSLString(args, 0), toLSLString(args, 1)))
 	}
+	m["llChar"] = func(_ *Sim, args []Value) Value {
+		return fromLSLString(lsl.LLChar(toLSLInt(args, 0)))
+	}
+	m["llOrd"] = func(_ *Sim, args []Value) Value {
+		return fromLSLInt(lsl.LLOrd(toLSLString(args, 0), toLSLInt(args, 1)))
+	}
 	m["llToUpper"] = func(_ *Sim, args []Value) Value {
 		return fromLSLString(lsl.LLToUpper(toLSLString(args, 0)))
 	}

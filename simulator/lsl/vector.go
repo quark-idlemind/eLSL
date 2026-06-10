@@ -1,6 +1,10 @@
 package lsl
 
-import "math"
+import (
+	"math"
+
+	"github.com/quark-idlemind/elsl/script/lslmath"
+)
 
 func LLVecNorm(v Vector) Vector {
 	mag := math.Sqrt(float64(v.X*v.X + v.Y*v.Y + v.Z*v.Z))
@@ -26,18 +30,8 @@ func LLVecDist(a, b Vector) Float {
 }
 
 func LLEuler2Rot(v Vector) Quaternion {
-	cx := math.Cos(float64(v.X) / 2)
-	cy := math.Cos(float64(v.Y) / 2)
-	cz := math.Cos(float64(v.Z) / 2)
-	sx := math.Sin(float64(v.X) / 2)
-	sy := math.Sin(float64(v.Y) / 2)
-	sz := math.Sin(float64(v.Z) / 2)
-	return Quaternion{
-		X: Float(sx*cy*cz + cx*sy*sz),
-		Y: Float(cx*sy*cz - sx*cy*sz),
-		Z: Float(cx*cy*sz + sx*sy*cz),
-		S: Float(cx*cy*cz - sx*sy*sz),
-	}
+	q := lslmath.LLEuler2Rot([3]float32{float32(v.X), float32(v.Y), float32(v.Z)})
+	return Quaternion{X: Float(q.X), Y: Float(q.Y), Z: Float(q.Z), S: Float(q.S)}
 }
 
 func LLRot2Euler(r Quaternion) Vector {
@@ -95,6 +89,41 @@ func LLNormalizeRot(r Quaternion) Quaternion {
 	}
 }
 
+// LLAxes2Rot converts the fwd/left/up basis vectors (the rows of the
+// rotation matrix) to a quaternion using the standard matrix-to-quaternion
+// conversion (Fix-Plan.md item 2.18; UNPROBED, low usage).
 func LLAxes2Rot(fwd, left, up Vector) Quaternion {
-	return Quaternion{S: 1}
+	m00, m01, m02 := float64(fwd.X), float64(left.X), float64(up.X)
+	m10, m11, m12 := float64(fwd.Y), float64(left.Y), float64(up.Y)
+	m20, m21, m22 := float64(fwd.Z), float64(left.Z), float64(up.Z)
+
+	trace := m00 + m11 + m22
+	var x, y, z, w float64
+	switch {
+	case trace > 0:
+		s := math.Sqrt(trace+1) * 2
+		w = 0.25 * s
+		x = (m21 - m12) / s
+		y = (m02 - m20) / s
+		z = (m10 - m01) / s
+	case m00 > m11 && m00 > m22:
+		s := math.Sqrt(1+m00-m11-m22) * 2
+		w = (m21 - m12) / s
+		x = 0.25 * s
+		y = (m01 + m10) / s
+		z = (m02 + m20) / s
+	case m11 > m22:
+		s := math.Sqrt(1+m11-m00-m22) * 2
+		w = (m02 - m20) / s
+		x = (m01 + m10) / s
+		y = 0.25 * s
+		z = (m12 + m21) / s
+	default:
+		s := math.Sqrt(1+m22-m00-m11) * 2
+		w = (m10 - m01) / s
+		x = (m02 + m20) / s
+		y = (m12 + m21) / s
+		z = 0.25 * s
+	}
+	return Quaternion{X: Float(x), Y: Float(y), Z: Float(z), S: Float(w)}
 }

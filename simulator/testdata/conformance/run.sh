@@ -55,7 +55,7 @@ check() {
 
 run_all() {
 	opt=$1
-	for t in eval-order operators flow builtins escapes json liststats unicode; do
+	for t in eval-order operators flow builtins escapes json liststats unicode edge; do
 		check "$t" no "$opt"
 	done
 	check state yes "$opt"

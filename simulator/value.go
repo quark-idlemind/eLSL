@@ -2,11 +2,11 @@ package simulator
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 
 	"github.com/quark-idlemind/elsl/script"
+	"github.com/quark-idlemind/lslsim/lsl"
 )
 
 // Kind is the runtime type tag for a Value.
@@ -74,8 +74,10 @@ func (v Value) IsTrue() bool {
 		return v.ival != 0
 	case KFloat:
 		return v.fval != 0
-	case KString, KKey:
+	case KString:
 		return v.sval != ""
+	case KKey:
+		return isValidNonNullUUID(v.sval)
 	case KList:
 		return len(v.lval) != 0
 	case KVector:
@@ -84,6 +86,32 @@ func (v Value) IsTrue() bool {
 		return v.rval != [4]float64{0, 0, 0, 1}
 	}
 	return false
+}
+
+// isValidNonNullUUID reports whether s is a syntactically valid UUID
+// (8-4-4-4-12 hex digits) and not NULL_KEY.  SL's "if (key)" truthiness test
+// requires both.
+func isValidNonNullUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i, c := range s {
+		switch i {
+		case 8, 13, 18, 23:
+			if c != '-' {
+				return false
+			}
+		default:
+			if !isHexDigit(byte(c)) {
+				return false
+			}
+		}
+	}
+	return s != NullKey
+}
+
+func isHexDigit(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 
 // ZeroValue returns the LSL zero value for the given script type.
@@ -132,57 +160,25 @@ func (v Value) Cast(kw script.KeyWord) Value {
 	return v
 }
 
-// coerce applies the implicit conversion LSL performs when a value is stored
-// into a slot of the given runtime kind.  The only implicit promotion LSL does
-// is integer -> float (e.g. `float f = 5;`, `f = 5;`, passing an int to a float
-// parameter, or returning an int from a float function).  Every other type
+// coerce applies the implicit conversions LSL performs when a value is
+// stored into a slot of the given runtime kind: at assignment, declaration
+// init, parameter binding, and return.  Besides int->float promotion, LSL
+// also implicitly converts string<->key at those points -- the runtime type
+// matters because list elements keep their type and llListFindList is
+// type-strict (probed in-world, Fix-Plan.md item 2.17).  Every other type
 // mismatch is rejected at compile time, so values of any other kind are
 // returned unchanged.
 func coerce(v Value, target Kind) Value {
 	if target == KFloat && v.kind == KInt {
 		return v.ToFloat()
 	}
+	if target == KKey && v.kind == KString {
+		return KeyVal(v.sval)
+	}
+	if target == KString && v.kind == KKey {
+		return StringVal(v.sval)
+	}
 	return v
-}
-
-// parseLSLInt mimics LSL's (integer)"..." cast: skip leading whitespace, an
-// optional sign, then either 0x-prefixed hex digits or decimal digits, stopping
-// at the first character that isn't valid (so "12abc" -> 12).  No valid digits
-// yields 0.  Unlike strconv, trailing junk is tolerated rather than an error.
-func parseLSLInt(s string) int32 {
-	s = strings.TrimSpace(s)
-	i := 0
-	neg := false
-	if i < len(s) && (s[i] == '+' || s[i] == '-') {
-		neg = s[i] == '-'
-		i++
-	}
-	var n int64
-	if i+1 < len(s) && s[i] == '0' && (s[i+1] == 'x' || s[i+1] == 'X') {
-		j := i + 2
-		for j < len(s) && isHexDigit(s[j]) {
-			j++
-		}
-		if j > i+2 {
-			n, _ = strconv.ParseInt(s[i+2:j], 16, 64)
-		}
-	} else {
-		j := i
-		for j < len(s) && s[j] >= '0' && s[j] <= '9' {
-			j++
-		}
-		if j > i {
-			n, _ = strconv.ParseInt(s[i:j], 10, 64)
-		}
-	}
-	if neg {
-		n = -n
-	}
-	return int32(n)
-}
-
-func isHexDigit(c byte) bool {
-	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 
 func (v Value) ToInt() Value {
@@ -192,7 +188,7 @@ func (v Value) ToInt() Value {
 	case KFloat:
 		return IntVal(int32(v.fval))
 	case KString, KKey:
-		return IntVal(parseLSLInt(v.sval))
+		return IntVal(lsl.ParseLSLInt(v.sval))
 	}
 	return IntVal(0)
 }
@@ -204,14 +200,9 @@ func (v Value) ToFloat() Value {
 	case KInt:
 		return FloatVal(float64(v.ival))
 	case KString, KKey:
-		// bitSize 32 so the parse rounds the decimal to the nearest float32
-		// directly (SL's (float)"..." cast is single precision); FloatVal then
-		// stores it unchanged.
-		f, err := strconv.ParseFloat(strings.TrimSpace(v.sval), 32)
-		if err != nil {
-			return FloatVal(0)
-		}
-		return FloatVal(f)
+		// ParseLSLFloat rounds to float32 (SL's cast is single precision);
+		// FloatVal then stores it unchanged.
+		return FloatVal(float64(lsl.ParseLSLFloat(v.sval)))
 	}
 	return FloatVal(0)
 }
@@ -354,24 +345,8 @@ func formatFloat(f float64) string {
 	return formatFloatPrec(f, 6)
 }
 
-// formatFloatPrec formats f the way Second Life's (string) cast does: with prec
-// decimal places (6 for a lone float, 5 for a vector/rotation component) but
-// only 7 significant digits of precision.  SL runs on Mono, whose
-// float.ToString() keeps 7 significant digits (G7), so a value whose integer
-// part already has 7+ digits is rounded there before the decimals are filled in
-// -- e.g. (string)16777216.0 is "16777220.000000", not "16777216.000000", and
-// (string)1234.56775 is "1234.568000".  We reproduce that by rounding to 7
-// significant digits first, then formatting to prec decimal places.
+// formatFloatPrec formats f the way Second Life's (string) cast does; see
+// lsl.FormatFloatPrec for the full G7 explanation.
 func formatFloatPrec(f float64, prec int) string {
-	if math.IsInf(f, 1) {
-		return "Infinity"
-	}
-	if math.IsInf(f, -1) {
-		return "-Infinity"
-	}
-	if math.IsNaN(f) {
-		return "NaN"
-	}
-	g7, _ := strconv.ParseFloat(strconv.FormatFloat(float64(float32(f)), 'g', 7, 32), 64)
-	return strconv.FormatFloat(g7, 'f', prec, 64)
+	return lsl.FormatFloatPrec(f, prec)
 }

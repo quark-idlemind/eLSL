@@ -385,6 +385,28 @@ func TestRotationArithmetic(t *testing.T) {
 			} }`,
 			"1",
 		},
+		{
+			// Probed in-world (Fix-Plan.md item 2.7):
+			// <1.0,2.0,3.0,4.0> + <0.5,0.5,0.5,0.5> = <1.5,2.5,3.5,4.5>
+			"add",
+			`default { state_entry() {
+				rotation a = <1.0,2.0,3.0,4.0>;
+				rotation b = <0.5,0.5,0.5,0.5>;
+				rotation r = a + b;
+				llOwnerSay((string)r);
+			} }`,
+			"<1.50000, 2.50000, 3.50000, 4.50000>",
+		},
+		{
+			"subtract",
+			`default { state_entry() {
+				rotation a = <1.0,2.0,3.0,4.0>;
+				rotation b = <0.5,0.5,0.5,0.5>;
+				rotation r = a - b;
+				llOwnerSay((string)r);
+			} }`,
+			"<0.50000, 1.50000, 2.50000, 3.50000>",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1950,16 +1972,16 @@ func TestDeleteInsertString_edgeCases(t *testing.T) {
 		t.Errorf("llDeleteSubString end clamp: got %q, want hello", got)
 	}
 
-	// llInsertString: negative pos wraps
+	// llInsertString: any negative pos clamps to 0 (SL behavior, probed
+	// in-world: llInsertString("abc", -1, "X") == "Xabc").
 	src = `default { state_entry() {
 		string s = "hello";
 		string r = llInsertString(s, -2, "X");
 		llOwnerSay(r);
 	} }`
 	got = runScript(t, src)
-	// pos = 5 + (-2) + 1 = 4 -> insert at 4 -> "hellXo"
-	if got != "hellXo" {
-		t.Errorf("llInsertString neg pos: got %q, want hellXo", got)
+	if got != "Xhello" {
+		t.Errorf("llInsertString neg pos: got %q, want Xhello", got)
 	}
 
 	// llInsertString: very negative pos -> clamp to 0
@@ -2030,19 +2052,36 @@ func TestList2Funcs_outOfBounds(t *testing.T) {
 	}
 }
 
+// TestCoerceStringKey checks that coerce converts string<->key at
+// declaration init, so list elements built from the converted variable keep
+// the converted type -- llListFindList is type-strict (probed in-world,
+// Fix-Plan.md item 2.17).
+func TestCoerceStringKey(t *testing.T) {
+	src := `default { state_entry() {
+		string s = llGetKey();
+		llOwnerSay((string)llGetListEntryType([s], 0));
+		llOwnerSay((string)llListFindList([llGetKey()], [s]));
+	} }`
+	got := runScript(t, src)
+	want := "3\n-1"
+	if got != want {
+		t.Errorf("coerce string<->key: got %q, want %q", got, want)
+	}
+}
+
 func TestList2VectorRotKey_outOfBounds(t *testing.T) {
+	// Probed in-world (Fix-Plan.md item 2.10): out-of-range llList2Key
+	// returns "" (length 0), NOT NULL_KEY.
 	src := `default { state_entry() {
 		list l = [];
 		vector v = llList2Vector(l, _new_integer(0));
 		rotation r = llList2Rot(l, _new_integer(0));
 		key k = llList2Key(l, _new_integer(0));
-		// Zero vector, identity rotation, NullKey
 		llOwnerSay((string)llStringLength((string)k));
 	} }`
 	got := runScript(t, src)
-	// NullKey has length 36
-	if got != "36" {
-		t.Errorf("llList2Vector/Rot/Key OOB: got %q, want 36", got)
+	if got != "0" {
+		t.Errorf("llList2Vector/Rot/Key OOB: got %q, want 0", got)
 	}
 }
 
@@ -2738,16 +2777,17 @@ func TestModPow_variable(t *testing.T) {
 // -- llGetSubString negative index -------------------------------------------
 
 func TestGetSubString_negativeIndex(t *testing.T) {
-	// When start > end or end < 0 -> return "".
+	// start > end is an "exclusion" range: prefix[0..end] + suffix[start..]
+	// (probed in-world, Fix-Plan.md item 2.11).  "hello"[0..1] + "hello"[3..4]
+	// = "he" + "lo" = "helo".
 	src := `default { state_entry() {
 		string s = "hello";
-		// start=3 > end=1 -> empty
 		string r = llGetSubString(s, 3, 1);
-		llOwnerSay((string)llStringLength(r));
+		llOwnerSay(r);
 	} }`
 	got := runScript(t, src)
-	if got != "0" {
-		t.Errorf("llGetSubString start>end: got %q, want 0", got)
+	if got != "helo" {
+		t.Errorf("llGetSubString start>end: got %q, want helo", got)
 	}
 }
 
@@ -3750,6 +3790,52 @@ default {
     }
 }`
 	runScriptOpts(t, src, []string{"no-optimize"})
+}
+
+// -- list element stringification uses the G7 rule ---------------------------
+
+func TestList2String_G7(t *testing.T) {
+	// Probed in-world (Fix-Plan.md item 2.9):
+	// llDumpList2String([16777216.0], "") == "16777220.000000"
+	src := `default { state_entry() {
+		list l = [16777216.0];
+		llOwnerSay(llDumpList2String(l, ""));
+	} }`
+	got := runScript(t, src)
+	if got != "16777220.000000" {
+		t.Errorf("llDumpList2String G7: got %q, want 16777220.000000", got)
+	}
+}
+
+// -- shift counts are masked to 5 bits (Mono semantics) ----------------------
+
+func TestShift_maskedCount(t *testing.T) {
+	// no-optimize: lslparse's constant folder doesn't mask shift counts to 31
+	// bits and errors on negative shift counts, so it can't be used to probe
+	// lslsim's runtime (Mono) semantics here.
+	cases := []struct {
+		name, expr, want string
+	}{
+		{"left_33", "a << b", "2"},             // 1 << 33 == 1 << 1 == 2
+		{"left_neg1", "a << c", "-2147483648"}, // 1 << -1 == 1 << 31
+		{"right_33", "d >> b", "512"},          // 1024 >> 33 == 1024 >> 1 == 512
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src := `default { state_entry() {
+				integer a = 1;
+				integer b = 33;
+				integer c = -1;
+				integer d = 1024;
+				integer r = ` + tc.expr + `;
+				llOwnerSay((string)r);
+			} }`
+			got := runScriptOpts(t, src, []string{"no-optimize"})
+			if got != tc.want {
+				t.Errorf("%s: got %q, want %q", tc.expr, got, tc.want)
+			}
+		})
+	}
 }
 
 // -- llRegionSayTo: target not found (FindPrim nil) --------------------------

@@ -452,9 +452,11 @@ func intIntOp(op script.KeyWord, a, b int32) Value {
 	case '^':
 		return IntVal(a ^ b)
 	case script.SHIFT_LEFT:
-		return IntVal(a << uint(b))
+		// Mono masks shift counts to 5 bits: 1 << 33 == 1 << 1 == 2,
+		// 1 << -1 == 1 << 31 == -2147483648.
+		return IntVal(a << (uint32(b) & 31))
 	case script.SHIFT_RIGHT:
-		return IntVal(a >> uint(b))
+		return IntVal(a >> (uint32(b) & 31))
 	case '<':
 		return boolVal(a < b)
 	case '>':
@@ -614,6 +616,25 @@ func vectorOp(op script.KeyWord, lv, rv Value) Value {
 
 func rotationOp(op script.KeyWord, lv, rv Value) Value {
 	switch op {
+	case '+':
+		if rv.kind == KRotation {
+			// Component-wise, single precision (see vectorOp).
+			return RotationVal(
+				float64(float32(lv.rval[0])+float32(rv.rval[0])),
+				float64(float32(lv.rval[1])+float32(rv.rval[1])),
+				float64(float32(lv.rval[2])+float32(rv.rval[2])),
+				float64(float32(lv.rval[3])+float32(rv.rval[3])),
+			)
+		}
+	case '-':
+		if rv.kind == KRotation {
+			return RotationVal(
+				float64(float32(lv.rval[0])-float32(rv.rval[0])),
+				float64(float32(lv.rval[1])-float32(rv.rval[1])),
+				float64(float32(lv.rval[2])-float32(rv.rval[2])),
+				float64(float32(lv.rval[3])-float32(rv.rval[3])),
+			)
+		}
 	case '*':
 		if rv.kind == KRotation {
 			return rotMul(lv, rv)

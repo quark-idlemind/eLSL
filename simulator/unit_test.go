@@ -495,7 +495,12 @@ func TestValue_IsTrue(t *testing.T) {
 		{simulator.StringVal(""), false},
 		{simulator.StringVal("x"), true},
 		{simulator.KeyVal(""), false},
-		{simulator.KeyVal("k"), true},
+		// Key truthiness requires a syntactically valid, non-NULL UUID
+		// (probed in-world: see Fix-Plan.md item 2.6).
+		{simulator.KeyVal("k"), false},
+		{simulator.KeyVal("hello"), false},
+		{simulator.KeyVal("00000000-0000-0000-0000-000000000000"), false},
+		{simulator.KeyVal("12345678-1234-1234-1234-123456789abc"), true},
 		{simulator.ListVal(nil), false},
 		{simulator.ListVal([]simulator.Value{simulator.IntVal(1)}), true},
 		{simulator.VectorVal(0, 0, 0), false},
@@ -542,6 +547,10 @@ func TestValue_ToFloat(t *testing.T) {
 		{simulator.IntVal(3), 3.0},
 		{simulator.StringVal("2.5"), 2.5},
 		{simulator.StringVal("bad"), 0},
+		// Probed in-world (Fix-Plan.md item 2.8): trailing junk and 0x-prefixed
+		// hex both prefix-parse for (float)"...".
+		{simulator.StringVal("3.5x"), 3.5},
+		{simulator.StringVal("0x1A"), 26},
 	}
 	for _, tc := range tests {
 		got := tc.v.ToFloat().FVal()
