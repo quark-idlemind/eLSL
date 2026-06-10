@@ -92,7 +92,10 @@ func getIndex(name string, e Expression, limit int) (int, bool) {
 		index = limit + index
 	}
 	if index < 0 || index >= limit {
-		e.YYp().Errorf("%s index %d out of range", name, index)
+		// Out-of-range constant indices are valid LSL: SL clamps or
+		// returns an empty result at runtime (e.g. llGetSubString,
+		// llList2String). Don't fold; leave the call for the runtime
+		// to evaluate with the correct semantics.
 		return 0, false
 	}
 	return index, true
