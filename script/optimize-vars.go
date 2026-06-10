@@ -281,6 +281,12 @@ func (s *Script) CheckVars() {
 						return true
 					}
 					replacement = cList.Exprs[index].Clone().(Expression)
+					if !listFuncFoldOK(call.Name, replacement.GetType()) {
+						// SL returns a fixed zero/empty value for
+						// a type mismatch, not a converted
+						// element; don't fold.
+						return true
+					}
 					if target := listFuncElemType(call.Name); target != 0 && replacement.GetType() != target {
 						replacement = &Typecast{yy: cList.yy, Type: target, Value: replacement}
 					}

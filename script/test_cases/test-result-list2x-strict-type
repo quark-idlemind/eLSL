@@ -1,0 +1,29 @@
+// llList2Key/llList2Vector/llList2Rot/llList2Quaternion are type-strict in
+// SL: they return the element only when it is already that exact type, and
+// a fixed zero/empty value (NULL_KEY-less "", ZERO_VECTOR, ZERO_ROTATION)
+// for every other element type.  They do NOT perform free conversion the
+// way llList2Integer/Float/String do (e.g. llList2Vector does not parse a
+// string like "<1,2,3>").
+//
+// The constant fold previously inserted a converting cast ((key)5,
+// (vector)"<1,2,3>") for these functions, miscompiling the type-mismatch
+// case to the converted value instead of SL's fixed zero/empty value.
+// Confirmed via `automate --sim -O` vs live SL on sl_bench/verify-simsem.lsl.
+
+NAME: llList2Key/Vector/Rot type mismatch yields zero/empty, not a conversion (RESULT)
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[" + (string)llList2Key([5], 0) + "]");
+	        llOwnerSay((string)llList2Vector(["<1,2,3>"], 0));
+	        llOwnerSay((string)llList2Rot(["<1,2,3,4>"], 0));
+	        llOwnerSay((string)llList2Key(["abc"], 0));
+	        llOwnerSay((string)llList2Vector([<1,2,3>], 0));
+	    }
+	}
+RESULT:
+	[]
+	<0.00000, 0.00000, 0.00000>
+	<0.00000, 0.00000, 0.00000, 1.00000>
+	abc
+	<1.00000, 2.00000, 3.00000>

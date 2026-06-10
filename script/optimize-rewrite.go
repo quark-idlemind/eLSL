@@ -751,6 +751,11 @@ func foldConstSlice(call *Call) bool {
 			}
 		}
 		elem := cList.Exprs[index]
+		if !listFuncFoldOK(call.Name, elem.GetType()) {
+			// SL returns a fixed zero/empty value for a type
+			// mismatch, not a converted element; don't fold.
+			return false
+		}
 		// Add a type cast when the element type does not match what the
 		// function is expected to return (e.g. llList2String on an integer).
 		if target := listFuncElemType(call.Name); target != 0 && elem.GetType() != target {
@@ -888,10 +893,38 @@ func listFuncElemType(name string) KeyWord {
 		return FLOAT
 	case "llList2Vector":
 		return VECTOR
-	case "llList2Rot":
+	case "llList2Rot", "llList2Quaternion":
 		return QUATERNION
 	}
 	return 0
+}
+
+// listFuncFoldOK reports whether extracting an element of type elemType via
+// the list2X function name can be folded, given the function's runtime
+// conversion behavior:
+//
+//   - llList2String/Integer/Float perform free numeric/string conversion
+//     (matching a (string)/(integer)/(float) cast), so any elemType folds.
+//   - llList2Key returns the element for STRING or LLKEY (key and string are
+//     interchangeable in LSL) and "" for every other type.
+//   - llList2Vector/Rot/Quaternion return the element ONLY when it is
+//     already that exact type, and a fixed zero value (ZERO_VECTOR,
+//     ZERO_ROTATION) otherwise -- they do NOT parse a string like "<1,2,3>".
+//
+// Confirmed in-world (sl_bench/verify-simsem.lsl): llList2Key([5],0) == ""
+// (not "5") and llList2Vector(["<1,2,3>"],0) == ZERO_VECTOR (not <1,2,3>).
+// When this returns false, the constant fold must bail (not insert a
+// converting cast) rather than produce SL's fixed zero/empty value.
+func listFuncFoldOK(name string, elemType KeyWord) bool {
+	switch name {
+	case "llList2Key":
+		return elemType == STRING || elemType == LLKEY
+	case "llList2Vector":
+		return elemType == VECTOR
+	case "llList2Rot", "llList2Quaternion":
+		return elemType == QUATERNION
+	}
+	return true
 }
 
 // foldChainListOp folds calls to the listed LSL list functions when the list
@@ -965,6 +998,11 @@ func foldChainListOp(call *Call) bool {
 			}
 		}
 		elem := elems[idx].Clone().(Expression)
+		if !listFuncFoldOK(call.Name, elem.GetType()) {
+			// SL returns a fixed zero/empty value for a type
+			// mismatch, not a converted element; don't fold.
+			return false
+		}
 		// Add a type cast when the element type does not already match what
 		// the function is expected to return.
 		if target := listFuncElemType(call.Name); target != 0 && elem.GetType() != target {
