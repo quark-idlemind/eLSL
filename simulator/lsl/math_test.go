@@ -1,6 +1,9 @@
 package lsl
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 // TestLLModPow checks SL's unsigned-32-bit llModPow semantics, ground-truthed
 // in-world (see ../Fix-Plan.md item 2.1).
@@ -40,5 +43,48 @@ func TestLLModPow(t *testing.T) {
 		if got != c.want {
 			t.Errorf("LLModPow(%d, %d, %d) = %d, want %d", c.base, c.exp, c.mod, got, c.want)
 		}
+	}
+}
+
+// TestSLFloatToInt checks SL's (integer)/llFloor/llCeil/llRound saturation:
+// NaN or any value outside the int32 range yields INT_MIN, not Go's
+// implementation-defined (amd64-clamping) float->int32 conversion. The
+// 2147483647.0 case is the float32 boundary: it is not exactly
+// representable and rounds up to 2^31, one past INT_MAX (Report3,
+// sl_bench/verify-int32max-float.lsl).
+func TestSLFloatToInt(t *testing.T) {
+	cases := []struct {
+		name string
+		f    Float
+		want Integer
+	}{
+		{"NaN", Float(math.NaN()), -2147483648},
+		{"+Inf", Float(math.Inf(1)), -2147483648},
+		{"-Inf", Float(math.Inf(-1)), -2147483648},
+		{"in range", 42.7, 42},
+		{"in range negative", -42.7, -42},
+		{"int32 max as float32 rounds to 2^31", 2147483647.0, -2147483648},
+		{"int32 min", -2147483648.0, -2147483648},
+	}
+	for _, c := range cases {
+		if got := SLFloatToInt(c.f); got != c.want {
+			t.Errorf("SLFloatToInt(%v) = %d, want %d", c.f, got, c.want)
+		}
+	}
+}
+
+// TestLLFloorCeilRoundInt32Boundary checks llFloor/llCeil/llRound saturate
+// to INT_MIN at the float32 INT_MAX boundary, matching (integer) cast
+// (Report3, sl_bench/verify-int32max-float.lsl).
+func TestLLFloorCeilRoundInt32Boundary(t *testing.T) {
+	f := Float(2147483647.0)
+	if got := LLFloor(f); got != -2147483648 {
+		t.Errorf("LLFloor(%v) = %d, want -2147483648", f, got)
+	}
+	if got := LLCeil(f); got != -2147483648 {
+		t.Errorf("LLCeil(%v) = %d, want -2147483648", f, got)
+	}
+	if got := LLRound(f); got != -2147483648 {
+		t.Errorf("LLRound(%v) = %d, want -2147483648", f, got)
 	}
 }

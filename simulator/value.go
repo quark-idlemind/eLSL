@@ -186,7 +186,10 @@ func (v Value) ToInt() Value {
 	case KInt:
 		return v
 	case KFloat:
-		return IntVal(int32(v.fval))
+		// Go's out-of-range float->int32 conversion is implementation-
+		// defined (clamps on amd64); SL saturates to INT_MIN instead
+		// (Report2 E9 / Report3, sl_bench/verify-int32max-float.lsl).
+		return IntVal(int32(lsl.SLFloatToInt(lsl.Float(v.fval))))
 	case KString, KKey:
 		return IntVal(lsl.ParseLSLInt(v.sval))
 	}

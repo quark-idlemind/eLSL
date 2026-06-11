@@ -2,6 +2,7 @@ package lsl
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -26,6 +27,21 @@ type (
 	Rotation = Quaternion
 )
 
+// SLFloatToInt converts f to an Integer the way SL's Mono VM does for
+// (integer) casts and llFloor/llCeil/llRound: NaN or any value outside the
+// int32 range yields INT_MIN (-2147483648).  Go's out-of-range float->int
+// conversion is implementation-defined (and on amd64 clamps to the type's
+// max/min instead, e.g. yielding 2147483647 for 2^31), so it must not be
+// used directly for these conversions (mirrors lslparse's slFloatToInt,
+// Report2 E9 / Report3, sl_bench/verify-int32max-float.lsl).
+func SLFloatToInt(f Float) Integer {
+	g := float64(f)
+	if math.IsNaN(g) || g < -2147483648 || g >= 2147483648 {
+		return -2147483648
+	}
+	return Integer(g)
+}
+
 // AsInteger converts an LSL value (any of the LSL types) to Integer.  String
 // values prefix-parse like (integer)"..." in SL (see ParseLSLInt); Key values
 // do not convert (UNPROBED but matches current sim behavior, Fix-Plan.md 2.10).
@@ -34,7 +50,7 @@ func AsInteger(v any) Integer {
 	case Integer:
 		return x
 	case Float:
-		return Integer(x)
+		return SLFloatToInt(x)
 	case String:
 		return Integer(ParseLSLInt(string(x)))
 	case Key:

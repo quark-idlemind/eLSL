@@ -28,17 +28,17 @@ func LLPow(base, exp Float) Float {
 }
 
 func LLFloor(f Float) Integer {
-	return Integer(math.Floor(float64(f)))
+	return SLFloatToInt(Float(math.Floor(float64(f))))
 }
 
 func LLCeil(f Float) Integer {
-	return Integer(math.Ceil(float64(f)))
+	return SLFloatToInt(Float(math.Ceil(float64(f))))
 }
 
 func LLRound(f Float) Integer {
 	// LSL rounds halves toward +infinity (floor(f+0.5)), not away from zero:
 	// llRound(2.5)==3 but llRound(-2.5)==-2.
-	return Integer(math.Floor(float64(f) + 0.5))
+	return SLFloatToInt(Float(math.Floor(float64(f) + 0.5)))
 }
 
 // LLLog matches SL: llLog(x) returns 0 for x <= 0 instead of -Inf/NaN.
