@@ -34,8 +34,8 @@ import "math"
 // Expression-context reductions:
 //
 //	N.0        ->  N              (whole-valued float -> integer constant)
-//	a == a     ->  1              (same lvalue)
-//	a != a     ->  0              (same lvalue)
+//	a == a     ->  1              (same lvalue, INTEGER/STRING/KEY/LIST only)
+//	a != a     ->  0              (same lvalue, INTEGER/STRING/KEY/LIST only)
 //	a = a      ->  a              (no-op self-assignment)
 //	1 == cmp   ->  cmp            (cmp is a comparison/boolean binop)
 //	cmp == 1   ->  cmp            (cmp is a comparison/boolean binop)
@@ -46,8 +46,8 @@ import "math"
 //	2 * x      ->  x + x            (integer local LValue)
 //	x * 3      ->  (x+x)+x          (integer local LValue)
 //	(x * 4 left as-is: add chain ties for fast slots, regresses slot-5+)
-//	x + 0      ->  x
-//	0 + x      ->  x
+//	x + 0      ->  x              (integer; FLOAT/LIST excluded -- see E4)
+//	0 + x      ->  x              (integer; FLOAT/LIST excluded -- see E4)
 //	x - 0      ->  x
 //	x >> 0     ->  x                (any side-effect-free integer)
 //	x << 0     ->  x                (any side-effect-free integer)
@@ -61,11 +61,24 @@ import "math"
 //	x / c      ->  x * (1/c)      (float/vector, power-of-two divisor)
 //	x / 1      ->  x              (integer)
 //	x / -1     ->  -x             (integer)
-//	0 / x      ->  0              (no side effects on x)
 //	llGetListLength(l)       ->  (l != [])
 //	llStringLength(s) == 0  ->  s == ""
 //	llStringLength(s) != 0  ->  s != ""
 //	llStringLength(s) > 0   ->  s != ""
+
+// selfCompareSafe reports whether `a == a` / `a != a` can be folded to a
+// constant for an LValue of type t.  This holds for INTEGER, STRING, KEY,
+// and LIST, but NOT for FLOAT, VECTOR, or QUATERNION: a FLOAT (or a
+// vector/quaternion holding one) can be NaN at runtime, and IEEE NaN
+// compares unequal to itself -- `if (x != x)` is the standard LSL NaN test
+// and folding it away breaks it (Report2 E3).
+func selfCompareSafe(t KeyWord) bool {
+	switch t {
+	case INTEGER, STRING, LLKEY, LIST:
+		return true
+	}
+	return false
+}
 
 // isBoolBinop reports whether e (after stripping any CompoundExpression
 // wrappers) is a Binop whose operator always produces 0 or 1.  Returns the
@@ -513,9 +526,12 @@ func mathBinop(t *Binop) bool {
 				return true
 			}
 		}
-		// For lists, `list + 0` appends 0 to the list; the identity rule
-		// would drop the appended element.  Same for `0 + list`.
-		if t.GetType() != LIST {
+		// x + 0 -> x is restricted to INTEGER results.  For lists, `list +
+		// 0` appends 0 to the list, so dropping the 0 would lose the
+		// appended element.  For FLOAT, `-0.0 + 0` normalizes to +0.0
+		// (IEEE), but dropping the add keeps -0.0 -- and atan2/division/
+		// (string) all observe the sign of zero in SL (Report2 E4).
+		if t.GetType() == INTEGER {
 			// x + 0  ->  x
 			if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
 				Replace(t, t.Left)
@@ -550,7 +566,7 @@ func mathBinop(t *Binop) bool {
 	case EQ:
 		lr, rok := t.Right.(*LValue)
 		ll, lok := t.Left.(*LValue)
-		if rok && lok && lr.Name == ll.Name {
+		if rok && lok && lr.Name == ll.Name && selfCompareSafe(ll.GetType()) {
 			// a == a  ->  1
 			Replace(t, &IntConstant{parent: lr.parent, yy: lr.yy, Val: 1})
 			return true
@@ -585,7 +601,7 @@ func mathBinop(t *Binop) bool {
 	case NEQ:
 		lr, rok := t.Right.(*LValue)
 		ll, lok := t.Left.(*LValue)
-		if rok && lok && lr.Name == ll.Name {
+		if rok && lok && lr.Name == ll.Name && selfCompareSafe(ll.GetType()) {
 			// a != a  ->  0
 			Replace(t, &IntConstant{parent: lr.parent, yy: lr.yy, Val: 0})
 			return true
@@ -747,6 +763,13 @@ func mathBinop(t *Binop) bool {
 					return false
 				}
 				if i.Val == 0 {
+					// A divisor that is (or has been const-prop'd to) the
+					// constant 0 -- whether `expr / 0` as written, or
+					// `0 / 0` after `t.Left` resolves to a constant -- is a
+					// division by zero the optimizer can see at compile
+					// time.  The optimizer must not silently emit code it
+					// knows will crash with a Math Error at runtime, so
+					// this is a hard compile error, as it was before E5.
 					t.yy.Errorf("divide by 0")
 					return false
 				}
@@ -768,13 +791,12 @@ func mathBinop(t *Binop) bool {
 				// results, so leave the division alone.
 				return false
 			}
-		} else if left, ok := t.Left.(NumericConstant); ok {
-			// 0 / x  ->  0  (no side effects on denominator)
-			if !hasSideEffect(t.Right) && left.Float().Val == 0 {
-				Replace(t, t.Left)
-				return true
-			}
 		}
+		// `0 / x -> 0` was removed: when x is a non-constant divisor its
+		// zero-ness can't be proven, and `0 / 0` is a runtime Math Error
+		// that kills the script in SL -- folding to 0 would silently
+		// remove that crash (Report2 E5).  A constant nonzero divisor is
+		// already handled by the both-constant fold above this switch.
 
 	case SHIFT_LEFT:
 		// Left shift is compiled to a function call (~13 bytes); addition and

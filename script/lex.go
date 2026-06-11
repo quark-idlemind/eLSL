@@ -2032,6 +2032,9 @@ const (
 )
 
 func (x *yyLex) float2str(f float64, prec int) string {
+	if s := nonFiniteLSLString(f); s != "" {
+		return s
+	}
 	if x.pragmas["full-float"] {
 		// The programmer opted out of SL's lossy (string) display: emit the
 		// full float32 value at extra precision rather than the rounded value.

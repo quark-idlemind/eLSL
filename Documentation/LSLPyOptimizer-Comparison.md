@@ -128,16 +128,17 @@ Both tools fold constant expressions at compile time.
 | Comparison operators                                 | Yes      | Yes             |
 | Typecast of constants                                | Yes      | Yes             |
 | `(string)` float cast precision                      | Yes (SL's lossy 7 significant digits; `full-float` pragma opts out to full precision) | Yes |
+| Non-finite (NaN/Infinity) constant folds              | Bail to source form -- LSL has no `NaN`/`Infinity` literal token; `(string)` of a non-finite float prints `"NaN"`/`"Infinity"`/`"-Infinity"`, matching Mono | Unknown |
 | Unary minus on constants                             | Yes      | Yes             |
 | Adjacent string literal merging (same as `AddStrings`) | Yes (always, when both are constants) | Off by default (can increase size) |
 | `llAbs`, `llFabs`                                    | Yes      | Yes             |
 | `llSqrt`, `llPow`, `llLog`, `llLog10`               | Yes      | Yes             |
 | Trigonometric functions (`llSin`, `llCos`, etc.)    | Yes (using LSL's float32 lib for exact match) | Yes |
-| `llFloor`, `llCeil`, `llRound`                       | Yes      | Yes             |
+| `llFloor`, `llCeil`, `llRound`                       | Yes (NaN/out-of-range saturate to `INT_MIN`, matching SL's Mono VM) | Yes |
 | `llEuler2Rot`                                        | Yes      | Yes             |
-| `llModPow`                                           | Yes      | Yes             |
+| `llModPow`                                           | Yes (all 3 args treated as unsigned 32-bit, matching SL) | Yes |
 | String functions (`llStringLength`, `llGetSubString`, etc.) | Yes | Yes          |
-| `llToUpper`, `llToLower`                             | Yes      | Yes             |
+| `llToUpper`, `llToLower`                             | Yes (pure-ASCII constants only -- non-ASCII left as a runtime call to match Mono's casing tables) | Yes |
 | `llChar`, `llOrd`                                    | Yes      | Yes             |
 | List element extraction functions                    | Yes      | Yes             |
 | `llList2List`                                        | Yes      | Yes             |
@@ -176,7 +177,7 @@ Both tools fold constant expressions at compile time.
 | `n == 0` -> `!n`                             | Yes      | Yes             |
 | `n != 0` -> `n` (boolean context)            | Yes      | Yes             |
 | `n != m` -> `n ^ m` (integer, boolean ctx)  | Yes      | No              |
-| `a == a` -> `1`, `a != a` -> `0`            | Yes      | Yes (via `CompareTrees`) |
+| `a == a` -> `1`, `a != a` -> `0`            | Yes (INTEGER/STRING/KEY/LIST only -- excludes FLOAT/VECTOR/QUATERNION, where a NaN component compares unequal to itself) | Yes (via `CompareTrees`) |
 | `1 == cmp` / `cmp == 1` -> `cmp`            | Yes      | No              |
 | `!str` -> `str == ""`                        | Yes      | Yes             |
 | `!list` -> `list == []`                      | Yes      | Yes             |

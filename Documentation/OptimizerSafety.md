@@ -450,6 +450,130 @@ regardless of control flow.  `$switch` lowering is also unaffected -- case
 arms sit inside `If` blocks, which already reset write-chain tracking.
 (`test-result-fold-label-join`)
 
+### Round-2 numeric/Unicode edge cases (E1-E10 except E8, 2026-06-10)
+
+A follow-up adversarial pass (`Documentation/fabel-review/Report2.md`) found
+nine more constant-fold correctness bugs, all confirmed against live SL.
+Regression tests: `test-edge-review2` (OUTPUT and RESULT cases) plus
+`types_util_test.go` (direct unit tests for the non-finite-float helpers).
+
+**E1 -- non-finite float folds emit invalid LSL source.** `mkFloat`/
+`mkFloat32` folds (llSqrt, llPow, llAtan2, llFabs, trig/log, and the
+parse-time float `Binop` constant fold) could produce a `FloatConstant`
+holding NaN or +/-Infinity.  LSL has no source token for these (`NaN.0` and
+`+Inf.0` are not valid LSL and fail to compile in SL) -- this was a
+**compile-break**, invisible to the RESULT dual-run because the simulator
+executes the AST and never re-parses the emitted text.  Fix: a float64
+result is non-finite *as an LSL float* if `float64(float32(result))` is NaN
+or +/-Inf -- this also catches a finite float64 that overflows float32 (e.g.
+`3.0e38 + 3.0e38 == 6.0e38`).  `nonFiniteAsFloat32` (types_util.go) is the
+shared guard; `replaceFloatFold`/`replaceFloat32Fold` (optimize-inline.go)
+wrap `Replace` for foldConstCall sites and bail (leave the call in source
+form) on a non-finite result; `FloatConstant.Binop`'s `tof` closure
+(types.go) returns `nil` (an untyped nil `Expression`, not a nil
+`*FloatConstant` boxed in the interface -- that would be non-nil and crash
+later) so `doBinop` falls back to the unfolded `Binop`.
+
+**E2 -- `(string)` of +/-Inf prints `+Inf`/`-Inf`; SL prints
+`Infinity`/`-Infinity`.** `floatToLSLString`'s `lex == nil` fallback path
+used Go's `strconv` spelling.  After E1's bail this is unreachable from any
+fold, but `nonFiniteLSLString` (types_util.go) and `lex.float2str` (lex.go,
+including the `full-float` pragma path) were both fixed so no future caller
+can reintroduce the mismatch.  `(string)NaN` is "NaN" in both Go and Mono
+(no change needed there).
+
+**E3 -- `a == a -> 1` / `a != a -> 0` breaks the float NaN test.** The
+self-compare fold (mathBinop EQ/NEQ, optimize-math.go) fired for any LValue
+compared with itself, including FLOAT/VECTOR/QUATERNION.  IEEE NaN compares
+unequal to itself, and `if (x != x)` is the standard LSL NaN check -- folding
+it to `0` deletes the check.  Fix: `selfCompareSafe(t)` restricts the fold to
+INTEGER, STRING, KEY, and LIST, where no NaN-like value exists.  (`v.x ==
+v.y` was probed and is unaffected -- field LValues with *different* names
+never match the same-name check.)
+
+**E4 -- `x + 0 -> x` / `0 + x -> x` fires for FLOAT and loses -0.0.**
+`-0.0 + 0` normalizes to `+0.0` under IEEE 754; dropping the `+ 0` keeps
+`-0.0`.  SL observably distinguishes the two: `llAtan2(0.0, -0.0)` is `pi`
+but `llAtan2(0.0, +0.0)` is `0`, and `(string)(-0.0)` is `"-0.000000"`.  Fix:
+the rule now requires `t.GetType() == INTEGER` (where `x + 0 == x` always,
+no sign-of-zero concept).  `x - 0 -> x` is unaffected and stays for all
+types: `(-0.0) - 0` is still `-0.0`.  LIST was already excluded (`list + 0`
+appends the element `0`).
+
+**E5 -- `0 / x -> 0` deletes SL's divide-by-zero Math Error.** When `x` is
+non-constant, its zero-ness can't be proven at compile time; `0 / 0` is a
+runtime Math Error that kills the script in SL.  Folding `0 / x` to `0`
+unconditionally removes that crash for the `x == 0` case.  Fix: the rule was
+**deleted outright** (not narrowed) -- a constant nonzero divisor is already
+handled by the ordinary both-operands-constant fold a few lines above it in
+`mathBinop`.  One fallout fix was needed once this path became reachable
+with both operands constant-zero (e.g. `integer y = 0; integer q = 0 / y;`
+after write-chain const-prop substitutes `y -> 0`):
+  - `IntConstant.Binop` for `/` and `%` previously did unguarded
+    `i.Val / t.Int().Val`, which **panics** in Go on division by the
+    constant zero `0`.  It now returns `nil` (unfolded) when the divisor is
+    `0`, for both operators, so the both-constant fold declines instead of
+    crashing the compiler.
+
+  The optimizer must never *emit* code that it can prove will crash at
+  runtime -- so a divisor that the optimizer can see is the constant `0`
+  (whether written literally as `expr / 0`, or arrived at via const-prop as
+  in the `0 / y` example above) is a **hard compile error**
+  (`t.yy.Errorf("divide by 0")`), exactly as it was for the literal case
+  before E5.  This is the same `err-divide1`/`err-divide2` error path in
+  `test-divide`.  The distinction E5 actually fixes is: when the divisor is
+  *not* a compile-time constant (e.g. a parameter `y` whose value isn't
+  known), the `0 / x -> 0` fold no longer fires at all -- the division is
+  left in source form, preserving SL's runtime Math Error if `x` happens to
+  be `0`.
+
+**E6 -- llModPow fold uses signed math; SL is unsigned u32.** SL's
+`llModPow(base, exponent, modulus)` treats **all three** arguments as
+`uint32`, including a negative `base` (`llModPow(-2, 2, 5)` is `1` in SL,
+not the `4` the old signed `big.Int` fold produced).  Fix
+(optimize-rewrite.go): compute with `uint32(base)`, `uint32(exponent)`,
+`uint32(modulus)` via `big.Int.Exp`.  `modulus == 0` still bails (unprobed
+edge).  Negative-modulus and negative-exponent SL semantics remain
+unverified beyond what's noted in code comments, so those still bail too.
+
+**E7 -- llListInsertList chain fold: negative position off by one.** The
+known-structure `llListInsertList((list)e0+e1+..., src, pos)` fold
+(optimize-rewrite.go) normalized a negative `pos` via `getIndex(...,
+len(elems)+1)`, the same `limit+index` convention used by the *slice*
+folds. For an insert, that maps `pos == -1` to `len(elems)` (append),
+but in SL `pos == -1` means "insert before the last element" --
+`llListInsertList([1,2,3], [9], -1)` is `[1,2,9,3]`, not `[1,2,3,9]`. Fix:
+a negative `pos` is normalized as `pos += len(elems)` directly (not
+`len+1`), then the result must satisfy `0 <= pos <= len(elems)` -- the
+upper bound stays inclusive of `len(elems)` so a non-negative `pos ==
+len(elems)` still means append.
+
+**E9 -- float->int folds (llFloor/llCeil/llRound, `(integer)` cast) are
+host-arch-dependent.** Go's out-of-range float->int conversion is
+implementation-defined: on arm64 it saturates to `2147483647` for an
+out-of-range positive float and to `0` for NaN; SL's Mono VM (x86
+`cvttss2si`) always yields `-2147483648` (`INT_MIN`) for NaN or any
+out-of-range value, in *both* directions. The old folds used Go's native
+`int32(f)` truncation directly, so they were both wrong vs SL and
+non-deterministic across lslparse build hosts. Fix: `slFloatToInt(f)`
+(types_util.go) is the single shared helper -- `f` is NaN or outside
+`[-2147483648, 2147483648)` -> `-2147483648`, else `int32(f)` (truncation
+toward zero, which IS host-independent for in-range values). Used by
+llFloor/llCeil/llRound (optimize-rewrite.go) and `constTypecast`'s
+`(integer)FloatConstant` case (types_util.go). `mathFloat`
+(optimize-math.go) was already safe via its own round-trip check and is
+unchanged.
+
+**E10 -- llToUpper/llToLower folds use Go's Unicode tables; Mono's
+invariant-culture casing differs for several code points** (`i` with dot
+above U+0130/U+0131, micro sign U+00B5, Cherokee U+AB70 range, sharp S
+U+1E9E, and the `ǅ`/`ǆ` digraphs) -- Mono leaves these unchanged where Go's
+`strings.ToUpper`/`ToLower` would map them. Matching Mono's table exactly is
+not practical. Fix: `isASCII(s)` (optimize-rewrite.go) gates both folds --
+`llToUpper`/`llToLower` of a constant string are folded only when every byte
+of the string is `<= 0x7f`; a non-ASCII constant is left as a runtime call so
+its casing matches SL exactly (lslsim companion gap L2, separate repo).
+
 ### Inlining must preserve the implicit argument->parameter conversion
 
 A function call performs an implicit conversion when an argument's type differs

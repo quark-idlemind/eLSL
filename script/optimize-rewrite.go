@@ -494,69 +494,69 @@ func foldConstCall(call *Call) bool {
 		if !ok {
 			return false
 		}
-		return Replace(call, mkFloat(call, math.Abs(f)))
+		return replaceFloatFold(call, math.Abs(f))
 	case "llSqrt":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
 			return false
 		}
-		return Replace(call, mkFloat(call, math.Sqrt(f)))
+		return replaceFloatFold(call, math.Sqrt(f))
 	case "llSin":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
 			return false
 		}
-		return Replace(call, mkFloat32(call, lslmath.LLSin(float32(f))))
+		return replaceFloat32Fold(call, lslmath.LLSin(float32(f)))
 	case "llCos":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
 			return false
 		}
-		return Replace(call, mkFloat32(call, lslmath.LLCos(float32(f))))
+		return replaceFloat32Fold(call, lslmath.LLCos(float32(f)))
 	case "llTan":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
 			return false
 		}
-		return Replace(call, mkFloat32(call, lslmath.LLTan(float32(f))))
+		return replaceFloat32Fold(call, lslmath.LLTan(float32(f)))
 	case "llAsin":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
 			return false
 		}
-		return Replace(call, mkFloat32(call, lslmath.LLAsin(float32(f))))
+		return replaceFloat32Fold(call, lslmath.LLAsin(float32(f)))
 	case "llLog":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
 			return false
 		}
-		return Replace(call, mkFloat32(call, lslmath.LLLog(float32(f))))
+		return replaceFloat32Fold(call, lslmath.LLLog(float32(f)))
 	case "llLog10":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
 			return false
 		}
-		return Replace(call, mkFloat32(call, lslmath.LLLog10(float32(f))))
+		return replaceFloat32Fold(call, lslmath.LLLog10(float32(f)))
 
 	case "llFloor":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
 			return false
 		}
-		return Replace(call, mkInt(call, int32(math.Floor(f))))
+		return Replace(call, mkInt(call, slFloatToInt(math.Floor(f))))
 	case "llCeil":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
 			return false
 		}
-		return Replace(call, mkInt(call, int32(math.Ceil(f))))
+		return Replace(call, mkInt(call, slFloatToInt(math.Ceil(f))))
 	case "llRound":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
 			return false
 		}
 		// LSL rounds halves toward +infinity (floor(f+0.5)), not away from zero.
-		return Replace(call, mkInt(call, int32(math.Floor(f+0.5))))
+		return Replace(call, mkInt(call, slFloatToInt(math.Floor(f+0.5))))
 
 	case "llPow":
 		if len(call.Parameters) != 2 {
@@ -567,7 +567,7 @@ func foldConstCall(call *Call) bool {
 		if !ok1 || !ok2 {
 			return false
 		}
-		return Replace(call, mkFloat(call, math.Pow(base, exp)))
+		return replaceFloatFold(call, math.Pow(base, exp))
 	case "llAtan2":
 		if len(call.Parameters) != 2 {
 			return false
@@ -577,7 +577,7 @@ func foldConstCall(call *Call) bool {
 		if !ok1 || !ok2 {
 			return false
 		}
-		return Replace(call, mkFloat(call, math.Atan2(y, x)))
+		return replaceFloatFold(call, math.Atan2(y, x))
 
 	case "llEuler2Rot":
 		if len(call.Parameters) != 1 {
@@ -603,28 +603,37 @@ func foldConstCall(call *Call) bool {
 		base, ok1 := getIntConstant(call.Parameters[0])
 		exp, ok2 := getIntConstant(call.Parameters[1])
 		mod, ok3 := getIntConstant(call.Parameters[2])
-		// Negative modulus: SL does NOT reduce (llModPow(2,3,-5) returned 8
-		// in-world) while big.Int.Exp reduces by |m|.  Negative exponent:
-		// big.Int.Exp returns nil when base is not invertible mod m, and
-		// SL's behavior there is unverified.  Bail on both edges.
+		// SL treats all three arguments as uint32, including a negative
+		// base (llModPow(-2,2,5) is 4 if computed signed, 1 in-world --
+		// uint32(-2)^2 mod 5 == 1).  Negative modulus: SL does NOT reduce
+		// (llModPow(2,3,-5) returned 8 in-world) while big.Int.Exp reduces
+		// by |m|.  Negative exponent: big.Int.Exp returns nil when base is
+		// not invertible mod m, and SL's behavior there is unverified.
+		// Bail on both edges (mod==0 also bails -- unprobed).
 		if !ok1 || !ok2 || !ok3 || exp < 0 || mod <= 0 {
 			return false
 		}
-		b := new(big.Int).SetInt64(int64(base))
-		e := new(big.Int).SetInt64(int64(exp))
-		m := new(big.Int).SetInt64(int64(mod))
+		b := new(big.Int).SetUint64(uint64(uint32(base)))
+		e := new(big.Int).SetUint64(uint64(uint32(exp)))
+		m := new(big.Int).SetUint64(uint64(uint32(mod)))
 		result := new(big.Int).Exp(b, e, m)
 		return Replace(call, mkInt(call, int32(result.Int64())))
 
 	case "llToLower":
 		s, ok := getConstString(call.Parameters[0])
-		if !ok {
+		if !ok || !isASCII(s) {
+			// Mono's invariant-culture casing keeps several non-ASCII
+			// code points unchanged where Go's unicode tables would map
+			// them (e.g. U+0130 LATIN CAPITAL LETTER I WITH DOT ABOVE ->
+			// "i", U+1E9E LATIN CAPITAL LETTER SHARP S -> "ss"). Folding
+			// only pure-ASCII constants avoids this divergence
+			// (Report2 E10).
 			return false
 		}
 		return Replace(call, mkString(call, strings.ToLower(s)))
 	case "llToUpper":
 		s, ok := getConstString(call.Parameters[0])
-		if !ok {
+		if !ok || !isASCII(s) {
 			return false
 		}
 		return Replace(call, mkString(call, strings.ToUpper(s)))
@@ -1061,10 +1070,24 @@ func foldChainListOp(call *Call) bool {
 		if srcElems == nil {
 			return false
 		}
-		posIdx, ok := getIndex(call.Name, call.Parameters[2], len(elems)+1)
+		// Negative positions count back from the end of dst (-1 is the
+		// last element, so insertion lands BEFORE it); getIndex's
+		// limit+index normalization (limit = len+1, used by the other
+		// structural folds) is off by one here -- it would map -1 to
+		// len(elems), i.e. append.  Non-negative pos == len(elems) is
+		// still a valid "append" position, so the upper bound stays
+		// inclusive of len(elems).
+		pos, ok := getConstInt(call.Parameters[2])
 		if !ok {
 			return false
 		}
+		if pos < 0 {
+			pos += len(elems)
+		}
+		if pos < 0 || pos > len(elems) {
+			return false
+		}
+		posIdx := pos
 		result := make([]Expression, 0, len(elems)+len(srcElems))
 		for i, e := range elems {
 			if i == posIdx {
@@ -1323,4 +1346,17 @@ func rewriteListLiteral(t *List, chain []Node) bool {
 		}
 	}
 	return Replace(t, expr)
+}
+
+// isASCII reports whether every byte of s is in the ASCII range.  Used to
+// restrict llToUpper/llToLower constant folding to inputs where Go's
+// unicode case-mapping tables agree with Mono's invariant-culture casing
+// (Report2 E10).
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] > 0x7f {
+			return false
+		}
+	}
+	return true
 }

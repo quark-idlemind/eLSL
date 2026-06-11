@@ -1047,10 +1047,16 @@ equivalents:
 | `n == 0`          | `!n`      | ~4 bytes     | integer operand              |
 | `n != 0`          | `n`       | ~10 bytes    | boolean context only         |
 | `n != m`          | `n ^ m`   | ~4 bytes     | integer, boolean context, no side effects |
-| `a == a`          | `1`       | --           | same variable both sides     |
-| `a != a`          | `0`       | --           | same variable both sides     |
+| `a == a`          | `1`       | --           | same variable both sides, INTEGER/STRING/KEY/LIST only |
+| `a != a`          | `0`       | --           | same variable both sides, INTEGER/STRING/KEY/LIST only |
 | `1 == (a == b)`   | `a == b`  | ~4 bytes     | 1 compared to any comparison/boolean op |
 | `(a == b) == 1`   | `a == b`  | ~4 bytes     | symmetric form               |
+
+The `a == a` / `a != a` self-compare fold is **not** applied to FLOAT,
+VECTOR, or QUATERNION operands: a FLOAT (or a vector/quaternion holding one)
+can be NaN at runtime, and IEEE NaN compares unequal to itself --
+`if (x != x)` is the standard LSL NaN test, and folding it away would
+remove it.
 
 The `!` operator applied to non-integer types is rewritten to an explicit
 equality comparison so LSL sees only valid syntax:
@@ -1202,7 +1208,8 @@ and the savings calculation differs.
 | `x * 1`          | `x`                | --           |                         |
 | `x / 1`          | `x`                | --           | integer                 |
 | `x / c`          | `x * (1/c)`        | --           | float/vector, power-of-two divisor (any other reciprocal rounds and could drift the result by 1 ulp) |
-| `0 / x`          | `0`                | --           | when x has no side effect |
+| `x + 0`, `0 + x` | `x`                | --           | integer only -- FLOAT excludes -0.0 normalization (`-0.0 + 0` is `+0.0`), and `list + 0` appends 0 |
+| `x - 0`          | `x`                | --           | any type -- `(-0.0) - 0` is still `-0.0` |
 | `x << 0`         | `x`                | --           | side-effect-free only   |
 | `x << 1`         | `x + x`            | ~10 bytes    | integer variable        |
 | `x << 2`         | `(x+x)+(x+x)`      | ~6 bytes     | integer variable        |
@@ -1210,6 +1217,15 @@ and the savings calculation differs.
 
 LSL's left-shift operator compiles to a function call (~13 bytes); addition
 and multiplication are shorter.
+
+Note: `0 / x -> 0` is **not** folded when `x` is non-constant.  `0 / 0` is a
+runtime Math Error that kills the script in SL; since a non-constant
+divisor's zero-ness can't be proven at compile time, folding to `0` would
+silently remove that crash.  A constant nonzero divisor is still handled by
+the ordinary both-operands-constant fold.  If the optimizer can determine
+that a divisor *is* the constant `0` -- whether written literally or
+arrived at via constant propagation -- it raises a `divide by 0` compile
+error instead of emitting code it knows will crash.
 
 ### Associative Integer Chain Constant Folding
 
@@ -1270,9 +1286,9 @@ call is evaluated at compile time and replaced with the result:
 | `llSin`, `llCos`, `llTan`, `llAsin`, `llAtan2` |
 | `llFloor`, `llCeil`, `llRound` |
 | `llEuler2Rot` (when argument vector is constant) |
-| `llModPow` (positive exponent and modulus only; SL's negative-modulus behavior is not reproduced) |
+| `llModPow` |
 | `llStringLength`, `llGetSubString`, `llSubStringIndex` |
-| `llToUpper`, `llToLower` |
+| `llToUpper`, `llToLower` (pure-ASCII constant strings only) |
 | `llInsertString`, `llDeleteSubString` |
 | `llChar`, `llOrd` |
 | `llList2String`, `llList2Key`, `llList2Integer`, `llList2Float`, `llList2Vector`, `llList2Rot` |
@@ -1280,6 +1296,26 @@ call is evaluated at compile time and replaced with the result:
 
 Trigonometric functions use LSL's actual float32 math library so that the
 folded result exactly matches what the viewer would produce at runtime.
+
+A fold that would produce a non-finite result (NaN or +/-Infinity) is never
+emitted: LSL has no source token for these values, so the call/expression is
+left in its original form instead.
+
+`llFloor`, `llCeil`, `llRound`, and `(integer)` casts of a float saturate to
+`-2147483648` (`INT_MIN`) for NaN or any value outside the 32-bit integer
+range, matching SL's Mono VM (and unlike Go's host-arch-dependent
+out-of-range float->int conversion).
+
+`llModPow(base, exponent, modulus)` is folded by treating all three
+arguments as **unsigned 32-bit** integers, matching SL's Mono
+implementation -- including a negative `base` (e.g. `llModPow(-2, 2, 5)`
+folds to `1`, not `4`).  A `modulus` of `0` is left unfolded.
+
+`llToUpper`/`llToLower` are folded only when the constant string is pure
+ASCII.  Mono's invariant-culture casing keeps several non-ASCII code points
+unchanged where Go's Unicode tables would map them (e.g. `i` with dot above,
+micro sign, sharp S); a non-ASCII constant is left as a runtime call so its
+casing matches SL exactly.
 
 ### Redundant Self-Assignment Removal
 

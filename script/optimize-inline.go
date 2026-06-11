@@ -101,6 +101,25 @@ func mkFloat32(call *Call, val float32) *FloatConstant {
 	return &FloatConstant{parent: call.parent, yy: call.yy, Val: float64(val)}
 }
 
+// replaceFloatFold replaces call with a FloatConstant of val, unless val is
+// NaN or +/-Infinity, in which case it bails and leaves call in source form:
+// LSL has no token for non-finite floats, so folding one would emit
+// unparseable output (Report2 E1).
+func replaceFloatFold(call *Call, val float64) bool {
+	if nonFiniteAsFloat32(val) {
+		return false
+	}
+	return Replace(call, mkFloat(call, val))
+}
+
+// replaceFloat32Fold is replaceFloatFold for a float32-precision result.
+func replaceFloat32Fold(call *Call, val float32) bool {
+	if nonFiniteAsFloat32(float64(val)) {
+		return false
+	}
+	return Replace(call, mkFloat32(call, val))
+}
+
 func mkInt(call *Call, val int32) *IntConstant {
 	return &IntConstant{parent: call.parent, yy: call.yy, Val: val}
 }

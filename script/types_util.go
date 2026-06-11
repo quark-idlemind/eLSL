@@ -2,6 +2,7 @@ package script
 
 import (
 	"fmt"
+	"math"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -494,6 +495,49 @@ func constEval(e Expression) Expression {
 	return nil
 }
 
+// nonFiniteAsFloat32 reports whether f is NaN or +/-Infinity once narrowed
+// to float32, the precision of an LSL FLOAT.  A float64 result that is
+// itself finite but exceeds the float32 range (e.g. 3.0e38 + 3.0e38 =
+// 6.0e38) becomes +/-Inf when stored as an LSL float constant.  LSL has no
+// source token for NaN/Inf, so a constant fold that would produce one --
+// directly or via this float32 overflow -- must bail and leave the
+// expression in source form (Report2 E1).
+func nonFiniteAsFloat32(f float64) bool {
+	g := float64(float32(f))
+	return math.IsNaN(g) || math.IsInf(g, 0)
+}
+
+// slFloatToInt converts f to an int32 the way SL's Mono VM does for
+// llFloor/llCeil/llRound and (integer) casts: NaN or any value outside the
+// int32 range yields INT_MIN (-2147483648).  Go's out-of-range float->int
+// conversion is implementation-defined (and arch-dependent), so it must not
+// be used directly for these folds (Report2 E9).
+func slFloatToInt(f float64) int32 {
+	if math.IsNaN(f) || f < -2147483648 || f >= 2147483648 {
+		return -2147483648
+	}
+	return int32(f)
+}
+
+// nonFiniteLSLString renders the non-finite float values f the way Mono's
+// float.ToString() does, or "" if f is finite as an LSL (float32) value.
+// Go's strconv spells these "NaN"/"+Inf"/"-Inf"; Mono spells them
+// "NaN"/"Infinity"/"-Infinity" (Report2 E2).  f is narrowed to float32
+// first since that is the precision SL stores: a float64 value that
+// overflows float32 (e.g. 6.0e38) prints as "Infinity" too.
+func nonFiniteLSLString(f float64) string {
+	g := float64(float32(f))
+	switch {
+	case math.IsNaN(g):
+		return "NaN"
+	case math.IsInf(g, 1):
+		return "Infinity"
+	case math.IsInf(g, -1):
+		return "-Infinity"
+	}
+	return ""
+}
+
 // floatToLSLString renders f the way LSL's (string) cast does: 7 significant
 // digits (Mono's float.ToString), then prec decimal places -- 6 for a lone
 // float and 5 for a vector/rotation component.  It routes through the lexer's
@@ -503,6 +547,9 @@ func constEval(e Expression) Expression {
 func floatToLSLString(lex *yyLex, f float64, prec int) string {
 	if lex != nil {
 		return lex.float2str(f, prec)
+	}
+	if s := nonFiniteLSLString(f); s != "" {
+		return s
 	}
 	g7, _ := strconv.ParseFloat(strconv.FormatFloat(float64(float32(f)), 'g', 7, 32), 64)
 	return strconv.FormatFloat(g7, 'f', prec, 64)
@@ -541,7 +588,7 @@ func constTypecast(t *Typecast) Expression {
 				Val: floatToLSLString(lex, e.Val, 6),
 			}
 		case INTEGER:
-			return &IntConstant{yy: t.yy, Val: int32(e.Val)}
+			return &IntConstant{yy: t.yy, Val: slFloatToInt(e.Val)}
 		case FLOAT:
 			return e
 		}

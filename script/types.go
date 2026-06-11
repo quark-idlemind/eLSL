@@ -669,7 +669,14 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 	if !isConstant(e) {
 		return nil
 	}
-	tof := func(x float64) *FloatConstant {
+	// tof returns nil (an untyped nil Expression, not a nil *FloatConstant
+	// wrapped in an interface) for a non-finite result: LSL has no NaN/Inf
+	// token, so the caller (doBinop) must fall back to the unfolded Binop
+	// form rather than emit an unparseable constant (Report2 E1).
+	tof := func(x float64) Expression {
+		if nonFiniteAsFloat32(x) {
+			return nil
+		}
 		return &FloatConstant{yy: f.yy, Val: x}
 	}
 	if f2, ok := e.(NumericConstant); ok {
@@ -1224,8 +1231,19 @@ func (i *IntConstant) Binop(op KeyWord, e Expression) Expression {
 		case '^':
 			return &IntConstant{yy: i.yy, Val: i.Val ^ t.Int().Val}
 		case '/':
+			if t.Int().Val == 0 {
+				// `c / 0` is a runtime Math Error in SL (script death),
+				// not a value -- and Go panics on integer division by
+				// zero. Return nil so the caller (doBinop) leaves the
+				// Binop unfolded; the source form preserves the crash
+				// (Report2 E5).
+				return nil
+			}
 			return &IntConstant{yy: i.yy, Val: i.Val / t.Int().Val}
 		case '%':
+			if t.Int().Val == 0 {
+				return nil
+			}
 			return &IntConstant{yy: i.yy, Val: i.Val % t.Int().Val}
 		case SHIFT_LEFT:
 			if t.Int().Val < 0 {

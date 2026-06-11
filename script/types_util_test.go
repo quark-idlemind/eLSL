@@ -1,0 +1,98 @@
+package script
+
+import (
+	"math"
+	"testing"
+)
+
+// TestNonFiniteLSLString covers Report2 E2: Mono's float.ToString() spells
+// non-finite values "NaN"/"Infinity"/"-Infinity", not Go's "NaN"/"+Inf"/"-Inf".
+// After the E1 fix, no constant fold can reach floatToLSLString with a
+// non-finite value, so this is exercised directly rather than through the
+// optimizer pipeline.
+func TestNonFiniteLSLString(t *testing.T) {
+	cases := []struct {
+		name string
+		f    float64
+		want string
+	}{
+		{"NaN", math.NaN(), "NaN"},
+		{"+Inf", math.Inf(1), "Infinity"},
+		{"-Inf", math.Inf(-1), "-Infinity"},
+		{"float32 overflow +", 6.0e38, "Infinity"},
+		{"float32 overflow -", -6.0e38, "-Infinity"},
+		{"finite", 1.5, ""},
+	}
+	for _, c := range cases {
+		if got := nonFiniteLSLString(c.f); got != c.want {
+			t.Errorf("nonFiniteLSLString(%v) = %q, want %q", c.f, got, c.want)
+		}
+	}
+}
+
+// TestFloatToLSLStringNonFinite checks the lex==nil path of floatToLSLString
+// (used for synthesized nodes) renders non-finite values the SL way.
+func TestFloatToLSLStringNonFinite(t *testing.T) {
+	cases := []struct {
+		name string
+		f    float64
+		want string
+	}{
+		{"NaN", math.NaN(), "NaN"},
+		{"+Inf", math.Inf(1), "Infinity"},
+		{"-Inf", math.Inf(-1), "-Infinity"},
+	}
+	for _, c := range cases {
+		if got := floatToLSLString(nil, c.f, 6); got != c.want {
+			t.Errorf("floatToLSLString(nil, %v, 6) = %q, want %q", c.f, got, c.want)
+		}
+	}
+}
+
+// TestNonFiniteAsFloat32 covers the E1 bail guard, including the
+// float64-finite-but-float32-overflow case (3.0e38 + 3.0e38 = 6.0e38).
+func TestNonFiniteAsFloat32(t *testing.T) {
+	cases := []struct {
+		name string
+		f    float64
+		want bool
+	}{
+		{"NaN", math.NaN(), true},
+		{"+Inf", math.Inf(1), true},
+		{"-Inf", math.Inf(-1), true},
+		{"float32 overflow", 3.0e38 + 3.0e38, true},
+		{"finite", 1.5, false},
+		{"zero", 0.0, false},
+	}
+	for _, c := range cases {
+		if got := nonFiniteAsFloat32(c.f); got != c.want {
+			t.Errorf("nonFiniteAsFloat32(%v) = %v, want %v", c.f, got, c.want)
+		}
+	}
+}
+
+// TestSlFloatToInt covers Report2 E9: out-of-range and NaN floats must
+// saturate to INT_MIN (-2147483648), matching SL's Mono VM, not Go's
+// arch-dependent out-of-range float->int conversion.
+func TestSlFloatToInt(t *testing.T) {
+	cases := []struct {
+		name string
+		f    float64
+		want int32
+	}{
+		{"NaN", math.NaN(), -2147483648},
+		{"+Inf", math.Inf(1), -2147483648},
+		{"-Inf", math.Inf(-1), -2147483648},
+		{"1e10", 1.0e10, -2147483648},
+		{"-1e10", -1.0e10, -2147483648},
+		{"in range", 42.7, 42},
+		{"in range negative", -42.7, -42},
+		{"int32 max", 2147483647.0, 2147483647},
+		{"int32 min", -2147483648.0, -2147483648},
+	}
+	for _, c := range cases {
+		if got := slFloatToInt(c.f); got != c.want {
+			t.Errorf("slFloatToInt(%v) = %d, want %d", c.f, got, c.want)
+		}
+	}
+}
