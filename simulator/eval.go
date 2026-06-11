@@ -484,6 +484,9 @@ func floatFloatOp(op script.KeyWord, a, b float64) Value {
 	case '*':
 		return FloatVal(float64(x * y))
 	case '/':
+		if y == 0 {
+			panic(fmt.Sprintf("divide by zero"))
+		}
 		return FloatVal(float64(x / y))
 	case '%':
 		return FloatVal(float64(int32(x) % int32(y)))
