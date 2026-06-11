@@ -428,6 +428,64 @@ func TestListOperations(t *testing.T) {
 		}
 	})
 
+	t.Run("llListFindStrided", func(t *testing.T) {
+		// Mirrors sl_bench/verify-find-semantics.lsl and verify-find-edges.lsl
+		// (probed in-world 2026-06-11); src is a stride-3 list:
+		//   0:10 1:11 12   3:20 4:21 5:22   6:30 7:31 8:32
+		src := `default { state_entry() {
+			list src = [10, 11, 12, 20, 21, 22, 30, 31, 32];
+			llOwnerSay((string)llListFindStrided(src, [20], 0, -1, 3));
+			llOwnerSay((string)llListFindStrided(src, [30], 0, -1, 3));
+			llOwnerSay((string)llListFindStrided(src, [21], 1, -1, 3));
+			llOwnerSay((string)llListFindStrided(src, [21], 0, -1, 3));
+			llOwnerSay((string)llListFindStrided(src, [32], 2, -1, 3));
+			llOwnerSay((string)llListFindStrided(src, [999], 0, -1, 3));
+			llOwnerSay((string)llListFindStrided(src, [30], 0, 5, 3));
+			llOwnerSay((string)llListFindStrided(src, [20, 21], 0, -1, 3));
+			llOwnerSay((string)llListFindStrided(src, [21], 1, 4, 3));
+			llOwnerSay((string)llListFindStrided(src, [21], 1, 3, 3));
+			llOwnerSay((string)llListFindStrided(src, [30], 0, -3, 3));
+			llOwnerSay((string)llListFindStrided(src, [30], 0, -1, 100));
+			llOwnerSay((string)llListFindStrided(src, [10], 5, 2, 3));
+			llOwnerSay((string)llListFindStrided(src, [], 0, -1, 3));
+			list ks = [(key)"abc", 0, (key)"def", 0];
+			llOwnerSay((string)llListFindStrided(ks, [(key)"def"], 0, -1, 2));
+			llOwnerSay((string)llListFindStrided(ks, ["def"], 0, -1, 2));
+		} }`
+		want := []string{"3", "6", "4", "-1", "8", "-1", "-1", "3", "4", "-1", "6", "-1", "-1", "0", "2", "-1"}
+		got := strings.Split(runScript(t, src), "\n")
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("llListFindListNext", func(t *testing.T) {
+		// Mirrors sl_bench/verify-find-semantics.lsl and verify-find-edges.lsl
+		// (probed in-world 2026-06-11); dup = [5, 7, 5, 7, 5].
+		src := `default { state_entry() {
+			list dup = [5, 7, 5, 7, 5];
+			llOwnerSay((string)llListFindListNext(dup, [5], 0));
+			llOwnerSay((string)llListFindListNext(dup, [5], 1));
+			llOwnerSay((string)llListFindListNext(dup, [5], 2));
+			llOwnerSay((string)llListFindListNext(dup, [5], -1));
+			llOwnerSay((string)llListFindListNext(dup, [5], -2));
+			llOwnerSay((string)llListFindListNext(dup, [5], 3));
+			llOwnerSay((string)llListFindListNext(dup, [7, 5], 0));
+			llOwnerSay((string)llListFindListNext(dup, [7, 5], 1));
+			llOwnerSay((string)llListFindListNext(dup, [5], 4));
+			llOwnerSay((string)llListFindListNext(dup, [5], -3));
+			llOwnerSay((string)llListFindListNext(dup, [5], -4));
+			llOwnerSay((string)llListFindListNext(dup, [99], 0));
+			llOwnerSay((string)llListFindListNext(dup, [99], -1));
+			llOwnerSay((string)llListFindListNext(dup, [], 0));
+		} }`
+		want := []string{"0", "2", "4", "4", "2", "5", "1", "3", "5", "0", "5", "-1", "-1", "0"}
+		got := strings.Split(runScript(t, src), "\n")
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+
 	t.Run("llDumpList2String", func(t *testing.T) {
 		src := `default { state_entry() {
 			list l = [1, 2, 3];

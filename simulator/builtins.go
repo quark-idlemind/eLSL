@@ -259,6 +259,12 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llListFindList"] = func(_ *Sim, args []Value) Value {
 		return fromLSLInt(lsl.LLListFindList(toLSLList(args, 0), toLSLList(args, 1)))
 	}
+	m["llListFindStrided"] = func(_ *Sim, args []Value) Value {
+		return fromLSLInt(lsl.LLListFindStrided(toLSLList(args, 0), toLSLList(args, 1), toLSLInt(args, 2), toLSLInt(args, 3), toLSLInt(args, 4)))
+	}
+	m["llListFindListNext"] = func(_ *Sim, args []Value) Value {
+		return fromLSLInt(lsl.LLListFindListNext(toLSLList(args, 0), toLSLList(args, 1), toLSLInt(args, 2)))
+	}
 	m["llDumpList2String"] = func(_ *Sim, args []Value) Value {
 		return fromLSLString(lsl.LLDumpList2String(toLSLList(args, 0), toLSLString(args, 1)))
 	}

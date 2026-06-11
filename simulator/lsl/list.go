@@ -246,6 +246,82 @@ func LLListFindList(haystack, needle List) Integer {
 	return -1
 }
 
+// listMatchesAt reports whether test occurs contiguously (type-sensitively)
+// in src starting at flat index i.
+func listMatchesAt(src, test List, i int) bool {
+	if i < 0 || i+len(test) > len(src) {
+		return false
+	}
+	for j, v := range test {
+		if !lslEqual(src[i+j], v) {
+			return false
+		}
+	}
+	return true
+}
+
+// LLListFindStrided returns the FLAT index of the first contiguous,
+// type-sensitive match of test in src, checking only the flat positions
+// start, start+stride, start+2*stride, ... that are <= end.  start and end
+// are negative-normalized like LLList2List (end inclusive); start > end (or
+// an empty test) returns 0 if test is empty, else -1 if not found.  An empty
+// test always matches at index 0 (probed in-world, 2026-06-11).
+func LLListFindStrided(src, test List, start, end, stride Integer) Integer {
+	if len(test) == 0 {
+		return 0
+	}
+	n := len(src)
+	st := lslIdx(start, n)
+	en := lslIdx(end, n)
+	if st < 0 {
+		st = 0
+	}
+	if en > n-1 {
+		en = n - 1
+	}
+	if st > en {
+		return -1
+	}
+	step := int(stride)
+	if step < 1 {
+		step = 1
+	}
+	for i := st; i <= en; i += step {
+		if listMatchesAt(src, test, i) {
+			return Integer(i)
+		}
+	}
+	return -1
+}
+
+// LLListFindListNext returns the flat index of the instance-th contiguous,
+// type-sensitive match of test in src (0 = first match, -1 = last, ...).  An
+// empty test matches at index 0.  If test is not found at all, returns -1; if
+// instance is out of range (positive or negative) for the matches that were
+// found, returns llGetListLength(src) (probed in-world, 2026-06-11).
+func LLListFindListNext(src, test List, instance Integer) Integer {
+	if len(test) == 0 {
+		return 0
+	}
+	var matches []int
+	for i := 0; i <= len(src)-len(test); i++ {
+		if listMatchesAt(src, test, i) {
+			matches = append(matches, i)
+		}
+	}
+	if len(matches) == 0 {
+		return -1
+	}
+	idx := int(instance)
+	if idx < 0 {
+		idx += len(matches)
+	}
+	if idx < 0 || idx >= len(matches) {
+		return Integer(len(src))
+	}
+	return Integer(matches[idx])
+}
+
 func LLDumpList2String(l List, sep String) String {
 	parts := make([]string, len(l))
 	for i, v := range l {
