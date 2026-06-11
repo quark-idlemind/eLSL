@@ -741,6 +741,17 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 }
 func (f *FloatConstant) TreeData() string { return fmt.Sprintf(" (%s)", f.String()) }
 func (f *FloatConstant) String() string {
+	// LSL has no Infinity/NaN literal syntax; round-trip through the
+	// (float) string cast that SL's runtime evaluates to that value
+	// (Report3, sl_bench/verify-inf-nan.lsl).
+	switch nonFiniteLSLString(f.Val) {
+	case "Infinity":
+		return `(float)"inf"`
+	case "-Infinity":
+		return `(float)"-inf"`
+	case "NaN":
+		return `(float)"nan"`
+	}
 	if f.Val < 0 {
 		return fmt.Sprintf("((float)-%s)", formatFloat(-f.Val))
 	}

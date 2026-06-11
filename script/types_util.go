@@ -519,6 +519,28 @@ func slFloatToInt(f float64) int32 {
 	return int32(f)
 }
 
+// nonFiniteFloatValue reports the value of s if it is one of the special
+// forms SL's (float) string cast recognizes as Infinity/-Infinity/NaN:
+// "inf"/"infinity" or "nan", with an optional leading sign,
+// case-insensitive (Report3, sl_bench/verify-inf-nan.lsl).
+func nonFiniteFloatValue(s string) (float64, bool) {
+	neg := false
+	if len(s) > 0 && (s[0] == '+' || s[0] == '-') {
+		neg = s[0] == '-'
+		s = s[1:]
+	}
+	switch strings.ToLower(s) {
+	case "inf", "infinity":
+		if neg {
+			return math.Inf(-1), true
+		}
+		return math.Inf(1), true
+	case "nan":
+		return math.NaN(), true
+	}
+	return 0, false
+}
+
 // nonFiniteLSLString renders the non-finite float values f the way Mono's
 // float.ToString() does, or "" if f is finite as an LSL (float32) value.
 // Go's strconv spells these "NaN"/"+Inf"/"-Inf"; Mono spells them

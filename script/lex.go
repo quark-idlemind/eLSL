@@ -2051,6 +2051,9 @@ func (x *yyLex) float2str(f float64, prec int) string {
 }
 
 func convertFloat(s string) float64 {
+	if v, ok := nonFiniteFloatValue(s); ok {
+		return v
+	}
 	n, s := convertIntPart(s)
 	v := float64(n)
 	if s == "" {

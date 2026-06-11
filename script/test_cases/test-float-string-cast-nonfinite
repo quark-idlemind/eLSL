@@ -1,0 +1,47 @@
+// (float)"inf"/"nan" string casts must fold to the correct
+// Infinity/-Infinity/NaN float value, and (string) of that value must fold
+// to "Infinity"/"-Infinity"/"NaN" -- matching SL's runtime semantics
+// (confirmed in-world, sl_bench/verify-inf-nan.lsl).
+//
+// SL's (float) string cast recognizes "inf", "-inf", "infinity",
+// "-infinity", and "nan" (case-insensitive, optional sign) and yields
+// Infinity/-Infinity/NaN.  convertFloat (lex.go) now special-cases these
+// forms via nonFiniteFloatValue instead of silently returning 0.  LSL has no
+// Infinity/NaN literal syntax, so a non-finite FloatConstant prints by
+// round-tripping through the (float) string cast (FloatConstant.String());
+// here the (string) cast folds the whole chain away to a string literal
+// before any such constant needs to be printed.
+
+NAME:	float-string-cast-inf-folds-to-string
+INPUT:
+	default {
+		state_entry() {
+			float inf = (float)"inf";
+			float ninf = (float)"-inf";
+			float nan = (float)"nan";
+			llOwnerSay((string)inf + " " + (string)ninf + " " + (string)nan);
+		}
+	}
+OUTPUT:
+	default {
+		state_entry() {
+			llOwnerSay("Infinity -Infinity NaN");
+		}
+	}
+
+NAME:	float-string-cast-infinity-folds-to-string
+INPUT:
+	default {
+		state_entry() {
+			float inf = (float)"Infinity";
+			float ninf = (float)"-Infinity";
+			float nan = (float)"NaN";
+			llOwnerSay((string)inf + " " + (string)ninf + " " + (string)nan);
+		}
+	}
+OUTPUT:
+	default {
+		state_entry() {
+			llOwnerSay("Infinity -Infinity NaN");
+		}
+	}
