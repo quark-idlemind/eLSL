@@ -96,17 +96,22 @@ func ParseLSLInt(s string) int32 {
 }
 
 // nonFiniteFloatValue reports the value of s if it is one of the special
-// forms SL's (float) string cast recognizes as Infinity/-Infinity/NaN:
-// "inf"/"infinity" or "nan" (case-insensitive), with the sign already
-// consumed by the caller (Fix-Plan.md 2.8, sl_bench/verify-inf-nan.lsl).
+// forms SL's (float) string cast recognizes as Infinity/-Infinity/NaN, with
+// the sign already consumed by the caller (Fix-Plan.md 2.8,
+// sl_bench/verify-inf-nan.lsl).  SL checks only the leading characters: any
+// string starting with "inf" (case-insensitive) becomes +/-Infinity
+// regardless of what follows (e.g. "infinity", "infx", "infinit" all fold
+// the same way), and any string starting with "nan" becomes NaN -- a
+// leading "-" does not negate it (sl_bench/verify-inf-nan-prefix.lsl).
 func nonFiniteFloatValue(s string, neg bool) (float32, bool) {
-	switch strings.ToLower(s) {
-	case "inf", "infinity":
+	ls := strings.ToLower(s)
+	switch {
+	case strings.HasPrefix(ls, "inf"):
 		if neg {
 			return float32(math.Inf(-1)), true
 		}
 		return float32(math.Inf(1)), true
-	case "nan":
+	case strings.HasPrefix(ls, "nan"):
 		return float32(math.NaN()), true
 	}
 	return 0, false
@@ -179,6 +184,13 @@ func ParseLSLFloat(s string) float32 {
 	}
 	f, err := strconv.ParseFloat(s[start:end], 32)
 	if err != nil {
+		// strconv reports ErrRange but still returns +/-Inf (overflow) or
+		// +/-0 (underflow); SL's cast yields that magnitude rather than 0
+		// (sl_bench/verify-float-exp-nodecimal.lsl: (float)"1e999" ==
+		// Infinity).  Any other error (malformed input) yields 0.
+		if ne, ok := err.(*strconv.NumError); ok && ne.Err == strconv.ErrRange {
+			return float32(f)
+		}
 		return 0
 	}
 	return float32(f)
