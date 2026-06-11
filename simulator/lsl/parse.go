@@ -3,6 +3,7 @@ package lsl
 import (
 	"math"
 	"strconv"
+	"strings"
 )
 
 // rangeKeep computes the [lo, hi] (inclusive, possibly empty) span of
@@ -94,11 +95,29 @@ func ParseLSLInt(s string) int32 {
 	return int32(n)
 }
 
+// nonFiniteFloatValue reports the value of s if it is one of the special
+// forms SL's (float) string cast recognizes as Infinity/-Infinity/NaN:
+// "inf"/"infinity" or "nan" (case-insensitive), with the sign already
+// consumed by the caller (Fix-Plan.md 2.8, sl_bench/verify-inf-nan.lsl).
+func nonFiniteFloatValue(s string, neg bool) (float32, bool) {
+	switch strings.ToLower(s) {
+	case "inf", "infinity":
+		if neg {
+			return float32(math.Inf(-1)), true
+		}
+		return float32(math.Inf(1)), true
+	case "nan":
+		return float32(math.NaN()), true
+	}
+	return 0, false
+}
+
 // ParseLSLFloat mimics LSL's (float)"..." cast: skip leading whitespace, an
 // optional sign, then either a 0x-prefixed hex integer (parsed as an integer
-// and converted to float -- (float)"0x1A" == 26.0) or the longest valid
-// decimal prefix (digits, optional ".digits", optional exponent).  No valid
-// number yields 0.  The result is rounded to float32 (SL's cast is single
+// and converted to float -- (float)"0x1A" == 26.0), "inf"/"infinity"/"nan"
+// (case-insensitive, yielding Infinity/NaN), or the longest valid decimal
+// prefix (digits, optional ".digits", optional exponent).  No valid number
+// yields 0.  The result is rounded to float32 (SL's cast is single
 // precision).
 func ParseLSLFloat(s string) float32 {
 	i := 0
@@ -110,6 +129,9 @@ func ParseLSLFloat(s string) float32 {
 	if i < len(s) && (s[i] == '+' || s[i] == '-') {
 		neg = s[i] == '-'
 		i++
+	}
+	if v, ok := nonFiniteFloatValue(s[i:], neg); ok {
+		return v
 	}
 	if i+1 < len(s) && s[i] == '0' && (s[i+1] == 'x' || s[i+1] == 'X') {
 		j := i + 2
