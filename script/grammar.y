@@ -1644,6 +1644,37 @@ struct_var_decl
 		yyDollar[1].addIdentifier(LIST, $3, v)
 		$$ = []*VariableDecl{v}
 	}
+	| STRUCT identifier '*' identifier ';'
+	{
+		// struct NAME *var; -> singleton pointer, init = []
+		setScope(&yyVAL, yylex, yyDollar)
+		v := &VariableDecl{
+			yy:         yyDollar[1],
+			Type:       LIST,
+			Name:       $4,
+			StructName: $2,
+			IsArray:    false,
+			IsPointer:  true,
+		}
+		yyDollar[1].addIdentifier(LIST, $4, v)
+		$$ = []*VariableDecl{v}
+	}
+	| STRUCT identifier '*' identifier '=' expression ';'
+	{
+		// struct NAME *var = expr; -> singleton pointer, explicit init
+		setScope(&yyVAL, yylex, yyDollar)
+		v := &VariableDecl{
+			yy:         yyDollar[1],
+			Type:       LIST,
+			Name:       $4,
+			Value:      $6,
+			StructName: $2,
+			IsArray:    false,
+			IsPointer:  true,
+		}
+		yyDollar[1].addIdentifier(LIST, $4, v)
+		$$ = []*VariableDecl{v}
+	}
 	| STRUCT identifier '[' ']' identifier ';'
 	{
 		// struct NAME []var; -> array, no init

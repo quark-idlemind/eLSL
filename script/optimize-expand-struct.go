@@ -59,7 +59,7 @@ func (s *Script) ExpandStructs() {
 						t.yy.Errorf("$struct literal without type name")
 						return true
 					}
-					lowered := s.buildStructList(t)
+					lowered := s.buildStructList(t, false)
 					if lowered != nil {
 						Replace(t, lowered)
 						anyChange = true
@@ -112,6 +112,16 @@ func (s *Script) lowerStructVarDecl(v *VariableDecl) bool {
 		return true
 	}
 
+	// Global variable initializers must be plain constant list literals --
+	// SL's compiler rejects a `(key)"..."` (or any other) Typecast inside a
+	// global `list` initializer, even though the identical expression is
+	// fine in a local declaration or a runtime assignment/append.  So the
+	// field-type cast (buildStructList) is skipped for a global's own
+	// initializer; it still applies to local declarations and to
+	// standalone struct literals (e.g. `arr += $struct T{...}`), which
+	// lower into runtime list values.
+	_, isGlobal := v.Parent().(*GlobalList)
+
 	if v.IsArray {
 		if v.Value == nil {
 			// No init: start with an empty list.
@@ -132,7 +142,7 @@ func (s *Script) lowerStructVarDecl(v *VariableDecl) bool {
 					sl.yy.Errorf("struct type mismatch: expected %q, got %q", v.StructName, sl.StructName)
 					continue
 				}
-				flat := s.buildStructList(sl)
+				flat := s.buildStructList(sl, isGlobal)
 				if flat != nil {
 					exprs = append(exprs, flat.Exprs...)
 				}
@@ -142,8 +152,13 @@ func (s *Script) lowerStructVarDecl(v *VariableDecl) bool {
 	} else {
 		// Singleton.
 		if v.Value == nil {
-			// No init: zero-valued list.
-			v.Value = s.zeroStructList(st, v.yy)
+			if v.IsPointer {
+				// struct N *v; -> empty list ([] means "no entry").
+				v.Value = &List{yy: v.yy}
+			} else {
+				// No init: zero-valued list.
+				v.Value = s.zeroStructList(st, v.yy, isGlobal)
+			}
 		} else if sl, ok := v.Value.(*StructLiteral); ok {
 			if sl.StructName == "" {
 				sl.StructName = v.StructName
@@ -151,7 +166,7 @@ func (s *Script) lowerStructVarDecl(v *VariableDecl) bool {
 			if sl.StructName != v.StructName {
 				sl.yy.Errorf("struct type mismatch: expected %q, got %q", v.StructName, sl.StructName)
 			}
-			flat := s.buildStructList(sl)
+			flat := s.buildStructList(sl, isGlobal)
 			if flat != nil {
 				v.Value = flat
 			}
@@ -164,7 +179,11 @@ func (s *Script) lowerStructVarDecl(v *VariableDecl) bool {
 
 // buildStructList converts a StructLiteral into a *List whose elements are
 // the field values in declaration order (missing fields use zero values).
-func (s *Script) buildStructList(sl *StructLiteral) *List {
+// isGlobal is true when the resulting list becomes a global VariableDecl's
+// own initializer, where SL's compiler rejects Typecast expressions (see
+// the isGlobal comment in lowerStructVarDecl); field-type casts and
+// LLKEY zero-values are skipped in that case.
+func (s *Script) buildStructList(sl *StructLiteral, isGlobal bool) *List {
 	st := s.Structs[sl.StructName]
 	if st == nil {
 		sl.yy.Errorf("unknown struct type %q", sl.StructName)
@@ -193,21 +212,46 @@ func (s *Script) buildStructList(sl *StructLiteral) *List {
 	exprs := make([]Expression, len(st.Fields))
 	for i, f := range st.Fields {
 		if v, ok := supplied[f.Name]; ok {
+			if inlineNeedsCast(v.GetType(), f.Type) {
+				// (key)<-string and string<-(key) casts have no dedicated
+				// constant node type, so the Typecast survives unfolded --
+				// which is rejected inside a global list initializer (see
+				// the isGlobal comment above).  int<->float casts always
+				// fold to a plain numeric constant via constTypecast, so
+				// they're safe in globals too.
+				if !(isGlobal && (f.Type == LLKEY || f.Type == STRING)) {
+					v = &Typecast{yy: sl.yy, Type: f.Type, Value: v}
+				}
+			}
 			exprs[i] = v
 		} else {
-			exprs[i] = zeroExprFor(f.Type, sl.yy)
+			exprs[i] = zeroStructFieldExpr(f.Type, sl.yy, isGlobal)
 		}
 	}
 	return &List{yy: sl.yy, Exprs: exprs}
 }
 
 // zeroStructList returns a *List of zero values for each field in st.
-func (s *Script) zeroStructList(st *Struct, yy yySymType) *List {
+func (s *Script) zeroStructList(st *Struct, yy yySymType, isGlobal bool) *List {
 	exprs := make([]Expression, len(st.Fields))
 	for i, f := range st.Fields {
-		exprs[i] = zeroExprFor(f.Type, yy)
+		exprs[i] = zeroStructFieldExpr(f.Type, yy, isGlobal)
 	}
 	return &List{yy: yy, Exprs: exprs}
+}
+
+// zeroStructFieldExpr returns the zero-value expression for a struct field
+// of type t, for use as an element of a *List.  SL's compiler rejects a
+// `(key)"..."` Typecast inside a global `list` initializer (see the
+// isGlobal comment in lowerStructVarDecl), so a global's `key` field falls
+// back to a plain empty string -- the same runtime list representation
+// llListReplaceList/the struct-write paths already produce when a key value
+// is later stored into the field.
+func zeroStructFieldExpr(t KeyWord, yy yySymType, isGlobal bool) Expression {
+	if isGlobal && t == LLKEY {
+		return &StringConstant{yy: yy}
+	}
+	return zeroExprFor(t, yy)
 }
 
 // zeroExprFor returns the zero-value expression for the given LSL type.

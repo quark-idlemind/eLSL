@@ -259,10 +259,17 @@ struct_var_decl
                       struct_array_init ';'
                 | '$struct' IDENTIFIER IDENTIFIER '=' expression ';'
                 | '$struct' IDENTIFIER '[' ']' IDENTIFIER '=' expression ';'
+                | '$struct' IDENTIFIER '*' IDENTIFIER ';'
+                | '$struct' IDENTIFIER '*' IDENTIFIER '=' expression ';'
 ```
 
 The first `IDENTIFIER` is the struct type name; the second is the variable
 name.  `[]` before the variable name declares an array (zero or more elements).
+`*` declares a singleton **pointer**: `$struct T *e;` lowers to `list e = [];`
+(empty, instead of the full zero-stride entry) and `e != []` is the existence
+test. Field reads/writes lower identically to a non-pointer singleton; writing
+a field while `e == []` is undefined behaviour (not diagnosed). `*` and `[]`
+cannot be combined.
 
 The `expression` forms allow initialisation from another struct variable
 (copy), from an array element extraction (`arr[i]`), or from an array slice
@@ -293,12 +300,31 @@ struct_array_init
 ```
 
 Field initialisers may appear in any order. Omitted fields receive the zero
-value for their type (`""`, `0`, `0.0`, `(key)""`, `ZERO_VECTOR`,
+value for their type (`""`, `0`, `0.0`, `""` for `key`, `ZERO_VECTOR`,
 `ZERO_ROTATION`).
 
 The short form `{ field_inits }` (no `$struct NAME` prefix) is valid only on
 the right-hand side of a typed struct variable declaration. Use the named form
 `$struct NAME{ ... }` in expression context (e.g., with `+=`).
+
+A supplied field value is coerced to the field's declared type when LSL would
+implicitly convert it (`integer` -> `float`, `string` <-> `key`), e.g. a `key`
+field initialised from a string literal emits `(key)"..."`. **Exception:**
+SL's compiler rejects any typecast inside a *global* `list` initializer, so
+this coercion is skipped for a global (or global pointer) singleton/array's
+own initializer -- a `key` field initialized this way (or defaulted to its
+zero value) is stored as a plain `string` in the global's initial value.
+`int`/`float` fields are unaffected (those casts fold to a numeric constant
+and never appear as a runtime typecast). Consequences:
+
+- A global struct var/array whose `key` field came from its global literal
+  initializer (or zero-default) holds a `string`, not a `key`, until the
+  field is reassigned at runtime (`e.ID = someKey;`, `arr += $struct T{...}`
+  inside a function, etc.) -- those runtime paths *do* get the `(key)` cast.
+- A `key`-typed search/find (e.g. `$find(arr, ID: someKey)`, planned) will
+  not match an entry whose `ID` field still holds its global-literal value,
+  because `llListFindList`/`llListFindStrided` are type-sensitive
+  (`key != string`). It will match entries appended or written at runtime.
 
 ---
 

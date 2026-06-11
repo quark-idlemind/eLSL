@@ -5248,6 +5248,7 @@ func (n *VariableDecl) Clone() Node {
 		Elided:     n.Elided,
 		StructName: n.StructName,
 		IsArray:    n.IsArray,
+		IsPointer:  n.IsPointer,
 	}
 }
 func (n *VariableDecl) Compare(o *VariableDecl) (diffs []string) {
@@ -5265,6 +5266,9 @@ func (n *VariableDecl) Compare(o *VariableDecl) (diffs []string) {
 	}
 	if n.IsArray != o.IsArray {
 		diffs = append(diffs, fmt.Sprintf("IsArray: %v != %v", n.IsArray, o.IsArray))
+	}
+	if n.IsPointer != o.IsPointer {
+		diffs = append(diffs, fmt.Sprintf("IsPointer: %v != %v", n.IsPointer, o.IsPointer))
 	}
 	if len(diffs) == 0 && n.String() != o.String() {
 		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))

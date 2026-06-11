@@ -267,6 +267,184 @@ OUTPUT:
 	}
 
 
+NAME:	struct-literal-key-cast
+INPUT:
+	$struct Entry {
+	    ID key
+	    Name string
+	}
+	$struct Entry e = $struct Entry{ID: "abc-123", Name: "Bob"};
+	foo(string s) {
+	    e.Name = s;
+	    llOwnerSay((string)e.ID);
+	}
+	default { state_entry() { foo("Alice"); } }
+OUTPUT:
+	list e = ["abc-123", "Bob"];
+
+	foo(string s) {
+	    e = llListReplaceList(e, (list)s, 1, 1);
+	    llOwnerSay((string)llList2Key(e, 0));
+	}
+
+	default {
+	    state_entry() {
+	        foo("Alice");
+	    }
+	}
+
+
+NAME:	struct-literal-key-cast-append
+INPUT:
+	$struct Item {
+	    ID key
+	    Count integer
+	}
+	$struct Item []items;
+	foo(integer n) {
+	    items += $struct Item{ID: "abc-123", Count: n};
+	    llOwnerSay((string)$len(items));
+	}
+	default { state_entry() { foo(1); } }
+OUTPUT:
+	list items = [];
+
+	foo(integer n) {
+	    items += (key)"abc-123";
+	    items += n;
+	    llOwnerSay((string)((items != []) / 2));
+	}
+
+	default {
+	    state_entry() {
+	        foo(1);
+	    }
+	}
+
+
+NAME:	struct-literal-int-float-cast
+INPUT:
+	$struct Sample {
+	    Value float
+	    Name string
+	}
+	$struct Sample s = $struct Sample{Value: 5, Name: "x"};
+	foo(string n) {
+	    s.Name = n;
+	    llOwnerSay((string)s.Value);
+	}
+	default { state_entry() { foo("y"); } }
+OUTPUT:
+	list s = [5.0, "x"];
+
+	foo(string n) {
+	    s = llListReplaceList(s, (list)n, 1, 1);
+	    llOwnerSay((string)llList2Float(s, 0));
+	}
+
+	default {
+	    state_entry() {
+	        foo("y");
+	    }
+	}
+
+
+NAME:	struct-pointer-decl
+INPUT:
+	$struct Entry {
+	    ID key
+	    Name string
+	}
+	$struct Entry *e;
+	default { state_entry() {
+	    if (e != []) {
+	        llOwnerSay(e.Name);
+	    }
+	    e = $struct Entry{ID: "abc", Name: "Bob"};
+	    llOwnerSay(e.Name);
+	} }
+OUTPUT:
+	list e = [];
+
+	default {
+	    state_entry() {
+	        if (e != [])
+	            llOwnerSay(llList2String(e, 1));
+	        e = (list)((key)"abc") + "Bob";
+	        llOwnerSay(llList2String(e, 1));
+	    }
+	}
+
+
+NAME:	struct-pointer-init
+INPUT:
+	$struct Entry {
+	    ID key
+	    Name string
+	}
+	$struct Entry *e = $struct Entry{ID: "abc", Name: "Bob"};
+	foo(string n) {
+	    e.Name = n;
+	    if (e != []) {
+	        llOwnerSay(e.Name);
+	    }
+	}
+	default { state_entry() { foo("Alice"); } }
+OUTPUT:
+	list e = ["abc", "Bob"];
+
+	foo(string n) {
+	    e = llListReplaceList(e, (list)n, 1, 1);
+	    if (e != [])
+	        llOwnerSay(llList2String(e, 1));
+	}
+
+	default {
+	    state_entry() {
+	        foo("Alice");
+	    }
+	}
+
+
+NAME:	struct-pointer-local
+INPUT:
+	$struct Entry {
+	    ID key
+	    Name string
+	}
+	foo() {
+	    $struct Entry *e;
+	    if (e != []) {
+	        llOwnerSay(e.Name);
+	    }
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+	    list e = [];
+	    if (e != [])
+	        llOwnerSay(llList2String(e, 1));
+	}
+
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
+
+
+NAME:	err-struct-pointer-array
+INPUT:
+	$struct Entry {
+	    ID key
+	    Name string
+	}
+	$struct Entry *[]e;
+	default { state_entry() { } }
+ERROR:
+	syntax error: unexpected '['
+
+
 NAME:	struct-pragma-spelling
 INPUT:
 	#pragma $struct

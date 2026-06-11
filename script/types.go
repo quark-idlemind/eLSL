@@ -2708,6 +2708,7 @@ type VariableDecl struct {
 	Elided     bool
 	StructName string // non-empty when this var is a struct-backed list
 	IsArray    bool   // true when declared as struct N []v
+	IsPointer  bool   // true when declared as struct N *v (pointer-style, init = [])
 }
 
 func (v *VariableDecl) Elide(e bool)     { v.Elided = e }
