@@ -68,6 +68,7 @@ var flags = &struct {
 	DefCache  string        `getopt:"--defcache=PATH location of the definitions cache"`
 	DefSource string        `getopt:"--defsours=URL location of the definitions"`
 	Optimize  bool          `getopt:"-O --optimize"`
+	Standard  bool          `getopt:"--std standard LSL only"`
 }{
 	DefCache:  definitions.Cache,
 	DefSource: definitions.Source,
@@ -112,6 +113,9 @@ func main() {
 	p := script.New(defs)
 	if !flags.Optimize {
 		p.Pragmas = append(p.Pragmas, "no-optimize")
+	}
+	if flags.Standard {
+		p.Pragmas = append(p.Pragmas, "standard")
 	}
 	result := p.Parse(os.Stdout, path, src)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
