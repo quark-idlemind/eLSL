@@ -1016,6 +1016,14 @@ runtime bugs.  A script that runs 10 bytes longer but produces the
 correct output is infinitely better than one that runs 10 bytes
 shorter and silently drops a function call.
 
+## 12. Divide by 0 is an error
+
+Even though the LSL compiler does not complain when dividing by
+zero, the optimizer should generate an error when dividing by zero.
+The general rule is that if the optimizer detects an operation that
+will always cause a runtime error it should flag it as a compile
+time error.
+
 The audit memo at
 `~/.claude/projects/-elsl-project/memory/project_optimizer_audit.md`
 (when present) tracks audited passes, remaining suspects, and probe
