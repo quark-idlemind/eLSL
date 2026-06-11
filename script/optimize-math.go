@@ -312,8 +312,19 @@ func mathStmt(t *AStatement, noElide bool) bool {
 // because the float-ness propagates: e.g. `[x + 0.0]` has 0.0 inside a Binop
 // inside a List, and `[x * 1.0]` would otherwise let `x * 1 -> x` drop the
 // float promotion.
+//
+// It also requires t.Val to be exactly representable in float32, the
+// precision of an LSL FLOAT.  2147483647.0 is exact in float64 but rounds up
+// to 2147483648.0 (2^31) as a float32 -- one past INT_MAX -- so SL's
+// (integer)2147483647.0 actually yields INT_MIN (slFloatToInt narrows to
+// float32 first).  Converting the FloatConstant straight to IntConstant
+// 2147483647 here would skip that narrowing and fold the cast to the wrong
+// value (Report3, sl_bench/verify-int32max-float.lsl).
 func mathFloat(t *FloatConstant) bool {
 	if floatTypeObserved(t.Parent()) {
+		return false
+	}
+	if float64(float32(t.Val)) != t.Val {
 		return false
 	}
 	n := int32(t.Val)

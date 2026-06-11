@@ -512,11 +512,18 @@ func nonFiniteAsFloat32(f float64) bool {
 // int32 range yields INT_MIN (-2147483648).  Go's out-of-range float->int
 // conversion is implementation-defined (and arch-dependent), so it must not
 // be used directly for these folds (Report2 E9).
+//
+// f is narrowed to float32 before the range check, the precision of an LSL
+// FLOAT: 2147483647 (INT_MAX) is not exactly representable in float32 and
+// rounds up to 2147483648.0 (2^31), one past INT_MAX, so SL's
+// (integer)2147483647.0 actually yields INT_MIN, not 2147483647 (Report3,
+// sl_bench/verify-int32max-float.lsl).
 func slFloatToInt(f float64) int32 {
-	if math.IsNaN(f) || f < -2147483648 || f >= 2147483648 {
+	g := float64(float32(f))
+	if math.IsNaN(g) || g < -2147483648 || g >= 2147483648 {
 		return -2147483648
 	}
-	return int32(f)
+	return int32(g)
 }
 
 // nonFiniteFloatValue reports the value of s if it is one of the special

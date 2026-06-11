@@ -1,0 +1,38 @@
+// 2147483647.0 (INT_MAX as a float) is not exactly representable in float32
+// (LSL FLOAT precision): it rounds up to 2^31 = 2147483648.0, one past
+// INT_MAX.  So (integer)2147483647.0 yields INT_MIN (-2147483648), not
+// 2147483647 (Report3, sl_bench/verify-int32max-float.lsl, confirmed
+// in-world).
+//
+// Two bugs combined to get this wrong:
+//  - slFloatToInt (types_util.go) range-checked the un-narrowed float64
+//    value, so 2147483647.0 < 2147483648 passed the check and returned
+//    2147483647.  Now narrows to float32 first.
+//  - mathFloat (optimize-math.go) simplified the whole-valued FloatConstant
+//    2147483647.0 to IntConstant 2147483647 before the (integer) cast ever
+//    ran, even though that simplification is unsound when float32-narrowing
+//    the constant would change its value.  Now requires
+//    float64(float32(t.Val)) == t.Val.
+
+NAME: int32-max literal cast to integer saturates to INT_MIN
+INPUT:
+	default {
+	    state_entry() {
+	        integer i = (integer)2147483647.0;
+	        llOwnerSay((string)i);
+	    }
+	}
+RESULT:
+	-2147483648
+
+NAME: int32-max via float variable cast to integer saturates to INT_MIN
+INPUT:
+	default {
+	    state_entry() {
+	        float f = 2147483647.0;
+	        integer i = (integer)f;
+	        llOwnerSay((string)i);
+	    }
+	}
+RESULT:
+	-2147483648

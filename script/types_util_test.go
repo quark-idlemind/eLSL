@@ -87,8 +87,15 @@ func TestSlFloatToInt(t *testing.T) {
 		{"-1e10", -1.0e10, -2147483648},
 		{"in range", 42.7, 42},
 		{"in range negative", -42.7, -42},
-		{"int32 max", 2147483647.0, 2147483647},
+		// 2147483647.0 is not exactly representable in float32 (LSL's
+		// FLOAT precision); it rounds up to 2^31 = 2147483648.0, one past
+		// INT_MAX, so SL saturates to INT_MIN here (Report3,
+		// sl_bench/verify-int32max-float.lsl).
+		{"int32 max float64-exact rounds to 2^31", 2147483647.0, -2147483648},
 		{"int32 min", -2147483648.0, -2147483648},
+		// 2^31 - 256 = 2147483392 IS exactly representable in float32
+		// (a multiple of 256, the ULP near 2^31) and stays in range.
+		{"largest exact float32 below 2^31", 2147483392.0, 2147483392},
 	}
 	for _, c := range cases {
 		if got := slFloatToInt(c.f); got != c.want {
