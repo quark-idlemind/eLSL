@@ -548,48 +548,7 @@ INPUT:
 	default { state_entry() { llOwnerSay(string(v.x)); } }
 ERROR:
 	struct Point has no field "x"
-NAME:	err-struct-array-idx-sideeffect-write
-INPUT:
-	$struct Point {
-	    X integer
-	}
-	integer G = 0;
-	integer bump() { G++; return 0; }
-	default { state_entry() {
-	    $struct Point[] arr;
-	    arr[bump()].X = 99;
-	} }
-ERROR:
-	struct array index with side effects: hoist `bump()` into a local variable before the assignment
-
-
-NAME:	err-struct-array-idx-sideeffect-compound
-INPUT:
-	$struct Point {
-	    X integer
-	}
-	integer G = 0;
-	integer bump() { G++; return 0; }
-	default { state_entry() {
-	    $struct Point[] arr;
-	    arr[0].X = 5;
-	    arr[bump()].X += 1;
-	} }
-ERROR:
-	struct array index with side effects: hoist `bump()` into a local variable before the compound assignment
-
-NAME:	err-struct-array-idx-sideeffect-extract
-INPUT:
-	$struct Point {
-	    X integer
-	    Y integer
-	}
-	integer G = 0;
-	integer bump() { G++; return 0; }
-	default { state_entry() {
-	    $struct Point[] arr;
-	    $struct Point p = arr[bump()];
-	} }
-ERROR:
-	struct array index with side effects: hoist `bump()` into a local variable before the element extraction
+// Side-effecting struct array indices (write / compound / extract) are now
+// hoisted into a temp evaluated exactly once rather than rejected; the runtime
+// behavior is verified in test-result-struct-array-idx-hoist.
 

@@ -1,13 +1,31 @@
-// Regression (fabel review 2026-06-09, Bug 16, fixed 2026-06-10): a
-// single-index list slice assignment lowers to llListReplaceList with the
-// SAME index node in both index slots, so L[bump()] = 9 evaluated bump()
-// twice.  Slice.Expand runs in Translate (before CheckSideEfects), so the
-// guard is the syntactic structIndexNotTrivial whitelist the string replace
-// path already uses, and the failure mode is a loud error, not a silent
-// double evaluation.  Translate-phase: the RESULT dual-run is blind to this,
-// hence ERROR/OUTPUT tests.
+// A single-index list slice assignment lowers to llListReplaceList with the
+// SAME index node in both index slots, so an index that has a side effect --
+// L[bump()] = 9 -- would evaluate bump() twice.  Slice.Expand runs in
+// Translate (before CheckSideEfects), so the decision is the syntactic
+// indexIsSimpleMath predicate.
+//
+// Fix (change review 2026-06-10): a PURE "simple math" index (i + 1, n - 1,
+// 2 * k) is left aliased -- duplicating its evaluation is harmless -- so such
+// scripts compile (previously a spurious hard error, regression from the
+// round-1 Bug 16 fix).  A side-effecting index (a call, ++/--) is hoisted by
+// HoistSliceAssignIndices into a synthesized temp evaluated exactly once.
+// Translate-phase: the RESULT dual-run runs both the no-optimize and the
+// optimized build, both of which carry the Translate-time hoist.
 
-NAME: list single-index slice assignment rejects side-effecting index
+NAME: list single-index slice assignment with pure binop index compiles
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [1, 2, 3];
+	        integer i = 1;
+	        L[i + 1] = 9;
+	        llOwnerSay(llDumpList2String(L, ","));
+	    }
+	}
+RESULT:
+	1,2,9
+
+NAME: list single-index slice assignment hoists side-effecting index (eval once)
 INPUT:
 	integer G = 0;
 	integer bump() { G++; return G; }
@@ -15,13 +33,15 @@ INPUT:
 	    state_entry() {
 	        list L = [1, 2, 3];
 	        L[bump()] = 9;
+	        llOwnerSay(llDumpList2String(L, ","));
 	        llOwnerSay((string)G);
 	    }
 	}
-ERROR:
-	list slice assignment index has potential side effects
+RESULT:
+	1,9,3
+	1
 
-NAME: list single-index slice list-assignment rejects side-effecting index
+NAME: list single-index slice list-assignment hoists side-effecting index
 INPUT:
 	integer G = 0;
 	integer bump() { G++; return G; }
@@ -29,11 +49,13 @@ INPUT:
 	    state_entry() {
 	        list L = [1, 2, 3];
 	        L[bump()] = [9];
+	        llOwnerSay(llDumpList2String(L, ","));
 	        llOwnerSay((string)G);
 	    }
 	}
-ERROR:
-	list slice assignment index has potential side effects
+RESULT:
+	1,9,3
+	1
 
 NAME: list single-index slice assignment with trivial index still lowers
 INPUT:

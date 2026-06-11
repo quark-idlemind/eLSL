@@ -23,6 +23,10 @@ func (s *Script) ExpandStructs() {
 
 	s.reparentIfNeeded()
 
+	// Capture side-effecting struct array indices in temps before any
+	// lowering duplicates them (write / compound write / singleton extract).
+	s.hoistStructArrayIndices()
+
 	// Scale struct array slice indices to flat-list coordinates before any
 	// VariableDecl lowering clears the StructName / IsArray fields.
 	s.scaleStructArraySlices()
@@ -304,6 +308,84 @@ func structOffsetExpr(N, fieldIdx int, index Expression, yy yySymType) Expressio
 	}
 }
 
+// hoistStructArrayIndices captures the array index of a struct field write
+// (arr[i].X = v), compound write (arr[i].X += v), or singleton extraction
+// ($struct Point p = arr[i]) into a synthesized integer temp when that index
+// may have a side effect.  Each of those lowerings duplicates the index --
+// across the two llListReplaceList / llList2List slots, and (for compound)
+// across the cloned LHS/RHS -- so a side-effecting index such as arr[next()].X
+// would otherwise run next() more than once.  A pure "simple math" index
+// (indexIsSimpleMath, e.g. i + 1) is left alone; duplicating its evaluation is
+// harmless.  Runs at the start of ExpandStructs, before any struct lowering.
+// Jobs are collected in a read-only walk and applied afterward to avoid
+// mutating a block's statement list while it is being walked.
+func (s *Script) hoistStructArrayIndices() {
+	defer s.TraceIn()()
+	type job struct {
+		block *Block
+		stmt  Statement
+		ref   *StructFieldRef // set for write / compound write
+		slice *Slice          // set for singleton extraction
+		index Expression
+	}
+	var jobs []job
+	consider := func(owner Node, idx Expression, ref *StructFieldRef, sl *Slice) {
+		if idx == nil || indexIsSimpleMath(idx) || idx.GetType() != INTEGER {
+			return
+		}
+		block, stmt := sliceEnclosingStmt(owner)
+		if block == nil {
+			return // cannot hoist here; the lowering keeps its error fallback
+		}
+		jobs = append(jobs, job{block, stmt, ref, sl, idx})
+	}
+	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *StructFieldRef:
+			// Only an assignment / compound-assignment LHS duplicates the
+			// index; a plain read lowers it once.
+			if t.Index == nil {
+				return true
+			}
+			if b, ok := t.Parent().(*Binop); ok && b.Left == Node(t) &&
+				(b.Op == '=' || assignment[b.Op]) {
+				consider(t, t.Index, t, nil)
+			}
+		case *Slice:
+			// Singleton extraction arr[i] on a struct array duplicates the
+			// index across the lowered llList2List start/stop slots.
+			if t.Value != nil || t.Start != t.Stop {
+				return true
+			}
+			lv, ok := t.LHS.(*LValue)
+			if !ok || lv.Source == nil {
+				return true
+			}
+			if _, isArray := structNodeInfo(lv.Source.Node); !isArray {
+				return true
+			}
+			consider(t, t.Start, nil, t)
+		}
+		return true
+	})
+	for _, j := range jobs {
+		if j.ref != nil {
+			src := declareIndexTemp(j.block, j.stmt, j.ref.yy, j.index)
+			j.ref.Index = mkIndexLV(j.ref.yy, src)
+		} else {
+			src := declareIndexTemp(j.block, j.stmt, j.slice.yy, j.index)
+			lv := mkIndexLV(j.slice.yy, src)
+			j.slice.Start = lv
+			j.slice.Stop = lv
+		}
+	}
+	if len(jobs) > 0 {
+		s.changed = true
+		s.needsReparent = true
+		s.reparentIfNeeded()
+	}
+}
+
 // lowerStructRead replaces a StructFieldRef read with an llList2X call.
 func (s *Script) lowerStructRead(ref *StructFieldRef) bool {
 	st := s.Structs[ref.StructName]
@@ -348,13 +430,13 @@ func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
 	if !ok {
 		return false
 	}
-	// The offset expression is used in both index slots of
-	// llListReplaceList.  If the user-provided index has side effects,
-	// evaluating the offset twice runs them twice.  Refuse to lower —
-	// the user can hoist the side-effectful index manually.  ExpandStructs
-	// runs before CheckSideEfects so user-function side effects aren't
-	// known yet; treat any non-trivial index as potentially side-effectful.
-	if ref.Index != nil && structIndexNotTrivial(ref.Index) {
+	// The offset expression is used in both index slots of llListReplaceList.
+	// A side-effecting index would run twice; hoistStructArrayIndices captures
+	// such an index into a temp earlier in ExpandStructs, so a non-simple-math
+	// index only reaches here when it could not be hoisted -- error rather
+	// than double-evaluate.  A pure simple-math index is left duplicated
+	// (harmless).
+	if ref.Index != nil && !indexIsSimpleMath(ref.Index) {
 		ref.yy.Errorf("struct array index with side effects: hoist `%v` into a local variable before the assignment", ref.Index)
 		return false
 	}
@@ -399,11 +481,12 @@ func (s *Script) expandStructCompoundAssign(b *Binop, ref *StructFieldRef) bool 
 		// AND_ASSIGN, OR_ASSIGN, etc. are already expanded by the grammar.
 		return false
 	}
-	// The compound expansion duplicates `ref` (including its Index) on
-	// both sides of the new assignment.  If the index has side effects,
-	// this evaluates them multiple times.  Refuse to expand.  See
-	// lowerStructWrite for why hasSideEffect can't be trusted here.
-	if ref.Index != nil && structIndexNotTrivial(ref.Index) {
+	// The compound expansion duplicates `ref` (including its Index) on both
+	// sides of the new assignment.  hoistStructArrayIndices captures a
+	// side-effecting index into a temp earlier; a non-simple-math index only
+	// reaches here when it could not be hoisted, so error rather than
+	// duplicate.  A pure simple-math index is left duplicated (harmless).
+	if ref.Index != nil && !indexIsSimpleMath(ref.Index) {
 		ref.yy.Errorf("struct array index with side effects: hoist `%v` into a local variable before the compound assignment", ref.Index)
 		return false
 	}
@@ -462,10 +545,11 @@ func (s *Script) scaleStructArraySlices() {
 
 		// Singleton element extraction (arr[i]) duplicates the index expression
 		// across the start and stop slots of the lowered llList2List call.
-		// If the index has side effects, this evaluates them twice.  Reject —
-		// the user can hoist into a local variable.  Same conservative
-		// whitelist as struct array assignment (see structIndexNotTrivial).
-		if isSingle && structIndexNotTrivial(origStart) {
+		// hoistStructArrayIndices captures a side-effecting index into a temp
+		// earlier; a non-simple-math index only reaches here when it could not
+		// be hoisted, so error rather than double-evaluate.  A pure simple-math
+		// index is left duplicated (harmless).
+		if isSingle && !indexIsSimpleMath(origStart) {
 			sl.yy.Errorf("struct array index with side effects: hoist `%v` into a local variable before the element extraction", origStart)
 			return true
 		}

@@ -609,11 +609,13 @@ count from the end: `str[-1:]` is the last character.
 
 **Side-effect indices:** the string replace form `str[i:j] = s` expands to
 `str = llInsertString(llDeleteSubString(str,i,j), i, s)` which references
-`i` twice.  If `i` has potential side effects (a function call or any
-expression that is not a constant or simple variable read), the compiler
-rejects the slice and asks you to hoist the index into a local first.  The
-same rule applies to the single-index list assignment `list[i] = v`, which
-expands to `llListReplaceList(list, (list)v, i, i)` -- `i` twice again.
+`i` twice, and the single-index list assignment `list[i] = v` expands to
+`llListReplaceList(list, (list)v, i, i)` -- `i` twice again.  If `i` is a
+pure "simple math" expression (a constant, a variable read, or any
+combination of them under arithmetic/comparison operators, e.g. `i + 1`),
+it is left duplicated; evaluating it twice is harmless.  If `i` could have a
+side effect (a function call, `++`/`--`), the compiler hoists it into a
+synthesized temporary so it is evaluated exactly once.
 
 ## Structures
 
@@ -731,11 +733,13 @@ the caller's variable.
   runtime (`2*i + 0`).  For small structs in tight loops this is cheap; wide
   structs with many fields incur proportionally more work.
 - Range writes on struct arrays (`arr[i:j] = sub`) are not supported.
-- The index in single-element array access (`arr[i].X`, `arr[i].X = v`,
-  `arr[i].X += v`, and singleton extraction `Point e = arr[i]`) must be a
-  constant or simple variable read.  Indices with potential side effects
-  (e.g. `arr[bump()]`) are rejected because the lowering would evaluate the
-  index twice; the user must hoist the index into a local first.
+- Single-element array access (`arr[i].X`, `arr[i].X = v`, `arr[i].X += v`,
+  and singleton extraction `Point e = arr[i]`) duplicates the index `i` in the
+  lowered list calls.  A pure "simple math" index (a constant, a variable
+  read, or an arithmetic combination such as `i + 1`) is left duplicated --
+  evaluating it twice is harmless.  An index that could have a side effect
+  (e.g. `arr[bump()]`) is hoisted into a synthesized temporary so it is
+  evaluated exactly once.
 
 ## Formatted and Raw Strings
 

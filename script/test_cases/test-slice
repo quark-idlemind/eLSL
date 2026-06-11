@@ -339,14 +339,17 @@ OUTPUT:
 			llOwnerSay(msg);
 		}
 	}
-NAME:	err-slice-string-replace-idx-sideeffect
+NAME:	slice-string-replace-idx-sideeffect-hoisted
 INPUT:
 	integer G = 0;
 	integer bump() { G++; return 1; }
 	default { state_entry() {
 	    string s = "hello";
 	    s[bump():3] = "X";
+	    llOwnerSay(s);
+	    llOwnerSay((string)G);
 	} }
-ERROR:
-	string slice assignment index has potential side effects; hoist it to a temporary variable: bump()
+RESULT:
+	hXo
+	1
 

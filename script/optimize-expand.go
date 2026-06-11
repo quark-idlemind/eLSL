@@ -239,6 +239,157 @@ func (s *Script) ExpandSwitchAndSlice() {
 	})
 }
 
+// indexIsSimpleMath reports whether a slice index is a pure expression -- a
+// numeric constant, a variable read, a field read, or any combination of them
+// under arithmetic / bitwise / comparison / logical operators, unary +/-/~/!,
+// or a typecast.  Such an index has no side effect, so the single-index
+// L[i]=v lowering (which aliases the index into two slots of the lowered call)
+// may evaluate it twice harmlessly.  Anything else -- a call, ++/--, an
+// assignment, or a shape not enumerated -- may carry a side effect and must be
+// hoisted into a temp first (see HoistSliceAssignIndices).
+//
+// Deliberately syntactic: this runs in Translate, before CheckSideEfects,
+// where hasSideEffect's call classification is not yet reliable.
+func indexIsSimpleMath(e Expression) bool {
+	switch t := e.(type) {
+	case *IntConstant, *FloatConstant:
+		return true
+	case *LValue:
+		return true
+	case *CompoundExpression:
+		return indexIsSimpleMath(t.Expr)
+	case *Typecast:
+		return indexIsSimpleMath(t.Value)
+	case *Prefix:
+		if t.Op == INC_OP || t.Op == DEC_OP {
+			return false
+		}
+		return indexIsSimpleMath(t.Right)
+	case *Binop:
+		if assignment[t.Op] {
+			return false
+		}
+		return indexIsSimpleMath(t.Left) && indexIsSimpleMath(t.Right)
+	}
+	return false
+}
+
+// HoistSliceAssignIndices captures the index of a slice ASSIGNMENT into a
+// synthesized temp local when that index may have a side effect.  Slice.Expand
+// aliases one index node into two slots of the lowered call -- for a
+// single-index list assignment (`L[i] = v` -> llListReplaceList(L,[v],i,i))
+// and for a string replace (`s[b:e] = "x"` -> llInsertString(llDeleteSubString
+// (s,b,e), b, value)) -- so a side-effecting index such as `L[next()] = v`
+// would otherwise be evaluated twice.  A pure "simple math" index (i + 1,
+// n - 1, 2 * k) is left alone; duplicating its evaluation is harmless.
+//
+// Runs in Translate, before ExpandSwitchAndSlice, so the temp declaration is
+// in place by the time the slice is lowered.  Jobs are collected in a
+// read-only walk and applied afterward to avoid mutating a block's statement
+// list while it is being walked.
+func (s *Script) HoistSliceAssignIndices() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	type job struct {
+		block *Block
+		stmt  Statement
+		slice *Slice
+		index Expression
+	}
+	var jobs []job
+	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		sl, ok := n.(*Slice)
+		if !ok {
+			return true
+		}
+		idx := sl.duplicatedAssignIndex()
+		if idx == nil || indexIsSimpleMath(idx) {
+			return true
+		}
+		// Only hoist a well-typed integer index.  A non-integer index is
+		// invalid; leave it for Expand to reject ("indicies must be
+		// integers") instead of forcing it into an `integer` temp.
+		if idx.GetType() != INTEGER {
+			return true
+		}
+		block, stmt := sliceEnclosingStmt(sl)
+		if block == nil {
+			// Cannot find a block to insert into -- leave it; Slice.Expand
+			// keeps the side-effecting index as a loud error fallback.
+			return true
+		}
+		jobs = append(jobs, job{block, stmt, sl, idx})
+		return true
+	})
+	for _, j := range jobs {
+		hoistSliceIndexTemp(j.block, j.stmt, j.slice, j.index)
+	}
+	if len(jobs) > 0 {
+		s.changed = true
+		s.needsReparent = true
+		s.reparentIfNeeded()
+	}
+}
+
+// sliceEnclosingStmt walks up from n to the *Block that directly contains the
+// statement n belongs to, returning that block and the statement (a direct
+// child of the block).  Returns nil if no enclosing block is found.
+func sliceEnclosingStmt(n Node) (*Block, Statement) {
+	for cur := n; cur != nil; cur = cur.Parent() {
+		if b, ok := cur.Parent().(*Block); ok {
+			st, ok := cur.(Statement)
+			if !ok {
+				return nil, nil
+			}
+			return b, st
+		}
+	}
+	return nil, nil
+}
+
+// declareIndexTemp inserts `integer <tmp> = idx;` immediately before anchor in
+// block and returns the new temp's Source.  Callers rewire the duplicated
+// index slot(s) to fresh LValue reads of it (see mkIndexLV) so the original
+// side-effecting expression runs exactly once.
+func declareIndexTemp(block *Block, anchor Statement, yy yySymType, idx Expression) *Source {
+	name := yy.lex.nextVar()
+	vd := &VariableDecl{yy: yy, Type: INTEGER, Name: name}
+	src := block.yy.scope.Add(&vd.yy, vd.Type, vd.Name, vd)
+	vd.Source = src
+	vd.Value = idx
+	declStmt := &AStatement{yy: yy, Node: vd}
+
+	for i, st := range block.Statements {
+		if st == anchor {
+			tail := append([]Statement{declStmt}, block.Statements[i:]...)
+			block.Statements = append(block.Statements[:i:i], tail...)
+			break
+		}
+	}
+	return src
+}
+
+// mkIndexLV builds a fresh integer LValue read of the temp declared by
+// declareIndexTemp.
+func mkIndexLV(yy yySymType, src *Source) *LValue {
+	return &LValue{yy: yy, Type: INTEGER, Name: src.Name, Source: src}
+}
+
+// hoistSliceIndexTemp declares `integer <tmp> = idx;` immediately before anchor
+// in block, then points the slice's duplicated index slot(s) at a read of the
+// temp.  For a single-index list assignment Start and Stop are the same node
+// (both rewired); for a string replace only Start is duplicated and Stop keeps
+// its own value.
+func hoistSliceIndexTemp(block *Block, anchor Statement, sl *Slice, idx Expression) {
+	src := declareIndexTemp(block, anchor, sl.yy, idx)
+	if sl.Start == idx {
+		sl.Start = mkIndexLV(sl.yy, src)
+	}
+	if sl.Stop == idx {
+		sl.Stop = mkIndexLV(sl.yy, src)
+	}
+}
+
 func (s *Script) ExpandRange() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()

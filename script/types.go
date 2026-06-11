@@ -2068,6 +2068,39 @@ func (s *Slice) debugf(format string, v ...interface{}) {
 	}
 }
 
+// duplicatedAssignIndex returns the index expression that Expand() will place
+// into two slots of the lowered assignment (so a side-effecting one would be
+// evaluated twice), or nil if no index is duplicated.  Mirrors the assignment
+// branches of Expand:
+//   - L[i] = v / L[i] = [v]  (single-index list): s.Start is aliased into both
+//     llListReplaceList index slots (s.Start == s.Stop).
+//   - s[b:e] = "x"           (string replace): s.Start feeds both
+//     llDeleteSubString and llInsertString.
+//
+// A list range, a string delete (value ""), and a string single-position
+// insert (stop == -1) do not duplicate an index.  Used by
+// HoistSliceAssignIndices to decide which index needs a temp.
+func (s *Slice) duplicatedAssignIndex() Expression {
+	if s.Value == nil {
+		return nil
+	}
+	switch s.GetType() {
+	case LIST:
+		if s.Start == s.Stop {
+			return s.Start
+		}
+	case STRING:
+		if v, ok := s.Value.(*StringConstant); ok && v.Val == "" {
+			return nil // straight delete: index appears once
+		}
+		if v, ok := s.Stop.(*IntConstant); ok && v.Val == -1 {
+			return nil // single-position insert: index appears once
+		}
+		return s.Start
+	}
+	return nil
+}
+
 func (s *Slice) Expand() Expression {
 	if s.Type == 0 {
 		s.Type = s.LHS.GetType()
@@ -2154,13 +2187,15 @@ Loop:
 	}
 
 	// A single-index list slice assignment (L[i] = value) aliases the SAME
-	// index node into both llListReplaceList index slots, so a non-trivial
+	// index node into both llListReplaceList index slots, so a side-effecting
 	// index would be evaluated twice (L[bump()] = 9 would run bump() twice).
-	// Slice.Expand runs before CheckSideEfects, so hasSideEffect is
-	// unreliable here.  Reject non-trivial indices like the string replace
-	// path below; the user must hoist the index manually.
+	// HoistSliceAssignIndices (run earlier in Translate) captures any such
+	// index into a temp, so by now a non-simple-math index only survives when
+	// it could not be hoisted (e.g. not inside a block); error in that case
+	// rather than silently double-evaluate.  A pure simple-math index (i + 1)
+	// is left aliased -- duplicating its evaluation is harmless.
 	if left == LIST && s.Value != nil && s.Start == s.Stop &&
-		structIndexNotTrivial(s.Start) {
+		!indexIsSimpleMath(s.Start) {
 		s.Start.YYp().Errorf("list slice assignment index has potential side effects; hoist it to a temporary variable: %v", s.Start)
 		return nil
 	}
@@ -2291,10 +2326,12 @@ Loop:
 		//
 		// s = llInsertString(llDeleteSubString(s, b, e), b, value)
 		//
-		// b is duplicated.  Slice.Expand runs before CheckSideEfects, so
-		// hasSideEffect is unreliable here.  Reject non-trivial Start to
-		// avoid double evaluation; user must hoist the index manually.
-		if structIndexNotTrivial(s.Start) {
+		// b (s.Start) is duplicated.  HoistSliceAssignIndices captures a
+		// side-effecting start index into a temp earlier in Translate; a
+		// non-simple-math index only reaches here when it could not be
+		// hoisted, so error rather than double-evaluate.  A pure simple-math
+		// index is left duplicated -- harmless.
+		if !indexIsSimpleMath(s.Start) {
 			s.Start.YYp().Errorf("string slice assignment index has potential side effects; hoist it to a temporary variable: %v", s.Start)
 			return nil
 		}
