@@ -2050,28 +2050,39 @@ func (x *yyLex) float2str(f float64, prec int) string {
 	return strconv.FormatFloat(g7, 'f', prec, 64)
 }
 
+// convertFloat parses s the way LSL's (float) string cast does.  The sign
+// is handled separately and applied to the whole magnitude at the end --
+// convertIntPart's per-part negation would otherwise make the fractional
+// digits of "-1.5" add to, rather than subtract from, the integer part
+// (yielding -0.5 instead of -1.5).  An exponent suffix ("e"/"E") is
+// recognized whether or not a decimal point precedes it: "1e5" is 100000,
+// not 1 (Report3, sl_bench/verify-float-exp-nodecimal.lsl,
+// sl_bench/verify-float-negfrac.lsl).
 func convertFloat(s string) float64 {
 	if v, ok := nonFiniteFloatValue(s); ok {
 		return v
 	}
+	neg := false
+	if len(s) > 0 && (s[0] == '+' || s[0] == '-') {
+		neg = s[0] == '-'
+		s = s[1:]
+	}
 	n, s := convertIntPart(s)
 	v := float64(n)
-	if s == "" {
-		return v
-	}
-	if s[0] == '.' {
+	if s != "" && s[0] == '.' {
 		m := 0.1
-		for i, b := range s[1:] {
-			switch {
-			case b >= '0' && b <= '9':
-				v += m * float64(b-'0')
-				m = m * 0.1
-			case b == 'e' || b == 'E':
-				return v * math.Pow10(convertInt(s[i+1:]))
-			default:
-				return v
-			}
+		s = s[1:]
+		for len(s) > 0 && s[0] >= '0' && s[0] <= '9' {
+			v += m * float64(s[0]-'0')
+			m *= 0.1
+			s = s[1:]
 		}
+	}
+	if len(s) > 0 && (s[0] == 'e' || s[0] == 'E') {
+		v *= math.Pow10(convertInt(s[1:]))
+	}
+	if neg {
+		v = -v
 	}
 	return v
 }

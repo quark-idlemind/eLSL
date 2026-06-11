@@ -45,3 +45,28 @@ OUTPUT:
 			llOwnerSay("Infinity -Infinity NaN");
 		}
 	}
+
+NAME:	float-string-cast-nonfinite-prefix-match
+INPUT:
+	default {
+		state_entry() {
+			// SL checks only the leading characters: any string starting
+			// with "inf"/"-inf" (case-insensitive) folds to
+			// Infinity/-Infinity regardless of trailing junk, and any
+			// string starting with "nan" folds to NaN even with a
+			// leading "-" (confirmed in-world,
+			// sl_bench/verify-inf-nan-prefix.lsl).
+			float a = (float)"infx";
+			float b = (float)"-infx";
+			float c = (float)"infinityblah";
+			float d = (float)"nanblah";
+			float e = (float)"-nanblah";
+			llOwnerSay((string)a + " " + (string)b + " " + (string)c + " " + (string)d + " " + (string)e);
+		}
+	}
+OUTPUT:
+	default {
+		state_entry() {
+			llOwnerSay("Infinity -Infinity Infinity NaN NaN");
+		}
+	}

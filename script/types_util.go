@@ -520,22 +520,27 @@ func slFloatToInt(f float64) int32 {
 }
 
 // nonFiniteFloatValue reports the value of s if it is one of the special
-// forms SL's (float) string cast recognizes as Infinity/-Infinity/NaN:
-// "inf"/"infinity" or "nan", with an optional leading sign,
-// case-insensitive (Report3, sl_bench/verify-inf-nan.lsl).
+// forms SL's (float) string cast recognizes as Infinity/-Infinity/NaN.
+// SL checks only the leading characters: any string starting with "inf"
+// (after an optional leading sign), case-insensitive, becomes
+// +/-Infinity regardless of what follows (e.g. "infinity", "infx",
+// "infinit" all fold the same way); any string starting with "nan"
+// becomes NaN, and a leading "-" does not negate it (Report3,
+// sl_bench/verify-inf-nan.lsl, sl_bench/verify-inf-nan-prefix.lsl).
 func nonFiniteFloatValue(s string) (float64, bool) {
 	neg := false
 	if len(s) > 0 && (s[0] == '+' || s[0] == '-') {
 		neg = s[0] == '-'
 		s = s[1:]
 	}
-	switch strings.ToLower(s) {
-	case "inf", "infinity":
+	ls := strings.ToLower(s)
+	switch {
+	case strings.HasPrefix(ls, "inf"):
 		if neg {
 			return math.Inf(-1), true
 		}
 		return math.Inf(1), true
-	case "nan":
+	case strings.HasPrefix(ls, "nan"):
 		return math.NaN(), true
 	}
 	return 0, false

@@ -384,3 +384,70 @@ func TestLexCommentf(t *testing.T) {
 		t.Errorf("Got %+v, want %+v", x.comments, want)
 	}
 }
+
+// TestConvertFloat covers SL's (float)"..." string-cast semantics
+// (Report3, sl_bench/verify-float-exp-nodecimal.lsl,
+// sl_bench/verify-float-negfrac.lsl, sl_bench/verify-inf-nan-prefix.lsl).
+func TestConvertFloat(t *testing.T) {
+	cases := []struct {
+		s    string
+		want float64
+	}{
+		{"1.5", 1.5},
+		// Exponent suffix without a preceding decimal point.
+		{"1e5", 100000},
+		{"2e3", 2000},
+		{"-1e2", -100},
+		// Negative fraction: the sign applies to the whole value.
+		{"-1.5", -1.5},
+		{"-0.25", -0.25},
+		{"-1.5e2", -150},
+		{"-2.75", -2.75},
+	}
+	for _, c := range cases {
+		if got := convertFloat(c.s); got != c.want {
+			t.Errorf("convertFloat(%q) = %v, want %v", c.s, got, c.want)
+		}
+	}
+}
+
+// TestNonFiniteFloatValuePrefix covers SL's prefix-match for "inf"/"nan" in
+// (float)"..." string casts: any string starting with "inf" (after an
+// optional sign) becomes +/-Infinity regardless of trailing characters, and
+// any string starting with "nan" becomes NaN even with a leading "-"
+// (sl_bench/verify-inf-nan-prefix.lsl).
+func TestNonFiniteFloatValuePrefix(t *testing.T) {
+	cases := []struct {
+		s       string
+		wantOK  bool
+		wantInf int // +1, -1, or 0 (not infinite)
+		wantNaN bool
+	}{
+		{"infx", true, 1, false},
+		{"-infx", true, -1, false},
+		{"infinityblah", true, 1, false},
+		{"infinit", true, 1, false},
+		{"nanblah", true, 0, true},
+		{"-nanblah", true, 0, true},
+		{"naan", false, 0, false},
+	}
+	for _, c := range cases {
+		v, ok := nonFiniteFloatValue(c.s)
+		if ok != c.wantOK {
+			t.Errorf("nonFiniteFloatValue(%q) ok = %v, want %v", c.s, ok, c.wantOK)
+			continue
+		}
+		if !ok {
+			continue
+		}
+		if c.wantNaN {
+			if !math.IsNaN(v) {
+				t.Errorf("nonFiniteFloatValue(%q) = %v, want NaN", c.s, v)
+			}
+			continue
+		}
+		if !math.IsInf(v, c.wantInf) {
+			t.Errorf("nonFiniteFloatValue(%q) = %v, want Inf(%d)", c.s, v, c.wantInf)
+		}
+	}
+}

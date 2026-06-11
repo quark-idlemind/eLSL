@@ -1,0 +1,49 @@
+// (float) string casts must apply an "e"/"E" exponent suffix even when no
+// decimal point precedes it, and a leading "-" must negate the whole
+// magnitude (including any fractional part), matching SL's runtime
+// semantics (confirmed in-world, sl_bench/verify-float-exp-nodecimal.lsl,
+// sl_bench/verify-float-negfrac.lsl).
+//
+// convertFloat (lex.go) previously: (1) only recognized an exponent inside
+// the "s[0] == '.'" branch, so "1e5" folded to 1.0 instead of 100000.0; and
+// (2) applied the sign only to the integer part via convertIntPart, so
+// "-1.5" folded to -0.5 instead of -1.5.  Both are now fixed: the sign is
+// stripped up front and applied to the whole magnitude at the end, and the
+// exponent is checked regardless of whether a decimal point was present.
+
+NAME:	float-string-cast-exponent-no-decimal
+INPUT:
+	default {
+		state_entry() {
+			float a = (float)"1e5";
+			float b = (float)"2e3";
+			float c = (float)"-1e2";
+			float d = (float)"1e999";
+			float e = (float)"-1e999";
+			llOwnerSay((string)a + " " + (string)b + " " + (string)c + " " + (string)d + " " + (string)e);
+		}
+	}
+OUTPUT:
+	default {
+		state_entry() {
+			llOwnerSay("100000.000000 2000.000000 -100.000000 Infinity -Infinity");
+		}
+	}
+
+NAME:	float-string-cast-negative-fraction
+INPUT:
+	default {
+		state_entry() {
+			float a = (float)"-1.5";
+			float b = (float)"-0.25";
+			float c = (float)"-1.5e2";
+			float d = (float)"-2.75";
+			llOwnerSay((string)a + " " + (string)b + " " + (string)c + " " + (string)d);
+		}
+	}
+OUTPUT:
+	default {
+		state_entry() {
+			llOwnerSay("-1.500000 -0.250000 -150.000000 -2.750000");
+		}
+	}
