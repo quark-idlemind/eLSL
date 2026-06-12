@@ -65,7 +65,8 @@ OUTPUT:
 		{
 			list __list__ = llGetAttachedList(k);
 			integer __i__;
-			for (__i__ = (__list__ != []); __i__ > 0; --__i__) {
+			for (__i__ = (__list__ != []); __i__ > 0; ) {
+				--__i__;
 				s = llList2String(__list__, __i__);
 				llOwnerSay(s);
 			}
@@ -87,7 +88,8 @@ OUTPUT:
 		string s;
 		{
 			integer __i__;
-			for (__i__ = (myList != []); __i__ > 0; --__i__) {
+			for (__i__ = (myList != []); __i__ > 0; ) {
+				--__i__;
 				s = llList2String(myList, __i__);
 				llOwnerSay(s);
 			}

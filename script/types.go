@@ -1937,13 +1937,12 @@ func (r *Range) reverseExpand() Statement {
 			Left:  r.I.Clone().(*LValue),
 			Right: r.yy.lex.ZeroInt,
 		},
-		Expr3: &Binop{
-			yy:    r.I.YY(),
-			Op:    KeyWord(SUB_ASSIGN),
-			Left:  r.I.Clone().(*LValue),
-			Right: r.yy.lex.One,
-		},
-		Body: r.Body,
+		// The decrement is the FIRST body statement, not the loop's post-step
+		// (left empty): the index counts len-1 .. 0, so reading list[i] must
+		// see the already-decremented value.  A post-step "i -= 1" would index
+		// list[len] (out of bounds) down to list[1] and skip list[0].
+		Expr3: &ExprList{yy: r.yy},
+		Body:  r.Body,
 	})
 
 	if r.Target != nil {
@@ -1969,6 +1968,21 @@ func (r *Range) reverseExpand() Statement {
 			},
 		}, r.Body.Statements...)
 	}
+
+	// Decrement at the top of the body (before any target extraction above, so
+	// prepended last).  Runs every iteration regardless of whether a value
+	// target is present, since it is the loop's counter step.
+	r.Body.Statements = append([]Statement{
+		&AStatement{
+			yy: r.I.YY(),
+			Node: &Binop{
+				yy:    r.I.YY(),
+				Op:    KeyWord(SUB_ASSIGN),
+				Left:  r.I.Clone().(*LValue),
+				Right: r.yy.lex.One,
+			},
+		},
+	}, r.Body.Statements...)
 	return block
 }
 

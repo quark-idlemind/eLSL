@@ -1,0 +1,57 @@
+// Runtime (dual-run) coverage for $egnar (reverse $range).  Before 2026-06-12
+// $egnar had an off-by-one: it emitted `i = len; i > 0; --i` as the loop's
+// post-step and indexed list[i], so it read list[len] (out of bounds) down to
+// list[1] and skipped list[0] -- e.g. $egnar([1,2,3]) yielded 0,3,2 instead of
+// 3,2,1.  It stayed latent because $egnar was only ever covered by OUTPUT tests
+// (which baked in the buggy expansion), never a RESULT run of a reverse loop.
+// The decrement is now the first body statement (empty post-step), so the index
+// runs len-1 .. 0.
+
+NAME:	egnar value form iterates elements in reverse, including the first
+INPUT:
+	default { state_entry() {
+	    list g = [1, 2, 3];
+	    string r;
+	    integer x;
+	    for x = $egnar(g) { r += (string)x; }
+	    llOwnerSay(r);
+	} }
+RESULT:
+	321
+
+NAME:	egnar two-target yields descending index with matching value
+INPUT:
+	default { state_entry() {
+	    list g = [10, 20, 30];
+	    integer i;
+	    integer v;
+	    for i, v = $egnar(g) {
+	        llOwnerSay((string)i + ":" + (string)v);
+	    }
+	} }
+RESULT:
+	2:30
+	1:20
+	0:10
+
+NAME:	egnar over a single-element list reads index 0
+INPUT:
+	default { state_entry() {
+	    list g = [7];
+	    integer x;
+	    for x = $egnar(g) { llOwnerSay((string)x); }
+	} }
+RESULT:
+	7
+
+NAME:	egnar over an empty list runs zero iterations
+INPUT:
+	default { state_entry() {
+	    list g = [];
+	    integer x;
+	    integer cnt;
+	    for x = $egnar(g) { cnt++; }
+	    llOwnerSay((string)cnt);
+	} }
+RESULT:
+	0

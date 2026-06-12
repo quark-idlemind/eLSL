@@ -749,12 +749,19 @@ by Translate time) before building either, ahead of the `r.Reverse` dispatch so
 (The `vector.x`/`rotation.s`/singleton `struct.field` forms share the root cause
 but dispatch on the parse-time type in the grammar and are not yet fixed.)
 
-> Separately noted while fixing `$range`: `$egnar` (reverse) has a pre-existing
-> off-by-one -- it emits `i = len; i > 0; --i` indexing `list[i]`, so it reads
-> `list[len]` (out of bounds) down to `list[1]` and skips `list[0]`.  Affects
-> forward and backward refs alike; latent because only OUTPUT tests (which bake
-> in the buggy expansion) cover `$egnar`, never a RESULT dual-run.  Not yet
-> fixed.
+### $egnar (reverse $range) decrements at the body top, not the loop post-step
+
+`$egnar` counts the loop variable from `len` down while the guard is `i > 0`,
+and reads `list[i]`.  Decrementing in the loop's post-step (`for (i = len;
+i > 0; --i)`) reads `list[len]` (out of bounds) down to `list[1]` and skips
+`list[0]` -- e.g. `$egnar([1,2,3])` yielded `0,3,2` instead of `3,2,1`.  The
+decrement must instead be the **first statement of the body** with an empty
+post-step (`for (i = len; i > 0; ) { --i; ... }`), so the index runs
+`len-1 .. 0`.  The empty post-step is a non-nil empty `*ExprList` (For.String
+and For.variableStatus dereference Expr3 unguarded, so it must not be nil).
+This was latent for a long time: `$egnar` had only OUTPUT tests, which baked in
+the buggy expansion; no RESULT test ever ran a reverse loop.  RESULT dual-run
+coverage now in `test-result-egnar`.
 
 ### Struct-array references resolve after parsing, not in the grammar
 

@@ -7,13 +7,10 @@
 // global declared later in the file works.  The accessor functions below are
 // deliberately placed ABOVE the global.
 //
-// Lists are populated at runtime so the loop runs as real code.
-//
-// NOTE: $egnar (reverse $range) is also forward-ref resolved by the same fix
-// (Range.Expand runs the resolution before the reverse dispatch), but it has a
-// SEPARATE pre-existing off-by-one bug (reads list[len]..list[1], skipping
-// list[0]) that affects forward and backward refs alike, so it is deliberately
-// not RESULT-tested here -- doing so would encode that bug.
+// Lists are populated at runtime so the loop runs as real code.  $egnar
+// (reverse $range) is covered too: Range.Expand runs the list-LValue resolution
+// before the reverse dispatch.  ($egnar's own correctness -- a separate
+// off-by-one fixed the same day -- is dual-run in test-result-egnar.)
 
 NAME:	forward ref: $range over a global list before its declaration
 INPUT:
@@ -30,6 +27,22 @@ INPUT:
 	} }
 RESULT:
 	60
+
+NAME:	forward ref: $egnar (reverse) over a global list before its declaration
+INPUT:
+	string rev() {
+	    string r;
+	    integer x;
+	    for x = $egnar(g) { r += (string)x; }
+	    return r;
+	}
+	list g;
+	default { state_entry() {
+	    g += [1, 2, 3];
+	    llOwnerSay(rev());
+	} }
+RESULT:
+	321
 
 NAME:	forward ref: two-target $range (index, value) before the declaration
 INPUT:
