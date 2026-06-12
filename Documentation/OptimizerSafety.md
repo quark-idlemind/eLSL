@@ -722,6 +722,43 @@ the folded numeric value is unchanged; `FloatConstant.String()` (the float
 *literal* emitter, `formatFloat` in types.go) keeps full precision so emitted
 literals still re-parse to the identical float32.
 
+### Two-target `$find` lowering: slice before rewrite, and validate target types
+
+`lowerStructFindBind` (optimize-expand-struct.go) lowers
+`idx, e = $find(arr, Field: value);` into a single `llListFindStrided` call
+plus an `if/else`.  `llListFindStrided` returns the **flat** list index of the
+match (or `-1`); the *entry slice* for `e` is computed from that flat index,
+while `idx` must end up holding the **strided ordinal** (flat / stride).  Two
+correctness traps live here, both guarded.
+
+- **Reorder.**  When both targets are present, the perf path writes the call
+  result straight into `IndexTarget` (no temp -- the `-1` sentinel already
+  doubles as the not-found value) and later rewrites it in place to
+  `(idx - fieldIdx) / N`.  The `EntryTarget` slice
+  (`llList2List(arr, idx - fieldIdx, ...)`) reads the *flat* index, so it must
+  be emitted into `elseStmts` **before** the `idx`-rewrite statement.  Compute
+  the slice after the divide and any match past entry 0 reads the wrong bounds
+  (e.g. ordinal 1 / flat 3 would slice at 1 instead of 3).  The code appends the
+  `EntryTarget` block ahead of the `IndexTarget` block for exactly this reason;
+  RESULT regression `struct-find-two-target-update` matches at the second entry
+  and dual-runs to `26`.
+
+- **Type leak / silent miscompile.**  Both `$struct Person *e` and a plain
+  `list e` lower to bare `list`, so once lowering clears
+  `VariableDecl.StructName` the generic type checker cannot tell a *mismatched*
+  `$struct Widget *e` from the correct `$struct Person *e` -- field accesses on
+  `e` would silently read the wrong field offsets.  `checkStructFindBindTypes`
+  runs **before** the lowering loop (which is where `lowerStructVarDecl` zeroes
+  `StructName`) and rejects an `EntryTarget` declared as a pointer to a struct
+  other than the array's element type, and an `IndexTarget` that is not
+  `integer`.  ERROR regressions `struct-find-err-entry-target-wrong-struct` and
+  `struct-find-err-index-target-not-integer`.
+
+Each re-read of `IndexTarget`/the index temp uses a fresh `Clone()` per call
+site (the `flatIdx()` closure), never one shared node reused across slots --
+the targets are LValues, so the clones are pure (see "Before calling
+`node.Clone()`").
+
 ## 4. Constancy Checks on Both Sides
 
 Every `HasBinop` implementation in `types.go` (`Vector.Binop`,
