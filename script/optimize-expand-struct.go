@@ -873,33 +873,33 @@ func (s *Script) lowerStructFindBind(b *StructFindBind) bool {
 			&IntConstant{yy: yy, Val: int32(N)},
 		},
 	}
-	tmpSrc := declareIndexTemp(block, stmt, yy, findCall)
 
 	if b.IndexTarget == nil && b.EntryTarget == nil {
+		declareIndexTemp(block, stmt, yy, findCall)
 		Replace(b, &EmptyStatement{yy: yy})
 		return true
 	}
 
-	var thenStmts, elseStmts []Statement
+	// flatIdx reads the raw (unstrided) result of llListFindStrided: -1 when
+	// not found, else the flat list index of the matched field.  When
+	// IndexTarget is present it IS the call's destination, so no separate
+	// temp is needed -- llListFindStrided's -1 already doubles as the
+	// not-found value for IndexTarget.
+	var preStmt Statement
+	var flatIdx func() Expression
 	if b.IndexTarget != nil {
-		thenStmts = append(thenStmts, &AStatement{yy: yy, Node: &Binop{
-			yy:    yy,
-			Op:    '=',
+		preStmt = &AStatement{yy: yy, Node: &Binop{
+			yy: yy, Op: '=',
 			Left:  b.IndexTarget.Clone().(*LValue),
-			Right: &IntConstant{yy: yy, Val: -1},
-		}})
-		elseStmts = append(elseStmts, &AStatement{yy: yy, Node: &Binop{
-			yy:   yy,
-			Op:   '=',
-			Left: b.IndexTarget.Clone().(*LValue),
-			Right: &Binop{
-				yy:    yy,
-				Op:    '/',
-				Left:  idxMinusField(mkIndexLV(yy, tmpSrc), fieldIdx, yy),
-				Right: &IntConstant{yy: yy, Val: int32(N)},
-			},
-		}})
+			Right: findCall,
+		}}
+		flatIdx = func() Expression { return b.IndexTarget.Clone().(Expression) }
+	} else {
+		tmpSrc := declareIndexTemp(block, stmt, yy, findCall)
+		flatIdx = func() Expression { return mkIndexLV(yy, tmpSrc) }
 	}
+
+	var thenStmts, elseStmts []Statement
 	if b.EntryTarget != nil {
 		thenStmts = append(thenStmts, &AStatement{yy: yy, Node: &Binop{
 			yy:    yy,
@@ -907,6 +907,8 @@ func (s *Script) lowerStructFindBind(b *StructFindBind) bool {
 			Left:  b.EntryTarget.Clone().(*LValue),
 			Right: &List{yy: yy},
 		}})
+		// Computed first in elseStmts, while flatIdx still holds the flat
+		// (unstrided) index -- the IndexTarget rewrite below overwrites it.
 		elseStmts = append(elseStmts, &AStatement{yy: yy, Node: &Binop{
 			yy:   yy,
 			Op:   '=',
@@ -917,14 +919,14 @@ func (s *Script) lowerStructFindBind(b *StructFindBind) bool {
 				Name:   "llList2List",
 				Parameters: []Expression{
 					find.Array.Clone().(Expression),
-					idxMinusField(mkIndexLV(yy, tmpSrc), fieldIdx, yy),
+					idxMinusField(flatIdx(), fieldIdx, yy),
 					&Binop{
 						yy: yy,
 						Op: '-',
 						Left: &Binop{
 							yy:    yy,
 							Op:    '+',
-							Left:  idxMinusField(mkIndexLV(yy, tmpSrc), fieldIdx, yy),
+							Left:  idxMinusField(flatIdx(), fieldIdx, yy),
 							Right: &IntConstant{yy: yy, Val: int32(N)},
 						},
 						Right: &IntConstant{yy: yy, Val: 1},
@@ -933,13 +935,33 @@ func (s *Script) lowerStructFindBind(b *StructFindBind) bool {
 			},
 		}})
 	}
+	if b.IndexTarget != nil {
+		// Not-found case: llListFindStrided already left -1 in IndexTarget.
+		// Found case: rewrite the flat index in place as the strided ordinal.
+		elseStmts = append(elseStmts, &AStatement{yy: yy, Node: &Binop{
+			yy:   yy,
+			Op:   '=',
+			Left: b.IndexTarget.Clone().(*LValue),
+			Right: &Binop{
+				yy:    yy,
+				Op:    '/',
+				Left:  idxMinusField(flatIdx(), fieldIdx, yy),
+				Right: &IntConstant{yy: yy, Val: int32(N)},
+			},
+		}})
+	}
 
 	ifStmt := &If{
 		yy:   yy,
-		Expr: &Binop{yy: yy, Op: '<', Left: mkIndexLV(yy, tmpSrc), Right: &IntConstant{yy: yy, Val: 0}},
+		Expr: &Binop{yy: yy, Op: '<', Left: flatIdx(), Right: &IntConstant{yy: yy, Val: 0}},
 		Body: &Block{yy: yy, Statements: thenStmts},
 		Else: &Block{yy: yy, Statements: elseStmts},
 	}
-	Replace(b, ifStmt)
+
+	if preStmt != nil {
+		Replace(b, &Block{yy: yy, Statements: []Statement{preStmt, ifStmt}})
+	} else {
+		Replace(b, ifStmt)
+	}
 	return true
 }
