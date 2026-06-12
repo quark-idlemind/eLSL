@@ -1,0 +1,104 @@
+// Edge cases for the TailRecursion pass (optimize-tailrec.go) that
+// test-tail-recursion does not cover: side-effecting arguments (must be
+// evaluated exactly once, left to right, in both the hazard/temps path and
+// the in-order path), a self-call that is the last statement of a LOOP body
+// (not a tail position -- must stay a real recursive call), re-initialization
+// of body locals on the looped path, two tail calls sharing one loop label,
+// and a discarded value-returning self-call (not converted; behavior must
+// be unchanged).
+
+NAME:	side-effecting args in a hazard tail call are evaluated once, left to right
+INPUT:
+	integer G = 0;
+	string LOG = "";
+	integer t(integer v) { G++; LOG += (string)v; return v; }
+	integer go(integer n, integer acc) {
+	    if (n <= 0) return acc;
+	    return go(t(n) - 1, acc + t(100 + n));
+	}
+	default { state_entry() {
+	    llOwnerSay((string)go(2, 0));
+	    llOwnerSay((string)G);
+	    llOwnerSay(LOG);
+	} }
+RESULT:
+	203
+	4
+	21021101
+
+NAME:	side-effecting arg in a no-hazard tail call is evaluated exactly once
+INPUT:
+	integer G = 0;
+	integer bump(integer v) { G++; return v + 1; }
+	integer go2(integer a, integer b) {
+	    if (a <= 0) return b;
+	    return go2(a - 1, bump(b));
+	}
+	default { state_entry() {
+	    llOwnerSay((string)go2(3, 0));
+	    llOwnerSay((string)G);
+	} }
+RESULT:
+	3
+	3
+
+NAME:	self-call as the last statement of a while body is not a tail call
+INPUT:
+	integer G = 0;
+	rec(integer n) {
+	    G++;
+	    while (n > 0) {
+	        n = n - 1;
+	        rec(0);
+	    }
+	}
+	default { state_entry() {
+	    rec(2);
+	    llOwnerSay((string)G);
+	} }
+RESULT:
+	3
+
+NAME:	body locals are re-initialized on the looped tail-call path
+INPUT:
+	f(integer n) {
+	    integer acc = 0;
+	    acc += n;
+	    llOwnerSay((string)acc);
+	    if (n > 1) f(n - 1);
+	}
+	default { state_entry() { f(3); } }
+RESULT:
+	3
+	2
+	1
+
+NAME:	two tail calls in different if branches share one loop
+INPUT:
+	walk(integer n) {
+	    llOwnerSay((string)n);
+	    if (n <= 0) return;
+	    if (n % 2) walk(n - 1);
+	    else walk(n - 2);
+	}
+	default { state_entry() { walk(5); } }
+RESULT:
+	5
+	4
+	2
+	0
+
+NAME:	discarded value-returning self-call stays recursive and behaves the same
+INPUT:
+	integer G = 0;
+	integer poke(integer n) {
+	    G++;
+	    if (n > 0) poke(n - 1);
+	    return G;
+	}
+	default { state_entry() {
+	    poke(3);
+	    llOwnerSay((string)G);
+	} }
+RESULT:
+	4

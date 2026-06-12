@@ -1,0 +1,172 @@
+// Edge-case coverage for the $find two-target lowering that the original
+// test-result-struct-find file does not exercise: every two-target case
+// there finds a match, so the NOT-FOUND paths -- the `e = []` then-branch,
+// and the idx-only `if (idx >= 0)` empty-then elision added by commit
+// 177dad3 -- were never run.  Also covers: empty array, stride alignment
+// (a matching value in the WRONG field must not match), first-of-multiple
+// semantics, and an index target that is also read by the search value.
+//
+// Struct arrays are populated at RUNTIME via "arr += $struct T{...};" (see
+// the TESTING DIRECTIVE note in test-result-struct-find): a global literal
+// initializer stores key fields as plain strings, which the type-sensitive
+// llListFindStrided would not match.
+
+NAME:	two-target not-found sets idx to -1 and clears the entry target
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "abc-123", Name: "Bob", Age: 30};
+	    people += $struct Person{ID: "def-456", Name: "Alice", Age: 25};
+	    integer idx = 99;
+	    $struct Person *e;
+	    e += "stale";
+	    idx, e = $find(people, ID: (key)"zzz-000");
+	    llOwnerSay((string)idx);
+	    if (e == []) llOwnerSay("empty");
+	    else llOwnerSay("nonempty");
+	} }
+RESULT:
+	-1
+	empty
+
+NAME:	idx-only not-found leaves -1 in the index target (empty-then elision path)
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "abc-123", Name: "Bob", Age: 30};
+	    integer idx = 99;
+	    idx, $_ = $find(people, ID: (key)"zzz-000");
+	    llOwnerSay((string)idx);
+	} }
+RESULT:
+	-1
+
+NAME:	entry-only not-found clears the entry target
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "abc-123", Name: "Bob", Age: 30};
+	    $struct Person *e;
+	    e += "stale";
+	    $_, e = $find(people, ID: (key)"zzz-000");
+	    if (e == []) llOwnerSay("empty");
+	    else llOwnerSay("nonempty");
+	} }
+RESULT:
+	empty
+
+NAME:	non-leading-field two-target not-found
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "abc-123", Name: "Bob", Age: 30};
+	    people += $struct Person{ID: "def-456", Name: "Alice", Age: 25};
+	    integer idx;
+	    $struct Person *e;
+	    idx, e = $find(people, Age: 99);
+	    llOwnerSay((string)idx);
+	    if (e == []) llOwnerSay("empty");
+	    else llOwnerSay("nonempty");
+	} }
+RESULT:
+	-1
+	empty
+
+NAME:	find in an empty struct array is not-found
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []nobody;
+	    integer idx;
+	    $struct Person *e;
+	    idx, e = $find(nobody, ID: (key)"abc-123");
+	    llOwnerSay((string)idx);
+	    if (e == []) llOwnerSay("empty");
+	    else llOwnerSay("nonempty");
+	} }
+RESULT:
+	-1
+	empty
+
+NAME:	a matching value in a different field must not match (stride alignment)
+INPUT:
+	$struct Pair {
+	    A integer
+	    B integer
+	}
+	default { state_entry() {
+	    $struct Pair []pairs;
+	    pairs += $struct Pair{A: 5, B: 1};
+	    pairs += $struct Pair{A: 2, B: 5};
+	    integer idx;
+	    idx, $_ = $find(pairs, B: 5);
+	    llOwnerSay((string)idx);
+	} }
+RESULT:
+	1
+
+NAME:	first of multiple matches wins
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "x1", Name: "Dup", Age: 1};
+	    people += $struct Person{ID: "x2", Name: "Dup", Age: 2};
+	    integer idx;
+	    $struct Person *e;
+	    idx, e = $find(people, Name: "Dup");
+	    llOwnerSay((string)idx);
+	    llOwnerSay((string)e.Age);
+	} }
+RESULT:
+	0
+	1
+
+NAME:	index target read by the search value uses its pre-call value
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "abc-123", Name: "Bob", Age: 30};
+	    people += $struct Person{ID: "def-456", Name: "Alice", Age: 25};
+	    integer idx = 25;
+	    $struct Person *e;
+	    idx, e = $find(people, Age: idx);
+	    llOwnerSay((string)idx);
+	    llOwnerSay(e.Name);
+	} }
+RESULT:
+	1
+	Alice

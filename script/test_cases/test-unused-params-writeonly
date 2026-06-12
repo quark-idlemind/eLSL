@@ -1,0 +1,32 @@
+// #pragma unused-params removes a parameter when no call site needs it AND
+// the body never reads it.  A parameter that is WRITTEN in the body (a dead
+// store, e.g. used as scratch) but never read still satisfies the
+// "Read <= 1" candidate test (CountVars counts an assignment LHS as a Write,
+// not a Read), so as of 2026-06-12 the pass removes the parameter from the
+// declaration and every call site while the body still references it --
+// `b = a + 1;` survives with no declaration of `b` anywhere, which is not
+// valid LSL.  The conservative correct behavior is to keep a parameter that
+// is referenced in the body at all (read OR written).
+
+NAME:	write-only parameter must not be removed by unused-params
+INPUT:
+	#pragma unused-params
+	f(integer a, integer b) {
+	    b = a + 1;
+	    llOwnerSay((string)a);
+	}
+	default { state_entry() { f(1, 2); } }
+OUTPUT:
+	f(integer a, integer b) {
+	    b = a + 1;
+	    llOwnerSay((string)a);
+	}
+	default {
+	    state_entry() {
+	        f(1, 2);
+	    }
+	}
+// No RESULT section: the buggy output references an undeclared variable,
+// which panics the simulator and would abort the whole test run.  The
+// OUTPUT comparison alone exposes the bug.  Add a RESULT (expected: 1)
+// once the pass is fixed.

@@ -1,0 +1,25 @@
+// shrink-names skips identifiers protected by $reference (src.Referenced),
+// but as of 2026-06-12 it does not add those surviving names to the
+// generator's forbidden set.  When a $reference-protected variable is named
+// `a` (or any name the generator emits), another identifier gets renamed to
+// the same name: the output below declares `integer a` twice, which is not
+// valid LSL, and the two variables alias at runtime (ctr's reads observe 5,
+// keep's reads observe ctr's value).  The generator must skip every name
+// that survives renaming.
+
+NAME:	shrink-names must not reuse the name of a $reference-protected variable
+INPUT:
+	#pragma shrink-names
+	$reference(a);
+	integer a = 5;
+	integer ctr = 0;
+	default {
+	    state_entry() {
+	        ctr++;
+	        llOwnerSay((string)ctr);
+	        llOwnerSay((string)a);
+	    }
+	}
+RESULT:
+	1
+	5

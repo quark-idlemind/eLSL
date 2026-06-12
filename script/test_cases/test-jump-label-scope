@@ -1,0 +1,55 @@
+// Label/jump scope validation.  SL's rules (https://wiki.secondlife.com/wiki/Jump):
+//   - a jump may only target a label in the same or an ENCLOSING scope
+//     ("a label can be jumped to if the jump is in the same scope or a child
+//     scope"); jumping INTO a nested block is a compile error in SL;
+//   - labels are scoped at the event/function level: duplicate label names
+//     anywhere in one event/function are a compile error in SL.
+//
+// lslparse must diagnose these instead of silently emitting output that the
+// SL compiler rejects.  As of 2026-06-12 all three cases are silent: the
+// Sweep pass resolves a Jump's target with a parent-ward scope Lookup
+// (optimize-sweep.go, case *Jump) and silently returns when the lookup fails,
+// which (a) emits the unresolved jump verbatim and (b) marks everything after
+// the jump unreachable -- including the block holding the jump's own target
+// label, so case 2 emits `jump skip;` with no @skip anywhere.
+
+NAME:	jump to an undefined label is a compile error
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("before");
+	        jump nowhere;
+	        llOwnerSay("after");
+	    }
+	}
+ERROR:
+	jump target
+
+NAME:	jump into a nested block scope is a compile error
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = 1;
+	        if (x) jump skip;
+	        llOwnerSay("not skipped");
+	        {
+	            @skip;
+	            llOwnerSay("after");
+	        }
+	    }
+	}
+ERROR:
+	jump target
+
+NAME:	duplicate label names in one event are a compile error
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime();
+	        if (x > 0) { @same; llOwnerSay("a"); if (x > 5) jump same; }
+	        if (x > 1) { @same; llOwnerSay("b"); if (x > 6) jump same; }
+	        llOwnerSay("done");
+	    }
+	}
+ERROR:
+	duplicate label
