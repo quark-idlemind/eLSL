@@ -1749,8 +1749,22 @@ func (r *Range) Expand() Statement {
 	// in place also covers reverseExpand, which reads the same node.
 	if lv, ok := r.List.(*LValue); ok && lv.Type == 0 {
 		if src := lv.yy.Lookup(lv.Name); src != nil {
-			lv.Source = src
-			lv.Type = src.Node.GetType()
+			switch v := src.Node.(type) {
+			case *Variable, *VariableDecl:
+				lv.Source = src
+				lv.Type = src.Node.GetType()
+			case *Const:
+				// A forward reference to a $const list: ExpandConst has
+				// already run and skips nil-Source LValues, so substitute the
+				// value here -- the same result the backward (declared-first)
+				// form gets when ExpandConst expands the reference before
+				// ExpandRange reaches it.
+				r.List = cloneExpr(v.Value)
+			default:
+				// Binding it anyway would emit an identifier that does not
+				// exist in the output (e.g. a function name used bare).
+				lv.yy.Errorf("%s: not a variable, is %T %v", lv.Name, v, v)
+			}
 		}
 	}
 	if r.Reverse {

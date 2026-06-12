@@ -11,6 +11,12 @@
 // (reverse $range) is covered too: Range.Expand runs the list-LValue resolution
 // before the reverse dispatch.  ($egnar's own correctness -- a separate
 // off-by-one fixed the same day -- is dual-run in test-result-egnar.)
+//
+// The resolution mirrors newLValue's kind rules: a $const list declared later
+// is substituted by value (the same result ExpandConst gives the backward
+// form), and a name that resolves to anything other than a variable or $const
+// (e.g. a function) errors instead of being emitted as an undefined
+// identifier.
 
 NAME:	forward ref: $range over a global list before its declaration
 INPUT:
@@ -60,3 +66,44 @@ INPUT:
 	} }
 RESULT:
 	20
+
+NAME:	forward ref: $range over a $const list declared later
+INPUT:
+	string joined() {
+	    string s;
+	    integer x;
+	    for x = $range(L) { s += (string)x; }
+	    return s;
+	}
+	$const L = [4, 5, 6];
+	default { state_entry() {
+	    llOwnerSay(joined());
+	} }
+RESULT:
+	456
+
+NAME:	forward ref: $egnar over a $const list declared later
+INPUT:
+	string rev() {
+	    string r;
+	    integer x;
+	    for x = $egnar(L) { r += (string)x; }
+	    return r;
+	}
+	$const L = [4, 5, 6];
+	default { state_entry() {
+	    llOwnerSay(rev());
+	} }
+RESULT:
+	654
+
+NAME:	forward ref: $range over a forward function name still errors
+INPUT:
+	show() {
+	    integer x;
+	    for x = $range(g) { llOwnerSay((string)x); }
+	}
+	list g() { return [1]; }
+	default { state_entry() { show(); } }
+ERROR:
+	g: not a variable

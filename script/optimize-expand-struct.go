@@ -90,6 +90,21 @@ func (s *Script) ResolveFieldRefs() {
 			lval.yy.Errorf("%s: undefined", lval.Name)
 			return true
 		}
+		// Only a variable can carry a field.  Mirror newLValue's parse-time
+		// kind rules: a name that resolves to a $const, a function, etc. must
+		// error here, exactly as the backward (declared-first) form does.
+		// Dispatching on GetType() alone would let a vector-valued $const or a
+		// vector-returning function slip through as a component access and
+		// emit an identifier that does not exist in the output.
+		switch v := src.Node.(type) {
+		case *Variable, *VariableDecl:
+		case *Const:
+			lval.yy.Errorf("%s: not a variable %v", lval.Name, v.Value.GetType())
+			return true
+		default:
+			lval.yy.Errorf("%s: not a variable, is %T %v", lval.Name, v, v)
+			return true
+		}
 		lval.Source = src
 		if lval.Type == 0 {
 			lval.Type = src.Node.GetType()

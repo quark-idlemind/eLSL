@@ -66,7 +66,26 @@ func (s *Script) BasicChecks() {
 				return true
 			}
 			if t.Source == nil {
-				t.Source = t.yy.Lookup(t.Name)
+				src := t.yy.Lookup(t.Name)
+				if src != nil && src.Node != nil {
+					// Late bind of a forward reference.  Mirror newLValue's
+					// parse-time kind rules: only a variable may bind.  A
+					// $const is substituted by value, exactly as ExpandConst
+					// (which has already run, and skips nil-Source LValues)
+					// did for the backward form.  Anything else (a function or
+					// state name used bare) must error -- binding it would
+					// emit an identifier that does not exist in the output.
+					switch v := src.Node.(type) {
+					case *Variable, *VariableDecl:
+					case *Const:
+						Replace(t, cloneExpr(v.Value))
+						return true
+					default:
+						t.yy.Errorf("%s: not a variable, is %T %v", t.Name, v, v)
+						return true
+					}
+				}
+				t.Source = src
 			}
 			if t.Source == nil {
 				t.yy.Errorf("%s: undefined", n)

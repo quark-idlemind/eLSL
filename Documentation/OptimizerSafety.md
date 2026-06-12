@@ -747,6 +747,36 @@ type 0".  `Range.Expand` now resolves the list LValue from scope (it is in scope
 by Translate time) before building either, ahead of the `r.Reverse` dispatch so
 `$egnar` is covered too.  RESULT regressions in `test-result-range-forward-ref`.
 
+### Late resolution must mirror newLValue's kind rules (no bare non-variables)
+
+Every site that resolves a forward-referenced name **after** parsing must apply
+the same kind rules `newLValue` applies at parse time for the backward form;
+binding whatever `Lookup` returns is a silent compile-break.  Two failure modes,
+both confirmed by probe before the fix:
+
+  - **$const:** `ExpandConst` runs immediately after parsing and skips
+    nil-Source LValues, so a `$const` declared later in the file is never
+    substituted -- the emitted LSL references an identifier that no longer
+    exists (the `$const` declaration is consumed).  A late resolver that finds a
+    `*Const` must **substitute the value** (`cloneExpr(v.Value)`), reproducing
+    what `ExpandConst` does for the backward form, or error where the backward
+    form errors (e.g. `.x` on a const: "not a variable").
+  - **Function (or any other non-variable):** `GetType()` on a `*Function`
+    returns its return type, so a vector-returning function `g` slipped through
+    `ResolveFieldRefs`' type dispatch as a component access and `g.x` was
+    emitted with `g` swept away.  A late resolver must error
+    ("not a variable, is %T") for anything that is not `*Variable` /
+    `*VariableDecl` / `*Const`.
+
+The three late-resolution sites are `BasicChecks` (the generic LValue late bind;
+substitutes consts, errors on the rest), `Range.Expand` (substitutes a const
+list into `r.List`, errors on the rest), and `ResolveFieldRefs` (errors on
+anything that is not a variable, matching the backward parse-time errors).
+`ResolveStructArrayRefs` was never exposed: `structNodeInfo` already rejects
+non-variable nodes.  RESULT + ERROR regressions in
+`test-result-const-forward-ref`, plus ERROR cases in
+`test-result-field-forward-ref` and `test-result-range-forward-ref`.
+
 ### `var.field` resolves after parsing (vector/rotation component, struct field)
 
 `identifier PERIOD identifier` must pick its node shape from the variable's

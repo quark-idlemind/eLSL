@@ -84,3 +84,23 @@ INPUT:
 	default { state_entry() { bad(); } }
 ERROR:
 	vector element must be x, y, or z
+
+NAME:	forward ref: .x on a $const declared later still errors
+INPUT:
+	float bad() {
+	    return V.x;
+	}
+	$const V = <1.0, 2.0, 3.0>;
+	default { state_entry() { bad(); } }
+ERROR:
+	V: not a variable
+
+NAME:	forward ref: .x on a function declared later still errors
+INPUT:
+	float bad() {
+	    return g.x;
+	}
+	vector g() { return <1.0, 2.0, 3.0>; }
+	default { state_entry() { bad(); } }
+ERROR:
+	g: not a variable
