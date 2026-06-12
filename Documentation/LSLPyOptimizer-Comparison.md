@@ -60,6 +60,7 @@ differ sharply in their design goals and language coverage.
 | `for (; cond; )` -> `while`         | Empty-init, empty-increment `for` simplified to `while` during parse                            |
 | `for` init/post side-effect elision | Side-effect-free `for` init/increment expressions (e.g. `0` left by `elide-assignments`) are removed at `Simplify` time, producing `for (; cond; incr)` or `for (init; cond; )` |
 | `$struct`                           | Compile-time record type mapping to a flat LSL list; field reads/writes lower to `llList2X` / `llListReplaceList`; singleton and array forms; struct decls emit nothing to output |
+| `$find(arr, Field: value)`          | Locates the first entry of a `$struct` array whose field matches; expression form yields the matched entry (or `[]`); two-target statement form `idx, e = $find(...)` also binds the index (`-1` if not found); either target may be `$_`/`_` to discard. Lowers to `llListFindStrided` |
 
 ### 2.2 Extensions present in LSL-PyOptimizer only
 

@@ -1,0 +1,222 @@
+// Tests for the $find(arr, Field: value) expression and the two-target
+// "idx, e = $find(arr, Field: value);" statement form (work item 3).
+//
+// Per the implementation plan's TESTING DIRECTIVE: every struct array here
+// is populated at RUNTIME via "arr += $struct T{...};" inside state_entry,
+// never via a global literal initializer -- a global literal stores a key
+// field as a plain string, which llListFindStrided (type-sensitive) would
+// not match against a (key)-cast search value.
+
+NAME:	struct-find-expr-leading-field
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "abc-123", Name: "Bob", Age: 30};
+	    people += $struct Person{ID: "def-456", Name: "Alice", Age: 25};
+	    list e = $find(people, ID: (key)"def-456");
+	    if (e != []) {
+	        llOwnerSay(llList2String(e, 1));
+	    } else {
+	        llOwnerSay("not found");
+	    }
+	} }
+OUTPUT:
+	list __find_entry__(list a, list test, integer start, integer stride) {
+	    integer p = llListFindStrided(a, test, start, 4294967295, stride);
+	    if (p < 0)
+	        return [];
+	    p -= start;
+	    return llList2List(a, p, p + stride - 1);
+	}
+
+	default {
+	    state_entry() {
+	        list people = [];
+	        people += (key)"abc-123";
+	        people += "Bob";
+	        people += 30;
+	        people += (key)"def-456";
+	        people += "Alice";
+	        people += 25;
+	        list e = __find_entry__(people, (list)((key)"def-456"), 0, 3);
+	        if (e != [])
+	            llOwnerSay(llList2String(e, 1));
+	        else
+	            llOwnerSay("not found");
+	    }
+	}
+RESULT:
+	Alice
+
+
+NAME:	struct-find-expr-non-leading-field
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "abc-123", Name: "Bob", Age: 30};
+	    people += $struct Person{ID: "def-456", Name: "Alice", Age: 25};
+	    list e = $find(people, Name: "Bob");
+	    if (e != []) {
+	        llOwnerSay((string)llList2Integer(e, 2));
+	    } else {
+	        llOwnerSay("not found");
+	    }
+	} }
+RESULT:
+	30
+
+
+NAME:	struct-find-not-found
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "abc-123", Name: "Bob", Age: 30};
+	    list e = $find(people, ID: (key)"zzz-000");
+	    if (e == []) {
+	        llOwnerSay("not found");
+	    } else {
+	        llOwnerSay("found");
+	    }
+	} }
+RESULT:
+	not found
+
+
+NAME:	struct-find-pointer-init
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "abc-123", Name: "Bob", Age: 30};
+	    people += $struct Person{ID: "def-456", Name: "Alice", Age: 25};
+	    $struct Person *e = $find(people, ID: (key)"abc-123");
+	    if (e != []) {
+	        llOwnerSay(e.Name);
+	    } else {
+	        llOwnerSay("not found");
+	    }
+	} }
+RESULT:
+	Bob
+
+
+NAME:	struct-find-two-target-update
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "abc-123", Name: "Bob", Age: 30};
+	    people += $struct Person{ID: "def-456", Name: "Alice", Age: 25};
+	    integer idx;
+	    $struct Person *e;
+	    idx, e = $find(people, ID: (key)"def-456");
+	    if (idx != -1) {
+	        people[idx].Age = e.Age + 1;
+	    }
+	    llOwnerSay((string)llList2Integer(people, 5));
+	} }
+RESULT:
+	26
+
+
+NAME:	struct-find-discard-index
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "abc-123", Name: "Bob", Age: 30};
+	    people += $struct Person{ID: "def-456", Name: "Alice", Age: 25};
+	    $struct Person *e;
+	    $_, e = $find(people, ID: (key)"abc-123");
+	    llOwnerSay(e.Name);
+	} }
+RESULT:
+	Bob
+
+
+NAME:	struct-find-discard-entry
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "abc-123", Name: "Bob", Age: 30};
+	    people += $struct Person{ID: "def-456", Name: "Alice", Age: 25};
+	    integer idx;
+	    idx, $_ = $find(people, ID: (key)"def-456");
+	    llOwnerSay((string)idx);
+	} }
+RESULT:
+	1
+
+
+NAME:	struct-find-discard-both
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "abc-123", Name: "Bob", Age: 30};
+	    $_, $_ = $find(people, ID: (key)"abc-123");
+	    llOwnerSay("done");
+	} }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	done
+
+
+NAME:	struct-find-bare-underscore-with-pragma
+INPUT:
+	#pragma $_
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "abc-123", Name: "Bob", Age: 30};
+	    integer idx;
+	    idx, _ = $find(people, ID: (key)"abc-123");
+	    llOwnerSay((string)idx);
+	} }
+RESULT:
+	0

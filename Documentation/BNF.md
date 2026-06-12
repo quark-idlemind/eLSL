@@ -321,10 +321,59 @@ and never appear as a runtime typecast). Consequences:
   initializer (or zero-default) holds a `string`, not a `key`, until the
   field is reassigned at runtime (`e.ID = someKey;`, `arr += $struct T{...}`
   inside a function, etc.) -- those runtime paths *do* get the `(key)` cast.
-- A `key`-typed search/find (e.g. `$find(arr, ID: someKey)`, planned) will
-  not match an entry whose `ID` field still holds its global-literal value,
-  because `llListFindList`/`llListFindStrided` are type-sensitive
-  (`key != string`). It will match entries appended or written at runtime.
+- A `key`-typed search/find (e.g. `$find(arr, ID: someKey)`, see section
+  3.14) will not match an entry whose `ID` field still holds its
+  global-literal value, because `llListFindList`/`llListFindStrided` are
+  type-sensitive (`key != string`). It will match entries appended or written
+  at runtime.
+
+### 3.14 Struct Array Search ($find)
+
+```
+struct_find   ::= '$find' '(' IDENTIFIER ',' IDENTIFIER ':' expression ')'
+
+find_target   ::= lvalue
+                | '$_'                          (* or '_' under #pragma $_ *)
+
+find_stmt     ::= find_target ',' find_target '=' struct_find ';'
+```
+
+The first `IDENTIFIER` must name a declared `$struct T []` array variable;
+the second names a field of `T`. As an **expression**, `struct_find` yields
+the matched entry -- an `N`-element slice (`N` = number of fields in `T`),
+or `[]` if no entry's field equals `value`:
+
+```
+$struct Person *match = $find(people, ID: who);
+if (match != []) {
+    llOwnerSay(match.Name);
+}
+```
+
+The two-target **statement** form binds both the matched element's index
+(`-1` if not found) and its entry (`[]` if not found) from a single search:
+
+```
+integer idx;
+$struct Person *e;
+idx, e = $find(people, ID: who);
+```
+
+Either `find_target` may be `$_` (or bare `_` under `#pragma $_`, mirroring
+`range_target` in section on `$range`) to discard that result; if both are
+discarded, the statement (and the search itself, which has no side effect)
+is eliminated entirely.
+
+The search value is **always** cast to the field's declared type
+(`(fieldType)value`), regardless of the value's apparent static type --
+this is required for a `key` field search (`$find(arr, ID: someKey)`) to
+match `key`-typed entries rather than comparing `key != string` and silently
+finding nothing.
+
+Lowering: the expression form calls a single generated helper function
+(`__find_entry__`, shared across all `$find` expressions in the script) built
+on `llListFindStrided`; the two-target statement form calls
+`llListFindStrided` directly, inline, exactly once.
 
 ---
 

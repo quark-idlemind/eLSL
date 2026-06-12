@@ -698,6 +698,50 @@ The slice bounds follow LSL's inclusive convention: `points[i:j]` includes
 elements `i` through `j`.  The extracted singleton or array can be used with
 all normal struct field-access syntax.
 
+### Searching arrays with $find
+
+`$find(arr, Field: value)` locates the first entry in a struct array `arr`
+whose `Field` equals `value`.  As an expression it yields the matched entry
+(or `[]` if no entry matches):
+
+```
+$struct Person *match = $find(people, ID: who);
+if (match != []) {
+    llOwnerSay(match.Name);
+}
+```
+
+A two-target statement form binds the matched element's index and entry in
+one search:
+
+```
+integer idx;
+$struct Person *e;
+idx, e = $find(people, ID: who);
+if (idx != -1) {
+    people[idx].Age = e.Age + 1;
+}
+```
+
+Either target may be discarded with `$_` (or bare `_` under `#pragma $_`,
+see [`$range`](#range----strided-list-iteration)) when only the index or only
+the entry is needed:
+
+```
+idx, $_ = $find(people, ID: who);  // index only
+$_, e   = $find(people, ID: who);  // entry only
+```
+
+Both forms lower to a single `llListFindStrided` call; the expression form
+additionally shares one generated helper function across all `$find` uses in
+the script.
+
+**Caveat:** `llListFindStrided` is type-sensitive (`key != string`), and a
+`key`-typed field initialized from a global struct literal is stored as a
+plain `string` (see Limitations above).  Populate any struct array you intend
+to `$find` on a `key` field via runtime appends/assignments
+(`arr += $struct T{...}`), not global literal initializers.
+
 ### Keyword spelling
 
 `$struct` is always available.  The bare keyword `struct` is enabled with

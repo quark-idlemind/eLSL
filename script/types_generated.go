@@ -4665,6 +4665,254 @@ func (n *StructFieldRef) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
+func (n *StructFind) YY() yySymType       { return n.yy }
+func (n *StructFind) YYp() *yySymType     { return &n.yy }
+func (n *StructFind) SetYY(yy *yySymType) { n.yy = *yy }
+func (n *StructFind) Parent() Node        { return n.parent }
+func (n *StructFind) SetParent(p Node)    { n.parent = p }
+func (n *StructFind) VariableStatus(uid UniqueID) VStatus {
+	if n == nil {
+		return VIgnored
+	}
+	var node Node
+	node = n
+	if vs, ok := node.(variableStatus); ok {
+		return vs.variableStatus(uid)
+	}
+	return VIgnored
+}
+func (n *StructFind) Walk(m int, chain []Node, wf walkFn) {
+	if m == SelfFirst || m == WalkBoth {
+		if !wf(n, chain, SelfFirst) {
+			return
+		}
+	}
+	cchain := append(chain, n)
+	if n.Array != nil {
+		n.Array.Walk(m, cchain, wf)
+	}
+	if n.Value != nil {
+		n.Value.Walk(m, cchain, wf)
+	}
+	if m == DepthFirst || m == WalkBoth {
+		wf(n, chain, DepthFirst)
+	}
+}
+func (n *StructFind) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
+	depth++
+	if n.Array != nil {
+		n.Array.PrintTree(w, "Array", depth)
+	}
+	if n.Value != nil {
+		n.Value.PrintTree(w, "Value", depth)
+	}
+}
+func (n *StructFind) Replace(old, new Node) bool {
+	found := false
+	if n.Array == old {
+		found = true
+		nn, ok := new.(*LValue)
+		if !ok {
+			return false
+		}
+		n.Array = nn
+	}
+	if n.Value == old {
+		found = true
+		nn, ok := new.(Expression)
+		if !ok {
+			return false
+		}
+		n.Value = nn
+	}
+	return found
+}
+func (n *StructFind) Clone() Node {
+	var vArray *LValue
+	if n.Array != nil {
+		vArray = n.Array.Clone().(*LValue)
+	}
+	var vValue Expression
+	if n.Value != nil {
+		vValue = n.Value.Clone().(Expression)
+	}
+	return &StructFind{
+		yy:         n.yy,
+		Array:      vArray,
+		Field:      n.Field,
+		Value:      vValue,
+		StructName: n.StructName,
+	}
+}
+func (n *StructFind) Compare(o *StructFind) (diffs []string) {
+	switch {
+	case n.Array == nil && o.Array == nil:
+	case n.Array == nil || o.Array == nil:
+		diffs = append(diffs, "Array: nil vs non-nil")
+	default:
+		for _, d := range n.Array.Compare(o.Array) {
+			diffs = append(diffs, "Array."+d)
+		}
+	}
+	if n.Field != o.Field {
+		diffs = append(diffs, fmt.Sprintf("Field: %v != %v", n.Field, o.Field))
+	}
+	for _, d := range nilCompareNodes(n.Value, o.Value) {
+		diffs = append(diffs, "Value."+d)
+	}
+	if n.StructName != o.StructName {
+		diffs = append(diffs, fmt.Sprintf("StructName: %v != %v", n.StructName, o.StructName))
+	}
+	if len(diffs) == 0 && n.String() != o.String() {
+		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
+	}
+	return
+}
+func (n *StructFind) compareNode(o Node) []string {
+	if o2, ok := o.(*StructFind); ok {
+		return n.Compare(o2)
+	}
+	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
+}
+
+func (n *StructFindBind) YY() yySymType       { return n.yy }
+func (n *StructFindBind) YYp() *yySymType     { return &n.yy }
+func (n *StructFindBind) SetYY(yy *yySymType) { n.yy = *yy }
+func (n *StructFindBind) Parent() Node        { return n.parent }
+func (n *StructFindBind) SetParent(p Node)    { n.parent = p }
+func (n *StructFindBind) VariableStatus(uid UniqueID) VStatus {
+	if n == nil {
+		return VIgnored
+	}
+	var node Node
+	node = n
+	if vs, ok := node.(variableStatus); ok {
+		return vs.variableStatus(uid)
+	}
+	return VIgnored
+}
+func (n *StructFindBind) Walk(m int, chain []Node, wf walkFn) {
+	if m == SelfFirst || m == WalkBoth {
+		if !wf(n, chain, SelfFirst) {
+			return
+		}
+	}
+	cchain := append(chain, n)
+	if n.IndexTarget != nil {
+		n.IndexTarget.Walk(m, cchain, wf)
+	}
+	if n.EntryTarget != nil {
+		n.EntryTarget.Walk(m, cchain, wf)
+	}
+	if n.Find != nil {
+		n.Find.Walk(m, cchain, wf)
+	}
+	if m == DepthFirst || m == WalkBoth {
+		wf(n, chain, DepthFirst)
+	}
+}
+func (n *StructFindBind) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
+	depth++
+	if n.IndexTarget != nil {
+		n.IndexTarget.PrintTree(w, "IndexTarget", depth)
+	}
+	if n.EntryTarget != nil {
+		n.EntryTarget.PrintTree(w, "EntryTarget", depth)
+	}
+	if n.Find != nil {
+		n.Find.PrintTree(w, "Find", depth)
+	}
+}
+func (n *StructFindBind) Replace(old, new Node) bool {
+	found := false
+	if n.IndexTarget == old {
+		found = true
+		nn, ok := new.(*LValue)
+		if !ok {
+			return false
+		}
+		n.IndexTarget = nn
+	}
+	if n.EntryTarget == old {
+		found = true
+		nn, ok := new.(*LValue)
+		if !ok {
+			return false
+		}
+		n.EntryTarget = nn
+	}
+	if n.Find == old {
+		found = true
+		nn, ok := new.(*StructFind)
+		if !ok {
+			return false
+		}
+		n.Find = nn
+	}
+	return found
+}
+func (n *StructFindBind) Clone() Node {
+	var vIndexTarget *LValue
+	if n.IndexTarget != nil {
+		vIndexTarget = n.IndexTarget.Clone().(*LValue)
+	}
+	var vEntryTarget *LValue
+	if n.EntryTarget != nil {
+		vEntryTarget = n.EntryTarget.Clone().(*LValue)
+	}
+	var vFind *StructFind
+	if n.Find != nil {
+		vFind = n.Find.Clone().(*StructFind)
+	}
+	return &StructFindBind{
+		yy:          n.yy,
+		IndexTarget: vIndexTarget,
+		EntryTarget: vEntryTarget,
+		Find:        vFind,
+	}
+}
+func (n *StructFindBind) Compare(o *StructFindBind) (diffs []string) {
+	switch {
+	case n.IndexTarget == nil && o.IndexTarget == nil:
+	case n.IndexTarget == nil || o.IndexTarget == nil:
+		diffs = append(diffs, "IndexTarget: nil vs non-nil")
+	default:
+		for _, d := range n.IndexTarget.Compare(o.IndexTarget) {
+			diffs = append(diffs, "IndexTarget."+d)
+		}
+	}
+	switch {
+	case n.EntryTarget == nil && o.EntryTarget == nil:
+	case n.EntryTarget == nil || o.EntryTarget == nil:
+		diffs = append(diffs, "EntryTarget: nil vs non-nil")
+	default:
+		for _, d := range n.EntryTarget.Compare(o.EntryTarget) {
+			diffs = append(diffs, "EntryTarget."+d)
+		}
+	}
+	switch {
+	case n.Find == nil && o.Find == nil:
+	case n.Find == nil || o.Find == nil:
+		diffs = append(diffs, "Find: nil vs non-nil")
+	default:
+		for _, d := range n.Find.Compare(o.Find) {
+			diffs = append(diffs, "Find."+d)
+		}
+	}
+	if len(diffs) == 0 && n.String() != o.String() {
+		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
+	}
+	return
+}
+func (n *StructFindBind) compareNode(o Node) []string {
+	if o2, ok := o.(*StructFindBind); ok {
+		return n.Compare(o2)
+	}
+	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
+}
+
 func (n *StructLiteral) YY() yySymType       { return n.yy }
 func (n *StructLiteral) YYp() *yySymType     { return &n.yy }
 func (n *StructLiteral) SetYY(yy *yySymType) { n.yy = *yy }

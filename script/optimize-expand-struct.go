@@ -90,6 +90,19 @@ func (s *Script) ExpandStructs() {
 					if s.lowerStructRead(t) {
 						anyChange = true
 					}
+				case *StructFind:
+					// Skip if owned by a StructFindBind; that statement's own
+					// lowering handles its embedded StructFind directly.
+					if _, ok := t.Parent().(*StructFindBind); ok {
+						return true
+					}
+					if s.lowerStructFind(t) {
+						anyChange = true
+					}
+				case *StructFindBind:
+					if s.lowerStructFindBind(t) {
+						anyChange = true
+					}
 				}
 			}
 			return true
@@ -644,4 +657,289 @@ func structIdxScale(expr Expression, N int, yy yySymType) Expression {
 		Left:  expr,
 		Right: &IntConstant{yy: yy, Val: int32(N)},
 	}
+}
+
+// idxMinusField returns tmp - fieldIdx, or tmp itself when fieldIdx == 0.
+// tmp is consumed by this call (used directly as the Left operand); callers
+// needing the value more than once must pass a fresh node each time.
+func idxMinusField(tmp Expression, fieldIdx int, yy yySymType) Expression {
+	if fieldIdx == 0 {
+		return tmp
+	}
+	return &Binop{
+		yy:    yy,
+		Op:    '-',
+		Left:  tmp,
+		Right: &IntConstant{yy: yy, Val: int32(fieldIdx)},
+	}
+}
+
+// findEntryHelperName is the shared generated helper used to lower the
+// expression form of $find.  Its signature is:
+//
+//	list __find_entry__(list a, list test, integer start, integer stride)
+//
+// It returns the N-element (stride) entry containing the match, or [] if
+// test is not found.
+const findEntryHelperName = "__find_entry__"
+
+// ensureFindEntryHelper returns the shared $find expression-form helper
+// function, creating and appending it to the script's globals the first
+// time it is needed.  The helper is a plain LSL function operating on flat
+// lists -- it knows nothing about struct types -- so one instance serves
+// every $find expression in the script regardless of which struct/field is
+// being searched.
+func (s *Script) ensureFindEntryHelper(yy yySymType) *Function {
+	for _, g := range s.Globals.Globals {
+		if f, ok := g.(*Function); ok && f.Name == findEntryHelperName {
+			return f
+		}
+	}
+
+	lex := s.lexer
+	root := yy.scope
+	for root.parent != nil {
+		root = root.parent
+	}
+
+	// Create a new scope, parented at the root, for the helper's parameters
+	// and locals.
+	savedScope := lex.scope
+	lex.scope = root
+	fnScope := lex.newScope()
+	lex.scope = savedScope
+
+	fyy := yySymType{lex: lex, scope: fnScope, file: yy.file, line: yy.line}
+
+	aVar := &Variable{Type: LIST, Name: "a"}
+	testVar := &Variable{Type: LIST, Name: "test"}
+	startVar := &Variable{Type: INTEGER, Name: "start"}
+	strideVar := &Variable{Type: INTEGER, Name: "stride"}
+	for _, v := range []*Variable{aVar, testVar, startVar, strideVar} {
+		fnScope.Add(&fyy, v.Type, v.Name, v)
+	}
+
+	aRef := func() *LValue { return &LValue{yy: fyy, Type: LIST, Name: "a", Source: aVar.Source} }
+	testRef := func() *LValue { return &LValue{yy: fyy, Type: LIST, Name: "test", Source: testVar.Source} }
+	startRef := func() *LValue { return &LValue{yy: fyy, Type: INTEGER, Name: "start", Source: startVar.Source} }
+	strideRef := func() *LValue { return &LValue{yy: fyy, Type: INTEGER, Name: "stride", Source: strideVar.Source} }
+
+	pDecl := &VariableDecl{
+		yy:   fyy,
+		Type: INTEGER,
+		Name: "p",
+		Value: &Call{
+			yy:     fyy,
+			Return: INTEGER,
+			Name:   "llListFindStrided",
+			Parameters: []Expression{
+				aRef(),
+				testRef(),
+				startRef(),
+				&IntConstant{yy: fyy, Val: -1},
+				strideRef(),
+			},
+		},
+	}
+	fnScope.Add(&fyy, pDecl.Type, pDecl.Name, pDecl)
+	pRef := func() *LValue { return &LValue{yy: fyy, Type: INTEGER, Name: "p", Source: pDecl.Source} }
+
+	body := &Block{
+		yy: fyy,
+		Statements: []Statement{
+			&AStatement{yy: fyy, Node: pDecl},
+			&If{
+				yy:   fyy,
+				Expr: &Binop{yy: fyy, Op: '<', Left: pRef(), Right: &IntConstant{yy: fyy, Val: 0}},
+				Body: &Block{yy: fyy, Statements: []Statement{
+					&Return{yy: fyy, Expr: &List{yy: fyy}},
+				}},
+			},
+			&AStatement{yy: fyy, Node: &Binop{
+				yy:    fyy,
+				Op:    KeyWord(SUB_ASSIGN),
+				Left:  pRef(),
+				Right: startRef(),
+			}},
+			&Return{
+				yy: fyy,
+				Expr: &Call{
+					yy:     fyy,
+					Return: LIST,
+					Name:   "llList2List",
+					Parameters: []Expression{
+						aRef(),
+						pRef(),
+						&Binop{
+							yy: fyy,
+							Op: '-',
+							Left: &Binop{
+								yy:    fyy,
+								Op:    '+',
+								Left:  pRef(),
+								Right: strideRef(),
+							},
+							Right: &IntConstant{yy: fyy, Val: 1},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	f := &Function{
+		yy:         fyy,
+		Name:       findEntryHelperName,
+		Return:     LIST,
+		Parameters: []*Variable{aVar, testVar, startVar, strideVar},
+		Body:       body,
+	}
+	root.Add(&fyy, LIST, findEntryHelperName, f)
+
+	s.Globals.Globals = append(s.Globals.Globals, f)
+	s.needsReparent = true
+	return f
+}
+
+// lowerStructFind replaces a $find(arr, Field: value) expression with a call
+// to the shared __find_entry__ helper (see ensureFindEntryHelper).
+func (s *Script) lowerStructFind(f *StructFind) bool {
+	st := s.Structs[f.StructName]
+	if st == nil {
+		f.yy.Errorf("unknown struct type %q", f.StructName)
+		return false
+	}
+	fieldIdx, fieldType, ok := structFieldInfo(st, f.Field, f.yy)
+	if !ok {
+		return false
+	}
+	N := len(st.Fields)
+
+	helper := s.ensureFindEntryHelper(f.yy)
+
+	call := &Call{
+		yy:     f.yy,
+		Return: LIST,
+		Name:   helper.Name,
+		Parameters: []Expression{
+			f.Array,
+			&List{yy: f.yy, Exprs: []Expression{
+				&Typecast{yy: f.yy, Type: fieldType, Value: f.Value},
+			}},
+			&IntConstant{yy: f.yy, Val: int32(fieldIdx)},
+			&IntConstant{yy: f.yy, Val: int32(N)},
+		},
+	}
+	Replace(f, call)
+	return true
+}
+
+// lowerStructFindBind lowers the two-target "idx, e = $find(arr, Field: value);"
+// statement into inline statements that call llListFindStrided exactly once.
+// Either target may be nil (a $_/_ discard), in which case its assignment is
+// simply not emitted.
+func (s *Script) lowerStructFindBind(b *StructFindBind) bool {
+	find := b.Find
+	st := s.Structs[find.StructName]
+	if st == nil {
+		find.yy.Errorf("unknown struct type %q", find.StructName)
+		return false
+	}
+	fieldIdx, fieldType, ok := structFieldInfo(st, find.Field, find.yy)
+	if !ok {
+		return false
+	}
+	N := len(st.Fields)
+
+	block, stmt := sliceEnclosingStmt(b)
+	if block == nil {
+		b.yy.Errorf("$find two-target statement must appear in a block")
+		return false
+	}
+
+	yy := b.yy
+
+	findCall := &Call{
+		yy:     yy,
+		Return: INTEGER,
+		Name:   "llListFindStrided",
+		Parameters: []Expression{
+			find.Array.Clone().(Expression),
+			&List{yy: yy, Exprs: []Expression{
+				&Typecast{yy: yy, Type: fieldType, Value: find.Value},
+			}},
+			&IntConstant{yy: yy, Val: int32(fieldIdx)},
+			&IntConstant{yy: yy, Val: -1},
+			&IntConstant{yy: yy, Val: int32(N)},
+		},
+	}
+	tmpSrc := declareIndexTemp(block, stmt, yy, findCall)
+
+	if b.IndexTarget == nil && b.EntryTarget == nil {
+		Replace(b, &EmptyStatement{yy: yy})
+		return true
+	}
+
+	var thenStmts, elseStmts []Statement
+	if b.IndexTarget != nil {
+		thenStmts = append(thenStmts, &AStatement{yy: yy, Node: &Binop{
+			yy:    yy,
+			Op:    '=',
+			Left:  b.IndexTarget.Clone().(*LValue),
+			Right: &IntConstant{yy: yy, Val: -1},
+		}})
+		elseStmts = append(elseStmts, &AStatement{yy: yy, Node: &Binop{
+			yy:   yy,
+			Op:   '=',
+			Left: b.IndexTarget.Clone().(*LValue),
+			Right: &Binop{
+				yy:    yy,
+				Op:    '/',
+				Left:  idxMinusField(mkIndexLV(yy, tmpSrc), fieldIdx, yy),
+				Right: &IntConstant{yy: yy, Val: int32(N)},
+			},
+		}})
+	}
+	if b.EntryTarget != nil {
+		thenStmts = append(thenStmts, &AStatement{yy: yy, Node: &Binop{
+			yy:    yy,
+			Op:    '=',
+			Left:  b.EntryTarget.Clone().(*LValue),
+			Right: &List{yy: yy},
+		}})
+		elseStmts = append(elseStmts, &AStatement{yy: yy, Node: &Binop{
+			yy:   yy,
+			Op:   '=',
+			Left: b.EntryTarget.Clone().(*LValue),
+			Right: &Call{
+				yy:     yy,
+				Return: LIST,
+				Name:   "llList2List",
+				Parameters: []Expression{
+					find.Array.Clone().(Expression),
+					idxMinusField(mkIndexLV(yy, tmpSrc), fieldIdx, yy),
+					&Binop{
+						yy: yy,
+						Op: '-',
+						Left: &Binop{
+							yy:    yy,
+							Op:    '+',
+							Left:  idxMinusField(mkIndexLV(yy, tmpSrc), fieldIdx, yy),
+							Right: &IntConstant{yy: yy, Val: int32(N)},
+						},
+						Right: &IntConstant{yy: yy, Val: 1},
+					},
+				},
+			},
+		}})
+	}
+
+	ifStmt := &If{
+		yy:   yy,
+		Expr: &Binop{yy: yy, Op: '<', Left: mkIndexLV(yy, tmpSrc), Right: &IntConstant{yy: yy, Val: 0}},
+		Body: &Block{yy: yy, Statements: thenStmts},
+		Else: &Block{yy: yy, Statements: elseStmts},
+	}
+	Replace(b, ifStmt)
+	return true
 }

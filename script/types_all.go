@@ -55,6 +55,8 @@ type AllTypes struct {
 	Struct             *Struct
 	StructFieldDecl    *StructFieldDecl
 	StructFieldRef     *StructFieldRef
+	StructFind         *StructFind
+	StructFindBind     *StructFindBind
 	StructLiteral      *StructLiteral
 	Switch             *Switch
 	SwitchState        *SwitchState

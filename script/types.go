@@ -2908,6 +2908,50 @@ func (s *StructFieldRef) String() string {
 	return fmt.Sprintf("%s[%v].%s", s.Var, s.Index, s.Field)
 }
 
+// StructFind represents "$find(arr, Field: value)": locates the first entry
+// in the struct array arr whose Field equals value.  As an expression it
+// yields the matched N-element entry slice (or [] if not found).  It is
+// lowered during ExpandStructs into a call to a shared generated helper
+// function.  Also used as the RHS of StructFindBind.
+type StructFind struct {
+	parent     Node
+	yy         yySymType
+	Array      *LValue    // struct array variable
+	Field      string     // field name to match
+	Value      Expression // value to search for
+	StructName string     // struct type name; resolved at parse time
+}
+
+func (*StructFind) GetType() KeyWord { return LIST }
+func (f *StructFind) String() string {
+	return fmt.Sprintf("$find(%s, %s: %v)", f.Array, f.Field, f.Value)
+}
+
+// StructFindBind represents the two-target "idx, e = $find(arr, Field: value);"
+// statement, binding the matched element's index and/or entry slice.  Either
+// target may be nil (a "$_"/"_" discard).  Lowered during ExpandStructs into
+// inline statements that call llListFindStrided exactly once.
+type StructFindBind struct {
+	parent      Node
+	yy          yySymType
+	IndexTarget *LValue // nil if discarded
+	EntryTarget *LValue // nil if discarded
+	Find        *StructFind
+}
+
+func (*StructFindBind) amStatement() {}
+func (b *StructFindBind) String() string {
+	idx := "$_"
+	if b.IndexTarget != nil {
+		idx = b.IndexTarget.String()
+	}
+	ent := "$_"
+	if b.EntryTarget != nil {
+		ent = b.EntryTarget.String()
+	}
+	return fmt.Sprintf("%s, %s = %v;"+Newline, idx, ent, b.Find)
+}
+
 type While struct {
 	parent        Node
 	yy            yySymType

@@ -264,6 +264,8 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 %type <expression>    expression
 %type <expression>    lvalue
 %type <expression>    range_target
+%type <expression>    struct_find
+%type <expression>    find_target
 %type <expression>    unaryexpression
 %type <expression>    unarypostfixexpression
 %type <exprlist>      expressionlist
@@ -1186,6 +1188,23 @@ statement
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &AStatement{yy: yyDollar[1], Node: $1}
+	}
+	| find_target ',' find_target '=' struct_find ';'
+	{
+		// idx, e = $find(arr, Field: value);  -- binds the matched element's
+		// index and/or entry slice; either target may be `$_`/`_` to discard.
+		setScope(&yyVAL, yylex, yyDollar)
+		b := &StructFindBind{
+			yy:   yyDollar[1],
+			Find: $5.(*StructFind),
+		}
+		if lv, _ := $1.(*LValue); lv != nil {
+			b.IndexTarget = lv
+		}
+		if lv, _ := $3.(*LValue); lv != nil {
+			b.EntryTarget = lv
+		}
+		$$ = b
 	}
 	| lvalue VAR_ASSIGN expression ';'
 	{
@@ -2136,10 +2155,41 @@ linkset_data
 	}
 	;
 
+// struct_find is `$find(arr, Field: value)`: locates the first entry in the
+// struct array arr whose Field equals value.  As an expression it yields the
+// matched N-element entry slice (or [] if not found).  Also used as the RHS
+// of the find_target two-target binding statement below.
+struct_find
+	: FIND '(' identifier ',' identifier ':' expression ')'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		src := yyDollar[1].Lookup($3)
+		if src == nil {
+			yyDollar[1].Errorf("%s: undefined", $3)
+			$$ = &StructFind{yy: yyDollar[1]}
+			break
+		}
+		structName, isArray := structNodeInfo(src.Node)
+		if structName == "" || !isArray {
+			yyDollar[1].Errorf("%s: not a struct array variable", $3)
+			$$ = &StructFind{yy: yyDollar[1]}
+			break
+		}
+		$$ = &StructFind{
+			yy:         yyDollar[1],
+			Array:      yyDollar[1].newLValue($3),
+			Field:      $5,
+			Value:      $7,
+			StructName: structName,
+		}
+	}
+	;
+
 expression
 	: unaryexpression
 	| struct_named_literal
 	| linkset_data
+	| struct_find
 	| identifier slice '=' expression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
@@ -2669,6 +2719,22 @@ list_initializer
 // requires `#pragma $_`), used to drop the index or entry value of a
 // `for (i, v = $range(...))` / `$egnar` loop.
 range_target
+	: lvalue
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = $1
+	}
+	| DISCARD
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = (*LValue)(nil)
+	}
+	;
+
+// find_target is an lvalue or a `$_`/`_` discard marker (the latter requires
+// `#pragma $_`), used in the `idx, e = $find(...)` two-target binding
+// statement to drop the index or entry result.
+find_target
 	: lvalue
 	{
 		setScope(&yyVAL, yylex, yyDollar)
