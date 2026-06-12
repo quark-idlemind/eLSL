@@ -1,23 +1,97 @@
-# lslparsm: Features and Optimizations
+# lslparse
 
-**lslparse** is a powerful transpiler and optimizer that transforms
-**eLSL** (extended LSL) into standard, runnable LSL. It gives LSL
-developers modern language features, cleaner syntax, and a sophisticated
-multi-pass optimizer that dramatically reduces script size and
-bytecode cost -- all while keeping the original eLSL source embedded
-as a comment block so you can re-import and edit it later.
+**lslparse** is a transpiler and optimizer for Second Life scripting.  It
+transforms **eLSL** (extended LSL) into standard, runnable LSL: you write
+with modern language features -- constants, switch statements, structs,
+formatted strings, list slicing -- and a multi-pass optimizer emits plain
+LSL that is usually *smaller* than what you would write by hand.
 
-### Why use lslparse?
+```lsl
+$const CHANNEL = 7;
+$enum (
+    MODE_IDLE = 0
+    MODE_ACTIVE
+)
 
-- **Write cleaner, more maintainable code** with constants, enums, switch statements, inline functions, string/list slicing, formatted strings, and more.
-- **Ship smaller scripts** -- the optimizer reduces script bytecode size through constant folding, dead-code elimination, strength reductions, and name shrinking, routinely saving hundreds of bytes.
-- **Zero runtime overhead** -- all extensions are compiled away; the output is pure LSL that runs exactly like hand-written code.
+integer mode = MODE_IDLE;
+
+$inline say(string msg) { llOwnerSay(msg); }
+
+default {
+    state_entry() {
+        llListen(CHANNEL, "", NULL_KEY, "");
+        say(%"listening on %{CHANNEL}");
+    }
+
+    listen(integer chan, string name, key id, string msg) {
+        $switch (msg) {
+        $case "start":
+            mode = MODE_ACTIVE;
+        $case "stop":
+            mode = MODE_IDLE;
+        $case "status":
+            say(%"mode is %{mode}");
+        }
+    }
+}
+```
+
+compiles to:
+
+```lsl
+integer mode = 0;
+
+default {
+    state_entry() {
+        llListen(7, "", "00000000-0000-0000-0000-000000000000", "");
+        llOwnerSay("listening on 7");
+    }
+    listen(integer chan, string name, key id, string msg) {
+        if (msg == "start")
+            mode = 1;
+        else if (msg == "stop")
+            mode = 0;
+        else if (msg == "status")
+            llOwnerSay("mode is " + (string)mode);
+    }
+}
+```
+
+## Why use lslparse?
+
+- **Write cleaner, more maintainable code** with constants, enums, switch
+  statements, inline functions, structs, string/list slicing, formatted
+  strings, and more.
+- **Ship smaller scripts** -- the optimizer reduces bytecode size through
+  constant folding, dead-code elimination, strength reductions, and name
+  shrinking, routinely saving hundreds of bytes.
+- **Zero runtime overhead and no lock-in** -- every extension is compiled
+  away.  The output is readable, standard LSL that runs exactly like
+  hand-written code, and `-c` embeds your original eLSL source in the
+  output so it is never lost (see
+  [Round-Tripping eLSL Source](#round-tripping-elsl-source)).
+
+## At a glance
+
+- `$const` / `$enum` compile-time constants with full constant folding
+- `$switch`, `$ifSwitch`, `$returnSwitch` -- no more giant `if/else` chains
+- `$struct` record types over plain lists, with `$find` searching
+- `$range` / `$egnar` list iteration (forward, reverse, and strided)
+- Go-style string and list slicing: `str[i:j]`, `list[i:j] = sub`
+- Formatted strings (`%"Value: %{var}"`) and raw backtick strings
+- `$inline` functions, `$init` run-once blocks, `$break` / `$continue`
+- Concise Linkset Data syntax: `$data[key]`, `$data[key] = value`, `$keys($data)`
+- C-style preprocessor: `#include`, `#define`, `#ifdef`, `#repeat`
+- Automatic optimization pipeline, plus opt-in passes (`shrink-names`,
+  `auto-inline`, `merge-vars`, ...) and an `obfuscate` mode
+- Configuration via `.lslrc` files and a rich command-line interface
 
 ## Table of Contents
 
-- [Introduction](#introduction)
-  - [Key Highlights for LSL Developers](#key-highlights-for-lsl-developers)
 - [Getting Started](#getting-started)
+  - [Building and Installing](#building-and-installing)
+  - [Basic Usage](#basic-usage)
+  - [Round-Tripping eLSL Source](#round-tripping-elsl-source)
   - [Viewer Integration](#viewer-integration)
   - [Command-Line Flags](#command-line-flags)
   - [Configuration Files](#configuration-files)
@@ -32,6 +106,7 @@ as a comment block so you can re-import and edit it later.
   - [Modern Typecast Syntax](#modern-typecast-syntax)
   - [Character Literals](#character-literals)
   - [Function Forward Declarations](#function-forward-declarations)
+  - [Declaration Order](#declaration-order)
 - [Control Flow](#control-flow)
   - [if Without Parentheses](#if-without-parentheses)
   - [Switch Statement](#switch-statement)
@@ -46,6 +121,7 @@ as a comment block so you can re-import and edit it later.
   - [Type Declaration (global only)](#type-declaration-global-only)
   - [Singleton variable](#singleton-variable)
   - [Array variable](#array-variable)
+  - [Searching arrays with $find](#searching-arrays-with-find)
 - [Formatted and Raw Strings](#formatted-and-raw-strings)
 - [Linkset Data Native Syntax](#linkset-data-native-syntax)
 - [Preprocessor and Metaprogramming](#preprocessor-and-metaprogramming)
@@ -67,62 +143,71 @@ as a comment block so you can re-import and edit it later.
 - [Development and Credits](#development-and-credits)
 - [See Also](#see-also)
 
-## Introduction
-
-### Key Highlights for LSL Developers
-
-**Modern Syntax & Productivity**
-
-- `$const` / `$enum` with full constant folding and arithmetic
-- Multiple variable declarations, extended assignment operators (`&=`, `|=`, `<<=`, etc.), and conditional defaults (`?=`)
-- **Switch statements** (`$switch`, `$ifSwitch`, `$returnSwitch`) -- no more giant `if/else` chains
-- **$range** iteration for lists (including strided data) and reverse iteration with `$egnar`
-- Go-style **string and list slicing** (`str[i:j]`, `list[i:j] = sub`, etc.)
-- **Formatted strings**: `%"Value: %{var}"` -> automatic casting + concatenation
-- Raw strings with backticks: `` `{"json": "with \"quotes\""}` ``
-- Concise **Linkset Data** syntax: `$data[key]`, `$data[key] = value`, `$keys($data)`, etc.
-
-**Powerful Control Flow**
-
-- `$inline` functions (with `$return`) that are fully expanded at call sites
-- `$init` blocks that run once at startup (with optional per-function naming)
-- `$break` / `$continue`, C-style labels, and `goto`
-- Boolean and multi-case switches
-
-**Optimization Superpowers** (automatic unless disabled)
-
-- Constant folding & propagation (including complex expressions and built-in calls)
-- Dead code / dead variable / unused parameter removal
-- Write-chain folding, list-append splitting, arithmetic strength reductions
-- Boolean expression simplification, float-to-int promotion, and more
-- **Name shrinking** for maximum size reduction, and **obfuscation** mode to make scripts harder to read
-- Optional constant hoisting for repeated floats
-
-**Developer-Friendly Tooling**
-
-- C-style preprocessor (`#include`, `#define`, `#ifdef`, `#repeat`, etc.)
-- Pragmas for fine control (`#pragma shrink-names`, `auto-inline`, `obfuscate`, etc.)
-- Semantic checks, cross-references, and debug output options
-- Configuration via `.lslrc` files and rich command-line interface
-
-Whether you're building complex scripts with hundreds of functions
-or just want cleaner, more readable code that compiles smaller,
-lslparse makes LSL development feel modern while delivering
-production-ready, optimized output.
-
-See the rest of this document for full details on [Language
-Extensions](#language-extensions), [Control Flow](#control-flow),
-the [Optimization Pipeline](#optimization-pipeline), and all available
-pragmas and flags.
-
 ## Getting Started
+
+### Building and Installing
+
+lslparse is written in [Go](https://go.dev).  With a Go toolchain installed:
+
+```sh
+git clone https://github.com/quark-idlemind/elsl
+cd lslparse
+make            # builds the lslparse binary in the repo root
+make install    # or: install it with `go install`
+```
+
+### Basic Usage
+
+`lslparse` reads one eLSL source file (or standard input when no file is
+given) and writes standard LSL to standard output:
+
+```sh
+lslparse script.lsl > script.out.lsl
+lslparse < script.lsl
+```
+
+Errors go to standard error.  Useful variations:
+
+```sh
+lslparse -n script.lsl            # check only: no output, errors only
+lslparse -c script.lsl            # embed the eLSL source in the output
+lslparse --noopt script.lsl       # transpile without optimizing
+lslparse --pp script.lsl          # reformat standard LSL (no eLSL, no optimization)
+lslparse -P shrink-names script.lsl   # enable a pragma from the command line
+```
+
+### Round-Tripping eLSL Source
+
+The generated LSL is what you paste into Second Life -- but you keep editing
+the eLSL.  `-c` / `--comment` preserves the original source inside the output
+so it is never lost, even when the only copy of a script lives in-world:
+
+```sh
+lslparse -c widget.lsl > widget.out.lsl   # ship this to SL
+```
+
+The output begins with the complete eLSL source as a readable comment block
+(`//##-- Start of original code` ... `//##-- End of original code`, each line
+prefixed `// `), followed by the compiled LSL.  The script compiles and runs
+normally in SL.  To recover the source, copy it out of the comment block --
+or let the tools do it: `#import "PATH"` includes a file in this form by
+extracting the embedded eLSL, which is how a compiled library keeps working
+as an include file.
+
+With `--obs` (obfuscation) the embedded source is instead compressed and
+encoded into a single opaque comment line; `--decode` recovers it:
+
+```sh
+lslparse -c --obs widget.lsl > widget.out.lsl   # obfuscated, source embedded
+lslparse --decode widget.out.lsl                # prints the original eLSL
+```
 
 ### Viewer Integration
 
 The `lslparse` program cannot be used directly with a Second Life viewer.
-The `EDITOR` environment variable must be set to a program or script that
-calls `lslparse` to transpile eLSL into standard LSL before the viewer
-receives the output.
+Set the `EDITOR` environment variable to a program or script that calls
+`lslparse` to transpile eLSL into standard LSL before the viewer receives
+the output.
 
 ### Command-Line Flags
 
@@ -158,8 +243,8 @@ receives the output.
 
 The tool reads configuration files in this order:
 
-1. `$HOME/.lslrc` (your home directory) — always loaded if it exists
-2. `.lslrc` walking upward from the current directory (or source file's directory) toward the root — stops at the first one found
+1. `$HOME/.lslrc` (your home directory) -- always loaded if it exists
+2. `.lslrc` walking upward from the current directory (or source file's directory) toward the root -- stops at the first one found
 
 If you specify a source file on the command line, it starts searching from that file's directory.  
 You can disable RC loading entirely with `--norc`.
@@ -383,6 +468,27 @@ default {
 }
 ```
 
+### Declaration Order
+
+Declaration order does not matter.  A function may call a function defined
+later in the file, and may reference globals -- including `$const` values,
+struct variables, and struct arrays -- that are declared below it:
+
+```
+show() {
+    llOwnerSay((string)(LIMIT - count));   // both declared later
+}
+
+$const LIMIT = 10;
+integer count;
+
+default { state_entry() { show(); } }
+```
+
+This applies to all forms of reference: plain reads and writes, slices
+(`g[i:j]`), `$range` / `$egnar` loops, `var.field` accesses, `arr[i].field`,
+and `$find`.
+
 ## Control Flow
 
 ### if Without Parentheses
@@ -509,7 +615,31 @@ for index, name = $range(people, 3) {
 }
 ```
 
-`$egnar` iterates a list in reverse with a stride of 1.
+The two-target form also works without a stride (stride 1), binding each
+element's index and value:
+
+```
+integer i;
+string s;
+for i, s = $range(words) { ... }
+```
+
+Either target may be discarded with `$_` (or bare `_` under `#pragma $_`)
+when only the index or only the value is needed:
+
+```
+for i, $_ = $range(words) { ... }   // index only
+for $_, s = $range(words) { ... }   // value only
+```
+
+`$egnar` (`$range` reversed) iterates a list in reverse with a stride of 1:
+
+```
+string s;
+for s = $egnar(words) {
+    llOwnerSay(s);    // last element first
+}
+```
 
 ### goto and Labels
 
@@ -529,6 +659,11 @@ $inline integer max(integer a, integer b) {
     return b;
 }
 ```
+
+Inside a void `$inline` function, `$return;` returns early from the inlined
+body -- after expansion it becomes a jump past the rest of the expanded code.
+(`$return` is only valid in a void `$inline` function; a value-returning
+`$inline` function uses plain `return expr;` as the `max` example above does.)
 
 `$inline` is a *forced* directive: the function is always expanded, regardless
 of cost, and its definition emits nothing.  It is implemented by the same
@@ -597,6 +732,7 @@ expands these to the appropriate `ll` function calls.
 | `list[i]`          | `llList2String(list, i)` (string context)  |
 | `Type(list[i])`    | `llList2Type(list, i)`                     |
 | `list[i:j]`        | `llList2List(list, i, j)`                  |
+| `list[i] = v`      | `llListReplaceList(list, (list)v, i, i)`   |
 | `list[i:j] = sub`  | `llListReplaceList(list, sub, i, j)`       |
 
 When a slice is used in an assignment context with a typed target variable,
@@ -866,7 +1002,7 @@ file.
 |---------------------|----------------------------------------------------------|
 | `auto-inline`       | (Experimental) Automatically inline functions whose CIL body-size cost breaks even against inlining at all call sites |
 | `elide-assignments` | Remove assignments that are overwritten before being read |
-| `full-float`        | when constant-folding a `(string)` float cast, write the full-precision value instead of Second Life's lossy 7-significant-digit form |
+| `full-float`        | When constant-folding a `(string)` float cast, write the full-precision value instead of Second Life's lossy 7-significant-digit form |
 | `no-elide`          | Disable all dead-code and dead-variable elision          |
 | `no-optimize`       | Disable the entire optimization pipeline                 |
 | `standard`          | Accept only standard LSL syntax; reject all eLSL extensions (set by `--std` or `--pp`) |
@@ -1479,7 +1615,7 @@ The idempotent whitelist:
 | `llGetKey`     | Prim UUID is stable from rez to delete                     |
 | `llGetCreator` | Never changes                                              |
 
-Break-even: N=3 calls (3×52=156 bytes without CSE vs 56+52+3×14=150
+Break-even: N=3 calls (3x52=156 bytes without CSE vs 56+52+3x14=150
 bytes with CSE; costs from bench-cache and bench-frame, 2026-05-22).
 A basic block ends at any branch statement (`if`, `while`, `for`, `do`,
 `switch`, `state`, `jump`, `label`, `return`, `break`, `continue`).
@@ -1541,7 +1677,9 @@ functions, states) is renamed to the shortest available name.  Names are
 assigned in order of usage frequency: the most-used identifier gets a
 single-letter name, the next most-used gets the next letter, and so on.
 Names that would collide with LSL keywords, built-in functions, or event
-names are skipped.
+names are skipped, as is every name that survives renaming --
+`$reference`-protected identifiers, event handlers, and user labels (labels
+are never renamed, and SL rejects a variable that shares a label's name).
 
 This typically saves hundreds of bytes on large scripts.
 
@@ -1671,6 +1809,11 @@ Beyond optimization, lslparse validates the script and reports:
 - Use of undefined variables (before assignment)
 - Global variable initializers that are not compile-time constants
 - Incorrect argument counts to built-in functions
+- Jumps to labels that do not exist or are only visible in a nested or
+  sibling scope (Second Life requires the target in the same or an
+  enclosing scope)
+- Duplicate label names within one event or function (illegal in SL, which
+  scopes labels per handler)
 - `$error("msg")` directives in source
 
 ## Obfuscation
@@ -1718,4 +1861,4 @@ for additional optimization ideas that were missing from **lslparse**.
 ## See Also
 
 - [Full Grammar Reference](Documentation/BNF.md)
-- [Optimizer Safety Guide](Documentation/OptimizerSafety.md) — required reading before adding or extending an optimization pass.
+- [Optimizer Safety Guide](Documentation/OptimizerSafety.md) -- required reading before adding or extending an optimization pass.
