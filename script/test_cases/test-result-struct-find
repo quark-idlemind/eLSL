@@ -176,6 +176,25 @@ INPUT:
 	    idx, $_ = $find(people, ID: (key)"def-456");
 	    llOwnerSay((string)idx);
 	} }
+OUTPUT:
+	default {
+	    state_entry() {
+	        list people = [];
+	        people += (key)"abc-123";
+	        people += "Bob";
+	        people += 30;
+	        people += (key)"def-456";
+	        people += "Alice";
+	        people += 25;
+	        integer idx;
+	        {
+	            idx = llListFindStrided(people, (list)((key)"def-456"), 0, 4294967295, 3);
+	            if (idx >= 0)
+	                idx = idx / 3;
+	        }
+	        llOwnerSay((string)idx);
+	    }
+	}
 RESULT:
 	1
 

@@ -987,11 +987,24 @@ func (s *Script) lowerStructFindBind(b *StructFindBind) bool {
 		}})
 	}
 
-	ifStmt := &If{
-		yy:   yy,
-		Expr: &Binop{yy: yy, Op: '<', Left: flatIdx(), Right: &IntConstant{yy: yy, Val: 0}},
-		Body: &Block{yy: yy, Statements: thenStmts},
-		Else: &Block{yy: yy, Statements: elseStmts},
+	var ifStmt *If
+	if len(thenStmts) == 0 {
+		// Nothing to do in the not-found case (no EntryTarget to clear, and
+		// IndexTarget already holds the call's -1 sentinel).  Emit
+		// `if (idx >= 0) { found }` rather than an empty then-block with an
+		// else, which is smaller and is what the unoptimized lowering ships.
+		ifStmt = &If{
+			yy:   yy,
+			Expr: &Binop{yy: yy, Op: GEQ, Left: flatIdx(), Right: &IntConstant{yy: yy, Val: 0}},
+			Body: &Block{yy: yy, Statements: elseStmts},
+		}
+	} else {
+		ifStmt = &If{
+			yy:   yy,
+			Expr: &Binop{yy: yy, Op: '<', Left: flatIdx(), Right: &IntConstant{yy: yy, Val: 0}},
+			Body: &Block{yy: yy, Statements: thenStmts},
+			Else: &Block{yy: yy, Statements: elseStmts},
+		}
 	}
 
 	if preStmt != nil {
