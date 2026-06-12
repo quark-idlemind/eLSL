@@ -291,6 +291,22 @@ func (d *Definitions) CacheFile(path string) error {
 	return d.Cache(fp)
 }
 
+// readCache parses the cache file ignoring its age.  It returns nil if cache
+// is empty, missing, or unreadable.
+func readCache(cache string) *Definitions {
+	if cache == "" {
+		return nil
+	}
+	fp, err := os.Open(cache)
+	if err != nil {
+		return nil
+	}
+	defer fp.Close()
+	vprintf("Opened %s\n", cache)
+	defs, _ := Read(fp)
+	return defs
+}
+
 // CheckCache returns the parsed cache file or nil if it is missing or older than age.
 // Cache must e a filepath and not a URL.
 func CheckCache(cache string, age time.Duration) *Definitions {
@@ -304,14 +320,7 @@ func CheckCache(cache string, age time.Duration) *Definitions {
 	if fi.ModTime().Add(age).Before(time.Now()) {
 		return nil
 	}
-	fp, err := os.Open(cache)
-	if err != nil {
-		return nil
-	}
-	vprintf("Opened %s\n", cache)
-	defer fp.Close()
-	defs, _ := Read(fp)
-	return defs
+	return readCache(cache)
 }
 
 // Load returns the defintions read from source if cache does not exist or cache
@@ -325,11 +334,22 @@ func Load(source, cache string, age time.Duration) (*Definitions, error) {
 	}
 	fp, err := open(source)
 	if err != nil {
+		// The source is unreachable (e.g. offline).  Fall back to a stale
+		// cache if one exists rather than failing outright.
+		if defs := readCache(cache); defs != nil {
+			vprintf("Source %s unavailable (%v); using stale cache %s\n", source, err, cache)
+			return defs, nil
+		}
 		return nil, err
 	}
 	defer fp.Close()
 	defs, err := Read(fp)
 	if err != nil {
+		// The fetched data was unusable; prefer a stale cache to nothing.
+		if cdefs := readCache(cache); cdefs != nil {
+			vprintf("Source %s unusable (%v); using stale cache %s\n", source, err, cache)
+			return cdefs, nil
+		}
 		return nil, err
 	}
 	if cache == "" {

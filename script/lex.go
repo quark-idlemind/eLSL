@@ -541,7 +541,11 @@ func newLexer(output io.Writer, path string, data []byte, defs *definitions.Defi
 		var err error
 		defs, err = definitions.Load(definitions.Source, definitions.Cache, time.Hour*24)
 		if err != nil {
-			panic(err)
+			fmt.Fprintf(os.Stderr,
+				"lslparse: cannot load LSL definitions: %v\n"+
+					"No cached definitions are available at %s and the source could not be fetched.\n",
+				err, definitions.Cache)
+			os.Exit(1)
 		}
 	}
 	x := &yyLex{
