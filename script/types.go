@@ -1808,30 +1808,40 @@ func (r *Range) Expand() Statement {
 	if r.Stride == nil {
 		r.Stride = r.yy.lex.One
 	}
+	// r.I and list are placed into multiple slots below.  Each slot needs
+	// its own *LValue node: every Node has a single .parent pointer, so
+	// sharing one node across Expr1/Expr2/Expr3 (and the Slice bounds)
+	// makes isLValue/Parent ambiguous depending on which slot last set
+	// .parent.  CountVars then misjudges read/write counts for the
+	// variable (e.g. it can see __i__ as write-only and elide the loop's
+	// init/increment, producing an infinite loop).
 	block.Statements = append(block.Statements, &For{
 		yy: r.yy,
 		Expr1: &Binop{
 			yy:    r.I.YY(),
 			Op:    '=',
-			Left:  r.I,
+			Left:  r.I.Clone().(*LValue),
 			Right: r.Index,
 		},
 		Expr2: &Binop{
 			yy:    r.I.YY(),
 			Op:    '<',
-			Left:  r.I,
+			Left:  r.I.Clone().(*LValue),
 			Right: n,
 		},
 		Expr3: &Binop{
 			yy:    r.I.YY(),
 			Op:    KeyWord(ADD_ASSIGN),
-			Left:  r.I,
+			Left:  r.I.Clone().(*LValue),
 			Right: r.Stride,
 		},
 		Body: r.Body,
 	})
 
 	if r.Target != nil {
+		// Start and Stop must be the same node (not just equal values): the
+		// Slice.Expand single-index check below compares them by identity.
+		idx := r.I.Clone().(*LValue)
 		r.Body.Statements = append([]Statement{
 			&AStatement{
 				yy: r.I.YY(),
@@ -1843,9 +1853,9 @@ func (r *Range) Expand() Statement {
 						yy:    r.yy,
 						Type:  list.GetType(),
 						RType: r.Target.GetType(),
-						LHS:   list,
-						Start: r.I,
-						Stop:  r.I,
+						LHS:   list.Clone().(Expression),
+						Start: idx,
+						Stop:  idx,
 					},
 				},
 			},
@@ -1895,12 +1905,14 @@ func (r *Range) reverseExpand() Statement {
 		}
 	}
 
+	// See the comment in Expand: each slot below needs its own *LValue (and
+	// list expression) node since .parent is a single pointer per node.
 	block.Statements = append(block.Statements, &For{
 		yy: r.yy,
 		Expr1: &Binop{
 			yy:   r.I.YY(),
 			Op:   '=',
-			Left: r.I,
+			Left: r.I.Clone().(*LValue),
 			Right: &Call{
 				yy:         r.yy,
 				Name:       "$len",
@@ -1910,19 +1922,22 @@ func (r *Range) reverseExpand() Statement {
 		Expr2: &Binop{
 			yy:    r.I.YY(),
 			Op:    '>',
-			Left:  r.I,
+			Left:  r.I.Clone().(*LValue),
 			Right: r.yy.lex.ZeroInt,
 		},
 		Expr3: &Binop{
 			yy:    r.I.YY(),
 			Op:    KeyWord(SUB_ASSIGN),
-			Left:  r.I,
+			Left:  r.I.Clone().(*LValue),
 			Right: r.yy.lex.One,
 		},
 		Body: r.Body,
 	})
 
 	if r.Target != nil {
+		// Start and Stop must be the same node (not just equal values): the
+		// Slice.Expand single-index check below compares them by identity.
+		idx := r.I.Clone().(*LValue)
 		r.Body.Statements = append([]Statement{
 			&AStatement{
 				yy: r.I.YY(),
@@ -1934,9 +1949,9 @@ func (r *Range) reverseExpand() Statement {
 						yy:    r.yy,
 						Type:  list.GetType(),
 						RType: r.Target.GetType(),
-						LHS:   list,
-						Start: r.I,
-						Stop:  r.I,
+						LHS:   list.Clone().(Expression),
+						Start: idx,
+						Stop:  idx,
 					},
 				},
 			},

@@ -100,3 +100,53 @@ RESULT:
 	0
 	1
 	2
+
+NAME:	range-discard-both
+INPUT:
+	default { state_entry() {
+			list myList;
+			for $_, $_ = $range(myList) {
+				llOwnerSay("x");
+			}
+	} }
+OUTPUT:
+	default { state_entry() {
+		list myList;
+		{
+			integer __n__ = (myList != []);
+			integer __i__;
+			for (__i__ = 0; __i__ < __n__; ++__i__)
+				llOwnerSay("x");
+		}
+	} }
+
+NAME:	range-discard-both-result
+INPUT:
+	default { state_entry() {
+			list myList = [10, 20, 30];
+			for $_, $_ = $range(myList) {
+				llOwnerSay("x");
+			}
+	} }
+RESULT:
+	x
+	x
+	x
+
+NAME:	err-discard-outside-range
+INPUT:
+	default { state_entry() {
+			integer x = $_;
+	} }
+ERROR:
+	unexpected DISCARD
+
+NAME:	err-discard-as-variable-name
+INPUT:
+	#pragma $_
+	default { state_entry() {
+			integer _ = 5;
+			llOwnerSay((string)_);
+	} }
+ERROR:
+	unexpected DISCARD
