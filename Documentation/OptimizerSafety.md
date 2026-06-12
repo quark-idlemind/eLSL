@@ -777,6 +777,25 @@ non-variable nodes.  RESULT + ERROR regressions in
 `test-result-const-forward-ref`, plus ERROR cases in
 `test-result-field-forward-ref` and `test-result-range-forward-ref`.
 
+### shrink-names: every surviving name is forbidden to the generator -- including labels
+
+`ShrinkNames` may only hand out a name that nothing surviving with its original
+name already uses.  Skipped sources ($reference-protected, event handlers) add
+their names to the forbidden set in Phase 1.  **Labels too**: labels are never
+renamed (a `Jump` carries only a `Name`, no `Source` pointer, so the target
+could not be updated), and SL puts labels and variables in ONE namespace -- a
+variable sharing a label's name is a compile error ("Name previously declared
+within scope" for a local in the label's scope; "Name not defined within scope"
+when the label shadows a global).  A FUNCTION sharing a label's name does
+compile, but the single generator alphabet serves all renames, so label names
+are conservatively forbidden for everything.  In-world ground truth 2026-06-12:
+`sl_bench/verify-labelns-{global,local,func}.lsl` (func runs and prints 9; the
+other two are SL compile errors).  Note `lslsim` cannot simulate the colliding
+shape (lslparse's scopes also use one namespace) and the RESULT dual-run
+executes the optimized AST without re-parsing the emitted text, so a naming
+collision is invisible to RESULT -- the regression is pinned by an OUTPUT
+assertion in `test-shrink-names-collision`.
+
 ### `var.field` resolves after parsing (vector/rotation component, struct field)
 
 `identifier PERIOD identifier` must pick its node shape from the variable's

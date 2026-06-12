@@ -23,3 +23,40 @@ INPUT:
 RESULT:
 	1
 	5
+
+// Labels are never renamed (Jump nodes carry only a Name, no Source), so a
+// user label keeps its name -- and SL rejects a variable that shares a label's
+// name (in-world probes sl_bench/verify-labelns-*.lsl, 2026-06-12: "Name
+// previously declared within scope" / "Name not defined within scope"; only a
+// FUNCTION may share a label's name).  Before the fix the generator handed the
+// label's name `a` to the renamed global.  The OUTPUT assertion is what pins
+// the fix (`integer b`, skipping the label's `a`): the RESULT dual-run
+// executes the optimized AST, where the renamed variable and the label are
+// distinct objects regardless of name, so it cannot see a naming collision.
+
+NAME:	shrink-names must not reuse a label's name for a variable
+INPUT:
+	#pragma shrink-names
+	integer counter = 0;
+	default {
+	    state_entry() {
+	        @a;
+	        counter++;
+	        if (counter < 3) jump a;
+	        llOwnerSay((string)counter);
+	    }
+	}
+OUTPUT:
+	integer b = 0;
+
+	default {
+	    state_entry() {
+	        @ a;
+	        ++b;
+	        if (b < 3)
+	            jump a;
+	        llOwnerSay((string)b);
+	    }
+	}
+RESULT:
+	3

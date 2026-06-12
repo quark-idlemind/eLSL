@@ -26,9 +26,18 @@ func (s *Script) ShrinkNames() {
 	// reference (LValue/Call) that points to it.
 	srcs := map[*Source]struct{}{}
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
-		// Labels: Jump nodes carry only a Name with no Source pointer, so
-		// we cannot update the jump target.  Skip label sources entirely.
-		if _, isLabel := n.(*Label); isLabel {
+		// Labels: Jump nodes carry only a Name with no Source pointer, so we
+		// cannot update the jump target -- labels keep their names.  The kept
+		// name must then be off-limits to the generator: SL rejects a variable
+		// that shares a label's name ("Name previously declared within scope"
+		// for a local in the label's scope, "Name not defined within scope"
+		// when the label shadows a global; in-world probes
+		// sl_bench/verify-labelns-*.lsl, 2026-06-12).  A FUNCTION sharing a
+		// label's name does compile in SL, but one generator hands out one
+		// alphabet for every rename, so conservatively forbid label names for
+		// all of them.
+		if lbl, isLabel := n.(*Label); isLabel {
+			forbidden[lbl.Name] = true
 			return true
 		}
 		g, ok := n.(getSource)
