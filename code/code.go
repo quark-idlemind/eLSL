@@ -99,7 +99,12 @@ func (d *Data) Decode() error {
 		z := bytes.NewBuffer(ndata)
 		r, err := zlib.NewReader(z)
 		if err != nil {
-			return fmt.Errorf("cannot decode: %w", err)
+			// Not a zlib stream (the CMF/FLG header check failed), so
+			// this is plaintext that happens not to start with "//".
+			// A compressed stream always starts with byte 0x78, never
+			// "//", so the fast path above cannot shadow this case.
+			d.Decoded = ndata
+			return nil
 		}
 		var b bytes.Buffer
 		if _, err = io.Copy(&b, r); err != nil {
@@ -135,11 +140,12 @@ func (d *Data) Decode() error {
 		if _, err := io.Copy(&b, r); err == nil {
 			d.Compress = true
 			r.Close()
-			data := b.Bytes()
-			if bytes.HasPrefix(data, []byte("//")) {
-				d.Decoded = data
-				return nil
-			}
+			// A complete zlib stream is self-validating (Adler-32
+			// checksum), so the decompressed bytes ARE the payload.
+			// Do not require a "//" prefix here: that heuristic
+			// discarded the source of any script that does not begin
+			// with a comment, leaving the compressed bytes in Decoded.
+			d.Decoded = b.Bytes()
 		}
 	}
 	return nil

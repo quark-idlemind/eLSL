@@ -126,6 +126,50 @@ func TestNone(t *testing.T) {
 	}
 }
 
+// A source that does not begin with "//".  Decode used "//" as a payload
+// heuristic in two places, so any script not starting with a comment came
+// back as garbage (the compressed bytes) or as a "cannot decode" error.
+const noComment = `integer g = 7;
+default { state_entry() { llOwnerSay((string)g); } }
+`
+
+func TestNoCommentPrefix(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		compress   bool
+		encryption int
+	}{
+		{"compress+encrypt", true, Code1},
+		{"compress", true, PlainText},
+		{"encrypt", false, Code1},
+		{"none", false, PlainText},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := Data{
+				Decoded:    []byte(noComment),
+				Compress:   tt.compress,
+				Encryption: tt.encryption,
+			}
+			if err := d.Encode(); err != nil {
+				t.Fatal(err)
+			}
+			d.Decoded = nil
+			if err := d.Decode(); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(d.Decoded); got != noComment {
+				t.Errorf("Got:\n%s\nWant:\n%s", got, noComment)
+			}
+			if d.Compress != tt.compress {
+				t.Errorf("Compress = %v, want %v", d.Compress, tt.compress)
+			}
+			if d.Encryption != tt.encryption {
+				t.Errorf("Encryption = %v, want %v", d.Encryption, tt.encryption)
+			}
+		})
+	}
+}
+
 func TestNoEncode(t *testing.T) {
 	var d Data
 	d.Encoded = []byte(message)
