@@ -7,6 +7,78 @@ func (x *yyLex) nextLabel() string {
 	return fmt.Sprintf("L_%05d", x.labelIndex)
 }
 
+// CheckLabels validates user-written labels and jumps against Second Life's
+// label-scoping rules (https://wiki.secondlife.com/wiki/Jump) before any
+// optimization runs:
+//
+//   - A jump may only target a label in the same or an ENCLOSING scope.
+//     Jumping to a label that does not exist, or that lives only in a
+//     sibling/nested block, is a compile error in SL.  lslparse must diagnose
+//     it rather than silently emit garbage: the Sweep pass resolves a jump
+//     target with a parent-ward scope lookup and silently gives up when the
+//     lookup fails, which both emits the unresolved jump verbatim and marks the
+//     code after it -- including, for a nested target, the very block holding
+//     the target label -- as unreachable.
+//
+//   - Label names are scoped to the whole event or function: two labels with
+//     the same name anywhere in one body are a compile error in SL, even in
+//     disjoint blocks.  The parser only rejects a redeclaration within a single
+//     block scope, so duplicates in sibling blocks otherwise slip through and
+//     are emitted verbatim.
+//
+// A jump's parent-ward scope lookup (t.yy.Lookup) mirrors SL's "same or
+// enclosing scope" rule exactly: it succeeds for every legal jump and fails for
+// every illegal one.  A name that resolves to a non-label source (e.g. a global
+// variable that shares the jump's name) is likewise not a valid jump target.
+//
+// Runs in Translate, after BasicChecks and before FixBreaks/FixContinues
+// introduce their compiler-generated jumps and labels (correct by construction,
+// and not yet present here, so no false positives).
+func (s *Script) CheckLabels() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+
+	check := func(body *Block) {
+		if body == nil {
+			return
+		}
+		seen := map[string]bool{}
+		body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			switch t := n.(type) {
+			case *Label:
+				if seen[t.Name] {
+					t.yy.Errorf("duplicate label %s in one event or function", t.Name)
+				}
+				seen[t.Name] = true
+			case *Jump:
+				src := t.yy.Lookup(t.Name)
+				if src == nil {
+					t.yy.Errorf("jump target %s not found in this or an enclosing scope", t.Name)
+					return true
+				}
+				if _, ok := src.Node.(*Label); !ok {
+					t.yy.Errorf("jump target %s is not a label", t.Name)
+				}
+			}
+			return true
+		})
+	}
+
+	// Jumps and labels only live inside function and event bodies; process each
+	// body on its own and do not descend into it from the outer walk.
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Function:
+			check(t.Body)
+			return false
+		case *Event:
+			check(t.Body)
+			return false
+		}
+		return true
+	})
+}
+
 // isExecutable reports whether s is a real statement for fall-through scanning.
 // Empty and no-op statements are skipped when looking for the statement that a
 // fall-through reaches; everything else counts -- including a Label, which is

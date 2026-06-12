@@ -39,11 +39,22 @@ func (s *Script) ShrinkNames() {
 		if src == nil || src.Name == "" {
 			return true
 		}
+		// A source we are NOT going to rename keeps its original name, so that
+		// name must be off-limits to the generator: otherwise a renamed
+		// identifier can be handed a name an un-renamed one already uses,
+		// producing two globals with one name (which SL rejects) that alias at
+		// runtime.  $reference-protected sources are the live case (the name is
+		// not otherwise in the forbidden set); add every skipped name here.
+		// forbidden is shared by reference with the shrinkGen below, and all
+		// names are generated only after this Phase-1 walk completes, so the
+		// order in which skips are recorded does not matter.
 		if forbidden[src.Name] || src.Referenced {
+			forbidden[src.Name] = true
 			return true
 		}
 		// Defensive guard: event handler Function entries must not be renamed.
 		if f, isFunc := n.(*Function); isFunc && f.Event {
+			forbidden[src.Name] = true
 			return true
 		}
 		srcs[src] = struct{}{}

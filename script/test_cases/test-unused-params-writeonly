@@ -26,7 +26,9 @@ OUTPUT:
 	        f(1, 2);
 	    }
 	}
-// No RESULT section: the buggy output references an undeclared variable,
-// which panics the simulator and would abort the whole test run.  The
-// OUTPUT comparison alone exposes the bug.  Add a RESULT (expected: 1)
-// once the pass is fixed.
+RESULT:
+	1
+// The fixed output is valid LSL, so the simulator dual-run is restored:
+// f(1, 2) writes the dead scratch b = a + 1 and says (string)a == "1".
+// (Before the fix this section was omitted because the buggy output --
+// b referenced with no declaration -- panicked the simulator.)

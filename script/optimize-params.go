@@ -25,8 +25,13 @@ func (s *Script) UnusedParams() {
 		}
 		for i, param := range f.Parameters {
 			// Read == 1 means only the Variable declaration node itself was
-			// counted; no LValue references inside the body exist.
-			if param.Source == nil || param.Source.Read > 1 {
+			// counted; no LValue references inside the body exist.  A param
+			// that the body WRITES (a dead store / scratch use) but never
+			// reads still has Read == 1, so also require Write == 0: the bare
+			// *Variable decl node is not counted as a Write, so any body
+			// assignment makes Write >= 1.  Removing such a param would leave
+			// an undefined variable behind (b = a + 1 with no decl of b).
+			if param.Source == nil || param.Source.Read > 1 || param.Source.Write > 0 {
 				continue
 			}
 			fe := funcs[f.Name]
