@@ -1831,24 +1831,26 @@ func (r *Range) Expand() Statement {
 		Body: r.Body,
 	})
 
-	r.Body.Statements = append([]Statement{
-		&AStatement{
-			yy: r.I.YY(),
-			Node: &Binop{
-				yy:   r.I.YY(),
-				Op:   KeyWord('='),
-				Left: r.Target,
-				Right: &Slice{
-					yy:    r.yy,
-					Type:  list.GetType(),
-					RType: r.Target.GetType(),
-					LHS:   list,
-					Start: r.I,
-					Stop:  r.I,
+	if r.Target != nil {
+		r.Body.Statements = append([]Statement{
+			&AStatement{
+				yy: r.I.YY(),
+				Node: &Binop{
+					yy:   r.I.YY(),
+					Op:   KeyWord('='),
+					Left: r.Target,
+					Right: &Slice{
+						yy:    r.yy,
+						Type:  list.GetType(),
+						RType: r.Target.GetType(),
+						LHS:   list,
+						Start: r.I,
+						Stop:  r.I,
+					},
 				},
 			},
-		},
-	}, r.Body.Statements...)
+		}, r.Body.Statements...)
+	}
 	return block
 }
 
@@ -1920,24 +1922,26 @@ func (r *Range) reverseExpand() Statement {
 		Body: r.Body,
 	})
 
-	r.Body.Statements = append([]Statement{
-		&AStatement{
-			yy: r.I.YY(),
-			Node: &Binop{
-				yy:   r.I.YY(),
-				Op:   KeyWord('='),
-				Left: r.Target,
-				Right: &Slice{
-					yy:    r.yy,
-					Type:  list.GetType(),
-					RType: r.Target.GetType(),
-					LHS:   list,
-					Start: r.I,
-					Stop:  r.I,
+	if r.Target != nil {
+		r.Body.Statements = append([]Statement{
+			&AStatement{
+				yy: r.I.YY(),
+				Node: &Binop{
+					yy:   r.I.YY(),
+					Op:   KeyWord('='),
+					Left: r.Target,
+					Right: &Slice{
+						yy:    r.yy,
+						Type:  list.GetType(),
+						RType: r.Target.GetType(),
+						LHS:   list,
+						Start: r.I,
+						Stop:  r.I,
+					},
 				},
 			},
-		},
-	}, r.Body.Statements...)
+		}, r.Body.Statements...)
+	}
 	return block
 }
 

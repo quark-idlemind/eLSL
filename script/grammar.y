@@ -152,6 +152,7 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 %token			CAP
 %token			DATA
 %token			DELETE
+%token			DISCARD
 %token			FIND
 %token			KEYS
 
@@ -262,6 +263,7 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 %type <expression>    constant
 %type <expression>    expression
 %type <expression>    lvalue
+%type <expression>    range_target
 %type <expression>    unaryexpression
 %type <expression>    unarypostfixexpression
 %type <exprlist>      expressionlist
@@ -1370,11 +1372,15 @@ statement
 		$4.Target = $2.(*LValue)
 		$$ = $4
 	}
-	| FOR lvalue ',' lvalue '=' range
+	| FOR range_target ',' range_target '=' range
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		$6.I = $2.(*LValue)
-		$6.Target = $4.(*LValue)
+		if lv, _ := $2.(*LValue); lv != nil {
+			$6.I = lv
+		}
+		if lv, _ := $4.(*LValue); lv != nil {
+			$6.Target = lv
+		}
 		$$ = $6
 	}
 	;
@@ -2656,6 +2662,22 @@ list_initializer
 			yy:    yyDollar[1],
 			Exprs: $2.Exprs,
 		}
+	}
+	;
+
+// range_target is an lvalue or a `$_`/`_` discard marker (the latter
+// requires `#pragma $_`), used to drop the index or entry value of a
+// `for (i, v = $range(...))` / `$egnar` loop.
+range_target
+	: lvalue
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = $1
+	}
+	| DISCARD
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = (*LValue)(nil)
 	}
 	;
 

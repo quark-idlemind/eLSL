@@ -1,0 +1,102 @@
+NAME:	range-discard-index
+INPUT:
+	default { state_entry() {
+			list myList;
+			string s;
+			for $_, s = $range(myList) {
+				llOwnerSay(s);
+			}
+	} }
+OUTPUT:
+	default { state_entry() {
+		list myList;
+		string s;
+		{
+			integer __n__ = (myList != []);
+			integer __i__;
+			for (__i__ = 0; __i__ < __n__; ++__i__) {
+				s = llList2String(myList, __i__);
+				llOwnerSay(s);
+			}
+		}
+	} }
+
+NAME:	range-discard-target
+INPUT:
+	default { state_entry() {
+			list myList;
+			integer i;
+			for i, $_ = $range(myList) {
+				llOwnerSay((string)i);
+			}
+	} }
+OUTPUT:
+	default { state_entry() {
+		list myList;
+		integer i;
+		{
+			integer __n__ = (myList != []);
+			for (i = 0; i < __n__; ++i)
+				llOwnerSay((string)i);
+		}
+	} }
+
+NAME:	range-discard-bare-underscore-with-pragma
+INPUT:
+	#pragma $_
+	default { state_entry() {
+			list myList;
+			integer i;
+			for i, _ = $range(myList) {
+				llOwnerSay((string)i);
+			}
+	} }
+OUTPUT:
+	default { state_entry() {
+		list myList;
+		integer i;
+		{
+			integer __n__ = (myList != []);
+			for (i = 0; i < __n__; ++i)
+				llOwnerSay((string)i);
+		}
+	} }
+
+NAME:	bare-underscore-without-pragma-is-normal-identifier
+INPUT:
+	default { state_entry() {
+			integer _ = 5;
+			llOwnerSay((string)_);
+	} }
+OUTPUT:
+	default { state_entry() {
+		llOwnerSay("5");
+	} }
+
+NAME:	range-discard-index-result
+INPUT:
+	default { state_entry() {
+			list myList = [10, 20, 30];
+			string s;
+			for $_, s = $range(myList) {
+				llOwnerSay(s);
+			}
+	} }
+RESULT:
+	10
+	20
+	30
+
+NAME:	range-discard-target-result
+INPUT:
+	default { state_entry() {
+			list myList = [10, 20, 30];
+			integer i;
+			for i, $_ = $range(myList) {
+				llOwnerSay((string)i);
+			}
+	} }
+RESULT:
+	0
+	1
+	2

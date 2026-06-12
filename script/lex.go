@@ -45,6 +45,7 @@ var identifiers = map[string]int{
 	"$char":          CHAR,
 	"$const":         CONST,
 	"$data":          DATA,
+	"$_":             DISCARD,
 	"$egnar":         REVRANGE,
 	"$find":          FIND,
 	"$keys":          KEYS,
