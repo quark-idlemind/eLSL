@@ -220,3 +220,45 @@ INPUT:
 	} }
 RESULT:
 	0
+
+
+NAME:	struct-find-err-index-target-not-integer
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "abc-123", Name: "Bob", Age: 30};
+	    string idx;
+	    $struct Person *e;
+	    idx, e = $find(people, ID: (key)"abc-123");
+	    llOwnerSay(idx);
+	} }
+ERROR:
+	$find index target must be `integer`, got `string`
+
+
+NAME:	struct-find-err-entry-target-wrong-struct
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	$struct Widget {
+	    Code key
+	    Size integer
+	}
+	default { state_entry() {
+	    $struct Person []people;
+	    people += $struct Person{ID: "abc-123", Name: "Bob", Age: 30};
+	    integer idx;
+	    $struct Widget *e;
+	    idx, e = $find(people, ID: (key)"abc-123");
+	    llOwnerSay((string)e.Size);
+	} }
+ERROR:
+	$find entry target must be `$struct Person *` or `list`, got `$struct Widget *`

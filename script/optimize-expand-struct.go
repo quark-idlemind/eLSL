@@ -23,6 +23,11 @@ func (s *Script) ExpandStructs() {
 
 	s.reparentIfNeeded()
 
+	// Check $find two-target bind types before any lowering clears the
+	// EntryTarget's StructName (lowerStructVarDecl runs in the same pass as
+	// lowerStructFindBind, and may visit the EntryTarget's declaration first).
+	s.checkStructFindBindTypes()
+
 	// Capture side-effecting struct array indices in temps before any
 	// lowering duplicates them (write / compound write / singleton extract).
 	s.hoistStructArrayIndices()
@@ -832,6 +837,37 @@ func (s *Script) lowerStructFind(f *StructFind) bool {
 	}
 	Replace(f, call)
 	return true
+}
+
+// checkStructFindBindTypes validates the targets of every two-target
+// "idx, e = $find(arr, Field: value);" statement before lowering begins.
+//
+//   - IndexTarget (if not discarded) must be `integer`.
+//   - EntryTarget (if not discarded) must not be declared as a pointer to a
+//     DIFFERENT struct type than the array's element type.  Both
+//     `$struct Person *e` and a plain `list e` are valid; only a mismatched
+//     `$struct OtherType *e` is rejected.  Without this check, both struct
+//     pointer types lower to plain `list`, so the generic type checker can't
+//     tell them apart -- field accesses on EntryTarget would silently read
+//     the wrong field offsets (a miscompile, not a compile error).
+func (s *Script) checkStructFindBindTypes() {
+	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		b, ok := n.(*StructFindBind)
+		if !ok {
+			return true
+		}
+		if b.IndexTarget != nil && b.IndexTarget.GetType() != INTEGER {
+			b.IndexTarget.YYp().Errorf("$find index target must be `integer`, got `%v`", b.IndexTarget.GetType())
+		}
+		if b.EntryTarget != nil {
+			if src := b.EntryTarget.Source; src != nil {
+				if vd, ok := src.Node.(*VariableDecl); ok && vd.StructName != "" && vd.StructName != b.Find.StructName {
+					b.EntryTarget.YYp().Errorf("$find entry target must be `$struct %s *` or `list`, got `$struct %s *`", b.Find.StructName, vd.StructName)
+				}
+			}
+		}
+		return true
+	})
 }
 
 // lowerStructFindBind lowers the two-target "idx, e = $find(arr, Field: value);"
