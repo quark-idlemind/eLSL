@@ -2074,6 +2074,16 @@ type Slice struct {
 }
 
 func (s *Slice) GetType() KeyWord {
+	// The element type is the backing list/string variable's type.  The parser
+	// caches it (checkSlice/checkList), but bails to 0 for a forward-declared
+	// global that is not yet in scope at parse time.  Recover it lazily from the
+	// LHS, which is resolved by the time any checker reads a slice's type (the
+	// LHS LValue is a descendant, so BasicChecks resolves it earlier in the same
+	// walk).  Expand() performs the identical self-heal; doing it here too lets
+	// the checks that run before expansion accept a forward-referenced slice.
+	if s.Type == 0 && s.LHS != nil {
+		s.Type = s.LHS.GetType()
+	}
 	return s.Type
 }
 

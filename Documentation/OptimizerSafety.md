@@ -722,6 +722,24 @@ the folded numeric value is unchanged; `FloatConstant.String()` (the float
 *literal* emitter, `formatFloat` in types.go) keeps full precision so emitted
 literals still re-parse to the identical float32.
 
+### Slice element type self-heals for forward-referenced globals
+
+A slice `g[a:b]` takes its element type from the backing list/string variable.
+The parser caches it (`checkSlice`/`checkList`), but bails to `0` when `g` is a
+global declared **later** in the file -- not yet in scope while the slicing
+function is parsed.  A `0`-typed slice used to trip the pre-expansion checkers
+(`BasicChecks` return-type check: "void expression ... has void return") before
+`Slice.Expand` could recover the type, so the only workaround was moving the
+global's declaration up.  `Slice.GetType()` now performs the same self-heal that
+`Slice.Expand` already did (`if s.Type == 0 { s.Type = s.LHS.GetType() }`): by
+the time any checker reads a slice's type the LHS LValue is resolved (it is a
+descendant, so `BasicChecks` resolves it earlier in the same walk), so the type
+is available on demand.  Invalid slices are still rejected -- a genuinely
+undefined name by `CheckUndefined`, and a non-list/string LHS by `Slice.Expand`
+("cannot slice type ...").  RESULT regressions in
+`test-result-slice-forward-ref`.  (The `$range` and `vector.x`/`rotation.s`
+forward-reference forms share the root cause but are not yet fixed.)
+
 ### Struct-array references resolve after parsing, not in the grammar
 
 `arr[i].field` (a `StructFieldRef` with a non-nil `Index`) and

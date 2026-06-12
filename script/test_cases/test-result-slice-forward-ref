@@ -1,0 +1,58 @@
+// Forward references to a list/string GLOBAL used in a slice (g[a:b]) from a
+// function declared before the global.  These previously failed: the parser
+// caches a slice's element type from the backing variable (checkSlice /
+// checkList), but bails to 0 for a forward-declared global not yet in scope,
+// and the void-typed slice then tripped BasicChecks ("void expression ... has
+// void return") before slice expansion could recover the type.  Slice.GetType
+// now self-heals from the LHS (the same recovery Slice.Expand already did),
+// which the pre-expansion checkers see, so declaration order no longer matters
+// -- matching ordinary identifier references.  The accessor functions below
+// are deliberately placed ABOVE the global they slice.
+//
+// Indices are runtime parameters and the lists are populated at runtime, so the
+// slice is exercised as a real llList2List / llGetSubString call rather than
+// folded to a constant.
+
+NAME:	forward ref: list slice read before the global declaration
+INPUT:
+	show(integer a, integer b) {
+	    list sub = g[a:b];
+	    llOwnerSay((string)llList2Integer(sub, 0));
+	    llOwnerSay((string)llGetListLength(sub));
+	}
+	list g;
+	default { state_entry() {
+	    g += [10, 20, 30, 40, 50];
+	    show(1, 3);
+	} }
+RESULT:
+	20
+	3
+
+NAME:	forward ref: string slice read before the global declaration
+INPUT:
+	mid(integer a, integer b) {
+	    llOwnerSay(s[a:b]);
+	}
+	string s;
+	default { state_entry() {
+	    s = "abcdef";
+	    mid(1, 3);
+	} }
+RESULT:
+	bcd
+
+NAME:	forward ref: list slice used directly in a return before the global
+INPUT:
+	list firstThree() {
+	    return g[0:2];
+	}
+	list g;
+	default { state_entry() {
+	    g += [7, 8, 9, 10];
+	    llOwnerSay((string)llGetListLength(firstThree()));
+	    llOwnerSay((string)llList2Integer(firstThree(), 2));
+	} }
+RESULT:
+	3
+	9

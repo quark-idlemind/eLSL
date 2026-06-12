@@ -738,10 +738,11 @@ func (yy *yySymType) checkSlice(name interface{}) KeyWord {
 	case string:
 		src := yy.Lookup(s)
 		if src == nil {
-			// Don't throw an error, it might be a forward reference.
-			// It does mean we cannot use a forward reference variable
-			// as a slice.
-			// "%s undefined".Errorf(name)
+			// Don't throw an error, it might be a forward reference to a
+			// global declared later in the file (not yet in scope here).
+			// Returning 0 leaves Slice.Type unset; Slice.GetType() self-heals
+			// from the resolved LHS before any checker reads it, so the slice
+			// still works.  CheckUndefined reports a genuinely-undefined name.
 			return 0
 		}
 		switch t := src.Node.(type) {
@@ -788,10 +789,10 @@ func (yy *yySymType) checkSlice(name interface{}) KeyWord {
 func (yy *yySymType) checkList(name string) KeyWord {
 	src := yy.Lookup(name)
 	if src == nil {
-		// Don't throw an error, it might be a forward reference.
-		// It does mean we cannot use a forward reference variable
-		// as a slice.
-		// yy.Errorf("%s undefined", name)
+		// Don't throw an error, it might be a forward reference to a global
+		// declared later in the file (not yet in scope here).  Slice.GetType()
+		// self-heals the type from the resolved LHS before any checker reads
+		// it, so a forward-referenced slice still works.
 		return 0
 	}
 	var kind KeyWord
