@@ -4186,6 +4186,22 @@ yydefault:
 						Name: yyDollar[3].sval,
 					},
 				}
+			case 0:
+				// The variable's type is unknown here -- most often a forward
+				// reference to a global declared later in the file (not yet in
+				// scope during parsing).  Build a deferred field access, marked by
+				// a type-0 Right LValue, and resolve it post-parse in
+				// ResolveFieldRefs (vector/rotation component, or a struct
+				// singleton field), once the type is known.
+				yyVAL.expression = &Binop{
+					yy:   yyDollar[2],
+					Op:   '.',
+					Left: lval,
+					Right: &LValue{
+						yy:   yyDollar[3],
+						Name: yyDollar[3].sval,
+					},
+				}
 			default:
 				yyDollar[1].Errorf("invalid type %v in %s.%s\n", lval.Type, yyDollar[1].sval, yyDollar[3].sval)
 				yyVAL.expression = lval
@@ -4193,7 +4209,7 @@ yydefault:
 		}
 	case 267:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:2811
+//line grammar.y:2827
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			// StructName is left empty and resolved after parsing by
@@ -4208,7 +4224,7 @@ yydefault:
 		}
 	case 268:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:2827
+//line grammar.y:2843
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL = yyDollar[1]
@@ -4216,7 +4232,7 @@ yydefault:
 		}
 	case 269:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:2836
+//line grammar.y:2852
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL = yyDollar[2]
@@ -4224,7 +4240,7 @@ yydefault:
 		}
 	case 270:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:2842
+//line grammar.y:2858
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL = yyDollar[2]

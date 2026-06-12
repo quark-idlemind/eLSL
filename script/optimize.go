@@ -55,6 +55,7 @@ func (s *Script) Translate() (okay bool) {
 	s.ExpandRange() // Expand all range statements
 	s.ExpandLen()
 	s.ResolveStructArrayRefs() // Resolve parser-deferred arr[i].field / $find targets
+	s.ResolveFieldRefs()       // Resolve parser-deferred var.field (vector/rotation/struct)
 	s.ExpandStructs()          // Lower all $struct declarations and usages
 
 	// CollectInits rebuilds Globals.Globals; the new globals slice has

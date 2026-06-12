@@ -58,6 +58,74 @@ func (s *Script) ResolveStructArrayRefs() {
 	})
 }
 
+// ResolveFieldRefs resolves the deferred `var.field` accesses the parser could
+// not type at parse time: `identifier PERIOD identifier` dispatches on the
+// variable's type (vector/rotation component vs struct field), which is unknown
+// for a global declared later in the file.  Those are parked as a Binop '.'
+// with a type-0 Right LValue (the only Binop '.' shape the parser leaves
+// untyped; the resolved vector/rotation ones carry a FLOAT Right).
+//
+// Runs after parsing -- every global is now in scope -- and before
+// ExpandStructs, so a `var.field` that resolves to a struct singleton becomes a
+// StructFieldRef that ExpandStructs then lowers.  Vector/rotation components
+// stay as the Binop '.' the grammar would have built directly.
+func (s *Script) ResolveFieldRefs() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		b, ok := n.(*Binop)
+		if !ok || b.Op != '.' {
+			return true
+		}
+		field, ok := b.Right.(*LValue)
+		if !ok || field.Type != 0 {
+			return true // resolved component access (FLOAT Right), not deferred
+		}
+		lval, ok := b.Left.(*LValue)
+		if !ok {
+			return true
+		}
+		src := lval.yy.Lookup(lval.Name)
+		if src == nil {
+			lval.yy.Errorf("%s: undefined", lval.Name)
+			return true
+		}
+		lval.Source = src
+		if lval.Type == 0 {
+			lval.Type = src.Node.GetType()
+		}
+		switch lval.Type {
+		case VECTOR:
+			if field.Name != "x" && field.Name != "y" && field.Name != "z" {
+				field.yy.Errorf("vector element must be x, y, or z, not %s", field.Name)
+			}
+			field.Type = FLOAT
+		case QUATERNION:
+			if field.Name != "x" && field.Name != "y" && field.Name != "z" && field.Name != "s" {
+				field.yy.Errorf("rotation element must be x, y, z, or s, not %s", field.Name)
+			}
+			field.Type = FLOAT
+		case LIST:
+			// Struct singleton field var.Field (an array would have parsed as
+			// var[i].Field); error if it is a plain list, not a struct.
+			structName, isArray := structNodeInfo(src.Node)
+			if structName == "" || isArray {
+				lval.yy.Errorf("invalid type %v in %s.%s", lval.Type, lval.Name, field.Name)
+				return true
+			}
+			Replace(b, &StructFieldRef{
+				yy:         b.yy,
+				Var:        lval,
+				Field:      field.Name,
+				StructName: structName,
+			})
+		default:
+			lval.yy.Errorf("invalid type %v in %s.%s", lval.Type, lval.Name, field.Name)
+		}
+		return true
+	})
+}
+
 // ExpandStructs lowers all $struct declarations, variables, literals, and
 // field references into plain LSL list operations.  It runs after ExpandLen
 // and before BasicChecks / SetTypes so that subsequent passes see only

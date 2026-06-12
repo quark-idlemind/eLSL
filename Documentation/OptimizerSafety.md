@@ -746,8 +746,22 @@ forward-declared global -- `ExpandLen` then errored "$len ... does not support
 type 0".  `Range.Expand` now resolves the list LValue from scope (it is in scope
 by Translate time) before building either, ahead of the `r.Reverse` dispatch so
 `$egnar` is covered too.  RESULT regressions in `test-result-range-forward-ref`.
-(The `vector.x`/`rotation.s`/singleton `struct.field` forms share the root cause
-but dispatch on the parse-time type in the grammar and are not yet fixed.)
+
+### `var.field` resolves after parsing (vector/rotation component, struct field)
+
+`identifier PERIOD identifier` must pick its node shape from the variable's
+type -- a vector/rotation component (`Binop '.'`) or a struct singleton field
+(`StructFieldRef`) -- but the type is unknown for a global declared later in the
+file, so the grammar used to reject it with "invalid type void in v.x".  The
+parser now parks the unknown case as a deferred `Binop '.'` with a **type-0
+Right LValue** (the resolved component accesses carry a FLOAT Right, so type-0
+is an unambiguous marker -- `Binop '.'` is built nowhere else), and
+`ResolveFieldRefs` (optimize-expand-struct.go) resolves it post-parse, before
+ExpandStructs: VECTOR/QUATERNION validate the component name and set the Right to
+FLOAT; a struct singleton is replaced with a `StructFieldRef` (which
+ExpandStructs then lowers); anything else errors.  Field writes (`v.z = e`) and
+the negative cases (`.x` on a non-aggregate, a bad component name) are covered.
+RESULT + ERROR regressions in `test-result-field-forward-ref`.
 
 ### $egnar (reverse $range) decrements at the body top, not the loop post-step
 
@@ -780,8 +794,8 @@ run in `Translate` after parsing (every global is now registered) and **before**
 `StructName: ""`; do **not** move resolution (or the `undefined` /
 `not a struct array variable` diagnostics) back into the grammar action.  RESULT
 + ERROR regressions in `test-result-struct-array-forward-ref`.  (The singleton
-`var.field` and `vector.x` forms still dispatch on the parse-time type and are
-not yet forward-ref tolerant -- a separate, larger change.)
+`var.field` and `vector.x`/`rotation.s` forms are handled by `ResolveFieldRefs`
+-- see "`var.field` resolves after parsing" above.)
 
 ### Two-target `$find` lowering: slice before rewrite, and validate target types
 

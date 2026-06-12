@@ -2802,6 +2802,22 @@ lvalue
 					Name: $3,
 				},
 			}
+		case 0:
+			// The variable's type is unknown here -- most often a forward
+			// reference to a global declared later in the file (not yet in
+			// scope during parsing).  Build a deferred field access, marked by
+			// a type-0 Right LValue, and resolve it post-parse in
+			// ResolveFieldRefs (vector/rotation component, or a struct
+			// singleton field), once the type is known.
+			$$ = &Binop{
+				yy:   yyDollar[2],
+				Op:   '.',
+				Left: lval,
+				Right: &LValue{
+					yy:   yyDollar[3],
+					Name: $3,
+				},
+			}
 		default:
 			yyDollar[1].Errorf("invalid type %v in %s.%s\n", lval.Type, $1, $3)
 			$$ = lval

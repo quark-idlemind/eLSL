@@ -1,0 +1,86 @@
+// Forward references to a GLOBAL via a `.field` access (vector/rotation
+// component, or a struct singleton field) from a function declared before the
+// global.  These previously failed at parse time with "invalid type void in
+// v.x": the `identifier PERIOD identifier` grammar production dispatches on the
+// variable's type to pick the node shape (vector component vs struct field),
+// and a forward-declared global is not yet in scope during parsing (type 0).
+// The access is now parked as a deferred Binop '.' and resolved post-parse by
+// ResolveFieldRefs, so declaration order no longer matters.  The accessor
+// functions below are deliberately placed ABOVE the global.
+
+NAME:	forward ref: vector component read before the global declaration
+INPUT:
+	integer getY(vector p) {
+	    gv = p;
+	    return (integer)gv.y;
+	}
+	vector gv;
+	default { state_entry() {
+	    llOwnerSay((string)getY(<3, 7, 9>));
+	} }
+RESULT:
+	7
+
+NAME:	forward ref: vector component write before the global declaration
+INPUT:
+	setZ(float z) {
+	    gv.z = z;
+	}
+	vector gv;
+	default { state_entry() {
+	    gv = <1, 2, 3>;
+	    setZ(8);
+	    llOwnerSay((string)((integer)gv.z));
+	} }
+RESULT:
+	8
+
+NAME:	forward ref: rotation component read before the global declaration
+INPUT:
+	integer getS(rotation r) {
+	    gr = r;
+	    return (integer)gr.s;
+	}
+	rotation gr;
+	default { state_entry() {
+	    llOwnerSay((string)getS(<0, 0, 0, 4>));
+	} }
+RESULT:
+	4
+
+NAME:	forward ref: struct singleton field read before the global declaration
+INPUT:
+	$struct P {
+	    Name string
+	    Age integer
+	}
+	integer getAge() {
+	    return who.Age;
+	}
+	$struct P who;
+	default { state_entry() {
+	    who.Age = 42;
+	    llOwnerSay((string)getAge());
+	} }
+RESULT:
+	42
+
+NAME:	forward ref: .field on a non-aggregate global still errors
+INPUT:
+	float bad() {
+	    return n.x;
+	}
+	integer n = 5;
+	default { state_entry() { bad(); } }
+ERROR:
+	invalid type integer in n.x
+
+NAME:	forward ref: bad vector component name still errors
+INPUT:
+	float bad() {
+	    return gv.w;
+	}
+	vector gv;
+	default { state_entry() { bad(); } }
+ERROR:
+	vector element must be x, y, or z
