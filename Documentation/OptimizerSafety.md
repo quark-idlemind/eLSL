@@ -722,6 +722,26 @@ the folded numeric value is unchanged; `FloatConstant.String()` (the float
 *literal* emitter, `formatFloat` in types.go) keeps full precision so emitted
 literals still re-parse to the identical float32.
 
+### Struct-array references resolve after parsing, not in the grammar
+
+`arr[i].field` (a `StructFieldRef` with a non-nil `Index`) and
+`$find(arr, Field: value)` (a `StructFind`, including the one inside a
+two-target `StructFindBind`) need the array variable's struct type
+(`StructName`) to lower.  Resolving that during parsing -- as the grammar
+actions originally did -- rejects a perfectly legal forward reference: a
+function or handler may use a struct-array **global declared later in the
+file**, and that global is not yet in scope while the body is parsed (the
+symptom was a spurious `"<name>: undefined"`).  Ordinary identifier references
+avoid this by deferring resolution to `BasicChecks`; these two eLSL constructs
+get their own deferral, `ResolveStructArrayRefs` (optimize-expand-struct.go),
+run in `Translate` after parsing (every global is now registered) and **before**
+`ExpandStructs` consumes `StructName`.  The grammar now builds both nodes with
+`StructName: ""`; do **not** move resolution (or the `undefined` /
+`not a struct array variable` diagnostics) back into the grammar action.  RESULT
++ ERROR regressions in `test-result-struct-array-forward-ref`.  (The singleton
+`var.field` and `vector.x` forms still dispatch on the parse-time type and are
+not yet forward-ref tolerant -- a separate, larger change.)
+
 ### Two-target `$find` lowering: slice before rewrite, and validate target types
 
 `lowerStructFindBind` (optimize-expand-struct.go) lowers

@@ -2163,24 +2163,15 @@ struct_find
 	: FIND '(' identifier ',' identifier ':' expression ')'
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		src := yyDollar[1].Lookup($3)
-		if src == nil {
-			yyDollar[1].Errorf("%s: undefined", $3)
-			$$ = &StructFind{yy: yyDollar[1]}
-			break
-		}
-		structName, isArray := structNodeInfo(src.Node)
-		if structName == "" || !isArray {
-			yyDollar[1].Errorf("%s: not a struct array variable", $3)
-			$$ = &StructFind{yy: yyDollar[1]}
-			break
-		}
+		// StructName is left empty and resolved after parsing by
+		// ResolveStructArrayRefs.  Resolving the array variable here would
+		// reject a struct-array global declared later in the file, since
+		// forward-declared globals are not yet in scope during parsing.
 		$$ = &StructFind{
-			yy:         yyDollar[1],
-			Array:      yyDollar[1].newLValue($3),
-			Field:      $5,
-			Value:      $7,
-			StructName: structName,
+			yy:    yyDollar[1],
+			Array: yyDollar[1].newLValue($3),
+			Field: $5,
+			Value: $7,
 		}
 	}
 	;
@@ -2819,25 +2810,14 @@ lvalue
 	| identifier '[' expression ']' PERIOD identifier
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		lval := yyDollar[1].newLValue($1)
-		src := yyDollar[1].Lookup($1)
-		if src == nil {
-			yyDollar[1].Errorf("%s: undefined", $1)
-			$$ = lval
-			break
-		}
-		structName, isArray := structNodeInfo(src.Node)
-		if structName == "" || !isArray {
-			yyDollar[1].Errorf("%s: not a struct array variable", $1)
-			$$ = lval
-			break
-		}
+		// StructName is left empty and resolved after parsing by
+		// ResolveStructArrayRefs, so the array variable may be declared later
+		// in the file (forward-declared globals are not yet in scope here).
 		$$ = &StructFieldRef{
-			yy:         yyDollar[5],
-			Var:        lval,
-			Index:      $3,
-			Field:      $6,
-			StructName: structName,
+			yy:    yyDollar[5],
+			Var:   yyDollar[1].newLValue($1),
+			Index: $3,
+			Field: $6,
 		}
 	}
 	;

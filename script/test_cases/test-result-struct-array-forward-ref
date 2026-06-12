@@ -1,0 +1,119 @@
+// Forward references to a struct-array GLOBAL from a function or handler that
+// appears before the global's declaration.  These previously failed at parse
+// time with "<name>: undefined": the eLSL struct-array productions
+// (arr[i].field and $find(arr, Field: value)) resolved the array variable's
+// struct type during parsing, before a later-declared global was in scope.
+// Resolution is now deferred to ResolveStructArrayRefs (run after parsing, once
+// every global is registered), so declaration order no longer matters -- just
+// like ordinary identifier references, whose resolution BasicChecks already
+// defers.  The accessor functions below are deliberately placed ABOVE the
+// `$struct Person []ppl;` global they use.
+//
+// Struct arrays are populated at RUNTIME via "arr += $struct T{...};" (see the
+// TESTING DIRECTIVE note in test-result-struct-find): a global literal
+// initializer stores key fields as plain strings, which the type-sensitive
+// llListFindStrided would not match.
+
+NAME:	forward ref: arr[i].field read before the global declaration
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	integer ageOf(integer i) {
+	    return ppl[i].Age;
+	}
+	$struct Person []ppl;
+	default { state_entry() {
+	    ppl += $struct Person{ID: "a", Name: "Bob", Age: 30};
+	    ppl += $struct Person{ID: "b", Name: "Alice", Age: 25};
+	    llOwnerSay((string)ageOf(1));
+	} }
+RESULT:
+	25
+
+NAME:	forward ref: arr[i].field write before the global declaration
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	setAge(integer i, integer a) {
+	    ppl[i].Age = a;
+	}
+	$struct Person []ppl;
+	default { state_entry() {
+	    ppl += $struct Person{ID: "a", Name: "Bob", Age: 30};
+	    setAge(0, 42);
+	    llOwnerSay((string)ppl[0].Age);
+	} }
+RESULT:
+	42
+
+NAME:	forward ref: $find expression before the global declaration
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	string nameOfAge(integer a) {
+	    list e = $find(ppl, Age: a);
+	    return llList2String(e, 1);
+	}
+	$struct Person []ppl;
+	default { state_entry() {
+	    ppl += $struct Person{ID: "a", Name: "Bob", Age: 30};
+	    ppl += $struct Person{ID: "b", Name: "Alice", Age: 25};
+	    llOwnerSay(nameOfAge(25));
+	} }
+RESULT:
+	Alice
+
+NAME:	forward ref: two-target $find bind before the global declaration
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	integer indexOfName(string n) {
+	    integer i;
+	    $struct Person *e;
+	    i, e = $find(ppl, Name: n);
+	    return i;
+	}
+	$struct Person []ppl;
+	default { state_entry() {
+	    ppl += $struct Person{ID: "a", Name: "Bob", Age: 30};
+	    ppl += $struct Person{ID: "b", Name: "Alice", Age: 25};
+	    llOwnerSay((string)indexOfName("Alice"));
+	} }
+RESULT:
+	1
+
+NAME:	forward ref to a genuinely undefined struct array still errors
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	integer ageOf(integer i) {
+	    return nope[i].Age;
+	}
+	default { state_entry() { ageOf(0); } }
+ERROR:
+	nope: undefined
+
+NAME:	a non-struct-array variable used as arr[i].field still errors
+INPUT:
+	list plain;
+	integer ageOf(integer i) {
+	    return plain[i].Age;
+	}
+	default { state_entry() { plain += 1; ageOf(0); } }
+ERROR:
+	not a struct array variable

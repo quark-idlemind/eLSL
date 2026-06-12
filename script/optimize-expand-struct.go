@@ -1,5 +1,63 @@
 package script
 
+// ResolveStructArrayRefs fills in the StructName of the struct-array
+// expressions the parser deliberately leaves unresolved: arr[i].field
+// (a StructFieldRef with a non-nil Index) and $find(arr, Field: value)
+// (a StructFind, including the one inside a two-target StructFindBind).
+//
+// The parser cannot resolve these at parse time without rejecting a perfectly
+// legal forward reference: a function or handler may use a struct-array global
+// that is declared later in the file, and that global is not yet in scope while
+// the body is being parsed.  Ordinary identifier references already defer
+// resolution to BasicChecks for exactly this reason; these two eLSL constructs
+// additionally need the struct type metadata to lower correctly, so they get
+// their own resolution step here -- run after parsing, once every global is in
+// scope, and before ExpandStructs consumes StructName.
+func (s *Script) ResolveStructArrayRefs() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+
+	resolve := func(yy yySymType, lval *LValue) (string, bool) {
+		src := yy.Lookup(lval.Name)
+		if src == nil {
+			yy.Errorf("%s: undefined", lval.Name)
+			return "", false
+		}
+		structName, isArray := structNodeInfo(src.Node)
+		if structName == "" || !isArray {
+			yy.Errorf("%s: not a struct array variable", lval.Name)
+			return "", false
+		}
+		// Backfill the backing LValue's source/type so later passes see a
+		// fully-resolved reference, mirroring a normal (backward) reference.
+		lval.Source = src
+		if lval.Type == 0 {
+			lval.Type = src.Node.GetType()
+		}
+		return structName, true
+	}
+
+	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *StructFieldRef:
+			// Only the array form (Index != nil) is parser-deferred; the
+			// singleton var.field form already carries its StructName.
+			if t.StructName == "" && t.Index != nil && t.Var != nil {
+				if name, ok := resolve(t.yy, t.Var); ok {
+					t.StructName = name
+				}
+			}
+		case *StructFind:
+			if t.StructName == "" && t.Array != nil {
+				if name, ok := resolve(t.yy, t.Array); ok {
+					t.StructName = name
+				}
+			}
+		}
+		return true
+	})
+}
+
 // ExpandStructs lowers all $struct declarations, variables, literals, and
 // field references into plain LSL list operations.  It runs after ExpandLen
 // and before BasicChecks / SetTypes so that subsequent passes see only
