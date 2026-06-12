@@ -1,0 +1,49 @@
+// Forward references to a list GLOBAL iterated by $range from a function
+// declared before the global.  These previously failed at expansion time:
+// ExpandRange runs before BasicChecks, so the bare list-variable LValue was
+// still unresolved (Type 0), and the generated $len(list) tripped ExpandLen
+// ("$len ... does not support type 0").  Range.Expand now resolves the list
+// LValue from scope before building $len(list) and the element slice, so a list
+// global declared later in the file works.  The accessor functions below are
+// deliberately placed ABOVE the global.
+//
+// Lists are populated at runtime so the loop runs as real code.
+//
+// NOTE: $egnar (reverse $range) is also forward-ref resolved by the same fix
+// (Range.Expand runs the resolution before the reverse dispatch), but it has a
+// SEPARATE pre-existing off-by-one bug (reads list[len]..list[1], skipping
+// list[0]) that affects forward and backward refs alike, so it is deliberately
+// not RESULT-tested here -- doing so would encode that bug.
+
+NAME:	forward ref: $range over a global list before its declaration
+INPUT:
+	integer total() {
+	    integer s;
+	    integer x;
+	    for x = $range(g) { s += x; }
+	    return s;
+	}
+	list g;
+	default { state_entry() {
+	    g += [10, 20, 30];
+	    llOwnerSay((string)total());
+	} }
+RESULT:
+	60
+
+NAME:	forward ref: two-target $range (index, value) before the declaration
+INPUT:
+	integer weighted() {
+	    integer s;
+	    integer i;
+	    integer v;
+	    for i, v = $range(g) { s += i * v; }
+	    return s;
+	}
+	list g;
+	default { state_entry() {
+	    g += [5, 6, 7];
+	    llOwnerSay((string)weighted());
+	} }
+RESULT:
+	20

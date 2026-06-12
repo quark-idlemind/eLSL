@@ -1741,6 +1741,18 @@ func (r Range) variableStatus(uid UniqueID) VStatus {
 }
 
 func (r *Range) Expand() Statement {
+	// $range over a forward-declared global list must work.  ExpandRange runs
+	// before BasicChecks, so a bare list-variable LValue here is still
+	// unresolved (Type 0, nil Source) when it names a global declared later in
+	// the file.  Resolve it from scope now -- $len(list) and the element
+	// Slice's Type both read the list type at expansion time.  Mutating r.List
+	// in place also covers reverseExpand, which reads the same node.
+	if lv, ok := r.List.(*LValue); ok && lv.Type == 0 {
+		if src := lv.yy.Lookup(lv.Name); src != nil {
+			lv.Source = src
+			lv.Type = src.Node.GetType()
+		}
+	}
 	if r.Reverse {
 		return r.reverseExpand()
 	}

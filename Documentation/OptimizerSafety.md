@@ -737,8 +737,24 @@ descendant, so `BasicChecks` resolves it earlier in the same walk), so the type
 is available on demand.  Invalid slices are still rejected -- a genuinely
 undefined name by `CheckUndefined`, and a non-list/string LHS by `Slice.Expand`
 ("cannot slice type ...").  RESULT regressions in
-`test-result-slice-forward-ref`.  (The `$range` and `vector.x`/`rotation.s`
-forward-reference forms share the root cause but are not yet fixed.)
+`test-result-slice-forward-ref`.
+
+The same forward-reference class affects `$range`: `Range.Expand` (run by
+ExpandRange, before BasicChecks) builds `$len(list)` and an element slice whose
+type both come from the list-variable LValue, which is unresolved for a
+forward-declared global -- `ExpandLen` then errored "$len ... does not support
+type 0".  `Range.Expand` now resolves the list LValue from scope (it is in scope
+by Translate time) before building either, ahead of the `r.Reverse` dispatch so
+`$egnar` is covered too.  RESULT regressions in `test-result-range-forward-ref`.
+(The `vector.x`/`rotation.s`/singleton `struct.field` forms share the root cause
+but dispatch on the parse-time type in the grammar and are not yet fixed.)
+
+> Separately noted while fixing `$range`: `$egnar` (reverse) has a pre-existing
+> off-by-one -- it emits `i = len; i > 0; --i` indexing `list[i]`, so it reads
+> `list[len]` (out of bounds) down to `list[1]` and skips `list[0]`.  Affects
+> forward and backward refs alike; latent because only OUTPUT tests (which bake
+> in the buggy expansion) cover `$egnar`, never a RESULT dual-run.  Not yet
+> fixed.
 
 ### Struct-array references resolve after parsing, not in the grammar
 
