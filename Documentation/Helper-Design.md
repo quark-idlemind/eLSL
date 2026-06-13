@@ -143,7 +143,6 @@ auto-detected default.
 | terminal   | `--terminal`   | `$LSL_HELPER_TERMINAL` | macOS: Terminal.app; Linux: autodetect    |
 | gui mode   | `--gui`        | --                     | off (use a terminal)                      |
 | lslparse   | `--lslparse`   | `$LSLPARSE`            | `exec.LookPath("lslparse")`, else `$HOME/bin/lslparse` |
-| magic      | `--magic`      | `$LSL_HELPER_MAGIC`    | `//@`                                      |
 | name-regex | `--name-regex` | --                     | (none; built-in `sl_script_` heuristic)   |
 | always     | `--always`     | --                     | off (transform only magic scripts)        |
 | obfuscate  | `--obs`        | --                     | off                                       |
@@ -151,6 +150,14 @@ auto-detected default.
 | poll       | `--poll`       | --                     | 250ms                                     |
 | log        | `--log`        | --                     | `<tmpdir>/lslhelper-<pid>.log`            |
 | keep       | `--keep`       | --                     | off (delete scratch file on exit)         |
+| save       | `--save`       | --                     | none (retain nothing)                     |
+| mirror     | `--mirror`     | --                     | off                                       |
+| history    | `--history`    | --                     | off                                       |
+| data-dir   | `--data-dir`   | `$XDG_DATA_HOME`       | `$XDG_DATA_HOME/lslparse` else `~/.local/share/lslparse` |
+
+The opt-in marker is **not** configurable: it is fixed at `//@` to match
+lslparse's lexer (which treats `//@` at column 0 as a `MAGIC` token), so the
+helper and lslparse cannot disagree about which scripts are enhanced.
 
 The helper resolves `--lslparse` once at startup and assigns it to
 `script.LSLParse`.
@@ -194,7 +201,7 @@ directly.  Example `helper.conf`, `launch-linux.sh`, and
 ```
 1. decoded, _ := code.Decode(fileData)          // peels //64 obfuscation; else passthrough
 2. elsl, wrapped := script.DecodeData(decoded)  // peels //##-- comment wrapper; else passthrough
-3. enhanced := wrapped || hasMagic(elsl, cfg.Magic)
+3. enhanced := wrapped || hasMagic(elsl, magicMarker)   // magicMarker == "//@"
 4. return elsl, enhanced
 ```
 
@@ -209,8 +216,9 @@ Why this order:
 * "Enhanced" is true if the file was wrapped/obfuscated by lslparse (so
    `wrapped` is set), or its source carries the opt-in magic -- matching
    `Helper.md`'s "magic comment" gate.  `hasMagic` matches any line that, after
-   leading whitespace, begins with the configurable marker (default `//@`),
-   generalizing `script.IsEnhanced`'s built-in `//@ pre:` check.
+   leading whitespace, begins with `magicMarker` (the fixed `//@`),
+   generalizing `script.IsEnhanced`'s built-in `//@ pre:` check.  The marker is
+   a constant, not a setting, so it always agrees with lslparse's lexer.
 
 This is pure and trivially unit-testable (Section 12).
 
@@ -435,6 +443,52 @@ eLSL still begins with the `//@` magic line, so `hasMagic`/`IsEnhanced` agree.
 The durable opt-in signal is therefore the magic marker carried in the source
 itself, which survives every round trip.
 
+### 9.2 Version retention (objects / mirror / history)
+
+Off by default.  When enabled, each successful save is also recorded under a
+data directory (`store.go`, isolated so the layout/format can change freely):
+
+```
+<data-dir>/
+  objects/ab/cd/<sha256>      content-addressed, read-only (0444), deduplicated
+  mirror/<name>.<ext>         latest version, a hard link into objects
+  history/<name>/<ts>.<ext>   every version, a symlink into objects
+```
+
+* **objects** is the content store, keyed by SHA-256 with a git-style two-byte
+   fan-out.  Blobs are written `temp -> chmod 0444 -> rename` (atomic, never a
+   partial object) and skipped if already present, so identical content across
+   any number of scripts (e.g. the default template) is stored once.  Despite
+   the name it is **not** a disposable cache -- history links into it -- so it
+   lives under `XDG_DATA_HOME`, never `XDG_CACHE_HOME`.
+* **mirror** holds the latest version of each script as a **hard link** into
+   objects (no extra copy; the 0444 object cannot be edited through the link,
+   which is correct since a blob is shared across scripts).  It falls back to a
+   relative symlink only on `EXDEV` (objects and mirror on different
+   filesystems).  A new save unlinks the old mirror entry and links the new
+   object.
+* **history** adds one **relative symlink** per save,
+   `history/<name>/<2006-01-02-15:04:05>.<ext>`, with a `-NN` suffix appended
+   only on an actual same-second collision (the SL compile cycle makes that
+   effectively impossible).  Symlinks are fine here because history is a
+   read-only archive: a version is resurrected by copying it out.
+
+`<name>` is the per-save resolved name (Section 8), so a `//@ path:
+project/Greeter.lsl` directive places entries at `mirror/project/Greeter.<ext>`
+and `history/project/Greeter/...`.  Multi-part names become real
+subdirectories; `..`/empty components are dropped (no traversal), spaces are
+preserved.  Giving the mirror its own subtree avoids the collision a flat
+layout would have between a script literally named `history` and the `history/`
+directory.
+
+What is kept is the `save` set: `elsl` stores the edited source, `lsl` stores
+exactly the bytes uploaded to the viewer (faithful even when that upload is the
+errors-only output of a failed compile -- a real point in time).  Retention is
+best effort: a store error is logged and never blocks the upload.  Retention is
+inactive unless `save` is non-empty **and** at least one of `mirror`/`history`
+is on (each links into objects, so a save with no destination would orphan
+blobs).  Pruning is left to a future version; objects' dedup keeps growth slow.
+
 --------------------------------------------------------------------------
 
 ## 10. Concurrency and shutdown
@@ -497,13 +551,21 @@ Manual:
 1. **Write-back mechanism** (rename vs in-place) depends on how the target
     viewer detects changes.  Default: temp+rename (safe against partial reads).
     Verify against the actual viewer and flip the default if it follows inodes.
-2. **Default magic marker.**  `Helper.md` notes Quark uses `//@ pre:` but
-    suggests `//@` alone or `//@ lslparse` are reasonable.  Design default:
-    `//@` prefix, configurable via `--magic`.
+2. **Magic marker is fixed at `//@`** (not configurable): it must match
+    lslparse's lexer, so a divergent helper setting would be a footgun.  If it
+    ever needs to change it should change in lslparse and the helper together,
+    as part of the deferred unified-config work (item 6).
 3. **fsnotify vs polling.**  Design chooses polling (zero deps, rename-safe).
     Revisit only if latency becomes a concern.
 4. **GUI editor support.**  `--gui` path is specified but the default is a
     terminal + `vi`, matching the stated environment.
+5. **History pruning** is not implemented in v1; history grows unbounded
+    (objects dedup keeps growth slow).  A `keep-versions`/`max-age` policy is a
+    candidate follow-up.
+6. **Config unification** (one file shared by lslparse and lslhelper, with the
+    global `~/.lslrc` migrating to `~/.config/lslparse/config`) is deferred to
+    avoid disturbing lslparse's loader; the helper uses its own
+    `helper.conf` for now.
 
 --------------------------------------------------------------------------
 
@@ -517,11 +579,15 @@ Manual:
 * Uses `script.DecodeData` and `script.EncodeDataExternal`; the lone library
    change is making the lslparse path configurable (plus an optional error
    return) -- the "trivial issue" you anticipated.
-* `--path NAME` is derived from the temp filename, and the `//@` magic marker
-   gates which scripts are transformed -- both per the `Helper.md` "things to
-   consider" notes.
+* `--path NAME` comes from a `//@ path:` directive the script declares, else
+   the temp filename (built-in heuristic or a configurable `name-regex`); the
+   `//@` magic marker gates which scripts are transformed -- per the
+   `Helper.md` "things to consider" notes.
 * Compile errors are surfaced, not hidden: `-c -e` output (errors as comments +
    the original eLSL wrapped as a comment) is always written to the viewer
    file, so the user sees the errors and -- because the source is embedded --
    can close the window, reopen the external editor later, and have the helper
    recover the failing eLSL via `DecodeData` to keep working (Section 9.1).
+* Optional version retention keeps the source and/or upload of every save in a
+   deduplicated, content-addressed store with a flat `mirror/` of latest
+   versions and a `history/` of all of them (Section 9.2).

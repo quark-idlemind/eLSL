@@ -45,10 +45,10 @@ func main() {
 		fatal(logger, 1, "cannot read %s: %v", viewer, err)
 	}
 
-	elsl, enhanced := decodePipeline(fileData, cfg.Magic)
+	elsl, enhanced := decodePipeline(fileData, magicMarker)
 	transform := enhanced || cfg.Always
 
-	name := resolveName(elsl, viewer, cfg.Magic, cfg.NameRegex)
+	name := resolveName(elsl, viewer, magicMarker, cfg.NameRegex)
 	scratch, err := writeScratch(name, elsl)
 	if err != nil {
 		fatal(logger, 1, "cannot create scratch file: %v", err)
@@ -74,6 +74,7 @@ func main() {
 		name:      name,
 		transform: transform,
 		log:       logger,
+		store:     newStore(cfg, logger),
 	}
 	w.run(sess.Done(), sigc)
 

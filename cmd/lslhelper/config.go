@@ -21,7 +21,6 @@ type Config struct {
 	Terminal  string        // terminal emulator (Linux); "" means autodetect
 	GUI       bool          // run the editor directly (no terminal window)
 	LSLParse  string        // path to the lslparse binary
-	Magic     string        // opt-in marker prefix, e.g. "//@"
 	NameRegex string        // override for extracting the script name from the path
 	Always    bool          // transform even without the magic marker
 	Obs       bool          // pass --obs to lslparse (obfuscated upload)
@@ -31,6 +30,12 @@ type Config struct {
 	Launcher  string        // custom launcher script/AppleScript (overrides openTerminal)
 	Keep      bool          // keep the scratch .elsl file on exit (debugging)
 	Inplace   bool          // write the viewer file in place instead of temp+rename
+
+	// Version retention (see store.go).
+	Save    []string // content types to keep: "elsl" and/or "lsl" (empty = none)
+	Mirror  bool     // maintain mirror/ (latest version of each script)
+	History bool     // maintain history/ (every version)
+	DataDir string   // prefix for objects/, mirror/, history/
 }
 
 // configPath returns the path to the helper config file, honoring (in order)
@@ -119,6 +124,42 @@ func splitFlags(s string) []string {
 	})
 }
 
+// parseSave normalizes a "save" value into the set of content types to retain.
+// Recognized tokens are "lsl", "elsl", "both" (= lsl+elsl), and "none"/empty
+// (= nothing); unknown tokens are reported and ignored.
+func parseSave(s string) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(k string) {
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	for _, t := range splitFlags(s) {
+		switch strings.ToLower(t) {
+		case "both":
+			add("elsl")
+			add("lsl")
+		case "none", "":
+		case "lsl", "elsl":
+			add(strings.ToLower(t))
+		default:
+			fmt.Fprintf(os.Stderr, "ignoring unknown save type %q\n", t)
+		}
+	}
+	return out
+}
+
+// defaultDataDir is $XDG_DATA_HOME/lslparse, falling back to
+// ~/.local/share/lslparse.
+func defaultDataDir() string {
+	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
+		return filepath.Join(d, "lslparse")
+	}
+	return filepath.Join(script.Home, ".local", "share", "lslparse")
+}
+
 // cliOptions mirrors Config for command-line parsing via the pborman/options
 // package (the same package main.go uses).  Each field's pre-set value is the
 // getopt default, so an explicit flag overrides it while an absent flag keeps
@@ -131,7 +172,6 @@ type cliOptions struct {
 	Terminal  string        `getopt:"--terminal=NAME    terminal emulator (Linux)"`
 	GUI       bool          `getopt:"--gui              launch the editor directly (no terminal)"`
 	LSLParse  string        `getopt:"--lslparse=PATH    path to the lslparse binary"`
-	Magic     string        `getopt:"--magic=MARK       opt-in comment marker"`
 	NameRegex string        `getopt:"--name-regex=RE    regex whose group 1 is the script name"`
 	Always    bool          `getopt:"--always           transform even without the magic marker"`
 	Obs       bool          `getopt:"--obs              obfuscate the upload (lslparse --obs)"`
@@ -141,6 +181,10 @@ type cliOptions struct {
 	Launcher  string        `getopt:"--launcher=PATH    custom launcher script/AppleScript"`
 	Keep      bool          `getopt:"--keep             keep the scratch file on exit"`
 	Inplace   bool          `getopt:"--inplace          write the viewer file in place"`
+	Save      string        `getopt:"--save=TYPES       retain versions: lsl, elsl, both, or none"`
+	Mirror    bool          `getopt:"--mirror           keep the latest version under mirror/"`
+	History   bool          `getopt:"--history          keep every version under history/"`
+	DataDir   string        `getopt:"--data-dir=PATH    prefix for objects/, mirror/, history/"`
 }
 
 // loadConfig resolves all settings and returns the config plus the remaining
@@ -168,7 +212,6 @@ func loadConfig(argv []string) (*Config, []string, error) {
 		Terminal:  firstNonEmpty(file["terminal"], os.Getenv("LSL_HELPER_TERMINAL")),
 		GUI:       truthy(file["gui"]),
 		LSLParse:  firstNonEmpty(file["lslparse"], os.Getenv("LSLPARSE"), lslDef),
-		Magic:     firstNonEmpty(file["magic"], os.Getenv("LSL_HELPER_MAGIC"), "//@"),
 		NameRegex: file["name-regex"],
 		Always:    truthy(file["always"]),
 		Obs:       truthy(file["obs"]),
@@ -178,6 +221,10 @@ func loadConfig(argv []string) (*Config, []string, error) {
 		Launcher:  firstNonEmpty(file["launcher"], os.Getenv("LSL_HELPER_LAUNCHER")),
 		Keep:      truthy(file["keep"]),
 		Inplace:   truthy(file["inplace"]),
+		Save:      file["save"],
+		Mirror:    truthy(file["mirror"]),
+		History:   truthy(file["history"]),
+		DataDir:   firstNonEmpty(file["data-dir"], os.Getenv("LSL_HELPER_DATA"), defaultDataDir()),
 	}
 
 	// Use an explicit getopt.Set so we can print usage for --help.  getopt
@@ -202,7 +249,6 @@ func loadConfig(argv []string) (*Config, []string, error) {
 		Terminal:  o.Terminal,
 		GUI:       o.GUI,
 		LSLParse:  expandPath(o.LSLParse),
-		Magic:     o.Magic,
 		NameRegex: o.NameRegex,
 		Always:    o.Always,
 		Obs:       o.Obs,
@@ -212,6 +258,10 @@ func loadConfig(argv []string) (*Config, []string, error) {
 		Launcher:  expandPath(o.Launcher),
 		Keep:      o.Keep,
 		Inplace:   o.Inplace,
+		Save:      parseSave(o.Save),
+		Mirror:    o.Mirror,
+		History:   o.History,
+		DataDir:   expandPath(o.DataDir),
 	}
 	if cfg.Log != "" && cfg.Log != "-" {
 		cfg.Log = expandPath(cfg.Log)

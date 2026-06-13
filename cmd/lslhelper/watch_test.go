@@ -18,7 +18,7 @@ func newTestWatcher(t *testing.T, transform bool) (*watcher, string, string) {
 		t.Fatal(err)
 	}
 	w := &watcher{
-		cfg:       &Config{Poll: 10 * time.Millisecond, Magic: "//@"},
+		cfg:       &Config{Poll: 10 * time.Millisecond},
 		scratch:   scratch,
 		viewer:    viewer,
 		name:      "S",

@@ -1,0 +1,215 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// Store optionally retains saved versions of a script under a data directory.
+// All layout, naming, and link-type decisions are isolated here so they can be
+// changed without touching the rest of the helper.  Three sibling trees live
+// under the data dir:
+//
+//	objects/ab/cd/<sha256>   content-addressed, read-only (0444), deduplicated
+//	mirror/<name>.<ext>      the latest version (hard link into objects)
+//	history/<name>/<ts>.<ext> every version (symlink into objects)
+//
+// objects is NOT a disposable cache: history links into it, so it holds the
+// only copy of each retained version.  That is why it lives under the data
+// directory rather than a cache directory.
+type Store struct {
+	dir     string   // data directory prefix
+	save    []string // content types to retain: "elsl" and/or "lsl"
+	mirror  bool     // maintain mirror/
+	history bool     // maintain history/
+	log     *log.Logger
+}
+
+// newStore returns a Store, or nil if nothing would be retained.  Retention
+// needs both a non-empty save set and at least one destination (mirror or
+// history), since mirror hard-links into objects and history symlinks into it.
+func newStore(cfg *Config, logger *log.Logger) *Store {
+	if len(cfg.Save) == 0 || (!cfg.Mirror && !cfg.History) {
+		return nil
+	}
+	return &Store{
+		dir:     cfg.DataDir,
+		save:    cfg.Save,
+		mirror:  cfg.Mirror,
+		history: cfg.History,
+		log:     logger,
+	}
+}
+
+func (s *Store) wants(ext string) bool {
+	for _, t := range s.save {
+		if t == ext {
+			return true
+		}
+	}
+	return false
+}
+
+// Record stores one save of a script.  elsl is the edited source; lsl is the
+// bytes uploaded to the viewer (for a passthrough script the two are equal).
+// Storage is best effort: errors are logged but never block the upload path.
+func (s *Store) Record(name string, elsl, lsl []byte) {
+	rel := nameToPath(name)
+	if rel == "" {
+		rel = "unnamed"
+	}
+	if s.wants("elsl") {
+		s.one(rel, "elsl", elsl)
+	}
+	if s.wants("lsl") {
+		s.one(rel, "lsl", lsl)
+	}
+}
+
+func (s *Store) one(rel, ext string, content []byte) {
+	obj, err := s.putObject(content)
+	if err != nil {
+		s.log.Printf("store: object write failed: %v", err)
+		return
+	}
+	if s.mirror {
+		if err := s.linkMirror(rel, ext, obj); err != nil {
+			s.log.Printf("store: mirror link failed: %v", err)
+		}
+	}
+	if s.history {
+		if err := s.linkHistory(rel, ext, obj); err != nil {
+			s.log.Printf("store: history link failed: %v", err)
+		}
+	}
+}
+
+// putObject writes content to objects/ab/cd/<sha256> if not already present
+// and returns its absolute path.  The blob is read-only (0444) and written via
+// a temp file + rename so a reader never sees a partial object.
+func (s *Store) putObject(content []byte) (string, error) {
+	sum := sha256.Sum256(content)
+	hash := hex.EncodeToString(sum[:])
+	dir := filepath.Join(s.dir, "objects", hash[0:2], hash[2:4])
+	path := filepath.Join(dir, hash)
+	if _, err := os.Stat(path); err == nil {
+		return path, nil // already stored (dedup)
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return "", err
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(content); err != nil {
+		tmp.Close()
+		os.Remove(tmpName)
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpName)
+		return "", err
+	}
+	if err := os.Chmod(tmpName, 0444); err != nil {
+		os.Remove(tmpName)
+		return "", err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		os.Remove(tmpName)
+		return "", err
+	}
+	return path, nil
+}
+
+// linkMirror points mirror/<rel>.<ext> at the latest object.  It hard-links by
+// default (no extra copy; the 0444 object cannot be edited through the link)
+// and falls back to a symlink only when the destination is on a different
+// filesystem.
+func (s *Store) linkMirror(rel, ext, obj string) error {
+	dst := filepath.Join(s.dir, "mirror", rel+"."+ext)
+	if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+		return err
+	}
+	os.Remove(dst) // drop any previous version's link
+	if err := os.Link(obj, dst); err != nil {
+		if errors.Is(err, syscall.EXDEV) {
+			return symlinkRel(obj, dst)
+		}
+		return err
+	}
+	return nil
+}
+
+// linkHistory adds history/<rel>/<timestamp>.<ext> as a symlink into objects.
+// A "-NN" suffix is appended only on an actual timestamp collision.
+func (s *Store) linkHistory(rel, ext, obj string) error {
+	dir := filepath.Join(s.dir, "history", rel)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	ts := timestamp()
+	dst := filepath.Join(dir, ts+"."+ext)
+	for n := 1; fileExists(dst); n++ {
+		dst = filepath.Join(dir, fmt.Sprintf("%s-%02d.%s", ts, n, ext))
+	}
+	return symlinkRel(obj, dst)
+}
+
+// timestamp formats the current local time for a history entry.  Isolated here
+// so the format is a single-line change.
+func timestamp() string {
+	return time.Now().Format("2006-01-02-15:04:05")
+}
+
+// symlinkRel creates a symlink at dst pointing at target via a relative path,
+// so the tree survives being moved.
+func symlinkRel(target, dst string) error {
+	rel, err := filepath.Rel(filepath.Dir(dst), target)
+	if err != nil {
+		rel = target
+	}
+	return os.Symlink(rel, dst)
+}
+
+// nameToPath turns a (possibly multi-part) script name into a relative path
+// under a store tree, trimming a trailing ".lsl", splitting on "/" into real
+// subdirectories, and dropping empty or traversal ("." / "..") components.
+func nameToPath(name string) string {
+	name = strings.TrimSuffix(name, ".lsl")
+	var parts []string
+	for _, p := range strings.Split(name, "/") {
+		p = sanitizeComponent(p)
+		if p == "" || p == "." || p == ".." {
+			continue
+		}
+		parts = append(parts, p)
+	}
+	return filepath.Join(parts...)
+}
+
+// sanitizeComponent keeps a single path component usable and non-malicious: it
+// replaces NUL and control characters (and any stray separator) with "_" but
+// preserves spaces and ordinary punctuation, so "New Script" stays intact.
+func sanitizeComponent(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || r == '/' || r == filepath.Separator {
+			return '_'
+		}
+		return r
+	}, s)
+}
+
+func fileExists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}

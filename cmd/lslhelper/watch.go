@@ -19,6 +19,7 @@ type watcher struct {
 	name      string
 	transform bool
 	log       *log.Logger
+	store     *Store
 
 	lastMod  time.Time
 	lastSize int64
@@ -80,30 +81,34 @@ func (w *watcher) processIfChanged() {
 	w.lastMod, w.lastSize, w.lastHash, w.haveHash = fi2.ModTime(), fi2.Size(), h, true
 }
 
-// process writes one saved version back to the viewer file.
+// process writes one saved version back to the viewer file and, if enabled,
+// records it in the store.
 func (w *watcher) process(content []byte) {
-	if !w.transform {
-		if err := writeViewer(w.viewer, content, w.cfg); err != nil {
-			w.log.Printf("write viewer: %v", err)
-		}
-		return
-	}
 	// A "//@ path:" directive the user adds while editing takes effect on the
 	// next save; otherwise fall back to the startup (filename-derived) name.
 	name := w.name
-	if d := declaredName(content, w.cfg.Magic); d != "" {
+	if d := declaredName(content, magicMarker); d != "" {
 		name = d
 	}
-	out, err := encode(content, name, w.cfg)
-	if err != nil {
-		// The lslparse binary could not be run; its output carries no wrapped
-		// source, so leave the last recoverable upload in place.  Compile
-		// errors are NOT failures: "-e" makes lslparse exit zero and emit them
-		// as comments, which flow to the viewer below.
-		w.log.Printf("lslparse could not run; viewer file left unchanged:\n%s", out)
+
+	upload := content
+	if w.transform {
+		out, err := encode(content, name, w.cfg)
+		if err != nil {
+			// The lslparse binary could not be run; its output carries no
+			// wrapped source, so leave the last recoverable upload in place.
+			// Compile errors are NOT failures: "-e" makes lslparse exit zero
+			// and emit them as comments, which flow to the viewer below.
+			w.log.Printf("lslparse could not run; viewer file left unchanged:\n%s", out)
+			return
+		}
+		upload = out
+	}
+	if err := writeViewer(w.viewer, upload, w.cfg); err != nil {
+		w.log.Printf("write viewer: %v", err)
 		return
 	}
-	if err := writeViewer(w.viewer, out, w.cfg); err != nil {
-		w.log.Printf("write viewer: %v", err)
+	if w.store != nil {
+		w.store.Record(name, content, upload)
 	}
 }

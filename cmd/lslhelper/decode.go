@@ -7,6 +7,12 @@ import (
 	"github.com/quark-idlemind/elsl/script"
 )
 
+// magicMarker is the opt-in comment marker.  It is fixed (not configurable)
+// because it must match lslparse's lexer, which treats "//@" at the start of a
+// line as a MAGIC token (see script/lex.go); a divergent value here would make
+// the helper and lslparse disagree about which scripts are enhanced.
+const magicMarker = "//@"
+
 // decodePipeline recovers the original eLSL from the bytes of a viewer temp
 // file and reports whether the script is "enhanced" (should be transformed by
 // lslparse rather than passed through verbatim).

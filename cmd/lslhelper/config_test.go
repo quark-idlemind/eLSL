@@ -54,7 +54,7 @@ func TestScanArg(t *testing.T) {
 func TestLoadConfigPrecedence(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "helper.conf")
-	if err := os.WriteFile(path, []byte("editor = configed\nmagic = ##\nobs = true\n"), 0644); err != nil {
+	if err := os.WriteFile(path, []byte("editor = configed\nsave = both\nobs = true\nmirror = on\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -66,8 +66,11 @@ func TestLoadConfigPrecedence(t *testing.T) {
 	if cfg.Editor != "configed" {
 		t.Errorf("Editor = %q, want %q (from config)", cfg.Editor, "configed")
 	}
-	if cfg.Magic != "##" {
-		t.Errorf("Magic = %q, want %q", cfg.Magic, "##")
+	if !reflect.DeepEqual(cfg.Save, []string{"elsl", "lsl"}) {
+		t.Errorf("Save = %v, want [elsl lsl] (from save=both)", cfg.Save)
+	}
+	if !cfg.Mirror {
+		t.Errorf("Mirror = false, want true (from config)")
 	}
 	if !cfg.Obs {
 		t.Errorf("Obs = false, want true (from config)")
