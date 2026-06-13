@@ -26,6 +26,7 @@ type Config struct {
 
 	Editor    string        `getopt:"--editor=CMD       editor command"`
 	Terminal  string        `getopt:"--terminal=NAME    terminal emulator (Linux)"`
+	Title     string        `getopt:"--title=FMT        terminal title; %s = script name, empty disables"`
 	GUI       bool          `getopt:"--gui              launch the editor directly (no terminal)"`
 	LSLParse  string        `getopt:"--lslparse=PATH    path to the lslparse binary"`
 	NameRegex string        `getopt:"--name-regex=RE    regex whose group 1 is the script name"`
@@ -174,6 +175,7 @@ func loadConfig(argv []string) (*Config, []string, error) {
 	cfg := &Config{
 		Editor:   firstNonEmpty(os.Getenv("VISUAL"), os.Getenv("EDITOR"), "vi"),
 		Terminal: os.Getenv("LSL_HELPER_TERMINAL"),
+		Title:    "%s", // default: the bare script name; "" disables titling
 		LSLParse: firstNonEmpty(os.Getenv("LSLPARSE"), lslDef),
 		Poll:     250 * time.Millisecond,
 		Log:      firstNonEmpty(os.Getenv("LSL_HELPER_LOG"), defaultLogPath()),

@@ -45,11 +45,42 @@ func (s *Session) cleanup(keep bool) {
 // window runs a generated wrapper that reports the editor PID back over a FIFO
 // rendezvous, after which the helper watches that PID for liveness.  Only how
 // the terminal window is opened differs by platform.
-func startSession(cfg *Config, scratch string) (*Session, error) {
+func startSession(cfg *Config, scratch, name string) (*Session, error) {
 	if cfg.GUI {
 		return startGUI(cfg, scratch)
 	}
-	return startTerminal(cfg, scratch)
+	return startTerminal(cfg, scratch, name)
+}
+
+// titleFor renders the terminal-title text by substituting the script name for
+// %s in the configured format, or returns "" when titling is disabled (an empty
+// format).  Control characters are stripped so a crafted script name cannot
+// inject its own escape sequences into the OSC string.
+func titleFor(format, name string) string {
+	if format == "" {
+		return ""
+	}
+	title := strings.ReplaceAll(format, "%s", name)
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, title)
+}
+
+// wrapperScript builds the run.sh contents.  When title is non-empty it first
+// sets the terminal window title via an OSC escape (honored by xterm,
+// gnome-terminal, konsole, iTerm, and Terminal.app); the title is passed as a
+// printf argument, not interpolated into the format, so a '%' in it is literal.
+// The script then reports its PID over the FIFO and becomes the editor.
+func wrapperScript(fifo, editor, scratch, title string) string {
+	s := "#!/bin/sh\n"
+	if title != "" {
+		s += "printf '\\033]0;%s\\007' " + shQuote(title) + "\n"
+	}
+	s += fmt.Sprintf("echo $$ > %s\nexec %s %s\n", shQuote(fifo), editor, shQuote(scratch))
+	return s
 }
 
 func startGUI(cfg *Config, scratch string) (*Session, error) {
@@ -65,7 +96,7 @@ func startGUI(cfg *Config, scratch string) (*Session, error) {
 	return s, nil
 }
 
-func startTerminal(cfg *Config, scratch string) (*Session, error) {
+func startTerminal(cfg *Config, scratch, name string) (*Session, error) {
 	// The wrapper writes its own PID -- which exec(2) turns into the editor's --
 	// to this FIFO, then becomes the editor.  Closing the FIFO after the write
 	// and exec'ing leaves a single process to watch and no helper running
@@ -78,8 +109,7 @@ func startTerminal(cfg *Config, scratch string) (*Session, error) {
 	}
 
 	runSh := scratch + ".run.sh"
-	content := fmt.Sprintf("#!/bin/sh\necho $$ > %s\nexec %s %s\n",
-		shQuote(fifo), cfg.Editor, shQuote(scratch))
+	content := wrapperScript(fifo, cfg.Editor, scratch, titleFor(cfg.Title, name))
 	if err := os.WriteFile(runSh, []byte(content), 0700); err != nil {
 		os.Remove(fifo)
 		return nil, err

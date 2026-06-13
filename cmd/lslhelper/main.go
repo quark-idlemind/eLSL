@@ -53,7 +53,7 @@ func main() {
 		fatal(logger, 1, "cannot create scratch file: %v", err)
 	}
 
-	sess, err := startSession(cfg, scratch)
+	sess, err := startSession(cfg, scratch, name)
 	if err != nil {
 		if !cfg.Keep {
 			os.Remove(scratch)

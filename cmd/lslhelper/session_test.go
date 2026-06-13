@@ -1,11 +1,70 @@
 package main
 
 import (
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestTitleFor(t *testing.T) {
+	for _, tt := range []struct {
+		format, name, want string
+	}{
+		{"%s", "Greeter", "Greeter"},           // default: bare name
+		{"lsl: %s", "Greeter", "lsl: Greeter"}, // prefixed
+		{"", "Greeter", ""},                    // disabled
+		{"%s", "a/b Greeter", "a/b Greeter"},   // slashes and spaces are fine
+		{"%s", "Gr\x07ee\x1bter", "Greeter"},   // control chars stripped (no injection)
+		// SL names keep apostrophes and spaces (it strips * and "); both must
+		// pass through untouched -- the wrapper quoting makes them shell-safe.
+		{"%s", `This isn't a very nice name`, `This isn't a very nice name`},
+		{"lsl: %s", `O'Brien`, `lsl: O'Brien`},
+	} {
+		if got := titleFor(tt.format, tt.name); got != tt.want {
+			t.Errorf("titleFor(%q, %q) = %q, want %q", tt.format, tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestWrapperScript(t *testing.T) {
+	with := wrapperScript("/t/x.fifo", "vi", "/t/x.elsl", "Greeter")
+	if !strings.Contains(with, `printf '\033]0;%s\007' 'Greeter'`) {
+		t.Errorf("wrapper missing OSC title line:\n%s", with)
+	}
+	if !strings.Contains(with, `echo $$ > '/t/x.fifo'`) || !strings.Contains(with, `exec vi '/t/x.elsl'`) {
+		t.Errorf("wrapper missing pid/exec lines:\n%s", with)
+	}
+
+	// An empty title omits the printf line entirely.
+	without := wrapperScript("/t/x.fifo", "vi", "/t/x.elsl", "")
+	if strings.Contains(without, "printf") {
+		t.Errorf("wrapper should have no title line when disabled:\n%s", without)
+	}
+}
+
+// TestWrapperScriptShellSafe runs a generated wrapper through a real /bin/sh
+// with a title that contains an apostrophe (a name shape Second Life actually
+// produces, e.g. "This isn't a very nice name").  A quoting bug would either
+// make the script fail to parse or mangle the emitted title; we assert it runs
+// and the OSC sequence carries the name verbatim.  The editor is "true" and the
+// FIFO path is a plain temp file, so "echo $$ >" just writes to it and exits.
+func TestWrapperScriptShellSafe(t *testing.T) {
+	posixOnly(t)
+	dir := t.TempDir()
+	name := `This isn't a "nice" name`
+	script := wrapperScript(filepath.Join(dir, "x.fifo"), "true", filepath.Join(dir, "x.elsl"), titleFor("%s", name))
+
+	out, err := exec.Command("sh", "-c", script).CombinedOutput()
+	if err != nil {
+		t.Fatalf("wrapper failed to run (quoting bug?): %v\nscript:\n%s\noutput: %q", err, script, out)
+	}
+	if want := "\033]0;" + name + "\a"; !strings.Contains(string(out), want) {
+		t.Errorf("title not emitted intact:\n got %q\nwant substring %q", out, want)
+	}
+}
 
 // posixOnly skips a test on platforms without the FIFO/kill(2) primitives the
 // terminal session relies on.
@@ -25,7 +84,7 @@ func TestStartTerminalRendezvous(t *testing.T) {
 	scratch := filepath.Join(t.TempDir(), "s.elsl")
 	cfg := &Config{Editor: "true", Launcher: "/bin/sh", Poll: 20 * time.Millisecond}
 
-	sess, err := startSession(cfg, scratch)
+	sess, err := startSession(cfg, scratch, "Greeter")
 	if err != nil {
 		t.Fatalf("startSession: %v", err)
 	}
@@ -53,7 +112,7 @@ func TestStartTerminalTimeout(t *testing.T) {
 	scratch := filepath.Join(t.TempDir(), "s.elsl")
 	cfg := &Config{Editor: "true", Launcher: "/usr/bin/true", Poll: 20 * time.Millisecond}
 
-	if _, err := startSession(cfg, scratch); err == nil {
+	if _, err := startSession(cfg, scratch, "Greeter"); err == nil {
 		t.Fatal("expected a rendezvous-timeout error, got nil")
 	}
 }

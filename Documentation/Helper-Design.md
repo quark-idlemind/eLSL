@@ -143,6 +143,7 @@ auto-detected default.
 |------------|----------------|------------------------|-------------------------------------------|
 | editor     | `--editor`     | `$VISUAL`, `$EDITOR`   | `vi`                                      |
 | terminal   | `--terminal`   | `$LSL_HELPER_TERMINAL` | macOS: Terminal.app; Linux: autodetect    |
+| title      | `--title`      | --                     | `%s` (the script name; `%s` = name, empty disables) |
 | gui mode   | `--gui`        | --                     | off (use a terminal)                      |
 | lslparse   | `--lslparse`   | `$LSLPARSE`            | `exec.LookPath("lslparse")`, else `$HOME/bin/lslparse` |
 | name-regex | `--name-regex` | --                     | (none; built-in `sl_script_` heuristic)   |
@@ -267,13 +268,25 @@ forks a server), so waiting on the *launched* PID is unreliable -- it is the
 terminal spawner, not the editor.
 
 Solution: a **FIFO rendezvous** that hands the helper the editor's real PID,
-which it then watches for liveness.  The wrapper writes its own PID -- which
-`exec` turns into the editor's -- to a named pipe and then becomes the editor:
+which it then watches for liveness.  The wrapper optionally sets the terminal
+window title (so several scripts open at once are distinguishable), writes its
+own PID -- which `exec` turns into the editor's -- to a named pipe, and then
+becomes the editor:
 
 ```sh
+printf '\033]0;%s\007' "$TITLE"   # optional; OSC 0 = set window title
 echo $$ > "$FIFO"
 exec "$EDITOR" "$ELSL"
 ```
+
+The title defaults to the script name (configurable via `--title`, where `%s`
+is the name and an empty value disables it).  It is an OSC escape rather than a
+terminal CLI flag because that is the one form honored uniformly by xterm,
+gnome-terminal, konsole, iTerm, and Terminal.app.  A full-screen editor that
+manages its own title (notably `vim`) will overwrite it; simpler editors keep
+it, and the scratch filename carries the name regardless.  The title is passed
+as a `printf` argument (not interpolated into the format) and has control bytes
+stripped, so a crafted `//@ path:` name cannot inject escape sequences.
 
 The helper `mkfifo`s the pipe, writes this wrapper to a small `run.sh` (avoids
 shell-quoting hell across AppleScript/terminal argv), `chmod 0700`s it, and asks
