@@ -176,8 +176,15 @@ func (s *Store) linkMirror(rel, ext, obj string) error {
 	return nil
 }
 
-// linkHistory adds history/<rel>/<timestamp>.<ext> as a symlink into objects.
-// A "-NN" suffix is appended only on an actual timestamp collision.
+// linkHistory adds history/<rel>/<timestamp>.<ext> as a hard link into
+// objects.  A "-NN" suffix is appended only on an actual timestamp collision.
+//
+// Hard links (not symlinks) are deliberate: they let pruning be a simple
+// reference-count sweep -- delete any objects file whose link count is 1, i.e.
+// no longer referenced by mirror or history -- instead of parsing every
+// history entry's target to compute reachability.  objects and history are
+// always on the same filesystem (siblings under data-dir), so the link cannot
+// fail with EXDEV.
 func (s *Store) linkHistory(rel, ext, obj string) error {
 	dir := filepath.Join(s.dir, "history", rel)
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -188,7 +195,7 @@ func (s *Store) linkHistory(rel, ext, obj string) error {
 	for n := 1; fileExists(dst); n++ {
 		dst = filepath.Join(dir, fmt.Sprintf("%s-%02d.%s", ts, n, ext))
 	}
-	return symlinkRel(obj, dst)
+	return os.Link(obj, dst)
 }
 
 // timestamp formats the current local time for a history entry.  Isolated here

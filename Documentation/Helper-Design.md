@@ -452,7 +452,7 @@ data directory (`store.go`, isolated so the layout/format can change freely):
 <data-dir>/
   objects/ab/cd/<sha256>      content-addressed, read-only (0444), deduplicated
   mirror/<name>.<ext>         latest version
-  history/<name>/<ts>.<ext>   every version, a symlink into objects
+  history/<name>/<ts>.<ext>   every version, a hard link into objects
 ```
 
 * **objects** is the content store, keyed by SHA-256 with a git-style two-byte
@@ -473,11 +473,12 @@ data directory (`store.go`, isolated so the layout/format can change freely):
     * *history off:* there is nothing to deduplicate against and no objects
        store, so the mirror entry is a **standalone read-only file** holding
        the only copy; a new save replaces it in place (rename).
-* **history** adds one **relative symlink** per save,
+* **history** adds one **hard link** per save,
    `history/<name>/<2006-01-02-15:04:05>.<ext>`, with a `-NN` suffix appended
    only on an actual same-second collision (the SL compile cycle makes that
-   effectively impossible).  Symlinks are fine here because history is a
-   read-only archive: a version is resurrected by copying it out.
+   effectively impossible).  Hard links (rather than symlinks) make pruning a
+   reference-count sweep -- see below.  history and objects are always on the
+   same filesystem, so the link cannot fail.
 
 `<name>` is the per-save resolved name (Section 8), so a `//@ path:
 project/Greeter.lsl` directive places entries at `mirror/project/Greeter.<ext>`
@@ -492,8 +493,18 @@ exactly the bytes uploaded to the viewer (faithful even when that upload is the
 errors-only output of a failed compile -- a real point in time).  Retention is
 best effort: a store error is logged and never blocks the upload.  Retention is
 inactive unless `save` is non-empty **and** at least one of `mirror`/`history`
-is on (otherwise there is no destination).  Pruning is left to a future
-version; objects' dedup keeps history growth slow.
+is on (otherwise there is no destination).
+
+Pruning (a future version) is made cheap by the hard-link choice: because every
+mirror/history reference is a hard link, an objects file's link count is its
+reference count.  A prune is then two steps -- (1) apply a trimming policy by
+removing history entries (e.g. keep the newest N per script, or those newer
+than some age), then (2) sweep `objects/` and delete any file whose link count
+is 1 (no mirror or history points to it).  This avoids reading and resolving
+every history entry to compute reachability.  The sweep is sound only while all
+references are hard links (the same-filesystem invariant above); it should run
+when no helper is actively writing, to avoid racing a just-created object that
+has not yet been linked.  objects' dedup keeps growth slow until then.
 
 --------------------------------------------------------------------------
 
@@ -566,8 +577,9 @@ Manual:
 4. **GUI editor support.**  `--gui` path is specified but the default is a
     terminal + `vi`, matching the stated environment.
 5. **History pruning** is not implemented in v1; history grows unbounded
-    (objects dedup keeps growth slow).  A `keep-versions`/`max-age` policy is a
-    candidate follow-up.
+    (objects dedup keeps growth slow).  The hard-link design makes it cheap when
+    added: trim history entries by a `keep-versions`/`max-age` policy, then
+    delete any `objects/` file with link count 1 (Section 9.2).
 6. **Config unification** (one file shared by lslparse and lslhelper, with the
     global `~/.lslrc` migrating to `~/.config/lslparse/config`) is deferred to
     avoid disturbing lslparse's loader; the helper uses its own
