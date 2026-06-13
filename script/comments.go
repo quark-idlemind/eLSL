@@ -13,6 +13,13 @@ import (
 
 var Home string
 
+// LSLParsePath is the path to the lslparse executable invoked by
+// EncodeDataExternal.  It defaults to $HOME/bin/lslparse; callers (such as the
+// editor helper) may override it with an absolute path or one resolved via
+// exec.LookPath.  It is assigned in init, after Home, because a package-level
+// initializer would run before Home is set.
+var LSLParsePath string
+
 func init() {
 	Home = os.Getenv("HOME")
 	if Home == "" {
@@ -21,6 +28,7 @@ func init() {
 			Home = u.HomeDir
 		}
 	}
+	LSLParsePath = Home + "/bin/lslparse"
 }
 
 var (
@@ -128,25 +136,30 @@ func IsEnhanced(data []byte) bool {
 	}
 }
 
-func EncodeDataExternal(data []byte, flags ...string) []byte {
-	cmd := exec.Command(Home+"/bin/lslparse", flags...)
+// EncodeDataExternal runs data through the external lslparse binary (LSLParse)
+// with the given flags and returns its standard output.  A non-nil error is
+// returned only when lslparse cannot be executed or exits non-zero; in that
+// case the returned bytes are a comment block describing the failure.  Note
+// that compile errors are not reported this way: when "-e" is passed lslparse
+// exits zero and emits the errors as comments, so err is nil for them.
+func EncodeDataExternal(data []byte, flags ...string) ([]byte, error) {
+	cmd := exec.Command(LSLParsePath, flags...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	cmd.Stdin = bytes.NewReader(data)
-	err := cmd.Run()
-	if err != nil {
+	if err := cmd.Run(); err != nil {
 		var w bytes.Buffer
 		fmt.Fprintf(&w, "Failed: %v\n", err)
 		w.Write(stderr.Bytes())
 		w.Write(stdout.Bytes())
-		return w.Bytes()
+		return w.Bytes(), err
 	}
 	data = stdout.Bytes()
 	for len(data) > 1 && data[len(data)-1] == '\n' && data[len(data)-2] == '\n' {
 		data = data[:len(data)-1]
 	}
-	return data
+	return data, nil
 }
 
 type Test struct {

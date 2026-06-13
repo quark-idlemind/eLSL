@@ -218,12 +218,20 @@ bint foo() { return 1; }
 `[1:],
 		},
 	} {
-		out := string(EncodeDataExternal([]byte(tt.in), "-c", "-e", "--norc"))
+		b, err := EncodeDataExternal([]byte(tt.in), "-c", "-e", "--norc")
+		if err != nil {
+			t.Errorf("#%d: unexpected error: %v", i, err)
+		}
+		out := string(b)
 		if out != tt.out {
 			t.Errorf("#%d: Got :\n%s:::\nWant:\n %s:::", i, out, tt.out)
 		}
 	}
-	out := string(EncodeDataExternal([]byte(""), "-c", "-e", "-x", "--norc"))
+	b, err := EncodeDataExternal([]byte(""), "-c", "-e", "-x", "--norc")
+	if err == nil {
+		t.Errorf("With error: expected a non-nil error for an invalid flag")
+	}
+	out := string(b)
 	want := "Failed: exit status 1\n"
 	if !strings.HasPrefix(out, want) {
 		t.Errorf("With error: Got:\n%s\nWant: %s", out, want)
