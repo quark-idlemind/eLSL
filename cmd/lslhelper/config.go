@@ -27,6 +27,9 @@ type Config struct {
 	Editor    string        `getopt:"--editor=CMD       editor command"`
 	Terminal  string        `getopt:"--terminal=NAME    terminal emulator (Linux)"`
 	Title     string        `getopt:"--title=FMT        terminal title; %s = script name, empty disables"`
+	Profile   string        `getopt:"--term-profile=NAME  terminal profile / macOS settings-set to apply"`
+	Bg        string        `getopt:"--bg=COLOR         terminal background color (OSC; not Terminal.app)"`
+	Fg        string        `getopt:"--fg=COLOR         terminal foreground color (OSC; not Terminal.app)"`
 	GUI       bool          `getopt:"--gui              launch the editor directly (no terminal)"`
 	LSLParse  string        `getopt:"--lslparse=PATH    path to the lslparse binary"`
 	NameRegex string        `getopt:"--name-regex=RE    regex whose group 1 is the script name"`

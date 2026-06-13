@@ -52,33 +52,47 @@ func startSession(cfg *Config, scratch, name string) (*Session, error) {
 	return startTerminal(cfg, scratch, name)
 }
 
-// titleFor renders the terminal-title text by substituting the script name for
-// %s in the configured format, or returns "" when titling is disabled (an empty
-// format).  Control characters are stripped so a crafted script name cannot
-// inject its own escape sequences into the OSC string.
-func titleFor(format, name string) string {
-	if format == "" {
-		return ""
-	}
-	title := strings.ReplaceAll(format, "%s", name)
+// stripControl removes control bytes (including ESC and BEL) so a value placed
+// in an OSC escape cannot break the sequence or inject its own.
+func stripControl(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r < 0x20 || r == 0x7f {
 			return -1
 		}
 		return r
-	}, title)
+	}, s)
 }
 
-// wrapperScript builds the run.sh contents.  When title is non-empty it first
-// sets the terminal window title via an OSC escape (honored by xterm,
-// gnome-terminal, konsole, iTerm, and Terminal.app); the title is passed as a
-// printf argument, not interpolated into the format, so a '%' in it is literal.
-// The script then reports its PID over the FIFO and becomes the editor.
-func wrapperScript(fifo, editor, scratch, title string) string {
-	s := "#!/bin/sh\n"
-	if title != "" {
-		s += "printf '\\033]0;%s\\007' " + shQuote(title) + "\n"
+// titleFor renders the terminal-title text by substituting the script name for
+// %s in the configured format, or returns "" when titling is disabled (an empty
+// format).
+func titleFor(format, name string) string {
+	if format == "" {
+		return ""
 	}
+	return stripControl(strings.ReplaceAll(format, "%s", name))
+}
+
+// oscLine returns a shell line that emits an "OSC <code>;<value> BEL" escape, or
+// "" when value is empty.  The value is sanitized and passed as a printf
+// argument (not interpolated into the format), so a '%' or quote in it is
+// literal and cannot break the sequence.
+func oscLine(code int, value string) string {
+	value = stripControl(value)
+	if value == "" {
+		return ""
+	}
+	return fmt.Sprintf("printf '\\033]%d;%%s\\007' %s\n", code, shQuote(value))
+}
+
+// wrapperScript builds the run.sh contents.  It first emits OSC escapes to set
+// the background (11), foreground (10), and window title (0) where configured --
+// honored by xterm, gnome-terminal, konsole, and iTerm (Terminal.app ignores
+// the colors; macOS sets title and theme via AppleScript instead, see
+// session_darwin.go).  The script then reports its PID over the FIFO and becomes
+// the editor.
+func wrapperScript(fifo, editor, scratch, title, bg, fg string) string {
+	s := "#!/bin/sh\n" + oscLine(11, bg) + oscLine(10, fg) + oscLine(0, title)
 	s += fmt.Sprintf("echo $$ > %s\nexec %s %s\n", shQuote(fifo), editor, shQuote(scratch))
 	return s
 }
@@ -109,7 +123,8 @@ func startTerminal(cfg *Config, scratch, name string) (*Session, error) {
 	}
 
 	runSh := scratch + ".run.sh"
-	content := wrapperScript(fifo, cfg.Editor, scratch, titleFor(cfg.Title, name))
+	title := titleFor(cfg.Title, name)
+	content := wrapperScript(fifo, cfg.Editor, scratch, title, cfg.Bg, cfg.Fg)
 	if err := os.WriteFile(runSh, []byte(content), 0700); err != nil {
 		os.Remove(fifo)
 		return nil, err
@@ -139,7 +154,7 @@ func startTerminal(cfg *Config, scratch, name string) (*Session, error) {
 	if cfg.Launcher != "" {
 		cmd, err = runLauncher(cfg.Launcher, runSh)
 	} else {
-		cmd, err = openTerminal(cfg, runSh)
+		cmd, err = openTerminal(cfg, runSh, title)
 	}
 	if err != nil {
 		os.Remove(fifo)

@@ -30,18 +30,23 @@ func TestTitleFor(t *testing.T) {
 }
 
 func TestWrapperScript(t *testing.T) {
-	with := wrapperScript("/t/x.fifo", "vi", "/t/x.elsl", "Greeter")
-	if !strings.Contains(with, `printf '\033]0;%s\007' 'Greeter'`) {
-		t.Errorf("wrapper missing OSC title line:\n%s", with)
-	}
-	if !strings.Contains(with, `echo $$ > '/t/x.fifo'`) || !strings.Contains(with, `exec vi '/t/x.elsl'`) {
-		t.Errorf("wrapper missing pid/exec lines:\n%s", with)
+	with := wrapperScript("/t/x.fifo", "vi", "/t/x.elsl", "Greeter", "#002b36", "grey")
+	for _, want := range []string{
+		`printf '\033]11;%s\007' '#002b36'`, // background (OSC 11)
+		`printf '\033]10;%s\007' 'grey'`,    // foreground (OSC 10)
+		`printf '\033]0;%s\007' 'Greeter'`,  // title (OSC 0)
+		`echo $$ > '/t/x.fifo'`,
+		`exec vi '/t/x.elsl'`,
+	} {
+		if !strings.Contains(with, want) {
+			t.Errorf("wrapper missing %q:\n%s", want, with)
+		}
 	}
 
-	// An empty title omits the printf line entirely.
-	without := wrapperScript("/t/x.fifo", "vi", "/t/x.elsl", "")
+	// Empty title/bg/fg omit their lines entirely.
+	without := wrapperScript("/t/x.fifo", "vi", "/t/x.elsl", "", "", "")
 	if strings.Contains(without, "printf") {
-		t.Errorf("wrapper should have no title line when disabled:\n%s", without)
+		t.Errorf("wrapper should have no OSC lines when all disabled:\n%s", without)
 	}
 }
 
@@ -55,7 +60,7 @@ func TestWrapperScriptShellSafe(t *testing.T) {
 	posixOnly(t)
 	dir := t.TempDir()
 	name := `This isn't a "nice" name`
-	script := wrapperScript(filepath.Join(dir, "x.fifo"), "true", filepath.Join(dir, "x.elsl"), titleFor("%s", name))
+	script := wrapperScript(filepath.Join(dir, "x.fifo"), "true", filepath.Join(dir, "x.elsl"), titleFor("%s", name), "", "")
 
 	out, err := exec.Command("sh", "-c", script).CombinedOutput()
 	if err != nil {

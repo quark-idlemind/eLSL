@@ -144,6 +144,8 @@ auto-detected default.
 | editor     | `--editor`     | `$VISUAL`, `$EDITOR`   | `vi`                                      |
 | terminal   | `--terminal`   | `$LSL_HELPER_TERMINAL` | macOS: Terminal.app; Linux: autodetect    |
 | title      | `--title`      | --                     | `%s` (the script name; `%s` = name, empty disables) |
+| term-profile | `--term-profile` | --                 | (none; named profile / macOS settings-set)        |
+| bg / fg    | `--bg` / `--fg`| --                     | (none; OSC color, ignored by Terminal.app)        |
 | gui mode   | `--gui`        | --                     | off (use a terminal)                      |
 | lslparse   | `--lslparse`   | `$LSLPARSE`            | `exec.LookPath("lslparse")`, else `$HOME/bin/lslparse` |
 | name-regex | `--name-regex` | --                     | (none; built-in `sl_script_` heuristic)   |
@@ -268,25 +270,31 @@ forks a server), so waiting on the *launched* PID is unreliable -- it is the
 terminal spawner, not the editor.
 
 Solution: a **FIFO rendezvous** that hands the helper the editor's real PID,
-which it then watches for liveness.  The wrapper optionally sets the terminal
-window title (so several scripts open at once are distinguishable), writes its
-own PID -- which `exec` turns into the editor's -- to a named pipe, and then
-becomes the editor:
+which it then watches for liveness.  The wrapper optionally sets terminal
+appearance via OSC escapes (so several scripts open at once are
+distinguishable), writes its own PID -- which `exec` turns into the editor's --
+to a named pipe, and then becomes the editor:
 
 ```sh
-printf '\033]0;%s\007' "$TITLE"   # optional; OSC 0 = set window title
+printf '\033]11;%s\007' "$BG"     # optional; OSC 11 = background color
+printf '\033]10;%s\007' "$FG"     # optional; OSC 10 = foreground color
+printf '\033]0;%s\007'  "$TITLE"  # optional; OSC 0  = window title
 echo $$ > "$FIFO"
 exec "$EDITOR" "$ELSL"
 ```
 
 The title defaults to the script name (configurable via `--title`, where `%s`
-is the name and an empty value disables it).  It is an OSC escape rather than a
-terminal CLI flag because that is the one form honored uniformly by xterm,
-gnome-terminal, konsole, iTerm, and Terminal.app.  A full-screen editor that
-manages its own title (notably `vim`) will overwrite it; simpler editors keep
-it, and the scratch filename carries the name regardless.  The title is passed
-as a `printf` argument (not interpolated into the format) and has control bytes
-stripped, so a crafted `//@ path:` name cannot inject escape sequences.
+is the name and an empty value disables it); `--bg`/`--fg` are off by default.
+These are OSC escapes rather than terminal CLI flags because that is the form
+honored most uniformly (xterm, gnome-terminal, konsole, iTerm).  Each value is
+passed as a `printf` argument (not interpolated into the format) and has control
+bytes stripped, so a crafted `//@ path:` name or color cannot inject escape
+sequences.  Two caveats: a full-screen editor that manages its own title
+(notably `vim`) overwrites the OSC title -- simpler editors keep it, and the
+scratch filename carries the name regardless -- and **Terminal.app ignores OSC
+10/11**, so on macOS color (and the title, locked) come from a settings-set
+applied via AppleScript instead (Section 7.3), selected with `--term-profile`.
+On Linux/konsole `--term-profile` maps to the terminal's `--profile`.
 
 The helper `mkfifo`s the pipe, writes this wrapper to a small `run.sh` (avoids
 shell-quoting hell across AppleScript/terminal argv), `chmod 0700`s it, and asks
@@ -335,38 +343,66 @@ func openTerminal(terminal, scriptPath string) (*exec.Cmd, error)
 
 Resolve `terminal` (Section 4) to an argv template:
 
-| terminal             | argv                                            |
-|----------------------|-------------------------------------------------|
-| xterm                | `xterm -e sh <script>`                          |
-| gnome-terminal       | `gnome-terminal --wait -- sh <script>`          |
-| konsole              | `konsole -e sh <script>`                        |
-| x-terminal-emulator  | `x-terminal-emulator -e sh <script>`            |
+| terminal             | argv                                              |
+|----------------------|---------------------------------------------------|
+| xterm                | `xterm -e sh <script>`                            |
+| gnome-terminal       | `gnome-terminal [--profile NAME] --wait -- sh <script>` |
+| konsole              | `konsole [--profile NAME] -e sh <script>`         |
+| x-terminal-emulator  | `x-terminal-emulator -e sh <script>`              |
 
-Start it with `exec.Command(...).Start()`.  The launched child is the terminal
-spawner, not the editor; the helper watches the editor PID from the rendezvous
-for completion and keeps the `*exec.Cmd` only to reap it and to kill it on its
-own shutdown.
+A non-empty `--term-profile` adds `--profile NAME` for gnome-terminal and
+konsole (which carry color/font/size in named profiles); xterm and most others
+have no portable profile flag, so it is ignored there -- use `--launcher` for
+full control.  Start it with `exec.Command(...).Start()`.  The launched child is
+the terminal spawner, not the editor; the helper watches the editor PID from the
+rendezvous for completion and keeps the `*exec.Cmd` only to reap it and to kill
+it on its own shutdown.
 
 ### 7.3 macOS -- `session_darwin.go`
 
 ```go
-func openTerminal(_ string, scriptPath string) (*exec.Cmd, error)
+func openTerminal(cfg *Config, runSh, title string) (*exec.Cmd, error)
 ```
 
-Use AppleScript (matching Quark's existing environment) to open Terminal.app
-running the script:
+A fixed AppleScript is piped to `osascript -` on **stdin**, with the dynamic
+values passed as **argv** -- so they need no AppleScript-literal quoting -- and
+the one place a value re-enters a shell uses `quoted form of`, AppleScript's
+built-in POSIX quoter.  Nothing depends on escaping a path or title, so a name
+with a space or quote is safe regardless of how Second Life formats the temp
+file:
 
+```applescript
+on run argv  -- {runSh, title, profile}
+    tell application "Terminal"
+        activate
+        set w to do script ""                          -- empty window first
+        if (item 3 of argv) is not "" then
+            try
+                set current settings of w to settings set (item 3 of argv)
+            end try
+        end if
+        if (item 2 of argv) is not "" then
+            set title displays custom title of w to true   -- lock it
+            set custom title of w to (item 2 of argv)
+        end if
+        do script ("exec /bin/sh " & quoted form of (item 1 of argv)) in w
+    end tell
+end run
 ```
-osascript -e 'tell application "Terminal"' \
-          -e '  activate' \
-          -e '  do script "exec /bin/sh \"<script>\""' \
-          -e 'end tell'
-```
+
+Two deliberate choices: the window is configured **before** the command runs
+(so the editor starts already themed and titled -- no `delay` band-aid), and the
+title is a **locked custom title**, which Terminal.app honors over the app's own
+title escapes -- so unlike the Linux OSC title, `vim` cannot override it.  Color,
+font, and size come from the named **settings-set** (`--term-profile`), the one
+mechanism Terminal.app exposes for them (it ignores OSC 10/11).  Per-window `set
+current settings` is used rather than swapping global `default settings`, because
+helper instances run concurrently and a global swap would race.
 
 `osascript` returns immediately, which is fine -- the editor PID from the
-rendezvous, not this process, is the source of truth.  `--terminal iterm` can
-select an iTerm variant; `--gui` selects the direct path (e.g. `open -a "Visual
-Studio Code" -W` or `code -w`).
+rendezvous, not this process, is the source of truth.  `--gui` selects the
+direct path (e.g. `open -a "Visual Studio Code" -W` or `code -w`); a `--launcher`
+takes over entirely for iTerm or a bespoke setup.
 
 This is the *entire* macOS/Linux difference: one `openTerminal` function (the
 FIFO/`kill(0)` primitives are shared in `session_unix.go`, with `session_other`

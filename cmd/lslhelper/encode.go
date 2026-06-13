@@ -69,10 +69,3 @@ func writeViewer(path string, data []byte, cfg *Config) error {
 func shQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
-
-// appleQuote returns s as an AppleScript double-quoted string literal.
-func appleQuote(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, `"`, `\"`)
-	return `"` + s + `"`
-}
