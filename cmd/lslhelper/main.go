@@ -11,7 +11,6 @@ package main
 
 import (
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -62,7 +61,7 @@ func main() {
 		fatal(logger, 1, "cannot launch editor: %v", err)
 	}
 
-	logger.Printf("editing %q (transform=%v) scratch=%s", name, transform, scratch)
+	logger.Printf("editing %q (transform=%v) scratch=%s editor-pid=%d", name, transform, scratch, sess.pid)
 
 	sigc := make(chan os.Signal, 1)
 	signal.Notify(sigc, syscall.SIGINT, syscall.SIGTERM)
@@ -121,21 +120,24 @@ func sanitize(s string) string {
 	}, s)
 }
 
-// setupLog returns a logger and a close function.  With no controlling
-// terminal the default target is a file under the temp dir; "-" selects
-// stderr.
+// setupLog returns a logger and a close function.  The helper has no
+// controlling terminal, so by default diagnostics go to a single shared file
+// (cfg.Log defaults to ~/.cache/lslparse/lslhelper.log) opened O_APPEND, which
+// every concurrent instance shares so a user can follow them all with
+// "tail -F"; "-" selects stderr instead.  The PID in the prefix attributes each
+// interleaved line to its session.  Any failure to open the file falls back to
+// stderr rather than losing diagnostics.
 func setupLog(cfg *Config) (*log.Logger, func()) {
+	prefix := fmt.Sprintf("lslhelper[%d]: ", os.Getpid())
 	if cfg.Log == "-" {
-		return log.New(os.Stderr, "lslhelper: ", log.LstdFlags), func() {}
+		return log.New(os.Stderr, prefix, log.LstdFlags), func() {}
 	}
-	path := cfg.Log
-	if path == "" {
-		path = filepath.Join(os.TempDir(), fmt.Sprintf("lslhelper-%d.log", os.Getpid()))
+	if err := os.MkdirAll(filepath.Dir(cfg.Log), 0755); err != nil {
+		return log.New(os.Stderr, prefix, log.LstdFlags), func() {}
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	f, err := os.OpenFile(cfg.Log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 	if err != nil {
-		return log.New(os.Stderr, "lslhelper: ", log.LstdFlags), func() {}
+		return log.New(os.Stderr, prefix, log.LstdFlags), func() {}
 	}
-	var w io.Writer = f
-	return log.New(w, "lslhelper: ", log.LstdFlags), func() { f.Close() }
+	return log.New(f, prefix, log.LstdFlags), func() { f.Close() }
 }

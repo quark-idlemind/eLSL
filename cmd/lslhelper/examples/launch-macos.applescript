@@ -2,8 +2,8 @@
 --
 -- Contract: the helper runs this script via osascript with ONE argument -- the
 -- path of a wrapper shell script -- and expects it to be run in a new terminal
--- window.  The wrapper starts the editor and removes a sentinel file when
--- editing ends; just run "sh <arg>" in a window.
+-- window.  The wrapper reports the editor's PID back to the helper and then
+-- runs the editor; just run "sh <arg>" in a window.
 --
 -- Point the helper at this file with, in ~/.config/lslparse/helper.conf:
 --   launcher = ~/.config/lslparse/launch.applescript

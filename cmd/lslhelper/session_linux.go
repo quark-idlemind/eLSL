@@ -38,8 +38,8 @@ func detectTerminal() string {
 
 // terminalArgv builds the argv to run "sh runSh" in the given terminal.
 // gnome-terminal forks a server unless --wait is given, so the helper would
-// otherwise lose its child; --wait keeps it foreground (the sentinel, not the
-// child, is the source of truth either way).
+// otherwise lose its child; --wait keeps it foreground (the editor PID reported
+// over the rendezvous, not this child, is the source of truth either way).
 func terminalArgv(term, runSh string) []string {
 	switch filepath.Base(term) {
 	case "gnome-terminal":

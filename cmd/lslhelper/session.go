@@ -8,37 +8,43 @@ import (
 	"time"
 )
 
+// rendezvousTimeout bounds how long startTerminal waits for the wrapper to
+// report its PID.  The wrapper writes the PID before it even execs the editor,
+// so exceeding this means the terminal almost certainly never launched (e.g. a
+// misconfigured --terminal or launcher) rather than a slow editor.  It is a var
+// only so tests can shorten it.
+var rendezvousTimeout = 30 * time.Second
+
 // Session represents one editing session.  It exposes a Done channel that is
-// closed when the user has finished editing (the editor or its terminal
-// window has exited).
+// closed when the user has finished editing (the editor process has exited).
 type Session struct {
-	done     chan struct{}
-	sentinel string    // file removed by the inner shell when editing ends
-	runSh    string    // generated wrapper script
-	cmd      *exec.Cmd // terminal or GUI editor child (best-effort to reap)
+	done  chan struct{}
+	pid   int       // editor PID, watched for liveness (0 only on failure paths)
+	runSh string    // generated wrapper script
+	cmd   *exec.Cmd // terminal or GUI editor child (best-effort to reap)
 }
 
 // Done returns a channel closed when the editing session has ended.
 func (s *Session) Done() <-chan struct{} { return s.done }
 
-// cleanup reaps the launched process and removes the helper's scratch files.
+// cleanup terminates the editor and removes the helper's scratch files.  Killing
+// is best effort: on a normal exit the editor is already gone (killPID is then a
+// no-op); on a signal-driven shutdown it tears the editor down.
 func (s *Session) cleanup(keep bool) {
+	killPID(s.pid)
 	if s.cmd != nil && s.cmd.Process != nil {
 		_ = s.cmd.Process.Kill()
-	}
-	if s.sentinel != "" {
-		os.Remove(s.sentinel)
 	}
 	if s.runSh != "" && !keep {
 		os.Remove(s.runSh)
 	}
 }
 
-// startSession launches the editor on the scratch file.  In GUI mode the
-// editor is run directly as a foreground child (it must block, e.g. "code
-// -w"); otherwise a terminal window runs a generated wrapper script whose EXIT
-// trap removes a sentinel file -- the uniform, cross-platform completion
-// signal.  Only how the terminal window is opened differs by platform.
+// startSession launches the editor on the scratch file.  In GUI mode the editor
+// is a foreground child (it must block, e.g. "code -w"); otherwise a terminal
+// window runs a generated wrapper that reports the editor PID back over a FIFO
+// rendezvous, after which the helper watches that PID for liveness.  Only how
+// the terminal window is opened differs by platform.
 func startSession(cfg *Config, scratch string) (*Session, error) {
 	if cfg.GUI {
 		return startGUI(cfg, scratch)
@@ -51,7 +57,7 @@ func startGUI(cfg *Config, scratch string) (*Session, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	s := &Session{done: make(chan struct{}), cmd: cmd}
+	s := &Session{done: make(chan struct{}), pid: cmd.Process.Pid, cmd: cmd}
 	go func() {
 		_ = cmd.Wait()
 		close(s.done)
@@ -60,21 +66,43 @@ func startGUI(cfg *Config, scratch string) (*Session, error) {
 }
 
 func startTerminal(cfg *Config, scratch string) (*Session, error) {
-	sentinel := scratch + ".session"
-	if err := os.WriteFile(sentinel, []byte{}, 0644); err != nil {
+	// The wrapper writes its own PID -- which exec(2) turns into the editor's --
+	// to this FIFO, then becomes the editor.  Closing the FIFO after the write
+	// and exec'ing leaves a single process to watch and no helper running
+	// alongside the editor (so nothing depends on what the editor does with
+	// inherited file descriptors).
+	fifo := scratch + ".fifo"
+	os.Remove(fifo) // a stale pipe from a crashed run would wedge mkfifo
+	if err := makeFifo(fifo); err != nil {
 		return nil, err
 	}
-	// The EXIT trap fires on a normal editor exit and on SIGHUP/SIGTERM (e.g.
-	// the user closing the window), so the sentinel is removed in all but a
-	// SIGKILL.  $S holds the (already shell-quoted) sentinel path to avoid
-	// nesting quotes inside the trap action.
+
 	runSh := scratch + ".run.sh"
-	content := fmt.Sprintf("#!/bin/sh\nS=%s\ntrap 'rm -f \"$S\"' EXIT\n%s %s\n",
-		shQuote(sentinel), cfg.Editor, shQuote(scratch))
+	content := fmt.Sprintf("#!/bin/sh\necho $$ > %s\nexec %s %s\n",
+		shQuote(fifo), cfg.Editor, shQuote(scratch))
 	if err := os.WriteFile(runSh, []byte(content), 0700); err != nil {
-		os.Remove(sentinel)
+		os.Remove(fifo)
 		return nil, err
 	}
+
+	// Read the PID in a goroutine: opening a FIFO for reading blocks until a
+	// writer (the wrapper) appears, which is exactly the startup handshake.
+	pidCh := make(chan int, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		f, err := os.OpenFile(fifo, os.O_RDONLY, 0)
+		if err != nil {
+			errCh <- err
+			return
+		}
+		defer f.Close()
+		var pid int
+		if _, err := fmt.Fscan(f, &pid); err != nil {
+			errCh <- fmt.Errorf("reading editor pid from rendezvous: %v", err)
+			return
+		}
+		pidCh <- pid
+	}()
 
 	var cmd *exec.Cmd
 	var err error
@@ -84,22 +112,51 @@ func startTerminal(cfg *Config, scratch string) (*Session, error) {
 		cmd, err = openTerminal(cfg, runSh)
 	}
 	if err != nil {
-		os.Remove(sentinel)
+		os.Remove(fifo)
 		os.Remove(runSh)
 		return nil, err
 	}
+	// Reap the launched child so it cannot linger as a zombie.  This is not the
+	// completion signal (we watch the editor PID for that); it only matters if a
+	// launcher makes the wrapper a direct child of the helper -- the normal
+	// launchers run the editor inside the terminal's own process tree, which
+	// reaps it there.  A zombie would otherwise answer kill(2) as still alive.
+	go func() { _ = cmd.Wait() }()
 
-	s := &Session{done: make(chan struct{}), sentinel: sentinel, runSh: runSh, cmd: cmd}
-	go s.watchSentinel(cfg.Poll)
+	// Wait for the wrapper to report in, or give up if the terminal never ran.
+	// On timeout the reader goroutine stays parked in open(2) -- unlinking the
+	// FIFO will not wake it -- but that is harmless because a rendezvous failure
+	// is fatal and the process is about to exit.
+	abort := func(e error) (*Session, error) {
+		if cmd != nil && cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		os.Remove(fifo)
+		os.Remove(runSh)
+		return nil, e
+	}
+	var pid int
+	select {
+	case pid = <-pidCh:
+	case err = <-errCh:
+		return abort(err)
+	case <-time.After(rendezvousTimeout):
+		return abort(fmt.Errorf("editor did not start within %v (terminal failed to launch?)", rendezvousTimeout))
+	}
+
+	os.Remove(fifo) // handshake complete; the pipe is no longer needed
+	s := &Session{done: make(chan struct{}), pid: pid, runSh: runSh, cmd: cmd}
+	go s.watchPID(cfg.Poll)
 	return s, nil
 }
 
-// watchSentinel closes Done once the sentinel file disappears.
-func (s *Session) watchSentinel(poll time.Duration) {
+// watchPID closes Done once the editor process exits -- for any reason,
+// including a SIGKILL that an EXIT-trap sentinel could not have observed.
+func (s *Session) watchPID(poll time.Duration) {
 	t := time.NewTicker(poll)
 	defer t.Stop()
 	for range t.C {
-		if _, err := os.Stat(s.sentinel); os.IsNotExist(err) {
+		if !pidAlive(s.pid) {
 			close(s.done)
 			return
 		}

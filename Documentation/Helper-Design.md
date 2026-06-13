@@ -56,9 +56,11 @@ cmd/lslhelper/
   encode.go          - encode(elsl) -> ([]byte, error)  (wraps EncodeDataExternal)
   watch.go           - poll-based file watcher + debounce
   name.go            - script-name extraction from the temp filename
-  session.go         - Session type, sentinel watcher, direct/GUI launch
+  session.go         - Session type, FIFO rendezvous + PID watcher, direct/GUI launch
+  session_unix.go    - //go:build darwin||linux -- mkfifo + kill(0) primitives
   session_darwin.go  - //go:build darwin   -- open a Terminal window
   session_linux.go   - //go:build linux    -- open a terminal emulator
+  session_other.go   - //go:build !darwin&&!linux -- stubs (terminal mode unsupported)
   *_test.go
 ```
 
@@ -148,7 +150,7 @@ auto-detected default.
 | obfuscate  | `--obs`        | --                     | off                                       |
 | extra args | `--flags`      | --                     | (none, e.g. `--norc`, `-D NAME=VAL`)      |
 | poll       | `--poll`       | --                     | 250ms                                     |
-| log        | `--log`        | --                     | `<tmpdir>/lslhelper-<pid>.log`            |
+| log        | `--log`        | `$LSL_HELPER_LOG`      | `$XDG_CACHE_HOME/lslparse/lslhelper.log` (else `~/.cache/...`); shared, `O_APPEND` |
 | keep       | `--keep`       | --                     | off (delete scratch file on exit)         |
 | save       | `--save`       | --                     | none (retain nothing)                     |
 | mirror     | `--mirror`     | --                     | off                                       |
@@ -196,8 +198,9 @@ The `launcher` key lets the user replace the platform launcher entirely with
 their own script.  The contract is intentionally minimal: **the launcher
 receives exactly one argument -- the path of a shell script -- and must run it
 in a new terminal window** (effectively `sh "$1"`).  That shell script is the
-helper's generated wrapper (Section 7.1) with the sentinel-removing EXIT trap,
-so the completion signal keeps working regardless of how the window is opened.
+helper's generated wrapper (Section 7.1), which reports the editor PID over the
+FIFO rendezvous, so the completion signal keeps working regardless of how the
+window is opened.
 A launcher ending in `.scpt`/`.applescript` is run via `osascript <launcher>
 <arg>` (the path arrives as `item 1 of argv`); anything else is executed
 directly.  Example `helper.conf`, `launch-linux.sh`, and
@@ -260,36 +263,55 @@ Two save behaviors, chosen once at startup from `enhanced` (and `--always`):
 
 The hard cross-platform problem is knowing when the user is *done* editing so
 the helper can exit.  Terminal launchers often return immediately (the terminal
-forks a server), so waiting on the spawned PID is unreliable.
+forks a server), so waiting on the *launched* PID is unreliable -- it is the
+terminal spawner, not the editor.
 
-Solution: a **sentinel file** removed by the inner shell when the editor exits.
-This makes the completion mechanism identical on both platforms; only the
-"open a window" call differs.
+Solution: a **FIFO rendezvous** that hands the helper the editor's real PID,
+which it then watches for liveness.  The wrapper writes its own PID -- which
+`exec` turns into the editor's -- to a named pipe and then becomes the editor:
+
+```sh
+echo $$ > "$FIFO"
+exec "$EDITOR" "$ELSL"
+```
+
+The helper `mkfifo`s the pipe, writes this wrapper to a small `run.sh` (avoids
+shell-quoting hell across AppleScript/terminal argv), `chmod 0700`s it, and asks
+the platform launcher to open a window running `run.sh`.  A goroutine opens the
+FIFO for reading -- which blocks until the wrapper opens it for writing, i.e.
+the startup handshake -- and reads the PID.  The helper `select`s that PID
+against a `rendezvousTimeout` (30s): if it never arrives the terminal almost
+certainly failed to launch, so the helper removes its files and exits with a
+logged error instead of hanging.  Once the PID is read, the FIFO is deleted and
+a poll loop calls `kill(pid, 0)`; when that returns `ESRCH` the editor is gone
+and `done` closes.
 
 ```go
-type Session struct{ done chan struct{} }
+type Session struct {
+	done  chan struct{}
+	pid   int       // editor PID, watched for liveness
+	runSh string    // generated wrapper script
+	cmd   *exec.Cmd // launched child, reaped/killed by the helper
+}
 func (s *Session) Done() <-chan struct{} { return s.done }
 ```
 
-The inner command always has the shape (a POSIX `EXIT` trap so the sentinel is
-removed even if the user closes the window, sending SIGHUP/SIGTERM -- only
-SIGKILL escapes it):
-
-```sh
-trap 'rm -f "$SENTINEL"' EXIT
-"$EDITOR" "$ELSL"
-```
-
-The helper writes this to a small `run.sh` (avoids shell-quoting hell across
-AppleScript/terminal argv), `chmod 0700`s it, creates `$SENTINEL`, then asks
-the platform launcher to open a window running `run.sh`.  The same poll loop
-that watches the scratch file (Section 9) also watches `$SENTINEL`; when it
-disappears, the loop closes `done`.
+Why this over the previous sentinel-file approach (a `trap 'rm -f $S' EXIT`
+removed by the inner shell): the trap never fires on `SIGKILL`, so a
+force-killed editor left the helper polling forever; `kill(pid, 0)` detects the
+process is gone no matter how it died.  Closing the FIFO and `exec`ing also
+leaves exactly **one** process to watch, so nothing depends on what the editor
+does with an inherited descriptor.  The trade is a small PID-reuse window (the
+OS could recycle the PID within a poll tick) and that the rendezvous read
+goroutine stays parked in `open(2)` if the wrapper never runs -- harmless, since
+that path is fatal and the helper exits.  The launched child (`cmd`) is reaped
+with a background `cmd.Wait()` so a launcher that runs the wrapper as a direct
+child of the helper cannot leave a zombie (a zombie answers `kill(0)` as alive).
 
 `--gui` mode skips the terminal entirely and runs the editor as a foreground
 child (`exec.Command(editor, "--wait"?, elsl)`); `done` closes on `cmd.Wait()`.
 This suits GUI editors with a blocking flag (`code -w`, `subl -w`, `mate -w`).
-No sentinel is needed in that path.
+No FIFO is needed in that path.
 
 ### 7.2 Linux -- `session_linux.go`
 
@@ -307,9 +329,10 @@ Resolve `terminal` (Section 4) to an argv template:
 | konsole              | `konsole -e sh <script>`                        |
 | x-terminal-emulator  | `x-terminal-emulator -e sh <script>`            |
 
-Start it with `exec.Command(...).Start()`.  Window lifetime is irrelevant to
-correctness because the sentinel trap, not the PID, signals completion; the
-`*exec.Cmd` is kept only so the helper can reap/kill it on its own shutdown.
+Start it with `exec.Command(...).Start()`.  The launched child is the terminal
+spawner, not the editor; the helper watches the editor PID from the rendezvous
+for completion and keeps the `*exec.Cmd` only to reap it and to kill it on its
+own shutdown.
 
 ### 7.3 macOS -- `session_darwin.go`
 
@@ -327,11 +350,14 @@ osascript -e 'tell application "Terminal"' \
           -e 'end tell'
 ```
 
-`osascript` returns immediately, which is fine -- the sentinel is the source of
-truth.  `--terminal iterm` can select an iTerm variant; `--gui` selects the
-direct path (e.g. `open -a "Visual Studio Code" -W` or `code -w`).
+`osascript` returns immediately, which is fine -- the editor PID from the
+rendezvous, not this process, is the source of truth.  `--terminal iterm` can
+select an iTerm variant; `--gui` selects the direct path (e.g. `open -a "Visual
+Studio Code" -W` or `code -w`).
 
-This is the *entire* macOS/Linux difference: one `openTerminal` function.
+This is the *entire* macOS/Linux difference: one `openTerminal` function (the
+FIFO/`kill(0)` primitives are shared in `session_unix.go`, with `session_other`
+stubs that make terminal mode fail cleanly elsewhere -- use `--gui`).
 
 --------------------------------------------------------------------------
 
@@ -377,7 +403,7 @@ that `vi` and friends perform, which inotify-on-a-file would miss):
 
 ```
 loop every cfg.Poll (250ms):
-    if sentinel gone: close(done); return
+    if session done (editor PID gone, signalled via the Section 7.1 watcher): final pass; return
     st = stat(scratch)
     if (st.mtime, st.size) unchanged since last: continue
     settle: sleep cfg.Poll/2; re-stat; if still changing, continue   // debounce
@@ -418,7 +444,8 @@ uses; default to rename.*
 
 On `done`, the supervise loop does one final `process` (to capture a save that
 landed in the last interval), removes the scratch file (unless `--keep`) and
-`run.sh`/sentinel, and returns.
+`run.sh` (the FIFO is already gone, removed right after the handshake), and
+returns.
 
 Latency is bounded by the poll interval (~0.25s), negligible here.  If
 sub-100ms ever matters, `fsnotify` could replace the poller behind the same
@@ -526,10 +553,14 @@ has not yet been linked.  objects' dedup keeps growth slow until then.
 * Saves are processed sequentially; a save landing mid-encode is caught on the
    next tick (the hash guard prevents redundant re-encodes).
 * Signal handling: trap SIGINT/SIGTERM (and the viewer killing the helper) to
-   run the same cleanup (remove scratch/run.sh/sentinel, reap the terminal
-   child) before exit.
+   run the same cleanup (kill the editor PID, reap the terminal child, remove
+   scratch/run.sh) before exit.
 * Because no controlling terminal is attached, all diagnostics go to the log
-   file (`--log`), never to a (nonexistent) stderr console.
+   file (`--log`), never to a (nonexistent) stderr console.  The default is one
+   shared `~/.cache/lslparse/lslhelper.log` (XDG cache) opened `O_APPEND`, named
+   per tool so lslparse itself could log beside it later; every instance writes
+   there with its PID in the line prefix, so `tail -F` catches errors -- even
+   startup failures -- across all concurrent sessions live.
 
 --------------------------------------------------------------------------
 
@@ -542,7 +573,8 @@ has not yet been linked.  objects' dedup keeps growth slow until then.
 | lslparse compile errors            | always written: `-e` errors + `-c` wrapped source; viewer compile fails, user sees errors, upload stays recoverable (9.1) |
 | lslparse binary cannot run         | EncodeDataExternal returns `err`; its output lacks the wrapped source, so skip the write and log -- do not destroy recoverability |
 | lslparse binary missing at startup | LookPath/stat check up front; log a clear message and exit |
-| Editor window force-killed (SIGKILL)| sentinel persists; helper relies on `--poll` plus an optional idle timeout / viewer killing it; documented limitation |
+| Editor window force-killed (SIGKILL)| `kill(pid, 0)` returns `ESRCH`, so the PID watcher (7.1) closes `done` and the helper exits normally -- no longer a limitation |
+| Terminal never launches (bad --terminal/launcher) | no PID arrives; startTerminal fails at `rendezvousTimeout`, logs the reason, removes its files, exits non-zero |
 
 --------------------------------------------------------------------------
 

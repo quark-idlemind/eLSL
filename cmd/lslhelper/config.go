@@ -148,6 +148,19 @@ func defaultDataDir() string {
 	return filepath.Join(script.Home, ".local", "share", "lslparse")
 }
 
+// defaultLogPath is the shared diagnostics log, $XDG_CACHE_HOME/lslparse/
+// lslhelper.log falling back to ~/.cache/lslparse/lslhelper.log.  It is named
+// per tool (not just "log") so lslparse itself could log alongside it later.
+// All helper instances append to this one file, so a user can watch every
+// session live with "tail -F".
+func defaultLogPath() string {
+	base := os.Getenv("XDG_CACHE_HOME")
+	if base == "" {
+		base = filepath.Join(script.Home, ".cache")
+	}
+	return filepath.Join(base, "lslparse", "lslhelper.log")
+}
+
 // loadConfig resolves all settings and returns the config plus the remaining
 // positional arguments (the viewer temp-file path).
 func loadConfig(argv []string) (*Config, []string, error) {
@@ -163,7 +176,7 @@ func loadConfig(argv []string) (*Config, []string, error) {
 		Terminal: os.Getenv("LSL_HELPER_TERMINAL"),
 		LSLParse: firstNonEmpty(os.Getenv("LSLPARSE"), lslDef),
 		Poll:     250 * time.Millisecond,
-		Log:      os.Getenv("LSL_HELPER_LOG"),
+		Log:      firstNonEmpty(os.Getenv("LSL_HELPER_LOG"), defaultLogPath()),
 		Launcher: os.Getenv("LSL_HELPER_LAUNCHER"),
 		DataDir:  firstNonEmpty(os.Getenv("LSL_HELPER_DATA"), defaultDataDir()),
 	}
