@@ -75,6 +75,17 @@ func (s *Store) Record(name string, elsl, lsl []byte) {
 }
 
 func (s *Store) one(rel, ext string, content []byte) {
+	// Without history there is nothing to deduplicate against, so there is no
+	// objects store: the mirror file holds the only copy.  (newStore
+	// guarantees mirror is on whenever history is off.)
+	if !s.history {
+		if err := s.writeMirrorFile(rel, ext, content); err != nil {
+			s.log.Printf("store: mirror write failed: %v", err)
+		}
+		return
+	}
+	// With history, objects is the backing store; mirror and history link into
+	// it (so a version exists once even when both are enabled).
 	obj, err := s.putObject(content)
 	if err != nil {
 		s.log.Printf("store: object write failed: %v", err)
@@ -85,50 +96,65 @@ func (s *Store) one(rel, ext string, content []byte) {
 			s.log.Printf("store: mirror link failed: %v", err)
 		}
 	}
-	if s.history {
-		if err := s.linkHistory(rel, ext, obj); err != nil {
-			s.log.Printf("store: history link failed: %v", err)
-		}
+	if err := s.linkHistory(rel, ext, obj); err != nil {
+		s.log.Printf("store: history link failed: %v", err)
 	}
 }
 
 // putObject writes content to objects/ab/cd/<sha256> if not already present
-// and returns its absolute path.  The blob is read-only (0444) and written via
-// a temp file + rename so a reader never sees a partial object.
+// and returns its absolute path.  Blobs are read-only and deduplicated.
 func (s *Store) putObject(content []byte) (string, error) {
 	sum := sha256.Sum256(content)
 	hash := hex.EncodeToString(sum[:])
-	dir := filepath.Join(s.dir, "objects", hash[0:2], hash[2:4])
-	path := filepath.Join(dir, hash)
+	path := filepath.Join(s.dir, "objects", hash[0:2], hash[2:4], hash)
 	if _, err := os.Stat(path); err == nil {
 		return path, nil // already stored (dedup)
 	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := writeReadonly(path, content); err != nil {
 		return "", err
+	}
+	return path, nil
+}
+
+// writeMirrorFile writes mirror/<rel>.<ext> as a standalone read-only file.
+// Used when history is off, so the mirror holds the only copy and no objects
+// store exists.  os.Rename (inside writeReadonly) replaces any previous,
+// read-only version in place.
+func (s *Store) writeMirrorFile(rel, ext string, content []byte) error {
+	return writeReadonly(filepath.Join(s.dir, "mirror", rel+"."+ext), content)
+}
+
+// writeReadonly writes content to dst as a read-only file (0444), creating
+// parent directories and using a temp file + rename so a reader never sees a
+// partial file and an existing read-only file is replaced atomically.
+func writeReadonly(dst string, content []byte) error {
+	dir := filepath.Dir(dst)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
 	}
 	tmp, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
-		return "", err
+		return err
 	}
 	tmpName := tmp.Name()
 	if _, err := tmp.Write(content); err != nil {
 		tmp.Close()
 		os.Remove(tmpName)
-		return "", err
+		return err
 	}
 	if err := tmp.Close(); err != nil {
 		os.Remove(tmpName)
-		return "", err
+		return err
 	}
 	if err := os.Chmod(tmpName, 0444); err != nil {
 		os.Remove(tmpName)
-		return "", err
+		return err
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := os.Rename(tmpName, dst); err != nil {
 		os.Remove(tmpName)
-		return "", err
+		return err
 	}
-	return path, nil
+	return nil
 }
 
 // linkMirror points mirror/<rel>.<ext> at the latest object.  It hard-links by

@@ -451,7 +451,7 @@ data directory (`store.go`, isolated so the layout/format can change freely):
 ```
 <data-dir>/
   objects/ab/cd/<sha256>      content-addressed, read-only (0444), deduplicated
-  mirror/<name>.<ext>         latest version, a hard link into objects
+  mirror/<name>.<ext>         latest version
   history/<name>/<ts>.<ext>   every version, a symlink into objects
 ```
 
@@ -460,13 +460,19 @@ data directory (`store.go`, isolated so the layout/format can change freely):
    partial object) and skipped if already present, so identical content across
    any number of scripts (e.g. the default template) is stored once.  Despite
    the name it is **not** a disposable cache -- history links into it -- so it
-   lives under `XDG_DATA_HOME`, never `XDG_CACHE_HOME`.
-* **mirror** holds the latest version of each script as a **hard link** into
-   objects (no extra copy; the 0444 object cannot be edited through the link,
-   which is correct since a blob is shared across scripts).  It falls back to a
-   relative symlink only on `EXDEV` (objects and mirror on different
-   filesystems).  A new save unlinks the old mirror entry and links the new
-   object.
+   lives under `XDG_DATA_HOME`, never `XDG_CACHE_HOME`.  **objects exists only
+   when history is on**: it is the dedup backing store for history.
+* **mirror** holds the latest version of each script.  Its form depends on
+   whether history is on:
+    * *history on:* the object already exists, so the mirror entry is a **hard
+       link** into objects -- no extra copy, and the 0444 object cannot be
+       edited through the link (correct, since a blob is shared across
+       scripts).  It falls back to a relative symlink only on `EXDEV` (objects
+       and mirror on different filesystems).  A new save unlinks the old entry
+       and links the new object.
+    * *history off:* there is nothing to deduplicate against and no objects
+       store, so the mirror entry is a **standalone read-only file** holding
+       the only copy; a new save replaces it in place (rename).
 * **history** adds one **relative symlink** per save,
    `history/<name>/<2006-01-02-15:04:05>.<ext>`, with a `-NN` suffix appended
    only on an actual same-second collision (the SL compile cycle makes that
@@ -486,8 +492,8 @@ exactly the bytes uploaded to the viewer (faithful even when that upload is the
 errors-only output of a failed compile -- a real point in time).  Retention is
 best effort: a store error is logged and never blocks the upload.  Retention is
 inactive unless `save` is non-empty **and** at least one of `mirror`/`history`
-is on (each links into objects, so a save with no destination would orphan
-blobs).  Pruning is left to a future version; objects' dedup keeps growth slow.
+is on (otherwise there is no destination).  Pruning is left to a future
+version; objects' dedup keeps history growth slow.
 
 --------------------------------------------------------------------------
 
