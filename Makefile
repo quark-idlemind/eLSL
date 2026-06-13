@@ -4,9 +4,16 @@ lslparse:
 	(cd script && make)
 	go build -buildvcs=false
 
-install: 
+install:
 	(cd script && make)
 	go install -buildvcs=false
+
+# The editor helper bridges lslparse into the SL viewer's external editor.
+helper:
+	go build -buildvcs=false ./cmd/lslhelper
+
+helper/install:
+	go install -buildvcs=false ./cmd/lslhelper
 
 sample:
 	autocmd --clear sample.lsl lslparse -- lslparse sample.lsl

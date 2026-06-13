@@ -1,0 +1,139 @@
+// Command lslhelper bridges lslparse into the Second Life viewer's external
+// editor feature.  The viewer is configured (via the ExternalEditor debug
+// setting) to launch this program with the path of a temporary .lsl file.
+//
+// The helper decodes that file back to the original eLSL, opens the user's
+// editor on a scratch copy, and on every save runs the scratch file through
+// "lslparse -c -e" and writes the result back to the viewer's temp file (which
+// the viewer then re-uploads and compiles).  See Documentation/Helper-Design.md
+// for the full design and Helper.md for the requirements.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"github.com/quark-idlemind/elsl/script"
+)
+
+func main() {
+	cfg, args, err := loadConfig(os.Args[1:])
+	if err != nil {
+		if err == flag.ErrHelp {
+			os.Exit(0)
+		}
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+
+	logger, closeLog := setupLog(cfg)
+	defer closeLog()
+
+	if len(args) != 1 {
+		logger.Printf("usage: lslhelper [flags] <viewer-temp-file>")
+		os.Exit(2)
+	}
+	viewer := args[0]
+
+	// Point script.EncodeDataExternal at the resolved lslparse binary.
+	script.LSLParsePath = cfg.LSLParse
+
+	fileData, err := os.ReadFile(viewer)
+	if err != nil {
+		logger.Printf("cannot read %s: %v", viewer, err)
+		os.Exit(1)
+	}
+
+	elsl, enhanced := decodePipeline(fileData, cfg.Magic)
+	transform := enhanced || cfg.Always
+
+	name := scriptName(viewer)
+	scratch, err := writeScratch(name, elsl)
+	if err != nil {
+		logger.Printf("cannot create scratch file: %v", err)
+		os.Exit(1)
+	}
+
+	sess, err := startSession(cfg, scratch)
+	if err != nil {
+		logger.Printf("cannot launch editor: %v", err)
+		if !cfg.Keep {
+			os.Remove(scratch)
+		}
+		os.Exit(1)
+	}
+
+	logger.Printf("editing %q (transform=%v) scratch=%s", name, transform, scratch)
+
+	sigc := make(chan os.Signal, 1)
+	signal.Notify(sigc, syscall.SIGINT, syscall.SIGTERM)
+
+	w := &watcher{
+		cfg:       cfg,
+		scratch:   scratch,
+		viewer:    viewer,
+		name:      name,
+		transform: transform,
+		log:       logger,
+	}
+	w.run(sess.Done(), sigc)
+
+	sess.cleanup(cfg.Keep)
+	if !cfg.Keep {
+		os.Remove(scratch)
+	}
+}
+
+// writeScratch writes the eLSL to a temp .elsl file named after the script.
+func writeScratch(name string, elsl []byte) (string, error) {
+	base := name
+	if base == "" {
+		base = "script"
+	}
+	base = sanitize(base)
+	path := filepath.Join(os.TempDir(), fmt.Sprintf("%s-%d.elsl", base, os.Getpid()))
+	if err := os.WriteFile(path, elsl, 0644); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// sanitize makes a script name safe for use as a filename component.
+func sanitize(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			return r
+		case r == '-', r == '_', r == '.':
+			return r
+		default:
+			return '_'
+		}
+	}, s)
+}
+
+// setupLog returns a logger and a close function.  With no controlling
+// terminal the default target is a file under the temp dir; "-" selects
+// stderr.
+func setupLog(cfg *Config) (*log.Logger, func()) {
+	if cfg.Log == "-" {
+		return log.New(os.Stderr, "lslhelper: ", log.LstdFlags), func() {}
+	}
+	path := cfg.Log
+	if path == "" {
+		path = filepath.Join(os.TempDir(), fmt.Sprintf("lslhelper-%d.log", os.Getpid()))
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	if err != nil {
+		return log.New(os.Stderr, "lslhelper: ", log.LstdFlags), func() {}
+	}
+	var w io.Writer = f
+	return log.New(w, "lslhelper: ", log.LstdFlags), func() { f.Close() }
+}

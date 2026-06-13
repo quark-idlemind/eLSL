@@ -1,0 +1,520 @@
+# lslparse Editor Helper -- Design
+
+This document specifies a helper program that bridges **lslparse** into the
+Second Life viewer's *external editor* feature.  It is the implementation
+design for the requirements in `Helper.md` (repo root).
+
+The helper supports **macOS** and **Linux**.  The two builds are identical
+except for one thing: how a terminal window (or editor) is spawned.  That
+single difference is isolated behind a build-tagged function; everything else
+is shared.
+
+--------------------------------------------------------------------------
+
+## 1. Role and lifecycle
+
+The SL viewer's `ExternalEditor` debug setting is configured to launch the
+helper, passing the path of a temporary `.lsl` file via `%s`:
+
+```
+/Users/me/bin/lslhelper "%s"
+```
+
+The viewer launches a **fresh helper process per edit session** (each time the
+user opens a script's external editor).  A helper is therefore short-lived and
+owns exactly one script.  Multiple open scripts => multiple helpers, each with
+its own editor window and its own scratch file.  Each helper cleans up after
+itself on exit.
+
+High-level flow:
+
+1. Read the viewer's temp `.lsl` file.
+2. Decode it back to the original eLSL (peel obfuscation, then the comment
+    wrapper).  Decide whether this script is "enhanced" (opt-in marker).
+3. Write the eLSL to a new scratch file (`*.elsl`) in the temp dir.
+4. Spawn the user's editor on the scratch file (terminal on macOS/Linux, or a
+    GUI editor directly).
+5. Watch the scratch file.  On each save, run it through
+    `lslparse -c -e [--path NAME] [--obs]` and write the result back to the
+    viewer's temp `.lsl` file (which the viewer re-uploads/compiles).
+6. When the editor/terminal exits, do a final encode, clean up, and exit.
+
+Non-enhanced scripts are handled transparently: the helper still launches the
+editor, but on save it copies the bytes straight back without invoking
+lslparse (see Section 6).
+
+--------------------------------------------------------------------------
+
+## 2. Repository placement and build
+
+There is no `cmd/` tree yet; introduce one.
+
+```
+cmd/lslhelper/
+  main.go            - flag parsing, orchestration, the supervise loop
+  decode.go          - decodePipeline(fileData) -> (elsl []byte, enhanced bool)
+  encode.go          - encode(elsl) -> ([]byte, error)  (wraps EncodeDataExternal)
+  watch.go           - poll-based file watcher + debounce
+  name.go            - script-name extraction from the temp filename
+  session.go         - Session type, sentinel watcher, direct/GUI launch
+  session_darwin.go  - //go:build darwin   -- open a Terminal window
+  session_linux.go   - //go:build linux    -- open a terminal emulator
+  *_test.go
+```
+
+Module import path: `github.com/quark-idlemind/elsl/cmd/lslhelper`.
+Build: `go build -o ~/bin/lslhelper ./cmd/lslhelper` (add a target to the
+top-level Makefile).  The OS split is handled by Go build tags, so each binary
+compiles in only the launcher it needs.
+
+--------------------------------------------------------------------------
+
+## 3. Required library change (the "trivial" bit)
+
+`script.EncodeDataExternal` currently hardcodes `Home+"/bin/lslparse"`.  Two
+small, low-risk changes to `script/comments.go` (only tests call this function
+today):
+
+### 3.1 Configurable binary path (essential)
+
+```go
+// LSLParse is the path to the lslparse executable invoked by
+// EncodeDataExternal.  It defaults to $HOME/bin/lslparse; callers (e.g. the
+// editor helper) may override it with an absolute path or one resolved via
+// exec.LookPath.
+var LSLParse string
+
+func init() {
+    Home = os.Getenv("HOME")
+    if Home == "" {
+        if u, _ := user.Current(); u != nil {
+            Home = u.HomeDir
+        }
+    }
+    LSLParse = Home + "/bin/lslparse"
+}
+```
+
+(`LSLParse` is assigned inside `init()`, after `Home`, because a package-level
+initializer would run before `Home` is set.)
+
+### 3.2 Return an error (recommended)
+
+So the helper can tell when the lslparse *binary itself* could not be run
+(missing/crashed) from a normal run.  Note this is **not** about compile
+errors: with `-e`, lslparse exits 0 and emits compile errors as comments
+(Section 9), so the error return fires only on an execution failure.
+
+```go
+func EncodeDataExternal(data []byte, flags ...string) ([]byte, error) {
+    cmd := exec.Command(LSLParse, flags...)
+    var stdout, stderr bytes.Buffer
+    cmd.Stdout, cmd.Stderr, cmd.Stdin = &stdout, &stderr, bytes.NewReader(data)
+    if err := cmd.Run(); err != nil {
+        var w bytes.Buffer
+        fmt.Fprintf(&w, "// Failed: %v\n", err)
+        w.Write(stderr.Bytes())
+        w.Write(stdout.Bytes())
+        return w.Bytes(), err
+    }
+    out := stdout.Bytes()
+    for len(out) > 1 && out[len(out)-1] == '\n' && out[len(out)-2] == '\n' {
+        out = out[:len(out)-1]
+    }
+    return out, nil
+}
+```
+
+Only `script/comments_test.go` (two call sites) needs the extra return value.
+If you prefer to keep the single-return signature, the helper can instead
+detect failure by the `Failed:`/`// Failed:` sentinel prefix -- functional but
+less clean.  The path var (3.1) is the only strictly required change.
+
+--------------------------------------------------------------------------
+
+## 4. Configuration
+
+Resolution order for each setting: command-line flag > environment variable >
+auto-detected default.
+
+| Setting    | Flag           | Env                    | Default                                   |
+|------------|----------------|------------------------|-------------------------------------------|
+| editor     | `--editor`     | `$VISUAL`, `$EDITOR`   | `vi`                                      |
+| terminal   | `--terminal`   | `$LSL_HELPER_TERMINAL` | macOS: Terminal.app; Linux: autodetect    |
+| gui mode   | `--gui`        | --                     | off (use a terminal)                      |
+| lslparse   | `--lslparse`   | `$LSLPARSE`            | `exec.LookPath("lslparse")`, else `$HOME/bin/lslparse` |
+| magic      | `--magic`      | `$LSL_HELPER_MAGIC`    | `//@`                                      |
+| always     | `--always`     | --                     | off (transform only magic scripts)        |
+| obfuscate  | `--obs`        | --                     | off                                       |
+| extra args | `--flags`      | --                     | (none, e.g. `--norc`, `-D NAME=VAL`)      |
+| poll       | `--poll`       | --                     | 250ms                                     |
+| log        | `--log`        | --                     | `<tmpdir>/lslhelper-<pid>.log`            |
+| keep       | `--keep`       | --                     | off (delete scratch file on exit)         |
+
+The helper resolves `--lslparse` once at startup and assigns it to
+`script.LSLParse`.
+
+Linux terminal autodetect order: `$LSL_HELPER_TERMINAL`, then the first of
+`x-terminal-emulator`, `gnome-terminal`, `konsole`, `xterm` found on `PATH`.
+Because terminals disagree on the "run this command" flag (`-e` vs `--` vs
+`-x`), the resolved terminal carries its own argv template (Section 7.2).
+
+### 4.1 Config file and custom launcher
+
+The config file is `$XDG_CONFIG_HOME/lslparse/helper.conf` (default
+`~/.config/lslparse/helper.conf`), overridable with `$LSL_HELPER_CONFIG` or
+`--config`.  Format is `key = value`, one per line; `#` comments and blank
+lines are ignored; `~` and `$VARS` are expanded in path values.  Every key in
+the Section 4 table is also a config key.
+
+Precedence per setting is: **flag > config file > environment > built-in
+default** (implemented by computing the config/env/default value first and
+using it as the flag's default, so an explicit flag wins and an absent one does
+not).  The config file beating the environment is deliberate: a stray global
+`$EDITOR` should not override a helper config the user wrote on purpose.
+
+The `launcher` key lets the user replace the platform launcher entirely with
+their own script.  The contract is intentionally minimal: **the launcher
+receives exactly one argument -- the path of a shell script -- and must run it
+in a new terminal window** (effectively `sh "$1"`).  That shell script is the
+helper's generated wrapper (Section 7.1) with the sentinel-removing EXIT trap,
+so the completion signal keeps working regardless of how the window is opened.
+A launcher ending in `.scpt`/`.applescript` is run via `osascript <launcher>
+<arg>` (the path arrives as `item 1 of argv`); anything else is executed
+directly.  Example `helper.conf`, `launch-linux.sh`, and
+`launch-macos.applescript` ship in `cmd/lslhelper/examples/`.
+
+--------------------------------------------------------------------------
+
+## 5. Decode pipeline
+
+`decodePipeline(fileData) -> (elsl []byte, enhanced bool)`:
+
+```
+1. decoded, _ := code.Decode(fileData)          // peels //64 obfuscation; else passthrough
+2. elsl, wrapped := script.DecodeData(decoded)  // peels //##-- comment wrapper; else passthrough
+3. enhanced := wrapped || hasMagic(elsl, cfg.Magic)
+4. return elsl, enhanced
+```
+
+Why this order:
+
+* `code.Decode` only acts on a leading `//64`; on anything else it returns the
+   input unchanged, so it is safe to always call.  In the obfuscated upload
+   form, the original source is the `//64...` block and decoding yields the raw
+   eLSL directly (no comment wrapper), so step 2 then passes through.
+* `script.DecodeData` peels the `//##-- Start ... End` wrapper and strips the
+   `// ` line prefix.  On unwrapped input it passes through.
+* "Enhanced" is true if the file was wrapped/obfuscated by lslparse (so
+   `wrapped` is set), or its source carries the opt-in magic -- matching
+   `Helper.md`'s "magic comment" gate.  `hasMagic` matches any line that, after
+   leading whitespace, begins with the configurable marker (default `//@`),
+   generalizing `script.IsEnhanced`'s built-in `//@ pre:` check.
+
+This is pure and trivially unit-testable (Section 12).
+
+--------------------------------------------------------------------------
+
+## 6. Scratch file and the magic gate
+
+The decoded eLSL is written to `os.TempDir()/<name>-<pid>.elsl`, where `<name>`
+is the script name from Section 8 (falling back to `script`).  The editor edits
+*this* file; the viewer's `.lsl` file is machine-owned and only written by the
+helper, so there is no edit feedback loop (the two paths are always distinct).
+
+Two save behaviors, chosen once at startup from `enhanced` (and `--always`):
+
+* **Enhanced (transform):** on save, run lslparse and write the compiled,
+   comment-wrapped result back to the viewer file (Section 9).
+* **Not enhanced (passthrough):** on save, copy the scratch bytes verbatim to
+   the viewer file -- no lslparse.  This lets a single helper serve as the
+   external editor for *all* scripts while transforming only the opted-in ones.
+
+`--always` forces transform mode even without the magic marker.
+
+--------------------------------------------------------------------------
+
+## 7. Launching the editor (the only platform-specific code)
+
+### 7.1 The Session abstraction and the completion signal
+
+The hard cross-platform problem is knowing when the user is *done* editing so
+the helper can exit.  Terminal launchers often return immediately (the terminal
+forks a server), so waiting on the spawned PID is unreliable.
+
+Solution: a **sentinel file** removed by the inner shell when the editor exits.
+This makes the completion mechanism identical on both platforms; only the
+"open a window" call differs.
+
+```go
+type Session struct{ done chan struct{} }
+func (s *Session) Done() <-chan struct{} { return s.done }
+```
+
+The inner command always has the shape (a POSIX `EXIT` trap so the sentinel is
+removed even if the user closes the window, sending SIGHUP/SIGTERM -- only
+SIGKILL escapes it):
+
+```sh
+trap 'rm -f "$SENTINEL"' EXIT
+"$EDITOR" "$ELSL"
+```
+
+The helper writes this to a small `run.sh` (avoids shell-quoting hell across
+AppleScript/terminal argv), `chmod 0700`s it, creates `$SENTINEL`, then asks
+the platform launcher to open a window running `run.sh`.  The same poll loop
+that watches the scratch file (Section 9) also watches `$SENTINEL`; when it
+disappears, the loop closes `done`.
+
+`--gui` mode skips the terminal entirely and runs the editor as a foreground
+child (`exec.Command(editor, "--wait"?, elsl)`); `done` closes on `cmd.Wait()`.
+This suits GUI editors with a blocking flag (`code -w`, `subl -w`, `mate -w`).
+No sentinel is needed in that path.
+
+### 7.2 Linux -- `session_linux.go`
+
+```go
+// openTerminal runs scriptPath inside a new terminal window.
+func openTerminal(terminal, scriptPath string) (*exec.Cmd, error)
+```
+
+Resolve `terminal` (Section 4) to an argv template:
+
+| terminal             | argv                                            |
+|----------------------|-------------------------------------------------|
+| xterm                | `xterm -e sh <script>`                          |
+| gnome-terminal       | `gnome-terminal --wait -- sh <script>`          |
+| konsole              | `konsole -e sh <script>`                        |
+| x-terminal-emulator  | `x-terminal-emulator -e sh <script>`            |
+
+Start it with `exec.Command(...).Start()`.  Window lifetime is irrelevant to
+correctness because the sentinel trap, not the PID, signals completion; the
+`*exec.Cmd` is kept only so the helper can reap/kill it on its own shutdown.
+
+### 7.3 macOS -- `session_darwin.go`
+
+```go
+func openTerminal(_ string, scriptPath string) (*exec.Cmd, error)
+```
+
+Use AppleScript (matching Quark's existing environment) to open Terminal.app
+running the script:
+
+```
+osascript -e 'tell application "Terminal"' \
+          -e '  activate' \
+          -e '  do script "exec /bin/sh \"<script>\""' \
+          -e 'end tell'
+```
+
+`osascript` returns immediately, which is fine -- the sentinel is the source of
+truth.  `--terminal iterm` can select an iTerm variant; `--gui` selects the
+direct path (e.g. `open -a "Visual Studio Code" -W` or `code -w`).
+
+This is the *entire* macOS/Linux difference: one `openTerminal` function.
+
+--------------------------------------------------------------------------
+
+## 8. Script-name extraction (--path)
+
+The viewer's temp filename looks like:
+
+```
+.../T/sl_script_<SCRIPT NAME>_<RANDOM_HEX>.lsl
+```
+
+```go
+func scriptName(path string) string {
+    b := strings.TrimSuffix(filepath.Base(path), ".lsl")
+    if !strings.HasPrefix(b, "sl_script_") {
+        return ""                       // unknown layout -> omit --path
+    }
+    b = strings.TrimPrefix(b, "sl_script_")
+    if i := strings.LastIndex(b, "_"); i >= 0 && isHex(b[i+1:]) {
+        b = b[:i]                       // drop the trailing _<hex> run
+    }
+    return b
+}
+```
+
+`--path NAME` is passed to lslparse only when extraction succeeds.  It is
+cosmetic (drives `#path`/error locations), so a miss is harmless -- the
+extraction is deliberately best-effort.  Names containing underscores are
+preserved; only a trailing all-hex segment is treated as the random suffix.
+
+--------------------------------------------------------------------------
+
+## 9. Watching, debouncing, and write-back
+
+Poll-based watcher (no new dependency; uniformly handles the rename-style saves
+that `vi` and friends perform, which inotify-on-a-file would miss):
+
+```
+loop every cfg.Poll (250ms):
+    if sentinel gone: close(done); return
+    st = stat(scratch)
+    if (st.mtime, st.size) unchanged since last: continue
+    settle: sleep cfg.Poll/2; re-stat; if still changing, continue   // debounce
+    content = read(scratch)
+    if sha256(content) == lastHash: continue                         // ignore touches
+    lastHash = sha256(content)
+    process(content)
+```
+
+`process(content)`:
+
+* **Passthrough mode:** write `content` to the viewer file (Section 6).
+* **Transform mode:**
+   ```
+   out, err := encode(content)   // EncodeDataExternal(content, "-c","-e",[--path NAME],[--obs],extra...)
+   if err != nil:                // the lslparse BINARY could not run (missing/crashed)
+       log(out); return          // its "Failed:" block has no wrapped source -- writing it would destroy recoverability
+   writeViewerFile(out)          // ALWAYS write on a normal run -- errors or not
+   ```
+   Compile errors are **not** a failure here.  With `-c -e`, lslparse exits 0
+   and its output always contains the original eLSL wrapped as a comment (from
+   `-c`) plus any errors as `// ...` comments (from `-e`), with no compiled
+   code.  We always write that to the viewer file.  The SL compile then fails,
+   but this is the desired behavior: the user *sees* the error comments in the
+   viewer, and because the source is embedded in the upload, nothing is lost --
+   the work stays fully recoverable (Section 9.1).  `err != nil` happens only
+   when the lslparse *binary* cannot be executed (a helper/environment problem,
+   not a script problem); its `Failed:` block carries no wrapped source, so we
+   skip the write and log instead, leaving the last recoverable upload intact.
+
+**Write-back atomicity.** `writeViewerFile` writes `<viewer>.tmp` in the *same*
+directory and `os.Rename`s it over the target: atomic on POSIX and a single
+filesystem event, so the viewer never reads a half-written file and uploads
+exactly once per save.  A `--inplace` fallback (truncate + single `Write`,
+preserving the inode) is provided for any viewer that watches the inode rather
+than the path.  *Open question (Section 13): confirm which the target viewer
+uses; default to rename.*
+
+On `done`, the supervise loop does one final `process` (to capture a save that
+landed in the last interval), removes the scratch file (unless `--keep`) and
+`run.sh`/sentinel, and returns.
+
+Latency is bounded by the poll interval (~0.25s), negligible here.  If
+sub-100ms ever matters, `fsnotify` could replace the poller behind the same
+`watch.go` interface -- but it would add a dependency and still need
+rename-aware handling, so polling is the recommended default.
+
+### 9.1 Recovery after a failed compile
+
+Because `-c` embeds the original eLSL in *every* upload, a failed compile is
+non-destructive -- this is a core property of the design, not an afterthought.
+
+When the helper writes the `[// errors][wrapped eLSL]` output to the viewer
+file, the viewer uploads it as the script's source.  SL stores script *source*
+independently of whether it compiles, so the source is saved even though the
+bytecode build fails.  The user sees the lslparse error comments; the viewer's
+own build reports a single `(0, 0) : ERROR : Syntax error`, which is expected
+and fine -- the comments are the meaningful diagnostics.  The helper emits only
+the comments on a compile error; it does not synthesize a stub state.
+
+Now the recovery: the user can close the edit window -- at which point writes
+to that temp file are no longer meaningful -- and later reopen the external
+editor on the same script.  The viewer seeds a fresh temp file with the
+script's stored source, i.e. the still-failing `[// errors][wrapped eLSL]`
+text, and launches the helper on it.  The decode pipeline (Section 5) runs
+`code.Decode` then `script.DecodeData`, which strips the wrapper and recovers
+the exact eLSL that failed -- errors and all -- so the user resumes editing
+precisely where they left off and can fix the problem.  No separate "draft" or
+backup store is needed; the upload *is* the backup.
+
+This also keeps recovery in transform mode automatically: the recovered file
+was wrapped, so `DecodeData` reports `wrapped = true`, and (by convention) the
+eLSL still begins with the `//@` magic line, so `hasMagic`/`IsEnhanced` agree.
+The durable opt-in signal is therefore the magic marker carried in the source
+itself, which survives every round trip.
+
+--------------------------------------------------------------------------
+
+## 10. Concurrency and shutdown
+
+* One goroutine: the supervise/poll loop.  `main` blocks on `<-done`.  No
+   shared mutable state, no locks needed.
+* Saves are processed sequentially; a save landing mid-encode is caught on the
+   next tick (the hash guard prevents redundant re-encodes).
+* Signal handling: trap SIGINT/SIGTERM (and the viewer killing the helper) to
+   run the same cleanup (remove scratch/run.sh/sentinel, reap the terminal
+   child) before exit.
+* Because no controlling terminal is attached, all diagnostics go to the log
+   file (`--log`), never to a (nonexistent) stderr console.
+
+--------------------------------------------------------------------------
+
+## 11. Error handling summary
+
+| Situation                          | Behavior                                            |
+|------------------------------------|-----------------------------------------------------|
+| Viewer file unreadable at startup  | log, exit non-zero (nothing to edit)                |
+| Decode yields plain script         | passthrough mode (Section 6)                        |
+| lslparse compile errors            | always written: `-e` errors + `-c` wrapped source; viewer compile fails, user sees errors, upload stays recoverable (9.1) |
+| lslparse binary cannot run         | EncodeDataExternal returns `err`; its output lacks the wrapped source, so skip the write and log -- do not destroy recoverability |
+| lslparse binary missing at startup | LookPath/stat check up front; log a clear message and exit |
+| Editor window force-killed (SIGKILL)| sentinel persists; helper relies on `--poll` plus an optional idle timeout / viewer killing it; documented limitation |
+
+--------------------------------------------------------------------------
+
+## 12. Testing plan
+
+Unit (no SL, no real terminal):
+
+* `name_test.go` -- table of temp filenames -> expected script names (incl.
+   underscores in names, missing prefix, non-hex suffix).
+* `decode_test.go` -- round-trip: feed `script.EncodeData(src)` and
+   `code.Encode(src)` outputs through `decodePipeline`, assert recovered eLSL
+   and the `enhanced` flag; plus a plain non-magic script (enhanced=false) and
+   a `//@`-tagged one (enhanced=true).
+* `watch_test.go` -- drive the poller against a temp file with scripted
+   mtime/content changes; assert debounce and the hash guard.
+
+Integration:
+
+* Point `script.LSLParse` at a stub binary (or the freshly built real one),
+   run the helper in `--gui` mode with `--editor` set to a tiny script that
+   writes known eLSL to the scratch file then exits, and assert the viewer file
+   ends up with the expected lslparse output.  This exercises the whole
+   pipeline without a terminal or the SL viewer.
+
+Manual:
+
+* Configure the viewer's `ExternalEditor` to the built binary and edit a live
+   script end to end (macOS Terminal.app and a Linux terminal emulator).
+
+--------------------------------------------------------------------------
+
+## 13. Open questions / decisions
+
+1. **Write-back mechanism** (rename vs in-place) depends on how the target
+    viewer detects changes.  Default: temp+rename (safe against partial reads).
+    Verify against the actual viewer and flip the default if it follows inodes.
+2. **Default magic marker.**  `Helper.md` notes Quark uses `//@ pre:` but
+    suggests `//@` alone or `//@ lslparse` are reasonable.  Design default:
+    `//@` prefix, configurable via `--magic`.
+3. **fsnotify vs polling.**  Design chooses polling (zero deps, rename-safe).
+    Revisit only if latency becomes a concern.
+4. **GUI editor support.**  `--gui` path is specified but the default is a
+    terminal + `vi`, matching the stated environment.
+
+--------------------------------------------------------------------------
+
+## 14. Why this satisfies the requirements
+
+* Reads the temp `.lsl`, decodes with `code.Decode` + `script.DecodeData`,
+   writes a scratch `.elsl`, launches the editor, and re-runs `lslparse -c -e`
+   on every save back to the viewer file -- exactly the `Helper.md` flow.
+* macOS and Linux share all logic; the *only* divergence is `openTerminal`
+   (build-tagged), as requested.
+* Uses `script.DecodeData` and `script.EncodeDataExternal`; the lone library
+   change is making the lslparse path configurable (plus an optional error
+   return) -- the "trivial issue" you anticipated.
+* `--path NAME` is derived from the temp filename, and the `//@` magic marker
+   gates which scripts are transformed -- both per the `Helper.md` "things to
+   consider" notes.
+* Compile errors are surfaced, not hidden: `-c -e` output (errors as comments +
+   the original eLSL wrapped as a comment) is always written to the viewer
+   file, so the user sees the errors and -- because the source is embedded --
+   can close the window, reopen the external editor later, and have the helper
+   recover the failing eLSL via `DecodeData` to keep working (Section 9.1).
