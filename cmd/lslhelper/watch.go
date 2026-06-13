@@ -88,7 +88,13 @@ func (w *watcher) process(content []byte) {
 		}
 		return
 	}
-	out, err := encode(content, w.name, w.cfg)
+	// A "//@ path:" directive the user adds while editing takes effect on the
+	// next save; otherwise fall back to the startup (filename-derived) name.
+	name := w.name
+	if d := declaredName(content, w.cfg.Magic); d != "" {
+		name = d
+	}
+	out, err := encode(content, name, w.cfg)
 	if err != nil {
 		// The lslparse binary could not be run; its output carries no wrapped
 		// source, so leave the last recoverable upload in place.  Compile

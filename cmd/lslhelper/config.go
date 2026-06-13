@@ -1,13 +1,15 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
+	"github.com/pborman/getopt/v2"
+	"github.com/pborman/options"
 	"github.com/quark-idlemind/elsl/script"
 )
 
@@ -15,19 +17,20 @@ import (
 // from, in decreasing precedence: an explicit command-line flag, the config
 // file, an environment variable, then a built-in default.
 type Config struct {
-	Editor   string        // editor command, e.g. "vi" or "code -w"
-	Terminal string        // terminal emulator (Linux); "" means autodetect
-	GUI      bool          // run the editor directly (no terminal window)
-	LSLParse string        // path to the lslparse binary
-	Magic    string        // opt-in marker prefix, e.g. "//@"
-	Always   bool          // transform even without the magic marker
-	Obs      bool          // pass --obs to lslparse (obfuscated upload)
-	Flags    []string      // extra flags passed through to lslparse
-	Poll     time.Duration // file-watch poll interval
-	Log      string        // diagnostics log file ("-" means stderr)
-	Launcher string        // custom launcher script/AppleScript (overrides openTerminal)
-	Keep     bool          // keep the scratch .elsl file on exit (debugging)
-	Inplace  bool          // write the viewer file in place instead of temp+rename
+	Editor    string        // editor command, e.g. "vi" or "code -w"
+	Terminal  string        // terminal emulator (Linux); "" means autodetect
+	GUI       bool          // run the editor directly (no terminal window)
+	LSLParse  string        // path to the lslparse binary
+	Magic     string        // opt-in marker prefix, e.g. "//@"
+	NameRegex string        // override for extracting the script name from the path
+	Always    bool          // transform even without the magic marker
+	Obs       bool          // pass --obs to lslparse (obfuscated upload)
+	Flags     []string      // extra flags passed through to lslparse
+	Poll      time.Duration // file-watch poll interval
+	Log       string        // diagnostics log file ("-" means stderr)
+	Launcher  string        // custom launcher script/AppleScript (overrides openTerminal)
+	Keep      bool          // keep the scratch .elsl file on exit (debugging)
+	Inplace   bool          // write the viewer file in place instead of temp+rename
 }
 
 // configPath returns the path to the helper config file, honoring (in order)
@@ -116,13 +119,35 @@ func splitFlags(s string) []string {
 	})
 }
 
+// cliOptions mirrors Config for command-line parsing via the pborman/options
+// package (the same package main.go uses).  Each field's pre-set value is the
+// getopt default, so an explicit flag overrides it while an absent flag keeps
+// the config/env-resolved value.  Flags is a single string here (split into
+// Config.Flags); Config is the --config path, consumed earlier by configPath.
+type cliOptions struct {
+	Help      bool          `getopt:"--help -h          show this help and exit"`
+	Config    string        `getopt:"--config=PATH      path to the config file"`
+	Editor    string        `getopt:"--editor=CMD       editor command"`
+	Terminal  string        `getopt:"--terminal=NAME    terminal emulator (Linux)"`
+	GUI       bool          `getopt:"--gui              launch the editor directly (no terminal)"`
+	LSLParse  string        `getopt:"--lslparse=PATH    path to the lslparse binary"`
+	Magic     string        `getopt:"--magic=MARK       opt-in comment marker"`
+	NameRegex string        `getopt:"--name-regex=RE    regex whose group 1 is the script name"`
+	Always    bool          `getopt:"--always           transform even without the magic marker"`
+	Obs       bool          `getopt:"--obs              obfuscate the upload (lslparse --obs)"`
+	Flags     string        `getopt:"--flags=ARGS       extra flags passed through to lslparse"`
+	Poll      time.Duration `getopt:"--poll=DURATION    file-watch poll interval"`
+	Log       string        `getopt:"--log=PATH         log file (- means stderr)"`
+	Launcher  string        `getopt:"--launcher=PATH    custom launcher script/AppleScript"`
+	Keep      bool          `getopt:"--keep             keep the scratch file on exit"`
+	Inplace   bool          `getopt:"--inplace          write the viewer file in place"`
+}
+
 // loadConfig resolves all settings and returns the config plus the remaining
 // positional arguments (the viewer temp-file path).
 func loadConfig(argv []string) (*Config, []string, error) {
 	file := loadConfigFile(configPath(argv))
 
-	// Defaults from (config > env > built-in), used as the flag defaults so
-	// that an explicit flag overrides them and an absent flag does not.
 	lslDef := script.LSLParsePath
 	if p, err := lookLSLParse(); err == nil {
 		lslDef = p
@@ -136,53 +161,71 @@ func loadConfig(argv []string) (*Config, []string, error) {
 		}
 	}
 
-	cfg := &Config{
-		Editor:   firstNonEmpty(file["editor"], os.Getenv("VISUAL"), os.Getenv("EDITOR"), "vi"),
-		Terminal: firstNonEmpty(file["terminal"], os.Getenv("LSL_HELPER_TERMINAL")),
-		GUI:      truthy(file["gui"]),
-		LSLParse: firstNonEmpty(file["lslparse"], os.Getenv("LSLPARSE"), lslDef),
-		Magic:    firstNonEmpty(file["magic"], os.Getenv("LSL_HELPER_MAGIC"), "//@"),
-		Always:   truthy(file["always"]),
-		Obs:      truthy(file["obs"]),
-		Flags:    splitFlags(file["flags"]),
-		Poll:     poll,
-		Log:      firstNonEmpty(file["log"], os.Getenv("LSL_HELPER_LOG")),
-		Launcher: firstNonEmpty(file["launcher"], os.Getenv("LSL_HELPER_LAUNCHER")),
-		Keep:     truthy(file["keep"]),
-		Inplace:  truthy(file["inplace"]),
+	// Pre-populate from (config file > environment > built-in default); these
+	// become the getopt defaults below.
+	o := &cliOptions{
+		Editor:    firstNonEmpty(file["editor"], os.Getenv("VISUAL"), os.Getenv("EDITOR"), "vi"),
+		Terminal:  firstNonEmpty(file["terminal"], os.Getenv("LSL_HELPER_TERMINAL")),
+		GUI:       truthy(file["gui"]),
+		LSLParse:  firstNonEmpty(file["lslparse"], os.Getenv("LSLPARSE"), lslDef),
+		Magic:     firstNonEmpty(file["magic"], os.Getenv("LSL_HELPER_MAGIC"), "//@"),
+		NameRegex: file["name-regex"],
+		Always:    truthy(file["always"]),
+		Obs:       truthy(file["obs"]),
+		Flags:     file["flags"],
+		Poll:      poll,
+		Log:       firstNonEmpty(file["log"], os.Getenv("LSL_HELPER_LOG")),
+		Launcher:  firstNonEmpty(file["launcher"], os.Getenv("LSL_HELPER_LAUNCHER")),
+		Keep:      truthy(file["keep"]),
+		Inplace:   truthy(file["inplace"]),
 	}
 
-	fs := flag.NewFlagSet("lslhelper", flag.ContinueOnError)
-	var extra string
-	fs.String("config", "", "path to the config file")
-	fs.StringVar(&cfg.Editor, "editor", cfg.Editor, "editor command")
-	fs.StringVar(&cfg.Terminal, "terminal", cfg.Terminal, "terminal emulator (Linux)")
-	fs.BoolVar(&cfg.GUI, "gui", cfg.GUI, "launch the editor directly (no terminal)")
-	fs.StringVar(&cfg.LSLParse, "lslparse", cfg.LSLParse, "path to the lslparse binary")
-	fs.StringVar(&cfg.Magic, "magic", cfg.Magic, "opt-in comment marker")
-	fs.BoolVar(&cfg.Always, "always", cfg.Always, "transform even without the magic marker")
-	fs.BoolVar(&cfg.Obs, "obs", cfg.Obs, "obfuscate the upload (lslparse --obs)")
-	fs.StringVar(&extra, "flags", "", "extra flags passed through to lslparse")
-	fs.DurationVar(&cfg.Poll, "poll", cfg.Poll, "file-watch poll interval")
-	fs.StringVar(&cfg.Log, "log", cfg.Log, "log file (\"-\" for stderr)")
-	fs.StringVar(&cfg.Launcher, "launcher", cfg.Launcher, "custom launcher script/AppleScript")
-	fs.BoolVar(&cfg.Keep, "keep", cfg.Keep, "keep the scratch file on exit")
-	fs.BoolVar(&cfg.Inplace, "inplace", cfg.Inplace, "write the viewer file in place")
-
-	if err := fs.Parse(argv); err != nil {
+	// Use an explicit getopt.Set so we can print usage for --help.  getopt
+	// expects argv[0] to be the program name.
+	set := getopt.New()
+	set.SetProgram("lslhelper")
+	set.SetParameters("<viewer-temp-file>")
+	if err := options.RegisterSet("lslhelper", o, set); err != nil {
 		return nil, nil, err
 	}
-	if extra != "" {
-		cfg.Flags = splitFlags(extra)
+	if err := set.Getopt(append([]string{"lslhelper"}, argv...), nil); err != nil {
+		return nil, nil, err
 	}
+	if o.Help {
+		set.PrintUsage(os.Stdout)
+		os.Exit(0)
+	}
+	args := set.Args()
 
-	// Expand "~" and $VARS in path-valued settings.
-	cfg.LSLParse = expandPath(cfg.LSLParse)
-	cfg.Launcher = expandPath(cfg.Launcher)
+	cfg := &Config{
+		Editor:    o.Editor,
+		Terminal:  o.Terminal,
+		GUI:       o.GUI,
+		LSLParse:  expandPath(o.LSLParse),
+		Magic:     o.Magic,
+		NameRegex: o.NameRegex,
+		Always:    o.Always,
+		Obs:       o.Obs,
+		Flags:     splitFlags(o.Flags),
+		Poll:      o.Poll,
+		Log:       o.Log,
+		Launcher:  expandPath(o.Launcher),
+		Keep:      o.Keep,
+		Inplace:   o.Inplace,
+	}
 	if cfg.Log != "" && cfg.Log != "-" {
 		cfg.Log = expandPath(cfg.Log)
 	}
-	return cfg, fs.Args(), nil
+
+	// Validate the name regex up front so a bad pattern is reported once,
+	// rather than silently falling back per call.
+	if cfg.NameRegex != "" {
+		if _, err := regexp.Compile(cfg.NameRegex); err != nil {
+			fmt.Fprintf(os.Stderr, "ignoring invalid name-regex %q: %v\n", cfg.NameRegex, err)
+			cfg.NameRegex = ""
+		}
+	}
+	return cfg, args, nil
 }
 
 // expandPath expands a leading "~" and any $VARS in a path.

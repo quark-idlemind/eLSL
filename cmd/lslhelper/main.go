@@ -10,7 +10,6 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -26,9 +25,6 @@ import (
 func main() {
 	cfg, args, err := loadConfig(os.Args[1:])
 	if err != nil {
-		if err == flag.ErrHelp {
-			os.Exit(0)
-		}
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
@@ -37,8 +33,7 @@ func main() {
 	defer closeLog()
 
 	if len(args) != 1 {
-		logger.Printf("usage: lslhelper [flags] <viewer-temp-file>")
-		os.Exit(2)
+		fatal(logger, 2, "usage: lslhelper [options] <viewer-temp-file>")
 	}
 	viewer := args[0]
 
@@ -47,27 +42,24 @@ func main() {
 
 	fileData, err := os.ReadFile(viewer)
 	if err != nil {
-		logger.Printf("cannot read %s: %v", viewer, err)
-		os.Exit(1)
+		fatal(logger, 1, "cannot read %s: %v", viewer, err)
 	}
 
 	elsl, enhanced := decodePipeline(fileData, cfg.Magic)
 	transform := enhanced || cfg.Always
 
-	name := scriptName(viewer)
+	name := resolveName(elsl, viewer, cfg.Magic, cfg.NameRegex)
 	scratch, err := writeScratch(name, elsl)
 	if err != nil {
-		logger.Printf("cannot create scratch file: %v", err)
-		os.Exit(1)
+		fatal(logger, 1, "cannot create scratch file: %v", err)
 	}
 
 	sess, err := startSession(cfg, scratch)
 	if err != nil {
-		logger.Printf("cannot launch editor: %v", err)
 		if !cfg.Keep {
 			os.Remove(scratch)
 		}
-		os.Exit(1)
+		fatal(logger, 1, "cannot launch editor: %v", err)
 	}
 
 	logger.Printf("editing %q (transform=%v) scratch=%s", name, transform, scratch)
@@ -89,6 +81,15 @@ func main() {
 	if !cfg.Keep {
 		os.Remove(scratch)
 	}
+}
+
+// fatal logs a startup failure to both the log and stderr (so an interactive
+// run sees it even though routine logging goes to a file), then exits.
+func fatal(logger *log.Logger, code int, format string, a ...any) {
+	msg := fmt.Sprintf(format, a...)
+	logger.Print(msg)
+	fmt.Fprintln(os.Stderr, "lslhelper: "+msg)
+	os.Exit(code)
 }
 
 // writeScratch writes the eLSL to a temp .elsl file named after the script.

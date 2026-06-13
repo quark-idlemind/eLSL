@@ -144,6 +144,7 @@ auto-detected default.
 | gui mode   | `--gui`        | --                     | off (use a terminal)                      |
 | lslparse   | `--lslparse`   | `$LSLPARSE`            | `exec.LookPath("lslparse")`, else `$HOME/bin/lslparse` |
 | magic      | `--magic`      | `$LSL_HELPER_MAGIC`    | `//@`                                      |
+| name-regex | `--name-regex` | --                     | (none; built-in `sl_script_` heuristic)   |
 | always     | `--always`     | --                     | off (transform only magic scripts)        |
 | obfuscate  | `--obs`        | --                     | off                                       |
 | extra args | `--flags`      | --                     | (none, e.g. `--norc`, `-D NAME=VAL`)      |
@@ -315,32 +316,38 @@ This is the *entire* macOS/Linux difference: one `openTerminal` function.
 
 --------------------------------------------------------------------------
 
-## 8. Script-name extraction (--path)
+## 8. Script naming (--path)
 
-The viewer's temp filename looks like:
+The name is resolved from two sources, in order:
 
-```
-.../T/sl_script_<SCRIPT NAME>_<RANDOM_HEX>.lsl
-```
+1. **A name the script declares for itself** via a directive line
+    `<magic> path: NAME` (e.g. `//@ path: project/Greeter.lsl`).  `NAME` may be
+    quoted (to allow spaces) and may contain `/`.  This is the robust source --
+    the script names itself rather than relying on reverse-engineering a
+    filename.  `//@` lines are lexed as `MAGIC` and preserved as comments by
+    lslparse, so the directive survives a round trip; the helper reads it
+    straight from the eLSL via `declaredName`.
 
-```go
-func scriptName(path string) string {
-    b := strings.TrimSuffix(filepath.Base(path), ".lsl")
-    if !strings.HasPrefix(b, "sl_script_") {
-        return ""                       // unknown layout -> omit --path
-    }
-    b = strings.TrimPrefix(b, "sl_script_")
-    if i := strings.LastIndex(b, "_"); i >= 0 && isHex(b[i+1:]) {
-        b = b[:i]                       // drop the trailing _<hex> run
-    }
-    return b
-}
-```
+2. **The viewer's temp filename**, which by default looks like:
 
-`--path NAME` is passed to lslparse only when extraction succeeds.  It is
-cosmetic (drives `#path`/error locations), so a miss is harmless -- the
-extraction is deliberately best-effort.  Names containing underscores are
-preserved; only a trailing all-hex segment is treated as the random suffix.
+    ```
+    .../T/sl_script_<SCRIPT NAME>_<RANDOM_HEX>.lsl
+    ```
+
+    A built-in heuristic strips `sl_script_` and a trailing all-hex `_<hex>`
+    run (underscores within the name are preserved).  A configurable
+    `name-regex` overrides it: capture group 1 is the name, so the user can
+    adapt to a future viewer naming change (a non-match yields no name).
+
+`--path NAME` is passed to lslparse only when a name is found.  It is cosmetic
+(drives `#path`/error locations, and later the cache/history key), so a miss is
+harmless.  Resolution timing differs by use:
+
+* The **scratch filename** uses the name resolved once at startup (it cannot
+   change while the editor holds the file open).
+* The **`--path` for each save** is re-resolved from the *current* scratch
+   content (Section 9), so a `//@ path:` directive the user adds mid-session
+   takes effect on the next save; the startup name is the fallback.
 
 --------------------------------------------------------------------------
 

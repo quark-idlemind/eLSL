@@ -2,19 +2,70 @@ package main
 
 import (
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
-// scriptName extracts the Second Life script name from the viewer's temporary
-// file name, which looks like:
+// resolveName decides the script's name (used for --path and the scratch file
+// name).  A name the source declares for itself wins; otherwise it is derived
+// from the viewer's temp file name.  Returns "" when nothing can be
+// determined, in which case the caller omits --path (it only affects
+// diagnostics, so a miss is harmless).
+func resolveName(elsl []byte, viewerPath, magic, nameRegex string) string {
+	if n := declaredName(elsl, magic); n != "" {
+		return n
+	}
+	return scriptName(viewerPath, nameRegex)
+}
+
+// declaredName returns a name the source declares via a "<magic> path: NAME"
+// directive line, or "" if none.  NAME may be quoted (to allow spaces) and may
+// contain '/' (e.g. "project/main.lsl").  lslparse preserves "//@" lines as
+// comments, so the directive survives a round trip; the helper reads it here
+// directly from the eLSL.
+func declaredName(elsl []byte, magic string) string {
+	if magic == "" {
+		return ""
+	}
+	for _, line := range strings.Split(string(elsl), "\n") {
+		s := strings.TrimLeft(line, " \t")
+		if !strings.HasPrefix(s, magic) {
+			continue
+		}
+		s = strings.TrimSpace(s[len(magic):])
+		if !strings.HasPrefix(s, "path:") {
+			continue
+		}
+		v := strings.TrimSpace(s[len("path:"):])
+		v = strings.Trim(v, `"'`)
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// scriptName extracts the script name from the viewer's temporary file name,
+// which by default looks like:
 //
 //	.../T/sl_script_<SCRIPT NAME>_<RANDOM_HEX>.lsl
 //
-// It returns "" when the name does not match that layout, in which case the
-// caller omits --path (it only affects diagnostics, so a miss is harmless).
-// A trailing all-hex "_<hex>" segment is treated as the random suffix; any
-// underscores within the script name itself are preserved.
-func scriptName(path string) string {
+// If pattern is non-empty it is used instead: the first capture group of the
+// regular expression applied to the full path is the name (and a non-match
+// yields ""), letting the user adapt to a future viewer naming change.  With
+// no pattern, a trailing all-hex "_<hex>" segment is treated as the random
+// suffix; underscores within the script name itself are preserved.
+func scriptName(path, pattern string) string {
+	if pattern != "" {
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return "" // invalid patterns are reported at config load
+		}
+		if m := re.FindStringSubmatch(path); len(m) > 1 {
+			return m[1]
+		}
+		return ""
+	}
 	b := filepath.Base(path)
 	b = strings.TrimSuffix(b, ".lsl")
 	if !strings.HasPrefix(b, "sl_script_") {

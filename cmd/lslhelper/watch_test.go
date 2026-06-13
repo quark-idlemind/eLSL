@@ -18,7 +18,7 @@ func newTestWatcher(t *testing.T, transform bool) (*watcher, string, string) {
 		t.Fatal(err)
 	}
 	w := &watcher{
-		cfg:       &Config{Poll: 10 * time.Millisecond},
+		cfg:       &Config{Poll: 10 * time.Millisecond, Magic: "//@"},
 		scratch:   scratch,
 		viewer:    viewer,
 		name:      "S",
@@ -78,6 +78,33 @@ func TestProcessSkipsOnLSLParseFailure(t *testing.T) {
 	got, _ := os.ReadFile(viewer)
 	if string(got) != "seed" {
 		t.Errorf("viewer = %q, want it left as %q", got, "seed")
+	}
+}
+
+func TestProcessUsesDeclaredName(t *testing.T) {
+	var gotFlags []string
+	saved := runLSLParse
+	runLSLParse = func(data []byte, flags ...string) ([]byte, error) {
+		gotFlags = flags
+		return data, nil
+	}
+	defer func() { runLSLParse = saved }()
+
+	w, scratch, _ := newTestWatcher(t, true) // startup name is "S"
+	if err := os.WriteFile(scratch, []byte("//@ path: Declared\ndefault{}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	w.processIfChanged()
+
+	// The directive in the edited content overrides the startup name.
+	var path string
+	for i, f := range gotFlags {
+		if f == "--path" && i+1 < len(gotFlags) {
+			path = gotFlags[i+1]
+		}
+	}
+	if path != "Declared" {
+		t.Errorf("--path = %q, want %q", path, "Declared")
 	}
 }
 

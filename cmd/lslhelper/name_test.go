@@ -15,9 +15,57 @@ func TestScriptName(t *testing.T) {
 		{"/tmp/notascript.lsl", ""},               // missing prefix
 		{"/tmp/sl_script_.lsl", ""},               // empty name
 	} {
-		if got := scriptName(tt.path); got != tt.want {
+		if got := scriptName(tt.path, ""); got != tt.want {
 			t.Errorf("scriptName(%q) = %q, want %q", tt.path, got, tt.want)
 		}
+	}
+}
+
+func TestScriptNameRegex(t *testing.T) {
+	pat := `^.*/sl_script_(.*)_[^_]*\.lsl$`
+	for _, tt := range []struct {
+		path string
+		want string
+	}{
+		{"/tmp/sl_script_MyScript_1a2b3c4d.lsl", "MyScript"},
+		{"/tmp/sl_script_My_Script_deadbeef.lsl", "My_Script"}, // greedy group keeps underscores
+		{"/tmp/other_file.lsl", ""},                            // no match
+	} {
+		if got := scriptName(tt.path, pat); got != tt.want {
+			t.Errorf("scriptName(%q, regex) = %q, want %q", tt.path, got, tt.want)
+		}
+	}
+}
+
+func TestDeclaredName(t *testing.T) {
+	for _, tt := range []struct {
+		src, magic, want string
+	}{
+		{"//@ path: project/main.lsl\ndefault{}", "//@", "project/main.lsl"},
+		{"//@ pre:\n//@ path: Greeter\ndefault{}", "//@", "Greeter"},
+		{"//@ path: \"my script.lsl\"\n", "//@", "my script.lsl"}, // quoted, spaces
+		{"  //@ path: Indented\n", "//@", "Indented"},             // leading whitespace
+		{"//@path:Tight\n", "//@", "Tight"},                       // no spaces
+		{"//# path: Custom\n", "//#", "Custom"},                   // custom marker
+		{"//@ pre:\ndefault{}", "//@", ""},                        // no path directive
+		{"default{}", "//@", ""},                                  // no magic at all
+	} {
+		if got := declaredName([]byte(tt.src), tt.magic); got != tt.want {
+			t.Errorf("declaredName(%q, %q) = %q, want %q", tt.src, tt.magic, got, tt.want)
+		}
+	}
+}
+
+func TestResolveNamePrecedence(t *testing.T) {
+	// A declared path wins over the filename.
+	src := []byte("//@ path: Declared\ndefault{}")
+	if got := resolveName(src, "/tmp/sl_script_FromFile_deadbeef.lsl", "//@", ""); got != "Declared" {
+		t.Errorf("resolveName = %q, want %q (declared wins)", got, "Declared")
+	}
+	// With no directive, fall back to the filename.
+	src = []byte("default{}")
+	if got := resolveName(src, "/tmp/sl_script_FromFile_deadbeef.lsl", "//@", ""); got != "FromFile" {
+		t.Errorf("resolveName = %q, want %q (filename fallback)", got, "FromFile")
 	}
 }
 
