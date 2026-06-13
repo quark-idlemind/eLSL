@@ -155,6 +155,11 @@ auto-detected default.
 | history    | `--history`    | --                     | off                                       |
 | data-dir   | `--data-dir`   | `$XDG_DATA_HOME`       | `$XDG_DATA_HOME/lslparse` else `~/.local/share/lslparse` |
 
+`--flags` and `--save` are list options: each accepts a comma- or
+whitespace-separated value and may be repeated, so `--save lsl,elsl` and
+`--save lsl --save elsl` are equivalent (and likewise in the config file).
+`save` additionally understands `both` (= `lsl,elsl`) and `none`.
+
 The opt-in marker is **not** configurable: it is fixed at `//@` to match
 lslparse's lexer (which treats `//@` at column 0 as a `MAGIC` token), so the
 helper and lslparse cannot disagree about which scripts are enhanced.
@@ -170,16 +175,22 @@ Because terminals disagree on the "run this command" flag (`-e` vs `--` vs
 ### 4.1 Config file and custom launcher
 
 The config file is `$XDG_CONFIG_HOME/lslparse/helper.conf` (default
-`~/.config/lslparse/helper.conf`), overridable with `$LSL_HELPER_CONFIG` or
-`--config`.  Format is `key = value`, one per line; `#` comments and blank
-lines are ignored; `~` and `$VARS` are expanded in path values.  Every key in
-the Section 4 table is also a config key.
+`~/.config/lslparse/helper.conf`), read first and then layered over by a
+`$LSL_HELPER_CONFIG` or `--config` file.  Format is `key = value`, one per
+line, where `key` is an option's long name; `#` comments (whole-line or
+trailing) and blank lines are ignored, `\X` is a literal `X`, and a
+double-quoted value is kept verbatim; `~` and `$VARS` are expanded in path
+values.  Every key in the Section 4 table is also a config key.
 
 Precedence per setting is: **flag > config file > environment > built-in
-default** (implemented by computing the config/env/default value first and
-using it as the flag's default, so an explicit flag wins and an absent one does
-not).  The config file beating the environment is deliberate: a stray global
-`$EDITOR` should not override a helper config the user wrote on purpose.
+default**.  The option struct (`Config` in `config.go`) is both the
+command-line option set parsed by `github.com/pborman/options` and the resolved
+configuration: env vars and built-in defaults pre-set the struct fields, the
+config file is applied over them via an `options.Flags` reader before the
+command line is parsed (so an explicit flag wins), and a few fields are
+normalized afterwards (path expansion, `--flags`/`--save` splitting).  The
+config file beating the environment is deliberate: a stray global `$EDITOR`
+should not override a helper config the user wrote on purpose.
 
 The `launcher` key lets the user replace the platform launcher entirely with
 their own script.  The contract is intentionally minimal: **the launcher
