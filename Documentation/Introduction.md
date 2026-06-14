@@ -302,3 +302,45 @@ tail -F ~/.cache/lslparse/lslhelper.log
 - [Helper-Design.md](Helper-Design.md) covers lslhelper in depth: the full
   config/flag set, version retention, terminal appearance, and how the
   edit/save/upload loop works.
+
+--------------------------------------------------------------------------
+
+## Appendix: Windows (not supported -- a sketch only)
+
+> **There are no plans to port these tools to Windows.**  Both are developed and
+> used on macOS and Linux.  This section is an educated *guess* at what a port
+> would involve, for the curious or for anyone who might attempt it -- it
+> describes work that has **not been done** and may be wrong in the details.
+
+**lslparse would likely port easily.**  It is pure Go with no process- or
+OS-specific code; it reads a file or standard input and writes standard output.
+The only friction is a few spots that read `$HOME` directly (for `.lslrc` and
+the definitions cache), which would need `os.UserHomeDir()` so they resolve on
+Windows, plus tolerance for `\r\n` line endings.  A day's mechanical work.
+
+**lslhelper is where the real work is**, because its job is precisely the
+platform-specific part: launching an editor and detecting when editing ends.
+Today it does this with POSIX machinery -- a FIFO the editor's wrapper writes
+its PID to, `kill(pid, 0)` to watch liveness, a `/bin/sh` wrapper script, and
+terminal emulators (xterm/Terminal.app/...).  None of that exists on Windows, so
+a port would need a new backend: a Windows way to launch the editor, a Windows
+way to know it has exited, and Windows command/path conventions in place of
+`sh`, `shQuote`, and the XDG directories.  The good news is that the
+platform-specific code is already isolated (per-OS `session_*.go` files behind
+one `openTerminal` seam), so this is *adding a backend*, not rewriting.
+
+**The cheap version: GUI-only.**  Most of that machinery exists to make a
+*terminal* editor like `vi` work, because a terminal window detaches from the
+helper.  A GUI editor that blocks until you close the file (`code -w`, and most
+Windows editors) can simply be launched as a child process and waited on -- no
+FIFO, no wrapper, no terminal.  So the realistic first target on Windows is
+`--gui` only: run the editor directly, `Wait()` for it, done.  That skips nearly
+all the hard parts and covers how most Windows users would edit anyway.  Much of
+the rest (the file watcher, the version store, decoding, and even the OSC title
+and colors, which Windows Terminal honors) carries over largely unchanged.
+
+**Or skip the port: WSL.**  Running the existing Linux build inside the Windows
+Subsystem for Linux works in principle; the awkward seam is that the viewer runs
+on the Windows side and writes the temp file to a Windows path, and launching a
+Linux editor window from WSL needs extra plumbing.  A stopgap, not a clean
+answer.
