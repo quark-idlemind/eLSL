@@ -3,6 +3,7 @@ package main
 import (
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -26,6 +27,33 @@ func TestTitleFor(t *testing.T) {
 		if got := titleFor(tt.format, tt.name); got != tt.want {
 			t.Errorf("titleFor(%q, %q) = %q, want %q", tt.format, tt.name, got, tt.want)
 		}
+	}
+}
+
+// TestTerminalArgv covers the Linux terminal argv templates -- including the
+// --term-profile insertion and the gnome-terminal "--" separator -- which the
+// live launch tests cannot reach without a real terminal on a Linux display.
+// terminalArgv is build-tag-free precisely so this runs everywhere.
+func TestTerminalArgv(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		term, profile string
+		want          []string
+	}{
+		{"xterm", "/usr/bin/xterm", "", []string{"/usr/bin/xterm", "-e", "sh", "/r.sh"}},
+		{"xterm ignores profile", "xterm", "LSL", []string{"xterm", "-e", "sh", "/r.sh"}},
+		{"x-terminal-emulator", "x-terminal-emulator", "", []string{"x-terminal-emulator", "-e", "sh", "/r.sh"}},
+		{"gnome-terminal", "/usr/bin/gnome-terminal", "", []string{"/usr/bin/gnome-terminal", "--wait", "--", "sh", "/r.sh"}},
+		{"gnome-terminal profile", "gnome-terminal", "LSL", []string{"gnome-terminal", "--profile", "LSL", "--wait", "--", "sh", "/r.sh"}},
+		{"konsole", "konsole", "", []string{"konsole", "-e", "sh", "/r.sh"}},
+		{"konsole profile", "/usr/bin/konsole", "LSL", []string{"/usr/bin/konsole", "--profile", "LSL", "-e", "sh", "/r.sh"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := terminalArgv(tt.term, "/r.sh", tt.profile)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("terminalArgv(%q, _, %q) = %v, want %v", tt.term, tt.profile, got, tt.want)
+			}
+		})
 	}
 }
 
