@@ -145,6 +145,11 @@ default {
 
 ## Getting Started
 
+New to the tools?  Start with the
+[Introduction guide](Documentation/Introduction.md), which walks through
+installing lslparse and lslhelper, wiring up the Second Life viewer's external
+editor, and setting up your `~/.lslrc` and `helper.conf`.
+
 ### Building and Installing
 
 lslparse is written in [Go](https://go.dev).  With a Go toolchain installed:
