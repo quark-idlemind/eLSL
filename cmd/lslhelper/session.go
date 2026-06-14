@@ -85,14 +85,20 @@ func oscLine(code int, value string) string {
 	return fmt.Sprintf("printf '\\033]%d;%%s\\007' %s\n", code, shQuote(value))
 }
 
-// wrapperScript builds the run.sh contents.  It first emits OSC escapes to set
-// the background (11), foreground (10), and window title (0) where configured --
-// honored by xterm, gnome-terminal, konsole, and iTerm (Terminal.app ignores
-// the colors; macOS sets title and theme via AppleScript instead, see
-// session_darwin.go).  The script then reports its PID over the FIFO and becomes
-// the editor.
-func wrapperScript(fifo, editor, scratch, title, bg, fg string) string {
-	s := "#!/bin/sh\n" + oscLine(11, bg) + oscLine(10, fg) + oscLine(0, title)
+// wrapperScript builds the run.sh contents.  It first changes to the working
+// directory (so a terminal editor, which runs in a fresh shell that does not
+// inherit the helper's cwd, picks up editor config there), then emits OSC
+// escapes to set the background (11), foreground (10), and window title (0)
+// where configured -- honored by xterm, gnome-terminal, konsole, and iTerm
+// (Terminal.app ignores the colors; macOS sets title and theme via AppleScript
+// instead, see session_darwin.go).  The script then reports its PID over the
+// FIFO and becomes the editor.
+func wrapperScript(fifo, editor, scratch, title, bg, fg, workdir string) string {
+	s := "#!/bin/sh\n"
+	if workdir != "" {
+		s += "cd " + shQuote(workdir) + "\n"
+	}
+	s += oscLine(11, bg) + oscLine(10, fg) + oscLine(0, title)
 	s += fmt.Sprintf("echo $$ > %s\nexec %s %s\n", shQuote(fifo), editor, shQuote(scratch))
 	return s
 }
@@ -124,7 +130,7 @@ func startTerminal(cfg *Config, scratch, name string) (*Session, error) {
 
 	runSh := scratch + ".run.sh"
 	title := titleFor(cfg.Title, name)
-	content := wrapperScript(fifo, cfg.Editor, scratch, title, cfg.Bg, cfg.Fg)
+	content := wrapperScript(fifo, cfg.Editor, scratch, title, cfg.Bg, cfg.Fg, cfg.WorkDir)
 	if err := os.WriteFile(runSh, []byte(content), 0700); err != nil {
 		os.Remove(fifo)
 		return nil, err

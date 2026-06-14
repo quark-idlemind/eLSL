@@ -30,8 +30,9 @@ func TestTitleFor(t *testing.T) {
 }
 
 func TestWrapperScript(t *testing.T) {
-	with := wrapperScript("/t/x.fifo", "vi", "/t/x.elsl", "Greeter", "#002b36", "grey")
+	with := wrapperScript("/t/x.fifo", "vi", "/t/x.elsl", "Greeter", "#002b36", "grey", "/work dir")
 	for _, want := range []string{
+		`cd '/work dir'`,                    // working directory
 		`printf '\033]11;%s\007' '#002b36'`, // background (OSC 11)
 		`printf '\033]10;%s\007' 'grey'`,    // foreground (OSC 10)
 		`printf '\033]0;%s\007' 'Greeter'`,  // title (OSC 0)
@@ -43,10 +44,10 @@ func TestWrapperScript(t *testing.T) {
 		}
 	}
 
-	// Empty title/bg/fg omit their lines entirely.
-	without := wrapperScript("/t/x.fifo", "vi", "/t/x.elsl", "", "", "")
-	if strings.Contains(without, "printf") {
-		t.Errorf("wrapper should have no OSC lines when all disabled:\n%s", without)
+	// Empty title/bg/fg/workdir omit their lines entirely.
+	without := wrapperScript("/t/x.fifo", "vi", "/t/x.elsl", "", "", "", "")
+	if strings.Contains(without, "printf") || strings.Contains(without, "cd ") {
+		t.Errorf("wrapper should have no OSC/cd lines when all disabled:\n%s", without)
 	}
 }
 
@@ -60,7 +61,7 @@ func TestWrapperScriptShellSafe(t *testing.T) {
 	posixOnly(t)
 	dir := t.TempDir()
 	name := `This isn't a "nice" name`
-	script := wrapperScript(filepath.Join(dir, "x.fifo"), "true", filepath.Join(dir, "x.elsl"), titleFor("%s", name), "", "")
+	script := wrapperScript(filepath.Join(dir, "x.fifo"), "true", filepath.Join(dir, "x.elsl"), titleFor("%s", name), "", "", "")
 
 	out, err := exec.Command("sh", "-c", script).CombinedOutput()
 	if err != nil {

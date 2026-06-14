@@ -44,6 +44,14 @@ func main() {
 		fatal(logger, 1, "cannot read %s: %v", viewer, err)
 	}
 
+	// Resolve the viewer path before changing directory so later writes still
+	// target it, then run in the working directory so lslparse (a child of this
+	// process) resolves #include and .lslrc deterministically there.
+	if abs, err := filepath.Abs(viewer); err == nil {
+		viewer = abs
+	}
+	enterWorkDir(cfg, logger)
+
 	elsl, enhanced := decodePipeline(fileData, magicMarker)
 	transform := enhanced || cfg.Always
 
@@ -81,6 +89,28 @@ func main() {
 	if !cfg.Keep {
 		os.Remove(scratch)
 	}
+}
+
+// enterWorkDir changes into cfg.WorkDir so that lslparse -- spawned as a child
+// of this process and fed source on stdin (no file path) -- resolves relative
+// #include and .lslrc against a known directory rather than whatever directory
+// the viewer happened to launch the helper in.  A --gui editor, also a child,
+// inherits it too; a terminal editor gets it from the wrapper's own "cd"
+// (session.go).  The directory is created if missing; any failure is logged and
+// non-fatal (the helper just stays where it is).
+func enterWorkDir(cfg *Config, logger *log.Logger) {
+	if cfg.WorkDir == "" {
+		return
+	}
+	if err := os.MkdirAll(cfg.WorkDir, 0755); err != nil {
+		logger.Printf("workdir %s: %v (staying in the current directory)", cfg.WorkDir, err)
+		return
+	}
+	if err := os.Chdir(cfg.WorkDir); err != nil {
+		logger.Printf("workdir %s: %v (staying in the current directory)", cfg.WorkDir, err)
+		return
+	}
+	logger.Printf("working directory: %s", cfg.WorkDir)
 }
 
 // fatal logs a startup failure to both the log and stderr (so an interactive

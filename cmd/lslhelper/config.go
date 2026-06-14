@@ -30,6 +30,7 @@ type Config struct {
 	Profile   string        `getopt:"--term-profile=NAME  terminal profile / macOS settings-set to apply"`
 	Bg        string        `getopt:"--bg=COLOR         terminal background color (OSC; not Terminal.app)"`
 	Fg        string        `getopt:"--fg=COLOR         terminal foreground color (OSC; not Terminal.app)"`
+	WorkDir   string        `getopt:"--workdir=PATH     run lslparse and the editor here (default: mirror dir)"`
 	GUI       bool          `getopt:"--gui              launch the editor directly (no terminal)"`
 	LSLParse  string        `getopt:"--lslparse=PATH    path to the lslparse binary"`
 	NameRegex string        `getopt:"--name-regex=RE    regex whose group 1 is the script name"`
@@ -228,6 +229,13 @@ func loadConfig(argv []string) (*Config, []string, error) {
 	cfg.LSLParse = expandPath(cfg.LSLParse)
 	cfg.Launcher = expandPath(cfg.Launcher)
 	cfg.DataDir = expandPath(cfg.DataDir)
+	cfg.WorkDir = expandPath(cfg.WorkDir)
+	if cfg.WorkDir == "" {
+		// Default the working directory to the mirror tree so a relative
+		// "#include" (and project ".lslrc") resolves against the scripts the
+		// helper itself mirrors there.
+		cfg.WorkDir = filepath.Join(cfg.DataDir, "mirror")
+	}
 	cfg.Flags = flattenFlags(cfg.Flags)
 	cfg.Save = normalizeSave(cfg.Save)
 	if cfg.Log != "" && cfg.Log != "-" {

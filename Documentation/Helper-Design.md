@@ -146,6 +146,7 @@ auto-detected default.
 | title      | `--title`      | --                     | `%s` (the script name; `%s` = name, empty disables) |
 | term-profile | `--term-profile` | --                 | (none; named profile / macOS settings-set)        |
 | bg / fg    | `--bg` / `--fg`| --                     | (none; OSC color, ignored by Terminal.app)        |
+| workdir    | `--workdir`    | --                     | the mirror dir (`<data-dir>/mirror`)              |
 | gui mode   | `--gui`        | --                     | off (use a terminal)                      |
 | lslparse   | `--lslparse`   | `$LSLPARSE`            | `exec.LookPath("lslparse")`, else `$HOME/bin/lslparse` |
 | name-regex | `--name-regex` | --                     | (none; built-in `sl_script_` heuristic)   |
@@ -276,12 +277,23 @@ distinguishable), writes its own PID -- which `exec` turns into the editor's --
 to a named pipe, and then becomes the editor:
 
 ```sh
+cd "$WORKDIR"                     # optional; see workdir below
 printf '\033]11;%s\007' "$BG"     # optional; OSC 11 = background color
 printf '\033]10;%s\007' "$FG"     # optional; OSC 10 = foreground color
 printf '\033]0;%s\007'  "$TITLE"  # optional; OSC 0  = window title
 echo $$ > "$FIFO"
 exec "$EDITOR" "$ELSL"
 ```
+
+The **working directory** (`--workdir`, default the mirror dir) is applied in
+two places, because the helper's two children are reached differently: the
+helper itself `os.Chdir`s into it (after resolving the viewer path to absolute),
+so `lslparse` -- a direct child fed source on stdin with no file path --
+resolves a relative `#include` and `.lslrc` there rather than against the
+unpredictable directory the viewer launched the helper in (and a `--gui` editor,
+also a direct child, inherits it); a terminal editor runs in a fresh shell that
+does *not* inherit that cwd (macOS `do script` starts at `~`), so the wrapper's
+own `cd` above covers it uniformly.
 
 The title defaults to the script name (configurable via `--title`, where `%s`
 is the name and an empty value disables it); `--bg`/`--fg` are off by default.
