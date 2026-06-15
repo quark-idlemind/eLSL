@@ -1,5 +1,8 @@
 # lslparse
 
+There is an [Introduction guide](Documentation/Introduction.md), which walks through
+installing the tools and setting things up for use with Second Life.
+
 **lslparse** is a transpiler and optimizer for Second Life scripting.  It
 transforms **eLSL** (extended LSL) into standard, runnable LSL: you write
 with modern language features -- constants, switch statements, structs,
