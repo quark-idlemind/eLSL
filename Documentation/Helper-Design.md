@@ -150,6 +150,7 @@ auto-detected default.
 | gui mode   | `--gui`        | --                     | off (use a terminal)                      |
 | lslparse   | `--lslparse`   | `$LSLPARSE`            | `exec.LookPath("lslparse")`, else `$HOME/bin/lslparse` |
 | name-regex | `--name-regex` | --                     | (none; built-in `sl_script_` heuristic)   |
+| path-sep   | `--path-sep`   | --                     | off; bare `--path-sep` = `;` (Section 8.1) |
 | always     | `--always`     | --                     | off (transform only magic scripts)        |
 | obfuscate  | `--obs`        | --                     | off                                       |
 | extra args | `--flags`      | --                     | (none, e.g. `--norc`, `-D NAME=VAL`)      |
@@ -479,6 +480,24 @@ harmless.  Resolution timing differs by use:
 * The **`--path` for each save** is re-resolved from the *current* scratch
    content (Section 9), so a `//@ path:` directive the user adds mid-session
    takes effect on the next save; the startup name is the fallback.
+
+### 8.1 Directories via `--path-sep`
+
+The viewer strips `:` and `/` from the script name before building its temp
+filename, so a name derived from that filename (source 2 above) can never
+contain a directory component -- unlike a `//@ path:` directive, which may
+already contain `/` directly and is unaffected by this option.
+
+`--path-sep` (optional value, default `;`) lets such a name still produce
+directories: the filename-derived name is split on every occurrence of the
+separator, each piece is trimmed of surrounding spaces, and the pieces are
+rejoined with `/`.  So with the default `;` and a script named
+`project ; Greeter`, the temp filename carries `project ; Greeter` and the
+resolved name becomes `project/Greeter` -- a real subdirectory under
+mirror/history (Section 9.2) and the `--path` passed to lslparse.
+
+Without `--path-sep` (the default), this step is skipped and the name is used
+as-is, separator characters included.
 
 --------------------------------------------------------------------------
 

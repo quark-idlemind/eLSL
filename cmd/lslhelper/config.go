@@ -34,6 +34,7 @@ type Config struct {
 	GUI       bool          `getopt:"--gui              launch the editor directly (no terminal)"`
 	LSLParse  string        `getopt:"--lslparse=PATH    path to the lslparse binary"`
 	NameRegex string        `getopt:"--name-regex=RE    regex whose group 1 is the script name"`
+	PathSep   string        `getopt:"--path-sep?=CHAR   split the script name into directories on CHAR"`
 	Always    bool          `getopt:"--always           transform even without the magic marker"`
 	Obs       bool          `getopt:"--obs              obfuscate the upload (lslparse --obs)"`
 	Flags     []string      `getopt:"--flags=ARGS       extra flags passed through to lslparse"`
@@ -241,6 +242,14 @@ func loadConfig(argv []string) (*Config, []string, error) {
 	cfg.Save = normalizeSave(cfg.Save)
 	if cfg.Log != "" && cfg.Log != "-" {
 		cfg.Log = expandPath(cfg.Log)
+	}
+
+	// --path-sep takes an optional value: "--path-sep" alone enables the
+	// feature with the default separator ";"; "--path-sep=X" (or a config-file
+	// "path-sep = X") picks X.  Without the flag at all, PathSep stays "" and
+	// the feature is off.
+	if cfg.PathSep == "" && set.IsSet("path-sep") {
+		cfg.PathSep = ";"
 	}
 
 	// Validate the name regex up front so a bad pattern is reported once,

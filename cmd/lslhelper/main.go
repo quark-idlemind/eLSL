@@ -67,7 +67,7 @@ func main() {
 	elsl, enhanced := decodePipeline(fileData, magicMarker)
 	transform := enhanced || cfg.Always
 
-	name := resolveName(elsl, viewer, magicMarker, cfg.NameRegex)
+	name := resolveName(elsl, viewer, magicMarker, cfg.NameRegex, cfg.PathSep)
 	scratch, err := writeScratch(name, elsl)
 	if err != nil {
 		fatal(logger, 1, "cannot create scratch file: %v", err)

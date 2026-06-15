@@ -8,14 +8,31 @@ import (
 
 // resolveName decides the script's name (used for --path and the scratch file
 // name).  A name the source declares for itself wins; otherwise it is derived
-// from the viewer's temp file name.  Returns "" when nothing can be
+// from the viewer's temp file name and, if pathSep is set, split into
+// directories on pathSep (Section 4.2-style "//@ path:" names can already
+// contain "/" directly and are left alone).  Returns "" when nothing can be
 // determined, in which case the caller omits --path (it only affects
 // diagnostics, so a miss is harmless).
-func resolveName(elsl []byte, viewerPath, magic, nameRegex string) string {
+func resolveName(elsl []byte, viewerPath, magic, nameRegex, pathSep string) string {
 	if n := declaredName(elsl, magic); n != "" {
 		return n
 	}
-	return scriptName(viewerPath, nameRegex)
+	return applyPathSep(scriptName(viewerPath, nameRegex), pathSep)
+}
+
+// applyPathSep splits name into "/"-separated path components on each
+// occurrence of sep, trimming surrounding spaces from every component (so
+// "a ; file" becomes "a/file"), and rejoins them with "/".  An empty sep
+// disables the feature and returns name unchanged.
+func applyPathSep(name, sep string) string {
+	if sep == "" {
+		return name
+	}
+	parts := strings.Split(name, sep)
+	for i, p := range parts {
+		parts[i] = strings.TrimSpace(p)
+	}
+	return strings.Join(parts, "/")
 }
 
 // declaredName returns a name the source declares via a "<magic> path: NAME"

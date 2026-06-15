@@ -97,6 +97,44 @@ func TestSplitFlags(t *testing.T) {
 	}
 }
 
+// TestPathSepDefault checks --path-sep's optional-value handling: absent
+// leaves the feature off, bare enables it with the default ";", and an
+// explicit value (flag or config file) is kept as given.
+func TestPathSepDefault(t *testing.T) {
+	for _, tt := range []struct {
+		argv []string
+		want string
+	}{
+		{[]string{"v.lsl"}, ""},
+		{[]string{"--path-sep", "v.lsl"}, ";"},
+		{[]string{"--path-sep=:", "v.lsl"}, ":"},
+	} {
+		t.Setenv("LSL_HELPER_CONFIG", filepath.Join(t.TempDir(), "absent.conf"))
+		cfg, _, err := loadConfig(tt.argv)
+		if err != nil {
+			t.Fatalf("loadConfig(%v): %v", tt.argv, err)
+		}
+		if cfg.PathSep != tt.want {
+			t.Errorf("loadConfig(%v).PathSep = %q, want %q", tt.argv, cfg.PathSep, tt.want)
+		}
+	}
+
+	// A config-file value is kept even without --path-sep on the command line.
+	dir := t.TempDir()
+	path := filepath.Join(dir, "helper.conf")
+	if err := os.WriteFile(path, []byte("path-sep = :\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+	cfg, _, err := loadConfig([]string{"--config", path, "v.lsl"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PathSep != ":" {
+		t.Errorf("PathSep = %q, want %q (from config file)", cfg.PathSep, ":")
+	}
+}
+
 // TestFlattenFlags checks that a single --flags carrying several whitespace-
 // separated arguments is split into individual arguments.
 func TestFlattenFlags(t *testing.T) {
