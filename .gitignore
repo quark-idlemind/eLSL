@@ -19,6 +19,8 @@
 LSL Parse.pages
 README.md.n
 lslparse
+lslhelper
+lslimport
 r
 samples/basic.lsl
 script/definitions/cmd/cmd
