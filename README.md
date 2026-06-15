@@ -155,14 +155,6 @@ editor, and setting up your `~/.lslrc` and `helper.conf`.
 
 ### Building and Installing
 
-*Special note: Since lslparse and lslsim are private repositories the standard
-go module system has difficulties as it tries to resolve them through a public
-proxy.  You will need to mark these as private:*
-
-```
-go env -w GOPRIVATE=$(go env GOPRIVATE),github.com/quark-idlemind/elsl,github.com/quark-idlemind/lslsim
-```
-
 lslparse is written in [Go](https://go.dev).  With a Go toolchain installed:
 
 ```sh
