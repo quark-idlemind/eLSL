@@ -232,14 +232,21 @@ func nameToPath(name string) string {
 
 // sanitizeComponent keeps a single path component usable and non-malicious: it
 // replaces NUL and control characters (and any stray separator) with "_" but
-// preserves spaces and ordinary punctuation, so "New Script" stays intact.
+// preserves spaces and ordinary punctuation, so "New Script" stays intact. A
+// leading "." is also replaced with "_", so a script name like ".foo" does not
+// turn into a hidden dotfile in mirror/ or history/; "." and ".." themselves
+// are left alone so nameToPath's traversal filter still recognizes them.
 func sanitizeComponent(s string) string {
-	return strings.Map(func(r rune) rune {
+	s = strings.Map(func(r rune) rune {
 		if r < 0x20 || r == 0x7f || r == '/' || r == filepath.Separator {
 			return '_'
 		}
 		return r
 	}, s)
+	if s != "." && s != ".." && strings.HasPrefix(s, ".") {
+		s = "_" + s[1:]
+	}
+	return s
 }
 
 func fileExists(path string) bool {
