@@ -89,11 +89,30 @@ func TestSaveSliceForms(t *testing.T) {
 	}
 }
 
-func TestSplitFlags(t *testing.T) {
-	got := splitFlags("--norc, -D NAME=1")
-	want := []string{"--norc", "-D", "NAME=1"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("splitFlags = %v, want %v", got, want)
+// TestHistorySaveDefault checks that --history-save defaults to --save when
+// unset, but an explicit value -- including "none" -- overrides it
+// independently.
+func TestHistorySaveDefault(t *testing.T) {
+	for _, tt := range []struct {
+		argv []string
+		want []string
+	}{
+		// Unset: history-save mirrors save.
+		{[]string{"--save", "both", "v.lsl"}, []string{"elsl", "lsl"}},
+		{[]string{"--save", "lsl", "v.lsl"}, []string{"lsl"}},
+		{[]string{"--save", "none", "v.lsl"}, nil},
+		// Explicit history-save overrides save independently.
+		{[]string{"--save", "both", "--history-save", "lsl", "v.lsl"}, []string{"lsl"}},
+		{[]string{"--save", "both", "--history-save", "none", "v.lsl"}, nil},
+	} {
+		t.Setenv("LSL_HELPER_CONFIG", filepath.Join(t.TempDir(), "absent.conf"))
+		cfg, _, err := loadConfig(tt.argv)
+		if err != nil {
+			t.Fatalf("loadConfig(%v): %v", tt.argv, err)
+		}
+		if !reflect.DeepEqual(cfg.HistorySave, tt.want) {
+			t.Errorf("loadConfig(%v).HistorySave = %v, want %v", tt.argv, cfg.HistorySave, tt.want)
+		}
 	}
 }
 

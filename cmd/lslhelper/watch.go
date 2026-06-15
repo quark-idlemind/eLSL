@@ -5,6 +5,8 @@ import (
 	"log"
 	"os"
 	"time"
+
+	"github.com/quark-idlemind/elsl/internal/store"
 )
 
 // watcher polls the scratch file and pushes each saved version back to the
@@ -19,7 +21,7 @@ type watcher struct {
 	name      string
 	transform bool
 	log       *log.Logger
-	store     *Store
+	store     *store.Store
 
 	lastMod  time.Time
 	lastSize int64

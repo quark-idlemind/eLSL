@@ -159,14 +159,24 @@ auto-detected default.
 | keep       | `--keep`       | --                     | off (delete scratch file on exit)         |
 | new-script | `--new_script` | --                     | (none; keep the viewer's default template) |
 | save       | `--save`       | --                     | none (retain nothing)                     |
+| history-save | `--history-save` | --                | same as `save`                            |
 | mirror     | `--mirror`     | --                     | off                                       |
 | history    | `--history`    | --                     | off                                       |
 | data-dir   | `--data-dir`   | `$XDG_DATA_HOME`       | `$XDG_DATA_HOME/lslparse` else `~/.local/share/lslparse` |
 
-`--flags` and `--save` are list options: each accepts a comma- or
-whitespace-separated value and may be repeated, so `--save lsl,elsl` and
-`--save lsl --save elsl` are equivalent (and likewise in the config file).
-`save` additionally understands `both` (= `lsl,elsl`) and `none`.
+`--flags`, `--save`, and `--history-save` are list options: each accepts a
+comma- or whitespace-separated value and may be repeated, so `--save lsl,elsl`
+and `--save lsl --save elsl` are equivalent (and likewise in the config file).
+`save` and `history-save` additionally understand `both` (= `lsl,elsl`) and
+`none`.
+
+`save` and `history-save` are independent: `save` governs what `mirror/`
+holds, `history-save` governs what `history/` holds.  `history-save` defaults
+to `save`'s value (even when `save` is `none`), but an explicit `history-save`
+-- including `none` -- overrides that default.  For example, `save = both`
+with `history-save = lsl` keeps both `.elsl` and `.lsl` in the mirror (handy
+for reading the source) but only `.lsl` in history (which already has all the
+information needed to look back at a previous version).
 
 The opt-in marker is **not** configurable: it is fixed at `//@` to match
 lslparse's lexer (which treats `//@` at column 0 as a `MAGIC` token), so the
@@ -589,13 +599,14 @@ itself, which survives every round trip.
 ### 9.2 Version retention (objects / mirror / history)
 
 Off by default.  When enabled, each successful save is also recorded under a
-data directory (`store.go`, isolated so the layout/format can change freely):
+data directory (`internal/store`, isolated so the layout/format can change
+freely):
 
 ```
 <data-dir>/
-  objects/ab/cd/<sha256>      content-addressed, read-only (0444), deduplicated
-  mirror/<name>.<ext>         latest version
-  history/<name>/<ts>.<ext>   every version, a hard link into objects
+  objects/ab/cd/<sha256>          content-addressed, read-only (0444), deduplicated
+  mirror/<name>.<ext>             latest version
+  history/<name>.<ext>/<ts>.<ext> every version, a hard link into objects
 ```
 
 * **objects** is the content store, keyed by SHA-256 with a git-style two-byte
@@ -617,26 +628,39 @@ data directory (`store.go`, isolated so the layout/format can change freely):
        store, so the mirror entry is a **standalone read-only file** holding
        the only copy; a new save replaces it in place (rename).
 * **history** adds one **hard link** per save,
-   `history/<name>/<2006-01-02-15:04:05>.<ext>`, with a `-NN` suffix appended
-   only on an actual same-second collision (the SL compile cycle makes that
-   effectively impossible).  Hard links (rather than symlinks) make pruning a
-   reference-count sweep -- see below.  history and objects are always on the
-   same filesystem, so the link cannot fail.
+   `history/<name>.<ext>/<2006-01-02-15:04:05>.<ext>`, with a `-NN` suffix
+   appended only on an actual same-second collision (the SL compile cycle makes
+   that effectively impossible).  Hard links (rather than symlinks) make
+   pruning a reference-count sweep -- see below.  history and objects are
+   always on the same filesystem, so the link cannot fail.
 
 `<name>` is the per-save resolved name (Section 8), so a `//@ path:
 project/Greeter.lsl` directive places entries at `mirror/project/Greeter.<ext>`
-and `history/project/Greeter/...`.  Multi-part names become real
+and `history/project/Greeter.<ext>/...`.  Multi-part names become real
 subdirectories; `..`/empty components are dropped (no traversal), spaces are
 preserved.  Giving the mirror its own subtree avoids the collision a flat
 layout would have between a script literally named `history` and the `history/`
 directory.
 
-What is kept is the `save` set: `elsl` stores the edited source, `lsl` stores
-exactly the bytes uploaded to the viewer (faithful even when that upload is the
-errors-only output of a failed compile -- a real point in time).  Retention is
-best effort: a store error is logged and never blocks the upload.  Retention is
-inactive unless `save` is non-empty **and** at least one of `mirror`/`history`
-is on (otherwise there is no destination).
+The history directory name includes the extension (e.g.
+`history/Greeter.lsl/` and `history/Greeter.elsl/` are separate directories),
+deliberately *not* trimmed to the bare script name.  Trimming it would collide
+unrelated files that share a stem before their final extension -- e.g.
+`myscript.helper` and `myscript.main` would both reduce to `myscript` and share
+one history directory.  A side effect is that a script's `.lsl` and `.elsl`
+saves likewise get separate history directories rather than one shared
+directory containing both; `history-save` (below) is how a user who only wants
+one of the two avoids the other directory ever being created.
+
+What is kept in the mirror is the `save` set, and what is kept in history is
+the (independent) `history-save` set: `elsl` stores the edited source, `lsl`
+stores exactly the bytes uploaded to the viewer (faithful even when that upload
+is the errors-only output of a failed compile -- a real point in time).
+Retention is best effort: a store error is logged and never blocks the upload.
+Mirror retention is inactive unless `save` is non-empty and `mirror` is on;
+history retention is inactive unless `history-save` is non-empty and `history`
+is on.  If both end up inactive there is no destination and nothing is
+retained.
 
 Pruning (a future version) is made cheap by the hard-link choice: because every
 mirror/history reference is a hard link, an objects file's link count is its
@@ -648,6 +672,29 @@ every history entry to compute reachability.  The sweep is sound only while all
 references are hard links (the same-filesystem invariant above); it should run
 when no helper is actively writing, to avoid racing a just-created object that
 has not yet been linked.  objects' dedup keeps growth slow until then.
+
+### 9.3 Populating the mirror directly: `lslimport`
+
+`lslimport [--dst PATH] SRC` (in `cmd/lslimport`) installs a single file into
+the same `mirror`/`history`/`objects` tree as Section 9.2, without going
+through the viewer/editor pipeline.  It is meant for files an eLSL script
+depends on but that the viewer never sees as a saved script -- most likely
+`#include` sources, but any file works.
+
+* It reads the same `helper.conf` as lslhelper, so `--data-dir` matches the
+  mirror lslhelper maintains by default.
+* `SRC` is read from disk and stored at `--dst`, a path relative to
+  `mirror/`/`history/` (default: `SRC` itself), sanitized the same way as a
+  script name (Section 8): traversal components are dropped and a leading "."
+  is replaced with "_".
+* `--mirror`/`--history` select the destination(s), independent of the `save`
+  setting (which only governs lslhelper's `lsl`/`elsl` retention).  If neither
+  is set (by flag or config file), `--mirror` defaults on so a plain
+  `lslimport SRC` works out of the box.
+
+Example: with the default config (mirror on, working directory =
+`mirror/`), `lslimport --dst utils.lsl path/to/utils.lsl` places the file at
+`mirror/utils.lsl`, where a script's `#include "utils.lsl"` then resolves it.
 
 --------------------------------------------------------------------------
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/pborman/getopt/v2"
 	"github.com/pborman/options"
+	"github.com/quark-idlemind/elsl/internal/lslconfig"
 	"github.com/quark-idlemind/elsl/script"
 )
 
@@ -45,114 +46,19 @@ type Config struct {
 	Inplace   bool          `getopt:"--inplace          write the viewer file in place"`
 	NewScript string        `getopt:"--new_script=PATH  script to replace the standard LSL script with"`
 
-	// Version retention (see store.go).
-	Save    []string `getopt:"--save=TYPES       retain versions: lsl, elsl, both, or none"`
-	Mirror  bool     `getopt:"--mirror           keep the latest version under mirror/"`
-	History bool     `getopt:"--history          keep every version under history/"`
-	DataDir string   `getopt:"--data-dir=PATH    prefix for objects/, mirror/, history/"`
-}
-
-// configPath returns the default helper config file, honoring $LSL_HELPER_CONFIG
-// and otherwise using $XDG_CONFIG_HOME/lslparse/helper.conf (falling back to
-// ~/.config/...).  An explicit --config flag, found by scanArg, layers another
-// file over this one.
-func configPath() string {
-	if p := os.Getenv("LSL_HELPER_CONFIG"); p != "" {
-		return expandPath(p)
-	}
-	base := os.Getenv("XDG_CONFIG_HOME")
-	if base == "" {
-		base = filepath.Join(script.Home, ".config")
-	}
-	return filepath.Join(base, "lslparse", "helper.conf")
-}
-
-// scanArg returns the value of --name / --name=VALUE / -name from argv, or ""
-// if absent.  The options package's Flags reader applies a file's contents only
-// when set before command-line parsing, so we must find --config in argv
-// ourselves rather than letting getopt resolve it.
-func scanArg(argv []string, name string) string {
-	for i := 0; i < len(argv); i++ {
-		a := argv[i]
-		for _, pfx := range []string{"--" + name, "-" + name} {
-			if a == pfx {
-				if i+1 < len(argv) {
-					return argv[i+1]
-				}
-				return ""
-			}
-			if strings.HasPrefix(a, pfx+"=") {
-				return a[len(pfx)+1:]
-			}
-		}
-	}
-	return ""
-}
-
-func firstNonEmpty(vs ...string) string {
-	for _, v := range vs {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
-// splitFlags splits a "flags" value on commas or whitespace.
-func splitFlags(s string) []string {
-	return strings.FieldsFunc(s, func(r rune) bool {
-		return r == ',' || r == ' ' || r == '\t'
-	})
+	// Version retention (see internal/store).
+	Save        []string `getopt:"--save=TYPES         mirror versions: lsl, elsl, both, or none"`
+	HistorySave []string `getopt:"--history-save=TYPES history versions: lsl, elsl, both, or none (default: same as --save)"`
+	Mirror      bool     `getopt:"--mirror             keep the latest version under mirror/"`
+	History     bool     `getopt:"--history            keep every version under history/"`
+	DataDir     string   `getopt:"--data-dir=PATH      prefix for objects/, mirror/, history/"`
 }
 
 // flattenFlags re-splits each parsed --flags value so a single occurrence
 // carrying several whitespace-separated arguments (as a config file's
 // "flags = --norc -D NAME=1" line yields) becomes individual arguments.
 func flattenFlags(in []string) []string {
-	return splitFlags(strings.Join(in, ","))
-}
-
-// parseSave normalizes a "save" value into the set of content types to retain.
-// Recognized tokens are "lsl", "elsl", "both" (= lsl+elsl), and "none"/empty
-// (= nothing); unknown tokens are reported and ignored.
-func parseSave(s string) []string {
-	var out []string
-	seen := map[string]bool{}
-	add := func(k string) {
-		if !seen[k] {
-			seen[k] = true
-			out = append(out, k)
-		}
-	}
-	for _, t := range splitFlags(s) {
-		switch strings.ToLower(t) {
-		case "both":
-			add("elsl")
-			add("lsl")
-		case "none", "":
-		case "lsl", "elsl":
-			add(strings.ToLower(t))
-		default:
-			fmt.Fprintf(os.Stderr, "ignoring unknown save type %q\n", t)
-		}
-	}
-	return out
-}
-
-// normalizeSave reduces the raw --save values (each possibly a comma- or
-// space-separated list, repeatable on the command line) to the deduplicated
-// content set.
-func normalizeSave(in []string) []string {
-	return parseSave(strings.Join(in, ","))
-}
-
-// defaultDataDir is $XDG_DATA_HOME/lslparse, falling back to
-// ~/.local/share/lslparse.
-func defaultDataDir() string {
-	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
-		return filepath.Join(d, "lslparse")
-	}
-	return filepath.Join(script.Home, ".local", "share", "lslparse")
+	return lslconfig.SplitFlags(strings.Join(in, ","))
 }
 
 // defaultLogPath is the shared diagnostics log, $XDG_CACHE_HOME/lslparse/
@@ -179,14 +85,14 @@ func loadConfig(argv []string) (*Config, []string, error) {
 	// Lowest-precedence layer: built-in defaults overlaid with environment
 	// variables.  The config file and then the command line override these.
 	cfg := &Config{
-		Editor:   firstNonEmpty(os.Getenv("VISUAL"), os.Getenv("EDITOR"), "vi"),
+		Editor:   lslconfig.FirstNonEmpty(os.Getenv("VISUAL"), os.Getenv("EDITOR"), "vi"),
 		Terminal: os.Getenv("LSL_HELPER_TERMINAL"),
 		Title:    "%s", // default: the bare script name; "" disables titling
-		LSLParse: firstNonEmpty(os.Getenv("LSLPARSE"), lslDef),
+		LSLParse: lslconfig.FirstNonEmpty(os.Getenv("LSLPARSE"), lslDef),
 		Poll:     250 * time.Millisecond,
-		Log:      firstNonEmpty(os.Getenv("LSL_HELPER_LOG"), defaultLogPath()),
+		Log:      lslconfig.FirstNonEmpty(os.Getenv("LSL_HELPER_LOG"), defaultLogPath()),
 		Launcher: os.Getenv("LSL_HELPER_LAUNCHER"),
-		DataDir:  firstNonEmpty(os.Getenv("LSL_HELPER_DATA"), defaultDataDir()),
+		DataDir:  lslconfig.FirstNonEmpty(os.Getenv("LSL_HELPER_DATA"), lslconfig.DefaultDataDir()),
 	}
 
 	// Use an explicit getopt.Set so we can print usage for --help.  getopt
@@ -206,11 +112,11 @@ func loadConfig(argv []string) (*Config, []string, error) {
 	// top of it.  Unknown keys are tolerated (as the old hand-rolled reader
 	// was), and a missing file is not an error (the "?" prefix).  These manual
 	// Set calls are required: getopt marks --config seen only after invoking the
-	// reader, which then declines to apply the file (see scanArg).
+	// reader, which then declines to apply the file (see lslconfig.ScanArg).
 	cfg.File.IgnoreUnknown = true
-	files := []string{configPath()}
-	if p := scanArg(argv, "config"); p != "" {
-		files = append(files, expandPath(p))
+	files := []string{lslconfig.ConfigPath()}
+	if p := lslconfig.ScanArg(argv, "config"); p != "" {
+		files = append(files, lslconfig.ExpandPath(p))
 	}
 	for _, p := range files {
 		if err := cfg.File.Set("?"+p, nil); err != nil {
@@ -228,10 +134,10 @@ func loadConfig(argv []string) (*Config, []string, error) {
 	args := set.Args()
 
 	// Normalize the resolved values.
-	cfg.LSLParse = expandPath(cfg.LSLParse)
-	cfg.Launcher = expandPath(cfg.Launcher)
-	cfg.DataDir = expandPath(cfg.DataDir)
-	cfg.WorkDir = expandPath(cfg.WorkDir)
+	cfg.LSLParse = lslconfig.ExpandPath(cfg.LSLParse)
+	cfg.Launcher = lslconfig.ExpandPath(cfg.Launcher)
+	cfg.DataDir = lslconfig.ExpandPath(cfg.DataDir)
+	cfg.WorkDir = lslconfig.ExpandPath(cfg.WorkDir)
 	if cfg.WorkDir == "" {
 		// Default the working directory to the mirror tree so a relative
 		// "#include" (and project ".lslrc") resolves against the scripts the
@@ -239,9 +145,16 @@ func loadConfig(argv []string) (*Config, []string, error) {
 		cfg.WorkDir = filepath.Join(cfg.DataDir, "mirror")
 	}
 	cfg.Flags = flattenFlags(cfg.Flags)
-	cfg.Save = normalizeSave(cfg.Save)
+	cfg.Save = lslconfig.NormalizeSave(cfg.Save)
+	// history-save defaults to the same set as save; an explicit value (flag
+	// or config file, even "none") overrides it independently.
+	if len(cfg.HistorySave) == 0 {
+		cfg.HistorySave = cfg.Save
+	} else {
+		cfg.HistorySave = lslconfig.NormalizeSave(cfg.HistorySave)
+	}
 	if cfg.Log != "" && cfg.Log != "-" {
-		cfg.Log = expandPath(cfg.Log)
+		cfg.Log = lslconfig.ExpandPath(cfg.Log)
 	}
 
 	// --path-sep takes an optional value: "--path-sep" alone enables the
@@ -261,18 +174,4 @@ func loadConfig(argv []string) (*Config, []string, error) {
 		}
 	}
 	return cfg, args, nil
-}
-
-// expandPath expands a leading "~" and any $VARS in a path.
-func expandPath(p string) string {
-	if p == "" {
-		return p
-	}
-	if p == "~" {
-		return script.Home
-	}
-	if strings.HasPrefix(p, "~/") {
-		p = filepath.Join(script.Home, p[2:])
-	}
-	return os.ExpandEnv(p)
 }
