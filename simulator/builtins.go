@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/quark-idlemind/lslsim/lsl"
+	"github.com/quark-idlemind/elsl/simulator/lsl"
 )
 
 func makeBuiltins() map[string]func(*Sim, []Value) Value {

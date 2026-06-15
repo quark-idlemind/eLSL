@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/quark-idlemind/lslsim/simulator"
+	"github.com/quark-idlemind/elsl/simulator"
 )
 
 // -- Float arithmetic ---------------------------------------------------------

@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	script "github.com/quark-idlemind/elsl/script"
-	"github.com/quark-idlemind/lslsim/simulator"
+	"github.com/quark-idlemind/elsl/simulator"
 )
 
 var tests = map[string]bool{}

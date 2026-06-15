@@ -1,0 +1,86 @@
+# LSLsim Command Interpreter
+
+LSLsim has brought up a world it may enter command line mode.  The user
+can send events to prims or take other actions via the command line.
+
+The Command Interpreter uses the Interactive function to read commands:
+
+```
+func processCommand(tokens []Token, world []Object) bool {
+    // process the command
+    // return true to have Interactive read another command
+    // return false to have Interactive return
+}
+
+main() {
+    var world []Object
+    // start up the world and set the variable world to be the the
+    // set of objects in the world.
+    if err := Interactive(os.Stdin, "lslsim> ", func(tokens []Token)bool {
+        return processCommand(tokens, world)
+    })); err != nil  {
+        fmt.Fprintln(os.Stderr, err)
+    }
+}
+```
+
+## Commands
+
+Commands that send an even can optionally be proceeded by an object name.
+The first token of a command is always passed to FindPrim and if it returns
+a prim then the command starts at the second token.
+
+The file `lexer.go` implements a lexer as a starting point for the CLI.
+
+Below are a list of commands, this list will be expanded in the future.
+
+### avatar UUID
+
+The avatar sets the UUID of the command line user.  All events generated from
+the command line will appear to come from this UUID.
+
+### default OBJECT
+
+This sets the default object for events to be sent to to OBJECT.  OBJECT is
+a string that is passed to FindPrim.  The default object starts as the root
+prim of the first listed object in the JSON file.
+
+### quit
+
+Exit the simulation.
+
+### [OBJECT] touch [FACE [[x,y] ...]
+
+Causes a series of events to be sent to OBJECT for its face FACE.  The face
+defaults to 0.
+
+A series of x,y coordinates represent where the touch event was.  If no
+x,y coordinates are provided then the coordinates <0.5, 0.5, 0> are used.
+
+1. touch_start event with the initial x,y coordinates
+2. touch event for each pair of x,y coordinates
+3. touch_end event
+
+### say CHANNEL STRING
+
+Says the STRING on CHANNEL to every prim within 20 meters of <128,128,20>.
+
+### whisper CHANNEL STRING
+
+Like say but a limit of 10 meters
+
+### shout CHANNEL STRING
+
+Like say but a limit of 100 meters
+
+### region-say CHANNEL STRING
+
+Sends to all prims in the region
+
+### [OBJECT] sayto CHANNEL STRING
+
+Says STRING on CHANNEL to OBJECT
+
+### file PATH
+
+Opens PATH and passes it to Interactive with no prompt.

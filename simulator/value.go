@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/quark-idlemind/elsl/script"
-	"github.com/quark-idlemind/lslsim/lsl"
+	"github.com/quark-idlemind/elsl/simulator/lsl"
 )
 
 // Kind is the runtime type tag for a Value.

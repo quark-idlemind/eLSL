@@ -21,6 +21,7 @@ README.md.n
 lslparse
 lslhelper
 lslimport
+lslsim
 r
 samples/basic.lsl
 script/definitions/cmd/cmd
@@ -42,6 +43,7 @@ test/
 sl_bench/cilcost-validation/NAMES.tsv
 cmd/lslhelper/lslhelper
 cmd/lslparse/lslparse
+cmd/lslsim/lslsim
 
 # Claude Code config/skills now live in the separate lslparse-ai repo
 .claude/

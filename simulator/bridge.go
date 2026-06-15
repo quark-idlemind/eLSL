@@ -1,6 +1,6 @@
 package simulator
 
-import "github.com/quark-idlemind/lslsim/lsl"
+import "github.com/quark-idlemind/elsl/simulator/lsl"
 
 // Type conversion helpers between simulator Value and the lsl package types.
 

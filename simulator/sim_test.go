@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/quark-idlemind/elsl/script"
-	"github.com/quark-idlemind/lslsim/simulator"
+	"github.com/quark-idlemind/elsl/simulator"
 )
 
 func runScript(t *testing.T, src string, events ...string) string {
