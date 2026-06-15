@@ -1,0 +1,410 @@
+package simulator
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"time"
+)
+
+// InventoryItemJSON is the JSON representation of one inventory item inside a
+// PrimJSON.  The Type field uses human-readable strings ("script", "notecard",
+// etc.) rather than the integer constants used at runtime.
+//
+// For script items, Data holds either:
+//   - A file-system path (starts with "/" followed by a non-"/" character, or
+//     starts with "."), in which case the file is read at load time, or
+//   - Inline LSL source text, used as-is without reading any file.
+//
+// Disabled marks scripts that were given via llGiveInventory and must not run.
+type InventoryItemJSON struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"` // "script", "notecard", "texture", ...
+	UUID     string `json:"uuid,omitempty"`
+	Desc     string `json:"desc,omitempty"`
+	Creator  string `json:"creator,omitempty"`
+	Time     string `json:"time,omitempty"`
+	Data     string `json:"data,omitempty"`
+	Disabled bool   `json:"disabled,omitempty"` // true = given script, cannot run
+	Perms    []int  `json:"perms,omitempty"`    // [base, owner, group, everyone, next]
+}
+
+// inventoryTypeNames maps JSON type strings to INVENTORY_* constants.
+var inventoryTypeNames = map[string]int{
+	"texture":   InventoryTexture,
+	"sound":     InventorySound,
+	"landmark":  InventoryLandmark,
+	"clothing":  InventoryClothing,
+	"object":    InventoryObject,
+	"notecard":  InventoryNotecard,
+	"script":    InventoryScript,
+	"bodypart":  InventoryBodyPart,
+	"animation": InventoryAnimation,
+	"gesture":   InventoryGesture,
+	"setting":   InventorySetting,
+	"material":  InventoryMaterial,
+}
+
+// ScriptDataIsPath reports whether data is a file-system path rather than
+// inline script text.  A path starts with "/" followed by a non-"/" character,
+// or starts with ".".  A length less than 2 cannot be a meaningful path or script.
+func ScriptDataIsPath(data string) bool {
+	if len(data) < 2 {
+		return false
+	}
+	switch data[0] {
+	case '/':
+		return data[1] != '/'
+	case '.':
+		return true
+	}
+	return false
+}
+
+// PrimJSON is the flat JSON representation of a single prim.
+// Shape-specific fields are omitted when zero/empty.
+//
+// Example JSON for a box prim with a script in inventory:
+//
+//	{
+//	  "type":   "box",
+//	  "name":   "My Prim",
+//	  "pos":    [128.0, 128.0, 25.0],
+//	  "rot":    [0, 0, 0, 1],
+//	  "size":   [0.5, 0.5, 0.5],
+//	  "inventory": [
+//	    {"name": "hello.lsl", "type": "script", "data": "./hello.lsl"}
+//	  ]
+//	}
+//
+// Valid prim type strings: "box", "cylinder", "prism", "sphere",
+// "torus", "tube", "ring", "sculpt".
+type PrimJSON struct {
+	Type  string    `json:"type"`
+	UUID  string    `json:"uuid,omitempty"`
+	Name  string    `json:"name,omitempty"`
+	Desc  string    `json:"desc,omitempty"`
+	Pos   []float32 `json:"pos,omitempty"`
+	Rot   []float32 `json:"rot,omitempty"`
+	Size  []float32 `json:"size,omitempty"`
+	Owner string    `json:"owner,omitempty"`
+	Group string    `json:"group,omitempty"`
+
+	// Box / Cylinder / Prism fields
+	HoleShape *int      `json:"holeshape,omitempty"`
+	Cut       []float32 `json:"cut,omitempty"`
+	Hollow    *float32  `json:"hollow,omitempty"`
+	Twist     []float32 `json:"twist,omitempty"`
+	TopSize   []float32 `json:"topsize,omitempty"`
+	TopShear  []float32 `json:"topshear,omitempty"`
+
+	// Sphere-specific
+	Dimple []float32 `json:"dimple,omitempty"`
+
+	// Torus / Tube / Ring-specific
+	AdvancedCut  []float32 `json:"advancedcut,omitempty"`
+	Taper        []float32 `json:"taper,omitempty"`
+	Revolutions  *float32  `json:"revolutions,omitempty"`
+	RadiusOffset *float32  `json:"radiusoffset,omitempty"`
+	Skew         *float32  `json:"skew,omitempty"`
+
+	// Sculpt-specific
+	SculptMap  string `json:"sculptmap,omitempty"`
+	SculptType *int   `json:"sculpttype,omitempty"`
+
+	// Inventory items for this prim (replaces the old "scripts" array).
+	Inventory []InventoryItemJSON `json:"inventory,omitempty"`
+}
+
+// ObjectJSON is the JSON representation of an object (linked set of prims).
+// The first prim is the root prim; subsequent prims are children.
+type ObjectJSON struct {
+	Prims []PrimJSON `json:"prims"`
+}
+
+// LoadObjects reads a JSON file containing a list of ObjectJSON and returns
+// the parsed []*Object.
+func LoadObjects(path string) ([]*Object, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return ParseObjects(data)
+}
+
+// ParseObjects unmarshals JSON bytes into a slice of Objects.
+func ParseObjects(data []byte) ([]*Object, error) {
+	objects, _, err := ParseObjectsFull(data)
+	return objects, err
+}
+
+// ParseObjectsFull unmarshals JSON bytes and returns both the parsed Objects
+// and the raw ObjectJSON (which carries the original Inventory declarations).
+func ParseObjectsFull(data []byte) ([]*Object, []ObjectJSON, error) {
+	var raw []ObjectJSON
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, nil, fmt.Errorf("parsing prim JSON: %w", err)
+	}
+	objects := make([]*Object, len(raw))
+	for i, oj := range raw {
+		if len(oj.Prims) == 0 {
+			return nil, nil, fmt.Errorf("object %d: prims list is empty", i)
+		}
+		obj := &Object{Prims: make([]Prim, len(oj.Prims))}
+		for j, pj := range oj.Prims {
+			p, err := parsePrimJSON(pj)
+			if err != nil {
+				return nil, nil, fmt.Errorf("object %d prim %d: %w", i, j, err)
+			}
+			p.Base().Object = obj
+			// Build runtime inventory from JSON declarations.
+			for k, ij := range pj.Inventory {
+				item, err := inventoryItemFromJSON(ij, p.Base().Owner)
+				if err != nil {
+					return nil, nil, fmt.Errorf("object %d prim %d inventory[%d]: %w", i, j, k, err)
+				}
+				p.Base().Inventory = append(p.Base().Inventory, item)
+			}
+			obj.Prims[j] = p
+		}
+		objects[i] = obj
+	}
+	return objects, raw, nil
+}
+
+// LoadObjectsFull reads a JSON file and returns both parsed Objects and raw ObjectJSON.
+func LoadObjectsFull(path string) ([]*Object, []ObjectJSON, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ParseObjectsFull(data)
+}
+
+// -- helpers ------------------------------------------------------------------
+
+// inventoryItemFromJSON converts one InventoryItemJSON into a runtime
+// InventoryItem.  owner is used as the Creator when the JSON omits it.
+func inventoryItemFromJSON(j InventoryItemJSON, owner string) (InventoryItem, error) {
+	invType, ok := inventoryTypeNames[j.Type]
+	if !ok {
+		return InventoryItem{}, fmt.Errorf("unknown inventory type %q", j.Type)
+	}
+	if j.Name == "" {
+		return InventoryItem{}, fmt.Errorf("inventory item has empty name")
+	}
+	uuid := j.UUID
+	if uuid == "" {
+		uuid = NewUUID()
+	}
+	creator := j.Creator
+	if creator == "" {
+		creator = owner
+	}
+	acquireTime := j.Time
+	if acquireTime == "" {
+		acquireTime = time.Now().UTC().Format("2006-01-02T15:04:05Z")
+	}
+	perms := [5]int{
+		MaskBase:     PermAll,
+		MaskOwner:    PermAll,
+		MaskGroup:    0,
+		MaskEveryone: 0,
+		MaskNext:     PermAll,
+	}
+	for idx := 0; idx < 5 && idx < len(j.Perms); idx++ {
+		perms[idx] = j.Perms[idx]
+	}
+	return InventoryItem{
+		Name:     j.Name,
+		Desc:     j.Desc,
+		Type:     invType,
+		UUID:     uuid,
+		Time:     acquireTime,
+		Creator:  creator,
+		Data:     j.Data,
+		Disabled: j.Disabled,
+		Perms:    perms,
+	}, nil
+}
+
+// NewScriptInventoryItem creates an InventoryItem of type InventoryScript.
+// name is the display name, data is a file path or inline script text, and
+// owner is used as the Creator UUID.
+// Full owner permissions (BASE/OWNER/NEXT = PERM_ALL, GROUP/EVERYONE = 0) are
+// assigned by default.
+func NewScriptInventoryItem(name, data, owner string) InventoryItem {
+	return InventoryItem{
+		Name:    name,
+		Type:    InventoryScript,
+		UUID:    NewUUID(),
+		Time:    time.Now().UTC().Format("2006-01-02T15:04:05Z"),
+		Creator: owner,
+		Data:    data,
+		Perms: [5]int{
+			MaskBase:     PermAll,
+			MaskOwner:    PermAll,
+			MaskGroup:    0,
+			MaskEveryone: 0,
+			MaskNext:     PermAll,
+		},
+	}
+}
+
+func parsePrimJSON(pj PrimJSON) (Prim, error) {
+	base := PrimBase{
+		UUID:  pj.UUID,
+		Name:  pj.Name,
+		Desc:  pj.Desc,
+		Owner: pj.Owner,
+		Group: pj.Group,
+	}
+	if base.UUID == "" {
+		base.UUID = NewUUID()
+	}
+	if base.Owner == "" {
+		base.Owner = NullKey
+	}
+	if base.Group == "" {
+		base.Group = NullKey
+	}
+	base.Pos = sliceToVec(pj.Pos)
+	if len(pj.Rot) >= 4 {
+		base.Rot = Rotation{pj.Rot[0], pj.Rot[1], pj.Rot[2], pj.Rot[3]}
+	} else {
+		base.Rot = Rotation{0, 0, 0, 1}
+	}
+	if len(pj.Size) >= 3 {
+		base.Size = sliceToVec(pj.Size)
+	} else {
+		base.Size = Vector{0.5, 0.5, 0.5}
+	}
+
+	switch pj.Type {
+	case "box", "":
+		base.Type = PrimTypeBox
+		return &Box{
+			PrimBase:  base,
+			HoleShape: derefInt(pj.HoleShape, 0),
+			Cut:       sliceToVec(pj.Cut),
+			Hollow:    derefF32(pj.Hollow, 0),
+			Twist:     sliceToVec(pj.Twist),
+			TopSize:   sliceToVec(pj.TopSize),
+			TopShear:  sliceToVec(pj.TopShear),
+		}, nil
+	case "cylinder":
+		base.Type = PrimTypeCylinder
+		c := Cylinder(Box{
+			PrimBase:  base,
+			HoleShape: derefInt(pj.HoleShape, 0),
+			Cut:       sliceToVec(pj.Cut),
+			Hollow:    derefF32(pj.Hollow, 0),
+			Twist:     sliceToVec(pj.Twist),
+			TopSize:   sliceToVec(pj.TopSize),
+			TopShear:  sliceToVec(pj.TopShear),
+		})
+		return &c, nil
+	case "prism":
+		base.Type = PrimTypePrism
+		pr := Prism(Box{
+			PrimBase:  base,
+			HoleShape: derefInt(pj.HoleShape, 0),
+			Cut:       sliceToVec(pj.Cut),
+			Hollow:    derefF32(pj.Hollow, 0),
+			Twist:     sliceToVec(pj.Twist),
+			TopSize:   sliceToVec(pj.TopSize),
+			TopShear:  sliceToVec(pj.TopShear),
+		})
+		return &pr, nil
+	case "sphere":
+		base.Type = PrimTypeSphere
+		return &Sphere{
+			PrimBase:  base,
+			HoleShape: derefInt(pj.HoleShape, 0),
+			Cut:       sliceToVec(pj.Cut),
+			Hollow:    derefF32(pj.Hollow, 0),
+			Twist:     sliceToVec(pj.Twist),
+			Dimple:    sliceToVec(pj.Dimple),
+		}, nil
+	case "torus":
+		base.Type = PrimTypeTorus
+		return &Torus{
+			PrimBase:     base,
+			HoleShape:    derefInt(pj.HoleShape, 0),
+			Cut:          sliceToVec(pj.Cut),
+			Hollow:       derefF32(pj.Hollow, 0),
+			Twist:        sliceToVec(pj.Twist),
+			TopSize:      sliceToVec(pj.TopSize),
+			TopShear:     sliceToVec(pj.TopShear),
+			AdvancedCut:  sliceToVec(pj.AdvancedCut),
+			Taper:        sliceToVec(pj.Taper),
+			Revolutions:  derefF32(pj.Revolutions, 1.0),
+			RadiusOffset: derefF32(pj.RadiusOffset, 0),
+			Skew:         derefF32(pj.Skew, 0),
+		}, nil
+	case "tube":
+		base.Type = PrimTypeTube
+		t := Tube(Torus{
+			PrimBase:     base,
+			HoleShape:    derefInt(pj.HoleShape, 0),
+			Cut:          sliceToVec(pj.Cut),
+			Hollow:       derefF32(pj.Hollow, 0),
+			Twist:        sliceToVec(pj.Twist),
+			TopSize:      sliceToVec(pj.TopSize),
+			TopShear:     sliceToVec(pj.TopShear),
+			AdvancedCut:  sliceToVec(pj.AdvancedCut),
+			Taper:        sliceToVec(pj.Taper),
+			Revolutions:  derefF32(pj.Revolutions, 1.0),
+			RadiusOffset: derefF32(pj.RadiusOffset, 0),
+			Skew:         derefF32(pj.Skew, 0),
+		})
+		return &t, nil
+	case "ring":
+		base.Type = PrimTypeRing
+		r := Ring(Torus{
+			PrimBase:     base,
+			HoleShape:    derefInt(pj.HoleShape, 0),
+			Cut:          sliceToVec(pj.Cut),
+			Hollow:       derefF32(pj.Hollow, 0),
+			Twist:        sliceToVec(pj.Twist),
+			TopSize:      sliceToVec(pj.TopSize),
+			TopShear:     sliceToVec(pj.TopShear),
+			AdvancedCut:  sliceToVec(pj.AdvancedCut),
+			Taper:        sliceToVec(pj.Taper),
+			Revolutions:  derefF32(pj.Revolutions, 1.0),
+			RadiusOffset: derefF32(pj.RadiusOffset, 0),
+			Skew:         derefF32(pj.Skew, 0),
+		})
+		return &r, nil
+	case "sculpt":
+		base.Type = PrimTypeSculpt
+		return &Sculpt{
+			PrimBase: base,
+			Map:      pj.SculptMap,
+			Type:     derefInt(pj.SculptType, 1),
+		}, nil
+	default:
+		return nil, fmt.Errorf("unknown prim type %q", pj.Type)
+	}
+}
+
+func sliceToVec(s []float32) Vector {
+	if len(s) >= 3 {
+		return Vector{s[0], s[1], s[2]}
+	}
+	return Vector{}
+}
+
+func derefInt(p *int, def int) int {
+	if p != nil {
+		return *p
+	}
+	return def
+}
+
+func derefF32(p *float32, def float32) float32 {
+	if p != nil {
+		return *p
+	}
+	return def
+}

@@ -1,0 +1,170 @@
+package lsl
+
+import "testing"
+
+// TestList2X_conversionMatrix checks SL's strict element-conversion rules,
+// ground-truthed in-world (see ../Fix-Plan.md item 2.10): types do not
+// convert freely except for the documented numeric/string-prefix-parse cases.
+func TestList2X_conversionMatrix(t *testing.T) {
+	if got := LLList2Key(List{}, 0); got != "" {
+		t.Errorf("LLList2Key([], 0) = %q, want \"\"", got)
+	}
+	if got := LLList2Key(List{Integer(5)}, 0); got != "" {
+		t.Errorf("LLList2Key([5], 0) = %q, want \"\"", got)
+	}
+	if got := LLList2Vector(List{String("<1,2,3>")}, 0); got != (Vector{}) {
+		t.Errorf("LLList2Vector([\"<1,2,3>\"], 0) = %v, want zero vector", got)
+	}
+	if got := LLList2Rot(List{String("<1,2,3,4>")}, 0); got != (Quaternion{S: 1}) {
+		t.Errorf("LLList2Rot([\"<1,2,3,4>\"], 0) = %v, want <0,0,0,1>", got)
+	}
+	if got := LLList2Integer(List{String("12abc")}, 0); got != 12 {
+		t.Errorf("LLList2Integer([\"12abc\"], 0) = %d, want 12", got)
+	}
+	if got := LLList2Float(List{String("3.5x")}, 0); got != 3.5 {
+		t.Errorf("LLList2Float([\"3.5x\"], 0) = %v, want 3.5", got)
+	}
+	if got := LLList2String(List{Vector{1, 2, 3}}, 0); got != "<1.000000, 2.000000, 3.000000>" {
+		t.Errorf("LLList2String([<1,2,3>], 0) = %q, want \"<1.000000, 2.000000, 3.000000>\"", got)
+	}
+}
+
+// TestInvertedRanges_list checks SL's start>end "exclusion" range semantics
+// for llList2List/llDeleteSubList, ground-truthed in-world (see
+// ../Fix-Plan.md item 2.11).
+func TestInvertedRanges_list(t *testing.T) {
+	src := List{Integer(0), Integer(1), Integer(2), Integer(3), Integer(4), Integer(5)}
+	got := LLList2List(src, 4, 1)
+	want := List{Integer(0), Integer(1), Integer(4), Integer(5)}
+	if !equalLists(got, want) {
+		t.Errorf("LLList2List(0..5, 4, 1) = %v, want %v", got, want)
+	}
+	got = LLDeleteSubList(src, 4, 1)
+	want = List{Integer(2), Integer(3)}
+	if !equalLists(got, want) {
+		t.Errorf("LLDeleteSubList(0..5, 4, 1) = %v, want %v", got, want)
+	}
+}
+
+// TestListReplaceList_edgeCases checks SL's edge-case behavior for
+// out-of-range and inverted start/end, ground-truthed in-world (see
+// ../Fix-Plan.md item 2.12).
+func TestListReplaceList_edgeCases(t *testing.T) {
+	dest3 := List{Integer(0), Integer(1), Integer(2)}
+	got := LLListReplaceList(dest3, List{Integer(9)}, 5, 6)
+	want := List{Integer(0), Integer(1), Integer(2), Integer(9)}
+	if !equalLists(got, want) {
+		t.Errorf("LLListReplaceList([0,1,2], [9], 5, 6) = %v, want %v", got, want)
+	}
+
+	dest4 := List{Integer(0), Integer(1), Integer(2), Integer(3)}
+	got = LLListReplaceList(dest4, List{Integer(9)}, 3, 0)
+	want = List{Integer(1), Integer(2), Integer(9)}
+	if !equalLists(got, want) {
+		t.Errorf("LLListReplaceList([0,1,2,3], [9], 3, 0) = %v, want %v", got, want)
+	}
+
+	got = LLListReplaceList(dest3, List{Integer(9)}, -7, -5)
+	want = List{Integer(0), Integer(1), Integer(2)}
+	if !equalLists(got, want) {
+		t.Errorf("LLListReplaceList([0,1,2], [9], -7, -5) = %v, want %v", got, want)
+	}
+}
+
+// TestListSort checks SL's llListSort semantics, ground-truthed in-world
+// (see ../Fix-Plan.md item 2.13): stride remainders are kept unchanged,
+// type classes do not cross-sort, vectors sort by magnitude, and descending
+// reverses the comparison.
+func TestListSort(t *testing.T) {
+	got := LLListSort(List{Integer(3), Integer(1), Integer(2)}, 2, 1)
+	want := List{Integer(3), Integer(1), Integer(2)}
+	if !equalLists(got, want) {
+		t.Errorf("LLListSort([3,1,2], 2, 1) = %v, want %v (unchanged)", got, want)
+	}
+
+	got = LLListSort(List{Vector{10, 0, 0}, Vector{9, 0, 0}}, 1, 1)
+	want = List{Vector{9, 0, 0}, Vector{10, 0, 0}}
+	if !equalLists(got, want) {
+		t.Errorf("LLListSort([<10,0,0>,<9,0,0>], 1, 1) = %v, want %v", got, want)
+	}
+
+	got = LLListSort(List{Integer(2), Float(1.9)}, 1, 1)
+	want = List{Integer(2), Float(1.9)}
+	if !equalLists(got, want) {
+		t.Errorf("LLListSort([2, 1.9], 1, 1) = %v, want %v (no cross-type sort)", got, want)
+	}
+
+	got = LLListSort(List{Integer(3), Float(0.5), Integer(1)}, 1, 1)
+	want = List{Integer(1), Float(0.5), Integer(3)}
+	if !equalLists(got, want) {
+		t.Errorf("LLListSort([3, 0.5, 1], 1, 1) = %v, want %v", got, want)
+	}
+
+	got = LLListSort(List{Integer(1), Integer(3), Integer(2)}, 1, 0)
+	want = List{Integer(3), Integer(2), Integer(1)}
+	if !equalLists(got, want) {
+		t.Errorf("LLListSort([1,3,2], 1, 0) = %v, want %v (descending)", got, want)
+	}
+
+	got = LLListSort(List{String("b"), String("A"), String("a")}, 1, 1)
+	want = List{String("A"), String("a"), String("b")}
+	if !equalLists(got, want) {
+		t.Errorf("LLListSort([b,A,a], 1, 1) = %v, want %v (ordinal)", got, want)
+	}
+}
+
+// TestCSV2List checks SL's llCSV2List angle-bracket protection and
+// one-space rule, ground-truthed in-world (see ../Fix-Plan.md item 2.14).
+func TestCSV2List(t *testing.T) {
+	got := LLCSV2List("<1,2,3>, a")
+	want := List{String("<1,2,3>"), String("a")}
+	if !equalLists(got, want) {
+		t.Errorf("LLCSV2List(\"<1,2,3>, a\") = %v, want %v", got, want)
+	}
+
+	got = LLCSV2List(" a , b ")
+	want = List{String("a "), String("b ")}
+	if !equalLists(got, want) {
+		t.Errorf("LLCSV2List(\" a , b \") = %v, want %v", got, want)
+	}
+
+	got = LLCSV2List("  a  ,b")
+	want = List{String(" a  "), String("b")}
+	if !equalLists(got, want) {
+		t.Errorf("LLCSV2List(\"  a  ,b\") = %v, want %v", got, want)
+	}
+}
+
+// TestParseString2List checks SL's spacer handling and empty-part dropping,
+// ground-truthed in-world (see ../Fix-Plan.md item 2.15).
+func TestParseString2List(t *testing.T) {
+	got := LLParseString2List("1+2-3", List{String("+")}, List{String("-")})
+	want := List{String("1"), String("2"), String("-"), String("3")}
+	if !equalLists(got, want) {
+		t.Errorf(`LLParseString2List("1+2-3", ["+"], ["-"]) = %v, want %v`, got, want)
+	}
+
+	got = LLParseString2List("aXbXXc", List{String("X")}, List{})
+	want = List{String("a"), String("b"), String("c")}
+	if !equalLists(got, want) {
+		t.Errorf(`LLParseString2List("aXbXXc", ["X"], []) = %v, want %v`, got, want)
+	}
+
+	got = LLParseStringKeepNulls("aXbXXc", List{String("X")}, List{})
+	want = List{String("a"), String("b"), String(""), String("c")}
+	if !equalLists(got, want) {
+		t.Errorf(`LLParseStringKeepNulls("aXbXXc", ["X"], []) = %v, want %v`, got, want)
+	}
+}
+
+func equalLists(a, b List) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}

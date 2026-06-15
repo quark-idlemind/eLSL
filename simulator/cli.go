@@ -1,0 +1,375 @@
+package simulator
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+// CLIState holds the mutable state shared across command interpreter calls.
+type CLIState struct {
+	AvatarID   string    // UUID of the CLI user (source of events)
+	AvatarName string    // display name used as the chat sender name
+	Default    Prim      // default target prim for commands that take [OBJECT]
+	World      []*Object // all objects in the simulation
+	Out        io.Writer // destination for list output; defaults to os.Stdout if nil
+}
+
+// out returns the writer for list output.
+func (s *CLIState) out() io.Writer {
+	if s.Out != nil {
+		return s.Out
+	}
+	return os.Stdout
+}
+
+// cliOrigin is the avatar position used for CLI chat range calculations.
+var cliOrigin = Vector{128, 128, 20}
+
+// broadcastFromCLI delivers a listen event to every script in every prim
+// within rangeM metres of cliOrigin.  Pass rangeM <= 0 for no distance limit.
+func broadcastFromCLI(state *CLIState, channel int32, msg string, rangeM float32) {
+	limitSq := rangeM * rangeM
+	listenArgs := []Value{
+		IntVal(channel),
+		StringVal(state.AvatarName),
+		KeyVal(state.AvatarID),
+		StringVal(msg),
+	}
+	for _, obj := range state.World {
+		for _, prim := range obj.Prims {
+			pb := prim.Base()
+			if rangeM > 0 && distanceSq(cliOrigin, pb.WorldPos()) > limitSq {
+				continue
+			}
+			pb.Lock()
+			scripts := append([]*Sim(nil), pb.Scripts...)
+			pb.Unlock()
+			for _, sim := range scripts {
+				if sim.ShouldDeliver(channel, state.AvatarName, state.AvatarID, msg) {
+					sim.EnqueueEvent("listen", listenArgs...)
+				}
+			}
+		}
+	}
+}
+
+// sayToTarget delivers a listen event directly to the scripts in target.
+func sayToTarget(state *CLIState, target Prim, channel int32, msg string) {
+	listenArgs := []Value{
+		IntVal(channel),
+		StringVal(state.AvatarName),
+		KeyVal(state.AvatarID),
+		StringVal(msg),
+	}
+	pb := target.Base()
+	pb.Lock()
+	scripts := append([]*Sim(nil), pb.Scripts...)
+	pb.Unlock()
+	for _, sim := range scripts {
+		if sim.ShouldDeliver(channel, state.AvatarName, state.AvatarID, msg) {
+			sim.EnqueueEvent("listen", listenArgs...)
+		}
+	}
+}
+
+// ProcessCommand processes a single tokenized command line.
+// It returns true to continue reading commands, or false to stop (quit).
+func ProcessCommand(tokens []Token, state *CLIState) bool {
+	if len(tokens) == 0 {
+		return true
+	}
+
+	// If the first token names a known prim, consume it as the optional OBJECT prefix.
+	var target Prim
+	offset := 0
+	if s, err := tokens[0].AsString(); err == nil && !tokens[0].quoted {
+		if p := FindPrim(s, state.World); p != nil {
+			target = p
+			offset = 1
+		}
+	}
+
+	if offset >= len(tokens) {
+		fmt.Fprintln(os.Stderr, "lslsim: missing command after object name")
+		return true
+	}
+
+	cmd, err := tokens[offset].AsString()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "lslsim: %v\n", err)
+		return true
+	}
+	args := tokens[offset+1:]
+
+	switch cmd {
+	case "quit":
+		return false
+
+	case "avatar":
+		if len(args) < 1 {
+			fmt.Fprintln(os.Stderr, "usage: avatar UUID")
+			return true
+		}
+		id, _ := args[0].AsString()
+		state.AvatarID = id
+		return true
+
+	case "default":
+		if len(args) < 1 {
+			fmt.Fprintln(os.Stderr, "usage: default OBJECT")
+			return true
+		}
+		name, _ := args[0].AsString()
+		p := FindPrim(name, state.World)
+		if p == nil {
+			fmt.Fprintf(os.Stderr, "default: prim %q not found\n", name)
+			return true
+		}
+		state.Default = p
+		return true
+
+	case "touch":
+		t := target
+		if t == nil {
+			t = state.Default
+		}
+		if t == nil {
+			fmt.Fprintln(os.Stderr, "touch: no target prim")
+			return true
+		}
+		doTouch(t.Base(), args)
+		return true
+
+	case "say":
+		ch, msg, ok := parseChatArgs(args)
+		if !ok {
+			fmt.Fprintln(os.Stderr, "usage: say CHANNEL STRING")
+			return true
+		}
+		broadcastFromCLI(state, ch, msg, 20)
+		return true
+
+	case "whisper":
+		ch, msg, ok := parseChatArgs(args)
+		if !ok {
+			fmt.Fprintln(os.Stderr, "usage: whisper CHANNEL STRING")
+			return true
+		}
+		broadcastFromCLI(state, ch, msg, 10)
+		return true
+
+	case "shout":
+		ch, msg, ok := parseChatArgs(args)
+		if !ok {
+			fmt.Fprintln(os.Stderr, "usage: shout CHANNEL STRING")
+			return true
+		}
+		broadcastFromCLI(state, ch, msg, 100)
+		return true
+
+	case "region-say":
+		ch, msg, ok := parseChatArgs(args)
+		if !ok {
+			fmt.Fprintln(os.Stderr, "usage: region-say CHANNEL STRING")
+			return true
+		}
+		broadcastFromCLI(state, ch, msg, 0)
+		return true
+
+	case "sayto":
+		t := target
+		if t == nil {
+			t = state.Default
+		}
+		if t == nil {
+			fmt.Fprintln(os.Stderr, "sayto: no target prim")
+			return true
+		}
+		ch, msg, ok := parseChatArgs(args)
+		if !ok {
+			fmt.Fprintln(os.Stderr, "usage: [OBJECT] sayto CHANNEL STRING")
+			return true
+		}
+		sayToTarget(state, t, ch, msg)
+		return true
+
+	case "list":
+		obj := (*Object)(nil)
+		if target != nil {
+			obj = target.Base().Object
+		} else if len(args) > 0 {
+			name, _ := args[0].AsString()
+			p := FindPrim(name, state.World)
+			if p == nil {
+				fmt.Fprintf(os.Stderr, "list: prim %q not found\n", name)
+				return true
+			}
+			obj = p.Base().Object
+		}
+		if obj != nil {
+			listPrims(state.out(), obj)
+		} else {
+			listObjects(state.out(), state.World)
+		}
+		return true
+
+	case "file":
+		if len(args) < 1 {
+			fmt.Fprintln(os.Stderr, "usage: file PATH")
+			return true
+		}
+		path, _ := args[0].AsString()
+		f, err := os.Open(path)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "file: %v\n", err)
+			return true
+		}
+		defer f.Close()
+		if err := Interactive(f, "", func(t []Token) bool {
+			return ProcessCommand(t, state)
+		}); err != nil && err != io.EOF {
+			fmt.Fprintf(os.Stderr, "file: %v\n", err)
+		}
+		return true
+
+	default:
+		fmt.Fprintf(os.Stderr, "lslsim: unknown command %q\n", cmd)
+		return true
+	}
+}
+
+// primTypeName returns the world-JSON type string for a PrimType* constant.
+func primTypeName(t int) string {
+	switch t {
+	case PrimTypeBox:
+		return "box"
+	case PrimTypeCylinder:
+		return "cylinder"
+	case PrimTypePrism:
+		return "prism"
+	case PrimTypeSphere:
+		return "sphere"
+	case PrimTypeTorus:
+		return "torus"
+	case PrimTypeTube:
+		return "tube"
+	case PrimTypeRing:
+		return "ring"
+	case PrimTypeSculpt:
+		return "sculpt"
+	default:
+		return "unknown"
+	}
+}
+
+// listObjects prints one line per object: "<root-name> (<N> prim[s])".
+func listObjects(w io.Writer, objects []*Object) {
+	for _, obj := range objects {
+		if len(obj.Prims) == 0 {
+			continue
+		}
+		root := obj.Prims[0].Base()
+		root.Lock()
+		name := root.Name
+		root.Unlock()
+		n := len(obj.Prims)
+		noun := "prims"
+		if n == 1 {
+			noun = "prim"
+		}
+		fmt.Fprintf(w, "%s (%d %s)\n", name, n, noun)
+	}
+}
+
+// listPrims prints one line per prim in obj: "link <N>: <name> (<type>)".
+func listPrims(w io.Writer, obj *Object) {
+	for _, prim := range obj.Prims {
+		pb := prim.Base()
+		pb.Lock()
+		name := pb.Name
+		t := pb.Type
+		pb.Unlock()
+		link := primLinkNum(pb, obj)
+		fmt.Fprintf(w, "link %d: %s (%s)\n", link, name, primTypeName(t))
+	}
+}
+
+// parseChatArgs extracts CHANNEL (integer) and STRING (remaining tokens joined
+// by spaces) from args.  Returns false if the minimum required tokens are absent.
+func parseChatArgs(args []Token) (int32, string, bool) {
+	if len(args) < 2 {
+		return 0, "", false
+	}
+	n, err := args[0].AsInt()
+	if err != nil {
+		return 0, "", false
+	}
+	var parts []string
+	for _, t := range args[1:] {
+		s, err := t.AsString()
+		if err != nil {
+			break
+		}
+		parts = append(parts, s)
+	}
+	return int32(n), strings.Join(parts, " "), true
+}
+
+// doTouch sends the touch_start / touch / touch_end sequence to pb.
+// args may contain an optional face integer followed by zero or more [x,y] pairs.
+func doTouch(pb *PrimBase, args []Token) {
+	i := 0
+	// Consume optional face integer.
+	if i < len(args) {
+		if _, err := args[i].AsInt(); err == nil {
+			i++
+		}
+	}
+	// Parse [x,y] coordinate pairs.
+	coords := parseXYCoords(args[i:])
+	if len(coords) == 0 {
+		coords = [][2]float32{{0.5, 0.5}}
+	}
+
+	pb.DeliverTouch("touch_start", IntVal(1))
+	for range coords {
+		pb.DeliverTouch("touch", IntVal(1))
+	}
+	pb.DeliverTouch("touch_end", IntVal(1))
+}
+
+// parseXYCoords parses zero or more [x,y] coordinate pairs from tokens.
+// The lexer emits '[', ']', and ',' as single-byte tokens (t.c != 0).
+func parseXYCoords(tokens []Token) [][2]float32 {
+	var result [][2]float32
+	i := 0
+	for i < len(tokens) {
+		if tokens[i].c != '[' {
+			break
+		}
+		i++ // '['
+		var x, y float32
+		if i < len(tokens) {
+			if f, err := tokens[i].AsFloat(); err == nil {
+				x = f
+			}
+			i++
+		}
+		if i < len(tokens) && tokens[i].c == ',' {
+			i++ // ','
+		}
+		if i < len(tokens) {
+			if f, err := tokens[i].AsFloat(); err == nil {
+				y = f
+			}
+			i++
+		}
+		if i < len(tokens) && tokens[i].c == ']' {
+			i++ // ']'
+		}
+		result = append(result, [2]float32{x, y})
+	}
+	return result
+}
