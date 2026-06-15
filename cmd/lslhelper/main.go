@@ -10,6 +10,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"log"
 	"os"
@@ -42,6 +43,17 @@ func main() {
 	fileData, err := os.ReadFile(viewer)
 	if err != nil {
 		fatal(logger, 1, "cannot read %s: %v", viewer, err)
+	}
+	if cfg.NewScript != "" && bytes.Equal(fileData, defaultScript) {
+		newData, err := os.ReadFile(cfg.NewScript)
+		if err != nil {
+			var buf bytes.Buffer
+			fmt.Fprintf(&buf, "// %v\n", err)
+			buf.Write(fileData)
+			fileData = buf.Bytes()
+		} else {
+			fileData = newData
+		}
 	}
 
 	// Resolve the viewer path before changing directory so later writes still

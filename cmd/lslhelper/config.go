@@ -42,6 +42,7 @@ type Config struct {
 	Launcher  string        `getopt:"--launcher=PATH    custom launcher script/AppleScript"`
 	Keep      bool          `getopt:"--keep             keep the scratch file on exit"`
 	Inplace   bool          `getopt:"--inplace          write the viewer file in place"`
+	NewScript string        `getopt:"--new_script=PATH  script to replace the standard LSL script with"`
 
 	// Version retention (see store.go).
 	Save    []string `getopt:"--save=TYPES       retain versions: lsl, elsl, both, or none"`
