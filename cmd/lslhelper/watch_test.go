@@ -81,6 +81,40 @@ func TestProcessSkipsOnLSLParseFailure(t *testing.T) {
 	}
 }
 
+func TestProcessAdoptsMagicMidSession(t *testing.T) {
+	saved := runLSLParse
+	runLSLParse = func(data []byte, flags ...string) ([]byte, error) {
+		return append([]byte("ENC:"), data...), nil
+	}
+	defer func() { runLSLParse = saved }()
+
+	// Started without the magic marker (passthrough).
+	w, scratch, viewer := newTestWatcher(t, false)
+	if err := os.WriteFile(scratch, []byte("body"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	w.processIfChanged()
+	got, _ := os.ReadFile(viewer)
+	if string(got) != "body" {
+		t.Errorf("viewer = %q, want %q (passthrough)", got, "body")
+	}
+
+	// Adding the marker to the first line on a later save switches to
+	// transform mode for that save, even though w.transform is still false.
+	future := time.Now().Add(time.Second)
+	if err := os.WriteFile(scratch, []byte("//@ pre:\nbody"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(scratch, future, future); err != nil {
+		t.Fatal(err)
+	}
+	w.processIfChanged()
+	got, _ = os.ReadFile(viewer)
+	if string(got) != "ENC://@ pre:\nbody" {
+		t.Errorf("viewer = %q, want %q (transform)", got, "ENC://@ pre:\nbody")
+	}
+}
+
 func TestProcessUsesDeclaredName(t *testing.T) {
 	var gotFlags []string
 	saved := runLSLParse

@@ -72,3 +72,20 @@ func TestHasMagic(t *testing.T) {
 		}
 	}
 }
+
+func TestFirstLineHasMagic(t *testing.T) {
+	for _, tt := range []struct {
+		data, marker string
+		want         bool
+	}{
+		{"//@ pre:\nx", "//@", true},
+		{"  //@ pre:\nx", "//@", true}, // leading whitespace allowed
+		{"x\n//@ pre:\ny", "//@", false},
+		{"default{}", "//@", false},
+		{"//@ pre:", "", false}, // empty marker never matches
+	} {
+		if got := firstLineHasMagic([]byte(tt.data), tt.marker); got != tt.want {
+			t.Errorf("firstLineHasMagic(%q, %q) = %v, want %v", tt.data, tt.marker, got, tt.want)
+		}
+	}
+}

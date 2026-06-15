@@ -91,8 +91,12 @@ func (w *watcher) process(content []byte) {
 		name = d
 	}
 
+	// A magic marker added to the first line takes effect on this save, even
+	// if the script was not enhanced at startup.
+	transform := w.transform || firstLineHasMagic(content, magicMarker)
+
 	upload := content
-	if w.transform {
+	if transform {
 		out, err := encode(content, name, w.cfg)
 		if err != nil {
 			// The lslparse binary could not be run; its output carries no

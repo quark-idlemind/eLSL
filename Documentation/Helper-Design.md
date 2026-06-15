@@ -156,6 +156,7 @@ auto-detected default.
 | poll       | `--poll`       | --                     | 250ms                                     |
 | log        | `--log`        | `$LSL_HELPER_LOG`      | `$XDG_CACHE_HOME/lslparse/lslhelper.log` (else `~/.cache/...`); shared, `O_APPEND` |
 | keep       | `--keep`       | --                     | off (delete scratch file on exit)         |
+| new-script | `--new_script` | --                     | (none; keep the viewer's default template) |
 | save       | `--save`       | --                     | none (retain nothing)                     |
 | mirror     | `--mirror`     | --                     | off                                       |
 | history    | `--history`    | --                     | off                                       |
@@ -210,6 +211,24 @@ A launcher ending in `.scpt`/`.applescript` is run via `osascript <launcher>
 directly.  Example `helper.conf`, `launch-linux.sh`, and
 `launch-macos.applescript` ship in `cmd/lslhelper/examples/`.
 
+### 4.2 New-script template (`--new_script`)
+
+When the viewer creates a brand-new script, its temp file starts out as the
+viewer's built-in template -- the literal "Hello, Avatar!" / "Touched." script
+in `cmd/lslhelper/default_script.go` (`defaultScript`), byte-for-byte. Without
+`--new_script` the helper edits that template as-is, like any other script.
+
+With `--new_script=PATH` set, the helper compares the just-read viewer file
+against `defaultScript` *before* the decode pipeline (Section 5) runs. On an
+exact match, it substitutes the contents of `PATH` in place of the viewer's
+data, so the editor opens the user's own starter script instead of the
+viewer's template. If `PATH` cannot be read, the viewer's original template is
+kept, prefixed with a `// <error>` comment line so the failure is visible in
+the editor.
+
+This substitution only fires for an unmodified default template -- any other
+script (including one the user has already started editing) is left alone.
+
 --------------------------------------------------------------------------
 
 ## 5. Decode pipeline
@@ -249,7 +268,7 @@ is the script name from Section 8 (falling back to `script`).  The editor edits
 *this* file; the viewer's `.lsl` file is machine-owned and only written by the
 helper, so there is no edit feedback loop (the two paths are always distinct).
 
-Two save behaviors, chosen once at startup from `enhanced` (and `--always`):
+Two save behaviors, chosen at startup from `enhanced` (and `--always`):
 
 * **Enhanced (transform):** on save, run lslparse and write the compiled,
    comment-wrapped result back to the viewer file (Section 9).
@@ -258,6 +277,12 @@ Two save behaviors, chosen once at startup from `enhanced` (and `--always`):
    external editor for *all* scripts while transforming only the opted-in ones.
 
 `--always` forces transform mode even without the magic marker.
+
+A script that started without the marker can opt in mid-session: on each
+save, if the first line (after leading whitespace) begins with the magic
+marker, that save is transformed regardless of the startup `enhanced` value.
+This lets a user add `//@` to a plain script and have the very next save
+compiled, without restarting the helper.
 
 --------------------------------------------------------------------------
 

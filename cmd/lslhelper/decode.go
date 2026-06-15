@@ -47,3 +47,13 @@ func hasMagic(data []byte, marker string) bool {
 	}
 	return false
 }
+
+// firstLineHasMagic reports whether the first line of data, after leading
+// whitespace, begins with the marker.  An empty marker never matches.
+func firstLineHasMagic(data []byte, marker string) bool {
+	if marker == "" {
+		return false
+	}
+	line, _, _ := strings.Cut(string(data), "\n")
+	return strings.HasPrefix(strings.TrimLeft(line, " \t"), marker)
+}
