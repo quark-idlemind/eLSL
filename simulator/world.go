@@ -69,6 +69,12 @@ type World struct {
 	now      float64
 	tickOnce sync.Once
 	tickDone chan struct{}
+
+	// Simulated networking (Phase 5 G20): granted capability URLs and in-flight
+	// HTTP requests.  No traffic ever leaves the process.
+	netMu   sync.Mutex
+	urls    map[string]*Sim
+	httpReq map[string]httpPending
 }
 
 // NewWorld returns a World registering the given objects.  Output, the script

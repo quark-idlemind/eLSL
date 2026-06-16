@@ -52,6 +52,8 @@ type Agent struct {
 	Inventory []InventoryItem   // items received via llGiveAgentInventory
 	Anims     []string          // active animations (llStartAnimation, Phase 4 G16)
 	AnimOver  map[string]string // animation overrides by state (llSetAnimationOverride)
+	Health    float32           // combat health 0..100 (Phase 5 G19); 0 = unset -> 100
+	healthSet bool              // true once Health has been explicitly set
 }
 
 // NewAgent returns an avatar with the given UUID and name and SL-default size,

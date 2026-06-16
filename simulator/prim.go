@@ -269,12 +269,17 @@ type PrimBase struct {
 	// per-code default.
 	params map[int32][]Value
 
-	// Physics data stored as values only -- no dynamics are simulated (Phase 5
-	// would add real motion).  StatusFlags is the llSetStatus bitmask.
+	// Physics data stored as values only -- no dynamics are simulated.
+	// StatusFlags is the llSetStatus bitmask (Phase 5 stores the rest).
 	StatusFlags int32
 	Force       Vector
 	Torque      Vector
 	Buoyancy    float32
+	Velocity    Vector  // llSetVelocity / llGetVel
+	AngularVel  Vector  // llSetAngularVelocity / llGetOmega
+	Health      float32 // combat health 0..100 (Phase 5 G19); see primHealth
+	Damage      float32 // damage dealt on collision (llSetDamage)
+	healthSet   bool    // true once Health has been explicitly set
 
 	// objectPerms is the object permission mask (llGet/SetObjectPermMask), nil
 	// until set -- reads then fall back to the SL default (full owner perms).

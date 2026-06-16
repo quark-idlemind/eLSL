@@ -2,8 +2,8 @@
 
 | Event | Status | Comments |
 |---|---|---|
-| at_rot_target | Missing | No rotation target tracking |
-| at_target | Missing | No position target tracking |
+| at_rot_target | Implemented | Fired by llRotTarget while in range (G18) |
+| at_target | Implemented | Fired by llTarget while in range (G18) |
 | attach | Missing | No avatar attachment support |
 | changed | Partial | CHANGED_INVENTORY (Category E) and CHANGED_LINK (Category C) fired; other change bits not yet fired |
 | collision | Missing | No physics simulation |
@@ -11,13 +11,13 @@
 | collision_start | Missing | No physics simulation |
 | control | Missing | No avatar control input |
 | dataserver | Implemented | Fired by notecard reads and llRequestAgentData/UserKey/etc. (G8/G11) |
-| email | Missing | No email delivery |
+| email | Implemented | Delivered in-process by llEmail (no real mail) (G20) |
 | experience_permissions | Missing | No experience system |
 | experience_permissions_denied | Missing | No experience system |
 | final_damage | Missing | No damage system |
 | game_control | Missing | No game control input |
-| http_request | Missing | No inbound HTTP server |
-| http_response | Missing | llHTTPRequest is a stub; no real HTTP |
+| http_request | Implemented | URL grants + loopback HTTP requests (simulated) (G20) |
+| http_response | Implemented | Simulated HTTP replies (loopback / canned) (G20) |
 | land_collision | Missing | No physics simulation |
 | land_collision_end | Missing | No physics simulation |
 | land_collision_start | Missing | No physics simulation |
@@ -28,14 +28,14 @@
 | moving_end | Missing | No movement tracking |
 | moving_start | Missing | No movement tracking |
 | no_sensor | Implemented | Fired by llSensor/llSensorRepeat when nothing matches (G13) |
-| not_at_rot_target | Missing | No rotation target tracking |
-| not_at_target | Missing | No position target tracking |
+| not_at_rot_target | Implemented | Fired by llRotTarget while out of range (G18) |
+| not_at_target | Implemented | Fired by llTarget while out of range (G18) |
 | object_rez | Implemented | Delivered to the rezzer by llRezObject (Category E) |
 | on_damage | Missing | No damage system |
-| on_death | Missing | No damage system |
+| on_death | Implemented | Fired by lethal llDamage before the object is removed (G19) |
 | on_rez | Implemented | Delivered to a rezzed object's scripts after state_entry (Category E) |
-| path_update | Missing | No pathfinding system |
-| remote_data | Missing | No XML-RPC support |
+| path_update | Implemented | PU_GOAL_REACHED reported by llNavigateTo (G21) |
+| remote_data | Missing | XML-RPC disabled (as in SL) (G20) |
 | run_time_permissions | Implemented | Fired by llRequestPermissions auto-grant (Category D) |
 | sensor | Implemented | Fired by llSensor/llSensorRepeat with detect context (G13) |
 | state_entry | Implemented | Fired on script start, state changes, and llResetScript |

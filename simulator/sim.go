@@ -41,11 +41,14 @@ type Sim struct {
 	// Scheduling state (Phase 3 G10/G13), guarded by schedMu: the timer and any
 	// repeating sensor live on the World clock, fired by World.fireDue.
 	schedMu    sync.Mutex
-	timer      float64        // llSetTimerEvent interval (0 = off)
-	timerNext  float64        // next timer fire time on the World clock
-	minDelay   float64        // llMinEventDelay throttle (stored, not enforced)
-	sensorReq  *sensorRequest // active llSensorRepeat, nil if none
-	sensorNext float64        // next sensor-repeat fire time on the World clock
+	timer      float64                // llSetTimerEvent interval (0 = off)
+	timerNext  float64                // next timer fire time on the World clock
+	minDelay   float64                // llMinEventDelay throttle (stored, not enforced)
+	sensorReq  *sensorRequest         // active llSensorRepeat, nil if none
+	sensorNext float64                // next sensor-repeat fire time on the World clock
+	targets    map[int32]targetReg    // llTarget registrations (Phase 5 G18)
+	rotTargets map[int32]rotTargetReg // llRotTarget registrations
+	nextTarget int32                  // next target handle
 
 	// detected is the current event's detection context (Category G): the slice
 	// the llDetected* family indexes into.  dispatch installs the handled
@@ -345,6 +348,53 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 	s.globals.Define("CONTROL_DOWN", IntVal(0x20))
 	s.globals.Define("CONTROL_LBUTTON", IntVal(0x10000000))
 	s.globals.Define("CONTROL_ML_LBUTTON", IntVal(0x40000000))
+
+	// HTTP_* option codes and URL_REQUEST_* string constants (Phase 5 G20).
+	s.globals.Define("HTTP_METHOD", IntVal(0))
+	s.globals.Define("HTTP_MIMETYPE", IntVal(1))
+	s.globals.Define("HTTP_BODY_MAXLENGTH", IntVal(2))
+	s.globals.Define("HTTP_VERIFY_CERT", IntVal(3))
+	s.globals.Define("HTTP_VERBOSE_THROTTLE", IntVal(4))
+	s.globals.Define("HTTP_CUSTOM_HEADER", IntVal(5))
+	s.globals.Define("HTTP_PRAGMA_NO_CACHE", IntVal(6))
+	s.globals.Define("HTTP_BODY_TRUNCATED", IntVal(0))
+	s.globals.Define("URL_REQUEST_GRANTED", StringVal("URL_REQUEST_GRANTED"))
+	s.globals.Define("URL_REQUEST_DENIED", StringVal("URL_REQUEST_DENIED"))
+	s.globals.Define("CONTENT_TYPE_TEXT", IntVal(0))
+	s.globals.Define("CONTENT_TYPE_HTML", IntVal(1))
+	s.globals.Define("CONTENT_TYPE_XML", IntVal(2))
+	s.globals.Define("CONTENT_TYPE_JSON", IntVal(5))
+
+	// REMOTE_DATA_* (XML-RPC, disabled) and PU_* path_update types (G20/G21).
+	s.globals.Define("REMOTE_DATA_CHANNEL", IntVal(1))
+	s.globals.Define("REMOTE_DATA_REQUEST", IntVal(2))
+	s.globals.Define("REMOTE_DATA_REPLY", IntVal(3))
+	s.globals.Define("PU_SLOWDOWN_DISTANCE_REACHED", IntVal(0))
+	s.globals.Define("PU_GOAL_REACHED", IntVal(1))
+	s.globals.Define("PU_FAILURE_INVALID_START", IntVal(2))
+	s.globals.Define("PU_FAILURE_INVALID_GOAL", IntVal(3))
+	s.globals.Define("PU_FAILURE_UNREACHABLE", IntVal(4))
+	s.globals.Define("PU_FAILURE_TARGET_GONE", IntVal(5))
+	s.globals.Define("PU_FAILURE_NO_VALID_DESTINATION", IntVal(6))
+	s.globals.Define("PU_EVADE_HIDDEN", IntVal(7))
+	s.globals.Define("PU_EVADE_SPOTTED", IntVal(8))
+	s.globals.Define("PU_FAILURE_NO_NAVMESH", IntVal(9))
+	s.globals.Define("PU_FAILURE_DYNAMIC_PATHFINDING_DISABLED", IntVal(10))
+	s.globals.Define("PU_FAILURE_PARCEL_UNREACHABLE", IntVal(11))
+	s.globals.Define("PU_FAILURE_OTHER", IntVal(1000000))
+
+	// RC_* options and DATA_FLAG bits for llCastRay (Phase 5 G18).
+	s.globals.Define("RC_REJECT_TYPES", IntVal(0))
+	s.globals.Define("RC_DETECT_PHANTOM", IntVal(1))
+	s.globals.Define("RC_DATA_FLAGS", IntVal(2))
+	s.globals.Define("RC_MAX_HITS", IntVal(3))
+	s.globals.Define("RC_REJECT_AGENTS", IntVal(1))
+	s.globals.Define("RC_REJECT_PHYSICAL", IntVal(2))
+	s.globals.Define("RC_REJECT_NONPHYSICAL", IntVal(4))
+	s.globals.Define("RC_REJECT_LAND", IntVal(8))
+	s.globals.Define("RC_GET_NORMAL", IntVal(1))
+	s.globals.Define("RC_GET_ROOT_KEY", IntVal(2))
+	s.globals.Define("RC_GET_LINK_NUM", IntVal(4))
 
 	// REZ_* parameter codes for llRezObjectWithParams.
 	s.globals.Define("REZ_PARAM", IntVal(0))

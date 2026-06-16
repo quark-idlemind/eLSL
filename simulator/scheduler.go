@@ -77,6 +77,7 @@ func (w *World) fireDue() {
 		for i := 0; i < sensorTicks; i++ {
 			s.fireSensor(req)
 		}
+		s.fireTargets()
 	}
 }
 
