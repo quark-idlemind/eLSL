@@ -1,0 +1,536 @@
+# LSL Functions - lslsim Implementation Status
+
+Status values:
+- **Implemented** - works correctly (or close enough for optimizer testing)
+- **Partial** - present but with significant limitations
+- **Stub** - registered; returns a trivial/fixed/zero value or no-ops
+- **Missing** - not registered; prints "[sim] unimplemented: NAME" and returns zero
+
+| Function | Status | Comments |
+|---|---|---|
+| llAbs | Implemented | |
+| llAcos | Implemented | |
+| llAddToLandBanList | Missing | No parcel/land system |
+| llAddToLandPassList | Missing | No parcel/land system |
+| llAdjustDamage | Missing | No damage system |
+| llAdjustSoundVolume | Missing | No sound system |
+| llAgentInExperience | Missing | No experience system |
+| llAllowInventoryDrop | Stub | No-op; inventory drop not modeled |
+| llAngleBetween | Implemented | |
+| llApplyImpulse | Missing | No physics |
+| llApplyRotationalImpulse | Missing | No physics |
+| llAsin | Implemented | |
+| llAtan2 | Implemented | |
+| llAttachToAvatar | Missing | No avatar attachment |
+| llAttachToAvatarTemp | Missing | No avatar attachment |
+| llAvatarOnLinkSitTarget | Missing | No sit system |
+| llAvatarOnSitTarget | Missing | No sit system |
+| llAxes2Rot | Implemented | |
+| llAxisAngle2Rot | Missing | |
+| llBase64ToInteger | Missing | |
+| llBase64ToString | Implemented | |
+| llBreakAllLinks | Missing | No dynamic linking |
+| llBreakLink | Missing | No dynamic linking |
+| llCSV2List | Implemented | |
+| llCastRay | Missing | No physics/raycasting |
+| llCeil | Implemented | |
+| llChar | Implemented | |
+| llClearCameraParams | Missing | No camera system |
+| llClearExperience | Missing | No experience system |
+| llClearExperiencePermissions | Missing | No experience system |
+| llClearLinkMedia | Missing | No media system |
+| llClearPrimMedia | Missing | No media system |
+| llCloseRemoteDataChannel | Missing | No XML-RPC |
+| llCloud | Missing | No environment simulation |
+| llCollisionFilter | Missing | No physics |
+| llCollisionSound | Missing | No physics/sound |
+| llCollisionSprite | Missing | No physics |
+| llComputeHash | Missing | |
+| llCos | Implemented | |
+| llCreateCharacter | Missing | No pathfinding/character system |
+| llCreateKeyValue | Missing | No experience key-value store |
+| llCreateLink | Missing | No dynamic linking |
+| llDamage | Missing | No damage system |
+| llDataSizeKeyValue | Missing | No experience key-value store |
+| llDeleteCharacter | Missing | No pathfinding/character system |
+| llDeleteKeyValue | Missing | No experience key-value store |
+| llDeleteSubList | Implemented | |
+| llDeleteSubString | Implemented | |
+| llDerezObject | Missing | No rez system |
+| llDetachFromAvatar | Missing | No avatar attachment |
+| llDetectedDamage | Missing | No damage system |
+| llDetectedGrab | Missing | No grab detection |
+| llDetectedGroup | Stub | Prints warning; returns empty string |
+| llDetectedKey | Stub | Prints warning; returns empty string |
+| llDetectedLinkNumber | Missing | No collision/sensor system |
+| llDetectedName | Stub | Prints warning; returns empty string |
+| llDetectedOwner | Stub | Prints warning; returns empty string |
+| llDetectedPos | Stub | Returns <0,0,0> |
+| llDetectedRezzer | Missing | No rez system |
+| llDetectedRot | Stub | Returns <0,0,0,1> |
+| llDetectedTouchBinormal | Missing | No touch normal data |
+| llDetectedTouchFace | Missing | No touch face data |
+| llDetectedTouchNormal | Missing | No touch normal data |
+| llDetectedTouchPos | Missing | No touch position data |
+| llDetectedTouchST | Missing | No touch UV data |
+| llDetectedTouchUV | Missing | No touch UV data |
+| llDetectedType | Stub | Prints warning; returns empty string |
+| llDetectedVel | Stub | Returns <0,0,0> |
+| llDialog | Partial | Logs dialog text to output; not delivered to avatar |
+| llDie | Missing | No rez/object lifecycle |
+| llDumpList2String | Implemented | |
+| llEdgeOfWorld | Missing | No world boundary simulation |
+| llEjectFromLand | Missing | No parcel system |
+| llEmail | Missing | No email system |
+| llEscapeURL | Missing | |
+| llEuler2Rot | Implemented | |
+| llEvade | Missing | No pathfinding system |
+| llExecCharacterCmd | Missing | No pathfinding system |
+| llFabs | Implemented | |
+| llFindNotecardTextCount | Missing | No notecard system |
+| llFindNotecardTextSync | Missing | No notecard system |
+| llFleeFrom | Missing | No pathfinding system |
+| llFloor | Implemented | |
+| llForceMouselook | Missing | No camera system |
+| llFrand | Implemented | |
+| llGenerateKey | Implemented | |
+| llGetAccel | Missing | No physics |
+| llGetAgentInfo | Missing | No avatar system |
+| llGetAgentLanguage | Missing | No avatar system |
+| llGetAgentList | Missing | No avatar/region system |
+| llGetAgentSize | Missing | No avatar system |
+| llGetAlpha | Missing | No visual properties |
+| llGetAndResetTime | Implemented | |
+| llGetAnimation | Missing | No avatar animation system |
+| llGetAnimationList | Missing | No avatar animation system |
+| llGetAnimationOverride | Missing | No avatar animation system |
+| llGetAttached | Missing | No avatar attachment |
+| llGetAttachedList | Missing | No avatar attachment |
+| llGetAttachedListFiltered | Missing | No avatar attachment |
+| llGetBoundingBox | Missing | No geometry system |
+| llGetCameraAspect | Missing | No camera system |
+| llGetCameraFOV | Missing | No camera system |
+| llGetCameraPos | Missing | No camera system |
+| llGetCameraRot | Missing | No camera system |
+| llGetCenterOfMass | Missing | No physics |
+| llGetClosestNavPoint | Missing | No pathfinding system |
+| llGetColor | Missing | No visual properties |
+| llGetCreator | Missing | No creator metadata |
+| llGetDate | Implemented | Returns real UTC date |
+| llGetDayLength | Missing | No environment simulation |
+| llGetDayOffset | Missing | No environment simulation |
+| llGetDisplayName | Missing | No avatar system |
+| llGetEnergy | Missing | No physics |
+| llGetEnv | Missing | No environment query system |
+| llGetEnvironment | Missing | No environment system |
+| llGetExperienceDetails | Missing | No experience system |
+| llGetExperienceErrorMessage | Missing | No experience system |
+| llGetExperienceList | Missing | No experience system |
+| llGetForce | Missing | No physics |
+| llGetFreeMemory | Missing | Returns zero; no Mono memory model |
+| llGetFreeURLs | Missing | No URL system |
+| llGetGMTclock | Missing | |
+| llGetGeometricCenter | Missing | No geometry system |
+| llGetHTTPHeader | Missing | No HTTP server |
+| llGetHealth | Missing | No damage/health system |
+| llGetInventoryAcquireTime | Implemented | |
+| llGetInventoryCreator | Implemented | |
+| llGetInventoryDesc | Implemented | |
+| llGetInventoryKey | Implemented | |
+| llGetInventoryName | Implemented | |
+| llGetInventoryNumber | Implemented | |
+| llGetInventoryPermMask | Implemented | |
+| llGetInventoryType | Implemented | |
+| llGetKey | Implemented | Returns prim UUID |
+| llGetLandOwnerAt | Missing | No parcel system |
+| llGetLinkKey | Implemented | |
+| llGetLinkMedia | Missing | No media system |
+| llGetLinkName | Missing | |
+| llGetLinkNumber | Missing | |
+| llGetLinkNumberOfSides | Missing | No geometry system |
+| llGetLinkPrimitiveParams | Partial | Supports subset of PRIM_* codes (pos/rot/size/type/name/desc/texture/color/flexible/light) |
+| llGetLinkSitFlags | Missing | No sit system |
+| llGetListEntryType | Implemented | |
+| llGetListLength | Implemented | |
+| llGetLocalPos | Implemented | Same as llGetPos (no parent frame modeling) |
+| llGetLocalRot | Implemented | Same as llGetRot (no parent frame modeling) |
+| llGetMass | Missing | No physics |
+| llGetMassMKS | Missing | No physics |
+| llGetMaxScaleFactor | Missing | No geometry system |
+| llGetMemoryLimit | Missing | Returns zero; no Mono memory model |
+| llGetMinScaleFactor | Missing | No geometry system |
+| llGetMoonDirection | Missing | No environment simulation |
+| llGetMoonRotation | Missing | No environment simulation |
+| llGetNextEmail | Missing | No email system |
+| llGetNotecardLine | Missing | No notecard system |
+| llGetNotecardLineSync | Missing | No notecard system |
+| llGetNumberOfNotecardLines | Missing | No notecard system |
+| llGetNumberOfPrims | Implemented | |
+| llGetNumberOfSides | Missing | No geometry system |
+| llGetObjectAnimationNames | Missing | No object animation system |
+| llGetObjectDesc | Implemented | |
+| llGetObjectDetails | Partial | Supports OBJECT_NAME/DESC/POS/ROT/VELOCITY/OWNER/GROUP/CREATOR/ROOT/PHYSICS/PHANTOM/TEMP_ON_REZ |
+| llGetObjectLinkKey | Missing | |
+| llGetObjectMass | Missing | No physics |
+| llGetObjectName | Implemented | |
+| llGetObjectPermMask | Missing | No permissions system |
+| llGetObjectPrimCount | Missing | |
+| llGetOmega | Missing | No physics |
+| llGetOwner | Implemented | Returns prim owner UUID |
+| llGetOwnerKey | Missing | No avatar lookup system |
+| llGetParcelDetails | Missing | No parcel system |
+| llGetParcelFlags | Missing | No parcel system |
+| llGetParcelMaxPrims | Missing | No parcel system |
+| llGetParcelMusicURL | Missing | No parcel system |
+| llGetParcelPrimCount | Missing | No parcel system |
+| llGetParcelPrimOwners | Missing | No parcel system |
+| llGetPermissions | Missing | No permissions system |
+| llGetPermissionsKey | Missing | No permissions system |
+| llGetPhysicsMaterial | Missing | No physics |
+| llGetPos | Implemented | |
+| llGetPrimMediaParams | Missing | No media system |
+| llGetPrimitiveParams | Partial | Supports subset of PRIM_* codes (pos/rot/size/type/name/desc/texture/color/flexible/light) |
+| llGetRegionAgentCount | Missing | No region/avatar system |
+| llGetRegionCorner | Missing | No region system |
+| llGetRegionDayLength | Missing | No environment simulation |
+| llGetRegionDayOffset | Missing | No environment simulation |
+| llGetRegionFPS | Partial | Returns fixed 45.0 |
+| llGetRegionFlags | Missing | No region system |
+| llGetRegionMoonDirection | Missing | No environment simulation |
+| llGetRegionMoonRotation | Missing | No environment simulation |
+| llGetRegionName | Partial | Returns fixed "Simulator" |
+| llGetRegionSunDirection | Missing | No environment simulation |
+| llGetRegionSunRotation | Missing | No environment simulation |
+| llGetRegionTimeDilation | Partial | Returns fixed 1.0 |
+| llGetRegionTimeOfDay | Missing | No environment simulation |
+| llGetRenderMaterial | Missing | No rendering system |
+| llGetRootPosition | Implemented | |
+| llGetRootRotation | Implemented | |
+| llGetRot | Implemented | |
+| llGetSPMaxMemory | Missing | No Mono memory model |
+| llGetScale | Implemented | |
+| llGetScriptName | Implemented | |
+| llGetScriptState | Stub | Always returns 1 (running) |
+| llGetSimStats | Missing | No region stats |
+| llGetSimulatorHostname | Partial | Returns fixed "localhost" |
+| llGetStartParameter | Missing | No rez system |
+| llGetStartString | Missing | No rez system |
+| llGetStaticPath | Missing | No pathfinding system |
+| llGetStatus | Missing | No physics/status flags |
+| llGetSubString | Implemented | |
+| llGetSunDirection | Missing | No environment simulation |
+| llGetSunRotation | Missing | No environment simulation |
+| llGetTexture | Missing | No visual properties |
+| llGetTextureOffset | Missing | No visual properties |
+| llGetTextureRot | Missing | No visual properties |
+| llGetTextureScale | Missing | No visual properties |
+| llGetTime | Implemented | |
+| llGetTimeOfDay | Missing | No environment simulation |
+| llGetTimestamp | Implemented | |
+| llGetTorque | Missing | No physics |
+| llGetUnixTime | Implemented | |
+| llGetUsedMemory | Missing | No Mono memory model |
+| llGetUsername | Missing | No avatar system |
+| llGetVel | Missing | No physics |
+| llGetVisualParams | Missing | No avatar appearance system |
+| llGetWallclock | Implemented | Returns real wall clock time |
+| llGiveAgentInventory | Partial | Logs transfer to output; item not actually moved |
+| llGiveInventory | Partial | Logs transfer to output; item not actually moved |
+| llGiveInventoryList | Partial | Logs transfer to output; items not actually moved |
+| llGiveMoney | Missing | No economy system |
+| llGodLikeRezObject | Missing | No rez system |
+| llGround | Missing | No terrain system |
+| llGroundContour | Missing | No terrain system |
+| llGroundNormal | Missing | No terrain system |
+| llGroundRepel | Missing | No physics/terrain |
+| llGroundSlope | Missing | No terrain system |
+| llHMAC | Missing | |
+| llHTTPRequest | Stub | Logs URL to output; returns null key; http_response never fires |
+| llHTTPResponse | Missing | No HTTP server |
+| llHash | Missing | |
+| llInsertString | Implemented | |
+| llInstantMessage | Partial | Logs message to output; not delivered to avatar |
+| llIntegerToBase64 | Missing | |
+| llIsFriend | Missing | No social/friend system |
+| llIsLinkGLTFMaterial | Missing | No GLTF/rendering system |
+| llJson2List | Missing | |
+| llJsonGetValue | Implemented | |
+| llJsonSetValue | Implemented | |
+| llJsonValueType | Implemented | |
+| llKey2Name | Missing | No avatar/object lookup system |
+| llKeyCountKeyValue | Missing | No experience key-value store |
+| llKeysKeyValue | Missing | No experience key-value store |
+| llLinear2sRGB | Missing | |
+| llLinkAdjustSoundVolume | Missing | No sound system |
+| llLinkParticleSystem | Missing | No particle system |
+| llLinkPlaySound | Missing | No sound system |
+| llLinkSetSoundQueueing | Missing | No sound system |
+| llLinkSetSoundRadius | Missing | No sound system |
+| llLinkSitTarget | Missing | No sit system |
+| llLinkStopSound | Missing | No sound system |
+| llLinksetDataAvailable | Implemented | |
+| llLinksetDataCountFound | Implemented | |
+| llLinksetDataCountKeys | Implemented | |
+| llLinksetDataDelete | Implemented | |
+| llLinksetDataDeleteFound | Implemented | |
+| llLinksetDataDeleteProtected | Implemented | |
+| llLinksetDataFindKeys | Implemented | |
+| llLinksetDataListKeys | Implemented | |
+| llLinksetDataRead | Implemented | |
+| llLinksetDataReadProtected | Implemented | |
+| llLinksetDataReset | Implemented | |
+| llLinksetDataWrite | Implemented | |
+| llLinksetDataWriteProtected | Implemented | |
+| llList2CSV | Implemented | |
+| llList2Float | Implemented | |
+| llList2Integer | Implemented | |
+| llList2Json | Missing | |
+| llList2Key | Implemented | |
+| llList2List | Implemented | |
+| llList2ListSlice | Missing | |
+| llList2ListStrided | Missing | |
+| llList2Rot | Implemented | |
+| llList2String | Implemented | |
+| llList2Vector | Implemented | |
+| llListFindList | Implemented | |
+| llListFindListNext | Implemented | |
+| llListFindStrided | Implemented | |
+| llListInsertList | Implemented | |
+| llListRandomize | Implemented | |
+| llListReplaceList | Implemented | |
+| llListSort | Implemented | |
+| llListSortStrided | Missing | |
+| llListStatistics | Implemented | |
+| llListen | Implemented | |
+| llListenControl | Implemented | |
+| llListenRemove | Implemented | |
+| llLoadURL | Missing | No browser/URL system |
+| llLog | Implemented | |
+| llLog10 | Implemented | |
+| llLookAt | Missing | No physics/animation |
+| llLoopSound | Missing | No sound system |
+| llLoopSoundMaster | Missing | No sound system |
+| llLoopSoundSlave | Missing | No sound system |
+| llMD5String | Missing | |
+| llMakeExplosion | Missing | No particle/legacy system |
+| llMakeFire | Missing | No particle/legacy system |
+| llMakeFountain | Missing | No particle/legacy system |
+| llMakeSmoke | Missing | No particle/legacy system |
+| llManageEstateAccess | Missing | No estate system |
+| llMapBeacon | Missing | No map system |
+| llMapDestination | Missing | No map system |
+| llMessageLinked | Implemented | Delivers link_message to target prims |
+| llMinEventDelay | Missing | No event throttle modeling |
+| llModPow | Implemented | Fully unsigned 32-bit per SL spec |
+| llModifyLand | Missing | No terrain system |
+| llMoveToTarget | Missing | No physics |
+| llName2Key | Missing | No avatar lookup system |
+| llNavigateTo | Missing | No pathfinding system |
+| llOffsetTexture | Missing | No visual properties |
+| llOpenFloater | Missing | No UI system |
+| llOpenRemoteDataChannel | Missing | No XML-RPC |
+| llOrd | Implemented | |
+| llOverMyLand | Missing | No parcel system |
+| llOwnerSay | Implemented | Outputs to stdout |
+| llParcelMediaCommandList | Missing | No media/parcel system |
+| llParcelMediaQuery | Missing | No media/parcel system |
+| llParseString2List | Implemented | |
+| llParseStringKeepNulls | Implemented | |
+| llParticleSystem | Missing | No particle system |
+| llPassCollisions | Missing | No physics |
+| llPassTouches | Partial | No-op for root prim; limited modeling |
+| llPatrolPoints | Missing | No pathfinding system |
+| llPlaySound | Missing | No sound system |
+| llPlaySoundSlave | Missing | No sound system |
+| llPointAt | Missing | No avatar animation system |
+| llPow | Implemented | |
+| llPreloadSound | Missing | No sound system |
+| llPursue | Missing | No pathfinding system |
+| llPushObject | Missing | No physics |
+| llReadKeyValue | Missing | No experience key-value store |
+| llRefreshPrimURL | Missing | No media system |
+| llRegionSay | Implemented | No distance limit broadcast |
+| llRegionSayTo | Implemented | Targeted delivery by UUID |
+| llReleaseCamera | Missing | No camera system |
+| llReleaseControls | Missing | No control system |
+| llReleaseURL | Missing | No URL system |
+| llRemoteDataReply | Missing | No XML-RPC |
+| llRemoteDataSetRegion | Missing | No XML-RPC |
+| llRemoteLoadScript | Missing | No remote script loading |
+| llRemoteLoadScriptPin | Stub | No-op |
+| llRemoveFromLandBanList | Missing | No parcel system |
+| llRemoveFromLandPassList | Missing | No parcel system |
+| llRemoveInventory | Implemented | Removes item; stops script if self-removed |
+| llRemoveVehicleFlags | Missing | No vehicle system |
+| llReplaceAgentEnvironment | Missing | No environment system |
+| llReplaceEnvironment | Missing | No environment system |
+| llReplaceSubString | Missing | |
+| llRequestAgentData | Missing | No avatar data system |
+| llRequestDisplayName | Missing | No avatar system |
+| llRequestExperiencePermissions | Missing | No experience system |
+| llRequestInventoryData | Missing | No data server system |
+| llRequestPermissions | Missing | No permissions system |
+| llRequestSecureURL | Missing | No URL system |
+| llRequestSimulatorData | Missing | No region data system |
+| llRequestURL | Missing | No URL system |
+| llRequestUserKey | Missing | No avatar lookup system |
+| llRequestUsername | Missing | No avatar system |
+| llResetAnimationOverride | Missing | No avatar animation system |
+| llResetLandBanList | Missing | No parcel system |
+| llResetLandPassList | Missing | No parcel system |
+| llResetOtherScript | Missing | No cross-script control |
+| llResetScript | Implemented | Re-fires state_entry on current state |
+| llResetTime | Implemented | |
+| llReturnObjectsByID | Missing | No object management system |
+| llReturnObjectsByOwner | Missing | No object management system |
+| llRezAtRoot | Missing | No rez system |
+| llRezObject | Missing | No rez system |
+| llRezObjectWithParams | Missing | No rez system |
+| llRot2Angle | Implemented | |
+| llRot2Axis | Implemented | |
+| llRot2Euler | Implemented | |
+| llRot2Fwd | Missing | |
+| llRot2Left | Missing | |
+| llRot2Up | Missing | |
+| llRotBetween | Missing | |
+| llRotLookAt | Missing | No physics/animation |
+| llRotTarget | Missing | No rotation target system |
+| llRotTargetRemove | Missing | No rotation target system |
+| llRotateTexture | Missing | No visual properties |
+| llRound | Implemented | |
+| llSHA1String | Missing | |
+| llSHA256String | Missing | |
+| llSameGroup | Missing | No group system |
+| llSay | Implemented | 20m broadcast; channel 0 goes to stdout |
+| llScaleByFactor | Missing | No geometry system |
+| llScaleTexture | Missing | No visual properties |
+| llScriptDanger | Missing | No parcel system |
+| llScriptProfiler | Stub | No-op |
+| llSendRemoteData | Missing | No XML-RPC |
+| llSensor | Missing | No sensor system |
+| llSensorRemove | Missing | No sensor system |
+| llSensorRepeat | Missing | No sensor system |
+| llSetAgentEnvironment | Missing | No environment system |
+| llSetAgentRot | Missing | No avatar system |
+| llSetAlpha | Missing | No visual properties |
+| llSetAngularVelocity | Missing | No physics |
+| llSetAnimationOverride | Missing | No avatar animation system |
+| llSetBuoyancy | Missing | No physics |
+| llSetCameraAtOffset | Missing | No camera system |
+| llSetCameraEyeOffset | Missing | No camera system |
+| llSetCameraParams | Missing | No camera system |
+| llSetClickAction | Missing | No click action system |
+| llSetColor | Missing | No visual properties |
+| llSetContentType | Missing | No URL/HTTP system |
+| llSetDamage | Missing | No damage system |
+| llSetEnvironment | Missing | No environment system |
+| llSetExperienceKey | Missing | No experience system |
+| llSetForce | Missing | No physics |
+| llSetForceAndTorque | Missing | No physics |
+| llSetGroundTexture | Missing | No terrain system |
+| llSetHoverHeight | Missing | No physics |
+| llSetInventoryPermMask | Implemented | |
+| llSetKeyframedMotion | Missing | No keyframed motion system |
+| llSetLinkAlpha | Missing | No visual properties |
+| llSetLinkCamera | Missing | No camera system |
+| llSetLinkColor | Missing | No visual properties |
+| llSetLinkGLTFOverrides | Missing | No GLTF/rendering system |
+| llSetLinkMedia | Missing | No media system |
+| llSetLinkPrimitiveParams | Partial | Supports subset of PRIM_* codes |
+| llSetLinkPrimitiveParamsFast | Partial | Same as llSetLinkPrimitiveParams |
+| llSetLinkRenderMaterial | Missing | No rendering system |
+| llSetLinkSitFlags | Missing | No sit system |
+| llSetLinkTexture | Missing | No visual properties |
+| llSetLinkTextureAnim | Missing | No visual properties |
+| llSetLocalRot | Implemented | |
+| llSetMemoryLimit | Missing | No Mono memory model |
+| llSetObjectDesc | Implemented | |
+| llSetObjectName | Implemented | |
+| llSetObjectPermMask | Missing | No permissions system |
+| llSetParcelForSale | Missing | No parcel system |
+| llSetParcelMusicURL | Missing | No parcel system |
+| llSetPayPrice | Missing | No economy system |
+| llSetPhysicsMaterial | Missing | No physics |
+| llSetPos | Implemented | |
+| llSetPrimMediaParams | Missing | No media system |
+| llSetPrimURL | Missing | No media system |
+| llSetPrimitiveParams | Partial | Supports subset of PRIM_* codes (pos/rot/size/type/name/desc/texture/color/flexible/light) |
+| llSetRegionPos | Missing | No region positioning |
+| llSetRemoteScriptAccessPin | Stub | No-op |
+| llSetRenderMaterial | Missing | No rendering system |
+| llSetRot | Implemented | |
+| llSetScale | Implemented | |
+| llSetScriptState | Stub | No-op |
+| llSetSitText | Missing | No UI system |
+| llSetSoundQueueing | Missing | No sound system |
+| llSetSoundRadius | Missing | No sound system |
+| llSetStatus | Missing | No physics/status flags |
+| llSetText | Partial | Logs text to output; not rendered on prim |
+| llSetTexture | Missing | No visual properties |
+| llSetTextureAnim | Missing | No visual properties |
+| llSetTimerEvent | Partial | Stores interval; no goroutine auto-fires timer events |
+| llSetTorque | Missing | No physics |
+| llSetTouchText | Missing | No UI system |
+| llSetVehicleFlags | Missing | No vehicle system |
+| llSetVehicleFloatParam | Missing | No vehicle system |
+| llSetVehicleRotationParam | Missing | No vehicle system |
+| llSetVehicleType | Missing | No vehicle system |
+| llSetVehicleVectorParam | Missing | No vehicle system |
+| llSetVelocity | Missing | No physics |
+| llShout | Implemented | 100m broadcast; channel 0 goes to stdout |
+| llSignRSA | Missing | No cryptography system |
+| llSin | Implemented | |
+| llSitOnLink | Missing | No sit system |
+| llSitTarget | Missing | No sit system |
+| llSleep | Stub | No-op; deliberately skipped in simulation |
+| llSound | Missing | No sound system |
+| llSoundPreload | Missing | No sound system |
+| llSqrt | Implemented | |
+| llStartAnimation | Missing | No avatar animation system |
+| llStartObjectAnimation | Missing | No object animation system |
+| llStopAnimation | Missing | No avatar animation system |
+| llStopHover | Missing | No physics |
+| llStopLookAt | Missing | No avatar animation system |
+| llStopMoveToTarget | Missing | No physics |
+| llStopObjectAnimation | Missing | No object animation system |
+| llStopPointAt | Missing | No avatar animation system |
+| llStopSound | Missing | No sound system |
+| llStringLength | Implemented | |
+| llStringToBase64 | Implemented | |
+| llStringTrim | Implemented | |
+| llSubStringIndex | Implemented | |
+| llTakeCamera | Missing | No camera system |
+| llTakeControls | Missing | No control system |
+| llTan | Implemented | |
+| llTarget | Missing | No position target system |
+| llTargetOmega | Missing | No physics |
+| llTargetRemove | Missing | No position target system |
+| llTargetedEmail | Missing | No email system |
+| llTeleportAgent | Missing | No teleport system |
+| llTeleportAgentGlobalCoords | Missing | No teleport system |
+| llTeleportAgentHome | Missing | No teleport system |
+| llTextBox | Missing | No UI system |
+| llToLower | Implemented | |
+| llToUpper | Implemented | |
+| llTransferLindenDollars | Missing | No economy system |
+| llTransferOwnership | Missing | No ownership system |
+| llTriggerSound | Missing | No sound system |
+| llTriggerSoundLimited | Missing | No sound system |
+| llUnSit | Missing | No sit system |
+| llUnescapeURL | Missing | |
+| llUpdateCharacter | Missing | No pathfinding system |
+| llUpdateKeyValue | Missing | No experience key-value store |
+| llVecDist | Implemented | |
+| llVecMag | Implemented | |
+| llVecNorm | Implemented | |
+| llVerifyRSA | Missing | No cryptography system |
+| llVolumeDetect | Missing | No physics |
+| llWanderWithin | Missing | No pathfinding system |
+| llWater | Missing | No terrain/water system |
+| llWhisper | Implemented | 10m broadcast; channel 0 goes to stdout |
+| llWind | Missing | No wind simulation |
+| llWorldPosToHUD | Missing | No HUD/camera system |
+| llXorBase64 | Missing | |
+| llXorBase64Strings | Missing | Deprecated |
+| llXorBase64StringsCorrect | Missing | Deprecated |
+| llsRGB2Linear | Missing | |

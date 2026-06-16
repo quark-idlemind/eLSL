@@ -44,6 +44,7 @@ sl_bench/cilcost-validation/NAMES.tsv
 cmd/lslhelper/lslhelper
 cmd/lslparse/lslparse
 cmd/lslsim/lslsim
+simulator/magic
 
 # Claude Code config/skills now live in the separate lslparse-ai repo
 .claude/
