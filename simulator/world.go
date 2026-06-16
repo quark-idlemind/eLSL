@@ -59,6 +59,14 @@ type World struct {
 	loader ScriptLoader
 	async  bool
 	wg     sync.WaitGroup
+
+	// Virtual clock (Phase 3 G10): now advances via AdvanceTime (tests) or the
+	// real-time ticker (async CLI); fireDue then delivers due timer / sensor
+	// events.
+	clockMu  sync.Mutex
+	now      float64
+	tickOnce sync.Once
+	tickDone chan struct{}
 }
 
 // NewWorld returns a World registering the given objects.  Output, the script
@@ -268,6 +276,7 @@ func (w *World) startSim(sim *Sim, initial []Event) {
 		sim.EnqueueEventDetected(ev.Name, ev.Detected, ev.Args...)
 	}
 	if w.async {
+		w.startClock() // real-time timer/sensor ticking for the interactive CLI
 		w.wg.Add(1)
 		go func() {
 			defer w.wg.Done()
@@ -276,8 +285,9 @@ func (w *World) startSim(sim *Sim, initial []Event) {
 	}
 }
 
-// StopAll stops every registered sim's Run loop.
+// StopAll stops the clock and every registered sim's Run loop.
 func (w *World) StopAll() {
+	w.stopClock()
 	w.mu.Lock()
 	sims := append([]*Sim(nil), w.sims...)
 	w.mu.Unlock()

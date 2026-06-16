@@ -10,7 +10,7 @@
 | collision_end | Missing | No physics simulation |
 | collision_start | Missing | No physics simulation |
 | control | Missing | No avatar control input |
-| dataserver | Missing | No data server (notecard/sensor requests) |
+| dataserver | Implemented | Fired by notecard reads and llRequestAgentData/UserKey/etc. (G8/G11) |
 | email | Missing | No email delivery |
 | experience_permissions | Missing | No experience system |
 | experience_permissions_denied | Missing | No experience system |
@@ -27,7 +27,7 @@
 | money | Missing | No economy system |
 | moving_end | Missing | No movement tracking |
 | moving_start | Missing | No movement tracking |
-| no_sensor | Missing | No sensor system |
+| no_sensor | Implemented | Fired by llSensor/llSensorRepeat when nothing matches (G13) |
 | not_at_rot_target | Missing | No rotation target tracking |
 | not_at_target | Missing | No position target tracking |
 | object_rez | Implemented | Delivered to the rezzer by llRezObject (Category E) |
@@ -37,10 +37,10 @@
 | path_update | Missing | No pathfinding system |
 | remote_data | Missing | No XML-RPC support |
 | run_time_permissions | Implemented | Fired by llRequestPermissions auto-grant (Category D) |
-| sensor | Missing | No sensor system |
+| sensor | Implemented | Fired by llSensor/llSensorRepeat with detect context (G13) |
 | state_entry | Implemented | Fired on script start, state changes, and llResetScript |
 | state_exit | Implemented | Fired on state transition before new state_entry |
-| timer | Partial | Handler executes when event is enqueued; llSetTimerEvent stores the interval but no auto-fire goroutine exists |
+| timer | Implemented | Fired on the World clock by llSetTimerEvent (G10) |
 | touch | Implemented | Fired via DeliverTouch / CLI "touch" command |
 | touch_end | Implemented | Fired via DeliverTouch / CLI "touch" command |
 | touch_start | Implemented | Fired via DeliverTouch / CLI "touch" command |

@@ -61,6 +61,12 @@ dialog (which must match one of the offered buttons) or arbitrary text for a
 text box.  The reply is delivered to the opening script as a `listen` event on
 the dialog's channel, with the avatar as the sender.
 
+### tick [SECONDS]
+
+Advances the world clock by SECONDS (default 1.0), firing any timer and
+repeating-sensor events that come due.  In interactive (world) mode a real-time
+clock also runs, so this is mainly for stepping deterministically.
+
 ### quit
 
 Exit the simulation.

@@ -23,8 +23,8 @@ Status values:
 | llAtan2 | Implemented | |
 | llAttachToAvatar | Implemented | Attaches to the PERMISSION_ATTACH grantor at the given point (Category F) |
 | llAttachToAvatarTemp | Implemented | Same as llAttachToAvatar (no temp/persistent distinction) (Category F) |
-| llAvatarOnLinkSitTarget | Missing | No sit system |
-| llAvatarOnSitTarget | Missing | No sit system |
+| llAvatarOnLinkSitTarget | Implemented | The avatar seated on a link, or NULL_KEY (G12) |
+| llAvatarOnSitTarget | Implemented | The avatar seated on this prim, or NULL_KEY (G12) |
 | llAxes2Rot | Implemented | |
 | llAxisAngle2Rot | Implemented | In-world validated |
 | llBase64ToInteger | Implemented | Big-endian signed; 0 if >8 chars; in-world validated |
@@ -42,9 +42,9 @@ Status values:
 | llClearPrimMedia | Stub | Returns STATUS_OK; media not modeled (G3) |
 | llCloseRemoteDataChannel | Missing | No XML-RPC |
 | llCloud | Missing | No environment simulation |
-| llCollisionFilter | Missing | No physics |
-| llCollisionSound | Missing | No physics/sound |
-| llCollisionSprite | Missing | No physics |
+| llCollisionFilter | Stub | No-op; collisions not modeled (G13) |
+| llCollisionSound | Stub | No-op; collisions not modeled (G13) |
+| llCollisionSprite | Stub | No-op; collisions not modeled (G13) |
 | llComputeHash | Implemented | md5/md5_sha1/sha1/sha224/sha256/sha384/sha512 hex; in-world validated |
 | llCos | Implemented | |
 | llCreateCharacter | Missing | No pathfinding/character system |
@@ -87,8 +87,8 @@ Status values:
 | llEvade | Missing | No pathfinding system |
 | llExecCharacterCmd | Missing | No pathfinding system |
 | llFabs | Implemented | |
-| llFindNotecardTextCount | Missing | No notecard system |
-| llFindNotecardTextSync | Missing | No notecard system |
+| llFindNotecardTextCount | Implemented | dataserver returns the substring-match line count; not in-world validated (G11) |
+| llFindNotecardTextSync | Implemented | Returns matching line numbers (substring); not in-world validated (G11) |
 | llFleeFrom | Missing | No pathfinding system |
 | llFloor | Implemented | |
 | llForceMouselook | Missing | No camera system |
@@ -149,7 +149,7 @@ Status values:
 | llGetLinkNumber | Implemented | 0 for single-prim, else 1-based link index |
 | llGetLinkNumberOfSides | Implemented | Side count of the prim at link (G9) |
 | llGetLinkPrimitiveParams | Implemented | All documented PRIM_* codes (store/retrieve); PRIM_LINK_TARGET does not retarget mid-list |
-| llGetLinkSitFlags | Missing | No sit system |
+| llGetLinkSitFlags | Implemented | Returns the stored sit flags for a link (G12) |
 | llGetListEntryType | Implemented | |
 | llGetListLength | Implemented | |
 | llGetLocalPos | Implemented | Same as llGetPos (no parent frame modeling) |
@@ -162,9 +162,9 @@ Status values:
 | llGetMoonDirection | Missing | No environment simulation |
 | llGetMoonRotation | Missing | No environment simulation |
 | llGetNextEmail | Missing | No email system |
-| llGetNotecardLine | Missing | No notecard system |
-| llGetNotecardLineSync | Missing | No notecard system |
-| llGetNumberOfNotecardLines | Missing | No notecard system |
+| llGetNotecardLine | Implemented | dataserver returns the line text, or EOF past the end (G11) |
+| llGetNotecardLineSync | Implemented | Returns the line synchronously, or EOF (G11) |
+| llGetNumberOfNotecardLines | Implemented | dataserver returns the line count (G11) |
 | llGetNumberOfPrims | Implemented | |
 | llGetNumberOfSides | Implemented | Base count + 1 hollow + 2 path-cut for box/cylinder/prism; round prims = base |
 | llGetObjectAnimationNames | Missing | No object animation system |
@@ -266,7 +266,7 @@ Status values:
 | llLinkPlaySound | Stub | No-op; sound not modeled (G4) |
 | llLinkSetSoundQueueing | Stub | No-op; sound not modeled (G4) |
 | llLinkSetSoundRadius | Stub | No-op; sound not modeled (G4) |
-| llLinkSitTarget | Missing | No sit system |
+| llLinkSitTarget | Implemented | Stores a link's sit target (G12) |
 | llLinkStopSound | Stub | No-op; sound not modeled (G4) |
 | llLinksetDataAvailable | Implemented | |
 | llLinksetDataCountFound | Implemented | |
@@ -320,7 +320,7 @@ Status values:
 | llMapBeacon | Missing | No map system |
 | llMapDestination | Missing | No map system |
 | llMessageLinked | Implemented | Delivers link_message to target prims |
-| llMinEventDelay | Missing | No event throttle modeling |
+| llMinEventDelay | Stub | Stores the throttle; not enforced (G10) |
 | llModPow | Implemented | Fully unsigned 32-bit per SL spec |
 | llModifyLand | Missing | No terrain system |
 | llMoveToTarget | Missing | No physics |
@@ -337,7 +337,7 @@ Status values:
 | llParseString2List | Implemented | |
 | llParseStringKeepNulls | Implemented | |
 | llParticleSystem | Stub | No-op; particles not modeled (G4) |
-| llPassCollisions | Missing | No physics |
+| llPassCollisions | Stub | No-op; collisions not modeled (G13) |
 | llPassTouches | Partial | No-op for root prim; limited modeling |
 | llPatrolPoints | Missing | No pathfinding system |
 | llPlaySound | Stub | No-op; sound not modeled (G4) |
@@ -368,7 +368,7 @@ Status values:
 | llRequestAgentData | Implemented | dataserver returns DATA_ONLINE/NAME/BORN/RATING/PAYINFO (G8) |
 | llRequestDisplayName | Implemented | dataserver returns the agent display name (G8) |
 | llRequestExperiencePermissions | Missing | No experience system |
-| llRequestInventoryData | Missing | No data server system |
+| llRequestInventoryData | Implemented | dataserver returns ZERO_VECTOR for landmarks, else "" (G11) |
 | llRequestPermissions | Implemented | Headless auto-grant to the owner; fires run_time_permissions (Category D) |
 | llRequestSecureURL | Missing | No URL system |
 | llRequestSimulatorData | Missing | No region data system |
@@ -407,9 +407,9 @@ Status values:
 | llScriptDanger | Missing | No parcel system |
 | llScriptProfiler | Stub | No-op |
 | llSendRemoteData | Missing | No XML-RPC |
-| llSensor | Missing | No sensor system |
-| llSensorRemove | Missing | No sensor system |
-| llSensorRepeat | Missing | No sensor system |
+| llSensor | Implemented | One-shot sweep; fires sensor/no_sensor with detect context (G13) |
+| llSensorRemove | Implemented | Cancels the repeating sweep (G13) |
+| llSensorRepeat | Implemented | Repeating sweep on the World clock (G13) |
 | llSetAgentEnvironment | Missing | No environment system |
 | llSetAgentRot | Missing | No avatar system |
 | llSetAlpha | Implemented | Per-face alpha, clamped 0..1 (stored as data) |
@@ -439,7 +439,7 @@ Status values:
 | llSetLinkPrimitiveParams | Implemented | All documented PRIM_* codes; LINK_SET/ALL_OTHERS/ALL_CHILDREN |
 | llSetLinkPrimitiveParamsFast | Implemented | Same as llSetLinkPrimitiveParams |
 | llSetLinkRenderMaterial | Implemented | Per-link per-face render-material (stored as data) (G3) |
-| llSetLinkSitFlags | Missing | No sit system |
+| llSetLinkSitFlags | Implemented | Stores sit flags for a link (G12) |
 | llSetLinkTexture | Implemented | Per-link per-face texture; LINK_SET/ALL_OTHERS/ALL_CHILDREN |
 | llSetLinkTextureAnim | Stub | No-op; texture animation not modeled (G3) |
 | llSetLocalRot | Implemented | |
@@ -461,16 +461,16 @@ Status values:
 | llSetRot | Implemented | |
 | llSetScale | Implemented | |
 | llSetScriptState | Stub | No-op |
-| llSetSitText | Missing | No UI system |
+| llSetSitText | Implemented | Stores the sit pie-menu label (G12) |
 | llSetSoundQueueing | Stub | No-op; sound not modeled (G4) |
 | llSetSoundRadius | Stub | No-op; sound not modeled (G4) |
 | llSetStatus | Implemented | Stores the status-flag bitmask (G5) |
 | llSetText | Implemented | Stores text/color/alpha; read back via PRIM_TEXT |
 | llSetTexture | Implemented | Per-face texture UUID (stored as data) |
 | llSetTextureAnim | Stub | No-op; texture animation not modeled (G3) |
-| llSetTimerEvent | Partial | Stores interval; no goroutine auto-fires timer events |
+| llSetTimerEvent | Implemented | Fires timer events on the World clock (G10) |
 | llSetTorque | Partial | Stores the torque vector; no dynamics (G5) |
-| llSetTouchText | Missing | No UI system |
+| llSetTouchText | Implemented | Stores the touch pie-menu label (G12) |
 | llSetVehicleFlags | Stub | No-op; vehicle dynamics deferred (G5) |
 | llSetVehicleFloatParam | Stub | No-op; vehicle dynamics deferred (G5) |
 | llSetVehicleRotationParam | Stub | No-op; vehicle dynamics deferred (G5) |
@@ -480,8 +480,8 @@ Status values:
 | llShout | Implemented | 100m broadcast; channel 0 goes to stdout |
 | llSignRSA | Implemented | PKCS#1 v1.5 base64 sig; key passed in PEM; in-world validated |
 | llSin | Implemented | |
-| llSitOnLink | Missing | No sit system |
-| llSitTarget | Missing | No sit system |
+| llSitOnLink | Implemented | Seats a present avatar on a link; TRUE on success (G12) |
+| llSitTarget | Implemented | Stores the prim's sit target (G12) |
 | llSleep | Stub | No-op; deliberately skipped in simulation |
 | llSound | Stub | No-op (deprecated); sound not modeled (G4) |
 | llSoundPreload | Stub | No-op (deprecated); sound not modeled (G4) |
@@ -516,7 +516,7 @@ Status values:
 | llTransferOwnership | Missing | No ownership system |
 | llTriggerSound | Stub | No-op; sound not modeled (G4) |
 | llTriggerSoundLimited | Stub | No-op; sound not modeled (G4) |
-| llUnSit | Missing | No sit system |
+| llUnSit | Implemented | Stands the avatar up off this object (G12) |
 | llUnescapeURL | Implemented | Decodes %XX (case-insensitive), '+' kept literal; in-world validated |
 | llUpdateCharacter | Missing | No pathfinding system |
 | llUpdateKeyValue | Missing | No experience key-value store |
@@ -524,7 +524,7 @@ Status values:
 | llVecMag | Implemented | |
 | llVecNorm | Implemented | |
 | llVerifyRSA | Implemented | PKCS#1 v1.5 verify; key passed in PEM; in-world validated |
-| llVolumeDetect | Missing | No physics |
+| llVolumeDetect | Stub | No-op; collisions not modeled (G13) |
 | llWanderWithin | Missing | No pathfinding system |
 | llWater | Missing | No terrain/water system |
 | llWhisper | Implemented | 10m broadcast; channel 0 goes to stdout |

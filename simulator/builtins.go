@@ -470,8 +470,24 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		// Intentionally skip sleeping in simulation
 		return Value{}
 	}
+	// llSetTimerEvent schedules a repeating timer event on the World clock
+	// (Phase 3 G10); 0 cancels it.
 	m["llSetTimerEvent"] = func(s *Sim, args []Value) Value {
-		s.timer = farg(args, 0)
+		interval := farg(args, 0)
+		s.schedMu.Lock()
+		s.timer = interval
+		if interval > 0 && s.World != nil {
+			s.timerNext = s.World.Now() + interval
+		} else {
+			s.timerNext = 0
+		}
+		s.schedMu.Unlock()
+		return Value{}
+	}
+	m["llMinEventDelay"] = func(s *Sim, args []Value) Value {
+		s.schedMu.Lock()
+		s.minDelay = farg(args, 0)
+		s.schedMu.Unlock()
 		return Value{}
 	}
 
@@ -2763,5 +2779,149 @@ func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
 			return IntVal(0)
 		}
 		return IntVal(int32(primNumSides(p)))
+	}
+
+	// -- Notecard reading (Phase 3 G11) --------------------------------------
+	m["llGetNumberOfNotecardLines"] = func(s *Sim, args []Value) Value {
+		lines, ok := s.notecardLines(sarg(args, 0))
+		if !ok {
+			shoutDebug(s, "llGetNumberOfNotecardLines: no notecard "+sarg(args, 0))
+			return s.dataserverRequest("")
+		}
+		return s.dataserverRequest(strconv.Itoa(len(lines)))
+	}
+	m["llGetNotecardLine"] = func(s *Sim, args []Value) Value {
+		line, ok := s.notecardLine(sarg(args, 0), iarg(args, 1))
+		if !ok {
+			shoutDebug(s, "llGetNotecardLine: no notecard "+sarg(args, 0))
+			line = ncEOF
+		}
+		return s.dataserverRequest(line)
+	}
+	m["llGetNotecardLineSync"] = func(s *Sim, args []Value) Value {
+		line, ok := s.notecardLine(sarg(args, 0), iarg(args, 1))
+		if !ok {
+			return StringVal(ncEOF)
+		}
+		return StringVal(line)
+	}
+	m["llFindNotecardTextCount"] = func(s *Sim, args []Value) Value {
+		n := s.findNotecardLines(sarg(args, 0), sarg(args, 1), 0, -1)
+		return s.dataserverRequest(strconv.Itoa(len(n)))
+	}
+	m["llFindNotecardTextSync"] = func(s *Sim, args []Value) Value {
+		matches := s.findNotecardLines(sarg(args, 0), sarg(args, 1), iarg(args, 2), iarg(args, 3))
+		out := make([]Value, 0, len(matches))
+		for _, ln := range matches {
+			out = append(out, IntVal(ln))
+		}
+		return ListVal(out)
+	}
+	m["llRequestInventoryData"] = func(s *Sim, args []Value) Value {
+		pb := s.Prim
+		pb.Lock()
+		idx := invFindItem(pb, sarg(args, 0))
+		landmark := idx >= 0 && pb.Inventory[idx].Type == InventoryLandmark
+		pb.Unlock()
+		res := ""
+		if landmark {
+			res = "<0.000000, 0.000000, 0.000000>" // no landmark coordinates modeled
+		}
+		return s.dataserverRequest(res)
+	}
+
+	// -- Sit system (Phase 3 G12) --------------------------------------------
+	setSitTarget := func(p Prim, v [3]float64, r [4]float64) {
+		pb := p.Base()
+		pb.Lock()
+		pb.SitTarget = Vector{float32(v[0]), float32(v[1]), float32(v[2])}
+		pb.SitRot = Rotation{float32(r[0]), float32(r[1]), float32(r[2]), float32(r[3])}
+		pb.Unlock()
+	}
+	m["llSitTarget"] = func(s *Sim, args []Value) Value {
+		setSitTarget(s.PrimFull, varg(args, 0), rarg(args, 1))
+		return Value{}
+	}
+	m["llLinkSitTarget"] = func(s *Sim, args []Value) Value {
+		v, r := varg(args, 1), rarg(args, 2)
+		for _, p := range s.primsForLink(iarg(args, 0)) {
+			setSitTarget(p, v, r)
+		}
+		return Value{}
+	}
+	m["llAvatarOnSitTarget"] = func(s *Sim, _ []Value) Value {
+		return KeyVal(seatedOn(s.PrimFull))
+	}
+	m["llAvatarOnLinkSitTarget"] = func(s *Sim, args []Value) Value {
+		return KeyVal(seatedOn(s.primForLink(iarg(args, 0))))
+	}
+	m["llUnSit"] = func(s *Sim, args []Value) Value {
+		s.unseatAgent(sarg(args, 0))
+		return Value{}
+	}
+	m["llSitOnLink"] = func(s *Sim, args []Value) Value {
+		p := s.primForLink(iarg(args, 1))
+		if p != nil && s.seatAgent(p, sarg(args, 0)) {
+			return IntVal(1)
+		}
+		return IntVal(0)
+	}
+	m["llGetLinkSitFlags"] = func(s *Sim, args []Value) Value {
+		p := s.primForLink(iarg(args, 0))
+		if p == nil {
+			return IntVal(0)
+		}
+		pb := p.Base()
+		pb.Lock()
+		f := pb.SitFlags
+		pb.Unlock()
+		return IntVal(f)
+	}
+	m["llSetLinkSitFlags"] = func(s *Sim, args []Value) Value {
+		f := iarg(args, 1)
+		for _, p := range s.primsForLink(iarg(args, 0)) {
+			pb := p.Base()
+			pb.Lock()
+			pb.SitFlags = f
+			pb.Unlock()
+		}
+		return Value{}
+	}
+	m["llSetSitText"] = func(s *Sim, args []Value) Value {
+		s.Prim.Lock()
+		s.Prim.SitText = sarg(args, 0)
+		s.Prim.Unlock()
+		return Value{}
+	}
+	m["llSetTouchText"] = func(s *Sim, args []Value) Value {
+		s.Prim.Lock()
+		s.Prim.TouchText = sarg(args, 0)
+		s.Prim.Unlock()
+		return Value{}
+	}
+
+	// -- Sensors & collisions (Phase 3 G13) ----------------------------------
+	m["llSensor"] = func(s *Sim, args []Value) Value {
+		s.startSensor(&sensorRequest{
+			name: sarg(args, 0), id: sarg(args, 1), typ: iarg(args, 2),
+			rng: farg(args, 3), arc: farg(args, 4),
+		})
+		return Value{}
+	}
+	m["llSensorRepeat"] = func(s *Sim, args []Value) Value {
+		s.startSensorRepeat(&sensorRequest{
+			name: sarg(args, 0), id: sarg(args, 1), typ: iarg(args, 2),
+			rng: farg(args, 3), arc: farg(args, 4), rate: farg(args, 5),
+		})
+		return Value{}
+	}
+	m["llSensorRemove"] = func(s *Sim, _ []Value) Value {
+		s.removeSensor()
+		return Value{}
+	}
+	// Collision tuning has no observable headless effect.
+	for _, n := range []string{"llCollisionFilter", "llCollisionSound",
+		"llCollisionSprite", "llPassCollisions", "llVolumeDetect"} {
+		m[n] = func(_ *Sim, _ []Value) Value { return Value{} }
 	}
 }

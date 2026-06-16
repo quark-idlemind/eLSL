@@ -282,6 +282,16 @@ type PrimBase struct {
 	AllowDrop   bool  // llAllowInventoryDrop: non-owners may drop inventory
 	ScriptPin   int32 // llSetRemoteScriptAccessPin: pin for llRemoteLoadScriptPin
 
+	// Sit state (Phase 3 G12).  SeatedAgent is the avatar sitting on this prim
+	// ("" if none); SitTarget/SitRot is the seat offset; SitText/TouchText are
+	// the pie-menu button labels.
+	SitTarget   Vector
+	SitRot      Rotation
+	SitFlags    int32
+	SitText     string
+	TouchText   string
+	SeatedAgent string
+
 	Scripts   []*Sim          // Scripts running in this prim
 	Inventory []InventoryItem // Items in this prim's inventory
 }

@@ -37,7 +37,15 @@ type Sim struct {
 	ScriptName string      // inventory name of this script
 	World      *World      // shared world registry; set after New for broadcasts and dynamic ops
 	startT     time.Time
-	timer      float64 // timer interval (0 = off)
+
+	// Scheduling state (Phase 3 G10/G13), guarded by schedMu: the timer and any
+	// repeating sensor live on the World clock, fired by World.fireDue.
+	schedMu    sync.Mutex
+	timer      float64        // llSetTimerEvent interval (0 = off)
+	timerNext  float64        // next timer fire time on the World clock
+	minDelay   float64        // llMinEventDelay throttle (stored, not enforced)
+	sensorReq  *sensorRequest // active llSensorRepeat, nil if none
+	sensorNext float64        // next sensor-repeat fire time on the World clock
 
 	// detected is the current event's detection context (Category G): the slice
 	// the llDetected* family indexes into.  dispatch installs the handled

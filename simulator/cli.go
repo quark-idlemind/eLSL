@@ -179,6 +179,22 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 		fmt.Fprintf(state.out(), "Created %s (%s)\n", name, obj.Prims[0].Base().UUID)
 		return true
 
+	case "tick":
+		// Advance the world clock so timer / sensor-repeat events fire (Phase 3
+		// G10).  Defaults to 1 second.
+		if state.World == nil {
+			fmt.Fprintln(os.Stderr, "tick: no world registry")
+			return true
+		}
+		secs := 1.0
+		if len(args) >= 1 {
+			if f, err := args[0].AsFloat(); err == nil {
+				secs = float64(f)
+			}
+		}
+		state.World.AdvanceTime(secs)
+		return true
+
 	case "touch":
 		t := target
 		if t == nil {
