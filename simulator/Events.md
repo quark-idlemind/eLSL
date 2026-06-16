@@ -36,7 +36,7 @@
 | on_rez | Missing | Scripts start directly with state_entry |
 | path_update | Missing | No pathfinding system |
 | remote_data | Missing | No XML-RPC support |
-| run_time_permissions | Missing | No permissions system |
+| run_time_permissions | Implemented | Fired by llRequestPermissions auto-grant (Category D) |
 | sensor | Missing | No sensor system |
 | state_entry | Implemented | Fired on script start, state changes, and llResetScript |
 | state_exit | Implemented | Fired on state transition before new state_entry |

@@ -39,6 +39,18 @@ type Sim struct {
 	startT     time.Time
 	timer      float64 // timer interval (0 = off)
 
+	// detected is the current event's detection context (Category G): the slice
+	// the llDetected* family indexes into.  dispatch installs the handled
+	// event's records here; it is nil for non-detection events.
+	detected []DetectedRecord
+
+	// Permission state (Category D).  permGranted is the mask currently held by
+	// the script and permAgent is the UUID it is held for (NullKey if none).
+	// AutoGrantPerms drives the headless auto-grant policy in grantPermissions.
+	permGranted    int32
+	permAgent      string
+	AutoGrantPerms bool
+
 	listenMu   sync.Mutex
 	listeners  []listenRecord
 	nextHandle int32
@@ -51,13 +63,15 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 		p = DefaultObject()
 	}
 	s := &Sim{
-		scr:    scr,
-		states: make(map[string]*script.State),
-		funcs:  make(map[string]*script.Function),
-		ch:     make(chan any, 64),
-		Out:    out,
-		Prim:   p.Base(),
-		startT: time.Now(),
+		scr:            scr,
+		states:         make(map[string]*script.State),
+		funcs:          make(map[string]*script.Function),
+		ch:             make(chan any, 64),
+		Out:            out,
+		Prim:           p.Base(),
+		startT:         time.Now(),
+		permAgent:      NullKey,
+		AutoGrantPerms: true,
 	}
 	s.builtins = makeBuiltins()
 	s.globals = NewEnv(nil)
@@ -195,6 +209,28 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 	s.globals.Define("PASS_ALWAYS", IntVal(1))
 	s.globals.Define("PASS_NEVER", IntVal(2))
 
+	// PERMISSION_* constants for llRequestPermissions / run_time_permissions.
+	s.globals.Define("PERMISSION_DEBIT", IntVal(0x2))
+	s.globals.Define("PERMISSION_TAKE_CONTROLS", IntVal(0x4))
+	s.globals.Define("PERMISSION_REMAP_CONTROLS", IntVal(0x8))
+	s.globals.Define("PERMISSION_TRIGGER_ANIMATION", IntVal(0x10))
+	s.globals.Define("PERMISSION_ATTACH", IntVal(0x20))
+	s.globals.Define("PERMISSION_RELEASE_OWNERSHIP", IntVal(0x40))
+	s.globals.Define("PERMISSION_CHANGE_LINKS", IntVal(0x80))
+	s.globals.Define("PERMISSION_CHANGE_JOINTS", IntVal(0x100))
+	s.globals.Define("PERMISSION_CHANGE_PERMISSIONS", IntVal(0x200))
+	s.globals.Define("PERMISSION_TRACK_CAMERA", IntVal(0x400))
+	s.globals.Define("PERMISSION_CONTROL_CAMERA", IntVal(0x800))
+	s.globals.Define("PERMISSION_TELEPORT", IntVal(0x1000))
+	s.globals.Define("PERMISSION_SILENT_ESTATE_MANAGEMENT", IntVal(0x4000))
+	s.globals.Define("PERMISSION_OVERRIDE_ANIMATIONS", IntVal(0x8000))
+	s.globals.Define("PERMISSION_RETURN_OBJECTS", IntVal(0x10000))
+
+	// TOUCH_INVALID_* sentinels returned by the llDetectedTouch* family.
+	s.globals.Define("TOUCH_INVALID_FACE", IntVal(TouchInvalidFace))
+	s.globals.Define("TOUCH_INVALID_VECTOR", VectorVal(0, 0, 0))
+	s.globals.Define("TOUCH_INVALID_TEXCOORD", VectorVal(-1, -1, 0))
+
 	// LINKSETDATA_* action constants for the linkset_data event.
 	s.globals.Define("LINKSETDATA_RESET", IntVal(0))
 	s.globals.Define("LINKSETDATA_UPDATE", IntVal(1))
@@ -318,11 +354,18 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 // It is non-blocking: if the channel is full (64 events), the event is dropped.
 // Does nothing if the script has been stopped.
 func (s *Sim) EnqueueEvent(name string, args ...Value) {
+	s.EnqueueEventDetected(name, nil, args...)
+}
+
+// EnqueueEventDetected is EnqueueEvent with a detection context (Category G):
+// detected is the slice the llDetected* family will index into while the event
+// is handled.  Pass nil for non-detection events.
+func (s *Sim) EnqueueEventDetected(name string, detected []DetectedRecord, args ...Value) {
 	if s.stopped.Load() {
 		return
 	}
 	select {
-	case s.ch <- Event{Name: name, Args: args}:
+	case s.ch <- Event{Name: name, Args: args, Detected: detected}:
 	default: // drop if channel full (LSL silently drops excess events)
 	}
 }
@@ -440,6 +483,10 @@ func (s *Sim) HasEventHandler(eventName string) bool {
 
 // dispatch finds and executes the named event handler in the current state.
 func (s *Sim) dispatch(ev Event) {
+	// Install the event's detection context for the llDetected* family.  Events
+	// are handled one at a time per Sim, so a plain field is sufficient; it
+	// resets to nil for non-detection events.
+	s.detected = ev.Detected
 	st, ok := s.states[s.state]
 	if !ok {
 		return

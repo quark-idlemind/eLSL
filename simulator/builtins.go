@@ -940,20 +940,71 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return Value{}
 	}
 
-	// Detected* stubs (return safe defaults)
-	for _, fn := range []string{
-		"llDetectedName", "llDetectedKey", "llDetectedOwner",
-		"llDetectedGroup", "llDetectedType",
-	} {
-		fn := fn
-		m[fn] = func(s *Sim, args []Value) Value {
-			fmt.Fprintf(s.Out, "[sim] %s called\n", fn)
-			return StringVal("")
+	// llDetected* family (Category G): read the current event's detection
+	// context, installed by dispatch.  An out-of-range index returns the
+	// per-function default.  detKey/detVec/detInt cut the repetition.
+	detKey := func(name string, get func(DetectedRecord) string) {
+		m[name] = func(s *Sim, args []Value) Value {
+			if r, ok := s.detectedAt(iarg(args, 0)); ok {
+				return KeyVal(get(r))
+			}
+			return KeyVal(NullKey)
 		}
 	}
-	m["llDetectedPos"] = func(_ *Sim, _ []Value) Value { return VectorVal(0, 0, 0) }
-	m["llDetectedRot"] = func(_ *Sim, _ []Value) Value { return RotationVal(0, 0, 0, 1) }
-	m["llDetectedVel"] = func(_ *Sim, _ []Value) Value { return VectorVal(0, 0, 0) }
+	detVec := func(name string, fallback Value, get func(DetectedRecord) Vector) {
+		m[name] = func(s *Sim, args []Value) Value {
+			if r, ok := s.detectedAt(iarg(args, 0)); ok {
+				return PrimVecToVal(get(r))
+			}
+			return fallback
+		}
+	}
+	detInt := func(name string, fallback int32, get func(DetectedRecord) int32) {
+		m[name] = func(s *Sim, args []Value) Value {
+			if r, ok := s.detectedAt(iarg(args, 0)); ok {
+				return IntVal(get(r))
+			}
+			return IntVal(fallback)
+		}
+	}
+	detKey("llDetectedKey", func(r DetectedRecord) string { return r.Key })
+	detKey("llDetectedOwner", func(r DetectedRecord) string { return r.Owner })
+	detKey("llDetectedGroup", func(r DetectedRecord) string { return r.Group })
+	m["llDetectedName"] = func(s *Sim, args []Value) Value {
+		if r, ok := s.detectedAt(iarg(args, 0)); ok {
+			return StringVal(r.Name)
+		}
+		return StringVal("")
+	}
+	detInt("llDetectedType", 0, func(r DetectedRecord) int32 { return r.Type })
+	detInt("llDetectedLinkNumber", 0, func(r DetectedRecord) int32 { return r.LinkNumber })
+	detInt("llDetectedTouchFace", TouchInvalidFace, func(r DetectedRecord) int32 { return r.TouchFace })
+	detVec("llDetectedPos", VectorVal(0, 0, 0), func(r DetectedRecord) Vector { return r.Pos })
+	detVec("llDetectedVel", VectorVal(0, 0, 0), func(r DetectedRecord) Vector { return r.Vel })
+	detVec("llDetectedGrab", VectorVal(0, 0, 0), func(r DetectedRecord) Vector { return r.Grab })
+	detVec("llDetectedTouchPos", VectorVal(0, 0, 0), func(r DetectedRecord) Vector { return r.TouchPos })
+	detVec("llDetectedTouchST", PrimVecToVal(touchInvalidTexcoord), func(r DetectedRecord) Vector { return r.TouchST })
+	detVec("llDetectedTouchUV", PrimVecToVal(touchInvalidTexcoord), func(r DetectedRecord) Vector { return r.TouchUV })
+	detVec("llDetectedTouchNormal", VectorVal(0, 0, 0), func(r DetectedRecord) Vector { return r.TouchNormal })
+	detVec("llDetectedTouchBinormal", VectorVal(0, 0, 0), func(r DetectedRecord) Vector { return r.TouchBinormal })
+	m["llDetectedRot"] = func(s *Sim, args []Value) Value {
+		if r, ok := s.detectedAt(iarg(args, 0)); ok {
+			return PrimRotToVal(r.Rot)
+		}
+		return RotationVal(0, 0, 0, 1)
+	}
+
+	// Permission system (Category D).
+	m["llRequestPermissions"] = func(s *Sim, args []Value) Value {
+		s.grantPermissions(sarg(args, 0), iarg(args, 1))
+		return Value{}
+	}
+	m["llGetPermissions"] = func(s *Sim, _ []Value) Value {
+		return IntVal(s.permGranted)
+	}
+	m["llGetPermissionsKey"] = func(s *Sim, _ []Value) Value {
+		return KeyVal(s.permAgent)
+	}
 
 	// llWhile-like (infinite-loop guard not needed -- user's problem)
 	// llHTTPRequest stub

@@ -59,23 +59,23 @@ Status values:
 | llDerezObject | Missing | No rez system |
 | llDetachFromAvatar | Missing | No avatar attachment |
 | llDetectedDamage | Missing | No damage system |
-| llDetectedGrab | Missing | No grab detection |
-| llDetectedGroup | Stub | Prints warning; returns empty string |
-| llDetectedKey | Stub | Prints warning; returns empty string |
-| llDetectedLinkNumber | Missing | No collision/sensor system |
-| llDetectedName | Stub | Prints warning; returns empty string |
-| llDetectedOwner | Stub | Prints warning; returns empty string |
-| llDetectedPos | Stub | Returns <0,0,0> |
+| llDetectedGrab | Implemented | Reads the event detection context (Category G); <0,0,0> if unset |
+| llDetectedGroup | Implemented | Reads the event detection context (Category G); NULL_KEY if unset |
+| llDetectedKey | Implemented | Reads the event detection context (Category G); NULL_KEY if unset |
+| llDetectedLinkNumber | Implemented | Reads the event detection context (Category G); touch supplies the touched link |
+| llDetectedName | Implemented | Reads the event detection context (Category G); "" if unset |
+| llDetectedOwner | Implemented | Reads the event detection context (Category G); NULL_KEY if unset |
+| llDetectedPos | Implemented | Reads the event detection context (Category G); <0,0,0> if unset |
 | llDetectedRezzer | Missing | No rez system |
-| llDetectedRot | Stub | Returns <0,0,0,1> |
-| llDetectedTouchBinormal | Missing | No touch normal data |
-| llDetectedTouchFace | Missing | No touch face data |
-| llDetectedTouchNormal | Missing | No touch normal data |
-| llDetectedTouchPos | Missing | No touch position data |
-| llDetectedTouchST | Missing | No touch UV data |
-| llDetectedTouchUV | Missing | No touch UV data |
-| llDetectedType | Stub | Prints warning; returns empty string |
-| llDetectedVel | Stub | Returns <0,0,0> |
+| llDetectedRot | Implemented | Reads the event detection context (Category G); identity if unset |
+| llDetectedTouchBinormal | Implemented | Reads the event detection context (Category G); <0,0,0> until a toucher (Category F) supplies it |
+| llDetectedTouchFace | Implemented | Touch detection context; CLI touch supplies the face, else TOUCH_INVALID_FACE |
+| llDetectedTouchNormal | Implemented | Reads the event detection context (Category G); <0,0,0> until a toucher (Category F) supplies it |
+| llDetectedTouchPos | Implemented | Reads the event detection context (Category G); <0,0,0> until a toucher (Category F) supplies it |
+| llDetectedTouchST | Implemented | Touch detection context; CLI touch supplies [s,t], else TOUCH_INVALID_TEXCOORD |
+| llDetectedTouchUV | Implemented | Touch detection context; mirrors the CLI [s,t], else TOUCH_INVALID_TEXCOORD |
+| llDetectedType | Implemented | Reads the event detection context (Category G); 0 if unset |
+| llDetectedVel | Implemented | Reads the event detection context (Category G); <0,0,0> if unset |
 | llDialog | Partial | Logs dialog text to output; not delivered to avatar |
 | llDie | Missing | No rez/object lifecycle |
 | llDumpList2String | Implemented | |
@@ -184,8 +184,8 @@ Status values:
 | llGetParcelMusicURL | Missing | No parcel system |
 | llGetParcelPrimCount | Missing | No parcel system |
 | llGetParcelPrimOwners | Missing | No parcel system |
-| llGetPermissions | Missing | No permissions system |
-| llGetPermissionsKey | Missing | No permissions system |
+| llGetPermissions | Implemented | Returns the granted mask (Category D) |
+| llGetPermissionsKey | Implemented | Returns the agent permissions are held for, else NULL_KEY (Category D) |
 | llGetPhysicsMaterial | Missing | No physics |
 | llGetPos | Implemented | |
 | llGetPrimMediaParams | Missing | No media system |
@@ -369,7 +369,7 @@ Status values:
 | llRequestDisplayName | Missing | No avatar system |
 | llRequestExperiencePermissions | Missing | No experience system |
 | llRequestInventoryData | Missing | No data server system |
-| llRequestPermissions | Missing | No permissions system |
+| llRequestPermissions | Implemented | Headless auto-grant to the owner; fires run_time_permissions (Category D) |
 | llRequestSecureURL | Missing | No URL system |
 | llRequestSimulatorData | Missing | No region data system |
 | llRequestURL | Missing | No URL system |

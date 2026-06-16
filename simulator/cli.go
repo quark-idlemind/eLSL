@@ -139,7 +139,7 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 			fmt.Fprintln(os.Stderr, "touch: no target prim")
 			return true
 		}
-		doTouch(t.Base(), args)
+		doTouch(state, t.Base(), args)
 		return true
 
 	case "say":
@@ -317,27 +317,60 @@ func parseChatArgs(args []Token) (int32, string, bool) {
 	return int32(n), strings.Join(parts, " "), true
 }
 
-// doTouch sends the touch_start / touch / touch_end sequence to pb.
-// args may contain an optional face integer followed by zero or more [x,y] pairs.
-func doTouch(pb *PrimBase, args []Token) {
+// doTouch sends the touch_start / touch / touch_end sequence to pb, with the CLI
+// avatar as the toucher.  args may contain an optional face integer followed by
+// zero or more [s,t] surface-coordinate pairs; touch_start and touch_end use the
+// first and last coordinate respectively and each [s,t] pair fires one touch.
+func doTouch(state *CLIState, pb *PrimBase, args []Token) {
+	// A real touch reports a real face; the face defaults to 0 (see CLI.md) when
+	// the command omits it.
+	face := int32(0)
 	i := 0
 	// Consume optional face integer.
 	if i < len(args) {
-		if _, err := args[i].AsInt(); err == nil {
+		if n, err := args[i].AsInt(); err == nil {
+			face = int32(n)
 			i++
 		}
 	}
-	// Parse [x,y] coordinate pairs.
+	// Parse [s,t] coordinate pairs.
 	coords := parseXYCoords(args[i:])
 	if len(coords) == 0 {
 		coords = [][2]float32{{0.5, 0.5}}
 	}
 
-	pb.DeliverTouch("touch_start", IntVal(1))
-	for range coords {
-		pb.DeliverTouch("touch", IntVal(1))
+	detect := func(c [2]float32) DetectedRecord {
+		return state.toucherDetect(pb, face, Vector{c[0], c[1], 0})
 	}
-	pb.DeliverTouch("touch_end", IntVal(1))
+
+	pb.DeliverTouch("touch_start", detect(coords[0]))
+	for _, c := range coords {
+		pb.DeliverTouch("touch", detect(c))
+	}
+	pb.DeliverTouch("touch_end", detect(coords[len(coords)-1]))
+}
+
+// toucherDetect builds the DetectedRecord for the CLI avatar touching prim pb.
+// Until the simulator models avatars (Category F), the toucher is the CLI avatar
+// identity; the touch geometry (face and s/t) comes from the touch command, and
+// the rest is filled with sensible placeholders.
+func (state *CLIState) toucherDetect(pb *PrimBase, face int32, st Vector) DetectedRecord {
+	rec := NewTouchDetect()
+	id := state.AvatarID
+	if id == "" {
+		id = NullKey
+	}
+	rec.Key = id
+	rec.Owner = id // an avatar owns itself
+	rec.Name = state.AvatarName
+	rec.Type = DetectAgent
+	rec.Pos = cliOrigin
+	rec.TouchPos = cliOrigin
+	rec.LinkNumber = primLinkNum(pb, pb.Object)
+	rec.TouchFace = face
+	rec.TouchST = st
+	rec.TouchUV = st
+	return rec
 }
 
 // parseXYCoords parses zero or more [x,y] coordinate pairs from tokens.

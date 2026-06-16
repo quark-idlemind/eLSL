@@ -2249,14 +2249,14 @@ func TestScriptManagementStubs(t *testing.T) {
 	}
 }
 
-// -- llDetected* stubs --------------------------------------------------------
+// -- llDetected* with no detection context ------------------------------------
 
 func TestDetectedStubs(t *testing.T) {
 	src := `default { state_entry() {
 		vector pos = llDetectedPos(0);
 		rotation rot = llDetectedRot(0);
 		vector vel = llDetectedVel(0);
-		// All should return zero values.
+		// state_entry has no detection context, so these return defaults.
 		llOwnerSay((string)pos + " " + (string)rot.s + " " + (string)vel);
 	} }`
 	got := runScript(t, src)

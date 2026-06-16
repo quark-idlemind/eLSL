@@ -436,21 +436,25 @@ type (
 	}
 )
 
-// deliverToScripts enqueues eventName to every script in the list.
-func deliverToScripts(scripts []*Sim, eventName string, args []Value) {
+// deliverToScripts enqueues eventName to every script in the list, carrying the
+// given detection context (Category G) and num_detected argument.
+func deliverToScripts(scripts []*Sim, eventName string, detected []DetectedRecord) {
+	args := []Value{IntVal(int32(len(detected)))}
 	for _, sim := range scripts {
-		sim.EnqueueEvent(eventName, args...)
+		sim.EnqueueEventDetected(eventName, detected, args...)
 	}
 }
 
 // DeliverTouch routes a touch_start, touch, or touch_end event to the
-// appropriate scripts according to the prim's PassTouches setting.
+// appropriate scripts according to the prim's PassTouches setting.  The
+// detection records (the touchers) are attached for the llDetected* family and
+// num_detected is derived from their count.
 //
 //   - PassAlways: deliver to the root prim's scripts.
 //   - PassNever: deliver to this prim's scripts.
 //   - PassIfNotHandled: deliver to this prim's scripts if any of them has a
 //     handler for the event; otherwise deliver to the root prim's scripts.
-func (p *PrimBase) DeliverTouch(eventName string, args ...Value) {
+func (p *PrimBase) DeliverTouch(eventName string, detected ...DetectedRecord) {
 	p.Lock()
 	mode := p.PassTouches
 	scripts := append([]*Sim(nil), p.Scripts...)
@@ -463,22 +467,22 @@ func (p *PrimBase) DeliverTouch(eventName string, args ...Value) {
 		root.Lock()
 		rootScripts := append([]*Sim(nil), root.Scripts...)
 		root.Unlock()
-		deliverToScripts(rootScripts, eventName, args)
+		deliverToScripts(rootScripts, eventName, detected)
 
 	case PassNever:
-		deliverToScripts(scripts, eventName, args)
+		deliverToScripts(scripts, eventName, detected)
 
 	default: // PassIfNotHandled
 		for _, sim := range scripts {
 			if sim.HasEventHandler(eventName) {
-				deliverToScripts(scripts, eventName, args)
+				deliverToScripts(scripts, eventName, detected)
 				return
 			}
 		}
 		root.Lock()
 		rootScripts := append([]*Sim(nil), root.Scripts...)
 		root.Unlock()
-		deliverToScripts(rootScripts, eventName, args)
+		deliverToScripts(rootScripts, eventName, detected)
 	}
 }
 

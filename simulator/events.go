@@ -4,6 +4,10 @@ package simulator
 type Event struct {
 	Name string
 	Args []Value
+	// Detected carries the per-detection context for detection events (touch,
+	// collision, sensor); the llDetected* family indexes into it.  nil for
+	// every non-detection event.
+	Detected []DetectedRecord
 }
 
 // control flow signals (used with panic/recover)

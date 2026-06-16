@@ -773,3 +773,36 @@ func TestProcessCommandFileReadError(t *testing.T) {
 		t.Error("file with read error should return true (continue)")
 	}
 }
+
+// ---------------------------------------------------------------------------
+// ProcessCommand: touch -- detected-event context (Category G)
+// ---------------------------------------------------------------------------
+
+// TestProcessCommandTouchDetected verifies that the touch command drives the
+// llDetected* family: the CLI avatar is the toucher and the optional face plus
+// [s,t] coordinate flow through to llDetectedTouchFace / llDetectedTouchST.
+func TestProcessCommandTouchDetected(t *testing.T) {
+	src := `default {
+		touch_start(integer n) {
+			llOwnerSay((string)n + "|" + llDetectedKey(0) + "|" + llDetectedName(0) +
+				"|" + (string)llDetectedType(0) + "|" + (string)llDetectedTouchFace(0) +
+				"|" + (string)llDetectedTouchST(0));
+		}
+	}`
+	buf := &bytes.Buffer{}
+	box := cliBox("Box", Vector{128, 128, 25})
+	sim := cliParseSim(t, src, box, buf)
+	state := cliState([]*Object{box.Object})
+
+	if !ProcessCommand(tokenize(t, "touch 2 [0.1,0.2]"), state) {
+		t.Fatal("touch command should continue")
+	}
+	sim.DrainPending()
+
+	got := strings.TrimSpace(buf.String())
+	want := "1|" + state.AvatarID + "|" + state.AvatarName +
+		"|1|2|<0.10000, 0.20000, 0.00000>"
+	if got != want {
+		t.Errorf("touch detected: got %q, want %q", got, want)
+	}
+}
