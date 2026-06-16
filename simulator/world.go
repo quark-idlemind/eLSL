@@ -201,27 +201,37 @@ func (w *World) StartObject(obj *Object, initial ...Event) []*Sim {
 		inv := append([]InventoryItem(nil), pb.Inventory...)
 		pb.Unlock()
 		for _, item := range inv {
-			if item.Type != InventoryScript || item.Disabled {
-				continue
+			if sim := w.StartScript(prim, item, initial...); sim != nil {
+				started = append(started, sim)
 			}
-			scr := w.loadScript(item)
-			if scr == nil {
-				continue
-			}
-			sim := New(scr, prim, w.out)
-			sim.ScriptName = item.Name
-			sim.World = w
-			pb.Lock()
-			pb.Scripts = append(pb.Scripts, sim)
-			pb.Unlock()
-			w.mu.Lock()
-			w.sims = append(w.sims, sim)
-			w.mu.Unlock()
-			w.startSim(sim, initial)
-			started = append(started, sim)
 		}
 	}
 	return started
+}
+
+// StartScript compiles and starts a single enabled inventory script in prim,
+// wiring it to the World and queuing the initial events.  Returns nil for a
+// disabled item, a non-script, or a compile failure.
+func (w *World) StartScript(prim Prim, item InventoryItem, initial ...Event) *Sim {
+	if item.Type != InventoryScript || item.Disabled {
+		return nil
+	}
+	scr := w.loadScript(item)
+	if scr == nil {
+		return nil
+	}
+	pb := prim.Base()
+	sim := New(scr, prim, w.out)
+	sim.ScriptName = item.Name
+	sim.World = w
+	pb.Lock()
+	pb.Scripts = append(pb.Scripts, sim)
+	pb.Unlock()
+	w.mu.Lock()
+	w.sims = append(w.sims, sim)
+	w.mu.Unlock()
+	w.startSim(sim, initial)
+	return sim
 }
 
 // loadScript reads an inventory script's source (path or inline) and compiles
@@ -251,6 +261,10 @@ func (w *World) startSim(sim *Sim, initial []Event) {
 	sim.state = "default"
 	sim.EnqueueEvent("state_entry")
 	for _, ev := range initial {
+		// The on_rez start parameter is also readable via llGetStartParameter.
+		if ev.Name == "on_rez" && len(ev.Args) > 0 {
+			sim.startParam = ev.Args[0].ToInt().ival
+		}
 		sim.EnqueueEventDetected(ev.Name, ev.Detected, ev.Args...)
 	}
 	if w.async {

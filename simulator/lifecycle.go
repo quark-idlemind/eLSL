@@ -10,32 +10,44 @@ const changedInventory = 1
 // die removes the script's object from the world and stops every script in it,
 // then interrupts the calling script.  It never returns normally.
 func (s *Sim) die() {
-	obj := s.Object
-	if s.World != nil && obj != nil {
-		s.World.Remove(obj)
-	}
-	if obj != nil {
-		for _, prim := range obj.Prims {
-			pb := prim.Base()
-			pb.Lock()
-			scripts := append([]*Sim(nil), pb.Scripts...)
-			pb.Scripts = nil
-			pb.Unlock()
-			for _, sim := range scripts {
-				sim.enqueueStop()
-			}
-		}
-	}
+	destroyObject(s.World, s.Object)
 	// Interrupt this script's execution immediately.
 	panic(returnSignal{})
+}
+
+// destroyObject removes obj from the world and stops every script in it.  Safe
+// with a nil world or object.
+func destroyObject(w *World, obj *Object) {
+	if obj == nil {
+		return
+	}
+	if w != nil {
+		w.Remove(obj)
+	}
+	for _, prim := range obj.Prims {
+		pb := prim.Base()
+		pb.Lock()
+		scripts := append([]*Sim(nil), pb.Scripts...)
+		pb.Scripts = nil
+		pb.Unlock()
+		for _, sim := range scripts {
+			sim.enqueueStop()
+		}
+	}
 }
 
 // rezObject instantiates the named inventory object, registers it in the world,
 // starts its scripts (delivering on_rez), and delivers object_rez to the rezzer.
 // pos/rot place the rezzed object's root; velocity is accepted but unmodeled.
 func (s *Sim) rezObject(name string, pos [3]float64, rot [4]float64, param int32) {
+	s.rezObjectCore(name, pos, rot, param)
+}
+
+// rezObjectCore instantiates the named inventory object and returns the rezzed
+// root's key ("" on failure).  Shared by llRezObject and llRezObjectWithParams.
+func (s *Sim) rezObjectCore(name string, pos [3]float64, rot [4]float64, param int32) string {
 	if s.World == nil {
-		return
+		return ""
 	}
 	pb := s.Prim
 	pb.Lock()
@@ -43,7 +55,7 @@ func (s *Sim) rezObject(name string, pos [3]float64, rot [4]float64, param int32
 	if idx < 0 || pb.Inventory[idx].Type != InventoryObject {
 		pb.Unlock()
 		shoutDebug(s, "llRezObject: no object named "+name)
-		return
+		return ""
 	}
 	data := pb.Inventory[idx].Data
 	owner := pb.Owner
@@ -52,7 +64,7 @@ func (s *Sim) rezObject(name string, pos [3]float64, rot [4]float64, param int32
 	objs, err := ParseObjects([]byte(data))
 	if err != nil || len(objs) == 0 || len(objs[0].Prims) == 0 {
 		shoutDebug(s, "llRezObject: cannot rez "+name)
-		return
+		return ""
 	}
 	obj := objs[0]
 
@@ -74,6 +86,7 @@ func (s *Sim) rezObject(name string, pos [3]float64, rot [4]float64, param int32
 	// then notify the rezzer with the new object's key.
 	s.World.StartObject(obj, Event{Name: "on_rez", Args: []Value{IntVal(param)}})
 	s.Prim.DeliverEvent("object_rez", KeyVal(rezzedKey))
+	return rezzedKey
 }
 
 // giveInventory copies the named item from the script's prim into dst, marking

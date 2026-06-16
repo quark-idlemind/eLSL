@@ -55,6 +55,12 @@ type Sim struct {
 	// llSetMemoryLimit); the simulator models no real allocation (Phase 1 G1).
 	memLimit int32
 
+	// startParam is the on_rez / llRezObject start parameter (llGetStartParameter).
+	startParam int32
+	// running is the script's run state (llGetScriptState / llSetScriptState); a
+	// stopped script does not dispatch events.  Default true.
+	running atomic.Bool
+
 	listenMu   sync.Mutex
 	listeners  []listenRecord
 	nextHandle int32
@@ -78,6 +84,7 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 		AutoGrantPerms: true,
 		memLimit:       monoMemoryLimit,
 	}
+	s.running.Store(true)
 	s.builtins = makeBuiltins()
 	s.globals = NewEnv(nil)
 	s.PrimFull = p
@@ -275,6 +282,42 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 	s.globals.Define("STATUS_CAST_SHADOWS", IntVal(0x200))
 	s.globals.Define("STATUS_BLOCK_GRAB_OBJECT", IntVal(0x400))
 	s.globals.Define("STATUS_DIE_AT_NO_ENTRY", IntVal(0x800))
+
+	// DATA_* selectors for llRequestAgentData (Phase 2 G8).
+	s.globals.Define("DATA_ONLINE", IntVal(1))
+	s.globals.Define("DATA_NAME", IntVal(2))
+	s.globals.Define("DATA_BORN", IntVal(3))
+	s.globals.Define("DATA_RATING", IntVal(4))
+	s.globals.Define("DATA_SIM_POS", IntVal(5))
+	s.globals.Define("DATA_SIM_STATUS", IntVal(6))
+	s.globals.Define("DATA_SIM_RATING", IntVal(7))
+	s.globals.Define("DATA_PAYINFO", IntVal(8))
+
+	// AGENT_LIST_* scopes for llGetAgentList.
+	s.globals.Define("AGENT_LIST_PARCEL", IntVal(1))
+	s.globals.Define("AGENT_LIST_PARCEL_OWNER", IntVal(2))
+	s.globals.Define("AGENT_LIST_REGION", IntVal(4))
+
+	// OBJECT_RETURN_* scopes for llReturnObjectsByOwner.
+	s.globals.Define("OBJECT_RETURN_PARCEL", IntVal(1))
+	s.globals.Define("OBJECT_RETURN_PARCEL_OWNER", IntVal(2))
+	s.globals.Define("OBJECT_RETURN_REGION", IntVal(4))
+
+	// REZ_* parameter codes for llRezObjectWithParams.
+	s.globals.Define("REZ_PARAM", IntVal(0))
+	s.globals.Define("REZ_FLAGS", IntVal(1))
+	s.globals.Define("REZ_POS", IntVal(2))
+	s.globals.Define("REZ_ROT", IntVal(3))
+	s.globals.Define("REZ_VEL", IntVal(4))
+	s.globals.Define("REZ_ACCEL", IntVal(5))
+	s.globals.Define("REZ_TORQUE", IntVal(6))
+	s.globals.Define("REZ_OMEGA", IntVal(7))
+	s.globals.Define("REZ_DAMAGE", IntVal(8))
+	s.globals.Define("REZ_SOUND", IntVal(9))
+	s.globals.Define("REZ_SOUND_COLLIDE", IntVal(10))
+	s.globals.Define("REZ_LOCK_AXES", IntVal(11))
+	s.globals.Define("REZ_DAMAGE_TYPE", IntVal(12))
+	s.globals.Define("REZ_PARAM_STRING", IntVal(13))
 
 	// LINKSETDATA_* action constants for the linkset_data event.
 	s.globals.Define("LINKSETDATA_RESET", IntVal(0))
@@ -539,6 +582,10 @@ func (s *Sim) HasEventHandler(eventName string) bool {
 
 // dispatch finds and executes the named event handler in the current state.
 func (s *Sim) dispatch(ev Event) {
+	// A script set not-running by llSetScriptState does not handle events.
+	if !s.running.Load() {
+		return
+	}
 	// Install the event's detection context for the llDetected* family.  Events
 	// are handled one at a time per Sim, so a plain field is sufficient; it
 	// resets to nil for non-detection events.

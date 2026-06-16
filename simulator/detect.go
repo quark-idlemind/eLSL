@@ -38,6 +38,7 @@ type DetectedRecord struct {
 	Rot        Rotation // llDetectedRot: rotation of the entity
 	LinkNumber int32    // llDetectedLinkNumber: link touched (touch events)
 	Grab       Vector   // llDetectedGrab: grab force (touch+grab)
+	Rezzer     string   // llDetectedRezzer: key of the object's rezzer
 
 	// Touch geometry.  Meaningful for the touch_start / touch / touch_end events;
 	// NewTouchDetect seeds these with SL's TOUCH_INVALID_* sentinels so an
@@ -59,6 +60,7 @@ func NewTouchDetect() DetectedRecord {
 		Key:           NullKey,
 		Owner:         NullKey,
 		Group:         NullKey,
+		Rezzer:        NullKey,
 		Rot:           Rotation{0, 0, 0, 1},
 		TouchFace:     TouchInvalidFace,
 		TouchPos:      Vector{0, 0, 0},

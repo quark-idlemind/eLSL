@@ -1218,8 +1218,30 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		s.EnqueueEvent("state_entry")
 		panic(returnSignal{})
 	}
-	m["llSetScriptState"] = func(_ *Sim, _ []Value) Value { return Value{} }
-	m["llGetScriptState"] = func(_ *Sim, _ []Value) Value { return IntVal(1) }
+	// Script run-state control over scripts in the same prim (Phase 2 G7).
+	m["llSetScriptState"] = func(s *Sim, args []Value) Value {
+		if t := s.scriptInPrim(sarg(args, 0)); t != nil {
+			t.running.Store(iarg(args, 1) != 0)
+		}
+		return Value{}
+	}
+	m["llGetScriptState"] = func(s *Sim, args []Value) Value {
+		if t := s.scriptInPrim(sarg(args, 0)); t != nil {
+			if t.running.Load() {
+				return IntVal(1)
+			}
+			return IntVal(0)
+		}
+		return IntVal(0) // no such script
+	}
+	m["llResetOtherScript"] = func(s *Sim, args []Value) Value {
+		if t := s.scriptInPrim(sarg(args, 0)); t != nil && t != s {
+			t.running.Store(true)
+			t.state = "default"
+			t.EnqueueEvent("state_entry")
+		}
+		return Value{}
+	}
 	m["llScriptProfiler"] = func(_ *Sim, _ []Value) Value { return Value{} }
 	m["llPassTouches"] = func(s *Sim, args []Value) Value {
 		// No effect when called from the root prim.
@@ -2351,29 +2373,33 @@ func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
 		return Value{}
 	}
 
-	// llAllowInventoryDrop only applies to avatars; no-op in the simulator.
-	m["llAllowInventoryDrop"] = func(_ *Sim, _ []Value) Value { return Value{} }
+	// llAllowInventoryDrop lets non-owners drop inventory into this prim (Phase 2
+	// G7); the simulator stores the flag.
+	m["llAllowInventoryDrop"] = func(s *Sim, args []Value) Value {
+		s.Prim.Lock()
+		s.Prim.AllowDrop = iarg(args, 0) != 0
+		s.Prim.Unlock()
+		return Value{}
+	}
 
-	// llGiveAgentInventory gives inventory items to an agent.
-	// Signature: integer llGiveAgentInventory(key agent, string folder, list inventory, list options)
+	// llGiveAgentInventory moves items into the target avatar's inventory (Phase
+	// 2 G8): integer llGiveAgentInventory(key agent, string folder, list items,
+	// list options).  Returns TRUE if the avatar is present.
 	m["llGiveAgentInventory"] = func(s *Sim, args []Value) Value {
-		avatarID := sarg(args, 0)
-		items := larg(args, 2)
-		pb := s.Prim
-		for _, item := range items {
-			name := item.String()
-			pb.Lock()
-			idx := invFindItem(pb, name)
-			if idx < 0 {
-				pb.Unlock()
-				shoutDebug(s, "llGiveAgentInventory: item not found: "+name)
-				continue
-			}
-			itemType := pb.Inventory[idx].Type
-			pb.Unlock()
-			fmt.Fprintf(s.Out, "Giving %s (type %d) to %s\n", name, itemType, avatarID)
+		if s.World == nil {
+			return IntVal(0)
 		}
-		return IntVal(0)
+		agent := s.World.FindAgent(sarg(args, 0))
+		if agent == nil {
+			return IntVal(0)
+		}
+		for _, item := range larg(args, 2) {
+			name := item.String()
+			if !s.giveAgentInventory(agent, name) {
+				shoutDebug(s, "llGiveAgentInventory: item not found: "+name)
+			}
+		}
+		return IntVal(1)
 	}
 
 	// llGiveInventory moves a copy of an inventory item into the target prim
@@ -2441,11 +2467,301 @@ func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
 	m["llRezObject"] = rez
 	m["llRezAtRoot"] = rez
 
-	// llRemoteLoadScriptPin is a stub.  In a full simulation it would compile
-	// and run a script in the target object.
-	m["llRemoteLoadScriptPin"] = func(_ *Sim, _ []Value) Value { return Value{} }
+	// llSetRemoteScriptAccessPin stores the pin that authorizes llRemoteLoadScriptPin.
+	m["llSetRemoteScriptAccessPin"] = func(s *Sim, args []Value) Value {
+		s.Prim.Lock()
+		s.Prim.ScriptPin = iarg(args, 0)
+		s.Prim.Unlock()
+		return Value{}
+	}
 
-	// llSetRemoteScriptAccessPin sets the pin that allows remote script loading.
-	// The simulator tracks no per-prim pin state, so this is a no-op.
-	m["llSetRemoteScriptAccessPin"] = func(_ *Sim, _ []Value) Value { return Value{} }
+	// llRemoteLoadScriptPin copies a script from this prim into the target prim
+	// (Phase 2 G7) when the pin matches the target's set pin.  Arriving scripts
+	// run when `running` is true, otherwise they are added disabled.
+	m["llRemoteLoadScriptPin"] = func(s *Sim, args []Value) Value {
+		s.remoteLoadScriptPin(sarg(args, 0), sarg(args, 1), iarg(args, 2), iarg(args, 3) != 0, iarg(args, 4))
+		return Value{}
+	}
+
+	// llRemoteLoadScript is the obsolete (pin-less) predecessor; SL no-ops it
+	// (always blocked), so the simulator does too.
+	m["llRemoteLoadScript"] = func(_ *Sim, _ []Value) Value { return Value{} }
+
+	// -- Rez / lifecycle extras (Phase 2 G6) ---------------------------------
+	m["llGetStartParameter"] = func(s *Sim, _ []Value) Value { return IntVal(s.startParam) }
+	m["llGetStartString"] = func(_ *Sim, _ []Value) Value { return StringVal("") } // deprecated
+	m["llRezObjectWithParams"] = func(s *Sim, args []Value) Value {
+		s.Prim.Lock()
+		cp, cr := s.Prim.Pos, s.Prim.Rot
+		s.Prim.Unlock()
+		defPos := [3]float64{float64(cp[0]), float64(cp[1]), float64(cp[2])}
+		defRot := [4]float64{float64(cr[0]), float64(cr[1]), float64(cr[2]), float64(cr[3])}
+		pos, rot, param := parseRezParams(larg(args, 1), defPos, defRot)
+		key := s.rezObjectCore(sarg(args, 0), pos, rot, param)
+		if key == "" {
+			return KeyVal(NullKey)
+		}
+		return KeyVal(key)
+	}
+	m["llDerezObject"] = func(s *Sim, args []Value) Value {
+		if s.World != nil {
+			if p := s.World.FindPrim(sarg(args, 0)); p != nil && p.Base().Object != nil {
+				destroyObject(s.World, p.Base().Object)
+				return IntVal(1)
+			}
+		}
+		return IntVal(0)
+	}
+	m["llDetectedRezzer"] = func(s *Sim, args []Value) Value {
+		if r, ok := s.detectedAt(iarg(args, 0)); ok {
+			return KeyVal(r.Rezzer)
+		}
+		return KeyVal(NullKey)
+	}
+	// llGodLikeRezObject rezzes from an asset UUID; with no asset store it no-ops.
+	m["llGodLikeRezObject"] = func(_ *Sim, _ []Value) Value { return Value{} }
+
+	// -- Script & object management (Phase 2 G7) -----------------------------
+	m["llGetObjectPermMask"] = func(s *Sim, args []Value) Value {
+		return IntVal(int32(s.Prim.permMask(int(iarg(args, 0)))))
+	}
+	m["llSetObjectPermMask"] = func(s *Sim, args []Value) Value {
+		s.Prim.setPermMask(int(iarg(args, 0)), int(iarg(args, 1)))
+		return Value{}
+	}
+	m["llGetObjectLinkKey"] = func(s *Sim, args []Value) Value {
+		if s.World != nil {
+			if p := s.World.FindPrim(sarg(args, 0)); p != nil {
+				if k := objectPrimKey(p.Base().Object, iarg(args, 1)); k != "" {
+					return KeyVal(k)
+				}
+			}
+		}
+		return KeyVal(NullKey)
+	}
+	m["llGetObjectPrimCount"] = func(s *Sim, args []Value) Value {
+		if s.World != nil {
+			if p := s.World.FindPrim(sarg(args, 0)); p != nil && p.Base().Object != nil {
+				return IntVal(int32(len(p.Base().Object.Prims)))
+			}
+		}
+		return IntVal(0)
+	}
+	m["llReturnObjectsByID"] = func(s *Sim, args []Value) Value {
+		if s.World == nil {
+			return IntVal(0)
+		}
+		seen := map[*Object]bool{}
+		var n int32
+		for _, v := range larg(args, 0) {
+			if p := s.World.FindPrim(v.String()); p != nil && p.Base().Object != nil {
+				if obj := p.Base().Object; !seen[obj] {
+					seen[obj] = true
+					destroyObject(s.World, obj)
+					n++
+				}
+			}
+		}
+		return IntVal(n)
+	}
+	m["llReturnObjectsByOwner"] = func(s *Sim, args []Value) Value {
+		if s.World == nil {
+			return IntVal(0)
+		}
+		owner := sarg(args, 0)
+		var n int32
+		for _, obj := range s.World.Objects() {
+			if rootOwner(obj) == owner {
+				destroyObject(s.World, obj)
+				n++
+			}
+		}
+		return IntVal(n)
+	}
+
+	// -- Avatar data, lookup & the dataserver pattern (Phase 2 G8) -----------
+	m["llName2Key"] = func(s *Sim, args []Value) Value {
+		name := sarg(args, 0)
+		if s.World != nil {
+			for _, a := range s.World.Agents() {
+				a.Lock()
+				an := a.Name
+				a.Unlock()
+				if an == name {
+					return KeyVal(a.UUID)
+				}
+			}
+		}
+		return KeyVal(NullKey)
+	}
+	m["llRequestUserKey"] = func(s *Sim, args []Value) Value {
+		username := sarg(args, 0)
+		res := NullKey
+		if s.World != nil {
+			for _, a := range s.World.Agents() {
+				a.Lock()
+				u := a.Username
+				a.Unlock()
+				if u == username {
+					res = a.UUID
+					break
+				}
+			}
+		}
+		return s.dataserverRequest(res)
+	}
+	m["llRequestAgentData"] = func(s *Sim, args []Value) Value {
+		var a *Agent
+		if s.World != nil {
+			a = s.World.FindAgent(sarg(args, 0))
+		}
+		res := ""
+		switch iarg(args, 1) {
+		case dataOnline:
+			if a != nil {
+				res = "1"
+			} else {
+				res = "0"
+			}
+		case dataName:
+			if a != nil {
+				a.Lock()
+				res = a.Name
+				a.Unlock()
+			}
+		case dataBorn:
+			if a != nil {
+				a.Lock()
+				res = a.Born
+				a.Unlock()
+			}
+		case dataRating:
+			res = "0, 0, 0, 0, 0, 0"
+		case dataPayinfo:
+			res = "0"
+		}
+		return s.dataserverRequest(res)
+	}
+	m["llRequestUsername"] = func(s *Sim, args []Value) Value {
+		res := ""
+		if s.World != nil {
+			if a := s.World.FindAgent(sarg(args, 0)); a != nil {
+				a.Lock()
+				res = a.Username
+				a.Unlock()
+			}
+		}
+		return s.dataserverRequest(res)
+	}
+	m["llRequestDisplayName"] = func(s *Sim, args []Value) Value {
+		res := ""
+		if s.World != nil {
+			if a := s.World.FindAgent(sarg(args, 0)); a != nil {
+				a.Lock()
+				res = a.Display
+				a.Unlock()
+			}
+		}
+		return s.dataserverRequest(res)
+	}
+	m["llGetAgentLanguage"] = func(s *Sim, args []Value) Value {
+		if s.World != nil {
+			if a := s.World.FindAgent(sarg(args, 0)); a != nil {
+				a.Lock()
+				l := a.Language
+				a.Unlock()
+				return StringVal(l)
+			}
+		}
+		return StringVal("")
+	}
+	m["llGetAgentList"] = func(s *Sim, _ []Value) Value {
+		var out []Value
+		if s.World != nil {
+			for _, a := range s.World.Agents() {
+				out = append(out, KeyVal(a.UUID))
+			}
+		}
+		return ListVal(out)
+	}
+	attachedList := func(s *Sim, avatarID string) []Value {
+		var out []Value
+		if s.World == nil {
+			return out
+		}
+		agent := s.World.FindAgent(avatarID)
+		if agent == nil {
+			return out
+		}
+		for _, obj := range s.World.Objects() {
+			if att, _ := obj.Attachment(); att == agent && len(obj.Prims) > 0 {
+				out = append(out, KeyVal(obj.Prims[0].Base().UUID))
+			}
+		}
+		return out
+	}
+	m["llGetAttachedList"] = func(s *Sim, args []Value) Value {
+		return ListVal(attachedList(s, sarg(args, 0)))
+	}
+	m["llGetAttachedListFiltered"] = func(s *Sim, args []Value) Value {
+		return ListVal(attachedList(s, sarg(args, 0)))
+	}
+
+	// -- Geometry helpers (Phase 2 G9) ---------------------------------------
+	m["llGetBoundingBox"] = func(s *Sim, args []Value) Value {
+		id := sarg(args, 0)
+		var sz Vector
+		if s.World != nil {
+			if p, a := s.World.Resolve(id); a != nil {
+				a.Lock()
+				sz = a.Size
+				a.Unlock()
+			} else if p != nil {
+				sz = objectSize(p.Base().Object)
+			}
+		} else if s.Object != nil {
+			sz = objectSize(s.Object)
+		}
+		half := Vector{sz[0] / 2, sz[1] / 2, sz[2] / 2}
+		return ListVal([]Value{
+			PrimVecToVal(Vector{-half[0], -half[1], -half[2]}),
+			PrimVecToVal(half),
+		})
+	}
+	m["llGetGeometricCenter"] = func(s *Sim, _ []Value) Value {
+		if s.Object == nil || len(s.Object.Prims) <= 1 {
+			return VectorVal(0, 0, 0)
+		}
+		var sum Vector
+		for _, p := range s.Object.Prims[1:] { // root is the origin of its own frame
+			pb := p.Base()
+			pb.Lock()
+			pp := pb.Pos
+			pb.Unlock()
+			sum = Vector{sum[0] + pp[0], sum[1] + pp[1], sum[2] + pp[2]}
+		}
+		n := float32(len(s.Object.Prims))
+		return PrimVecToVal(Vector{sum[0] / n, sum[1] / n, sum[2] / n})
+	}
+	m["llGetMaxScaleFactor"] = func(s *Sim, _ []Value) Value {
+		mx, _ := scaleLimits(objectSize(s.Object))
+		return FloatVal(mx)
+	}
+	m["llGetMinScaleFactor"] = func(s *Sim, _ []Value) Value {
+		_, mn := scaleLimits(objectSize(s.Object))
+		return FloatVal(mn)
+	}
+	m["llScaleByFactor"] = func(s *Sim, args []Value) Value {
+		if scaleObjectBy(s.Object, farg(args, 0)) {
+			return IntVal(1)
+		}
+		return IntVal(0)
+	}
+	m["llGetLinkNumberOfSides"] = func(s *Sim, args []Value) Value {
+		p := s.primForLink(iarg(args, 0))
+		if p == nil {
+			return IntVal(0)
+		}
+		return IntVal(int32(primNumSides(p)))
+	}
 }

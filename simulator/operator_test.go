@@ -2235,11 +2235,13 @@ func TestInventoryStubs(t *testing.T) {
 // -- Script management stubs --------------------------------------------------
 
 func TestScriptManagementStubs(t *testing.T) {
-	// llGetScriptName, llSetScriptState, llGetScriptState, llScriptProfiler
+	// llGetScriptName, llSetScriptState, llGetScriptState, llScriptProfiler.
+	// llGetScriptState now reflects the real run state of the named script (here
+	// the running script itself), so query it by its own name.
 	src := `default { state_entry() {
 		string name = llGetScriptName();
-		llSetScriptState("dummy", 1);
-		integer running = llGetScriptState("dummy");
+		llSetScriptState(name, 1);
+		integer running = llGetScriptState(name);
 		llScriptProfiler(0);
 		llOwnerSay((string)running);
 	} }`

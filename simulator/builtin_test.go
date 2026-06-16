@@ -2273,14 +2273,37 @@ func TestGiveInventoryMissing(t *testing.T) {
 	}
 }
 
+// agentGiveSim builds a world with a prim running src (holding items) plus one
+// registered agent (the give target), runs state_entry, and returns the agent
+// and output buffer.
+func agentGiveSim(t *testing.T, src string, items []simulator.InventoryItem) (*simulator.Agent, *bytes.Buffer) {
+	t.Helper()
+	prim := simulator.DefaultObject()
+	prim.Base().Name = "Giver"
+	prim.Base().Inventory = items
+	agent := simulator.NewAgent("00000000-0000-0000-0000-000000000007", "Recipient", simulator.Vector{})
+	world := simulator.NewWorld(prim.Base().Object)
+	world.AddAgent(agent)
+	var buf bytes.Buffer
+	sim := simulator.New(mustParse(t, src), prim, &buf)
+	sim.World = world
+	prim.Base().Scripts = []*simulator.Sim{sim}
+	sim.Drain("default")
+	return agent, &buf
+}
+
 func TestGiveAgentInventory(t *testing.T) {
 	items := []simulator.InventoryItem{makeScriptItem("prize.lsl")}
 	src := `default { state_entry() {
 		llGiveAgentInventory("00000000-0000-0000-0000-000000000007", "MyFolder", ["prize.lsl"], []);
 	} }`
-	got := runScriptWithInventory(t, "", items, src)
-	if !strings.Contains(got, "prize.lsl") {
-		t.Errorf("expected prize.lsl in output, got %q", got)
+	agent, _ := agentGiveSim(t, src, items)
+	inv := agent.Inventory
+	if len(inv) != 1 || inv[0].Name != "prize.lsl" {
+		t.Fatalf("agent inventory = %+v, want a single prize.lsl", inv)
+	}
+	if !inv[0].Disabled {
+		t.Errorf("given script should arrive disabled")
 	}
 }
 
@@ -2289,12 +2312,16 @@ func TestGiveAgentInventoryMissing(t *testing.T) {
 		llGiveAgentInventory("00000000-0000-0000-0000-000000000007", "MyFolder", ["nope"], []);
 		llOwnerSay("done");
 	} }`
-	got := runScriptWithInventory(t, "", nil, src)
+	agent, buf := agentGiveSim(t, src, nil)
+	got := strings.TrimSpace(buf.String())
 	if !strings.Contains(got, "[DEBUG]") {
 		t.Errorf("expected [DEBUG] line, got %q", got)
 	}
 	if !strings.Contains(got, "done") {
 		t.Errorf("expected 'done' in output, got %q", got)
+	}
+	if len(agent.Inventory) != 0 {
+		t.Errorf("agent should have received nothing, got %+v", agent.Inventory)
 	}
 }
 

@@ -31,15 +31,18 @@ const (
 type Agent struct {
 	UUID string // immutable after construction
 
-	mu       sync.Mutex
-	Name     string   // legacy name (llKey2Name, llDetectedName)
-	Username string   // login username (llGetUsername)
-	Display  string   // display name (llGetDisplayName)
-	Pos      Vector   // region position
-	Velocity Vector   // current velocity
-	Rot      Rotation // body rotation
-	Size     Vector   // bounding box (llGetAgentSize)
-	Group    string   // active group UUID (NullKey if none)
+	mu        sync.Mutex
+	Name      string          // legacy name (llKey2Name, llDetectedName)
+	Username  string          // login username (llGetUsername)
+	Display   string          // display name (llGetDisplayName)
+	Language  string          // preferred language (llGetAgentLanguage)
+	Born      string          // account birth date "YYYY-MM-DD" (llRequestAgentData)
+	Pos       Vector          // region position
+	Velocity  Vector          // current velocity
+	Rot       Rotation        // body rotation
+	Size      Vector          // bounding box (llGetAgentSize)
+	Group     string          // active group UUID (NullKey if none)
+	Inventory []InventoryItem // items received via llGiveAgentInventory
 }
 
 // NewAgent returns an avatar with the given UUID and name and SL-default size,
@@ -53,6 +56,8 @@ func NewAgent(uuid, name string, pos Vector) *Agent {
 		Name:     name,
 		Username: name,
 		Display:  name,
+		Language: "en",
+		Born:     "2000-01-01",
 		Pos:      pos,
 		Rot:      Rotation{0, 0, 0, 1},
 		Size:     DefaultAgentSize,

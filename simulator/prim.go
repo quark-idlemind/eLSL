@@ -276,6 +276,12 @@ type PrimBase struct {
 	Torque      Vector
 	Buoyancy    float32
 
+	// objectPerms is the object permission mask (llGet/SetObjectPermMask), nil
+	// until set -- reads then fall back to the SL default (full owner perms).
+	objectPerms *[5]int
+	AllowDrop   bool  // llAllowInventoryDrop: non-owners may drop inventory
+	ScriptPin   int32 // llSetRemoteScriptAccessPin: pin for llRemoteLoadScriptPin
+
 	Scripts   []*Sim          // Scripts running in this prim
 	Inventory []InventoryItem // Items in this prim's inventory
 }

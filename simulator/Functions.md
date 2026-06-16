@@ -15,7 +15,7 @@ Status values:
 | llAdjustDamage | Missing | No damage system |
 | llAdjustSoundVolume | Stub | No-op; sound not modeled (G4) |
 | llAgentInExperience | Missing | No experience system |
-| llAllowInventoryDrop | Stub | No-op; inventory drop not modeled |
+| llAllowInventoryDrop | Implemented | Stores the allow-drop flag (G7) |
 | llAngleBetween | Implemented | |
 | llApplyImpulse | Missing | No physics |
 | llApplyRotationalImpulse | Missing | No physics |
@@ -56,7 +56,7 @@ Status values:
 | llDeleteKeyValue | Missing | No experience key-value store |
 | llDeleteSubList | Implemented | |
 | llDeleteSubString | Implemented | |
-| llDerezObject | Missing | No rez system |
+| llDerezObject | Implemented | Removes the target object and stops its scripts (G6) |
 | llDetachFromAvatar | Implemented | Clears the attachment relation, gated by PERMISSION_ATTACH (Category F) |
 | llDetectedDamage | Missing | No damage system |
 | llDetectedGrab | Implemented | Reads the event detection context (Category G); <0,0,0> if unset |
@@ -66,7 +66,7 @@ Status values:
 | llDetectedName | Implemented | Reads the event detection context (Category G); "" if unset |
 | llDetectedOwner | Implemented | Reads the event detection context (Category G); NULL_KEY if unset |
 | llDetectedPos | Implemented | Reads the event detection context (Category G); <0,0,0> if unset |
-| llDetectedRezzer | Missing | No rez system |
+| llDetectedRezzer | Implemented | Reads the detection context; NULL_KEY if unset (G6) |
 | llDetectedRot | Implemented | Reads the event detection context (Category G); identity if unset |
 | llDetectedTouchBinormal | Implemented | Reads the event detection context (Category G); <0,0,0> until a toucher (Category F) supplies it |
 | llDetectedTouchFace | Implemented | Touch detection context; CLI touch supplies the face, else TOUCH_INVALID_FACE |
@@ -96,8 +96,8 @@ Status values:
 | llGenerateKey | Implemented | |
 | llGetAccel | Missing | No physics |
 | llGetAgentInfo | Implemented | AGENT_ATTACHMENTS/AGENT_SCRIPTED from worn objects; 0 for non-agents (Category F) |
-| llGetAgentLanguage | Missing | No avatar system |
-| llGetAgentList | Missing | No avatar/region system |
+| llGetAgentLanguage | Implemented | Agent language (default "en"); "" for non-agents (G8) |
+| llGetAgentList | Implemented | Returns all registered agent keys (G8) |
 | llGetAgentSize | Implemented | Agent bounding box; ZERO_VECTOR if not a present avatar (Category F) |
 | llGetAlpha | Implemented | Per-face alpha; ALL_SIDES returns the SUM (SL quirk); in-world validated |
 | llGetAndResetTime | Implemented | |
@@ -105,9 +105,9 @@ Status values:
 | llGetAnimationList | Missing | No avatar animation system |
 | llGetAnimationOverride | Missing | No avatar animation system |
 | llGetAttached | Implemented | ATTACH_* point of this object, or 0 if in-world (Category F) |
-| llGetAttachedList | Missing | No avatar attachment |
-| llGetAttachedListFiltered | Missing | No avatar attachment |
-| llGetBoundingBox | Missing | No geometry system |
+| llGetAttachedList | Implemented | Keys of objects attached to the avatar (G8) |
+| llGetAttachedListFiltered | Implemented | Same as llGetAttachedList (filters ignored) (G8) |
+| llGetBoundingBox | Implemented | [-size/2, +size/2] of the prim/agent (G9) |
 | llGetCameraAspect | Missing | No camera system |
 | llGetCameraFOV | Missing | No camera system |
 | llGetCameraPos | Missing | No camera system |
@@ -130,7 +130,7 @@ Status values:
 | llGetFreeMemory | Partial | memLimit - fixed used estimate; no real allocation (G1) |
 | llGetFreeURLs | Missing | No URL system |
 | llGetGMTclock | Implemented | Seconds since UTC midnight (G2) |
-| llGetGeometricCenter | Missing | No geometry system |
+| llGetGeometricCenter | Implemented | Mean child offset relative to root (G9) |
 | llGetHTTPHeader | Missing | No HTTP server |
 | llGetHealth | Missing | No damage/health system |
 | llGetInventoryAcquireTime | Implemented | |
@@ -147,7 +147,7 @@ Status values:
 | llGetLinkMedia | Stub | Returns empty list; media not modeled (G3) |
 | llGetLinkName | Implemented | Name of prim at link; NULL_KEY if out of bounds |
 | llGetLinkNumber | Implemented | 0 for single-prim, else 1-based link index |
-| llGetLinkNumberOfSides | Missing | No geometry system |
+| llGetLinkNumberOfSides | Implemented | Side count of the prim at link (G9) |
 | llGetLinkPrimitiveParams | Implemented | All documented PRIM_* codes (store/retrieve); PRIM_LINK_TARGET does not retarget mid-list |
 | llGetLinkSitFlags | Missing | No sit system |
 | llGetListEntryType | Implemented | |
@@ -156,9 +156,9 @@ Status values:
 | llGetLocalRot | Implemented | Same as llGetRot (no parent frame modeling) |
 | llGetMass | Missing | No physics |
 | llGetMassMKS | Missing | No physics |
-| llGetMaxScaleFactor | Missing | No geometry system |
+| llGetMaxScaleFactor | Implemented | 64m / largest dimension (G9) |
 | llGetMemoryLimit | Partial | Returns the script's memory limit, default 65536 (G1) |
-| llGetMinScaleFactor | Missing | No geometry system |
+| llGetMinScaleFactor | Implemented | 0.01m / smallest dimension (G9) |
 | llGetMoonDirection | Missing | No environment simulation |
 | llGetMoonRotation | Missing | No environment simulation |
 | llGetNextEmail | Missing | No email system |
@@ -170,11 +170,11 @@ Status values:
 | llGetObjectAnimationNames | Missing | No object animation system |
 | llGetObjectDesc | Implemented | |
 | llGetObjectDetails | Implemented | Resolves a prim or an avatar (Category F); common OBJECT_* codes, others 0 |
-| llGetObjectLinkKey | Missing | |
+| llGetObjectLinkKey | Implemented | Key of the link-th prim in a resolved object (G7) |
 | llGetObjectMass | Missing | No physics |
 | llGetObjectName | Implemented | |
-| llGetObjectPermMask | Missing | No permissions system |
-| llGetObjectPrimCount | Missing | |
+| llGetObjectPermMask | Implemented | Object perm mask; default full owner (G7) |
+| llGetObjectPrimCount | Implemented | Prim count of the resolved object; 0 for avatars/unknown (G7) |
 | llGetOmega | Missing | No physics |
 | llGetOwner | Implemented | Returns prim owner UUID |
 | llGetOwnerKey | Implemented | Resolves a key to its object owner / the avatar itself (Category F) |
@@ -213,8 +213,8 @@ Status values:
 | llGetScriptState | Stub | Always returns 1 (running) |
 | llGetSimStats | Stub | Returns 0; no region statistics modeled (G2) |
 | llGetSimulatorHostname | Implemented | From RegionInfo (default "localhost") (G2) |
-| llGetStartParameter | Missing | No rez system |
-| llGetStartString | Missing | No rez system |
+| llGetStartParameter | Implemented | Returns the on_rez/llRezObject start parameter (G6) |
+| llGetStartString | Stub | Returns "" (deprecated) (G6) |
 | llGetStaticPath | Missing | No pathfinding system |
 | llGetStatus | Implemented | Reads a stored status flag (G5) |
 | llGetSubString | Implemented | |
@@ -234,11 +234,11 @@ Status values:
 | llGetVel | Missing | No physics |
 | llGetVisualParams | Missing | No avatar appearance system |
 | llGetWallclock | Implemented | Returns real wall clock time |
-| llGiveAgentInventory | Partial | Logs transfer to output; item not actually moved |
+| llGiveAgentInventory | Implemented | Moves items into the agent's inventory (G8) |
 | llGiveInventory | Implemented | Moves a copy into the target prim (scripts arrive disabled); fires changed(CHANGED_INVENTORY) (Category E) |
 | llGiveInventoryList | Implemented | Moves each item into the target prim; one changed(CHANGED_INVENTORY) (Category E) |
 | llGiveMoney | Missing | No economy system |
-| llGodLikeRezObject | Missing | No rez system |
+| llGodLikeRezObject | Stub | No-op; needs an asset store (G6) |
 | llGround | Missing | No terrain system |
 | llGroundContour | Missing | No terrain system |
 | llGroundNormal | Missing | No terrain system |
@@ -324,7 +324,7 @@ Status values:
 | llModPow | Implemented | Fully unsigned 32-bit per SL spec |
 | llModifyLand | Missing | No terrain system |
 | llMoveToTarget | Missing | No physics |
-| llName2Key | Missing | No avatar lookup system |
+| llName2Key | Implemented | Resolves a legacy name to an agent key; NULL_KEY if absent (G8) |
 | llNavigateTo | Missing | No pathfinding system |
 | llOffsetTexture | Implemented | Per-face texture offset (stored as data) |
 | llOpenFloater | Missing | No UI system |
@@ -356,8 +356,8 @@ Status values:
 | llReleaseURL | Missing | No URL system |
 | llRemoteDataReply | Missing | No XML-RPC |
 | llRemoteDataSetRegion | Missing | No XML-RPC |
-| llRemoteLoadScript | Missing | No remote script loading |
-| llRemoteLoadScriptPin | Stub | No-op |
+| llRemoteLoadScript | Stub | No-op (obsolete, always blocked in SL) (G7) |
+| llRemoteLoadScriptPin | Implemented | Pin-checked script transfer; starts it when running (G7) |
 | llRemoveFromLandBanList | Missing | No parcel system |
 | llRemoveFromLandPassList | Missing | No parcel system |
 | llRemoveInventory | Implemented | Removes item; stops script if self-removed |
@@ -365,27 +365,27 @@ Status values:
 | llReplaceAgentEnvironment | Missing | No environment system |
 | llReplaceEnvironment | Missing | No environment system |
 | llReplaceSubString | Implemented | count 0/all, >0 left, <0 right; in-world validated |
-| llRequestAgentData | Missing | No avatar data system |
-| llRequestDisplayName | Missing | No avatar system |
+| llRequestAgentData | Implemented | dataserver returns DATA_ONLINE/NAME/BORN/RATING/PAYINFO (G8) |
+| llRequestDisplayName | Implemented | dataserver returns the agent display name (G8) |
 | llRequestExperiencePermissions | Missing | No experience system |
 | llRequestInventoryData | Missing | No data server system |
 | llRequestPermissions | Implemented | Headless auto-grant to the owner; fires run_time_permissions (Category D) |
 | llRequestSecureURL | Missing | No URL system |
 | llRequestSimulatorData | Missing | No region data system |
 | llRequestURL | Missing | No URL system |
-| llRequestUserKey | Missing | No avatar lookup system |
-| llRequestUsername | Missing | No avatar system |
+| llRequestUserKey | Implemented | dataserver returns the key for a username (G8) |
+| llRequestUsername | Implemented | dataserver returns the agent username (G8) |
 | llResetAnimationOverride | Missing | No avatar animation system |
 | llResetLandBanList | Missing | No parcel system |
 | llResetLandPassList | Missing | No parcel system |
-| llResetOtherScript | Missing | No cross-script control |
+| llResetOtherScript | Implemented | Re-runs state_entry on another script in the prim (G7) |
 | llResetScript | Implemented | Re-fires state_entry on current state |
 | llResetTime | Implemented | |
-| llReturnObjectsByID | Missing | No object management system |
-| llReturnObjectsByOwner | Missing | No object management system |
+| llReturnObjectsByID | Implemented | Removes the listed objects; returns the count (G7) |
+| llReturnObjectsByOwner | Implemented | Removes objects owned by the key; returns the count (G7) |
 | llRezAtRoot | Implemented | Same as llRezObject; placement semantics not distinguished (Category E) |
 | llRezObject | Implemented | Rezzes an inventory object into the world, starts its scripts, fires object_rez + on_rez (Category E) |
-| llRezObjectWithParams | Missing | No rez system |
+| llRezObjectWithParams | Implemented | Parses REZ_POS/REZ_ROT/REZ_PARAM and rezzes; returns the rezzed key (G6) |
 | llRot2Angle | Implemented | |
 | llRot2Axis | Implemented | |
 | llRot2Euler | Implemented | |
@@ -402,7 +402,7 @@ Status values:
 | llSHA256String | Implemented | Lowercase 64-hex; in-world validated |
 | llSameGroup | Missing | No group system |
 | llSay | Implemented | 20m broadcast; channel 0 goes to stdout |
-| llScaleByFactor | Missing | No geometry system |
+| llScaleByFactor | Implemented | Scales all prim sizes; 0 if out of [0.01,64] (G9) |
 | llScaleTexture | Implemented | Per-face texture scale/repeats (stored as data) |
 | llScriptDanger | Missing | No parcel system |
 | llScriptProfiler | Stub | No-op |
@@ -446,7 +446,7 @@ Status values:
 | llSetMemoryLimit | Partial | Lowers the tracked limit (Mono only); TRUE on success (G1) |
 | llSetObjectDesc | Implemented | |
 | llSetObjectName | Implemented | |
-| llSetObjectPermMask | Missing | No permissions system |
+| llSetObjectPermMask | Implemented | Stores the object perm mask (G7) |
 | llSetParcelForSale | Missing | No parcel system |
 | llSetParcelMusicURL | Missing | No parcel system |
 | llSetPayPrice | Missing | No economy system |
@@ -456,7 +456,7 @@ Status values:
 | llSetPrimURL | Stub | No-op (deprecated); media not modeled (G3) |
 | llSetPrimitiveParams | Implemented | All documented PRIM_* codes stored; pos/size/rot/type/name/desc/text/texture/color map to real prim state, the rest are generic store/retrieve |
 | llSetRegionPos | Missing | No region positioning |
-| llSetRemoteScriptAccessPin | Stub | No-op |
+| llSetRemoteScriptAccessPin | Implemented | Stores the remote-load access pin (G7) |
 | llSetRenderMaterial | Implemented | Stores per-face render-material name (G3) |
 | llSetRot | Implemented | |
 | llSetScale | Implemented | |
