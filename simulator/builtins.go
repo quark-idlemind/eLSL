@@ -1390,6 +1390,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	addCombatBuiltins(m)
 	addNetworkBuiltins(m)
 	addPathfindingBuiltins(m)
+	addExperienceBuiltins(m)
 
 	return m
 }

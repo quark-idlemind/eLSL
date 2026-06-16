@@ -14,7 +14,7 @@ Status values:
 | llAddToLandPassList | Stub | Adds to the parcel pass list (G15) |
 | llAdjustDamage | Stub | No-op; no damage pipeline (G19) |
 | llAdjustSoundVolume | Stub | No-op; sound not modeled (G4) |
-| llAgentInExperience | Missing | No experience system |
+| llAgentInExperience | Implemented | TRUE if the agent accepted the experience (G22) |
 | llAllowInventoryDrop | Implemented | Stores the allow-drop flag (G7) |
 | llAngleBetween | Implemented | |
 | llApplyImpulse | Stub | No-op; no dynamics (G18) |
@@ -36,8 +36,8 @@ Status values:
 | llCeil | Implemented | |
 | llChar | Implemented | |
 | llClearCameraParams | Stub | No-op (G16) |
-| llClearExperience | Missing | No experience system |
-| llClearExperiencePermissions | Missing | No experience system |
+| llClearExperience | Implemented | No-op (G22) |
+| llClearExperiencePermissions | Implemented | Revokes an agent's experience acceptance (G22) |
 | llClearLinkMedia | Stub | Returns STATUS_OK; media not modeled (G3) |
 | llClearPrimMedia | Stub | Returns STATUS_OK; media not modeled (G3) |
 | llCloseRemoteDataChannel | Stub | No-op; XML-RPC disabled (G20) |
@@ -48,12 +48,13 @@ Status values:
 | llComputeHash | Implemented | md5/md5_sha1/sha1/sha224/sha256/sha384/sha512 hex; in-world validated |
 | llCos | Implemented | |
 | llCreateCharacter | Stub | No-op; no navmesh (G21) |
-| llCreateKeyValue | Missing | No experience key-value store |
+| llCreateKeyValue | Implemented | Experience KV store via dataserver; "1" or 0
+XP_ERROR (G22) |
 | llCreateLink | Implemented | Merges the target object into the linkset (parent selects root); gated; fires changed(CHANGED_LINK) (Category C) |
 | llDamage | Implemented | Subtracts health; lethal hit fires on_death + removes the object (G19) |
-| llDataSizeKeyValue | Missing | No experience key-value store |
+| llDataSizeKeyValue | Implemented | Experience KV total byte size via dataserver (G22) |
 | llDeleteCharacter | Stub | No-op; no navmesh (G21) |
-| llDeleteKeyValue | Missing | No experience key-value store |
+| llDeleteKeyValue | Implemented | Experience KV delete via dataserver (G22) |
 | llDeleteSubList | Implemented | |
 | llDeleteSubString | Implemented | |
 | llDerezObject | Implemented | Removes the target object and stops its scripts (G6) |
@@ -123,9 +124,9 @@ Status values:
 | llGetEnergy | Implemented | 1.0 (full) (G18) |
 | llGetEnv | Implemented | Plausible region constants by key (G14) |
 | llGetEnvironment | Stub | Empty list; windlight not modeled (G14) |
-| llGetExperienceDetails | Missing | No experience system |
-| llGetExperienceErrorMessage | Missing | No experience system |
-| llGetExperienceList | Missing | No experience system |
+| llGetExperienceDetails | Implemented | [name, owner, group, key, state, msg, public] for the experience (G22) |
+| llGetExperienceErrorMessage | Implemented | Human-readable XP_ERROR_* message (G22) |
+| llGetExperienceList | Implemented | [experience key] if the agent accepted it, else [] (G22) |
 | llGetForce | Partial | Returns the stored force vector (G5) |
 | llGetFreeMemory | Partial | memLimit - fixed used estimate; no real allocation (G1) |
 | llGetFreeURLs | Implemented | 15000 minus granted URLs (G20) |
@@ -258,8 +259,8 @@ Status values:
 | llJsonSetValue | Implemented | |
 | llJsonValueType | Implemented | |
 | llKey2Name | Implemented | Name of the prim or avatar with the key; "" if absent (Category F) |
-| llKeyCountKeyValue | Missing | No experience key-value store |
-| llKeysKeyValue | Missing | No experience key-value store |
+| llKeyCountKeyValue | Implemented | Experience KV key count via dataserver (G22) |
+| llKeysKeyValue | Implemented | Experience KV key listing via dataserver (G22) |
 | llLinear2sRGB | Implemented | sRGB transfer per component; in-world validated |
 | llLinkAdjustSoundVolume | Stub | No-op; sound not modeled (G4) |
 | llLinkParticleSystem | Stub | No-op; particles not modeled (G4) |
@@ -347,7 +348,8 @@ Status values:
 | llPreloadSound | Stub | No-op; sound not modeled (G4) |
 | llPursue | Stub | No-op; no navmesh (G21) |
 | llPushObject | Stub | No-op; no dynamics (G18) |
-| llReadKeyValue | Missing | No experience key-value store |
+| llReadKeyValue | Implemented | Experience KV read via dataserver; "1
+"+value or failure (G22) |
 | llRefreshPrimURL | Stub | No-op (deprecated); media not modeled (G3) |
 | llRegionSay | Implemented | No distance limit broadcast |
 | llRegionSayTo | Implemented | Targeted delivery by UUID |
@@ -367,7 +369,7 @@ Status values:
 | llReplaceSubString | Implemented | count 0/all, >0 left, <0 right; in-world validated |
 | llRequestAgentData | Implemented | dataserver returns DATA_ONLINE/NAME/BORN/RATING/PAYINFO (G8) |
 | llRequestDisplayName | Implemented | dataserver returns the agent display name (G8) |
-| llRequestExperiencePermissions | Missing | No experience system |
+| llRequestExperiencePermissions | Implemented | Headless auto-grant; fires experience_permissions (G22) |
 | llRequestInventoryData | Implemented | dataserver returns ZERO_VECTOR for landmarks, else "" (G11) |
 | llRequestPermissions | Implemented | Headless auto-grant to the owner; fires run_time_permissions (Category D) |
 | llRequestSecureURL | Implemented | Grants an https in-process URL (G20) |
@@ -424,7 +426,7 @@ Status values:
 | llSetContentType | Stub | No-op; networking simulated (G20) |
 | llSetDamage | Implemented | Stores the collision damage (G19) |
 | llSetEnvironment | Stub | Accepted no-op; returns TRUE (G14) |
-| llSetExperienceKey | Missing | No experience system |
+| llSetExperienceKey | Implemented | Sets the world experience key; returns XP_ERROR_NONE (G22) |
 | llSetForce | Partial | Stores the force vector; no dynamics (G5) |
 | llSetForceAndTorque | Stub | No-op; no dynamics (G18) |
 | llSetGroundTexture | Stub | No-op; returns TRUE (G14) |
@@ -519,7 +521,7 @@ Status values:
 | llUnSit | Implemented | Stands the avatar up off this object (G12) |
 | llUnescapeURL | Implemented | Decodes %XX (case-insensitive), '+' kept literal; in-world validated |
 | llUpdateCharacter | Stub | No-op; no navmesh (G21) |
-| llUpdateKeyValue | Missing | No experience key-value store |
+| llUpdateKeyValue | Implemented | Experience KV update/create (checked compare) via dataserver (G22) |
 | llVecDist | Implemented | |
 | llVecMag | Implemented | |
 | llVecNorm | Implemented | |

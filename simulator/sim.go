@@ -383,6 +383,27 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 	s.globals.Define("PU_FAILURE_PARCEL_UNREACHABLE", IntVal(11))
 	s.globals.Define("PU_FAILURE_OTHER", IntVal(1000000))
 
+	// XP_ERROR_* codes for the experience functions (Phase 6 G22).
+	s.globals.Define("XP_ERROR_NONE", IntVal(0))
+	s.globals.Define("XP_ERROR_THROTTLED", IntVal(1))
+	s.globals.Define("XP_ERROR_EXPERIENCES_DISABLED", IntVal(2))
+	s.globals.Define("XP_ERROR_INVALID_PARAMETERS", IntVal(3))
+	s.globals.Define("XP_ERROR_NOT_PERMITTED", IntVal(4))
+	s.globals.Define("XP_ERROR_NO_EXPERIENCE", IntVal(5))
+	s.globals.Define("XP_ERROR_NOT_FOUND", IntVal(6))
+	s.globals.Define("XP_ERROR_INVALID_EXPERIENCE", IntVal(7))
+	s.globals.Define("XP_ERROR_EXPERIENCE_DISABLED", IntVal(8))
+	s.globals.Define("XP_ERROR_EXPERIENCE_SUSPENDED", IntVal(9))
+	s.globals.Define("XP_ERROR_UNKNOWN_ERROR", IntVal(10))
+	s.globals.Define("XP_ERROR_QUOTA_EXCEEDED", IntVal(11))
+	s.globals.Define("XP_ERROR_STORE_DISABLED", IntVal(12))
+	s.globals.Define("XP_ERROR_STORAGE_EXCEPTION", IntVal(13))
+	s.globals.Define("XP_ERROR_KEY_NOT_FOUND", IntVal(14))
+	s.globals.Define("XP_ERROR_RETRY_UPDATE", IntVal(15))
+	s.globals.Define("XP_ERROR_MATURITY_EXCEEDED", IntVal(16))
+	s.globals.Define("XP_ERROR_NOT_PERMITTED_LAND", IntVal(17))
+	s.globals.Define("XP_ERROR_REQUEST_PERM_TIMEOUT", IntVal(18))
+
 	// RC_* options and DATA_FLAG bits for llCastRay (Phase 5 G18).
 	s.globals.Define("RC_REJECT_TYPES", IntVal(0))
 	s.globals.Define("RC_DETECT_PHANTOM", IntVal(1))

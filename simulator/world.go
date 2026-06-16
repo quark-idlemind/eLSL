@@ -75,6 +75,14 @@ type World struct {
 	netMu   sync.Mutex
 	urls    map[string]*Sim
 	httpReq map[string]httpPending
+
+	// Experience (Phase 6 G22): one shared experience with a key-value store and
+	// the set of agents that have accepted it.
+	expMu     sync.Mutex
+	expKey    string
+	expName   string
+	expKV     map[string]string
+	expAgents map[string]bool
 }
 
 // NewWorld returns a World registering the given objects.  Output, the script
@@ -82,10 +90,14 @@ type World struct {
 // starting scripts that need them.
 func NewWorld(objects ...*Object) *World {
 	return &World{
-		objects: append([]*Object(nil), objects...),
-		region:  defaultRegion,
-		parcel:  defaultParcel(),
-		env:     defaultEnvironment,
+		objects:   append([]*Object(nil), objects...),
+		region:    defaultRegion,
+		parcel:    defaultParcel(),
+		env:       defaultEnvironment,
+		expKey:    defaultExperienceKey,
+		expName:   "lslsim Experience",
+		expKV:     map[string]string{},
+		expAgents: map[string]bool{},
 	}
 }
 

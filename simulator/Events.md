@@ -12,8 +12,8 @@
 | control | Missing | No avatar control input |
 | dataserver | Implemented | Fired by notecard reads and llRequestAgentData/UserKey/etc. (G8/G11) |
 | email | Implemented | Delivered in-process by llEmail (no real mail) (G20) |
-| experience_permissions | Missing | No experience system |
-| experience_permissions_denied | Missing | No experience system |
+| experience_permissions | Implemented | Fired by llRequestExperiencePermissions auto-grant (G22) |
+| experience_permissions_denied | Stub | Never fired (headless auto-grants) (G22) |
 | final_damage | Missing | No damage system |
 | game_control | Missing | No game control input |
 | http_request | Implemented | URL grants + loopback HTTP requests (simulated) (G20) |
