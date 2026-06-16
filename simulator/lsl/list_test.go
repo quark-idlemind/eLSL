@@ -168,3 +168,93 @@ func equalLists(a, b List) bool {
 	}
 	return true
 }
+
+// TestList2ListStrided checks llList2ListStrided's "index is a multiple of
+// stride within [start, end]" semantics, including negative-index
+// normalization, stride < 1, and the start > end exclusion union (signature
+// and the first two examples are from the LSL wiki).
+func TestList2ListStrided(t *testing.T) {
+	src := List{Integer(0), Integer(1), Integer(2), Integer(3), Integer(4), Integer(5), Integer(6)}
+
+	cases := []struct {
+		start, end, stride Integer
+		want               List
+		desc               string
+	}{
+		{0, -1, 2, List{Integer(0), Integer(2), Integer(4), Integer(6)}, "wiki example 1"},
+		{1, -1, 2, List{Integer(2), Integer(4), Integer(6)}, "wiki example 2: first multiple >= start"},
+		{0, -1, 3, List{Integer(0), Integer(3), Integer(6)}, "stride 3"},
+		{0, -1, 0, src, "stride < 1 treated as 1"},
+		{2, 4, 1, List{Integer(2), Integer(3), Integer(4)}, "stride 1 sub-range"},
+		{0, 0, 2, List{Integer(0)}, "single element"},
+		{5, 1, 1, List{Integer(0), Integer(1), Integer(5), Integer(6)}, "start>end exclusion, stride 1"},
+		{5, 1, 2, List{Integer(0), Integer(6)}, "start>end exclusion, stride 2"},
+	}
+	for _, c := range cases {
+		got := LLList2ListStrided(src, c.start, c.end, c.stride)
+		if !equalLists(got, c.want) {
+			t.Errorf("LLList2ListStrided(0..6, %d, %d, %d) = %v, want %v (%s)",
+				c.start, c.end, c.stride, got, c.want, c.desc)
+		}
+	}
+
+	// Negative indices and an empty result for an out-of-range window.
+	neg := List{Integer(10), Integer(11), Integer(12), Integer(13)}
+	if got := LLList2ListStrided(neg, -4, -1, 2); !equalLists(got, List{Integer(10), Integer(12)}) {
+		t.Errorf("negative start: got %v, want [10,12]", got)
+	}
+	if got := LLList2ListStrided(neg, 2, 1, 0); !equalLists(got, List{Integer(10), Integer(11), Integer(12), Integer(13)}) {
+		t.Errorf("exclusion covering all: got %v", got)
+	}
+}
+
+// TestListSortStrided checks llListSortStrided: chunked sort keyed by the
+// element at stride_index, negative key-index wrap, ascending/descending, the
+// non-multiple-length passthrough, and equivalence to llListSort at index 0.
+func TestListSortStrided(t *testing.T) {
+	// stride 2, key index 0 (the record's leading integer key).
+	recs := List{Integer(3), Integer(30), Integer(1), Integer(10), Integer(2), Integer(20)}
+	got := LLListSortStrided(recs, 2, 0, 1)
+	want := List{Integer(1), Integer(10), Integer(2), Integer(20), Integer(3), Integer(30)}
+	if !equalLists(got, want) {
+		t.Errorf("sort by key 0 asc = %v, want %v", got, want)
+	}
+
+	// stride 2, key index 1 (sort by the trailing value column).
+	recs2 := List{String("a"), Integer(3), String("b"), Integer(1), String("c"), Integer(2)}
+	got = LLListSortStrided(recs2, 2, 1, 1)
+	want = List{String("b"), Integer(1), String("c"), Integer(2), String("a"), Integer(3)}
+	if !equalLists(got, want) {
+		t.Errorf("sort by key 1 asc = %v, want %v", got, want)
+	}
+
+	// Negative key index -1 == last element of the chunk (same as index 1 here).
+	got = LLListSortStrided(recs2, 2, -1, 1)
+	if !equalLists(got, want) {
+		t.Errorf("sort by key -1 = %v, want %v", got, want)
+	}
+
+	// Descending (ascending != TRUE).
+	got = LLListSortStrided(recs, 2, 0, 0)
+	want = List{Integer(3), Integer(30), Integer(2), Integer(20), Integer(1), Integer(10)}
+	if !equalLists(got, want) {
+		t.Errorf("sort by key 0 desc = %v, want %v", got, want)
+	}
+
+	// Length not a multiple of stride -> returned unchanged.
+	odd := List{Integer(1), Integer(2), Integer(3)}
+	if got := LLListSortStrided(odd, 2, 0, 1); !equalLists(got, odd) {
+		t.Errorf("non-multiple length: got %v, want unchanged %v", got, odd)
+	}
+
+	// Out-of-range key index -> unchanged.
+	if got := LLListSortStrided(recs, 2, 5, 1); !equalLists(got, recs) {
+		t.Errorf("out-of-range key index: got %v, want unchanged", got)
+	}
+
+	// stride_index 0 must match llListSort exactly.
+	probe := List{Integer(5), Integer(50), Integer(2), Integer(20), Integer(9), Integer(90), Integer(1), Integer(10)}
+	if a, b := LLListSortStrided(probe, 2, 0, 1), LLListSort(probe, 2, 1); !equalLists(a, b) {
+		t.Errorf("llListSortStrided(.,2,0,1)=%v != llListSort(.,2,1)=%v", a, b)
+	}
+}

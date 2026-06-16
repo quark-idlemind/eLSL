@@ -1,6 +1,8 @@
 package lsl
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"strings"
 	"unicode/utf8"
 )
@@ -178,8 +180,15 @@ func LLStringToBase64(s String) String {
 }
 
 func LLBase64ToString(s String) String {
-	str := string(s)
-	const b64chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	return String(string(base64DecodeBytes(string(s))))
+}
+
+const b64chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+// base64DecodeBytes decodes an SL base64 string to its raw bytes, dropping any
+// trailing partial byte (SL discards the last bitcount%8 bits).  It mirrors the
+// lenient scan used by LLBase64ToString and stops at the first invalid group.
+func base64DecodeBytes(str string) []byte {
 	decode := func(c byte) int {
 		return strings.IndexByte(b64chars, c)
 	}
@@ -197,5 +206,56 @@ func LLBase64ToString(s String) String {
 			}
 		}
 	}
-	return String(string(result))
+	return result
+}
+
+// base64EncodeBytes encodes raw bytes to an SL base64 string (padded with '='),
+// mirroring LLStringToBase64's encoding.
+func base64EncodeBytes(b []byte) string {
+	var result strings.Builder
+	for i := 0; i < len(b); i += 3 {
+		var block [3]byte
+		n := copy(block[:], b[i:])
+		result.WriteByte(b64chars[(block[0]>>2)&0x3F])
+		result.WriteByte(b64chars[((block[0]&3)<<4)|((block[1]>>4)&0xF)])
+		if n > 1 {
+			result.WriteByte(b64chars[((block[1]&0xF)<<2)|((block[2]>>6)&0x3)])
+		} else {
+			result.WriteByte('=')
+		}
+		if n > 2 {
+			result.WriteByte(b64chars[block[2]&0x3F])
+		} else {
+			result.WriteByte('=')
+		}
+	}
+	return result.String()
+}
+
+// LLSHA1String returns the SHA-1 digest of the UTF-8 bytes of src as 40
+// lowercase hex characters.  (SL stores strings as UTF-8, so the Go string's
+// bytes are already the hashed input.  SL returns lowercase hex, matching
+// llMD5String; the wiki's uppercase SHA-1 example is an editorial
+// inconsistency.)
+func LLSHA1String(src String) String {
+	sum := sha1.Sum([]byte(string(src)))
+	return String(hex.EncodeToString(sum[:]))
+}
+
+// LLXorBase64 decodes str1 and key (str2) from base64, XORs str1's bytes with
+// key's bytes (the key repeating cyclically when shorter than str1), and
+// re-encodes the result to base64.  This is the corrected XOR (cf. the legacy
+// llXorBase64Strings).  Matching the wiki's PHP reference, a key that decodes
+// to no bytes yields an empty result.
+func LLXorBase64(str1, str2 String) String {
+	data := base64DecodeBytes(string(str1))
+	key := base64DecodeBytes(string(str2))
+	if len(key) == 0 {
+		return ""
+	}
+	out := make([]byte, len(data))
+	for i := range data {
+		out[i] = data[i] ^ key[i%len(key)]
+	}
+	return String(base64EncodeBytes(out))
 }

@@ -125,9 +125,13 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return Value{}
 	}
 	m["llSetText"] = func(s *Sim, args []Value) Value {
-		if len(args) >= 1 {
-			fmt.Fprintf(s.Out, "[text] %s\n", args[0].String())
-		}
+		// llSetText(string text, vector color, float alpha) -- stored as data.
+		c := varg(args, 1)
+		s.Prim.Lock()
+		s.Prim.Text = sarg(args, 0)
+		s.Prim.TextColor = Vector{float32(c[0]), float32(c[1]), float32(c[2])}
+		s.Prim.TextAlpha = float32(farg(args, 2))
+		s.Prim.Unlock()
 		return Value{}
 	}
 
@@ -221,6 +225,12 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llBase64ToString"] = func(_ *Sim, args []Value) Value {
 		return fromLSLString(lsl.LLBase64ToString(toLSLString(args, 0)))
 	}
+	m["llSHA1String"] = func(_ *Sim, args []Value) Value {
+		return fromLSLString(lsl.LLSHA1String(toLSLString(args, 0)))
+	}
+	m["llXorBase64"] = func(_ *Sim, args []Value) Value {
+		return fromLSLString(lsl.LLXorBase64(toLSLString(args, 0), toLSLString(args, 1)))
+	}
 
 	// -- List ----------------------------------------------------------------
 	m["llGetListLength"] = func(_ *Sim, args []Value) Value {
@@ -282,6 +292,12 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	}
 	m["llListSort"] = func(_ *Sim, args []Value) Value {
 		return fromLSLList(lsl.LLListSort(toLSLList(args, 0), toLSLInt(args, 1), toLSLInt(args, 2)))
+	}
+	m["llListSortStrided"] = func(_ *Sim, args []Value) Value {
+		return fromLSLList(lsl.LLListSortStrided(toLSLList(args, 0), toLSLInt(args, 1), toLSLInt(args, 2), toLSLInt(args, 3)))
+	}
+	m["llList2ListStrided"] = func(_ *Sim, args []Value) Value {
+		return fromLSLList(lsl.LLList2ListStrided(toLSLList(args, 0), toLSLInt(args, 1), toLSLInt(args, 2), toLSLInt(args, 3)))
 	}
 	m["llListRandomize"] = func(_ *Sim, args []Value) Value {
 		return fromLSLList(lsl.LLListRandomize(toLSLList(args, 0), toLSLInt(args, 1)))
@@ -598,6 +614,84 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		}
 		return Value{}
 	}
+
+	// -- Appearance (visual data, not rendered) ------------------------------
+	m["llSetTexture"] = func(s *Sim, args []Value) Value {
+		tex, face := sarg(args, 0), int(iarg(args, 1))
+		s.Prim.Lock()
+		ensureFaces(s.PrimFull)
+		for _, i := range s.Prim.faceIndices(face) {
+			s.Prim.Faces[i].Texture = tex
+		}
+		s.Prim.Unlock()
+		return Value{}
+	}
+	m["llScaleTexture"] = func(s *Sim, args []Value) Value {
+		h, v, face := float32(farg(args, 0)), float32(farg(args, 1)), int(iarg(args, 2))
+		s.Prim.Lock()
+		ensureFaces(s.PrimFull)
+		for _, i := range s.Prim.faceIndices(face) {
+			s.Prim.Faces[i].Repeats = Vector{h, v, 0}
+		}
+		s.Prim.Unlock()
+		return Value{}
+	}
+	m["llOffsetTexture"] = func(s *Sim, args []Value) Value {
+		h, v, face := float32(farg(args, 0)), float32(farg(args, 1)), int(iarg(args, 2))
+		s.Prim.Lock()
+		ensureFaces(s.PrimFull)
+		for _, i := range s.Prim.faceIndices(face) {
+			s.Prim.Faces[i].Offsets = Vector{h, v, 0}
+		}
+		s.Prim.Unlock()
+		return Value{}
+	}
+	m["llSetAlpha"] = func(s *Sim, args []Value) Value {
+		a, face := clampUnit(float32(farg(args, 0))), int(iarg(args, 1))
+		s.Prim.Lock()
+		ensureFaces(s.PrimFull)
+		for _, i := range s.Prim.faceIndices(face) {
+			s.Prim.Faces[i].Alpha = a
+		}
+		s.Prim.Unlock()
+		return Value{}
+	}
+	m["llGetTextureOffset"] = func(s *Sim, args []Value) Value {
+		face := int(iarg(args, 0))
+		s.Prim.Lock()
+		ensureFaces(s.PrimFull)
+		f := s.Prim.faceFor(face)
+		s.Prim.Unlock()
+		return PrimVecToVal(f.Offsets)
+	}
+	m["llGetTextureScale"] = func(s *Sim, args []Value) Value {
+		face := int(iarg(args, 0))
+		s.Prim.Lock()
+		ensureFaces(s.PrimFull)
+		f := s.Prim.faceFor(face)
+		s.Prim.Unlock()
+		return PrimVecToVal(f.Repeats)
+	}
+	m["llGetCreator"] = func(s *Sim, _ []Value) Value {
+		return KeyVal(s.Prim.Creator)
+	}
+	m["llGetNumberOfSides"] = func(s *Sim, _ []Value) Value {
+		return IntVal(int32(primNumSides(s.PrimFull)))
+	}
+	m["llGetLinkNumber"] = func(s *Sim, _ []Value) Value {
+		return IntVal(primLinkNum(s.Prim, s.Object))
+	}
+	m["llGetLinkName"] = func(s *Sim, args []Value) Value {
+		p := s.primForLink(iarg(args, 0))
+		if p == nil {
+			return StringVal(NullKey) // out-of-bounds link -> NULL_KEY (per wiki)
+		}
+		pb := p.Base()
+		pb.Lock()
+		name := pb.Name
+		pb.Unlock()
+		return StringVal(name)
+	}
 	m["llGetRegionName"] = func(_ *Sim, _ []Value) Value {
 		return StringVal("Simulator")
 	}
@@ -793,6 +887,17 @@ func rarg(args []Value, i int) [4]float64 {
 	return args[i].ToRotation().rval
 }
 
+// clampUnit clamps v to the [0, 1] range used by alpha and color components.
+func clampUnit(v float32) float32 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
 // -- PRIM_TYPE reflect helpers ------------------------------------------------
 
 // primTaggedFields returns the non-embedded fields of a prim struct that carry
@@ -926,21 +1031,29 @@ func getPrimParams(_ *Sim, primIface Prim, params []Value) Value {
 			result = append(result, PrimRotToVal(p.Rot))
 		case 9: // PRIM_TYPE -- returns [type, <shape fields in prim:"N" tag order>]
 			result = append(result, primTypeGetParams(primIface)...)
-		case 17: // PRIM_TEXTURE -- takes face arg
+		case 17: // PRIM_TEXTURE -- [face] -> [texture, repeats, offsets, rotation]
+			face := AllSides
 			if i < len(params) {
-				i++ // consume face argument
+				face = int(params[i].ToInt().ival)
+				i++
 			}
+			ensureFaces(primIface)
+			f := p.faceFor(face)
 			result = append(result,
-				StringVal("89556747-24cb-43ed-920b-47caed15465f"), // default UUID
-				VectorVal(1, 1, 0),
-				VectorVal(0, 0, 0),
-				FloatVal(0),
+				StringVal(f.Texture),
+				PrimVecToVal(f.Repeats),
+				PrimVecToVal(f.Offsets),
+				FloatVal(float64(f.Rotation)),
 			)
-		case 18: // PRIM_COLOR -- takes face arg
+		case 18: // PRIM_COLOR -- [face] -> [color, alpha]
+			face := AllSides
 			if i < len(params) {
-				i++ // consume face argument
+				face = int(params[i].ToInt().ival)
+				i++
 			}
-			result = append(result, VectorVal(1, 1, 1), FloatVal(1))
+			ensureFaces(primIface)
+			f := p.faceFor(face)
+			result = append(result, PrimVecToVal(f.Color), FloatVal(float64(f.Alpha)))
 		case 19: // PRIM_BUMP_SHINY -- takes face arg
 			if i < len(params) {
 				i++ // consume face argument
@@ -969,6 +1082,8 @@ func getPrimParams(_ *Sim, primIface Prim, params []Value) Value {
 				FloatVal(10),
 				FloatVal(0.75),
 			)
+		case 26: // PRIM_TEXT -- [text, color, alpha]
+			result = append(result, StringVal(p.Text), PrimVecToVal(p.TextColor), FloatVal(float64(p.TextAlpha)))
 		case 27: // PRIM_NAME
 			result = append(result, StringVal(p.Name))
 		case 28: // PRIM_DESC
@@ -1032,20 +1147,41 @@ func setPrimParams(_ *Sim, primIface Prim, params []Value) {
 			consumed := primTypeSetParams(primIface, params[i:])
 			i += consumed
 		case 17: // PRIM_TEXTURE -- [face, tex, repeats, offsets, rot]
-			// 5 args after the code
 			const texArgs = 5
-			end := i + texArgs
-			if end > len(params) {
-				end = len(params)
+			if i+texArgs <= len(params) {
+				face := int(params[i].ToInt().ival)
+				tex := params[i+1].String()
+				repeats := ValToPrimVec(params[i+2])
+				offsets := ValToPrimVec(params[i+3])
+				rot := float32(params[i+4].ToFloat().fval)
+				ensureFaces(primIface)
+				for _, fi := range p.faceIndices(face) {
+					p.Faces[fi].Texture = tex
+					p.Faces[fi].Repeats = repeats
+					p.Faces[fi].Offsets = offsets
+					p.Faces[fi].Rotation = rot
+				}
 			}
-			i = end
+			i += texArgs
+			if i > len(params) {
+				i = len(params)
+			}
 		case 18: // PRIM_COLOR -- [face, color, alpha]
 			const colArgs = 3
-			end := i + colArgs
-			if end > len(params) {
-				end = len(params)
+			if i+colArgs <= len(params) {
+				face := int(params[i].ToInt().ival)
+				color := ValToPrimVec(params[i+1])
+				alpha := clampUnit(float32(params[i+2].ToFloat().fval))
+				ensureFaces(primIface)
+				for _, fi := range p.faceIndices(face) {
+					p.Faces[fi].Color = color
+					p.Faces[fi].Alpha = alpha
+				}
 			}
-			i = end
+			i += colArgs
+			if i > len(params) {
+				i = len(params)
+			}
 		case 19: // PRIM_BUMP_SHINY -- [face, shiny, bump]
 			const bsArgs = 3
 			end := i + bsArgs
@@ -1074,6 +1210,17 @@ func setPrimParams(_ *Sim, primIface Prim, params []Value) {
 				end = len(params)
 			}
 			i = end
+		case 26: // PRIM_TEXT -- [text, color, alpha]
+			const textArgs = 3
+			if i+textArgs <= len(params) {
+				p.Text = params[i].String()
+				p.TextColor = ValToPrimVec(params[i+1])
+				p.TextAlpha = float32(params[i+2].ToFloat().fval)
+			}
+			i += textArgs
+			if i > len(params) {
+				i = len(params)
+			}
 		case 27: // PRIM_NAME
 			if i < len(params) {
 				p.Name = params[i].String()

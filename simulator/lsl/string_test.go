@@ -71,3 +71,57 @@ func TestLLOrd(t *testing.T) {
 		}
 	}
 }
+
+// TestSHA1String checks llSHA1String returns the lowercase 40-hex SHA-1 of the
+// UTF-8 bytes of the input.  The "Hello, Avatar!" digest is the wiki example
+// value (lowercased; SL returns lowercase hex like llMD5String).
+func TestSHA1String(t *testing.T) {
+	cases := map[string]string{
+		"":               "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+		"abc":            "a9993e364706816aba3e25717850c26c9cd0d89d",
+		"Hello, Avatar!": "2e73318e547af1b28cc0c96f95ddc9b1ee906b8d",
+	}
+	for in, want := range cases {
+		if got := LLSHA1String(String(in)); string(got) != want {
+			t.Errorf("LLSHA1String(%q) = %q, want %q", in, got, want)
+		}
+	}
+	// Non-ASCII is hashed as UTF-8 bytes (Go strings are already UTF-8).
+	if got := LLSHA1String(String("é")); len(string(got)) != 40 {
+		t.Errorf("LLSHA1String(non-ascii) length = %d, want 40", len(string(got)))
+	}
+}
+
+// TestXorBase64 checks llXorBase64: cyclic-key XOR of the decoded bytes,
+// re-encoded to base64, with the self-inverse property and the empty-key edge.
+func TestXorBase64(t *testing.T) {
+	// Known one-byte vector: 0xFF ("/w==") XOR 0x0F ("Dw==") = 0xF0 ("8A==").
+	if got := LLXorBase64("/w==", "Dw=="); string(got) != "8A==" {
+		t.Errorf("LLXorBase64(/w==, Dw==) = %q, want \"8A==\"", got)
+	}
+
+	// XOR is self-inverse for a fixed key, including when the key is shorter
+	// than the data and must cycle.
+	for _, tc := range []struct{ data, key string }{
+		{"Hello, world!", "secret"},
+		{"the quick brown fox", "AB"},
+		{"x", "abcdefghij"}, // key longer than data
+	} {
+		a := string(LLStringToBase64(String(tc.data)))
+		k := string(LLStringToBase64(String(tc.key)))
+		once := LLXorBase64(String(a), String(k))
+		twice := LLXorBase64(once, String(k))
+		if got := string(LLBase64ToString(twice)); got != tc.data {
+			t.Errorf("XOR round-trip for %q with key %q = %q, want original", tc.data, tc.key, got)
+		}
+		// XOR with the key must actually change the data (keys here are non-zero).
+		if string(once) == a {
+			t.Errorf("XOR with key %q left %q unchanged", tc.key, tc.data)
+		}
+	}
+
+	// An empty key yields an empty result (matches the wiki PHP reference).
+	if got := LLXorBase64("/w==", ""); string(got) != "" {
+		t.Errorf("LLXorBase64(/w==, \"\") = %q, want \"\"", got)
+	}
+}

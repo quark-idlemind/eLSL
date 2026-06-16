@@ -115,7 +115,7 @@ Status values:
 | llGetCenterOfMass | Missing | No physics |
 | llGetClosestNavPoint | Missing | No pathfinding system |
 | llGetColor | Missing | No visual properties |
-| llGetCreator | Missing | No creator metadata |
+| llGetCreator | Implemented | Returns PrimBase.Creator |
 | llGetDate | Implemented | Returns real UTC date |
 | llGetDayLength | Missing | No environment simulation |
 | llGetDayOffset | Missing | No environment simulation |
@@ -145,10 +145,10 @@ Status values:
 | llGetLandOwnerAt | Missing | No parcel system |
 | llGetLinkKey | Implemented | |
 | llGetLinkMedia | Missing | No media system |
-| llGetLinkName | Missing | |
-| llGetLinkNumber | Missing | |
+| llGetLinkName | Implemented | Name of prim at link; NULL_KEY if out of bounds |
+| llGetLinkNumber | Implemented | 0 for single-prim, else 1-based link index |
 | llGetLinkNumberOfSides | Missing | No geometry system |
-| llGetLinkPrimitiveParams | Partial | Supports subset of PRIM_* codes (pos/rot/size/type/name/desc/texture/color/flexible/light) |
+| llGetLinkPrimitiveParams | Partial | Subset of PRIM_* codes; texture/color/text now read per-face stored state |
 | llGetLinkSitFlags | Missing | No sit system |
 | llGetListEntryType | Implemented | |
 | llGetListLength | Implemented | |
@@ -166,7 +166,7 @@ Status values:
 | llGetNotecardLineSync | Missing | No notecard system |
 | llGetNumberOfNotecardLines | Missing | No notecard system |
 | llGetNumberOfPrims | Implemented | |
-| llGetNumberOfSides | Missing | No geometry system |
+| llGetNumberOfSides | Implemented | Base count + 1 hollow + 2 path-cut for box/cylinder/prism; round prims = base |
 | llGetObjectAnimationNames | Missing | No object animation system |
 | llGetObjectDesc | Implemented | |
 | llGetObjectDetails | Partial | Supports OBJECT_NAME/DESC/POS/ROT/VELOCITY/OWNER/GROUP/CREATOR/ROOT/PHYSICS/PHANTOM/TEMP_ON_REZ |
@@ -189,7 +189,7 @@ Status values:
 | llGetPhysicsMaterial | Missing | No physics |
 | llGetPos | Implemented | |
 | llGetPrimMediaParams | Missing | No media system |
-| llGetPrimitiveParams | Partial | Supports subset of PRIM_* codes (pos/rot/size/type/name/desc/texture/color/flexible/light) |
+| llGetPrimitiveParams | Partial | Subset of PRIM_* codes; texture/color/text now read per-face stored state |
 | llGetRegionAgentCount | Missing | No region/avatar system |
 | llGetRegionCorner | Missing | No region system |
 | llGetRegionDayLength | Missing | No environment simulation |
@@ -221,9 +221,9 @@ Status values:
 | llGetSunDirection | Missing | No environment simulation |
 | llGetSunRotation | Missing | No environment simulation |
 | llGetTexture | Missing | No visual properties |
-| llGetTextureOffset | Missing | No visual properties |
+| llGetTextureOffset | Implemented | Per-face texture offset (stored as data) |
 | llGetTextureRot | Missing | No visual properties |
-| llGetTextureScale | Missing | No visual properties |
+| llGetTextureScale | Implemented | Per-face texture scale/repeats (stored as data) |
 | llGetTime | Implemented | |
 | llGetTimeOfDay | Missing | No environment simulation |
 | llGetTimestamp | Implemented | |
@@ -288,7 +288,7 @@ Status values:
 | llList2Key | Implemented | |
 | llList2List | Implemented | |
 | llList2ListSlice | Missing | |
-| llList2ListStrided | Missing | |
+| llList2ListStrided | Implemented | |
 | llList2Rot | Implemented | |
 | llList2String | Implemented | |
 | llList2Vector | Implemented | |
@@ -299,7 +299,7 @@ Status values:
 | llListRandomize | Implemented | |
 | llListReplaceList | Implemented | |
 | llListSort | Implemented | |
-| llListSortStrided | Missing | |
+| llListSortStrided | Implemented | Stable within-class sort (SL is unstable); homogeneous-key case exact |
 | llListStatistics | Implemented | |
 | llListen | Implemented | |
 | llListenControl | Implemented | |
@@ -326,7 +326,7 @@ Status values:
 | llMoveToTarget | Missing | No physics |
 | llName2Key | Missing | No avatar lookup system |
 | llNavigateTo | Missing | No pathfinding system |
-| llOffsetTexture | Missing | No visual properties |
+| llOffsetTexture | Implemented | Per-face texture offset (stored as data) |
 | llOpenFloater | Missing | No UI system |
 | llOpenRemoteDataChannel | Missing | No XML-RPC |
 | llOrd | Implemented | |
@@ -398,12 +398,12 @@ Status values:
 | llRotTargetRemove | Missing | No rotation target system |
 | llRotateTexture | Missing | No visual properties |
 | llRound | Implemented | |
-| llSHA1String | Missing | |
+| llSHA1String | Implemented | Lowercase 40-hex SHA-1 of UTF-8 bytes |
 | llSHA256String | Missing | |
 | llSameGroup | Missing | No group system |
 | llSay | Implemented | 20m broadcast; channel 0 goes to stdout |
 | llScaleByFactor | Missing | No geometry system |
-| llScaleTexture | Missing | No visual properties |
+| llScaleTexture | Implemented | Per-face texture scale/repeats (stored as data) |
 | llScriptDanger | Missing | No parcel system |
 | llScriptProfiler | Stub | No-op |
 | llSendRemoteData | Missing | No XML-RPC |
@@ -412,7 +412,7 @@ Status values:
 | llSensorRepeat | Missing | No sensor system |
 | llSetAgentEnvironment | Missing | No environment system |
 | llSetAgentRot | Missing | No avatar system |
-| llSetAlpha | Missing | No visual properties |
+| llSetAlpha | Implemented | Per-face alpha, clamped 0..1 (stored as data) |
 | llSetAngularVelocity | Missing | No physics |
 | llSetAnimationOverride | Missing | No avatar animation system |
 | llSetBuoyancy | Missing | No physics |
@@ -436,7 +436,7 @@ Status values:
 | llSetLinkColor | Missing | No visual properties |
 | llSetLinkGLTFOverrides | Missing | No GLTF/rendering system |
 | llSetLinkMedia | Missing | No media system |
-| llSetLinkPrimitiveParams | Partial | Supports subset of PRIM_* codes |
+| llSetLinkPrimitiveParams | Partial | Subset of PRIM_* codes; texture/color/text now stored per-face |
 | llSetLinkPrimitiveParamsFast | Partial | Same as llSetLinkPrimitiveParams |
 | llSetLinkRenderMaterial | Missing | No rendering system |
 | llSetLinkSitFlags | Missing | No sit system |
@@ -454,7 +454,7 @@ Status values:
 | llSetPos | Implemented | |
 | llSetPrimMediaParams | Missing | No media system |
 | llSetPrimURL | Missing | No media system |
-| llSetPrimitiveParams | Partial | Supports subset of PRIM_* codes (pos/rot/size/type/name/desc/texture/color/flexible/light) |
+| llSetPrimitiveParams | Partial | Subset of PRIM_* codes; texture/color/text now stored per-face |
 | llSetRegionPos | Missing | No region positioning |
 | llSetRemoteScriptAccessPin | Stub | No-op |
 | llSetRenderMaterial | Missing | No rendering system |
@@ -465,8 +465,8 @@ Status values:
 | llSetSoundQueueing | Missing | No sound system |
 | llSetSoundRadius | Missing | No sound system |
 | llSetStatus | Missing | No physics/status flags |
-| llSetText | Partial | Logs text to output; not rendered on prim |
-| llSetTexture | Missing | No visual properties |
+| llSetText | Implemented | Stores text/color/alpha; read back via PRIM_TEXT |
+| llSetTexture | Implemented | Per-face texture UUID (stored as data) |
 | llSetTextureAnim | Missing | No visual properties |
 | llSetTimerEvent | Partial | Stores interval; no goroutine auto-fires timer events |
 | llSetTorque | Missing | No physics |
@@ -530,7 +530,7 @@ Status values:
 | llWhisper | Implemented | 10m broadcast; channel 0 goes to stdout |
 | llWind | Missing | No wind simulation |
 | llWorldPosToHUD | Missing | No HUD/camera system |
-| llXorBase64 | Missing | |
+| llXorBase64 | Implemented | Cyclic-key XOR of base64 bytes |
 | llXorBase64Strings | Missing | Deprecated |
 | llXorBase64StringsCorrect | Missing | Deprecated |
 | llsRGB2Linear | Missing | |

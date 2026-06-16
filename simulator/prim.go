@@ -72,6 +72,37 @@ const (
 	PassNever        = 2 // PASS_NEVER: never pass touch to root
 )
 
+// AllSides is LSL's ALL_SIDES face selector: a setter applies to every face and
+// a getter reads the first face.
+const AllSides = -1
+
+// DefaultTexture is the UUID of SL's default ("Plywood") texture, returned for
+// any face that has not had a texture assigned.
+const DefaultTexture = "89556747-24cb-43ed-920b-47caed15465f"
+
+// Face holds the per-face appearance of a prim.  The simulator stores these as
+// data only; nothing is rendered.  Repeats/Offsets use the x and y components
+// (the z component is unused, mirroring SL's PRIM_TEXTURE vectors).
+type Face struct {
+	Texture  string  // texture UUID (or the raw name passed to llSetTexture)
+	Repeats  Vector  // texture scale: <horizontal, vertical, 0> (llScaleTexture)
+	Offsets  Vector  // texture offset: <horizontal, vertical, 0> (llOffsetTexture)
+	Rotation float32 // texture rotation in radians
+	Color    Vector  // <r, g, b> in 0..1
+	Alpha    float32 // opacity in 0..1
+}
+
+// DefaultFace returns the SL default appearance of an untouched face.
+func DefaultFace() Face {
+	return Face{
+		Texture: DefaultTexture,
+		Repeats: Vector{1, 1, 0},
+		Offsets: Vector{0, 0, 0},
+		Color:   Vector{1, 1, 1},
+		Alpha:   1,
+	}
+}
+
 // A Prim is any type of prim.
 type Prim interface {
 	IsPrim() bool
@@ -171,9 +202,10 @@ const (
 // same Owner value.
 type PrimBase struct {
 	// Read-only after construction -- no lock required.
-	UUID   string
-	Owner  string
-	Object *Object // the object this prim belongs to
+	UUID    string
+	Owner   string
+	Creator string  // UUID of the prim's creator (llGetCreator)
+	Object  *Object // the object this prim belongs to
 
 	mu sync.Mutex // guards all mutable fields below
 
@@ -186,8 +218,123 @@ type PrimBase struct {
 	Group       string   // UUID of the prim's group (NullKey if none)
 	PassTouches int      // PASS_IF_NOT_HANDLED / PASS_ALWAYS / PASS_NEVER
 
+	Text      string  // Floating text set by llSetText
+	TextColor Vector  // Floating text color
+	TextAlpha float32 // Floating text alpha (1 = opaque)
+	Faces     []Face  // Per-face appearance; nil until first accessed (see ensureFaces)
+
 	Scripts   []*Sim          // Scripts running in this prim
 	Inventory []InventoryItem // Items in this prim's inventory
+}
+
+// baseSides returns the face count of an uncut, unhollowed prim of this type
+// (box 6, cylinder 3, prism 5, every other modeled type 1), per the SL wiki's
+// Face tables.
+func (p *PrimBase) baseSides() int {
+	switch p.Type {
+	case PrimTypeBox:
+		return 6
+	case PrimTypeCylinder:
+		return 3
+	case PrimTypePrism:
+		return 5
+	default:
+		return 1
+	}
+}
+
+// shapeCutHollow returns the PRIM_TYPE path-cut vector and hollow fraction for
+// the linear-path prim types (box/cylinder/prism), reporting ok=false for any
+// other type.  Cylinder and Prism are named copies of Box, so all three share
+// the Cut (prim:"2") and Hollow (prim:"3") fields.
+func shapeCutHollow(p Prim) (cut Vector, hollow float32, ok bool) {
+	switch s := p.(type) {
+	case *Box:
+		return s.Cut, s.Hollow, true
+	case *Cylinder:
+		return s.Cut, s.Hollow, true
+	case *Prism:
+		return s.Cut, s.Hollow, true
+	}
+	return Vector{}, 0, false
+}
+
+// isPathCut reports whether a PRIM_TYPE cut vector <begin, end, .> describes an
+// actual path cut.  SL's default is <0, 1, 0> (no cut); the simulator also
+// treats an unset/zero vector (end <= 0) as no cut, so prims constructed without
+// an explicit cut keep their base face count.
+func isPathCut(cut Vector) bool {
+	begin, end := cut[0], cut[1]
+	if end <= 0 {
+		return false
+	}
+	return begin > 0 || end < 1
+}
+
+// primNumSides returns the simulator's modeled face count for a prim: the type's
+// base count plus the faces introduced by hollow (+1) and a path cut (+2) for
+// the box/cylinder/prism types (SL wiki Face tables).  Faces added by profile
+// cuts, dimples, and the round-prim shapes are not modeled; those types keep
+// their base count.
+func primNumSides(p Prim) int {
+	n := p.Base().baseSides()
+	switch p.Base().Type {
+	case PrimTypeBox, PrimTypeCylinder, PrimTypePrism:
+		if cut, hollow, ok := shapeCutHollow(p); ok {
+			if hollow > 0 {
+				n++
+			}
+			if isPathCut(cut) {
+				n += 2
+			}
+		}
+	}
+	return n
+}
+
+// ensureFaces lazily initializes p's per-face appearance slice to its modeled
+// face count.  The caller must hold the prim lock.
+func ensureFaces(p Prim) {
+	pb := p.Base()
+	if pb.Faces == nil {
+		n := primNumSides(p)
+		pb.Faces = make([]Face, n)
+		for i := range pb.Faces {
+			pb.Faces[i] = DefaultFace()
+		}
+	}
+}
+
+// faceIndices returns the face indices a face argument selects: AllSides (-1)
+// selects every modeled face, an in-range index selects just that face, and an
+// out-of-range index selects none.  The caller must hold the prim lock and have
+// called ensureFaces.
+func (p *PrimBase) faceIndices(face int) []int {
+	if face == AllSides {
+		idx := make([]int, len(p.Faces))
+		for i := range idx {
+			idx[i] = i
+		}
+		return idx
+	}
+	if face < 0 || face >= len(p.Faces) {
+		return nil
+	}
+	return []int{face}
+}
+
+// faceFor returns the effective face for a getter: an in-range index returns
+// that face, AllSides (or any out-of-range index) returns the first face, and a
+// prim with no faces returns the global default.  The caller must hold the prim
+// lock and have called ensureFaces.
+func (p *PrimBase) faceFor(face int) Face {
+	if len(p.Faces) == 0 {
+		return DefaultFace()
+	}
+	if face < 0 || face >= len(p.Faces) {
+		return p.Faces[0]
+	}
+	return p.Faces[face]
 }
 
 func (p *PrimBase) IsPrim() bool    { return true }
@@ -205,14 +352,15 @@ func DefaultObject() Prim {
 	obj := &Object{}
 	p := &Box{
 		PrimBase: PrimBase{
-			UUID:   NewUUID(),
-			Owner:  "00000000-0000-0000-0000-000000000002",
-			Object: obj,
-			Name:   "Object",
-			Type:   PrimTypeBox,
-			Size:   Vector{0.5, 0.5, 0.5},
-			Rot:    Rotation{0.0, 0.0, 0.0, 1.0},
-			Group:  NullKey,
+			UUID:    NewUUID(),
+			Owner:   "00000000-0000-0000-0000-000000000002",
+			Creator: "00000000-0000-0000-0000-000000000002",
+			Object:  obj,
+			Name:    "Object",
+			Type:    PrimTypeBox,
+			Size:    Vector{0.5, 0.5, 0.5},
+			Rot:     Rotation{0.0, 0.0, 0.0, 1.0},
+			Group:   NullKey,
 		},
 		TopSize: Vector{1.0, 1.0, 0.0},
 	}

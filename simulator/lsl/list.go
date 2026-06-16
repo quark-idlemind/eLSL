@@ -132,6 +132,47 @@ func LLList2List(l List, start, end Integer) List {
 	return cp
 }
 
+// LLList2ListStrided returns the elements of src whose flat index is a multiple
+// of stride and lies within the inclusive range [start, end].  start and end
+// are negative-normalized like LLList2List; a stride < 1 is treated as 1.  When
+// start > end the range is the wiki-documented exclusion union [0, end] +
+// [start, len-1].  (LSL wiki examples: llList2ListStrided([0..6], 0, -1, 2) ==
+// [0,2,4,6]; llList2ListStrided([0..6], 1, -1, 2) == [2,4,6].)
+func LLList2ListStrided(src List, start, end, stride Integer) List {
+	n := len(src)
+	step := int(stride)
+	if step < 1 {
+		step = 1
+	}
+	st := lslIdx(start, n)
+	en := lslIdx(end, n)
+	result := List{}
+	// addRange appends src[i] for every i in [lo, hi] that is a multiple of
+	// step, clamping the bounds into the valid index range.
+	addRange := func(lo, hi int) {
+		if lo < 0 {
+			lo = 0
+		}
+		if hi > n-1 {
+			hi = n - 1
+		}
+		i := lo
+		if r := i % step; r != 0 { // advance to the first multiple of step >= lo
+			i += step - r
+		}
+		for ; i <= hi; i += step {
+			result = append(result, src[i])
+		}
+	}
+	if st > en {
+		addRange(0, en)
+		addRange(st, n-1)
+	} else {
+		addRange(st, en)
+	}
+	return result
+}
+
 // LLListReplaceList implements SL's edge-case behavior for out-of-range and
 // inverted start/end (probed in-world, Fix-Plan.md item 2.12):
 //
@@ -513,17 +554,57 @@ func LLListSort(l List, stride, ascending Integer) List {
 	if len(l)%s != 0 {
 		return append(List{}, l...)
 	}
+	return sortStrided(l, s, 0, ascending != 0)
+}
+
+// LLListSortStrided sorts l in chunks of size stride, keyed by the element at
+// position strideIndex within each chunk (0-based; negative wraps within the
+// stride, -1 = last element of the chunk).  Like LLListSort it groups chunks by
+// the type class of the key element and sorts only within each class.  If
+// len(l) is not a multiple of stride, or strideIndex is out of range for the
+// stride, l is returned unchanged.  (Signature from the LSL wiki:
+// llListSortStrided(list src, integer stride, integer stride_index,
+// integer ascending); with strideIndex 0 this is identical to llListSort.)
+//
+// Note: SL documents llListSortStrided as an unstable O(N^2) sort, whereas this
+// implementation reuses LLListSort's stable within-class ordering.  The two
+// differ only in the relative order of chunks with equal keys, which scripts
+// are not expected to depend on; the homogeneous-key case is exact.
+func LLListSortStrided(l List, stride, strideIndex, ascending Integer) List {
+	s := int(stride)
+	if s < 1 {
+		s = 1
+	}
+	if len(l)%s != 0 {
+		return append(List{}, l...)
+	}
+	ki := int(strideIndex)
+	if ki < 0 {
+		ki += s // negative index counts back from the end of the chunk
+	}
+	if ki < 0 || ki >= s {
+		return append(List{}, l...)
+	}
+	return sortStrided(l, s, ki, ascending != 0)
+}
+
+// sortStrided sorts l in chunks of size s, using the element at position
+// keyIndex within each chunk as the sort key.  Chunks are grouped by the type
+// class of their key element and only sorted within each class (probed
+// in-world for llListSort, Fix-Plan.md item 2.13); Quaternion/List/unknown key
+// classes are left in their original relative positions.  Callers guarantee
+// s >= 1, len(l) is a multiple of s, and 0 <= keyIndex < s.
+func sortStrided(l List, s, keyIndex int, asc bool) List {
 	nChunks := len(l) / s
 	chunks := make([]List, nChunks)
 	for i := range chunks {
 		chunks[i] = l[i*s : (i+1)*s]
 	}
-	asc := ascending != 0
 
-	// Group chunk indices by the type class of their head element.
+	// Group chunk indices by the type class of their key element.
 	groups := map[int][]int{}
 	for i, chunk := range chunks {
-		class := listTypeClass(chunk[0])
+		class := listTypeClass(chunk[keyIndex])
 		groups[class] = append(groups[class], i)
 	}
 
@@ -540,9 +621,9 @@ func LLListSort(l List, stride, ascending Integer) List {
 		}
 		sort.SliceStable(group, func(i, j int) bool {
 			if asc {
-				return listLess(class, group[i][0], group[j][0])
+				return listLess(class, group[i][keyIndex], group[j][keyIndex])
 			}
-			return listLess(class, group[j][0], group[i][0])
+			return listLess(class, group[j][keyIndex], group[i][keyIndex])
 		})
 		for i, idx := range indices {
 			out[idx] = group[i]
