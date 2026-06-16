@@ -1,0 +1,204 @@
+package simulator
+
+// This file implements Category E ("shared world registry + script scheduler")
+// of the simulator function-mechanism plan -- the keystone that promotes the
+// world from per-Sim []*Object snapshots to a single mutable registry owning
+// every Object and every running Sim.  It is the foundation llDie / llRezObject
+// / llGiveInventory and the CLI "create" command build on.
+
+import (
+	"io"
+	"os"
+	"sync"
+
+	"github.com/quark-idlemind/elsl/script"
+)
+
+// ScriptLoader compiles LSL source into a runnable script, returning nil on
+// failure.  The World uses it to start scripts on objects it loads, rezzes, or
+// creates.  The cmd layer supplies one that carries the LSL definitions.
+type ScriptLoader func(name string, src []byte) *script.Script
+
+// World is the shared, mutable registry of every Object and every running Sim.
+// All sims in one simulation reference the same World, so a llRezObject / llDie
+// / llCreateLink mutation is visible to every script's broadcasts and lookups.
+//
+// Use NewWorld to construct one.  A World started with SetAsync(true) runs each
+// script in its own goroutine (the interactive CLI); otherwise scripts are left
+// for the caller to drive synchronously (tests), and DrainAll runs them to
+// quiescence.
+type World struct {
+	mu      sync.Mutex
+	objects []*Object
+	sims    []*Sim
+
+	out    io.Writer
+	loader ScriptLoader
+	async  bool
+	wg     sync.WaitGroup
+}
+
+// NewWorld returns a World registering the given objects.  Output, the script
+// loader, and async mode default to off; configure them with the setters before
+// starting scripts that need them.
+func NewWorld(objects ...*Object) *World {
+	return &World{objects: append([]*Object(nil), objects...)}
+}
+
+// SetOutput sets the writer new sims started by this World inherit.
+func (w *World) SetOutput(out io.Writer) { w.out = out }
+
+// SetLoader sets the compiler used to start scripts on loaded/rezzed objects.
+func (w *World) SetLoader(l ScriptLoader) { w.loader = l }
+
+// SetAsync selects whether StartObject runs each script in its own goroutine
+// (true, for the interactive CLI) or leaves it for synchronous draining (false).
+func (w *World) SetAsync(async bool) { w.async = async }
+
+// snapshot returns a copy of the object list taken under the registry lock.
+func (w *World) snapshot() []*Object {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]*Object(nil), w.objects...)
+}
+
+// Objects returns a snapshot of the registered objects.
+func (w *World) Objects() []*Object { return w.snapshot() }
+
+// FindPrim resolves a UUID or name to a prim across all registered objects.
+func (w *World) FindPrim(name string) Prim { return FindPrim(name, w.snapshot()) }
+
+// Add registers an object in the world.  It is a no-op if already present.
+func (w *World) Add(obj *Object) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, o := range w.objects {
+		if o == obj {
+			return
+		}
+	}
+	w.objects = append(w.objects, obj)
+}
+
+// Remove unregisters an object (llDie).  Its prims' scripts are not stopped
+// here; callers stop them explicitly.
+func (w *World) Remove(obj *Object) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i, o := range w.objects {
+		if o == obj {
+			w.objects = append(w.objects[:i], w.objects[i+1:]...)
+			return
+		}
+	}
+}
+
+// StartObject compiles and starts every enabled script in obj's prims, wiring
+// each Sim to this World and registering obj if it is not already present.  In
+// async mode each script runs in its own goroutine; otherwise the sims are left
+// for DrainAll / a test to drive.  The optional initial events (e.g. an on_rez)
+// are queued after each script's state_entry, in order.  Returns the new sims.
+func (w *World) StartObject(obj *Object, initial ...Event) []*Sim {
+	w.Add(obj)
+	var started []*Sim
+	for _, prim := range obj.Prims {
+		pb := prim.Base()
+		pb.Lock()
+		inv := append([]InventoryItem(nil), pb.Inventory...)
+		pb.Unlock()
+		for _, item := range inv {
+			if item.Type != InventoryScript || item.Disabled {
+				continue
+			}
+			scr := w.loadScript(item)
+			if scr == nil {
+				continue
+			}
+			sim := New(scr, prim, w.out)
+			sim.ScriptName = item.Name
+			sim.World = w
+			pb.Lock()
+			pb.Scripts = append(pb.Scripts, sim)
+			pb.Unlock()
+			w.mu.Lock()
+			w.sims = append(w.sims, sim)
+			w.mu.Unlock()
+			w.startSim(sim, initial)
+			started = append(started, sim)
+		}
+	}
+	return started
+}
+
+// loadScript reads an inventory script's source (path or inline) and compiles
+// it through the World's loader.  Returns nil if there is no loader or
+// compilation fails.
+func (w *World) loadScript(item InventoryItem) *script.Script {
+	if w.loader == nil {
+		return nil
+	}
+	name := item.Name
+	src := []byte(item.Data)
+	if ScriptDataIsPath(item.Data) {
+		name = item.Data
+		data, err := os.ReadFile(item.Data)
+		if err != nil {
+			return nil
+		}
+		src = data
+	}
+	return w.loader(name, src)
+}
+
+// startSim queues a sim's initial state_entry plus any extra events (in order),
+// then either launches its Run loop in a goroutine (async) or leaves it for a
+// synchronous drain.
+func (w *World) startSim(sim *Sim, initial []Event) {
+	sim.state = "default"
+	sim.EnqueueEvent("state_entry")
+	for _, ev := range initial {
+		sim.EnqueueEventDetected(ev.Name, ev.Detected, ev.Args...)
+	}
+	if w.async {
+		w.wg.Add(1)
+		go func() {
+			defer w.wg.Done()
+			sim.runLoop()
+		}()
+	}
+}
+
+// StopAll stops every registered sim's Run loop.
+func (w *World) StopAll() {
+	w.mu.Lock()
+	sims := append([]*Sim(nil), w.sims...)
+	w.mu.Unlock()
+	for _, sim := range sims {
+		sim.Stop()
+	}
+}
+
+// Wait blocks until every goroutine-run script has exited (async mode).
+func (w *World) Wait() { w.wg.Wait() }
+
+// DrainAll runs every registered sim to quiescence (synchronous mode): it
+// repeatedly drains all sims' pending events until no sim has any left, so
+// cross-script effects (a rez delivering object_rez, a give firing changed)
+// settle.  A guard caps the number of rounds to avoid spinning forever on a
+// self-perpetuating event loop.
+func (w *World) DrainAll() {
+	for round := 0; round < 10000; round++ {
+		w.mu.Lock()
+		sims := append([]*Sim(nil), w.sims...)
+		w.mu.Unlock()
+		progressed := false
+		for _, sim := range sims {
+			if sim.DrainPending() {
+				progressed = true
+			}
+		}
+		if !progressed {
+			return
+		}
+	}
+}

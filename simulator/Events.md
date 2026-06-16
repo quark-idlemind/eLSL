@@ -5,7 +5,7 @@
 | at_rot_target | Missing | No rotation target tracking |
 | at_target | Missing | No position target tracking |
 | attach | Missing | No avatar attachment support |
-| changed | Missing | No object change notifications |
+| changed | Partial | CHANGED_INVENTORY fired by llGiveInventory(List) (Category E); other change bits not yet fired |
 | collision | Missing | No physics simulation |
 | collision_end | Missing | No physics simulation |
 | collision_start | Missing | No physics simulation |
@@ -30,10 +30,10 @@
 | no_sensor | Missing | No sensor system |
 | not_at_rot_target | Missing | No rotation target tracking |
 | not_at_target | Missing | No position target tracking |
-| object_rez | Missing | No rez system |
+| object_rez | Implemented | Delivered to the rezzer by llRezObject (Category E) |
 | on_damage | Missing | No damage system |
 | on_death | Missing | No damage system |
-| on_rez | Missing | Scripts start directly with state_entry |
+| on_rez | Implemented | Delivered to a rezzed object's scripts after state_entry (Category E) |
 | path_update | Missing | No pathfinding system |
 | remote_data | Missing | No XML-RPC support |
 | run_time_permissions | Implemented | Fired by llRequestPermissions auto-grant (Category D) |

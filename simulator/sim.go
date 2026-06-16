@@ -35,7 +35,7 @@ type Sim struct {
 	PrimFull   Prim        // full typed prim (needed for PRIM_TYPE reflection)
 	Object     *Object     // the object (linked set) containing this prim
 	ScriptName string      // inventory name of this script
-	World      []*Object   // all objects in the simulation; set after New for llSay broadcast
+	World      *World      // shared world registry; set after New for broadcasts and dynamic ops
 	startT     time.Time
 	timer      float64 // timer interval (0 = off)
 
@@ -390,6 +390,14 @@ func (s *Sim) Stop() {
 func (s *Sim) Run(initialState string) {
 	s.state = initialState
 	s.EnqueueEvent("state_entry")
+	s.runLoop()
+}
+
+// runLoop processes events until a stopEvent or the channel closes.  The caller
+// is responsible for setting s.state and queuing the initial events (Run does
+// this for the default startup; the World does it for rezzed objects, which
+// need an on_rez after state_entry).
+func (s *Sim) runLoop() {
 	for msg := range s.ch {
 		switch ev := msg.(type) {
 		case Event:
@@ -424,19 +432,22 @@ func (s *Sim) Drain(initialState string) {
 
 // DrainPending processes all events currently in the channel without sending a
 // new state_entry.  Useful after externally enqueueing events (e.g. from
-// DeliverTouch) when the sim is not running in a goroutine.
-func (s *Sim) DrainPending() {
+// DeliverTouch) when the sim is not running in a goroutine.  It reports whether
+// any event was processed, which World.DrainAll uses to detect quiescence.
+func (s *Sim) DrainPending() bool {
+	processed := false
 	for {
 		select {
 		case msg := <-s.ch:
 			switch ev := msg.(type) {
 			case Event:
+				processed = true
 				s.dispatch(ev)
 			case stopEvent:
-				return
+				return processed
 			}
 		default:
-			return
+			return processed
 		}
 	}
 }

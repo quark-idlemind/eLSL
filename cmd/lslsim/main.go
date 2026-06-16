@@ -53,7 +53,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/pborman/options"
@@ -149,50 +148,16 @@ func runWorld(worldPath string, out *os.File, defs *definitions.Definitions) {
 		os.Exit(1)
 	}
 
-	var wg sync.WaitGroup
-	var allSims []*simulator.Sim
-
+	// Build the shared world registry: scripts run as goroutines (async) and new
+	// scripts (rez/create) compile through the loader carrying the definitions.
+	world := simulator.NewWorld(objects...)
+	world.SetOutput(out)
+	world.SetAsync(true)
+	world.SetLoader(func(name string, src []byte) *script.Script {
+		return parseScript(name, src, defs)
+	})
 	for _, obj := range objects {
-		for _, prim := range obj.Prims {
-			pb := prim.Base()
-			for _, item := range pb.Inventory {
-				if item.Type != simulator.InventoryScript || item.Disabled {
-					continue
-				}
-				var src []byte
-				scriptPath := item.Name // used in error messages for inline scripts
-				if simulator.ScriptDataIsPath(item.Data) {
-					scriptPath = item.Data
-					src, err = os.ReadFile(scriptPath)
-					if err != nil {
-						fmt.Fprintf(os.Stderr, "error reading %s: %v\n", scriptPath, err)
-						continue
-					}
-				} else {
-					src = []byte(item.Data)
-				}
-				parsed := parseScript(scriptPath, src, defs)
-				if parsed == nil {
-					continue
-				}
-				sim := simulator.New(parsed, prim, out)
-				sim.ScriptName = item.Name
-				pb.Lock()
-				pb.Scripts = append(pb.Scripts, sim)
-				pb.Unlock()
-				allSims = append(allSims, sim)
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					sim.Run("default")
-				}()
-			}
-		}
-	}
-
-	// Wire up World on every sim so broadcasts work.
-	for _, sim := range allSims {
-		sim.World = objects
+		world.StartObject(obj)
 	}
 
 	// Choose a default target prim: root of the first object.
@@ -205,7 +170,7 @@ func runWorld(worldPath string, out *os.File, defs *definitions.Definitions) {
 		AvatarID:   simulator.NewUUID(),
 		AvatarName: "Avatar",
 		Default:    defaultPrim,
-		World:      objects,
+		World:      world,
 	}
 
 	if err := simulator.Interactive(os.Stdin, "lslsim> ", func(tokens []simulator.Token) bool {
@@ -215,10 +180,8 @@ func runWorld(worldPath string, out *os.File, defs *definitions.Definitions) {
 	}
 
 	// Stop all running scripts then wait for them to exit.
-	for _, sim := range allSims {
-		sim.Stop()
-	}
-	wg.Wait()
+	world.StopAll()
+	world.Wait()
 }
 
 // parseScript compiles LSL source src, reporting errors against path.

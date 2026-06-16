@@ -12,7 +12,7 @@ type CLIState struct {
 	AvatarID   string    // UUID of the CLI user (source of events)
 	AvatarName string    // display name used as the chat sender name
 	Default    Prim      // default target prim for commands that take [OBJECT]
-	World      []*Object // all objects in the simulation
+	World      *World    // shared world registry of all objects in the simulation
 	Out        io.Writer // destination for list output; defaults to os.Stdout if nil
 }
 
@@ -22,6 +22,22 @@ func (s *CLIState) out() io.Writer {
 		return s.Out
 	}
 	return os.Stdout
+}
+
+// objects returns a snapshot of the world's objects (nil if no world is set).
+func (s *CLIState) objects() []*Object {
+	if s.World == nil {
+		return nil
+	}
+	return s.World.Objects()
+}
+
+// findPrim resolves a UUID or name to a prim across the world (nil if none).
+func (s *CLIState) findPrim(name string) Prim {
+	if s.World == nil {
+		return nil
+	}
+	return s.World.FindPrim(name)
 }
 
 // cliOrigin is the avatar position used for CLI chat range calculations.
@@ -37,7 +53,7 @@ func broadcastFromCLI(state *CLIState, channel int32, msg string, rangeM float32
 		KeyVal(state.AvatarID),
 		StringVal(msg),
 	}
-	for _, obj := range state.World {
+	for _, obj := range state.objects() {
 		for _, prim := range obj.Prims {
 			pb := prim.Base()
 			if rangeM > 0 && distanceSq(cliOrigin, pb.WorldPos()) > limitSq {
@@ -85,7 +101,7 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 	var target Prim
 	offset := 0
 	if s, err := tokens[0].AsString(); err == nil && !tokens[0].quoted {
-		if p := FindPrim(s, state.World); p != nil {
+		if p := state.findPrim(s); p != nil {
 			target = p
 			offset = 1
 		}
@@ -122,12 +138,40 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 			return true
 		}
 		name, _ := args[0].AsString()
-		p := FindPrim(name, state.World)
+		p := state.findPrim(name)
 		if p == nil {
 			fmt.Fprintf(os.Stderr, "default: prim %q not found\n", name)
 			return true
 		}
 		state.Default = p
+		return true
+
+	case "create":
+		if len(args) < 1 {
+			fmt.Fprintln(os.Stderr, "usage: create NAME [X Y Z]")
+			return true
+		}
+		if state.World == nil {
+			fmt.Fprintln(os.Stderr, "create: no world registry")
+			return true
+		}
+		name, _ := args[0].AsString()
+		pos := cliOrigin
+		if len(args) >= 4 {
+			if x, err := args[1].AsFloat(); err == nil {
+				pos[0] = x
+			}
+			if y, err := args[2].AsFloat(); err == nil {
+				pos[1] = y
+			}
+			if z, err := args[3].AsFloat(); err == nil {
+				pos[2] = z
+			}
+		}
+		obj := NewCubeObject(name, state.AvatarID, pos)
+		state.World.Add(obj)
+		state.Default = obj.Prims[0]
+		fmt.Fprintf(state.out(), "Created %s (%s)\n", name, obj.Prims[0].Base().UUID)
 		return true
 
 	case "touch":
@@ -201,7 +245,7 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 			obj = target.Base().Object
 		} else if len(args) > 0 {
 			name, _ := args[0].AsString()
-			p := FindPrim(name, state.World)
+			p := state.findPrim(name)
 			if p == nil {
 				fmt.Fprintf(os.Stderr, "list: prim %q not found\n", name)
 				return true
@@ -211,7 +255,7 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 		if obj != nil {
 			listPrims(state.out(), obj)
 		} else {
-			listObjects(state.out(), state.World)
+			listObjects(state.out(), state.objects())
 		}
 		return true
 

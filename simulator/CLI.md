@@ -45,6 +45,14 @@ This sets the default object for events to be sent to to OBJECT.  OBJECT is
 a string that is passed to FindPrim.  The default object starts as the root
 prim of the first listed object in the JSON file.
 
+### create NAME [X Y Z]
+
+Creates a new single-prim object: a 0.5 x 0.5 x 0.5 box named NAME, owned by the
+current avatar, registered in the world and made the default target.  If X Y Z
+are given the box is placed there; otherwise it spawns at the avatar position.
+The cube has no scripts -- scripts elsewhere (or given to it) can reshape it via
+the PRIM_* setters.
+
 ### quit
 
 Exit the simulation.

@@ -77,7 +77,7 @@ Status values:
 | llDetectedType | Implemented | Reads the event detection context (Category G); 0 if unset |
 | llDetectedVel | Implemented | Reads the event detection context (Category G); <0,0,0> if unset |
 | llDialog | Partial | Logs dialog text to output; not delivered to avatar |
-| llDie | Missing | No rez/object lifecycle |
+| llDie | Implemented | Removes the object from the world and stops its scripts (Category E) |
 | llDumpList2String | Implemented | |
 | llEdgeOfWorld | Missing | No world boundary simulation |
 | llEjectFromLand | Missing | No parcel system |
@@ -235,8 +235,8 @@ Status values:
 | llGetVisualParams | Missing | No avatar appearance system |
 | llGetWallclock | Implemented | Returns real wall clock time |
 | llGiveAgentInventory | Partial | Logs transfer to output; item not actually moved |
-| llGiveInventory | Partial | Logs transfer to output; item not actually moved |
-| llGiveInventoryList | Partial | Logs transfer to output; items not actually moved |
+| llGiveInventory | Implemented | Moves a copy into the target prim (scripts arrive disabled); fires changed(CHANGED_INVENTORY) (Category E) |
+| llGiveInventoryList | Implemented | Moves each item into the target prim; one changed(CHANGED_INVENTORY) (Category E) |
 | llGiveMoney | Missing | No economy system |
 | llGodLikeRezObject | Missing | No rez system |
 | llGround | Missing | No terrain system |
@@ -383,8 +383,8 @@ Status values:
 | llResetTime | Implemented | |
 | llReturnObjectsByID | Missing | No object management system |
 | llReturnObjectsByOwner | Missing | No object management system |
-| llRezAtRoot | Missing | No rez system |
-| llRezObject | Missing | No rez system |
+| llRezAtRoot | Implemented | Same as llRezObject; placement semantics not distinguished (Category E) |
+| llRezObject | Implemented | Rezzes an inventory object into the world, starts its scripts, fires object_rez + on_rez (Category E) |
 | llRezObjectWithParams | Missing | No rez system |
 | llRot2Angle | Implemented | |
 | llRot2Axis | Implemented | |

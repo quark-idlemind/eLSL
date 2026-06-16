@@ -53,7 +53,7 @@ func cliState(objects []*Object) *CLIState {
 		AvatarID:   "aaaabbbb-0000-0000-0000-000000000001",
 		AvatarName: "Tester",
 		Default:    def,
-		World:      objects,
+		World:      NewWorld(objects...),
 	}
 }
 
@@ -183,7 +183,7 @@ func TestProcessCommandTouch(t *testing.T) {
 	objects := []*Object{p.Object}
 	state := cliState(objects)
 	state.Default = p
-	sim.World = objects
+	sim.World = NewWorld(objects...)
 
 	ProcessCommand(tokenize(t, "touch"), state) //nolint:errcheck
 	sim.DrainPending()
@@ -212,8 +212,8 @@ func TestProcessCommandTouchObjectPrefix(t *testing.T) {
 
 	state := cliState(objects)
 	state.Default = near
-	nearSim.World = objects
-	farSim.World = objects
+	nearSim.World = NewWorld(objects...)
+	farSim.World = NewWorld(objects...)
 
 	// "Far touch" -- prefix selects Far, not the default (Near).
 	ProcessCommand(tokenize(t, "Far touch"), state) //nolint:errcheck
@@ -237,7 +237,7 @@ func TestProcessCommandTouchCoords(t *testing.T) {
 	objects := []*Object{p.Object}
 	state := cliState(objects)
 	state.Default = p
-	sim.World = objects
+	sim.World = NewWorld(objects...)
 
 	// Face 2, three coordinate pairs -> 3 touch events.
 	ProcessCommand(tokenize(t, "touch 2 [0.1,0.2] [0.3,0.4] [0.5,0.6]"), state) //nolint:errcheck
@@ -271,8 +271,8 @@ func TestProcessCommandSay(t *testing.T) {
 	nearSim := cliParseSim(t, listenSrc, near, &nearBuf)
 	farSim := cliParseSim(t, listenSrc, far, &farBuf)
 	objects := []*Object{near.Object, far.Object}
-	nearSim.World = objects
-	farSim.World = objects
+	nearSim.World = NewWorld(objects...)
+	farSim.World = NewWorld(objects...)
 
 	state := cliState(objects)
 	ProcessCommand(tokenize(t, "say 1 hello"), state) //nolint:errcheck
@@ -295,8 +295,8 @@ func TestProcessCommandWhisper(t *testing.T) {
 	nearSim := cliParseSim(t, listenSrc, near, &nearBuf)
 	midSim := cliParseSim(t, listenSrc, mid, &midBuf)
 	objects := []*Object{near.Object, mid.Object}
-	nearSim.World = objects
-	midSim.World = objects
+	nearSim.World = NewWorld(objects...)
+	midSim.World = NewWorld(objects...)
 
 	state := cliState(objects)
 	ProcessCommand(tokenize(t, "whisper 1 hi"), state) //nolint:errcheck
@@ -321,9 +321,9 @@ func TestProcessCommandShout(t *testing.T) {
 	farSim := cliParseSim(t, listenSrc, far, &farBuf)
 	hugeSim := cliParseSim(t, listenSrc, huge, &hugeBuf)
 	objects := []*Object{near.Object, far.Object, huge.Object}
-	nearSim.World = objects
-	farSim.World = objects
-	hugeSim.World = objects
+	nearSim.World = NewWorld(objects...)
+	farSim.World = NewWorld(objects...)
+	hugeSim.World = NewWorld(objects...)
 
 	state := cliState(objects)
 	ProcessCommand(tokenize(t, "shout 1 boom"), state) //nolint:errcheck
@@ -348,7 +348,7 @@ func TestProcessCommandRegionSay(t *testing.T) {
 	var buf bytes.Buffer
 	sim := cliParseSim(t, listenSrc, p, &buf)
 	objects := []*Object{p.Object}
-	sim.World = objects
+	sim.World = NewWorld(objects...)
 
 	state := cliState(objects)
 	ProcessCommand(tokenize(t, "region-say 1 ping"), state) //nolint:errcheck
@@ -371,8 +371,8 @@ func TestProcessCommandSayTo(t *testing.T) {
 	targetSim := cliParseSim(t, listenSrc, target, &targetBuf)
 	otherSim := cliParseSim(t, listenSrc, bystander, &otherBuf)
 	objects := []*Object{target.Object, bystander.Object}
-	targetSim.World = objects
-	otherSim.World = objects
+	targetSim.World = NewWorld(objects...)
+	otherSim.World = NewWorld(objects...)
 
 	state := cliState(objects)
 	state.Default = target
@@ -400,7 +400,7 @@ func TestProcessCommandFile(t *testing.T) {
 	objects := []*Object{p.Object}
 	state := cliState(objects)
 	state.Default = p
-	sim.World = objects
+	sim.World = NewWorld(objects...)
 
 	f, err := os.CreateTemp(t.TempDir(), "*.lslsim")
 	if err != nil {
@@ -679,7 +679,7 @@ func TestProcessCommandSayToDefault(t *testing.T) {
 	var buf bytes.Buffer
 	sim := cliParseSim(t, listenSrc, target, &buf)
 	objects := []*Object{target.Object}
-	sim.World = objects
+	sim.World = NewWorld(objects...)
 
 	state := cliState(objects)
 	state.Default = target
@@ -804,5 +804,44 @@ func TestProcessCommandTouchDetected(t *testing.T) {
 		"|1|2|<0.10000, 0.20000, 0.00000>"
 	if got != want {
 		t.Errorf("touch detected: got %q, want %q", got, want)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// ProcessCommand: create -- spawn a 0.5 cube into the world (Category E)
+// ---------------------------------------------------------------------------
+
+func TestProcessCommandCreate(t *testing.T) {
+	state := cliState(nil) // cliState wraps an (empty) World registry
+	if !ProcessCommand(tokenize(t, "create MyCube 130 128 25"), state) {
+		t.Fatal("create command should continue")
+	}
+	p := state.World.FindPrim("MyCube")
+	if p == nil {
+		t.Fatal("create should register MyCube in the world")
+	}
+	b := p.Base()
+	if b.Size != (Vector{0.5, 0.5, 0.5}) {
+		t.Errorf("created cube size = %v, want <0.5,0.5,0.5>", b.Size)
+	}
+	if b.Pos != (Vector{130, 128, 25}) {
+		t.Errorf("created cube pos = %v, want <130,128,25>", b.Pos)
+	}
+	if b.Owner != state.AvatarID {
+		t.Errorf("created cube owner = %q, want avatar %q", b.Owner, state.AvatarID)
+	}
+	if state.Default != p {
+		t.Error("create should set the new cube as the default target")
+	}
+}
+
+func TestProcessCommandCreateNoArgs(t *testing.T) {
+	state := cliState(nil)
+	// Missing name: reports usage, continues, registers nothing.
+	if !ProcessCommand(tokenize(t, "create"), state) {
+		t.Fatal("create with no args should continue")
+	}
+	if len(state.World.Objects()) != 0 {
+		t.Errorf("create with no args should register nothing, got %d", len(state.World.Objects()))
 	}
 }

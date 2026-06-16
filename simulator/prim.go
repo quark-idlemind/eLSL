@@ -382,6 +382,33 @@ func DefaultObject() Prim {
 	return p
 }
 
+// NewCubeObject returns a fresh single-prim object: a 0.5 x 0.5 x 0.5 box named
+// name, owned (and created) by owner, positioned at pos.  Used by the CLI
+// "create" command; scripts can then reshape it via the PRIM_* setters.
+func NewCubeObject(name, owner string, pos Vector) *Object {
+	if owner == "" {
+		owner = NullKey
+	}
+	obj := &Object{}
+	p := &Box{
+		PrimBase: PrimBase{
+			UUID:    NewUUID(),
+			Owner:   owner,
+			Creator: owner,
+			Object:  obj,
+			Name:    name,
+			Type:    PrimTypeBox,
+			Pos:     pos,
+			Size:    Vector{0.5, 0.5, 0.5},
+			Rot:     Rotation{0, 0, 0, 1},
+			Group:   NullKey,
+		},
+		TopSize: Vector{1.0, 1.0, 0.0},
+	}
+	obj.Prims = []Prim{p}
+	return obj
+}
+
 // The prim:"N" struct tag on each field indicates its 1-based position in the
 // PRIM_TYPE parameter list returned/consumed by llGetPrimitiveParams and
 // llSetPrimitiveParams.  Position 0 is always the integer prim type code
@@ -435,6 +462,17 @@ type (
 		Type int    `prim:"2"`
 	}
 )
+
+// DeliverEvent enqueues eventName(args) to every script in this prim.  Used for
+// non-detection events that target a specific prim (changed, object_rez, ...).
+func (p *PrimBase) DeliverEvent(eventName string, args ...Value) {
+	p.Lock()
+	scripts := append([]*Sim(nil), p.Scripts...)
+	p.Unlock()
+	for _, sim := range scripts {
+		sim.EnqueueEvent(eventName, args...)
+	}
+}
 
 // deliverToScripts enqueues eventName to every script in the list, carrying the
 // given detection context (Category G) and num_detected argument.

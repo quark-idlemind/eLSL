@@ -31,7 +31,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		listenArgs := []Value{IntVal(channel), StringVal(senderName), KeyVal(senderID), StringVal(msg)}
 		limitSq := rangeM * rangeM
 		senderPos := s.Prim.WorldPos()
-		for _, obj := range s.World {
+		for _, obj := range s.World.snapshot() {
 			for _, prim := range obj.Prims {
 				pb := prim.Base()
 				if pb == s.Prim {
@@ -93,7 +93,10 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		channel := iarg(args, 1)
 		msg := sarg(args, 2)
 		sayToStdout(s, channel, msg)
-		prim := FindPrim(target, s.World)
+		if s.World == nil {
+			return Value{}
+		}
+		prim := s.World.FindPrim(target)
 		if prim == nil {
 			return Value{}
 		}
@@ -577,11 +580,13 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llGetObjectDetails"] = func(s *Sim, args []Value) Value {
 		// key id = args[0], list params = args[1]
 		id := sarg(args, 0)
-		world := s.World
-		if world == nil && s.Object != nil {
-			world = []*Object{s.Object}
+		var objs []*Object
+		if s.World != nil {
+			objs = s.World.snapshot()
+		} else if s.Object != nil {
+			objs = []*Object{s.Object}
 		}
-		target := FindPrim(id, world)
+		target := FindPrim(id, objs)
 		if target == nil {
 			// id not found in the world -- return empty list (SL behavior)
 			return ListVal(nil)
@@ -2070,38 +2075,70 @@ func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
 		return IntVal(0)
 	}
 
-	// llGiveInventory gives a copy of an inventory item to another object.
-	// Scripts given are disabled and do not run.
+	// llGiveInventory moves a copy of an inventory item into the target prim
+	// (Category E).  Arriving scripts are disabled (do not auto-run); the target
+	// receives changed(CHANGED_INVENTORY).
 	m["llGiveInventory"] = func(s *Sim, args []Value) Value {
 		targetID := sarg(args, 0)
 		name := sarg(args, 1)
-		pb := s.Prim
-		pb.Lock()
-		idx := invFindItem(pb, name)
-		if idx < 0 {
-			pb.Unlock()
-			shoutDebug(s, "llGiveInventory: item not found: "+name)
+		if s.World == nil {
 			return Value{}
 		}
-		itemType := pb.Inventory[idx].Type
-		pb.Unlock()
-		fmt.Fprintf(s.Out, "Giving %s (type %d) to %s\n", name, itemType, targetID)
+		target := s.World.FindPrim(targetID)
+		if target == nil {
+			shoutDebug(s, "llGiveInventory: target not found: "+targetID)
+			return Value{}
+		}
+		if !s.giveInventory(target.Base(), name, true) {
+			shoutDebug(s, "llGiveInventory: item not found: "+name)
+		}
 		return Value{}
 	}
 
-	// llGiveInventoryList gives a list of inventory items to a target.
-	// Scripts given are disabled and do not run.
+	// llGiveInventoryList moves a list of inventory items into the target prim
+	// (Category E).  Arriving scripts are disabled; the target receives a single
+	// changed(CHANGED_INVENTORY) once all items are delivered.
 	m["llGiveInventoryList"] = func(s *Sim, args []Value) Value {
 		targetID := sarg(args, 0)
-		folderName := sarg(args, 1)
 		items := larg(args, 2)
-		names := make([]string, 0, len(items))
-		for _, v := range items {
-			names = append(names, v.String())
+		if s.World == nil {
+			return Value{}
 		}
-		fmt.Fprintf(s.Out, "Giving inventory list %q to %s: %v\n", folderName, targetID, names)
+		target := s.World.FindPrim(targetID)
+		if target == nil {
+			shoutDebug(s, "llGiveInventoryList: target not found: "+targetID)
+			return Value{}
+		}
+		gave := false
+		for _, v := range items {
+			name := v.String()
+			if s.giveInventory(target.Base(), name, false) {
+				gave = true
+			} else {
+				shoutDebug(s, "llGiveInventoryList: item not found: "+name)
+			}
+		}
+		if gave {
+			target.Base().DeliverEvent("changed", IntVal(changedInventory))
+		}
 		return Value{}
 	}
+
+	// llDie removes this object from the world and stops its scripts (Category E).
+	m["llDie"] = func(s *Sim, _ []Value) Value {
+		s.die()
+		return Value{} // unreachable; die panics to interrupt the script
+	}
+
+	// llRezObject / llRezAtRoot instantiate an inventory object into the world
+	// (Category E).  Headless, the two differ only in placement semantics, which
+	// the simulator does not distinguish.
+	rez := func(s *Sim, args []Value) Value {
+		s.rezObject(sarg(args, 0), varg(args, 1), rarg(args, 3), iarg(args, 4))
+		return Value{}
+	}
+	m["llRezObject"] = rez
+	m["llRezAtRoot"] = rez
 
 	// llRemoteLoadScriptPin is a stub.  In a full simulation it would compile
 	// and run a script in the target object.

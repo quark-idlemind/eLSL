@@ -41,7 +41,7 @@ func buildWorldSim(t *testing.T, srcA, srcB string) *worldSim {
 	primA := simulator.DefaultObject()
 	primB := simulator.DefaultObject()
 
-	world := []*simulator.Object{primA.Base().Object, primB.Base().Object}
+	world := simulator.NewWorld(primA.Base().Object, primB.Base().Object)
 
 	bufA := &bytes.Buffer{}
 	simA := simulator.New(mustParse(t, srcA), primA, bufA)
@@ -1046,7 +1046,7 @@ func TestRegionSayTo(t *testing.T) {
 	primBystander := simulator.DefaultObject()
 
 	// Place all at origin -- SayTo should still be UUID-targeted only.
-	world := []*simulator.Object{primReceiver.Base().Object, primBystander.Base().Object}
+	world := simulator.NewWorld(primReceiver.Base().Object, primBystander.Base().Object)
 
 	bufReceiver := &bytes.Buffer{}
 	simReceiver := simulator.New(mustParse(t, srcReceiver), primReceiver, bufReceiver)
@@ -1100,7 +1100,7 @@ func TestSenderExcluded(t *testing.T) {
 	var buf bytes.Buffer
 	sim := simulator.New(result.Script, prim, &buf)
 	prim.Base().Scripts = []*simulator.Sim{sim}
-	sim.World = []*simulator.Object{prim.Base().Object}
+	sim.World = simulator.NewWorld(prim.Base().Object)
 	sim.Drain("default")
 	sim.DrainPending()
 
@@ -2218,31 +2218,58 @@ func TestAllowInventoryDrop(t *testing.T) {
 	}
 }
 
+// giveWorld builds a two-object world: a "Source" prim running src (with the
+// given inventory) and an empty "Target" prim.  Returns the source sim, target
+// prim, and the source's output buffer; the caller drives the sim.
+func giveWorld(t *testing.T, src string, items []simulator.InventoryItem) (*simulator.Sim, simulator.Prim, *bytes.Buffer) {
+	t.Helper()
+	source := simulator.DefaultObject()
+	source.Base().Name = "Source"
+	source.Base().Inventory = items
+	target := simulator.DefaultObject()
+	target.Base().Name = "Target"
+	world := simulator.NewWorld(source.Base().Object, target.Base().Object)
+	var buf bytes.Buffer
+	sim := simulator.New(mustParse(t, src), source, &buf)
+	sim.World = world
+	source.Base().Scripts = []*simulator.Sim{sim}
+	return sim, target, &buf
+}
+
 func TestGiveInventory(t *testing.T) {
 	items := []simulator.InventoryItem{makeScriptItem("gift.lsl")}
 	src := `default { state_entry() {
-		llGiveInventory("00000000-0000-0000-0000-000000000099", "gift.lsl");
+		llGiveInventory("Target", "gift.lsl");
 	} }`
-	got := runScriptWithInventory(t, "", items, src)
-	if !strings.Contains(got, "gift.lsl") {
-		t.Errorf("expected gift.lsl in output, got %q", got)
+	sim, target, _ := giveWorld(t, src, items)
+	sim.Drain("default")
+
+	inv := target.Base().Inventory
+	if len(inv) != 1 || inv[0].Name != "gift.lsl" {
+		t.Fatalf("target inventory = %+v, want a single gift.lsl", inv)
 	}
-	if !strings.Contains(got, "00000000-0000-0000-0000-000000000099") {
-		t.Errorf("expected target ID in output, got %q", got)
+	// Arriving scripts are disabled (do not auto-run).
+	if !inv[0].Disabled {
+		t.Errorf("given script should be disabled on arrival")
 	}
 }
 
 func TestGiveInventoryMissing(t *testing.T) {
 	src := `default { state_entry() {
-		llGiveInventory("00000000-0000-0000-0000-000000000099", "nobody");
+		llGiveInventory("Target", "nobody");
 		llOwnerSay("after");
 	} }`
-	got := runScriptWithInventory(t, "", nil, src)
+	sim, target, buf := giveWorld(t, src, nil)
+	sim.Drain("default")
+	got := strings.TrimSpace(buf.String())
 	if !strings.Contains(got, "[DEBUG]") {
 		t.Errorf("expected [DEBUG] line, got %q", got)
 	}
 	if !strings.Contains(got, "after") {
 		t.Errorf("expected 'after' in output, got %q", got)
+	}
+	if len(target.Base().Inventory) != 0 {
+		t.Errorf("target should have received nothing, got %+v", target.Base().Inventory)
 	}
 }
 
@@ -2272,12 +2299,20 @@ func TestGiveAgentInventoryMissing(t *testing.T) {
 }
 
 func TestGiveInventoryList(t *testing.T) {
+	items := []simulator.InventoryItem{makeScriptItem("item1"), makeScriptItem("item2")}
 	src := `default { state_entry() {
-		llGiveInventoryList("00000000-0000-0000-0000-000000000005", "MyFolder", ["item1", "item2"]);
+		llGiveInventoryList("Target", "MyFolder", ["item1", "item2"]);
 	} }`
-	got := runScript(t, src)
-	if !strings.Contains(got, "MyFolder") {
-		t.Errorf("expected folder name in output, got %q", got)
+	sim, target, _ := giveWorld(t, src, items)
+	sim.Drain("default")
+
+	inv := target.Base().Inventory
+	if len(inv) != 2 {
+		t.Fatalf("target inventory = %+v, want item1 and item2", inv)
+	}
+	names := map[string]bool{inv[0].Name: true, inv[1].Name: true}
+	if !names["item1"] || !names["item2"] {
+		t.Errorf("target should hold item1 and item2, got %+v", inv)
 	}
 }
 

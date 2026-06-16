@@ -1,0 +1,111 @@
+package simulator
+
+// Object-lifecycle helpers for Category E: rezzing, dying, and giving inventory.
+// These all run against the shared World registry (see world.go).
+
+// changedInventory is the CHANGED_INVENTORY bit fired when a prim's inventory
+// gains an item via llGiveInventory / llGiveInventoryList.
+const changedInventory = 1
+
+// die removes the script's object from the world and stops every script in it,
+// then interrupts the calling script.  It never returns normally.
+func (s *Sim) die() {
+	obj := s.Object
+	if s.World != nil && obj != nil {
+		s.World.Remove(obj)
+	}
+	if obj != nil {
+		for _, prim := range obj.Prims {
+			pb := prim.Base()
+			pb.Lock()
+			scripts := append([]*Sim(nil), pb.Scripts...)
+			pb.Scripts = nil
+			pb.Unlock()
+			for _, sim := range scripts {
+				sim.enqueueStop()
+			}
+		}
+	}
+	// Interrupt this script's execution immediately.
+	panic(returnSignal{})
+}
+
+// rezObject instantiates the named inventory object, registers it in the world,
+// starts its scripts (delivering on_rez), and delivers object_rez to the rezzer.
+// pos/rot place the rezzed object's root; velocity is accepted but unmodeled.
+func (s *Sim) rezObject(name string, pos [3]float64, rot [4]float64, param int32) {
+	if s.World == nil {
+		return
+	}
+	pb := s.Prim
+	pb.Lock()
+	idx := invFindItem(pb, name)
+	if idx < 0 || pb.Inventory[idx].Type != InventoryObject {
+		pb.Unlock()
+		shoutDebug(s, "llRezObject: no object named "+name)
+		return
+	}
+	data := pb.Inventory[idx].Data
+	owner := pb.Owner
+	pb.Unlock()
+
+	objs, err := ParseObjects([]byte(data))
+	if err != nil || len(objs) == 0 || len(objs[0].Prims) == 0 {
+		shoutDebug(s, "llRezObject: cannot rez "+name)
+		return
+	}
+	obj := objs[0]
+
+	// Place the root and stamp ownership on every prim (freshly constructed, so
+	// the otherwise read-only UUID/Owner fields are safe to set here).
+	root := obj.Prims[0].Base()
+	root.Pos = Vector{float32(pos[0]), float32(pos[1]), float32(pos[2])}
+	root.Rot = Rotation{float32(rot[0]), float32(rot[1]), float32(rot[2]), float32(rot[3])}
+	for _, p := range obj.Prims {
+		b := p.Base()
+		b.Owner = owner
+		if b.Creator == "" || b.Creator == NullKey {
+			b.Creator = owner
+		}
+	}
+	rezzedKey := root.UUID
+
+	// Start the rezzed scripts with an on_rez(param) after their state_entry,
+	// then notify the rezzer with the new object's key.
+	s.World.StartObject(obj, Event{Name: "on_rez", Args: []Value{IntVal(param)}})
+	s.Prim.DeliverEvent("object_rez", KeyVal(rezzedKey))
+}
+
+// giveInventory copies the named item from the script's prim into dst, marking
+// arriving scripts disabled (they do not auto-run), assigning a fresh asset
+// UUID, and -- when fireChanged -- delivering changed(CHANGED_INVENTORY).
+// Returns false if the item is not found in the source prim.
+func (s *Sim) giveInventory(dst *PrimBase, name string, fireChanged bool) bool {
+	pb := s.Prim
+	pb.Lock()
+	idx := invFindItem(pb, name)
+	if idx < 0 {
+		pb.Unlock()
+		return false
+	}
+	item := pb.Inventory[idx] // copy
+	pb.Unlock()
+
+	if item.Type == InventoryScript {
+		item.Disabled = true
+	}
+	item.UUID = NewUUID()
+
+	dst.Lock()
+	if i := invFindItem(dst, item.Name); i >= 0 {
+		dst.Inventory[i] = item // same-name item is replaced
+	} else {
+		dst.Inventory = append(dst.Inventory, item)
+	}
+	dst.Unlock()
+
+	if fireChanged {
+		dst.DeliverEvent("changed", IntVal(changedInventory))
+	}
+	return true
+}
