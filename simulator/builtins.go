@@ -659,18 +659,16 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return getPrimParams(s, p, larg(args, 1))
 	}
 	m["llSetLinkPrimitiveParams"] = func(s *Sim, args []Value) Value {
-		link := iarg(args, 0)
-		p := s.primForLink(link)
-		if p != nil {
-			setPrimParams(s, p, larg(args, 1))
+		params := larg(args, 1)
+		for _, p := range s.primsForLink(iarg(args, 0)) {
+			setPrimParams(s, p, params)
 		}
 		return Value{}
 	}
 	m["llSetLinkPrimitiveParamsFast"] = func(s *Sim, args []Value) Value {
-		link := iarg(args, 0)
-		p := s.primForLink(link)
-		if p != nil {
-			setPrimParams(s, p, larg(args, 1))
+		params := larg(args, 1)
+		for _, p := range s.primsForLink(iarg(args, 0)) {
+			setPrimParams(s, p, params)
 		}
 		return Value{}
 	}
@@ -681,8 +679,9 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return Value{}
 	}
 	m["llSetLinkTexture"] = func(s *Sim, args []Value) Value {
-		if p := s.primForLink(iarg(args, 0)); p != nil {
-			setFaceTexture(p, sarg(args, 1), int(iarg(args, 2)))
+		tex, face := sarg(args, 1), int(iarg(args, 2))
+		for _, p := range s.primsForLink(iarg(args, 0)) {
+			setFaceTexture(p, tex, face)
 		}
 		return Value{}
 	}
@@ -706,13 +705,24 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		s.Prim.Unlock()
 		return Value{}
 	}
+	m["llRotateTexture"] = func(s *Sim, args []Value) Value {
+		rot, face := float32(farg(args, 0)), int(iarg(args, 1))
+		s.Prim.Lock()
+		ensureFaces(s.PrimFull)
+		for _, i := range s.Prim.faceIndices(face) {
+			s.Prim.Faces[i].Rotation = rot
+		}
+		s.Prim.Unlock()
+		return Value{}
+	}
 	m["llSetAlpha"] = func(s *Sim, args []Value) Value {
 		setFaceAlpha(s.PrimFull, float32(farg(args, 0)), int(iarg(args, 1)))
 		return Value{}
 	}
 	m["llSetLinkAlpha"] = func(s *Sim, args []Value) Value {
-		if p := s.primForLink(iarg(args, 0)); p != nil {
-			setFaceAlpha(p, float32(farg(args, 1)), int(iarg(args, 2)))
+		alpha, face := float32(farg(args, 1)), int(iarg(args, 2))
+		for _, p := range s.primsForLink(iarg(args, 0)) {
+			setFaceAlpha(p, alpha, face)
 		}
 		return Value{}
 	}
@@ -722,9 +732,10 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return Value{}
 	}
 	m["llSetLinkColor"] = func(s *Sim, args []Value) Value {
-		if p := s.primForLink(iarg(args, 0)); p != nil {
-			c := varg(args, 1)
-			setFaceColor(p, Vector{float32(c[0]), float32(c[1]), float32(c[2])}, int(iarg(args, 2)))
+		c := varg(args, 1)
+		col, face := Vector{float32(c[0]), float32(c[1]), float32(c[2])}, int(iarg(args, 2))
+		for _, p := range s.primsForLink(iarg(args, 0)) {
+			setFaceColor(p, col, face)
 		}
 		return Value{}
 	}
@@ -777,6 +788,17 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 			s.Prim.params = map[int32][]Value{}
 		}
 		s.Prim.params[43] = []Value{IntVal(iarg(args, 0))} // PRIM_CLICK_ACTION
+		return Value{}
+	}
+	m["llTargetOmega"] = func(s *Sim, args []Value) Value {
+		// Stores PRIM_OMEGA [axis, spinrate, gain]; readable via PRIM_OMEGA.
+		c := varg(args, 0)
+		s.Prim.Lock()
+		defer s.Prim.Unlock()
+		if s.Prim.params == nil {
+			s.Prim.params = map[int32][]Value{}
+		}
+		s.Prim.params[32] = []Value{VectorVal(c[0], c[1], c[2]), FloatVal(farg(args, 1)), FloatVal(farg(args, 2))}
 		return Value{}
 	}
 	m["llGetTextureOffset"] = func(s *Sim, args []Value) Value {

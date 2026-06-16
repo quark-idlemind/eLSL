@@ -572,8 +572,6 @@ func ValToPrimRot(v Value) Rotation {
 // LINK_ROOT (1) always returns the root prim.
 // LINK_THIS (-4) returns the script's own prim.
 func (s *Sim) primForLink(link int32) Prim {
-	const linkRoot = 1
-	const linkThis = -4
 	if link == linkThis {
 		return s.PrimFull
 	}
@@ -592,6 +590,50 @@ func (s *Sim) primForLink(link int32) Prim {
 		return nil
 	}
 	return s.Object.Prims[link-1]
+}
+
+// Link selector constants for primsForLink (the negative whole-set selectors
+// that target more than one prim).
+const (
+	linkRoot        = 1  // LINK_ROOT: the root prim
+	linkSet         = -1 // LINK_SET: every prim in the object
+	linkAllOthers   = -2 // LINK_ALL_OTHERS: every prim except the script's own
+	linkAllChildren = -3 // LINK_ALL_CHILDREN: every child prim (not the root)
+	linkThis        = -4 // LINK_THIS: the script's own prim
+)
+
+// primsForLink returns every prim a link argument addresses, expanding the
+// LINK_SET / LINK_ALL_OTHERS / LINK_ALL_CHILDREN selectors that target multiple
+// prims.  The link setters use this; single-result getters use primForLink.
+func (s *Sim) primsForLink(link int32) []Prim {
+	if s.Object == nil || len(s.Object.Prims) == 0 {
+		return []Prim{s.PrimFull}
+	}
+	prims := s.Object.Prims
+	switch link {
+	case linkThis:
+		return []Prim{s.PrimFull}
+	case linkSet:
+		return append([]Prim(nil), prims...)
+	case linkAllOthers:
+		out := make([]Prim, 0, len(prims))
+		for _, p := range prims {
+			if p.Base() != s.Prim {
+				out = append(out, p)
+			}
+		}
+		return out
+	case linkAllChildren:
+		if len(prims) == 1 {
+			return nil // a single-prim object has no children
+		}
+		return append([]Prim(nil), prims[1:]...)
+	}
+	// Specific link number (or LINK_ROOT); delegate to the single-prim lookup.
+	if p := s.primForLink(link); p != nil {
+		return []Prim{p}
+	}
+	return nil
 }
 
 // callFunction executes a user-defined function and returns its result.

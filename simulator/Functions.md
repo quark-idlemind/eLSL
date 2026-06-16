@@ -396,7 +396,7 @@ Status values:
 | llRotLookAt | Missing | No physics/animation |
 | llRotTarget | Missing | No rotation target system |
 | llRotTargetRemove | Missing | No rotation target system |
-| llRotateTexture | Missing | No visual properties |
+| llRotateTexture | Implemented | Per-face texture rotation (stored as data); in-world validated |
 | llRound | Implemented | |
 | llSHA1String | Implemented | Lowercase 40-hex SHA-1 of UTF-8 bytes |
 | llSHA256String | Implemented | Lowercase 64-hex; in-world validated |
@@ -431,16 +431,16 @@ Status values:
 | llSetHoverHeight | Missing | No physics |
 | llSetInventoryPermMask | Implemented | |
 | llSetKeyframedMotion | Missing | No keyframed motion system |
-| llSetLinkAlpha | Implemented | Per-link per-face alpha |
+| llSetLinkAlpha | Implemented | Per-link per-face alpha; LINK_SET/ALL_OTHERS/ALL_CHILDREN |
 | llSetLinkCamera | Missing | No camera system |
-| llSetLinkColor | Implemented | Per-link per-face RGB |
+| llSetLinkColor | Implemented | Per-link per-face RGB; LINK_SET/ALL_OTHERS/ALL_CHILDREN |
 | llSetLinkGLTFOverrides | Missing | No GLTF/rendering system |
 | llSetLinkMedia | Missing | No media system |
-| llSetLinkPrimitiveParams | Implemented | All documented PRIM_* codes (store/retrieve) |
+| llSetLinkPrimitiveParams | Implemented | All documented PRIM_* codes; LINK_SET/ALL_OTHERS/ALL_CHILDREN |
 | llSetLinkPrimitiveParamsFast | Implemented | Same as llSetLinkPrimitiveParams |
 | llSetLinkRenderMaterial | Missing | No rendering system |
 | llSetLinkSitFlags | Missing | No sit system |
-| llSetLinkTexture | Implemented | Per-link per-face texture |
+| llSetLinkTexture | Implemented | Per-link per-face texture; LINK_SET/ALL_OTHERS/ALL_CHILDREN |
 | llSetLinkTextureAnim | Missing | No visual properties |
 | llSetLocalRot | Implemented | |
 | llSetMemoryLimit | Missing | No Mono memory model |
@@ -503,7 +503,7 @@ Status values:
 | llTakeControls | Missing | No control system |
 | llTan | Implemented | |
 | llTarget | Missing | No position target system |
-| llTargetOmega | Missing | No physics |
+| llTargetOmega | Implemented | Stores PRIM_OMEGA [axis, spinrate, gain]; in-world validated |
 | llTargetRemove | Missing | No position target system |
 | llTargetedEmail | Missing | No email system |
 | llTeleportAgent | Missing | No teleport system |

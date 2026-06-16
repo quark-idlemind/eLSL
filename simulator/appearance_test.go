@@ -291,3 +291,54 @@ func TestTextureClickLinkWrappers(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// TestRotateTextureAndOmega checks llRotateTexture (read back via PRIM_TEXTURE
+// rotation) and llTargetOmega (read back via PRIM_OMEGA); both in-world validated.
+func TestRotateTextureAndOmega(t *testing.T) {
+	src := `default { state_entry() {
+		llRotateTexture(1.5, 0);
+		list tx = llGetPrimitiveParams([17, 0]);   // PRIM_TEXTURE -> [tex, repeats, offsets, rot]
+		llTargetOmega(<0.0, 0.0, 1.0>, 2.0, 1.0);
+		list o = llGetPrimitiveParams([32]);        // PRIM_OMEGA -> [axis, spinrate, gain]
+		llOwnerSay((string)llList2Float(tx, 3) + "|" + (string)llList2Vector(o, 0) + "|" +
+			(string)llList2Float(o, 1) + "|" + (string)llList2Float(o, 2));
+	} }`
+	got := runScript(t, src)
+	want := "1.500000|<0.00000, 0.00000, 1.00000>|2.000000|1.000000"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestLinkSetSingleAndMulti checks llSetLinkColor with LINK_SET on a single-prim
+// object (the script's own prim) and the multi-prim selectors.
+func TestLinkSetSingleAndMulti(t *testing.T) {
+	// Single prim: LINK_SET addresses the one prim.
+	if got := runScript(t, `default { state_entry() {
+		llSetLinkColor(-1, <1.0, 0.5, 0.0>, -1);   // LINK_SET, ALL_SIDES
+		llOwnerSay((string)llGetColor(0));
+	} }`); got != "<1.00000, 0.50000, 0.00000>" {
+		t.Errorf("single-prim LINK_SET: got %q", got)
+	}
+
+	// Multi-prim: LINK_SET colors every prim.
+	root := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Name: "Root"}}
+	child := &simulator.Box{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Name: "Child"}}
+	obj := &simulator.Object{Prims: []simulator.Prim{root, child}}
+	root.Object = obj
+	child.Object = obj
+	src := `default { state_entry() {
+		llSetLinkColor(-1, <0.25, 0.5, 0.75>, -1);   // LINK_SET
+		llOwnerSay((string)llList2Vector(llGetLinkPrimitiveParams(1, [18, 0]), 0) + "|" +
+			(string)llList2Vector(llGetLinkPrimitiveParams(2, [18, 0]), 0));
+	} }`
+	var buf bytes.Buffer
+	sim := simulator.New(mustParse(t, src), root, &buf)
+	root.Scripts = []*simulator.Sim{sim}
+	sim.Drain("default")
+	got := strings.TrimSpace(buf.String())
+	want := "<0.25000, 0.50000, 0.75000>|<0.25000, 0.50000, 0.75000>"
+	if got != want {
+		t.Errorf("multi-prim LINK_SET: got %q, want %q", got, want)
+	}
+}

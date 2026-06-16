@@ -366,3 +366,37 @@ func TestJsonJson2List(t *testing.T) {
 		}
 	}
 }
+
+// TestPrimsForLink checks the multi-prim link selectors for a script in child1
+// of a 3-prim object (root, child1, child2).
+func TestPrimsForLink(t *testing.T) {
+	s, root, child1, child2 := buildThreePrimSim(t)
+	names := func(ps []Prim) string {
+		out := make([]string, len(ps))
+		for i, p := range ps {
+			out[i] = p.Base().Name
+		}
+		return strings.Join(out, ",")
+	}
+	cases := []struct {
+		link int32
+		want string
+	}{
+		{linkSet, "Root,Child1,Child2"},
+		{linkAllOthers, "Root,Child2"},
+		{linkAllChildren, "Child1,Child2"},
+		{linkThis, "Child1"},
+		{linkRoot, "Root"},
+		{2, "Child1"},
+		{3, "Child2"},
+		{5, ""}, // out of range
+	}
+	for _, c := range cases {
+		if got := names(s.primsForLink(c.link)); got != c.want {
+			t.Errorf("primsForLink(%d) = %q, want %q", c.link, got, c.want)
+		}
+	}
+	_ = root
+	_ = child1
+	_ = child2
+}
