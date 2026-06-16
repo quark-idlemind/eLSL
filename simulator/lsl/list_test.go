@@ -258,3 +258,35 @@ func TestListSortStrided(t *testing.T) {
 		t.Errorf("llListSortStrided(.,2,0,1)=%v != llListSort(.,2,1)=%v", a, b)
 	}
 }
+
+// TestList2ListSlice checks llList2ListSlice (in-world confirmed 2026-06-15):
+// the normal case walks rows from start by stride; start>end splits into a
+// prefix [0,end] and a suffix [start,len-1]; a negative slice counts from the
+// end of its stride.
+func TestList2ListSlice(t *testing.T) {
+	L := List{Integer(0), Integer(1), Integer(2), Integer(3), Integer(4), Integer(5), Integer(6)}
+	cases := []struct {
+		start, end, stride, slice Integer
+		want                      List
+		desc                      string
+	}{
+		{0, -1, 3, 0, List{Integer(0), Integer(3), Integer(6)}, "col 0"},
+		{0, -1, 3, 1, List{Integer(1), Integer(4)}, "col 1 (no row 7)"},
+		{0, -1, 3, -1, List{Integer(2), Integer(5)}, "negative slice = end of stride"},
+		{1, -1, 2, 0, List{Integer(1), Integer(3), Integer(5)}, "rows step from start"},
+		{2, -1, 2, 0, List{Integer(2), Integer(4), Integer(6)}, "start 2"},
+		{1, 6, 3, 0, List{Integer(1), Integer(4)}, "explicit end"},
+		{5, 1, 2, 0, List{Integer(0), Integer(5)}, "inverted: prefix+suffix"},
+		{5, 1, 2, 1, List{Integer(1), Integer(6)}, "inverted col 1"},
+		{4, 2, 2, 0, List{Integer(0), Integer(2), Integer(4), Integer(6)}, "inverted covering all"},
+		{6, 0, 3, 0, List{Integer(0), Integer(6)}, "inverted single rows"},
+		{5, 1, 3, 0, List{Integer(0), Integer(5)}, "inverted stride 3"},
+	}
+	for _, c := range cases {
+		got := LLList2ListSlice(L, c.start, c.end, c.stride, c.slice)
+		if !equalLists(got, c.want) {
+			t.Errorf("LLList2ListSlice(0..6, %d, %d, %d, %d) = %v, want %v (%s)",
+				c.start, c.end, c.stride, c.slice, got, c.want, c.desc)
+		}
+	}
+}

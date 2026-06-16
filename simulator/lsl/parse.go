@@ -48,7 +48,23 @@ func FormatFloatPrec(f float64, prec int) string {
 		return "NaN"
 	}
 	g7, _ := strconv.ParseFloat(strconv.FormatFloat(float64(float32(f)), 'g', 7, 32), 64)
-	return strconv.FormatFloat(g7, 'f', prec, 64)
+	s := strconv.FormatFloat(g7, 'f', prec, 64)
+	// SL does not emit a negative zero: a value that rounds to zero at this
+	// precision prints without a sign (confirmed in-world: the S component of
+	// llAxisAngle2Rot(<1,0,0>, PI) prints "0.00000", not "-0.00000").
+	if len(s) > 0 && s[0] == '-' {
+		allZero := true
+		for _, c := range s[1:] {
+			if c != '0' && c != '.' {
+				allZero = false
+				break
+			}
+		}
+		if allZero {
+			s = s[1:]
+		}
+	}
+	return s
 }
 
 // isHexDigit reports whether c is an ASCII hex digit.

@@ -168,6 +168,51 @@ func LLList2ListStrided(src List, start, end, stride Integer) List {
 	return result
 }
 
+// LLList2ListSlice returns the sliceIndex'th element of each stride-wide row in
+// src.  Rows step by stride; the normal case (start <= end) walks rows from
+// start_norm while the row start is <= end_norm.  When start > end the range
+// splits into a prefix (rows from index 0 while <= end_norm) and a suffix (rows
+// from start_norm to the end of the list) -- NOT the whole-list reset that
+// llList2ListStrided uses (in-world confirmed 2026-06-15:
+// llList2ListSlice([0..6], 5, 1, 2, 0) == [0,5]).  start/end are
+// negative-normalized; stride < 1 is treated as 1; a negative sliceIndex counts
+// from the end of its stride.  A row contributes src[rowStart+offset] only when
+// that index is in range.
+func LLList2ListSlice(src List, start, end, stride, sliceIndex Integer) List {
+	n := len(src)
+	step := int(stride)
+	if step < 1 {
+		step = 1
+	}
+	off := int(sliceIndex)
+	if off < 0 {
+		off += step
+	}
+	st := lslIdx(start, n)
+	en := lslIdx(end, n)
+	result := List{}
+	emit := func(rowStart, last int) {
+		for r := rowStart; r <= last; r += step {
+			if idx := r + off; idx >= 0 && idx < n {
+				result = append(result, src[idx])
+			}
+		}
+	}
+	if st > en {
+		emit(0, en)   // prefix: rows from the front through end
+		emit(st, n-1) // suffix: rows from start through the back
+	} else {
+		if st < 0 {
+			st = 0
+		}
+		if en > n-1 {
+			en = n - 1
+		}
+		emit(st, en)
+	}
+	return result
+}
+
 // LLListReplaceList implements SL's edge-case behavior for out-of-range and
 // inverted start/end (probed in-world, Fix-Plan.md item 2.12):
 //

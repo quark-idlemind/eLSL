@@ -26,8 +26,8 @@ Status values:
 | llAvatarOnLinkSitTarget | Missing | No sit system |
 | llAvatarOnSitTarget | Missing | No sit system |
 | llAxes2Rot | Implemented | |
-| llAxisAngle2Rot | Missing | |
-| llBase64ToInteger | Missing | |
+| llAxisAngle2Rot | Implemented | In-world validated |
+| llBase64ToInteger | Implemented | Big-endian signed; 0 if >8 chars; in-world validated |
 | llBase64ToString | Implemented | |
 | llBreakAllLinks | Missing | No dynamic linking |
 | llBreakLink | Missing | No dynamic linking |
@@ -45,7 +45,7 @@ Status values:
 | llCollisionFilter | Missing | No physics |
 | llCollisionSound | Missing | No physics/sound |
 | llCollisionSprite | Missing | No physics |
-| llComputeHash | Missing | |
+| llComputeHash | Implemented | md5/md5_sha1/sha1/sha224/sha256/sha384/sha512 hex; in-world validated |
 | llCos | Implemented | |
 | llCreateCharacter | Missing | No pathfinding/character system |
 | llCreateKeyValue | Missing | No experience key-value store |
@@ -244,13 +244,13 @@ Status values:
 | llGroundNormal | Missing | No terrain system |
 | llGroundRepel | Missing | No physics/terrain |
 | llGroundSlope | Missing | No terrain system |
-| llHMAC | Missing | |
+| llHMAC | Implemented | base64 HMAC; in-world validated |
 | llHTTPRequest | Stub | Logs URL to output; returns null key; http_response never fires |
 | llHTTPResponse | Missing | No HTTP server |
-| llHash | Missing | |
+| llHash | Implemented | SDBM over code points; in-world validated |
 | llInsertString | Implemented | |
 | llInstantMessage | Partial | Logs message to output; not delivered to avatar |
-| llIntegerToBase64 | Missing | |
+| llIntegerToBase64 | Implemented | Big-endian 4 bytes; in-world validated |
 | llIsFriend | Missing | No social/friend system |
 | llIsLinkGLTFMaterial | Missing | No GLTF/rendering system |
 | llJson2List | Missing | |
@@ -260,7 +260,7 @@ Status values:
 | llKey2Name | Missing | No avatar/object lookup system |
 | llKeyCountKeyValue | Missing | No experience key-value store |
 | llKeysKeyValue | Missing | No experience key-value store |
-| llLinear2sRGB | Missing | |
+| llLinear2sRGB | Implemented | sRGB transfer per component; in-world validated |
 | llLinkAdjustSoundVolume | Missing | No sound system |
 | llLinkParticleSystem | Missing | No particle system |
 | llLinkPlaySound | Missing | No sound system |
@@ -287,7 +287,7 @@ Status values:
 | llList2Json | Missing | |
 | llList2Key | Implemented | |
 | llList2List | Implemented | |
-| llList2ListSlice | Missing | |
+| llList2ListSlice | Implemented | In-world validated incl. inverted prefix+suffix |
 | llList2ListStrided | Implemented | |
 | llList2Rot | Implemented | |
 | llList2String | Implemented | |
@@ -311,7 +311,7 @@ Status values:
 | llLoopSound | Missing | No sound system |
 | llLoopSoundMaster | Missing | No sound system |
 | llLoopSoundSlave | Missing | No sound system |
-| llMD5String | Missing | |
+| llMD5String | Implemented | md5(msg + ":" + nonce); in-world validated |
 | llMakeExplosion | Missing | No particle/legacy system |
 | llMakeFire | Missing | No particle/legacy system |
 | llMakeFountain | Missing | No particle/legacy system |
@@ -364,7 +364,7 @@ Status values:
 | llRemoveVehicleFlags | Missing | No vehicle system |
 | llReplaceAgentEnvironment | Missing | No environment system |
 | llReplaceEnvironment | Missing | No environment system |
-| llReplaceSubString | Missing | |
+| llReplaceSubString | Implemented | count 0/all, >0 left, <0 right; in-world validated |
 | llRequestAgentData | Missing | No avatar data system |
 | llRequestDisplayName | Missing | No avatar system |
 | llRequestExperiencePermissions | Missing | No experience system |
@@ -389,17 +389,17 @@ Status values:
 | llRot2Angle | Implemented | |
 | llRot2Axis | Implemented | |
 | llRot2Euler | Implemented | |
-| llRot2Fwd | Missing | |
-| llRot2Left | Missing | |
-| llRot2Up | Missing | |
-| llRotBetween | Missing | |
+| llRot2Fwd | Implemented | In-world validated |
+| llRot2Left | Implemented | In-world validated |
+| llRot2Up | Implemented | In-world validated |
+| llRotBetween | Implemented | Shortest-arc; antiparallel matches SL; in-world validated |
 | llRotLookAt | Missing | No physics/animation |
 | llRotTarget | Missing | No rotation target system |
 | llRotTargetRemove | Missing | No rotation target system |
 | llRotateTexture | Missing | No visual properties |
 | llRound | Implemented | |
 | llSHA1String | Implemented | Lowercase 40-hex SHA-1 of UTF-8 bytes |
-| llSHA256String | Missing | |
+| llSHA256String | Implemented | Lowercase 64-hex; in-world validated |
 | llSameGroup | Missing | No group system |
 | llSay | Implemented | 20m broadcast; channel 0 goes to stdout |
 | llScaleByFactor | Missing | No geometry system |
@@ -478,7 +478,7 @@ Status values:
 | llSetVehicleVectorParam | Missing | No vehicle system |
 | llSetVelocity | Missing | No physics |
 | llShout | Implemented | 100m broadcast; channel 0 goes to stdout |
-| llSignRSA | Missing | No cryptography system |
+| llSignRSA | Missing | Needs an RSA private key managed by SL; not purely computable |
 | llSin | Implemented | |
 | llSitOnLink | Missing | No sit system |
 | llSitTarget | Missing | No sit system |
@@ -531,6 +531,6 @@ Status values:
 | llWind | Missing | No wind simulation |
 | llWorldPosToHUD | Missing | No HUD/camera system |
 | llXorBase64 | Implemented | Cyclic-key XOR of base64 bytes |
-| llXorBase64Strings | Missing | Deprecated |
-| llXorBase64StringsCorrect | Missing | Deprecated |
-| llsRGB2Linear | Missing | |
+| llXorBase64Strings | Missing | Deprecated; quirky NUL/cycling semantics need reverse-engineering |
+| llXorBase64StringsCorrect | Missing | Deprecated; truncates key at NUL byte; needs reverse-engineering |
+| llsRGB2Linear | Implemented | Inverse sRGB per component; in-world validated |

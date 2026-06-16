@@ -89,6 +89,91 @@ func LLNormalizeRot(r Quaternion) Quaternion {
 	}
 }
 
+// LLAxisAngle2Rot returns the quaternion for a rotation of angle radians about
+// axis (axis is normalized first).  A zero axis yields the identity.
+func LLAxisAngle2Rot(axis Vector, angle Float) Quaternion {
+	ax, ay, az := float64(axis.X), float64(axis.Y), float64(axis.Z)
+	mag := math.Sqrt(ax*ax + ay*ay + az*az)
+	if mag == 0 {
+		return Quaternion{S: 1}
+	}
+	ax, ay, az = ax/mag, ay/mag, az/mag
+	half := float64(angle) / 2
+	s := math.Sin(half)
+	return Quaternion{X: Float(ax * s), Y: Float(ay * s), Z: Float(az * s), S: Float(math.Cos(half))}
+}
+
+// LLRot2Fwd / LLRot2Left / LLRot2Up return the local x/y/z axis rotated by q --
+// the three columns of q's rotation matrix (in-world confirmed 2026-06-15).
+func LLRot2Fwd(q Quaternion) Vector {
+	x, y, z, w := float64(q.X), float64(q.Y), float64(q.Z), float64(q.S)
+	return Vector{X: Float(1 - 2*(y*y+z*z)), Y: Float(2 * (x*y + w*z)), Z: Float(2 * (x*z - w*y))}
+}
+
+func LLRot2Left(q Quaternion) Vector {
+	x, y, z, w := float64(q.X), float64(q.Y), float64(q.Z), float64(q.S)
+	return Vector{X: Float(2 * (x*y - w*z)), Y: Float(1 - 2*(x*x+z*z)), Z: Float(2 * (y*z + w*x))}
+}
+
+func LLRot2Up(q Quaternion) Vector {
+	x, y, z, w := float64(q.X), float64(q.Y), float64(q.Z), float64(q.S)
+	return Vector{X: Float(2 * (x*z + w*y)), Y: Float(2 * (y*z - w*x)), Z: Float(1 - 2*(x*x+y*y))}
+}
+
+// LLRotBetween returns the shortest-arc rotation taking vector a onto vector b
+// (both normalized).  Parallel vectors give the identity; antiparallel vectors
+// give a 180-degree rotation about an axis perpendicular to a (cross with the X
+// axis, falling back to Y), matching SL's choice (in-world confirmed:
+// llRotBetween(<1,0,0>, <-1,0,0>) == <0,0,1,0>).
+func LLRotBetween(a, b Vector) Quaternion {
+	an, bn := LLVecNorm(a), LLVecNorm(b)
+	ax, ay, az := float64(an.X), float64(an.Y), float64(an.Z)
+	bx, by, bz := float64(bn.X), float64(bn.Y), float64(bn.Z)
+	dot := ax*bx + ay*by + az*bz
+	if dot >= 1 {
+		return Quaternion{S: 1}
+	}
+	if dot <= -1 {
+		// Antiparallel: any axis perpendicular to a.  Use cross(a, X), falling
+		// back to cross(a, Y) when a is (anti)parallel to X.
+		cx, cy, cz := 0.0, az, -ay // cross(a, <1,0,0>)
+		if cx*cx+cy*cy+cz*cz < 1e-12 {
+			cx, cy, cz = -az, 0.0, ax // cross(a, <0,1,0>)
+		}
+		m := math.Sqrt(cx*cx + cy*cy + cz*cz)
+		return Quaternion{X: Float(cx / m), Y: Float(cy / m), Z: Float(cz / m), S: 0}
+	}
+	cx := ay*bz - az*by
+	cy := az*bx - ax*bz
+	cz := ax*by - ay*bx
+	w := 1 + dot
+	return LLNormalizeRot(Quaternion{X: Float(cx), Y: Float(cy), Z: Float(cz), S: Float(w)})
+}
+
+// LLLinear2sRGB / LLsRGB2Linear apply the standard sRGB transfer function and
+// its inverse per vector component (in-world confirmed 2026-06-15).
+func LLLinear2sRGB(v Vector) Vector {
+	return Vector{X: Float(linear2sRGB(float64(v.X))), Y: Float(linear2sRGB(float64(v.Y))), Z: Float(linear2sRGB(float64(v.Z)))}
+}
+
+func LLsRGB2Linear(v Vector) Vector {
+	return Vector{X: Float(sRGB2Linear(float64(v.X))), Y: Float(sRGB2Linear(float64(v.Y))), Z: Float(sRGB2Linear(float64(v.Z)))}
+}
+
+func linear2sRGB(c float64) float64 {
+	if c <= 0.0031308 {
+		return 12.92 * c
+	}
+	return 1.055*math.Pow(c, 1.0/2.4) - 0.055
+}
+
+func sRGB2Linear(c float64) float64 {
+	if c <= 0.04045 {
+		return c / 12.92
+	}
+	return math.Pow((c+0.055)/1.055, 2.4)
+}
+
 // LLAxes2Rot converts the fwd/left/up basis vectors (the rows of the
 // rotation matrix) to a quaternion using the standard matrix-to-quaternion
 // conversion (Fix-Plan.md item 2.18; UNPROBED, low usage).

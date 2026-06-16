@@ -228,8 +228,32 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llSHA1String"] = func(_ *Sim, args []Value) Value {
 		return fromLSLString(lsl.LLSHA1String(toLSLString(args, 0)))
 	}
+	m["llSHA256String"] = func(_ *Sim, args []Value) Value {
+		return fromLSLString(lsl.LLSHA256String(toLSLString(args, 0)))
+	}
+	m["llMD5String"] = func(_ *Sim, args []Value) Value {
+		return fromLSLString(lsl.LLMD5String(toLSLString(args, 0), toLSLInt(args, 1)))
+	}
+	m["llComputeHash"] = func(_ *Sim, args []Value) Value {
+		return fromLSLString(lsl.LLComputeHash(toLSLString(args, 0), toLSLString(args, 1)))
+	}
+	m["llHMAC"] = func(_ *Sim, args []Value) Value {
+		return fromLSLString(lsl.LLHMAC(toLSLString(args, 0), toLSLString(args, 1), toLSLString(args, 2)))
+	}
+	m["llHash"] = func(_ *Sim, args []Value) Value {
+		return fromLSLInt(lsl.LLHash(toLSLString(args, 0)))
+	}
 	m["llXorBase64"] = func(_ *Sim, args []Value) Value {
 		return fromLSLString(lsl.LLXorBase64(toLSLString(args, 0), toLSLString(args, 1)))
+	}
+	m["llIntegerToBase64"] = func(_ *Sim, args []Value) Value {
+		return fromLSLString(lsl.LLIntegerToBase64(toLSLInt(args, 0)))
+	}
+	m["llBase64ToInteger"] = func(_ *Sim, args []Value) Value {
+		return fromLSLInt(lsl.LLBase64ToInteger(toLSLString(args, 0)))
+	}
+	m["llReplaceSubString"] = func(_ *Sim, args []Value) Value {
+		return fromLSLString(lsl.LLReplaceSubString(toLSLString(args, 0), toLSLString(args, 1), toLSLString(args, 2), toLSLInt(args, 3)))
 	}
 
 	// -- List ----------------------------------------------------------------
@@ -299,6 +323,9 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llList2ListStrided"] = func(_ *Sim, args []Value) Value {
 		return fromLSLList(lsl.LLList2ListStrided(toLSLList(args, 0), toLSLInt(args, 1), toLSLInt(args, 2), toLSLInt(args, 3)))
 	}
+	m["llList2ListSlice"] = func(_ *Sim, args []Value) Value {
+		return fromLSLList(lsl.LLList2ListSlice(toLSLList(args, 0), toLSLInt(args, 1), toLSLInt(args, 2), toLSLInt(args, 3), toLSLInt(args, 4)))
+	}
 	m["llListRandomize"] = func(_ *Sim, args []Value) Value {
 		return fromLSLList(lsl.LLListRandomize(toLSLList(args, 0), toLSLInt(args, 1)))
 	}
@@ -336,6 +363,27 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	}
 	m["llAxes2Rot"] = func(_ *Sim, args []Value) Value {
 		return fromLSLRot(lsl.LLAxes2Rot(toLSLVec(args, 0), toLSLVec(args, 1), toLSLVec(args, 2)))
+	}
+	m["llAxisAngle2Rot"] = func(_ *Sim, args []Value) Value {
+		return fromLSLRot(lsl.LLAxisAngle2Rot(toLSLVec(args, 0), toLSLFloat(args, 1)))
+	}
+	m["llRot2Fwd"] = func(_ *Sim, args []Value) Value {
+		return fromLSLVec(lsl.LLRot2Fwd(toLSLRot(args, 0)))
+	}
+	m["llRot2Left"] = func(_ *Sim, args []Value) Value {
+		return fromLSLVec(lsl.LLRot2Left(toLSLRot(args, 0)))
+	}
+	m["llRot2Up"] = func(_ *Sim, args []Value) Value {
+		return fromLSLVec(lsl.LLRot2Up(toLSLRot(args, 0)))
+	}
+	m["llRotBetween"] = func(_ *Sim, args []Value) Value {
+		return fromLSLRot(lsl.LLRotBetween(toLSLVec(args, 0), toLSLVec(args, 1)))
+	}
+	m["llLinear2sRGB"] = func(_ *Sim, args []Value) Value {
+		return fromLSLVec(lsl.LLLinear2sRGB(toLSLVec(args, 0)))
+	}
+	m["llsRGB2Linear"] = func(_ *Sim, args []Value) Value {
+		return fromLSLVec(lsl.LLsRGB2Linear(toLSLVec(args, 0)))
 	}
 
 	// -- Time ----------------------------------------------------------------

@@ -126,3 +126,96 @@ func TestXorBase64(t *testing.T) {
 		t.Errorf("LLXorBase64(/w==, \"\") = %q, want \"/w==\"", got)
 	}
 }
+
+// The following assert the exact values captured from live Second Life
+// (sl_bench/verify-pureB-*.lsl, 2026-06-15).
+
+func TestSHA256String(t *testing.T) {
+	if got := LLSHA256String("abc"); string(got) != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" {
+		t.Errorf("LLSHA256String(abc) = %q", got)
+	}
+}
+
+func TestMD5String(t *testing.T) {
+	if got := LLMD5String("Hello, Avatar!", 0); string(got) != "112abd47ceaae1c05a826828650434a6" {
+		t.Errorf("LLMD5String(Hello, 0) = %q", got)
+	}
+	if got := LLMD5String("test", 42); string(got) != "db0a3a3f0f0820a664ad7bd31e26710f" {
+		t.Errorf("LLMD5String(test, 42) = %q", got)
+	}
+}
+
+func TestComputeHash(t *testing.T) {
+	want := map[string]string{
+		"md5":      "900150983cd24fb0d6963f7d28e17f72",
+		"md5_sha1": "900150983cd24fb0d6963f7d28e17f72a9993e364706816aba3e25717850c26c9cd0d89d",
+		"sha1":     "a9993e364706816aba3e25717850c26c9cd0d89d",
+		"sha224":   "23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7",
+		"sha256":   "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+		"sha384":   "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7",
+		"sha512":   "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+	}
+	for algo, w := range want {
+		if got := LLComputeHash("abc", String(algo)); string(got) != w {
+			t.Errorf("LLComputeHash(abc, %s) = %q, want %q", algo, got, w)
+		}
+	}
+	if got := LLComputeHash("abc", "bogus"); got != "" {
+		t.Errorf("unknown algorithm = %q, want empty", got)
+	}
+}
+
+func TestHMAC(t *testing.T) {
+	if got := LLHMAC("secret key", "Hello, Avatar!", "sha1"); string(got) != "ffCDntkagRO5mIEtd2tYzM2Bg8I=" {
+		t.Errorf("LLHMAC sha1 = %q", got)
+	}
+	if got := LLHMAC("key", "The quick brown fox", "sha256"); string(got) != "ID0eXO3S0Y+MWjvv8L2cHry5cJffyyiMRrAMkif94sA=" {
+		t.Errorf("LLHMAC sha256 = %q", got)
+	}
+	if got := LLHMAC("k", "m", "bogus"); got != "" {
+		t.Errorf("unknown algorithm = %q, want empty", got)
+	}
+}
+
+func TestHash(t *testing.T) {
+	want := map[string]Integer{"": 0, "a": 97, "ab": 6363201, "abc": 807794786, "A": 65, "Hello": -1421493998}
+	for in, w := range want {
+		if got := LLHash(String(in)); got != w {
+			t.Errorf("LLHash(%q) = %d, want %d", in, got, w)
+		}
+	}
+}
+
+func TestIntegerBase64(t *testing.T) {
+	rt := map[Integer]string{1: "AAAAAQ==", 255: "AAAA/w==", -1: "/////w==", 305419896: "EjRWeA=="}
+	for n, b := range rt {
+		if got := LLIntegerToBase64(n); string(got) != b {
+			t.Errorf("LLIntegerToBase64(%d) = %q, want %q", n, got, b)
+		}
+		if got := LLBase64ToInteger(String(b)); got != n {
+			t.Errorf("LLBase64ToInteger(%q) = %d, want %d", b, got, n)
+		}
+	}
+	if got := LLBase64ToInteger("3q0AAA=="); got != -559087616 {
+		t.Errorf("LLBase64ToInteger(3q0AAA==) = %d", got)
+	}
+	if got := LLBase64ToInteger("AAAAAAAAAAAA"); got != 0 { // > 8 chars -> 0
+		t.Errorf("LLBase64ToInteger(>8 chars) = %d, want 0", got)
+	}
+}
+
+func TestReplaceSubString(t *testing.T) {
+	s := String("red foxes, red hens, red turnips")
+	if got := LLReplaceSubString(s, "red", "yellow", 0); string(got) != "yellow foxes, yellow hens, yellow turnips" {
+		t.Errorf("count 0: %q", got)
+	}
+	if got := LLReplaceSubString(s, "red", "blue", 2); string(got) != "blue foxes, blue hens, red turnips" {
+		t.Errorf("count 2: %q", got)
+	}
+	if got := LLReplaceSubString(s, "red", "green", -1); string(got) != "red foxes, red hens, green turnips" {
+		t.Errorf("count -1: %q", got)
+	}
+	if got := LLReplaceSubString("abc", "x", "y", 0); string(got) != "abc" {
+		t.Errorf("no match: %q", got)
+	}
+}

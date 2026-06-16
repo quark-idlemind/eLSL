@@ -1,8 +1,14 @@
 package lsl
 
 import (
+	"crypto/hmac"
+	"crypto/md5"
 	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
+	"hash"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -240,6 +246,162 @@ func base64EncodeBytes(b []byte) string {
 func LLSHA1String(src String) String {
 	sum := sha1.Sum([]byte(string(src)))
 	return String(hex.EncodeToString(sum[:]))
+}
+
+// LLSHA256String returns the SHA-256 digest of the UTF-8 bytes of src as 64
+// lowercase hex characters (in-world confirmed 2026-06-15).
+func LLSHA256String(src String) String {
+	sum := sha256.Sum256([]byte(string(src)))
+	return String(hex.EncodeToString(sum[:]))
+}
+
+// LLMD5String returns the MD5 digest of (message + ":" + (string)nonce) as 32
+// lowercase hex characters (in-world confirmed: llMD5String("Hello, Avatar!",0)
+// == "112abd47ceaae1c05a826828650434a6").
+func LLMD5String(message String, nonce Integer) String {
+	sum := md5.Sum([]byte(string(message) + ":" + strconv.Itoa(int(nonce))))
+	return String(hex.EncodeToString(sum[:]))
+}
+
+// LLComputeHash returns the lowercase hex digest of message under the named
+// algorithm: md5, md5_sha1 (md5 hex concatenated with sha1 hex), sha1, sha224,
+// sha256, sha384, sha512.  An unrecognized algorithm yields "".  (In-world
+// confirmed 2026-06-15.)
+func LLComputeHash(message, algorithm String) String {
+	m := []byte(string(message))
+	switch string(algorithm) {
+	case "md5":
+		s := md5.Sum(m)
+		return String(hex.EncodeToString(s[:]))
+	case "md5_sha1":
+		a := md5.Sum(m)
+		b := sha1.Sum(m)
+		return String(hex.EncodeToString(a[:]) + hex.EncodeToString(b[:]))
+	case "sha1":
+		s := sha1.Sum(m)
+		return String(hex.EncodeToString(s[:]))
+	case "sha224":
+		s := sha256.Sum224(m)
+		return String(hex.EncodeToString(s[:]))
+	case "sha256":
+		s := sha256.Sum256(m)
+		return String(hex.EncodeToString(s[:]))
+	case "sha384":
+		s := sha512.Sum384(m)
+		return String(hex.EncodeToString(s[:]))
+	case "sha512":
+		s := sha512.Sum512(m)
+		return String(hex.EncodeToString(s[:]))
+	}
+	return ""
+}
+
+// LLHMAC returns the base64-encoded HMAC of message under private_key and the
+// named algorithm (md5, sha1, sha224, sha256, sha384, sha512); an unrecognized
+// algorithm yields "".  (In-world confirmed: llHMAC("secret key",
+// "Hello, Avatar!", "sha1") == "ffCDntkagRO5mIEtd2tYzM2Bg8I=".)
+func LLHMAC(privateKey, message, algorithm String) String {
+	var h func() hash.Hash
+	switch string(algorithm) {
+	case "md5":
+		h = md5.New
+	case "sha1":
+		h = sha1.New
+	case "sha224":
+		h = sha256.New224
+	case "sha256":
+		h = sha256.New
+	case "sha384":
+		h = sha512.New384
+	case "sha512":
+		h = sha512.New
+	default:
+		return ""
+	}
+	mac := hmac.New(h, []byte(string(privateKey)))
+	mac.Write([]byte(string(message)))
+	return String(base64EncodeBytes(mac.Sum(nil)))
+}
+
+// LLHash returns a 32-bit signed SDBM hash of val over its Unicode code points
+// (hash = c + (hash<<6) + (hash<<16) - hash, 32-bit wraparound); "" hashes to 0.
+// Not cryptographic.  (In-world confirmed 2026-06-15.)
+func LLHash(val String) Integer {
+	var h uint32
+	for _, r := range string(val) {
+		h = uint32(r) + (h << 6) + (h << 16) - h
+	}
+	return Integer(int32(h))
+}
+
+// LLIntegerToBase64 encodes number as its 4 big-endian bytes in base64 (8
+// characters with "==" padding).  (In-world confirmed: llIntegerToBase64(1) ==
+// "AAAAAQ==".)
+func LLIntegerToBase64(number Integer) String {
+	v := uint32(number)
+	b := []byte{byte(v >> 24), byte(v >> 16), byte(v >> 8), byte(v)}
+	return String(base64EncodeBytes(b))
+}
+
+// LLBase64ToInteger decodes str as a big-endian 32-bit signed integer from its
+// first 4 decoded bytes (missing low bytes are zero-padded).  Returns 0 if str
+// is longer than 8 characters.  (In-world confirmed: llBase64ToInteger
+// ("3q0AAA==") == -559087616.)
+func LLBase64ToInteger(str String) Integer {
+	if len(string(str)) > 8 {
+		return 0
+	}
+	b := base64DecodeBytes(string(str))
+	var v uint32
+	for i := 0; i < 4; i++ {
+		v <<= 8
+		if i < len(b) {
+			v |= uint32(b[i])
+		}
+	}
+	return Integer(int32(v))
+}
+
+// LLReplaceSubString replaces occurrences of pattern in src with replacement.
+// count == 0 replaces all; count > 0 replaces the first count from the left;
+// count < 0 replaces the last |count| from the right (in-world confirmed
+// 2026-06-15).  An empty pattern leaves src unchanged.
+func LLReplaceSubString(src, pattern, replacement String, count Integer) String {
+	s, p, r := string(src), string(pattern), string(replacement)
+	if p == "" {
+		return src
+	}
+	c := int(count)
+	switch {
+	case c == 0:
+		return String(strings.ReplaceAll(s, p, r))
+	case c > 0:
+		return String(strings.Replace(s, p, r, c))
+	}
+	// count < 0: replace the last |count| non-overlapping matches.
+	var starts []int
+	for i := 0; i+len(p) <= len(s); {
+		j := strings.Index(s[i:], p)
+		if j < 0 {
+			break
+		}
+		starts = append(starts, i+j)
+		i += j + len(p)
+	}
+	k := -c
+	if k > len(starts) {
+		k = len(starts)
+	}
+	targets := starts[len(starts)-k:]
+	var b strings.Builder
+	prev := 0
+	for _, at := range targets {
+		b.WriteString(s[prev:at])
+		b.WriteString(r)
+		prev = at + len(p)
+	}
+	b.WriteString(s[prev:])
+	return String(b.String())
 }
 
 // LLXorBase64 decodes str1 and key (str2) from base64, XORs str1's bytes with
