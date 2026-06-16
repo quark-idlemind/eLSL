@@ -29,8 +29,8 @@ Status values:
 | llAxisAngle2Rot | Implemented | In-world validated |
 | llBase64ToInteger | Implemented | Big-endian signed; 0 if >8 chars; in-world validated |
 | llBase64ToString | Implemented | |
-| llBreakAllLinks | Missing | No dynamic linking |
-| llBreakLink | Missing | No dynamic linking |
+| llBreakAllLinks | Implemented | Delinks all children to own objects; PERMISSION_CHANGE_LINKS-gated; fires changed(CHANGED_LINK) (Category C) |
+| llBreakLink | Implemented | Delinks one prim to its own object (root promotes next); gated; fires changed(CHANGED_LINK) (Category C) |
 | llCSV2List | Implemented | |
 | llCastRay | Missing | No physics/raycasting |
 | llCeil | Implemented | |
@@ -49,7 +49,7 @@ Status values:
 | llCos | Implemented | |
 | llCreateCharacter | Missing | No pathfinding/character system |
 | llCreateKeyValue | Missing | No experience key-value store |
-| llCreateLink | Missing | No dynamic linking |
+| llCreateLink | Implemented | Merges the target object into the linkset (parent selects root); gated; fires changed(CHANGED_LINK) (Category C) |
 | llDamage | Missing | No damage system |
 | llDataSizeKeyValue | Missing | No experience key-value store |
 | llDeleteCharacter | Missing | No pathfinding/character system |

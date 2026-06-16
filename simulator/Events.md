@@ -5,7 +5,7 @@
 | at_rot_target | Missing | No rotation target tracking |
 | at_target | Missing | No position target tracking |
 | attach | Missing | No avatar attachment support |
-| changed | Partial | CHANGED_INVENTORY fired by llGiveInventory(List) (Category E); other change bits not yet fired |
+| changed | Partial | CHANGED_INVENTORY (Category E) and CHANGED_LINK (Category C) fired; other change bits not yet fired |
 | collision | Missing | No physics simulation |
 | collision_end | Missing | No physics simulation |
 | collision_start | Missing | No physics simulation |

@@ -120,6 +120,11 @@ func (w *World) Resolve(key string) (Prim, *Agent) {
 func (w *World) Add(obj *Object) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.addLocked(obj)
+}
+
+// addLocked registers obj; the caller must hold w.mu.
+func (w *World) addLocked(obj *Object) {
 	for _, o := range w.objects {
 		if o == obj {
 			return
@@ -128,17 +133,22 @@ func (w *World) Add(obj *Object) {
 	w.objects = append(w.objects, obj)
 }
 
-// Remove unregisters an object (llDie).  Its prims' scripts are not stopped
-// here; callers stop them explicitly.
-func (w *World) Remove(obj *Object) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
+// removeLocked unregisters obj; the caller must hold w.mu.
+func (w *World) removeLocked(obj *Object) {
 	for i, o := range w.objects {
 		if o == obj {
 			w.objects = append(w.objects[:i], w.objects[i+1:]...)
 			return
 		}
 	}
+}
+
+// Remove unregisters an object (llDie).  Its prims' scripts are not stopped
+// here; callers stop them explicitly.
+func (w *World) Remove(obj *Object) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.removeLocked(obj)
 }
 
 // StartObject compiles and starts every enabled script in obj's prims, wiring

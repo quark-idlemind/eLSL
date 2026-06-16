@@ -724,6 +724,22 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return Value{}
 	}
 
+	// -- Dynamic linking (Category C) ----------------------------------------
+	// All three require PERMISSION_CHANGE_LINKS and fire changed(CHANGED_LINK).
+
+	m["llCreateLink"] = func(s *Sim, args []Value) Value {
+		s.createLink(sarg(args, 0), iarg(args, 1) != 0)
+		return Value{}
+	}
+	m["llBreakLink"] = func(s *Sim, args []Value) Value {
+		s.breakLink(iarg(args, 0))
+		return Value{}
+	}
+	m["llBreakAllLinks"] = func(s *Sim, _ []Value) Value {
+		s.breakAllLinks()
+		return Value{}
+	}
+
 	m["llGetPrimitiveParams"] = func(s *Sim, args []Value) Value {
 		return getPrimParams(s, s.PrimFull, larg(args, 0))
 	}
