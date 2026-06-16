@@ -966,18 +966,189 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		pb.Unlock()
 		return StringVal(name)
 	}
-	m["llGetRegionName"] = func(_ *Sim, _ []Value) Value {
-		return StringVal("Simulator")
+	// -- Region / simulator metadata (Phase 1 G2) ----------------------------
+	m["llGetRegionName"] = func(s *Sim, _ []Value) Value {
+		return StringVal(s.region().Name)
 	}
-	m["llGetSimulatorHostname"] = func(_ *Sim, _ []Value) Value {
-		return StringVal("localhost")
+	m["llGetSimulatorHostname"] = func(s *Sim, _ []Value) Value {
+		return StringVal(s.region().Hostname)
 	}
-	m["llGetRegionTimeDilation"] = func(_ *Sim, _ []Value) Value {
-		return FloatVal(1.0)
+	m["llGetRegionTimeDilation"] = func(s *Sim, _ []Value) Value {
+		return FloatVal(s.region().TimeDilation)
 	}
-	m["llGetRegionFPS"] = func(_ *Sim, _ []Value) Value {
-		return FloatVal(45.0)
+	m["llGetRegionFPS"] = func(s *Sim, _ []Value) Value {
+		return FloatVal(s.region().FPS)
 	}
+	m["llGetRegionCorner"] = func(s *Sim, _ []Value) Value {
+		return PrimVecToVal(s.region().Corner)
+	}
+	m["llGetRegionFlags"] = func(s *Sim, _ []Value) Value {
+		return IntVal(s.region().Flags)
+	}
+	m["llGetRegionAgentCount"] = func(s *Sim, _ []Value) Value {
+		if s.World != nil {
+			return IntVal(int32(len(s.World.Agents())))
+		}
+		return IntVal(0)
+	}
+	m["llGetSimStats"] = func(_ *Sim, _ []Value) Value {
+		return FloatVal(0) // no region statistics modeled
+	}
+	m["llGetGMTclock"] = func(_ *Sim, _ []Value) Value {
+		now := time.Now().UTC()
+		secs := now.Hour()*3600 + now.Minute()*60 + now.Second()
+		return FloatVal(float64(secs))
+	}
+
+	// -- Script memory model (Phase 1 G1) ------------------------------------
+	m["llGetFreeMemory"] = func(s *Sim, _ []Value) Value {
+		return IntVal(s.memLimit - monoUsedMemory)
+	}
+	m["llGetUsedMemory"] = func(_ *Sim, _ []Value) Value {
+		return IntVal(monoUsedMemory)
+	}
+	m["llGetSPMaxMemory"] = func(_ *Sim, _ []Value) Value {
+		return IntVal(monoUsedMemory)
+	}
+	m["llGetMemoryLimit"] = func(s *Sim, _ []Value) Value {
+		return IntVal(s.memLimit)
+	}
+	m["llSetMemoryLimit"] = func(s *Sim, args []Value) Value {
+		// Mono only; the limit may only be lowered, never raised.
+		limit := iarg(args, 0)
+		if limit > 0 && limit <= s.memLimit {
+			s.memLimit = limit
+			return IntVal(1) // TRUE
+		}
+		return IntVal(0) // FALSE
+	}
+
+	// noop registers each named builtin as a void no-op (store-or-log functions
+	// the headless simulator does not model: sound, particles, media, ...).
+	noop := func(names ...string) {
+		for _, n := range names {
+			m[n] = func(_ *Sim, _ []Value) Value { return Value{} }
+		}
+	}
+
+	// -- Render material / texture animation (Phase 1 G3) --------------------
+	m["llGetTextureRot"] = func(s *Sim, args []Value) Value {
+		face := int(iarg(args, 0))
+		s.Prim.Lock()
+		ensureFaces(s.PrimFull)
+		rot := s.Prim.faceFor(face).Rotation
+		s.Prim.Unlock()
+		return FloatVal(float64(rot))
+	}
+	m["llGetRenderMaterial"] = func(s *Sim, args []Value) Value {
+		face := int(iarg(args, 0))
+		s.Prim.Lock()
+		ensureFaces(s.PrimFull)
+		mat := s.Prim.faceFor(face).Material
+		s.Prim.Unlock()
+		return StringVal(mat)
+	}
+	m["llSetRenderMaterial"] = func(s *Sim, args []Value) Value {
+		setFaceMaterial(s.PrimFull, sarg(args, 0), int(iarg(args, 1)))
+		return Value{}
+	}
+	m["llSetLinkRenderMaterial"] = func(s *Sim, args []Value) Value {
+		mat, face := sarg(args, 1), int(iarg(args, 2))
+		for _, p := range s.primsForLink(iarg(args, 0)) {
+			setFaceMaterial(p, mat, face)
+		}
+		return Value{}
+	}
+	m["llIsLinkGLTFMaterial"] = func(_ *Sim, _ []Value) Value {
+		return IntVal(0) // GLTF materials are not modeled
+	}
+	noop("llSetTextureAnim", "llSetLinkTextureAnim", "llSetLinkGLTFOverrides")
+
+	// -- Prim media (Phase 1 G3): store-or-log; setters report STATUS_OK (0),
+	// getters return an empty list, clears are no-ops.
+	statusOK := func(_ *Sim, _ []Value) Value { return IntVal(0) }
+	emptyList := func(_ *Sim, _ []Value) Value { return ListVal(nil) }
+	m["llSetPrimMediaParams"] = statusOK
+	m["llClearPrimMedia"] = statusOK
+	m["llSetLinkMedia"] = statusOK
+	m["llClearLinkMedia"] = statusOK
+	m["llGetPrimMediaParams"] = emptyList
+	m["llGetLinkMedia"] = emptyList
+	m["llParcelMediaQuery"] = emptyList
+	noop("llSetPrimURL", "llRefreshPrimURL", "llParcelMediaCommandList")
+
+	// -- Sound & particles (Phase 1 G4): all unmodeled void no-ops -----------
+	noop(
+		"llPlaySound", "llPlaySoundSlave", "llLoopSound", "llLoopSoundMaster",
+		"llLoopSoundSlave", "llTriggerSound", "llTriggerSoundLimited", "llStopSound",
+		"llPreloadSound", "llSound", "llSoundPreload", "llSetSoundQueueing",
+		"llSetSoundRadius", "llAdjustSoundVolume",
+		"llLinkPlaySound", "llLinkStopSound", "llLinkSetSoundQueueing",
+		"llLinkSetSoundRadius", "llLinkAdjustSoundVolume",
+		"llParticleSystem", "llLinkParticleSystem",
+		"llMakeExplosion", "llMakeFire", "llMakeFountain", "llMakeSmoke",
+	)
+
+	// -- Status flags & data-only physics setters (Phase 1 G5) ---------------
+	m["llSetStatus"] = func(s *Sim, args []Value) Value {
+		flags, on := iarg(args, 0), iarg(args, 1)
+		s.Prim.Lock()
+		if on != 0 {
+			s.Prim.StatusFlags |= flags
+		} else {
+			s.Prim.StatusFlags &^= flags
+		}
+		s.Prim.Unlock()
+		return Value{}
+	}
+	m["llGetStatus"] = func(s *Sim, args []Value) Value {
+		flag := iarg(args, 0)
+		s.Prim.Lock()
+		set := s.Prim.StatusFlags & flag
+		s.Prim.Unlock()
+		if flag != 0 && set == flag {
+			return IntVal(1)
+		}
+		return IntVal(0)
+	}
+	m["llSetForce"] = func(s *Sim, args []Value) Value {
+		f := varg(args, 0)
+		s.Prim.Lock()
+		s.Prim.Force = Vector{float32(f[0]), float32(f[1]), float32(f[2])}
+		s.Prim.Unlock()
+		return Value{}
+	}
+	m["llGetForce"] = func(s *Sim, _ []Value) Value {
+		s.Prim.Lock()
+		f := s.Prim.Force
+		s.Prim.Unlock()
+		return PrimVecToVal(f)
+	}
+	m["llSetTorque"] = func(s *Sim, args []Value) Value {
+		t := varg(args, 0)
+		s.Prim.Lock()
+		s.Prim.Torque = Vector{float32(t[0]), float32(t[1]), float32(t[2])}
+		s.Prim.Unlock()
+		return Value{}
+	}
+	m["llGetTorque"] = func(s *Sim, _ []Value) Value {
+		s.Prim.Lock()
+		t := s.Prim.Torque
+		s.Prim.Unlock()
+		return PrimVecToVal(t)
+	}
+	m["llSetBuoyancy"] = func(s *Sim, args []Value) Value {
+		s.Prim.Lock()
+		s.Prim.Buoyancy = float32(farg(args, 0))
+		s.Prim.Unlock()
+		return Value{}
+	}
+	// Vehicle params have no LSL getters, so storing is unobservable -- no-op
+	// until Phase 5 adds vehicle dynamics.
+	noop(
+		"llSetVehicleType", "llSetVehicleFloatParam", "llSetVehicleVectorParam",
+		"llSetVehicleRotationParam", "llSetVehicleFlags", "llRemoveVehicleFlags",
+	)
 
 	// -- Type checking --------------------------------------------------------
 	m["llGetListEntryType"] = func(_ *Sim, args []Value) Value {

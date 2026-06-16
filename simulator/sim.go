@@ -51,6 +51,10 @@ type Sim struct {
 	permAgent      string
 	AutoGrantPerms bool
 
+	// memLimit is the script's Mono memory budget in bytes (llGetMemoryLimit /
+	// llSetMemoryLimit); the simulator models no real allocation (Phase 1 G1).
+	memLimit int32
+
 	listenMu   sync.Mutex
 	listeners  []listenRecord
 	nextHandle int32
@@ -72,6 +76,7 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 		startT:         time.Now(),
 		permAgent:      NullKey,
 		AutoGrantPerms: true,
+		memLimit:       monoMemoryLimit,
 	}
 	s.builtins = makeBuiltins()
 	s.globals = NewEnv(nil)
@@ -256,6 +261,20 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 	s.globals.Define("ATTACH_LEYE", IntVal(15))
 	s.globals.Define("ATTACH_REYE", IntVal(16))
 	s.globals.Define("ATTACH_NOSE", IntVal(17))
+
+	// STATUS_* flags for llSetStatus / llGetStatus (Phase 1 G5).
+	s.globals.Define("STATUS_PHYSICS", IntVal(0x1))
+	s.globals.Define("STATUS_ROTATE_X", IntVal(0x2))
+	s.globals.Define("STATUS_ROTATE_Y", IntVal(0x4))
+	s.globals.Define("STATUS_ROTATE_Z", IntVal(0x8))
+	s.globals.Define("STATUS_PHANTOM", IntVal(0x10))
+	s.globals.Define("STATUS_SANDBOX", IntVal(0x20))
+	s.globals.Define("STATUS_BLOCK_GRAB", IntVal(0x40))
+	s.globals.Define("STATUS_DIE_AT_EDGE", IntVal(0x80))
+	s.globals.Define("STATUS_RETURN_AT_EDGE", IntVal(0x100))
+	s.globals.Define("STATUS_CAST_SHADOWS", IntVal(0x200))
+	s.globals.Define("STATUS_BLOCK_GRAB_OBJECT", IntVal(0x400))
+	s.globals.Define("STATUS_DIE_AT_NO_ENTRY", IntVal(0x800))
 
 	// LINKSETDATA_* action constants for the linkset_data event.
 	s.globals.Define("LINKSETDATA_RESET", IntVal(0))

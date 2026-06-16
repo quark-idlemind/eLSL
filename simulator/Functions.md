@@ -13,7 +13,7 @@ Status values:
 | llAddToLandBanList | Missing | No parcel/land system |
 | llAddToLandPassList | Missing | No parcel/land system |
 | llAdjustDamage | Missing | No damage system |
-| llAdjustSoundVolume | Missing | No sound system |
+| llAdjustSoundVolume | Stub | No-op; sound not modeled (G4) |
 | llAgentInExperience | Missing | No experience system |
 | llAllowInventoryDrop | Stub | No-op; inventory drop not modeled |
 | llAngleBetween | Implemented | |
@@ -38,8 +38,8 @@ Status values:
 | llClearCameraParams | Missing | No camera system |
 | llClearExperience | Missing | No experience system |
 | llClearExperiencePermissions | Missing | No experience system |
-| llClearLinkMedia | Missing | No media system |
-| llClearPrimMedia | Missing | No media system |
+| llClearLinkMedia | Stub | Returns STATUS_OK; media not modeled (G3) |
+| llClearPrimMedia | Stub | Returns STATUS_OK; media not modeled (G3) |
 | llCloseRemoteDataChannel | Missing | No XML-RPC |
 | llCloud | Missing | No environment simulation |
 | llCollisionFilter | Missing | No physics |
@@ -126,10 +126,10 @@ Status values:
 | llGetExperienceDetails | Missing | No experience system |
 | llGetExperienceErrorMessage | Missing | No experience system |
 | llGetExperienceList | Missing | No experience system |
-| llGetForce | Missing | No physics |
-| llGetFreeMemory | Missing | Returns zero; no Mono memory model |
+| llGetForce | Partial | Returns the stored force vector (G5) |
+| llGetFreeMemory | Partial | memLimit - fixed used estimate; no real allocation (G1) |
 | llGetFreeURLs | Missing | No URL system |
-| llGetGMTclock | Missing | |
+| llGetGMTclock | Implemented | Seconds since UTC midnight (G2) |
 | llGetGeometricCenter | Missing | No geometry system |
 | llGetHTTPHeader | Missing | No HTTP server |
 | llGetHealth | Missing | No damage/health system |
@@ -144,7 +144,7 @@ Status values:
 | llGetKey | Implemented | Returns prim UUID |
 | llGetLandOwnerAt | Missing | No parcel system |
 | llGetLinkKey | Implemented | |
-| llGetLinkMedia | Missing | No media system |
+| llGetLinkMedia | Stub | Returns empty list; media not modeled (G3) |
 | llGetLinkName | Implemented | Name of prim at link; NULL_KEY if out of bounds |
 | llGetLinkNumber | Implemented | 0 for single-prim, else 1-based link index |
 | llGetLinkNumberOfSides | Missing | No geometry system |
@@ -157,7 +157,7 @@ Status values:
 | llGetMass | Missing | No physics |
 | llGetMassMKS | Missing | No physics |
 | llGetMaxScaleFactor | Missing | No geometry system |
-| llGetMemoryLimit | Missing | Returns zero; no Mono memory model |
+| llGetMemoryLimit | Partial | Returns the script's memory limit, default 65536 (G1) |
 | llGetMinScaleFactor | Missing | No geometry system |
 | llGetMoonDirection | Missing | No environment simulation |
 | llGetMoonRotation | Missing | No environment simulation |
@@ -188,48 +188,48 @@ Status values:
 | llGetPermissionsKey | Implemented | Returns the agent permissions are held for, else NULL_KEY (Category D) |
 | llGetPhysicsMaterial | Missing | No physics |
 | llGetPos | Implemented | |
-| llGetPrimMediaParams | Missing | No media system |
+| llGetPrimMediaParams | Stub | Returns empty list; media not modeled (G3) |
 | llGetPrimitiveParams | Implemented | All documented PRIM_* codes; unset codes return SL defaults; PRIM_PROJECTOR is write-only |
-| llGetRegionAgentCount | Missing | No region/avatar system |
-| llGetRegionCorner | Missing | No region system |
+| llGetRegionAgentCount | Implemented | Counts registered agents (G2) |
+| llGetRegionCorner | Implemented | From RegionInfo (configurable global corner) (G2) |
 | llGetRegionDayLength | Missing | No environment simulation |
 | llGetRegionDayOffset | Missing | No environment simulation |
-| llGetRegionFPS | Partial | Returns fixed 45.0 |
-| llGetRegionFlags | Missing | No region system |
+| llGetRegionFPS | Implemented | From RegionInfo (default 45.0) (G2) |
+| llGetRegionFlags | Implemented | From RegionInfo (default 0) (G2) |
 | llGetRegionMoonDirection | Missing | No environment simulation |
 | llGetRegionMoonRotation | Missing | No environment simulation |
-| llGetRegionName | Partial | Returns fixed "Simulator" |
+| llGetRegionName | Implemented | From configurable RegionInfo (default "Simulator") (G2) |
 | llGetRegionSunDirection | Missing | No environment simulation |
 | llGetRegionSunRotation | Missing | No environment simulation |
-| llGetRegionTimeDilation | Partial | Returns fixed 1.0 |
+| llGetRegionTimeDilation | Implemented | From RegionInfo (default 1.0) (G2) |
 | llGetRegionTimeOfDay | Missing | No environment simulation |
-| llGetRenderMaterial | Missing | No rendering system |
+| llGetRenderMaterial | Implemented | Per-face render-material name (stored as data) (G3) |
 | llGetRootPosition | Implemented | |
 | llGetRootRotation | Implemented | |
 | llGetRot | Implemented | |
-| llGetSPMaxMemory | Missing | No Mono memory model |
+| llGetSPMaxMemory | Partial | Fixed estimate; no real allocation (G1) |
 | llGetScale | Implemented | |
 | llGetScriptName | Implemented | |
 | llGetScriptState | Stub | Always returns 1 (running) |
-| llGetSimStats | Missing | No region stats |
-| llGetSimulatorHostname | Partial | Returns fixed "localhost" |
+| llGetSimStats | Stub | Returns 0; no region statistics modeled (G2) |
+| llGetSimulatorHostname | Implemented | From RegionInfo (default "localhost") (G2) |
 | llGetStartParameter | Missing | No rez system |
 | llGetStartString | Missing | No rez system |
 | llGetStaticPath | Missing | No pathfinding system |
-| llGetStatus | Missing | No physics/status flags |
+| llGetStatus | Implemented | Reads a stored status flag (G5) |
 | llGetSubString | Implemented | |
 | llGetSunDirection | Missing | No environment simulation |
 | llGetSunRotation | Missing | No environment simulation |
 | llGetTexture | Implemented | Per-face texture (stored as data) |
 | llGetTextureOffset | Implemented | Per-face texture offset (stored as data) |
-| llGetTextureRot | Missing | No visual properties |
+| llGetTextureRot | Implemented | Per-face texture rotation (set by llRotateTexture) (G3) |
 | llGetTextureScale | Implemented | Per-face texture scale/repeats (stored as data) |
 | llGetTime | Implemented | |
 | llGetTimeOfDay | Missing | No environment simulation |
 | llGetTimestamp | Implemented | |
-| llGetTorque | Missing | No physics |
+| llGetTorque | Partial | Returns the stored torque vector (G5) |
 | llGetUnixTime | Implemented | |
-| llGetUsedMemory | Missing | No Mono memory model |
+| llGetUsedMemory | Partial | Fixed estimate; no real allocation (G1) |
 | llGetUsername | Implemented | Agent login username; "" for non-agents (Category F) |
 | llGetVel | Missing | No physics |
 | llGetVisualParams | Missing | No avatar appearance system |
@@ -252,7 +252,7 @@ Status values:
 | llInstantMessage | Partial | Logs message to output; not delivered to avatar |
 | llIntegerToBase64 | Implemented | Big-endian 4 bytes; in-world validated |
 | llIsFriend | Missing | No social/friend system |
-| llIsLinkGLTFMaterial | Missing | No GLTF/rendering system |
+| llIsLinkGLTFMaterial | Stub | Returns FALSE; GLTF materials not modeled (G3) |
 | llJson2List | Implemented | Typed numbers, nested->JSON string, true/false/null->JSON_* consts; in-world validated |
 | llJsonGetValue | Implemented | |
 | llJsonSetValue | Implemented | |
@@ -261,13 +261,13 @@ Status values:
 | llKeyCountKeyValue | Missing | No experience key-value store |
 | llKeysKeyValue | Missing | No experience key-value store |
 | llLinear2sRGB | Implemented | sRGB transfer per component; in-world validated |
-| llLinkAdjustSoundVolume | Missing | No sound system |
-| llLinkParticleSystem | Missing | No particle system |
-| llLinkPlaySound | Missing | No sound system |
-| llLinkSetSoundQueueing | Missing | No sound system |
-| llLinkSetSoundRadius | Missing | No sound system |
+| llLinkAdjustSoundVolume | Stub | No-op; sound not modeled (G4) |
+| llLinkParticleSystem | Stub | No-op; particles not modeled (G4) |
+| llLinkPlaySound | Stub | No-op; sound not modeled (G4) |
+| llLinkSetSoundQueueing | Stub | No-op; sound not modeled (G4) |
+| llLinkSetSoundRadius | Stub | No-op; sound not modeled (G4) |
 | llLinkSitTarget | Missing | No sit system |
-| llLinkStopSound | Missing | No sound system |
+| llLinkStopSound | Stub | No-op; sound not modeled (G4) |
 | llLinksetDataAvailable | Implemented | |
 | llLinksetDataCountFound | Implemented | |
 | llLinksetDataCountKeys | Implemented | |
@@ -308,14 +308,14 @@ Status values:
 | llLog | Implemented | |
 | llLog10 | Implemented | |
 | llLookAt | Missing | No physics/animation |
-| llLoopSound | Missing | No sound system |
-| llLoopSoundMaster | Missing | No sound system |
-| llLoopSoundSlave | Missing | No sound system |
+| llLoopSound | Stub | No-op; sound not modeled (G4) |
+| llLoopSoundMaster | Stub | No-op; sound not modeled (G4) |
+| llLoopSoundSlave | Stub | No-op; sound not modeled (G4) |
 | llMD5String | Implemented | md5(msg + ":" + nonce); in-world validated |
-| llMakeExplosion | Missing | No particle/legacy system |
-| llMakeFire | Missing | No particle/legacy system |
-| llMakeFountain | Missing | No particle/legacy system |
-| llMakeSmoke | Missing | No particle/legacy system |
+| llMakeExplosion | Stub | No-op (legacy); particles not modeled (G4) |
+| llMakeFire | Stub | No-op (legacy); particles not modeled (G4) |
+| llMakeFountain | Stub | No-op (legacy); particles not modeled (G4) |
+| llMakeSmoke | Stub | No-op (legacy); particles not modeled (G4) |
 | llManageEstateAccess | Missing | No estate system |
 | llMapBeacon | Missing | No map system |
 | llMapDestination | Missing | No map system |
@@ -332,23 +332,23 @@ Status values:
 | llOrd | Implemented | |
 | llOverMyLand | Missing | No parcel system |
 | llOwnerSay | Implemented | Outputs to stdout |
-| llParcelMediaCommandList | Missing | No media/parcel system |
-| llParcelMediaQuery | Missing | No media/parcel system |
+| llParcelMediaCommandList | Stub | No-op; parcel media not modeled (G3) |
+| llParcelMediaQuery | Stub | Returns empty list; parcel media not modeled (G3) |
 | llParseString2List | Implemented | |
 | llParseStringKeepNulls | Implemented | |
-| llParticleSystem | Missing | No particle system |
+| llParticleSystem | Stub | No-op; particles not modeled (G4) |
 | llPassCollisions | Missing | No physics |
 | llPassTouches | Partial | No-op for root prim; limited modeling |
 | llPatrolPoints | Missing | No pathfinding system |
-| llPlaySound | Missing | No sound system |
-| llPlaySoundSlave | Missing | No sound system |
+| llPlaySound | Stub | No-op; sound not modeled (G4) |
+| llPlaySoundSlave | Stub | No-op; sound not modeled (G4) |
 | llPointAt | Missing | No avatar animation system |
 | llPow | Implemented | |
-| llPreloadSound | Missing | No sound system |
+| llPreloadSound | Stub | No-op; sound not modeled (G4) |
 | llPursue | Missing | No pathfinding system |
 | llPushObject | Missing | No physics |
 | llReadKeyValue | Missing | No experience key-value store |
-| llRefreshPrimURL | Missing | No media system |
+| llRefreshPrimURL | Stub | No-op (deprecated); media not modeled (G3) |
 | llRegionSay | Implemented | No distance limit broadcast |
 | llRegionSayTo | Implemented | Targeted delivery by UUID |
 | llReleaseCamera | Missing | No camera system |
@@ -361,7 +361,7 @@ Status values:
 | llRemoveFromLandBanList | Missing | No parcel system |
 | llRemoveFromLandPassList | Missing | No parcel system |
 | llRemoveInventory | Implemented | Removes item; stops script if self-removed |
-| llRemoveVehicleFlags | Missing | No vehicle system |
+| llRemoveVehicleFlags | Stub | No-op; vehicle dynamics deferred (G5) |
 | llReplaceAgentEnvironment | Missing | No environment system |
 | llReplaceEnvironment | Missing | No environment system |
 | llReplaceSubString | Implemented | count 0/all, >0 left, <0 right; in-world validated |
@@ -415,7 +415,7 @@ Status values:
 | llSetAlpha | Implemented | Per-face alpha, clamped 0..1 (stored as data) |
 | llSetAngularVelocity | Missing | No physics |
 | llSetAnimationOverride | Missing | No avatar animation system |
-| llSetBuoyancy | Missing | No physics |
+| llSetBuoyancy | Partial | Stores buoyancy; no dynamics (G5) |
 | llSetCameraAtOffset | Missing | No camera system |
 | llSetCameraEyeOffset | Missing | No camera system |
 | llSetCameraParams | Missing | No camera system |
@@ -425,7 +425,7 @@ Status values:
 | llSetDamage | Missing | No damage system |
 | llSetEnvironment | Missing | No environment system |
 | llSetExperienceKey | Missing | No experience system |
-| llSetForce | Missing | No physics |
+| llSetForce | Partial | Stores the force vector; no dynamics (G5) |
 | llSetForceAndTorque | Missing | No physics |
 | llSetGroundTexture | Missing | No terrain system |
 | llSetHoverHeight | Missing | No physics |
@@ -434,16 +434,16 @@ Status values:
 | llSetLinkAlpha | Implemented | Per-link per-face alpha; LINK_SET/ALL_OTHERS/ALL_CHILDREN |
 | llSetLinkCamera | Missing | No camera system |
 | llSetLinkColor | Implemented | Per-link per-face RGB; LINK_SET/ALL_OTHERS/ALL_CHILDREN |
-| llSetLinkGLTFOverrides | Missing | No GLTF/rendering system |
-| llSetLinkMedia | Missing | No media system |
+| llSetLinkGLTFOverrides | Stub | No-op; GLTF materials not modeled (G3) |
+| llSetLinkMedia | Stub | Returns STATUS_OK; media not modeled (G3) |
 | llSetLinkPrimitiveParams | Implemented | All documented PRIM_* codes; LINK_SET/ALL_OTHERS/ALL_CHILDREN |
 | llSetLinkPrimitiveParamsFast | Implemented | Same as llSetLinkPrimitiveParams |
-| llSetLinkRenderMaterial | Missing | No rendering system |
+| llSetLinkRenderMaterial | Implemented | Per-link per-face render-material (stored as data) (G3) |
 | llSetLinkSitFlags | Missing | No sit system |
 | llSetLinkTexture | Implemented | Per-link per-face texture; LINK_SET/ALL_OTHERS/ALL_CHILDREN |
-| llSetLinkTextureAnim | Missing | No visual properties |
+| llSetLinkTextureAnim | Stub | No-op; texture animation not modeled (G3) |
 | llSetLocalRot | Implemented | |
-| llSetMemoryLimit | Missing | No Mono memory model |
+| llSetMemoryLimit | Partial | Lowers the tracked limit (Mono only); TRUE on success (G1) |
 | llSetObjectDesc | Implemented | |
 | llSetObjectName | Implemented | |
 | llSetObjectPermMask | Missing | No permissions system |
@@ -452,30 +452,30 @@ Status values:
 | llSetPayPrice | Missing | No economy system |
 | llSetPhysicsMaterial | Missing | No physics |
 | llSetPos | Implemented | |
-| llSetPrimMediaParams | Missing | No media system |
-| llSetPrimURL | Missing | No media system |
+| llSetPrimMediaParams | Stub | Returns STATUS_OK; media not modeled (G3) |
+| llSetPrimURL | Stub | No-op (deprecated); media not modeled (G3) |
 | llSetPrimitiveParams | Implemented | All documented PRIM_* codes stored; pos/size/rot/type/name/desc/text/texture/color map to real prim state, the rest are generic store/retrieve |
 | llSetRegionPos | Missing | No region positioning |
 | llSetRemoteScriptAccessPin | Stub | No-op |
-| llSetRenderMaterial | Missing | No rendering system |
+| llSetRenderMaterial | Implemented | Stores per-face render-material name (G3) |
 | llSetRot | Implemented | |
 | llSetScale | Implemented | |
 | llSetScriptState | Stub | No-op |
 | llSetSitText | Missing | No UI system |
-| llSetSoundQueueing | Missing | No sound system |
-| llSetSoundRadius | Missing | No sound system |
-| llSetStatus | Missing | No physics/status flags |
+| llSetSoundQueueing | Stub | No-op; sound not modeled (G4) |
+| llSetSoundRadius | Stub | No-op; sound not modeled (G4) |
+| llSetStatus | Implemented | Stores the status-flag bitmask (G5) |
 | llSetText | Implemented | Stores text/color/alpha; read back via PRIM_TEXT |
 | llSetTexture | Implemented | Per-face texture UUID (stored as data) |
-| llSetTextureAnim | Missing | No visual properties |
+| llSetTextureAnim | Stub | No-op; texture animation not modeled (G3) |
 | llSetTimerEvent | Partial | Stores interval; no goroutine auto-fires timer events |
-| llSetTorque | Missing | No physics |
+| llSetTorque | Partial | Stores the torque vector; no dynamics (G5) |
 | llSetTouchText | Missing | No UI system |
-| llSetVehicleFlags | Missing | No vehicle system |
-| llSetVehicleFloatParam | Missing | No vehicle system |
-| llSetVehicleRotationParam | Missing | No vehicle system |
-| llSetVehicleType | Missing | No vehicle system |
-| llSetVehicleVectorParam | Missing | No vehicle system |
+| llSetVehicleFlags | Stub | No-op; vehicle dynamics deferred (G5) |
+| llSetVehicleFloatParam | Stub | No-op; vehicle dynamics deferred (G5) |
+| llSetVehicleRotationParam | Stub | No-op; vehicle dynamics deferred (G5) |
+| llSetVehicleType | Stub | No-op; vehicle dynamics deferred (G5) |
+| llSetVehicleVectorParam | Stub | No-op; vehicle dynamics deferred (G5) |
 | llSetVelocity | Missing | No physics |
 | llShout | Implemented | 100m broadcast; channel 0 goes to stdout |
 | llSignRSA | Implemented | PKCS#1 v1.5 base64 sig; key passed in PEM; in-world validated |
@@ -483,8 +483,8 @@ Status values:
 | llSitOnLink | Missing | No sit system |
 | llSitTarget | Missing | No sit system |
 | llSleep | Stub | No-op; deliberately skipped in simulation |
-| llSound | Missing | No sound system |
-| llSoundPreload | Missing | No sound system |
+| llSound | Stub | No-op (deprecated); sound not modeled (G4) |
+| llSoundPreload | Stub | No-op (deprecated); sound not modeled (G4) |
 | llSqrt | Implemented | |
 | llStartAnimation | Missing | No avatar animation system |
 | llStartObjectAnimation | Missing | No object animation system |
@@ -494,7 +494,7 @@ Status values:
 | llStopMoveToTarget | Missing | No physics |
 | llStopObjectAnimation | Missing | No object animation system |
 | llStopPointAt | Missing | No avatar animation system |
-| llStopSound | Missing | No sound system |
+| llStopSound | Stub | No-op; sound not modeled (G4) |
 | llStringLength | Implemented | |
 | llStringToBase64 | Implemented | |
 | llStringTrim | Implemented | |
@@ -514,8 +514,8 @@ Status values:
 | llToUpper | Implemented | |
 | llTransferLindenDollars | Missing | No economy system |
 | llTransferOwnership | Missing | No ownership system |
-| llTriggerSound | Missing | No sound system |
-| llTriggerSoundLimited | Missing | No sound system |
+| llTriggerSound | Stub | No-op; sound not modeled (G4) |
+| llTriggerSoundLimited | Stub | No-op; sound not modeled (G4) |
 | llUnSit | Missing | No sit system |
 | llUnescapeURL | Implemented | Decodes %XX (case-insensitive), '+' kept literal; in-world validated |
 | llUpdateCharacter | Missing | No pathfinding system |

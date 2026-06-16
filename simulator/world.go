@@ -27,12 +27,33 @@ type ScriptLoader func(name string, src []byte) *script.Script
 // script in its own goroutine (the interactive CLI); otherwise scripts are left
 // for the caller to drive synchronously (tests), and DrainAll runs them to
 // quiescence.
+// RegionInfo holds the configurable region/simulator metadata returned by the
+// llGetRegion* family (Phase 1 G2).  defaultRegion seeds a new World.
+type RegionInfo struct {
+	Name         string  // llGetRegionName
+	Corner       Vector  // llGetRegionCorner (global SW corner)
+	Flags        int32   // llGetRegionFlags bitmask
+	FPS          float64 // llGetRegionFPS
+	TimeDilation float64 // llGetRegionTimeDilation
+	Hostname     string  // llGetSimulatorHostname
+}
+
+var defaultRegion = RegionInfo{
+	Name:         "Simulator",
+	Corner:       Vector{256000, 256000, 0},
+	Flags:        0,
+	FPS:          45.0,
+	TimeDilation: 1.0,
+	Hostname:     "localhost",
+}
+
 type World struct {
 	mu      sync.Mutex
 	objects []*Object
 	agents  []*Agent
 	sims    []*Sim
 	dialogs []*PendingDialog
+	region  RegionInfo
 
 	out    io.Writer
 	loader ScriptLoader
@@ -44,7 +65,21 @@ type World struct {
 // loader, and async mode default to off; configure them with the setters before
 // starting scripts that need them.
 func NewWorld(objects ...*Object) *World {
-	return &World{objects: append([]*Object(nil), objects...)}
+	return &World{objects: append([]*Object(nil), objects...), region: defaultRegion}
+}
+
+// Region returns the world's region metadata.
+func (w *World) Region() RegionInfo {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.region
+}
+
+// SetRegion replaces the world's region metadata.
+func (w *World) SetRegion(r RegionInfo) {
+	w.mu.Lock()
+	w.region = r
+	w.mu.Unlock()
 }
 
 // SetOutput sets the writer new sims started by this World inherit.

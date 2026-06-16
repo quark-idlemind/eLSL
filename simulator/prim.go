@@ -90,6 +90,7 @@ type Face struct {
 	Rotation float32 // texture rotation in radians
 	Color    Vector  // <r, g, b> in 0..1
 	Alpha    float32 // opacity in 0..1
+	Material string  // render-material name/UUID (llSetRenderMaterial); "" = none
 
 	// params holds the per-face PRIM_* parameters stored generically (bump/shiny,
 	// fullbright, texgen, glow, specular/normal maps, alpha mode, GLTF material,
@@ -267,6 +268,13 @@ type PrimBase struct {
 	// primParamSpecs table.  nil until first written; reads fall back to the
 	// per-code default.
 	params map[int32][]Value
+
+	// Physics data stored as values only -- no dynamics are simulated (Phase 5
+	// would add real motion).  StatusFlags is the llSetStatus bitmask.
+	StatusFlags int32
+	Force       Vector
+	Torque      Vector
+	Buoyancy    float32
 
 	Scripts   []*Sim          // Scripts running in this prim
 	Inventory []InventoryItem // Items in this prim's inventory
