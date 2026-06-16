@@ -478,7 +478,7 @@ Status values:
 | llSetVehicleVectorParam | Missing | No vehicle system |
 | llSetVelocity | Missing | No physics |
 | llShout | Implemented | 100m broadcast; channel 0 goes to stdout |
-| llSignRSA | Missing | Needs an RSA private key managed by SL; not purely computable |
+| llSignRSA | Implemented | PKCS#1 v1.5 base64 sig; key passed in PEM; in-world validated |
 | llSin | Implemented | |
 | llSitOnLink | Missing | No sit system |
 | llSitTarget | Missing | No sit system |
@@ -523,7 +523,7 @@ Status values:
 | llVecDist | Implemented | |
 | llVecMag | Implemented | |
 | llVecNorm | Implemented | |
-| llVerifyRSA | Missing | No cryptography system |
+| llVerifyRSA | Implemented | PKCS#1 v1.5 verify; key passed in PEM; in-world validated |
 | llVolumeDetect | Missing | No physics |
 | llWanderWithin | Missing | No pathfinding system |
 | llWater | Missing | No terrain/water system |

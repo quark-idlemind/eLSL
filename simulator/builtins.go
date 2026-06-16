@@ -243,6 +243,12 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llHash"] = func(_ *Sim, args []Value) Value {
 		return fromLSLInt(lsl.LLHash(toLSLString(args, 0)))
 	}
+	m["llSignRSA"] = func(_ *Sim, args []Value) Value {
+		return fromLSLString(lsl.LLSignRSA(toLSLString(args, 0), toLSLString(args, 1), toLSLString(args, 2)))
+	}
+	m["llVerifyRSA"] = func(_ *Sim, args []Value) Value {
+		return fromLSLInt(lsl.LLVerifyRSA(toLSLString(args, 0), toLSLString(args, 1), toLSLString(args, 2), toLSLString(args, 3)))
+	}
 	m["llXorBase64"] = func(_ *Sim, args []Value) Value {
 		return fromLSLString(lsl.LLXorBase64(toLSLString(args, 0), toLSLString(args, 1)))
 	}
