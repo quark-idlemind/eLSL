@@ -119,6 +119,7 @@ object).
 | `[OBJECT] sayto CHANNEL MESSAGE` | Deliver chat directly to one prim, bypassing range |
 | `[OBJECT] touch [FACE] [[x,y] ...]` | Send touch_start / touch / touch_end to a prim |
 | `create NAME [X Y Z]` | Spawn a 0.5 m cube named NAME into the world (becomes the default) |
+| `reply TEXT...` | Answer the avatar's pending llDialog button / llTextBox text |
 | `default OBJECT` | Change the default target prim |
 | `avatar UUID` | Set the avatar UUID reported as the chat sender |
 | `file PATH` | Read and execute commands from a file |

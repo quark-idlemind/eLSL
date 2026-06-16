@@ -845,3 +845,41 @@ func TestProcessCommandCreateNoArgs(t *testing.T) {
 		t.Errorf("create with no args should register nothing, got %d", len(state.World.Objects()))
 	}
 }
+
+// ---------------------------------------------------------------------------
+// ProcessCommand: reply -- answer a dialog/text box (Category H)
+// ---------------------------------------------------------------------------
+
+func TestProcessCommandReply(t *testing.T) {
+	const avatar = "cccc1111-0000-0000-0000-000000000001"
+	src := `default {
+		state_entry() {
+			llListen(9, "", "", "");
+			llDialog("` + avatar + `", "?", ["A", "B"], 9);
+		}
+		listen(integer ch, string nm, key id, string msg) { llOwnerSay("got:" + msg); }
+	}`
+	result := script.New(nil).Parse(os.Stdout, "test", []byte(src))
+	if result.Fatal || result.Script == nil || result.Script.Failed {
+		t.Fatal("parse failed")
+	}
+	box := cliBox("Obj", Vector{128, 128, 20})
+	world := NewWorld(box.Object)
+	world.AddAgent(NewAgent(avatar, "Replier", cliOrigin))
+
+	var buf bytes.Buffer
+	sim := New(result.Script, box, &buf)
+	sim.World = world
+	box.Base().Scripts = []*Sim{sim}
+	sim.Drain("default") // opens the dialog + registers the listen
+
+	state := &CLIState{AvatarID: avatar, AvatarName: "Replier", Default: box, World: world}
+	if !ProcessCommand(tokenize(t, "reply A"), state) {
+		t.Fatal("reply command should continue")
+	}
+	sim.DrainPending()
+
+	if got := buf.String(); !strings.Contains(got, "got:A") {
+		t.Errorf("expected the script to receive button A as a listen, got %q", got)
+	}
+}

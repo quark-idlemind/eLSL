@@ -76,7 +76,7 @@ Status values:
 | llDetectedTouchUV | Implemented | Touch detection context; mirrors the CLI [s,t], else TOUCH_INVALID_TEXCOORD |
 | llDetectedType | Implemented | Reads the event detection context (Category G); 0 if unset |
 | llDetectedVel | Implemented | Reads the event detection context (Category G); <0,0,0> if unset |
-| llDialog | Partial | Logs dialog text to output; not delivered to avatar |
+| llDialog | Implemented | Registers a pending dialog; a driver reply arrives as a listen on the channel (Category H) |
 | llDie | Implemented | Removes the object from the world and stops its scripts (Category E) |
 | llDumpList2String | Implemented | |
 | llEdgeOfWorld | Missing | No world boundary simulation |
@@ -509,7 +509,7 @@ Status values:
 | llTeleportAgent | Missing | No teleport system |
 | llTeleportAgentGlobalCoords | Missing | No teleport system |
 | llTeleportAgentHome | Missing | No teleport system |
-| llTextBox | Missing | No UI system |
+| llTextBox | Implemented | Registers a pending text box; a driver reply arrives as a listen on the channel (Category H) |
 | llToLower | Implemented | |
 | llToUpper | Implemented | |
 | llTransferLindenDollars | Missing | No economy system |

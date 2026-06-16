@@ -53,6 +53,14 @@ are given the box is placed there; otherwise it spawns at the avatar position.
 The cube has no scripts -- scripts elsewhere (or given to it) can reshape it via
 the PRIM_* setters.
 
+### reply TEXT...
+
+Answers the most recent dialog or text box (llDialog / llTextBox) shown to the
+current avatar.  The remaining tokens form the response: a button label for a
+dialog (which must match one of the offered buttons) or arbitrary text for a
+text box.  The reply is delivered to the opening script as a `listen` event on
+the dialog's channel, with the avatar as the sender.
+
 ### quit
 
 Exit the simulation.

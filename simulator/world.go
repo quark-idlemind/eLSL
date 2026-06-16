@@ -32,6 +32,7 @@ type World struct {
 	objects []*Object
 	agents  []*Agent
 	sims    []*Sim
+	dialogs []*PendingDialog
 
 	out    io.Writer
 	loader ScriptLoader

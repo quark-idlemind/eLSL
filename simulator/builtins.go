@@ -121,9 +121,41 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		}
 		return Value{}
 	}
+	// llDialog (Category H): show a button dialog to an avatar.  The reply
+	// arrives as a listen on the given channel once a driver answers it.
 	m["llDialog"] = func(s *Sim, args []Value) Value {
-		if len(args) >= 2 {
-			fmt.Fprintf(s.Out, "[dialog] %s\n", args[1].String())
+		avatar := sarg(args, 0)
+		msg := sarg(args, 1)
+		channel := iarg(args, 3)
+		var buttons []string
+		for _, b := range larg(args, 2) {
+			buttons = append(buttons, b.String())
+		}
+		if len(buttons) == 0 {
+			buttons = []string{"OK"} // SL shows a lone OK button for an empty list
+		}
+		fmt.Fprintf(s.Out, "[dialog] to %s ch %d: %s %v\n", avatar, channel, msg, buttons)
+		if s.World != nil {
+			s.World.AddDialog(&PendingDialog{
+				Agent: avatar, Channel: channel, Message: msg,
+				Buttons: buttons, Source: s.Prim,
+			})
+		}
+		return Value{}
+	}
+
+	// llTextBox (Category H): show a text-entry box to an avatar; the typed text
+	// arrives as a listen on the given channel.
+	m["llTextBox"] = func(s *Sim, args []Value) Value {
+		avatar := sarg(args, 0)
+		msg := sarg(args, 1)
+		channel := iarg(args, 2)
+		fmt.Fprintf(s.Out, "[textbox] to %s ch %d: %s\n", avatar, channel, msg)
+		if s.World != nil {
+			s.World.AddDialog(&PendingDialog{
+				Agent: avatar, Channel: channel, Message: msg,
+				Source: s.Prim, TextBox: true,
+			})
 		}
 		return Value{}
 	}

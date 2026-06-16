@@ -244,6 +244,26 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 		sayToTarget(state, t, ch, msg)
 		return true
 
+	case "reply":
+		// Answer the most recent dialog/text box shown to the current avatar
+		// (Category H).  The remaining tokens form the button label or typed
+		// text; the reply is delivered as a listen on the dialog's channel.
+		if state.World == nil {
+			fmt.Fprintln(os.Stderr, "reply: no world registry")
+			return true
+		}
+		parts := make([]string, 0, len(args))
+		for _, a := range args {
+			if str, err := a.AsString(); err == nil {
+				parts = append(parts, str)
+			}
+		}
+		response := strings.Join(parts, " ")
+		if !state.World.ReplyDialog(state.AvatarID, response) {
+			fmt.Fprintln(os.Stderr, "reply: no pending dialog for the avatar (or invalid button)")
+		}
+		return true
+
 	case "list":
 		obj := (*Object)(nil)
 		if target != nil {
