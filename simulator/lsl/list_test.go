@@ -187,8 +187,8 @@ func TestList2ListStrided(t *testing.T) {
 		{0, -1, 0, src, "stride < 1 treated as 1"},
 		{2, 4, 1, List{Integer(2), Integer(3), Integer(4)}, "stride 1 sub-range"},
 		{0, 0, 2, List{Integer(0)}, "single element"},
-		{5, 1, 1, List{Integer(0), Integer(1), Integer(5), Integer(6)}, "start>end exclusion, stride 1"},
-		{5, 1, 2, List{Integer(0), Integer(6)}, "start>end exclusion, stride 2"},
+		{5, 1, 1, List{Integer(0), Integer(1), Integer(2), Integer(3), Integer(4), Integer(5), Integer(6)}, "start>end resets to whole list, stride 1"},
+		{5, 1, 2, List{Integer(0), Integer(2), Integer(4), Integer(6)}, "start>end resets to whole list, stride 2"},
 	}
 	for _, c := range cases {
 		got := LLList2ListStrided(src, c.start, c.end, c.stride)
@@ -204,7 +204,7 @@ func TestList2ListStrided(t *testing.T) {
 		t.Errorf("negative start: got %v, want [10,12]", got)
 	}
 	if got := LLList2ListStrided(neg, 2, 1, 0); !equalLists(got, List{Integer(10), Integer(11), Integer(12), Integer(13)}) {
-		t.Errorf("exclusion covering all: got %v", got)
+		t.Errorf("inverted range resets to whole list: got %v", got)
 	}
 }
 

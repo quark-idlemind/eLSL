@@ -135,8 +135,10 @@ func LLList2List(l List, start, end Integer) List {
 // LLList2ListStrided returns the elements of src whose flat index is a multiple
 // of stride and lies within the inclusive range [start, end].  start and end
 // are negative-normalized like LLList2List; a stride < 1 is treated as 1.  When
-// start > end the range is the wiki-documented exclusion union [0, end] +
-// [start, len-1].  (LSL wiki examples: llList2ListStrided([0..6], 0, -1, 2) ==
+// start > end the range is reset to the whole list -- NOT an exclusion union as
+// the wiki's prose implies (ground-truthed in-world 2026-06-15:
+// llList2ListStrided([0..6], 5, 1, 1) == [0..6] and (..., 5, 1, 2) ==
+// [0,2,4,6]).  (LSL wiki examples: llList2ListStrided([0..6], 0, -1, 2) ==
 // [0,2,4,6]; llList2ListStrided([0..6], 1, -1, 2) == [2,4,6].)
 func LLList2ListStrided(src List, start, end, stride Integer) List {
 	n := len(src)
@@ -146,29 +148,22 @@ func LLList2ListStrided(src List, start, end, stride Integer) List {
 	}
 	st := lslIdx(start, n)
 	en := lslIdx(end, n)
-	result := List{}
-	// addRange appends src[i] for every i in [lo, hi] that is a multiple of
-	// step, clamping the bounds into the valid index range.
-	addRange := func(lo, hi int) {
-		if lo < 0 {
-			lo = 0
-		}
-		if hi > n-1 {
-			hi = n - 1
-		}
-		i := lo
-		if r := i % step; r != 0 { // advance to the first multiple of step >= lo
-			i += step - r
-		}
-		for ; i <= hi; i += step {
-			result = append(result, src[i])
-		}
-	}
 	if st > en {
-		addRange(0, en)
-		addRange(st, n-1)
-	} else {
-		addRange(st, en)
+		st, en = 0, n-1 // inverted range -> whole list
+	}
+	if st < 0 {
+		st = 0
+	}
+	if en > n-1 {
+		en = n - 1
+	}
+	result := List{}
+	i := st
+	if r := i % step; r != 0 { // advance to the first multiple of step >= st
+		i += step - r
+	}
+	for ; i <= en; i += step {
+		result = append(result, src[i])
 	}
 	return result
 }

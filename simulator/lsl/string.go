@@ -245,17 +245,20 @@ func LLSHA1String(src String) String {
 // LLXorBase64 decodes str1 and key (str2) from base64, XORs str1's bytes with
 // key's bytes (the key repeating cyclically when shorter than str1), and
 // re-encodes the result to base64.  This is the corrected XOR (cf. the legacy
-// llXorBase64Strings).  Matching the wiki's PHP reference, a key that decodes
-// to no bytes yields an empty result.
+// llXorBase64Strings).  A key that decodes to no bytes leaves the data
+// unchanged (re-encoded str1) -- NOT an empty result as the wiki's PHP
+// reference implies (ground-truthed in-world 2026-06-15:
+// llXorBase64("/w==", "") == "/w==").
 func LLXorBase64(str1, str2 String) String {
 	data := base64DecodeBytes(string(str1))
 	key := base64DecodeBytes(string(str2))
-	if len(key) == 0 {
-		return ""
-	}
 	out := make([]byte, len(data))
 	for i := range data {
-		out[i] = data[i] ^ key[i%len(key)]
+		if len(key) > 0 {
+			out[i] = data[i] ^ key[i%len(key)]
+		} else {
+			out[i] = data[i] // empty key: data passes through unchanged
+		}
 	}
 	return String(base64EncodeBytes(out))
 }

@@ -120,8 +120,9 @@ func TestXorBase64(t *testing.T) {
 		}
 	}
 
-	// An empty key yields an empty result (matches the wiki PHP reference).
-	if got := LLXorBase64("/w==", ""); string(got) != "" {
-		t.Errorf("LLXorBase64(/w==, \"\") = %q, want \"\"", got)
+	// An empty key leaves the data unchanged (re-encoded str1), confirmed
+	// in-world -- NOT empty as the wiki PHP reference implies.
+	if got := LLXorBase64("/w==", ""); string(got) != "/w==" {
+		t.Errorf("LLXorBase64(/w==, \"\") = %q, want \"/w==\"", got)
 	}
 }
