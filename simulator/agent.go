@@ -16,6 +16,13 @@ var DefaultAgentSize = Vector{0.45, 0.6, 1.8}
 // llDetachFromAvatar require (Category D provides the grant).
 const permissionAttach = 0x20
 
+// Permission gates used by the Phase 4 avatar functions.
+const (
+	permissionTakeControls = 0x4    // PERMISSION_TAKE_CONTROLS
+	permissionTriggerAnim  = 0x10   // PERMISSION_TRIGGER_ANIMATION
+	permissionTeleport     = 0x1000 // PERMISSION_TELEPORT
+)
+
 // AGENT_* info bits returned by llGetAgentInfo.  Only the always-true ALWAYS_RUN
 // and a couple of attachment-related bits are modeled; the rest read as 0.
 const (
@@ -32,17 +39,19 @@ type Agent struct {
 	UUID string // immutable after construction
 
 	mu        sync.Mutex
-	Name      string          // legacy name (llKey2Name, llDetectedName)
-	Username  string          // login username (llGetUsername)
-	Display   string          // display name (llGetDisplayName)
-	Language  string          // preferred language (llGetAgentLanguage)
-	Born      string          // account birth date "YYYY-MM-DD" (llRequestAgentData)
-	Pos       Vector          // region position
-	Velocity  Vector          // current velocity
-	Rot       Rotation        // body rotation
-	Size      Vector          // bounding box (llGetAgentSize)
-	Group     string          // active group UUID (NullKey if none)
-	Inventory []InventoryItem // items received via llGiveAgentInventory
+	Name      string            // legacy name (llKey2Name, llDetectedName)
+	Username  string            // login username (llGetUsername)
+	Display   string            // display name (llGetDisplayName)
+	Language  string            // preferred language (llGetAgentLanguage)
+	Born      string            // account birth date "YYYY-MM-DD" (llRequestAgentData)
+	Pos       Vector            // region position
+	Velocity  Vector            // current velocity
+	Rot       Rotation          // body rotation
+	Size      Vector            // bounding box (llGetAgentSize)
+	Group     string            // active group UUID (NullKey if none)
+	Inventory []InventoryItem   // items received via llGiveAgentInventory
+	Anims     []string          // active animations (llStartAnimation, Phase 4 G16)
+	AnimOver  map[string]string // animation overrides by state (llSetAnimationOverride)
 }
 
 // NewAgent returns an avatar with the given UUID and name and SL-default size,

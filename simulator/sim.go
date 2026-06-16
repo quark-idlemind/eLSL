@@ -311,6 +311,41 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 	s.globals.Define("OBJECT_RETURN_PARCEL_OWNER", IntVal(2))
 	s.globals.Define("OBJECT_RETURN_REGION", IntVal(4))
 
+	// PARCEL_DETAILS_* selectors for llGetParcelDetails (Phase 4 G15).
+	s.globals.Define("PARCEL_DETAILS_NAME", IntVal(0))
+	s.globals.Define("PARCEL_DETAILS_DESC", IntVal(1))
+	s.globals.Define("PARCEL_DETAILS_OWNER", IntVal(2))
+	s.globals.Define("PARCEL_DETAILS_GROUP", IntVal(3))
+	s.globals.Define("PARCEL_DETAILS_AREA", IntVal(4))
+	s.globals.Define("PARCEL_DETAILS_ID", IntVal(5))
+	s.globals.Define("PARCEL_DETAILS_SEE_AVATARS", IntVal(6))
+
+	// PARCEL_COUNT_* categories for llGetParcelPrimCount.
+	s.globals.Define("PARCEL_COUNT_TOTAL", IntVal(0))
+	s.globals.Define("PARCEL_COUNT_OWNER", IntVal(1))
+	s.globals.Define("PARCEL_COUNT_GROUP", IntVal(2))
+	s.globals.Define("PARCEL_COUNT_OTHER", IntVal(3))
+	s.globals.Define("PARCEL_COUNT_SELECTED", IntVal(4))
+	s.globals.Define("PARCEL_COUNT_TEMP", IntVal(5))
+
+	// ESTATE_ACCESS_* actions for llManageEstateAccess.
+	s.globals.Define("ESTATE_ACCESS_ALLOWED_AGENT_ADD", IntVal(4))
+	s.globals.Define("ESTATE_ACCESS_ALLOWED_AGENT_REMOVE", IntVal(8))
+	s.globals.Define("ESTATE_ACCESS_BANNED_AGENT_ADD", IntVal(64))
+	s.globals.Define("ESTATE_ACCESS_BANNED_AGENT_REMOVE", IntVal(128))
+
+	// CONTROL_* flags for llTakeControls / the control event.
+	s.globals.Define("CONTROL_FWD", IntVal(0x1))
+	s.globals.Define("CONTROL_BACK", IntVal(0x2))
+	s.globals.Define("CONTROL_LEFT", IntVal(0x4))
+	s.globals.Define("CONTROL_RIGHT", IntVal(0x8))
+	s.globals.Define("CONTROL_ROT_LEFT", IntVal(0x100))
+	s.globals.Define("CONTROL_ROT_RIGHT", IntVal(0x200))
+	s.globals.Define("CONTROL_UP", IntVal(0x10))
+	s.globals.Define("CONTROL_DOWN", IntVal(0x20))
+	s.globals.Define("CONTROL_LBUTTON", IntVal(0x10000000))
+	s.globals.Define("CONTROL_ML_LBUTTON", IntVal(0x40000000))
+
 	// REZ_* parameter codes for llRezObjectWithParams.
 	s.globals.Define("REZ_PARAM", IntVal(0))
 	s.globals.Define("REZ_FLAGS", IntVal(1))

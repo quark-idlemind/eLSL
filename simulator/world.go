@@ -54,6 +54,8 @@ type World struct {
 	sims    []*Sim
 	dialogs []*PendingDialog
 	region  RegionInfo
+	parcel  Parcel
+	env     Environment
 
 	out    io.Writer
 	loader ScriptLoader
@@ -73,7 +75,12 @@ type World struct {
 // loader, and async mode default to off; configure them with the setters before
 // starting scripts that need them.
 func NewWorld(objects ...*Object) *World {
-	return &World{objects: append([]*Object(nil), objects...), region: defaultRegion}
+	return &World{
+		objects: append([]*Object(nil), objects...),
+		region:  defaultRegion,
+		parcel:  defaultParcel(),
+		env:     defaultEnvironment,
+	}
 }
 
 // Region returns the world's region metadata.

@@ -10,8 +10,8 @@ Status values:
 |---|---|---|
 | llAbs | Implemented | |
 | llAcos | Implemented | |
-| llAddToLandBanList | Missing | No parcel/land system |
-| llAddToLandPassList | Missing | No parcel/land system |
+| llAddToLandBanList | Stub | Adds to the parcel ban list (G15) |
+| llAddToLandPassList | Stub | Adds to the parcel pass list (G15) |
 | llAdjustDamage | Missing | No damage system |
 | llAdjustSoundVolume | Stub | No-op; sound not modeled (G4) |
 | llAgentInExperience | Missing | No experience system |
@@ -35,13 +35,13 @@ Status values:
 | llCastRay | Missing | No physics/raycasting |
 | llCeil | Implemented | |
 | llChar | Implemented | |
-| llClearCameraParams | Missing | No camera system |
+| llClearCameraParams | Stub | No-op (G16) |
 | llClearExperience | Missing | No experience system |
 | llClearExperiencePermissions | Missing | No experience system |
 | llClearLinkMedia | Stub | Returns STATUS_OK; media not modeled (G3) |
 | llClearPrimMedia | Stub | Returns STATUS_OK; media not modeled (G3) |
 | llCloseRemoteDataChannel | Missing | No XML-RPC |
-| llCloud | Missing | No environment simulation |
+| llCloud | Implemented | 0; no clouds modeled (G14) |
 | llCollisionFilter | Stub | No-op; collisions not modeled (G13) |
 | llCollisionSound | Stub | No-op; collisions not modeled (G13) |
 | llCollisionSprite | Stub | No-op; collisions not modeled (G13) |
@@ -79,8 +79,8 @@ Status values:
 | llDialog | Implemented | Registers a pending dialog; a driver reply arrives as a listen on the channel (Category H) |
 | llDie | Implemented | Removes the object from the world and stops its scripts (Category E) |
 | llDumpList2String | Implemented | |
-| llEdgeOfWorld | Missing | No world boundary simulation |
-| llEjectFromLand | Missing | No parcel system |
+| llEdgeOfWorld | Implemented | TRUE; single region (G14) |
+| llEjectFromLand | Stub | No-op (G15) |
 | llEmail | Missing | No email system |
 | llEscapeURL | Implemented | Percent-encodes all but [A-Za-z0-9], UTF-8; in-world validated |
 | llEuler2Rot | Implemented | |
@@ -91,7 +91,7 @@ Status values:
 | llFindNotecardTextSync | Implemented | Returns matching line numbers (substring); not in-world validated (G11) |
 | llFleeFrom | Missing | No pathfinding system |
 | llFloor | Implemented | |
-| llForceMouselook | Missing | No camera system |
+| llForceMouselook | Stub | No-op (G16) |
 | llFrand | Implemented | |
 | llGenerateKey | Implemented | |
 | llGetAccel | Missing | No physics |
@@ -101,28 +101,28 @@ Status values:
 | llGetAgentSize | Implemented | Agent bounding box; ZERO_VECTOR if not a present avatar (Category F) |
 | llGetAlpha | Implemented | Per-face alpha; ALL_SIDES returns the SUM (SL quirk); in-world validated |
 | llGetAndResetTime | Implemented | |
-| llGetAnimation | Missing | No avatar animation system |
-| llGetAnimationList | Missing | No avatar animation system |
-| llGetAnimationOverride | Missing | No avatar animation system |
+| llGetAnimation | Implemented | "Standing" for a present agent, else "" (G16) |
+| llGetAnimationList | Implemented | The agent's active animations (G16) |
+| llGetAnimationOverride | Implemented | Reads a per-agent state override (G16) |
 | llGetAttached | Implemented | ATTACH_* point of this object, or 0 if in-world (Category F) |
 | llGetAttachedList | Implemented | Keys of objects attached to the avatar (G8) |
 | llGetAttachedListFiltered | Implemented | Same as llGetAttachedList (filters ignored) (G8) |
 | llGetBoundingBox | Implemented | [-size/2, +size/2] of the prim/agent (G9) |
-| llGetCameraAspect | Missing | No camera system |
-| llGetCameraFOV | Missing | No camera system |
-| llGetCameraPos | Missing | No camera system |
-| llGetCameraRot | Missing | No camera system |
+| llGetCameraAspect | Stub | 16:9 default (G16) |
+| llGetCameraFOV | Stub | 60-degree default (G16) |
+| llGetCameraPos | Stub | ZERO_VECTOR (G16) |
+| llGetCameraRot | Stub | ZERO_ROTATION (G16) |
 | llGetCenterOfMass | Missing | No physics |
 | llGetClosestNavPoint | Missing | No pathfinding system |
 | llGetColor | Implemented | Per-face color; ALL_SIDES returns the average; in-world validated |
 | llGetCreator | Implemented | Returns PrimBase.Creator |
 | llGetDate | Implemented | Returns real UTC date |
-| llGetDayLength | Missing | No environment simulation |
-| llGetDayOffset | Missing | No environment simulation |
+| llGetDayLength | Implemented | Configured day length, default 14400 (G14) |
+| llGetDayOffset | Implemented | Configured day offset (G14) |
 | llGetDisplayName | Implemented | Agent display name; "" for non-agents (Category F) |
 | llGetEnergy | Missing | No physics |
-| llGetEnv | Missing | No environment query system |
-| llGetEnvironment | Missing | No environment system |
+| llGetEnv | Implemented | Plausible region constants by key (G14) |
+| llGetEnvironment | Stub | Empty list; windlight not modeled (G14) |
 | llGetExperienceDetails | Missing | No experience system |
 | llGetExperienceErrorMessage | Missing | No experience system |
 | llGetExperienceList | Missing | No experience system |
@@ -142,7 +142,7 @@ Status values:
 | llGetInventoryPermMask | Implemented | |
 | llGetInventoryType | Implemented | |
 | llGetKey | Implemented | Returns prim UUID |
-| llGetLandOwnerAt | Missing | No parcel system |
+| llGetLandOwnerAt | Implemented | Parcel owner (G15) |
 | llGetLinkKey | Implemented | |
 | llGetLinkMedia | Stub | Returns empty list; media not modeled (G3) |
 | llGetLinkName | Implemented | Name of prim at link; NULL_KEY if out of bounds |
@@ -159,15 +159,15 @@ Status values:
 | llGetMaxScaleFactor | Implemented | 64m / largest dimension (G9) |
 | llGetMemoryLimit | Partial | Returns the script's memory limit, default 65536 (G1) |
 | llGetMinScaleFactor | Implemented | 0.01m / smallest dimension (G9) |
-| llGetMoonDirection | Missing | No environment simulation |
-| llGetMoonRotation | Missing | No environment simulation |
+| llGetMoonDirection | Implemented | Configured moon direction (G14) |
+| llGetMoonRotation | Implemented | Configured moon rotation (G14) |
 | llGetNextEmail | Missing | No email system |
 | llGetNotecardLine | Implemented | dataserver returns the line text, or EOF past the end (G11) |
 | llGetNotecardLineSync | Implemented | Returns the line synchronously, or EOF (G11) |
 | llGetNumberOfNotecardLines | Implemented | dataserver returns the line count (G11) |
 | llGetNumberOfPrims | Implemented | |
 | llGetNumberOfSides | Implemented | Base count + 1 hollow + 2 path-cut for box/cylinder/prism; round prims = base |
-| llGetObjectAnimationNames | Missing | No object animation system |
+| llGetObjectAnimationNames | Implemented | The prim's active object animations (G16) |
 | llGetObjectDesc | Implemented | |
 | llGetObjectDetails | Implemented | Resolves a prim or an avatar (Category F); common OBJECT_* codes, others 0 |
 | llGetObjectLinkKey | Implemented | Key of the link-th prim in a resolved object (G7) |
@@ -178,12 +178,12 @@ Status values:
 | llGetOmega | Missing | No physics |
 | llGetOwner | Implemented | Returns prim owner UUID |
 | llGetOwnerKey | Implemented | Resolves a key to its object owner / the avatar itself (Category F) |
-| llGetParcelDetails | Missing | No parcel system |
-| llGetParcelFlags | Missing | No parcel system |
-| llGetParcelMaxPrims | Missing | No parcel system |
-| llGetParcelMusicURL | Missing | No parcel system |
-| llGetParcelPrimCount | Missing | No parcel system |
-| llGetParcelPrimOwners | Missing | No parcel system |
+| llGetParcelDetails | Implemented | From the region-wide Parcel model (G15) |
+| llGetParcelFlags | Implemented | From the Parcel model (G15) |
+| llGetParcelMaxPrims | Implemented | From the Parcel model (G15) |
+| llGetParcelMusicURL | Implemented | From the Parcel model (G15) |
+| llGetParcelPrimCount | Implemented | World object count (G15) |
+| llGetParcelPrimOwners | Implemented | Aggregated [owner,count] over world objects (G15) |
 | llGetPermissions | Implemented | Returns the granted mask (Category D) |
 | llGetPermissionsKey | Implemented | Returns the agent permissions are held for, else NULL_KEY (Category D) |
 | llGetPhysicsMaterial | Missing | No physics |
@@ -192,17 +192,17 @@ Status values:
 | llGetPrimitiveParams | Implemented | All documented PRIM_* codes; unset codes return SL defaults; PRIM_PROJECTOR is write-only |
 | llGetRegionAgentCount | Implemented | Counts registered agents (G2) |
 | llGetRegionCorner | Implemented | From RegionInfo (configurable global corner) (G2) |
-| llGetRegionDayLength | Missing | No environment simulation |
-| llGetRegionDayOffset | Missing | No environment simulation |
+| llGetRegionDayLength | Implemented | Same as llGetDayLength (G14) |
+| llGetRegionDayOffset | Implemented | Same as llGetDayOffset (G14) |
 | llGetRegionFPS | Implemented | From RegionInfo (default 45.0) (G2) |
 | llGetRegionFlags | Implemented | From RegionInfo (default 0) (G2) |
-| llGetRegionMoonDirection | Missing | No environment simulation |
-| llGetRegionMoonRotation | Missing | No environment simulation |
+| llGetRegionMoonDirection | Implemented | Same as llGetMoonDirection (G14) |
+| llGetRegionMoonRotation | Implemented | Same as llGetMoonRotation (G14) |
 | llGetRegionName | Implemented | From configurable RegionInfo (default "Simulator") (G2) |
-| llGetRegionSunDirection | Missing | No environment simulation |
-| llGetRegionSunRotation | Missing | No environment simulation |
+| llGetRegionSunDirection | Implemented | Same as llGetSunDirection (G14) |
+| llGetRegionSunRotation | Implemented | Same as llGetSunRotation (G14) |
 | llGetRegionTimeDilation | Implemented | From RegionInfo (default 1.0) (G2) |
-| llGetRegionTimeOfDay | Missing | No environment simulation |
+| llGetRegionTimeOfDay | Implemented | Same as llGetTimeOfDay (G14) |
 | llGetRenderMaterial | Implemented | Per-face render-material name (stored as data) (G3) |
 | llGetRootPosition | Implemented | |
 | llGetRootRotation | Implemented | |
@@ -218,32 +218,32 @@ Status values:
 | llGetStaticPath | Missing | No pathfinding system |
 | llGetStatus | Implemented | Reads a stored status flag (G5) |
 | llGetSubString | Implemented | |
-| llGetSunDirection | Missing | No environment simulation |
-| llGetSunRotation | Missing | No environment simulation |
+| llGetSunDirection | Implemented | Configured sun direction (G14) |
+| llGetSunRotation | Implemented | Configured sun rotation (G14) |
 | llGetTexture | Implemented | Per-face texture (stored as data) |
 | llGetTextureOffset | Implemented | Per-face texture offset (stored as data) |
 | llGetTextureRot | Implemented | Per-face texture rotation (set by llRotateTexture) (G3) |
 | llGetTextureScale | Implemented | Per-face texture scale/repeats (stored as data) |
 | llGetTime | Implemented | |
-| llGetTimeOfDay | Missing | No environment simulation |
+| llGetTimeOfDay | Implemented | Seconds into the day cycle from the World clock (G14) |
 | llGetTimestamp | Implemented | |
 | llGetTorque | Partial | Returns the stored torque vector (G5) |
 | llGetUnixTime | Implemented | |
 | llGetUsedMemory | Partial | Fixed estimate; no real allocation (G1) |
 | llGetUsername | Implemented | Agent login username; "" for non-agents (Category F) |
 | llGetVel | Missing | No physics |
-| llGetVisualParams | Missing | No avatar appearance system |
+| llGetVisualParams | Stub | Zeros for each requested param (G16) |
 | llGetWallclock | Implemented | Returns real wall clock time |
 | llGiveAgentInventory | Implemented | Moves items into the agent's inventory (G8) |
 | llGiveInventory | Implemented | Moves a copy into the target prim (scripts arrive disabled); fires changed(CHANGED_INVENTORY) (Category E) |
 | llGiveInventoryList | Implemented | Moves each item into the target prim; one changed(CHANGED_INVENTORY) (Category E) |
-| llGiveMoney | Missing | No economy system |
+| llGiveMoney | Stub | Returns 0; no economy (G17) |
 | llGodLikeRezObject | Stub | No-op; needs an asset store (G6) |
-| llGround | Missing | No terrain system |
-| llGroundContour | Missing | No terrain system |
-| llGroundNormal | Missing | No terrain system |
-| llGroundRepel | Missing | No physics/terrain |
-| llGroundSlope | Missing | No terrain system |
+| llGround | Implemented | Configured ground height (flat region) (G14) |
+| llGroundContour | Implemented | <0,0,0> (flat) (G14) |
+| llGroundNormal | Implemented | <0,0,1> (flat region) (G14) |
+| llGroundRepel | Stub | No-op; no physics (G14) |
+| llGroundSlope | Implemented | <0,0,0> (flat) (G14) |
 | llHMAC | Implemented | base64 HMAC; in-world validated |
 | llHTTPRequest | Stub | Logs URL to output; returns null key; http_response never fires |
 | llHTTPResponse | Missing | No HTTP server |
@@ -251,7 +251,7 @@ Status values:
 | llInsertString | Implemented | |
 | llInstantMessage | Partial | Logs message to output; not delivered to avatar |
 | llIntegerToBase64 | Implemented | Big-endian 4 bytes; in-world validated |
-| llIsFriend | Missing | No social/friend system |
+| llIsFriend | Stub | Returns 0; no friend model (G17) |
 | llIsLinkGLTFMaterial | Stub | Returns FALSE; GLTF materials not modeled (G3) |
 | llJson2List | Implemented | Typed numbers, nested->JSON string, true/false/null->JSON_* consts; in-world validated |
 | llJsonGetValue | Implemented | |
@@ -316,21 +316,21 @@ Status values:
 | llMakeFire | Stub | No-op (legacy); particles not modeled (G4) |
 | llMakeFountain | Stub | No-op (legacy); particles not modeled (G4) |
 | llMakeSmoke | Stub | No-op (legacy); particles not modeled (G4) |
-| llManageEstateAccess | Missing | No estate system |
-| llMapBeacon | Missing | No map system |
-| llMapDestination | Missing | No map system |
+| llManageEstateAccess | Stub | No-op; returns TRUE (G15) |
+| llMapBeacon | Stub | No-op (G17) |
+| llMapDestination | Stub | No-op (G17) |
 | llMessageLinked | Implemented | Delivers link_message to target prims |
 | llMinEventDelay | Stub | Stores the throttle; not enforced (G10) |
 | llModPow | Implemented | Fully unsigned 32-bit per SL spec |
-| llModifyLand | Missing | No terrain system |
+| llModifyLand | Stub | No-op; flat region (G14) |
 | llMoveToTarget | Missing | No physics |
 | llName2Key | Implemented | Resolves a legacy name to an agent key; NULL_KEY if absent (G8) |
 | llNavigateTo | Missing | No pathfinding system |
 | llOffsetTexture | Implemented | Per-face texture offset (stored as data) |
-| llOpenFloater | Missing | No UI system |
+| llOpenFloater | Stub | No-op; returns 0 (G17) |
 | llOpenRemoteDataChannel | Missing | No XML-RPC |
 | llOrd | Implemented | |
-| llOverMyLand | Missing | No parcel system |
+| llOverMyLand | Implemented | TRUE if the key's owner owns the parcel (G15) |
 | llOwnerSay | Implemented | Outputs to stdout |
 | llParcelMediaCommandList | Stub | No-op; parcel media not modeled (G3) |
 | llParcelMediaQuery | Stub | Returns empty list; parcel media not modeled (G3) |
@@ -342,7 +342,7 @@ Status values:
 | llPatrolPoints | Missing | No pathfinding system |
 | llPlaySound | Stub | No-op; sound not modeled (G4) |
 | llPlaySoundSlave | Stub | No-op; sound not modeled (G4) |
-| llPointAt | Missing | No avatar animation system |
+| llPointAt | Stub | No-op (deprecated) (G16) |
 | llPow | Implemented | |
 | llPreloadSound | Stub | No-op; sound not modeled (G4) |
 | llPursue | Missing | No pathfinding system |
@@ -351,19 +351,19 @@ Status values:
 | llRefreshPrimURL | Stub | No-op (deprecated); media not modeled (G3) |
 | llRegionSay | Implemented | No distance limit broadcast |
 | llRegionSayTo | Implemented | Targeted delivery by UUID |
-| llReleaseCamera | Missing | No camera system |
-| llReleaseControls | Missing | No control system |
+| llReleaseCamera | Stub | No-op (G16) |
+| llReleaseControls | Stub | No-op (G16) |
 | llReleaseURL | Missing | No URL system |
 | llRemoteDataReply | Missing | No XML-RPC |
 | llRemoteDataSetRegion | Missing | No XML-RPC |
 | llRemoteLoadScript | Stub | No-op (obsolete, always blocked in SL) (G7) |
 | llRemoteLoadScriptPin | Implemented | Pin-checked script transfer; starts it when running (G7) |
-| llRemoveFromLandBanList | Missing | No parcel system |
-| llRemoveFromLandPassList | Missing | No parcel system |
+| llRemoveFromLandBanList | Stub | Removes from the parcel ban list (G15) |
+| llRemoveFromLandPassList | Stub | Removes from the parcel pass list (G15) |
 | llRemoveInventory | Implemented | Removes item; stops script if self-removed |
 | llRemoveVehicleFlags | Stub | No-op; vehicle dynamics deferred (G5) |
-| llReplaceAgentEnvironment | Missing | No environment system |
-| llReplaceEnvironment | Missing | No environment system |
+| llReplaceAgentEnvironment | Stub | Accepted no-op; returns TRUE (G14) |
+| llReplaceEnvironment | Stub | Accepted no-op; returns TRUE (G14) |
 | llReplaceSubString | Implemented | count 0/all, >0 left, <0 right; in-world validated |
 | llRequestAgentData | Implemented | dataserver returns DATA_ONLINE/NAME/BORN/RATING/PAYINFO (G8) |
 | llRequestDisplayName | Implemented | dataserver returns the agent display name (G8) |
@@ -375,9 +375,9 @@ Status values:
 | llRequestURL | Missing | No URL system |
 | llRequestUserKey | Implemented | dataserver returns the key for a username (G8) |
 | llRequestUsername | Implemented | dataserver returns the agent username (G8) |
-| llResetAnimationOverride | Missing | No avatar animation system |
-| llResetLandBanList | Missing | No parcel system |
-| llResetLandPassList | Missing | No parcel system |
+| llResetAnimationOverride | Implemented | Clears a per-agent state override (G16) |
+| llResetLandBanList | Stub | Clears the parcel ban list (G15) |
+| llResetLandPassList | Stub | Clears the parcel pass list (G15) |
 | llResetOtherScript | Implemented | Re-runs state_entry on another script in the prim (G7) |
 | llResetScript | Implemented | Re-fires state_entry on current state |
 | llResetTime | Implemented | |
@@ -400,39 +400,39 @@ Status values:
 | llRound | Implemented | |
 | llSHA1String | Implemented | Lowercase 40-hex SHA-1 of UTF-8 bytes |
 | llSHA256String | Implemented | Lowercase 64-hex; in-world validated |
-| llSameGroup | Missing | No group system |
+| llSameGroup | Implemented | TRUE if the key shares the prim's active group (G17) |
 | llSay | Implemented | 20m broadcast; channel 0 goes to stdout |
 | llScaleByFactor | Implemented | Scales all prim sizes; 0 if out of [0.01,64] (G9) |
 | llScaleTexture | Implemented | Per-face texture scale/repeats (stored as data) |
-| llScriptDanger | Missing | No parcel system |
+| llScriptDanger | Stub | Returns FALSE; scripts safe (G15) |
 | llScriptProfiler | Stub | No-op |
 | llSendRemoteData | Missing | No XML-RPC |
 | llSensor | Implemented | One-shot sweep; fires sensor/no_sensor with detect context (G13) |
 | llSensorRemove | Implemented | Cancels the repeating sweep (G13) |
 | llSensorRepeat | Implemented | Repeating sweep on the World clock (G13) |
-| llSetAgentEnvironment | Missing | No environment system |
-| llSetAgentRot | Missing | No avatar system |
+| llSetAgentEnvironment | Stub | Accepted no-op; returns TRUE (G14) |
+| llSetAgentRot | Stub | No-op (G16) |
 | llSetAlpha | Implemented | Per-face alpha, clamped 0..1 (stored as data) |
 | llSetAngularVelocity | Missing | No physics |
-| llSetAnimationOverride | Missing | No avatar animation system |
+| llSetAnimationOverride | Implemented | Stores a per-agent state override (G16) |
 | llSetBuoyancy | Partial | Stores buoyancy; no dynamics (G5) |
-| llSetCameraAtOffset | Missing | No camera system |
-| llSetCameraEyeOffset | Missing | No camera system |
-| llSetCameraParams | Missing | No camera system |
+| llSetCameraAtOffset | Stub | No-op (G16) |
+| llSetCameraEyeOffset | Stub | No-op (G16) |
+| llSetCameraParams | Stub | No-op; no headless camera (G16) |
 | llSetClickAction | Implemented | Stored as PRIM_CLICK_ACTION |
 | llSetColor | Implemented | Per-face RGB (keeps alpha); in-world validated |
 | llSetContentType | Missing | No URL/HTTP system |
 | llSetDamage | Missing | No damage system |
-| llSetEnvironment | Missing | No environment system |
+| llSetEnvironment | Stub | Accepted no-op; returns TRUE (G14) |
 | llSetExperienceKey | Missing | No experience system |
 | llSetForce | Partial | Stores the force vector; no dynamics (G5) |
 | llSetForceAndTorque | Missing | No physics |
-| llSetGroundTexture | Missing | No terrain system |
+| llSetGroundTexture | Stub | No-op; returns TRUE (G14) |
 | llSetHoverHeight | Missing | No physics |
 | llSetInventoryPermMask | Implemented | |
 | llSetKeyframedMotion | Missing | No keyframed motion system |
 | llSetLinkAlpha | Implemented | Per-link per-face alpha; LINK_SET/ALL_OTHERS/ALL_CHILDREN |
-| llSetLinkCamera | Missing | No camera system |
+| llSetLinkCamera | Stub | No-op (G16) |
 | llSetLinkColor | Implemented | Per-link per-face RGB; LINK_SET/ALL_OTHERS/ALL_CHILDREN |
 | llSetLinkGLTFOverrides | Stub | No-op; GLTF materials not modeled (G3) |
 | llSetLinkMedia | Stub | Returns STATUS_OK; media not modeled (G3) |
@@ -447,15 +447,15 @@ Status values:
 | llSetObjectDesc | Implemented | |
 | llSetObjectName | Implemented | |
 | llSetObjectPermMask | Implemented | Stores the object perm mask (G7) |
-| llSetParcelForSale | Missing | No parcel system |
-| llSetParcelMusicURL | Missing | No parcel system |
-| llSetPayPrice | Missing | No economy system |
+| llSetParcelForSale | Stub | No-op; returns 0 (G15) |
+| llSetParcelMusicURL | Stub | Stores the parcel music URL (G15) |
+| llSetPayPrice | Stub | No-op (G17) |
 | llSetPhysicsMaterial | Missing | No physics |
 | llSetPos | Implemented | |
 | llSetPrimMediaParams | Stub | Returns STATUS_OK; media not modeled (G3) |
 | llSetPrimURL | Stub | No-op (deprecated); media not modeled (G3) |
 | llSetPrimitiveParams | Implemented | All documented PRIM_* codes stored; pos/size/rot/type/name/desc/text/texture/color map to real prim state, the rest are generic store/retrieve |
-| llSetRegionPos | Missing | No region positioning |
+| llSetRegionPos | Implemented | Moves the object within region bounds; 0 if out of range (G15) |
 | llSetRemoteScriptAccessPin | Implemented | Stores the remote-load access pin (G7) |
 | llSetRenderMaterial | Implemented | Stores per-face render-material name (G3) |
 | llSetRot | Implemented | |
@@ -486,34 +486,34 @@ Status values:
 | llSound | Stub | No-op (deprecated); sound not modeled (G4) |
 | llSoundPreload | Stub | No-op (deprecated); sound not modeled (G4) |
 | llSqrt | Implemented | |
-| llStartAnimation | Missing | No avatar animation system |
-| llStartObjectAnimation | Missing | No object animation system |
-| llStopAnimation | Missing | No avatar animation system |
+| llStartAnimation | Implemented | Adds to the PERMISSION_TRIGGER_ANIMATION agent's anim set (G16) |
+| llStartObjectAnimation | Implemented | Adds to the prim's object-animation set (G16) |
+| llStopAnimation | Implemented | Removes from the agent's anim set (G16) |
 | llStopHover | Missing | No physics |
 | llStopLookAt | Missing | No avatar animation system |
 | llStopMoveToTarget | Missing | No physics |
-| llStopObjectAnimation | Missing | No object animation system |
-| llStopPointAt | Missing | No avatar animation system |
+| llStopObjectAnimation | Implemented | Removes from the prim's object-animation set (G16) |
+| llStopPointAt | Stub | No-op (deprecated) (G16) |
 | llStopSound | Stub | No-op; sound not modeled (G4) |
 | llStringLength | Implemented | |
 | llStringToBase64 | Implemented | |
 | llStringTrim | Implemented | |
 | llSubStringIndex | Implemented | |
-| llTakeCamera | Missing | No camera system |
-| llTakeControls | Missing | No control system |
+| llTakeCamera | Stub | No-op (G16) |
+| llTakeControls | Stub | No-op; no control input source (G16) |
 | llTan | Implemented | |
 | llTarget | Missing | No position target system |
 | llTargetOmega | Implemented | Stores PRIM_OMEGA [axis, spinrate, gain]; in-world validated |
 | llTargetRemove | Missing | No position target system |
 | llTargetedEmail | Missing | No email system |
-| llTeleportAgent | Missing | No teleport system |
-| llTeleportAgentGlobalCoords | Missing | No teleport system |
-| llTeleportAgentHome | Missing | No teleport system |
+| llTeleportAgent | Implemented | Moves the PERMISSION_TELEPORT agent to the target (G17) |
+| llTeleportAgentGlobalCoords | Implemented | Moves the agent to the local target (G17) |
+| llTeleportAgentHome | Stub | No-op (G17) |
 | llTextBox | Implemented | Registers a pending text box; a driver reply arrives as a listen on the channel (Category H) |
 | llToLower | Implemented | |
 | llToUpper | Implemented | |
-| llTransferLindenDollars | Missing | No economy system |
-| llTransferOwnership | Missing | No ownership system |
+| llTransferLindenDollars | Stub | Fires transaction_result with failure; no economy (G17) |
+| llTransferOwnership | Stub | No-op; returns TRUE (G17) |
 | llTriggerSound | Stub | No-op; sound not modeled (G4) |
 | llTriggerSoundLimited | Stub | No-op; sound not modeled (G4) |
 | llUnSit | Implemented | Stands the avatar up off this object (G12) |
@@ -526,10 +526,10 @@ Status values:
 | llVerifyRSA | Implemented | PKCS#1 v1.5 verify; key passed in PEM; in-world validated |
 | llVolumeDetect | Stub | No-op; collisions not modeled (G13) |
 | llWanderWithin | Missing | No pathfinding system |
-| llWater | Missing | No terrain/water system |
+| llWater | Implemented | Configured water height (G14) |
 | llWhisper | Implemented | 10m broadcast; channel 0 goes to stdout |
-| llWind | Missing | No wind simulation |
-| llWorldPosToHUD | Missing | No HUD/camera system |
+| llWind | Implemented | <0,0,0>; no wind modeled (G14) |
+| llWorldPosToHUD | Stub | ZERO_VECTOR (G16) |
 | llXorBase64 | Implemented | Cyclic-key XOR of base64 bytes |
 | llXorBase64Strings | Implemented | Deprecated 6-bit base64-SYMBOL XOR (cyclic key, '=' passes through); in-world validated |
 | llXorBase64StringsCorrect | Implemented | Cyclic byte XOR with the key truncated at its first NUL byte; in-world validated |

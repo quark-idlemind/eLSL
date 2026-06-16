@@ -292,6 +292,8 @@ type PrimBase struct {
 	TouchText   string
 	SeatedAgent string
 
+	ObjectAnims []string // active object animations (llStartObjectAnimation, G16)
+
 	Scripts   []*Sim          // Scripts running in this prim
 	Inventory []InventoryItem // Items in this prim's inventory
 }

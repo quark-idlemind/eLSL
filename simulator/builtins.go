@@ -1385,6 +1385,7 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 
 	addLinksetDataBuiltins(m)
 	addInventoryBuiltins(m)
+	addPhase4Builtins(m)
 
 	return m
 }

@@ -44,4 +44,4 @@
 | touch | Implemented | Fired via DeliverTouch / CLI "touch" command |
 | touch_end | Implemented | Fired via DeliverTouch / CLI "touch" command |
 | touch_start | Implemented | Fired via DeliverTouch / CLI "touch" command |
-| transaction_result | Missing | No economy system |
+| transaction_result | Implemented | Fired by llTransferLindenDollars (failure; no economy) (G17) |
