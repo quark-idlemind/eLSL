@@ -253,7 +253,7 @@ Status values:
 | llIntegerToBase64 | Implemented | Big-endian 4 bytes; in-world validated |
 | llIsFriend | Missing | No social/friend system |
 | llIsLinkGLTFMaterial | Missing | No GLTF/rendering system |
-| llJson2List | Missing | |
+| llJson2List | Implemented | Typed numbers, nested->JSON string, true/false/null->JSON_* consts; in-world validated |
 | llJsonGetValue | Implemented | |
 | llJsonSetValue | Implemented | |
 | llJsonValueType | Implemented | |
@@ -284,7 +284,7 @@ Status values:
 | llList2CSV | Implemented | |
 | llList2Float | Implemented | |
 | llList2Integer | Implemented | |
-| llList2Json | Missing | |
+| llList2Json | Implemented | JSON_ARRAY/OBJECT; string-number stays quoted; in-world validated |
 | llList2Key | Implemented | |
 | llList2List | Implemented | |
 | llList2ListSlice | Implemented | In-world validated incl. inverted prefix+suffix |

@@ -299,3 +299,70 @@ func TestDispatch_nilEvents(t *testing.T) {
 		t.Errorf("dispatch nilEvents: unexpected output %q", buf.String())
 	}
 }
+
+// TestJsonList2Json / TestJsonJson2List assert the exact behavior captured from
+// live Second Life (sl_bench/verify-json-*.lsl, 2026-06-15).
+
+func TestJsonList2Json(t *testing.T) {
+	cases := []struct {
+		typ  string
+		vals []Value
+		want string
+	}{
+		{jsonArray, []Value{IntVal(0), FloatVal(3.14), StringVal("[1,2,3]"), StringVal("{}")}, "[0,3.140000,[1,2,3],{}]"},
+		{jsonObject, []Value{StringVal("pi"), FloatVal(3.14), StringVal("set"), StringVal("[1,2,3]"), StringVal("status"), StringVal("ok")}, `{"pi":3.140000,"set":[1,2,3],"status":"ok"}`},
+		{jsonArray, []Value{StringVal("bacon"), StringVal("true"), StringVal("false"), StringVal("null")}, `["bacon",true,false,null]`},
+		{jsonArray, []Value{StringVal(`"bacon"`), StringVal(`"true"`)}, `["bacon","true"]`},
+		{jsonArray, []Value{StringVal("123"), StringVal("3.14")}, `["123","3.14"]`}, // string numbers stay quoted
+		{jsonArray, []Value{StringVal(" x "), StringVal("  y")}, `["x","y"]`},       // whitespace trimmed
+		{jsonObject, []Value{StringVal("a"), StringVal("b"), StringVal("c")}, jsonInvalid},
+		{"bogus", []Value{IntVal(1), IntVal(2)}, jsonInvalid},
+		{jsonArray, []Value{IntVal(-5), FloatVal(-2.5)}, "[-5,-2.500000]"},
+		{jsonArray, []Value{VectorVal(1, 2, 3)}, `["<1.000000, 2.000000, 3.000000>"]`},
+		{jsonArray, []Value{StringVal(jsonTrue), StringVal(jsonNull)}, "[true,null]"},
+		{jsonArray, []Value{StringVal(`{"a":1}`)}, `[{"a":1}]`},
+	}
+	for i, c := range cases {
+		if got := jsonList2Json(c.typ, c.vals); got != c.want {
+			t.Errorf("case %d: jsonList2Json = %q, want %q", i, got, c.want)
+		}
+	}
+}
+
+func TestJsonJson2List(t *testing.T) {
+	// describe renders a list as "kind:value" tokens; the JSON_TRUE/FALSE/NULL
+	// constants become readable markers.
+	describe := func(vs []Value) string {
+		parts := make([]string, len(vs))
+		for i, v := range vs {
+			s := v.String()
+			switch s {
+			case jsonTrue:
+				s = "<TRUE>"
+			case jsonFalse:
+				s = "<FALSE>"
+			case jsonNull:
+				s = "<NULL>"
+			}
+			kind := map[Kind]string{KInt: "int", KFloat: "flt", KString: "str", KKey: "key", KVector: "vec"}[v.kind]
+			parts[i] = kind + ":" + s
+		}
+		return strings.Join(parts, " | ")
+	}
+	cases := []struct{ src, want string }{
+		{"[0, 3.14, [1,2,3], {}]", "int:0 | flt:3.140000 | str:[1,2,3] | str:{}"},
+		{`{"pi":3.14,"set":[1,2,3],"status":"ok"}`, "str:pi | flt:3.140000 | str:set | str:[1,2,3] | str:status | str:ok"},
+		{`"justastring"`, "str:justastring"},
+		{"42", "int:42"},
+		{"[true,false,null]", "str:<TRUE> | str:<FALSE> | str:<NULL>"},
+		{"[1, 2.5, -3, 100]", "int:1 | flt:2.500000 | int:-3 | int:100"},
+		{"[]", ""},
+		{"not json", "str:not json"},
+		{"[1e2, 1.5e-3]", "flt:100.000000 | flt:0.001500"},
+	}
+	for _, c := range cases {
+		if got := describe(jsonJson2List(c.src)); got != c.want {
+			t.Errorf("jsonJson2List(%q) = %q, want %q", c.src, got, c.want)
+		}
+	}
+}

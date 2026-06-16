@@ -2,7 +2,9 @@ package simulator
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
+	"strconv"
 	"strings"
 )
 
@@ -378,4 +380,138 @@ func jsetRec(n *jnode, specs []Value, vnode *jnode, del bool) (*jnode, bool) {
 		n.vals = append(n.vals, child)
 	}
 	return n, true
+}
+
+// jsonElemString renders a list element the way SL's JSON conversion does:
+// floats and the components of vectors/rotations use the 6-decimal float format
+// (NOT the 5-decimal (string)-vector cast), matching llList2Json's vector output
+// (in-world confirmed: a <1,2,3> element becomes "<1.000000, 2.000000,
+// 3.000000>").
+func jsonElemString(v Value) string {
+	switch v.kind {
+	case KInt:
+		return strconv.FormatInt(int64(v.ival), 10)
+	case KFloat:
+		return formatFloat(v.fval)
+	case KString, KKey:
+		return v.sval
+	case KVector:
+		return fmt.Sprintf("<%s, %s, %s>", formatFloat(v.vval[0]), formatFloat(v.vval[1]), formatFloat(v.vval[2]))
+	case KRotation:
+		return fmt.Sprintf("<%s, %s, %s, %s>", formatFloat(v.rval[0]), formatFloat(v.rval[1]), formatFloat(v.rval[2]), formatFloat(v.rval[3]))
+	}
+	return ""
+}
+
+// listElemToJNode converts one llList2Json value to a JSON node (in-world
+// confirmed 2026-06-15).  Integers and floats become JSON numbers.  Any other
+// value is taken as a string: "true"/"false"/"null" (or the JSON_TRUE/FALSE/NULL
+// constants) become those literals; a string that parses as a JSON object,
+// array, or quoted string is embedded as-is; everything else (including a string
+// that merely looks like a number) is stored as a whitespace-trimmed JSON
+// string.
+func listElemToJNode(v Value) *jnode {
+	if v.kind == KInt || v.kind == KFloat {
+		return &jnode{kind: 'n', text: jsonElemString(v)}
+	}
+	s := jsonElemString(v)
+	switch s {
+	case "true", jsonTrue:
+		return &jnode{kind: 't'}
+	case "false", jsonFalse:
+		return &jnode{kind: 'f'}
+	case "null", jsonNull:
+		return &jnode{kind: 'z'}
+	}
+	if node, ok := jparse(s); ok && (node.kind == 'o' || node.kind == 'a' || node.kind == 's') {
+		return node
+	}
+	return &jnode{kind: 's', text: strings.TrimSpace(s)}
+}
+
+// jsonList2Json implements llList2Json: typ is JSON_ARRAY or JSON_OBJECT (any
+// other value, or an odd element count for an object, yields JSON_INVALID).
+func jsonList2Json(typ string, values []Value) string {
+	switch typ {
+	case jsonArray:
+		n := &jnode{kind: 'a'}
+		for _, v := range values {
+			n.vals = append(n.vals, listElemToJNode(v))
+		}
+		return jserialize(n)
+	case jsonObject:
+		if len(values)%2 != 0 {
+			return jsonInvalid
+		}
+		n := &jnode{kind: 'o'}
+		for i := 0; i < len(values); i += 2 {
+			n.keys = append(n.keys, jsonElemString(values[i]))
+			n.vals = append(n.vals, listElemToJNode(values[i+1]))
+		}
+		return jserialize(n)
+	}
+	return jsonInvalid
+}
+
+// jsonNumberValue types a JSON number the way llJson2List does (in-world
+// confirmed): a plain integer text becomes an Integer; a number with a decimal
+// point or exponent becomes a Float.
+func jsonNumberValue(text string) Value {
+	if strings.ContainsAny(text, ".eE") {
+		f, _ := strconv.ParseFloat(text, 64)
+		return FloatVal(f)
+	}
+	i, err := strconv.ParseInt(text, 10, 32)
+	if err != nil {
+		f, _ := strconv.ParseFloat(text, 64)
+		return FloatVal(f)
+	}
+	return IntVal(int32(i))
+}
+
+// jNodeToValue converts one JSON node to a list element for llJson2List: numbers
+// are typed, strings stay strings, true/false/null become the JSON_TRUE/FALSE/
+// NULL constants, and nested objects/arrays become their JSON text.
+func jNodeToValue(n *jnode) Value {
+	switch n.kind {
+	case 'n':
+		return jsonNumberValue(n.text)
+	case 's':
+		return StringVal(n.text)
+	case 't':
+		return StringVal(jsonTrue)
+	case 'f':
+		return StringVal(jsonFalse)
+	case 'z':
+		return StringVal(jsonNull)
+	case 'o', 'a':
+		return StringVal(jserialize(n))
+	}
+	return StringVal("")
+}
+
+// jsonJson2List implements llJson2List: an array yields its elements, an object
+// yields a flat key,value,... list, a scalar yields a one-element list, and a
+// string that is not valid JSON yields a one-element list of the raw input
+// (in-world confirmed: llJson2List("not json") == ["not json"]).
+func jsonJson2List(src string) []Value {
+	root, ok := jparse(src)
+	if !ok {
+		return []Value{StringVal(src)}
+	}
+	switch root.kind {
+	case 'a':
+		out := []Value{}
+		for _, e := range root.vals {
+			out = append(out, jNodeToValue(e))
+		}
+		return out
+	case 'o':
+		out := []Value{}
+		for i, k := range root.keys {
+			out = append(out, StringVal(k), jNodeToValue(root.vals[i]))
+		}
+		return out
+	}
+	return []Value{jNodeToValue(root)}
 }

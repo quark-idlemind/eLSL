@@ -881,6 +881,12 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llJsonValueType"] = func(_ *Sim, args []Value) Value {
 		return StringVal(jsonValueType(args[0].String(), args[1].lval))
 	}
+	m["llList2Json"] = func(_ *Sim, args []Value) Value {
+		return StringVal(jsonList2Json(sarg(args, 0), larg(args, 1)))
+	}
+	m["llJson2List"] = func(_ *Sim, args []Value) Value {
+		return ListVal(jsonJson2List(sarg(args, 0)))
+	}
 
 	// -- Test helpers --------------------------------------------------------
 	m["_new_integer"] = func(_ *Sim, args []Value) Value { return args[0] }
