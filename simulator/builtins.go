@@ -225,6 +225,12 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llBase64ToString"] = func(_ *Sim, args []Value) Value {
 		return fromLSLString(lsl.LLBase64ToString(toLSLString(args, 0)))
 	}
+	m["llEscapeURL"] = func(_ *Sim, args []Value) Value {
+		return fromLSLString(lsl.LLEscapeURL(toLSLString(args, 0)))
+	}
+	m["llUnescapeURL"] = func(_ *Sim, args []Value) Value {
+		return fromLSLString(lsl.LLUnescapeURL(toLSLString(args, 0)))
+	}
 	m["llSHA1String"] = func(_ *Sim, args []Value) Value {
 		return fromLSLString(lsl.LLSHA1String(toLSLString(args, 0)))
 	}

@@ -219,3 +219,39 @@ func TestReplaceSubString(t *testing.T) {
 		t.Errorf("no match: %q", got)
 	}
 }
+
+func TestEscapeURL(t *testing.T) {
+	cases := map[string]string{
+		"Hello World!":  "Hello%20World%21",
+		"a/b?c=d&e+f":   "a%2Fb%3Fc%3Dd%26e%2Bf",
+		"~_-.abcXYZ123": "%7E%5F%2D%2EabcXYZ123",
+		"café":          "caf%C3%A9",
+		"*()'!":         "%2A%28%29%27%21",
+	}
+	for in, want := range cases {
+		if got := LLEscapeURL(String(in)); string(got) != want {
+			t.Errorf("LLEscapeURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestUnescapeURL(t *testing.T) {
+	cases := map[string]string{
+		"Hello%20World%21": "Hello World!",
+		"caf%C3%A9":        "café",
+		"a%2fb":            "a/b",  // lowercase hex accepted
+		"a+b":              "a+b",  // '+' is not decoded
+		"100%":             "100%", // trailing '%' with no hex digits is literal
+	}
+	for in, want := range cases {
+		if got := LLUnescapeURL(String(in)); string(got) != want {
+			t.Errorf("LLUnescapeURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+	// Round trip through escape.
+	for _, s := range []string{"Hello, World!", "a/b?c=d", "café ~ test"} {
+		if got := LLUnescapeURL(LLEscapeURL(String(s))); string(got) != s {
+			t.Errorf("round trip %q = %q", s, got)
+		}
+	}
+}

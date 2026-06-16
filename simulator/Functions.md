@@ -82,7 +82,7 @@ Status values:
 | llEdgeOfWorld | Missing | No world boundary simulation |
 | llEjectFromLand | Missing | No parcel system |
 | llEmail | Missing | No email system |
-| llEscapeURL | Missing | |
+| llEscapeURL | Implemented | Percent-encodes all but [A-Za-z0-9], UTF-8; in-world validated |
 | llEuler2Rot | Implemented | |
 | llEvade | Missing | No pathfinding system |
 | llExecCharacterCmd | Missing | No pathfinding system |
@@ -517,7 +517,7 @@ Status values:
 | llTriggerSound | Missing | No sound system |
 | llTriggerSoundLimited | Missing | No sound system |
 | llUnSit | Missing | No sit system |
-| llUnescapeURL | Missing | |
+| llUnescapeURL | Implemented | Decodes %XX (case-insensitive), '+' kept literal; in-world validated |
 | llUpdateCharacter | Missing | No pathfinding system |
 | llUpdateKeyValue | Missing | No experience key-value store |
 | llVecDist | Implemented | |

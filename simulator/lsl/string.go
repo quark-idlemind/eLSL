@@ -248,6 +248,57 @@ func LLSHA1String(src String) String {
 	return String(hex.EncodeToString(sum[:]))
 }
 
+// LLEscapeURL percent-encodes src for use in a URL: every byte except the
+// unreserved set [A-Za-z0-9] is written as %XX (uppercase hex) of its UTF-8
+// byte value (in-world confirmed: '-', '_', '.', '~' are escaped, and "café"
+// becomes "caf%C3%A9").
+func LLEscapeURL(src String) String {
+	const hexU = "0123456789ABCDEF"
+	var b strings.Builder
+	for _, c := range []byte(string(src)) {
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('%')
+			b.WriteByte(hexU[c>>4])
+			b.WriteByte(hexU[c&0xF])
+		}
+	}
+	return String(b.String())
+}
+
+// LLUnescapeURL reverses LLEscapeURL: each %XX (case-insensitive hex) becomes
+// its byte; every other character (including '+') is left as-is, and the result
+// is interpreted as UTF-8 (in-world confirmed: "a+b" stays "a+b").
+func LLUnescapeURL(src String) String {
+	str := string(src)
+	var b []byte
+	for i := 0; i < len(str); {
+		if str[i] == '%' && i+2 < len(str) {
+			if hi, lo := hexNibble(str[i+1]), hexNibble(str[i+2]); hi >= 0 && lo >= 0 {
+				b = append(b, byte(hi<<4|lo))
+				i += 3
+				continue
+			}
+		}
+		b = append(b, str[i])
+		i++
+	}
+	return String(b)
+}
+
+func hexNibble(c byte) int {
+	switch {
+	case c >= '0' && c <= '9':
+		return int(c - '0')
+	case c >= 'a' && c <= 'f':
+		return int(c-'a') + 10
+	case c >= 'A' && c <= 'F':
+		return int(c-'A') + 10
+	}
+	return -1
+}
+
 // LLSHA256String returns the SHA-256 digest of the UTF-8 bytes of src as 64
 // lowercase hex characters (in-world confirmed 2026-06-15).
 func LLSHA256String(src String) String {
