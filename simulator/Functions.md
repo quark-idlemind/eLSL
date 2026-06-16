@@ -148,7 +148,7 @@ Status values:
 | llGetLinkName | Implemented | Name of prim at link; NULL_KEY if out of bounds |
 | llGetLinkNumber | Implemented | 0 for single-prim, else 1-based link index |
 | llGetLinkNumberOfSides | Missing | No geometry system |
-| llGetLinkPrimitiveParams | Partial | Subset of PRIM_* codes; texture/color/text now read per-face stored state |
+| llGetLinkPrimitiveParams | Implemented | All documented PRIM_* codes (store/retrieve); PRIM_LINK_TARGET does not retarget mid-list |
 | llGetLinkSitFlags | Missing | No sit system |
 | llGetListEntryType | Implemented | |
 | llGetListLength | Implemented | |
@@ -189,7 +189,7 @@ Status values:
 | llGetPhysicsMaterial | Missing | No physics |
 | llGetPos | Implemented | |
 | llGetPrimMediaParams | Missing | No media system |
-| llGetPrimitiveParams | Partial | Subset of PRIM_* codes; texture/color/text now read per-face stored state |
+| llGetPrimitiveParams | Implemented | All documented PRIM_* codes; unset codes return SL defaults; PRIM_PROJECTOR is write-only |
 | llGetRegionAgentCount | Missing | No region/avatar system |
 | llGetRegionCorner | Missing | No region system |
 | llGetRegionDayLength | Missing | No environment simulation |
@@ -436,8 +436,8 @@ Status values:
 | llSetLinkColor | Missing | No visual properties |
 | llSetLinkGLTFOverrides | Missing | No GLTF/rendering system |
 | llSetLinkMedia | Missing | No media system |
-| llSetLinkPrimitiveParams | Partial | Subset of PRIM_* codes; texture/color/text now stored per-face |
-| llSetLinkPrimitiveParamsFast | Partial | Same as llSetLinkPrimitiveParams |
+| llSetLinkPrimitiveParams | Implemented | All documented PRIM_* codes (store/retrieve) |
+| llSetLinkPrimitiveParamsFast | Implemented | Same as llSetLinkPrimitiveParams |
 | llSetLinkRenderMaterial | Missing | No rendering system |
 | llSetLinkSitFlags | Missing | No sit system |
 | llSetLinkTexture | Missing | No visual properties |
@@ -454,7 +454,7 @@ Status values:
 | llSetPos | Implemented | |
 | llSetPrimMediaParams | Missing | No media system |
 | llSetPrimURL | Missing | No media system |
-| llSetPrimitiveParams | Partial | Subset of PRIM_* codes; texture/color/text now stored per-face |
+| llSetPrimitiveParams | Implemented | All documented PRIM_* codes stored; pos/size/rot/type/name/desc/text/texture/color map to real prim state, the rest are generic store/retrieve |
 | llSetRegionPos | Missing | No region positioning |
 | llSetRemoteScriptAccessPin | Stub | No-op |
 | llSetRenderMaterial | Missing | No rendering system |

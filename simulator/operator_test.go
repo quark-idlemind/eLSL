@@ -1030,40 +1030,40 @@ func TestGetPrimParamsExtra(t *testing.T) {
 // -- setPrimParams extra cases ------------------------------------------------
 
 func TestSetPrimParamsExtra(t *testing.T) {
-	t.Run("PRIM_PHYSICS_stub", func(t *testing.T) {
+	t.Run("PRIM_PHYSICS_roundtrip", func(t *testing.T) {
 		src := `default { state_entry() {
 			llSetPrimitiveParams([3, 1]);
 			list r = llGetPrimitiveParams([3]);
 			llOwnerSay((string)llList2Integer(r, 0));
 		} }`
 		got := runScript(t, src)
-		// physics is a stub; always returns 0
-		if got != "0" {
-			t.Errorf("got %q, want %q", got, "0")
+		// physics is now stored and retrieved
+		if got != "1" {
+			t.Errorf("got %q, want %q", got, "1")
 		}
 	})
 
-	t.Run("PRIM_TEMP_ON_REZ_stub", func(t *testing.T) {
+	t.Run("PRIM_TEMP_ON_REZ_roundtrip", func(t *testing.T) {
 		src := `default { state_entry() {
 			llSetPrimitiveParams([4, 1]);
 			list r = llGetPrimitiveParams([4]);
 			llOwnerSay((string)llList2Integer(r, 0));
 		} }`
 		got := runScript(t, src)
-		if got != "0" {
-			t.Errorf("got %q, want %q", got, "0")
+		if got != "1" {
+			t.Errorf("got %q, want %q", got, "1")
 		}
 	})
 
-	t.Run("PRIM_PHANTOM_stub", func(t *testing.T) {
+	t.Run("PRIM_PHANTOM_roundtrip", func(t *testing.T) {
 		src := `default { state_entry() {
 			llSetPrimitiveParams([5, 1]);
 			list r = llGetPrimitiveParams([5]);
 			llOwnerSay((string)llList2Integer(r, 0));
 		} }`
 		got := runScript(t, src)
-		if got != "0" {
-			t.Errorf("got %q, want %q", got, "0")
+		if got != "1" {
+			t.Errorf("got %q, want %q", got, "1")
 		}
 	})
 

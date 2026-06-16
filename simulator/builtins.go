@@ -1003,26 +1003,80 @@ func primTypeSetParams(primIface Prim, params []Value) int {
 	return consumed
 }
 
+// primParamSpec describes a PRIM_* parameter that the simulator stores and
+// retrieves generically (i.e. it has no dedicated prim field and no behavior
+// beyond round-tripping its values).  The position/size/rotation/type/name/
+// desc/text/texture/color parameters are NOT in the table -- they map to real
+// prim state and are handled explicitly by getPrimParams / setPrimParams.
+type primParamSpec struct {
+	face      bool    // a leading integer face selector precedes the values
+	args      int     // number of value arguments (after the optional face)
+	writeOnly bool    // settable, but llGetPrimitiveParams returns nothing
+	def       []Value // values a get returns when the parameter was never set
+}
+
+// texLayerDef is the default [texture, repeats, offsets, rotation] of an unset
+// material texture layer (specular/normal/GLTF maps): a blank texture, 1:1
+// repeats, no offset, no rotation.
+func texLayerDef() []Value {
+	return []Value{StringVal(NullKey), VectorVal(1, 1, 0), VectorVal(0, 0, 0), FloatVal(0)}
+}
+
+// primParamSpecs maps each generically-stored PRIM_* code to its layout and
+// default.  Argument signatures and defaults follow the LSL wiki pages for
+// llSetPrimitiveParams / llGetPrimitiveParams.
+var primParamSpecs = map[int32]primParamSpec{
+	// -- Whole-prim flags / scalars --
+	2:  {args: 1, def: []Value{IntVal(0)}},          // PRIM_MATERIAL
+	3:  {args: 1, def: []Value{IntVal(0)}},          // PRIM_PHYSICS
+	4:  {args: 1, def: []Value{IntVal(0)}},          // PRIM_TEMP_ON_REZ
+	5:  {args: 1, def: []Value{IntVal(0)}},          // PRIM_PHANTOM
+	24: {args: 1, def: []Value{IntVal(0)}},          // PRIM_CAST_SHADOWS (deprecated)
+	30: {args: 1, def: []Value{IntVal(0)}},          // PRIM_PHYSICS_SHAPE_TYPE
+	43: {args: 1, def: []Value{IntVal(0)}},          // PRIM_CLICK_ACTION
+	39: {args: 1, def: []Value{IntVal(1)}},          // PRIM_ALLOW_UNSIT (default TRUE)
+	40: {args: 1, def: []Value{IntVal(0)}},          // PRIM_SCRIPTED_SIT_ONLY
+	50: {args: 1, def: []Value{IntVal(0)}},          // PRIM_SIT_FLAGS
+	52: {args: 1, def: []Value{FloatVal(0)}},        // PRIM_HEALTH
+	35: {args: 1, def: []Value{VectorVal(0, 1, 0)}}, // PRIM_SLICE (default <0,1,0>)
+
+	// -- Whole-prim structured --
+	21: {args: 7, def: []Value{IntVal(0), IntVal(0), FloatVal(0), FloatVal(0), FloatVal(0), FloatVal(0), VectorVal(0, 0, 0)}}, // PRIM_FLEXIBLE
+	23: {args: 5, def: []Value{IntVal(0), VectorVal(1, 1, 1), FloatVal(1), FloatVal(10), FloatVal(0.75)}},                     // PRIM_POINT_LIGHT
+	32: {args: 3, def: []Value{VectorVal(0, 0, 0), FloatVal(0), FloatVal(0)}},                                                 // PRIM_OMEGA
+	44: {args: 4, def: []Value{IntVal(0), FloatVal(0), FloatVal(0), IntVal(0)}},                                               // PRIM_REFLECTION_PROBE
+	41: {args: 3, def: []Value{IntVal(0), VectorVal(0, 0, 0), RotationVal(0, 0, 0, 1)}},                                       // PRIM_SIT_TARGET
+	51: {args: 2, def: []Value{FloatVal(0), IntVal(0)}},                                                                       // PRIM_DAMAGE
+	42: {args: 4, writeOnly: true},                                                                                            // PRIM_PROJECTOR (write-only)
+
+	// -- Per-face --
+	19: {face: true, args: 2, def: []Value{IntVal(0), IntVal(0)}},                                                             // PRIM_BUMP_SHINY
+	20: {face: true, args: 1, def: []Value{IntVal(0)}},                                                                        // PRIM_FULLBRIGHT
+	22: {face: true, args: 1, def: []Value{IntVal(0)}},                                                                        // PRIM_TEXGEN
+	25: {face: true, args: 1, def: []Value{FloatVal(0)}},                                                                      // PRIM_GLOW
+	49: {face: true, args: 1, def: []Value{StringVal("")}},                                                                    // PRIM_RENDER_MATERIAL
+	38: {face: true, args: 2, def: []Value{IntVal(1), IntVal(0)}},                                                             // PRIM_ALPHA_MODE (default BLEND)
+	37: {face: true, args: 4, def: texLayerDef()},                                                                             // PRIM_NORMAL
+	45: {face: true, args: 4, def: texLayerDef()},                                                                             // PRIM_GLTF_NORMAL
+	36: {face: true, args: 7, def: append(texLayerDef(), VectorVal(1, 1, 1), IntVal(0), IntVal(0))},                           // PRIM_SPECULAR
+	46: {face: true, args: 5, def: append(texLayerDef(), VectorVal(0, 0, 0))},                                                 // PRIM_GLTF_EMISSIVE
+	47: {face: true, args: 6, def: append(texLayerDef(), FloatVal(1), FloatVal(1))},                                           // PRIM_GLTF_METALLIC_ROUGHNESS
+	48: {face: true, args: 9, def: append(texLayerDef(), VectorVal(1, 1, 1), FloatVal(1), IntVal(0), FloatVal(0), IntVal(0))}, // PRIM_GLTF_BASE_COLOR
+}
+
 // getPrimParams implements the llGetPrimitiveParams / llGetLinkPrimitiveParams
 // logic for a specific Prim.
 func getPrimParams(_ *Sim, primIface Prim, params []Value) Value {
 	p := primIface.Base()
 	p.Lock()
 	defer p.Unlock()
+	ensureFaces(primIface)
 	var result []Value
 	i := 0
 	for i < len(params) {
 		code := params[i].ToInt().ival
 		i++
 		switch code {
-		case 2: // PRIM_MATERIAL
-			result = append(result, IntVal(0)) // PRIM_MATERIAL_STONE stub
-		case 3: // PRIM_PHYSICS
-			result = append(result, IntVal(0))
-		case 4: // PRIM_TEMP_ON_REZ
-			result = append(result, IntVal(0))
-		case 5: // PRIM_PHANTOM
-			result = append(result, IntVal(0))
 		case 6: // PRIM_POSITION
 			result = append(result, PrimVecToVal(p.Pos))
 		case 7: // PRIM_SIZE
@@ -1037,7 +1091,6 @@ func getPrimParams(_ *Sim, primIface Prim, params []Value) Value {
 				face = int(params[i].ToInt().ival)
 				i++
 			}
-			ensureFaces(primIface)
 			f := p.faceFor(face)
 			result = append(result,
 				StringVal(f.Texture),
@@ -1051,37 +1104,8 @@ func getPrimParams(_ *Sim, primIface Prim, params []Value) Value {
 				face = int(params[i].ToInt().ival)
 				i++
 			}
-			ensureFaces(primIface)
 			f := p.faceFor(face)
 			result = append(result, PrimVecToVal(f.Color), FloatVal(float64(f.Alpha)))
-		case 19: // PRIM_BUMP_SHINY -- takes face arg
-			if i < len(params) {
-				i++ // consume face argument
-			}
-			result = append(result, IntVal(0), IntVal(0))
-		case 20: // PRIM_FULLBRIGHT -- takes face arg
-			if i < len(params) {
-				i++ // consume face argument
-			}
-			result = append(result, IntVal(0))
-		case 21: // PRIM_FLEXIBLE -- returns [active, softness, gravity, friction, wind, tension, force]
-			result = append(result,
-				IntVal(0),
-				IntVal(0),
-				FloatVal(0),
-				FloatVal(0),
-				FloatVal(0),
-				FloatVal(0),
-				VectorVal(0, 0, 0),
-			)
-		case 23: // PRIM_POINT_LIGHT -- returns [active, color, intensity, radius, falloff]
-			result = append(result,
-				IntVal(0),
-				VectorVal(1, 1, 1),
-				FloatVal(1),
-				FloatVal(10),
-				FloatVal(0.75),
-			)
 		case 26: // PRIM_TEXT -- [text, color, alpha]
 			result = append(result, StringVal(p.Text), PrimVecToVal(p.TextColor), FloatVal(float64(p.TextAlpha)))
 		case 27: // PRIM_NAME
@@ -1092,13 +1116,35 @@ func getPrimParams(_ *Sim, primIface Prim, params []Value) Value {
 			result = append(result, PrimRotToVal(p.Rot))
 		case 33: // PRIM_POS_LOCAL
 			result = append(result, PrimVecToVal(p.Pos))
-		case 34: // PRIM_LINK_TARGET -- takes link arg, not a get param normally
-			// consume link argument
+		case 34: // PRIM_LINK_TARGET -- consume link arg; sim does not retarget mid-list
 			if i < len(params) {
 				i++
 			}
 		default:
-			// unknown param, skip
+			// Generically-stored parameters: return the stored values, or the
+			// per-code default if never set.
+			spec, ok := primParamSpecs[code]
+			if !ok {
+				break // unknown param
+			}
+			face := AllSides
+			if spec.face && i < len(params) {
+				face = int(params[i].ToInt().ival)
+				i++
+			}
+			if spec.writeOnly {
+				break
+			}
+			var vals []Value
+			if spec.face {
+				vals = p.faceFor(face).params[code]
+			} else {
+				vals = p.params[code]
+			}
+			if vals == nil {
+				vals = spec.def
+			}
+			result = append(result, vals...)
 		}
 	}
 	return ListVal(result)
@@ -1110,24 +1156,12 @@ func setPrimParams(_ *Sim, primIface Prim, params []Value) {
 	p := primIface.Base()
 	p.Lock()
 	defer p.Unlock()
+	ensureFaces(primIface)
 	i := 0
 	for i < len(params) {
 		code := params[i].ToInt().ival
 		i++
 		switch code {
-		case 3: // PRIM_PHYSICS
-			// stub -- no physics state tracked
-			if i < len(params) {
-				i++
-			}
-		case 4: // PRIM_TEMP_ON_REZ
-			if i < len(params) {
-				i++
-			}
-		case 5: // PRIM_PHANTOM
-			if i < len(params) {
-				i++
-			}
 		case 6: // PRIM_POSITION
 			if i < len(params) {
 				p.Pos = ValToPrimVec(params[i])
@@ -1182,34 +1216,6 @@ func setPrimParams(_ *Sim, primIface Prim, params []Value) {
 			if i > len(params) {
 				i = len(params)
 			}
-		case 19: // PRIM_BUMP_SHINY -- [face, shiny, bump]
-			const bsArgs = 3
-			end := i + bsArgs
-			if end > len(params) {
-				end = len(params)
-			}
-			i = end
-		case 20: // PRIM_FULLBRIGHT -- [face, enable]
-			const fbArgs = 2
-			end := i + fbArgs
-			if end > len(params) {
-				end = len(params)
-			}
-			i = end
-		case 21: // PRIM_FLEXIBLE -- [active, softness, gravity, friction, wind, tension, force]
-			const flexArgs = 7
-			end := i + flexArgs
-			if end > len(params) {
-				end = len(params)
-			}
-			i = end
-		case 23: // PRIM_POINT_LIGHT -- [active, color, intensity, radius, falloff]
-			const plArgs = 5
-			end := i + plArgs
-			if end > len(params) {
-				end = len(params)
-			}
-			i = end
 		case 26: // PRIM_TEXT -- [text, color, alpha]
 			const textArgs = 3
 			if i+textArgs <= len(params) {
@@ -1241,14 +1247,44 @@ func setPrimParams(_ *Sim, primIface Prim, params []Value) {
 				p.Pos = ValToPrimVec(params[i])
 				i++
 			}
-		case 34: // PRIM_LINK_TARGET -- consume link arg only; does not change the target in sim
+		case 34: // PRIM_LINK_TARGET -- consume link arg; sim does not retarget mid-list
 			if i < len(params) {
 				i++
 			}
 		default:
-			// unknown param -- skip one argument conservatively
-			if i < len(params) {
+			// Generically-stored parameters: record the value arguments under
+			// the PRIM_* code (per face for face params), to be read back by
+			// getPrimParams.  Unknown codes skip a single argument.
+			spec, ok := primParamSpecs[code]
+			if !ok {
+				if i < len(params) {
+					i++
+				}
+				break
+			}
+			face := AllSides
+			if spec.face && i < len(params) {
+				face = int(params[i].ToInt().ival)
 				i++
+			}
+			end := i + spec.args
+			if end > len(params) {
+				end = len(params)
+			}
+			vals := append([]Value(nil), params[i:end]...)
+			i = end
+			if spec.face {
+				for _, fi := range p.faceIndices(face) {
+					if p.Faces[fi].params == nil {
+						p.Faces[fi].params = map[int32][]Value{}
+					}
+					p.Faces[fi].params[code] = vals
+				}
+			} else {
+				if p.params == nil {
+					p.params = map[int32][]Value{}
+				}
+				p.params[code] = vals
 			}
 		}
 	}

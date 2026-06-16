@@ -90,6 +90,13 @@ type Face struct {
 	Rotation float32 // texture rotation in radians
 	Color    Vector  // <r, g, b> in 0..1
 	Alpha    float32 // opacity in 0..1
+
+	// params holds the per-face PRIM_* parameters stored generically (bump/shiny,
+	// fullbright, texgen, glow, specular/normal maps, alpha mode, GLTF material,
+	// etc.), keyed by PRIM_* code -> the raw value arguments (the face selector
+	// is not included).  See primParamSpecs.  nil until first written; reads fall
+	// back to the per-code default.
+	params map[int32][]Value
 }
 
 // DefaultFace returns the SL default appearance of an untouched face.
@@ -222,6 +229,13 @@ type PrimBase struct {
 	TextColor Vector  // Floating text color
 	TextAlpha float32 // Floating text alpha (1 = opaque)
 	Faces     []Face  // Per-face appearance; nil until first accessed (see ensureFaces)
+
+	// params holds the whole-prim PRIM_* parameters that the simulator stores
+	// generically (material, physics flags, flexible, light, omega, sit target,
+	// etc.), keyed by PRIM_* code -> the raw value arguments.  See the
+	// primParamSpecs table.  nil until first written; reads fall back to the
+	// per-code default.
+	params map[int32][]Value
 
 	Scripts   []*Sim          // Scripts running in this prim
 	Inventory []InventoryItem // Items in this prim's inventory
