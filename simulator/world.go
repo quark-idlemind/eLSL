@@ -30,6 +30,7 @@ type ScriptLoader func(name string, src []byte) *script.Script
 type World struct {
 	mu      sync.Mutex
 	objects []*Object
+	agents  []*Agent
 	sims    []*Sim
 
 	out    io.Writer
@@ -67,6 +68,53 @@ func (w *World) Objects() []*Object { return w.snapshot() }
 
 // FindPrim resolves a UUID or name to a prim across all registered objects.
 func (w *World) FindPrim(name string) Prim { return FindPrim(name, w.snapshot()) }
+
+// AddAgent registers an avatar in the world.  A second agent with the same UUID
+// replaces the first.
+func (w *World) AddAgent(a *Agent) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for i, existing := range w.agents {
+		if existing.UUID == a.UUID {
+			w.agents[i] = a
+			return
+		}
+	}
+	w.agents = append(w.agents, a)
+}
+
+// Agents returns a snapshot of the registered avatars.
+func (w *World) Agents() []*Agent {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]*Agent(nil), w.agents...)
+}
+
+// FindAgent returns the registered avatar with the given UUID, or nil.
+func (w *World) FindAgent(uuid string) *Agent {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, a := range w.agents {
+		if a.UUID == uuid {
+			return a
+		}
+	}
+	return nil
+}
+
+// Resolve maps an arbitrary key to either a prim or an avatar (Category F): it
+// returns the matching prim (agent nil) or the matching agent (prim nil), or
+// both nil if the key names neither.  A UUID that matches a prim wins over an
+// agent with the same UUID, but the two namespaces never collide in practice.
+func (w *World) Resolve(key string) (Prim, *Agent) {
+	if p := w.FindPrim(key); p != nil {
+		return p, nil
+	}
+	if a := w.FindAgent(key); a != nil {
+		return nil, a
+	}
+	return nil, nil
+}
 
 // Add registers an object in the world.  It is a no-op if already present.
 func (w *World) Add(obj *Object) {

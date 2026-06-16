@@ -21,8 +21,8 @@ Status values:
 | llApplyRotationalImpulse | Missing | No physics |
 | llAsin | Implemented | |
 | llAtan2 | Implemented | |
-| llAttachToAvatar | Missing | No avatar attachment |
-| llAttachToAvatarTemp | Missing | No avatar attachment |
+| llAttachToAvatar | Implemented | Attaches to the PERMISSION_ATTACH grantor at the given point (Category F) |
+| llAttachToAvatarTemp | Implemented | Same as llAttachToAvatar (no temp/persistent distinction) (Category F) |
 | llAvatarOnLinkSitTarget | Missing | No sit system |
 | llAvatarOnSitTarget | Missing | No sit system |
 | llAxes2Rot | Implemented | |
@@ -57,7 +57,7 @@ Status values:
 | llDeleteSubList | Implemented | |
 | llDeleteSubString | Implemented | |
 | llDerezObject | Missing | No rez system |
-| llDetachFromAvatar | Missing | No avatar attachment |
+| llDetachFromAvatar | Implemented | Clears the attachment relation, gated by PERMISSION_ATTACH (Category F) |
 | llDetectedDamage | Missing | No damage system |
 | llDetectedGrab | Implemented | Reads the event detection context (Category G); <0,0,0> if unset |
 | llDetectedGroup | Implemented | Reads the event detection context (Category G); NULL_KEY if unset |
@@ -95,16 +95,16 @@ Status values:
 | llFrand | Implemented | |
 | llGenerateKey | Implemented | |
 | llGetAccel | Missing | No physics |
-| llGetAgentInfo | Missing | No avatar system |
+| llGetAgentInfo | Implemented | AGENT_ATTACHMENTS/AGENT_SCRIPTED from worn objects; 0 for non-agents (Category F) |
 | llGetAgentLanguage | Missing | No avatar system |
 | llGetAgentList | Missing | No avatar/region system |
-| llGetAgentSize | Missing | No avatar system |
+| llGetAgentSize | Implemented | Agent bounding box; ZERO_VECTOR if not a present avatar (Category F) |
 | llGetAlpha | Implemented | Per-face alpha; ALL_SIDES returns the SUM (SL quirk); in-world validated |
 | llGetAndResetTime | Implemented | |
 | llGetAnimation | Missing | No avatar animation system |
 | llGetAnimationList | Missing | No avatar animation system |
 | llGetAnimationOverride | Missing | No avatar animation system |
-| llGetAttached | Missing | No avatar attachment |
+| llGetAttached | Implemented | ATTACH_* point of this object, or 0 if in-world (Category F) |
 | llGetAttachedList | Missing | No avatar attachment |
 | llGetAttachedListFiltered | Missing | No avatar attachment |
 | llGetBoundingBox | Missing | No geometry system |
@@ -119,7 +119,7 @@ Status values:
 | llGetDate | Implemented | Returns real UTC date |
 | llGetDayLength | Missing | No environment simulation |
 | llGetDayOffset | Missing | No environment simulation |
-| llGetDisplayName | Missing | No avatar system |
+| llGetDisplayName | Implemented | Agent display name; "" for non-agents (Category F) |
 | llGetEnergy | Missing | No physics |
 | llGetEnv | Missing | No environment query system |
 | llGetEnvironment | Missing | No environment system |
@@ -169,7 +169,7 @@ Status values:
 | llGetNumberOfSides | Implemented | Base count + 1 hollow + 2 path-cut for box/cylinder/prism; round prims = base |
 | llGetObjectAnimationNames | Missing | No object animation system |
 | llGetObjectDesc | Implemented | |
-| llGetObjectDetails | Partial | Supports OBJECT_NAME/DESC/POS/ROT/VELOCITY/OWNER/GROUP/CREATOR/ROOT/PHYSICS/PHANTOM/TEMP_ON_REZ |
+| llGetObjectDetails | Implemented | Resolves a prim or an avatar (Category F); common OBJECT_* codes, others 0 |
 | llGetObjectLinkKey | Missing | |
 | llGetObjectMass | Missing | No physics |
 | llGetObjectName | Implemented | |
@@ -177,7 +177,7 @@ Status values:
 | llGetObjectPrimCount | Missing | |
 | llGetOmega | Missing | No physics |
 | llGetOwner | Implemented | Returns prim owner UUID |
-| llGetOwnerKey | Missing | No avatar lookup system |
+| llGetOwnerKey | Implemented | Resolves a key to its object owner / the avatar itself (Category F) |
 | llGetParcelDetails | Missing | No parcel system |
 | llGetParcelFlags | Missing | No parcel system |
 | llGetParcelMaxPrims | Missing | No parcel system |
@@ -230,7 +230,7 @@ Status values:
 | llGetTorque | Missing | No physics |
 | llGetUnixTime | Implemented | |
 | llGetUsedMemory | Missing | No Mono memory model |
-| llGetUsername | Missing | No avatar system |
+| llGetUsername | Implemented | Agent login username; "" for non-agents (Category F) |
 | llGetVel | Missing | No physics |
 | llGetVisualParams | Missing | No avatar appearance system |
 | llGetWallclock | Implemented | Returns real wall clock time |
@@ -257,7 +257,7 @@ Status values:
 | llJsonGetValue | Implemented | |
 | llJsonSetValue | Implemented | |
 | llJsonValueType | Implemented | |
-| llKey2Name | Missing | No avatar/object lookup system |
+| llKey2Name | Implemented | Name of the prim or avatar with the key; "" if absent (Category F) |
 | llKeyCountKeyValue | Missing | No experience key-value store |
 | llKeysKeyValue | Missing | No experience key-value store |
 | llLinear2sRGB | Implemented | sRGB transfer per component; in-world validated |

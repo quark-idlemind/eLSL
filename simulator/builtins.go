@@ -578,76 +578,152 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return PrimRotToVal(s.Prim.Rot)
 	}
 	m["llGetObjectDetails"] = func(s *Sim, args []Value) Value {
-		// key id = args[0], list params = args[1]
+		// key id = args[0], list params = args[1].  The key may name a prim or an
+		// avatar (Category F); the OBJECT_* params span both entity kinds.
 		id := sarg(args, 0)
-		var objs []*Object
+		params := larg(args, 1)
+		var prim Prim
+		var agent *Agent
 		if s.World != nil {
-			objs = s.World.snapshot()
+			prim, agent = s.World.Resolve(id)
 		} else if s.Object != nil {
-			objs = []*Object{s.Object}
+			prim = FindPrim(id, []*Object{s.Object})
 		}
-		target := FindPrim(id, objs)
-		if target == nil {
-			// id not found in the world -- return empty list (SL behavior)
+		switch {
+		case agent != nil:
+			return ListVal(agentObjectDetails(agent, params))
+		case prim != nil:
+			return ListVal(primObjectDetails(prim, params))
+		default:
+			// id names neither a prim nor an avatar -- empty list (SL behavior).
 			return ListVal(nil)
 		}
-		pb := target.Base()
+	}
+	// -- Agents / avatars (Category F) ---------------------------------------
 
-		// Lock once for the whole call to get a consistent snapshot.
-		pb.Lock()
-		name := pb.Name
-		desc := pb.Desc
-		pos := pb.Pos
-		rot := pb.Rot
-		owner := pb.Owner
-		group := pb.Group
-		obj := pb.Object
-		pb.Unlock()
-
-		params := larg(args, 1)
-		var result []Value
-		for _, p := range params {
-			switch p.ToInt().ival {
-			case 1: // OBJECT_NAME
-				result = append(result, StringVal(name))
-			case 2: // OBJECT_DESC
-				result = append(result, StringVal(desc))
-			case 3: // OBJECT_POS
-				result = append(result, PrimVecToVal(pos))
-			case 4: // OBJECT_ROT
-				result = append(result, PrimRotToVal(rot))
-			case 5: // OBJECT_VELOCITY
-				result = append(result, VectorVal(0, 0, 0))
-			case 6: // OBJECT_OWNER
-				result = append(result, KeyVal(owner))
-			case 7: // OBJECT_GROUP
-				result = append(result, KeyVal(group))
-			case 8: // OBJECT_CREATOR
-				result = append(result, KeyVal(owner))
-			case 9: // OBJECT_RUNNING_SCRIPT_COUNT
-				result = append(result, IntVal(1))
-			case 10: // OBJECT_TOTAL_SCRIPT_COUNT
-				result = append(result, IntVal(1))
-			case 11: // OBJECT_SCRIPT_MEMORY
-				result = append(result, IntVal(65536))
-			case 13: // OBJECT_ROOT -- UUID is read-only, no lock needed
-				if obj != nil && len(obj.Prims) > 0 {
-					result = append(result, KeyVal(obj.Prims[0].Base().UUID))
-				} else {
-					result = append(result, KeyVal(pb.UUID))
-				}
-			case 16: // OBJECT_PHYSICS
-				result = append(result, IntVal(0))
-			case 17: // OBJECT_PHANTOM
-				result = append(result, IntVal(0))
-			case 18: // OBJECT_TEMP_ON_REZ
-				result = append(result, IntVal(0))
-			default:
-				result = append(result, IntVal(0))
+	// llGetAgentSize returns an avatar's bounding box, or ZERO_VECTOR if the key
+	// is not a present avatar.
+	m["llGetAgentSize"] = func(s *Sim, args []Value) Value {
+		if s.World != nil {
+			if a := s.World.FindAgent(sarg(args, 0)); a != nil {
+				a.Lock()
+				sz := a.Size
+				a.Unlock()
+				return PrimVecToVal(sz)
 			}
 		}
-		return ListVal(result)
+		return VectorVal(0, 0, 0)
 	}
+
+	// llGetOwnerKey returns the owner of the object with the given key: a prim's
+	// owner, an avatar's own key, or the key itself if it names neither.
+	m["llGetOwnerKey"] = func(s *Sim, args []Value) Value {
+		id := sarg(args, 0)
+		if s.World != nil {
+			if prim, agent := s.World.Resolve(id); prim != nil {
+				return KeyVal(prim.Base().Owner)
+			} else if agent != nil {
+				return KeyVal(agent.UUID)
+			}
+		}
+		return KeyVal(id)
+	}
+
+	// llKey2Name returns the name of the prim or avatar with the given key, or ""
+	// if the key is not in the region.
+	m["llKey2Name"] = func(s *Sim, args []Value) Value {
+		if s.World == nil {
+			return StringVal("")
+		}
+		prim, agent := s.World.Resolve(sarg(args, 0))
+		switch {
+		case agent != nil:
+			agent.Lock()
+			name := agent.Name
+			agent.Unlock()
+			return StringVal(name)
+		case prim != nil:
+			pb := prim.Base()
+			pb.Lock()
+			name := pb.Name
+			pb.Unlock()
+			return StringVal(name)
+		}
+		return StringVal("")
+	}
+
+	// llGetDisplayName / llGetUsername return an avatar's display / login name,
+	// or "" for a non-avatar key.
+	m["llGetDisplayName"] = func(s *Sim, args []Value) Value {
+		if s.World != nil {
+			if a := s.World.FindAgent(sarg(args, 0)); a != nil {
+				a.Lock()
+				d := a.Display
+				a.Unlock()
+				return StringVal(d)
+			}
+		}
+		return StringVal("")
+	}
+	m["llGetUsername"] = func(s *Sim, args []Value) Value {
+		if s.World != nil {
+			if a := s.World.FindAgent(sarg(args, 0)); a != nil {
+				a.Lock()
+				u := a.Username
+				a.Unlock()
+				return StringVal(u)
+			}
+		}
+		return StringVal("")
+	}
+
+	// llGetAgentInfo returns the AGENT_* info bitmask for a present avatar, or 0.
+	m["llGetAgentInfo"] = func(s *Sim, args []Value) Value {
+		if s.World != nil {
+			if a := s.World.FindAgent(sarg(args, 0)); a != nil {
+				return IntVal(s.World.agentInfo(a))
+			}
+		}
+		return IntVal(0)
+	}
+
+	// llGetAttached returns the ATTACH_* point this object is attached at, or 0
+	// if it is an in-world object.
+	m["llGetAttached"] = func(s *Sim, _ []Value) Value {
+		if s.Object != nil {
+			if a, point := s.Object.Attachment(); a != nil {
+				return IntVal(int32(point))
+			}
+		}
+		return IntVal(0)
+	}
+
+	// llAttachToAvatar / llAttachToAvatarTemp attach this object to the avatar
+	// that granted PERMISSION_ATTACH, at the given ATTACH_* point.  Without the
+	// permission (Category D) or a resolvable agent it is a no-op.
+	attach := func(s *Sim, args []Value) Value {
+		if s.permGranted&permissionAttach == 0 || s.World == nil || s.Object == nil {
+			return Value{}
+		}
+		if agent := s.World.FindAgent(s.permAgent); agent != nil {
+			s.Object.Attach(agent, int(iarg(args, 0)))
+		}
+		return Value{}
+	}
+	m["llAttachToAvatar"] = attach
+	m["llAttachToAvatarTemp"] = attach
+
+	// llDetachFromAvatar detaches this object from the avatar wearing it, gated by
+	// PERMISSION_ATTACH (Category D).  Headless, the object simply returns to the
+	// world (the attachment relation is cleared).
+	m["llDetachFromAvatar"] = func(s *Sim, _ []Value) Value {
+		if s.permGranted&permissionAttach == 0 || s.Object == nil {
+			return Value{}
+		}
+		s.Object.Detach()
+		return Value{}
+	}
+
 	m["llGetPrimitiveParams"] = func(s *Sim, args []Value) Value {
 		return getPrimParams(s, s.PrimFull, larg(args, 0))
 	}

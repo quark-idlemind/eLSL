@@ -166,8 +166,11 @@ func runWorld(worldPath string, out *os.File, defs *definitions.Definitions) {
 		defaultPrim = objects[0].Prims[0]
 	}
 
+	avatarID := simulator.NewUUID()
+	world.AddAgent(simulator.NewAgent(avatarID, "Avatar", simulator.Vector{128, 128, 22}))
+
 	state := &simulator.CLIState{
-		AvatarID:   simulator.NewUUID(),
+		AvatarID:   avatarID,
 		AvatarName: "Avatar",
 		Default:    defaultPrim,
 		World:      world,

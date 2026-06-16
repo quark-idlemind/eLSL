@@ -187,6 +187,37 @@ type Object struct {
 	Prims       []Prim
 	ldMu        sync.RWMutex // guards LinksetData
 	LinksetData map[string]LinksetEntry
+
+	attMu       sync.Mutex // guards the attachment relation below
+	attached    *Agent     // avatar this object is attached to (nil = in-world)
+	attachPoint int        // ATTACH_* point when attached
+}
+
+// Attach records that obj is worn by agent at the given ATTACH_* point.
+func (o *Object) Attach(agent *Agent, point int) {
+	o.attMu.Lock()
+	o.attached = agent
+	o.attachPoint = point
+	o.attMu.Unlock()
+}
+
+// Detach clears any attachment relation, returning the avatar the object was
+// attached to (nil if it was already in-world).
+func (o *Object) Detach() *Agent {
+	o.attMu.Lock()
+	defer o.attMu.Unlock()
+	agent := o.attached
+	o.attached = nil
+	o.attachPoint = 0
+	return agent
+}
+
+// Attachment reports the avatar the object is attached to (nil if in-world) and
+// the ATTACH_* point.
+func (o *Object) Attachment() (*Agent, int) {
+	o.attMu.Lock()
+	defer o.attMu.Unlock()
+	return o.attached, o.attachPoint
 }
 
 // The various types of prims supported.  The simulator only keeps track of values set.  It does not simulate the object itself.

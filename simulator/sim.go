@@ -231,6 +231,32 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 	s.globals.Define("TOUCH_INVALID_VECTOR", VectorVal(0, 0, 0))
 	s.globals.Define("TOUCH_INVALID_TEXCOORD", VectorVal(-1, -1, 0))
 
+	// AGENT_* info bits returned by llGetAgentInfo (Category F).
+	s.globals.Define("AGENT_FLYING", IntVal(AgentFlying))
+	s.globals.Define("AGENT_ATTACHMENTS", IntVal(AgentAttachments))
+	s.globals.Define("AGENT_SCRIPTED", IntVal(AgentScripted))
+	s.globals.Define("AGENT_SITTING", IntVal(AgentSitting))
+	s.globals.Define("AGENT_ON_OBJECT", IntVal(AgentOnObject))
+
+	// ATTACH_* attachment points for llAttachToAvatar / llGetAttached.
+	s.globals.Define("ATTACH_CHEST", IntVal(1))
+	s.globals.Define("ATTACH_HEAD", IntVal(2))
+	s.globals.Define("ATTACH_LSHOULDER", IntVal(3))
+	s.globals.Define("ATTACH_RSHOULDER", IntVal(4))
+	s.globals.Define("ATTACH_LHAND", IntVal(5))
+	s.globals.Define("ATTACH_RHAND", IntVal(6))
+	s.globals.Define("ATTACH_LFOOT", IntVal(7))
+	s.globals.Define("ATTACH_RFOOT", IntVal(8))
+	s.globals.Define("ATTACH_BACK", IntVal(9))
+	s.globals.Define("ATTACH_PELVIS", IntVal(10))
+	s.globals.Define("ATTACH_MOUTH", IntVal(11))
+	s.globals.Define("ATTACH_CHIN", IntVal(12))
+	s.globals.Define("ATTACH_LEAR", IntVal(13))
+	s.globals.Define("ATTACH_REAR", IntVal(14))
+	s.globals.Define("ATTACH_LEYE", IntVal(15))
+	s.globals.Define("ATTACH_REYE", IntVal(16))
+	s.globals.Define("ATTACH_NOSE", IntVal(17))
+
 	// LINKSETDATA_* action constants for the linkset_data event.
 	s.globals.Define("LINKSETDATA_RESET", IntVal(0))
 	s.globals.Define("LINKSETDATA_UPDATE", IntVal(1))

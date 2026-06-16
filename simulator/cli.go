@@ -130,6 +130,11 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 		}
 		id, _ := args[0].AsString()
 		state.AvatarID = id
+		// Register (or refresh) the avatar as an agent so the key resolver,
+		// llGetAgentSize, llKey2Name, etc. can see it (Category F).
+		if state.World != nil {
+			state.World.AddAgent(NewAgent(id, state.AvatarName, cliOrigin))
+		}
 		return true
 
 	case "default":
@@ -395,9 +400,9 @@ func doTouch(state *CLIState, pb *PrimBase, args []Token) {
 }
 
 // toucherDetect builds the DetectedRecord for the CLI avatar touching prim pb.
-// Until the simulator models avatars (Category F), the toucher is the CLI avatar
-// identity; the touch geometry (face and s/t) comes from the touch command, and
-// the rest is filled with sensible placeholders.
+// When the avatar is a registered agent (Category F) its real name, position,
+// and group are used; otherwise the CLI identity and the avatar origin stand in.
+// The touch geometry (face and s/t) comes from the touch command.
 func (state *CLIState) toucherDetect(pb *PrimBase, face int32, st Vector) DetectedRecord {
 	rec := NewTouchDetect()
 	id := state.AvatarID
@@ -410,6 +415,16 @@ func (state *CLIState) toucherDetect(pb *PrimBase, face int32, st Vector) Detect
 	rec.Type = DetectAgent
 	rec.Pos = cliOrigin
 	rec.TouchPos = cliOrigin
+	if state.World != nil {
+		if a := state.World.FindAgent(id); a != nil {
+			a.Lock()
+			rec.Name = a.Name
+			rec.Pos = a.Pos
+			rec.TouchPos = a.Pos
+			rec.Group = a.Group
+			a.Unlock()
+		}
+	}
 	rec.LinkNumber = primLinkNum(pb, pb.Object)
 	rec.TouchFace = face
 	rec.TouchST = st
