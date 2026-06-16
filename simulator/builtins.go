@@ -677,13 +677,13 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 
 	// -- Appearance (visual data, not rendered) ------------------------------
 	m["llSetTexture"] = func(s *Sim, args []Value) Value {
-		tex, face := sarg(args, 0), int(iarg(args, 1))
-		s.Prim.Lock()
-		ensureFaces(s.PrimFull)
-		for _, i := range s.Prim.faceIndices(face) {
-			s.Prim.Faces[i].Texture = tex
+		setFaceTexture(s.PrimFull, sarg(args, 0), int(iarg(args, 1)))
+		return Value{}
+	}
+	m["llSetLinkTexture"] = func(s *Sim, args []Value) Value {
+		if p := s.primForLink(iarg(args, 0)); p != nil {
+			setFaceTexture(p, sarg(args, 1), int(iarg(args, 2)))
 		}
-		s.Prim.Unlock()
 		return Value{}
 	}
 	m["llScaleTexture"] = func(s *Sim, args []Value) Value {
@@ -707,13 +707,76 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return Value{}
 	}
 	m["llSetAlpha"] = func(s *Sim, args []Value) Value {
-		a, face := clampUnit(float32(farg(args, 0))), int(iarg(args, 1))
-		s.Prim.Lock()
-		ensureFaces(s.PrimFull)
-		for _, i := range s.Prim.faceIndices(face) {
-			s.Prim.Faces[i].Alpha = a
+		setFaceAlpha(s.PrimFull, float32(farg(args, 0)), int(iarg(args, 1)))
+		return Value{}
+	}
+	m["llSetLinkAlpha"] = func(s *Sim, args []Value) Value {
+		if p := s.primForLink(iarg(args, 0)); p != nil {
+			setFaceAlpha(p, float32(farg(args, 1)), int(iarg(args, 2)))
 		}
-		s.Prim.Unlock()
+		return Value{}
+	}
+	m["llSetColor"] = func(s *Sim, args []Value) Value {
+		c := varg(args, 0)
+		setFaceColor(s.PrimFull, Vector{float32(c[0]), float32(c[1]), float32(c[2])}, int(iarg(args, 1)))
+		return Value{}
+	}
+	m["llSetLinkColor"] = func(s *Sim, args []Value) Value {
+		if p := s.primForLink(iarg(args, 0)); p != nil {
+			c := varg(args, 1)
+			setFaceColor(p, Vector{float32(c[0]), float32(c[1]), float32(c[2])}, int(iarg(args, 2)))
+		}
+		return Value{}
+	}
+	m["llGetColor"] = func(s *Sim, args []Value) Value {
+		face := int(iarg(args, 0))
+		s.Prim.Lock()
+		defer s.Prim.Unlock()
+		ensureFaces(s.PrimFull)
+		if face == AllSides && len(s.Prim.Faces) > 0 {
+			// llGetColor(ALL_SIDES) returns the AVERAGE color over all faces
+			// (in-world confirmed).
+			var r, g, b float64
+			for _, f := range s.Prim.Faces {
+				r += float64(f.Color[0])
+				g += float64(f.Color[1])
+				b += float64(f.Color[2])
+			}
+			n := float64(len(s.Prim.Faces))
+			return VectorVal(r/n, g/n, b/n)
+		}
+		return PrimVecToVal(s.Prim.faceFor(face).Color)
+	}
+	m["llGetAlpha"] = func(s *Sim, args []Value) Value {
+		face := int(iarg(args, 0))
+		s.Prim.Lock()
+		defer s.Prim.Unlock()
+		ensureFaces(s.PrimFull)
+		if face == AllSides {
+			// llGetAlpha(ALL_SIDES) returns the SUM of every face's alpha, not
+			// the average (a long-standing SL quirk, in-world confirmed).
+			var sum float64
+			for _, f := range s.Prim.Faces {
+				sum += float64(f.Alpha)
+			}
+			return FloatVal(sum)
+		}
+		return FloatVal(float64(s.Prim.faceFor(face).Alpha))
+	}
+	m["llGetTexture"] = func(s *Sim, args []Value) Value {
+		face := int(iarg(args, 0))
+		s.Prim.Lock()
+		defer s.Prim.Unlock()
+		ensureFaces(s.PrimFull)
+		return StringVal(s.Prim.faceFor(face).Texture)
+	}
+	m["llSetClickAction"] = func(s *Sim, args []Value) Value {
+		s.Prim.Lock()
+		defer s.Prim.Unlock()
+		if s.Prim.params == nil {
+			s.Prim.params = map[int32][]Value{}
+		}
+		s.Prim.params[43] = []Value{IntVal(iarg(args, 0))} // PRIM_CLICK_ACTION
 		return Value{}
 	}
 	m["llGetTextureOffset"] = func(s *Sim, args []Value) Value {
@@ -962,6 +1025,40 @@ func clampUnit(v float32) float32 {
 		return 1
 	}
 	return v
+}
+
+// setFaceColor / setFaceAlpha / setFaceTexture write one appearance attribute
+// to the selected face(s) of p (AllSides hits every face).  These back the
+// llSetColor/llSetAlpha/llSetTexture convenience wrappers and their link forms.
+func setFaceColor(p Prim, color Vector, face int) {
+	pb := p.Base()
+	pb.Lock()
+	defer pb.Unlock()
+	ensureFaces(p)
+	for _, i := range pb.faceIndices(face) {
+		pb.Faces[i].Color = color
+	}
+}
+
+func setFaceAlpha(p Prim, alpha float32, face int) {
+	pb := p.Base()
+	pb.Lock()
+	defer pb.Unlock()
+	ensureFaces(p)
+	a := clampUnit(alpha)
+	for _, i := range pb.faceIndices(face) {
+		pb.Faces[i].Alpha = a
+	}
+}
+
+func setFaceTexture(p Prim, tex string, face int) {
+	pb := p.Base()
+	pb.Lock()
+	defer pb.Unlock()
+	ensureFaces(p)
+	for _, i := range pb.faceIndices(face) {
+		pb.Faces[i].Texture = tex
+	}
 }
 
 // -- PRIM_TYPE reflect helpers ------------------------------------------------

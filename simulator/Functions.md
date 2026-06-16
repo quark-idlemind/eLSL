@@ -99,7 +99,7 @@ Status values:
 | llGetAgentLanguage | Missing | No avatar system |
 | llGetAgentList | Missing | No avatar/region system |
 | llGetAgentSize | Missing | No avatar system |
-| llGetAlpha | Missing | No visual properties |
+| llGetAlpha | Implemented | Per-face alpha; ALL_SIDES returns the SUM (SL quirk); in-world validated |
 | llGetAndResetTime | Implemented | |
 | llGetAnimation | Missing | No avatar animation system |
 | llGetAnimationList | Missing | No avatar animation system |
@@ -114,7 +114,7 @@ Status values:
 | llGetCameraRot | Missing | No camera system |
 | llGetCenterOfMass | Missing | No physics |
 | llGetClosestNavPoint | Missing | No pathfinding system |
-| llGetColor | Missing | No visual properties |
+| llGetColor | Implemented | Per-face color; ALL_SIDES returns the average; in-world validated |
 | llGetCreator | Implemented | Returns PrimBase.Creator |
 | llGetDate | Implemented | Returns real UTC date |
 | llGetDayLength | Missing | No environment simulation |
@@ -220,7 +220,7 @@ Status values:
 | llGetSubString | Implemented | |
 | llGetSunDirection | Missing | No environment simulation |
 | llGetSunRotation | Missing | No environment simulation |
-| llGetTexture | Missing | No visual properties |
+| llGetTexture | Implemented | Per-face texture (stored as data) |
 | llGetTextureOffset | Implemented | Per-face texture offset (stored as data) |
 | llGetTextureRot | Missing | No visual properties |
 | llGetTextureScale | Implemented | Per-face texture scale/repeats (stored as data) |
@@ -419,8 +419,8 @@ Status values:
 | llSetCameraAtOffset | Missing | No camera system |
 | llSetCameraEyeOffset | Missing | No camera system |
 | llSetCameraParams | Missing | No camera system |
-| llSetClickAction | Missing | No click action system |
-| llSetColor | Missing | No visual properties |
+| llSetClickAction | Implemented | Stored as PRIM_CLICK_ACTION |
+| llSetColor | Implemented | Per-face RGB (keeps alpha); in-world validated |
 | llSetContentType | Missing | No URL/HTTP system |
 | llSetDamage | Missing | No damage system |
 | llSetEnvironment | Missing | No environment system |
@@ -431,16 +431,16 @@ Status values:
 | llSetHoverHeight | Missing | No physics |
 | llSetInventoryPermMask | Implemented | |
 | llSetKeyframedMotion | Missing | No keyframed motion system |
-| llSetLinkAlpha | Missing | No visual properties |
+| llSetLinkAlpha | Implemented | Per-link per-face alpha |
 | llSetLinkCamera | Missing | No camera system |
-| llSetLinkColor | Missing | No visual properties |
+| llSetLinkColor | Implemented | Per-link per-face RGB |
 | llSetLinkGLTFOverrides | Missing | No GLTF/rendering system |
 | llSetLinkMedia | Missing | No media system |
 | llSetLinkPrimitiveParams | Implemented | All documented PRIM_* codes (store/retrieve) |
 | llSetLinkPrimitiveParamsFast | Implemented | Same as llSetLinkPrimitiveParams |
 | llSetLinkRenderMaterial | Missing | No rendering system |
 | llSetLinkSitFlags | Missing | No sit system |
-| llSetLinkTexture | Missing | No visual properties |
+| llSetLinkTexture | Implemented | Per-link per-face texture |
 | llSetLinkTextureAnim | Missing | No visual properties |
 | llSetLocalRot | Implemented | |
 | llSetMemoryLimit | Missing | No Mono memory model |

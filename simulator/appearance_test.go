@@ -253,3 +253,41 @@ func TestAddedFaceIsWritable(t *testing.T) {
 		t.Errorf("face 8 texture = %q, want %q", got, "hi")
 	}
 }
+
+// TestColorAlphaWrappers checks llSetColor/llGetColor and llGetAlpha, including
+// the in-world-confirmed ALL_SIDES quirks: llGetColor averages the faces while
+// llGetAlpha sums them.
+func TestColorAlphaWrappers(t *testing.T) {
+	src := `default { state_entry() {
+		llSetColor(<1.0,1.0,1.0>, -1);
+		llSetAlpha(1.0, -1);
+		llSetColor(<1.0,0.0,0.0>, 0);
+		llSetColor(<0.0,0.0,1.0>, 1);
+		llSetAlpha(0.25, 0);
+		llSetAlpha(0.75, 1);
+		llOwnerSay((string)llGetColor(0) + "|" + (string)llGetColor(-1) + "|" +
+			(string)llGetAlpha(0) + "|" + (string)llGetAlpha(-1));
+	} }`
+	got := runScript(t, src)
+	want := "<1.00000, 0.00000, 0.00000>|<0.83333, 0.66667, 0.83333>|0.250000|5.000000"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestTextureClickLinkWrappers checks llSetTexture/llGetTexture, the link-form
+// llSetLinkColor (LINK_THIS), and llSetClickAction (read back via PRIM_CLICK_ACTION).
+func TestTextureClickLinkWrappers(t *testing.T) {
+	src := `default { state_entry() {
+		llSetTexture("tex-a", 0);
+		llSetLinkColor(-4, <0.0,1.0,0.0>, 3);   // -4 = LINK_THIS
+		llSetClickAction(2);
+		llOwnerSay(llGetTexture(0) + "|" + (string)llGetColor(3) + "|" +
+			(string)llList2Integer(llGetPrimitiveParams([43]), 0));
+	} }`
+	got := runScript(t, src)
+	want := "tex-a|<0.00000, 1.00000, 0.00000>|2"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
