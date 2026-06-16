@@ -127,6 +127,48 @@ func TestXorBase64(t *testing.T) {
 	}
 }
 
+// TestXorBase64StringsCorrect asserts the exact values captured from live
+// Second Life (sl_bench/verify-xor-strings.lsl, 2026-06-16): identical to
+// LLXorBase64 except the decoded key is truncated at its first NUL byte.
+func TestXorBase64StringsCorrect(t *testing.T) {
+	cases := []struct{ data, key, want string }{
+		{"AQIDBAUG", "/w==", "/v38+/r5"},     // [01..06] ^ [FF]
+		{"AQIDBAUG", "ECA=", "ESITJBUm"},     // ^ [10,20]
+		{"AQIDBAUG", "EAAg", "ERITFBUW"},     // key [10,00,20] -> truncated to [10]
+		{"AQIDBAUG", "AA==", "AQIDBAUG"},     // key [00] -> empty -> passthrough
+		{"QUJDREU=", "QUIAQw==", "AAACBgQ="}, // key "AB"NUL"C" -> "AB"
+		{"AQIDBAUG", "", "AQIDBAUG"},         // empty key -> passthrough
+	}
+	for _, tc := range cases {
+		if got := string(LLXorBase64StringsCorrect(String(tc.data), String(tc.key))); got != tc.want {
+			t.Errorf("LLXorBase64StringsCorrect(%q, %q) = %q, want %q", tc.data, tc.key, got, tc.want)
+		}
+	}
+}
+
+// TestXorBase64Strings asserts the exact values captured from live Second Life
+// (sl_bench/verify-xor-{strings,old}.lsl, 2026-06-16): the deprecated function
+// XORs 6-bit base64 SYMBOLS, so XORing all-zero data echoes the key's base64
+// characters cycled.
+func TestXorBase64Strings(t *testing.T) {
+	cases := []struct{ data, key, want string }{
+		{"AQIDBAUG", "/w==", "/g3z+wr2"}, // symbol-level, not byte-level
+		{"AQIDBAUG", "ECA=", "ESIHDAQE"},
+		{"AQIDBAUG", "EAAg", "EQIjFAUm"},     // no NUL handling at symbol level
+		{"QUJDREU=", "QUI=", "AABTFME="},     // trailing '=' passes through
+		{"QUJDREU=", "QUIAQw==", "AABDB0E="}, // full key symbols used
+		{"AQIDBAUG", "", "AQIDBAUG"},         // empty key -> str1 unchanged
+		{"AAAAAAAA", "/w==", "/w/w/w/w"},     // zero data echoes key chars cycled
+		{"AAAAAAAA", "ECA=", "ECAECAEC"},
+		{"AAAA", "/w==", "/w/w"},
+	}
+	for _, tc := range cases {
+		if got := string(LLXorBase64Strings(String(tc.data), String(tc.key))); got != tc.want {
+			t.Errorf("LLXorBase64Strings(%q, %q) = %q, want %q", tc.data, tc.key, got, tc.want)
+		}
+	}
+}
+
 // The following assert the exact values captured from live Second Life
 // (sl_bench/verify-pureB-*.lsl, 2026-06-15).
 

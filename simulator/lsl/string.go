@@ -475,3 +475,60 @@ func LLXorBase64(str1, str2 String) String {
 	}
 	return String(base64EncodeBytes(out))
 }
+
+// LLXorBase64StringsCorrect is the "corrected" deprecated XOR.  It is identical
+// to LLXorBase64 (cyclic byte XOR) except the decoded key is truncated at its
+// first NUL byte -- an SL quirk ground-truthed in-world 2026-06-16:
+// a key decoding to <0x10, 0x00, 0x20> acts as the one-byte key <0x10>, and a
+// key that is empty or begins with NUL leaves the data unchanged.
+func LLXorBase64StringsCorrect(str1, str2 String) String {
+	data := base64DecodeBytes(string(str1))
+	key := base64DecodeBytes(string(str2))
+	for i, b := range key {
+		if b == 0 {
+			key = key[:i]
+			break
+		}
+	}
+	out := make([]byte, len(data))
+	for i := range data {
+		if len(key) > 0 {
+			out[i] = data[i] ^ key[i%len(key)]
+		} else {
+			out[i] = data[i]
+		}
+	}
+	return String(base64EncodeBytes(out))
+}
+
+// LLXorBase64Strings is the original, deprecated, buggy XOR.  Rather than XORing
+// decoded bytes it XORs 6-bit base64 SYMBOLS: each base64 character of str1 is
+// XORed with the cyclic key symbols of str2 (its '=' padding stripped), and the
+// result re-encoded character by character.  A '=' (or any non-base64) character
+// in str1 is passed through unchanged and does NOT consume a key symbol; an
+// empty key leaves str1 unchanged.  Ground-truthed in-world 2026-06-16 (e.g.
+// XORing all-zero data simply echoes the key's base64 characters, cycled).
+func LLXorBase64Strings(str1, str2 String) String {
+	s1 := string(str1)
+	var keysyms []byte
+	for i := 0; i < len(str2); i++ {
+		if idx := strings.IndexByte(b64chars, str2[i]); idx >= 0 {
+			keysyms = append(keysyms, byte(idx))
+		}
+	}
+	if len(keysyms) == 0 {
+		return str1
+	}
+	out := make([]byte, len(s1))
+	j := 0
+	for i := 0; i < len(s1); i++ {
+		sym := strings.IndexByte(b64chars, s1[i])
+		if sym < 0 {
+			out[i] = s1[i] // padding / invalid: pass through, do not advance key
+			continue
+		}
+		out[i] = b64chars[byte(sym)^keysyms[j%len(keysyms)]]
+		j++
+	}
+	return String(out)
+}

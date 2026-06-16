@@ -531,6 +531,6 @@ Status values:
 | llWind | Missing | No wind simulation |
 | llWorldPosToHUD | Missing | No HUD/camera system |
 | llXorBase64 | Implemented | Cyclic-key XOR of base64 bytes |
-| llXorBase64Strings | Missing | Deprecated; quirky NUL/cycling semantics need reverse-engineering |
-| llXorBase64StringsCorrect | Missing | Deprecated; truncates key at NUL byte; needs reverse-engineering |
+| llXorBase64Strings | Implemented | Deprecated 6-bit base64-SYMBOL XOR (cyclic key, '=' passes through); in-world validated |
+| llXorBase64StringsCorrect | Implemented | Cyclic byte XOR with the key truncated at its first NUL byte; in-world validated |
 | llsRGB2Linear | Implemented | Inverse sRGB per component; in-world validated |

@@ -293,6 +293,12 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llXorBase64"] = func(_ *Sim, args []Value) Value {
 		return fromLSLString(lsl.LLXorBase64(toLSLString(args, 0), toLSLString(args, 1)))
 	}
+	m["llXorBase64Strings"] = func(_ *Sim, args []Value) Value {
+		return fromLSLString(lsl.LLXorBase64Strings(toLSLString(args, 0), toLSLString(args, 1)))
+	}
+	m["llXorBase64StringsCorrect"] = func(_ *Sim, args []Value) Value {
+		return fromLSLString(lsl.LLXorBase64StringsCorrect(toLSLString(args, 0), toLSLString(args, 1)))
+	}
 	m["llIntegerToBase64"] = func(_ *Sim, args []Value) Value {
 		return fromLSLString(lsl.LLIntegerToBase64(toLSLInt(args, 0)))
 	}
