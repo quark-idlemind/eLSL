@@ -35,28 +35,28 @@ func applyPathSep(name, sep string) string {
 	return strings.Join(parts, "/")
 }
 
-// declaredName returns a name the source declares via a "<magic> path: NAME"
-// directive line, or "" if none.  NAME may be quoted (to allow spaces) and may
-// contain '/' (e.g. "project/main.lsl").  lslparse preserves "//@" lines as
-// comments, so the directive survives a round trip; the helper reads it here
-// directly from the eLSL.
+// declaredName returns a name the source declares via a "<magic> path: NAME" or
+// "<magic> lib: NAME" directive line, or "" if none.  NAME may be quoted (to
+// allow spaces) and may contain '/' (e.g. "project/main.lsl").  The two
+// directives name the script identically; "lib" additionally suppresses the
+// lslparse transform (see hasLib) and may omit the name entirely.  lslparse
+// preserves "//@" lines as comments, so the directive survives a round trip;
+// the helper reads it here directly from the eLSL.
 func declaredName(elsl []byte, magic string) string {
-	if magic == "" {
-		return ""
-	}
 	for _, line := range strings.Split(string(elsl), "\n") {
-		s := strings.TrimLeft(line, " \t")
-		if !strings.HasPrefix(s, magic) {
+		rest, ok := magicDirective(line, magic)
+		if !ok {
 			continue
 		}
-		s = strings.TrimSpace(s[len(magic):])
-		if !strings.HasPrefix(s, "path:") {
-			continue
-		}
-		v := strings.TrimSpace(s[len("path:"):])
-		v = strings.Trim(v, `"'`)
-		if v != "" {
-			return v
+		for _, key := range []string{"path:", "lib:"} {
+			if !strings.HasPrefix(rest, key) {
+				continue
+			}
+			v := strings.TrimSpace(rest[len(key):])
+			v = strings.Trim(v, `"'`)
+			if v != "" {
+				return v
+			}
 		}
 	}
 	return ""

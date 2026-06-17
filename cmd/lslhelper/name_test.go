@@ -42,6 +42,9 @@ func TestDeclaredName(t *testing.T) {
 		src, magic, want string
 	}{
 		{"//@ path: project/main.lsl\ndefault{}", "//@", "project/main.lsl"},
+		{"//@ lib: util/Math\ndefault{}", "//@", "util/Math"},     // lib names too
+		{"//@ lib:\ndefault{}", "//@", ""},                        // lib, no name
+		{"//@ lib\ndefault{}", "//@", ""},                         // bare lib, no name
 		{"//@ pre:\n//@ path: Greeter\ndefault{}", "//@", "Greeter"},
 		{"//@ path: \"my script.lsl\"\n", "//@", "my script.lsl"}, // quoted, spaces
 		{"  //@ path: Indented\n", "//@", "Indented"},             // leading whitespace

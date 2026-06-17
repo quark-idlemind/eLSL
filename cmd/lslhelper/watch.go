@@ -94,8 +94,9 @@ func (w *watcher) process(content []byte) {
 	}
 
 	// A magic marker added to the first line takes effect on this save, even
-	// if the script was not enhanced at startup.
-	transform := w.transform || firstLineHasMagic(content, magicMarker)
+	// if the script was not enhanced at startup; a "//@ lib" directive added
+	// anywhere vetoes the transform on this save (and every later one).
+	transform := !hasLib(content, magicMarker) && (w.transform || firstLineHasMagic(content, magicMarker))
 
 	upload := content
 	if transform {

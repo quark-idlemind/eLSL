@@ -295,6 +295,13 @@ marker, that save is transformed regardless of the startup `enhanced` value.
 This lets a user add `//@` to a plain script and have the very next save
 compiled, without restarting the helper.
 
+A `//@ lib` directive (anywhere in the source) is the explicit *opt-out*: it
+marks the script as a **library** and forces passthrough on that save and every
+later one, overriding `enhanced`, `--always`, and a wrapper round trip.  It is
+the way to keep a `//@`-named script (Section 8) out of lslparse: `//@ path:`
+names *and* transforms, `//@ lib:` names *without* transforming.  The path after
+`lib:` is optional (`//@ lib` alone opts out without naming the script).
+
 --------------------------------------------------------------------------
 
 ## 7. Launching the editor (the only platform-specific code)
@@ -463,12 +470,14 @@ stubs that make terminal mode fail cleanly elsewhere -- use `--gui`).
 The name is resolved from two sources, in order:
 
 1. **A name the script declares for itself** via a directive line
-    `<magic> path: NAME` (e.g. `//@ path: project/Greeter.lsl`).  `NAME` may be
-    quoted (to allow spaces) and may contain `/`.  This is the robust source --
-    the script names itself rather than relying on reverse-engineering a
-    filename.  `//@` lines are lexed as `MAGIC` and preserved as comments by
-    lslparse, so the directive survives a round trip; the helper reads it
-    straight from the eLSL via `declaredName`.
+    `<magic> path: NAME` or `<magic> lib: NAME` (e.g. `//@ path: project/Greeter.lsl`).
+    `NAME` may be quoted (to allow spaces) and may contain `/`.  This is the
+    robust source -- the script names itself rather than relying on
+    reverse-engineering a filename.  `//@` lines are lexed as `MAGIC` and
+    preserved as comments by lslparse, so the directive survives a round trip;
+    the helper reads it straight from the eLSL via `declaredName`.  `path:` and
+    `lib:` name the script identically; `lib:` additionally suppresses the
+    transform (Section 6) and may omit `NAME` entirely.
 
 2. **The viewer's temp filename**, which by default looks like:
 

@@ -115,6 +115,27 @@ func TestProcessAdoptsMagicMidSession(t *testing.T) {
 	}
 }
 
+func TestProcessLibVetoesTransform(t *testing.T) {
+	saved := runLSLParse
+	runLSLParse = func(data []byte, flags ...string) ([]byte, error) {
+		return append([]byte("ENC:"), data...), nil
+	}
+	defer func() { runLSLParse = saved }()
+
+	// Started in transform mode, but a "//@ lib" directive marks the script as
+	// a library: the save is copied verbatim, never run through lslparse.
+	w, scratch, viewer := newTestWatcher(t, true)
+	if err := os.WriteFile(scratch, []byte("//@ lib: util/Math\ndefault{}"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	w.processIfChanged()
+
+	got, _ := os.ReadFile(viewer)
+	if want := "//@ lib: util/Math\ndefault{}"; string(got) != want {
+		t.Errorf("viewer = %q, want %q (lib passthrough)", got, want)
+	}
+}
+
 func TestProcessUsesDeclaredName(t *testing.T) {
 	var gotFlags []string
 	saved := runLSLParse

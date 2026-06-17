@@ -48,6 +48,38 @@ func hasMagic(data []byte, marker string) bool {
 	return false
 }
 
+// magicDirective reports whether line (after leading whitespace) is a
+// "<marker> ..." directive and, if so, returns the text after the marker with
+// surrounding spaces trimmed (e.g. "path: project/Greeter" or "lib").  An empty
+// marker never matches.
+func magicDirective(line, marker string) (rest string, ok bool) {
+	s := strings.TrimLeft(line, " \t")
+	if marker == "" || !strings.HasPrefix(s, marker) {
+		return "", false
+	}
+	return strings.TrimSpace(s[len(marker):]), true
+}
+
+// hasLib reports whether any line carries a "<marker> lib" directive, which
+// marks the script as a library: passed through verbatim, never transformed by
+// lslparse, even under --always.  The path after "lib:" is optional and only
+// names the script (see declaredName); "lib" alone is enough to opt out.
+func hasLib(data []byte, marker string) bool {
+	for _, line := range strings.Split(string(data), "\n") {
+		rest, ok := magicDirective(line, marker)
+		if ok && isLibDirective(rest) {
+			return true
+		}
+	}
+	return false
+}
+
+// isLibDirective reports whether the text after the marker is a "lib" directive
+// ("lib" alone or "lib: NAME").
+func isLibDirective(rest string) bool {
+	return rest == "lib" || strings.HasPrefix(rest, "lib:")
+}
+
 // firstLineHasMagic reports whether the first line of data, after leading
 // whitespace, begins with the marker.  An empty marker never matches.
 func firstLineHasMagic(data []byte, marker string) bool {

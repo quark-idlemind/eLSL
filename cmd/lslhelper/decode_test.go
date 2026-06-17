@@ -73,6 +73,28 @@ func TestHasMagic(t *testing.T) {
 	}
 }
 
+func TestHasLib(t *testing.T) {
+	for _, tt := range []struct {
+		data, marker string
+		want         bool
+	}{
+		{"//@ lib: util/Math\ndefault{}", "//@", true}, // lib with a path
+		{"//@ lib:\ndefault{}", "//@", true},           // lib, empty path
+		{"//@ lib\ndefault{}", "//@", true},            // lib, no colon
+		{"  //@ lib: x\n", "//@", true},                // leading whitespace
+		{"default{}\n//@ lib\n", "//@", true},          // not the first line
+		{"//@ library: not-lib\n", "//@", false},       // longer word, not lib
+		{"//@ path: x\n", "//@", false},                // path is not lib
+		{"default{}", "//@", false},                    // no directive
+		{"//@ lib\n", "", false},                       // empty marker never matches
+		{"//# lib\n", "//#", true},                     // custom marker
+	} {
+		if got := hasLib([]byte(tt.data), tt.marker); got != tt.want {
+			t.Errorf("hasLib(%q, %q) = %v, want %v", tt.data, tt.marker, got, tt.want)
+		}
+	}
+}
+
 func TestFirstLineHasMagic(t *testing.T) {
 	for _, tt := range []struct {
 		data, marker string

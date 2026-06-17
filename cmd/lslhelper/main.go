@@ -31,6 +31,7 @@ func main() {
 
 	logger, closeLog := setupLog(cfg)
 	defer closeLog()
+	logger.Printf("Args: '%s'", strings.Join(args, "', '"))
 
 	if len(args) != 1 {
 		fatal(logger, 2, "usage: lslhelper [options] <viewer-temp-file>")
@@ -65,7 +66,9 @@ func main() {
 	enterWorkDir(cfg, logger)
 
 	elsl, enhanced := decodePipeline(fileData, magicMarker)
-	transform := enhanced || cfg.Always
+	// A "//@ lib" directive marks a library: always passed through verbatim,
+	// even under --always or after a wrapper round trip.
+	transform := !hasLib(elsl, magicMarker) && (enhanced || cfg.Always)
 
 	name := resolveName(elsl, viewer, magicMarker, cfg.NameRegex, cfg.PathSep)
 	scratch, err := writeScratch(name, elsl)
