@@ -179,6 +179,79 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 		fmt.Fprintf(state.out(), "Created %s (%s)\n", name, obj.Prims[0].Base().UUID)
 		return true
 
+	case "link":
+		// link ROOT CHILD [CHILD...] -- merge each CHILD object into ROOT's
+		// linkset (ROOT stays the root prim).
+		if len(args) < 2 || state.World == nil {
+			fmt.Fprintln(os.Stderr, "usage: link ROOT CHILD [CHILD ...]")
+			return true
+		}
+		rootName, _ := args[0].AsString()
+		rootPrim := state.findPrim(rootName)
+		if rootPrim == nil {
+			fmt.Fprintf(os.Stderr, "link: object %q not found\n", rootName)
+			return true
+		}
+		root := rootPrim.Base().Object
+		linked := 0
+		for _, a := range args[1:] {
+			cn, _ := a.AsString()
+			cp := state.findPrim(cn)
+			if cp == nil || cp.Base().Object == root {
+				fmt.Fprintf(os.Stderr, "link: skipping %q\n", cn)
+				continue
+			}
+			mergeObjects(state.World, root, cp.Base().Object)
+			linked++
+		}
+		if linked > 0 {
+			deliverChangedLink(scriptsIn(root))
+		}
+		fmt.Fprintf(state.out(), "Linked %d object(s) into %s (%d prims)\n", linked, rootName, len(root.Prims))
+		return true
+
+	case "script":
+		// script OBJECT SCRIPTNAME PATH -- add the LSL file at PATH to OBJECT's
+		// root prim inventory and start it.
+		if len(args) < 3 || state.World == nil {
+			fmt.Fprintln(os.Stderr, "usage: script OBJECT SCRIPTNAME PATH")
+			return true
+		}
+		objName, _ := args[0].AsString()
+		scriptName, _ := args[1].AsString()
+		path, _ := args[2].AsString()
+		p := state.findPrim(objName)
+		if p == nil {
+			fmt.Fprintf(os.Stderr, "script: object %q not found\n", objName)
+			return true
+		}
+		pb := p.Base()
+		item := NewScriptInventoryItem(scriptName, path, pb.Owner)
+		pb.Lock()
+		pb.Inventory = append(pb.Inventory, item)
+		pb.Unlock()
+		if sim := state.World.StartScript(p, item); sim != nil {
+			fmt.Fprintf(state.out(), "Added and started %s on %s\n", scriptName, objName)
+		} else {
+			fmt.Fprintf(os.Stderr, "script: failed to start %s (compile error or no loader)\n", scriptName)
+		}
+		return true
+
+	case "save":
+		// save PATH -- write the whole world to a JSON file (the -world format).
+		if len(args) < 1 || state.World == nil {
+			fmt.Fprintln(os.Stderr, "usage: save PATH")
+			return true
+		}
+		path, _ := args[0].AsString()
+		objs := state.World.Objects()
+		if err := SaveObjects(path, objs); err != nil {
+			fmt.Fprintf(os.Stderr, "save: %v\n", err)
+			return true
+		}
+		fmt.Fprintf(state.out(), "Saved %d object(s) to %s\n", len(objs), path)
+		return true
+
 	case "tick":
 		// Advance the world clock so timer / sensor-repeat events fire (Phase 3
 		// G10).  Defaults to 1 second.

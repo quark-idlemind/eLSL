@@ -883,3 +883,74 @@ func TestProcessCommandReply(t *testing.T) {
 		t.Errorf("expected the script to receive button A as a listen, got %q", got)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// ProcessCommand: create / link / script / save round-trip
+// ---------------------------------------------------------------------------
+
+func TestProcessCommandSaveRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	scriptPath := dir + "/hello.lsl"
+	if err := os.WriteFile(scriptPath, []byte(`default { state_entry() { llOwnerSay("hi"); } }`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	worldPath := dir + "/world.json"
+
+	var buf bytes.Buffer
+	state := cliState(nil) // empty world
+	state.Out = &buf
+	state.World.SetOutput(&buf)
+	state.World.SetLoader(func(name string, src []byte) *script.Script {
+		r := script.New(nil).Parse(os.Stdout, name, src)
+		if r.Fatal || r.Script == nil || r.Script.Failed {
+			return nil
+		}
+		return r.Script
+	})
+
+	run := func(line string) {
+		if !ProcessCommand(tokenize(t, line), state) {
+			t.Fatalf("command %q returned quit", line)
+		}
+	}
+	run("create Box1 128 128 25")
+	run("create Box2 129 128 25")
+	run("link Box1 Box2")
+	run(`script Box1 hello.lsl ` + scriptPath)
+	state.World.DrainAll() // sync world: run the freshly started script's state_entry
+	run("save " + worldPath)
+
+	// The script started and produced output.
+	if !strings.Contains(buf.String(), "hi") {
+		t.Errorf("script should have run, output %q", buf.String())
+	}
+	// Link merged Box2 into Box1's object.
+	if n := len(state.World.Objects()); n != 1 {
+		t.Fatalf("after link, world should hold 1 object, got %d", n)
+	}
+
+	// Reload the saved world and verify the structure round-tripped.
+	objs, raw, err := LoadObjectsFull(worldPath)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if len(objs) != 1 || len(objs[0].Prims) != 2 {
+		t.Fatalf("reloaded world: want 1 object of 2 prims, got %d objects", len(objs))
+	}
+	if objs[0].Prims[0].Base().Name != "Box1" || objs[0].Prims[1].Base().Name != "Box2" {
+		t.Errorf("reloaded prim order = %v", primNamesOf(objs[0]))
+	}
+	// The script inventory item survived with its file path.
+	inv := raw[0].Prims[0].Inventory
+	if len(inv) != 1 || inv[0].Name != "hello.lsl" || inv[0].Type != "script" || inv[0].Data != scriptPath {
+		t.Errorf("saved inventory = %+v", inv)
+	}
+}
+
+func primNamesOf(obj *Object) []string {
+	out := make([]string, len(obj.Prims))
+	for i, p := range obj.Prims {
+		out[i] = p.Base().Name
+	}
+	return out
+}

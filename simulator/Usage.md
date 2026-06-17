@@ -119,6 +119,9 @@ object).
 | `[OBJECT] sayto CHANNEL MESSAGE` | Deliver chat directly to one prim, bypassing range |
 | `[OBJECT] touch [FACE] [[x,y] ...]` | Send touch_start / touch / touch_end to a prim |
 | `create NAME [X Y Z]` | Spawn a 0.5 m cube named NAME into the world (becomes the default) |
+| `link ROOT CHILD [CHILD ...]` | Merge objects into ROOT's linked set |
+| `script OBJECT NAME PATH` | Add and start an LSL file on an object |
+| `save PATH` | Write the whole world to a JSON file (the `-world` format) |
 | `reply TEXT...` | Answer the avatar's pending llDialog button / llTextBox text |
 | `tick [SECONDS]` | Advance the world clock to fire timer / sensor-repeat events |
 | `default OBJECT` | Change the default target prim |

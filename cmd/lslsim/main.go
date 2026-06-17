@@ -62,7 +62,7 @@ import (
 )
 
 var flags = &struct {
-	World     string        `getopt:"--word=PATH JSON file describing world objects"`
+	World     string        `getopt:"--world=PATH JSON file describing world objects"`
 	DefAge    time.Duration `getopt:"--defage=DURATION how old the cache can get"`
 	DefCache  string        `getopt:"--defcache=PATH location of the definitions cache"`
 	DefSource string        `getopt:"--defsours=URL location of the definitions"`
@@ -142,10 +142,18 @@ func main() {
 // runWorld loads a world JSON file, starts all scripts as goroutines, enters
 // interactive CLI mode, and waits for all scripts to finish after quit.
 func runWorld(worldPath string, out *os.File, defs *definitions.Definitions) {
-	objects, err := simulator.LoadObjects(worldPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error loading world %s: %v\n", worldPath, err)
-		os.Exit(1)
+	var objects []*simulator.Object
+	if _, statErr := os.Stat(worldPath); statErr == nil {
+		var err error
+		objects, err = simulator.LoadObjects(worldPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error loading world %s: %v\n", worldPath, err)
+			os.Exit(1)
+		}
+	} else {
+		// The file does not exist yet: start with an empty world.  Build it up
+		// interactively (create / link / script) and "save" it to worldPath.
+		fmt.Fprintf(os.Stderr, "world %s not found; starting an empty world (use 'save %s' to create it)\n", worldPath, worldPath)
 	}
 
 	// Build the shared world registry: scripts run as goroutines (async) and new

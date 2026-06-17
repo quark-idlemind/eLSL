@@ -91,19 +91,23 @@ func (s *Sim) createLink(targetKey string, parent bool) {
 	if !parent {
 		root, child = other, mine
 	}
+	mergeObjects(s.World, root, child)
+	deliverChangedLink(scriptsIn(root))
+}
 
-	w := s.World
+// mergeObjects moves every prim of child into root, removes child from the
+// world, and reparents the moved prims' scripts.  The caller delivers
+// changed(CHANGED_LINK).  Shared by llCreateLink and the CLI "link" command.
+func mergeObjects(w *World, root, child *Object) {
 	w.mu.Lock()
 	root.Prims = append(append([]Prim(nil), root.Prims...), child.Prims...)
-	movedChild := append([]Prim(nil), child.Prims...)
+	moved := append([]Prim(nil), child.Prims...)
 	child.Prims = nil
 	w.removeLocked(child)
 	w.mu.Unlock()
-
-	for _, p := range movedChild {
+	for _, p := range moved {
 		reparent(p, root)
 	}
-	deliverChangedLink(scriptsIn(root))
 }
 
 // breakLink delinks the prim at linknum into its own single-prim object

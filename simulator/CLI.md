@@ -53,6 +53,27 @@ are given the box is placed there; otherwise it spawns at the avatar position.
 The cube has no scripts -- scripts elsewhere (or given to it) can reshape it via
 the PRIM_* setters.
 
+### link ROOT CHILD [CHILD ...]
+
+Merges each CHILD object into ROOT's linked set (ROOT stays the root prim),
+firing changed(CHANGED_LINK).  A child prim is then addressed as `ROOT.CHILD`.
+
+### script OBJECT SCRIPTNAME PATH
+
+Adds the LSL file at PATH to OBJECT's root prim inventory under SCRIPTNAME and
+starts it immediately.  The script item is stored by its path, so it is reloaded
+when the world is loaded again.
+
+### save PATH
+
+Writes the entire world -- every object's prims, link structure, and inventory
+-- to PATH as JSON in the same format the `-world` flag reads.  Starting lslsim
+with `-world PATH` on a path that does not exist yet begins with an empty world,
+which you can build up interactively and then `save`.
+
+See `Tutorial.md` for an end-to-end walkthrough (empty world -> create -> link
+-> add scripts -> touch -> save).
+
 ### reply TEXT...
 
 Answers the most recent dialog or text box (llDialog / llTextBox) shown to the
