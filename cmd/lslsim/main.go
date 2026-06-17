@@ -10,9 +10,13 @@
 // Flags:
 //
 //	-world <prims.json>   JSON file describing the world objects (see below).
+//	                      It must exist; lslsim does not create it.
+//	-new                  Start an empty world (mutually exclusive with -world).
+//	                      Build it up interactively and write it with "save PATH".
 //	-object <N>           0-based index of the object the script runs in (default 0).
 //
-// Without -world, the script runs in a default single box prim named "Object".
+// Without -world or -new, the script runs in a default single box prim named
+// "Object".
 //
 // The world JSON file is a list of objects, each containing a list of prims.
 // The first prim of the selected object is the root prim (link 1 in a multi-
@@ -63,6 +67,7 @@ import (
 
 var flags = &struct {
 	World     string        `getopt:"--world=PATH JSON file describing world objects"`
+	New       bool          `getopt:"--new start an empty world (save it with 'save PATH')"`
 	DefAge    time.Duration `getopt:"--defage=DURATION how old the cache can get"`
 	DefCache  string        `getopt:"--defcache=PATH location of the definitions cache"`
 	DefSource string        `getopt:"--defsours=URL location of the definitions"`
@@ -75,7 +80,7 @@ var flags = &struct {
 }
 
 func main() {
-	options.SetParameters("[-world <prims.json>] [<script.lsl> [event [args...]]]")
+	options.SetParameters("[-world <prims.json> | -new] [<script.lsl> [event [args...]]]")
 	args := options.RegisterAndParse(flags)
 
 	defs, err := definitions.Load(flags.DefSource, flags.DefCache, flags.DefAge)
@@ -84,9 +89,14 @@ func main() {
 		os.Exit(1)
 	}
 
-	// World mode: load objects from JSON, start all scripts as goroutines.
-	if flags.World != "" {
-		runWorld(flags.World, os.Stdout, defs)
+	// World mode: load objects from JSON (or start empty with --new), then
+	// start all scripts as goroutines.
+	if flags.World != "" || flags.New {
+		if flags.World != "" && flags.New {
+			fmt.Fprintln(os.Stderr, "--new and --world are mutually exclusive; --new starts an empty world (save it with 'save PATH')")
+			os.Exit(1)
+		}
+		runWorld(flags.World, flags.New, os.Stdout, defs)
 		return
 	}
 
@@ -139,21 +149,22 @@ func main() {
 	sim.Drain("default")
 }
 
-// runWorld loads a world JSON file, starts all scripts as goroutines, enters
-// interactive CLI mode, and waits for all scripts to finish after quit.
-func runWorld(worldPath string, out *os.File, defs *definitions.Definitions) {
+// runWorld loads a world JSON file (or starts an empty world when newWorld is
+// set), starts all scripts as goroutines, enters interactive CLI mode, and
+// waits for all scripts to finish after quit.
+func runWorld(worldPath string, newWorld bool, out *os.File, defs *definitions.Definitions) {
 	var objects []*simulator.Object
-	if _, statErr := os.Stat(worldPath); statErr == nil {
+	if newWorld {
+		// Start with an empty world.  Build it up interactively (create / link /
+		// script) and "save PATH" to write it out.
+		fmt.Fprintln(os.Stderr, "starting an empty world; use 'save PATH' to write it")
+	} else {
 		var err error
 		objects, err = simulator.LoadObjects(worldPath)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error loading world %s: %v\n", worldPath, err)
 			os.Exit(1)
 		}
-	} else {
-		// The file does not exist yet: start with an empty world.  Build it up
-		// interactively (create / link / script) and "save" it to worldPath.
-		fmt.Fprintf(os.Stderr, "world %s not found; starting an empty world (use 'save %s' to create it)\n", worldPath, worldPath)
 	}
 
 	// Build the shared world registry: scripts run as goroutines (async) and new

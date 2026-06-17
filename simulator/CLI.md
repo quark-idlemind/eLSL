@@ -67,9 +67,10 @@ when the world is loaded again.
 ### save PATH
 
 Writes the entire world -- every object's prims, link structure, and inventory
--- to PATH as JSON in the same format the `-world` flag reads.  Starting lslsim
-with `-world PATH` on a path that does not exist yet begins with an empty world,
-which you can build up interactively and then `save`.
+-- to PATH as JSON in the same format the `-world` flag reads.  Start lslsim
+with `-new` to begin with an empty world, build it up interactively, and `save`
+it to a path of your choosing.  (`-world PATH` loads an existing file and errors
+out if PATH does not exist.)
 
 See `Tutorial.md` for an end-to-end walkthrough (empty world -> create -> link
 -> add scripts -> touch -> save).

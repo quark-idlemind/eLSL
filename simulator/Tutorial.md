@@ -10,14 +10,17 @@ command reference and `Usage.md` for the world-file format.
 
 ## 1. Start with an empty world
 
-Point `-world` at a file that does not exist yet.  lslsim starts empty and tells
-you so:
+Pass `-new` to start with an empty world.  You name the file later when you
+`save`, so no path is needed up front:
 
 ```
-$ lslsim -world garden.json
-world garden.json not found; starting an empty world (use 'save garden.json' to create it)
+$ lslsim -new
+starting an empty world; use 'save PATH' to write it
 lslsim>
 ```
+
+(`-world PATH` is for loading an existing world file; it errors out if PATH does
+not exist.)
 
 The prompt is ready for commands.  `list` shows nothing yet:
 

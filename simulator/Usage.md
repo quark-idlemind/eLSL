@@ -49,10 +49,12 @@ lslsim myscript.lsl listen 0 "" "" hello
 ### World mode
 
 Loads a JSON world file, starts all scripts as goroutines, then enters an
-interactive CLI.  Type `quit` to stop all scripts and exit.
+interactive CLI.  Type `quit` to stop all scripts and exit.  The world file
+must exist; use `-new` instead to start from an empty world and `save` it later.
 
 ```
 lslsim -world <world.json>
+lslsim -new
 ```
 
 ## World JSON format
