@@ -18,10 +18,13 @@
 
 LSL Parse.pages
 README.md.n
-lslparse
-lslhelper
-lslimport
-lslsim
+# Built binaries in the repo root only (a leading "/" anchors the pattern there,
+# so source dirs like cmd/lslhelper/ are not swept up).  Per-package build
+# outputs are ignored explicitly below (cmd/<name>/<name>).
+/lslparse
+/lslhelper
+/lslimport
+/lslsim
 r
 samples/basic.lsl
 script/definitions/cmd/cmd
