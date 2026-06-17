@@ -40,6 +40,54 @@ func (s *CLIState) findPrim(name string) Prim {
 	return s.World.FindPrim(name)
 }
 
+// avatar returns the CLI user's registered agent (nil if none).
+func (s *CLIState) avatar() *Agent {
+	if s.World == nil {
+		return nil
+	}
+	return s.World.FindAgent(s.AvatarID)
+}
+
+// addToInventory adds item to the inventory of the named target, replacing any
+// existing item of the same name.  The target is the CLI avatar when name is
+// "me", otherwise a prim resolved by name/UUID; adding to a prim also fires
+// changed(CHANGED_INVENTORY).  Returns a display label and true on success, or
+// ("", false) when the target cannot be found.
+func (s *CLIState) addToInventory(name string, item InventoryItem) (string, bool) {
+	if strings.EqualFold(name, "me") {
+		a := s.avatar()
+		if a == nil {
+			return "", false
+		}
+		a.Lock()
+		a.Inventory = upsertInventory(a.Inventory, item)
+		a.Unlock()
+		return s.AvatarName + " (avatar)", true
+	}
+	p := s.findPrim(name)
+	if p == nil {
+		return "", false
+	}
+	pb := p.Base()
+	pb.Lock()
+	pb.Inventory = upsertInventory(pb.Inventory, item)
+	pb.Unlock()
+	pb.DeliverEvent("changed", IntVal(changedInventory))
+	return name, true
+}
+
+// upsertInventory returns inv with item appended, or replacing any existing
+// item that has the same name.
+func upsertInventory(inv []InventoryItem, item InventoryItem) []InventoryItem {
+	for i := range inv {
+		if inv[i].Name == item.Name {
+			inv[i] = item
+			return inv
+		}
+	}
+	return append(inv, item)
+}
+
 // cliOrigin is the avatar position used for CLI chat range calculations.
 var cliOrigin = Vector{128, 128, 20}
 
@@ -241,6 +289,152 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 		}
 		return true
 
+	case "copy":
+		// copy SOURCE [NEWNAME] [X Y Z] -- duplicate a world object (fresh UUIDs)
+		// and start its scripts.  An all-numeric token after SOURCE is taken as
+		// the start of X Y Z, so a rename is optional.
+		if len(args) < 1 || state.World == nil {
+			fmt.Fprintln(os.Stderr, "usage: copy SOURCE [NEWNAME] [X Y Z]")
+			return true
+		}
+		srcName, _ := args[0].AsString()
+		src := state.findPrim(srcName)
+		if src == nil {
+			fmt.Fprintf(os.Stderr, "copy: object %q not found\n", srcName)
+			return true
+		}
+		clone, err := CloneObject(src.Base().Object)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "copy: %v\n", err)
+			return true
+		}
+		root := clone.Prims[0].Base()
+		rest := args[1:]
+		if len(rest) > 0 {
+			if _, ferr := rest[0].AsFloat(); ferr != nil {
+				root.Name, _ = rest[0].AsString()
+				rest = rest[1:]
+			}
+		}
+		if len(rest) >= 3 {
+			pos := root.Pos
+			if x, e := rest[0].AsFloat(); e == nil {
+				pos[0] = x
+			}
+			if y, e := rest[1].AsFloat(); e == nil {
+				pos[1] = y
+			}
+			if z, e := rest[2].AsFloat(); e == nil {
+				pos[2] = z
+			}
+			root.Pos = pos
+		}
+		// Stamp ownership on every prim (the clone is not started yet, so these
+		// otherwise lock-guarded fields are safe to set here).
+		for _, p := range clone.Prims {
+			b := p.Base()
+			b.Owner = state.AvatarID
+			if b.Creator == "" || b.Creator == NullKey {
+				b.Creator = state.AvatarID
+			}
+		}
+		state.World.StartObject(clone)
+		state.Default = clone.Prims[0]
+		fmt.Fprintf(state.out(), "Copied %s to %s (%s)\n", srcName, root.Name, root.UUID)
+		return true
+
+	case "embed":
+		// embed OBJECT SOURCE [ITEMNAME] -- store world object SOURCE inside
+		// OBJECT's inventory as an "object" item (rezzable via llRezObject).
+		if len(args) < 2 || state.World == nil {
+			fmt.Fprintln(os.Stderr, "usage: embed OBJECT SOURCE [ITEMNAME]")
+			return true
+		}
+		targetName, _ := args[0].AsString()
+		srcName, _ := args[1].AsString()
+		src := state.findPrim(srcName)
+		if src == nil {
+			fmt.Fprintf(os.Stderr, "embed: source object %q not found\n", srcName)
+			return true
+		}
+		data, err := objectInventoryJSON(src.Base().Object)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "embed: %v\n", err)
+			return true
+		}
+		// Default the item name to the source object's root prim name.
+		srcRoot := src.Base().Object.Prims[0].Base()
+		srcRoot.Lock()
+		itemName := srcRoot.Name
+		srcRoot.Unlock()
+		if len(args) >= 3 {
+			itemName, _ = args[2].AsString()
+		}
+		item := newInventoryItem(itemName, InventoryObject, data, state.AvatarID)
+		label, ok := state.addToInventory(targetName, item)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "embed: target %q not found\n", targetName)
+			return true
+		}
+		fmt.Fprintf(state.out(), "Embedded %s into %s as %q\n", srcName, label, itemName)
+		return true
+
+	case "asset":
+		// asset OBJECT TYPE NAME [UUID] -- add an inventory item of any type
+		// (texture, sound, animation, landmark, ...) to OBJECT.
+		if len(args) < 3 {
+			fmt.Fprintln(os.Stderr, "usage: asset OBJECT TYPE NAME [UUID]")
+			return true
+		}
+		targetName, _ := args[0].AsString()
+		typeName, _ := args[1].AsString()
+		itemName, _ := args[2].AsString()
+		invType, known := inventoryTypeNames[typeName]
+		if !known {
+			fmt.Fprintf(os.Stderr, "asset: unknown inventory type %q\n", typeName)
+			return true
+		}
+		data := ""
+		if len(args) >= 4 {
+			data, _ = args[3].AsString()
+		}
+		item := newInventoryItem(itemName, invType, data, state.AvatarID)
+		label, ok := state.addToInventory(targetName, item)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "asset: target %q not found\n", targetName)
+			return true
+		}
+		fmt.Fprintf(state.out(), "Added %s %q to %s\n", typeName, itemName, label)
+		return true
+
+	case "notecard":
+		// notecard OBJECT NAME [PATH] -- add a notecard to OBJECT, with text read
+		// from PATH (or an empty notecard when PATH is omitted).
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "usage: notecard OBJECT NAME [PATH]")
+			return true
+		}
+		targetName, _ := args[0].AsString()
+		cardName, _ := args[1].AsString()
+		data := ""
+		if len(args) >= 3 {
+			path, _ := args[2].AsString()
+			b, rerr := os.ReadFile(path)
+			if rerr != nil {
+				fmt.Fprintf(os.Stderr, "notecard: %v\n", rerr)
+				return true
+			}
+			data = string(b)
+		}
+		item := newInventoryItem(cardName, InventoryNotecard, data, state.AvatarID)
+		label, ok := state.addToInventory(targetName, item)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "notecard: target %q not found\n", targetName)
+			return true
+		}
+		fmt.Fprintf(state.out(), "Added notecard %q to %s\n", cardName, label)
+		return true
+
 	case "save":
 		// save PATH -- write the whole world to a JSON file (the -world format).
 		if len(args) < 1 || state.World == nil {
@@ -414,12 +608,16 @@ type cliCommand struct {
 var cliCommands = []cliCommand{
 	{"help", "Show this list of commands."},
 
+	{"asset OBJECT TYPE NAME [UUID]", "Add an inventory item of any TYPE (texture, sound, ...) to OBJECT."},
 	{"avatar UUID", "Set the UUID that command-line events appear to come from."},
+	{"copy SOURCE [NEWNAME] [X Y Z]", "Duplicate a world object with fresh UUIDs and start its scripts."},
 	{"create NAME [X Y Z]", "Create a 0.5m box owned by the avatar and make it the default."},
 	{"default OBJECT", "Set the default target prim for commands that omit OBJECT."},
+	{"embed OBJECT SOURCE [ITEMNAME]", "Store world object SOURCE inside OBJECT's inventory (rezzable)."},
 	{"file PATH", "Read and run commands from the file at PATH."},
 	{"link ROOT CHILD [CHILD ...]", "Merge each CHILD object into ROOT's linkset (fires changed)."},
 	{"list [OBJECT]", "List objects in the world, or the prims of OBJECT."},
+	{"notecard OBJECT NAME [PATH]", "Add a notecard to OBJECT (text from PATH, or empty)."},
 	{"region-say CHANNEL STRING", "Chat STRING on CHANNEL to every prim in the region."},
 	{"reply TEXT...", "Answer the avatar's most recent dialog or text box."},
 	{"save PATH", "Write the whole world to PATH as JSON (the -world format)."},
@@ -446,6 +644,7 @@ func printHelp(w io.Writer) {
 	for _, c := range cliCommands {
 		fmt.Fprintf(w, "  %-*s  %s\n", width, c.usage, c.desc)
 	}
+	fmt.Fprintln(w, "An inventory target (asset/embed/notecard OBJECT) may be 'me' for the avatar.")
 }
 
 // primTypeName returns the world-JSON type string for a PrimType* constant.

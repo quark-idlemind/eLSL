@@ -64,6 +64,41 @@ Adds the LSL file at PATH to OBJECT's root prim inventory under SCRIPTNAME and
 starts it immediately.  The script item is stored by its path, so it is reloaded
 when the world is loaded again.
 
+### copy SOURCE [NEWNAME] [X Y Z]
+
+Duplicates the world object whose prim is named (or UUID'd) SOURCE, giving every
+prim and inventory item a fresh UUID, then registers the copy and starts its
+scripts.  Optionally renames the copy's root prim to NEWNAME and places it at
+X Y Z (a numeric token immediately after SOURCE is read as the start of X Y Z,
+so the rename is optional).  The copy becomes the default target.
+
+### Inventory targets
+
+The `notecard`, `asset`, and `embed` commands add an item to an inventory.  The
+OBJECT argument is normally a prim name or UUID, but the literal token `me`
+targets the current avatar's inventory instead (avatars carry inventory just
+like prims).  Adding to a prim fires `changed(CHANGED_INVENTORY)`; an item whose
+name matches an existing one replaces it.
+
+### notecard OBJECT NAME [PATH]
+
+Adds a notecard named NAME to OBJECT's inventory.  With PATH, the notecard text
+is read from that file; without it the notecard is empty.
+
+### asset OBJECT TYPE NAME [UUID]
+
+Adds an inventory item of any TYPE to OBJECT.  TYPE is one of the inventory type
+strings (`texture`, `sound`, `landmark`, `clothing`, `object`, `notecard`,
+`script`, `animation`, `gesture`, `setting`, `material`).  The optional UUID (or
+path) is stored as the item's data, e.g. the asset key a texture refers to.
+
+### embed OBJECT SOURCE [ITEMNAME]
+
+Serializes the world object SOURCE and stores it inside OBJECT's inventory as an
+`object` item (under ITEMNAME, defaulting to SOURCE's root prim name).  A script
+in OBJECT can then `llRezObject` that item; UUIDs in the stored copy are stripped
+so each rez yields a fresh, non-colliding object.  SOURCE itself stays in world.
+
 ### save PATH
 
 Writes the entire world -- every object's prims, link structure, and inventory

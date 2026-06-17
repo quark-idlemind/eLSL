@@ -121,8 +121,12 @@ object).
 | `[OBJECT] sayto CHANNEL MESSAGE` | Deliver chat directly to one prim, bypassing range |
 | `[OBJECT] touch [FACE] [[x,y] ...]` | Send touch_start / touch / touch_end to a prim |
 | `create NAME [X Y Z]` | Spawn a 0.5 m cube named NAME into the world (becomes the default) |
+| `copy SOURCE [NEWNAME] [X Y Z]` | Duplicate a world object (fresh UUIDs) and start its scripts |
 | `link ROOT CHILD [CHILD ...]` | Merge objects into ROOT's linked set |
 | `script OBJECT NAME PATH` | Add and start an LSL file on an object |
+| `notecard OBJECT NAME [PATH]` | Add a notecard to OBJECT's inventory (text from PATH, or empty) |
+| `asset OBJECT TYPE NAME [UUID]` | Add an inventory item of any TYPE to OBJECT |
+| `embed OBJECT SOURCE [ITEMNAME]` | Store world object SOURCE in OBJECT's inventory (rezzable) |
 | `save PATH` | Write the whole world to a JSON file (the `-world` format) |
 | `reply TEXT...` | Answer the avatar's pending llDialog button / llTextBox text |
 | `tick [SECONDS]` | Advance the world clock to fire timer / sensor-repeat events |
@@ -133,7 +137,9 @@ object).
 **CHANNEL** is an integer (use `0` for public chat).
 
 **OBJECT** is a prim name or UUID.  Names are matched against root prims
-first; use `NAME.CHILDNAME` to target a child prim.
+first; use `NAME.CHILDNAME` to target a child prim.  For the inventory commands
+(`notecard`, `asset`, `embed`) the literal token `me` targets the avatar's own
+inventory instead of a prim.
 
 ### Touch syntax
 

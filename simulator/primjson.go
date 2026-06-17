@@ -145,23 +145,34 @@ func ParseObjectsFull(data []byte) ([]*Object, []ObjectJSON, error) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, nil, fmt.Errorf("parsing prim JSON: %w", err)
 	}
+	objects, err := buildObjects(raw)
+	if err != nil {
+		return nil, nil, err
+	}
+	return objects, raw, nil
+}
+
+// buildObjects converts parsed ObjectJSON declarations into runtime Objects,
+// generating fresh UUIDs wherever the JSON omits them (see parsePrimJSON and
+// inventoryItemFromJSON).  It is shared by ParseObjectsFull and CloneObject.
+func buildObjects(raw []ObjectJSON) ([]*Object, error) {
 	objects := make([]*Object, len(raw))
 	for i, oj := range raw {
 		if len(oj.Prims) == 0 {
-			return nil, nil, fmt.Errorf("object %d: prims list is empty", i)
+			return nil, fmt.Errorf("object %d: prims list is empty", i)
 		}
 		obj := &Object{Prims: make([]Prim, len(oj.Prims))}
 		for j, pj := range oj.Prims {
 			p, err := parsePrimJSON(pj)
 			if err != nil {
-				return nil, nil, fmt.Errorf("object %d prim %d: %w", i, j, err)
+				return nil, fmt.Errorf("object %d prim %d: %w", i, j, err)
 			}
 			p.Base().Object = obj
 			// Build runtime inventory from JSON declarations.
 			for k, ij := range pj.Inventory {
 				item, err := inventoryItemFromJSON(ij, p.Base().Owner)
 				if err != nil {
-					return nil, nil, fmt.Errorf("object %d prim %d inventory[%d]: %w", i, j, k, err)
+					return nil, fmt.Errorf("object %d prim %d inventory[%d]: %w", i, j, k, err)
 				}
 				p.Base().Inventory = append(p.Base().Inventory, item)
 			}
@@ -169,7 +180,7 @@ func ParseObjectsFull(data []byte) ([]*Object, []ObjectJSON, error) {
 		}
 		objects[i] = obj
 	}
-	return objects, raw, nil
+	return objects, nil
 }
 
 // LoadObjectsFull reads a JSON file and returns both parsed Objects and raw ObjectJSON.
@@ -228,15 +239,14 @@ func inventoryItemFromJSON(j InventoryItemJSON, owner string) (InventoryItem, er
 	}, nil
 }
 
-// NewScriptInventoryItem creates an InventoryItem of type InventoryScript.
-// name is the display name, data is a file path or inline script text, and
-// owner is used as the Creator UUID.
-// Full owner permissions (BASE/OWNER/NEXT = PERM_ALL, GROUP/EVERYONE = 0) are
-// assigned by default.
-func NewScriptInventoryItem(name, data, owner string) InventoryItem {
+// newInventoryItem creates an InventoryItem of the given INVENTORY_* type with
+// a fresh UUID, the current time, owner as the Creator, and full owner
+// permissions (BASE/OWNER/NEXT = PERM_ALL, GROUP/EVERYONE = 0).  Data is
+// type-specific (script path/text, notecard text, object JSON, asset UUID).
+func newInventoryItem(name string, invType int, data, owner string) InventoryItem {
 	return InventoryItem{
 		Name:    name,
-		Type:    InventoryScript,
+		Type:    invType,
 		UUID:    NewUUID(),
 		Time:    time.Now().UTC().Format("2006-01-02T15:04:05Z"),
 		Creator: owner,
@@ -249,6 +259,13 @@ func NewScriptInventoryItem(name, data, owner string) InventoryItem {
 			MaskNext:     PermAll,
 		},
 	}
+}
+
+// NewScriptInventoryItem creates an InventoryItem of type InventoryScript.
+// name is the display name, data is a file path or inline script text, and
+// owner is used as the Creator UUID.
+func NewScriptInventoryItem(name, data, owner string) InventoryItem {
+	return newInventoryItem(name, InventoryScript, data, owner)
 }
 
 func parsePrimJSON(pj PrimJSON) (Prim, error) {

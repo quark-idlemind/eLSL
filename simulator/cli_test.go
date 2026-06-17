@@ -974,3 +974,132 @@ func primNamesOf(obj *Object) []string {
 	}
 	return out
 }
+
+// ---------------------------------------------------------------------------
+// ProcessCommand: copy / embed / asset / notecard
+// ---------------------------------------------------------------------------
+
+func TestProcessCommandCopy(t *testing.T) {
+	box := cliBox("Alpha", Vector{128, 128, 25})
+	box.Inventory = []InventoryItem{newInventoryItem("Readme", InventoryNotecard, "hi", "owner")}
+	state := cliState([]*Object{box.Object})
+
+	if !ProcessCommand(tokenize(t, "copy Alpha Beta 130 128 25"), state) {
+		t.Fatal("copy returned quit")
+	}
+	objs := state.World.Objects()
+	if len(objs) != 2 {
+		t.Fatalf("after copy, want 2 objects, got %d", len(objs))
+	}
+	clone := state.World.FindPrim("Beta")
+	if clone == nil {
+		t.Fatal("clone Beta not found")
+	}
+	cb := clone.Base()
+	if cb.UUID == box.UUID {
+		t.Error("clone must have a fresh prim UUID")
+	}
+	if cb.Pos != (Vector{130, 128, 25}) {
+		t.Errorf("clone position = %v, want <130,128,25>", cb.Pos)
+	}
+	if cb.Owner != state.AvatarID {
+		t.Errorf("clone owner = %q, want avatar %q", cb.Owner, state.AvatarID)
+	}
+	// Inventory is duplicated with a fresh item UUID but the same content.
+	if len(cb.Inventory) != 1 || cb.Inventory[0].Name != "Readme" || cb.Inventory[0].Data != "hi" {
+		t.Fatalf("clone inventory = %+v", cb.Inventory)
+	}
+	if cb.Inventory[0].UUID == box.Inventory[0].UUID {
+		t.Error("clone inventory item must have a fresh UUID")
+	}
+	// The default target is updated to the clone.
+	if state.Default != clone {
+		t.Error("copy should set the clone as the default target")
+	}
+}
+
+func TestProcessCommandNotecardOnPrim(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/note.txt"
+	if err := os.WriteFile(path, []byte("line one\nline two"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	box := cliBox("Alpha", Vector{128, 128, 25})
+	state := cliState([]*Object{box.Object})
+
+	if !ProcessCommand(tokenize(t, "notecard Alpha Notes "+path), state) {
+		t.Fatal("notecard returned quit")
+	}
+	if len(box.Inventory) != 1 {
+		t.Fatalf("want 1 inventory item, got %d", len(box.Inventory))
+	}
+	it := box.Inventory[0]
+	if it.Name != "Notes" || it.Type != InventoryNotecard || it.Data != "line one\nline two" {
+		t.Errorf("notecard item = %+v", it)
+	}
+}
+
+func TestProcessCommandNotecardOnAvatar(t *testing.T) {
+	state := cliState(nil)
+	state.World.AddAgent(NewAgent(state.AvatarID, state.AvatarName, cliOrigin))
+
+	if !ProcessCommand(tokenize(t, "notecard me MyNotes"), state) {
+		t.Fatal("notecard returned quit")
+	}
+	a := state.World.FindAgent(state.AvatarID)
+	if a == nil {
+		t.Fatal("avatar not registered")
+	}
+	if len(a.Inventory) != 1 || a.Inventory[0].Name != "MyNotes" || a.Inventory[0].Type != InventoryNotecard {
+		t.Errorf("avatar inventory = %+v", a.Inventory)
+	}
+}
+
+func TestProcessCommandEmbed(t *testing.T) {
+	src := cliBox("Source", Vector{128, 128, 25})
+	dst := cliBox("Holder", Vector{129, 128, 25})
+	state := cliState([]*Object{src.Object, dst.Object})
+
+	if !ProcessCommand(tokenize(t, "embed Holder Source"), state) {
+		t.Fatal("embed returned quit")
+	}
+	if len(dst.Inventory) != 1 {
+		t.Fatalf("want 1 inventory item, got %d", len(dst.Inventory))
+	}
+	it := dst.Inventory[0]
+	if it.Type != InventoryObject || it.Name != "Source" {
+		t.Fatalf("embedded item = %+v", it)
+	}
+	// The stored Data must parse back into a one-prim object named Source.
+	objs, err := ParseObjects([]byte(it.Data))
+	if err != nil || len(objs) != 1 || len(objs[0].Prims) != 1 {
+		t.Fatalf("embedded data did not round-trip: err=%v objs=%d", err, len(objs))
+	}
+	if objs[0].Prims[0].Base().Name != "Source" {
+		t.Errorf("embedded root name = %q", objs[0].Prims[0].Base().Name)
+	}
+}
+
+func TestProcessCommandAsset(t *testing.T) {
+	box := cliBox("Alpha", Vector{128, 128, 25})
+	state := cliState([]*Object{box.Object})
+
+	if !ProcessCommand(tokenize(t, "asset Alpha texture Logo abcd-1234"), state) {
+		t.Fatal("asset returned quit")
+	}
+	if len(box.Inventory) != 1 {
+		t.Fatalf("want 1 inventory item, got %d", len(box.Inventory))
+	}
+	it := box.Inventory[0]
+	if it.Type != InventoryTexture || it.Name != "Logo" || it.Data != "abcd-1234" {
+		t.Errorf("asset item = %+v", it)
+	}
+
+	// An unknown type is reported and adds nothing.
+	if !ProcessCommand(tokenize(t, "asset Alpha bogus Thing"), state) {
+		t.Fatal("asset returned quit")
+	}
+	if len(box.Inventory) != 1 {
+		t.Errorf("unknown type should not add an item, inventory = %+v", box.Inventory)
+	}
+}

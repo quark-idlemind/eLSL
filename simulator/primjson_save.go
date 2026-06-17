@@ -35,6 +35,44 @@ func MarshalObjects(objects []*Object) ([]byte, error) {
 	return json.MarshalIndent(out, "", "  ")
 }
 
+// stripUUIDs clears the UUID of every prim and inventory item in oj so that a
+// rebuild (buildObjects) assigns fresh ones -- used when cloning or embedding an
+// object, where reusing the originals' UUIDs would collide with the source.
+func stripUUIDs(oj *ObjectJSON) {
+	for i := range oj.Prims {
+		oj.Prims[i].UUID = ""
+		for k := range oj.Prims[i].Inventory {
+			oj.Prims[i].Inventory[k].UUID = ""
+		}
+	}
+}
+
+// CloneObject deep-copies obj via the world-JSON round trip, assigning fresh
+// UUIDs to every prim and inventory item so the copy is fully independent of
+// the original.  Scripts (stored by path or inline text) are duplicated as-is.
+func CloneObject(obj *Object) (*Object, error) {
+	oj := objectToJSON(obj)
+	stripUUIDs(&oj)
+	objs, err := buildObjects([]ObjectJSON{oj})
+	if err != nil {
+		return nil, err
+	}
+	return objs[0], nil
+}
+
+// objectInventoryJSON serializes obj as the single-object JSON array stored in
+// the Data of an "object" inventory item.  UUIDs are stripped so each rez
+// (llRezObject) of the item produces a fresh, non-colliding object.
+func objectInventoryJSON(obj *Object) (string, error) {
+	oj := objectToJSON(obj)
+	stripUUIDs(&oj)
+	data, err := json.MarshalIndent([]ObjectJSON{oj}, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
 // objectToJSON serializes one object (all its prims, root first).
 func objectToJSON(obj *Object) ObjectJSON {
 	oj := ObjectJSON{Prims: make([]PrimJSON, len(obj.Prims))}
