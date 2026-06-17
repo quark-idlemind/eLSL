@@ -222,31 +222,43 @@ func LLList2ListSlice(src List, start, end, stride, sliceIndex Integer) List {
 //  4. normal -> dest[0..start-1] + src + dest[end+1..], clamping start >= 0
 //     and end <= len(dest)-1 (the start<0-but-end>=0 combination is UNPROBED;
 //     this clamp is the conservative guess).
+// LLListReplaceList replaces the slice [start,end] of dest with src.  The edge
+// behavior is in-world-validated (sl_bench/verify-listreplace-*): each index is
+// normalized once (a single +len for negatives, leaving it possibly still <0 or
+// >=len), the range deletes exactly as llDeleteSubList does, and src is spliced
+// at the deletion point -- but src is DISCARDED when start is more negative than
+// -len (normalizes < 0).  With an empty src this reduces to LLDeleteSubList for
+// every index, which the optimizer's llListReplaceList->llDeleteSubList rewrite
+// relies on.
 func LLListReplaceList(dest, src List, start, end Integer) List {
 	n := len(dest)
-	st := lslIdx(start, n)
-	en := lslIdx(end, n)
-	if en < 0 {
-		return append(List{}, dest...)
+	s := lslIdx(start, n)
+	e := lslIdx(end, n)
+	clamp := func(i int) int {
+		if i < 0 {
+			return 0
+		}
+		if i > n {
+			return n
+		}
+		return i
 	}
-	if st >= n {
-		result := append(List{}, dest...)
-		return append(result, src...)
-	}
-	if st > en {
-		result := append(List{}, dest[en+1:st]...)
-		return append(result, src...)
-	}
-	if st < 0 {
-		st = 0
-	}
-	if en >= n {
-		en = n - 1
-	}
+	dropSrc := s < 0 // start before the list start: src is discarded
 	var result List
-	result = append(result, dest[:st]...)
-	result = append(result, src...)
-	result = append(result, dest[en+1:]...)
+	if s > e {
+		// Inverted range: keep the middle [e+1 .. s-1], then src.
+		result = append(result, dest[clamp(e+1):clamp(s)]...)
+		if !dropSrc {
+			result = append(result, src...)
+		}
+		return result
+	}
+	// Forward range: prefix [0 .. s-1] + src + suffix [e+1 .. ].
+	result = append(result, dest[:clamp(s)]...)
+	if !dropSrc {
+		result = append(result, src...)
+	}
+	result = append(result, dest[clamp(e+1):]...)
 	return result
 }
 

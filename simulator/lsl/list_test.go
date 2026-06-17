@@ -69,6 +69,34 @@ func TestListReplaceList_edgeCases(t *testing.T) {
 	if !equalLists(got, want) {
 		t.Errorf("LLListReplaceList([0,1,2], [9], -7, -5) = %v, want %v", got, want)
 	}
+
+	// Cases that distinguished the old (buggy) model from real SL, ground-
+	// truthed in-world (sl_bench/verify-listreplace-*):
+	dest5 := List{Integer(10), Integer(20), Integer(30), Integer(40), Integer(50)}
+
+	// start past the end with an inverted range keeps the exclusion and
+	// appends src (the old code returned dest+src unchanged).
+	got = LLListReplaceList(dest5, List{Integer(97), Integer(98)}, 7, 2)
+	want = List{Integer(40), Integer(50), Integer(97), Integer(98)}
+	if !equalLists(got, want) {
+		t.Errorf("LLListReplaceList([10..50], [97,98], 7, 2) = %v, want %v", got, want)
+	}
+
+	// start normalizing < 0 discards src and just deletes the range (the old
+	// code clamped start to 0 and inserted src).
+	got = LLListReplaceList(dest5, List{Integer(97), Integer(98)}, -6, 0)
+	want = List{Integer(20), Integer(30), Integer(40), Integer(50)}
+	if !equalLists(got, want) {
+		t.Errorf("LLListReplaceList([10..50], [97,98], -6, 0) = %v, want %v", got, want)
+	}
+
+	// Empty src is exactly llDeleteSubList for every index (the optimizer's
+	// rewrite relies on this); here end is before the list start.
+	got = LLListReplaceList(dest5, List{}, 0, -6)
+	if !equalLists(got, LLDeleteSubList(dest5, 0, -6)) {
+		t.Errorf("LLListReplaceList([10..50], [], 0, -6) = %v, want == llDeleteSubList = %v",
+			got, LLDeleteSubList(dest5, 0, -6))
+	}
 }
 
 // TestListSort checks SL's llListSort semantics, ground-truthed in-world

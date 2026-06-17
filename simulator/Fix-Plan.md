@@ -293,9 +293,9 @@ UNPROBED -- clamp like the normal path (end into [.., n-1], start into [0, ..])
 and leave a comment; if a dual-run test ever hits such a combo, probe it
 in-world first.
 
-### 2.12 llListReplaceList edge cases (one is a PANIC today)  -- DONE (2026-06-10)  [lsl/list.go:77]
+### 2.12 llListReplaceList edge cases  -- DONE (2026-06-10), CORRECTED (2026-06-17)  [lsl/list.go:225]
 
-Probed:
+Probed (2026-06-10):
 
 | call | SL result |
 |---|---|
@@ -303,17 +303,26 @@ Probed:
 | llListReplaceList([0,1,2,3], [9], 3, 0) | 1,2,9 -- inverted: keep [end+1..start-1], then src |
 | llListReplaceList([0,1,2], [9], -7, -5) | 0,1,2 -- still-negative range: src DROPPED |
 
-Current code panics on the first (slices `dest[:st]` with st > len) and
-mishandles the others.  Spec, in order, after wrapping negatives by +n:
+The 2026-06-10 spec left "start < 0 after wrap but end >= 0" UNPROBED and guessed
+rule 4's clamp; that guess was WRONG.  A full in-world sweep on 2026-06-17
+(sl_bench/verify-listreplace-{delete,delete-matrix,delete-small,nonempty,identity}.lsl,
+n=0/1/5 x ~35 index pairs, empty and non-empty src) gives the exact model:
 
-1. if end < 0 (still negative after wrap): return dest unchanged.
-2. if start >= n: return dest + src (append; end ignored).
-3. if start > end (inverted, in range): return dest[end+1 .. start-1] + src.
-4. normal: clamp start to >= 0 and end to <= n-1; return
-   dest[0..start-1] + src + dest[end+1..].
+Wrap each index once (`s = start<0 ? start+n : start`, same for `e`); do NOT
+re-wrap or clamp before deciding direction.  Let `clamp(i)` bound i to [0,n].
 
-Combination "start < 0 after wrap but end >= 0" is UNPROBED; rule 4's clamp is
-the conservative guess -- comment it.
+1. src is DISCARDED whenever `s < 0` (start more negative than -n).
+2. inverted (`s > e`): result = dest[clamp(e+1) : clamp(s)]  (the kept middle),
+   then src (unless discarded).
+3. forward (`s <= e`): result = dest[:clamp(s)] + src (unless discarded) +
+   dest[clamp(e+1):].
+
+Key corrections vs the old code: the `end < 0 -> unchanged` and
+`start >= n -> append` early-returns were wrong (they fired before the inverted
+check and ignored the real exclusion/discard rules).  Empty src now reduces to
+llDeleteSubList for EVERY index -- the lslparse optimizer's
+llListReplaceList(L,[],a,b) -> llDeleteSubList(L,a,b) rewrite depends on this
+(do not trust an old --sim run that flagged that rewrite as a miscompile).
 
 ### 2.13 llListSort: three confirmed rules  -- DONE (2026-06-10)  [lsl/list.go:219]
 

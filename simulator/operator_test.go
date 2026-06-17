@@ -2855,18 +2855,19 @@ func TestList2List_endClamp(t *testing.T) {
 // -- llListReplaceList edge cases ---------------------------------------------
 
 func TestListReplaceList_edgeCases(t *testing.T) {
-	// start < 0 (lslIndex returns < 0 for very negative indices) -> clamp to 0
+	// start normalizes < 0 (more negative than -len): in-world SL DISCARDS src
+	// and just deletes the range -- see sl_bench/verify-listreplace-nonempty
+	// ([-6,0], [-10,2] both drop src).
 	src := `default { state_entry() {
 		list dest = [1, 2, 3];
 		list src = [9];
-		// -99 -> lslIndex -> 3 + (-99) = -96 < 0 -> start = 0
+		// -99 -> 3 + (-99) = -96 < 0 -> src dropped; deletes [..0] -> [2, 3]
 		list r = llListReplaceList(dest, src, -99, 0);
-		llOwnerSay((string)llGetListLength(r));
+		llOwnerSay(llDumpList2String(r, ","));
 	} }`
 	got := runScript(t, src)
-	// replaces [0..0] with [9] -> [9, 2, 3]
-	if got != "3" {
-		t.Errorf("llListReplaceList start<0: got %q", got)
+	if got != "2,3" {
+		t.Errorf("llListReplaceList start<0: got %q, want %q", got, "2,3")
 	}
 }
 

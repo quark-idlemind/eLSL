@@ -66,6 +66,14 @@ func (s *Script) Rewrite() {
 				changed = true
 			}
 			if t.Name == "llListReplaceList" && len(t.Parameters) >= 4 {
+				// llListReplaceList(L, [], start, end) is exactly
+				// llDeleteSubList(L, start, end) for ALL index values --
+				// in-world-confirmed across n=0/1/5 and every in/out-of-bounds
+				// and inverted-range case (sl_bench/verify-listreplace-delete*).
+				// Both index args are kept in the same order, so even
+				// side-effecting indices (i++) are preserved.  No index guard
+				// is needed; lslsim's llListReplaceList edge model is wrong here
+				// (do not trust a --sim divergence on this rewrite).
 				srcElems := flattenListChain(t.Parameters[1])
 				if srcElems != nil && len(srcElems) == 0 {
 					t.Name = "llDeleteSubList"
