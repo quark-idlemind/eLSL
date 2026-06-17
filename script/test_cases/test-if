@@ -259,3 +259,28 @@ OUTPUT:
 			if (a)
 				llOwnerSay("x");
 	}
+NAME:	if with empty else block
+INPUT:
+	default { state_entry() {
+	    if llGetAttached() == 1 {
+	        llOwnerSay("a");
+	    } else {
+	    }
+	} }
+OUTPUT:
+	default { state_entry() {
+	    if (llGetAttached() == 1)
+	        llOwnerSay("a");
+	} }
+NAME:	if with empty else 
+INPUT:
+	default { state_entry() {
+	    if llGetAttached() == 1 {
+	        llOwnerSay("a");
+	    } else;
+	} }
+OUTPUT:
+	default { state_entry() {
+	    if (llGetAttached() == 1)
+	        llOwnerSay("a");
+	} }

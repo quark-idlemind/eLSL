@@ -110,6 +110,17 @@ func (s *Script) Rewrite() {
 		case *If:
 			if flipIfNot(t) {
 				changed = true
+			} else if t.Else != nil {
+				switch b := t.Else.(type) {
+				case *Block:
+					if len(b.Statements) == 0 {
+						t.Else = nil
+						changed = true
+					}
+				case *EmptyStatement:
+					t.Else = nil
+					changed = true
+				}
 			}
 		case *Typecast:
 			if optimizeTypecast(t) {
