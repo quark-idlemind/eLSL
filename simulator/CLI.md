@@ -88,6 +88,16 @@ Advances the world clock by SECONDS (default 1.0), firing any timer and
 repeating-sensor events that come due.  In interactive (world) mode a real-time
 clock also runs, so this is mainly for stepping deterministically.
 
+### help
+
+Lists every command with a short usage line and description.  `?` is an alias.
+
+### list [OBJECT]
+
+With no argument, lists the objects in the world (one per line, with prim
+count).  With an OBJECT name, lists that object's prims (link number, name, and
+type).
+
 ### quit
 
 Exit the simulation.

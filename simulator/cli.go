@@ -120,6 +120,10 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 	args := tokens[offset+1:]
 
 	switch cmd {
+	case "help", "?":
+		printHelp(state.out())
+		return true
+
 	case "quit":
 		return false
 
@@ -395,6 +399,52 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 	default:
 		fmt.Fprintf(os.Stderr, "lslsim: unknown command %q\n", cmd)
 		return true
+	}
+}
+
+// cliCommand pairs a command's usage line with a one-line description, for the
+// "help" listing.  Keep this in sync with the switch in ProcessCommand and the
+// command reference in CLI.md.
+type cliCommand struct {
+	usage string
+	desc  string
+}
+
+// cliCommands lists every interpreter command in the order help displays them.
+var cliCommands = []cliCommand{
+	{"help", "Show this list of commands."},
+
+	{"avatar UUID", "Set the UUID that command-line events appear to come from."},
+	{"create NAME [X Y Z]", "Create a 0.5m box owned by the avatar and make it the default."},
+	{"default OBJECT", "Set the default target prim for commands that omit OBJECT."},
+	{"file PATH", "Read and run commands from the file at PATH."},
+	{"link ROOT CHILD [CHILD ...]", "Merge each CHILD object into ROOT's linkset (fires changed)."},
+	{"list [OBJECT]", "List objects in the world, or the prims of OBJECT."},
+	{"region-say CHANNEL STRING", "Chat STRING on CHANNEL to every prim in the region."},
+	{"reply TEXT...", "Answer the avatar's most recent dialog or text box."},
+	{"save PATH", "Write the whole world to PATH as JSON (the -world format)."},
+	{"say CHANNEL STRING", "Chat STRING on CHANNEL to prims within 20m."},
+	{"[OBJECT] sayto CHANNEL STRING", "Chat STRING on CHANNEL only to OBJECT."},
+	{"script OBJECT SCRIPTNAME PATH", "Add the LSL file at PATH to OBJECT and start it."},
+	{"shout CHANNEL STRING", "Chat STRING on CHANNEL to prims within 100m."},
+	{"tick [SECONDS]", "Advance the world clock by SECONDS (default 1) to fire timers."},
+	{"[OBJECT] touch [FACE [[x,y] ...]]", "Send a touch_start/touch/touch_end sequence to OBJECT."},
+	{"whisper CHANNEL STRING", "Chat STRING on CHANNEL to prims within 10m."},
+
+	{"quit", "Exit the simulation."},
+}
+
+// printHelp writes the command list with aligned usage and descriptions.
+func printHelp(w io.Writer) {
+	width := 0
+	for _, c := range cliCommands {
+		if len(c.usage) > width {
+			width = len(c.usage)
+		}
+	}
+	fmt.Fprintln(w, "Commands (an OBJECT name may precede event commands):")
+	for _, c := range cliCommands {
+		fmt.Fprintf(w, "  %-*s  %s\n", width, c.usage, c.desc)
 	}
 }
 

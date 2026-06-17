@@ -112,6 +112,26 @@ func TestProcessCommandQuit(t *testing.T) {
 	}
 }
 
+func TestProcessCommandHelp(t *testing.T) {
+	var buf bytes.Buffer
+	state := cliState(nil)
+	state.Out = &buf
+	if !ProcessCommand(tokenize(t, "help"), state) {
+		t.Error("help should return true (continue)")
+	}
+	out := buf.String()
+	// Every command in the table must appear in the listing, and the listing
+	// must describe itself as the command list.
+	if !strings.Contains(out, "Commands") {
+		t.Errorf("help output missing header:\n%s", out)
+	}
+	for _, c := range cliCommands {
+		if !strings.Contains(out, c.usage) {
+			t.Errorf("help output missing %q:\n%s", c.usage, out)
+		}
+	}
+}
+
 func TestProcessCommandUnknown(t *testing.T) {
 	state := cliState(nil)
 	if !ProcessCommand(tokenize(t, "nosuchcmd"), state) {
