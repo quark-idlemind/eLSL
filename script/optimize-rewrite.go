@@ -65,6 +65,16 @@ func (s *Script) Rewrite() {
 			if mathCall(t) {
 				changed = true
 			}
+			if t.Name == "llListReplaceList" && len(t.Parameters) >= 4 {
+				srcElems := flattenListChain(t.Parameters[1])
+				if srcElems != nil && len(srcElems) == 0 {
+					t.Name = "llDeleteSubList"
+					t.Parameters[1] = t.Parameters[2]
+					t.Parameters[2] = t.Parameters[3]
+					t.Parameters = t.Parameters[:3]
+					changed = true
+				}
+			}
 		case *Binop:
 			if mathBinop(t) {
 				changed = true

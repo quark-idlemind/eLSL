@@ -352,4 +352,16 @@ INPUT:
 RESULT:
 	hXo
 	1
-
+NAME:	llListReplaceList-to-llDeleteSubList
+INPUT:
+	list array;
+	default { state_entry() {
+	    array = llListReplaceList(array, [], 2, 2);
+	    llOwnerSay(llDumpList2String(array, ","));
+	} }
+OUTPUT:
+	list array;
+	default { state_entry() {
+		array = llDeleteSubList(array, 2, 2);
+		llOwnerSay(llDumpList2String(array, ","));
+	} }
