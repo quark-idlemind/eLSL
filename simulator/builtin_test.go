@@ -1308,8 +1308,8 @@ func TestLinksetDataWriteProtectedError(t *testing.T) {
 		llOwnerSay((string)rc);
 	} }`
 	got := runScript(t, src)
-	if got != "2" { // LINKSETDATA_EPROTECTED
-		t.Errorf("got %q, want \"2\" (LINKSETDATA_EPROTECTED)", got)
+	if got != "3" { // LINKSETDATA_EPROTECTED
+		t.Errorf("got %q, want \"3\" (LINKSETDATA_EPROTECTED)", got)
 	}
 }
 
@@ -1606,8 +1606,8 @@ default { state_entry() {
 	llOwnerSay((string)rc + ":" + (string)llLinksetDataCountKeys());
 } }`
 	got := runScript(t, src)
-	if got != "2:1" { // LINKSETDATA_EPROTECTED, key still present
-		t.Errorf("got %q, want %q", got, "2:1")
+	if got != "3:1" { // LINKSETDATA_EPROTECTED, key still present
+		t.Errorf("got %q, want %q", got, "3:1")
 	}
 }
 
@@ -1636,8 +1636,8 @@ default { state_entry() {
 	llOwnerSay((string)rc + ":" + (string)llLinksetDataCountKeys());
 } }`
 	got := runScript(t, src)
-	if got != "2:1" { // LINKSETDATA_EPROTECTED, key still present
-		t.Errorf("got %q, want %q", got, "2:1")
+	if got != "3:1" { // LINKSETDATA_EPROTECTED, key still present
+		t.Errorf("got %q, want %q", got, "3:1")
 	}
 }
 
@@ -1649,8 +1649,8 @@ func TestLinksetDataWriteProtectedWrongPassNonEmpty(t *testing.T) {
 	llOwnerSay((string)rc);
 } }`
 	got := runScript(t, src)
-	if got != "2" { // LINKSETDATA_EPROTECTED
-		t.Errorf("got %q, want %q", got, "2")
+	if got != "3" { // LINKSETDATA_EPROTECTED
+		t.Errorf("got %q, want %q", got, "3")
 	}
 }
 

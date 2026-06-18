@@ -62,17 +62,17 @@ func addParcelBuiltins(m map[string]func(*Sim, []Value) Value) {
 		var out []Value
 		for _, code := range larg(args, 1) {
 			switch code.ToInt().ival {
-			case 0: // PARCEL_DETAILS_NAME
+			case PARCEL_DETAILS_NAME:
 				out = append(out, StringVal(p.Name))
-			case 1: // PARCEL_DETAILS_DESC
+			case PARCEL_DETAILS_DESC:
 				out = append(out, StringVal(p.Desc))
-			case 2: // PARCEL_DETAILS_OWNER
+			case PARCEL_DETAILS_OWNER:
 				out = append(out, KeyVal(p.Owner))
-			case 3: // PARCEL_DETAILS_GROUP
+			case PARCEL_DETAILS_GROUP:
 				out = append(out, KeyVal(p.Group))
-			case 4: // PARCEL_DETAILS_AREA
+			case PARCEL_DETAILS_AREA:
 				out = append(out, IntVal(p.Area))
-			case 5: // PARCEL_DETAILS_ID
+			case PARCEL_DETAILS_ID:
 				out = append(out, KeyVal(NullKey))
 			default:
 				out = append(out, IntVal(0))

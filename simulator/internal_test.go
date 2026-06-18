@@ -184,8 +184,8 @@ func TestLinkedPrims(t *testing.T) {
 		want    []Prim
 	}{
 		{"LINK_SET", -1, []Prim{root, child1, child2}},
-		{"LINK_ALL_CHILDREN", -2, []Prim{child1, child2}},
-		{"LINK_ALL_OTHERS", -3, []Prim{root, child2}}, // sender is child1
+		{"LINK_ALL_OTHERS", -2, []Prim{root, child2}}, // sender is child1
+		{"LINK_ALL_CHILDREN", -3, []Prim{child1, child2}},
 		{"LINK_THIS", -4, []Prim{child1}},
 		{"link 1 (root)", 1, []Prim{root}},
 		{"link 2 (child1)", 2, []Prim{child1}},
@@ -214,7 +214,7 @@ func TestLinkedPrims_singlePrimAllChildren(t *testing.T) {
 	var buf bytes.Buffer
 	s := New(scr, nil, &buf)
 	// s.Object has exactly one prim (created by New via DefaultObject).
-	got := s.linkedPrims(-2) // LINK_ALL_CHILDREN
+	got := s.linkedPrims(-3) // LINK_ALL_CHILDREN
 	if len(got) != 0 {
 		t.Errorf("single-prim LINK_ALL_CHILDREN: got %d prims, want 0", len(got))
 	}
@@ -382,11 +382,11 @@ func TestPrimsForLink(t *testing.T) {
 		link int32
 		want string
 	}{
-		{linkSet, "Root,Child1,Child2"},
-		{linkAllOthers, "Root,Child2"},
-		{linkAllChildren, "Child1,Child2"},
-		{linkThis, "Child1"},
-		{linkRoot, "Root"},
+		{LINK_SET, "Root,Child1,Child2"},
+		{LINK_ALL_OTHERS, "Root,Child2"},
+		{LINK_ALL_CHILDREN, "Child1,Child2"},
+		{LINK_THIS, "Child1"},
+		{LINK_ROOT, "Root"},
 		{2, "Child1"},
 		{3, "Child2"},
 		{5, ""}, // out of range

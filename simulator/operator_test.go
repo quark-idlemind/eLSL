@@ -2271,15 +2271,16 @@ func TestDetectedStubs(t *testing.T) {
 // -- llGetObjectDetails extended codes ----------------------------------------
 
 func TestObjectDetails_extendedCodes(t *testing.T) {
-	// Exercise OBJECT_POS(3), OBJECT_ROT(4), OBJECT_VELOCITY(5),
-	// OBJECT_OWNER(6), OBJECT_GROUP(7), OBJECT_CREATOR(8),
-	// OBJECT_RUNNING_SCRIPT_COUNT(9), OBJECT_TOTAL_SCRIPT_COUNT(10),
-	// OBJECT_SCRIPT_MEMORY(11), OBJECT_PHYSICS(16), OBJECT_PHANTOM(17),
-	// OBJECT_TEMP_ON_REZ(18), default(999).
+	// Exercise a spread of real-SL OBJECT_* codes (ground-truthed 2026-06-17):
+	// OBJECT_POS(3), OBJECT_ROT(4), OBJECT_VELOCITY(5), OBJECT_OWNER(6),
+	// OBJECT_GROUP(7), OBJECT_CREATOR(8), OBJECT_RUNNING_SCRIPT_COUNT(9),
+	// OBJECT_TOTAL_SCRIPT_COUNT(10), OBJECT_SCRIPT_MEMORY(11), OBJECT_PHYSICS(21),
+	// OBJECT_PHANTOM(22), OBJECT_TEMP_ON_REZ(23), default(999).  The result is
+	// one value per param regardless of code, so the length is the invariant.
 	src := `default { state_entry() {
 		key k = llGetKey();
 		list d = llGetObjectDetails(k, [
-			3, 4, 5, 6, 7, 8, 9, 10, 11, 16, 17, 18, 999
+			3, 4, 5, 6, 7, 8, 9, 10, 11, 21, 22, 23, 999
 		]);
 		llOwnerSay((string)llGetListLength(d));
 	} }`
@@ -3032,15 +3033,33 @@ func TestGetListEntryType_key(t *testing.T) {
 // -- llGetObjectDetails OBJECT_ROOT branches ----------------------------------
 
 func TestObjectDetails_rootBranch(t *testing.T) {
-	// OBJECT_ROOT (13): s.Object != nil -> returns Object.Prims[0].UUID.
+	// OBJECT_ROOT is code 18 in real SL (ground-truthed 2026-06-17); for a
+	// single-prim object the root key is the prim's own key.
 	src := `default { state_entry() {
 		key k = llGetKey();
-		list d = llGetObjectDetails(k, [13]);
-		llOwnerSay((string)llGetListLength(d));
+		key root = llList2Key(llGetObjectDetails(k, [18]), 0);
+		llOwnerSay((string)(root == k));
 	} }`
 	got := runScript(t, src)
 	if got != "1" {
-		t.Errorf("llGetObjectDetails OBJECT_ROOT: got %q, want 1", got)
+		t.Errorf("llGetObjectDetails OBJECT_ROOT(18) should be self for single prim: got %q, want 1", got)
+	}
+}
+
+// TestObjectDetails_rezzedCodes exercises the OBJECT_* codes ground-truthed in
+// the 2026-06-17 rezzed-object wave, via the NAMED constants (so the values
+// folded from the official lsl_definitions match the simulator's switch).  A
+// single-prim DefaultObject is a 0.5 m cube.
+func TestObjectDetails_rezzedCodes(t *testing.T) {
+	src := `default { state_entry() {
+		key k = llGetKey();
+		list d = llGetObjectDetails(k, [OBJECT_PRIM_COUNT, OBJECT_BODY_SHAPE_TYPE, OBJECT_SCALE]);
+		llOwnerSay(llList2CSV(d));
+	} }`
+	got := runScript(t, src)
+	want := "1, -1.000000, <0.500000, 0.500000, 0.500000>"
+	if got != want {
+		t.Errorf("llGetObjectDetails rezzed codes: got %q, want %q", got, want)
 	}
 }
 

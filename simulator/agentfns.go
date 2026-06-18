@@ -13,53 +13,73 @@ func primObjectDetails(target Prim, params []Value) []Value {
 	desc := pb.Desc
 	pos := pb.Pos
 	rot := pb.Rot
+	size := pb.Size
 	owner := pb.Owner
 	group := pb.Group
 	creator := pb.Creator
 	obj := pb.Object
+	invCount := len(pb.Inventory)
 	pb.Unlock()
 
+	primCount := 1
+	if obj != nil && len(obj.Prims) > 0 {
+		primCount = len(obj.Prims)
+	}
+
+	// OBJECT_* codes are the real-SL numbering (ground-truthed 2026-06-17,
+	// sl_bench/verify-rezzed-objconsts.lsl), matching the constant table in
+	// sim.go.  Unknown codes yield 0, matching SL.
 	result := make([]Value, 0, len(params))
 	for _, p := range params {
 		switch p.ToInt().ival {
-		case 1: // OBJECT_NAME
+		case OBJECT_NAME:
 			result = append(result, StringVal(name))
-		case 2: // OBJECT_DESC
+		case OBJECT_DESC:
 			result = append(result, StringVal(desc))
-		case 3: // OBJECT_POS
+		case OBJECT_POS:
 			result = append(result, PrimVecToVal(pos))
-		case 4: // OBJECT_ROT
+		case OBJECT_ROT:
 			result = append(result, PrimRotToVal(rot))
-		case 5: // OBJECT_VELOCITY
+		case OBJECT_VELOCITY:
 			result = append(result, VectorVal(0, 0, 0))
-		case 6: // OBJECT_OWNER
+		case OBJECT_OWNER:
 			result = append(result, KeyVal(owner))
-		case 7: // OBJECT_GROUP
+		case OBJECT_GROUP:
 			result = append(result, KeyVal(group))
-		case 8: // OBJECT_CREATOR
+		case OBJECT_CREATOR:
 			if creator != "" {
 				result = append(result, KeyVal(creator))
 			} else {
 				result = append(result, KeyVal(owner))
 			}
-		case 9: // OBJECT_RUNNING_SCRIPT_COUNT
+		case OBJECT_RUNNING_SCRIPT_COUNT:
 			result = append(result, IntVal(1))
-		case 10: // OBJECT_TOTAL_SCRIPT_COUNT
+		case OBJECT_TOTAL_SCRIPT_COUNT:
 			result = append(result, IntVal(1))
-		case 11: // OBJECT_SCRIPT_MEMORY
+		case OBJECT_SCRIPT_MEMORY:
 			result = append(result, IntVal(65536))
-		case 13: // OBJECT_ROOT -- UUID is read-only, no lock needed
+		case OBJECT_SCRIPT_TIME:
+			result = append(result, FloatVal(0.0))
+		case OBJECT_ROOT: // UUID is read-only, no lock needed
 			if obj != nil && len(obj.Prims) > 0 {
 				result = append(result, KeyVal(obj.Prims[0].Base().UUID))
 			} else {
 				result = append(result, KeyVal(pb.UUID))
 			}
-		case 16: // OBJECT_PHYSICS
+		case OBJECT_PHYSICS:
 			result = append(result, IntVal(0))
-		case 17: // OBJECT_PHANTOM
+		case OBJECT_PHANTOM:
 			result = append(result, IntVal(0))
-		case 18: // OBJECT_TEMP_ON_REZ
+		case OBJECT_TEMP_ON_REZ:
 			result = append(result, IntVal(0))
+		case OBJECT_BODY_SHAPE_TYPE: // -1.0 for any non-avatar prim
+			result = append(result, FloatVal(-1.0))
+		case OBJECT_PRIM_COUNT:
+			result = append(result, IntVal(int32(primCount)))
+		case OBJECT_TOTAL_INVENTORY_COUNT:
+			result = append(result, IntVal(int32(invCount)))
+		case OBJECT_SCALE:
+			result = append(result, PrimVecToVal(size))
 		default:
 			result = append(result, IntVal(0))
 		}
@@ -82,23 +102,23 @@ func agentObjectDetails(a *Agent, params []Value) []Value {
 	result := make([]Value, 0, len(params))
 	for _, p := range params {
 		switch p.ToInt().ival {
-		case 1: // OBJECT_NAME
+		case OBJECT_NAME:
 			result = append(result, StringVal(name))
-		case 2: // OBJECT_DESC
+		case OBJECT_DESC:
 			result = append(result, StringVal(""))
-		case 3: // OBJECT_POS
+		case OBJECT_POS:
 			result = append(result, PrimVecToVal(pos))
-		case 4: // OBJECT_ROT
+		case OBJECT_ROT:
 			result = append(result, PrimRotToVal(rot))
-		case 5: // OBJECT_VELOCITY
+		case OBJECT_VELOCITY:
 			result = append(result, PrimVecToVal(vel))
-		case 6: // OBJECT_OWNER -- avatars own themselves
+		case OBJECT_OWNER: // avatars own themselves
 			result = append(result, KeyVal(a.UUID))
-		case 7: // OBJECT_GROUP
+		case OBJECT_GROUP:
 			result = append(result, KeyVal(group))
-		case 8: // OBJECT_CREATOR -- avatars have no creator
+		case OBJECT_CREATOR: // avatars have no creator
 			result = append(result, KeyVal(NullKey))
-		case 13: // OBJECT_ROOT -- an unsat avatar is its own root
+		case OBJECT_ROOT: // an unsat avatar is its own root
 			result = append(result, KeyVal(a.UUID))
 		default:
 			result = append(result, IntVal(0))

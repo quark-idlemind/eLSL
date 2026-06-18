@@ -108,7 +108,7 @@ XP_ERROR (G22) |
 | llGetAttached | Implemented | ATTACH_* point of this object, or 0 if in-world (Category F) |
 | llGetAttachedList | Implemented | Keys of objects attached to the avatar (G8) |
 | llGetAttachedListFiltered | Implemented | Same as llGetAttachedList (filters ignored) (G8) |
-| llGetBoundingBox | Implemented | [-size/2, +size/2] of the prim/agent (G9) |
+| llGetBoundingBox | Implemented | [-size/2, +size/2] of the prim/agent; object-local and rotation-invariant for a single prim (in-world validated 2026-06-17) (G9) |
 | llGetCameraAspect | Stub | 16:9 default (G16) |
 | llGetCameraFOV | Stub | 60-degree default (G16) |
 | llGetCameraPos | Stub | ZERO_VECTOR (G16) |
@@ -155,8 +155,8 @@ XP_ERROR (G22) |
 | llGetListLength | Implemented | |
 | llGetLocalPos | Implemented | Same as llGetPos (no parent frame modeling) |
 | llGetLocalRot | Implemented | Same as llGetRot (no parent frame modeling) |
-| llGetMass | Implemented | Volume*1000 (kg); not in-world validated (G18) |
-| llGetMassMKS | Implemented | Same as llGetMass (G18) |
+| llGetMass | Implemented | Volume*10 (SL mass unit); in-world validated 2026-06-17 (G18) |
+| llGetMassMKS | Implemented | llGetMass*100 (kilograms); in-world validated 2026-06-17 (G18) |
 | llGetMaxScaleFactor | Implemented | 64m / largest dimension (G9) |
 | llGetMemoryLimit | Partial | Returns the script's memory limit, default 65536 (G1) |
 | llGetMinScaleFactor | Implemented | 0.01m / smallest dimension (G9) |
@@ -170,9 +170,9 @@ XP_ERROR (G22) |
 | llGetNumberOfSides | Implemented | Base count + 1 hollow + 2 path-cut for box/cylinder/prism; round prims = base |
 | llGetObjectAnimationNames | Implemented | The prim's active object animations (G16) |
 | llGetObjectDesc | Implemented | |
-| llGetObjectDetails | Implemented | Resolves a prim or an avatar (Category F); common OBJECT_* codes, others 0 |
+| llGetObjectDetails | Implemented | Resolves a prim or an avatar (Category F); OBJECT_* codes use real-SL numbering (ground-truthed 2026-06-17), incl. PRIM_COUNT/BODY_SHAPE_TYPE/SCALE/SCRIPT_TIME/TOTAL_INVENTORY_COUNT; others 0 |
 | llGetObjectLinkKey | Implemented | Key of the link-th prim in a resolved object (G7) |
-| llGetObjectMass | Implemented | Mass of the resolved object/avatar (G18) |
+| llGetObjectMass | Implemented | Mass of the resolved object/avatar; self in a worldless run (G18) |
 | llGetObjectName | Implemented | |
 | llGetObjectPermMask | Implemented | Object perm mask; default full owner (G7) |
 | llGetObjectPrimCount | Implemented | Prim count of the resolved object; 0 for avatars/unknown (G7) |

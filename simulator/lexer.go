@@ -14,7 +14,7 @@ type Token struct {
 	s      string
 }
 
-var EOF = Token{err: io.EOF}
+var eofToken = Token{err: io.EOF} // unused sentinel; renamed so the generated LSL EOF constant can exist
 var NewLine = Token{c: '\n'}
 
 func (t Token) String() string {

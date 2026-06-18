@@ -477,3 +477,85 @@ features, not dual-run blockers -- P3, add as needed.
 6. If SL access is available, re-run the verify-simsem*.lsl scripts via
    `automate` and diff against the tables here; if a probe disagrees with this
    document, trust the fresh probe and update this file.
+
+## 6. Rezzed-object wave -- DONE (2026-06-17)
+
+Once `automate` could run in a non-attached (rezzed) object, the position /
+geometry / physics / mass builtins that behave differently on an attachment
+were ground-truthed against live SL (probes:
+`../lslparse/sl_bench/verify-rezzed-{geom,physics,mass,objconsts}.lsl`).  All
+fixes landed and both test suites are green.
+
+Confirmed CORRECT already (no change): llGetBoundingBox is object-local and
+rotation-INVARIANT for a single prim (the half-size box was right); llGetGeometricCenter
+single prim = <0,0,0>; llGetLocalPos/Rot == root == world for a rezzed root prim;
+static-object llGetVel/Accel/Omega = <0,0,0>; status bits default/round-trip;
+llSetForce stores the force even while non-physical.
+
+Fixed divergences:
+- **OBJECT_* constant table was systematically misnumbered** past code 11
+  (sim.go packed them 9..30 sequentially; SL's order differs).  Corrected the
+  whole block to real-SL codes (e.g. OBJECT_ROOT 13->18, OBJECT_PHYSICS 16->21,
+  OBJECT_PHANTOM 17->22, OBJECT_BODY_SHAPE_TYPE 21->26), added the missing
+  OBJECT_SCRIPT_TIME(12)/PRIM_COUNT(30)/TOTAL_INVENTORY_COUNT(31)/SCALE(47), and
+  dropped the invented OBJECT_AI_BEHAVIOR (not a real SL constant).
+  `primObjectDetails`/`agentObjectDetails` switch cases were updated to the same
+  codes and now also return PRIM_COUNT, BODY_SHAPE_TYPE (-1.0 for a prim), SCALE,
+  and SCRIPT_TIME.  Note: lslparse folds named constants from the official
+  lsl_definitions.yaml (correct values), so the live bug was the switch reading
+  the wrong field for the correctly-folded code; literal-code unit tests masked
+  it by only asserting list length.
+- **llGetMass** = volume*10 (was volume*1000); **llGetMassMKS** = llGetMass*100
+  (kilograms; was a duplicate of llGetMass); **llGetObjectMass** of a key in a
+  worldless run now returns self mass (was 0).
+
+Environment data, not bugs: llGround returns the configured flat height (real
+region terrain ~22.02); llGetRegionCorner is the configured corner.
+
+CAUTION for future probes: enabling STATUS_PHYSICS in-world, even toggled back
+off within the same event, physically displaces the rezzed object (SL snaps /
+settles it).  The physics probe was made non-destructive (it no longer enables
+physics) after an early version moved the test object.
+
+### 6a. Constant-table audit vs lsl_definitions.yaml -- DONE (2026-06-17)
+
+Prompted by the OBJECT_* discovery, the WHOLE sim.go constant table was diffed
+against the official `lsl_definitions.yaml` (the same file lslparse folds named
+constants from, cached at ~/.cache/lslparse/lsl_definitions.yaml).  Int, float,
+string/key, and vector/rotation constants were all checked; floats / strings /
+keys / vectors were already correct.  Integer codes that were WRONG and are now
+fixed (sim.go Define + the behavioral code + tests, all kept consistent):
+- **LINK_ALL_OTHERS / LINK_ALL_CHILDREN were SWAPPED** (sim had CHILDREN=-2,
+  OTHERS=-3; SL is OTHERS=-2, CHILDREN=-3).  `linkedPrims` (sim.go) had the
+  -2/-3 bodies swapped to match; `primsForLink` was already correct, so the two
+  resolvers disagreed.  Existing 2-prim routing tests could not see it (with the
+  root as sender both selectors hit the lone child); the 3-prim `TestLinkedPrims`
+  did once its `want`/labels were corrected.
+- **LINKSETDATA_ENOKEY / LINKSETDATA_EPROTECTED were SWAPPED** (sim ENOKEY=3/
+  EPROTECTED=2; SL ENOKEY=2/EPROTECTED=3).  The four `IntVal(2) // EPROTECTED`
+  returns in builtins.go became `IntVal(3)`; added LINKSETDATA_NOTFOUND=4.  The
+  event-action codes (UPDATE=1/DELETE=2/RESET=0/MULTIDELETE=3 in
+  fireLinksetDataEvent) are a SEPARATE namespace and were already correct -- do
+  not touch them.
+- **PRIM_ALLOW_UNSIT/SCRIPTED_SIT_ONLY/SIT_TARGET were off-by-one** (sim 40/41/42;
+  SL 39/40/41).  Only the Define table was wrong; the `paramSpecs` map already
+  keyed on 39/40/41.
+- **PRIM_SCULPT_INVERT/MIRROR are not real SL names**; renamed to
+  PRIM_SCULPT_FLAG_INVERT(64)/MIRROR(128) and added FLAG_ANIMESH(32).
+
+LESSON: a hand-maintained constant table WILL drift from lsl_definitions.yaml,
+and lslparse folds the YAML value -- so the sim's switch/return code can silently
+read the wrong field for a correctly-folded constant.
+
+PERMANENT FIX (2026-06-17): the constant table is now GENERATED.
+`simulator/generators/lslconst` reads lsl_definitions.yaml and emits
+`simulator/lslconst_generated.go` -- a Go const for every LSL constant, verbatim
+names, integers wrapped to signed 32-bit (4 vector/rotation constants can't be
+Go consts and stay hand-defined in sim.go).  Regenerate with
+`go generate ./simulator/...` or `make -C simulator lslconst`.  sim.go's Define
+table and the builtin code (OBJECT_* switches in agentfns.go, LINKSETDATA
+returns + event actions in builtins.go, LINK_* resolvers in sim.go, the
+paramSpecs map and PRIM_* switches) now reference these named constants instead
+of numeric literals, so a value can no longer drift from the YAML.  The only
+remaining numeric literals are non-constant magic values (script-memory size,
+default counts) and the 4 vector/rotation constants.

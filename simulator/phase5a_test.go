@@ -11,7 +11,8 @@ import (
 
 func TestPhysicsData(t *testing.T) {
 	src := `default { state_entry() {
-		llOwnerSay("mass:" + (string)llGetMass());            // 0.5^3 * 1000 = 125
+		llOwnerSay("mass:" + (string)llGetMass());            // 0.5^3 * 10 = 1.25 (SL units)
+		llOwnerSay("mks:" + (string)llGetMassMKS());          // mass * 100 = 125 kg
 		llSetVelocity(<1,2,3>, FALSE);
 		llOwnerSay("vel:" + (string)llGetVel());
 		llOwnerSay("mat:" + (string)llGetListLength(llGetPhysicsMaterial()));
@@ -21,7 +22,7 @@ func TestPhysicsData(t *testing.T) {
 	_, buf := p2sim(t, src, prim, simulator.NewWorld(prim.Base().Object))
 	got := strings.TrimSpace(buf.String())
 	for _, want := range []string{
-		"mass:125.000000", "vel:<1.00000, 2.00000, 3.00000>", "mat:4", "energy:1.000000",
+		"mass:1.250000", "mks:125.000000", "vel:<1.00000, 2.00000, 3.00000>", "mat:4", "energy:1.000000",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("physics: missing %q in %q", want, got)

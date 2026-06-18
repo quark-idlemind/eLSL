@@ -191,11 +191,11 @@ func addNetworkBuiltins(m map[string]func(*Sim, []Value) Value) {
 	m["llRequestSimulatorData"] = func(s *Sim, args []Value) Value {
 		res := ""
 		switch iarg(args, 1) {
-		case 5: // DATA_SIM_POS
+		case DATA_SIM_POS:
 			res = "<256000.000000, 256000.000000, 0.000000>"
-		case 6: // DATA_SIM_STATUS
+		case DATA_SIM_STATUS:
 			res = "up"
-		case 7: // DATA_SIM_RATING
+		case DATA_SIM_RATING:
 			res = "PG"
 		}
 		return s.dataserverRequest(res)

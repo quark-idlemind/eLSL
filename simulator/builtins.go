@@ -1613,41 +1613,41 @@ func texLayerDef() []Value {
 // llSetPrimitiveParams / llGetPrimitiveParams.
 var primParamSpecs = map[int32]primParamSpec{
 	// -- Whole-prim flags / scalars --
-	2:  {args: 1, def: []Value{IntVal(0)}},          // PRIM_MATERIAL
-	3:  {args: 1, def: []Value{IntVal(0)}},          // PRIM_PHYSICS
-	4:  {args: 1, def: []Value{IntVal(0)}},          // PRIM_TEMP_ON_REZ
-	5:  {args: 1, def: []Value{IntVal(0)}},          // PRIM_PHANTOM
-	24: {args: 1, def: []Value{IntVal(0)}},          // PRIM_CAST_SHADOWS (deprecated)
-	30: {args: 1, def: []Value{IntVal(0)}},          // PRIM_PHYSICS_SHAPE_TYPE
-	43: {args: 1, def: []Value{IntVal(0)}},          // PRIM_CLICK_ACTION
-	39: {args: 1, def: []Value{IntVal(1)}},          // PRIM_ALLOW_UNSIT (default TRUE)
-	40: {args: 1, def: []Value{IntVal(0)}},          // PRIM_SCRIPTED_SIT_ONLY
-	50: {args: 1, def: []Value{IntVal(0)}},          // PRIM_SIT_FLAGS
-	52: {args: 1, def: []Value{FloatVal(0)}},        // PRIM_HEALTH
-	35: {args: 1, def: []Value{VectorVal(0, 1, 0)}}, // PRIM_SLICE (default <0,1,0>)
+	PRIM_MATERIAL:           {args: 1, def: []Value{IntVal(0)}},
+	PRIM_PHYSICS:            {args: 1, def: []Value{IntVal(0)}},
+	PRIM_TEMP_ON_REZ:        {args: 1, def: []Value{IntVal(0)}},
+	PRIM_PHANTOM:            {args: 1, def: []Value{IntVal(0)}},
+	PRIM_CAST_SHADOWS:       {args: 1, def: []Value{IntVal(0)}}, // (deprecated)
+	PRIM_PHYSICS_SHAPE_TYPE: {args: 1, def: []Value{IntVal(0)}},
+	PRIM_CLICK_ACTION:       {args: 1, def: []Value{IntVal(0)}},
+	PRIM_ALLOW_UNSIT:        {args: 1, def: []Value{IntVal(1)}}, // (default TRUE)
+	PRIM_SCRIPTED_SIT_ONLY:  {args: 1, def: []Value{IntVal(0)}},
+	PRIM_SIT_FLAGS:          {args: 1, def: []Value{IntVal(0)}},
+	PRIM_HEALTH:             {args: 1, def: []Value{FloatVal(0)}},
+	PRIM_SLICE:              {args: 1, def: []Value{VectorVal(0, 1, 0)}}, // (default <0,1,0>)
 
 	// -- Whole-prim structured --
-	21: {args: 7, def: []Value{IntVal(0), IntVal(0), FloatVal(0), FloatVal(0), FloatVal(0), FloatVal(0), VectorVal(0, 0, 0)}}, // PRIM_FLEXIBLE
-	23: {args: 5, def: []Value{IntVal(0), VectorVal(1, 1, 1), FloatVal(1), FloatVal(10), FloatVal(0.75)}},                     // PRIM_POINT_LIGHT
-	32: {args: 3, def: []Value{VectorVal(0, 0, 0), FloatVal(0), FloatVal(0)}},                                                 // PRIM_OMEGA
-	44: {args: 4, def: []Value{IntVal(0), FloatVal(0), FloatVal(0), IntVal(0)}},                                               // PRIM_REFLECTION_PROBE
-	41: {args: 3, def: []Value{IntVal(0), VectorVal(0, 0, 0), RotationVal(0, 0, 0, 1)}},                                       // PRIM_SIT_TARGET
-	51: {args: 2, def: []Value{FloatVal(0), IntVal(0)}},                                                                       // PRIM_DAMAGE
-	42: {args: 4, writeOnly: true},                                                                                            // PRIM_PROJECTOR (write-only)
+	PRIM_FLEXIBLE:         {args: 7, def: []Value{IntVal(0), IntVal(0), FloatVal(0), FloatVal(0), FloatVal(0), FloatVal(0), VectorVal(0, 0, 0)}},
+	PRIM_POINT_LIGHT:      {args: 5, def: []Value{IntVal(0), VectorVal(1, 1, 1), FloatVal(1), FloatVal(10), FloatVal(0.75)}},
+	PRIM_OMEGA:            {args: 3, def: []Value{VectorVal(0, 0, 0), FloatVal(0), FloatVal(0)}},
+	PRIM_REFLECTION_PROBE: {args: 4, def: []Value{IntVal(0), FloatVal(0), FloatVal(0), IntVal(0)}},
+	PRIM_SIT_TARGET:       {args: 3, def: []Value{IntVal(0), VectorVal(0, 0, 0), RotationVal(0, 0, 0, 1)}},
+	PRIM_DAMAGE:           {args: 2, def: []Value{FloatVal(0), IntVal(0)}},
+	PRIM_PROJECTOR:        {args: 4, writeOnly: true}, // (write-only)
 
 	// -- Per-face --
-	19: {face: true, args: 2, def: []Value{IntVal(0), IntVal(0)}},                                                             // PRIM_BUMP_SHINY
-	20: {face: true, args: 1, def: []Value{IntVal(0)}},                                                                        // PRIM_FULLBRIGHT
-	22: {face: true, args: 1, def: []Value{IntVal(0)}},                                                                        // PRIM_TEXGEN
-	25: {face: true, args: 1, def: []Value{FloatVal(0)}},                                                                      // PRIM_GLOW
-	49: {face: true, args: 1, def: []Value{StringVal("")}},                                                                    // PRIM_RENDER_MATERIAL
-	38: {face: true, args: 2, def: []Value{IntVal(1), IntVal(0)}},                                                             // PRIM_ALPHA_MODE (default BLEND)
-	37: {face: true, args: 4, def: texLayerDef()},                                                                             // PRIM_NORMAL
-	45: {face: true, args: 4, def: texLayerDef()},                                                                             // PRIM_GLTF_NORMAL
-	36: {face: true, args: 7, def: append(texLayerDef(), VectorVal(1, 1, 1), IntVal(0), IntVal(0))},                           // PRIM_SPECULAR
-	46: {face: true, args: 5, def: append(texLayerDef(), VectorVal(0, 0, 0))},                                                 // PRIM_GLTF_EMISSIVE
-	47: {face: true, args: 6, def: append(texLayerDef(), FloatVal(1), FloatVal(1))},                                           // PRIM_GLTF_METALLIC_ROUGHNESS
-	48: {face: true, args: 9, def: append(texLayerDef(), VectorVal(1, 1, 1), FloatVal(1), IntVal(0), FloatVal(0), IntVal(0))}, // PRIM_GLTF_BASE_COLOR
+	PRIM_BUMP_SHINY:              {face: true, args: 2, def: []Value{IntVal(0), IntVal(0)}},
+	PRIM_FULLBRIGHT:              {face: true, args: 1, def: []Value{IntVal(0)}},
+	PRIM_TEXGEN:                  {face: true, args: 1, def: []Value{IntVal(0)}},
+	PRIM_GLOW:                    {face: true, args: 1, def: []Value{FloatVal(0)}},
+	PRIM_RENDER_MATERIAL:         {face: true, args: 1, def: []Value{StringVal("")}},
+	PRIM_ALPHA_MODE:              {face: true, args: 2, def: []Value{IntVal(1), IntVal(0)}}, // (default BLEND)
+	PRIM_NORMAL:                  {face: true, args: 4, def: texLayerDef()},
+	PRIM_GLTF_NORMAL:             {face: true, args: 4, def: texLayerDef()},
+	PRIM_SPECULAR:                {face: true, args: 7, def: append(texLayerDef(), VectorVal(1, 1, 1), IntVal(0), IntVal(0))},
+	PRIM_GLTF_EMISSIVE:           {face: true, args: 5, def: append(texLayerDef(), VectorVal(0, 0, 0))},
+	PRIM_GLTF_METALLIC_ROUGHNESS: {face: true, args: 6, def: append(texLayerDef(), FloatVal(1), FloatVal(1))},
+	PRIM_GLTF_BASE_COLOR:         {face: true, args: 9, def: append(texLayerDef(), VectorVal(1, 1, 1), FloatVal(1), IntVal(0), FloatVal(0), IntVal(0))},
 }
 
 // getPrimParams implements the llGetPrimitiveParams / llGetLinkPrimitiveParams
@@ -1663,15 +1663,15 @@ func getPrimParams(_ *Sim, primIface Prim, params []Value) Value {
 		code := params[i].ToInt().ival
 		i++
 		switch code {
-		case 6: // PRIM_POSITION
+		case PRIM_POSITION:
 			result = append(result, PrimVecToVal(p.Pos))
-		case 7: // PRIM_SIZE
+		case PRIM_SIZE:
 			result = append(result, PrimVecToVal(p.Size))
-		case 8: // PRIM_ROTATION
+		case PRIM_ROTATION:
 			result = append(result, PrimRotToVal(p.Rot))
-		case 9: // PRIM_TYPE -- returns [type, <shape fields in prim:"N" tag order>]
+		case PRIM_TYPE: // returns [type, <shape fields in prim:"N" tag order>]
 			result = append(result, primTypeGetParams(primIface)...)
-		case 17: // PRIM_TEXTURE -- [face] -> [texture, repeats, offsets, rotation]
+		case PRIM_TEXTURE: // [face] -> [texture, repeats, offsets, rotation]
 			face := AllSides
 			if i < len(params) {
 				face = int(params[i].ToInt().ival)
@@ -1684,7 +1684,7 @@ func getPrimParams(_ *Sim, primIface Prim, params []Value) Value {
 				PrimVecToVal(f.Offsets),
 				FloatVal(float64(f.Rotation)),
 			)
-		case 18: // PRIM_COLOR -- [face] -> [color, alpha]
+		case PRIM_COLOR: // [face] -> [color, alpha]
 			face := AllSides
 			if i < len(params) {
 				face = int(params[i].ToInt().ival)
@@ -1692,17 +1692,17 @@ func getPrimParams(_ *Sim, primIface Prim, params []Value) Value {
 			}
 			f := p.faceFor(face)
 			result = append(result, PrimVecToVal(f.Color), FloatVal(float64(f.Alpha)))
-		case 26: // PRIM_TEXT -- [text, color, alpha]
+		case PRIM_TEXT: // [text, color, alpha]
 			result = append(result, StringVal(p.Text), PrimVecToVal(p.TextColor), FloatVal(float64(p.TextAlpha)))
-		case 27: // PRIM_NAME
+		case PRIM_NAME:
 			result = append(result, StringVal(p.Name))
-		case 28: // PRIM_DESC
+		case PRIM_DESC:
 			result = append(result, StringVal(p.Desc))
-		case 29: // PRIM_ROT_LOCAL
+		case PRIM_ROT_LOCAL:
 			result = append(result, PrimRotToVal(p.Rot))
-		case 33: // PRIM_POS_LOCAL
+		case PRIM_POS_LOCAL:
 			result = append(result, PrimVecToVal(p.Pos))
-		case 34: // PRIM_LINK_TARGET -- consume link arg; sim does not retarget mid-list
+		case PRIM_LINK_TARGET: // consume link arg; sim does not retarget mid-list
 			if i < len(params) {
 				i++
 			}
@@ -1748,25 +1748,25 @@ func setPrimParams(_ *Sim, primIface Prim, params []Value) {
 		code := params[i].ToInt().ival
 		i++
 		switch code {
-		case 6: // PRIM_POSITION
+		case PRIM_POSITION:
 			if i < len(params) {
 				p.Pos = ValToPrimVec(params[i])
 				i++
 			}
-		case 7: // PRIM_SIZE
+		case PRIM_SIZE:
 			if i < len(params) {
 				p.Size = ValToPrimVec(params[i])
 				i++
 			}
-		case 8: // PRIM_ROTATION
+		case PRIM_ROTATION:
 			if i < len(params) {
 				p.Rot = ValToPrimRot(params[i])
 				i++
 			}
-		case 9: // PRIM_TYPE -- [type, <shape fields in prim:"N" tag order>]
+		case PRIM_TYPE: // [type, <shape fields in prim:"N" tag order>]
 			consumed := primTypeSetParams(primIface, params[i:])
 			i += consumed
-		case 17: // PRIM_TEXTURE -- [face, tex, repeats, offsets, rot]
+		case PRIM_TEXTURE: // [face, tex, repeats, offsets, rot]
 			const texArgs = 5
 			if i+texArgs <= len(params) {
 				face := int(params[i].ToInt().ival)
@@ -1786,7 +1786,7 @@ func setPrimParams(_ *Sim, primIface Prim, params []Value) {
 			if i > len(params) {
 				i = len(params)
 			}
-		case 18: // PRIM_COLOR -- [face, color, alpha]
+		case PRIM_COLOR: // [face, color, alpha]
 			const colArgs = 3
 			if i+colArgs <= len(params) {
 				face := int(params[i].ToInt().ival)
@@ -1802,7 +1802,7 @@ func setPrimParams(_ *Sim, primIface Prim, params []Value) {
 			if i > len(params) {
 				i = len(params)
 			}
-		case 26: // PRIM_TEXT -- [text, color, alpha]
+		case PRIM_TEXT: // [text, color, alpha]
 			const textArgs = 3
 			if i+textArgs <= len(params) {
 				p.Text = params[i].String()
@@ -1813,27 +1813,27 @@ func setPrimParams(_ *Sim, primIface Prim, params []Value) {
 			if i > len(params) {
 				i = len(params)
 			}
-		case 27: // PRIM_NAME
+		case PRIM_NAME:
 			if i < len(params) {
 				p.Name = params[i].String()
 				i++
 			}
-		case 28: // PRIM_DESC
+		case PRIM_DESC:
 			if i < len(params) {
 				p.Desc = params[i].String()
 				i++
 			}
-		case 29: // PRIM_ROT_LOCAL
+		case PRIM_ROT_LOCAL:
 			if i < len(params) {
 				p.Rot = ValToPrimRot(params[i])
 				i++
 			}
-		case 33: // PRIM_POS_LOCAL
+		case PRIM_POS_LOCAL:
 			if i < len(params) {
 				p.Pos = ValToPrimVec(params[i])
 				i++
 			}
-		case 34: // PRIM_LINK_TARGET -- consume link arg; sim does not retarget mid-list
+		case PRIM_LINK_TARGET: // consume link arg; sim does not retarget mid-list
 			if i < len(params) {
 				i++
 			}
@@ -1920,15 +1920,15 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 			if exists {
 				if entry.Pass != "" {
 					obj.ldMu.Unlock()
-					return IntVal(2) // LINKSETDATA_EPROTECTED
+					return IntVal(LINKSETDATA_EPROTECTED)
 				}
 				delete(obj.LinksetData, name)
 			}
 			obj.ldMu.Unlock()
 			if exists {
-				fireLinksetDataEvent(s, 2, name, "") // LINKSETDATA_DELETE
+				fireLinksetDataEvent(s, LINKSETDATA_DELETE, name, "")
 			}
-			return IntVal(0)
+			return IntVal(LINKSETDATA_OK)
 		}
 		obj.ldMu.Lock()
 		if obj.LinksetData == nil {
@@ -1937,7 +1937,7 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 		existing, exists := obj.LinksetData[name]
 		if exists && existing.Pass != "" {
 			obj.ldMu.Unlock()
-			return IntVal(2) // LINKSETDATA_EPROTECTED
+			return IntVal(LINKSETDATA_EPROTECTED)
 		}
 		// Check space.  For an update, the old value+NUL bytes are freed first.
 		// For a new key, the key name+NUL bytes are also charged.
@@ -1949,12 +1949,12 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 		}
 		if used+len(value)+1 > LdMaxBytes {
 			obj.ldMu.Unlock()
-			return IntVal(1) // LINKSETDATA_EMEMORY
+			return IntVal(LINKSETDATA_EMEMORY)
 		}
 		obj.LinksetData[name] = LinksetEntry{Value: value}
 		obj.ldMu.Unlock()
-		fireLinksetDataEvent(s, 1, name, value) // LINKSETDATA_UPDATE
-		return IntVal(0)
+		fireLinksetDataEvent(s, LINKSETDATA_UPDATE, name, value)
+		return IntVal(LINKSETDATA_OK)
 	}
 
 	m["llLinksetDataWriteProtected"] = func(s *Sim, args []Value) Value {
@@ -1965,16 +1965,16 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 			existing, exists := obj.LinksetData[name]
 			if exists && existing.Pass != pass {
 				obj.ldMu.Unlock()
-				return IntVal(2) // LINKSETDATA_EPROTECTED
+				return IntVal(LINKSETDATA_EPROTECTED)
 			}
 			if exists {
 				delete(obj.LinksetData, name)
 			}
 			obj.ldMu.Unlock()
 			if exists {
-				fireLinksetDataEvent(s, 2, name, "") // LINKSETDATA_DELETE
+				fireLinksetDataEvent(s, LINKSETDATA_DELETE, name, "")
 			}
-			return IntVal(0)
+			return IntVal(LINKSETDATA_OK)
 		}
 		obj.ldMu.Lock()
 		if obj.LinksetData == nil {
@@ -1983,7 +1983,7 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 		existing, exists := obj.LinksetData[name]
 		if exists && existing.Pass != pass {
 			obj.ldMu.Unlock()
-			return IntVal(2) // LINKSETDATA_EPROTECTED
+			return IntVal(LINKSETDATA_EPROTECTED)
 		}
 		// Check space.  For an update, the old value+NUL bytes are freed first.
 		// For a new key, the key name+NUL bytes are also charged.
@@ -1995,12 +1995,12 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 		}
 		if used+len(value)+1 > LdMaxBytes {
 			obj.ldMu.Unlock()
-			return IntVal(1) // LINKSETDATA_EMEMORY
+			return IntVal(LINKSETDATA_EMEMORY)
 		}
 		obj.LinksetData[name] = LinksetEntry{Value: value, Pass: pass}
 		obj.ldMu.Unlock()
-		fireLinksetDataEvent(s, 1, name, value) // LINKSETDATA_UPDATE
-		return IntVal(0)
+		fireLinksetDataEvent(s, LINKSETDATA_UPDATE, name, value)
+		return IntVal(LINKSETDATA_OK)
 	}
 
 	m["llLinksetDataRead"] = func(s *Sim, args []Value) Value {
@@ -2039,7 +2039,7 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 		delete(obj.LinksetData, name)
 		obj.ldMu.Unlock()
 		if exists {
-			fireLinksetDataEvent(s, 2, name, "") // LINKSETDATA_DELETE
+			fireLinksetDataEvent(s, LINKSETDATA_DELETE, name, "")
 		}
 		return Value{}
 	}
@@ -2056,7 +2056,7 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 		delete(obj.LinksetData, name)
 		obj.ldMu.Unlock()
 		if exists {
-			fireLinksetDataEvent(s, 2, name, "") // LINKSETDATA_DELETE
+			fireLinksetDataEvent(s, LINKSETDATA_DELETE, name, "")
 		}
 		return Value{}
 	}
@@ -2087,7 +2087,7 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 		obj.ldMu.Unlock()
 		if len(deleted) > 0 {
 			sort.Strings(deleted)
-			fireLinksetDataEvent(s, 3, strings.Join(deleted, ","), "") // LINKSETDATA_MULTIDELETE
+			fireLinksetDataEvent(s, LINKSETDATA_MULTIDELETE, strings.Join(deleted, ","), "")
 		}
 		return ListVal([]Value{IntVal(int32(len(deleted))), IntVal(skipped)})
 	}
@@ -2097,7 +2097,7 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 		obj.ldMu.Lock()
 		obj.LinksetData = make(map[string]LinksetEntry)
 		obj.ldMu.Unlock()
-		fireLinksetDataEvent(s, 0, "", "") // LINKSETDATA_RESET
+		fireLinksetDataEvent(s, LINKSETDATA_RESET, "", "")
 		return Value{}
 	}
 

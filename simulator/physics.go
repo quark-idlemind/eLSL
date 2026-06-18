@@ -18,13 +18,15 @@ type rotTargetReg struct {
 	angle float64
 }
 
-// objectMass returns a deterministic mass (kg) from a prim's volume at unit
-// density.  Not in-world validated.
+// objectMass returns a prim's llGetMass value.  In-world validated 2026-06-17
+// (sl_bench/verify-rezzed-mass.lsl): SL reports llGetMass = volume * 10 in its
+// "mass unit" (a 0.25 m cube -> 0.15625), and llGetMassMKS = llGetMass * 100
+// gives kilograms at water density (volume * 1000 kg/m^3).
 func objectMass(pb *PrimBase) float64 {
 	pb.Lock()
 	v := float64(pb.Size[0]) * float64(pb.Size[1]) * float64(pb.Size[2])
 	pb.Unlock()
-	return v * 1000.0
+	return v * 10.0
 }
 
 // fireTargets evaluates this script's position/rotation targets and delivers the
@@ -185,7 +187,8 @@ func addPhysicsBuiltins(m map[string]func(*Sim, []Value) Value) {
 	m["llGetAccel"] = func(_ *Sim, _ []Value) Value { return VectorVal(0, 0, 0) }
 
 	m["llGetMass"] = func(s *Sim, _ []Value) Value { return FloatVal(objectMass(s.Prim)) }
-	m["llGetMassMKS"] = func(s *Sim, _ []Value) Value { return FloatVal(objectMass(s.Prim)) }
+	// llGetMassMKS reports kilograms == llGetMass * 100 (in-world validated).
+	m["llGetMassMKS"] = func(s *Sim, _ []Value) Value { return FloatVal(objectMass(s.Prim) * 100.0) }
 	m["llGetObjectMass"] = func(s *Sim, args []Value) Value {
 		if s.World != nil {
 			if prim, agent := s.World.Resolve(sarg(args, 0)); prim != nil {
@@ -193,8 +196,11 @@ func addPhysicsBuiltins(m map[string]func(*Sim, []Value) Value) {
 			} else if agent != nil {
 				return FloatVal(80.0) // a default avatar mass
 			}
+			return FloatVal(0) // key resolves to nothing in this region
 		}
-		return FloatVal(0)
+		// Standalone script (no World): the only object is our own prim, so any
+		// key argument (typically llGetKey()) is the self object.
+		return FloatVal(objectMass(s.Prim))
 	}
 	m["llGetCenterOfMass"] = func(_ *Sim, _ []Value) Value { return VectorVal(0, 0, 0) }
 	m["llGetEnergy"] = func(_ *Sim, _ []Value) Value { return FloatVal(1.0) }
