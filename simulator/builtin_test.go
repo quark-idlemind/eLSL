@@ -1930,6 +1930,58 @@ func makeScriptItem(name string) simulator.InventoryItem {
 	}
 }
 
+// TestFindNotecardText locks in D12: llFindNotecardTextSync returns stride-3
+// [line, charPos, matchLen] triples per OCCURRENCE (case-sensitive, NON-
+// overlapping, ordered by line then position); start = occurrence index;
+// count 0=all, -1=just 1, >0=at most N; llFindNotecardTextCount = total
+// occurrences (async).  Values verified live 2026-06-20 on the exp-88 card
+// (explore/exp-d12-verify.lsl).
+func TestFindNotecardText(t *testing.T) {
+	card := "apple apple banana\ncherry apple pie\nApple APPLE apple\naaaa\nend"
+	items := []simulator.InventoryItem{
+		{Name: "card", Type: simulator.InventoryNotecard, UUID: simulator.NullKey, Data: card},
+	}
+	// Sync: all the cases concatenated, joined by " ; ".
+	src := `default { state_entry() {
+		string nc = "card";
+		llOwnerSay(
+			  llList2CSV(llFindNotecardTextSync(nc, "apple", 0, 99, [])) + " ; "
+			+ llList2CSV(llFindNotecardTextSync(nc, "apple", 1, 2, [])) + " ; "
+			+ llList2CSV(llFindNotecardTextSync(nc, "apple", 0, -1, [])) + " ; "
+			+ llList2CSV(llFindNotecardTextSync(nc, "apple", 0, 0, [])) + " ; "
+			+ llList2CSV(llFindNotecardTextSync(nc, "apple", 99, 99, [])) + " ; "
+			+ llList2CSV(llFindNotecardTextSync(nc, "Apple", 0, 99, [])) + " ; "
+			+ llList2CSV(llFindNotecardTextSync(nc, "aa", 0, 99, [])) + " ; "
+			+ llList2CSV(llFindNotecardTextSync(nc, "zzz", 0, 99, [])));
+	} }`
+	got := runScriptWithInventory(t, "", items, src)
+	want := "0, 0, 5, 0, 6, 5, 1, 7, 5, 2, 12, 5 ; " + // all
+		"0, 6, 5, 1, 7, 5 ; " + // start=1 count=2
+		"0, 0, 5 ; " + // count=-1 -> 1
+		"0, 0, 5, 0, 6, 5, 1, 7, 5, 2, 12, 5 ; " + // count=0 -> all
+		" ; " + // start past end -> empty
+		"2, 0, 5 ; " + // case-sensitive "Apple"
+		"3, 0, 2, 3, 2, 2 ;" // non-overlapping "aa"; trailing empty "zzz" -> TrimSpace
+	if got != want {
+		t.Errorf("llFindNotecardTextSync:\n got  %q\n want %q", got, want)
+	}
+
+	// Count (async via dataserver) = total occurrences.
+	srcCount := `key g1; key g2;
+		default { state_entry() {
+			g1 = llFindNotecardTextCount("card", "apple", []);
+			g2 = llFindNotecardTextCount("card", "aa", []);
+		}
+		dataserver(key id, string data) {
+			if (id == g1) llOwnerSay("apple=" + data);
+			else if (id == g2) llOwnerSay("aa=" + data);
+		} }`
+	gotc := runScriptWithInventory(t, "", items, srcCount)
+	if !strings.Contains(gotc, "apple=4") || !strings.Contains(gotc, "aa=2") {
+		t.Errorf("llFindNotecardTextCount: got %q, want apple=4 and aa=2", gotc)
+	}
+}
+
 func TestInventoryNumber(t *testing.T) {
 	items := []simulator.InventoryItem{
 		makeScriptItem("alpha"),
@@ -1967,6 +2019,9 @@ func TestInventoryName(t *testing.T) {
 }
 
 func TestInventoryNameAll(t *testing.T) {
+	// Stored out of order (s1, nc) but INVENTORY_ALL is returned sorted globally
+	// by name (case-sensitive ASCII), NOT in storage order or grouped by type
+	// (D14, verified live 2026-06-20): "nc" < "s1".
 	items := []simulator.InventoryItem{
 		makeScriptItem("s1"),
 		{Name: "nc", Type: simulator.InventoryNotecard, UUID: simulator.NullKey},
@@ -1978,8 +2033,37 @@ func TestInventoryNameAll(t *testing.T) {
 		llOwnerSay(n0+":"+n1+":"+n2);
 	} }`
 	got := runScriptWithInventory(t, "", items, src)
-	if got != "s1:nc:" {
-		t.Errorf("got %q, want %q", got, "s1:nc:")
+	if got != "nc:s1:" {
+		t.Errorf("got %q, want %q", got, "nc:s1:")
+	}
+}
+
+// TestInventoryNameSorted locks in D14: llGetInventoryName returns names sorted
+// case-sensitive ASCII ascending, mixing types in the global (INVENTORY_ALL)
+// listing -- mirroring the live order A Notecard, Obj1Script1, Obj1Script2,
+// RezObject, XferScript (explore/exp-d14-verify.lsl).
+func TestInventoryNameSorted(t *testing.T) {
+	// inserted deliberately OUT of alphabetical order, types interleaved.
+	items := []simulator.InventoryItem{
+		makeScriptItem("XferScript"),
+		makeScriptItem("Obj1Script2"),
+		{Name: "RezObject", Type: simulator.InventoryObject, UUID: simulator.NullKey},
+		makeScriptItem("Obj1Script1"),
+		{Name: "A Notecard", Type: simulator.InventoryNotecard, UUID: simulator.NullKey},
+	}
+	src := `default { state_entry() {
+		string all = "";
+		integer i; integer n = llGetInventoryNumber(INVENTORY_ALL);
+		for (i = 0; i < n; i++) all += llGetInventoryName(INVENTORY_ALL, i) + "|";
+		string sc = "";
+		integer m = llGetInventoryNumber(INVENTORY_SCRIPT);
+		for (i = 0; i < m; i++) sc += llGetInventoryName(INVENTORY_SCRIPT, i) + "|";
+		llOwnerSay(all + " ; " + sc);
+	} }`
+	got := runScriptWithInventory(t, "", items, src)
+	want := "A Notecard|Obj1Script1|Obj1Script2|RezObject|XferScript| ; Obj1Script1|Obj1Script2|XferScript|"
+	if got != want {
+		t.Errorf("got %q,\n want %q", got, want)
 	}
 }
 

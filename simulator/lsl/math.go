@@ -20,6 +20,14 @@ func LLFabs(f Float) Float {
 }
 
 func LLSqrt(f Float) Float {
+	// A domain error (f < 0) yields a sign-bit-SET NaN, matching glibc sqrt and
+	// live SL (llSqrt(-1) prints "-nan" through llList2CSV; verified live
+	// 2026-06-20, explore/exp-d3-verify2.lsl).  Go's math.Sqrt(-1) returns a
+	// sign-clear NaN, so set the sign explicitly.  The word-form output stays
+	// "NaN" regardless; only the CSV glibc path observes the sign.
+	if f < 0 {
+		return Float(math.Copysign(math.NaN(), -1))
+	}
 	return Float(math.Sqrt(float64(f)))
 }
 
@@ -102,7 +110,14 @@ func LLModPow(base, exp, mod Integer) Integer {
 	return Integer(uint32(r))
 }
 
+// LLGenerateKey returns a fully random 128-bit UUID.  Live SL fills ALL four
+// groups randomly with NO RFC-4122 version/variant encoding (D13, verified live
+// 2026-06-20: the version nibble took values 0/1/8/9/b/f and the variant nibble
+// 2/3/4/6/b/d across a batch -- not v4's fixed 4 + 8/9/a/b).  So do NOT reuse the
+// simulator's prim.NewUUID, which sets the v4 version/variant bits.
 func LLGenerateKey() Key {
-	return Key(fmt.Sprintf("00000000-0000-0000-%04x-%012x",
-		rand.Intn(0xFFFF), rand.Int63n(0xFFFFFFFFFFFF)))
+	var b [16]byte
+	rand.Read(b[:]) //nolint:errcheck
+	return Key(fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
+		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]))
 }

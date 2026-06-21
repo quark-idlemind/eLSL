@@ -193,6 +193,29 @@ func box(typ int, cut simulator.Vector, hollow float32) simulator.Prim {
 	}
 }
 
+// sphere builds a *Sphere with the given path cut, profile dimple and hollow.
+func sphere(cut, dimple simulator.Vector, hollow float32) simulator.Prim {
+	return &simulator.Sphere{
+		PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Type: simulator.PrimTypeSphere},
+		Cut:      cut,
+		Dimple:   dimple,
+		Hollow:   hollow,
+	}
+}
+
+// revolved builds a plain torus/tube/ring of the given type code.
+func revolved(typ int) simulator.Prim {
+	pb := simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Type: typ}
+	switch typ {
+	case simulator.PrimTypeTube:
+		return &simulator.Tube{PrimBase: pb}
+	case simulator.PrimTypeRing:
+		return &simulator.Ring{PrimBase: pb}
+	default:
+		return &simulator.Torus{PrimBase: pb}
+	}
+}
+
 // TestNumberOfSidesHollowAndCut checks that llGetNumberOfSides applies the SL
 // wiki rule for box/cylinder/prism: base count + 1 for hollow + 2 for a path
 // cut.  The default (<0,1,0>) and unset (<0,0,0>) cut vectors count as no cut.
@@ -213,7 +236,15 @@ func TestNumberOfSidesHollowAndCut(t *testing.T) {
 		{"cylinder hollow+cut", box(simulator.PrimTypeCylinder, cut, 0.5), "6"},
 		{"prism default", box(simulator.PrimTypePrism, noCut, 0), "5"},
 		{"prism hollow", box(simulator.PrimTypePrism, noCut, 0.5), "6"},
-		{"sphere hollow not modeled", &simulator.Sphere{PrimBase: simulator.PrimBase{UUID: simulator.NewUUID(), Owner: simulator.NullKey, Type: simulator.PrimTypeSphere}, Hollow: 0.5}, "1"},
+		// D15: revolved shapes. Tube base=4, Ring base=3 (Sphere/Torus base=1);
+		// a sphere gains faces with hollow (->4) or a path cut / dimple (->3).
+		{"sphere plain", sphere(noCut, noCut, 0), "1"},
+		{"sphere hollow", sphere(noCut, noCut, 0.5), "4"},
+		{"sphere pathcut", sphere(cut, noCut, 0), "3"},
+		{"sphere dimple", sphere(noCut, cut, 0), "3"},
+		{"torus plain", revolved(simulator.PrimTypeTorus), "1"},
+		{"tube plain", revolved(simulator.PrimTypeTube), "4"},
+		{"ring plain", revolved(simulator.PrimTypeRing), "3"},
 	}
 	for _, c := range cases {
 		if got := sidesForPrim(t, c.prim); got != c.want {

@@ -924,14 +924,15 @@ func TestGetPrimParamsExtra(t *testing.T) {
 		}
 	})
 
-	t.Run("PRIM_MATERIAL_returns_0", func(t *testing.T) {
+	t.Run("PRIM_MATERIAL_returns_3", func(t *testing.T) {
+		// A fresh cube's default material is PRIM_MATERIAL_WOOD (3), not stone (D16).
 		src := `default { state_entry() {
 			list r = llGetPrimitiveParams([2]);
 			llOwnerSay((string)llList2Integer(r, 0));
 		} }`
 		got := runScript(t, src)
-		if got != "0" {
-			t.Errorf("got %q, want %q", got, "0")
+		if got != "3" {
+			t.Errorf("got %q, want %q", got, "3")
 		}
 	})
 

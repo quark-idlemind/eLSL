@@ -246,6 +246,35 @@ func TestIntegerBase64(t *testing.T) {
 	}
 }
 
+// TestBase64MissingPadding locks in D9: SL decodes a base64 string whose '='
+// padding is missing, taking the bits the final partial group carries (verified
+// live 2026-06-20, explore/exp-d9-verify.lsl).
+func TestBase64MissingPadding(t *testing.T) {
+	str := map[string]string{
+		"SGk":     "Hi",    // 3 symbols -> 2 bytes (was the D9 repro)
+		"SGk=":    "Hi",    // padded baseline, unchanged
+		"SGVsbG8": "Hello", // 4+3 symbols, full group + partial
+		"SG":      "H",     // 2 symbols -> 1 byte
+		"Q":       "",      // 1 symbol -> 0 bytes
+		"":        "",
+	}
+	for in, want := range str {
+		if got := string(LLBase64ToString(String(in))); got != want {
+			t.Errorf("LLBase64ToString(%q) = %q, want %q", in, got, want)
+		}
+	}
+	// shared integer path: partial group fills the high (big-endian) bytes.
+	ints := map[string]Integer{
+		"AAAAAQ": 1,        // 4+2 symbols -> [0,0,0,1]
+		"Aw":     50331648, // 2 symbols -> 1 byte [3] -> 0x03000000
+	}
+	for in, want := range ints {
+		if got := LLBase64ToInteger(String(in)); got != want {
+			t.Errorf("LLBase64ToInteger(%q) = %d, want %d", in, got, want)
+		}
+	}
+}
+
 func TestReplaceSubString(t *testing.T) {
 	s := String("red foxes, red hens, red turnips")
 	if got := LLReplaceSubString(s, "red", "yellow", 0); string(got) != "yellow foxes, yellow hens, yellow turnips" {

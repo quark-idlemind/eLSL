@@ -1613,7 +1613,7 @@ func texLayerDef() []Value {
 // llSetPrimitiveParams / llGetPrimitiveParams.
 var primParamSpecs = map[int32]primParamSpec{
 	// -- Whole-prim flags / scalars --
-	PRIM_MATERIAL:           {args: 1, def: []Value{IntVal(0)}},
+	PRIM_MATERIAL:           {args: 1, def: []Value{IntVal(3)}}, // (default PRIM_MATERIAL_WOOD on a fresh cube, D16)
 	PRIM_PHYSICS:            {args: 1, def: []Value{IntVal(0)}},
 	PRIM_TEMP_ON_REZ:        {args: 1, def: []Value{IntVal(0)}},
 	PRIM_PHANTOM:            {args: 1, def: []Value{IntVal(0)}},
@@ -1628,7 +1628,7 @@ var primParamSpecs = map[int32]primParamSpec{
 
 	// -- Whole-prim structured --
 	PRIM_FLEXIBLE:         {args: 7, def: []Value{IntVal(0), IntVal(0), FloatVal(0), FloatVal(0), FloatVal(0), FloatVal(0), VectorVal(0, 0, 0)}},
-	PRIM_POINT_LIGHT:      {args: 5, def: []Value{IntVal(0), VectorVal(1, 1, 1), FloatVal(1), FloatVal(10), FloatVal(0.75)}},
+	PRIM_POINT_LIGHT:      {args: 5, def: []Value{IntVal(0), VectorVal(0, 0, 0), FloatVal(0), FloatVal(0), FloatVal(0)}}, // (off: all zero, D16)
 	PRIM_OMEGA:            {args: 3, def: []Value{VectorVal(0, 0, 0), FloatVal(0), FloatVal(0)}},
 	PRIM_REFLECTION_PROBE: {args: 4, def: []Value{IntVal(0), FloatVal(0), FloatVal(0), IntVal(0)}},
 	PRIM_SIT_TARGET:       {args: 3, def: []Value{IntVal(0), VectorVal(0, 0, 0), RotationVal(0, 0, 0, 1)}},
@@ -2219,6 +2219,22 @@ func invFindItem(pb *PrimBase, name string) int {
 	return -1
 }
 
+// invNamesByType returns the names of pb's inventory items of the given type
+// (InventoryAll = any type), sorted case-sensitive ASCII ascending -- the order
+// live SL returns them via llGetInventoryName (D14, verified live 2026-06-20:
+// INVENTORY_ALL is a single global name sort, NOT grouped by type).  Caller
+// holds pb's lock.
+func invNamesByType(pb *PrimBase, invType int) []string {
+	var names []string
+	for _, item := range pb.Inventory {
+		if invType == InventoryAll || item.Type == invType {
+			names = append(names, item.Name)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
 func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
 	m["llGetInventoryAcquireTime"] = func(s *Sim, args []Value) Value {
 		name := sarg(args, 0)
@@ -2292,17 +2308,12 @@ func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
 		number := int(iarg(args, 1))
 		pb := s.Prim
 		pb.Lock()
-		defer pb.Unlock()
-		count := 0
-		for _, item := range pb.Inventory {
-			if invType == InventoryAll || item.Type == invType {
-				if count == number {
-					return StringVal(item.Name)
-				}
-				count++
-			}
+		names := invNamesByType(pb, invType)
+		pb.Unlock()
+		if number < 0 || number >= len(names) {
+			return StringVal("")
 		}
-		return StringVal("")
+		return StringVal(names[number])
 	}
 
 	m["llGetInventoryNumber"] = func(s *Sim, args []Value) Value {
@@ -2812,14 +2823,30 @@ func addInventoryBuiltins(m map[string]func(*Sim, []Value) Value) {
 		return StringVal(line)
 	}
 	m["llFindNotecardTextCount"] = func(s *Sim, args []Value) Value {
-		n := s.findNotecardLines(sarg(args, 0), sarg(args, 1), 0, -1)
-		return s.dataserverRequest(strconv.Itoa(len(n)))
+		// Total OCCURRENCES (not matching-line count), delivered async via the
+		// dataserver (D12).
+		matches := s.findNotecardText(sarg(args, 0), sarg(args, 1))
+		return s.dataserverRequest(strconv.Itoa(len(matches)))
 	}
 	m["llFindNotecardTextSync"] = func(s *Sim, args []Value) Value {
-		matches := s.findNotecardLines(sarg(args, 0), sarg(args, 1), iarg(args, 2), iarg(args, 3))
-		out := make([]Value, 0, len(matches))
-		for _, ln := range matches {
-			out = append(out, IntVal(ln))
+		matches := s.findNotecardText(sarg(args, 0), sarg(args, 1))
+		start := iarg(args, 2)
+		count := iarg(args, 3)
+		// start = OCCURRENCE index to begin at; out of range -> no matches.
+		if start < 0 || int(start) >= len(matches) {
+			return ListVal(nil)
+		}
+		sel := matches[start:]
+		// count: 0 -> all remaining, <0 -> 1, >0 -> at most count (D12).
+		limit := len(sel)
+		if count < 0 {
+			limit = 1
+		} else if count > 0 && int(count) < limit {
+			limit = int(count)
+		}
+		out := make([]Value, 0, limit*3)
+		for _, mt := range sel[:limit] {
+			out = append(out, IntVal(mt.line), IntVal(mt.pos), IntVal(mt.length))
 		}
 		return ListVal(out)
 	}

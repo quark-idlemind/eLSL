@@ -415,18 +415,77 @@ func LLListFindListNext(src, test List, instance Integer) Integer {
 	return Integer(matches[idx])
 }
 
+// dumpFloatString formats a float for llDumpList2String, which strips the sign
+// of ANY all-zero float -- even a genuine -0.0 (D6, NegZeroStrip; verified live
+// 2026-06-20: llDumpList2String([-0.0]) == "0.000000", whereas the (string)list
+// cast and llList2String keep it).  Non-finite floats use the words (D3).
+func dumpFloatString(f Float) string {
+	return FormatFloatPrecZ(float64(f), 6, NegZeroStrip)
+}
+
 func LLDumpList2String(l List, sep String) String {
 	parts := make([]string, len(l))
 	for i, v := range l {
-		parts[i] = string(AsString(v))
+		// Float/vector/rotation components use the strip-all negative-zero rule
+		// (above); other element kinds defer to AsString.
+		switch x := v.(type) {
+		case Float:
+			parts[i] = dumpFloatString(x)
+		case Vector:
+			parts[i] = "<" + dumpFloatString(x.X) + ", " + dumpFloatString(x.Y) + ", " + dumpFloatString(x.Z) + ">"
+		case Quaternion:
+			parts[i] = "<" + dumpFloatString(x.X) + ", " + dumpFloatString(x.Y) + ", " + dumpFloatString(x.Z) + ", " + dumpFloatString(x.S) + ">"
+		default:
+			parts[i] = string(AsString(v))
+		}
 	}
 	return String(strings.Join(parts, string(sep)))
+}
+
+// csvFloatString formats a float for llList2CSV, which behaves like glibc
+// printf("%f") for every float.  Unlike every other list/string path (bare
+// (string), (string)list cast, llDumpList2String -- all of which spell non-finite
+// floats with the words Infinity/-Infinity/NaN), llList2CSV emits the glibc forms
+// inf/-inf/nan, with the leading '-' on nan following the IEEE sign bit (D3,
+// verified live: (float)"nan" -> "nan", (float)"-nan" and llSqrt(-1) -> "-nan").
+// Finite values use the 6-decimal list form, and -- like glibc %f -- show a '-'
+// for ANY negative that rounds to zero, including a genuine -0.0 (D6,
+// NegZeroSign: CSV[-0.0] and CSV[-1e-7] are both "-0.000000").
+func csvFloatString(f Float) string {
+	d := float64(f)
+	switch {
+	case math.IsInf(d, 1):
+		return "inf"
+	case math.IsInf(d, -1):
+		return "-inf"
+	case math.IsNaN(d):
+		if math.Signbit(d) {
+			return "-nan"
+		}
+		return "nan"
+	}
+	return FormatFloatPrecZ(d, 6, NegZeroSign)
 }
 
 func LLList2CSV(l List) String {
 	parts := make([]string, len(l))
 	for i, v := range l {
-		parts[i] = string(AsString(v))
+		// llList2CSV applies the glibc non-finite spelling to EVERY float
+		// component, scalars and vector/rotation components alike (verified live
+		// 2026-06-20: CSV[<inf,-inf,nan>] -> "<inf, -inf, nan>",
+		// CSV[<-nan,llSqrt(-1),1.5>] -> "<-nan, -nan, 1.500000>").  Finite
+		// components keep the 6-decimal list form.  Every other path (bare
+		// (string), (string)list cast, llDumpList2String) uses the words.
+		switch x := v.(type) {
+		case Float:
+			parts[i] = csvFloatString(x)
+		case Vector:
+			parts[i] = "<" + csvFloatString(x.X) + ", " + csvFloatString(x.Y) + ", " + csvFloatString(x.Z) + ">"
+		case Quaternion:
+			parts[i] = "<" + csvFloatString(x.X) + ", " + csvFloatString(x.Y) + ", " + csvFloatString(x.Z) + ", " + csvFloatString(x.S) + ">"
+		default:
+			parts[i] = string(AsString(v))
+		}
 	}
 	return String(strings.Join(parts, ", "))
 }

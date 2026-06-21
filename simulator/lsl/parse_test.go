@@ -5,6 +5,61 @@ import (
 	"testing"
 )
 
+// TestNegativeZeroFormatting locks in D6: the three float text paths disagree on
+// the sign of an all-zero result (verified live 2026-06-20, exp-d6-verify*.lsl).
+// negZero is a genuine -0.0; negTiny is a nonzero negative that rounds to zero.
+func TestNegativeZeroFormatting(t *testing.T) {
+	negZero := math.Copysign(0, -1) // -0.0
+	negTiny := -1e-7
+
+	cases := []struct {
+		name string
+		f    float64
+		nz   NegZero
+		want string
+	}{
+		// NegZeroTrue: bare (string), (string)list cast, llList2String.
+		{"true/-0.0", negZero, NegZeroTrue, "-0.000000"},
+		{"true/-1e-7", negTiny, NegZeroTrue, "0.000000"},
+		{"true/+0.0", 0, NegZeroTrue, "0.000000"},
+		// NegZeroStrip: llDumpList2String -- strips even a genuine -0.0.
+		{"strip/-0.0", negZero, NegZeroStrip, "0.000000"},
+		{"strip/-1e-7", negTiny, NegZeroStrip, "0.000000"},
+		// NegZeroSign: llList2CSV -- glibc, signs every negative.
+		{"sign/-0.0", negZero, NegZeroSign, "-0.000000"},
+		{"sign/-1e-7", negTiny, NegZeroSign, "-0.000000"},
+	}
+	for _, c := range cases {
+		if got := FormatFloatPrecZ(c.f, 6, c.nz); got != c.want {
+			t.Errorf("FormatFloatPrecZ(%v, 6, %s) = %q, want %q", c.f, c.name, got, c.want)
+		}
+	}
+
+	// And through the actual list functions (component-level too).
+	if got := string(LLList2CSV(List{Float(negZero)})); got != "-0.000000" {
+		t.Errorf("CSV[-0.0] = %q, want -0.000000", got)
+	}
+	if got := string(LLList2CSV(List{Float(negTiny)})); got != "-0.000000" {
+		t.Errorf("CSV[-1e-7] = %q, want -0.000000", got)
+	}
+	if got := string(LLDumpList2String(List{Float(negZero)}, "|")); got != "0.000000" {
+		t.Errorf("Dump[-0.0] = %q, want 0.000000", got)
+	}
+	if got := string(LLList2String(List{Float(negZero)}, 0)); got != "-0.000000" {
+		t.Errorf("llList2String[-0.0] = %q, want -0.000000", got)
+	}
+	if got := string(LLList2String(List{Float(negTiny)}, 0)); got != "0.000000" {
+		t.Errorf("llList2String[-1e-7] = %q, want 0.000000", got)
+	}
+	// Vector components follow the path rule.
+	if got := string(LLList2CSV(List{Vector{Float(negZero), 2, 0}})); got != "<-0.000000, 2.000000, 0.000000>" {
+		t.Errorf("CSV[<-0.0,2,0>] = %q", got)
+	}
+	if got := string(LLDumpList2String(List{Vector{Float(negZero), 2, 0}}, "|")); got != "<0.000000, 2.000000, 0.000000>" {
+		t.Errorf("Dump[<-0.0,2,0>] = %q", got)
+	}
+}
+
 // TestParseLSLFloat checks SL's (float)"..." prefix-parse semantics,
 // ground-truthed in-world (see ../Fix-Plan.md item 2.8).
 func TestParseLSLFloat(t *testing.T) {
@@ -70,6 +125,23 @@ func TestParseLSLInt(t *testing.T) {
 		{"", 0},
 		{"abc", 0},
 		{"  -5", -5},
+		// D1: out-of-range decimal saturates to 0xFFFFFFFF (-1), sign ignored;
+		// it does NOT wrap mod 2^32 (verified live 2026-06-20, exp-d1d11-verify).
+		{"9999999999", -1},
+		{"10000000000", -1},
+		{"-9999999999", -1},
+		{"99999999999999999999", -1}, // exceeds uint64 too
+		{"4294967295", -1},           // == 0xFFFFFFFF, in range
+		{"010", 10},                  // decimal, not octal
+		// D11: hex 0x/0X recognized ONLY at raw index 0 (no leading ws/sign).
+		{"0x10", 16},
+		{"0X1F", 31},
+		{"0xFF", 255},
+		{"0x", 0},      // 0x prefix, no hex digits
+		{"  0x10", 0},  // leading whitespace -> decimal path -> reads "0" -> 0
+		{"-0x10", 0},   // leading sign -> decimal path -> 0
+		{"+0x10", 0},
+		{" 0x10", 0},
 	}
 	for _, c := range cases {
 		got := ParseLSLInt(c.s)

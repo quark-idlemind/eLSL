@@ -76,8 +76,14 @@ const (
 // a getter reads the first face.
 const AllSides = -1
 
-// DefaultTexture is the UUID of SL's default ("Plywood") texture, returned for
-// any face that has not had a texture assigned.
+// DefaultTexture is the UUID of SL's grid default ("Plywood") texture, returned
+// for any face that has not had a texture assigned; matches the LSL constant
+// TEXTURE_DEFAULT / TEXTURE_PLYWOOD.
+//
+// D16 NOTE: the rez+XferScript harness (2026-06-20) read a fresh prim's face as
+// 5748decc... (TEXTURE_BLANK), but that was a CLIENT-side artifact -- the test
+// viewer is configured to texture new prims blank instead of plywood.  The
+// authoritative GRID default is plywood (89556747...), so lslsim models that.
 const DefaultTexture = "89556747-24cb-43ed-920b-47caed15465f"
 
 // Face holds the per-face appearance of a prim.  The simulator stores these as
@@ -303,9 +309,11 @@ type PrimBase struct {
 	Inventory []InventoryItem // Items in this prim's inventory
 }
 
-// baseSides returns the face count of an uncut, unhollowed prim of this type
-// (box 6, cylinder 3, prism 5, every other modeled type 1), per the SL wiki's
-// Face tables.
+// baseSides returns the face count of an uncut, unhollowed prim of this type,
+// per the SL wiki's Face tables: a revolved shape's base face count is its
+// profile's side count -- box 6, cylinder 3, prism 5, tube(square) 4,
+// ring(triangle) 3, and sphere/torus(circle)/sculpt 1 (D15, tube/ring corrected
+// 2026-06-20; they were wrongly 1).
 func (p *PrimBase) baseSides() int {
 	switch p.Type {
 	case PrimTypeBox:
@@ -314,6 +322,10 @@ func (p *PrimBase) baseSides() int {
 		return 3
 	case PrimTypePrism:
 		return 5
+	case PrimTypeTube:
+		return 4
+	case PrimTypeRing:
+		return 3
 	default:
 		return 1
 	}
@@ -362,6 +374,18 @@ func primNumSides(p Prim) int {
 			}
 			if isPathCut(cut) {
 				n += 2
+			}
+		}
+	case PrimTypeSphere:
+		// Live SL: a sphere gains faces with hollow (-> 4) or a path cut /
+		// profile dimple (-> 3); a plain sphere is 1 (D15, verified live exp-85b).
+		// Hollow dominates if both are present (combos not separately verified).
+		if s, ok := p.(*Sphere); ok {
+			switch {
+			case s.Hollow > 0:
+				n = 4
+			case isPathCut(s.Cut) || isPathCut(s.Dimple):
+				n = 3
 			}
 		}
 	}
@@ -438,6 +462,7 @@ func DefaultObject() Prim {
 			Rot:     Rotation{0.0, 0.0, 0.0, 1.0},
 			Group:   NullKey,
 		},
+		Cut:     Vector{0.0, 1.0, 0.0}, // SL default path-cut <0,1,0> (no cut), D16
 		TopSize: Vector{1.0, 1.0, 0.0},
 	}
 	obj.Prims = []Prim{p}
@@ -465,6 +490,7 @@ func NewCubeObject(name, owner string, pos Vector) *Object {
 			Rot:     Rotation{0, 0, 0, 1},
 			Group:   NullKey,
 		},
+		Cut:     Vector{0.0, 1.0, 0.0}, // SL default path-cut <0,1,0> (no cut), D16
 		TopSize: Vector{1.0, 1.0, 0.0},
 	}
 	obj.Prims = []Prim{p}

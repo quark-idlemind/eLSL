@@ -627,6 +627,61 @@ func TestValue_formatFloat_specials(t *testing.T) {
 	}
 }
 
+// TestValue_listCastVectorDecimals locks in D2: a vector/rotation rendered
+// through a (string)list cast uses 6 decimals, while a bare (string)vector uses
+// 5 (verified live 2026-06-20, explore/exp-d2-verify.lsl).
+func TestValue_listCastVectorDecimals(t *testing.T) {
+	v := simulator.VectorVal(1.0/3.0, 2.0/3.0, 0.0)
+	r := simulator.RotationVal(0.0, 0.0, 0.0, 1.0/3.0)
+
+	// Bare cast: 5 decimals.
+	if s := v.String(); s != "<0.33333, 0.66667, 0.00000>" {
+		t.Errorf("(string)vector = %q, want 5dp", s)
+	}
+	// Inside a (string)list cast: 6 decimals.
+	if s := simulator.ListVal([]simulator.Value{v}).String(); s != "<0.333333, 0.666667, 0.000000>" {
+		t.Errorf("(string)[vector] = %q, want 6dp", s)
+	}
+	if s := simulator.ListVal([]simulator.Value{r}).String(); s != "<0.000000, 0.000000, 0.000000, 0.333333>" {
+		t.Errorf("(string)[rotation] = %q, want 6dp", s)
+	}
+	// Mixed list keeps the vector at 6dp next to other element types.
+	mixed := simulator.ListVal([]simulator.Value{simulator.IntVal(1), simulator.FloatVal(2.5), v, simulator.StringVal("x")})
+	if s := mixed.String(); s != "12.500000<0.333333, 0.666667, 0.000000>x" {
+		t.Errorf("(string)[1,2.5,v,\"x\"] = %q", s)
+	}
+}
+
+// TestValue_negativeZero locks in D6 for the simulator (string) casts: the bare
+// (string)float and the (string)list cast keep a genuine -0.0 but strip a tiny
+// negative that rounds to zero (verified live 2026-06-20, exp-d6-verify*.lsl).
+func TestValue_negativeZero(t *testing.T) {
+	negZero := math.Copysign(0, -1)
+	negTiny := -1e-7
+
+	// bare (string)float
+	if s := simulator.FloatVal(negZero).String(); s != "-0.000000" {
+		t.Errorf("(string)(-0.0) = %q, want -0.000000", s)
+	}
+	if s := simulator.FloatVal(negTiny).String(); s != "0.000000" {
+		t.Errorf("(string)(-1e-7) = %q, want 0.000000", s)
+	}
+	// (string)list cast keeps a genuine -0.0
+	if s := simulator.ListVal([]simulator.Value{simulator.FloatVal(negZero)}).String(); s != "-0.000000" {
+		t.Errorf("(string)[-0.0] = %q, want -0.000000", s)
+	}
+	if s := simulator.ListVal([]simulator.Value{simulator.FloatVal(negTiny)}).String(); s != "0.000000" {
+		t.Errorf("(string)[-1e-7] = %q, want 0.000000", s)
+	}
+	// bare (string)vector (5dp) keeps -0.0 in a component, strips tiny
+	if s := simulator.VectorVal(negZero, 2, 0).String(); s != "<-0.00000, 2.00000, 0.00000>" {
+		t.Errorf("(string)<-0.0,2,0> = %q", s)
+	}
+	if s := simulator.VectorVal(negTiny, 2, 0).String(); s != "<0.00000, 2.00000, 0.00000>" {
+		t.Errorf("(string)<-1e-7,2,0> = %q", s)
+	}
+}
+
 func TestValue_Cast(t *testing.T) {
 	// Cast to key.
 	k := simulator.StringVal("abc").Cast(script.LLKEY)

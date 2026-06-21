@@ -194,21 +194,38 @@ const b64chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789
 // base64DecodeBytes decodes an SL base64 string to its raw bytes, dropping any
 // trailing partial byte (SL discards the last bitcount%8 bits).  It mirrors the
 // lenient scan used by LLBase64ToString and stops at the first invalid group.
+// A final group SHORT of 4 characters (i.e. MISSING '=' padding) is decoded for
+// the bits it carries -- 3 symbols -> 2 bytes, 2 -> 1, 1 -> 0 (D9, verified live
+// 2026-06-20: llBase64ToString("SGk") == "Hi", "SG" == "H").
 func base64DecodeBytes(str string) []byte {
 	decode := func(c byte) int {
 		return strings.IndexByte(b64chars, c)
 	}
 	var result []byte
-	for i := 0; i+3 < len(str); i += 4 {
+	i := 0
+	for ; i+3 < len(str); i += 4 {
 		a, b, c, d := decode(str[i]), decode(str[i+1]), decode(str[i+2]), decode(str[i+3])
 		if a < 0 || b < 0 {
-			break
+			return result
 		}
 		result = append(result, byte((a<<2)|(b>>4)))
 		if str[i+2] != '=' && c >= 0 {
 			result = append(result, byte(((b&0xF)<<4)|(c>>2)))
 			if str[i+3] != '=' && d >= 0 {
 				result = append(result, byte(((c&3)<<6)|d))
+			}
+		}
+	}
+	// Trailing group with missing padding: 2 or 3 leftover symbols (a lone
+	// symbol carries only 6 bits -- not a full byte -- and is dropped).
+	if rem := len(str) - i; rem >= 2 {
+		a, b := decode(str[i]), decode(str[i+1])
+		if a >= 0 && b >= 0 {
+			result = append(result, byte((a<<2)|(b>>4)))
+			if rem >= 3 {
+				if c := decode(str[i+2]); c >= 0 {
+					result = append(result, byte(((b&0xF)<<4)|(c>>2)))
+				}
 			}
 		}
 	}

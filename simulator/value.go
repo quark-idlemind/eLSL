@@ -329,7 +329,7 @@ func (v Value) String() string {
 		// LSL's (string) cast concatenates element strings with NO separator.
 		var parts []string
 		for _, e := range v.lval {
-			parts = append(parts, e.String())
+			parts = append(parts, e.listElementString())
 		}
 		return strings.Join(parts, "")
 	case KVector:
@@ -342,6 +342,26 @@ func (v Value) String() string {
 			formatFloatPrec(v.rval[2], 5), formatFloatPrec(v.rval[3], 5))
 	}
 	return ""
+}
+
+// listElementString renders a value as it appears INSIDE a (string)list cast,
+// which is identical to String() except that vector and rotation elements use
+// 6 decimals, not the bare-cast 5 (D2; verified live 2026-06-20,
+// explore/exp-d2-verify.lsl: (string)[<1.0/3.0,2.0/3.0,0.0>] ==
+// "<0.333333, 0.666667, 0.000000>" while bare (string)v == "<0.33333, ...>").
+// This matches the 6-decimal form the list functions (llList2CSV,
+// llDumpList2String, llList2String) already use.
+func (v Value) listElementString() string {
+	switch v.kind {
+	case KVector:
+		return fmt.Sprintf("<%s, %s, %s>",
+			formatFloat(v.vval[0]), formatFloat(v.vval[1]), formatFloat(v.vval[2]))
+	case KRotation:
+		return fmt.Sprintf("<%s, %s, %s, %s>",
+			formatFloat(v.rval[0]), formatFloat(v.rval[1]),
+			formatFloat(v.rval[2]), formatFloat(v.rval[3]))
+	}
+	return v.String()
 }
 
 func formatFloat(f float64) string {

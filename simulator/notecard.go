@@ -36,21 +36,32 @@ func (s *Sim) notecardLine(name string, n int32) (string, bool) {
 	return lines[n], true
 }
 
-// findNotecardLines returns the line numbers of the named notecard that contain
-// pattern (substring match), starting at line `from` and capped at `limit`
-// (limit < 0 = no cap).  Not in-world validated; substring is the simplest
-// faithful interpretation of these newer search builtins.
-func (s *Sim) findNotecardLines(name, pattern string, from, limit int32) []int32 {
+// ncMatch is one llFindNotecardText* hit: the line, the code-point position of
+// the match within that line, and the match length (= the pattern's code-point
+// length).
+type ncMatch struct{ line, pos, length int32 }
+
+// findNotecardText returns every NON-OVERLAPPING, CASE-SENSITIVE occurrence of
+// pattern across the named notecard, ordered by (line, position) -- the shape
+// live SL's llFindNotecardTextSync/Count use (D12, verified live 2026-06-20,
+// explore/exp-d12-verify.lsl).  Positions and lengths are in code points, not
+// bytes.  An empty pattern or missing notecard yields no matches.
+func (s *Sim) findNotecardText(name, pattern string) []ncMatch {
 	lines, ok := s.notecardLines(name)
-	if !ok {
+	if !ok || pattern == "" {
 		return nil
 	}
-	var out []int32
-	for i := int(from); i >= 0 && i < len(lines); i++ {
-		if strings.Contains(lines[i], pattern) {
-			out = append(out, int32(i))
-			if limit >= 0 && int32(len(out)) >= limit {
-				break
+	prunes := []rune(pattern)
+	plen := len(prunes)
+	var out []ncMatch
+	for ln, line := range lines {
+		runes := []rune(line)
+		for i := 0; i+plen <= len(runes); {
+			if string(runes[i:i+plen]) == pattern {
+				out = append(out, ncMatch{int32(ln), int32(i), int32(plen)})
+				i += plen // non-overlapping: resume after the match
+			} else {
+				i++
 			}
 		}
 	}

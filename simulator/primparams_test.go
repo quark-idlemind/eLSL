@@ -165,7 +165,7 @@ func TestPrimParamDefaults(t *testing.T) {
 			llOwnerSay((string)llList2Integer(r,0) + "|" + (string)llList2Vector(r,1) + "|" +
 				(string)llList2Float(r,2) + "|" + (string)llList2Float(r,3) + "|" +
 				(string)llList2Float(r,4));
-		}}`, "0|<1.00000, 1.00000, 1.00000>|1.000000|10.000000|0.750000"},
+		}}`, "0|<0.00000, 0.00000, 0.00000>|0.000000|0.000000|0.000000"}, // off = all zero (D16)
 		{"normal default", `default{state_entry(){
 			list r = llGetPrimitiveParams([37, 0]);
 			llOwnerSay(llList2String(r,0) + "|" + (string)llList2Vector(r,1) + "|" +

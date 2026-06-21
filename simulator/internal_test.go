@@ -4,6 +4,7 @@ package simulator
 
 import (
 	"bytes"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -325,6 +326,55 @@ func TestJsonList2Json(t *testing.T) {
 	for i, c := range cases {
 		if got := jsonList2Json(c.typ, c.vals); got != c.want {
 			t.Errorf("case %d: jsonList2Json = %q, want %q", i, got, c.want)
+		}
+	}
+}
+
+// TestJsonClusterFixes locks in D7 (slash escape), D4 (llJsonSetValue recursive
+// key sort), and D8 (float32-exact JSON numbers).  All verified live 2026-06-20
+// (explore/exp-json-verify.lsl).
+func TestJsonClusterFixes(t *testing.T) {
+	// D7: forward slash escaped as \/
+	if got := jsonList2Json(jsonObject, []Value{StringVal("k"), StringVal("a/b")}); got != `{"k":"a\/b"}` {
+		t.Errorf("D7 slash: got %q", got)
+	}
+
+	// D4: llJsonSetValue sorts ALL object keys (recursive), case-sensitive ASCII;
+	// build (llList2Json) and get (llJsonGetValue) PRESERVE order.
+	key := func(k string) []Value { return []Value{StringVal(k)} }
+	// recursive: setting z.c re-sorts the inner object AND the outer object.
+	if got := jsonSetValue(`{"z":{"b":1,"a":2},"y":3}`, []Value{StringVal("z"), StringVal("c")}, "4"); got != `{"y":3,"z":{"a":2,"b":1,"c":4}}` {
+		t.Errorf("D4 recursive sort: got %q", got)
+	}
+	// case-sensitive ASCII ascending: A,B,a,b,c
+	if got := jsonSetValue(`{"b":1,"A":2,"a":3,"B":4}`, key("c"), "5"); got != `{"A":2,"B":4,"a":3,"b":1,"c":5}` {
+		t.Errorf("D4 case sort: got %q", got)
+	}
+	// build preserves order (no sort)
+	if got := jsonList2Json(jsonObject, []Value{StringVal("i"), IntVal(1), StringVal("a"), IntVal(2)}); got != `{"i":1,"a":2}` {
+		t.Errorf("D4 build preserves order: got %q", got)
+	}
+	// get preserves order (no sort)
+	if got := jsonGetValue(`{"z":{"b":1,"a":2},"y":3}`, key("z")); got != `{"b":1,"a":2}` {
+		t.Errorf("D4 get preserves order: got %q", got)
+	}
+
+	// D8: JSON numbers are float32-exact %.6f (NOT the 7-sig-fig (string) cast),
+	// and keep the sign of -0.0 and a tiny negative.
+	d8 := []struct {
+		f    float64
+		want string
+	}{
+		{1.0e20, "100000002004087734272.000000"},
+		{16777216.0, "16777216.000000"}, // not the G7 "16777220"
+		{0.1, "0.100000"},
+		{2.5, "2.500000"},
+		{math.Copysign(0, -1), "-0.000000"}, // -0.0 keeps sign
+		{-1e-7, "-0.000000"},                // tiny negative keeps sign (glibc-like)
+	}
+	for _, c := range d8 {
+		if got := jsonFloatString(c.f); got != c.want {
+			t.Errorf("D8 jsonFloatString(%v) = %q, want %q", c.f, got, c.want)
 		}
 	}
 }

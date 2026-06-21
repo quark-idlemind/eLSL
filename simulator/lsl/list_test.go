@@ -1,6 +1,64 @@
 package lsl
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
+
+// TestCSVNonFiniteSpelling locks in D3: llList2CSV ALONE spells non-finite floats
+// in glibc form (inf/-inf and sign-aware nan/-nan), while llDumpList2String and
+// the (string)list cast keep the words Infinity/-Infinity/NaN.  Verified live
+// 2026-06-20 (explore/exp-d3-verify*.lsl) -- see ../../explore/lslsim-divergences.md D3.
+func TestCSVNonFiniteSpelling(t *testing.T) {
+	inf := Float(math.Inf(1))
+	ninf := Float(math.Inf(-1))
+	nan := Float(math.NaN())                     // sign bit clear
+	nnan := Float(math.Copysign(math.NaN(), -1)) // sign bit set
+
+	// llList2CSV: glibc forms, NaN sign bit observable.
+	if got := string(LLList2CSV(List{inf, ninf, nan})); got != "inf, -inf, nan" {
+		t.Errorf("LLList2CSV([inf,-inf,nan]) = %q, want %q", got, "inf, -inf, nan")
+	}
+	if got := string(LLList2CSV(List{nnan})); got != "-nan" {
+		t.Errorf("LLList2CSV([-nan]) = %q, want %q", got, "-nan")
+	}
+	// llSqrt(-1) is a domain error -> sign-set NaN -> "-nan" through CSV.
+	if got := string(LLList2CSV(List{LLSqrt(-1)})); got != "-nan" {
+		t.Errorf("LLList2CSV([llSqrt(-1)]) = %q, want %q", got, "-nan")
+	}
+	// (float)"-nan" sets the sign bit; (float)"nan" leaves it clear.
+	if got := string(LLList2CSV(List{Float(ParseLSLFloat("-nan"))})); got != "-nan" {
+		t.Errorf(`LLList2CSV([(float)"-nan"]) = %q, want %q`, got, "-nan")
+	}
+	if got := string(LLList2CSV(List{Float(ParseLSLFloat("nan"))})); got != "nan" {
+		t.Errorf(`LLList2CSV([(float)"nan"]) = %q, want %q`, got, "nan")
+	}
+
+	// The glibc spelling reaches INSIDE vector/rotation components too (verified
+	// live: CSV[<inf,-inf,nan>] -> "<inf, -inf, nan>"), sign-aware, with finite
+	// components in the 6-decimal list form.
+	if got := string(LLList2CSV(List{Vector{inf, ninf, nan}})); got != "<inf, -inf, nan>" {
+		t.Errorf("LLList2CSV([<inf,-inf,nan>]) = %q, want %q", got, "<inf, -inf, nan>")
+	}
+	if got := string(LLList2CSV(List{Vector{nnan, LLSqrt(-1), 1.5}})); got != "<-nan, -nan, 1.500000>" {
+		t.Errorf("LLList2CSV([<-nan,sqrt(-1),1.5>]) = %q, want %q", got, "<-nan, -nan, 1.500000>")
+	}
+	if got := string(LLList2CSV(List{Quaternion{inf, ninf, nan, nnan}})); got != "<inf, -inf, nan, -nan>" {
+		t.Errorf("LLList2CSV([<inf,-inf,nan,-nan>]) = %q, want %q", got, "<inf, -inf, nan, -nan>")
+	}
+
+	// llDumpList2String and (string)list cast keep the WORDS (sign normalized),
+	// including inside vectors.
+	if got := string(LLDumpList2String(List{inf, ninf, nan}, ", ")); got != "Infinity, -Infinity, NaN" {
+		t.Errorf("LLDumpList2String([inf,-inf,nan]) = %q, want %q", got, "Infinity, -Infinity, NaN")
+	}
+	if got := string(LLDumpList2String(List{Vector{inf, ninf, nan}}, "|")); got != "<Infinity, -Infinity, NaN>" {
+		t.Errorf("LLDumpList2String([<inf,-inf,nan>]) = %q, want %q", got, "<Infinity, -Infinity, NaN>")
+	}
+	if got := string(AsString(nnan)); got != "NaN" {
+		t.Errorf("AsString(-nan) = %q, want %q", got, "NaN")
+	}
+}
 
 // TestList2X_conversionMatrix checks SL's strict element-conversion rules,
 // ground-truthed in-world (see ../Fix-Plan.md item 2.10): types do not

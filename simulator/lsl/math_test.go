@@ -2,6 +2,7 @@ package lsl
 
 import (
 	"math"
+	"regexp"
 	"testing"
 )
 
@@ -87,4 +88,47 @@ func TestLLFloorCeilRoundInt32Boundary(t *testing.T) {
 	if got := LLRound(f); got != -2147483648 {
 		t.Errorf("LLRound(%v) = %d, want -2147483648", f, got)
 	}
+}
+
+// TestGenerateKeyShape locks in D13: llGenerateKey produces a fully random
+// 128-bit UUID -- all four groups random, with NO RFC-4122 version/variant
+// constraint (verified live 2026-06-20, explore/exp-d13-verify.lsl).  The old
+// bug hardcoded the first three groups to "00000000-0000-0000".
+func TestGenerateKeyShape(t *testing.T) {
+	format := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	const n = 64
+	zeroPrefix := 0
+	verSeen := map[byte]bool{}
+	varSeen := map[byte]bool{}
+	for i := 0; i < n; i++ {
+		k := string(LLGenerateKey())
+		if !format.MatchString(k) {
+			t.Fatalf("llGenerateKey malformed: %q", k)
+		}
+		if k[:18] == "00000000-0000-0000" {
+			zeroPrefix++
+		}
+		verSeen[k[14]] = true // version nibble
+		varSeen[k[19]] = true // variant nibble
+	}
+	// The hardcoded-zero-prefix bug would make EVERY key start 00000000-0000-0000.
+	if zeroPrefix > 1 {
+		t.Errorf("llGenerateKey: %d/%d keys had a zero prefix -- not full-random", zeroPrefix, n)
+	}
+	// No v4 constraint: the version nibble must NOT be stuck at a single value
+	// (a v4 generator would force '4'); likewise the variant nibble.
+	if len(verSeen) < 4 {
+		t.Errorf("version nibble not random enough: saw %v", keysOf(verSeen))
+	}
+	if len(varSeen) < 4 {
+		t.Errorf("variant nibble not random enough: saw %v", keysOf(varSeen))
+	}
+}
+
+func keysOf(m map[byte]bool) string {
+	var s []byte
+	for k := range m {
+		s = append(s, k)
+	}
+	return string(s)
 }

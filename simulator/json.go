@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -140,7 +142,9 @@ func jwrite(b *strings.Builder, n *jnode) {
 }
 
 // jquote writes s as a JSON string literal.  Unlike encoding/json it does not
-// HTML-escape <, >, & -- LSL keeps those literal.
+// HTML-escape <, >, & -- LSL keeps those literal.  SL DOES escape forward slash
+// as \/ (D7, verified live 2026-06-20: llList2Json(JSON_OBJECT,["k","a/b"]) ->
+// {"k":"a\/b"}).
 func jquote(b *strings.Builder, s string) {
 	b.WriteByte('"')
 	for _, r := range s {
@@ -149,6 +153,8 @@ func jquote(b *strings.Builder, s string) {
 			b.WriteString("\\\"")
 		case '\\':
 			b.WriteString("\\\\")
+		case '/':
+			b.WriteString("\\/")
 		case '\n':
 			b.WriteString("\\n")
 		case '\t':
@@ -290,7 +296,41 @@ func jsonSetValue(s string, specs []Value, val string) string {
 	if newRoot == nil {
 		return jsonInvalid
 	}
+	// llJsonSetValue re-serializes with object keys sorted alphabetically -- and
+	// the sort is over the WHOLE tree, not just the touched object (D4, verified
+	// live 2026-06-20: setting z.c re-sorted the outer object too).  Case-
+	// sensitive ASCII ascending ("A","B","a","b").  llList2Json (build) and
+	// llJsonGetValue both PRESERVE order, so only this path sorts.
+	jsortKeys(newRoot)
 	return jserialize(newRoot)
+}
+
+// jsortKeys recursively sorts every object's members by key (case-sensitive
+// ASCII ascending), with values following their keys.
+func jsortKeys(n *jnode) {
+	if n == nil {
+		return
+	}
+	switch n.kind {
+	case 'o':
+		idx := make([]int, len(n.keys))
+		for i := range idx {
+			idx[i] = i
+			jsortKeys(n.vals[i])
+		}
+		sort.SliceStable(idx, func(a, b int) bool { return n.keys[idx[a]] < n.keys[idx[b]] })
+		keys := make([]string, len(n.keys))
+		vals := make([]*jnode, len(n.vals))
+		for i, j := range idx {
+			keys[i] = n.keys[j]
+			vals[i] = n.vals[j]
+		}
+		n.keys, n.vals = keys, vals
+	case 'a':
+		for _, v := range n.vals {
+			jsortKeys(v)
+		}
+	}
 }
 
 // jsetRec applies a set/delete at the path specs within n, returning the new
@@ -387,12 +427,26 @@ func jsetRec(n *jnode, specs []Value, vnode *jnode, del bool) (*jnode, bool) {
 // (NOT the 5-decimal (string)-vector cast), matching llList2Json's vector output
 // (in-world confirmed: a <1,2,3> element becomes "<1.000000, 2.000000,
 // 3.000000>").
+// jsonFloatString formats a float as a JSON NUMBER.  This is SL's third float
+// text path (D8): the full float32 value at %.6f -- NOT the 7-significant-figure
+// (string) cast -- and, like glibc %f, it keeps the sign of -0.0 AND of a tiny
+// negative that rounds to zero (verified live 2026-06-20: [1.0e20] ->
+// [100000002004087734272.000000], [16777216.0] -> [16777216.000000] (not the G7
+// 16777220), [-0.0] and [-1e-7] both -> [-0.000000]).  Non-finite values are not
+// valid JSON numbers; leave them on the unverified word path.
+func jsonFloatString(f float64) string {
+	if math.IsInf(f, 0) || math.IsNaN(f) {
+		return formatFloat(f)
+	}
+	return strconv.FormatFloat(float64(float32(f)), 'f', 6, 64)
+}
+
 func jsonElemString(v Value) string {
 	switch v.kind {
 	case KInt:
 		return strconv.FormatInt(int64(v.ival), 10)
 	case KFloat:
-		return formatFloat(v.fval)
+		return jsonFloatString(v.fval)
 	case KString, KKey:
 		return v.sval
 	case KVector:

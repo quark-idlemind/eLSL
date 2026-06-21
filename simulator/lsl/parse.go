@@ -28,6 +28,29 @@ func rangeKeep(st, en, n int) (lo, hi int, ok bool) {
 	return st, en, true
 }
 
+// NegZero selects how a float whose magnitude prints as all-zero ("0.000000")
+// shows (or hides) a leading minus sign.  SL has three float-to-text paths that
+// disagree on this (D6; verified live 2026-06-20, explore/exp-d6-verify*.lsl):
+type NegZero int
+
+const (
+	// NegZeroTrue shows '-' only for a GENUINE IEEE negative zero (the value is
+	// exactly 0 with the sign bit set); a nonzero negative that merely rounds to
+	// zero magnitude (e.g. -1e-7, or llAxisAngle2Rot(<1,0,0>,PI).s) prints
+	// without a sign.  This is the Mono (string) cast, the (string)list cast,
+	// and llList2String -- e.g. (string)(-0.0) == "-0.000000" but
+	// (string)(-1e-7) == "0.000000".
+	NegZeroTrue NegZero = iota
+	// NegZeroStrip never shows '-' on an all-zero result, even for a genuine
+	// -0.0.  This is llDumpList2String -- llDumpList2String([-0.0]) == "0.000000".
+	NegZeroStrip
+	// NegZeroSign shows '-' whenever the sign bit is set (genuine -0.0 AND a
+	// tiny negative that rounds to zero), matching glibc printf("%f").  This is
+	// llList2CSV -- llList2CSV([-0.0]) and llList2CSV([-1e-7]) are both
+	// "-0.000000".
+	NegZeroSign
+)
+
 // FormatFloatPrec formats f the way Second Life's (string) cast does: with
 // prec decimal places (6 for a lone float, 5 for a vector/rotation
 // component) but only 7 significant digits of precision.  SL runs on Mono,
@@ -36,8 +59,14 @@ func rangeKeep(st, en, n int) (lo, hi int, ok bool) {
 // are filled in -- e.g. (string)16777216.0 is "16777220.000000", not
 // "16777216.000000", and (string)1234.56775 is "1234.568000".  We reproduce
 // that by rounding to 7 significant digits first, then formatting to prec
-// decimal places.
+// decimal places.  Negative zero follows NegZeroTrue (the (string) cast rule).
 func FormatFloatPrec(f float64, prec int) string {
+	return FormatFloatPrecZ(f, prec, NegZeroTrue)
+}
+
+// FormatFloatPrecZ is FormatFloatPrec with an explicit negative-zero policy for
+// the list/CSV/dump callers that diverge from the bare (string) cast.
+func FormatFloatPrecZ(f float64, prec int, nz NegZero) string {
 	if math.IsInf(f, 1) {
 		return "Infinity"
 	}
@@ -49,9 +78,6 @@ func FormatFloatPrec(f float64, prec int) string {
 	}
 	g7, _ := strconv.ParseFloat(strconv.FormatFloat(float64(float32(f)), 'g', 7, 32), 64)
 	s := strconv.FormatFloat(g7, 'f', prec, 64)
-	// SL does not emit a negative zero: a value that rounds to zero at this
-	// precision prints without a sign (confirmed in-world: the S component of
-	// llAxisAngle2Rot(<1,0,0>, PI) prints "0.00000", not "-0.00000").
 	if len(s) > 0 && s[0] == '-' {
 		allZero := true
 		for _, c := range s[1:] {
@@ -61,7 +87,19 @@ func FormatFloatPrec(f float64, prec int) string {
 			}
 		}
 		if allZero {
-			s = s[1:]
+			// The string is "-0.000...".  Whether to keep the sign depends on the
+			// path (see NegZero).  float32(f) != 0 means the value was a nonzero
+			// negative that merely rounded to zero (not a genuine -0.0).
+			switch nz {
+			case NegZeroStrip:
+				s = s[1:]
+			case NegZeroTrue:
+				if float32(f) != 0 {
+					s = s[1:]
+				}
+			case NegZeroSign:
+				// keep the sign whenever the sign bit was set (glibc %f)
+			}
 		}
 	}
 	return s
@@ -72,12 +110,29 @@ func isHexDigit(c byte) bool {
 	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 
-// ParseLSLInt mimics LSL's (integer)"..." cast: skip leading whitespace, an
-// optional sign, then either 0x-prefixed hex digits or decimal digits,
-// stopping at the first character that isn't valid (so "12abc" -> 12).  No
-// valid digits yields 0.  Unlike strconv, trailing junk is tolerated rather
-// than an error.
+// ParseLSLInt mimics LSL's (integer)"..." cast.  Hex is recognized ONLY when the
+// string begins with "0x"/"0X" at index 0 -- no leading whitespace and no sign
+// (D11, verified live 2026-06-20: "  0x10" and "-0x10" both take the DECIMAL
+// path, which reads the leading 0, stops at 'x', and yields 0).  Otherwise it is
+// decimal: skip leading whitespace, an optional sign, then digits, stopping at
+// the first non-digit (so "12abc" -> 12).  No valid digits yields 0; trailing
+// junk is tolerated.  An out-of-range decimal magnitude (> 0xFFFFFFFF) SATURATES
+// to 0xFFFFFFFF (= -1), regardless of sign -- SL does not wrap mod 2^32 (D1,
+// verified live: "9999999999", "10000000000", and "-9999999999" all -> -1, while
+// "4294967295" == 0xFFFFFFFF -> -1).  In-range magnitudes keep the low-32-bit
+// reinterpret (e.g. "3000000000" -> -1294967296, [[project_neg1_literal]]).
 func ParseLSLInt(s string) int32 {
+	if len(s) >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
+		j := 2
+		for j < len(s) && isHexDigit(s[j]) {
+			j++
+		}
+		var n int64
+		if j > 2 {
+			n, _ = strconv.ParseInt(s[2:j], 16, 64)
+		}
+		return int32(n)
+	}
 	i := 0
 	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
 		i++
@@ -87,24 +142,18 @@ func ParseLSLInt(s string) int32 {
 		neg = s[i] == '-'
 		i++
 	}
-	var n int64
-	if i+1 < len(s) && s[i] == '0' && (s[i+1] == 'x' || s[i+1] == 'X') {
-		j := i + 2
-		for j < len(s) && isHexDigit(s[j]) {
-			j++
-		}
-		if j > i+2 {
-			n, _ = strconv.ParseInt(s[i+2:j], 16, 64)
-		}
-	} else {
-		j := i
-		for j < len(s) && s[j] >= '0' && s[j] <= '9' {
-			j++
-		}
-		if j > i {
-			n, _ = strconv.ParseInt(s[i:j], 10, 64)
-		}
+	j := i
+	for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+		j++
 	}
+	if j == i {
+		return 0
+	}
+	u, err := strconv.ParseUint(s[i:j], 10, 64)
+	if err != nil || u > 0xFFFFFFFF {
+		return -1 // saturate to 0xFFFFFFFF; sign is ignored once out of range
+	}
+	n := int64(int32(uint32(u)))
 	if neg {
 		n = -n
 	}
@@ -128,6 +177,13 @@ func nonFiniteFloatValue(s string, neg bool) (float32, bool) {
 		}
 		return float32(math.Inf(1)), true
 	case strings.HasPrefix(ls, "nan"):
+		// A leading "-" does not change NaN's value or its word-form output
+		// ("NaN", and NaN != everything), but it DOES set the IEEE sign bit,
+		// which surfaces only in the glibc llList2CSV path as "-nan" vs "nan"
+		// (verified live 2026-06-20, explore/exp-d3-verify2.lsl).
+		if neg {
+			return float32(math.Copysign(math.NaN(), -1)), true
+		}
 		return float32(math.NaN()), true
 	}
 	return 0, false
