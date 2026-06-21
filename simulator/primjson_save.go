@@ -35,6 +35,79 @@ func MarshalObjects(objects []*Object) ([]byte, error) {
 	return json.MarshalIndent(out, "", "  ")
 }
 
+// SaveWorld writes objects and agents to path as the indented {objects, agents}
+// world JSON that LoadWorld reads.  This is the format the CLI "save" command
+// uses so that avatars (and their inventory) persist alongside objects.
+func SaveWorld(path string, objects []*Object, agents []*Agent) error {
+	data, err := MarshalWorld(objects, agents)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o644)
+}
+
+// MarshalWorld renders objects and agents as the indented {objects, agents}
+// envelope.  ParseWorld and the object-only loaders both read it back.
+func MarshalWorld(objects []*Object, agents []*Agent) ([]byte, error) {
+	wj := WorldJSON{Objects: make([]ObjectJSON, len(objects))}
+	for i, obj := range objects {
+		wj.Objects[i] = objectToJSON(obj)
+	}
+	for _, a := range agents {
+		wj.Agents = append(wj.Agents, agentToJSON(a))
+	}
+	return json.MarshalIndent(wj, "", "  ")
+}
+
+// agentToJSON serializes an avatar, omitting fields still at their NewAgent
+// defaults so a bare avatar renders to just its uuid and name.
+func agentToJSON(a *Agent) AgentJSON {
+	a.Lock()
+	defer a.Unlock()
+	aj := AgentJSON{
+		UUID:  a.UUID,
+		Name:  a.Name,
+		Group: a.Group,
+	}
+	if a.Username != a.Name {
+		aj.Username = a.Username
+	}
+	if a.Display != a.Name {
+		aj.Display = a.Display
+	}
+	if a.Language != "en" {
+		aj.Language = a.Language
+	}
+	if a.Born != "2000-01-01" {
+		aj.Born = a.Born
+	}
+	if a.Group == NullKey {
+		aj.Group = ""
+	}
+	aj.Pos = nzVec(a.Pos)
+	if a.Rot != (Rotation{0, 0, 0, 1}) {
+		aj.Rot = rot4(a.Rot)
+	}
+	if a.Size != DefaultAgentSize {
+		aj.Size = vec3(a.Size)
+	}
+	for _, item := range a.Inventory {
+		aj.Inventory = append(aj.Inventory, inventoryItemToJSON(item))
+	}
+	aj.Anims = append([]string(nil), a.Anims...)
+	if len(a.AnimOver) > 0 {
+		aj.AnimOver = make(map[string]string, len(a.AnimOver))
+		for k, v := range a.AnimOver {
+			aj.AnimOver[k] = v
+		}
+	}
+	if a.healthSet {
+		h := a.Health
+		aj.Health = &h
+	}
+	return aj
+}
+
 // stripUUIDs clears the UUID of every prim and inventory item in oj so that a
 // rebuild (buildObjects) assigns fresh ones -- used when cloning or embedding an
 // object, where reusing the originals' UUIDs would collide with the source.
@@ -79,6 +152,14 @@ func objectToJSON(obj *Object) ObjectJSON {
 	for i, p := range obj.Prims {
 		oj.Prims[i] = primToJSON(p)
 	}
+	obj.ldMu.RLock()
+	if len(obj.LinksetData) > 0 {
+		oj.LinksetData = make(map[string]LinksetEntryJSON, len(obj.LinksetData))
+		for k, e := range obj.LinksetData {
+			oj.LinksetData[k] = LinksetEntryJSON{Value: e.Value, Pass: e.Pass}
+		}
+	}
+	obj.ldMu.RUnlock()
 	return oj
 }
 

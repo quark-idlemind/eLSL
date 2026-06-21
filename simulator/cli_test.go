@@ -474,10 +474,11 @@ func TestProcessCommandListObjects(t *testing.T) {
 	ProcessCommand(tokenize(t, "list"), state) //nolint:errcheck
 
 	got := buf.String()
-	if !strings.Contains(got, "Alpha (1 prim)") {
+	// Each line shows the root prim's UUID so same-named objects stay distinct.
+	if !strings.Contains(got, "Alpha ("+single.UUID+") (1 prim)") {
 		t.Errorf("list: missing single-prim entry; output: %q", got)
 	}
-	if !strings.Contains(got, "Beta (2 prims)") {
+	if !strings.Contains(got, "Beta ("+root.UUID+") (2 prims)") {
 		t.Errorf("list: missing multi-prim entry; output: %q", got)
 	}
 }
@@ -967,6 +968,76 @@ func TestProcessCommandSaveRoundTrip(t *testing.T) {
 	}
 }
 
+// TestProcessCommandSaveAvatarRoundTrip verifies that "save" persists avatars
+// and their inventory (and object linkset data), and that LoadWorld restores
+// them.
+func TestProcessCommandSaveAvatarRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	worldPath := dir + "/world.json"
+
+	box := cliBox("Alpha", Vector{128, 128, 25})
+	box.Object.LinksetData = map[string]LinksetEntry{
+		"open":   {Value: "true"},
+		"secret": {Value: "42", Pass: "pw"},
+	}
+	state := cliState([]*Object{box.Object})
+	state.World.AddAgent(NewAgent(state.AvatarID, state.AvatarName, cliOrigin))
+	var buf bytes.Buffer
+	state.Out = &buf
+
+	run := func(line string) {
+		if !ProcessCommand(tokenize(t, line), state) {
+			t.Fatalf("command %q returned quit", line)
+		}
+	}
+	run("asset me animation Wave wave-uuid")
+	run("save " + worldPath)
+	if !strings.Contains(buf.String(), "1 avatar(s)") {
+		t.Errorf("save output should mention the avatar: %q", buf.String())
+	}
+
+	objs, agents, err := LoadWorld(worldPath)
+	if err != nil {
+		t.Fatalf("LoadWorld: %v", err)
+	}
+	// Object linkset data round-trips, including the protection password.
+	if len(objs) != 1 {
+		t.Fatalf("want 1 object, got %d", len(objs))
+	}
+	ld := objs[0].LinksetData
+	if ld["open"].Value != "true" || ld["secret"].Value != "42" || ld["secret"].Pass != "pw" {
+		t.Errorf("linkset data did not round-trip: %+v", ld)
+	}
+	// The avatar and its inventory round-trip.
+	if len(agents) != 1 {
+		t.Fatalf("want 1 avatar, got %d", len(agents))
+	}
+	a := agents[0]
+	if a.UUID != state.AvatarID || a.Name != state.AvatarName {
+		t.Errorf("avatar identity = %q/%q", a.UUID, a.Name)
+	}
+	if len(a.Inventory) != 1 || a.Inventory[0].Name != "Wave" ||
+		a.Inventory[0].Type != InventoryAnimation || a.Inventory[0].UUID != "wave-uuid" {
+		t.Errorf("avatar inventory = %+v", a.Inventory)
+	}
+}
+
+// TestParseWorldLegacyArray verifies that the legacy bare-array world format
+// (no avatars) still loads.
+func TestParseWorldLegacyArray(t *testing.T) {
+	legacy := `[{"prims":[{"type":"box","name":"Alpha","uuid":"u-1"}]}]`
+	objs, agents, err := ParseWorld([]byte(legacy))
+	if err != nil {
+		t.Fatalf("ParseWorld(legacy): %v", err)
+	}
+	if len(objs) != 1 || objs[0].Prims[0].Base().Name != "Alpha" {
+		t.Errorf("legacy objects = %+v", objs)
+	}
+	if len(agents) != 0 {
+		t.Errorf("legacy array should have no agents, got %d", len(agents))
+	}
+}
+
 func primNamesOf(obj *Object) []string {
 	out := make([]string, len(obj.Prims))
 	for i, p := range obj.Prims {
@@ -1091,7 +1162,7 @@ func TestProcessCommandAsset(t *testing.T) {
 		t.Fatalf("want 1 inventory item, got %d", len(box.Inventory))
 	}
 	it := box.Inventory[0]
-	if it.Type != InventoryTexture || it.Name != "Logo" || it.Data != "abcd-1234" {
+	if it.Type != InventoryTexture || it.Name != "Logo" || it.UUID != "abcd-1234" {
 		t.Errorf("asset item = %+v", it)
 	}
 
@@ -1101,5 +1172,67 @@ func TestProcessCommandAsset(t *testing.T) {
 	}
 	if len(box.Inventory) != 1 {
 		t.Errorf("unknown type should not add an item, inventory = %+v", box.Inventory)
+	}
+}
+
+func TestProcessCommandInventory(t *testing.T) {
+	box := cliBox("Alpha", Vector{128, 128, 25})
+	box.Inventory = []InventoryItem{
+		newInventoryItem("Readme", InventoryNotecard, "hi", "owner"),
+		{Name: "Logo", Type: InventoryTexture, UUID: "tex-0001"},
+		{Name: "Beep", Type: InventorySound, UUID: "snd-0002"},
+	}
+	state := cliState([]*Object{box.Object})
+	var buf bytes.Buffer
+	state.Out = &buf
+
+	// Listing the named prim shows every item with index, type, name, UUID.
+	if !ProcessCommand(tokenize(t, "inventory Alpha"), state) {
+		t.Fatal("inventory returned quit")
+	}
+	out := buf.String()
+	for _, want := range []string{"0: notecard Readme", "1: texture Logo (tex-0001)", "2: sound Beep (snd-0002)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("inventory output missing %q\n%s", want, out)
+		}
+	}
+
+	// A TYPE filter restricts the listing to that type only.
+	buf.Reset()
+	if !ProcessCommand(tokenize(t, "inventory Alpha texture"), state) {
+		t.Fatal("inventory returned quit")
+	}
+	out = buf.String()
+	if !strings.Contains(out, "Logo") || strings.Contains(out, "Readme") || strings.Contains(out, "Beep") {
+		t.Errorf("type-filtered inventory wrong:\n%s", out)
+	}
+
+	// An empty inventory reports the label, not a blank listing.
+	empty := cliBox("Beta", Vector{130, 128, 25})
+	state.World.Add(empty.Object)
+	buf.Reset()
+	if !ProcessCommand(tokenize(t, "inventory Beta"), state) {
+		t.Fatal("inventory returned quit")
+	}
+	if !strings.Contains(buf.String(), "Beta: no inventory items") {
+		t.Errorf("empty inventory output = %q", buf.String())
+	}
+}
+
+func TestProcessCommandInventoryAvatar(t *testing.T) {
+	state := cliState(nil)
+	state.World.AddAgent(NewAgent(state.AvatarID, state.AvatarName, cliOrigin))
+	var buf bytes.Buffer
+	state.Out = &buf
+
+	if !ProcessCommand(tokenize(t, "asset me animation Wave wave-uuid"), state) {
+		t.Fatal("asset returned quit")
+	}
+	buf.Reset()
+	if !ProcessCommand(tokenize(t, "inventory me"), state) {
+		t.Fatal("inventory returned quit")
+	}
+	if !strings.Contains(buf.String(), "0: animation Wave (wave-uuid)") {
+		t.Errorf("avatar inventory output = %q", buf.String())
 	}
 }

@@ -89,8 +89,10 @@ is read from that file; without it the notecard is empty.
 
 Adds an inventory item of any TYPE to OBJECT.  TYPE is one of the inventory type
 strings (`texture`, `sound`, `landmark`, `clothing`, `object`, `notecard`,
-`script`, `animation`, `gesture`, `setting`, `material`).  The optional UUID (or
-path) is stored as the item's data, e.g. the asset key a texture refers to.
+`script`, `animation`, `gesture`, `setting`, `material`).  The optional UUID
+becomes the item's key -- what `llGetInventoryKey` returns -- so this is the way
+to create a dummy inventory item with a known name, type, and UUID.  When UUID is
+omitted a fresh one is generated.
 
 ### embed OBJECT SOURCE [ITEMNAME]
 
@@ -101,11 +103,16 @@ so each rez yields a fresh, non-colliding object.  SOURCE itself stays in world.
 
 ### save PATH
 
-Writes the entire world -- every object's prims, link structure, and inventory
--- to PATH as JSON in the same format the `-world` flag reads.  Start lslsim
-with `-new` to begin with an empty world, build it up interactively, and `save`
-it to a path of your choosing.  (`-world PATH` loads an existing file and errors
-out if PATH does not exist.)
+Writes the entire world -- every object's prims, link structure, inventory, and
+linkset datastore, plus every registered avatar and its inventory -- to PATH as
+JSON in the format the `-world` flag reads.  Start lslsim with `-new` to begin
+with an empty world, build it up interactively, and `save` it to a path of your
+choosing.  (`-world PATH` loads an existing file and errors out if PATH does not
+exist.)
+
+The saved file is a `{"objects": [...], "agents": [...]}` envelope.  The older
+bare-array form (a JSON list of objects, no avatars) is still accepted on load,
+so existing world files keep working.
 
 See `Tutorial.md` for an end-to-end walkthrough (empty world -> create -> link
 -> add scripts -> touch -> save).
@@ -130,9 +137,18 @@ Lists every command with a short usage line and description.  `?` is an alias.
 
 ### list [OBJECT]
 
-With no argument, lists the objects in the world (one per line, with prim
-count).  With an OBJECT name, lists that object's prims (link number, name, and
-type).
+With no argument, lists the objects in the world, one per line as
+`<root-name> (<root-uuid>) (<N> prim[s])`; the root prim UUID distinguishes
+objects that share a name.  With an OBJECT name, lists that object's prims (link
+number, name, and type).
+
+### inventory [OBJECT|me] [TYPE]
+
+Lists the inventory of a prim or the avatar, one line per item as
+`<index>: <type> <name> (<uuid>)`.  The target is the OBJECT name prefix when
+given, `me` for the CLI avatar, a prim named directly, or -- with no target --
+the current default prim.  An optional trailing TYPE (one of the inventory type
+strings) restricts the listing to items of that type.  `inv` is an alias.
 
 ### quit
 

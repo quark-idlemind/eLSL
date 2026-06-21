@@ -59,31 +59,50 @@ lslsim -new
 
 ## World JSON format
 
-The world file is a JSON array of objects.  Each object contains a `prims`
-array.  The first prim is the root prim (link 1 in a multi-prim object, link
-0 in a single-prim object).
+A world file is an `{"objects": [...], "agents": [...]}` envelope.  `objects` is
+the list of objects; `agents` is the list of avatars (each carrying its own
+inventory) and may be omitted.  Each object contains a `prims` array; the first
+prim is the root prim (link 1 in a multi-prim object, link 0 in a single-prim
+object).  The `save` command always writes this envelope form.
+
+For backward compatibility a bare JSON array of objects (with no avatars) is
+also accepted on load, so older world files keep working:
 
 ```json
-[
-  {
-    "prims": [
-      {
-        "type":    "box",
-        "name":    "Root",
-        "desc":    "",
-        "pos":     [128.0, 128.0, 25.0],
-        "size":    [1.0, 1.0, 0.5],
-        "rot":     [0.0, 0.0, 0.0, 1.0],
-        "scripts": ["path/to/script.lsl"]
-      },
-      {
-        "type": "sphere",
-        "name": "Child",
-        "pos":  [0.0, 0.0, 0.75]
+{
+  "objects": [
+    {
+      "prims": [
+        {
+          "type":    "box",
+          "name":    "Root",
+          "desc":    "",
+          "pos":     [128.0, 128.0, 25.0],
+          "size":    [1.0, 1.0, 0.5],
+          "rot":     [0.0, 0.0, 0.0, 1.0],
+          "scripts": ["path/to/script.lsl"]
+        },
+        {
+          "type": "sphere",
+          "name": "Child",
+          "pos":  [0.0, 0.0, 0.75]
+        }
+      ],
+      "linksetdata": {
+        "open": {"value": "true"}
       }
-    ]
-  }
-]
+    }
+  ],
+  "agents": [
+    {
+      "uuid": "00000000-0000-0000-0000-000000000001",
+      "name": "Resident",
+      "inventory": [
+        {"name": "Wave", "type": "animation", "uuid": "wave-uuid"}
+      ]
+    }
+  ]
+}
 ```
 
 **Prim fields** (all optional except `type`)
@@ -97,6 +116,23 @@ array.  The first prim is the root prim (link 1 in a multi-prim object, link
 | `size` | [x, y, z] | Size in metres |
 | `rot` | [x, y, z, s] | Rotation quaternion |
 | `scripts` | [path, ...] | LSL source files to run in this prim |
+| `inventory` | [item, ...] | Inventory items (name, type, uuid, data, ...) |
+
+An object may also carry a `linksetdata` map (the persistent
+`llLinksetDataWrite` store), keyed by name to `{"value": ..., "pass": ...}`.
+
+**Agent fields** (all optional except `uuid` and `name`)
+
+| Field | Type | Description |
+|---|---|---|
+| `uuid` | string | Avatar key (immutable) |
+| `name` | string | Legacy/display name |
+| `pos` | [x, y, z] | Region position |
+| `group` | string | Active group key |
+| `inventory` | [item, ...] | The avatar's inventory items |
+
+The first avatar in the loaded world becomes the CLI identity; if the world has
+no avatars a fresh `Avatar` is created.
 
 ## Interactive CLI (world mode)
 
@@ -127,7 +163,8 @@ object).
 | `notecard OBJECT NAME [PATH]` | Add a notecard to OBJECT's inventory (text from PATH, or empty) |
 | `asset OBJECT TYPE NAME [UUID]` | Add an inventory item of any TYPE to OBJECT |
 | `embed OBJECT SOURCE [ITEMNAME]` | Store world object SOURCE in OBJECT's inventory (rezzable) |
-| `save PATH` | Write the whole world to a JSON file (the `-world` format) |
+| `inventory [OBJECT\|me] [TYPE]` | List the inventory of a prim or the avatar (optionally by TYPE) |
+| `save PATH` | Write the whole world (objects + avatars) to a JSON file (the `-world` format) |
 | `reply TEXT...` | Answer the avatar's pending llDialog button / llTextBox text |
 | `tick [SECONDS]` | Advance the world clock to fire timer / sensor-repeat events |
 | `default OBJECT` | Change the default target prim |
@@ -138,8 +175,8 @@ object).
 
 **OBJECT** is a prim name or UUID.  Names are matched against root prims
 first; use `NAME.CHILDNAME` to target a child prim.  For the inventory commands
-(`notecard`, `asset`, `embed`) the literal token `me` targets the avatar's own
-inventory instead of a prim.
+(`notecard`, `asset`, `embed`, `inventory`) the literal token `me` targets the
+avatar's own inventory instead of a prim.
 
 ### Touch syntax
 

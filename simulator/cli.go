@@ -76,6 +76,72 @@ func (s *CLIState) addToInventory(name string, item InventoryItem) (string, bool
 	return name, true
 }
 
+// resolveInventory returns a snapshot of the inventory of the command's target
+// along with a display label.  The target is the OBJECT prefix prim when set,
+// otherwise "me" (the avatar) or a prim named by the first argument, otherwise
+// the default prim.  Returns ok=false when no target can be resolved.
+func (s *CLIState) resolveInventory(target Prim, args []Token) ([]InventoryItem, string, bool) {
+	if target != nil {
+		pb := target.Base()
+		pb.Lock()
+		inv := append([]InventoryItem(nil), pb.Inventory...)
+		name := pb.Name
+		pb.Unlock()
+		return inv, name, true
+	}
+	if len(args) > 0 && !args[0].quoted {
+		if name, err := args[0].AsString(); err == nil {
+			if strings.EqualFold(name, "me") {
+				a := s.avatar()
+				if a == nil {
+					return nil, "", false
+				}
+				a.Lock()
+				inv := append([]InventoryItem(nil), a.Inventory...)
+				a.Unlock()
+				return inv, s.AvatarName + " (avatar)", true
+			}
+			if p := s.findPrim(name); p != nil {
+				pb := p.Base()
+				pb.Lock()
+				inv := append([]InventoryItem(nil), pb.Inventory...)
+				pb.Unlock()
+				return inv, name, true
+			}
+		}
+	}
+	if s.Default != nil {
+		pb := s.Default.Base()
+		pb.Lock()
+		inv := append([]InventoryItem(nil), pb.Inventory...)
+		name := pb.Name
+		pb.Unlock()
+		return inv, name, true
+	}
+	return nil, "", false
+}
+
+// listInventory prints one line per inventory item: "<index>: <type> <name>
+// (<uuid>)".  When filter is a valid INVENTORY_* type only items of that type
+// are shown; pass filter < 0 (INVENTORY_ALL) to show everything.
+func listInventory(w io.Writer, label string, inv []InventoryItem, filter int) {
+	shown := 0
+	for i := range inv {
+		if filter >= 0 && inv[i].Type != filter {
+			continue
+		}
+		typ := inventoryTypeStrings[inv[i].Type]
+		if typ == "" {
+			typ = "unknown"
+		}
+		fmt.Fprintf(w, "%d: %s %s (%s)\n", i, typ, inv[i].Name, inv[i].UUID)
+		shown++
+	}
+	if shown == 0 {
+		fmt.Fprintf(w, "%s: no inventory items\n", label)
+	}
+}
+
 // upsertInventory returns inv with item appended, or replacing any existing
 // item that has the same name.
 func upsertInventory(inv []InventoryItem, item InventoryItem) []InventoryItem {
@@ -394,11 +460,14 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 			fmt.Fprintf(os.Stderr, "asset: unknown inventory type %q\n", typeName)
 			return true
 		}
-		data := ""
+		item := newInventoryItem(itemName, invType, "", state.AvatarID)
+		// An explicit UUID becomes the item's key (what llGetInventoryKey returns
+		// for assets like textures and sounds); otherwise the fresh UUID stands.
 		if len(args) >= 4 {
-			data, _ = args[3].AsString()
+			if uuid, _ := args[3].AsString(); uuid != "" {
+				item.UUID = uuid
+			}
 		}
-		item := newInventoryItem(itemName, invType, data, state.AvatarID)
 		label, ok := state.addToInventory(targetName, item)
 		if !ok {
 			fmt.Fprintf(os.Stderr, "asset: target %q not found\n", targetName)
@@ -443,11 +512,12 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 		}
 		path, _ := args[0].AsString()
 		objs := state.World.Objects()
-		if err := SaveObjects(path, objs); err != nil {
+		agents := state.World.Agents()
+		if err := SaveWorld(path, objs, agents); err != nil {
 			fmt.Fprintf(os.Stderr, "save: %v\n", err)
 			return true
 		}
-		fmt.Fprintf(state.out(), "Saved %d object(s) to %s\n", len(objs), path)
+		fmt.Fprintf(state.out(), "Saved %d object(s) and %d avatar(s) to %s\n", len(objs), len(agents), path)
 		return true
 
 	case "tick":
@@ -571,6 +641,35 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 		}
 		return true
 
+	case "inventory", "inv":
+		// inventory [OBJECT|me] [TYPE] -- list the inventory of a prim or the
+		// avatar (one line per item: index, type, name, UUID).  The target is the
+		// OBJECT prefix when given, else "me" or a prim named in args, else the
+		// default prim.  An optional trailing TYPE name filters the listing.
+		inv, label, ok := state.resolveInventory(target, args)
+		if !ok {
+			fmt.Fprintln(os.Stderr, "inventory: no target prim (use 'inventory OBJECT', 'inventory me', or set a default)")
+			return true
+		}
+		filter := -1
+		rest := args
+		if target == nil && len(rest) > 0 && !rest[0].quoted {
+			if s, err := rest[0].AsString(); err == nil && (strings.EqualFold(s, "me") || state.findPrim(s) != nil) {
+				rest = rest[1:]
+			}
+		}
+		if len(rest) > 0 {
+			typeName, _ := rest[0].AsString()
+			t, known := inventoryTypeNames[typeName]
+			if !known {
+				fmt.Fprintf(os.Stderr, "inventory: unknown inventory type %q\n", typeName)
+				return true
+			}
+			filter = t
+		}
+		listInventory(state.out(), label, inv, filter)
+		return true
+
 	case "file":
 		if len(args) < 1 {
 			fmt.Fprintln(os.Stderr, "usage: file PATH")
@@ -615,6 +714,7 @@ var cliCommands = []cliCommand{
 	{"default OBJECT", "Set the default target prim for commands that omit OBJECT."},
 	{"embed OBJECT SOURCE [ITEMNAME]", "Store world object SOURCE inside OBJECT's inventory (rezzable)."},
 	{"file PATH", "Read and run commands from the file at PATH."},
+	{"inventory [OBJECT|me] [TYPE]", "List the inventory of a prim or the avatar (optionally by TYPE)."},
 	{"link ROOT CHILD [CHILD ...]", "Merge each CHILD object into ROOT's linkset (fires changed)."},
 	{"list [OBJECT]", "List objects in the world, or the prims of OBJECT."},
 	{"notecard OBJECT NAME [PATH]", "Add a notecard to OBJECT (text from PATH, or empty)."},
@@ -671,7 +771,8 @@ func primTypeName(t int) string {
 	}
 }
 
-// listObjects prints one line per object: "<root-name> (<N> prim[s])".
+// listObjects prints one line per object: "<root-name> (<root-uuid>) (<N>
+// prim[s])".  The UUID disambiguates objects that share a name.
 func listObjects(w io.Writer, objects []*Object) {
 	for _, obj := range objects {
 		if len(obj.Prims) == 0 {
@@ -686,7 +787,8 @@ func listObjects(w io.Writer, objects []*Object) {
 		if n == 1 {
 			noun = "prim"
 		}
-		fmt.Fprintf(w, "%s (%d %s)\n", name, n, noun)
+		// UUID is read-only after construction -- no lock required.
+		fmt.Fprintf(w, "%s (%s) (%d %s)\n", name, root.UUID, n, noun)
 	}
 }
 

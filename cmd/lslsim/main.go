@@ -154,13 +154,14 @@ func main() {
 // waits for all scripts to finish after quit.
 func runWorld(worldPath string, newWorld bool, out *os.File, defs *definitions.Definitions) {
 	var objects []*simulator.Object
+	var agents []*simulator.Agent
 	if newWorld {
 		// Start with an empty world.  Build it up interactively (create / link /
 		// script) and "save PATH" to write it out.
 		fmt.Fprintln(os.Stderr, "starting an empty world; use 'save PATH' to write it")
 	} else {
 		var err error
-		objects, err = simulator.LoadObjects(worldPath)
+		objects, agents, err = simulator.LoadWorld(worldPath)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error loading world %s: %v\n", worldPath, err)
 			os.Exit(1)
@@ -185,12 +186,27 @@ func runWorld(worldPath string, newWorld bool, out *os.File, defs *definitions.D
 		defaultPrim = objects[0].Prims[0]
 	}
 
-	avatarID := simulator.NewUUID()
-	world.AddAgent(simulator.NewAgent(avatarID, "Avatar", simulator.Vector{128, 128, 22}))
+	// Register any avatars loaded from the world file.  Reuse the first loaded
+	// avatar as the CLI identity so the saved-and-reloaded avatar (with its
+	// inventory) is the one the operator acts as; only mint a fresh default
+	// "Avatar" when the world has none.
+	avatarID := ""
+	avatarName := "Avatar"
+	for _, a := range agents {
+		world.AddAgent(a)
+		if avatarID == "" {
+			avatarID = a.UUID
+			avatarName = a.Name
+		}
+	}
+	if avatarID == "" {
+		avatarID = simulator.NewUUID()
+		world.AddAgent(simulator.NewAgent(avatarID, avatarName, simulator.Vector{128, 128, 22}))
+	}
 
 	state := &simulator.CLIState{
 		AvatarID:   avatarID,
-		AvatarName: "Avatar",
+		AvatarName: avatarName,
 		Default:    defaultPrim,
 		World:      world,
 	}

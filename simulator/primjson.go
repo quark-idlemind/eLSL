@@ -1,6 +1,7 @@
 package simulator
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -120,6 +121,45 @@ type PrimJSON struct {
 // The first prim is the root prim; subsequent prims are children.
 type ObjectJSON struct {
 	Prims []PrimJSON `json:"prims"`
+	// LinksetData is the object's persistent linkset datastore
+	// (llLinksetDataWrite), keyed by name.  Omitted when empty.
+	LinksetData map[string]LinksetEntryJSON `json:"linksetdata,omitempty"`
+}
+
+// LinksetEntryJSON is the JSON form of one linkset datastore entry.  Pass is the
+// protection password and is omitted for unprotected keys.
+type LinksetEntryJSON struct {
+	Value string `json:"value"`
+	Pass  string `json:"pass,omitempty"`
+}
+
+// AgentJSON is the JSON representation of an avatar (Agent).  Only fields that
+// differ from a freshly-constructed agent are written, so a minimal avatar
+// serializes to just its uuid and name.
+type AgentJSON struct {
+	UUID      string              `json:"uuid"`
+	Name      string              `json:"name"`
+	Username  string              `json:"username,omitempty"`
+	Display   string              `json:"display,omitempty"`
+	Language  string              `json:"language,omitempty"`
+	Born      string              `json:"born,omitempty"`
+	Pos       []float32           `json:"pos,omitempty"`
+	Rot       []float32           `json:"rot,omitempty"`
+	Size      []float32           `json:"size,omitempty"`
+	Group     string              `json:"group,omitempty"`
+	Inventory []InventoryItemJSON `json:"inventory,omitempty"`
+	Anims     []string            `json:"anims,omitempty"`
+	AnimOver  map[string]string   `json:"animover,omitempty"`
+	Health    *float32            `json:"health,omitempty"`
+}
+
+// WorldJSON is the top-level on-disk representation of a saved world: every
+// object plus every registered avatar.  The legacy on-disk format is a bare JSON
+// array of objects (no avatars); ParseWorld and ParseObjectsFull accept both
+// that array form and this object form.
+type WorldJSON struct {
+	Objects []ObjectJSON `json:"objects"`
+	Agents  []AgentJSON  `json:"agents,omitempty"`
 }
 
 // LoadObjects reads a JSON file containing a list of ObjectJSON and returns
@@ -140,16 +180,66 @@ func ParseObjects(data []byte) ([]*Object, error) {
 
 // ParseObjectsFull unmarshals JSON bytes and returns both the parsed Objects
 // and the raw ObjectJSON (which carries the original Inventory declarations).
+// Both the legacy bare-array form and the {objects, agents} envelope are
+// accepted; agents in the envelope are ignored here (use ParseWorld for those).
 func ParseObjectsFull(data []byte) ([]*Object, []ObjectJSON, error) {
-	var raw []ObjectJSON
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, nil, fmt.Errorf("parsing prim JSON: %w", err)
+	raw, _, err := unmarshalWorld(data)
+	if err != nil {
+		return nil, nil, err
 	}
 	objects, err := buildObjects(raw)
 	if err != nil {
 		return nil, nil, err
 	}
 	return objects, raw, nil
+}
+
+// unmarshalWorld decodes data as either the legacy bare array of objects or the
+// {objects, agents} envelope, returning the raw object and agent declarations.
+func unmarshalWorld(data []byte) ([]ObjectJSON, []AgentJSON, error) {
+	trimmed := bytes.TrimLeft(data, " \t\r\n")
+	if len(trimmed) > 0 && trimmed[0] == '[' {
+		var raw []ObjectJSON
+		if err := json.Unmarshal(data, &raw); err != nil {
+			return nil, nil, fmt.Errorf("parsing world JSON: %w", err)
+		}
+		return raw, nil, nil
+	}
+	var wj WorldJSON
+	if err := json.Unmarshal(data, &wj); err != nil {
+		return nil, nil, fmt.Errorf("parsing world JSON: %w", err)
+	}
+	return wj.Objects, wj.Agents, nil
+}
+
+// ParseWorld unmarshals a saved world, returning both its objects and its
+// avatars.  The legacy bare-array form parses to objects with no agents.
+func ParseWorld(data []byte) ([]*Object, []*Agent, error) {
+	rawObjs, rawAgents, err := unmarshalWorld(data)
+	if err != nil {
+		return nil, nil, err
+	}
+	objects, err := buildObjects(rawObjs)
+	if err != nil {
+		return nil, nil, err
+	}
+	agents := make([]*Agent, len(rawAgents))
+	for i, aj := range rawAgents {
+		agents[i], err = agentFromJSON(aj)
+		if err != nil {
+			return nil, nil, fmt.Errorf("agent %d: %w", i, err)
+		}
+	}
+	return objects, agents, nil
+}
+
+// LoadWorld reads a world JSON file and returns its objects and avatars.
+func LoadWorld(path string) ([]*Object, []*Agent, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ParseWorld(data)
 }
 
 // buildObjects converts parsed ObjectJSON declarations into runtime Objects,
@@ -178,9 +268,68 @@ func buildObjects(raw []ObjectJSON) ([]*Object, error) {
 			}
 			obj.Prims[j] = p
 		}
+		// Restore the linkset datastore, if any.
+		if len(oj.LinksetData) > 0 {
+			obj.LinksetData = make(map[string]LinksetEntry, len(oj.LinksetData))
+			for k, e := range oj.LinksetData {
+				obj.LinksetData[k] = LinksetEntry{Value: e.Value, Pass: e.Pass}
+			}
+		}
 		objects[i] = obj
 	}
 	return objects, nil
+}
+
+// agentFromJSON builds a runtime Agent from its JSON declaration.  Fields the
+// JSON omits fall back to NewAgent's defaults.
+func agentFromJSON(j AgentJSON) (*Agent, error) {
+	if j.UUID == "" {
+		return nil, fmt.Errorf("agent has empty uuid")
+	}
+	a := NewAgent(j.UUID, j.Name, Vector{})
+	if j.Username != "" {
+		a.Username = j.Username
+	}
+	if j.Display != "" {
+		a.Display = j.Display
+	}
+	if j.Language != "" {
+		a.Language = j.Language
+	}
+	if j.Born != "" {
+		a.Born = j.Born
+	}
+	if len(j.Pos) == 3 {
+		a.Pos = Vector{j.Pos[0], j.Pos[1], j.Pos[2]}
+	}
+	if len(j.Rot) == 4 {
+		a.Rot = Rotation{j.Rot[0], j.Rot[1], j.Rot[2], j.Rot[3]}
+	}
+	if len(j.Size) == 3 {
+		a.Size = Vector{j.Size[0], j.Size[1], j.Size[2]}
+	}
+	if j.Group != "" {
+		a.Group = j.Group
+	}
+	for k, ij := range j.Inventory {
+		item, err := inventoryItemFromJSON(ij, a.UUID)
+		if err != nil {
+			return nil, fmt.Errorf("inventory[%d]: %w", k, err)
+		}
+		a.Inventory = append(a.Inventory, item)
+	}
+	a.Anims = append([]string(nil), j.Anims...)
+	if len(j.AnimOver) > 0 {
+		a.AnimOver = make(map[string]string, len(j.AnimOver))
+		for k, v := range j.AnimOver {
+			a.AnimOver[k] = v
+		}
+	}
+	if j.Health != nil {
+		a.Health = *j.Health
+		a.healthSet = true
+	}
+	return a, nil
 }
 
 // LoadObjectsFull reads a JSON file and returns both parsed Objects and raw ObjectJSON.
