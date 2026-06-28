@@ -13,7 +13,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -22,6 +24,12 @@ import (
 	"github.com/quark-idlemind/elsl/internal/lslconfig"
 	"github.com/quark-idlemind/elsl/internal/store"
 )
+
+var errHelp = errors.New("help requested")
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
 
 // Config holds the resolved settings for one lslimport run.
 type Config struct {
@@ -34,15 +42,18 @@ type Config struct {
 	History bool   `getopt:"--history        also keep a copy under history/"`
 }
 
-func main() {
-	cfg, args, err := loadConfig(os.Args[1:])
+func run(argv []string, stdout, stderr io.Writer) int {
+	cfg, args, err := loadConfigTo(argv, stdout)
+	if errors.Is(err, errHelp) {
+		return 0
+	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "lslimport:", err)
-		os.Exit(2)
+		fmt.Fprintln(stderr, "lslimport:", err)
+		return 2
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: lslimport [options] SRC")
-		os.Exit(2)
+		fmt.Fprintln(stderr, "usage: lslimport [options] SRC")
+		return 2
 	}
 	src := args[0]
 
@@ -53,27 +64,28 @@ func main() {
 
 	content, err := os.ReadFile(src)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "lslimport:", err)
-		os.Exit(1)
+		fmt.Fprintln(stderr, "lslimport:", err)
+		return 1
 	}
 
 	s := store.Open(cfg.DataDir, cfg.Mirror, cfg.History, nil)
 	if s == nil {
-		fmt.Fprintln(os.Stderr, "lslimport: neither mirror nor history is enabled (set --mirror or --history)")
-		os.Exit(1)
+		fmt.Fprintln(stderr, "lslimport: neither mirror nor history is enabled (set --mirror or --history)")
+		return 1
 	}
 
 	rel, err := s.Put(dst, content)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "lslimport:", err)
-		os.Exit(1)
+		fmt.Fprintln(stderr, "lslimport:", err)
+		return 1
 	}
 
 	if cfg.Mirror {
-		fmt.Printf("%s -> %s\n", src, filepath.Join(cfg.DataDir, "mirror", rel))
+		fmt.Fprintf(stdout, "%s -> %s\n", src, filepath.Join(cfg.DataDir, "mirror", rel))
 	} else {
-		fmt.Printf("%s -> %s (history only)\n", src, filepath.Join(cfg.DataDir, "history", rel))
+		fmt.Fprintf(stdout, "%s -> %s (history only)\n", src, filepath.Join(cfg.DataDir, "history", rel))
 	}
+	return 0
 }
 
 // loadConfig resolves all settings and returns the config plus the remaining
@@ -82,6 +94,14 @@ func main() {
 // default to the same settings; if neither --mirror nor --history ends up
 // set, --mirror defaults on so a plain "lslimport SRC" works out of the box.
 func loadConfig(argv []string) (*Config, []string, error) {
+	cfg, args, err := loadConfigTo(argv, os.Stdout)
+	if errors.Is(err, errHelp) {
+		os.Exit(0)
+	}
+	return cfg, args, err
+}
+
+func loadConfigTo(argv []string, usage io.Writer) (*Config, []string, error) {
 	cfg := &Config{
 		DataDir: lslconfig.FirstNonEmpty(os.Getenv("LSL_HELPER_DATA"), lslconfig.DefaultDataDir()),
 	}
@@ -111,8 +131,8 @@ func loadConfig(argv []string) (*Config, []string, error) {
 		return nil, nil, err
 	}
 	if cfg.Help {
-		set.PrintUsage(os.Stdout)
-		os.Exit(0)
+		set.PrintUsage(usage)
+		return cfg, nil, errHelp
 	}
 
 	cfg.DataDir = lslconfig.ExpandPath(cfg.DataDir)

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -59,5 +61,65 @@ func TestLoadConfigDataDirFromConfig(t *testing.T) {
 	}
 	if want := filepath.Join(dir, "data"); cfg.DataDir != want {
 		t.Errorf("DataDir = %q, want %q (from config)", cfg.DataDir, want)
+	}
+}
+
+func TestRunImportsToMirror(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+	src := filepath.Join(dir, "src.lsl")
+	if err := os.WriteFile(src, []byte("// include\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--data-dir", filepath.Join(dir, "data"), "--dst", "lib/src.lsl", src}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want empty", stderr.String())
+	}
+	wantPath := filepath.Join(dir, "data", "mirror", "lib", "src.lsl")
+	got, err := os.ReadFile(wantPath)
+	if err != nil {
+		t.Fatalf("reading mirror file: %v", err)
+	}
+	if string(got) != "// include\n" {
+		t.Fatalf("mirror content = %q", got)
+	}
+	if !strings.Contains(stdout.String(), wantPath) {
+		t.Fatalf("stdout = %q, want mirror path %q", stdout.String(), wantPath)
+	}
+}
+
+func TestRunUsageError(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+	var stdout, stderr bytes.Buffer
+	code := run(nil, &stdout, &stderr)
+	if code != 2 {
+		t.Fatalf("run exit = %d, want 2", code)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout = %q, want empty", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "usage: lslimport") {
+		t.Fatalf("stderr = %q, want usage", stderr.String())
+	}
+}
+
+func TestRunHelp(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--help"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("run exit = %d, want 0", code)
+	}
+	if !strings.Contains(stdout.String(), "Usage: lslimport") {
+		t.Fatalf("stdout = %q, want usage", stdout.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want empty", stderr.String())
 	}
 }

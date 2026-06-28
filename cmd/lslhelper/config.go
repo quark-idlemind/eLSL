@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,6 +15,8 @@ import (
 	"github.com/quark-idlemind/elsl/internal/lslconfig"
 	"github.com/quark-idlemind/elsl/script"
 )
+
+var errHelp = errors.New("help requested")
 
 // Config holds the resolved settings for one helper run and doubles as the
 // command-line option set parsed by the pborman/options package.  Each field's
@@ -77,6 +81,14 @@ func defaultLogPath() string {
 // loadConfig resolves all settings and returns the config plus the remaining
 // positional arguments (the viewer temp-file path).
 func loadConfig(argv []string) (*Config, []string, error) {
+	cfg, args, err := loadConfigTo(argv, os.Stdout)
+	if errors.Is(err, errHelp) {
+		os.Exit(0)
+	}
+	return cfg, args, err
+}
+
+func loadConfigTo(argv []string, usage io.Writer) (*Config, []string, error) {
 	lslDef := script.LSLParsePath
 	if p, err := lookLSLParse(); err == nil {
 		lslDef = p
@@ -128,8 +140,8 @@ func loadConfig(argv []string) (*Config, []string, error) {
 		return nil, nil, err
 	}
 	if cfg.Help {
-		set.PrintUsage(os.Stdout)
-		os.Exit(0)
+		set.PrintUsage(usage)
+		return cfg, nil, errHelp
 	}
 	args := set.Args()
 

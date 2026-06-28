@@ -22,7 +22,7 @@ import (
 	"github.com/quark-idlemind/elsl/script/definitions"
 )
 
-var flags = &struct {
+type lslparseFlags struct {
 	Verbose     bool          `getopt:"-v display additional information"`
 	Include     []string      `getopt:"--include -I=PATH[,...] include paths"`
 	Preamble    []string      `getopt:"--preamble=PATH[,...] always parse PATH"`
@@ -44,10 +44,14 @@ var flags = &struct {
 	Standard    bool          `getopt:"--std only accept standard LSL"`
 	NoOpt       bool          `getopt:"--noopt do not optimizations"`
 	PrettyPrint bool          `getopt:"--pp pritty print (--std and --noopt)"`
-}{
-	DefCache:  definitions.Cache,
-	DefSource: definitions.Source,
-	DefAge:    time.Hour * 24,
+}
+
+func defaultFlags() *lslparseFlags {
+	return &lslparseFlags{
+		DefCache:  definitions.Cache,
+		DefSource: definitions.Source,
+		DefAge:    time.Hour * 24,
+	}
 }
 
 var (
@@ -65,7 +69,7 @@ func expandPath(path string) string {
 	return os.ExpandEnv(path)
 }
 
-func findRC(path string) {
+func findRC(path string, flags *lslparseFlags, set *getopt.Set, stderr io.Writer) {
 	dir, err := filepath.Abs(path)
 	if err != nil {
 		panic(err)
@@ -74,12 +78,12 @@ func findRC(path string) {
 	if !flags.NoRC {
 		path = filepath.Join(os.Getenv("HOME"), ".lslrc")
 		if data, err := ioutil.ReadFile(path); err == nil {
-			processRC(path, string(data), dict)
+			processRC(path, string(data), dict, stderr)
 		}
 		for dir != "/" {
 			path := filepath.Join(dir, ".lslrc")
 			if data, err := ioutil.ReadFile(path); err == nil {
-				processRC(path, string(data), dict)
+				processRC(path, string(data), dict, stderr)
 				break
 			}
 			dir = filepath.Dir(dir)
@@ -91,15 +95,15 @@ func findRC(path string) {
 			for _, v := range vs {
 				switch v {
 				case "1":
-					if !getopt.IsSet('v') {
+					if !set.IsSet('v') {
 						flags.Verbose = true
 					}
 				case "0":
-					if !getopt.IsSet('v') {
+					if !set.IsSet('v') {
 						flags.Verbose = false
 					}
 				default:
-					fmt.Fprintf(os.Stderr, ".verbose must be assigned 1 or 0\n")
+					fmt.Fprintf(stderr, ".verbose must be assigned 1 or 0\n")
 				}
 			}
 		case ".include":
@@ -108,27 +112,27 @@ func findRC(path string) {
 			}
 			flags.Include = vs
 		case ".pragma":
-			if getopt.IsSet("pragma") {
+			if set.IsSet("pragma") {
 				flags.Pragma = append(vs, flags.Pragma...)
 			} else {
 				flags.Pragma = vs
 			}
 		case ".preamble":
-			if getopt.IsSet("preamble") {
+			if set.IsSet("preamble") {
 				flags.Preamble = append(vs, flags.Preamble...)
 			} else {
 				flags.Preamble = vs
 			}
 		default:
 			if k[0] == '.' {
-				fmt.Fprintf(os.Stderr, "%s: unknown directive\n", k)
+				fmt.Fprintf(stderr, "%s: unknown directive\n", k)
 			}
 			flags.Define = append([]string{k + "=" + strings.Join(vs, " ")}, flags.Define...)
 		}
 	}
 }
 
-func processRC(path, data string, dict map[string][]string) {
+func processRC(path, data string, dict map[string][]string, stderr io.Writer) {
 	for _, line := range strings.Split(data, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || line[0] == '#' {
@@ -137,7 +141,7 @@ func processRC(path, data string, dict map[string][]string) {
 
 		eq := strings.Index(line, "=")
 		if eq <= 0 {
-			fmt.Fprintf(os.Stderr, "%s: invalid line: %s\n", path, line)
+			fmt.Fprintf(stderr, "%s: invalid line: %s\n", path, line)
 			continue
 		}
 		value := strings.TrimSpace(line[eq+1:])
@@ -156,11 +160,34 @@ func processRC(path, data string, dict map[string][]string) {
 }
 
 func main() {
-	args := options.RegisterAndParse(flags)
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+func parseArgs(argv []string, stderr io.Writer) (*lslparseFlags, *getopt.Set, []string, int) {
+	flags := defaultFlags()
+	set := getopt.New()
+	set.SetProgram("lslparse")
+	if err := options.RegisterSet("", flags, set); err != nil {
+		fmt.Fprintln(stderr, err)
+		return nil, nil, nil, 2
+	}
+	if err := set.Getopt(append([]string{"lslparse"}, argv...), nil); err != nil {
+		fmt.Fprintln(stderr, err)
+		set.PrintUsage(stderr)
+		return nil, nil, nil, 1
+	}
+	return flags, set, set.Args(), 0
+}
+
+func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	flags, set, args, exitCode := parseArgs(argv, stderr)
+	if exitCode != 0 {
+		return exitCode
+	}
 	if len(args) == 0 {
-		findRC(".")
+		findRC(".", flags, set, stderr)
 	} else {
-		findRC(args[0])
+		findRC(args[0], flags, set, stderr)
 	}
 
 	// p is constructed here and populated before the data is read so that
@@ -180,20 +207,20 @@ func main() {
 	var err error
 	switch len(args) {
 	case 0:
-		data, err = ioutil.ReadAll(os.Stdin)
+		data, err = ioutil.ReadAll(stdin)
 	case 1:
 		path = args[0]
 		data, err = ioutil.ReadFile(path)
 	default:
-		fmt.Fprintln(os.Stderr, "at most one source file may be given")
-		os.Exit(1)
+		fmt.Fprintln(stderr, "at most one source file may be given")
+		return 1
 	}
 	if flags.Path != "" {
 		path = flags.Path
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		fmt.Fprintln(stderr, err)
+		return 1
 	}
 
 	var defines []script.Define
@@ -214,26 +241,26 @@ func main() {
 			data = []byte(tests[0].Input)
 		}
 		if len(tests) > 1 {
-			fmt.Fprintf(os.Stderr, "Skipping all but the first test in the file.")
+			fmt.Fprintf(stderr, "Skipping all but the first test in the file.")
 		}
 	}
 
 	data, err = code.Decode(data)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s\n", err)
-		os.Exit(1)
+		fmt.Fprintf(stderr, "%s\n", err)
+		return 1
 	}
 	if flags.Decode {
-		os.Stdout.Write(data)
-		return
+		stdout.Write(data)
+		return 0
 	}
 	var preamble []byte
 
 	for _, pre := range flags.Preamble {
 		predata, err := ioutil.ReadFile(expandPath(pre))
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			fmt.Fprintln(stderr, err)
+			return 1
 		}
 		if len(predata) > 0 {
 			preamble = append(preamble, []byte(fmt.Sprintf("#path \"%s\"\n#line 0\n", pre))...)
@@ -245,8 +272,8 @@ func main() {
 	}
 	defs, err := definitions.Load(flags.DefSource, flags.DefCache, flags.DefAge)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		fmt.Fprintln(stderr, err)
+		return 1
 	}
 	p.Definitions = defs
 	p.Pragmas = flags.Pragma
@@ -257,21 +284,21 @@ func main() {
 	if flags.NoOpt || flags.PrettyPrint {
 		p.Pragmas = append(p.Pragmas, "no-optimize")
 	}
-	r := p.Parse(os.Stdout, path, data)
+	r := p.Parse(stdout, path, data)
 	if flags.Info {
-		fmt.Printf("//: Number of optimization 1 passes: %d\n", r.Passes1)
-		fmt.Printf("//: Number of optimization 2 passes: %d\n", r.Passes2)
+		fmt.Fprintf(stdout, "//: Number of optimization 1 passes: %d\n", r.Passes1)
+		fmt.Fprintf(stdout, "//: Number of optimization 2 passes: %d\n", r.Passes2)
 	}
 	if len(r.Errors) > 0 {
-		var w io.Writer = os.Stderr
+		var w io.Writer = stderr
 		if flags.Errors {
-			w = indent.NewWriter(os.Stdout, "// ")
+			w = indent.NewWriter(stdout, "// ")
 		}
 		for _, err := range r.Errors {
 			fmt.Fprintf(w, "%s\n", err)
 		}
 		if !flags.Errors && r.Fatal {
-			os.Exit(1)
+			return 1
 		}
 	}
 	if flags.CXRef {
@@ -280,32 +307,32 @@ func main() {
 			if uid.Param {
 				mark = "*"
 			}
-			fmt.Printf("%s%s%s[%d]", mark, uid.Name, uid.Scope, len(r.CXRef[uid]))
+			fmt.Fprintf(stdout, "%s%s%s[%d]", mark, uid.Name, uid.Scope, len(r.CXRef[uid]))
 			for _, l := range r.CXRef[uid] {
 				if l.File == path || l.File == "" {
-					fmt.Printf(" %d:%d", l.Line, l.Column)
+					fmt.Fprintf(stdout, " %d:%d", l.Line, l.Column)
 				} else {
-					fmt.Printf(" %s:%d:%d", l.File, l.Line, l.Column)
+					fmt.Fprintf(stdout, " %s:%d:%d", l.File, l.Line, l.Column)
 				}
 			}
-			fmt.Println()
+			fmt.Fprintln(stdout)
 		}
-		return
+		return 0
 	}
 	if flags.Elides {
 		for _, em := range r.Script.Elided {
 			if em.Elided() {
-				fmt.Printf("%s\n", em.Message)
+				fmt.Fprintf(stdout, "%s\n", em.Message)
 			}
 		}
 
 	}
 	r.PrintCallTree()
 	if false && flags.Comment {
-		fmt.Printf("%s at %s\n", preMagic, time.Now().Local().Format("2006-01-02 15:04:05 MST"))
+		fmt.Fprintf(stdout, "%s at %s\n", preMagic, time.Now().Local().Format("2006-01-02 15:04:05 MST"))
 	}
 	if len(r.Comments) > 0 {
-		fmt.Println(strings.Join(r.Comments, "\n"))
+		fmt.Fprintln(stdout, strings.Join(r.Comments, "\n"))
 	}
 	if p.Obfuscate {
 		flags.Obfuscate = true
@@ -320,18 +347,19 @@ func main() {
 		if flags.Obfuscate {
 			data, err := code.Encode(data)
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "%s\n", err)
-				os.Exit(1)
+				fmt.Fprintf(stderr, "%s\n", err)
+				return 1
 			}
-			os.Stdout.Write(data)
-			fmt.Println()
+			stdout.Write(data)
+			fmt.Fprintln(stdout)
 		} else {
-			fmt.Printf("%s\n", start)
-			os.Stdout.Write(indent.Bytes([]byte("// "), data))
-			fmt.Printf("%s\n", stop)
+			fmt.Fprintf(stdout, "%s\n", start)
+			stdout.Write(indent.Bytes([]byte("// "), data))
+			fmt.Fprintf(stdout, "%s\n", stop)
 		}
 	}
 	if len(r.Errors) == 0 && !flags.NoCode {
-		fmt.Printf("%v", r.Script)
+		fmt.Fprintf(stdout, "%v", r.Script)
 	}
+	return 0
 }

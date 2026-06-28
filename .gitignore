@@ -51,3 +51,6 @@ simulator/magic
 
 # Claude Code config/skills now live in the separate lslparse-ai repo
 .claude/
+/explore
+/coverage-report.md
+/Documentation/PureFunctions.txt

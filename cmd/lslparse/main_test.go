@@ -1,0 +1,384 @@
+package main
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// definitionsCache is a minimal but functional definitions cache: enough events,
+// functions, and constants to parse the small scripts these tests compile.  The
+// leading "#" line mimics the comment the real cache format requires.
+const definitionsCache = `#
+constants:
+  PI:
+    type: float
+    value: "3.14159"
+events:
+  state_entry:
+    arguments: []
+  touch_start:
+    arguments: [{num_detected: {type: integer}}]
+functions:
+  llSay:
+    arguments: [{channel: {type: integer}}, {msg: {type: string}}]
+  llOwnerSay:
+    arguments: [{msg: {type: string}}]
+`
+
+// writeCache writes definitionsCache to a fresh temp file and returns its path.
+// The file's modification time is "now" so CheckCache accepts it without any
+// network access to the definitions source.
+func writeCache(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "lsl_definitions.yaml")
+	if err := os.WriteFile(path, []byte(definitionsCache), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// writeScript writes src into a temp file and returns its path.
+func writeScript(t *testing.T, src string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "script.lsl")
+	if err := os.WriteFile(path, []byte(src), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// runArgs runs the program with --norc and a private definitions cache injected,
+// returning the exit code plus captured stdout/stderr.
+func runArgs(t *testing.T, extra ...string) (int, string, string) {
+	t.Helper()
+	cache := writeCache(t)
+	argv := append([]string{"--norc", "--defcache", cache}, extra...)
+	var stdout, stderr bytes.Buffer
+	code := run(argv, strings.NewReader(""), &stdout, &stderr)
+	return code, stdout.String(), stderr.String()
+}
+
+func TestRunDecodeFromStdin(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--norc", "--decode"}, strings.NewReader("default {}\n"), &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr.String())
+	}
+	if got := stdout.String(); got != "default {}\n" {
+		t.Fatalf("stdout = %q, want input echoed by --decode", got)
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want empty", stderr.String())
+	}
+}
+
+func TestRunTooManyInputs(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--norc", "a.lsl", "b.lsl"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("run exit = %d, want 1", code)
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("stdout = %q, want empty", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), "at most one source file may be given") {
+		t.Fatalf("stderr = %q, want too-many-inputs message", stderr.String())
+	}
+}
+
+func TestParseArgsUnknownFlag(t *testing.T) {
+	var stderr bytes.Buffer
+	_, _, _, code := parseArgs([]string{"--bogus"}, &stderr)
+	if code != 1 {
+		t.Fatalf("parseArgs exit = %d, want 1", code)
+	}
+	if stderr.Len() == 0 {
+		t.Fatalf("parseArgs wrote no diagnostic for unknown flag")
+	}
+}
+
+// TestRunStandardScript exercises the main compile path: file read, definitions
+// load, parse, and final script printing.
+func TestRunStandardScript(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, "default { state_entry() { } }\n")
+	code, stdout, stderr := runArgs(t, "--std", src)
+	if code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "state_entry") {
+		t.Fatalf("stdout = %q, want compiled script", stdout)
+	}
+}
+
+func TestRunInfo(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, "default { state_entry() { } }\n")
+	code, stdout, stderr := runArgs(t, "--std", "--info", src)
+	if code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "Number of optimization 1 passes:") {
+		t.Fatalf("stdout = %q, want optimization pass info", stdout)
+	}
+}
+
+func TestRunComment(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, "default { state_entry() { } }\n")
+	code, stdout, stderr := runArgs(t, "--std", "--comment", src)
+	if code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, string(start)) || !strings.Contains(stdout, string(stop)) {
+		t.Fatalf("stdout = %q, want original-source comment markers", stdout)
+	}
+}
+
+func TestRunObfuscateComment(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, "default { state_entry() { } }\n")
+	code, stdout, stderr := runArgs(t, "--std", "--obs", "--comment", src)
+	if code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr)
+	}
+	// The obfuscated comment path emits an encoded blob, not the plaintext
+	// "Do not edit" markers.
+	if strings.Contains(stdout, string(start)) {
+		t.Fatalf("stdout = %q, want encoded comment, not plaintext markers", stdout)
+	}
+	if strings.TrimSpace(stdout) == "" {
+		t.Fatalf("stdout empty, want encoded output")
+	}
+}
+
+func TestRunNoCode(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, "default { state_entry() { } }\n")
+	code, stdout, stderr := runArgs(t, "--std", "-n", src)
+	if code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr)
+	}
+	if strings.Contains(stdout, "state_entry") {
+		t.Fatalf("stdout = %q, want no code emitted under -n", stdout)
+	}
+}
+
+func TestRunPrettyPrint(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	// --pp implies --std and --noopt, so the (otherwise dead) call survives.
+	src := writeScript(t, "default { state_entry() { llOwnerSay(\"hi\"); } }\n")
+	code, stdout, stderr := runArgs(t, "--pp", src)
+	if code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "llOwnerSay") {
+		t.Fatalf("stdout = %q, want call preserved under --pp/--noopt", stdout)
+	}
+}
+
+func TestRunCXRef(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, "integer g; default { state_entry() { g = 1; } }\n")
+	code, stdout, stderr := runArgs(t, "--std", "--cxref", src)
+	if code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "g") {
+		t.Fatalf("stdout = %q, want cross-reference for g", stdout)
+	}
+}
+
+func TestRunErrorsAsComments(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, "default { state_entry() { )( } }\n")
+	code, stdout, stderr := runArgs(t, "--std", "--errors", src)
+	// With --errors the parse error is emitted to stdout as a comment and the
+	// program does not fail fatally.
+	if code != 0 {
+		t.Fatalf("run exit = %d, want 0 with --errors; stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "syntax error") && !strings.Contains(stdout, "// ") {
+		t.Fatalf("stdout = %q, want error emitted as comment", stdout)
+	}
+}
+
+func TestRunFatalErrorToStderr(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, "default { state_entry() { )( } }\n")
+	code, _, stderr := runArgs(t, "--std", src)
+	if code != 1 {
+		t.Fatalf("run exit = %d, want 1 on fatal parse error", code)
+	}
+	if !strings.Contains(stderr, "syntax error") {
+		t.Fatalf("stderr = %q, want syntax error", stderr)
+	}
+}
+
+func TestRunMissingPreamble(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, "default { state_entry() { } }\n")
+	missing := filepath.Join(t.TempDir(), "nope.lsl")
+	code, _, stderr := runArgs(t, "--std", "--preamble", missing, src)
+	if code != 1 {
+		t.Fatalf("run exit = %d, want 1 on missing preamble", code)
+	}
+	if stderr == "" {
+		t.Fatalf("stderr empty, want preamble read error")
+	}
+}
+
+func TestRunPathOverride(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, "default { state_entry() { } }\n")
+	code, stdout, stderr := runArgs(t, "--std", "--path", "custom.lsl", src)
+	if code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "state_entry") {
+		t.Fatalf("stdout = %q, want compiled script", stdout)
+	}
+}
+
+func TestRunLoadFailure(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, "default { state_entry() { } }\n")
+	// An empty cache path plus an unreachable source forces definitions.Load
+	// to fail.
+	var stdout, stderr bytes.Buffer
+	code := run([]string{
+		"--norc", "--std",
+		"--defcache", "",
+		"--defsource", "https://lsl-definitions.invalid/x.yaml",
+		src,
+	}, strings.NewReader(""), &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("run exit = %d, want 1 on load failure", code)
+	}
+	if stderr.Len() == 0 {
+		t.Fatalf("stderr empty, want load error")
+	}
+}
+
+func TestExpandPath(t *testing.T) {
+	t.Setenv("HOME", "/home/test")
+	for _, tc := range []struct {
+		in, want string
+	}{
+		{"~", "/home/test"},
+		{"~/sub", "/home/test/sub"},
+		{"${HOME}/x", "/home/test/x"},
+		{"/abs/path", "/abs/path"},
+		{"~tilde-not-home", "~tilde-not-home"},
+	} {
+		if got := expandPath(tc.in); got != tc.want {
+			t.Errorf("expandPath(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestProcessRC(t *testing.T) {
+	dict := map[string][]string{}
+	var stderr bytes.Buffer
+	data := strings.Join([]string{
+		"# a comment",
+		"",
+		"NAME = value",
+		"LIST += one",
+		"LIST += two",
+		"noeq line",
+		"= novalue",
+	}, "\n")
+	processRC("rc", data, dict, &stderr)
+
+	if got := dict["NAME"]; len(got) != 1 || got[0] != "value" {
+		t.Errorf("NAME = %v, want [value]", got)
+	}
+	if got := dict["LIST"]; len(got) != 2 || got[0] != "one" || got[1] != "two" {
+		t.Errorf("LIST = %v, want [one two]", got)
+	}
+	if !strings.Contains(stderr.String(), "invalid line") {
+		t.Errorf("stderr = %q, want invalid-line diagnostic", stderr.String())
+	}
+}
+
+func TestFindRCFromHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	rc := "# config\n.verbose = 1\n.pragma = mypragma\nMYDEF = 42\n.bad = x\n"
+	if err := os.WriteFile(filepath.Join(home, ".lslrc"), []byte(rc), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	flags := defaultFlags()
+	_, set, _, code := parseArgs(nil, io.Discard)
+	if code != 0 {
+		t.Fatalf("parseArgs setup failed: %d", code)
+	}
+	var stderr bytes.Buffer
+	// Use a path in a separate temp tree so only HOME's .lslrc is consulted.
+	findRC(t.TempDir(), flags, set, &stderr)
+
+	if !flags.Verbose {
+		t.Errorf("flags.Verbose = false, want true from .verbose = 1")
+	}
+	if len(flags.Pragma) != 1 || flags.Pragma[0] != "mypragma" {
+		t.Errorf("flags.Pragma = %v, want [mypragma]", flags.Pragma)
+	}
+	foundDef := false
+	for _, d := range flags.Define {
+		if d == "MYDEF=42" {
+			foundDef = true
+		}
+	}
+	if !foundDef {
+		t.Errorf("flags.Define = %v, want to contain MYDEF=42", flags.Define)
+	}
+	if !strings.Contains(stderr.String(), "unknown directive") {
+		t.Errorf("stderr = %q, want unknown-directive diagnostic for .bad", stderr.String())
+	}
+}
+
+func TestFindRCVerboseFlagOverridesRC(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.WriteFile(filepath.Join(home, ".lslrc"), []byte(".verbose = 0\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	flags := defaultFlags()
+	// -v on the command line sets the 'v' flag; the RC's .verbose = 0 must not
+	// override an explicitly-set command-line flag.
+	flags, set, _, code := parseArgs([]string{"-v"}, io.Discard)
+	if code != 0 {
+		t.Fatalf("parseArgs setup failed: %d", code)
+	}
+	findRC(t.TempDir(), flags, set, io.Discard)
+	if !flags.Verbose {
+		t.Errorf("flags.Verbose = false, want true (command-line -v wins over RC)")
+	}
+}
+
+func TestRunNorcSkipsRC(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	// A malformed .lslrc would normally produce a diagnostic; --norc must skip
+	// it entirely.
+	if err := os.WriteFile(filepath.Join(home, ".lslrc"), []byte("garbage line\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	src := writeScript(t, "default { state_entry() { } }\n")
+	code, _, stderr := runArgs(t, "--std", src)
+	if code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr)
+	}
+	if strings.Contains(stderr, "invalid line") {
+		t.Fatalf("stderr = %q, --norc should not process .lslrc", stderr)
+	}
+}

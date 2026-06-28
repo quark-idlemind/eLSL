@@ -59,13 +59,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pborman/getopt/v2"
 	"github.com/pborman/options"
 	"github.com/quark-idlemind/elsl/script"
 	"github.com/quark-idlemind/elsl/script/definitions"
 	"github.com/quark-idlemind/elsl/simulator"
 )
 
-var flags = &struct {
+type lslsimFlags struct {
 	World     string        `getopt:"--world=PATH JSON file describing world objects"`
 	New       bool          `getopt:"--new start an empty world (save it with 'save PATH')"`
 	DefAge    time.Duration `getopt:"--defage=DURATION how old the cache can get"`
@@ -73,50 +74,76 @@ var flags = &struct {
 	DefSource string        `getopt:"--defsours=URL location of the definitions"`
 	Optimize  bool          `getopt:"-O --optimize"`
 	Standard  bool          `getopt:"--std standard LSL only"`
-}{
-	DefCache:  definitions.Cache,
-	DefSource: definitions.Source,
-	DefAge:    time.Hour * 24,
+}
+
+func defaultFlags() *lslsimFlags {
+	return &lslsimFlags{
+		DefCache:  definitions.Cache,
+		DefSource: definitions.Source,
+		DefAge:    time.Hour * 24,
+	}
 }
 
 func main() {
-	options.SetParameters("[-world <prims.json> | -new] [<script.lsl> [event [args...]]]")
-	args := options.RegisterAndParse(flags)
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+func parseArgs(argv []string, stderr io.Writer) (*lslsimFlags, *getopt.Set, []string, int) {
+	flags := defaultFlags()
+	set := getopt.New()
+	set.SetProgram("lslsim")
+	set.SetParameters("[-world <prims.json> | -new] [<script.lsl> [event [args...]]]")
+	if err := options.RegisterSet("", flags, set); err != nil {
+		fmt.Fprintln(stderr, err)
+		return nil, nil, nil, 2
+	}
+	if err := set.Getopt(append([]string{"lslsim"}, argv...), nil); err != nil {
+		fmt.Fprintln(stderr, err)
+		set.PrintUsage(stderr)
+		return nil, nil, nil, 1
+	}
+	return flags, set, set.Args(), 0
+}
+
+func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	flags, set, args, exitCode := parseArgs(argv, stderr)
+	if exitCode != 0 {
+		return exitCode
+	}
 
 	defs, err := definitions.Load(flags.DefSource, flags.DefCache, flags.DefAge)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Failed to load definitions: %v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(stderr, "Failed to load definitions: %v\n", err)
+		return 1
 	}
 
 	// World mode: load objects from JSON (or start empty with --new), then
 	// start all scripts as goroutines.
 	if flags.World != "" || flags.New {
 		if flags.World != "" && flags.New {
-			fmt.Fprintln(os.Stderr, "--new and --world are mutually exclusive; --new starts an empty world (save it with 'save PATH')")
-			os.Exit(1)
+			fmt.Fprintln(stderr, "--new and --world are mutually exclusive; --new starts an empty world (save it with 'save PATH')")
+			return 1
 		}
-		runWorld(flags.World, flags.New, os.Stdout, defs)
-		return
+		return runWorld(flags.World, flags.New, flags, stdin, stdout, stderr, defs)
 	}
 
 	// Legacy single-script mode: args[0] is the script path.
 	if len(args) < 1 {
-		options.PrintUsage(os.Stderr)
-		os.Exit(1)
+		set.PrintUsage(stderr)
+		return 1
 	}
 
 	path := args[0]
 	var src []byte
 	if path == "-" {
 		path = "stdin"
-		src, err = io.ReadAll(os.Stdin)
+		src, err = io.ReadAll(stdin)
 	} else {
 		src, err = os.ReadFile(path)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error reading %s: %v\n", path, err)
-		os.Exit(1)
+		fmt.Fprintf(stderr, "error reading %s: %v\n", path, err)
+		return 1
 	}
 
 	p := script.New(defs)
@@ -126,18 +153,18 @@ func main() {
 	if flags.Standard {
 		p.Pragmas = append(p.Pragmas, "standard")
 	}
-	result := p.Parse(os.Stdout, path, src)
+	result := p.Parse(stdout, path, src)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		for _, e := range result.Errors {
-			fmt.Fprintf(os.Stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
+			fmt.Fprintf(stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
 		}
-		os.Exit(1)
+		return 1
 	}
 	for _, e := range result.Errors {
-		fmt.Fprintf(os.Stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
+		fmt.Fprintf(stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
 	}
 
-	sim := simulator.New(result.Script, nil, os.Stdout)
+	sim := simulator.New(result.Script, nil, stdout)
 	sim.ScriptName = filepath.Base(path)
 
 	if len(args) >= 2 {
@@ -147,24 +174,25 @@ func main() {
 	}
 
 	sim.Drain("default")
+	return 0
 }
 
 // runWorld loads a world JSON file (or starts an empty world when newWorld is
 // set), starts all scripts as goroutines, enters interactive CLI mode, and
 // waits for all scripts to finish after quit.
-func runWorld(worldPath string, newWorld bool, out *os.File, defs *definitions.Definitions) {
+func runWorld(worldPath string, newWorld bool, flags *lslsimFlags, in io.Reader, out, stderr io.Writer, defs *definitions.Definitions) int {
 	var objects []*simulator.Object
 	var agents []*simulator.Agent
 	if newWorld {
 		// Start with an empty world.  Build it up interactively (create / link /
 		// script) and "save PATH" to write it out.
-		fmt.Fprintln(os.Stderr, "starting an empty world; use 'save PATH' to write it")
+		fmt.Fprintln(stderr, "starting an empty world; use 'save PATH' to write it")
 	} else {
 		var err error
 		objects, agents, err = simulator.LoadWorld(worldPath)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error loading world %s: %v\n", worldPath, err)
-			os.Exit(1)
+			fmt.Fprintf(stderr, "error loading world %s: %v\n", worldPath, err)
+			return 1
 		}
 	}
 
@@ -174,7 +202,7 @@ func runWorld(worldPath string, newWorld bool, out *os.File, defs *definitions.D
 	world.SetOutput(out)
 	world.SetAsync(true)
 	world.SetLoader(func(name string, src []byte) *script.Script {
-		return parseScript(name, src, defs)
+		return parseScript(name, src, flags, out, stderr, defs)
 	})
 	for _, obj := range objects {
 		world.StartObject(obj)
@@ -211,27 +239,28 @@ func runWorld(worldPath string, newWorld bool, out *os.File, defs *definitions.D
 		World:      world,
 	}
 
-	if err := simulator.Interactive(os.Stdin, "lslsim> ", func(tokens []simulator.Token) bool {
+	if err := simulator.Interactive(in, "lslsim> ", func(tokens []simulator.Token) bool {
 		return simulator.ProcessCommand(tokens, state)
 	}); err != nil && err != io.EOF {
-		fmt.Fprintln(os.Stderr, err)
+		fmt.Fprintln(stderr, err)
 	}
 
 	// Stop all running scripts then wait for them to exit.
 	world.StopAll()
 	world.Wait()
+	return 0
 }
 
 // parseScript compiles LSL source src, reporting errors against path.
 // Returns nil on failure.
-func parseScript(path string, src []byte, defs *definitions.Definitions) *script.Script {
+func parseScript(path string, src []byte, flags *lslsimFlags, stdout, stderr io.Writer, defs *definitions.Definitions) *script.Script {
 	p := script.New(defs)
 	if !flags.Optimize {
 		p.Pragmas = append(p.Pragmas, "no-optimize")
 	}
-	result := p.Parse(os.Stdout, path, src)
+	result := p.Parse(stdout, path, src)
 	for _, e := range result.Errors {
-		fmt.Fprintf(os.Stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
+		fmt.Fprintf(stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
 	}
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		return nil

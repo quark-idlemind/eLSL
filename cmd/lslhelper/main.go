@@ -11,7 +11,9 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -23,10 +25,17 @@ import (
 )
 
 func main() {
-	cfg, args, err := loadConfig(os.Args[1:])
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(argv []string, stdout, stderr io.Writer) int {
+	cfg, args, err := loadConfigTo(argv, stdout)
+	if errors.Is(err, errHelp) {
+		return 0
+	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		fmt.Fprintln(stderr, err)
+		return 2
 	}
 
 	logger, closeLog := setupLog(cfg)
@@ -34,7 +43,7 @@ func main() {
 	logger.Printf("Args: '%s'", strings.Join(args, "', '"))
 
 	if len(args) != 1 {
-		fatal(logger, 2, "usage: lslhelper [options] <viewer-temp-file>")
+		return fail(logger, stderr, 2, "usage: lslhelper [options] <viewer-temp-file>")
 	}
 	viewer := args[0]
 
@@ -43,7 +52,7 @@ func main() {
 
 	fileData, err := os.ReadFile(viewer)
 	if err != nil {
-		fatal(logger, 1, "cannot read %s: %v", viewer, err)
+		return fail(logger, stderr, 1, "cannot read %s: %v", viewer, err)
 	}
 	if cfg.NewScript != "" && bytes.Equal(fileData, defaultScript) {
 		newData, err := os.ReadFile(cfg.NewScript)
@@ -73,7 +82,7 @@ func main() {
 	name := resolveName(elsl, viewer, magicMarker, cfg.NameRegex, cfg.PathSep)
 	scratch, err := writeScratch(name, elsl)
 	if err != nil {
-		fatal(logger, 1, "cannot create scratch file: %v", err)
+		return fail(logger, stderr, 1, "cannot create scratch file: %v", err)
 	}
 
 	sess, err := startSession(cfg, scratch, name)
@@ -81,7 +90,7 @@ func main() {
 		if !cfg.Keep {
 			os.Remove(scratch)
 		}
-		fatal(logger, 1, "cannot launch editor: %v", err)
+		return fail(logger, stderr, 1, "cannot launch editor: %v", err)
 	}
 
 	logger.Printf("editing %q (transform=%v) scratch=%s editor-pid=%d", name, transform, scratch, sess.pid)
@@ -104,6 +113,7 @@ func main() {
 	if !cfg.Keep {
 		os.Remove(scratch)
 	}
+	return 0
 }
 
 // enterWorkDir changes into cfg.WorkDir so that lslparse -- spawned as a child
@@ -131,10 +141,14 @@ func enterWorkDir(cfg *Config, logger *log.Logger) {
 // fatal logs a startup failure to both the log and stderr (so an interactive
 // run sees it even though routine logging goes to a file), then exits.
 func fatal(logger *log.Logger, code int, format string, a ...any) {
+	os.Exit(fail(logger, os.Stderr, code, format, a...))
+}
+
+func fail(logger *log.Logger, stderr io.Writer, code int, format string, a ...any) int {
 	msg := fmt.Sprintf(format, a...)
 	logger.Print(msg)
-	fmt.Fprintln(os.Stderr, "lslhelper: "+msg)
-	os.Exit(code)
+	fmt.Fprintln(stderr, "lslhelper: "+msg)
+	return code
 }
 
 // writeScratch writes the eLSL to a temp .elsl file named after the script.
