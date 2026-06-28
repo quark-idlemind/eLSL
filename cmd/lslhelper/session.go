@@ -16,7 +16,9 @@ import (
 var rendezvousTimeout = 30 * time.Second
 
 // Session represents one editing session.  It exposes a Done channel that is
-// closed when the user has finished editing (the editor process has exited).
+// closed when the user has finished editing.  For a blocking GUI editor (e.g.
+// "code -w", "subl -w") or a terminal session, that is when the editor process
+// exits.
 type Session struct {
 	done  chan struct{}
 	pid   int       // editor PID, watched for liveness (0 only on failure paths)
@@ -40,11 +42,11 @@ func (s *Session) cleanup(keep bool) {
 	}
 }
 
-// startSession launches the editor on the scratch file.  In GUI mode the editor
-// is a foreground child (it must block, e.g. "code -w"); otherwise a terminal
-// window runs a generated wrapper that reports the editor PID back over a FIFO
-// rendezvous, after which the helper watches that PID for liveness.  Only how
-// the terminal window is opened differs by platform.
+// startSession launches the editor on the scratch file.  In GUI mode a blocking
+// editor (e.g. "code -w", "subl -w") must not return until editing ends.  In
+// terminal mode a wrapper reports the editor PID over a FIFO rendezvous and
+// the helper watches that PID for liveness.  Only how the terminal window is
+// opened differs by platform.
 func startSession(cfg *Config, scratch, name string) (*Session, error) {
 	if cfg.GUI {
 		return startGUI(cfg, scratch)
