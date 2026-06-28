@@ -393,6 +393,21 @@ func (s *Script) CheckVars() {
 					return true
 				}
 			}
+			// When the read is the base of a component access (v.x), replace the
+			// whole field-access Binop with the specific component value rather
+			// than the literal base alone.  Substituting just the base yields
+			// invalid LSL like "<1,2,3>.x" -- a component access requires an
+			// addressable variable base.  Mirrors FoldWriteChains' handling.
+			if parent, ok2 := lv.Parent().(*Binop); ok2 && parent.Op == '.' && !isLValue(parent) {
+				if fieldLV, ok3 := parent.Right.(*LValue); ok3 {
+					if fieldVal := foldGetField(t.Value, fieldLV.Name); fieldVal != nil {
+						Replace(parent, fieldVal.Clone().(Expression))
+						changed = true
+						propagated = true
+						return true
+					}
+				}
+			}
 			Replace(lv, t.Value.Clone().(Expression))
 			changed = true
 			propagated = true

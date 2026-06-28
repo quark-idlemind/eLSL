@@ -399,6 +399,21 @@ func (s *Script) tryFoldNonConstList(src *Source, initVal Expression, stmts []St
 		if !ok || lv.Source == nil || lv.Source.Uid != uid || isLValue(lv) {
 			return true
 		}
+		// A read that is the base of a component access (v.x) needs an
+		// addressable variable base.  Substituting initVal there would emit
+		// invalid LSL such as "<1,2,3>.x" or "llGetPos().y".  When initVal is a
+		// constant vector/rotation literal, fold the access to the component
+		// value; otherwise leave this read alone so the temp is kept (replaced
+		// stays false and the caller bails out of the fold).
+		if parent, ok2 := lv.Parent().(*Binop); ok2 && parent.Op == '.' && !isLValue(parent) {
+			if fieldLV, ok3 := parent.Right.(*LValue); ok3 {
+				if fieldVal := foldGetField(initVal, fieldLV.Name); fieldVal != nil {
+					Replace(parent, fieldVal.Clone().(Expression))
+					replaced = true
+				}
+			}
+			return true
+		}
 		Replace(lv, initVal.Clone().(Expression))
 		replaced = true
 		return true

@@ -405,6 +405,66 @@ func autoParamIsWritten(v *Variable, body *Block) bool {
 	return found
 }
 
+// autoParamIsFieldBase reports whether parameter v is ever used as the base of
+// a component access (v.x, v.y, v.z, v.s), in either a read or a write position.
+// In LSL the base of a component access must be an addressable variable, so
+// substituting a non-variable argument -- a literal like <1,2,3> or any compound
+// expression -- at such a use would emit invalid LSL ("<1,2,3>.x", which the
+// grammar rejects).  When the argument is not a simple variable, the parameter
+// must instead be captured in a temp.  Field *writes* are already forced into a
+// temp by autoParamIsWritten (pass-by-value); this additionally catches field
+// *reads*, which autoParamIsWritten does not.
+func autoParamIsFieldBase(v *Variable, body *Block) bool {
+	found := false
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if found {
+			return false
+		}
+		lval, ok := n.(*LValue)
+		if !ok || lval.Source == nil {
+			return true
+		}
+		sv, ok := lval.Source.Node.(*Variable)
+		if !ok || sv != v {
+			return true
+		}
+		if p, ok2 := lval.Parent().(*Binop); ok2 && p.Op == '.' && Node(p.Left) == Node(lval) {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+// autoArgFoldsToLiteral reports whether constant folding may turn argument e
+// into a non-lvalue literal (a constant vector or rotation).  It governs whether
+// a field-base parameter (used as p.x) needs a temp: the base of a component
+// access must be an addressable variable, so a literal base -- "<1,2,3>.x" --
+// is invalid LSL, but a plain variable base -- "v.x" -- is fine and needs none.
+// It is deliberately conservative: any non-variable argument, or a variable
+// whose source is a constant (a $const or a constant-initialized declaration),
+// counts.  Over-counting only costs an unnecessary temp; under-counting would
+// emit invalid LSL.
+func autoArgFoldsToLiteral(e Expression) bool {
+	lv, ok := e.(*LValue)
+	if !ok {
+		// A literal, a cast, or any other compound expression: not an
+		// addressable variable base.
+		return true
+	}
+	if lv.Source == nil {
+		return false
+	}
+	switch n := lv.Source.Node.(type) {
+	case *Const:
+		return true
+	case *VariableDecl:
+		return n.Value != nil && isConstant(n.Value)
+	}
+	return false
+}
+
 // autoHasSideEffect reports whether evaluating expression e may have
 // observable side effects: a Call, an assignment, or an inc/dec.  It is
 // deliberately syntactic (no hasSideEffect): inlineForced runs at the end of
@@ -986,6 +1046,17 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 			// caller's variable.  When the arg is a complex expression
 			// (non-variable), a temp is also required for addressability --
 			// e.g. "((vector)s).x = 5" is not valid.
+			needsTemp = true
+		case autoParamIsFieldBase(pl.v, body) && autoArgFoldsToLiteral(pl.p):
+			// The parameter is read as the base of a component access (p.x).  In
+			// LSL the base must be an addressable variable, but inline
+			// substitution sets the parameter LValue's .Expr to the argument; a
+			// literal argument -- or a variable argument that constant folding
+			// later turns into a literal -- would then render as invalid LSL
+			// like "<1,2,3>.x".  Capture such an argument in a temp so the base
+			// is always a real local; constant folding can still reduce
+			// "temp.x" to the component value because temp is a direct,
+			// addressable LValue.  A plain variable base ("v.x") is left as-is.
 			needsTemp = true
 		}
 		if needsTemp {

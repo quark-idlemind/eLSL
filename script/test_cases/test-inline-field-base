@@ -1,0 +1,89 @@
+// Regression: a function parameter used as the base of a component access
+// (p.x, p.y, p.z, p.s) must never be inline-substituted by a non-lvalue.  In
+// LSL the base of a component access has to be an addressable variable, so
+// "<1,2,3>.x" is a syntax error.  Inline substitution sets the parameter
+// LValue's .Expr to the argument; when the argument is a vector/rotation
+// literal -- or a variable that constant folding later turns into one -- the
+// access renders as invalid LSL.  The inliner now captures such an argument in
+// a temp (so the base is a real local), and constant folding reduces the temp's
+// component access to the value.  See optimize-autoinline.go autoParamIsFieldBase
+// / autoArgFoldsToLiteral, and the matching field-aware substitution guards in
+// optimize-fold.go and optimize-vars.go.
+//
+// The OUTPUT assertions are the real guard here: the bug emitted invalid LSL
+// *text*, which a RESULT simulation (run on the in-memory AST) would not catch.
+
+NAME:	forced inline, vector literal argument, component read
+INPUT:
+	$inline f(vector p) { llOwnerSay((string)p.x); }
+	default { state_entry() { f(<1, 2, 3>); } }
+OUTPUT:
+	default {
+		state_entry() {
+			llOwnerSay("1.000000");
+		}
+	}
+
+NAME:	forced inline, constant variable argument, component read
+INPUT:
+	$inline f(vector p) { llOwnerSay((string)p.y); }
+	default {
+		state_entry() {
+			vector v = <7, 8, 9>;
+			f(v);
+		}
+	}
+OUTPUT:
+	default {
+		state_entry() {
+			llOwnerSay("8.000000");
+		}
+	}
+
+NAME:	forced inline, rotation literal argument, s component read
+INPUT:
+	$inline f(rotation p) { llOwnerSay((string)p.s); }
+	default { state_entry() { f(<1, 2, 3, 4>); } }
+OUTPUT:
+	default {
+		state_entry() {
+			llOwnerSay("4.000000");
+		}
+	}
+
+NAME:	forced inline, plain non-constant variable argument keeps a valid base
+INPUT:
+	$inline f(vector p) { llOwnerSay((string)p.x); }
+	default {
+		state_entry() {
+			vector v = llGetPos();
+			f(v);
+		}
+	}
+OUTPUT:
+	default {
+		state_entry() {
+			vector v = llGetPos();
+			llOwnerSay((string)(v.x));
+		}
+	}
+
+NAME:	non-constant single-use temp must not fold into a literal field base
+INPUT:
+	foo() {
+		vector v = llGetPos();
+		float y = v.y;
+		llOwnerSay((string)y);
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		vector v = llGetPos();
+		float y = v.y;
+		llOwnerSay((string)y);
+	}
+	default {
+		state_entry() {
+			foo();
+		}
+	}

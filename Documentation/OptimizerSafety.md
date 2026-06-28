@@ -812,6 +812,34 @@ ExpandStructs then lowers); anything else errors.  Field writes (`v.z = e`) and
 the negative cases (`.x` on a non-aggregate, a bad component name) are covered.
 RESULT + ERROR regressions in `test-result-field-forward-ref`.
 
+### A component-access base must stay an addressable variable (no `<1,2,3>.x`)
+
+In LSL the base of a component access (`v.x`, `r.s`) must be an addressable
+variable.  `<1,2,3>.x` is a **syntax error** -- the parser rejects it
+("unexpected PERIOD") -- and so is `llGetPos().y`.  Any pass that substitutes a
+value for a variable read therefore must never put a non-lvalue (a literal or a
+compound expression) into a field-access base.  Three substitution sites had to
+be made field-aware:
+
+- **Inline (`optimize-autoinline.go`)** substitutes a simple-variable argument by
+  setting the parameter LValue's `.Expr` to the argument rather than replacing
+  the node.  When that argument is a vector/rotation literal -- or a variable
+  that constant folding later turns into one -- `p.x` renders as `<1,2,3>.x`.
+  `autoParamIsFieldBase` + `autoArgFoldsToLiteral` now force such an argument
+  into a temp, so the base is a real local (and `temp.x` then folds to the
+  component).  A plain non-constant variable base (`v.x`) is left as-is.
+- **Single-use temp fold (`optimize-fold.go`, the non-const initializer fold)**
+  replaced the read directly; for a field-base read it now folds to the
+  component when the initializer is a constant literal, and otherwise keeps the
+  temp (so it never emits `llGetPos().y`).
+- **Write-once-constant propagation (`optimize-vars.go` `CheckVars`)** mirrors
+  `FoldWriteChains`: a constant value substituted at a field-base read is folded
+  to the component (`foldGetField`) instead of producing `<lit>.field`.
+
+The class is easy to miss because a `RESULT:` simulation runs the in-memory AST,
+where `<1,2,3>.x` evaluates fine; the bug only shows in the emitted **text**, so
+it is an `OUTPUT:` regression.  Covered in `test-inline-field-base`.
+
 ### $egnar (reverse $range) decrements at the body top, not the loop post-step
 
 `$egnar` counts the loop variable from `len` down while the guard is `i > 0`,
