@@ -390,9 +390,10 @@ func LLListFindStrided(src, test List, start, end, stride Integer) Integer {
 
 // LLListFindListNext returns the flat index of the instance-th contiguous,
 // type-sensitive match of test in src (0 = first match, -1 = last, ...).  An
-// empty test matches at index 0.  If test is not found at all, returns -1; if
-// instance is out of range (positive or negative) for the matches that were
-// found, returns llGetListLength(src) (probed in-world, 2026-06-11).
+// empty test matches at index 0.  Returns -1 if test is not found.  For an
+// out-of-range instance (positive or negative), returns len(src) if the last
+// match starts at index len(src)-1, else -1 (D34: probed in-world 2026-06-29;
+// the rule is symmetric for both positive and negative OOB).
 func LLListFindListNext(src, test List, instance Integer) Integer {
 	if len(test) == 0 {
 		return 0
@@ -411,7 +412,12 @@ func LLListFindListNext(src, test List, instance Integer) Integer {
 		idx += len(matches)
 	}
 	if idx < 0 || idx >= len(matches) {
-		return Integer(len(src))
+		// Out-of-range: returns len(src) when the last match exhausted the
+		// scan (starts at the final position len(src)-1), else -1.
+		if matches[len(matches)-1] == len(src)-1 {
+			return Integer(len(src))
+		}
+		return -1
 	}
 	return Integer(matches[idx])
 }
