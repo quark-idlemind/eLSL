@@ -640,6 +640,26 @@ for i, $_ = $range(words) { ... }   // index only
 for $_, s = $range(words) { ... }   // value only
 ```
 
+The stride and start-index arguments above describe a **flat** list, where the
+loop index is a raw element index you advance by the record width yourself.  A
+`$struct` array is different: it already knows its record width, so the loop
+index is a *struct* index and the value target is a whole struct.  Iterate one
+with the plain `$range(arr)` form -- it visits every struct in order:
+
+```
+$struct Point []pts;
+integer i;
+$struct Point p;
+for i, p = $range(pts) {
+    llOwnerSay((string)i + ": " + (string)p.X);
+}
+```
+
+Passing an explicit stride or start index to a struct-array `$range`/`$egnar`
+(for example `$range(pts, 2)`) is a **compile error**: a stride there would be a
+struct stride and silently skip whole structs, and a start index would be in the
+wrong units.  Use `$range(arr)` / `$egnar(arr)`.
+
 `$egnar` (`$range` reversed) iterates a list in reverse with a stride of 1:
 
 ```

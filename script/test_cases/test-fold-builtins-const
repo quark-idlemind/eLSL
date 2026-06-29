@@ -1,0 +1,86 @@
+// Coverage for constant folding of builtin calls (optimize-rewrite.go fold
+// cases and the optimize-inline.go mk*/replace*Fold helpers).  Each call has
+// constant arguments, so the optimizer folds it at compile time.  Run as a
+// RESULT test: the optimized (folded) path and the unoptimized (runtime sim)
+// path must agree, which both exercises the fold code and verifies the
+// compile-time fold matches lslsim's runtime computation.
+
+NAME: fold math and string builtins with constant arguments
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llSqrt(2.0));
+	        llOwnerSay((string)llSin(1.0));
+	        llOwnerSay((string)llCos(1.0));
+	        llOwnerSay((string)llTan(1.0));
+	        llOwnerSay((string)llAsin(0.5));
+	        llOwnerSay((string)llLog(2.0));
+	        llOwnerSay((string)llLog10(100.0));
+	        llOwnerSay((string)llPow(2.0, 10.0));
+	        llOwnerSay((string)llAtan2(1.0, 1.0));
+	        llOwnerSay((string)llEuler2Rot(<0.0, 0.0, 0.0>));
+	        llOwnerSay((string)llFabs(-3.5));
+	        llOwnerSay((string)llAbs(-7));
+	        llOwnerSay((string)llFloor(3.7));
+	        llOwnerSay((string)llCeil(3.2));
+	        llOwnerSay((string)llRound(3.5));
+	        llOwnerSay(llToLower("ABC"));
+	        llOwnerSay(llToUpper("abc"));
+	        llOwnerSay(llInsertString("ace", 1, "b"));
+	        llOwnerSay(llDeleteSubString("axbc", 1, 1));
+	        llOwnerSay(llChar(65));
+	        llOwnerSay((string)llOrd("A", 0));
+	        llOwnerSay((string)llStringLength("hello"));
+	        llOwnerSay(llGetSubString("hello", 1, 3));
+	        llOwnerSay((string)llSubStringIndex("hello", "ll"));
+	    }
+	}
+RESULT:
+	1.414214
+	0.841471
+	0.540302
+	1.557408
+	0.523599
+	0.693147
+	2.000000
+	1024.000000
+	0.785398
+	<0.00000, 0.00000, 0.00000, 1.00000>
+	3.500000
+	7
+	3
+	4
+	4
+	abc
+	ABC
+	abce
+	abc
+	A
+	65
+	5
+	ell
+	2
+
+// Coverage for decodeLSLString / encodeLSLString escape handling (the string
+// fold helpers in optimize-inline.go).  The string literals carry escapes the
+// decoder must expand (\t -> four spaces, \n, and the default case for \" and
+// \\); folding llToUpper / llGetSubString then re-emits a literal whose special
+// characters the encoder must re-escape.  OUTPUT-only (a literal newline in the
+// folded result would split a RESULT comparison across lines).
+NAME: fold string builtins exercising escape decode/encode
+INPUT:
+	default {
+	    state_entry() {
+	        string a = llToUpper("a\tb");
+	        string b = llToUpper("a\"b");
+	        string c = llToUpper("a\\b");
+	        string d = llGetSubString("x\ny", 0, 2);
+	        llOwnerSay(a + b + c + d);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("A    BA\"BA\\Bx\ny");
+	    }
+	}

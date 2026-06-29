@@ -62,6 +62,38 @@ func readTest(path string) ([]*script.Test, error) {
 	return script.DecodeTest(data)
 }
 
+// TestNoDeadTestFiles guards against a silent failure mode of DecodeTest: when
+// the first non-comment line of a file is not a recognized section keyword
+// (NAME:/INPUT:), DecodeTest returns no tests AND no error, so the file is
+// skipped without warning.  Several files written in a legacy column-0 "#pragma
+// + bare code" style decoded to zero tests and never ran.  Every file in
+// test_cases/ whose name begins with "test" is meant to contain at least one
+// test case; assert that it does.
+func TestNoDeadTestFiles(t *testing.T) {
+	fd, err := os.Open("test_cases")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := fd.Readdirnames(-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names {
+		if !strings.HasPrefix(name, "test") {
+			continue
+		}
+		tests, err := readTest("test_cases/" + name)
+		if err != nil {
+			t.Errorf("%s: decode error: %v", name, err)
+			continue
+		}
+		if len(tests) == 0 {
+			t.Errorf("%s: decoded to 0 tests -- it is silently skipped by the "+
+				"harness (its first non-comment line is probably not NAME:/INPUT:)", name)
+		}
+	}
+}
+
 // simOwnerSay runs scr through the simulator and returns all llOwnerSay output,
 // trimmed and joined.  Use it to compare behaviour before and after optimization.
 func simOwnerSay(scr *script.Script) string {

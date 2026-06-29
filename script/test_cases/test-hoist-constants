@@ -1,0 +1,227 @@
+// Coverage for the HoistConstants pass (optimize-hoist.go), gated behind
+// "#pragma hoist".  No other test enables that pragma, so the entire pass was
+// uncovered.  HoistConstants promotes a float constant used at least
+// hoistPositiveFloatThreshold (14) times -- or hoistNegativeFloatThreshold (11)
+// for negatives -- to a global "_K_<mangled>" variable.
+//
+// Component floats inside a surviving vector/rotation literal, a global
+// variable initializer, and the freshly-created hoist globals are all skipped
+// (skipForHoist): they must keep their literal value, not be counted or
+// replaced.  llFrand keeps g non-constant so the "g * 1.5" uses are not folded
+// away before the hoist pass counts them.
+
+NAME: hoist positive float; skip vector/rotation/global-init components
+INPUT:
+	#pragma enhanced hoist
+	float g;
+	float gf = 1.5;
+	vector vg = <9.5, 8.5, 7.5>;
+	rotation rg = <1.5, 2.5, 3.5, 4.5>;
+	default {
+	    state_entry() {
+	        g = llFrand(1.0);
+	        gf = gf + g;
+	        vg = vg + <g, 0.0, 0.0>;
+	        rg = rg * llEuler2Rot(<g, 0.0, 0.0>);
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(gf + vg.x + rg.s));
+	    }
+	}
+OUTPUT:
+	float _K_1p5 = 1.5;
+	float g;
+	float gf = 1.5;
+	vector vg = <9.5, 8.5, 7.5>;
+	rotation rg = <1.5, 2.5, 3.5, 4.5>;
+	default {
+	    state_entry() {
+	        g = llFrand(1);
+	        gf = gf + g;
+	        vg = vg + <g, 0, 0>;
+	        rg = rg * llEuler2Rot(<g, 0, 0>);
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(gf + vg.x + rg.s));
+	    }
+	}
+
+NAME: hoist negative float crosses the lower negative threshold
+INPUT:
+	#pragma enhanced hoist
+	float g;
+	default {
+	    state_entry() {
+	        g = llFrand(1.0);
+	        llOwnerSay((string)(g * -2.5));
+	        llOwnerSay((string)(g * -2.5));
+	        llOwnerSay((string)(g * -2.5));
+	        llOwnerSay((string)(g * -2.5));
+	        llOwnerSay((string)(g * -2.5));
+	        llOwnerSay((string)(g * -2.5));
+	        llOwnerSay((string)(g * -2.5));
+	        llOwnerSay((string)(g * -2.5));
+	        llOwnerSay((string)(g * -2.5));
+	        llOwnerSay((string)(g * -2.5));
+	        llOwnerSay((string)(g * -2.5));
+	    }
+	}
+OUTPUT:
+	float _K_m2p5 = ((float)-2.5);
+	float g;
+	default {
+	    state_entry() {
+	        g = llFrand(1);
+	        llOwnerSay((string)(g * _K_m2p5));
+	        llOwnerSay((string)(g * _K_m2p5));
+	        llOwnerSay((string)(g * _K_m2p5));
+	        llOwnerSay((string)(g * _K_m2p5));
+	        llOwnerSay((string)(g * _K_m2p5));
+	        llOwnerSay((string)(g * _K_m2p5));
+	        llOwnerSay((string)(g * _K_m2p5));
+	        llOwnerSay((string)(g * _K_m2p5));
+	        llOwnerSay((string)(g * _K_m2p5));
+	        llOwnerSay((string)(g * _K_m2p5));
+	        llOwnerSay((string)(g * _K_m2p5));
+	    }
+	}
+
+NAME: below threshold -- nothing hoisted (len(hoisted)==0 early return)
+INPUT:
+	#pragma enhanced hoist
+	float g;
+	default {
+	    state_entry() {
+	        g = llFrand(1.0);
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	    }
+	}
+OUTPUT:
+	float g;
+	default {
+	    state_entry() {
+	        g = llFrand(1);
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	        llOwnerSay((string)(g * 1.5));
+	    }
+	}
+
+NAME: two hoisted constants (sort), body rotation literal skip, negative below threshold
+INPUT:
+	#pragma enhanced hoist
+	float g;
+	default {
+	    state_entry() {
+	        g = llFrand(1.0);
+	        rotation r = <g, 7.5, 8.5, 9.5>;
+	        llOwnerSay((string)r);
+		llOwnerSay((string)(g * 1.5));
+		llOwnerSay((string)(g * 1.5));
+		llOwnerSay((string)(g * 1.5));
+		llOwnerSay((string)(g * 1.5));
+		llOwnerSay((string)(g * 1.5));
+		llOwnerSay((string)(g * 1.5));
+		llOwnerSay((string)(g * 1.5));
+		llOwnerSay((string)(g * 1.5));
+		llOwnerSay((string)(g * 1.5));
+		llOwnerSay((string)(g * 1.5));
+		llOwnerSay((string)(g * 1.5));
+		llOwnerSay((string)(g * 1.5));
+		llOwnerSay((string)(g * 1.5));
+		llOwnerSay((string)(g * 1.5));
+		llOwnerSay((string)(g * 3.5));
+		llOwnerSay((string)(g * 3.5));
+		llOwnerSay((string)(g * 3.5));
+		llOwnerSay((string)(g * 3.5));
+		llOwnerSay((string)(g * 3.5));
+		llOwnerSay((string)(g * 3.5));
+		llOwnerSay((string)(g * 3.5));
+		llOwnerSay((string)(g * 3.5));
+		llOwnerSay((string)(g * 3.5));
+		llOwnerSay((string)(g * 3.5));
+		llOwnerSay((string)(g * 3.5));
+		llOwnerSay((string)(g * 3.5));
+		llOwnerSay((string)(g * 3.5));
+		llOwnerSay((string)(g * 3.5));
+		llOwnerSay((string)(g * -6.5));
+		llOwnerSay((string)(g * -6.5));
+		llOwnerSay((string)(g * -6.5));
+		llOwnerSay((string)(g * -6.5));
+		llOwnerSay((string)(g * -6.5));
+	    }
+	}
+OUTPUT:
+	float _K_1p5 = 1.5;
+	
+	float _K_3p5 = 3.5;
+	
+	float g;
+	
+	default {
+	    state_entry() {
+	        g = llFrand(1);
+	        rotation r = <g, 7.5, 8.5, 9.5>;
+	        llOwnerSay((string)r);
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_1p5));
+	        llOwnerSay((string)(g * _K_3p5));
+	        llOwnerSay((string)(g * _K_3p5));
+	        llOwnerSay((string)(g * _K_3p5));
+	        llOwnerSay((string)(g * _K_3p5));
+	        llOwnerSay((string)(g * _K_3p5));
+	        llOwnerSay((string)(g * _K_3p5));
+	        llOwnerSay((string)(g * _K_3p5));
+	        llOwnerSay((string)(g * _K_3p5));
+	        llOwnerSay((string)(g * _K_3p5));
+	        llOwnerSay((string)(g * _K_3p5));
+	        llOwnerSay((string)(g * _K_3p5));
+	        llOwnerSay((string)(g * _K_3p5));
+	        llOwnerSay((string)(g * _K_3p5));
+	        llOwnerSay((string)(g * _K_3p5));
+	        llOwnerSay((string)(g * ((float)-6.5)));
+	        llOwnerSay((string)(g * ((float)-6.5)));
+	        llOwnerSay((string)(g * ((float)-6.5)));
+	        llOwnerSay((string)(g * ((float)-6.5)));
+	        llOwnerSay((string)(g * ((float)-6.5)));
+	    }
+	}
+	

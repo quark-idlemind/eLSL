@@ -1,0 +1,35 @@
+// Coverage for CountVars increment/decrement write detection (postfix/prefix
+// ++/-- on a plain variable and on a vector field, optimize-sweep.go ~50-67)
+// and for DisplayCounts (the "#pragma show-refs" reference-count dump,
+// optimize-sweep.go ~70-144).  show-refs writes its report to the parse output
+// stream, not into the AST, so the OUTPUT comparison only sees the script.
+NAME: ref counts with var and field increments under show-refs
+INPUT:
+	#pragma show-refs
+	integer gi;
+	vector gv;
+	default {
+	    state_entry() {
+	        gi++;
+	        ++gi;
+	        gi--;
+	        gv.x++;
+	        ++gv.y;
+	        gv.z--;
+	        llOwnerSay((string)gi + (string)gv);
+	    }
+	}
+OUTPUT:
+	integer gi;
+	vector gv;
+	default {
+	    state_entry() {
+	        ++gi;
+	        ++gi;
+	        --gi;
+	        ++gv.x;
+	        ++gv.y;
+	        --gv.z;
+	        llOwnerSay((string)gi + (string)gv);
+	    }
+	}

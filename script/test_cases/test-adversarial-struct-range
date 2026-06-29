@@ -42,7 +42,7 @@ INPUT:
 	        integer idx;
 	        $struct Item cur;
 
-	        for idx, cur = $range(items, 2) {
+	        for idx, cur = $range(items) {
 	            if (cur.ID == 2) continue;
 	            integer contrib = processItem(cur);
 	            total += contrib;
@@ -74,7 +74,7 @@ OUTPUT:
 	        list cur = (list)0 + 0;
 	        {
 	            integer __n__ = (items != []) / 2;
-	            for (idx = 0; idx < __n__; idx += 2) {
+	            for (idx = 0; idx < __n__; ++idx) {
 	                cur = llList2List(items, idx + idx, (idx + idx) + 1);
 	                if (llList2Integer(cur, 0) == 2)
 	                    jump L_00002;

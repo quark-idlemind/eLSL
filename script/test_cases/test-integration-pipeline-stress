@@ -23,71 +23,75 @@
 // capture, bad label dup after inline, etc.), either RESULT or OUTPUT (or reparse)
 // will fail.
 
-#pragma enhanced auto-inline merge-vars
+INPUT:
+	#pragma enhanced auto-inline merge-vars
 
-$struct Pt {
-    X integer
-    Y integer
-}
+	$struct Pt {
+	    X integer
+	    Y integer
+	}
 
-$inline integer addXY($struct Pt p) {
-    return p.X + p.Y;
-}
+	$inline integer addXY($struct Pt p) {
+	    return p.X + p.Y;
+	}
 
-integer smallWrap(integer v) {
-    return v + 1;   // auto-inline candidate
-}
+	integer smallWrap(integer v) {
+	    return v + 1;   // auto-inline candidate
+	}
 
-integer G = 0;
-integer bump() { ++G; return G; }
+	integer G = 0;
+	integer bump() { ++G; return G; }
 
-default {
-    $init {
-        // repeated non-invariant read of linkset data (should not be CSE'd;
-        // currently no advisory comment is emitted -- see open task)
-        if ($data["mode"] == "init") {
-            $data["mode"] = "run";
-        }
-    }
+	// repeated non-invariant read of linkset data (should not be CSE'd;
+	// currently no advisory comment is emitted -- see open task)
+	$init {
+	    if ($data["mode"] == "init") {
+	        $data["mode"] = "run";
+	    }
+	}
 
-    state_entry() {
-        $struct Pt []pts = {
-            $struct Pt{X: 1, Y: 10},
-            $struct Pt{X: 2, Y: 20}
-        };
+	default {
+	    state_entry() {
+	        $struct Pt []pts = {
+	            $struct Pt{X: 1, Y: 10},
+	            $struct Pt{X: 2, Y: 20}
+	        };
 
-        // range over struct array (lowered to index math); body has continue/break
-        integer sum = 0;
-        integer idx;
-        $struct Pt p;
-        for idx, p = $range(pts, 2) {
-            if (p.X == 1) { continue; }
-            sum += addXY(p);   // inlined forced
-            if (sum > 100) { break; }
-        }
+	        // range over struct array (lowered to index math); body has continue/break.
+	        // No explicit stride: a $struct array supplies its own record width,
+	        // so $range(pts) visits each struct (idx 0,1,...).  Passing a stride
+	        // here would be a struct-stride and skip structs (see FINDINGS F3).
+	        integer sum = 0;
+	        integer idx;
+	        $struct Pt p;
+	        for idx, p = $range(pts) {
+	            if (p.X == 1) { continue; }
+	            sum += addXY(p);   // inlined forced
+	            if (sum > 100) { break; }
+	        }
 
-        // list chain with SE that should not reorder incorrectly
-        list L = [bump(), 99, bump()];
-        // write chain on local that should fold
-        integer w = 5;
-        w += 3;
-        w *= 2;
-        // nullary CSE opportunity (llGetOwner) and non-CSE (llGetPos)
-        key own1 = llGetOwner();
-        key own2 = llGetOwner();
-        vector pos1 = llGetPos();
-        vector pos2 = llGetPos();
-        // call smallWrap enough times to be profitable for auto-inline
-        integer r = smallWrap(40) + smallWrap(41) + smallWrap(42);
+	        // list chain with SE that should not reorder incorrectly
+	        list L = [bump(), 99, bump()];
+	        // write chain on local that should fold
+	        integer w = 5;
+	        w += 3;
+	        w *= 2;
+	        // nullary CSE opportunity (llGetOwner) and non-CSE (llGetPos)
+	        key own1 = llGetOwner();
+	        key own2 = llGetOwner();
+	        vector pos1 = llGetPos();
+	        vector pos2 = llGetPos();
+	        // call smallWrap enough times to be profitable for auto-inline
+	        integer r = smallWrap(40) + smallWrap(41) + smallWrap(42);
 
-        llOwnerSay((string)sum + "," + (string)w + "," + (string)$len(L) +
-                   "," + (string)(own1 == own2) + "," + (string)(pos1 == pos2) +
-                   "," + (string)r + "," + (string)G);
+	        llOwnerSay((string)sum + "," + (string)w + "," + (string)$len(L) +
+	                   "," + (string)(own1 == own2) + "," + (string)(pos1 == pos2) +
+	                   "," + (string)r + "," + (string)G);
 
-        // dead after unconditional return should be removed by WalkStates + elide
-        return;
-        llOwnerSay("dead");
-    }
-}
+	        // dead after unconditional return should be removed by WalkStates + elide
+	        return;
+	        llOwnerSay("dead");
+	    }
+	}
 RESULT:
-	20,16,3,1,0,126,2
+	22,16,3,1,1,126,2

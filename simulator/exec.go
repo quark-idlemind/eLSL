@@ -51,6 +51,29 @@ func (s *Sim) execBlock(b *script.Block, env *Env) {
 	}
 }
 
+// execLoop runs a loop body, treating a jumpSignal whose label matches the
+// loop's own break label as a normal loop exit (an LSL "break").  A loop's
+// break target lives only in the loop node's Label field until the optimizer's
+// Simplify pass lowers it into a real Label node after the loop; in the
+// unoptimized execution path that lowering never runs, so there is no Label
+// node for execBlock to catch and the break would otherwise propagate out and
+// crash.  Catching it here is correct in both paths: the break label is freshly
+// generated and unique to this loop, so a matching jumpSignal can only be this
+// loop's break.  Continue is already handled by the in-body Label node that
+// FixContinues inserts (during Translate, so it exists even unoptimized), and
+// any non-matching signal is re-panicked to propagate outward.
+func (s *Sim) execLoop(breakLabel string, body func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			if js, ok := r.(jumpSignal); ok && breakLabel != "" && js.label == breakLabel {
+				return
+			}
+			panic(r)
+		}
+	}()
+	body()
+}
+
 // unwrapStmt strips AStatement/LStatement wrappers, returns (inner, ok).
 func unwrapStmt(stmt script.Statement) (script.Node, bool) {
 	switch s := stmt.(type) {
@@ -101,40 +124,46 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 		}
 
 	case *script.While:
-		for {
-			cond := s.eval(n.Expr, env)
-			if !cond.IsTrue() {
-				break
+		s.execLoop(n.Label, func() {
+			for {
+				cond := s.eval(n.Expr, env)
+				if !cond.IsTrue() {
+					break
+				}
+				s.execNode(n.Body, env)
 			}
-			s.execNode(n.Body, env)
-		}
+		})
 
 	case *script.Do:
-		for {
-			s.execNode(n.Body, env)
-			cond := s.eval(n.Expr, env)
-			if !cond.IsTrue() {
-				break
+		s.execLoop(n.Label, func() {
+			for {
+				s.execNode(n.Body, env)
+				cond := s.eval(n.Expr, env)
+				if !cond.IsTrue() {
+					break
+				}
 			}
-		}
+		})
 
 	case *script.For:
 		loopEnv := NewEnv(env)
 		if n.Expr1 != nil {
 			s.eval(n.Expr1, loopEnv)
 		}
-		for {
-			if n.Expr2 != nil {
-				cond := s.eval(n.Expr2, loopEnv)
-				if !cond.IsTrue() {
-					break
+		s.execLoop(n.Label, func() {
+			for {
+				if n.Expr2 != nil {
+					cond := s.eval(n.Expr2, loopEnv)
+					if !cond.IsTrue() {
+						break
+					}
+				}
+				s.execNode(n.Body, loopEnv)
+				if n.Expr3 != nil {
+					s.eval(n.Expr3, loopEnv)
 				}
 			}
-			s.execNode(n.Body, loopEnv)
-			if n.Expr3 != nil {
-				s.eval(n.Expr3, loopEnv)
-			}
-		}
+		})
 
 	case *script.Return:
 		if n.Expr != nil {

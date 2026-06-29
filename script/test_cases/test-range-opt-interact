@@ -7,41 +7,41 @@
 // Thin coverage today: test-range only checks basic lowering; no multi-pass
 // or SE + fold + inline combos.
 
-#pragma auto-inline
+INPUT:
+	#pragma enhanced auto-inline
 
-$inline list makeList(integer n) {
-    return [n, n+1, n+2];
-}
+	$inline list makeList(integer n) {
+	    return [n, n+1, n+2];
+	}
 
-default {
-    state_entry() {
-        // range source is a call that can be inlined + result used
-        integer i;
-        integer v;
-        for i, v = $range(makeList(10), 3) {
-            // body write that can participate in chain fold across iterations? no,
-            // but local write chain inside one iteration
-            integer t = v;
-            t += 1;
-            t *= 2;
-            if (t == 22) {
-                llOwnerSay("hit:" + (string)i);
-                break;  // label/jump that Simplify + ElideDeadLabels should clean
-            }
-            llOwnerSay((string)t);
-        }
+	default {
+	    state_entry() {
+	        // range source is a call that can be inlined + result used
+	        integer i;
+	        integer v;
+	        for i, v = $range(makeList(10), 3) {
+	            // body write that can participate in chain fold across iterations? no,
+	            // but local write chain inside one iteration
+	            integer t = v;
+	            t += 1;
+	            t *= 2;
+	            if (t == 22) {
+	                llOwnerSay("hit:" + (string)i);
+	                break;  // label/jump that Simplify + ElideDeadLabels should clean
+	            }
+	            llOwnerSay((string)t);
+	        }
 
-        // egnar with folded constant list source (after ExpandConst / fold)
-        $const BASE = 100;
-        string s;
-        for s = $egnar(["a", "b", "c"]) {
-            llOwnerSay(s + (string)(BASE + 1));
-        }
-    }
-}
+	        // egnar with folded constant list source (after ExpandConst / fold)
+	        $const BASE = 100;
+	        string s;
+	        for s = $egnar(["a", "b", "c"]) {
+	            llOwnerSay(s + (string)(BASE + 1));
+	        }
+	    }
+	}
 RESULT:
 	hit:0
-	22
 	c101
 	b101
 	a101

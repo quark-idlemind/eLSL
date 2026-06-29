@@ -1,0 +1,88 @@
+// Coverage for the non-constant-argument bail branches of the builtin fold
+// cases in optimize-rewrite.go (the "if !ok { return false }" after each
+// getConstFloat / getConstInt / getConstString).  Every call here takes a
+// non-constant global, so no fold fires and the calls survive verbatim.  The
+// companion test-fold-builtins-const exercises the matching folded paths.
+NAME: builtins with non-constant args are not folded
+INPUT:
+	float gf;
+	integer gi;
+	string gs;
+	list gl;
+	key gk;
+	default {
+	    state_entry() {
+	        gf = llFrand(1.0);
+	        gi = (integer)gf;
+	        gs = (string)gf;
+	        gl = [gi];
+	        gk = (key)gs;
+	        llOwnerSay((string)llSqrt(gf));
+	        llOwnerSay((string)llSin(gf));
+	        llOwnerSay((string)llCos(gf));
+	        llOwnerSay((string)llTan(gf));
+	        llOwnerSay((string)llAsin(gf));
+	        llOwnerSay((string)llLog(gf));
+	        llOwnerSay((string)llLog10(gf));
+	        llOwnerSay((string)llPow(gf, gf));
+	        llOwnerSay((string)llAtan2(gf, gf));
+	        llOwnerSay((string)llFabs(gf));
+	        llOwnerSay((string)llAbs(gi));
+	        llOwnerSay((string)llFloor(gf));
+	        llOwnerSay((string)llCeil(gf));
+	        llOwnerSay((string)llRound(gf));
+	        llOwnerSay((string)llEuler2Rot(<gf, gf, gf>));
+	        llOwnerSay(llToLower(gs));
+	        llOwnerSay(llToUpper(gs));
+	        llOwnerSay(llInsertString(gs, gi, gs));
+	        llOwnerSay(llDeleteSubString(gs, gi, gi));
+	        llOwnerSay(llChar(gi));
+	        llOwnerSay((string)llOrd(gs, gi));
+	        llOwnerSay((string)llStringLength(gs));
+	        llOwnerSay(llGetSubString(gs, gi, gi));
+	        llOwnerSay((string)llSubStringIndex(gs, gs));
+	        llOwnerSay(llList2CSV(llDeleteSubList(gl, gi, gi)));
+	    }
+	}
+OUTPUT:
+	float gf;
+
+	integer gi;
+
+	string gs;
+
+	list gl;
+
+	default {
+	    state_entry() {
+	        gf = llFrand(1);
+	        gi = (integer)gf;
+	        gs = (string)gf;
+	        gl = (list)gi;
+	        llOwnerSay((string)llSqrt(gf));
+	        llOwnerSay((string)llSin(gf));
+	        llOwnerSay((string)llCos(gf));
+	        llOwnerSay((string)llTan(gf));
+	        llOwnerSay((string)llAsin(gf));
+	        llOwnerSay((string)llLog(gf));
+	        llOwnerSay((string)llLog10(gf));
+	        llOwnerSay((string)llPow(gf, gf));
+	        llOwnerSay((string)llAtan2(gf, gf));
+	        llOwnerSay((string)llFabs(gf));
+	        llOwnerSay((string)llAbs(gi));
+	        llOwnerSay((string)llFloor(gf));
+	        llOwnerSay((string)llCeil(gf));
+	        llOwnerSay((string)llRound(gf));
+	        llOwnerSay((string)llEuler2Rot(<gf, gf, gf>));
+	        llOwnerSay(llToLower(gs));
+	        llOwnerSay(llToUpper(gs));
+	        llOwnerSay(llInsertString(gs, gi, gs));
+	        llOwnerSay(llDeleteSubString(gs, gi, gi));
+	        llOwnerSay(llChar(gi));
+	        llOwnerSay((string)llOrd(gs, gi));
+	        llOwnerSay((string)llStringLength(gs));
+	        llOwnerSay(llGetSubString(gs, gi, gi));
+	        llOwnerSay((string)llSubStringIndex(gs, gs));
+	        llOwnerSay(llList2CSV(llDeleteSubList(gl, gi, gi)));
+	    }
+	}

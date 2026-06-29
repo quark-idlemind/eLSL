@@ -564,6 +564,12 @@ In `for i, v = $range(...)`, the first lvalue receives the current element
 index and the second receives the element value. `$egnar` does not support the
 three-argument form.
 
+The `stride` and `index` arguments describe a flat list. A `$struct` array
+already carries its record width, so its loop index is a struct index and the
+value target is a whole struct; iterate one only as `$range(array)` /
+`$egnar(array)`. Passing an explicit `stride` or `index` to a struct-array range
+is a compile error (a stride would silently skip whole structs).
+
 ---
 
 ## 6. Expressions

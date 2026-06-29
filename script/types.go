@@ -1767,6 +1767,35 @@ func (r *Range) Expand() Statement {
 			}
 		}
 	}
+	// A $struct array carries its own record width: $len(array) already counts
+	// structs and the element Slice auto-scales the index by the field count, so
+	// the loop index is a struct index.  An explicit stride would then be a
+	// struct stride (skipping whole structs) and an explicit start index would
+	// be in the wrong units -- both silent foot-guns.  Reject them: a struct
+	// array may only be iterated as $range(array) / $egnar(array).  (ExpandRange
+	// runs before ExpandStructs clears StructName/IsArray, so the info is still
+	// present here.)
+	if lv, ok := r.List.(*LValue); ok {
+		src := lv.Source
+		if src == nil {
+			src = lv.yy.Lookup(lv.Name)
+		}
+		if src != nil {
+			if name, isArray := structNodeInfo(src.Node); isArray && name != "" {
+				if r.Stride != nil || r.Index != nil {
+					kw := "$range"
+					if r.Reverse {
+						kw = "$egnar"
+					}
+					r.yy.Errorf("%s over struct array %q takes no stride or start index; write %s(%s)", kw, lv.Name, kw, lv.Name)
+					// Fall back to the plain form so expansion does not also
+					// emit the broken strided code on top of the error.
+					r.Stride = nil
+					r.Index = nil
+				}
+			}
+		}
+	}
 	if r.Reverse {
 		return r.reverseExpand()
 	}

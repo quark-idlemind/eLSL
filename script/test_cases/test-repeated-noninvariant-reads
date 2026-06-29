@@ -18,33 +18,34 @@
 // The test also includes one *idempotent* nullary (llGetOwner) that *should*
 // be CSE'd by CSENullaryBuiltins after inlining.
 
-#pragma auto-inline
+INPUT:
+	#pragma enhanced auto-inline
 
-integer helper(vector seed) {
-    // repeated non-invariant reads
-    vector p1 = llGetPos();
-    vector p2 = llGetPos();
-    // repeated LSD read of same key (value can be changed by other scripts)
-    string m1 = llLinksetDataRead("mode");
-    string m2 = llLinksetDataRead("mode");
-    // one idempotent that can be CSE'd
-    key own1 = llGetOwner();
-    key own2 = llGetOwner();
-    // side effect between some reads to make any wrong hoisting visible
-    llOwnerSay((string)seed.x);
-    return (integer)(p1.x + p2.y) + (m1 == m2 ? 1 : 0) + (own1 == own2 ? 100 : 0);
-}
+	integer helper(vector seed) {
+	    // repeated non-invariant reads
+	    vector p1 = llGetPos();
+	    vector p2 = llGetPos();
+	    // repeated LSD read of same key (value can be changed by other scripts)
+	    string m1 = llLinksetDataRead("mode");
+	    string m2 = llLinksetDataRead("mode");
+	    // one idempotent that can be CSE'd
+	    key own1 = llGetOwner();
+	    key own2 = llGetOwner();
+	    // side effect between some reads to make any wrong hoisting visible
+	    llOwnerSay((string)seed.x);
+	    return (integer)(p1.x + p2.y) + (m1 == m2) + (own1 == own2) * 100;
+	}
 
-default {
-    state_entry() {
-        // call twice so the helper is a candidate; inlining brings the
-        // repeated reads into state_entry block
-        integer a = helper(<1,0,0>);
-        integer b = helper(<2,0,0>);
-        llOwnerSay((string)(a + b));
-    }
-}
+	default {
+	    state_entry() {
+	        // call twice so the helper is a candidate; inlining brings the
+	        // repeated reads into state_entry block
+	        integer a = helper(<1,0,0>);
+	        integer b = helper(<2,0,0>);
+	        llOwnerSay((string)(a + b));
+	    }
+	}
 RESULT:
-	1
-	1
-	204
+	1.000000
+	2.000000
+	202

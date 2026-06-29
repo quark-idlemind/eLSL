@@ -1,0 +1,107 @@
+// A $struct array supplies its own record width: $len(array) counts structs and
+// the element access auto-scales the index by the field count, so the loop index
+// is a struct index.  An explicit stride would silently become a struct stride
+// (skipping whole structs) and an explicit start index would be in the wrong
+// units.  Both are rejected -- a struct array may only be iterated as
+// $range(array) / $egnar(array).  See Range.Expand in types.go.
+
+NAME: stride on a struct array is rejected
+INPUT:
+	#pragma enhanced
+	$struct Pt {
+	    X integer
+	    Y integer
+	}
+	default {
+	    state_entry() {
+	        $struct Pt []pts = { $struct Pt{X: 1, Y: 10}, $struct Pt{X: 2, Y: 20} };
+	        integer idx;
+	        $struct Pt p;
+	        for idx, p = $range(pts, 2) {
+	            llOwnerSay((string)p.X);
+	        }
+	    }
+	}
+ERROR:
+	$range over struct array "pts" takes no stride or start index; write $range(pts)
+
+NAME: start index on a struct array is rejected
+INPUT:
+	#pragma enhanced
+	$struct Pt {
+	    X integer
+	    Y integer
+	}
+	default {
+	    state_entry() {
+	        $struct Pt []pts = { $struct Pt{X: 1, Y: 10}, $struct Pt{X: 2, Y: 20} };
+	        integer idx;
+	        $struct Pt p;
+	        for idx, p = $range(pts, 1, 0) {
+	            llOwnerSay((string)p.X);
+	        }
+	    }
+	}
+ERROR:
+	$range over struct array "pts" takes no stride or start index; write $range(pts)
+
+NAME: egnar stride on a struct array is rejected
+INPUT:
+	#pragma enhanced
+	$struct Pt {
+	    X integer
+	    Y integer
+	}
+	default {
+	    state_entry() {
+	        $struct Pt []pts = { $struct Pt{X: 1, Y: 10}, $struct Pt{X: 2, Y: 20} };
+	        integer idx;
+	        $struct Pt p;
+	        for idx, p = $egnar(pts, 2) {
+	            llOwnerSay((string)p.X);
+	        }
+	    }
+	}
+ERROR:
+	$egnar over struct array "pts" takes no stride or start index; write $egnar(pts)
+
+NAME: forward-referenced global struct array also rejects a stride
+INPUT:
+	#pragma enhanced
+	$struct Pt {
+	    X integer
+	    Y integer
+	}
+	walk() {
+	    integer idx;
+	    $struct Pt p;
+	    for idx, p = $range(GP, 2) {
+	        llOwnerSay((string)p.X);
+	    }
+	}
+	$struct Pt []GP = { $struct Pt{X: 1, Y: 10} };
+	default { state_entry() { walk(); } }
+ERROR:
+	$range over struct array "GP" takes no stride or start index; write $range(GP)
+
+NAME: struct array iterated with the plain form visits every struct
+INPUT:
+	#pragma enhanced
+	$struct Pt {
+	    X integer
+	    Y integer
+	}
+	default {
+	    state_entry() {
+	        $struct Pt []pts = { $struct Pt{X: 1, Y: 10}, $struct Pt{X: 2, Y: 20}, $struct Pt{X: 3, Y: 30} };
+	        integer idx;
+	        $struct Pt p;
+	        for idx, p = $range(pts) {
+	            llOwnerSay((string)idx + ":" + (string)p.X + "," + (string)p.Y);
+	        }
+	    }
+	}
+RESULT:
+	0:1,10
+	1:2,20
+	2:3,30
