@@ -1,0 +1,22 @@
+NAME:	pow-nonfinite-fold
+INPUT:	foo
+	foo() {
+		// llPow(1.0, (float)"inf") must NOT fold: SL returns NaN for this
+		// (|base|==1 with infinite exp, D28/D29), and NaN has no writable LSL
+		// literal. Verified live 2026-06-29.
+		llOwnerSay((string)llPow(1.0, (float)"inf"));
+		llOwnerSay((string)llPow(-1.0, (float)"-inf"));
+		// llPow(0.0, -1.0) must NOT fold: result is +Infinity (no literal).
+		llOwnerSay((string)llPow(0.0, -1.0));
+		// Normal cases still fold.
+		llOwnerSay((string)llPow(2.0, 10.0));
+		llOwnerSay((string)llPow(4.0, 0.5));
+	}
+OUTPUT:
+	foo() {
+		llOwnerSay((string)llPow(1, (float)"inf"));
+		llOwnerSay((string)llPow(4294967295, (float)"-inf"));
+		llOwnerSay((string)llPow(0, 4294967295));
+		llOwnerSay("1024.000000");
+		llOwnerSay("2.000000");
+	}

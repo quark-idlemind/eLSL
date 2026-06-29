@@ -596,6 +596,13 @@ func foldConstCall(call *Call) bool {
 		if !ok1 || !ok2 {
 			return false
 		}
+		// SL does not implement IEEE 754 x^0=1 or 1^y=1 for non-finite args.
+		// NaN in either arg propagates; |base|==1 with ±Inf exp -> NaN (D28/D29).
+		// NaN has no writable LSL literal, so bail to source form.
+		if math.IsNaN(base) || math.IsNaN(exp) ||
+			(math.IsInf(exp, 0) && math.Abs(float64(float32(base))) == 1.0) {
+			return false
+		}
 		return replaceFloatFold(call, math.Pow(base, exp))
 	case "llAtan2":
 		if len(call.Parameters) != 2 {
