@@ -10,6 +10,7 @@ import (
 	"hash"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -136,12 +137,38 @@ func LLSubStringIndex(s, sub String) Integer {
 	return Integer(utf8.RuneCountInString(string(s)[:b]))
 }
 
+// SL maps only simple 1:1 Unicode case pairs; it leaves special code points
+// unchanged that Go's tables would over-convert:
+//   U+0130 (İ): Go ToLower -> 'i', SL keeps İ
+//   U+1E9E (ẞ): Go ToLower -> 'ß', SL keeps ẞ
+//   U+0131 (ı): Go ToUpper -> 'I', SL keeps ı
+// (Verified in-world Round 117, explore/exp-117*.)
 func LLToUpper(s String) String {
-	return String(strings.ToUpper(string(s)))
+	r := []rune(string(s))
+	for i, c := range r {
+		if c == 0x0131 { // ı stays ı
+			continue
+		}
+		u := unicode.ToUpper(c)
+		if u != c {
+			r[i] = u
+		}
+	}
+	return String(string(r))
 }
 
 func LLToLower(s String) String {
-	return String(strings.ToLower(string(s)))
+	r := []rune(string(s))
+	for i, c := range r {
+		if c == 0x0130 || c == 0x1E9E { // İ stays İ, ẞ stays ẞ
+			continue
+		}
+		l := unicode.ToLower(c)
+		if l != c {
+			r[i] = l
+		}
+	}
+	return String(string(r))
 }
 
 // LLStringTrim treats mode as a bitmask: bit 0x1 trims the head, bit 0x2

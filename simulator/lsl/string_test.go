@@ -338,6 +338,33 @@ func TestEscapeURL(t *testing.T) {
 	}
 }
 
+// TestCaseFoldExclusions verifies the three code points SL leaves unchanged
+// that Go's unicode tables would over-convert (D19, in-world Round 117).
+func TestCaseFoldExclusions(t *testing.T) {
+	// LLToLower: U+0130 (İ) and U+1E9E (ẞ) must stay unchanged.
+	if got := string(LLToLower("İ")); got != "İ" {
+		t.Errorf("LLToLower(İ) = %q, want %q", got, "İ")
+	}
+	if got := string(LLToLower("ẞ")); got != "ẞ" {
+		t.Errorf("LLToLower(ẞ) = %q, want %q", got, "ẞ")
+	}
+	// LLToUpper: U+0131 (ı) must stay unchanged.
+	if got := string(LLToUpper("ı")); got != "ı" {
+		t.Errorf("LLToUpper(ı) = %q, want %q", got, "ı")
+	}
+	// Normal Latin-1 still converts.
+	if got := string(LLToUpper("hello")); got != "HELLO" {
+		t.Errorf("LLToUpper(hello) = %q, want HELLO", got)
+	}
+	if got := string(LLToLower("WORLD")); got != "world" {
+		t.Errorf("LLToLower(WORLD) = %q, want world", got)
+	}
+	// ß stays ß (no SS expansion) -- Go's simple map agrees, just confirm.
+	if got := string(LLToUpper("ß")); got != "ß" {
+		t.Errorf("LLToUpper(ß) = %q, want ß (no SS expansion)", got)
+	}
+}
+
 func TestUnescapeURL(t *testing.T) {
 	cases := map[string]string{
 		"Hello%20World%21": "Hello World!",
