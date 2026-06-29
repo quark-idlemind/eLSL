@@ -385,7 +385,7 @@ func LLMD5String(message String, nonce Integer) String {
 // confirmed 2026-06-15.)
 func LLComputeHash(message, algorithm String) String {
 	m := []byte(string(message))
-	switch string(algorithm) {
+	switch strings.ToLower(string(algorithm)) {
 	case "md5":
 		s := md5.Sum(m)
 		return String(hex.EncodeToString(s[:]))
@@ -418,7 +418,7 @@ func LLComputeHash(message, algorithm String) String {
 // "Hello, Avatar!", "sha1") == "ffCDntkagRO5mIEtd2tYzM2Bg8I=".)
 func LLHMAC(privateKey, message, algorithm String) String {
 	var h func() hash.Hash
-	switch string(algorithm) {
+	switch strings.ToLower(string(algorithm)) {
 	case "md5":
 		h = md5.New
 	case "sha1":
