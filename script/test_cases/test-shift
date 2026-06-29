@@ -1,0 +1,27 @@
+NAME:	shift
+INPUT:	foo
+	foo() {
+		llOwnerSay((string)(1 << 32));
+		llOwnerSay((string)(1 << 33));
+		llOwnerSay((string)(5 << 64));
+		llOwnerSay((string)(256 >> 40));
+		llOwnerSay((string)(1 << -1));
+		llOwnerSay((string)(256 >> -1));
+		llOwnerSay((string)(-8 >> 1));
+		llOwnerSay((string)(1 << 31));
+		llOwnerSay((string)(-1 >> 1));
+		llOwnerSay((string)(256 >> 8));
+	}
+OUTPUT:
+	foo() {
+		llOwnerSay("1");
+		llOwnerSay("2");
+		llOwnerSay("5");
+		llOwnerSay("1");
+		llOwnerSay("-2147483648");
+		llOwnerSay("0");
+		llOwnerSay("-4");
+		llOwnerSay("-2147483648");
+		llOwnerSay("-1");
+		llOwnerSay("1");
+	}

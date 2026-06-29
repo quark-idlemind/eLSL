@@ -1,0 +1,20 @@
+NAME:	llList2String vector/rotation keeps 6-decimal list repr (no 5-dec cast fold)
+INPUT:	foo
+	foo() {
+		llOwnerSay(llList2String([<1,2,3>], 0));
+		llOwnerSay(llList2String([<1,2,3,4>], 0));
+		llOwnerSay(llList2String([42], 0));
+		llOwnerSay(llList2String([3.75], 0));
+	}
+RESULT:
+	<1.000000, 2.000000, 3.000000>
+	<1.000000, 2.000000, 3.000000, 4.000000>
+	42
+	3.750000
+OUTPUT:
+	foo() {
+		llOwnerSay(llList2String((list)(<1, 2, 3>), 0));
+		llOwnerSay(llList2String((list)(<1, 2, 3, 4>), 0));
+		llOwnerSay("42");
+		llOwnerSay("3.750000");
+	}

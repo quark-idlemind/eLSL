@@ -955,6 +955,14 @@ func listFuncElemType(name string) KeyWord {
 // converting cast) rather than produce SL's fixed zero/empty value.
 func listFuncFoldOK(name string, elemType KeyWord) bool {
 	switch name {
+	case "llList2String":
+		// llList2String renders a vector/rotation with the 6-decimal LIST
+		// representation, e.g. "<1.000000, 2.000000, 3.000000>", NOT the
+		// 5-decimal "(string)<1,2,3>" cast -- so folding to a (string)
+		// typecast would change the output. Bail for those types; every
+		// other element type's list representation matches its (string)
+		// cast. (Round 116, in-world.)
+		return elemType != VECTOR && elemType != QUATERNION
 	case "llList2Key":
 		return elemType == STRING || elemType == LLKEY
 	case "llList2Vector":

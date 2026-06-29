@@ -144,9 +144,11 @@ INPUT:	foo(<1.5, 2.5, 3.5>)
 		list a;
 		llOwnerSay(llList2String(a + v, 0));
 	}
+RESULT:
+	<1.500000, 2.500000, 3.500000>
 OUTPUT:
 	foo(vector v) {
-		llOwnerSay((string)v);
+		llOwnerSay(llList2String([] + v, 0));
 	}
 
 
@@ -156,9 +158,11 @@ INPUT:	foo(<0.5, 0.5, 0.5, 0.5>)
 		list a;
 		llOwnerSay(llList2String(a + r, 0));
 	}
+RESULT:
+	<0.500000, 0.500000, 0.500000, 0.500000>
 OUTPUT:
 	foo(rotation r) {
-		llOwnerSay((string)r);
+		llOwnerSay(llList2String([] + r, 0));
 	}
 
 

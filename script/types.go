@@ -1263,17 +1263,15 @@ func (i *IntConstant) Binop(op KeyWord, e Expression) Expression {
 			}
 			return &IntConstant{yy: i.yy, Val: i.Val % t.Int().Val}
 		case SHIFT_LEFT:
-			if t.Int().Val < 0 {
-				i.yy.Errorf("Negaitve shift %d %v %v %v"+Newline, t.Int().Val, i, op, e)
-				return &IntConstant{yy: i.yy}
-			}
-			return &IntConstant{yy: i.yy, Val: i.Val << t.Int().Val}
+			// SL/Mono mask the shift count to its low 5 bits
+			// (count & 31): counts >= 32 wrap (1<<32 == 1) and a
+			// negative count is taken unsigned (-1 -> 31). int32 <<
+			// wraps mod 2^32, matching SL. (Round 115 in-world.)
+			return &IntConstant{yy: i.yy, Val: i.Val << uint(t.Int().Val&31)}
 		case SHIFT_RIGHT:
-			if t.Int().Val < 0 {
-				i.yy.Errorf("Negaitve shift %d %v %v %v"+Newline, t.Int().Val, i, op, e)
-				return &IntConstant{yy: i.yy}
-			}
-			return &IntConstant{yy: i.yy, Val: i.Val >> t.Int().Val}
+			// Arithmetic (sign-extending) right shift, count masked to
+			// low 5 bits like SHIFT_LEFT; int32 >> is arithmetic in Go.
+			return &IntConstant{yy: i.yy, Val: i.Val >> uint(t.Int().Val&31)}
 		case BOOLEAN_OR:
 			if i.Val != 0 || t.Int().Val != 0 {
 				return &IntConstant{yy: i.yy, Val: 1}
