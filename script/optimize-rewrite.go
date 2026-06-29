@@ -976,6 +976,10 @@ func listFuncFoldOK(name string, elemType KeyWord) bool {
 		return elemType != VECTOR && elemType != QUATERNION
 	case "llList2Key":
 		return elemType == STRING || elemType == LLKEY
+	case "llList2Integer", "llList2Float":
+		// Returns 0 for vector/rotation elements (no conversion path in LSL);
+		// string/key/integer/float all inter-convert (parse-or-truncate).
+		return elemType != VECTOR && elemType != QUATERNION
 	case "llList2Vector":
 		return elemType == VECTOR
 	case "llList2Rot", "llList2Quaternion":

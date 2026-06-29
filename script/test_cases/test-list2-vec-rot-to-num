@@ -1,0 +1,19 @@
+NAME:	llList2Float/Integer with vector/rotation elements returns 0 (not a fold)
+INPUT:	foo
+	foo() {
+		float vf = llList2Float([<1,2,3>], 0);
+		integer vi = llList2Integer([<1,2,3>], 0);
+		float qf = llList2Float([<1,0,0,0>], 0);
+		integer qi = llList2Integer([<1,0,0,0>], 0);
+		llOwnerSay((string)vf + " " + (string)vi + " " + (string)qf + " " + (string)qi);
+	}
+RESULT:
+	0.000000 0 0.000000 0
+OUTPUT:
+	foo() {
+		float vf = llList2Float((list)(<1, 2, 3>), 0);
+		integer vi = llList2Integer((list)(<1, 2, 3>), 0);
+		float qf = llList2Float((list)(<1, 0, 0, 0>), 0);
+		integer qi = llList2Integer((list)(<1, 0, 0, 0>), 0);
+		llOwnerSay((string)vf + " " + (string)vi + " " + (string)qf + " " + (string)qi);
+	}
