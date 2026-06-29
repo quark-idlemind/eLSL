@@ -484,10 +484,17 @@ func floatFloatOp(op script.KeyWord, a, b float64) Value {
 	case '*':
 		return FloatVal(float64(x * y))
 	case '/':
+		// SL raises a runtime Math Error when a float division's divisor is
+		// zero OR the result is NaN (0/0, inf/inf, or a NaN operand). A result
+		// of Infinity is fine (inf/2.0, 2.0/1e-40). (D24, in-world Round 133.)
 		if y == 0 {
-			panic(fmt.Sprintf("divide by zero"))
+			panic(fmt.Sprintf("Math Error"))
 		}
-		return FloatVal(float64(x / y))
+		z := x / y
+		if z != z { // NaN
+			panic(fmt.Sprintf("Math Error"))
+		}
+		return FloatVal(float64(z))
 	case '%':
 		return FloatVal(float64(int32(x) % int32(y)))
 	case '<':
@@ -640,11 +647,17 @@ func rotationOp(op script.KeyWord, lv, rv Value) Value {
 		}
 	case '*':
 		if rv.kind == KRotation {
-			return rotMul(lv, rv)
+			// LSL rotation `a * b` composes as "apply a, then b", so that
+			// v * (a*b) == (v*a)*b. With vectorRotate using r*v*conj(r), that
+			// identity requires the Hamilton product with operands REVERSED:
+			// a*b == b (x) a. (D23, in-world Round 130.)
+			return rotMul(rv, lv)
 		}
 	case '/':
 		if rv.kind == KRotation {
-			return rotMul(lv, rotConjugate(rv))
+			// a / b = a * b^-1; under the reversed-operand convention that is
+			// conj(b) (x) a.
+			return rotMul(rotConjugate(rv), lv)
 		}
 	case script.EQ:
 		if rv.kind == KRotation {
@@ -675,11 +688,13 @@ func rotConjugate(r Value) Value {
 }
 
 func vectorRotate(v, r Value) Value {
-	// v * r  (apply rotation to vector)
-	// Use formula: v' = r^-1 * (v,0) * r (as quaternion product)
-	// Equivalent LSL: v rotated by r
+	// v * r  (apply rotation r to vector v). The correct LSL formula is
+	// v' = r * (v,0) * r^-1 (rotate +X by +90 about Z -> +Y, in-world D22).
+	// The previous code used r^-1 * v * r, which applies the INVERSE rotation
+	// (+X -> -Y). The `/` (vector / rotation) path passes the conjugate of r
+	// here, so it correctly yields the inverse rotation.
 	vq := RotationVal(v.vval[0], v.vval[1], v.vval[2], 0)
-	res := rotMul(rotConjugate(r), rotMul(vq, r))
+	res := rotMul(rotMul(r, vq), rotConjugate(r))
 	return VectorVal(res.rval[0], res.rval[1], res.rval[2])
 }
 

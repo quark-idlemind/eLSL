@@ -34,6 +34,25 @@ func TestInvertedRanges(t *testing.T) {
 	}
 }
 
+// TestUnescapeURLMalformed checks that llUnescapeURL stops at the first
+// malformed % escape and returns the prefix decoded so far, matching SL (D20,
+// in-world Round 124 / explore exp-124b).
+func TestUnescapeURLMalformed(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"ab%ZZcd", "ab"},     // non-hex after %
+		{"ab%2", "ab"},        // truncated escape at end
+		{"ab%", "ab"},         // lone %
+		{"%41%ZZ%42", "A"},    // decode %41, stop at %ZZ, drop %42
+		{"ok%20here", "ok here"},
+		{"a+b", "a+b"},        // '+' is literal (not space)
+	}
+	for _, c := range cases {
+		if got := string(LLUnescapeURL(String(c.in))); got != c.want {
+			t.Errorf("LLUnescapeURL(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
 // TestStringTrim checks SL's llStringTrim bitmask semantics, ground-truthed
 // in-world (see ../Fix-Plan.md item 2.16).
 func TestStringTrim(t *testing.T) {
@@ -312,7 +331,7 @@ func TestUnescapeURL(t *testing.T) {
 		"caf%C3%A9":        "café",
 		"a%2fb":            "a/b",  // lowercase hex accepted
 		"a+b":              "a+b",  // '+' is not decoded
-		"100%":             "100%", // trailing '%' with no hex digits is literal
+		"100%":             "100",  // SL stops at a malformed trailing '%' (D20, in-world)
 	}
 	for in, want := range cases {
 		if got := LLUnescapeURL(String(in)); string(got) != want {

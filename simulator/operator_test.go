@@ -407,6 +407,49 @@ func TestRotationArithmetic(t *testing.T) {
 			} }`,
 			"<0.50000, 1.50000, 2.50000, 3.50000>",
 		},
+		{
+			// vector * rotation applies the rotation (NOT its inverse):
+			// +X rotated +90 about Z -> +Y. In-world ground truth (D22,
+			// explore Round 127); the old code returned <0,-1,0>.
+			"vec_mul_rot_z90",
+			`default { state_entry() {
+				rotation q = <0,0,0.70710678,0.70710678>;
+				llOwnerSay((string)(<1,0,0> * q));
+			} }`,
+			"<0.00000, 1.00000, 0.00000>",
+		},
+		{
+			// vector / rotation applies the INVERSE rotation: +X -> -Y.
+			"vec_div_rot_z90",
+			`default { state_entry() {
+				rotation q = <0,0,0.70710678,0.70710678>;
+				llOwnerSay((string)(<1,0,0> / q));
+			} }`,
+			"<0.00000, -1.00000, 0.00000>",
+		},
+		{
+			// rotation COMPOSITION order: a*b means "apply a then b", so
+			// v*(qx*qz) == (v*qx)*qz. +X is on the X axis (qx leaves it), then
+			// qz takes +X -> +Y. In-world ground truth (D23, explore Round 130);
+			// the old code computed qz*qx and returned <0,0,1>.
+			"rot_compose_xz",
+			`default { state_entry() {
+				rotation qx = <0.70710678,0,0,0.70710678>;
+				rotation qz = <0,0,0.70710678,0.70710678>;
+				llOwnerSay((string)(<1,0,0> * (qx * qz)));
+			} }`,
+			"<0.00000, 1.00000, 0.00000>",
+		},
+		{
+			// opposite order qz*qx -> +X by qz first (+Y) then qx (+Y->+Z).
+			"rot_compose_zx",
+			`default { state_entry() {
+				rotation qx = <0.70710678,0,0,0.70710678>;
+				rotation qz = <0,0,0.70710678,0.70710678>;
+				llOwnerSay((string)(<1,0,0> * (qz * qx)));
+			} }`,
+			"<0.00000, 0.00000, 1.00000>",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -3662,6 +3705,52 @@ default {
         integer x = 5;
         integer y = 0;
         integer z = x % y;
+    }
+}`
+	runScriptOpts(t, src, []string{"no-optimize"})
+}
+
+// TestFloatDivideByZero covers floatFloatOp '/' divisor==0 -> Math Error.
+// SL raises a runtime Math Error on a float divide-by-zero (it does NOT return
+// Infinity), in-world ground truth (D24, explore Round 133).
+func TestFloatDivideByZero(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("expected panic for float divide by zero")
+		} else if r != "Math Error" {
+			t.Fatalf("expected Math Error panic, got %v", r)
+		}
+	}()
+	src := `
+#pragma no-optimize
+default {
+    state_entry() {
+        float x = 5.0;
+        float y = 0.0;
+        float z = x / y;
+    }
+}`
+	runScriptOpts(t, src, []string{"no-optimize"})
+}
+
+// TestFloatDivideNaN covers floatFloatOp '/' NaN-result -> Math Error.
+// SL also errors when a float division yields NaN (here inf/inf); a result of
+// Infinity (e.g. inf/2.0) does NOT error. (D24, explore Round 133.)
+func TestFloatDivideNaN(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("expected panic for NaN-result float divide")
+		} else if r != "Math Error" {
+			t.Fatalf("expected Math Error panic, got %v", r)
+		}
+	}()
+	src := `
+#pragma no-optimize
+default {
+    state_entry() {
+        float inf = llPow(10.0, 40.0);
+        float z = inf / inf;
+        llOwnerSay((string)z);
     }
 }`
 	runScriptOpts(t, src, []string{"no-optimize"})

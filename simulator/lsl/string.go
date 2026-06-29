@@ -291,12 +291,22 @@ func LLUnescapeURL(src String) String {
 	str := string(src)
 	var b []byte
 	for i := 0; i < len(str); {
-		if str[i] == '%' && i+2 < len(str) {
-			if hi, lo := hexNibble(str[i+1]), hexNibble(str[i+2]); hi >= 0 && lo >= 0 {
-				b = append(b, byte(hi<<4|lo))
-				i += 3
-				continue
+		if str[i] == '%' {
+			// SL STOPS at the first malformed escape (a '%' not followed by
+			// two hex digits, including a '%' truncated at the end of the
+			// string) and returns everything decoded so far -- it does NOT
+			// pass the literal "%xx" through. (D20, in-world Round 124:
+			// "%41%ZZ%42" -> "A", "ab%2" -> "ab", "ab%" -> "ab".)
+			if i+2 >= len(str) {
+				break
 			}
+			hi, lo := hexNibble(str[i+1]), hexNibble(str[i+2])
+			if hi < 0 || lo < 0 {
+				break
+			}
+			b = append(b, byte(hi<<4|lo))
+			i += 3
+			continue
 		}
 		b = append(b, str[i])
 		i++
