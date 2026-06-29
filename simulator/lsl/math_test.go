@@ -74,6 +74,38 @@ func TestSLFloatToInt(t *testing.T) {
 	}
 }
 
+// TestLLPowNonFinite verifies SL's non-IEEE-754 llPow behavior for NaN/Inf:
+// pow(nan,0)=NaN and pow(1,inf)=NaN (D28/D29, verified live 2026-06-29,
+// explore/exp-152-nonfinite.lsl). Go's math.Pow returns 1.0 for both.
+func TestLLPowNonFinite(t *testing.T) {
+	nan := Float(math.NaN())
+	inf := Float(math.Inf(1))
+	ninf := Float(math.Inf(-1))
+	if got := LLPow(nan, 0); !math.IsNaN(float64(got)) {
+		t.Errorf("LLPow(nan,0) = %v, want NaN", got)
+	}
+	if got := LLPow(nan, 1); !math.IsNaN(float64(got)) {
+		t.Errorf("LLPow(nan,1) = %v, want NaN", got)
+	}
+	if got := LLPow(1, inf); !math.IsNaN(float64(got)) {
+		t.Errorf("LLPow(1,inf) = %v, want NaN", got)
+	}
+	if got := LLPow(1, ninf); !math.IsNaN(float64(got)) {
+		t.Errorf("LLPow(1,-inf) = %v, want NaN", got)
+	}
+	if got := LLPow(-1, inf); !math.IsNaN(float64(got)) {
+		t.Errorf("LLPow(-1,inf) = %v, want NaN", got)
+	}
+	// pow(inf,0): IEEE 754 says 1.0; SL confirmed 1.0 (live 2026-06-29).
+	if got := LLPow(inf, 0); got != 1.0 {
+		t.Errorf("LLPow(inf,0) = %v, want 1.0", got)
+	}
+	// pow(2,inf): should still be Inf (finite base > 1, infinite exp).
+	if got := LLPow(2, inf); !math.IsInf(float64(got), 1) {
+		t.Errorf("LLPow(2,inf) = %v, want +Inf", got)
+	}
+}
+
 // TestLLFloorCeilRoundInt32Boundary checks llFloor/llCeil/llRound saturate
 // to INT_MIN at the float32 INT_MAX boundary, matching (integer) cast
 // (Report3, sl_bench/verify-int32max-float.lsl).

@@ -32,7 +32,17 @@ func LLSqrt(f Float) Float {
 }
 
 func LLPow(base, exp Float) Float {
-	return Float(math.Pow(float64(base), float64(exp)))
+	b, e := float64(base), float64(exp)
+	// SL does not implement the IEEE 754 special cases "x^0=1" or "1^y=1".
+	// NaN in either argument propagates, and |base|==1 with infinite exp -> NaN.
+	// Verified live 2026-06-29: pow(nan,0)=NaN, pow(1,inf)=NaN (D28/D29).
+	if math.IsNaN(b) || math.IsNaN(e) {
+		return Float(math.NaN())
+	}
+	if math.IsInf(e, 0) && math.Abs(b) == 1.0 {
+		return Float(math.NaN())
+	}
+	return Float(math.Pow(b, e))
 }
 
 func LLFloor(f Float) Integer {
