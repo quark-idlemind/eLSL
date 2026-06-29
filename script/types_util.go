@@ -679,7 +679,7 @@ func constTypecast(t *Typecast) Expression {
 		case INTEGER:
 			return &IntConstant{
 				yy:  t.yy,
-				Val: int32(convertInt(e.Val)),
+				Val: castStringToInt(e.Val),
 			}
 		case FLOAT:
 			return &FloatConstant{

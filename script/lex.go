@@ -765,7 +765,10 @@ func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 		yylval.Errorf("%v", t.err)
 		return 0
 	case integer:
-		yylval.ival = int32(t.i)
+		// SL saturates an integer literal whose magnitude exceeds 0xFFFFFFFF to
+		// 0xFFFFFFFF (= -1) rather than wrapping mod 2^32 (explore Round 146:
+		// `integer a = 9999999999;` -> -1 in SL).
+		yylval.ival = int32(clampUint32(t.i))
 		return INTEGER_CONSTANT
 	case float:
 		yylval.fval = t.f
@@ -1434,11 +1437,11 @@ func (x *yyLex) getHex() *token {
 		case b == 0:
 			return &token{kind: integer, i: v}
 		case b >= '0' && b <= '9':
-			v = (v << 4) | int(b-'0')
+			v = clampUint32((v << 4) | int(b-'0'))
 		case b >= 'a' && b <= 'f':
-			v = (v << 4) | int(10+b-'a')
+			v = clampUint32((v << 4) | int(10+b-'a'))
 		case b >= 'A' && b <= 'F':
-			v = (v << 4) | int(10+b-'A')
+			v = clampUint32((v << 4) | int(10+b-'A'))
 		case bTypes[b]&isStarting != 0:
 			return &token{kind: bad, err: fmt.Sprintf("invalid hex digit: %c", b)}
 
@@ -1458,7 +1461,7 @@ func (x *yyLex) getOctal() *token {
 		case b == 0:
 			return &token{kind: integer, i: v}
 		case b >= '0' && b <= '7':
-			v = v<<3 + int(b-'0')
+			v = clampUint32(v<<3 + int(b-'0'))
 		case b == '8' || b == '9' || bTypes[b]&isStarting != 0:
 			return &token{kind: bad, err: fmt.Sprintf("invalid octal digit: %c", b)}
 		default:
@@ -1477,9 +1480,9 @@ func (x *yyLex) getBinary() *token {
 		case b == 0:
 			return &token{kind: integer, i: v}
 		case b == '0':
-			v <<= 1
+			v = clampUint32(v << 1)
 		case b == '1':
-			v = v<<1 + 1
+			v = clampUint32(v<<1 + 1)
 		case b >= '2' && b <= '9' || bTypes[b]&isStarting != 0:
 			return &token{kind: bad, err: fmt.Sprintf("invalid binary digit: %c", b)}
 		default:
@@ -1502,6 +1505,10 @@ func (x *yyLex) getNumber() *token {
 		case b == 0:
 			return &token{kind: integer, i: v}
 		case b >= '0' && b <= '9':
+			// Do not clamp here: getNumber may still transition to getFloat on a
+			// following '.'/'e', and a float's integer part must keep its true
+			// value.  Integer tokens are saturated at the consumption point
+			// (see yylval.ival assignment in Lex).
 			v = v*10 + int(b-'0')
 		case b == '.':
 			return x.getFloat(float64(v))
@@ -2031,6 +2038,103 @@ func convertInt(s string) int {
 	return v
 }
 
+// clampUint32 saturates a non-negative accumulated literal value to 0xFFFFFFFF.
+// SL parses an integer literal as a 32-bit value and saturates any magnitude
+// beyond 0xFFFFFFFF (= -1 once reinterpreted signed) instead of wrapping it
+// mod 2^32; clamping keeps a pinned accumulator pinned across further digits.
+func clampUint32(v int) int {
+	if v > 0xFFFFFFFF {
+		return 0xFFFFFFFF
+	}
+	return v
+}
+
+// isASCIISpace reports whether b is one of the ASCII whitespace bytes that
+// LSL's runtime (integer)/(float) string casts skip when they appear as a
+// leading prefix (matching C strtol's isspace).
+func isASCIISpace(b byte) bool {
+	switch b {
+	case ' ', '\t', '\n', '\v', '\f', '\r':
+		return true
+	}
+	return false
+}
+
+// trimLeadingASCIISpace drops the leading run of ASCII whitespace from s,
+// which LSL's runtime string-to-number casts ignore.
+func trimLeadingASCIISpace(s string) string {
+	i := 0
+	for i < len(s) && isASCIISpace(s[i]) {
+		i++
+	}
+	return s[i:]
+}
+
+// castStringToInt parses s exactly the way LSL's RUNTIME `(integer)"..."` cast
+// does, which differs from the source lexer (convertIntPart) in several ways
+// confirmed against live SL (explore Round 146):
+//   - leading ASCII whitespace is skipped (" 42" -> 42);
+//   - an optional single sign is honoured for DECIMAL only -- a sign forces the
+//     decimal path, so "0x" after a sign is not hex ("-0x10" reads "-0" -> 0,
+//     "+0x10" -> 0);
+//   - "0x"/"0X" with NO sign is hex; there is no octal/binary/underscore form
+//     ("0b101" reads "0" then stops -> 0);
+//   - a magnitude exceeding 0xFFFFFFFF saturates to 0xFFFFFFFF (= -1), and on
+//     that overflow the sign is ignored ("9999999999" and "-9999999999" -> -1);
+//   - a value within 32 bits wraps two's-complement ("3000000000" -> -1294967296).
+func castStringToInt(s string) int32 {
+	s = trimLeadingASCIISpace(s)
+	neg := false
+	signed := false
+	if len(s) > 0 && (s[0] == '+' || s[0] == '-') {
+		neg = s[0] == '-'
+		signed = true
+		s = s[1:]
+	}
+	var mag uint64
+	overflow := false
+	if !signed && len(s) >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
+		for _, c := range []byte(s[2:]) {
+			var d uint64
+			switch {
+			case c >= '0' && c <= '9':
+				d = uint64(c - '0')
+			case c >= 'a' && c <= 'f':
+				d = uint64(10 + c - 'a')
+			case c >= 'A' && c <= 'F':
+				d = uint64(10 + c - 'A')
+			default:
+				d = 0x10 // sentinel: not a hex digit, stop scanning
+			}
+			if d == 0x10 {
+				break
+			}
+			mag = mag<<4 | d
+			if mag > 0xFFFFFFFF {
+				overflow = true
+			}
+		}
+	} else {
+		for _, c := range []byte(s) {
+			if c < '0' || c > '9' {
+				break
+			}
+			mag = mag*10 + uint64(c-'0')
+			if mag > 0xFFFFFFFF {
+				overflow = true
+			}
+		}
+	}
+	if overflow {
+		return -1 // 0xFFFFFFFF; the sign is discarded on overflow
+	}
+	v := int32(uint32(mag))
+	if neg {
+		v = -v
+	}
+	return v
+}
+
 const (
 	maxFloat = 3.402823466e+38 //lint:ignore U1000 Good to keep this around
 	minFloat = 1.401298464e-45 //lint:ignore U1000 Good to keep this around
@@ -2064,6 +2168,9 @@ func (x *yyLex) float2str(f float64, prec int) string {
 // not 1 (Report3, sl_bench/verify-float-exp-nodecimal.lsl,
 // sl_bench/verify-float-negfrac.lsl).
 func convertFloat(s string) float64 {
+	// LSL's runtime (float) cast skips leading ASCII whitespace ("  3.14" ->
+	// 3.14), confirmed live (explore Round 146).
+	s = trimLeadingASCIISpace(s)
 	if v, ok := nonFiniteFloatValue(s); ok {
 		return v
 	}

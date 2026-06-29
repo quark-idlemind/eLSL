@@ -403,10 +403,58 @@ func TestConvertFloat(t *testing.T) {
 		{"-0.25", -0.25},
 		{"-1.5e2", -150},
 		{"-2.75", -2.75},
+		// SL's (float) cast skips leading ASCII whitespace (explore Round 146).
+		{"  3.14", 3.14},
+		{"\t3.5", 3.5},
+		{"  1e3", 1000},
 	}
 	for _, c := range cases {
 		if got := convertFloat(c.s); got != c.want {
 			t.Errorf("convertFloat(%q) = %v, want %v", c.s, got, c.want)
+		}
+	}
+}
+
+// TestCastStringToInt covers SL's runtime (integer)"..." cast semantics, which
+// differ from the source lexer: leading whitespace is skipped, a sign forces
+// the decimal path (so "0x" after a sign is not hex), there is no octal/binary
+// form, the magnitude saturates to 0xFFFFFFFF (= -1) on overflow ignoring the
+// sign, and an in-range value wraps two's-complement.  All values were verified
+// against live SL (explore Round 146).
+func TestCastStringToInt(t *testing.T) {
+	cases := []struct {
+		s    string
+		want int32
+	}{
+		{"42", 42},
+		{" 42", 42},                 // leading space trimmed
+		{"\t42", 42},                // leading tab trimmed
+		{" \t 9", 9},                // mixed leading whitespace
+		{"  7 ", 7},                 // trailing space ignored
+		{"42abc", 42},               // partial parse
+		{"abc", 0},                  // no digits
+		{"", 0},                     // empty
+		{"-5", -5},                  // signed decimal
+		{"+5", 5},                   // explicit plus
+		{"0x1F", 31},                // hex
+		{"0xff", 255},               // lowercase hex
+		{"0xFFFFFFFF", -1},          // hex at the 32-bit boundary
+		{"0b101", 0},                // no binary form: "0" then stop at 'b'
+		{"0o17", 0},                 // no octal form: "0" then stop at 'o'
+		{"-0x10", 0},                // sign blocks hex: reads "-0" -> 0
+		{"+0x10", 0},                // sign blocks hex: reads "+0" -> 0
+		{"3000000000", -1294967296}, // in-range -> two's-complement wrap
+		{"-3000000000", 1294967296}, // signed in-range
+		{"999999999999", -1},        // overflow -> saturate to -1
+		{"9999999999", -1},          // overflow -> -1
+		{"4294967296", -1},          // 2^32 overflow -> -1
+		{"-9999999999", -1},         // overflow ignores sign
+		{"0x1FFFFFFFF", -1},         // hex overflow -> -1
+		{"-0x1FFFFFFFF", 0},         // signed -> decimal "-0" -> 0
+	}
+	for _, c := range cases {
+		if got := castStringToInt(c.s); got != c.want {
+			t.Errorf("castStringToInt(%q) = %d, want %d", c.s, got, c.want)
 		}
 	}
 }
