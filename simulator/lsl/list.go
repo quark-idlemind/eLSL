@@ -222,6 +222,7 @@ func LLList2ListSlice(src List, start, end, stride, sliceIndex Integer) List {
 //  4. normal -> dest[0..start-1] + src + dest[end+1..], clamping start >= 0
 //     and end <= len(dest)-1 (the start<0-but-end>=0 combination is UNPROBED;
 //     this clamp is the conservative guess).
+//
 // LLListReplaceList replaces the slice [start,end] of dest with src.  The edge
 // behavior is in-world-validated (sl_bench/verify-listreplace-*): each index is
 // normalized once (a single +len for negatives, leaving it possibly still <0 or
@@ -731,11 +732,20 @@ func sortStrided(l List, s, keyIndex int, asc bool) List {
 			group[i] = chunks[idx]
 		}
 		sort.SliceStable(group, func(i, j int) bool {
-			if asc {
-				return listLess(class, group[i][keyIndex], group[j][keyIndex])
-			}
-			return listLess(class, group[j][keyIndex], group[i][keyIndex])
+			return listLess(class, group[i][keyIndex], group[j][keyIndex])
 		})
+		if !asc {
+			// SL's descending llListSort behaves like an ascending stable sort
+			// followed by a full reversal, so records with EQUAL keys come out
+			// in reversed input order (explore Round 148, strided probe). A
+			// reversed comparator would instead keep equal-key records in input
+			// order, which diverges from SL.  Reversing the already-ascending
+			// group reproduces SL's order; for records with distinct keys this
+			// is byte-identical to the reversed-comparator result.
+			for i, j := 0, len(group)-1; i < j; i, j = i+1, j-1 {
+				group[i], group[j] = group[j], group[i]
+			}
+		}
 		for i, idx := range indices {
 			out[idx] = group[i]
 		}

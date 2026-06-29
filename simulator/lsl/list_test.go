@@ -343,6 +343,32 @@ func TestListSortStrided(t *testing.T) {
 	if a, b := LLListSortStrided(probe, 2, 0, 1), LLListSort(probe, 2, 1); !equalLists(a, b) {
 		t.Errorf("llListSortStrided(.,2,0,1)=%v != llListSort(.,2,1)=%v", a, b)
 	}
+
+	// Descending equal-key stability: SL's descending sort behaves like an
+	// ascending stable sort followed by a full reversal, so records with EQUAL
+	// keys come out in REVERSED input order (explore Round 148, in-world).
+	dup := List{
+		String("a"), Integer(2), String("a"), Integer(4), String("a"), Integer(5),
+		String("b"), Integer(1), String("b"), Integer(3), String("b"), Integer(6),
+	}
+	// ascending keeps equal-key records in input order.
+	gotAsc := LLListSort(dup, 2, 1)
+	wantAsc := List{
+		String("a"), Integer(2), String("a"), Integer(4), String("a"), Integer(5),
+		String("b"), Integer(1), String("b"), Integer(3), String("b"), Integer(6),
+	}
+	if !equalLists(gotAsc, wantAsc) {
+		t.Errorf("equal-key asc = %v, want %v", gotAsc, wantAsc)
+	}
+	// descending reverses the whole (record) order.
+	gotDesc := LLListSort(dup, 2, 0)
+	wantDesc := List{
+		String("b"), Integer(6), String("b"), Integer(3), String("b"), Integer(1),
+		String("a"), Integer(5), String("a"), Integer(4), String("a"), Integer(2),
+	}
+	if !equalLists(gotDesc, wantDesc) {
+		t.Errorf("equal-key desc = %v, want %v", gotDesc, wantDesc)
+	}
 }
 
 // TestList2ListSlice checks llList2ListSlice (in-world confirmed 2026-06-15):
