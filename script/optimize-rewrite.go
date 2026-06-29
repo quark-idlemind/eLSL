@@ -283,7 +283,11 @@ func (s *Script) RewriteListLiterals() {
 func foldConstLValue(t *LValue) bool {
 	switch t.Expr.(type) {
 	case *FloatConstant, *IntConstant, *StringConstant:
-		return Replace(t, constEval(t.Expr))
+		val := constEval(t.Expr)
+		if val == nil {
+			return false
+		}
+		return replaceKeyAware(t, val)
 	}
 	return false
 }

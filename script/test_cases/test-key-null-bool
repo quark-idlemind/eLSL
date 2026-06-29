@@ -1,0 +1,19 @@
+NAME:	key-null-bool
+INPUT:	foo
+	foo() {
+		// NULL_KEY is falsy as a key; optimizer must not fold if(NULL_KEY) to always-true.
+		key nk = NULL_KEY;
+		key vk = "12345678-1234-1234-1234-123456789abc";
+		integer a = 1;
+		integer b = 0;
+		if (nk) a = 0;
+		if (vk) b = 1;
+		llOwnerSay((string)a + (string)b);
+	}
+OUTPUT:
+	foo() {
+		integer b = 0;
+		if ((key)"12345678-1234-1234-1234-123456789abc") b = 1;
+		llOwnerSay("1" + (string)b);
+	}
+

@@ -408,7 +408,7 @@ func (s *Script) CheckVars() {
 					}
 				}
 			}
-			Replace(lv, t.Value.Clone().(Expression))
+			replaceKeyAware(lv, t.Value.Clone().(Expression))
 			changed = true
 			propagated = true
 			return true

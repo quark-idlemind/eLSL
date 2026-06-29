@@ -222,7 +222,7 @@ func (s *Script) tryFoldChain(src *Source, initVal Expression, stmts []Statement
 				}
 			}
 		}
-		Replace(lv, currentVal.Clone().(Expression))
+		replaceKeyAware(lv, currentVal.Clone().(Expression))
 		replaced = true
 		return true
 	})
@@ -414,7 +414,7 @@ func (s *Script) tryFoldNonConstList(src *Source, initVal Expression, stmts []St
 			}
 			return true
 		}
-		Replace(lv, initVal.Clone().(Expression))
+		replaceKeyAware(lv, initVal.Clone().(Expression))
 		replaced = true
 		return true
 	})
@@ -902,7 +902,7 @@ func (s *Script) tryFoldGlobal(decl *VariableDecl, uid UniqueID, initVal Express
 				}
 			}
 		}
-		Replace(lv, currentVal.Clone().(Expression))
+		replaceKeyAware(lv, currentVal.Clone().(Expression))
 		replaced = true
 		return true
 	})

@@ -161,6 +161,9 @@ func isNumeric(v interface{}) KeyWord {
 	}
 }
 
+// nullUUID is the LSL NULL_KEY value; a key equal to it is falsy.
+const nullUUID = "00000000-0000-0000-0000-000000000000"
+
 func isFalse(v Node) (b bool) {
 	switch t := v.(type) {
 	case *FloatConstant:
@@ -169,6 +172,16 @@ func isFalse(v Node) (b bool) {
 		return t.Val == 0
 	case *StringConstant:
 		return t.Val == ""
+	case *Typecast:
+		// (key)string is falsy when the decoded value is empty or NULL_KEY.
+		// Any other key value requires UUID validation; be conservative (unknown).
+		if t.Type == LLKEY {
+			if sc, ok := t.Value.(*StringConstant); ok {
+				val := decodeLSLString(sc.Val)
+				return val == "" || val == nullUUID
+			}
+		}
+		return false
 	case *List:
 		return len(t.Exprs) == 0
 	case *CompoundExpression:
@@ -194,6 +207,10 @@ func isTrue(v Node) (b bool) {
 		return t.Val != 0
 	case *StringConstant:
 		return t.Val != ""
+	case *Typecast:
+		// (key)string: never claim truthy -- we'd need UUID validation to be sure.
+		// The isFalse case handles the NULL_KEY / empty cases explicitly.
+		return false
 	case *List:
 		return len(t.Exprs) != 0
 	case *CompoundExpression:
@@ -209,6 +226,19 @@ func isTrue(v Node) (b bool) {
 	default:
 		return false
 	}
+}
+
+// replaceKeyAware replaces lv with val. When lv has LLKEY type, val is a
+// StringConstant, and lv is used as a boolean condition, wraps val in a
+// (key) cast so that isFalse/isTrue apply key-specific truthiness (NULL_KEY
+// is falsy) instead of string truthiness (any non-empty string is truthy).
+func replaceKeyAware(lv *LValue, val Expression) bool {
+	if lv.Type == LLKEY {
+		if _, ok := val.(*StringConstant); ok && isBoolContext(lv) {
+			return Replace(lv, &Typecast{yy: lv.yy, Type: LLKEY, Value: val})
+		}
+	}
+	return Replace(lv, val)
 }
 
 func isNumber(e Expression) bool {
