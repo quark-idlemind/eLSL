@@ -2776,11 +2776,20 @@ type Typecast struct {
 
 func (t *Typecast) GetType() KeyWord { return t.Type }
 func (t *Typecast) String() string {
+	s := t.Value.String()
 	switch t.Value.(type) {
-	case NumericConstant, *LValue, *StringConstant, *Call, *CompoundExpression:
-		return fmt.Sprintf("(%v)%v", t.Type, t.Value)
+	case NumericConstant:
+		// Some NumericConstants emit as a cast expression, e.g. FloatConstant{Inf}
+		// emits as (float)"inf".  (list)(float)"inf" is a syntax error in SL because
+		// two consecutive cast tokens are not valid.  Wrap with parens in that case.
+		if s != "" && s[0] == '(' {
+			return fmt.Sprintf("(%v)(%v)", t.Type, s)
+		}
+		return fmt.Sprintf("(%v)%v", t.Type, s)
+	case *LValue, *StringConstant, *Call, *CompoundExpression:
+		return fmt.Sprintf("(%v)%v", t.Type, s)
 	default:
-		return fmt.Sprintf("(%v)(%v)", t.Type, t.Value)
+		return fmt.Sprintf("(%v)(%v)", t.Type, s)
 	}
 }
 func (t *Typecast) variableStatus(uid UniqueID) VStatus {

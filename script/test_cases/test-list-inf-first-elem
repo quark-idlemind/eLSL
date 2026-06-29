@@ -1,0 +1,11 @@
+NAME:	list-inf-first-elem
+INPUT:	foo
+	foo() {
+		// (list)(float)"inf" is a syntax error in SL (two consecutive casts);
+		// the non-finite float constant must be wrapped in parens.
+		float inf = (float)"inf";
+		llOwnerSay(llList2CSV([inf, -inf, 1.0]));
+	}
+OUTPUT:
+	foo() { llOwnerSay(llList2CSV((list)((float)"inf") + -(float)"inf" + 1.0)); }
+
