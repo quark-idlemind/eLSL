@@ -1,0 +1,13 @@
+NAME:	float constant arithmetic uses float32 precision, not float64
+INPUT:	foo
+	foo() {
+		// 1.0e10 has ULP of 1024 in float32. Subtracting 9.999999e9
+		// which rounds to 9999998976 in float32 gives 1024, not 1000.
+		float a = 1.0e10 - 9.999999e9;
+		// 1/3 in float32 rounds up to 0.33333334; must NOT fold to 0.3333333.
+		float b = 1.0 / 3.0;
+		llOwnerSay((string)a + " " + (string)b);
+	}
+OUTPUT:
+	foo() { llOwnerSay("1024.000000 0.333333"); }
+

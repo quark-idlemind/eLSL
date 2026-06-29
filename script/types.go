@@ -707,13 +707,13 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 		case LEQ:
 			return boolInt(a <= b)
 		case '+':
-			return tof(f.Val + f2.Float().Val)
+			return tof(float64(a + b))
 		case '-':
-			return tof(f.Val - f2.Float().Val)
+			return tof(float64(a - b))
 		case '*':
-			return tof(f.Val * f2.Float().Val)
+			return tof(float64(a * b))
 		case '/':
-			return tof(f.Val / f2.Float().Val)
+			return tof(float64(a / b))
 		default:
 			return nil
 		}
