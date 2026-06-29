@@ -39,12 +39,12 @@ func TestInvertedRanges(t *testing.T) {
 // in-world Round 124 / explore exp-124b).
 func TestUnescapeURLMalformed(t *testing.T) {
 	cases := []struct{ in, want string }{
-		{"ab%ZZcd", "ab"},     // non-hex after %
-		{"ab%2", "ab"},        // truncated escape at end
-		{"ab%", "ab"},         // lone %
-		{"%41%ZZ%42", "A"},    // decode %41, stop at %ZZ, drop %42
+		{"ab%ZZcd", "ab"},  // non-hex after %
+		{"ab%2", "ab"},     // truncated escape at end
+		{"ab%", "ab"},      // lone %
+		{"%41%ZZ%42", "A"}, // decode %41, stop at %ZZ, drop %42
 		{"ok%20here", "ok here"},
-		{"a+b", "a+b"},        // '+' is literal (not space)
+		{"a+b", "a+b"}, // '+' is literal (not space)
 	}
 	for _, c := range cases {
 		if got := string(LLUnescapeURL(String(c.in))); got != c.want {
@@ -67,6 +67,14 @@ func TestStringTrim(t *testing.T) {
 	}
 	if got := LLStringTrim(" x ", 3); got != "x" {
 		t.Errorf(`LLStringTrim(" x ", 3) = %q, want "x"`, got)
+	}
+	// Full C isspace() ASCII set is trimmed -- including vertical tab (0x0B)
+	// and form feed (0x0C) -- but no Unicode whitespace (explore Round 147).
+	if got := LLStringTrim("\v\f\r\t\n X \n\t\r\f\v", 3); got != "X" {
+		t.Errorf(`LLStringTrim(all-ws) = %q, want "X"`, got)
+	}
+	if got := LLStringTrim("\u00a0X\u00a0", 3); got != "\u00a0X\u00a0" {
+		t.Errorf(`LLStringTrim(NBSP) = %q, want NBSP (U+00A0) unchanged`, got)
 	}
 }
 
@@ -329,9 +337,9 @@ func TestUnescapeURL(t *testing.T) {
 	cases := map[string]string{
 		"Hello%20World%21": "Hello World!",
 		"caf%C3%A9":        "café",
-		"a%2fb":            "a/b",  // lowercase hex accepted
-		"a+b":              "a+b",  // '+' is not decoded
-		"100%":             "100",  // SL stops at a malformed trailing '%' (D20, in-world)
+		"a%2fb":            "a/b", // lowercase hex accepted
+		"a+b":              "a+b", // '+' is not decoded
+		"100%":             "100", // SL stops at a malformed trailing '%' (D20, in-world)
 	}
 	for in, want := range cases {
 		if got := LLUnescapeURL(String(in)); string(got) != want {

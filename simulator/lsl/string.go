@@ -147,12 +147,13 @@ func LLToLower(s String) String {
 // LLStringTrim treats mode as a bitmask: bit 0x1 trims the head, bit 0x2
 // trims the tail, and 0 is a no-op (probed in-world, Fix-Plan.md item 2.16
 // -- llStringTrim(" x ", 0) returns " x " unchanged, not trimmed).  Both
-// sides use the ASCII whitespace set " \t\n\r"; Go's strings.TrimSpace's
-// wider Unicode set is NOT used here since it would also strip e.g. NBSP
-// (UNPROBED but almost certainly wrong for SL).
+// sides use the C isspace() ASCII set " \t\n\v\f\r" (codes 9-13 and 32);
+// confirmed in-world (explore Round 147: vertical tab 0x0B and form feed 0x0C
+// ARE trimmed, but NBSP/U+2003 are NOT).  Go's strings.TrimSpace's wider
+// Unicode set is NOT used since it would also strip e.g. NBSP.
 func LLStringTrim(s String, mode Integer) String {
 	str := string(s)
-	const cutset = " \t\n\r"
+	const cutset = " \t\n\v\f\r"
 	if mode&0x1 != 0 {
 		str = strings.TrimLeft(str, cutset)
 	}
