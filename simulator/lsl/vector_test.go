@@ -62,6 +62,32 @@ func TestRotBetween(t *testing.T) {
 	approxQ(t, "same", LLRotBetween(Vector{X: 1}, Vector{X: 1}), 0, 0, 0, 1)
 }
 
+// TestVecNormNaN verifies D31: llVecNorm of a vector with NaN component returns
+// <0,0,0>, not <NaN,NaN,NaN>. Live SL confirmed 2026-06-29.
+func TestVecNormNaN(t *testing.T) {
+	nan := Float(math.NaN())
+	got := LLVecNorm(Vector{X: nan, Y: 0, Z: 0})
+	if got != (Vector{}) {
+		t.Errorf("LLVecNorm(<NaN,0,0>) = %v, want <0,0,0>", got)
+	}
+	// Zero vector still returns zero vector.
+	if got := LLVecNorm(Vector{}); got != (Vector{}) {
+		t.Errorf("LLVecNorm(<0,0,0>) = %v, want <0,0,0>", got)
+	}
+}
+
+// TestRot2AngleZeroQuat verifies D32: llRot2Angle(<0,0,0,0>) = 0 in live SL,
+// not pi (as the acos formula gives). Fixed to use atan2(|xyz|, s) 2026-06-29.
+func TestRot2AngleZeroQuat(t *testing.T) {
+	if got := LLRot2Angle(Quaternion{}); got != 0 {
+		t.Errorf("LLRot2Angle(<0,0,0,0>) = %v, want 0", got)
+	}
+	// Identity rotation <0,0,0,1> still gives 0.
+	if got := LLRot2Angle(Quaternion{S: 1}); math.Abs(float64(got)) > 1e-6 {
+		t.Errorf("LLRot2Angle(identity) = %v, want 0", got)
+	}
+}
+
 func TestSRGB(t *testing.T) {
 	approxV(t, "l2s", LLLinear2sRGB(Vector{X: 0.1, Y: 0.5, Z: 1.0}), 0.34919, 0.73536, 1.0)
 	approxV(t, "s2l", LLsRGB2Linear(Vector{X: 0.1, Y: 0.5, Z: 1.0}), 0.01002, 0.21404, 1.0)

@@ -8,7 +8,9 @@ import (
 
 func LLVecNorm(v Vector) Vector {
 	mag := math.Sqrt(float64(v.X*v.X + v.Y*v.Y + v.Z*v.Z))
-	if mag == 0 {
+	// SL returns <0,0,0> when the magnitude is zero, NaN, or Inf (D31).
+	// !(mag > 0) catches all three: 0, NaN, and negative (impossible but safe).
+	if !(mag > 0) || math.IsInf(mag, 0) {
 		return Vector{}
 	}
 	return Vector{
@@ -43,13 +45,12 @@ func LLRot2Euler(r Quaternion) Vector {
 }
 
 func LLRot2Angle(r Quaternion) Float {
-	s := float64(r.S)
-	if s > 1 {
-		s = 1
-	} else if s < -1 {
-		s = -1
-	}
-	return Float(2 * math.Acos(s))
+	x, y, z, s := float64(r.X), float64(r.Y), float64(r.Z), float64(r.S)
+	// Use atan2(|xyz|, s) which handles the zero quaternion correctly:
+	// <0,0,0,0> -> atan2(0,0) = 0 matching live SL (D32).  The acos formula
+	// gave 2*acos(0) = pi for the zero quaternion.
+	xyz := math.Sqrt(x*x + y*y + z*z)
+	return Float(2 * math.Atan2(xyz, s))
 }
 
 func LLRot2Axis(r Quaternion) Vector {
