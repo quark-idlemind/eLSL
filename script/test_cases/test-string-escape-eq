@@ -1,0 +1,17 @@
+NAME:	string-escape-eq
+INPUT:	foo
+	foo() {
+		// \t in LSL is 4 spaces; fold must decode before comparing.
+		llOwnerSay((string)("\t" == "    "));
+		llOwnerSay((string)("\n" == "\n"));
+		llOwnerSay((string)("\t" == " "));
+		llOwnerSay((string)("\\" == "\\"));
+	}
+OUTPUT:
+	foo() {
+		llOwnerSay("1");
+		llOwnerSay("1");
+		llOwnerSay("0");
+		llOwnerSay("1");
+	}
+

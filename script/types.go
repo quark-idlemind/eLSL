@@ -2582,7 +2582,7 @@ func (s *StringConstant) Binop(op KeyWord, e Expression) Expression {
 		return &StringConstant{yy: s.yy, Val: s.Val + es.Val}
 	case EQ:
 		v := int32(0)
-		if s.Val == es.Val {
+		if decodeLSLString(s.Val) == decodeLSLString(es.Val) {
 			v = 1
 		}
 		return &IntConstant{yy: s.yy, Val: v}
