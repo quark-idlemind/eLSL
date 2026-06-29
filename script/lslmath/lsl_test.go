@@ -142,6 +142,7 @@ func TestLLLog(t *testing.T) {
 		{0, 0},
 		{-1.0, 0},
 		{1.0, 0},
+		{float32(math.NaN()), 0}, // NaN -> 0: SL treats NaN as non-positive (D30)
 		{2.7182818, 0.99999992},
 		{1000.0, 6.9077552},
 	}
@@ -158,6 +159,7 @@ func TestLLLog10(t *testing.T) {
 		{0, 0, 0},
 		{-1.0, 0, 0},
 		{1.0, 0, 0},
+		{float32(math.NaN()), 0, 0}, // NaN -> 0 (D30)
 		{1000.0, 3.0, 0},
 		// log10(e): 1 ULP platform difference observed.
 		{2.7182818, 0.43429448, 1},

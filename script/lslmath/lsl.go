@@ -19,14 +19,16 @@ func LLAsin(x float32) float32 {
 }
 
 func LLLog(x float32) float32 {
-	if x <= 0.0 {
+	// SL returns 0 for any non-positive-real input, including NaN.
+	// !(x > 0) catches negative, zero, AND NaN (NaN comparisons are false).
+	if !(x > 0.0) {
 		return 0.0
 	}
 	return float32(math.Log(float64(x)))
 }
 
 func LLLog10(x float32) float32 {
-	if x <= 0.0 {
+	if !(x > 0.0) {
 		return 0.0
 	}
 	return float32(math.Log10(float64(x)))
