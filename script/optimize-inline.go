@@ -130,16 +130,6 @@ func mkString(call *Call, val string) *StringConstant {
 	return &StringConstant{parent: call.parent, yy: call.yy, Val: encodeLSLString(val)}
 }
 
-func mkVector(call *Call, x, y, z float32) *Vector {
-	return &Vector{
-		parent: call.parent,
-		yy:     call.yy,
-		X:      mkFloat32(call, x),
-		Y:      mkFloat32(call, y),
-		Z:      mkFloat32(call, z),
-	}
-}
-
 func mkQuaternion(call *Call, x, y, z, s float32) *Quaternion {
 	return &Quaternion{
 		parent: call.parent,
