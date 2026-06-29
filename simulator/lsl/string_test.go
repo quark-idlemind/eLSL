@@ -45,6 +45,11 @@ func TestUnescapeURLMalformed(t *testing.T) {
 		{"%41%ZZ%42", "A"}, // decode %41, stop at %ZZ, drop %42
 		{"ok%20here", "ok here"},
 		{"a+b", "a+b"}, // '+' is literal (not space)
+		// A decoded NUL terminates the C string (D27, Round 149): the rest is
+		// dropped, including a trailing valid escape.
+		{"a%00b", "a"},
+		{"%00xyz", ""},
+		{"a%20%00%20b", "a "},
 	}
 	for _, c := range cases {
 		if got := string(LLUnescapeURL(String(c.in))); got != c.want {

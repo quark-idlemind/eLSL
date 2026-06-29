@@ -305,9 +305,19 @@ func LLUnescapeURL(src String) String {
 			if hi < 0 || lo < 0 {
 				break
 			}
-			b = append(b, byte(hi<<4|lo))
+			if dec := byte(hi<<4 | lo); dec == 0 {
+				// A decoded NUL terminates the string: SL treats the result as a
+				// C string, so "a%00b" unescapes to "a" (D27, in-world Round 149:
+				// llStringLength == 1, the "b" is dropped).
+				break
+			} else {
+				b = append(b, dec)
+			}
 			i += 3
 			continue
+		}
+		if str[i] == 0 { // a literal NUL likewise terminates
+			break
 		}
 		b = append(b, str[i])
 		i++
