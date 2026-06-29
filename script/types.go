@@ -418,10 +418,16 @@ func (c *Case) ExpandWith(e Expression) Expression {
 		}
 		return e
 	}
+	// The switch expression `e` is shared by Switch.Expand across every case and
+	// is used here once per case value.  Each EQ comparison must get its OWN
+	// copy: a single Node placed in multiple AST slots has one parent pointer,
+	// so a later pass that rewrites one occurrence (e.g. CheckVars propagating a
+	// write-once-constant switch value) corrupts the others and Replace panics.
+	// Clone at every use; see the same invariant in Range.Expand.
 	b := makeSafe(&Binop{
 		yy:    c.Exprs[0].YY(),
 		Op:    EQ,
-		Left:  e,
+		Left:  e.Clone().(Expression),
 		Right: makeSafe(c.Exprs[0]),
 	})
 	for _, expr := range c.Exprs[1:] {
@@ -432,7 +438,7 @@ func (c *Case) ExpandWith(e Expression) Expression {
 			Right: makeSafe(&Binop{
 				yy:    expr.YY(),
 				Op:    EQ,
-				Left:  e,
+				Left:  e.Clone().(Expression),
 				Right: expr,
 			}),
 			Left: b,
@@ -2715,9 +2721,17 @@ func (s *Switch) Expand() Statement {
 		}
 		b.Statements = append(b.Statements, fif)
 	}
+	// Every $break in the switch must jump to the SAME end label.  Allocate it
+	// once (lazily, so a switch with no break emits no label) and reuse it for
+	// all breaks -- allocating a fresh label per break made each break jump to a
+	// distinct label while only the last one was ever emitted, so every break
+	// but the last targeted an undefined label (invalid LSL; a crash under the
+	// simulator).
 	b.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		if br, ok := n.(*Break); ok {
-			s.Label = s.yy.lex.nextLabel()
+			if s.Label == "" {
+				s.Label = s.yy.lex.nextLabel()
+			}
 			n.Parent().Replace(n, &Jump{
 				parent: br.parent,
 				yy:     s.yy,

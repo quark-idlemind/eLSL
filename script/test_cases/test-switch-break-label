@@ -1,0 +1,72 @@
+// Regression for two $switch bugs found by differential probing.
+//
+// (1) Multiple-$break label: Switch.Expand allocated a FRESH end label for every
+//     $break (s.Label = nextLabel() inside the per-break walk) but emitted only
+//     the last one, so every break except the last jumped to an UNDEFINED label
+//     -- invalid LSL that will not compile in SL and crashes the simulator. The
+//     fix allocates the end label once and routes all breaks to it.
+//
+// (2) Constant switch value crash: the switch expression node was shared by
+//     every lowered "expr == case" comparison (one Node in many AST slots). When
+//     the value was a write-once constant, CheckVars const-propagated into the
+//     shared node and Replace panicked ("Replace *LValue, *IntConstant (N == M)
+//     failed"). The fix clones the expression at each comparison (Case.ExpandWith).
+//
+// These run as RESULT dual-runs: the unoptimized path executes the lowered
+// jumps/labels directly, so a regression of (1) faults the simulator and a
+// regression of (2) panics the optimizer -- both now surface as failures.
+
+NAME: switch value-mode with a break in every case reaches each case
+INPUT:
+	#pragma enhanced $switch $case
+	check(integer x) {
+	    $switch (x) {
+	        $case 1: llOwnerSay("one"); $break;
+	        $case 2: llOwnerSay("two"); $break;
+	        $case 3: llOwnerSay("three"); $break;
+	    }
+	}
+	default {
+	    state_entry() {
+	        check(2);
+	        check(1);
+	        check(3);
+	        check(9);
+	    }
+	}
+RESULT:
+	two
+	one
+	three
+
+NAME: constant switch value does not crash the optimizer
+INPUT:
+	#pragma enhanced $switch $case
+	default {
+	    state_entry() {
+	        integer x = 2;
+	        $switch (x) {
+	            $case 1: llOwnerSay("one"); $break;
+	            $case 2: llOwnerSay("two"); $break;
+	            $case 3: llOwnerSay("three"); $break;
+	        }
+	    }
+	}
+RESULT:
+	two
+
+NAME: constant switch value, multi-value case, no break
+INPUT:
+	#pragma enhanced $switch $case
+	default {
+	    state_entry() {
+	        integer x = 3;
+	        $switch (x) {
+	            $case 1, 2: llOwnerSay("low");
+	            $case 3, 4: llOwnerSay("high");
+	            default: llOwnerSay("other");
+	        }
+	    }
+	}
+RESULT:
+	high

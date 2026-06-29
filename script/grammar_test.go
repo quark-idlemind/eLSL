@@ -104,6 +104,20 @@ func simOwnerSay(scr *script.Script) string {
 	return strings.TrimSpace(buf.String())
 }
 
+// safeSimOwnerSay runs simOwnerSay but converts a simulator panic into a
+// returned error instead of crashing the whole test binary.  The simulator
+// implements jump/break/return via panic(signal); a miscompile that emits an
+// unbalanced jump (or a runtime fault) would otherwise abort every test.
+func safeSimOwnerSay(scr *script.Script) (out string, panicked interface{}) {
+	defer func() {
+		if r := recover(); r != nil {
+			panicked = r
+		}
+	}()
+	out = simOwnerSay(scr)
+	return
+}
+
 func runTest(name string) bool {
 	if len(tests) == 0 {
 		return true
@@ -209,7 +223,15 @@ func runSimTest(tt *script.Test, name string, t *testing.T) bool {
 			t.Errorf("%s: parse failed", label)
 			return false
 		}
-		got := simOwnerSay(r.Script)
+		got, panicked := safeSimOwnerSay(r.Script)
+		if panicked != nil {
+			// A simulator panic (e.g. an unbalanced jump/break or a runtime
+			// math error) must not abort the whole test binary -- report it as
+			// a failure for this case and keep going.
+			t.Errorf("%s: simulator panicked: %v", label, panicked)
+			pass = false
+			continue
+		}
 		if got != want {
 			t.Errorf("%s:\nGot:  %q\nWant: %q", label, got, want)
 			pass = false

@@ -854,6 +854,34 @@ This was latent for a long time: `$egnar` had only OUTPUT tests, which baked in
 the buggy expansion; no RESULT test ever ran a reverse loop.  RESULT dual-run
 coverage now in `test-result-egnar`.
 
+### $switch lowering: one end label, and clone the switch value per case
+
+`Switch.Expand` lowers `$switch (e) { $case k: ... }` to an `if (e == k) ...`
+chain.  Two correctness rules, both found by differential probing of a constant
+switch with `$break`s:
+
+- **All `$break`s share ONE end label.**  The per-break walk must allocate
+  `s.Label` once (lazily) and route every break to it.  Allocating a fresh
+  `nextLabel()` per break (the original bug) emitted a distinct label for each
+  break but appended only the last one, so every break but the last jumped to an
+  **undefined** label -- invalid LSL that will not compile in SL and faults the
+  simulator.  The optimizer elides a break-jump that is a trivial fall-through,
+  so simple switches looked fine, but a `$break` nested inside a conditional
+  survives into the optimized output and reached SL-bound code.
+
+- **Clone the switch value at every comparison.**  `Case.ExpandWith` must place a
+  fresh `e.Clone()` in each `e == k` Binop, never the same node.  A single Node
+  has one parent pointer; sharing the switch-expression LValue across every
+  comparison meant that when the value was a write-once constant, `CheckVars`
+  const-propagated into the shared node and `Replace` panicked (so any
+  `$switch(constant)` with >=2 cases failed to compile).  Note `cloneExpr()` does
+  **not** clone an `*LValue` (it returns the node unchanged) -- use the `Clone()`
+  method.  Same invariant as `Range.Expand`'s per-slot `Clone()`.
+
+Both had only condition-mode (`$switch { $case cond: }`, no `$break`) OUTPUT
+tests; value-mode switches with breaks were untested.  RESULT/regression
+coverage now in `test-switch-break-label`.
+
 ### Struct-array references resolve after parsing, not in the grammar
 
 `arr[i].field` (a `StructFieldRef` with a non-nil `Index`) and
