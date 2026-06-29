@@ -1100,7 +1100,19 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	body.Statements = append(decls, body.Statements...)
 	reparent(body)
 
-	// Substitute parameters throughout the body.
+	// A parameter read more than once must get a SEPARATE copy of the argument at
+	// each use.  One Node placed in several .Expr slots has a single parent
+	// pointer, so when a later pass rewrites one occurrence -- e.g.
+	// constant-propagating a vector argument into a field base -- it corrupts the
+	// others, emitting invalid LSL like "<1,2,3>.y" or faulting the optimizer
+	// (the shared base trips FoldWriteChains' Replace).  This must cover ANY
+	// multiply-used parameter, not just field-base ones: with nested inlining an
+	// outer parameter that is not itself a field base (passed straight into an
+	// inner call) still ends up shared across the inner call's field bases.  Keep
+	// the first occurrence on the original node and clone only the rest, so the
+	// common single-use case is byte-for-byte unchanged.  (This branch runs only
+	// for side-effect-free arguments, so cloning duplicates no work.)
+	usedArg := map[*Variable]bool{}
 	body.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		e, ok := n.(*LValue)
 		if !ok {
@@ -1131,7 +1143,12 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 				reparent(e)
 			}
 		} else {
-			sub := wrapExpr(p)
+			arg := p
+			if usedArg[v] {
+				arg = p.Clone().(Expression)
+			}
+			usedArg[v] = true
+			sub := wrapExpr(arg)
 			if inlineNeedsCast(p.GetType(), v.Type) {
 				// The call boundary performs an implicit argument->parameter
 				// conversion (int->float, string->key, key->string).  Direct

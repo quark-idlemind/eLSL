@@ -344,6 +344,26 @@ func globalEval(e Expression) Expression {
 	return nil
 }
 
+// unwrapInlineExpr follows the .Expr overlay that the inliner sets on a
+// substituted parameter LValue -- possibly a chain of them from nested
+// inlining -- plus any CompoundExpression wrappers, returning the underlying
+// substituted expression.  A bare variable (Expr == nil) is returned as-is.
+func unwrapInlineExpr(e Expression) Expression {
+	for {
+		switch t := e.(type) {
+		case *LValue:
+			if t.Expr == nil {
+				return e
+			}
+			e = t.Expr
+		case *CompoundExpression:
+			e = t.Expr
+		default:
+			return e
+		}
+	}
+}
+
 func constEval(e Expression) Expression {
 	if isConstant(e) {
 		return e
@@ -389,6 +409,20 @@ func constEval(e Expression) Expression {
 				left := constEval(t.Left)
 				if left == nil && isConstant(t.Left) {
 					left = t.Left
+				}
+				if left == nil {
+					// An inline-substituted parameter used as a field base is an
+					// LValue whose .Expr overlay carries the argument.  See
+					// through it (possibly a chain of overlays from nested
+					// inlining) so a constant vector/rotation argument folds --
+					// otherwise the substitution leaves invalid LSL like
+					// "<1,2,3>.x" (the base of a component access must be an
+					// addressable variable).
+					if u := unwrapInlineExpr(t.Left); u != nil {
+						if left = constEval(u); left == nil && isConstant(u) {
+							left = u
+						}
+					}
 				}
 				var comp Expression
 				switch vec := left.(type) {

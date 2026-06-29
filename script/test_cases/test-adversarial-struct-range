@@ -101,7 +101,7 @@ OUTPUT:
 	        {
 	            integer s = 0;
 	            integer i;
-	            for (i = 0; i < ([1, 2, 3, 4] != []); i += 2) s += llList2Integer((list)1 + 2 + 3 + 4, i + 1);
+	            for (i = 0; i < ((list)1 + 2 + 3 + 4 != []); i += 2) s += llList2Integer((list)1 + 2 + 3 + 4, i + 1);
 
 	            __v_00003 = s;
 	        }

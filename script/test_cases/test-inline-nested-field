@@ -1,0 +1,98 @@
+// Regression for a nested-inline + vector/rotation field-access bug found by
+// differential probing.
+//
+// When an inline function passes its own parameter to another inline function
+// (e.g. len2(v) { return dot(v, v); }), the inliner substituted the SAME
+// argument Node at every parameter use.  A Node has one parent pointer, so once
+// a vector argument was constant-propagated into one field base the other
+// occurrences were corrupted: the optimizer either emitted invalid LSL like
+// "<1,2,3>.y" (the base of a component access must be an addressable variable)
+// or, with three field components, faulted in FoldWriteChains' Replace.
+//
+// Fixes: (1) the inliner clones the argument at each additional parameter use
+// (optimize-autoinline.go), and (2) constEval sees through the inliner's .Expr
+// overlay chain so a substituted constant vector/rotation field access folds
+// (unwrapInlineExpr in types_util.go).  These run as RESULT dual-runs; the
+// constant cases also fold to a single literal, and the non-constant case must
+// keep a valid "p.x" form.
+
+NAME: nested inline, constant vector dot product
+INPUT:
+	#pragma enhanced auto-inline
+	$inline float dot(vector a, vector b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
+	$inline float len2(vector v) { return dot(v, v); }
+	default {
+	    state_entry() {
+	        vector p = <1.0, 2.0, 2.0>;
+	        llOwnerSay((string)len2(p));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("9.000000");
+	    }
+	}
+RESULT:
+	9.000000
+
+NAME: nested inline, outer param used once, inner field base twice
+INPUT:
+	#pragma enhanced auto-inline
+	$inline float gx(vector a) { return a.x + a.y; }
+	$inline float once(vector v) { return gx(v); }
+	default {
+	    state_entry() {
+	        vector p = <1.0, 2.0, 3.0>;
+	        llOwnerSay((string)once(p));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("3.000000");
+	    }
+	}
+RESULT:
+	3.000000
+
+NAME: nested inline, constant rotation, all four components
+INPUT:
+	#pragma enhanced auto-inline
+	$inline float rs(rotation r) { return r.x + r.y + r.z + r.s; }
+	$inline float rr(rotation q) { return rs(q) + rs(q); }
+	default {
+	    state_entry() {
+	        rotation a = <1.0, 2.0, 3.0, 4.0>;
+	        llOwnerSay((string)rr(a));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("20.000000");
+	    }
+	}
+RESULT:
+	20.000000
+
+NAME: nested inline, non-constant vector keeps a valid field base
+INPUT:
+	#pragma enhanced auto-inline
+	$inline float dt(vector a, vector b) { return a.x*b.x + a.y*b.y; }
+	$inline float l2(vector v) { return dt(v, v); }
+	default {
+	    state_entry() {
+	        vector p = llGetPos();
+	        llOwnerSay((string)l2(p));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector p = llGetPos();
+	        llOwnerSay((string)(p.x * p.x + p.y * p.y));
+	    }
+	}
+RESULT:
+	0.000000
