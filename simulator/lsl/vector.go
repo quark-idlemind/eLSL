@@ -139,7 +139,7 @@ func LLRotBetween(a, b Vector) Quaternion {
 		// back to cross(a, Y) when a is (anti)parallel to X.
 		cx, cy, cz := 0.0, az, -ay // cross(a, <1,0,0>)
 		if cx*cx+cy*cy+cz*cz < 1e-12 {
-			cx, cy, cz = -az, 0.0, ax // cross(a, <0,1,0>)
+			cx, cy, cz = 0.0-az, 0.0, ax // cross(a, <0,1,0>): 0.0-az avoids -0
 		}
 		m := math.Sqrt(cx*cx + cy*cy + cz*cz)
 		return Quaternion{X: Float(cx / m), Y: Float(cy / m), Z: Float(cz / m), S: 0}
