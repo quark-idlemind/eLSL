@@ -2,6 +2,7 @@ package lsl
 
 import (
 	"math"
+	"math/big"
 	"strconv"
 	"strings"
 )
@@ -76,8 +77,13 @@ func FormatFloatPrecZ(f float64, prec int, nz NegZero) string {
 	if math.IsNaN(f) {
 		return "NaN"
 	}
-	g7, _ := strconv.ParseFloat(strconv.FormatFloat(float64(float32(f)), 'g', 7, 32), 64)
-	s := strconv.FormatFloat(g7, 'f', prec, 64)
+	// Round to 7 significant digits (SL's G7 rule) via float32, then convert
+	// the 'g' string to fixed notation using big.Float so that round numbers
+	// like "1e+38" become "100000000000000000000000000000000000000.000000"
+	// instead of the float64-exact "99999999999999997748809823456034029568.000000".
+	g7str := strconv.FormatFloat(float64(float32(f)), 'g', 7, 32)
+	bf, _ := new(big.Float).SetPrec(256).SetString(g7str)
+	s := bf.Text('f', prec)
 	if len(s) > 0 && s[0] == '-' {
 		allZero := true
 		for _, c := range s[1:] {

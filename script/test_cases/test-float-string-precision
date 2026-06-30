@@ -16,3 +16,9 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)16777217.0); } }
 OUTPUT:
 	default { state_entry() { llOwnerSay("16777216.0000000"); } }
+
+NAME:	(string)llPow(10,38) folds to the 7-sig-fig decimal, not the float64 exact value
+INPUT:
+	default { state_entry() { llOwnerSay((string)llPow(10.0, 38.0)); } }
+RESULT:
+	100000000000000000000000000000000000000.000000

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -2155,8 +2156,15 @@ func (x *yyLex) float2str(f float64, prec int) string {
 	// significant digits first so a large-magnitude value folds to what SL
 	// would print at runtime -- e.g. (string)16777216.0 is "16777220.000000",
 	// not "16777216.000000".
-	g7, _ := strconv.ParseFloat(strconv.FormatFloat(float64(float32(f)), 'g', 7, 32), 64)
-	return strconv.FormatFloat(g7, 'f', prec, 64)
+	//
+	// Use big.Float to convert the 7-sig-fig string ("1e+38") to fixed
+	// notation ("100000000000000000000000000000000000000.000000") without
+	// going back through float64.  ParseFloat("1e+38", 64) would return the
+	// nearest float64 to 1e38, which in %.6f prints as the wrong value
+	// "99999999999999997748809823456034029568.000000".
+	g7str := strconv.FormatFloat(float64(float32(f)), 'g', 7, 32)
+	bf, _ := new(big.Float).SetPrec(256).SetString(g7str)
+	return bf.Text('f', prec)
 }
 
 // convertFloat parses s the way LSL's (float) string cast does.  The sign
