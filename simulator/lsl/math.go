@@ -117,7 +117,7 @@ func LLModPow(base, exp, mod Integer) Integer {
 		e >>= 1
 		b = b * b % m
 	}
-	return Integer(uint32(r))
+	return Integer(uint32(r % m))
 }
 
 // LLGenerateKey returns a fully random 128-bit UUID.  Live SL fills ALL four
