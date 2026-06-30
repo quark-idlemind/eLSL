@@ -3249,6 +3249,30 @@ default {
 	}
 }
 
+// -- applyArith: non-list lhs + list rhs (D38) --------------------------------
+
+func TestApplyArith_nonListPlusList(t *testing.T) {
+	// Covers the "non-list + list" path: x + [a,b] = [x,a,b].
+	// Was panicking with "applyArith: unhandled op + on KInt, KList".
+	src := `
+#pragma no-optimize
+default {
+    state_entry() {
+        list a = 0 + [1, 2];
+        list b = "x" + [1, 2];
+        list c = 3.14 + [1, 2];
+        llOwnerSay((string)llGetListLength(a) + " " + llList2String(a, 0));
+        llOwnerSay((string)llGetListLength(b) + " " + llList2String(b, 0));
+        llOwnerSay((string)llGetListLength(c) + " " + llList2String(c, 0));
+    }
+}`
+	got := runScriptOpts(t, src, []string{"no-optimize"})
+	want := "3 0\n3 x\n3 3.140000"
+	if got != want {
+		t.Errorf("nonListPlusList: got %q, want %q", got, want)
+	}
+}
+
 // -- vectorOp: integer mult/div, rotation div, cross product -----------------
 
 func TestVectorOp_intMult(t *testing.T) {

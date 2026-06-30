@@ -356,6 +356,14 @@ func applyArith(op script.KeyWord, lv, rv Value) Value {
 		return boolVal(lv.IsTrue() || rv.IsTrue())
 	}
 
+	// Non-list + list: prepend lv to the list (LSL: x + [a,b] = [x,a,b])
+	if op == '+' && rv.kind == KList {
+		result := make([]Value, 0, 1+len(rv.lval))
+		result = append(result, lv)
+		result = append(result, rv.lval...)
+		return ListVal(result)
+	}
+
 	// Numeric / aggregate ops depend on type combination
 	switch lv.kind {
 	case KInt:
