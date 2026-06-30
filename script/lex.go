@@ -1760,7 +1760,6 @@ func getQuotedWord(line []byte) (string, []byte) {
 	x := bytes.IndexAny(line[1:], `"`)
 	if x < 0 {
 		return "", line
-		x = len(line)
 	}
 	return string(line[1 : x+1]), bytes.TrimSpace(line[x+2:])
 }
