@@ -356,8 +356,10 @@ func applyArith(op script.KeyWord, lv, rv Value) Value {
 		return boolVal(lv.IsTrue() || rv.IsTrue())
 	}
 
-	// Non-list + list: prepend lv to the list (LSL: x + [a,b] = [x,a,b])
-	if op == '+' && rv.kind == KList {
+	// Non-list + list: prepend lv to the list (LSL: x + [a,b] = [x,a,b]).
+	// A list-left operand (list + list, list + elem) is concatenation and
+	// must fall through to listOp; only a genuine NON-list left lands here.
+	if op == '+' && lv.kind != KList && rv.kind == KList {
 		result := make([]Value, 0, 1+len(rv.lval))
 		result = append(result, lv)
 		result = append(result, rv.lval...)

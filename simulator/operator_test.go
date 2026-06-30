@@ -3273,6 +3273,32 @@ default {
 	}
 }
 
+// TestApplyArith_listPlusList_runtime guards the regression where the
+// "non-list + list" prepend branch (D38) also intercepted a LIST left
+// operand, turning list+list concatenation into a single nested element
+// ([1,2]+[3,4] -> [[1,2],3,4], length 3 instead of [1,2,3,4], length 4).
+// The optimizer folds constant list literals, so this must run with
+// no-optimize to exercise applyArith's runtime concatenation path.
+func TestApplyArith_listPlusList_runtime(t *testing.T) {
+	src := `
+#pragma no-optimize
+default {
+    state_entry() {
+        list a = [1, 2];
+        list b = [3, 4];
+        list r = a + b;       // list + list -> concat (4 elements)
+        list s = a + 5;       // list + scalar -> append (3 elements)
+        llOwnerSay((string)llGetListLength(r) + " " + llList2String(r, 2));
+        llOwnerSay((string)llGetListLength(s) + " " + llList2String(s, 2));
+    }
+}`
+	got := runScriptOpts(t, src, []string{"no-optimize"})
+	want := "4 3\n3 5"
+	if got != want {
+		t.Errorf("listPlusList runtime: got %q, want %q", got, want)
+	}
+}
+
 // -- vectorOp: integer mult/div, rotation div, cross product -----------------
 
 func TestVectorOp_intMult(t *testing.T) {
