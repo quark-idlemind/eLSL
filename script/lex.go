@@ -1421,7 +1421,6 @@ func (x *yyLex) nextToken1() (t *token) {
 			}
 			return &token{kind: bad, err: fmt.Sprintf("a syntax error: %d (%q)", b, rune(b))}
 		}
-		panic("cannot reach")
 	}
 }
 
