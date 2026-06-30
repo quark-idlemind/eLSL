@@ -1,0 +1,15 @@
+NAME:	llList2Float/Integer with key element returns 0 (not a type-error fold)
+INPUT:	foo
+	foo() {
+		integer i = llList2Integer([(key)"42"], 0);
+		float f = llList2Float([(key)"3.14"], 0);
+		llOwnerSay((string)i + " " + (string)f);
+	}
+RESULT:
+	0 0.000000
+OUTPUT:
+	foo() {
+		integer i = llList2Integer((list)((key)"42"), 0);
+		float f = llList2Float((list)((key)"3.14"), 0);
+		llOwnerSay((string)i + " " + (string)f);
+	}
