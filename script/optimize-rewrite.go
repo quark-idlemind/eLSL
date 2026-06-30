@@ -1339,13 +1339,12 @@ func listElemReorderSafe(se Expression, others []Expression) bool {
 	return true
 }
 
-// groupIfBinop wraps e in parentheses if it is a *Binop, so that
-// [a, b+c] -> (list)a + (b+c) rather than (list)a + b + c.
-// groupIfBinop wraps e in parentheses when it would otherwise produce
-// invalid syntax as the immediate operand of a (list) cast or a binary +.
-// Binop needs parens to avoid precedence ambiguity.
-// Typecast needs parens because SL's parser rejects "(list)(type)..." --
-// two consecutive cast tokens are not valid without an intervening paren.
+// groupIfBinop wraps e in parentheses when it would otherwise produce invalid
+// syntax as the immediate operand of a (list) cast or a binary +:
+//   - a *Binop needs parens to avoid precedence ambiguity, so that
+//     [a, b+c] -> (list)a + (b+c) rather than (list)a + b + c;
+//   - a *Typecast needs parens because SL's parser rejects "(list)(type)..." --
+//     two consecutive cast tokens are not valid without an intervening paren.
 func groupIfBinop(yy yySymType, e Expression) Expression {
 	switch e.(type) {
 	case *Binop, *Typecast:
