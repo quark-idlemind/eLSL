@@ -393,6 +393,9 @@ func TestList2ListSlice(t *testing.T) {
 		{4, 2, 2, 0, List{Integer(0), Integer(2), Integer(4), Integer(6)}, "inverted covering all"},
 		{6, 0, 3, 0, List{Integer(0), Integer(6)}, "inverted single rows"},
 		{5, 1, 3, 0, List{Integer(0), Integer(5)}, "inverted stride 3"},
+		// D41: sliceIndex >= stride must return empty (not read adjacent elements)
+		{0, 3, 1, 1, List{}, "stride=1 slice=1 out of range"},
+		{0, 6, 2, 2, List{}, "stride=2 slice=2 out of range"},
 	}
 	for _, c := range cases {
 		got := LLList2ListSlice(L, c.start, c.end, c.stride, c.slice)

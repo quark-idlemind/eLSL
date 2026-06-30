@@ -188,6 +188,9 @@ func LLList2ListSlice(src List, start, end, stride, sliceIndex Integer) List {
 	if off < 0 {
 		off += step
 	}
+	if off < 0 || off >= step {
+		return List{} // sliceIndex out of range for stride: empty result
+	}
 	st := lslIdx(start, n)
 	en := lslIdx(end, n)
 	result := List{}
