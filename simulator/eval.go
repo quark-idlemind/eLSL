@@ -342,10 +342,12 @@ func compoundOp(op script.KeyWord) script.KeyWord {
 func applyArith(op script.KeyWord, lv, rv Value) Value {
 	switch op {
 	case script.NEQ:
-		// The optimizer rewrites llGetListLength(x) -> (x != []).
-		// Detect the pattern and return the actual length.
-		if lv.kind == KList && rv.kind == KList && len(rv.lval) == 0 {
-			return IntVal(int32(len(lv.lval)))
+		// list != list returns the DIFFERENCE in lengths, not a boolean
+		// (verified live 2026-07-01, sl_bench/verify-sim-review.lsl P2:
+		// [1,2,3] != [5] is 2 and [5] != [1,2,3] is -2).  The optimizer's
+		// llGetListLength(x) -> (x != []) rewrite is the rv-empty case.
+		if lv.kind == KList && rv.kind == KList {
+			return IntVal(int32(len(lv.lval)) - int32(len(rv.lval)))
 		}
 		return boolVal(!valEqual(lv, rv))
 	case script.EQ:
@@ -550,19 +552,12 @@ func listOp(op script.KeyWord, lv, rv Value) Value {
 		// list subtraction: remove occurrences of rv from lv
 		return lv
 	case script.EQ:
-		// The optimizer rewrites llGetListLength(x) -> (x != []).
-		// Comparing against an empty list returns the length-as-boolean (0 = empty).
-		if len(rv.lval) == 0 {
-			return boolVal(len(lv.lval) == 0)
-		}
+		// list == list compares lengths only.
 		return boolVal(len(lv.lval) == len(rv.lval))
 	case script.NEQ:
-		// The optimizer rewrites llGetListLength(x) -> (x != []).
-		// Return the actual length so integer arithmetic works correctly.
-		if len(rv.lval) == 0 {
-			return IntVal(int32(len(lv.lval)))
-		}
-		return boolVal(len(lv.lval) != len(rv.lval))
+		// list != list is the difference in lengths (see applyArith, which
+		// normally intercepts EQ/NEQ before listOp is reached).
+		return IntVal(int32(len(lv.lval)) - int32(len(rv.lval)))
 	}
 	panic(fmt.Sprintf("listOp: unhandled op %v", op))
 }

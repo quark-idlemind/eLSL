@@ -33,7 +33,11 @@ func LLList2Integer(l List, i Integer) Integer {
 	case Integer:
 		return x
 	case Float:
-		return Integer(x)
+		// Out-of-range floats saturate to INT_MIN like every SL float->int
+		// conversion; a raw Go conversion is implementation-defined (verified
+		// live 2026-07-01, sl_bench/verify-sim-review.lsl P3:
+		// llList2Integer([3000000000.0], 0) == -2147483648).
+		return SLFloatToInt(x)
 	case String:
 		return Integer(ParseLSLInt(string(x)))
 	}

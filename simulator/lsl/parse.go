@@ -203,6 +203,22 @@ func nonFiniteFloatValue(s string, neg bool) (float32, bool) {
 // yields 0.  The result is rounded to float32 (SL's cast is single
 // precision).
 func ParseLSLFloat(s string) float32 {
+	v, _, ok := ParseLSLFloatPrefix(s)
+	if !ok {
+		return 0
+	}
+	return v
+}
+
+// ParseLSLFloatPrefix parses an LSL float at the start of s with the same
+// rules as ParseLSLFloat, additionally returning the number of bytes consumed
+// and ok=false when s does not begin with a valid number (which ParseLSLFloat
+// cannot distinguish from a parsed zero).  The consumed count follows strtod:
+// a full "infinity" prefix eats 8 characters, a bare "inf" prefix 3, "nan" 3.
+// The vector/rotation string casts need both extras: their components parse
+// with these rules but must be followed IMMEDIATELY by the ',' separator
+// (see parseComponents).
+func ParseLSLFloatPrefix(s string) (float32, int, bool) {
 	i := 0
 	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
 		i++
@@ -214,7 +230,11 @@ func ParseLSLFloat(s string) float32 {
 		i++
 	}
 	if v, ok := nonFiniteFloatValue(s[i:], neg); ok {
-		return v
+		n := 3 // "inf" / "nan"
+		if strings.HasPrefix(strings.ToLower(s[i:]), "infinity") {
+			n = 8
+		}
+		return v, i + n, true
 	}
 	if i+1 < len(s) && s[i] == '0' && (s[i+1] == 'x' || s[i+1] == 'X') {
 		j := i + 2
@@ -227,7 +247,7 @@ func ParseLSLFloat(s string) float32 {
 			if neg {
 				f = -f
 			}
-			return float32(f)
+			return float32(f), j, true
 		}
 		// "0x" with no following hex digits: falls through to decimal
 		// parsing of the leading "0".
@@ -244,7 +264,7 @@ func ParseLSLFloat(s string) float32 {
 		}
 	}
 	if j == i || (j == i+1 && s[i] == '.') {
-		return 0
+		return 0, 0, false
 	}
 	end := j
 	// Optional exponent, only if it's followed by digits.
@@ -267,9 +287,9 @@ func ParseLSLFloat(s string) float32 {
 		// (sl_bench/verify-float-exp-nodecimal.lsl: (float)"1e999" ==
 		// Infinity).  Any other error (malformed input) yields 0.
 		if ne, ok := err.(*strconv.NumError); ok && ne.Err == strconv.ErrRange {
-			return float32(f)
+			return float32(f), end, true
 		}
-		return 0
+		return 0, 0, false
 	}
-	return float32(f)
+	return float32(f), end, true
 }

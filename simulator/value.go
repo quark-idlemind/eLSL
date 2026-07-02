@@ -2,7 +2,6 @@ package simulator
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/quark-idlemind/elsl/script"
@@ -124,7 +123,10 @@ func ZeroValue(kw script.KeyWord) Value {
 	case script.STRING:
 		return StringVal("")
 	case script.LLKEY:
-		return KeyVal("00000000-0000-0000-0000-000000000000")
+		// An uninitialized key is the EMPTY string, not NULL_KEY (verified
+		// live 2026-07-01, sl_bench/verify-sim-review.lsl P1: llStringLength
+		// ((string)k) == 0 and (k == NULL_KEY) == 0).
+		return KeyVal("")
 	case script.LIST:
 		return ListVal(nil)
 	case script.VECTOR:
@@ -215,17 +217,10 @@ func (v Value) ToVector() Value {
 		return v
 	}
 	if v.kind == KString || v.kind == KKey {
-		s := strings.TrimSpace(v.sval)
-		if strings.HasPrefix(s, "<") && strings.HasSuffix(s, ">") {
-			s = s[1 : len(s)-1]
-			parts := strings.SplitN(s, ",", 3)
-			if len(parts) == 3 {
-				x, _ := strconv.ParseFloat(strings.TrimSpace(parts[0]), 32)
-				y, _ := strconv.ParseFloat(strings.TrimSpace(parts[1]), 32)
-				z, _ := strconv.ParseFloat(strings.TrimSpace(parts[2]), 32)
-				return VectorVal(x, y, z)
-			}
-		}
+		// The strict-prefix cast grammar lives in lsl.AsVector (see
+		// lsl.parseComponents for the in-world-verified rules).
+		w := lsl.AsVector(lsl.String(v.sval))
+		return VectorVal(float64(w.X), float64(w.Y), float64(w.Z))
 	}
 	return VectorVal(0, 0, 0)
 }
@@ -235,18 +230,8 @@ func (v Value) ToRotation() Value {
 		return v
 	}
 	if v.kind == KString || v.kind == KKey {
-		s := strings.TrimSpace(v.sval)
-		if strings.HasPrefix(s, "<") && strings.HasSuffix(s, ">") {
-			s = s[1 : len(s)-1]
-			parts := strings.SplitN(s, ",", 4)
-			if len(parts) == 4 {
-				x, _ := strconv.ParseFloat(strings.TrimSpace(parts[0]), 32)
-				y, _ := strconv.ParseFloat(strings.TrimSpace(parts[1]), 32)
-				z, _ := strconv.ParseFloat(strings.TrimSpace(parts[2]), 32)
-				sv, _ := strconv.ParseFloat(strings.TrimSpace(parts[3]), 32)
-				return RotationVal(x, y, z, sv)
-			}
-		}
+		w := lsl.AsQuaternion(lsl.String(v.sval))
+		return RotationVal(float64(w.X), float64(w.Y), float64(w.Z), float64(w.S))
 	}
 	return RotationVal(0, 0, 0, 1)
 }

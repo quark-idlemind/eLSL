@@ -405,3 +405,18 @@ func TestList2ListSlice(t *testing.T) {
 		}
 	}
 }
+
+// TestLLList2IntegerFloatSaturation locks in D44: an out-of-range (or
+// non-finite) float element saturates to INT_MIN like every SL float->int
+// conversion, instead of Go's implementation-defined conversion (verified live
+// 2026-07-01, sl_bench/verify-sim-review.lsl P3: llList2Integer(
+// [3000000000.0], 0) == -2147483648).
+func TestLLList2IntegerFloatSaturation(t *testing.T) {
+	l := List{Float(3e9), Float(2.9), Float(-2.9), Float(math.Inf(1)), Float(math.NaN())}
+	want := []Integer{-2147483648, 2, -2, -2147483648, -2147483648}
+	for i, w := range want {
+		if got := LLList2Integer(l, Integer(i)); got != w {
+			t.Errorf("LLList2Integer(l, %d) = %v, want %v", i, got, w)
+		}
+	}
+}

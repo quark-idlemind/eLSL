@@ -2700,9 +2700,10 @@ func TestZeroValue_key_noOptimize(t *testing.T) {
 		llOwnerSay((string)llStringLength((string)k));
 	} }`
 	got := runScriptOpts(t, src, []string{"no-optimize"})
-	// NullKey length is 36
-	if got != "36" {
-		t.Errorf("ZeroValue key: got %q, want 36", got)
+	// An uninitialized key is the EMPTY string, not NULL_KEY (verified live
+	// 2026-07-01, sl_bench/verify-sim-review.lsl P1).
+	if got != "0" {
+		t.Errorf("ZeroValue key: got %q, want 0", got)
 	}
 }
 
@@ -4015,5 +4016,40 @@ func TestRegionSayTo_noTarget(t *testing.T) {
 	got := runScript(t, src)
 	if got != "ok" {
 		t.Errorf("regionSayTo noTarget: got %q, want ok", got)
+	}
+}
+
+// TestListNeqLengthDifference locks in D43: list != list returns the
+// DIFFERENCE in lengths (llGetListLength(a) - llGetListLength(b)), not a 0/1
+// boolean; list == list stays a boolean length comparison (verified live
+// 2026-07-01, sl_bench/verify-sim-review.lsl P2: [1,2,3] != [5] is 2,
+// [5] != [1,2,3] is -2).  The optimizer's llGetListLength(x) -> (x != [])
+// rewrite is the rv-empty special case of the same rule.
+func TestListNeqLengthDifference(t *testing.T) {
+	src := `default { state_entry() {
+		list a = [1, 2, 3];
+		list b = [5];
+		llOwnerSay((string)(a != b) + " " + (string)(b != a) + " "
+			+ (string)(a != a) + " " + (string)(a != []) + " "
+			+ (string)(a == b) + " " + (string)(a == a));
+	} }`
+	got := runScriptOpts(t, src, []string{"no-optimize"})
+	if got != "2 -2 0 3 0 1" {
+		t.Errorf("list ==/!=: got %q, want \"2 -2 0 3 0 1\"", got)
+	}
+}
+
+// TestZeroValueKeyNotNullKey locks in D42: an uninitialized key is the EMPTY
+// string, not NULL_KEY (verified live 2026-07-01,
+// sl_bench/verify-sim-review.lsl P1: llStringLength((string)k) == 0 and
+// (k == NULL_KEY) == 0).
+func TestZeroValueKeyNotNullKey(t *testing.T) {
+	src := `default { state_entry() {
+		key k;
+		llOwnerSay((string)(k == NULL_KEY) + " [" + (string)k + "]");
+	} }`
+	got := runScriptOpts(t, src, []string{"no-optimize"})
+	if got != "0 []" {
+		t.Errorf("default key: got %q, want \"0 []\"", got)
 	}
 }

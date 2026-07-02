@@ -3,8 +3,6 @@ package lsl
 import (
 	"fmt"
 	"math"
-	"strconv"
-	"strings"
 )
 
 type (
@@ -127,35 +125,60 @@ func AsQuaternion(v any) Quaternion {
 	return Quaternion{S: 1}
 }
 
-func parseVector(s string) Vector {
-	s = strings.TrimSpace(s)
-	if strings.HasPrefix(s, "<") && strings.HasSuffix(s, ">") {
-		s = s[1 : len(s)-1]
-		parts := strings.SplitN(s, ",", 3)
-		if len(parts) == 3 {
-			x, _ := strconv.ParseFloat(strings.TrimSpace(parts[0]), 32)
-			y, _ := strconv.ParseFloat(strings.TrimSpace(parts[1]), 32)
-			z, _ := strconv.ParseFloat(strings.TrimSpace(parts[2]), 32)
-			return Vector{Float(x), Float(y), Float(z)}
+// parseComponents parses the "<f,f,..." prefix grammar shared by SL's
+// (vector) and (rotation) string casts (verified live 2026-07-01,
+// sl_bench/verify-sim-review{,2,3}.lsl P4, P7-P12):
+//   - the '<' must be the FIRST character (no leading whitespace: "  <1,2,3>"
+//     is ZERO);
+//   - each component parses like (float)"..." (leading whitespace, sign,
+//     inf/nan, 0x hex, and exponents are all accepted: "<0x10,2,3>" is
+//     <16,2,3> and "<1, 2,3>" is fine);
+//   - the character immediately after each parsed component must be the ','
+//     separator -- whitespace BEFORE a comma is malformed ("<1 ,2,3>" is
+//     ZERO);
+//   - everything after the last component is ignored: no closing '>' is
+//     required and trailing junk is accepted ("<1,2,3", "<1,2,3>junk", and
+//     "<1,2,3,4,5>"-as-rotation all parse).
+//
+// Any malformed component fails the whole cast (ok=false); the callers
+// substitute ZERO_VECTOR / the identity rotation.
+func parseComponents(s string, n int) ([4]float32, bool) {
+	var out [4]float32
+	if len(s) == 0 || s[0] != '<' {
+		return out, false
+	}
+	i := 1
+	for k := 0; k < n; k++ {
+		v, used, ok := ParseLSLFloatPrefix(s[i:])
+		if !ok {
+			return [4]float32{}, false
+		}
+		out[k] = v
+		i += used
+		if k < n-1 {
+			if i >= len(s) || s[i] != ',' {
+				return [4]float32{}, false
+			}
+			i++
 		}
 	}
-	return Vector{}
+	return out, true
+}
+
+func parseVector(s string) Vector {
+	c, ok := parseComponents(s, 3)
+	if !ok {
+		return Vector{}
+	}
+	return Vector{Float(c[0]), Float(c[1]), Float(c[2])}
 }
 
 func parseQuaternion(s string) Quaternion {
-	s = strings.TrimSpace(s)
-	if strings.HasPrefix(s, "<") && strings.HasSuffix(s, ">") {
-		s = s[1 : len(s)-1]
-		parts := strings.SplitN(s, ",", 4)
-		if len(parts) == 4 {
-			x, _ := strconv.ParseFloat(strings.TrimSpace(parts[0]), 32)
-			y, _ := strconv.ParseFloat(strings.TrimSpace(parts[1]), 32)
-			z, _ := strconv.ParseFloat(strings.TrimSpace(parts[2]), 32)
-			sv, _ := strconv.ParseFloat(strings.TrimSpace(parts[3]), 32)
-			return Quaternion{Float(x), Float(y), Float(z), Float(sv)}
-		}
+	c, ok := parseComponents(s, 4)
+	if !ok {
+		return Quaternion{S: 1}
 	}
-	return Quaternion{S: 1}
+	return Quaternion{Float(c[0]), Float(c[1]), Float(c[2]), Float(c[3])}
 }
 
 // formatFloat formats f for list/string conversion (llList2String,
