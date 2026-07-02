@@ -275,6 +275,16 @@ func (s *Script) reorderBody(body *Block) {
 			if d.vd.Value == nil || hasSideEffect(d.vd.Value) {
 				continue
 			}
+			// Separation moves this init to AFTER the whole header, so it is
+			// unsound when anything in the header must run after it.  blockedBy[i]
+			// captures exactly those constraints: a header init that reads this
+			// variable (it would be unblocked by the bare decl and read the zero
+			// init), and -- via the side-effect ordering edges -- a later
+			// side-effecting init (the separated init would move past it and see
+			// its writes).
+			if len(blockedBy[i]) > 0 {
+				continue
+			}
 			savings := d.freq // * 1 byte per access
 			if savings <= zeroInitSeparationCost(d.vd.Type) {
 				continue

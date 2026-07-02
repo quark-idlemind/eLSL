@@ -1,0 +1,69 @@
+// Probes (optimizer review 2026-07-01): ReorderDecls "separation" moves a
+// blocked high-frequency decl's initializer to an assignment placed AFTER the
+// whole declaration header.  That is unsound when anything in the header must
+// run after the init:
+//
+//  1. Another header init reads the separated variable.  The bare decl
+//     unblocks it, so it reads the implicit zero init instead of the value
+//     (integer y = x; saw 0).
+//  2. A later header init has side effects.  The separated init moves past
+//     it and sees its writes (x = w + G evaluated after bump() set G = 100).
+//
+// Both are now rejected by the blockedBy guard in reorderBody: a candidate
+// with any dependency edges pointing at it is never separated.
+NAME: reorderdecls separation with dependent header init
+INPUT:
+	#pragma reorder-decls
+	default {
+	    state_entry() {
+	        integer w = llGetUnixTime() & 0;
+	        integer x = w + 7;
+	        integer y = x;
+	        x = x + 1;
+	        x = x + 1;
+	        x = x + 1;
+	        x = x + 1;
+	        x = x + 1;
+	        x = x + 1;
+	        x = x + 1;
+	        x = x + 1;
+	        x = x + 1;
+	        x = x + 1;
+	        llOwnerSay((string)y);
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	7
+	17
+
+NAME: reorderdecls separation past side-effecting init
+INPUT:
+	#pragma reorder-decls
+	integer G = 5;
+	integer bump() {
+	    G = 100;
+	    return 1;
+	}
+	default {
+	    state_entry() {
+	        integer w = llGetUnixTime() & 0;
+	        integer x = w + G;
+	        integer b = bump();
+	        x = x + 1;
+	        x = x + 1;
+	        x = x + 1;
+	        x = x + 1;
+	        x = x + 1;
+	        x = x + 1;
+	        x = x + 1;
+	        x = x + 1;
+	        x = x + 1;
+	        x = x + 1;
+	        llOwnerSay((string)x);
+	        llOwnerSay((string)b);
+	    }
+	}
+RESULT:
+	15
+	1

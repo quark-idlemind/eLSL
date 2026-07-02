@@ -939,6 +939,61 @@ site (the `flatIdx()` closure), never one shared node reused across slots --
 the targets are LValues, so the clones are pure (see "Before calling
 `node.Clone()`").
 
+### Braceless printing before `else` must not expose a dangling `if` (2026-07-01)
+
+`If.String` (types.go) prints a single-statement body braceless.  Its guard
+only kept braces when the statement was directly an `*If`, but any statement
+that **ends** in an else-less `if` -- a `while`/`for` whose (possibly nested)
+body trails off in one, or an `if/else` chain whose final `else` is open --
+captures the outer `else` when the emitted text is reparsed:
+
+```
+if (a)
+    for (i = 0; i < 2; i++) if (c)   // old printer output
+        llOwnerSay("x");
+else                                  // SL binds this to if(c)!
+    G = 99;
+```
+
+Confirmed in live SL (verify-dangling-braced/braceless.lsl: `G=0` vs `G=99`).
+This is an **OUTPUT-only** bug: the RESULT dual-run executes the AST and never
+sees how the text reparses.  Closed by `elseWouldBind` (types.go), which walks
+the trailing-statement spine (If-without-else -> true; If-with-else -> recurse
+into the else; While/For -> recurse into the body; Do and everything else are
+closed) and forces braces around the body when the `If` has an `else`.  The
+helper is deliberately conservative: a false positive only keeps redundant
+braces.  Regression: `test-result-dangling-else` (its OUTPUT is compared
+textually because the test also has a RESULT section -- the structural-compare
+fallback for plain OUTPUT tests would parse the expected text with the same
+grammar and miss the rebinding).
+
+Rule of thumb: any printer change that can put user statements braceless
+directly before an `else` keyword needs the `elseWouldBind` check.
+
+### ReorderDecls separation must respect everything that depends on the init
+
+`reorderBody` (optimize-declreorder.go) may "separate" a blocked
+high-frequency declaration: emit a bare decl in the fast-slot header and move
+its initializer to an assignment placed **after the entire header**.  Two
+confirmed miscompiles (2026-07-01, both under `#pragma reorder-decls`):
+
+- **Dependent header init.**  `integer x = w; integer y = x;` -- separating
+  `x` unblocked `y` via the bare decl, so `y` read the implicit zero init
+  (`y == 0` instead of `w`).
+- **Moved past a side-effecting init.**  `integer x = w + G;
+  integer b = bump();` where `bump()` writes global `G` -- the separated
+  `x = w + G` ran after `bump()` and saw `G == 100`.
+
+Both are the Reorder sub-pattern of section 1.1 and share one fix: a
+candidate with a non-empty `blockedBy` edge list is never separated.  The
+dependency graph already encodes exactly the two hazards -- a read of the
+candidate by another header init, and (via the side-effect ordering edges,
+which pin every Group-B pair containing a side-effecting init) any
+side-effecting init that originally ran after the candidate.  Regressions:
+`test-result-reorder-sep-blocked` (both cases); the earlier
+`test-result-reorder-sep-dep` covers the separated-vs-separated ordering fixed
+in the 2026-06-09 review.
+
 ## 4. Constancy Checks on Both Sides
 
 Every `HasBinop` implementation in `types.go` (`Vector.Binop`,
