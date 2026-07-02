@@ -1380,7 +1380,11 @@ statement
 	}
 	| startscope switch '(' expression ')' '{' switch_cases '}'
 	{
-		setScope(&yyVAL, yylex, yyDollar)
+		// popScope must mirror the no-expression form above: without it the
+		// switch's scope leaked, so names declared after the switch landed in
+		// the switch scope (labels there became unreachable to earlier jumps,
+		// and same-block redeclarations were silently accepted as shadows).
+		setScope(&yyVAL, yylex, yyDollar).popScope()
 		$7.Expr = $4
 		$7.Mode = $2
 		$$ = yyDollar[2].newBlock([]Statement{$7})

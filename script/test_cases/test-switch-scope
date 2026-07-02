@@ -1,0 +1,36 @@
+// Probe (grammar review 2026-07-01): the `$switch (expr) { ... }` grammar
+// rule opened a startscope but never popped it (the no-expression
+// `$switch { ... }` form did).  Everything parsed after the switch in the
+// enclosing block landed inside the leaked switch scope: a label there was
+// invisible to earlier jumps ("jump target not found"), and a redeclaration
+// of a name from the same block was silently accepted as a shadow.
+NAME: label after switch-with-expression is reachable
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime() & 0;
+	        jump after;
+	        $switch (x) {
+	        $case 1: llOwnerSay("no");
+	        }
+	        @after;
+	        llOwnerSay("ok");
+	    }
+	}
+RESULT:
+	ok
+
+NAME: redeclaration after switch-with-expression is rejected
+INPUT:
+	default {
+	    state_entry() {
+	        integer y = 1;
+	        $switch (y) {
+	        $case 1: llOwnerSay("one");
+	        }
+	        integer y = 2;
+	        llOwnerSay((string)y);
+	    }
+	}
+ERROR:
+	redeclaration of integer y
