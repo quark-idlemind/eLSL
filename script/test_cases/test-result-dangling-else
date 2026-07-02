@@ -1,0 +1,51 @@
+// Probe (optimizer review 2026-07-01): If.String printed a single-statement
+// body block braceless whenever the statement was not directly an *If.  A
+// loop whose body ENDS in an else-less if also captures the outer else when
+// reparsed:
+//
+//	if (a)
+//	    for (i = 0; i < 2; i++) if (c)
+//	        llOwnerSay("x");
+//	else
+//	    G = 99;
+//
+// binds the else to if(c), running G = 99 every loop iteration.  OUTPUT-only
+// bug: the RESULT dual-run executes the AST and cannot see it; the OUTPUT
+// section (re-parsed and structurally compared by the harness) is the guard.
+// Fixed by the elseWouldBind check in If.String, which keeps the braces.
+NAME: dangling else not captured by braceless loop body
+INPUT:
+	integer G = 0;
+	default {
+	    state_entry() {
+	        integer a = llGetUnixTime() > 0;
+	        integer c = llGetUnixTime() < 0;
+	        integer i;
+	        if (a) {
+	            for (i = 0; i < 2; i++)
+	                if (c) llOwnerSay("x");
+	        }
+	        else
+	            G = 99;
+	        llOwnerSay((string)G);
+	    }
+	}
+OUTPUT:
+	integer G = 0;
+
+	default {
+	    state_entry() {
+	        integer a = llGetUnixTime() > 0;
+	        integer c = llGetUnixTime() < 0;
+	        integer i;
+	        if (a) {
+	            for (i = 0; i < 2; i++) if (c)
+	                llOwnerSay("x");
+
+	        } else
+	            G = 99;
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	0

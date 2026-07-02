@@ -972,6 +972,48 @@ func isBlock(n Node) bool {
 
 func (*If) amStatement() {}
 
+// elseWouldBind reports whether statement n, printed braceless directly
+// before this if's "else" keyword, could end with an open (else-less) if that
+// would capture the else when the emitted LSL is reparsed -- the classic
+// dangling-else problem, e.g.
+//
+//	if (a)
+//	    while (b) if (c) f();
+//	else
+//	    g();
+//
+// where the else belongs to if(a) in the AST but a reparse binds it to if(c).
+// Conservative: it may return true for a statement that actually prints its
+// trailing if inside braces, which merely keeps unnecessary braces.
+func elseWouldBind(n Node) bool {
+	switch t := n.(type) {
+	case *If:
+		if t.Else == nil {
+			return true // open if: a following else binds to it
+		}
+		return elseWouldBind(t.Else)
+	case *While:
+		return elseWouldBind(t.Body)
+	case *For:
+		return elseWouldBind(t.Body)
+	case *AStatement:
+		if t.Node == nil {
+			return false
+		}
+		return elseWouldBind(t.Node)
+	case *Block:
+		// A block usually prints braced (closed), but If.String prints a
+		// single-statement body/else block as its bare statement; recurse to
+		// stay safe.
+		if len(t.Statements) == 1 {
+			return elseWouldBind(t.Statements[0])
+		}
+		return false
+	}
+	// Do ends with "while (...);", and everything else ends with ";" or "}".
+	return false
+}
+
 func (i *If) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "if%s(%v)", Space, i.Expr)
@@ -979,8 +1021,15 @@ func (i *If) String() string {
 
 	switch {
 	case !ok:
-		fmt.Fprintf(&b, "%s"+Newline+"%v", i.ProvComment(), indent(i.Body))
-	case len(bb.Statements) != 1 || isIf(bb.Statements[0]):
+		if i.Else != nil && elseWouldBind(i.Body) {
+			// A braceless body ending in an open if would capture our else
+			// on reparse; force braces.
+			fmt.Fprintf(&b, " {%s"+Newline+"%v}"+Space, i.ProvComment(), indent(i.Body))
+		} else {
+			fmt.Fprintf(&b, "%s"+Newline+"%v", i.ProvComment(), indent(i.Body))
+		}
+	case len(bb.Statements) != 1 || isIf(bb.Statements[0]) ||
+		(i.Else != nil && elseWouldBind(bb.Statements[0])):
 		fmt.Fprintf(&b, " %v", i.Body)
 	case isBlock(bb.Statements[0]):
 		fmt.Fprintf(&b, " %v", bb.Statements[0])
