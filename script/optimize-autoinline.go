@@ -369,11 +369,15 @@ func autoIsSimpleVar(e Expression) bool {
 // autoParamIsWritten reports whether variable v is used in a write position
 // anywhere in body.  Write positions include:
 //   - direct assignment: v = expr
-//   - field-component write: v.x = expr, v.y += expr, etc.
+//   - compound assignment: v += expr, etc.
+//   - increment/decrement: v++, v--, ++v, --v
+//   - field-component write: v.x = expr, v.y += expr, v.z++, etc.
 //
 // A temp variable is required when the argument is not a simple variable
 // reference and the parameter appears in any write position, because only
-// a persistent variable can serve as an assignment target.
+// a persistent variable can serve as an assignment target -- substituting a
+// non-variable argument at a ++/-- or assignment site would emit invalid LSL
+// like "++((start & 15) / 2)".
 func autoParamIsWritten(v *Variable, body *Block) bool {
 	found := false
 	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
@@ -388,14 +392,15 @@ func autoParamIsWritten(v *Variable, body *Block) bool {
 		if !ok || sv != v {
 			return true
 		}
-		// Direct write: v is the left side of an assignment operator.
-		if isLValue(lval) {
+		// Direct write: v = expr, v += expr, v++, --v, etc.
+		if autoIsWritten(lval) {
 			found = true
 			return false
 		}
-		// Field write: v.x = expr (parent is '.', and that '.' is an lvalue).
+		// Field write: v.x = expr, v.y += expr, v.z++, etc. (parent is '.',
+		// and that '.' node is itself in a write position).
 		if p, ok2 := lval.Parent().(*Binop); ok2 && p.Op == '.' && Node(p.Left) == Node(lval) {
-			if isLValue(p) {
+			if autoIsWritten(p) {
 				found = true
 				return false
 			}
@@ -403,6 +408,25 @@ func autoParamIsWritten(v *Variable, body *Block) bool {
 		return true
 	})
 	return found
+}
+
+// autoIsWritten reports whether node n occupies a write position: the left
+// side of an assignment operator, the operand of a postfix ++/--, or the
+// operand of a prefix ++/--.  isLValue covers only assignment operators, so
+// the inc/dec cases are checked here; both must be detected because
+// substituting a non-variable argument at any of them would emit invalid LSL
+// (e.g. "++((start & 15) / 2)").
+func autoIsWritten(n Node) bool {
+	if isLValue(n) {
+		return true
+	}
+	switch p := n.Parent().(type) {
+	case *Postfix:
+		return Node(p.Left) == n
+	case *Prefix:
+		return (p.Op == INC_OP || p.Op == DEC_OP) && Node(p.Right) == n
+	}
+	return false
 }
 
 // autoParamIsFieldBase reports whether parameter v is ever used as the base of

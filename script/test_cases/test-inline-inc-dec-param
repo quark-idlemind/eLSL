@@ -1,0 +1,79 @@
+// Regression: a function parameter that is WRITTEN via ++/-- (postfix or
+// prefix), or via a component ++/-- (p.x++), must be captured in a temp before
+// inline substitution -- exactly like a parameter written by assignment.  The
+// write detector (autoParamIsWritten) originally recognized only assignment
+// operators (via isLValue) and missed Postfix/Prefix inc/dec, so a non-lvalue
+// argument was spliced directly at the inc/dec site.  With an arithmetic
+// argument like (start & 15) / 2 that emitted invalid LSL text
+// ("++((start & 15) / 2)"); with a plain-variable argument it silently mutated
+// the caller's variable, breaking pass-by-value.
+//
+// The OUTPUT assertions are the real guard for the invalid-text cases: the bug
+// emitted LSL *text* that would not compile, which a RESULT simulation (run on
+// the in-memory AST) would not catch.  The auto-inline RESULT case additionally
+// pins the pass-by-value semantics.  See optimize-autoinline.go autoIsWritten /
+// autoParamIsWritten.
+
+NAME:	forced inline, postfix ++ on param, non-lvalue arithmetic argument
+INPUT:
+	integer gStart;
+	$inline f(integer p) { p++; llOwnerSay((string)p); }
+	default { state_entry() { f((gStart & 15) / 2); } }
+OUTPUT:
+	integer gStart;
+
+	default {
+	    state_entry() {
+	        integer __v_00001_p = (gStart & 15) / 2;
+	        ++__v_00001_p;
+	        llOwnerSay((string)__v_00001_p);
+	    }
+	}
+
+NAME:	forced inline, prefix ++ on param, non-lvalue arithmetic argument
+INPUT:
+	integer gStart;
+	$inline f(integer p) { ++p; llOwnerSay((string)p); }
+	default { state_entry() { f((gStart & 15) / 2); } }
+OUTPUT:
+	integer gStart;
+
+	default {
+	    state_entry() {
+	        integer __v_00001_p = (gStart & 15) / 2;
+	        ++__v_00001_p;
+	        llOwnerSay((string)__v_00001_p);
+	    }
+	}
+
+NAME:	forced inline, component ++ on vector param captures a temp (pass-by-value)
+INPUT:
+	$inline f(vector p) { p.x++; llOwnerSay((string)p.x); }
+	default { state_entry() { vector v = llGetPos(); f(v); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector v = llGetPos();
+	        {
+	            vector __v_00001_p = v;
+	            ++__v_00001_p.x;
+	            llOwnerSay((string)(__v_00001_p.x));
+	        }
+	    }
+	}
+
+NAME:	auto-inline ++ on param must not mutate the caller variable (pass-by-value)
+INPUT:
+	#pragma auto-inline
+	integer bump(integer p) { p++; return p; }
+	default {
+	    state_entry() {
+	        integer n = 5;
+	        integer m = bump(n);
+	        llOwnerSay((string)n);
+	        llOwnerSay((string)m);
+	    }
+	}
+RESULT:
+	5
+	6
