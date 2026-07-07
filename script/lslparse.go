@@ -108,7 +108,55 @@ func (p *LSLParse) Parse(output io.Writer, path string, input []byte) Result {
 	// Surface post-parse obfuscate state back to the caller.
 	p.Obfuscate = lex.obfuscate
 	r.Obfuscate = lex.obfuscate
+
+	// Re-parse the generated code as a safety net against miscompiles that
+	// emit syntactically or semantically invalid LSL (e.g. a `++expr` where
+	// expr is not an lvalue).  Any failure is reported like an ordinary error.
+	p.verify(&r, path)
 	return r
+}
+
+// verify re-parses the code lslparse just produced, using the "standard" and
+// "no-optimize" pragmas, to guarantee the output is legal LSL.  The generated
+// code is standard LSL by construction, so a re-parse failure means lslparse
+// miscompiled the input; such failures are surfaced as fatal errors on r so
+// callers report them exactly like any other error.
+//
+// Verification is skipped when the primary parse already failed (there is no
+// trustworthy output to check).  The re-parse drives the lexer directly rather
+// than calling Parse again, so it neither recurses into verify nor writes to
+// the caller's output stream.
+func (p *LSLParse) verify(r *Result, path string) {
+	if r.Fatal || r.Script == nil {
+		return
+	}
+	errs := p.reparse(path, []byte(r.Script.String()))
+	if len(errs) == 0 {
+		return
+	}
+
+	// The re-parse failed: lslparse emitted invalid code.  Report each
+	// sub-error, tagged so it is obviously an lslparse defect rather than a
+	// fault in the user's source.  Line/column refer to the generated output.
+	r.Fatal = true
+	for _, e := range errs {
+		e.Message = "internal error: generated code failed to re-parse: " + e.Message
+		r.Errors = append(r.Errors, e)
+	}
+}
+
+// reparse parses src as standard LSL and returns any errors.  It drives the
+// lexer directly (not the public Parse) so it never recurses into verify and
+// never writes to the caller's output stream.  Only the parse is needed: with
+// no-optimize enabled optimize() would do no optimization, and the grammar
+// parse already rejects invalid constructs (e.g. `++` on a non-lvalue).
+func (p *LSLParse) reparse(path string, src []byte) []Error {
+	lex := newLexer(io.Discard, path, src, p.Definitions)
+	lex.applyConfig(p)
+	lex.pragma("standard")
+	lex.pragma("no-optimize")
+	lex.parse()
+	return lex.errors
 }
 
 // applyConfig copies LSLParse fields into the yyLex.  This is the single
