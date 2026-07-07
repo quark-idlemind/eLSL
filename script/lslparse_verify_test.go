@@ -67,6 +67,31 @@ func TestVerifyGuards(t *testing.T) {
 	}
 }
 
+// TestFirstUserTokenLine guards that the first construct in the user's script
+// is attributed to its real source line rather than inheriting the line count
+// of the internal constant imports parsed before it.  Regression for the
+// stale-position capture at the import->user-script frame transition, which
+// previously left the first user token reporting line 522.
+func TestFirstUserTokenLine(t *testing.T) {
+	p := New(nil)
+	p.Pragmas = []string{"no-optimize"}
+	var out bytes.Buffer
+	r := p.Parse(&out, "src.lsl", []byte("integer first;\ndefault { state_entry() { } }\n"))
+	if r.Fatal {
+		t.Fatalf("parse failed: %v", r.Errors)
+	}
+	var got int
+	for _, g := range r.Script.Globals.Globals {
+		if g.YY().file == "src.lsl" {
+			got = g.YY().line
+			break
+		}
+	}
+	if got != 1 {
+		t.Fatalf("first user global should be at source line 1, got %d", got)
+	}
+}
+
 // TestLineTagOffByOne documents lineTag's contract: it emits origin-1 because
 // the lexer treats `#line N` as naming the FOLLOWING physical line.  A node at
 // source line L thus gets `#line L-1`, and a node with no source position (line

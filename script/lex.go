@@ -1048,19 +1048,37 @@ func (x *yyLex) get() (r int) {
 	}
 }
 
-func (x *yyLex) _get() int {
+// settle advances past any input frames that have been fully consumed so that
+// x.line/x.col/x.path reflect the frame the next character actually comes from.
+// It returns false only at the true end of all input.
+//
+// This matters because nextToken records a token's position before reading its
+// first character: without settling first, a token whose first character is the
+// first character of a freshly entered frame -- most importantly the user's
+// script, entered once the internal constant imports are exhausted -- would
+// inherit the previous (import) frame's line number.  Settling before the
+// capture lets the user's script be numbered from its own start (line 1)
+// instead of continuing the imports' accumulated line count.
+func (x *yyLex) settle() bool {
 	for x.i >= len(x.data) {
 		for x.pop != nil {
 			x.pop()
 		}
 		if len(x.stack) == 0 {
-			return 0
+			return false
 		}
 		x.input = x.stack[len(x.stack)-1]
 		x.stack = x.stack[:len(x.stack)-1]
 		if len(x.stack) == 0 {
 			x.initialized = true
 		}
+	}
+	return true
+}
+
+func (x *yyLex) _get() int {
+	if !x.settle() {
+		return 0
 	}
 	b := x.data[x.i]
 
@@ -1173,6 +1191,7 @@ func (x *yyLex) nextToken1() (t *token) {
 		}
 	}()
 	for {
+		x.settle()
 		line, col = x.line, x.col
 		switch b := x.get(); b {
 		case '\n':
