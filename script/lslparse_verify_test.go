@@ -66,3 +66,95 @@ func TestVerifyGuards(t *testing.T) {
 			nilScript.Fatal, nilScript.Errors)
 	}
 }
+
+// TestLineTagOffByOne documents lineTag's contract: it emits origin-1 because
+// the lexer treats `#line N` as naming the FOLLOWING physical line.  A node at
+// source line L thus gets `#line L-1`, and a node with no source position (line
+// 0) gets no tag at all.
+func TestLineTagOffByOne(t *testing.T) {
+	c := &IntConstant{Val: 0}
+	if tag := lineTag(c); tag != "" {
+		t.Fatalf("synthetic node (line 0) must get no tag, got %q", tag)
+	}
+	yy := c.YYp()
+	yy.line = 10
+	yy.file = "x.lsl"
+
+	saved := Newline
+	Newline = "\n"
+	tag := lineTag(c)
+	Newline = saved
+
+	if want := "\n#path \"x.lsl\"\n#line 9\n"; tag != want {
+		t.Fatalf("lineTag = %q, want %q", tag, want)
+	}
+}
+
+// TestLocateFaithful confirms the annotated (one-node-per-line, #line-tagged)
+// re-emission of a VALID script still parses cleanly.  The directives and
+// layout must not change how the code parses, or attribution would be
+// unreliable.
+func TestLocateFaithful(t *testing.T) {
+	p := New(nil)
+	p.Pragmas = []string{"no-optimize"}
+	src := "integer g;\nf(integer a, integer b)\n{\n    if (a == b) g = a + b;\n}\n" +
+		"default\n{\n    state_entry() { f(1, 2); }\n}\n"
+	var out bytes.Buffer
+	r := p.Parse(&out, "faith.lsl", []byte(src))
+	if r.Fatal {
+		t.Fatalf("seed parse failed: %v", r.Errors)
+	}
+	if errs := p.locate("faith.lsl", r.Script); len(errs) != 0 {
+		t.Fatalf("annotated valid code must re-parse cleanly, got: %v", errs)
+	}
+}
+
+// TestVerifyAttributesToSource is the end-to-end proof: when the generated
+// code is invalid, verify attributes the error to the ORIGINAL source line of
+// the offending node rather than a position in the generated text.  The
+// invalid output is produced by mutating the AST -- turning `a++` into `1++`,
+// a `++` on a non-lvalue -- while stamping the bogus operand with a distinctive
+// source line, modelling a miscompile that splices a non-lvalue into a ++ site.
+func TestVerifyAttributesToSource(t *testing.T) {
+	p := New(nil)
+	p.Pragmas = []string{"no-optimize"}
+	src := "default { state_entry() { integer a; a++; llOwnerSay((string)a); } }"
+	var out bytes.Buffer
+	r := p.Parse(&out, "orig.lsl", []byte(src))
+	if r.Fatal {
+		t.Fatalf("seed parse failed: %v", r.Errors)
+	}
+
+	var mutated bool
+	r.Script.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if pf, ok := n.(*Postfix); ok {
+			c := &IntConstant{Val: 1}
+			yy := c.YYp()
+			yy.line = 42
+			yy.file = "orig.lsl"
+			pf.Left = c
+			mutated = true
+			return false
+		}
+		return true
+	})
+	if !mutated {
+		t.Fatal("expected a Postfix (a++) node to corrupt")
+	}
+
+	res := &Result{Script: r.Script}
+	p.verify(res, "orig.lsl")
+	if !res.Fatal || len(res.Errors) == 0 {
+		t.Fatal("verify must flag the corrupted output")
+	}
+	if got := res.Errors[0].Line; got != 42 {
+		t.Fatalf("error should attribute to source line 42, got %d (%s)",
+			got, res.Errors[0].Message)
+	}
+	if got := res.Errors[0].File; got != "orig.lsl" {
+		t.Fatalf("error should attribute to orig.lsl, got %q", got)
+	}
+	if !strings.Contains(res.Errors[0].Message, "failed to re-parse") {
+		t.Fatalf("error should be tagged as an lslparse defect, got %q", res.Errors[0].Message)
+	}
+}

@@ -135,14 +135,55 @@ func (p *LSLParse) verify(r *Result, path string) {
 		return
 	}
 
-	// The re-parse failed: lslparse emitted invalid code.  Report each
-	// sub-error, tagged so it is obviously an lslparse defect rather than a
-	// fault in the user's source.  Line/column refer to the generated output.
+	// The re-parse failed: lslparse emitted invalid code.  The errors above
+	// locate the fault in the *generated* text.  Re-emit the script with a
+	// per-node #path/#line tag and re-parse that so the fault is attributed to
+	// the original source line that produced it; prefer those errors when the
+	// attribution re-parse reproduced the failure.
+	if located := p.locate(path, r.Script); len(located) > 0 {
+		errs = located
+	}
+
+	// Report each sub-error, tagged so it is obviously an lslparse defect
+	// rather than a fault in the user's source.
 	r.Fatal = true
 	for _, e := range errs {
 		e.Message = "internal error: generated code failed to re-parse: " + e.Message
 		r.Errors = append(r.Errors, e)
 	}
+}
+
+// locate re-emits s with a per-node #path/#line directive (lineDebug mode) and
+// re-parses the annotated code.  The directives are honored -- so the parse
+// runs WITHOUT the "standard" pragma, which forbids # directives -- and any
+// error therefore carries the ORIGINAL source location of the offending node
+// rather than a position in the generated text.
+//
+// It is only called after reparse has already proven the output invalid, so it
+// never runs on the success path.  If the attribution parse does not reproduce
+// the failure (e.g. it was a standard-only violation the enhanced grammar
+// accepts) it returns no errors and the caller keeps the generated-text ones.
+func (p *LSLParse) locate(path string, s *Script) []Error {
+	// lineDebug and the newline-heavy layout are read by Format/String via
+	// package vars; serialize the swap with the same mutex Parse uses.  Restore
+	// via defer so a panic inside String() on a malformed AST cannot leave the
+	// globals flipped or the mutex held.
+	annotated := func() string {
+		formatMu.Lock()
+		savedNewline, savedSpace, savedIndent, savedDebug := Newline, Space, Indent, lineDebug
+		Newline, Space, Indent, lineDebug = "\n", "\n", "", true
+		defer func() {
+			Newline, Space, Indent, lineDebug = savedNewline, savedSpace, savedIndent, savedDebug
+			formatMu.Unlock()
+		}()
+		return s.String()
+	}()
+
+	lex := newLexer(io.Discard, path, []byte(annotated), p.Definitions)
+	lex.applyConfig(p)
+	lex.pragma("no-optimize")
+	lex.parse()
+	return lex.errors
 }
 
 // reparse parses src as standard LSL and returns any errors.  It drives the

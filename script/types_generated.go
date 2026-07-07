@@ -8,11 +8,12 @@ import (
 	"io"
 )
 
-func (n *AStatement) YY() yySymType       { return n.yy }
-func (n *AStatement) YYp() *yySymType     { return &n.yy }
-func (n *AStatement) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *AStatement) Parent() Node        { return n.parent }
-func (n *AStatement) SetParent(p Node)    { n.parent = p }
+func (n *AStatement) YY() yySymType                 { return n.yy }
+func (n *AStatement) YYp() *yySymType               { return &n.yy }
+func (n *AStatement) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *AStatement) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *AStatement) Parent() Node                  { return n.parent }
+func (n *AStatement) SetParent(p Node)              { n.parent = p }
 func (n *AStatement) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -88,11 +89,12 @@ func (n *AStatement) compareNode(o Node) []string {
 }
 func (n *AStatement) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
-func (n *Alias) YY() yySymType       { return n.yy }
-func (n *Alias) YYp() *yySymType     { return &n.yy }
-func (n *Alias) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Alias) Parent() Node        { return n.parent }
-func (n *Alias) SetParent(p Node)    { n.parent = p }
+func (n *Alias) YY() yySymType                 { return n.yy }
+func (n *Alias) YYp() *yySymType               { return &n.yy }
+func (n *Alias) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Alias) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Alias) Parent() Node                  { return n.parent }
+func (n *Alias) SetParent(p Node)              { n.parent = p }
 func (n *Alias) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -136,11 +138,12 @@ func (n *Alias) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Binop) YY() yySymType       { return n.yy }
-func (n *Binop) YYp() *yySymType     { return &n.yy }
-func (n *Binop) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Binop) Parent() Node        { return n.parent }
-func (n *Binop) SetParent(p Node)    { n.parent = p }
+func (n *Binop) YY() yySymType                 { return n.yy }
+func (n *Binop) YYp() *yySymType               { return &n.yy }
+func (n *Binop) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Binop) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Binop) Parent() Node                  { return n.parent }
+func (n *Binop) SetParent(p Node)              { n.parent = p }
 func (n *Binop) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -240,11 +243,12 @@ func (n *Binop) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Block) YY() yySymType       { return n.yy }
-func (n *Block) YYp() *yySymType     { return &n.yy }
-func (n *Block) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Block) Parent() Node        { return n.parent }
-func (n *Block) SetParent(p Node)    { n.parent = p }
+func (n *Block) YY() yySymType                 { return n.yy }
+func (n *Block) YYp() *yySymType               { return &n.yy }
+func (n *Block) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Block) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Block) Parent() Node                  { return n.parent }
+func (n *Block) SetParent(p Node)              { n.parent = p }
 func (n *Block) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -343,11 +347,12 @@ func (n *Block) compareNode(o Node) []string {
 }
 func (n *Block) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
-func (n *Break) YY() yySymType       { return n.yy }
-func (n *Break) YYp() *yySymType     { return &n.yy }
-func (n *Break) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Break) Parent() Node        { return n.parent }
-func (n *Break) SetParent(p Node)    { n.parent = p }
+func (n *Break) YY() yySymType                 { return n.yy }
+func (n *Break) YYp() *yySymType               { return &n.yy }
+func (n *Break) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Break) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Break) Parent() Node                  { return n.parent }
+func (n *Break) SetParent(p Node)              { n.parent = p }
 func (n *Break) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -387,11 +392,12 @@ func (n *Break) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Call) YY() yySymType       { return n.yy }
-func (n *Call) YYp() *yySymType     { return &n.yy }
-func (n *Call) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Call) Parent() Node        { return n.parent }
-func (n *Call) SetParent(p Node)    { n.parent = p }
+func (n *Call) YY() yySymType                 { return n.yy }
+func (n *Call) YYp() *yySymType               { return &n.yy }
+func (n *Call) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Call) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Call) Parent() Node                  { return n.parent }
+func (n *Call) SetParent(p Node)              { n.parent = p }
 func (n *Call) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -522,11 +528,12 @@ func (n *Call) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Case) YY() yySymType       { return n.yy }
-func (n *Case) YYp() *yySymType     { return &n.yy }
-func (n *Case) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Case) Parent() Node        { return n.parent }
-func (n *Case) SetParent(p Node)    { n.parent = p }
+func (n *Case) YY() yySymType                 { return n.yy }
+func (n *Case) YYp() *yySymType               { return &n.yy }
+func (n *Case) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Case) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Case) Parent() Node                  { return n.parent }
+func (n *Case) SetParent(p Node)              { n.parent = p }
 func (n *Case) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -647,11 +654,12 @@ func (n *Case) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Comment) YY() yySymType       { return n.yy }
-func (n *Comment) YYp() *yySymType     { return &n.yy }
-func (n *Comment) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Comment) Parent() Node        { return n.parent }
-func (n *Comment) SetParent(p Node)    { n.parent = p }
+func (n *Comment) YY() yySymType                 { return n.yy }
+func (n *Comment) YYp() *yySymType               { return &n.yy }
+func (n *Comment) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Comment) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Comment) Parent() Node                  { return n.parent }
+func (n *Comment) SetParent(p Node)              { n.parent = p }
 func (n *Comment) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -691,11 +699,12 @@ func (n *Comment) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *CompoundExpression) YY() yySymType       { return n.yy }
-func (n *CompoundExpression) YYp() *yySymType     { return &n.yy }
-func (n *CompoundExpression) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *CompoundExpression) Parent() Node        { return n.parent }
-func (n *CompoundExpression) SetParent(p Node)    { n.parent = p }
+func (n *CompoundExpression) YY() yySymType                 { return n.yy }
+func (n *CompoundExpression) YYp() *yySymType               { return &n.yy }
+func (n *CompoundExpression) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *CompoundExpression) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *CompoundExpression) Parent() Node                  { return n.parent }
+func (n *CompoundExpression) SetParent(p Node)              { n.parent = p }
 func (n *CompoundExpression) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -769,11 +778,12 @@ func (n *CompoundExpression) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Const) YY() yySymType       { return n.yy }
-func (n *Const) YYp() *yySymType     { return &n.yy }
-func (n *Const) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Const) Parent() Node        { return n.parent }
-func (n *Const) SetParent(p Node)    { n.parent = p }
+func (n *Const) YY() yySymType                 { return n.yy }
+func (n *Const) YYp() *yySymType               { return &n.yy }
+func (n *Const) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Const) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Const) Parent() Node                  { return n.parent }
+func (n *Const) SetParent(p Node)              { n.parent = p }
 func (n *Const) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -855,11 +865,12 @@ func (n *Const) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Consts) YY() yySymType       { return n.yy }
-func (n *Consts) YYp() *yySymType     { return &n.yy }
-func (n *Consts) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Consts) Parent() Node        { return n.parent }
-func (n *Consts) SetParent(p Node)    { n.parent = p }
+func (n *Consts) YY() yySymType                 { return n.yy }
+func (n *Consts) YYp() *yySymType               { return &n.yy }
+func (n *Consts) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Consts) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Consts) Parent() Node                  { return n.parent }
+func (n *Consts) SetParent(p Node)              { n.parent = p }
 func (n *Consts) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -959,11 +970,12 @@ func (n *Consts) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Continue) YY() yySymType       { return n.yy }
-func (n *Continue) YYp() *yySymType     { return &n.yy }
-func (n *Continue) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Continue) Parent() Node        { return n.parent }
-func (n *Continue) SetParent(p Node)    { n.parent = p }
+func (n *Continue) YY() yySymType                 { return n.yy }
+func (n *Continue) YYp() *yySymType               { return &n.yy }
+func (n *Continue) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Continue) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Continue) Parent() Node                  { return n.parent }
+func (n *Continue) SetParent(p Node)              { n.parent = p }
 func (n *Continue) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -1003,11 +1015,12 @@ func (n *Continue) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Do) YY() yySymType       { return n.yy }
-func (n *Do) YYp() *yySymType     { return &n.yy }
-func (n *Do) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Do) Parent() Node        { return n.parent }
-func (n *Do) SetParent(p Node)    { n.parent = p }
+func (n *Do) YY() yySymType                 { return n.yy }
+func (n *Do) YYp() *yySymType               { return &n.yy }
+func (n *Do) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Do) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Do) Parent() Node                  { return n.parent }
+func (n *Do) SetParent(p Node)              { n.parent = p }
 func (n *Do) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -1110,11 +1123,12 @@ func (n *Do) compareNode(o Node) []string {
 }
 func (n *Do) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
-func (n *ElidedNode) YY() yySymType       { return n.yy }
-func (n *ElidedNode) YYp() *yySymType     { return &n.yy }
-func (n *ElidedNode) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *ElidedNode) Parent() Node        { return n.parent }
-func (n *ElidedNode) SetParent(p Node)    { n.parent = p }
+func (n *ElidedNode) YY() yySymType                 { return n.yy }
+func (n *ElidedNode) YYp() *yySymType               { return &n.yy }
+func (n *ElidedNode) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *ElidedNode) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *ElidedNode) Parent() Node                  { return n.parent }
+func (n *ElidedNode) SetParent(p Node)              { n.parent = p }
 func (n *ElidedNode) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -1189,11 +1203,12 @@ func (n *ElidedNode) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *EmptyStatement) YY() yySymType       { return n.yy }
-func (n *EmptyStatement) YYp() *yySymType     { return &n.yy }
-func (n *EmptyStatement) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *EmptyStatement) Parent() Node        { return n.parent }
-func (n *EmptyStatement) SetParent(p Node)    { n.parent = p }
+func (n *EmptyStatement) YY() yySymType                 { return n.yy }
+func (n *EmptyStatement) YYp() *yySymType               { return &n.yy }
+func (n *EmptyStatement) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *EmptyStatement) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *EmptyStatement) Parent() Node                  { return n.parent }
+func (n *EmptyStatement) SetParent(p Node)              { n.parent = p }
 func (n *EmptyStatement) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -1229,11 +1244,12 @@ func (n *EmptyStatement) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Enum) YY() yySymType       { return n.yy }
-func (n *Enum) YYp() *yySymType     { return &n.yy }
-func (n *Enum) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Enum) Parent() Node        { return n.parent }
-func (n *Enum) SetParent(p Node)    { n.parent = p }
+func (n *Enum) YY() yySymType                 { return n.yy }
+func (n *Enum) YYp() *yySymType               { return &n.yy }
+func (n *Enum) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Enum) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Enum) Parent() Node                  { return n.parent }
+func (n *Enum) SetParent(p Node)              { n.parent = p }
 func (n *Enum) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -1333,11 +1349,12 @@ func (n *Enum) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Event) YY() yySymType       { return n.yy }
-func (n *Event) YYp() *yySymType     { return &n.yy }
-func (n *Event) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Event) Parent() Node        { return n.parent }
-func (n *Event) SetParent(p Node)    { n.parent = p }
+func (n *Event) YY() yySymType                 { return n.yy }
+func (n *Event) YYp() *yySymType               { return &n.yy }
+func (n *Event) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Event) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Event) Parent() Node                  { return n.parent }
+func (n *Event) SetParent(p Node)              { n.parent = p }
 func (n *Event) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -1475,11 +1492,12 @@ func (n *Event) compareNode(o Node) []string {
 }
 func (n *Event) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
-func (n *EventDecl) YY() yySymType       { return n.yy }
-func (n *EventDecl) YYp() *yySymType     { return &n.yy }
-func (n *EventDecl) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *EventDecl) Parent() Node        { return n.parent }
-func (n *EventDecl) SetParent(p Node)    { n.parent = p }
+func (n *EventDecl) YY() yySymType                 { return n.yy }
+func (n *EventDecl) YYp() *yySymType               { return &n.yy }
+func (n *EventDecl) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *EventDecl) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *EventDecl) Parent() Node                  { return n.parent }
+func (n *EventDecl) SetParent(p Node)              { n.parent = p }
 func (n *EventDecl) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -1556,11 +1574,12 @@ func (n *EventDecl) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Events) YY() yySymType       { return n.yy }
-func (n *Events) YYp() *yySymType     { return &n.yy }
-func (n *Events) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Events) Parent() Node        { return n.parent }
-func (n *Events) SetParent(p Node)    { n.parent = p }
+func (n *Events) YY() yySymType                 { return n.yy }
+func (n *Events) YYp() *yySymType               { return &n.yy }
+func (n *Events) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Events) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Events) Parent() Node                  { return n.parent }
+func (n *Events) SetParent(p Node)              { n.parent = p }
 func (n *Events) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -1660,11 +1679,12 @@ func (n *Events) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *ExprList) YY() yySymType       { return n.yy }
-func (n *ExprList) YYp() *yySymType     { return &n.yy }
-func (n *ExprList) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *ExprList) Parent() Node        { return n.parent }
-func (n *ExprList) SetParent(p Node)    { n.parent = p }
+func (n *ExprList) YY() yySymType                 { return n.yy }
+func (n *ExprList) YYp() *yySymType               { return &n.yy }
+func (n *ExprList) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *ExprList) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *ExprList) Parent() Node                  { return n.parent }
+func (n *ExprList) SetParent(p Node)              { n.parent = p }
 func (n *ExprList) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -1757,11 +1777,12 @@ func (n *ExprList) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *FloatConstant) YY() yySymType       { return n.yy }
-func (n *FloatConstant) YYp() *yySymType     { return &n.yy }
-func (n *FloatConstant) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *FloatConstant) Parent() Node        { return n.parent }
-func (n *FloatConstant) SetParent(p Node)    { n.parent = p }
+func (n *FloatConstant) YY() yySymType                 { return n.yy }
+func (n *FloatConstant) YYp() *yySymType               { return &n.yy }
+func (n *FloatConstant) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *FloatConstant) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *FloatConstant) Parent() Node                  { return n.parent }
+func (n *FloatConstant) SetParent(p Node)              { n.parent = p }
 func (n *FloatConstant) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -1801,11 +1822,12 @@ func (n *FloatConstant) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *For) YY() yySymType       { return n.yy }
-func (n *For) YYp() *yySymType     { return &n.yy }
-func (n *For) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *For) Parent() Node        { return n.parent }
-func (n *For) SetParent(p Node)    { n.parent = p }
+func (n *For) YY() yySymType                 { return n.yy }
+func (n *For) YYp() *yySymType               { return &n.yy }
+func (n *For) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *For) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *For) Parent() Node                  { return n.parent }
+func (n *For) SetParent(p Node)              { n.parent = p }
 func (n *For) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -1952,11 +1974,12 @@ func (n *For) compareNode(o Node) []string {
 }
 func (n *For) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
-func (n *Function) YY() yySymType       { return n.yy }
-func (n *Function) YYp() *yySymType     { return &n.yy }
-func (n *Function) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Function) Parent() Node        { return n.parent }
-func (n *Function) SetParent(p Node)    { n.parent = p }
+func (n *Function) YY() yySymType                 { return n.yy }
+func (n *Function) YYp() *yySymType               { return &n.yy }
+func (n *Function) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Function) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Function) Parent() Node                  { return n.parent }
+func (n *Function) SetParent(p Node)              { n.parent = p }
 func (n *Function) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -2149,11 +2172,12 @@ func (n *Function) compareNode(o Node) []string {
 }
 func (n *Function) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
-func (n *GlobalList) YY() yySymType       { return n.yy }
-func (n *GlobalList) YYp() *yySymType     { return &n.yy }
-func (n *GlobalList) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *GlobalList) Parent() Node        { return n.parent }
-func (n *GlobalList) SetParent(p Node)    { n.parent = p }
+func (n *GlobalList) YY() yySymType                 { return n.yy }
+func (n *GlobalList) YYp() *yySymType               { return &n.yy }
+func (n *GlobalList) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *GlobalList) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *GlobalList) Parent() Node                  { return n.parent }
+func (n *GlobalList) SetParent(p Node)              { n.parent = p }
 func (n *GlobalList) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -2249,11 +2273,12 @@ func (n *GlobalList) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *HasSideEffectDecl) YY() yySymType       { return n.yy }
-func (n *HasSideEffectDecl) YYp() *yySymType     { return &n.yy }
-func (n *HasSideEffectDecl) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *HasSideEffectDecl) Parent() Node        { return n.parent }
-func (n *HasSideEffectDecl) SetParent(p Node)    { n.parent = p }
+func (n *HasSideEffectDecl) YY() yySymType                 { return n.yy }
+func (n *HasSideEffectDecl) YYp() *yySymType               { return &n.yy }
+func (n *HasSideEffectDecl) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *HasSideEffectDecl) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *HasSideEffectDecl) Parent() Node                  { return n.parent }
+func (n *HasSideEffectDecl) SetParent(p Node)              { n.parent = p }
 func (n *HasSideEffectDecl) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -2293,11 +2318,12 @@ func (n *HasSideEffectDecl) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *IReturn) YY() yySymType       { return n.yy }
-func (n *IReturn) YYp() *yySymType     { return &n.yy }
-func (n *IReturn) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *IReturn) Parent() Node        { return n.parent }
-func (n *IReturn) SetParent(p Node)    { n.parent = p }
+func (n *IReturn) YY() yySymType                 { return n.yy }
+func (n *IReturn) YYp() *yySymType               { return &n.yy }
+func (n *IReturn) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *IReturn) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *IReturn) Parent() Node                  { return n.parent }
+func (n *IReturn) SetParent(p Node)              { n.parent = p }
 func (n *IReturn) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -2333,11 +2359,12 @@ func (n *IReturn) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *IdempotentDecl) YY() yySymType       { return n.yy }
-func (n *IdempotentDecl) YYp() *yySymType     { return &n.yy }
-func (n *IdempotentDecl) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *IdempotentDecl) Parent() Node        { return n.parent }
-func (n *IdempotentDecl) SetParent(p Node)    { n.parent = p }
+func (n *IdempotentDecl) YY() yySymType                 { return n.yy }
+func (n *IdempotentDecl) YYp() *yySymType               { return &n.yy }
+func (n *IdempotentDecl) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *IdempotentDecl) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *IdempotentDecl) Parent() Node                  { return n.parent }
+func (n *IdempotentDecl) SetParent(p Node)              { n.parent = p }
 func (n *IdempotentDecl) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -2381,11 +2408,12 @@ func (n *IdempotentDecl) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *If) YY() yySymType       { return n.yy }
-func (n *If) YYp() *yySymType     { return &n.yy }
-func (n *If) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *If) Parent() Node        { return n.parent }
-func (n *If) SetParent(p Node)    { n.parent = p }
+func (n *If) YY() yySymType                 { return n.yy }
+func (n *If) YYp() *yySymType               { return &n.yy }
+func (n *If) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *If) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *If) Parent() Node                  { return n.parent }
+func (n *If) SetParent(p Node)              { n.parent = p }
 func (n *If) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -2506,11 +2534,12 @@ func (n *If) compareNode(o Node) []string {
 }
 func (n *If) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
-func (n *Init) YY() yySymType       { return n.yy }
-func (n *Init) YYp() *yySymType     { return &n.yy }
-func (n *Init) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Init) Parent() Node        { return n.parent }
-func (n *Init) SetParent(p Node)    { n.parent = p }
+func (n *Init) YY() yySymType                 { return n.yy }
+func (n *Init) YYp() *yySymType               { return &n.yy }
+func (n *Init) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Init) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Init) Parent() Node                  { return n.parent }
+func (n *Init) SetParent(p Node)              { n.parent = p }
 func (n *Init) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -2591,11 +2620,12 @@ func (n *Init) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *IntConstant) YY() yySymType       { return n.yy }
-func (n *IntConstant) YYp() *yySymType     { return &n.yy }
-func (n *IntConstant) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *IntConstant) Parent() Node        { return n.parent }
-func (n *IntConstant) SetParent(p Node)    { n.parent = p }
+func (n *IntConstant) YY() yySymType                 { return n.yy }
+func (n *IntConstant) YYp() *yySymType               { return &n.yy }
+func (n *IntConstant) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *IntConstant) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *IntConstant) Parent() Node                  { return n.parent }
+func (n *IntConstant) SetParent(p Node)              { n.parent = p }
 func (n *IntConstant) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -2635,11 +2665,12 @@ func (n *IntConstant) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Jump) YY() yySymType       { return n.yy }
-func (n *Jump) YYp() *yySymType     { return &n.yy }
-func (n *Jump) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Jump) Parent() Node        { return n.parent }
-func (n *Jump) SetParent(p Node)    { n.parent = p }
+func (n *Jump) YY() yySymType                 { return n.yy }
+func (n *Jump) YYp() *yySymType               { return &n.yy }
+func (n *Jump) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Jump) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Jump) Parent() Node                  { return n.parent }
+func (n *Jump) SetParent(p Node)              { n.parent = p }
 func (n *Jump) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -2681,11 +2712,12 @@ func (n *Jump) compareNode(o Node) []string {
 }
 func (n *Jump) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
-func (n *LStatement) YY() yySymType       { return n.yy }
-func (n *LStatement) YYp() *yySymType     { return &n.yy }
-func (n *LStatement) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *LStatement) Parent() Node        { return n.parent }
-func (n *LStatement) SetParent(p Node)    { n.parent = p }
+func (n *LStatement) YY() yySymType                 { return n.yy }
+func (n *LStatement) YYp() *yySymType               { return &n.yy }
+func (n *LStatement) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *LStatement) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *LStatement) Parent() Node                  { return n.parent }
+func (n *LStatement) SetParent(p Node)              { n.parent = p }
 func (n *LStatement) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -2756,11 +2788,12 @@ func (n *LStatement) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *LValue) YY() yySymType       { return n.yy }
-func (n *LValue) YYp() *yySymType     { return &n.yy }
-func (n *LValue) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *LValue) Parent() Node        { return n.parent }
-func (n *LValue) SetParent(p Node)    { n.parent = p }
+func (n *LValue) YY() yySymType                 { return n.yy }
+func (n *LValue) YYp() *yySymType               { return &n.yy }
+func (n *LValue) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *LValue) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *LValue) Parent() Node                  { return n.parent }
+func (n *LValue) SetParent(p Node)              { n.parent = p }
 func (n *LValue) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -2847,11 +2880,12 @@ func (n *LValue) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Label) YY() yySymType       { return n.yy }
-func (n *Label) YYp() *yySymType     { return &n.yy }
-func (n *Label) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Label) Parent() Node        { return n.parent }
-func (n *Label) SetParent(p Node)    { n.parent = p }
+func (n *Label) YY() yySymType                 { return n.yy }
+func (n *Label) YYp() *yySymType               { return &n.yy }
+func (n *Label) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Label) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Label) Parent() Node                  { return n.parent }
+func (n *Label) SetParent(p Node)              { n.parent = p }
 func (n *Label) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -2901,11 +2935,12 @@ func (n *Label) compareNode(o Node) []string {
 }
 func (n *Label) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
-func (n *List) YY() yySymType       { return n.yy }
-func (n *List) YYp() *yySymType     { return &n.yy }
-func (n *List) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *List) Parent() Node        { return n.parent }
-func (n *List) SetParent(p Node)    { n.parent = p }
+func (n *List) YY() yySymType                 { return n.yy }
+func (n *List) YYp() *yySymType               { return &n.yy }
+func (n *List) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *List) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *List) Parent() Node                  { return n.parent }
+func (n *List) SetParent(p Node)              { n.parent = p }
 func (n *List) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -2998,11 +3033,12 @@ func (n *List) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *NoSideEffectDecl) YY() yySymType       { return n.yy }
-func (n *NoSideEffectDecl) YYp() *yySymType     { return &n.yy }
-func (n *NoSideEffectDecl) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *NoSideEffectDecl) Parent() Node        { return n.parent }
-func (n *NoSideEffectDecl) SetParent(p Node)    { n.parent = p }
+func (n *NoSideEffectDecl) YY() yySymType                 { return n.yy }
+func (n *NoSideEffectDecl) YYp() *yySymType               { return &n.yy }
+func (n *NoSideEffectDecl) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *NoSideEffectDecl) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *NoSideEffectDecl) Parent() Node                  { return n.parent }
+func (n *NoSideEffectDecl) SetParent(p Node)              { n.parent = p }
 func (n *NoSideEffectDecl) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -3042,11 +3078,12 @@ func (n *NoSideEffectDecl) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *NoStatement) YY() yySymType       { return n.yy }
-func (n *NoStatement) YYp() *yySymType     { return &n.yy }
-func (n *NoStatement) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *NoStatement) Parent() Node        { return n.parent }
-func (n *NoStatement) SetParent(p Node)    { n.parent = p }
+func (n *NoStatement) YY() yySymType                 { return n.yy }
+func (n *NoStatement) YYp() *yySymType               { return &n.yy }
+func (n *NoStatement) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *NoStatement) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *NoStatement) Parent() Node                  { return n.parent }
+func (n *NoStatement) SetParent(p Node)              { n.parent = p }
 func (n *NoStatement) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -3082,11 +3119,12 @@ func (n *NoStatement) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Postfix) YY() yySymType       { return n.yy }
-func (n *Postfix) YYp() *yySymType     { return &n.yy }
-func (n *Postfix) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Postfix) Parent() Node        { return n.parent }
-func (n *Postfix) SetParent(p Node)    { n.parent = p }
+func (n *Postfix) YY() yySymType                 { return n.yy }
+func (n *Postfix) YYp() *yySymType               { return &n.yy }
+func (n *Postfix) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Postfix) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Postfix) Parent() Node                  { return n.parent }
+func (n *Postfix) SetParent(p Node)              { n.parent = p }
 func (n *Postfix) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -3161,11 +3199,12 @@ func (n *Postfix) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Prefix) YY() yySymType       { return n.yy }
-func (n *Prefix) YYp() *yySymType     { return &n.yy }
-func (n *Prefix) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Prefix) Parent() Node        { return n.parent }
-func (n *Prefix) SetParent(p Node)    { n.parent = p }
+func (n *Prefix) YY() yySymType                 { return n.yy }
+func (n *Prefix) YYp() *yySymType               { return &n.yy }
+func (n *Prefix) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Prefix) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Prefix) Parent() Node                  { return n.parent }
+func (n *Prefix) SetParent(p Node)              { n.parent = p }
 func (n *Prefix) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -3240,11 +3279,12 @@ func (n *Prefix) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Quaternion) YY() yySymType       { return n.yy }
-func (n *Quaternion) YYp() *yySymType     { return &n.yy }
-func (n *Quaternion) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Quaternion) Parent() Node        { return n.parent }
-func (n *Quaternion) SetParent(p Node)    { n.parent = p }
+func (n *Quaternion) YY() yySymType                 { return n.yy }
+func (n *Quaternion) YYp() *yySymType               { return &n.yy }
+func (n *Quaternion) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Quaternion) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Quaternion) Parent() Node                  { return n.parent }
+func (n *Quaternion) SetParent(p Node)              { n.parent = p }
 func (n *Quaternion) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -3381,11 +3421,12 @@ func (n *Quaternion) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Range) YY() yySymType       { return n.yy }
-func (n *Range) YYp() *yySymType     { return &n.yy }
-func (n *Range) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Range) Parent() Node        { return n.parent }
-func (n *Range) SetParent(p Node)    { n.parent = p }
+func (n *Range) YY() yySymType                 { return n.yy }
+func (n *Range) YYp() *yySymType               { return &n.yy }
+func (n *Range) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Range) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Range) Parent() Node                  { return n.parent }
+func (n *Range) SetParent(p Node)              { n.parent = p }
 func (n *Range) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -3596,11 +3637,12 @@ func (n *Range) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *ReferenceDecl) YY() yySymType       { return n.yy }
-func (n *ReferenceDecl) YYp() *yySymType     { return &n.yy }
-func (n *ReferenceDecl) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *ReferenceDecl) Parent() Node        { return n.parent }
-func (n *ReferenceDecl) SetParent(p Node)    { n.parent = p }
+func (n *ReferenceDecl) YY() yySymType                 { return n.yy }
+func (n *ReferenceDecl) YYp() *yySymType               { return &n.yy }
+func (n *ReferenceDecl) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *ReferenceDecl) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *ReferenceDecl) Parent() Node                  { return n.parent }
+func (n *ReferenceDecl) SetParent(p Node)              { n.parent = p }
 func (n *ReferenceDecl) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -3640,11 +3682,12 @@ func (n *ReferenceDecl) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Return) YY() yySymType       { return n.yy }
-func (n *Return) YYp() *yySymType     { return &n.yy }
-func (n *Return) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Return) Parent() Node        { return n.parent }
-func (n *Return) SetParent(p Node)    { n.parent = p }
+func (n *Return) YY() yySymType                 { return n.yy }
+func (n *Return) YYp() *yySymType               { return &n.yy }
+func (n *Return) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Return) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Return) Parent() Node                  { return n.parent }
+func (n *Return) SetParent(p Node)              { n.parent = p }
 func (n *Return) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -3717,11 +3760,12 @@ func (n *Return) compareNode(o Node) []string {
 }
 func (n *Return) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
-func (n *Script) YY() yySymType       { return n.yy }
-func (n *Script) YYp() *yySymType     { return &n.yy }
-func (n *Script) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Script) Parent() Node        { return n.parent }
-func (n *Script) SetParent(p Node)    { n.parent = p }
+func (n *Script) YY() yySymType                 { return n.yy }
+func (n *Script) YYp() *yySymType               { return &n.yy }
+func (n *Script) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Script) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Script) Parent() Node                  { return n.parent }
+func (n *Script) SetParent(p Node)              { n.parent = p }
 func (n *Script) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -3897,11 +3941,12 @@ func (n *Script) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Slice) YY() yySymType       { return n.yy }
-func (n *Slice) YYp() *yySymType     { return &n.yy }
-func (n *Slice) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Slice) Parent() Node        { return n.parent }
-func (n *Slice) SetParent(p Node)    { n.parent = p }
+func (n *Slice) YY() yySymType                 { return n.yy }
+func (n *Slice) YYp() *yySymType               { return &n.yy }
+func (n *Slice) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Slice) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Slice) Parent() Node                  { return n.parent }
+func (n *Slice) SetParent(p Node)              { n.parent = p }
 func (n *Slice) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -4054,11 +4099,12 @@ func (n *Slice) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *State) YY() yySymType       { return n.yy }
-func (n *State) YYp() *yySymType     { return &n.yy }
-func (n *State) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *State) Parent() Node        { return n.parent }
-func (n *State) SetParent(p Node)    { n.parent = p }
+func (n *State) YY() yySymType                 { return n.yy }
+func (n *State) YYp() *yySymType               { return &n.yy }
+func (n *State) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *State) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *State) Parent() Node                  { return n.parent }
+func (n *State) SetParent(p Node)              { n.parent = p }
 func (n *State) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -4141,11 +4187,12 @@ func (n *State) compareNode(o Node) []string {
 }
 func (n *State) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
-func (n *StatementList) YY() yySymType       { return n.yy }
-func (n *StatementList) YYp() *yySymType     { return &n.yy }
-func (n *StatementList) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *StatementList) Parent() Node        { return n.parent }
-func (n *StatementList) SetParent(p Node)    { n.parent = p }
+func (n *StatementList) YY() yySymType                 { return n.yy }
+func (n *StatementList) YYp() *yySymType               { return &n.yy }
+func (n *StatementList) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *StatementList) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *StatementList) Parent() Node                  { return n.parent }
+func (n *StatementList) SetParent(p Node)              { n.parent = p }
 func (n *StatementList) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -4238,11 +4285,12 @@ func (n *StatementList) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *States) YY() yySymType       { return n.yy }
-func (n *States) YYp() *yySymType     { return &n.yy }
-func (n *States) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *States) Parent() Node        { return n.parent }
-func (n *States) SetParent(p Node)    { n.parent = p }
+func (n *States) YY() yySymType                 { return n.yy }
+func (n *States) YYp() *yySymType               { return &n.yy }
+func (n *States) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *States) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *States) Parent() Node                  { return n.parent }
+func (n *States) SetParent(p Node)              { n.parent = p }
 func (n *States) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -4345,11 +4393,12 @@ func (n *States) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *StringConstant) YY() yySymType       { return n.yy }
-func (n *StringConstant) YYp() *yySymType     { return &n.yy }
-func (n *StringConstant) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *StringConstant) Parent() Node        { return n.parent }
-func (n *StringConstant) SetParent(p Node)    { n.parent = p }
+func (n *StringConstant) YY() yySymType                 { return n.yy }
+func (n *StringConstant) YYp() *yySymType               { return &n.yy }
+func (n *StringConstant) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *StringConstant) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *StringConstant) Parent() Node                  { return n.parent }
+func (n *StringConstant) SetParent(p Node)              { n.parent = p }
 func (n *StringConstant) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -4389,11 +4438,12 @@ func (n *StringConstant) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *StringLiteral) YY() yySymType       { return n.yy }
-func (n *StringLiteral) YYp() *yySymType     { return &n.yy }
-func (n *StringLiteral) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *StringLiteral) Parent() Node        { return n.parent }
-func (n *StringLiteral) SetParent(p Node)    { n.parent = p }
+func (n *StringLiteral) YY() yySymType                 { return n.yy }
+func (n *StringLiteral) YYp() *yySymType               { return &n.yy }
+func (n *StringLiteral) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *StringLiteral) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *StringLiteral) Parent() Node                  { return n.parent }
+func (n *StringLiteral) SetParent(p Node)              { n.parent = p }
 func (n *StringLiteral) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -4433,11 +4483,12 @@ func (n *StringLiteral) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Struct) YY() yySymType       { return n.yy }
-func (n *Struct) YYp() *yySymType     { return &n.yy }
-func (n *Struct) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Struct) Parent() Node        { return n.parent }
-func (n *Struct) SetParent(p Node)    { n.parent = p }
+func (n *Struct) YY() yySymType                 { return n.yy }
+func (n *Struct) YYp() *yySymType               { return &n.yy }
+func (n *Struct) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Struct) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Struct) Parent() Node                  { return n.parent }
+func (n *Struct) SetParent(p Node)              { n.parent = p }
 func (n *Struct) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -4506,11 +4557,12 @@ func (n *Struct) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *StructFieldDecl) YY() yySymType       { return n.yy }
-func (n *StructFieldDecl) YYp() *yySymType     { return &n.yy }
-func (n *StructFieldDecl) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *StructFieldDecl) Parent() Node        { return n.parent }
-func (n *StructFieldDecl) SetParent(p Node)    { n.parent = p }
+func (n *StructFieldDecl) YY() yySymType                 { return n.yy }
+func (n *StructFieldDecl) YYp() *yySymType               { return &n.yy }
+func (n *StructFieldDecl) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *StructFieldDecl) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *StructFieldDecl) Parent() Node                  { return n.parent }
+func (n *StructFieldDecl) SetParent(p Node)              { n.parent = p }
 func (n *StructFieldDecl) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -4554,11 +4606,12 @@ func (n *StructFieldDecl) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *StructFieldRef) YY() yySymType       { return n.yy }
-func (n *StructFieldRef) YYp() *yySymType     { return &n.yy }
-func (n *StructFieldRef) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *StructFieldRef) Parent() Node        { return n.parent }
-func (n *StructFieldRef) SetParent(p Node)    { n.parent = p }
+func (n *StructFieldRef) YY() yySymType                 { return n.yy }
+func (n *StructFieldRef) YYp() *yySymType               { return &n.yy }
+func (n *StructFieldRef) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *StructFieldRef) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *StructFieldRef) Parent() Node                  { return n.parent }
+func (n *StructFieldRef) SetParent(p Node)              { n.parent = p }
 func (n *StructFieldRef) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -4665,11 +4718,12 @@ func (n *StructFieldRef) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *StructFind) YY() yySymType       { return n.yy }
-func (n *StructFind) YYp() *yySymType     { return &n.yy }
-func (n *StructFind) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *StructFind) Parent() Node        { return n.parent }
-func (n *StructFind) SetParent(p Node)    { n.parent = p }
+func (n *StructFind) YY() yySymType                 { return n.yy }
+func (n *StructFind) YYp() *yySymType               { return &n.yy }
+func (n *StructFind) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *StructFind) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *StructFind) Parent() Node                  { return n.parent }
+func (n *StructFind) SetParent(p Node)              { n.parent = p }
 func (n *StructFind) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -4776,11 +4830,12 @@ func (n *StructFind) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *StructFindBind) YY() yySymType       { return n.yy }
-func (n *StructFindBind) YYp() *yySymType     { return &n.yy }
-func (n *StructFindBind) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *StructFindBind) Parent() Node        { return n.parent }
-func (n *StructFindBind) SetParent(p Node)    { n.parent = p }
+func (n *StructFindBind) YY() yySymType                 { return n.yy }
+func (n *StructFindBind) YYp() *yySymType               { return &n.yy }
+func (n *StructFindBind) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *StructFindBind) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *StructFindBind) Parent() Node                  { return n.parent }
+func (n *StructFindBind) SetParent(p Node)              { n.parent = p }
 func (n *StructFindBind) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -4913,11 +4968,12 @@ func (n *StructFindBind) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *StructLiteral) YY() yySymType       { return n.yy }
-func (n *StructLiteral) YYp() *yySymType     { return &n.yy }
-func (n *StructLiteral) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *StructLiteral) Parent() Node        { return n.parent }
-func (n *StructLiteral) SetParent(p Node)    { n.parent = p }
+func (n *StructLiteral) YY() yySymType                 { return n.yy }
+func (n *StructLiteral) YYp() *yySymType               { return &n.yy }
+func (n *StructLiteral) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *StructLiteral) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *StructLiteral) Parent() Node                  { return n.parent }
+func (n *StructLiteral) SetParent(p Node)              { n.parent = p }
 func (n *StructLiteral) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -5065,11 +5121,12 @@ func (n *StructLiteral) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Switch) YY() yySymType       { return n.yy }
-func (n *Switch) YYp() *yySymType     { return &n.yy }
-func (n *Switch) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Switch) Parent() Node        { return n.parent }
-func (n *Switch) SetParent(p Node)    { n.parent = p }
+func (n *Switch) YY() yySymType                 { return n.yy }
+func (n *Switch) YYp() *yySymType               { return &n.yy }
+func (n *Switch) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Switch) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Switch) Parent() Node                  { return n.parent }
+func (n *Switch) SetParent(p Node)              { n.parent = p }
 func (n *Switch) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -5227,11 +5284,12 @@ func (n *Switch) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *SwitchState) YY() yySymType       { return n.yy }
-func (n *SwitchState) YYp() *yySymType     { return &n.yy }
-func (n *SwitchState) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *SwitchState) Parent() Node        { return n.parent }
-func (n *SwitchState) SetParent(p Node)    { n.parent = p }
+func (n *SwitchState) YY() yySymType                 { return n.yy }
+func (n *SwitchState) YYp() *yySymType               { return &n.yy }
+func (n *SwitchState) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *SwitchState) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *SwitchState) Parent() Node                  { return n.parent }
+func (n *SwitchState) SetParent(p Node)              { n.parent = p }
 func (n *SwitchState) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -5271,11 +5329,12 @@ func (n *SwitchState) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Typecast) YY() yySymType       { return n.yy }
-func (n *Typecast) YYp() *yySymType     { return &n.yy }
-func (n *Typecast) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Typecast) Parent() Node        { return n.parent }
-func (n *Typecast) SetParent(p Node)    { n.parent = p }
+func (n *Typecast) YY() yySymType                 { return n.yy }
+func (n *Typecast) YYp() *yySymType               { return &n.yy }
+func (n *Typecast) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Typecast) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Typecast) Parent() Node                  { return n.parent }
+func (n *Typecast) SetParent(p Node)              { n.parent = p }
 func (n *Typecast) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -5350,11 +5409,12 @@ func (n *Typecast) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *Variable) YY() yySymType       { return n.yy }
-func (n *Variable) YYp() *yySymType     { return &n.yy }
-func (n *Variable) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Variable) Parent() Node        { return n.parent }
-func (n *Variable) SetParent(p Node)    { n.parent = p }
+func (n *Variable) YY() yySymType                 { return n.yy }
+func (n *Variable) YYp() *yySymType               { return &n.yy }
+func (n *Variable) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Variable) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Variable) Parent() Node                  { return n.parent }
+func (n *Variable) SetParent(p Node)              { n.parent = p }
 func (n *Variable) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -5419,11 +5479,12 @@ func (n *Variable) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *VariableDecl) YY() yySymType       { return n.yy }
-func (n *VariableDecl) YYp() *yySymType     { return &n.yy }
-func (n *VariableDecl) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *VariableDecl) Parent() Node        { return n.parent }
-func (n *VariableDecl) SetParent(p Node)    { n.parent = p }
+func (n *VariableDecl) YY() yySymType                 { return n.yy }
+func (n *VariableDecl) YYp() *yySymType               { return &n.yy }
+func (n *VariableDecl) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *VariableDecl) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *VariableDecl) Parent() Node                  { return n.parent }
+func (n *VariableDecl) SetParent(p Node)              { n.parent = p }
 func (n *VariableDecl) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -5531,11 +5592,12 @@ func (n *VariableDecl) compareNode(o Node) []string {
 }
 func (n *VariableDecl) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
-func (n *Vector) YY() yySymType       { return n.yy }
-func (n *Vector) YYp() *yySymType     { return &n.yy }
-func (n *Vector) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *Vector) Parent() Node        { return n.parent }
-func (n *Vector) SetParent(p Node)    { n.parent = p }
+func (n *Vector) YY() yySymType                 { return n.yy }
+func (n *Vector) YYp() *yySymType               { return &n.yy }
+func (n *Vector) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Vector) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Vector) Parent() Node                  { return n.parent }
+func (n *Vector) SetParent(p Node)              { n.parent = p }
 func (n *Vector) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored
@@ -5650,11 +5712,12 @@ func (n *Vector) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
-func (n *While) YY() yySymType       { return n.yy }
-func (n *While) YYp() *yySymType     { return &n.yy }
-func (n *While) SetYY(yy *yySymType) { n.yy = *yy }
-func (n *While) Parent() Node        { return n.parent }
-func (n *While) SetParent(p Node)    { n.parent = p }
+func (n *While) YY() yySymType                 { return n.yy }
+func (n *While) YYp() *yySymType               { return &n.yy }
+func (n *While) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *While) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *While) Parent() Node                  { return n.parent }
+func (n *While) SetParent(p Node)              { n.parent = p }
 func (n *While) VariableStatus(uid UniqueID) VStatus {
 	if n == nil {
 		return VIgnored

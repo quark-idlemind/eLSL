@@ -52,6 +52,9 @@ import (
 		sf := t.Field(i)
 		fmt.Printf("\nfunc (n *%s) YY() yySymType { return n.yy }", sf.Name)
 		fmt.Printf("\nfunc (n *%s) YYp() *yySymType { return &n.yy }", sf.Name)
+		// Format routes every %v/%s render through formatNode so lineDebug mode
+		// can prefix each node with a #path/#line origin tag; see linemode.go.
+		fmt.Printf("\nfunc (n *%s) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }", sf.Name)
 		fmt.Printf("\nfunc (n *%s) SetYY(yy *yySymType) { n.yy = *yy }", sf.Name)
 		fmt.Printf("\nfunc (n *%s) Parent() Node { return n.parent }", sf.Name)
 		fmt.Printf("\nfunc (n *%s) SetParent(p Node) { n.parent = p }", sf.Name)
