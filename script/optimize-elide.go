@@ -48,8 +48,19 @@ func (s *Script) WalkStates(fn func(Node)) {
 		var nodes []Node
 		for _, global := range globals.Globals {
 			if f, ok := global.(*Function); ok {
-				if isReached(f) || f.Name == "_getPrimNames" {
+				if isReached(f) {
 					nodes = append(nodes, f)
+				} else if f.Name == "_getPrimNames" {
+					// The synthesized $getPrimNames helper is kept even when
+					// the reachability sweep did not mark it -- e.g. when
+					// re-compiling already-lowered output where the generating
+					// "$init { _getPrimNames(); }" call is gone.  Preserve its
+					// body as-is: because the function is unreached, the
+					// dead-statement sweep below would otherwise try to Replace
+					// the whole body Block with a NoStatement, which a Function
+					// cannot accept (an internal "Replace ... failed" error).
+					nodes = append(nodes, f)
+					delete(w.funcs, f.Name) // preserve body as-is
 				} else if f.Source != nil && f.Source.Referenced {
 					nodes = append(nodes, f)
 					delete(w.funcs, f.Name) // preserve body as-is
