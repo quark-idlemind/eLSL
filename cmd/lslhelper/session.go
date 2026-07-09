@@ -106,7 +106,11 @@ func wrapperScript(fifo, editor, scratch, title, bg, fg, workdir string) string 
 }
 
 func startGUI(cfg *Config, scratch string) (*Session, error) {
-	cmd := exec.Command("sh", "-c", cfg.Editor+" "+shQuote(scratch))
+	// guiEditorCmd is platform-specific: POSIX runs the editor through "sh -c"
+	// so a command like "code -w" is word-split by a shell; Windows builds a
+	// "cmd /S /c" line instead so no POSIX sh is required (see session_posix.go
+	// and session_windows.go).
+	cmd := guiEditorCmd(cfg.Editor, scratch)
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
