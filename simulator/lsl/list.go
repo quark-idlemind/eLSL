@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/rand"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -478,7 +479,13 @@ func csvFloatString(f Float) string {
 		}
 		return "nan"
 	}
-	return FormatFloatPrecZ(d, 6, NegZeroSign)
+	// llList2CSV goes through the C library's %f, NOT Mono's float.ToString:
+	// a finite float prints as the PLAIN 6-decimal rendering of its float32
+	// value with no 7-significant-digit truncation (D47; found by slfuzz seed
+	// 12 on 2026-07-09: real SL CSV shows -102.474976 where the G7 form would
+	// be -102.475000).  This is the same glibc path that gives CSV its
+	// inf/-inf/nan spellings above.
+	return strconv.FormatFloat(d, 'f', 6, 64)
 }
 
 func LLList2CSV(l List) String {

@@ -118,3 +118,12 @@ INPUT:
 RESULT:
 	7.185706
 
+NAME: llList2CSV floats print plain 6 decimals (glibc %f, no G7 truncation)
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV([(-37.0 + 7.2492) * (31.0 / 9.0)]));
+	    }
+	}
+RESULT:
+	-102.474976
