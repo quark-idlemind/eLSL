@@ -77,13 +77,17 @@ func FormatFloatPrecZ(f float64, prec int, nz NegZero) string {
 	if math.IsNaN(f) {
 		return "NaN"
 	}
-	// Round to 7 significant digits (SL's G7 rule) via float32, then convert
-	// the 'g' string to fixed notation using big.Float so that round numbers
-	// like "1e+38" become "100000000000000000000000000000000000000.000000"
-	// instead of the float64-exact "99999999999999997748809823456034029568.000000".
-	g7str := strconv.FormatFloat(float64(float32(f)), 'g', 7, 32)
-	bf, _ := new(big.Float).SetPrec(256).SetString(g7str)
-	s := bf.Text('f', prec)
+	// Round to 7 significant digits (SL's G7 rule) via float32, then round
+	// that EXACT DECIMAL to prec places, half away from zero -- Mono's number
+	// formatter renders a single at 7 significant decimal digits and rounds
+	// the decimal digits directly.  Re-parsing the G7 string through a binary
+	// float double-rounds: float32 0.6096305251 has G7 form "0.6096305",
+	// which must print as "0.609631", but the nearest binary value to
+	// 0.6096305 is 0.60963049999... which would round DOWN (D48, found by
+	// slfuzz --bits seed 22, in-world 2026-07-09).  Exact-decimal handling
+	// also keeps round numbers like "1e+38" printing as 1 followed by 38
+	// zeros rather than the float64-exact 999999...568 form.
+	s := fixedFromG7(strconv.FormatFloat(float64(float32(f)), 'g', 7, 32), prec)
 	if len(s) > 0 && s[0] == '-' {
 		allZero := true
 		for _, c := range s[1:] {
@@ -109,6 +113,40 @@ func FormatFloatPrecZ(f float64, prec int, nz NegZero) string {
 		}
 	}
 	return s
+}
+
+// fixedFromG7 converts a 'g'-format decimal string (the G7 rendering of a
+// float32) to fixed notation with prec decimal places, rounding the EXACT
+// decimal value half away from zero (Mono's display rounding).  See the D48
+// comment in FormatFloatPrecZ; script/lex.go float2str carries the same
+// logic for the compiler's (string) folds.
+func fixedFromG7(g7 string, prec int) string {
+	neg := strings.HasPrefix(g7, "-")
+	if neg {
+		g7 = g7[1:]
+	}
+	r, ok := new(big.Rat).SetString(g7)
+	if !ok {
+		return g7
+	}
+	scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(prec)), nil)
+	r.Mul(r, new(big.Rat).SetInt(scale))
+	q, rem := new(big.Int).QuoRem(r.Num(), r.Denom(), new(big.Int))
+	rem.Abs(rem).Lsh(rem, 1) // 2*|rem| >= denom -> round away from zero
+	if rem.Cmp(r.Denom()) >= 0 {
+		q.Add(q, big.NewInt(1))
+	}
+	digits := q.String()
+	if prec > 0 {
+		if len(digits) <= prec {
+			digits = strings.Repeat("0", prec-len(digits)+1) + digits
+		}
+		digits = digits[:len(digits)-prec] + "." + digits[len(digits)-prec:]
+	}
+	if neg {
+		digits = "-" + digits
+	}
+	return digits
 }
 
 // isHexDigit reports whether c is an ASCII hex digit.

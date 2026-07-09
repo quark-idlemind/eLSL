@@ -2178,14 +2178,48 @@ func (x *yyLex) float2str(f float64, prec int) string {
 	// would print at runtime -- e.g. (string)16777216.0 is "16777220.000000",
 	// not "16777216.000000".
 	//
-	// Use big.Float to convert the 7-sig-fig string ("1e+38") to fixed
-	// notation ("100000000000000000000000000000000000000.000000") without
-	// going back through float64.  ParseFloat("1e+38", 64) would return the
-	// nearest float64 to 1e38, which in %.6f prints as the wrong value
-	// "99999999999999997748809823456034029568.000000".
-	g7str := strconv.FormatFloat(float64(float32(f)), 'g', 7, 32)
-	bf, _ := new(big.Float).SetPrec(256).SetString(g7str)
-	return bf.Text('f', prec)
+	// The prec rounding is then applied to the EXACT DECIMAL the G7 step
+	// produced, half away from zero -- Mono rounds the decimal digits
+	// directly.  Going back through a binary float double-rounds: float32
+	// 0.6096305251's G7 form "0.6096305" must print as "0.609631", but the
+	// nearest binary value to 0.6096305 is 0.60963049999... which would
+	// round DOWN (D48; in-world 2026-07-09).  Exact-decimal handling also
+	// keeps "1e+38" printing as 1 followed by 38 zeros rather than the
+	// float64-exact 999999...568 form.  simulator/lsl's fixedFromG7 carries
+	// the same logic for the runtime.
+	return lexFixedFromG7(strconv.FormatFloat(float64(float32(f)), 'g', 7, 32), prec)
+}
+
+// lexFixedFromG7 converts a 'g'-format decimal string (the G7 rendering of a
+// float32) to fixed notation with prec decimal places, rounding the exact
+// decimal half away from zero.  Twin of simulator/lsl.fixedFromG7 (D48).
+func lexFixedFromG7(g7 string, prec int) string {
+	neg := strings.HasPrefix(g7, "-")
+	if neg {
+		g7 = g7[1:]
+	}
+	r, ok := new(big.Rat).SetString(g7)
+	if !ok {
+		return g7
+	}
+	scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(prec)), nil)
+	r.Mul(r, new(big.Rat).SetInt(scale))
+	q, rem := new(big.Int).QuoRem(r.Num(), r.Denom(), new(big.Int))
+	rem.Abs(rem).Lsh(rem, 1) // 2*|rem| >= denom -> round away from zero
+	if rem.Cmp(r.Denom()) >= 0 {
+		q.Add(q, big.NewInt(1))
+	}
+	digits := q.String()
+	if prec > 0 {
+		if len(digits) <= prec {
+			digits = strings.Repeat("0", prec-len(digits)+1) + digits
+		}
+		digits = digits[:len(digits)-prec] + "." + digits[len(digits)-prec:]
+	}
+	if neg {
+		digits = "-" + digits
+	}
+	return digits
 }
 
 // convertFloat parses s the way LSL's (float) string cast does.  The sign

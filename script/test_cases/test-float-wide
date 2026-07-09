@@ -127,3 +127,13 @@ INPUT:
 	}
 RESULT:
 	-102.474976
+
+NAME: (string) rounds the exact G7 decimal half away from zero
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(-0.723726 - (-0.746393 * 1.7864)));
+	    }
+	}
+RESULT:
+	0.609631
