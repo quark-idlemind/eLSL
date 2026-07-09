@@ -175,6 +175,18 @@ func (p *LSLParse) locate(path string, s *Script) []Error {
 	return lex.errors
 }
 
+// VerifyOutput re-parses src -- text that lslparse already emitted -- as
+// standard LSL and returns any errors.  A non-empty result means the emitted
+// text is not legal LSL, i.e. an lslparse defect.
+//
+// Parse's own verify() covers the normal pipeline, but transforms applied to
+// r.Script *after* Parse returns (most notably #pragma obfuscate, which is a
+// caller-driven pass in cmd/lslparse) are outside that net.  This lets those
+// callers extend the same re-parse guarantee across their transform.
+func (p *LSLParse) VerifyOutput(path string, src []byte) []Error {
+	return p.reparse(path, src)
+}
+
 // reparse parses src as standard LSL and returns any errors.  It drives the
 // lexer directly (not the public Parse) so it never recurses into verify and
 // never writes to the caller's output stream.  Only the parse is needed: with

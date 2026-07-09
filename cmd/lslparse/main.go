@@ -340,6 +340,22 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if flags.Obfuscate {
 		r.Script.Obfuscate()
+		// Obfuscation runs after Parse's own re-parse verification, so re-check
+		// the obfuscated output ourselves: it only renames identifiers, so it
+		// must still be legal LSL.  A failure here is an lslparse defect, not a
+		// fault in the user's source.
+		if errs := p.VerifyOutput(path, []byte(r.Script.String())); len(errs) > 0 {
+			var w io.Writer = stderr
+			if flags.Errors {
+				w = indent.NewWriter(stdout, "// ")
+			}
+			for _, e := range errs {
+				fmt.Fprintf(w, "internal error: obfuscated output failed to re-parse: %s\n", e)
+			}
+			if !flags.Errors {
+				return 1
+			}
+		}
 	}
 	if len(data) > 0 && data[len(data)-1] != '\n' {
 		data = append(data, '\n')

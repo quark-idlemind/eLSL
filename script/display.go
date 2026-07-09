@@ -46,6 +46,12 @@ func (s *Script) Obfuscate() {
 				t.Source.Name = t.Name
 			}
 		case *LValue:
+			// A vector/rotation component accessor (the x/y/z/s on the right of
+			// a '.') is a fixed keyword, not a renamable identifier -- renaming
+			// it emits invalid code like "v._3".
+			if t.isField() {
+				break
+			}
 			t.Name = getName(t.Name)
 			if t.Source != nil {
 				t.Source.Name = t.Name
