@@ -37,6 +37,30 @@ func formatNode(f fmt.State, verb rune, n Node) {
 	io.WriteString(f, s)
 }
 
+// FormatAttributed renders s with each text-emitting node prefixed by a
+// `#path`/`#line` directive pointing at its original source location, and
+// returns the result.  It is the shared implementation behind both the
+// verify/locate attribution re-parse and the --attribute CLI flag: the emitted
+// directives let a reader -- or a re-parse in enhanced (non-standard) mode --
+// map every generated construct back to the source line it came from.
+//
+// The layout is forced to one node per line (Newline/Space "\n", no Indent)
+// because the lexer only recognizes a `#` directive at the start of a line.
+// The lineDebug flag and those layout vars are package-level and read by
+// Format/String during rendering, so the swap is serialized under formatMu and
+// restored via defer -- a panic inside String() on a malformed AST cannot leave
+// the globals flipped or the mutex held.
+func FormatAttributed(s *Script) string {
+	formatMu.Lock()
+	savedNewline, savedSpace, savedIndent, savedDebug := Newline, Space, Indent, lineDebug
+	Newline, Space, Indent, lineDebug = "\n", "\n", "", true
+	defer func() {
+		Newline, Space, Indent, lineDebug = savedNewline, savedSpace, savedIndent, savedDebug
+		formatMu.Unlock()
+	}()
+	return s.String()
+}
+
 // lineTag returns the `#path`/`#line` directive block that must precede a node
 // so a re-parse reports the node at its original source location, or "" for a
 // synthetic node that has no source position (line 0).

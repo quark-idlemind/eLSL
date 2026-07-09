@@ -164,20 +164,9 @@ func (p *LSLParse) verify(r *Result, path string) {
 // the failure (e.g. it was a standard-only violation the enhanced grammar
 // accepts) it returns no errors and the caller keeps the generated-text ones.
 func (p *LSLParse) locate(path string, s *Script) []Error {
-	// lineDebug and the newline-heavy layout are read by Format/String via
-	// package vars; serialize the swap with the same mutex Parse uses.  Restore
-	// via defer so a panic inside String() on a malformed AST cannot leave the
-	// globals flipped or the mutex held.
-	annotated := func() string {
-		formatMu.Lock()
-		savedNewline, savedSpace, savedIndent, savedDebug := Newline, Space, Indent, lineDebug
-		Newline, Space, Indent, lineDebug = "\n", "\n", "", true
-		defer func() {
-			Newline, Space, Indent, lineDebug = savedNewline, savedSpace, savedIndent, savedDebug
-			formatMu.Unlock()
-		}()
-		return s.String()
-	}()
+	// FormatAttributed renders s in lineDebug mode (each node tagged with its
+	// origin) under formatMu, restoring the layout globals afterward.
+	annotated := FormatAttributed(s)
 
 	lex := newLexer(io.Discard, path, []byte(annotated), p.Definitions)
 	lex.applyConfig(p)

@@ -44,6 +44,7 @@ type lslparseFlags struct {
 	Standard    bool          `getopt:"--std only accept standard LSL"`
 	NoOpt       bool          `getopt:"--noopt do not optimizations"`
 	PrettyPrint bool          `getopt:"--pp pritty print (--std and --noopt)"`
+	Attribute   bool          `getopt:"--attribute -a annotate output with #path/#line source directives"`
 }
 
 func defaultFlags() *lslparseFlags {
@@ -359,7 +360,11 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	if len(r.Errors) == 0 && !flags.NoCode {
-		fmt.Fprintf(stdout, "%v", r.Script)
+		if flags.Attribute {
+			fmt.Fprint(stdout, script.FormatAttributed(r.Script))
+		} else {
+			fmt.Fprintf(stdout, "%v", r.Script)
+		}
 	}
 	return 0
 }

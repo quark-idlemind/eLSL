@@ -8,6 +8,7 @@ package script
 
 import (
 	"bytes"
+	"io"
 	"strings"
 	"testing"
 )
@@ -131,6 +132,50 @@ func TestLocateFaithful(t *testing.T) {
 	}
 	if errs := p.locate("faith.lsl", r.Script); len(errs) != 0 {
 		t.Fatalf("annotated valid code must re-parse cleanly, got: %v", errs)
+	}
+}
+
+// TestFormatAttributed covers the shared renderer behind the --attribute CLI
+// flag: it must tag the emitted code with #path/#line directives pointing at
+// the source, the tagged text must still re-parse cleanly (in enhanced mode,
+// where # directives are honored), and it must leave the layout globals as it
+// found them so ordinary rendering afterward is unaffected.
+func TestFormatAttributed(t *testing.T) {
+	p := New(nil)
+	p.Pragmas = []string{"no-optimize"}
+	src := "integer g;\ndefault { state_entry() { g = 1; llOwnerSay((string)g); } }\n"
+	var out bytes.Buffer
+	r := p.Parse(&out, "attr.lsl", []byte(src))
+	if r.Fatal {
+		t.Fatalf("seed parse failed: %v", r.Errors)
+	}
+
+	savedN, savedS, savedI := Newline, Space, Indent
+	got := FormatAttributed(r.Script)
+
+	if Newline != savedN || Space != savedS || Indent != savedI {
+		t.Fatalf("FormatAttributed must restore layout globals, got N=%q S=%q I=%q",
+			Newline, Space, Indent)
+	}
+	if lineDebug {
+		t.Fatal("FormatAttributed must restore lineDebug to false")
+	}
+	if !strings.Contains(got, "#path \"attr.lsl\"") {
+		t.Fatalf("attributed output missing #path directive:\n%s", got)
+	}
+	if !strings.Contains(got, "#line ") {
+		t.Fatalf("attributed output missing #line directive:\n%s", got)
+	}
+
+	// The attribution directives must not change how the code parses: re-parse
+	// the tagged text in enhanced mode (which honors #, unlike standard), with
+	// no-optimize so the text is taken verbatim -- exactly as locate() does.
+	lex := newLexer(io.Discard, "attr.lsl", []byte(got), p.Definitions)
+	lex.applyConfig(p)
+	lex.pragma("no-optimize")
+	lex.parse()
+	if len(lex.errors) != 0 {
+		t.Fatalf("attributed output must re-parse cleanly, got: %v", lex.errors)
 	}
 }
 
