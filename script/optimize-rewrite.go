@@ -670,13 +670,13 @@ func foldConstCall(call *Call) bool {
 			// (Report2 E10).
 			return false
 		}
-		return Replace(call, mkString(call, strings.ToLower(s)))
+		return foldToString(call, strings.ToLower(s))
 	case "llToUpper":
 		s, ok := getConstString(call.Parameters[0])
 		if !ok || !isASCII(s) {
 			return false
 		}
-		return Replace(call, mkString(call, strings.ToUpper(s)))
+		return foldToString(call, strings.ToUpper(s))
 
 	case "llInsertString":
 		if len(call.Parameters) != 3 {
@@ -699,7 +699,7 @@ func foldConstCall(call *Call) bool {
 		if pos > len(dr) {
 			pos = len(dr)
 		}
-		return Replace(call, mkString(call, string(dr[:pos])+src+string(dr[pos:])))
+		return foldToString(call, string(dr[:pos])+src+string(dr[pos:]))
 	case "llDeleteSubString":
 		if len(call.Parameters) != 3 {
 			return false
@@ -728,7 +728,7 @@ func foldConstCall(call *Call) bool {
 		if start > end || start >= n || end < 0 {
 			return false
 		}
-		return Replace(call, mkString(call, string(rs[:start])+string(rs[end+1:])))
+		return foldToString(call, string(rs[:start])+string(rs[end+1:]))
 
 	case "llChar":
 		n, ok := getIntConstant(call.Parameters[0])
@@ -737,9 +737,9 @@ func foldConstCall(call *Call) bool {
 		}
 		if n == 0 {
 			// SL returns the empty string, not a 1-char NUL string.
-			return Replace(call, mkString(call, ""))
+			return foldToString(call, "")
 		}
-		return Replace(call, mkString(call, string(rune(n))))
+		return foldToString(call, string(rune(n)))
 	case "llOrd":
 		if len(call.Parameters) != 2 {
 			return false
