@@ -576,6 +576,30 @@ func mathBinop(t *Binop) bool {
 				return true
 			}
 		}
+		// (x + "a") + "b"  ->  x + "ab"
+		// Left-associative parsing keeps string constants apart whenever a
+		// non-foldable term interrupts a chain: in
+		// `"lit" + llChar(13) + "a" + "b" + ...` every fold pairs the
+		// accumulated non-constant left with ONE constant right, so without
+		// this rule the whole tail stays as single-character literals (seen
+		// in a user script after the tab/CR fold guard).  Concatenation is
+		// associative, the merged constants are adjacent and effect-free,
+		// and the non-constant prefix keeps its position, so evaluation
+		// order is unchanged.  (StringConstant.Binop has the mirror rule
+		// for `"a" + ("b" + expr)`.)  Both merged pieces are existing valid
+		// literals, so the merge is literal-safe (tab/CR can only come from
+		// the pieces themselves; see stringLiteralSafe).
+		if t.GetType() == STRING {
+			if rc, ok := unwrapExpr(t.Right).(*StringConstant); ok {
+				if inner, ok2 := unwrapExpr(t.Left).(*Binop); ok2 && inner.Op == '+' && inner.GetType() == STRING {
+					if lc, ok3 := unwrapExpr(inner.Right).(*StringConstant); ok3 {
+						merged := &StringConstant{yy: lc.yy, Val: lc.Val + rc.Val}
+						Replace(t, &Binop{yy: t.yy, Op: '+', Left: inner.Left, Right: merged})
+						return true
+					}
+				}
+			}
+		}
 		// x + 0 -> x is restricted to INTEGER results.  For lists, `list +
 		// 0` appends 0 to the list, so dropping the 0 would lose the
 		// appended element.  For FLOAT, `-0.0 + 0` normalizes to +0.0

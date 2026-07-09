@@ -1,0 +1,17 @@
+// Left-associative string chains: (x + "a") + "b" -> x + "ab" so a
+// non-foldable term (llChar(13) here -- CR has no literal escape) no longer
+// leaves the whole tail as single-character literals.  Mirror of
+// StringConstant.Binop's "a" + ("b" + expr) rule.
+NAME: constant runs merge across a non-foldable term
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("a" + "b" + llChar(13) + "c" + "d" + "e");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("ab" + llChar(13) + "cde");
+	    }
+	}
