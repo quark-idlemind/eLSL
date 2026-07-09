@@ -374,6 +374,9 @@ INPUT:
 	}
 OUTPUT:
 	default { state_entry() { } }
+// function2: eliding empty foo() keeps the argument's side effect (s = "bob");
+// tryFoldChain (which now sees through the leftover bare block) then folds the
+// whole write chain into the read.
 NAME:	function2
 INPUT:
 	foo(string s) { }
@@ -385,7 +388,7 @@ INPUT:
 		}
 	}
 OUTPUT:
-	default { state_entry() { string s; s = "bob"; llOwnerSay(s); } }
+	default { state_entry() { llOwnerSay("bob"); } }
 
 NAME:	if
 INPUT:	foo()

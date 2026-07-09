@@ -4,6 +4,11 @@
 // the formatter through the optimizer, and E8 has its own regression
 // (test-result-fold-label-join).
 
+// E1 note (post-D46): llSqrt(-1) is NaN and llPow(0,-1) is Infinity -- no
+// float literal can carry those, so the calls stay in source form.  But
+// (string)(3e38+3e38) now folds: the sum is a FINITE double (6e38) that the
+// (string) conversion narrows to float32 +Inf, which SL formats as the word
+// "Infinity" (reference_float_special_formatting) -- the STRING fold is exact.
 NAME: E1 non-finite float folds bail to source form
 INPUT:
 	default {
@@ -18,7 +23,7 @@ OUTPUT:
 	    state_entry() {
 	        llOwnerSay((string)llSqrt(4294967295));
 	        llOwnerSay((string)llPow(0, 4294967295));
-	        llOwnerSay((string)(3.0e+38 + 3.0e+38));
+	        llOwnerSay("Infinity");
 	    }
 	}
 

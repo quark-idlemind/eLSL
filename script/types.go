@@ -675,12 +675,20 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 	if !isConstant(e) {
 		return nil
 	}
+	// SL evaluates float arithmetic at DOUBLE precision (D46, bit-proven:
+	// intermediates are not rounded per-op; narrowing happens only at
+	// float32 stores).  Fold in float64 -- but only MATERIALIZE the result
+	// when it is float32-exact: a source literal is narrowed to float32 by
+	// SL's compiler, so a non-exact double intermediate has no literal
+	// representation and must stay in source form.  foldFloatBoundary picks
+	// those up wherever the expression reaches a narrowing boundary.
+	//
 	// tof returns nil (an untyped nil Expression, not a nil *FloatConstant
-	// wrapped in an interface) for a non-finite result: LSL has no NaN/Inf
-	// token, so the caller (doBinop) must fall back to the unfolded Binop
-	// form rather than emit an unparseable constant (Report2 E1).
+	// wrapped in an interface) for a non-representable result: the caller
+	// (doBinop) falls back to the unfolded Binop form rather than emit an
+	// unparseable or wrong constant (Report2 E1; D46).
 	tof := func(x float64) Expression {
-		if nonFiniteAsFloat32(x) {
+		if nonFiniteAsFloat32(x) || !f32Exact(x) {
 			return nil
 		}
 		return &FloatConstant{yy: f.yy, Val: x}
@@ -692,7 +700,11 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 			}
 			return &IntConstant{yy: f.yy, Val: 0}
 		}
-		a, b := float32(f.Val), float32(f2.Float().Val)
+		// Comparisons run on the doubles (both operands here are
+		// float32-exact by the FloatConstant invariant, for which a double
+		// compare and a float32 compare agree; wide intermediates are
+		// compared by mathBinop's wide-comparison fold).
+		a, b := f.Val, f2.Float().Val
 		switch op {
 		case EQ:
 			return boolInt(a == b)
@@ -707,13 +719,18 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 		case LEQ:
 			return boolInt(a <= b)
 		case '+':
-			return tof(float64(a + b))
+			return tof(a + b)
 		case '-':
-			return tof(float64(a - b))
+			return tof(a - b)
 		case '*':
-			return tof(float64(a * b))
+			return tof(a * b)
 		case '/':
-			return tof(float64(a / b))
+			if b == 0 {
+				// Float /0 is a runtime Math Error in SL; keep the
+				// source form so the error still happens (Round 133).
+				return nil
+			}
+			return tof(a / b)
 		default:
 			return nil
 		}
@@ -726,22 +743,37 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 	default:
 		return nil
 	}
+	// float OP vector/rotation folds per component.  A component lands in a
+	// float32 slot of the result aggregate, so each component is computed at
+	// double precision and ALWAYS narrowed -- exactly SL's store semantics
+	// (unlike scalar folds, which must bail when not float32-exact).
+	comp := func(c Expression) Expression {
+		cv := c.(NumericConstant).Float().Val
+		var r float64
+		if op == '+' {
+			r = f.Val + cv
+		} else {
+			r = f.Val * cv
+		}
+		r = f32Store(r)
+		if nonFiniteAsFloat32(r) {
+			return nil
+		}
+		return &FloatConstant{yy: f.yy, Val: r}
+	}
 	switch t := e.(type) {
 	case *Vector:
-		return &Vector{
-			yy: t.YY(),
-			X:  t.X.(NumericConstant).Float().Binop(op, f),
-			Y:  t.Y.(NumericConstant).Float().Binop(op, f),
-			Z:  t.Z.(NumericConstant).Float().Binop(op, f),
+		x, y, z := comp(t.X), comp(t.Y), comp(t.Z)
+		if x == nil || y == nil || z == nil {
+			return nil
 		}
+		return &Vector{yy: t.YY(), X: x, Y: y, Z: z}
 	case *Quaternion:
-		return &Quaternion{
-			yy: t.YY(),
-			X:  t.X.(NumericConstant).Float().Binop(op, f),
-			Y:  t.Y.(NumericConstant).Float().Binop(op, f),
-			Z:  t.Z.(NumericConstant).Float().Binop(op, f),
-			S:  t.S.(NumericConstant).Float().Binop(op, f),
+		x, y, z, sc := comp(t.X), comp(t.Y), comp(t.Z), comp(t.S)
+		if x == nil || y == nil || z == nil || sc == nil {
+			return nil
 		}
+		return &Quaternion{yy: t.YY(), X: x, Y: y, Z: z, S: sc}
 	}
 	return nil
 }

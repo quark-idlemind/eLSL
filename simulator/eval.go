@@ -79,7 +79,8 @@ func (s *Sim) eval(expr script.Expression, env *Env) Value {
 	case *script.List:
 		vals := make([]Value, len(n.Exprs))
 		for i, e := range n.Exprs {
-			vals[i] = s.eval(e, env)
+			// A list element is a float32 store: narrow wide intermediates.
+			vals[i] = narrowStore(s.eval(e, env))
 		}
 		return ListVal(vals)
 
@@ -127,7 +128,8 @@ func (s *Sim) evalPrefix(n *script.Prefix, env *Env) Value {
 		case KInt:
 			return IntVal(-v.ival)
 		case KFloat:
-			return FloatVal(-v.fval)
+			// Negation is exact; a wide intermediate stays wide.
+			return WideFloatVal(-v.fval)
 		case KVector:
 			return VectorVal(-v.vval[0], -v.vval[1], -v.vval[2])
 		case KRotation:
@@ -231,7 +233,8 @@ func (s *Sim) evalBinop(n *script.Binop, env *Env) Value {
 	// Handle assignment operators first (don't pre-evaluate left)
 	switch n.Op {
 	case '=':
-		rval := s.eval(n.Right, env)
+		// The assignment's own value is the STORED (float32-narrowed) one.
+		rval := narrowStore(s.eval(n.Right, env))
 		s.assignTo(n.Left, rval, env)
 		return rval
 
@@ -241,7 +244,7 @@ func (s *Sim) evalBinop(n *script.Binop, env *Env) Value {
 		script.LSHIFT_ASSIGN, script.RSHIFT_ASSIGN:
 		rval := s.eval(n.Right, env)
 		cur := s.evalLValue(n.Left, env)
-		result := applyArith(compoundOp(n.Op), cur, rval)
+		result := narrowStore(applyArith(compoundOp(n.Op), cur, rval))
 		s.assignTo(n.Left, result, env)
 		return result
 
@@ -363,7 +366,7 @@ func applyArith(op script.KeyWord, lv, rv Value) Value {
 	// must fall through to listOp; only a genuine NON-list left lands here.
 	if op == '+' && lv.kind != KList && rv.kind == KList {
 		result := make([]Value, 0, 1+len(rv.lval))
-		result = append(result, lv)
+		result = append(result, narrowStore(lv))
 		result = append(result, rv.lval...)
 		return ListVal(result)
 	}
@@ -482,41 +485,46 @@ func intIntOp(op script.KeyWord, a, b int32) Value {
 }
 
 func floatFloatOp(op script.KeyWord, a, b float64) Value {
-	// LSL floats are single precision.  Round the operands to float32 and let
-	// Go evaluate in float32 so each operation rounds once, to nearest float32,
-	// exactly as SL's Mono runtime does.  This matters most for '/' (a float64
-	// divide rounded afterwards can double-round) and for an int operand wider
-	// than 24 bits, which SL converts to float32 before the operation.
-	x, y := float32(a), float32(b)
+	// Mono evaluates float arithmetic at DOUBLE precision on the eval stack;
+	// values narrow to float32 only when STORED (assignment, list element,
+	// vector component, argument, return, (string)) -- D46, bit-proven
+	// in-world 2026-07-09 via the fbits probes (per-op float32 was 1-6 ulps
+	// off real SL on cancellation expressions).  Operands here are either
+	// already-narrow stored floats (widening is value-preserving) or wide
+	// intermediates; either way the operation itself runs wide, and the
+	// narrowing happens at the consuming store (coerce/FloatVal), matching
+	// SL exactly.  Comparisons also run on the doubles.
 	switch op {
 	case '+':
-		return FloatVal(float64(x + y))
+		return WideFloatVal(a + b)
 	case '-':
-		return FloatVal(float64(x - y))
+		return WideFloatVal(a - b)
 	case '*':
-		return FloatVal(float64(x * y))
+		return WideFloatVal(a * b)
 	case '/':
 		// SL raises a runtime Math Error when a float division's divisor is
 		// zero OR the result is NaN (0/0, inf/inf, or a NaN operand). A result
 		// of Infinity is fine (inf/2.0, 2.0/1e-40). (D24, in-world Round 133.)
-		if y == 0 {
+		if b == 0 {
 			panic(fmt.Sprintf("Math Error"))
 		}
-		z := x / y
+		z := a / b
 		if z != z { // NaN
 			panic(fmt.Sprintf("Math Error"))
 		}
-		return FloatVal(float64(z))
+		return WideFloatVal(z)
 	case '%':
-		return FloatVal(float64(int32(x) % int32(y)))
+		// Float % is integer modulo in this simulator's model; keep the
+		// historical float32-based truncation.
+		return FloatVal(float64(int32(float32(a)) % int32(float32(b))))
 	case '<':
-		return boolVal(x < y)
+		return boolVal(a < b)
 	case '>':
-		return boolVal(x > y)
+		return boolVal(a > b)
 	case script.LEQ:
-		return boolVal(x <= y)
+		return boolVal(a <= b)
 	case script.GEQ:
-		return boolVal(x >= y)
+		return boolVal(a >= b)
 	}
 	panic(fmt.Sprintf("floatFloatOp: unhandled op %v", op))
 }
@@ -545,7 +553,8 @@ func listOp(op script.KeyWord, lv, rv Value) Value {
 		if rv.kind == KList {
 			result = append(result, rv.lval...)
 		} else {
-			result = append(result, rv)
+			// Appending a scalar is a float32 store for a wide float.
+			result = append(result, narrowStore(rv))
 		}
 		return ListVal(result)
 	case '-':
@@ -563,35 +572,37 @@ func listOp(op script.KeyWord, lv, rv Value) Value {
 }
 
 func vectorOp(op script.KeyWord, lv, rv Value) Value {
-	// All vector arithmetic is single precision in SL.  Work in float32 so each
-	// component multiply/divide/sum rounds once to float32 (the VectorVal /
-	// FloatVal constructors also round, but computing in float32 first avoids
-	// double-rounding and matches SL's per-operation rounding for division and
-	// the multi-term dot/cross products).
-	a := [3]float32{float32(lv.vval[0]), float32(lv.vval[1]), float32(lv.vval[2])}
+	// Vector components are STORED as float32 (vval holds the narrowed
+	// values), but the operator bodies -- like all Mono float arithmetic --
+	// compute at double precision and narrow at the result's component
+	// stores (the VectorVal/FloatVal constructors).  For single-op
+	// components (+ - * /) this is indistinguishable from per-op float32;
+	// for the multi-term dot/cross products it follows the bit-proven D46
+	// model (wide expression, one narrowing at the store).
+	a := lv.vval
 	switch op {
 	case '+':
 		if rv.kind == KVector {
-			b := [3]float32{float32(rv.vval[0]), float32(rv.vval[1]), float32(rv.vval[2])}
-			return VectorVal(float64(a[0]+b[0]), float64(a[1]+b[1]), float64(a[2]+b[2]))
+			b := rv.vval
+			return VectorVal(a[0]+b[0], a[1]+b[1], a[2]+b[2])
 		}
 	case '-':
 		if rv.kind == KVector {
-			b := [3]float32{float32(rv.vval[0]), float32(rv.vval[1]), float32(rv.vval[2])}
-			return VectorVal(float64(a[0]-b[0]), float64(a[1]-b[1]), float64(a[2]-b[2]))
+			b := rv.vval
+			return VectorVal(a[0]-b[0], a[1]-b[1], a[2]-b[2])
 		}
 	case '*':
 		switch rv.kind {
 		case KFloat:
-			f := float32(rv.fval)
-			return VectorVal(float64(a[0]*f), float64(a[1]*f), float64(a[2]*f))
+			f := rv.fval
+			return VectorVal(a[0]*f, a[1]*f, a[2]*f)
 		case KInt:
-			f := float32(rv.ival)
-			return VectorVal(float64(a[0]*f), float64(a[1]*f), float64(a[2]*f))
+			f := float64(rv.ival)
+			return VectorVal(a[0]*f, a[1]*f, a[2]*f)
 		case KVector:
-			// dot product
-			b := [3]float32{float32(rv.vval[0]), float32(rv.vval[1]), float32(rv.vval[2])}
-			return FloatVal(float64(a[0]*b[0] + a[1]*b[1] + a[2]*b[2]))
+			// dot product: wide multiply-add chain, narrowed at the return.
+			b := rv.vval
+			return FloatVal(a[0]*b[0] + a[1]*b[1] + a[2]*b[2])
 		case KRotation:
 			// vector * rotation
 			return vectorRotate(lv, rv)
@@ -599,23 +610,22 @@ func vectorOp(op script.KeyWord, lv, rv Value) Value {
 	case '/':
 		switch rv.kind {
 		case KFloat:
-			f := float32(rv.fval)
-			return VectorVal(float64(a[0]/f), float64(a[1]/f), float64(a[2]/f))
+			return VectorVal(a[0]/rv.fval, a[1]/rv.fval, a[2]/rv.fval)
 		case KInt:
-			f := float32(rv.ival)
-			return VectorVal(float64(a[0]/f), float64(a[1]/f), float64(a[2]/f))
+			f := float64(rv.ival)
+			return VectorVal(a[0]/f, a[1]/f, a[2]/f)
 		case KRotation:
 			// vector / rotation = vector * conjugate
 			return vectorRotate(lv, rotConjugate(rv))
 		}
 	case '%':
 		if rv.kind == KVector {
-			// cross product
-			b := [3]float32{float32(rv.vval[0]), float32(rv.vval[1]), float32(rv.vval[2])}
+			// cross product: wide per component, narrowed at the stores.
+			b := rv.vval
 			return VectorVal(
-				float64(a[1]*b[2]-a[2]*b[1]),
-				float64(a[2]*b[0]-a[0]*b[2]),
-				float64(a[0]*b[1]-a[1]*b[0]))
+				a[1]*b[2]-a[2]*b[1],
+				a[2]*b[0]-a[0]*b[2],
+				a[0]*b[1]-a[1]*b[0])
 		}
 	case script.EQ:
 		if rv.kind == KVector {
@@ -633,21 +643,22 @@ func rotationOp(op script.KeyWord, lv, rv Value) Value {
 	switch op {
 	case '+':
 		if rv.kind == KRotation {
-			// Component-wise, single precision (see vectorOp).
+			// Component-wise; wide add, narrowed at the component stores
+			// (see vectorOp).
 			return RotationVal(
-				float64(float32(lv.rval[0])+float32(rv.rval[0])),
-				float64(float32(lv.rval[1])+float32(rv.rval[1])),
-				float64(float32(lv.rval[2])+float32(rv.rval[2])),
-				float64(float32(lv.rval[3])+float32(rv.rval[3])),
+				lv.rval[0]+rv.rval[0],
+				lv.rval[1]+rv.rval[1],
+				lv.rval[2]+rv.rval[2],
+				lv.rval[3]+rv.rval[3],
 			)
 		}
 	case '-':
 		if rv.kind == KRotation {
 			return RotationVal(
-				float64(float32(lv.rval[0])-float32(rv.rval[0])),
-				float64(float32(lv.rval[1])-float32(rv.rval[1])),
-				float64(float32(lv.rval[2])-float32(rv.rval[2])),
-				float64(float32(lv.rval[3])-float32(rv.rval[3])),
+				lv.rval[0]-rv.rval[0],
+				lv.rval[1]-rv.rval[1],
+				lv.rval[2]-rv.rval[2],
+				lv.rval[3]-rv.rval[3],
 			)
 		}
 	case '*':
@@ -677,14 +688,15 @@ func rotationOp(op script.KeyWord, lv, rv Value) Value {
 }
 
 func rotMul(a, b Value) Value {
-	// Single precision, per-operation rounding (see vectorOp).
-	ax, ay, az, as_ := float32(a.rval[0]), float32(a.rval[1]), float32(a.rval[2]), float32(a.rval[3])
-	bx, by, bz, bs := float32(b.rval[0]), float32(b.rval[1]), float32(b.rval[2]), float32(b.rval[3])
+	// Wide (double) multiply-add chains, narrowed at the component stores
+	// (see vectorOp / D46).
+	ax, ay, az, as_ := a.rval[0], a.rval[1], a.rval[2], a.rval[3]
+	bx, by, bz, bs := b.rval[0], b.rval[1], b.rval[2], b.rval[3]
 	return RotationVal(
-		float64(as_*bx+ax*bs+ay*bz-az*by),
-		float64(as_*by-ax*bz+ay*bs+az*bx),
-		float64(as_*bz+ax*by-ay*bx+az*bs),
-		float64(as_*bs-ax*bx-ay*by-az*bz),
+		as_*bx+ax*bs+ay*bz-az*by,
+		as_*by-ax*bz+ay*bs+az*bx,
+		as_*bz+ax*by-ay*bx+az*bs,
+		as_*bs-ax*bx-ay*by-az*bz,
 	)
 }
 
@@ -703,14 +715,26 @@ func vectorRotate(v, r Value) Value {
 	return VectorVal(res.rval[0], res.rval[1], res.rval[2])
 }
 
+// narrowStore models writing v into a float32 slot: a wide float expression
+// intermediate narrows; every other kind is unchanged (vector/rotation/list
+// values already narrowed their float payloads at construction).
+func narrowStore(v Value) Value {
+	if v.kind == KFloat {
+		return FloatVal(v.fval)
+	}
+	return v
+}
+
 func (s *Sim) evalCall(n *script.Call, env *Env) Value {
 	if n.Expr != nil {
 		return s.eval(n.Expr, env)
 	}
-	// Evaluate arguments
+	// Evaluate arguments.  An argument is stored into the callee's
+	// parameter slot, so a wide float intermediate narrows here (user
+	// functions also coerce at parameter binding; builtins rely on this).
 	args := make([]Value, len(n.Parameters))
 	for i, p := range n.Parameters {
-		args[i] = s.eval(p, env)
+		args[i] = narrowStore(s.eval(p, env))
 	}
 	// User-defined function?
 	if fn, ok := s.funcs[n.Name]; ok {

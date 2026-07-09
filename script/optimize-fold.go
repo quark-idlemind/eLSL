@@ -106,11 +106,40 @@ func isLabelStmt(stmt Statement) bool {
 	return false
 }
 
+// foldFlattenBlocks expands (recursively) any bare nested Block statement
+// that references uid into its statement sequence.  A bare block runs
+// unconditionally, so its statements participate in the write chain exactly
+// as if they were at the outer level; the auto-inliner's general strategy
+// leaves `float __result; { ... __result = C; } use(__result)` shapes whose
+// nested block otherwise makes tryFoldChain bail (blocks only merge into
+// their parent late, in Simplify).  Any label inside an expanded block
+// becomes visible to the label-join bail rule, so this can only make the
+// analysis more conservative about control flow, never less.  Blocks that do
+// not reference uid are left alone (the caller skips them, as before).
+func foldFlattenBlocks(stmts []Statement, uid UniqueID) []Statement {
+	var out []Statement
+	for _, stmt := range stmts {
+		b, ok := stmt.(*Block)
+		if !ok {
+			if aStmt, ok2 := stmt.(*AStatement); ok2 {
+				b, ok = aStmt.Node.(*Block)
+			}
+		}
+		if ok && b != nil && foldHasUID(b, uid) {
+			out = append(out, foldFlattenBlocks(b.Statements, uid)...)
+			continue
+		}
+		out = append(out, stmt)
+	}
+	return out
+}
+
 // tryFoldChain scans stmts after a VariableDecl to see if the variable can be
 // fully constant-folded.  Returns true if it succeeds.
 func (s *Script) tryFoldChain(src *Source, initVal Expression, stmts []Statement, declStmt *AStatement) bool {
 	defer s.TraceIn()()
 	uid := src.Uid
+	stmts = foldFlattenBlocks(stmts, uid)
 	currentVal := initVal
 
 	// write statements to elide (includes the decl)
@@ -134,7 +163,6 @@ func (s *Script) tryFoldChain(src *Source, initVal Expression, stmts []Statement
 		}
 
 		if readAStmt != nil {
-			// Variable referenced again after the real-read statement.
 			return false
 		}
 
@@ -576,14 +604,28 @@ func foldEvalWrite(uid UniqueID, cur Expression, aStmt *AStatement) (Expression,
 				// If the variable holds a float but the RHS is an
 				// integer, promote to float so (string)f yields the
 				// correct "N.NNNNN" representation instead of "N".
+				// The store narrows to float32 (D46).
 				if _, curIsFloat := cur.(*FloatConstant); curIsFloat {
 					if ic, ok := rhs.(*IntConstant); ok {
-						return &FloatConstant{yy: ic.yy, Val: float64(ic.Val)}, true
+						return &FloatConstant{yy: ic.yy, Val: f32Store(float64(ic.Val))}, true
 					}
 				}
 				return rhs, true
 			}
-			result := constEval(&Binop{yy: yy, Op: foldBaseOp(t.Op), Left: cur, Right: rhs})
+			base := &Binop{yy: yy, Op: foldBaseOp(t.Op), Left: cur, Right: rhs}
+			result := constEval(base)
+			if result == nil {
+				// A float compound assignment IS a store: the double-
+				// precision result is narrowed into the variable (D46), so
+				// a fold the scalar folder rejected as not float32-exact
+				// still folds here, narrowed.
+				if v, ok := evalFloatWide(base); ok {
+					v = f32Store(v)
+					if !nonFiniteAsFloat32(v) {
+						return &FloatConstant{yy: yy, Val: v}, true
+					}
+				}
+			}
 			return result, true
 
 		case *Binop:
@@ -629,7 +671,9 @@ func foldApplyDelta(yy yySymType, val Expression, op KeyWord) Expression {
 	case *IntConstant:
 		return &IntConstant{yy: yy, Val: t.Val + int32(d)}
 	case *FloatConstant:
-		return &FloatConstant{yy: yy, Val: t.Val + d}
+		// ++/-- stores its result: double-precision add, then the float32
+		// store narrowing (D46).
+		return &FloatConstant{yy: yy, Val: f32Store(t.Val + d)}
 	}
 	return nil
 }

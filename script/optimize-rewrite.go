@@ -47,6 +47,16 @@ func (s *Script) Rewrite() {
 				changed = true
 			}
 		case *Call:
+			// A call argument is stored into the callee's parameter slot, so
+			// a float32-typed argument is a narrowing boundary (D46): fold a
+			// constant float argument tree at double precision and narrow.
+			for i, p := range t.Parameters {
+				if fc := foldFloatBoundary(p); fc != nil {
+					t.Parameters[i] = fc
+					reparent(t)
+					changed = true
+				}
+			}
 			// Constant-fold first (compile-time evaluation of pure ll calls):
 			// it removes the call entirely and the rest of the chain has
 			// nothing left to do.
@@ -90,6 +100,17 @@ func (s *Script) Rewrite() {
 			}
 			if t.Op == BOOLEAN_AND || t.Op == BOOLEAN_OR {
 				if fixBoolBinop(t) {
+					changed = true
+				}
+			}
+			// Plain assignment into a float lvalue is a narrowing boundary:
+			// a constant float RHS folds at double precision and narrows
+			// (D46).  Compound assignments are NOT: their RHS is a live
+			// operand of the implied arithmetic.
+			if t.Op == '=' && t.Left != nil && t.Left.GetType() == FLOAT {
+				if fc := foldFloatBoundary(t.Right); fc != nil {
+					t.Right = fc
+					reparent(t)
 					changed = true
 				}
 			}
@@ -141,6 +162,58 @@ func (s *Script) Rewrite() {
 		case *LValue:
 			if foldConstLValue(t) {
 				changed = true
+			}
+		case *Block:
+			// Drop nested bare blocks whose every statement has been elided
+			// (tryFoldChain folding a write chain through an inlined body's
+			// block leaves `{ }` behind).  Only a Block inside a Statements
+			// list is a candidate -- an if/while body Block is a field, not
+			// a list entry, and is left alone.
+			if removeEmptyBlockStmts(t) {
+				changed = true
+			}
+		// The remaining cases are the float32 narrowing boundaries (D46):
+		// a constant float expression whose double value is not float32-
+		// exact cannot fold in a live position, but at these stores SL
+		// itself narrows, so the whole tree folds at double precision and
+		// narrows here.
+		case *VariableDecl:
+			if t.Type == FLOAT {
+				if fc := foldFloatBoundary(t.Value); fc != nil {
+					t.Value = fc
+					reparent(t)
+					changed = true
+				}
+			}
+		case *Return:
+			if fc := foldFloatBoundary(t.Expr); fc != nil {
+				t.Expr = fc
+				reparent(t)
+				changed = true
+			}
+		case *List:
+			for i, e := range t.Exprs {
+				if fc := foldFloatBoundary(e); fc != nil {
+					t.Exprs[i] = fc
+					reparent(t)
+					changed = true
+				}
+			}
+		case *Vector:
+			for _, p := range []*Expression{&t.X, &t.Y, &t.Z} {
+				if fc := foldFloatBoundary(*p); fc != nil {
+					*p = fc
+					reparent(t)
+					changed = true
+				}
+			}
+		case *Quaternion:
+			for _, p := range []*Expression{&t.X, &t.Y, &t.Z, &t.S} {
+				if fc := foldFloatBoundary(*p); fc != nil {
+					*p = fc
+					reparent(t)
+					changed = true
+				}
 			}
 		}
 		return true

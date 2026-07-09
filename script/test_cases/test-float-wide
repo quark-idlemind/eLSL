@@ -1,0 +1,120 @@
+// D46 regressions: SL evaluates float arithmetic at DOUBLE precision on the
+// Mono eval stack, narrowing to float32 only at stores (assignment, list
+// element, vector component, call argument, return, (string) conversion).
+// Every RESULT below is the REAL Second Life output, bit-proven in-world
+// 2026-07-09 via lossless fbits probes (explore/lslsim-divergences.md D46;
+// probes hunt_d46_bits/store/literal/str.lsl).  The dual-run guard checks
+// both the simulator's runtime evaluation (no-optimize) and the optimizer's
+// folds (optimized) against them.
+
+NAME: split vs fused (store narrowing is observable)
+INPUT:
+	default {
+	    state_entry() {
+	        float a = 0.172969 + 48.0;
+	        float r = a / 6.704;
+	        llOwnerSay((string)r);
+	        float rf = (0.172969 + 48.0) / 6.704;
+	        llOwnerSay((string)rf);
+	    }
+	}
+RESULT:
+	7.185706
+	7.185705
+
+NAME: direct (string) of wide arithmetic narrows first
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((25.0 + 1.0841) + -25.0));
+	    }
+	}
+RESULT:
+	1.084100
+
+NAME: runtime value from a list, cancellation recovers the float32
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [1.0841];
+	        float g = llList2Float(L, 0);
+	        float r = (25.0 + g) + -25.0;
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	1.084100
+
+NAME: float literals are float32; int-to-float cast is an exact double
+INPUT:
+	default {
+	    state_entry() {
+	        float t1 = 16777217.0 + 1.0;
+	        llOwnerSay((string)t1);
+	        llOwnerSay((string)(16777217.0 == 16777216.0));
+	        float g2 = 16777217.0;
+	        llOwnerSay((string)(g2 == 16777217.0));
+	        llOwnerSay((string)(16777217.0 == (float)16777217));
+	    }
+	}
+RESULT:
+	16777220.000000
+	1
+	1
+	0
+
+NAME: bit-exact stored values (lossless fbits dump)
+INPUT:
+	string fbits(float v) {
+	    if (v == 0.0) return "zero";
+	    integer s = 0;
+	    if (v < 0.0) { s = 1; v = -v; }
+	    integer e = 0;
+	    while (v >= 2.0) { v = v * 0.5; e = e + 1; }
+	    while (v < 1.0)  { v = v * 2.0; e = e - 1; }
+	    integer m = (integer)llFloor((v - 1.0) * 8388608.0);
+	    return "s" + (string)s + "e" + (string)e + "m" + (string)m;
+	}
+	default {
+	    state_entry() {
+	        float a = 0.172969 + 48.0;
+	        float r = a / 6.704;
+	        llOwnerSay(fbits(r));
+	        float rf = (0.172969 + 48.0) / 6.704;
+	        llOwnerSay(fbits(rf));
+	        float rl = (25.0 + 1.0841) + -25.0;
+	        llOwnerSay(fbits(rl));
+	    }
+	}
+RESULT:
+	s0e2m6680909
+	s0e2m6680908
+	s0e0m705482
+
+NAME: compound assignment narrows its stored result
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [0.172969];
+	        float a = llList2Float(L, 0);
+	        a += 48.0;
+	        llOwnerSay((string)(a / 6.704));
+	    }
+	}
+RESULT:
+	7.185706
+
+NAME: inlined float return keeps the call-boundary narrowing
+INPUT:
+	#pragma enhanced
+	$inline float plus48(float x) { return x + 48.0; }
+	default {
+	    state_entry() {
+	        list L = [0.172969];
+	        float c = llList2Float(L, 0);
+	        llOwnerSay((string)(plus48(c) / 6.704));
+	    }
+	}
+RESULT:
+	7.185706
+

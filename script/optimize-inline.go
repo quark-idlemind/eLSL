@@ -75,17 +75,25 @@ func (x *yyLex) nextVar() string {
 	return fmt.Sprintf("__v_%05d", x.varIndex)
 }
 
-// getConstFloat extracts a float64 from an integer or float constant expression.
+// getConstFloat extracts a float64 from a constant float argument expression.
+// Callers are builtin-call folds, and a builtin's float parameter is a
+// float32 slot: SL narrows the argument at the call (D46), so the extracted
+// value is the float32-narrowed one -- including for a constant float TREE
+// the scalar folder left unfolded because its double value is not
+// float32-exact.
 func getConstFloat(e Expression) (float64, bool) {
 	c := constEval(e)
 	if c == nil {
+		if e != nil && e.GetType() == FLOAT {
+			return narrowFloatArg(e)
+		}
 		return 0, false
 	}
 	switch t := c.(type) {
 	case *FloatConstant:
 		return t.Val, true
 	case *IntConstant:
-		return float64(t.Val), true
+		return f32Store(float64(t.Val)), true
 	}
 	return 0, false
 }
@@ -121,7 +129,10 @@ func replaceFloatFold(call *Call, val float64) bool {
 	if nonFiniteAsFloat32(val) {
 		return false
 	}
-	return Replace(call, mkFloat(call, val))
+	// A builtin's return value passes through a float32 slot; narrow the
+	// folded result the same way (D46, and the FloatConstant invariant that
+	// every AST float constant is float32-exact).
+	return Replace(call, mkFloat(call, f32Store(val)))
 }
 
 // replaceFloat32Fold is replaceFloatFold for a float32-precision result.

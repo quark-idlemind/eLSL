@@ -1071,6 +1071,13 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 			// (non-variable), a temp is also required for addressability --
 			// e.g. "((vector)s).x = 5" is not valid.
 			needsTemp = true
+		case pl.v.GetType() == FLOAT && !floatSubstSafe(pl.p):
+			// A real call stores the argument into the parameter's float32
+			// slot, narrowing it (D46).  Direct substitution would evaluate
+			// the argument at double precision at each use site, skipping
+			// that narrowing -- e.g. f(a + b) inlined as (a + b) * 2.0
+			// differs by an ulp from SL.  A temp restores the store.
+			needsTemp = true
 		case autoParamIsFieldBase(pl.v, body) && autoArgFoldsToLiteral(pl.p):
 			// The parameter is read as the base of a component access (p.x).  In
 			// LSL the base must be an addressable variable, but inline
@@ -1275,9 +1282,14 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 
 	// Simple case: body is just a single return expression with no prefix
 	// statements.  Replace the call directly with the return expression.
+	// EXCEPT for a float return whose expression is not already narrow: a
+	// real call narrows the returned value through a float32 slot (D46);
+	// splicing e.g. `return a + b;` into the caller's arithmetic would keep
+	// it at double precision.  Those fall through to the general strategy,
+	// whose __result variable restores the narrowing store.
 	if returnCount == 1 && len(body.Statements) == 1 {
 		r, ok := body.Statements[0].(*Return)
-		if ok {
+		if ok && !(f.Return == FLOAT && !floatSubstSafe(r.Expr) && !floatConsumerNarrows(c)) {
 			return autoSubstituteExpr(c, c.Parent(), r.Expr)
 		}
 	}

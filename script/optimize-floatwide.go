@@ -1,0 +1,324 @@
+package script
+
+// SL's float evaluation model (bit-proven in-world 2026-07-09, D46 in
+// explore/lslsim-divergences.md):
+//
+//   - float LITERALS are float32 (the LSL compiler emits ldc.r4);
+//   - float ARITHMETIC (+ - * /) runs at DOUBLE precision on the Mono
+//     evaluation stack -- intermediates are NOT rounded per-op;
+//   - narrowing to float32 happens ONLY when a value is written into a
+//     float32 slot: variable assignment/initialization, list elements,
+//     vector/rotation components, call arguments, function returns, and
+//     the (string) conversion (its helper takes a float32 parameter);
+//   - an explicit (float) cast of a float expression is a NO-OP (it does
+//     not narrow), and (float)intExpr converts to an EXACT double;
+//   - comparisons operate on the double values.
+//
+// Consequence for constant folding: a folded float value can only be
+// MATERIALIZED as a source literal when the fold result is exactly
+// representable in float32 (the literal will be narrowed by SL's compiler)
+// or when the fold terminates at one of the narrowing boundaries above
+// (where SL itself would narrow).  A partial fold inside a live expression
+// whose double value is not float32-exact must stay in source form --
+// there is no LSL literal that reproduces the double.  FloatConstant.Binop
+// therefore folds arithmetic in float64 but only materializes float32-exact
+// results; foldFloatBoundary below performs the full-tree double-precision
+// fold at the narrowing boundaries.
+//
+// Invariant: every FloatConstant in the AST has a float32-exact Val.
+
+// f32Exact reports whether v survives a float32 round-trip unchanged, i.e.
+// whether a source literal of value v denotes exactly v.
+func f32Exact(v float64) bool { return float64(float32(v)) == v }
+
+// f32Store narrows v exactly the way SL narrows a value stored into a
+// float32 slot.
+func f32Store(v float64) float64 { return float64(float32(v)) }
+
+// evalFloatWide evaluates a compile-time-constant float expression tree at
+// double precision -- exactly how Mono runs it on the evaluation stack.
+// It returns ok=false when the tree is not a compile-time float constant
+// or would raise a runtime math error (float division by zero / NaN
+// result), in which case the caller must leave the source form alone.
+//
+// Integer-typed operands must already be folded to IntConstant (integer
+// subexpressions use int32 wraparound arithmetic, which the regular folder
+// handles); they convert to double EXACTLY, matching Mono's int->F
+// promotion.  An explicit (float) cast of an integer constant is likewise
+// an exact double -- NOT a float32 narrowing (bit-proven: the old
+// `16777217.0 == (float)16777217` LIVE=0 result).
+func evalFloatWide(e Expression) (float64, bool) {
+	switch t := e.(type) {
+	case *FloatConstant:
+		return t.Val, true
+	case *IntConstant:
+		return float64(t.Val), true
+	case *CompoundExpression:
+		return evalFloatWide(t.Expr)
+	case *Prefix:
+		if t.Op != '-' {
+			return 0, false
+		}
+		v, ok := evalFloatWide(t.Right)
+		if !ok {
+			return 0, false
+		}
+		return -v, true
+	case *Typecast:
+		if t.Type != FLOAT {
+			return 0, false
+		}
+		switch inner := t.Value.(type) {
+		case *IntConstant:
+			// (float)intConst mid-expression: exact double.
+			return float64(inner.Val), true
+		case *StringConstant:
+			// (float)"..." parses at runtime to a float32.  Raw Val to
+			// match constTypecast's StringConstant->FLOAT fold.
+			return f32Store(convertFloat(inner.Val)), true
+		default:
+			// (float) of a float expression is a no-op.
+			if t.Value.GetType() == FLOAT {
+				return evalFloatWide(t.Value)
+			}
+		}
+		return 0, false
+	case *Binop:
+		if t.GetType() != FLOAT {
+			return 0, false
+		}
+		a, ok := evalFloatWide(t.Left)
+		if !ok {
+			return 0, false
+		}
+		b, ok := evalFloatWide(t.Right)
+		if !ok {
+			return 0, false
+		}
+		switch t.Op {
+		case '+':
+			return a + b, true
+		case '-':
+			return a - b, true
+		case '*':
+			return a * b, true
+		case '/':
+			// SL raises a runtime Math Error when a float division's
+			// divisor is zero or the result is NaN; keep the source form
+			// so the error still happens (Report2 E5 / Round 133).
+			if b == 0 {
+				return 0, false
+			}
+			r := a / b
+			if r != r { // NaN
+				return 0, false
+			}
+			return r, true
+		}
+		return 0, false
+	}
+	return 0, false
+}
+
+// foldFloatBoundary folds a constant float expression that sits at a
+// narrowing boundary (variable init/assignment RHS, call argument, list
+// element, vector/rotation component, return value): the whole tree is
+// evaluated at double precision and the result narrowed to float32, which
+// is exactly what SL's runtime does when the value reaches that store.
+// Returns nil when e is not a foldable constant float tree, is already a
+// constant, or narrows to a non-finite value (LSL has no Inf/NaN literal;
+// the source form reproduces the runtime behavior).
+func foldFloatBoundary(e Expression) *FloatConstant {
+	if e == nil || isConstant(e) || e.GetType() != FLOAT {
+		return nil
+	}
+	v, ok := evalFloatWide(e)
+	if !ok {
+		return nil
+	}
+	v = f32Store(v)
+	if nonFiniteAsFloat32(v) {
+		return nil
+	}
+	return &FloatConstant{yy: e.YY(), Val: v}
+}
+
+// narrowFloatArg folds a constant float argument expression for a builtin
+// fold: SL narrows the argument into the callee's float32 parameter slot,
+// so the folded builtin must see the narrowed value.
+func narrowFloatArg(e Expression) (float64, bool) {
+	v, ok := evalFloatWide(e)
+	if !ok {
+		return 0, false
+	}
+	return f32Store(v), true
+}
+
+// floatSubstSafe reports whether substituting argument (or return
+// expression) e directly at a float-typed use site preserves SL's
+// call-boundary narrowing.  At a real call the value is stored into a
+// float32 slot (parameter or return), so direct inline substitution is
+// only safe when the expression's value is already float32-narrow at
+// every use:
+//   - a plain float variable (loads widen the same stored float32),
+//   - a FloatConstant (float32-exact by invariant),
+//   - a float-returning call (returns pass through a float32 slot),
+//   - a (float)"string" cast (parses to float32),
+//   - a float32-exact integer constant (the inserted (float) cast is an
+//     exact double equal to its float32 narrowing),
+//   - unary minus / parens / a no-op (float) cast of any of the above.
+// Anything else (arithmetic, (float) of a wide int, ...) evaluates WIDE at
+// the substituted site where SL would have narrowed -- the inliner must
+// capture it in a temp variable instead.
+func floatSubstSafe(e Expression) bool {
+	// An expression that fully constant-folds is safe: constEval's float
+	// folds only materialize float32-exact steps (tof's f32Exact gate), so
+	// a successful fold is bit-identical whether it is narrowed at the call
+	// boundary or not.
+	if c := constEval(e); c != nil && isConstant(c) {
+		return true
+	}
+	switch t := e.(type) {
+	case *LValue:
+		if t.Expr != nil {
+			return floatSubstSafe(t.Expr)
+		}
+		return true
+	case *FloatConstant:
+		return true
+	case *IntConstant:
+		return f32Exact(float64(t.Val))
+	case *Call:
+		return t.GetType() == FLOAT
+	case *CompoundExpression:
+		return floatSubstSafe(t.Expr)
+	case *Prefix:
+		return t.Op == '-' && floatSubstSafe(t.Right)
+	case *Binop:
+		// A component read of a vector/rotation VARIABLE (v.x) loads an
+		// already-narrow float32 component -- as safe to substitute as a
+		// plain variable read.
+		if t.Op == '.' {
+			if base, ok := t.Left.(*LValue); ok && base.Expr == nil {
+				return true
+			}
+		}
+		return false
+	case *Typecast:
+		if t.Type != FLOAT {
+			return false
+		}
+		switch inner := t.Value.(type) {
+		case *StringConstant:
+			return true
+		case *IntConstant:
+			return f32Exact(float64(inner.Val))
+		default:
+			if t.Value.GetType() == FLOAT {
+				return floatSubstSafe(t.Value)
+			}
+		}
+		return false
+	}
+	return false
+}
+
+// floatConsumerNarrows reports whether the value produced at position n
+// flows DIRECTLY into a float32 narrowing boundary -- a (string) cast, a
+// call argument, a plain assignment/initializer, a list element, a
+// vector/rotation component, a return, or a discarded expression statement
+// -- looking up through parentheses, unary minus (exact) and no-op (float)
+// casts.  When it does, splicing a wide float expression there is
+// equivalent to SL's call-boundary narrowing, because the same narrowing
+// happens at that consumer anyway; when it does not (the value feeds live
+// arithmetic or a comparison), the difference is observable (D46).
+// (integer) casts count as NOT narrowing: whether SL narrows before the
+// int truncation is unverified (see slFloatToIntWide).
+// blockStmtEmpty reports whether stmt contributes no code: an elided
+// AStatement (Node == nil), an EmptyStatement, or a bare Block all of whose
+// statements are themselves empty.
+func blockStmtEmpty(stmt Statement) bool {
+	switch t := stmt.(type) {
+	case *EmptyStatement:
+		return true
+	case *AStatement:
+		if t.Node == nil {
+			return true
+		}
+		if b, ok := t.Node.(*Block); ok {
+			return blockAllEmpty(b)
+		}
+	case *Block:
+		return blockAllEmpty(t)
+	}
+	return false
+}
+
+func blockAllEmpty(b *Block) bool {
+	for _, st := range b.Statements {
+		if !blockStmtEmpty(st) {
+			return false
+		}
+	}
+	return true
+}
+
+// removeEmptyBlockStmts removes fully-empty nested bare blocks from b's
+// statement list.  Returns true when it removed any.
+func removeEmptyBlockStmts(b *Block) bool {
+	changed := false
+	out := b.Statements[:0]
+	for _, st := range b.Statements {
+		isBlock := false
+		switch t := st.(type) {
+		case *Block:
+			isBlock = true
+		case *AStatement:
+			if _, ok := t.Node.(*Block); ok {
+				isBlock = true
+			}
+		}
+		if isBlock && blockStmtEmpty(st) {
+			changed = true
+			continue
+		}
+		out = append(out, st)
+	}
+	b.Statements = out
+	return changed
+}
+
+func floatConsumerNarrows(n Node) bool {
+	for n != nil {
+		p := n.Parent()
+		switch t := p.(type) {
+		case *CompoundExpression:
+			n = p
+			continue
+		case *Prefix:
+			if t.Op == '-' {
+				n = p
+				continue
+			}
+			return false
+		case *Typecast:
+			if t.Type == FLOAT {
+				n = p // no-op cast: the real consumer is above
+				continue
+			}
+			return t.Type == STRING || t.Type == LIST
+		case *Call:
+			return true
+		case *VariableDecl, *Return, *List, *Vector, *Quaternion:
+			return true
+		case *Binop:
+			// Only the RHS of a plain assignment narrows; every other
+			// Binop position is live arithmetic/comparison.
+			return t.Op == '=' && Expression(t.Right) == n
+		case *AStatement:
+			return true // expression statement: value discarded
+		}
+		return false
+	}
+	return false
+}

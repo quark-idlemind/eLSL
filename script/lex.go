@@ -772,7 +772,11 @@ func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 		yylval.ival = int32(clampUint32(t.i))
 		return INTEGER_CONSTANT
 	case float:
-		yylval.fval = t.f
+		// A float literal denotes a float32: SL's compiler emits ldc.r4, so
+		// the stored value is the float32 nearest the source text (D46 model;
+		// bit-proven via `16777217.0 + 1.0` -> 16777216).  Narrow here so
+		// every FloatConstant in the AST is float32-exact.
+		yylval.fval = f32Store(t.f)
 		return FP_CONSTANT
 	case IDENTIFIER:
 		yylval.sval = t.s

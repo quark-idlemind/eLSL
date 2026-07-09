@@ -505,6 +505,45 @@ func mathBinop(t *Binop) bool {
 		}
 	}
 
+	// Wide float comparison fold: SL compares floats at double precision on
+	// the eval stack (D46), so a comparison whose operands are constant
+	// float trees -- including ones the scalar folder left unfolded because
+	// their double value is not float32-exact, and (float)intConst casts,
+	// which are exact doubles -- folds by comparing the doubles.  The result
+	// is an integer, exact in any position.  (This is also what makes
+	// `16777217.0 == (float)16777217` fold to FALSE, matching in-world SL.)
+	switch t.Op {
+	case EQ, NEQ, '<', '>', LEQ, GEQ:
+		if (t.Left.GetType() == FLOAT || t.Right.GetType() == FLOAT) &&
+			!(isConstant(t.Left) && isConstant(t.Right)) {
+			a, ok1 := evalFloatWide(t.Left)
+			b, ok2 := evalFloatWide(t.Right)
+			if ok1 && ok2 {
+				var r bool
+				switch t.Op {
+				case EQ:
+					r = a == b
+				case NEQ:
+					r = a != b
+				case '<':
+					r = a < b
+				case '>':
+					r = a > b
+				case LEQ:
+					r = a <= b
+				case GEQ:
+					r = a >= b
+				}
+				val := int32(0)
+				if r {
+					val = 1
+				}
+				Replace(t, &IntConstant{yy: t.yy, Val: val})
+				return true
+			}
+		}
+	}
+
 	// Gather the constant operands of an associative integer +/* chain that
 	// left-associative parsing (and explicit parentheses) keep apart.
 	if e := foldAssocConst(t); e != nil {

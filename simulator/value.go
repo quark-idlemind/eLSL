@@ -32,16 +32,23 @@ type Value struct {
 	rval [4]float64 // x, y, z, s
 }
 
-// f32 rounds a float64 to the nearest IEEE-754 single-precision value (kept in
-// a float64 for storage).  An LSL float -- and every component of an LSL vector
-// or rotation -- is a 32-bit float in Second Life, so all float values stored
-// in a Value pass through here.  This makes the simulator's stored values, and
-// therefore the +/-/* arithmetic built on them, round to single precision
-// exactly as SL's Mono runtime does.
+// f32 rounds a float64 to the nearest IEEE-754 single-precision value (kept
+// in a float64 for storage).  An LSL float -- and every component of an LSL
+// vector or rotation -- is STORED as a 32-bit float in Second Life, but
+// Mono evaluates float ARITHMETIC at double precision on its evaluation
+// stack, narrowing only when a value is written into a float32 slot
+// (assignment, list element, vector component, call argument, return,
+// (string) conversion) -- D46, bit-proven in-world 2026-07-09.  FloatVal
+// (narrowing) therefore models a STORE, while WideFloatVal carries an
+// expression intermediate at full double precision.
 func f32(v float64) float64 { return float64(float32(v)) }
 
 func IntVal(v int32) Value     { return Value{kind: KInt, ival: v} }
 func FloatVal(v float64) Value { return Value{kind: KFloat, fval: f32(v)} }
+
+// WideFloatVal is FloatVal WITHOUT the float32 narrowing: the value of a
+// float expression intermediate on Mono's evaluation stack.
+func WideFloatVal(v float64) Value { return Value{kind: KFloat, fval: v} }
 func StringVal(v string) Value { return Value{kind: KString, sval: v} }
 func KeyVal(v string) Value    { return Value{kind: KKey, sval: v} }
 func ListVal(v []Value) Value {
@@ -172,7 +179,15 @@ func (v Value) Cast(kw script.KeyWord) Value {
 // returned unchanged.
 func coerce(v Value, target Kind) Value {
 	if target == KFloat && v.kind == KInt {
-		return v.ToFloat()
+		// int -> float32 slot: exact double conversion, then the store
+		// narrowing below.
+		v = v.ToFloat()
+	}
+	if target == KFloat && v.kind == KFloat {
+		// Every coerce site is a float32 STORE (assignment, declaration
+		// init, parameter binding, return): narrow a wide expression
+		// intermediate exactly as SL does (D46).
+		return FloatVal(v.fval)
 	}
 	if target == KKey && v.kind == KString {
 		return KeyVal(v.sval)
@@ -201,9 +216,14 @@ func (v Value) ToInt() Value {
 func (v Value) ToFloat() Value {
 	switch v.kind {
 	case KFloat:
+		// (float) of a float is a NO-OP -- it does NOT narrow a wide
+		// intermediate (bit-proven, D46 boundary-semantics addendum).
 		return v
 	case KInt:
-		return FloatVal(float64(v.ival))
+		// int -> float mid-expression is an EXACT double (the bit-proven
+		// reason `16777217.0 == (float)16777217` is FALSE in-world); the
+		// narrowing happens at a store (coerce), not here.
+		return WideFloatVal(float64(v.ival))
 	case KString, KKey:
 		// ParseLSLFloat rounds to float32 (SL's cast is single precision);
 		// FloatVal then stores it unchanged.
@@ -305,7 +325,9 @@ func (v Value) String() string {
 	case KInt:
 		return fmt.Sprintf("%d", v.ival)
 	case KFloat:
-		return formatFloat(v.fval)
+		// The (string) conversion narrows FIRST (its helper takes a float32
+		// parameter -- bit-proven, D46), then formats.
+		return formatFloat(f32(v.fval))
 	case KString:
 		return v.sval
 	case KKey:

@@ -590,6 +590,18 @@ func slFloatToInt(f float64) int32 {
 	return int32(g)
 }
 
+// slFloatToIntWide is slFloatToInt WITHOUT the float32 narrowing: the
+// (integer) truncation applied directly to a double intermediate (the
+// conv.i4 model).  Whether SL narrows to float32 before truncating an
+// UNSTORED double is unverified; constTypecast folds (integer)(wide float
+// tree) only when both models agree (D46 boundary-semantics addendum).
+func slFloatToIntWide(f float64) int32 {
+	if math.IsNaN(f) || f < -2147483648 || f >= 2147483648 {
+		return -2147483648
+	}
+	return int32(f)
+}
+
 // nonFiniteFloatValue reports the value of s if it is one of the special
 // forms SL's (float) string cast recognizes as Infinity/-Infinity/NaN.
 // SL checks only the leading characters: any string starting with "inf"
@@ -673,10 +685,36 @@ func constTypecast(t *Typecast) Expression {
 			c = t.Value
 		}
 	}
+	lex := t.yy.lex
 	if c == nil {
+		// The operand may be a constant float TREE that the scalar folder
+		// left in source form because its double value is not float32-exact
+		// (D46).  The (string) conversion is itself a narrowing boundary (its
+		// helper takes a float32 parameter -- bit-proven), so the whole tree
+		// can be evaluated at double precision and narrowed here.  (integer)
+		// is only folded when the wide and narrowed values truncate to the
+		// same integer, since it is unverified which of the two SL applies.
+		if t.Value != nil && t.Value.GetType() == FLOAT {
+			switch t.Type {
+			case STRING:
+				if v, ok := evalFloatWide(t.Value); ok {
+					return &StringConstant{
+						yy:  t.yy,
+						Val: floatToLSLString(lex, f32Store(v), 6),
+					}
+				}
+			case INTEGER:
+				if v, ok := evalFloatWide(t.Value); ok {
+					wide := slFloatToIntWide(v)
+					narrow := slFloatToInt(v)
+					if wide == narrow {
+						return &IntConstant{yy: t.yy, Val: narrow}
+					}
+				}
+			}
+		}
 		return nil
 	}
-	lex := t.yy.lex
 	switch e := c.(type) {
 	case *FloatConstant:
 		switch t.Type {
@@ -700,6 +738,15 @@ func constTypecast(t *Typecast) Expression {
 				Val: fmt.Sprintf("%v", e.Val),
 			}
 		case FLOAT:
+			// (float)intConst mid-expression is an EXACT double in SL (no
+			// float32 narrowing until a store -- the bit-proven reason
+			// `16777217.0 == (float)16777217` is FALSE in-world).  A folded
+			// FloatConstant would be narrowed when emitted as a literal, so
+			// only fold when the value is float32-exact; otherwise keep the
+			// cast and let evalFloatWide/foldFloatBoundary handle it.
+			if !f32Exact(float64(e.Val)) {
+				return nil
+			}
 			return &FloatConstant{yy: t.yy, Val: float64(e.Val)}
 		case INTEGER:
 			return e
@@ -712,9 +759,10 @@ func constTypecast(t *Typecast) Expression {
 				Val: castStringToInt(e.Val),
 			}
 		case FLOAT:
+			// The runtime (float) string cast yields a float32.
 			return &FloatConstant{
 				yy:  t.yy,
-				Val: convertFloat(e.Val),
+				Val: f32Store(convertFloat(e.Val)),
 			}
 		case STRING:
 			return e
