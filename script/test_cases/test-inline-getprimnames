@@ -1,0 +1,36 @@
+// auto-inline must not inline _getPrimNames, the synthesized $getPrimNames
+// helper.  The reachability sweep keeps its definition even when unreached
+// (optimize-elide.go), so inlining it duplicates the whole body at the call
+// site while the definition survives -- a pure loss.  The break-even's premise
+// (inlining removes the definition, saving D) does not hold for it, so
+// shouldAutoInline rejects it by name.  Here the $init-synthesized
+// _getPrimNames() call merges into state_entry and must stay a call, with the
+// definition intact.  (a user script regression, second cause.)
+
+NAME:	auto-inline must not inline the synthesized _getPrimNames helper
+INPUT:
+	#pragma auto-inline
+	$getPrimNames("root" rootPrim);
+	default {
+	    state_entry() {
+	        llOwnerSay((string)rootPrim);
+	    }
+	}
+OUTPUT:
+	integer rootPrim;
+	_getPrimNames() {
+	    integer _gpnN = llGetNumberOfPrims();
+	    integer _gpnP;
+	    while (++_gpnP <= _gpnN) {
+	        string __gpnName = llGetLinkName(_gpnP);
+	        if (__gpnName == "root")
+	            if (!rootPrim)
+	                rootPrim = _gpnP;
+	    }
+	}
+	default {
+	    state_entry() {
+	        _getPrimNames();
+	        llOwnerSay((string)rootPrim);
+	    }
+	}

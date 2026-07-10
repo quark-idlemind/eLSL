@@ -1,0 +1,42 @@
+// auto-inline break-even must charge the callee's local/parameter slots per
+// inlined copy, not just its CodeSize.  A migrating function's locals and
+// params re-instantiate in EVERY inlined copy (each pays localMigCost again in
+// the caller frame); RuntimeBytes counts them once.  Charging only CodeSize per
+// copy made a helper with several locals look profitable to inline at n>=2
+// sites when its duplicated frames actually grow the script.  `helper` here has
+// five string locals plus two params and is called twice: under the corrected
+// break-even (n*(C + MigLocalBytes - I) < D) it must stay a function.  This is
+// the a user script `displayString` regression, minimized.
+
+NAME:	auto-inline must not inline a multi-local helper across two call sites
+INPUT:
+	#pragma auto-inline
+	string helper(string a, string b) {
+	    string p = a + b;
+	    string q = b + a;
+	    string r = p + q + a;
+	    string s = llToUpper(r) + p;
+	    string t = llToLower(s) + q;
+	    return t + s + r + p + q;
+	}
+	default {
+	    touch_start(integer n) {
+	        llOwnerSay(helper(llGetObjectName(), llGetObjectDesc()));
+	        llOwnerSay(helper(llGetObjectDesc(), llGetObjectName()));
+	    }
+	}
+OUTPUT:
+	string helper(string a, string b) {
+	    string p = a + b;
+	    string q = b + a;
+	    string r = p + q + a;
+	    string s = llToUpper(r) + p;
+	    string t = llToLower(s) + q;
+	    return t + s + r + p + q;
+	}
+	default {
+	    touch_start(integer n) {
+	        llOwnerSay(helper(llGetObjectName(), llGetObjectDesc()));
+	        llOwnerSay(helper(llGetObjectDesc(), llGetObjectName()));
+	    }
+	}

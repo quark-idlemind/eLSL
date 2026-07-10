@@ -244,7 +244,7 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			rec := records[name]
 			f := rec.fn
 			D := rec.cost.RuntimeBytes
-			C := rec.cost.CodeSize
+			C := rec.cost.CodeSize + rec.cost.MigLocalBytes
 			I := cilCallOverhead(f)
 			n := len(rec.sites)
 			s.lexer.Commentf("//: inlined %s() [%s:%d] function_cost=%d call_count=%d inline_cost=%d call_cost=%d",
@@ -312,23 +312,42 @@ func (s *Script) shouldInline(f *Function, n int) bool {
 //
 //	D = RuntimeBytes(f)   -- cost of keeping the function definition
 //	C = CodeSize(f)       -- instruction bytes of the function body
+//	L = MigLocalBytes(f)  -- migration cost of the body's locals+params, which
+//	                         re-instantiates in EVERY inlined copy (D counts it
+//	                         once; each copy pays it again in the caller frame)
 //	I = cilCallOverhead(f)-- fixed call-site cost removed by inlining (the call
 //	                         base ~48, plus ~13 for a value-returning function)
 //
-// Inline when: D + n*I > n*C  i.e.  n*(C-I) < D  (when C > I)
+// Per inlined copy the caller frame grows by C (duplicated code) + L
+// (duplicated local/param slots) and shrinks by I (the removed call site).
 //
-//	always inline         (when C <= I)
+// Inline when: D + n*I > n*(C+L)  i.e.  n*(C+L-I) < D  (when C+L > I)
+//
+//	always inline         (when C+L <= I)
 //
 // I is the real Mono call-site cost, not the bare ldarg.0+call opcode (6) the
 // model charged before recalibration -- undercounting I made inlining look far
 // less profitable than it is, so the old model skewed too conservative.
+// Omitting L had the opposite skew: it charged only the code (C) per copy and
+// ignored that the callee's locals migrate into the caller at every site, so a
+// helper with several locals inlined at n>=2 sites looked profitable when its
+// duplicated frames actually grew the script (a user script displayString).
 func (s *Script) shouldAutoInline(f *Function, n int) bool {
 	if n == 0 {
 		return false
 	}
+	// _getPrimNames is a synthesized helper that the reachability sweep keeps
+	// even when unreached (see optimize-elide.go): its definition survives
+	// inlining, so the break-even's assumption that inlining removes the
+	// definition (saving D) is false.  Inlining it only duplicates its body at
+	// the call site while the dead definition stays -- always a loss.
+	if f.Name == "_getPrimNames" {
+		return false
+	}
 	cost := CILFunctionCost(s, f)
 	D := cost.RuntimeBytes
-	C := cost.CodeSize
+	// Per-copy frame growth: duplicated code plus duplicated local/param slots.
+	C := cost.CodeSize + cost.MigLocalBytes
 	I := cilCallOverhead(f)
 
 	if C <= I {

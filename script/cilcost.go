@@ -34,6 +34,14 @@ type CILCost struct {
 	RuntimeBytes int
 	// HasCalls is true when the method body contains any call.
 	HasCalls bool
+	// MigLocalBytes is the migration cost of the body's local variables and
+	// parameters alone (sum(LocalMigCost[type]), excluding the cilMigrationBase).
+	// It is the part of RuntimeBytes that DUPLICATES when the function is
+	// inlined: each inlined copy re-instantiates those slots in the caller's
+	// frame, whereas the caller's migration base is paid only once.  The
+	// auto-inline break-even charges it per copy (see shouldAutoInline).  Zero
+	// when the function does not migrate (no calls and no loop).
+	MigLocalBytes int
 }
 
 // cilCostCtx carries state through the AST walk.
@@ -916,24 +924,26 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 	// at the same per-type rate; parameters additionally pay the PE Param row
 	// counted below.
 	migration := 0
+	migLocals := 0
 	if ctx.hasCalls || ctx.hasLoop {
-		migration = cilMigrationBase
 		for _, t := range ctx.locals {
-			migration += localMigCost(t)
+			migLocals += localMigCost(t)
 		}
 		for _, p := range params {
-			migration += localMigCost(p.GetType())
+			migLocals += localMigCost(p.GetType())
 		}
+		migration = cilMigrationBase + migLocals
 	}
 
 	nParams := len(params)
 	runtimeBytes := cilNameBase + nameLen + bodySize + nParams*cilParamCost + migration
 
 	return CILCost{
-		CodeSize:     codeSize,
-		BodySize:     bodySize,
-		RuntimeBytes: runtimeBytes,
-		HasCalls:     ctx.hasCalls,
+		CodeSize:      codeSize,
+		BodySize:      bodySize,
+		RuntimeBytes:  runtimeBytes,
+		HasCalls:      ctx.hasCalls,
+		MigLocalBytes: migLocals,
 	}
 }
 
