@@ -34,6 +34,17 @@ func (s *Script) UnusedParams() {
 			if param.Source == nil || param.Source.Read > 1 || param.Source.Write > 0 {
 				continue
 			}
+			// A local that shadows the parameter (same name in a nested
+			// scope) can read the parameter in its own initializer: SL binds
+			// `string msg = f(msg)` to the enclosing parameter, not the
+			// not-yet-live local.  CountVars attributes that read to the local
+			// (same name), so the parameter's Read count understates its true
+			// uses and it looks droppable.  Removing it rebinds the
+			// initializer to the uninitialized local -- a miscompile (the
+			// shared-header idiom).  Keep any parameter shadowed by a local decl.
+			if paramShadowedByLocal(f.Body, param) {
+				continue
+			}
 			fe := funcs[f.Name]
 			if fe == nil {
 				fe = &funcEntry{unsafe: map[int]bool{}}
@@ -128,6 +139,21 @@ func (s *Script) UnusedParams() {
 	})
 
 	s.CountVars()
+}
+
+// paramShadowedByLocal reports whether body declares a local variable whose
+// name matches param.  Parameters are *Variable; any *VariableDecl of the same
+// name is a genuine shadowing local, whose initializer may read the parameter.
+func paramShadowedByLocal(body *Block, param *Variable) bool {
+	shadowed := false
+	body.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if vd, ok := n.(*VariableDecl); ok && vd.Name == param.Name {
+			shadowed = true
+			return false
+		}
+		return !shadowed
+	})
+	return shadowed
 }
 
 func indexSet(indices []int) map[int]bool {
