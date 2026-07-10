@@ -1,0 +1,27 @@
+NAME:	merge-vars must not reuse a parameter's slot for a local when an inlined callee still reads that parameter
+INPUT:
+	#pragma auto-inline merge-vars
+	// Regression: bar() is inlined into foo(), threading foo's `nType`
+	// argument into the inlined body.  MergeVars phase 2 (parameter slot
+	// reuse) computed a parameter's last-reference index via VariableStatus;
+	// the LValue that references `nType` inside the inlined llOwnerSay was
+	// invisible to that scan (LValue.variableStatus ignored the inline-
+	// expansion overlay / the substituted reference), so nType looked dead
+	// and nSpeed was merged into its slot.  The `nSpeed = ...` store then
+	// clobbered nType before it was read, printing the speed value for both.
+	// foo is $no_inline so it survives as a real function that still carries
+	// the merge-vars phase-2 opportunity.
+	$no_inline foo(list listPattern, integer nType) {
+	    integer nSpeed = llList2Integer(listPattern, 10);
+	    bar(nSpeed, nType);
+	}
+	bar(integer a, integer b) {
+	    llOwnerSay("type=" + (string) b + " speed=" + (string) a);
+	}
+	default {
+	    state_entry() {
+	        foo([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 42], 5);
+	    }
+	}
+RESULT:
+	type=5 speed=42

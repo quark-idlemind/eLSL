@@ -384,6 +384,16 @@ The remaining fabel-review fixes (Bugs 1, 2, 4, 5, 6, 7, 9, 13-16; fixed
   clobbered the merged local.  Boundary is now any non-VIgnored status.
   (`test-result-mergevars-param-write`)
 
+- **`LValue.variableStatus` must follow the inline-expansion overlay.**  When
+  auto-inline substitutes a callee parameter with the caller's argument it may
+  overlay the reference on the LValue (`LValue.Expr`, which `String()` emits and
+  `Walk` descends into) rather than replacing the node.  `variableStatus`
+  reported status from the stale `Source` and ignored `Expr`, hiding an argument
+  threaded through an inlined parameter from liveness analysis; MergeVars phase 2
+  then saw a still-live parameter as dead and reused its slot for a local,
+  clobbering it.  Any hand-written liveness that inspects an LValue must consult
+  `Expr` first, mirroring `Walk`.  (`test-merge-vars-inline-param`)
+
 - **Separated initializers run in original declaration order.**  ReorderDecls
   emitted them in separation (frequency) order, letting `a = b + 1` run
   before `b = c + 1`.  In valid LSL an initializer only references earlier

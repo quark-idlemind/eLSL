@@ -1543,7 +1543,20 @@ func (n *LValue) isField() bool {
 	return false
 }
 func (n *LValue) variableStatus(uid UniqueID) VStatus {
-	if n == nil || n.Source == nil {
+	if n == nil {
+		return VIgnored
+	}
+	// An inline-expansion overlay (n.Expr, filled in by auto-inline when a
+	// callee parameter is substituted with the caller's argument) replaces
+	// this LValue's identity in the emitted code: String() prints n.Expr and
+	// Walk descends into it, so the variables actually referenced are those in
+	// n.Expr, not n.Source.  Mirror that here -- ignoring the overlay hid an
+	// argument threaded through an inlined parameter from liveness analysis and
+	// let merge-vars reuse a still-live parameter's slot (a miscompile).
+	if n.Expr != nil {
+		return n.Expr.VariableStatus(uid)
+	}
+	if n.Source == nil {
 		return VIgnored
 	}
 	if n.Source.Uid != uid {
