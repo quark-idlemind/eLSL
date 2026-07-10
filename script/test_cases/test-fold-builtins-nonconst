@@ -12,7 +12,7 @@ INPUT:
 	key gk;
 	default {
 	    state_entry() {
-	        gf = llFrand(1.0);
+	        gf = _new_float(1.0);
 	        gi = (integer)gf;
 	        gs = (string)gf;
 	        gl = [gi];
@@ -55,7 +55,7 @@ OUTPUT:
 
 	default {
 	    state_entry() {
-	        gf = llFrand(1);
+	        gf = _new_float(1.0);
 	        gi = (integer)gf;
 	        gs = (string)gf;
 	        gl = (list)gi;

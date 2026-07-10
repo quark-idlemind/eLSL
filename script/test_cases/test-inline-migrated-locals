@@ -7,6 +7,11 @@
 // five string locals plus two params and is called twice: under the corrected
 // break-even (n*(C + MigLocalBytes - I) < D) it must stay a function.  This is
 // the a user script `displayString` regression, minimized.
+//
+// The _new_string() builtin ($test functions$ in scope.go, implemented in
+// simulator/builtins.go) yields an opaque string the optimizer cannot fold, so
+// the call sites survive constant propagation while staying deterministic --
+// letting the RESULT dual-run confirm the kept function still behaves.
 
 NAME:	auto-inline must not inline a multi-local helper across two call sites
 INPUT:
@@ -20,9 +25,9 @@ INPUT:
 	    return t + s + r + p + q;
 	}
 	default {
-	    touch_start(integer n) {
-	        llOwnerSay(helper(llGetObjectName(), llGetObjectDesc()));
-	        llOwnerSay(helper(llGetObjectDesc(), llGetObjectName()));
+	    state_entry() {
+	        llOwnerSay(helper(_new_string("X"), _new_string("y")));
+	        llOwnerSay(helper(_new_string("y"), _new_string("X")));
 	    }
 	}
 OUTPUT:
@@ -35,8 +40,11 @@ OUTPUT:
 	    return t + s + r + p + q;
 	}
 	default {
-	    touch_start(integer n) {
-	        llOwnerSay(helper(llGetObjectName(), llGetObjectDesc()));
-	        llOwnerSay(helper(llGetObjectDesc(), llGetObjectName()));
+	    state_entry() {
+	        llOwnerSay(helper(_new_string("X"), _new_string("y")));
+	        llOwnerSay(helper(_new_string("y"), _new_string("X")));
 	    }
 	}
+RESULT:
+	xyyxxxyyXXYYXXXyXyyXXXyyX
+	yxxyyyxXyYXXYYyXyXXyyyXXy

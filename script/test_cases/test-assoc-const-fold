@@ -20,10 +20,10 @@
 NAME:	mul-chain-builtin-base
 // A side-effecting (non-constant) base multiplied by a chain of constants.
 INPUT:
-	integer foo() { return llGetUnixTime() * 24 * 60 * 60 * 10; }
+	integer foo() { return _new_integer(1) * 24 * 60 * 60 * 10; }
 	default { state_entry() { foo(); } }
 OUTPUT:
-	integer foo() { return llGetUnixTime() * 864000; }
+	integer foo() { return _new_integer(1) * 864000; }
 	default { state_entry() { foo(); } }
 
 NAME:	mul-chain-lvalue-base
@@ -53,10 +53,10 @@ RESULT:
 NAME:	add-chain-builtin-base
 // The addition analog: a non-constant base plus a chain of constants.
 INPUT:
-	integer foo() { return llGetUnixTime() + 1 + 2 + 3 + 4; }
+	integer foo() { return _new_integer(1) + 1 + 2 + 3 + 4; }
 	default { state_entry() { foo(); } }
 OUTPUT:
-	integer foo() { return llGetUnixTime() + 10; }
+	integer foo() { return _new_integer(1) + 10; }
 	default { state_entry() { foo(); } }
 
 NAME:	add-chain-lvalue-base
@@ -74,19 +74,19 @@ NAME:	paren-mul-chain
 // Explicit parentheses around an inner sub-product wrap it in a
 // CompoundExpression; the fold sees through it and still reaches `* 24`.
 INPUT:
-	integer foo() { return ((integer)llFrand(100.0) * 2) * 3 * 4; }
+	integer foo() { return ((integer)_new_float(100.0) * 2) * 3 * 4; }
 	default { state_entry() { foo(); } }
 OUTPUT:
-	integer foo() { return (integer)llFrand(100) * 24; }
+	integer foo() { return (integer)_new_float(100.0) * 24; }
 	default { state_entry() { foo(); } }
 
 NAME:	paren-add-chain
 // Same parenthesization-transparency for an addition chain.
 INPUT:
-	integer foo() { return ((integer)llFrand(100.0) + 2) + 3 + 4; }
+	integer foo() { return ((integer)_new_float(100.0) + 2) + 3 + 4; }
 	default { state_entry() { foo(); } }
 OUTPUT:
-	integer foo() { return (integer)llFrand(100) + 9; }
+	integer foo() { return (integer)_new_float(100.0) + 9; }
 	default { state_entry() { foo(); } }
 
 NAME:	float-mul-chain-kept

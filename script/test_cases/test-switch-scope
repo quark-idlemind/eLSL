@@ -8,7 +8,7 @@ NAME: label after switch-with-expression is reachable
 INPUT:
 	default {
 	    state_entry() {
-	        integer x = llGetUnixTime() & 0;
+	        integer x = _new_integer(0);
 	        jump after;
 	        $switch (x) {
 	        $case 1: llOwnerSay("no");

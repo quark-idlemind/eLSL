@@ -16,7 +16,7 @@ INPUT:
 	#pragma reorder-decls
 	default {
 	    state_entry() {
-	        integer w = llGetUnixTime() & 0;
+	        integer w = _new_integer(0);
 	        integer x = w + 7;
 	        integer y = x;
 	        x = x + 1;
@@ -47,7 +47,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer w = llGetUnixTime() & 0;
+	        integer w = _new_integer(0);
 	        integer x = w + G;
 	        integer b = bump();
 	        x = x + 1;

@@ -66,7 +66,7 @@ NAME:	loop-keep
 // through loops back to the test, it does not reach the label after the loop.
 INPUT:
 	foo() {
-		while (llFrand(1.0) > 0.5) {
+		while (_new_float(1.0) > 0.5) {
 			llOwnerSay("loop");
 			jump out;
 		}
@@ -76,7 +76,7 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		while (llFrand(1) > 0.5) {
+		while (_new_float(1.0) > 0.5) {
 			llOwnerSay("loop");
 			jump out;
 		}
