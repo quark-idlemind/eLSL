@@ -15,7 +15,7 @@ OUTPUT:
 		if (a == 1) { llOwnerSay("one"); return; }
 		if (a == (z + 1)) { llOwnerSay("two"); return; }
 		if (a == 3) { llOwnerSay("three"); return; }
-		llOwnerSay("four"); return;
+		llOwnerSay("four");
 	}
 
 
@@ -36,7 +36,7 @@ OUTPUT:
 		if (z == 1) { llOwnerSay("one"); return; }
 		if (z == z + 1) { llOwnerSay("two"); return; }
 		if (z == 3) { llOwnerSay("three"); return; }
-		llOwnerSay("four"); return;
+		llOwnerSay("four");
 	}
 
 

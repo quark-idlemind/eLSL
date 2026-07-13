@@ -27,7 +27,7 @@ INPUT:
 		state_entry() {
 			foobar();
 			llOwnerSay((string)b);
-			return; // this should be elided but isn't
+			return; // elided: a bare return at the body tail is a no-op
 			llOwnerSay("the end is nigh"); // elided: dead code
 		}
 		timer() {
@@ -88,7 +88,6 @@ OUTPUT:
 		state_entry() {
 			foobar();
 			llOwnerSay((string)b);
-			return; 
 		}
 		timer() {
 			llOwnerSay("still here");

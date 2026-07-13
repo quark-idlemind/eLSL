@@ -82,8 +82,7 @@ OUTPUT:
 	foo() {
 		integer j;
 		integer i = 2;
-		if (j) {
-		} else
+		if (!j)
 			i = 3;
 		llOwnerSay((string)i);
 	}

@@ -212,7 +212,6 @@ OUTPUT:
 	        foo();
 	        foo();
 		llOwnerSay((string)a);
-	        return;
 	    }
 	}
 NAME:	test0060
@@ -406,6 +405,5 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        llOwnerSay("Hello");
-	        return;
 	    }
 	}

@@ -150,6 +150,7 @@ func (s *Script) Optimize() {
 		s.changed = false
 		s.Optimize1()
 		s.JumpToReturn()
+		s.ElideTailReturns()
 		s.ElideDeadLabels()
 		s.Rewrite()
 		s.CheckUndefined()
@@ -182,6 +183,7 @@ func (s *Script) Optimize() {
 
 		s.changed = false
 		s.Optimize1()
+		s.ElideTailReturns()
 		s.ElideDeadLabels()
 		s.Rewrite()
 		s.FoldStructInit()

@@ -128,15 +128,15 @@ func fallThrough(stmt Statement) Statement {
 	}
 }
 
-// labelReturns reports whether reaching label lbl is equivalent to returning
-// from its enclosing function or event -- i.e. nothing executable runs between
-// the label and the body's end.  It walks outward like fallThrough but, rather
-// than seeking a sibling successor, it succeeds only on reaching a *Function or
-// *Event body (control falls off the end, which returns).  Any executable
-// statement after the label, or a loop ancestor (control loops back), means the
-// label is not a tail and reaching it is not a return.
-func labelReturns(lbl *Label) bool {
-	var n Node = lbl
+// atBodyTail reports whether stmt sits at the tail of its enclosing function
+// or event body -- i.e. nothing executable runs between it and the body's end,
+// so control reaching (or falling past) stmt is equivalent to returning.  It
+// walks outward like fallThrough but, rather than seeking a sibling successor,
+// it succeeds only on reaching a *Function or *Event body (control falls off
+// the end, which returns).  Any executable statement after stmt, or a loop
+// ancestor (control loops back), means stmt is not at the body tail.
+func atBodyTail(stmt Node) bool {
+	n := stmt
 	for {
 		switch p := n.Parent().(type) {
 		case *Block:
@@ -145,10 +145,10 @@ func labelReturns(lbl *Label) bool {
 			}
 			for i++; i < len(p.Statements); i++ {
 				if isExecutable(p.Statements[i]) {
-					return false // executable code follows the label
+					return false // executable code follows stmt
 				}
 			}
-			n = p // label was the block's last statement; leave the block.
+			n = p // stmt was the block's last statement; leave the block.
 		case *If:
 			n = p // leaving either branch leaves the whole if.
 		case *Function, *Event:
@@ -161,7 +161,7 @@ func labelReturns(lbl *Label) bool {
 
 // JumpToReturn converts `jump L` into `return;` when reaching label L is
 // equivalent to returning -- L sits at the tail of the enclosing void function
-// or event body (see labelReturns).  ElideDeadLabels (next in the optimize loop)
+// or event body (see atBodyTail).  ElideDeadLabels (next in the optimize loop)
 // reaps L once its last jump is gone.
 //
 // The in-loop jump removal (Optimize1, via fallThrough) deliberately stops at a
@@ -183,7 +183,7 @@ func (s *Script) JumpToReturn() {
 		// Collect the names of labels that sit at the body tail.
 		tail := map[string]bool{}
 		body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
-			if lbl, ok := n.(*Label); ok && labelReturns(lbl) {
+			if lbl, ok := n.(*Label); ok && atBodyTail(lbl) {
 				tail[lbl.Name] = true
 			}
 			return true
@@ -211,6 +211,66 @@ func (s *Script) JumpToReturn() {
 			return false
 		case *Event:
 			convert(t.Body) // events are always void
+			return false
+		}
+		return true
+	})
+}
+
+// ElideTailReturns removes a bare `return;` that sits at the tail of a void
+// function or event body (see atBodyTail): control falls off the body's end,
+// which returns, so the explicit return is a no-op that wastes bytes.  Such
+// returns arise from lowering -- e.g. a switch whose case body is just
+// `return` lowers to an if/else cascade with `return;` in one arm -- and from
+// JumpToReturn converting a jump whose site was already at the body tail.
+//
+// Restricted to void context like JumpToReturn: falling off the end of a
+// value-returning function yields a default value rather than an explicit
+// return, so only a void body's tail return is a pure no-op (a bare `return;`
+// cannot appear in a value-returning function anyway).
+//
+// The elided slot must stay printable: inside a *Block the return becomes a
+// NoStatement (prints as nothing, like other elisions), but a return that is
+// itself an if branch becomes an EmptyStatement (prints as ";"), since a
+// branch that prints as nothing would emit unparseable LSL.  Rewrite then
+// drops an else branch reduced to an EmptyStatement or an all-elided block.
+func (s *Script) ElideTailReturns() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	reparent(s) // atBodyTail walks Parent(); make the pointers current
+
+	elide := func(body *Block) {
+		if body == nil {
+			return
+		}
+		body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			r, ok := n.(*Return)
+			if !ok || r.Expr != nil || !atBodyTail(r) {
+				return true
+			}
+			switch r.Parent().(type) {
+			case *Block:
+				Replace(r, &NoStatement{yy: r.yy})
+				s.changed = true
+			case *If:
+				Replace(r, &EmptyStatement{yy: r.yy})
+				s.changed = true
+			}
+			return true
+		})
+	}
+
+	// Returns only live inside function and event bodies; process each body on
+	// its own and do not descend into it from the outer walk.
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Function:
+			if t.Return == 0 { // void functions only
+				elide(t.Body)
+			}
+			return false
+		case *Event:
+			elide(t.Body)
 			return false
 		}
 		return true

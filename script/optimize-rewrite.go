@@ -140,14 +140,20 @@ func (s *Script) Rewrite() {
 			if flipIfNot(t) {
 				changed = true
 			} else if t.Else != nil {
-				switch b := t.Else.(type) {
-				case *Block:
-					if len(b.Statements) == 0 {
-						t.Else = nil
-						changed = true
-					}
-				case *EmptyStatement:
+				if branchElided(t.Else) {
 					t.Else = nil
+					changed = true
+				} else if branchElided(t.Body) && t.Expr.GetType() == INTEGER {
+					// `if (c) ; else X` -> `if (!c) X` (the then-branch was
+					// reduced to a no-op, e.g. a tail return removed by
+					// ElideTailReturns).  Restricted to integer conditions:
+					// `!` is only defined on integers, and non-integer
+					// truthiness (notably key) has no simple complement.
+					// fixNotPrefix later folds `!(a == b)` into `a != b`.
+					t.Expr = &Prefix{yy: t.yy, Op: '!', Right: wrapExpr(t.Expr)}
+					t.Body = t.Else
+					t.Else = nil
+					reparent(t)
 					changed = true
 				}
 			}
@@ -510,6 +516,25 @@ func fixNotPrefix(t *Prefix) bool {
 				},
 			},
 		})
+	}
+	return false
+}
+
+// branchElided reports whether an if branch has been reduced to a no-op: an
+// empty statement, an elided statement, or a block with nothing executable
+// left in it.  A Label counts as executable and keeps the branch (it may
+// still be a jump target).
+func branchElided(n Node) bool {
+	switch b := n.(type) {
+	case *EmptyStatement, *NoStatement:
+		return true
+	case *Block:
+		for _, st := range b.Statements {
+			if isExecutable(st) {
+				return false
+			}
+		}
+		return true
 	}
 	return false
 }

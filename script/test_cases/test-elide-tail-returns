@@ -1,0 +1,280 @@
+// Tail-return elision.  A bare `return;` at the tail of a void function or
+// event body -- nothing executable between it and the body's end -- is a
+// no-op: control falls off the end, which returns.  ElideTailReturns removes
+// it.  Such returns arise from lowering (a switch case body that is just
+// `return` becomes an if/else arm holding `return;`) and directly from user
+// code.  Restricted to void context: falling off the end of a value-returning
+// function yields a default value, not an explicit return, so only a void
+// body's tail return is removable (a bare `return;` cannot parse in a
+// value-returning function anyway).
+
+NAME:	else-return-tail
+// The motivating case: a lowered switch whose `case 0` body is just `return`
+// leaves `else return;` as the last statement of the function.  The return is
+// elided and the emptied else branch is dropped.
+INPUT:
+	#pragma enhanced
+	list items;
+	string sending;
+	sendNext() {
+		sending = items[0];
+		switch (len(items)) {
+		case 0:
+			return;
+		case 1:
+			items = [];
+		default:
+			items = items[1:];
+		}
+	}
+	default {
+		state_entry() {
+			items = ["a", "b"];
+			sendNext();
+			llOwnerSay(sending + "/" + (string)(items != []));
+			sendNext();
+			llOwnerSay(sending + "/" + (string)(items != []));
+			sendNext();
+			llOwnerSay(sending + "/" + (string)(items != []));
+		}
+	}
+OUTPUT:
+	list items;
+	string sending;
+	sendNext() {
+		sending = llList2String(items, 0);
+		{
+			integer __sw__ = (items != []);
+			if (__sw__)
+				if (__sw__ == 1)
+					items = [];
+				else
+					items = llList2List(items, 1, 4294967295);
+		}
+	}
+	default {
+		state_entry() {
+			items = (list)"a" + "b";
+			sendNext();
+			llOwnerSay(sending + "/" + (string)(items != []));
+			sendNext();
+			llOwnerSay(sending + "/" + (string)(items != []));
+			sendNext();
+			llOwnerSay(sending + "/" + (string)(items != []));
+		}
+	}
+RESULT:
+	a/1
+	b/0
+	/0
+
+NAME:	block-tail-return
+// A bare return as the last statement of the function body block.
+INPUT:
+	foo() {
+		llOwnerSay("work");
+		return;
+	}
+	default { state_entry() { foo(); } }
+OUTPUT:
+	foo() {
+		llOwnerSay("work");
+	}
+	default { state_entry() { foo(); } }
+
+NAME:	event-tail-return
+// Events are always void; same elision in an event body.
+INPUT:
+	default {
+		touch_start(integer n) {
+			llOwnerSay("touched");
+			return;
+		}
+	}
+OUTPUT:
+	default {
+		touch_start(integer n) {
+			llOwnerSay("touched");
+		}
+	}
+
+NAME:	then-return-flip
+// A tail return in a then-branch: the emptied branch is folded away by
+// negating the (integer) condition and promoting the else branch.
+INPUT:
+	integer busy;
+	foo() {
+		llOwnerSay("work");
+		if (busy)
+			return;
+		else
+			busy = TRUE;
+	}
+	default {
+		state_entry() {
+			foo();
+			llOwnerSay((string)busy);
+			foo();
+			llOwnerSay((string)busy);
+		}
+	}
+OUTPUT:
+	integer busy;
+	foo() {
+		llOwnerSay("work");
+		if (!busy)
+			busy = 1;
+	}
+	default {
+		state_entry() {
+			foo();
+			llOwnerSay((string)busy);
+			foo();
+			llOwnerSay((string)busy);
+		}
+	}
+RESULT:
+	work
+	1
+	work
+	1
+
+NAME:	then-return-nonint-cond
+// Same shape but a string condition: `!` is not synthesized for non-integer
+// truthiness, so the emptied then-branch stays as an empty statement.  The
+// tail return is still elided.
+INPUT:
+	string s;
+	foo() {
+		llOwnerSay("work");
+		if (s)
+			return;
+		else
+			s = "x";
+	}
+	default {
+		state_entry() {
+			foo();
+			llOwnerSay(s);
+			foo();
+			llOwnerSay(s);
+		}
+	}
+OUTPUT:
+	string s;
+	foo() {
+		llOwnerSay("work");
+		if (s)
+			;
+		else
+			s = "x";
+	}
+	default {
+		state_entry() {
+			foo();
+			llOwnerSay(s);
+			foo();
+			llOwnerSay(s);
+		}
+	}
+RESULT:
+	work
+	x
+	work
+	x
+
+NAME:	non-tail-return-kept
+// The return is followed by executable code on its fall-through path (the
+// statement after the if), so it is a real early-out and must stay.
+INPUT:
+	integer g;
+	foo(integer x) {
+		if (x) {
+			g = 1;
+			return;
+		}
+		g = 2;
+	}
+	default {
+		state_entry() {
+			foo(1);
+			llOwnerSay((string)g);
+			foo(0);
+			llOwnerSay((string)g);
+		}
+	}
+OUTPUT:
+	integer g;
+	foo(integer x) {
+		if (x) {
+			g = 1;
+			return;
+		}
+		g = 2;
+	}
+	default {
+		state_entry() {
+			foo(1);
+			llOwnerSay((string)g);
+			foo(0);
+			llOwnerSay((string)g);
+		}
+	}
+RESULT:
+	1
+	2
+
+NAME:	loop-return-kept
+// A return inside a loop body is never at the body tail: eliding it would
+// loop back instead of returning.  Left intact.
+INPUT:
+	integer g = 3;
+	foo() {
+		while (g) {
+			g--;
+			if (g == 1)
+				return;
+		}
+	}
+	default {
+		state_entry() {
+			foo();
+			llOwnerSay((string)g);
+		}
+	}
+OUTPUT:
+	integer g = 3;
+	foo() {
+		while (g) {
+			--g;
+			if (g == 1)
+				return;
+		}
+	}
+	default {
+		state_entry() {
+			foo();
+			llOwnerSay((string)g);
+		}
+	}
+RESULT:
+	1
+
+NAME:	value-return-kept
+// A value-returning function's tail return is not a no-op (falling off the
+// end would yield a default value); it must stay.
+INPUT:
+	integer foo() {
+		llOwnerSay("work");
+		return 7;
+	}
+	default { state_entry() { llOwnerSay((string)foo()); } }
+OUTPUT:
+	integer foo() {
+		llOwnerSay("work");
+		return 7;
+	}
+	default { state_entry() { llOwnerSay((string)foo()); } }
+RESULT:
+	work
+	7

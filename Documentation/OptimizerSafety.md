@@ -661,7 +661,7 @@ loop-keep and statement-between-keep negatives) and `test-jump`.
 sits at the **tail** of the enclosing body -- nothing executable runs between the
 label and the body's end, so reaching `L` is the same as returning.  `Optimize1`
 deliberately *keeps* such a jump (its fall-through boundary returns `nil` at a
-body, see above); this pass is what handles it.  `labelReturns` reuses the
+body, see above); this pass is what handles it.  `atBodyTail` reuses the
 `fallThrough` walk but succeeds only on reaching a `*Function`/`*Event` -- it
 returns `false` for a loop ancestor (control loops back, not returns) and for any
 executable statement after the label (reaching it would run that code, not
@@ -675,13 +675,39 @@ Two restrictions are correctness-critical:
   default value rather than an explicit return, so the substitution would be
   unsound.
 - **Tail position.**  If any executable statement follows `@L`, jumping to `L`
-  runs that statement; returning skips it.  `labelReturns` rejects this case.
+  runs that statement; returning skips it.  `atBodyTail` rejects this case.
 
 The transformation is iterative-safe: once a tail jump is converted and its
 label reaped, a label that previously had code after it (that label) may itself
 become a tail and convert on a later loop iteration.  OUTPUT/RESULT regressions:
 `test-jump-return` (void-function and event positives, a RESULT behaviour check,
 plus non-tail-label and loop-label negatives).
+
+### Eliding a bare tail return is the same tail test, plus printability
+
+`ElideTailReturns` (optimize-labels.go) is the complement of `JumpToReturn`: a
+bare `return;` for which `atBodyTail` holds is a no-op (control falls off the
+body end, which returns) and is removed.  It inherits both restrictions above
+-- void context only, tail position via the same `atBodyTail` walk -- and adds
+one of its own:
+
+- **The elided slot must stay printable.**  Inside a `*Block` the return
+  becomes a `NoStatement` (prints as nothing, like other elisions).  But when
+  the return IS an if branch (`if (c) return;` / `else return;`), a
+  `NoStatement` branch would print as nothing and the emitted LSL would not
+  reparse (a braceless-printing reparse hazard); the branch becomes an
+  `EmptyStatement` (prints as `;`) instead.
+
+`Rewrite`'s if cleanup then finishes the job: an else branch reduced to an
+`EmptyStatement`/`NoStatement`/all-elided block is dropped (`branchElided`),
+and an emptied *then*-branch with a live else is folded by negating the
+condition (`if (c) ; else X` -> `if (!c) X`).  That negation is synthesized
+**only for INTEGER conditions**: LSL's `!` is undefined on other types, and
+non-integer truthiness -- notably key, where truthy means "valid UUID and not
+NULL_KEY" -- has no simple complement expression.  The condition is wrapped
+via `wrapExpr` so `!` cannot capture only the left operand of a binop
+(`!a == b` parses as `(!a) == b`); `fixNotPrefix` later folds `!(a == b)` into
+`a != b`.  OUTPUT/RESULT regressions: `test-elide-tail-returns`.
 
 ### Reassociating an associative integer chain to gather constant operands
 

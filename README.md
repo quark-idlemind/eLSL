@@ -1577,6 +1577,36 @@ foo(integer x) {
 }
 ```
 
+### Tail-Return Elision
+
+A bare `return;` that sits at the tail of a void function or event body --
+nothing executable between it and the body's end -- is removed: control falls
+off the end, which returns, so the explicit return is a no-op that only wastes
+bytes.  The tail test is the same walk Jump-to-Return Conversion uses for its
+target label, so the return may end the body directly, end an arbitrarily
+nested block, or be an arm of a trailing `if`/`else` (an `else` branch reduced
+to just `return;` is dropped entirely).  Such returns come from user code and
+from lowering -- e.g. a `switch` whose `case` body is just `return` lowers to
+an if/else cascade with `return;` in one arm.  Like Jump-to-Return Conversion
+this is void-only; a value-returning function's tail `return expr;` is
+required and untouched.
+
+```
+sendNext() {
+    llOwnerSay("work");
+    if (!busy)
+        busy = TRUE;
+    else
+        return;             // output: return and the whole else branch removed
+}
+```
+
+(A tail return in a *then*-branch works too: the emptied branch is folded
+away by negating the condition, so `if (busy) return; else busy = TRUE;`
+becomes `if (!busy) busy = TRUE;`.  The negation is only synthesized for
+integer conditions -- non-integer truthiness, notably key, has no simple
+complement.)
+
 ### Dead Label Elimination
 
 A label that no `jump` targets is removed.  A label is purely a jump target,

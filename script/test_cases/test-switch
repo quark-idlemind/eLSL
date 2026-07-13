@@ -283,7 +283,6 @@ OUTPUT:
 		}
 		if (msg == "three")
 			llOwnerSay("three");
-		return;
 	} }
 
 NAME:	default in switch
