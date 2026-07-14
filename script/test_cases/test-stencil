@@ -1,0 +1,62 @@
+// $stencil parsing (Documentation/Stencil-Design.md).  The stamping pass
+// (ExpandStencils) is not implemented yet, so every use is rejected with a
+// clear "not yet implemented" error rather than silently vanishing from the
+// output.  These cases currently assert (a) the syntax parses -- a parse
+// failure would report a syntax error, not the not-implemented message --
+// and (b) the guard fires.  They will be rewritten into OUTPUT/RESULT cases
+// when the stamping pass lands.
+
+NAME:	stencil-parses-not-implemented
+INPUT:
+	$stencil newDialog(integer .base = 0x80000) {
+		integer .Chan;
+		integer .Handle = -1;
+
+		integer .NewChan() {
+			.Chan = ((integer)llFrand(0x7000000) + .base);
+			if (.Handle != -1)
+				llListenRemove(.Handle);
+			.Handle = llListen(.Chan, "", llGetOwner(), "");
+			return .Chan;
+		}
+
+		.CloseChan() {
+			if (.Handle != -1) {
+				llListenRemove(.Handle);
+				.Handle = -1;
+			}
+		}
+	}
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	$stencil is not yet implemented
+
+NAME:	stencil-instantiation-not-implemented
+INPUT:
+	$stencil d() {
+		integer .A;
+	}
+	d(One);
+	d(Two, 5);
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	$stencil is not yet implemented
+	stencil instantiation is not yet implemented
+
+NAME:	stencil-unmarked-formal-rejected
+INPUT:
+	$stencil d(integer base) {
+		integer .A;
+	}
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	stencil formals must be marked members (.base)
+
+NAME:	stencil-duplicate-formal-rejected
+INPUT:
+	$stencil d(integer .base, integer .base) {
+		integer .A;
+	}
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	duplicate stencil formal .base

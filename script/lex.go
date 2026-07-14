@@ -351,8 +351,9 @@ type yyLex struct {
 
 	stencilPending bool // saw $stencil; its body's '{' has not arrived yet
 	stencilDepth   int  // brace depth inside a $stencil body (0 = outside)
-	// .Name lexes as a MARKED_IDENTIFIER only while stencilDepth > 0;
-	// outside a stencil body tokenization is completely unchanged.
+	// .Name lexes as a MARKED_IDENTIFIER only inside a $stencil
+	// declaration (stencilPending covers the formals, stencilDepth the
+	// body); outside one, tokenization is completely unchanged.
 
 	// per-parse configuration (copied from LSLParse by applyConfig)
 	verbose     bool
@@ -1457,13 +1458,15 @@ func (x *yyLex) nextToken1() (t *token) {
 				x.unget()
 				return x.getNumber()
 			}
-			// Inside a $stencil body, `.Name` is a marked identifier (a
-			// per-instance member; see Documentation/Stencil-Design.md).
-			// Only when the '.' is not glued to a preceding identifier,
-			// ')' or ']' -- `v.x`, `arr[0].y` keep their PERIOD reading
-			// (component access) even inside a stencil body.  `$` is not
-			// allowed after the marker ($keywords are never members).
-			if x.stencilDepth > 0 && (bTypes[x.peek()]&isStarting) != 0 && x.peek() != '$' {
+			// Inside a $stencil declaration -- the formals after the
+			// keyword and the whole body -- `.Name` is a marked
+			// identifier (a per-instance member; see
+			// Documentation/Stencil-Design.md).  Only when the '.' is
+			// not glued to a preceding identifier, ')' or ']' -- `v.x`,
+			// `arr[0].y` keep their PERIOD reading (component access)
+			// even inside a stencil body.  `$` is not allowed after the
+			// marker ($keywords are never members).
+			if (x.stencilDepth > 0 || x.stencilPending) && (bTypes[x.peek()]&isStarting) != 0 && x.peek() != '$' {
 				if p := x.last() & 0xff; (bTypes[p]&isMiddle) == 0 && p != ')' && p != ']' {
 					start := x.i
 					for (bTypes[x.peek()] & isMiddle) != 0 {

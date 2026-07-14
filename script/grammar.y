@@ -139,6 +139,8 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 	slice         *Slice
 	rrange         *Range
 	eventdecl     *EventDecl
+	stencilformal  *StencilFormal
+	stencilformals []*StencilFormal
 }
 
 %token			INTEGER
@@ -310,6 +312,11 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 %type <slice>         slice
 %type <rrange>        range
 %type <node>          struct_decl
+%type <node>          stencil_decl
+%type <node>          stencil_inst
+%type <stencilformals> stencil_formals
+%type <stencilformals> stencil_formal_list
+%type <stencilformal> stencil_formal
 %type <expression>    struct_literal
 %type <expression>    struct_named_literal
 %type <expression>    field_inits
@@ -484,6 +491,16 @@ global
 		$$ = &AStatement{yy: yyDollar[1], Node: $1}
 	}
 	| struct_decl
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = $1
+	}
+	| stencil_decl
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = $1
+	}
+	| stencil_inst
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = $1
@@ -1631,6 +1648,102 @@ struct_decl
 		}
 		yyDollar[2].addIdentifier(STRUCT, $2, s)
 		$$ = s
+	}
+	;
+
+stencil_decl
+	: STENCIL identifier '(' startscope stencil_formals ')' '{' globals '}'
+	{
+		lex := setScope(&yyVAL, yylex, yyDollar)
+		s := &Stencil{
+			yy:      yyDollar[1],
+			Name:    $2,
+			Formals: $5,
+			Body:    $8,
+		}
+		lex.popScope()
+		yyDollar[2].addIdentifier(STENCIL, $2, s)
+		$$ = s
+	}
+	| STENCIL identifier '(' startscope stencil_formals ')' '{' '}'
+	{
+		lex := setScope(&yyVAL, yylex, yyDollar)
+		s := &Stencil{
+			yy:      yyDollar[1],
+			Name:    $2,
+			Formals: $5,
+			Body:    &GlobalList{yy: yyDollar[7]},
+		}
+		lex.popScope()
+		yyDollar[2].addIdentifier(STENCIL, $2, s)
+		$$ = s
+	}
+	;
+
+stencil_formals
+	: /* empty */
+	{
+		yyVAL.file = yyDollar[0].file
+		yyVAL.line = yyDollar[0].line
+		yyVAL.lex = setScope(&yyVAL, yylex, yyDollar)
+		yyVAL.scope = yyVAL.lex.scope
+		$$ = nil
+	}
+	| stencil_formal_list
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = $1
+	}
+	;
+
+stencil_formal_list
+	: stencil_formal
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = []*StencilFormal{$1}
+	}
+	| stencil_formal_list ',' stencil_formal
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		for _, f := range $1 {
+			if f.Name == $3.Name {
+				yyDollar[3].Errorf("duplicate stencil formal %s", $3.Name)
+				break
+			}
+		}
+		$$ = append($1, $3)
+	}
+	;
+
+stencil_formal
+	: typename identifier
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		if $2[0] != '.' {
+			yyDollar[2].Errorf("stencil formals must be marked members (.%s)", $2)
+		}
+		$$ = &StencilFormal{yy: yyDollar[2], Name: $2, Type: $1}
+	}
+	| typename identifier '=' expression
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		if $2[0] != '.' {
+			yyDollar[2].Errorf("stencil formals must be marked members (.%s)", $2)
+		}
+		$$ = &StencilFormal{yy: yyDollar[2], Name: $2, Type: $1, Default: $4}
+	}
+	;
+
+stencil_inst
+	: identifier '(' identifier ')' ';'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &StencilInstantiation{yy: yyDollar[1], Stencil: $1, Name: $3}
+	}
+	| identifier '(' identifier ',' nextexpressionlist ')' ';'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &StencilInstantiation{yy: yyDollar[1], Stencil: $1, Name: $3, Args: $5}
 	}
 	;
 
@@ -2847,6 +2960,15 @@ lvalue
 identifier
 	: IDENTIFIER
 	{
+		setScope(&yyVAL, yylex, yyDollar)
+		yyVAL = yyDollar[1]
+		$$ = $1
+	}
+	| MARKED_IDENTIFIER
+	{
+		// A stencil member (".Chan").  The lexer only produces this token
+		// inside a $stencil declaration, so ordinary code never sees it;
+		// which member positions are legal is checked semantically.
 		setScope(&yyVAL, yylex, yyDollar)
 		yyVAL = yyDollar[1]
 		$$ = $1

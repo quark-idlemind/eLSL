@@ -3028,6 +3028,61 @@ func (v *Vector) variableStatus(uid UniqueID) VStatus {
 	return v.Z.VariableStatus(uid)
 }
 
+// Stencil is a "$stencil NAME(formals) { body }" declaration: a named,
+// parameterized bundle of top-level declarations stamped out once per
+// instance at compile time (Documentation/Stencil-Design.md).  The body is
+// ordinary parsed LSL whose per-instance symbols carry the leading-dot
+// marker (".Chan"); it is never emitted or type-checked directly --
+// ExpandStencils clones it per instantiation and only the stamped clones
+// flow through the pipeline.  EmptyWalk keeps generic passes out of the
+// unstamped body.
+type Stencil struct {
+	parent  Node
+	yy      yySymType
+	Name    string
+	Formals []*StencilFormal
+	Body    *GlobalList
+}
+
+func (*Stencil) EmptyWalk()         {}
+func (s *Stencil) GetName() string  { return s.Name }
+func (*Stencil) GetType() KeyWord   { return 0 }
+func (*Stencil) String() string     { return "" }
+func (s *Stencil) TreeData() string { return fmt.Sprintf(" (%s)", s.Name) }
+
+// StencilFormal is one constant formal of a $stencil declaration
+// ("integer .base = 0x80000"): a per-instance constant member whose value
+// is bound at instantiation.  Name keeps the marker form (".base").
+type StencilFormal struct {
+	parent  Node
+	yy      yySymType
+	Name    string
+	Type    KeyWord
+	Default Expression // nil when the formal has no default
+}
+
+func (*StencilFormal) EmptyWalk()         {}
+func (*StencilFormal) GetType() KeyWord   { return 0 }
+func (f *StencilFormal) String() string   { return "" }
+func (f *StencilFormal) TreeData() string { return fmt.Sprintf(" (%s %v)", f.Name, f.Type) }
+
+// StencilInstantiation is a "stencilName(Instance, args...);" statement at
+// global scope: it declares Instance by stamping one copy of the named
+// stencil, with args bound to the stencil's const formals.
+type StencilInstantiation struct {
+	parent  Node
+	yy      yySymType
+	Stencil string    // the $stencil declaration's name
+	Name    string    // the instance name being declared
+	Args    *ExprList // constant arguments for the const formals; may be nil
+}
+
+func (*StencilInstantiation) EmptyWalk()         {}
+func (n *StencilInstantiation) GetName() string  { return n.Name }
+func (*StencilInstantiation) GetType() KeyWord   { return 0 }
+func (*StencilInstantiation) String() string     { return "" }
+func (n *StencilInstantiation) TreeData() string { return fmt.Sprintf(" (%s %s)", n.Stencil, n.Name) }
+
 // StructFieldDecl is one field in a $struct declaration.
 // Using a proper Node type (with parent/yy) so the generator handles it correctly.
 type StructFieldDecl struct {

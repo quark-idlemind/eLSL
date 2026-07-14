@@ -443,18 +443,18 @@ func TestLexMarkedIdentifiers(t *testing.T) {
 			},
 		},
 		{
-			// Marked identifiers may appear in the formals list only after
-			// the body opens; before '{' they are PERIOD + IDENTIFIER (the
-			// grammar decides what is legal there).
-			name:  "formals-use-period-before-body",
-			input: "$stencil d(integer .base) { }",
+			// The marked region opens at the $stencil keyword itself, so
+			// formals are marked identifiers too.
+			name:  "formals-are-marked",
+			input: "$stencil d(integer .base = .5) { }",
 			output: []*token{
 				tok(STENCIL, "$stencil"),
 				tok(IDENTIFIER, "d"),
 				tok('('),
 				tok(INTEGER, "integer"),
-				tok(PERIOD),
-				tok(IDENTIFIER, "base"),
+				tok(MARKED_IDENTIFIER, ".base"),
+				tok('='),
+				tok(float, .5),
 				tok(')'),
 				tok('{'),
 				tok('}'),

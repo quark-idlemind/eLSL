@@ -48,6 +48,8 @@ func (s *Script) Translate() (okay bool) {
 		return true
 	}
 
+	s.ExpandStencils() // Stamp stencil instances first: the clones flow
+	// through every later expansion and check as if hand-written.
 	s.ExpandAlias()
 	s.ExpandPragmas()
 	s.ExpandForSimple()

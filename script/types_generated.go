@@ -4393,6 +4393,223 @@ func (n *States) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
+func (n *Stencil) YY() yySymType                 { return n.yy }
+func (n *Stencil) YYp() *yySymType               { return &n.yy }
+func (n *Stencil) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Stencil) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Stencil) Parent() Node                  { return n.parent }
+func (n *Stencil) SetParent(p Node)              { n.parent = p }
+func (n *Stencil) VariableStatus(uid UniqueID) VStatus {
+	if n == nil {
+		return VIgnored
+	}
+	var node Node
+	node = n
+	if vs, ok := node.(variableStatus); ok {
+		return vs.variableStatus(uid)
+	}
+	return VIgnored
+}
+func (*Stencil) Walk(m int, chain []Node, wf walkFn) {}
+func (n *Stencil) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+	depth++
+	for i, c := range n.Formals {
+		aname := fmt.Sprintf("[%d]Formals", i)
+		c.PrintTree(w, aname, depth)
+	}
+	if n.Body != nil {
+		n.Body.PrintTree(w, "Body", depth)
+	}
+}
+func (*Stencil) Replace(old, new Node) bool { return false }
+func (n *Stencil) Clone() Node {
+	var sFormals []*StencilFormal
+	for _, x := range n.Formals {
+		if x == nil {
+			sFormals = append(sFormals, nil)
+		} else {
+			sFormals = append(sFormals, nilClone(x).(*StencilFormal))
+		}
+	}
+	var vBody *GlobalList
+	if n.Body != nil {
+		vBody = n.Body.Clone().(*GlobalList)
+	}
+	return &Stencil{
+		yy:      n.yy,
+		Name:    n.Name,
+		Formals: sFormals,
+		Body:    vBody,
+	}
+}
+func (n *Stencil) Compare(o *Stencil) (diffs []string) {
+	if n.Name != o.Name {
+		diffs = append(diffs, fmt.Sprintf("Name: %v != %v", n.Name, o.Name))
+	}
+	if len(n.Formals) != len(o.Formals) {
+		diffs = append(diffs, fmt.Sprintf("Formals: len %d != %d", len(n.Formals), len(o.Formals)))
+	} else {
+		for i, v := range n.Formals {
+			ov := o.Formals[i]
+			switch {
+			case v == nil && ov == nil:
+			case v == nil || ov == nil:
+				diffs = append(diffs, fmt.Sprintf("Formals[%d]: nil vs non-nil", i))
+			default:
+				for _, d := range v.Compare(ov) {
+					diffs = append(diffs, fmt.Sprintf("Formals[%d].%s", i, d))
+				}
+			}
+		}
+	}
+	switch {
+	case n.Body == nil && o.Body == nil:
+	case n.Body == nil || o.Body == nil:
+		diffs = append(diffs, "Body: nil vs non-nil")
+	default:
+		for _, d := range n.Body.Compare(o.Body) {
+			diffs = append(diffs, "Body."+d)
+		}
+	}
+	if len(diffs) == 0 && n.String() != o.String() {
+		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
+	}
+	return
+}
+func (n *Stencil) compareNode(o Node) []string {
+	if o2, ok := o.(*Stencil); ok {
+		return n.Compare(o2)
+	}
+	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
+}
+
+func (n *StencilFormal) YY() yySymType                 { return n.yy }
+func (n *StencilFormal) YYp() *yySymType               { return &n.yy }
+func (n *StencilFormal) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *StencilFormal) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *StencilFormal) Parent() Node                  { return n.parent }
+func (n *StencilFormal) SetParent(p Node)              { n.parent = p }
+func (n *StencilFormal) VariableStatus(uid UniqueID) VStatus {
+	if n == nil {
+		return VIgnored
+	}
+	var node Node
+	node = n
+	if vs, ok := node.(variableStatus); ok {
+		return vs.variableStatus(uid)
+	}
+	return VIgnored
+}
+func (*StencilFormal) Walk(m int, chain []Node, wf walkFn) {}
+func (n *StencilFormal) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+	depth++
+	if n.Default != nil {
+		n.Default.PrintTree(w, "Default", depth)
+	}
+}
+func (*StencilFormal) Replace(old, new Node) bool { return false }
+func (n *StencilFormal) Clone() Node {
+	var vDefault Expression
+	if n.Default != nil {
+		vDefault = n.Default.Clone().(Expression)
+	}
+	return &StencilFormal{
+		yy:      n.yy,
+		Name:    n.Name,
+		Type:    n.Type,
+		Default: vDefault,
+	}
+}
+func (n *StencilFormal) Compare(o *StencilFormal) (diffs []string) {
+	if n.Name != o.Name {
+		diffs = append(diffs, fmt.Sprintf("Name: %v != %v", n.Name, o.Name))
+	}
+	if n.Type != o.Type {
+		diffs = append(diffs, fmt.Sprintf("Type: %v != %v", n.Type, o.Type))
+	}
+	for _, d := range nilCompareNodes(n.Default, o.Default) {
+		diffs = append(diffs, "Default."+d)
+	}
+	if len(diffs) == 0 && n.String() != o.String() {
+		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
+	}
+	return
+}
+func (n *StencilFormal) compareNode(o Node) []string {
+	if o2, ok := o.(*StencilFormal); ok {
+		return n.Compare(o2)
+	}
+	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
+}
+
+func (n *StencilInstantiation) YY() yySymType                 { return n.yy }
+func (n *StencilInstantiation) YYp() *yySymType               { return &n.yy }
+func (n *StencilInstantiation) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *StencilInstantiation) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *StencilInstantiation) Parent() Node                  { return n.parent }
+func (n *StencilInstantiation) SetParent(p Node)              { n.parent = p }
+func (n *StencilInstantiation) VariableStatus(uid UniqueID) VStatus {
+	if n == nil {
+		return VIgnored
+	}
+	var node Node
+	node = n
+	if vs, ok := node.(variableStatus); ok {
+		return vs.variableStatus(uid)
+	}
+	return VIgnored
+}
+func (*StencilInstantiation) Walk(m int, chain []Node, wf walkFn) {}
+func (n *StencilInstantiation) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+	depth++
+	if n.Args != nil {
+		n.Args.PrintTree(w, "Args", depth)
+	}
+}
+func (*StencilInstantiation) Replace(old, new Node) bool { return false }
+func (n *StencilInstantiation) Clone() Node {
+	var vArgs *ExprList
+	if n.Args != nil {
+		vArgs = n.Args.Clone().(*ExprList)
+	}
+	return &StencilInstantiation{
+		yy:      n.yy,
+		Stencil: n.Stencil,
+		Name:    n.Name,
+		Args:    vArgs,
+	}
+}
+func (n *StencilInstantiation) Compare(o *StencilInstantiation) (diffs []string) {
+	if n.Stencil != o.Stencil {
+		diffs = append(diffs, fmt.Sprintf("Stencil: %v != %v", n.Stencil, o.Stencil))
+	}
+	if n.Name != o.Name {
+		diffs = append(diffs, fmt.Sprintf("Name: %v != %v", n.Name, o.Name))
+	}
+	switch {
+	case n.Args == nil && o.Args == nil:
+	case n.Args == nil || o.Args == nil:
+		diffs = append(diffs, "Args: nil vs non-nil")
+	default:
+		for _, d := range n.Args.Compare(o.Args) {
+			diffs = append(diffs, "Args."+d)
+		}
+	}
+	if len(diffs) == 0 && n.String() != o.String() {
+		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
+	}
+	return
+}
+func (n *StencilInstantiation) compareNode(o Node) []string {
+	if o2, ok := o.(*StencilInstantiation); ok {
+		return n.Compare(o2)
+	}
+	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
+}
+
 func (n *StringConstant) YY() yySymType                 { return n.yy }
 func (n *StringConstant) YYp() *yySymType               { return &n.yy }
 func (n *StringConstant) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }

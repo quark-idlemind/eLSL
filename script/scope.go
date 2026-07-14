@@ -304,7 +304,7 @@ func (s *Scope) add(yy *yySymType, kind KeyWord, name string, node Expression, i
 		t.Source = src
 	case *Label:
 		t.Source = src
-	case *Const, *State, *Struct:
+	case *Const, *State, *Struct, *Stencil:
 	default:
 		fmt.Fprintf(s.lex.output, "// ignore %s %T %v\n", name, node, node)
 	}
