@@ -350,6 +350,24 @@ func (yy *yySymType) lookupConst(name string) Expression {
 	return nil
 }
 
+// declaredAt returns a "; previously declared at file:line" suffix for a
+// redeclaration message, or "" when the earlier declaration carries no usable
+// position (a synthesized node, or an internal pseudo-file like
+// "$internal events$").
+func declaredAt(node Node) string {
+	if node == nil {
+		return ""
+	}
+	yy := node.YY()
+	if yy.line == 0 || isInternalName(yy.file) {
+		return ""
+	}
+	if yy.file == "" {
+		return fmt.Sprintf("; previously declared at line %d", yy.line)
+	}
+	return fmt.Sprintf("; previously declared at %s:%d", yy.file, yy.line)
+}
+
 func (yy *yySymType) addIdentifier(kind KeyWord, name string, node Expression) *Source {
 	return yy._addIdentifier(kind, name, node, false)
 }
@@ -367,7 +385,7 @@ func (yy *yySymType) _addIdentifier(kind KeyWord, name string, node Expression, 
 			switch c := v.(type) {
 			case *IntConstant:
 				if c.Val == 0 {
-					yy.Errorf("const %s changed value from %v to %v", name, left, right)
+					yy.Errorf("const %s changed value from %v to %v%s", name, left, right, declaredAt(src.Node))
 				}
 			default:
 				yy.Errorf("const %s changed value from %v to %v %T", name, left, right, v)
@@ -375,9 +393,9 @@ func (yy *yySymType) _addIdentifier(kind KeyWord, name string, node Expression, 
 		} else if _, ok := src.Node.(*EventDecl); ok {
 			yy.Errorf("%s: reserved word", name)
 		} else if src.Type == kind {
-			yy.Errorf("redeclaration of %v %s", kind, name)
+			yy.Errorf("redeclaration of %v %s%s", kind, name, declaredAt(src.Node))
 		} else {
-			yy.Errorf("redeclaration of %v %s as %v %s", src.Type, src.Name, kind, name)
+			yy.Errorf("redeclaration of %v %s as %v %s%s", src.Type, src.Name, kind, name, declaredAt(src.Node))
 		}
 		yy.lex.debugf("Found %v already\n", name)
 		return src
@@ -413,9 +431,9 @@ func (s *State) add() {
 		case *EventDecl:
 			s.yy.Errorf("%s: reserved word", s.Name)
 		case *State:
-			s.yy.Errorf("redeclaration of state %s", s.Name)
+			s.yy.Errorf("redeclaration of state %s%s", s.Name, declaredAt(src.Node))
 		default:
-			s.yy.Errorf("redeclaration of %s", s.Name)
+			s.yy.Errorf("redeclaration of %s%s", s.Name, declaredAt(src.Node))
 		}
 		return
 	}
@@ -428,13 +446,13 @@ func (yy *yySymType) newFunction(f *Function) *Function {
 		switch f2 := src.Node.(type) {
 		case *Function:
 			if !f.Same(f2) {
-				yy.Errorf("redeclaration of %v %s as %v %s", src.Type, src.Name, f.Return, f.Name)
+				yy.Errorf("redeclaration of %v %s as %v %s%s", src.Type, src.Name, f.Return, f.Name, declaredAt(src.Node))
 			}
 			if f.Body == nil {
 				return f
 			}
 		default:
-			yy.Errorf("redeclaration of %v %s as %v %s()", src.Type, src.Name, f.Return, f.Name)
+			yy.Errorf("redeclaration of %v %s as %v %s()%s", src.Type, src.Name, f.Return, f.Name, declaredAt(src.Node))
 		}
 	}
 

@@ -301,7 +301,7 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 
 	// The instance name must be free, and reserves globally.
 	if src := inst.yy.Lookup(inst.Name); src != nil {
-		inst.yy.Errorf("cannot instantiate %s as %s: %s is already declared", st.Name, inst.Name, inst.Name)
+		inst.yy.Errorf("cannot instantiate %s as %s: %s is already declared%s", st.Name, inst.Name, inst.Name, declaredAt(src.Node))
 		return nil
 	}
 

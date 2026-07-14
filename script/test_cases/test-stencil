@@ -539,7 +539,8 @@ ERROR:
 
 NAME:	stencil-redeclared
 // A duplicate $stencil must name the kind readably ("$stencil", not the
-// raw T-number fallback of KeyWord.String).
+// raw T-number fallback of KeyWord.String) and point at the earlier
+// declaration (the "file" in a test is the test's NAME).
 INPUT:
 	$stencil d() {
 		integer .A;
@@ -549,4 +550,4 @@ INPUT:
 	}
 	default { state_entry() { llOwnerSay("x"); } }
 ERROR:
-	redeclaration of $stencil d
+	redeclaration of $stencil d; previously declared at stencil-redeclared:1
