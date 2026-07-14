@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/quark-idlemind/elsl/internal/store"
+
 	"io"
 	"log"
 	"os"
@@ -186,5 +188,42 @@ func TestProcessHashGuard(t *testing.T) {
 	w.processIfChanged()
 	if calls != 1 {
 		t.Errorf("runLSLParse called %d times, want 1 (hash guard)", calls)
+	}
+}
+
+// TestProcessElslRetention checks that the .elsl copy is recorded only for a
+// real eLSL script (magic marker present and not a "//@ lib" library); plain
+// and library scripts store just the .lsl entry, which already is the source.
+func TestProcessElslRetention(t *testing.T) {
+	saved := runLSLParse
+	runLSLParse = func(data []byte, flags ...string) ([]byte, error) {
+		return append([]byte("ENC:"), data...), nil
+	}
+	defer func() { runLSLParse = saved }()
+
+	for _, tt := range []struct {
+		label    string
+		content  string
+		wantElsl bool
+	}{
+		{"plain", "default{}", false},
+		{"enhanced", "//@ pre:\ndefault{}", true},
+		{"lib", "//@ lib\ndefault{}", false},
+	} {
+		w, scratch, _ := newTestWatcher(t, false)
+		dataDir := t.TempDir()
+		w.store = store.New(dataDir, []string{"elsl", "lsl"}, nil, true, false, w.log)
+		if err := os.WriteFile(scratch, []byte(tt.content), 0644); err != nil {
+			t.Fatal(err)
+		}
+		w.processIfChanged()
+
+		if _, err := os.Stat(filepath.Join(dataDir, "mirror", "S.lsl")); err != nil {
+			t.Errorf("%s: mirror/S.lsl missing: %v", tt.label, err)
+		}
+		_, err := os.Stat(filepath.Join(dataDir, "mirror", "S.elsl"))
+		if gotElsl := err == nil; gotElsl != tt.wantElsl {
+			t.Errorf("%s: mirror/S.elsl present = %v, want %v", tt.label, gotElsl, tt.wantElsl)
+		}
 	}
 }

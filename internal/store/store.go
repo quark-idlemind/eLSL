@@ -73,27 +73,51 @@ func (s *Store) wantsMirror(ext string) bool  { return s.mirror && contains(s.sa
 func (s *Store) wantsHistory(ext string) bool { return s.history && contains(s.historySave, ext) }
 
 // Record stores one save of a script.  elsl is the edited source; lsl is the
-// bytes uploaded to the viewer (for a passthrough script the two are equal).
-// Each is mirrored, recorded in history, both, or neither, independently,
-// per save/historySave.  Storage is best effort: errors are logged but never
+// bytes uploaded to the viewer.  A nil slice means the save has no content of
+// that type (e.g. a passthrough script, whose upload already is the source)
+// and records nothing for it, independent of save/historySave.  Each non-nil
+// content is mirrored, recorded in history, both, or neither, per
+// save/historySave.  Storage is best effort: errors are logged but never
 // block the upload path.
-func (s *Store) Record(name string, elsl, lsl []byte) {
-	rel := NameToPath(name)
+//
+// exact reports that the script declared the name for itself ("//@ path:" or
+// "//@ lib:"): the uploaded bytes are then stored at the name exactly as
+// written -- no ".lsl" trimmed or appended, extension or not -- so the file
+// lands precisely where the directive says (e.g. where an #include can
+// reference it), and the source copy at name + ".elsl".  A derived name
+// (from the viewer's temp filename) keeps the default scheme -- a trailing
+// ".lsl" is trimmed and the two copies get ".lsl" / ".elsl" -- unless it
+// carries a plausible foreign extension of its own (say a script renamed
+// "Magic;Include;lib.h" in inventory), in which case it is stored exactly
+// like a declared name, no directive needed.
+func (s *Store) Record(name string, exact bool, elsl, lsl []byte) {
+	exact = exact || (!strings.HasSuffix(name, ".lsl") && hasOwnExt(name))
+	var rel string
+	if exact {
+		rel = SanitizePath(name)
+	} else {
+		rel = NameToPath(name)
+	}
 	if rel == "" {
-		rel = "unnamed"
+		rel, exact = "unnamed", false
+	}
+	lslRel := rel + ".lsl"
+	if exact {
+		lslRel = rel
 	}
 	for _, c := range []struct {
+		relPath string
 		ext     string
 		content []byte
 	}{
-		{"elsl", elsl},
-		{"lsl", lsl},
+		{rel + ".elsl", "elsl", elsl},
+		{lslRel, "lsl", lsl},
 	} {
 		mirror, history := s.wantsMirror(c.ext), s.wantsHistory(c.ext)
-		if !mirror && !history {
+		if c.content == nil || (!mirror && !history) {
 			continue
 		}
-		if err := s.one(rel+"."+c.ext, c.content, mirror, history); err != nil {
+		if err := s.one(c.relPath, c.content, mirror, history); err != nil {
 			s.log.Printf("store: %v", err)
 		}
 	}
@@ -145,6 +169,29 @@ func (s *Store) one(relPath string, content []byte, mirror, history bool) error 
 		}
 	}
 	return nil
+}
+
+// hasOwnExt reports whether name's final component ends in a plausible file
+// extension: a dot followed by 1-10 letters and digits, at least one of them
+// a letter (".h", ".inc", ".txt").  A digits-only tail as in "Thing v2.0" is
+// a version number, not an extension, so such a derived name still receives
+// the default ".lsl" in Record.
+func hasOwnExt(name string) bool {
+	ext := filepath.Ext(name)
+	if len(ext) < 2 || len(ext) > 11 {
+		return false
+	}
+	letter := false
+	for _, r := range ext[1:] {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+			letter = true
+		case r >= '0' && r <= '9':
+		default:
+			return false
+		}
+	}
+	return letter
 }
 
 // putObject writes content to objects/ab/cd/<sha256> if not already present

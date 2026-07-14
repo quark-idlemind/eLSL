@@ -79,7 +79,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	// even under --always or after a wrapper round trip.
 	transform := !hasLib(elsl, magicMarker) && (enhanced || cfg.Always)
 
-	name := resolveName(elsl, viewer, magicMarker, cfg.NameRegex, cfg.PathSep)
+	name, declared := resolveName(elsl, viewer, magicMarker, cfg.NameRegex, cfg.PathSep)
 	scratch, err := writeScratch(name, elsl)
 	if err != nil {
 		return fail(logger, stderr, 1, "cannot create scratch file: %v", err)
@@ -103,6 +103,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		scratch:   scratch,
 		viewer:    viewer,
 		name:      name,
+		declared:  declared,
 		transform: transform,
 		log:       logger,
 		store:     newStore(cfg, logger),

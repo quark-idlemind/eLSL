@@ -19,6 +19,7 @@ type watcher struct {
 	scratch   string
 	viewer    string
 	name      string
+	declared  bool // name came from a "//@ path:"/"//@ lib:" directive
 	transform bool
 	log       *log.Logger
 	store     *store.Store
@@ -87,10 +88,11 @@ func (w *watcher) processIfChanged() {
 // records it in the store.
 func (w *watcher) process(content []byte) {
 	// A "//@ path:" directive the user adds while editing takes effect on the
-	// next save; otherwise fall back to the startup (filename-derived) name.
-	name := w.name
+	// next save; otherwise fall back to the startup name (and whether that one
+	// was declared).
+	name, declared := w.name, w.declared
 	if d := declaredName(content, magicMarker); d != "" {
-		name = d
+		name, declared = d, true
 	}
 
 	// A magic marker added to the first line takes effect on this save, even
@@ -116,6 +118,14 @@ func (w *watcher) process(content []byte) {
 		return
 	}
 	if w.store != nil {
-		w.store.Record(name, content, upload)
+		// The .elsl copy is only recorded for a real eLSL script: one that
+		// carries the magic marker and is not a "//@ lib" library.  Anything
+		// else is uploaded verbatim, so the .lsl entry already is the source
+		// and an .elsl twin would only clutter the mirror.
+		src := content
+		if !hasMagic(content, magicMarker) || hasLib(content, magicMarker) {
+			src = nil
+		}
+		w.store.Record(name, declared, src, upload)
 	}
 }

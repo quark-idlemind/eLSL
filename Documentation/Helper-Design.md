@@ -643,9 +643,23 @@ freely):
    pruning a reference-count sweep -- see below.  history and objects are
    always on the same filesystem, so the link cannot fail.
 
-`<name>` is the per-save resolved name (Section 8), so a `//@ path:
-project/Greeter.lsl` directive places entries at `mirror/project/Greeter.<ext>`
-and `history/project/Greeter.<ext>/...`.  Multi-part names become real
+`<name>` is the per-save resolved name (Section 8), and how it maps to paths
+depends on which source produced it.  A *declared* name (`//@ path:` or
+`//@ lib:`) is preserved exactly as written, extension or not: the uploaded
+bytes are stored at `mirror/<name>` itself -- no `.lsl` trimmed or appended --
+so `//@ path: Shared/Include/util.h` lands at `mirror/Shared/Include/util.h`
+(where an `#include` can reference it) and `//@ path: some/path` at
+`mirror/some/path`; the source copy appends `.elsl` (`lib.h.elsl`,
+`path.elsl`), so the two never collide.  A *derived* name (from the viewer's
+temp filename) keeps the default scheme: a trailing `.lsl` is trimmed and the
+copies get `.lsl`/`.elsl`, so a script named `Greeter` places entries at
+`mirror/Greeter.<ext>` and `history/Greeter.<ext>/...`.  Exception: a derived
+name that carries a plausible foreign extension of its own is stored verbatim
+like a declared one, so renaming a script `Magic;Include;lib.h` in inventory
+(with `--path-sep`, Section 8.1) lands it at `mirror/Shared/Include/util.h`
+with no directive needed.  "Plausible" means a dot plus 1-10 letters/digits,
+at least one a letter: `Thing v2.0` ends in a version number, not an
+extension, and still gets `.lsl`.  Multi-part names become real
 subdirectories; `..`/empty components are dropped (no traversal), spaces are
 preserved.  Giving the mirror its own subtree avoids the collision a flat
 layout would have between a script literally named `history` and the `history/`
@@ -665,6 +679,10 @@ What is kept in the mirror is the `save` set, and what is kept in history is
 the (independent) `history-save` set: `elsl` stores the edited source, `lsl`
 stores exactly the bytes uploaded to the viewer (faithful even when that upload
 is the errors-only output of a failed compile -- a real point in time).
+The `.elsl` copy is recorded only when the save is a real eLSL script -- it
+carries the magic marker and is not a `//@ lib` library.  Everything else is
+uploaded verbatim, so its `.lsl` entry already is the source and no `.elsl`
+twin is stored, even with `save = both`.
 Retention is best effort: a store error is logged and never blocks the upload.
 Mirror retention is inactive unless `save` is non-empty and `mirror` is on;
 history retention is inactive unless `history-save` is non-empty and `history`

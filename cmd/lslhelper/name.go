@@ -10,14 +10,15 @@ import (
 // name).  A name the source declares for itself wins; otherwise it is derived
 // from the viewer's temp file name and, if pathSep is set, split into
 // directories on pathSep (Section 4.2-style "//@ path:" names can already
-// contain "/" directly and are left alone).  Returns "" when nothing can be
-// determined, in which case the caller omits --path (it only affects
-// diagnostics, so a miss is harmless).
-func resolveName(elsl []byte, viewerPath, magic, nameRegex, pathSep string) string {
+// contain "/" directly and are left alone).  declared reports which source
+// won: a declared name is preserved exactly when stored (store.Record's exact
+// flag).  Returns "" when nothing can be determined, in which case the caller
+// omits --path (it only affects diagnostics, so a miss is harmless).
+func resolveName(elsl []byte, viewerPath, magic, nameRegex, pathSep string) (name string, declared bool) {
 	if n := declaredName(elsl, magic); n != "" {
-		return n
+		return n, true
 	}
-	return applyPathSep(scriptName(viewerPath, nameRegex), pathSep)
+	return applyPathSep(scriptName(viewerPath, nameRegex), pathSep), false
 }
 
 // applyPathSep splits name into "/"-separated path components on each

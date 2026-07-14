@@ -42,9 +42,9 @@ func TestDeclaredName(t *testing.T) {
 		src, magic, want string
 	}{
 		{"//@ path: project/main.lsl\ndefault{}", "//@", "project/main.lsl"},
-		{"//@ lib: util/Math\ndefault{}", "//@", "util/Math"},     // lib names too
-		{"//@ lib:\ndefault{}", "//@", ""},                        // lib, no name
-		{"//@ lib\ndefault{}", "//@", ""},                         // bare lib, no name
+		{"//@ lib: util/Math\ndefault{}", "//@", "util/Math"}, // lib names too
+		{"//@ lib:\ndefault{}", "//@", ""},                    // lib, no name
+		{"//@ lib\ndefault{}", "//@", ""},                     // bare lib, no name
 		{"//@ pre:\n//@ path: Greeter\ndefault{}", "//@", "Greeter"},
 		{"//@ path: \"my script.lsl\"\n", "//@", "my script.lsl"}, // quoted, spaces
 		{"  //@ path: Indented\n", "//@", "Indented"},             // leading whitespace
@@ -60,15 +60,15 @@ func TestDeclaredName(t *testing.T) {
 }
 
 func TestResolveNamePrecedence(t *testing.T) {
-	// A declared path wins over the filename.
+	// A declared path wins over the filename, and is reported as declared.
 	src := []byte("//@ path: Declared\ndefault{}")
-	if got := resolveName(src, "/tmp/sl_script_FromFile_deadbeef.lsl", "//@", "", ""); got != "Declared" {
-		t.Errorf("resolveName = %q, want %q (declared wins)", got, "Declared")
+	if got, declared := resolveName(src, "/tmp/sl_script_FromFile_deadbeef.lsl", "//@", "", ""); got != "Declared" || !declared {
+		t.Errorf("resolveName = %q, %v, want %q, true (declared wins)", got, declared, "Declared")
 	}
-	// With no directive, fall back to the filename.
+	// With no directive, fall back to the filename (not declared).
 	src = []byte("default{}")
-	if got := resolveName(src, "/tmp/sl_script_FromFile_deadbeef.lsl", "//@", "", ""); got != "FromFile" {
-		t.Errorf("resolveName = %q, want %q (filename fallback)", got, "FromFile")
+	if got, declared := resolveName(src, "/tmp/sl_script_FromFile_deadbeef.lsl", "//@", "", ""); got != "FromFile" || declared {
+		t.Errorf("resolveName = %q, %v, want %q, false (filename fallback)", got, declared, "FromFile")
 	}
 }
 
@@ -76,17 +76,17 @@ func TestResolveNamePathSep(t *testing.T) {
 	// pathSep splits the filename-derived name into directories.
 	src := []byte("default{}")
 	path := "/tmp/sl_script_project ; Greeter_deadbeef.lsl"
-	if got := resolveName(src, path, "//@", "", ";"); got != "project/Greeter" {
+	if got, _ := resolveName(src, path, "//@", "", ";"); got != "project/Greeter" {
 		t.Errorf("resolveName = %q, want %q", got, "project/Greeter")
 	}
 	// Without --path-sep, the raw name (with the literal separator) is kept.
-	if got := resolveName(src, path, "//@", "", ""); got != "project ; Greeter" {
+	if got, _ := resolveName(src, path, "//@", "", ""); got != "project ; Greeter" {
 		t.Errorf("resolveName = %q, want %q", got, "project ; Greeter")
 	}
 	// A declared "//@ path:" name already may contain "/" and is left alone,
 	// even if pathSep is set.
 	src = []byte("//@ path: a ; b\ndefault{}")
-	if got := resolveName(src, path, "//@", "", ";"); got != "a ; b" {
+	if got, _ := resolveName(src, path, "//@", "", ";"); got != "a ; b" {
 		t.Errorf("resolveName = %q, want %q (declared name untouched)", got, "a ; b")
 	}
 }

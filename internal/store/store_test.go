@@ -54,7 +54,7 @@ func newTestStore(t *testing.T, save, historySave []string, mirror, history bool
 func TestStoreObjectsAndLinks(t *testing.T) {
 	s, dir := newTestStore(t, []string{"elsl", "lsl"}, []string{"elsl", "lsl"}, true, true)
 
-	s.Record("project/Greeter.lsl", []byte("source-v1"), []byte("upload-v1"))
+	s.Record("project/Greeter.lsl", false, []byte("source-v1"), []byte("upload-v1"))
 
 	// Object exists, read-only, and content matches.
 	objs := findFiles(t, filepath.Join(dir, "objects"))
@@ -118,7 +118,7 @@ func TestStoreRefcountForPruning(t *testing.T) {
 	s, dir := newTestStore(t, []string{"elsl"}, []string{"elsl"}, true, true) // mirror + history
 
 	// First save: object referenced by its own name + history + mirror = 3.
-	s.Record("Foo", []byte("v1"), nil)
+	s.Record("Foo", false, []byte("v1"), nil)
 	objV1 := objectFor(t, dir, []byte("v1"))
 	if n := linkCount(t, objV1); n != 3 {
 		t.Errorf("after v1: nlink(objV1) = %d, want 3 (object + history + mirror)", n)
@@ -126,7 +126,7 @@ func TestStoreRefcountForPruning(t *testing.T) {
 
 	// Second save: mirror moves to v2, so v1 keeps only object + history = 2,
 	// and v2 has object + history + mirror = 3.
-	s.Record("Foo", []byte("v2"), nil)
+	s.Record("Foo", false, []byte("v2"), nil)
 	objV2 := objectFor(t, dir, []byte("v2"))
 	if n := linkCount(t, objV1); n != 2 {
 		t.Errorf("after v2: nlink(objV1) = %d, want 2 (object + history)", n)
@@ -152,7 +152,7 @@ func TestStoreRefcountForPruning(t *testing.T) {
 func TestStoreMirrorOnly(t *testing.T) {
 	s, dir := newTestStore(t, []string{"elsl"}, []string{"elsl"}, true, false) // mirror on, history off
 
-	s.Record("Greeter", []byte("only-copy"), nil)
+	s.Record("Greeter", false, []byte("only-copy"), nil)
 
 	// No objects directory: the mirror file holds the only copy.
 	if _, err := os.Stat(filepath.Join(dir, "objects")); !os.IsNotExist(err) {
@@ -178,7 +178,7 @@ func TestStoreMirrorOnly(t *testing.T) {
 	}
 
 	// A second save replaces the (read-only) mirror file in place.
-	s.Record("Greeter", []byte("v2"), nil)
+	s.Record("Greeter", false, []byte("v2"), nil)
 	if got, _ := os.ReadFile(m); string(got) != "v2" {
 		t.Errorf("mirror content after rewrite = %q, want %q", got, "v2")
 	}
@@ -188,8 +188,8 @@ func TestStoreDedup(t *testing.T) {
 	s, dir := newTestStore(t, []string{"elsl"}, []string{"elsl"}, false, true)
 
 	// Same content twice -> one object, two history entries.
-	s.Record("Foo", []byte("same"), nil)
-	s.Record("Foo", []byte("same"), nil)
+	s.Record("Foo", false, []byte("same"), nil)
+	s.Record("Foo", false, []byte("same"), nil)
 
 	if objs := findFiles(t, filepath.Join(dir, "objects")); len(objs) != 1 {
 		t.Errorf("objects = %d, want 1 (dedup)", len(objs))
@@ -205,7 +205,7 @@ func TestStoreDedup(t *testing.T) {
 func TestStoreIndependentHistorySave(t *testing.T) {
 	s, dir := newTestStore(t, []string{"elsl", "lsl"}, []string{"lsl"}, true, true)
 
-	s.Record("Foo", []byte("source"), []byte("upload"))
+	s.Record("Foo", false, []byte("source"), []byte("upload"))
 
 	// Mirror has both.
 	if got, _ := os.ReadFile(filepath.Join(dir, "mirror", "Foo.elsl")); string(got) != "source" {
@@ -221,6 +221,80 @@ func TestStoreIndependentHistorySave(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "history", "Foo.elsl")); !os.IsNotExist(err) {
 		t.Errorf("history/Foo.elsl exists (err=%v), want absent", err)
+	}
+}
+
+// TestRecordExactName covers a declared ("//@ path:"/"//@ lib:") name, which
+// is preserved exactly: the uploaded bytes are stored at the name as-is (no
+// ".lsl" appended, extension or not); the source copy appends ".elsl".
+func TestRecordExactName(t *testing.T) {
+	s, dir := newTestStore(t, []string{"elsl", "lsl"}, []string{"lsl"}, true, true)
+
+	s.Record("Shared/Include/util.h", true, []byte("source"), []byte("upload"))
+
+	mLsl := filepath.Join(dir, "mirror", "Magic", "Include", "lib.h")
+	if got, _ := os.ReadFile(mLsl); string(got) != "upload" {
+		t.Errorf("mirror lib.h = %q, want %q", got, "upload")
+	}
+	if _, err := os.Stat(mLsl + ".lsl"); !os.IsNotExist(err) {
+		t.Errorf("mirror lib.h.lsl exists (err=%v), want absent", err)
+	}
+	if got, _ := os.ReadFile(mLsl + ".elsl"); string(got) != "source" {
+		t.Errorf("mirror lib.h.elsl = %q, want %q", got, "source")
+	}
+	// The history directory is the full stored path; entries keep its ".h".
+	hist := findFiles(t, filepath.Join(dir, "history", "Magic", "Include", "lib.h"))
+	if len(hist) != 1 || filepath.Ext(hist[0]) != ".h" {
+		t.Errorf("history entries for lib.h = %v, want one *.h", hist)
+	}
+}
+
+// TestRecordNaming pins down the exact-vs-derived naming scheme: a declared
+// name is stored verbatim (even with no extension, or with ".lsl"); a derived
+// name has a trailing ".lsl" trimmed and ".lsl" appended, unless it carries a
+// plausible foreign extension of its own, which promotes it to verbatim.
+func TestRecordNaming(t *testing.T) {
+	s, dir := newTestStore(t, []string{"lsl"}, nil, true, false)
+
+	for _, tt := range []struct {
+		name  string
+		exact bool
+		want  string
+	}{
+		{"some/path", true, filepath.Join("some", "path")}, // no extension: still verbatim
+		{"notes.txt", true, "notes.txt"},                   // foreign extension: verbatim
+		{"Greeter.lsl", true, "Greeter.lsl"},               // .lsl kept, not doubled
+		{"Greeter", false, "Greeter.lsl"},                  // derived: default applies
+		{"Greeter.lsl", false, "Greeter.lsl"},              // derived: trimmed, re-appended
+		{"Thing v2.0", false, "Thing v2.0.lsl"},            // version number, not an extension
+		{"Shared/Include/util.h", false,
+			filepath.Join("Magic", "Include", "lib.h")}, // derived foreign ext: verbatim
+		{"lib.h.lsl", false, "lib.h.lsl"},                         // explicit .lsl wins over .h
+		{"inc/x.tar.gz", false, filepath.Join("inc", "x.tar.gz")}, // last extension decides
+		{"a.b/c", false, filepath.Join("a.b", "c.lsl")},           // dot in a directory, not the file
+		{"", true, "unnamed.lsl"},                                 // empty falls back to the default
+	} {
+		s.Record(tt.name, tt.exact, nil, []byte("u-"+tt.want))
+		p := filepath.Join(dir, "mirror", tt.want)
+		if got, _ := os.ReadFile(p); string(got) != "u-"+tt.want {
+			t.Errorf("Record(%q, exact=%v): mirror/%s = %q, want %q", tt.name, tt.exact, tt.want, got, "u-"+tt.want)
+		}
+	}
+}
+
+// TestRecordNilContent: a nil slice records nothing for that type even when
+// save wants it -- the caller signals the save has no content of that type
+// (e.g. a passthrough script, whose upload already is the source).
+func TestRecordNilContent(t *testing.T) {
+	s, dir := newTestStore(t, []string{"elsl", "lsl"}, nil, true, false)
+
+	s.Record("Foo", false, nil, []byte("upload"))
+
+	if _, err := os.Stat(filepath.Join(dir, "mirror", "Foo.elsl")); !os.IsNotExist(err) {
+		t.Errorf("mirror/Foo.elsl exists (err=%v), want absent for nil elsl", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "mirror", "Foo.lsl")); string(got) != "upload" {
+		t.Errorf("mirror lsl = %q, want %q", got, "upload")
 	}
 }
 
