@@ -1,7 +1,6 @@
 # eLSL Stencils: Design Document
 
 Status: IMPLEMENTED 2026-07-13 (v1; see "Implementation deviations" below)
-Tracking: intentionally untracked until the design is accepted
 
 ## 1. Motivation
 
