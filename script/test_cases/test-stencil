@@ -1,13 +1,21 @@
-// $stencil parsing (Documentation/Stencil-Design.md).  The stamping pass
-// (ExpandStencils) is not implemented yet, so every use is rejected with a
-// clear "not yet implemented" error rather than silently vanishing from the
-// output.  These cases currently assert (a) the syntax parses -- a parse
-// failure would report a syntax error, not the not-implemented message --
-// and (b) the guard fires.  They will be rewritten into OUTPUT/RESULT cases
-// when the stamping pass lands.
+// $stencil stamping (Documentation/Stencil-Design.md).  A stencil is a
+// named, parameterized bundle of top-level declarations whose per-instance
+// members carry a leading-dot marker (.Chan); an instantiation
+// `newDialog(Magic);` stamps a clone in which every member becomes the flat
+// global Magic.Chan (emitted as Magic__Chan) and const-formal references
+// are replaced by their bound constants.
+//
+// The OUTPUT cases use #pragma no-optimize / no-elide because nothing can
+// reference a member from outside a stencil yet (instance-qualified use
+// sites land with the A.B resolution step); an unreferenced member is
+// reaped exactly like unreferenced hand-written code.
 
-NAME:	stencil-parses-not-implemented
+NAME:	stencil-stamps-two-instances
+// The motivating example: per-instance listen-channel management.  Two
+// instances stamp independent globals and functions; the .base formal
+// folds per instance (0x80000 default vs 0x100000 override).
 INPUT:
+	#pragma no-optimize
 	$stencil newDialog(integer .base = 0x80000) {
 		integer .Chan;
 		integer .Handle = -1;
@@ -27,21 +35,287 @@ INPUT:
 			}
 		}
 	}
+	newDialog(Magic);
+	newDialog(Wizard, 0x100000);
+	default { state_entry() { llOwnerSay("hi"); } }
+OUTPUT:
+	integer Magic__Chan;
+	integer Magic__Handle = 4294967295;
+	integer Magic__NewChan() {
+		Magic__Chan = ((integer)llFrand(117440512) + 524288);
+		if (Magic__Handle != 4294967295)
+			llListenRemove(Magic__Handle);
+		Magic__Handle = llListen(Magic__Chan, "", llGetOwner(), "");
+		return Magic__Chan;
+	}
+	Magic__CloseChan() {
+		if (Magic__Handle != 4294967295)
+		{
+			llListenRemove(Magic__Handle);
+			Magic__Handle = 4294967295;
+		}
+	}
+	integer Wizard__Chan;
+	integer Wizard__Handle = 4294967295;
+	integer Wizard__NewChan() {
+		Wizard__Chan = ((integer)llFrand(117440512) + 1048576);
+		if (Wizard__Handle != 4294967295)
+			llListenRemove(Wizard__Handle);
+		Wizard__Handle = llListen(Wizard__Chan, "", llGetOwner(), "");
+		return Wizard__Chan;
+	}
+	Wizard__CloseChan() {
+		if (Wizard__Handle != 4294967295)
+		{
+			llListenRemove(Wizard__Handle);
+			Wizard__Handle = 4294967295;
+		}
+	}
+	default { state_entry() { llOwnerSay("hi"); } }
+
+NAME:	stencil-unreferenced-members-reaped
+// Under normal optimization an instantiation whose members are never
+// referenced costs nothing: the stamped code is elided exactly like
+// unreferenced hand-written code, and the stencil itself never emits.
+INPUT:
+	$stencil d() {
+		integer .A;
+		.F() { .A = 1; }
+	}
+	d(One);
+	d(Two);
+	default { state_entry() { llOwnerSay("x"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("x"); } }
+
+NAME:	stencil-member-shares-global-helper
+// Unmarked names inside the body refer to the enclosing global scope: both
+// instances call the one shared helper and read the one shared global.
+// (no-optimize keeps the unreferenced stamped members visible.)
+INPUT:
+	#pragma no-optimize
+	integer shared;
+	bump() { shared++; }
+	$stencil d() {
+		.Tick() { bump(); .Note(); }
+		.Note() { llOwnerSay((string)shared); }
+	}
+	d(A);
+	d(B);
+	default { state_entry() { llOwnerSay("x"); } }
+OUTPUT:
+	integer shared;
+	bump() { shared++; }
+	A__Tick() { bump(); A__Note(); }
+	A__Note() { llOwnerSay((string)shared); }
+	B__Tick() { bump(); B__Note(); }
+	B__Note() { llOwnerSay((string)shared); }
+	default { state_entry() { llOwnerSay("x"); } }
+
+NAME:	stencil-member-shadows-nothing
+// A member .Foo and a global Foo are distinct and both stay accessible
+// inside the body: bare Foo is the global, .Foo is the member.
+INPUT:
+	#pragma no-optimize
+	integer Foo = 1;
+	$stencil d() {
+		string .Foo = "m";
+		.Say() { llOwnerSay(.Foo + (string)Foo); }
+	}
+	d(M);
+	default { state_entry() { llOwnerSay("x"); } }
+OUTPUT:
+	integer Foo = 1;
+	string M__Foo = "m";
+	M__Say() { llOwnerSay(M__Foo + (string)Foo); }
+	default { state_entry() { llOwnerSay("x"); } }
+
+NAME:	stencil-instantiation-before-declaration
+INPUT:
+	d(One);
+	$stencil d() {
+		integer .A;
+	}
 	default { state_entry() { llOwnerSay("x"); } }
 ERROR:
-	$stencil is not yet implemented
+	d is not a stencil declared above this instantiation
 
-NAME:	stencil-instantiation-not-implemented
+NAME:	stencil-unknown
+INPUT:
+	nosuch(One);
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	nosuch is not a stencil declared above this instantiation
+
+NAME:	stencil-instance-name-taken
+INPUT:
+	integer Magic;
+	$stencil d() {
+		integer .A;
+	}
+	d(Magic);
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	cannot instantiate d as Magic: Magic is already declared
+
+NAME:	stencil-instance-name-reused
 INPUT:
 	$stencil d() {
 		integer .A;
 	}
 	d(One);
-	d(Two, 5);
+	d(One);
 	default { state_entry() { llOwnerSay("x"); } }
 ERROR:
-	$stencil is not yet implemented
-	stencil instantiation is not yet implemented
+	cannot instantiate d as One: One is already declared
+
+NAME:	stencil-too-many-args
+INPUT:
+	$stencil d(integer .a) {
+		integer .A;
+	}
+	d(One, 1, 2);
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	too many arguments for stencil d (1 formals)
+
+NAME:	stencil-missing-arg
+INPUT:
+	$stencil d(integer .a, integer .b) {
+		integer .A;
+	}
+	d(One, 1);
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	missing argument for stencil formal .b of d
+
+NAME:	stencil-nonconstant-arg
+INPUT:
+	integer g;
+	$stencil d(integer .a) {
+		integer .A;
+	}
+	d(One, g + 1);
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	stencil argument for .a must be a constant
+
+NAME:	stencil-arg-type-mismatch
+INPUT:
+	$stencil d(integer .a) {
+		integer .A;
+	}
+	d(One, "nope");
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	stencil formal .a is integer; the argument is string
+
+NAME:	stencil-unmarked-member
+INPUT:
+	$stencil d() {
+		integer counter;
+	}
+	d(One);
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	unmarked declaration counter in a stencil body (members are declared as .counter)
+
+NAME:	stencil-unmarked-function
+INPUT:
+	$stencil d() {
+		helper() { llOwnerSay("h"); }
+	}
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	unmarked function helper in a stencil body (members are declared as .helper)
+
+NAME:	stencil-no-such-member
+INPUT:
+	$stencil d() {
+		integer .A;
+		.F() { .B = 1; }
+	}
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	stencil d has no member .B
+
+NAME:	stencil-marked-local
+INPUT:
+	$stencil d() {
+		.F() { integer .x; }
+	}
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	a local variable cannot be a stencil member: .x
+
+NAME:	stencil-marked-parameter
+INPUT:
+	$stencil d() {
+		.F(integer .x) { llOwnerSay((string).x); }
+	}
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	a function parameter cannot be a stencil member: .x
+
+NAME:	stencil-marked-label
+INPUT:
+	$stencil d() {
+		.F() {
+			jump .out;
+			@ .out;
+		}
+	}
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	a label cannot be a stencil member: .out
+
+NAME:	stencil-assign-to-formal
+INPUT:
+	$stencil d(integer .a) {
+		.F() { .a = 3; }
+	}
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	cannot assign to stencil formal .a (formals are constants)
+
+NAME:	stencil-formal-redeclared-as-member
+INPUT:
+	$stencil d(integer .a) {
+		integer .a;
+	}
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	stencil member .a redeclares the formal of the same name
+
+NAME:	stencil-nonconstant-default
+INPUT:
+	integer g;
+	$stencil d(integer .a = g + 1) {
+		integer .A;
+	}
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	default for stencil formal .a must be a constant
+
+NAME:	stencil-nested-declaration
+INPUT:
+	$stencil outer() {
+		$stencil inner() {
+			integer .A;
+		}
+	}
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	a stencil may not declare another stencil
+
+NAME:	stencil-event-decl-in-body
+INPUT:
+	$stencil d() {
+		$event my_event(integer n);
+	}
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	$event is not allowed in a stencil body
 
 NAME:	stencil-unmarked-formal-rejected
 INPUT:

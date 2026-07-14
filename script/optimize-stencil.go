@@ -1,22 +1,397 @@
 package script
 
-// ExpandStencils will lower $stencil declarations and instantiations by
-// stamping one clone of the stencil body per instance (see
-// Documentation/Stencil-Design.md).  The stamping pass is not implemented
-// yet; until it is, any use of the syntax is rejected here so a stencil can
-// never silently vanish from the output.
+import "strings"
+
+// ExpandStencils lowers $stencil declarations and instantiations
+// (Documentation/Stencil-Design.md).  A stencil is a named, parameterized
+// bundle of top-level declarations whose per-instance symbols carry a
+// leading-dot marker (".Chan"); an instantiation `newDialog(Magic);` stamps
+// one deep clone of the body in which every marked symbol becomes the flat
+// global identifier "Magic.Chan" and every const formal reference is
+// replaced by its bound constant.  The stamped clone is spliced into the
+// globals at the instantiation point and flows through every later lowering
+// and check exactly as if it had been written by hand; the declaration node
+// itself is removed and is never emitted.
+//
+// Ordering is strict (v1): a stencil must be declared before it is
+// instantiated, and an instantiation must precede any use of its members.
+// This pass runs first in Translate, so no other pass ever sees a Stencil
+// or StencilInstantiation node.
 func (s *Script) ExpandStencils() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	if s.Globals == nil {
 		return
 	}
+
+	stencils := map[string]*Stencil{}
+	bad := map[string]bool{} // stencils whose definition check failed
+	changed := false
+	var out []Node
 	for _, g := range s.Globals.Globals {
 		switch t := g.(type) {
 		case *Stencil:
-			t.yy.Errorf("$stencil is not yet implemented")
+			// The parser's addIdentifier already rejected duplicate
+			// stencil names; last one wins here without further noise.
+			if !checkStencil(t) {
+				bad[t.Name] = true
+			}
+			stencils[t.Name] = t
+			changed = true // declarations are dropped from the output
 		case *StencilInstantiation:
-			t.yy.Errorf("stencil instantiation is not yet implemented")
+			changed = true
+			st, ok := stencils[t.Stencil]
+			if !ok {
+				t.yy.Errorf("%s is not a stencil declared above this instantiation", t.Stencil)
+				break
+			}
+			if bad[t.Stencil] {
+				break // definition errors already reported
+			}
+			out = append(out, s.stampStencil(st, t)...)
+		default:
+			out = append(out, g)
 		}
 	}
+	if changed {
+		s.Globals.Globals = out
+		s.needsReparent = true
+		s.reparentIfNeeded()
+	}
+}
+
+// stencilMemberSets returns the names declared by the stencil: the const
+// formals and the top-level body members (both in ".Name" marker form).
+func stencilMemberSets(st *Stencil) (formals, members map[string]bool) {
+	formals = map[string]bool{}
+	members = map[string]bool{}
+	for _, f := range st.Formals {
+		formals[f.Name] = true
+	}
+	for _, g := range st.Body.Globals {
+		switch t := g.(type) {
+		case *VariableDecl:
+			members[t.Name] = true
+		case *Function:
+			members[t.Name] = true
+		case *Const:
+			members[t.Name] = true
+		}
+	}
+	return formals, members
+}
+
+// checkStencil validates a stencil definition once, independent of any
+// instantiation, and reports every problem at the stencil's own source
+// lines.  Returns false when the definition is unusable.
+func checkStencil(st *Stencil) (ok bool) {
+	ok = true
+	bad := func(yy *yySymType, format string, args ...interface{}) {
+		yy.Errorf(format, args...)
+		ok = false
+	}
+
+	formals, members := stencilMemberSets(st)
+	for _, f := range st.Formals {
+		if members[f.Name] {
+			bad(&f.yy, "stencil member %s redeclares the formal of the same name", f.Name)
+		}
+		if f.Default != nil {
+			if v := stencilConstValue(f.Default); v == nil {
+				bad(&f.yy, "default for stencil formal %s must be a constant", f.Name)
+			}
+		}
+	}
+
+	// Only per-instance members may be declared at the top level of the
+	// body (v1: unmarked declarations are reserved for a possible future
+	// "shared" meaning; everything else is rejected outright).
+	for _, g := range st.Body.Globals {
+		switch t := g.(type) {
+		case *VariableDecl:
+			if !strings.HasPrefix(t.Name, ".") {
+				bad(&t.yy, "unmarked declaration %s in a stencil body (members are declared as .%s)", t.Name, t.Name)
+			}
+		case *Function:
+			if !strings.HasPrefix(t.Name, ".") {
+				bad(&t.yy, "unmarked function %s in a stencil body (members are declared as .%s)", t.Name, t.Name)
+			}
+		case *Const:
+			if !strings.HasPrefix(t.Name, ".") {
+				bad(&t.yy, "unmarked $const %s in a stencil body (members are declared as .%s)", t.Name, t.Name)
+			}
+		case *Comment:
+		case *Stencil:
+			bad(&t.yy, "a stencil may not declare another stencil")
+		case *StencilInstantiation:
+			bad(&t.yy, "a stencil may not instantiate a stencil")
+		default:
+			bad(g.YYp(), "%T is not allowed in a stencil body", g)
+		}
+	}
+
+	// Marked names are only meaningful for top-level members: reject
+	// marked locals, parameters, and labels, reject writes to (const)
+	// formals, and require every marked reference to name a declared
+	// member or formal.
+	st.Body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Variable:
+			if strings.HasPrefix(t.Name, ".") {
+				bad(&t.yy, "a function parameter cannot be a stencil member: %s", t.Name)
+			}
+		case *VariableDecl:
+			if strings.HasPrefix(t.Name, ".") && !members[t.Name] {
+				bad(&t.yy, "a local variable cannot be a stencil member: %s", t.Name)
+			}
+		case *Label:
+			if strings.HasPrefix(t.Name, ".") {
+				bad(&t.yy, "a label cannot be a stencil member: %s", t.Name)
+			}
+		case *Jump:
+			if strings.HasPrefix(t.Name, ".") {
+				bad(&t.yy, "a jump target cannot be a stencil member: %s", t.Name)
+			}
+		case *LValue:
+			if strings.HasPrefix(t.Name, ".") && !members[t.Name] && !formals[t.Name] {
+				bad(&t.yy, "stencil %s has no member %s", st.Name, t.Name)
+			}
+		case *Call:
+			if strings.HasPrefix(t.Name, ".") && !members[t.Name] {
+				bad(&t.yy, "stencil %s has no member %s", st.Name, t.Name)
+			}
+		case *Binop:
+			if assignment[t.Op] {
+				if lv, ok := unwrapExpr(t.Left).(*LValue); ok && formals[lv.Name] {
+					bad(&lv.yy, "cannot assign to stencil formal %s (formals are constants)", lv.Name)
+				}
+			}
+		case *Prefix:
+			if t.Op == INC_OP || t.Op == DEC_OP {
+				if lv, ok := unwrapExpr(t.Right).(*LValue); ok && formals[lv.Name] {
+					bad(&lv.yy, "cannot assign to stencil formal %s (formals are constants)", lv.Name)
+				}
+			}
+		case *Postfix:
+			if lv, ok := unwrapExpr(t.Left).(*LValue); ok && formals[lv.Name] {
+				bad(&lv.yy, "cannot assign to stencil formal %s (formals are constants)", lv.Name)
+			}
+		}
+		return true
+	})
+	return ok
+}
+
+// stencilConstValue evaluates e to a compile-time constant, or nil.
+func stencilConstValue(e Expression) Expression {
+	if c := constEval(e); c != nil {
+		return c
+	}
+	if isConstant(e) {
+		return e
+	}
+	return nil
+}
+
+// stencilCoerce adapts a constant argument to the formal's declared type:
+// an integer constant is promoted for a float formal and a string constant
+// is accepted for a key formal; anything else must match exactly.
+func stencilCoerce(v Expression, f *StencilFormal, yy *yySymType) Expression {
+	t := v.GetType()
+	if t == f.Type {
+		return v
+	}
+	switch f.Type {
+	case FLOAT:
+		if ic, ok := v.(*IntConstant); ok {
+			return &FloatConstant{yy: ic.yy, Val: float64(ic.Val)}
+		}
+	case LLKEY:
+		if sc, ok := v.(*StringConstant); ok {
+			return sc
+		}
+	}
+	yy.Errorf("stencil formal %s is %v; the argument is %v", f.Name, f.Type, t)
+	return nil
+}
+
+// scopeInStencil reports whether sc or an ancestor is a $stencil
+// declaration's scope -- i.e. sc belongs to the (unstamped) stencil body.
+func scopeInStencil(sc *Scope) bool {
+	for ; sc != nil; sc = sc.parent {
+		if sc.stencil {
+			return true
+		}
+	}
+	return false
+}
+
+// stampStencil stamps one instance of st for inst and returns the global
+// nodes to splice in at the instantiation point.  The clone is made fully
+// independent of both the stencil and any other instance:
+//
+//   - every scope of the parse-time body gets a fresh copy per instance and
+//     every cloned node's yy.scope is redirected to it, so no *Scope and no
+//     *Source is ever shared between two instances (a shared Source would
+//     alias their locals in every pass that tracks variables);
+//   - declarations are re-registered in their fresh scopes (members under
+//     their instance-qualified names, in the global scope);
+//   - reference Sources are re-resolved from scratch.
+func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
+	lex := inst.yy.lex
+
+	// The instance name must be free, and reserves globally.
+	if src := inst.yy.Lookup(inst.Name); src != nil {
+		inst.yy.Errorf("cannot instantiate %s as %s: %s is already declared", st.Name, inst.Name, inst.Name)
+		return nil
+	}
+
+	// Bind the const formals.
+	var args []Expression
+	if inst.Args != nil {
+		args = inst.Args.Exprs
+	}
+	if len(args) > len(st.Formals) {
+		inst.yy.Errorf("too many arguments for stencil %s (%d formals)", st.Name, len(st.Formals))
+		return nil
+	}
+	values := map[string]Expression{} // ".base" -> bound constant
+	for i, f := range st.Formals {
+		var v Expression
+		switch {
+		case i < len(args):
+			if v = stencilConstValue(args[i]); v == nil {
+				args[i].YYp().Errorf("stencil argument for %s must be a constant", f.Name)
+				return nil
+			}
+		case f.Default != nil:
+			v = stencilConstValue(f.Default)
+		default:
+			inst.yy.Errorf("missing argument for stencil formal %s of %s", f.Name, st.Name)
+			return nil
+		}
+		if v = stencilCoerce(v, f, &inst.yy); v == nil {
+			return nil
+		}
+		values[f.Name] = v
+	}
+
+	inst.yy.addIdentifier(STENCIL, inst.Name, inst)
+
+	body := st.Body.Clone().(*GlobalList)
+	reparent(body)
+
+	// Give the instance its own copy of the stencil's parse-time scope
+	// tree.  Scopes above the stencil scope (the global scope and the
+	// internal import scopes) are shared as-is; everything inside is
+	// duplicated, empty, and refilled by the re-registrations below.
+	scopeMap := map[*Scope]*Scope{}
+	var mapScope func(sc *Scope) *Scope
+	mapScope = func(sc *Scope) *Scope {
+		if sc == nil || !scopeInStencil(sc) {
+			return sc
+		}
+		if ns, ok := scopeMap[sc]; ok {
+			return ns
+		}
+		ns := lex.freshScope(mapScope(sc.parent))
+		scopeMap[sc] = ns
+		return ns
+	}
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		yyp := n.YYp()
+		yyp.scope = mapScope(yyp.scope)
+		return true
+	})
+
+	globalScope := inst.yy.scope
+	for globalScope.parent != nil {
+		globalScope = globalScope.parent
+	}
+
+	// Qualify and globally register the members.
+	for _, g := range body.Globals {
+		switch t := g.(type) {
+		case *VariableDecl:
+			t.Name = inst.Name + t.Name
+			t.Source = nil
+			globalScope.add(&t.yy, t.Type, t.Name, t, false)
+		case *Function:
+			t.Name = inst.Name + t.Name
+			t.Source = nil
+			globalScope.add(&t.yy, t.Return, t.Name, t, false)
+		case *Const:
+			t.Name = inst.Name + t.Name
+			globalScope.add(&t.yy, CONST, t.Name, t, false)
+		}
+	}
+
+	// Register the const formals as instance constants (Magic.base), so
+	// code outside the stencil can read them like any other member.
+	for _, f := range st.Formals {
+		c := &Const{
+			yy:    inst.yy,
+			Name:  inst.Name + f.Name,
+			Value: cloneExpr(values[f.Name]),
+		}
+		globalScope.add(&c.yy, CONST, c.Name, c, false)
+	}
+
+	// Qualify member references, collect formal references for
+	// substitution, and re-register every local declaration, parameter,
+	// and label in its fresh scope so each instance owns its Sources.
+	var formalRefs []*LValue
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *LValue:
+			if values[t.Name] != nil {
+				formalRefs = append(formalRefs, t)
+				return true
+			}
+			if strings.HasPrefix(t.Name, ".") {
+				t.Name = inst.Name + t.Name
+			}
+			t.Source = nil
+		case *Call:
+			if strings.HasPrefix(t.Name, ".") {
+				t.Name = inst.Name + t.Name
+			}
+			t.Source = nil
+		case *VariableDecl:
+			if !strings.Contains(t.Name, ".") { // locals; members were done above
+				t.Source = nil
+				t.yy.scope.add(&t.yy, t.Type, t.Name, t, false)
+			}
+		case *Variable: // function parameters
+			t.Source = nil
+			t.yy.scope.add(&t.yy, t.Type, t.Name, t, true)
+		case *Label:
+			t.Source = t.yy.scope.Add(&t.yy, 0, t.Name, t)
+		}
+		return true
+	})
+
+	// Substitute the bound constants for formal references.  Each site
+	// gets its own clone; a Node must never appear twice in the AST.
+	for _, lv := range formalRefs {
+		Replace(lv, cloneExpr(values[lv.Name]))
+	}
+
+	// Re-resolve reference Sources through the fresh scopes.  A name that
+	// does not resolve is left for CheckSources/CheckUndefined to report.
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *LValue:
+			if t.Source == nil {
+				t.Source = t.yy.Lookup(t.Name)
+			}
+		case *Call:
+			if t.Source == nil {
+				t.Source = t.yy.Lookup(t.Name)
+			}
+		}
+		return true
+	})
+
+	return body.Globals
 }

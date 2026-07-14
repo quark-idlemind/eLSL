@@ -605,15 +605,23 @@ func (x *yyLex) popScope() {
 }
 
 func (x *yyLex) newScope() *Scope {
-	x.scope = &Scope{
+	x.scope = x.freshScope(x.scope)
+	return x.scope
+}
+
+// freshScope creates a scope under parent without touching the lexer's
+// current scope stack.  ExpandStencils uses it to give each stamped stencil
+// instance its own copy of the stencil's parse-time scope tree.
+func (x *yyLex) freshScope(parent *Scope) *Scope {
+	s := &Scope{
 		id:          fmt.Sprintf("_%d", x.scopeId),
-		parent:      x.scope,
+		parent:      parent,
 		lex:         x,
 		Identifiers: map[string]*Source{},
 	}
-	x.allScopes = append(x.allScopes, x.scope)
+	x.allScopes = append(x.allScopes, s)
 	x.scopeId++
-	return x.scope
+	return s
 }
 
 func (x *yyLex) addRef(uid UniqueID, loc Location) {
@@ -1462,12 +1470,15 @@ func (x *yyLex) nextToken1() (t *token) {
 			// keyword and the whole body -- `.Name` is a marked
 			// identifier (a per-instance member; see
 			// Documentation/Stencil-Design.md).  Only when the '.' is
-			// not glued to a preceding identifier, ')' or ']' -- `v.x`,
-			// `arr[0].y` keep their PERIOD reading (component access)
-			// even inside a stencil body.  `$` is not allowed after the
-			// marker ($keywords are never members).
+			// not glued to a preceding identifier or ']' -- `v.x` and
+			// `arr[0].y` keep their PERIOD reading (component / field
+			// access) even inside a stencil body.  A ')' does NOT glue:
+			// no valid construct puts PERIOD after one, and a cast
+			// followed by a member reference (`(string).x`) must stay a
+			// marked identifier.  `$` is not allowed after the marker
+			// ($keywords are never members).
 			if (x.stencilDepth > 0 || x.stencilPending) && (bTypes[x.peek()]&isStarting) != 0 && x.peek() != '$' {
-				if p := x.last() & 0xff; (bTypes[p]&isMiddle) == 0 && p != ')' && p != ']' {
+				if p := x.last() & 0xff; (bTypes[p]&isMiddle) == 0 && p != ']' {
 					start := x.i
 					for (bTypes[x.peek()] & isMiddle) != 0 {
 						x.get()

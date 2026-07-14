@@ -286,6 +286,7 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 %type <node>          global
 %type <quaternion>    quaternion_initializer
 %type <scope>         startscope
+%type <scope>         stencilscope
 %type <script>        lscript_program
 %type <script>        program
 %type <state>         default
@@ -757,12 +758,20 @@ event_decl
 	: EVENT_DECL identifier '(' startscope ')' ';'
 	{
 		lex := setScope(&yyVAL, yylex, yyDollar)
+		// The lexer's stencil-region state is production-time and the
+		// parser reads one token ahead, so test the live scope instead.
+		if scopeInStencil(lex.scope) {
+			yyDollar[1].Errorf("$event is not allowed in a stencil body")
+		}
 		lex.newEvent($2, nil)
 		lex.popScope()
 	}
 	| EVENT_DECL identifier '(' startscope function_parameters ')' ';'
 	{
 		lex := setScope(&yyVAL, yylex, yyDollar)
+		if scopeInStencil(lex.scope) {
+			yyDollar[1].Errorf("$event is not allowed in a stencil body")
+		}
 		lex.newEvent($2, $5.Parameters)
 		lex.popScope()
 	}
@@ -788,6 +797,10 @@ global_function
 	{
 		lex := setScope(&yyVAL, yylex, yyDollar)
 		$$ = nil
+		if scopeInStencil(lex.scope) {
+			yyDollar[1].Errorf("$getPrimNames is not allowed in a stencil body")
+			break
+		}
 
 		var p primNames
 		for i := 0; i < len($3); i += 2 {
@@ -1651,8 +1664,22 @@ struct_decl
 	}
 	;
 
+// stencilscope is startscope plus the stencil marker: member functions
+// register at this scope instead of the global scope (see newFunction), so
+// same-named members of different stencils cannot collide at parse time.
+stencilscope
+	:
+	{
+		yyVAL.file = yyDollar[0].file
+		yyVAL.line = yyDollar[0].line
+		$$ = yylex.(*yyLex).newScope()
+		$$.stencil = true
+		yyVAL.lex = yylex.(*yyLex)
+	}
+	;
+
 stencil_decl
-	: STENCIL identifier '(' startscope stencil_formals ')' '{' globals '}'
+	: STENCIL identifier '(' stencilscope stencil_formals ')' '{' globals '}'
 	{
 		lex := setScope(&yyVAL, yylex, yyDollar)
 		s := &Stencil{
@@ -1665,7 +1692,7 @@ stencil_decl
 		yyDollar[2].addIdentifier(STENCIL, $2, s)
 		$$ = s
 	}
-	| STENCIL identifier '(' startscope stencil_formals ')' '{' '}'
+	| STENCIL identifier '(' stencilscope stencil_formals ')' '{' '}'
 	{
 		lex := setScope(&yyVAL, yylex, yyDollar)
 		s := &Stencil{

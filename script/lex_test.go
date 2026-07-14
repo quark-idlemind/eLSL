@@ -426,6 +426,45 @@ func TestLexMarkedIdentifiers(t *testing.T) {
 			},
 		},
 		{
+			// A ')' does not glue: a cast followed by a member reference
+			// stays a marked identifier.  (No valid construct ever puts
+			// PERIOD directly after a ')'.)
+			name:  "cast-then-member",
+			input: "$stencil d() { (string).x }",
+			output: []*token{
+				tok(STENCIL, "$stencil"),
+				tok(IDENTIFIER, "d"),
+				tok('('),
+				tok(')'),
+				tok('{'),
+				tok('('),
+				tok(STRING, "string"),
+				tok(')'),
+				tok(MARKED_IDENTIFIER, ".x"),
+				tok('}'),
+			},
+		},
+		{
+			// A ']' still glues: arr[0].y keeps its PERIOD reading (field
+			// access on a slice element) inside a body.
+			name:  "bracket-glues-period",
+			input: "$stencil d() { a[0].y }",
+			output: []*token{
+				tok(STENCIL, "$stencil"),
+				tok(IDENTIFIER, "d"),
+				tok('('),
+				tok(')'),
+				tok('{'),
+				tok(IDENTIFIER, "a"),
+				tok('['),
+				tok(integer, 0),
+				tok(']'),
+				tok(PERIOD),
+				tok(IDENTIFIER, "y"),
+				tok('}'),
+			},
+		},
+		{
 			// The body's closing brace ends the region: a following .Foo is
 			// PERIOD + IDENTIFIER again.
 			name:  "after-body-unchanged",

@@ -70,6 +70,7 @@ type Scope struct {
 	parent      *Scope
 	lex         *yyLex
 	Identifiers map[string]*Source
+	stencil     bool // scope of a $stencil declaration (see newFunction)
 }
 
 var (
@@ -304,7 +305,7 @@ func (s *Scope) add(yy *yySymType, kind KeyWord, name string, node Expression, i
 		t.Source = src
 	case *Label:
 		t.Source = src
-	case *Const, *State, *Struct, *Stencil:
+	case *Const, *State, *Struct, *Stencil, *StencilInstantiation:
 	default:
 		fmt.Fprintf(s.lex.output, "// ignore %s %T %v\n", name, node, node)
 	}
@@ -437,9 +438,13 @@ func (yy *yySymType) newFunction(f *Function) *Function {
 		}
 	}
 
-	// Always add functions at the global level.
+	// Always add functions at the global level -- except inside a $stencil
+	// declaration, where a member function registers at the stencil's own
+	// scope so same-named members of different stencils cannot collide.
+	// ExpandStencils re-registers each stamped clone globally under its
+	// instance-qualified name.
 	s := yy.scope
-	for s.parent != nil {
+	for s.parent != nil && !s.stencil {
 		s = s.parent
 	}
 	s.Add(yy, f.Return, f.Name, f)
