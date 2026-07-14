@@ -167,6 +167,7 @@ func narrowFloatArg(e Expression) (float64, bool) {
 //   - a float32-exact integer constant (the inserted (float) cast is an
 //     exact double equal to its float32 narrowing),
 //   - unary minus / parens / a no-op (float) cast of any of the above.
+//
 // Anything else (arithmetic, (float) of a wide int, ...) evaluates WIDE at
 // the substituted site where SL would have narrowed -- the inliner must
 // capture it in a temp variable instead.
