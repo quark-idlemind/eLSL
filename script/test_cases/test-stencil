@@ -536,3 +536,17 @@ INPUT:
 	}
 ERROR:
 	One is a stencil instance; it cannot be a label
+
+NAME:	stencil-redeclared
+// A duplicate $stencil must name the kind readably ("$stencil", not the
+// raw T-number fallback of KeyWord.String).
+INPUT:
+	$stencil d() {
+		integer .A;
+	}
+	$stencil d() {
+		integer .B;
+	}
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	redeclaration of $stencil d

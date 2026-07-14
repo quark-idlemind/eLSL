@@ -137,6 +137,24 @@ var num2ident = map[int]string{
 	'\n':       "newline",
 }
 
+// keyWordName maps each token in the identifiers table back to a single
+// preferred spelling, for KeyWord.String.  It is built at init by inverting
+// identifiers: when several spellings lex to one token, a plain-LSL spelling
+// beats a "$"-prefixed eLSL one, and any remaining tie must be pinned in
+// keyWordCanonical -- emitted code depends on the choice (Binop prints its
+// Op through KeyWord.String), so it can never be left to map iteration order.
+var keyWordName = map[KeyWord]string{}
+
+// keyWordCanonical pins the spelling for tokens keyWordName's preference
+// rule cannot decide, plus any that must differ from their identifiers
+// entry.  A new ambiguity panics at init until it is pinned here.
+var keyWordCanonical = map[KeyWord]string{
+	QUATERNION: "rotation", // not "quaternion"
+	JUMP:       "jump",     // not "goto"
+	CONST:      "const",    // error messages say "const", not "$const"
+	FUNCTION:   "function", // has no identifiers entry
+}
+
 var assignment = map[KeyWord]bool{
 	'=':           true,
 	ADD_ASSIGN:    true,
@@ -159,6 +177,24 @@ var Debug = false
 func init() {
 	for k, v := range identifiers {
 		num2ident[v] = k
+	}
+	for k, v := range keyWordCanonical {
+		keyWordName[k] = v
+	}
+	for name, tok := range identifiers {
+		k := KeyWord(tok)
+		if _, ok := keyWordCanonical[k]; ok {
+			continue // pinned above
+		}
+		old, ok := keyWordName[k]
+		switch {
+		case !ok:
+			keyWordName[k] = name
+		case strings.HasPrefix(old, "$") == strings.HasPrefix(name, "$"):
+			panic(fmt.Sprintf("token %d has ambiguous spellings %q and %q; pin one in keyWordCanonical", tok, old, name))
+		case strings.HasPrefix(old, "$"):
+			keyWordName[k] = name
+		}
 	}
 	// yyErrorVerbose and yyDebug are package-level globals in the generated
 	// grammar.go.  Setting them here (once, at program start) rather than on

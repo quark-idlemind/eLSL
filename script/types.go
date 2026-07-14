@@ -1431,22 +1431,6 @@ func (k KeyWord) String() string {
 	switch k {
 	case 0:
 		return "void"
-	case FUNCTION:
-		return "function"
-	case INTEGER:
-		return "integer"
-	case FLOAT:
-		return "float"
-	case STRING:
-		return "string"
-	case LLKEY:
-		return "key"
-	case VECTOR:
-		return "vector"
-	case QUATERNION:
-		return "rotation"
-	case LIST:
-		return "list"
 	case INC_OP:
 		return "++"
 	case DEC_OP:
@@ -1483,10 +1467,12 @@ func (k KeyWord) String() string {
 		return "<<"
 	case SHIFT_RIGHT:
 		return ">>"
-	case CONST:
-		return "const"
-	case VOID:
-		return "$void"
+	}
+	// Keyword tokens take their spelling from the lexer's identifiers table
+	// (inverted into keyWordName at init), so a new keyword names itself
+	// here without a hand-written case.
+	if name, ok := keyWordName[k]; ok {
+		return name
 	}
 	return fmt.Sprintf("T%d", k)
 }
