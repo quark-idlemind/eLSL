@@ -2,6 +2,7 @@ package script
 
 import (
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -101,5 +102,40 @@ func TestSlFloatToInt(t *testing.T) {
 		if got := slFloatToInt(c.f); got != c.want {
 			t.Errorf("slFloatToInt(%v) = %d, want %d", c.f, got, c.want)
 		}
+	}
+}
+
+// TestEmitName covers the output-time respelling of dotted (stencil-member)
+// identifiers.  The dotted form is the declared identifier throughout the
+// compiler; only emission spells it with "__".
+func TestEmitName(t *testing.T) {
+	cases := []struct {
+		name string
+		want string
+	}{
+		{"foo", "foo"},
+		{"llOwnerSay", "llOwnerSay"},
+		{"Magic.Chan", "Magic__Chan"},
+		{"Magic.NewChan", "Magic__NewChan"},
+		{"already__under", "already__under"},
+	}
+	for _, c := range cases {
+		if got := emitName(c.name); got != c.want {
+			t.Errorf("emitName(%q) = %q, want %q", c.name, got, c.want)
+		}
+	}
+
+	// The respelling is applied by the name-emitting String methods.
+	lv := &LValue{Name: "Magic.Chan"}
+	if got := lv.String(); got != "Magic__Chan" {
+		t.Errorf("LValue.String() = %q, want %q", got, "Magic__Chan")
+	}
+	vd := &VariableDecl{Type: INTEGER, Name: "Magic.Handle"}
+	if got := strings.TrimSpace(vd.String()); got != "integer Magic__Handle;" {
+		t.Errorf("VariableDecl.String() = %q, want %q", got, "integer Magic__Handle;")
+	}
+	call := &Call{Name: "Magic.NewChan"}
+	if got := call.String(); got != "Magic__NewChan()" {
+		t.Errorf("Call.String() = %q, want %q", got, "Magic__NewChan()")
 	}
 }

@@ -357,7 +357,7 @@ func (c *Call) String() string {
 		return c.Expr.String()
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s(", c.Name)
+	fmt.Fprintf(&b, "%s(", emitName(c.Name))
 	for i, p := range c.Parameters {
 		if i != 0 {
 			fmt.Fprint(&b, ","+Space)
@@ -890,7 +890,7 @@ func (f *Function) String() string {
 	if f.Return != 0 {
 		fmt.Fprintf(&b, "%v ", f.Return)
 	}
-	fmt.Fprintf(&b, "%s(", f.Name)
+	fmt.Fprintf(&b, "%s(", emitName(f.Name))
 	for i, p := range f.Parameters {
 		if i != 0 {
 			fmt.Fprintf(&b, ", ")
@@ -1526,7 +1526,7 @@ func (l *LValue) String() string {
 	if l.Expr != nil {
 		return l.Expr.String()
 	}
-	return l.Name
+	return emitName(l.Name)
 }
 func (n *LValue) isField() bool {
 	switch n.Name {
@@ -2938,9 +2938,9 @@ func (v *VariableDecl) String() string {
 	case v.Name == "":
 		return ""
 	case v.Value != nil:
-		return fmt.Sprintf("%v %v%s=%s%v;%s"+Newline, v.Type, v.Name, Space, Space, v.Value, v.ProvComment())
+		return fmt.Sprintf("%v %v%s=%s%v;%s"+Newline, v.Type, emitName(v.Name), Space, Space, v.Value, v.ProvComment())
 	default:
-		return fmt.Sprintf("%v %v;%s"+Newline, v.Type, v.Name, v.ProvComment())
+		return fmt.Sprintf("%v %v;%s"+Newline, v.Type, emitName(v.Name), v.ProvComment())
 	}
 }
 func (v *VariableDecl) variableStatus(uid UniqueID) VStatus {

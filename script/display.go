@@ -6,6 +6,24 @@ import (
 	"strings"
 )
 
+// emitName spells an identifier for emitted LSL output.  A stencil member is
+// stored under its dotted identifier (Magic.Chan), which is not spellable in
+// LSL; the emitter respells the dot as "__" (Magic__Chan).  This is a pure
+// output-time respelling applied after every pass -- under shrink-names /
+// obfuscate the member has already been renamed and the mangle never
+// appears.  The mangled form is never a declared identifier (the symbol
+// table only holds the dotted name), so a user identifier that happens to
+// spell Magic__Chan is NOT detected as a conflict: the emitted script would
+// fail to compile in SL with a duplicate-identifier error (a documented
+// hazard of "__" in user identifiers; see Documentation/Stencil-Design.md
+// section 5).  Diagnostics and provenance always use the dotted form.
+func emitName(name string) string {
+	if strings.IndexByte(name, '.') < 0 {
+		return name
+	}
+	return strings.ReplaceAll(name, ".", "__")
+}
+
 func (s *Script) Obfuscate() {
 	rm := s.yy.lex.renameMap
 	i := 0
