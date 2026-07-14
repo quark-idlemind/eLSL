@@ -69,6 +69,7 @@ var identifiers = map[string]int{
 	"$len":           LEN,
 	"$return":        IRETURN,
 	"$returnSwitch":  RSWITCH,
+	"$stencil":       STENCIL,
 	"$struct":        STRUCT,
 	"$switch":        SWITCH,
 	"$void":          VOID,
@@ -347,6 +348,11 @@ type yyLex struct {
 	initialized  bool
 	identifiers  map[string]int // per-parse copy of package identifiers
 	num2ident    map[int]string // derived from identifiers; used by token.String
+
+	stencilPending bool // saw $stencil; its body's '{' has not arrived yet
+	stencilDepth   int  // brace depth inside a $stencil body (0 = outside)
+	// .Name lexes as a MARKED_IDENTIFIER only while stencilDepth > 0;
+	// outside a stencil body tokenization is completely unchanged.
 
 	// per-parse configuration (copied from LSLParse by applyConfig)
 	verbose     bool
@@ -781,6 +787,9 @@ func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 	case IDENTIFIER:
 		yylval.sval = t.s
 		return IDENTIFIER
+	case MARKED_IDENTIFIER:
+		yylval.sval = t.s
+		return MARKED_IDENTIFIER
 	case MAGIC:
 		yylval.sval = t.s
 		return MAGIC
@@ -1171,10 +1180,39 @@ func (x *yyLex) nextToken() (t *token) {
 	}
 }
 
+// trackStencil watches the produced token stream for a $stencil body so the
+// '.' case in nextToken1 knows when `.Name` is a marked identifier.  It runs
+// at token-production time (not at parser-consumption time) because that is
+// when the '.' classification decision is made; #repeat replay re-delivers
+// already-classified tokens, so production-time counting stays consistent.
+func (x *yyLex) trackStencil(kind int) {
+	switch kind {
+	case STENCIL:
+		x.stencilPending = true
+	case '{':
+		if x.stencilPending {
+			x.stencilPending = false
+			x.stencilDepth = 1
+		} else if x.stencilDepth > 0 {
+			x.stencilDepth++
+		}
+	case '}':
+		if x.stencilDepth > 0 {
+			x.stencilDepth--
+		}
+	case ';':
+		// A ';' before the body's '{' means the $stencil was not followed
+		// by a body (malformed source); don't let the pending flag turn a
+		// later unrelated '{' into a phantom stencil body.
+		x.stencilPending = false
+	}
+}
+
 func (x *yyLex) nextToken1() (t *token) {
 	defer func() {
 		if t != nil {
 			x.lastToken = t
+			x.trackStencil(t.kind)
 		}
 	}()
 	line, col := 0, 0
@@ -1418,6 +1456,21 @@ func (x *yyLex) nextToken1() (t *token) {
 			if c := x.peek(); c >= '0' && c <= '9' {
 				x.unget()
 				return x.getNumber()
+			}
+			// Inside a $stencil body, `.Name` is a marked identifier (a
+			// per-instance member; see Documentation/Stencil-Design.md).
+			// Only when the '.' is not glued to a preceding identifier,
+			// ')' or ']' -- `v.x`, `arr[0].y` keep their PERIOD reading
+			// (component access) even inside a stencil body.  `$` is not
+			// allowed after the marker ($keywords are never members).
+			if x.stencilDepth > 0 && (bTypes[x.peek()]&isStarting) != 0 && x.peek() != '$' {
+				if p := x.last() & 0xff; (bTypes[p]&isMiddle) == 0 && p != ')' && p != ']' {
+					start := x.i
+					for (bTypes[x.peek()] & isMiddle) != 0 {
+						x.get()
+					}
+					return &token{kind: MARKED_IDENTIFIER, s: "." + string(x.data[start:x.i])}
+				}
 			}
 			return &token{kind: PERIOD}
 		case '1', '2', '3', '4', '5', '6', '7', '8', '9':

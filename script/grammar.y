@@ -176,6 +176,7 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 
 %token <sval>		LEN
 %token <sval>		IDENTIFIER
+%token <sval>		MARKED_IDENTIFIER
 %token <sval>		PATH
 %token <sval>		STATE_DEFAULT
 %token <sval>		DATE
@@ -229,6 +230,7 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 %token                  CONTINUE
 %token                  ENUM
 %token                  STRUCT
+%token                  STENCIL
 %token                  VOID
 %token                  EVENT_DECL
 

@@ -334,6 +334,153 @@ func TestLexTokens2(t *testing.T) {
 		})
 	}
 }
+
+// TestLexMarkedIdentifiers exercises the `.Name` marked-identifier rule:
+// active only inside a $stencil body, and only when the '.' is not glued to
+// a preceding identifier, ')' or ']'.  Outside a stencil body tokenization
+// is completely unchanged.
+func TestLexMarkedIdentifiers(t *testing.T) {
+	type test struct {
+		name   string
+		input  string
+		output []*token
+	}
+	for _, tt := range []test{
+		{
+			// Outside any stencil body: '.' + name is PERIOD + IDENTIFIER,
+			// exactly as before.
+			name:  "outside-body-unchanged",
+			input: ".Foo a.b .5",
+			output: []*token{
+				tok(PERIOD),
+				tok(IDENTIFIER, "Foo"),
+				tok(IDENTIFIER, "a"),
+				tok(PERIOD),
+				tok(IDENTIFIER, "b"),
+				tok(float, .5),
+			},
+		},
+		{
+			name:  "marked-inside-body",
+			input: "$stencil d() { .Chan }",
+			output: []*token{
+				tok(STENCIL, "$stencil"),
+				tok(IDENTIFIER, "d"),
+				tok('('),
+				tok(')'),
+				tok('{'),
+				tok(MARKED_IDENTIFIER, ".Chan"),
+				tok('}'),
+			},
+		},
+		{
+			// Component access keeps its PERIOD reading inside a body: the
+			// '.' is glued to a preceding identifier or ']'/')'.
+			name:  "component-access-unchanged-inside-body",
+			input: "$stencil d() { v.x }",
+			output: []*token{
+				tok(STENCIL, "$stencil"),
+				tok(IDENTIFIER, "d"),
+				tok('('),
+				tok(')'),
+				tok('{'),
+				tok(IDENTIFIER, "v"),
+				tok(PERIOD),
+				tok(IDENTIFIER, "x"),
+				tok('}'),
+			},
+		},
+		{
+			name:  "float-literal-unchanged-inside-body",
+			input: "$stencil d() { .5 }",
+			output: []*token{
+				tok(STENCIL, "$stencil"),
+				tok(IDENTIFIER, "d"),
+				tok('('),
+				tok(')'),
+				tok('{'),
+				tok(float, .5),
+				tok('}'),
+			},
+		},
+		{
+			// Marked identifiers work at any nesting depth inside the body,
+			// and after an operator (not glued to an identifier).
+			name:  "nested-braces-and-operator",
+			input: "$stencil d() { { x = y + .Chan; } }",
+			output: []*token{
+				tok(STENCIL, "$stencil"),
+				tok(IDENTIFIER, "d"),
+				tok('('),
+				tok(')'),
+				tok('{'),
+				tok('{'),
+				tok(IDENTIFIER, "x"),
+				tok('='),
+				tok(IDENTIFIER, "y"),
+				tok('+'),
+				tok(MARKED_IDENTIFIER, ".Chan"),
+				tok(';'),
+				tok('}'),
+				tok('}'),
+			},
+		},
+		{
+			// The body's closing brace ends the region: a following .Foo is
+			// PERIOD + IDENTIFIER again.
+			name:  "after-body-unchanged",
+			input: "$stencil d() { .A } .Foo",
+			output: []*token{
+				tok(STENCIL, "$stencil"),
+				tok(IDENTIFIER, "d"),
+				tok('('),
+				tok(')'),
+				tok('{'),
+				tok(MARKED_IDENTIFIER, ".A"),
+				tok('}'),
+				tok(PERIOD),
+				tok(IDENTIFIER, "Foo"),
+			},
+		},
+		{
+			// Marked identifiers may appear in the formals list only after
+			// the body opens; before '{' they are PERIOD + IDENTIFIER (the
+			// grammar decides what is legal there).
+			name:  "formals-use-period-before-body",
+			input: "$stencil d(integer .base) { }",
+			output: []*token{
+				tok(STENCIL, "$stencil"),
+				tok(IDENTIFIER, "d"),
+				tok('('),
+				tok(INTEGER, "integer"),
+				tok(PERIOD),
+				tok(IDENTIFIER, "base"),
+				tok(')'),
+				tok('{'),
+				tok('}'),
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var output bytes.Buffer
+			x := newLexer(&output, "testcase", []byte(tt.input), nil)
+			for i, want := range tt.output {
+				tok := nextToken(x)
+				if !tokCheck(want, tok) {
+					t.Errorf("\nIn  : %s[%d]\nGot : %v\nWant: %v", tt.input, i, tok, want)
+				}
+			}
+			for {
+				tok := nextToken(x)
+				if tok == nil {
+					return
+				}
+				t.Errorf("Extra: %v", tok)
+			}
+		})
+	}
+}
+
 func TestLexErrors(t *testing.T) {
 	type test struct {
 		input  string
