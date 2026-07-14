@@ -2158,6 +2158,7 @@ type Script struct {
 	Elided        []ElidedNode
 	Inits         map[string][]*Init
 	Structs       map[string]*Struct // struct type table, populated by ExpandStructs
+	Instances     map[string]bool    // stencil instance names, populated by ExpandStencils
 	changed       bool
 	needsReparent bool
 	lexer         *yyLex

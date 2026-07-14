@@ -2339,6 +2339,17 @@ expression
 		$2.Value = $4
 		$$ = $2
 	}
+	| identifier PERIOD identifier slice '=' expression
+	{
+		// Slice-assignment into a stencil-instance member list/string
+		// (Magic.Items[i] = v); see the read form above.
+		setScope(&yyVAL, yylex, yyDollar)
+		$4.yy = yyDollar[1]
+		$4.Type = yyDollar[1].checkList($1 + "." + $3)
+		$4.LHS = yyDollar[1].newLValue($1 + "." + $3)
+		$4.Value = $6
+		$$ = $4
+	}
 	| lvalue '=' expression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
@@ -2766,6 +2777,19 @@ unarypostfixexpression
 			Parameters: $3.Exprs,
 		}
 	}
+	| identifier PERIOD identifier '(' expressionlist ')'
+	{
+		// A stencil-instance member call: Magic.NewChan(...) calls the
+		// single flat identifier "Magic.NewChan".  Resolved after
+		// ExpandStencils registers the stamped members (the instance
+		// does not exist yet at parse time).
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       $1 + "." + $3,
+			Parameters: $5.Exprs,
+		}
+	}
 	| identifier '(' expressionlist ')' slice
 	{
 		setScope(&yyVAL, yylex, yyDollar)
@@ -2790,6 +2814,18 @@ unarypostfixexpression
 		$2.Type = yyDollar[1].checkSlice($1)
 		$2.LHS = yyDollar[1].newLValue($1)
 		$$ = $2
+	}
+	| identifier PERIOD identifier slice
+	{
+		// Slicing a stencil-instance member: Magic.Items[i].  The flat
+		// identifier does not exist yet at parse time; like any
+		// forward-referenced global, the slice's type self-heals from the
+		// resolved LHS after ExpandStencils registers the member.
+		setScope(&yyVAL, yylex, yyDollar)
+		$4.yy = yyDollar[1]
+		$4.Type = yyDollar[1].checkSlice($1 + "." + $3)
+		$4.LHS = yyDollar[1].newLValue($1 + "." + $3)
+		$$ = $4
 	}
 	| PRINT '(' expression ')'
 	{
@@ -2980,6 +3016,27 @@ lvalue
 			Var:   yyDollar[1].newLValue($1),
 			Index: $3,
 			Field: $6,
+		}
+	}
+	| identifier PERIOD identifier PERIOD identifier
+	{
+		// A.B.C resolves the leftmost pair first: A.B is a stencil-instance
+		// member (one flat identifier), .C is then a vector/rotation
+		// component of it.  The instance does not exist yet at parse time,
+		// so build the same deferred type-0 shape the two-part form uses;
+		// ResolveFieldRefs types it once the stamped member is registered.
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Binop{
+			yy: yyDollar[4],
+			Op: '.',
+			Left: &LValue{
+				yy:   yyDollar[1],
+				Name: $1 + "." + $3,
+			},
+			Right: &LValue{
+				yy:   yyDollar[5],
+				Name: $5,
+			},
 		}
 	}
 	;

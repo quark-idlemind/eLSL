@@ -334,3 +334,205 @@ INPUT:
 	default { state_entry() { llOwnerSay("x"); } }
 ERROR:
 	duplicate stencil formal .base
+
+NAME:	stencil-instances-independent
+// RESULT dual-run: two instances keep fully independent state, member
+// calls and member reads work from outside, and the const formal reads
+// externally as a per-instance constant.
+INPUT:
+	$stencil counter(integer .step = 1) {
+		integer .n;
+		.Bump() { .n += .step; }
+		integer .Get() { return .n; }
+	}
+	counter(A);
+	counter(B, 10);
+	default {
+		state_entry() {
+			A.Bump();
+			A.Bump();
+			B.Bump();
+			llOwnerSay((string)A.Get());
+			llOwnerSay((string)B.Get());
+			llOwnerSay((string)A.n + "/" + (string)B.n);
+			llOwnerSay((string)A.step + "/" + (string)B.step);
+		}
+	}
+RESULT:
+	2
+	10
+	2/10
+	1/10
+
+NAME:	stencil-member-vector-component
+// A member vector: assignment through the two-part form, component read
+// through the three-part chain (leftmost pair binds first).
+INPUT:
+	$stencil pt() {
+		vector .Pos;
+	}
+	pt(P);
+	default {
+		state_entry() {
+			P.Pos = <1, 2, 3>;
+			P.Pos.y = 9;
+			llOwnerSay((string)P.Pos.x);
+			llOwnerSay((string)P.Pos);
+		}
+	}
+RESULT:
+	1.000000
+	<1.00000, 9.00000, 3.00000>
+
+NAME:	stencil-member-list-slice
+// A member list: slice read, slice assignment, and $len on the flat
+// member identifier.
+INPUT:
+	$stencil box() {
+		list .Items;
+	}
+	box(K);
+	default {
+		state_entry() {
+			K.Items = ["a", "b"];
+			llOwnerSay(K.Items[1]);
+			K.Items[0] = "z";
+			llOwnerSay(K.Items[0]);
+		}
+	}
+RESULT:
+	b
+	z
+
+NAME:	stencil-member-forward-use
+// Members behave like ordinary globals: an event textually before the
+// instantiation point may still reference them (LSL globals allow forward
+// references, and stamped members are ordinary globals).
+INPUT:
+	$stencil c() {
+		integer .n = 7;
+	}
+	integer peek() { return Q.n; }
+	c(Q);
+	default {
+		state_entry() {
+			llOwnerSay((string)peek());
+		}
+	}
+RESULT:
+	7
+
+NAME:	stencil-bare-instance-use
+INPUT:
+	$stencil d() {
+		integer .A;
+	}
+	d(One);
+	default {
+		state_entry() {
+			llOwnerSay((string)One);
+		}
+	}
+ERROR:
+	One is a stencil instance, not a variable
+
+NAME:	stencil-instance-called
+INPUT:
+	$stencil d() {
+		integer .A;
+	}
+	d(One);
+	default {
+		state_entry() {
+			One();
+		}
+	}
+ERROR:
+	One is a stencil instance, not a function
+
+NAME:	stencil-call-no-such-member
+INPUT:
+	$stencil d() {
+		integer .A;
+	}
+	d(One);
+	default {
+		state_entry() {
+			One.Nope();
+		}
+	}
+ERROR:
+	One has no member .Nope
+
+NAME:	stencil-read-no-such-member
+INPUT:
+	$stencil d() {
+		integer .A;
+	}
+	d(One);
+	default {
+		state_entry() {
+			llOwnerSay((string)One.Nope);
+		}
+	}
+ERROR:
+	One has no member .Nope
+
+NAME:	stencil-member-var-called
+INPUT:
+	$stencil d() {
+		integer .A;
+	}
+	d(One);
+	default {
+		state_entry() {
+			One.A();
+		}
+	}
+ERROR:
+	One.A is not a function
+
+NAME:	stencil-member-fn-as-variable
+INPUT:
+	$stencil d() {
+		.F() { llOwnerSay("f"); }
+	}
+	d(One);
+	default {
+		state_entry() {
+			llOwnerSay((string)One.F);
+		}
+	}
+ERROR:
+	One.F is a function; it must be called
+
+NAME:	stencil-instance-local-redeclared
+// The instance name is reserved at every scope, including locals.
+INPUT:
+	$stencil d() {
+		integer .A;
+	}
+	d(One);
+	default {
+		state_entry() {
+			integer One = 3;
+			llOwnerSay((string)One);
+		}
+	}
+ERROR:
+	One is a stencil instance; it cannot be redeclared
+
+NAME:	stencil-instance-label
+INPUT:
+	$stencil d() {
+		integer .A;
+	}
+	d(One);
+	default {
+		state_entry() {
+			jump One;
+			@ One;
+		}
+	}
+ERROR:
+	One is a stencil instance; it cannot be a label

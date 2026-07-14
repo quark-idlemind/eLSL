@@ -25,7 +25,8 @@ func (s *Script) ExpandStencils() {
 	}
 
 	stencils := map[string]*Stencil{}
-	bad := map[string]bool{} // stencils whose definition check failed
+	bad := map[string]bool{}       // stencils whose definition check failed
+	instances := map[string]bool{} // successfully stamped instance names
 	changed := false
 	var out []Node
 	for _, g := range s.Globals.Globals {
@@ -48,7 +49,10 @@ func (s *Script) ExpandStencils() {
 			if bad[t.Stencil] {
 				break // definition errors already reported
 			}
-			out = append(out, s.stampStencil(st, t)...)
+			if stamped := s.stampStencil(st, t); stamped != nil {
+				out = append(out, stamped...)
+				instances[t.Name] = true
+			}
 		default:
 			out = append(out, g)
 		}
@@ -58,6 +62,61 @@ func (s *Script) ExpandStencils() {
 		s.needsReparent = true
 		s.reparentIfNeeded()
 	}
+	s.Instances = instances
+}
+
+// CheckInstanceUses enforces the instance-name reservation and member-call
+// rules that need the full instance set: an instance name is reserved at
+// EVERY scope (the instantiation-time Lookup only sees globals, so a local
+// `integer Magic;` or a label `@Magic` must be caught here), a bare instance
+// name is not an expression, and a dotted call must name a stamped member
+// function.
+//
+// Runs after ResolveFieldRefs: until then a pending member reference
+// (Magic.Chan) is still a deferred Binop holding a bare `Magic` LValue,
+// which this pass would misreport.  After resolution any surviving bare
+// instance LValue is a genuine misuse.
+func (s *Script) CheckInstanceUses() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	instances := s.Instances
+	if len(instances) == 0 {
+		return
+	}
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *VariableDecl:
+			if instances[t.Name] {
+				t.yy.Errorf("%s is a stencil instance; it cannot be redeclared", t.Name)
+			}
+		case *Variable:
+			if instances[t.Name] {
+				t.yy.Errorf("%s is a stencil instance; it cannot be redeclared", t.Name)
+			}
+		case *Label:
+			if instances[t.Name] {
+				t.yy.Errorf("%s is a stencil instance; it cannot be a label", t.Name)
+			}
+		case *LValue:
+			if instances[t.Name] {
+				t.yy.Errorf("%s is a stencil instance, not a variable", t.Name)
+			}
+		case *Call:
+			if instances[t.Name] {
+				t.yy.Errorf("%s is a stencil instance, not a function", t.Name)
+				return true
+			}
+			if i := strings.IndexByte(t.Name, '.'); i > 0 && instances[t.Name[:i]] {
+				src := t.yy.Lookup(t.Name)
+				if src == nil {
+					t.yy.Errorf("%s has no member %s", t.Name[:i], t.Name[i:])
+				} else if _, ok := src.Node.(*Function); !ok {
+					t.yy.Errorf("%s is not a function", t.Name)
+				}
+			}
+		}
+		return true
+	})
 }
 
 // stencilMemberSets returns the names declared by the stencil: the const

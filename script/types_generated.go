@@ -3887,6 +3887,7 @@ func (n *Script) Clone() Node {
 		Elided:        n.Elided,
 		Inits:         n.Inits,
 		Structs:       n.Structs,
+		Instances:     n.Instances,
 		changed:       n.changed,
 		needsReparent: n.needsReparent,
 		lexer:         n.lexer,

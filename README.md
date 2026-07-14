@@ -125,6 +125,7 @@ default {
   - [Singleton variable](#singleton-variable)
   - [Array variable](#array-variable)
   - [Searching arrays with $find](#searching-arrays-with-find)
+- [Stencils](#stencils)
 - [Formatted and Raw Strings](#formatted-and-raw-strings)
 - [Linkset Data Native Syntax](#linkset-data-native-syntax)
 - [Preprocessor and Metaprogramming](#preprocessor-and-metaprogramming)
@@ -948,6 +949,108 @@ the caller's variable.
   evaluating it twice is harmless.  An index that could have a side effect
   (e.g. `arr[bump()]`) is hoisted into a synthesized temporary so it is
   evaluated exactly once.
+
+## Stencils
+
+A `$stencil` writes a bundle of per-instance state and functions once and
+stamps it out per instance at compile time -- LSL has no closures or
+references, so "an instance of something" can otherwise only be made by
+copying code with different names.  Each instantiation compiles to exactly
+the code that would have been written by hand: there is no runtime
+representation at all.
+
+Members are declared and referenced with a leading-dot marker inside the
+body; unmarked names refer to the enclosing global scope as usual, so a
+member `.Foo` and a global `Foo` are distinct and both stay accessible
+(there is no shadowing).
+
+```
+$stencil newDialog(integer .base = 0x80000) {
+    integer .Chan;
+    integer .Handle = -1;
+
+    integer .NewChan() {
+        .Chan = ((integer)llFrand(0x7000000) + .base);
+        if (.Handle != -1)
+            llListenRemove(.Handle);
+        .Handle = llListen(.Chan, "", llGetOwner(), "");
+        return .Chan;
+    }
+
+    .CloseChan() {
+        if (.Handle != -1) {
+            llListenRemove(.Handle);
+            .Handle = -1;
+        }
+    }
+}
+
+newDialog(Magic);             // instance Magic; .base = 0x80000
+newDialog(Wizard, 0x100000);  // instance Wizard; .base = 0x100000
+```
+
+An instantiation is `stencilName(Instance, args...);` at global scope.  The
+stencil must be declared before it is instantiated, and the instance name
+becomes fully reserved -- it cannot be declared or referenced as anything
+else at any scope.  Members are then reached as `Instance.Member`:
+
+```
+integer c = Magic.NewChan();  // member call
+Magic.CloseChan();
+llOwnerSay((string)Wizard.Chan);   // member variable
+llOwnerSay((string)Wizard.base);   // const formal, folds per instance
+```
+
+`Magic.Chan` is a single flat global identifier (its base can never be
+confused with a vector or struct access: if `Magic` names an instance there
+is no fallback).  Stamped members are ordinary globals in every respect:
+they may be forward-referenced, unreferenced members are removed by dead
+code elimination exactly like unreferenced hand-written code (so a stencil
+library may over-provide), `shrink-names`/`obfuscate` rename them, and
+member functions are auto-inline candidates.  Member vectors and lists work
+too: `P.Pos.x`, `K.Items[1]`, `K.Items[0] = "z"`.
+
+**Formals are constants.**  Every instantiation parameter is a typed
+compile-time constant member fixed at instantiation (`integer .base =
+0x80000` declares `.base` with a default); it folds away like a `$const`
+and may also be read from outside (`Magic.base`).  Assigning to a formal is
+a compile error.  Anything runtime-varying should be an ordinary function
+argument.
+
+A stencil body may contain global variables, functions, and `$const`
+declarations -- all marked.  It may not contain states, event handlers,
+`$event`, `$getPrimNames`, unmarked top-level declarations, or another
+stencil declaration or instantiation.  Marked names are only meaningful for
+members: a marked local, parameter, or label is a compile error.  The body
+is checked once, at the declaration, so errors point at the stencil itself.
+
+**Output naming.**  Emitted LSL cannot spell a dot in an identifier, so a
+member is written out as `Magic__Chan` (dot becomes `__`).  This is purely
+an output spelling: `Magic__Chan` is never a declared identifier inside the
+compiler, so a user identifier that happens to spell `Magic__Chan` is NOT
+detected as a conflict -- the emitted script would fail to compile in
+Second Life with a duplicate-identifier error.  `__` in your own
+identifiers remains allowed, but be aware it can collide with stencil
+output naming and cause difficult-to-diagnose errors.  (Under
+`shrink-names` or `obfuscate` members are renamed and the `__` spelling
+never appears.)
+
+The event-side idiom: a stencil cannot contribute clauses into an event
+handler, so export a consume-style member and dispatch in one line per
+instance:
+
+```
+default {
+    listen(integer chan, string name, key id, string msg) {
+        if (chan == Magic.Chan)  { /* ... */ }
+        if (chan == Wizard.Chan) { /* ... */ }
+    }
+}
+```
+
+See `Documentation/Stencil-Design.md` for the full design, including the
+deliberately deferred extensions (shared members, instance-as-parameter,
+`string(.)`).
 
 ## Formatted and Raw Strings
 

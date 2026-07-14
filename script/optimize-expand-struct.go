@@ -98,6 +98,34 @@ func (s *Script) ResolveFieldRefs() {
 		// emit an identifier that does not exist in the output.
 		switch v := src.Node.(type) {
 		case *Variable, *VariableDecl:
+		case *StencilInstantiation:
+			// Instance-first A.B: Magic.Chan is a single flat identifier
+			// (Documentation/Stencil-Design.md).  There is no fallback --
+			// if B is not a member of the instance the error names it.
+			member := lval.Name + "." + field.Name
+			msrc := lval.yy.Lookup(member)
+			if msrc == nil {
+				lval.yy.Errorf("%s has no member .%s", lval.Name, field.Name)
+				return true
+			}
+			switch mn := msrc.Node.(type) {
+			case *Variable, *VariableDecl:
+				Replace(b, &LValue{
+					yy:     lval.yy,
+					Type:   msrc.Node.GetType(),
+					Name:   member,
+					Source: msrc,
+				})
+			case *Const:
+				// An instance constant (a const formal): substitute its
+				// value exactly as a parse-time const reference would.
+				Replace(b, cloneExpr(mn.Value))
+			case *Function:
+				lval.yy.Errorf("%s is a function; it must be called", member)
+			default:
+				lval.yy.Errorf("%s: not a variable, is %T", member, mn)
+			}
+			return true
 		case *Const:
 			lval.yy.Errorf("%s: not a variable %v", lval.Name, v.Value.GetType())
 			return true
