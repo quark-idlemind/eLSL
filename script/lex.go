@@ -1093,15 +1093,26 @@ func (x *yyLex) get() (r int) {
 	if x.mode&ifToss == 0 {
 		return x._get()
 	}
+	// While tossing an inactive #if region we skip everything up to the next
+	// directive, which is a '#' at the start of a line.  Track whether we are
+	// at the beginning of a line rather than peeking one character past each
+	// newline: the old look-ahead consumed the byte after every '\n', so a
+	// blank line right before a directive swallowed that directive's '#' and
+	// the toss ran on past it (dropping a nested #if but honoring its #endif,
+	// which then closed the wrong region).
+	atBOL := true
 	for {
-		b := x._get()
-		switch b {
+		switch b := x._get(); b {
 		case 0:
 			return 0
 		case '\n':
-			if x._get() == '#' {
+			atBOL = true
+		case '#':
+			if atBOL {
 				return '#'
 			}
+		default:
+			atBOL = false
 		}
 	}
 }

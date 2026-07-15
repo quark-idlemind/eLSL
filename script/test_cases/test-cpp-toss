@@ -1,0 +1,30 @@
+NAME:	toss-blank-before-directive
+INPUT:
+	#ifdef UNDEFINED
+	integer leaked = 1;
+
+	#ifndef ALSO_UNDEFINED
+	integer nested = 2;
+	#endif
+	integer after = 3;
+	#endif
+	default { state_entry() { llOwnerSay("ok"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("ok"); } }
+
+
+NAME:	toss-many-blank-before-directive
+INPUT:
+	#ifdef UNDEFINED
+	integer leaked = 1;
+
+
+
+	#ifndef ALSO_UNDEFINED
+	integer nested = 2;
+	#endif
+	integer after = 3;
+	#endif
+	default { state_entry() { llOwnerSay("ok"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("ok"); } }
