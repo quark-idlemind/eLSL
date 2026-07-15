@@ -1760,6 +1760,122 @@ func TestLinksetDataFindKeysCountTruncates(t *testing.T) {
 	}
 }
 
+// findKeysResult seeds a keyset (seed is a block of llLinksetDataWrite calls)
+// and returns the comma-joined FindKeys result for pattern. pattern is a raw
+// regex; its backslashes are doubled for the LSL string literal.
+func findKeysResult(t *testing.T, seed, pattern string) string {
+	t.Helper()
+	lslPat := strings.ReplaceAll(pattern, `\`, `\\`)
+	src := "default { state_entry() {\n" + seed +
+		"list k = llLinksetDataFindKeys(\"" + lslPat + "\", 0, 0);\n" +
+		"llOwnerSay(llDumpList2String(k, \",\"));\n} }"
+	return runScript(t, src)
+}
+
+// TestLinksetDataFindKeysBoostSemantics locks in the Boost.Regex POSIX-Extended,
+// BYTE-oriented matching that live SL uses -- probed on Agni 2026-07-15
+// (sl_bench/verify-lsdre*.lsl; see the reference_lsd_regex_engine memory). Every
+// want value is the live-SL result. Go RE2 alone diverges here on the Boost
+// escapes (\l \u \e \< \>) and on byte-vs-rune for multi-byte keys; lsdCompile
+// bridges both. These cases previously produced empty or rune-oriented results.
+func TestLinksetDataFindKeysBoostSemantics(t *testing.T) {
+	const asciiSeed = `llLinksetDataWrite("banana", "v");
+llLinksetDataWrite("apple", "v");
+llLinksetDataWrite("a1b2", "v");
+llLinksetDataWrite("APPLE", "v");
+llLinksetDataWrite("foo_bar", "v");
+llLinksetDataWrite("aaa", "v");
+llLinksetDataWrite("abc123", "v");
+llLinksetDataWrite("hello world", "v");
+`
+	const uniSeed = `llLinksetDataWrite("e", "v");
+llLinksetDataWrite("é", "v");
+llLinksetDataWrite("Ω", "v");
+llLinksetDataWrite("ω", "v");
+llLinksetDataWrite("日", "v");
+llLinksetDataWrite("😀", "v");
+llLinksetDataWrite("café", "v");
+`
+	cases := []struct {
+		name, seed, pattern, want string
+	}{
+		// Boost escape classes and word boundaries (RE2 rejects these).
+		{"lower_class", asciiSeed, `\l+`, "a1b2,aaa,abc123,apple,banana,foo_bar,hello world"},
+		{"upper_class", asciiSeed, `\u+`, "APPLE"},
+		{"word_bounds", asciiSeed, `\<apple\>`, "apple"},
+		{"word_start", asciiSeed, `\<b`, "banana"},
+		{"word_end", asciiSeed, `e\>`, "apple"},
+		{"esc_char", asciiSeed, `\e?apple`, "apple"},
+		// Shared with SL: \d supported, backref/lookahead rejected, (?i) ASCII.
+		{"digit_class", asciiSeed, `\d`, "a1b2,abc123"},
+		{"backref_unsupported", asciiSeed, `(a)\1`, ""},
+		{"lookahead_unsupported", asciiSeed, `a(?=1)`, ""},
+		{"icase_ascii", asciiSeed, `(?i)apple`, "APPLE,apple"},
+		// Byte-oriented: '.' matches one UTF-8 byte, not one codepoint.
+		{"byte_one", uniSeed, `^.$`, "e"},
+		{"byte_two", uniSeed, `^..$`, "é,Ω,ω"},
+		{"byte_four", uniSeed, `^....$`, "😀"},
+		{"byte_five", uniSeed, `^.....$`, "café"},
+		// ASCII-only case fold and classes over Unicode keys.
+		{"icase_no_unicode_fold", uniSeed, `(?i)Ω`, "Ω"},
+		{"lower_ascii_only", uniSeed, `^\l+$`, "e"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := findKeysResult(t, c.seed, c.pattern); got != c.want {
+				t.Errorf("FindKeys(%q): got %q, want %q", c.pattern, got, c.want)
+			}
+		})
+	}
+}
+
+// TestLinksetDataFindKeysBoostGrammar locks in the finer Boost.Regex grammar
+// rules found by differential fuzzing against live SL (2026-07-15,
+// verify-lsdre{4,5,6}.lsl): match_not_null (a non-empty match is required),
+// (?i) only as a whole-pattern prefix, no quantifying a zero-width assertion,
+// unrecognized escapes as literals, POSIX literal backslash inside [...], and
+// leftmost-longest alternation. RE2 alone diverges on every one of these.
+func TestLinksetDataFindKeysBoostGrammar(t *testing.T) {
+	w := func(keys ...string) string {
+		var b strings.Builder
+		for _, k := range keys {
+			b.WriteString(`llLinksetDataWrite("` + strings.ReplaceAll(k, `\`, `\\`) + `", "v");` + "\n")
+		}
+		return b.String()
+	}
+	cases := []struct{ name, seed, pattern, want string }{
+		// A non-empty match is required (match_not_null): `0*` selects "a0" via
+		// the '0' at index 1, but not a key with no '0'.
+		{"empty_nonempty", w("a0", "007", "abc"), `0*`, "007,a0"},
+		{"empty_excluded", w("a0", "007", "abc"), `9*`, ""},
+		{"caret_star", w("a", "007", "ba"), `^a*`, "a"},
+		// (?i) is valid only as a whole-pattern prefix.
+		{"lead_icase", w("ab", "AB", "xy"), `(?i)ab`, "AB,ab"},
+		{"nonlead_icase", w("ab", "AB", "xy"), `a(?i)b`, ""},
+		// A quantified zero-width assertion is a compile error -> empty.
+		{"quant_assertion", w("a", "aa"), `\<{2,}a`, ""},
+		// An unrecognized escape is the literal character (outside a class).
+		{"unrecognized_escape", w("q", "x"), `^\q$`, "q"},
+		// Inside [...], backslash is a literal member, so [\e] = {'\','e'};
+		// recognized shorthands like \d stay classes.
+		{"inclass_backslash", w("e", "\\", "z"), `^[\e]$`, "\\,e"},
+		{"inclass_shorthand", w("5", "d", "z"), `^[\d]$`, "5"},
+		// Leftmost-longest: an empty-matching first branch must not hide a
+		// non-empty match at the same position.
+		{"posix_longest", w("abc"), `x*|abc`, "abc"},
+		// POSIX-Extended: escaped parens are literal; unescaped ( ) group.
+		{"escaped_paren_literal", w("(a)", "a", "ab"), `\(a\)`, "(a)"},
+		{"ere_group", w("(a)", "a", "ab"), `(a)`, "(a),a,ab"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := findKeysResult(t, c.seed, c.pattern); got != c.want {
+				t.Errorf("FindKeys(%q): got %q, want %q", c.pattern, got, c.want)
+			}
+		})
+	}
+}
+
 // -- LinksetData size limits ------------------------------------------------
 //
 // These tests set LdMaxBytes to 16 so the limit logic can be exercised without

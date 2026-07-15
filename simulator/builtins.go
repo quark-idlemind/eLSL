@@ -2063,7 +2063,7 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 
 	m["llLinksetDataDeleteFound"] = func(s *Sim, args []Value) Value {
 		pattern, pass := sarg(args, 0), sarg(args, 1)
-		re, err := regexp.Compile(pattern)
+		re, err := lsdCompile(pattern)
 		if err != nil {
 			return ListVal([]Value{IntVal(0), IntVal(0)})
 		}
@@ -2072,7 +2072,7 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 		var deleted []string
 		var skipped int32
 		for k, entry := range obj.LinksetData {
-			if !re.MatchString(k) {
+			if !lsdMatch(re, k) {
 				continue
 			}
 			if entry.Pass != "" && entry.Pass != pass {
@@ -2124,7 +2124,7 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 
 	m["llLinksetDataCountFound"] = func(s *Sim, args []Value) Value {
 		pattern := sarg(args, 0)
-		re, err := regexp.Compile(pattern)
+		re, err := lsdCompile(pattern)
 		if err != nil {
 			return IntVal(0)
 		}
@@ -2132,7 +2132,7 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 		obj.ldMu.RLock()
 		var n int32
 		for k := range obj.LinksetData {
-			if re.MatchString(k) {
+			if lsdMatch(re, k) {
 				n++
 			}
 		}
@@ -2171,7 +2171,7 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 	m["llLinksetDataFindKeys"] = func(s *Sim, args []Value) Value {
 		pattern := sarg(args, 0)
 		first, count := iarg(args, 1), iarg(args, 2)
-		re, err := regexp.Compile(pattern)
+		re, err := lsdCompile(pattern)
 		if err != nil {
 			return ListVal(nil)
 		}
@@ -2179,7 +2179,7 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 		obj.ldMu.RLock()
 		var keys []string
 		for k := range obj.LinksetData {
-			if re.MatchString(k) {
+			if lsdMatch(re, k) {
 				keys = append(keys, k)
 			}
 		}
@@ -2198,6 +2198,270 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 		}
 		return ListVal(vals)
 	}
+}
+
+// The llLinksetData* "Found" matchers (DeleteFound / CountFound / FindKeys) run
+// Boost.Regex in POSIX-Extended mode over raw UTF-8 BYTES with ASCII-only
+// classes and case-folding (live-probed on Agni 2026-07-15; see the
+// reference_lsd_regex_engine memory and sl_bench/verify-lsdre*.lsl). Go's RE2 is
+// rune-oriented and Unicode-aware and lacks Boost's escape extensions, so a raw
+// regexp.Compile diverges on two axes: (1) '.', anchors and quantifiers count
+// runes not bytes, wrong for any multi-byte key; (2) \l \u \e \< \> are invalid
+// in RE2. lsdCompile bridges both: it rewrites the Boost escapes to RE2
+// equivalents, then maps each pattern byte to a rune so RE2 matches byte-by-byte
+// (Boost narrow-char semantics). Keys must be matched through lsdMatch, which
+// applies the same byte->rune mapping. Backreferences and lookahead are left
+// alone: RE2 rejects them, and so does SL (both yield an empty result). Known
+// residual: RE2's (?i) folds Latin-1 letters 0xC0-0xFF that SL leaves alone --
+// only observable with (?i) against a raw high-byte literal.
+func lsdCompile(pattern string) (*regexp.Regexp, error) {
+	// Reject the patterns SL/Boost rejects but RE2 would accept (see
+	// lsdBoostRejects); a rejected pattern yields an empty result, matching SL.
+	if lsdBoostRejects(pattern) {
+		return nil, fmt.Errorf("lsd: pattern rejected by SL's regex grammar")
+	}
+	re, err := regexp.Compile(lsdByteRunes(translateBoostRegex(pattern)))
+	if err != nil {
+		return nil, err
+	}
+	// Boost POSIX-Extended is leftmost-LONGEST; Go RE2 defaults to leftmost-
+	// first. The distinction is visible when an alternation can match empty at a
+	// position where another branch matches non-empty (e.g. `^[[:punct:]]*|...`
+	// on "foo_bar"): leftmost-first takes the empty branch and lsdMatch's
+	// non-empty check then misses the real match. Longest mode matches SL and
+	// keeps the non-empty scan reliable.
+	re.Longest()
+	return re, nil
+}
+
+// lsdBoostRejects reports whether a pattern is one SL/Boost rejects as a compile
+// error (yielding an empty result) even though RE2 accepts it (probed
+// 2026-07-15, verify-lsdre4.lsl / verify-lsdre5.lsl):
+//   - an inline "(?i)" flag anywhere other than offset 0 (SL allows it only as a
+//     whole-pattern prefix; RE2 honours it anywhere), and
+//   - a zero-width assertion escape (\< \> \b \B \A \z \Z) immediately followed
+//     by a quantifier (SL rejects quantifying an assertion; RE2 folds it away).
+//
+// The scan skips escaped characters and tracks [...] bracket-expression context
+// (where "(?i)" is literal text and \b is a backspace member, not an assertion).
+func lsdBoostRejects(pattern string) bool {
+	r := []rune(pattern)
+	n := len(r)
+	inClass := false
+	for i := 0; i < n; i++ {
+		c := r[i]
+		if c == '\\' && i+1 < n {
+			if !inClass && lsdAssertionEsc(r[i+1]) && lsdQuantAt(r, i+2) {
+				return true
+			}
+			i++ // skip the escaped character
+			continue
+		}
+		if inClass {
+			if c == ']' {
+				inClass = false
+			}
+			continue
+		}
+		switch {
+		case c == '[':
+			inClass = true
+			if i+1 < n && r[i+1] == '^' { // negation, then an optional literal ]
+				i++
+			}
+			if i+1 < n && r[i+1] == ']' { // a ] right after [ or [^ is a member
+				i++
+			}
+		case c == '(' && i+3 < n && r[i+1] == '?' && r[i+2] == 'i' && r[i+3] == ')':
+			if i != 0 {
+				return true
+			}
+			i += 3
+		}
+	}
+	return false
+}
+
+// lsdAssertionEsc reports whether \<e> is a zero-width assertion escape.
+func lsdAssertionEsc(e rune) bool {
+	switch e {
+	case '<', '>', 'b', 'B', 'A', 'z', 'Z':
+		return true
+	}
+	return false
+}
+
+// lsdQuantAt reports whether r[i] begins a quantifier (*, +, ?, or {digit).
+func lsdQuantAt(r []rune, i int) bool {
+	if i >= len(r) {
+		return false
+	}
+	switch r[i] {
+	case '*', '+', '?':
+		return true
+	case '{':
+		return i+1 < len(r) && r[i+1] >= '0' && r[i+1] <= '9'
+	}
+	return false
+}
+
+// lsdMatch reports whether key matches the compiled LSD pattern, applying the
+// byte->rune mapping so matching is byte-oriented like SL. SL/Boost's Found
+// matchers require a NON-EMPTY match (match_not_null): a pattern that can only
+// match the empty string does not select a key -- e.g. `0*` matches "a0"
+// (the "0" at index 1) but not "abc" (probed 2026-07-15, verify-lsdre4.lsl).
+// RE2's MatchString counts empty matches, so scan for any match span of length
+// > 0 instead. FindAllStringIndex visits every position, so it surfaces a
+// non-empty match wherever one exists.
+func lsdMatch(re *regexp.Regexp, key string) bool {
+	for _, loc := range re.FindAllStringIndex(lsdByteRunes(key), -1) {
+		if loc[1] > loc[0] {
+			return true
+		}
+	}
+	return false
+}
+
+// lsdByteRunes maps each byte of s to the rune U+00XX with that value, so a
+// rune-oriented engine (RE2) treats the string one byte at a time -- '.' matches
+// a single UTF-8 byte, not a codepoint, matching Boost's narrow-char engine.
+func lsdByteRunes(s string) string {
+	bs := []byte(s)
+	rs := make([]rune, len(bs))
+	for i, b := range bs {
+		rs[i] = rune(b)
+	}
+	return string(rs)
+}
+
+// translateBoostRegex rewrites the Boost/GNU regex escapes SL supports but RE2
+// does not, into RE2-equivalent syntax: \l -> [[:lower:]], \u -> [[:upper:]],
+// \e -> \x1b, and the directional word boundaries \< and \> -> \b. All other
+// escapes (including \d \w \s \A \z \b, backreferences, and lookahead) pass
+// through unchanged. Character-class context is tracked so \l/\u/\e inside a
+// bracket expression translate to their in-class forms ([:lower:] etc.).
+// lsdLiteralizeEsc reports whether \<e>, outside a character class, is an escape
+// that SL/Boost turns into the literal character e but RE2 rejects. That is any
+// ASCII letter that is not one of RE2's recognized escapes (the C-style escapes
+// a f n r t v x, the class shorthands d D s S w W, and the boundary/anchor
+// escapes b B A z Z). Non-letters are left untouched: RE2 treats \<punct> as the
+// literal punctuation, as Boost does. l, u, e, < and > are handled before this.
+func lsdLiteralizeEsc(e rune) bool {
+	if !(e >= 'a' && e <= 'z' || e >= 'A' && e <= 'Z') {
+		return false
+	}
+	switch e {
+	case 'a', 'f', 'n', 'r', 't', 'v', 'x',
+		'd', 'D', 's', 'S', 'w', 'W',
+		'b', 'B', 'A', 'z', 'Z':
+		return false
+	}
+	return true
+}
+
+func translateBoostRegex(pattern string) string {
+	r := []rune(pattern)
+	n := len(r)
+	var b strings.Builder
+	for i := 0; i < n; {
+		switch c := r[i]; {
+		case c == '\\' && i+1 < n:
+			switch r[i+1] {
+			case 'l':
+				b.WriteString("[[:lower:]]")
+			case 'u':
+				b.WriteString("[[:upper:]]")
+			case 'e':
+				b.WriteString(`\x1b`)
+			case '<', '>':
+				b.WriteString(`\b`)
+			default:
+				if lsdLiteralizeEsc(r[i+1]) {
+					// Boost makes an unrecognized escape the literal character
+					// (probed: \q -> "q", \y -> "y"); RE2 would reject it.
+					b.WriteRune(r[i+1])
+				} else {
+					b.WriteRune(c)
+					b.WriteRune(r[i+1])
+				}
+			}
+			i += 2
+		case c == '[':
+			i = translateBoostClass(&b, r, i)
+		default:
+			b.WriteRune(c)
+			i++
+		}
+	}
+	return b.String()
+}
+
+// translateBoostClass copies the bracket expression starting at r[i]=='[' to b,
+// translating \l/\u/\e to their in-class forms, and returns the index just past
+// the closing ']'. It steps over the POSIX [:...:], [.....] and [=...=] sub-
+// brackets (which themselves contain ']') so it finds the true class end. An
+// unterminated class is copied as-is; RE2 then reports the error, and the caller
+// treats a compile error as "no matches", matching SL.
+func translateBoostClass(b *strings.Builder, r []rune, i int) int {
+	n := len(r)
+	b.WriteRune(r[i]) // '['
+	i++
+	if i < n && r[i] == '^' { // negation
+		b.WriteRune(r[i])
+		i++
+	}
+	if i < n && r[i] == ']' { // a ']' right after '[' or '[^' is a literal member
+		b.WriteRune(r[i])
+		i++
+	}
+	for i < n {
+		c := r[i]
+		if c == ']' {
+			b.WriteRune(c)
+			return i + 1
+		}
+		// POSIX sub-bracket [:name:], [.name.], [=name=]: copy verbatim.
+		if c == '[' && i+1 < n && (r[i+1] == ':' || r[i+1] == '.' || r[i+1] == '=') {
+			delim := r[i+1]
+			b.WriteRune(r[i])
+			b.WriteRune(r[i+1])
+			i += 2
+			for i+1 < n && !(r[i] == delim && r[i+1] == ']') {
+				b.WriteRune(r[i])
+				i++
+			}
+			if i+1 < n {
+				b.WriteRune(r[i])
+				b.WriteRune(r[i+1])
+				i += 2
+			}
+			continue
+		}
+		if c == '\\' && i+1 < n {
+			switch e := r[i+1]; e {
+			case 'l':
+				b.WriteString("[:lower:]")
+			case 'u':
+				b.WriteString("[:upper:]")
+			case 'd', 'w', 's':
+				// Recognized class shorthands; RE2 accepts them inside a class.
+				b.WriteRune('\\')
+				b.WriteRune(e)
+			default:
+				// POSIX bracket expressions treat backslash as a LITERAL member,
+				// so an unrecognized in-class escape \X is the two members '\'
+				// and X -- e.g. [\e] = {'\','e'} (probed 2026-07-15,
+				// verify-lsdre6.lsl H3). \\ is a literal backslash in RE2.
+				b.WriteString(`\\`)
+				b.WriteRune(e)
+			}
+			i += 2
+			continue
+		}
+		b.WriteRune(c)
+		i++
+	}
+	return i // unterminated; RE2 will reject -> empty result, like SL
 }
 
 // -- Inventory builtins -------------------------------------------------------
