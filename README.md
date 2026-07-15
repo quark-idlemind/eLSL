@@ -226,6 +226,7 @@ the output.
 | `--cxref`              | Print an identifier cross-reference and exit             |
 | `--decode`             | Decode a previously encoded (commented) script and exit  |
 | `-D`, `--define=K[=V]` | Pre-define macros before parsing                         |
+| `--deps`               | Emit a `//# depend:` line for each `#include`/`#import` file |
 | `-e`, `--errors`       | Embed parse errors as comments rather than stopping      |
 | `--elides`             | Print all elided (removed) items to stderr               |
 | `-I`, `--include=PATH` | Add a directory to the include search path               |
@@ -236,6 +237,7 @@ the output.
 | `--preamble=PATH`      | Parse additional files before the main source            |
 | `-v`                   | Verbose diagnostic output                                |
 | `--norc`               | Do not load `.lslrc` configuration files                 |
+| `--rc=PATH`            | Load `PATH` as the `.lslrc` instead of searching for one |
 | `--info`               | Print the number of optimizer passes to stdout           |
 | `--std`                | Accept only standard LSL syntax; reject all eLSL extensions |
 | `--noopt`              | Disable all optimizations (shortcut for `-P no-optimize`) |
@@ -256,7 +258,7 @@ The tool reads configuration files in this order:
 2. `.lslrc` walking upward from the current directory (or source file's directory) toward the root -- stops at the first one found
 
 If you specify a source file on the command line, it starts searching from that file's directory.  
-You can disable RC loading entirely with `--norc`.
+You can disable RC loading entirely with `--norc`, or point at a specific file with `--rc PATH` -- which loads exactly that file and skips the search above (a missing `--rc` file is reported, since you named it explicitly).
 
 #### File Format
 

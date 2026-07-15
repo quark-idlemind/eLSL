@@ -77,6 +77,37 @@ func TestRunDecodeFromStdin(t *testing.T) {
 	}
 }
 
+func TestRunDeps(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	inc := filepath.Join(dir, "lib.h")
+	if err := os.WriteFile(inc, []byte("integer libv = 1;\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, "main.lsl")
+	if err := os.WriteFile(src, []byte("#include \"lib.h\"\ndefault { state_entry() { } }\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// "-e" (errors as comments, exit 0) matches how lslhelper invokes lslparse
+	// and keeps the minimal test definitions cache -- which lacks most ll*
+	// builtins the side-effect table names -- from failing the run; the depend
+	// lines are emitted before any of that, at the top of stdout.
+	code, stdout, stderr := runArgs(t, "--deps", "-e", "-I", dir, src)
+	if code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr)
+	}
+	if want := "//# depend: " + inc + "\n"; !strings.Contains(stdout, want) {
+		t.Errorf("stdout = %q, want it to contain %q", stdout, want)
+	}
+
+	// Without --deps there are no depend lines at all.
+	_, stdout2, _ := runArgs(t, "-e", "-I", dir, src)
+	if strings.Contains(stdout2, "//# depend:") {
+		t.Errorf("stdout = %q, want no depend lines without --deps", stdout2)
+	}
+}
+
 func TestRunTooManyInputs(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	var stdout, stderr bytes.Buffer

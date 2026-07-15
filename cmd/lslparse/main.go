@@ -46,6 +46,7 @@ type lslparseFlags struct {
 	NoOpt       bool          `getopt:"--noopt do not optimizations"`
 	PrettyPrint bool          `getopt:"--pp pritty print (--std and --noopt)"`
 	Attribute   bool          `getopt:"--attribute -a annotate output with #path/#line source directives"`
+	Deps        bool          `getopt:"--deps emit a '//# depend:' line for each included file"`
 }
 
 func defaultFlags() *lslparseFlags {
@@ -297,6 +298,14 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		p.Pragmas = append(p.Pragmas, "no-optimize")
 	}
 	r := p.Parse(stdout, path, data)
+	if flags.Deps {
+		// One line per included file, emitted before any code so a consumer
+		// (lslhelper) can find and strip them regardless of --comment/--obs.
+		// These name local files; they are for tooling, not for the script.
+		for _, dep := range r.Includes {
+			fmt.Fprintf(stdout, "//# depend: %s\n", dep)
+		}
+	}
 	if flags.Info {
 		fmt.Fprintf(stdout, "//: Number of optimization 1 passes: %d\n", r.Passes1)
 		fmt.Fprintf(stdout, "//: Number of optimization 2 passes: %d\n", r.Passes2)

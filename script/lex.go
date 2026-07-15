@@ -345,6 +345,8 @@ type yyLex struct {
 	// warnings     []Error
 	stack    []input
 	comments []string
+	includes []string        // absolute paths of files pulled in by #include/#import, in first-seen order
+	included map[string]bool // dedup set for includes
 	defines  map[string][]byte
 	// ignoring     []bool
 	mode      int
@@ -428,6 +430,7 @@ type Location struct {
 type Result struct {
 	Errors        []Error
 	Comments      []string
+	Includes      []string // absolute paths of files pulled in by #include/#import
 	Script        *Script
 	Code          int
 	Fatal         bool
@@ -545,6 +548,7 @@ func (x *yyLex) results(code int) Result {
 	r := Result{
 		Errors:        x.errors,
 		Comments:      x.comments,
+		Includes:      x.includes,
 		Script:        x.script,
 		Code:          code,
 		Fatal:         x.fatal,
@@ -596,6 +600,7 @@ func newLexer(output io.Writer, path string, data []byte, defs *definitions.Defi
 		input:        input{path: path, data: data, line: 1},
 		basePath:     path,
 		defines:      map[string][]byte{},
+		included:     map[string]bool{},
 		pragmas:      map[string]bool{},
 		aliases:      map[string]string{},
 		cxref:        map[UniqueID][]Location{},
@@ -1822,10 +1827,27 @@ func (x *yyLex) getIdentifier() *token {
 	return t
 }
 
+// recordInclude notes a file pulled in by #include/#import so callers (via
+// Result.Includes) can watch it for changes.  The path is made absolute so a
+// consumer with a different working directory still resolves it, and repeats
+// (a header guarded against multiple inclusion is opened once per #include) are
+// collapsed to a single first-seen entry.
+func (x *yyLex) recordInclude(path string) {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	if x.included[path] {
+		return
+	}
+	x.included[path] = true
+	x.includes = append(x.includes, path)
+}
+
 func (x *yyLex) doImport(name string, decode bool) {
 	for _, path := range x.importPaths {
 		path = filepath.Join(path, name)
 		if data, err := os.ReadFile(path); err == nil {
+			x.recordInclude(path)
 			if !decode {
 				// This is a #include and not a #import
 				x.pushImport(path, data)
