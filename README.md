@@ -128,6 +128,7 @@ default {
 - [Stencils](#stencils)
 - [Formatted and Raw Strings](#formatted-and-raw-strings)
 - [Linkset Data Native Syntax](#linkset-data-native-syntax)
+  - [Pattern matching semantics](#pattern-matching-semantics)
 - [Preprocessor and Metaprogramming](#preprocessor-and-metaprogramming)
   - [Pre-Processor Directives](#pre-processor-directives)
   - [Pragmas](#pragmas)
@@ -1102,6 +1103,25 @@ concise native syntax:
 | `$keys($data, s, c)`        | `llLinksetDataListKeys(s, c)`                     |
 | `$cap($data)`               | `llLinksetDataAvailable()`                        |
 | `$len($data)`               | `llLinksetDataCountKeys()`                        |
+
+### Pattern matching semantics
+
+`$find` compiles to `llLinksetDataFindKeys`; that function, along with
+`llLinksetDataDeleteFound` and `llLinksetDataCountFound`, takes a regular
+expression `pat`.  Second Life matches it with
+Boost.Regex in POSIX-Extended mode over the raw UTF-8 **bytes** of each key,
+with ASCII-only character classes and case folding.  The `lslsim` simulator
+reproduces this behaviour (byte-oriented matching, the Boost escapes `\l \u \e
+\< \>`, `match_not_null` -- a pattern that can only match the empty string
+selects nothing -- leftmost-longest alternation, and SL's grammar rejections),
+verified against live SL by a differential fuzzer.
+
+**Known limitation:** `\<` and `\>` are *directional* word-start and word-end
+boundaries in Boost, but the simulator's RE2 engine has only the bidirectional
+`\b` and no lookaround to distinguish them.  The simulator therefore approximates
+both as `\b`, which is slightly **too loose** -- a `\<` (or `\>`) may match at the
+wrong end of a word.  This affects only patterns that use `\<`/`\>`; every other
+construct matches live SL exactly.
 
 ## Preprocessor and Metaprogramming
 
