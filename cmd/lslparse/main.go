@@ -40,6 +40,7 @@ type lslparseFlags struct {
 	DefCache    string        `getopt:"--defcache=PATH location of the definitions cache"`
 	DefSource   string        `getopt:"--defsource=URL location of the definitions"`
 	NoRC        bool          `getopt:"--norc do not load $HOME/.lslrc"`
+	RC          string        `getopt:"--rc=PATH use PATH as the .lslrc instead of searching"`
 	Info        bool          `getopt:"--info show additional information"`
 	Standard    bool          `getopt:"--std only accept standard LSL"`
 	NoOpt       bool          `getopt:"--noopt do not optimizations"`
@@ -77,17 +78,27 @@ func findRC(path string, flags *lslparseFlags, set *getopt.Set, stderr io.Writer
 	}
 	dict := map[string][]string{}
 	if !flags.NoRC {
-		path = filepath.Join(os.Getenv("HOME"), ".lslrc")
-		if data, err := ioutil.ReadFile(path); err == nil {
-			processRC(path, string(data), dict, stderr)
-		}
-		for dir != "/" {
-			path := filepath.Join(dir, ".lslrc")
+		if flags.RC != "" {
+			// An explicit --rc replaces the search: read exactly that file and,
+			// unlike the search, report failure since the user named it.
+			if data, err := ioutil.ReadFile(flags.RC); err == nil {
+				processRC(flags.RC, string(data), dict, stderr)
+			} else {
+				fmt.Fprintln(stderr, err)
+			}
+		} else {
+			path = filepath.Join(os.Getenv("HOME"), ".lslrc")
 			if data, err := ioutil.ReadFile(path); err == nil {
 				processRC(path, string(data), dict, stderr)
-				break
 			}
-			dir = filepath.Dir(dir)
+			for dir != "/" {
+				path := filepath.Join(dir, ".lslrc")
+				if data, err := ioutil.ReadFile(path); err == nil {
+					processRC(path, string(data), dict, stderr)
+					break
+				}
+				dir = filepath.Dir(dir)
+			}
 		}
 	}
 	for k, vs := range dict {

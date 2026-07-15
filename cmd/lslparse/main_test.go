@@ -345,6 +345,50 @@ func TestFindRCFromHome(t *testing.T) {
 	}
 }
 
+func TestFindRCExplicitFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	// A HOME .lslrc that would set .verbose = 0; --rc must bypass it entirely.
+	if err := os.WriteFile(filepath.Join(home, ".lslrc"), []byte(".verbose = 0\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	rcDir := t.TempDir()
+	rc := filepath.Join(rcDir, "custom.lslrc")
+	if err := os.WriteFile(rc, []byte(".verbose = 1\n.pragma = mypragma\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	flags, set, _, code := parseArgs([]string{"--rc", rc}, io.Discard)
+	if code != 0 {
+		t.Fatalf("parseArgs setup failed: %d", code)
+	}
+	var stderr bytes.Buffer
+	findRC(t.TempDir(), flags, set, &stderr)
+
+	if !flags.Verbose {
+		t.Errorf("flags.Verbose = false, want true from --rc file's .verbose = 1")
+	}
+	if len(flags.Pragma) != 1 || flags.Pragma[0] != "mypragma" {
+		t.Errorf("flags.Pragma = %v, want [mypragma] from --rc file", flags.Pragma)
+	}
+}
+
+func TestFindRCExplicitMissing(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	missing := filepath.Join(t.TempDir(), "does-not-exist.lslrc")
+
+	flags, set, _, code := parseArgs([]string{"--rc", missing}, io.Discard)
+	if code != 0 {
+		t.Fatalf("parseArgs setup failed: %d", code)
+	}
+	var stderr bytes.Buffer
+	findRC(t.TempDir(), flags, set, &stderr)
+	if !strings.Contains(stderr.String(), "no such file") {
+		t.Errorf("stderr = %q, want a missing-file diagnostic for an explicit --rc", stderr.String())
+	}
+}
+
 func TestFindRCVerboseFlagOverridesRC(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
