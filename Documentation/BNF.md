@@ -722,6 +722,8 @@ linkset_data_expr
                 | '$delete' '(' '$data' ')'
                 | '$delete' '(' '$data' ',' expression ')'
                 | '$delete' '(' '$data' ',' expression ',' expression ')'
+                | '$deleteFound' '(' '$data' ',' expression ')'
+                | '$deleteFound' '(' '$data' ',' expression ',' expression ')'
 ```
 
 Mapping to LSL built-ins:
@@ -741,6 +743,8 @@ Mapping to LSL built-ins:
     $delete($data)            -> llLinksetDataReset()
     $delete($data, k)         -> llLinksetDataDelete(k)
     $delete($data, k, pw)     -> llLinksetDataDeleteProtected(k, pw)
+    $deleteFound($data, p)     -> llLinksetDataDeleteFound(p, "")
+    $deleteFound($data, p, pw) -> llLinksetDataDeleteFound(p, pw)
 
 ---
 

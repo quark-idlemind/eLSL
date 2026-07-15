@@ -154,6 +154,7 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 %token			CAP
 %token			DATA
 %token			DELETE
+%token			DELETEFOUND
 %token			DISCARD
 %token			FIND
 %token			KEYS
@@ -2296,6 +2297,24 @@ linkset_data
 		$$ = &Call{
 			yy:         yyDollar[1],
 			Name:       "llLinksetDataDeleteProtected",
+			Parameters: []Expression{$5, $7},
+		}
+	}
+	| DELETEFOUND '(' DATA ',' expression ')'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       "llLinksetDataDeleteFound",
+			Parameters: []Expression{$5, yyDollar[1].lex.EmptyStr},
+		}
+	}
+	| DELETEFOUND '(' DATA ',' expression ',' expression ')'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Call{
+			yy:         yyDollar[1],
+			Name:       "llLinksetDataDeleteFound",
 			Parameters: []Expression{$5, $7},
 		}
 	}

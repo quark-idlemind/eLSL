@@ -144,6 +144,26 @@ OUTPUT:
 	foo() {
 		llLinksetDataDeleteProtected("key", "pass");
 	}
+NAME:	data-deletefound
+INPUT: foo()
+	foo() {
+		$deleteFound($data, "^tmp_");
+	}
+
+OUTPUT:
+	foo() {
+		llLinksetDataDeleteFound("^tmp_", "");
+	}
+NAME:	data-deletefound-pass
+INPUT: foo()
+	foo() {
+		$deleteFound($data, "^tmp_", "pass");
+	}
+
+OUTPUT:
+	foo() {
+		llLinksetDataDeleteFound("^tmp_", "pass");
+	}
 NAME:	data9
 INPUT: foo()
 	foo() {

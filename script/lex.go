@@ -52,6 +52,7 @@ var identifiers = map[string]int{
 	"$keys":          KEYS,
 	"$default":       DEFAULT,
 	"$delete":        DELETE,
+	"$deleteFound":   DELETEFOUND,
 	"$enum":          ENUM,
 	"$error":         ERROR,
 	"$event":         EVENT_DECL,
@@ -409,6 +410,7 @@ type yyLex struct {
 	One      *IntConstant
 	End64K   *IntConstant
 	ZeroInt  *IntConstant
+	EmptyStr *StringConstant
 	Zero     *FloatConstant
 	OneFloat *FloatConstant
 }
@@ -635,6 +637,7 @@ func newLexer(output io.Writer, path string, data []byte, defs *definitions.Defi
 	x.End64K = &IntConstant{yy: yy, Val: 65536}
 	x.Zero = &FloatConstant{yy: yy, Val: 0}
 	x.ZeroInt = &IntConstant{yy: yy, Val: 0}
+	x.EmptyStr = &StringConstant{yy: yy, Val: ""}
 	x.OneFloat = &FloatConstant{yy: yy, Val: 1.0}
 	return x
 }

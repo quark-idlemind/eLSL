@@ -1095,6 +1095,8 @@ concise native syntax:
 | `$data[k, p] = v`           | `llLinksetDataWriteProtected(k, v, p)`            |
 | `$delete($data, k)`         | `llLinksetDataDelete(k)`                          |
 | `$delete($data, k, p)`      | `llLinksetDataDeleteProtected(k, p)`              |
+| `$deleteFound($data, pat)`  | `llLinksetDataDeleteFound(pat, "")`               |
+| `$deleteFound($data, pat, p)` | `llLinksetDataDeleteFound(pat, p)`              |
 | `$find($data, pat)`         | `llLinksetDataFindKeys(pat, 0, 65536)`            |
 | `$find($data, pat, s)`      | `llLinksetDataFindKeys(pat, s, 65536)`            |
 | `$find($data, pat, s, c)`   | `llLinksetDataFindKeys(pat, s, c)`                |
@@ -1122,6 +1124,20 @@ boundaries in Boost, but the simulator's RE2 engine has only the bidirectional
 both as `\b`, which is slightly **too loose** -- a `\<` (or `\>`) may match at the
 wrong end of a word.  This affects only patterns that use `\<`/`\>`; every other
 construct matches live SL exactly.
+
+### Password semantics of `$deleteFound`
+
+The second argument to `$deleteFound` (the `llLinksetDataDeleteFound` pass) is
+matched **exactly** against each key's protection, and it defaults to `""`.
+A key matching `pat` is deleted only when the supplied pass equals the password
+the key was written with; an unprotected (open) key counts as having the empty
+password.  So `$deleteFound($data, pat)` deletes only *open* keys matching `pat`
+and leaves every protected key alone, while `$deleteFound($data, pat, "pw")`
+deletes only keys protected with exactly `"pw"` and does **not** touch open keys.
+There is no "delete everything I can reach" pass value.  The returned list is
+`[deleted, matched-but-skipped]`: the number of keys removed, followed by the
+number that matched `pat` but were left because their password did not match.
+(Live-confirmed on Agni; see `sl_bench/verify-lsddf.lsl`.)
 
 ## Preprocessor and Metaprogramming
 

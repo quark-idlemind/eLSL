@@ -2075,7 +2075,11 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 			if !lsdMatch(re, k) {
 				continue
 			}
-			if entry.Pass != "" && entry.Pass != pass {
+			// The pass must match each key's protection EXACTLY: an open key
+			// (empty Pass) is deleted only when pass is "", and a protected key
+			// only when pass equals its stored password.  Supplying a non-empty
+			// pass does NOT delete open keys (live-confirmed, verify-lsddf.lsl).
+			if entry.Pass != pass {
 				skipped++
 				continue
 			}
