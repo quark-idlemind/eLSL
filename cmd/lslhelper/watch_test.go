@@ -191,6 +191,60 @@ func TestProcessHashGuard(t *testing.T) {
 	}
 }
 
+// TestProcessRerunsOnDepChange verifies that touching an included file -- one
+// lslparse reported via a "//# depend:" line -- makes the watcher re-run even
+// though the scratch file itself is unchanged, and that the marker never
+// reaches the viewer.
+func TestProcessRerunsOnDepChange(t *testing.T) {
+	dir := t.TempDir()
+	inc := filepath.Join(dir, "lib.h")
+	if err := os.WriteFile(inc, []byte("integer v = 1;"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	var calls int
+	saved := runLSLParse
+	runLSLParse = func(data []byte, flags ...string) ([]byte, error) {
+		calls++
+		out := "//# depend: " + inc + "\nENC:" + string(data)
+		return []byte(out), nil
+	}
+	defer func() { runLSLParse = saved }()
+
+	w, scratch, viewer := newTestWatcher(t, true)
+	if err := os.WriteFile(scratch, []byte("body"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	w.processIfChanged()
+	if calls != 1 {
+		t.Fatalf("first pass: runLSLParse called %d times, want 1", calls)
+	}
+	if got, _ := os.ReadFile(viewer); string(got) != "ENC:body" {
+		t.Errorf("viewer = %q, want %q (depend marker must be stripped)", got, "ENC:body")
+	}
+
+	// Scratch is untouched; only the included file changes.  The hash guard
+	// must not suppress the re-run.
+	future := time.Now().Add(time.Second)
+	if err := os.WriteFile(inc, []byte("integer v = 2;"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(inc, future, future); err != nil {
+		t.Fatal(err)
+	}
+	w.processIfChanged()
+	if calls != 2 {
+		t.Fatalf("after dep change: runLSLParse called %d times, want 2", calls)
+	}
+
+	// Nothing changed since; no further re-run.
+	w.processIfChanged()
+	if calls != 2 {
+		t.Errorf("steady state: runLSLParse called %d times, want 2", calls)
+	}
+}
+
 // TestProcessElslRetention checks that the .elsl copy is recorded only for a
 // real eLSL script (magic marker present and not a "//@ lib" library); plain
 // and library scripts store just the .lsl entry, which already is the source.

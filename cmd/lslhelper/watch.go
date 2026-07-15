@@ -28,6 +28,50 @@ type watcher struct {
 	lastSize int64
 	lastHash [sha256.Size]byte
 	haveHash bool
+
+	deps   []string           // files pulled in by #include/#import, from the last transform
+	depSig map[string]fileSig // mtime/size snapshot of each dep, for change detection
+}
+
+// fileSig is the cheap stat signature (modification time and size) used to
+// notice that a dependency file changed without hashing its contents.
+type fileSig struct {
+	mod  time.Time
+	size int64
+}
+
+// setDeps records the current dependency set and snapshots each file's stat so
+// depsChanged can tell later whether any of them has been rewritten.  A missing
+// file is snapshotted as the zero fileSig, so it registers as changed once it
+// appears.
+func (w *watcher) setDeps(deps []string) {
+	w.deps = deps
+	w.depSig = make(map[string]fileSig, len(deps))
+	for _, d := range deps {
+		var sig fileSig
+		if fi, err := os.Stat(d); err == nil {
+			sig = fileSig{fi.ModTime(), fi.Size()}
+		}
+		w.depSig[d] = sig
+	}
+}
+
+// depsChanged reports whether any recorded dependency's mtime or size differs
+// from the snapshot taken by the last setDeps (a deleted file counts as
+// changed).  It does not update the snapshot; a following process() refreshes
+// it via setDeps.
+func (w *watcher) depsChanged() bool {
+	for _, d := range w.deps {
+		var sig fileSig
+		if fi, err := os.Stat(d); err == nil {
+			sig = fileSig{fi.ModTime(), fi.Size()}
+		}
+		was := w.depSig[d]
+		if sig.size != was.size || !sig.mod.Equal(was.mod) {
+			return true
+		}
+	}
+	return false
 }
 
 // run drives the poll loop until the editing session ends (done) or a shutdown
@@ -59,7 +103,10 @@ func (w *watcher) processIfChanged() {
 	if err != nil {
 		return
 	}
-	if w.haveHash && fi.ModTime().Equal(w.lastMod) && fi.Size() == w.lastSize {
+	// A changed include is as good a reason to re-run as a changed scratch
+	// file, so a save of a header the script pulls in flows to the viewer too.
+	depsChanged := w.depsChanged()
+	if !depsChanged && w.haveHash && fi.ModTime().Equal(w.lastMod) && fi.Size() == w.lastSize {
 		return
 	}
 	time.Sleep(w.cfg.Poll / 2)
@@ -76,7 +123,7 @@ func (w *watcher) processIfChanged() {
 		return
 	}
 	h := sha256.Sum256(content)
-	if w.haveHash && h == w.lastHash {
+	if !depsChanged && w.haveHash && h == w.lastHash {
 		w.lastMod, w.lastSize = fi2.ModTime(), fi2.Size()
 		return
 	}
@@ -111,7 +158,15 @@ func (w *watcher) process(content []byte) {
 			w.log.Printf("lslparse could not run; viewer file left unchanged:\n%s", out)
 			return
 		}
-		upload = out
+		// Pull the "//# depend:" lines out for change-watching and keep them
+		// out of the uploaded script.
+		deps, stripped := splitDeps(out)
+		w.setDeps(deps)
+		upload = stripped
+	} else {
+		// A passthrough upload runs no lslparse, so it has no dependencies of
+		// its own; drop any recorded for an earlier transformed save.
+		w.setDeps(nil)
 	}
 	if err := writeViewer(w.viewer, upload, w.cfg); err != nil {
 		w.log.Printf("write viewer: %v", err)

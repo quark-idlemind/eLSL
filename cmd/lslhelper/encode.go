@@ -24,7 +24,10 @@ func lookLSLParse() (string, error) {
 // comments and makes lslparse exit zero on compile errors, so a non-nil error
 // here means only that the lslparse binary itself could not be run.
 func encode(content []byte, name string, cfg *Config) ([]byte, error) {
-	flags := []string{"-c", "-e"}
+	// "--deps" makes lslparse list the files it pulled in via #include/#import
+	// (as "//# depend:" lines) so the watcher can notice when one of them, not
+	// just the scratch file, changes; splitDeps strips them before upload.
+	flags := []string{"-c", "-e", "--deps"}
 	if name != "" {
 		flags = append(flags, "--path", name)
 	}

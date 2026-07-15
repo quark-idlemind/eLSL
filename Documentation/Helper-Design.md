@@ -529,22 +529,35 @@ that `vi` and friends perform, which inotify-on-a-file would miss):
 loop every cfg.Poll (250ms):
     if session done (editor PID gone, signalled via the Section 7.1 watcher): final pass; return
     st = stat(scratch)
-    if (st.mtime, st.size) unchanged since last: continue
+    depsChanged = any recorded include's (mtime,size) differs from its snapshot
+    if !depsChanged and (st.mtime, st.size) unchanged since last: continue
     settle: sleep cfg.Poll/2; re-stat; if still changing, continue   // debounce
     content = read(scratch)
-    if sha256(content) == lastHash: continue                         // ignore touches
+    if !depsChanged and sha256(content) == lastHash: continue        // ignore touches
     lastHash = sha256(content)
     process(content)
 ```
 
+The `depsChanged` term is what lets a save of an **included** file -- not just
+the scratch file -- flow to the viewer.  lslparse is run with `--deps`, which
+prints one `//# depend: <abs-path>` line per file it pulled in through
+`#include`/`#import` (Section 9.4); the watcher snapshots those files' stat and,
+on every tick, re-runs when any of them changes even though the scratch content
+is byte-for-byte identical.  It must therefore override the sha256 touch guard,
+which only knows about the scratch file.
+
 `process(content)`:
 
-* **Passthrough mode:** write `content` to the viewer file (Section 6).
+* **Passthrough mode:** write `content` to the viewer file (Section 6).  A
+  passthrough upload runs no lslparse, so it has no dependencies; any recorded
+  from an earlier transformed save are cleared.
 * **Transform mode:**
    ```
-   out, err := encode(content)   // EncodeDataExternal(content, "-c","-e",[--path NAME],[--obs],extra...)
+   out, err := encode(content)   // EncodeDataExternal(content, "-c","-e","--deps",[--path NAME],[--obs],extra...)
    if err != nil:                // the lslparse BINARY could not run (missing/crashed)
        log(out); return          // its "Failed:" block has no wrapped source -- writing it would destroy recoverability
+   deps, out = splitDeps(out)    // pull the "//# depend:" lines out for watching; keep them out of the upload
+   record deps and re-snapshot their stat
    writeViewerFile(out)          // ALWAYS write on a normal run -- errors or not
    ```
    Compile errors are **not** a failure here.  With `-c -e`, lslparse exits 0
@@ -722,6 +735,44 @@ depends on but that the viewer never sees as a saved script -- most likely
 Example: with the default config (mirror on, working directory =
 `mirror/`), `lslimport --dst utils.lsl path/to/utils.lsl` places the file at
 `mirror/utils.lsl`, where a script's `#include "utils.lsl"` then resolves it.
+
+### 9.4 Watching `#include` dependencies (`--deps`)
+
+The poll loop watches the scratch file, so an edit to a script the user is *not*
+currently editing -- a header pulled in via `#include`/`#import` -- would not, by
+itself, refresh the viewer.  To close that gap the helper needs to know which
+files a transform actually depended on.
+
+lslparse reports them.  The `--deps` flag makes it emit, ahead of all other
+output, one line per included file:
+
+```
+//# depend: /abs/path/to/Shared/Include/util.h
+```
+
+The list is the set of files it successfully opened for `#include`/`#import`
+(transitively, and de-duplicated -- a header guarded against multiple inclusion
+appears once).  Paths are absolute: lslparse runs as a child of the helper in
+the same working directory (Section 7.1), so an absolute path resolves the same
+for both regardless of where either was launched.
+
+`splitDeps` removes these lines from the output before it reaches the viewer --
+they name **local filesystem paths**, which have no business in a script
+uploaded to Second Life -- and hands the `depend:` paths to the watcher.  More
+generally, **any** `//# ` line (hash then space) is treated as a tool-only
+annotation and stripped from the upload, so a future marker needs no new special
+case.  The trailing space matters: it distinguishes a marker from the `//##--`
+fences of the `-c` block (two hashes, no space), which must survive to the
+viewer.  And because a `-c` wrapped source line is prefixed with `// ` (so a
+user's own `//# depend:` line becomes `// //# depend:`, starting `// /`), only
+lslparse's own column-zero markers are matched, never anything from the user's
+source.
+
+The watcher snapshots each dependency's `(mtime, size)` and, on every tick,
+re-runs the transform when any of them changes -- overriding the sha256 touch
+guard, which only covers the scratch file (Section 9).  Each successful
+transform refreshes the set, so adding or removing an `#include` updates what is
+watched on the very next save.
 
 --------------------------------------------------------------------------
 
