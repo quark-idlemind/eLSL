@@ -1,0 +1,62 @@
+{
+  "name": "lslparse-vscode",
+  "displayName": "LSL Compiler & Optimizer",
+  "description": "Continuously compiles, optimizes and lints Linden Scripting Language (LSL) scripts using lslparse.",
+  "version": "0.1.0",
+  "publisher": "quark-idlemind",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:lsl",
+    "workspaceContains:**/*.lsl"
+  ],
+  "contributes": {
+    "configuration": {
+      "title": "LSL Parse Configuration",
+      "properties": {
+        "lslparse.executablePath": {
+          "type": "string",
+          "default": "./lslparse",
+          "description": "Path to the lslparse executable. Can be absolute, relative to the workspace root, or just the executable name if in your system PATH."
+        },
+        "lslparse.pragmas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "shrink-names",
+            "unused-params",
+            "merge-vars",
+            "auto-inline"
+          ],
+          "description": "Pragmas to pass to lslparse as optimization options (e.g. shrink-names, unused-params, merge-vars, auto-inline)."
+        },
+        "lslparse.triggerOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically run compilation on save and produce a corresponding *.lslo file."
+        },
+        "lslparse.triggerOnChange": {
+          "type": "boolean",
+          "default": true,
+          "description": "Continuously check for syntax errors as you type and highlight them in the editor."
+        },
+        "lslparse.debounceDelay": {
+          "type": "integer",
+          "default": 500,
+          "description": "Debounce delay (in milliseconds) before compiling on text change."
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.75.0"
+  }
+}
