@@ -29,7 +29,15 @@ const Source = "https://raw.githubusercontent.com/secondlife/lsl-definitions/ref
 // Schema is the json schema for the lsl_definitions.yaml file.
 const Schema = "https://raw.githubusercontent.com/secondlife/lsl-definitions/refs/heads/main/lsl_definitions.schema.json"
 
-var Cache = os.Getenv("HOME") + "/.cache/lslparse/lsl_definitions.yaml"
+var Cache string
+
+func init() {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = os.Getenv("HOME")
+	}
+	Cache = filepath.Join(home, ".cache", "lslparse", "lsl_definitions.yaml")
+}
 
 type Definitions struct {
 	Version   string              `yaml:"llsd-lsl-syntax-version,omitempty"`
@@ -355,7 +363,7 @@ func Load(source, cache string, age time.Duration) (*Definitions, error) {
 	if cache == "" {
 		return defs, nil
 	}
-	os.Mkdir(filepath.Dir(Cache), 0755)
+	os.MkdirAll(filepath.Dir(cache), 0755)
 	os.Remove(cache)
 	vprintf("Writing %s\n", cache)
 	return defs, defs.CacheFile(cache)

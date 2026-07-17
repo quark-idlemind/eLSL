@@ -1844,7 +1844,8 @@ func (x *yyLex) recordInclude(path string) {
 }
 
 func (x *yyLex) doImport(name string, decode bool) {
-	for _, path := range x.importPaths {
+	searchPaths := append([]string{filepath.Dir(x.path)}, x.importPaths...)
+	for _, path := range searchPaths {
 		path = filepath.Join(path, name)
 		if data, err := os.ReadFile(path); err == nil {
 			x.recordInclude(path)
