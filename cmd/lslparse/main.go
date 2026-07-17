@@ -81,13 +81,17 @@ func findRC(path string, flags *lslparseFlags, set *getopt.Set, stderr io.Writer
 		if data, err := ioutil.ReadFile(path); err == nil {
 			processRC(path, string(data), dict, stderr)
 		}
-		for dir != "/" {
+		for {
 			path := filepath.Join(dir, ".lslrc")
 			if data, err := ioutil.ReadFile(path); err == nil {
 				processRC(path, string(data), dict, stderr)
 				break
 			}
-			dir = filepath.Dir(dir)
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
 		}
 	}
 	for k, vs := range dict {
@@ -186,7 +190,11 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitCode
 	}
 	if len(args) == 0 {
-		findRC(".", flags, set, stderr)
+		if flags.Path != "" {
+			findRC(flags.Path, flags, set, stderr)
+		} else {
+			findRC(".", flags, set, stderr)
+		}
 	} else {
 		findRC(args[0], flags, set, stderr)
 	}
@@ -195,7 +203,7 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// all configuration is set before Parse is called.
 	p := script.New(nil) // defs loaded later; overwritten below after Load
 	p.Verbose = flags.Verbose
-	p.ImportPaths = flags.Include
+	p.ImportPaths = append(p.ImportPaths, flags.Include...)
 	if flags.Obfuscate {
 		p.Obfuscate = true
 		p.Newline = ""
