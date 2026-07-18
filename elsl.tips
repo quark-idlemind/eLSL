@@ -1,0 +1,300 @@
+# Tooltip file for the eLSL language extensions (see README.md).
+#
+# Each entry is one unindented term line followed by the tooltip body on
+# indented lines; '#' in column 0 is a comment.
+#
+# eLSL keywords are written with a leading '$' ($const, $switch, ...), but
+# editors treat '$' as punctuation rather than part of a word, so hovering
+# "$const" looks up the word "const".  Terms here are therefore the bare
+# keyword names; they also match the bare spellings enabled by
+# "#pragma enhanced" / "#pragma $NAME".
+#
+# To combine with the generated LSL definitions file, concatenate the two
+# (later entries win):  cat lsl.tips elsl.tips > all.tips
+
+# Constants and enumerations.
+const
+    $const NAME = value;
+    $const NAME ?= value;   // only if not already assigned
+    $const (
+        RED   = 1
+        GREEN = 2
+    )
+
+    eLSL compile-time constant.  Every use is replaced by its literal value
+    at compile time and arithmetic on constants is folded.  The ?= form is
+    for default values in shared header files.
+
+enum
+    $enum (
+        STATE_IDLE = 0
+        STATE_BUSY     // 1
+        STATE_ERROR    // 2
+    )
+
+    eLSL enumeration: compile-time constants whose values auto-increment
+    from the starting point.
+
+# Switch statements.
+switch
+    $switch (expr) { $case v: ... default: ... }
+    $switch { $case cond: ... }   // boolean form: each case is a condition
+
+    eLSL switch statement, compiled to an if/else-if chain.  The expression
+    is evaluated once and each case is tested in order.  Unlike C there is
+    no fall-through.  See also $ifSwitch and $returnSwitch.
+
+case
+    $case value:
+    $case v1, v2, v3:
+
+    A case within an eLSL $switch, $ifSwitch, or $returnSwitch.  Several
+    comma-separated values may share one case.  In the boolean switch form
+    ($switch with no expression) each case is a full boolean condition.
+
+default
+    LSL: the default state, entered when the script starts.
+    eLSL: inside $switch or $returnSwitch, the clause taken when no case
+    matches ($ifSwitch does not allow default).
+
+ifSwitch
+    $ifSwitch (expr) { $case v: ... }
+
+    eLSL switch variant compiled as independent if statements: every case
+    is tested even after an earlier match.  Useful when several cases can
+    apply to the same value.  default is not allowed.
+
+returnSwitch
+    $returnSwitch (expr) { $case v: ... default: ... }
+
+    eLSL switch variant where each case executes and then returns.  Useful
+    for functions that dispatch on a value and return early.
+
+break
+    $break;
+
+    eLSL: exit the enclosing switch or loop (compiled to jump and labels).
+    Standard LSL has no break statement.
+
+continue
+    $continue;
+
+    eLSL: skip the rest of the current loop body and advance to the next
+    iteration (compiled to jump and labels).  Standard LSL has no continue
+    statement.
+
+# Iteration.
+range
+    for item = $range(words) { ... }
+    for i, item = $range(words) { ... }      // index and value
+    for i, name = $range(people, 3) { ... }  // stride 3: name, age, height
+    for i, p = $range(pts) { ... }           // struct array: p is a struct
+
+    eLSL strided list iteration: generates foreach boilerplate for simple
+    lists, strided record lists, and $struct arrays.  Either target may be
+    discarded with $_.  See also $egnar (reverse iteration).
+
+egnar
+    for s = $egnar(words) { ... }   // last element first
+
+    eLSL reverse list iteration ($range spelled backwards), stride 1.
+
+_
+    for i, $_ = $range(words) { ... }   // index only
+    idx, $_ = $find(people, ID: who);   // index only
+
+    $_ discards a target in two-target $range and $find forms.  Bare _ is
+    enabled with #pragma $_.
+
+goto
+    goto label;   // same as: jump label;
+
+    eLSL alias for LSL's jump.  Labels may be written @label; (LSL style)
+    or label: (C style).
+
+# Functions.
+inline
+    $inline say(string msg) { llOwnerSay(msg); }
+
+    eLSL: force this function to be expanded at every call site; its
+    definition emits nothing.  A $inline function that cannot be expanded
+    (recursive, or void used as an expression) is a compile error.  See
+    also $no_inline, $return, and the auto-inline pragma.
+
+no_inline
+    $no_inline log(string m) { llOwnerSay(m); }
+
+    eLSL: never inline this function, even when the auto-inline pragma
+    would find it profitable.  Use when inlining would grow the script.
+
+return
+    LSL: return or return expr; leaves the current function.
+    eLSL: inside a void $inline function, $return; returns early from the
+    inlined body (a value-returning $inline function uses plain return).
+
+alias
+    $alias say = llOwnerSay;
+
+    eLSL global function alias: every call to the new name is replaced by
+    the existing function.
+
+event
+    LSL: reserved keyword.
+    eLSL: $event name(params); declares a custom event type, for events
+    Second Life has added but the compiler does not yet know.
+
+# Initialization.
+init
+    $init { ... }
+    $init name { ... }
+
+    eLSL initialization block: runs exactly once when the script first
+    starts, guarded by a flag, even if state_entry re-runs.  A named block
+    is kept only if function name survives dead-code elimination.
+
+# Structures.
+struct
+    $struct Point { X integer  Y integer }   // type (global only)
+    $struct Point p = $struct Point{X: 3, Y: 4};
+    $struct Point []pts;                     // array variable
+    pts += $struct Point{X: n, Y: m};        // append
+    x = pts[i].X;  p.Y = 10;  e = pts[i];  sub = pts[i:j];
+
+    eLSL compile-time record type over primitive LSL fields.  Struct
+    variables compile to plain lists; field access becomes llList2X /
+    llListReplaceList calls.  See also $find, $range, and $len.
+
+find
+    $find(arr, Field: value)          // first struct entry with Field == value
+    idx, e = $find(arr, Field: value) // index and entry; -1/[] if no match
+    $find($data, pat[, start[, count]])  // llLinksetDataFindKeys
+
+    eLSL search: on a $struct array, locates the first entry whose field
+    equals the value (one llListFindStrided call).  On $data, finds linkset
+    data keys matching a POSIX-extended regular expression.
+
+# Compile-time builtins.
+len
+    $len(str)      // string length
+    $len(lst)      // list length
+    $len(arr)      // $struct array element count
+    $len($data)    // llLinksetDataCountKeys()
+
+    eLSL length builtin; folded to a constant when the argument is
+    constant.
+
+char
+    integer tab = $char(9);   // integer to single-character string: $char(N)
+    integer nl  = '\n';       // character literal: code point as integer
+
+    eLSL: $char(N) converts an integer to a one-character string constant
+    at compile time.  Single-quoted character literals are integer
+    constants equal to the character's Unicode code point.
+
+error
+    $error("msg");
+
+    eLSL: emit a compile-time error and stop compilation.  Useful with
+    #ifdef to reject bad configurations.
+
+getPrimNames
+    $getPrimNames(...)
+
+    eLSL builtin that generates prim-detection helper functions.
+
+__LINE__
+    Current source line number as an integer constant (eLSL builtin).
+
+__PATH__
+    Current source file path as a string constant (eLSL builtin).
+
+__DATE__
+    Build date/time as a string constant, YYYY:MM:DD-HH:MM:SS (eLSL
+    builtin).
+
+# Linkset data native syntax.
+data
+    $data[k]               // llLinksetDataRead(k)
+    $data[k] = v           // llLinksetDataWrite(k, v)
+    $data[k, pass]         // protected read
+    $data[k, pass] = v     // protected write
+
+    eLSL native syntax for the Linkset Data API.  See also $delete,
+    $deleteFound, $find, $keys, $cap, and $len.
+
+delete
+    $delete($data, k)        // llLinksetDataDelete(k)
+    $delete($data, k, pass)  // llLinksetDataDeleteProtected(k, pass)
+
+    eLSL: delete a linkset data key.
+
+deleteFound
+    $deleteFound($data, pat)        // llLinksetDataDeleteFound(pat, "")
+    $deleteFound($data, pat, pass)  // llLinksetDataDeleteFound(pat, pass)
+
+    eLSL: delete linkset data keys matching a regular expression.  The
+    pass is matched exactly against each key's protection (open keys have
+    the empty password), so the two-argument form deletes only open keys.
+    Returns [deleted, matched-but-skipped].
+
+keys
+    $keys($data)                  // llLinksetDataListKeys(0, 65536)
+    $keys($data, start[, count])  // llLinksetDataListKeys(start, count)
+
+    eLSL: list linkset data key names.
+
+cap
+    $cap($data)   // llLinksetDataAvailable()
+
+    eLSL: bytes still available in the linkset data store.
+
+# Types.
+int
+    $int n;   // same as: integer n;
+
+    eLSL alias for integer.
+
+void
+    $void doSomething() { ... }
+
+    eLSL: explicit no-return-value marker for a function declaration;
+    purely for readability, identical to omitting the return type.
+
+# Optimizer annotations.
+noSideEffect
+    $noSideEffect(myFunc);
+
+    eLSL optimizer hint: myFunc has no side effects, so calls whose return
+    value is unused may be eliminated.
+
+hasSideEffect
+    $hasSideEffect(myFunc);
+
+    eLSL optimizer hint: myFunc has side effects; never remove its calls
+    even when the return value is discarded.
+
+reference
+    $reference(myFunc);
+
+    eLSL: prevent a function from being removed as dead code even when no
+    call site is visible (callbacks, computed dispatch).
+
+idempotent
+    $idempotent(funcName, "always"|"never"|"rezzed");
+
+    eLSL annotation reserved for a future optimization; accepted and
+    parsed but currently a no-op.
+
+# Stencils.
+stencil
+    $stencil newDialog(integer .base = 0x80000) {
+        integer .Chan;
+        integer .NewChan() { ... }
+    }
+    newDialog(Magic);            // instance; members: Magic.Chan, ...
+    newDialog(Wizard, 0x100000);
+
+    eLSL compile-time instantiation: a stencil bundles per-instance state
+    and functions (members marked with a leading dot) and stamps them out
+    per instance with no runtime representation.  Instantiation parameters
+    are compile-time constants.  See Documentation/Stencil-Design.md.
