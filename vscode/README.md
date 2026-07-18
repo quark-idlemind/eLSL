@@ -49,7 +49,7 @@ If you want to package the extension into a `.vsix` file to install it on other 
 1. Open your terminal in the `vscode` directory.
 2. Run the packaging command using `npx` (which downloads and runs the official `@vscode/vsce` package manager tool):
    ```bash
-   npx @vscode/vsce package --allow-missing-repository --skip-license
+   npx @vscode/vsce package --allow-missing-repository
    ```
 3. This will create a file named `lslparse-vscode-0.1.0.vsix` in the directory.
 

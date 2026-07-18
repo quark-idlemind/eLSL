@@ -4,6 +4,7 @@
   "description": "Continuously compiles, optimizes and lints Linden Scripting Language (LSL) scripts using lslparse.",
   "version": "0.1.0",
   "publisher": "quark-idlemind",
+  "license": "Apache-2.0",
   "engines": {
     "vscode": "^1.75.0"
   },
