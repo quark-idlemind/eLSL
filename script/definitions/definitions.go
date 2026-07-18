@@ -40,12 +40,14 @@ func init() {
 }
 
 type Definitions struct {
-	Version   string              `yaml:"llsd-lsl-syntax-version,omitempty"`
-	Constants map[string]Constant `yaml:"constants,omitempty"`
-	Events    map[string]Event    `yaml:"events,omitempty"`
-	Functions map[string]Function `yaml:"functions,omitempty"`
-	Types     map[string]ToolTip  `yaml:"types,omitempty"`
-	Controls  map[string]ToolTip  `yaml:"controls,omitempty"`
+	Version         string                    `yaml:"llsd-lsl-syntax-version,omitempty"`
+	Enums           map[string]Enum           `yaml:"enums,omitempty"`
+	Constants       map[string]Constant       `yaml:"constants,omitempty"`
+	Events          map[string]Event          `yaml:"events,omitempty"`
+	Functions       map[string]Function       `yaml:"functions,omitempty"`
+	Types           map[string]ToolTip        `yaml:"types,omitempty"`
+	Controls        map[string]Control        `yaml:"controls,omitempty"`
+	BuilderRulesets map[string]BuilderRuleset `yaml:"builder-rulesets,omitempty"`
 }
 
 type ToolTip struct {
@@ -53,52 +55,106 @@ type ToolTip struct {
 	ToolTip string `yaml:"tooltip,omitempty"`
 }
 
+// Control describes an entry in the controls section (keywords such as
+// state, return, etc).  Unlike other sections, its deprecated field is a
+// plain boolean rather than the shared deprecated object, because this
+// section is copied verbatim to keywords_lsl.xml.
+type Control struct {
+	Deprecated bool   `yaml:"deprecated,omitempty"` // This keyword has been deprecated.
+	ToolTip    string `yaml:"tooltip,omitempty"`
+}
+
+// Enum documents the relationship between LSL's functions and constants.
+type Enum struct {
+	Deprecated     any      `yaml:"deprecated,omitempty"`
+	Enum           string   `yaml:"enum,omitempty"`         // The enum portion of this enum+flag.
+	Flag           string   `yaml:"flag,omitempty"`         // The flag portion of this enum+flag.
+	Mask           string   `yaml:"mask,omitempty"`         // The mask to extract the enum portion of this enum+flag.
+	OtherValues    bool     `yaml:"other-values,omitempty"` // This parameter accepts values outside the defined enum.
+	Prefix         string   `yaml:"prefix,omitempty"`       // The prefix common to all member constants.
+	SLuaDeprecated any      `yaml:"slua-deprecated,omitempty"`
+	SpecialMembers []string `yaml:"special-members,omitempty,flow"` // Valid member names whose value violates the validation rules.
+	ToolTip        string   `yaml:"tooltip,omitempty"`
+	Type           string   `yaml:"type,omitempty"` // One of: enum, flag, enum+flag, param-dict, param-list.
+}
+
 type Constant struct {
-	Deprecated     any    `yaml:"deprecated,omitempty"`
-	Private        bool   `yaml:"private,omitempty"` // Should this function be omitted from the generated documentation.
-	SLuaDeprecated any    `yaml:"slua-deprecated,omitempty"`
-	SLuaRemoved    bool   `yaml:"slua-removed,omitempty"`
-	SLuaType       string `yaml:"slua-type,omitempty"`
-	ToolTip        string `yaml:"tooltip,omitempty"`
-	Type           string `yaml:"type,omitempty"`
-	Value          string `yaml:"value,omitempty"`
+	Access         string          `yaml:"access,omitempty"`  // Access mode: arg, read, write, or read/write.
+	Default        any             `yaml:"default,omitempty"` // The default value.
+	Deprecated     any             `yaml:"deprecated,omitempty"`
+	Details        string          `yaml:"details,omitempty"`        // Additional information.
+	Enum           string          `yaml:"enum,omitempty"`           // A category of constants valid for this value.
+	MemberOf       []string        `yaml:"member-of,omitempty,flow"` // The enums this constant is a member of, if any.
+	PrettyName     string          `yaml:"pretty-name,omitempty"`    // Override the auto-generated property alias when used as a table-ruleset key.
+	Private        bool            `yaml:"private,omitempty"`        // Should this constant be omitted from the generated documentation.
+	Range          []any           `yaml:"range,omitempty,flow"`     // The start and end values.
+	SLuaDeprecated any             `yaml:"slua-deprecated,omitempty"`
+	SLuaRemoved    bool            `yaml:"slua-removed,omitempty"`
+	SLuaType       string          `yaml:"slua-type,omitempty"`
+	ToolTip        string          `yaml:"tooltip,omitempty"`
+	Type           string          `yaml:"type,omitempty"`
+	Value          string          `yaml:"value,omitempty"`
+	Values         []ConstantValue `yaml:"values,omitempty"`     // A list of values associated to the constant.
+	ValueType      string          `yaml:"value-type,omitempty"` // For rule-tag constants, the type of the value that follows this constant in the list.
+}
+
+// ConstantValue is one of the values associated to a Constant.
+type ConstantValue struct {
+	Access    string `yaml:"access,omitempty"`     // Access mode: arg, read, write, or read/write.
+	Default   any    `yaml:"default,omitempty"`    // The default value.
+	Details   string `yaml:"details,omitempty"`    // Additional information.
+	Enum      string `yaml:"enum,omitempty"`       // A category of constants valid for this value.
+	Name      string `yaml:"name,omitempty"`       // The name of this value.
+	Range     []any  `yaml:"range,omitempty,flow"` // The start and end values.
+	ValueType string `yaml:"value-type,omitempty"` // For rule-tag constants, the type of the value that follows this constant in the list.
 }
 
 type Event struct {
 	Arguments         []map[string]Type `yaml:"arguments,omitempty,flow"`
+	Categories        []string          `yaml:"categories,omitempty,flow"` // The categories the event belongs to.
 	Deprecated        any               `yaml:"deprecated,omitempty"`
 	DetectedSemantics bool              `yaml:"detected-semantics,omitempty"` // If true, the event or function is involved in the DetectedEvent wrapper in SLua
 	SLuaDeprecated    any               `yaml:"slua-deprecated,omitempty"`
 	SLuaRemoved       bool              `yaml:"slua-removed,omitempty"`
 	ToolTip           string            `yaml:"tooltip,omitempty"`
+	UsesEnum          any               `yaml:"uses-enum,omitempty"` // An enum name (string) or list of constant names ([]string).
 }
 
 type Type struct {
-	AssetSemantics bool   `yaml:"asset-semantics,omitempty"` // If true this argument represents an inventory item and can accept either name or uuid
-	BoolSemantics  bool   `yaml:"bool-semantics,omitempty"`  // If true then the returned integer represents a boolean 1 or 0
-	IndexSemantics bool   `yaml:"index-semantics,omitempty"` // If true then the returned integer from this function represents 0 based index
-	SLuaType       string `yaml:"slua-type,omitempty"`
-	ToolTip        string `yaml:"tooltip,omitempty"`
-	Type           string `yaml:"type,omitempty"`
+	AssetSemantics    bool   `yaml:"asset-semantics,omitempty"`     // If true this argument represents an inventory item and can accept either name or uuid
+	BoolSemantics     bool   `yaml:"bool-semantics,omitempty"`      // If true then the returned integer represents a boolean 1 or 0
+	EnumSemantics     string `yaml:"enum-semantics,omitempty"`      // This argument's integer value represents a value of the named enum
+	IndexSemantics    bool   `yaml:"index-semantics,omitempty"`     // If true then the returned integer from this function represents 0 based index
+	ParamSemantics    string `yaml:"param-semantics,omitempty"`     // This argument's list value represents a parameter list to set
+	ParamGetSemantics string `yaml:"param-get-semantics,omitempty"` // This argument's list value represents a parameter list to get
+	Range             []any  `yaml:"range,omitempty,flow"`          // The minimum and maximum valid values as [min, max]
+	Ruleset           string `yaml:"ruleset,omitempty"`             // Name of a builder-ruleset for automatic dict-to-list coercion
+	SLuaType          string `yaml:"slua-type,omitempty"`
+	ToolTip           string `yaml:"tooltip,omitempty"`
+	Type              string `yaml:"type,omitempty"`
 }
 
 type Function struct {
 	Arguments          []map[string]Type `yaml:"arguments,omitempty,flow"`
-	AssetSemantics     bool              `yaml:"asset-semantics,omitempty"`    // If true this argument represents an inventory item and can accept either name or uuid
-	BoolSemantics      bool              `yaml:"bool-semantics,omitempty"`     // If true then the returned integer represents a boolean 1 or 0
-	Deprecated         any               `yaml:"deprecated,omitempty"`         // Has this function been deprecated.
-	DetectedSemantics  bool              `yaml:"detected-semantics,omitempty"` // If true, the event or function is involved in the DetectedEvent wrapper in SLua
-	Energy             float64           `yaml:"energy,omitempty"`             // Script energy consumed by the function. (When in doubt just use 10.0)
-	Experience         bool              `yaml:"experience,omitempty"`         // If true, this function requires an experience to be set for the script to compile.
-	FuncID             int               `yaml:"func-id,omitempty"`            // The LSO function identifier, (See comment at the top of this file.)
-	GodMode            bool              `yaml:"god-mode,omitempty"`           // If true, this function can only be executed in god mode.
-	IndexSemantics     bool              `yaml:"index-semantics,omitempty"`    // If true then the returned integer from this function represents 0 based index
-	LindenExperience   bool              `yaml:"linden-experience,omitempty"`  // If true, this function requires a linden-owned experience.
-	MonoSleep          float64           `yaml:"mono-sleep,omitempty"`         // Sleep in the mono script runtime
-	MustUse            bool              `yaml:"must-use,omitempty"`           // If true or `pure` is true, then the functions return value should not be discarded, as it serves no other purpose
-	Native             bool              `yaml:"native,omitempty"`             // If true, this function must use a native implementation for non-LSO VMs.
-	Private            bool              `yaml:"private,omitempty"`            // Should this function be omitted from the generated documentation.
-	Pure               bool              `yaml:"pure,omitempty"`               // Is the function guaranteed to have no side effects.
+	AssetSemantics     bool              `yaml:"asset-semantics,omitempty"`     // If true this argument represents an inventory item and can accept either name or uuid
+	BoolSemantics      bool              `yaml:"bool-semantics,omitempty"`      // If true then the returned integer represents a boolean 1 or 0
+	Categories         []string          `yaml:"categories,omitempty,flow"`     // The categories the function belongs to.
+	Deprecated         any               `yaml:"deprecated,omitempty"`          // Has this function been deprecated.
+	DetectedSemantics  bool              `yaml:"detected-semantics,omitempty"`  // If true, the event or function is involved in the DetectedEvent wrapper in SLua
+	Energy             float64           `yaml:"energy,omitempty"`              // Script energy consumed by the function. (When in doubt just use 10.0)
+	EnumSemantics      string            `yaml:"enum-semantics,omitempty"`      // The returned integer represents a value of the named enum.
+	Experience         bool              `yaml:"experience,omitempty"`          // If true, this function requires an experience to be set for the script to compile.
+	FuncID             int               `yaml:"func-id,omitempty"`             // The LSO function identifier, (See comment at the top of this file.)
+	GodMode            bool              `yaml:"god-mode,omitempty"`            // If true, this function can only be executed in god mode.
+	IndexSemantics     bool              `yaml:"index-semantics,omitempty"`     // If true then the returned integer from this function represents 0 based index
+	LindenExperience   bool              `yaml:"linden-experience,omitempty"`   // If true, this function requires a linden-owned experience.
+	MonoSleep          float64           `yaml:"mono-sleep,omitempty"`          // Sleep in the mono script runtime
+	MustUse            bool              `yaml:"must-use,omitempty"`            // If true or `pure` is true, then the functions return value should not be discarded, as it serves no other purpose
+	Native             bool              `yaml:"native,omitempty"`              // If true, this function must use a native implementation for non-LSO VMs.
+	OtherValues        bool              `yaml:"other-values,omitempty"`        // Overwrites the other-values field in the category of constants.
+	ParamGetSemantics  string            `yaml:"param-get-semantics,omitempty"` // The returned list represents a list of the requested parameter values.
+	Private            bool              `yaml:"private,omitempty"`             // Should this function be omitted from the generated documentation.
+	Pure               bool              `yaml:"pure,omitempty"`                // Is the function guaranteed to have no side effects.
 	RequiresPermission []string          `yaml:"requires-permission,omitempty"`
 	Return             string            `yaml:"return,omitempty"`          // Return type of the function.
 	Sleep              float64           `yaml:"sleep,omitempty"`           // Additional sleep time imposed by the script after this function completes.
@@ -108,6 +164,39 @@ type Function struct {
 	SluaType           string            `yaml:"slua-type,omitempty"`       // More specific argument type for slua type-checking.
 	ToolTip            string            `yaml:"tooltip,omitempty"`
 	TypeArguments      []string          `yaml:"type-arguments,omitempty"` // type variables used for generic type-checking this slua function.
+	UsesEnum           any               `yaml:"uses-enum,omitempty"`      // An enum name (string) or list of constant names ([]string).
+}
+
+// BuilderRuleset is a ruleset that codegens into a fluent-builder SLua class.
+type BuilderRuleset struct {
+	DispatchFn   string                 `yaml:"dispatch-fn,omitempty"`        // (table only) ll.* function name whose signature drives code generation.
+	Enum         string                 `yaml:"enum,omitempty"`               // Name of the LSL enum backing this ruleset.
+	FillerTokens []string               `yaml:"filler-tokens,omitempty,flow"` // (table optional) Tokens stripped from member names when generating pretty property aliases.
+	FlagEnum     string                 `yaml:"flag-enum,omitempty"`          // (table optional) Name of the LSL flag enum whose bits are exposed as boolean properties.
+	FlagField    string                 `yaml:"flag-field,omitempty"`         // (table optional) Name of the integer property that flag-enum bits are ORed into.
+	FlagMask     string                 `yaml:"flag-mask,omitempty"`          // (table optional) Suffix stripped from each flag constant name before tokenizing.
+	LuaFn        string                 `yaml:"lua-fn,omitempty"`             // (table only) Lua function name exposed in lua-module.
+	LuaModule    string                 `yaml:"lua-module,omitempty"`         // (table only) Lua global module name.
+	LuaType      string                 `yaml:"lua-type,omitempty"`           // (table only) Lua type name within the module.
+	Rules        map[string]BuilderRule `yaml:"rules,omitempty"`              // (builder only) Map of rule constant names to their rule definitions.
+	Type         string                 `yaml:"type,omitempty"`               // The kind of fluent interface this ruleset generates: builder or table.
+}
+
+// BuilderRule is one rule of a builder-type BuilderRuleset.
+type BuilderRule struct {
+	FaceTarget  bool             `yaml:"face-target,omitempty"`  // This rule targets a specific face.
+	MethodName  string           `yaml:"method-name,omitempty"`  // Override the derived SLua builder method name.
+	Nullable    bool             `yaml:"nullable,omitempty"`     // This rule's params may all be NULL.
+	Params      [][]string       `yaml:"params,omitempty,flow"`  // An array of parameter [type, name] pairs.
+	VariantEnum string           `yaml:"variant-enum,omitempty"` // Name of the LSL enum whose members key into each variant's applies-to.
+	Variants    []BuilderVariant `yaml:"variants,omitempty"`     // Variants whose additional params depend on the discriminator value.
+	VariantsOn  string           `yaml:"variants-on,omitempty"`  // Name of the discriminator parameter (must appear in params).
+}
+
+// BuilderVariant is one variant of a BuilderRule with a discriminator.
+type BuilderVariant struct {
+	AppliesTo []string   `yaml:"applies-to,omitempty,flow"` // Members of the rule's variant-enum for which this variant applies.
+	Params    [][]string `yaml:"params,omitempty,flow"`     // An array of parameter [type, name] pairs.
 }
 
 func readTo(r io.Reader, b byte) error {
@@ -253,8 +342,10 @@ func cleanArguments(args []map[string]Type) {
 func (d *Definitions) Cache(w io.Writer) error {
 	// There needs to be at least one comment in the output
 	fmt.Fprint(w, "#\n")
+	d.Enums = nil
 	d.Types = nil
 	d.Controls = nil
+	d.BuilderRulesets = nil
 
 	for name, c := range d.Constants {
 		if c.Type == "string" {
