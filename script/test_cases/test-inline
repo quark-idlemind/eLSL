@@ -217,3 +217,23 @@ OUTPUT:
 			return;
 		llOwnerSay((string)a);
 	}
+
+NAME:	test0075
+INPUT:	bar
+	integer a;
+	$inline foo() {
+		if (a) {
+			$return;
+		}
+		llOwnerSay("x");
+	}
+	bar() { foo(); llOwnerSay("after"); }
+OUTPUT:
+	integer a;
+	
+	bar() {
+		if (a)
+			return;
+		llOwnerSay("x");
+		llOwnerSay("after");
+	}

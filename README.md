@@ -692,10 +692,15 @@ $inline integer max(integer a, integer b) {
 }
 ```
 
-Inside a void `$inline` function, `$return;` returns early from the inlined
-body -- after expansion it becomes a jump past the rest of the expanded code.
-(`$return` is only valid in a void `$inline` function; a value-returning
-`$inline` function uses plain `return expr;` as the `max` example above does.)
+Inside a void `$inline` function, `$return;` returns from the **enclosing
+function or event handler** -- the caller into which the body was expanded --
+not merely from the inlined body.  It lets an inline act as a guard that can
+abort its caller, e.g. `$inline require(integer ok) { if (!ok) $return; }`.
+This is distinct from a plain void `return;`, which exits only the inlined body
+and lets the caller continue after the call site (it expands to a jump past the
+rest of the expanded code).  (`$return` is only valid in a void `$inline`
+function; a value-returning `$inline` function uses plain `return expr;` as the
+`max` example above does.)
 
 `$inline` is a *forced* directive: the function is always expanded, regardless
 of cost, and its definition emits nothing.  It is implemented by the same
