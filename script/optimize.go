@@ -101,6 +101,21 @@ func (s *Script) Translate() (okay bool) {
 		s.Globals.Globals = ng
 	}
 
+	// CollectInits (above) moved every $init block out of Globals into
+	// s.Inits; CheckInit is what injects them into state_entry.  CheckInit
+	// normally runs in Optimize, which is skipped under #pragma no-optimize --
+	// so without this the collected init blocks would silently vanish from
+	// --noopt / --pp output.  Run it here for that case only: the optimized
+	// path still calls CheckInit later (after dead-code elision, so the
+	// named-$init/reachability coupling holds), and the two paths are mutually
+	// exclusive, so there is no double injection.  With no elision under
+	// no-optimize, every $init (named or not) is emitted, which is correct --
+	// nothing is dead here.
+	if s.lexer.pragmas["no-optimize"] {
+		s.CheckInit()
+		s.reparentIfNeeded()
+	}
+
 	return true
 }
 

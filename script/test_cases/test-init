@@ -226,3 +226,36 @@ OUTPUT:
 			myChannel = (integer)("0x" + llGetSubString(llSHA1String((string)llGetOwner() + "abc"), 0, 7)) + 1; llListen(myChannel, "", "", "");
 		}
 	 }
+
+NAME:	unnamed $init runs once across state re-entry (no-optimize + optimized)
+INPUT:
+	integer entries;
+	integer initruns;
+	$init { initruns = initruns + 1; }
+	default {
+	    state_entry() {
+	        entries = entries + 1;
+	        llOwnerSay((string)entries + " " + (string)initruns);
+	        if (entries == 1) state two;
+	    }
+	}
+	state two {
+	    state_entry() { state default; }
+	}
+RESULT:
+	1 1
+	2 1
+
+NAME:	named $init runs when its function is reachable (no-optimize + optimized)
+INPUT:
+	integer flag;
+	$init setup { flag = 42; }
+	setup() { flag = flag + 1; }
+	default {
+	    state_entry() {
+	        setup();
+	        llOwnerSay((string)flag);
+	    }
+	}
+RESULT:
+	43
