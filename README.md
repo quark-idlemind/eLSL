@@ -874,6 +874,19 @@ The slice bounds follow LSL's inclusive convention: `points[i:j]` includes
 elements `i` through `j`.  The extracted singleton or array can be used with
 all normal struct field-access syntax.
 
+A whole element may also be **assigned** from a struct value of the same type:
+
+```
+points[i] = e;                       // list: llListReplaceList(points, e, i*2, i*2+1)
+points[i] = $struct Point{X: 3, Y: 4};
+```
+
+The right-hand side must be a single struct of the array's element type -- a
+struct literal or a struct singleton variable.  A struct-array value, a
+different struct type, or a plain list is rejected at compile time (assign the
+fields individually with `points[i].Field = ...` for anything else).  Range
+writes (`points[i:j] = sub`) are not supported.
+
 ### Searching arrays with $find
 
 `$find(arr, Field: value)` locates the first entry in a struct array `arr`
@@ -952,9 +965,12 @@ the caller's variable.
 - Variable-index array access (`points[i].X`) emits a multiplication at
   runtime (`2*i + 0`).  For small structs in tight loops this is cheap; wide
   structs with many fields incur proportionally more work.
-- Range writes on struct arrays (`arr[i:j] = sub`) are not supported.
+- Range writes on struct arrays (`arr[i:j] = sub`) are not supported; they are
+  rejected at compile time.  Single-element writes (`arr[i] = e`) are supported
+  when the right-hand side is a struct of the array's element type.
 - Single-element array access (`arr[i].X`, `arr[i].X = v`, `arr[i].X += v`,
-  and singleton extraction `Point e = arr[i]`) duplicates the index `i` in the
+  `arr[i] = e`, and singleton extraction `Point e = arr[i]`) duplicates the
+  index `i` in the
   lowered list calls.  A pure "simple math" index (a constant, a variable
   read, or an arithmetic combination such as `i + 1`) is left duplicated --
   evaluating it twice is harmless.  An index that could have a side effect

@@ -583,9 +583,12 @@ func (s *Script) hoistStructArrayIndices() {
 				consider(t, t.Index, t, nil)
 			}
 		case *Slice:
-			// Singleton extraction arr[i] on a struct array duplicates the
-			// index across the lowered llList2List start/stop slots.
-			if t.Value != nil || t.Start != t.Stop {
+			// A single-index struct-array slice duplicates the index across
+			// the lowered list-call start/stop slots -- both for singleton
+			// extraction (arr[i], Value==nil, -> llList2List) and single-element
+			// write (arr[i] = e, Value!=nil, -> llListReplaceList).  A range
+			// keeps distinct bounds and is handled (or rejected) elsewhere.
+			if t.Start != t.Stop {
 				return true
 			}
 			lv, ok := t.LHS.(*LValue)
@@ -750,7 +753,7 @@ func (s *Script) expandStructCompoundAssign(b *Binop, ref *StructFieldRef) bool 
 func (s *Script) scaleStructArraySlices() {
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		sl, ok := n.(*Slice)
-		if !ok || sl.Value != nil {
+		if !ok {
 			return true
 		}
 		lv, ok := sl.LHS.(*LValue)
@@ -766,13 +769,61 @@ func (s *Script) scaleStructArraySlices() {
 			return true
 		}
 		N := len(st.Fields)
-		if N <= 1 {
-			return true
-		}
 
 		origStart := sl.Start
 		origStop := sl.Stop
 		isSingle := (origStart == origStop) // pointer equality: grammar sets both to same node
+
+		// --- Assignment target: arr[i] = v or arr[i:j] = sub ---
+		//
+		// Without this branch a struct-array write falls through to the generic
+		// list lowering (llListReplaceList with the RAW, unscaled indices),
+		// silently corrupting the list -- a read at the same struct index no
+		// longer round-trips.  Range writes are rejected outright; single-
+		// element writes are supported only for a same-type struct value.
+		if sl.Value != nil {
+			if !isSingle {
+				// arr[i:j] = sub: the RHS length need not match the range, so
+				// there is no safe flat-list lowering.  Documented as
+				// unsupported (README Limitations); reject rather than miscompile.
+				sl.yy.Errorf("range assignment to a struct array (`%v[i:j] = ...`) is not supported; assign elements individually", lv)
+				return true
+			}
+			// arr[i] = rhs is supported only when rhs is a struct value of the
+			// SAME type -- not a struct array, not a different struct type, not
+			// a plain list.  Anything else is rejected rather than miscompiled.
+			rName, rArray, rIsStruct := rhsStructInfo(sl.Value)
+			if !rIsStruct || rArray || rName != structName {
+				sl.yy.Errorf("struct-array element assignment `%v[i] = ...` requires a single %q struct value; assign fields individually (`%v[i].Field = ...`) otherwise", lv, structName, lv)
+				return true
+			}
+			// A side-effecting index would be duplicated across the two
+			// llListReplaceList slots; require simple math (mirrors the read
+			// and field-write paths, which hoist or reject such indices).
+			if !indexIsSimpleMath(origStart) {
+				sl.yy.Errorf("struct array index with side effects: hoist `%v` into a local variable before the element assignment", origStart)
+				return true
+			}
+			if N > 1 {
+				// arr[i] = rhs -> llListReplaceList(arr, rhs, i*N, i*N + N-1).
+				sl.Start = structIdxScale(origStart, N, sl.yy)
+				sl.Stop = &Binop{
+					yy:    sl.yy,
+					Op:    '+',
+					Left:  structIdxScale(origStart.Clone().(Expression), N, sl.yy),
+					Right: &IntConstant{yy: sl.yy, Val: int32(N - 1)},
+				}
+				s.needsReparent = true
+			}
+			// N == 1: a single-field struct occupies one slot, so the raw index
+			// is already correct; leave Start/Stop unchanged.
+			return true
+		}
+
+		// --- Read slice: arr[i] or arr[i:j] ---
+		if N <= 1 {
+			return true
+		}
 
 		// Singleton element extraction (arr[i]) duplicates the index expression
 		// across the start and stop slots of the lowered llList2List call.
@@ -797,18 +848,26 @@ func (s *Script) scaleStructArraySlices() {
 				Right: &IntConstant{yy: sl.yy, Val: int32(N - 1)},
 			}
 		} else {
-			// pairs[i:j] -> llList2List(pairs, i*N, (j+1)*N - 1)
+			// pairs[i:j] -> llList2List(pairs, i*N, (j+1)*N - 1).  The (j+1)
+			// subexpression must be wrapped in a CompoundExpression: it is the
+			// left operand of a '*', and Binop.String() prints no precedence
+			// parentheses, so a bare `j + 1 * N - 1` would (in unoptimized
+			// output, where the tree is not constant-folded away) reparse as
+			// `j + (1*N) - 1` and compute the wrong Stop index.
 			sl.Stop = &Binop{
 				yy: sl.yy,
 				Op: '-',
 				Left: &Binop{
 					yy: sl.yy,
 					Op: '*',
-					Left: &Binop{
-						yy:    sl.yy,
-						Op:    '+',
-						Left:  origStop,
-						Right: &IntConstant{yy: sl.yy, Val: 1},
+					Left: &CompoundExpression{
+						yy: sl.yy,
+						Expr: &Binop{
+							yy:    sl.yy,
+							Op:    '+',
+							Left:  origStop,
+							Right: &IntConstant{yy: sl.yy, Val: 1},
+						},
 					},
 					Right: &IntConstant{yy: sl.yy, Val: int32(N)},
 				},
@@ -818,6 +877,26 @@ func (s *Script) scaleStructArraySlices() {
 		s.needsReparent = true
 		return true
 	})
+}
+
+// rhsStructInfo reports the struct type of an assignment right-hand side, used
+// to validate a struct-array element write (`arr[i] = rhs`).  It recognizes a
+// struct literal (`$struct T{...}`) and a reference to a struct-typed variable;
+// any other expression is reported as not-a-struct so the caller can reject it.
+// Runs before ExpandStructs lowers literals/variables, so the type info is
+// still present on the nodes.
+func rhsStructInfo(e Expression) (name string, isArray, isStruct bool) {
+	switch t := e.(type) {
+	case *StructLiteral:
+		return t.StructName, false, true
+	case *LValue:
+		if t.Source != nil {
+			if n, a := structNodeInfo(t.Source.Node); n != "" {
+				return n, a, true
+			}
+		}
+	}
+	return "", false, false
 }
 
 // structIdxScale returns expr * N, or expr itself when N == 1.

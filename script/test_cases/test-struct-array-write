@@ -1,0 +1,167 @@
+NAME:	struct-array element write (literal) round-trips
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	default {
+	    state_entry() {
+	        $struct Point []pts = {
+	            $struct Point{X:1, Y:2},
+	            $struct Point{X:3, Y:4},
+	            $struct Point{X:5, Y:6}
+	        };
+	        pts[1] = $struct Point{X:30, Y:40};
+	        llOwnerSay((string)pts[1].X);
+	        llOwnerSay((string)pts[1].Y);
+	        llOwnerSay(llList2CSV(pts));
+	    }
+	}
+RESULT:
+	30
+	40
+	1, 2, 30, 40, 5, 6
+
+NAME:	struct-array element write from same-type singleton variable
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	default {
+	    state_entry() {
+	        $struct Point []pts = {
+	            $struct Point{X:1, Y:2},
+	            $struct Point{X:3, Y:4},
+	            $struct Point{X:5, Y:6}
+	        };
+	        $struct Point single = $struct Point{X:88, Y:99};
+	        pts[2] = single;
+	        llOwnerSay((string)pts[2].X);
+	        llOwnerSay((string)pts[2].Y);
+	        llOwnerSay(llList2CSV(pts));
+	    }
+	}
+RESULT:
+	88
+	99
+	1, 2, 3, 4, 88, 99
+
+NAME:	err struct-array range write is unsupported
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	default {
+	    state_entry() {
+	        $struct Point []pts = { $struct Point{X:1,Y:2}, $struct Point{X:3,Y:4} };
+	        $struct Point []sub = { $struct Point{X:7,Y:8} };
+	        pts[0:1] = sub;
+	    }
+	}
+ERROR:
+	range assignment to a struct array
+
+NAME:	err struct-array element write from an array
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	default {
+	    state_entry() {
+	        $struct Point []pts = { $struct Point{X:1,Y:2}, $struct Point{X:3,Y:4} };
+	        $struct Point []other = { $struct Point{X:7,Y:8} };
+	        pts[0] = other;
+	    }
+	}
+ERROR:
+	requires a single "Point" struct value
+
+NAME:	err struct-array element write of wrong struct type
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	$struct Pair {
+	    A integer
+	    B integer
+	}
+	default {
+	    state_entry() {
+	        $struct Point []pts = { $struct Point{X:1,Y:2} };
+	        pts[0] = $struct Pair{A:7,B:8};
+	    }
+	}
+ERROR:
+	requires a single "Point" struct value
+
+NAME:	err struct-array element write from a plain list
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	default {
+	    state_entry() {
+	        $struct Point []pts = { $struct Point{X:1,Y:2} };
+	        pts[0] = [9, 9];
+	    }
+	}
+ERROR:
+	requires a single "Point" struct value
+
+NAME:	struct-array element write evaluates a side-effecting index once
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	integer G;
+	integer bump() { G = G + 1; return G; }
+	default {
+	    state_entry() {
+	        $struct Point []pts = {
+	            $struct Point{X:1, Y:2},
+	            $struct Point{X:3, Y:4},
+	            $struct Point{X:5, Y:6}
+	        };
+	        G = 0;
+	        pts[bump()] = $struct Point{X:30, Y:40};
+	        llOwnerSay((string)G);
+	        llOwnerSay((string)pts[1].X);
+	        llOwnerSay((string)pts[1].Y);
+	        llOwnerSay(llList2CSV(pts));
+	    }
+	}
+RESULT:
+	1
+	30
+	40
+	1, 2, 30, 40, 5, 6
+
+NAME:	struct-array slice extraction parenthesizes (j+1)*N-1
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	integer jj() { return 1; }
+	default {
+	    state_entry() {
+	        $struct Point []pts = {
+	            $struct Point{X:1, Y:2},
+	            $struct Point{X:3, Y:4},
+	            $struct Point{X:5, Y:6}
+	        };
+	        integer j = jj();
+	        $struct Point []sub = pts[0:j];
+	        llOwnerSay(llList2CSV(sub));
+	        llOwnerSay((string)$len(sub));
+	    }
+	}
+RESULT:
+	1, 2, 3, 4
+	2
