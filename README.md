@@ -848,7 +848,10 @@ integer x = points[i].X;                     // llList2Integer(points, 2*i + 0)
 integer y = points[i].Y;                     // llList2Integer(points, 2*i + 1)
 ```
 
-The element count is `$len(points) / 2` (divide by the number of fields).
+The element count is `$len(points)`: applied to a struct array, `$len`
+already divides the underlying list length by the number of fields, so it
+yields the number of struct elements directly (`llGetListLength(points) / 2`
+for this two-field `Point`).
 
 ### Extracting elements and slicing
 

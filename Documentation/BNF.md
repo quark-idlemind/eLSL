@@ -658,7 +658,9 @@ postfix_expr  ::= vector_lit
                 | constant
 ```
 
-`$len(expr)` returns the length of a list or string.
+`$len(expr)` returns the length of a list or string.  Applied to a struct
+array it returns the number of struct *elements* -- the underlying list length
+divided by the struct's field count -- not the raw list length.
 
 ### 6.6 LValues
 
