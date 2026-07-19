@@ -367,6 +367,24 @@ func (s *Script) CheckErrors() {
 	})
 }
 
+// RejectErrorsNoOpt rejects every $error() directive when optimization is
+// disabled.  $error is an assertion for code the optimizer must prove
+// unreachable (it fires only for a call that survives dead-code elimination);
+// with no optimizer to fold the guarding branch away it cannot work as
+// intended, so using it under #pragma no-optimize is itself an error.  Without
+// this the raw $error(...) node leaks into the emitted LSL and trips the
+// standard-mode re-parse guard with a confusing internal error instead.
+func (s *Script) RejectErrorsNoOpt() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		if c, ok := n.(*Call); ok && c.Name == "$error" {
+			c.yy.Errorf("$error requires optimization; it cannot be used under #pragma no-optimize")
+		}
+		return true
+	})
+}
+
 // CheckGlobalConstants reports any global VariableDecl whose initializer
 // did not fold to a compile-time constant.  Initializers are stored
 // as-is by the parser and reduced by the optimizer (foldConstCall,

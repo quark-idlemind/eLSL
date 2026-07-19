@@ -1269,7 +1269,7 @@ The `enhanced` pragma is the same as the following pragmas:
 | `__LINE__`           | Current source line number as an integer constant    |
 | `__PATH__`           | Current source file path as a string constant        |
 | `__DATE__`           | Build date/time as a string (`YYYY:MM:DD-HH:MM:SS`) |
-| `$error("msg")`      | Emit a compile-time error and stop compilation       |
+| `$error("msg")`      | Emit a compile-time error and stop compilation (an optimizer-reachability assertion; requires optimization, so it is rejected under `#pragma no-optimize`) |
 | `$getPrimNames(...)` | Generate prim-detection helper functions             |
 
 ## Optimization Pipeline

@@ -348,3 +348,13 @@ OUTPUT:
 	integer foo(list a) {
 		return (a != []);
 	}
+
+NAME:	$error under no-optimize is rejected with a clear message
+INPUT:
+	#pragma no-optimize
+	foo() {
+	    $error("boom");
+	}
+	default { state_entry() { foo(); } }
+ERROR:
+	$error requires optimization

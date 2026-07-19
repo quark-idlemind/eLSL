@@ -114,6 +114,12 @@ func (s *Script) Translate() (okay bool) {
 	if s.lexer.pragmas["no-optimize"] {
 		s.CheckInit()
 		s.reparentIfNeeded()
+		// $error is an optimizer-dependent assertion (it fires only for a call
+		// that survives dead-code elimination).  With the optimizer off it
+		// cannot work, and CheckErrors -- which consumes the node -- never
+		// runs, so reject its use here with a clear message rather than letting
+		// the raw $error(...) leak into the output.
+		s.RejectErrorsNoOpt()
 	}
 
 	return true
