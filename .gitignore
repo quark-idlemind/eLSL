@@ -54,3 +54,7 @@ simulator/magic
 /explore
 /coverage-report.md
 /Documentation/PureFunctions.txt
+
+# The elsl-library repo (github.com/quark-idlemind/elsl-library) is checked
+# out inside this tree for convenience; it is its own git repository.
+/elsl-library/
