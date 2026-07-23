@@ -49,8 +49,8 @@ func FloatVal(v float64) Value { return Value{kind: KFloat, fval: f32(v)} }
 // WideFloatVal is FloatVal WITHOUT the float32 narrowing: the value of a
 // float expression intermediate on Mono's evaluation stack.
 func WideFloatVal(v float64) Value { return Value{kind: KFloat, fval: v} }
-func StringVal(v string) Value { return Value{kind: KString, sval: v} }
-func KeyVal(v string) Value    { return Value{kind: KKey, sval: v} }
+func StringVal(v string) Value     { return Value{kind: KString, sval: v} }
+func KeyVal(v string) Value        { return Value{kind: KKey, sval: v} }
 func ListVal(v []Value) Value {
 	if v == nil {
 		v = []Value{}

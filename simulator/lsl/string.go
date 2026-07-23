@@ -139,9 +139,11 @@ func LLSubStringIndex(s, sub String) Integer {
 
 // SL maps only simple 1:1 Unicode case pairs; it leaves special code points
 // unchanged that Go's tables would over-convert:
-//   U+0130 (İ): Go ToLower -> 'i', SL keeps İ
-//   U+1E9E (ẞ): Go ToLower -> 'ß', SL keeps ẞ
-//   U+0131 (ı): Go ToUpper -> 'I', SL keeps ı
+//
+//	U+0130 (İ): Go ToLower -> 'i', SL keeps İ
+//	U+1E9E (ẞ): Go ToLower -> 'ß', SL keeps ẞ
+//	U+0131 (ı): Go ToUpper -> 'I', SL keeps ı
+//
 // (Verified in-world Round 117, explore/exp-117*.)
 func LLToUpper(s String) String {
 	r := []rune(string(s))

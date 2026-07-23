@@ -38,9 +38,9 @@ func TestLLModPow(t *testing.T) {
 		{-2, 3, 5, 4},
 		{123456, 789, 1000007, 699375},
 		{2, 31, 3, 2},
-		{0, 0, 1, 0},  // D40: x^0 mod 1 = 1%1 = 0 (r was never reduced by m when exp=0)
-		{5, 0, 7, 1},  // x^0 mod m = 1 when m>1
-		{2, 0, 1, 0},  // 1 mod 1 = 0
+		{0, 0, 1, 0}, // D40: x^0 mod 1 = 1%1 = 0 (r was never reduced by m when exp=0)
+		{5, 0, 7, 1}, // x^0 mod m = 1 when m>1
+		{2, 0, 1, 0}, // 1 mod 1 = 0
 	}
 	for _, c := range cases {
 		got := LLModPow(c.base, c.exp, c.mod)
