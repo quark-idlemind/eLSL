@@ -116,6 +116,9 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "Failed to load definitions: %v\n", err)
 		return 1
 	}
+	// Make the simulator-only builtins (simSetTime, simAutoAdvance) known to
+	// the parser for every script lslsim compiles.
+	simulator.AddSimFunctions(defs)
 
 	// World mode: load objects from JSON (or start empty with --new), then
 	// start all scripts as goroutines.

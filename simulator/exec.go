@@ -184,8 +184,11 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 		panic(stateSignal{n.Name})
 
 	case *script.Function:
-		// function definition at statement level -- register it
-		s.funcs[n.Name] = n
+		// function definition at statement level -- register it (a bodyless
+		// prototype declares, never defines, so it must not shadow a builtin)
+		if n.Body != nil {
+			s.funcs[n.Name] = n
+		}
 
 	case *script.Const, *script.Consts, *script.Enum, *script.Init:
 		// compile-time constructs; no runtime action

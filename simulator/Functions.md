@@ -101,7 +101,7 @@ XP_ERROR (G22) |
 | llGetAgentList | Implemented | Returns all registered agent keys (G8) |
 | llGetAgentSize | Implemented | Agent bounding box; ZERO_VECTOR if not a present avatar (Category F) |
 | llGetAlpha | Implemented | Per-face alpha; ALL_SIDES returns the SUM (SL quirk); in-world validated |
-| llGetAndResetTime | Implemented | |
+| llGetAndResetTime | Implemented | Virtual-clock based |
 | llGetAnimation | Implemented | "Standing" for a present agent, else "" (G16) |
 | llGetAnimationList | Implemented | The agent's active animations (G16) |
 | llGetAnimationOverride | Implemented | Reads a per-agent state override (G16) |
@@ -117,7 +117,7 @@ XP_ERROR (G22) |
 | llGetClosestNavPoint | Implemented | Returns the queried point (flat region) (G21) |
 | llGetColor | Implemented | Per-face color; ALL_SIDES returns the average; in-world validated |
 | llGetCreator | Implemented | Returns PrimBase.Creator |
-| llGetDate | Implemented | Returns real UTC date |
+| llGetDate | Implemented | UTC date from the virtual clock |
 | llGetDayLength | Implemented | Configured day length, default 14400 (G14) |
 | llGetDayOffset | Implemented | Configured day offset (G14) |
 | llGetDisplayName | Implemented | Agent display name; "" for non-agents (Category F) |
@@ -130,7 +130,7 @@ XP_ERROR (G22) |
 | llGetForce | Partial | Returns the stored force vector (G5) |
 | llGetFreeMemory | Partial | memLimit - fixed used estimate; no real allocation (G1) |
 | llGetFreeURLs | Implemented | 15000 minus granted URLs (G20) |
-| llGetGMTclock | Implemented | Seconds since UTC midnight (G2) |
+| llGetGMTclock | Implemented | Seconds since UTC midnight on the virtual clock (G2) |
 | llGetGeometricCenter | Implemented | Mean child offset relative to root (G9) |
 | llGetHTTPHeader | Implemented | Simulated request headers (G20) |
 | llGetHealth | Implemented | Health of the resolved object/avatar; 100 until set (G19) |
@@ -225,16 +225,16 @@ XP_ERROR (G22) |
 | llGetTextureOffset | Implemented | Per-face texture offset (stored as data) |
 | llGetTextureRot | Implemented | Per-face texture rotation (set by llRotateTexture) (G3) |
 | llGetTextureScale | Implemented | Per-face texture scale/repeats (stored as data) |
-| llGetTime | Implemented | |
+| llGetTime | Implemented | Virtual seconds since start / llResetTime |
 | llGetTimeOfDay | Implemented | Seconds into the day cycle from the World clock (G14) |
-| llGetTimestamp | Implemented | |
+| llGetTimestamp | Implemented | UTC microsecond timestamp from the virtual clock |
 | llGetTorque | Partial | Returns the stored torque vector (G5) |
-| llGetUnixTime | Implemented | |
+| llGetUnixTime | Implemented | Unix time from the virtual clock |
 | llGetUsedMemory | Partial | Fixed estimate; no real allocation (G1) |
 | llGetUsername | Implemented | Agent login username; "" for non-agents (Category F) |
 | llGetVel | Implemented | Returns the stored velocity (G18) |
 | llGetVisualParams | Stub | Zeros for each requested param (G16) |
-| llGetWallclock | Implemented | Returns real wall clock time |
+| llGetWallclock | Implemented | US-Pacific seconds-since-midnight from the virtual clock |
 | llGiveAgentInventory | Implemented | Moves items into the agent's inventory (G8) |
 | llGiveInventory | Implemented | Moves a copy into the target prim (scripts arrive disabled); fires changed(CHANGED_INVENTORY) (Category E) |
 | llGiveInventoryList | Implemented | Moves each item into the target prim; one changed(CHANGED_INVENTORY) (Category E) |
@@ -382,7 +382,7 @@ XP_ERROR (G22) |
 | llResetLandPassList | Stub | Clears the parcel pass list (G15) |
 | llResetOtherScript | Implemented | Re-runs state_entry on another script in the prim (G7) |
 | llResetScript | Implemented | Re-fires state_entry on current state |
-| llResetTime | Implemented | |
+| llResetTime | Implemented | Virtual-clock based |
 | llReturnObjectsByID | Implemented | Removes the listed objects; returns the count (G7) |
 | llReturnObjectsByOwner | Implemented | Removes objects owned by the key; returns the count (G7) |
 | llRezAtRoot | Implemented | Same as llRezObject; placement semantics not distinguished (Category E) |
@@ -470,7 +470,7 @@ XP_ERROR (G22) |
 | llSetText | Implemented | Stores text/color/alpha; read back via PRIM_TEXT |
 | llSetTexture | Implemented | Per-face texture UUID (stored as data) |
 | llSetTextureAnim | Stub | No-op; texture animation not modeled (G3) |
-| llSetTimerEvent | Implemented | Fires timer events on the World clock (G10) |
+| llSetTimerEvent | Implemented | Fires timer events on the virtual clock (G10); works without a world |
 | llSetTorque | Partial | Stores the torque vector; no dynamics (G5) |
 | llSetTouchText | Implemented | Stores the touch pie-menu label (G12) |
 | llSetVehicleFlags | Stub | No-op; vehicle dynamics deferred (G5) |
@@ -484,7 +484,7 @@ XP_ERROR (G22) |
 | llSin | Implemented | |
 | llSitOnLink | Implemented | Seats a present avatar on a link; TRUE on success (G12) |
 | llSitTarget | Implemented | Stores the prim's sit target (G12) |
-| llSleep | Stub | No-op; deliberately skipped in simulation |
+| llSleep | Implemented | Advances the virtual clock (real sleep in async world mode) |
 | llSound | Stub | No-op (deprecated); sound not modeled (G4) |
 | llSoundPreload | Stub | No-op (deprecated); sound not modeled (G4) |
 | llSqrt | Implemented | |
@@ -536,3 +536,23 @@ XP_ERROR (G22) |
 | llXorBase64Strings | Implemented | Deprecated 6-bit base64-SYMBOL XOR (cyclic key, '=' passes through); in-world validated |
 | llXorBase64StringsCorrect | Implemented | Cyclic byte XOR with the key truncated at its first NUL byte; in-world validated |
 | llsRGB2Linear | Implemented | Inverse sRGB per component; in-world validated |
+
+## Simulator-only functions
+
+These are lslsim extensions, not LSL: lslsim registers them with the parser
+(AddSimFunctions), so plain lslparse and real SL reject scripts that call
+them undeclared.  A script that must also compile under plain lslparse can
+declare them as bodyless prototypes -- lslparse accepts the declaration and
+drops it from the output, and under lslsim the calls still resolve to the
+real builtins (a prototype never shadows a builtin):
+
+    simSetTime(string timestamp);
+    simAutoAdvance(float delta);
+
+They exist to make time-dependent scripts deterministically testable
+(see clock.go).
+
+| Function | Signature | Comments |
+|---|---|---|
+| simSetTime | simSetTime(string timestamp) | Set the simulated wall clock, e.g. "2026-12-31T23:59:55.000000Z" (also accepts "YYYY-MM-DD HH:MM:SS" and "YYYY-MM-DD").  Pending timers keep their remaining time |
+| simAutoAdvance | simAutoAdvance(float delta) | Advance the virtual clock delta seconds after every dispatched event; 0 disables.  With an armed timer this sustains a timer-event chain in a synchronous run |

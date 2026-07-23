@@ -536,6 +536,24 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 		state.World.AdvanceTime(secs)
 		return true
 
+	case "time":
+		// time [TIMESTAMP] -- show, or set and show, the simulated wall clock.
+		if state.World == nil {
+			fmt.Fprintln(os.Stderr, "time: no world registry")
+			return true
+		}
+		if len(args) >= 1 {
+			ts, _ := args[0].AsString()
+			t, err := ParseSimTime(ts)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "time: %v\n", err)
+				return true
+			}
+			state.World.SetSimTime(t)
+		}
+		fmt.Fprintln(state.out(), state.World.SimTime().UTC().Format("2006-01-02T15:04:05.000000Z"))
+		return true
+
 	case "touch":
 		t := target
 		if t == nil {
@@ -726,6 +744,7 @@ var cliCommands = []cliCommand{
 	{"script OBJECT SCRIPTNAME PATH", "Add the LSL file at PATH to OBJECT and start it."},
 	{"shout CHANNEL STRING", "Chat STRING on CHANNEL to prims within 100m."},
 	{"tick [SECONDS]", "Advance the world clock by SECONDS (default 1) to fire timers."},
+	{"time [TIMESTAMP]", "Show, or set and show, the simulated wall clock (UTC)."},
 	{"[OBJECT] touch [FACE [[x,y] ...]]", "Send a touch_start/touch/touch_end sequence to OBJECT."},
 	{"whisper CHANNEL STRING", "Chat STRING on CHANNEL to prims within 10m."},
 

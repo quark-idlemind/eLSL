@@ -36,7 +36,17 @@ type Sim struct {
 	Object     *Object     // the object (linked set) containing this prim
 	ScriptName string      // inventory name of this script
 	World      *World      // shared world registry; set after New for broadcasts and dynamic ops
-	startT     time.Time
+
+	// Virtual clock (clock.go).  epoch anchors virtual time 0 to a wall-clock
+	// time and localNow is the virtual clock in seconds; both are only used
+	// when the sim has no World (a World-attached sim shares the World's
+	// clock) and are only touched from the script's goroutine.  timeBase is
+	// the llGetTime zero point and autoAdvance is how far the clock moves
+	// after each dispatched event (simAutoAdvance builtin; 0 = off).
+	epoch       time.Time
+	localNow    float64
+	timeBase    float64
+	autoAdvance float64
 
 	// Scheduling state (Phase 3 G10/G13), guarded by schedMu: the timer and any
 	// repeating sensor live on the World clock, fired by World.fireDue.
@@ -90,7 +100,7 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 		ch:             make(chan any, 64),
 		Out:            out,
 		Prim:           p.Base(),
-		startT:         time.Now(),
+		epoch:          time.Now().UTC(),
 		permAgent:      NullKey,
 		AutoGrantPerms: true,
 		memLimit:       monoMemoryLimit,
@@ -522,7 +532,10 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 		for _, g := range scr.Globals.Globals {
 			switch n := g.(type) {
 			case *script.Function:
-				if !n.IsElided() {
+				// A bodyless function is a prototype declaration (used to
+				// call simulator-only builtins through plain lslparse); it
+				// must not shadow the builtin of the same name.
+				if !n.IsElided() && n.Body != nil {
 					s.funcs[n.Name] = n
 				}
 			case *script.VariableDecl:
@@ -708,6 +721,14 @@ func (s *Sim) dispatch(ev Event) {
 	if !s.running.Load() {
 		return
 	}
+	// simAutoAdvance: move the virtual clock forward once this event has been
+	// handled (whether or not the state has a handler for it), firing any
+	// timers that come due into the queue.
+	defer func() {
+		if dt := s.autoAdvance; dt > 0 {
+			s.AdvanceClock(dt)
+		}
+	}()
 	// Install the event's detection context for the llDetected* family.  Events
 	// are handled one at a time per Sim, so a plain field is sufficient; it
 	// resets to nil for non-detection events.
@@ -810,11 +831,6 @@ func (s *Sim) linkedPrims(linknum int32) []Prim {
 		}
 		return []Prim{p}
 	}
-}
-
-// Elapsed returns seconds since sim was created.
-func (s *Sim) Elapsed() float64 {
-	return time.Since(s.startT).Seconds()
 }
 
 // PrimVecToVal converts a prim.Vector (float32) to a simulator Value.

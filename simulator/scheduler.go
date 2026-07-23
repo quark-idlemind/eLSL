@@ -19,6 +19,31 @@ func (w *World) Now() float64 {
 	return w.now
 }
 
+// SimTime returns the simulated wall-clock time (UTC): the epoch anchor plus
+// the virtual clock.
+func (w *World) SimTime() time.Time {
+	w.clockMu.Lock()
+	defer w.clockMu.Unlock()
+	return w.epoch.Add(secsToDuration(w.now))
+}
+
+// SetSimTime repositions the simulated wall clock so SimTime() == t.  The
+// virtual clock is not disturbed, so pending timer and sensor schedules
+// (which live on the virtual-clock axis) keep their remaining time.
+func (w *World) SetSimTime(t time.Time) {
+	w.clockMu.Lock()
+	defer w.clockMu.Unlock()
+	w.epoch = t.UTC().Add(-secsToDuration(w.now))
+}
+
+// Async reports whether the world runs scripts in goroutines on the
+// real-time ticker (SetAsync).
+func (w *World) Async() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.async
+}
+
 // AdvanceTime moves the World clock forward by dt seconds and delivers any timer
 // and sensor-repeat events that have come due.
 func (w *World) AdvanceTime(dt float64) {

@@ -440,47 +440,60 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	}
 
 	// -- Time ----------------------------------------------------------------
+	// All wall-clock functions read the virtual clock (clock.go), never the
+	// host clock, so time-dependent scripts are deterministic under
+	// simSetTime / simAutoAdvance / llSleep / tick.
 	m["llGetTime"] = func(s *Sim, _ []Value) Value {
 		return FloatVal(s.Elapsed())
 	}
 	m["llGetAndResetTime"] = func(s *Sim, _ []Value) Value {
 		t := s.Elapsed()
-		s.startT = time.Now()
+		s.resetElapsed()
 		return FloatVal(t)
 	}
 	m["llResetTime"] = func(s *Sim, _ []Value) Value {
-		s.startT = time.Now()
+		s.resetElapsed()
 		return Value{}
 	}
-	m["llGetWallclock"] = func(_ *Sim, _ []Value) Value {
-		now := time.Now()
+	m["llGetWallclock"] = func(s *Sim, _ []Value) Value {
+		now := s.SimTime().In(sltLocation)
 		secs := float64(now.Hour()*3600+now.Minute()*60+now.Second()) + float64(now.Nanosecond())/1e9
 		return FloatVal(secs)
 	}
-	m["llGetDate"] = func(_ *Sim, _ []Value) Value {
-		return StringVal(time.Now().UTC().Format("2006-01-02"))
+	m["llGetDate"] = func(s *Sim, _ []Value) Value {
+		return StringVal(s.SimTime().UTC().Format("2006-01-02"))
 	}
-	m["llGetTimestamp"] = func(_ *Sim, _ []Value) Value {
-		return StringVal(time.Now().UTC().Format("2006-01-02T15:04:05.000000Z"))
+	m["llGetTimestamp"] = func(s *Sim, _ []Value) Value {
+		return StringVal(s.SimTime().UTC().Format("2006-01-02T15:04:05.000000Z"))
 	}
-	m["llGetUnixTime"] = func(_ *Sim, _ []Value) Value {
-		return IntVal(int32(time.Now().Unix()))
+	m["llGetUnixTime"] = func(s *Sim, _ []Value) Value {
+		return IntVal(int32(s.SimTime().Unix()))
 	}
-	m["llSleep"] = func(_ *Sim, args []Value) Value {
-		// Intentionally skip sleeping in simulation
+	m["llSleep"] = func(s *Sim, args []Value) Value {
+		dt := farg(args, 0)
+		// An async world runs on the real-time ticker: sleep for real and let
+		// the ticker advance the clock, matching SL.  Synchronous runs advance
+		// the virtual clock instead, so time-dependent tests are fast and
+		// deterministic (in SL, llGetTimestamp advances across llSleep).
+		if s.World != nil && s.World.Async() {
+			time.Sleep(secsToDuration(dt))
+		} else {
+			s.AdvanceClock(dt)
+		}
 		return Value{}
 	}
-	// llSetTimerEvent schedules a repeating timer event on the World clock
-	// (Phase 3 G10); 0 cancels it.
+	// llSetTimerEvent schedules a repeating timer event on the virtual clock
+	// (Phase 3 G10); 0 cancels it.  Worldless sims service the schedule in
+	// AdvanceClock.
 	m["llSetTimerEvent"] = func(s *Sim, args []Value) Value {
 		interval := farg(args, 0)
+		next := 0.0
+		if interval > 0 {
+			next = s.clockNow() + interval
+		}
 		s.schedMu.Lock()
 		s.timer = interval
-		if interval > 0 && s.World != nil {
-			s.timerNext = s.World.Now() + interval
-		} else {
-			s.timerNext = 0
-		}
+		s.timerNext = next
 		s.schedMu.Unlock()
 		return Value{}
 	}
@@ -488,6 +501,24 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		s.schedMu.Lock()
 		s.minDelay = farg(args, 0)
 		s.schedMu.Unlock()
+		return Value{}
+	}
+
+	// -- Simulator-only builtins ---------------------------------------------
+	// These exist only inside lslsim: AddSimFunctions registers them with the
+	// parser, so plain lslparse (and real SL) never accepts them.
+	m["simSetTime"] = func(s *Sim, args []Value) Value {
+		ts := sarg(args, 0)
+		t, err := ParseSimTime(ts)
+		if err != nil {
+			fmt.Fprintf(s.Out, "[sim] simSetTime: cannot parse %q\n", ts)
+			return Value{}
+		}
+		s.SetSimTime(t)
+		return Value{}
+	}
+	m["simAutoAdvance"] = func(s *Sim, args []Value) Value {
+		s.autoAdvance = farg(args, 0)
 		return Value{}
 	}
 
@@ -1016,8 +1047,8 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llGetSimStats"] = func(_ *Sim, _ []Value) Value {
 		return FloatVal(0) // no region statistics modeled
 	}
-	m["llGetGMTclock"] = func(_ *Sim, _ []Value) Value {
-		now := time.Now().UTC()
+	m["llGetGMTclock"] = func(s *Sim, _ []Value) Value {
+		now := s.SimTime().UTC()
 		secs := now.Hour()*3600 + now.Minute()*60 + now.Second()
 		return FloatVal(float64(secs))
 	}

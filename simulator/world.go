@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/quark-idlemind/elsl/script"
 )
@@ -64,9 +65,12 @@ type World struct {
 
 	// Virtual clock (Phase 3 G10): now advances via AdvanceTime (tests) or the
 	// real-time ticker (async CLI); fireDue then delivers due timer / sensor
-	// events.
+	// events.  epoch anchors virtual time 0 to a wall-clock time; SimTime()
+	// (epoch + now) is what llGetTimestamp and friends report, and SetSimTime
+	// moves the anchor without disturbing the schedules on the now axis.
 	clockMu  sync.Mutex
 	now      float64
+	epoch    time.Time
 	tickOnce sync.Once
 	tickDone chan struct{}
 
@@ -91,6 +95,7 @@ type World struct {
 func NewWorld(objects ...*Object) *World {
 	return &World{
 		objects:   append([]*Object(nil), objects...),
+		epoch:     time.Now().UTC(),
 		region:    defaultRegion,
 		parcel:    defaultParcel(),
 		env:       defaultEnvironment,
@@ -257,6 +262,7 @@ func (w *World) StartScript(prim Prim, item InventoryItem, initial ...Event) *Si
 	sim := New(scr, prim, w.out)
 	sim.ScriptName = item.Name
 	sim.World = w
+	sim.resetElapsed() // llGetTime starts at 0 on the World clock
 	pb.Lock()
 	pb.Scripts = append(pb.Scripts, sim)
 	pb.Unlock()

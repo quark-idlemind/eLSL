@@ -131,6 +131,15 @@ Advances the world clock by SECONDS (default 1.0), firing any timer and
 repeating-sensor events that come due.  In interactive (world) mode a real-time
 clock also runs, so this is mainly for stepping deterministically.
 
+### time [TIMESTAMP]
+
+Shows the simulated wall clock in UTC (the time llGetTimestamp and friends
+report).  With TIMESTAMP (e.g. `2026-12-31T23:59:55Z`, `"2026-12-31 23:59:55"`,
+or `2026-12-31`), sets the wall clock first.  Setting the wall clock moves only
+the date/time anchor: pending timers and sensor repeats keep their remaining
+time.  See also the script-side `simSetTime` / `simAutoAdvance` simulator-only
+functions in Functions.md.
+
 ### help
 
 Lists every command with a short usage line and description.  `?` is an alias.
