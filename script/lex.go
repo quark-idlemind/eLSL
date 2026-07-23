@@ -73,6 +73,7 @@ var identifiers = map[string]int{
 	"$stencil":       STENCIL,
 	"$struct":        STRUCT,
 	"$switch":        SWITCH,
+	"$used":          USED,
 	"$void":          VOID,
 
 	"__LINE__": LINE,
@@ -376,6 +377,13 @@ type yyLex struct {
 	passes2     int       // number of passes through the second optimizer loop
 	reachEpoch  int       // current "reached" epoch; incremented per Sweep/WalkStates
 
+	// $used bookkeeping (optimize-used.go): hasUsed is set at parse time when
+	// a $used() appears; usedInlined records functions whose bodies were
+	// inlined into a call site, so $used(F) stays TRUE when F's definition
+	// disappeared through inlining rather than elision.
+	hasUsed     bool
+	usedInlined map[string]bool
+
 	preCILCost  *ScriptCILCost
 	postCILCost *ScriptCILCost
 
@@ -601,6 +609,7 @@ func newLexer(output io.Writer, path string, data []byte, defs *definitions.Defi
 	x := &yyLex{
 		input:        input{path: path, data: data, line: 1},
 		basePath:     path,
+		usedInlined:  map[string]bool{},
 		defines:      map[string][]byte{},
 		included:     map[string]bool{},
 		pragmas:      map[string]bool{},

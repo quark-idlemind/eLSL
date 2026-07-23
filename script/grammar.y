@@ -178,6 +178,7 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 %token			L2R // Left to Right expression
 
 %token <sval>		LEN
+%token <sval>		USED
 %token <sval>		IDENTIFIER
 %token <sval>		MARKED_IDENTIFIER
 %token <sval>		PATH
@@ -2785,6 +2786,18 @@ unarypostfixexpression
 			yy:         yyDollar[1],
 			Name:       "$len",
 			Parameters: $3.Exprs,
+		}
+	}
+	| USED '(' identifier ')'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf("$used not allowed in standard mode")
+		}
+		yylex.(*yyLex).hasUsed = true
+		$$ = &Used{
+			yy:   yyDollar[1],
+			Name: $3,
 		}
 	}
 	| identifier '(' expressionlist ')'

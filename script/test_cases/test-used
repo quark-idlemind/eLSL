@@ -1,0 +1,195 @@
+NAME: used-elided
+// The guarded feature block and the helper it calls disappear when the
+// feature function is never called: the $used reference is weak.
+INPUT:
+	repeatHelper() {
+	    llOwnerSay("repeat machinery");
+	}
+	feature(string name) {
+	    if ($used(repeatHelper) && name == "+") {
+	        repeatHelper();
+	    }
+	    llOwnerSay("common " + name);
+	}
+	default {
+	    state_entry() {
+	        feature("x");
+	    }
+	}
+OUTPUT:
+	feature(string name) {
+	    llOwnerSay("common " + name);
+	}
+	default {
+	    state_entry() {
+	        feature("x");
+	    }
+	}
+RESULT:
+	common x
+
+NAME: used-kept
+// A real call elsewhere keeps the function alive; the guard folds to
+// nothing and the feature block stays.
+INPUT:
+	repeatHelper() {
+	    llOwnerSay("repeat machinery");
+	}
+	feature(string name) {
+	    if ($used(repeatHelper) && name == "+") {
+	        repeatHelper();
+	    }
+	    llOwnerSay("common " + name);
+	}
+	default {
+	    state_entry() {
+	        feature("+");
+	        repeatHelper();
+	    }
+	}
+OUTPUT:
+	repeatHelper() {
+	    llOwnerSay("repeat machinery");
+	}
+	feature(string name) {
+	    if (name == "+")
+	        repeatHelper();
+	    llOwnerSay("common " + name);
+	}
+	default {
+	    state_entry() {
+	        feature("+");
+	        repeatHelper();
+	    }
+	}
+RESULT:
+	repeat machinery
+	common +
+	repeat machinery
+
+NAME: used-cascade
+// lib is unused, so its guarded block never counts as a caller of
+// deepHelper: both starve and both guards resolve FALSE in one fixpoint.
+INPUT:
+	deepHelper() {
+	    llOwnerSay("deep");
+	}
+	lib() {
+	    llOwnerSay("lib");
+	}
+	core(string name) {
+	    if ($used(lib) && name == "?") {
+	        deepHelper();
+	    }
+	    if ($used(deepHelper) && name == "!") {
+	        llOwnerSay("deep exists");
+	    }
+	    llOwnerSay("core");
+	}
+	default {
+	    state_entry() {
+	        core("x");
+	    }
+	}
+OUTPUT:
+	core(string name) {
+	    llOwnerSay("core");
+	}
+	default {
+	    state_entry() {
+	        core("x");
+	    }
+	}
+RESULT:
+	core
+
+NAME: used-self-guard
+// A function whose only call sits inside its own guard resolves FALSE:
+// the least fixpoint never lets a guard justify itself.
+INPUT:
+	f() {
+	    llOwnerSay("f");
+	}
+	core(string name) {
+	    if ($used(f) && name == "?") {
+	        f();
+	    }
+	    llOwnerSay("core");
+	}
+	default {
+	    state_entry() {
+	        core("x");
+	    }
+	}
+OUTPUT:
+	core(string name) {
+	    llOwnerSay("core");
+	}
+	default {
+	    state_entry() {
+	        core("x");
+	    }
+	}
+RESULT:
+	core
+
+NAME: used-inlined
+// $inline erases the definition of a called function; $used must still
+// resolve TRUE because the feature is in use.
+INPUT:
+	$inline tiny() {
+	    llOwnerSay("tiny");
+	}
+	core(string name) {
+	    if ($used(tiny) && name == "?") {
+	        llOwnerSay("feature");
+	    }
+	    llOwnerSay("core");
+	}
+	default {
+	    state_entry() {
+	        core("?");
+	        tiny();
+	    }
+	}
+OUTPUT:
+	core(string name) {
+	    if (name == "?")
+	        llOwnerSay("feature");
+	    llOwnerSay("core");
+	}
+	default {
+	    state_entry() {
+	        core("?");
+	        llOwnerSay("tiny");
+	    }
+	}
+RESULT:
+	feature
+	core
+	tiny
+
+NAME: used-unknown
+INPUT:
+	default {
+	    state_entry() {
+	        if ($used(nosuch)) {
+	            llOwnerSay("x");
+	        }
+	    }
+	}
+ERROR:
+	$used(nosuch): no such user function
+
+NAME: used-builtin-rejected
+// Builtins never elide; $used only accepts user functions.
+INPUT:
+	default {
+	    state_entry() {
+	        if ($used(llOwnerSay)) {
+	            llOwnerSay("x");
+	        }
+	    }
+	}
+ERROR:
+	$used(llOwnerSay): no such user function

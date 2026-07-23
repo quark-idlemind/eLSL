@@ -5627,6 +5627,51 @@ func (n *Typecast) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
+func (n *Used) YY() yySymType                 { return n.yy }
+func (n *Used) YYp() *yySymType               { return &n.yy }
+func (n *Used) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *Used) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *Used) Parent() Node                  { return n.parent }
+func (n *Used) SetParent(p Node)              { n.parent = p }
+func (n *Used) VariableStatus(uid UniqueID) VStatus {
+	if n == nil {
+		return VIgnored
+	}
+	var node Node
+	node = n
+	if vs, ok := node.(variableStatus); ok {
+		return vs.variableStatus(uid)
+	}
+	return VIgnored
+}
+func (n *Used) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
+func (n *Used) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
+	depth++
+}
+func (*Used) Replace(old, new Node) bool { return false }
+func (n *Used) Clone() Node {
+	return &Used{
+		yy:   n.yy,
+		Name: n.Name,
+	}
+}
+func (n *Used) Compare(o *Used) (diffs []string) {
+	if n.Name != o.Name {
+		diffs = append(diffs, fmt.Sprintf("Name: %v != %v", n.Name, o.Name))
+	}
+	if len(diffs) == 0 && n.String() != o.String() {
+		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
+	}
+	return
+}
+func (n *Used) compareNode(o Node) []string {
+	if o2, ok := o.(*Used); ok {
+		return n.Compare(o2)
+	}
+	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
+}
+
 func (n *Variable) YY() yySymType                 { return n.yy }
 func (n *Variable) YYp() *yySymType               { return &n.yy }
 func (n *Variable) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }

@@ -75,6 +75,7 @@ func (s *Script) Translate() (okay bool) {
 	s.ExpandSwitchAndSlice()    // Expand all switch and slice statements
 	s.ExpandLeftToRight()       // Expand all $(...) if conditions
 	s.CheckSources()            // Make sure relevant Source fields are filled
+	s.CheckUsed()               // $used args must name user functions (pre-inline)
 	s.CheckSwitchesAndSlices()
 	s.FixBreaks()    // Create lables for breaks (which are the same as jumps)
 	s.FixContinues() // Create labels for continues
@@ -120,6 +121,9 @@ func (s *Script) Translate() (okay bool) {
 		// runs, so reject its use here with a clear message rather than letting
 		// the raw $error(...) leak into the output.
 		s.RejectErrorsNoOpt()
+		// With the optimizer off nothing is elided, so every function is in
+		// use: resolve each $used to TRUE (see optimize-used.go).
+		s.ResolveUsedNoOpt()
 	}
 
 	return true
@@ -217,6 +221,14 @@ func (s *Script) Optimize() {
 	}
 	s.CheckErrors()
 	s.WalkStates(nil)
+	// Resolve $used weak references (optimize-used.go): compute the
+	// least-fixpoint liveness (guarded branches count only once their
+	// guard's function is live elsewhere), substitute TRUE/FALSE, then fold
+	// the guards and sweep the code they were keeping alive.
+	if s.ResolveUsed() {
+		s.resolveUsedRound()
+		s.WalkStates(nil)
+	}
 	s.CheckVars()
 	s.MergeVars()
 	s.ElideDeadInits()

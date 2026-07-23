@@ -1324,7 +1324,24 @@ runtime bugs.  A script that runs 10 bytes longer but produces the
 correct output is infinitely better than one that runs 10 bytes
 shorter and silently drops a function call.
 
-## 12. Divide by 0 is an error
+## 12. $used is an unchecked author assertion
+
+`$used(F)` (optimize-used.go) resolves to TRUE/FALSE after the main
+optimization loops converge, based on a least-fixpoint liveness where a
+branch guarded by `$used(F)` conjuncts does not count as using the
+functions it calls until F is live through some other path.  Passes must
+treat an unresolved `Used` node as an opaque, pure, NON-constant integer
+expression: never fold it, and never skip walking a branch it guards --
+until resolution, the guarded code and its callees must stay alive.
+
+The construct itself is an author assertion the compiler cannot check:
+`if ($used(F) && cond)` is semantics-preserving only if cond can never be
+true in a program that never calls F.  A dual-run (RESULT) test exercising
+both the calling and non-calling configuration is the way to validate a
+library that uses it.  Under #pragma no-optimize every `$used` resolves to
+TRUE in Translate; standard mode rejects the syntax.
+
+## 13. Divide by 0 is an error
 
 Even though the LSL compiler does not complain when dividing by
 zero, the optimizer should generate an error when dividing by zero.

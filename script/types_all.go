@@ -64,6 +64,7 @@ type AllTypes struct {
 	Switch               *Switch
 	SwitchState          *SwitchState
 	Typecast             *Typecast
+	Used                 *Used
 	Variable             *Variable
 	VariableDecl         *VariableDecl
 	Vector               *Vector

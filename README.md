@@ -1271,6 +1271,51 @@ The `enhanced` pragma is the same as the following pragmas:
 | `__DATE__`           | Build date/time as a string (`YYYY:MM:DD-HH:MM:SS`) |
 | `$error("msg")`      | Emit a compile-time error and stop compilation (an optimizer-reachability assertion; requires optimization, so it is rejected under `#pragma no-optimize`) |
 | `$getPrimNames(...)` | Generate prim-detection helper functions             |
+| `$used(func)`        | Weak function reference: TRUE if `func` survives dead-code elimination, FALSE if it was elided (see below) |
+
+### $used -- Weak Function References
+
+`$used(func)` is an integer expression that resolves, after all other
+optimization has converged, to `TRUE` if the named user function is still
+in use (called from reachable code, or inlined into it) and `FALSE` if it
+was removed as unused.  The reference is *weak*: it does not itself keep
+the function alive.
+
+This lets a library make a support feature pay for itself only when a
+caller actually uses its entry point.  For example, a timer library whose
+repeating timers are recognized by a `+` name prefix can guard the
+repeat-handling machinery:
+
+```c
+if ($used(timerRepeat) && name[0] == "+") {
+    // reschedule the repeating timer ...
+}
+```
+
+A script that never calls `timerRepeat` compiles with the guard resolved
+to `FALSE`; the block and every helper only it called disappear.  A script
+that does call it gets the guard folded away to nothing.
+
+Resolution computes a least fixpoint: a branch guarded by `$used(F)`
+conjuncts only counts as *using* the functions it calls once `F` is live
+through some other path.  So a function whose only call sites sit inside
+its own guard resolves `FALSE`, and one guard resolving `FALSE` can starve
+another guard's function (the cascade converges before anything is
+substituted).  Guards only form from top-level `&&` conjuncts of an `if`
+condition; a `$used` under `||` or `!` is still resolved but does not
+gate the branch.
+
+Rules and caveats:
+
+* The argument must name a user-defined function; a typo or a builtin is a
+  compile error.
+* `$used` is an unchecked assertion by the author: `if ($used(F) && cond)`
+  preserves semantics only if `cond` can never be true in a program that
+  never calls `F`.  The compiler does not verify this.
+* Under `#pragma no-optimize` nothing is ever elided, so every `$used`
+  resolves to `TRUE`.
+* A function that was inlined into a live call site counts as used even
+  though its definition no longer exists.
 
 ## Optimization Pipeline
 

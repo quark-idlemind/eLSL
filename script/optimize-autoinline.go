@@ -196,6 +196,9 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			line:    cand.call.yy.line,
 		}
 		if s.autoInlineOne(cand.call, cand.fn) {
+			// $used(F) must stay TRUE when F's definition disappears through
+			// inlining rather than elision (optimize-used.go).
+			s.lexer.usedInlined[cand.fn.Name] = true
 			rec := records[cand.fn.Name]
 			if rec == nil {
 				rec = &inlineRecord{

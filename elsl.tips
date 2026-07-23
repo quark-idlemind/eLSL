@@ -197,6 +197,16 @@ error
     eLSL: emit a compile-time error and stop compilation.  Useful with
     #ifdef to reject bad configurations.
 
+used
+    $used(func)
+
+    eLSL weak function reference: an integer that resolves to TRUE if
+    func survives dead-code elimination (called from reachable code or
+    inlined into it) and FALSE if it was elided.  Does not itself keep
+    func alive.  Guard library support code with
+    `if ($used(entryPoint) && ...)` so it is compiled in only for
+    scripts that call entryPoint.  TRUE under #pragma no-optimize.
+
 getPrimNames
     $getPrimNames(...)
 

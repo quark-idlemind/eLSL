@@ -1296,6 +1296,24 @@ func (i *If) Expand() Statement {
 	return &Block{yy: i.yy, Statements: stmts}
 }
 
+// Used is the $used(function) weak-reference predicate: an integer
+// expression that resolves, once optimization has converged, to TRUE if the
+// named user function is still in use (called from reachable code, or
+// inlined into it) and FALSE if it was elided as unused.  The reference is
+// weak -- it does not itself keep the function alive.  Until resolution it
+// is an opaque, pure, non-constant expression, so guarded code and its
+// callees survive the optimizer; resolution and re-optimization are driven
+// from optimize-used.go.  Under #pragma no-optimize nothing is ever elided,
+// so every $used resolves to TRUE.
+type Used struct {
+	parent Node
+	yy     yySymType
+	Name   string
+}
+
+func (*Used) GetType() KeyWord { return INTEGER }
+func (u *Used) String() string { return "$used(" + u.Name + ")" }
+
 type IntConstant struct {
 	parent Node
 	yy     yySymType
