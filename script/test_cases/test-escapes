@@ -1,0 +1,148 @@
+NAME: escapes-basic
+// #pragma escapes: \NNN (octal), \xNN, \uNNNN, \UNNNNNNNN with strict
+// digit counts, decoded at lex time to the named code point.
+INPUT:
+	#pragma escapes
+	default {
+	    state_entry() {
+	        string s = "\007\x07\x41A\U00000041";
+	        llOwnerSay((string)llOrd(s, 0));
+	        llOwnerSay((string)llOrd(s, 1));
+	        llOwnerSay(llGetSubString(s, 2, 4));
+	        llOwnerSay((string)llOrd("\024", 0));
+	        llOwnerSay((string)llOrd("\U0001F600", 0));
+	        llOwnerSay("q[" + "\x22" + "] b[" + "\x5C" + "] n:" + (string)llOrd("\x0A", 0));
+	    }
+	}
+RESULT:
+	7
+	7
+	AAA
+	20
+	128512
+	q["] b[\] n:10
+
+NAME: escapes-formatted-string
+INPUT:
+	#pragma escapes
+	default {
+	    state_entry() {
+	        llOwnerSay(%"fmt \x41%{1+2}B ord=%{llOrd("\007", 0)}");
+	    }
+	}
+RESULT:
+	fmt A3B ord=7
+
+NAME: escapes-off-keeps-lsl-semantics
+// Without the pragma a backslash before an unknown character drops the
+// backslash, exactly as SL does: "\x41" is the three characters x41.
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("\x41" + ":" + (string)llOrd("\x41", 0));
+	    }
+	}
+RESULT:
+	x41:120
+
+NAME: escapes-short-hex
+INPUT:
+	#pragma escapes
+	default { state_entry() { llOwnerSay("\x7"); } }
+ERROR:
+	\x escape needs exactly 2 base-16 digits
+
+NAME: escapes-short-u
+INPUT:
+	#pragma escapes
+	default { state_entry() { llOwnerSay("\u123"); } }
+ERROR:
+	\u escape needs exactly 4 base-16 digits
+
+NAME: escapes-tab-lowered
+// Tab and CR have no literal spelling that reaches SL intact, so the
+// literal is lowered into a concatenation with llChar(...) pieces --
+// valid in any expression context, and the optimizer's fold guard keeps
+// the pieces at runtime.
+INPUT:
+	#pragma escapes
+	default {
+	    state_entry() {
+	        string s = "a\x09b";
+	        llOwnerSay((string)llOrd(s, 1) + ":" + (string)llStringLength(s));
+	        llOwnerSay((string)llOrd("\015", 0));
+	        key k = (key)"x\x09y";
+	        llOwnerSay((string)llStringLength((string)k));
+	        llOwnerSay((string)llOrd(llList2String(["p\x09q"], 0), 1));
+	        llOwnerSay((string)llOrd(%"z\x09%{1+2}", 1));
+	        if (s == "a" + llChar(9) + "b") {
+	            llOwnerSay("eq");
+	        }
+	    }
+	}
+RESULT:
+	9:3
+	13
+	3
+	9
+	9
+	eq
+
+NAME: escapes-tab-global-hoisted
+// A global whose initializer cannot be a constant (here because of the
+// llChar lowering) is declared bare and assigned from a synthesized
+// $init at state_entry.
+INPUT:
+	#pragma escapes
+	string g = "a\x09b";
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llOrd(g, 1) + ":" + (string)llStringLength(g));
+	    }
+	}
+RESULT:
+	9:3
+
+NAME: computed-global-initializer
+// The same hoisting gives eLSL computed global initializers in general:
+// constant-foldable ones still fold inline, runtime ones move to init,
+// and user $init blocks run after them.
+INPUT:
+	integer folded = 40 + 2;
+	string computed = llChar(65) + "Z";
+	string fromInit;
+	$init {
+	    fromInit = computed + (string)folded;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)folded);
+	        llOwnerSay(computed);
+	        llOwnerSay(fromInit);
+	    }
+	}
+RESULT:
+	42
+	AZ
+	AZ42
+
+NAME: escapes-nul
+INPUT:
+	#pragma escapes
+	default { state_entry() { llOwnerSay("\000"); } }
+ERROR:
+	escape yields NUL
+
+NAME: escapes-surrogate
+INPUT:
+	#pragma escapes
+	default { state_entry() { llOwnerSay("\uD800"); } }
+ERROR:
+	is a UTF-16 surrogate
+
+NAME: escapes-too-big
+INPUT:
+	#pragma escapes
+	default { state_entry() { llOwnerSay("\U00110000"); } }
+ERROR:
+	beyond the last Unicode code point

@@ -172,6 +172,7 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 %token			IRETURN
 %token                  CONST
 %token                  ERROR
+%token                  WARN
 %token                  ALIAS
 %token                  INIT
 
@@ -1124,6 +1125,18 @@ statement
 			Node: &Call{
 				yy:         yyDollar[1],
 				Name:       "$error",
+				Parameters: []Expression{&StringConstant{yy: yyDollar[1], Val: $3}},
+			},
+		}
+	}
+	| WARN '(' string_constant ')' ';'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &AStatement{
+			yy: yyDollar[1],
+			Node: &Call{
+				yy:         yyDollar[1],
+				Name:       "$warn",
 				Parameters: []Expression{&StringConstant{yy: yyDollar[1], Val: $3}},
 			},
 		}

@@ -197,6 +197,15 @@ error
     eLSL: emit a compile-time error and stop compilation.  Useful with
     #ifdef to reject bad configurations.
 
+warn
+    $warn("msg");
+
+    eLSL: if this statement survives dead-code elimination, emit "msg"
+    as a "// warning:" comment ahead of the generated code and remove
+    the directive.  Put one in a deprecated function: only scripts that
+    actually use the function see the warning.  Every $warn fires under
+    #pragma no-optimize.
+
 used
     $used(func)
 

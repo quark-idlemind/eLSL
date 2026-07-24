@@ -376,6 +376,18 @@ Every use of a constant is replaced by its literal value at compile time.
 Arithmetic on constants is folded, so `$const PAGE = 4 * 1024;` produces the
 literal `4096` wherever `PAGE` appears.
 
+A `$const` initializer may also call `llChar` and `llOrd` with constant
+arguments; they are folded at parse time:
+
+```c
+const SEP = llChar(1);        // an invisible separator, spelled visibly
+const Q   = llOrd("Q", 0);    // 81
+```
+
+(`llChar(9)` and `llChar(13)` cannot fold -- no LSL literal can hold a
+tab or CR -- so use a computed global, which lowers to a runtime
+`llChar` call.)
+
 ### Multiple Variable Declarations
 
 Several variables of the same type may be declared on one line:
@@ -753,6 +765,23 @@ Named `$init` blocks can be associated with a specific function: a named
 function `name` was not eliminated as dead code.  If `name` is reachable
 anywhere in the script, the block always runs at startup; if the optimizer
 removes `name` as unreachable, the block is silently dropped with it.
+
+### Computed Global Initializers
+
+Standard LSL requires global initializers to be constants.  In eLSL, a
+global whose initializer does not fold to a compile-time constant is
+declared bare and assigned from a synthesized unnamed `$init` block --
+so it is set once at `state_entry`, before any user `$init` code runs,
+in declaration order:
+
+```c
+string tag = llChar(9) + "x";   // becomes: string tag;  +  $init { tag = llChar(9) + "x"; }
+integer n = 40 + 2;             // still folds: integer n = 42;
+```
+
+The usual `$init` machinery applies: the once-only guard is added when
+the default state can be re-entered, and everything is optimized after
+injection.
 
 ## String and List Slicing
 
@@ -1194,6 +1223,7 @@ file.
 | Pragma              | Effect                                                   |
 |---------------------|----------------------------------------------------------|
 | `auto-inline`       | (Experimental) Automatically inline functions whose CIL body-size cost breaks even against inlining at all call sites |
+| `escapes`           | Enable numeric string escapes: `"\007"` (three octal digits), `"\x07"`, `"\u0007"`, `"\U00000007"` -- each with a strict digit count, naming a Unicode code point (see String Escapes below) |
 | `elide-assignments` | Remove assignments that are overwritten before being read |
 | `full-float`        | When constant-folding a `(string)` float cast, write the full-precision value instead of Second Life's lossy 7-significant-digit form |
 | `no-elide`          | Disable all dead-code and dead-variable elision          |
@@ -1260,6 +1290,37 @@ The `enhanced` pragma is the same as the following pragmas:
 *  `$struct`
 *  `$switch`
 
+### String Escapes (`#pragma escapes`)
+
+Standard LSL recognizes only `\t` (which decodes to FOUR SPACES), `\n`,
+`\"`, and `\\`; a backslash before anything else is dropped.  With
+`#pragma escapes`, string literals (including `%"..."` formatted strings,
+but not raw backtick strings) additionally accept:
+
+| Escape         | Meaning                                    |
+|----------------|--------------------------------------------|
+| `\NNN`         | Code point from exactly three octal digits (`"\007"` is BEL) |
+| `\xNN`         | Code point from exactly two hex digits     |
+| `\uNNNN`       | Code point from exactly four hex digits    |
+| `\UNNNNNNNN`   | Code point from exactly eight hex digits (`"\U0001F600"` is an emoji) |
+
+Escapes are decoded at compile time and emitted as raw UTF-8 in the
+generated LSL, which the Second Life compiler accepts (verified
+in-world).  This gives invisible characters a reviewable spelling:
+
+```c
+const TexturePrefix = "\024";   // CTRL-T, previously a raw invisible byte
+```
+
+Wrong digit counts are compile errors, as are NUL, UTF-16 surrogates,
+and code points beyond U+10FFFF.  Tab (U+0009) and CR (U+000D) have no
+LSL literal spelling (`\t` decodes to four spaces, `\r` to `r`), so a
+literal containing them is automatically lowered into a concatenation:
+`"a\x09b"` compiles as `("a" + llChar(9) + "b")`, valid in any
+expression context.  In a global initializer the assignment is hoisted
+into a synthesized `$init` (see Computed Global Initializers).  Without
+the pragma, string lexing is unchanged.
+
 ### Compile-Time Builtins
 
 | Builtin              | Meaning                                              |
@@ -1272,6 +1333,7 @@ The `enhanced` pragma is the same as the following pragmas:
 | `$error("msg")`      | Emit a compile-time error and stop compilation (an optimizer-reachability assertion; requires optimization, so it is rejected under `#pragma no-optimize`) |
 | `$getPrimNames(...)` | Generate prim-detection helper functions             |
 | `$used(func)`        | Weak function reference: TRUE if `func` survives dead-code elimination, FALSE if it was elided (see below) |
+| `$warn("msg")`       | Emit "msg" as a `// warning:` comment ahead of the generated code if the directive survives dead-code elimination; the directive itself is removed.  Deprecation notices: a library function containing `$warn(...)` warns exactly when a script actually uses it.  Duplicates (e.g. from inlining) are reported once; under `#pragma no-optimize` nothing is elided, so every `$warn` fires |
 
 ### $used -- Weak Function References
 
@@ -1316,6 +1378,9 @@ Rules and caveats:
   resolves to `TRUE`.
 * A function that was inlined into a live call site counts as used even
   though its definition no longer exists.
+
+`$error` and `$warn` fire only after `$used` resolution, so an assertion
+or deprecation notice inside an unused guarded feature stays silent.
 
 ## Optimization Pipeline
 
@@ -2066,6 +2131,31 @@ $alias say = llOwnerSay;
 internal event dispatch system.  All standard LSL events are declared this
 way internally; if Second Life introduces a new event not yet known to the
 compiler it can be declared with this syntax.
+
+### The lslsim Simulator
+
+The repository includes `lslsim`, a Second Life script simulator used to
+validate the optimizer (every `RESULT:` test case dual-runs unoptimized
+and optimized code through it) and to test scripts deterministically.
+Scripts run against a **virtual wall clock**: `llGetTimestamp`,
+`llGetUnixTime`, `llGetDate`, `llGetWallclock`, `llGetGMTclock`, and
+`llGetTime` never read the host clock, `llSleep` advances simulated time
+instantly, and `llSetTimerEvent` fires on the virtual clock.  Two
+simulator-only builtins control it:
+
+```c
+simSetTime("2026-12-31T23:59:55.000000Z");  // reposition the wall clock
+simAutoAdvance(0.05);  // advance the clock after every event; 0 disables
+```
+
+They are registered only inside lslsim; plain lslparse rejects them
+unless the script declares bodyless prototypes
+(`simSetTime(string timestamp);`), which compile to nothing.  Setting
+the clock to just before midnight Dec 31 and sleeping across it runs
+instantly, 365/366-day year-length change included.  See
+`simulator/Functions.md` for the full implementation-status table and
+`simulator/CLI.md` for the interactive world mode (including the
+`time [TIMESTAMP]` command).
 
 ## Semantic Checks
 

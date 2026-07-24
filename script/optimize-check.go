@@ -1,5 +1,7 @@
 package script
 
+import "fmt"
+
 // defaultReentry returns true if another state switches back to the default
 // state.
 func (s *Script) defaultReentry() (found bool) {
@@ -363,6 +365,35 @@ func (s *Script) CheckErrors() {
 		if c, ok := n.(*Call); ok && c.Name == "$error" {
 			c.yy.Errorf("%s", c.Parameters[0].(*StringConstant).Val)
 		}
+		return true
+	})
+}
+
+// CheckWarns collects every $warn() directive that survived dead-code
+// elimination, records its message for emission as a comment ahead of the
+// generated code, and removes the directive from the tree.  Duplicate
+// messages (e.g. from inlined clones) are recorded once.  In the optimized
+// path this runs after $used resolution, so a $warn inside an unused
+// guarded feature stays silent; under #pragma no-optimize nothing is
+// elided, so every $warn fires (Translate calls this directly there).
+func (s *Script) CheckWarns() {
+	defer s.TraceIn()()
+	seen := map[string]bool{}
+	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
+		st, ok := n.(*AStatement)
+		if !ok {
+			return true
+		}
+		c, ok := st.Node.(*Call)
+		if !ok || c.Name != "$warn" {
+			return true
+		}
+		msg := fmt.Sprintf("%s:%d: %s", c.yy.file, c.yy.line, c.Parameters[0].(*StringConstant).Val)
+		if !seen[msg] {
+			seen[msg] = true
+			s.lexer.Warnf("%s", msg)
+		}
+		Replace(n, &NoStatement{yy: n.YY()})
 		return true
 	})
 }

@@ -74,6 +74,7 @@ var identifiers = map[string]int{
 	"$struct":        STRUCT,
 	"$switch":        SWITCH,
 	"$used":          USED,
+	"$warn":          WARN,
 	"$void":          VOID,
 
 	"__LINE__": LINE,
@@ -347,6 +348,7 @@ type yyLex struct {
 	// warnings     []Error
 	stack    []input
 	comments []string
+	warnings []string        // $warn messages that survived elision (CheckWarns)
 	includes []string        // absolute paths of files pulled in by #include/#import, in first-seen order
 	included map[string]bool // dedup set for includes
 	defines  map[string][]byte
@@ -440,6 +442,7 @@ type Location struct {
 type Result struct {
 	Errors        []Error
 	Comments      []string
+	Warnings      []string
 	Includes      []string // absolute paths of files pulled in by #include/#import
 	Script        *Script
 	Code          int
@@ -554,10 +557,17 @@ func (x *yyLex) Commentf(format string, v ...any) {
 	x.comments = append(x.comments, fmt.Sprintf(format, v...))
 }
 
+// Warnf records a $warn diagnostic; the CLI emits each one as a comment
+// ahead of the generated code.
+func (x *yyLex) Warnf(format string, v ...any) {
+	x.warnings = append(x.warnings, fmt.Sprintf(format, v...))
+}
+
 func (x *yyLex) results(code int) Result {
 	r := Result{
 		Errors:        x.errors,
 		Comments:      x.comments,
+		Warnings:      x.warnings,
 		Includes:      x.includes,
 		Script:        x.script,
 		Code:          code,
@@ -943,6 +953,23 @@ func (x *yyLex) getFormatted(lit bool) {
 			s.WriteByte(byte(b))
 			s.WriteByte(byte(b))
 		case !lit && b == backslash:
+			if x.pragmas["escapes"] {
+				handled, runtimeChar, errs := x.stringEscape(&s)
+				if errs != "" {
+					errString = errs
+					return
+				}
+				if handled {
+					if runtimeChar != 0 {
+						if s.Len() > 0 {
+							parts = append(parts, part{s: s.String()})
+							s.Reset()
+						}
+						parts = append(parts, x.llCharPart(runtimeChar))
+					}
+					continue
+				}
+			}
 			s.WriteByte(byte(b))
 			b = x.get()
 			if b == 0 {
@@ -1555,7 +1582,11 @@ func (x *yyLex) nextToken1() (t *token) {
 			x.unget()
 			return x.getNumber()
 		case quote:
-			return x.getString()
+			if t := x.getString(); t != nil {
+				return t
+			}
+			// A tab/CR escape lowered the literal into pushed tokens.
+			return x.nextToken1()
 		case squote:
 			if x.standard() {
 				return &token{kind: bad, err: "character literals not allowed in standard mode"}
@@ -1749,16 +1780,137 @@ func (x *yyLex) getChar() *token {
 	}
 }
 
+// stringEscape handles the #pragma escapes numeric escapes at a point where
+// the lexer has just consumed a backslash inside a "..." string: \NNN (three
+// octal digits), \xNN, \uNNNN, and \UNNNNNNNN, each with a strict digit
+// count, naming a Unicode code point.  It appends the code point to s in the
+// token's escaped-source form and reports handled=true.  A backslash before
+// anything else reports handled=false, leaving the standard LSL behavior to
+// the caller.  errs is non-empty for a malformed or unrepresentable escape.
+func (x *yyLex) stringEscape(s *strings.Builder) (handled bool, runtimeChar rune, errs string) {
+	var digits, base int
+	var intro string
+	switch b := x.peek(); {
+	case b >= '0' && b <= '7':
+		digits, base, intro = 3, 8, "\\NNN"
+	case b == 'x':
+		x.get()
+		digits, base, intro = 2, 16, "\\x"
+	case b == 'u':
+		x.get()
+		digits, base, intro = 4, 16, "\\u"
+	case b == 'U':
+		x.get()
+		digits, base, intro = 8, 16, "\\U"
+	default:
+		return false, 0, ""
+	}
+	v := 0
+	for i := 0; i < digits; i++ {
+		d := digitVal(x.peek())
+		if d < 0 || d >= base {
+			return true, 0, fmt.Sprintf("%s escape needs exactly %d base-%d digits", intro, digits, base)
+		}
+		x.get()
+		v = v*base + d
+	}
+	r := rune(v)
+	switch {
+	case r == 0:
+		return true, 0, "escape yields NUL (U+0000), which an LSL string cannot hold"
+	case r == '\t' || r == '\r':
+		// See stringLiteralSafe: no literal spelling reaches SL intact, but
+		// the value is fine at runtime.  Signal the caller to lower the
+		// literal into a concatenation with llChar(r).
+		return true, r, ""
+	case r >= 0xD800 && r <= 0xDFFF:
+		return true, 0, fmt.Sprintf("U+%04X is a UTF-16 surrogate, not a character", v)
+	case r > 0x10FFFF:
+		return true, 0, fmt.Sprintf("U+%X is beyond the last Unicode code point U+10FFFF", v)
+	}
+	// Store in the token's escaped-source form so emission and re-parsing
+	// round-trip: newline, quote, and backslash need their escapes; anything
+	// else is stored (and later emitted) as raw UTF-8, which both lslparse
+	// and the SL compiler accept.
+	switch r {
+	case '\n':
+		s.WriteString("\\n")
+	case '"':
+		s.WriteString("\\\"")
+	case '\\':
+		s.WriteString("\\\\")
+	default:
+		s.WriteRune(r)
+	}
+	return true, 0, ""
+}
+
+// digitVal returns the value of a hex digit, or -1.
+func digitVal(b int) int {
+	switch {
+	case b >= '0' && b <= '9':
+		return b - '0'
+	case b >= 'a' && b <= 'f':
+		return b - 'a' + 10
+	case b >= 'A' && b <= 'F':
+		return b - 'A' + 10
+	}
+	return -1
+}
+
+// llCharPart is a formatted-string part whose tokens spell llChar(r), for
+// escape characters that no LSL string literal can carry (tab, CR).
+func (x *yyLex) llCharPart(r rune) part {
+	tok := func(kind int) *token {
+		return &token{kind: kind, col: x.col, line: x.line, path: x.path}
+	}
+	name := tok(IDENTIFIER)
+	name.s = "llChar"
+	num := tok(integer)
+	num.i = int(r)
+	return part{t: []*token{name, tok(openp), num, tok(closep)}}
+}
+
+// getString lexes a "..." string.  Under #pragma escapes a literal
+// containing tab or CR escapes cannot stay a single literal (see
+// stringLiteralSafe); it is lowered into a parenthesized concatenation with
+// llChar(...) pieces via the formatted-string part machinery, in which case
+// getString returns nil after pushing the tokens and the caller re-enters
+// the token loop.
 func (x *yyLex) getString() *token {
 	var s strings.Builder
+	var parts []part
 	for {
 		b := x.get()
 		switch {
 		case b == 0:
 			return &token{kind: bad, err: "unterminated string"}
 		case b == quote:
-			return &token{kind: STRING_CONSTANT, s: s.String()}
+			if parts == nil {
+				return &token{kind: STRING_CONSTANT, s: s.String()}
+			}
+			if s.Len() > 0 {
+				parts = append(parts, part{s: s.String()})
+			}
+			x.addParts(parts)
+			return nil
 		case b == backslash:
+			if x.pragmas["escapes"] {
+				handled, runtimeChar, errs := x.stringEscape(&s)
+				if errs != "" {
+					return &token{kind: bad, err: errs}
+				}
+				if handled {
+					if runtimeChar != 0 {
+						if s.Len() > 0 {
+							parts = append(parts, part{s: s.String()})
+							s.Reset()
+						}
+						parts = append(parts, x.llCharPart(runtimeChar))
+					}
+					continue
+				}
+			}
 			s.WriteByte(byte(b))
 			b = x.get()
 			if b == 0 {
@@ -1977,6 +2129,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "full-float":
 	case "hoist":
 	case "merge-vars":
+	case "escapes":
 	case "no-elide":
 	case "no-optimize":
 	case "print-call-tree":
@@ -1998,6 +2151,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "-full-float":
 	case "-hoist":
 	case "-merge-vars":
+	case "-escapes":
 	case "-no-elide":
 	case "-no-optimize":
 	case "-print-call-tree":

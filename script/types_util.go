@@ -394,6 +394,58 @@ func unwrapInlineExpr(e Expression) Expression {
 	}
 }
 
+// constEvalCall folds calls to pure builtins whose compile-time value is
+// certain, so $const initializers -- resolved at parse time, before the
+// optimizer's foldConstCall machinery -- can use them:
+//
+//	const SEP = llChar(1);
+//	const BEL = llOrd("\a"...) ...
+//
+// llChar follows the optimizer's fold exactly (llChar(0) is "", and Go's
+// string(rune(n)) yields U+FFFD for surrogates and out-of-range values,
+// matching SL).  A result that cannot live in an LSL string literal (tab,
+// CR -- see stringLiteralSafe) does not fold; use a computed global
+// instead, which lowers to a runtime llChar via the $init hoist.
+func constEvalCall(c *Call) Expression {
+	switch c.Name {
+	case "llChar":
+		if len(c.Parameters) != 1 {
+			return nil
+		}
+		n, ok := getIntConstant(c.Parameters[0])
+		if !ok {
+			return nil
+		}
+		var v string
+		if n != 0 {
+			v = string(rune(n))
+		}
+		if !stringLiteralSafe(v) {
+			return nil
+		}
+		return &StringConstant{yy: c.yy, Val: encodeLSLString(v)}
+	case "llOrd":
+		if len(c.Parameters) != 2 {
+			return nil
+		}
+		str, ok1 := getConstString(c.Parameters[0])
+		pos, ok2 := getIntConstant(c.Parameters[1])
+		if !ok1 || !ok2 {
+			return nil
+		}
+		runes := []rune(str)
+		p := int(pos)
+		if p < 0 {
+			p += len(runes) // SL indexes negatives from the end
+		}
+		if p < 0 || p >= len(runes) {
+			return &IntConstant{yy: c.yy, Val: 0}
+		}
+		return &IntConstant{yy: c.yy, Val: int32(runes[p])}
+	}
+	return nil
+}
+
 func constEval(e Expression) Expression {
 	if isConstant(e) {
 		return e
@@ -427,6 +479,8 @@ func constEval(e Expression) Expression {
 		return nil
 	case *Const:
 		return constEval(t.Value)
+	case *Call:
+		return constEvalCall(t)
 	case *Vector:
 	case *VariableDecl:
 		return t.Value

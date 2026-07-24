@@ -403,6 +403,17 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "%s\n", stop)
 		}
 	}
+	// $warn directives that survived dead-code elimination lead the
+	// generated code as comments (to stderr under -n, which emits no code).
+	if len(r.Warnings) > 0 {
+		w := io.Writer(stdout)
+		if flags.NoCode {
+			w = stderr
+		}
+		for _, warn := range r.Warnings {
+			fmt.Fprintf(w, "// warning: %s\n", warn)
+		}
+	}
 	if len(r.Errors) == 0 && !flags.NoCode {
 		if flags.Attribute {
 			fmt.Fprint(stdout, script.FormatAttributed(r.Script))

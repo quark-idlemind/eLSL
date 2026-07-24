@@ -113,6 +113,7 @@ func (s *Script) Translate() (okay bool) {
 	// no-optimize, every $init (named or not) is emitted, which is correct --
 	// nothing is dead here.
 	if s.lexer.pragmas["no-optimize"] {
+		s.HoistNonConstGlobalInits()
 		s.CheckInit()
 		s.reparentIfNeeded()
 		// $error is an optimizer-dependent assertion (it fires only for a call
@@ -122,8 +123,10 @@ func (s *Script) Translate() (okay bool) {
 		// the raw $error(...) leak into the output.
 		s.RejectErrorsNoOpt()
 		// With the optimizer off nothing is elided, so every function is in
-		// use: resolve each $used to TRUE (see optimize-used.go).
+		// use: resolve each $used to TRUE (see optimize-used.go) and fire
+		// every $warn.
 		s.ResolveUsedNoOpt()
+		s.CheckWarns()
 	}
 
 	return true
@@ -193,10 +196,7 @@ func (s *Script) Optimize() {
 			s.AutoInline() // experimental: inline functions called exactly once
 		}
 	}
-	// $error calls are only created at parse time; they can't appear
-	// during optimization.  Hoisting CheckErrors out of the loop saves
-	// one walk per inner iteration.
-	s.CheckErrors()
+	s.HoistNonConstGlobalInits()
 	s.CheckInit()
 	s.changed = true
 	// We need a second round of optimizations after we have
@@ -219,7 +219,6 @@ func (s *Script) Optimize() {
 			s.ElideUnusedAssignments()
 		}
 	}
-	s.CheckErrors()
 	s.WalkStates(nil)
 	// Resolve $used weak references (optimize-used.go): compute the
 	// least-fixpoint liveness (guarded branches count only once their
@@ -229,6 +228,11 @@ func (s *Script) Optimize() {
 		s.resolveUsedRound()
 		s.WalkStates(nil)
 	}
+	// $error and $warn are reachability assertions: fire them only after
+	// every elision pass -- including $used resolution -- has finished, so
+	// a directive inside an unused guarded feature stays silent.
+	s.CheckErrors()
+	s.CheckWarns()
 	s.CheckVars()
 	s.MergeVars()
 	s.ElideDeadInits()

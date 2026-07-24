@@ -152,6 +152,16 @@ func (x *yyLex) initScope() {
 		}
 	}
 	{
+		f := yy.newFunction(yy.makeFunction(0, "$warn"))
+		f.Parameters = []*Variable{
+			&Variable{
+				yy:   yy,
+				Type: STRING,
+				Name: "warning-message",
+			},
+		}
+	}
+	{
 		f := yy.newFunction(yy.makeFunction(0, "$len"))
 		f.Parameters = []*Variable{
 			&Variable{

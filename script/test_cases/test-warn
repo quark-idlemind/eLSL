@@ -1,0 +1,106 @@
+NAME: warn-reachable-stripped
+// A surviving $warn is recorded (Result.Warnings, checked by warn_test.go)
+// and the directive itself never reaches the output.
+INPUT:
+	old() {
+	    $warn("old is deprecated");
+	    llOwnerSay("old");
+	}
+	default {
+	    state_entry() {
+	        old();
+	    }
+	}
+OUTPUT:
+	old() {
+	    llOwnerSay("old");
+	}
+	default {
+	    state_entry() {
+	        old();
+	    }
+	}
+RESULT:
+	old
+
+NAME: warn-unreachable-silent
+// The whole function is elided, warn included.
+INPUT:
+	old() {
+	    $warn("old is deprecated");
+	    llOwnerSay("old");
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	    }
+	}
+RESULT:
+	hi
+
+NAME: warn-used-guard-composition
+// $warn fires only after $used resolution: with lib() unused, the
+// guarded block -- warn and all -- vanishes without a peep.
+INPUT:
+	lib() {
+	    llOwnerSay("lib");
+	}
+	core(string name) {
+	    if ($used(lib) && name == "?") {
+	        $warn("should never fire");
+	        llOwnerSay("feature");
+	    }
+	    llOwnerSay("core");
+	}
+	default {
+	    state_entry() {
+	        core("x");
+	    }
+	}
+OUTPUT:
+	core(string name) {
+	    llOwnerSay("core");
+	}
+	default {
+	    state_entry() {
+	        core("x");
+	    }
+	}
+RESULT:
+	core
+
+NAME: error-used-guard-composition
+// $error is likewise deferred until after $used resolution: an assertion
+// inside an unused guarded feature never fires.  (OUTPUT-only: $error is
+// rejected under no-optimize, so no RESULT dual-run.)
+INPUT:
+	lib() {
+	    llOwnerSay("lib");
+	}
+	core(string name) {
+	    if ($used(lib) && name == "?") {
+	        $error("unreachable feature was reached");
+	        llOwnerSay("feature");
+	    }
+	    llOwnerSay("core");
+	}
+	default {
+	    state_entry() {
+	        core("x");
+	    }
+	}
+OUTPUT:
+	core(string name) {
+	    llOwnerSay("core");
+	}
+	default {
+	    state_entry() {
+	        core("x");
+	    }
+	}

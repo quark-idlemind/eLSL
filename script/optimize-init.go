@@ -105,6 +105,67 @@ func (s *Script) CheckInit() {
 	reparent(se)
 }
 
+// HoistNonConstGlobalInits moves every global variable initializer that is
+// not a compile-time constant into an unnamed $init block, so
+//
+//	string g = "a" + llChar(9) + "b";
+//
+// declares g and assigns it at init time (with the once-only guard and
+// state_entry injection CheckInit already provides).  The synthesized block
+// is placed BEFORE any user $init blocks, in declaration order, so user
+// init code sees the values.  In the optimized path this runs after the
+// first optimize loop -- anything still non-constant there is genuinely
+// runtime -- and in the no-optimize path Translate calls it with the
+// initializers unfolded, where the same test hoists any non-literal
+// initializer (which standard LSL could not compile anyway).
+func (s *Script) HoistNonConstGlobalInits() {
+	defer s.TraceIn()()
+	if s.Globals == nil || s.Inits == nil {
+		return
+	}
+	var hoisted []Statement
+	for _, g := range s.Globals.Globals {
+		decl, ok := g.(*VariableDecl)
+		if !ok || decl.Value == nil {
+			continue
+		}
+		if e, isElider := g.(Elider); isElider && e.IsElided() {
+			continue
+		}
+		if isConstant(decl.Value) {
+			continue
+		}
+		if v := constEval(decl.Value); v != nil && isConstant(v) {
+			decl.Value = v
+			continue
+		}
+		hoisted = append(hoisted, &AStatement{
+			yy: decl.yy,
+			Node: &Binop{
+				yy:    decl.yy,
+				Op:    '=',
+				Left:  decl.yy.newLValue(decl.Name),
+				Right: decl.Value,
+			},
+		})
+		decl.Value = nil
+	}
+	if hoisted == nil {
+		return
+	}
+	init := &Init{
+		yy: s.yy,
+		Block: &Block{
+			yy:         s.yy,
+			Statements: hoisted,
+		},
+	}
+	reparent(init)
+	s.Inits[""] = append([]*Init{init}, s.Inits[""]...)
+	s.changed = true
+	s.needsReparent = true
+}
+
 // CollectInits moves Init blocks out of Globals and into s.Inits
 func (s *Script) CollectInits() {
 	defer s.TraceIn()()

@@ -1,0 +1,32 @@
+NAME: const-llchar
+// $const initializers may call llChar/llOrd: pure builtins folded at
+// parse time.  llChar(0) is "" (SL semantics), and results are usable
+// in further const arithmetic.
+INPUT:
+	$const SEP = llChar(1);
+	$const A = llChar(65);
+	$const AB = llChar(65) + "B";
+	$const N = llOrd("Q", 0);
+	$const NEG = llOrd("Qz", -1);
+	$const OOB = llOrd("Q", 5);
+	$const EMPTY = llChar(0);
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llOrd(SEP, 0) + ":" + (string)llStringLength(SEP));
+	        llOwnerSay(A + AB + (string)N + ":" + (string)NEG + ":" + (string)OOB);
+	        llOwnerSay((string)llStringLength(EMPTY));
+	    }
+	}
+RESULT:
+	1:1
+	AAB81:122:0
+	0
+
+NAME: const-llchar-tab-rejected
+// llChar(9)/llChar(13) cannot fold into a literal (stringLiteralSafe);
+// a computed global lowers to runtime llChar instead.
+INPUT:
+	$const T = llChar(9);
+	default { state_entry() { llOwnerSay(T); } }
+ERROR:
+	consts must be constants
