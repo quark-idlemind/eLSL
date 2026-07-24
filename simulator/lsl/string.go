@@ -43,11 +43,23 @@ func LLOrd(s String, pos Integer) Integer {
 	return Integer(runes[p])
 }
 
+// subCountOverflows reports whether the forward range [st, en] has an
+// element count that overflows int32 (SL computes end-start+1 in 32 bits:
+// llGetSubString("abc", 0, 0x7FFFFFFF) is "" and llDeleteSubString with the
+// same range deletes nothing, while start 1 works; probed in-world
+// 2026-07-23).  The overflowed range selects nothing.
+func subCountOverflows(st, en int) bool {
+	return st <= en && int32(en)-int32(st)+1 <= 0
+}
+
 func LLGetSubString(s String, start, end Integer) String {
 	runes := []rune(string(s))
 	n := len(runes)
 	st := lslIdx(start, n)
 	en := lslIdx(end, n)
+	if subCountOverflows(st, en) {
+		return ""
+	}
 	if st > en {
 		// Inverted ("exclusion") range: prefix[0..end] + suffix[start..n-1],
 		// keeping original order (probed in-world, Fix-Plan.md item 2.11).
@@ -78,6 +90,9 @@ func LLDeleteSubString(s String, start, end Integer) String {
 	n := len(runes)
 	st := lslIdx(start, n)
 	en := lslIdx(end, n)
+	if subCountOverflows(st, en) {
+		return s // the overflowed range selects nothing to delete
+	}
 	if st > en {
 		// Inverted ("exclusion") range: deleting prefix[0..end]+suffix[start..]
 		// keeps the complement [end+1..start-1] (probed in-world,

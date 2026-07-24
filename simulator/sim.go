@@ -868,7 +868,17 @@ func (s *Sim) primForLink(link int32) Prim {
 	}
 	n := int32(len(s.Object.Prims))
 	if n == 1 {
-		if link == 0 || link == LINK_ROOT {
+		if link == 0 {
+			return s.Object.Prims[0]
+		}
+		if link == LINK_ROOT {
+			// A worn single-prim attachment rejects link 1: probed in-world
+			// 2026-07-23, llGetLinkPrimitiveParams(1, [PRIM_SIZE]) returned
+			// [] while link 0 and LINK_THIS worked.  Rezzed single prims
+			// keep accepting 1 until probed otherwise.
+			if a, _ := s.Object.Attachment(); a != nil {
+				return nil
+			}
 			return s.Object.Prims[0]
 		}
 		return nil

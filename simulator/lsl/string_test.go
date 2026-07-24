@@ -385,3 +385,29 @@ func TestUnescapeURL(t *testing.T) {
 		}
 	}
 }
+
+// In-world probed 2026-07-23: SL computes the forward-range count
+// end-start+1 in int32; an overflowed count selects nothing.
+func TestSubstringCountOverflow(t *testing.T) {
+	if got := LLGetSubString("abc", 0, 0x7FFFFFFF); got != "" {
+		t.Errorf("GetSubString(0, MAX) = %q, want \"\"", got)
+	}
+	if got := LLGetSubString("abc", 1, 0x7FFFFFFF); got != "bc" {
+		t.Errorf("GetSubString(1, MAX) = %q, want \"bc\"", got)
+	}
+	if got := LLGetSubString("abc", 2, 0x7FFFFFFF); got != "c" {
+		t.Errorf("GetSubString(2, MAX) = %q, want \"c\"", got)
+	}
+	if got := LLGetSubString("abc", 3, 0x7FFFFFFF); got != "" {
+		t.Errorf("GetSubString(3, MAX) = %q, want \"\"", got)
+	}
+	if got := LLGetSubString("abc", 0, 0x7FFFFFFE); got != "abc" {
+		t.Errorf("GetSubString(0, MAX-1) = %q, want \"abc\"", got)
+	}
+	if got := LLDeleteSubString("abc", 0, 0x7FFFFFFF); got != "abc" {
+		t.Errorf("DeleteSubString(0, MAX) = %q, want \"abc\"", got)
+	}
+	if got := LLDeleteSubString("abc", 0, 0x7FFFFFFE); got != "" {
+		t.Errorf("DeleteSubString(0, MAX-1) = %q, want \"\"", got)
+	}
+}
