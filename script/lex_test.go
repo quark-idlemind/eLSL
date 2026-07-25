@@ -637,6 +637,21 @@ func TestCastStringToInt(t *testing.T) {
 		{"-9999999999", -1},         // overflow ignores sign
 		{"0x1FFFFFFFF", -1},         // hex overflow -> -1
 		{"-0x1FFFFFFFF", 0},         // signed -> decimal "-0" -> 0
+
+		// Leading WHITESPACE blocks hex exactly as a sign does: the hex form
+		// is only recognised when "0x" starts the string.  Whitespace is still
+		// skipped for the decimal path.  All confirmed in world 2026-07-25;
+		// the fold used to trim first and then still honour hex, so
+		// (integer)"  0x10" produced 16 where SL produces 0.
+		{"0x10", 16},   // hex at position 0
+		{"0X10", 16},   // uppercase X, position 0
+		{"0x10 ", 16},  // trailing space does not matter
+		{" 0x10", 0},   // one leading space blocks hex -> reads "0"
+		{"  0x1F", 0},  // more leading space, same
+		{"\t0x10", 0},  // leading tab blocks hex too
+		{"  12", 12},   // decimal still skips leading whitespace
+		{" 12abc", 12}, // ...and still stops at the first non-digit
+		{"0x", 0},      // "0x" with no digits
 	}
 	for _, c := range cases {
 		if got := castStringToInt(c.s); got != c.want {

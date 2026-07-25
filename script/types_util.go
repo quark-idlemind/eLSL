@@ -678,6 +678,14 @@ func nonFiniteFloatValue(s string) (float64, bool) {
 		}
 		return math.Inf(1), true
 	case strings.HasPrefix(ls, "nan"):
+		// A leading "-" is not visible through (string) -- Mono's
+		// float.ToString() spells every NaN "NaN" -- but it IS carried in the
+		// sign bit, and llList2CSV (which formats through glibc) shows it:
+		// in world, llList2CSV([(float)"-nan"]) is "-nan", not "nan"
+		// (2026-07-25).  Preserve it so the constant round-trips.
+		if neg {
+			return math.Copysign(math.NaN(), -1), true
+		}
 		return math.NaN(), true
 	}
 	return 0, false

@@ -2402,13 +2402,21 @@ func trimLeadingASCIISpace(s string) string {
 //   - an optional single sign is honoured for DECIMAL only -- a sign forces the
 //     decimal path, so "0x" after a sign is not hex ("-0x10" reads "-0" -> 0,
 //     "+0x10" -> 0);
-//   - "0x"/"0X" with NO sign is hex; there is no octal/binary/underscore form
-//     ("0b101" reads "0" then stops -> 0);
+//   - "0x"/"0X" is hex only when it is the START of the string -- no sign AND
+//     no leading whitespace ("0x10" -> 16 but " 0x10" -> 0); there is no
+//     octal/binary/underscore form ("0b101" reads "0" then stops -> 0);
 //   - a magnitude exceeding 0xFFFFFFFF saturates to 0xFFFFFFFF (= -1), and on
 //     that overflow the sign is ignored ("9999999999" and "-9999999999" -> -1);
 //   - a value within 32 bits wraps two's-complement ("3000000000" -> -1294967296).
 func castStringToInt(s string) int32 {
+	raw := s
 	s = trimLeadingASCIISpace(s)
+	// The hex form is recognised ONLY when the string BEGINS with "0x"/"0X":
+	// leading whitespace disables it exactly as a sign does, even though
+	// whitespace is still skipped for the decimal path.  Confirmed in world
+	// (2026-07-25): "0x10" -> 16, "0X10" -> 16, "0x10 " -> 16, but
+	// " 0x10" -> 0 and "  0x1F" -> 0, while "  12" -> 12 still parses.
+	hexAllowed := len(s) == len(raw)
 	neg := false
 	signed := false
 	if len(s) > 0 && (s[0] == '+' || s[0] == '-') {
@@ -2418,7 +2426,7 @@ func castStringToInt(s string) int32 {
 	}
 	var mag uint64
 	overflow := false
-	if !signed && len(s) >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
+	if hexAllowed && !signed && len(s) >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
 		for _, c := range []byte(s[2:]) {
 			var d uint64
 			switch {
@@ -2505,6 +2513,7 @@ func lexFixedFromG7(g7 string, prec int) string {
 	if !ok {
 		return g7
 	}
+	trueZero := r.Sign() == 0 // distinguishes -0.0 from a tiny negative
 	scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(prec)), nil)
 	r.Mul(r, new(big.Rat).SetInt(scale))
 	q, rem := new(big.Int).QuoRem(r.Num(), r.Denom(), new(big.Int))
@@ -2520,7 +2529,16 @@ func lexFixedFromG7(g7 string, prec int) string {
 		digits = digits[:len(digits)-prec] + "." + digits[len(digits)-prec:]
 	}
 	if neg {
-		digits = "-" + digits
+		// SL drops the sign when a NON-ZERO negative magnitude rounds away to
+		// nothing at this precision -- (string)(-1e-7) is "0.000000" -- but
+		// keeps it for true negative zero: (string)(-0.0) is "-0.000000".
+		// Both confirmed in world 2026-07-25, along with the boundary:
+		// -0.0000004 -> "0.000000" but -0.0000006 -> "-0.000001".
+		// (llList2CSV uses a different formatter and keeps the sign in both
+		// cases, so this rule belongs here and not in the CSV path.)
+		if trueZero || strings.Trim(digits, "0.") != "" {
+			digits = "-" + digits
+		}
 	}
 	return digits
 }

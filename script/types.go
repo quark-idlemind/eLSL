@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math"
 	"path/filepath"
 	"strings"
 )
@@ -788,6 +789,12 @@ func (f *FloatConstant) String() string {
 	case "-Infinity":
 		return `(float)"-inf"`
 	case "NaN":
+		// The sign bit of a NaN survives into llList2CSV's glibc formatting
+		// ("-nan"), so it has to survive the round-trip through the literal
+		// too -- (string) alone cannot see it, both spellings print "NaN".
+		if math.Signbit(f.Val) {
+			return `(float)"-nan"`
+		}
 		return `(float)"nan"`
 	}
 	if f.Val < 0 {
