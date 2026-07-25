@@ -82,6 +82,43 @@ func (s *Script) tailRecOne(f *Function) bool {
 	return true
 }
 
+// TerminateJumpEndedFunctions appends an unreachable `return <zero>;` to any
+// value-returning function whose body ends in a jump.
+//
+// Second Life's compiler applies a purely SYNTACTIC "all code paths return a
+// value" check and does not know that a backward jump never falls through.
+// TailRecursion turns `return f(...)` into a parameter reassignment plus a jump
+// to the top of the body, which leaves exactly that shape -- and SL then
+// REJECTS the script at upload ("Not all code paths return a value"), so the
+// output is not merely slower, it is unusable.
+//
+// This has to run after every elision pass: added any earlier, the terminator
+// is (correctly) identified as unreachable and swept back out.
+func (s *Script) TerminateJumpEndedFunctions() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	if s.Globals == nil {
+		return
+	}
+	for _, g := range s.Globals.Globals {
+		f, ok := g.(*Function)
+		if !ok || f.Return == 0 || f.Body == nil {
+			continue
+		}
+		n := len(f.Body.Statements)
+		if n == 0 {
+			continue
+		}
+		if _, ok := f.Body.Statements[n-1].(*Jump); !ok {
+			continue
+		}
+		yy := f.Body.yy
+		f.Body.Statements = append(f.Body.Statements,
+			&Return{yy: yy, Expr: zeroExprForType(f.Return, yy)})
+		reparent(f.Body)
+	}
+}
+
 // isTailPosition reports whether statement stmt is the last thing function f
 // executes on its path: walking up, stmt must always be the last statement of
 // its block or a branch of an if, until it reaches f's body.  Any loop, switch,

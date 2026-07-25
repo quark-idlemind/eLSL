@@ -43,10 +43,22 @@ func (s *Script) Translate() (okay bool) {
 	// pass that reads Parent() triggers an initial reparent.
 	s.needsReparent = true
 
-	if s.lexer.pragmas["standard"] {
-		s.reparentIfNeeded()
-		return true
-	}
+	// NOTE: "standard" mode is a FRONT-END restriction -- it refuses the eLSL
+	// enhancements (the lexer rejects $ keywords and # directives) -- it does
+	// NOT mean "skip translation" and it does not disable optimization.
+	//
+	// This used to return early here, which skipped the setup Optimize()
+	// depends on (scope/reference resolution, SetTypes, CheckSources) while
+	// lex.go still ran Optimize(), because that is gated only on
+	// "no-optimize".  The liveness passes then saw an unprepared tree with no
+	// live references and elided the ENTIRE script body: `lslparse --std`
+	// emitted `default { state_entry() { } }` for ordinary valid standard LSL.
+	//
+	// The expansion passes below are no-ops on standard input (their
+	// constructs cannot be spelled without the eLSL syntax the lexer already
+	// refused), and the ones that are NOT eLSL-specific -- ResolveFieldRefs
+	// for `v.x`, BasicChecks, SetTypes, CheckLabels -- are exactly the setup
+	// standard LSL needs too.  So run the normal pipeline in both modes.
 
 	s.ExpandStencils() // Stamp stencil instances first: the clones flow
 	// through every later expansion and check as if hand-written.
@@ -116,6 +128,12 @@ func (s *Script) Translate() (okay bool) {
 		s.HoistNonConstGlobalInits()
 		s.CheckInit()
 		s.reparentIfNeeded()
+		// eLSL's implicit "string + anything" conversion is a REQUIRED
+		// lowering, normally done by CheckUndefined inside Optimize.  Without
+		// this the no-optimize output keeps a bare `"n=" + count`, which the
+		// SL compiler rejects with "Type mismatch" (see the $init precedent
+		// above -- same hazard, different lowering).
+		s.CoerceStringConcats()
 		// $error is an optimizer-dependent assertion (it fires only for a call
 		// that survives dead-code elimination).  With the optimizer off it
 		// cannot work, and CheckErrors -- which consumes the node -- never
@@ -254,6 +272,10 @@ func (s *Script) Optimize() {
 	// as unreachable -- a Label node visible to the dead-label scan.
 	s.ElideDeadLabels()
 	s.UnusedParams()
+	// Must follow every elision pass: this deliberately adds UNREACHABLE
+	// returns that satisfy SL's syntactic all-paths-return check, and an
+	// earlier run would just have them swept back out.
+	s.TerminateJumpEndedFunctions()
 	s.ShrinkNames()
 	reparent(s)
 }

@@ -683,6 +683,70 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 
 // CheckUndefined checks for undefined variables and functions as well as type
 // mismatches.
+// coerceStringConcat materializes eLSL's implicit conversion to string in a
+// concatenation: `"n=" + count` becomes `"n=" + (string)count`.
+//
+// changed reports whether t was rewritten; handled reports whether this
+// function took responsibility for t, so the caller must not also emit its
+// generic "invalid type combination" error.
+//
+// LSL itself has no such conversion, so outside standard mode this is a
+// REQUIRED lowering, not an optimization -- the cast has to appear in the
+// emitted source or the SL compiler rejects it with "Type mismatch".  That is
+// why CoerceStringConcats exists as well: CheckUndefined only runs from
+// Optimize(), which is skipped under #pragma no-optimize / --noopt / --pp.
+//
+// In STANDARD mode the implicit conversion is refused instead of lowered.
+// Standard mode's whole purpose is to reject the eLSL enhancements, and this
+// is one of them -- it just happens to be a semantic rather than a syntactic
+// one, so the lexer's $-keyword and #-directive gates never see it.
+func coerceStringConcat(t *Binop) (changed, handled bool) {
+	if t.Op != '+' || t.Left == nil || t.Right == nil {
+		return false, false
+	}
+	lt, rt := t.Left.GetType(), t.Right.GetType()
+	if allowedOps[[3]KeyWord{t.Op, lt, rt}] != 0 {
+		return false, false
+	}
+	var other Expression
+	switch KeyWord(STRING) {
+	case lt:
+		other = t.Right
+	case rt:
+		other = t.Left
+	default:
+		return false, false
+	}
+	if t.yy.lex != nil && t.yy.lex.standard() {
+		t.yy.Errorf("implicit conversion of %v to string is an eLSL extension: "+
+			"use an explicit (string) cast in standard mode", other.GetType())
+		return false, true
+	}
+	tc := &Typecast{parent: t, yy: other.YY(), Type: STRING, Value: other}
+	other.SetParent(tc)
+	if lt == STRING {
+		t.Right = tc
+	} else {
+		t.Left = tc
+	}
+	return true, true
+}
+
+// CoerceStringConcats runs the required string-concatenation lowering over the
+// whole script.  Translate calls it on the no-optimize path, where the
+// CheckUndefined walk that normally performs it never runs.
+func (s *Script) CoerceStringConcats() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.reparentIfNeeded()
+	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if t, ok := n.(*Binop); ok {
+			coerceStringConcat(t)
+		}
+		return true
+	})
+}
+
 func (s *Script) CheckUndefined() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
@@ -760,31 +824,14 @@ func (s *Script) CheckUndefined() {
 			}
 			lt, rt := t.Left.GetType(), t.Right.GetType()
 			if allowedOps[[3]KeyWord{t.Op, lt, rt}] == 0 {
-				if t.Op == '+' {
-					switch KeyWord(STRING) {
-					case lt:
-						tc := &Typecast{
-							parent: t,
-							yy:     t.Right.YY(),
-							Type:   STRING,
-							Value:  t.Right,
-						}
-						t.Right.SetParent(tc)
-						t.Right = tc
+				if changed, handled := coerceStringConcat(t); handled {
+					// In standard mode coerceStringConcat reports its own,
+					// more specific error instead of rewriting; either way it
+					// owns this node, so skip the generic message below.
+					if changed {
 						s.changed = true
-						return true
-					case rt:
-						tc := &Typecast{
-							parent: t,
-							yy:     t.Left.YY(),
-							Type:   STRING,
-							Value:  t.Left,
-						}
-						t.Left.SetParent(tc)
-						t.Left = tc
-						s.changed = true
-						return true
 					}
+					return true
 				}
 				t.yy.Errorf("%v %v %v: invalid type combination\n%v", lt, t.Op, rt, t.Parent())
 			}

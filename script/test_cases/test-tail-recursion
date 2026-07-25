@@ -71,6 +71,7 @@ OUTPUT:
 	    n = __v_00001_n;
 	    acc = __v_00002_acc;
 	    jump L_00001;
+	    return 0;
 	}
 	default {
 	    state_entry() {
