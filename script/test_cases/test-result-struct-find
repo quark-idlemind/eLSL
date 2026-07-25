@@ -161,6 +161,9 @@ RESULT:
 	Bob
 
 
+// $find wraps its index arithmetic in a block so its temporaries are scoped.
+// This instance needs none, so FlattenBlocks splices it away and the
+// declaration then merges with its initializer.
 NAME:	struct-find-discard-entry
 INPUT:
 	$struct Person {
@@ -186,12 +189,9 @@ OUTPUT:
 	        people += (key)"def-456";
 	        people += "Alice";
 	        people += 25;
-	        integer idx;
-	        {
-	            idx = llListFindStrided(people, (list)((key)"def-456"), 0, 4294967295, 3);
-	            if (idx >= 0)
-	                idx = idx / 3;
-	        }
+	        integer idx = llListFindStrided(people, (list)((key)"def-456"), 0, 4294967295, 3);
+	        if (idx >= 0)
+	            idx = idx / 3;
 	        llOwnerSay((string)idx);
 	    }
 	}

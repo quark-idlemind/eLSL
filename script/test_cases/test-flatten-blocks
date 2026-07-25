@@ -1,0 +1,108 @@
+// The eLSL expansions wrap their lowerings in a block so any temporaries they
+// need are scoped ($range's counters, $find's index arithmetic, the
+// slice-assign index temps).  When an instance needs no temporaries -- or the
+// optimizer elides the ones it made -- what is left is a block that only
+// groups statements.  LSL gives such a block no meaning, but it hides its
+// contents from every pass that reasons over a single statement list: a store
+// followed by an unconditional overwrite is not seen as dead, and a
+// declaration cannot merge with its initializer.
+//
+// That is why compiling lslparse's own output a second time produced smaller
+// code than the first compile: re-parsing flattens nothing, but the second
+// compile sees one statement list.  FlattenBlocks splices those blocks away so
+// the first compile gets there too (23 corpus files / 1242 bytes of
+// second-compile gap down to 13 / 741).
+//
+// A block that DECLARES something must be left alone -- merging its names into
+// the parent scope can collide with another declaration of the same name.
+
+NAME:	a temporary-free nested block is spliced into its parent
+// $find needs no temporary here, so its wrapper block is removed and `idx`
+// merges with its initializer.
+INPUT:
+	$struct P {
+	    ID key
+	    Name string
+	}
+	default { state_entry() {
+	    $struct P []ps;
+	    ps += $struct P{ID: "a", Name: "Bob"};
+	    integer idx;
+	    idx, $_ = $find(ps, ID: (key)"a");
+	    llOwnerSay((string)idx);
+	} }
+OUTPUT:
+	default {
+	    state_entry() {
+	        list ps = [];
+	        ps += (key)"a";
+	        ps += "Bob";
+	        integer idx = llListFindStrided(ps, (list)((key)"a"), 0, 4294967295, 2);
+	        if (idx >= 0)
+	            idx = idx / 2;
+	        llOwnerSay((string)idx);
+	    }
+	}
+
+NAME:	a block that declares is NOT spliced
+// Both halves declare `n`.  Splicing either block would merge two declarations
+// of the same name into one scope; the emitted text then fails to re-parse
+// with "redeclaration of integer n".
+//
+// This is a regression guard for a real defect in the first version of the
+// pass: Block.Statements holds *AStatement wrappers, not the nodes, so a
+// `st.(*VariableDecl)` test matched NOTHING and every declaring block was
+// spliced.  It surfaced as redeclarations in four auto-inline test cases.
+INPUT:
+	default {
+	    state_entry() {
+	        integer t = 1;
+	        { integer n = t + 1; llOwnerSay((string)n); }
+	        { integer n = t + 2; llOwnerSay((string)n); }
+	    }
+	}
+RESULT:
+	2
+	3
+
+NAME:	splicing does not change what a jump can reach
+// Labels are function-scoped in LSL, so removing a grouping block cannot
+// change which label a jump resolves to -- but the statements it guarded must
+// still run in the same order.
+INPUT:
+	default {
+	    state_entry() {
+	        integer i = 0;
+	        @top;
+	        {
+	            ++i;
+	            llOwnerSay((string)i);
+	        }
+	        if (i < 3) jump top;
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	1
+	2
+	3
+	done
+
+NAME:	a nested declaring block inside a spliceable one survives
+// The outer block declares nothing, so it goes; the inner one declares and
+// must stay, keeping its own scope.
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = 5;
+	        {
+	            llOwnerSay("a");
+	            { integer x = 9; llOwnerSay((string)x); }
+	        }
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	a
+	9
+	5

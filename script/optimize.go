@@ -216,6 +216,7 @@ func (s *Script) Optimize() {
 		}
 		s.changed = false
 		s.Optimize1()
+		s.FlattenBlocks()
 		s.JumpToReturn()
 		s.ElideTailReturns()
 		s.ElideDeadLabels()
