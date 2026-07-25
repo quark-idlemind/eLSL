@@ -440,13 +440,54 @@ func (s *Script) CheckVars() {
 				if l.Source.Read > 0 || l.Source.Referenced {
 					return true
 				}
-				t.Left = nil
+				// An assignment is also an EXPRESSION whose value is the
+				// value STORED -- which for a compound operator is NOT the
+				// right operand: the value of `x += 3` is x+3.  Dropping the
+				// store is therefore only safe when nothing consumes that
+				// value, i.e. when the assignment IS the whole statement.
+				//
+				// Nil-ing Left left a half-formed Binop that Binop.String()
+				// prints as just the right operand, so `integer y = (x += 3)`
+				// emitted `integer y = (3)` -- y became 3 instead of 8, and SL
+				// compiled it happily.  The same malformed node crashed any
+				// later pass that read Left (exprNameSet nil-deref), which
+				// made `gl = [(x = 3), 2];` -- nine lines of plain standard
+				// LSL -- panic the compiler.
+				if _, ok := t.Parent().(*AStatement); !ok {
+					return true
+				}
+				// Keep the right operand so its side effects survive; it
+				// becomes a bare expression statement that the unused-
+				// expression elision below can then drop if it is pure.
+				if Replace(t, t.Right) {
+					// This write is gone, so the declaration elision below
+					// may now drop the variable itself.  Without this the
+					// two halves disagree: the decl would be removed while
+					// a surviving write still names it.
+					l.Source.Write--
+					changed = true
+				}
+				return false
 			}
 		case *VariableDecl:
 			if t.Source.Read > 0 {
 				break
 			}
 			if t.Source.Write > 1 {
+				break
+			}
+			// A write that is NOT this declaration's own initializer is still
+			// somewhere in the tree -- a value-consumed assignment such as the
+			// `x = 3` of `gl = [(x = 3), 2]`, which cannot be dropped because
+			// something reads its value.  Removing the declaration would emit
+			// a reference to an undeclared name ("Name not defined within
+			// scope").  The Binop case above decrements Write when it does
+			// manage to remove one.
+			extraWrites := t.Source.Write
+			if t.Value != nil {
+				extraWrites--
+			}
+			if extraWrites > 0 {
 				break
 			}
 			if t.Source.Referenced {

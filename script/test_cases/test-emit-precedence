@@ -103,3 +103,34 @@ INPUT:
 	default { state_entry() { poke(3); llOwnerSay(llList2CSV(pts)); } }
 RESULT:
 	10, 11, 20, 21, 30, 99
+
+NAME:	dead-variable elision keeps the value of a consumed assignment
+// `integer y = (x += 3);` emitted `integer y = (3);` -- the read-modify-write
+// vanished and y became 3 instead of 8, and SL compiled it happily.  The same
+// malformed node (Binop with a nil Left) crashed later passes.
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = 5;
+	        integer y = (x += 3);
+	        integer z = (x = 2);
+	        llOwnerSay("RESULT: " + (string)y + "," + (string)z);
+	    }
+	}
+RESULT:
+	RESULT: 8,2
+
+NAME:	a value-consumed assignment keeps its variable declared
+// The declaration used to be elided (nothing READS x) while the assignment
+// survived, emitting a reference to an undeclared name.
+INPUT:
+	list gl = [1, 2];
+	default {
+	    state_entry() {
+	        integer x;
+	        gl = [(x = 3), 2];
+	        llOwnerSay("RESULT: " + llDumpList2String(gl, "|"));
+	    }
+	}
+RESULT:
+	RESULT: 3|2
