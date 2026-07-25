@@ -867,9 +867,16 @@ func (s *Script) scaleStructArraySlices() {
 					Left: &CompoundExpression{
 						yy: sl.yy,
 						Expr: &Binop{
-							yy:    sl.yy,
-							Op:    '+',
-							Left:  origStop,
+							yy: sl.yy,
+							Op: '+',
+							// The OUTER CompoundExpression only protects the
+							// `+ 1` from the surrounding `* N - 1`; origStop is
+							// still spliced in as a bare operand of that '+',
+							// so an end index whose own operator binds looser
+							// than '+' re-associates: `pts[0 : b | c]` emitted
+							// `(b | c + 1) * 2 - 1`, i.e. b | (c+1).  The START
+							// index is already guarded; this is its twin.
+							Left:  parenOperand(origStop, '+', false),
 							Right: &IntConstant{yy: sl.yy, Val: 1},
 						},
 					},

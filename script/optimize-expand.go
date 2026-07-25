@@ -1,6 +1,9 @@
 package script
 
-import "unicode/utf8"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 func (s *Script) ExpandAlias() {
 	defer s.TraceIn()()
@@ -119,9 +122,7 @@ func (s *Script) ExpandLen() {
 					return false
 				}
 				var sc string
-				if ic.Val == 0 {
-					sc = string([]byte{0})
-				} else {
+				if ic.Val != 0 {
 					var buf [64]byte
 					i := len(buf)
 					n := ic.Val
@@ -132,7 +133,24 @@ func (s *Script) ExpandLen() {
 					}
 					sc = string(buf[i:])
 				}
-				Replace(t, &StringConstant{yy: t.yy, Val: sc})
+				// StringConstant.Val holds the ESCAPED SOURCE FORM -- that is
+				// why the lexer stores \" and \\ rather than raw bytes.  This
+				// fold stored the packed bytes RAW, so $char(92) emitted a lone
+				// backslash that swallowed the closing quote (the character
+				// vanished, or the output failed to re-parse as an
+				// unterminated string) and $char(34) did the same with a quote.
+				if !stringLiteralSafe(sc) || strings.ContainsRune(sc, 0) {
+					// Tab, CR and NUL have no literal spelling at all: an LSL
+					// \t is four spaces and \r is the letter r -- the same trap
+					// llChar folding already guards against.  Hand those to a
+					// runtime llChar, which lowers correctly.
+					t.Name = "llChar"
+					return true
+				}
+				esc := strings.ReplaceAll(sc, `\`, `\\`)
+				esc = strings.ReplaceAll(esc, `"`, `\"`)
+				esc = strings.ReplaceAll(esc, "\n", `\n`)
+				Replace(t, &StringConstant{yy: t.yy, Val: esc})
 				s.changed = true
 				return true
 			}

@@ -400,3 +400,37 @@ OUTPUT:
 	}
 RESULT:
 	RESULT: live
+
+NAME:	struct-array slice END index keeps its grouping
+// The outer CompoundExpression only protected the `+ 1` from the surrounding
+// `* N - 1`; the end index itself was spliced in as a bare operand of that
+// '+', so `pts[0 : b | c]` emitted `(b | c + 1) * 2 - 1`, i.e. b | (c+1).
+// The START index was already guarded; this is its twin.
+INPUT:
+	$struct Pt { X integer
+	             Y integer }
+	$struct Pt []pts = { $struct Pt{X:1,Y:2}, $struct Pt{X:3,Y:4}, $struct Pt{X:5,Y:6}, $struct Pt{X:7,Y:8} };
+	integer b;
+	integer c;
+	default {
+	    state_entry() {
+	        b = 2; c = 1;
+	        llOwnerSay("RESULT: " + llList2CSV(pts[0 : b | c]));
+	    }
+	}
+RESULT:
+	RESULT: 1, 2, 3, 4, 5, 6, 7, 8
+
+NAME:	$char of a backslash survives into the literal
+// StringConstant.Val holds the ESCAPED source form; the $char fold stored the
+// packed bytes RAW, so $char(92) emitted a lone backslash that swallowed the
+// closing quote -- the character vanished, or the output failed to re-parse.
+INPUT:
+	integer z;
+	default {
+	    state_entry() {
+	        llOwnerSay("RESULT: r=[" + llChar(92 + z) + "] f=[" + $char(92) + "]");
+	    }
+	}
+RESULT:
+	RESULT: r=[\] f=[\]
