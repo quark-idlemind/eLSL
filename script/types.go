@@ -56,6 +56,14 @@ func (s VStatus) String() string {
 var Newline = "\n"
 var Space = " "
 
+// emitGlobalInit is set while a GLOBAL variable's initializer is being printed
+// (see Script.Bytes).  SL's grammar for a global initializer admits only
+// literals, names, and aggregates of those -- a cast there is a syntax error --
+// so FloatConstant.String must not use its byte-saving `((float)-x)` spelling
+// at global scope.  It is written and read only during printing, which is
+// serialized by formatMu along with Newline and Space.
+var emitGlobalInit bool
+
 // a walkFn is called when walking the tree.  A walkFn is called exactly once
 // for each node except when the walk mode is WalkBoth.  When using the WalkBoth
 // mode, the third argument will be one of :
@@ -798,6 +806,12 @@ func (f *FloatConstant) String() string {
 		return `(float)"nan"`
 	}
 	if f.Val < 0 {
+		// `((float)-x)` is one Mono byte cheaper than `-x`, but a cast is not
+		// legal in a global initializer -- SL answers `float A = ((float)-2.5);`
+		// with "Syntax error".  Fall back to the plain literal there.
+		if emitGlobalInit {
+			return "-" + formatFloat(-f.Val)
+		}
 		return fmt.Sprintf("((float)-%s)", formatFloat(-f.Val))
 	}
 	return formatFloat(f.Val)
@@ -2249,7 +2263,14 @@ func (s *Script) Bytes() []byte {
 			if showSource {
 				fmt.Fprintf(&b, "// %s:%d"+Newline, g.YY().file, g.YY().line)
 			}
-			if s := fmt.Sprintf("%v", g); s != "" {
+			// Only a variable declaration carries a global initializer;
+			// the other entries here are functions, whose bodies are
+			// ordinary code where the cast spelling is both legal and
+			// cheaper.  See emitGlobalInit.
+			_, emitGlobalInit = g.(*VariableDecl)
+			s := fmt.Sprintf("%v", g)
+			emitGlobalInit = false
+			if s != "" {
 				fmt.Fprintf(&b, "%v"+Newline, s)
 			}
 		}

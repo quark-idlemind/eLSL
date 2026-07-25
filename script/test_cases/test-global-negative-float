@@ -1,0 +1,68 @@
+// A negative float constant is emitted as `((float)-2.5)` rather than `-2.5`
+// because the cast form is one Mono byte cheaper than the unary minus (see the
+// Signs optimization).  That spelling is illegal in a GLOBAL initializer: SL's
+// grammar there admits only literals, names and aggregates of those, so
+//
+//	float Z = ((float)-2.5);
+//
+// is answered by the real SL compiler with "Syntax error" -- the script could
+// not be uploaded at all.  Confirmed against the SL compiler, along with the
+// fact that the plain `float Z = -2.500000;` spelling IS accepted, and that the
+// cast form remains legal (and so stays) inside function bodies.
+//
+// This reached the emitted text in the ordinary optimized path -- no eLSL
+// feature and no flag involved -- whenever a global holding a negative float
+// survived to the output, i.e. whenever it was written somewhere so it could
+// not be folded away.  The vector-component and list-element forms were hit the
+// same way.
+//
+// The RESULT cases below execute the AST, so they cannot see an emitted-text
+// defect; they are here to pin the VALUES down while the emission is changed.
+// The emitted spelling itself is covered by the round-trip verifier, which
+// re-parses lslparse's output as standard LSL and now rejects a cast in a
+// global initializer.
+
+NAME:	a negative float global is emitted without the cast
+INPUT:
+	float Z = -2.5;
+	default {
+	    state_entry() { llOwnerSay((string)Z); }
+	    changed(integer c) { Z = Z + 1; llOwnerSay((string)Z); }
+	}
+RESULT:
+	-2.500000
+
+NAME:	a negative vector component in a global is emitted without the cast
+INPUT:
+	vector Z = <-1.5, 0, 0>;
+	default {
+	    state_entry() { llOwnerSay((string)Z); }
+	    changed(integer c) { Z.y = 1; llOwnerSay((string)Z); }
+	}
+RESULT:
+	<-1.50000, 0.00000, 0.00000>
+
+NAME:	a negative float list element in a global is emitted without the cast
+INPUT:
+	list Z = [-2.5];
+	default {
+	    state_entry() { llOwnerSay(llList2CSV(Z)); }
+	    changed(integer c) { Z = Z + 1; llOwnerSay(llList2CSV(Z)); }
+	}
+RESULT:
+	-2.500000
+
+NAME:	a negative float local keeps its value
+// The cast spelling is legal inside a function body and is kept there; this
+// case exists so a mistake that dropped it everywhere still has to preserve
+// the value.
+INPUT:
+	default {
+	    state_entry() {
+	        float a = -2.5;
+	        float b = -0.125;
+	        llOwnerSay((string)a + " " + (string)b + " " + (string)(a * b));
+	    }
+	}
+RESULT:
+	-2.500000 -0.125000 0.312500

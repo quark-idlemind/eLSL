@@ -1,11 +1,21 @@
+// `((float)-x)` is one Mono byte cheaper than `-x`, so a negative float
+// constant is emitted in the cast form -- but ONLY where a cast is legal.
+// SL's grammar for a global initializer admits literals, names, and aggregates
+// of those and nothing else, so the cast form there is a "Syntax error" and the
+// script cannot be uploaded.  The three global cases below originally expected
+// the cast and so pinned the defect in place; they now expect the plain literal
+// (verified accepted by the real SL compiler), while the function-body case
+// still expects the cast.  See test-global-negative-float.
+
 NAME:	negative float global
 INPUT:
 	#pragma no-elide
 	float g = -1.5;
 OUTPUT:
-	float g = ((float)-1.5);
+	float g = -1.5;
 
 NAME:	negative float return
+// A function body is ordinary code: the cast is legal and cheaper, so it stays.
 INPUT:	foo
 	float foo() {
 		return -12.25;
@@ -27,11 +37,26 @@ INPUT:
 	#pragma no-elide
 	vector v = <1.5, -2.5, 3.5>;
 OUTPUT:
-	vector v = <1.5, ((float)-2.5), 3.5>;
+	vector v = <1.5, -2.5, 3.5>;
 
 NAME:	negative float in quaternion
 INPUT:
 	#pragma no-elide
 	rotation r = <0.5, -0.5, 0.5, -0.5>;
 OUTPUT:
-	rotation r = <0.5, ((float)-0.5), 0.5, ((float)-0.5)>;
+	rotation r = <0.5, -0.5, 0.5, -0.5>;
+
+NAME:	a negative float local still uses the cheaper cast form
+INPUT:
+	default {
+	    state_entry() {
+	        float a = -1.5;
+	        llOwnerSay((string)(a * llFrand(1.0)));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(((float)-1.5) * llFrand(1)));
+	    }
+	}

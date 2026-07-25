@@ -70,6 +70,10 @@ OUTPUT:
 	    }
 	}
 
+// The hoisted global is emitted as a plain literal, not the cheaper
+// `((float)-2.5)` cast form: a cast is a syntax error in an SL global
+// initializer, so hoisting a negative float constant used to mint a global the
+// real SL compiler refused.  See test-global-negative-float.
 NAME: hoist negative float crosses the lower negative threshold
 INPUT:
 	#pragma enhanced hoist
@@ -91,7 +95,7 @@ INPUT:
 	    }
 	}
 OUTPUT:
-	float _K_m2p5 = ((float)-2.5);
+	float _K_m2p5 = -2.5;
 	float g;
 	default {
 	    state_entry() {
