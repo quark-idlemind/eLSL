@@ -274,17 +274,23 @@ func (b *Block) String() string {
 	// inner block.  This is correct for inlined bodies too: the cloned block
 	// keeps the callee's provenance, whereas its parent would be the host.
 	prov := b.ProvComment()
+	// outer is the block that actually occupies the parent's body slot; b may
+	// be an inner block getBlock unwrapped to.  The closing brace's spacing
+	// depends on what this block is the body OF, so it has to ask outer -- an
+	// inner block's parent is the wrapper, not the If, and asking it split
+	// "} else" across two lines.
+	outer := b
 	b = getBlock(b)
 	var buf strings.Builder
 	fmt.Fprint(&buf, "{"+prov+Newline)
 	for _, s := range b.Statements {
 		fmt.Fprintf(&buf, "%v", indent(s))
 	}
-	i, ok := b.parent.(*If)
+	i, ok := outer.parent.(*If)
 	switch {
 	case !ok:
 		fmt.Fprint(&buf, "}"+prov+Newline)
-	case i.Body == b && i.Else != nil:
+	case i.Body == Node(outer) && i.Else != nil:
 		fmt.Fprint(&buf, "}"+Space)
 	default:
 		fmt.Fprint(&buf, "}"+prov+Newline)
