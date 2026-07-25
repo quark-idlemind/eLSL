@@ -522,11 +522,15 @@ func structOffsetExpr(N, fieldIdx int, index Expression, yy yySymType) Expressio
 		return kIdx
 	}
 	// N * index + fieldIdx
+	//
+	// index is an arbitrary user expression becoming the RIGHT operand of '*',
+	// so it needs its own parentheses unless it already prints as a primary:
+	// `arr[k - 1].X` must emit `N * (k - 1)`, not `N * k - 1`.
 	mul := &Binop{
 		yy:    yy,
 		Op:    '*',
 		Left:  &IntConstant{yy: yy, Val: int32(N)},
-		Right: index,
+		Right: parenOperand(index, '*', true),
 	}
 	if fieldIdx == 0 {
 		return mul

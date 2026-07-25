@@ -1,0 +1,105 @@
+// Regression tests for emitted-source re-association.
+//
+// A pass that splices an expression in as an operand of a NEW operator, or that
+// rewrites a node's operator in place, leaves a CORRECT tree -- but Binop.String
+// prints operands without parentheses, so the emitted text can re-associate and
+// mean something else.  lslsim runs the tree, so a RESULT section alone cannot
+// see these: the OUTPUT sections below are the real assertions.
+//
+// Both cases were confirmed against live Second Life before being fixed.
+// See script/precedence.go (parenOperand).
+
+NAME:	shift-to-multiply keeps the grouping of a looser left operand
+// `<<` binds looser than `+`, `*` binds tighter, so rewriting `a + b << 2`
+// to `a + b * 4` silently changed 32 into 17 in world.
+INPUT:
+	integer shl(integer a, integer b) { return a + b << 2; }
+	default { state_entry() { llOwnerSay((string)shl(5, 3)); } }
+OUTPUT:
+	integer shl(integer a, integer b) {
+	    return (a + b) * 4;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)shl(5, 3));
+	    }
+	}
+RESULT:
+	32
+
+NAME:	shift-to-multiply by one keeps the grouping of a looser left operand
+INPUT:
+	integer shl(integer a, integer b) { return a - b << 1; }
+	default { state_entry() { llOwnerSay((string)shl(5, 3)); } }
+OUTPUT:
+	integer shl(integer a, integer b) {
+	    return (a - b) * 2;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)shl(5, 3));
+	    }
+	}
+RESULT:
+	4
+
+NAME:	shift-to-multiply by a larger power of two keeps the grouping
+INPUT:
+	integer shl(integer a, integer b) { return a + b << 5; }
+	default { state_entry() { llOwnerSay((string)shl(5, 3)); } }
+OUTPUT:
+	integer shl(integer a, integer b) {
+	    return (a + b) * 32;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)shl(5, 3));
+	    }
+	}
+RESULT:
+	256
+
+NAME:	struct array field index keeps the grouping of a composite index
+// `pts[k - 1].X` lowered to `llList2Integer(pts, 2 * k - 1)` -- the wrong
+// element, and for the second field an index past the end (reads 0, and the
+// write form made llListReplaceList APPEND).
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	$struct Point []pts = {
+	    $struct Point{X:10, Y:11},
+	    $struct Point{X:20, Y:21},
+	    $struct Point{X:30, Y:31}
+	};
+	show(integer k) { llOwnerSay((string)pts[k - 1].X + "," + (string)pts[k - 1].Y); }
+	default { state_entry() { show(3); } }
+OUTPUT:
+	list pts = [10, 11, 20, 21, 30, 31];
+	show(integer k) {
+	    llOwnerSay((string)llList2Integer(pts, 2 * (k - 1)) + "," + (string)llList2Integer(pts, 2 * (k - 1) + 1));
+	}
+	default {
+	    state_entry() {
+	        show(3);
+	    }
+	}
+RESULT:
+	30,31
+
+NAME:	struct array element write with a composite index targets the right slot
+INPUT:
+	$struct Point {
+	    X integer
+	    Y integer
+	}
+	$struct Point []pts = {
+	    $struct Point{X:10, Y:11},
+	    $struct Point{X:20, Y:21},
+	    $struct Point{X:30, Y:31}
+	};
+	poke(integer k) { pts[k - 1].Y = 99; }
+	default { state_entry() { poke(3); llOwnerSay(llList2CSV(pts)); } }
+RESULT:
+	10, 11, 20, 21, 30, 99

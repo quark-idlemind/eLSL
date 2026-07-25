@@ -905,6 +905,9 @@ func mathBinop(t *Binop) bool {
 			}
 			// expr << 1  ->  expr * 2  (saves ~2 bytes over shift call)
 			if t.Left.GetType() == INTEGER && !hasSideEffect(t.Left) {
+				// '*' binds tighter than '<<', so a looser left operand
+				// (e.g. `a + b << 1`) has to keep its grouping.
+				t.Left = parenOperand(t.Left, '*', false)
 				t.Op = '*'
 				t.Right = &IntConstant{yy: t.yy, Val: 2}
 				return true
@@ -914,6 +917,7 @@ func mathBinop(t *Binop) bool {
 			// fast-slot locals and a regression for slot-5+, so prefer the
 			// multiply, which reads x once and beats the shift call).
 			if t.Left.GetType() == INTEGER && !hasSideEffect(t.Left) {
+				t.Left = parenOperand(t.Left, '*', false)
 				t.Op = '*'
 				t.Right = &IntConstant{yy: t.yy, Val: 4}
 				return true
@@ -921,6 +925,7 @@ func mathBinop(t *Binop) bool {
 		default:
 			// x << n  ->  x * (2^n)  for n >= 3  (multiply cheaper than shift call)
 			if ic.Val < 31 && t.Left.GetType() == INTEGER && !hasSideEffect(t.Left) {
+				t.Left = parenOperand(t.Left, '*', false)
 				t.Op = '*'
 				t.Right = &IntConstant{yy: t.yy, Val: int32(1) << ic.Val}
 				return true
