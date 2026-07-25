@@ -255,7 +255,6 @@
 //
 // New builtin constants:
 //
-//	NULL "\000",
 //	SEPARATOR "\001"
 //	SEPARATOR "\001",
 //	SEPARATOR1 "\001",

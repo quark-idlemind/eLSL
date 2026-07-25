@@ -1,0 +1,35 @@
+// A builtin constant must be spellable as an LSL string literal.
+//
+// NULL was not.  It was defined as "\000", but a NUL cannot be written in LSL
+// source -- the emitted constant came out as an unterminated string literal, so
+// every use of NULL failed the round-trip with "internal error: generated code
+// failed to re-parse".  It cannot live in an LSL string at runtime either:
+// llChar(0) returns "", not a one-character NUL.  The constant could not be
+// made to work as documented, so it was removed; the name is now just an
+// ordinary undefined identifier, which at least produces a comprehensible
+// diagnostic.
+
+NAME:	NULL is not a builtin constant
+INPUT:
+	default { state_entry() { llOwnerSay(NULL); } }
+ERROR:
+	NULL: undefined
+
+NAME:	NULL can be used as an ordinary user name
+// Nothing reserves it any more, so a script that declares it is fine.
+INPUT:
+	default { state_entry() { string NULL = "x"; llOwnerSay(NULL); } }
+RESULT:
+	x
+
+NAME:	the separator constants still resolve
+// Removing NULL must not disturb the other builtin string constants.
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llStringLength(SEPARATOR + SEPARATOR1 +
+	            SEPARATOR2 + SEPARATOR3 + SEPARATOR4));
+	    }
+	}
+RESULT:
+	5

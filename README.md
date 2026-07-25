@@ -2102,7 +2102,6 @@ The following constants are injected automatically without any declaration:
 
 | Identifier      | Value                                    |
 |-----------------|------------------------------------------|
-| `NULL`          | Null character (ASCII 0) as a string     |
 | `SEPARATOR`     | Non-printable string separator character |
 | `SEPARATOR1`-`SEPARATOR4` | Additional separator characters |
 

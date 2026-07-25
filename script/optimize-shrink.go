@@ -220,7 +220,7 @@ func (s *Script) shrinkBuildForbidden() map[string]bool {
 		}
 	}
 
-	// Internal lslparse constants (NULL, SEPARATOR, ...).
+	// Internal lslparse constants (SEPARATOR, ...).
 	for name := range builtinConstants {
 		forbidden[name] = true
 	}

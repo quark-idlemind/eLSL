@@ -75,8 +75,14 @@ type Scope struct {
 
 var (
 	// These are my builtin constants.
+	// A constant here must be spellable as an LSL string literal.  There is
+	// no NULL: it was defined as "\000", but a NUL cannot live in LSL source
+	// (the emitted literal was unterminated, and every use of NULL failed
+	// with "internal error: generated code failed to re-parse"), and it
+	// cannot live in an LSL string at runtime either -- llChar(0) returns the
+	// empty string, not a one-character NUL.  So the constant could not be
+	// made to work as documented and was removed.
 	builtinConstants = map[string]interface{}{
-		"NULL":       "\000",
 		"SEPARATOR":  "\001",
 		"SEPARATOR1": "\001",
 		"SEPARATOR2": "\002",
