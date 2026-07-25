@@ -2590,7 +2590,16 @@ Loop:
 							s.Stop,
 						},
 					},
-					s.Start,
+					// A CLONE, not the same node again: sharing one Node
+					// between two AST slots means a later pass that rewrites
+					// the expression through Parent() patches only the slot
+					// the parent pointer names and leaves the other stale.
+					// That emitted a reference to an index temp in one slot
+					// and the original expression in the other, which SL
+					// rejects ("Name not defined within scope").  Duplicating
+					// the VALUE is already safe here -- indexIsSimpleMath
+					// above guarantees the index has no side effects.
+					s.Start.Clone().(Expression),
 					s.Value,
 				},
 			},

@@ -255,3 +255,20 @@ INPUT:
 	}
 RESULT:
 	RESULT: YYf
+
+NAME:	a duplicated slice index is cloned, not aliased into two slots
+// `s[b:e] = v` lowers to llInsertString(llDeleteSubString(s,b,e), b, v), which
+// put the SAME Node in both b slots.  A later pass rewriting the index through
+// Parent() then patched one slot and left the other stale, emitting a
+// reference to an index temp beside the original expression -- SL rejects it
+// with "Name not defined within scope".
+INPUT:
+	string gs = "abcdef";
+	default {
+	    state_entry() {
+	        gs[llAbs(1):2] = "a";
+	        llOwnerSay("RESULT: " + gs);
+	    }
+	}
+RESULT:
+	RESULT: aadef
