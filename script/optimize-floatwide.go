@@ -143,6 +143,57 @@ func foldFloatBoundary(e Expression) *FloatConstant {
 	return &FloatConstant{yy: e.YY(), Val: v}
 }
 
+// foldComponent folds one arithmetic operation on a vector/rotation COMPONENT
+// at double precision and narrows the result to float32.
+//
+// A component is itself a float32 slot (see the boundary list above), so the
+// narrowing is exactly what SL's runtime does when the result is written
+// there, and the narrowed value is float32-exact by construction -- the
+// FloatConstant invariant is preserved rather than bypassed.
+//
+// This is why a component fold can succeed where the same arithmetic in a live
+// scalar expression must stay in source form.  There the double intermediate
+// survives into further arithmetic and has no literal spelling; here SL would
+// have narrowed it before anything else could observe it.  Verified: SL and
+// the folded form agree bit-for-bit on <0.1, 0.2, 0.3> * 3, which
+// FloatConstant.Binop declines because two of the three components are not
+// float32-exact as doubles.
+//
+// Returns nil -- meaning "leave it in source form" -- for a non-arithmetic
+// operator, for a division whose divisor is zero (an SL runtime math error,
+// which the source form reproduces), and for a result that is not finite as a
+// float32 (LSL has no Inf/NaN literal).
+func foldComponent(a Expression, op KeyWord, b Expression) Expression {
+	av, ok := evalFloatWide(a)
+	if !ok {
+		return nil
+	}
+	bv, ok := evalFloatWide(b)
+	if !ok {
+		return nil
+	}
+	var v float64
+	switch op {
+	case '+':
+		v = av + bv
+	case '-':
+		v = av - bv
+	case '*':
+		v = av * bv
+	case '/':
+		if bv == 0 {
+			return nil
+		}
+		v = av / bv
+	default:
+		return nil
+	}
+	if v = f32Store(v); nonFiniteAsFloat32(v) {
+		return nil
+	}
+	return &FloatConstant{yy: a.YY(), Val: v}
+}
+
 // narrowFloatArg folds a constant float argument expression for a builtin
 // fold: SL narrows the argument into the callee's float32 parameter slot,
 // so the folded builtin must see the narrowed value.

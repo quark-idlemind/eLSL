@@ -1788,10 +1788,10 @@ func (q *Quaternion) Binop(op KeyWord, e Expression) Expression {
 	switch t := e.(type) {
 	case *IntConstant, *FloatConstant:
 		return foldedQuaternion(q.yy,
-			q.X.(NumericConstant).Float().Binop(op, t),
-			q.Y.(NumericConstant).Float().Binop(op, t),
-			q.Z.(NumericConstant).Float().Binop(op, t),
-			q.S.(NumericConstant).Float().Binop(op, t))
+			foldComponent(q.X, op, t),
+			foldComponent(q.Y, op, t),
+			foldComponent(q.Z, op, t),
+			foldComponent(q.S, op, t))
 	case *Quaternion:
 		switch op {
 		case EQ:
@@ -3040,9 +3040,9 @@ func (v *Vector) Binop(op KeyWord, e Expression) Expression {
 	switch t := e.(type) {
 	case *IntConstant, *FloatConstant:
 		return foldedVector(t.YY(),
-			v.X.(NumericConstant).Float().Binop(op, t),
-			v.Y.(NumericConstant).Float().Binop(op, t),
-			v.Z.(NumericConstant).Float().Binop(op, t))
+			foldComponent(v.X, op, t),
+			foldComponent(v.Y, op, t),
+			foldComponent(v.Z, op, t))
 	case *Vector:
 		switch op {
 		case EQ:
@@ -3074,9 +3074,9 @@ func (v *Vector) Binop(op KeyWord, e Expression) Expression {
 			return r
 		case '+', '-':
 			return foldedVector(t.YY(),
-				v.X.(HasBinop).Binop(op, t.X),
-				v.Y.(HasBinop).Binop(op, t.Y),
-				v.Z.(HasBinop).Binop(op, t.Z))
+				foldComponent(v.X, op, t.X),
+				foldComponent(v.Y, op, t.Y),
+				foldComponent(v.Z, op, t.Z))
 		}
 	}
 	return nil
