@@ -85,6 +85,57 @@ INPUT:
 ERROR:
 	if without parentheses not allowed in standard mode
 
+NAME:	a global initialized from another global is refused in standard mode
+// SL's grammar for a global initializer admits only a literal, a name, or an
+// aggregate of those -- never a computed expression.  Confirmed: the real SL
+// compiler answers `integer B = A * 2;` with "Syntax error".
+INPUT:
+	#pragma standard
+	integer A = 5;
+	integer B = A * 2;
+	default { state_entry() { llOwnerSay((string)B); } }
+ERROR:
+	computed global initializer not allowed in standard mode
+
+NAME:	a global initialized by a function call is refused in standard mode
+INPUT:
+	#pragma standard
+	float SQ2 = llSqrt(2.0);
+	default { state_entry() { llOwnerSay((string)SQ2); } }
+ERROR:
+	computed global initializer not allowed in standard mode
+
+NAME:	a global initialized by a cast is refused in standard mode
+INPUT:
+	#pragma standard
+	integer N = (integer)"5";
+	default { state_entry() { llOwnerSay((string)N); } }
+ERROR:
+	computed global initializer not allowed in standard mode
+
+NAME:	the global initializer forms SL does accept still pass in standard mode
+// Every one of these was confirmed OK against the real SL compiler, so the
+// check must not reject them: a bare name, a builtin constant, a negated
+// literal or constant, and aggregates whose elements are any of those.
+INPUT:
+	#pragma standard
+	float A = 1;
+	integer T = TRUE;
+	vector V = <-PI, 0, 0>;
+	vector W = <A, 0, 0>;
+	rotation R = <1, 2, 3, 4>;
+	list L = [-1, -2.5, ZERO_VECTOR, A];
+	key K = "";
+	default {
+	    state_entry() {
+	        llOwnerSay((string)T + " " + (string)llGetListLength(L) + " " +
+	            (string)(V.x < 0) + " " + (string)(W.x == 1.0) + " " +
+	            (string)(R.s == 4.0) + " " + (string)(K == ""));
+	    }
+	}
+RESULT:
+	1 4 1 1 1 1
+
 NAME:	the enhanced spellings are still accepted by default
 // The same constructs, with no #pragma standard: all of them must still work.
 INPUT:

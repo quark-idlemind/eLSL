@@ -90,6 +90,51 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 	}
 	return "", false
 }
+
+// stdGlobalInit reports whether e is legal as a global initializer in
+// STANDARD LSL.  SL's grammar for a global initializer is not an expression:
+// it is a literal, a name, or an aggregate of those.  Anything computed --
+// arithmetic, a function call, a cast -- is a syntax error there, which is why
+// `integer B = A * 2;` and `float sq2 = llSqrt(2);` are eLSL enhancements
+// (lslparse folds them to constants before emitting).  Verified against the
+// real SL compiler; a computed global fails with "Syntax error".
+//
+// Deliberately more permissive than SL in two places.  Being laxer only risks
+// passing something SL rejects at upload; being stricter would reject valid
+// scripts, which is the worse failure.
+//
+//   - SL accepts `-1` and `-PI` but rejects `-TRUE` and `-someGlobal`, a lexer
+//     quirk about which constants are folded before its parser sees them.  Any
+//     unary minus is allowed here.
+//
+//   - An initializer built only from literals (`integer X = 3 + 4;`,
+//     `list X = [1 + 1];`) has already been folded to a single constant by the
+//     time this runs, so it is indistinguishable from a hand-written literal
+//     and slips through.  SL rejects it; lslparse emits the folded constant,
+//     which SL accepts.  Catching it would mean tracking fold provenance on
+//     every constant node -- not worth it for a case that cannot change what
+//     the emitted script does.
+func stdGlobalInit(e Expression) bool {
+	switch t := e.(type) {
+	case *IntConstant, *FloatConstant, *StringConstant, *LValue:
+		return true
+	case *Prefix:
+		return t.Op == '-' && stdGlobalInit(t.Right)
+	case *Vector:
+		return stdGlobalInit(t.X) && stdGlobalInit(t.Y) && stdGlobalInit(t.Z)
+	case *Quaternion:
+		return stdGlobalInit(t.X) && stdGlobalInit(t.Y) &&
+			stdGlobalInit(t.Z) && stdGlobalInit(t.S)
+	case *List:
+		for _, v := range t.Exprs {
+			if !stdGlobalInit(v) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
 %}
 
 %union {
@@ -617,6 +662,13 @@ global_variables
 	'=' expression ';'
 	{
 		setScope(&yyVAL,yylex, yyDollar)
+		// A computed global initializer is an eLSL enhancement: SL's grammar
+		// for a global initializer admits only a literal, a name, or an
+		// aggregate of those, so `integer B = A * 2;` is a syntax error
+		// there.  Refuse it in standard mode (see stdGlobalInit above).
+		if yylex.(*yyLex).standard() && !stdGlobalInit($4) {
+			yyDollar[3].Errorf("computed global initializer not allowed in standard mode")
+		}
 		// Store the initializer expression as-is.  CheckGlobalConstants
 		// (run after the optimizer folds calls / typecasts / arithmetic)
 		// verifies that every reachable global ends up with a constant
