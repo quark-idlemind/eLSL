@@ -214,9 +214,13 @@ func (b *Binop) String() string {
 	case b.Right == nil:
 		return b.Left.String()
 	case b.Op == '.':
+		// Field access.  The base has to stay an lvalue, so it is never an
+		// expression that could need parentheses.
 		return fmt.Sprintf("%v%v%v", b.Left, b.Op, b.Right)
 	default:
-		return fmt.Sprintf("%v%s%v%s%v", b.Left, Space, b.Op, Space, b.Right)
+		return fmt.Sprintf("%s%s%v%s%s",
+			operandString(b.Left, b.Op, false), Space, b.Op, Space,
+			operandString(b.Right, b.Op, true))
 	}
 }
 func (b *Binop) variableStatus(uid UniqueID) (vs VStatus) {
@@ -1733,7 +1737,7 @@ type Prefix struct {
 
 func (p *Prefix) GetType() KeyWord { return p.Right.GetType() }
 func (p *Prefix) String() string {
-	return fmt.Sprintf("%v%v", p.Op, p.Right)
+	return fmt.Sprintf("%v%s", p.Op, unaryOperand(p.Right))
 }
 func (p *Prefix) variableStatus(uid UniqueID) VStatus {
 	return p.Right.VariableStatus(uid)

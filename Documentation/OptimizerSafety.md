@@ -1116,11 +1116,11 @@ compilable LSL with this skipped?*  If not, it belongs in `Translate()`.
 
 ### 6b. The tree can be right and the emitted text still wrong
 
-`Binop.String()` prints its operands with no precedence parentheses.
-User-written parentheses survive because the *parser* creates explicit
-`CompoundExpression` nodes for them — so the hazard is confined to
-Binops **synthesized by a pass**, or to a node whose operator a pass
-rewrites in place.
+`Binop.String()` used to print its operands with no precedence
+parentheses.  User-written parentheses survive because the *parser*
+creates explicit `CompoundExpression` nodes for them — so the hazard was
+confined to Binops **synthesized by a pass**, or to a node whose
+operator a pass rewrites in place.
 
 This class is invisible to every existing test: `lslsim` executes the
 *tree*, which is correct, so RESULT tests pass.  Only the emitted text
@@ -1136,17 +1136,31 @@ Second Life:
   second field an index past the end, where the *write* form makes
   `llListReplaceList` silently APPEND.
 
-**Rule:** when a pass makes an arbitrary expression an operand of an
-operator it was not already an operand of, wrap it with
-`parenOperand(e, op, isRightOperand)` (`script/precedence.go`).  The
-precedence table there mirrors the `%left`/`%right` block in
-`grammar.y`; keep the two in step.  Parentheses cost no bytecode, so
-err toward keeping them.
+**Closed in the printer (2026-07-25).**  Relying on each pass to
+remember a guard is what let both instances through, so the guard moved
+to the only place that cannot be skipped: `Binop.String` routes both
+operands through `operandString`, and `Prefix.String` routes its operand
+through `unaryOperand` (`script/precedence.go`).  Whatever a pass
+splices wherever, the emitted text now reparses to the tree that printed
+it.  `unaryOperand` also parenthesizes a nested `*Prefix`, because `- -a`
+would otherwise print `--a` and relex as one decrement token — and
+`Space` is empty under `--obfuscate`, so a separating space cannot be
+relied on.
+
+`parenOperand(e, op, isRightOperand)` still exists and does the same job
+at the *tree* level, for a pass that wants the parentheses to be a real
+`CompoundExpression` node.  It is no longer load-bearing for
+correctness.  The precedence table both share mirrors the
+`%left`/`%right` block in `grammar.y`; keep the two in step.
+Parentheses cost no bytecode, so err toward keeping them.
 
 To catch this class in a test, assert on the `OUTPUT:` section (which
 compares emitted text), not just `RESULT:`; better still, re-run
 lslparse's own output through the simulator.  See
-`test_cases/test-emit-precedence`.
+`test_cases/test-emit-precedence` for the two live-SL cases, and
+`script/precedence_test.go` for the printer itself — the parser cannot
+build a tree that needs the new parentheses (source parentheses become
+`CompoundExpression` nodes), so those trees are constructed directly.
 
 ### 6c. SL's return check is syntactic
 

@@ -1,17 +1,22 @@
 package script
 
+import "fmt"
+
 // Printed-operator precedence.
 //
 // Optimizer passes routinely splice an existing expression in as an operand of
 // a NEW operator, or rewrite a node's operator in place.  The resulting tree is
-// correct, but Binop.String() prints operands without any parentheses, so the
-// emitted source can re-associate: `x << 2` rewritten to `x * 4` prints
-// `a + b * 4` when x is `a + b`, and the re-parsed program means something
-// different from the tree that produced it.  lslsim runs the tree, so a
-// RESULT test cannot see this -- only the emitted text is wrong.
+// correct, but printing operands bare lets the emitted source re-associate:
+// `x << 2` rewritten to `x * 4` would print `a + b * 4` when x is `a + b`, and
+// the re-parsed program means something different from the tree that produced
+// it.  lslsim runs the tree, so a RESULT test cannot see this -- only the
+// emitted text is wrong.
 //
-// parenOperand is the guard: use it whenever a pass makes an arbitrary
-// expression an operand of an operator it was not already an operand of.
+// The guard is in the printer, not in the passes: Binop.String and
+// Prefix.String route every operand through operandString or unaryOperand, so
+// the emitted text reparses to the tree that printed it no matter what a pass
+// splices where.  parenOperand does the same job at the tree level, for a pass
+// that wants the parentheses to be a real node.
 //
 // The table mirrors the %left/%right declarations at the end of the
 // declarations block in grammar.y (lowest binding first).  Keep the two in
@@ -94,9 +99,47 @@ func parenOperand(e Expression, outer KeyWord, right bool) Expression {
 	if e == nil {
 		return nil
 	}
-	p, o := exprPrec(e), opPrec(outer)
-	if p > o || (p == o && !right) {
+	if !needsParens(e, outer, right) {
 		return e
 	}
 	return &CompoundExpression{yy: e.YY(), Expr: e}
+}
+
+// needsParens reports whether printing e bare as an operand of outer would let
+// the emitted text re-associate.  See parenOperand for the meaning of right.
+func needsParens(e Expression, outer KeyWord, right bool) bool {
+	p, o := exprPrec(e), opPrec(outer)
+	return !(p > o || (p == o && !right))
+}
+
+// operandString prints e as an operand of the binary operator outer, adding
+// parentheses when the bare text would re-associate.  right marks the
+// right-hand operand.  An operand that is already a CompoundExpression prints
+// its own parentheses and counts as an atom, so nothing is double-wrapped.
+func operandString(e Expression, outer KeyWord, right bool) string {
+	if e == nil {
+		return ""
+	}
+	s := fmt.Sprintf("%v", e)
+	if needsParens(e, outer, right) {
+		return "(" + s + ")"
+	}
+	return s
+}
+
+// unaryOperand prints e as the operand of a prefix operator (! ~ - ++ --),
+// which binds tighter than every binary operator, so anything with a printed
+// binary operator on top needs parentheses.  A nested *Prefix is parenthesized
+// too even though it binds tightly enough: `- -a` would otherwise print as
+// `--a` and relex as a single decrement token, and Space is empty under
+// --obfuscate so a separating space cannot be relied on.
+func unaryOperand(e Expression) string {
+	if e == nil {
+		return ""
+	}
+	s := fmt.Sprintf("%v", e)
+	if _, isPrefix := e.(*Prefix); isPrefix || exprPrec(e) < precUnary {
+		return "(" + s + ")"
+	}
+	return s
 }

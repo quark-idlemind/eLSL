@@ -7,7 +7,8 @@
 // see these: the OUTPUT sections below are the real assertions.
 //
 // Both cases were confirmed against live Second Life before being fixed.
-// See script/precedence.go (parenOperand).
+// See script/precedence.go; the printers themselves now parenthesize their
+// operands, and script/precedence_test.go covers that directly.
 
 NAME:	shift-to-multiply keeps the grouping of a looser left operand
 // `<<` binds looser than `+`, `*` binds tighter, so rewriting `a + b << 2`

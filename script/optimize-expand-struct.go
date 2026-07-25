@@ -853,11 +853,12 @@ func (s *Script) scaleStructArraySlices() {
 			}
 		} else {
 			// pairs[i:j] -> llList2List(pairs, i*N, (j+1)*N - 1).  The (j+1)
-			// subexpression must be wrapped in a CompoundExpression: it is the
-			// left operand of a '*', and Binop.String() prints no precedence
-			// parentheses, so a bare `j + 1 * N - 1` would (in unoptimized
-			// output, where the tree is not constant-folded away) reparse as
-			// `j + (1*N) - 1` and compute the wrong Stop index.
+			// subexpression is wrapped in a CompoundExpression so the
+			// parentheses are a real node: it is the left operand of a '*',
+			// and a bare `j + 1 * N - 1` would (in unoptimized output, where
+			// the tree is not constant-folded away) reparse as
+			// `j + (1*N) - 1` and compute the wrong Stop index.  Binop.String
+			// would now parenthesize it anyway; this keeps the tree explicit.
 			sl.Stop = &Binop{
 				yy: sl.yy,
 				Op: '-',
