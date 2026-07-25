@@ -1309,7 +1309,7 @@ generated LSL, which the Second Life compiler accepts (verified
 in-world).  This gives invisible characters a reviewable spelling:
 
 ```c
-const TexturePrefix = "\024";   // CTRL-T, previously a raw invisible byte
+const CmdPrefix = "\024";   // CTRL-T, previously a raw invisible byte
 ```
 
 Wrong digit counts are compile errors, as are NUL, UTF-16 surrogates,

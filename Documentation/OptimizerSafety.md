@@ -606,9 +606,9 @@ wrapped in a `CompoundExpression` so it is parenthesized in any enclosing
 context -- an unparenthesized nested cast like `(list)(string)id` is rejected by
 LSL, but `(list)((string)id)` is fine.  The temp path needs no change: its
 `VariableDecl{Type: paramType, Value: arg}` already carries the conversion.
-Found reviewing `a user script` (`addItem(string id)` called with a
-key; there it was masked by an outer `(string)id` guard and `llList2String`
-reads, but it is a latent miscompile in general).  OUTPUT regression:
+Found reviewing a user script (a function with a `string` parameter called
+with a key; there it was masked by an outer `(string)id` guard and
+`llList2String` reads, but it is a latent miscompile in general).  OUTPUT regression:
 `test-inline-arg-cast` (all three conversion directions).
 
 ### The cost model must honour the elided-store (nil-`Left`) convention
