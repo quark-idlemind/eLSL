@@ -2829,10 +2829,12 @@ func (s *Switch) Expand() Statement {
 				fif = nif
 				lif = nif
 			} else {
-				lif.Else = &Block{
-					yy:         c.yy,
-					Statements: []Statement{nif},
-				}
+				// Chain directly, not through a Block: a switch IS an
+				// else-if chain, and saying so in the tree is what lets it
+				// print as one.  Wrapping each arm in a Block asks the
+				// printer to emit `else { if ... }` -- correct, but a
+				// pyramid one level deeper per case.
+				lif.Else = nif
 				lif = nif
 			}
 		}
