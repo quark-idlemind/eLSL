@@ -1,0 +1,39 @@
+// Several purely-diagnostic passes live inside Optimize(), so `#pragma
+// no-optimize` (and the --noopt / --pp flags that set it) skipped them.
+// lslparse then exited 0 and emitted a script the real SL compiler refuses.
+//
+// Turning the optimizer off is not a reason to emit a broken script, so
+// Translate's no-optimize block now runs CheckUndefined (which also performs
+// the required implicit string-concat coercion, subsuming the
+// CoerceStringConcats call it replaced), CheckReturnTypes and CheckReturns.
+//
+// Both messages below were confirmed against the real SL compiler: it rejects
+// the emitted output with "Not all code paths return a value" and "Type
+// mismatch" respectively.
+
+NAME:	a missing return is diagnosed with the optimizer off
+INPUT:
+	#pragma no-optimize
+	integer f(integer x) {
+	    if (x > 0)
+	        return 1;
+	}
+	default { state_entry() { llOwnerSay((string)f(1)); } }
+ERROR:
+	missing return statement
+
+NAME:	a type-mismatched initializer is diagnosed with the optimizer off
+INPUT:
+	#pragma no-optimize
+	integer x = "s";
+	default { state_entry() { llOwnerSay((string)x); } }
+ERROR:
+	type mismatch
+
+NAME:	a bad parameter type is diagnosed with the optimizer off
+INPUT:
+	#pragma no-optimize
+	g(integer n) { llOwnerSay((string)n); }
+	default { state_entry() { g(<1,2,3>); } }
+ERROR:
+	passed

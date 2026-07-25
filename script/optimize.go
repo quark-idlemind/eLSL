@@ -133,7 +133,25 @@ func (s *Script) Translate() (okay bool) {
 		// this the no-optimize output keeps a bare `"n=" + count`, which the
 		// SL compiler rejects with "Type mismatch" (see the $init precedent
 		// above -- same hazard, different lowering).
-		s.CoerceStringConcats()
+		//
+		// CheckUndefined performs that coercion AND the semantic checks that
+		// go with it (undefined names, parameter and initializer types,
+		// invalid operand combinations); it strictly subsumes the
+		// CoerceStringConcats call that used to stand here.  Together with
+		// the two return checks below it closes a gap where --noopt / --pp
+		// exited 0 on a script the real SL compiler refuses:
+		//
+		//   integer f(integer x) { if (x > 0) return 1; }
+		//	-> SL: "Not all code paths return a value"
+		//   integer x = "s";
+		//	-> SL: "Type mismatch"
+		//
+		// The optimizer being off is not a reason to emit a broken script:
+		// these passes only diagnose (plus the required coercion), so they
+		// are safe on an unoptimized tree.
+		s.CheckUndefined()
+		s.CheckReturnTypes()
+		s.CheckReturns()
 		// $error is an optimizer-dependent assertion (it fires only for a call
 		// that survives dead-code elimination).  With the optimizer off it
 		// cannot work, and CheckErrors -- which consumes the node -- never
