@@ -176,7 +176,6 @@ OUTPUT:
 	foo() {
 	    llOwnerSay("work");
 	    if (s) {
-	        ;
 	    } else {
 	        s = "x";
 	    }

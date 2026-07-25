@@ -55,10 +55,8 @@ OUTPUT:
 
 	Magic__CloseChan() {
 	    if (Magic__Handle != 4294967295) {
-	        {
-	            llListenRemove(Magic__Handle);
-	            Magic__Handle = 4294967295;
-	        }
+	        llListenRemove(Magic__Handle);
+	        Magic__Handle = 4294967295;
 	    }
 	}
 
@@ -79,10 +77,8 @@ OUTPUT:
 
 	Wizard__CloseChan() {
 	    if (Wizard__Handle != 4294967295) {
-	        {
-	            llListenRemove(Wizard__Handle);
-	            Wizard__Handle = 4294967295;
-	        }
+	        llListenRemove(Wizard__Handle);
+	        Wizard__Handle = 4294967295;
 	    }
 	}
 

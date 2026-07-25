@@ -343,6 +343,8 @@ func stdGlobalInit(e Expression) bool {
 %type <statement>     const
 %type <globallist>    consts
 %type <statement>     one_statement
+%type <statement>     one_block_statement
+%type <statement>     one_else_statement
 %type <statementlist> statements
 %type <states>        other_states
 %type <states>        states
@@ -574,7 +576,7 @@ global
 		setScope(&yyVAL, yylex, yyDollar)
 		id := &IdempotentDecl{yy: yyDollar[1], FuncName: $3}
 		$$ = id
-		switch ($5) {
+		switch $5 {
 		case "never":
 			id.State = IdempotentNever
 		case "always":
@@ -1150,6 +1152,28 @@ statements
 	}
 	;
 
+one_block_statement
+	: one_statement
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = blockBody(&yyDollar[1], $1)
+	}
+	;
+
+one_else_statement
+	: one_statement
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		if _, ok := $1.(*If); ok {
+			// "else if" chains stay flat: this if has already consumed the
+			// else keyword, so the nested if cannot capture it.
+			$$ = $1
+		} else {
+			$$ = blockBody(&yyDollar[1], $1)
+		}
+	}
+	;
+
 one_statement
 	: statement
 	{
@@ -1365,7 +1389,7 @@ statement
 			Body: $3,
 		}
 	}
-	| IF expression block ELSE one_statement %prec LOWER_THAN_IF
+	| IF expression block ELSE one_else_statement %prec LOWER_THAN_IF
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		if yylex.(*yyLex).standard() {
@@ -1378,7 +1402,7 @@ statement
 			Else: $5,
 		}
 	}
-	| IF '(' expression ')' one_statement	%prec LOWER_THAN_ELSE
+	| IF '(' expression ')' one_block_statement	%prec LOWER_THAN_ELSE
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &If{
@@ -1387,7 +1411,7 @@ statement
 			Body: $5,
 		}
 	}
-	| IF '(' expression ')' one_statement ELSE one_statement %prec ELSE
+	| IF '(' expression ')' one_block_statement ELSE one_else_statement %prec ELSE
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &If{
@@ -1397,7 +1421,7 @@ statement
 			Else: $7,
 		}
 	}
-	| IF L2R expression ')' one_statement	%prec LOWER_THAN_ELSE
+	| IF L2R expression ')' one_block_statement	%prec LOWER_THAN_ELSE
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &If{
@@ -1407,7 +1431,7 @@ statement
 			LeftToRight: true,
 		}
 	}
-	| IF L2R expression ')' one_statement ELSE one_statement %prec ELSE
+	| IF L2R expression ')' one_block_statement ELSE one_else_statement %prec ELSE
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &If{
@@ -1418,7 +1442,7 @@ statement
 			Else:        $7,
 		}
 	}
-	| FOR '(' expressionlist ';' expression ';' expressionlist ')' one_statement
+	| FOR '(' expressionlist ';' expression ';' expressionlist ')' one_block_statement
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		if isFalse($5) {
@@ -1433,7 +1457,7 @@ statement
 			Body:  $9,
 		}
 	}
-	| FOR '(' ')' one_statement
+	| FOR '(' ')' one_block_statement
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		if yylex.(*yyLex).standard() {
@@ -1445,7 +1469,7 @@ statement
 			Body:  $4,
 		}
 	}
-	| FOR '(' expression ')' one_statement
+	| FOR '(' expression ')' one_block_statement
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		if yylex.(*yyLex).standard() {
@@ -1457,7 +1481,7 @@ statement
 			Body:  $5,
 		}
 	}
-	| DO one_statement WHILE '(' expression ')' ';'
+	| DO one_block_statement WHILE '(' expression ')' ';'
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &Do{
@@ -1466,7 +1490,7 @@ statement
 			Body: $2,
 		}
 	}
-	| WHILE '(' expression ')' one_statement
+	| WHILE '(' expression ')' one_block_statement
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &While{

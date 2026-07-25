@@ -558,6 +558,28 @@ func (yy *yySymType) newStructParam(structName string, isArray bool, name string
 
 func (yy *yySymType) newString(name string) *Variable { return yy.newVar(KeyWord(STRING), name) }
 
+// blockBody normalizes a compound-statement body (an if arm, or a while, for
+// or do body) to a *Block, so the tree says what the printed braces say and a
+// later pass always has a statement list to insert into.
+//
+// A body written with braces does NOT arrive as a bare *Block: the
+// `startscope block` production wraps it in an *AStatement.  Unwrap that
+// rather than nesting a second Block around it -- the extra layer leaves the
+// real block's parent pointing at the wrapper instead of the If, which costs
+// Block.String its "} else" spacing and changes what the block-structure
+// passes see.
+func blockBody(yy *yySymType, s Statement) Statement {
+	switch t := s.(type) {
+	case *Block:
+		return t
+	case *AStatement:
+		if b, ok := t.Node.(*Block); ok {
+			return b
+		}
+	}
+	return yy.newBlock([]Statement{s})
+}
+
 func (yy *yySymType) newBlock(s []Statement) *Block {
 	if yy.scope == nil {
 		panic("new block no scope")

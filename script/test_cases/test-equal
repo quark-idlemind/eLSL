@@ -17,10 +17,8 @@ OUTPUT:
 	foo(integer x) {
 	    llOwnerSay("two");
 	    while (x) {
-	        ;
 	    }
 	    do {
-	        ;
 	    }
 	    while(x);
 	}

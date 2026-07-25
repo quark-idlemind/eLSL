@@ -16,19 +16,19 @@ INPUT:	foo("")
 	}
 OUTPUT:
 	foo(string s) {
+	    @ L_00001;
 	    integer n;
 	    if (n) {
 	        return;
 	    }
 	    while (n++ < 10) {
-	        ;
 	    }
 	    ++n;
 	    if (n) {
 	        state newstate;
 	    }
 	    if (n) {
-	        foo(s);
+	        jump L_00001;
 	    }
 	}
 
