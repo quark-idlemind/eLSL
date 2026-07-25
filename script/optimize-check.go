@@ -333,7 +333,6 @@ func (s *Script) CheckReturnTypes() {
 		if !ok {
 			return true
 		}
-		var got KeyWord = -1
 		f.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 			r, ok := n.(*Return)
 			if !ok {
@@ -343,14 +342,16 @@ func (s *Script) CheckReturnTypes() {
 			if r.Expr != nil {
 				rt = r.Expr.GetType()
 			}
-			switch {
-			case got == -1:
-				got = rt
-				if rt != f.Return {
-					r.yy.Errorf("%s: return type is %v, got %v", f.Name, f.Return, rt)
-				}
-			case got != rt:
-				r.yy.Errorf("multiple return types: %v and %v", rt, got)
+			// Each return is checked against the DECLARED type, using the
+			// same implicit-conversion rule SL applies everywhere else
+			// (checkTypes).  Comparing with != rejected `float f() {
+			// return 0; }`, which SL accepts -- and which lslparse itself
+			// emits, so its own output would not re-parse.  Comparing the
+			// returns to EACH OTHER additionally rejected a function whose
+			// returns were both legal but differently typed
+			// (`if (c) return 1; return 2.5;`).
+			if !checkTypes(f.Return, rt) {
+				r.yy.Errorf("%s: return type is %v, got %v", f.Name, f.Return, rt)
 			}
 			return false
 		})

@@ -1,0 +1,75 @@
+// A `return` expression is subject to the same implicit conversions SL applies
+// everywhere else (int -> float, key <-> string), and each return is judged
+// against the DECLARED type rather than against the first return seen.
+//
+// CheckReturnTypes used to compare with `!=`, which rejected valid LSL that
+// SL's own compiler accepts -- including `float f() { return 0; }`, a form
+// lslparse ITSELF emits (folding `return 0.0;`), so its output would not
+// re-parse.  Every case below was checked against the real SL compiler.
+//
+// The rule lives in checkTypes() (script/optimize-check.go); CheckYY already
+// used it, CheckReturnTypes did not.
+
+NAME:	int returned from a float function is widened
+INPUT:
+	float f() { return 1; }
+	default { state_entry() { llOwnerSay((string)f()); } }
+OUTPUT:
+	float f() {
+	    return 1;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f());
+	    }
+	}
+RESULT:
+	1.000000
+
+NAME:	returns of different but individually legal types are both accepted
+// `got != rt` used to call this "multiple return types"; SL compiles it.
+INPUT:
+	float mix(integer c) { if (c) return 1; return 2.5; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)mix(1) + " " + (string)mix(0));
+	    }
+	}
+RESULT:
+	1.000000 2.500000
+
+NAME:	key returned from a string function
+INPUT:
+	key KG = "abc";
+	string f() { return KG; }
+	default { state_entry() { llOwnerSay(f()); } }
+RESULT:
+	abc
+
+NAME:	string returned from a key function
+INPUT:
+	key f() { return "xyz"; }
+	default { state_entry() { llOwnerSay((string)f()); } }
+RESULT:
+	xyz
+
+NAME:	a float still may not be returned from an integer function
+INPUT:
+	integer f() { return 1.5; }
+	default { state_entry() { llOwnerSay((string)f()); } }
+ERROR:
+	return
+
+NAME:	an integer still may not be returned from a string function
+INPUT:
+	string f() { return 1; }
+	default { state_entry() { llOwnerSay(f()); } }
+ERROR:
+	return
+
+NAME:	a value-returning function still may not fall back on a bare return
+INPUT:
+	float f() { return; }
+	default { state_entry() { llOwnerSay((string)f()); } }
+ERROR:
+	return
