@@ -101,23 +101,16 @@ func (s *Script) Simplify() {
 				// Replace(n, &EmptyStatement{})
 			case 1:
 				// t - the Block statement
-				// me - the only statement i the block
-				// pt - my parent
-				me := t.Statements[0]
-				switch pt := n.Parent().(type) {
-				case *If:
-					// This block is part of an If.
-					switch {
-					case pt.Else == t:
-						Replace(t, me)
-					case pt.Body == t:
-						if _, ok := me.(*If); !ok || pt.Else == nil {
-							Replace(t, me)
-						}
-					default:
-						panic("I am not in there")
-					}
-				case *Function, *State, *Event:
+				switch n.Parent().(type) {
+				case *Function, *State, *Event, *If, *For, *While, *Do:
+					// A structural body.  Unwrapping it gains nothing: the
+					// printer braces every compound-statement body anyway
+					// (bracedBody in types.go), so the emitted text is
+					// identical, and braces were never bytecode.  What it
+					// costs is real -- a bare body is not a *Block, so a later
+					// pass that needs to declare a temp inside the construct
+					// has no statement list to put it in and must synthesize
+					// one (see sliceEnclosingStmt in optimize-expand.go).
 				default:
 					Replace(t, t.Statements[0])
 				}

@@ -68,8 +68,10 @@ OUTPUT:
 	            llOwnerSay("one");
 	        } else if (msg == "two") {
 	            llOwnerSay("two");
-	        } else if (msg == "three") {
-	            llOwnerSay("three");
+	        } else {
+	            if (msg == "three") {
+	                llOwnerSay("three");
+	            }
 	        }
 	    }
 	}
