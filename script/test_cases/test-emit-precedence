@@ -272,3 +272,86 @@ INPUT:
 	}
 RESULT:
 	RESULT: aadef
+
+NAME:	$find index on a non-first field is parenthesized
+// The found-case rewrite built (idx - fieldIdx) / N without parens, which
+// prints as `idx - fieldIdx / N`.  Field 0 emitted a bare `idx / N` and was
+// fine, which is why this hid.
+INPUT:
+	$struct P { A integer
+	            B integer }
+	$struct P []arr;
+	default {
+	    state_entry() {
+	        arr += $struct P{A: 1, B: 10};
+	        arr += $struct P{A: 2, B: 20};
+	        integer i;
+	        i, $_ = $find(arr, B: 20);
+	        llOwnerSay("RESULT: " + (string)i);
+	    }
+	}
+RESULT:
+	RESULT: 1
+
+NAME:	struct-array element write scales a composite index with parens
+INPUT:
+	$struct P { A integer
+	            B integer }
+	$struct P []arr;
+	integer three() { return 3; }
+	integer one() { return 1; }
+	default {
+	    state_entry() {
+	        arr += $struct P{A:0,B:0}; arr += $struct P{A:1,B:10};
+	        arr += $struct P{A:2,B:20}; arr += $struct P{A:3,B:30};
+	        integer a = three(); integer b = one();
+	        arr[a - b] = $struct P{A:99, B:98};
+	        llOwnerSay("RESULT: " + llList2CSV(arr));
+	    }
+	}
+RESULT:
+	RESULT: 0, 0, 1, 10, 99, 98, 3, 30
+
+NAME:	$len of a struct array survives as one operand of / and %
+INPUT:
+	$struct P { A integer
+	            B integer }
+	$struct P []arr;
+	integer f() { return 24; }
+	default {
+	    state_entry() {
+	        arr += $struct P{A:1,B:1}; arr += $struct P{A:2,B:2};
+	        arr += $struct P{A:3,B:3}; arr += $struct P{A:4,B:4};
+	        integer n = f();
+	        llOwnerSay("RESULT: " + (string)(n / $len(arr)) + "," + (string)(n % $len(arr)));
+	    }
+	}
+RESULT:
+	RESULT: 6,0
+
+NAME:	$warn as a braceless body does not swallow the next statement
+// CheckWarns replaced the directive with NoStatement, which prints as nothing,
+// leaving `if (g)` to capture the following statement -- so it became
+// conditional and was lost (and the loop form ran it twice).  SL accepts it.
+INPUT:
+	integer g;
+	default {
+	    state_entry() {
+	        if (g) $warn("dep");
+	        llOwnerSay("RESULT: reached");
+	    }
+	}
+RESULT:
+	RESULT: reached
+
+NAME:	$warn as a braceless loop body does not become the loop body
+INPUT:
+	integer i;
+	default {
+	    state_entry() {
+	        for (i = 0; i < 2; ++i) $warn("a");
+	        llOwnerSay("RESULT: once");
+	    }
+	}
+RESULT:
+	RESULT: once

@@ -193,12 +193,23 @@ func (s *Script) ExpandLen() {
 					t.Name = "llGetListLength"
 					if nFields := s.structArrayFieldCount(p); nFields > 1 {
 						s.changed = true
-						Replace(t, &Binop{
+						// The division replaces $len(arr) IN PLACE, so it
+						// has to survive as a single operand of whatever
+						// operator it sat under: `n / $len(arr)` became
+						// `n / llGetListLength(arr) / 2`, which re-associates
+						// to (n/len)/2.  Parenthesise only where that can
+						// actually happen, so the common cases stay clean.
+						parent := t.Parent()
+						div := Expression(&Binop{
 							yy:    t.yy,
 							Op:    '/',
 							Left:  t,
 							Right: &IntConstant{yy: t.yy, Val: int32(nFields)},
 						})
+						if b, ok := parent.(*Binop); ok && b.Left != nil && b.Right != nil {
+							div = parenOperand(div, b.Op, Node(b.Right) == Node(t))
+						}
+						Replace(t, div)
 					}
 				}
 			default:

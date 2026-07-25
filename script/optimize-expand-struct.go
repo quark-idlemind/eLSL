@@ -909,9 +909,14 @@ func structIdxScale(expr Expression, N int, yy yySymType) Expression {
 		return expr
 	}
 	return &Binop{
-		yy:    yy,
-		Op:    '*',
-		Left:  expr,
+		yy: yy,
+		Op: '*',
+		// '*' binds tighter than the additive operators, so an index like
+		// `a - b` has to keep its grouping: `arr[a - b]` scaled without
+		// parentheses printed `a - b * 2` and addressed the wrong element
+		// (silently -- SL accepts it).  The sibling STOP path already wrapped
+		// its expression; the start did not.
+		Left:  parenOperand(expr, '*', false),
 		Right: &IntConstant{yy: yy, Val: int32(N)},
 	}
 }
@@ -1231,9 +1236,15 @@ func (s *Script) lowerStructFindBind(b *StructFindBind) bool {
 			Op:   '=',
 			Left: b.IndexTarget.Clone().(*LValue),
 			Right: &Binop{
-				yy:    yy,
-				Op:    '/',
-				Left:  idxMinusField(flatIdx(), fieldIdx, yy),
+				yy: yy,
+				Op: '/',
+				// idxMinusField yields `idx - fieldIdx` for any field past the
+				// first, and '-' binds looser than '/': without parentheses
+				// `(idx - fieldIdx) / N` PRINTS as `idx - fieldIdx / N`, so a
+				// $find on a non-first field returned a bogus index (SL accepts
+				// it silently).  Field 0 emits a bare `idx / N` and was fine,
+				// which is why this hid.
+				Left:  parenOperand(idxMinusField(flatIdx(), fieldIdx, yy), '/', false),
 				Right: &IntConstant{yy: yy, Val: int32(N)},
 			},
 		}})

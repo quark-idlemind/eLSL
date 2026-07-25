@@ -393,7 +393,19 @@ func (s *Script) CheckWarns() {
 			seen[msg] = true
 			s.lexer.Warnf("%s", msg)
 		}
-		Replace(n, &NoStatement{yy: n.YY()})
+		// EmptyStatement (prints ";"), NOT NoStatement (prints nothing).  As the
+		// sole BRACELESS body of an if/while/for, a statement that prints
+		// nothing leaves a dangling header that captures whatever follows:
+		//
+		//	if (g) $warn("dep");        ->  if (g)
+		//	llOwnerSay("reached");          llOwnerSay("reached");
+		//
+		// which SL compiles happily -- so `reached` became conditional and was
+		// LOST, and the loop form ran the next statement twice.  A null
+		// statement keeps the shape correct; the dead-branch elision then
+		// removes the whole `if` when the condition is pure, so this costs
+		// nothing in the normal case.
+		Replace(n, &EmptyStatement{yy: n.YY()})
 		return true
 	})
 }
