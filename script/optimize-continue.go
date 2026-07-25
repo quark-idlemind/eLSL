@@ -53,17 +53,36 @@ func (s *Script) FixContinues() {
 
 // insertContinueLabel appends a label node to the end of the loop body.
 // Handles *AStatement (scope wrapper), *Block, and single-statement bodies.
+// newContinueLabel builds the synthesized $continue target AND registers it in
+// the scope the jumps resolve against.
+//
+// Registration is not optional.  Sweep's *Jump case looks its target up with
+// yy.Lookup and silently gives up when that fails, so an unregistered label
+// means the code at and after it is never marked reachable: Sweep then deletes
+// the label while the `jump` survives, and SL rejects the script with
+// "Name not defined within scope" -- i.e. it will not load at all.
+// TailRecursion and autoInlineOne both register their labels for exactly this
+// reason and say so; this pass simply did not.
+func newContinueLabel(yy yySymType, label string) *Label {
+	lbl := &Label{Name: label, yy: yy}
+	if yy.scope != nil {
+		lbl.Source = yy.scope.Add(&lbl.yy, 0, label, lbl)
+	}
+	return lbl
+}
+
 func insertContinueLabel(loop Node, bodyPtr *Node, label string) {
 	// Unwrap AStatement scope wrapper to get at the inner block.
 	if as, ok := (*bodyPtr).(*AStatement); ok {
 		if block, ok := as.Node.(*Block); ok {
-			lbl := &Label{Name: label, parent: block, yy: as.yy}
+			lbl := newContinueLabel(as.yy, label)
+			lbl.parent = block
 			block.Statements = append(block.Statements, lbl)
 			return
 		}
 		// AStatement wrapping a non-block: wrap inner node in a block.
 		inner := as.Node.(Statement)
-		lbl := &Label{Name: label, yy: as.yy}
+		lbl := newContinueLabel(as.yy, label)
 		block := &Block{
 			parent:     as,
 			Statements: []Statement{inner, lbl},
@@ -74,7 +93,7 @@ func insertContinueLabel(loop Node, bodyPtr *Node, label string) {
 		return
 	}
 	yy := (*bodyPtr).YY()
-	lbl := &Label{Name: label, yy: yy}
+	lbl := newContinueLabel(yy, label)
 	switch b := (*bodyPtr).(type) {
 	case *Block:
 		lbl.parent = b

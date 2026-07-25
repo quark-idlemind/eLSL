@@ -134,3 +134,41 @@ INPUT:
 	}
 RESULT:
 	RESULT: 3|2
+
+NAME:	$continue emits its label (SL refused the script without it)
+// The synthesized continue label was never registered in the scope its jumps
+// resolve against.  Sweep's *Jump case looks the target up with yy.Lookup,
+// silently gives up when that fails, never marks the label reachable, and so
+// deletes it while the `jump` survives -- SL then refuses the script with
+// "Name not defined within scope".
+INPUT:
+	integer i;
+	default {
+	    state_entry() {
+	        for (i = 0; i < 3; i++) {
+	            llOwnerSay("RESULT: a" + (string)i);
+	            if (TRUE) $continue;
+	        }
+	    }
+	}
+RESULT:
+	RESULT: a0
+	RESULT: a1
+	RESULT: a2
+
+NAME:	$continue in a while loop emits its label
+INPUT:
+	integer i;
+	default {
+	    state_entry() {
+	        i = 0;
+	        while (i < 3) {
+	            i++;
+	            if (i == 2) $continue;
+	            llOwnerSay("RESULT: w" + (string)i);
+	        }
+	    }
+	}
+RESULT:
+	RESULT: w1
+	RESULT: w3
