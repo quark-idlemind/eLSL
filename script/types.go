@@ -1727,6 +1727,38 @@ type Quaternion struct {
 	S      Expression
 }
 
+// foldedVector assembles a folded vector result, or nil when ANY component
+// failed to fold.
+//
+// A nil component is the documented "not representable as a literal" signal
+// from FloatConstant.Binop (see the tof comment there): SL narrows source
+// literals to float32, so a non-float32-exact double intermediate has no
+// literal spelling and the expression must stay in source form.  doBinop
+// honours that by rebuilding the unfolded Binop when it gets nil back -- but
+// only if the nil actually reaches it.  Storing a nil component into a Vector
+// and returning that non-nil Vector defeats the fallback and emits Go's
+// "<nil>" into the generated LSL, where "<<nil>" lexes as "<<":
+//
+//	<0.1, 0.2, 0.3> * 3   ->   <<nil>, <nil>, 0.90000004>
+//	                           "internal error: ... unexpected SHIFT_LEFT"
+//
+// All-or-nothing is required, not merely tidy: a partially folded vector would
+// mix a folded component with an unfolded one.
+func foldedVector(yy yySymType, x, y, z Expression) Expression {
+	if x == nil || y == nil || z == nil {
+		return nil
+	}
+	return &Vector{yy: yy, X: x, Y: y, Z: z}
+}
+
+// foldedQuaternion is foldedVector for rotations; same contract.
+func foldedQuaternion(yy yySymType, x, y, z, s Expression) Expression {
+	if x == nil || y == nil || z == nil || s == nil {
+		return nil
+	}
+	return &Quaternion{yy: yy, X: x, Y: y, Z: z, S: s}
+}
+
 func (*Quaternion) GetType() KeyWord { return QUATERNION }
 func (q *Quaternion) Binop(op KeyWord, e Expression) Expression {
 	if !isConstant(e) || !isConstant(q) {
@@ -1734,13 +1766,11 @@ func (q *Quaternion) Binop(op KeyWord, e Expression) Expression {
 	}
 	switch t := e.(type) {
 	case *IntConstant, *FloatConstant:
-		return &Quaternion{
-			yy: q.yy,
-			X:  q.X.(NumericConstant).Float().Binop(op, t),
-			Y:  q.Y.(NumericConstant).Float().Binop(op, t),
-			Z:  q.Z.(NumericConstant).Float().Binop(op, t),
-			S:  q.S.(NumericConstant).Float().Binop(op, t),
-		}
+		return foldedQuaternion(q.yy,
+			q.X.(NumericConstant).Float().Binop(op, t),
+			q.Y.(NumericConstant).Float().Binop(op, t),
+			q.Z.(NumericConstant).Float().Binop(op, t),
+			q.S.(NumericConstant).Float().Binop(op, t))
 	case *Quaternion:
 		switch op {
 		case EQ:
@@ -1779,13 +1809,11 @@ func (q *Quaternion) Binop(op KeyWord, e Expression) Expression {
 			}
 			return r
 		case '+', '-':
-			return &Quaternion{
-				yy: q.yy,
-				X:  q.X.(NumericConstant).Float().Binop(op, t.X),
-				Y:  q.Y.(NumericConstant).Float().Binop(op, t.Y),
-				Z:  q.Z.(NumericConstant).Float().Binop(op, t.Z),
-				S:  q.S.(NumericConstant).Float().Binop(op, t.S),
-			}
+			return foldedQuaternion(q.yy,
+				q.X.(NumericConstant).Float().Binop(op, t.X),
+				q.Y.(NumericConstant).Float().Binop(op, t.Y),
+				q.Z.(NumericConstant).Float().Binop(op, t.Z),
+				q.S.(NumericConstant).Float().Binop(op, t.S))
 		}
 	}
 	return nil
@@ -2974,12 +3002,10 @@ func (v *Vector) Binop(op KeyWord, e Expression) Expression {
 	}
 	switch t := e.(type) {
 	case *IntConstant, *FloatConstant:
-		return &Vector{
-			yy: t.YY(),
-			X:  v.X.(NumericConstant).Float().Binop(op, t),
-			Y:  v.Y.(NumericConstant).Float().Binop(op, t),
-			Z:  v.Z.(NumericConstant).Float().Binop(op, t),
-		}
+		return foldedVector(t.YY(),
+			v.X.(NumericConstant).Float().Binop(op, t),
+			v.Y.(NumericConstant).Float().Binop(op, t),
+			v.Z.(NumericConstant).Float().Binop(op, t))
 	case *Vector:
 		switch op {
 		case EQ:
@@ -3010,12 +3036,10 @@ func (v *Vector) Binop(op KeyWord, e Expression) Expression {
 			}
 			return r
 		case '+', '-':
-			return &Vector{
-				yy: t.YY(),
-				X:  v.X.(HasBinop).Binop(op, t.X),
-				Y:  v.Y.(HasBinop).Binop(op, t.Y),
-				Z:  v.Z.(HasBinop).Binop(op, t.Z),
-			}
+			return foldedVector(t.YY(),
+				v.X.(HasBinop).Binop(op, t.X),
+				v.Y.(HasBinop).Binop(op, t.Y),
+				v.Z.(HasBinop).Binop(op, t.Z))
 		}
 	}
 	return nil
