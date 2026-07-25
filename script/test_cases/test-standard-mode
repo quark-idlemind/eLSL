@@ -1,0 +1,109 @@
+// `--std` (equivalently `#pragma standard`) means "refuse the eLSL
+// enhancements" -- it is a front-end restriction, not an optimizer switch.
+// Several enhancements leaked through it because they are spelled with tokens
+// standard LSL already has, so the LEXER saw nothing to object to and the
+// grammar accepted them silently.  Each construct below was confirmed to be
+// rejected by the real SL compiler, so accepting it under --std let lslparse
+// emit a script SL refuses.
+//
+// The rejections live in grammar.y, next to the productions that create the
+// nodes -- with one unavoidable exception: lex.go maps both `jump` and `goto`
+// to the JUMP token, so by the time the grammar sees it the spelling is gone
+// and `goto` has to be refused in the lexer.
+
+NAME:	&= is refused in standard mode
+INPUT:
+	#pragma standard
+	default { state_entry() { integer x = 1; x &= 3; llOwnerSay((string)x); } }
+ERROR:
+	&= not allowed in standard mode
+
+NAME:	|= is refused in standard mode
+INPUT:
+	#pragma standard
+	default { state_entry() { integer x = 1; x |= 3; llOwnerSay((string)x); } }
+ERROR:
+	|= not allowed in standard mode
+
+NAME:	^= is refused in standard mode
+INPUT:
+	#pragma standard
+	default { state_entry() { integer x = 1; x ^= 3; llOwnerSay((string)x); } }
+ERROR:
+	^= not allowed in standard mode
+
+NAME:	<<= is refused in standard mode
+INPUT:
+	#pragma standard
+	default { state_entry() { integer x = 1; x <<= 3; llOwnerSay((string)x); } }
+ERROR:
+	<<= not allowed in standard mode
+
+NAME:	>>= is refused in standard mode
+INPUT:
+	#pragma standard
+	default { state_entry() { integer x = 8; x >>= 3; llOwnerSay((string)x); } }
+ERROR:
+	>>= not allowed in standard mode
+
+NAME:	the typename(expression) cast is refused in standard mode
+// LSL spells a cast `(integer)x`; `integer(x)` is an eLSL convenience.
+INPUT:
+	#pragma standard
+	default { state_entry() { llOwnerSay(string(1)); } }
+ERROR:
+	typename(expression) cast not allowed in standard mode
+
+NAME:	the C-style label is refused in standard mode
+// LSL spells a label `@name`; `name:` is an eLSL convenience.
+INPUT:
+	#pragma standard
+	default { state_entry() { top: llOwnerSay("hi"); } }
+ERROR:
+	name: label not allowed in standard mode
+
+NAME:	goto is refused in standard mode
+// `goto` and `jump` produce the same token, so this one cannot be caught in
+// the grammar; lex.go rejects the spelling.
+INPUT:
+	#pragma standard
+	default { state_entry() { @top; llOwnerSay("hi"); goto top; } }
+ERROR:
+	goto not allowed in standard mode
+
+NAME:	an if without parentheses is refused in standard mode
+INPUT:
+	#pragma standard
+	default { state_entry() { integer x = 1; if x { llOwnerSay("hi"); } } }
+ERROR:
+	if without parentheses not allowed in standard mode
+
+NAME:	an if/else without parentheses is refused in standard mode
+INPUT:
+	#pragma standard
+	default { state_entry() { integer x = 1; if x { llOwnerSay("hi"); } else llOwnerSay("no"); } }
+ERROR:
+	if without parentheses not allowed in standard mode
+
+NAME:	the enhanced spellings are still accepted by default
+// The same constructs, with no #pragma standard: all of them must still work.
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = 12;
+	        x &= 14;
+	        x |= 1;
+	        x ^= 2;
+	        x <<= 2;
+	        x >>= 1;
+	        if x { llOwnerSay(string(x)); }
+	        else llOwnerSay("no");
+	        top: if (x > 100) goto done;
+	        x = x + 100;
+	        goto top;
+	        done: llOwnerSay("done");
+	    }
+	}
+RESULT:
+	30
+	done

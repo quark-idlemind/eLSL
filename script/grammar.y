@@ -1178,6 +1178,9 @@ statement
 	| identifier ':'
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf("name: label not allowed in standard mode")
+		}
 		n := &Label{
 			yy:   yyDollar[1],
 			Name: $1,
@@ -1301,6 +1304,9 @@ statement
 	| IF expression block %prec LOWER_THAN_IF_ELSE
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf("if without parentheses not allowed in standard mode")
+		}
 		$$ = &If{
 			yy:   yyDollar[1],
 			Expr: $2,
@@ -1310,6 +1316,9 @@ statement
 	| IF expression block ELSE one_statement %prec LOWER_THAN_IF
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf("if without parentheses not allowed in standard mode")
+		}
 		$$ = &If{
 			yy:   yyDollar[1],
 			Expr: $2,
@@ -2446,6 +2455,9 @@ expression
 	| lvalue AND_ASSIGN expression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[2].Errorf("&= not allowed in standard mode")
+		}
 		$$ = &Binop{
 			yy:   yyDollar[2],
 			Op:   KeyWord('='),
@@ -2461,6 +2473,9 @@ expression
 	| lvalue OR_ASSIGN expression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[2].Errorf("|= not allowed in standard mode")
+		}
 		$$ = &Binop{
 			yy:   yyDollar[2],
 			Op:   KeyWord('='),
@@ -2476,6 +2491,9 @@ expression
 	| lvalue XOR_ASSIGN expression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[2].Errorf("^= not allowed in standard mode")
+		}
 		$$ = &Binop{
 			yy:   yyDollar[2],
 			Op:   KeyWord('='),
@@ -2491,6 +2509,9 @@ expression
 	| lvalue LSHIFT_ASSIGN expression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[2].Errorf("<<= not allowed in standard mode")
+		}
 		$$ = &Binop{
 			yy:   yyDollar[2],
 			Op:   KeyWord('='),
@@ -2506,6 +2527,9 @@ expression
 	| lvalue RSHIFT_ASSIGN expression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[2].Errorf(">>= not allowed in standard mode")
+		}
 		$$ = &Binop{
 			yy:   yyDollar[2],
 			Op:   KeyWord('='),
@@ -2742,6 +2766,9 @@ typecast
 	| typename '(' expression ')'
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf("typename(expression) cast not allowed in standard mode")
+		}
 		$$ = &Typecast{
 			yy:    yyDollar[1],
 			Type:  $1,

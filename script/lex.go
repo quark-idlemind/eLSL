@@ -1987,6 +1987,12 @@ func (x *yyLex) getIdentifier() *token {
 		case LINE, PATH, DATE:
 			t.kind = IDENTIFIER
 		}
+		// `goto` is an eLSL spelling of `jump`.  Both lex to JUMP, so the
+		// grammar cannot tell them apart -- the spelling has to be refused
+		// here.  Every other standard-mode restriction lives in grammar.y.
+		if s == "goto" {
+			return &token{kind: bad, err: "goto not allowed in standard mode (use jump)"}
+		}
 	}
 	return t
 }
