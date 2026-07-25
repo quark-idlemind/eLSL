@@ -15,9 +15,14 @@ INPUT:	foo(1)
 	}
 OUTPUT:
 	foo(integer x) {
-		llOwnerSay("two");
-		while (x) ;
-		do ; while(x);
+	    llOwnerSay("two");
+	    while (x) {
+	        ;
+	    }
+	    do {
+	        ;
+	    }
+	    while(x);
 	}
 
 

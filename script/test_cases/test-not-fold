@@ -7,9 +7,11 @@ INPUT:
 	}
 OUTPUT:
 	integer k;
+
 	foo() {
-	    if (k >= 2)
+	    if (k >= 2) {
 	        llOwnerSay("x");
+	    }
 	}
 
 NAME:	not-gt
@@ -21,9 +23,11 @@ INPUT:
 	}
 OUTPUT:
 	integer k;
+
 	foo() {
-	    if (k <= 2)
+	    if (k <= 2) {
 	        llOwnerSay("x");
+	    }
 	}
 
 NAME:	not-leq
@@ -35,9 +39,11 @@ INPUT:
 	}
 OUTPUT:
 	integer k;
+
 	foo() {
-	    if (k > 2)
+	    if (k > 2) {
 	        llOwnerSay("x");
+	    }
 	}
 
 NAME:	not-geq
@@ -49,9 +55,11 @@ INPUT:
 	}
 OUTPUT:
 	integer k;
+
 	foo() {
-	    if (k < 2)
+	    if (k < 2) {
 	        llOwnerSay("x");
+	    }
 	}
 
 NAME:	not-eq
@@ -63,9 +71,11 @@ INPUT:
 	}
 OUTPUT:
 	integer k;
+
 	foo() {
-	    if (k ^ 2)
+	    if (k ^ 2) {
 	        llOwnerSay("x");
+	    }
 	}
 
 NAME:	not-neq
@@ -77,9 +87,11 @@ INPUT:
 	}
 OUTPUT:
 	integer k;
+
 	foo() {
-	    if (k == 2)
+	    if (k == 2) {
 	        llOwnerSay("x");
+	    }
 	}
 
 NAME:	not-call-unchanged
@@ -90,10 +102,15 @@ INPUT:
 	        llOwnerSay("x");
 	}
 OUTPUT:
-	integer foo() { return 1; }
+	integer foo() {
+	    return 1;
+	}
+
+
 	bar() {
-	    if (!foo())
+	    if (!foo()) {
 	        llOwnerSay("x");
+	    }
 	}
 
 NAME:	flip-if-not-int
@@ -108,11 +125,13 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	foo() {
-	    if (a)
+	    if (a) {
 	        llOwnerSay("nonzero");
-	    else
+	    } else {
 	        llOwnerSay("zero");
+	    }
 	}
 
 NAME:	flip-if-not-call
@@ -126,12 +145,17 @@ INPUT:
 	    }
 	}
 OUTPUT:
-	integer foo() { return 1; }
+	integer foo() {
+	    return 1;
+	}
+
+
 	bar() {
-	    if (foo())
+	    if (foo()) {
 	        llOwnerSay("true");
-	    else
+	    } else {
 	        llOwnerSay("false");
+	    }
 	}
 
 NAME:	flip-if-not-no-else-unchanged
@@ -143,9 +167,11 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	foo() {
-	    if (!a)
+	    if (!a) {
 	        llOwnerSay("zero");
+	    }
 	}
 
 NAME:	l2r-not-fold-synergy
@@ -159,9 +185,13 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	foo() {
-	    if (a >= 2)
-	        if (b <= 5)
+	    if (a >= 2) {
+	        if (b <= 5) {
 	            llOwnerSay("yes");
+	        }
+	    }
 	}

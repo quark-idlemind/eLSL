@@ -368,8 +368,9 @@ OUTPUT:
 
 	default {
 	    state_entry() {
-	        if (e != [])
+	        if (e != []) {
 	            llOwnerSay(llList2String(e, 1));
+	        }
 	        e = (list)((key)"abc") + "Bob";
 	        llOwnerSay(llList2String(e, 1));
 	    }
@@ -395,9 +396,11 @@ OUTPUT:
 
 	foo(string n) {
 	    e = llListReplaceList(e, (list)n, 1, 1);
-	    if (e != [])
+	    if (e != []) {
 	        llOwnerSay(llList2String(e, 1));
+	    }
 	}
+
 
 	default {
 	    state_entry() {
@@ -422,9 +425,11 @@ INPUT:
 OUTPUT:
 	foo() {
 	    list e = [];
-	    if (e != [])
+	    if (e != []) {
 	        llOwnerSay(llList2String(e, 1));
+	    }
 	}
+
 
 	default {
 	    state_entry() {

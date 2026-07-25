@@ -145,10 +145,11 @@ OUTPUT:
 	        integer b = _new_integer(5);
 	        ++a;
 	        ++b;
-	        if (a == b)
+	        if (a == b) {
 	            llOwnerSay("equal");
-	        else
+	        } else {
 	            llOwnerSay("different");
+	        }
 	    }
 	}
 RESULT:

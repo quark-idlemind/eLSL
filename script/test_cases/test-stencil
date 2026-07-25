@@ -40,38 +40,58 @@ INPUT:
 	default { state_entry() { llOwnerSay("hi"); } }
 OUTPUT:
 	integer Magic__Chan;
+
 	integer Magic__Handle = 4294967295;
+
 	integer Magic__NewChan() {
-		Magic__Chan = ((integer)llFrand(117440512) + 524288);
-		if (Magic__Handle != 4294967295)
-			llListenRemove(Magic__Handle);
-		Magic__Handle = llListen(Magic__Chan, "", llGetOwner(), "");
-		return Magic__Chan;
+	    Magic__Chan = ((integer)llFrand(117440512) + 524288);
+	    if (Magic__Handle != 4294967295) {
+	        llListenRemove(Magic__Handle);
+	    }
+	    Magic__Handle = llListen(Magic__Chan, "", llGetOwner(), "");
+	    return Magic__Chan;
 	}
+
+
 	Magic__CloseChan() {
-		if (Magic__Handle != 4294967295)
-		{
-			llListenRemove(Magic__Handle);
-			Magic__Handle = 4294967295;
-		}
+	    if (Magic__Handle != 4294967295) {
+	        {
+	            llListenRemove(Magic__Handle);
+	            Magic__Handle = 4294967295;
+	        }
+	    }
 	}
+
+
 	integer Wizard__Chan;
+
 	integer Wizard__Handle = 4294967295;
+
 	integer Wizard__NewChan() {
-		Wizard__Chan = ((integer)llFrand(117440512) + 1048576);
-		if (Wizard__Handle != 4294967295)
-			llListenRemove(Wizard__Handle);
-		Wizard__Handle = llListen(Wizard__Chan, "", llGetOwner(), "");
-		return Wizard__Chan;
+	    Wizard__Chan = ((integer)llFrand(117440512) + 1048576);
+	    if (Wizard__Handle != 4294967295) {
+	        llListenRemove(Wizard__Handle);
+	    }
+	    Wizard__Handle = llListen(Wizard__Chan, "", llGetOwner(), "");
+	    return Wizard__Chan;
 	}
+
+
 	Wizard__CloseChan() {
-		if (Wizard__Handle != 4294967295)
-		{
-			llListenRemove(Wizard__Handle);
-			Wizard__Handle = 4294967295;
-		}
+	    if (Wizard__Handle != 4294967295) {
+	        {
+	            llListenRemove(Wizard__Handle);
+	            Wizard__Handle = 4294967295;
+	        }
+	    }
 	}
-	default { state_entry() { llOwnerSay("hi"); } }
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	    }
+	}
 
 NAME:	stencil-unreferenced-members-reaped
 // Under normal optimization an instantiation whose members are never

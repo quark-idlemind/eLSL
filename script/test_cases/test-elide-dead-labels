@@ -22,8 +22,9 @@ OUTPUT:
 	        @ loop;
 	        llOwnerSay((string)i);
 	        ++i;
-	        if (i < 2)
+	        if (i < 2) {
 	            jump loop;
+	        }
 	        llOwnerSay("done");
 	    }
 	}
@@ -46,10 +47,12 @@ RESULT:
 	end
 OUTPUT:
 	integer flag;
+
 	default {
 	    state_entry() {
-	        if (flag)
+	        if (flag) {
 	            jump done;
+	        }
 	        llOwnerSay("middle");
 	        @ done;
 	        llOwnerSay("end");

@@ -65,8 +65,9 @@ OUTPUT:
 	            string m1 = llLinksetDataRead("mode");
 	            string m2 = llLinksetDataRead("mode");
 	            integer same = 0;
-	            if (m1 == m2)
+	            if (m1 == m2) {
 	                same = 1;
+	            }
 	            __v_00003 = same;
 	        }
 	        integer __v_00004;
@@ -74,8 +75,9 @@ OUTPUT:
 	            string m1 = llLinksetDataRead("mode");
 	            string m2 = llLinksetDataRead("mode");
 	            integer same = 0;
-	            if (m1 == m2)
+	            if (m1 == m2) {
 	                same = 1;
+	            }
 	            __v_00004 = same;
 	        }
 	        integer modes = __v_00003 + __v_00004;
@@ -90,8 +92,9 @@ OUTPUT:
 	            string m1 = llLinksetDataRead("mode");
 	            string m2 = llLinksetDataRead("mode");
 	            integer same = 0;
-	            if (m1 == m2)
+	            if (m1 == m2) {
 	                same = 1;
+	            }
 	            __v_00005 = same;
 	        }
 	        integer modes2 = __v_00005;

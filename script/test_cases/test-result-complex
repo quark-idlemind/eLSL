@@ -12,14 +12,16 @@ INPUT:
 	}}
 OUTPUT:
 	integer clamp(integer v, integer lo, integer hi) {
-	    if (v < lo)
+	    if (v < lo) {
 	        return lo;
-	    if (v > hi)
+	    }
+	    if (v > hi) {
 	        return hi;
+	    }
 	    return v;
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        llOwnerSay((string)clamp(5, 1, 10));
@@ -151,10 +153,11 @@ OUTPUT:
 	    state_entry() {
 	        integer x = _new_integer(3);
 	        integer result;
-	        if (x > 2)
+	        if (x > 2) {
 	            result = 100 + x * x;
-	        else
+	        } else {
 	            result = 100 - x;
+	        }
 	        llOwnerSay((string)result);
 	    }
 	}
@@ -197,22 +200,24 @@ INPUT:
 	}}
 OUTPUT:
 	integer G = 0;
-	
+
 	integer bump() {
 	    ++G;
 	    return G;
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        integer x = _new_integer(0);
-	        if (x && bump())
+	        if (x && bump()) {
 	            llOwnerSay("branch");
+	        }
 	        llOwnerSay((string)G);
 	        x = _new_integer(1);
-	        if (x || bump())
+	        if (x || bump()) {
 	            llOwnerSay("yes");
+	        }
 	        llOwnerSay((string)G);
 	    }
 	}
@@ -235,12 +240,13 @@ INPUT:
 	}}
 OUTPUT:
 	integer sumTo(integer n) {
-	    if (n <= 0)
+	    if (n <= 0) {
 	        return 0;
+	    }
 	    return n + sumTo(n - 1);
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        llOwnerSay((string)sumTo(10));
@@ -438,10 +444,11 @@ OUTPUT:
 	        integer y = _new_integer(3);
 	        integer z = _new_integer(4);
 	        integer runtime = (x + y) * (z - 1) + 5 - 1;
-	        if (19 == runtime)
+	        if (19 == runtime) {
 	            llOwnerSay("equal");
-	        else
+	        } else {
 	            llOwnerSay("different");
+	        }
 	        llOwnerSay("19");
 	    }
 	}
@@ -462,12 +469,13 @@ INPUT:
 	}}
 OUTPUT:
 	integer iif(integer cond, integer a, integer b) {
-	    if (cond)
+	    if (cond) {
 	        return a;
+	    }
 	    return b;
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        integer x = _new_integer(7);
@@ -583,10 +591,12 @@ OUTPUT:
 	        integer x = _new_integer(5);
 	        integer in_range = (x >= 1) && (x <= 10);
 	        integer out_of_range = (x < 0) || (x > 100);
-	        if (in_range)
+	        if (in_range) {
 	            llOwnerSay("in");
-	        if (!out_of_range)
+	        }
+	        if (!out_of_range) {
 	            llOwnerSay("not out");
+	        }
 	        llOwnerSay((string)in_range);
 	        llOwnerSay((string)out_of_range);
 	    }
@@ -610,19 +620,21 @@ INPUT:
 	}}
 OUTPUT:
 	integer isOdd(integer n) {
-	    if (!n)
+	    if (!n) {
 	        return 0;
+	    }
 	    return isEven(n - 1);
 	}
-	
-	
+
+
 	integer isEven(integer n) {
-	    if (!n)
+	    if (!n) {
 	        return 1;
+	    }
 	    return isOdd(n - 1);
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        llOwnerSay((string)isEven(4));
@@ -749,14 +761,17 @@ OUTPUT:
 	        string result;
 	        if (x > 0) {
 	            if (y > 0) {
-	                if (x > y)
+	                if (x > y) {
 	                    result = "x wins";
-	                else
+	                } else {
 	                    result = "y wins";
-	            } else
+	                }
+	            } else {
 	                result = "y neg";
-	        } else
+	            }
+	        } else {
 	            result = "x neg";
+	        }
 	        llOwnerSay(result);
 	    }
 	}
@@ -786,11 +801,11 @@ OUTPUT:
 	            loop_sum += i * i;
 	            ++i;
 	        }
-	        
-	        if (55 == loop_sum)
+	        if (55 == loop_sum) {
 	            llOwnerSay("match");
-	        else
+	        } else {
 	            llOwnerSay("mismatch");
+	        }
 	        llOwnerSay("55");
 	    }
 	}
@@ -995,18 +1010,22 @@ INPUT:
 	}}
 OUTPUT:
 	string classify(integer n) {
-	    if (n < 0)
+	    if (n < 0) {
 	        return "negative";
-	    if (!n)
+	    }
+	    if (!n) {
 	        return "zero";
-	    if (n < 10)
+	    }
+	    if (n < 10) {
 	        return "small";
-	    if (n < 100)
+	    }
+	    if (n < 100) {
 	        return "medium";
+	    }
 	    return "large";
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        llOwnerSay(classify(4294967295));

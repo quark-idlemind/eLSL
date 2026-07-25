@@ -29,8 +29,9 @@ INPUT:	foo([])
 	}
 OUTPUT:
 	foo(list l) {
-		if (l == [])
-			llOwnerSay("empty");
+	    if (l == []) {
+	        llOwnerSay("empty");
+	    }
 	}
 
 

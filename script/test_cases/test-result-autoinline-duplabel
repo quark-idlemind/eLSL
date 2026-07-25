@@ -82,8 +82,9 @@ OUTPUT:
 	            @ L_00001;
 	            llOwnerSay((string)__v_00001_n);
 	            --__v_00001_n;
-	            if (__v_00001_n > 0)
+	            if (__v_00001_n > 0) {
 	                jump L_00001;
+	            }
 	        }
 	        llOwnerSay("---");
 	        {
@@ -91,8 +92,9 @@ OUTPUT:
 	            @ L_00002;
 	            llOwnerSay((string)__v_00002_n);
 	            --__v_00002_n;
-	            if (__v_00002_n > 0)
+	            if (__v_00002_n > 0) {
 	                jump L_00002;
+	            }
 	        }
 	    }
 	}

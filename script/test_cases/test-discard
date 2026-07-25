@@ -31,15 +31,18 @@ INPUT:
 			}
 	} }
 OUTPUT:
-	default { state_entry() {
-		list myList;
-		integer i;
-		{
-			integer __n__ = (myList != []);
-			for (i = 0; i < __n__; ++i)
-				llOwnerSay((string)i);
-		}
-	} }
+	default {
+	    state_entry() {
+	        list myList;
+	        integer i;
+	        {
+	            integer __n__ = (myList != []);
+	            for (i = 0; i < __n__; ++i) {
+	                llOwnerSay((string)i);
+	            }
+	        }
+	    }
+	}
 
 NAME:	range-discard-bare-underscore-with-pragma
 INPUT:
@@ -52,15 +55,18 @@ INPUT:
 			}
 	} }
 OUTPUT:
-	default { state_entry() {
-		list myList;
-		integer i;
-		{
-			integer __n__ = (myList != []);
-			for (i = 0; i < __n__; ++i)
-				llOwnerSay((string)i);
-		}
-	} }
+	default {
+	    state_entry() {
+	        list myList;
+	        integer i;
+	        {
+	            integer __n__ = (myList != []);
+	            for (i = 0; i < __n__; ++i) {
+	                llOwnerSay((string)i);
+	            }
+	        }
+	    }
+	}
 
 NAME:	bare-underscore-without-pragma-is-normal-identifier
 INPUT:
@@ -110,15 +116,18 @@ INPUT:
 			}
 	} }
 OUTPUT:
-	default { state_entry() {
-		list myList;
-		{
-			integer __n__ = (myList != []);
-			integer __i__;
-			for (__i__ = 0; __i__ < __n__; ++__i__)
-				llOwnerSay("x");
-		}
-	} }
+	default {
+	    state_entry() {
+	        list myList;
+	        {
+	            integer __n__ = (myList != []);
+	            integer __i__;
+	            for (__i__ = 0; __i__ < __n__; ++__i__) {
+	                llOwnerSay("x");
+	            }
+	        }
+	    }
+	}
 
 NAME:	range-discard-both-result
 INPUT:

@@ -13,12 +13,15 @@ RESULT:
 OUTPUT:
 	countDown(integer n) {
 	    @ L_00001;
-	    if (n <= 0)
+	    if (n <= 0) {
 	        return;
+	    }
 	    llOwnerSay((string)n);
 	    --n;
 	    jump L_00001;
 	}
+
+
 	default {
 	    state_entry() {
 	        countDown(3);
@@ -64,8 +67,9 @@ RESULT:
 OUTPUT:
 	integer sum(integer n, integer acc) {
 	    @ L_00001;
-	    if (n <= 0)
+	    if (n <= 0) {
 	        return acc;
+	    }
 	    integer __v_00001_n = n - 1;
 	    integer __v_00002_acc = acc + n;
 	    n = __v_00001_n;
@@ -73,6 +77,8 @@ OUTPUT:
 	    jump L_00001;
 	    return 0;
 	}
+
+
 	default {
 	    state_entry() {
 	        llOwnerSay((string)sum(5, 0));
@@ -100,10 +106,13 @@ RESULT:
 	120
 OUTPUT:
 	integer fact(integer n) {
-	    if (n <= 1)
+	    if (n <= 1) {
 	        return 1;
+	    }
 	    return n * fact(n - 1);
 	}
+
+
 	default {
 	    state_entry() {
 	        llOwnerSay((string)fact(5));

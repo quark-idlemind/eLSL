@@ -9,11 +9,15 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	foo() {
-	    if (a)
-	        if (b)
+	    if (a) {
+	        if (b) {
 	            llOwnerSay("yes");
+	        }
+	    }
 	}
 
 NAME:	pure-and-three
@@ -28,13 +32,19 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	integer c;
+
 	foo() {
-	    if (a)
-	        if (b)
-	            if (c)
+	    if (a) {
+	        if (b) {
+	            if (c) {
 	                llOwnerSay("yes");
+	            }
+	        }
+	    }
 	}
 
 NAME:	pure-and-comparisons
@@ -48,11 +58,15 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	foo() {
-	    if (a > 0)
-	        if (b < 10)
+	    if (a > 0) {
+	        if (b < 10) {
 	            llOwnerSay("yes");
+	        }
+	    }
 	}
 
 NAME:	pure-and-with-else-unchanged
@@ -68,12 +82,15 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	foo() {
-	    if (a && b)
+	    if (a && b) {
 	        llOwnerSay("yes");
-	    else
+	    } else {
 	        llOwnerSay("no");
+	    }
 	}
 
 NAME:	pure-and-side-effect-unchanged
@@ -87,10 +104,13 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	foo() {
-	    if (a++ && b)
+	    if (a++ && b) {
 	        llOwnerSay("yes");
+	    }
 	}
 
 NAME:	pure-and-with-or-unchanged
@@ -105,11 +125,15 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	integer c;
+
 	foo() {
-	    if (a && b || c)
+	    if (a && b || c) {
 	        llOwnerSay("yes");
+	    }
 	}
 
 NAME:	pure-and-builtin-no-side-effect
@@ -123,11 +147,15 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	foo() {
-	    if (llAbs(a))
-	        if (llAbs(b))
+	    if (llAbs(a)) {
+	        if (llAbs(b)) {
 	            llOwnerSay("yes");
+	        }
+	    }
 	}
 
 NAME:	pure-and-compound-parens
@@ -142,11 +170,17 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	integer c;
+
 	foo() {
-	    if (a)
-	        if (b)
-	            if (c)
+	    if (a) {
+	        if (b) {
+	            if (c) {
 	                llOwnerSay("yes");
+	            }
+	        }
+	    }
 	}

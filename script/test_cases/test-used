@@ -51,11 +51,16 @@ OUTPUT:
 	repeatHelper() {
 	    llOwnerSay("repeat machinery");
 	}
+
+
 	feature(string name) {
-	    if (name == "+")
+	    if (name == "+") {
 	        repeatHelper();
+	    }
 	    llOwnerSay("common " + name);
 	}
+
+
 	default {
 	    state_entry() {
 	        feature("+");
@@ -154,10 +159,13 @@ INPUT:
 	}
 OUTPUT:
 	core(string name) {
-	    if (name == "?")
+	    if (name == "?") {
 	        llOwnerSay("feature");
+	    }
 	    llOwnerSay("core");
 	}
+
+
 	default {
 	    state_entry() {
 	        core("?");

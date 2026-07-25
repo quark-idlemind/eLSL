@@ -95,22 +95,33 @@ INPUT:
 	default { state_entry() { ; } }
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	_getPrimNames() {
-		integer _gpnN = llGetNumberOfPrims();
-		integer _gpnP;
-		while (++_gpnP <= _gpnN) {
-			string __gpnName = llGetLinkName(_gpnP);
-			if (__gpnName == "foo" && !a)
-				a = _gpnP;
-			else if (__gpnName == "bar")
-				if (!b)
-					b = _gpnP;
-		}
-		if (!a)
-			llOwnerSay("Required prim 'foo' is missing");
+	    integer _gpnN = llGetNumberOfPrims();
+	    integer _gpnP;
+	    while (++_gpnP <= _gpnN) {
+	        string __gpnName = llGetLinkName(_gpnP);
+	        if (__gpnName == "foo" && !a) {
+	            a = _gpnP;
+	        } else if (__gpnName == "bar") {
+	            if (!b) {
+	                b = _gpnP;
+	            }
+	        }
+	    }
+	    if (!a) {
+	        llOwnerSay("Required prim 'foo' is missing");
+	    }
 	}
-	default { state_entry() { _getPrimNames(); } }
+
+
+	default {
+	    state_entry() {
+	        _getPrimNames();
+	    }
+	}
 
 NAME:	multiple states
 INPUT:
@@ -313,9 +324,10 @@ INPUT:	foo
 	}
 OUTPUT:
 	foo() {
-		list a;
-		if (a)
-			llOwnerSay("hi");
+	    list a;
+	    if (a) {
+	        llOwnerSay("hi");
+	    }
 	}
 
 NAME:	label test
@@ -331,12 +343,14 @@ INPUT:	foo
 	}
 OUTPUT:
 	integer x;
+
 	foo() {
-		if (x)
-			jump label;
-		llOwnerSay("hello");
-	@ label;
-		llOwnerSay("bye");
+	    if (x) {
+	        jump label;
+	    }
+	    llOwnerSay("hello");
+	    @ label;
+	    llOwnerSay("bye");
 	}
 
 NAME:	llGetListLength

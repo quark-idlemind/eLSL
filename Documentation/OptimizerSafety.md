@@ -975,13 +975,13 @@ site (the `flatIdx()` closure), never one shared node reused across slots --
 the targets are LValues, so the clones are pure (see "Before calling
 `node.Clone()`").
 
-### Braceless printing before `else` must not expose a dangling `if` (2026-07-01)
+### Braceless printing before `else` exposed a dangling `if` (2026-07-01, closed structurally 2026-07-25)
 
-`If.String` (types.go) prints a single-statement body braceless.  Its guard
-only kept braces when the statement was directly an `*If`, but any statement
-that **ends** in an else-less `if` -- a `while`/`for` whose (possibly nested)
-body trails off in one, or an `if/else` chain whose final `else` is open --
-captures the outer `else` when the emitted text is reparsed:
+`If.String` (types.go) used to print a single-statement body braceless.  Its
+guard only kept braces when the statement was directly an `*If`, but any
+statement that **ends** in an else-less `if` -- a `while`/`for` whose (possibly
+nested) body trails off in one, or an `if/else` chain whose final `else` is
+open -- captures the outer `else` when the emitted text is reparsed:
 
 ```
 if (a)
@@ -993,18 +993,25 @@ else                                  // SL binds this to if(c)!
 
 Confirmed in live SL (verify-dangling-braced/braceless.lsl: `G=0` vs `G=99`).
 This is an **OUTPUT-only** bug: the RESULT dual-run executes the AST and never
-sees how the text reparses.  Closed by `elseWouldBind` (types.go), which walks
-the trailing-statement spine (If-without-else -> true; If-with-else -> recurse
-into the else; While/For -> recurse into the body; Do and everything else are
-closed) and forces braces around the body when the `If` has an `else`.  The
-helper is deliberately conservative: a false positive only keeps redundant
-braces.  Regression: `test-result-dangling-else` (its OUTPUT is compared
-textually because the test also has a RESULT section -- the structural-compare
-fallback for plain OUTPUT tests would parse the expected text with the same
-grammar and miss the rebinding).
+sees how the text reparses.
 
-Rule of thumb: any printer change that can put user statements braceless
-directly before an `else` keyword needs the `elseWouldBind` check.
+Originally closed by `elseWouldBind`, an analysis that decided when braces were
+needed.  Replaced on 2026-07-25 by `bracedBody` (types.go): every
+compound-statement body -- both `if` arms, and the `while`, `for` and `do`
+bodies -- is now printed inside braces **unconditionally**, so no analysis has
+to be right.  There is no shape a pass can build that reparses to a different
+tree, and braces compile to nothing, so the fidelity costs no bytecode.  The
+one remaining flat spelling is `else if`, where this `if` has already consumed
+the `else` keyword and the nested `if` cannot capture it.
+
+Regression: `test-result-dangling-else` (its OUTPUT is compared textually
+because the test also has a RESULT section -- the structural-compare fallback
+for plain OUTPUT tests would parse the expected text with the same grammar and
+miss the rebinding).
+
+Rule of thumb: a printer must never let the emitted text be grouped
+differently from the tree it was printed from.  Braces and parentheses are
+free; spend them.
 
 ### ReorderDecls separation must respect everything that depends on the init
 

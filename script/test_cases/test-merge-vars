@@ -59,14 +59,20 @@ INPUT:
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-		if (_new_integer(1) > 0)
-			_new_integer(5);
-		else {
-			integer b = _new_integer(7);
-			llOwnerSay((string)b);
-		}
+	    if (_new_integer(1) > 0) {
+	        _new_integer(5);
+	    } else {
+	        integer b = _new_integer(7);
+	        llOwnerSay((string)b);
+	    }
 	}
-	default { state_entry() { myFunc(); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
 
 NAME:	type-mismatch-no-merge
 INPUT:
@@ -249,12 +255,21 @@ INPUT:
 	default { state_entry() { myFunc(1); } }
 OUTPUT:
 	myFunc(integer p) {
-		if (p == 1) llOwnerSay("one");
-		else llOwnerSay("other");
-		p = _new_integer(5);
-		llOwnerSay((string)p);
+	    if (p == 1) {
+	        llOwnerSay("one");
+	    } else {
+	        llOwnerSay("other");
+	    }
+	    p = _new_integer(5);
+	    llOwnerSay((string)p);
 	}
-	default { state_entry() { myFunc(1); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc(1);
+	    }
+	}
 
 NAME:	param-still-live-no-merge
 INPUT:
@@ -267,11 +282,19 @@ INPUT:
 	default { state_entry() { myFunc(1); } }
 OUTPUT:
 	myFunc(integer p) {
-		if (p == 1) llOwnerSay("one");
-		integer local = _new_integer(5);
-		llOwnerSay((string)(local + p));
+	    if (p == 1) {
+	        llOwnerSay("one");
+	    }
+	    integer local = _new_integer(5);
+	    llOwnerSay((string)(local + p));
 	}
-	default { state_entry() { myFunc(1); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc(1);
+	    }
+	}
 
 NAME:	param-sl-reuse-basic
 INPUT:

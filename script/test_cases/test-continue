@@ -45,15 +45,16 @@ INPUT:
 	}
 OUTPUT:
 	default {
-		state_entry() {
-			integer i;
-			for (i = 0; i < 10; i++) {
-				if (i == 5)
-					jump L_00001;
-				llOwnerSay((string)i);
-				@ L_00001;
-			}
-		}
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 10; i++) {
+	            if (i == 5) {
+	                jump L_00001;
+	            }
+	            llOwnerSay((string)i);
+	            @ L_00001;
+	        }
+	    }
 	}
 
 NAME:	while continue
@@ -68,18 +69,21 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		while (i < 10) {
-			if (i == 5)
-				jump L_00001;
-			++i;
-			@ L_00001;
-		}
+	    integer i;
+	    while (i < 10) {
+	        if (i == 5) {
+	            jump L_00001;
+	        }
+	        ++i;
+	        @ L_00001;
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			foo();
-		}
+	    state_entry() {
+	        foo();
+	    }
 	}
 
 NAME:	do-while continue
@@ -94,18 +98,22 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		do {
-			if (i == 5)
-				jump L_00001;
-			++i;
-			@ L_00001;
-		} while(i < 10);
+	    integer i;
+	    do {
+	        if (i == 5) {
+	            jump L_00001;
+	        }
+	        ++i;
+	        @ L_00001;
+	    }
+	    while(i < 10);
 	}
+
+
 	default {
-		state_entry() {
-			foo();
-		}
+	    state_entry() {
+	        foo();
+	    }
 	}
 
 NAME:	multiple continues same loop
@@ -121,20 +129,24 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		for (i = 0; i < 10; i++) {
-			if (i == 3)
-				jump L_00001;
-			if (i == 7)
-				jump L_00001;
-			llOwnerSay((string)i);
-			@ L_00001;
-		}
+	    integer i;
+	    for (i = 0; i < 10; i++) {
+	        if (i == 3) {
+	            jump L_00001;
+	        }
+	        if (i == 7) {
+	            jump L_00001;
+	        }
+	        llOwnerSay((string)i);
+	        @ L_00001;
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			foo();
-		}
+	    state_entry() {
+	        foo();
+	    }
 	}
 
 NAME:	continue applies to innermost loop
@@ -154,23 +166,26 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		integer j;
-		while (i < 3) {
-			j = 0;
-			while (j < 3) {
-				if (j == 1)
-					jump L_00001;
-				++j;
-				@ L_00001;
-			}
-			++i;
-		}
+	    integer i;
+	    integer j;
+	    while (i < 3) {
+	        j = 0;
+	        while (j < 3) {
+	            if (j == 1) {
+	                jump L_00001;
+	            }
+	            ++j;
+	            @ L_00001;
+	        }
+	        ++i;
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			foo();
-		}
+	    state_entry() {
+	        foo();
+	    }
 	}
 
 NAME:	continue with single-statement while body
@@ -219,16 +234,19 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		for (i = 0; i < 10; i++) {
-			if (i == 3)
-				jump L_00001;
-			llOwnerSay((string)i);
-			@ L_00001;
-		}
+	    integer i;
+	    for (i = 0; i < 10; i++) {
+	        if (i == 3) {
+	            jump L_00001;
+	        }
+	        llOwnerSay((string)i);
+	        @ L_00001;
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			foo();
-		}
+	    state_entry() {
+	        foo();
+	    }
 	}

@@ -21,19 +21,22 @@ INPUT:
 	}
 OUTPUT:
 	foo(string s) {
-		llOwnerSay("a");
-		if (s == "skip")
-			jump L1;
-		jump L2;
-	@ L1;
-		llOwnerSay("b");
-	@ L2;
-		llOwnerSay("c");
+	    llOwnerSay("a");
+	    if (s == "skip") {
+	        jump L1;
+	    }
+	    jump L2;
+	    @ L1;
+	    llOwnerSay("b");
+	    @ L2;
+	    llOwnerSay("c");
 	}
+
+
 	default {
-		state_entry() {
-			llOwnerSay("bob");
-			foo("hello");
-			llOwnerSay("world");
-		}
+	    state_entry() {
+	        llOwnerSay("bob");
+	        foo("hello");
+	        llOwnerSay("world");
+	    }
 	}

@@ -40,28 +40,34 @@ INPUT:
 	}
 OUTPUT:
 	list items;
+
 	string sending;
+
 	sendNext() {
-		sending = llList2String(items, 0);
-		{
-			integer __sw__ = (items != []);
-			if (__sw__)
-				if (__sw__ == 1)
-					items = [];
-				else
-					items = llList2List(items, 1, 4294967295);
-		}
+	    sending = llList2String(items, 0);
+	    {
+	        integer __sw__ = (items != []);
+	        if (__sw__) {
+	            if (__sw__ == 1) {
+	                items = [];
+	            } else {
+	                items = llList2List(items, 1, 4294967295);
+	            }
+	        }
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			items = (list)"a" + "b";
-			sendNext();
-			llOwnerSay(sending + "/" + (string)(items != []));
-			sendNext();
-			llOwnerSay(sending + "/" + (string)(items != []));
-			sendNext();
-			llOwnerSay(sending + "/" + (string)(items != []));
-		}
+	    state_entry() {
+	        items = (list)"a" + "b";
+	        sendNext();
+	        llOwnerSay(sending + "/" + (string)(items != []));
+	        sendNext();
+	        llOwnerSay(sending + "/" + (string)(items != []));
+	        sendNext();
+	        llOwnerSay(sending + "/" + (string)(items != []));
+	    }
 	}
 RESULT:
 	a/1
@@ -120,18 +126,22 @@ INPUT:
 	}
 OUTPUT:
 	integer busy;
+
 	foo() {
-		llOwnerSay("work");
-		if (!busy)
-			busy = 1;
+	    llOwnerSay("work");
+	    if (!busy) {
+	        busy = 1;
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			foo();
-			llOwnerSay((string)busy);
-			foo();
-			llOwnerSay((string)busy);
-		}
+	    state_entry() {
+	        foo();
+	        llOwnerSay((string)busy);
+	        foo();
+	        llOwnerSay((string)busy);
+	    }
 	}
 RESULT:
 	work
@@ -162,20 +172,24 @@ INPUT:
 	}
 OUTPUT:
 	string s;
+
 	foo() {
-		llOwnerSay("work");
-		if (s)
-			;
-		else
-			s = "x";
+	    llOwnerSay("work");
+	    if (s) {
+	        ;
+	    } else {
+	        s = "x";
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			foo();
-			llOwnerSay(s);
-			foo();
-			llOwnerSay(s);
-		}
+	    state_entry() {
+	        foo();
+	        llOwnerSay(s);
+	        foo();
+	        llOwnerSay(s);
+	    }
 	}
 RESULT:
 	work
@@ -244,18 +258,22 @@ INPUT:
 	}
 OUTPUT:
 	integer g = 3;
+
 	foo() {
-		while (g) {
-			--g;
-			if (g == 1)
-				return;
-		}
+	    while (g) {
+	        --g;
+	        if (g == 1) {
+	            return;
+	        }
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			foo();
-			llOwnerSay((string)g);
-		}
+	    state_entry() {
+	        foo();
+	        llOwnerSay((string)g);
+	    }
 	}
 RESULT:
 	1

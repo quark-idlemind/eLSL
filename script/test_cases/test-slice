@@ -185,12 +185,13 @@ INPUT:	foo("")
 	}
 OUTPUT:
 	foo(string s) {
-		integer i;
-		for (i = 0; i < 3; i++) {
-			string __sw__ = llGetSubString(s, i, i);
-			if (__sw__ == "0")
-				llOwnerSay("zero");
-		}
+	    integer i;
+	    for (i = 0; i < 3; i++) {
+	        string __sw__ = llGetSubString(s, i, i);
+	        if (__sw__ == "0") {
+	            llOwnerSay("zero");
+	        }
+	    }
 	}
 
 NAME:	slice13

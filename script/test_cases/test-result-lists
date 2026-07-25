@@ -207,8 +207,9 @@ OUTPUT:
 	        list l = (list)10 + 20 + 30;
 	        integer i;
 	        string out;
-	        for (i = 0; i < (l != []); i++) out = out + llList2String(l, i) + " ";
-	        
+	        for (i = 0; i < (l != []); i++) {
+	            out = out + llList2String(l, i) + " ";
+	        }
 	        llOwnerSay(out);
 	    }
 	}

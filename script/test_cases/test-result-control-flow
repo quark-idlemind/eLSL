@@ -28,10 +28,11 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        if (_new_integer(3) > _new_integer(2))
+	        if (_new_integer(3) > _new_integer(2)) {
 	            llOwnerSay("yes");
-	        else
+	        } else {
 	            llOwnerSay("no");
+	        }
 	    }
 	}
 RESULT:
@@ -74,8 +75,9 @@ OUTPUT:
 	    state_entry() {
 	        integer i;
 	        integer prod = _new_integer(1);
-	        for (i = 1; i <= 4; i++) prod *= i;
-	        
+	        for (i = 1; i <= 4; i++) {
+	            prod *= i;
+	        }
 	        llOwnerSay((string)prod);
 	    }
 	}
@@ -93,7 +95,9 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer i = _new_integer(0);
-	        do ++i;
+	        do {
+	            ++i;
+	        }
 	        while(i < 3);
 	        llOwnerSay((string)i);
 	    }
@@ -115,14 +119,16 @@ INPUT:
 	}}
 OUTPUT:
 	integer sign(integer n) {
-	    if (n < 0)
+	    if (n < 0) {
 	        return 4294967295;
-	    if (n > 0)
+	    }
+	    if (n > 0) {
 	        return 1;
+	    }
 	    return 0;
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        llOwnerSay((string)sign(_new_integer(4294967291)));
@@ -182,17 +188,18 @@ INPUT:
 	}}
 OUTPUT:
 	integer called = 0;
-	
+
 	integer sideEffect() {
 	    ++called;
 	    return 1;
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
-	        if (_new_integer(0) && sideEffect())
+	        if (_new_integer(0) && sideEffect()) {
 	            llOwnerSay("yes");
+	        }
 	        llOwnerSay((string)called);
 	    }
 	}
@@ -209,17 +216,18 @@ INPUT:
 	}}
 OUTPUT:
 	integer called = 0;
-	
+
 	integer sideEffect() {
 	    ++called;
 	    return 0;
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
-	        if (_new_integer(1) || sideEffect())
+	        if (_new_integer(1) || sideEffect()) {
 	            llOwnerSay("yes");
+	        }
 	        llOwnerSay((string)called);
 	    }
 	}
@@ -243,12 +251,14 @@ OUTPUT:
 	    state_entry() {
 	        integer x = _new_integer(5);
 	        if (x > 0) {
-	            if (x > 3)
+	            if (x > 3) {
 	                llOwnerSay("big");
-	            else
+	            } else {
 	                llOwnerSay("medium");
-	        } else
+	            }
+	        } else {
 	            llOwnerSay("negative");
+	        }
 	    }
 	}
 RESULT:

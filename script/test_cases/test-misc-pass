@@ -331,14 +331,15 @@ INPUT:	foo
 OUTPUT:
 	foo() {
 		integer a;
-		if (a == 1)
+		if (a == 1) {
 			llOwnerSay("1");
-		else if (a == 2)
+		} else if (a == 2) {
 			llOwnerSay("2");
-		else if (a == (a + a + a))
+		} else if (a == (a + a + a)) {
 			llOwnerSay("3");
-		else
+		} else {
 			llOwnerSay("4");
+		}
 	}
 NAME:	test0092
 INPUT:	foo

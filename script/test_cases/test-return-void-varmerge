@@ -11,11 +11,19 @@ INPUT:
 	default { state_entry() { myFunc(1); } }
 OUTPUT:
 	myFunc(integer a) {
-		if (a) return;
-		a = _new_integer(5);
-		llOwnerSay((string)a);
+	    if (a) {
+	        return;
+	    }
+	    a = _new_integer(5);
+	    llOwnerSay((string)a);
 	}
-	default { state_entry() { myFunc(1); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc(1);
+	    }
+	}
 
 NAME:	void-return-in-if-unrelated-param
 INPUT:
@@ -30,8 +38,16 @@ INPUT:
 	default { state_entry() { myFunc(1, 0); } }
 OUTPUT:
 	myFunc(integer a, integer b) {
-		if (b) return;
-		a = _new_integer(5);
-		llOwnerSay((string)a);
+	    if (b) {
+	        return;
+	    }
+	    a = _new_integer(5);
+	    llOwnerSay((string)a);
 	}
-	default { state_entry() { myFunc(1, 0); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc(1, 0);
+	    }
+	}

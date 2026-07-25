@@ -76,8 +76,9 @@ OUTPUT:
 	            integer __n__ = (items != []) / 2;
 	            for (idx = 0; idx < __n__; ++idx) {
 	                cur = llList2List(items, idx + idx, (idx + idx) + 1);
-	                if (llList2Integer(cur, 0) == 2)
+	                if (llList2Integer(cur, 0) == 2) {
 	                    jump L_00002;
+	                }
 	                integer __v_00002;
 	                {
 	                    list __v_00001_it = cur;
@@ -90,19 +91,20 @@ OUTPUT:
 	                t += 5;
 	                t += t;
 	                total += t;
-	                if (total > 500)
+	                if (total > 500) {
 	                    jump L_00001;
+	                }
 	                @ L_00002;
 	            }
-
 	            @ L_00001;
 	        }
 	        integer __v_00003;
 	        {
 	            integer s = 0;
 	            integer i;
-	            for (i = 0; i < ((list)1 + 2 + 3 + 4 != []); i += 2) s += llList2Integer((list)1 + 2 + 3 + 4, i + 1);
-
+	            for (i = 0; i < ((list)1 + 2 + 3 + 4 != []); i += 2) {
+	                s += llList2Integer((list)1 + 2 + 3 + 4, i + 1);
+	            }
 	            __v_00003 = s;
 	        }
 	        list mixed = (list)total + Gcount++ + __v_00003;

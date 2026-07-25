@@ -81,13 +81,16 @@ INPUT:
 	default { state_entry() { foo([1, 2, 3]); } }
 OUTPUT:
 	foo(list lst) {
-		if (lst != [])
-			llOwnerSay("non-empty");
+	    if (lst != []) {
+	        llOwnerSay("non-empty");
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			foo((list)1 + 2 + 3);
-		}
+	    state_entry() {
+	        foo((list)1 + 2 + 3);
+	    }
 	}
 
 NAME:	empty string literal is zero

@@ -8,11 +8,18 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		for (i = 0; i < 10; i++)
-			llOwnerSay("hi");
+	    integer i;
+	    for (i = 0; i < 10; i++) {
+	        llOwnerSay("hi");
+	    }
 	}
-	default { state_entry() { foo(); } }
+
+
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
 
 NAME:	for-empty-becomes-while-true
 INPUT:
@@ -23,10 +30,17 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		while (1)
-			llOwnerSay("hi");
+	    while (1) {
+	        llOwnerSay("hi");
+	    }
 	}
-	default { state_entry() { foo(); } }
+
+
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
 
 NAME:	for-condition-only-becomes-while
 INPUT:
@@ -38,11 +52,18 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		while (i < 10)
-			++i;
+	    integer i;
+	    while (i < 10) {
+	        ++i;
+	    }
 	}
-	default { state_entry() { foo(); } }
+
+
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
 
 NAME:	for-empty-init
 INPUT:
@@ -54,11 +75,18 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		for (; i < 10; i++)
-			llOwnerSay("hi");
+	    integer i;
+	    for (; i < 10; i++) {
+	        llOwnerSay("hi");
+	    }
 	}
-	default { state_entry() { foo(); } }
+
+
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
 
 NAME:	for-multiple-init-post
 INPUT:
@@ -71,12 +99,19 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		integer j;
-		for (i = 0, j = 10; i < j; i++, j--)
-			llOwnerSay("hi");
+	    integer i;
+	    integer j;
+	    for (i = 0, j = 10; i < j; i++, j--) {
+	        llOwnerSay("hi");
+	    }
 	}
-	default { state_entry() { foo(); } }
+
+
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
 
 NAME:	for-compound-assignment-post
 INPUT:
@@ -88,11 +123,18 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		for (i = 0; i < 10; i += 2)
-			llOwnerSay("hi");
+	    integer i;
+	    for (i = 0; i < 10; i += 2) {
+	        llOwnerSay("hi");
+	    }
 	}
-	default { state_entry() { foo(); } }
+
+
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
 
 NAME:	for-nested
 INPUT:
@@ -106,13 +148,21 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		integer j;
-		for (i = 0; i < 3; i++)
-			for (j = 0; j < 3; j++)
-				llOwnerSay("hi");
+	    integer i;
+	    integer j;
+	    for (i = 0; i < 3; i++) {
+	        for (j = 0; j < 3; j++) {
+	            llOwnerSay("hi");
+	        }
+	    }
 	}
-	default { state_entry() { foo(); } }
+
+
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
 
 NAME:	while-basic
 INPUT:
@@ -124,11 +174,18 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		while (i < 10)
-			++i;
+	    integer i;
+	    while (i < 10) {
+	        ++i;
+	    }
 	}
-	default { state_entry() { foo(); } }
+
+
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
 
 NAME:	while-block-body
 INPUT:
@@ -245,11 +302,19 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		do ++i;
-		while(i < 10);
+	    integer i;
+	    do {
+	        ++i;
+	    }
+	    while(i < 10);
 	}
-	default { state_entry() { foo(); } }
+
+
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
 
 NAME:	do-while-nested
 INPUT:
@@ -307,18 +372,24 @@ INPUT:
 	default { state_entry() { foo(""); } }
 OUTPUT:
 	foo(string s) {
-		while (1) {
-			if (s == "")
-				jump L_00001;
-			s += "1";
-			jump L_00001;
-		}
-
-		@ L_00001;
-		llOwnerSay("this");
-		state new;
+	    while (1) {
+	        if (s == "") {
+	            jump L_00001;
+	        }
+	        s += "1";
+	        jump L_00001;
+	    }
+	    @ L_00001;
+	    llOwnerSay("this");
+	    state new;
 	}
-	default { state_entry() { foo(""); } }
+
+
+	default {
+	    state_entry() {
+	        foo("");
+	    }
+	}
 
 NAME:	break-in-while-loop
 INPUT:
@@ -333,15 +404,22 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		while (i < 10) {
-			if (i == 5)
-				jump L_00001;
-			++i;
-		}
-		@ L_00001;
+	    integer i;
+	    while (i < 10) {
+	        if (i == 5) {
+	            jump L_00001;
+	        }
+	        ++i;
+	    }
+	    @ L_00001;
 	}
-	default { state_entry() { foo(); } }
+
+
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
 
 NAME:	break-in-do-while-loop
 INPUT:
@@ -356,15 +434,23 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		do {
-			if (i == 5)
-				jump L_00001;
-			++i;
-		} while(i < 10);
-		@ L_00001;
+	    integer i;
+	    do {
+	        if (i == 5) {
+	            jump L_00001;
+	        }
+	        ++i;
+	    }
+	    while(i < 10);
+	    @ L_00001;
 	}
-	default { state_entry() { foo(); } }
+
+
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
 
 NAME:	break-in-standard-for-loop
 INPUT:
@@ -379,15 +465,22 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		for (i = 0; i < 10; i++) {
-			if (i == 5)
-				jump L_00001;
-			llOwnerSay("hi");
-		}
-		@ L_00001;
+	    integer i;
+	    for (i = 0; i < 10; i++) {
+	        if (i == 5) {
+	            jump L_00001;
+	        }
+	        llOwnerSay("hi");
+	    }
+	    @ L_00001;
 	}
-	default { state_entry() { foo(); } }
+
+
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
 
 NAME:	break-only-breaks-innermost-loop
 INPUT:
@@ -407,20 +500,27 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		integer i;
-		integer j;
-		while (i < 3) {
-			j = 0;
-			while (j < 3) {
-				if (j == 1)
-					jump L_00001;
-				++j;
-			}
-			@ L_00001;
-			++i;
-		}
+	    integer i;
+	    integer j;
+	    while (i < 3) {
+	        j = 0;
+	        while (j < 3) {
+	            if (j == 1) {
+	                jump L_00001;
+	            }
+	            ++j;
+	        }
+	        @ L_00001;
+	        ++i;
+	    }
 	}
-	default { state_entry() { foo(); } }
+
+
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
 
 NAME:	err-break-outside-loop-in-state
 INPUT:

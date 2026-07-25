@@ -23,9 +23,10 @@ INPUT:	bob("")
 	}
 OUTPUT:
 	bob(string s) {
-		integer a;
-		if (!a)
-			llOwnerSay("a" + s);
+	    integer a;
+	    if (!a) {
+	        llOwnerSay("a" + s);
+	    }
 	}
 NAME:	global
 INPUT:	foo
@@ -43,9 +44,10 @@ OUTPUT:
 	integer verbose;
 
 	foo() {
-		if (verbose)
-			llOwnerSay("1: hello");
-		llSay(1, "hello");
+	    if (verbose) {
+	        llOwnerSay("1: hello");
+	    }
+	    llSay(1, "hello");
 	}
 NAME:	multi-global
 INPUT:	foo
@@ -62,13 +64,14 @@ INPUT:	foo
 	}
 OUTPUT:
 	integer verbose;
-	
+
 	integer debug;
-	
+
 	foo() {
 	    if (verbose) {
-	        if (debug)
+	        if (debug) {
 	            llOwnerSay("1: hello");
+	        }
 	        llSay(1, "hello");
 	    }
 	}
@@ -211,11 +214,12 @@ INPUT:	bar
 	bar() { foo(); }
 OUTPUT:
 	integer a;
-	
+
 	bar() {
-		if (a)
-			return;
-		llOwnerSay((string)a);
+	    if (a) {
+	        return;
+	    }
+	    llOwnerSay((string)a);
 	}
 
 NAME:	test0075
@@ -230,10 +234,11 @@ INPUT:	bar
 	bar() { foo(); llOwnerSay("after"); }
 OUTPUT:
 	integer a;
-	
+
 	bar() {
-		if (a)
-			return;
-		llOwnerSay("x");
-		llOwnerSay("after");
+	    if (a) {
+	        return;
+	    }
+	    llOwnerSay("x");
+	    llOwnerSay("after");
 	}

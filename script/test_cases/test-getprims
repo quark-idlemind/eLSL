@@ -24,35 +24,46 @@ INPUT:
 	}
 OUTPUT:
 	integer missingPrims;
+
 	integer a;
+
 	integer a_b;
+
 	integer prim1;
 
 	_getPrimNames() {
-		integer _gpnN = llGetNumberOfPrims();
-		missingPrims = _gpnN;
-		integer _gpnP;
-		while (++_gpnP <= _gpnN) {
-			string __gpnName = llGetLinkName(_gpnP);
-			if (__gpnName == "a" && !a) {
-				a = _gpnP; --missingPrims;
-			} else if (__gpnName == "a b" && !a_b) {
-				a_b = _gpnP; --missingPrims;
-			} else if (__gpnName == "1 % Prim")
-			if (!prim1) {
-				prim1 = _gpnP; --missingPrims;
-			}
-		}
-		if (!prim1) llOwnerSay("Required prim '1 % Prim' is missing");
+	    integer _gpnN = llGetNumberOfPrims();
+	    missingPrims = _gpnN;
+	    integer _gpnP;
+	    while (++_gpnP <= _gpnN) {
+	        string __gpnName = llGetLinkName(_gpnP);
+	        if (__gpnName == "a" && !a) {
+	            a = _gpnP;
+	            --missingPrims;
+	        } else if (__gpnName == "a b" && !a_b) {
+	            a_b = _gpnP;
+	            --missingPrims;
+	        } else if (__gpnName == "1 % Prim") {
+	            if (!prim1) {
+	                prim1 = _gpnP;
+	                --missingPrims;
+	            }
+	        }
+	    }
+	    if (!prim1) {
+	        llOwnerSay("Required prim '1 % Prim' is missing");
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			_getPrimNames();
-			llOwnerSay((string)a);
-			llOwnerSay((string)a_b);
-			llOwnerSay((string)prim1);
-			llOwnerSay((string)missingPrims);
-		}
+	    state_entry() {
+	        _getPrimNames();
+	        llOwnerSay((string)a);
+	        llOwnerSay((string)a_b);
+	        llOwnerSay((string)prim1);
+	        llOwnerSay((string)missingPrims);
+	    }
 	}
 
 
@@ -79,20 +90,24 @@ OUTPUT:
 	integer a;
 
 	_getPrimNames() {
-		integer _gpnN = llGetNumberOfPrims();
-		integer _gpnP;
-		while (++_gpnP <= _gpnN) {
-			string __gpnName = llGetLinkName(_gpnP);
-			if (__gpnName == "a")
-				if (!a)
-					a = _gpnP;
-		}
+	    integer _gpnN = llGetNumberOfPrims();
+	    integer _gpnP;
+	    while (++_gpnP <= _gpnN) {
+	        string __gpnName = llGetLinkName(_gpnP);
+	        if (__gpnName == "a") {
+	            if (!a) {
+	                a = _gpnP;
+	            }
+	        }
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			_getPrimNames();
-			llOwnerSay((string)a);
-		}
+	    state_entry() {
+	        _getPrimNames();
+	        llOwnerSay((string)a);
+	    }
 	}
 
 // Regression: a _getPrimNames function that the elide reachability sweep does
@@ -120,16 +135,21 @@ OUTPUT:
 	integer glass;
 
 	_getPrimNames() {
-		integer p;
-		while (++p <= llGetNumberOfPrims())
-			if (llGetLinkName(p) == "Glass")
-				if (!glass)
-					glass = p;
+	    integer p;
+	    while (++p <= llGetNumberOfPrims()) {
+	        if (llGetLinkName(p) == "Glass") {
+	            if (!glass) {
+	                glass = p;
+	            }
+	        }
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			llOwnerSay((string)glass);
-		}
+	    state_entry() {
+	        llOwnerSay((string)glass);
+	    }
 	}
 
 

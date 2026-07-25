@@ -127,10 +127,11 @@ OUTPUT:
 	    state_entry() {
 	        integer a = _new_integer(3);
 	        integer b = _new_integer(7);
-	        if (a >= b)
+	        if (a >= b) {
 	            llOwnerSay("nlt");
-	        else
+	        } else {
 	            llOwnerSay("lt");
+	        }
 	    }
 	}
 RESULT:
@@ -149,10 +150,11 @@ OUTPUT:
 	    state_entry() {
 	        integer a = _new_integer(3);
 	        integer b = _new_integer(7);
-	        if (a <= b)
+	        if (a <= b) {
 	            llOwnerSay("ngt");
-	        else
+	        } else {
 	            llOwnerSay("gt");
+	        }
 	    }
 	}
 RESULT:
@@ -171,10 +173,11 @@ OUTPUT:
 	    state_entry() {
 	        integer a = _new_integer(3);
 	        integer b = _new_integer(7);
-	        if (a ^ b)
+	        if (a ^ b) {
 	            llOwnerSay("ne");
-	        else
+	        } else {
 	            llOwnerSay("eq");
+	        }
 	    }
 	}
 RESULT:
@@ -193,10 +196,11 @@ OUTPUT:
 	    state_entry() {
 	        integer a = _new_integer(3);
 	        integer b = _new_integer(7);
-	        if (a == b)
+	        if (a == b) {
 	            llOwnerSay("eq");
-	        else
+	        } else {
 	            llOwnerSay("ne");
+	        }
 	    }
 	}
 RESULT:
@@ -215,10 +219,11 @@ OUTPUT:
 	    state_entry() {
 	        integer a = _new_integer(3);
 	        integer b = _new_integer(7);
-	        if (a > b)
+	        if (a > b) {
 	            llOwnerSay("nle");
-	        else
+	        } else {
 	            llOwnerSay("le");
+	        }
 	    }
 	}
 RESULT:
@@ -237,10 +242,11 @@ OUTPUT:
 	    state_entry() {
 	        integer a = _new_integer(3);
 	        integer b = _new_integer(7);
-	        if (a < b)
+	        if (a < b) {
 	            llOwnerSay("nge");
-	        else
+	        } else {
 	            llOwnerSay("ge");
+	        }
 	    }
 	}
 RESULT:
@@ -262,10 +268,11 @@ OUTPUT:
 	    state_entry() {
 	        integer x = _new_integer(5);
 	        integer y = _new_integer(3);
-	        if (x <= y)
+	        if (x <= y) {
 	            llOwnerSay("wrong");
-	        else
+	        } else {
 	            llOwnerSay("right");
+	        }
 	    }
 	}
 RESULT:
@@ -285,19 +292,20 @@ INPUT:
 	}}
 OUTPUT:
 	integer G = 0;
-	
+
 	integer bump() {
 	    ++G;
 	    return 1;
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
-	        if (bump())
+	        if (bump()) {
 	            llOwnerSay("true");
-	        else
+	        } else {
 	            llOwnerSay("false");
+	        }
 	        llOwnerSay((string)G);
 	    }
 	}
@@ -414,8 +422,9 @@ OUTPUT:
 	    state_entry() {
 	        integer x = 10;
 	        integer snapshot = x;
-	        while (x > 0) --x;
-	        
+	        while (x > 0) {
+	            --x;
+	        }
 	        llOwnerSay((string)snapshot);
 	        llOwnerSay((string)x);
 	    }
@@ -768,19 +777,20 @@ INPUT:
 	}}
 OUTPUT:
 	integer G = 0;
-	
+
 	integer zero() {
 	    ++G;
 	    return 0;
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
-	        if (zero())
+	        if (zero()) {
 	            llOwnerSay("yes");
-	        else
+	        } else {
 	            llOwnerSay("no");
+	        }
 	        llOwnerSay((string)G);
 	    }
 	}
@@ -916,25 +926,26 @@ INPUT:
 	}}
 OUTPUT:
 	integer G = 0;
-	
+
 	integer f() {
 	    ++G;
 	    return 1;
 	}
-	
-	
+
+
 	integer g() {
 	    G += 10;
 	    return 0;
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
-	        if (f() && g())
+	        if (f() && g()) {
 	            llOwnerSay("no");
-	        else
+	        } else {
 	            llOwnerSay("yes");
+	        }
 	        llOwnerSay((string)G);
 	    }
 	}
@@ -954,25 +965,26 @@ INPUT:
 	}}
 OUTPUT:
 	integer G = 0;
-	
+
 	integer f() {
 	    ++G;
 	    return 0;
 	}
-	
-	
+
+
 	integer g() {
 	    G += 10;
 	    return 0;
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
-	        if (f() || g())
+	        if (f() || g()) {
 	            llOwnerSay("no");
-	        else
+	        } else {
 	            llOwnerSay("yes");
+	        }
 	        llOwnerSay((string)G);
 	    }
 	}

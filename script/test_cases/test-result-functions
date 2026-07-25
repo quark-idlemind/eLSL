@@ -48,12 +48,13 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)fact(_new_integer(5))); }}
 OUTPUT:
 	integer fact(integer n) {
-	    if (n <= 1)
+	    if (n <= 1) {
 	        return 1;
+	    }
 	    return n * fact(n - 1);
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        llOwnerSay((string)fact(_new_integer(5)));
@@ -71,12 +72,13 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)fib(_new_integer(8))); }}
 OUTPUT:
 	integer fib(integer n) {
-	    if (n <= 1)
+	    if (n <= 1) {
 	        return n;
+	    }
 	    return fib(n - 1) + fib(n - 2);
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        llOwnerSay((string)fib(_new_integer(8)));

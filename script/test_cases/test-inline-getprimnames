@@ -18,16 +18,21 @@ INPUT:
 	}
 OUTPUT:
 	integer rootPrim;
+
 	_getPrimNames() {
 	    integer _gpnN = llGetNumberOfPrims();
 	    integer _gpnP;
 	    while (++_gpnP <= _gpnN) {
 	        string __gpnName = llGetLinkName(_gpnP);
-	        if (__gpnName == "root")
-	            if (!rootPrim)
+	        if (__gpnName == "root") {
+	            if (!rootPrim) {
 	                rootPrim = _gpnP;
+	            }
+	        }
 	    }
 	}
+
+
 	default {
 	    state_entry() {
 	        _getPrimNames();

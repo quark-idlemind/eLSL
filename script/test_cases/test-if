@@ -16,15 +16,20 @@ INPUT:	foo("")
 	}
 OUTPUT:
 	foo(string s) {
-		integer n;
-		if (n)
-			return;
-		while (n++ < 10) ;
-		++n;
-		if (n)
-			state newstate;
-		if (n)
-			foo(s);
+	    integer n;
+	    if (n) {
+	        return;
+	    }
+	    while (n++ < 10) {
+	        ;
+	    }
+	    ++n;
+	    if (n) {
+	        state newstate;
+	    }
+	    if (n) {
+	        foo(s);
+	    }
 	}
 
 NAME:	nested-else-if
@@ -50,18 +55,21 @@ INPUT:	foo("")
 	}
 OUTPUT:
 	foo(string s) {
-		if (s == "1") {
-			if (s == "2")
-				llOwnerSay("1");
-		} else if (s == "3") {
-			if (s == "4")
-				llOwnerSay("3");
-			else
-				llOwnerSay("4");
-		} else if (s == "5")
-			llOwnerSay("5");
-		else if (s == "6")
-			llOwnerSay("6");
+	    if (s == "1") {
+	        if (s == "2") {
+	            llOwnerSay("1");
+	        }
+	    } else if (s == "3") {
+	        if (s == "4") {
+	            llOwnerSay("3");
+	        } else {
+	            llOwnerSay("4");
+	        }
+	    } else if (s == "5") {
+	        llOwnerSay("5");
+	    } else if (s == "6") {
+	        llOwnerSay("6");
+	    }
 	}
 
 NAME:	missing-parens-single
@@ -74,8 +82,9 @@ INPUT:	foo("")
 	}
 OUTPUT:
 	foo(string s) {
-		if (s == "foo")
-			llOwnerSay("foo");
+	    if (s == "foo") {
+	        llOwnerSay("foo");
+	    }
 	}
 
 NAME:	missing-parens-else
@@ -90,10 +99,11 @@ INPUT:	foo("")
 	}
 OUTPUT:
 	foo(string s) {
-		if (s == "foo")
-			llOwnerSay("foo");
-		else
-			llOwnerSay("bar");
+	    if (s == "foo") {
+	        llOwnerSay("foo");
+	    } else {
+	        llOwnerSay("bar");
+	    }
 	}
 
 NAME:	missing-parens-else-no-braces
@@ -107,10 +117,11 @@ INPUT:	foo("")
 	}
 OUTPUT:
 	foo(string s) {
-		if (s == "foo")
-			llOwnerSay("foo");
-		else
-			llOwnerSay("bar");
+	    if (s == "foo") {
+	        llOwnerSay("foo");
+	    } else {
+	        llOwnerSay("bar");
+	    }
 	}
 
 NAME:	ifswitch-with-arg
@@ -125,10 +136,17 @@ INPUT:	foo(1)
 	}
 OUTPUT:
 	integer z;
+
 	foo(integer a) {
-		if (a == 1) llOwnerSay("one");
-		if (a == (z + 1)) llOwnerSay("two");
-		if (a == 3) llOwnerSay("three");
+	    if (a == 1) {
+	        llOwnerSay("one");
+	    }
+	    if (a == (z + 1)) {
+	        llOwnerSay("two");
+	    }
+	    if (a == 3) {
+	        llOwnerSay("three");
+	    }
 	}
 
 NAME:	ifswitch-no-arg
@@ -143,10 +161,17 @@ INPUT:	foo(1)
 	}
 OUTPUT:
 	integer z;
+
 	foo(integer a) {
-		if (z == 1) llOwnerSay("one");
-		if (z == z + 1) llOwnerSay("two");
-		if (z == 3) llOwnerSay("three");
+	    if (z == 1) {
+	        llOwnerSay("one");
+	    }
+	    if (z == z + 1) {
+	        llOwnerSay("two");
+	    }
+	    if (z == 3) {
+	        llOwnerSay("three");
+	    }
 	}
 
 NAME:	err-if-missing-condition-parens
@@ -170,10 +195,13 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	foo() {
-		if (a > 10 || a < 2)
-			if (a)
-				llOwnerSay("x");
+	    if (a > 10 || a < 2) {
+	        if (a) {
+	            llOwnerSay("x");
+	        }
+	    }
 	}
 
 NAME:	if nesting with else 1
@@ -191,12 +219,15 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	foo() {
-		if (a > 10 || a < 2)
-			if (a)
-				llOwnerSay("x");
-			else
-				llOwnerSay("0");
+	    if (a > 10 || a < 2) {
+	        if (a) {
+	            llOwnerSay("x");
+	        } else {
+	            llOwnerSay("0");
+	        }
+	    }
 	}
 
 NAME:	if nesting with else 2
@@ -214,12 +245,15 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	foo() {
-		if (a > 10 || a < 2) {
-			if (a)
-				llOwnerSay("x");
-		} else
-			llOwnerSay("0");
+	    if (a > 10 || a < 2) {
+	        if (a) {
+	            llOwnerSay("x");
+	        }
+	    } else {
+	        llOwnerSay("0");
+	    }
 	}
 
 NAME:	if nesting with side effect 1
@@ -235,10 +269,13 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	foo() {
-		if (a > 10 || a < 2)
-			if (++a)
-				llOwnerSay("x");
+	    if (a > 10 || a < 2) {
+	        if (++a) {
+	            llOwnerSay("x");
+	        }
+	    }
 	}
 
 NAME:	if nesting with side effect 2
@@ -254,10 +291,13 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	foo() {
-		if (a > 10 || ++a < 2)
-			if (a)
-				llOwnerSay("x");
+	    if (a > 10 || ++a < 2) {
+	        if (a) {
+	            llOwnerSay("x");
+	        }
+	    }
 	}
 NAME:	if with empty else block
 INPUT:
@@ -268,10 +308,13 @@ INPUT:
 	    }
 	} }
 OUTPUT:
-	default { state_entry() {
-	    if (llGetAttached() == 1)
-	        llOwnerSay("a");
-	} }
+	default {
+	    state_entry() {
+	        if (llGetAttached() == 1) {
+	            llOwnerSay("a");
+	        }
+	    }
+	}
 NAME:	if with empty else 
 INPUT:
 	default { state_entry() {
@@ -280,7 +323,10 @@ INPUT:
 	    } else;
 	} }
 OUTPUT:
-	default { state_entry() {
-	    if (llGetAttached() == 1)
-	        llOwnerSay("a");
-	} }
+	default {
+	    state_entry() {
+	        if (llGetAttached() == 1) {
+	            llOwnerSay("a");
+	        }
+	    }
+	}

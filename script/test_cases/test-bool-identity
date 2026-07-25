@@ -41,20 +41,27 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer x = llGetUnixTime();
-	        if (x)
+	        if (x) {
 	            llOwnerSay("a");
-	        if (x)
+	        }
+	        if (x) {
 	            llOwnerSay("b");
-	        if (x)
+	        }
+	        if (x) {
 	            llOwnerSay("c");
-	        if (x)
+	        }
+	        if (x) {
 	            llOwnerSay("d");
-	        if (x)
+	        }
+	        if (x) {
 	            llOwnerSay("e");
-	        if (x)
+	        }
+	        if (x) {
 	            llOwnerSay("f");
-	        if (x)
+	        }
+	        if (x) {
 	            llOwnerSay("g");
+	        }
 	    }
 	}
 
@@ -90,10 +97,12 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer x = llGetUnixTime();
-	        if (!x)
+	        if (!x) {
 	            llOwnerSay("a");
-	        if (x)
+	        }
+	        if (x) {
 	            llOwnerSay("b");
+	        }
 	        llOwnerSay((string)(0 || x));
 	    }
 	}
@@ -110,9 +119,11 @@ INPUT:
 	}
 OUTPUT:
 	integer k;
+
 	foo() {
-	    if (k == 2)
+	    if (k == 2) {
 	        llOwnerSay("x");
+	    }
 	}
 
 NAME:	a comparison against 1 is not a boolean identity
@@ -131,11 +142,14 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer x = llGetUnixTime();
-	        if (x)
+	        if (x) {
 	            llOwnerSay("one");
-	        if (x)
+	        }
+	        if (x) {
 	            llOwnerSay("two");
-	        if (x == 1)
+	        }
+	        if (x == 1) {
 	            llOwnerSay("three");
+	        }
 	    }
 	}

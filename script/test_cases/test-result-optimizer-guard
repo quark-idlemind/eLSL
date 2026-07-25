@@ -441,8 +441,9 @@ OUTPUT:
 	    state_entry() {
 	        integer cond = _new_integer(0);
 	        integer x = 5;
-	        if (cond)
+	        if (cond) {
 	            x = 10;
+	        }
 	        llOwnerSay((string)x);
 	    }
 	}
@@ -462,10 +463,11 @@ OUTPUT:
 	    state_entry() {
 	        integer x = _new_integer(5);
 	        integer y = _new_integer(1);
-	        if (x && y)
+	        if (x && y) {
 	            llOwnerSay("yes");
-	        else
+	        } else {
 	            llOwnerSay("no");
+	        }
 	    }
 	}
 RESULT:
@@ -484,10 +486,11 @@ OUTPUT:
 	    state_entry() {
 	        integer x = _new_integer(0);
 	        integer y = _new_integer(1);
-	        if (x || y)
+	        if (x || y) {
 	            llOwnerSay("yes");
-	        else
+	        } else {
 	            llOwnerSay("no");
+	        }
 	    }
 	}
 RESULT:
@@ -504,10 +507,11 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer x = _new_integer(5);
-	        if (x)
+	        if (x) {
 	            llOwnerSay("yes");
-	        else
+	        } else {
 	            llOwnerSay("no");
+	        }
 	    }
 	}
 RESULT:

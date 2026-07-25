@@ -55,16 +55,22 @@ INPUT:
 	default { state_entry() { foo(""); } }
 OUTPUT:
 	foo(string s) {
-		while (1) {
-			if (s == "")
-				jump L_00001;
-			s += "1";
-			jump L_00001;
-		}
-		
-		@ L_00001;
-		llOwnerSay("this");
-		state new;
+	    while (1) {
+	        if (s == "") {
+	            jump L_00001;
+	        }
+	        s += "1";
+	        jump L_00001;
+	    }
+	    @ L_00001;
+	    llOwnerSay("this");
+	    state new;
 	}
-	default { state_entry() { foo(""); } }
+
+
+	default {
+	    state_entry() {
+	        foo("");
+	    }
+	}
 

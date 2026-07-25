@@ -9,11 +9,15 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	foo() {
-	    if (a)
-	        if (b)
+	    if (a) {
+	        if (b) {
 	            llOwnerSay("yes");
+	        }
+	    }
 	}
 
 NAME:	and-three
@@ -28,13 +32,19 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	integer c;
+
 	foo() {
-	    if (a)
-	        if (b)
-	            if (c)
+	    if (a) {
+	        if (b) {
+	            if (c) {
 	                llOwnerSay("yes");
+	            }
+	        }
+	    }
 	}
 
 NAME:	and-calls
@@ -47,12 +57,22 @@ INPUT:
 	    }
 	}
 OUTPUT:
-	integer foo() { return 1; }
-	integer bar() { return 0; }
+	integer foo() {
+	    return 1;
+	}
+
+
+	integer bar() {
+	    return 0;
+	}
+
+
 	baz() {
-	    if (foo())
-	        if (bar())
+	    if (foo()) {
+	        if (bar()) {
 	            llOwnerSay("yes");
+	        }
+	    }
 	}
 
 NAME:	and-else
@@ -68,12 +88,16 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	foo() {
-	    if (!a)
+	    if (!a) {
 	        jump L_00001;
-	    if (!b)
+	    }
+	    if (!b) {
 	        jump L_00001;
+	    }
 	    llOwnerSay("yes");
 	    return;
 	    @ L_00001;
@@ -91,11 +115,15 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	foo() {
-	    if (!a)
-	        if (!b)
+	    if (!a) {
+	        if (!b) {
 	            return;
+	        }
+	    }
 	    llOwnerSay("yes");
 	}
 
@@ -111,13 +139,19 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	integer c;
+
 	foo() {
-	    if (!a)
-	        if (!b)
-	            if (!c)
+	    if (!a) {
+	        if (!b) {
+	            if (!c) {
 	                return;
+	            }
+	        }
+	    }
 	    llOwnerSay("yes");
 	}
 
@@ -131,12 +165,22 @@ INPUT:
 	    }
 	}
 OUTPUT:
-	integer foo() { return 1; }
-	integer bar() { return 0; }
+	integer foo() {
+	    return 1;
+	}
+
+
+	integer bar() {
+	    return 0;
+	}
+
+
 	baz() {
-	    if (!foo())
-	        if (!bar())
+	    if (!foo()) {
+	        if (!bar()) {
 	            return;
+	        }
+	    }
 	    llOwnerSay("yes");
 	}
 
@@ -153,12 +197,16 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	foo() {
-	    if (a)
+	    if (a) {
 	        jump L_00003;
-	    if (!b)
+	    }
+	    if (!b) {
 	        jump L_00001;
+	    }
 	    @ L_00003;
 	    llOwnerSay("yes");
 	    return;
@@ -176,9 +224,11 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	foo() {
-	    if (a)
+	    if (a) {
 	        llOwnerSay("yes");
+	    }
 	}
 
 NAME:	mixed-and-or
@@ -193,16 +243,22 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	integer c;
+
 	foo() {
-	    if (!a)
+	    if (!a) {
 	        jump L_00003;
-	    if (b)
+	    }
+	    if (b) {
 	        jump L_00002;
+	    }
 	    @ L_00003;
-	    if (!c)
+	    if (!c) {
 	        return;
+	    }
 	    @ L_00002;
 	    llOwnerSay("yes");
 	}
@@ -219,13 +275,19 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	integer c;
+
 	foo() {
-	    if (a == 1)
-	        if (b == 2)
-	            if (c == 3)
+	    if (a == 1) {
+	        if (b == 2) {
+	            if (c == 3) {
 	                llOwnerSay("yes");
+	            }
+	        }
+	    }
 	}
 
 NAME:	or-compound
@@ -240,13 +302,19 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	integer c;
+
 	foo() {
-	    if (a ^ 1)
-	        if (b ^ 2)
-	            if (c ^ 3)
+	    if (a ^ 1) {
+	        if (b ^ 2) {
+	            if (c ^ 3) {
 	                return;
+	            }
+	        }
+	    }
 	    llOwnerSay("yes");
 	}
 
@@ -262,15 +330,21 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	integer c;
+
 	foo() {
-	    if (a ^ 1)
+	    if (a ^ 1) {
 	        return;
-	    if (b == 2)
+	    }
+	    if (b == 2) {
 	        jump L_00002;
-	    if (c ^ 3)
+	    }
+	    if (c ^ 3) {
 	        return;
+	    }
 	    @ L_00002;
 	    llOwnerSay("yes");
 	}
@@ -286,9 +360,13 @@ INPUT:
 	}
 OUTPUT:
 	integer a;
+
 	integer b;
+
 	foo() {
-	    if (a)
-	        if (b)
+	    if (a) {
+	        if (b) {
 	            llOwnerSay("yes");
+	        }
+	    }
 	}

@@ -1393,6 +1393,25 @@ described in detail below.
 
 All bytecode sizes cited below are approximate Mono runtime values.
 
+### Emitted Code Is Explicitly Grouped
+
+Whatever the passes below do to the tree, the LSL that comes out is printed so
+that reading it back yields the same tree:
+
+- Every `if` arm and every `while`, `for` and `do` body is wrapped in braces,
+  even when it holds a single statement.  (`else if` chains stay flat -- the
+  `else` is already spoken for, so the nested `if` cannot capture it.)
+- Every operand is parenthesized whenever the bare spelling would regroup
+  under its surrounding operator.
+
+Both are free: braces and parentheses exist only in the source text and
+compile to nothing, so the emitted script is a few percent larger and costs
+exactly the same memory to run.  The alternative -- printing the shortest text
+that *usually* means the right thing -- produced a string of bugs where the
+tree was correct and only the emitted text was wrong, which the simulator
+cannot catch because it runs the tree.  See
+`Documentation/OptimizerSafety.md`.
+
 ### Constant Folding
 
 Arithmetic, string concatenation, and comparison operations on compile-time
@@ -1905,9 +1924,11 @@ an argument reads a parameter that an earlier assignment would overwrite (e.g.
 ```
 countDown(integer n) {                 countDown(integer n) {
     if (n <= 0) return;                    @top;
-    llOwnerSay((string)n);        ->       if (n <= 0) return;
-    countDown(n - 1);                      llOwnerSay((string)n);
-}                                          --n;
+    llOwnerSay((string)n);        ->       if (n <= 0) {
+    countDown(n - 1);                          return;
+}                                          }
+                                           llOwnerSay((string)n);
+                                           --n;
                                            jump top;
                                        }
 ```
@@ -1918,7 +1939,7 @@ operator, or code runs after it) is left as ordinary recursion.
 ### Empty Statement and Block Cleanup
 
 - Empty statements are removed.
-- Single-statement blocks are unwrapped (the braces are dropped) where safe.
+- Redundant nested blocks are collapsed to a single pair of braces.
 - Nested blocks with no variable declarations are merged.
 
 ### Side-Effect-Free AND Expansion
@@ -1927,11 +1948,18 @@ operator, or code runs after it) is left as ordinary recursion.
 operators and no side effects is rewritten as nested `if` statements:
 
 ```
-if (a) if (b) if (c) { body }
+if (a) {
+    if (b) {
+        if (c) {
+            body
+        }
+    }
+}
 ```
 
 This reduces bytecode because each inner `if` compiles more compactly than
-the combined boolean expression.
+the combined boolean expression.  The braces are free -- they exist only in
+the source text, not in the compiled script.
 
 ### Common Subexpression Elimination for Idempotent Built-ins
 

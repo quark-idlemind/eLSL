@@ -6,13 +6,16 @@ INPUT:
 	default { state_entry() { foo("x"); } }
 OUTPUT:
 	foo(string s) {
-		if (s == "")
-			llOwnerSay("empty");
+	    if (s == "") {
+	        llOwnerSay("empty");
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			foo("x");
-		}
+	    state_entry() {
+	        foo("x");
+	    }
 	}
 
 NAME:	opt-strlen-ne-zero
@@ -23,13 +26,16 @@ INPUT:
 	default { state_entry() { foo("x"); } }
 OUTPUT:
 	foo(string s) {
-		if (s != "")
-			llOwnerSay("non-empty");
+	    if (s != "") {
+	        llOwnerSay("non-empty");
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			foo("x");
-		}
+	    state_entry() {
+	        foo("x");
+	    }
 	}
 
 NAME:	opt-strlen-gt-zero
@@ -40,13 +46,16 @@ INPUT:
 	default { state_entry() { foo("x"); } }
 OUTPUT:
 	foo(string s) {
-		if (s != "")
-			llOwnerSay("non-empty");
+	    if (s != "") {
+	        llOwnerSay("non-empty");
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			foo("x");
-		}
+	    state_entry() {
+	        foo("x");
+	    }
 	}
 
 NAME:	opt-int-eq-zero-becomes-not
@@ -57,13 +66,16 @@ INPUT:
 	default { state_entry() { foo(0); } }
 OUTPUT:
 	foo(integer n) {
-		if (!n)
-			llOwnerSay("zero");
+	    if (!n) {
+	        llOwnerSay("zero");
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			foo(0);
-		}
+	    state_entry() {
+	        foo(0);
+	    }
 	}
 
 NAME:	opt-int-ne-zero-boolean
@@ -74,13 +86,16 @@ INPUT:
 	default { state_entry() { foo(1); } }
 OUTPUT:
 	foo(integer n) {
-		if (n)
-			llOwnerSay("nonzero");
+	    if (n) {
+	        llOwnerSay("nonzero");
+	    }
 	}
+
+
 	default {
-		state_entry() {
-			foo(1);
-		}
+	    state_entry() {
+	        foo(1);
+	    }
 	}
 
 NAME:	opt-string-concat-fold

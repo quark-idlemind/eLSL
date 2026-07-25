@@ -7,10 +7,11 @@ INPUT:	foo(1, 2)
 	}
 OUTPUT:
 	foo(integer x, integer n) {
-		list p = (list)x + n;
-		if (x > 0)
-			n = 0;
-		llOwnerSay(llList2String(p, 0));
+	    list p = (list)x + n;
+	    if (x > 0) {
+	        n = 0;
+	    }
+	    llOwnerSay(llList2String(p, 0));
 	}
 
 
@@ -38,9 +39,11 @@ INPUT:	foo(1, 3)
 	}
 OUTPUT:
 	foo(integer x, integer n) {
-		list p = (list)x + n;
-		while (n > 0) --n;
-		llOwnerSay(llList2String(p, 0));
+	    list p = (list)x + n;
+	    while (n > 0) {
+	        --n;
+	    }
+	    llOwnerSay(llList2String(p, 0));
 	}
 
 
@@ -91,9 +94,10 @@ INPUT:	foo(1, 2)
 	}
 OUTPUT:
 	foo(integer x, integer y) {
-		list p = (list)x + y;
-		if (x > 0)
-			llOwnerSay(llList2String(p, 0));
+	    list p = (list)x + y;
+	    if (x > 0) {
+	        llOwnerSay(llList2String(p, 0));
+	    }
 	}
 
 

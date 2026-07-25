@@ -53,8 +53,9 @@ OUTPUT:
 	    state_entry() {
 	        @ a;
 	        ++b;
-	        if (b < 3)
+	        if (b < 3) {
 	            jump a;
+	        }
 	        llOwnerSay((string)b);
 	    }
 	}

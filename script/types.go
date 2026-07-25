@@ -554,7 +554,9 @@ type Do struct {
 func (*Do) amStatement() {}
 func (d *Do) String() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "do %vwhile(%v);%s"+Newline, d.Body, d.Expr, d.ProvComment())
+	prov := d.ProvComment()
+	fmt.Fprintf(&b, "do %vwhile(%v);%s"+Newline,
+		bracedBody(d.Body, prov, prov+Newline), d.Expr, prov)
 	if d.Label != "" {
 		fmt.Fprintf(&b, "@%s;%s"+Newline, d.Label, d.ProvComment())
 	}
@@ -862,7 +864,10 @@ type For struct {
 func (*For) amStatement() {}
 func (f *For) String() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "for%s(%v;%s%v;%s%v)%s%v"+Newline, Space, f.Expr1, Space, f.Expr2, Space, f.Expr3, Space, f.Body)
+	// The braced body already ends in Newline, so the statement is terminated.
+	prov := f.ProvComment()
+	fmt.Fprintf(&b, "for%s(%v;%s%v;%s%v)%s%v", Space, f.Expr1, Space, f.Expr2, Space, f.Expr3, Space,
+		bracedBody(f.Body, prov, prov+Newline))
 	if f.Label != "" {
 		fmt.Fprintf(&b, "@%s;%s"+Newline, f.Label, f.ProvComment())
 	}
@@ -1022,97 +1027,46 @@ func isIf(n Node) bool {
 	return ok
 }
 
-func isBlock(n Node) bool {
-	_, ok := n.(*Block)
-	return ok
-}
-
 func (*If) amStatement() {}
 
-// elseWouldBind reports whether statement n, printed braceless directly
-// before this if's "else" keyword, could end with an open (else-less) if that
-// would capture the else when the emitted LSL is reparsed -- the classic
-// dangling-else problem, e.g.
+// bracedBody prints the body of a compound statement -- an if arm, or a while,
+// for or do body -- inside braces, always.  A braceless body does not reparse
+// to the tree that printed it: an else-less if at the end of one captures a
+// following "else" (the classic dangling-else), and a body that a later pass
+// splices a second statement into silently leaves that statement outside the
+// construct.  Braces compile to nothing, so the fidelity costs no bytecode.
 //
-//	if (a)
-//	    while (b) if (c) f();
-//	else
-//	    g();
-//
-// where the else belongs to if(a) in the AST but a reparse binds it to if(c).
-// Conservative: it may return true for a statement that actually prints its
-// trailing if inside braces, which merely keeps unnecessary braces.
-func elseWouldBind(n Node) bool {
-	switch t := n.(type) {
-	case *If:
-		if t.Else == nil {
-			return true // open if: a following else binds to it
-		}
-		return elseWouldBind(t.Else)
-	case *While:
-		return elseWouldBind(t.Body)
-	case *For:
-		return elseWouldBind(t.Body)
-	case *AStatement:
-		if t.Node == nil {
-			return false
-		}
-		return elseWouldBind(t.Node)
-	case *Block:
-		// A block usually prints braced (closed), but If.String prints a
-		// single-statement body/else block as its bare statement; recurse to
-		// stay safe.
-		if len(t.Statements) == 1 {
-			return elseWouldBind(t.Statements[0])
-		}
-		return false
+// A *Block prints its own braces, and knows to close them with a space when an
+// else follows, so it is emitted unchanged; every other body is wrapped here.
+// prov is the enclosing statement's provenance comment, and tail is emitted
+// after the closing brace.
+func bracedBody(body Node, prov, tail string) string {
+	if _, ok := body.(*Block); ok {
+		return fmt.Sprintf("%v", body)
 	}
-	// Do ends with "while (...);", and everything else ends with ";" or "}".
-	return false
+	if body == nil {
+		return "{" + prov + Newline + "}" + tail
+	}
+	return "{" + prov + Newline + indent(body) + "}" + tail
 }
 
 func (i *If) String() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "if%s(%v)", Space, i.Expr)
-	bb, ok := i.Body.(*Block)
-
+	prov := i.ProvComment()
+	tail := prov + Newline
+	if i.Else != nil {
+		tail = Space
+	}
+	fmt.Fprintf(&b, "if%s(%v)%s%v", Space, i.Expr, Space, bracedBody(i.Body, prov, tail))
 	switch {
-	case !ok:
-		if i.Else != nil && elseWouldBind(i.Body) {
-			// A braceless body ending in an open if would capture our else
-			// on reparse; force braces.
-			fmt.Fprintf(&b, " {%s"+Newline+"%v}"+Space, i.ProvComment(), indent(i.Body))
-		} else {
-			fmt.Fprintf(&b, "%s"+Newline+"%v", i.ProvComment(), indent(i.Body))
-		}
-	case len(bb.Statements) != 1 || isIf(bb.Statements[0]) ||
-		(i.Else != nil && elseWouldBind(bb.Statements[0])):
-		fmt.Fprintf(&b, " %v", i.Body)
-	case isBlock(bb.Statements[0]):
-		fmt.Fprintf(&b, " %v", bb.Statements[0])
-	default:
-		fmt.Fprintf(&b, "%s"+Newline+"%v", i.ProvComment(), indent(bb.Statements[0]))
-	}
-	if i.Else == nil {
-		return b.String()
-	}
-
-	nl := Newline
-	if nl == "" {
-		nl = " "
-	}
-	bb, ok = i.Else.(*Block)
-	switch {
+	case i.Else == nil:
 	case isIf(i.Else):
+		// An "else if" chain prints flat.  This if has already consumed the
+		// else keyword, so the nested if cannot capture it, and the braced
+		// spelling would nest one level deeper for every arm.
 		fmt.Fprintf(&b, "else %v", i.Else)
-	case !ok:
-		fmt.Fprintf(&b, "else%s%s%v", i.ProvComment(), nl, indent(i.Else))
-	case len(bb.Statements) != 1:
-		fmt.Fprintf(&b, "else %v", i.Else)
-	case isIf(bb.Statements[0]) || isBlock(bb.Statements[0]):
-		fmt.Fprintf(&b, "else %v", bb.Statements[0])
 	default:
-		fmt.Fprintf(&b, "else%s%s%v", i.ProvComment(), nl, indent(bb.Statements[0]))
+		fmt.Fprintf(&b, "else%s%v", Space, bracedBody(i.Else, prov, prov+Newline))
 	}
 	return b.String()
 }
@@ -3284,7 +3238,10 @@ type While struct {
 func (*While) amStatement() {}
 func (w *While) String() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "while%s(%v)%s%v"+Newline, Space, w.Expr, Space, w.Body)
+	// The braced body already ends in Newline, so the statement is terminated.
+	prov := w.ProvComment()
+	fmt.Fprintf(&b, "while%s(%v)%s%v", Space, w.Expr, Space,
+		bracedBody(w.Body, prov, prov+Newline))
 	if w.Label != "" {
 		fmt.Fprintf(&b, "@%s;%s"+Newline, w.Label, w.ProvComment())
 	}

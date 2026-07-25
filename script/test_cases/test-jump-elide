@@ -28,15 +28,22 @@ INPUT:
 	default { state_entry() { foo(3); } }
 OUTPUT:
 	foo(integer x) {
-		if (x > 2)
-			llOwnerSay("a");
-		else if (x > 1)
-			llOwnerSay("b");
-		else
-			llOwnerSay("c");
-		llOwnerSay("end");
+	    if (x > 2) {
+	        llOwnerSay("a");
+	    } else if (x > 1) {
+	        llOwnerSay("b");
+	    } else {
+	        llOwnerSay("c");
+	    }
+	    llOwnerSay("end");
 	}
-	default { state_entry() { foo(3); } }
+
+
+	default {
+	    state_entry() {
+	        foo(3);
+	    }
+	}
 
 NAME:	deep-blocks
 // A jump buried as the last statement of several plain nested blocks whose
@@ -103,12 +110,19 @@ INPUT:
 	default { state_entry() { foo(1); } }
 OUTPUT:
 	foo(integer a) {
-		if (a)
-			jump skip;
-		else
-			llOwnerSay("else");
-		llOwnerSay("between");
-		@ skip;
-		llOwnerSay("after");
+	    if (a) {
+	        jump skip;
+	    } else {
+	        llOwnerSay("else");
+	    }
+	    llOwnerSay("between");
+	    @ skip;
+	    llOwnerSay("after");
 	}
-	default { state_entry() { foo(1); } }
+
+
+	default {
+	    state_entry() {
+	        foo(1);
+	    }
+	}

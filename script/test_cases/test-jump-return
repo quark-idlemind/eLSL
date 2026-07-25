@@ -25,11 +25,18 @@ INPUT:
 	default { state_entry() { foo(1); } }
 OUTPUT:
 	foo(integer x) {
-		if (x)
-			return;
-		llOwnerSay("work");
+	    if (x) {
+	        return;
+	    }
+	    llOwnerSay("work");
 	}
-	default { state_entry() { foo(1); } }
+
+
+	default {
+	    state_entry() {
+	        foo(1);
+	    }
+	}
 
 NAME:	event-tail-jump
 // Events are always void.  Same conversion in an event body.
@@ -44,11 +51,12 @@ INPUT:
 	}
 OUTPUT:
 	default {
-		touch_start(integer n) {
-			if (n)
-				return;
-			llOwnerSay("touched");
-		}
+	    touch_start(integer n) {
+	        if (n) {
+	            return;
+	        }
+	        llOwnerSay("touched");
+	    }
 	}
 
 NAME:	tail-jump-result
@@ -108,13 +116,20 @@ INPUT:
 	default { state_entry() { foo(1); } }
 OUTPUT:
 	foo(integer x) {
-		if (x)
-			jump mid;
-		llOwnerSay("a");
-		@ mid;
-		llOwnerSay("b");
+	    if (x) {
+	        jump mid;
+	    }
+	    llOwnerSay("a");
+	    @ mid;
+	    llOwnerSay("b");
 	}
-	default { state_entry() { foo(1); } }
+
+
+	default {
+	    state_entry() {
+	        foo(1);
+	    }
+	}
 
 NAME:	loop-label-kept
 // The label ends a loop body, so reaching it loops back rather than returning;
@@ -132,12 +147,20 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	integer g;
+
 	foo() {
-		while (g) {
-			if (g)
-				jump again;
-			llOwnerSay("x");
-			@ again;
-		}
+	    while (g) {
+	        if (g) {
+	            jump again;
+	        }
+	        llOwnerSay("x");
+	        @ again;
+	    }
 	}
-	default { state_entry() { foo(); } }
+
+
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}

@@ -57,11 +57,12 @@ INPUT:	foo
 	}
 OUTPUT:
 	foo() {
-		integer j;
-		integer i = 2;
-		if (j)
-			i = 3;
-		llOwnerSay((string)i);
+	    integer j;
+	    integer i = 2;
+	    if (j) {
+	        i = 3;
+	    }
+	    llOwnerSay((string)i);
 	}
 
 NAME:	assignment-5
@@ -80,11 +81,12 @@ INPUT:	foo
 	}
 OUTPUT:
 	foo() {
-		integer j;
-		integer i = 2;
-		if (!j)
-			i = 3;
-		llOwnerSay((string)i);
+	    integer j;
+	    integer i = 2;
+	    if (!j) {
+	        i = 3;
+	    }
+	    llOwnerSay((string)i);
 	}
 
 NAME:	assignment-6
@@ -124,11 +126,12 @@ INPUT:	foo
 	}
 OUTPUT:
 	foo() {
-		integer j;
-		integer i;
-		while (j)
-			i = 1;
-		llOwnerSay((string)i); 
+	    integer j;
+	    integer i;
+	    while (j) {
+	        i = 1;
+	    }
+	    llOwnerSay((string)i);
 	}
 
 NAME:	assignment-8
@@ -146,12 +149,13 @@ INPUT:	foo
 	}
 OUTPUT:
 	foo() {
-		integer j;
-		integer i;
-		do
-			i = 1;
-		while(j);
-		llOwnerSay((string)i); 
+	    integer j;
+	    integer i;
+	    do {
+	        i = 1;
+	    }
+	    while(j);
+	    llOwnerSay((string)i);
 	}
 
 NAME:	assignment-9
@@ -169,12 +173,13 @@ INPUT:	foo
 	}
 OUTPUT:
 	foo() {
-		integer j;
-		integer i;
-		do
-			++j;
-		while(i = 1);
-		llOwnerSay((string)i); 
+	    integer j;
+	    integer i;
+	    do {
+	        ++j;
+	    }
+	    while(i = 1);
+	    llOwnerSay((string)i);
 	}
 
 NAME:	assignment-10

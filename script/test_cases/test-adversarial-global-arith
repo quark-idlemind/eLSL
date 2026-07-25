@@ -96,16 +96,17 @@ OUTPUT:
 	        History += G2;
 	        History += r1;
 	        llLinksetDataWrite("g1", (string)G1);
-	        if (llLinksetDataRead("mode") == "test")
+	        if (llLinksetDataRead("mode") == "test") {
 	            ++G1;
+	        }
 	        integer i = 0;
 	        while (i < 3) {
 	            G2 *= 2;
 	            ++i;
 	        }
-
-	        if (G1 * 2 > 1000)
+	        if (G1 * 2 > 1000) {
 	            History += G1 * 2;
+	        }
 	        llOwnerSay(llDumpList2String(History, ",") + "|" + (string)r2 + "|" + (string)G2);
 	    }
 	}

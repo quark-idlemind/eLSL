@@ -30,16 +30,17 @@ INPUT:	foo()
 	}
 OUTPUT:
 	foo() {
-		integer a;
-		if (a == 1)
-			llOwnerSay("1");
-		else if (a == 2)
-			llOwnerSay("2");
-		else if (a == 3) {
-			llOwnerSay("3");
-			llOwnerSay("3a");
-		} else
-			llOwnerSay("4");
+	    integer a;
+	    if (a == 1) {
+	        llOwnerSay("1");
+	    } else if (a == 2) {
+	        llOwnerSay("2");
+	    } else if (a == 3) {
+	        llOwnerSay("3");
+	        llOwnerSay("3a");
+	    } else {
+	        llOwnerSay("4");
+	    }
 	}
 
 
@@ -61,14 +62,17 @@ INPUT:
 	}}
 
 OUTPUT:
-	default { listen(integer ch, string name, string msg, key id) {
-		if (msg == "one")
-			llOwnerSay("one");
-		else if (msg == "two")
-			llOwnerSay("two");
-		else if (msg == "three")
-			llOwnerSay("three");
-	} }
+	default {
+	    listen(integer ch, string name, string msg, key id) {
+	        if (msg == "one") {
+	            llOwnerSay("one");
+	        } else if (msg == "two") {
+	            llOwnerSay("two");
+	        } else if (msg == "three") {
+	            llOwnerSay("three");
+	        }
+	    }
+	}
 
 
 NAME:	switch2
@@ -90,17 +94,18 @@ INPUT:	foo
 	}
 OUTPUT:
 	foo() {
-		integer a;
-		integer b;
-		if (1 == a)
-			llOwnerSay("1");
-		else if (1 == (b = a + 1))
-			llOwnerSay("2");
-		else if (1 == (a + 2))
-			llOwnerSay("3");
-		else
-			llOwnerSay("4");
-		llOwnerSay((string)b);
+	    integer a;
+	    integer b;
+	    if (1 == a) {
+	        llOwnerSay("1");
+	    } else if (1 == (b = a + 1)) {
+	        llOwnerSay("2");
+	    } else if (1 == (a + 2)) {
+	        llOwnerSay("3");
+	    } else {
+	        llOwnerSay("4");
+	    }
+	    llOwnerSay((string)b);
 	}
 
 
@@ -121,15 +126,16 @@ INPUT:	foo
 	}
 OUTPUT:
 	foo() {
-		integer a;
-		if (a == 1)
-			llOwnerSay("1");
-		else if (a == 2)
-			llOwnerSay("2");
-		else if (a == 3)
-			llOwnerSay("3");
-		else
-			llOwnerSay("4");
+	    integer a;
+	    if (a == 1) {
+	        llOwnerSay("1");
+	    } else if (a == 2) {
+	        llOwnerSay("2");
+	    } else if (a == 3) {
+	        llOwnerSay("3");
+	    } else {
+	        llOwnerSay("4");
+	    }
 	}
 
 
@@ -162,13 +168,14 @@ INPUT:	foo
 	}
 OUTPUT:
 	foo() {
-		integer a;
-		if ((a == 1) || (a == 2))
-			llOwnerSay("1");
-		else if (a == 3)
-			llOwnerSay("3");
-		else
-			llOwnerSay("4");
+	    integer a;
+	    if ((a == 1) || (a == 2)) {
+	        llOwnerSay("1");
+	    } else if (a == 3) {
+	        llOwnerSay("3");
+	    } else {
+	        llOwnerSay("4");
+	    }
 	}
 
 
@@ -188,13 +195,14 @@ INPUT:	foo
 	}
 OUTPUT:
 	foo() {
-		integer a;
-		if ((a == 1) || (a == 2) || (a == 3) || (a == 4))
-			llOwnerSay("1");
-		else if (a == 5)
-			llOwnerSay("3");
-		else
-			llOwnerSay("4");
+	    integer a;
+	    if ((a == 1) || (a == 2) || (a == 3) || (a == 4)) {
+	        llOwnerSay("1");
+	    } else if (a == 5) {
+	        llOwnerSay("3");
+	    } else {
+	        llOwnerSay("4");
+	    }
 	}
 
 
@@ -239,18 +247,20 @@ INPUT:
 		}
 	}}
 OUTPUT:
-	 default {
-		state_entry() {
-			integer a;
-			if ((a == 1) || (a == 2))
-				llOwnerSay("1");
-			else if (a == 3) {
-				if (a)
-					return;
-				llOwnerSay("3");
-			} else
-				llOwnerSay("4");
-		}
+	default {
+	    state_entry() {
+	        integer a;
+	        if ((a == 1) || (a == 2)) {
+	            llOwnerSay("1");
+	        } else if (a == 3) {
+	            if (a) {
+	                return;
+	            }
+	            llOwnerSay("3");
+	        } else {
+	            llOwnerSay("4");
+	        }
+	    }
 	}
 
 
@@ -272,18 +282,21 @@ INPUT:
 	}}
 
 OUTPUT:
-	default { listen(integer ch, string name, string msg, key id) {
-		if (msg == "one") {
-			llOwnerSay("one");
-			return;
-		}
-		if (msg == "two") {
-			llOwnerSay("two");
-			return;
-		}
-		if (msg == "three")
-			llOwnerSay("three");
-	} }
+	default {
+	    listen(integer ch, string name, string msg, key id) {
+	        if (msg == "one") {
+	            llOwnerSay("one");
+	            return;
+	        }
+	        if (msg == "two") {
+	            llOwnerSay("two");
+	            return;
+	        }
+	        if (msg == "three") {
+	            llOwnerSay("three");
+	        }
+	    }
+	}
 
 NAME:	default in switch
 INPUT:
@@ -301,15 +314,17 @@ INPUT:
 	}
 OUTPUT:
 	string s;
+
 	default {
-		state_entry() {
-			if (s == "foo")
-				llOwnerSay("foofoo");
-			else if (s == "bar")
-				llOwnerSay("barbar");
-			else
-				llOwnerSay("default");
-		}
+	    state_entry() {
+	        if (s == "foo") {
+	            llOwnerSay("foofoo");
+	        } else if (s == "bar") {
+	            llOwnerSay("barbar");
+	        } else {
+	            llOwnerSay("default");
+	        }
+	    }
 	}
 
 NAME:	switch-true
@@ -327,11 +342,12 @@ INPUT:	foo("")
 	}
 OUTPUT:
 	foo(string s) {
-		if (s == "foo")
-			llOwnerSay("foo");
-		else if (s == "bar")
-			llOwnerSay("bar");
-		else
-			llOwnerSay("other");
+	    if (s == "foo") {
+	        llOwnerSay("foo");
+	    } else if (s == "bar") {
+	        llOwnerSay("bar");
+	    } else {
+	        llOwnerSay("other");
+	    }
 	}
 

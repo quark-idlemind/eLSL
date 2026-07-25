@@ -10,10 +10,17 @@ INPUT:	foo(1)
 	}
 OUTPUT:
 	integer z;
+
 	foo(integer a) {
-		if (a == 1) llOwnerSay("one");
-		if (a == (z + 1)) llOwnerSay("two");
-		if (a == 3) llOwnerSay("three");
+	    if (a == 1) {
+	        llOwnerSay("one");
+	    }
+	    if (a == (z + 1)) {
+	        llOwnerSay("two");
+	    }
+	    if (a == 3) {
+	        llOwnerSay("three");
+	    }
 	}
 
 
@@ -30,10 +37,17 @@ INPUT:	foo(1)
 	}
 OUTPUT:
 	integer z;
+
 	foo(integer a) {
-		if (z == 1) llOwnerSay("one");
-		if (z == z + 1) llOwnerSay("two");
-		if (z == 3) llOwnerSay("three");
+	    if (z == 1) {
+	        llOwnerSay("one");
+	    }
+	    if (z == z + 1) {
+	        llOwnerSay("two");
+	    }
+	    if (z == 3) {
+	        llOwnerSay("three");
+	    }
 	}
 
 
