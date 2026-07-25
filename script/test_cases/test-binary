@@ -23,13 +23,16 @@ INPUT:	foo
 		llOwnerSay($char(0x2123));
 	}
 
+// $char(N) is llChar(N): a CODE POINT, not a big-endian byte pack.  0x2123
+// is U+2123 (a single character), which this used to emit as the two bytes
+// "!#".  $char predates llChar existing in LSL; the two must agree.
 OUTPUT:
 	foo() {
 		llOwnerSay("!");
 		llOwnerSay("A!");
 		llOwnerSay("!B");
 		llOwnerSay("A!B");
-		llOwnerSay("!#");
+		llOwnerSay("℣");
 	}
 
 

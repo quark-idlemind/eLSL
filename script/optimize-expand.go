@@ -121,17 +121,20 @@ func (s *Script) ExpandLen() {
 					t.yy.Errorf("$char requires an integer constant")
 					return false
 				}
+				// $char(N) IS llChar(N).  $char predates llChar existing in
+				// LSL at all; it must fold to exactly what llChar folds to, so
+				// use the same code-point encoding here (string(rune(n)) --
+				// which yields U+FFFD for surrogates and out-of-range values,
+				// matching SL -- and the empty string for 0).
+				//
+				// It used to pack N's BYTES big-endian instead, so it agreed
+				// with llChar only for N < 128: $char(233) emitted the lone
+				// byte 0xE9, which is not valid UTF-8 and read back as U+FFFD,
+				// and $char(0x20AC) emitted 0x20 0xAC -- a space followed by
+				// garbage -- where llChar(0x20AC) is the euro sign.
 				var sc string
 				if ic.Val != 0 {
-					var buf [64]byte
-					i := len(buf)
-					n := ic.Val
-					for n != 0 {
-						i--
-						buf[i] = byte(n & 0xff)
-						n >>= 8
-					}
-					sc = string(buf[i:])
+					sc = string(rune(ic.Val))
 				}
 				// StringConstant.Val holds the ESCAPED SOURCE FORM -- that is
 				// why the lexer stores \" and \\ rather than raw bytes.  This

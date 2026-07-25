@@ -434,3 +434,35 @@ INPUT:
 	}
 RESULT:
 	RESULT: r=[\] f=[\]
+
+NAME:	$char(N) is llChar(N) for code points beyond ASCII
+// $char predates llChar existing in LSL and must agree with it.  It used to
+// pack N's BYTES big-endian, so it matched only for N < 128: $char(233)
+// emitted the lone byte 0xE9 (invalid UTF-8, read back as U+FFFD) and
+// $char(0x20AC) emitted a space followed by garbage.
+INPUT:
+	integer z;
+	default {
+	    state_entry() {
+	        llOwnerSay("RESULT: " + (string)llOrd($char(233), 0)
+	                 + "," + (string)llOrd(llChar(233 + z), 0)
+	                 + "," + (string)llOrd($char(8364), 0)
+	                 + "," + (string)llOrd(llChar(8364 + z), 0));
+	    }
+	}
+RESULT:
+	RESULT: 233,233,8364,8364
+
+NAME:	$char matches llChar for surrogates and out-of-range values
+INPUT:
+	integer z;
+	default {
+	    state_entry() {
+	        llOwnerSay("RESULT: " + (string)llOrd($char(55296), 0)
+	                 + "," + (string)llOrd(llChar(55296 + z), 0)
+	                 + "," + (string)llOrd($char(1114112), 0)
+	                 + "," + (string)llOrd(llChar(1114112 + z), 0));
+	    }
+	}
+RESULT:
+	RESULT: 65533,65533,65533,65533
