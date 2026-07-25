@@ -1,0 +1,141 @@
+// In a BOOLEAN context -- an if/while/for condition, an operand of && or ||,
+// or the operand of ! -- only the truthiness of an expression is read, so an
+// identity operand can be dropped even when doing so changes the value.
+// Measured with autobench, given `integer i;`:
+//
+//	if (i);          6 bytes
+//	if (0 ^ i);     12
+//	if (0 != i);    16
+//	if (0 || i);    18
+//
+// Four rewrites were missing:
+//
+//   - `0 != n` was not recognised.  The `n != 0 -> n` rule tested only the
+//     RIGHT operand, so the swapped spelling fell through to the
+//     `n != m -> n ^ m` rewrite and emitted `0 ^ n`.
+//   - `x ^ 0` / `0 ^ x` and `x | 0` / `0 | x` had no identity rule at all.
+//     These hold in EVERY context, not just a boolean one -- zero is the
+//     identity for both operators, so the value is unchanged.  Note lslparse
+//     PRODUCES `0 ^ x` itself, so it was emitting a form it could simplify.
+//   - `x || 0` / `0 || x` had no rule.  Unlike the two above this is
+//     boolean-context-only: `||` yields 0 or 1, so `0 || 5` is 1, not 5.
+//
+// LSL's `||` does not short-circuit, so the surviving operand is evaluated
+// either way and dropping the constant cannot lose a side effect.
+
+NAME:	the identity spellings all reduce in a condition
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime();
+	        if (x != 0) llOwnerSay("a");
+	        if (0 != x) llOwnerSay("b");
+	        if (x || 0) llOwnerSay("c");
+	        if (0 || x) llOwnerSay("d");
+	        if (0 ^ x)  llOwnerSay("e");
+	        if (x ^ 0)  llOwnerSay("f");
+	        if (x | 0)  llOwnerSay("g");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime();
+	        if (x)
+	            llOwnerSay("a");
+	        if (x)
+	            llOwnerSay("b");
+	        if (x)
+	            llOwnerSay("c");
+	        if (x)
+	            llOwnerSay("d");
+	        if (x)
+	            llOwnerSay("e");
+	        if (x)
+	            llOwnerSay("f");
+	        if (x)
+	            llOwnerSay("g");
+	    }
+	}
+
+NAME:	a value context keeps the || form
+// `||` yields 0/1, so dropping it here would change 1 into 5.  Only the XOR
+// identity may be applied, since that one does not change the value.
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = 5;
+	        llOwnerSay((string)(0 || x) + " " + (string)(x || 0) + " " +
+	            (string)((0 || x) + 1) + " " + (string)(0 ^ x) +
+	            " " + llList2CSV([0 || x]));
+	    }
+	}
+RESULT:
+	1 1 2 5 1
+
+NAME:	parentheses do not hide the boolean context
+// isBoolContext reads the immediate parent, and `!(...)` puts a
+// CompoundExpression in between where `if (...)` does not -- so the paren
+// spelling used to miss the rewrite while the bare one caught it.
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime();
+	        if (!(0 || x)) llOwnerSay("a");
+	        if ((0 || x)) llOwnerSay("b");
+	        llOwnerSay((string)((0 || x)));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime();
+	        if (!x)
+	            llOwnerSay("a");
+	        if (x)
+	            llOwnerSay("b");
+	        llOwnerSay((string)(0 || x));
+	    }
+	}
+
+NAME:	NOT of a not-equal still becomes an equality
+// Regression guard.  `!` IS a boolean context, so once parentheses stopped
+// hiding that, the `n != m -> n ^ m` rewrite began firing inside `!` and
+// stranded fixNotPrefix: it rewrites `!(a != b)` to `a == b` by negating the
+// comparison, and `^` has no negation, leaving the larger `!(a ^ b)`.
+INPUT:
+	integer k;
+	foo() {
+	    if (!(k != 2)) llOwnerSay("x");
+	}
+OUTPUT:
+	integer k;
+	foo() {
+	    if (k == 2)
+	        llOwnerSay("x");
+	}
+
+NAME:	a comparison against 1 is not a boolean identity
+// `(0 || x) == 1` and `(0 != x) == 1` are both "x is nonzero", but `x == 1`
+// is not -- it must survive.
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime();
+	        if ((0 || x) == 1) llOwnerSay("one");
+	        if ((0 != x) == 1) llOwnerSay("two");
+	        if (x == 1) llOwnerSay("three");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime();
+	        if (x)
+	            llOwnerSay("one");
+	        if (x)
+	            llOwnerSay("two");
+	        if (x == 1)
+	            llOwnerSay("three");
+	    }
+	}

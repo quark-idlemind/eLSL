@@ -112,7 +112,35 @@ func getConstInt(e Expression) (int, bool) {
 // isBoolContext reports whether n is used directly as a boolean condition
 // (i.e., it is the test expression of an if/while/do-while or the middle
 // expression of a for statement).
+// consumerIsNot reports whether n's consumer, ignoring parentheses, is a
+// logical NOT.  A `!` is a boolean context, but not every boolean rewrite is
+// welcome underneath one: fixNotPrefix rewrites `!(a != b)` to `a == b` by
+// negating the comparison, and `^` has no negation for it to use, so turning
+// the inner `!=` into `^` first strands it as the larger `!(a ^ b)`.
+func consumerIsNot(n Node) bool {
+	for {
+		p := n.Parent()
+		if _, ok := p.(*CompoundExpression); !ok {
+			pf, ok := p.(*Prefix)
+			return ok && pf.Op == '!'
+		}
+		n = p
+	}
+}
+
 func isBoolContext(n Node) bool {
+	// Parentheses do not change whether the consumer reads the value or only
+	// the truthiness, but they are real CompoundExpression nodes in the tree,
+	// so `!(0 || x)` would otherwise report false where `if (0 || x)` reports
+	// true -- the `if` parens are part of the statement syntax, not a node.
+	// Climb past them to reach the node that actually consumes the value.
+	for {
+		p := n.Parent()
+		if _, ok := p.(*CompoundExpression); !ok {
+			break
+		}
+		n = p
+	}
 	p := n.Parent()
 	switch t := p.(type) {
 	case *If:

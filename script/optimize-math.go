@@ -628,6 +628,46 @@ func mathBinop(t *Binop) bool {
 			}
 		}
 
+	case '^', '|':
+		// x ^ 0  ->  x   and   x | 0  ->  x   (and both with the operands
+		// swapped).  Zero is the identity for both operators, so unlike the
+		// || and != rules below this holds in EVERY context, not just a
+		// boolean one -- the value is unchanged, not merely the truthiness.
+		// Only the constant is dropped, so an operand with side effects is
+		// still evaluated exactly once.
+		//
+		// `0 ^ x` is a shape lslparse PRODUCES itself, from the `n != m ->
+		// n ^ m` rewrite below, so without this it emitted a form it could
+		// have simplified further.
+		if t.GetType() == INTEGER {
+			if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
+				Replace(t, t.Left)
+				return true
+			}
+			if ic, ok := t.Left.(*IntConstant); ok && ic.Val == 0 {
+				Replace(t, t.Right)
+				return true
+			}
+		}
+
+	case BOOLEAN_OR:
+		// x || 0  ->  x  and  0 || x  ->  x, in a BOOLEAN context only.
+		// `||` yields 0 or 1, so this changes the value whenever x is neither
+		// (`0 || 5` is 1, not 5) -- but an if/while/for condition, an operand
+		// of && or ||, and the operand of ! all read only the truthiness, and
+		// `x || 0` is true exactly when x is.  LSL's || does not
+		// short-circuit, so the surviving operand is evaluated either way.
+		if t.GetType() == INTEGER && isBoolContext(t) {
+			if ic, ok := t.Right.(*IntConstant); ok && ic.Val == 0 {
+				Replace(t, t.Left)
+				return true
+			}
+			if ic, ok := t.Left.(*IntConstant); ok && ic.Val == 0 {
+				Replace(t, t.Right)
+				return true
+			}
+		}
+
 	case '=':
 		// a = a  ->  a  (no-op self-assignment)
 		lr, rok := t.Right.(*LValue)
@@ -692,12 +732,24 @@ func mathBinop(t *Binop) bool {
 				return true
 			}
 		}
+		// 0 != n  ->  n  (the same rewrite with the operands swapped).
+		// Without this the constant-on-the-left spelling fell through to the
+		// n ^ m rewrite below and emitted `0 ^ n`, which then hit no identity
+		// rule either: `if (0 != x)` cost 16 bytes and `if (0 ^ x)` 12, where
+		// `if (x)` costs 6.
+		if ic, ok := t.Left.(*IntConstant); ok && ic.Val == 0 {
+			if t.Right.GetType() == INTEGER && isBoolContext(t) {
+				Replace(t, t.Right)
+				return true
+			}
+		}
 		// n != m  ->  n ^ m  (integer, boolean context, 8 -> 4 bytes)
 		// Only when both operands are side-effect-free; otherwise the
 		// assignment inside (e.g. "(i=1) != j") must keep its != form
 		// so that downstream passes can track the assignment correctly.
 		if t.Left.GetType() == INTEGER && t.Right.GetType() == INTEGER &&
-			isBoolContext(t) && !hasSideEffect(t.Left) && !hasSideEffect(t.Right) {
+			isBoolContext(t) && !consumerIsNot(t) &&
+			!hasSideEffect(t.Left) && !hasSideEffect(t.Right) {
 			Replace(t, &Binop{yy: t.yy, Op: '^', Left: t.Left, Right: t.Right})
 			return true
 		}
