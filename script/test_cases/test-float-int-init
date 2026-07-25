@@ -1,0 +1,71 @@
+// `float f = 7;` puts an IntConstant in a float slot.  Propagating that
+// constant to the read sites verbatim makes every read an INTEGER, so `f / n`
+// silently becomes integer division and `[f]` becomes an integer list element.
+//
+// FoldWriteChains and FoldGlobalWriteChains already restored the float type
+// before folding; CheckVars' write-once propagation -- the third path, taken
+// when a local has more than one read or when a global's references are not
+// all inside a single user function -- did not.
+//
+// These are all plain standard LSL: no eLSL feature is involved.
+
+NAME:	a float global initialized with an integer stays a float
+// Referenced only from an event handler, so FoldGlobalWriteChains bails and
+// CheckVars is what propagates it.
+INPUT:
+	float RATE = 7;
+	default {
+	    state_entry() {
+	        integer n = 2;
+	        llOwnerSay((string)(RATE / n));
+	    }
+	}
+RESULT:
+	3.500000
+
+NAME:	a float global initialized with an integer stays float-typed in a list
+INPUT:
+	float RATE = 7;
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV([RATE]) + " " + (string)llListFindList([RATE], [7.0]));
+	    }
+	}
+RESULT:
+	7.000000 0
+
+NAME:	a float local read more than once stays a float
+// One read alone is folded by tryFoldChain, which had the guard; two reads
+// make it bail to the CheckVars path, which did not.
+INPUT:
+	default {
+	    state_entry() {
+	        float a = 6;
+	        llOwnerSay((string)a + " " + (string)a + " " + (string)(a / 4));
+	    }
+	}
+RESULT:
+	6.000000 6.000000 1.500000
+
+NAME:	an explicitly float-valued initializer is unaffected
+INPUT:
+	default {
+	    state_entry() {
+	        float a = 6.0;
+	        llOwnerSay((string)a + " " + (string)a);
+	    }
+	}
+RESULT:
+	6.000000 6.000000
+
+NAME:	an integer variable is still propagated as an integer
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = 7;
+	        integer n = 2;
+	        llOwnerSay((string)(a / n) + " " + (string)a + " " + (string)a);
+	    }
+	}
+RESULT:
+	3 7 7

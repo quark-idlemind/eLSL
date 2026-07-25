@@ -282,6 +282,19 @@ func (s *Script) CheckVars() {
 		if t.Value == nil || !isConstant(t.Value) {
 			return true
 		}
+		// An integer-valued initializer of a float variable (`float f = 7;`)
+		// is an IntConstant occupying a float slot.  Propagating it verbatim
+		// makes every READ an integer: `f / n` becomes integer division and
+		// `[f]` becomes an integer list element, both silently wrong.  Restore
+		// the float type first, exactly as FoldWriteChains and
+		// FoldGlobalWriteChains already do -- this is the third propagation
+		// path and the only one that was missing the guard.
+		value := t.Value
+		if t.Type == FLOAT {
+			if ic, ok2 := value.(*IntConstant); ok2 {
+				value = &FloatConstant{yy: ic.yy, Val: float64(ic.Val)}
+			}
+		}
 		// A label later in the same block is a join point with unknown
 		// predecessors: a jump may reach it having bypassed this
 		// declaration entirely, leaving the variable at its type default
@@ -400,7 +413,7 @@ func (s *Script) CheckVars() {
 			// addressable variable base.  Mirrors FoldWriteChains' handling.
 			if parent, ok2 := lv.Parent().(*Binop); ok2 && parent.Op == '.' && !isLValue(parent) {
 				if fieldLV, ok3 := parent.Right.(*LValue); ok3 {
-					if fieldVal := foldGetField(t.Value, fieldLV.Name); fieldVal != nil {
+					if fieldVal := foldGetField(value, fieldLV.Name); fieldVal != nil {
 						Replace(parent, fieldVal.Clone().(Expression))
 						changed = true
 						propagated = true
@@ -408,7 +421,7 @@ func (s *Script) CheckVars() {
 					}
 				}
 			}
-			replaceKeyAware(lv, t.Value.Clone().(Expression))
+			replaceKeyAware(lv, value.Clone().(Expression))
 			changed = true
 			propagated = true
 			return true
