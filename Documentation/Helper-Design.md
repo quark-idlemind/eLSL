@@ -23,8 +23,11 @@ helper, passing the path of a temporary `.lsl` file via `%s`:
 The viewer launches a **fresh helper process per edit session** (each time the
 user opens a script's external editor).  A helper is therefore short-lived and
 owns exactly one script.  Multiple open scripts => multiple helpers, each with
-its own editor window and its own scratch file.  Each helper cleans up after
-itself on exit.
+its own editor window and its own scratch file.  Two helpers launched on the
+*same* viewer temp file (the user clicked Edit twice on one script) share one
+scratch file rather than forking private copies -- see Section 6.  Each helper
+cleans up after itself on exit; the scratch file itself is removed by the last
+session sharing it.
 
 High-level flow:
 
@@ -56,6 +59,7 @@ cmd/lslhelper/
   encode.go          - encode(elsl) -> ([]byte, error)  (wraps EncodeDataExternal)
   watch.go           - poll-based file watcher + debounce
   name.go            - script-name extraction from the temp filename
+  scratch.go         - scratch-file naming + shared-session markers (Section 6)
   session.go         - Session type, FIFO rendezvous + PID watcher, direct/GUI launch
   session_unix.go    - //go:build darwin||linux -- mkfifo + kill(0) primitives
   session_darwin.go  - //go:build darwin   -- open a Terminal window
@@ -274,10 +278,33 @@ This is pure and trivially unit-testable (Section 12).
 
 ## 6. Scratch file and the magic gate
 
-The decoded eLSL is written to `os.TempDir()/<name>-<pid>.elsl`, where `<name>`
-is the script name from Section 8 (falling back to `script`).  The editor edits
+The decoded eLSL is written to `os.TempDir()/<name>-<hash>.elsl`, where
+`<name>` is the script name from Section 8 (falling back to `script`) and
+`<hash>` is a short hash of the viewer temp file's path.  The editor edits
 *this* file; the viewer's `.lsl` file is machine-owned and only written by the
 helper, so there is no edit feedback loop (the two paths are always distinct).
+
+The scratch name is deliberately a pure function of the viewer path, not of
+the helper's PID: the viewer's temp filename is itself deterministic per
+script (its hex suffix is `MD5(object_uuid + "_" + item_uuid)`, built by
+`LLScriptEdContainer::getTmpFileName` in llpreviewscript.cpp -- not random),
+so clicking Edit twice, or closing and reopening the script editor, hands
+every helper the same viewer temp file, and they all must land on the
+**same** scratch file.  (With per-PID names, two editors silently edited two
+diverging copies and the later save clobbered the earlier one.)  The second
+editor opens the file the first is already editing, so a decent editor raises
+its already-in-use warning (vi's swap file) and the user knows.  The hash
+keeps distinct scripts that share a display name -- every "New Script" --
+from colliding, since their viewer temp paths differ.
+
+Concurrent sessions coordinate through per-PID markers (`<scratch>.<pid>.lock`,
+scratch.go): a helper that finds a marker whose PID is still alive treats the
+scratch as shared -- it does *not* rewrite the file (the live editor may hold
+saved work the viewer file has not caught up with) -- and on exit only the
+last session out deletes it.  Markers of dead PIDs are swept on sight, so a
+crashed helper cannot wedge the scheme.  The terminal-mode fifo and `run.sh`
+carry the helper's PID in their names so two sessions' launch handshakes stay
+independent (Section 7.1).
 
 Two save behaviors, chosen at startup from `enhanced` (and `--always`):
 

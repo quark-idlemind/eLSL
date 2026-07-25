@@ -128,13 +128,16 @@ func startTerminal(cfg *Config, scratch, name string) (*Session, error) {
 	// and exec'ing leaves a single process to watch and no helper running
 	// alongside the editor (so nothing depends on what the editor does with
 	// inherited file descriptors).
-	fifo := scratch + ".fifo"
+	// The fifo and run.sh carry the helper's PID: concurrent sessions can share
+	// one scratch file (same script edited twice), and their launch handshakes
+	// must not tread on each other.
+	fifo := fmt.Sprintf("%s.%d.fifo", scratch, os.Getpid())
 	os.Remove(fifo) // a stale pipe from a crashed run would wedge mkfifo
 	if err := makeFifo(fifo); err != nil {
 		return nil, err
 	}
 
-	runSh := scratch + ".run.sh"
+	runSh := fmt.Sprintf("%s.%d.run.sh", scratch, os.Getpid())
 	title := titleFor(cfg.Title, name)
 	content := wrapperScript(fifo, cfg.Editor, scratch, title, cfg.Bg, cfg.Fg, cfg.WorkDir)
 	if err := os.WriteFile(runSh, []byte(content), 0700); err != nil {

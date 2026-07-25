@@ -80,20 +80,21 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	transform := !hasLib(elsl, magicMarker) && (enhanced || cfg.Always)
 
 	name, declared := resolveName(elsl, viewer, magicMarker, cfg.NameRegex, cfg.PathSep)
-	scratch, err := writeScratch(name, elsl)
+	scratch, shared, err := writeScratch(name, viewer, elsl)
 	if err != nil {
 		return fail(logger, stderr, 1, "cannot create scratch file: %v", err)
+	}
+	if shared {
+		logger.Printf("scratch %s is already open in another session; reusing it (the editor should warn)", scratch)
 	}
 
 	sess, err := startSession(cfg, scratch, name)
 	if err != nil {
-		if !cfg.Keep {
-			os.Remove(scratch)
-		}
+		releaseScratch(scratch, cfg.Keep)
 		return fail(logger, stderr, 1, "cannot launch editor: %v", err)
 	}
 
-	logger.Printf("editing %q (transform=%v) scratch=%s editor-pid=%d", name, transform, scratch, sess.pid)
+	logger.Printf("editing %q (transform=%v) scratch=%s shared=%v editor-pid=%d", name, transform, scratch, shared, sess.pid)
 
 	sigc := make(chan os.Signal, 1)
 	signal.Notify(sigc, syscall.SIGINT, syscall.SIGTERM)
@@ -111,9 +112,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	w.run(sess.Done(), sigc)
 
 	sess.cleanup(cfg.Keep)
-	if !cfg.Keep {
-		os.Remove(scratch)
-	}
+	releaseScratch(scratch, cfg.Keep)
 	return 0
 }
 
@@ -150,20 +149,6 @@ func fail(logger *log.Logger, stderr io.Writer, code int, format string, a ...an
 	logger.Print(msg)
 	fmt.Fprintln(stderr, "lslhelper: "+msg)
 	return code
-}
-
-// writeScratch writes the eLSL to a temp .elsl file named after the script.
-func writeScratch(name string, elsl []byte) (string, error) {
-	base := name
-	if base == "" {
-		base = "script"
-	}
-	base = sanitize(base)
-	path := filepath.Join(os.TempDir(), fmt.Sprintf("%s-%d.elsl", base, os.Getpid()))
-	if err := os.WriteFile(path, elsl, 0644); err != nil {
-		return "", err
-	}
-	return path, nil
 }
 
 // sanitize makes a script name safe for use as a filename component.
