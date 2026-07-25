@@ -1037,6 +1037,32 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	body := f.Body.Clone().(*Block)
 	reparent(body)
 
+	// $return means "return from the CALLER".  When f's body is spliced into
+	// its caller the marker's caller becomes concrete, so it degenerates to an
+	// ordinary return from the caller -- but ONLY once f's own returns have been
+	// rewired to jumps, because it is emphatically NOT one of f's returns.
+	// Normalising it here (deferred to after every conversion below) leaves a
+	// plain *Return in the caller, which the NEXT inline of that caller then
+	// handles like any other return.
+	//
+	// Left as an *IReturn it printed as a literal "return;" that no pass ever
+	// rewrote, so inlining a function containing a $return guard emitted a bare
+	// return into the caller: for the require()-style guard the README documents,
+	// `$inline guard(integer ok) { if (!ok) $return; }` aborted the WHOLE EVENT
+	// instead of skipping the guarded work -- silently, since SL compiles it.
+	var ireturns []*IReturn
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if r, ok := n.(*IReturn); ok {
+			ireturns = append(ireturns, r)
+		}
+		return true
+	})
+	defer func() {
+		for _, r := range ireturns {
+			Replace(r, &Return{yy: r.yy})
+		}
+	}()
+
 	// Give every label inside the clone a fresh, unique name.  Cloning copies
 	// label names verbatim, so inlining the same callee at more than one call
 	// site in a single event/function would emit the same label twice -- which

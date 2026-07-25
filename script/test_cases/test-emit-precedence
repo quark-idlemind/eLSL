@@ -172,3 +172,38 @@ INPUT:
 RESULT:
 	RESULT: w1
 	RESULT: w3
+
+NAME:	$inline $return survives the caller being inlined too
+// $return means "return from the CALLER".  It is an *IReturn node, which the
+// inliner's return-to-jump conversion (which matches only *Return) never
+// rewrote -- so once the caller was ITSELF inlined, the marker printed as a
+// bare `return;` in the event and aborted the whole event body.  This is the
+// require()-style guard the README documents, and SL compiles the wrong
+// output happily.
+INPUT:
+	#pragma auto-inline
+	$inline guard(integer ok) { if (!ok) $return; }
+	gtest(integer q) { guard(q); llOwnerSay("RESULT: gt " + (string)q); }
+	default {
+	    state_entry() {
+	        gtest(0);
+	        llOwnerSay("RESULT: after");
+	    }
+	}
+RESULT:
+	RESULT: after
+
+NAME:	$inline $return lets the guarded work run when the guard passes
+INPUT:
+	#pragma auto-inline
+	$inline guard(integer ok) { if (!ok) $return; }
+	gtest(integer q) { guard(q); llOwnerSay("RESULT: gt " + (string)q); }
+	default {
+	    state_entry() {
+	        gtest(1);
+	        llOwnerSay("RESULT: after");
+	    }
+	}
+RESULT:
+	RESULT: gt 1
+	RESULT: after
