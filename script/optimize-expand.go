@@ -336,15 +336,56 @@ func (s *Script) HoistSliceAssignIndices() {
 // child of the block).  Returns nil if no enclosing block is found.
 func sliceEnclosingStmt(n Node) (*Block, Statement) {
 	for cur := n; cur != nil; cur = cur.Parent() {
-		if b, ok := cur.Parent().(*Block); ok {
+		p := cur.Parent()
+		if b, ok := p.(*Block); ok {
 			st, ok := cur.(Statement)
 			if !ok {
 				return nil, nil
 			}
 			return b, st
 		}
+		// The index temp has to be evaluated every time the statement runs.
+		// When cur is the BARE (unbraced) body of a loop or an if, the nearest
+		// real Block is OUTSIDE that construct, so declaring the temp there
+		// evaluates the index ONCE, before the loop:
+		//
+		//	for (i = 0; i < 2; i++)
+		//	    gs[llAbs(i):2] = "Z";
+		//
+		// hoisted `integer __v = llAbs(i);` above the for, pinning the index at
+		// i's initial value -- "Zf" where the braced form gives "ZZf".  Adding
+		// braces changed the result, which is the tell.  Give the bare body a
+		// Block of its own and declare the temp inside it.  (Invisible to the
+		// RESULT tests: this runs in Translate, so opt and no-opt are wrong
+		// identically.)
+		if st, ok := cur.(Statement); ok && sliceBareBody(p, cur) {
+			blk := &Block{yy: st.YY(), parent: p}
+			if !Replace(cur, blk) {
+				return nil, nil
+			}
+			blk.Statements = []Statement{st}
+			st.SetParent(blk)
+			return blk, st
+		}
 	}
 	return nil, nil
+}
+
+// sliceBareBody reports whether child is the unbraced body (or else-branch) of
+// parent -- a loop or if whose body slot holds a single statement rather than a
+// Block.
+func sliceBareBody(parent, child Node) bool {
+	switch t := parent.(type) {
+	case *For:
+		return t.Body == child
+	case *While:
+		return t.Body == child
+	case *Do:
+		return t.Body == child
+	case *If:
+		return t.Body == child || t.Else == child
+	}
+	return false
 }
 
 // declareIndexTemp inserts `integer <tmp> = idx;` immediately before anchor in

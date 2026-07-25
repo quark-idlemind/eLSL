@@ -207,3 +207,51 @@ INPUT:
 RESULT:
 	RESULT: gt 1
 	RESULT: after
+
+NAME:	slice-assign index temp stays inside an unbraced loop body
+// sliceEnclosingStmt climbed to the nearest real Block, which for an unbraced
+// loop body is OUTSIDE the loop -- so `integer __v = llAbs(i);` was declared
+// before the for and the index was pinned at i's initial value.  Adding braces
+// changed the answer, which is the tell.  Invisible to the dual-run: the hoist
+// happens in Translate, so opt and no-opt are wrong identically.
+INPUT:
+	string gs = "abcdef";
+	integer i;
+	default {
+	    state_entry() {
+	        for (i = 0; i < 2; i++)
+	            gs[llAbs(i):2] = "Z";
+	        llOwnerSay("RESULT: " + gs);
+	    }
+	}
+RESULT:
+	RESULT: ZZf
+
+NAME:	braced and unbraced slice-assign loops agree
+INPUT:
+	string gs = "abcdef";
+	integer i;
+	default {
+	    state_entry() {
+	        for (i = 0; i < 2; i++) {
+	            gs[llAbs(i):2] = "Z";
+	        }
+	        llOwnerSay("RESULT: " + gs);
+	    }
+	}
+RESULT:
+	RESULT: ZZf
+
+NAME:	slice-assign index temp inside an unbraced if body
+INPUT:
+	string gs = "abcdef";
+	integer i;
+	default {
+	    state_entry() {
+	        for (i = 0; i < 2; i++)
+	            if (i >= 0) gs[llAbs(i):2] = "Y";
+	        llOwnerSay("RESULT: " + gs);
+	    }
+	}
+RESULT:
+	RESULT: YYf
