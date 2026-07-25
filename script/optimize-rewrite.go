@@ -132,6 +132,23 @@ func (s *Script) Rewrite() {
 				}
 			}
 			if t.Op == '!' {
+				// !<integer constant> folds to a constant.  This is the exact
+				// residue $used leaves behind: README documents the
+				// `!$used(F)` guard form, and once $used resolves to TRUE the
+				// condition is `!1`, which was emitted verbatim -- so the
+				// guarded feature shipped as dead code (a dead
+				// `if (!1) llOwnerSay("...")` costs ~70 bytes plus the branch).
+				// Pure constant -> constant, so no boolean-context subtlety:
+				// unlike `0 || x -> x`, the value cannot change.
+				if ic, ok := unwrapExpr(t.Right).(*IntConstant); ok {
+					v := int32(0)
+					if ic.Val == 0 {
+						v = 1
+					}
+					Replace(t, &IntConstant{yy: t.yy, Val: v})
+					changed = true
+					return true
+				}
 				if fixNotPrefix(t) {
 					changed = true
 				}
