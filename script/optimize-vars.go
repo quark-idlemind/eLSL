@@ -464,6 +464,17 @@ func (s *Script) CheckVars() {
 				case t.Value != nil && hasSideEffect(t.Value):
 					s.elide(t, "unused initialized variable")
 					parent.Node = t.Value
+					// The initializer just MOVED from the VariableDecl up to
+					// the AStatement; without this its parent pointer still
+					// names the now-detached decl.  A later pass that edits
+					// the tree through Parent() then patches the dead node and
+					// leaves the live one alone.  That is exactly how
+					// auto-inline came to emit a body TWICE: it inlined the
+					// call, replaced it via the stale parent (writing into the
+					// discarded decl), left the real statement still holding
+					// the call, and inlined it again on the next fixpoint
+					// iteration -- so a side-effecting callee ran twice.
+					t.Value.SetParent(parent)
 					removeIdentifier(parent, t.Source)
 					changed = true
 				default:

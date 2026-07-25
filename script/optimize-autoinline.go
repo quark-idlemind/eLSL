@@ -30,7 +30,16 @@ import (
 func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
-	s.reparentIfNeeded()
+	// FULL reparent, not reparentIfNeeded: inlining edits the tree through
+	// Parent() (autoFindEnclosingStmt walks up; Replace patches the parent's
+	// slot), so a stale parent pointer left by an earlier pass makes it write
+	// the replacement into a DETACHED node while the live statement keeps the
+	// original call.  The call is then inlined AGAIN on the next fixpoint
+	// iteration and a side-effecting callee runs twice.  Earlier passes move
+	// expressions between nodes (an if/while condition or a variable
+	// initializer becoming a statement of its own) without always marking the
+	// tree dirty, so "if needed" is not a safe basis here.
+	reparent(s)
 
 	// Phase 1: count call sites for each user-defined function and record the
 	// caller->callee edges so the break-even decision can account for cascade:
@@ -642,15 +651,28 @@ func autoArgStaleAfterBody(p Expression, bodyWrites map[string]bool, bodySECall 
 // statement cannot change the program trace.
 func autoBodyObservable(body *Block) bool {
 	obs := false
+	// Names DECLARED INSIDE body: the callee's own locals, its remapped
+	// parameters, and the synthesized argument temps.  Anything else a write
+	// can name is visible from outside -- a global, or a local of the CALLER
+	// reached by an argument expression.  That last case is the one that used
+	// to slip through: for `f(j++)` the prepended temp initializer writes the
+	// caller's `j`, so the body is observable even when the callee's own body
+	// is pure, and hoisting it above the enclosing statement reorders the
+	// trace (LSL evaluates binary operands RIGHT-to-left, so `(string)j` in
+	// `(string)f(j++) + (string)j` runs BEFORE the call).
+	locals := autoBodyLocalNames(body)
+	observableTarget := func(lv *LValue) bool {
+		return lv.Source == nil || isGlobalVar(lv) || !locals[lv.Name]
+	}
 	checkWrite := func(e Expression) {
 		switch lhs := e.(type) {
 		case *LValue:
-			if lhs.Source == nil || isGlobalVar(lhs) {
+			if observableTarget(lhs) {
 				obs = true
 			}
 		case *Binop: // field write: v.x = ..., v.x++
 			if lhs.Op == '.' {
-				if lv, ok := lhs.Left.(*LValue); ok && (lv.Source == nil || isGlobalVar(lv)) {
+				if lv, ok := lhs.Left.(*LValue); ok && observableTarget(lv) {
 					obs = true
 				}
 			}
@@ -693,6 +715,35 @@ func autoBodyObservable(body *Block) bool {
 // such subexpression.  Unrecognized parent shapes are treated conservatively
 // as having earlier effects.
 func autoEffectsBeforeCall(c *Call) bool {
+	return autoConflictsBeforeCall(c, nil)
+}
+
+// autoConflictsBeforeCall generalises autoEffectsBeforeCall: a sibling
+// subexpression evaluated before c conflicts if it has a side effect, OR if it
+// merely REFERENCES one of writes -- the names the inlined body assigns that
+// are visible outside it.
+//
+// The read case matters because hoisting moves the body's WRITES ahead of an
+// earlier-evaluated READ, which is just as observable as reordering two
+// writes.  For `llOwnerSay((string)f(j++) + (string)j)` LSL evaluates binary
+// operands right-to-left, so `(string)j` runs BEFORE the call; hoisting the
+// `j++` argument temp above the statement makes it read 4 instead of 1.
+// A nil writes map restores the plain side-effect-only question.
+func autoConflictsBeforeCall(c *Call, writes map[string]bool) bool {
+	conflicts := func(q Expression) bool {
+		if autoHasSideEffect(q) {
+			return true
+		}
+		if len(writes) == 0 {
+			return false
+		}
+		for name := range exprNameSet(q) {
+			if writes[name] {
+				return true
+			}
+		}
+		return false
+	}
 	var child Node = c
 	for parent := c.Parent(); parent != nil; child, parent = parent, parent.Parent() {
 		switch p := parent.(type) {
@@ -702,14 +753,14 @@ func autoEffectsBeforeCall(c *Call) bool {
 				if Node(q) == child {
 					break
 				}
-				if autoHasSideEffect(q) {
+				if conflicts(q) {
 					return true
 				}
 			}
 		case *Binop:
 			// Operands evaluate right-to-left: when child is the LEFT
 			// operand the right one has already run.
-			if Node(p.Left) == child && p.Right != nil && autoHasSideEffect(p.Right) {
+			if Node(p.Left) == child && p.Right != nil && conflicts(p.Right) {
 				return true
 			}
 		case *List:
@@ -718,7 +769,7 @@ func autoEffectsBeforeCall(c *Call) bool {
 				if Node(q) == child {
 					break
 				}
-				if autoHasSideEffect(q) {
+				if conflicts(q) {
 					return true
 				}
 			}
@@ -1355,7 +1406,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	// and the user must hoist.)  An unobservable body -- local writes and
 	// NoSideEffect calls only, including the prepended argument temps --
 	// commutes with anything and may always be hoisted.
-	if autoEffectsBeforeCall(c) && autoBodyObservable(body) {
+	if autoBodyObservable(body) && autoConflictsBeforeCall(c, autoBodyOutsideWrites(body)) {
 		return false
 	}
 
@@ -1498,4 +1549,48 @@ func autoSubstituteExpr(c *Call, parent Node, expr Expression) bool {
 		return false
 	}
 	return true
+}
+
+// autoBodyOutsideWrites returns the names the inlined body assigns that are
+// visible OUTSIDE it: globals, and locals of the caller reached through an
+// argument expression (the `j` of `f(j++)`, which becomes a prepended argument
+// temp).  Writes to the body's own locals and remapped parameters are private
+// and are omitted.
+//
+// autoConflictsBeforeCall uses this to decide whether some subexpression that
+// LSL evaluates BEFORE the call would see a different value once the body is
+// hoisted in front of the whole statement.
+func autoBodyOutsideWrites(body *Block) map[string]bool {
+	locals := autoBodyLocalNames(body)
+	writes := map[string]bool{}
+	note := func(e Expression) {
+		switch lhs := e.(type) {
+		case *LValue:
+			if !locals[lhs.Name] {
+				writes[lhs.Name] = true
+			}
+		case *Binop: // field write: v.x = ..., v.x++
+			if lhs.Op == '.' {
+				if lv, ok := lhs.Left.(*LValue); ok && !locals[lv.Name] {
+					writes[lv.Name] = true
+				}
+			}
+		}
+	}
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Binop:
+			if assignment[t.Op] {
+				note(t.Left)
+			}
+		case *Postfix:
+			note(t.Left)
+		case *Prefix:
+			if t.Op == INC_OP || t.Op == DEC_OP {
+				note(t.Right)
+			}
+		}
+		return true
+	})
+	return writes
 }

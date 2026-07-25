@@ -366,7 +366,7 @@ func (s *Script) Optimize1() {
 					if Replace(t, &Block{
 						yy: t.yy,
 						Statements: []Statement{
-							&AStatement{yy: t.yy, Node: t.Expr},
+							exprStatement(t.yy, t.Expr),
 							t.Body.(Statement),
 						},
 					}) {
@@ -385,7 +385,7 @@ func (s *Script) Optimize1() {
 					if Replace(t, &Block{
 						yy: t.yy,
 						Statements: []Statement{
-							&AStatement{yy: t.yy, Node: t.Expr},
+							exprStatement(t.yy, t.Expr),
 							t.Else.(Statement),
 						},
 					}) {
@@ -396,7 +396,7 @@ func (s *Script) Optimize1() {
 						changed = true
 					}
 				case hasSideEffect(t.Expr):
-					Replace(t, &AStatement{yy: t.yy, Node: t.Expr})
+					Replace(t, exprStatement(t.yy, t.Expr))
 					changed = true
 				default:
 					Replace(t, &EmptyStatement{yy: t.yy})
@@ -407,12 +407,12 @@ func (s *Script) Optimize1() {
 			// If no aspect of the if statement has a side effect
 			// then we can just remove it.
 			if !hasSideEffect(t.Else) && !hasSideEffect(t.Body) {
-				Replace(t, &AStatement{yy: t.yy, Node: t.Expr})
+				Replace(t, exprStatement(t.yy, t.Expr))
 			}
 		case *While:
 			if isFalse(t.Expr) {
 				if hasSideEffect(t.Expr) {
-					Replace(t, &AStatement{yy: t.yy, Node: t.Expr})
+					Replace(t, exprStatement(t.yy, t.Expr))
 				} else {
 					Replace(t, &EmptyStatement{yy: t.yy})
 				}
@@ -450,4 +450,24 @@ func trimBinop(b *Binop) (Expression, bool) {
 		return b.Right, true
 	}
 	return b, changed
+}
+
+// exprStatement wraps an expression that is being MOVED out of some other node
+// (an if/while condition, a variable initializer) into a statement of its own,
+// keeping the parent pointer in step.
+//
+// Building &AStatement{Node: e} alone leaves e claiming the node it came from
+// as its parent, and Replace() only fixes the parent of the statement, not of
+// its child.  Any later pass that edits the tree through Parent() then patches
+// the DETACHED node and leaves the live one untouched.  That is precisely how
+// auto-inline came to emit a callee body twice: it inlined the call, wrote the
+// replacement into the discarded node, left the real statement still holding
+// the call, and inlined it again on the next fixpoint iteration -- so a
+// side-effecting callee ran twice (2026-07-25).
+func exprStatement(yy yySymType, e Expression) *AStatement {
+	a := &AStatement{yy: yy, Node: e}
+	if e != nil {
+		e.SetParent(a)
+	}
+	return a
 }
