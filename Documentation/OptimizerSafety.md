@@ -1096,6 +1096,69 @@ wrong answer in a RESULT test, the bug is in `Translate()` (or in the
 simulator).  If only the optimized run is wrong, the bug is in
 `Optimize()`.
 
+### 6a. A REQUIRED lowering must never live only in `Optimize()`
+
+If the emitted LSL is *invalid* without a transformation, that
+transformation is a lowering, not an optimization — it has to run on the
+no-optimize path too.  Two have been lost this way already:
+
+- `$init` block injection (fixed in `4f5a9d0`): `--noopt` silently
+  dropped every `$init` body.
+- eLSL's implicit string conversion, `"n=" + count` (2026-07-25): the
+  `(string)` cast was materialized only by `CheckUndefined`, which runs
+  from `Optimize()`.  `--noopt`, `--pp` and `--std` emitted a bare
+  `"n=" + count`, which SL rejects with `Type mismatch`.  The coercion
+  now lives in `coerceStringConcat` and `Translate()` calls
+  `CoerceStringConcats()` on the no-optimize path.
+
+When you add anything to `Optimize()`, ask: *is the output still valid,
+compilable LSL with this skipped?*  If not, it belongs in `Translate()`.
+
+### 6b. The tree can be right and the emitted text still wrong
+
+`Binop.String()` prints its operands with no precedence parentheses.
+User-written parentheses survive because the *parser* creates explicit
+`CompoundExpression` nodes for them — so the hazard is confined to
+Binops **synthesized by a pass**, or to a node whose operator a pass
+rewrites in place.
+
+This class is invisible to every existing test: `lslsim` executes the
+*tree*, which is correct, so RESULT tests pass.  Only the emitted text
+is wrong, and it usually still compiles — it just computes something
+else.  Both instances found on 2026-07-25 were confirmed against live
+Second Life:
+
+- `x << n -> x * 2^n` (`optimize-math.go`) rewrote the operator in place.
+  `<<` binds looser than `+`, `*` binds tighter, so `a + b << 2` emitted
+  `a + b * 4`: **32 became 17 in world.**
+- `arr[k - 1].X` (`optimize-expand-struct.go`) emitted
+  `llList2Integer(arr, 2 * k - 1)` — the wrong element, and for the
+  second field an index past the end, where the *write* form makes
+  `llListReplaceList` silently APPEND.
+
+**Rule:** when a pass makes an arbitrary expression an operand of an
+operator it was not already an operand of, wrap it with
+`parenOperand(e, op, isRightOperand)` (`script/precedence.go`).  The
+precedence table there mirrors the `%left`/`%right` block in
+`grammar.y`; keep the two in step.  Parentheses cost no bytecode, so
+err toward keeping them.
+
+To catch this class in a test, assert on the `OUTPUT:` section (which
+compares emitted text), not just `RESULT:`; better still, re-run
+lslparse's own output through the simulator.  See
+`test_cases/test-emit-precedence`.
+
+### 6c. SL's return check is syntactic
+
+Second Life's compiler rejects a value-returning function whose body can
+*syntactically* fall off the end, with `Not all code paths return a
+value` — and it does not know that a backward `jump` never falls
+through.  `TailRecursion` produces exactly that shape, which made the
+whole script **unuploadable** (not merely slower).
+`TerminateJumpEndedFunctions` appends an unreachable `return <zero>;`
+and must run after every elision pass, or the terminator is correctly
+identified as dead and swept back out.
+
 ## 7. Testing — How to Catch These Bugs Before Merge
 
 ### 7.1 The RESULT test pattern
