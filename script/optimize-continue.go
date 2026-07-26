@@ -51,8 +51,6 @@ func (s *Script) FixContinues() {
 	})
 }
 
-// insertContinueLabel appends a label node to the end of the loop body.
-// Handles *AStatement (scope wrapper), *Block, and single-statement bodies.
 // newContinueLabel builds the synthesized $continue target AND registers it in
 // the scope the jumps resolve against.
 //
@@ -71,6 +69,8 @@ func newContinueLabel(yy yySymType, label string) *Label {
 	return lbl
 }
 
+// insertContinueLabel appends a label node to the end of the loop body.
+// Handles *AStatement (scope wrapper), *Block, and single-statement bodies.
 func insertContinueLabel(loop Node, bodyPtr *Node, label string) {
 	// Unwrap AStatement scope wrapper to get at the inner block.
 	if as, ok := (*bodyPtr).(*AStatement); ok {

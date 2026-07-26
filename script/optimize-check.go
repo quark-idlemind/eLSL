@@ -403,9 +403,12 @@ func (s *Script) CheckWarns() {
 		//
 		// which SL compiles happily -- so `reached` became conditional and was
 		// LOST, and the loop form ran the next statement twice.  A null
-		// statement keeps the shape correct; the dead-branch elision then
-		// removes the whole `if` when the condition is pure, so this costs
-		// nothing in the normal case.
+		// statement keeps the shape correct.
+		//
+		// It is not always free: `if (g) $warn("dep");` emits `if (g) { }`,
+		// an empty branch the elision passes do not currently remove.  A few
+		// bytes of dead branch is the right trade against silently moving a
+		// statement into or out of a conditional.
 		Replace(n, &EmptyStatement{yy: n.YY()})
 		return true
 	})

@@ -181,10 +181,18 @@ func foldComponent(a Expression, op KeyWord, b Expression) Expression {
 	case '*':
 		v = av * bv
 	case '/':
+		// Same rule as evalFloatWide's '/': SL raises a runtime Math Error
+		// when the divisor is zero or the result is NaN, and the source form
+		// reproduces that.  The NaN arm is unreachable today -- both operands
+		// are finite constants and a zero divisor is already excluded -- but
+		// the two paths answer the same question and must not drift apart.
 		if bv == 0 {
 			return nil
 		}
 		v = av / bv
+		if v != v { // NaN
+			return nil
+		}
 	default:
 		return nil
 	}
