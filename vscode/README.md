@@ -6,13 +6,15 @@ A VS Code extension that continuously compiles, optimizes, and lints Linden Scri
 
 - **Continuous Syntax Linting (Real-time)**: Pipes your active editor code to `elslc` as you type (with a 500ms debounce) and displays syntax errors as red squiggly lines in the editor.
 - **Save to Compile**: Automatically compiles your code on save and writes the optimized script to a corresponding `*.lslo` file in the same directory.
-- **Output Logging**: Provides an output channel (`LSL Compiler & Optimizer`) to view compiler messages, execution logs, and output file writes.
+- **Run with elslsim**: Right-click any `.lsl` or `.lslo` file (or use the editor title play icon) to execute `elslsim <file>` and view live execution output in the `elslsim` output console.
+- **Output Logging**: Provides dedicated output channels (`LSL Compiler & Optimizer` and `elslsim`) to view compiler messages, execution logs, and output file writes.
 
 ## Configuration
 
-You can configure this extension in your VS Code settings under `LSL Parse Configuration`:
+You can configure this extension in your VS Code settings under `eLSL Configuration`:
 
 - `elslc.executablePath`: Path to your `elslc` executable. By default, it looks for `./elslc` in your workspace root, or `elslc` in your system `PATH`.
+- `elslc.elslsimExecutablePath`: Path to your `elslsim` executable. By default, it looks for `./elslsim` in your workspace root, or `elslsim` in your system `PATH`.
 - `elslc.pragmas`: Array of optimization pragmas. Defaults to `["shrink-names", "unused-params", "merge-vars", "auto-inline"]`.
 - `elslc.triggerOnSave`: Automatically compile on save and write `*.lslo` (Default: `true`).
 - `elslc.triggerOnChange`: Run real-time linting as you type (Default: `true`).

@@ -15,9 +15,47 @@
   "main": "./extension.js",
   "activationEvents": [
     "onLanguage:lsl",
-    "workspaceContains:**/*.lsl"
+    "workspaceContains:**/*.lsl",
+    "workspaceContains:**/*.lslo",
+    "onCommand:elslc.runElslsim"
   ],
   "contributes": {
+    "commands": [
+      {
+        "command": "elslc.compile",
+        "title": "Compile & Optimize LSL Script",
+        "category": "LSL"
+      },
+      {
+        "command": "elslc.runElslsim",
+        "title": "Run with elslsim",
+        "category": "LSL",
+        "icon": "$(play)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "elslc.runElslsim",
+          "when": "resourceExtname == .lsl || resourceExtname == .lslp || resourceExtname == .lslo",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "elslc.runElslsim",
+          "when": "resourceExtname == .lsl || resourceExtname == .lslp || resourceExtname == .lslo",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "elslc.runElslsim",
+          "when": "resourceExtname == .lsl || resourceExtname == .lslp || resourceExtname == .lslo",
+          "group": "navigation"
+        }
+      ]
+    },
     "configuration": {
       "title": "eLSL Configuration",
       "properties": {
@@ -53,6 +91,11 @@
           "type": "integer",
           "default": 500,
           "description": "Debounce delay (in milliseconds) before compiling on text change."
+        },
+        "elslc.elslsimExecutablePath": {
+          "type": "string",
+          "default": "./elslsim",
+          "description": "Path to the elslsim executable. Can be absolute, relative to the workspace root, or just the executable name if in your system PATH."
         }
       }
     }
