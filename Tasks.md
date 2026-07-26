@@ -164,8 +164,7 @@ Resolved by the history rewrite that produced this repository: every
 `/Users/<name>/` prefix became `~/`, in all commits rather than only at the tip.
 What remains is `/Users/me` and `/Users/you` in Helper-Design.md and
 Introduction.md, which are deliberate editor-configuration examples where a
-literal home directory shows the shape of the setting -- `hygiene_test.go` says
-so and leaves them alone.
+literal home directory shows the shape of the setting, and are left alone.
 
 ### T9. Untracked files awaiting a decision  -- NEW
 
