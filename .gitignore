@@ -58,4 +58,4 @@ simulator/magic
 # The elsl-library repo (github.com/quark-idlemind/elsl-library) is checked
 # out inside this tree for convenience; it is its own git repository.
 /elsl-library/
-/local/
+/LOCAL/
