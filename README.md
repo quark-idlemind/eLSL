@@ -1,10 +1,11 @@
-# lslparse
+# eLSL
 
 There is an [Introduction guide](Documentation/Introduction.md), which walks through
 installing the tools and setting things up for use with Second Life.
 
-**lslparse** is a transpiler and optimizer for Second Life scripting.  It
-transforms **eLSL** (extended LSL) into standard, runnable LSL: you write
+**eLSL** is a transpiler, optimizer, simulator and editing environment for
+Second Life scripting.  It transforms **eLSL** (extended LSL) into standard,
+runnable LSL: you write
 with modern language features -- constants, switch statements, structs,
 formatted strings, list slicing -- and a multi-pass optimizer emits plain
 LSL that is usually *smaller* than what you would write by hand.
@@ -60,7 +61,7 @@ default {
 }
 ```
 
-## Why use lslparse?
+## Why use eLSL?
 
 - **Write cleaner, more maintainable code** with constants, enums, switch
   statements, inline functions, structs, string/list slicing, formatted
@@ -157,14 +158,17 @@ editor, and setting up your `~/.lslrc` and `helper.conf`.
 
 ### Building and Installing
 
-lslparse is written in [Go](https://go.dev).  With a Go toolchain installed:
+eLSL is written in [Go](https://go.dev).  With a Go toolchain installed:
 
 ```sh
-git clone https://github.com/quark-idlemind/elsl
-cd lslparse
+git clone https://github.com/quark-idlemind/eLSL
+cd eLSL
 make            # builds the lslparse binary in the repo root
 make install    # or: install it with `go install`
 ```
+
+The repository and the language are **eLSL**; the commands it builds are still
+named `lslparse`, `lslhelper`, `lslimport` and `lslsim`.
 
 ### Basic Usage
 
@@ -2293,15 +2297,17 @@ integer _1;default{state_entry(){integer _2;llOwnerSay("hello");_2=42;llOwnerSay
 
 ## Development and Credits
 
-**lslparse** was originally written by **Quark Idlemind** to make
-writing LSL less painful. The new syntax was heavily inspired by
-the [Go programming language](https://golang.org). Over time it
-evolved to include a comprehensive optimization pipeline.
+**eLSL** was originally written by **Quark Idlemind** to make writing
+LSL less painful, under the name **lslparse** -- which it outgrew, being
+a transpiler, optimizer, simulator and editing environment rather than a
+parser. The new syntax was heavily inspired by the
+[Go programming language](https://golang.org). Over time it evolved to
+include a comprehensive optimization pipeline.
 
 More recently, Quark has used agentic coding techniques to refactor
 and significantly enhance the tool. Quark also studied Sei Lisa's
 excellent [LSL-PyOptimizer](https://github.com/Sei-Lisa/LSL-PyOptimizer)
-for additional optimization ideas that were missing from **lslparse**.
+for additional optimization ideas that were missing from **eLSL**.
 
 ## See Also
 
