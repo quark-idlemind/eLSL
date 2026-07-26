@@ -11,7 +11,7 @@ import (
 
 func TestLoadConfigDefaults(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+	t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
 
 	cfg, args, err := loadConfig([]string{"src.lsl"})
 	if err != nil {
@@ -32,7 +32,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 
 func TestLoadConfigHistoryOnly(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+	t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
 
 	// An explicit --history alone does not also turn on --mirror.
 	cfg, _, err := loadConfig([]string{"--history", "src.lsl"})
@@ -53,7 +53,7 @@ func TestLoadConfigDataDirFromConfig(t *testing.T) {
 	if err := os.WriteFile(confPath, []byte("data-dir = "+filepath.Join(dir, "data")+"\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+	t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
 
 	cfg, _, err := loadConfig([]string{"--config", confPath, "src.lsl"})
 	if err != nil {
@@ -66,7 +66,7 @@ func TestLoadConfigDataDirFromConfig(t *testing.T) {
 
 func TestRunImportsToMirror(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+	t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
 	src := filepath.Join(dir, "src.lsl")
 	if err := os.WriteFile(src, []byte("// include\n"), 0644); err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestRunImportsToMirror(t *testing.T) {
 
 func TestRunUsageError(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+	t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
 	var stdout, stderr bytes.Buffer
 	code := run(nil, &stdout, &stderr)
 	if code != 2 {
@@ -110,7 +110,7 @@ func TestRunUsageError(t *testing.T) {
 
 func TestRunHelp(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+	t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"--help"}, &stdout, &stderr)
 	if code != 0 {

@@ -103,7 +103,7 @@ func loadConfig(argv []string) (*Config, []string, error) {
 
 func loadConfigTo(argv []string, usage io.Writer) (*Config, []string, error) {
 	cfg := &Config{
-		DataDir: lslconfig.FirstNonEmpty(os.Getenv("LSL_HELPER_DATA"), lslconfig.DefaultDataDir()),
+		DataDir: lslconfig.FirstNonEmpty(os.Getenv("ELSL_HELPER_DATA"), lslconfig.DefaultDataDir()),
 	}
 
 	set := getopt.New()

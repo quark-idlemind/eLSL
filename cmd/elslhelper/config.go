@@ -95,13 +95,13 @@ func loadConfigTo(argv []string, usage io.Writer) (*Config, []string, error) {
 	// variables.  The config file and then the command line override these.
 	cfg := &Config{
 		Editor:   lslconfig.FirstNonEmpty(os.Getenv("VISUAL"), os.Getenv("EDITOR"), "vi"),
-		Terminal: os.Getenv("LSL_HELPER_TERMINAL"),
+		Terminal: os.Getenv("ELSL_HELPER_TERMINAL"),
 		Title:    "%s", // default: the bare script name; "" disables titling
 		ELSLC:    lslconfig.FirstNonEmpty(os.Getenv("ELSLC"), elslcDef),
 		Poll:     250 * time.Millisecond,
-		Log:      lslconfig.FirstNonEmpty(os.Getenv("LSL_HELPER_LOG"), defaultLogPath()),
-		Launcher: os.Getenv("LSL_HELPER_LAUNCHER"),
-		DataDir:  lslconfig.FirstNonEmpty(os.Getenv("LSL_HELPER_DATA"), lslconfig.DefaultDataDir()),
+		Log:      lslconfig.FirstNonEmpty(os.Getenv("ELSL_HELPER_LOG"), defaultLogPath()),
+		Launcher: os.Getenv("ELSL_HELPER_LAUNCHER"),
+		DataDir:  lslconfig.FirstNonEmpty(os.Getenv("ELSL_HELPER_DATA"), lslconfig.DefaultDataDir()),
 	}
 
 	// Use an explicit getopt.Set so we can print usage for --help.  getopt

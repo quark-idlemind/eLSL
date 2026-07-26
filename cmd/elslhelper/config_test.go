@@ -14,7 +14,7 @@ func TestLoadConfigPrecedence(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Isolate from any real default config; --config supplies the test file.
-	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+	t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
 
 	// Config provides the values; positional arg is the viewer file.
 	cfg, args, err := loadConfig([]string{"--config", path, "viewer.lsl"})
@@ -55,7 +55,7 @@ func TestLoadConfigUnknownKey(t *testing.T) {
 	if err := os.WriteFile(path, []byte("magic = //@\neditor = ok\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+	t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
 	cfg, _, err := loadConfig([]string{"--config", path, "viewer.lsl"})
 	if err != nil {
 		t.Fatalf("unexpected error for unknown key: %v", err)
@@ -78,7 +78,7 @@ func TestSaveSliceForms(t *testing.T) {
 		{[]string{"--save", "none", "v.lsl"}, nil},
 	} {
 		// Point at a non-existent config so no helper.conf interferes.
-		t.Setenv("LSL_HELPER_CONFIG", filepath.Join(t.TempDir(), "absent.conf"))
+		t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(t.TempDir(), "absent.conf"))
 		cfg, _, err := loadConfig(tt.argv)
 		if err != nil {
 			t.Fatalf("loadConfig(%v): %v", tt.argv, err)
@@ -105,7 +105,7 @@ func TestHistorySaveDefault(t *testing.T) {
 		{[]string{"--save", "both", "--history-save", "lsl", "v.lsl"}, []string{"lsl"}},
 		{[]string{"--save", "both", "--history-save", "none", "v.lsl"}, nil},
 	} {
-		t.Setenv("LSL_HELPER_CONFIG", filepath.Join(t.TempDir(), "absent.conf"))
+		t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(t.TempDir(), "absent.conf"))
 		cfg, _, err := loadConfig(tt.argv)
 		if err != nil {
 			t.Fatalf("loadConfig(%v): %v", tt.argv, err)
@@ -128,7 +128,7 @@ func TestPathSepDefault(t *testing.T) {
 		{[]string{"--path-sep", "v.lsl"}, ";"},
 		{[]string{"--path-sep=:", "v.lsl"}, ":"},
 	} {
-		t.Setenv("LSL_HELPER_CONFIG", filepath.Join(t.TempDir(), "absent.conf"))
+		t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(t.TempDir(), "absent.conf"))
 		cfg, _, err := loadConfig(tt.argv)
 		if err != nil {
 			t.Fatalf("loadConfig(%v): %v", tt.argv, err)
@@ -144,7 +144,7 @@ func TestPathSepDefault(t *testing.T) {
 	if err := os.WriteFile(path, []byte("path-sep = :\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+	t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
 	cfg, _, err := loadConfig([]string{"--config", path, "v.lsl"})
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestPathSepDefault(t *testing.T) {
 // TestFlattenFlags checks that a single --flags carrying several whitespace-
 // separated arguments is split into individual arguments.
 func TestFlattenFlags(t *testing.T) {
-	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(t.TempDir(), "absent.conf"))
+	t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(t.TempDir(), "absent.conf"))
 	cfg, _, err := loadConfig([]string{"--flags", "--norc -D NAME=1", "v.lsl"})
 	if err != nil {
 		t.Fatal(err)

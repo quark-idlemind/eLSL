@@ -17,7 +17,7 @@ import (
 // $ELSL_HELPER_CONFIG and otherwise using $XDG_CONFIG_HOME/elsl/helper.conf
 // (falling back to ~/.config/...).
 func ConfigPath() string {
-	if p := os.Getenv("LSL_HELPER_CONFIG"); p != "" {
+	if p := os.Getenv("ELSL_HELPER_CONFIG"); p != "" {
 		return ExpandPath(p)
 	}
 	return filepath.Join(paths.Config(), "helper.conf")

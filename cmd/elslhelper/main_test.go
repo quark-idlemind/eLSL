@@ -9,8 +9,8 @@ import (
 
 func TestRunUsageError(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
-	t.Setenv("LSL_HELPER_LOG", filepath.Join(dir, "helper.log"))
+	t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+	t.Setenv("ELSL_HELPER_LOG", filepath.Join(dir, "helper.log"))
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	code := run(nil, &stdout, &stderr)
@@ -24,8 +24,8 @@ func TestRunUsageError(t *testing.T) {
 
 func TestRunViewerReadError(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
-	t.Setenv("LSL_HELPER_LOG", filepath.Join(dir, "helper.log"))
+	t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+	t.Setenv("ELSL_HELPER_LOG", filepath.Join(dir, "helper.log"))
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	missing := filepath.Join(dir, "missing.lsl")
@@ -40,8 +40,8 @@ func TestRunViewerReadError(t *testing.T) {
 
 func TestRunHelp(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("LSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
-	t.Setenv("LSL_HELPER_LOG", filepath.Join(dir, "helper.log"))
+	t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+	t.Setenv("ELSL_HELPER_LOG", filepath.Join(dir, "helper.log"))
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"--help"}, &stdout, &stderr)
 	if code != 0 {
