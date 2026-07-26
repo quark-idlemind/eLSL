@@ -9,13 +9,13 @@ import (
 	"github.com/quark-idlemind/elsl/script"
 )
 
-// runLSLParse is the indirection used to invoke lslparse.  It is a variable so
+// runELSLC is the indirection used to invoke elslc.  It is a variable so
 // tests can stub the external call.
-var runLSLParse = script.EncodeDataExternal
+var runELSLC = script.EncodeDataExternal
 
-// lookLSLParse finds the lslparse binary on PATH.
-func lookLSLParse() (string, error) {
-	return exec.LookPath("lslparse")
+// lookELSLC finds the elslc binary on PATH.
+func lookELSLC() (string, error) {
+	return exec.LookPath("elslc")
 }
 
 // encode runs the eLSL through lslparse, producing the comment-wrapped output
@@ -35,7 +35,7 @@ func encode(content []byte, name string, cfg *Config) ([]byte, error) {
 		flags = append(flags, "--obs")
 	}
 	flags = append(flags, cfg.Flags...)
-	return runLSLParse(content, flags...)
+	return runELSLC(content, flags...)
 }
 
 // writeViewer writes data to the viewer's temp file.  By default it writes a

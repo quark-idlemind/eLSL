@@ -37,7 +37,7 @@ type Config struct {
 	Fg        string        `getopt:"--fg=COLOR         terminal foreground color (OSC; not Terminal.app)"`
 	WorkDir   string        `getopt:"--workdir=PATH     run lslparse and the editor here (default: mirror dir)"`
 	GUI       bool          `getopt:"--gui              launch the editor directly (no terminal)"`
-	LSLParse  string        `getopt:"--lslparse=PATH    path to the lslparse binary"`
+	ELSLC     string        `getopt:"--elslc=PATH       path to the elslc binary"`
 	NameRegex string        `getopt:"--name-regex=RE    regex whose group 1 is the script name"`
 	PathSep   string        `getopt:"--path-sep?=CHAR   split the script name into directories on CHAR"`
 	Always    bool          `getopt:"--always           transform even without the magic marker"`
@@ -89,9 +89,9 @@ func loadConfig(argv []string) (*Config, []string, error) {
 }
 
 func loadConfigTo(argv []string, usage io.Writer) (*Config, []string, error) {
-	lslDef := script.LSLParsePath
-	if p, err := lookLSLParse(); err == nil {
-		lslDef = p
+	elslcDef := script.ELSLCPath
+	if p, err := lookELSLC(); err == nil {
+		elslcDef = p
 	}
 
 	// Lowest-precedence layer: built-in defaults overlaid with environment
@@ -100,7 +100,7 @@ func loadConfigTo(argv []string, usage io.Writer) (*Config, []string, error) {
 		Editor:   lslconfig.FirstNonEmpty(os.Getenv("VISUAL"), os.Getenv("EDITOR"), "vi"),
 		Terminal: os.Getenv("LSL_HELPER_TERMINAL"),
 		Title:    "%s", // default: the bare script name; "" disables titling
-		LSLParse: lslconfig.FirstNonEmpty(os.Getenv("LSLPARSE"), lslDef),
+		ELSLC:    lslconfig.FirstNonEmpty(os.Getenv("ELSLC"), elslcDef),
 		Poll:     250 * time.Millisecond,
 		Log:      lslconfig.FirstNonEmpty(os.Getenv("LSL_HELPER_LOG"), defaultLogPath()),
 		Launcher: os.Getenv("LSL_HELPER_LAUNCHER"),
@@ -146,7 +146,7 @@ func loadConfigTo(argv []string, usage io.Writer) (*Config, []string, error) {
 	args := set.Args()
 
 	// Normalize the resolved values.
-	cfg.LSLParse = lslconfig.ExpandPath(cfg.LSLParse)
+	cfg.ELSLC = lslconfig.ExpandPath(cfg.ELSLC)
 	cfg.Launcher = lslconfig.ExpandPath(cfg.Launcher)
 	cfg.DataDir = lslconfig.ExpandPath(cfg.DataDir)
 	cfg.WorkDir = lslconfig.ExpandPath(cfg.WorkDir)

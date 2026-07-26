@@ -31,11 +31,11 @@ func newTestWatcher(t *testing.T, transform bool) (*watcher, string, string) {
 }
 
 func TestProcessTransform(t *testing.T) {
-	saved := runLSLParse
-	runLSLParse = func(data []byte, flags ...string) ([]byte, error) {
+	saved := runELSLC
+	runELSLC = func(data []byte, flags ...string) ([]byte, error) {
 		return append([]byte("ENC:"), data...), nil
 	}
-	defer func() { runLSLParse = saved }()
+	defer func() { runELSLC = saved }()
 
 	w, scratch, viewer := newTestWatcher(t, true)
 	if err := os.WriteFile(scratch, []byte("body"), 0644); err != nil {
@@ -63,11 +63,11 @@ func TestProcessPassthrough(t *testing.T) {
 }
 
 func TestProcessSkipsOnLSLParseFailure(t *testing.T) {
-	saved := runLSLParse
-	runLSLParse = func(data []byte, flags ...string) ([]byte, error) {
+	saved := runELSLC
+	runELSLC = func(data []byte, flags ...string) ([]byte, error) {
 		return []byte("Failed: boom"), os.ErrNotExist
 	}
-	defer func() { runLSLParse = saved }()
+	defer func() { runELSLC = saved }()
 
 	w, scratch, viewer := newTestWatcher(t, true)
 	if err := os.WriteFile(scratch, []byte("body"), 0644); err != nil {
@@ -84,11 +84,11 @@ func TestProcessSkipsOnLSLParseFailure(t *testing.T) {
 }
 
 func TestProcessAdoptsMagicMidSession(t *testing.T) {
-	saved := runLSLParse
-	runLSLParse = func(data []byte, flags ...string) ([]byte, error) {
+	saved := runELSLC
+	runELSLC = func(data []byte, flags ...string) ([]byte, error) {
 		return append([]byte("ENC:"), data...), nil
 	}
-	defer func() { runLSLParse = saved }()
+	defer func() { runELSLC = saved }()
 
 	// Started without the magic marker (passthrough).
 	w, scratch, viewer := newTestWatcher(t, false)
@@ -118,11 +118,11 @@ func TestProcessAdoptsMagicMidSession(t *testing.T) {
 }
 
 func TestProcessLibVetoesTransform(t *testing.T) {
-	saved := runLSLParse
-	runLSLParse = func(data []byte, flags ...string) ([]byte, error) {
+	saved := runELSLC
+	runELSLC = func(data []byte, flags ...string) ([]byte, error) {
 		return append([]byte("ENC:"), data...), nil
 	}
-	defer func() { runLSLParse = saved }()
+	defer func() { runELSLC = saved }()
 
 	// Started in transform mode, but a "//@ lib" directive marks the script as
 	// a library: the save is copied verbatim, never run through lslparse.
@@ -140,12 +140,12 @@ func TestProcessLibVetoesTransform(t *testing.T) {
 
 func TestProcessUsesDeclaredName(t *testing.T) {
 	var gotFlags []string
-	saved := runLSLParse
-	runLSLParse = func(data []byte, flags ...string) ([]byte, error) {
+	saved := runELSLC
+	runELSLC = func(data []byte, flags ...string) ([]byte, error) {
 		gotFlags = flags
 		return data, nil
 	}
-	defer func() { runLSLParse = saved }()
+	defer func() { runELSLC = saved }()
 
 	w, scratch, _ := newTestWatcher(t, true) // startup name is "S"
 	if err := os.WriteFile(scratch, []byte("//@ path: Declared\ndefault{}"), 0644); err != nil {
@@ -167,12 +167,12 @@ func TestProcessUsesDeclaredName(t *testing.T) {
 
 func TestProcessHashGuard(t *testing.T) {
 	var calls int
-	saved := runLSLParse
-	runLSLParse = func(data []byte, flags ...string) ([]byte, error) {
+	saved := runELSLC
+	runELSLC = func(data []byte, flags ...string) ([]byte, error) {
 		calls++
 		return data, nil
 	}
-	defer func() { runLSLParse = saved }()
+	defer func() { runELSLC = saved }()
 
 	w, scratch, _ := newTestWatcher(t, true)
 	if err := os.WriteFile(scratch, []byte("body"), 0644); err != nil {
@@ -187,7 +187,7 @@ func TestProcessHashGuard(t *testing.T) {
 	}
 	w.processIfChanged()
 	if calls != 1 {
-		t.Errorf("runLSLParse called %d times, want 1 (hash guard)", calls)
+		t.Errorf("runELSLC called %d times, want 1 (hash guard)", calls)
 	}
 }
 
@@ -203,13 +203,13 @@ func TestProcessRerunsOnDepChange(t *testing.T) {
 	}
 
 	var calls int
-	saved := runLSLParse
-	runLSLParse = func(data []byte, flags ...string) ([]byte, error) {
+	saved := runELSLC
+	runELSLC = func(data []byte, flags ...string) ([]byte, error) {
 		calls++
 		out := "//# depend: " + inc + "\nENC:" + string(data)
 		return []byte(out), nil
 	}
-	defer func() { runLSLParse = saved }()
+	defer func() { runELSLC = saved }()
 
 	w, scratch, viewer := newTestWatcher(t, true)
 	if err := os.WriteFile(scratch, []byte("body"), 0644); err != nil {
@@ -218,7 +218,7 @@ func TestProcessRerunsOnDepChange(t *testing.T) {
 
 	w.processIfChanged()
 	if calls != 1 {
-		t.Fatalf("first pass: runLSLParse called %d times, want 1", calls)
+		t.Fatalf("first pass: runELSLC called %d times, want 1", calls)
 	}
 	if got, _ := os.ReadFile(viewer); string(got) != "ENC:body" {
 		t.Errorf("viewer = %q, want %q (depend marker must be stripped)", got, "ENC:body")
@@ -235,13 +235,13 @@ func TestProcessRerunsOnDepChange(t *testing.T) {
 	}
 	w.processIfChanged()
 	if calls != 2 {
-		t.Fatalf("after dep change: runLSLParse called %d times, want 2", calls)
+		t.Fatalf("after dep change: runELSLC called %d times, want 2", calls)
 	}
 
 	// Nothing changed since; no further re-run.
 	w.processIfChanged()
 	if calls != 2 {
-		t.Errorf("steady state: runLSLParse called %d times, want 2", calls)
+		t.Errorf("steady state: runELSLC called %d times, want 2", calls)
 	}
 }
 
@@ -249,11 +249,11 @@ func TestProcessRerunsOnDepChange(t *testing.T) {
 // real eLSL script (magic marker present and not a "//@ lib" library); plain
 // and library scripts store just the .lsl entry, which already is the source.
 func TestProcessElslRetention(t *testing.T) {
-	saved := runLSLParse
-	runLSLParse = func(data []byte, flags ...string) ([]byte, error) {
+	saved := runELSLC
+	runELSLC = func(data []byte, flags ...string) ([]byte, error) {
 		return append([]byte("ENC:"), data...), nil
 	}
-	defer func() { runLSLParse = saved }()
+	defer func() { runELSLC = saved }()
 
 	for _, tt := range []struct {
 		label    string

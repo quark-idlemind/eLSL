@@ -9,12 +9,12 @@ import (
 
 func TestEncodeFlags(t *testing.T) {
 	var gotFlags []string
-	saved := runLSLParse
-	runLSLParse = func(data []byte, flags ...string) ([]byte, error) {
+	saved := runELSLC
+	runELSLC = func(data []byte, flags ...string) ([]byte, error) {
 		gotFlags = flags
 		return data, nil
 	}
-	defer func() { runLSLParse = saved }()
+	defer func() { runELSLC = saved }()
 
 	cfg := &Config{Obs: true, Flags: []string{"--norc"}}
 	if _, err := encode([]byte("x"), "Greeter", cfg); err != nil {

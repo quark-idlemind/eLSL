@@ -47,8 +47,8 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	}
 	viewer := args[0]
 
-	// Point script.EncodeDataExternal at the resolved lslparse binary.
-	script.LSLParsePath = cfg.LSLParse
+	// Point script.EncodeDataExternal at the resolved elslc binary.
+	script.ELSLCPath = cfg.ELSLC
 
 	fileData, err := os.ReadFile(viewer)
 	if err != nil {
