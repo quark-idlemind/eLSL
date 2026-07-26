@@ -1434,8 +1434,61 @@ The general rule is that if the optimizer detects an operation that
 will always cause a runtime error it should flag it as a compile
 time error.
 
-The audit memo at
-`~/.claude/projects/-elsl-project/memory/project_optimizer_audit.md`
-(when present) tracks audited passes, remaining suspects, and probe
-techniques.  Reading it before starting new optimizer work will save
-you rediscovery.
+## 14. A boolean context is where only truthiness is read
+
+`isBoolContext` (optimize-const.go) is the licence for every rewrite that
+preserves *whether* a value is true while changing *what* it is: `n != 0 ->
+n`, `0 != n -> n`, `n != m -> n ^ m`, `x || 0 -> x`.  It answers yes for an
+`if` / `while` / `do` / `for` condition, the operand of `!`, and either
+operand of `&&` or `||`.
+
+Two properties of that list are load-bearing:
+
+- **`&&`/`||` operands qualify unconditionally.**  Those operators yield 0 or
+  1 whatever their inputs, so an operand's exact value is never observable no
+  matter what encloses the expression.  The check does not need to recurse
+  outward.
+- **Parentheses are nodes.**  Source parentheses become real
+  `CompoundExpression` nodes, so a check that reads only the immediate parent
+  reports false for `!(0 || x)` while reporting true for `if (0 || x)` -- the
+  `if` parens are statement syntax, not a node.  `isBoolContext` climbs past
+  them.
+
+The rewrites are NOT valid in a value context.  `0 || 5` is `1`, not `5`, so
+`integer w = x || 0;` must keep its `||`.  This is the whole reason the guard
+exists, and it is why the `||` identities are listed separately from `x ^ 0`
+and `x | 0`, which hold everywhere because zero really is the identity
+element for those operators.
+
+One interaction to keep in mind: `!` is a boolean context, so rewrites fire
+underneath it, and `n != m -> n ^ m` firing there strands `fixNotPrefix`,
+which turns `!(a != b)` into `a == b` by negating the comparison.  `^` has no
+negation, leaving the larger `!(a ^ b)`.  That rewrite therefore declines
+when its consumer is a `!` (`consumerIsNot`).
+
+Because LSL's `||` and `&&` do not short-circuit, dropping a constant operand
+never loses a side effect: the surviving operand was going to be evaluated
+either way.
+
+## 15. Flattening a nested block is safe only when it declares nothing
+
+`FlattenBlocks` (optimize-flatten.go) splices a bare nested block into its
+parent statement list.  LSL scopes only declarations and its labels are
+function-scoped, so a block that declares nothing cannot capture anything and
+the braces carry no meaning -- but a block that DOES declare must be left
+alone, or merging its names into the parent scope collides with another
+declaration of the same name.
+
+The subtlety that broke the first version: `Block.Statements` holds
+`*AStatement` wrappers, not the nodes, so a `st.(*VariableDecl)` test matches
+nothing and every declaring block is spliced.  The declaration test has to
+unwrap.  The symptom was output that failed to re-parse with "redeclaration
+of ...", which is exactly the class of failure a RESULT test cannot see.
+
+Structural braces are not candidates: the pass only considers a block whose
+parent is itself a `*Block` and which appears in that parent's statement
+list, so a function/event body or an if/while body is never touched.
+
+The audit memo in the project's private memory directory (when present)
+tracks audited passes, remaining suspects, and probe techniques.  Reading it
+before starting new optimizer work will save you rediscovery.

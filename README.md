@@ -1326,7 +1326,7 @@ the pragma, string lexing is unchanged.
 | Builtin              | Meaning                                              |
 |----------------------|------------------------------------------------------|
 | `$len(expr)`         | Length of a string, list, or `$data` key count; folded to a constant when the argument is constant |
-| `$char(N)`           | Integer to single-character string literal           |
+| `$char(N)`           | Code point `N` as a single-character string literal; exactly `llChar(N)` (see below) |
 | `__LINE__`           | Current source line number as an integer constant    |
 | `__PATH__`           | Current source file path as a string constant        |
 | `__DATE__`           | Build date/time as a string (`YYYY:MM:DD-HH:MM:SS`) |
@@ -1334,6 +1334,21 @@ the pragma, string lexing is unchanged.
 | `$getPrimNames(...)` | Generate prim-detection helper functions             |
 | `$used(func)`        | Weak function reference: TRUE if `func` survives dead-code elimination, FALSE if it was elided (see below) |
 | `$warn("msg")`       | Emit "msg" as a `// warning:` comment ahead of the generated code if the directive survives dead-code elimination; the directive itself is removed.  Deprecation notices: a library function containing `$warn(...)` warns exactly when a script actually uses it.  Duplicates (e.g. from inlining) are reported once; under `#pragma no-optimize` nothing is elided, so every `$warn` fires |
+
+`$char(N)` predates `llChar` existing in LSL, and the two must agree: it
+folds to the UTF-8 encoding of code point `N`, yielding U+FFFD for a
+surrogate or an out-of-range value and the empty string for 0, exactly as
+`llChar` does.
+
+> **Changed 2026-07:** `$char` used to pack `N`'s bytes big-endian, which
+> agreed with `llChar` only below 128 -- `$char(0x2123)` produced the two
+> characters `"!#"` rather than U+2123, and `$char(233)` produced a lone
+> 0xE9 byte, not valid UTF-8.  Code that relied on the packing to build a
+> multi-byte string needs `$char` per character, or arithmetic of its own.
+
+A value with no LSL literal spelling -- tab, CR, or NUL, where `\t` is four
+spaces and `\r` is the letter `r` -- falls back to a runtime `llChar` call
+rather than corrupting the literal.
 
 ### $used -- Weak Function References
 
@@ -1500,6 +1515,25 @@ variable that are overwritten before the variable is ever read are removed.
 Side effects on the right-hand side are preserved the same way as for
 unused-variable elision.
 
+### Nested Block Flattening
+
+The eLSL expansions wrap their lowerings in a block so any temporaries they
+need are scoped (`$range`'s counters, `$find`'s index arithmetic, the
+slice-assign index temps).  When an expansion needs no temporaries -- or the
+optimizer elides the ones it made -- what is left is a block that only groups
+statements.  LSL gives it no meaning, but it hides its contents from every
+pass that reasons over a single statement list, so a store followed by an
+unconditional overwrite is not seen as dead and a declaration cannot merge
+with its initializer.
+
+A bare nested block that declares nothing is therefore spliced into its
+parent.  A block that *does* declare is left alone: merging its names into
+the parent scope can collide with another declaration of the same name.
+
+This is why compiling lslparse's own output used to produce smaller code than
+the first compile did -- re-parsing flattens nothing, but the second compile
+sees one statement list.
+
 ### Identity Simplifications
 
 Calls that are equivalent to a no-op are replaced with the argument directly:
@@ -1552,11 +1586,37 @@ equivalents:
 |-------------------|-----------|--------------|------------------------------|
 | `n == 0`          | `!n`      | ~4 bytes     | integer operand              |
 | `n != 0`          | `n`       | ~10 bytes    | boolean context only         |
-| `n != m`          | `n ^ m`   | ~4 bytes     | integer, boolean context, no side effects |
+| `0 != n`          | `n`       | ~10 bytes    | boolean context only, integer operand |
+| `n != m`          | `n ^ m`   | ~4 bytes     | integer, boolean context, no side effects; not under a `!` |
+| `x \|\| 0`, `0 \|\| x` | `x`  | ~12 bytes    | boolean context only         |
 | `a == a`          | `1`       | --           | same variable both sides, INTEGER/STRING/KEY/LIST only |
 | `a != a`          | `0`       | --           | same variable both sides, INTEGER/STRING/KEY/LIST only |
 | `1 == (a == b)`   | `a == b`  | ~4 bytes     | 1 compared to any comparison/boolean op |
 | `(a == b) == 1`   | `a == b`  | ~4 bytes     | symmetric form               |
+
+A *boolean context* is one that reads only the truthiness of a value: an
+`if` / `while` / `do` / `for` condition, the operand of `!`, and either
+operand of `&&` or `||`.  The last of those holds no matter what encloses the
+`&&`/`||` itself, because those operators always yield 0 or 1.
+
+`x || 0` is boolean-context-only for the same reason: `||` yields 0 or 1, so
+`0 || 5` is `1`, not `5`, and the rewrite would change the value anywhere the
+value is actually used.  LSL's `||` does not short-circuit, so the surviving
+operand is evaluated either way and no side effect is lost.
+
+Two identities hold in **every** context, since zero is the identity element
+for both operators and the value is unchanged rather than merely the
+truthiness:
+
+| Original                | Optimized |
+|-------------------------|-----------|
+| `x ^ 0`, `0 ^ x`        | `x`       |
+| `x \| 0`, `0 \| x`      | `x`       |
+
+`!` applied to an integer constant is folded to a constant.  That is the
+residue `!$used(F)` leaves once `$used` resolves, so without the fold a
+guarded-out feature shipped as dead code -- in the one construct whose whole
+purpose is to remove unused features.
 
 The `a == a` / `a != a` self-compare fold is **not** applied to FLOAT,
 VECTOR, or QUATERNION operands: a FLOAT (or a vector/quaternion holding one)
