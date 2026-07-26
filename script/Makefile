@@ -70,9 +70,9 @@ auto/test%:
 test%:
 	go test --tests $@
 
-LSLPARSE=$(shell which lslparse)
+ELSLC=$(shell which elslc)
 otest%:
-	autocmd --clear ${LSLPARSE} test_cases/$@ -- ${LSLPARSE} test_cases/$@
+	autocmd --clear ${ELSLC} test_cases/$@ -- ${ELSLC} test_cases/$@
 
 side-effect.go: NoSideEffect.txt HasSideEffect.txt side-effect.sh
 	./side-effect.sh > side-effect.go

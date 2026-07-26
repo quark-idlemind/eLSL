@@ -22,7 +22,7 @@ import (
 	"github.com/quark-idlemind/elsl/script/definitions"
 )
 
-type lslparseFlags struct {
+type elslcFlags struct {
 	Verbose     bool          `getopt:"-v display additional information"`
 	Include     []string      `getopt:"--include -I=PATH[,...] include paths"`
 	Preamble    []string      `getopt:"--preamble=PATH[,...] always parse PATH"`
@@ -49,8 +49,8 @@ type lslparseFlags struct {
 	Deps        bool          `getopt:"--deps emit a '//# depend:' line for each included file"`
 }
 
-func defaultFlags() *lslparseFlags {
-	return &lslparseFlags{
+func defaultFlags() *elslcFlags {
+	return &elslcFlags{
 		DefCache:  definitions.Cache,
 		DefSource: definitions.Source,
 		DefAge:    time.Hour * 24,
@@ -72,7 +72,7 @@ func expandPath(path string) string {
 	return os.ExpandEnv(path)
 }
 
-func findRC(path string, flags *lslparseFlags, set *getopt.Set, stderr io.Writer) {
+func findRC(path string, flags *elslcFlags, set *getopt.Set, stderr io.Writer) {
 	dir, err := filepath.Abs(path)
 	if err != nil {
 		panic(err)
@@ -180,15 +180,15 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
-func parseArgs(argv []string, stderr io.Writer) (*lslparseFlags, *getopt.Set, []string, int) {
+func parseArgs(argv []string, stderr io.Writer) (*elslcFlags, *getopt.Set, []string, int) {
 	flags := defaultFlags()
 	set := getopt.New()
-	set.SetProgram("lslparse")
+	set.SetProgram("elslc")
 	if err := options.RegisterSet("", flags, set); err != nil {
 		fmt.Fprintln(stderr, err)
 		return nil, nil, nil, 2
 	}
-	if err := set.Getopt(append([]string{"lslparse"}, argv...), nil); err != nil {
+	if err := set.Getopt(append([]string{"elslc"}, argv...), nil); err != nil {
 		fmt.Fprintln(stderr, err)
 		set.PrintUsage(stderr)
 		return nil, nil, nil, 1

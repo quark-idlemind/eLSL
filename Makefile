@@ -1,28 +1,28 @@
-all: lslparse lslhelper lslimport lslsim
+all: elslc elslhelper elslimport elslsim
 
-install: lslparse/install lslhelper/install lslimport/install lslsim/install
-lslparse:
+install: elslc/install elslhelper/install elslimport/install elslsim/install
+elslc:
 	(cd script && make)
-	go build -buildvcs=false ./cmd/lslparse
+	go build -buildvcs=false ./cmd/elslc
 
-lslparse/install:
+elslc/install:
 	(cd script && make)
-	go install -buildvcs=false ./cmd/lslparse
+	go install -buildvcs=false ./cmd/elslc
 
-lslhelper:
-	go build -buildvcs=false ./cmd/lslhelper
+elslhelper:
+	go build -buildvcs=false ./cmd/elslhelper
 
-lslhelper/install:
-	go install -buildvcs=false ./cmd/lslhelper
+elslhelper/install:
+	go install -buildvcs=false ./cmd/elslhelper
 
-lslimport:
-	go build -buildvcs=false ./cmd/lslimport
+elslimport:
+	go build -buildvcs=false ./cmd/elslimport
 
-lslimport/install:
-	go install -buildvcs=false ./cmd/lslimport
+elslimport/install:
+	go install -buildvcs=false ./cmd/elslimport
 
-lslsim:
-	go build -buildvcs=false ./cmd/lslsim
+elslsim:
+	go build -buildvcs=false ./cmd/elslsim
 
-lslsim/install:
-	go install -buildvcs=false ./cmd/lslsim
+elslsim/install:
+	go install -buildvcs=false ./cmd/elslsim

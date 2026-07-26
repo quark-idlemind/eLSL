@@ -17,7 +17,7 @@ func TestRunUsageError(t *testing.T) {
 	if code != 2 {
 		t.Fatalf("run exit = %d, want 2", code)
 	}
-	if !strings.Contains(stderr.String(), "usage: lslhelper") {
+	if !strings.Contains(stderr.String(), "usage: elslhelper") {
 		t.Fatalf("stderr = %q, want usage", stderr.String())
 	}
 }
@@ -47,7 +47,7 @@ func TestRunHelp(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("run exit = %d, want 0", code)
 	}
-	if !strings.Contains(stdout.String(), "Usage: lslhelper") {
+	if !strings.Contains(stdout.String(), "Usage: elslhelper") {
 		t.Fatalf("stdout = %q, want usage", stdout.String())
 	}
 	if stderr.Len() != 0 {

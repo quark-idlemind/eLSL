@@ -43,7 +43,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	logger.Printf("Args: '%s'", strings.Join(args, "', '"))
 
 	if len(args) != 1 {
-		return fail(logger, stderr, 2, "usage: lslhelper [options] <viewer-temp-file>")
+		return fail(logger, stderr, 2, "usage: elslhelper [options] <viewer-temp-file>")
 	}
 	viewer := args[0]
 
@@ -147,7 +147,7 @@ func fatal(logger *log.Logger, code int, format string, a ...any) {
 func fail(logger *log.Logger, stderr io.Writer, code int, format string, a ...any) int {
 	msg := fmt.Sprintf(format, a...)
 	logger.Print(msg)
-	fmt.Fprintln(stderr, "lslhelper: "+msg)
+	fmt.Fprintln(stderr, "elslhelper: "+msg)
 	return code
 }
 
@@ -173,7 +173,7 @@ func sanitize(s string) string {
 // interleaved line to its session.  Any failure to open the file falls back to
 // stderr rather than losing diagnostics.
 func setupLog(cfg *Config) (*log.Logger, func()) {
-	prefix := fmt.Sprintf("lslhelper[%d]: ", os.Getpid())
+	prefix := fmt.Sprintf("elslhelper[%d]: ", os.Getpid())
 	if cfg.Log == "-" {
 		return log.New(os.Stderr, prefix, log.LstdFlags), func() {}
 	}

@@ -103,7 +103,7 @@ func TestRunUsageError(t *testing.T) {
 	if stdout.Len() != 0 {
 		t.Fatalf("stdout = %q, want empty", stdout.String())
 	}
-	if !strings.Contains(stderr.String(), "usage: lslimport") {
+	if !strings.Contains(stderr.String(), "usage: elslimport") {
 		t.Fatalf("stderr = %q, want usage", stderr.String())
 	}
 }
@@ -116,7 +116,7 @@ func TestRunHelp(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("run exit = %d, want 0", code)
 	}
-	if !strings.Contains(stdout.String(), "Usage: lslimport") {
+	if !strings.Contains(stdout.String(), "Usage: elslimport") {
 		t.Fatalf("stdout = %q, want usage", stdout.String())
 	}
 	if stderr.Len() != 0 {

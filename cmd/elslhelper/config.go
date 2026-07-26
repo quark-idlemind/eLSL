@@ -110,7 +110,7 @@ func loadConfigTo(argv []string, usage io.Writer) (*Config, []string, error) {
 	// Use an explicit getopt.Set so we can print usage for --help.  getopt
 	// expects argv[0] to be the program name.
 	set := getopt.New()
-	set.SetProgram("lslhelper")
+	set.SetProgram("elslhelper")
 	set.SetParameters("<viewer-temp-file>")
 	// The empty set name keeps config-file keys at top level (a non-empty name
 	// would require them under a "name." sub-map); the program name is set
@@ -136,7 +136,7 @@ func loadConfigTo(argv []string, usage io.Writer) (*Config, []string, error) {
 		}
 	}
 
-	if err := set.Getopt(append([]string{"lslhelper"}, argv...), nil); err != nil {
+	if err := set.Getopt(append([]string{"elslhelper"}, argv...), nil); err != nil {
 		return nil, nil, err
 	}
 	if cfg.Help {

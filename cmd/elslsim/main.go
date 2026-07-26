@@ -91,13 +91,13 @@ func main() {
 func parseArgs(argv []string, stderr io.Writer) (*lslsimFlags, *getopt.Set, []string, int) {
 	flags := defaultFlags()
 	set := getopt.New()
-	set.SetProgram("lslsim")
+	set.SetProgram("elslsim")
 	set.SetParameters("[-world <prims.json> | -new] [<script.lsl> [event [args...]]]")
 	if err := options.RegisterSet("", flags, set); err != nil {
 		fmt.Fprintln(stderr, err)
 		return nil, nil, nil, 2
 	}
-	if err := set.Getopt(append([]string{"lslsim"}, argv...), nil); err != nil {
+	if err := set.Getopt(append([]string{"elslsim"}, argv...), nil); err != nil {
 		fmt.Fprintln(stderr, err)
 		set.PrintUsage(stderr)
 		return nil, nil, nil, 1
@@ -242,7 +242,7 @@ func runWorld(worldPath string, newWorld bool, flags *lslsimFlags, in io.Reader,
 		World:      world,
 	}
 
-	if err := simulator.Interactive(in, "lslsim> ", func(tokens []simulator.Token) bool {
+	if err := simulator.Interactive(in, "elslsim> ", func(tokens []simulator.Token) bool {
 		return simulator.ProcessCommand(tokens, state)
 	}); err != nil && err != io.EOF {
 		fmt.Fprintln(stderr, err)

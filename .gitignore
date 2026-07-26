@@ -19,12 +19,12 @@
 LSL Parse.pages
 README.md.n
 # Built binaries in the repo root only (a leading "/" anchors the pattern there,
-# so source dirs like cmd/lslhelper/ are not swept up).  Per-package build
+# so source dirs like cmd/elslhelper/ are not swept up).  Per-package build
 # outputs are ignored explicitly below (cmd/<name>/<name>).
-/lslparse
-/lslhelper
-/lslimport
-/lslsim
+/elslc
+/elslhelper
+/elslimport
+/elslsim
 r
 samples/basic.lsl
 script/definitions/cmd/cmd
@@ -44,9 +44,9 @@ test/
 
 # CIL cost-model validation: real function names (do not commit)
 sl_bench/cilcost-validation/NAMES.tsv
-cmd/lslhelper/lslhelper
-cmd/lslparse/lslparse
-cmd/lslsim/lslsim
+cmd/elslhelper/elslhelper
+cmd/elslc/elslc
+cmd/elslsim/elslsim
 simulator/magic
 
 # Claude Code config/skills now live in the separate lslparse-ai repo

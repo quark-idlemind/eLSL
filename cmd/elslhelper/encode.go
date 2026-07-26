@@ -47,7 +47,7 @@ func writeViewer(path string, data []byte, cfg *Config) error {
 		return os.WriteFile(path, data, 0644)
 	}
 	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".lslhelper-*.tmp")
+	tmp, err := os.CreateTemp(dir, ".elslhelper-*.tmp")
 	if err != nil {
 		return err
 	}

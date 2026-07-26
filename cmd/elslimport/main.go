@@ -4,7 +4,7 @@
 // #include sources and other files an eLSL script depends on, so lslparse can
 // resolve them when run from the helper's working directory.
 //
-// Usage: lslimport [--dst PATH] SRC
+// Usage: elslimport [--dst PATH] SRC
 //
 // SRC is read from disk and stored at --dst (default: SRC itself), relative
 // to mirror/ and history/ under --data-dir.  It reads the same helper.conf as
@@ -48,11 +48,11 @@ func run(argv []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, "lslimport:", err)
+		fmt.Fprintln(stderr, "elslimport:", err)
 		return 2
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(stderr, "usage: lslimport [options] SRC")
+		fmt.Fprintln(stderr, "usage: elslimport [options] SRC")
 		return 2
 	}
 	src := args[0]
@@ -64,19 +64,19 @@ func run(argv []string, stdout, stderr io.Writer) int {
 
 	content, err := os.ReadFile(src)
 	if err != nil {
-		fmt.Fprintln(stderr, "lslimport:", err)
+		fmt.Fprintln(stderr, "elslimport:", err)
 		return 1
 	}
 
 	s := store.Open(cfg.DataDir, cfg.Mirror, cfg.History, nil)
 	if s == nil {
-		fmt.Fprintln(stderr, "lslimport: neither mirror nor history is enabled (set --mirror or --history)")
+		fmt.Fprintln(stderr, "elslimport: neither mirror nor history is enabled (set --mirror or --history)")
 		return 1
 	}
 
 	rel, err := s.Put(dst, content)
 	if err != nil {
-		fmt.Fprintln(stderr, "lslimport:", err)
+		fmt.Fprintln(stderr, "elslimport:", err)
 		return 1
 	}
 
@@ -107,7 +107,7 @@ func loadConfigTo(argv []string, usage io.Writer) (*Config, []string, error) {
 	}
 
 	set := getopt.New()
-	set.SetProgram("lslimport")
+	set.SetProgram("elslimport")
 	set.SetParameters("SRC")
 	if err := options.RegisterSet("", cfg, set); err != nil {
 		return nil, nil, err
@@ -127,7 +127,7 @@ func loadConfigTo(argv []string, usage io.Writer) (*Config, []string, error) {
 		}
 	}
 
-	if err := set.Getopt(append([]string{"lslimport"}, argv...), nil); err != nil {
+	if err := set.Getopt(append([]string{"elslimport"}, argv...), nil); err != nil {
 		return nil, nil, err
 	}
 	if cfg.Help {
