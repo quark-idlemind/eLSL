@@ -65,3 +65,18 @@ OUTPUT:
 			llOwnerSay("0.000000 -0.000000 0.000000 0");
 		}
 	}
+
+
+NAME:	float string-cast with a huge integer part does not overflow int64
+// (float)"99999999999999999999" accumulated its integer part through an int64
+// and wrapped to ~7.77e18; it must parse at double precision (~1e20).
+INPUT:
+	default { state_entry() {
+		llOwnerSay((string)((float)"99999999999999999999"));
+		llOwnerSay((string)((float)"1000000000000000000000000"));
+	} }
+OUTPUT:
+	default { state_entry() {
+		llOwnerSay("100000000000000000000.000000");
+		llOwnerSay("1000000000000000000000000.000000");
+	} }

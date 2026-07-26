@@ -1699,7 +1699,8 @@ func (x *yyLex) getBinary() *token {
 }
 
 func (x *yyLex) getNumber() *token {
-	var v int
+	var v int       // integer-token value, saturated to 0xFFFFFFFF
+	var fv float64  // true magnitude, used if this turns out to be a float
 	for {
 		b := x.get()
 		switch {
@@ -1711,16 +1712,21 @@ func (x *yyLex) getNumber() *token {
 		case b == 0:
 			return &token{kind: integer, i: v}
 		case b >= '0' && b <= '9':
-			// Do not clamp here: getNumber may still transition to getFloat on a
-			// following '.'/'e', and a float's integer part must keep its true
-			// value.  Integer tokens are saturated at the consumption point
-			// (see yylval.ival assignment in Lex).
-			v = v*10 + int(b-'0')
+			// Saturate the integer accumulator at 0xFFFFFFFF as we go: SL parses
+			// an integer literal as a 32-bit value and clamps any larger
+			// magnitude to 0xFFFFFFFF (= -1 signed).  Accumulating raw in a Go
+			// int overflowed int64 for a >=19-digit literal and wrapped -- e.g.
+			// 18446744073709551616 (2^64) wrapped to 0, which the consumption-
+			// point clamp then left as 0 instead of -1.  The float magnitude is
+			// tracked separately in fv (which never wraps), so a float's integer
+			// part still keeps its true value across the getFloat transition.
+			v = clampUint32(v*10 + int(b-'0'))
+			fv = fv*10 + float64(b-'0')
 		case b == '.':
-			return x.getFloat(float64(v))
+			return x.getFloat(fv)
 		case b == 'e' || b == 'E':
 			x.unget()
-			return x.getFloat(float64(v))
+			return x.getFloat(fv)
 		case bTypes[b]&isStarting != 0:
 			return &token{kind: bad, err: fmt.Sprintf("invalid digit: %c", b)}
 		default:
@@ -2599,8 +2605,25 @@ func convertFloat(s string) float64 {
 		neg = s[0] == '-'
 		s = s[1:]
 	}
-	n, s := convertIntPart(s)
-	v := float64(n)
+	// Integer part.  SL parses the whole float at double precision (strtod), so
+	// a large integer part must accumulate in float64: routing it through
+	// convertIntPart's int (as before) overflowed int64 for a >=19-digit part
+	// and produced garbage -- (float)"99999999999999999999" wrapped to
+	// ~7.77e18 instead of ~1e20.  A base-prefixed part (0x/0o/0b) still goes
+	// through convertIntPart; those fit an int for any realistic value.
+	var v float64
+	if len(s) > 1 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X' || s[1] == 'o' || s[1] == 'O' || s[1] == 'b' || s[1] == 'B') {
+		var n int
+		n, s = convertIntPart(s)
+		v = float64(n)
+	} else {
+		for len(s) > 0 && ((s[0] >= '0' && s[0] <= '9') || s[0] == '_') {
+			if s[0] != '_' {
+				v = v*10 + float64(s[0]-'0')
+			}
+			s = s[1:]
+		}
+	}
 	if s != "" && s[0] == '.' {
 		m := 0.1
 		s = s[1:]

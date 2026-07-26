@@ -104,3 +104,23 @@ OUTPUT:
 		llOwnerSay((string)(i + 1));
 	} }
 
+
+NAME:	integer literal past int64 saturates, not wraps
+// 18446744073709551616 (2^64) once accumulated in a Go int wrapped to 0 and
+// was left as 0; SL clamps any literal above 0xFFFFFFFF to 0xFFFFFFFF (= -1).
+INPUT:
+	#pragma no-elide
+	integer a = 18446744073709551616;
+	integer b = 4294967296;
+OUTPUT:
+	integer a = 4294967295;
+	integer b = 4294967295;
+
+NAME:	float literal with a huge integer part keeps its magnitude
+// The integer part used to accumulate in a Go int and overflow int64, so
+// 99999999999999999999.0 folded to ~7.77e18 garbage instead of ~1e20.
+INPUT:
+	#pragma no-elide
+	float c = 99999999999999999999.0;
+OUTPUT:
+	float c = 1.0e+20;
