@@ -9,21 +9,18 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/quark-idlemind/elsl/internal/paths"
 	"github.com/quark-idlemind/elsl/script"
 )
 
 // ConfigPath returns the default helper config file, honoring
-// $LSL_HELPER_CONFIG and otherwise using $XDG_CONFIG_HOME/lslparse/helper.conf
+// $ELSL_HELPER_CONFIG and otherwise using $XDG_CONFIG_HOME/elsl/helper.conf
 // (falling back to ~/.config/...).
 func ConfigPath() string {
 	if p := os.Getenv("LSL_HELPER_CONFIG"); p != "" {
 		return ExpandPath(p)
 	}
-	base := os.Getenv("XDG_CONFIG_HOME")
-	if base == "" {
-		base = filepath.Join(script.Home, ".config")
-	}
-	return filepath.Join(base, "lslparse", "helper.conf")
+	return filepath.Join(paths.Config(), "helper.conf")
 }
 
 // ScanArg returns the value of --name / --name=VALUE / -name from argv, or ""
@@ -99,13 +96,10 @@ func NormalizeSave(in []string) []string {
 	return ParseSave(strings.Join(in, ","))
 }
 
-// DefaultDataDir is $XDG_DATA_HOME/lslparse, falling back to
-// ~/.local/share/lslparse.
+// DefaultDataDir is $XDG_DATA_HOME/elsl, falling back to
+// ~/.local/share/elsl.
 func DefaultDataDir() string {
-	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
-		return filepath.Join(d, "lslparse")
-	}
-	return filepath.Join(script.Home, ".local", "share", "lslparse")
+	return paths.Data()
 }
 
 // ExpandPath expands a leading "~" and any $VARS in a path.

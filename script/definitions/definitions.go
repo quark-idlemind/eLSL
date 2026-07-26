@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/quark-idlemind/elsl/internal/paths"
 	"gopkg.in/yaml.v3"
 )
 
@@ -32,11 +33,7 @@ const Schema = "https://raw.githubusercontent.com/secondlife/lsl-definitions/ref
 var Cache string
 
 func init() {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		home = os.Getenv("HOME")
-	}
-	Cache = filepath.Join(home, ".cache", "lslparse", "lsl_definitions.yaml")
+	Cache = filepath.Join(paths.Cache(), "lsl_definitions.yaml")
 }
 
 type Definitions struct {

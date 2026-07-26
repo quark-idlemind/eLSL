@@ -13,6 +13,7 @@ import (
 	"github.com/pborman/getopt/v2"
 	"github.com/pborman/options"
 	"github.com/quark-idlemind/elsl/internal/lslconfig"
+	"github.com/quark-idlemind/elsl/internal/paths"
 	"github.com/quark-idlemind/elsl/script"
 )
 
@@ -65,17 +66,13 @@ func flattenFlags(in []string) []string {
 	return lslconfig.SplitFlags(strings.Join(in, ","))
 }
 
-// defaultLogPath is the shared diagnostics log, $XDG_CACHE_HOME/lslparse/
-// lslhelper.log falling back to ~/.cache/lslparse/lslhelper.log.  It is named
-// per tool (not just "log") so lslparse itself could log alongside it later.
+// defaultLogPath is the shared diagnostics log, $XDG_CACHE_HOME/elsl/
+// elslhelper.log falling back to ~/.cache/elsl/elslhelper.log.  It is named
+// per tool (not just "log") so elslc itself could log alongside it later.
 // All helper instances append to this one file, so a user can watch every
 // session live with "tail -F".
 func defaultLogPath() string {
-	base := os.Getenv("XDG_CACHE_HOME")
-	if base == "" {
-		base = filepath.Join(script.Home, ".cache")
-	}
-	return filepath.Join(base, "lslparse", "lslhelper.log")
+	return filepath.Join(paths.Cache(), "elslhelper.log")
 }
 
 // loadConfig resolves all settings and returns the config plus the remaining
