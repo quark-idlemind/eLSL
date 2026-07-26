@@ -173,8 +173,8 @@ OUTPUT:
 	bar() { llOwnerSay("bar"); }
 	default {
 		state_entry() {
-			{ integer a; cnt += a; llOwnerSay("ifoo"); }
-			{ integer a; cnt += a; llOwnerSay("ibar"); }
+			llOwnerSay("ifoo");
+			llOwnerSay("ibar");
 			llOwnerSay("entry" + (string)cnt);
 			foo();
 		}
@@ -199,8 +199,9 @@ OUTPUT:
 	bar() { llOwnerSay("bar"); }
 	default {
 		state_entry() {
-			{ integer a; cnt += a; llOwnerSay("ifoo"); bar(); }
-			{ integer a; cnt += a; llOwnerSay("ibar"); }
+			llOwnerSay("ifoo");
+			bar();
+			llOwnerSay("ibar");
 			llOwnerSay("entry" + (string)cnt);
 			foo();
 		}

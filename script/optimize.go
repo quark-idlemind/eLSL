@@ -248,10 +248,19 @@ func (s *Script) Optimize() {
 
 		s.changed = false
 		s.Optimize1()
+		s.FlattenBlocks()
 		s.ElideTailReturns()
 		s.ElideDeadLabels()
 		s.Rewrite()
 		s.FoldStructInit()
+		// $init blocks are spliced into state_entry above, AFTER the first
+		// optimization loop; without these passes here that injected code never
+		// gets flattened, write-chain folded, or dead-variable elided, so an
+		// init like `{ integer a; cnt += a; ... }` (a is the uninitialized 0)
+		// shipped verbatim -- a second compile of the output then deleted it.
+		// All three already run in the first loop and are idempotent.
+		s.FoldWriteChains()
+		s.CheckVars()
 		if s.lexer.pragmas["elide-assignments"] {
 			s.ElideUnusedAssignments()
 		}

@@ -217,7 +217,7 @@ OUTPUT:
 	integer bar(integer x) { return 0; }
 	foo() {
 		bar(0);
-		llOwnerSay((string)2);
+		llOwnerSay("2");
 	}
 
 NAME:	assignment-12
