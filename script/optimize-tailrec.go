@@ -107,9 +107,9 @@ func (s *Script) tailRecOne(f *Function) bool {
 // `if`/`else` with one jump-terminated arm.  Confirmed against the real SL
 // front end: the source compiles clean and the emitted text does not.
 //
-// Only a jump can produce a body that lslparse itself accepts yet SL rejects --
+// Only a jump can produce a body that elslc itself accepts yet SL rejects --
 // CheckReturns refuses a genuine fall-through up front (see returns()) -- so in
-// practice this fires exactly on the constructs lslparse synthesizes, plus a
+// practice this fires exactly on the constructs elslc synthesizes, plus a
 // hand-written `jump`/loop shape that SL would have refused in the source too,
 // where appending the terminator makes the output MORE acceptable than its
 // input.  A function ending in an ordinary `return` terminates, so nothing is

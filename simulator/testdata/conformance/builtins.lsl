@@ -1,5 +1,5 @@
 // Round 3: deterministic builtins (string/list/math/vector/json/base64).
-// Each RESULT is self-labeled; lslsim vs real-SL outputs are diffed.
+// Each RESULT is self-labeled; elslsim vs real-SL outputs are diffed.
 // Environment/non-deterministic builtins (llFrand, llGetTime, llGenerateKey,
 // llGetPos, llGetOwner, llGetUnixTime, ...) are intentionally excluded -- they
 // can't be value-compared.

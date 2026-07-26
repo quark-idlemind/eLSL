@@ -51,12 +51,17 @@ and keeps that name: it holds Second Life's LSL definitions, not eLSL's.
 ## Configuration file search
 
 A project-local rc file stays project-local: the directory walk from the current
-directory upwards is unchanged, only the name changes.  The search order is:
+directory upwards is unchanged, only the name changes.  Two files are read, the
+project's layered over the user's, exactly as before the rename:
 
-1. `.elslrc`, walking up from the current directory
-2. `$HOME/.config/elsl/elslrc`
-3. `.lslrc`, walking up from the current directory (the old name)
+1. user-wide: `$HOME/.config/elsl/elslrc`, and failing that `$HOME/.lslrc`
+   (the old name)
+2. project: walking up from the current directory, the first directory holding
+   either name, `.elslrc` before `.lslrc` within that directory
 
-The first hit wins, so a new-style file always beats an old-style one.  There is
-no deprecation warning and no transition deadline -- there are two users, and the
-old name can be dropped whenever it stops being useful.
+The walk stops at the first directory that has an rc file, so the nearest one
+wins whichever name it uses; a directory is never half-searched.  Within each
+level the new name wins and the old is a fallback, so renaming a file changes
+nothing but the name.  Across the levels nothing is replaced: the project file
+overrides the keys it names and `+=` appends to the user-wide value.  There is no deprecation warning and no transition deadline -- there are
+two users, and the old name can be dropped whenever it stops being useful.

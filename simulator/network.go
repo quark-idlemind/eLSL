@@ -148,7 +148,7 @@ func addNetworkBuiltins(m map[string]func(*Sim, []Value) Value) {
 		case "x-remote-ip":
 			return StringVal("127.0.0.1")
 		case "user-agent":
-			return StringVal("lslsim")
+			return StringVal("elslsim")
 		case "x-script-url":
 			if s.World != nil {
 				if p, ok := s.World.peekHTTPReq(sarg(args, 0)); ok {

@@ -13,7 +13,7 @@ package script
 // nested block is not recognised as dead, and neighbouring declarations are
 // not merged.
 //
-// This is why compiling lslparse's own output a second time used to produce
+// This is why compiling elslc's own output a second time used to produce
 // smaller code than the first compile did: re-parsing flattens nothing, but
 // the second compile sees the statements in one list and can then do the
 // elisions the first compile missed.  A block that declares nothing is safe

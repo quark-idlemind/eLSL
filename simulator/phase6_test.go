@@ -100,7 +100,7 @@ func TestExperienceDetails(t *testing.T) {
 	prim := simulator.DefaultObject()
 	_, buf := p2sim(t, src, prim, simulator.NewWorld(prim.Base().Object))
 	got := strings.TrimSpace(buf.String())
-	if !strings.Contains(got, "name:lslsim Experience") {
+	if !strings.Contains(got, "name:elslsim Experience") {
 		t.Errorf("experience details name: got %q", got)
 	}
 	if !strings.Contains(got, "err:key doesn't exist") {

@@ -1,5 +1,5 @@
 // Follow-up edge-case probe for llListFindStrided / llListFindListNext, to make
-// the lslsim models exact.  Reports returned integers via RESULT lines.
+// the elslsim models exact.  Reports returned integers via RESULT lines.
 
 default {
     state_entry() {

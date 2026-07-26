@@ -3,7 +3,7 @@
 // A pass that splices an expression in as an operand of a NEW operator, or that
 // rewrites a node's operator in place, leaves a CORRECT tree -- but Binop.String
 // prints operands without parentheses, so the emitted text can re-associate and
-// mean something else.  lslsim runs the tree, so a RESULT section alone cannot
+// mean something else.  elslsim runs the tree, so a RESULT section alone cannot
 // see these: the OUTPUT sections below are the real assertions.
 //
 // Both cases were confirmed against live Second Life before being fixed.

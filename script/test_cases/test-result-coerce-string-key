@@ -1,5 +1,5 @@
-// lslsim now coerces string<->key at assignment, declaration init, parameter
-// binding, and return (lslsim Fix-Plan.md item 2.17).  llGetKey() returns a
+// elslsim now coerces string<->key at assignment, declaration init, parameter
+// binding, and return (elslsim Fix-Plan.md item 2.17).  llGetKey() returns a
 // key; storing it into a string variable converts the runtime type, so the
 // resulting list element is TYPE_STRING (3), not TYPE_KEY (4) -- and
 // llListFindList is type-strict, so it no longer matches the (still-key)

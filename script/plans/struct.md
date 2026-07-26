@@ -571,7 +571,7 @@ Add a unit test in `script/types_test.go` (or a new
 ## 11. Documentation
 
 Update `script/script.go`'s doc comment (the big package-level block)
-and `lslparse/README.md` with a "Structures" section.  Include the two
+and `README.md` with a "Structures" section.  Include the two
 worked examples from the task description verbatim, plus the
 limitations list from section 2.5.
 
@@ -598,10 +598,10 @@ limitations list from section 2.5.
    right value).
 7. From `script/`, run `make` to regenerate `grammar.go`,
    `types_all.go`, and `types_generated.go`.
-8. From `lslparse/`, run `make install`.
+8. From the repository root, run `make install`.
 9. From `script/`, run `go test ./...`.
 10. Sanity-check by running one of the new test cases through the
-    installed `lslparse` binary on a `.lsl` sample (try both with and
+    installed `elslc` binary on a `.lsl` sample (try both with and
     without `#pragma $struct` in the sample, to exercise both
     spellings).
 11. When the branch is feature-complete and green, merge or rebase

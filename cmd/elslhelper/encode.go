@@ -18,13 +18,13 @@ func lookELSLC() (string, error) {
 	return exec.LookPath("elslc")
 }
 
-// encode runs the eLSL through lslparse, producing the comment-wrapped output
+// encode runs the eLSL through elslc, producing the comment-wrapped output
 // that is uploaded to the viewer.  "-c" embeds the original source as a
 // comment (so a failed compile still round-trips); "-e" emits errors as
-// comments and makes lslparse exit zero on compile errors, so a non-nil error
-// here means only that the lslparse binary itself could not be run.
+// comments and makes elslc exit zero on compile errors, so a non-nil error
+// here means only that the elslc binary itself could not be run.
 func encode(content []byte, name string, cfg *Config) ([]byte, error) {
-	// "--deps" makes lslparse list the files it pulled in via #include/#import
+	// "--deps" makes elslc list the files it pulled in via #include/#import
 	// (as "//# depend:" lines) so the watcher can notice when one of them, not
 	// just the scratch file, changes; splitDeps strips them before upload.
 	flags := []string{"-c", "-e", "--deps"}

@@ -10,7 +10,7 @@ import (
 )
 
 // watcher polls the scratch file and pushes each saved version back to the
-// viewer's temp file (transformed by lslparse, or verbatim in passthrough
+// viewer's temp file (transformed by elslc, or verbatim in passthrough
 // mode).  Polling is used rather than fsnotify so that the rename-style saves
 // performed by vi and similar editors are handled uniformly, with no extra
 // dependency.
@@ -151,11 +151,11 @@ func (w *watcher) process(content []byte) {
 	if transform {
 		out, err := encode(content, name, w.cfg)
 		if err != nil {
-			// The lslparse binary could not be run; its output carries no
+			// The elslc binary could not be run; its output carries no
 			// wrapped source, so leave the last recoverable upload in place.
-			// Compile errors are NOT failures: "-e" makes lslparse exit zero
+			// Compile errors are NOT failures: "-e" makes elslc exit zero
 			// and emit them as comments, which flow to the viewer below.
-			w.log.Printf("lslparse could not run; viewer file left unchanged:\n%s", out)
+			w.log.Printf("elslc could not run; viewer file left unchanged:\n%s", out)
 			return
 		}
 		// Pull the "//# depend:" lines out for change-watching and keep them
@@ -164,7 +164,7 @@ func (w *watcher) process(content []byte) {
 		w.setDeps(deps)
 		upload = stripped
 	} else {
-		// A passthrough upload runs no lslparse, so it has no dependencies of
+		// A passthrough upload runs no elslc, so it has no dependencies of
 		// its own; drop any recorded for an earlier transformed save.
 		w.setDeps(nil)
 	}

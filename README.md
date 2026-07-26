@@ -88,7 +88,7 @@ default {
 - C-style preprocessor: `#include`, `#define`, `#ifdef`, `#repeat`
 - Automatic optimization pipeline, plus opt-in passes (`shrink-names`,
   `auto-inline`, `merge-vars`, ...) and an `obfuscate` mode
-- Configuration via `.lslrc` files and a rich command-line interface
+- Configuration via `.elslrc` files and a rich command-line interface
 
 ## Table of Contents
 
@@ -153,8 +153,8 @@ default {
 
 New to the tools?  Start with the
 [Introduction guide](Documentation/Introduction.md), which walks through
-installing lslparse and lslhelper, wiring up the Second Life viewer's external
-editor, and setting up your `~/.lslrc` and `helper.conf`.
+installing elslc and elslhelper, wiring up the Second Life viewer's external
+editor, and setting up your `.elslrc` and `helper.conf`.
 
 ### Building and Installing
 
@@ -163,31 +163,31 @@ eLSL is written in [Go](https://go.dev).  With a Go toolchain installed:
 ```sh
 git clone https://github.com/quark-idlemind/eLSL
 cd eLSL
-make            # builds the lslparse binary in the repo root
+make            # builds the elslc binary in the repo root
 make install    # or: install it with `go install`
 ```
 
-The repository and the language are **eLSL**; the commands it builds are still
-named `lslparse`, `lslhelper`, `lslimport` and `lslsim`.
+The repository and the language are **eLSL**; the commands it builds are
+`elslc` (the compiler), `elslhelper`, `elslimport` and `elslsim`.
 
 ### Basic Usage
 
-`lslparse` reads one eLSL source file (or standard input when no file is
+`elslc` reads one eLSL source file (or standard input when no file is
 given) and writes standard LSL to standard output:
 
 ```sh
-lslparse script.lsl > script.out.lsl
-lslparse < script.lsl
+elslc script.lsl > script.out.lsl
+elslc < script.lsl
 ```
 
 Errors go to standard error.  Useful variations:
 
 ```sh
-lslparse -n script.lsl            # check only: no output, errors only
-lslparse -c script.lsl            # embed the eLSL source in the output
-lslparse --noopt script.lsl       # transpile without optimizing
-lslparse --pp script.lsl          # reformat standard LSL (no eLSL, no optimization)
-lslparse -P shrink-names script.lsl   # enable a pragma from the command line
+elslc -n script.lsl            # check only: no output, errors only
+elslc -c script.lsl            # embed the eLSL source in the output
+elslc --noopt script.lsl       # transpile without optimizing
+elslc --pp script.lsl          # reformat standard LSL (no eLSL, no optimization)
+elslc -P shrink-names script.lsl   # enable a pragma from the command line
 ```
 
 ### Round-Tripping eLSL Source
@@ -197,7 +197,7 @@ the eLSL.  `-c` / `--comment` preserves the original source inside the output
 so it is never lost, even when the only copy of a script lives in-world:
 
 ```sh
-lslparse -c widget.lsl > widget.out.lsl   # ship this to SL
+elslc -c widget.lsl > widget.out.lsl   # ship this to SL
 ```
 
 The output begins with the complete eLSL source as a readable comment block
@@ -212,15 +212,15 @@ With `--obs` (obfuscation) the embedded source is instead compressed and
 encoded into a single opaque comment line; `--decode` recovers it:
 
 ```sh
-lslparse -c --obs widget.lsl > widget.out.lsl   # obfuscated, source embedded
-lslparse --decode widget.out.lsl                # prints the original eLSL
+elslc -c --obs widget.lsl > widget.out.lsl   # obfuscated, source embedded
+elslc --decode widget.out.lsl                # prints the original eLSL
 ```
 
 ### Viewer Integration
 
-The `lslparse` program cannot be used directly with a Second Life viewer.
+The `elslc` program cannot be used directly with a Second Life viewer.
 Set the `EDITOR` environment variable to a program or script that calls
-`lslparse` to transpile eLSL into standard LSL before the viewer receives
+`elslc` to transpile eLSL into standard LSL before the viewer receives
 the output.
 
 ### Command-Line Flags
@@ -241,8 +241,8 @@ the output.
 | `-P`, `--pragma=NAME`  | Pre-declare pragmas before parsing begins                |
 | `--preamble=PATH`      | Parse additional files before the main source            |
 | `-v`                   | Verbose diagnostic output                                |
-| `--norc`               | Do not load `.lslrc` configuration files                 |
-| `--rc=PATH`            | Load `PATH` as the `.lslrc` instead of searching for one |
+| `--norc`               | Do not load any rc file                                  |
+| `--rc=PATH`            | Load `PATH` as the rc file instead of searching for one  |
 | `--info`               | Print the number of optimizer passes to stdout           |
 | `--std`                | Accept only standard LSL syntax; reject all eLSL extensions |
 | `--noopt`              | Disable all optimizations (shortcut for `-P no-optimize`) |
@@ -253,21 +253,23 @@ the output.
 
 ### Configuration Files
 
-**lslparse** automatically reads configuration from `.lslrc` files. This allows you to set project-wide or user-wide defaults without having to specify the same flags every time you run the tool.
+**elslc** automatically reads configuration from an rc file. This allows you to set project-wide or user-wide defaults without having to specify the same flags every time you run the tool.
 
 #### Search Order
 
-The tool reads configuration files in this order:
+The tool reads up to two files -- your user-wide settings, then a project's, layered over them:
 
-1. `$HOME/.lslrc` (your home directory) -- always loaded if it exists
-2. `.lslrc` walking upward from the current directory (or source file's directory) toward the root -- stops at the first one found
+1. **User-wide:** `$XDG_CONFIG_HOME/elsl/elslrc` (else `~/.config/elsl/elslrc`); if there is no such file, `~/.lslrc`, the name used before the rename.
+2. **Project:** walking upward from the current directory (or source file's directory) toward the root, the first directory that holds a `.elslrc` or a `.lslrc` -- `.elslrc` first when a directory has both.  The walk stops there, so the nearest file wins whichever name it uses.
+
+At both levels the new name is preferred and the old one is a fallback, so renaming your file changes nothing else.  The project file overrides the user-wide file key by key, and `+=` appends to what the user-wide file set, so a project only has to name what it wants to change.
 
 If you specify a source file on the command line, it starts searching from that file's directory.  
 You can disable RC loading entirely with `--norc`, or point at a specific file with `--rc PATH` -- which loads exactly that file and skips the search above (a missing `--rc` file is reported, since you named it explicitly).
 
 #### File Format
 
-The `.lslrc` file is a simple line-based text file. Blank lines and lines starting with `#` are ignored.
+The rc file is a simple line-based text file. Blank lines and lines starting with `#` are ignored.
 
 Each line has the form:
 
@@ -302,7 +304,7 @@ You can define multiple values for the same key by using `+=`:
 
 #### Examples
 
-**Global user config** (`~/.lslrc`):
+**Global user config** (`~/.config/elsl/elslrc`):
 
 ```ini
 # Always include my common library
@@ -322,7 +324,7 @@ You can define multiple values for the same key by using `+=`:
 DEBUG = 1
 ```
 
-**Project-specific config** (in your script folder):
+**Project-specific config** (`.elslrc` in your script folder):
 
 ```ini
 # Project-wide settings override global ones
@@ -332,17 +334,17 @@ MAX_VERSION = 2026.1
 
 #### Notes
 
-- Command-line flags always take precedence over `.lslrc` settings.
-- Macro definitions from `.lslrc` are treated like `-D` flags and are available to `#ifdef`, `$const`, etc.
+- Command-line flags always take precedence over rc-file settings.
+- Macro definitions from the rc file are treated like `-D` flags and are available to `#ifdef`, `$const`, etc.
 - The file supports the same syntax as command-line `--define`, `--pragma`, etc.
 
 This makes it easy to maintain consistent build settings across an entire LSL project.
 
-#### `~/.cache/lslparse/lsl_definitions.yaml`
+#### `~/.cache/elsl/lsl_definitions.yaml`
 
-This file is automatically created and updated by **lslparse** from
+This file is automatically created and updated by **elslc** from
 [raw.githubusercontent.com](https://raw.githubusercontent.com/secondlife/lsl-definitions/refs/heads/main/lsl_definitions.yaml).
-The cached copy is updated by **lslparse** when it is over one day
+The cached copy is updated by **elslc** when it is over one day
 old.
 
 ## Language Extensions
@@ -482,7 +484,7 @@ compile-time constants and may appear anywhere an integer constant is valid.
 ### Function Forward Declarations
 
 A function declaration with `;` in place of a body declares a function without
-defining it.  This is used to declare built-in functions that lslparse does not
+defining it.  This is used to declare built-in functions that elslc does not
 yet recognize:
 
 ```
@@ -1169,7 +1171,7 @@ concise native syntax:
 `llLinksetDataDeleteFound` and `llLinksetDataCountFound`, takes a regular
 expression `pat`.  Second Life matches it with
 Boost.Regex in POSIX-Extended mode over the raw UTF-8 **bytes** of each key,
-with ASCII-only character classes and case folding.  The `lslsim` simulator
+with ASCII-only character classes and case folding.  The `elslsim` simulator
 reproduces this behaviour (byte-oriented matching, the Boost escapes `\l \u \e
 \< \>`, `match_not_null` -- a pattern that can only match the empty string
 selects nothing -- leftmost-longest alternation, and SL's grammar rejections),
@@ -1403,7 +1405,7 @@ or deprecation notice inside an unused guarded feature stays silent.
 
 ## Optimization Pipeline
 
-lslparse runs a structured multi-pass pipeline.  Most optimization passes
+elslc runs a structured multi-pass pipeline.  Most optimization passes
 iterate until no further changes occur, typically converging in a small number
 of passes.  The pipeline covers constant folding and propagation, dead code
 elimination, arithmetic and boolean strength reductions, list encoding
@@ -1534,7 +1536,7 @@ A bare nested block that declares nothing is therefore spliced into its
 parent.  A block that *does* declare is left alone: merging its names into
 the parent scope can collide with another declaration of the same name.
 
-This is why compiling lslparse's own output used to produce smaller code than
+This is why compiling elslc's own output used to produce smaller code than
 the first compile did -- re-parsing flattens nothing, but the second compile
 sees one statement list.
 
@@ -2223,9 +2225,9 @@ internal event dispatch system.  All standard LSL events are declared this
 way internally; if Second Life introduces a new event not yet known to the
 compiler it can be declared with this syntax.
 
-### The lslsim Simulator
+### The elslsim Simulator
 
-The repository includes `lslsim`, a Second Life script simulator used to
+The repository includes `elslsim`, a Second Life script simulator used to
 validate the optimizer (every `RESULT:` test case dual-runs unoptimized
 and optimized code through it) and to test scripts deterministically.
 Scripts run against a **virtual wall clock**: `llGetTimestamp`,
@@ -2239,7 +2241,7 @@ simSetTime("2026-12-31T23:59:55.000000Z");  // reposition the wall clock
 simAutoAdvance(0.05);  // advance the clock after every event; 0 disables
 ```
 
-They are registered only inside lslsim; plain lslparse rejects them
+They are registered only inside elslsim; plain elslc rejects them
 unless the script declares bodyless prototypes
 (`simSetTime(string timestamp);`), which compile to nothing.  Setting
 the clock to just before midnight Dec 31 and sleeping across it runs
@@ -2250,7 +2252,7 @@ instantly, 365/366-day year-length change included.  See
 
 ## Semantic Checks
 
-Beyond optimization, lslparse validates the script and reports:
+Beyond optimization, elslc validates the script and reports:
 
 - Type mismatches in expressions and assignments
 - Undefined identifiers
@@ -2267,7 +2269,7 @@ Beyond optimization, lslparse validates the script and reports:
 
 ## Obfuscation
 
-With `--obs` or `#pragma obfuscate`, lslparse:
+With `--obs` or `#pragma obfuscate`, elslc:
 
 1. Renames all user-defined identifiers to short generated names.
 2. Removes all whitespace, indentation, and newlines from the output.

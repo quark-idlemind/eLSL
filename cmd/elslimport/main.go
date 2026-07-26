@@ -1,14 +1,14 @@
-// Command lslimport installs a file directly into the mirror/history
-// retention tree that lslhelper maintains, without going through the
+// Command elslimport installs a file directly into the mirror/history
+// retention tree that elslhelper maintains, without going through the
 // viewer/editor pipeline.  It is useful for populating the mirror with
-// #include sources and other files an eLSL script depends on, so lslparse can
+// #include sources and other files an eLSL script depends on, so elslc can
 // resolve them when run from the helper's working directory.
 //
 // Usage: elslimport [--dst PATH] SRC
 //
 // SRC is read from disk and stored at --dst (default: SRC itself), relative
 // to mirror/ and history/ under --data-dir.  It reads the same helper.conf as
-// lslhelper, so --data-dir, --mirror, and --history default to the same
+// elslhelper, so --data-dir, --mirror, and --history default to the same
 // settings (see Documentation/Helper-Design.md).
 package main
 
@@ -31,7 +31,7 @@ func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// Config holds the resolved settings for one lslimport run.
+// Config holds the resolved settings for one elslimport run.
 type Config struct {
 	Help bool          `getopt:"--help -h        show this help and exit"`
 	File options.Flags `getopt:"--config=PATH    read settings from PATH (key = value)"`
@@ -90,9 +90,9 @@ func run(argv []string, stdout, stderr io.Writer) int {
 
 // loadConfig resolves all settings and returns the config plus the remaining
 // positional arguments (the SRC file).  It reads the same helper.conf as
-// lslhelper (see internal/lslconfig), so --data-dir, --mirror, and --history
+// elslhelper (see internal/lslconfig), so --data-dir, --mirror, and --history
 // default to the same settings; if neither --mirror nor --history ends up
-// set, --mirror defaults on so a plain "lslimport SRC" works out of the box.
+// set, --mirror defaults on so a plain "elslimport SRC" works out of the box.
 func loadConfig(argv []string) (*Config, []string, error) {
 	cfg, args, err := loadConfigTo(argv, os.Stdout)
 	if errors.Is(err, errHelp) {
@@ -113,7 +113,7 @@ func loadConfigTo(argv []string, usage io.Writer) (*Config, []string, error) {
 		return nil, nil, err
 	}
 
-	// Apply the same helper.conf lslhelper reads, before the command line so
+	// Apply the same helper.conf elslhelper reads, before the command line so
 	// an explicit flag wins.  See lslconfig.ScanArg for why --config must be
 	// found in argv directly.
 	cfg.File.IgnoreUnknown = true

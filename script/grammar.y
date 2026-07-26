@@ -96,7 +96,7 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 // it is a literal, a name, or an aggregate of those.  Anything computed --
 // arithmetic, a function call, a cast -- is a syntax error there, which is why
 // `integer B = A * 2;` and `float sq2 = llSqrt(2);` are eLSL enhancements
-// (lslparse folds them to constants before emitting).  Verified against the
+// (elslc folds them to constants before emitting).  Verified against the
 // real SL compiler; a computed global fails with "Syntax error".
 //
 // Deliberately more permissive than SL in two places.  Being laxer only risks
@@ -110,7 +110,7 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 //   - An initializer built only from literals (`integer X = 3 + 4;`,
 //     `list X = [1 + 1];`) has already been folded to a single constant by the
 //     time this runs, so it is indistinguishable from a hand-written literal
-//     and slips through.  SL rejects it; lslparse emits the folded constant,
+//     and slips through.  SL rejects it; elslc emits the folded constant,
 //     which SL accepts.  Catching it would mean tracking fold provenance on
 //     every constant node -- not worth it for a case that cannot change what
 //     the emitted script does.

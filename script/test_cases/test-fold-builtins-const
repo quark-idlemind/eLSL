@@ -3,7 +3,7 @@
 // constant arguments, so the optimizer folds it at compile time.  Run as a
 // RESULT test: the optimized (folded) path and the unoptimized (runtime sim)
 // path must agree, which both exercises the fold code and verifies the
-// compile-time fold matches lslsim's runtime computation.
+// compile-time fold matches elslsim's runtime computation.
 
 NAME: fold math and string builtins with constant arguments
 INPUT:

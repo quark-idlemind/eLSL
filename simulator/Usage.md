@@ -1,13 +1,13 @@
-# lslsim
+# elslsim
 
-`lslsim` is a command-line LSL script simulator.  It parses and runs LSL
+`elslsim` is a command-line LSL script simulator.  It parses and runs LSL
 scripts without a Second Life server, printing `llSay`/`llOwnerSay` output
 to stdout.
 
 ## Building
 
 ```
-go build ./cmd/lslsim
+go build ./cmd/elslsim
 ```
 
 ## Modes
@@ -17,7 +17,7 @@ go build ./cmd/lslsim
 Runs one script in a default single-prim box named "Object".
 
 ```
-lslsim <script.lsl> [event [args...]]
+elslsim <script.lsl> [event [args...]]
 ```
 
 `state_entry` is always dispatched first.  If an event name is supplied it
@@ -37,13 +37,13 @@ is dispatched immediately after.
 
 ```
 # Fire state_entry only
-lslsim myscript.lsl
+elslsim myscript.lsl
 
 # Fire touch_start with num_detected = 1
-lslsim myscript.lsl touch_start 1
+elslsim myscript.lsl touch_start 1
 
 # Fire listen with channel 0, sender name "", sender UUID "", message "hello"
-lslsim myscript.lsl listen 0 "" "" hello
+elslsim myscript.lsl listen 0 "" "" hello
 ```
 
 ### World mode
@@ -53,8 +53,8 @@ interactive CLI.  Type `quit` to stop all scripts and exit.  The world file
 must exist; use `-new` instead to start from an empty world and `save` it later.
 
 ```
-lslsim -world <world.json>
-lslsim -new
+elslsim -world <world.json>
+elslsim -new
 ```
 
 ## World JSON format
@@ -136,7 +136,7 @@ no avatars a fresh `Avatar` is created.
 
 ## Interactive CLI (world mode)
 
-After all scripts start, `lslsim` presents a `lslsim> ` prompt.  Most
+After all scripts start, `elslsim` presents a `elslsim> ` prompt.  Most
 commands accept an optional leading object name to target a specific prim;
 without it the command targets the default prim (the root prim of the first
 object).

@@ -7,7 +7,7 @@
 // followed by an unconditional overwrite is not seen as dead, and a
 // declaration cannot merge with its initializer.
 //
-// That is why compiling lslparse's own output a second time produced smaller
+// That is why compiling elslc's own output a second time produced smaller
 // code than the first compile: re-parsing flattens nothing, but the second
 // compile sees one statement list.  FlattenBlocks splices those blocks away so
 // the first compile gets there too (23 corpus files / 1242 bytes of

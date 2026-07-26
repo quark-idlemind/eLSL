@@ -1,10 +1,10 @@
-// Command lslhelper bridges lslparse into the Second Life viewer's external
+// Command elslhelper bridges elslc into the Second Life viewer's external
 // editor feature.  The viewer is configured (via the ExternalEditor debug
 // setting) to launch this program with the path of a temporary .lsl file.
 //
 // The helper decodes that file back to the original eLSL, opens the user's
 // editor on a scratch copy, and on every save runs the scratch file through
-// "lslparse -c -e" and writes the result back to the viewer's temp file (which
+// "elslc -c -e" and writes the result back to the viewer's temp file (which
 // the viewer then re-uploads and compiles).  See Documentation/Helper-Design.md
 // for the full design and Helper.md for the requirements.
 package main
@@ -67,8 +67,8 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	}
 
 	// Resolve the viewer path before changing directory so later writes still
-	// target it, then run in the working directory so lslparse (a child of this
-	// process) resolves #include and .lslrc deterministically there.
+	// target it, then run in the working directory so elslc (a child of this
+	// process) resolves #include and .elslrc deterministically there.
 	if abs, err := filepath.Abs(viewer); err == nil {
 		viewer = abs
 	}
@@ -116,9 +116,9 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// enterWorkDir changes into cfg.WorkDir so that lslparse -- spawned as a child
+// enterWorkDir changes into cfg.WorkDir so that elslc -- spawned as a child
 // of this process and fed source on stdin (no file path) -- resolves relative
-// #include and .lslrc against a known directory rather than whatever directory
+// #include and .elslrc against a known directory rather than whatever directory
 // the viewer happened to launch the helper in.  A --gui editor, also a child,
 // inherits it too; a terminal editor gets it from the wrapper's own "cd"
 // (session.go).  The directory is created if missing; any failure is logged and
@@ -167,7 +167,7 @@ func sanitize(s string) string {
 
 // setupLog returns a logger and a close function.  The helper has no
 // controlling terminal, so by default diagnostics go to a single shared file
-// (cfg.Log defaults to ~/.cache/lslparse/lslhelper.log) opened O_APPEND, which
+// (cfg.Log defaults to ~/.cache/elslc/elslhelper.log) opened O_APPEND, which
 // every concurrent instance shares so a user can follow them all with
 // "tail -F"; "-" selects stderr instead.  The PID in the prefix attributes each
 // interleaved line to its session.  Any failure to open the file falls back to

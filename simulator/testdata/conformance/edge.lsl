@@ -9,7 +9,7 @@
 // (6 decimals vs 5 for a (string) cast of vector/rotation), llListSort
 // strides, llParseString2List separator limits, and list != length semantics.
 //
-// Each RESULT line is self-labeled; lslsim output and real-SL (automate)
+// Each RESULT line is self-labeled; elslsim output and real-SL (automate)
 // output are diffed.  Any mismatch is a faithfulness gap.
 //
 // DELIBERATELY EXCLUDED (they raise a Math Error in SL, halting the script so
@@ -41,7 +41,7 @@ default {
 
         // ---- shift counts outside 0..31 and sign-extension ----
         // Counts come from variables: literal negative counts are rejected
-        // by lslsim's constant folder, and the variable path exercises the
+        // by elslsim's constant folder, and the variable path exercises the
         // runtime shift masking.  sh_32lit keeps one literal fold probe.
         integer c32 = 32;
         integer c33 = 33;

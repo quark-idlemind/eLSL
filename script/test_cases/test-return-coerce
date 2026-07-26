@@ -4,7 +4,7 @@
 //
 // CheckReturnTypes used to compare with `!=`, which rejected valid LSL that
 // SL's own compiler accepts -- including `float f() { return 0; }`, a form
-// lslparse ITSELF emits (folding `return 0.0;`), so its output would not
+// elslc ITSELF emits (folding `return 0.0;`), so its output would not
 // re-parse.  Every case below was checked against the real SL compiler.
 //
 // The rule lives in checkTypes() (script/optimize-check.go); CheckYY already

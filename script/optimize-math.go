@@ -636,7 +636,7 @@ func mathBinop(t *Binop) bool {
 		// Only the constant is dropped, so an operand with side effects is
 		// still evaluated exactly once.
 		//
-		// `0 ^ x` is a shape lslparse PRODUCES itself, from the `n != m ->
+		// `0 ^ x` is a shape elslc PRODUCES itself, from the `n != m ->
 		// n ^ m` rewrite below, so without this it emitted a form it could
 		// have simplified further.
 		if t.GetType() == INTEGER {

@@ -36,14 +36,14 @@ type Config struct {
 	Profile   string        `getopt:"--term-profile=NAME  terminal profile / macOS settings-set to apply"`
 	Bg        string        `getopt:"--bg=COLOR         terminal background color (OSC; not Terminal.app)"`
 	Fg        string        `getopt:"--fg=COLOR         terminal foreground color (OSC; not Terminal.app)"`
-	WorkDir   string        `getopt:"--workdir=PATH     run lslparse and the editor here (default: mirror dir)"`
+	WorkDir   string        `getopt:"--workdir=PATH     run elslc and the editor here (default: mirror dir)"`
 	GUI       bool          `getopt:"--gui              launch the editor directly (no terminal)"`
 	ELSLC     string        `getopt:"--elslc=PATH       path to the elslc binary"`
 	NameRegex string        `getopt:"--name-regex=RE    regex whose group 1 is the script name"`
 	PathSep   string        `getopt:"--path-sep?=CHAR   split the script name into directories on CHAR"`
 	Always    bool          `getopt:"--always           transform even without the magic marker"`
-	Obs       bool          `getopt:"--obs              obfuscate the upload (lslparse --obs)"`
-	Flags     []string      `getopt:"--flags=ARGS       extra flags passed through to lslparse"`
+	Obs       bool          `getopt:"--obs              obfuscate the upload (elslc --obs)"`
+	Flags     []string      `getopt:"--flags=ARGS       extra flags passed through to elslc"`
 	Poll      time.Duration `getopt:"--poll=DURATION    file-watch poll interval"`
 	Log       string        `getopt:"--log=PATH         log file (- means stderr)"`
 	Launcher  string        `getopt:"--launcher=PATH    custom launcher script/AppleScript"`
@@ -149,7 +149,7 @@ func loadConfigTo(argv []string, usage io.Writer) (*Config, []string, error) {
 	cfg.WorkDir = lslconfig.ExpandPath(cfg.WorkDir)
 	if cfg.WorkDir == "" {
 		// Default the working directory to the mirror tree so a relative
-		// "#include" (and project ".lslrc") resolves against the scripts the
+		// "#include" (and project ".elslrc") resolves against the scripts the
 		// helper itself mirrors there.
 		cfg.WorkDir = filepath.Join(cfg.DataDir, "mirror")
 	}

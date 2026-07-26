@@ -412,9 +412,9 @@ The remaining fabel-review fixes (Bugs 1, 2, 4, 5, 6, 7, 9, 13-16; fixed
   llModPow does not reduce by a negative modulus (fold bails on exp<0 and
   mod<=0); llChar(0) is "" (not a 1-char NUL); llInsertString clamps ANY
   negative position to 0 (no end-relative indexing); llOrd indexes negatives
-  from the end.  lslsim shared some of the wrong formulas, so the dual run
+  from the end.  elslsim shared some of the wrong formulas, so the dual run
   was blind here -- regressions are OUTPUT pins (`test-foldconst-sl-edges`),
-  and fixing lslsim is companion work.
+  and fixing elslsim is companion work.
 
 - **$len of a string literal counts decoded code points.**  ExpandLen used
   `len(c.Val)` -- the ENCODED byte length -- while the non-constant lowering
@@ -566,7 +566,7 @@ out-of-range positive float and to `0` for NaN; SL's Mono VM (x86
 `cvttss2si`) always yields `-2147483648` (`INT_MIN`) for NaN or any
 out-of-range value, in *both* directions. The old folds used Go's native
 `int32(f)` truncation directly, so they were both wrong vs SL and
-non-deterministic across lslparse build hosts. Fix: `slFloatToInt(f)`
+non-deterministic across elslc build hosts. Fix: `slFloatToInt(f)`
 (types_util.go) is the single shared helper -- `f` is NaN or outside
 `[-2147483648, 2147483648)` -> `-2147483648`, else `int32(f)` (truncation
 toward zero, which IS host-independent for in-range values). Used by
@@ -583,7 +583,7 @@ U+1E9E, and the `ǅ`/`ǆ` digraphs) -- Mono leaves these unchanged where Go's
 not practical. Fix: `isASCII(s)` (optimize-rewrite.go) gates both folds --
 `llToUpper`/`llToLower` of a constant string are folded only when every byte
 of the string is `<= 0x7f`; a non-ASCII constant is left as a runtime call so
-its casing matches SL exactly (lslsim companion gap L2, separate repo).
+its casing matches SL exactly (elslsim companion gap L2, separate repo).
 
 ### Inlining must preserve the implicit argument->parameter conversion
 
@@ -827,8 +827,8 @@ when the label shadows a global).  A FUNCTION sharing a label's name does
 compile, but the single generator alphabet serves all renames, so label names
 are conservatively forbidden for everything.  In-world ground truth 2026-06-12:
 `sl_bench/verify-labelns-{global,local,func}.lsl` (func runs and prints 9; the
-other two are SL compile errors).  Note `lslsim` cannot simulate the colliding
-shape (lslparse's scopes also use one namespace) and the RESULT dual-run
+other two are SL compile errors).  Note `elslsim` cannot simulate the colliding
+shape (elslc's scopes also use one namespace) and the RESULT dual-run
 executes the optimized AST without re-parsing the emitted text, so a naming
 collision is invisible to RESULT -- the regression is pinned by an OUTPUT
 assertion in `test-shrink-names-collision`.
@@ -1130,7 +1130,7 @@ creates explicit `CompoundExpression` nodes for them — so the hazard was
 confined to Binops **synthesized by a pass**, or to a node whose
 operator a pass rewrites in place.
 
-This class is invisible to every existing test: `lslsim` executes the
+This class is invisible to every existing test: `elslsim` executes the
 *tree*, which is correct, so RESULT tests pass.  Only the emitted text
 is wrong, and it usually still compiles — it just computes something
 else.  Both instances found on 2026-07-25 were confirmed against live
@@ -1164,7 +1164,7 @@ Parentheses cost no bytecode, so err toward keeping them.
 
 To catch this class in a test, assert on the `OUTPUT:` section (which
 compares emitted text), not just `RESULT:`; better still, re-run
-lslparse's own output through the simulator.  See
+elslc's own output through the simulator.  See
 `test_cases/test-emit-precedence` for the two live-SL cases, and
 `script/precedence_test.go` for the printer itself — the parser cannot
 build a tree that needs the new parentheses (source parentheses become

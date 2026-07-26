@@ -1,8 +1,8 @@
-// lslsim runs an LSL script in the simulator.
+// elslsim runs an LSL script in the simulator.
 //
 // Usage:
 //
-//	lslsim [-world <prims.json>] [-object <N>] <script.lsl> [event [args...]]
+//	elslsim [-world <prims.json>] [-object <N>] <script.lsl> [event [args...]]
 //
 // If no event is specified, only state_entry is dispatched.
 // If an event name is given, it is dispatched after state_entry.
@@ -10,7 +10,7 @@
 // Flags:
 //
 //	-world <prims.json>   JSON file describing the world objects (see below).
-//	                      It must exist; lslsim does not create it.
+//	                      It must exist; elslsim does not create it.
 //	-new                  Start an empty world (mutually exclusive with -world).
 //	                      Build it up interactively and write it with "save PATH".
 //	-object <N>           0-based index of the object the script runs in (default 0).
@@ -44,10 +44,10 @@
 //
 // Example:
 //
-//	lslsim myscript.lsl
-//	lslsim -world world.json myscript.lsl
-//	lslsim myscript.lsl touch_start 1
-//	lslsim myscript.lsl listen 0 "" "" "hello"
+//	elslsim myscript.lsl
+//	elslsim -world world.json myscript.lsl
+//	elslsim myscript.lsl touch_start 1
+//	elslsim myscript.lsl listen 0 "" "" "hello"
 package main
 
 import (
@@ -117,7 +117,7 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	// Make the simulator-only builtins (simSetTime, simAutoAdvance) known to
-	// the parser for every script lslsim compiles.
+	// the parser for every script elslsim compiles.
 	simulator.AddSimFunctions(defs)
 
 	// World mode: load objects from JSON (or start empty with --new), then

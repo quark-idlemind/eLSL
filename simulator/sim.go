@@ -533,7 +533,7 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 			switch n := g.(type) {
 			case *script.Function:
 				// A bodyless function is a prototype declaration (used to
-				// call simulator-only builtins through plain lslparse); it
+				// call simulator-only builtins through plain elslc); it
 				// must not shadow the builtin of the same name.
 				if !n.IsElided() && n.Body != nil {
 					s.funcs[n.Name] = n

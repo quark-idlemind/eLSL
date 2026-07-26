@@ -125,7 +125,7 @@ func TestProcessLibVetoesTransform(t *testing.T) {
 	defer func() { runELSLC = saved }()
 
 	// Started in transform mode, but a "//@ lib" directive marks the script as
-	// a library: the save is copied verbatim, never run through lslparse.
+	// a library: the save is copied verbatim, never run through elslc.
 	w, scratch, viewer := newTestWatcher(t, true)
 	if err := os.WriteFile(scratch, []byte("//@ lib: util/Math\ndefault{}"), 0644); err != nil {
 		t.Fatal(err)
@@ -192,7 +192,7 @@ func TestProcessHashGuard(t *testing.T) {
 }
 
 // TestProcessRerunsOnDepChange verifies that touching an included file -- one
-// lslparse reported via a "//# depend:" line -- makes the watcher re-run even
+// elslc reported via a "//# depend:" line -- makes the watcher re-run even
 // though the scratch file itself is unchanged, and that the marker never
 // reaches the viewer.
 func TestProcessRerunsOnDepChange(t *testing.T) {

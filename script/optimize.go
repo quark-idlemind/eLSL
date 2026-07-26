@@ -51,7 +51,7 @@ func (s *Script) Translate() (okay bool) {
 	// depends on (scope/reference resolution, SetTypes, CheckSources) while
 	// lex.go still ran Optimize(), because that is gated only on
 	// "no-optimize".  The liveness passes then saw an unprepared tree with no
-	// live references and elided the ENTIRE script body: `lslparse --std`
+	// live references and elided the ENTIRE script body: `elslc --std`
 	// emitted `default { state_entry() { } }` for ordinary valid standard LSL.
 	//
 	// The expansion passes below are no-ops on standard input (their

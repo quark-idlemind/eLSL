@@ -1,5 +1,5 @@
-// Package store implements the on-disk retention layout shared by lslhelper
-// (which records every saved script) and lslimport (which installs a single
+// Package store implements the on-disk retention layout shared by elslhelper
+// (which records every saved script) and elslimport (which installs a single
 // file, such as a #include source, directly).
 package store
 
@@ -326,7 +326,7 @@ func NameToPath(name string) string {
 // subdirectories, dropping empty or traversal ("." / "..") components, and
 // sanitizing each remaining component.  Unlike NameToPath, it does not trim
 // any extension, so it suits a destination with an arbitrary extension (e.g.
-// lslimport's --dst).
+// elslimport's --dst).
 func SanitizePath(name string) string {
 	var parts []string
 	for _, p := range strings.Split(name, "/") {

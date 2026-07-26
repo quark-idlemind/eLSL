@@ -3,7 +3,7 @@
 // DIVERGE on out-of-bounds ranges -- the basis for the optimizer's guard on
 // the llListReplaceList->llDeleteSubList rewrite (script/optimize-rewrite.go,
 // safeReplaceToDelete).  Run live, then `automate --sim`, and diff: any
-// mismatch is an lslsim edge-model gap.
+// mismatch is an elslsim edge-model gap.
 default {
     state_entry() {
         list L = [10, 20, 30, 40, 50];

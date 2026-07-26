@@ -9,7 +9,7 @@ import "fmt"
 // correct, but printing operands bare lets the emitted source re-associate:
 // `x << 2` rewritten to `x * 4` would print `a + b * 4` when x is `a + b`, and
 // the re-parsed program means something different from the tree that produced
-// it.  lslsim runs the tree, so a RESULT test cannot see this -- only the
+// it.  elslsim runs the tree, so a RESULT test cannot see this -- only the
 // emitted text is wrong.
 //
 // The guard is in the printer, not in the passes: Binop.String and

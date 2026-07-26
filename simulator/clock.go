@@ -123,8 +123,8 @@ func ParseSimTime(ts string) (time.Time, error) {
 }
 
 // AddSimFunctions registers the simulator-only builtin functions in defs so
-// the parser accepts scripts that call them.  lslsim calls this after
-// loading the standard definitions; plain lslparse does not, so these
+// the parser accepts scripts that call them.  elslsim calls this after
+// loading the standard definitions; plain elslc does not, so these
 // functions stay simulator-only and never appear in emitted LSL.
 func AddSimFunctions(defs *definitions.Definitions) {
 	defs.Functions["simSetTime"] = definitions.Function{
@@ -134,7 +134,7 @@ func AddSimFunctions(defs *definitions.Definitions) {
 				ToolTip: "New wall-clock time, e.g. \"2026-12-31T23:59:55.000000Z\"",
 			}},
 		},
-		ToolTip: "Set the simulated wall clock (lslsim only).  Pending timers keep their remaining time.",
+		ToolTip: "Set the simulated wall clock (elslsim only).  Pending timers keep their remaining time.",
 	}
 	defs.Functions["simAutoAdvance"] = definitions.Function{
 		Arguments: []map[string]definitions.Type{
@@ -143,6 +143,6 @@ func AddSimFunctions(defs *definitions.Definitions) {
 				ToolTip: "Seconds to advance after each event; 0 disables",
 			}},
 		},
-		ToolTip: "Advance the simulated clock delta seconds after every dispatched event (lslsim only).",
+		ToolTip: "Advance the simulated clock delta seconds after every dispatched event (elslsim only).",
 	}
 }

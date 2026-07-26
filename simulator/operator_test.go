@@ -74,7 +74,7 @@ func TestFloatArithmetic(t *testing.T) {
 // in float64.  See value.go (f32 storage + the 7-significant-digit (string)
 // formatter) and the float32 arithmetic in eval.go.  These run with
 // "no-optimize" so the simulator does the arithmetic and formatting itself
-// rather than the lslparse optimizer constant-folding it away.
+// rather than the elslc optimizer constant-folding it away.
 func TestFloatSinglePrecision(t *testing.T) {
 	tests := []struct {
 		name string
@@ -3973,9 +3973,9 @@ func TestList2String_G7(t *testing.T) {
 // -- shift counts are masked to 5 bits (Mono semantics) ----------------------
 
 func TestShift_maskedCount(t *testing.T) {
-	// no-optimize: lslparse's constant folder doesn't mask shift counts to 31
+	// no-optimize: elslc's constant folder doesn't mask shift counts to 31
 	// bits and errors on negative shift counts, so it can't be used to probe
-	// lslsim's runtime (Mono) semantics here.
+	// elslsim's runtime (Mono) semantics here.
 	cases := []struct {
 		name, expr, want string
 	}{

@@ -1,6 +1,6 @@
-// The lslparse program transcribes enhanced LSL (Linden Scripting Language)
+// The elslc program transcribes enhanced LSL (Linden Scripting Language)
 // into standard LSL.  Enhanced LSL is desinged to make scripting for second
-// life more efficient.  Ths lslparse program also provide some level of
+// life more efficient.  Ths elslc program also provide some level of
 // optimization, such as dead code removal,
 package main
 
@@ -336,7 +336,7 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	r := p.Parse(stdout, path, data)
 	if flags.Deps {
 		// One line per included file, emitted before any code so a consumer
-		// (lslhelper) can find and strip them regardless of --comment/--obs.
+		// (elslhelper) can find and strip them regardless of --comment/--obs.
 		// These name local files; they are for tooling, not for the script.
 		for _, dep := range r.Includes {
 			fmt.Fprintf(stdout, "//# depend: %s\n", dep)
@@ -398,7 +398,7 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		r.Script.Obfuscate()
 		// Obfuscation runs after Parse's own re-parse verification, so re-check
 		// the obfuscated output ourselves: it only renames identifiers, so it
-		// must still be legal LSL.  A failure here is an lslparse defect, not a
+		// must still be legal LSL.  A failure here is an elslc defect, not a
 		// fault in the user's source.
 		if errs := p.VerifyOutput(path, []byte(r.Script.String())); len(errs) > 0 {
 			var w io.Writer = stderr

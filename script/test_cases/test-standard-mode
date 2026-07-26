@@ -3,7 +3,7 @@
 // Several enhancements leaked through it because they are spelled with tokens
 // standard LSL already has, so the LEXER saw nothing to object to and the
 // grammar accepted them silently.  Each construct below was confirmed to be
-// rejected by the real SL compiler, so accepting it under --std let lslparse
+// rejected by the real SL compiler, so accepting it under --std let elslc
 // emit a script SL refuses.
 //
 // The rejections live in grammar.y, next to the productions that create the

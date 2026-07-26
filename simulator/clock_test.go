@@ -12,7 +12,7 @@ import (
 )
 
 // parseWithSimFns compiles src against the cached definitions plus the
-// simulator-only builtins (simSetTime, simAutoAdvance), the way lslsim does.
+// simulator-only builtins (simSetTime, simAutoAdvance), the way elslsim does.
 func parseWithSimFns(t *testing.T, src string) *script.Script {
 	t.Helper()
 	defs, err := definitions.Load(definitions.Source, definitions.Cache, 24*time.Hour)
@@ -181,7 +181,7 @@ func TestWorldClockShared(t *testing.T) {
 }
 
 // A bodyless prototype declaration (the way scripts announce simulator-only
-// builtins to plain lslparse) must not shadow the real builtin.
+// builtins to plain elslc) must not shadow the real builtin.
 func TestPrototypeDoesNotShadowBuiltin(t *testing.T) {
 	src := `simSetTime(string timestamp);
 	default { state_entry() {

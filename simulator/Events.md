@@ -1,4 +1,4 @@
-# LSL Events - lslsim Implementation Status
+# LSL Events - elslsim Implementation Status
 
 | Event | Status | Comments |
 |---|---|---|

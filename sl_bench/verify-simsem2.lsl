@@ -1,4 +1,4 @@
-// verify-simsem2.lsl -- lslsim review 2026-06-10, round 2
+// verify-simsem2.lsl -- elslsim review 2026-06-10, round 2
 // Discriminators left open by verify-simsem.lsl:
 //   - llModPow negative BASE (signed -> 4 / -3; unsigned 32-bit -> 1 / 4)
 //   - llListSort vector ordering (magnitude -> 9 first; string -> 10 first)

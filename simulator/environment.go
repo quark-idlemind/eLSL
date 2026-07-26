@@ -98,7 +98,7 @@ func (s *Sim) getEnv(name string) string {
 	case "estate_id":
 		return "1"
 	case "estate_name":
-		return "lslsim"
+		return "elslsim"
 	case "frame_number":
 		return strconv.Itoa(int(s.Elapsed() * 45))
 	case "region_cpu_ratio":

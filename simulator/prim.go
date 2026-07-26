@@ -83,7 +83,7 @@ const AllSides = -1
 // D16 NOTE: the rez+XferScript harness (2026-06-20) read a fresh prim's face as
 // 5748decc... (TEXTURE_BLANK), but that was a CLIENT-side artifact -- the test
 // viewer is configured to texture new prims blank instead of plywood.  The
-// authoritative GRID default is plywood (89556747...), so lslsim models that.
+// authoritative GRID default is plywood (89556747...), so elslsim models that.
 const DefaultTexture = "89556747-24cb-43ed-920b-47caed15465f"
 
 // Face holds the per-face appearance of a prim.  The simulator stores these as

@@ -82,7 +82,7 @@ func (s *Script) Rewrite() {
 				// and inverted-range case (sl_bench/verify-listreplace-delete*).
 				// Both index args are kept in the same order, so even
 				// side-effecting indices (i++) are preserved.  No index guard
-				// is needed; lslsim's llListReplaceList edge model is wrong here
+				// is needed; elslsim's llListReplaceList edge model is wrong here
 				// (do not trust a --sim divergence on this rewrite).
 				srcElems := flattenListChain(t.Parameters[1])
 				if srcElems != nil && len(srcElems) == 0 {

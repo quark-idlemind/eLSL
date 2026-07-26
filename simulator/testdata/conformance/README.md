@@ -1,24 +1,24 @@
 # LSL conformance suite
 
-These probes pin lslsim's behavior to **real Second Life**.  Each `<name>.lsl`
+These probes pin elslsim's behavior to **real Second Life**.  Each `<name>.lsl`
 script emits self-labeled `RESULT: label=value` lines; the matching
 `<name>.expected` file holds the identical lines captured in-world from real SL
-(via `~/bin/automate`).  `run.sh` runs each probe through lslsim and diffs the
+(via `~/bin/automate`).  `run.sh` runs each probe through elslsim and diffs the
 output against the golden.
 
-The purpose is to keep lslsim a trustworthy oracle: an unoptimized script and
-its optimized counterpart can only be meaningfully compared in lslsim if lslsim
-itself faithfully reproduces SL.  When that confidence is established, `lslsim -O`
+The purpose is to keep elslsim a trustworthy oracle: an unoptimized script and
+its optimized counterpart can only be meaningfully compared in elslsim if elslsim
+itself faithfully reproduces SL.  When that confidence is established, `elslsim -O`
 is used to run the optimized form.
 
 ## Running
 
 ```
-./run.sh                 # uses `lslsim` on PATH
-./run.sh /path/to/lslsim # or point at a specific binary
+./run.sh                 # uses `elslsim` on PATH
+./run.sh /path/to/elslsim # or point at a specific binary
 ```
 
-Probes are run **unoptimized** (lslsim's default), which is what SL does with
+Probes are run **unoptimized** (elslsim's default), which is what SL does with
 raw uploaded source.  Do not pass `-O` here -- that would test the optimizer,
 not conformance.
 
@@ -39,7 +39,7 @@ not conformance.
 
 ## How the golden files were captured
 
-Golden output is the ground truth from real Second Life, not from lslsim.  To
+Golden output is the ground truth from real Second Life, not from elslsim.  To
 regenerate one after confirming SL's behavior:
 
 ```
@@ -52,7 +52,7 @@ prefix.
 
 ## Notes for probe authors
 
-* Use only builtins lslsim implements, and report results as strings so they
+* Use only builtins elslsim implements, and report results as strings so they
   survive chat.  For values that don't print legibly (control chars, the
   unicode `JSON_*` constants), report `llStringToBase64(...)` or compare to a
   constant and report the `1`/`0`.

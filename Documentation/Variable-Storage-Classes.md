@@ -62,7 +62,7 @@ See `sl_bench/results.txt` "Type tax" and "Storage tax" sections for full tables
 - Caching a frequently-read global into a local can pay off quickly (see `sl_bench/results.md` Q1/Q2 on caching `llGetOwner` etc.).
 - Declaration cost: First few locals are nearly free (fit in 512-byte chunk slack). Globals have a one-time setup cost (~500B for the first global's table entry).
 
-## How This Affects lslparse Optimizations
+## How This Affects elslc Optimizations
 
 - `reorder-decls`: Reorders body declarations to maximize fast-slot usage. Respects data dependencies and side effects. Does **not** touch parameters.
 - `merge-vars`: Can merge locals (including across some scopes) but must respect fast-slot economics and liveness.

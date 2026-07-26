@@ -1,8 +1,8 @@
 package script
 
 // Tests for the post-parse self-verification step (LSLParse.verify /
-// LSLParse.reparse).  After lslparse emits code it re-parses that output as
-// standard, unoptimized LSL; a re-parse failure means lslparse miscompiled
+// LSLParse.reparse).  After elslc emits code it re-parses that output as
+// standard, unoptimized LSL; a re-parse failure means elslc miscompiled
 // the input (for example, emitting `++expr` where expr is not an lvalue) and
 // is reported like any other error.
 
@@ -225,6 +225,6 @@ func TestVerifyAttributesToSource(t *testing.T) {
 		t.Fatalf("error should attribute to orig.lsl, got %q", got)
 	}
 	if !strings.Contains(res.Errors[0].Message, "failed to re-parse") {
-		t.Fatalf("error should be tagged as an lslparse defect, got %q", res.Errors[0].Message)
+		t.Fatalf("error should be tagged as an elslc defect, got %q", res.Errors[0].Message)
 	}
 }

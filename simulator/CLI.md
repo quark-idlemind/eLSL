@@ -16,7 +16,7 @@ main() {
     var world []Object
     // start up the world and set the variable world to be the the
     // set of objects in the world.
-    if err := Interactive(os.Stdin, "lslsim> ", func(tokens []Token)bool {
+    if err := Interactive(os.Stdin, "elslsim> ", func(tokens []Token)bool {
         return processCommand(tokens, world)
     })); err != nil  {
         fmt.Fprintln(os.Stderr, err)
@@ -105,7 +105,7 @@ so each rez yields a fresh, non-colliding object.  SOURCE itself stays in world.
 
 Writes the entire world -- every object's prims, link structure, inventory, and
 linkset datastore, plus every registered avatar and its inventory -- to PATH as
-JSON in the format the `-world` flag reads.  Start lslsim with `-new` to begin
+JSON in the format the `-world` flag reads.  Start elslsim with `-new` to begin
 with an empty world, build it up interactively, and `save` it to a path of your
 choosing.  (`-world PATH` loads an existing file and errors out if PATH does not
 exist.)

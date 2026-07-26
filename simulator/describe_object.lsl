@@ -1,7 +1,7 @@
 //@ pre:
 
 // describe_object.lsl
-// Touch the object to print a lslsim world.json description to owner chat.
+// Touch the object to print a elslsim world.json description to owner chat.
 // Copy the output into a world.json file, then add "scripts" arrays by hand.
 //
 // Child prim positions are output relative to the root prim.

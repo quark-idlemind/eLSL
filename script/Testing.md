@@ -25,7 +25,7 @@ character (`\t`).
 |--------------|--------------------------------------------------------------------|
 | `OUTPUT:`    | Expected LSL source code after parsing + optimization.  If omitted the test is purely a simulator (RESULT) test and no code comparison is done. |
 | `ERROR:`     | One or more tab-prefixed error substrings that must appear in the parser's error output.  A test may have `ERROR` or `OUTPUT`, never both. |
-| `RESULT:`    | Expected runtime output (joined `llOwnerSay` calls, trimmed).  When present the test is run through the lslsim simulator. A test that has a `RESULT` can have an `OUTPUT` but cannot have an `ERROR`|
+| `RESULT:`    | Expected runtime output (joined `llOwnerSay` calls, trimmed).  When present the test is run through the elslsim simulator. A test that has a `RESULT` can have an `OUTPUT` but cannot have an `ERROR`|
 | `SKIP:`      | Marker that tells the harness to skip this test entirely.  No content lines follow. |
 | `NOPARSE:`   | Marker meaning the generated `OUTPUT` is not expected to successfully parse again.  Only use when the output contains constructs the parser cannot ingest (e.g. `$event`).  No content lines follow. |
 
@@ -113,7 +113,7 @@ substring of the full error text.
 ### RESULT:
 
 One or more tab-prefixed lines representing the expected runtime output from
-`llOwnerSay` calls when the script is executed through the lslsim simulator.
+`llOwnerSay` calls when the script is executed through the elslsim simulator.
 Lines are compared against the simulator's output (trimmed, joined with newlines).
 
 When `RESULT:` is present the harness runs the test twice:

@@ -1,5 +1,5 @@
-// Simulator review probes (2026-07-01): candidate lslsim divergences found by
-// code inspection.  Dual-run: local lslsim vs live SL via automate.
+// Simulator review probes (2026-07-01): candidate elslsim divergences found by
+// code inspection.  Dual-run: local elslsim vs live SL via automate.
 // P1: default value of an uninitialized key (sim uses NULL_KEY; SL "" ?)
 // P2: list != list return value (SL returns LENGTH DIFFERENCE, sim returns 0/1)
 // P3: llList2Integer of an out-of-range float (sim raw Go cast, SL INT_MIN?)

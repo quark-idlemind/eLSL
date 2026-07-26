@@ -1,6 +1,6 @@
 // Several purely-diagnostic passes live inside Optimize(), so `#pragma
 // no-optimize` (and the --noopt / --pp flags that set it) skipped them.
-// lslparse then exited 0 and emitted a script the real SL compiler refuses.
+// elslc then exited 0 and emitted a script the real SL compiler refuses.
 //
 // Turning the optimizer off is not a reason to emit a broken script, so
 // Translate's no-optimize block now runs CheckUndefined (which also performs

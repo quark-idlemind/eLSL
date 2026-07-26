@@ -1,5 +1,5 @@
-// lslsim now implements llModPow's unsigned-32-bit semantics, llInsertString's
-// negative-position clamp, and llChar/llOrd (lslsim Fix-Plan.md items
+// elslsim now implements llModPow's unsigned-32-bit semantics, llInsertString's
+// negative-position clamp, and llChar/llOrd (elslsim Fix-Plan.md items
 // 2.1-2.3), so the constant folds in test-foldconst-sl-edges are now also
 // dual-run-visible via RESULT.
 

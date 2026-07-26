@@ -8,7 +8,7 @@ import (
 	"github.com/quark-idlemind/elsl/script"
 )
 
-// emit runs src through lslparse with the given pragmas and returns the
+// emit runs src through elslc with the given pragmas and returns the
 // emitted LSL.
 func emit(t *testing.T, pragmas []string, src string) string {
 	t.Helper()
@@ -121,7 +121,7 @@ func TestStringConcatCoercionAllModes(t *testing.T) {
 // "all code paths return a value" check.  TailRecursion turns `return f(...)`
 // into a parameter reassignment plus a backward jump, leaving a value-returning
 // body whose last statement is `jump`.  SL does not know the jump never falls
-// through and REJECTS the upload, so the script is unusable -- lslsim runs it
+// through and REJECTS the upload, so the script is unusable -- elslsim runs it
 // happily, which is why the existing RESULT tests never noticed.
 func TestTailRecursionTerminatesValueFunction(t *testing.T) {
 	for _, tc := range []struct {
@@ -296,7 +296,7 @@ default { state_entry() { llOwnerSay((string)f(1)); } }`},
 //
 // "<<nil>" lexes as "<<", which surfaced as the very confusing
 // "internal error: generated code failed to re-parse: syntax error:
-// unexpected SHIFT_LEFT" — i.e. lslparse could not compile the script at all.
+// unexpected SHIFT_LEFT" — i.e. elslc could not compile the script at all.
 func TestVectorFoldNeverEmitsNil(t *testing.T) {
 	// Components that are not exactly representable in float32 are the
 	// trigger; 0.5/0.25/0.125 fold cleanly and must keep doing so.
@@ -331,7 +331,7 @@ func TestVectorFoldNeverEmitsNil(t *testing.T) {
 // (scope/reference/type resolution) that the optimizer depends on, while
 // lex.go still ran Optimize() because that is gated only on "no-optimize".
 // The liveness passes then saw no live references and elided EVERYTHING:
-// `lslparse --std foo.lsl` emitted `default { state_entry() { } }` for
+// `elslc --std foo.lsl` emitted `default { state_entry() { } }` for
 // ordinary valid standard LSL. It compiled, so nothing complained; the script
 // just did nothing. `--pp` escaped only because it implies --noopt.
 func TestStandardModeKeepsCode(t *testing.T) {

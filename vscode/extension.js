@@ -22,7 +22,7 @@ function activate(context) {
 
     outputChannel.appendLine('LSL Compiler & Optimizer Extension Activated.');
 
-    diagnosticCollection = vscode.languages.createDiagnosticCollection('lslparse');
+    diagnosticCollection = vscode.languages.createDiagnosticCollection('elslc');
     context.subscriptions.push(diagnosticCollection);
 
     // Watch for document changes (continuous linting as they type)
@@ -30,7 +30,7 @@ function activate(context) {
         vscode.workspace.onDidChangeTextDocument((event) => {
             const document = event.document;
             if (isLslDocument(document)) {
-                const config = vscode.workspace.getConfiguration('lslparse');
+                const config = vscode.workspace.getConfiguration('elslc');
                 if (config.get('triggerOnChange')) {
                     triggerCompile(document, false);
                 }
@@ -42,7 +42,7 @@ function activate(context) {
     context.subscriptions.push(
         vscode.workspace.onDidSaveTextDocument((document) => {
             if (isLslDocument(document)) {
-                const config = vscode.workspace.getConfiguration('lslparse');
+                const config = vscode.workspace.getConfiguration('elslc');
                 if (config.get('triggerOnSave')) {
                     triggerCompile(document, true);
                 }
@@ -68,7 +68,7 @@ function activate(context) {
 
     // Register a manual compile command
     context.subscriptions.push(
-        vscode.commands.registerCommand('lslparse.compile', () => {
+        vscode.commands.registerCommand('elslc.compile', () => {
             const editor = vscode.window.activeTextEditor;
             if (editor && isLslDocument(editor.document)) {
                 runCompile(editor.document, true);
@@ -115,7 +115,7 @@ function triggerCompile(document, isSave) {
         runCompile(document, true);
     } else {
         // Debounce on text change
-        const config = vscode.workspace.getConfiguration('lslparse');
+        const config = vscode.workspace.getConfiguration('elslc');
         const delay = config.get('debounceDelay') || 500;
         const timer = setTimeout(() => {
             runCompile(document, false);
@@ -125,15 +125,15 @@ function triggerCompile(document, isSave) {
 }
 
 /**
- * Runs the lslparse compiler on the document.
+ * Runs the elslc compiler on the document.
  * @param {vscode.TextDocument} document
  * @param {boolean} isSave
  */
 function runCompile(document, isSave) {
     const uriStr = document.uri.toString();
-    const config = vscode.workspace.getConfiguration('lslparse');
+    const config = vscode.workspace.getConfiguration('elslc');
     const pragmas = config.get('pragmas') || ['shrink-names', 'unused-params', 'merge-vars', 'auto-inline'];
-    const configPath = config.get('executablePath') || './lslparse';
+    const configPath = config.get('executablePath') || './elslc';
 
     // Resolve the workspace folder
     const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
@@ -156,7 +156,7 @@ function runCompile(document, isSave) {
     const pragmaArg = `--pragma=${pragmas.join(',')}`;
     const args = [pragmaArg, `--path=${document.uri.fsPath}`];
 
-    // Spawn lslparse
+    // Spawn elslc
     const child = cp.spawn(execPath, args, {
         cwd: rootPath || path.dirname(document.uri.fsPath)
     });
@@ -176,8 +176,8 @@ function runCompile(document, isSave) {
 
     child.on('error', (err) => {
         activeProcesses.delete(uriStr);
-        outputChannel.appendLine(`[Error - ${new Date().toLocaleTimeString()}] Failed to start lslparse: ${err.message}`);
-        vscode.window.showErrorMessage(`Failed to run lslparse: ${err.message}. Please check the executable path in your settings.`);
+        outputChannel.appendLine(`[Error - ${new Date().toLocaleTimeString()}] Failed to start elslc: ${err.message}`);
+        vscode.window.showErrorMessage(`Failed to run elslc: ${err.message}. Please check the executable path in your settings.`);
     });
 
     child.on('close', (code) => {

@@ -138,9 +138,9 @@ func IsEnhanced(data []byte) bool {
 
 // EncodeDataExternal runs data through the external elslc binary (ELSLCPath)
 // with the given flags and returns its standard output.  A non-nil error is
-// returned only when lslparse cannot be executed or exits non-zero; in that
+// returned only when elslc cannot be executed or exits non-zero; in that
 // case the returned bytes are a comment block describing the failure.  Note
-// that compile errors are not reported this way: when "-e" is passed lslparse
+// that compile errors are not reported this way: when "-e" is passed elslc
 // exits zero and emits the errors as comments, so err is nil for them.
 func EncodeDataExternal(data []byte, flags ...string) ([]byte, error) {
 	cmd := exec.Command(ELSLCPath, flags...)

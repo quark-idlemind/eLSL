@@ -1,7 +1,7 @@
 // Regressions (fabel review 2026-06-09, Bug 2, fixed 2026-06-10) for
 // foldConstCall edges where the old fold diverged from in-world SL (ground
 // truth gathered via sl_bench/verify-foldsem.lsl).  These are OUTPUT tests:
-// lslsim either does not implement the builtin (llChar/llOrd) or used to
+// elslsim either does not implement the builtin (llChar/llOrd) or used to
 // share the wrong formula (llModPow/llInsertString), so the RESULT dual-run
 // is blind to this class.
 

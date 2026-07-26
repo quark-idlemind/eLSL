@@ -30,7 +30,7 @@ type (
 // int32 range yields INT_MIN (-2147483648).  Go's out-of-range float->int
 // conversion is implementation-defined (and on amd64 clamps to the type's
 // max/min instead, e.g. yielding 2147483647 for 2^31), so it must not be
-// used directly for these conversions (mirrors lslparse's slFloatToInt,
+// used directly for these conversions (mirrors elslc's slFloatToInt,
 // Report2 E9 / Report3, sl_bench/verify-int32max-float.lsl).
 func SLFloatToInt(f Float) Integer {
 	g := float64(f)

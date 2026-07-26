@@ -160,7 +160,7 @@ above.
 |------|----------|-------------------|
 | `lslcomp` | `~/lsl/lslcomp/` | Byte-exact CodeSize via `Compile` + `CILSizes` (monodis-verified) |
 | `autobench` | `~/bin/autobench` (skill `autobench`) | In-world per-copy `llGetUsedMemory()` with `±M` |
-| `sl_bench/` | `~/lsl/lslparse/sl_bench/` | Historical bench data + per-round writeups |
+| `sl_bench/` | `~/lsl/eLSL/sl_bench/` | Historical bench data + per-round writeups |
 
 ## Recent calibration commits (for the audit trail)
 

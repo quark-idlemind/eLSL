@@ -1,4 +1,4 @@
-// Probe: confirm the global-initializer forms now emitted by lslparse for
+// Probe: confirm the global-initializer forms now emitted by elslc for
 // structs with a `key` field (no Typecast in the global list literal,
 // per the isGlobal restriction in buildStructList/zeroStructFieldExpr)
 // compile and behave correctly.

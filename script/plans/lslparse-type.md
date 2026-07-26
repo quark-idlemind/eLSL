@@ -34,7 +34,7 @@ The existing package-level `script.Parse(...)` is **deleted**; the CLI
 in `main.go` is updated to use the new API (about 10 lines change).
 This is cleaner than keeping a back-compat wrapper.
 
-**Hard constraint:** `~/lsl/lslparse/main.go` (the `lslparse`
+**Hard constraint:** `~/lsl/eLSL/cmd/elslc/main.go` (the `elslc`
 CLI binary) must continue to produce **byte-identical output** for any
 given input after the migration.  Its current API surface changes (the
 config globals and `script.Parse` are gone), but its behaviour does not.
@@ -303,7 +303,7 @@ package `Parse(...)` function (`lex.go:377`):
 ```go
 func (p *LSLParse) Parse(path string, input []byte) Result {
     if p.Definitions == nil {
-        panic("lslparse: LSLParse.Definitions is nil; construct via New(defs)")
+        panic("elsl: LSLParse.Definitions is nil; construct via New(defs)")
     }
     lex := newLexer(path, input, p.Definitions)
     lex.applyConfig(p)            // copy p's fields into lex
@@ -876,8 +876,8 @@ The PR is complete when:
 2. `cd script && go test` passes.
 3. `cd script && go test -race ./...` passes.
 4. The new `TestConcurrentParse` passes under `-race`.
-5. `cd ~/lsl/lslparse && go build ./...` succeeds.
-6. Running `./lslparse <some.lsl>` produces byte-identical output to
+5. `cd ~/lsl/eLSL && go build ./...` succeeds.
+6. Running `./elslc <some.lsl>` produces byte-identical output to
    the pre-PR binary for at least one non-trivial input.  Suggested
    regression input: any existing test case from `script/test_cases/`
    with a `INPUT:` and `OUTPUT:` section.

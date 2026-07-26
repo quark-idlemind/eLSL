@@ -988,7 +988,7 @@ OUTPUT:
 ## 10. Build and Test  ✓ DONE
 
 ```
-cd ~/lsl/lslparse/script
+cd ~/lsl/eLSL/script
 go build ./...
 go test -run TestBasic/test-merge-vars ./...
 go test ./...          # all tests must still pass

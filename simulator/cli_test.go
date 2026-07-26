@@ -422,7 +422,7 @@ func TestProcessCommandFile(t *testing.T) {
 	state.Default = p
 	sim.World = NewWorld(objects...)
 
-	f, err := os.CreateTemp(t.TempDir(), "*.lslsim")
+	f, err := os.CreateTemp(t.TempDir(), "*.elslsim")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -656,7 +656,7 @@ func TestProcessCommandUsageErrors(t *testing.T) {
 		{"sayto no target", "sayto 1 hi", func(s *CLIState) { s.Default = nil }},
 		{"sayto bad args", "sayto notint", func(s *CLIState) { s.Default = p }},
 		{"file no args", "file", nil},
-		{"file bad path", "file /no/such/path/xx.lslsim", nil},
+		{"file bad path", "file /no/such/path/xx.elslsim", nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

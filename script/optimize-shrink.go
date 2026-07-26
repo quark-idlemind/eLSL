@@ -199,7 +199,7 @@ func (s *Script) shrinkBuildForbidden() map[string]bool {
 	forbidden := map[string]bool{"default": true}
 
 	// LSL keywords and type names from the lexer identifier table.  Skip
-	// lslparse-extension names (prefix '$') since our alphabet never generates
+	// elslc-extension names (prefix '$') since our alphabet never generates
 	// those characters.
 	for name := range identifiers {
 		if len(name) > 0 && name[0] != '$' {
@@ -220,7 +220,7 @@ func (s *Script) shrinkBuildForbidden() map[string]bool {
 		}
 	}
 
-	// Internal lslparse constants (SEPARATOR, ...).
+	// Internal elslc constants (SEPARATOR, ...).
 	for name := range builtinConstants {
 		forbidden[name] = true
 	}

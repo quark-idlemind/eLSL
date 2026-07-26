@@ -89,7 +89,7 @@ func TestRunDeps(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// "-e" (errors as comments, exit 0) matches how lslhelper invokes lslparse
+	// "-e" (errors as comments, exit 0) matches how elslhelper invokes elslc
 	// and keeps the minimal test definitions cache -- which lacks most ll*
 	// builtins the side-effect table names -- from failing the run; the depend
 	// lines are emitted before any of that, at the top of stdout.

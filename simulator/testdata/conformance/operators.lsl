@@ -1,5 +1,5 @@
 // Round 1: every binary/unary operator across integer/float/vector/rotation/
-// string/list.  Each RESULT line is self-labeled; lslsim output and real-SL
+// string/list.  Each RESULT line is self-labeled; elslsim output and real-SL
 // (automate) output are diffed.  Any mismatch is a faithfulness gap.
 
 default {

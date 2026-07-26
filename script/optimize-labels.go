@@ -13,7 +13,7 @@ func (x *yyLex) nextLabel() string {
 //
 //   - A jump may only target a label in the same or an ENCLOSING scope.
 //     Jumping to a label that does not exist, or that lives only in a
-//     sibling/nested block, is a compile error in SL.  lslparse must diagnose
+//     sibling/nested block, is a compile error in SL.  elslc must diagnose
 //     it rather than silently emit garbage: the Sweep pass resolves a jump
 //     target with a parent-ward scope lookup and silently gives up when the
 //     lookup fails, which both emits the unresolved jump verbatim and marks the

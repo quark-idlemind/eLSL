@@ -1,5 +1,5 @@
-// verify-simsem.lsl -- lslsim review 2026-06-10
-// In-world ground truth for behaviors where lslsim's implementation is
+// verify-simsem.lsl -- elslsim review 2026-06-10
+// In-world ground truth for behaviors where elslsim's implementation is
 // suspected to diverge from real SL.  Companion to verify-foldsem.lsl.
 //   - llModPow negative exponent: distinguish "treats exp as unsigned 32-bit"
 //     (2,-1,7 -> 1; 3,-1,7 -> 6) from "modular inverse" (-> 4; -> 5)
@@ -10,10 +10,10 @@
 //   - (float) cast of a string with trailing junk
 //   - inverted (start > end) ranges on llGetSubString / llDeleteSubString /
 //     llList2List / llDeleteSubList / llListReplaceList
-//   - llListReplaceList out-of-range start/end (lslsim panics today)
+//   - llListReplaceList out-of-range start/end (elslsim panics today)
 //   - llListSort with len % stride != 0 and vector elements
 //   - llCSV2List <> protection and space handling
-//   - llParseString2List spacers (lslsim ignores them today)
+//   - llParseString2List spacers (elslsim ignores them today)
 //   - llStringTrim mode 0
 //   - shift counts >= 32 and negative (Mono masks & 31?)
 //   - key truthiness (valid-UUID-and-not-NULL rule)

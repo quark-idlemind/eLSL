@@ -1,6 +1,6 @@
-# lslparse Editor Helper -- Design
+# eLSL Editor Helper -- Design
 
-This document specifies a helper program that bridges **lslparse** into the
+This document specifies a helper program that bridges **elslc** into the
 Second Life viewer's *external editor* feature.  It is the implementation
 design for the requirements in `Helper.md` (repo root).
 
@@ -17,7 +17,7 @@ The SL viewer's `ExternalEditor` debug setting is configured to launch the
 helper, passing the path of a temporary `.lsl` file via `%s`:
 
 ```
-/Users/me/bin/lslhelper "%s"
+/Users/me/bin/elslhelper "%s"
 ```
 
 The viewer launches a **fresh helper process per edit session** (each time the
@@ -38,13 +38,13 @@ High-level flow:
 4. Spawn the user's editor on the scratch file (terminal on macOS/Linux, or a
     GUI editor directly).
 5. Watch the scratch file.  On each save, run it through
-    `lslparse -c -e [--path NAME] [--obs]` and write the result back to the
+    `elslc -c -e [--path NAME] [--obs]` and write the result back to the
     viewer's temp `.lsl` file (which the viewer re-uploads/compiles).
 6. When the editor/terminal exits, do a final encode, clean up, and exit.
 
 Non-enhanced scripts are handled transparently: the helper still launches the
 editor, but on save it copies the bytes straight back without invoking
-lslparse (see Section 6).
+elslc (see Section 6).
 
 --------------------------------------------------------------------------
 
@@ -53,7 +53,7 @@ lslparse (see Section 6).
 There is no `cmd/` tree yet; introduce one.
 
 ```
-cmd/lslhelper/
+cmd/elslhelper/
   main.go            - flag parsing, orchestration, the supervise loop
   decode.go          - decodePipeline(fileData) -> (elsl []byte, enhanced bool)
   encode.go          - encode(elsl) -> ([]byte, error)  (wraps EncodeDataExternal)
@@ -68,8 +68,8 @@ cmd/lslhelper/
   *_test.go
 ```
 
-Module import path: `github.com/quark-idlemind/elsl/cmd/lslhelper`.
-Build: `go build -o ~/bin/lslhelper ./cmd/lslhelper` (add a target to the
+Module import path: `github.com/quark-idlemind/elsl/cmd/elslhelper`.
+Build: `go build -o ~/bin/elslhelper ./cmd/elslhelper` (add a target to the
 top-level Makefile).  The OS split is handled by Go build tags, so each binary
 compiles in only the launcher it needs.
 
@@ -77,18 +77,18 @@ compiles in only the launcher it needs.
 
 ## 3. Required library change (the "trivial" bit)
 
-`script.EncodeDataExternal` currently hardcodes `Home+"/bin/lslparse"`.  Two
+`script.EncodeDataExternal` currently hardcodes `Home+"/bin/elslc"`.  Two
 small, low-risk changes to `script/comments.go` (only tests call this function
 today):
 
 ### 3.1 Configurable binary path (essential)
 
 ```go
-// LSLParse is the path to the lslparse executable invoked by
-// EncodeDataExternal.  It defaults to $HOME/bin/lslparse; callers (e.g. the
+// ELSLCPath is the path to the elslc executable invoked by
+// EncodeDataExternal.  It defaults to $HOME/bin/elslc; callers (e.g. the
 // editor helper) may override it with an absolute path or one resolved via
 // exec.LookPath.
-var LSLParse string
+var ELSLCPath string
 
 func init() {
     Home = os.Getenv("HOME")
@@ -97,23 +97,23 @@ func init() {
             Home = u.HomeDir
         }
     }
-    LSLParse = Home + "/bin/lslparse"
+    ELSLCPath = Home + "/bin/elslc"
 }
 ```
 
-(`LSLParse` is assigned inside `init()`, after `Home`, because a package-level
+(`ELSLCPath` is assigned inside `init()`, after `Home`, because a package-level
 initializer would run before `Home` is set.)
 
 ### 3.2 Return an error (recommended)
 
-So the helper can tell when the lslparse *binary itself* could not be run
+So the helper can tell when the elslc *binary itself* could not be run
 (missing/crashed) from a normal run.  Note this is **not** about compile
-errors: with `-e`, lslparse exits 0 and emits compile errors as comments
+errors: with `-e`, elslc exits 0 and emits compile errors as comments
 (Section 9), so the error return fires only on an execution failure.
 
 ```go
 func EncodeDataExternal(data []byte, flags ...string) ([]byte, error) {
-    cmd := exec.Command(LSLParse, flags...)
+    cmd := exec.Command(ELSLCPath, flags...)
     var stdout, stderr bytes.Buffer
     cmd.Stdout, cmd.Stderr, cmd.Stdin = &stdout, &stderr, bytes.NewReader(data)
     if err := cmd.Run(); err != nil {
@@ -146,27 +146,27 @@ auto-detected default.
 | Setting    | Flag           | Env                    | Default                                   |
 |------------|----------------|------------------------|-------------------------------------------|
 | editor     | `--editor`     | `$VISUAL`, `$EDITOR`   | `vi`                                      |
-| terminal   | `--terminal`   | `$LSL_HELPER_TERMINAL` | macOS: Terminal.app; Linux: autodetect    |
+| terminal   | `--terminal`   | `$ELSL_HELPER_TERMINAL`| macOS: Terminal.app; Linux: autodetect    |
 | title      | `--title`      | --                     | `%s` (the script name; `%s` = name, empty disables) |
 | term-profile | `--term-profile` | --                 | (none; named profile / macOS settings-set)        |
 | bg / fg    | `--bg` / `--fg`| --                     | (none; OSC color, ignored by Terminal.app)        |
 | workdir    | `--workdir`    | --                     | the mirror dir (`<data-dir>/mirror`)              |
 | gui mode   | `--gui`        | --                     | off (use a terminal)                      |
-| lslparse   | `--lslparse`   | `$LSLPARSE`            | `exec.LookPath("lslparse")`, else `$HOME/bin/lslparse` |
+| elslc      | `--elslc`      | `$ELSLC`               | `exec.LookPath("elslc")`, else `$HOME/bin/elslc` |
 | name-regex | `--name-regex` | --                     | (none; built-in `sl_script_` heuristic)   |
 | path-sep   | `--path-sep`   | --                     | off; bare `--path-sep` = `;` (Section 8.1) |
 | always     | `--always`     | --                     | off (transform only magic scripts)        |
 | obfuscate  | `--obs`        | --                     | off                                       |
 | extra args | `--flags`      | --                     | (none, e.g. `--norc`, `-D NAME=VAL`)      |
 | poll       | `--poll`       | --                     | 250ms                                     |
-| log        | `--log`        | `$LSL_HELPER_LOG`      | `$XDG_CACHE_HOME/lslparse/lslhelper.log` (else `~/.cache/...`); shared, `O_APPEND` |
+| log        | `--log`        | `$ELSL_HELPER_LOG`     | `$XDG_CACHE_HOME/elsl/elslhelper.log` (else `~/.cache/...`); shared, `O_APPEND` |
 | keep       | `--keep`       | --                     | off (delete scratch file on exit)         |
 | new-script | `--new_script` | --                     | (none; keep the viewer's default template) |
 | save       | `--save`       | --                     | none (retain nothing)                     |
 | history-save | `--history-save` | --                | same as `save`                            |
 | mirror     | `--mirror`     | --                     | off                                       |
 | history    | `--history`    | --                     | off                                       |
-| data-dir   | `--data-dir`   | `$XDG_DATA_HOME`       | `$XDG_DATA_HOME/lslparse` else `~/.local/share/lslparse` |
+| data-dir   | `--data-dir`   | `$XDG_DATA_HOME`       | `$XDG_DATA_HOME/elsl` else `~/.local/share/elsl` |
 
 `--flags`, `--save`, and `--history-save` are list options: each accepts a
 comma- or whitespace-separated value and may be repeated, so `--save lsl,elsl`
@@ -183,22 +183,22 @@ for reading the source) but only `.lsl` in history (which already has all the
 information needed to look back at a previous version).
 
 The opt-in marker is **not** configurable: it is fixed at `//@` to match
-lslparse's lexer (which treats `//@` at column 0 as a `MAGIC` token), so the
-helper and lslparse cannot disagree about which scripts are enhanced.
+elslc's lexer (which treats `//@` at column 0 as a `MAGIC` token), so the
+helper and elslc cannot disagree about which scripts are enhanced.
 
-The helper resolves `--lslparse` once at startup and assigns it to
-`script.LSLParse`.
+The helper resolves `--elslc` once at startup and assigns it to
+`script.ELSLCPath`.
 
-Linux terminal autodetect order: `$LSL_HELPER_TERMINAL`, then the first of
+Linux terminal autodetect order: `$ELSL_HELPER_TERMINAL`, then the first of
 `x-terminal-emulator`, `gnome-terminal`, `konsole`, `xterm` found on `PATH`.
 Because terminals disagree on the "run this command" flag (`-e` vs `--` vs
 `-x`), the resolved terminal carries its own argv template (Section 7.2).
 
 ### 4.1 Config file and custom launcher
 
-The config file is `$XDG_CONFIG_HOME/lslparse/helper.conf` (default
-`~/.config/lslparse/helper.conf`), read first and then layered over by a
-`$LSL_HELPER_CONFIG` or `--config` file.  Format is `key = value`, one per
+The config file is `$XDG_CONFIG_HOME/elsl/helper.conf` (default
+`~/.config/elsl/helper.conf`), read first and then layered over by a
+`$ELSL_HELPER_CONFIG` or `--config` file.  Format is `key = value`, one per
 line, where `key` is an option's long name; `#` comments (whole-line or
 trailing) and blank lines are ignored, `\X` is a literal `X`, and a
 double-quoted value is kept verbatim; `~` and `$VARS` are expanded in path
@@ -224,13 +224,13 @@ window is opened.
 A launcher ending in `.scpt`/`.applescript` is run via `osascript <launcher>
 <arg>` (the path arrives as `item 1 of argv`); anything else is executed
 directly.  Example `helper.conf`, `launch-linux.sh`, and
-`launch-macos.applescript` ship in `cmd/lslhelper/examples/`.
+`launch-macos.applescript` ship in `cmd/elslhelper/examples/`.
 
 ### 4.2 New-script template (`--new_script`)
 
 When the viewer creates a brand-new script, its temp file starts out as the
 viewer's built-in template -- the literal "Hello, Avatar!" / "Touched." script
-in `cmd/lslhelper/default_script.go` (`defaultScript`), byte-for-byte. Without
+in `cmd/elslhelper/default_script.go` (`defaultScript`), byte-for-byte. Without
 `--new_script` the helper edits that template as-is, like any other script.
 
 With `--new_script=PATH` set, the helper compares the just-read viewer file
@@ -265,12 +265,12 @@ Why this order:
    eLSL directly (no comment wrapper), so step 2 then passes through.
 * `script.DecodeData` peels the `//##-- Start ... End` wrapper and strips the
    `// ` line prefix.  On unwrapped input it passes through.
-* "Enhanced" is true if the file was wrapped/obfuscated by lslparse (so
+* "Enhanced" is true if the file was wrapped/obfuscated by elslc (so
    `wrapped` is set), or its source carries the opt-in magic -- matching
    `Helper.md`'s "magic comment" gate.  `hasMagic` matches any line that, after
    leading whitespace, begins with `magicMarker` (the fixed `//@`),
    generalizing `script.IsEnhanced`'s built-in `//@ pre:` check.  The marker is
-   a constant, not a setting, so it always agrees with lslparse's lexer.
+   a constant, not a setting, so it always agrees with elslc's lexer.
 
 This is pure and trivially unit-testable (Section 12).
 
@@ -308,10 +308,10 @@ independent (Section 7.1).
 
 Two save behaviors, chosen at startup from `enhanced` (and `--always`):
 
-* **Enhanced (transform):** on save, run lslparse and write the compiled,
+* **Enhanced (transform):** on save, run elslc and write the compiled,
    comment-wrapped result back to the viewer file (Section 9).
 * **Not enhanced (passthrough):** on save, copy the scratch bytes verbatim to
-   the viewer file -- no lslparse.  This lets a single helper serve as the
+   the viewer file -- no elslc.  This lets a single helper serve as the
    external editor for *all* scripts while transforming only the opted-in ones.
 
 `--always` forces transform mode even without the magic marker.
@@ -325,7 +325,7 @@ compiled, without restarting the helper.
 A `//@ lib` directive (anywhere in the source) is the explicit *opt-out*: it
 marks the script as a **library** and forces passthrough on that save and every
 later one, overriding `enhanced`, `--always`, and a wrapper round trip.  It is
-the way to keep a `//@`-named script (Section 8) out of lslparse: `//@ path:`
+the way to keep a `//@`-named script (Section 8) out of elslc: `//@ path:`
 names *and* transforms, `//@ lib:` names *without* transforming.  The path after
 `lib:` is optional (`//@ lib` alone opts out without naming the script).
 
@@ -358,8 +358,8 @@ exec "$EDITOR" "$ELSL"
 The **working directory** (`--workdir`, default the mirror dir) is applied in
 two places, because the helper's two children are reached differently: the
 helper itself `os.Chdir`s into it (after resolving the viewer path to absolute),
-so `lslparse` -- a direct child fed source on stdin with no file path --
-resolves a relative `#include` and `.lslrc` there rather than against the
+so `elslc` -- a direct child fed source on stdin with no file path --
+resolves a relative `#include` and `.elslrc` there rather than against the
 unpredictable directory the viewer launched the helper in (and a `--gui` editor,
 also a direct child, inherits it); a terminal editor runs in a fresh shell that
 does *not* inherit that cwd (macOS `do script` starts at `~`), so the wrapper's
@@ -501,7 +501,7 @@ The name is resolved from two sources, in order:
     `NAME` may be quoted (to allow spaces) and may contain `/`.  This is the
     robust source -- the script names itself rather than relying on
     reverse-engineering a filename.  `//@` lines are lexed as `MAGIC` and
-    preserved as comments by lslparse, so the directive survives a round trip;
+    preserved as comments by elslc, so the directive survives a round trip;
     the helper reads it straight from the eLSL via `declaredName`.  `path:` and
     `lib:` name the script identically; `lib:` additionally suppresses the
     transform (Section 6) and may omit `NAME` entirely.
@@ -517,7 +517,7 @@ The name is resolved from two sources, in order:
     `name-regex` overrides it: capture group 1 is the name, so the user can
     adapt to a future viewer naming change (a non-match yields no name).
 
-`--path NAME` is passed to lslparse only when a name is found.  It is cosmetic
+`--path NAME` is passed to elslc only when a name is found.  It is cosmetic
 (drives `#path`/error locations, and later the cache/history key), so a miss is
 harmless.  Resolution timing differs by use:
 
@@ -540,7 +540,7 @@ separator, each piece is trimmed of surrounding spaces, and the pieces are
 rejoined with `/`.  So with the default `;` and a script named
 `project ; Greeter`, the temp filename carries `project ; Greeter` and the
 resolved name becomes `project/Greeter` -- a real subdirectory under
-mirror/history (Section 9.2) and the `--path` passed to lslparse.
+mirror/history (Section 9.2) and the `--path` passed to elslc.
 
 Without `--path-sep` (the default), this step is skipped and the name is used
 as-is, separator characters included.
@@ -566,7 +566,7 @@ loop every cfg.Poll (250ms):
 ```
 
 The `depsChanged` term is what lets a save of an **included** file -- not just
-the scratch file -- flow to the viewer.  lslparse is run with `--deps`, which
+the scratch file -- flow to the viewer.  elslc is run with `--deps`, which
 prints one `//# depend: <abs-path>` line per file it pulled in through
 `#include`/`#import` (Section 9.4); the watcher snapshots those files' stat and,
 on every tick, re-runs when any of them changes even though the scratch content
@@ -576,25 +576,25 @@ which only knows about the scratch file.
 `process(content)`:
 
 * **Passthrough mode:** write `content` to the viewer file (Section 6).  A
-  passthrough upload runs no lslparse, so it has no dependencies; any recorded
+  passthrough upload runs no elslc, so it has no dependencies; any recorded
   from an earlier transformed save are cleared.
 * **Transform mode:**
    ```
    out, err := encode(content)   // EncodeDataExternal(content, "-c","-e","--deps",[--path NAME],[--obs],extra...)
-   if err != nil:                // the lslparse BINARY could not run (missing/crashed)
+   if err != nil:                // the elslc BINARY could not run (missing/crashed)
        log(out); return          // its "Failed:" block has no wrapped source -- writing it would destroy recoverability
    deps, out = splitDeps(out)    // pull the "//# depend:" lines out for watching; keep them out of the upload
    record deps and re-snapshot their stat
    writeViewerFile(out)          // ALWAYS write on a normal run -- errors or not
    ```
-   Compile errors are **not** a failure here.  With `-c -e`, lslparse exits 0
+   Compile errors are **not** a failure here.  With `-c -e`, elslc exits 0
    and its output always contains the original eLSL wrapped as a comment (from
    `-c`) plus any errors as `// ...` comments (from `-e`), with no compiled
    code.  We always write that to the viewer file.  The SL compile then fails,
    but this is the desired behavior: the user *sees* the error comments in the
    viewer, and because the source is embedded in the upload, nothing is lost --
    the work stays fully recoverable (Section 9.1).  `err != nil` happens only
-   when the lslparse *binary* cannot be executed (a helper/environment problem,
+   when the elslc *binary* cannot be executed (a helper/environment problem,
    not a script problem); its `Failed:` block carries no wrapped source, so we
    skip the write and log instead, leaving the last recoverable upload intact.
 
@@ -624,7 +624,7 @@ non-destructive -- this is a core property of the design, not an afterthought.
 When the helper writes the `[// errors][wrapped eLSL]` output to the viewer
 file, the viewer uploads it as the script's source.  SL stores script *source*
 independently of whether it compiles, so the source is saved even though the
-bytecode build fails.  The user sees the lslparse error comments; the viewer's
+bytecode build fails.  The user sees the elslc error comments; the viewer's
 own build reports a single `(0, 0) : ERROR : Syntax error`, which is expected
 and fine -- the comments are the meaningful diagnostics.  The helper emits only
 the comments on a compile error; it does not synthesize a stub state.
@@ -740,27 +740,27 @@ references are hard links (the same-filesystem invariant above); it should run
 when no helper is actively writing, to avoid racing a just-created object that
 has not yet been linked.  objects' dedup keeps growth slow until then.
 
-### 9.3 Populating the mirror directly: `lslimport`
+### 9.3 Populating the mirror directly: `elslimport`
 
-`lslimport [--dst PATH] SRC` (in `cmd/lslimport`) installs a single file into
+`elslimport [--dst PATH] SRC` (in `cmd/elslimport`) installs a single file into
 the same `mirror`/`history`/`objects` tree as Section 9.2, without going
 through the viewer/editor pipeline.  It is meant for files an eLSL script
 depends on but that the viewer never sees as a saved script -- most likely
 `#include` sources, but any file works.
 
-* It reads the same `helper.conf` as lslhelper, so `--data-dir` matches the
-  mirror lslhelper maintains by default.
+* It reads the same `helper.conf` as elslhelper, so `--data-dir` matches the
+  mirror elslhelper maintains by default.
 * `SRC` is read from disk and stored at `--dst`, a path relative to
   `mirror/`/`history/` (default: `SRC` itself), sanitized the same way as a
   script name (Section 8): traversal components are dropped and a leading "."
   is replaced with "_".
 * `--mirror`/`--history` select the destination(s), independent of the `save`
-  setting (which only governs lslhelper's `lsl`/`elsl` retention).  If neither
+  setting (which only governs elslhelper's `lsl`/`elsl` retention).  If neither
   is set (by flag or config file), `--mirror` defaults on so a plain
-  `lslimport SRC` works out of the box.
+  `elslimport SRC` works out of the box.
 
 Example: with the default config (mirror on, working directory =
-`mirror/`), `lslimport --dst utils.lsl path/to/utils.lsl` places the file at
+`mirror/`), `elslimport --dst utils.lsl path/to/utils.lsl` places the file at
 `mirror/utils.lsl`, where a script's `#include "utils.lsl"` then resolves it.
 
 ### 9.4 Watching `#include` dependencies (`--deps`)
@@ -770,7 +770,7 @@ currently editing -- a header pulled in via `#include`/`#import` -- would not, b
 itself, refresh the viewer.  To close that gap the helper needs to know which
 files a transform actually depended on.
 
-lslparse reports them.  The `--deps` flag makes it emit, ahead of all other
+elslc reports them.  The `--deps` flag makes it emit, ahead of all other
 output, one line per included file:
 
 ```
@@ -779,7 +779,7 @@ output, one line per included file:
 
 The list is the set of files it successfully opened for `#include`/`#import`
 (transitively, and de-duplicated -- a header guarded against multiple inclusion
-appears once).  Paths are absolute: lslparse runs as a child of the helper in
+appears once).  Paths are absolute: elslc runs as a child of the helper in
 the same working directory (Section 7.1), so an absolute path resolves the same
 for both regardless of where either was launched.
 
@@ -792,7 +792,7 @@ case.  The trailing space matters: it distinguishes a marker from the `//##--`
 fences of the `-c` block (two hashes, no space), which must survive to the
 viewer.  And because a `-c` wrapped source line is prefixed with `// ` (so a
 user's own `//# depend:` line becomes `// //# depend:`, starting `// /`), only
-lslparse's own column-zero markers are matched, never anything from the user's
+elslc's own column-zero markers are matched, never anything from the user's
 source.
 
 The watcher snapshots each dependency's `(mtime, size)` and, on every tick,
@@ -814,8 +814,8 @@ watched on the very next save.
    scratch/run.sh) before exit.
 * Because no controlling terminal is attached, all diagnostics go to the log
    file (`--log`), never to a (nonexistent) stderr console.  The default is one
-   shared `~/.cache/lslparse/lslhelper.log` (XDG cache) opened `O_APPEND`, named
-   per tool so lslparse itself could log beside it later; every instance writes
+   shared `~/.cache/elsl/elslhelper.log` (XDG cache) opened `O_APPEND`, named
+   per tool so elslc itself could log beside it later; every instance writes
    there with its PID in the line prefix, so `tail -F` catches errors -- even
    startup failures -- across all concurrent sessions live.
 
@@ -827,9 +827,9 @@ watched on the very next save.
 |------------------------------------|-----------------------------------------------------|
 | Viewer file unreadable at startup  | log, exit non-zero (nothing to edit)                |
 | Decode yields plain script         | passthrough mode (Section 6)                        |
-| lslparse compile errors            | always written: `-e` errors + `-c` wrapped source; viewer compile fails, user sees errors, upload stays recoverable (9.1) |
-| lslparse binary cannot run         | EncodeDataExternal returns `err`; its output lacks the wrapped source, so skip the write and log -- do not destroy recoverability |
-| lslparse binary missing at startup | LookPath/stat check up front; log a clear message and exit |
+| elslc compile errors            | always written: `-e` errors + `-c` wrapped source; viewer compile fails, user sees errors, upload stays recoverable (9.1) |
+| elslc binary cannot run         | EncodeDataExternal returns `err`; its output lacks the wrapped source, so skip the write and log -- do not destroy recoverability |
+| elslc binary missing at startup | LookPath/stat check up front; log a clear message and exit |
 | Editor window force-killed (SIGKILL)| `kill(pid, 0)` returns `ESRCH`, so the PID watcher (7.1) closes `done` and the helper exits normally -- no longer a limitation |
 | Terminal never launches (bad --terminal/launcher) | no PID arrives; startTerminal fails at `rendezvousTimeout`, logs the reason, removes its files, exits non-zero |
 
@@ -850,10 +850,10 @@ Unit (no SL, no real terminal):
 
 Integration:
 
-* Point `script.LSLParse` at a stub binary (or the freshly built real one),
+* Point `script.ELSLCPath` at a stub binary (or the freshly built real one),
    run the helper in `--gui` mode with `--editor` set to a tiny script that
    writes known eLSL to the scratch file then exits, and assert the viewer file
-   ends up with the expected lslparse output.  This exercises the whole
+   ends up with the expected elslc output.  This exercises the whole
    pipeline without a terminal or the SL viewer.
 
 Manual:
@@ -869,8 +869,8 @@ Manual:
     viewer detects changes.  Default: temp+rename (safe against partial reads).
     Verify against the actual viewer and flip the default if it follows inodes.
 2. **Magic marker is fixed at `//@`** (not configurable): it must match
-    lslparse's lexer, so a divergent helper setting would be a footgun.  If it
-    ever needs to change it should change in lslparse and the helper together,
+    elslc's lexer, so a divergent helper setting would be a footgun.  If it
+    ever needs to change it should change in elslc and the helper together,
     as part of the deferred unified-config work (item 6).
 3. **fsnotify vs polling.**  Design chooses polling (zero deps, rename-safe).
     Revisit only if latency becomes a concern.
@@ -880,9 +880,9 @@ Manual:
     (objects dedup keeps growth slow).  The hard-link design makes it cheap when
     added: trim history entries by a `keep-versions`/`max-age` policy, then
     delete any `objects/` file with link count 1 (Section 9.2).
-6. **Config unification** (one file shared by lslparse and lslhelper, with the
-    global `~/.lslrc` migrating to `~/.config/lslparse/config`) is deferred to
-    avoid disturbing lslparse's loader; the helper uses its own
+6. **Config unification** (one file shared by elslc and elslhelper, with the
+    global `~/.elslrc` migrating to `~/.config/elsl/config`) is deferred to
+    avoid disturbing elslc's loader; the helper uses its own
     `helper.conf` for now.
 
 --------------------------------------------------------------------------
@@ -890,12 +890,12 @@ Manual:
 ## 14. Why this satisfies the requirements
 
 * Reads the temp `.lsl`, decodes with `code.Decode` + `script.DecodeData`,
-   writes a scratch `.elsl`, launches the editor, and re-runs `lslparse -c -e`
+   writes a scratch `.elsl`, launches the editor, and re-runs `elslc -c -e`
    on every save back to the viewer file -- exactly the `Helper.md` flow.
 * macOS and Linux share all logic; the *only* divergence is `openTerminal`
    (build-tagged), as requested.
 * Uses `script.DecodeData` and `script.EncodeDataExternal`; the lone library
-   change is making the lslparse path configurable (plus an optional error
+   change is making the elslc path configurable (plus an optional error
    return) -- the "trivial issue" you anticipated.
 * `--path NAME` comes from a `//@ path:` directive the script declares, else
    the temp filename (built-in heuristic or a configurable `name-regex`); the

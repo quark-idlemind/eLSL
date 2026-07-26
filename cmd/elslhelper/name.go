@@ -40,7 +40,7 @@ func applyPathSep(name, sep string) string {
 // "<magic> lib: NAME" directive line, or "" if none.  NAME may be quoted (to
 // allow spaces) and may contain '/' (e.g. "project/main.lsl").  The two
 // directives name the script identically; "lib" additionally suppresses the
-// lslparse transform (see hasLib) and may omit the name entirely.  lslparse
+// elslc transform (see hasLib) and may omit the name entirely.  elslc
 // preserves "//@" lines as comments, so the directive survives a round trip;
 // the helper reads it here directly from the eLSL.
 func declaredName(elsl []byte, magic string) string {

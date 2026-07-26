@@ -111,7 +111,7 @@ OUTPUT:
 	}
 
 // Regression: a _getPrimNames function that the elide reachability sweep does
-// not mark (here it is defined but never called -- as happens when lslparse
+// not mark (here it is defined but never called -- as happens when elslc
 // re-compiles its own already-lowered output, where the generating
 // "$init { _getPrimNames(); }" is gone).  The elide pass force-keeps any
 // function named _getPrimNames; it must preserve the body as-is rather than

@@ -1,14 +1,14 @@
-# lslsim Correctness Review and Fix Plan
+# elslsim Correctness Review and Fix Plan
 
 Review date: 2026-06-10 (Fable 5 session).  Audience: the implementing model
 (Grok or Sonnet).  Everything in section 2 is a CONFIRMED divergence from real
 Second Life, ground-truthed in-world via `automate` -- the probe scripts and
-their raw outputs live in the lslparse repo:
+their raw outputs live in the elslc repo:
 
-- `../lslparse/sl_bench/verify-foldsem.lsl`  (2026-06-09 run)
-- `../lslparse/sl_bench/verify-simsem.lsl`   (2026-06-10 run)
-- `../lslparse/sl_bench/verify-simsem2.lsl`  (2026-06-10 run)
-- `../lslparse/sl_bench/verify-simsem3.lsl`  (2026-06-10 run)
+- `../elslc/sl_bench/verify-foldsem.lsl`  (2026-06-09 run)
+- `../elslc/sl_bench/verify-simsem.lsl`   (2026-06-10 run)
+- `../elslc/sl_bench/verify-simsem2.lsl`  (2026-06-10 run)
+- `../elslc/sl_bench/verify-simsem3.lsl`  (2026-06-10 run)
 
 Each fix below cites its probe tag and the observed SL value.  Items marked
 UNPROBED are inferences or wiki claims -- implement conservatively and, where a
@@ -17,25 +17,25 @@ in (one automate instance at a time, never in parallel).
 
 ## 1. Why this matters: the dual-run contract
 
-lslparse's `RESULT:` tests run every test script through lslsim twice --
+elslc's `RESULT:` tests run every test script through elslsim twice --
 unoptimized and optimized -- and require identical output.  That methodology
-certifies "optimized == unoptimized **under lslsim's semantics**".  Wherever
-lslsim diverges from SL, the dual run is blind: both runs agree on the wrong
-answer.  The 2026-06 lslparse optimizer review found four such blind spots
+certifies "optimized == unoptimized **under elslsim's semantics**".  Wherever
+elslsim diverges from SL, the dual run is blind: both runs agree on the wrong
+answer.  The 2026-06 elslc optimizer review found four such blind spots
 already (llModPow, llInsertString, llChar/llOrd, $len) -- this plan closes the
 simulator side so the dual run regains authority.
 
-Repo wiring: lslparse's `go.mod` has `replace ... lslsim => ../lslsim`, so
-every change here is immediately visible to lslparse's test suite.  **After
-every fix, `cd ../lslparse/script && go test ./...` must stay green.**  One
+Repo wiring: elslc's `go.mod` has `replace ... elslsim => ../elslsim`, so
+every change here is immediately visible to elslc's test suite.  **After
+every fix, `cd ../elslc/script && go test ./...` must stay green.**  One
 known exception: once item 2.1 lands, the deliberately-failing artifact
-`../lslparse/Documentation/fabel-review/test-result-modpow-neg-exp` should be
-MOVED into `../lslparse/script/test_cases/` (it pins llModPow(2,-1,5) == 3)
+`../elslc/Documentation/fabel-review/test-result-modpow-neg-exp` should be
+MOVED into `../elslc/script/test_cases/` (it pins llModPow(2,-1,5) == 3)
 and the suite re-run.
 
 General rules: add a table-driven unit test in `simulator/builtin_test.go` or
 a new `lsl/*_test.go` for every value cited below; gofmt before finishing; do
-not change lslparse generated files; keep this document updated (mark items
+not change elslc generated files; keep this document updated (mark items
 DONE with the date).
 
 ## 2. Confirmed bugs (fix in this order)
@@ -90,13 +90,13 @@ Tests: all eight rows above.
 
 Current code computes `p = n + p + 1` for negative p.  SL clamps to 0:
 in-world `llInsertString("abc", -1, "X")` = `"Xabc"` (and -5 = `"Xabc"`).
-Replace the `p = n + p + 1` branch with `p = 0`.  lslparse's compile-time fold
-was already fixed the same way (lslparse `script/optimize-rewrite.go`
+Replace the `p = n + p + 1` branch with `p = 0`.  elslc's compile-time fold
+was already fixed the same way (elslc `script/optimize-rewrite.go`
 llInsertString case) -- match it.
 
 ### 2.3 llChar and llOrd are not implemented  -- DONE (2026-06-10)  [new, lsl/string.go]
 
-Heavily used in the lslparse corpus (44 + 33 references).  In-world values:
+Heavily used in the elslc corpus (44 + 33 references).  In-world values:
 
 | call | SL result |
 |---|---|
@@ -133,13 +133,13 @@ func LLOrd(s String, pos Integer) Integer {
 }
 ```
 
-This mirrors lslparse's fold (`script/optimize-rewrite.go` llChar/llOrd cases)
+This mirrors elslc's fold (`script/optimize-rewrite.go` llChar/llOrd cases)
 exactly -- keep them identical.  Register both in `simulator/builtins.go`.
 
 ### 2.4 llLog / llLog10 return 0 for x <= 0  -- DONE (2026-06-10)  [lsl/math.go:42]
 
 In-world: `llLog(0.0)` = 0.000000, `llLog(-1.0)` = 0.000000.  Current code
-returns -Inf / NaN.  lslparse's `script/lslmath` package already implements
+returns -Inf / NaN.  elslc's `script/lslmath` package already implements
 the correct rule (`if x <= 0 { return 0 }`) -- see section 4 for the larger
 recommendation to reuse that package outright.
 
@@ -203,34 +203,34 @@ Three code paths today, only one correct:
   longest-decimal-prefix rule; `simulator/value.go` already delegated to
   `ParseLSLFloat`, so both code paths are covered.  `automate --sim` and
   `automate --sim -O` both now print Infinity/-Infinity/NaN correctly.
-  (lslparse side also fixed 2026-06-10: `(float)"inf"`-style casts now fold
+  (elslc side also fixed 2026-06-10: `(float)"inf"`-style casts now fold
   to a real Inf/-Inf/NaN FloatConstant, printed by round-tripping through the
   `(float)"inf"` cast since LSL has no Inf/NaN literal syntax; `(string)` of
   such a constant folds to "Infinity"/"-Infinity"/"NaN".)
 
   FOLLOW-UP 2026-06-11 (PROBED, sl_bench/verify-inf-nan-prefix.lsl,
   sl_bench/verify-float-exp-nodecimal.lsl, sl_bench/verify-float-negfrac.lsl):
-  three more bugs found and fixed in both lslparse and lslsim:
-  - `nonFiniteFloatValue` (both `lslparse/script/types_util.go` and
-    `lslsim/lsl/parse.go`) did an EXACT match on "inf"/"infinity"/"nan", but
+  three more bugs found and fixed in both elslc and elslsim:
+  - `nonFiniteFloatValue` (both `elslc/script/types_util.go` and
+    `elslsim/lsl/parse.go`) did an EXACT match on "inf"/"infinity"/"nan", but
     SL only checks the leading characters: "infx", "infinityblah", "infinit"
     all become Infinity, and "nanblah"/"-nanblah" both become NaN (no sign on
     NaN).  Both now use `strings.HasPrefix`.
-  - lslparse's `convertFloat` (script/lex.go) only recognized an `e`/`E`
+  - elslc's `convertFloat` (script/lex.go) only recognized an `e`/`E`
     exponent INSIDE the `s[0]=='.'` branch, so `(float)"1e5"` (no decimal
     point) folded to 1.0 instead of 100000.0.  Now checks for an exponent
     suffix unconditionally.
-  - lslparse's `convertFloat` applied the sign only to the integer part via
+  - elslc's `convertFloat` applied the sign only to the integer part via
     `convertIntPart`, so `(float)"-1.5"` folded to -0.5 instead of -1.5.  Now
     strips the sign up front and applies it to the whole magnitude.
-  - lslsim's `ParseLSLFloat` (lsl/parse.go) returned 0 for `(float)"1e999"`
+  - elslsim's `ParseLSLFloat` (lsl/parse.go) returned 0 for `(float)"1e999"`
     because `strconv.ParseFloat` returns `ErrRange` on overflow even though
     it still returns +/-Inf; now returns that +/-Inf value for ErrRange
     instead of 0.
   All four confirmed against real SL and now match; regression tests added
-  (lslparse: script/lex_test.go TestConvertFloat /
+  (elslc: script/lex_test.go TestConvertFloat /
   TestNonFiniteFloatValuePrefix, script/test_cases/test-float-string-cast-*;
-  lslsim: lsl/parse_test.go TestParseLSLFloat).
+  elslsim: lsl/parse_test.go TestParseLSLFloat).
 - `lsl/types.go AsInteger / AsFloat` -- WRONG twice over (full-string parse,
   no prefix rule, plus a float64->Integer conversion of unparseable garbage).
 
@@ -320,7 +320,7 @@ re-wrap or clamp before deciding direction.  Let `clamp(i)` bound i to [0,n].
 Key corrections vs the old code: the `end < 0 -> unchanged` and
 `start >= n -> append` early-returns were wrong (they fired before the inverted
 check and ignored the real exclusion/discard rules).  Empty src now reduces to
-llDeleteSubList for EVERY index -- the lslparse optimizer's
+llDeleteSubList for EVERY index -- the elslc optimizer's
 llListReplaceList(L,[],a,b) -> llDeleteSubList(L,a,b) rewrite depends on this
 (do not trust an old --sim run that flagged that rewrite as a miscompile).
 
@@ -393,12 +393,12 @@ return) only promotes int -> float.  LSL also implicitly converts string <->
 key at those points, and the runtime TYPE matters: list elements keep their
 type, and `llListFindList` is type-strict (a key element never equals a
 same-text string element -- this exact distinction was validated in-world
-during lslparse's inline-cast fix).  Today
+during elslc's inline-cast fix).  Today
 `f(key k) { ... llListFindList(["x"], [k]) ... }` called as `f("x")` leaves k
 a KString in the sim, flipping that result.  Fix: in `coerce`, when target is
 KKey and v is KString return `KeyVal(v.sval)`, and when target is KString and
 v is KKey return `StringVal(v.sval)`.  Add a RESULT-style regression in
-lslparse's `test_cases` afterwards (it becomes dual-run-visible once fixed).
+elslc's `test_cases` afterwards (it becomes dual-run-visible once fixed).
 
 ### 2.18 LLAxes2Rot is a stub  -- DONE (2026-06-10)  [lsl/vector.go:98]
 
@@ -406,10 +406,10 @@ Returns identity regardless of input.  Implement the standard
 rotation-matrix-to-quaternion conversion (fwd/left/up as matrix rows; see the
 SL wiki's llAxes2Rot notes).  Low usage; P2.
 
-## 3. Missing builtins worth adding (by lslparse-corpus usage count)
+## 3. Missing builtins worth adding (by elslc-corpus usage count)
 
-Counts are textual references across `../lslparse/script/test_cases`,
-`../lslparse/test/*.lsl`.  Implement at least the starred ones; they affect
+Counts are textual references across `../elslc/script/test_cases`,
+`../elslc/test/*.lsl`.  Implement at least the starred ones; they affect
 dual-run authority or common test scripts.
 
 | builtin | uses | notes |
@@ -417,9 +417,9 @@ dual-run authority or common test scripts.
 | llOrd* | 44 | section 2.3 |
 | llRequestPermissions | 43 | enqueue a `run_time_permissions` event with the requested mask granted (sim policy: grant everything; follow the llListen pattern in builtins.go) |
 | llDetectedKey | 36 | events.go already does llDetectedPos/Rot/Vel; same pattern |
-| llGetLinkName* | 33 | read prim name by link number (primForLink exists in sim.go); NOTE: lslparse's `$getPrimNames` lowering calls this -- currently un-simulatable |
+| llGetLinkName* | 33 | read prim name by link number (primForLink exists in sim.go); NOTE: elslc's `$getPrimNames` lowering calls this -- currently un-simulatable |
 | llChar* | 33 | section 2.3 |
-| llGetCreator* | 31 | prim creator UUID; IMPORTANT: lslparse's CSE pass folds llGetOwner/llGetKey/llGetCreator -- with llGetCreator unimplemented, its dual-run tests "pass" on matching zeros |
+| llGetCreator* | 31 | prim creator UUID; IMPORTANT: elslc's CSE pass folds llGetOwner/llGetKey/llGetCreator -- with llGetCreator unimplemented, its dual-run tests "pass" on matching zeros |
 | llXorBase64 | 25 | XOR two base64 strings, repeating the second; see wiki for the legacy quirks |
 | llGetUsedMemory | 22 | return any stable plausible number (e.g. 16384); bench scripts use it but never pin it in RESULT tests |
 | llGetOwnerKey | 13 | world lookup by object key; fall back to echoing the arg |
@@ -441,11 +441,11 @@ features, not dual-run blockers -- P3, add as needed.
 1. **One conversion layer.**  parseLSLInt / parseLSLFloat / the G7 float
    formatter must exist exactly once and be used by both `simulator/value.go`
    and `lsl/types.go` (items 2.8/2.9/2.10 all stem from the duplication).
-2. **Reuse lslparse's `script/lslmath` for trig and llEuler2Rot.**  lslsim
-   already depends on the lslparse module.  lslmath is calibrated in-world to
+2. **Reuse elslc's `script/lslmath` for trig and llEuler2Rot.**  elslsim
+   already depends on the elslc module.  lslmath is calibrated in-world to
    SL's float32 library (including the x<=0 log rule and Euler2Rot's
    `snapUnit` canonicalization); lsl/math.go and lsl/vector.go duplicate the
-   formulas in float64 and can drift by 1 ulp from what lslparse's
+   formulas in float64 and can drift by 1 ulp from what elslc's
    constant-folder emits -- which is precisely a dual-run false negative.
    Replace LLSin/LLCos/LLTan/LLAsin/LLAcos/LLLog/LLLog10/LLEuler2Rot bodies
    with calls into lslmath.
@@ -457,7 +457,7 @@ features, not dual-run blockers -- P3, add as needed.
 4. **Strict mode for unimplemented builtins.**  `evalCall` currently prints
    `[sim] unimplemented: X` and returns zero -- the dual run then agrees on
    zeros and silently certifies nothing (this is live today for llGetCreator).
-   Add an option (off by default for CLI compatibility, ON in lslparse's test
+   Add an option (off by default for CLI compatibility, ON in elslc's test
    harness once the corpus is clean) that makes an unimplemented builtin a
    hard failure.
 5. **Float `%` between floats** (eval.go floatFloatOp '%') casts to int32 --
@@ -466,13 +466,13 @@ features, not dual-run blockers -- P3, add as needed.
 
 ## 5. Verification checklist (run after EVERY item)
 
-1. `cd ~/lsl/lslsim && go test ./...`
-2. `cd ~/lsl/lslparse/script && go test ./...`  (the RESULT suite
+1. `cd ~/lsl/elslsim && go test ./...`
+2. `cd ~/lsl/elslc/script && go test ./...`  (the RESULT suite
    executes through your changed simulator)
 3. New unit tests cover every probed value cited in the item, verbatim.
-4. After 2.1: move lslparse's `Documentation/fabel-review/test-result-modpow-neg-exp`
+4. After 2.1: move elslc's `Documentation/fabel-review/test-result-modpow-neg-exp`
    into `script/test_cases/` and confirm it passes.
-5. After 2.3: add lslparse RESULT tests exercising llChar/llOrd folds
+5. After 2.3: add elslc RESULT tests exercising llChar/llOrd folds
    (they become dual-run-visible once the sim implements both).
 6. If SL access is available, re-run the verify-simsem*.lsl scripts via
    `automate` and diff against the tables here; if a probe disagrees with this
@@ -483,7 +483,7 @@ features, not dual-run blockers -- P3, add as needed.
 Once `automate` could run in a non-attached (rezzed) object, the position /
 geometry / physics / mass builtins that behave differently on an attachment
 were ground-truthed against live SL (probes:
-`../lslparse/sl_bench/verify-rezzed-{geom,physics,mass,objconsts}.lsl`).  All
+`../elslc/sl_bench/verify-rezzed-{geom,physics,mass,objconsts}.lsl`).  All
 fixes landed and both test suites are green.
 
 Confirmed CORRECT already (no change): llGetBoundingBox is object-local and
@@ -501,7 +501,7 @@ Fixed divergences:
   dropped the invented OBJECT_AI_BEHAVIOR (not a real SL constant).
   `primObjectDetails`/`agentObjectDetails` switch cases were updated to the same
   codes and now also return PRIM_COUNT, BODY_SHAPE_TYPE (-1.0 for a prim), SCALE,
-  and SCRIPT_TIME.  Note: lslparse folds named constants from the official
+  and SCRIPT_TIME.  Note: elslc folds named constants from the official
   lsl_definitions.yaml (correct values), so the live bug was the switch reading
   the wrong field for the correctly-folded code; literal-code unit tests masked
   it by only asserting list length.
@@ -520,8 +520,8 @@ physics) after an early version moved the test object.
 ### 6a. Constant-table audit vs lsl_definitions.yaml -- DONE (2026-06-17)
 
 Prompted by the OBJECT_* discovery, the WHOLE sim.go constant table was diffed
-against the official `lsl_definitions.yaml` (the same file lslparse folds named
-constants from, cached at ~/.cache/lslparse/lsl_definitions.yaml).  Int, float,
+against the official `lsl_definitions.yaml` (the same file elslc folds named
+constants from, cached at ~/.cache/elsl/lsl_definitions.yaml).  Int, float,
 string/key, and vector/rotation constants were all checked; floats / strings /
 keys / vectors were already correct.  Integer codes that were WRONG and are now
 fixed (sim.go Define + the behavioral code + tests, all kept consistent):
@@ -544,7 +544,7 @@ fixed (sim.go Define + the behavioral code + tests, all kept consistent):
   PRIM_SCULPT_FLAG_INVERT(64)/MIRROR(128) and added FLAG_ANIMESH(32).
 
 LESSON: a hand-maintained constant table WILL drift from lsl_definitions.yaml,
-and lslparse folds the YAML value -- so the sim's switch/return code can silently
+and elslc folds the YAML value -- so the sim's switch/return code can silently
 read the wrong field for a correctly-folded constant.
 
 PERMANENT FIX (2026-06-17): the constant table is now GENERATED.

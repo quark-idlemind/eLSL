@@ -2,7 +2,7 @@
 // the "uid is also modified in the read statement" guard that the Return path
 // has.  A read statement that also writes the variable gets its reads
 // substituted and the decl elided, leaving the write referencing nothing:
-// emits `y = 3 + (3++);` -- invalid LSL (and panics lslsim's modifyLValue).
+// emits `y = 3 + (3++);` -- invalid LSL (and panics elslsim's modifyLValue).
 NAME: fold chain read statement also writes
 INPUT:
 	default {

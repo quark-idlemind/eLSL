@@ -7,7 +7,7 @@ import (
 	"github.com/quark-idlemind/elsl/script"
 )
 
-// decodeLSLString turns the raw text of a string literal (which lslparse keeps
+// decodeLSLString turns the raw text of a string literal (which elslc keeps
 // verbatim for re-emission) into its runtime value by applying LSL's escape
 // rules: \n -> newline, \t -> FOUR SPACES (an LSL quirk), and every other
 // \<c> -> <c> (the backslash is dropped), so \" -> " and \\ -> \.

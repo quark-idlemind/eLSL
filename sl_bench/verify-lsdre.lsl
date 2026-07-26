@@ -1,5 +1,5 @@
 // Probe the regular-expression engine behind llLinksetDataFindKeys /
-// llLinksetDataDeleteFound in live SL, and compare against lslsim (RE2).
+// llLinksetDataDeleteFound in live SL, and compare against elslsim (RE2).
 //
 // Each test emits a line "RESULT: <label> n=<count> [<comma-joined-keys>]".
 // automate captures the text after "RESULT:" and advances on "DONE".

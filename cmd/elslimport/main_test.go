@@ -20,7 +20,7 @@ func TestLoadConfigDefaults(t *testing.T) {
 	if !reflect.DeepEqual(args, []string{"src.lsl"}) {
 		t.Errorf("args = %v, want [src.lsl]", args)
 	}
-	// With nothing configured, --mirror defaults on so a plain "lslimport SRC"
+	// With nothing configured, --mirror defaults on so a plain "elslimport SRC"
 	// works out of the box.
 	if !cfg.Mirror {
 		t.Errorf("Mirror = false, want true (default)")

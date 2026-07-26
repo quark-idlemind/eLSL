@@ -8,14 +8,14 @@ import (
 )
 
 // magicMarker is the opt-in comment marker.  It is fixed (not configurable)
-// because it must match lslparse's lexer, which treats "//@" at the start of a
+// because it must match elslc's lexer, which treats "//@" at the start of a
 // line as a MAGIC token (see script/lex.go); a divergent value here would make
-// the helper and lslparse disagree about which scripts are enhanced.
+// the helper and elslc disagree about which scripts are enhanced.
 const magicMarker = "//@"
 
 // decodePipeline recovers the original eLSL from the bytes of a viewer temp
 // file and reports whether the script is "enhanced" (should be transformed by
-// lslparse rather than passed through verbatim).
+// elslc rather than passed through verbatim).
 //
 // The two decode steps are each pass-through on input they do not recognize,
 // so the call is always safe:
@@ -25,7 +25,7 @@ const magicMarker = "//@"
 //  2. script.DecodeData peels the "//##-- Start ... End" comment wrapper and
 //     strips the "// " line prefix; on unwrapped input it passes through.
 //
-// A script counts as enhanced if it was wrapped by lslparse (so it round-trips
+// A script counts as enhanced if it was wrapped by elslc (so it round-trips
 // after a failed compile) or its source carries the opt-in magic marker.
 func decodePipeline(fileData []byte, magic string) (elsl []byte, enhanced bool) {
 	decoded, _ := code.Decode(fileData)
@@ -62,7 +62,7 @@ func magicDirective(line, marker string) (rest string, ok bool) {
 
 // hasLib reports whether any line carries a "<marker> lib" directive, which
 // marks the script as a library: passed through verbatim, never transformed by
-// lslparse, even under --always.  The path after "lib:" is optional and only
+// elslc, even under --always.  The path after "lib:" is optional and only
 // names the script (see declaredName); "lib" alone is enough to opt out.
 func hasLib(data []byte, marker string) bool {
 	for _, line := range strings.Split(string(data), "\n") {

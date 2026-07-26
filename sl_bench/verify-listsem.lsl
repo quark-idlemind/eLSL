@@ -1,5 +1,5 @@
 // Behavioral verification (NOT a byte benchmark): confirm real Second Life
-// matches the list-evaluation semantics lslsim was used as the oracle for.
+// matches the list-evaluation semantics elslsim was used as the oracle for.
 // Run with: ~/bin/automate .../sl_bench/verify-listsem.lsl
 // This is standard LSL (no eLSL extensions) so it uploads as-is.
 

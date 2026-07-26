@@ -222,13 +222,13 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 	}
 
 	if offset >= len(tokens) {
-		fmt.Fprintln(os.Stderr, "lslsim: missing command after object name")
+		fmt.Fprintln(os.Stderr, "elslsim: missing command after object name")
 		return true
 	}
 
 	cmd, err := tokens[offset].AsString()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "lslsim: %v\n", err)
+		fmt.Fprintf(os.Stderr, "elslsim: %v\n", err)
 		return true
 	}
 	args := tokens[offset+1:]
@@ -708,7 +708,7 @@ func ProcessCommand(tokens []Token, state *CLIState) bool {
 		return true
 
 	default:
-		fmt.Fprintf(os.Stderr, "lslsim: unknown command %q\n", cmd)
+		fmt.Fprintf(os.Stderr, "elslsim: unknown command %q\n", cmd)
 		return true
 	}
 }

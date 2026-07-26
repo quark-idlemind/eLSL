@@ -116,9 +116,9 @@ func (p *LSLParse) Parse(output io.Writer, path string, input []byte) Result {
 	return r
 }
 
-// verify re-parses the code lslparse just produced, using the "standard" and
+// verify re-parses the code elslc just produced, using the "standard" and
 // "no-optimize" pragmas, to guarantee the output is legal LSL.  The generated
-// code is standard LSL by construction, so a re-parse failure means lslparse
+// code is standard LSL by construction, so a re-parse failure means elslc
 // miscompiled the input; such failures are surfaced as fatal errors on r so
 // callers report them exactly like any other error.
 //
@@ -135,7 +135,7 @@ func (p *LSLParse) verify(r *Result, path string) {
 		return
 	}
 
-	// The re-parse failed: lslparse emitted invalid code.  The errors above
+	// The re-parse failed: elslc emitted invalid code.  The errors above
 	// locate the fault in the *generated* text.  Re-emit the script with a
 	// per-node #path/#line tag and re-parse that so the fault is attributed to
 	// the original source line that produced it; prefer those errors when the
@@ -144,7 +144,7 @@ func (p *LSLParse) verify(r *Result, path string) {
 		errs = located
 	}
 
-	// Report each sub-error, tagged so it is obviously an lslparse defect
+	// Report each sub-error, tagged so it is obviously an elslc defect
 	// rather than a fault in the user's source.
 	r.Fatal = true
 	for _, e := range errs {
@@ -175,13 +175,13 @@ func (p *LSLParse) locate(path string, s *Script) []Error {
 	return lex.errors
 }
 
-// VerifyOutput re-parses src -- text that lslparse already emitted -- as
+// VerifyOutput re-parses src -- text that elslc already emitted -- as
 // standard LSL and returns any errors.  A non-empty result means the emitted
-// text is not legal LSL, i.e. an lslparse defect.
+// text is not legal LSL, i.e. an elslc defect.
 //
 // Parse's own verify() covers the normal pipeline, but transforms applied to
 // r.Script *after* Parse returns (most notably #pragma obfuscate, which is a
-// caller-driven pass in cmd/lslparse) are outside that net.  This lets those
+// caller-driven pass in cmd/elslc) are outside that net.  This lets those
 // callers extend the same re-parse guarantee across their transform.
 func (p *LSLParse) VerifyOutput(path string, src []byte) []Error {
 	return p.reparse(path, src)

@@ -20,7 +20,7 @@ type Parcel struct {
 
 func defaultParcel() Parcel {
 	return Parcel{
-		Name:     "lslsim Parcel",
+		Name:     "elslsim Parcel",
 		Owner:    NullKey,
 		Group:    NullKey,
 		Area:     65536,

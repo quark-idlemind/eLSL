@@ -2,7 +2,7 @@
 // for ALL index pairs in real SL?  Each RESULT line flags OK / <<DIFF.  Run
 // live (ground truth) and `automate --sim`; live <<DIFF would mean the
 // optimizer rewrite is unsafe for that pair, while a live-vs-sim mismatch is an
-// lslsim bug.
+// elslsim bug.
 default {
     state_entry() {
         list L = [10, 20, 30, 40, 50];

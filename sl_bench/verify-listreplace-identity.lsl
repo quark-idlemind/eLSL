@@ -1,6 +1,6 @@
 // Tests whether real SL satisfies
 //   llListReplaceList(dest, src, a, b) == llListInsertList(llDeleteSubList(dest, a, b), src, a)
-// If yes for ALL pairs (incl. doubly-out-of-range corners), lslsim can
+// If yes for ALL pairs (incl. doubly-out-of-range corners), elslsim can
 // implement llListReplaceList as that composition.  Flags <<DIFF on mismatch.
 default {
     state_entry() {

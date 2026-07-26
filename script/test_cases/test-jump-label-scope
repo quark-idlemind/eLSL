@@ -5,7 +5,7 @@
 //   - labels are scoped at the event/function level: duplicate label names
 //     anywhere in one event/function are a compile error in SL.
 //
-// lslparse must diagnose these instead of silently emitting output that the
+// elslc must diagnose these instead of silently emitting output that the
 // SL compiler rejects.  As of 2026-06-12 all three cases are silent: the
 // Sweep pass resolves a Jump's target with a parent-ward scope Lookup
 // (optimize-sweep.go, case *Jump) and silently returns when the lookup fails,

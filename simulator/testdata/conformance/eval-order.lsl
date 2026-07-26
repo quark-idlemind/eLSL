@@ -1,5 +1,5 @@
-// Validation probe: does lslsim reproduce real-SL evaluation semantics?
-// Run in real SL (via automate) and in lslsim; the RESULT lines must match.
+// Validation probe: does elslsim reproduce real-SL evaluation semantics?
+// Run in real SL (via automate) and in elslsim; the RESULT lines must match.
 // 'ord' records the order tracer t() actually fires; values prove results
 // are unchanged.  Only llOwnerSay (a supported builtin) is used.
 

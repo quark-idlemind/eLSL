@@ -1,14 +1,14 @@
-# Porting lslhelper (and lslparse) to Windows
+# Porting elslhelper (and elslc) to Windows
 
-This is a guide for someone who wants to run `lslhelper` -- the bridge between
-`lslparse` and the Second Life viewer's *External Editor* feature -- on
+This is a guide for someone who wants to run `elslhelper` -- the bridge between
+`elslc` and the Second Life viewer's *External Editor* feature -- on
 Microsoft Windows.  It was written by someone who does **not** have a Windows
 machine, so parts of it are "here is what should work and why", not "here is
 what I tested".  Treat the "known good" claims as starting points and expect to
 do a little debugging.
 
 > **STATUS: UNTESTED ON WINDOWS.**  The repository now ships a native Windows
-> backend for `lslhelper` (`cmd/lslhelper/session_windows.go`), so `--gui` mode
+> backend for `elslhelper` (`cmd/elslhelper/session_windows.go`), so `--gui` mode
 > is supported without any external shell.  It **compiles, vets, and passes the
 > cross-platform test suite**, but it has **never been run on an actual Windows
 > machine**.  The Windows-specific behavior (the `cmd /S /c` quoting and the
@@ -20,10 +20,10 @@ The good news up front:
 * Both programs are pure Go.  **They cross-compile for Windows today** (verified
   with `GOOS=windows go build`), and the helper now has a real Windows session
   backend rather than only the generic stub.
-* `lslparse` itself has no platform-specific code that matters -- it reads
+* `elslc` itself has no platform-specific code that matters -- it reads
   source, compiles it, writes output.  It should "just work" once built, with no
   Windows-specific code at all.
-* `lslhelper` on Windows supports **`--gui` mode** (launch a blocking GUI/console
+* `elslhelper` on Windows supports **`--gui` mode** (launch a blocking GUI/console
   editor and wait for it to exit).  The macOS/Linux **terminal-window mode**
   (the POSIX FIFO + `sh`-wrapper rendezvous) is deliberately **not** ported;
   the helper detects that and tells you to use `--gui`.
@@ -37,7 +37,7 @@ Read the "How it works" section first; it explains *why* Windows is `--gui`
 only.
 
 
-## 1. How lslhelper works (the important background)
+## 1. How elslhelper works (the important background)
 
 The Second Life viewer has an `ExternalEditor` debug setting.  You put a command
 line in it with a `%s` placeholder.  Every time you open a script for editing,
@@ -45,17 +45,17 @@ the viewer writes the script to a temporary `.lsl` file and runs your command
 with `%s` replaced by that file's path.  Every time your editor saves that file,
 the viewer re-uploads and recompiles it.
 
-`lslparse` is a preprocessor/compiler for "enhanced LSL" (eLSL).  It cannot be
+`elslc` is a preprocessor/compiler for "enhanced LSL" (eLSL).  It cannot be
 pointed at directly, because the viewer would just upload eLSL source, which
-Second Life cannot compile.  `lslhelper` sits in the middle:
+Second Life cannot compile.  `elslhelper` sits in the middle:
 
-1. The viewer runs `lslhelper.exe "<temp>.lsl"`.
+1. The viewer runs `elslhelper.exe "<temp>.lsl"`.
 2. The helper reads the temp file and decodes it back to the original eLSL
-   (peeling off any wrapper/obfuscation lslparse added on a previous round).
+   (peeling off any wrapper/obfuscation elslc added on a previous round).
 3. It writes that eLSL to a **scratch** file and opens *your* editor on the
    scratch file.
 4. It then watches the scratch file.  Every time you save, it runs the scratch
-   file through `lslparse -c -e` and writes the compiled result back over the
+   file through `elslc -c -e` and writes the compiled result back over the
    viewer's temp `.lsl` file -- which the viewer then uploads.
 5. When your editor exits, the helper exits.
 
@@ -64,7 +64,7 @@ So the helper has to do three OS-specific things:
 * **(a) Launch your editor** and know when it has exited.
 * **(b) Watch a file for changes** -- this is portable already (it polls with
   `os.Stat`; see `watch.go`).  No work needed.
-* **(c) Run `lslparse` as a child process** -- also portable already
+* **(c) Run `elslc` as a child process** -- also portable already
   (`exec.Command`; see `script/comments.go:EncodeDataExternal`).  No work
   needed.
 
@@ -78,7 +78,7 @@ Only **(a)** has platform-specific code, and it comes in two flavors:
   `/bin/sh` wrapper script, and `kill(2)` for liveness checks.  **None of that
   exists natively on Windows.**
 
-The existing file `cmd/lslhelper/session_other.go` is compiled on any OS that is
+The existing file `cmd/elslhelper/session_other.go` is compiled on any OS that is
 not macOS or Linux -- which includes Windows.  It stubs out the terminal-mode
 primitives so terminal mode fails cleanly and tells you to use `--gui`:
 
@@ -132,22 +132,22 @@ On any machine with Go installed (it does not have to be Windows; you can
 cross-compile from Mac/Linux):
 
 ```sh
-cd lslparse
-GOOS=windows GOARCH=amd64 go build -o lslparse.exe   ./cmd/lslparse
-GOOS=windows GOARCH=amd64 go build -o lslhelper.exe  ./cmd/lslhelper
+cd eLSL
+GOOS=windows GOARCH=amd64 go build -o elslc.exe   ./cmd/elslc
+GOOS=windows GOARCH=amd64 go build -o elslhelper.exe  ./cmd/elslhelper
 ```
 
 If you are building *on* Windows, just:
 
 ```bat
-go build -o lslparse.exe   .\cmd\lslparse
-go build -o lslhelper.exe  .\cmd\lslhelper
+go build -o elslc.exe   .\cmd\elslc
+go build -o elslhelper.exe  .\cmd\elslhelper
 ```
 
 Put both `.exe` files in a directory and add that directory to your `PATH`
-(or plan to pass `--lslparse` explicitly, see 3.3).  The helper locates
-`lslparse` via `exec.LookPath("lslparse")`, which on Windows automatically looks
-for `lslparse.exe` on `PATH`.
+(or plan to pass `--elslc` explicitly, see 3.3).  The helper locates
+`elslc` via `exec.LookPath("elslc")`, which on Windows automatically looks
+for `elslc.exe` on `PATH`.
 
 ### 3.2 Pick a *blocking* GUI editor
 
@@ -172,13 +172,13 @@ In the viewer, set the `ExternalEditor` debug setting to run the helper.  Use
 full paths and quote `%s`:
 
 ```
-"C:\Tools\lslhelper.exe" --gui --editor "code -w" "%s"
+"C:\Tools\elslhelper.exe" --gui --editor "code -w" "%s"
 ```
 
-If `lslparse.exe` is not on `PATH`, add `--lslparse`:
+If `elslc.exe` is not on `PATH`, add `--elslc`:
 
 ```
-"C:\Tools\lslhelper.exe" --gui --lslparse "C:\Tools\lslparse.exe" --editor "code -w" "%s"
+"C:\Tools\elslhelper.exe" --gui --elslc "C:\Tools\elslc.exe" --editor "code -w" "%s"
 ```
 
 Notes:
@@ -303,11 +303,11 @@ console editor as a *blocking GUI editor* -- e.g. set
 The whole thing cross-compiles from any OS:
 
 ```sh
-GOOS=windows GOARCH=amd64 go build -o lslhelper.exe ./cmd/lslhelper
-GOOS=windows GOARCH=amd64 go vet ./cmd/lslhelper
+GOOS=windows GOARCH=amd64 go build -o elslhelper.exe ./cmd/elslhelper
+GOOS=windows GOARCH=amd64 go vet ./cmd/elslhelper
 ```
 
-The shared unit tests pass on the host (`go test ./cmd/lslhelper/...`); they do
+The shared unit tests pass on the host (`go test ./cmd/elslhelper/...`); they do
 not exercise the Windows-only `guiEditorCmd`, which is why it is flagged
 UNTESTED.  A good first real-Windows check is to run the helper by hand against
 a `.lsl` file (see the `--log -` tip in section 5) before wiring it into the
@@ -318,11 +318,11 @@ viewer.
 
 * **Where do the logs go?**  The helper has no controlling terminal, so it logs
   to a file, by default `%LocalAppData%`-style under the XDG fallback
-  (`~/.cache/lslparse/lslhelper.log`, which on Windows resolves under your user
+  (`~/.cache/elsl/elslhelper.log`, which on Windows resolves under your user
   profile).  To see errors immediately while debugging, pass `--log -` to send
   the log to stderr, and run the helper by hand from a console:
   ```
-  lslhelper.exe --gui --log - --editor "code -w" "C:\path\to\some.lsl"
+  elslhelper.exe --gui --log - --editor "code -w" "C:\path\to\some.lsl"
   ```
   Run it against a real `.lsl` file to reproduce what the viewer does.
 
@@ -344,8 +344,8 @@ viewer.
   blocking.  Use a `-w`/`--wait`/`-f` flag (3.2).  Non-blocking editors return
   immediately and the helper thinks you closed the file.
 
-* **`lslparse` not found** -- put `lslparse.exe` on `PATH` or pass
-  `--lslparse "C:\...\lslparse.exe"`.
+* **`elslc` not found** -- put `elslc.exe` on `PATH` or pass
+  `--elslc "C:\...\elslc.exe"`.
 
 * **Home directory / config paths.**  The code derives the home directory from
   `$HOME` first, falling back to the OS user's home (`user.Current().HomeDir`),
@@ -354,14 +354,14 @@ viewer.
   if set, otherwise the `~/.config`, `~/.local/share`, `~/.cache` fallbacks
   under that home.  A config file is entirely optional; you can drive everything
   from the `ExternalEditor` command line.  If you want a config file, its
-  default path is `%HOME%\.config\lslparse\helper.conf` -- or set
-  `LSL_HELPER_CONFIG` to point wherever you like.
+  default path is `%HOME%\.config\elslc\helper.conf` -- or set
+  `ELSL_HELPER_CONFIG` to point wherever you like.
 
 * **Path separators.**  Paths inside the code use `filepath.Join`, which is
   Windows-aware, so backslash paths are handled.  The only forward-slash
-  literal is the built-in default `Home + "/bin/lslparse"` in
+  literal is the built-in default `Home + "/bin/elslc"` in
   `script/comments.go`, but that default is overridden by the `exec.LookPath`
-  result and by `--lslparse`, so it does not bite you as long as `lslparse.exe`
+  result and by `--elslc`, so it does not bite you as long as `elslc.exe`
   is discoverable.
 
 * **Line endings.**  LSL source round-trips through the helper as bytes; CRLF vs
@@ -372,16 +372,16 @@ viewer.
 
 ## 6. Summary / suggested order of work
 
-1. Cross-compile `lslparse.exe` and `lslhelper.exe` (they build as-is; the
-   Windows session backend already ships in `cmd/lslhelper/session_windows.go`).
-2. Put both `.exe` files on `PATH` (or plan to pass `--lslparse`).
+1. Cross-compile `elslc.exe` and `elslhelper.exe` (they build as-is; the
+   Windows session backend already ships in `cmd/elslhelper/session_windows.go`).
+2. Put both `.exe` files on `PATH` (or plan to pass `--elslc`).
 3. Set the viewer's `ExternalEditor` to
-   `"C:\...\lslhelper.exe" --gui --editor "code -w" "%s"` and open a script.
+   `"C:\...\elslhelper.exe" --gui --editor "code -w" "%s"` and open a script.
 4. Before trusting it, run the helper by hand with `--log -` against a `.lsl`
    file and confirm the editor launches and saves round-trip (this is where the
    UNTESTED `cmd /S /c` quoting would first show a problem).
 
-No `sh` install is required.  `lslparse` itself needs zero changes -- it is a
+No `sh` install is required.  `elslc` itself needs zero changes -- it is a
 batch CLI with no OS-specific behavior on the paths that matter.  **Remember the
 Windows backend has not been run on real Windows; expect to debug the editor
 launch quoting and report back.**

@@ -1,19 +1,19 @@
 #!/bin/sh
-# LSL conformance suite for lslsim.
+# LSL conformance suite for elslsim.
 #
 # Each <name>.lsl probe emits self-labeled "RESULT: label=value" lines.  The
 # matching <name>.expected golden file holds the SAME lines captured from real
-# Second Life (via ~/bin/automate).  This runner runs each probe through lslsim
+# Second Life (via ~/bin/automate).  This runner runs each probe through elslsim
 # BOTH unoptimized (default) and optimized (-O) and compares each against the
 # golden using floatcmp.awk (float values may differ within a small margin;
 # integers and non-numeric text must match exactly).
 #
-# Real SL runs raw/unoptimized source, so unoptimized lslsim is the oracle.
-# A failure WITHOUT -O is an lslsim runtime regression.  A failure only WITH -O
+# Real SL runs raw/unoptimized source, so unoptimized elslsim is the oracle.
+# A failure WITHOUT -O is an elslsim runtime regression.  A failure only WITH -O
 # means the OPTIMIZER changed observable behavior -- it must produce the same
 # results as the unoptimized run (the point of the suite).
 #
-# Usage:  ./run.sh [path-to-lslsim] [eps]   (defaults: `lslsim` on PATH, eps=0.0001)
+# Usage:  ./run.sh [path-to-elslsim] [eps]   (defaults: `elslsim` on PATH, eps=0.0001)
 #
 # Most rounds are compared as a SORTED set: evaluation order, where it matters,
 # is encoded inside the value (e.g. addorder=421), so sorting loses nothing.
@@ -22,7 +22,7 @@
 # Regenerating a golden from Second Life:
 #   automate ./NAME.lsl | sed 's/^[^:]*: //' | sort > NAME.expected   # (omit sort for state)
 
-LSLSIM="${1:-lslsim}"
+ELSLSIM="${1:-elslsim}"
 eps="${2:-0.0001}"
 dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 tmp=$(mktemp)
@@ -39,9 +39,9 @@ check() {
 	opt=$3
 	label="$name${opt:+ $opt}"
 	if [ "$ordered" = yes ]; then
-		"$LSLSIM" $opt "$dir/$name.lsl" 2>"$err" | grep 'RESULT:' | sed 's/.*RESULT: //' > "$tmp"
+		"$ELSLSIM" $opt "$dir/$name.lsl" 2>"$err" | grep 'RESULT:' | sed 's/.*RESULT: //' > "$tmp"
 	else
-		"$LSLSIM" $opt "$dir/$name.lsl" 2>"$err" | grep 'RESULT:' | sed 's/.*RESULT: //' | sort > "$tmp"
+		"$ELSLSIM" $opt "$dir/$name.lsl" 2>"$err" | grep 'RESULT:' | sed 's/.*RESULT: //' | sort > "$tmp"
 	fi
 	if awk -v eps="$eps" -f "$dir/floatcmp.awk" "$dir/$name.expected" "$tmp" > "$dif" 2>&1; then
 		printf 'PASS  %-16s (%s probes)\n' "$label" "$(wc -l < "$dir/$name.expected" | tr -d ' ')"
@@ -61,10 +61,10 @@ run_all() {
 	check state yes "$opt"
 }
 
-echo "== unoptimized (lslsim, default) =="
+echo "== unoptimized (elslsim, default) =="
 run_all ""
 echo ""
-echo "== optimized (lslsim -O) =="
+echo "== optimized (elslsim -O) =="
 run_all "-O"
 
 rm -f "$tmp" "$dif" "$err"
@@ -73,7 +73,7 @@ if [ "$fail" -eq 0 ]; then
 	echo "ALL CONFORMANCE TESTS PASS (both modes match Second Life within float tolerance)"
 else
 	echo "CONFORMANCE FAILURES above."
-	echo "  - failure WITHOUT -O: lslsim runtime diverges from Second Life."
+	echo "  - failure WITHOUT -O: elslsim runtime diverges from Second Life."
 	echo "  - failure only WITH -O: the optimizer changed observable behavior."
 	exit 1
 fi

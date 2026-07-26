@@ -208,7 +208,7 @@ func addExperienceBuiltins(m map[string]func(*Sim, []Value) Value) {
 	m["llClearExperience"] = func(_ *Sim, _ []Value) Value { return Value{} }
 
 	m["llGetExperienceDetails"] = func(s *Sim, _ []Value) Value {
-		key, name := defaultExperienceKey, "lslsim Experience"
+		key, name := defaultExperienceKey, "elslsim Experience"
 		if s.World != nil {
 			s.World.expMu.Lock()
 			key, name = s.World.expKey, s.World.expName

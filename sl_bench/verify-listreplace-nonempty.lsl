@@ -1,5 +1,5 @@
 // Characterizes real-SL llListReplaceList with a NON-empty src across in/out
-// of bounds, to fix lslsim's LLListReplaceList completely.  Hypothesis: it
+// of bounds, to fix elslsim's LLListReplaceList completely.  Hypothesis: it
 // equals llListInsertList(llDeleteSubList(dest,a,b), src, <point>).  Capture
 // real outputs and derive the insertion point.
 default {

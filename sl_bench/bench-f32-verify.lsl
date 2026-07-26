@@ -1,6 +1,6 @@
 // One-off fidelity probe: float32 vs float64 arithmetic.  Each RESULT line is a
 // case whose value differs between single and double precision.  Run through
-// lslsim AND automate(SL); the values must match.
+// elslsim AND automate(SL); the values must match.
 default {
     state_entry() {
         float r1 = (float)16777217;

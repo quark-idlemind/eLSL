@@ -1,7 +1,7 @@
 // Semantic probe for llListFindStrided and llListFindListNext.
 // Not a byte-cost benchmark -- each RESULT line reports a returned integer so
 // we can determine exact SL semantics before designing the $find lowering and
-// the lslsim models.  automate captures text after "RESULT:" and advances on
+// the elslsim models.  automate captures text after "RESULT:" and advances on
 // "DONE".
 
 default {

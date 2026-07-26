@@ -1,4 +1,4 @@
-# LSL Functions - lslsim Implementation Status
+# LSL Functions - elslsim Implementation Status
 
 Status values:
 - **Implemented** - works correctly (or close enough for optimizer testing)
@@ -539,11 +539,11 @@ XP_ERROR (G22) |
 
 ## Simulator-only functions
 
-These are lslsim extensions, not LSL: lslsim registers them with the parser
-(AddSimFunctions), so plain lslparse and real SL reject scripts that call
-them undeclared.  A script that must also compile under plain lslparse can
-declare them as bodyless prototypes -- lslparse accepts the declaration and
-drops it from the output, and under lslsim the calls still resolve to the
+These are elslsim extensions, not LSL: elslsim registers them with the parser
+(AddSimFunctions), so plain elslc and real SL reject scripts that call
+them undeclared.  A script that must also compile under plain elslc can
+declare them as bodyless prototypes -- elslc accepts the declaration and
+drops it from the output, and under elslsim the calls still resolve to the
 real builtins (a prototype never shadows a builtin):
 
     simSetTime(string timestamp);

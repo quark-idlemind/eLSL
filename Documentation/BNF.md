@@ -1,7 +1,7 @@
 # Enhanced LSL Grammar (BNF)
 
 This document describes the complete grammar of Enhanced LSL as accepted by
-lslparse. Enhanced LSL is a strict superset of standard LSL; all valid LSL is
+elslc. Enhanced LSL is a strict superset of standard LSL; all valid LSL is
 valid input. Extended features use `$`-prefixed keywords, or unprefixed aliases
 when the `enhanced` pragma (or a specific `#pragma $keyword`) is active.
 
@@ -973,7 +973,7 @@ whether NAME is defined.
 
 **`#include "path"`** - includes the file verbatim at the current position.
 
-**`#import "path"`** - includes an lslparse library file. The preprocessor
+**`#import "path"`** - includes an elslc library file. The preprocessor
 defines `IMPORTED` while the file is being processed and undefines it after.
 
 **`#line NUMBER`** - overrides the line number used in error messages.

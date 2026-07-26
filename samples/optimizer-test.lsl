@@ -1,7 +1,7 @@
 // optimizer-test.lsl
 //
 // Runtime test suite for the eLSL optimizer.
-// Compile with lslparse and drop the output into a Second Life object.
+// Compile with elslc and drop the output into a Second Life object.
 // Rez the object or reset the script to run.
 //
 // Every test that fires emits a PASS or FAIL line.

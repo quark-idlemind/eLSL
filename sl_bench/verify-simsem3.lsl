@@ -1,4 +1,4 @@
-// verify-simsem3.lsl -- lslsim review 2026-06-10, round 3
+// verify-simsem3.lsl -- elslsim review 2026-06-10, round 3
 // - llListSort within-type rule: ints sorted in their own positions,
 //   floats untouched -> predict [1, 0.5, 3]
 // - (float) cast of a hex string

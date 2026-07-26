@@ -100,7 +100,7 @@ func NewWorld(objects ...*Object) *World {
 		parcel:    defaultParcel(),
 		env:       defaultEnvironment,
 		expKey:    defaultExperienceKey,
-		expName:   "lslsim Experience",
+		expName:   "elslsim Experience",
 		expKV:     map[string]string{},
 		expAgents: map[string]bool{},
 	}

@@ -1,4 +1,4 @@
-# lslsim Tutorial: Building a World from Scratch
+# elslsim Tutorial: Building a World from Scratch
 
 This walkthrough starts from an empty world and builds up a small scene
 interactively: a few objects, a linked two-prim object, two scripts, and a
@@ -14,9 +14,9 @@ Pass `-new` to start with an empty world.  You name the file later when you
 `save`, so no path is needed up front:
 
 ```
-$ lslsim -new
+$ elslsim -new
 starting an empty world; use 'save PATH' to write it
-lslsim>
+elslsim>
 ```
 
 (`-world PATH` is for loading an existing world file; it errors out if PATH does
@@ -25,8 +25,8 @@ not exist.)
 The prompt is ready for commands.  `list` shows nothing yet:
 
 ```
-lslsim> list
-lslsim>
+elslsim> list
+elslsim>
 ```
 
 ## 2. Create some objects
@@ -36,11 +36,11 @@ region position (or at the avatar's location if omitted).  The new cube becomes
 the default target.
 
 ```
-lslsim> create Button 128.0 128.0 25.0
+elslsim> create Button 128.0 128.0 25.0
 Created Button (a1b2...)
-lslsim> create Lamp 130.0 128.0 25.0
+elslsim> create Lamp 130.0 128.0 25.0
 Created Lamp (c3d4...)
-lslsim> list
+elslsim> list
 ... two single-prim objects: Button, Lamp ...
 ```
 
@@ -51,11 +51,11 @@ two cubes, then link them.  The first argument is the root; every other argument
 is merged in as a child.
 
 ```
-lslsim> create Base  132.0 128.0 25.0
+elslsim> create Base  132.0 128.0 25.0
 Created Base (...)
-lslsim> create Top   132.0 128.0 25.6
+elslsim> create Top   132.0 128.0 25.6
 Created Top (...)
-lslsim> link Base Top
+elslsim> link Base Top
 Linked 1 object(s) into Base (2 prims)
 ```
 
@@ -64,7 +64,7 @@ addressed as `ROOT.CHILD`, e.g. `Base.Top`.
 
 ## 4. Write two scripts
 
-Save these two files next to where you launched lslsim.
+Save these two files next to where you launched elslsim.
 
 `button.lsl` -- on touch, shout a toggle message on channel 5:
 
@@ -100,9 +100,9 @@ default {
 prim and starts it immediately.
 
 ```
-lslsim> script Button button.lsl ./button.lsl
+elslsim> script Button button.lsl ./button.lsl
 Added and started button.lsl on Button
-lslsim> script Lamp lamp.lsl ./lamp.lsl
+elslsim> script Lamp lamp.lsl ./lamp.lsl
 Added and started lamp.lsl on Lamp
 ```
 
@@ -118,9 +118,9 @@ then the command.  `Button touch` sends touch_start / touch / touch_end to
 so its `listen` handler fires:
 
 ```
-lslsim> Button touch
+elslsim> Button touch
 Lamp turned ON
-lslsim> Button touch
+elslsim> Button touch
 Lamp turned OFF
 ```
 
@@ -137,17 +137,17 @@ scripts you added are stored by their file path) -- to a JSON file in the same
 format `-world` reads:
 
 ```
-lslsim> save garden.json
+elslsim> save garden.json
 Saved 3 object(s) to garden.json
-lslsim> quit
+elslsim> quit
 ```
 
 Reload it any time; the objects, the Base/Top link, and the scripts all come
 back, and touching the button works exactly as before:
 
 ```
-$ lslsim -world garden.json
-lslsim> Button touch
+$ elslsim -world garden.json
+elslsim> Button touch
 Lamp turned ON
 ```
 

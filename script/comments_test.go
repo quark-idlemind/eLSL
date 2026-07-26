@@ -181,7 +181,7 @@ foo() {
 }
 
 func TestNewExternalData(t *testing.T) {
-	if _, err := os.Stat(Home + "/bin/lslparse"); err != nil {
+	if _, err := os.Stat(Home + "/bin/elslc"); err != nil {
 		return
 	}
 	for i, tt := range []struct {

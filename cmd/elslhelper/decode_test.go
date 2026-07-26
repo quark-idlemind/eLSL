@@ -35,7 +35,7 @@ func TestDecodePipeline(t *testing.T) {
 		t.Errorf("custom marker with default //@: enhanced = true, want false")
 	}
 
-	// Comment-wrapped form (what lslparse -c emits): enhanced via wrapper, and
+	// Comment-wrapped form (what elslc -c emits): enhanced via wrapper, and
 	// the original source round-trips even without a magic marker.
 	wrapped := script.Encomment(plain)
 	if elsl, enhanced := decodePipeline(wrapped, "//@"); !enhanced {
@@ -44,7 +44,7 @@ func TestDecodePipeline(t *testing.T) {
 		t.Errorf("wrapped: elsl = %q, does not contain source", elsl)
 	}
 
-	// Obfuscated form (lslparse --obs): code.Decode recovers the source.
+	// Obfuscated form (elslc --obs): code.Decode recovers the source.
 	obf, err := code.Encode(magic)
 	if err != nil {
 		t.Fatalf("code.Encode: %v", err)

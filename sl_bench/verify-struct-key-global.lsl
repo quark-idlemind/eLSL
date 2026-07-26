@@ -4,9 +4,9 @@
 // pre-existing zero-value form for an uninitialized `key` field
 // ($struct ... ;  with no init).
 //
-// e mirrors the lslparse output for:
+// e mirrors the elslc output for:
 //   $struct Entry e = $struct Entry{ID: "abc-123", Name: "Bob"};
-// z mirrors the lslparse output for:
+// z mirrors the elslc output for:
 //   $struct Entry z;   (key field defaults to (key)"")
 
 list e = [(key)"abc-123", "Bob"];

@@ -102,7 +102,7 @@ func TestFunctionCall(t *testing.T) {
 }
 
 func TestList(t *testing.T) {
-	// lslparse optimizes llGetListLength(x) -> (x != []).
+	// elslc optimizes llGetListLength(x) -> (x != []).
 	// The simulator recognizes (x != []) and returns the actual length.
 	src := `default { state_entry() {
 		list l = [1, 2, 3];

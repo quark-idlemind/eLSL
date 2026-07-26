@@ -345,7 +345,7 @@ func (s *Script) CheckReturnTypes() {
 			// Each return is checked against the DECLARED type, using the
 			// same implicit-conversion rule SL applies everywhere else
 			// (checkTypes).  Comparing with != rejected `float f() {
-			// return 0; }`, which SL accepts -- and which lslparse itself
+			// return 0; }`, which SL accepts -- and which elslc itself
 			// emits, so its own output would not re-parse.  Comparing the
 			// returns to EACH OTHER additionally rejected a function whose
 			// returns were both legal but differently typed
@@ -482,7 +482,7 @@ func returns(n Node) bool {
 		//
 		// NOTE this is the OPPOSITE of stmtTerminates (cilcost.go), and both
 		// are correct: returns() models what actually happens at runtime, so
-		// lslparse does not reject a program that is fine; stmtTerminates
+		// elslc does not reject a program that is fine; stmtTerminates
 		// models SL's purely syntactic check, which does not follow jumps.  The
 		// gap between them is real output SL refuses, and closing it is
 		// TerminateFallThroughFunctions' whole job -- so keep the two separate.

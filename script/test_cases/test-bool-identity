@@ -15,7 +15,7 @@
 //     `n != m -> n ^ m` rewrite and emitted `0 ^ n`.
 //   - `x ^ 0` / `0 ^ x` and `x | 0` / `0 | x` had no identity rule at all.
 //     These hold in EVERY context, not just a boolean one -- zero is the
-//     identity for both operators, so the value is unchanged.  Note lslparse
+//     identity for both operators, so the value is unchanged.  Note elslc
 //     PRODUCES `0 ^ x` itself, so it was emitting a form it could simplify.
 //   - `x || 0` / `0 || x` had no rule.  Unlike the two above this is
 //     boolean-context-only: `||` yields 0 or 1, so `0 || 5` is 1, not 5.

@@ -610,7 +610,7 @@ func newLexer(output io.Writer, path string, data []byte, defs *definitions.Defi
 		defs, err = definitions.Load(definitions.Source, definitions.Cache, time.Hour*24)
 		if err != nil {
 			fmt.Fprintf(os.Stderr,
-				"lslparse: cannot load LSL definitions: %v\n"+
+				"elsl: cannot load LSL definitions: %v\n"+
 					"No cached definitions are available at %s and the source could not be fetched.\n",
 				err, definitions.Cache)
 			os.Exit(1)
@@ -1830,7 +1830,7 @@ func (x *yyLex) stringEscape(s *strings.Builder) (handled bool, runtimeChar rune
 	}
 	// Store in the token's escaped-source form so emission and re-parsing
 	// round-trip: newline, quote, and backslash need their escapes; anything
-	// else is stored (and later emitted) as raw UTF-8, which both lslparse
+	// else is stored (and later emitted) as raw UTF-8, which both elslc
 	// and the SL compiler accept.
 	switch r {
 	case '\n':

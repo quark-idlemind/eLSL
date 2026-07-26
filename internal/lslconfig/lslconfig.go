@@ -1,5 +1,5 @@
-// Package lslconfig holds small configuration helpers shared by lslhelper and
-// lslimport: locating the helper config file, expanding paths, and reducing a
+// Package lslconfig holds small configuration helpers shared by elslhelper and
+// elslimport: locating the helper config file, expanding paths, and reducing a
 // "save" option into the set of content types to retain.
 package lslconfig
 
