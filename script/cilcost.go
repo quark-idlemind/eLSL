@@ -870,10 +870,15 @@ func stmtTerminates(n Node) bool {
 	case *AStatement:
 		return stmtTerminates(s.Node)
 	case *Block:
-		if len(s.Statements) == 0 {
-			return false
+		// Skip a trailing NoStatement (see blockTail): it emits nothing, so
+		// SL's syntactic check sees the statement before it as the block's
+		// tail.  Without this a block ending in `<returning block>; NoStatement`
+		// looks non-terminating and TerminateFallThroughFunctions appends a
+		// dead `return`, which SL warns about as unreachable code (R1).
+		if tail := blockTail(s); tail != nil {
+			return stmtTerminates(tail)
 		}
-		return stmtTerminates(s.Statements[len(s.Statements)-1])
+		return false
 	case *If:
 		return s.Else != nil && stmtTerminates(s.Body) && stmtTerminates(s.Else)
 	}

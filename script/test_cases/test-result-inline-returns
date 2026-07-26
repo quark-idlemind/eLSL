@@ -29,3 +29,36 @@ INPUT:
 	}}
 RESULT:
 	7
+
+// R1: a constant-true if that returns an inlined value-function, followed by
+// a trailing return the optimizer removes, used to be REFUSED with a spurious
+// "missing return statement".  Sweep replaces the dead trailing return with a
+// NoStatement, which then masked the real tail return from returns() (the
+// refusal) and from stmtTerminates() (which appended a dead return SL warns
+// about as unreachable code).  Both now look past a trailing NoStatement.
+NAME:	constant-true if returning an inlined value-function keeps its tail return
+INPUT:
+	$inline integer inl(integer n) { integer x = n + 1; return x; }
+	integer foo(integer n) {
+	    if (1) { return inl(n); }
+	    return 0;
+	}
+	default { state_entry() { llOwnerSay((string)foo(5)); } }
+RESULT:
+	6
+OUTPUT:
+	integer foo(integer n) {
+	    {
+	        integer __v_00001;
+	        {
+	            integer x = n + 1;
+	            __v_00001 = x;
+	        }
+	        return __v_00001;
+	    }
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)foo(5));
+	    }
+	}

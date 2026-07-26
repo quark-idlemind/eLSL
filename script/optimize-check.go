@@ -467,6 +467,33 @@ func (s *Script) CheckGlobalConstants() {
 	}
 }
 
+// blockTail returns a block's last statement that is not a NoStatement, or
+// nil if the block is empty or holds only NoStatements.  A NoStatement emits
+// nothing (its String() is ""), so it is what dead-code elision leaves behind
+// for an unreachable statement -- e.g. Sweep replacing the trailing `return 0`
+// after an always-true `if` whose body returns.  Such a placeholder can be the
+// last element of a block yet contribute nothing to the emitted code, so the
+// terminating-statement analyses must look past it: returns() (elslc's own
+// return-path check) would otherwise reject a valid program (R1), and
+// stmtTerminates() (the model of SL's syntactic all-paths-return check) would
+// otherwise append a dead `return` that SL flags as unreachable code.  The
+// statement grammar wraps each statement in an *AStatement, so unwrap before
+// testing the node kind.
+func blockTail(t *Block) Statement {
+	for i := len(t.Statements) - 1; i >= 0; i-- {
+		st := t.Statements[i]
+		n := Node(st)
+		if a, ok := st.(*AStatement); ok {
+			n = a.Node
+		}
+		if _, ok := n.(*NoStatement); ok {
+			continue
+		}
+		return st
+	}
+	return nil
+}
+
 func returns(n Node) bool {
 	if n == nil {
 		return false
@@ -488,10 +515,10 @@ func returns(n Node) bool {
 		// TerminateFallThroughFunctions' whole job -- so keep the two separate.
 		return true
 	case *Block:
-		if len(t.Statements) == 0 {
-			return false
+		if tail := blockTail(t); tail != nil {
+			return returns(tail)
 		}
-		return returns(t.Statements[len(t.Statements)-1])
+		return false
 	case *If:
 		return returns(t.Body) && returns(t.Else)
 	case *While:
