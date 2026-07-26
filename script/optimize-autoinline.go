@@ -852,18 +852,28 @@ func autoArgCaptured(p Expression, localNames map[string]bool) bool {
 
 // autoInLoopCond reports whether n lies inside a position that is evaluated
 // on every iteration of an enclosing loop: the condition of a while loop
-// (While.Expr), the condition of a for loop (For.Expr2), or the
-// post-increment expression of a for loop (For.Expr3).
+// (While.Expr), the condition of a do-while loop (Do.Expr), the condition of a
+// for loop (For.Expr2), or the post-increment expression of a for loop
+// (For.Expr3).
 //
 // The general inlining strategy (result variable + end label) must not be
 // applied at such sites because the setup code inserted before the loop only
 // runs once, leaving the result variable stale after the first iteration.
+// (Do was formerly omitted, so a multi-statement forced $inline in a do-while
+// condition ran the general strategy and precomputed the condition once before
+// the loop -- a silent miscompile, e.g. an infinite loop.  The simple
+// single-return case does not reach here: autoSubstituteExpr substitutes its
+// expression in place, which is re-evaluated every iteration and is sound.)
 func autoInLoopCond(n Node) bool {
 	prev := n
 	cur := n.Parent()
 	for cur != nil {
 		switch t := cur.(type) {
 		case *While:
+			if Node(t.Expr) == prev {
+				return true
+			}
+		case *Do:
 			if Node(t.Expr) == prev {
 				return true
 			}
@@ -1565,6 +1575,36 @@ func autoSubstituteExpr(c *Call, parent Node, expr Expression) bool {
 		return false
 	case *If:
 		t.Expr = expr
+	case *While:
+		// A loop condition is re-evaluated every iteration, so the general
+		// (result-variable + setup) strategy is unsound here -- but this simple
+		// path substitutes only the body's return EXPRESSION, which is
+		// re-evaluated in place exactly as the original call was.  That is
+		// always sound, so a forced $inline used as a while condition inlines
+		// here rather than erroring (R2).
+		if Node(c) != t.Expr {
+			return false
+		}
+		t.Expr = expr
+	case *Do:
+		if Node(c) != t.Expr {
+			return false
+		}
+		t.Expr = expr
+	case *For:
+		// The call may be the for-init, condition, or post expression; replace
+		// whichever slot it occupies.  All three re-evaluate the substituted
+		// expression exactly where the call stood.
+		switch Node(c) {
+		case t.Expr1:
+			t.Expr1 = expr
+		case t.Expr2:
+			t.Expr2 = expr
+		case t.Expr3:
+			t.Expr3 = expr
+		default:
+			return false
+		}
 	case *Return:
 		t.Expr = expr
 	case *Prefix:

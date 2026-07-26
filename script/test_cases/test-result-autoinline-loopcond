@@ -36,3 +36,60 @@ INPUT:
 	}
 RESULT:
 	0
+
+NAME:	R2: forced $inline predicate in a while condition inlines (single-return simple case)
+INPUT:
+	$inline integer more(integer n) { return n < 3; }
+	default {
+	    state_entry() {
+	        integer i;
+	        while (more(i)) { i++; }
+	        llOwnerSay((string)i);
+	    }
+	}
+RESULT:
+	3
+
+NAME:	R2: forced $inline predicate in a do-while condition inlines
+INPUT:
+	$inline integer more(integer n) { return n < 3; }
+	default {
+	    state_entry() {
+	        integer i;
+	        do { i++; } while (more(i));
+	        llOwnerSay((string)i);
+	    }
+	}
+RESULT:
+	3
+
+NAME:	R2: forced $inline predicate in a for condition inlines
+INPUT:
+	$inline integer more(integer n) { return n < 3; }
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; more(i); i++) { }
+	        llOwnerSay((string)i);
+	    }
+	}
+RESULT:
+	3
+
+// A multi-statement forced $inline body cannot be inlined into a loop
+// condition: the general (result-variable + setup) strategy would compute the
+// condition ONCE before the loop, so a do-while would spin on the stale value.
+// autoInLoopCond now covers Do (it formerly did not, and this miscompiled
+// silently into an infinite loop); the call is refused rather than mis-inlined.
+NAME:	multi-statement forced $inline in a do-while condition is refused, not miscompiled
+INPUT:
+	$inline integer more(integer n) { integer t = n + 1; return t < 4; }
+	default {
+	    state_entry() {
+	        integer i;
+	        do { i++; } while (more(i));
+	        llOwnerSay((string)i);
+	    }
+	}
+ERROR:
+	$inline function more() could not be inlined at this call site
