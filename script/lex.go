@@ -2614,7 +2614,12 @@ func convertIntPart(s string) (v int, _ string) {
 	case '+':
 		s = s[1:]
 	}
-	if s[0] == '0' {
+	// A leading '0' may introduce a base prefix (0x / 0o / 0b), but only when
+	// a second character follows.  A bare "0" (e.g. from (float)"0", after the
+	// sign is stripped) has length 1, so guard the s[1] lookahead or it panics
+	// with an index-out-of-range; the lone "0" falls through to the decimal
+	// loop below and parses as zero.
+	if s[0] == '0' && len(s) > 1 {
 		switch s[1] {
 		case 'x', 'X':
 			for i, b := range s[2:] {

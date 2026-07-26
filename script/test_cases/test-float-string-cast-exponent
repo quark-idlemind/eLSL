@@ -47,3 +47,21 @@ OUTPUT:
 			llOwnerSay("-1.500000 -0.250000 -150.000000 -2.750000");
 		}
 	}
+
+NAME:	float-string-cast-bare-zero does not panic convertIntPart
+INPUT:
+	default {
+		state_entry() {
+			float a = (float)"0";
+			float b = (float)"-0";
+			float c = (float)"+0";
+			integer d = (integer)"0";
+			llOwnerSay((string)a + " " + (string)b + " " + (string)c + " " + (string)d);
+		}
+	}
+OUTPUT:
+	default {
+		state_entry() {
+			llOwnerSay("0.000000 -0.000000 0.000000 0");
+		}
+	}
