@@ -324,6 +324,16 @@ func mathFloat(t *FloatConstant) bool {
 	if floatTypeObserved(t.Parent()) {
 		return false
 	}
+	// Negative zero has no integer representation -- int32(-0.0) is 0, which
+	// promotes back to +0.0 and loses the sign.  The sign of zero is
+	// observable through the (string) cast and llList2CSV (SL prints
+	// "-0.00000" for a negative-zero vector component), so this narrowing is
+	// not value-preserving.  floatTypeObserved does not catch it because a
+	// vector/rotation component's parent is the Vector node, not the outer
+	// (string) cast.
+	if t.Val == 0 && math.Signbit(t.Val) {
+		return false
+	}
 	if float64(float32(t.Val)) != t.Val {
 		return false
 	}

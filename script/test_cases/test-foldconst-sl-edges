@@ -100,3 +100,26 @@ OUTPUT:
 	        llOwnerSay("98");
 	    }
 	}
+
+// A negative-zero float component must keep its sign through the (string)
+// cast -- SL prints "<-0.00000, ...>".  mathFloat used to narrow the -0.0
+// FloatConstant to IntConstant 0 (int has no signed zero), because a vector
+// component's parent is the Vector node, not the outer (string) cast, so
+// floatTypeObserved did not protect it.  Positive zero must stay unsigned.
+NAME: negative zero in a vector/rotation component keeps its sign
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)<-0.0, 1.0, 2.0>);
+	        llOwnerSay((string)<1.0, -0.0, -0.0, -0.0>);
+	        llOwnerSay((string)<0.0, 1.0, 2.0>);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("<-0.00000, 1.00000, 2.00000>");
+	        llOwnerSay("<1.00000, -0.00000, -0.00000, -0.00000>");
+	        llOwnerSay("<0.00000, 1.00000, 2.00000>");
+	    }
+	}
