@@ -18,6 +18,7 @@ import (
 	"github.com/pborman/options"
 
 	"github.com/quark-idlemind/elsl/code"
+	"github.com/quark-idlemind/elsl/internal/paths"
 	"github.com/quark-idlemind/elsl/script"
 	"github.com/quark-idlemind/elsl/script/definitions"
 )
@@ -39,8 +40,8 @@ type elslcFlags struct {
 	DefAge      time.Duration `getopt:"--defage=DURATION how old the cache can get"`
 	DefCache    string        `getopt:"--defcache=PATH location of the definitions cache"`
 	DefSource   string        `getopt:"--defsource=URL location of the definitions"`
-	NoRC        bool          `getopt:"--norc do not load $HOME/.lslrc"`
-	RC          string        `getopt:"--rc=PATH use PATH as the .lslrc instead of searching"`
+	NoRC        bool          `getopt:"--norc do not load any .elslrc"`
+	RC          string        `getopt:"--rc=PATH use PATH as the .elslrc instead of searching"`
 	Info        bool          `getopt:"--info show additional information"`
 	Standard    bool          `getopt:"--std only accept standard LSL"`
 	NoOpt       bool          `getopt:"--noopt do not optimizations"`
@@ -88,21 +89,13 @@ func findRC(path string, flags *elslcFlags, set *getopt.Set, stderr io.Writer) {
 				fmt.Fprintln(stderr, err)
 			}
 		} else {
-			path = filepath.Join(os.Getenv("HOME"), ".lslrc")
-			if data, err := ioutil.ReadFile(path); err == nil {
-				processRC(path, string(data), dict, stderr)
+			// The user-level file first, then the project one layered over
+			// it: a later processRC overwrites a key and appends to a "+=".
+			if path, data := userRC(); path != "" {
+				processRC(path, data, dict, stderr)
 			}
-			for {
-				path := filepath.Join(dir, ".lslrc")
-				if data, err := ioutil.ReadFile(path); err == nil {
-					processRC(path, string(data), dict, stderr)
-					break
-				}
-				parent := filepath.Dir(dir)
-				if parent == dir {
-					break
-				}
-				dir = parent
+			if path, data := projectRC(dir); path != "" {
+				processRC(path, data, dict, stderr)
 			}
 		}
 	}
@@ -146,6 +139,41 @@ func findRC(path string, flags *elslcFlags, set *getopt.Set, stderr io.Writer) {
 			}
 			flags.Define = append([]string{k + "=" + strings.Join(vs, " ")}, flags.Define...)
 		}
+	}
+}
+
+// userRC returns the user-level rc file and its contents, or "" if there is
+// none: $XDG_CONFIG_HOME/elsl/elslrc (else ~/.config/elsl/elslrc), and failing
+// that ~/.lslrc, the name used before the rename.
+func userRC() (string, string) {
+	path := filepath.Join(paths.Config(), "elslrc")
+	if data, err := ioutil.ReadFile(path); err == nil {
+		return path, string(data)
+	}
+	path = filepath.Join(paths.Home(), ".lslrc")
+	if data, err := ioutil.ReadFile(path); err == nil {
+		return path, string(data)
+	}
+	return "", ""
+}
+
+// projectRC returns the project rc file and its contents, or "" if there is
+// none.  Walking up from dir, each directory is checked for .elslrc and then
+// for .lslrc, and the walk stops at the first directory holding either: the
+// nearest file wins, and the new name wins within a directory.
+func projectRC(dir string) (string, string) {
+	for {
+		for _, name := range []string{".elslrc", ".lslrc"} {
+			path := filepath.Join(dir, name)
+			if data, err := ioutil.ReadFile(path); err == nil {
+				return path, string(data)
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", ""
+		}
+		dir = parent
 	}
 }
 

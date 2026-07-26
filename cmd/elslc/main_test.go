@@ -339,13 +339,27 @@ func TestProcessRC(t *testing.T) {
 	}
 }
 
-func TestFindRCFromHome(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	rc := "# config\n.verbose = 1\n.pragma = mypragma\nMYDEF = 42\n.bad = x\n"
-	if err := os.WriteFile(filepath.Join(home, ".lslrc"), []byte(rc), 0644); err != nil {
+// writeUserRC writes the user-level rc file, $XDG_CONFIG_HOME/elsl/elslrc,
+// and points $XDG_CONFIG_HOME at a temporary tree so the real one is never
+// consulted.  It returns the path written.
+func writeUserRC(t *testing.T, contents string) string {
+	t.Helper()
+	base := filepath.Join(t.TempDir(), "config")
+	t.Setenv("XDG_CONFIG_HOME", base)
+	dir := filepath.Join(base, "elsl")
+	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
+	path := filepath.Join(dir, "elslrc")
+	if err := os.WriteFile(path, []byte(contents), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestFindRCFromUserConfig(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	writeUserRC(t, "# config\n.verbose = 1\n.pragma = mypragma\nMYDEF = 42\n.bad = x\n")
 
 	flags := defaultFlags()
 	_, set, _, code := parseArgs(nil, io.Discard)
@@ -353,7 +367,8 @@ func TestFindRCFromHome(t *testing.T) {
 		t.Fatalf("parseArgs setup failed: %d", code)
 	}
 	var stderr bytes.Buffer
-	// Use a path in a separate temp tree so only HOME's .lslrc is consulted.
+	// Use a path in a separate temp tree so no project rc file is found and
+	// the user-level one is what gets read.
 	findRC(t.TempDir(), flags, set, &stderr)
 
 	if !flags.Verbose {
@@ -377,14 +392,11 @@ func TestFindRCFromHome(t *testing.T) {
 }
 
 func TestFindRCExplicitFile(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	// A HOME .lslrc that would set .verbose = 0; --rc must bypass it entirely.
-	if err := os.WriteFile(filepath.Join(home, ".lslrc"), []byte(".verbose = 0\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	t.Setenv("HOME", t.TempDir())
+	// A user-level rc that would set .verbose = 0; --rc must bypass it entirely.
+	writeUserRC(t, ".verbose = 0\n")
 	rcDir := t.TempDir()
-	rc := filepath.Join(rcDir, "custom.lslrc")
+	rc := filepath.Join(rcDir, "custom.elslrc")
 	if err := os.WriteFile(rc, []byte(".verbose = 1\n.pragma = mypragma\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +419,7 @@ func TestFindRCExplicitFile(t *testing.T) {
 func TestFindRCExplicitMissing(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	missing := filepath.Join(t.TempDir(), "does-not-exist.lslrc")
+	missing := filepath.Join(t.TempDir(), "does-not-exist.elslrc")
 
 	flags, set, _, code := parseArgs([]string{"--rc", missing}, io.Discard)
 	if code != 0 {
@@ -421,11 +433,8 @@ func TestFindRCExplicitMissing(t *testing.T) {
 }
 
 func TestFindRCVerboseFlagOverridesRC(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	if err := os.WriteFile(filepath.Join(home, ".lslrc"), []byte(".verbose = 0\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	t.Setenv("HOME", t.TempDir())
+	writeUserRC(t, ".verbose = 0\n")
 
 	flags := defaultFlags()
 	// -v on the command line sets the 'v' flag; the RC's .verbose = 0 must not
@@ -441,19 +450,129 @@ func TestFindRCVerboseFlagOverridesRC(t *testing.T) {
 }
 
 func TestRunNorcSkipsRC(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	// A malformed .lslrc would normally produce a diagnostic; --norc must skip
+	t.Setenv("HOME", t.TempDir())
+	// A malformed rc file would normally produce a diagnostic; --norc must skip
 	// it entirely.
-	if err := os.WriteFile(filepath.Join(home, ".lslrc"), []byte("garbage line\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
+	writeUserRC(t, "garbage line\n")
 	src := writeScript(t, "default { state_entry() { } }\n")
 	code, _, stderr := runArgs(t, "--std", src)
 	if code != 0 {
 		t.Fatalf("run exit = %d, stderr = %q", code, stderr)
 	}
 	if strings.Contains(stderr, "invalid line") {
-		t.Fatalf("stderr = %q, --norc should not process .lslrc", stderr)
+		t.Fatalf("stderr = %q, --norc should not process the rc file", stderr)
+	}
+}
+
+// defines runs findRC over dir and returns the value of a define, or "" if it
+// was never set.
+func defines(t *testing.T, dir, name string) string {
+	t.Helper()
+	flags, set, _, code := parseArgs(nil, io.Discard)
+	if code != 0 {
+		t.Fatalf("parseArgs setup failed: %d", code)
+	}
+	findRC(dir, flags, set, io.Discard)
+	for _, d := range flags.Define {
+		if strings.HasPrefix(d, name+"=") {
+			return strings.TrimPrefix(d, name+"=")
+		}
+	}
+	return ""
+}
+
+// TestFindRCSearchOrder covers the whole search: a user-level file and a
+// project file are both read, the project one layered over the user one, and
+// at each of those two levels the new name is preferred over the old.
+func TestFindRCSearchOrder(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	writeUserRC(t, "WHICH = user\nONLY_USER = yes\n")
+
+	dir := t.TempDir()
+	write := func(name, contents string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Nothing local: the user-level file is used on its own.
+	if got := defines(t, dir, "WHICH"); got != "user" {
+		t.Errorf("with only the user-level file, WHICH = %q, want %q", got, "user")
+	}
+
+	// A project file overrides the keys it names...
+	write(".lslrc", "WHICH = old\n")
+	if got := defines(t, dir, "WHICH"); got != "old" {
+		t.Errorf("with a project .lslrc, WHICH = %q, want %q", got, "old")
+	}
+	// ...and leaves the rest of the user-level file in place.
+	if got := defines(t, dir, "ONLY_USER"); got != "yes" {
+		t.Errorf("ONLY_USER = %q, want %q: the project file must layer over the user one, not replace it", got, "yes")
+	}
+
+	// At the project level the new name wins over the old.
+	write(".elslrc", "WHICH = project\n")
+	if got := defines(t, dir, "WHICH"); got != "project" {
+		t.Errorf("with both project files, WHICH = %q, want %q", got, "project")
+	}
+	if got := defines(t, dir, "ONLY_USER"); got != "yes" {
+		t.Errorf("ONLY_USER = %q, want %q", got, "yes")
+	}
+}
+
+// TestFindRCNearestWins checks the shape of the upward walk: it stops at the
+// first directory holding either name, so a nearer .lslrc beats a farther
+// .elslrc, and only within one directory does .elslrc win.
+func TestFindRCNearestWins(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "empty"))
+
+	top := t.TempDir()
+	sub := filepath.Join(top, "project")
+	if err := os.MkdirAll(sub, 0755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(dir, name, contents string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(contents), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A far .elslrc is used when the near directory has nothing.
+	write(top, ".elslrc", "WHICH = far-new\n")
+	if got := defines(t, sub, "WHICH"); got != "far-new" {
+		t.Errorf("WHICH = %q, want %q", got, "far-new")
+	}
+
+	// A near .lslrc outranks it: the walk never reaches the parent.
+	write(sub, ".lslrc", "WHICH = near-old\n")
+	if got := defines(t, sub, "WHICH"); got != "near-old" {
+		t.Errorf("WHICH = %q, want %q: the nearest file wins regardless of name", got, "near-old")
+	}
+
+	// Within that one directory, the new name wins.
+	write(sub, ".elslrc", "WHICH = near-new\n")
+	if got := defines(t, sub, "WHICH"); got != "near-new" {
+		t.Errorf("WHICH = %q, want %q", got, "near-new")
+	}
+}
+
+// TestFindRCUserOldName checks the user level's fallback: ~/.lslrc is read
+// when there is no ~/.config/elsl/elslrc, and ignored when there is one.
+func TestFindRCUserOldName(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "empty"))
+	if err := os.WriteFile(filepath.Join(home, ".lslrc"), []byte("WHICH = home-old\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if got := defines(t, dir, "WHICH"); got != "home-old" {
+		t.Errorf("WHICH = %q, want %q from ~/.lslrc", got, "home-old")
+	}
+
+	writeUserRC(t, "WHICH = home-new\n")
+	if got := defines(t, dir, "WHICH"); got != "home-new" {
+		t.Errorf("WHICH = %q, want %q: ~/.config/elsl/elslrc must win over ~/.lslrc", got, "home-new")
 	}
 }
