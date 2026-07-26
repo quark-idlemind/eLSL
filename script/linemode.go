@@ -58,7 +58,9 @@ func FormatAttributed(s *Script) string {
 		Newline, Space, Indent, lineDebug = savedNewline, savedSpace, savedIndent, savedDebug
 		formatMu.Unlock()
 	}()
-	return s.String()
+	// bytes(), not String(): formatMu is already held here and Script.Bytes
+	// takes it too.
+	return string(s.bytes())
 }
 
 // lineTag returns the `#path`/`#line` directive block that must precede a node

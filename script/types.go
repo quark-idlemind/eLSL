@@ -57,11 +57,19 @@ var Newline = "\n"
 var Space = " "
 
 // emitGlobalInit is set while a GLOBAL variable's initializer is being printed
-// (see Script.Bytes).  SL's grammar for a global initializer admits only
+// (see Script.bytes).  SL's grammar for a global initializer admits only
 // literals, names, and aggregates of those -- a cast there is a syntax error --
 // so FloatConstant.String must not use its byte-saving `((float)-x)` spelling
-// at global scope.  It is written and read only during printing, which is
-// serialized by formatMu along with Newline and Space.
+// at global scope.
+//
+// Unlike Newline/Space/Indent, which are written once per Parse and then only
+// read, this one is TOGGLED mid-render.  Two goroutines stringifying different
+// scripts would interleave those writes even with identical formatting
+// settings -- the mitigation the LSLParse doc offers for the other three --
+// and the flag would leak across, emitting the cast into a global initializer
+// (a syntax error SL refuses) or dropping it from a function body (a wasted
+// byte).  So Script.Bytes holds formatMu for the whole render; that is the
+// lock that covers this variable.
 var emitGlobalInit bool
 
 // a walkFn is called when walking the tree.  A walkFn is called exactly once
@@ -2213,10 +2221,31 @@ func (s *Script) HasStates() bool {
 	return s.States != nil
 }
 func (s *Script) String() string { return string(s.Bytes()) }
+
+// Bytes renders s as LSL source.
+//
+// It holds formatMu for the whole render because rendering READS the
+// package-level layout vars and WRITES emitGlobalInit as it goes; see the
+// comment on that variable.  Callers already inside the lock (FormatAttributed)
+// must use bytes() instead, or they deadlock.
 func (s *Script) Bytes() []byte {
 	if s == nil {
 		return nil
 	}
+	formatMu.Lock()
+	defer formatMu.Unlock()
+	return s.bytes()
+}
+
+// bytes is Bytes without the lock, for callers that already hold formatMu.
+func (s *Script) bytes() []byte {
+	if s == nil {
+		return nil
+	}
+	// Restored by defer rather than by an assignment after the render: a panic
+	// inside a child String() on a malformed AST would otherwise leave the flag
+	// set for every later render in the process.
+	defer func() { emitGlobalInit = false }()
 	var b bytes.Buffer
 	showSource := s.lexer.pragmas["show-source"]
 	if s.Globals != nil {
