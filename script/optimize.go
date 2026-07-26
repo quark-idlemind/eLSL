@@ -294,7 +294,7 @@ func (s *Script) Optimize() {
 	// Must follow every elision pass: this deliberately adds UNREACHABLE
 	// returns that satisfy SL's syntactic all-paths-return check, and an
 	// earlier run would just have them swept back out.
-	s.TerminateJumpEndedFunctions()
+	s.TerminateFallThroughFunctions()
 	s.ShrinkNames()
 	reparent(s)
 }

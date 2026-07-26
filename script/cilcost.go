@@ -852,6 +852,17 @@ func cilCallOverhead(f *Function) int {
 // a trailing 'ret' -- the returns already emit one on every path.  An if
 // terminates only when it has an else and both arms terminate; an if that can
 // fall through (no else, or a non-terminating arm) does not.
+//
+// This is SL's own syntactic "all code paths return a value" rule, so it has
+// two callers: the cost model (which mirrors what the real compiler emits) and
+// TerminateFallThroughFunctions (which has to predict what the real compiler
+// will REJECT).
+//
+// *Jump is absent on purpose.  SL does not follow jumps, so a path ending in
+// one does not return as far as its check is concerned -- which is exactly the
+// property TerminateFallThroughFunctions exists to compensate for.  Do not
+// "fix" that by conflating this with returns() in optimize-check.go, which
+// deliberately answers the opposite way; see the note there.
 func stmtTerminates(n Node) bool {
 	switch s := n.(type) {
 	case *Return, *IReturn:

@@ -476,6 +476,13 @@ func returns(n Node) bool {
 		// fall off the end without returning.  Tail-recursion elimination turns
 		// "return f(...)" into "<reassign params>; jump top", and a user goto
 		// can do the same; either way the jump terminates the path here.
+		//
+		// NOTE this is the OPPOSITE of stmtTerminates (cilcost.go), and both
+		// are correct: returns() models what actually happens at runtime, so
+		// lslparse does not reject a program that is fine; stmtTerminates
+		// models SL's purely syntactic check, which does not follow jumps.  The
+		// gap between them is real output SL refuses, and closing it is
+		// TerminateFallThroughFunctions' whole job -- so keep the two separate.
 		return true
 	case *Block:
 		if len(t.Statements) == 0 {

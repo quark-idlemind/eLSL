@@ -169,6 +169,119 @@ default { state_entry() { llOwnerSay(rep(3, "")); } }`,
 	}
 }
 
+// lastStatementOfFirstFunction returns the final statement of the first
+// function in emitted, i.e. the last non-blank line before the `}` that closes
+// it at indent 0.  The tail-recursion terminator has to be the LAST thing in
+// the body -- `strings.Contains` would also be satisfied by a `return 0;` the
+// user wrote in the middle of it.
+func lastStatementOfFirstFunction(t *testing.T, emitted string) string {
+	t.Helper()
+	lines := strings.Split(emitted, "\n")
+	for i, line := range lines {
+		if line != "}" {
+			continue
+		}
+		for j := i - 1; j >= 0; j-- {
+			if s := strings.TrimSpace(lines[j]); s != "" {
+				return s
+			}
+		}
+	}
+	t.Fatalf("no function close brace in:\n%s", emitted)
+	return ""
+}
+
+// TestTailRecursionTerminatesBranchedBody covers the shapes where the tail call
+// is rewritten inside a BRANCH, so the jump ends an arm rather than the body.
+//
+// The first version of the terminator pass only looked at the body's last
+// statement, which is the `if` in every case below -- so nothing was appended
+// and SL still refused the emitted script with "Not all code paths return a
+// value", while the source compiled clean.  Verified against the real SL front
+// end before and after.
+func TestTailRecursionTerminatesBranchedBody(t *testing.T) {
+	for _, tc := range []struct {
+		name, src, want string
+	}{
+		{
+			// The body ends in an if/else: the then-arm becomes a jump, the
+			// else-arm returns.  SL sees one arm that does not return.
+			name: "braced if/else",
+			src: `string g(integer n, string s) {
+    if (n <= 0) {
+        return s;
+    } else {
+        return g(n - 1, s + "x");
+    }
+}
+default { state_entry() { llOwnerSay(g(3, "")); } }`,
+			want: `return "";`,
+		},
+		{
+			name: "unbraced if/else",
+			src: `integer f(integer n, integer acc) {
+    if (n > 0)
+        return f(n - 1, acc + n);
+    else
+        return acc;
+}
+default { state_entry() { llOwnerSay((string)f(5, 0)); } }`,
+			want: "return 0;",
+		},
+		{
+			// A jump-ended loop body: SL does not reason about `while (1)`
+			// either, so the terminator belongs after the loop.  This shape's
+			// own SOURCE is refused by SL, so appending it makes the output
+			// strictly more acceptable than its input.
+			name: "jump inside while(1)",
+			src: `integer f(integer n, integer acc) {
+    while (1) {
+        if (n <= 0) return acc;
+        return f(n - 1, acc + n);
+    }
+}
+default { state_entry() { llOwnerSay((string)f(5, 0)); } }`,
+			want: "return 0;",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := emit(t, nil, tc.src)
+			if !strings.Contains(got, "jump ") {
+				t.Fatalf("tail recursion was not converted to a loop:\n%s", got)
+			}
+			if last := lastStatementOfFirstFunction(t, got); last != tc.want {
+				t.Errorf("function body ends %q, want %q;"+
+					" SL rejects a value-returning body it believes can fall"+
+					" through with \"Not all code paths return a value\"\n%s",
+					last, tc.want, got)
+			}
+		})
+	}
+}
+
+// TestNoTerminatorWhenBodyAlreadyReturns is the other half of the contract: the
+// pass must stay quiet for an ordinary function, or every script in the corpus
+// grows a dead return.
+func TestNoTerminatorWhenBodyAlreadyReturns(t *testing.T) {
+	for _, tc := range []struct{ name, src string }{
+		{"plain return", `integer f() { return 1; }
+default { state_entry() { llOwnerSay((string)f()); } }`},
+		{"both arms return", `integer f(integer c) { if (c) { return 1; } else { return 2; } }
+default { state_entry() { llOwnerSay((string)f(1)); } }`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := emit(t, nil, tc.src)
+			if strings.Contains(got, "jump ") {
+				t.Fatalf("unexpected loop conversion, test no longer covers its case:\n%s", got)
+			}
+			if n := strings.Count(got, "return"); n != strings.Count(tc.src, "return") {
+				t.Errorf("terminator added to a body that already returns on every"+
+					" path (%d returns emitted):\n%s", n, got)
+			}
+		})
+	}
+}
+
 // TestVectorFoldNeverEmitsNil guards the all-or-nothing contract on folded
 // vector and rotation constants.
 //

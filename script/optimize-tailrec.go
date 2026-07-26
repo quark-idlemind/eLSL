@@ -82,8 +82,8 @@ func (s *Script) tailRecOne(f *Function) bool {
 	return true
 }
 
-// TerminateJumpEndedFunctions appends an unreachable `return <zero>;` to any
-// value-returning function whose body ends in a jump.
+// TerminateFallThroughFunctions appends an unreachable `return <zero>;` to any
+// value-returning function whose body can fall off the end BY SL'S RECKONING.
 //
 // Second Life's compiler applies a purely SYNTACTIC "all code paths return a
 // value" check and does not know that a backward jump never falls through.
@@ -92,9 +92,32 @@ func (s *Script) tailRecOne(f *Function) bool {
 // REJECTS the script at upload ("Not all code paths return a value"), so the
 // output is not merely slower, it is unusable.
 //
+// The question is "can control reach the closing brace", not "is the last
+// statement a jump", and stmtTerminates already answers it in SL's terms:
+// jumps do not count, and an if terminates only with an else and two
+// terminating arms.  Testing the last statement alone missed every shape where
+// the jump ends a BRANCH rather than the body --
+//
+//	integer f(integer n, integer acc) {
+//	    if (n > 0) return f(n - 1, acc + n);
+//	    else       return acc;
+//	}
+//
+// whose tail call is rewritten inside the `if`, leaving the body ending in an
+// `if`/`else` with one jump-terminated arm.  Confirmed against the real SL
+// front end: the source compiles clean and the emitted text does not.
+//
+// Only a jump can produce a body that lslparse itself accepts yet SL rejects --
+// CheckReturns refuses a genuine fall-through up front (see returns()) -- so in
+// practice this fires exactly on the constructs lslparse synthesizes, plus a
+// hand-written `jump`/loop shape that SL would have refused in the source too,
+// where appending the terminator makes the output MORE acceptable than its
+// input.  A function ending in an ordinary `return` terminates, so nothing is
+// appended and there is no size cost.
+//
 // This has to run after every elision pass: added any earlier, the terminator
 // is (correctly) identified as unreachable and swept back out.
-func (s *Script) TerminateJumpEndedFunctions() {
+func (s *Script) TerminateFallThroughFunctions() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	if s.Globals == nil {
@@ -105,11 +128,7 @@ func (s *Script) TerminateJumpEndedFunctions() {
 		if !ok || f.Return == 0 || f.Body == nil {
 			continue
 		}
-		n := len(f.Body.Statements)
-		if n == 0 {
-			continue
-		}
-		if _, ok := f.Body.Statements[n-1].(*Jump); !ok {
+		if stmtTerminates(f.Body) {
 			continue
 		}
 		yy := f.Body.yy
