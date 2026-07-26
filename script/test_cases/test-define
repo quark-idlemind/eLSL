@@ -26,3 +26,32 @@ INPUT:
 ERROR:
 	redefined A
 
+
+
+NAME:	self-referential #define does not recurse forever
+// #define X X expands X to the token X, which is left as an identifier (the
+// preprocessor blue-paint rule stops re-expansion) rather than looping; the
+// bare X is then an undefined variable.  Regression: this used to hang the
+// compiler.
+INPUT:
+	#define X X
+	default { state_entry() { integer i = X; } }
+ERROR:
+	X: undefined
+
+
+NAME:	mutually recursive #defines do not recurse forever
+INPUT:
+	#define A B
+	#define B A
+	default { state_entry() { integer i = A; } }
+ERROR:
+	A: undefined
+
+
+NAME:	a #define still expands on every (non-nested) use
+INPUT:
+	#define N 5
+	default { state_entry() { llOwnerSay((string)(N + N + N)); } }
+RESULT:
+	15

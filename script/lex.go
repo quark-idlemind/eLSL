@@ -712,6 +712,27 @@ func (x *yyLex) addRef(uid UniqueID, loc Location) {
 	x.cxref[uid] = append(x.cxref[uid], loc)
 }
 
+// expandingDefine reports whether the #define named s is already being
+// expanded -- i.e. its replacement text (pushed under the import path "#"+s) is
+// the current input or a suspended parent in the active nesting.  A macro whose
+// body names itself (`#define X X`) or a mutually recursive pair (`#define A B`
+// / `#define B A`) would otherwise re-expand forever and hang the compiler.
+// This is the preprocessor "blue paint" rule: a name is not re-expanded inside
+// its own expansion; once that expansion is popped it becomes available again,
+// so a macro used twice in sequence still expands both times.
+func (x *yyLex) expandingDefine(s string) bool {
+	name := "#" + s
+	if x.input.path == name {
+		return true
+	}
+	for i := range x.stack {
+		if x.stack[i].path == name {
+			return true
+		}
+	}
+	return false
+}
+
 func (x *yyLex) pushImport(name string, data []byte) {
 	x.stack = append(x.stack, x.input)
 	x.input = input{
@@ -1971,7 +1992,7 @@ func (x *yyLex) getIdentifier() *token {
 		x.col = 0
 	}
 	s := string(x.data[start:x.i])
-	if line, ok := x.defines[s]; ok {
+	if line, ok := x.defines[s]; ok && !x.expandingDefine(s) {
 		x.pushImport("#"+s, line)
 		return nil
 	}
