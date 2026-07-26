@@ -21,6 +21,7 @@ llCreateCharacter
 llCreateKeyValue
 llCreateLink
 llDamage
+llDataSizeKeyValue
 llDeleteCharacter
 llDeleteKeyValue
 llDerezObject
@@ -47,9 +48,12 @@ llGiveInventory
 llGiveInventoryList
 llGiveMoney
 llGodLikeRezObject
+llGroundRepel
 llHTTPRequest
 llHTTPResponse
 llInstantMessage
+llKeyCountKeyValue
+llKeysKeyValue
 llLinkAdjustSoundVolume
 llLinkParticleSystem
 llLinkPlaySound
@@ -99,6 +103,7 @@ llPointAt
 llPreloadSound
 llPursue
 llPushObject
+llReadKeyValue
 llRefreshPrimURL
 llRegionSay
 llRegionSayTo
@@ -136,6 +141,9 @@ llReturnObjectsByOwner
 llRezAtRoot
 llRezObject
 llRezObjectWithParams
+llRotLookAt
+llRotTarget
+llRotTargetRemove
 llRotateTexture
 llSay
 llScaleByFactor
@@ -243,5 +251,6 @@ llTriggerSoundLimited
 llUnSit
 llUpdateCharacter
 llUpdateKeyValue
+llVolumeDetect
 llWanderWithin
 llWhisper

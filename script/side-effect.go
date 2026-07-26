@@ -19,7 +19,6 @@ var sideEffectSrc = []byte(`
 	$noSideEffect(llCloud);
 	$noSideEffect(llComputeHash);
 	$noSideEffect(llCos);
-	$noSideEffect(llDataSizeKeyValue);
 	$noSideEffect(llDeleteSubList);
 	$noSideEffect(llDeleteSubString);
 	$noSideEffect(llDetectedDamage);
@@ -183,7 +182,6 @@ var sideEffectSrc = []byte(`
 	$noSideEffect(llGround);
 	$noSideEffect(llGroundContour);
 	$noSideEffect(llGroundNormal);
-	$noSideEffect(llGroundRepel);
 	$noSideEffect(llGroundSlope);
 	$noSideEffect(llHMAC);
 	$noSideEffect(llHash);
@@ -196,8 +194,6 @@ var sideEffectSrc = []byte(`
 	$noSideEffect(llJsonSetValue);
 	$noSideEffect(llJsonValueType);
 	$noSideEffect(llKey2Name);
-	$noSideEffect(llKeyCountKeyValue);
-	$noSideEffect(llKeysKeyValue);
 	$noSideEffect(llLinear2sRGB);
 	$noSideEffect(llLinksetDataAvailable);
 	$noSideEffect(llLinksetDataCountFound);
@@ -235,7 +231,6 @@ var sideEffectSrc = []byte(`
 	$noSideEffect(llParseString2List);
 	$noSideEffect(llParseStringKeepNulls);
 	$noSideEffect(llPow);
-	$noSideEffect(llReadKeyValue);
 	$noSideEffect(llReplaceSubString);
 	$noSideEffect(llRot2Angle);
 	$noSideEffect(llRot2Axis);
@@ -244,9 +239,6 @@ var sideEffectSrc = []byte(`
 	$noSideEffect(llRot2Left);
 	$noSideEffect(llRot2Up);
 	$noSideEffect(llRotBetween);
-	$noSideEffect(llRotLookAt);
-	$noSideEffect(llRotTarget);
-	$noSideEffect(llRotTargetRemove);
 	$noSideEffect(llRound);
 	$noSideEffect(llSHA1String);
 	$noSideEffect(llSHA256String);
@@ -266,7 +258,6 @@ var sideEffectSrc = []byte(`
 	$noSideEffect(llVecMag);
 	$noSideEffect(llVecNorm);
 	$noSideEffect(llVerifyRSA);
-	$noSideEffect(llVolumeDetect);
 	$noSideEffect(llWater);
 	$noSideEffect(llWind);
 	$noSideEffect(llWorldPosToHUD);
@@ -297,6 +288,7 @@ var sideEffectSrc = []byte(`
 	$hasSideEffect(llCreateKeyValue);
 	$hasSideEffect(llCreateLink);
 	$hasSideEffect(llDamage);
+	$hasSideEffect(llDataSizeKeyValue);
 	$hasSideEffect(llDeleteCharacter);
 	$hasSideEffect(llDeleteKeyValue);
 	$hasSideEffect(llDerezObject);
@@ -323,9 +315,12 @@ var sideEffectSrc = []byte(`
 	$hasSideEffect(llGiveInventoryList);
 	$hasSideEffect(llGiveMoney);
 	$hasSideEffect(llGodLikeRezObject);
+	$hasSideEffect(llGroundRepel);
 	$hasSideEffect(llHTTPRequest);
 	$hasSideEffect(llHTTPResponse);
 	$hasSideEffect(llInstantMessage);
+	$hasSideEffect(llKeyCountKeyValue);
+	$hasSideEffect(llKeysKeyValue);
 	$hasSideEffect(llLinkAdjustSoundVolume);
 	$hasSideEffect(llLinkParticleSystem);
 	$hasSideEffect(llLinkPlaySound);
@@ -375,6 +370,7 @@ var sideEffectSrc = []byte(`
 	$hasSideEffect(llPreloadSound);
 	$hasSideEffect(llPursue);
 	$hasSideEffect(llPushObject);
+	$hasSideEffect(llReadKeyValue);
 	$hasSideEffect(llRefreshPrimURL);
 	$hasSideEffect(llRegionSay);
 	$hasSideEffect(llRegionSayTo);
@@ -412,6 +408,9 @@ var sideEffectSrc = []byte(`
 	$hasSideEffect(llRezAtRoot);
 	$hasSideEffect(llRezObject);
 	$hasSideEffect(llRezObjectWithParams);
+	$hasSideEffect(llRotLookAt);
+	$hasSideEffect(llRotTarget);
+	$hasSideEffect(llRotTargetRemove);
 	$hasSideEffect(llRotateTexture);
 	$hasSideEffect(llSay);
 	$hasSideEffect(llScaleByFactor);
@@ -519,6 +518,7 @@ var sideEffectSrc = []byte(`
 	$hasSideEffect(llUnSit);
 	$hasSideEffect(llUpdateCharacter);
 	$hasSideEffect(llUpdateKeyValue);
+	$hasSideEffect(llVolumeDetect);
 	$hasSideEffect(llWanderWithin);
 	$hasSideEffect(llWhisper);
 `)

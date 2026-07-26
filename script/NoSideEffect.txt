@@ -16,7 +16,6 @@ llChar
 llCloud
 llComputeHash
 llCos
-llDataSizeKeyValue
 llDeleteSubList
 llDeleteSubString
 llDetectedDamage
@@ -180,7 +179,6 @@ llGetWallclock
 llGround
 llGroundContour
 llGroundNormal
-llGroundRepel
 llGroundSlope
 llHMAC
 llHash
@@ -193,8 +191,6 @@ llJsonGetValue
 llJsonSetValue
 llJsonValueType
 llKey2Name
-llKeyCountKeyValue
-llKeysKeyValue
 llLinear2sRGB
 llLinksetDataAvailable
 llLinksetDataCountFound
@@ -232,7 +228,6 @@ llOverMyLand
 llParseString2List
 llParseStringKeepNulls
 llPow
-llReadKeyValue
 llReplaceSubString
 llRot2Angle
 llRot2Axis
@@ -241,9 +236,6 @@ llRot2Fwd
 llRot2Left
 llRot2Up
 llRotBetween
-llRotLookAt
-llRotTarget
-llRotTargetRemove
 llRound
 llSHA1String
 llSHA256String
@@ -263,7 +255,6 @@ llVecDist
 llVecMag
 llVecNorm
 llVerifyRSA
-llVolumeDetect
 llWater
 llWind
 llWorldPosToHUD

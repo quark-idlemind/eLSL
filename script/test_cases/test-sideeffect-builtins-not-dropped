@@ -1,0 +1,37 @@
+// These builtins have observable side effects but were once listed in
+// NoSideEffect.txt, so the optimizer deleted each call whose result was unused
+// -- a silent miscompile.  The physics/registration ones return void (so as a
+// statement they are always "unused") and vanished entirely; the experience
+// key-value readers are asynchronous (they return a request key and deliver
+// the value through a dataserver event, like llGetNotecardLine) so dropping
+// them skips the event.  They now live in HasSideEffect.txt; every call below
+// must survive the optimizer.
+NAME:	side-effecting builtins are not dropped as dead code
+INPUT:
+	default {
+	    state_entry() {
+	        llVolumeDetect(TRUE);
+	        llRotLookAt(<0.0, 0.0, 0.0, 1.0>, 1.0, 0.5);
+	        llGroundRepel(2.0, FALSE, 0.5);
+	        llRotTarget(<0.0, 0.0, 0.0, 1.0>, 0.1);
+	        llRotTargetRemove(3);
+	        llReadKeyValue("k");
+	        llKeysKeyValue(0, 10);
+	        llKeyCountKeyValue();
+	        llDataSizeKeyValue();
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llVolumeDetect(1);
+	        llRotLookAt(<0, 0, 0, 1>, 1, 0.5);
+	        llGroundRepel(2, 0, 0.5);
+	        llRotTarget(<0, 0, 0, 1>, 0.1);
+	        llRotTargetRemove(3);
+	        llReadKeyValue("k");
+	        llKeysKeyValue(0, 10);
+	        llKeyCountKeyValue();
+	        llDataSizeKeyValue();
+	    }
+	}
