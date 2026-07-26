@@ -8,8 +8,8 @@ Everything below was reproduced against `e5db0da`+ (the branch tip after the
 `lslcomp` is the ground-truth SL front end; "emits" always means what lslparse
 writes, which is what Second Life actually compiles.
 
-Entries that also appear in `Audit-2026-07-25.md` name the section there rather
-than repeating its detail.
+Entries that also appear in the 2026-07-25 audit notes (kept in `local/`, not
+part of this repository) name the section there rather than repeating it.
 
 ---
 
@@ -40,7 +40,7 @@ nothing wrong ships; the cost is a broken emit-then-recompile invariant and a
 confusing error on valid input.
 
 *Fix:* scope the duplicate check to the enclosing block, matching SL.
-*Detail:* `Audit-2026-07-25.md`, P1.
+*Detail:* audit notes, P1.
 
 ### T2. False "missing return statement" on valid eLSL  -- NEW
 
@@ -57,7 +57,7 @@ optimizer removes as unreachable -- `CheckReturns` then sees a body it believes
 can fall through.
 
 A refusal, not a miscompile.  Still reproduces at the branch tip.
-*Detail:* `Audit-2026-07-25.md`, R1.
+*Detail:* audit notes, R1.
 
 ### T3. `$inline` in a loop condition is a hard error  -- NEW
 
@@ -76,7 +76,7 @@ programs.
 
 *Fix:* emit the callee as an ordinary function at that call site, or hoist the
 condition into the loop body.  Either beats refusing the program.
-*Detail:* `Audit-2026-07-25.md`, R2.
+*Detail:* audit notes, R2.
 
 ## Correctness -- lslparse reports success on bad output
 
@@ -99,7 +99,7 @@ specifically the no-states case.
 
 *Fix:* make "no states" a fatal error, or at minimum refuse to exit 0 with an
 empty emission.
-*Detail:* `Audit-2026-07-25.md`, P2.
+*Detail:* audit notes, P2.
 
 ## Testing and infrastructure
 
@@ -116,13 +116,13 @@ is still a race.  The practical cost is that `-race` cannot validate concurrency
 work on this package without wading past a known failure (`-run` a single test to
 work around it).
 
-Distinct from `emitGlobalInit`, fixed in `d11f03b` by having `Script.Bytes` hold
+Distinct from `emitGlobalInit`, fixed in `558e730` by having `Script.Bytes` hold
 `formatMu`: that flag was toggled mid-render, so identical settings did not save
 it.
 
 *Fix:* pass the layout through the render instead of via package globals, which
 also retires the `formatMu` dance in `FormatAttributed`.
-*Detail:* `Audit-2026-07-25.md`, P3.
+*Detail:* audit notes, P3.
 
 ### T6. `cmd/lslparse` and `cmd/lslsim` tests are not hermetic  -- NEW
 
