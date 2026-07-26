@@ -14,6 +14,46 @@ import (
 // like "v._3" (see display.go Obfuscate / LValue.isField).  The
 // #pragma obfuscate pass runs after the emitted-output re-parse check, so it
 // has no safety net of its own -- these tests are that net.
+// TestObfuscateNoTokenPaste checks that obfuscated (space-stripped) output does
+// not paste two operators into one token.  `a + ++b` printed as `a+++b` relexes
+// as `(a++) + b` -- a different tree, and a silent miscompile that the existing
+// re-parse check misses because `a+++b` is still valid LSL.  The guard: the
+// obfuscated text must re-parse to the SAME tree that emitted it.
+func TestObfuscateNoTokenPaste(t *testing.T) {
+	cases := []struct{ name, body string }{
+		{"plus-preincrement", "integer c = a + ++b;"},
+		{"minus-unary-minus", "integer c = a - -b;"},
+		{"minus-predecrement", "integer c = a - --b;"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			src := "default { state_entry() { integer a = 1; integer b = 2; " +
+				c.body + " llOwnerSay((string)c); } }"
+			p := script.New(nil)
+			p.Obfuscate = true
+			p.Newline, p.Indent, p.Space = "", "", ""
+			var out bytes.Buffer
+			r := p.Parse(&out, c.name, []byte(src))
+			if r.Fatal || r.Script == nil {
+				t.Fatalf("parse failed: %v", r.Errors)
+			}
+			r.Script.Obfuscate()
+			got := r.Script.String()
+
+			// The obfuscated text must still re-parse to the same tree.  A paste
+			// would make the re-parse associate the ++/-- with the wrong operand.
+			var out2 bytes.Buffer
+			r2 := script.New(nil).Parse(&out2, c.name+"-reparse", []byte(got))
+			if r2.Fatal || len(r2.Errors) > 0 {
+				t.Fatalf("obfuscated output is not valid LSL: %v\n%s", r2.Errors, got)
+			}
+			if diffs := r.Script.Compare(r2.Script); len(diffs) > 0 {
+				t.Errorf("obfuscated output %q reparses to a different tree (token paste):\n%v", got, diffs)
+			}
+		})
+	}
+}
+
 func TestObfuscatePreservesComponents(t *testing.T) {
 	cases := []struct {
 		name string

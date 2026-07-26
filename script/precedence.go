@@ -127,6 +127,54 @@ func operandString(e Expression, outer KeyWord, right bool) string {
 	return s
 }
 
+// pastes reports whether a token ending in byte l, emitted immediately before a
+// token starting with byte r (no separating space), would let the lexer read a
+// single longer token across the boundary -- e.g. '+' before '+' becomes "++",
+// so `a + ++b` printed as `a+++b` relexes as `(a++) + b`, and '/' before '*'
+// opens a comment.  The pairs mirror the multi-character tokens the lexer
+// recognises.  Only relevant in obfuscated output, where Space is "".
+func pastes(l, r byte) bool {
+	switch l {
+	case '+':
+		return r == '+' || r == '='
+	case '-':
+		return r == '-' || r == '='
+	case '*':
+		return r == '='
+	case '/':
+		return r == '=' || r == '/' || r == '*'
+	case '%':
+		return r == '='
+	case '=', '!':
+		return r == '='
+	case '<':
+		return r == '=' || r == '<'
+	case '>':
+		return r == '=' || r == '>'
+	case '&':
+		return r == '&'
+	case '|':
+		return r == '|'
+	}
+	return false
+}
+
+// opSep returns the separator to place between adjacent emitted pieces a and b.
+// It is the usual Space, except that in obfuscated output (Space == "") it
+// forces a single space where the boundary would otherwise paste into one token
+// (see pastes) -- the parenthesisation in operandString/unaryOperand guards
+// against RE-ASSOCIATION, but two operators printed flush against each other are
+// a purely lexical hazard that needs a space, not a paren.
+func opSep(a, b string) string {
+	if Space != "" || a == "" || b == "" {
+		return Space
+	}
+	if pastes(a[len(a)-1], b[0]) {
+		return " "
+	}
+	return ""
+}
+
 // unaryOperand prints e as the operand of a prefix operator (! ~ - ++ --),
 // which binds tighter than every binary operator, so anything with a printed
 // binary operator on top needs parentheses.  A nested *Prefix is parenthesized

@@ -226,9 +226,10 @@ func (b *Binop) String() string {
 		// expression that could need parentheses.
 		return fmt.Sprintf("%v%v%v", b.Left, b.Op, b.Right)
 	default:
-		return fmt.Sprintf("%s%s%v%s%s",
-			operandString(b.Left, b.Op, false), Space, b.Op, Space,
-			operandString(b.Right, b.Op, true))
+		left := operandString(b.Left, b.Op, false)
+		op := b.Op.String()
+		right := operandString(b.Right, b.Op, true)
+		return left + opSep(left, op) + op + opSep(op, right) + right
 	}
 }
 func (b *Binop) variableStatus(uid UniqueID) (vs VStatus) {
