@@ -1110,7 +1110,7 @@ If the emitted LSL is *invalid* without a transformation, that
 transformation is a lowering, not an optimization — it has to run on the
 no-optimize path too.  Two have been lost this way already:
 
-- `$init` block injection (fixed in `4f5a9d0`): `--noopt` silently
+- `$init` block injection (fixed in `583b7a0`): `--noopt` silently
   dropped every `$init` body.
 - eLSL's implicit string conversion, `"n=" + count` (2026-07-25): the
   `(string)` cast was materialized only by `CheckUndefined`, which runs

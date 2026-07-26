@@ -3,7 +3,7 @@
 Open issues, newest survey first.  Status vocabulary: NEW (not started),
 STARTED, CODED, TESTED (verified to 100%), DONE.
 
-Everything below was reproduced against `5a70bf3`+ (the branch tip after the
+Everything below was reproduced against `e5db0da`+ (the branch tip after the
 2026-07-25 audit session and its review) unless the entry says otherwise.
 `lslcomp` is the ground-truth SL front end; "emits" always means what lslparse
 writes, which is what Second Life actually compiles.
@@ -116,7 +116,7 @@ is still a race.  The practical cost is that `-race` cannot validate concurrency
 work on this package without wading past a known failure (`-run` a single test to
 work around it).
 
-Distinct from `emitGlobalInit`, fixed in `6c7718b` by having `Script.Bytes` hold
+Distinct from `emitGlobalInit`, fixed in `d11f03b` by having `Script.Bytes` hold
 `formatMu`: that flag was toggled mid-render, so identical settings did not save
 it.
 
@@ -134,7 +134,7 @@ unreachable and the builtin table never loads; the built-in side-effect
 declarations then fail to resolve.  `cmd/lslsim/main_test.go` does not set `HOME`
 and fails the same way, so its cause needs its own look.
 
-Pre-existing and unrelated to any recent change (identical at `5a70bf3`), but it
+Pre-existing and unrelated to any recent change (identical at `e5db0da`), but it
 means `go test ./...` is not a usable gate -- only `go test ./script` is.
 
 *Fix:* give the cmd tests a definitions fixture (`definitions_test.go` already
@@ -147,35 +147,33 @@ user cache.
 2026-07-25 audit session and its review.  `automate`/`autobench` resolve these
 from `PATH`, so any in-world measurement run against them tests old code -- the
 installed `lslsim` still has the folded-vector `<<nil>` defect fixed in
-`827bd32`.
+`d706c41`.
 
 *Fix:* `make install` before the next benchmarking or in-world session.
 
 ## Hygiene
 
-### T8. Machine-specific absolute paths in tracked files  -- NEW
+### T8. Machine-specific absolute paths in tracked files  -- DONE
 
-Roughly a dozen tracked files cite paths on one development machine:
-`Documentation/CILCostModel.md` (3), `script/cilcost_test.go`,
+Roughly a dozen tracked files cited paths on one development machine
+(`Documentation/CILCostModel.md`, `script/cilcost_test.go`,
 `sl_bench/results.md`, `sl_bench/verify-listsem.lsl`, `script/plans/*.md`,
-`simulator/Fix-Plan.md`, and `Audit-2026-07-25.md:315`, which names a *different*
-user's home directory.
+`simulator/Fix-Plan.md`), one of them a *different* user's home directory.
 
-Distinct from the user-script scrub finished in `b741806`: these are tool
-locations rather than someone's scripts, which is why `hygiene_test.go`
-deliberately does not ban `/Users/` outright -- a check that fired on them would
-be switched off within a week.  Still worth settling, and the guard's pattern
-list should grow to cover whatever convention replaces them.
-
-*Fix:* decide on a convention (a named env var, or "wherever you checked it
-out"), apply it, then extend `hygienePatterns`.
+Resolved by the history rewrite that produced this repository: every
+`/Users/<name>/` prefix became `~/`, in all commits rather than only at the tip.
+What remains is `/Users/me` and `/Users/you` in Helper-Design.md and
+Introduction.md, which are deliberate editor-configuration examples where a
+literal home directory shows the shape of the setting -- `hygiene_test.go` says
+so and leaves them alone.
 
 ### T9. Untracked files awaiting a decision  -- NEW
 
-- `Documentation/optimization-matrix.html` -- untracked in the main repo,
-  predates the review.  Checked for user-project references while scrubbing and
-  it is clean ("production eLSL corpus", no path or script name), so it can be
-  committed as-is if it is meant to be kept.
+- `Documentation/optimization-matrix.html` -- was untracked in the predecessor
+  repository, so the clone that produced this one did not carry it over.  It was
+  checked for user-project references while scrubbing and is clean ("production
+  eLSL corpus", no path or script name); copy it in and commit it if it is meant
+  to be kept, or let it go with the old checkout.
 - `.claude/scheduled_tasks.lock` -- a runtime lock file showing as untracked in
   the nested `.claude` repo; belongs in that repo's `.gitignore`.
 
@@ -191,7 +189,7 @@ default { state_entry() { g = (integer)llFrand(2); if (g) $warn("dep"); ... } }
 emits `if (g) { }`.  `CheckWarns` replaces the directive with an
 `EmptyStatement` -- correct, and deliberate: the `NoStatement` it used to emit
 printed nothing and let the dangling `if` swallow the following statement
-(fixed in `14f56bd`).  The residue is an ordering artifact: `CheckWarns` runs at
+(fixed in `975f86c`).  The residue is an ordering artifact: `CheckWarns` runs at
 `optimize.go:272`, after the `Optimize1()` fixpoint loops at 218 and 250, so the
 empty branch it creates is never revisited.  A hand-written `if (g) { }` in the
 same script *is* removed.
