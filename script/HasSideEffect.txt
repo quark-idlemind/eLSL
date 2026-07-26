@@ -37,12 +37,10 @@ llFleeFrom
 llForceMouselook
 llGenerateKey
 llGetAndResetTime
-llGetLinkKey
 llGetNextEmail
 llGetNotecardLine
 llGetNotecardLineSync
 llGetNumberOfNotecardLines
-llGetObjectLinkKey
 llGiveAgentInventory
 llGiveInventory
 llGiveInventoryList

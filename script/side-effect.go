@@ -304,12 +304,10 @@ var sideEffectSrc = []byte(`
 	$hasSideEffect(llForceMouselook);
 	$hasSideEffect(llGenerateKey);
 	$hasSideEffect(llGetAndResetTime);
-	$hasSideEffect(llGetLinkKey);
 	$hasSideEffect(llGetNextEmail);
 	$hasSideEffect(llGetNotecardLine);
 	$hasSideEffect(llGetNotecardLineSync);
 	$hasSideEffect(llGetNumberOfNotecardLines);
-	$hasSideEffect(llGetObjectLinkKey);
 	$hasSideEffect(llGiveAgentInventory);
 	$hasSideEffect(llGiveInventory);
 	$hasSideEffect(llGiveInventoryList);
