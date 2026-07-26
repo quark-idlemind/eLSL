@@ -2014,9 +2014,18 @@ func (x *yyLex) recordInclude(path string) {
 }
 
 func (x *yyLex) doImport(name string, decode bool) {
-	searchPaths := append([]string{filepath.Dir(x.path)}, x.importPaths...)
-	for _, path := range searchPaths {
-		path = filepath.Join(path, name)
+	// An absolute name is the file, not something to look for: joining it onto
+	// a search directory would turn "/abs/lib.h" into "<dir>/abs/lib.h" and the
+	// include would be reported missing however the search paths are set.
+	searchPaths := []string{""}
+	if !filepath.IsAbs(name) {
+		searchPaths = append([]string{filepath.Dir(x.path)}, x.importPaths...)
+	}
+	for _, dir := range searchPaths {
+		path := name
+		if dir != "" {
+			path = filepath.Join(dir, name)
+		}
 		if data, err := os.ReadFile(path); err == nil {
 			x.recordInclude(path)
 			if !decode {

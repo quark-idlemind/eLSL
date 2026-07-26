@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -698,5 +700,93 @@ func TestNonFiniteFloatValuePrefix(t *testing.T) {
 		if !math.IsInf(v, c.wantInf) {
 			t.Errorf("nonFiniteFloatValue(%q) = %v, want Inf(%d)", c.s, v, c.wantInf)
 		}
+	}
+}
+
+// TestIncludeAbsolutePath checks that an absolute #include names the file
+// itself.  The search joins each directory onto the name, which for an
+// absolute name yields "<dir>/abs/path" -- so without the IsAbs case the file
+// is unfindable no matter how the include paths are set.
+func TestIncludeAbsolutePath(t *testing.T) {
+	dir := t.TempDir()
+	inc := filepath.Join(dir, "lib.h")
+	if err := os.WriteFile(inc, []byte("integer included;\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if !filepath.IsAbs(inc) {
+		t.Fatalf("%s is not an absolute path", inc)
+	}
+
+	// The lexer's own file lives in an unrelated directory and no import paths
+	// are set, so the header is reachable only by its absolute name.
+	var output bytes.Buffer
+	main := filepath.Join(t.TempDir(), "main.lsl")
+	x := newLexer(&output, main, []byte(`#include "`+inc+`"`), nil)
+
+	var got []int
+	for {
+		tk := nextToken(x)
+		if tk == nil {
+			break
+		}
+		got = append(got, tk.kind)
+	}
+	if s := output.String(); s != "" {
+		t.Fatalf("lexer wrote %q, want no diagnostic", s)
+	}
+	// "integer included;" -- the include was pulled in and lexed.
+	want := []int{INTEGER, IDENTIFIER, ';'}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("tokens = %v, want %v (the absolute include was not read)", got, want)
+	}
+}
+
+// TestIncludeRelativeToIncludingFile checks that an include is resolved
+// against the directory of the file doing the including, not just the main
+// file or the import paths: when foo/bar.h includes "foobar.h", foo/foobar.h
+// wins over a foobar.h sitting on the search path.
+func TestIncludeRelativeToIncludingFile(t *testing.T) {
+	root := t.TempDir()
+	foo := filepath.Join(root, "foo")
+	other := filepath.Join(root, "other")
+	for _, d := range []string{foo, other} {
+		if err := os.MkdirAll(d, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(path, contents string) {
+		if err := os.WriteFile(path, []byte(contents), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The decoy is on the import path; the real one sits beside bar.h.
+	write(filepath.Join(other, "foobar.h"), "integer decoy;\n")
+	write(filepath.Join(foo, "foobar.h"), "integer nested;\n")
+	write(filepath.Join(foo, "bar.h"), "#include \"foobar.h\"\n")
+
+	var output bytes.Buffer
+	x := newLexer(&output, filepath.Join(root, "main.lsl"), []byte(`#include "foo/bar.h"`), nil)
+	x.importPaths = []string{other}
+
+	var got []*token
+	for {
+		tk := nextToken(x)
+		if tk == nil {
+			break
+		}
+		got = append(got, tk)
+	}
+	if s := output.String(); s != "" {
+		t.Fatalf("lexer wrote %q, want no diagnostic", s)
+	}
+	// Which foobar.h was read is visible in the declared name.
+	var names []string
+	for _, tk := range got {
+		if tk.kind == IDENTIFIER {
+			names = append(names, tk.s)
+		}
+	}
+	if len(names) != 1 || names[0] != "nested" {
+		t.Errorf("identifiers = %v, want [nested]: the foobar.h beside bar.h must win over the one on the import path", names)
 	}
 }
