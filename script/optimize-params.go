@@ -40,8 +40,9 @@ func (s *Script) UnusedParams() {
 			// not-yet-live local.  CountVars attributes that read to the local
 			// (same name), so the parameter's Read count understates its true
 			// uses and it looks droppable.  Removing it rebinds the
-			// initializer to the uninitialized local -- a miscompile (the
-			// shared-header idiom).  Keep any parameter shadowed by a local decl.
+			// initializer to the uninitialized local -- a miscompile.  The
+			// shadowing idiom is common in shared header libraries.  Keep any
+			// parameter shadowed by a local decl.
 			if paramShadowedByLocal(f.Body, param) {
 				continue
 			}

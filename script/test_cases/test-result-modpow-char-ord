@@ -46,7 +46,7 @@ RESULT:
 // Regression: llChar(9) (tab) and llChar(13) (CR) must NOT be constant-folded
 // into a string literal.  LSL has no escape that yields those characters -- \t
 // decodes to four spaces and \r drops to a plain 'r' -- so a folded literal
-// would compute the wrong bytes (found in a user script, which packs font data
+// would compute the wrong bytes (found in a real script that packs binary data
 // via llChar).  The RESULT dual-run compares optimized vs unoptimized: both must
 // report the true code points 9/10/13, and 65 for a safely-foldable char.
 NAME: llChar tab/CR not miscompiled by folding (RESULT)

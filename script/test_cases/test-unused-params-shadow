@@ -6,7 +6,7 @@
 // local (same name), so the parameter's Read count understates its uses and it
 // looks droppable.  Removing it rebinds the initializer to the uninitialized
 // local -- llEscapeURL("") == "", so strlen("hello world") returns 0 instead
-// of 13.  This is the shared-header idiom from the external script corpus.
+// of 13.  This shadow-the-parameter idiom is common in shared header libraries.
 // The RESULT dual-run (no-optimize baseline == 13) catches the miscompile.
 
 NAME:	unused-params must keep a parameter shadowed by a local whose init reads it

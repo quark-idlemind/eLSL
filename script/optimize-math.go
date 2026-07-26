@@ -582,7 +582,7 @@ func mathBinop(t *Binop) bool {
 		// `"lit" + llChar(13) + "a" + "b" + ...` every fold pairs the
 		// accumulated non-constant left with ONE constant right, so without
 		// this rule the whole tail stays as single-character literals (seen
-		// in a user script after the tab/CR fold guard).  Concatenation is
+		// in a real script after the tab/CR fold guard).  Concatenation is
 		// associative, the merged constants are adjacent and effect-free,
 		// and the non-constant prefix keeps its position, so evaluation
 		// order is unchanged.  (StringConstant.Binop has the mirror rule

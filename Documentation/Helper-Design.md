@@ -695,7 +695,7 @@ temp filename) keeps the default scheme: a trailing `.lsl` is trimmed and the
 copies get `.lsl`/`.elsl`, so a script named `Greeter` places entries at
 `mirror/Greeter.<ext>` and `history/Greeter.<ext>/...`.  Exception: a derived
 name that carries a plausible foreign extension of its own is stored verbatim
-like a declared one, so renaming a script `Magic;Include;lib.h` in inventory
+like a declared one, so renaming a script `Shared;Include;util.h` in inventory
 (with `--path-sep`, Section 8.1) lands it at `mirror/Shared/Include/util.h`
 with no directive needed.  "Plausible" means a dot plus 1-10 letters/digits,
 at least one a letter: `Thing v2.0` ends in a version number, not an

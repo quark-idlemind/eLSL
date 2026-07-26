@@ -9,7 +9,8 @@
 // re-inserts the cast, parenthesized via a CompoundExpression so an enclosing
 // cast like "(list)..." stays valid LSL (the bare "(list)(string)a" form is
 // rejected).  The temp path already converts through its VariableDecl type.
-// Found reviewing a user script: addItem(string id) called with a key.
+// Found reviewing a user script: a function with a `string` parameter called
+// with a key.
 
 NAME:	inline key argument into a string parameter keeps the (string) cast
 INPUT:

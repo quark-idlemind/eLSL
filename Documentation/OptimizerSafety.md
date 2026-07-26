@@ -270,8 +270,9 @@ cmp` strip.  It returns `nil` for an `EQ`/`NEQ` whose either operand is `LIST`.
 Without that guard, `llGetListLength(L) == 1` -- which the length rewrite turns
 into `(L != []) == 1` -- would collapse to `(L != [])`, i.e. the list length,
 making the test true for *any* non-empty list (and yielding the count, not 0/1,
-in a value context).  Found in `a user script`'s `changed()`/`CHANGED_LINK` handler
-(`len(newPanels) == 1`).  RESULT regression: `test-result-listlen-eq-one`.
+in a value context).  Found in a user script's `changed()`/`CHANGED_LINK`
+handler (`len(someList) == 1`).  RESULT regression:
+`test-result-listlen-eq-one`.
 (`< > <= >=` are not valid on lists, and `&& ||` genuinely yield 0/1, so only
 `EQ`/`NEQ` need the type guard.)
 
@@ -288,7 +289,7 @@ captured.
 Guard: a parameter is also forced into a temp when its argument references a
 name declared as a body local (`autoArgCaptured` over `autoBodyLocalNames`).
 The temp's initializer is prepended above the body's locals, so it still binds
-to the caller's variable.  Without it, `a user script`'s
+to the caller's variable.  Without it, a user script's
 `showMenu(id, int(msg))` inlined into `link_message` (parameter `msg`) had
 its dialog channel `(integer)msg` read the callee's `string msg` sort-hint local
 -> `0` (the owner menu escaped only because its colliding local was dead-
