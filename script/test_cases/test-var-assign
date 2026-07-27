@@ -14,7 +14,7 @@ INPUT:	foo(); bar()
 		i += integer(string(v));
 		i += integer(s);
 		i += i2;
-		i += f;
+		i += integer(f);
 		return i;
 
 	}
@@ -24,9 +24,11 @@ INPUT:	foo(); bar()
 
 	}
 
-// 2026-06-09: `i += 2.0` is no longer narrowed to `i += 2`: with an INTEGER
-// sibling, narrowing changes float arithmetic (f32 round-trip then truncate)
-// into integer arithmetic, observable for large i.  See floatTypeObserved.
+// `integer += float` is not valid LSL (real SL rejects it with "Type
+// mismatch"), so the float must be cast explicitly: `i += integer(f)`.  With f
+// == 2.0 that folds to `i += 2`.  (An earlier 2026-06-09 note here reasoned
+// about NOT narrowing `i += 2.0`, but that whole case was SL-invalid; eLSL now
+// rejects the implicit form to match SL.)
 OUTPUT:
 	integer foo() {
 		integer i = 1;
@@ -35,7 +37,7 @@ OUTPUT:
 		integer i2 = i1 + foo();
 		i += (integer)((string)([]));
 		i += i2;
-		i += 2.0;
+		i += 2;
 		return i;
 	}
 	integer bar() {

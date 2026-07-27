@@ -660,7 +660,6 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{'~', INTEGER, 0}:                    INTEGER,
 	[3]KeyWord{ADD_ASSIGN, FLOAT, FLOAT}:           FLOAT,
 	[3]KeyWord{ADD_ASSIGN, FLOAT, INTEGER}:         FLOAT,
-	[3]KeyWord{ADD_ASSIGN, INTEGER, FLOAT}:         FLOAT,
 	[3]KeyWord{ADD_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{ADD_ASSIGN, LIST, FLOAT}:            LIST,
 	[3]KeyWord{ADD_ASSIGN, LIST, INTEGER}:          LIST,
@@ -677,7 +676,6 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{DEC_OP, INTEGER, 0}:                 INTEGER,
 	[3]KeyWord{DIV_ASSIGN, FLOAT, FLOAT}:           FLOAT,
 	[3]KeyWord{DIV_ASSIGN, FLOAT, INTEGER}:         FLOAT,
-	[3]KeyWord{DIV_ASSIGN, INTEGER, FLOAT}:         FLOAT,
 	[3]KeyWord{DIV_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{DIV_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
 	[3]KeyWord{DIV_ASSIGN, VECTOR, FLOAT}:          VECTOR, // v /= scalar scales
@@ -729,7 +727,6 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{SHIFT_RIGHT, INTEGER, INTEGER}:      INTEGER,
 	[3]KeyWord{SUB_ASSIGN, FLOAT, FLOAT}:           FLOAT,
 	[3]KeyWord{SUB_ASSIGN, FLOAT, INTEGER}:         FLOAT,
-	[3]KeyWord{SUB_ASSIGN, INTEGER, FLOAT}:         FLOAT,
 	[3]KeyWord{SUB_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{SUB_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
 	[3]KeyWord{SUB_ASSIGN, VECTOR, VECTOR}:         VECTOR,

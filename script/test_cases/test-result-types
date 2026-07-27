@@ -280,3 +280,32 @@ INPUT:
 	}
 RESULT:
 	<0.00000, 0.00000, 1.00000>
+
+NAME:	integer += float is rejected (matches SL)
+// SL rejects integer +=/-=//= float ("Type mismatch"); only *= is special
+// (and eLSL currently rejects that one too -- see the audit doc).  eLSL used to
+// accept += and emit the SL-invalid `i += f`.
+INPUT:
+	default {
+	    state_entry() {
+	        integer i = 4;
+	        float f = 1.5;
+	        i += f;
+	        llOwnerSay((string)i);
+	    }
+	}
+ERROR:
+	integer += float: invalid type combination
+
+NAME:	integer /= float is rejected (matches SL)
+INPUT:
+	default {
+	    state_entry() {
+	        integer i = 4;
+	        float f = 2.0;
+	        i /= f;
+	        llOwnerSay((string)i);
+	    }
+	}
+ERROR:
+	integer /= float: invalid type combination
