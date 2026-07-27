@@ -3,26 +3,26 @@ all: elslc elslhelper elslimport elslsim
 install: elslc/install elslhelper/install elslimport/install elslsim/install
 elslc:
 	(cd script && make)
-	go build -buildvcs=false ./cmd/elslc
+	go build ./cmd/elslc
 
 elslc/install:
 	(cd script && make)
-	go install -buildvcs=false ./cmd/elslc
+	go install ./cmd/elslc
 
 elslhelper:
-	go build -buildvcs=false ./cmd/elslhelper
+	go build ./cmd/elslhelper
 
 elslhelper/install:
-	go install -buildvcs=false ./cmd/elslhelper
+	go install ./cmd/elslhelper
 
 elslimport:
-	go build -buildvcs=false ./cmd/elslimport
+	go build ./cmd/elslimport
 
 elslimport/install:
-	go install -buildvcs=false ./cmd/elslimport
+	go install ./cmd/elslimport
 
 elslsim:
-	go build -buildvcs=false ./cmd/elslsim
+	go build ./cmd/elslsim
 
 elslsim/install:
-	go install -buildvcs=false ./cmd/elslsim
+	go install ./cmd/elslsim
