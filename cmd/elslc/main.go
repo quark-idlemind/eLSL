@@ -398,6 +398,8 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			stdout.Write(data)
 			fmt.Fprintln(stdout)
 		} else {
+			fmt.Fprintf(stdout, "%s\n", buildStamp())
+			fmt.Fprintf(stdout, "%s\n", compileStamp(time.Now()))
 			fmt.Fprintf(stdout, "%s\n", start)
 			stdout.Write(indent.Bytes([]byte("// "), data))
 			fmt.Fprintf(stdout, "%s\n", stop)
