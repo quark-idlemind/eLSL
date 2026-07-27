@@ -9,6 +9,30 @@ The audit history that produced this guide:
 same handful of shapes.  This document exists so you do not have to
 rediscover them.
 
+## 0. A note on the oracles
+
+Several entries below say a behaviour was "verified against `lslcomp`".
+`lslcomp` is a local build of the LSL compiler and is the only local oracle
+that answers "would Second Life accept this?" -- but it is built from an **old
+snapshot**, and it is measurably wrong in places.  On integer-literal overflow
+it truncates to the low 32 bits (reporting `4294967296` as `0`) where live
+Second Life clamps to `-1`; that was confirmed in-world on 2026-07-27, and eLSL
+had it right all along.
+
+It is reliable enough to be worth reaching for first -- it is free, instant, and
+has driven several of the fixes recorded here -- but treat a `lslcomp` result as
+a **lead, not a verdict**:
+
+- Most trustworthy on core type rules and parsing (which is what the
+  "verified against `lslcomp`" claims below rest on).
+- Least trustworthy on lexer-level numeric edge cases and on recently-added
+  builtins, which an old snapshot may predate or model differently.
+- **Never change eLSL to match `lslcomp` on a numeric or newly-added-builtin
+  question without an in-world probe first.**
+
+`autobench` measures the real thing in-world and is the tiebreaker.  See
+`Documentation/CILCostModel.md` for the same caveat applied to the cost model.
+
 ## 1. The Two Dominant Bug Classes
 
 Every correctness bug found in the audit fits one of these patterns.

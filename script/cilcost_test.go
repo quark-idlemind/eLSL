@@ -2,8 +2,12 @@ package script
 
 // Tests for CILFunctionCost.
 //
-// Ground-truth CodeSize values come from lslcomp.CILSizes (monodis-verified)
-// as recorded in ~/lsl/lslcomp/cilsize_test.go.  The tolerance is
+// Reference CodeSize values come from lslcomp.CILSizes (monodis-verified) as
+// recorded in ~/lsl/lslcomp/cilsize_test.go.  lslcomp is an OLD snapshot of the
+// Linden compiler, not the deployed one (it is measurably wrong on integer
+// literal overflow, for instance), so these are the best local reference
+// available rather than true ground truth -- see Documentation/CILCostModel.md.
+// The tolerance is
 // +-10 bytes: the estimator does not need to be byte-perfect, only close
 // enough for the auto-inline break-even formula.
 

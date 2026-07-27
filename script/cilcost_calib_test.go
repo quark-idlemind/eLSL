@@ -4,7 +4,7 @@ package script_test
 //
 // Each case pairs an LSL function with the real Mono byte cost measured
 // in-world by autobench (2026-06-02, +/- the noted margin).  The model's
-// PreCILCost (unoptimized -- what SL's lslcomp sees) is compared against the
+// PreCILCost (unoptimized -- what the lslcomp snapshot sees) is compared against the
 // measurement.  The test guards against gross regressions in the recalibrated
 // coefficients (call bases, loop migration/back-edge, div/mod/sub, call spill);
 // it is not a bit-exact fit -- small value-returning helpers with no loop read

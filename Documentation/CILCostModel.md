@@ -7,9 +7,36 @@ procedure and lessons from the 2026-05 and 2026-06 calibration rounds.
 ## What the estimator outputs
 
 - **CodeSize**: CIL instruction bytes in the method body.  Validated byte-exact
-  against `lslcomp` (the cgo-wrapped real Linden compiler).
+  against `lslcomp` -- but see the caveat below: `lslcomp` is an OLD snapshot of
+  the Linden compiler, and CodeSize rests on it alone.
 - **RuntimeBytes**: per-function `llGetUsedMemory()` cost.  Validated within
   the measurement margin against in-world `autobench`.
+
+### Caveat: `lslcomp` is not the current Linden compiler
+
+`lslcomp` is built from an **old snapshot** of the LSL compiler; the current
+source is not available to this project.  It is mostly reliable, and it is the
+only local oracle that answers CIL questions at all -- but it is **known wrong**
+in at least one place.  On integer-literal overflow it truncates to the low 32
+bits, reporting `4294967296` as `0`, where live Second Life clamps to `-1` (and
+eLSL, which clamps, is the one that matches).  Confirmed in-world 2026-07-27.
+
+What that means for this model:
+
+- **RuntimeBytes is unaffected** -- it is calibrated against in-world
+  `autobench`, not against `lslcomp`.  It is also the number that governs the
+  64 KB script limit, so the figure that matters most has independent backing.
+- **CodeSize rests on `lslcomp` alone.**  If the snapshot emits different CIL
+  than the deployed compiler for some construct, CodeSize is wrong there and
+  nothing local would catch it.  CIL emission for ordinary constructs is a far
+  more stable surface than the lexer edge cases where `lslcomp` actually failed,
+  so this is a caveat to keep in mind rather than a known defect -- but a
+  CodeSize surprise should be checked in-world before the model is "corrected"
+  to match `lslcomp`.
+
+General rule for any `lslcomp` result: **screen with it, confirm in-world before
+acting on it.**  It is free and instant and finds real bugs; it is not the
+deployed compiler.
 
 Formula:
 
@@ -158,7 +185,7 @@ above.
 
 | Tool | Location | What it gives you |
 |------|----------|-------------------|
-| `lslcomp` | `~/lsl/lslcomp/` | Byte-exact CodeSize via `Compile` + `CILSizes` (monodis-verified) |
+| `lslcomp` | `~/lsl/lslcomp/` | CodeSize via `Compile` + `CILSizes` (monodis-verified); byte-exact against an OLD compiler snapshot -- see the caveat above |
 | `autobench` | `~/bin/autobench` (skill `autobench`) | In-world per-copy `llGetUsedMemory()` with `±M` |
 | `sl_bench/` | `~/lsl/eLSL/sl_bench/` | Historical bench data + per-round writeups |
 
