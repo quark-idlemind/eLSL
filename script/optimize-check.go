@@ -103,11 +103,11 @@ func (s *Script) BasicChecks() {
 		case *IReturn:
 			switch {
 			case f == nil:
-				n.YYp().Errorf("$return in event handler %s", e.Name)
+				n.YYp().Errorf("$return in event handler %s: $return is only valid in a void $inline function", e.Name)
 			case !f.Inlined:
-				n.YYp().Errorf("$return in non-inlined function %s()", f.Name)
+				n.YYp().Errorf("$return in non-inlined function %s(): $return is only valid in a void $inline function (use a plain return)", f.Name)
 			case f.Return != 0:
-				n.YYp().Errorf("$return in %v %s()", f.Return, f.Name)
+				n.YYp().Errorf("$return in value-returning $inline function %s() (returns %v): $return is only valid in a void $inline function (use `return expr;`)", f.Name, f.Return)
 			default:
 			}
 		case *Return:
