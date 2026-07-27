@@ -311,9 +311,15 @@ func TestVectorFoldNeverEmitsNil(t *testing.T) {
 		"<0.5, 0.25, 0.125> * 2",
 		"<1, 2, 3> * 3",
 		// rotation * scalar is not valid LSL (real SL rejects it), so it is no
-		// longer a fold path; the rotation + rotation case below still exercises
-		// the 4-component aggregate.
+		// longer a fold path.  Cover the 4-component (rotation) aggregate two
+		// ways: a NON-float32-exact rotation add, which DECLINES to fold (0.1+0.1
+		// is not f32-exact) and is emitted in source form; and a float32-exact
+		// rotation add, which DOES materialize a folded *Quaternion -- the only
+		// remaining way to exercise a successful foldedQuaternion, and the case
+		// that would actually emit a nil component if the all-or-nothing contract
+		// were broken.
 		"<0.1, 0.2, 0.3, 0.4> + <0.1, 0.1, 0.1, 0.1>",
+		"<0.5, 0.25, 0.125, 0.0625> + <0.5, 0.25, 0.125, 0.0625>",
 	} {
 		t.Run(expr, func(t *testing.T) {
 			src := "default { state_entry() { llOwnerSay((string)(" + expr + ")); } }"

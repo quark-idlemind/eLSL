@@ -8,12 +8,9 @@ import (
 	script "github.com/quark-idlemind/elsl/script"
 )
 
-// Obfuscation renames user identifiers, but a vector/rotation component
-// accessor (the x/y/z/s on the right of a '.') is a fixed keyword, not a
-// renamable identifier.  A regression once renamed it, emitting invalid code
-// like "v._3" (see display.go Obfuscate / LValue.isField).  The
-// #pragma obfuscate pass runs after the emitted-output re-parse check, so it
-// has no safety net of its own -- these tests are that net.
+// The #pragma obfuscate pass runs after the emitted-output re-parse check, so
+// it has no safety net of its own -- the tests in this file are that net.
+//
 // TestObfuscateNoTokenPaste checks that obfuscated (space-stripped) output does
 // not paste two operators into one token.  `a + ++b` printed as `a+++b` relexes
 // as `(a++) + b` -- a different tree, and a silent miscompile that the existing
@@ -54,6 +51,10 @@ func TestObfuscateNoTokenPaste(t *testing.T) {
 	}
 }
 
+// Obfuscation renames user identifiers, but a vector/rotation component
+// accessor (the x/y/z/s on the right of a '.') is a fixed keyword, not a
+// renamable identifier.  A regression once renamed it, emitting invalid code
+// like "v._3" (see display.go Obfuscate / LValue.isField).
 func TestObfuscatePreservesComponents(t *testing.T) {
 	cases := []struct {
 		name string
