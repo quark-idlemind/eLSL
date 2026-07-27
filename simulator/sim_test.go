@@ -15,6 +15,27 @@ func runScript(t *testing.T, src string, events ...string) string {
 	return runScriptOpts(t, src, nil, events...)
 }
 
+// parseRejects compiles src and returns the joined compile-error text, or ""
+// if it compiled cleanly.  Used by tests that assert eLSL refuses an operation
+// real SL also refuses (e.g. string ordering, list subtraction, float modulo)
+// -- those simulator eval paths are unreachable through valid LSL, so the
+// tests verify the rejection rather than a runtime value.
+func parseRejects(t *testing.T, src string, pragmas ...string) string {
+	t.Helper()
+	p := script.New(nil)
+	p.Pragmas = pragmas
+	var buf bytes.Buffer
+	result := p.Parse(&buf, "test", []byte(src))
+	if !result.Fatal && result.Script != nil && !result.Script.Failed {
+		return ""
+	}
+	var msgs []string
+	for _, e := range result.Errors {
+		msgs = append(msgs, e.Message)
+	}
+	return strings.Join(msgs, "; ")
+}
+
 func runScriptOpts(t *testing.T, src string, pragmas []string, events ...string) string {
 	t.Helper()
 	p := script.New(nil)

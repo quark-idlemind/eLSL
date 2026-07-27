@@ -3191,24 +3191,20 @@ func TestExecNode_statement(t *testing.T) {
 // -- stringStringOp: <, >, <=, >= --------------------------------------------
 
 func TestStringComparisons(t *testing.T) {
-	// Covers stringStringOp '<', '>', LEQ, GEQ branches.
-	// no-optimize prevents constant-folding of string variable comparisons.
+	// string ordering (<, >, <=, >=) is not valid LSL -- real SL rejects it
+	// with a type mismatch (confirmed via lslcomp), so eLSL does too.  Assert
+	// the rejection rather than a runtime value (the simulator's stringStringOp
+	// ordering branch is unreachable through valid LSL).
 	src := `
 default {
     state_entry() {
         string a = "apple";
         string b = "banana";
-        if (a < b)  llOwnerSay("lt");
-        if (b > a)  llOwnerSay("gt");
-        if (a <= "apple") llOwnerSay("le");
-        if (b >= "banana") llOwnerSay("ge");
+        if (a < b) llOwnerSay("lt");
     }
 }`
-	got := runScriptOpts(t, src, []string{"no-optimize"})
-	for _, want := range []string{"lt", "gt", "le", "ge"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("string comparisons: missing %q in %q", want, got)
-		}
+	if errs := parseRejects(t, src, "no-optimize"); !strings.Contains(errs, "string < string") {
+		t.Errorf("expected string ordering to be rejected, got %q", errs)
 	}
 }
 
@@ -3233,9 +3229,10 @@ default {
 }
 
 func TestListOp_subtract(t *testing.T) {
-	// Covers listOp '-' branch (list subtraction returns lv unchanged in simulator).
+	// list - list is not valid LSL (real SL: type mismatch), so eLSL rejects
+	// it.  Assert the rejection; the simulator's listOp '-' branch is
+	// unreachable through valid LSL.
 	src := `
-#pragma no-optimize
 default {
     state_entry() {
         list a = [1, 2, 3];
@@ -3244,9 +3241,8 @@ default {
         llOwnerSay((string)llGetListLength(c));
     }
 }`
-	got := runScriptOpts(t, src, []string{"no-optimize"})
-	if got != "3" {
-		t.Errorf("listOp subtract: got %q, want 3", got)
+	if errs := parseRejects(t, src, "no-optimize"); !strings.Contains(errs, "list - list") {
+		t.Errorf("expected list subtraction to be rejected, got %q", errs)
 	}
 }
 
@@ -3523,9 +3519,10 @@ default {
 // -- floatFloatOp: modulo (float % float) ------------------------------------
 
 func TestFloatModulo(t *testing.T) {
-	// Covers floatFloatOp '%' branch: float mod float.
+	// % is integer-only in LSL; float % float is not valid (real SL: type
+	// mismatch), so eLSL rejects it.  Assert the rejection; the simulator's
+	// floatFloatOp '%' branch is unreachable through valid LSL.
 	src := `
-#pragma no-optimize
 default {
     state_entry() {
         float a = 7.0;
@@ -3534,10 +3531,8 @@ default {
         llOwnerSay((string)r);
     }
 }`
-	got := runScriptOpts(t, src, []string{"no-optimize"})
-	// 7 % 3 = 1
-	if !strings.HasPrefix(got, "1.") {
-		t.Errorf("floatModulo: got %q, want 1.x", got)
+	if errs := parseRejects(t, src, "no-optimize"); !strings.Contains(errs, "float % float") {
+		t.Errorf("expected float modulo to be rejected, got %q", errs)
 	}
 }
 
@@ -3909,10 +3904,10 @@ default {
 // -- callFunction with fewer args than parameters ----------------------------
 
 func TestCallFunction_missingArg(t *testing.T) {
-	// Covers callFunction's 'v = ZeroValue(p.Type)' branch when the caller
-	// supplies fewer arguments than the function declares.
+	// Calling a function with too few arguments is a compile error in LSL, so
+	// eLSL rejects it.  Assert the rejection; the simulator's
+	// missing-arg -> ZeroValue branch is unreachable through valid LSL.
 	src := `
-#pragma no-optimize
 integer add(integer a, integer b) { return a + b; }
 default {
     state_entry() {
@@ -3920,9 +3915,8 @@ default {
         llOwnerSay((string)r);
     }
 }`
-	got := runScriptOpts(t, src, []string{"no-optimize"})
-	if got != "10" {
-		t.Errorf("CallFunction_missingArg: got %q, want 10", got)
+	if errs := parseRejects(t, src, "no-optimize"); !strings.Contains(errs, "add takes 2 parameters") {
+		t.Errorf("expected missing-argument call to be rejected, got %q", errs)
 	}
 }
 
