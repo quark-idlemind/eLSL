@@ -806,6 +806,27 @@ The usual `$init` machinery applies: the once-only guard is added when
 the default state can be re-entered, and everything is optimized after
 injection.
 
+One such initializer may read another: they are assigned in **dependency
+order**, so a global is set before anything that reads it, whatever order the
+declarations are in.
+
+```c
+string greeting = "hi " + who;   // assigned second, and sees who
+string who = llKey2Name(llGetOwner());
+```
+
+Only these hoisted globals need the ordering -- one whose initializer folds to a
+constant is a real LSL global and is set before `state_entry` runs, and one with
+no initializer is zero.  Two limits are worth knowing:
+
+- A **cycle** (`a` reads `b`, `b` reads `a`) has no valid order and is an error.
+- Reordering moves side effects with it, so if an initializer that must move has
+  side effects, elslc reports the forward reference instead of guessing and asks
+  you to order those two declarations yourself.
+
+A dependency that runs through a function call (`integer a = f();` where `f`
+reads a global assigned later) is not visible to this analysis.
+
 ## String and List Slicing
 
 eLSL provides Go-style slice syntax for strings and lists.  The transpiler

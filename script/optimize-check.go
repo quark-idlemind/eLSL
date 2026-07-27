@@ -960,3 +960,37 @@ func notGlobal(n Node) bool {
 	}
 	return false
 }
+
+// SharedNodes reports every AST node that is reachable through more than one
+// slot, as "<type> <text>" strings, in the order the walk first meets the
+// second reference.  An empty result means the tree really is a tree.
+//
+// A Node carries a single .parent pointer, so putting one node into two slots
+// is a latent miscompile: whichever pass rewrites or reparents it through one
+// use silently changes the other, and the damage surfaces far from the cause.
+// One instance of that was found by hand (a shared *Node in two grammar slots);
+// the literal constructors on yyLex (True, One, ZeroInt, ...) hand out a fresh
+// node per call so lowering cannot reintroduce it.
+//
+// This is a diagnostic for tests -- the test harness runs it over every case in
+// test_cases -- not a pass: it allocates a set the size of the tree, and a
+// violation is a compiler bug, never a user error.
+func (s *Script) SharedNodes() []string {
+	if s == nil {
+		return nil
+	}
+	seen := map[Node]bool{}
+	var shared []string
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if n == nil {
+			return true
+		}
+		if seen[n] {
+			shared = append(shared, fmt.Sprintf("%T %v", n, n))
+			return false // do not walk the shared subtree twice
+		}
+		seen[n] = true
+		return true
+	})
+	return shared
+}

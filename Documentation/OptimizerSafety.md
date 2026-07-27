@@ -762,6 +762,40 @@ become a tail and convert on a later loop iteration.  OUTPUT/RESULT regressions:
 `test-jump-return` (void-function and event positives, a RESULT behaviour check,
 plus non-tail-label and loop-label negatives).
 
+### One node, one parent: lowering must never put a node in two slots
+
+A `Node` carries a single `.parent`, so a node stored into two AST slots has two
+parents and only one of them is recorded.  Whichever pass rewrites, replaces or
+reparents it through one use silently changes the other, and the damage surfaces
+far from the cause.  One instance was found and fixed by hand; the rest of the
+class came from two habits:
+
+- **Per-parse literal singletons.**  `yyLex` used to hold one `*IntConstant` 1,
+  one 0, one 65536, one `""`, and every lowering that needed such a literal
+  stored THAT node -- so two `for()` loops, or two `$range` expansions, shared
+  one node.  They are now constructors (`x.True()`, `x.One()`, `x.ZeroInt()`,
+  `x.End64K()`, `x.EmptyStr()`), one fresh node per call.
+- **Desugarings that mention the lvalue twice.**  `a &= b` lowers to
+  `a = a & b`, and the two `a`s were one node.  Same for `|=`, `^=`, `<<=`,
+  `>>=`.  The read side is now `$1.Clone().(Expression)`.
+
+`Script.SharedNodes()` reports every node reachable through two slots;
+`TestSharedNodes` runs it over sources that exercise each lowering twice in one
+body, which is the shape that produces the second parent.
+
+**One sharing is deliberate and must stay.**  A one-index slice (`a[1]`) puts
+the same node in `Slice.Start` and `Slice.Stop`: `Start == Stop` is how the tree
+says "one index, not a range", and the slice type rules, the
+`llListReplaceList` lowering, `optimize-expand.go` and
+`optimize-expand-struct.go` all test that pointer identity.  Cloning it makes
+`a[1]` read as `a[1:1]`, which is rejected outright.  Replacing it needs an
+explicit `Slice.Single` flag and a sweep of those tests -- not a clone.
+
+Running `SharedNodes` over the whole `test_cases` corpus still reports sharing
+in the struct, slice and stencil lowerings (about 56 reports across 19 files).
+Those are the same latent class and are recorded as their own task; the guard
+above is deliberately scoped to what is fixed.
+
 ### No body may emit two labels of one name, and the passes assume it
 
 A label name is scoped to the whole event or function in SL: two labels of one

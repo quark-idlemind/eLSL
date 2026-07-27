@@ -412,16 +412,26 @@ type yyLex struct {
 	newline     string
 	space       string
 
-	// per-parse AST singleton templates (one copy per parse to avoid
-	// cross-parse parent-pointer corruption; see optimize-check.go:155)
-	False    *IntConstant
-	True     *IntConstant
-	One      *IntConstant
-	End64K   *IntConstant
-	ZeroInt  *IntConstant
-	EmptyStr *StringConstant
-	Zero     *FloatConstant
-	OneFloat *FloatConstant
+	// yySymType the literal constructors below stamp their nodes with (see
+	// True/One/ZeroInt/End64K/EmptyStr).
+	builtinYY yySymType
+}
+
+// The literal nodes lowering needs.  Each call returns a NEW node.
+//
+// These used to be per-parse singletons, and every lowering that wanted a 1
+// stored the SAME *IntConstant into its slot -- so two `for(;;)` loops, or two
+// `$range` expansions, gave one node two parents.  A node with two parents is a
+// miscompile waiting to happen: a pass that rewrites or reparents it through one
+// use silently changes the other, and one instance of exactly that was already
+// found and fixed by hand.  Handing out a fresh node costs a few bytes at parse
+// time and makes the whole class impossible.  See Documentation/OptimizerSafety.md.
+func (x *yyLex) True() *IntConstant    { return &IntConstant{yy: x.builtinYY, Val: 1} }
+func (x *yyLex) One() *IntConstant     { return &IntConstant{yy: x.builtinYY, Val: 1} }
+func (x *yyLex) End64K() *IntConstant  { return &IntConstant{yy: x.builtinYY, Val: 65536} }
+func (x *yyLex) ZeroInt() *IntConstant { return &IntConstant{yy: x.builtinYY, Val: 0} }
+func (x *yyLex) EmptyStr() *StringConstant {
+	return &StringConstant{yy: x.builtinYY, Val: ""}
 }
 
 type UniqueID struct {
@@ -641,20 +651,12 @@ func newLexer(output io.Writer, path string, data []byte, defs *definitions.Defi
 		x.num2ident[k] = v
 	}
 	x.initScope()
-	yy := yySymType{
+	x.builtinYY = yySymType{
 		lex:   x,
 		scope: x.scope,
 		file:  "builtin",
 		line:  0,
 	}
-	x.False = &IntConstant{yy: yy, Val: 0}
-	x.True = &IntConstant{yy: yy, Val: 1}
-	x.One = &IntConstant{yy: yy, Val: 1}
-	x.End64K = &IntConstant{yy: yy, Val: 65536}
-	x.Zero = &FloatConstant{yy: yy, Val: 0}
-	x.ZeroInt = &IntConstant{yy: yy, Val: 0}
-	x.EmptyStr = &StringConstant{yy: yy, Val: ""}
-	x.OneFloat = &FloatConstant{yy: yy, Val: 1.0}
 	return x
 }
 
