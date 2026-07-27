@@ -393,7 +393,6 @@ type yyLex struct {
 	labelIndex   int
 	varIndex     int
 	eventSources map[string]*Source
-	renameMap    map[string]string
 	initialized  bool
 	identifiers  map[string]int // per-parse copy of package identifiers
 	num2ident    map[int]string // derived from identifiers; used by token.String
@@ -411,7 +410,6 @@ type yyLex struct {
 	indent      string
 	newline     string
 	space       string
-	obfuscate   bool
 
 	// per-parse AST singleton templates (one copy per parse to avoid
 	// cross-parse parent-pointer corruption; see optimize-check.go:155)
@@ -447,7 +445,6 @@ type Result struct {
 	Script        *Script
 	Code          int
 	Fatal         bool
-	Obfuscate     bool // true if "#pragma obfuscate" was seen
 	CXRef         map[UniqueID][]Location
 	CXRefIDs      []UniqueID
 	PrintCallTree func()
@@ -629,7 +626,6 @@ func newLexer(output io.Writer, path string, data []byte, defs *definitions.Defi
 		date:         time.Now().Format("2006:01:02-15:04:05"),
 		definitions:  defs,
 		eventSources: map[string]*Source{},
-		renameMap:    map[string]string{},
 		output:       output,
 	}
 	// Copy the package-level keyword tables so that per-parse pragma
@@ -2222,18 +2218,6 @@ func (x *yyLex) pragma(pragma string) {
 		for _, pragma := range enhancedIdentifiers {
 			delete(x.identifiers, pragma[1:])
 		}
-	case "obfuscate":
-		x.obfuscate = true
-		// `#pragma obfuscate` strips whitespace as well as renaming (README's
-		// pragma table, and equivalence with --obs).  The emitted-text layout is
-		// read from the package-level Newline/Indent/Space at String() time
-		// (Parse sets them from p.* at the start), so clear those -- the old
-		// x.space/x.newline/x.indent fields set here were never read (dead).
-		Newline, Indent, Space = "", "", ""
-	case "relabel":
-		x.obfuscate = true
-	case "-obfuscate", "-relabel":
-		x.obfuscate = false
 	case "show-debug":
 		x.showDebug = true
 	case "-show-debug":
@@ -2297,18 +2281,6 @@ func (x *yyLex) cpp() {
 			return
 		}
 		x.doImport(name, true)
-	case "preserve":
-		name, line := getWord(line)
-		if len(name) == 0 {
-			x.Error("#preserve requires an identifier")
-			return
-		}
-		if len(line) != 0 {
-			x.Error("#preserve takes only one identifier")
-			return
-		}
-		sname := string(name)
-		x.renameMap[sname] = sname
 	case "define":
 		if x.mode&ifToss != 0 {
 			return

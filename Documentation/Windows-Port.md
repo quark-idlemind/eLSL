@@ -51,7 +51,7 @@ Second Life cannot compile.  `elslhelper` sits in the middle:
 
 1. The viewer runs `elslhelper.exe "<temp>.lsl"`.
 2. The helper reads the temp file and decodes it back to the original eLSL
-   (peeling off any wrapper/obfuscation elslc added on a previous round).
+   (peeling off any wrapper/encoding elslc added on a previous round).
 3. It writes that eLSL to a **scratch** file and opens *your* editor on the
    scratch file.
 4. It then watches the scratch file.  Every time you save, it runs the scratch

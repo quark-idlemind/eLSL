@@ -955,7 +955,6 @@ directive     ::= '#pragma'   pragma_name { pragma_name }
                 | '#line'     DECIMAL_LIT
                 | '#path'     '"' name '"'
                 | '#error'    rest_of_line
-                | '#preserve' IDENTIFIER
                 | '#repeat'   DECIMAL_LIT
                 | '#endrepeat'
 ```
@@ -983,7 +982,6 @@ defines `IMPORTED` while the file is being processed and undefines it after.
 **`#error MESSAGE`** - emits a compile error (only when not in a skipped
 `#ifdef` block).
 
-**`#preserve NAME`** - prevents NAME from being renamed during obfuscation.
 
 **`#repeat N ... #endrepeat`** - repeats the enclosed token stream N times.
 N must be a positive decimal integer.
@@ -1004,8 +1002,6 @@ Applied via `#pragma NAME` or a command-line `-pragma NAME` flag.
 | `no-optimize`      | Disable the optimizer entirely                                |
 | `shrink-names`      | Shorten identifier names to reduce script byte count          |
 | `unused-params`     | Warn on unused function parameters                            |
-| `obfuscate`        | Remove all whitespace and rename all identifiers              |
-| `relabel`          | Rename identifiers only (no whitespace removal)               |
 | `print-call-tree`  | Print the function call tree after optimization               |
 | `print-tree-pre`   | Print the AST before optimization                             |
 | `print-tree-post`  | Print the AST after optimization                              |

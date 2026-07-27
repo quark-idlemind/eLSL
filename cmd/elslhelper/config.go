@@ -42,7 +42,7 @@ type Config struct {
 	NameRegex string        `getopt:"--name-regex=RE    regex whose group 1 is the script name"`
 	PathSep   string        `getopt:"--path-sep?=CHAR   split the script name into directories on CHAR"`
 	Always    bool          `getopt:"--always           transform even without the magic marker"`
-	Obs       bool          `getopt:"--obs              obfuscate the upload (elslc --obs)"`
+	Obs       bool          `getopt:"--obs              encode the uploaded source blob (elslc --encode)"`
 	Flags     []string      `getopt:"--flags=ARGS       extra flags passed through to elslc"`
 	Poll      time.Duration `getopt:"--poll=DURATION    file-watch poll interval"`
 	Log       string        `getopt:"--log=PATH         log file (- means stderr)"`

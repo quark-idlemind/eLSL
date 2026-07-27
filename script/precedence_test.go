@@ -97,7 +97,7 @@ func TestPrefixStringParenthesizesOperand(t *testing.T) {
 		want: "!(1 == 2)",
 	}, {
 		// Without the parentheses this prints `--1`, which relexes as a single
-		// decrement token.  Space is empty under --obfuscate, so a separating
+		// decrement token.  Space is empty in space-stripped output, so a separating
 		// space is not enough.
 		name: "negated negation does not relex as decrement",
 		expr: &Prefix{Op: '-', Right: &Prefix{Op: '-', Right: num(1)}},

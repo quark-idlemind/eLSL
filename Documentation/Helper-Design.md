@@ -32,13 +32,13 @@ session sharing it.
 High-level flow:
 
 1. Read the viewer's temp `.lsl` file.
-2. Decode it back to the original eLSL (peel obfuscation, then the comment
+2. Decode it back to the original eLSL (peel the encoded form, then the comment
     wrapper).  Decide whether this script is "enhanced" (opt-in marker).
 3. Write the eLSL to a new scratch file (`*.elsl`) in the temp dir.
 4. Spawn the user's editor on the scratch file (terminal on macOS/Linux, or a
     GUI editor directly).
 5. Watch the scratch file.  On each save, run it through
-    `elslc -c -e [--path NAME] [--obs]` and write the result back to the
+    `elslc -c -e [--path NAME] [--encode]` and write the result back to the
     viewer's temp `.lsl` file (which the viewer re-uploads/compiles).
 6. When the editor/terminal exits, do a final encode, clean up, and exit.
 
@@ -156,7 +156,7 @@ auto-detected default.
 | name-regex | `--name-regex` | --                     | (none; built-in `sl_script_` heuristic)   |
 | path-sep   | `--path-sep`   | --                     | off; bare `--path-sep` = `;` (Section 8.1) |
 | always     | `--always`     | --                     | off (transform only magic scripts)        |
-| obfuscate  | `--obs`        | --                     | off                                       |
+| encode     | `--obs`        | --                     | off (passes `--encode` to elslc)          |
 | extra args | `--flags`      | --                     | (none, e.g. `--norc`, `-D NAME=VAL`)      |
 | poll       | `--poll`       | --                     | 250ms                                     |
 | log        | `--log`        | `$ELSL_HELPER_LOG`     | `$XDG_CACHE_HOME/elsl/elslhelper.log` (else `~/.cache/...`); shared, `O_APPEND` |
@@ -251,7 +251,7 @@ script (including one the user has already started editing) is left alone.
 `decodePipeline(fileData) -> (elsl []byte, enhanced bool)`:
 
 ```
-1. decoded, _ := code.Decode(fileData)          // peels //64 obfuscation; else passthrough
+1. decoded, _ := code.Decode(fileData)          // peels the //64 encoded form; else passthrough
 2. elsl, wrapped := script.DecodeData(decoded)  // peels //##-- comment wrapper; else passthrough
 3. enhanced := wrapped || hasMagic(elsl, magicMarker)   // magicMarker == "//@"
 4. return elsl, enhanced
@@ -260,12 +260,12 @@ script (including one the user has already started editing) is left alone.
 Why this order:
 
 * `code.Decode` only acts on a leading `//64`; on anything else it returns the
-   input unchanged, so it is safe to always call.  In the obfuscated upload
+   input unchanged, so it is safe to always call.  In the encoded upload
    form, the original source is the `//64...` block and decoding yields the raw
    eLSL directly (no comment wrapper), so step 2 then passes through.
 * `script.DecodeData` peels the `//##-- Start ... End` wrapper and strips the
    `// ` line prefix.  On unwrapped input it passes through.
-* "Enhanced" is true if the file was wrapped/obfuscated by elslc (so
+* "Enhanced" is true if the file was wrapped/encoded by elslc (so
    `wrapped` is set), or its source carries the opt-in magic -- matching
    `Helper.md`'s "magic comment" gate.  `hasMagic` matches any line that, after
    leading whitespace, begins with `magicMarker` (the fixed `//@`),
@@ -580,7 +580,7 @@ which only knows about the scratch file.
   from an earlier transformed save are cleared.
 * **Transform mode:**
    ```
-   out, err := encode(content)   // EncodeDataExternal(content, "-c","-e","--deps",[--path NAME],[--obs],extra...)
+   out, err := encode(content)   // EncodeDataExternal(content, "-c","-e","--deps",[--path NAME],[--encode],extra...)
    if err != nil:                // the elslc BINARY could not run (missing/crashed)
        log(out); return          // its "Failed:" block has no wrapped source -- writing it would destroy recoverability
    deps, out = splitDeps(out)    // pull the "//# depend:" lines out for watching; keep them out of the upload

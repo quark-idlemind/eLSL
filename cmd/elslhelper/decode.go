@@ -20,7 +20,7 @@ const magicMarker = "//@"
 // The two decode steps are each pass-through on input they do not recognize,
 // so the call is always safe:
 //
-//  1. code.Decode peels the obfuscated "//64..." upload form (base64 + AES +
+//  1. code.Decode peels the encoded "//64..." upload form (base64 + AES +
 //     zlib); on any other input it returns the bytes unchanged.
 //  2. script.DecodeData peels the "//##-- Start ... End" comment wrapper and
 //     strips the "// " line prefix; on unwrapped input it passes through.

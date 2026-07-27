@@ -229,7 +229,7 @@ Emitted LSL cannot contain dotted identifiers.  The emitter renames
 `Magic.Chan` to `Magic__Chan` (dot -> `__`).
 
 The mangling is a pure emission-time spelling, applied AFTER every pass --
-including `shrink-names` / `obfuscate` / `relabel`, which rename members
+including `shrink-names`, which renames members
 like any other global, so under those pragmas the mangled spelling never
 appears at all.
 
@@ -243,8 +243,10 @@ loud failure, but a confusing one.  The README must explicitly state that
 `__` in a user identifier remains allowed but may collide with stencil
 mangling and cause difficult-to-diagnose errors.
 
-- `#preserve` accepts the dotted form (`#preserve Magic.Chan`) and pins the
-  mangled spelling.
+- (`#preserve` accepted the dotted form and pinned the mangled spelling; the
+  directive was removed with the obfuscation pass, since it existed only to
+  protect a name from it.  `$reference` is the way to keep `shrink-names` from
+  renaming a name.)
 - Diagnostics, provenance comments, cross-reference output, and
   `show-elides` always print the dotted form, never the mangle.
 
@@ -351,8 +353,7 @@ mangled member spelling such as `Magic__Chan` -- see section 5.)
   instance but not the other; `shrink-names` renames members (mangled
   spelling absent from output); a user-declared `Magic__Chan` coexisting
   with instance Magic compiles without complaint (documented hazard, not
-  an error); `#preserve` of a dotted name; provenance output names the
-  instantiation.
+  an error); provenance output names the instantiation.
 
 ## 9.5 Implementation deviations (2026-07-13)
 
@@ -379,8 +380,8 @@ document with these refinements:
   tree** and re-registered Sources for every declaration, so no *Scope or
   *Source is shared between instances (a shared Source would alias their
   locals in variable-tracking passes).
-- **#preserve** already accepts the dotted form unchanged (the handler
-  stores the raw word), pinning the mangled spelling.
+- **#preserve** accepted the dotted form unchanged; removed along with the
+  obfuscation pass it served.
 
 ## 10. Design history (how we got here)
 

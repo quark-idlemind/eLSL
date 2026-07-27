@@ -46,12 +46,6 @@ type LSLParse struct {
 	// Diagnostic output.
 	Verbose   bool // print additional progress information
 	ShowDebug bool // print internal debug() trace output
-
-	// Obfuscate is set by Parse to true if the parsed script contained
-	// "#pragma obfuscate".  Callers may also set it before Parse to
-	// request obfuscated output; in that case set Newline/Space/Indent
-	// to "" as well.
-	Obfuscate bool
 }
 
 // New returns an LSLParse configured with the given Definitions and
@@ -67,8 +61,6 @@ func New(defs *definitions.Definitions) *LSLParse {
 }
 
 // Parse parses input as LSL source.  See LSLParse for concurrency rules.
-// On return, p.Obfuscate reflects whether the parsed script contained
-// "#pragma obfuscate".
 func (p *LSLParse) Parse(output io.Writer, path string, input []byte) Result {
 	// Write formatting settings to package-level vars so that AST
 	// String() methods (called after Parse returns) can read them.
@@ -105,9 +97,6 @@ func (p *LSLParse) Parse(output io.Writer, path string, input []byte) Result {
 		lex.optimize()
 	}
 	r := lex.results(code)
-	// Surface post-parse obfuscate state back to the caller.
-	p.Obfuscate = lex.obfuscate
-	r.Obfuscate = lex.obfuscate
 
 	// Re-parse the generated code as a safety net against miscompiles that
 	// emit syntactically or semantically invalid LSL (e.g. a `++expr` where
@@ -179,10 +168,9 @@ func (p *LSLParse) locate(path string, s *Script) []Error {
 // standard LSL and returns any errors.  A non-empty result means the emitted
 // text is not legal LSL, i.e. an elslc defect.
 //
-// Parse's own verify() covers the normal pipeline, but transforms applied to
-// r.Script *after* Parse returns (most notably #pragma obfuscate, which is a
-// caller-driven pass in cmd/elslc) are outside that net.  This lets those
-// callers extend the same re-parse guarantee across their transform.
+// Parse's own verify() covers the normal pipeline, but a transform a caller
+// applies to r.Script *after* Parse returns is outside that net.  This lets
+// such a caller extend the same re-parse guarantee across its transform.
 func (p *LSLParse) VerifyOutput(path string, src []byte) []Error {
 	return p.reparse(path, src)
 }
@@ -211,5 +199,4 @@ func (x *yyLex) applyConfig(p *LSLParse) {
 	x.indent = p.Indent
 	x.newline = p.Newline
 	x.space = p.Space
-	x.obfuscate = p.Obfuscate
 }

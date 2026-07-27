@@ -538,9 +538,11 @@ func TestLexErrors(t *testing.T) {
 		// enable so a pragma set in .elslrc can be turned off at the top of a
 		// script); they were previously rejected as "Unknown pragma".
 		{input: "#pragma -enhanced", errors: []string{}},
-		{input: "#pragma -obfuscate", errors: []string{}},
-		{input: "#pragma -relabel", errors: []string{}},
 		{input: "#pragma -show-debug", errors: []string{}},
+		// obfuscate/relabel were removed; their names are now unknown pragmas.
+		{input: "#pragma obfuscate", errors: []string{"Unknown pragma: obfuscate"}},
+		{input: "#pragma relabel", errors: []string{"Unknown pragma: relabel"}},
+		{input: "#pragma -obfuscate", errors: []string{"Unknown pragma: -obfuscate"}},
 		{input: "#ifdef", errors: []string{"#ifdef requires a name"}},
 		{input: "#ifndef", errors: []string{"#ifdef requires a name"}},
 		{input: "#undef", errors: []string{"Usage: #undef NAME"}},

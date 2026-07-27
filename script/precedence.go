@@ -132,7 +132,7 @@ func operandString(e Expression, outer KeyWord, right bool) string {
 // single longer token across the boundary -- e.g. '+' before '+' becomes "++",
 // so `a + ++b` printed as `a+++b` relexes as `(a++) + b`, and '/' before '*'
 // opens a comment.  The pairs mirror the multi-character tokens the lexer
-// recognises.  Only relevant in obfuscated output, where Space is "".
+// recognises.  Only relevant when Space is "" (space-stripped output).
 func pastes(l, r byte) bool {
 	switch l {
 	case '+':
@@ -160,7 +160,7 @@ func pastes(l, r byte) bool {
 }
 
 // opSep returns the separator to place between adjacent emitted pieces a and b.
-// It is the usual Space, except that in obfuscated output (Space == "") it
+// It is the usual Space, except that in space-stripped output (Space == "") it
 // forces a single space where the boundary would otherwise paste into one token
 // (see pastes) -- the parenthesisation in operandString/unaryOperand guards
 // against RE-ASSOCIATION, but two operators printed flush against each other are
@@ -180,7 +180,7 @@ func opSep(a, b string) string {
 // binary operator on top needs parentheses.  A nested *Prefix is parenthesized
 // too even though it binds tightly enough: `- -a` would otherwise print as
 // `--a` and relex as a single decrement token, and Space is empty under
-// --obfuscate so a separating space cannot be relied on.
+// space-stripped output so a separating space cannot be relied on.
 func unaryOperand(e Expression) string {
 	if e == nil {
 		return ""

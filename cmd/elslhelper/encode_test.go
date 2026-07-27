@@ -20,7 +20,7 @@ func TestEncodeFlags(t *testing.T) {
 	if _, err := encode([]byte("x"), "Greeter", cfg); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"-c", "-e", "--deps", "--path", "Greeter", "--obs", "--norc"}
+	want := []string{"-c", "-e", "--deps", "--path", "Greeter", "--encode", "--norc"}
 	if !reflect.DeepEqual(gotFlags, want) {
 		t.Errorf("flags = %v, want %v", gotFlags, want)
 	}

@@ -172,14 +172,14 @@ func TestRunComment(t *testing.T) {
 	}
 }
 
-func TestRunObfuscateComment(t *testing.T) {
+func TestRunEncodedComment(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	src := writeScript(t, "default { state_entry() { } }\n")
-	code, stdout, stderr := runArgs(t, "--std", "--obs", "--comment", src)
+	code, stdout, stderr := runArgs(t, "--std", "--encode", "--comment", src)
 	if code != 0 {
 		t.Fatalf("run exit = %d, stderr = %q", code, stderr)
 	}
-	// The obfuscated comment path emits an encoded blob, not the plaintext
+	// The --encode comment path emits an encoded blob, not the plaintext
 	// "Do not edit" markers.
 	if strings.Contains(stdout, string(start)) {
 		t.Fatalf("stdout = %q, want encoded comment, not plaintext markers", stdout)

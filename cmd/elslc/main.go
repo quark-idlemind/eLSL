@@ -34,7 +34,7 @@ type elslcFlags struct {
 	Errors      bool          `getopt:"-e --errors include errors as comments"`
 	Elides      bool          `getopt:"--elides show all elides"`
 	CXRef       bool          `getopt:"--cxref show identifier cross referene"`
-	Obfuscate   bool          `getopt:"--obs obfuscate the output"`
+	Encode      bool          `getopt:"--encode encode the --comment source blob instead of emitting it as plain text"`
 	Decode      bool          `getopt:"--decode just decode the input"`
 	Path        string        `getopt:"--path=PATH set source path to PATH"`
 	DefAge      time.Duration `getopt:"--defage=DURATION how old the cache can get"`
@@ -244,12 +244,6 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	p := script.New(nil) // defs loaded later; overwritten below after Load
 	p.Verbose = flags.Verbose
 	p.ImportPaths = append(p.ImportPaths, flags.Include...)
-	if flags.Obfuscate {
-		p.Obfuscate = true
-		p.Newline = ""
-		p.Indent = ""
-		p.Space = ""
-	}
 
 	var data []byte
 	var path string
@@ -336,7 +330,7 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	r := p.Parse(stdout, path, data)
 	if flags.Deps {
 		// One line per included file, emitted before any code so a consumer
-		// (elslhelper) can find and strip them regardless of --comment/--obs.
+		// (elslhelper) can find and strip them regardless of --comment/--encode.
 		// These name local files; they are for tooling, not for the script.
 		for _, dep := range r.Includes {
 			fmt.Fprintf(stdout, "//# depend: %s\n", dep)
@@ -391,33 +385,11 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(r.Comments) > 0 {
 		fmt.Fprintln(stdout, strings.Join(r.Comments, "\n"))
 	}
-	if p.Obfuscate {
-		flags.Obfuscate = true
-	}
-	if flags.Obfuscate {
-		r.Script.Obfuscate()
-		// Obfuscation runs after Parse's own re-parse verification, so re-check
-		// the obfuscated output ourselves: it only renames identifiers, so it
-		// must still be legal LSL.  A failure here is an elslc defect, not a
-		// fault in the user's source.
-		if errs := p.VerifyOutput(path, []byte(r.Script.String())); len(errs) > 0 {
-			var w io.Writer = stderr
-			if flags.Errors {
-				w = indent.NewWriter(stdout, "// ")
-			}
-			for _, e := range errs {
-				fmt.Fprintf(w, "internal error: obfuscated output failed to re-parse: %s\n", e)
-			}
-			if !flags.Errors {
-				return 1
-			}
-		}
-	}
 	if len(data) > 0 && data[len(data)-1] != '\n' {
 		data = append(data, '\n')
 	}
 	if flags.Comment {
-		if flags.Obfuscate {
+		if flags.Encode {
 			data, err := code.Encode(data)
 			if err != nil {
 				fmt.Fprintf(stderr, "%s\n", err)

@@ -44,15 +44,15 @@ func TestDecodePipeline(t *testing.T) {
 		t.Errorf("wrapped: elsl = %q, does not contain source", elsl)
 	}
 
-	// Obfuscated form (elslc --obs): code.Decode recovers the source.
+	// Encoded form (elslc --encode): code.Decode recovers the source.
 	obf, err := code.Encode(magic)
 	if err != nil {
 		t.Fatalf("code.Encode: %v", err)
 	}
 	if elsl, enhanced := decodePipeline(obf, "//@"); !enhanced {
-		t.Errorf("obfuscated: enhanced = false, want true")
+		t.Errorf("encoded: enhanced = false, want true")
 	} else if !bytes.Equal(elsl, magic) {
-		t.Errorf("obfuscated: elsl = %q, want %q", elsl, magic)
+		t.Errorf("encoded: elsl = %q, want %q", elsl, magic)
 	}
 }
 

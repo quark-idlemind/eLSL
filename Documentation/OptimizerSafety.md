@@ -1206,7 +1206,7 @@ through `unaryOperand` (`script/precedence.go`).  Whatever a pass
 splices wherever, the emitted text now reparses to the tree that printed
 it.  `unaryOperand` also parenthesizes a nested `*Prefix`, because `- -a`
 would otherwise print `--a` and relex as one decrement token — and
-`Space` is empty under `--obfuscate`, so a separating space cannot be
+`Space` is empty in space-stripped output, so a separating space cannot be
 relied on.
 
 `parenOperand(e, op, isRightOperand)` still exists and does the same job

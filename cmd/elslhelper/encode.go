@@ -32,7 +32,7 @@ func encode(content []byte, name string, cfg *Config) ([]byte, error) {
 		flags = append(flags, "--path", name)
 	}
 	if cfg.Obs {
-		flags = append(flags, "--obs")
+		flags = append(flags, "--encode")
 	}
 	flags = append(flags, cfg.Flags...)
 	return runELSLC(content, flags...)

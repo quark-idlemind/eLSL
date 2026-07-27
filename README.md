@@ -87,7 +87,7 @@ default {
 - Concise Linkset Data syntax: `$data[key]`, `$data[key] = value`, `$keys($data)`
 - C-style preprocessor: `#include`, `#define`, `#ifdef`, `#repeat`
 - Automatic optimization pipeline, plus opt-in passes (`shrink-names`,
-  `auto-inline`, `merge-vars`, ...) and an `obfuscate` mode
+  `auto-inline`, `merge-vars`, ...)
 - Configuration via `.elslrc` files and a rich command-line interface
 
 ## Table of Contents
@@ -145,7 +145,6 @@ default {
   - [Function Aliasing](#function-aliasing)
   - [Custom Event Declarations](#custom-event-declarations)
 - [Semantic Checks](#semantic-checks)
-- [Obfuscation](#obfuscation)
 - [Development and Credits](#development-and-credits)
 - [See Also](#see-also)
 
@@ -208,12 +207,12 @@ or let the tools do it: `#import "PATH"` includes a file in this form by
 extracting the embedded eLSL, which is how a compiled library keeps working
 as an include file.
 
-With `--obs` (obfuscation) the embedded source is instead compressed and
-encoded into a single opaque comment line; `--decode` recovers it:
+With `--encode` the embedded source is instead compressed and encoded into a
+single opaque comment line; `--decode` recovers it:
 
 ```sh
-elslc -c --obs widget.lsl > widget.out.lsl   # obfuscated, source embedded
-elslc --decode widget.out.lsl                # prints the original eLSL
+elslc -c --encode widget.lsl > widget.out.lsl  # source embedded, encoded
+elslc --decode widget.out.lsl                  # prints the original eLSL
 ```
 
 ### Viewer Integration
@@ -236,7 +235,7 @@ the output.
 | `--elides`             | Print all elided (removed) items to stderr               |
 | `-I`, `--include=PATH` | Add a directory to the include search path               |
 | `-n`                   | Suppress output; print errors only                       |
-| `--obs`                | Obfuscate output (strip whitespace, rename identifiers)  |
+| `--encode`             | With `--comment`, encode the embedded source blob instead of emitting it as plain text |
 | `--path=PATH`          | Override the source path used in diagnostic messages     |
 | `-P`, `--pragma=NAME`  | Pre-declare pragmas before parsing begins                |
 | `--preamble=PATH`      | Parse additional files before the main source            |
@@ -298,7 +297,7 @@ You can define multiple values for the same key by using `+=`:
 ```ini
 .include = /usr/local/lsl/lib
 .include += ./vendor
-.pragma = obfuscate
+.pragma = shrink-names
 .pragma += shrink-names
 ```
 
@@ -328,7 +327,7 @@ DEBUG = 1
 
 ```ini
 # Project-wide settings override global ones
-.pragma = -obfuscate
+.pragma = -shrink-names
 MAX_VERSION = 2026.1
 ```
 
@@ -1074,7 +1073,7 @@ confused with a vector or struct access: if `Magic` names an instance there
 is no fallback).  Stamped members are ordinary globals in every respect:
 they may be forward-referenced, unreferenced members are removed by dead
 code elimination exactly like unreferenced hand-written code (so a stencil
-library may over-provide), `shrink-names`/`obfuscate` rename them, and
+library may over-provide), `shrink-names` renames them, and
 member functions are auto-inline candidates.  Member vectors and lists work
 too: `P.Pos.x`, `K.Items[1]`, `K.Items[0] = "z"`.
 
@@ -1100,7 +1099,7 @@ detected as a conflict -- the emitted script would fail to compile in
 Second Life with a duplicate-identifier error.  `__` in your own
 identifiers remains allowed, but be aware it can collide with stencil
 output naming and cause difficult-to-diagnose errors.  (Under
-`shrink-names` or `obfuscate` members are renamed and the `__` spelling
+`shrink-names` members are renamed and the `__` spelling
 never appears.)
 
 The event-side idiom: a stencil cannot contribute clauses into an event
@@ -1224,7 +1223,6 @@ column 0.
 | `#pragma NAME ...`     | Set a pragma (see Pragmas below)                |
 | `#path "PATH"`         | Override the path used in diagnostic messages   |
 | `#line NUMBER`         | Override the current line number                |
-| `#preserve ID`         | Prevent ID from being renamed by obfuscation    |
 
 ### Pragmas
 
@@ -1243,8 +1241,6 @@ file.
 | `standard`          | Accept only standard LSL syntax; reject all eLSL extensions (set by `--std` or `--pp`) |
 | `shrink-names`       | Rename all user-defined identifiers to the shortest possible names, ordered by usage frequency (most-used gets single-letter names) |
 | `unused-params`      | Remove function parameters that are never read           |
-| `obfuscate`         | Rename all identifiers and strip all whitespace (implies `relabel`) |
-| `relabel`           | Replace all identifiers with generated names             |
 | `hoist`             | (Experimental) Promote frequently-repeated float constants to global variables |
 | `merge-vars`         | Merge sibling-scope locals of the same type into one slot, and reuse parameter slots for body-level locals declared after the parameter's last read |
 | `reorder-decls`      | Reorder the leading run of body-level declarations by usage frequency so the most-used locals land in the cheap 1-4 fast-slot window |
@@ -1261,7 +1257,7 @@ file.
 | `enhanced`          | Enable aliases for the most common `$` keywords          |
 | `$IDENTIFIER`       | Make `IDENTIFIER` an alias for `$IDENTIFIER`             |
 | `-$IDENTIFIER`      | Remove the alias                                         |
-| `-name`             | Disable form of a lex-time pragma (`-enhanced`, `-obfuscate`, `-relabel`, `-show-debug`, ...) -- see "Disabling a pragma" below; only well-defined at the top of the script |
+| `-name`             | Disable form of a lex-time pragma (`-enhanced`, `-show-debug`, ...) -- see "Disabling a pragma" below; only well-defined at the top of the script |
 
 #### `#pragma provenance`
 
@@ -1306,27 +1302,22 @@ The `enhanced` pragma is the same as the following pragmas:
 #### Disabling a pragma (`#pragma -name`)
 
 Several lex-time pragmas have a **disable form** written with a leading `-`:
-`-enhanced`, `-obfuscate`, `-relabel`, `-show-debug` (and the `-` form of the
-identifier-renaming pragmas).  The intended use is turning off something set in
-an `.elslrc` -- e.g. a project `.elslrc` that enables `obfuscate` can be
-overridden for one script:
+`-enhanced` and `-show-debug` (and the `-` form of the identifier-alias
+pragmas).  The intended use is turning off something set in an `.elslrc` --
+e.g. a project `.elslrc` that enables `enhanced` can be overridden for one
+script:
 
 ```
-#pragma -obfuscate
+#pragma -enhanced
 ```
 
-Note the spelling is `-obfuscate`, not `no-obfuscate` (which is an unknown
+Note the spelling is `-enhanced`, not `no-enhanced` (which is an unknown
 pragma).
 
 **Only well-defined at the top of the script.**  A lex-time pragma affects how
 the lexer reads the text that follows it, so disabling one mid-script (after the
 affected tokens have already been lexed, identifiers renamed, etc.) is undefined
 behaviour -- put the disable at the very top, before any code.
-
-**Precedence:** the command-line `--obs` flag (and an rc `--obs`) currently wins
-over an in-script `#pragma -obfuscate`; only the `.pragma = obfuscate` rc form is
-undoable from the script.  If you need obfuscation off for one script, do not
-enable it via the `--obs` flag in a shared rc.
 
 ### String Escapes (`#pragma escapes`)
 
@@ -2299,36 +2290,6 @@ Beyond optimization, elslc validates the script and reports:
 - Duplicate label names within one event or function (illegal in SL, which
   scopes labels per handler)
 - `$error("msg")` directives in source
-
-## Obfuscation
-
-With `--obs` or `#pragma obfuscate`, elslc:
-
-1. Renames all user-defined identifiers to short generated names.
-2. Removes all whitespace, indentation, and newlines from the output.
-
-The result is compact and difficult to read, but functionally identical.
-LSL's source-view protections are weak; this is not a security mechanism but
-does raise the effort required to understand the code.
-
-Example:
-
-```
-// Input
-integer DEBUG;
-$inline say(string msg) { llOwnerSay(msg); }
-default {
-    state_entry() {
-        int num;
-        say("hello");
-        num = 42;
-        llOwnerSay((string)num);
-    }
-}
-
-// Output
-integer _1;default{state_entry(){integer _2;llOwnerSay("hello");_2=42;llOwnerSay("42");}}
-```
 
 ## Development and Credits
 

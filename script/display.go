@@ -9,9 +9,8 @@ import (
 // emitName spells an identifier for emitted LSL output.  A stencil member is
 // stored under its dotted identifier (Magic.Chan), which is not spellable in
 // LSL; the emitter respells the dot as "__" (Magic__Chan).  This is a pure
-// output-time respelling applied after every pass -- under shrink-names /
-// obfuscate the member has already been renamed and the mangle never
-// appears.  The mangled form is never a declared identifier (the symbol
+// output-time respelling applied after every pass -- under shrink-names the
+// member has already been renamed and the mangle never appears.  The mangled form is never a declared identifier (the symbol
 // table only holds the dotted name), so a user identifier that happens to
 // spell Magic__Chan is NOT detected as a conflict: the emitted script would
 // fail to compile in SL with a duplicate-identifier error (a documented
@@ -22,61 +21,6 @@ func emitName(name string) string {
 		return name
 	}
 	return strings.ReplaceAll(name, ".", "__")
-}
-
-func (s *Script) Obfuscate() {
-	rm := s.yy.lex.renameMap
-	i := 0
-	getName := func(name string) string {
-		if strings.HasPrefix(name, "ll") {
-			return name
-		}
-		v := rm[name]
-		if v == "" {
-			i++
-			v = fmt.Sprintf("_%d", i)
-			rm[name] = v
-			rm[v] = v
-		}
-		return v
-	}
-
-	s.Walk(SelfFirst, nil, func(n Node, chain []Node, m int) bool {
-		switch t := n.(type) {
-		case *Function:
-			t.Name = getName(t.Name)
-			if t.Source != nil {
-				t.Source.Name = t.Name
-			}
-		case *VariableDecl:
-			t.Name = getName(t.Name)
-			if t.Source != nil {
-				t.Source.Name = t.Name
-			}
-		case *Call:
-			t.Name = getName(t.Name)
-			if t.Source != nil {
-				t.Source.Name = t.Name
-			}
-		case *Variable:
-			t.Name = getName(t.Name)
-			if t.Source != nil {
-				t.Source.Name = t.Name
-			}
-		case *LValue:
-			// A vector/rotation component accessor (the x/y/z/s on the right of
-			// a '.') is a fixed keyword, not a renamable identifier -- renaming
-			// it emits invalid code like "v._3".
-			if t.isField() {
-				break
-			}
-			t.Name = getName(t.Name)
-			if t.Source != nil {
-				t.Source.Name = t.Name
-			}
-		}
-		return true
-	})
 }
 
 func (s *Script) PrintCallTree() {
