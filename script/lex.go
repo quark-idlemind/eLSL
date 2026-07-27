@@ -2224,9 +2224,12 @@ func (x *yyLex) pragma(pragma string) {
 		}
 	case "obfuscate":
 		x.obfuscate = true
-		x.space = ""
-		x.newline = ""
-		x.indent = ""
+		// `#pragma obfuscate` strips whitespace as well as renaming (README's
+		// pragma table, and equivalence with --obs).  The emitted-text layout is
+		// read from the package-level Newline/Indent/Space at String() time
+		// (Parse sets them from p.* at the start), so clear those -- the old
+		// x.space/x.newline/x.indent fields set here were never read (dead).
+		Newline, Indent, Space = "", "", ""
 	case "relabel":
 		x.obfuscate = true
 	case "-obfuscate", "-relabel":
