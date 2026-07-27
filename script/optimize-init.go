@@ -112,8 +112,9 @@ func (s *Script) CheckInit() {
 //
 // declares g and assigns it at init time (with the once-only guard and
 // state_entry injection CheckInit already provides).  The synthesized block
-// is placed BEFORE any user $init blocks, in declaration order, so user
-// init code sees the values.  In the optimized path this runs after the
+// is placed BEFORE any user $init blocks, in DEPENDENCY order (see
+// orderHoistedInits; declaration order when nothing depends on anything), so
+// user init code sees the values.  In the optimized path this runs after the
 // first optimize loop -- anything still non-constant there is genuinely
 // runtime -- and in the no-optimize path Translate calls it with the
 // initializers unfolded, where the same test hoists any non-literal
@@ -124,6 +125,7 @@ func (s *Script) HoistNonConstGlobalInits() {
 		return
 	}
 	var hoisted []Statement
+	var decls []*VariableDecl
 	for _, g := range s.Globals.Globals {
 		decl, ok := g.(*VariableDecl)
 		if !ok || decl.Value == nil {
@@ -148,11 +150,13 @@ func (s *Script) HoistNonConstGlobalInits() {
 				Right: decl.Value,
 			},
 		})
+		decls = append(decls, decl)
 		decl.Value = nil
 	}
 	if hoisted == nil {
 		return
 	}
+	hoisted = orderHoistedInits(hoisted, decls)
 	init := &Init{
 		yy: s.yy,
 		Block: &Block{
@@ -164,6 +168,141 @@ func (s *Script) HoistNonConstGlobalInits() {
 	s.Inits[""] = append([]*Init{init}, s.Inits[""]...)
 	s.changed = true
 	s.needsReparent = true
+}
+
+// orderHoistedInits returns the hoisted global assignments in an order where a
+// global is assigned before any initializer that reads it.  stmts and decls are
+// parallel and in declaration order.
+//
+// Hoisted initializers used to run in declaration order alone, so
+//
+//	string a = "X" + b;             // b is still ""
+//	string b = (string)llGetOwner();
+//
+// silently gave a == "X" -- no error, no warning, a wrong value at runtime, and
+// the README's "declaration order does not matter" invites exactly this.  Only
+// HOISTED globals need ordering: one whose initializer folded to a constant is
+// emitted as a real LSL global initializer and is set before state_entry runs,
+// and one with no initializer is zero, so neither can be read too early.
+//
+// Reordering is not free -- it also moves any side effects the initializers
+// have -- so it is done only when it is provably invisible:
+//
+//   - Declaration order already satisfies every dependency (the overwhelmingly
+//     common case): nothing moves.
+//   - Otherwise, if every hoisted initializer is side-effect free, the order is
+//     the stable topological one: each step emits the earliest-declared
+//     initializer whose dependencies are all assigned, so nothing moves that a
+//     dependency does not force.
+//   - Otherwise elslc refuses to guess: reordering a call whose effects the
+//     script can observe is a behaviour change, and running it in declaration
+//     order is the bug this function exists to fix.  Both are wrong, so it
+//     reports the forward reference and lets the author order the two
+//     declarations.
+//
+// A dependency CYCLE (`a` reads `b` and `b` reads `a`) has no valid order at
+// all and is always an error.
+//
+// Limitation, deliberately not chased here: a dependency that runs through a
+// function call (`integer a = f();` where f reads a later global) is invisible
+// to this analysis, which looks only at the names an initializer names
+// directly.  Catching that needs a call graph of global reads.
+// initExpr returns the initializer expression inside a hoisted assignment, the
+// `expr` of the `name = expr;` statement built above.  It never returns nil for
+// a statement this file synthesized; the guard is for callers of a future shape.
+func initExpr(st Statement) Node {
+	if as, ok := st.(*AStatement); ok {
+		if b, ok := as.Node.(*Binop); ok && b.Right != nil {
+			return b.Right
+		}
+	}
+	return st
+}
+
+func orderHoistedInits(stmts []Statement, decls []*VariableDecl) []Statement {
+	if len(stmts) < 2 {
+		return stmts
+	}
+	pos := make(map[string]int, len(decls))
+	for i, d := range decls {
+		pos[d.Name] = i
+	}
+
+	// deps[i] is the set of hoisted globals that initializer i reads.  Only the
+	// initializer expression is examined, never the assignment elslc wrapped it
+	// in: that assignment names the target and is itself a side effect.
+	deps := make([]map[int]bool, len(decls))
+	forward := false
+	for i := range decls {
+		deps[i] = map[int]bool{}
+		initExpr(stmts[i]).Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			lv, ok := n.(*LValue)
+			if !ok {
+				return true
+			}
+			// A self-reference (`integer a = a + 1;`) reads the default value
+			// and always has; it is not a forward reference and is left alone.
+			if j, isHoisted := pos[lv.Name]; isHoisted && j != i {
+				deps[i][j] = true
+				if j > i {
+					forward = true
+				}
+			}
+			return true
+		})
+	}
+	if !forward {
+		return stmts // declaration order already works
+	}
+
+	for i := range stmts {
+		if !hasSideEffect(initExpr(stmts[i])) {
+			continue
+		}
+		for j := range deps[i] {
+			if j > i {
+				decls[i].yy.Errorf("global initializer for %s reads %s, which is declared later; move %s above it (initializers with side effects are not reordered)", decls[i].Name, decls[j].Name, decls[j].Name)
+				return stmts
+			}
+		}
+	}
+
+	// Stable topological order: repeatedly take the earliest-declared
+	// initializer whose dependencies are all assigned.
+	done := make([]bool, len(stmts))
+	out := make([]Statement, 0, len(stmts))
+	for len(out) < len(stmts) {
+		progress := false
+		for i := range stmts {
+			if done[i] {
+				continue
+			}
+			ready := true
+			for j := range deps[i] {
+				if !done[j] {
+					ready = false
+					break
+				}
+			}
+			if !ready {
+				continue
+			}
+			done[i] = true
+			out = append(out, stmts[i])
+			progress = true
+		}
+		if !progress {
+			// Everything left is in, or waits on, a cycle.
+			for i := range stmts {
+				if !done[i] {
+					decls[i].yy.Errorf("global initializer for %s is part of a dependency cycle", decls[i].Name)
+					break
+				}
+			}
+			return stmts
+		}
+	}
+	return out
 }
 
 // CollectInits moves Init blocks out of Globals and into s.Inits

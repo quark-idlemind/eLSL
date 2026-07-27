@@ -1,0 +1,93 @@
+// Hoisted global initializers (see HoistNonConstGlobalInits) used to run in
+// declaration order alone, so an initializer that read a global declared later
+// read it before it was assigned -- silently, with no error and no warning.
+// They are now emitted in dependency order.  Only HOISTED globals need it: a
+// constant initializer is emitted as a real LSL global and is set before
+// state_entry runs, and an uninitialized global is zero.  [Tasks C4, audit D1]
+
+NAME:	a hoisted initializer runs after the global it reads
+INPUT:
+	integer n = m + 1;
+	integer m = llGetUnixTime() > 0;
+	default { state_entry() { llOwnerSay((string)n); } }
+RESULT:
+	2
+
+// The reordering is visible in the emitted text, and must not disturb anything
+// that does not depend on it: p keeps its constant initializer and stays put.
+NAME:	dependency order in the emitted init block
+INPUT:
+	#pragma no-optimize
+	integer n = m + 1;
+	integer m = llGetUnixTime() > 0;
+	integer p = 2;
+	default { state_entry() { llOwnerSay((string)n + " " + (string)m + " " + (string)p); } }
+OUTPUT:
+	integer n;
+
+	integer m;
+
+	integer p = 2;
+
+	default {
+	    state_entry() {
+	        {
+	            m = llGetUnixTime() > 0;
+	            n = m + 1;
+	        }
+	        llOwnerSay((string)n + " " + (string)m + " " + (string)p);
+	    }
+	}
+
+// Nothing depends on anything: declaration order is kept exactly.
+NAME:	independent initializers keep declaration order
+INPUT:
+	#pragma no-optimize
+	integer a = llGetUnixTime() > 0;
+	integer b = llGetUnixTime() > 1;
+	default { state_entry() { llOwnerSay((string)a + (string)b); } }
+OUTPUT:
+	integer a;
+
+	integer b;
+
+	default {
+	    state_entry() {
+	        {
+	            a = llGetUnixTime() > 0;
+	            b = llGetUnixTime() > 1;
+	        }
+	        llOwnerSay((string)a + (string)b);
+	    }
+	}
+
+// Reordering moves side effects with it, which the author can observe, and
+// running in declaration order is the bug being fixed -- both are wrong, so
+// elslc refuses to choose and says which two declarations to swap.
+NAME:	a forward reference is refused when the initializer has side effects
+INPUT:
+	integer f() { llOwnerSay("effect"); return 1; }
+	integer a = b + f();
+	integer b = f();
+	default { state_entry() { llOwnerSay((string)a); } }
+ERROR:
+	global initializer for a reads b, which is declared later
+
+// No order can satisfy a cycle.
+NAME:	a dependency cycle among global initializers is an error
+INPUT:
+	string a = b + (string)llGetOwner();
+	string b = a + "x";
+	default { state_entry() { llOwnerSay(a + b); } }
+ERROR:
+	dependency cycle
+
+// A self-reference reads the default value and always has: it is not a forward
+// reference, and is left exactly as it was.
+NAME:	a self-referencing initializer still compiles
+INPUT:
+	integer a = a + 1;
+	integer b = llGetUnixTime() > 0;
+	default { state_entry() { llOwnerSay((string)a + (string)b); } }
+RESULT:
+	11
