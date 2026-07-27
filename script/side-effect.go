@@ -1,5 +1,10 @@
 package script
 
+// sideEffectSource is the pseudo-path the built-in side-effect declarations are
+// pushed under (see scope.go).  ExpandPragmas keys on it to tell a generated
+// declaration from one the user wrote.
+const sideEffectSource = "$side effects$"
+
 var sideEffectSrc = []byte(`
 	$noSideEffect(llAbs);
 	$noSideEffect(llAcos);

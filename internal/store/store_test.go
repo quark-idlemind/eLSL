@@ -232,20 +232,20 @@ func TestRecordExactName(t *testing.T) {
 
 	s.Record("Shared/Include/util.h", true, []byte("source"), []byte("upload"))
 
-	mLsl := filepath.Join(dir, "mirror", "Magic", "Include", "lib.h")
+	mLsl := filepath.Join(dir, "mirror", "Shared", "Include", "util.h")
 	if got, _ := os.ReadFile(mLsl); string(got) != "upload" {
-		t.Errorf("mirror lib.h = %q, want %q", got, "upload")
+		t.Errorf("mirror util.h = %q, want %q", got, "upload")
 	}
 	if _, err := os.Stat(mLsl + ".lsl"); !os.IsNotExist(err) {
-		t.Errorf("mirror lib.h.lsl exists (err=%v), want absent", err)
+		t.Errorf("mirror util.h.lsl exists (err=%v), want absent", err)
 	}
 	if got, _ := os.ReadFile(mLsl + ".elsl"); string(got) != "source" {
-		t.Errorf("mirror lib.h.elsl = %q, want %q", got, "source")
+		t.Errorf("mirror util.h.elsl = %q, want %q", got, "source")
 	}
 	// The history directory is the full stored path; entries keep its ".h".
-	hist := findFiles(t, filepath.Join(dir, "history", "Magic", "Include", "lib.h"))
+	hist := findFiles(t, filepath.Join(dir, "history", "Shared", "Include", "util.h"))
 	if len(hist) != 1 || filepath.Ext(hist[0]) != ".h" {
-		t.Errorf("history entries for lib.h = %v, want one *.h", hist)
+		t.Errorf("history entries for util.h = %v, want one *.h", hist)
 	}
 }
 
@@ -268,7 +268,7 @@ func TestRecordNaming(t *testing.T) {
 		{"Greeter.lsl", false, "Greeter.lsl"},              // derived: trimmed, re-appended
 		{"Thing v2.0", false, "Thing v2.0.lsl"},            // version number, not an extension
 		{"Shared/Include/util.h", false,
-			filepath.Join("Magic", "Include", "lib.h")}, // derived foreign ext: verbatim
+			filepath.Join("Shared", "Include", "util.h")}, // derived foreign ext: verbatim
 		{"lib.h.lsl", false, "lib.h.lsl"},                         // explicit .lsl wins over .h
 		{"inc/x.tar.gz", false, filepath.Join("inc", "x.tar.gz")}, // last extension decides
 		{"a.b/c", false, filepath.Join("a.b", "c.lsl")},           // dot in a directory, not the file

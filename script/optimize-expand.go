@@ -49,6 +49,22 @@ func (s *Script) ExpandAlias() {
 	s.reparentIfNeeded()
 }
 
+// generatedSideEffectDecl reports whether yy came from the built-in side-effect
+// declarations (side-effect.go, pushed under sideEffectSource) rather than from
+// user source.
+//
+// Those declarations name every builtin the compiled-in HasSideEffect.txt /
+// NoSideEffect.txt lists know about, but the identifiers they resolve against
+// come from lsl_definitions.yaml, which is fetched and cached independently and
+// may legitimately not define one of them -- an older cache predating a new
+// builtin, or a deliberately small one.  There is nothing a user could fix, so
+// an unresolved GENERATED declaration is silently skipped: the builtin simply
+// keeps the default (side-effecting) classification, which is the safe one.
+// A declaration the user wrote still errors, so a typo is still caught.
+func generatedSideEffectDecl(yy yySymType) bool {
+	return yy.file == sideEffectSource
+}
+
 func (s *Script) ExpandPragmas() {
 	defer s.TraceIn()()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
@@ -56,14 +72,14 @@ func (s *Script) ExpandPragmas() {
 		case *NoSideEffectDecl:
 			if src := t.yy.Lookup(t.FuncName); src != nil {
 				src.SideEffect = NoSideEffect
-			} else {
+			} else if !generatedSideEffectDecl(t.yy) {
 				t.yy.Errorf("$noSideEffect: unknown identifier %s", t.FuncName)
 			}
 			Replace(t, &EmptyStatement{yy: t.yy})
 		case *HasSideEffectDecl:
 			if src := t.yy.Lookup(t.FuncName); src != nil {
 				src.SideEffect = HasSideEffect
-			} else {
+			} else if !generatedSideEffectDecl(t.yy) {
 				t.yy.Errorf("$hasSideEffect: unknown identifier %s", t.FuncName)
 			}
 			Replace(t, &EmptyStatement{yy: t.yy})
