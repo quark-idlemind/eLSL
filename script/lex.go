@@ -392,6 +392,7 @@ type yyLex struct {
 	// per-parse mutable state
 	labelIndex   int
 	varIndex     int
+	labelNames   map[string]bool // every label name declared so far; see nextLabel
 	eventSources map[string]*Source
 	initialized  bool
 	identifiers  map[string]int // per-parse copy of package identifiers

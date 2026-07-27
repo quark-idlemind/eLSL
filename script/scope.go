@@ -321,6 +321,8 @@ func (s *Scope) add(yy *yySymType, kind KeyWord, name string, node Expression, i
 		t.Source = src
 	case *Label:
 		t.Source = src
+		// Keep nextLabel from minting a name this script already uses.
+		s.lex.addLabelName(name)
 	case *Const, *State, *Struct, *Stencil, *StencilInstantiation:
 	default:
 		fmt.Fprintf(s.lex.output, "// ignore %s %T %v\n", name, node, node)

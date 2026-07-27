@@ -53,3 +53,94 @@ INPUT:
 	}
 ERROR:
 	duplicate label
+
+// The rule above is per BODY, not per script: the same label name in two
+// different bodies is legal and must compile.  Verified in-world 2026-07-27
+// (verify-labelscope2.lsl saves and runs in SL).
+NAME:	the same label name in two different bodies is legal
+INPUT:
+	#pragma no-optimize
+	integer g;
+	f() {
+	    if (g) jump same;
+	    llOwnerSay("f skipped");
+	    @ same;
+	}
+	default {
+	    state_entry() {
+	        g = llGetUnixTime() > 0;
+	        f();
+	        if (g) jump same;
+	        llOwnerSay("event skipped");
+	        @ same;
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	done
+
+// A minted label is spelled like any other identifier, so a script may already
+// have declared it.  Before 2026-07-27 the mint went ahead anyway and emitted
+// two labels of one name -- which SL refuses to compile: in the same block the
+// output re-parse caught it as "internal error: generated code failed to
+// re-parse" (a valid program refused), and in sibling blocks --noopt emitted it
+// with exit 0 and no diagnostic.  nextLabel now skips names in use: the $break
+// label below is L_00002, not the user's L_00001.
+NAME:	a minted label skips a user label of the same form
+INPUT:
+	#pragma no-optimize
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime() > 0;
+	        integer i;
+	        for (i = 0; i < 3; i++) {
+	            if (i == 2) $break;
+	            llOwnerSay("loop");
+	        }
+	        if (x) jump L_00001;
+	        llOwnerSay("skipped");
+	        @ L_00001;
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime() > 0;
+	        integer i;
+	        for (i = 0; i < 3; i++) {
+	            if (i == 2) {
+	                jump L_00002;
+	            }
+	            llOwnerSay("loop");
+	        }
+	        @L_00002;
+	        if (x) {
+	            jump L_00001;
+	        }
+	        llOwnerSay("skipped");
+	        @ L_00001;
+	        llOwnerSay("done");
+	    }
+	}
+
+NAME:	a minted label skips a user label -- runtime
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime() > 0;
+	        integer i;
+	        for (i = 0; i < 3; i++) {
+	            if (i == 2) $break;
+	            llOwnerSay("loop");
+	        }
+	        if (x) jump L_00001;
+	        llOwnerSay("skipped");
+	        @ L_00001;
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	loop
+	loop
+	done

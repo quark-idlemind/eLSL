@@ -762,6 +762,41 @@ become a tail and convert on a later loop iteration.  OUTPUT/RESULT regressions:
 `test-jump-return` (void-function and event positives, a RESULT behaviour check,
 plus non-tail-label and loop-label negatives).
 
+### No body may emit two labels of one name, and the passes assume it
+
+A label name is scoped to the whole event or function in SL: two labels of one
+name anywhere in one body fail to compile, even in disjoint blocks, while the
+same name in a different body is fine.  **Verified in-world 2026-07-27**, and
+worth restating because `lslcomp` accepts the duplicate and is wrong here -- an
+audit lead (P1) built on it proposed narrowing `CheckLabels` to the block, which
+would have shipped scripts SL refuses on save.  `verify-labelscope1.lsl` (two
+`@L` in one body) fails to save; `verify-labelscope2.lsl` (same shape, distinct
+names, plus one name reused across a function and an event) saves and runs.
+
+`CheckLabels` enforces this for user source.  The compiler must not violate it
+either, and that is easy to do accidentally, because the passes that MINT labels
+(`FixBreaks`, `FixContinues`, `Simplify`, the per-site renaming the inliner
+does) all run after `CheckLabels`, so nothing re-checks their output.  Two
+guards keep it honest:
+
+- `nextLabel` skips any name already declared or minted in the parse
+  (`labelNames`, recorded in `Scope.addIdentifier`).  Without it a script that
+  writes `@L_00001` and also uses `$break` got a minted `L_00001` on top of it:
+  in the same block the output re-parse caught it as "internal error: generated
+  code failed to re-parse" and refused a valid program; in sibling blocks
+  `--noopt` emitted the duplicate with exit 0 and SL refused it on save.
+- The output re-parse itself, which runs `CheckLabels` over the emitted text, so
+  a duplicate that reaches emission is an internal error rather than a script
+  the user cannot upload.
+
+The passes below have a second reason to care: `JumpToReturn` collects the
+NAMES of tail labels and converts every jump bearing one, the `Optimize1` jump
+elision compares `fallThrough(j).Name` with `j.Name`, and `Sweep` and
+`ElideDeadLabels` key on the name.  With two labels of one name in a body those
+matches pick a target the program never had -- so the uniqueness invariant is
+load-bearing for the optimizer, not only for the upload.  Regressions:
+`test-jump-label-scope`.
+
 ### Eliding a bare tail return is the same tail test, plus printability
 
 `ElideTailReturns` (optimize-labels.go) is the complement of `JumpToReturn`: a

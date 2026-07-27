@@ -701,6 +701,18 @@ for s = $egnar(words) {
 `goto` is an alias for LSL's `jump`.  Labels may be written either as
 `@label;` (LSL style) or `label:` (C style).
 
+A label name is scoped to the whole event or function, not to the block that
+holds it: two labels of one name anywhere in one body are an error, even in
+disjoint blocks, and elslc reports `duplicate label L in one event or function`.
+The same name in a DIFFERENT body -- one function and one event, say -- is fine.
+This matches Second Life, which refuses to compile a script with the duplicate
+(verified in-world 2026-07-27).  A `jump` may target a label in its own or an
+enclosing block, never one nested inside a block it is not in.
+
+Labels the compiler mints for itself (`$break`, `$continue`, inlining) are named
+`L_00001`, `L_00002`, ... and skip any name the script already uses, so writing
+`@L_00001` yourself is safe.
+
 ## Inline Functions
 
 Mark a function `$inline` and every call site is replaced by the function

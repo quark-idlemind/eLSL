@@ -2,9 +2,42 @@ package script
 
 import "fmt"
 
+// nextLabel returns a label name that no label in this parse has used.
+//
+// The generated form is not reserved -- a script may itself declare `@L_00001`
+// -- and the minting passes run AFTER CheckLabels, so nothing downstream caught
+// a collision with one.  Two labels of one name in a body is a compile error in
+// SL (see CheckLabels), so the result was a script that would not upload:
+//
+//   - in the same block, the emitted text is also a redeclaration, which the
+//     output re-parse caught as "internal error: generated code failed to
+//     re-parse" -- a valid program refused with a baffling message;
+//   - in sibling blocks, `--noopt` emitted the duplicate with exit 0 and no
+//     diagnostic at all, and SL refused it on save.
+//
+// Both reproduce at v0.10.0 with a script that writes `@L_00001` and uses
+// `$break`.  So skip every name already spoken for; labelNames records each one
+// as it is declared (Scope.addIdentifier) or minted here.
 func (x *yyLex) nextLabel() string {
-	x.labelIndex++
-	return fmt.Sprintf("L_%05d", x.labelIndex)
+	for {
+		x.labelIndex++
+		name := fmt.Sprintf("L_%05d", x.labelIndex)
+		if !x.labelNames[name] {
+			x.addLabelName(name)
+			return name
+		}
+	}
+}
+
+// addLabelName records name as taken by a label in this parse.
+func (x *yyLex) addLabelName(name string) {
+	if x == nil {
+		return
+	}
+	if x.labelNames == nil {
+		x.labelNames = map[string]bool{}
+	}
+	x.labelNames[name] = true
 }
 
 // CheckLabels validates user-written labels and jumps against Second Life's
@@ -25,6 +58,15 @@ func (x *yyLex) nextLabel() string {
 //     disjoint blocks.  The parser only rejects a redeclaration within a single
 //     block scope, so duplicates in sibling blocks otherwise slip through and
 //     are emitted verbatim.
+//
+//     VERIFIED IN-WORLD 2026-07-27.  A script with `@L` in a nested block and
+//     `@L` after it fails to save in SL; the identical script with the second
+//     label renamed saves and runs, as does the same name reused in a DIFFERENT
+//     body (a function and an event).  So the rule is per body, exactly as
+//     implemented.  lslcomp accepts the duplicate and is WRONG here -- an audit
+//     lead (P1) that rested on it proposed narrowing this check to the block,
+//     which would have shipped scripts SL refuses to compile.  Do not narrow it
+//     again without an in-world probe (verify-labelscope1/2.lsl).
 //
 // A jump's parent-ward scope lookup (t.yy.Lookup) mirrors SL's "same or
 // enclosing scope" rule exactly: it succeeds for every legal jump and fails for

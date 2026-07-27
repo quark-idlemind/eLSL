@@ -265,6 +265,60 @@ func TestRunMissingPreamble(t *testing.T) {
 	}
 }
 
+// TestRunNoStates covers the three state-less shapes that used to print
+// nothing and exit 0: a comment-only file, an empty file, and a header of
+// globals and functions.  SL rejects all three, so elslc must too.
+func TestRunNoStates(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, tc := range []struct{ name, src string }{
+		{"comment only", "// just a comment\n"},
+		{"empty", ""},
+		{"functions only", "integer g = 1;\nadd() { g = g + 1; }\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := writeScript(t, tc.src)
+			code, stdout, stderr := runArgs(t, "--std", src)
+			if code != 1 {
+				t.Fatalf("run exit = %d, want 1 for a script with no states", code)
+			}
+			if !strings.Contains(stderr, "no states defined") {
+				t.Errorf("stderr = %q, want the no-states diagnostic", stderr)
+			}
+			if strings.TrimSpace(stdout) != "" {
+				t.Errorf("stdout = %q, want no code emitted", stdout)
+			}
+		})
+	}
+}
+
+// TestRunNoStatesAsComment pins the --errors behaviour: elslhelper runs elslc
+// with -e and expects diagnostics as comments and a zero exit.
+func TestRunNoStatesAsComment(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, "// just a comment\n")
+	code, stdout, stderr := runArgs(t, "--std", "--errors", src)
+	if code != 0 {
+		t.Fatalf("run exit = %d, want 0 with --errors; stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "// ") || !strings.Contains(stdout, "no states defined") {
+		t.Fatalf("stdout = %q, want the no-states diagnostic as a comment", stdout)
+	}
+}
+
+// TestRunCXRefNoStates: --cxref is a query mode that emits no code, so it stays
+// usable on a state-less fragment such as an include file.
+func TestRunCXRefNoStates(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, "integer g;\nadd() { g = g + 1; }\n")
+	code, stdout, stderr := runArgs(t, "--std", "--cxref", src)
+	if code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "g") {
+		t.Fatalf("stdout = %q, want cross-reference for g", stdout)
+	}
+}
+
 func TestRunPathOverride(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	src := writeScript(t, "default { state_entry() { } }\n")

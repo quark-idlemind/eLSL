@@ -370,6 +370,30 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
+	// An LSL script must define at least one state; SL rejects one that does
+	// not.  A state-less source (everything commented out, or a header of
+	// globals and functions) renders as the empty string, so without this
+	// check elslc printed nothing and exited 0 and a build script shipped an
+	// empty file.  Reported like any other error -- to stderr and fatal, or as
+	// a comment under --errors, which is how elslhelper drives elslc.
+	//
+	// Suppressed when the parse already failed: missing states is then a
+	// consequence of the real error, not news.  The query modes above
+	// (--decode, --cxref) have already returned; they emit no code and are
+	// legitimately run against a fragment.
+	if len(r.Errors) == 0 && (r.Script == nil || !r.Script.HasStates()) {
+		name := path
+		if name == "" {
+			name = "<stdin>"
+		}
+		msg := fmt.Sprintf("%s: no states defined; an LSL script must have at least a default state", name)
+		if flags.Errors {
+			fmt.Fprintf(indent.NewWriter(stdout, "// "), "%s\n", msg)
+		} else {
+			fmt.Fprintln(stderr, msg)
+			return 1
+		}
+	}
 	if flags.Elides {
 		for _, em := range r.Script.Elided {
 			if em.Elided() {
