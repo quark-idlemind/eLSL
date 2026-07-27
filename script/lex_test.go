@@ -530,7 +530,7 @@ func TestLexErrors(t *testing.T) {
 	for _, tt := range []test{
 		{input: "#error foo", errors: []string{"ERROR: foo"}},
 		{input: "#foo", errors: []string{"unknown directive: #foo"}},
-		{input: "#pragma foo", errors: []string{"Unknow pragma: foo"}},
+		{input: "#pragma foo", errors: []string{"Unknown pragma: foo"}},
 		{input: "#else", errors: []string{"#else with no #ifdef"}},
 		{input: "#endif", errors: []string{"#endif with no #ifdef"}},
 		{input: "#pragma", errors: []string{}},

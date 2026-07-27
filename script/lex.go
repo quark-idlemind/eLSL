@@ -2232,7 +2232,7 @@ func (x *yyLex) pragma(pragma string) {
 			delete(x.identifiers, pragma[2:])
 			return
 		}
-		x.Error("Unknow pragma: " + pragma)
+		x.Error("Unknown pragma: " + pragma)
 	}
 }
 
