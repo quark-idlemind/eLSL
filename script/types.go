@@ -1760,6 +1760,14 @@ func (q *Quaternion) Binop(op KeyWord, e Expression) Expression {
 	}
 	switch t := e.(type) {
 	case *IntConstant, *FloatConstant:
+		// rotation OP scalar is not a valid LSL operation for ANY operator
+		// (real SL rejects `rotation * float`, `rotation / integer`, ...).
+		// Declining to fold it leaves the invalid Binop in place so BasicChecks
+		// reports "rotation OP scalar: invalid type combination" instead of the
+		// folder silently computing a component-wise result SL would refuse.
+		if allowedOps[[3]KeyWord{op, QUATERNION, t.GetType()}] == 0 {
+			return nil
+		}
 		return foldedQuaternion(q.yy,
 			foldComponent(q.X, op, t),
 			foldComponent(q.Y, op, t),

@@ -309,3 +309,18 @@ INPUT:
 	}
 ERROR:
 	integer /= float: invalid type combination
+
+NAME:	constant rotation * scalar is rejected too (not silently folded)
+// The wide-float component fold (Quaternion.Binop) used to compute a
+// component-wise scale for a CONSTANT `<..4..> * n` before BasicChecks ran,
+// so it slipped through even though rotation*scalar is invalid LSL.  The fold
+// now consults allowedOps and declines, leaving BasicChecks to reject it.
+INPUT:
+	default {
+	    state_entry() {
+	        rotation R = <0.1, 0.2, 0.3, 0.4> * 3;
+	        llOwnerSay((string)R);
+	    }
+	}
+ERROR:
+	rotation * integer: invalid type combination
