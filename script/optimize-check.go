@@ -882,6 +882,15 @@ func (s *Script) CheckUndefined() {
 			if t.Left == nil || t.Right == nil {
 				return true
 			}
+			if assignment[t.Op] && isLiteralConstant(t.Left) {
+				// A constant on the left of an assignment can only come from
+				// substituting a named constant (PI, TRUE, ZERO_VECTOR, ...);
+				// the grammar rejects a bare literal like `5 = 3` outright.
+				// Report it clearly instead of letting "3.14159 = 4.0" fall
+				// through to the re-parse safety net as an internal error.
+				t.yy.Errorf("cannot assign to a constant")
+				return true
+			}
 			lt, rt := t.Left.GetType(), t.Right.GetType()
 			if allowedOps[[3]KeyWord{t.Op, lt, rt}] == 0 {
 				if changed, handled := coerceStringConcat(t); handled {
@@ -895,10 +904,39 @@ func (s *Script) CheckUndefined() {
 				}
 				t.yy.Errorf("%v %v %v: invalid type combination\n%v", lt, t.Op, rt, t.Parent())
 			}
+		case *Postfix:
+			if (t.Op == INC_OP || t.Op == DEC_OP) && isLiteralConstant(t.Left) {
+				t.yy.Errorf("cannot %s a constant", incDecVerb(t.Op))
+				return true
+			}
+		case *Prefix:
+			if (t.Op == INC_OP || t.Op == DEC_OP) && isLiteralConstant(t.Right) {
+				t.yy.Errorf("cannot %s a constant", incDecVerb(t.Op))
+				return true
+			}
 		}
 		return true
 	})
 
+}
+
+// isLiteralConstant reports whether e is a bare constant literal node.  Such a
+// node appears as an assignment or ++/-- target only when a named constant
+// (PI, TRUE, ZERO_VECTOR, ...) has been substituted in a write position -- the
+// grammar rejects a raw literal like `5 = 3` at parse time.
+func isLiteralConstant(e Expression) bool {
+	switch e.(type) {
+	case *IntConstant, *FloatConstant, *StringConstant, *Vector, *Quaternion, *List:
+		return true
+	}
+	return false
+}
+
+func incDecVerb(op KeyWord) string {
+	if op == DEC_OP {
+		return "decrement"
+	}
+	return "increment"
 }
 
 func isLValue(n Node) bool {

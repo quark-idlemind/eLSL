@@ -33,3 +33,42 @@ INPUT:
 	}
 RESULT:
 	5
+
+NAME:	assigning to a builtin constant is rejected clearly
+// PI is substituted by value at parse time; a write must produce a clear
+// diagnostic, not an opaque "generated code failed to re-parse" internal error.
+INPUT:
+	default { state_entry() { PI = 4.0; } }
+ERROR:
+	cannot assign to a constant
+
+NAME:	compound-assigning to a builtin constant is rejected
+INPUT:
+	default { state_entry() { PI += 1.0; } }
+ERROR:
+	cannot assign to a constant
+
+NAME:	incrementing a builtin constant is rejected
+INPUT:
+	default { state_entry() { PI++; } }
+ERROR:
+	cannot increment a constant
+
+NAME:	pre-decrementing a builtin constant is rejected
+INPUT:
+	default { state_entry() { --TRUE; } }
+ERROR:
+	cannot decrement a constant
+
+NAME:	assigning to a user $const is rejected clearly
+INPUT:
+	$const K = 5;
+	default { state_entry() { K = 9; } }
+ERROR:
+	cannot assign to a constant
+
+NAME:	assigning to a builtin vector constant is rejected
+INPUT:
+	default { state_entry() { ZERO_VECTOR = <1,2,3>; } }
+ERROR:
+	cannot assign to a constant
