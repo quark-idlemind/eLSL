@@ -328,7 +328,7 @@ DEBUG = 1
 
 ```ini
 # Project-wide settings override global ones
-.pragma = no-obfuscate
+.pragma = -obfuscate
 MAX_VERSION = 2026.1
 ```
 
@@ -572,6 +572,12 @@ $case FLAG_B:
 
 **$returnSwitch** -- each case executes and then returns.  Useful for
 functions that dispatch on a value and return early.
+
+Because every case ends in a bare `return`, `$returnSwitch` is only valid
+where a bare `return;` is: an **event handler or a `void` (return-type-less)
+function**.  In a value-returning function each case would have to supply the
+return value itself, which the construct does not express, so eLSL rejects it
+with *"$returnSwitch is not valid in a value-returning function; use $switch"*.
 
 The `#pragma $switch $case` directive enables `switch` and `case` as aliases
 so the `$` prefix is not required, matching the style of other languages.
@@ -1255,6 +1261,7 @@ file.
 | `enhanced`          | Enable aliases for the most common `$` keywords          |
 | `$IDENTIFIER`       | Make `IDENTIFIER` an alias for `$IDENTIFIER`             |
 | `-$IDENTIFIER`      | Remove the alias                                         |
+| `-name`             | Disable form of a lex-time pragma (`-enhanced`, `-obfuscate`, `-relabel`, `-show-debug`, ...) -- see "Disabling a pragma" below; only well-defined at the top of the script |
 
 #### `#pragma provenance`
 
@@ -1295,6 +1302,31 @@ The `enhanced` pragma is the same as the following pragmas:
 *  `$reference`
 *  `$struct`
 *  `$switch`
+
+#### Disabling a pragma (`#pragma -name`)
+
+Several lex-time pragmas have a **disable form** written with a leading `-`:
+`-enhanced`, `-obfuscate`, `-relabel`, `-show-debug` (and the `-` form of the
+identifier-renaming pragmas).  The intended use is turning off something set in
+an `.elslrc` -- e.g. a project `.elslrc` that enables `obfuscate` can be
+overridden for one script:
+
+```
+#pragma -obfuscate
+```
+
+Note the spelling is `-obfuscate`, not `no-obfuscate` (which is an unknown
+pragma).
+
+**Only well-defined at the top of the script.**  A lex-time pragma affects how
+the lexer reads the text that follows it, so disabling one mid-script (after the
+affected tokens have already been lexed, identifiers renamed, etc.) is undefined
+behaviour -- put the disable at the very top, before any code.
+
+**Precedence:** the command-line `--obs` flag (and an rc `--obs`) currently wins
+over an in-script `#pragma -obfuscate`; only the `.pragma = obfuscate` rc form is
+undoable from the script.  If you need obfuscation off for one script, do not
+enable it via the `--obs` flag in a shared rc.
 
 ### String Escapes (`#pragma escapes`)
 

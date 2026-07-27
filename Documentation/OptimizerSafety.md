@@ -136,6 +136,18 @@ silently corrupt a runtime value.
 If you want to enable the conversion for a new wrapper type, add it to
 the explicit allowlist with a comment explaining why.
 
+**Independent of the wrapper: never narrow a negative zero.**  `floatTypeObserved`
+lists `Vector`/`Quaternion` as safe because a component auto-promotes back to
+float at runtime -- but a **negative zero** component is still observable
+(`(string)<-0.0, 1, 2>` -> `"<-0.00000, 1.00000, 2.00000>"`; SL does not fold the
+sign away), and int has no signed zero, so narrowing `-0.0` -> `IntConstant 0`
+loses it.  The scalar `(string)(-0.0)` case was safe only because its parent is
+the `(string)` cast, which `floatTypeObserved` already treats as observing; a
+vector component's parent is the `*Vector`, which does not.  Guard: `mathFloat`
+(optimize-math.go) refuses to narrow a `FloatConstant` whose value is a negative
+zero, regardless of wrapper.  See E4 for the sibling `x + 0 -> x` fold, which
+loses `-0.0` the same way and is now INTEGER-only.
+
 ## 3. The Side-Effect Checklist
 
 Apply this checklist **every time** you write code that rewrites an
@@ -611,6 +623,48 @@ Found reviewing a user script (a function with a `string` parameter called
 with a key; there it was masked by an outer `(string)id` guard and
 `llList2String` reads, but it is a latent miscompile in general).  OUTPUT regression:
 `test-inline-arg-cast` (all three conversion directions).
+
+### Inlining a value-returning `$inline` must preserve the return-type coercion
+
+The exact sibling of the argument case above, on the way out.  A `$inline`
+function's declared return type can differ from its return **expression**'s type
+by the same implicit conversions (`int->float`, `key<->string`).  A real call
+performs that conversion when the value is used; the general inlining strategy
+gets it for free from the typed `__result` temp, but the simple-case
+substitution spliced the return expression **bare**.  So
+
+```
+$inline float half() { return 1; }
+llOwnerSay((string)(half() / 2));
+```
+
+inlined to `1 / 2` (integer division, `"0"`) instead of `1.0 / 2` (`"0.500000"`)
+-- a silent miscompile, confirmed against the non-inline and auto-inline
+baselines, which both give `0.5`.  Guard: wrap the substituted return expression
+in `(f.Return)expr` when `inlineNeedsCast(expr.GetType(), f.Return)` fires (same
+helper as the argument path).  Fold note: for the `key<->string` direction the
+inserted `(key)"literal"` is not currently folded, so an `$inline key` helper
+compared to `NULL_KEY` ships an unfolded branch -- correct, larger; the safe fix
+is a comparison-only unwrap that keeps the key type tag in list contexts.
+
+### Constant folding must not fold a type-invalid operation (fold-before-check)
+
+`BasicChecks` rejects an invalid operator/operand-type combination by consulting
+`allowedOps`, but a constant-folding method that runs **before** BasicChecks can
+compute a result for that same invalid combination and replace the node with a
+literal -- so the type error never surfaces, and eLSL silently accepts an
+operation real SL rejects.  `Vector.Binop` and `Quaternion.Binop` did this for a
+constant `<...> * n` / `<...> + n`: `rotation * scalar` and `vector +/- scalar`
+are not valid LSL (verified against `lslcomp`), yet a constant folded to a
+component-wise result before the check.  For non-constant operands the same
+combinations were correctly rejected, so the bug was constant-only and easy to
+miss.  Guard: both `Binop` folders consult `allowedOps[{op, thisType, operandType}]`
+and decline (`return nil`, leaving the node for BasicChecks) when the combination
+is not a valid LSL operation.  General rule: **a fold that can run before
+BasicChecks must not fold a combination `allowedOps` would reject** -- fold only
+what SL would also accept.  (The valid folds -- `vector * / scalar`,
+`vector +/- vector`, `rotation +/- * / rotation` -- are unaffected.)  Regressions
+in `test-result-types`.
 
 ### The cost model must honour the elided-store (nil-`Left`) convention
 
