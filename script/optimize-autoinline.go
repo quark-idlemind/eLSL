@@ -1573,6 +1573,42 @@ func autoSubstituteExpr(c *Call, parent Node, expr Expression) bool {
 			}
 		}
 		return false
+	case *List:
+		// A call as a list element: substitute in place.  Elements are
+		// comma-delimited, so no parenthesisation is needed, and each is
+		// evaluated where it stands -- exactly where the call was (R2, extended
+		// to list/vector/rotation literals).
+		for i, e := range t.Exprs {
+			if e == Node(c) {
+				t.Exprs[i] = expr
+				return true
+			}
+		}
+		return false
+	case *Vector:
+		switch Node(c) {
+		case t.X:
+			t.X = expr
+		case t.Y:
+			t.Y = expr
+		case t.Z:
+			t.Z = expr
+		default:
+			return false
+		}
+	case *Quaternion:
+		switch Node(c) {
+		case t.X:
+			t.X = expr
+		case t.Y:
+			t.Y = expr
+		case t.Z:
+			t.Z = expr
+		case t.S:
+			t.S = expr
+		default:
+			return false
+		}
 	case *If:
 		t.Expr = expr
 	case *While:
