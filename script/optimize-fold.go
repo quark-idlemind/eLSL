@@ -622,8 +622,19 @@ func foldEvalWrite(uid UniqueID, cur Expression, aStmt *AStatement) (Expression,
 				if v, ok := evalFloatWide(base); ok {
 					v = f32Store(v)
 					if !nonFiniteAsFloat32(v) {
-						return &FloatConstant{yy: yy, Val: v}, true
+						result = &FloatConstant{yy: yy, Val: v}
 					}
+				}
+			}
+			// `integer i; i *= f;` -- the only integer/float compound assign SL
+			// accepts -- stores (integer)(f * i), truncating toward zero (verified
+			// in-world 2026-07-27: 7 *= 1.5 -> 10, -7 *= 1.5 -> -10, 5 *= 0.9 -> 4).
+			// cur being an IntConstant means the target is an integer, so a float
+			// base result must narrow back to int, matching the simulator's
+			// coerce(->KInt).
+			if _, curIsInt := cur.(*IntConstant); curIsInt {
+				if fc, ok := result.(*FloatConstant); ok {
+					result = &IntConstant{yy: yy, Val: slFloatToInt(fc.Val)}
 				}
 			}
 			return result, true
