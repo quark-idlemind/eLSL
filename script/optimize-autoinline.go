@@ -1597,26 +1597,31 @@ func autoSubstituteExpr(c *Call, parent Node, expr Expression) bool {
 		}
 		return false
 	case *Vector:
+		// Parenthesise like the *Binop case.  A bare relational expression in a
+		// component (`<x > 1, 0, 0>`) is resolved the same way by SL as the
+		// parenthesised form (verified: identical lslcomp CIL), but wrapExpr
+		// removes the `>`-vs-vector-close ambiguity by construction.  wrapExpr
+		// leaves constants and lvalues bare, so simple components are unchanged.
 		switch Node(c) {
 		case t.X:
-			t.X = expr
+			t.X = wrapExpr(expr)
 		case t.Y:
-			t.Y = expr
+			t.Y = wrapExpr(expr)
 		case t.Z:
-			t.Z = expr
+			t.Z = wrapExpr(expr)
 		default:
 			return false
 		}
 	case *Quaternion:
 		switch Node(c) {
 		case t.X:
-			t.X = expr
+			t.X = wrapExpr(expr)
 		case t.Y:
-			t.Y = expr
+			t.Y = wrapExpr(expr)
 		case t.Z:
-			t.Z = expr
+			t.Z = wrapExpr(expr)
 		case t.S:
-			t.S = expr
+			t.S = wrapExpr(expr)
 		default:
 			return false
 		}
