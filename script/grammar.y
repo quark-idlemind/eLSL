@@ -1465,7 +1465,7 @@ statement
 		}
 		$$ = &For{
 			yy:    yyDollar[1],
-			Expr2: yyDollar[1].lex.True,
+			Expr2: yyDollar[1].lex.True(),
 			Body:  $4,
 		}
 	}
@@ -2234,7 +2234,13 @@ slice
 		$$ = &Slice{
 			yy:    yyDollar[1],
 			Start: $2,
-			Stop:  $2,
+			// The SAME node in both slots, deliberately: `Start == Stop` is how
+			// the tree says "one index, not a range", and types.go (slice type
+			// rules, llListReplaceList lowering), optimize-expand.go and
+			// optimize-expand-struct.go all test that pointer identity.  Cloning
+			// here makes `a[1]` read as `a[1:1]`, which is rejected.  Untangling
+			// it needs an explicit Slice.Single flag, not a clone.
+			Stop: $2,
 		}
 	}
 	| '[' expression ':' expression ']'
@@ -2298,7 +2304,7 @@ linkset_data
 		$$ = &Call{
 			yy:         yyDollar[1],
 			Name:       "llLinksetDataListKeys",
-			Parameters: []Expression{$5, yyDollar[1].lex.End64K},
+			Parameters: []Expression{$5, yyDollar[1].lex.End64K()},
 		}
 	}
 	| KEYS '(' DATA ')'
@@ -2307,7 +2313,7 @@ linkset_data
 		$$ = &Call{
 			yy:         yyDollar[1],
 			Name:       "llLinksetDataListKeys",
-			Parameters: []Expression{yyDollar[1].lex.ZeroInt, yyDollar[1].lex.End64K},
+			Parameters: []Expression{yyDollar[1].lex.ZeroInt(), yyDollar[1].lex.End64K()},
 		}
 	}
 	| FIND '(' DATA ',' expression ',' expression ',' expression ')'
@@ -2325,7 +2331,7 @@ linkset_data
 		$$ = &Call{
 			yy:         yyDollar[1],
 			Name:       "llLinksetDataFindKeys",
-			Parameters: []Expression{$5, $7, yyDollar[1].lex.End64K},
+			Parameters: []Expression{$5, $7, yyDollar[1].lex.End64K()},
 		}
 	}
 	| FIND '(' DATA ',' expression ')'
@@ -2334,7 +2340,7 @@ linkset_data
 		$$ = &Call{
 			yy:         yyDollar[1],
 			Name:       "llLinksetDataFindKeys",
-			Parameters: []Expression{$5, yyDollar[1].lex.ZeroInt, yyDollar[1].lex.End64K},
+			Parameters: []Expression{$5, yyDollar[1].lex.ZeroInt(), yyDollar[1].lex.End64K()},
 		}
 	}
 	| DATA '[' expression ']'
@@ -2405,7 +2411,7 @@ linkset_data
 		$$ = &Call{
 			yy:         yyDollar[1],
 			Name:       "llLinksetDataDeleteFound",
-			Parameters: []Expression{$5, yyDollar[1].lex.EmptyStr},
+			Parameters: []Expression{$5, yyDollar[1].lex.EmptyStr()},
 		}
 	}
 	| DELETEFOUND '(' DATA ',' expression ',' expression ')'
@@ -2541,7 +2547,7 @@ expression
 			Right: &Binop{
 				yy:    yyDollar[3],
 				Op:    KeyWord('&'),
-				Left:  $1,
+				Left:  $1.Clone().(Expression),
 				Right: $3,
 			},
 		}
@@ -2559,7 +2565,7 @@ expression
 			Right: &Binop{
 				Op:    KeyWord('|'),
 				yy:    yyDollar[3],
-				Left:  $1,
+				Left:  $1.Clone().(Expression),
 				Right: $3,
 			},
 		}
@@ -2577,7 +2583,7 @@ expression
 			Right: &Binop{
 				yy:    yyDollar[3],
 				Op:    KeyWord('^'),
-				Left:  $1,
+				Left:  $1.Clone().(Expression),
 				Right: $3,
 			},
 		}
@@ -2595,7 +2601,7 @@ expression
 			Right: &Binop{
 				yy:    yyDollar[3],
 				Op:    SHIFT_LEFT,
-				Left:  $1,
+				Left:  $1.Clone().(Expression),
 				Right: $3,
 			},
 		}
@@ -2613,7 +2619,7 @@ expression
 			Right: &Binop{
 				yy:    yyDollar[3],
 				Op:    SHIFT_RIGHT,
-				Left:  $1,
+				Left:  $1.Clone().(Expression),
 				Right: $3,
 			},
 		}
@@ -2748,7 +2754,7 @@ unaryexpression
 	| '#'  expression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		$$ = doBinop(yyDollar[2], SHIFT_LEFT, yyDollar[2].lex.One, $2)
+		$$ = doBinop(yyDollar[2], SHIFT_LEFT, yyDollar[2].lex.One(), $2)
 	}
 	| INC_OP lvalue
 	{

@@ -1990,10 +1990,10 @@ func (r *Range) Expand() Statement {
 		}
 	}
 	if r.Index == nil {
-		r.Index = r.yy.lex.ZeroInt
+		r.Index = r.yy.lex.ZeroInt()
 	}
 	if r.Stride == nil {
-		r.Stride = r.yy.lex.One
+		r.Stride = r.yy.lex.One()
 	}
 	// r.I and list are placed into multiple slots below.  Each slot needs
 	// its own *LValue node: every Node has a single .parent pointer, so
@@ -2110,7 +2110,7 @@ func (r *Range) reverseExpand() Statement {
 			yy:    r.I.YY(),
 			Op:    '>',
 			Left:  r.I.Clone().(*LValue),
-			Right: r.yy.lex.ZeroInt,
+			Right: r.yy.lex.ZeroInt(),
 		},
 		// The decrement is the FIRST body statement, not the loop's post-step
 		// (left empty): the index counts len-1 .. 0, so reading list[i] must
@@ -2154,7 +2154,7 @@ func (r *Range) reverseExpand() Statement {
 				yy:    r.I.YY(),
 				Op:    KeyWord(SUB_ASSIGN),
 				Left:  r.I.Clone().(*LValue),
-				Right: r.yy.lex.One,
+				Right: r.yy.lex.One(),
 			},
 		},
 	}, r.Body.Statements...)
