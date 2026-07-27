@@ -706,6 +706,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{MOD_ASSIGN, VECTOR, VECTOR}:         VECTOR, // v %= v2 cross product
 	[3]KeyWord{MUL_ASSIGN, FLOAT, FLOAT}:           FLOAT,
 	[3]KeyWord{MUL_ASSIGN, FLOAT, INTEGER}:         FLOAT,
+	[3]KeyWord{MUL_ASSIGN, INTEGER, FLOAT}:         INTEGER, // i *= f: SL computes (integer)(f*i), truncating toward zero
 	[3]KeyWord{MUL_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{MUL_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
 	[3]KeyWord{MUL_ASSIGN, VECTOR, FLOAT}:          VECTOR,

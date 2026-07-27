@@ -363,3 +363,30 @@ INPUT:
 	}
 ERROR:
 	vector + integer: invalid type combination
+
+NAME:	integer *= float truncates toward zero (matches SL)
+// The one integer/float compound assign SL accepts: i = (integer)(f * i),
+// truncating toward zero.  Verified in-world 2026-07-27.
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = 7;   a *= 1.5;
+	        integer b = -7;  b *= 1.5;
+	        integer c = 5;   c *= 0.9;
+	        integer d = 10;  d *= 2.5;
+	        llOwnerSay((string)a + " " + (string)b + " " + (string)c + " " + (string)d);
+	    }
+	}
+RESULT:
+	10 -10 4 25
+
+NAME:	integer *= float works with runtime (non-constant) operands
+INPUT:
+	integer scale(integer i, float m) { i *= m; return i; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)scale(7, 1.5) + " " + (string)scale(-7, 1.5));
+	    }
+	}
+RESULT:
+	10 -10

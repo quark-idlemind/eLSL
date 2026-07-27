@@ -189,6 +189,13 @@ func coerce(v Value, target Kind) Value {
 		// intermediate exactly as SL does (D46).
 		return FloatVal(v.fval)
 	}
+	if target == KInt && v.kind == KFloat {
+		// A float result stored into an integer slot: only reachable through
+		// `integer i; i *= f;` (SL's one integer/float compound assign).  SL
+		// computes (integer)(f * i), truncating toward zero -- ToInt does exactly
+		// that (and saturates on overflow, per SLFloatToInt).
+		return v.ToInt()
+	}
 	if target == KKey && v.kind == KString {
 		return KeyVal(v.sval)
 	}
