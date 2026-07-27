@@ -74,9 +74,11 @@ func execModTime() (time.Time, bool) {
 // marker with an index scan rather than assuming it begins the file, so the
 // decoders are unaffected.
 //
-// Both are signature comments (sigcomment.Prefix), so anything deciding whether
-// two outputs are the same script strips them first: they carry timestamps and
-// would otherwise make every compile look like a change.
+// Both are signature comments (sigcomment.Prefix).  They reach the developer --
+// elslhelper writes them to the viewer's temp file, which is the point: they
+// say when that file was last written.  They are dropped from anything that
+// archives or compares the script (internal/store), since a timestamp would
+// otherwise make every recompile look like a change.
 //
 // Unknown fields degrade to "unknown" rather than being dropped, so the shape
 // of the line is stable and greppable.

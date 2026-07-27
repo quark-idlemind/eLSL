@@ -145,6 +145,15 @@ func (s *Store) Put(dst string, content []byte) (string, error) {
 // linking it into mirror and/or history as requested.  mirror and history
 // must not both be false.
 func (s *Store) one(relPath string, content []byte, mirror, history bool) error {
+	// The store archives CODE, not the circumstances of a compile, so signature
+	// comments are dropped before anything is written -- objects, mirror and
+	// history alike.  elslc stamps its output with a compile time
+	// (sigcomment.Prefix); archiving that would make every save a distinct
+	// object even when the code is unchanged.  The caller's copy is untouched:
+	// elslhelper writes the FULL text, stamp and all, to the viewer's temp
+	// file, which is where a developer looks to see when it was last written.
+	content = sigcomment.Strip(content)
+
 	// With history off globally there is no objects store to deduplicate
 	// against, so the mirror file holds the only copy.  (Callers guarantee
 	// mirror is wanted whenever the store's history is off.)
@@ -199,16 +208,11 @@ func hasOwnExt(name string) bool {
 // putObject writes content to objects/ab/cd/<sha256> if not already present
 // and returns its absolute path.  Blobs are read-only and deduplicated.
 //
-// The hash is taken over the content with signature comments removed, so two
-// compiles of identical source deduplicate even though elslc stamps each with
-// its own compile time.  The FULL content is what gets stored, so an object's
-// name is the hash of its stripped form, not of its bytes.  A dedup hit
-// therefore keeps the first-stored copy, and its stamp: mirror/ and history/
-// are hard links to the object, so they show the compile that first produced
-// this code rather than the most recent one.  That is the intended reading --
-// the stamp describes a compile, the object identifies the code.
+// An object's name is the hash of exactly the bytes it holds: one() has already
+// removed signature comments, so two compiles of identical source arrive here
+// identical and deduplicate.
 func (s *Store) putObject(content []byte) (string, error) {
-	sum := sha256.Sum256(sigcomment.Strip(content))
+	sum := sha256.Sum256(content)
 	hash := hex.EncodeToString(sum[:])
 	path := filepath.Join(s.dir, "objects", hash[0:2], hash[2:4], hash)
 	if _, err := os.Stat(path); err == nil {

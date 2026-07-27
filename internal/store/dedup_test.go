@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"io"
 	"log"
 	"os"
@@ -29,6 +30,28 @@ func TestPutObjectIgnoresSignatureComments(t *testing.T) {
 	})
 	if len(objs) != 1 {
 		t.Errorf("objects = %d, want 1 (the two differ only in signature comments): %v", len(objs), objs)
+	}
+
+	// What is archived is the code alone: no signature comment reaches the
+	// object, so its name is the hash of exactly the bytes it holds, and the
+	// mirror (a hard link to it) is not churned by a recompile.
+	if len(objs) == 1 {
+		got, err := os.ReadFile(objs[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(got, []byte("//::")) {
+			t.Errorf("stored object still carries a signature comment: %q", got)
+		}
+		if want := "default { }\n"; string(got) != want {
+			t.Errorf("stored object = %q, want %q", got, want)
+		}
+	}
+	mirror := filepath.Join(dir, "mirror", "Greeter.lsl")
+	if got, err := os.ReadFile(mirror); err != nil {
+		t.Errorf("read mirror: %v", err)
+	} else if bytes.Contains(got, []byte("//::")) {
+		t.Errorf("mirror still carries a signature comment: %q", got)
 	}
 
 	// A real code change must still produce a second object.

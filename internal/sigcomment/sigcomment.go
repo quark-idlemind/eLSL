@@ -7,9 +7,17 @@
 //	//:: compiled 2026-07-27 16:16:54 CDT
 //
 // Such a line carries a timestamp, so it differs between two compiles of
-// identical source.  Anything that decides whether two outputs are "the same
-// script" -- content-addressed storage, change detection, a diff -- must strip
-// signature comments first, or every compile looks like a change.
+// identical source.  The rule that follows: a signature comment travels with
+// the script to the DEVELOPER, and is dropped from anything that ARCHIVES or
+// COMPARES it.
+//
+// Concretely -- elslhelper writes the full text, stamp and all, to the viewer's
+// temp file, which is where a developer looks to see when it was last written;
+// internal/store strips signature comments from everything it keeps, so
+// objects/ deduplicates on code alone and mirror/ is not churned by a recompile
+// that changed nothing.  Anything else deciding whether two outputs are "the
+// same script" (change detection, a diff) should strip them for the same
+// reason.
 //
 // The prefix is RESERVED: eLSL will not emit an ordinary comment starting with
 // it, and a script should not use it for its own comments, because tools are
