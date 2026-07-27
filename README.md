@@ -2140,9 +2140,10 @@ is visible, which is necessary for functions called through reflection or
 registered as callbacks in ways the optimizer cannot trace.
 
 `$idempotent(funcName, state)` is reserved for a future optimization and is
-currently a no-op.  The `state` argument must be one of `"always"`,
-`"never"`, or `"rezzed"`.  Declarations are accepted and parsed but have no
-effect on the optimizer.
+currently a no-op.  The `state` argument is a bare identifier -- one of
+`always`, `never`, or `rezzed` (not a quoted string); any other identifier is
+rejected with "invalid idempotent type".  Declarations are accepted and parsed
+but have no effect on the optimizer.
 
 ### Elidable Event Handlers
 
