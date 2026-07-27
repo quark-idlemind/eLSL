@@ -310,7 +310,9 @@ func TestVectorFoldNeverEmitsNil(t *testing.T) {
 		"<1, 0.2, 3> * 3",
 		"<0.5, 0.25, 0.125> * 2",
 		"<1, 2, 3> * 3",
-		"<0.1, 0.2, 0.3, 0.4> * 3",
+		// rotation * scalar is not valid LSL (real SL rejects it), so it is no
+		// longer a fold path; the rotation + rotation case below still exercises
+		// the 4-component aggregate.
 		"<0.1, 0.2, 0.3, 0.4> + <0.1, 0.1, 0.1, 0.1>",
 	} {
 		t.Run(expr, func(t *testing.T) {
