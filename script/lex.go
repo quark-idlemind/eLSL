@@ -1699,8 +1699,8 @@ func (x *yyLex) getBinary() *token {
 }
 
 func (x *yyLex) getNumber() *token {
-	var v int       // integer-token value, saturated to 0xFFFFFFFF
-	var fv float64  // true magnitude, used if this turns out to be a float
+	var v int      // integer-token value, saturated to 0xFFFFFFFF
+	var fv float64 // true magnitude, used if this turns out to be a float
 	for {
 		b := x.get()
 		switch {
