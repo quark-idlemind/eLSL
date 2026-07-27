@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/quark-idlemind/elsl/internal/sigcomment"
 )
 
 // Store optionally retains files under a data directory.  All layout, naming,
@@ -196,8 +198,17 @@ func hasOwnExt(name string) bool {
 
 // putObject writes content to objects/ab/cd/<sha256> if not already present
 // and returns its absolute path.  Blobs are read-only and deduplicated.
+//
+// The hash is taken over the content with signature comments removed, so two
+// compiles of identical source deduplicate even though elslc stamps each with
+// its own compile time.  The FULL content is what gets stored, so an object's
+// name is the hash of its stripped form, not of its bytes.  A dedup hit
+// therefore keeps the first-stored copy, and its stamp: mirror/ and history/
+// are hard links to the object, so they show the compile that first produced
+// this code rather than the most recent one.  That is the intended reading --
+// the stamp describes a compile, the object identifies the code.
 func (s *Store) putObject(content []byte) (string, error) {
-	sum := sha256.Sum256(content)
+	sum := sha256.Sum256(sigcomment.Strip(content))
 	hash := hex.EncodeToString(sum[:])
 	path := filepath.Join(s.dir, "objects", hash[0:2], hash[2:4], hash)
 	if _, err := os.Stat(path); err == nil {

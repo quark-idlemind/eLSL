@@ -5,6 +5,8 @@ import (
 	"os"
 	"runtime/debug"
 	"time"
+
+	"github.com/quark-idlemind/elsl/internal/sigcomment"
 )
 
 // stampFormat is the layout used for both timestamps in the provenance line.
@@ -70,8 +72,11 @@ func execModTime() (time.Time, bool) {
 // It is emitted as its own line, immediately above compileStamp's, and both sit
 // BEFORE the "Start of original code" marker -- script.DecodeData locates that
 // marker with an index scan rather than assuming it begins the file, so the
-// decoders are unaffected.  They are plain "//" comments, so they survive into
-// the uploaded script harmlessly.
+// decoders are unaffected.
+//
+// Both are signature comments (sigcomment.Prefix), so anything deciding whether
+// two outputs are the same script strips them first: they carry timestamps and
+// would otherwise make every compile look like a change.
 //
 // Unknown fields degrade to "unknown" rather than being dropped, so the shape
 // of the line is stable and greppable.
@@ -90,12 +95,12 @@ func buildStamp() string {
 		}
 		from = fmt.Sprintf("%s (%s)", rev, state)
 	}
-	return fmt.Sprintf("// elslc built %s from %s", built, from)
+	return fmt.Sprintf("%s elslc built %s from %s", sigcomment.Prefix, built, from)
 }
 
 // compileStamp returns the comment recording when this compile ran.  now is
 // passed in rather than read here so the caller controls it, and so this is
 // testable.
 func compileStamp(now time.Time) string {
-	return fmt.Sprintf("// compiled %s", now.Local().Format(stampFormat))
+	return fmt.Sprintf("%s compiled %s", sigcomment.Prefix, now.Local().Format(stampFormat))
 }
