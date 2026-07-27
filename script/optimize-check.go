@@ -596,7 +596,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{'*', VECTOR, FLOAT}:                 VECTOR,
 	[3]KeyWord{'*', VECTOR, INTEGER}:               VECTOR,
 	[3]KeyWord{'*', VECTOR, QUATERNION}:            VECTOR,
-	[3]KeyWord{'*', VECTOR, VECTOR}:                VECTOR,
+	[3]KeyWord{'*', VECTOR, VECTOR}:                FLOAT, // dot product
 	[3]KeyWord{'+', FLOAT, 0}:                      FLOAT,
 	[3]KeyWord{'+', FLOAT, FLOAT}:                  FLOAT,
 	[3]KeyWord{'+', FLOAT, INTEGER}:                FLOAT,

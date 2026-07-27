@@ -3043,6 +3043,14 @@ func (v *Vector) Binop(op KeyWord, e Expression) Expression {
 	}
 	switch t := e.(type) {
 	case *IntConstant, *FloatConstant:
+		// Only vector * scalar and vector / scalar are valid LSL; vector +/-/%
+		// scalar are not (real SL rejects them).  Fold only the allowed combos so
+		// a constant `<..> + 2` is not silently computed component-wise before
+		// BasicChecks can reject it (the same fold-before-check hazard fixed for
+		// Quaternion.Binop).
+		if allowedOps[[3]KeyWord{op, VECTOR, t.GetType()}] == 0 {
+			return nil
+		}
 		return foldedVector(t.YY(),
 			foldComponent(v.X, op, t),
 			foldComponent(v.Y, op, t),

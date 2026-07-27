@@ -324,3 +324,42 @@ INPUT:
 	}
 ERROR:
 	rotation * integer: invalid type combination
+
+NAME:	vector * vector is the dot product (a float, not a vector)
+// allowedOps had {'*',VECTOR,VECTOR} -> VECTOR; SL's vec*vec is the dot
+// product -> FLOAT.  The wrong result type both rejected `float f = a*b`
+// (valid) and accepted `vector v = a*b` (which SL rejects -> SL-invalid output).
+INPUT:
+	default {
+	    state_entry() {
+	        float f = <1.0, 2.0, 3.0> * <4.0, 5.0, 6.0>;
+	        llOwnerSay((string)f);
+	    }
+	}
+RESULT:
+	32.000000
+
+NAME:	assigning vector*vector to a vector is rejected (dot is a float)
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <1.0, 2.0, 3.0> * <4.0, 5.0, 6.0>;
+	        llOwnerSay((string)v);
+	    }
+	}
+ERROR:
+	vector initialized with float: type mismatch
+
+NAME:	constant vector + scalar is rejected (not silently folded)
+// Vector.Binop's component fold used to compute a constant `<..> + n`
+// before BasicChecks; vector +/- scalar is invalid LSL.  The fold now
+// consults allowedOps (only * and / by a scalar are valid) and declines.
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <1.0, 2.0, 3.0> + 2;
+	        llOwnerSay((string)v);
+	    }
+	}
+ERROR:
+	vector + integer: invalid type combination
