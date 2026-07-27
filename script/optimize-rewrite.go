@@ -582,6 +582,19 @@ func fixBoolBinop(t *Binop) bool {
 	if left == nil && right == nil {
 		return false
 	}
+	if t.yy.lex != nil && t.yy.lex.standard() {
+		// Standard LSL's && and || are integer-only; coercing a non-integer
+		// operand to a boolean is an eLSL extension.  Refuse it in standard
+		// mode, exactly as the implicit string-concat coercion is refused --
+		// otherwise --std silently accepts and lowers code SL would reject.
+		bad := t.Left
+		if left == nil {
+			bad = t.Right
+		}
+		t.yy.Errorf("%v with a %v operand is an eLSL extension: "+
+			"standard LSL's && and || are integer-only", t.Op, bad.GetType())
+		return false
+	}
 	if left != nil {
 		t.Left = left
 	}
