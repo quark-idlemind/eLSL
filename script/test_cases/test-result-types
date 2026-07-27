@@ -154,3 +154,70 @@ OUTPUT:
 RESULT:
 	1
 
+
+NAME:	float prepended to a list (scalar + list) is valid
+// SL accepts every `scalar + list` prepend; allowedOps was missing the FLOAT
+// case specifically (INTEGER/STRING/KEY/VECTOR/QUATERNION were present).
+INPUT:
+	default {
+	    state_entry() {
+	        list l = 2.5 + [1, 2];
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+RESULT:
+	2.500000, 1, 2
+
+NAME:	rotation multiplied by a scalar is rejected (matches SL)
+// `rotation * scalar` is not valid LSL (real SL: "Type mismatch"); eLSL used to
+// accept it and silently emit SL-invalid output / fold a component-wise scale.
+INPUT:
+	default {
+	    state_entry() {
+	        rotation r = <1.0, 2.0, 3.0, 4.0>;
+	        float f = 2.0;
+	        rotation x = r * f;
+	        llOwnerSay((string)x);
+	    }
+	}
+ERROR:
+	rotation * float: invalid type combination
+
+NAME:	rotation divided by an integer is rejected (matches SL)
+INPUT:
+	default {
+	    state_entry() {
+	        rotation r = <1.0, 2.0, 3.0, 4.0>;
+	        rotation x = r / 2;
+	        llOwnerSay((string)x);
+	    }
+	}
+ERROR:
+	rotation / integer: invalid type combination
+
+NAME:	scalar times rotation is rejected (matches SL)
+INPUT:
+	default {
+	    state_entry() {
+	        rotation r = <1.0, 2.0, 3.0, 4.0>;
+	        rotation x = 3 * r;
+	        llOwnerSay((string)x);
+	    }
+	}
+ERROR:
+	integer * rotation: invalid type combination
+
+NAME:	valid rotation arithmetic still compiles
+// rotation +,-,*,/ rotation and vector *,/ rotation remain valid.
+INPUT:
+	default {
+	    state_entry() {
+	        rotation a = <1.0, 2.0, 3.0, 4.0>;
+	        rotation b = <0.0, 0.0, 0.0, 1.0>;
+	        rotation c = a * b;
+	        vector v = <1.0, 2.0, 3.0> * a;
+	        llOwnerSay((string)llGetListLength([c, v]));
+	    }
+	}
+RESULT:
+	2

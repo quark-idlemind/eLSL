@@ -161,12 +161,12 @@ INPUT:
 OUTPUT:
 	vector A = <0.3, 0.6, 0.90000004>;
 
-NAME: a rotation component folds at its narrowing boundary
-INPUT:
-	#pragma no-elide
-	rotation R = <0.1, 0.2, 0.3, 0.4> * 3;
-OUTPUT:
-	rotation R = <0.3, 0.6, 0.90000004, 1.20000005>;
+// (Removed "a rotation component folds at its narrowing boundary": it used
+// `rotation R = <...> * 3`, but rotation * scalar is not valid LSL -- the real
+// SL compiler rejects it with "Type mismatch", so eLSL now does too.  The
+// vector sibling above covers the multi-component narrowing-boundary fold; no
+// valid LSL rotation arithmetic reaches the rotation-typed fold path (rotation
+// +/- rotation is left as a runtime expression, not constant-folded).)
 
 NAME: a folded vector component matches the runtime computation
 // g is built at runtime (llFrand(0.0) is 0.0 but opaque to the folder), so
