@@ -180,6 +180,22 @@ foo() {
 	}
 }
 
+// stripBuildStamp removes the build-provenance comments elslc writes above the
+// original-source block ("// elslc built ... from <rev> (clean|modified)" and
+// "// compiled ..."), so a test can compare the rest of the output verbatim.
+// They carry timestamps and the commit of whatever elslc is installed, none of
+// which a fixed expectation can match.
+func stripBuildStamp(s string) string {
+	var keep []string
+	for _, line := range strings.Split(s, "\n") {
+		if strings.HasPrefix(line, "// elslc built ") || strings.HasPrefix(line, "// compiled ") {
+			continue
+		}
+		keep = append(keep, line)
+	}
+	return strings.Join(keep, "\n")
+}
+
 func TestNewExternalData(t *testing.T) {
 	if _, err := os.Stat(Home + "/bin/elslc"); err != nil {
 		return
@@ -222,7 +238,7 @@ bint foo() { return 1; }
 		if err != nil {
 			t.Errorf("#%d: unexpected error: %v", i, err)
 		}
-		out := string(b)
+		out := stripBuildStamp(string(b))
 		if out != tt.out {
 			t.Errorf("#%d: Got :\n%s:::\nWant:\n %s:::", i, out, tt.out)
 		}
