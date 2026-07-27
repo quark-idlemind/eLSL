@@ -129,6 +129,16 @@ func (s *Script) BasicChecks() {
 				n.YYp().Errorf("%v %s() has %v return", f.Return, f.Name, ret)
 			}
 		case *Switch:
+			// $returnSwitch makes each case return from the enclosing
+			// function/event, so it only makes sense where a bare `return;`
+			// does: an event handler or a void function.  In a value-returning
+			// function each case would need to supply the value itself, which
+			// the construct does not express -- catch it here with a clear
+			// message rather than letting the synthesized bare returns surface
+			// as a confusing "return type is <T>, got void".
+			if m == SelfFirst && t.Mode == RSWITCH && f != nil && f.Return != 0 {
+				t.yy.Errorf("$returnSwitch is not valid in a value-returning function; use $switch")
+			}
 			var cases []*Case
 
 		Cases:

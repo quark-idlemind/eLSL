@@ -40,3 +40,16 @@ OUTPUT:
 	}
 
 
+
+
+NAME:	$returnSwitch is rejected in a value-returning function
+INPUT:
+	integer f(integer a) {
+		$returnSwitch (a) {
+		$case 1: return 10;
+		$default: return 0;
+		}
+	}
+	default { state_entry() { llOwnerSay((string)f(1)); } }
+ERROR:
+	$returnSwitch is not valid in a value-returning function
