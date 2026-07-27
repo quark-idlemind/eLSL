@@ -2059,47 +2059,48 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 	}
 
 	m["llLinksetDataDelete"] = func(s *Sim, args []Value) Value {
-		// Returns an integer status, exactly like llLinksetDataWrite(name, "")
-		// which it is documented to be equivalent to: LINKSETDATA_EPROTECTED for a
-		// password-protected key, otherwise LINKSETDATA_OK (including a missing
-		// key, which is a no-op success).
+		// Returns an integer status (measured in-world 2026-07-27, raw source):
+		// LINKSETDATA_NOTFOUND for a key that does not exist, LINKSETDATA_EPROTECTED
+		// for a password-protected key, otherwise LINKSETDATA_OK.  (Unlike
+		// llLinksetDataWrite(name, ""), a missing key is NOT a silent OK here.)
 		name := sarg(args, 0)
 		obj := s.Object
 		obj.ldMu.Lock()
 		existing, exists := obj.LinksetData[name]
-		if exists && existing.Pass != "" {
+		if !exists {
+			obj.ldMu.Unlock()
+			return IntVal(LINKSETDATA_NOTFOUND)
+		}
+		if existing.Pass != "" {
 			obj.ldMu.Unlock()
 			return IntVal(LINKSETDATA_EPROTECTED)
 		}
-		if exists {
-			delete(obj.LinksetData, name)
-		}
+		delete(obj.LinksetData, name)
 		obj.ldMu.Unlock()
-		if exists {
-			fireLinksetDataEvent(s, LINKSETDATA_DELETE, name, "")
-		}
+		fireLinksetDataEvent(s, LINKSETDATA_DELETE, name, "")
 		return IntVal(LINKSETDATA_OK)
 	}
 
 	m["llLinksetDataDeleteProtected"] = func(s *Sim, args []Value) Value {
 		// Same status contract as llLinksetDataDelete, but the supplied password
-		// must match the key's: LINKSETDATA_EPROTECTED on mismatch, else
-		// LINKSETDATA_OK.
+		// must match the key's: LINKSETDATA_NOTFOUND for a missing key,
+		// LINKSETDATA_EPROTECTED on a password mismatch, else LINKSETDATA_OK
+		// (missing-key -> NOTFOUND verified in-world 2026-07-27).
 		name, pass := sarg(args, 0), sarg(args, 1)
 		obj := s.Object
 		obj.ldMu.Lock()
 		existing, exists := obj.LinksetData[name]
-		if exists && existing.Pass != pass {
+		if !exists {
+			obj.ldMu.Unlock()
+			return IntVal(LINKSETDATA_NOTFOUND)
+		}
+		if existing.Pass != pass {
 			obj.ldMu.Unlock()
 			return IntVal(LINKSETDATA_EPROTECTED)
 		}
-		if exists {
-			delete(obj.LinksetData, name)
-		}
+		delete(obj.LinksetData, name)
 		obj.ldMu.Unlock()
-		if exists {
-			fireLinksetDataEvent(s, LINKSETDATA_DELETE, name, "")
-		}
+		fireLinksetDataEvent(s, LINKSETDATA_DELETE, name, "")
 		return IntVal(LINKSETDATA_OK)
 	}
 

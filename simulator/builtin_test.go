@@ -1669,14 +1669,16 @@ func TestLinksetDataDeleteProtectedKeyIgnored(t *testing.T) {
 
 func TestLinksetDataDeleteReturnStatus(t *testing.T) {
 	// llLinksetDataDelete / llLinksetDataDeleteProtected return an integer
-	// status (they were previously void in the simulator).  Deleting an existing
-	// unprotected key or a missing key is LINKSETDATA_OK (0); a plain Delete of a
-	// protected key, or DeleteProtected with the wrong pass, is
-	// LINKSETDATA_EPROTECTED (3); DeleteProtected with the right pass is OK.
+	// status (they were previously void in the simulator).  Values verified
+	// in-world (raw source) 2026-07-27: deleting an existing unprotected key is
+	// LINKSETDATA_OK (0); a MISSING key is LINKSETDATA_NOTFOUND (4) -- NOT a
+	// silent OK; a plain Delete of a protected key, or DeleteProtected with the
+	// wrong pass, is LINKSETDATA_EPROTECTED (3); DeleteProtected with the right
+	// pass is OK.
 	src := `default { state_entry() {
 	llLinksetDataWrite("k", "v");
 	string out = (string)llLinksetDataDelete("k");            // 0 (deleted)
-	out += ":" + (string)llLinksetDataDelete("missing");      // 0 (no-op ok)
+	out += ":" + (string)llLinksetDataDelete("missing");      // 4 (NOTFOUND)
 	llLinksetDataWriteProtected("p", "v", "pw");
 	out += ":" + (string)llLinksetDataDelete("p");            // 3 (protected)
 	out += ":" + (string)llLinksetDataDeleteProtected("p", "bad");  // 3 (wrong pass)
@@ -1685,8 +1687,8 @@ func TestLinksetDataDeleteReturnStatus(t *testing.T) {
 	llOwnerSay(out);
 } }`
 	got := runScript(t, src)
-	if got != "0:0:3:3:0:0" {
-		t.Errorf("got %q, want %q", got, "0:0:3:3:0:0")
+	if got != "0:4:3:3:0:0" {
+		t.Errorf("got %q, want %q", got, "0:4:3:3:0:0")
 	}
 }
 
