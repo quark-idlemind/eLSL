@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/quark-idlemind/elsl/internal/sigcomment"
 )
 
 func TestDecodeTest(t *testing.T) {
@@ -180,20 +182,17 @@ foo() {
 	}
 }
 
-// stripBuildStamp removes the build-provenance comments elslc writes above the
-// original-source block ("// elslc built ... from <rev> (clean|modified)" and
-// "// compiled ..."), so a test can compare the rest of the output verbatim.
-// They carry timestamps and the commit of whatever elslc is installed, none of
-// which a fixed expectation can match.
+// stripBuildStamp removes elslc's build-provenance comments so a test can
+// compare the rest of the output verbatim; they carry timestamps and the commit
+// of whatever elslc is installed, none of which a fixed expectation can match.
+//
+// It defers to sigcomment.Strip rather than matching the wording itself.  An
+// earlier version tested for the literal "// elslc built " / "// compiled "
+// prefixes and silently stopped working when those became signature comments:
+// this test runs the INSTALLED elslc, so it kept passing until that binary was
+// rebuilt, and only then went red -- long after the change that broke it.
 func stripBuildStamp(s string) string {
-	var keep []string
-	for _, line := range strings.Split(s, "\n") {
-		if strings.HasPrefix(line, "// elslc built ") || strings.HasPrefix(line, "// compiled ") {
-			continue
-		}
-		keep = append(keep, line)
-	}
-	return strings.Join(keep, "\n")
+	return string(sigcomment.Strip([]byte(s)))
 }
 
 func TestNewExternalData(t *testing.T) {
