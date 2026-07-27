@@ -407,11 +407,10 @@ OUTPUT:
 	    integer i;
 	    while (i < 10) {
 	        if (i == 5) {
-	            jump L_00001;
+	            return;
 	        }
 	        ++i;
 	    }
-	    @ L_00001;
 	}
 
 
@@ -437,12 +436,11 @@ OUTPUT:
 	    integer i;
 	    do {
 	        if (i == 5) {
-	            jump L_00001;
+	            return;
 	        }
 	        ++i;
 	    }
 	    while(i < 10);
-	    @ L_00001;
 	}
 
 
@@ -468,11 +466,10 @@ OUTPUT:
 	    integer i;
 	    for (i = 0; i < 10; i++) {
 	        if (i == 5) {
-	            jump L_00001;
+	            return;
 	        }
 	        llOwnerSay("hi");
 	    }
-	    @ L_00001;
 	}
 
 

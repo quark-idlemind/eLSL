@@ -293,11 +293,21 @@ func (s *Script) Optimize() {
 	s.CheckGlobalConstants()
 	s.CheckReturns()
 	s.Simplify()
+	// Simplify only now lowered loop break labels (While/For/Do .Label fields)
+	// into real Label nodes, so a `jump <tail label>` from a $break at a
+	// function/event tail was invisible to the JumpToReturn runs in the optimize
+	// loops above.  Convert them here -- a jump to a tail label is a plain
+	// `return` for a void body -- then elide any tail return that leaves behind.
+	// A second compile of the output already does exactly this; doing it now
+	// closes that size gap.
+	s.JumpToReturn()
+	s.ElideTailReturns()
 	// ElideDeadLabels also runs inside the optimize loops above (reaping labels
 	// freed by Optimize1's jump removal), but this final run is still needed:
 	// Simplify lowers loop break labels (For/While/Do .Label fields) into real
 	// Label nodes, so only now is a break label -- e.g. one whose jump was swept
-	// as unreachable -- a Label node visible to the dead-label scan.
+	// as unreachable, or one JumpToReturn just emptied -- a Label node visible to
+	// the dead-label scan.
 	s.ElideDeadLabels()
 	s.UnusedParams()
 	// Must follow every elision pass: this deliberately adds UNREACHABLE
