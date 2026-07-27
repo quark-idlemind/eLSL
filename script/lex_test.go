@@ -534,6 +534,13 @@ func TestLexErrors(t *testing.T) {
 		{input: "#else", errors: []string{"#else with no #ifdef"}},
 		{input: "#endif", errors: []string{"#endif with no #ifdef"}},
 		{input: "#pragma", errors: []string{}},
+		// Disable forms of the lex-time pragmas must be accepted (they undo the
+		// enable so a pragma set in .elslrc can be turned off at the top of a
+		// script); they were previously rejected as "Unknown pragma".
+		{input: "#pragma -enhanced", errors: []string{}},
+		{input: "#pragma -obfuscate", errors: []string{}},
+		{input: "#pragma -relabel", errors: []string{}},
+		{input: "#pragma -show-debug", errors: []string{}},
 		{input: "#ifdef", errors: []string{"#ifdef requires a name"}},
 		{input: "#ifndef", errors: []string{"#ifdef requires a name"}},
 		{input: "#undef", errors: []string{"Usage: #undef NAME"}},

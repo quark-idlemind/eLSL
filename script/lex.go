@@ -2214,6 +2214,14 @@ func (x *yyLex) pragma(pragma string) {
 		for _, pragma := range enhancedIdentifiers {
 			x.identifiers[pragma[1:]] = x.identifiers[pragma]
 		}
+	case "-enhanced":
+		// Undo #pragma enhanced: drop the non-$ spellings it made available.
+		// Like every disable form of a lex-time pragma, this is only
+		// well-defined at the start of the script -- before any enhanced
+		// keyword has been lexed; mid-script use is undefined (documented).
+		for _, pragma := range enhancedIdentifiers {
+			delete(x.identifiers, pragma[1:])
+		}
 	case "obfuscate":
 		x.obfuscate = true
 		x.space = ""
@@ -2221,8 +2229,12 @@ func (x *yyLex) pragma(pragma string) {
 		x.indent = ""
 	case "relabel":
 		x.obfuscate = true
+	case "-obfuscate", "-relabel":
+		x.obfuscate = false
 	case "show-debug":
 		x.showDebug = true
+	case "-show-debug":
+		x.showDebug = false
 	default:
 		if pragma[0] == '$' && x.identifiers[pragma] != 0 {
 			x.identifiers[pragma[1:]] = x.identifiers[pragma]

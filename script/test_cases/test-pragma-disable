@@ -1,0 +1,19 @@
+// #pragma enhanced makes the non-$ keyword spellings (switch, break, ...)
+// available; #pragma -enhanced undoes that, so the same source using a bare
+// enhanced keyword no longer parses.  Disabling a lex-time pragma is only
+// well-defined at the top of the script (before any such keyword is lexed).
+NAME:	-enhanced undoes the enhanced keyword spellings
+INPUT:
+	#pragma enhanced
+	#pragma -enhanced
+	default { state_entry() { integer x = 1; switch (x) { case 1: llOwnerSay("one"); } } }
+ERROR:
+	syntax error: unexpected
+
+
+NAME:	enhanced keyword works while enhanced is on
+INPUT:
+	#pragma enhanced
+	default { state_entry() { integer x = 1; switch (x) { case 1: llOwnerSay("one"); } } }
+RESULT:
+	one
