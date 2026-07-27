@@ -204,18 +204,32 @@ func TestNewExternalData(t *testing.T) {
 		out string
 	}{
 		{
+			// A complete script, states and all: 70e8188 made a state-less
+			// source a diagnostic ("no states defined"), which --errors emits
+			// as a comment and which would otherwise show up in this
+			// comparison.  The fragment this used to be was not testing
+			// anything the state does not.
 			in: `
 //@ pre: something
 $int foo() { return 1; }
+default { state_entry() { llOwnerSay((string)foo()); } }
 `[1:],
 			out: `
 //##-- Start of original code.  Do not edit.
 // //@ pre: something
 // $int foo() { return 1; }
+// default { state_entry() { llOwnerSay((string)foo()); } }
 //##-- End of original code.  Do not edit.
 //@ pre: something
 integer foo() {
     return 1;
+}
+
+
+default {
+    state_entry() {
+        llOwnerSay((string)foo());
+    }
 }
 `[1:],
 		},
