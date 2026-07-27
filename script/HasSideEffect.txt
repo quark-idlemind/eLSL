@@ -11,6 +11,8 @@ llBreakAllLinks
 llBreakLink
 llCastRay
 llClearCameraParams
+llClearExperience
+llClearExperiencePermissions
 llClearLinkMedia
 llClearPrimMedia
 llCloseRemoteDataChannel
@@ -32,11 +34,14 @@ llEjectFromLand
 llEmail
 llEvade
 llExecCharacterCmd
+llFindNotecardTextCount
 llFindNotecardTextSync
 llFleeFrom
 llForceMouselook
+llFrand
 llGenerateKey
 llGetAndResetTime
+llGetExperienceList
 llGetNextEmail
 llGetNotecardLine
 llGetNotecardLineSync
@@ -65,6 +70,7 @@ llLinksetDataDeleteProtected
 llLinksetDataReset
 llLinksetDataWrite
 llLinksetDataWriteProtected
+llListRandomize
 llListen
 llListenControl
 llListenRemove
@@ -166,6 +172,7 @@ llSetColor
 llSetContentType
 llSetDamage
 llSetEnvironment
+llSetExperienceKey
 llSetForce
 llSetForceAndTorque
 llSetGroundTexture
@@ -188,6 +195,7 @@ llSetMemoryLimit
 llSetObjectDesc
 llSetObjectName
 llSetObjectPermMask
+llSetParcelForSale
 llSetParcelMusicURL
 llSetPayPrice
 llSetPhysicsMaterial

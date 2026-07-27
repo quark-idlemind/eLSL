@@ -278,6 +278,8 @@ var sideEffectSrc = []byte(`
 	$hasSideEffect(llBreakLink);
 	$hasSideEffect(llCastRay);
 	$hasSideEffect(llClearCameraParams);
+	$hasSideEffect(llClearExperience);
+	$hasSideEffect(llClearExperiencePermissions);
 	$hasSideEffect(llClearLinkMedia);
 	$hasSideEffect(llClearPrimMedia);
 	$hasSideEffect(llCloseRemoteDataChannel);
@@ -299,11 +301,14 @@ var sideEffectSrc = []byte(`
 	$hasSideEffect(llEmail);
 	$hasSideEffect(llEvade);
 	$hasSideEffect(llExecCharacterCmd);
+	$hasSideEffect(llFindNotecardTextCount);
 	$hasSideEffect(llFindNotecardTextSync);
 	$hasSideEffect(llFleeFrom);
 	$hasSideEffect(llForceMouselook);
+	$hasSideEffect(llFrand);
 	$hasSideEffect(llGenerateKey);
 	$hasSideEffect(llGetAndResetTime);
+	$hasSideEffect(llGetExperienceList);
 	$hasSideEffect(llGetNextEmail);
 	$hasSideEffect(llGetNotecardLine);
 	$hasSideEffect(llGetNotecardLineSync);
@@ -332,6 +337,7 @@ var sideEffectSrc = []byte(`
 	$hasSideEffect(llLinksetDataReset);
 	$hasSideEffect(llLinksetDataWrite);
 	$hasSideEffect(llLinksetDataWriteProtected);
+	$hasSideEffect(llListRandomize);
 	$hasSideEffect(llListen);
 	$hasSideEffect(llListenControl);
 	$hasSideEffect(llListenRemove);
@@ -433,6 +439,7 @@ var sideEffectSrc = []byte(`
 	$hasSideEffect(llSetContentType);
 	$hasSideEffect(llSetDamage);
 	$hasSideEffect(llSetEnvironment);
+	$hasSideEffect(llSetExperienceKey);
 	$hasSideEffect(llSetForce);
 	$hasSideEffect(llSetForceAndTorque);
 	$hasSideEffect(llSetGroundTexture);
@@ -455,6 +462,7 @@ var sideEffectSrc = []byte(`
 	$hasSideEffect(llSetObjectDesc);
 	$hasSideEffect(llSetObjectName);
 	$hasSideEffect(llSetObjectPermMask);
+	$hasSideEffect(llSetParcelForSale);
 	$hasSideEffect(llSetParcelMusicURL);
 	$hasSideEffect(llSetPayPrice);
 	$hasSideEffect(llSetPhysicsMaterial);
