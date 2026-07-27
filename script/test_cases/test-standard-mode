@@ -158,3 +158,19 @@ INPUT:
 RESULT:
 	30
 	done
+
+NAME:	string + key is refused in standard mode
+// key is not string in real LSL; the concat needs an explicit (string) cast.
+// Default eLSL coerces it (an extension); standard mode must refuse it, like
+// every other implicit string coercion.
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        string s = "id:";
+	        key k = "00000000-0000-0000-0000-000000000001";
+	        llOwnerSay(s + k);
+	    }
+	}
+ERROR:
+	implicit conversion of key to string is an eLSL extension

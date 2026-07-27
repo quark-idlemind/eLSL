@@ -221,3 +221,33 @@ INPUT:
 	}
 RESULT:
 	2
+
+NAME:	string + key concatenates via implicit coercion (default mode)
+// allowedOps used to list {'+',STRING,LLKEY}/{'+',LLKEY,STRING} as first-class
+// STRING-valued ops, which SHORT-CIRCUITED the string-concat coercion: eLSL
+// emitted `s + k` verbatim, which the real SL compiler rejects ("Type
+// mismatch").  With those rows gone, key joins every other scalar and is
+// coerced with a (string) cast, exactly like `string + integer`.
+INPUT:
+	default {
+	    state_entry() {
+	        string s = "id:";
+	        key k = "00000000-0000-0000-0000-000000000001";
+	        string r = s + k;
+	        llOwnerSay(r);
+	    }
+	}
+RESULT:
+	id:00000000-0000-0000-0000-000000000001
+
+NAME:	key + string concatenates via implicit coercion (default mode)
+INPUT:
+	default {
+	    state_entry() {
+	        key k = "00000000-0000-0000-0000-000000000001";
+	        string r = k + "!";
+	        llOwnerSay(r);
+	    }
+	}
+RESULT:
+	00000000-0000-0000-0000-000000000001!
