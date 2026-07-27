@@ -363,3 +363,30 @@ INPUT:
 	}
 ERROR:
 	vector + integer: invalid type combination
+
+NAME:	(key)"literal" == NULL_KEY folds (idiomatic $inline key helper)
+// constTypecast leaves (key)"literal" unfolded to keep the key type tag for
+// list ops; the == / != fold unwraps it to compare the text, so an $inline key
+// helper compared to NULL_KEY no longer ships a dead branch.  Confirmed in-world.
+INPUT:
+	default {
+	    state_entry() {
+	        integer eq = ((key)"00000000-0000-0000-0000-000000000000" == NULL_KEY);
+	        integer ne = ((key)"11111111-1111-1111-1111-111111111111" == NULL_KEY);
+	        llOwnerSay((string)eq + " " + (string)ne);
+	    }
+	}
+RESULT:
+	1 0
+
+NAME:	key tag survives in a list even though == unwraps it
+// The == / != unwrap must NOT leak into list contexts: a key and a same-text
+// string are distinct list elements, so llListFindList returns -1.
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llListFindList([(key)"abc"], ["abc"]));
+	    }
+	}
+RESULT:
+	-1

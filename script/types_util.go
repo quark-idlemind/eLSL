@@ -547,6 +547,26 @@ func constEval(e Expression) Expression {
 				}
 			}
 		}
+		// == / != between key and string constants compares the underlying text.
+		// A `(key)"literal"` is deliberately left unfolded by constTypecast
+		// (folding it to a bare string would drop the key type tag that
+		// type-strict list ops like llListFindList rely on), so the generic
+		// constEval below returns nil for it and a comparison such as
+		// `(key)"..." == NULL_KEY` never folds -- shipping a dead branch for the
+		// idiomatic `$inline key` helper.  For == / != only it is safe to unwrap
+		// the cast and compare the text; this does NOT touch constTypecast, so
+		// list/other contexts still see the tagged `(key)"..."`.
+		if t.Op == EQ || t.Op == NEQ {
+			if ls, lok := keyOrStringConst(t.Left); lok {
+				if rs, rok := keyOrStringConst(t.Right); rok {
+					val := int32(0)
+					if (t.Op == EQ) == (ls == rs) {
+						val = 1
+					}
+					return &IntConstant{yy: t.yy, Val: val}
+				}
+			}
+		}
 		right := constEval(t.Right)
 		left := constEval(t.Left)
 		if !isConstant(left) || !isConstant(right) {
@@ -735,6 +755,26 @@ func lslVecComp(lex *yyLex, e Expression) (string, bool) {
 		return floatToLSLString(lex, float64(v.Val), 5), true
 	case *FloatConstant:
 		return floatToLSLString(lex, v.Val, 5), true
+	}
+	return "", false
+}
+
+// keyOrStringConst returns the underlying text of a key/string CONSTANT: a
+// *StringConstant, or a (key)/(string) typecast (or parenthesization) of one.
+// It sees through a `(key)"literal"` WITHOUT folding the cast away, so a == / !=
+// comparison can compare the text while list and other contexts still see the
+// tagged `(key)"..."`.  It does not evaluate arbitrary expressions -- a
+// non-literal operand returns (,false).
+func keyOrStringConst(e Expression) (string, bool) {
+	switch t := e.(type) {
+	case *StringConstant:
+		return t.Val, true
+	case *Typecast:
+		if t.Type == LLKEY || t.Type == STRING {
+			return keyOrStringConst(t.Value)
+		}
+	case *CompoundExpression:
+		return keyOrStringConst(t.Expr)
 	}
 	return "", false
 }
