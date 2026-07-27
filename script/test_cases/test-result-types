@@ -251,3 +251,32 @@ INPUT:
 	}
 RESULT:
 	00000000-0000-0000-0000-000000000001!
+
+NAME:	vector /= scalar scales the vector (matches SL)
+// allowedOps was missing DIV_ASSIGN VECTOR INTEGER/FLOAT; SL accepts v /= n.
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <2.0, 4.0, 6.0>;
+	        v /= 2;
+	        vector w = <2.0, 4.0, 6.0>;
+	        w /= 2.0;
+	        llOwnerSay((string)v + " " + (string)w);
+	    }
+	}
+RESULT:
+	<1.00000, 2.00000, 3.00000> <1.00000, 2.00000, 3.00000>
+
+NAME:	vector %= vector is the cross product (matches SL)
+// allowedOps was missing MOD_ASSIGN VECTOR VECTOR; SL accepts a %= b.
+INPUT:
+	default {
+	    state_entry() {
+	        vector a = <1.0, 0.0, 0.0>;
+	        vector b = <0.0, 1.0, 0.0>;
+	        a %= b;
+	        llOwnerSay((string)a);
+	    }
+	}
+RESULT:
+	<0.00000, 0.00000, 1.00000>

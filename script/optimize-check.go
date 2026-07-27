@@ -680,6 +680,8 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{DIV_ASSIGN, INTEGER, FLOAT}:         FLOAT,
 	[3]KeyWord{DIV_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{DIV_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
+	[3]KeyWord{DIV_ASSIGN, VECTOR, FLOAT}:          VECTOR, // v /= scalar scales
+	[3]KeyWord{DIV_ASSIGN, VECTOR, INTEGER}:        VECTOR,
 	[3]KeyWord{DIV_ASSIGN, VECTOR, QUATERNION}:     QUATERNION,
 	[3]KeyWord{EQ, FLOAT, FLOAT}:                   INTEGER,
 	[3]KeyWord{EQ, FLOAT, INTEGER}:                 INTEGER,
@@ -703,6 +705,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{LEQ, INTEGER, INTEGER}:              INTEGER,
 	[3]KeyWord{LSHIFT_ASSIGN, INTEGER, INTEGER}:    INTEGER,
 	[3]KeyWord{MOD_ASSIGN, INTEGER, INTEGER}:       INTEGER,
+	[3]KeyWord{MOD_ASSIGN, VECTOR, VECTOR}:         VECTOR, // v %= v2 cross product
 	[3]KeyWord{MUL_ASSIGN, FLOAT, FLOAT}:           FLOAT,
 	[3]KeyWord{MUL_ASSIGN, FLOAT, INTEGER}:         FLOAT,
 	[3]KeyWord{MUL_ASSIGN, INTEGER, INTEGER}:       INTEGER,
