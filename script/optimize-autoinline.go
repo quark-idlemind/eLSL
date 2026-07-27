@@ -1399,7 +1399,18 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	if returnCount == 1 && len(body.Statements) == 1 {
 		r, ok := body.Statements[0].(*Return)
 		if ok && !(f.Return == FLOAT && !floatSubstSafe(r.Expr) && !floatConsumerNarrows(c)) {
-			return autoSubstituteExpr(c, c.Parent(), r.Expr)
+			expr := r.Expr
+			// A real call coerces the returned value to the function's declared
+			// type (int->float, string<->key); the general strategy below gets
+			// that for free via its typed __result var, but substituting the
+			// return expression bare drops it -- `$inline float half(){return 1;}`
+			// used as `half()/2` became `1/2` (integer division = 0), not
+			// `1.0/2` (= 0.5).  Re-insert the cast, wrapped so a nested cast in
+			// the consumer stays parenthesised (see the argument path).
+			if inlineNeedsCast(expr.GetType(), f.Return) {
+				expr = &CompoundExpression{yy: expr.YY(), Expr: &Typecast{yy: expr.YY(), Type: f.Return, Value: expr}}
+			}
+			return autoSubstituteExpr(c, c.Parent(), expr)
 		}
 	}
 
