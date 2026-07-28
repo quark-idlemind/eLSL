@@ -309,12 +309,50 @@ func (s *Script) shouldInline(f *Function, n int) bool {
 		return false
 	}
 	if f.Inlined {
+		// $inline is the author asking for the body at the call site, which is
+		// what they get -- including the state-change timing change described
+		// in changesState below.
 		return true
 	}
 	if !s.lexer.pragmas["auto-inline"] {
 		return false
 	}
+	if changesState(f) {
+		return false
+	}
 	return s.shouldAutoInline(f, n)
+}
+
+// changesState reports whether f contains a state change, which makes it
+// ineligible for AUTOMATIC inlining: inlining one is observable, and the author
+// did not ask for it.
+//
+// Measured in-world 2026-07-27.  A state change inside a FUNCTION is DEFERRED:
+// the function returns, the rest of the event handler runs, and the switch
+// happens when the handler ends.  Executed directly in an EVENT it aborts the
+// handler on the spot.  Inlining moves the statement from the first position to
+// the second, so
+//
+//	f() { if (1) { state two; } }
+//	default { state_entry() { llOwnerSay("start"); f(); llOwnerSay("after"); } }
+//
+// says "start after" as a call and only "start" once inlined -- the same script,
+// two behaviours, with nothing in the source to say which.  A cost model must
+// not make that choice.  ($inline still may: the author asked, and the README
+// says what it costs.)
+func changesState(f *Function) bool {
+	if f == nil || f.Body == nil {
+		return false
+	}
+	found := false
+	f.Body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if _, ok := n.(*SwitchState); ok {
+			found = true
+			return false
+		}
+		return !found
+	})
+	return found
 }
 
 // shouldAutoInline returns true when inlining function f at n call sites

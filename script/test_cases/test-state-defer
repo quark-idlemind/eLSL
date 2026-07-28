@@ -1,0 +1,74 @@
+// A state change inside a FUNCTION is deferred: SL lets the function return,
+// runs the rest of the event handler, and switches when the handler ends.
+// Measured in-world 2026-07-27 (divergence D49, now fixed in the simulator).
+//
+// That makes inlining OBSERVABLE, because inlining moves the statement into the
+// event, where a state change aborts the handler immediately.  Auto-inline
+// therefore declines a function that changes state -- the author did not ask
+// for the behaviour change, and a cost model must not choose it.
+
+NAME:	a state change in a function does not abort the caller
+INPUT:
+	f() { if (1) { state two; } }
+	default { state_entry() { llOwnerSay("start"); f(); llOwnerSay("after"); } }
+	state two { state_entry() { llOwnerSay("in two"); } }
+RESULT:
+	start
+	after
+	in two
+
+NAME:	the last deferred state change wins
+INPUT:
+	f1() { if (1) { state two; } }
+	f2() { if (1) { state three; } }
+	default { state_entry() { llOwnerSay("start"); f1(); f2(); llOwnerSay("end"); } }
+	state two { state_entry() { llOwnerSay("in two"); } }
+	state three { state_entry() { llOwnerSay("in three"); } }
+RESULT:
+	start
+	end
+	in three
+
+NAME:	an event-level state change aborts at once and overrides a pending one
+INPUT:
+	f() { if (1) { state two; } }
+	default { state_entry() { llOwnerSay("start"); f(); llOwnerSay("mid"); state three; llOwnerSay("not reached"); } }
+	state two { state_entry() { llOwnerSay("in two"); } }
+	state three { state_entry() { llOwnerSay("in three"); } }
+RESULT:
+	start
+	mid
+	in three
+
+// The emission check for the same rule: with auto-inline on, a function that
+// changes state keeps its call site.  Inlining it would say only "start".
+NAME:	auto-inline declines a function that changes state
+INPUT:
+	#pragma auto-inline
+	f() { if (1) { state two; } }
+	default { state_entry() { llOwnerSay("start"); f(); llOwnerSay("after"); } }
+	state two { state_entry() { llOwnerSay("in two"); } }
+OUTPUT:
+	f() {
+	    if (1) {
+	        state two;
+	    }
+	}
+
+	default {
+	    state_entry() {
+	        llOwnerSay("start");
+	        f();
+	        llOwnerSay("after");
+	    }
+	}
+
+	state two {
+	    state_entry() {
+	        llOwnerSay("in two");
+	    }
+	}
+RESULT:
+	start
+	after
+	in two

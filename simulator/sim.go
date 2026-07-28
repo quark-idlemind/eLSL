@@ -22,13 +22,24 @@ type listenRecord struct {
 
 // Sim is an LSL script simulator.
 type Sim struct {
-	scr        *script.Script
-	globals    *Env
-	state      string
-	states     map[string]*script.State
-	funcs      map[string]*script.Function
-	builtins   map[string]func(*Sim, []Value) Value
-	ch         chan any    // buffered queue carrying Event or stopEvent (capacity 64)
+	scr      *script.Script
+	globals  *Env
+	state    string
+	states   map[string]*script.State
+	funcs    map[string]*script.Function
+	builtins map[string]func(*Sim, []Value) Value
+	ch       chan any // buffered queue carrying Event or stopEvent (capacity 64)
+
+	// A state change made inside a FUNCTION does not abort the handler in SL:
+	// the function returns, the rest of the event handler runs, and the switch
+	// happens when the handler ends (measured in-world 2026-07-27; divergence
+	// D49).  Executed directly in an EVENT it aborts immediately.  callDepth
+	// tells the two apart, and pendingState carries the deferred switch -- the
+	// LAST one set wins, and an event-level change overrides it.
+	callDepth    int
+	pendingState string
+	hasPending   bool
+
 	stopped    atomic.Bool // set true when the script is terminated
 	Out        io.Writer   // output for llSay/llOwnerSay etc.
 	Prim       *PrimBase   // prim this script is running inside (convenience accessor)
@@ -762,16 +773,32 @@ func (s *Sim) execEvent(e *script.Event, args []Value) {
 	defer func() {
 		if r := recover(); r != nil {
 			if ss, ok := r.(stateSignal); ok {
+				// An event-level state change aborts the handler here and now,
+				// and it wins over anything a function left pending.
+				s.hasPending, s.pendingState = false, ""
 				s.switchState(ss.name)
 				return
 			}
 			if _, ok := r.(returnSignal); ok {
+				s.applyPendingState()
 				return
 			}
 			panic(r)
 		}
+		s.applyPendingState()
 	}()
 	s.execBlock(e.Body, env)
+}
+
+// applyPendingState performs the state change a function requested, now that
+// the event handler has finished.  See the Sim fields for the measured rule.
+func (s *Sim) applyPendingState() {
+	if !s.hasPending {
+		return
+	}
+	name := s.pendingState
+	s.hasPending, s.pendingState = false, ""
+	s.switchState(name)
 }
 
 func (s *Sim) switchState(name string) {
@@ -939,7 +966,11 @@ func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
 	}
 	result := Value{}
 	func() {
+		// Inside a call, a state change is deferred rather than unwinding the
+		// handler (see the Sim fields); callDepth is what execStatement checks.
+		s.callDepth++
 		defer func() {
+			s.callDepth--
 			if r := recover(); r != nil {
 				if rs, ok := r.(returnSignal); ok {
 					result = rs.val

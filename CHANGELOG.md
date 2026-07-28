@@ -8,6 +8,20 @@ Second Life is stated, it was measured against the live grid, not taken from
 the documentation -- more than once the documentation, and the local copy of
 SL's own compiler, turned out to be wrong.
 
+## Unreleased
+
+### Fixed
+
+- **`auto-inline` no longer inlines a function that changes state.**  A state
+  change inside a function is deferred until the event handler ends, while one
+  in an event aborts the handler immediately -- so inlining changed observable
+  behaviour, and the cost model was making that choice silently.  `$inline`
+  still inlines (the author asked); the README says what it costs.
+- **The simulator models deferred state changes** (divergence D49, measured
+  in-world): a state change in a function lets the handler finish, the last
+  pending one wins, and an event-level change overrides them and aborts at once.
+  `--sim` output for such scripts now matches Second Life.
+
 ## v0.10.1 -- 2026-07-27
 
 ### Added

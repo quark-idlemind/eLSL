@@ -181,6 +181,13 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 		// no-op; handled by execBlock's label map
 
 	case *script.SwitchState:
+		if s.callDepth > 0 {
+			// In a function: record it and keep going.  The handler runs to
+			// completion and the switch happens at the end; the last one set
+			// wins (D49).
+			s.pendingState, s.hasPending = n.Name, true
+			return
+		}
 		panic(stateSignal{n.Name})
 
 	case *script.Function:

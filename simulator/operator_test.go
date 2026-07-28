@@ -4048,3 +4048,49 @@ func TestZeroValueKeyNotNullKey(t *testing.T) {
 		t.Errorf("default key: got %q, want \"0 []\"", got)
 	}
 }
+
+// -- deferred state changes (D49) ---------------------------------------------
+
+// A state change inside a FUNCTION does not abort the event handler.  SL lets
+// the function return, runs the rest of the handler, and switches when the
+// handler ends; a state change directly in an EVENT aborts on the spot.  All
+// four cases below were measured in-world 2026-07-27 before being encoded here.
+func TestSwitchState_deferredFromFunction(t *testing.T) {
+	src := `f() { if (1) { state two; } }
+default { state_entry() { llOwnerSay("start"); f(); llOwnerSay("after"); } }
+state two { state_entry() { llOwnerSay("in two"); } }`
+	if got, want := runScript(t, src), "start\nafter\nin two"; got != want {
+		t.Errorf("got %q, want %q -- the handler must finish before the switch", got, want)
+	}
+}
+
+func TestSwitchState_deferredFromNestedCall(t *testing.T) {
+	src := `inner() { if (1) { state two; } }
+outer() { inner(); llOwnerSay("after inner"); }
+default { state_entry() { llOwnerSay("start"); outer(); llOwnerSay("end"); } }
+state two { state_entry() { llOwnerSay("in two"); } }`
+	if got, want := runScript(t, src), "start\nafter inner\nend\nin two"; got != want {
+		t.Errorf("got %q, want %q -- depth does not matter", got, want)
+	}
+}
+
+func TestSwitchState_lastDeferredWins(t *testing.T) {
+	src := `f1() { if (1) { state two; } }
+f2() { if (1) { state three; } }
+default { state_entry() { llOwnerSay("start"); f1(); f2(); llOwnerSay("end"); } }
+state two { state_entry() { llOwnerSay("in two"); } }
+state three { state_entry() { llOwnerSay("in three"); } }`
+	if got, want := runScript(t, src), "start\nend\nin three"; got != want {
+		t.Errorf("got %q, want %q -- the last pending state change wins", got, want)
+	}
+}
+
+func TestSwitchState_eventLevelBeatsPending(t *testing.T) {
+	src := `f() { if (1) { state two; } }
+default { state_entry() { llOwnerSay("start"); f(); llOwnerSay("mid"); state three; llOwnerSay("not reached"); } }
+state two { state_entry() { llOwnerSay("in two"); } }
+state three { state_entry() { llOwnerSay("in three"); } }`
+	if got, want := runScript(t, src), "start\nmid\nin three"; got != want {
+		t.Errorf("got %q, want %q -- an event-level change aborts now and overrides the pending one", got, want)
+	}
+}
