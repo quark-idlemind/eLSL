@@ -4321,3 +4321,40 @@ state two { state_entry() { llOwnerSay("state two"); } }`
 		t.Errorf("got %q,\nwant %q -- b2 is skipped, but f2 and the handler continue", got, want)
 	}
 }
+
+// A reset called from INSIDE a function must not corrupt callDepth.  resetScript
+// used to zero it at the call site, but resetSignal has not finished unwinding
+// there -- it still passes through one callFunction defer per active call, and
+// each decrements.  The count went negative, and a negative count made the next
+// `state` inside a function read as event-level: the handler aborted on the spot
+// instead of deferring, silently undoing D49 for the rest of the run.
+//
+// Guards the deferral AFTER a reset, at two call depths.  Linkset data carries
+// the phase across the reset, since globals do not survive it (D52).
+func TestResetScript_fromFunctionKeepsDeferralWorking(t *testing.T) {
+	for _, tc := range []struct{ name, reset string }{
+		{"depth1", `r() { llResetScript(); }`},
+		{"depth2", `inner() { llResetScript(); }
+r() { inner(); }`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := tc.reset + `
+f() { if (1) { state two; } }
+default { state_entry() {
+    if (llLinksetDataRead("ph") == "") {
+        llLinksetDataWrite("ph", "1");
+        llOwnerSay("phase1");
+        r();
+        llOwnerSay("NOT REACHED");
+    }
+    llOwnerSay("phase2");
+    f();
+    llOwnerSay("after call"); } }
+state two { state_entry() { llOwnerSay("in two"); } }`
+			want := "phase1\nphase2\nafter call\nin two"
+			if got := runScript(t, src); got != want {
+				t.Errorf("got %q,\nwant %q -- the state change must still DEFER after a reset", got, want)
+			}
+		})
+	}
+}

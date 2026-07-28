@@ -622,7 +622,6 @@ func (s *Sim) resetScript() {
 	// A reset supersedes a state change a function left pending, whether it
 	// would have landed in default or anywhere else.
 	s.hasPending, s.pendingState = false, ""
-	s.callDepth = 0
 	s.resetGen++
 
 	// A freshly loaded script has an empty queue.  This also discards the
@@ -853,6 +852,16 @@ func (s *Sim) execEvent(e *script.Event, args []Value) {
 			if _, ok := r.(resetSignal); ok {
 				// llResetScript already cleared any pending state and queued
 				// state_entry; the handler simply stops here.
+				//
+				// callDepth is zeroed HERE and not in resetScript, because the
+				// unwinding is not finished until now: resetSignal passes
+				// through one callFunction defer per active call, and each
+				// decrements.  Zeroing at the call site drove the count
+				// NEGATIVE (once per frame the reset was nested in), and a
+				// negative count made the next `state` inside a function read
+				// as event-level -- aborting the whole handler instead of
+				// deferring, silently undoing D49 for the rest of the run.
+				s.callDepth = 0
 				return
 			}
 			panic(r)
