@@ -172,7 +172,9 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 					st.Expr.Walk(DepthFirst, nil, w.sweep)
 				}
 			case *SwitchState:
-				elide = true
+				// Deliberately NOT terminating: see SweepBlock.  Treating it as
+				// terminating elides the `return` after a state change, and SL's
+				// syntactic all-paths-return check then rejects the function.
 			case *Block:
 				st.Walk(DepthFirst, nil, w.sweep)
 				elide = st.returns

@@ -1,0 +1,324 @@
+// How SL treats `state X;`, measured by 17 in-world probes on 2026-07-27
+// (scripts written straight into a script slot, bypassing lslcomp, watched for
+// chat).  [Tasks C5 and C6; audit D2]
+//
+// An UNDEFINED state name is refused everywhere -- event or function, bare or
+// nested.  CheckStates reports it.
+//
+// A state change in a global FUNCTION is refused only where SL's checker looks:
+// statement lists, bare blocks, and BOTH branches of an if/else.  It never
+// descends into an if-WITHOUT-else body or a loop body, so one of those
+// ancestors anywhere on the path makes the state change legal -- a constant
+// condition shields exactly as well as a variable one.
+//
+// ShieldStateChanges therefore wraps a state change SL would refuse in
+// `if (1) { ... }`, the smallest transparent change that works.  Only the
+// offending STATEMENT is wrapped: wrapping a value-returning function's whole
+// body makes SL's all-paths-return check fail (measured), while wrapping just
+// the statement leaves every return where it was.
+
+
+// SL refuses the bare form; the wrapper hides it from the checker.
+NAME:	a bare state change in a function is shielded
+INPUT:
+	f() { llOwnerSay("a"); state two; }
+	default { state_entry() { f(); } }
+	state two { state_entry() { llOwnerSay("two"); } }
+OUTPUT:
+	f() {
+	    llOwnerSay("a");
+	    if (1) {
+	        state two;
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        f();
+	    }
+	}
+
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+
+NAME:	a bare block does not shield, so the wrap is added
+INPUT:
+	f() { { state two; } }
+	default { state_entry() { f(); } }
+	state two { state_entry() { llOwnerSay("two"); } }
+OUTPUT:
+	f() {
+	    if (1) {
+	        state two;
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        f();
+	    }
+	}
+
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+
+
+// SL walks BOTH branches of an if/else, the then-branch included.
+NAME:	an if/else branch does not shield either
+INPUT:
+	f(integer i) { if (i) { llOwnerSay("no"); } else { state two; } }
+	default { state_entry() { f(llGetUnixTime()); } }
+	state two { state_entry() { llOwnerSay("two"); } }
+OUTPUT:
+	f(integer i) {
+	    if (i) {
+	        llOwnerSay("no");
+	    } else {
+	        if (1) {
+	            state two;
+	        }
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        f(llGetUnixTime());
+	    }
+	}
+
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+
+NAME:	an if without else already shields: nothing is added
+INPUT:
+	#pragma no-optimize
+	f(integer i) { if (i) { state two; } }
+	default { state_entry() { f(llGetUnixTime()); } }
+	state two { state_entry() { llOwnerSay("two"); } }
+OUTPUT:
+	f(integer i) {
+	    if (i) {
+	        state two;
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        f(llGetUnixTime());
+	    }
+	}
+
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+
+NAME:	a loop body already shields: nothing is added
+INPUT:
+	#pragma no-optimize
+	f(integer i) { while (i) { state two; } }
+	default { state_entry() { f(llGetUnixTime()); } }
+	state two { state_entry() { llOwnerSay("two"); } }
+OUTPUT:
+	f(integer i) {
+	    while (i) {
+	        state two;
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        f(llGetUnixTime());
+	    }
+	}
+
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+
+
+// One shielding ancestor anywhere on the path is enough, at any depth.
+// Adding an else to that inner if flips the script to refused -- that pair is
+// what pinned the rule.
+NAME:	an if without else nested in an if/else shields
+INPUT:
+	#pragma no-optimize
+	f(integer i) { if (!i) { llOwnerSay("z"); } else { if (i > 0) { state two; } } }
+	default { state_entry() { f(llGetUnixTime()); } }
+	state two { state_entry() { llOwnerSay("two"); } }
+OUTPUT:
+	f(integer i) {
+	    if (!i) {
+	        llOwnerSay("z");
+	    } else {
+	        if (i > 0) {
+	            state two;
+	        }
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        f(llGetUnixTime());
+	    }
+	}
+
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+
+
+// Folding it would unshield the state change and emit a script SL refuses
+// (optimize-const.go declines the fold).
+NAME:	an always-true if guarding a state change is not folded away
+INPUT:
+	f(integer i) { if (1) { state two; } }
+	default { state_entry() { f(1); } }
+	state two { state_entry() { llOwnerSay("two"); } }
+OUTPUT:
+	f(integer i) {
+	    if (1) {
+	        state two;
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        f(1);
+	    }
+	}
+
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+
+
+// The stable way to change state from a function: it does not lean on the
+// checker quirk at all.
+NAME:	an $inline function may change state: the body lands in an event
+INPUT:
+	$inline go() { state two; }
+	default { state_entry() { llOwnerSay("hi"); go(); } }
+	state two { state_entry() { llOwnerSay("two"); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	        state two;
+	    }
+	}
+
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+
+NAME:	code after a state change is kept, not elided
+INPUT:
+	default { state_entry() { llOwnerSay("before"); state two; llOwnerSay("after"); } }
+	state two { state_entry() { llOwnerSay("two"); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("before");
+	        state two;
+	        llOwnerSay("after");
+	    }
+	}
+
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+
+// Nothing after a state change runs, but SL's all-paths-return check is
+// syntactic and does not know that.  Eliding the code after a state change
+// removes the very `return` the check looks for:
+//
+//	integer f(integer x) { if (1) { state two; } return 1; }   compiles in SL
+//	integer f(integer x) { if (1) { state two; } }             does not
+//
+// (both measured in-world 2026-07-27).  Keeping it costs a few dead bytes in
+// the rare function that writes code after a state change.
+NAME:	a return after a state change survives, so the function still compiles
+INPUT:
+	integer f(integer x) { state two; return 1; }
+	default { state_entry() { llOwnerSay((string)f(llGetUnixTime())); } }
+	state two { state_entry() { llOwnerSay("two"); } }
+OUTPUT:
+	integer f(integer x) {
+	    if (1) {
+	        state two;
+	    }
+	    return 1;
+	}
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(llGetUnixTime()));
+	    }
+	}
+
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+
+NAME:	a state change in elided dead code is not reported
+INPUT:
+	default { state_entry() { llOwnerSay("hi"); return; state nosuchstate; } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	    }
+	}
+
+
+NAME:	a state change to an undefined state is an error
+INPUT:
+	default { state_entry() { llOwnerSay("hi"); state nosuchstate; } }
+ERROR:
+	state nosuchstate is not defined
+
+NAME:	an undefined state is an error from a non-default state too
+INPUT:
+	default { state_entry() { state two; } }
+	state two { state_entry() { state gone; } }
+ERROR:
+	state gone is not defined
+
+// An undefined state is refused even where a DEFINED one would be shielded:
+// the name check does not care about position (probed in-world).
+NAME:	an undefined state inside a shielding if is still an error
+INPUT:
+	f(integer i) { if (i) { state nosuchstate; } }
+	default { state_entry() { f(llGetUnixTime()); } }
+ERROR:
+	state nosuchstate is not defined

@@ -389,6 +389,17 @@ func (s *Script) Optimize1() {
 				}
 			}
 			if isTrue(t.Expr) {
+				// An always-taken if inside a FUNCTION may be the only thing
+				// making a state change legal: SL's checker does not descend
+				// into an if-without-else, so `if (1) { state two; }` compiles
+				// where a bare `state two;` does not (see CheckStates).
+				// Replacing the if with its body unshields the state change and
+				// the emitted script stops compiling in SL -- a working program
+				// turned into a rejected one.  Keep the if; it costs a few bytes
+				// in the rare function that changes state.
+				if shieldsStateChangeInFunction(t, chain) {
+					break
+				}
 				t.Else = nil // The else will never be called.
 				if hasSideEffect(t.Expr) {
 					if Replace(t, &Block{

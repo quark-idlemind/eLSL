@@ -157,6 +157,8 @@ func (s *Script) Translate() (okay bool) {
 		// cannot work, and CheckErrors -- which consumes the node -- never
 		// runs, so reject its use here with a clear message rather than letting
 		// the raw $error(...) leak into the output.
+		s.ShieldStateChanges()
+		s.CheckStates()
 		s.RejectErrorsNoOpt()
 		// With the optimizer off nothing is elided, so every function is in
 		// use: resolve each $used to TRUE (see optimize-used.go) and fire
@@ -315,5 +317,10 @@ func (s *Script) Optimize() {
 	// earlier run would just have them swept back out.
 	s.TerminateFallThroughFunctions()
 	s.ShrinkNames()
+	// Last, on the final tree: shield any state change SL would refuse in the
+	// position it ended up in, then check what is actually about to be emitted
+	// (see ShieldStateChanges and CheckStates).
+	s.ShieldStateChanges()
+	s.CheckStates()
 	reparent(s)
 }

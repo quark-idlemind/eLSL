@@ -319,9 +319,21 @@ func SweepBlock(b *Block, start int) {
 	for _, s := range b.Statements[start:] {
 		Sweep(s)
 		switch s.(type) {
-		case *Break, *Jump, *SwitchState, *Return:
+		case *Break, *Jump, *Return:
 			return
 		}
+		// A *SwitchState is NOT in that list, though nothing after a state
+		// change runs.  SL's all-paths-return check is syntactic and does not
+		// know that: sweeping the code after a state change removes the very
+		// `return` the check is looking for, and
+		//
+		//	integer f(integer x) { if (1) { state two; } return 1; }
+		//
+		// compiles in SL while the same function without that return does not
+		// (both measured in-world 2026-07-27).  eLSL lets a state change appear
+		// anywhere in a function (see ShieldStateChanges), so this is reachable
+		// from ordinary code, and the cost of keeping it is a few dead bytes in
+		// the rare function that writes code after a state change.
 	}
 }
 

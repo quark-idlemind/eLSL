@@ -8,7 +8,7 @@ INPUT:	foo("")
 		while(n++ < 10);
 		if (n++);
 		if (n) {
-			state newstate;
+			return;
 		}
 		if (n) {
 			foo(s);
@@ -25,7 +25,7 @@ OUTPUT:
 	    }
 	    ++n;
 	    if (n) {
-	        state newstate;
+	        return;
 	    }
 	    if (n) {
 	        jump L_00001;

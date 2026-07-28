@@ -366,7 +366,7 @@ INPUT:
 			s += "y";
 		}
 		llOwnerSay("this");
-		state new;
+		return;
 		llOwnerSay("that");
 	}
 	default { state_entry() { foo(""); } }
@@ -381,7 +381,6 @@ OUTPUT:
 	    }
 	    @ L_00001;
 	    llOwnerSay("this");
-	    state new;
 	}
 
 
