@@ -1268,7 +1268,10 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		s.hasPending, s.pendingState = false, ""
 		// Re-trigger state_entry on current state
 		s.EnqueueEvent("state_entry")
-		panic(returnSignal{})
+		// resetSignal, not returnSignal: a returnSignal is caught at the
+		// nearest function boundary, which let the CALLER carry on and try to
+		// use a value the call never produced.
+		panic(resetSignal{})
 	}
 	// Script run-state control over scripts in the same prim (Phase 2 G7).
 	m["llSetScriptState"] = func(s *Sim, args []Value) Value {

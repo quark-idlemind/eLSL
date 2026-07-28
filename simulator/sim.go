@@ -783,6 +783,11 @@ func (s *Sim) execEvent(e *script.Event, args []Value) {
 				s.applyPendingState()
 				return
 			}
+			if _, ok := r.(resetSignal); ok {
+				// llResetScript already cleared any pending state and queued
+				// state_entry; the handler simply stops here.
+				return
+			}
 			panic(r)
 		}
 		s.applyPendingState()
@@ -1004,6 +1009,14 @@ func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
 		}()
 		s.execBlock(fn.Body, env)
 	}()
+	// A function aborted by a state change never reached its `return`, so it
+	// yields the RETURN TYPE'S ZERO VALUE -- measured in-world 2026-07-28,
+	// `"Calling F: " + f()` prints "Calling F: " with nothing after it when f
+	// changes state.  Without this the caller receives an empty Value and any
+	// use of it panics in applyArith.
+	if result.Kind() == 0 && fn.Return != 0 {
+		result = ZeroValue(fn.Return)
+	}
 	// Returning an int from a float-typed function promotes it.
 	return coerce(result, Kind(fn.Return))
 }

@@ -182,11 +182,20 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 
 	case *script.SwitchState:
 		if s.callDepth > 0 {
-			// In a function: record it and keep going.  The handler runs to
-			// completion and the switch happens at the end; the last one set
-			// wins (D49).
+			// Inside a function: record the change, then ABORT THE FUNCTION.
+			// Measured in-world 2026-07-28 --
+			//
+			//	string f() { if (1) { llOwnerSay("f1"); state two; }
+			//	             llOwnerSay("f2"); return "rvalue"; }
+			//
+			// prints f1 and NOT f2, and the call yields the type's zero value
+			// ("Calling F: " with nothing after it).  The CALLER keeps running,
+			// and the switch happens when the handler ends.  Unwinding stops at
+			// the nearest function boundary, so an outer function continues too
+			// (probed separately).  This used to fall through and keep
+			// executing the function body, which ran f2 and returned "rvalue".
 			s.pendingState, s.hasPending = n.Name, true
-			return
+			panic(returnSignal{})
 		}
 		panic(stateSignal{n.Name})
 

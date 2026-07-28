@@ -790,10 +790,15 @@ default { state_entry() { go(); } }   // emits: state_entry() { state two; }
 ```
 
 Note what that does to WHEN the state change happens.  A state change inside a
-function is **deferred**: the function returns, the rest of the event handler
-runs, and the switch happens when the handler ends.  One executed directly in an
-event **aborts the handler on the spot**.  Inlining moves the statement from the
-first case to the second:
+function is **deferred**: it ends THAT FUNCTION on the spot, the caller carries
+on, and the switch happens when the handler ends.  One executed directly in an
+event **aborts the whole handler** immediately.  Inlining moves the statement
+from the first case to the second:
+
+Because the function ends there, a value-returning one yields its return type's
+zero value to the caller -- `"got " + f()` prints `got ` when f changes state,
+not the value f would have returned.  Statements after the state change in that
+function never run.
 
 ```
 f() { if (1) { state two; } }

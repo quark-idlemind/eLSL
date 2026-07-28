@@ -16,5 +16,11 @@ type returnSignal struct{ val Value }
 type jumpSignal struct{ label string }
 type stateSignal struct{ name string }
 
+// resetSignal unwinds llResetScript.  Unlike returnSignal it is NOT caught at a
+// function boundary: measured in-world 2026-07-28, llResetScript takes effect
+// IMMEDIATELY -- a call in the middle of an expression never yields a value and
+// the whole handler stops, so the signal has to reach execEvent.
+type resetSignal struct{}
+
 // stopEvent is sent on Sim.ch to terminate the Run loop (e.g. by llRemoveInventory).
 type stopEvent struct{}

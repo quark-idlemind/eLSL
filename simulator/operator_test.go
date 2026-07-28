@@ -4159,3 +4159,72 @@ state two { state_entry() { llOwnerSay("IN TWO"); } }`
 		t.Errorf("got %q,\nwant %q -- llResetScript discards the pending state change", got, want)
 	}
 }
+
+// A state change inside a value-returning function ABORTS that function: the
+// code after it never runs and the call yields the return type's ZERO value,
+// while the CALLER carries on and the switch happens at handler end.  Measured
+// in-world 2026-07-28 -- the sim used to run the rest of the function and
+// return its real value.
+func TestSwitchState_abortsFunctionWithZeroReturn(t *testing.T) {
+	src := `string f() {
+    if (1) { llOwnerSay("f1"); state two; }
+    llOwnerSay("f2");
+    return "rvalue";
+}
+default { state_entry() {
+    llOwnerSay("Newly Entered");
+    llOwnerSay("Calling F: " + f());
+    llOwnerSay("After Call"); } }
+state two { state_entry() { llOwnerSay("state two"); } }`
+	want := "Newly Entered\nf1\nCalling F: \nAfter Call\nstate two"
+	if got := runScript(t, src); got != want {
+		t.Errorf("got %q,\nwant %q -- f2 must not run and the call yields \"\"", got, want)
+	}
+}
+
+// llResetScript takes effect IMMEDIATELY, even mid-expression inside a call:
+// the rest of the function, the expression that called it, and the rest of the
+// handler are all abandoned.  The sim used to unwind only to the function
+// boundary, so the caller resumed with a value the call never produced and
+// panicked in applyArith.
+func TestResetScript_abortsWholeHandlerFromInsideCall(t *testing.T) {
+	src := `string f() {
+    llOwnerSay("f1");
+    llResetScript();
+    llOwnerSay("f2");
+    return "rvalue";
+}
+default { state_entry() {
+    llOwnerSay("Newly Entered");
+    if (llLinksetDataRead("entered") == "") {
+        llLinksetDataWrite("entered", "yes");
+        llOwnerSay("Calling F: " + f());
+        llOwnerSay("After Call");
+    }
+    llOwnerSay("After if"); } }`
+	want := "Newly Entered\nf1\nNewly Entered\nAfter if"
+	if got := runScript(t, src); got != want {
+		t.Errorf("got %q,\nwant %q -- the reset abandons the call, the expression and the handler", got, want)
+	}
+}
+
+// Only the function that CHANGES state ends early.  b() stops at the state
+// change, but its caller f() runs to completion, the event handler finishes,
+// and the switch happens at the end.  Measured in-world 2026-07-28.
+func TestSwitchState_onlyTheChangingFunctionEndsEarly(t *testing.T) {
+	src := `b() { llOwnerSay("b1"); if (1) { state two; } llOwnerSay("b2"); }
+f() { llOwnerSay("f1"); b(); llOwnerSay("f2"); }
+default { state_entry() {
+    llOwnerSay("Newly Entered");
+    if (llLinksetDataRead("entered") != "two") {
+        llLinksetDataWrite("entered", "two");
+        f();
+        llOwnerSay("After state");
+    }
+    llOwnerSay("After if"); } }
+state two { state_entry() { llOwnerSay("state two"); } }`
+	want := "Newly Entered\nf1\nb1\nf2\nAfter state\nAfter if\nstate two"
+	if got := runScript(t, src); got != want {
+		t.Errorf("got %q,\nwant %q -- b2 is skipped, but f2 and the handler continue", got, want)
+	}
+}
