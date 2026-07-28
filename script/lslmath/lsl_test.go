@@ -167,9 +167,10 @@ func TestLLLog10(t *testing.T) {
 		// 0x3ede5bd8, which is what this implementation already computes.  The
 		// tolerance was hiding a wrong EXPECTATION -- exactly the failure mode
 		// where both machines pass and neither is checked against the grid.
-		// Kept at ulp: 1 only in case arm64 contracts the Log polynomial into
-		// an FMA; if it produces 0x3ede5bd8 too, drop this to 0.
-		{2.7182818, 0.43429446, 1},
+		// Checked on arm64 as well: it also produces 0x3ede5bd8, so nothing
+		// contracts inside the Log polynomial and no tolerance is needed.
+		// Exact on both architectures and equal to the grid.
+		{2.7182818, 0.43429446, 0},
 	}
 	for _, c := range cases {
 		checkF32(t, "LLLog10", LLLog10(c.in), c.want, c.ulp)
