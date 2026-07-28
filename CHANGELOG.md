@@ -10,6 +10,30 @@ SL's own compiler, turned out to be wrong.
 
 ## Unreleased
 
+### Added
+
+- **elslc warns about a call to a builtin Linden Lab has deprecated.**  These
+  still compile in Second Life, so it is a warning, but several of them only
+  report an error at runtime, and the silence shipped a real bug to in-world
+  testing once (`llRemoteLoadScript`).  The list comes from the upstream
+  definitions file, so it tracks Linden Lab rather than drifting; 14 builtins
+  carry the flag today.  One warning per call site, reported late enough that a
+  call dead-code elimination removed stays silent.
+
+  Note the definitions CACHE used to discard the flag, so an existing cache
+  carries no deprecations and the warning stays quiet until that cache next
+  refreshes -- within 24 hours by default, or at once with `--defage=0`.
+
+### Changed
+
+- **A forced `$inline` that cannot be inlined now says why, and what to change.**
+  The refusal named only the call site.  It now identifies the cause -- a loop
+  condition, the braceless body of an `if`/`while`/`for`/`do`, a void function
+  used as an expression, or a hoist that would move side effects ahead of
+  subexpressions LSL evaluates first -- and spells out the rewrite.
+- `llGetExperienceList` is classified as side-effect free, which it is: a call
+  whose result is unused is now elided.  It is itself deprecated upstream.
+
 ### Fixed
 
 - **`auto-inline` no longer inlines a function that changes state.**  A state
@@ -21,6 +45,15 @@ SL's own compiler, turned out to be wrong.
   in-world): a state change in a function lets the handler finish, the last
   pending one wins, and an event-level change overrides them and aborts at once.
   `--sim` output for such scripts now matches Second Life.
+- **A braceless `$warn` no longer leaves an empty `if` behind.**  `if (g)
+  $warn("...")` emitted `if (g) { }`: `CheckWarns` has to replace the directive
+  with a null statement, and it runs after the elision fixpoints, so nothing was
+  left to clean up after it.  The branch is dropped when its condition has no
+  side effects -- `if (f()) $warn(...)` must still call `f()`.
+- **`make side-effect.go` no longer breaks the build.**  The `sideEffectSource`
+  const had been hand-added to the GENERATED file, so regenerating dropped it
+  and the package stopped compiling.  It now lives in the generator, where it
+  belongs -- the same class as the `fake.go`/`ProvComment` regression.
 
 ## v0.10.1 -- 2026-07-27
 
