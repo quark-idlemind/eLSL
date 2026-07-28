@@ -5,7 +5,8 @@ Notable changes to eLSL.  Dates are the day the work landed on `main`.
 Entries say what changes for someone compiling scripts, so a fix that only
 moves bytes around is summarised rather than itemised.  Where a rule about
 Second Life is stated, it was measured against the live grid, not taken from
-the documentation -- twice in this release the documentation was wrong.
+the documentation -- more than once the documentation, and the local copy of
+SL's own compiler, turned out to be wrong.
 
 ## v0.10.1 -- 2026-07-27
 
@@ -46,14 +47,6 @@ the documentation -- twice in this release the documentation was wrong.
 - **The optimizer no longer folds away an always-true `if` that guards a state
   change in a function** -- `if (1) { state two; }` is the idiom for changing
   state from a function, and folding it emitted a script SL refuses.
-- **An incomplete definitions cache no longer fails the compile.**  elslc names
-  every builtin it knows in its internal side-effect declarations, but resolves
-  them against `lsl_definitions.yaml`, which is fetched and cached separately
-  and may legitimately not define one -- an older cache predating a new builtin.
-  That produced hundreds of `$noSideEffect: unknown identifier` errors and no
-  output, with nothing the author could do about it.  An unresolved *generated*
-  declaration is now skipped and the builtin keeps the safe (side-effecting)
-  classification; a `$noSideEffect` you wrote yourself still errors on a typo.
 - Two grammar sites shared one AST node between slots (the literal `1`/`0`
   singletons used by `for()` and `$range`, and the lvalue in the `&=`, `|=`,
   `^=`, `<<=`, `>>=` desugarings).  A node has one parent, so this was a latent
@@ -98,6 +91,96 @@ the documentation -- twice in this release the documentation was wrong.
 - `TestLLEuler2Rot` fails on Intel macOS by 1 ULP.  It is a platform
   floating-point difference, accepted and unrelated to script correctness.
 
-## v0.10.0 and earlier
+## v0.10.0 -- 2026-07-27
 
-Release notes live in the annotated git tags (`git show v0.10.0`).
+First release under the name eLSL, and the first with the operator type table
+verified against the real Second Life compiler.  98 commits since v0.9.0.
+
+### Breaking
+
+- **`--obs` and the identifier-obfuscation pass are removed**, along with
+  `#pragma obfuscate`, `#pragma relabel`, their `-` disable forms, and
+  `#preserve`.  Each is now a hard error.  Use `#pragma shrink-names` instead --
+  it does the same renaming and does it better, choosing the shortest names by
+  reference frequency rather than handing out sequential `_1`, `_2` -- and
+  `$reference` where you used `#preserve`.
+
+  The pass ran after the emitted-output re-parse check, so it had no safety net,
+  and it carried real defects: it could paste `a + ++b` into `a+++b`, which SL
+  reads as `(a++) + b` -- a silent wrong answer -- and it could rename a vector
+  component accessor.  What it added over `shrink-names` was whitespace
+  stripping, which costs no script memory in SL, where the limit is on bytecode
+  rather than source.
+- **`--obs` in elslc is renamed `--encode`.**  The flag also gated the encoded
+  `//64...` upload form, a separate feature that is unaffected; only the flag is
+  renamed for what it does.  elslhelper keeps its own `--obs` and passes
+  `--encode` down, so driving eLSL through the helper needs no change.
+- **The commands are `elslc`, `elslhelper`, `elslimport`, `elslsim`**, and the
+  rc file is `.elslrc`.  `.lslrc` is still read, so existing configurations keep
+  working.
+- **Type checking is stricter where it was wrong.**  The binary-operator table
+  was rewritten against the real compiler, so eLSL now rejects what SL rejects:
+  `integer += float`, `integer -= float`, `integer /= float`,
+  `rotation * scalar` (either order), `vector +/- scalar`, and -- under `--std`
+  -- `&&`/`||` with a non-integer operand.  `vector * vector` is the dot product
+  and yields a float.  Code relying on the old, wrong acceptance now fails to
+  compile; it would not have run correctly in SL.
+
+### Added
+
+- `integer *= float`, matching SL: it computes `i = (integer)(f * i)`,
+  truncating toward zero.  Confirmed in-world.
+- `--std` matches the real compiler across the whole operator/type surface.
+- **An incomplete definitions cache no longer fails the compile.**  elslc names
+  every builtin it knows in its internal side-effect declarations but resolves
+  them against `lsl_definitions.yaml`, which is cached separately and may
+  legitimately not define one -- an older cache predating a new builtin.  That
+  produced hundreds of `$noSideEffect: unknown identifier` errors and no output.
+  An unresolved *generated* declaration is now skipped; a `$noSideEffect` you
+  wrote yourself still errors on a typo.
+
+### Fixed -- silent wrong answers
+
+- An inlined value-returning `$inline` dropped its return-type coercion, so
+  `$inline float half() { return 1; }` used as `half() / 2` did integer division
+  and gave `0` instead of `0.5`.
+- `string + key` was emitted verbatim, which SL rejects outright, so the script
+  would not load.
+- A negative zero in a vector or rotation component lost its sign.
+- Nine builtins with observable side effects were classified as pure, so calls
+  whose results were unused were deleted -- `llVolumeDetect`, `llRotLookAt`,
+  `llGroundRepel`, `llRotTarget`, `llRotTargetRemove` and the experience
+  key-value readers among them.
+- A constant `rotation * scalar` or `vector + scalar` was folded before the type
+  check could reject it.
+- A multi-statement `$inline` in a do-while condition was hoisted out of the
+  loop, computing the condition once.
+
+### Fixed -- the compiler itself
+
+- A self-referential `#define X X` hung the compiler; it now reports an error.
+- `(float)"0"` panicked.
+- A false "missing return statement" rejected valid eLSL.
+- Integer and float literals past 2^63 no longer overflow while being parsed.
+- `$returnSwitch` in a value-returning function, and assignment to a constant,
+  now give clear diagnostics instead of confusing ones or an internal error.
+
+### Known limits at the time
+
+Recorded as they stood at release.  Three have since changed:
+
+- A script with no states emitted nothing and exited 0 -- **fixed in v0.10.1**.
+- "Labels are scoped per function rather than per block, so some valid LSL is
+  rejected" -- **this was wrong**.  It rested on `lslcomp`, an old snapshot of
+  the SL compiler; an in-world probe showed SL scopes labels per body exactly as
+  eLSL does.  The real defect underneath the symptom was a minted label
+  colliding with one the script wrote, **fixed in v0.10.1**.
+- `go test -race ./script` reported races on the layout globals -- still open.
+- The operator table is verified against `lslcomp`, an OLD snapshot that is
+  known wrong in places; see `Documentation/OptimizerSafety.md` section 0.
+  Claims checked in-world are marked as such.
+
+## v0.9.0 and earlier
+
+No release notes.  Those tags are lightweight and carry no message, so
+`git log` between them is the only record.
