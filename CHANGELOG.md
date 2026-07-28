@@ -36,6 +36,11 @@ SL's own compiler, turned out to be wrong.
 
 ### Added
 
+- **`elslhelper --version`**, matching `elslc`.  Both now report the same string
+  from one shared implementation, so a bug report quoting either is comparable.
+  It is answered before the flag machinery runs, so it still works when the
+  config file is missing or malformed -- which is exactly when someone asks.
+
 - **elslc warns about a call to a builtin Linden Lab has deprecated.**  These
   still compile in Second Life, so it is a warning, but several of them only
   report an error at runtime, and the silence shipped a real bug to in-world
@@ -49,6 +54,15 @@ SL's own compiler, turned out to be wrong.
   refreshes -- within 24 hours by default, or at once with `--defage=0`.
 
 ### Changed
+
+- **`--version` no longer prints the commit twice.**  It read
+  `elslc v0.10.1-14-gf33f2dd, built from f33f2dd at ...`; the `-g<hash>` that
+  `git describe` appends is now dropped, giving
+  `elslc v0.10.1-14 built from f33f2dd at ...`.  The commit DISTANCE is kept on
+  purpose -- "v0.10.1-14" is a different claim from "v0.10.1", and a report that
+  blurs them sends someone to the wrong tree -- so a genuine tagged build reads
+  `elslc v0.10.1 built from ...`.  A build made without the Makefile's version
+  stamp now says `devel` rather than an unreadable pseudo-version.
 
 - **A forced `$inline` that cannot be inlined now says why, and what to change.**
   The refusal named only the call site.  It now identifies the cause -- a loop
