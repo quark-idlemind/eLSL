@@ -1923,16 +1923,17 @@ func TestSetPrimParams_truncated(t *testing.T) {
 // -- switchState: unknown state prints error, does not panic ------------------
 
 func TestSwitchState_unknown(t *testing.T) {
-	// Switching to a nonexistent state should print a diagnostic and continue.
+	// A state change to a state the script does not define is a compile error
+	// in SL (verified in-world 2026-07-27), and CheckStates now reports it, so
+	// this can no longer be reached at runtime through valid input.  The
+	// simulator keeps its guard for an unknown state as defence in depth; what
+	// is testable from here is the rejection.  See parseRejects.
 	src := `default { state_entry() {
 		state nonexistent;
 		llOwnerSay("after");
 	} }`
-	got := runScript(t, src)
-	// "after" is NOT printed (state switch panics out of execStmt via stateSignal).
-	// The sim catches it in execEvent. Output contains the [sim] error line.
-	if strings.Contains(got, "after") {
-		t.Error("expected state switch to abort the event handler, but 'after' was printed")
+	if msg := parseRejects(t, src); !strings.Contains(msg, "state nonexistent is not defined") {
+		t.Errorf("state change to an undefined state: got %q, want the not-defined error", msg)
 	}
 }
 

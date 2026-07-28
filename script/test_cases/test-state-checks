@@ -1,0 +1,110 @@
+// CheckStates enforces the two things SL requires of a `state X;`, both
+// VERIFIED IN-WORLD 2026-07-27 by writing the script straight into a script
+// slot (bypassing lslcomp) and watching for chat: the faulty versions never
+// compiled, the fixed versions ran.  [Tasks C5 and C6; audit D2]
+//
+// The check runs on the FINAL tree, after inlining and elision, because that is
+// what SL sees -- which is also what keeps the $inline escape hatch below legal.
+
+NAME:	a state change in a global function is an error
+INPUT:
+	f() { state two; }
+	default { state_entry() { f(); } }
+	state two { state_entry() { llOwnerSay("two"); } }
+ERROR:
+	a global function may not change state
+
+NAME:	a state change to an undefined state is an error
+INPUT:
+	default { state_entry() { llOwnerSay("hi"); state nosuchstate; } }
+ERROR:
+	state nosuchstate is not defined
+
+NAME:	an undefined state is an error from a non-default state too
+INPUT:
+	default { state_entry() { state two; } }
+	state two { state_entry() { state gone; } }
+ERROR:
+	state gone is not defined
+
+// SL has no way to change state from a function, so eLSL's answer is to inline
+// it: the call site becomes the body and the emitted script has no function
+// left.  This is what the C5 diagnostic tells the author to do, so it must
+// work -- the emitted code was run in-world.
+NAME:	an $inline function may change state
+INPUT:
+	$inline go() { state two; }
+	default { state_entry() { llOwnerSay("hi"); go(); } }
+	state two { state_entry() { llOwnerSay("two"); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	        state two;
+	    }
+	}
+
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+
+// With the optimizer OFF nothing is elided, so the callee is emitted as a real
+// function ALONGSIDE its inlined copy -- and a function containing a state
+// change is what SL refuses.  The escape hatch therefore needs the optimizer;
+// saying so beats emitting a script that cannot be uploaded.
+NAME:	--noopt keeps the callee, so its state change is refused
+INPUT:
+	#pragma no-optimize
+	$inline go() { state two; }
+	default { state_entry() { llOwnerSay("hi"); go(); } }
+	state two { state_entry() { llOwnerSay("two"); } }
+ERROR:
+	a global function may not change state
+
+// A state change is a control-flow terminator: what follows it in the same
+// block is unreachable and is elided.  (test-break, test-if and test-loop used
+// to cover this with an UNDEFINED state inside a function -- both of the things
+// checked above -- and were migrated to a plain `return` when this landed.)
+NAME:	code after a state change is unreachable
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("before");
+	        state two;
+	        llOwnerSay("after");
+	    }
+	}
+	state two { state_entry() { llOwnerSay("two"); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("before");
+	        state two;
+	    }
+	}
+
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+
+// Dead code is elided before the check runs, so a fault the emitted script
+// cannot contain is not reported.
+NAME:	a state change in elided dead code is not reported
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	        return;
+	        state nosuchstate;
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	    }
+	}

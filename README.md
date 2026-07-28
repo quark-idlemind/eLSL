@@ -713,6 +713,33 @@ Labels the compiler mints for itself (`$break`, `$continue`, inlining) are named
 `L_00001`, `L_00002`, ... and skip any name the script already uses, so writing
 `@L_00001` yourself is safe.
 
+### State Changes
+
+`state X;` must name a state the script defines, and may only appear in an event
+handler -- Second Life refuses to compile a script that breaks either rule
+("Global functions can't change state"), so elslc reports both rather than
+letting the upload do it:
+
+```
+state nosuchstate;              // error: state nosuchstate is not defined
+f() { state two; }              // error: a global function may not change state
+```
+
+A function that must change state can be `$inline`: the call site is replaced by
+the body, so the emitted script has no function left to complain about.
+
+```
+$inline go() { state two; }
+default { state_entry() { go(); } }   // emits: state_entry() { state two; }
+```
+
+That needs the optimizer: under `--noopt` / `--pp` nothing is elided, so the
+callee is emitted as a real function beside its inlined copy and the state
+change is refused.
+
+Both checks look at the FINAL script, so a state change in code that was elided
+as unreachable is not reported -- it is not in the output either.
+
 ## Inline Functions
 
 Mark a function `$inline` and every call site is replaced by the function
