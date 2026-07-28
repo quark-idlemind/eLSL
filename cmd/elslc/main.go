@@ -33,7 +33,7 @@ type elslcFlags struct {
 	Comment     bool          `getopt:"-c --comment include original source as a comment"`
 	Errors      bool          `getopt:"-e --errors include errors as comments"`
 	Elides      bool          `getopt:"--elides show all elides"`
-	CXRef       bool          `getopt:"--cxref show identifier cross referene"`
+	CXRef       bool          `getopt:"--cxref show identifier cross reference"`
 	Encode      bool          `getopt:"--encode encode the --comment source blob instead of emitting it as plain text"`
 	Decode      bool          `getopt:"--decode just decode the input"`
 	Path        string        `getopt:"--path=PATH set source path to PATH"`
@@ -44,10 +44,11 @@ type elslcFlags struct {
 	RC          string        `getopt:"--rc=PATH use PATH as the .elslrc instead of searching"`
 	Info        bool          `getopt:"--info show additional information"`
 	Standard    bool          `getopt:"--std only accept standard LSL"`
-	NoOpt       bool          `getopt:"--noopt do not optimizations"`
-	PrettyPrint bool          `getopt:"--pp pritty print (--std and --noopt)"`
+	NoOpt       bool          `getopt:"--noopt do not optimize"`
+	PrettyPrint bool          `getopt:"--pp pretty print (--std and --noopt)"`
 	Attribute   bool          `getopt:"--attribute -a annotate output with #path/#line source directives"`
 	Deps        bool          `getopt:"--deps emit a '//# depend:' line for each included file"`
+	Version     bool          `getopt:"--version show the version and exit"`
 }
 
 func defaultFlags() *elslcFlags {
@@ -228,6 +229,13 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags, set, args, exitCode := parseArgs(argv, stderr)
 	if exitCode != 0 {
 		return exitCode
+	}
+	// Before anything that can fail (rc files, definitions, the source itself):
+	// asking a broken installation for its version is exactly when the answer
+	// matters most.
+	if flags.Version {
+		fmt.Fprintln(stdout, versionLine())
+		return 0
 	}
 	if len(args) == 0 {
 		if flags.Path != "" {

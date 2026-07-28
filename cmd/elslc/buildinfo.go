@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/quark-idlemind/elsl/internal/sigcomment"
@@ -105,4 +107,65 @@ func buildStamp() string {
 // testable.
 func compileStamp(now time.Time) string {
 	return fmt.Sprintf("%s compiled %s", sigcomment.Prefix, now.Local().Format(stampFormat))
+}
+
+// version is the release this binary claims.  The Makefile sets it at link
+// time from the repository's tags:
+//
+//	go build -ldflags "-X main.version=$(git describe --tags --always --dirty)" ./cmd/elslc
+//
+// A plain `go build` leaves it empty, and versionLine falls back to the module
+// version the toolchain records (a tagged `go install` fills that in), then to
+// "devel".  A bug report has to be able to say which elslc produced the output,
+// and "devel plus a commit" answers that as well as a tag does.
+var version string
+
+// pseudoVersion matches the vX.Y.Z-<timestamp>-<commit> form the toolchain
+// synthesises for an untagged build.
+var pseudoVersion = regexp.MustCompile(`-\d{14}-[0-9a-f]{12}`)
+
+// isReleaseVersion reports whether v is a real tag rather than a synthesised
+// pseudo-version or a placeholder.
+func isReleaseVersion(v string) bool {
+	switch {
+	case v == "", v == "(devel)":
+		return false
+	case pseudoVersion.MatchString(v), strings.Contains(v, "+dirty"):
+		return false
+	}
+	return true
+}
+
+// versionLine is what --version prints: the release, the commit it was built
+// from, and when.  One greppable line, with unknown fields degrading to a word
+// rather than vanishing, so its shape is stable.
+func versionLine() string {
+	v := version
+	if v == "" {
+		// A tagged `go install ...@v0.10.1` records the tag here, which is
+		// worth using.  A local build records a PSEUDO-version instead
+		// (v0.10.1-0.20260727233800-6965c07bd021+dirty) -- unreadable, and it
+		// only repeats the commit printed below, so "devel" plus that commit
+		// says the same thing better.
+		if bi, ok := debug.ReadBuildInfo(); ok && isReleaseVersion(bi.Main.Version) {
+			v = bi.Main.Version
+		}
+	}
+	if v == "" {
+		v = "devel"
+	}
+	from := "unknown commit"
+	if rev, modified, ok := vcsInfo(); ok {
+		from = rev
+		if modified {
+			from += " (modified)"
+		}
+	}
+	built := "unknown build time"
+	if buildTime != "" {
+		built = buildTime
+	} else if t, ok := execModTime(); ok {
+		built = t.Local().Format(stampFormat)
+	}
+	return fmt.Sprintf("elslc %s, built from %s at %s", v, from, built)
 }

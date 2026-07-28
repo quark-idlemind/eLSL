@@ -1,3 +1,8 @@
+# These targets are commands, not files.  (The file targets below -- grammar.go,
+# types_all.go, types_generated.go, side-effect.go -- are real and must stay off
+# this list so their timestamps still decide when to regenerate.)
+.PHONY: all install yyfmt cover auto grammar clean realclean autoy autot autotv
+
 all: side-effect.go grammar.go types_all.go types_generated.go
 
 install: all
