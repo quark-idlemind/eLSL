@@ -4331,6 +4331,13 @@ state two { state_entry() { llOwnerSay("state two"); } }`
 //
 // Guards the deferral AFTER a reset, at two call depths.  Linkset data carries
 // the phase across the reset, since globals do not survive it (D52).
+//
+// The expected output is MEASURED, not derived: both variants were run on the
+// live grid 2026-07-28 (probe V14, explore/verify-v14-reset-then-defer*.lsl)
+// and SL printed exactly `phase1 / phase2 / after call / in two` at depth 1 and
+// at depth 2.  Worth pinning that way round -- the whole point of the bug is
+// that the simulator's own bookkeeping had drifted from the grid, so a want
+// string reasoned out from the simulator's rules would beg the question.
 func TestResetScript_fromFunctionKeepsDeferralWorking(t *testing.T) {
 	for _, tc := range []struct{ name, reset string }{
 		{"depth1", `r() { llResetScript(); }`},
