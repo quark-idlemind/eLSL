@@ -1,9 +1,10 @@
-# VERSION stamps the binary so `elslc --version` can name the build.  git
+# VERSION stamps the binaries so `--version` can name the build.  elslc and
+# elslhelper both report it, from internal/buildinfo, so the two agree.  git
 # describe gives the last tag plus the distance and commit ("v0.10.0-16-gf2b586"),
 # and "-dirty" when the tree has uncommitted changes; a build from a tarball
 # with no git falls back to the module version the toolchain records.
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null)
-LDFLAGS := -ldflags "-X main.version=$(VERSION)"
+LDFLAGS := -ldflags "-X github.com/quark-idlemind/elsl/internal/buildinfo.Version=$(VERSION)"
 
 # Every target here is a command, not a file -- and two of them (elslc,
 # elslsim, ...) share a name with the binary `go build` drops in this
@@ -27,10 +28,10 @@ elslc/install:
 	go install $(LDFLAGS) ./cmd/elslc
 
 elslhelper:
-	go build ./cmd/elslhelper
+	go build $(LDFLAGS) ./cmd/elslhelper
 
 elslhelper/install:
-	go install ./cmd/elslhelper
+	go install $(LDFLAGS) ./cmd/elslhelper
 
 elslimport:
 	go build ./cmd/elslimport

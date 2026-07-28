@@ -18,6 +18,7 @@ import (
 	"github.com/pborman/options"
 
 	"github.com/quark-idlemind/elsl/code"
+	"github.com/quark-idlemind/elsl/internal/buildinfo"
 	"github.com/quark-idlemind/elsl/internal/paths"
 	"github.com/quark-idlemind/elsl/script"
 	"github.com/quark-idlemind/elsl/script/definitions"
@@ -234,7 +235,7 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// asking a broken installation for its version is exactly when the answer
 	// matters most.
 	if flags.Version {
-		fmt.Fprintln(stdout, versionLine())
+		fmt.Fprintln(stdout, buildinfo.VersionLine())
 		return 0
 	}
 	if len(args) == 0 {
@@ -430,8 +431,8 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			stdout.Write(data)
 			fmt.Fprintln(stdout)
 		} else {
-			fmt.Fprintf(stdout, "%s\n", buildStamp())
-			fmt.Fprintf(stdout, "%s\n", compileStamp(time.Now()))
+			fmt.Fprintf(stdout, "%s\n", buildinfo.BuildStamp())
+			fmt.Fprintf(stdout, "%s\n", buildinfo.CompileStamp(time.Now()))
 			fmt.Fprintf(stdout, "%s\n", start)
 			stdout.Write(indent.Bytes([]byte("// "), data))
 			fmt.Fprintf(stdout, "%s\n", stop)

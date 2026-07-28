@@ -1,8 +1,15 @@
-package main
+// Package buildinfo answers "which build is this?" for every eLSL command.
+//
+// It lives here rather than in one command because elslc and elslhelper both
+// need it and must agree: a bug report quoting one has to be comparable with
+// the other.  The ldflags path is
+// github.com/quark-idlemind/elsl/internal/buildinfo.Version -- see the Makefile.
+package buildinfo
 
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime/debug"
 	"strings"
@@ -15,18 +22,18 @@ import (
 // It matches the format used elsewhere in this command.
 const stampFormat = "2006-01-02 15:04:05 MST"
 
-// buildTime optionally records when this binary was linked.  It can be set at
+// BuildTime optionally records when this binary was linked.  It can be set at
 // link time -- note the inner quotes, without which the shell splits the value
 // at its spaces and the linker rejects it:
 //
-//	go build -ldflags "-X 'main.buildTime=$(date '+%Y-%m-%d %H:%M:%S %Z')'" ./cmd/elslc
+//	go build -ldflags "-X 'main.BuildTime=$(date '+%Y-%m-%d %H:%M:%S %Z')'" ./cmd/elslc
 //
 // When it is empty -- which is the normal case, since neither `go build` nor
 // the Makefile sets it -- buildStamp falls back to the executable's
 // modification time.  That is the link time for a binary that has not been
 // copied without preserving timestamps, which is good enough for telling two
 // builds apart.
-var buildTime string
+var BuildTime string
 
 // vcsInfo returns the short commit the binary was built from and whether the
 // working tree was modified at build time.  Both come from the VCS stamping
@@ -84,10 +91,10 @@ func execModTime() (time.Time, bool) {
 //
 // Unknown fields degrade to "unknown" rather than being dropped, so the shape
 // of the line is stable and greppable.
-func buildStamp() string {
+func BuildStamp() string {
 	built := "unknown"
-	if buildTime != "" {
-		built = buildTime
+	if BuildTime != "" {
+		built = BuildTime
 	} else if t, ok := execModTime(); ok {
 		built = t.Local().Format(stampFormat)
 	}
@@ -105,20 +112,20 @@ func buildStamp() string {
 // compileStamp returns the comment recording when this compile ran.  now is
 // passed in rather than read here so the caller controls it, and so this is
 // testable.
-func compileStamp(now time.Time) string {
+func CompileStamp(now time.Time) string {
 	return fmt.Sprintf("%s compiled %s", sigcomment.Prefix, now.Local().Format(stampFormat))
 }
 
-// version is the release this binary claims.  The Makefile sets it at link
+// Version is the release this binary claims.  The Makefile sets it at link
 // time from the repository's tags:
 //
-//	go build -ldflags "-X main.version=$(git describe --tags --always --dirty)" ./cmd/elslc
+//	go build -ldflags "-X buildinfo.Version=$(git describe --tags --always --dirty)" ./cmd/elslc
 //
 // A plain `go build` leaves it empty, and versionLine falls back to the module
 // version the toolchain records (a tagged `go install` fills that in), then to
 // "devel".  A bug report has to be able to say which elslc produced the output,
 // and "devel plus a commit" answers that as well as a tag does.
-var version string
+var Version string
 
 // pseudoVersion matches the vX.Y.Z-<timestamp>-<commit> form the toolchain
 // synthesises for an untagged build.
@@ -136,11 +143,42 @@ func isReleaseVersion(v string) bool {
 	return true
 }
 
-// versionLine is what --version prints: the release, the commit it was built
+// describeHash matches the "-g<abbrev>" that `git describe` appends after the
+// commit distance -- the "g" there is literally "git".
+var describeHash = regexp.MustCompile(`-g[0-9a-f]{7,}(-dirty)?$`)
+
+// trimDescribeHash drops the commit out of a `git describe` string, because
+// VersionLine prints the commit separately and printing it twice was noise:
+//
+//	v0.10.1-14-gf33f2dd  ->  v0.10.1-14
+//	v0.10.1              ->  v0.10.1      (exactly on a tag: unchanged)
+//
+// The DISTANCE is deliberately kept.  "v0.10.1-14" says "fourteen commits past
+// the release", which is a different claim from "v0.10.1", and a bug report
+// that blurs the two sends someone to the wrong tree.  On a real tagged build
+// there is no distance, so the line reads "elslc v0.10.1 built from ...".
+//
+// A "-dirty" suffix survives: git puts it after the hash, and it matters.
+func trimDescribeHash(v string) string {
+	// $1 keeps a trailing "-dirty", which git appends AFTER the hash.
+	return describeHash.ReplaceAllString(v, "$1")
+}
+
+// cmdName is the running binary's name, so each command names itself in its
+// own --version output instead of every one of them claiming to be elslc.
+func cmdName() string {
+	path, err := os.Executable()
+	if err != nil {
+		return "elsl"
+	}
+	return filepath.Base(path)
+}
+
+// VersionLine is what --version prints: the release, the commit it was built
 // from, and when.  One greppable line, with unknown fields degrading to a word
 // rather than vanishing, so its shape is stable.
-func versionLine() string {
-	v := version
+func VersionLine() string {
+	v := Version
 	if v == "" {
 		// A tagged `go install ...@v0.10.1` records the tag here, which is
 		// worth using.  A local build records a PSEUDO-version instead
@@ -154,6 +192,7 @@ func versionLine() string {
 	if v == "" {
 		v = "devel"
 	}
+	v = trimDescribeHash(v)
 	from := "unknown commit"
 	if rev, modified, ok := vcsInfo(); ok {
 		from = rev
@@ -162,10 +201,10 @@ func versionLine() string {
 		}
 	}
 	built := "unknown build time"
-	if buildTime != "" {
-		built = buildTime
+	if BuildTime != "" {
+		built = BuildTime
 	} else if t, ok := execModTime(); ok {
 		built = t.Local().Format(stampFormat)
 	}
-	return fmt.Sprintf("elslc %s, built from %s at %s", v, from, built)
+	return fmt.Sprintf("%s %s built from %s at %s", cmdName(), v, from, built)
 }

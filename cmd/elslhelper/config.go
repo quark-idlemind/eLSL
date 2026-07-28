@@ -12,6 +12,7 @@ import (
 
 	"github.com/pborman/getopt/v2"
 	"github.com/pborman/options"
+	"github.com/quark-idlemind/elsl/internal/buildinfo"
 	"github.com/quark-idlemind/elsl/internal/lslconfig"
 	"github.com/quark-idlemind/elsl/internal/paths"
 	"github.com/quark-idlemind/elsl/script"
@@ -27,8 +28,9 @@ var errHelp = errors.New("help requested")
 // after parsing (see loadConfig): paths are tilde/$VAR expanded, Flags is
 // flattened into individual arguments, and Save is reduced to its content set.
 type Config struct {
-	Help bool          `getopt:"--help -h          show this help and exit"`
-	File options.Flags `getopt:"--config=PATH      read settings from PATH (key = value)"`
+	Help    bool          `getopt:"--help -h          show this help and exit"`
+	Version bool          `getopt:"--version         show the version and exit"`
+	File    options.Flags `getopt:"--config=PATH      read settings from PATH (key = value)"`
 
 	Editor    string        `getopt:"--editor=CMD       editor command"`
 	Terminal  string        `getopt:"--terminal=NAME    terminal emulator (Linux)"`
@@ -86,6 +88,21 @@ func loadConfig(argv []string) (*Config, []string, error) {
 }
 
 func loadConfigTo(argv []string, usage io.Writer) (*Config, []string, error) {
+	// --version is answered BEFORE the flag machinery runs, because --config is
+	// read during parsing: a missing or malformed config file would otherwise
+	// make "which build is this?" fail, and a broken config is exactly when
+	// someone asks.  Only a bare --version counts, and only before "--", so
+	// this cannot swallow a filename or an option value.
+	for _, a := range argv {
+		if a == "--" {
+			break
+		}
+		if a == "--version" {
+			fmt.Fprintln(usage, buildinfo.VersionLine())
+			return nil, nil, errHelp
+		}
+	}
+
 	elslcDef := script.ELSLCPath
 	if p, err := lookELSLC(); err == nil {
 		elslcDef = p
@@ -138,6 +155,10 @@ func loadConfigTo(argv []string, usage io.Writer) (*Config, []string, error) {
 	}
 	if cfg.Help {
 		set.PrintUsage(usage)
+		return cfg, nil, errHelp
+	}
+	if cfg.Version {
+		fmt.Fprintln(usage, buildinfo.VersionLine())
 		return cfg, nil, errHelp
 	}
 	args := set.Args()
