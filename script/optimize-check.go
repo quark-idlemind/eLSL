@@ -680,7 +680,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{DIV_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
 	[3]KeyWord{DIV_ASSIGN, VECTOR, FLOAT}:          VECTOR, // v /= scalar scales
 	[3]KeyWord{DIV_ASSIGN, VECTOR, INTEGER}:        VECTOR,
-	[3]KeyWord{DIV_ASSIGN, VECTOR, QUATERNION}:     QUATERNION,
+	[3]KeyWord{DIV_ASSIGN, VECTOR, QUATERNION}:     VECTOR, // v /= r rotates v
 	[3]KeyWord{EQ, FLOAT, FLOAT}:                   INTEGER,
 	[3]KeyWord{EQ, FLOAT, INTEGER}:                 INTEGER,
 	[3]KeyWord{EQ, INTEGER, FLOAT}:                 INTEGER,

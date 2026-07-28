@@ -1,0 +1,42 @@
+// The value of an assignment is the variable it assigned to, so `v op= x` has
+// the type of v.  allowedOps said {DIV_ASSIGN, VECTOR, QUATERNION} yielded a
+// rotation, which refused valid code and accepted code SL will not compile.
+// Both directions were probed in-world 2026-07-27: SL compiles and runs the
+// first case below and refuses the second.  [Tasks C8]
+//
+// The RESULT cases compare the assignment's value with the variable rather than
+// with a literal, so they pin the semantics without depending on float
+// formatting.  TestAssignOpResultIsLHSType checks the whole table for the rule.
+
+NAME:	v /= r yields the vector v
+INPUT:
+	default { state_entry() {
+	    vector v = <1.0, 2.0, 3.0>;
+	    rotation r = llEuler2Rot(<0.0, 0.0, 1.0>);
+	    vector w = (v /= r);
+	    llOwnerSay((string)(w == v));
+	} }
+RESULT:
+	1
+
+NAME:	v /= r is not a rotation
+INPUT:
+	default { state_entry() {
+	    vector v = <1.0, 2.0, 3.0>;
+	    rotation r = llEuler2Rot(<0.0, 0.0, 1.0>);
+	    rotation q = (v /= r);
+	    llOwnerSay((string)q);
+	} }
+ERROR:
+	rotation initialized with vector
+
+NAME:	v *= r yields the vector v too
+INPUT:
+	default { state_entry() {
+	    vector v = <1.0, 2.0, 3.0>;
+	    rotation r = llEuler2Rot(<0.0, 0.0, 1.0>);
+	    vector w = (v *= r);
+	    llOwnerSay((string)(w == v));
+	} }
+RESULT:
+	1
