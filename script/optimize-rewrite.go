@@ -748,21 +748,30 @@ func foldConstCall(call *Call) bool {
 		return replaceFloatFold(call, math.Atan2(y, x))
 
 	case "llEuler2Rot":
-		if len(call.Parameters) != 1 {
-			return false
-		}
-		v, ok := call.Parameters[0].(*Vector)
-		if !ok {
-			return false
-		}
-		x, ok1 := getConstFloat(v.X)
-		y, ok2 := getConstFloat(v.Y)
-		z, ok3 := getConstFloat(v.Z)
-		if !ok1 || !ok2 || !ok3 {
-			return false
-		}
-		q := lslmath.LLEuler2Rot([3]float32{float32(x), float32(y), float32(z)})
-		return Replace(call, mkQuaternion(call, q.X, q.Y, q.Z, q.S))
+		// NOT FOLDED.  `lslmath.LLEuler2Rot` does not compute what Second Life
+		// computes, so folding a constant call emitted a WRONG rotation --
+		// measured 2026-07-28, divergence D53/D53d:
+		//
+		//	llOwnerSay((string)llEuler2Rot(<2.0, 2.0, 2.0>));
+		//	folded:   <-0.62822,  0.13693, -0.62822,  0.43809>
+		//	in-world: < 0.62822, -0.13693,  0.62822, -0.43809>
+		//
+		// Every component sign-flipped, on roughly one call in three.  SL uses a
+		// matrix round-trip whose matrices are stored transposed, so its
+		// matrix-to-quaternion step yields the INVERSE quaternion; lslmath uses
+		// a half-angle closed form and then forces S >= 0, which is a different
+		// answer, not a different spelling of the same one.
+		//
+		// Leaving the call in the emitted script is exactly correct, because SL
+		// then evaluates it itself.  That is the standing rule here: a transform
+		// whose safety is uncertain bails to source form, since a miscompile is
+		// fatal and a missed fold is not.
+		//
+		// Restoring the fold needs a bit-exact model of SL's algorithm.  A
+		// faithful transcription of the published viewer source reaches 48%
+		// bit-exact (against 33% for the closed form), so it fixes the signs but
+		// not the value -- not good enough to fold with.  See LOCAL Tasks R7.
+		return false
 
 	case "llModPow":
 		if len(call.Parameters) != 3 {

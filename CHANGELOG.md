@@ -10,6 +10,30 @@ SL's own compiler, turned out to be wrong.
 
 ## Unreleased
 
+### Fixed
+
+- **`llEuler2Rot` of constant arguments is no longer folded, because the fold
+  was wrong.**  It emitted a rotation with every component sign-flipped on
+  roughly one call in three -- measured on the live grid:
+
+  ```
+  llOwnerSay((string)llEuler2Rot(<2.0, 2.0, 2.0>));
+  folded:   <-0.62822,  0.13693, -0.62822,  0.43809>
+  in-world: < 0.62822, -0.13693,  0.62822, -0.43809>
+  ```
+
+  Second Life computes the rotation as a matrix round-trip, and because its
+  matrices are stored transposed its matrix-to-quaternion step yields the
+  INVERSE quaternion.  eLSL used a half-angle closed form and then forced the
+  scalar non-negative, which is a different answer rather than a different
+  spelling of the same one -- on single-axis input the closed form reduces to
+  exactly `sin(a/2)`, and SL disagrees with it there on 4 of 11 measured angles.
+
+  Emitting the call is exactly correct, since SL then evaluates it itself.
+  112 of 1845 corpus scripts were affected.  Restoring the fold needs a
+  bit-exact model of SL's algorithm; a faithful transcription of the published
+  one reaches 48% bit-exact, which fixes the signs but not the value.
+
 ### Added
 
 - **elslc warns about a call to a builtin Linden Lab has deprecated.**  These

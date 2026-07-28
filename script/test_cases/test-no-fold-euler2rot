@@ -1,0 +1,41 @@
+// llEuler2Rot of constant arguments is deliberately NOT folded.
+//
+// `lslmath.LLEuler2Rot` does not compute what Second Life computes, so folding
+// a constant call emitted a WRONG rotation.  Measured on the live grid
+// 2026-07-28 (D53/D53d), and it shipped in v0.10.1:
+//
+//	folded:   <-0.62822,  0.13693, -0.62822,  0.43809>
+//	in-world: < 0.62822, -0.13693,  0.62822, -0.43809>
+//
+// Every component sign-flipped, on roughly one call in three.  SL computes the
+// rotation as a matrix round-trip, and because its matrices are stored
+// transposed (OpenGL style) the matrix-to-quaternion step yields the INVERSE
+// quaternion -- documented in the viewer source.  lslmath uses a half-angle
+// closed form and then forces S >= 0.  Those are different answers, not two
+// spellings of one answer: on single-axis input the closed form reduces to
+// exactly sin(a/2), and SL disagrees with it there on 4 of 11 measured angles.
+//
+// Emitting the call is exactly correct, because SL evaluates it itself.
+// Restoring the fold requires a bit-exact model; a faithful transcription of
+// the published algorithm reaches only 48% bit-exact, which fixes the signs but
+// not the value.  Tracked as R7 in LOCAL/Tasks.md.
+
+NAME:	llEuler2Rot with constant arguments is not folded
+INPUT:
+	default { state_entry() { llOwnerSay((string)llEuler2Rot(<2.0, 2.0, 2.0>)); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llEuler2Rot(<2, 2, 2>));
+	    }
+	}
+
+NAME:	a non-constant argument was never folded, and still is not
+INPUT:
+	default { state_entry() { vector v = <1.0, 2.0, 3.0>; llOwnerSay((string)llEuler2Rot(v * llFrand(1.0))); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llEuler2Rot(<1, 2, 3> * llFrand(1)));
+	    }
+	}
