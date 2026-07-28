@@ -994,3 +994,61 @@ func (s *Script) SharedNodes() []string {
 	})
 	return shared
 }
+
+// stmtIsEmpty reports whether st emits no executable code: a null statement, an
+// elided one, or a block containing only those.
+func stmtIsEmpty(n Node) bool {
+	switch t := n.(type) {
+	case nil:
+		return true
+	case *EmptyStatement, *NoStatement:
+		return true
+	case *Block:
+		for _, st := range t.Statements {
+			if !stmtIsEmpty(st) {
+				return false
+			}
+		}
+		return true
+	case *AStatement:
+		return t.Node == nil
+	}
+	return false
+}
+
+// ElideEmptyWarnBranches removes an `if` whose body CheckWarns just emptied.
+//
+// A `$warn` becomes an EmptyStatement rather than nothing, because as the sole
+// BRACELESS body of an if it would otherwise leave a dangling header that
+// captures the next statement (see CheckWarns).  That is correct but leaves
+// `if (g) { }` behind, and CheckWarns runs after the elision fixpoints, so
+// nothing was left to clean it up.
+//
+// Dropping the whole `if` is only safe when its CONDITION has no side effects:
+// `if (f()) $warn(...)` must still call f().  The replacement follows the same
+// printability rule as the other elisions -- NoStatement inside a block, but
+// EmptyStatement in a branch position, where printing nothing would again
+// capture the following statement.
+//
+// Runs in the optimize path only.  Under #pragma no-optimize nothing is elided
+// by design, and an empty branch there is honest output.
+func (s *Script) ElideEmptyWarnBranches() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.reparentIfNeeded()
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		t, ok := n.(*If)
+		if !ok || t.Else != nil || !stmtIsEmpty(t.Body) || hasSideEffect(t.Expr) {
+			return true
+		}
+		switch t.Parent().(type) {
+		case *Block:
+			Replace(t, &NoStatement{yy: t.yy})
+			s.changed = true
+		case *If, *While, *For, *Do:
+			Replace(t, &EmptyStatement{yy: t.yy})
+			s.changed = true
+		}
+		return true
+	})
+}

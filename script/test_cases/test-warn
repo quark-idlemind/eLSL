@@ -104,3 +104,42 @@ OUTPUT:
 	        core("x");
 	    }
 	}
+
+// CheckWarns replaces a $warn with a null statement, which as a braceless body
+// leaves `if (g) { }` behind -- and it runs after the elision fixpoints, so
+// nothing used to clean that up.  ElideEmptyWarnBranches does, but only when
+// the CONDITION is side-effect free.  [Tasks S6]
+
+NAME:	an if emptied by $warn is dropped when its condition is pure
+INPUT:
+	integer g;
+	default { state_entry() { g = llGetUnixTime(); if (g) $warn("dep"); llOwnerSay("x"); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llGetUnixTime();
+	        llOwnerSay("x");
+	    }
+	}
+
+NAME:	a side-effecting condition keeps its if
+INPUT:
+	integer g;
+	integer f() { g++; return g; }
+	default { state_entry() { if (f()) $warn("dep"); llOwnerSay("x"); } }
+OUTPUT:
+	integer g;
+
+	integer f() {
+	    ++g;
+	    return g;
+	}
+
+
+	default {
+	    state_entry() {
+	        if (f()) {
+	        }
+	        llOwnerSay("x");
+	    }
+	}

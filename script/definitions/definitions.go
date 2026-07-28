@@ -367,6 +367,11 @@ func (d *Definitions) Cache(w io.Writer) error {
 		d.Functions[name] = Function{
 			Arguments: f.Arguments,
 			Return:    f.Return,
+			// Deprecation is kept: elslc warns about a call to a deprecated
+			// builtin (llRemoteLoadScript and friends still compile in SL but
+			// do nothing except shout at runtime).  Dropping it here is why
+			// that warning had no data to work from.
+			Deprecated: f.Deprecated,
 		}
 	}
 	out, err := yaml.Marshal(d)

@@ -138,6 +138,12 @@ func (x *yyLex) initScope() {
 		x.newEvent(name, argsToParams(yy, e.Arguments))
 	}
 	for name, f := range x.definitions.Functions {
+		if isDeprecated(f.Deprecated) {
+			if x.deprecated == nil {
+				x.deprecated = map[string]bool{}
+			}
+			x.deprecated[name] = true
+		}
 		nf := yy.newFunction(yy.makeFunction(str2type[f.Return], name))
 		nf.Parameters = argsToParams(yy, f.Arguments)
 		nf.Source = &Source{
@@ -248,6 +254,19 @@ func (x *yyLex) initScope() {
 			yy.newConst(name, &FloatConstant{yy: yy, Val: value}).internal = true
 		}
 	}
+}
+
+// isDeprecated reads the definitions' `deprecated` field, which is typed `any`
+// because the upstream file uses a bare `true` in some places and an object in
+// others.  Anything present and not false counts.
+func isDeprecated(v any) bool {
+	switch t := v.(type) {
+	case nil:
+		return false
+	case bool:
+		return t
+	}
+	return true
 }
 
 var str2type = map[string]KeyWord{

@@ -41,7 +41,6 @@ llForceMouselook
 llFrand
 llGenerateKey
 llGetAndResetTime
-llGetExperienceList
 llGetNextEmail
 llGetNotecardLine
 llGetNotecardLineSync

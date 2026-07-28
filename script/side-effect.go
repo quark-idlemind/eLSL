@@ -3,6 +3,10 @@ package script
 // sideEffectSource is the pseudo-path the built-in side-effect declarations are
 // pushed under (see scope.go).  ExpandPragmas keys on it to tell a generated
 // declaration from one the user wrote.
+//
+// It lives HERE, in the generator, because it belongs to the generated file:
+// when it was only hand-added to side-effect.go, regenerating that file dropped
+// it and the package stopped compiling.
 const sideEffectSource = "$side effects$"
 
 var sideEffectSrc = []byte(`
@@ -80,6 +84,7 @@ var sideEffectSrc = []byte(`
 	$noSideEffect(llGetEnvironment);
 	$noSideEffect(llGetExperienceDetails);
 	$noSideEffect(llGetExperienceErrorMessage);
+	$noSideEffect(llGetExperienceList);
 	$noSideEffect(llGetForce);
 	$noSideEffect(llGetFreeMemory);
 	$noSideEffect(llGetFreeURLs);
@@ -313,7 +318,6 @@ var sideEffectSrc = []byte(`
 	$hasSideEffect(llFrand);
 	$hasSideEffect(llGenerateKey);
 	$hasSideEffect(llGetAndResetTime);
-	$hasSideEffect(llGetExperienceList);
 	$hasSideEffect(llGetNextEmail);
 	$hasSideEffect(llGetNotecardLine);
 	$hasSideEffect(llGetNotecardLineSync);

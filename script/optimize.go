@@ -159,6 +159,7 @@ func (s *Script) Translate() (okay bool) {
 		// the raw $error(...) leak into the output.
 		s.ShieldStateChanges()
 		s.CheckStates()
+		s.CheckDeprecated()
 		s.RejectErrorsNoOpt()
 		// With the optimizer off nothing is elided, so every function is in
 		// use: resolve each $used to TRUE (see optimize-used.go) and fire
@@ -281,6 +282,9 @@ func (s *Script) Optimize() {
 	// a directive inside an unused guarded feature stays silent.
 	s.CheckErrors()
 	s.CheckWarns()
+	// CheckWarns leaves `if (g) { }` where a braceless $warn was the body; the
+	// elision fixpoints have already finished, so clean that up here.
+	s.ElideEmptyWarnBranches()
 	s.CheckVars()
 	s.MergeVars()
 	s.ElideDeadInits()
@@ -322,5 +326,6 @@ func (s *Script) Optimize() {
 	// (see ShieldStateChanges and CheckStates).
 	s.ShieldStateChanges()
 	s.CheckStates()
+	s.CheckDeprecated()
 	reparent(s)
 }

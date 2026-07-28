@@ -393,6 +393,7 @@ type yyLex struct {
 	labelIndex   int
 	varIndex     int
 	labelNames   map[string]bool // every label name declared so far; see nextLabel
+	deprecated   map[string]bool // builtins the definitions mark deprecated
 	eventSources map[string]*Source
 	initialized  bool
 	identifiers  map[string]int // per-parse copy of package identifiers
