@@ -42,6 +42,28 @@ func TestVersionLineShape(t *testing.T) {
 	}
 }
 
+// A pseudo-version must never reach the output: it is unreadable and only
+// repeats the commit printed next to it.  The original pattern assumed a bare
+// "-" before the timestamp and so matched none of the forms the toolchain
+// actually emits when a base tag exists -- which is every build of this repo.
+func TestPseudoVersionRejected(t *testing.T) {
+	for _, v := range []string{
+		"v0.0.0-20260728230447-70cb91a6450b",
+		"v0.10.2-0.20260728230447-70cb91a6450b",
+		"v1.2.3-rc.1.0.20260728230447-70cb91a6450b",
+		"(devel)", "",
+	} {
+		if isReleaseVersion(v) {
+			t.Errorf("isReleaseVersion(%q) = true, want false", v)
+		}
+	}
+	for _, v := range []string{"v0.10.1", "v1.0.0", "v0.10.1-14"} {
+		if !isReleaseVersion(v) {
+			t.Errorf("isReleaseVersion(%q) = false, want true", v)
+		}
+	}
+}
+
 func contains(s, sub string) bool {
 	for i := 0; i+len(sub) <= len(s); i++ {
 		if s[i:i+len(sub)] == sub {

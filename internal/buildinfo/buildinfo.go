@@ -127,9 +127,18 @@ func CompileStamp(now time.Time) string {
 // and "devel plus a commit" answers that as well as a tag does.
 var Version string
 
-// pseudoVersion matches the vX.Y.Z-<timestamp>-<commit> form the toolchain
-// synthesises for an untagged build.
-var pseudoVersion = regexp.MustCompile(`-\d{14}-[0-9a-f]{12}`)
+// pseudoVersion matches the version the toolchain synthesises for an untagged
+// build.  Anchor on the TAIL -- a 14-digit timestamp, a dash, a 12-hex commit --
+// because what precedes it varies with the base tag and an earlier pattern that
+// assumed a bare "-" before the timestamp matched none of the real forms:
+//
+//	v0.0.0-20260728230447-70cb91a6450b            (no base tag)
+//	v0.10.2-0.20260728230447-70cb91a6450b         (base is a release)
+//	v1.2.3-rc.1.0.20260728230447-70cb91a6450b     (base is a pre-release)
+//
+// Missing these is not cosmetic: the whole point of rejecting them is that a
+// pseudo-version is unreadable AND only repeats the commit printed beside it.
+var pseudoVersion = regexp.MustCompile(`\d{14}-[0-9a-f]{12}$`)
 
 // isReleaseVersion reports whether v is a real tag rather than a synthesised
 // pseudo-version or a placeholder.
