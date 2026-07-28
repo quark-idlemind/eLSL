@@ -4365,3 +4365,70 @@ state two { state_entry() { llOwnerSay("in two"); } }`
 		})
 	}
 }
+
+// A state change left PENDING by one function, then llResetScript called from
+// inside ANOTHER function.  The reset wins: the pending change is discarded and
+// `two` is never entered.
+//
+// TestResetScriptBeatsPendingState already covers the pending-vs-reset race,
+// but with the reset at EVENT level -- which is why it stayed green throughout
+// the callDepth regression, since a reset at depth 0 unwinds through no
+// callFunction defers and so cannot corrupt the count.  This is the same race
+// with the reset one frame down, where the unwinding actually happens.
+//
+// Note what this test does and does not buy.  It does NOT detect the callDepth
+// regression -- verified: it passes against the unfixed tip, because the
+// handler ends at the reset either way and never reaches a later deferral.
+// What it guards is the pending-clear itself: drop that line from resetScript
+// and "IN TWO" appears.  Said plainly so nobody reads it as a second guard for
+// the callDepth bug; TestResetScript_twiceFromFunctionThenDefer is that one.
+//
+// Measured in-world 2026-07-28 (probe V15a,
+// explore/verify-v15-pending-then-function-reset.lsl): SL prints
+// `start 0 / start 1 / reset won`, with neither "past reset" nor "IN TWO".
+func TestResetScript_fromFunctionBeatsPendingState(t *testing.T) {
+	src := `f() { if (1) { state two; } }
+r() { llResetScript(); }
+default { state_entry() {
+    integer n = (integer)llLinksetDataRead("k");
+    llOwnerSay("start " + (string)n);
+    if (n >= 1) { llOwnerSay("reset won"); return; }
+    llLinksetDataWrite("k", (string)(n + 1));
+    f();
+    r();
+    llOwnerSay("past reset"); } }
+state two { state_entry() { llOwnerSay("IN TWO"); } }`
+	want := "start 0\nstart 1\nreset won"
+	if got := runScript(t, src); got != want {
+		t.Errorf("got %q,\nwant %q -- the reset discards the pending change and aborts the handler", got, want)
+	}
+}
+
+// TWO resets in one run, both called from inside a function, with a deferred
+// state change after the last one.  Each reset unwinds through a callFunction
+// defer, so a per-reset error in the callDepth bookkeeping ACCUMULATES across
+// them -- this is the crossing that a single-reset test cannot reach, however
+// carefully that test is mutation-verified.
+//
+// Measured in-world 2026-07-28 (probe V15b,
+// explore/verify-v15-two-function-resets.lsl): SL prints
+// `pass 0 / pass 1 / pass 2 / after call / in two`.
+func TestResetScript_twiceFromFunctionThenDefer(t *testing.T) {
+	src := `r() { llResetScript(); }
+f() { if (1) { state two; } }
+default { state_entry() {
+    integer n = (integer)llLinksetDataRead("k");
+    llOwnerSay("pass " + (string)n);
+    if (n < 2) {
+        llLinksetDataWrite("k", (string)(n + 1));
+        r();
+        llOwnerSay("NOT REACHED");
+    }
+    f();
+    llOwnerSay("after call"); } }
+state two { state_entry() { llOwnerSay("in two"); } }`
+	want := "pass 0\npass 1\npass 2\nafter call\nin two"
+	if got := runScript(t, src); got != want {
+		t.Errorf("got %q,\nwant %q -- deferral must still work after two nested resets", got, want)
+	}
+}
