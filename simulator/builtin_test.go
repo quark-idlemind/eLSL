@@ -2591,3 +2591,31 @@ func TestSetRemoteScriptAccessPin(t *testing.T) {
 		t.Errorf("got %q, want %q", got, "ok")
 	}
 }
+
+// TestBase64ToIntegerInvalidPrefix pins how llBase64ToInteger handles a string
+// containing characters that are not base64.  SL stops at the first invalid
+// character and decodes the valid PREFIX -- measured in-world 2026-07-27, where
+// "BB!B" equals "BB" and "BBB!" equals "BBB" exactly.  The sim already did this;
+// the behaviour had no test, and divergence D10 wrongly recorded it as broken.
+//
+// Not tested, because SL has no answer to test against: a string with NO valid
+// prefix ("!BBB", "!!!!") returns uninitialized memory there -- the same call
+// returned 14567217, then 10837293, within one script run.  The sim returns 0,
+// which is the only deterministic choice available.
+func TestBase64ToIntegerInvalidPrefix(t *testing.T) {
+	for _, tc := range []struct {
+		src  string
+		want string
+	}{
+		{`llOwnerSay((string)llBase64ToInteger("BB!B"));`, "67108864"}, // == "BB"
+		{`llOwnerSay((string)llBase64ToInteger("BBB!"));`, "68157440"}, // == "BBB"
+		{`llOwnerSay((string)llBase64ToInteger("BBBB!!"));`, "68174080"},
+		{`llOwnerSay((string)llBase64ToInteger("B!BB"));`, "0"}, // one char: no whole byte
+		{`llOwnerSay((string)llBase64ToInteger(""));`, "0"},
+	} {
+		got := runScript(t, "default { state_entry() { "+tc.src+" } }")
+		if got != tc.want {
+			t.Errorf("%s got %q, want %q", tc.src, got, tc.want)
+		}
+	}
+}
