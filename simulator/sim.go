@@ -40,6 +40,14 @@ type Sim struct {
 	pendingState string
 	hasPending   bool
 
+	// resetGen counts llResetScript calls.  A transition in flight has to be
+	// able to tell that a reset happened underneath it: switchState dispatches
+	// state_exit, and an llResetScript in THAT handler restarts the script, so
+	// the transition must be abandoned rather than completed on top of the
+	// fresh script.  Comparing s.state before and after cannot see it, because
+	// a reset lands in default and the exiting state often IS default.
+	resetGen int
+
 	stopped    atomic.Bool // set true when the script is terminated
 	Out        io.Writer   // output for llSay/llOwnerSay etc.
 	Prim       *PrimBase   // prim this script is running inside (convenience accessor)
@@ -539,49 +547,108 @@ func New(scr *script.Script, p Prim, out io.Writer) *Sim {
 	}
 
 	// Index global functions, initialize global variables and constants
-	if scr.Globals != nil {
-		for _, g := range scr.Globals.Globals {
-			switch n := g.(type) {
-			case *script.Function:
-				// A bodyless function is a prototype declaration (used to
-				// call simulator-only builtins through plain elslc); it
-				// must not shadow the builtin of the same name.
-				if !n.IsElided() && n.Body != nil {
-					s.funcs[n.Name] = n
+	s.initScriptGlobals()
+
+	return s
+}
+
+// initScriptGlobals indexes the script's global functions and evaluates its
+// global variable and constant initializers into s.globals.  It is called once
+// from New and again from resetScript, which is why it is separate: an
+// llResetScript restarts the script with its globals back at their declared
+// values (measured in-world 2026-07-28, probe V13).  Re-running it simply
+// redefines every name, so it is safe to call repeatedly.
+func (s *Sim) initScriptGlobals() {
+	if s.scr.Globals == nil {
+		return
+	}
+	for _, g := range s.scr.Globals.Globals {
+		switch n := g.(type) {
+		case *script.Function:
+			// A bodyless function is a prototype declaration (used to
+			// call simulator-only builtins through plain elslc); it
+			// must not shadow the builtin of the same name.
+			if !n.IsElided() && n.Body != nil {
+				s.funcs[n.Name] = n
+			}
+		case *script.VariableDecl:
+			if n.IsElided() {
+				continue
+			}
+			var v Value
+			if n.Value != nil {
+				v = s.eval(n.Value, s.globals)
+			} else {
+				v = ZeroValue(n.Type)
+			}
+			v = coerce(v, Kind(n.Type))
+			s.globals.Define(n.Name, v)
+		case *script.Const:
+			if n.Value != nil {
+				s.globals.Define(n.Name, s.eval(n.Value, s.globals))
+			}
+		case *script.Consts:
+			for _, c := range n.Consts {
+				if c.Value != nil {
+					s.globals.Define(c.Name, s.eval(c.Value, s.globals))
 				}
-			case *script.VariableDecl:
-				if n.IsElided() {
-					continue
-				}
-				var v Value
-				if n.Value != nil {
-					v = s.eval(n.Value, s.globals)
-				} else {
-					v = ZeroValue(n.Type)
-				}
-				v = coerce(v, Kind(n.Type))
-				s.globals.Define(n.Name, v)
-			case *script.Const:
-				if n.Value != nil {
-					s.globals.Define(n.Name, s.eval(n.Value, s.globals))
-				}
-			case *script.Consts:
-				for _, c := range n.Consts {
-					if c.Value != nil {
-						s.globals.Define(c.Name, s.eval(c.Value, s.globals))
-					}
-				}
-			case *script.Enum:
-				for _, c := range n.Enums {
-					if c.Value != nil {
-						s.globals.Define(c.Name, s.eval(c.Value, s.globals))
-					}
+			}
+		case *script.Enum:
+			for _, c := range n.Enums {
+				if c.Value != nil {
+					s.globals.Define(c.Name, s.eval(c.Value, s.globals))
 				}
 			}
 		}
 	}
+}
 
-	return s
+// resetScript restarts the script the way llResetScript does in SL: it returns
+// to the DEFAULT state and re-evaluates every global initializer, whatever
+// state the reset was called from.
+//
+// Measured in-world 2026-07-28 (probe V13, divergence D52).  A script that set
+// a global to 99 in `default`, switched to `two`, and called llResetScript from
+// `two`'s state_entry came back in DEFAULT with the global at 0 -- so neither
+// half of the old "restarts in the current state" comment was right; every
+// probe behind it had run in default, where the two are indistinguishable.
+//
+// Linkset data deliberately survives: it belongs to the OBJECT, not the script
+// (confirmed by the same probe, which used it to carry the phase counter across
+// the reset).  Everything script-local does not: registrations, the timer,
+// permissions, the llGetTime origin, and the event queue all go back to their
+// just-loaded values.
+func (s *Sim) resetScript() {
+	// A reset supersedes a state change a function left pending, whether it
+	// would have landed in default or anywhere else.
+	s.hasPending, s.pendingState = false, ""
+	s.callDepth = 0
+	s.resetGen++
+
+	// A freshly loaded script has an empty queue.  This also discards the
+	// state_entry a state change in flight had queued, which is what makes a
+	// reset during state_exit restart in default instead of continuing into
+	// the destination state (measured; the second half of V13).
+	s.drainChannel()
+
+	s.listenMu.Lock()
+	s.listeners, s.nextHandle = nil, 0
+	s.listenMu.Unlock()
+
+	s.schedMu.Lock()
+	s.timer, s.timerNext = 0, 0
+	s.minDelay = 0
+	s.sensorReq, s.sensorNext = nil, 0
+	s.targets, s.rotTargets, s.nextTarget = nil, nil, 0
+	s.schedMu.Unlock()
+
+	s.permGranted, s.permAgent = 0, NullKey
+	s.detected = nil
+	s.resetElapsed()
+
+	s.initScriptGlobals()
+	s.state = "default"
+	s.EnqueueEvent("state_entry")
 }
 
 // EnqueueEvent sends an event to the script's event channel.
@@ -831,8 +898,15 @@ func (s *Sim) switchState(name string) {
 	// that handles it completes the transition itself, so if the state moved
 	// while we were dispatching, this call has been superseded and must not
 	// overwrite the result.
-	before := s.state
+	before, genBefore := s.state, s.resetGen
 	s.dispatch(Event{Name: "state_exit"})
+	// An llResetScript inside state_exit wins outright: the script has already
+	// restarted in default with a fresh state_entry queued, and completing this
+	// transition would drain that event and land in the destination state
+	// instead (measured in-world 2026-07-28, second half of probe V13).
+	if s.resetGen != genBefore {
+		return
+	}
 	if s.state != before {
 		return
 	}

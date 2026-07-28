@@ -2353,21 +2353,24 @@ func TestGetLinkKey_null(t *testing.T) {
 // -- llResetScript (conditional, avoids infinite loop) -------------------------
 
 func TestResetScript(t *testing.T) {
-	// Global `called` persists across llResetScript because globals survive.
-	// First invocation: called == 0 -> set called = 1, call llResetScript.
-	// llResetScript enqueues state_entry and panics returnSignal{} (caught).
-	// Second invocation: called == 1 -> skip reset, print "ok".
+	// This test used to guard the reset on a GLOBAL, with a comment asserting
+	// that globals survive llResetScript.  Measured in-world 2026-07-28 (D52):
+	// they do not -- a reset re-evaluates every global initializer -- so the
+	// old form was pinning a divergence, and became an infinite reset loop the
+	// moment the simulator was corrected.  The guard has to live somewhere the
+	// reset cannot reach: linkset data belongs to the OBJECT, not the script.
 	src := `integer called;
 default { state_entry() {
-	if (!called) {
+	if (llLinksetDataRead("called") == "") {
+		llLinksetDataWrite("called", "1");
 		called = 1;
 		llResetScript();
 	}
-	llOwnerSay("ok");
+	llOwnerSay("ok called=" + (string)called);
 } }`
 	got := runScript(t, src)
-	if got != "ok" {
-		t.Errorf("llResetScript: got %q, want ok", got)
+	if got != "ok called=0" {
+		t.Errorf("llResetScript: got %q, want %q -- the global must NOT survive the reset", got, "ok called=0")
 	}
 }
 
@@ -4205,6 +4208,96 @@ default { state_entry() {
 	want := "Newly Entered\nf1\nNewly Entered\nAfter if"
 	if got := runScript(t, src); got != want {
 		t.Errorf("got %q,\nwant %q -- the reset abandons the call, the expression and the handler", got, want)
+	}
+}
+
+// llResetScript restarts in the DEFAULT state, not the current one, and
+// re-evaluates global initializers.  Measured in-world 2026-07-28 (probe V13,
+// divergence D52): the reset is called from `two`, and the script comes back in
+// `default` with g back at 0.  Linkset data survives -- it belongs to the
+// object, not the script -- which is what carries the phase counter across.
+func TestResetScript_restartsInDefaultWithFreshGlobals(t *testing.T) {
+	src := `integer g = 0;
+default { state_entry() {
+    if (llLinksetDataRead("ph") == "") {
+        llLinksetDataWrite("ph", "1");
+        llOwnerSay("default-entry g=" + (string)g);
+        g = 99;
+        state two;
+    }
+    llOwnerSay("landed=default g=" + (string)g); } }
+state two { state_entry() {
+    if (llLinksetDataRead("ph") == "1") {
+        llLinksetDataWrite("ph", "2");
+        llOwnerSay("two-entry g=" + (string)g);
+        llResetScript();
+    }
+    llOwnerSay("landed=two g=" + (string)g); } }`
+	want := "default-entry g=0\ntwo-entry g=99\nlanded=default g=0"
+	if got := runScript(t, src); got != want {
+		t.Errorf("got %q,\nwant %q -- the reset returns to default and reinitializes g", got, want)
+	}
+}
+
+// A reset during state_exit restarts rather than continuing into the state
+// whose transition was in flight: the switch is abandoned and the destination's
+// state_entry never fires.  Measured in-world 2026-07-28 with the same probe.
+// Regression guard for switchState completing the transition on top of the
+// freshly reset script and draining the state_entry the reset had queued.
+func TestResetScript_duringStateExitAbandonsTheTransition(t *testing.T) {
+	src := `integer g = 0;
+default {
+    state_entry() {
+        if (llLinksetDataRead("ph") == "") {
+            llLinksetDataWrite("ph", "1");
+            llOwnerSay("default-entry g=" + (string)g);
+            g = 77;
+            state two;
+        }
+        llOwnerSay("landed=default g=" + (string)g);
+    }
+    state_exit() {
+        if (llLinksetDataRead("ph") == "1") {
+            llLinksetDataWrite("ph", "2");
+            llOwnerSay("default-exit g=" + (string)g);
+            llResetScript();
+        }
+    }
+}
+state two { state_entry() { llOwnerSay("landed=two g=" + (string)g); } }`
+	want := "default-entry g=0\ndefault-exit g=77\nlanded=default g=0"
+	if got := runScript(t, src); got != want {
+		t.Errorf("got %q,\nwant %q -- state two must never be entered", got, want)
+	}
+}
+
+// A reset clears the script-local registrations too: a timer and a listen armed
+// before it are both gone afterwards.  Measured in-world 2026-07-28 (probe
+// V13c) -- a 1-second timer and a llListen were armed, the script reset, and
+// over a 4-second quiet window neither fired.  The llSleep is what makes this
+// test able to fail: it advances the virtual clock past four timer periods, so
+// a timer that survived would print between "restarted" and "quiet".
+func TestResetScript_clearsTimerAndListen(t *testing.T) {
+	src := `default {
+    state_entry() {
+        if (llLinksetDataRead("ph") == "") {
+            llLinksetDataWrite("ph", "1");
+            llListen(-4217, "", "", "");
+            llSetTimerEvent(1.0);
+            llOwnerSay("armed");
+            llResetScript();
+        }
+        llOwnerSay("restarted");
+        llSay(-4217, "ping");
+        llSleep(4.0);
+        llOwnerSay("quiet");
+    }
+    listen(integer c, string n, key id, string m) { llOwnerSay("LISTEN-SURVIVED"); }
+    timer() { llOwnerSay("TIMER-SURVIVED"); }
+}`
+	want := "armed\nrestarted\nquiet"
+	if got := runSimScript(t, src); got != want {
+		t.Errorf("got %q,\nwant %q -- neither the timer nor the listen may survive the reset", got, want)
 	}
 }
 

@@ -36,6 +36,19 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **The simulator restarts `llResetScript` the way Second Life does** (D52).  It
+  used to carry on in whatever state the reset was called from, with every
+  global still holding its pre-reset value.  Measured on the live grid: a reset
+  returns to `default` and re-evaluates every global initializer, whatever state
+  it was called from, and a reset during `state_exit` abandons the transition
+  that was in flight rather than continuing into the destination state.  Timers,
+  listens and permissions do not survive it either; linkset data does, being
+  object-level rather than script-level.
+
+  The old behaviour was documented in the source as a measured fact.  It was
+  not: every probe behind it had run in `default`, where "the current state" and
+  "the default state" are the same thing, so the evidence could not tell the two
+  readings apart.  Caught in review.
 - **`auto-inline` no longer inlines a function that changes state.**  A state
   change inside a function is deferred until the event handler ends, while one
   in an event aborts the handler immediately -- so inlining changed observable
