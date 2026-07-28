@@ -227,7 +227,7 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			// function used as an expression, or an unhandled call context).
 			// The definition will not be emitted, so this must be an error
 			// rather than a silently dropped call.
-			cand.call.yy.Errorf("$inline function %s() could not be inlined at this call site", cand.fn.Name)
+			cand.call.yy.Errorf("$inline function %s() could not be inlined at this call site: %s", cand.fn.Name, inlineFailureReason(cand.call, cand.fn))
 		}
 	}
 
@@ -298,6 +298,33 @@ func (s *Script) AutoInline() { s.inlinePass(false) }
 func (s *Script) inlineForced() {
 	for s.inlinePass(true) {
 	}
+}
+
+// inlineFailureReason explains why a forced $inline could not be performed
+// here.  `$inline` is a promise -- the body appears at the call site or the
+// program is refused -- so the refusal has to say what to change, not merely
+// that it happened.
+//
+// The causes are the guards in autoInlineOne's general strategy, re-tested here
+// in the order that strategy applies them.  A body that needs STATEMENTS (more
+// than one return, or parameter temps) has to put them somewhere, and each
+// cause below is a place with no room for them.
+func inlineFailureReason(c *Call, f *Function) string {
+	if f.Return == 0 {
+		if _, ok := c.Parent().(*AStatement); !ok {
+			return "a void function cannot be used as an expression; call it as its own statement"
+		}
+	}
+	switch {
+	case autoInLoopCond(c):
+		return "its body needs statements, and this is a loop condition, which is re-evaluated every iteration -- there is nowhere to put them that runs each time.  Rewrite the loop so the call is a statement, e.g. `while (1) { integer t = " + f.Name + "(...); if (!t) $break; ... }`, or drop $inline and let it be a call"
+	case !autoEnclosingStmtInBlock(c):
+		return "its body needs statements, and this call is the braceless body of an if/while/for/do, so they would land outside it.  Put that body in braces"
+	}
+	if _, encBlock, _ := autoFindEnclosingStmt(c); encBlock == nil {
+		return "its body needs statements and there is no enclosing block to hold them"
+	}
+	return "inlining it here would move its side effects ahead of subexpressions that LSL evaluates first (binop operands run right-to-left, call arguments left-to-right).  Assign the call to a temporary on its own statement, then use that"
 }
 
 // shouldInline is the inlining policy.  $no_inline never inlines; $inline

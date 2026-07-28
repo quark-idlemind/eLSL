@@ -63,3 +63,31 @@ INPUT:
 	default { state_entry() { integer x = foo(1); } }
 ERROR:
 	$inline function foo() could not be inlined at this call site
+
+// `$inline` is a promise: the body appears at the call site, or the program is
+// refused with a reason the author can act on.  These pin the reasons.
+// [Tasks C2]
+
+NAME:	a $inline refused in a loop condition says why, and what to write instead
+INPUT:
+	$inline integer imax(integer a, integer b) { if (a > b) return a; return b; }
+	integer g;
+	default { state_entry() { while (imax(g, 1) && 0) { g++; } llOwnerSay("done"); } }
+ERROR:
+	this is a loop condition, which is re-evaluated every iteration
+
+NAME:	the loop-condition message names the function in its suggested rewrite
+INPUT:
+	$inline integer imax(integer a, integer b) { if (a > b) return a; return b; }
+	integer g;
+	default { state_entry() { while (imax(g, 1) && 0) { g++; } llOwnerSay("done"); } }
+ERROR:
+	integer t = imax(...)
+
+NAME:	a void $inline used as an expression says so
+INPUT:
+	$inline nothing(integer a) { integer x = a; llOwnerSay((string)x); }
+	integer g;
+	default { state_entry() { integer y = nothing(g); } }
+ERROR:
+	a void function cannot be used as an expression
