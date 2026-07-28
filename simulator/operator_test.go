@@ -4094,3 +4094,68 @@ state three { state_entry() { llOwnerSay("in three"); } }`
 		t.Errorf("got %q, want %q -- an event-level change aborts now and overrides the pending one", got, want)
 	}
 }
+
+// -- state-change rules measured in-world 2026-07-28 (D50, probes V8-V10) -----
+
+// A change to the CURRENT state performs NO transition.  In an event the
+// statement still ends the handler, so nothing after it runs -- but state_exit
+// does not fire and state_entry does not re-run.  Before this was fixed the sim
+// looped forever here.
+func TestSwitchState_sameStateIsNoTransition(t *testing.T) {
+	src := `integer n;
+default { state_entry() { n++; llOwnerSay("entry " + (string)n);
+    if (n < 4) { state default; llOwnerSay("CONTINUED"); } else llOwnerSay("stopped"); }
+  state_exit() { llOwnerSay("exit"); } }`
+	if got, want := runScript(t, src), "entry 1"; got != want {
+		t.Errorf("got %q, want %q -- a same-state change must not transition", got, want)
+	}
+}
+
+// Deferred from a function, a same-state change simply evaporates when the
+// handler ends: the caller keeps running and no transition happens.
+func TestSwitchState_sameStateDeferredEvaporates(t *testing.T) {
+	src := `integer n;
+f() { if (1) { state default; } }
+default { state_entry() { n++; llOwnerSay("entry " + (string)n);
+    if (n < 4) { f(); llOwnerSay("after call"); } else llOwnerSay("stopped"); }
+  state_exit() { llOwnerSay("exit"); } }`
+	if got, want := runScript(t, src), "entry 1\nafter call"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A state change made DURING state_exit is honoured and REPLACES the
+// destination: state_exit re-runs for it, and the script lands in the LAST
+// state requested.  The sim used to run the exits but land in the first target.
+func TestSwitchState_changeDuringExitRedirects(t *testing.T) {
+	src := `integer n;
+default { state_entry() { llOwnerSay("entry"); if (n == 0) { n = 1; state two; } }
+          state_exit()  { llOwnerSay("exit " + (string)n);
+                          if (n < 3) { n++; state three; }
+                          llOwnerSay("exit continued"); } }
+state two   { state_entry() { llOwnerSay("in TWO"); } }
+state three { state_entry() { llOwnerSay("in THREE"); } }`
+	want := "entry\nexit 1\nexit 2\nexit 3\nexit continued\nin THREE"
+	if got := runScript(t, src); got != want {
+		t.Errorf("got %q,\nwant %q -- the last state requested during state_exit wins", got, want)
+	}
+}
+
+// llResetScript beats a state change a function left pending: the script
+// restarts in the CURRENT state and never reaches the pending one.
+func TestResetScriptBeatsPendingState(t *testing.T) {
+	src := `f() { if (1) { state two; } }
+default { state_entry() {
+    integer n = (integer)llLinksetDataRead("k");
+    llOwnerSay("start " + (string)n);
+    if (n >= 2) { llOwnerSay("reset won"); return; }
+    llLinksetDataWrite("k", (string)(n + 1));
+    f();
+    llResetScript();
+    llOwnerSay("past reset"); } }
+state two { state_entry() { llOwnerSay("IN TWO"); } }`
+	want := "start 0\nstart 1\nstart 2\nreset won"
+	if got := runScript(t, src); got != want {
+		t.Errorf("got %q,\nwant %q -- llResetScript discards the pending state change", got, want)
+	}
+}

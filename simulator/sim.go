@@ -801,13 +801,36 @@ func (s *Sim) applyPendingState() {
 	s.switchState(name)
 }
 
+// switchState performs a state transition, following the three rules measured
+// in-world on 2026-07-28 (divergence D50 and the V8-V10 probe set).
 func (s *Sim) switchState(name string) {
+	// A change to the CURRENT state performs NO transition: no state_exit, no
+	// state_entry, nothing.  In an event the statement still ends the handler
+	// (the caller's stateSignal did that), and a deferred one simply
+	// evaporates.  Measured: `state default;` from the default state prints the
+	// entry line and NOTHING else -- no exit, no re-entry.  Without this guard
+	// the sim fired state_exit and re-enqueued state_entry forever, which is
+	// easy to hit now that a state change inside a function is ordinary.
+	if name == s.state {
+		return
+	}
 	if _, ok := s.states[name]; !ok {
 		fmt.Fprintf(s.Out, "[sim] state %q not found\n", name)
 		return
 	}
-	// Fire state_exit in old state
+	// Fire state_exit in the old state.  A state change made DURING state_exit
+	// is honoured and REPLACES this destination -- SL re-runs state_exit for it
+	// and lands in the LAST state requested, not this one.  (Measured: an exit
+	// handler asking for `three` while a switch to `two` was in flight ends in
+	// three, with state_exit firing once per request.)  The nested switchState
+	// that handles it completes the transition itself, so if the state moved
+	// while we were dispatching, this call has been superseded and must not
+	// overwrite the result.
+	before := s.state
 	s.dispatch(Event{Name: "state_exit"})
+	if s.state != before {
+		return
+	}
 	// Discard all pending events -- LSL clears the queue on state change.
 	s.drainChannel()
 	s.state = name

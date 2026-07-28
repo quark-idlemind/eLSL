@@ -1261,6 +1261,11 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 		return StringVal(s.ScriptName)
 	}
 	m["llResetScript"] = func(s *Sim, _ []Value) Value {
+		// A reset BEATS a state change a function left pending: measured
+		// in-world 2026-07-28, a handler that sets a pending change and then
+		// calls llResetScript restarts in the CURRENT state and never reaches
+		// the pending one.  Drop it before restarting.
+		s.hasPending, s.pendingState = false, ""
 		// Re-trigger state_entry on current state
 		s.EnqueueEvent("state_entry")
 		panic(returnSignal{})
