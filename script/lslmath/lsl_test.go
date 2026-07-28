@@ -161,8 +161,15 @@ func TestLLLog10(t *testing.T) {
 		{1.0, 0, 0},
 		{float32(math.NaN()), 0, 0}, // NaN -> 0 (D30)
 		{1000.0, 3.0, 0},
-		// log10(e): 1 ULP platform difference observed.
-		{2.7182818, 0.43429448, 1},
+		// log10(e).  The want used to be 0.43429448 (0x3ede5bd9) with ulp: 1,
+		// described as "1 ULP platform difference observed".  It was not a
+		// platform difference: measured in-world 2026-07-28, SL returns
+		// 0x3ede5bd8, which is what this implementation already computes.  The
+		// tolerance was hiding a wrong EXPECTATION -- exactly the failure mode
+		// where both machines pass and neither is checked against the grid.
+		// Kept at ulp: 1 only in case arm64 contracts the Log polynomial into
+		// an FMA; if it produces 0x3ede5bd8 too, drop this to 0.
+		{2.7182818, 0.43429446, 1},
 	}
 	for _, c := range cases {
 		checkF32(t, "LLLog10", LLLog10(c.in), c.want, c.ulp)
@@ -229,12 +236,20 @@ func TestLLEuler2Rot(t *testing.T) {
 			want: Quaternion{5.0000248847937e-06, 4.9999748625851e-06, 5.0000248847937e-06, 1.0},
 		},
 		{
+			// xULP: measured in-world 2026-07-28 (I10).  SL's X here is the
+			// FUSED value, which arm64 reproduces exactly because Go contracts
+			// `s1*c2*c3 + c1*s2*s3` into an FMA there and not on amd64.  So
+			// arm64 is bit-exact with the grid and amd64 is 1 ULP low; the
+			// want value is SL's, and the tolerance covers the arch, not a
+			// doubt about the expected number.  Same treatment as TestLLLog10.
 			in: vec3{-0.1, -0.2, -0.30000002}, want: Quaternion{-0.034270796, -0.10602052, -0.14357218, 0.98334744},
-			zULP: 1, sULP: 1,
+			xULP: 1, zULP: 1, sULP: 1,
 		},
 		{
+			// xULP: see the note above -- fused on the grid and on arm64,
+			// 1 ULP low on amd64.
 			in: vec3{1.0, -1.0, 1.0}, want: Quaternion{0.16751878, -0.57094152, 0.16751876, 0.78606656},
-			zULP: 1, sULP: 1,
+			xULP: 1, zULP: 1, sULP: 1,
 		},
 		{
 			// Pure X rotation > PI: S<0 before sign fix, -0 in Z is treated as 0.
