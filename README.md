@@ -84,6 +84,8 @@ default {
 - Go-style string and list slicing: `str[i:j]`, `list[i:j] = sub`
 - Formatted strings (`%"Value: %{var}"`) and raw backtick strings
 - `$inline` functions, `$init` run-once blocks, `$break` / `$continue`
+- `state` changes anywhere in a global function -- SL accepts them only in
+  certain positions, and elslc emits a form it accepts
 - Concise Linkset Data syntax: `$data[key]`, `$data[key] = value`, `$keys($data)`
 - C-style preprocessor: `#include`, `#define`, `#ifdef`, `#repeat`
 - Automatic optimization pipeline, plus opt-in passes (`shrink-names`,
@@ -715,30 +717,74 @@ Labels the compiler mints for itself (`$break`, `$continue`, inlining) are named
 
 ### State Changes
 
-`state X;` must name a state the script defines, and may only appear in an event
-handler -- Second Life refuses to compile a script that breaks either rule
-("Global functions can't change state"), so elslc reports both rather than
-letting the upload do it:
+`state X;` must name a state the script defines -- Second Life refuses to
+compile a script that switches to a state that is not there, so elslc reports it
+rather than letting the upload do it:
 
 ```
 state nosuchstate;              // error: state nosuchstate is not defined
-f() { state two; }              // error: a global function may not change state
 ```
 
-A function that must change state can be `$inline`: the call site is replaced by
-the body, so the emitted script has no function left to complain about.
+Changing state from a global function works, and you do not have to do anything
+special.  The story behind that is worth knowing, because the emitted code shows
+it.
+
+SL says "Global functions can't change state", and it does refuse some of them
+-- but its checker only walks statement lists, bare blocks, and both branches of
+an `if`/`else`.  It never looks inside an `if` WITHOUT an else, or inside a
+`while`/`do`/`for` body, so a state change under one of those compiles and runs.
+Measured in-world 2026-07-27:
+
+```
+f() { state two; }                          // refused
+f() { { state two; } }                      // refused
+f(integer i) { if (i) { state two; } }      // compiles and runs
+f(integer i) { while (i) { state two; } }   // compiles and runs
+f(integer i) { if (i) { state two; } else { .. } }    // refused
+f(integer i) { if (i) { .. } else { state two; } }    // refused
+```
+
+One shielding ancestor anywhere on the path is enough, at any depth, and a
+constant condition shields as well as a variable one.  Adding a single `else` to
+the innermost `if` is enough to flip a working script to one that will not
+compile.
+
+So elslc wraps a state change SL would refuse in `if (1) { ... }` -- the
+smallest transparent change that works -- and leaves the ones it accepts alone:
+
+```
+f() { llOwnerSay("bye"); state two; }
+```
+```
+f() { llOwnerSay("bye"); if (1) { state two; } }      // emitted
+```
+
+Only the STATEMENT is wrapped, never the function body.  Wrapping the body of a
+value-returning function makes SL's all-paths-return check fail, and it would
+move declarations into an inner scope; wrapping just the state change leaves
+declarations and returns exactly where they were:
+
+```
+integer f(integer expr) {
+    integer i = 7;
+    if (expr) { llOwnerSay("expr"); } else { if (1) { state new; } }
+    return i;                                    // still the last statement
+}
+```
+
+The optimizer will not fold that `if (1)` away, for the same reason it is there.
+
+This leans on a bug in SL's checker rather than a documented feature.  If you
+would rather not, `$inline` changes state without relying on it: the call site
+is replaced by the body, and a state change in an EVENT is always legal.
 
 ```
 $inline go() { state two; }
 default { state_entry() { go(); } }   // emits: state_entry() { state two; }
 ```
 
-That needs the optimizer: under `--noopt` / `--pp` nothing is elided, so the
-callee is emitted as a real function beside its inlined copy and the state
-change is refused.
-
 Both checks look at the FINAL script, so a state change in code that was elided
-as unreachable is not reported -- it is not in the output either.
+as unreachable is neither shielded nor reported -- it is not in the output.
 
 ## Inline Functions
 
