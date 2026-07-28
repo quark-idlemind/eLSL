@@ -774,17 +774,29 @@ integer f(integer expr) {
 
 The optimizer will not fold that `if (1)` away, for the same reason it is there.
 
-This leans on a bug in SL's checker rather than a documented feature.  If you
-would rather not, `$inline` changes state without relying on it: the call site
-is replaced by the body, and a state change in an EVENT is always legal.
+This leans on a quirk of SL's checker rather than a documented feature, but a
+durable one: thousands of scripts in the world already change state from a
+function this way, so tightening the check would break them -- and Linden Lab's
+stated position on LSL is that any deviation from how it works on Mono today,
+even on the new SLua engine, is treated as a bug to fix.
+
+If you would rather not rely on it at all, `$inline` changes state without the
+quirk: the call site is replaced by the body, and a state change in an EVENT is
+legal by design.
 
 ```
 $inline go() { state two; }
 default { state_entry() { go(); } }   // emits: state_entry() { state two; }
 ```
 
-Both checks look at the FINAL script, so a state change in code that was elided
-as unreachable is neither shielded nor reported -- it is not in the output.
+Code after a state change is kept, not elided.  Nothing after one runs, but SL's
+all-paths-return check is syntactic and does not know that -- eliding it would
+remove the very `return` the check looks for, and a value-returning function
+would stop compiling.  The cost is a few dead bytes in the rare function that
+writes code after a state change.
+
+The checks look at the FINAL script, so a state change in code that was elided
+for other reasons is neither shielded nor reported -- it is not in the output.
 
 ## Inline Functions
 

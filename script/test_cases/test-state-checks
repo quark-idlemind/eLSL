@@ -237,7 +237,7 @@ OUTPUT:
 	    }
 	}
 
-NAME:	code after a state change is unreachable
+NAME:	code after a state change is kept, not elided
 INPUT:
 	default { state_entry() { llOwnerSay("before"); state two; llOwnerSay("after"); } }
 	state two { state_entry() { llOwnerSay("two"); } }
@@ -246,6 +246,7 @@ OUTPUT:
 	    state_entry() {
 	        llOwnerSay("before");
 	        state two;
+	        llOwnerSay("after");
 	    }
 	}
 
@@ -255,8 +256,40 @@ OUTPUT:
 	    }
 	}
 
+// Nothing after a state change runs, but SL's all-paths-return check is
+// syntactic and does not know that.  Eliding the code after a state change
+// removes the very `return` the check looks for:
+//
+//	integer f(integer x) { if (1) { state two; } return 1; }   compiles in SL
+//	integer f(integer x) { if (1) { state two; } }             does not
+//
+// (both measured in-world 2026-07-27).  Keeping it costs a few dead bytes in
+// the rare function that writes code after a state change.
+NAME:	a return after a state change survives, so the function still compiles
+INPUT:
+	integer f(integer x) { state two; return 1; }
+	default { state_entry() { llOwnerSay((string)f(llGetUnixTime())); } }
+	state two { state_entry() { llOwnerSay("two"); } }
+OUTPUT:
+	integer f(integer x) {
+	    if (1) {
+	        state two;
+	    }
+	    return 1;
+	}
 
-// The checks look at the FINAL script; this one is not in it.
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(llGetUnixTime()));
+	    }
+	}
+
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+
 NAME:	a state change in elided dead code is not reported
 INPUT:
 	default { state_entry() { llOwnerSay("hi"); return; state nosuchstate; } }

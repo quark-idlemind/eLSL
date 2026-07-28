@@ -741,6 +741,14 @@ RESULT:
 	-1
 	-1
 
+// Code after a state change is KEPT, not elided: SL's all-paths-return check is
+// syntactic, and eliding removed the `return` it looks for (see SweepBlock).
+// The RESULT below is what matters and is unchanged -- nothing after a state
+// change runs, so G is still 0 when state active reads it.
+//
+// The cost is visible here and is more than the dead bytes: because `G = 999;`
+// survives, G is no longer provably constant, so the read no longer folds to
+// "0" either.  Only scripts that write code after a state change pay it.
 NAME:	Dead code after state transition not executed
 INPUT:
 	integer G = 0;
@@ -752,15 +760,18 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
+	integer G = 0;
+
 	default {
 	    state_entry() {
 	        state active;
+	        G = 999;
 	    }
 	}
-	
+
 	state active {
 	    state_entry() {
-	        llOwnerSay("0");
+	        llOwnerSay((string)G);
 	    }
 	}
 RESULT:
