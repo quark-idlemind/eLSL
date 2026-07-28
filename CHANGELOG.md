@@ -46,6 +46,14 @@ the documentation -- twice in this release the documentation was wrong.
 - **The optimizer no longer folds away an always-true `if` that guards a state
   change in a function** -- `if (1) { state two; }` is the idiom for changing
   state from a function, and folding it emitted a script SL refuses.
+- **An incomplete definitions cache no longer fails the compile.**  elslc names
+  every builtin it knows in its internal side-effect declarations, but resolves
+  them against `lsl_definitions.yaml`, which is fetched and cached separately
+  and may legitimately not define one -- an older cache predating a new builtin.
+  That produced hundreds of `$noSideEffect: unknown identifier` errors and no
+  output, with nothing the author could do about it.  An unresolved *generated*
+  declaration is now skipped and the builtin keeps the safe (side-effecting)
+  classification; a `$noSideEffect` you wrote yourself still errors on a typo.
 - Two grammar sites shared one AST node between slots (the literal `1`/`0`
   singletons used by `for()` and `$range`, and the lvalue in the `&=`, `|=`,
   `^=`, `<<=`, `>>=` desugarings).  A node has one parent, so this was a latent
@@ -60,6 +68,19 @@ the documentation -- twice in this release the documentation was wrong.
   `if (1)` wrapper) and for scripts with code after a state change (it is kept).
   A surviving assignment after a state change also stops that variable folding
   to a constant, so such scripts may grow slightly.
+- **`--comment` output now carries two provenance lines** above the embedded
+  source, recording which elslc produced it and when it ran:
+
+  ```
+  //:: elslc built 2026-07-27 16:56:28 CDT from 1fe2c39 (clean)
+  //:: compiled 2026-07-27 16:56:28 CDT
+  ```
+
+  `//::` is a reserved *signature comment*: a comment about a script rather than
+  part of it.  It travels to the viewer -- which is the point, it says when that
+  file was last written -- and is stripped from anything that archives or
+  compares the script, so elslhelper's store still deduplicates identical code
+  and a recompile that changed nothing does not churn the mirror.
 
 ### Notes
 
