@@ -237,12 +237,22 @@ func TestLLEuler2Rot(t *testing.T) {
 			want: Quaternion{5.0000248847937e-06, 4.9999748625851e-06, 5.0000248847937e-06, 1.0},
 		},
 		{
-			// xULP: measured in-world 2026-07-28 (I10).  SL's X here is the
-			// FUSED value, which arm64 reproduces exactly because Go contracts
-			// `s1*c2*c3 + c1*s2*s3` into an FMA there and not on amd64.  So
-			// arm64 is bit-exact with the grid and amd64 is 1 ULP low; the
-			// want value is SL's, and the tolerance covers the arch, not a
-			// doubt about the expected number.  Same treatment as TestLLLog10.
+			// xULP: the want value is SL's, measured in-world 2026-07-28
+			// (I10), and this implementation reproduces it on arm64 but is
+			// 1 ULP low on amd64 -- Go contracts `s1*c2*c3 + c1*s2*s3` into
+			// an FMA on arm64 and not on amd64.  The tolerance covers that
+			// arch difference, not a doubt about the expected number.  Same
+			// treatment as TestLLLog10.
+			//
+			// The earlier version of this comment went further and said the
+			// grid value "is the FUSED value", implying SL contracts the same
+			// expression.  That does not hold: SL does not evaluate this
+			// expression at all.  llEuler2Rot in SL is a matrix round-trip
+			// (LLMatrix3(roll,pitch,yaw) -> orthogonalize -> quaternion ->
+			// normalize; see LOCAL D53c), so the grid agreeing with the
+			// FMA-contracted closed form on this component is a coincidence
+			// between two different algorithms approximating the same real
+			// number.  The measurement stands; the explanation did not.
 			in: vec3{-0.1, -0.2, -0.30000002}, want: Quaternion{-0.034270796, -0.10602052, -0.14357218, 0.98334744},
 			xULP: 1, zULP: 1, sULP: 1,
 		},
