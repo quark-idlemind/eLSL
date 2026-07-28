@@ -64,6 +64,12 @@ SL's own compiler, turned out to be wrong.
   `elslc v0.10.1 built from ...`.  A build made without the Makefile's version
   stamp now says `devel` rather than an unreadable pseudo-version.
 
+  A build made off `main` also names its branch:
+  `elslc v0.10.1-18 built from ef699cd (some-branch, modified) at ...`.  `main`,
+  a detached HEAD and an unstamped build print nothing extra, so the ordinary
+  case is unchanged -- the marker exists to make an UNUSUAL binary obvious,
+  which matters because `~/bin` is installed from whatever is checked out.
+
 - **A forced `$inline` that cannot be inlined now says why, and what to change.**
   The refusal named only the call site.  It now identifies the cause -- a loop
   condition, the braceless body of an `if`/`while`/`for`/`do`, a void function

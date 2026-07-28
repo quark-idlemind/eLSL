@@ -116,6 +116,22 @@ func CompileStamp(now time.Time) string {
 	return fmt.Sprintf("%s compiled %s", sigcomment.Prefix, now.Local().Format(stampFormat))
 }
 
+// Branch is the git branch the binary was built from.  Like Version it comes
+// from the Makefile at link time:
+//
+//	go build -ldflags "-X ...buildinfo.Branch=$(git rev-parse --abbrev-ref HEAD)"
+//
+// Go's own VCS stamping cannot supply it -- debug.ReadBuildInfo records
+// vcs.revision, vcs.modified and vcs.time, and there is no branch field -- so a
+// plain `go build` leaves this empty and the marker is simply omitted.
+//
+// It is deliberately NOT shown for main, for a detached HEAD, or when unknown:
+// see buildTags.  Note it describes the CHECKOUT, not the commit -- the same
+// commit can sit on several branches or none, and after a merge the name may
+// refer to a branch that no longer exists.  The commit is what gets you back to
+// the code; this only says where it was built.
+var Branch string
+
 // Version is the release this binary claims.  The Makefile sets it at link
 // time from the repository's tags:
 //
@@ -183,6 +199,35 @@ func cmdName() string {
 	return filepath.Base(path)
 }
 
+// buildTags is the parenthetical after the commit.  It exists to flag a build
+// that is UNUSUAL, and stays empty otherwise, so the ordinary case costs
+// nothing:
+//
+//	(none)                        built from main, clean tree
+//	(modified)                    uncommitted changes
+//	(some-branch)                 built off main
+//	(some-branch, modified)       both
+//
+// "main" and a detached HEAD are omitted deliberately.  The point is the same
+// as the modified flag: ~/bin is installed from whatever is checked out and
+// then used for live testing, so "this did not come from main" is worth a
+// warning and "this did" is not worth a character.
+func buildTags(branch string, modified bool) string {
+	var tags []string
+	switch branch {
+	case "", "main", "master", "HEAD": // HEAD = detached; no meaningful name
+	default:
+		tags = append(tags, branch)
+	}
+	if modified {
+		tags = append(tags, "modified")
+	}
+	if len(tags) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(tags, ", ") + ")"
+}
+
 // VersionLine is what --version prints: the release, the commit it was built
 // from, and when.  One greppable line, with unknown fields degrading to a word
 // rather than vanishing, so its shape is stable.
@@ -204,10 +249,7 @@ func VersionLine() string {
 	v = trimDescribeHash(v)
 	from := "unknown commit"
 	if rev, modified, ok := vcsInfo(); ok {
-		from = rev
-		if modified {
-			from += " (modified)"
-		}
+		from = rev + buildTags(Branch, modified)
 	}
 	built := "unknown build time"
 	if BuildTime != "" {

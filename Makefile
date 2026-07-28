@@ -4,7 +4,13 @@
 # and "-dirty" when the tree has uncommitted changes; a build from a tarball
 # with no git falls back to the module version the toolchain records.
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null)
-LDFLAGS := -ldflags "-X github.com/quark-idlemind/elsl/internal/buildinfo.Version=$(VERSION)"
+# BRANCH marks a binary built off main.  ~/bin is installed from whatever is
+# checked out and then used for live testing, so "this did not come from main"
+# is worth flagging; main and a detached HEAD print nothing.  Go's VCS stamping
+# has no branch field, so this can only come from here.
+BRANCH := $(shell git rev-parse --abbrev-ref HEAD 2>/dev/null)
+LDFLAGS := -ldflags "-X github.com/quark-idlemind/elsl/internal/buildinfo.Version=$(VERSION) \
+                     -X github.com/quark-idlemind/elsl/internal/buildinfo.Branch=$(BRANCH)"
 
 # Every target here is a command, not a file -- and two of them (elslc,
 # elslsim, ...) share a name with the binary `go build` drops in this

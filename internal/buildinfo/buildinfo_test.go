@@ -64,6 +64,30 @@ func TestPseudoVersionRejected(t *testing.T) {
 	}
 }
 
+// buildTags flags only UNUSUAL builds.  The ordinary case -- main, clean tree --
+// must cost nothing, since the whole point of the marker is that it stands out.
+func TestBuildTags(t *testing.T) {
+	for _, c := range []struct {
+		branch   string
+		modified bool
+		want     string
+	}{
+		{"main", false, ""},   // the common case: silent
+		{"master", false, ""}, // ditto, other convention
+		{"", false, ""},       // unstamped (plain go build)
+		{"HEAD", false, ""},   // detached: no meaningful name
+		{"main", true, " (modified)"},
+		{"", true, " (modified)"},
+		{"HEAD", true, " (modified)"},
+		{"no-fold-euler2rot", false, " (no-fold-euler2rot)"},
+		{"no-fold-euler2rot", true, " (no-fold-euler2rot, modified)"},
+	} {
+		if got := buildTags(c.branch, c.modified); got != c.want {
+			t.Errorf("buildTags(%q, %v) = %q, want %q", c.branch, c.modified, got, c.want)
+		}
+	}
+}
+
 func contains(s, sub string) bool {
 	for i := 0; i+len(sub) <= len(s); i++ {
 		if s[i:i+len(sub)] == sub {
