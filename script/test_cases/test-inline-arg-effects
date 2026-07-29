@@ -1,0 +1,91 @@
+// Coverage: autoHasSideEffect's assignment and prefix-inc/dec arms, and
+// autoArgFoldsToLiteral's $const arm.
+//
+// An argument with a side effect must be captured in a temp before the body is
+// spliced, or substituting it at two parameter uses would run the effect twice.
+// The Call and Postfix arms were exercised; assignment arguments (`f(x += 1)`)
+// and prefix inc/dec (`f(++x)`) were not -- and those are the ones the doc
+// comment calls out specifically, since a non-call write is just as observable
+// as a call.
+//
+// Each function below uses its parameter TWICE, which is what makes a
+// double-evaluation visible in RESULT rather than merely in the emitted text.
+
+NAME:	argument containing a compound assignment is evaluated once
+INPUT:
+	#pragma auto-inline
+	integer twice(integer a) {
+	    return a + a;
+	}
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime() * 0 + 1;
+	        integer r = twice(x += 4);
+	        llOwnerSay((string)r + " " + (string)x);
+	    }
+	}
+RESULT:
+	10 5
+
+NAME:	argument containing a plain assignment is evaluated once
+INPUT:
+	#pragma auto-inline
+	integer twice(integer a) {
+	    return a + a;
+	}
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime() * 0;
+	        integer r = twice(x = 7);
+	        llOwnerSay((string)r + " " + (string)x);
+	    }
+	}
+RESULT:
+	14 7
+
+NAME:	argument containing a prefix increment is evaluated once
+INPUT:
+	#pragma auto-inline
+	integer twice(integer a) {
+	    return a + a;
+	}
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime() * 0 + 2;
+	        integer r = twice(++x);
+	        llOwnerSay((string)r + " " + (string)x);
+	    }
+	}
+RESULT:
+	6 3
+
+NAME:	argument containing a prefix decrement is evaluated once
+INPUT:
+	#pragma auto-inline
+	integer twice(integer a) {
+	    return a + a;
+	}
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime() * 0 + 9;
+	        integer r = twice(--x);
+	        llOwnerSay((string)r + " " + (string)x);
+	    }
+	}
+RESULT:
+	16 8
+
+NAME:	a $const argument folds to a literal and needs no temp
+INPUT:
+	#pragma auto-inline
+	$const LIMIT = 6;
+	integer twice(integer a) {
+	    return a + a;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)twice(LIMIT));
+	    }
+	}
+RESULT:
+	12
