@@ -58,31 +58,129 @@ func snapUnit(x float32) float32 {
 	return x
 }
 
+// LLEuler2Rot converts Euler angles to a rotation the way Second Life does:
+// build a 3x3 rotation matrix, convert it with a branch-selecting
+// matrix-to-quaternion step, and conditionally normalize.
+//
+// This mirrors Linden Lab's published implementation (indra/llmath, m3math.cpp
+// LLMatrix3::setRot + LLMatrix3::quaternion, llquaternion.h
+// LLQuaternion::normalize), transcribed operation by operation.  The older
+// half-angle closed form here computed a DIFFERENT rotation -- it forced
+// S >= 0, and SL does not, because SL stores its matrices transposed so the
+// matrix-to-quaternion step yields the inverse quaternion (a comment in
+// m3math.cpp says so).  That produced a sign-flipped quaternion on roughly one
+// input in three; see divergence D53/D53c/D53d in the LOCAL notes.
+//
+// Accuracy against the live grid, measured over 128 components from 32 Euler
+// vectors (2026-07-28): every component sign correct, worst absolute error
+// 2.09e-07 -- 1.75 ULP at unit magnitude -- and exactly one component of 128
+// prints differently at LSL's five decimals (a negative zero).  It is not yet
+// bit-exact; the residual is tracked as R7.
+//
+// NOTE ON FMA: every product is wrapped in an explicit float32 conversion so
+// the compiler cannot contract `a*b + c*d` into a fused multiply-add.  Go
+// contracts on arm64 and not on amd64, and an uncontracted result is what the
+// grid measurements were taken against -- without these conversions the two
+// architectures would disagree, which is exactly the trap I10 documents.
 func LLEuler2Rot(v [3]float32) Quaternion {
-	ax := v[0] * 0.5
-	ay := v[1] * 0.5
-	az := v[2] * 0.5
-
-	s1 := snapUnit(float32(math.Sin(float64(ax))))
-	c1 := snapUnit(float32(math.Cos(float64(ax))))
-	s2 := snapUnit(float32(math.Sin(float64(ay))))
-	c2 := snapUnit(float32(math.Cos(float64(ay))))
-	s3 := snapUnit(float32(math.Sin(float64(az))))
-	c3 := snapUnit(float32(math.Cos(float64(az))))
-
-	// ZYX: R = Rx*Ry*Rz, so Q = Qx * Qy * Qz
-	q := Quaternion{
-		X: s1*c2*c3 + c1*s2*s3,
-		Y: c1*s2*c3 - s1*c2*s3,
-		Z: c1*c2*s3 + s1*s2*c3,
-		S: c1*c2*c3 - s1*s2*s3,
-	}
-	// LSL convention: S (scalar/W) must be non-negative.
-	if q.S < 0 {
-		q.X = -q.X
-		q.Y = -q.Y
-		q.Z = -q.Z
-		q.S = -q.S
-	}
-	return q
+	m := eulerMatrix(v[0], v[1], v[2])
+	return normalizeQuat(matrixToQuat(m))
 }
+
+// eulerMatrix is LLMatrix3::setRot(roll, pitch, yaw).  The two shared
+// sub-products cxsy and sxsy are computed once and reused, exactly as the
+// original does -- that shared rounding is part of the result.
+func eulerMatrix(roll, pitch, yaw float32) [3][3]float32 {
+	cx := float32(math.Cos(float64(roll)))
+	sx := float32(math.Sin(float64(roll)))
+	cy := float32(math.Cos(float64(pitch)))
+	sy := float32(math.Sin(float64(pitch)))
+	cz := float32(math.Cos(float64(yaw)))
+	sz := float32(math.Sin(float64(yaw)))
+
+	cxsy := float32(cx * sy)
+	sxsy := float32(sx * sy)
+
+	var m [3][3]float32
+	m[0][0] = float32(cy * cz)
+	m[1][0] = -float32(cy * sz)
+	m[2][0] = sy
+	m[0][1] = float32(sxsy*cz) + float32(cx*sz)
+	m[1][1] = -float32(sxsy*sz) + float32(cx*cz)
+	m[2][1] = -float32(sx * cy)
+	m[0][2] = -float32(cxsy*cz) + float32(sx*sz)
+	m[1][2] = float32(cxsy*sz) + float32(sx*cz)
+	m[2][2] = float32(cx * cy)
+	return m
+}
+
+// matrixToQuat is LLMatrix3::quaternion(): trace branch when the diagonal sums
+// positive, otherwise the largest-diagonal branch.  Note the asymmetry between
+// the two branches -- `s / 2` in one and `s * 0.5` in the other -- which is in
+// the original and is preserved deliberately.
+//
+// orthogonalize() is NOT applied.  setEulerAngles calls it, but measurement says
+// SL's llEuler2Rot does not: skipping it agrees with the grid on all three
+// independent data sets, moving 100 to 107 of 128 components inside 2 ULP.  The
+// LLQuaternion(LLMatrix3) constructor is the code path that skips it.
+func matrixToQuat(m [3][3]float32) Quaternion {
+	nxt := [3]int{1, 2, 0}
+	tr := float32(m[0][0]+m[1][1]) + m[2][2]
+	if tr > 0 {
+		s := float32(math.Sqrt(float64(tr + 1)))
+		w := s / 2
+		s = 0.5 / s
+		return Quaternion{
+			X: float32(m[1][2]-m[2][1]) * s,
+			Y: float32(m[2][0]-m[0][2]) * s,
+			Z: float32(m[0][1]-m[1][0]) * s,
+			S: w,
+		}
+	}
+	i := 0
+	if m[1][1] > m[0][0] {
+		i = 1
+	}
+	if m[2][2] > m[i][i] {
+		i = 2
+	}
+	j := nxt[i]
+	k := nxt[j]
+	s := float32(math.Sqrt(float64(float32(m[i][i]-float32(m[j][j]+m[k][k])) + 1)))
+	var q [4]float32
+	q[i] = s * 0.5
+	if s != 0 {
+		s = 0.5 / s
+	}
+	q[3] = float32(m[j][k]-m[k][j]) * s
+	q[j] = float32(m[i][j]+m[j][i]) * s
+	q[k] = float32(m[i][k]+m[k][i]) * s
+	return Quaternion{X: q[0], Y: q[1], Z: q[2], S: q[3]}
+}
+
+// normalizeQuat is LLQuaternion::normalize().  The renormalization is
+// CONDITIONAL: the original only rescales when the magnitude is further than
+// one part in a million from unity, to stop repeated normalizations oscillating
+// between quantized states.  Applying it unconditionally changes the result.
+func normalizeQuat(q Quaternion) Quaternion {
+	sum := float32(q.X*q.X) + float32(q.Y*q.Y)
+	sum += float32(q.Z * q.Z)
+	sum += float32(q.S * q.S)
+	mag := float32(math.Sqrt(float64(sum)))
+	if mag > fpMagThreshold {
+		if d := float32(math.Abs(float64(1 - mag))); d > onePartInAMillion {
+			oomag := 1 / mag
+			return Quaternion{
+				X: q.X * oomag, Y: q.Y * oomag,
+				Z: q.Z * oomag, S: q.S * oomag,
+			}
+		}
+		return q
+	}
+	return Quaternion{S: 1}
+}
+
+const (
+	fpMagThreshold    = 1e-7
+	onePartInAMillion = 1e-6
+)

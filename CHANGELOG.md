@@ -74,6 +74,25 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **`llEuler2Rot` now computes what Second Life computes.**  The old
+  implementation used a half-angle closed form and forced the scalar component
+  non-negative; Second Life builds a rotation matrix and converts it with a
+  branch-selecting step, and because its matrices are stored transposed that
+  step yields the inverse quaternion.  The two disagreed in SIGN on roughly one
+  input in three -- every component negated -- which reached emitted code as a
+  wrong constant until the fold was disabled, and still reaches anyone running
+  `elslsim`.
+
+  Now transcribed from Linden Lab's published `indra/llmath`, and measured
+  against the live grid over 188 components from 47 Euler vectors: every
+  component sign correct, worst absolute error 2.09e-07 (1.75 ULP at unit
+  magnitude).  Not yet bit-exact -- the remaining residual is tracked
+  separately -- so the constant fold stays disabled and this improves the
+  simulator only.
+
+  The test table for it is now measured rather than derived: the previous one
+  had been generated in part from the implementation it was checking, which is
+  how a wrong algorithm stayed green.
 - **The simulator restarts `llResetScript` the way Second Life does** (D52).  It
   used to carry on in whatever state the reset was called from, with every
   global still holding its pre-reset value.  Measured on the live grid: a reset
