@@ -40,13 +40,13 @@ elslhelper/install:
 	go install $(LDFLAGS) ./cmd/elslhelper
 
 elslimport:
-	go build ./cmd/elslimport
+	go build $(LDFLAGS) ./cmd/elslimport
 
 elslimport/install:
-	go install ./cmd/elslimport
+	go install $(LDFLAGS) ./cmd/elslimport
 
 elslsim:
-	go build ./cmd/elslsim
+	go build $(LDFLAGS) ./cmd/elslsim
 
 elslsim/install:
-	go install ./cmd/elslsim
+	go install $(LDFLAGS) ./cmd/elslsim
