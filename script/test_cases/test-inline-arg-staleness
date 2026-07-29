@@ -1,0 +1,58 @@
+// Pass-by-value snapshot semantics for inlined arguments.
+//
+// A real call binds a parameter to the argument's VALUE before the body runs.
+// Inline substitution re-evaluates the argument at each use, AFTER body
+// statements have run -- so an argument naming state the body modifies has to
+// be captured in a temp first, or the caller sees the post-body value.
+//
+// NO COVERAGE GAIN: these do not reach autoArgStaleAfterBody's remaining arms
+// (777-779 nil guard, 782-784 early exit, 793-796 the global+side-effecting-call
+// case).  Kept anyway because they ASSERT the behaviour, which is the thing
+// worth protecting.
+//
+// Mutation matrix (verified, 2026-07-29):
+//
+//   autoArgStaleAfterBody -> always false    both cases FAIL
+//
+// A third case -- a global argument with a merely side-effecting body -- was
+// written and DROPPED: it passed under that mutation, so it asserted nothing
+// about staleness.  Recorded so nobody re-adds it thinking it covers this.
+
+NAME:	argument naming a variable the body writes is snapshotted
+INPUT:
+	#pragma auto-inline
+	integer g;
+	integer bump(integer a) {
+	    g = g + 100;
+	    return a + a;
+	}
+	default {
+	    state_entry() {
+	        g = llGetUnixTime() * 0 + 3;
+	        integer r = bump(g);
+	        llOwnerSay((string)r + " " + (string)g);
+	    }
+	}
+RESULT:
+	6 103
+
+NAME:	argument reading a global while the body calls out is snapshotted
+INPUT:
+	#pragma auto-inline
+	integer g;
+	setG(integer v) {
+	    g = v;
+	}
+	integer readTwice(integer a) {
+	    setG(99);
+	    return a + a;
+	}
+	default {
+	    state_entry() {
+	        g = llGetUnixTime() * 0 + 7;
+	        integer r = readTwice(g);
+	        llOwnerSay((string)r + " " + (string)g);
+	    }
+	}
+RESULT:
+	14 99
