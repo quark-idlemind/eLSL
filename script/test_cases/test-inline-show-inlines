@@ -1,0 +1,46 @@
+// Coverage: inlinePass's #pragma show-inlines diagnostic block.
+//
+// 24 statements of inlinePass exist only to print the inlining report, gated on
+// the show-inlines pragma, and no test set it -- so the whole diagnostic was
+// unexercised, including its recursive effectiveMult helper.
+//
+// The cascade matters: leaf() is inlined into mid(), and mid() is then inlined
+// into two call sites, so each leaf() site ends up as TWO copies in the output.
+// effectiveMult walks that chain, and the `mult > 1` arm and the
+// effective_copies summary line only run when such a cascade exists.  A flat
+// single-level inline covers neither.
+
+NAME:	show-inlines reports a cascade and a flat inline
+INPUT:
+	#pragma auto-inline
+	#pragma show-inlines
+	integer leaf(integer a) {
+	    return a * 2 + 1;
+	}
+	integer mid(integer a) {
+	    return leaf(a) + leaf(a + 1);
+	}
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime() * 0 + 3;
+	        llOwnerSay((string)mid(x));
+	        llOwnerSay((string)mid(x + 5));
+	    }
+	}
+RESULT:
+	16
+	36
+
+// COVERED BUT NOT ASSERTED, deliberately recorded.
+//
+// This test makes the diagnostic RUN, which is what closes the 24 statements.
+// It cannot check what the diagnostic PRINTS: show-inlines emits its report as
+// `//:` comments and the OUTPUT comparison does not see comments, so the only
+// assertion here is RESULT -- runtime behaviour the report does not affect.
+//
+// So these lines are executed, not verified.  That is a weaker thing than
+// coverage usually implies and worth saying out loud: a report that computed
+// every number wrong would still pass this test.  A COMMENTS: section has been
+// requested from the other box (alongside the WARN: work in progress); when it
+// lands, assert at least `inlined leaf()`, the `x2` cascade marker, and
+// `effective_copies=`.

@@ -1,0 +1,162 @@
+// Coverage: autoSubstituteExpr's parent-context arms.
+//
+// When a $inline function's body reduces to a single expression, the inliner
+// takes the SIMPLE path: it substitutes that expression directly where the call
+// stood, with no result variable and no prepended statements.  Which slot to
+// write depends on the parent node, and autoSubstituteExpr has an arm per
+// parent kind.  Only a few were exercised -- Binop, VariableDecl,
+// CompoundExpression, Call, List and Return.
+//
+// Each case below puts the same trivial $inline call in a different syntactic
+// position.  RESULT-checked so a substitution into the wrong slot shows up as
+// wrong behaviour, not just wrong text.
+
+NAME:	simple $inline substituted into every vector component
+INPUT:
+	$inline float dbl(float a) {
+	    return a * 2.0;
+	}
+	default {
+	    state_entry() {
+	        float a = (float)llGetUnixTime() * 0.0 + 1.5;
+	        float b = a + 1.0;
+	        float c = a + 2.0;
+	        vector v = <dbl(a), dbl(b), dbl(c)>;
+	        llOwnerSay((string)v);
+	    }
+	}
+RESULT:
+	<3.00000, 5.00000, 7.00000>
+
+NAME:	simple $inline substituted into every rotation component
+INPUT:
+	$inline float half(float a) {
+	    return a * 0.5;
+	}
+	default {
+	    state_entry() {
+	        float a = (float)llGetUnixTime() * 0.0 + 2.0;
+	        float b = a + 2.0;
+	        float c = a + 4.0;
+	        float d = a + 6.0;
+	        rotation r = <half(a), half(b), half(c), half(d)>;
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	<1.00000, 2.00000, 3.00000, 4.00000>
+
+NAME:	simple $inline substituted into an if condition
+INPUT:
+	$inline integer nonzero(integer a) {
+	    return a != 0;
+	}
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime() * 0 + 5;
+	        if (nonzero(x)) {
+	            llOwnerSay("yes");
+	        }
+	    }
+	}
+RESULT:
+	yes
+
+NAME:	simple $inline substituted into a do-while condition
+INPUT:
+	$inline integer under(integer a) {
+	    return a < 3;
+	}
+	default {
+	    state_entry() {
+	        integer i = llGetUnixTime() * 0;
+	        do {
+	            i++;
+	        } while (under(i));
+	        llOwnerSay((string)i);
+	    }
+	}
+RESULT:
+	3
+
+NAME:	simple $inline substituted into a for condition
+INPUT:
+	$inline integer lt(integer a) {
+	    return a < 4;
+	}
+	default {
+	    state_entry() {
+	        integer i = llGetUnixTime() * 0;
+	        integer n;
+	        for (i = 0; lt(i); i++) {
+	            n++;
+	        }
+	        llOwnerSay((string)n);
+	    }
+	}
+RESULT:
+	4
+
+// NOT REACHABLE via this path, recorded after trying:
+//   optimize-autoinline.go:1716-1717  autoSubstituteExpr, For.Expr1
+//   optimize-autoinline.go:1720-1721  autoSubstituteExpr, For.Expr3
+//
+// A $inline call occupying a for-loop's INIT or POST slot is refused by
+// autoInlineOne before the simple-substitution path at line 1478 is reached,
+// so autoSubstituteExpr never sees a For parent for those two slots.  Tried
+// with a pure single-return body AND with no parameters at all -- `for (noop();
+// lt(i); noop())` -- and both slots still refuse: the init reports the
+// evaluation-order message, the post reports the loop-condition message.  Only
+// For.Expr2 (the condition, above) gets through.
+//
+// Whether that refusal is intended is a separate question from coverage: the
+// While and Do arms document that a simple substitution in a re-evaluated slot
+// IS sound, and the same argument would apply to a for-post.  Worth a look, but
+// it is a behaviour question, not a missing test.
+
+NAME:	simple $inline substituted under a prefix operator
+INPUT:
+	$inline integer val(integer a) {
+	    return a + 1;
+	}
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime() * 0 + 4;
+	        llOwnerSay((string)(-val(x)));
+	        llOwnerSay((string)(!val(x)));
+	    }
+	}
+RESULT:
+	-5
+	0
+
+NAME:	void $inline whose body is one call substituted as a statement
+INPUT:
+	$inline announce(string s) {
+	    llOwnerSay("[" + s + "]");
+	}
+	default {
+	    state_entry() {
+	        string t = (string)(llGetUnixTime() * 0) + "x";
+	        announce(t);
+	    }
+	}
+RESULT:
+	[0x]
+
+NAME:	value-returning $inline called as a bare statement, result discarded
+INPUT:
+	integer g;
+	$inline integer bump() {
+	    return g = g + 1;
+	}
+	default {
+	    state_entry() {
+	        g = llGetUnixTime() * 0;
+	        bump();
+	        bump();
+	        llOwnerSay((string)g);
+	    }
+	}
+RESULT:
+	2
