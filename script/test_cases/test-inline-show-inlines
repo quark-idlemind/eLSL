@@ -30,17 +30,23 @@ INPUT:
 RESULT:
 	16
 	36
+COMMENTS:
+	Inlining:
+	inlined leaf()
+	function_cost=
+	call_count=
+	x2
+	effective_copies=
+	inlined mid()
 
-// COVERED BUT NOT ASSERTED, deliberately recorded.
+// The COMMENTS: section is what makes this a test rather than just coverage.
 //
-// This test makes the diagnostic RUN, which is what closes the 24 statements.
-// It cannot check what the diagnostic PRINTS: show-inlines emits its report as
-// `//:` comments and the OUTPUT comparison does not see comments, so the only
-// assertion here is RESULT -- runtime behaviour the report does not affect.
+// Without it the diagnostic would merely RUN -- 24 statements executed, nothing
+// checked, and a report computing every number wrong would still pass.  That is
+// the same shape as a test asserting values the code under test generated, so
+// it is worth asserting the parts that distinguish the arms:
 //
-// So these lines are executed, not verified.  That is a weaker thing than
-// coverage usually implies and worth saying out loud: a report that computed
-// every number wrong would still pass this test.  A COMMENTS: section has been
-// requested from the other box (alongside the WARN: work in progress); when it
-// lands, assert at least `inlined leaf()`, the `x2` cascade marker, and
-// `effective_copies=`.
+//   `x2` and `effective_copies=` appear ONLY on the cascade path (mult > 1),
+//   which is why this test inlines leaf() into mid() and then mid() twice.
+//   A flat single-level inline prints neither, so their presence proves
+//   effectiveMult actually recursed rather than returning 1.
