@@ -1,0 +1,69 @@
+// Coverage: autoInlineOne's float-narrowing, multi-temp ordering, and
+// value-tail-return arms.
+//
+// A note on the `22 1 10` below, because I got it wrong and it is the SECOND
+// time in an hour I have made the identical mistake in this file.
+//
+// `(string)sum2(i++, j++) + " " + (string)i + " " + (string)j` evaluates its
+// binary operands RIGHT-to-left, so `(string)j` and `(string)i` both run BEFORE
+// the call -- reading 10 and 1 -- and only then does the call increment them.
+// I wrote `22 2 11` expecting left-to-right, exactly as I wrote `2 2` in
+// test-inline-eval-order-conflict an hour earlier.
+//
+// Recorded rather than quietly fixed, because a rule I have now been wrong
+// about twice while actively working on the code that depends on it is a rule
+// worth flagging loudly for the next reader.  Right-to-left operand order is
+// measured SL behaviour (OptimizerSafety.md), not a simulator artifact.
+
+NAME:	a float argument that is not narrow gets a temp so the float32 store happens
+INPUT:
+	#pragma auto-inline
+	float twice(float x) {
+	    return x + x;
+	}
+	default {
+	    state_entry() {
+	        float a = 0.1;
+	        float b = 0.2;
+	        llOwnerSay((string)twice(a + b));
+	    }
+	}
+RESULT:
+	0.600000
+
+NAME:	two arguments both needing temps are declared in a deterministic order
+INPUT:
+	#pragma auto-inline
+	integer sum2(integer p, integer q) {
+	    return p + p + q + q;
+	}
+	default {
+	    state_entry() {
+	        integer i = llGetUnixTime() * 0 + 1;
+	        integer j = llGetUnixTime() * 0 + 10;
+	        llOwnerSay((string)sum2(i++, j++) + " " + (string)i + " " + (string)j);
+	    }
+	}
+RESULT:
+	22 1 10
+
+NAME:	a multi-return body whose tail return has a value
+INPUT:
+	#pragma auto-inline
+	integer classify(integer n) {
+	    if (n < 0) {
+	        return -1;
+	    }
+	    if (n == 0) {
+	        return 0;
+	    }
+	    return n * 2;
+	}
+	default {
+	    state_entry() {
+	        integer k = llGetUnixTime() * 0 + 4;
+	        llOwnerSay((string)classify(k) + " " + (string)classify(0) + " " + (string)classify(-5));
+	    }
+	}
+RESULT:
+	8 0 -1
