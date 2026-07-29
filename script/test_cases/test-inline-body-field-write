@@ -1,0 +1,29 @@
+// Coverage: autoBodyOutsideWrites' field-write arm.
+//
+// The inliner needs the set of names a body assigns that are visible OUTSIDE
+// it, to know whether moving the body ahead of a sibling subexpression would be
+// observable.  Plain assignments were covered; a FIELD write to a non-local --
+// `gv.x = ...` on a global vector -- was not, and it reaches the same state by
+// a different node shape (a Binop with Op '.', not an LValue).
+//
+// The RESULT discriminates: the caller reads gv.x after the call, so the write
+// has to have happened, and it has to happen in the right order relative to the
+// argument's evaluation.
+
+NAME:	a body writing a field of a global vector is tracked as an outside write
+INPUT:
+	#pragma auto-inline
+	vector gv;
+	integer twice(integer a) {
+	    gv.x = gv.x + 1.0;
+	    return a + a;
+	}
+	default {
+	    state_entry() {
+	        gv = <2.0, 0.0, 0.0>;
+	        integer r = twice((integer)gv.x);
+	        llOwnerSay((string)r + " " + (string)gv.x);
+	    }
+	}
+RESULT:
+	4 3.000000

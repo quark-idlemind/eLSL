@@ -1,0 +1,37 @@
+// Coverage: autoArgStaleAfterBody's global-plus-side-effecting-call arm.
+//
+// An inlined body can only reach caller state through a GLOBAL.  So when the
+// body makes a call that might write globals, any argument that READS a global
+// has to be snapshotted first -- otherwise substitution re-evaluates it after
+// the call and the caller sees the post-call value.
+//
+// Found by instrumenting the decision inputs rather than guessing the shape.
+// Three earlier attempts missed because auto-inline had already inlined the
+// callee away, leaving no call in the body: `bodySECall` is only true for a
+// USER function call that SURVIVES, so the callee must be $no_inline.  That is
+// the whole trick, and it is not obvious from reading the code.
+//
+// Mutation matrix (verified, 2026-07-29):
+//
+//   autoArgStaleAfterBody -> always false   FAILS (18 instead of 6)
+
+NAME:	an argument reading a global is snapshotted before a surviving call
+INPUT:
+	#pragma auto-inline
+	integer g;
+	$no_inline setG(integer v) {
+	    g = v;
+	}
+	integer twice(integer a) {
+	    setG(9);
+	    return a + a;
+	}
+	default {
+	    state_entry() {
+	        g = llGetUnixTime() * 0 + 3;
+	        integer r = twice(g);
+	        llOwnerSay((string)r + " " + (string)g);
+	    }
+	}
+RESULT:
+	6 9
