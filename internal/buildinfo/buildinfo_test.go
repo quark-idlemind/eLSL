@@ -69,21 +69,31 @@ func TestPseudoVersionRejected(t *testing.T) {
 func TestBuildTags(t *testing.T) {
 	for _, c := range []struct {
 		branch   string
+		version  string
 		modified bool
 		want     string
 	}{
-		{"main", false, ""},            // the common case: silent
-		{"master", false, ""},          // ditto, other convention
-		{"", false, ""},                // unstamped (plain go build)
-		{"HEAD", false, " (detached)"}, // detached IS worth reporting
-		{"main", true, " (modified)"},
-		{"", true, " (modified)"},
-		{"HEAD", true, " (detached, modified)"},
-		{"no-fold-euler2rot", false, " (no-fold-euler2rot)"},
-		{"no-fold-euler2rot", true, " (no-fold-euler2rot, modified)"},
+		{"main", "v0.10.1-14", false, ""},            // the common case: silent
+		{"master", "v0.10.1-14", false, ""},          // ditto, other convention
+		{"", "v0.10.1-14", false, ""},                // unstamped (plain go build)
+		{"HEAD", "v0.10.1-14", false, " (detached)"}, // detached IS worth reporting
+		{"main", "v0.10.1-14", true, " (modified)"},
+		{"", "v0.10.1-14", true, " (modified)"},
+		{"HEAD", "v0.10.1-14", true, " (detached, modified)"},
+		{"no-fold-euler2rot", "v0.10.1-14", false, " (no-fold-euler2rot)"},
+		{"no-fold-euler2rot", "v0.10.1-14", true, " (no-fold-euler2rot, modified)"},
+		// A release is built by checking the tag out DETACHED, so the marker
+		// must stay silent there or it would read "suspect" on the least
+		// suspect binary there is.  Anywhere else detached still says so.
+		{"HEAD", "v0.10.1", false, ""},
+		{"HEAD", "v1.0.0-rc1", false, ""},
+		{"HEAD", "v0.10.1", true, " (modified)"},
+		{"HEAD", "v0.10.1-14", false, " (detached)"},
+		{"HEAD", "v0.10.1-14-dirty", false, " (detached)"},
+		{"HEAD", "devel", false, " (detached)"},
 	} {
-		if got := buildTags(c.branch, c.modified); got != c.want {
-			t.Errorf("buildTags(%q, %v) = %q, want %q", c.branch, c.modified, got, c.want)
+		if got := buildTags(c.branch, c.version, c.modified); got != c.want {
+			t.Errorf("buildTags(%q, %q, %v) = %q, want %q", c.branch, c.version, c.modified, got, c.want)
 		}
 	}
 }

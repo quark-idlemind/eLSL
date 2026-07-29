@@ -125,8 +125,11 @@ func CompileStamp(now time.Time) string {
 // vcs.revision, vcs.modified and vcs.time, and there is no branch field -- so a
 // plain `go build` leaves this empty and the marker is simply omitted.
 //
-// It is deliberately NOT shown for main, for a detached HEAD, or when unknown:
-// see buildTags.  Note it describes the CHECKOUT, not the commit -- the same
+// It is deliberately confined to --version: CompileStamp does not call
+// buildTags, so the `//::` signature comment in emitted scripts is unaffected.
+// Had the marker leaked there, every corpus diff and golden test would shift
+// per-branch and the sweeps used to catch miscompiles would fill with spurious
+// differences.  See buildTags for which states are shown.  Note it describes the CHECKOUT, not the commit -- the same
 // commit can sit on several branches or none, and after a merge the name may
 // refer to a branch that no longer exists.  The commit is what gets you back to
 // the code; this only says where it was built.
@@ -199,6 +202,37 @@ func cmdName() string {
 	return filepath.Base(path)
 }
 
+// describeDistance matches the "-<n>" commit distance that `git describe`
+// reports, with an optional "-dirty" after it (trimDescribeHash has already
+// removed the "-g<hash>" between them).
+var describeDistance = regexp.MustCompile(`-\d+(-dirty)?$`)
+
+// exactReleaseTag reports whether v names a release EXACTLY: a real tag, with
+// no commits on top and no uncommitted changes.
+//
+//	v0.10.1          yes
+//	v1.0.0-rc1       yes -- a pre-release tag is still exactly a tag
+//	v0.10.1-14       no  -- fourteen commits past it
+//	v0.10.1-14-dirty no
+//	devel, ""        no
+func exactReleaseTag(v string) bool {
+	// Must LOOK like a tag.  Checking the shape rather than enumerating
+	// placeholders is what stops "devel" slipping through: isReleaseVersion
+	// rejects Go's "(devel)" but not our own bare "devel" fallback, and relying
+	// on it alone made a detached devel build claim to be a release.
+	if !releaseTagShape.MatchString(v) {
+		return false
+	}
+	if strings.HasSuffix(v, "-dirty") || describeDistance.MatchString(v) {
+		return false
+	}
+	return isReleaseVersion(v)
+}
+
+// releaseTagShape matches a semver-ish tag: "v" then MAJOR.MINOR.PATCH, with an
+// optional pre-release suffix ("v1.0.0-rc1").
+var releaseTagShape = regexp.MustCompile(`^v\d+\.\d+\.\d+`)
+
 // buildTags is the parenthetical after the commit.  It flags a build that is
 // UNUSUAL and stays empty otherwise, so the ordinary case costs nothing:
 //
@@ -227,13 +261,20 @@ func cmdName() string {
 // The point is the same as the modified flag: ~/bin is installed from whatever
 // is checked out and then used for live testing, so "this did not come from
 // main" is worth a warning and "this did" is not worth a character.
-func buildTags(branch string, modified bool) string {
+func buildTags(branch, version string, modified bool) string {
 	var tags []string
 	switch branch {
 	case "main", "master": // the expected state: say nothing
 	case "": // unknown; the version already reads "devel"
-	case "HEAD": // detached: no branch name exists, and that itself is worth saying
-		tags = append(tags, "detached")
+	case "HEAD":
+		// Detached.  Normally worth saying -- but NOT when the version is an
+		// exact release tag, because "detached at a tag" is how a release is
+		// built (CI checks the tag out detached), so the marker would read
+		// "suspect" on precisely the binary that is least so.  A detached build
+		// anywhere else, including 14 commits past a tag, still says so.
+		if !exactReleaseTag(version) {
+			tags = append(tags, "detached")
+		}
 	default:
 		tags = append(tags, branch)
 	}
@@ -267,7 +308,7 @@ func VersionLine() string {
 	v = trimDescribeHash(v)
 	from := "unknown commit"
 	if rev, modified, ok := vcsInfo(); ok {
-		from = rev + buildTags(Branch, modified)
+		from = rev + buildTags(Branch, v, modified)
 	}
 	built := "unknown build time"
 	if BuildTime != "" {
