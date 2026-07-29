@@ -112,3 +112,46 @@ RESULT:
 	a=1 b=2 c=3 sum=6 max=3 min=1
 	a=4 b=5 c=6 sum=15 max=6 min=4
 	a=7 b=8 c=9 sum=24 max=9 min=7
+
+NAME:	a cascade inlines the leaf but declines the grown caller
+INPUT:
+	#pragma auto-inline
+	string leaf(integer a) {
+	    return "[" + (string)a + ":" + (string)(a * 3) + ":" + (string)(a * 7) + "]";
+	}
+	string mid(integer a) {
+	    return leaf(a) + leaf(a + 1) + leaf(a + 2) + leaf(a + 3);
+	}
+	default {
+	    state_entry() {
+	        integer n = llGetUnixTime() * 0;
+	        llOwnerSay(mid(n));
+	        llOwnerSay(mid(n + 10));
+	        llOwnerSay(mid(n + 20));
+	    }
+	}
+RESULT:
+	[0:0:0][1:3:7][2:6:14][3:9:21]
+	[10:30:70][11:33:77][12:36:84][13:39:91]
+	[20:60:140][21:63:147][22:66:154][23:69:161]
+
+// NOT covered by the case above, and recorded rather than chased:
+//   optimize-autoinline.go:200-201  the noInline cache
+//   optimize-autoinline.go:203-205  the Phase-3 shouldInline re-check
+//
+// shouldInline is checked when CANDIDATES are built (line 163), so a function
+// that is unprofitable then never becomes a candidate and the Phase-3 re-check
+// never sees it.  The case above was built to make the decision FLIP -- mid()
+// is tiny until leaf() is inlined into it four times -- and it still does not
+// reach 203: mid is already declined at 163.
+//
+// The re-check's own comment says it exists because "earlier ITERATIONS may
+// have inlined callees into f".  But inlinePass is re-run until nothing
+// changes, and each run rebuilds the candidate list through 163, so growth
+// from a previous iteration is caught there.  Reaching 203 seems to need the
+// flip to happen WITHIN one pass, between the candidate list being built and
+// that candidate being processed.
+//
+// That may be unreachable, or may just need an ordering I have not found.  I am
+// not asserting which -- unlike the braceless-body arms, I have no structural
+// argument here, only a failure to construct it.
