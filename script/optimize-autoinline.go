@@ -1707,7 +1707,21 @@ func autoEnclosingIsFunction(n Node) bool {
 // LABEL itself in tail position?  Nothing running after the label is exactly
 // what makes the jump transparent, and autoInTailPosition already handles
 // enclosing ifs and loops correctly.
-func jumpReachesBodyEnd(j *Jump) bool {
+func jumpReachesBodyEnd(j *Jump, seen map[string]bool) bool {
+	// A label whose tail contains another jump recurses back here, so a cycle
+	// (@a; jump b; @b; jump a;) would not terminate.  Neither amd64 nor I could
+	// construct one -- earlier passes collapse every cycle we tried, including
+	// under --noopt -- but the guard is three lines and the failure mode is a
+	// hung compiler, so it is not worth resting on a pass ordering that could
+	// change.  A revisited label answers false: unproven, which declines the
+	// inline rather than allowing a wrong one.
+	if seen == nil {
+		seen = map[string]bool{}
+	}
+	if seen[j.Name] {
+		return false
+	}
+	seen[j.Name] = true
 	var body *Block
 	for cur := Node(j); cur != nil && body == nil; cur = cur.Parent() {
 		switch t := cur.Parent().(type) {
@@ -1726,7 +1740,7 @@ func jumpReachesBodyEnd(j *Jump) bool {
 			return false
 		}
 		if l, ok := n.(*Label); ok && l.Name == j.Name {
-			found = autoInTailPosition(l)
+			found = autoInTailPositionSeen(l, seen)
 			return false
 		}
 		return true
@@ -1750,7 +1764,11 @@ func jumpReachesBodyEnd(j *Jump) bool {
 // loop may iterate again.  Both disqualify.  Anything this cannot place
 // conservatively returns false -- declining an inline costs bytes, allowing a
 // wrong one costs correctness.
-func autoInTailPosition(n Node) bool {
+func autoInTailPosition(n Node) bool { return autoInTailPositionSeen(n, nil) }
+
+// autoInTailPositionSeen carries the set of labels already visited, so a jump
+// cycle terminates instead of recursing forever.  See jumpReachesBodyEnd.
+func autoInTailPositionSeen(n Node, seen map[string]bool) bool {
 	cur := Node(n)
 	for cur != nil {
 		stmt, blk, idx := autoFindEnclosingStmt(cur)
@@ -1781,7 +1799,7 @@ func autoInTailPosition(n Node) bool {
 			// `return;` inside a nested block is lowered to a jump to a shared
 			// exit before inlining runs, so without this the rule never fires
 			// on the idiom it exists for.
-			if j, ok := rest.(*Jump); ok && jumpReachesBodyEnd(j) {
+			if j, ok := rest.(*Jump); ok && jumpReachesBodyEnd(j, seen) {
 				return true
 			}
 			return false
