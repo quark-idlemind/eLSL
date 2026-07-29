@@ -251,3 +251,38 @@ func TestParseFloat(t *testing.T) {
 		t.Errorf("parseFloat(notanumber) = %v, want 0", got)
 	}
 }
+
+// TestRunVersion checks --version, and specifically that it is answered
+// WITHOUT loading the definitions: the source below refuses connections and the
+// cache path does not exist, so a --version handled after definitions.Load
+// would fail here instead of printing.  That ordering is the point of the flag
+// -- "which build is this?" gets asked precisely when the cache is suspect.
+func TestRunVersion(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "absent.yaml")
+	unreachable := "http://127.0.0.1:1/definitions.yaml"
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--defcache", missing, "--defsours", unreachable, "--version"},
+		strings.NewReader(""), &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("run --version exit = %d, want 0 (stderr = %q)", code, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want empty; --version is not a diagnostic", stderr.String())
+	}
+	// Prefix, not an exact "elslsim ": buildinfo.cmdName reads os.Executable,
+	// which under `go test` is "elslsim.test".  The assertion that matters
+	// still holds -- the binary names ITSELF rather than claiming to be elslc,
+	// which is the whole reason cmdName exists.
+	if !strings.HasPrefix(stdout.String(), "elslsim") {
+		t.Fatalf("stdout = %q, want it to start with the command name", stdout.String())
+	}
+
+	// Guard the ordering directly: the same run without --version must fail on
+	// the definitions, proving the case above was not simply reachable anyway.
+	var out2, err2 bytes.Buffer
+	if code := run([]string{"--defcache", missing, "--defsours", unreachable, "x.lsl"},
+		strings.NewReader(""), &out2, &err2); code == 0 {
+		t.Fatalf("run without --version exit = 0, want failure; the --version case proves nothing")
+	}
+}

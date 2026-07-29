@@ -123,3 +123,62 @@ func TestRunHelp(t *testing.T) {
 		t.Fatalf("stderr = %q, want empty", stderr.String())
 	}
 }
+
+// TestRunVersion checks --version, and specifically that it is answered BEFORE
+// helper.conf is parsed: the config written below is malformed, so a --version
+// handled after the config load would report the config error instead of the
+// version.  A broken config is exactly when someone asks which build this is.
+func TestRunVersion(t *testing.T) {
+	dir := t.TempDir()
+	conf := filepath.Join(dir, "helper.conf")
+	if err := os.WriteFile(conf, []byte("this is not a valid config line {{{\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ELSL_HELPER_CONFIG", conf)
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"--version"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("run --version exit = %d, want 0 (stderr = %q)", code, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want empty; --version is not a diagnostic", stderr.String())
+	}
+	// Prefix rather than an exact "elslimport ": under `go test` os.Executable
+	// is "elslimport.test".  The point stands -- it names itself, not elslc.
+	if !strings.HasPrefix(stdout.String(), "elslimport") {
+		t.Fatalf("stdout = %q, want it to start with the command name", stdout.String())
+	}
+
+	// Guard the ordering: the same malformed config must actually break a run
+	// that does not ask for the version, or the case above proves nothing.
+	var out2, err2 bytes.Buffer
+	if code := run([]string{filepath.Join(dir, "src.lsl")}, &out2, &err2); code == 0 {
+		t.Fatalf("run with a malformed config exit = 0, want failure")
+	}
+}
+
+// TestVersionAfterDashDash checks that the pre-scan stops at "--", so a file
+// literally named "--version" is still treated as the SRC operand.
+func TestVersionAfterDashDash(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("ELSL_HELPER_CONFIG", filepath.Join(dir, "absent.conf"))
+
+	// The SRC operand must be the BARE string "--version" for this to test
+	// anything: an absolute path means the literal never appears in argv and
+	// the pre-scan is never tempted, which is how the first version of this
+	// test passed with the "--" check deleted.  So run from the temp directory
+	// and name the file relatively.
+	t.Chdir(dir)
+	if err := os.WriteFile("--version", []byte("integer x;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--data-dir", filepath.Join(dir, "data"), "--", "--version"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("run exit = %d, want 0 (stderr = %q)", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), "built from") {
+		t.Fatalf("stdout = %q, want an import; the pre-scan crossed a \"--\"", stdout.String())
+	}
+}

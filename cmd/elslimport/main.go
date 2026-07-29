@@ -6,6 +6,8 @@
 //
 // Usage: elslimport [--dst PATH] SRC
 //
+// --version prints the version and exits.
+//
 // SRC is read from disk and stored at --dst (default: SRC itself), relative
 // to mirror/ and history/ under --data-dir.  It reads the same helper.conf as
 // elslhelper, so --data-dir, --mirror, and --history default to the same
@@ -21,6 +23,7 @@ import (
 
 	"github.com/pborman/getopt/v2"
 	"github.com/pborman/options"
+	"github.com/quark-idlemind/elsl/internal/buildinfo"
 	"github.com/quark-idlemind/elsl/internal/lslconfig"
 	"github.com/quark-idlemind/elsl/internal/store"
 )
@@ -33,8 +36,9 @@ func main() {
 
 // Config holds the resolved settings for one elslimport run.
 type Config struct {
-	Help bool          `getopt:"--help -h        show this help and exit"`
-	File options.Flags `getopt:"--config=PATH    read settings from PATH (key = value)"`
+	Help    bool          `getopt:"--help -h        show this help and exit"`
+	Version bool          `getopt:"--version        show the version and exit"`
+	File    options.Flags `getopt:"--config=PATH    read settings from PATH (key = value)"`
 
 	Dst     string `getopt:"--dst=PATH       destination path under mirror/history (default: SRC)"`
 	DataDir string `getopt:"--data-dir=PATH  prefix for objects/, mirror/, history/"`
@@ -102,6 +106,21 @@ func loadConfig(argv []string) (*Config, []string, error) {
 }
 
 func loadConfigTo(argv []string, usage io.Writer) (*Config, []string, error) {
+	// --version is answered BEFORE the flag machinery runs, because helper.conf
+	// is read during parsing: a malformed config file would otherwise make
+	// "which build is this?" fail, and a broken config is exactly when someone
+	// asks.  Only a bare --version counts, and only before "--", so this cannot
+	// swallow a filename or an option value.  Same reasoning as elslhelper.
+	for _, a := range argv {
+		if a == "--" {
+			break
+		}
+		if a == "--version" {
+			fmt.Fprintln(usage, buildinfo.VersionLine())
+			return nil, nil, errHelp
+		}
+	}
+
 	cfg := &Config{
 		DataDir: lslconfig.FirstNonEmpty(os.Getenv("ELSL_HELPER_DATA"), lslconfig.DefaultDataDir()),
 	}

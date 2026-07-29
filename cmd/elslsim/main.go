@@ -14,6 +14,7 @@
 //	-new                  Start an empty world (mutually exclusive with -world).
 //	                      Build it up interactively and write it with "save PATH".
 //	-object <N>           0-based index of the object the script runs in (default 0).
+//	--version             Print the version and exit.
 //
 // Without -world or -new, the script runs in a default single box prim named
 // "Object".
@@ -61,6 +62,7 @@ import (
 
 	"github.com/pborman/getopt/v2"
 	"github.com/pborman/options"
+	"github.com/quark-idlemind/elsl/internal/buildinfo"
 	"github.com/quark-idlemind/elsl/script"
 	"github.com/quark-idlemind/elsl/script/definitions"
 	"github.com/quark-idlemind/elsl/simulator"
@@ -74,6 +76,7 @@ type lslsimFlags struct {
 	DefSource string        `getopt:"--defsours=URL location of the definitions"`
 	Optimize  bool          `getopt:"-O --optimize"`
 	Standard  bool          `getopt:"--std standard LSL only"`
+	Version   bool          `getopt:"--version show the version and exit"`
 }
 
 func defaultFlags() *lslsimFlags {
@@ -109,6 +112,15 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	flags, set, args, exitCode := parseArgs(argv, stderr)
 	if exitCode != 0 {
 		return exitCode
+	}
+
+	// Answered before definitions.Load, which reaches for a cache file and can
+	// fall back to the network.  "which build is this?" must not depend on
+	// either being reachable -- a stale or missing cache is one of the things
+	// the answer is used to diagnose.
+	if flags.Version {
+		fmt.Fprintln(stdout, buildinfo.VersionLine())
+		return 0
 	}
 
 	defs, err := definitions.Load(flags.DefSource, flags.DefCache, flags.DefAge)

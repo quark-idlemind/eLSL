@@ -630,3 +630,26 @@ func TestFindRCUserOldName(t *testing.T) {
 		t.Errorf("WHICH = %q, want %q: ~/.config/elsl/elslrc must win over ~/.lslrc", got, "home-new")
 	}
 }
+
+// TestRunVersion covers --version, which shipped untested.  As in elslsim, the
+// point is the ORDERING: the rc-file search and the definitions load both come
+// after, so pointing the definitions at an unreachable source must not stop
+// the version from printing.
+func TestRunVersion(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "absent.yaml")
+	unreachable := "http://127.0.0.1:1/definitions.yaml"
+
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--defcache", missing, "--defsource", unreachable, "--version"},
+		strings.NewReader(""), &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("run --version exit = %d, want 0 (stderr = %q)", code, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want empty; --version is not a diagnostic", stderr.String())
+	}
+	// Prefix: under `go test` os.Executable is "elslc.test".
+	if !strings.HasPrefix(stdout.String(), "elslc") {
+		t.Fatalf("stdout = %q, want it to start with the command name", stdout.String())
+	}
+}

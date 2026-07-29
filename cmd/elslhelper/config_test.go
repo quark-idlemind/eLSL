@@ -1,9 +1,12 @@
 package main
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -165,5 +168,33 @@ func TestFlattenFlags(t *testing.T) {
 	want := []string{"--norc", "-D", "NAME=1"}
 	if !reflect.DeepEqual(cfg.Flags, want) {
 		t.Errorf("Flags = %v, want %v", cfg.Flags, want)
+	}
+}
+
+// TestLoadConfigVersion covers --version, which shipped untested.  The
+// malformed helper.conf is the point: --version is answered by a pre-scan
+// before the config is parsed, so a broken config must not hide the answer.
+func TestLoadConfigVersion(t *testing.T) {
+	dir := t.TempDir()
+	conf := filepath.Join(dir, "helper.conf")
+	if err := os.WriteFile(conf, []byte("this is not a valid config line {{{\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ELSL_HELPER_CONFIG", conf)
+
+	var out strings.Builder
+	_, _, err := loadConfigTo([]string{"--version"}, &out)
+	if !errors.Is(err, errHelp) {
+		t.Fatalf("loadConfigTo --version err = %v, want errHelp", err)
+	}
+	// Prefix: under `go test` os.Executable is "elslhelper.test".
+	if !strings.HasPrefix(out.String(), "elslhelper") {
+		t.Fatalf("output = %q, want it to start with the command name", out.String())
+	}
+
+	// The same config must actually break a run that does not ask for the
+	// version, or the case above proves nothing.
+	if _, _, err := loadConfigTo(nil, io.Discard); err == nil {
+		t.Fatalf("loadConfigTo with a malformed config err = nil, want failure")
 	}
 }
