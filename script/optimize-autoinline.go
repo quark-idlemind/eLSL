@@ -189,6 +189,12 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 	var recordOrder []string
 	records := map[string]*inlineRecord{}
 	noInline := map[string]bool{}
+	// Sites skipped because inlining a state change there would be observable.
+	type declinedSite struct {
+		fn, context, file string
+		line              int
+	}
+	var declined []declinedSite
 
 	for _, cand := range candidates {
 		if noInline[cand.fn.Name] {
@@ -211,6 +217,18 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 		// $inline is exempt: the author asked for the body here and gets it.
 		// U10 warns separately when that lands inside a function.
 		if !cand.fn.Inlined && changesState(cand.fn) && !autoInTailPosition(cand.call) {
+			// Declining is silent by design -- nothing is wrong and warning on
+			// every skipped inline would be constant noise.  But the author
+			// with auto-inline on can reasonably wonder why THIS function never
+			// inlines when others do, so record it for show-inlines.
+			if s.lexer.pragmas["show-inlines"] {
+				declined = append(declined, declinedSite{
+					fn:      cand.fn.Name,
+					context: autoFindContext(cand.call),
+					file:    cand.call.yy.file,
+					line:    cand.call.yy.line,
+				})
+			}
 			continue
 		}
 		// Capture call-site info before the node may be replaced.
@@ -284,6 +302,16 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 		return total
 	}
 
+	if s.lexer.pragmas["show-inlines"] && len(declined) > 0 {
+		s.lexer.Commentf("//:")
+		s.lexer.Commentf("//: Not inlined -- a state change with code after the call site.")
+		s.lexer.Commentf("//: Inlining would move the state change into the caller, which would")
+		s.lexer.Commentf("//: then stop there instead of running on.  A call in TAIL position")
+		s.lexer.Commentf("//: (nothing after it in the enclosing body) inlines normally.")
+		for _, d := range declined {
+			s.lexer.Commentf("//: declined %s() in %s() [%s:%d]", d.fn, d.context, d.file, d.line)
+		}
+	}
 	if s.lexer.pragmas["show-inlines"] {
 		s.lexer.Commentf("//:")
 		s.lexer.Commentf("//: Inlining:\n")
