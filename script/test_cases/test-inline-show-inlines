@@ -50,3 +50,36 @@ COMMENTS:
 //   which is why this test inlines leaf() into mid() and then mid() twice.
 //   A flat single-level inline prints neither, so their presence proves
 //   effectiveMult actually recursed rather than returning 1.
+
+NAME:	show-inlines explains a state-change inline that was declined
+INPUT:
+	#pragma auto-inline
+	#pragma show-inlines
+	changer() {
+	    state two;
+	}
+	default {
+	    state_entry() {
+	        integer n = llGetUnixTime() * 0 + 1;
+	        if (n) {
+	            changer();
+	            llOwnerSay("after");
+	        }
+	    }
+	}
+	state two { state_entry() { llOwnerSay("two"); } }
+COMMENTS:
+	Not inlined -- a state change with code after the call site
+	declined changer() in state_entry()
+RESULT:
+	after
+	two
+
+// The declined-site report is silent unless show-inlines is set, so it had no
+// coverage: declining is deliberately quiet (warning on every skipped inline
+// would be constant noise), and the report exists only for an author wondering
+// why THIS function never inlines when others do.
+//
+// The RESULT is the other half -- it shows WHY the decline was right.  "after"
+// still runs before the state change takes effect, which is exactly what
+// inlining would have skipped.

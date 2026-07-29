@@ -89,3 +89,26 @@ INPUT:
 	}
 RESULT:
 	12
+
+NAME:	a function too costly to inline is declined once and skipped thereafter
+INPUT:
+	#pragma auto-inline
+	string describe(integer a, integer b, integer c) {
+	    string s = "a=" + (string)a + " b=" + (string)b + " c=" + (string)c;
+	    s += " sum=" + (string)(a + b + c);
+	    s += " max=" + (string)llCeil(llListStatistics(LIST_STAT_MAX, [a, b, c]));
+	    s += " min=" + (string)llCeil(llListStatistics(LIST_STAT_MIN, [a, b, c]));
+	    return s;
+	}
+	default {
+	    state_entry() {
+	        integer n = llGetUnixTime() * 0;
+	        llOwnerSay(describe(n + 1, n + 2, n + 3));
+	        llOwnerSay(describe(n + 4, n + 5, n + 6));
+	        llOwnerSay(describe(n + 7, n + 8, n + 9));
+	    }
+	}
+RESULT:
+	a=1 b=2 c=3 sum=6 max=3 min=1
+	a=4 b=5 c=6 sum=15 max=6 min=4
+	a=7 b=8 c=9 sum=24 max=9 min=7
