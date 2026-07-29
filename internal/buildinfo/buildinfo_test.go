@@ -72,13 +72,13 @@ func TestBuildTags(t *testing.T) {
 		modified bool
 		want     string
 	}{
-		{"main", false, ""},   // the common case: silent
-		{"master", false, ""}, // ditto, other convention
-		{"", false, ""},       // unstamped (plain go build)
-		{"HEAD", false, ""},   // detached: no meaningful name
+		{"main", false, ""},            // the common case: silent
+		{"master", false, ""},          // ditto, other convention
+		{"", false, ""},                // unstamped (plain go build)
+		{"HEAD", false, " (detached)"}, // detached IS worth reporting
 		{"main", true, " (modified)"},
 		{"", true, " (modified)"},
-		{"HEAD", true, " (modified)"},
+		{"HEAD", true, " (detached, modified)"},
 		{"no-fold-euler2rot", false, " (no-fold-euler2rot)"},
 		{"no-fold-euler2rot", true, " (no-fold-euler2rot, modified)"},
 	} {

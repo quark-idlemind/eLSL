@@ -199,23 +199,41 @@ func cmdName() string {
 	return filepath.Base(path)
 }
 
-// buildTags is the parenthetical after the commit.  It exists to flag a build
-// that is UNUSUAL, and stays empty otherwise, so the ordinary case costs
-// nothing:
+// buildTags is the parenthetical after the commit.  It flags a build that is
+// UNUSUAL and stays empty otherwise, so the ordinary case costs nothing:
 //
-//	(none)                        built from main, clean tree
+//	(none)                        main, clean tree
 //	(modified)                    uncommitted changes
 //	(some-branch)                 built off main
+//	(detached)                    built from a detached HEAD
 //	(some-branch, modified)       both
 //
-// "main" and a detached HEAD are omitted deliberately.  The point is the same
-// as the modified flag: ~/bin is installed from whatever is checked out and
-// then used for live testing, so "this did not come from main" is worth a
-// warning and "this did" is not worth a character.
+// The suppression rules are deliberately SEPARATE, because an earlier version
+// lumped them into one list and thereby hid a case worth reporting:
+//
+//   - "main"/"master" are suppressed because they are the EXPECTED state.
+//     There is nothing to warn about, and the point of the marker is to stand
+//     out.
+//   - "" is suppressed because the branch is UNKNOWN, not because it is
+//     ordinary -- a build without the Makefile's ldflags cannot know it.  The
+//     version field already reads "devel" there, so the build is flagged
+//     anyway and a second marker would add nothing.
+//   - "HEAD" -- a detached checkout -- is NOT suppressed.  It was, and that was
+//     wrong: detached is the state you are in mid-bisect, mid-rebase, or in a
+//     worktree, so a binary built there is MORE suspect than one from a named
+//     branch, not less.  Silently rendering it as if it were main defeated the
+//     whole purpose.
+//
+// The point is the same as the modified flag: ~/bin is installed from whatever
+// is checked out and then used for live testing, so "this did not come from
+// main" is worth a warning and "this did" is not worth a character.
 func buildTags(branch string, modified bool) string {
 	var tags []string
 	switch branch {
-	case "", "main", "master", "HEAD": // HEAD = detached; no meaningful name
+	case "main", "master": // the expected state: say nothing
+	case "": // unknown; the version already reads "devel"
+	case "HEAD": // detached: no branch name exists, and that itself is worth saying
+		tags = append(tags, "detached")
 	default:
 		tags = append(tags, branch)
 	}
