@@ -1,0 +1,71 @@
+// Coverage: jumpReachesBodyEnd, the label-walk that lets a `jump` to a
+// nothing-after label count as tail position.
+//
+// It exists because a nested `return;` is lowered to a shared-exit jump BEFORE
+// inlining runs, so without it the tail rule never fires on the idiom it was
+// written for.  The walk itself was untested.
+
+NAME:	a state change before a nested return still inlines
+INPUT:
+	#pragma auto-inline
+	changer() {
+	    state two;
+	}
+	default {
+	    state_entry() {
+	        integer n = llGetUnixTime() * 0 + 5;
+	        if (n > 3) {
+	            llOwnerSay("branch");
+	            changer();
+	            return;
+	        }
+	        llOwnerSay("other");
+	    }
+	}
+	state two { state_entry() { llOwnerSay("two"); } }
+RESULT:
+	branch
+	two
+
+NAME:	a state change before an explicit jump to a trailing label still inlines
+INPUT:
+	#pragma auto-inline
+	changer() {
+	    state two;
+	}
+	default {
+	    state_entry() {
+	        integer n = llGetUnixTime() * 0 + 1;
+	        if (n) {
+	            changer();
+	            jump done;
+	        }
+	        llOwnerSay("skipped");
+	        @done;
+	    }
+	}
+	state two { state_entry() { llOwnerSay("two"); } }
+RESULT:
+	two
+
+NAME:	a jump to a label with code after it does NOT count as tail position
+INPUT:
+	#pragma auto-inline
+	changer() {
+	    state two;
+	}
+	default {
+	    state_entry() {
+	        integer n = llGetUnixTime() * 0 + 1;
+	        if (n) {
+	            changer();
+	            jump mid;
+	        }
+	        @mid;
+	        llOwnerSay("after");
+	    }
+	}
+	state two { state_entry() { llOwnerSay("two"); } }
+RESULT:
+	after
+	two
