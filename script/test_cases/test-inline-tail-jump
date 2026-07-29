@@ -4,10 +4,36 @@
 // It exists because a nested `return;` is lowered to a shared-exit jump BEFORE
 // inlining runs, so without it the tail rule never fires on the idiom it was
 // written for.  The walk itself was untested.
+//
+// This file is the ONLY thing in the suite that reaches jumpReachesBodyEnd
+// (verified by instrumenting it and running the whole suite: two calls, both
+// from here -- labels "done" and "mid").
+//
+// What each case actually guards, established by mutation:
+//
+//	autoInTailPosition -> always TRUE (unsafe over-inlining)
+//	    case 3 FAILS.  This is the miscompile direction: the state change
+//	    would move into the caller and the code after the label would stop
+//	    running.  Case 3 is the reason the file is worth having.
+//
+//	autoInTailPosition -> always FALSE (the tail rule stops firing)
+//	    cases 1 and 2 FAIL, but only via their COMMENTS: assertions -- their
+//	    RESULT is identical whether or not the inline happens, which is
+//	    precisely why the inline is safe.  Without COMMENTS: this file would
+//	    pass with the feature switched off.
+//
+//	jumpReachesBodyEnd -> always FALSE
+//	    nothing fails.  The walk's POSITIVE answer is a first-pass shortcut,
+//	    not a requirement: a redundant `jump` to a trailing label is elided by
+//	    a later pass, and a subsequent auto-inline iteration then sees plain
+//	    tail position and inlines anyway (confirmed with --norc; no `jump`
+//	    survives to the output).  Its NEGATIVE answer is load-bearing -- that
+//	    is what case 3 exercises.
 
 NAME:	a state change before a nested return still inlines
 INPUT:
 	#pragma auto-inline
+	#pragma show-inlines
 	changer() {
 	    state two;
 	}
@@ -26,10 +52,13 @@ INPUT:
 RESULT:
 	branch
 	two
+COMMENTS:
+	inlined changer()
 
 NAME:	a state change before an explicit jump to a trailing label still inlines
 INPUT:
 	#pragma auto-inline
+	#pragma show-inlines
 	changer() {
 	    state two;
 	}
@@ -47,6 +76,8 @@ INPUT:
 	state two { state_entry() { llOwnerSay("two"); } }
 RESULT:
 	two
+COMMENTS:
+	inlined changer()
 
 NAME:	a jump to a label with code after it does NOT count as tail position
 INPUT:
