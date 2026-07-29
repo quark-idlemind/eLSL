@@ -1,0 +1,159 @@
+// Coverage: autoRelabel's For/While/Do arms.
+//
+// When a function is inlined more than once, every label its body defines has
+// to be renamed per copy or the second copy collides with the first.  Plain
+// @labels and jumps were covered; the LOOP labels were not.  eLSL gives every
+// for/while/do a Label and a ContinueLabel so $break and $continue have
+// somewhere to go, and those two fields need the same renaming -- inlining a
+// function containing a loop twice is what exercises it.
+//
+// RESULT is the point: if the rename were wrong the two copies would share a
+// label and the second $break would jump into the first copy's loop.
+
+NAME:	inlining a function with a $break loop twice renames the loop labels
+INPUT:
+	#pragma auto-inline
+	integer firstBig(list l, integer lim) {
+	    integer i;
+	    for (i = 0; i < llGetListLength(l); i++) {
+	        if (llList2Integer(l, i) > lim) {
+	            $break;
+	        }
+	    }
+	    return i;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)firstBig([1, 2, 9, 4], 5));
+	        llOwnerSay((string)firstBig([7, 1, 1, 1], 5));
+	    }
+	}
+RESULT:
+	2
+	0
+
+NAME:	inlining a function with a $continue while-loop twice renames both labels
+INPUT:
+	#pragma auto-inline
+	integer countOdd(list l) {
+	    integer n;
+	    integer i = 0;
+	    while (i < llGetListLength(l)) {
+	        integer v = llList2Integer(l, i);
+	        i++;
+	        if (v % 2 == 0) {
+	            $continue;
+	        }
+	        n++;
+	    }
+	    return n;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)countOdd([1, 2, 3, 4, 5]));
+	        llOwnerSay((string)countOdd([2, 4, 6]));
+	    }
+	}
+RESULT:
+	3
+	0
+
+NAME:	inlining a function with a do-while and $break twice renames both labels
+INPUT:
+	#pragma auto-inline
+	integer downTo(integer start, integer floorv) {
+	    integer x = start;
+	    do {
+	        if (x <= floorv) {
+	            $break;
+	        }
+	        x--;
+	    } while (x > -100);
+	    return x;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)downTo(10, 7));
+	        llOwnerSay((string)downTo(3, 1));
+	    }
+	}
+RESULT:
+	7
+	1
+
+// The three cases above cover For.Label, While.ContinueLabel and Do.Label.
+// The complementary three below cover For.ContinueLabel, While.Label and
+// Do.ContinueLabel -- each loop form needs BOTH a $break and a $continue
+// variant before autoRelabel's six label-rename arms are all exercised.
+
+NAME:	inlining a function with a $continue for-loop twice renames the continue label
+INPUT:
+	#pragma auto-inline
+	integer sumOdd(list l) {
+	    integer t;
+	    integer i;
+	    for (i = 0; i < llGetListLength(l); i++) {
+	        if (llList2Integer(l, i) % 2 == 0) {
+	            $continue;
+	        }
+	        t += llList2Integer(l, i);
+	    }
+	    return t;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)sumOdd([1, 2, 3, 4, 5]));
+	        llOwnerSay((string)sumOdd([2, 4, 7]));
+	    }
+	}
+RESULT:
+	9
+	7
+
+NAME:	inlining a function with a $break while-loop twice renames the break label
+INPUT:
+	#pragma auto-inline
+	integer firstNeg(list l) {
+	    integer i = 0;
+	    while (i < llGetListLength(l)) {
+	        if (llList2Integer(l, i) < 0) {
+	            $break;
+	        }
+	        i++;
+	    }
+	    return i;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)firstNeg([3, 4, -1, 5]));
+	        llOwnerSay((string)firstNeg([1, 2]));
+	    }
+	}
+RESULT:
+	2
+	2
+
+NAME:	inlining a function with a $continue do-loop twice renames the continue label
+INPUT:
+	#pragma auto-inline
+	integer oddsBelow(integer n) {
+	    integer i = 0;
+	    integer c;
+	    do {
+	        i++;
+	        if (i % 2 == 0) {
+	            $continue;
+	        }
+	        c++;
+	    } while (i < n);
+	    return c;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)oddsBelow(5));
+	        llOwnerSay((string)oddsBelow(1));
+	    }
+	}
+RESULT:
+	3
+	1

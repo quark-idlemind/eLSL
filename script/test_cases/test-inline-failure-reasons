@@ -1,0 +1,99 @@
+// Coverage: inlineFailureReason's two switch arms, plus autoInLoopCond and
+// autoEnclosingStmtInBlock.
+//
+// $inline is a promise: the function is inlined or the compiler explains why
+// not.  Three sites can refuse -- a loop condition (re-evaluated every
+// iteration, so there is nowhere to put the body's statements), a braceless
+// if/while/for/do body (the statements would land outside it), and a call with
+// no enclosing block at all.  Each has its own message; none was exercised.
+//
+// The bodies below all need STATEMENTS to inline -- a local declaration is what
+// makes a body irreducible to a single expression -- which is the precondition
+// for reaching these messages at all.
+
+NAME:	$inline with a multi-statement body in a while condition explains itself
+INPUT:
+	$inline integer step(integer a) {
+	    integer t = a * 2;
+	    return t + 1;
+	}
+	default {
+	    state_entry() {
+	        integer x = 0;
+	        while (step(x) < 10) {
+	            x++;
+	        }
+	        llOwnerSay((string)x);
+	    }
+	}
+ERROR:
+	loop condition
+
+NAME:	$inline into a braceless if body succeeds -- the parser braces it first
+INPUT:
+	$inline integer step(integer a) {
+	    integer t = a * 2;
+	    return t + 1;
+	}
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime();
+	        if (x)
+	            llOwnerSay((string)step(x));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = llGetUnixTime();
+	        if (x) {
+	            integer __v_00001;
+	            {
+	                integer t = x * 2;
+	                __v_00001 = t + 1;
+	            }
+	            llOwnerSay((string)__v_00001);
+	        }
+	    }
+	}
+
+// UNREACHABLE, deliberately recorded rather than tested.
+//
+// inlineFailureReason's `!autoEnclosingStmtInBlock(c)` arm -- the "braceless
+// body of an if/while/for/do" message -- cannot fire on parsed source, and the
+// test above is why.  `blockBody` (scope.go) wraps EVERY braceless
+// control-flow body in a Block at parse time, so the AST never contains one:
+// walking up from any call, `case *Block: return true` is reached before the
+// If/While/For/Do arm can return false.  Checked that no later pass creates a
+// braceless body either -- every assignment to .Body/.Else either moves an
+// existing Block or sets nil.
+//
+// So these stay uncovered by construction, and should NOT be chased with more
+// tests:
+//   optimize-autoinline.go:980-983  autoEnclosingStmtInBlock, the false return
+//   optimize-autoinline.go:986      its exhausted-walk return
+//   optimize-autoinline.go:1005     autoFindEnclosingStmt's not-found return
+//   optimize-autoinline.go:321-322  the braceless-body message
+//   optimize-autoinline.go:324-326  the no-enclosing-block message, which can
+//                                   only fire if autoFindEnclosingStmt fails
+//
+// They are worth keeping as safeguards: a future pass that builds an If with a
+// bare statement body would make them live, and the alternative to bailing is a
+// miscompile (the body's side effects hoisted out of the conditional).
+
+NAME:	$inline in a for-loop POST expression is refused as a loop condition
+INPUT:
+	$inline integer step(integer a) {
+	    integer t = a * 2;
+	    return t + 1;
+	}
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 20; i = step(i)) {
+	            llOwnerSay((string)i);
+	        }
+	    }
+	}
+ERROR:
+	loop condition
