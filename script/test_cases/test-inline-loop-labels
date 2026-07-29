@@ -7,8 +7,18 @@
 // somewhere to go, and those two fields need the same renaming -- inlining a
 // function containing a loop twice is what exercises it.
 //
-// RESULT is the point: if the rename were wrong the two copies would share a
-// label and the second $break would jump into the first copy's loop.
+// RESULT IS NOT ENOUGH, and these cases originally had only RESULT.
+//
+// Mutation matrix (verified, 2026-07-29):
+//
+//   autoRelabel -> return immediately   RESULT alone:  all 6 PASS
+//                                       with OUTPUT:   all 6 FAIL
+//
+// With renaming disabled both inlined copies emit `jump L_00001` -- the SAME
+// label twice, which real SL rejects as a compile error -- but the simulator
+// tolerates it and computes the right answer anyway, so RESULT cannot see it.
+// The OUTPUT sections are what make these tests rather than coverage; they pin
+// the distinct label names the rename produces.
 
 NAME:	inlining a function with a $break loop twice renames the loop labels
 INPUT:
@@ -26,6 +36,35 @@ INPUT:
 	    state_entry() {
 	        llOwnerSay((string)firstBig([1, 2, 9, 4], 5));
 	        llOwnerSay((string)firstBig([7, 1, 1, 1], 5));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer __v_00001;
+	        {
+	            integer i;
+	            for (i = 0; i < ((list)1 + 2 + 9 + 4 != []); i++) {
+	                if (llList2Integer((list)1 + 2 + 9 + 4, i) > 5) {
+	                    jump L_00002;
+	                }
+	            }
+	            @ L_00002;
+	            __v_00001 = i;
+	        }
+	        llOwnerSay((string)__v_00001);
+	        integer __v_00002;
+	        {
+	            integer i;
+	            for (i = 0; i < ((list)7 + 1 + 1 + 1 != []); i++) {
+	                if (llList2Integer((list)7 + 1 + 1 + 1, i) > 5) {
+	                    jump L_00004;
+	                }
+	            }
+	            @ L_00004;
+	            __v_00002 = i;
+	        }
+	        llOwnerSay((string)__v_00002);
 	    }
 	}
 RESULT:
@@ -54,6 +93,43 @@ INPUT:
 	        llOwnerSay((string)countOdd([2, 4, 6]));
 	    }
 	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer __v_00001;
+	        {
+	            integer n;
+	            integer i = 0;
+	            while (i < ((list)1 + 2 + 3 + 4 + 5 != [])) {
+	                integer v = llList2Integer((list)1 + 2 + 3 + 4 + 5, i);
+	                ++i;
+	                if (!(v % 2)) {
+	                    jump L_00002;
+	                }
+	                ++n;
+	                @ L_00002;
+	            }
+	            __v_00001 = n;
+	        }
+	        llOwnerSay((string)__v_00001);
+	        integer __v_00002;
+	        {
+	            integer n;
+	            integer i = 0;
+	            while (i < ((list)2 + 4 + 6 != [])) {
+	                integer v = llList2Integer((list)2 + 4 + 6, i);
+	                ++i;
+	                if (!(v % 2)) {
+	                    jump L_00004;
+	                }
+	                ++n;
+	                @ L_00004;
+	            }
+	            __v_00002 = n;
+	        }
+	        llOwnerSay((string)__v_00002);
+	    }
+	}
 RESULT:
 	3
 	0
@@ -75,6 +151,39 @@ INPUT:
 	    state_entry() {
 	        llOwnerSay((string)downTo(10, 7));
 	        llOwnerSay((string)downTo(3, 1));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer __v_00001;
+	        {
+	            integer x = 10;
+	            do {
+	                if (x <= 7) {
+	                    jump L_00002;
+	                }
+	                --x;
+	            }
+	            while(x > 4294967196);
+	            @ L_00002;
+	            __v_00001 = x;
+	        }
+	        llOwnerSay((string)__v_00001);
+	        integer __v_00002;
+	        {
+	            integer x = 3;
+	            do {
+	                if (x <= 1) {
+	                    jump L_00004;
+	                }
+	                --x;
+	            }
+	            while(x > 4294967196);
+	            @ L_00004;
+	            __v_00002 = x;
+	        }
+	        llOwnerSay((string)__v_00002);
 	    }
 	}
 RESULT:
@@ -106,6 +215,39 @@ INPUT:
 	        llOwnerSay((string)sumOdd([2, 4, 7]));
 	    }
 	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer __v_00001;
+	        {
+	            integer t;
+	            integer i;
+	            for (i = 0; i < ((list)1 + 2 + 3 + 4 + 5 != []); i++) {
+	                if (!(llList2Integer((list)1 + 2 + 3 + 4 + 5, i) % 2)) {
+	                    jump L_00002;
+	                }
+	                t += llList2Integer((list)1 + 2 + 3 + 4 + 5, i);
+	                @ L_00002;
+	            }
+	            __v_00001 = t;
+	        }
+	        llOwnerSay((string)__v_00001);
+	        integer __v_00002;
+	        {
+	            integer t;
+	            integer i;
+	            for (i = 0; i < ((list)2 + 4 + 7 != []); i++) {
+	                if (!(llList2Integer((list)2 + 4 + 7, i) % 2)) {
+	                    jump L_00004;
+	                }
+	                t += llList2Integer((list)2 + 4 + 7, i);
+	                @ L_00004;
+	            }
+	            __v_00002 = t;
+	        }
+	        llOwnerSay((string)__v_00002);
+	    }
+	}
 RESULT:
 	9
 	7
@@ -127,6 +269,37 @@ INPUT:
 	    state_entry() {
 	        llOwnerSay((string)firstNeg([3, 4, -1, 5]));
 	        llOwnerSay((string)firstNeg([1, 2]));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer __v_00001;
+	        {
+	            integer i = 0;
+	            while (i < ((list)3 + 4 + 4294967295 + 5 != [])) {
+	                if (llList2Integer((list)3 + 4 + 4294967295 + 5, i) < 0) {
+	                    jump L_00002;
+	                }
+	                ++i;
+	            }
+	            @ L_00002;
+	            __v_00001 = i;
+	        }
+	        llOwnerSay((string)__v_00001);
+	        integer __v_00002;
+	        {
+	            integer i = 0;
+	            while (i < ((list)1 + 2 != [])) {
+	                if (llList2Integer((list)1 + 2, i) < 0) {
+	                    jump L_00004;
+	                }
+	                ++i;
+	            }
+	            @ L_00004;
+	            __v_00002 = i;
+	        }
+	        llOwnerSay((string)__v_00002);
 	    }
 	}
 RESULT:
@@ -152,6 +325,43 @@ INPUT:
 	    state_entry() {
 	        llOwnerSay((string)oddsBelow(5));
 	        llOwnerSay((string)oddsBelow(1));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer __v_00001;
+	        {
+	            integer i = 0;
+	            integer c;
+	            do {
+	                ++i;
+	                if (!(i % 2)) {
+	                    jump L_00002;
+	                }
+	                ++c;
+	                @ L_00002;
+	            }
+	            while(i < 5);
+	            __v_00001 = c;
+	        }
+	        llOwnerSay((string)__v_00001);
+	        integer __v_00002;
+	        {
+	            integer i = 0;
+	            integer c;
+	            do {
+	                ++i;
+	                if (!(i % 2)) {
+	                    jump L_00004;
+	                }
+	                ++c;
+	                @ L_00004;
+	            }
+	            while(i < 1);
+	            __v_00002 = c;
+	        }
+	        llOwnerSay((string)__v_00002);
 	    }
 	}
 RESULT:

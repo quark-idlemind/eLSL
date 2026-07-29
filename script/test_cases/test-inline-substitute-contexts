@@ -8,8 +8,17 @@
 // CompoundExpression, Call, List and Return.
 //
 // Each case below puts the same trivial $inline call in a different syntactic
-// position.  RESULT-checked so a substitution into the wrong slot shows up as
-// wrong behaviour, not just wrong text.
+// position.
+//
+// Mutation matrix (verified, 2026-07-29):
+//
+//   autoSubstituteExpr -> always false   7 of 8 FAIL -- a refused $inline is a
+//                                        compile error, which is the assertion
+//   autoInlineOne      -> always false   the 8th (the void case) FAILs too
+//
+// The void case does NOT exercise autoSubstituteExpr -- a void body takes a
+// different path -- so it is here for the void-inline path, not the parent-arm
+// coverage the rest provide.  Its OUTPUT section is what asserts it.
 
 NAME:	simple $inline substituted into every vector component
 INPUT:
@@ -139,6 +148,12 @@ INPUT:
 	    state_entry() {
 	        string t = (string)(llGetUnixTime() * 0) + "x";
 	        announce(t);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[0x]");
 	    }
 	}
 RESULT:
