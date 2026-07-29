@@ -19,13 +19,21 @@ import "fmt"
 // be noise.  One warning per call site.
 func (s *Script) CheckDeprecated() {
 	defer s.TraceIn()()
-	if s == nil || s.lexer == nil || len(s.lexer.deprecated) == 0 {
+	if s == nil || s.lexer == nil || (len(s.lexer.deprecated) == 0 && len(s.lexer.deprecatedBy) == 0) {
 		return
 	}
 	seen := map[string]bool{}
 	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 		c, ok := n.(*Call)
-		if !ok || !s.lexer.deprecated[c.Name] {
+		if !ok {
+			return true
+		}
+		// Two sources, two messages.  A builtin is deprecated by Linden Lab and
+		// the caveat about runtime-only failure applies; a name marked by
+		// $deprecated is the script author's own, so repeating LL's caveat
+		// there would be wrong.
+		byUser := s.lexer.deprecatedBy[c.Name]
+		if !byUser && !s.lexer.deprecated[c.Name] {
 			return true
 		}
 		where := fmt.Sprintf("%s:%d", c.yy.file, c.yy.line)
@@ -34,7 +42,11 @@ func (s *Script) CheckDeprecated() {
 			return true
 		}
 		seen[key] = true
-		s.lexer.Warnf("%s is deprecated (%s): Second Life still compiles it, but several deprecated builtins only report an error at runtime", c.Name, where)
+		if byUser {
+			s.lexer.Warnf("%s is deprecated (%s): marked by a $deprecated declaration in this script", c.Name, where)
+		} else {
+			s.lexer.Warnf("%s is deprecated (%s): Second Life still compiles it, but several deprecated builtins only report an error at runtime", c.Name, where)
+		}
 		return true
 	})
 }

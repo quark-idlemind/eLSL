@@ -1,0 +1,61 @@
+// `$deprecated(name);` marks a USER function the way the definitions file marks
+// a deprecated builtin, so a library can warn its own callers.  Same diagnostic,
+// sourced from the script instead of upstream.
+//
+// Testable with WARN: precisely because it is in-source.  The BUILTIN
+// deprecation cannot be tested this way: it reads the definitions cache, so the
+// result depends on when that cache last refreshed (see deprecated_test.go,
+// which injects definitions for exactly that reason).
+
+NAME:	a call to a $deprecated user function warns
+INPUT:
+	$deprecated(oldWay);
+	oldWay(string m) { llOwnerSay("old: " + m); }
+	newWay(string m) { llOwnerSay("new: " + m); }
+	default { state_entry() { oldWay("a"); newWay("b"); } }
+WARN:
+	oldWay is deprecated
+	marked by a $deprecated declaration in this script
+OUTPUT:
+	oldWay(string m) {
+	    llOwnerSay("old: " + m);
+	}
+
+	newWay(string m) {
+	    llOwnerSay("new: " + m);
+	}
+
+	default {
+	    state_entry() {
+	        oldWay("a");
+	        newWay("b");
+	    }
+	}
+
+// The declaration itself emits nothing and does not change the code, so a
+// library can mark a function without any cost to callers that ignore it.
+NAME:	$deprecated does not affect the emitted script
+INPUT:
+	$deprecated(gone);
+	gone() { llOwnerSay("g"); }
+	default { state_entry() { gone(); } }
+OUTPUT:
+	gone() {
+	    llOwnerSay("g");
+	}
+
+	default {
+	    state_entry() {
+	        gone();
+	    }
+	}
+
+// A typo must not be silently ignored -- unlike a GENERATED side-effect
+// declaration, a $deprecated the user wrote names something they believe
+// exists.
+NAME:	$deprecated naming an unknown identifier is an error
+INPUT:
+	$deprecated(nosuchfunc);
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	$deprecated: unknown identifier nosuchfunc

@@ -1428,6 +1428,7 @@ The `enhanced` pragma is the same as the following pragmas:
 *  `$case`
 *  `$const`
 *  `$continue`
+*  `$deprecated`
 *  `$enum`
 *  `$hasSideEffect`
 *  `$init`
@@ -1653,6 +1654,32 @@ global is stateful and is left alone.
 
 **Unreachable functions and states:** The optimizer performs a reachability
 analysis starting from the `default` state.  Functions and states that can
+#### `$deprecated(name);`
+
+Marks one of your own functions as deprecated.  Every surviving call to it then
+warns, the same way a call to a builtin Linden Lab has deprecated does:
+
+```lsl
+$deprecated(oldWay);
+oldWay(string m) { ... }        // still compiles, still works
+
+default { state_entry() { oldWay("x"); } }
+// warning: oldWay is deprecated (script.lsl:4): marked by a $deprecated
+// declaration in this script
+```
+
+It is for a shared library: mark the old entry point, keep it working, and let
+every script that still calls it say so at compile time.  The declaration emits
+nothing and changes no code, so callers that ignore the warning are unaffected.
+
+Naming an identifier that does not exist is an error, not a silent no-op --
+`$deprecated` is something you wrote about a function you believe exists, so a
+typo is worth catching.
+
+Like the builtin warning it is reported per call site and runs late, so a call
+that dead-code elimination removed is not reported: warning about a call that
+will not be emitted is noise.
+
 never be reached are removed entirely.  Use `$reference(name)` to prevent a
 function from being elided.
 

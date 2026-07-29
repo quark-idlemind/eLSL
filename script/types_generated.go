@@ -1015,6 +1015,51 @@ func (n *Continue) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
+func (n *DeprecatedDecl) YY() yySymType                 { return n.yy }
+func (n *DeprecatedDecl) YYp() *yySymType               { return &n.yy }
+func (n *DeprecatedDecl) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *DeprecatedDecl) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *DeprecatedDecl) Parent() Node                  { return n.parent }
+func (n *DeprecatedDecl) SetParent(p Node)              { n.parent = p }
+func (n *DeprecatedDecl) VariableStatus(uid UniqueID) VStatus {
+	if n == nil {
+		return VIgnored
+	}
+	var node Node
+	node = n
+	if vs, ok := node.(variableStatus); ok {
+		return vs.variableStatus(uid)
+	}
+	return VIgnored
+}
+func (n *DeprecatedDecl) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
+func (n *DeprecatedDecl) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
+	depth++
+}
+func (*DeprecatedDecl) Replace(old, new Node) bool { return false }
+func (n *DeprecatedDecl) Clone() Node {
+	return &DeprecatedDecl{
+		yy:       n.yy,
+		FuncName: n.FuncName,
+	}
+}
+func (n *DeprecatedDecl) Compare(o *DeprecatedDecl) (diffs []string) {
+	if n.FuncName != o.FuncName {
+		diffs = append(diffs, fmt.Sprintf("FuncName: %v != %v", n.FuncName, o.FuncName))
+	}
+	if len(diffs) == 0 && n.String() != o.String() {
+		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
+	}
+	return
+}
+func (n *DeprecatedDecl) compareNode(o Node) []string {
+	if o2, ok := o.(*DeprecatedDecl); ok {
+		return n.Compare(o2)
+	}
+	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
+}
+
 func (n *Do) YY() yySymType                 { return n.yy }
 func (n *Do) YYp() *yySymType               { return &n.yy }
 func (n *Do) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }

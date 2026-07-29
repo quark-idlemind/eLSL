@@ -41,6 +41,13 @@ SL's own compiler, turned out to be wrong.
   It is answered before the flag machinery runs, so it still works when the
   config file is missing or malformed -- which is exactly when someone asks.
 
+- **`$deprecated(name);`** marks one of your own functions as deprecated, so
+  every surviving call to it warns the way a call to a builtin Linden Lab
+  deprecated does.  It is for a shared library: mark the old entry point, keep
+  it working, and let scripts that still call it say so at compile time.  The
+  declaration emits nothing and changes no code; naming an identifier that does
+  not exist is an error rather than a silent no-op.
+
 - **elslc warns when code after a call still runs, past a state change.**  A
   state change inside a function ends only THAT function -- the caller carries
   on, and the switch happens when the event handler finishes:

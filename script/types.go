@@ -1655,6 +1655,18 @@ func (*NoStatement) EmptyWalk()     {}
 func (*NoStatement) amStatement()   {}
 func (*NoStatement) String() string { return "" }
 
+// DeprecatedDecl is `$deprecated(name);`.  It marks a USER function the way the
+// definitions file marks a deprecated builtin, so a library can warn its own
+// callers -- the same diagnostic, sourced from the script instead of upstream.
+type DeprecatedDecl struct {
+	parent   Node
+	yy       yySymType
+	FuncName string
+}
+
+func (*DeprecatedDecl) amStatement()   {}
+func (*DeprecatedDecl) String() string { return "" }
+
 type NoSideEffectDecl struct {
 	parent   Node
 	yy       yySymType

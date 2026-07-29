@@ -30,6 +30,7 @@ var enhancedIdentifiers = []string{
 	"$no_inline",
 	"$int",
 	"$len",
+	"$deprecated",
 	"$hasSideEffect",
 	"$noSideEffect",
 	"$reference",
@@ -62,6 +63,7 @@ var identifiers = map[string]int{
 	"$init":          INIT,
 	"$inline":        INLINE,
 	"$no_inline":     NOINLINE,
+	"$deprecated":    DEPRECATED,
 	"$hasSideEffect": HASSIDEEFFECT,
 	"$noSideEffect":  NOSIDEEFFECT,
 	"$range":         RANGE,
@@ -394,6 +396,7 @@ type yyLex struct {
 	varIndex     int
 	labelNames   map[string]bool // every label name declared so far; see nextLabel
 	deprecated   map[string]bool // builtins the definitions mark deprecated
+	deprecatedBy map[string]bool // names marked by a $deprecated declaration
 	eventSources map[string]*Source
 	initialized  bool
 	identifiers  map[string]int // per-parse copy of package identifiers

@@ -83,6 +83,18 @@ func (s *Script) ExpandPragmas() {
 				t.yy.Errorf("$hasSideEffect: unknown identifier %s", t.FuncName)
 			}
 			Replace(t, &EmptyStatement{yy: t.yy})
+		case *DeprecatedDecl:
+			// Same map the definitions file feeds, so CheckDeprecated warns on
+			// a user function exactly as it does on a deprecated builtin.
+			if src := t.yy.Lookup(t.FuncName); src != nil {
+				if s.lexer.deprecatedBy == nil {
+					s.lexer.deprecatedBy = map[string]bool{}
+				}
+				s.lexer.deprecatedBy[t.FuncName] = true
+			} else {
+				t.yy.Errorf("$deprecated: unknown identifier %s", t.FuncName)
+			}
+			Replace(t, &EmptyStatement{yy: t.yy})
 		case *ReferenceDecl:
 			if src := t.yy.Lookup(t.FuncName); src != nil {
 				src.Referenced = true

@@ -286,6 +286,7 @@ func stdGlobalInit(e Expression) bool {
 
 %token			PRINT
 %token			GETPRIMS
+%token			DEPRECATED
 %token			NOSIDEEFFECT
 %token			HASSIDEEFFECT
 %token			REFERENCE
@@ -560,6 +561,11 @@ global
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &NoSideEffectDecl{yy: yyDollar[1], FuncName: $3}
+	}
+	| DEPRECATED '(' identifier ')' ';'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &DeprecatedDecl{yy: yyDollar[1], FuncName: $3}
 	}
 	| HASSIDEEFFECT '(' identifier ')' ';'
 	{

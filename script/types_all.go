@@ -14,6 +14,7 @@ type AllTypes struct {
 	Const                *Const
 	Consts               *Consts
 	Continue             *Continue
+	DeprecatedDecl       *DeprecatedDecl
 	Do                   *Do
 	ElidedNode           *ElidedNode
 	EmptyStatement       *EmptyStatement
