@@ -1,0 +1,39 @@
+// A test may assert a diagnostic AND the runtime behaviour together.
+//
+// This combination was silently broken (I11): runScriptTest returned early for
+// RESULT:, so WARN:/COMMENTS: never ran -- the section sat in the file looking
+// like an assertion while asserting nothing, which is the exact state COMMENTS:
+// was added to end.  This case exists to keep both live.
+//
+// The diagnostics are compared on the OPTIMIZED run only: under no-optimize the
+// passes that emit them do not run or see a different tree, so one section
+// cannot describe both.
+
+NAME:	a warning and a RESULT are both asserted
+INPUT:
+	integer g;
+	doIt() { llOwnerSay("c1"); if (g) { state next; } }
+	default { state_entry() { g = 0; doIt(); llOwnerSay("after"); } }
+	state next { state_entry() { llOwnerSay("n1"); } }
+WARN:
+	code after this call to doIt() still runs
+RESULT:
+	c1
+	after
+
+// The same for COMMENTS:, which is the combination that was actually blocked --
+// a show-inlines report is only interesting alongside the RESULT: proving the
+// inline was behaviour-preserving.
+NAME:	a comment and a RESULT are both asserted
+INPUT:
+	#pragma auto-inline
+	#pragma show-inlines
+	integer leaf(integer a) { return a * 2; }
+	integer mid(integer a) { return leaf(a) + leaf(a + 1); }
+	default { state_entry() { llOwnerSay((string)mid(1)); llOwnerSay((string)mid(2)); } }
+COMMENTS:
+	inlined leaf()
+	effective_copies=
+RESULT:
+	6
+	10

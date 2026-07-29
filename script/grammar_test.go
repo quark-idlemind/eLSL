@@ -223,6 +223,16 @@ func runSimTest(tt *script.Test, name string, t *testing.T) bool {
 			t.Errorf("%s: parse failed", label)
 			return false
 		}
+		// Check the diagnostics on the OPTIMIZED run only.  Under
+		// #pragma no-optimize the passes that emit them (CheckStateAfterCall,
+		// CheckDeprecated, the inliner's warnings, show-inlines) either do not
+		// run or see a different tree, so asserting both ways would demand two
+		// different expectations for one section.  The optimized run is the one
+		// a WARN:/COMMENTS: is written about.
+		if len(pragmas) == 0 {
+			checkDiagnostics(tt, r, t)
+		}
+
 		got, panicked := safeSimOwnerSay(r.Script)
 		if panicked != nil {
 			// A simulator panic (e.g. an unbalanced jump/break or a runtime
@@ -250,6 +260,42 @@ func runSimTest(tt *script.Test, name string, t *testing.T) bool {
 	return pass
 }
 
+// checkDiagnostics compares the WARN: and COMMENTS: sections against what the
+// compile actually produced.  Both are substring matches per line, like ERROR:.
+//
+// Called from BOTH paths.  It used to live only in runScriptTest, after the
+// early return for RESULT: -- so a test with RESULT: had its WARN:/COMMENTS:
+// silently skipped, sitting in the file looking like an assertion while
+// asserting nothing.  That is exactly the state COMMENTS: was added to end
+// (I11).
+func checkDiagnostics(tt *script.Test, r script.Result, t *testing.T) {
+	t.Helper()
+	for _, want := range tt.Warns {
+		found := false
+		for _, got := range r.Warnings {
+			if strings.Contains(got, want) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("missing warning %q; got %q", want, r.Warnings)
+		}
+	}
+	for _, want := range tt.Comments {
+		found := false
+		for _, got := range r.Comments {
+			if strings.Contains(got, want) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("missing comment %q; got %q", want, r.Comments)
+		}
+	}
+}
+
 func runScriptTest(tt *script.Test, name string, t *testing.T) bool {
 	if tt.Skip {
 		return true
@@ -262,47 +308,7 @@ func runScriptTest(tt *script.Test, name string, t *testing.T) bool {
 	for _, err := range r.Errors {
 		t.Logf("Error: %v", err)
 	}
-	// WARN is checked independently of everything below, and unlike ERROR it
-	// coexists with OUTPUT: a warning does not suppress code generation, so a
-	// test may assert both the diagnostic and the emitted script.  Each WARN
-	// line just has to be a substring of some warning, matching how ERROR
-	// lines are compared.
-	if len(tt.Warns) > 0 {
-		for _, want := range tt.Warns {
-			found := false
-			for _, got := range r.Warnings {
-				if strings.Contains(got, want) {
-					found = true
-					break
-				}
-			}
-			if !found {
-				t.Errorf("missing warning %q; got %q", want, r.Warnings)
-			}
-		}
-	}
-
-	// COMMENTS asserts the comment stream -- the `//:` diagnostics from
-	// pragmas like show-inlines, which the OUTPUT comparison cannot see because
-	// comments are not part of the emitted script.  Without this such a
-	// diagnostic can be COVERED but unasserted: it runs, and nothing checks
-	// that what it prints is right.  Substring match, like ERROR: and WARN:,
-	// because the reports embed file/line and computed byte costs that would
-	// make exact comparison brittle for no benefit.
-	if len(tt.Comments) > 0 {
-		for _, want := range tt.Comments {
-			found := false
-			for _, got := range r.Comments {
-				if strings.Contains(got, want) {
-					found = true
-					break
-				}
-			}
-			if !found {
-				t.Errorf("missing comment %q; got %q", want, r.Comments)
-			}
-		}
-	}
+	checkDiagnostics(tt, r, t)
 
 	switch {
 	case len(tt.Errors) > 0 && len(tt.Output) > 0:
