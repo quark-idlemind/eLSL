@@ -160,6 +160,7 @@ func (s *Script) Translate() (okay bool) {
 		s.ShieldStateChanges()
 		s.CheckStates()
 		s.CheckDeprecated()
+		s.CheckStateAfterCall()
 		s.RejectErrorsNoOpt()
 		// With the optimizer off nothing is elided, so every function is in
 		// use: resolve each $used to TRUE (see optimize-used.go) and fire
@@ -327,5 +328,6 @@ func (s *Script) Optimize() {
 	s.ShieldStateChanges()
 	s.CheckStates()
 	s.CheckDeprecated()
+	s.CheckStateAfterCall()
 	reparent(s)
 }

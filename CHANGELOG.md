@@ -41,6 +41,22 @@ SL's own compiler, turned out to be wrong.
   It is answered before the flag machinery runs, so it still works when the
   config file is missing or malformed -- which is exactly when someone asks.
 
+- **elslc warns when code after a call still runs, past a state change.**  A
+  state change inside a function ends only THAT function -- the caller carries
+  on, and the switch happens when the event handler finishes:
+
+  ```lsl
+  f() { ...; if (x) { state next; } }
+  default { state_entry() { f(); llOwnerSay("this still runs"); } }
+  ```
+
+  The message prints AFTER `state next;` was requested.  Read as "stop here",
+  which is what it means in an event, that is wrong -- and the rule is obscure
+  enough that it had to be corrected in this project's own notes.  A call in
+  tail position has nothing after it and is not warned; that is also exactly
+  when auto-inline may inline it, which is not a coincidence.  5 of 1845 corpus
+  scripts warn.
+
 - **elslc warns when `$inline` puts a state change inside a function.**  The
   directive is written on the callee, but the consequence lands in the caller,
   whose contract changes for its OWN callers: it now ends at that point, code
