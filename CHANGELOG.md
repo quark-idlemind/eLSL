@@ -66,8 +66,9 @@ SL's own compiler, turned out to be wrong.
 
   A build made off `main` also names its branch:
   `elslc v0.10.1-18 built from ef699cd (some-branch, modified) at ...`.  `main`,
-  a detached HEAD and an unstamped build print nothing extra, so the ordinary
-  case is unchanged -- the marker exists to make an UNUSUAL binary obvious,
+  and an unstamped build print nothing extra, so the ordinary case is unchanged;
+  a detached HEAD reads `(detached)`, since that is where you are mid-bisect or
+  in a worktree and such a binary is more suspect than one from a named branch -- the marker exists to make an UNUSUAL binary obvious,
   which matters because `~/bin` is installed from whatever is checked out.
 
 - **A forced `$inline` that cannot be inlined now says why, and what to change.**
