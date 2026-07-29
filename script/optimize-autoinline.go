@@ -198,13 +198,48 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			noInline[cand.fn.Name] = true
 			continue
 		}
+		// A state change may be inlined only where NOTHING runs after the call:
+		// inlining moves it from the callee into the caller, so anything the
+		// caller had left to do would be skipped that it previously ran.  At a
+		// tail call there is nothing left and the two are identical.
+		//
+		// Deliberately not cached in noInline: this is a property of the SITE.
+		// One call site failing must not disqualify the others, which is the
+		// whole point -- the idiom worth inlining is a large handler factored
+		// into a helper called in tail position.
+		//
+		// $inline is exempt: the author asked for the body here and gets it.
+		// U10 warns separately when that lands inside a function.
+		if !cand.fn.Inlined && changesState(cand.fn) && !autoInTailPosition(cand.call) {
+			continue
+		}
 		// Capture call-site info before the node may be replaced.
 		site := inlineSite{
 			context: autoFindContext(cand.call),
 			file:    cand.call.yy.file,
 			line:    cand.call.yy.line,
 		}
+		// Same reason: the parent chain is gone once the call is replaced.
+		intoFunction := autoEnclosingIsFunction(cand.call)
 		if s.autoInlineOne(cand.call, cand.fn) {
+			// U10.  Putting a state change into a FUNCTION changes that
+			// function's contract for its own callers: it now ends there,
+			// yielding the return type's zero value, and whatever followed the
+			// call inside it no longer runs.  The $inline was written on the
+			// callee, so the consequence lands a level away from the directive.
+			//
+			// Not warned for an event.  There the emitted code reads
+			// `state next;` followed by more statements, and "a state change in
+			// an event aborts the handler" is the rule every LSL programmer
+			// knows -- what you see is what happens.  Inside a function the same
+			// text reads as though it continues, and knowing it does not
+			// requires the far more obscure function-level rule.
+			if intoFunction && changesState(cand.fn) {
+				s.lexer.Warnf("%s:%d: $inline %s() puts a state change inside %s(), "+
+					"which now ends there: code after the call in %s() will not run, "+
+					"and %s() returns its type's zero value to ITS callers",
+					site.file, site.line, cand.fn.Name, site.context, site.context, site.context)
+			}
 			// $used(F) must stay TRUE when F's definition disappears through
 			// inlining rather than elision (optimize-used.go).
 			s.lexer.usedInlined[cand.fn.Name] = true
@@ -344,9 +379,12 @@ func (s *Script) shouldInline(f *Function, n int) bool {
 	if !s.lexer.pragmas["auto-inline"] {
 		return false
 	}
-	if changesState(f) {
-		return false
-	}
+	// NOTE: changesState is deliberately NOT checked here.  Whether inlining a
+	// state change is observable depends on the CALL SITE, not the function, so
+	// it is decided per candidate in inlinePass -- see autoInTailPosition.
+	// Checking it here would cache "never inline this" for the whole function
+	// and lose the tail-call sites, which are safe and are the ones worth
+	// having.
 	return s.shouldAutoInline(f, n)
 }
 
@@ -1604,6 +1642,65 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	// Replace the call expression with a reference to the result variable.
 	Replace(c, &LValue{yy: yy, Type: f.Return, Name: retVarName, Source: retSrc})
 	return true
+}
+
+// autoEnclosingIsFunction reports whether the nearest enclosing body is a
+// FUNCTION rather than an event handler.  Used for the U10 warning: putting a
+// state change into a function changes that function's contract for its own
+// callers, one level removed from the $inline that caused it.
+func autoEnclosingIsFunction(n Node) bool {
+	for cur := n.Parent(); cur != nil; cur = cur.Parent() {
+		switch cur.(type) {
+		case *Event:
+			return false
+		case *Function:
+			return true
+		}
+	}
+	return false
+}
+
+// autoInTailPosition reports whether NOTHING executes after n within the
+// function or event body containing it.
+//
+// This is what makes inlining a state-changing function safe.  A state change
+// inside a function ends that function and lets the CALLER continue; inlined,
+// it sits at the call site and ends the caller too.  Those differ only if the
+// caller had something left to run -- so at a tail call the two are identical:
+//
+//	tail position     not inlined  d1 c1 n1      inlined  d1 c1 n1
+//	code after call   not inlined  d1 c1 d2 n1   inlined  d1 c1 n1
+//
+// "Nothing after" must hold for the WHOLE enclosing body, not just the
+// innermost block: code following an enclosing `if` runs too, and any enclosing
+// loop may iterate again.  Both disqualify.  Anything this cannot place
+// conservatively returns false -- declining an inline costs bytes, allowing a
+// wrong one costs correctness.
+func autoInTailPosition(n Node) bool {
+	cur := Node(n)
+	for cur != nil {
+		stmt, blk, idx := autoFindEnclosingStmt(cur)
+		if stmt == nil || blk == nil || idx < 0 {
+			return false
+		}
+		// Anything after this statement in the block disqualifies it, ignoring
+		// statements that emit nothing (the optimizer leaves those behind).
+		for _, rest := range blk.Statements[idx+1:] {
+			if !stmtIsEmpty(rest) {
+				return false
+			}
+		}
+		switch blk.Parent().(type) {
+		case *Function, *Event:
+			return true // reached the top of the body with nothing after
+		case *While, *For, *Do:
+			return false // the loop may come round again
+		case nil:
+			return false
+		}
+		cur = blk.Parent()
+	}
+	return false
 }
 
 // autoFindContext walks up the parent chain from n and returns the name of the

@@ -1,0 +1,112 @@
+// Auto-inline of a state-changing function is decided per CALL SITE, not per
+// function, because whether it is observable depends on what runs after the
+// call -- not on the function containing a state change.
+//
+// A state change inside a function ends that function and lets the CALLER
+// continue; inlined, it sits at the call site and ends the caller too.  Those
+// differ only when the caller had something left to run:
+//
+//	tail position     not inlined  d1 c1 n1      inlined  d1 c1 n1   IDENTICAL
+//	code after call   not inlined  d1 c1 d2 n1   inlined  d1 c1 n1   DIFFERS
+//
+// So a tail call is safe and is exactly the idiom worth inlining: a large event
+// handler factored into a helper purely to shrink it, where one message wants a
+// state change and nothing follows the call.  Refusing that (which an earlier
+// blanket changesState guard did) costs bytes in the case the factoring existed
+// to save them.
+
+NAME:	a state change inlines at a tail call site
+INPUT:
+	#pragma enhanced auto-inline
+	integer g;
+	doIt() { llOwnerSay("c1"); if (g) { state next; } llOwnerSay("c2"); }
+	default { state_entry() { llOwnerSay("d1"); doIt(); } }
+	state next { state_entry() { llOwnerSay("n1"); } }
+OUTPUT:
+	integer g;
+
+	default {
+	    state_entry() {
+	        llOwnerSay("d1");
+	        llOwnerSay("c1");
+	        if (g) {
+	            state next;
+	        }
+	        llOwnerSay("c2");
+	    }
+	}
+
+	state next {
+	    state_entry() {
+	        llOwnerSay("n1");
+	    }
+	}
+
+// The same function, with one statement after the call.  Now inlining WOULD
+// change behaviour (d2 is skipped once the state change reaches event level),
+// so the call is kept.
+NAME:	a state change is not inlined when something runs after the call
+INPUT:
+	#pragma enhanced auto-inline
+	integer g;
+	doIt() { llOwnerSay("c1"); if (g) { state next; } llOwnerSay("c2"); }
+	default { state_entry() { llOwnerSay("d1"); doIt(); llOwnerSay("d2"); } }
+	state next { state_entry() { llOwnerSay("n1"); } }
+OUTPUT:
+	integer g;
+
+	doIt() {
+	    llOwnerSay("c1");
+	    if (g) {
+	        state next;
+	    }
+	    llOwnerSay("c2");
+	}
+
+	default {
+	    state_entry() {
+	        llOwnerSay("d1");
+	        doIt();
+	        llOwnerSay("d2");
+	    }
+	}
+
+	state next {
+	    state_entry() {
+	        llOwnerSay("n1");
+	    }
+	}
+
+// An enclosing loop disqualifies the site even though the call is last in its
+// block: the loop comes round again, so statements DO run after the call.
+NAME:	a state change is not inlined from inside a loop
+INPUT:
+	#pragma enhanced auto-inline
+	integer g;
+	doIt() { llOwnerSay("c1"); if (g) { state next; } }
+	default { state_entry() { integer i; for (i = 0; i < 2; i++) { doIt(); } } }
+	state next { state_entry() { llOwnerSay("n1"); } }
+OUTPUT:
+	integer g;
+
+	doIt() {
+	    llOwnerSay("c1");
+	    if (g) {
+	        state next;
+	    }
+	}
+
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 2; i++) {
+	            doIt();
+	        }
+	    }
+	}
+
+	state next {
+	    state_entry() {
+	        llOwnerSay("n1");
+	    }
+	}

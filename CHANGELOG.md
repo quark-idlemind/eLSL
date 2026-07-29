@@ -41,6 +41,17 @@ SL's own compiler, turned out to be wrong.
   It is answered before the flag machinery runs, so it still works when the
   config file is missing or malformed -- which is exactly when someone asks.
 
+- **elslc warns when `$inline` puts a state change inside a function.**  The
+  directive is written on the callee, but the consequence lands in the caller,
+  whose contract changes for its OWN callers: it now ends at that point, code
+  after the call in it does not run, and it returns its type's zero value.
+
+  No warning when the body lands in an event: there the emitted code reads
+  `state next;` followed by more statements, and a state change in an event
+  aborting the handler is the rule every LSL programmer knows.  Inside a
+  function the same text reads as though it continues, and knowing it does not
+  requires the far more obscure function-level rule.
+
 - **elslc warns about a call to a builtin Linden Lab has deprecated.**  These
   still compile in Second Life, so it is a warning, but several of them only
   report an error at runtime, and the silence shipped a real bug to in-world
@@ -54,6 +65,25 @@ SL's own compiler, turned out to be wrong.
   refreshes -- within 24 hours by default, or at once with `--defage=0`.
 
 ### Changed
+
+- **`auto-inline` now inlines a state-changing function at a TAIL call site.**
+  It previously refused everywhere, which blocked the idiom the rule exists to
+  allow: a large event handler factored into a helper purely to shrink it, where
+  one message wants a state change and nothing follows the call.
+
+  Whether inlining is observable depends on the CALL SITE, not the function.  A
+  state change inside a function ends that function and lets the caller carry
+  on; inlined, it ends the caller too -- which differs only if the caller had
+  something left to run:
+
+  ```
+  tail position     not inlined  d1 c1 n1      inlined  d1 c1 n1   identical
+  code after call   not inlined  d1 c1 d2 n1   inlined  d1 c1 n1   differs
+  ```
+
+  A call is only a tail call if nothing runs after it anywhere in the enclosing
+  body: code after an enclosing `if` counts, and an enclosing loop disqualifies
+  it outright.
 
 - **`--version` no longer prints the commit twice.**  It read
   `elslc v0.10.1-14-gf33f2dd, built from f33f2dd at ...`; the `-g<hash>` that
