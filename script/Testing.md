@@ -9,6 +9,12 @@ test case in parallel.
 
 A single test file contains one or more test cases.  Each test case is a
 sequence of tagged sections.  Section keywords appear at column 0 (no
+**Section order: a test starts with `INPUT:`, or with `NAME:` immediately
+followed by `INPUT:`.**  Everything else -- `OUTPUT:`, `ERROR:`, `WARN:`,
+`RESULT:` -- comes after.  A keyword placed between `NAME:` and `INPUT:` starts
+a new case, leaving the first one with no source, and the failure then looks
+like a compiler bug rather than a mis-sectioned file.
+
 indentation).  Content lines for a section must begin with a single tab
 character (`\t`).
 
@@ -105,6 +111,28 @@ the combined error output from the parser:
 ```
 ERROR:
 <tab>consts must be constants
+```
+
+### Warnings (WARN)
+
+`WARN:` asserts a diagnostic that does NOT stop compilation.  Place it AFTER
+`INPUT:`, like `ERROR:` -- a section keyword before `INPUT:` splits the case and
+leaves it with no source (the harness now reports that rather than failing for
+an unrelated reason).  Each line just has
+to be a substring of some warning, exactly like `ERROR:` lines.
+
+Unlike `ERROR:`, `WARN:` COEXISTS with `OUTPUT:` -- a warning does not suppress
+code generation, so a test can assert both the diagnostic and the emitted
+script:
+
+```
+NAME:	something worth warning about
+INPUT:
+<tab>...
+WARN:
+<tab>still runs
+OUTPUT:
+<tab>...
 ```
 
 Multiple error lines are checked independently -- each one just needs to be a

@@ -257,11 +257,45 @@ func runScriptTest(tt *script.Test, name string, t *testing.T) bool {
 	if tt.Result != "" {
 		return runSimTest(tt, name, t)
 	}
+	// An empty INPUT alongside a non-empty EXPECTATION means the file was
+	// mis-sectioned -- most often a keyword placed BEFORE INPUT:, which
+	// silently splits the case in two and leaves this half with nothing to
+	// compile.  Without this the test fails for a reason unrelated to what it
+	// claims to check.
+	//
+	// An entirely empty case is legitimate and left alone: test-misc-pass
+	// asserts that empty input compiles to empty output.
+	if strings.TrimSpace(tt.Input) == "" &&
+		(len(tt.Warns) > 0 || len(tt.Errors) > 0 || strings.TrimSpace(tt.Output) != "") {
+		t.Errorf("test expects output/errors/warnings but has no INPUT: -- "+
+			"check the section order (INPUT: comes before OUTPUT:/ERROR:/WARN:); warns=%q", tt.Warns)
+		return false
+	}
 	var output bytes.Buffer
 	r := script.New(nil).Parse(&output, name, []byte(tt.Input))
 	for _, err := range r.Errors {
 		t.Logf("Error: %v", err)
 	}
+	// WARN is checked independently of everything below, and unlike ERROR it
+	// coexists with OUTPUT: a warning does not suppress code generation, so a
+	// test may assert both the diagnostic and the emitted script.  Each WARN
+	// line just has to be a substring of some warning, matching how ERROR
+	// lines are compared.
+	if len(tt.Warns) > 0 {
+		for _, want := range tt.Warns {
+			found := false
+			for _, got := range r.Warnings {
+				if strings.Contains(got, want) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Errorf("missing warning %q; got %q", want, r.Warnings)
+			}
+		}
+	}
+
 	switch {
 	case len(tt.Errors) > 0 && len(tt.Output) > 0:
 		t.Errorf("internal error, have both ERROR and OUTPUT")

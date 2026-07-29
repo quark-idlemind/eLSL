@@ -52,6 +52,8 @@ INPUT:
 	doIt() { llOwnerSay("c1"); if (g) { state next; } llOwnerSay("c2"); }
 	default { state_entry() { llOwnerSay("d1"); doIt(); llOwnerSay("d2"); } }
 	state next { state_entry() { llOwnerSay("n1"); } }
+WARN:
+	code after this call to doIt() still runs
 OUTPUT:
 	integer g;
 
@@ -102,6 +104,109 @@ OUTPUT:
 	        for (i = 0; i < 2; i++) {
 	            doIt();
 	        }
+	    }
+	}
+
+	state next {
+	    state_entry() {
+	        llOwnerSay("n1");
+	    }
+	}
+
+// A bare `return;` after the call is nothing: it just ends the body, so the
+// call is still in tail position and inlines.  Measured both ways --
+// `f(); return;` gives the same output inlined and not, where
+// `f(); llOwnerSay(..);` does not.
+NAME:	a bare return after the call does not block inlining
+INPUT:
+	#pragma enhanced auto-inline
+	integer g;
+	doIt() { llOwnerSay("c1"); if (g) { state next; } }
+	default { state_entry() { llOwnerSay("d1"); doIt(); return; } }
+	state next { state_entry() { llOwnerSay("n1"); } }
+OUTPUT:
+	integer g;
+
+	default {
+	    state_entry() {
+	        llOwnerSay("d1");
+	        llOwnerSay("c1");
+	        if (g) {
+	            state next;
+	        }
+	    }
+	}
+
+	state next {
+	    state_entry() {
+	        llOwnerSay("n1");
+	    }
+	}
+
+// `return expr;` is NOT transparent: the expression still evaluates in the
+// uninlined form and would be skipped in the inlined one, so the call is not in
+// tail position and the function is kept.
+NAME:	a value return after the call does block inlining
+INPUT:
+	#pragma enhanced auto-inline
+	integer g;
+	doIt() { llOwnerSay("c1"); if (g) { state next; } }
+	integer wrap() { doIt(); return llGetUnixTime(); }
+	default { state_entry() { llOwnerSay((string)wrap()); } }
+	state next { state_entry() { llOwnerSay("n1"); } }
+OUTPUT:
+	integer g;
+
+	doIt() {
+	    llOwnerSay("c1");
+	    if (g) {
+	        state next;
+	    }
+	}
+
+	default {
+	    state_entry() {
+	        integer __v_00001 = llGetUnixTime();
+	        doIt();
+	        llOwnerSay((string)__v_00001);
+	    }
+	}
+
+	state next {
+	    state_entry() {
+	        llOwnerSay("n1");
+	    }
+	}
+
+// The same condition drives the warning: we decline exactly when something runs
+// after the call, and that something runs AFTER the state change was requested.
+// WARN coexists with OUTPUT here -- a warning does not suppress code
+// generation, so both the diagnostic and the emitted script are asserted.
+NAME:	$inline into a FUNCTION warns; the same body into an event does not
+INPUT:
+	integer g;
+	$inline f() { if (g) { state next; } }
+	h() { llOwnerSay("h1"); f(); llOwnerSay("h2"); }
+	default { state_entry() { h(); llOwnerSay("d2"); } }
+	state next { state_entry() { llOwnerSay("n1"); } }
+WARN:
+	puts a state change inside h()
+	code after the call in h() will not run
+OUTPUT:
+	integer g;
+
+	h() {
+	    llOwnerSay("h1");
+	    if (g) {
+	        state next;
+	    }
+	    llOwnerSay("h2");
+	}
+
+	default {
+	    state_entry() {
+	        h();
+	        llOwnerSay("d2");
 	    }
 	}
 
