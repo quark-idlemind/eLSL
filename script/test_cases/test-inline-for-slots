@@ -1,0 +1,137 @@
+// Coverage: autoSubstituteExpr's *For arms (Expr1 and Expr3), and its
+// top-level default -- the "parent context we cannot handle" bail-out.
+//
+// A for-loop's init and post clauses are ALWAYS an *ExprList straight out of
+// the parser (grammar.y's `FOR '(' expressionlist ';' expression ';'
+// expressionlist ')'` production), so a bare Call is never For.Expr1 or
+// For.Expr3 at parse time.  What makes those two arms reachable is
+// optimize-const.go's unwrap of a single-element ExprList (`if len(t.Exprs) ==
+// 1 { Replace(t, t.Exprs[0]) }`), which runs before auto-inline: after it, a
+// one-expression init or post IS the bare Call, and its parent IS the *For.
+//
+// That also explains the third case.  With TWO expressions in the post clause
+// the ExprList survives the unwrap, so the Call's parent is the *ExprList --
+// which autoSubstituteExpr does not enumerate, so it falls to the default and
+// declines.  The call is left in place.  That is a real (small) missed
+// optimization rather than a correctness problem, and it is asserted here as
+// current behaviour, not as desirable behaviour: if *ExprList is ever added to
+// the switch, case 3's OUTPUT is the one to update.
+//
+// Note for whoever changes this: `RESULT:` short-circuits the OUTPUT check in
+// runScriptTest, so the text assertions and the behaviour assertions have to
+// live in separate cases.  The OUTPUT cases are what discriminate the arms
+// (`++g` inlined vs `bump()` left standing); the RESULT cases guard the
+// semantics of a post clause that runs on every iteration.
+//
+// Mistake worth leaving visible: case 3's post clause was `bump(), j++` on the
+// first draft.  Nothing there advances `i`, so the loop never terminates -- the
+// OUTPUT case did not care (OUTPUT never executes the program) and it was the
+// RESULT case that hung the test binary until the 45s timeout.  Any `for` in a
+// RESULT case has to advance its own loop variable, and putting the same source
+// under both an OUTPUT and a RESULT case is what caught it.
+
+NAME:	a single-expression for-init inlines into For.Expr1
+INPUT:
+	#pragma auto-inline
+	integer g;
+	integer bump() { return ++g; }
+	default { state_entry() {
+		integer i;
+		for (bump(); i < 3; i++) { }
+		llOwnerSay((string)g);
+	} }
+OUTPUT:
+	integer g;
+	default {
+		state_entry() {
+			integer i;
+			for (++g; i < 3; i++) {
+			}
+			llOwnerSay((string)g);
+		}
+	}
+
+NAME:	a single-expression for-post inlines into For.Expr3
+INPUT:
+	#pragma auto-inline
+	integer g;
+	integer bump() { return ++g; }
+	default { state_entry() {
+		integer i;
+		for (i = 0; i < 3; bump()) { i++; }
+		llOwnerSay((string)g);
+	} }
+OUTPUT:
+	integer g;
+	default {
+		state_entry() {
+			integer i;
+			for (i = 0; i < 3; ++g) {
+				++i;
+			}
+			llOwnerSay((string)g);
+		}
+	}
+
+NAME:	a two-expression for-post keeps the ExprList, so the call stays
+INPUT:
+	#pragma auto-inline
+	integer g;
+	integer bump() { return ++g; }
+	default { state_entry() {
+		integer i;
+		for (i = 0; i < 3; bump(), i++) { }
+		llOwnerSay((string)g);
+	} }
+OUTPUT:
+	integer g;
+	integer bump() {
+		return ++g;
+	}
+	default {
+		state_entry() {
+			integer i;
+			for (i = 0; i < 3; bump(), i++) {
+			}
+			llOwnerSay((string)g);
+		}
+	}
+
+NAME:	the inlined for-init runs exactly once
+INPUT:
+	#pragma auto-inline
+	integer g;
+	integer bump() { return ++g; }
+	default { state_entry() {
+		integer i;
+		for (bump(); i < 3; i++) { }
+		llOwnerSay((string)g);
+	} }
+RESULT:
+	1
+
+NAME:	the inlined for-post runs on every iteration
+INPUT:
+	#pragma auto-inline
+	integer g;
+	integer bump() { return ++g; }
+	default { state_entry() {
+		integer i;
+		for (i = 0; i < 3; bump()) { i++; }
+		llOwnerSay((string)g);
+	} }
+RESULT:
+	3
+
+NAME:	the declined two-expression post is unchanged in behaviour
+INPUT:
+	#pragma auto-inline
+	integer g;
+	integer bump() { return ++g; }
+	default { state_entry() {
+		integer i;
+		for (i = 0; i < 3; bump(), i++) { }
+		llOwnerSay((string)g);
+	} }
+RESULT:
+	3

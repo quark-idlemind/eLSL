@@ -1,37 +1,74 @@
-// Coverage: autoInlineOne's float-narrowing, multi-temp ordering, and
-// value-tail-return arms.
+// Coverage: autoInlineOne's float-narrowing arm and its multi-temp ordering
+// comparator, plus a multi-return regression case.
 //
-// A note on the `22 1 10` below, because I got it wrong and it is the SECOND
-// time in an hour I have made the identical mistake in this file.
+// All three headers here were rewritten after review: each one originally
+// claimed more than its case does.  The corrections are recorded rather than
+// silently applied, because a coverage record that misdescribes what it covers
+// is worse than one that admits a gap.
+//
+// A note on the `22 1 10` in case 2, because I got it wrong and it is the
+// SECOND time in an hour I made the identical mistake in this file.
 //
 // `(string)sum2(i++, j++) + " " + (string)i + " " + (string)j` evaluates its
 // binary operands RIGHT-to-left, so `(string)j` and `(string)i` both run BEFORE
 // the call -- reading 10 and 1 -- and only then does the call increment them.
 // I wrote `22 2 11` expecting left-to-right, exactly as I wrote `2 2` in
-// test-inline-eval-order-conflict an hour earlier.
+// test-inline-eval-order-conflict an hour earlier.  The reviewer then walked
+// into the same rule a third time the same afternoon while building a probe for
+// this review.
 //
-// Recorded rather than quietly fixed, because a rule I have now been wrong
-// about twice while actively working on the code that depends on it is a rule
-// worth flagging loudly for the next reader.  Right-to-left operand order is
-// measured SL behaviour (OptimizerSafety.md), not a simulator artifact.
+// The general lesson, which is more useful than the rule itself: any test that
+// appends `(string)<var>` after a call that mutates that var is reading the
+// PRE-call value.  Both of us keep writing that shape because it reads like
+// "and here is the state afterwards".  It is not.  If you want the after-state,
+// put it in a separate llOwnerSay.
+//
+// Right-to-left operand order is measured SL behaviour (OptimizerSafety.md),
+// not a simulator artifact.
 
+// This case covers AND guards the D46 argument-narrowing arm
+// (`pl.v.GetType() == FLOAT && !floatSubstSafe(pl.p)`): a real call stores the
+// argument through a float32 slot, so substituting `a + b` at each use site
+// would keep it at double width.  Disabling the arm emits
+// `(string)((0.1 + 1.29999995) * 7)` and the dual run reads 9.799999 -- a clean
+// six-decimal failure.
+//
+// The body was `x + x` on the first draft, which covered the arm but could not
+// guard it: doubling is EXACT in binary, so f32(2*s) == 2*f32(s) for every s,
+// the double rounding collapses, and no choice of a and b can make the temp
+// change the answer.  With the arm disabled the whole suite still passed.  That
+// is a property of the body, not of the literals -- the multiplier has to be
+// something other than a power of two.  `* 3.0` and `* 9.0` also discriminate.
 NAME:	a float argument that is not narrow gets a temp so the float32 store happens
 INPUT:
 	#pragma auto-inline
-	float twice(float x) {
-	    return x + x;
+	float seven(float x) {
+	    return x * 7.0;
 	}
 	default {
 	    state_entry() {
 	        float a = 0.1;
-	        float b = 0.2;
-	        llOwnerSay((string)twice(a + b));
+	        float b = 1.3;
+	        llOwnerSay((string)seven(a + b));
 	    }
 	}
 RESULT:
-	0.600000
+	9.800000
 
-NAME:	two arguments both needing temps are declared in a deterministic order
+// This case is NOT inlined, and the header must not imply otherwise.
+// autoInlineOne starts, builds a temp for each of the two arguments -- which is
+// the coverage this case contributes, including the ordering comparator -- and
+// then bails at autoConflictsBeforeCall: the trailing `(string)i` and
+// `(string)j` are evaluated before the call under right-to-left operand order,
+// so hoisting the body above the whole statement would reorder the trace.  The
+// general strategy correctly declines and the temps are discarded with the
+// attempt; the emitted program still contains the `sum2(i++, j++)` call.
+//
+// So the comparator block is genuine line coverage reached through an abandoned
+// attempt, and the ORDER it computes is not asserted by anything here --
+// reversing the comparator leaves the whole suite green.  In substance this is a
+// second test-inline-eval-order-conflict: the same guard, a different shape.
+NAME:	two arguments both needing temps reach the ordering comparator
 INPUT:
 	#pragma auto-inline
 	integer sum2(integer p, integer q) {
@@ -47,7 +84,11 @@ INPUT:
 RESULT:
 	22 1 10
 
-NAME:	a multi-return body whose tail return has a value
+// A regression test for multi-return inlining, not a coverage case: this folds
+// to the constant "8 0 -1" and contributes no blocks to autoInlineOne.  It was
+// originally filed as covering the value-carrying-tail-return arm, which it does
+// not.  Kept because 8 0 -1 is the right answer and worth pinning.
+NAME:	a multi-return body with a value-carrying tail return
 INPUT:
 	#pragma auto-inline
 	integer classify(integer n) {
