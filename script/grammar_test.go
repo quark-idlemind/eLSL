@@ -257,20 +257,6 @@ func runScriptTest(tt *script.Test, name string, t *testing.T) bool {
 	if tt.Result != "" {
 		return runSimTest(tt, name, t)
 	}
-	// An empty INPUT alongside a non-empty EXPECTATION means the file was
-	// mis-sectioned -- most often a keyword placed BEFORE INPUT:, which
-	// silently splits the case in two and leaves this half with nothing to
-	// compile.  Without this the test fails for a reason unrelated to what it
-	// claims to check.
-	//
-	// An entirely empty case is legitimate and left alone: test-misc-pass
-	// asserts that empty input compiles to empty output.
-	if strings.TrimSpace(tt.Input) == "" &&
-		(len(tt.Warns) > 0 || len(tt.Errors) > 0 || strings.TrimSpace(tt.Output) != "") {
-		t.Errorf("test expects output/errors/warnings but has no INPUT: -- "+
-			"check the section order (INPUT: comes before OUTPUT:/ERROR:/WARN:); warns=%q", tt.Warns)
-		return false
-	}
 	var output bytes.Buffer
 	r := script.New(nil).Parse(&output, name, []byte(tt.Input))
 	for _, err := range r.Errors {
@@ -292,6 +278,28 @@ func runScriptTest(tt *script.Test, name string, t *testing.T) bool {
 			}
 			if !found {
 				t.Errorf("missing warning %q; got %q", want, r.Warnings)
+			}
+		}
+	}
+
+	// COMMENTS asserts the comment stream -- the `//:` diagnostics from
+	// pragmas like show-inlines, which the OUTPUT comparison cannot see because
+	// comments are not part of the emitted script.  Without this such a
+	// diagnostic can be COVERED but unasserted: it runs, and nothing checks
+	// that what it prints is right.  Substring match, like ERROR: and WARN:,
+	// because the reports embed file/line and computed byte costs that would
+	// make exact comparison brittle for no benefit.
+	if len(tt.Comments) > 0 {
+		for _, want := range tt.Comments {
+			found := false
+			for _, got := range r.Comments {
+				if strings.Contains(got, want) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Errorf("missing comment %q; got %q", want, r.Comments)
 			}
 		}
 	}

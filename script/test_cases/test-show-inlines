@@ -1,0 +1,25 @@
+// The `show-inlines` diagnostic, asserted rather than merely executed.
+//
+// Its report is emitted as `//:` comments, which the OUTPUT comparison cannot
+// see -- so without COMMENTS: this block can be covered by a test while nothing
+// checks that what it prints is right.  That distinction is what let a wrong
+// table stay green elsewhere in this project, so the arms that compute
+// something are asserted here, not just reached.
+
+NAME:	show-inlines reports the function, its costs and the call site
+INPUT:
+	#pragma enhanced auto-inline
+	#pragma enhanced show-inlines
+	integer leaf(integer a) { return a + 1; }
+	default { state_entry() { llOwnerSay((string)leaf(3)); } }
+COMMENTS:
+	Inlining:
+	inlined leaf()
+	function_cost=
+	call_cost=
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("4");
+	    }
+	}

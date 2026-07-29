@@ -163,25 +163,27 @@ func EncodeDataExternal(data []byte, flags ...string) ([]byte, error) {
 }
 
 type Test struct {
-	Name    string
-	Skip    bool
-	NoParse bool // true if the result is not expected to parse
-	Input   string
-	Output  string
-	Errors  []string
-	Warns   []string
-	Result  string
-	Err     error
-	trailer string
+	Name     string
+	Skip     bool
+	NoParse  bool // true if the result is not expected to parse
+	Input    string
+	Output   string
+	Errors   []string
+	Warns    []string
+	Comments []string
+	Result   string
+	Err      error
+	trailer  string
 }
 
 // Empty returns true if all the fields are their zero value excluding Name.
 func (t *Test) Empty() bool {
-	return !t.Skip && !t.NoParse && t.Input == "" && t.Output == "" && len(t.Errors) == 0 && len(t.Warns) == 0 && t.Err == nil
+	return !t.Skip && !t.NoParse && t.Input == "" && t.Output == "" && len(t.Errors) == 0 && len(t.Warns) == 0 && len(t.Comments) == 0 && t.Err == nil
 }
 
 // DecodeTest parser modes: indented content captured under each section
-// keyword (NAME:, INPUT:, OUTPUT:, ERROR:, WARN:, RESULT:) is appended to the
+// keyword (NAME:, INPUT:, OUTPUT:, ERROR:, WARN:, COMMENTS:, RESULT:) is
+// appended to the
 // matching Test field.  modeNone means no active capturing section.
 const (
 	modeNone = iota
@@ -189,6 +191,7 @@ const (
 	modeOutput
 	modeError
 	modeWarn
+	modeComments
 	modeName
 	modeResult
 )
@@ -200,7 +203,7 @@ Check:
 	for _, line := range strings.Split(string(data), "\n") {
 		switch line {
 		case "":
-		case "NAME:", "INPUT:", "OUTPUT:", "ERROR:", "WARN:", "SKIP:", "NOPARSE:", "RESULT:":
+		case "NAME:", "INPUT:", "OUTPUT:", "ERROR:", "WARN:", "COMMENTS:", "SKIP:", "NOPARSE:", "RESULT:":
 			break Check
 			// recognized -- proceed to full parse below
 		default:
@@ -247,7 +250,7 @@ Check:
 			line = line[1:]
 			switch mode {
 			case modeNone:
-				fmt.Fprintf(os.Stderr, "Bad line %d: indented content without an active section keyword (expected NAME:, INPUT:, OUTPUT:, ERROR:, WARN:, or RESULT: above): %s\n", i, line)
+				fmt.Fprintf(os.Stderr, "Bad line %d: indented content without an active section keyword (expected NAME:, INPUT:, OUTPUT:, ERROR:, WARN:, COMMENTS:, or RESULT: above): %s\n", i, line)
 			case modeInput:
 				if t.Input != "" {
 					t.Input += "\n"
@@ -260,6 +263,8 @@ Check:
 				t.Output += line
 			case modeWarn:
 				t.Warns = append(t.Warns, strings.TrimSpace(line))
+			case modeComments:
+				t.Comments = append(t.Comments, strings.TrimSpace(line))
 			case modeError:
 				t.Errors = append(t.Errors, line)
 			case modeName:
@@ -296,6 +301,8 @@ Check:
 			mode = modeError
 		case line == "WARN:":
 			mode = modeWarn
+		case line == "COMMENTS:":
+			mode = modeComments
 		case line == "RESULT:":
 			mode = modeResult
 		case prefix("INPUT:"):

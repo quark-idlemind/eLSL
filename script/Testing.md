@@ -117,8 +117,7 @@ ERROR:
 
 `WARN:` asserts a diagnostic that does NOT stop compilation.  Place it AFTER
 `INPUT:`, like `ERROR:` -- a section keyword before `INPUT:` splits the case and
-leaves it with no source (the harness now reports that rather than failing for
-an unrelated reason).  Each line just has
+leaves it with no source.  Each line just has
 to be a substring of some warning, exactly like `ERROR:` lines.
 
 Unlike `ERROR:`, `WARN:` COEXISTS with `OUTPUT:` -- a warning does not suppress
@@ -131,6 +130,30 @@ INPUT:
 <tab>...
 WARN:
 <tab>still runs
+OUTPUT:
+<tab>...
+```
+
+### Comments (COMMENTS)
+
+`COMMENTS:` asserts the comment stream -- the `//:` diagnostics produced by
+pragmas such as `show-inlines`.  `OUTPUT:` cannot see these, because comments
+are not part of the emitted script, so without `COMMENTS:` such a diagnostic can
+be COVERED by a test while nothing checks that what it prints is right.
+
+Substring match per line, like `ERROR:` and `WARN:` -- these reports embed
+file/line and computed byte costs, which would make exact comparison brittle for
+no benefit.  Coexists with `OUTPUT:`.
+
+```
+NAME:	show-inlines reports the costs
+INPUT:
+<tab>#pragma enhanced auto-inline
+<tab>#pragma enhanced show-inlines
+<tab>...
+COMMENTS:
+<tab>inlined leaf()
+<tab>function_cost=
 OUTPUT:
 <tab>...
 ```
