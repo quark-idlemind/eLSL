@@ -169,12 +169,35 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 
 	// Phase 3: inline each candidate and collect per-function records.
 	//
-	// shouldAutoInline is re-evaluated here (not just in Phase 2) because
-	// earlier iterations may have inlined callees into f, growing its body
-	// and flipping the break-even calculation.  Bodies only grow from
-	// inlining, so once a function fails the re-check it will never become
-	// profitable again; noInline caches that decision to skip remaining
-	// call sites without redundant CIL cost recomputation.
+	// The shouldInline re-check below is BELIEVED REDUNDANT with the one at
+	// Phase 2 (line 163), and is retained as a cheap guard rather than because
+	// it is known to fire.  It has never been observed to: zero firings across
+	// the whole test suite and across 46 constructed probes spanning callee
+	// bodies of 1 to 250 statements against 2 to 40 call sites.
+	//
+	// This comment used to say the re-check existed because earlier ITERATIONS
+	// may have inlined callees into f, growing its body and flipping the
+	// break-even calculation.  That is not the mechanism, and believing it cost
+	// a reader an hour of tracing (2026-07-29).  Two things prevent it:
+	//
+	//   - the n argument is the same at both sites.  effectiveCopies memoizes
+	//     into copiesMemo and nothing invalidates it during Phase 3, so the
+	//     re-check cannot differ through the call count -- only through the
+	//     body.
+	//   - the cascade growth is already priced in at 163.  effectiveCopies is
+	//     recursive and consults willInline, which calls shouldInline, so
+	//     Phase 2 already knows the whole chain: a callee that would grow its
+	//     caller is rejected there with the grown count in hand.  The growth
+	//     cannot surprise a decision that predicted it.
+	//
+	// The body-cost path is not PROVEN unreachable -- only that nothing anyone
+	// has built reaches it and the mechanism that would drive it is pre-empted.
+	// Four lines and a net, so it stays.  If it ever fires, this comment is
+	// wrong and the reason is worth finding.
+	//
+	// Bodies only grow from inlining, so once a function fails the re-check it
+	// will never become profitable again; noInline caches that to skip the
+	// remaining call sites without recomputing CIL cost.
 	type inlineSite struct {
 		context string // enclosing event or function name at the call site
 		file    string
