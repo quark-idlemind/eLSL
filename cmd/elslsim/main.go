@@ -73,7 +73,7 @@ type lslsimFlags struct {
 	New       bool          `getopt:"--new start an empty world (save it with 'save PATH')"`
 	DefAge    time.Duration `getopt:"--defage=DURATION how old the cache can get"`
 	DefCache  string        `getopt:"--defcache=PATH location of the definitions cache"`
-	DefSource string        `getopt:"--defsours=URL location of the definitions"`
+	DefSource string        `getopt:"--defsource=URL location of the definitions"`
 	Optimize  bool          `getopt:"-O --optimize"`
 	Standard  bool          `getopt:"--std standard LSL only"`
 	Version   bool          `getopt:"--version show the version and exit"`
@@ -100,6 +100,13 @@ func parseArgs(argv []string, stderr io.Writer) (*lslsimFlags, *getopt.Set, []st
 		fmt.Fprintln(stderr, err)
 		return nil, nil, nil, 2
 	}
+	// --defsours was elslsim's original spelling of --defsource, and elslc has
+	// only ever spelled it in full.  Kept as an alias bound to the same field
+	// so anything scripted against the old name keeps working; listed as
+	// deprecated rather than hidden because getopt has no way to hide an
+	// option, and a silently-accepted flag is worse than a documented one.
+	set.FlagLong(&flags.DefSource, "defsours", 0, "deprecated alias for --defsource", "URL")
+
 	if err := set.Getopt(append([]string{"elslsim"}, argv...), nil); err != nil {
 		fmt.Fprintln(stderr, err)
 		set.PrintUsage(stderr)

@@ -153,7 +153,7 @@ func TestRunLoadFailure(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run([]string{
 		"--std", "--defcache", "",
-		"--defsours", "https://lsl-definitions.invalid/x.yaml",
+		"--defsource", "https://lsl-definitions.invalid/x.yaml",
 		src,
 	}, strings.NewReader(""), &stdout, &stderr)
 	if code != 1 {
@@ -262,7 +262,7 @@ func TestRunVersion(t *testing.T) {
 	unreachable := "http://127.0.0.1:1/definitions.yaml"
 
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"--defcache", missing, "--defsours", unreachable, "--version"},
+	code := run([]string{"--defcache", missing, "--defsource", unreachable, "--version"},
 		strings.NewReader(""), &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("run --version exit = %d, want 0 (stderr = %q)", code, stderr.String())
@@ -281,8 +281,44 @@ func TestRunVersion(t *testing.T) {
 	// Guard the ordering directly: the same run without --version must fail on
 	// the definitions, proving the case above was not simply reachable anyway.
 	var out2, err2 bytes.Buffer
-	if code := run([]string{"--defcache", missing, "--defsours", unreachable, "x.lsl"},
+	if code := run([]string{"--defcache", missing, "--defsource", unreachable, "x.lsl"},
 		strings.NewReader(""), &out2, &err2); code == 0 {
 		t.Fatalf("run without --version exit = 0, want failure; the --version case proves nothing")
+	}
+}
+
+// TestDefSourceAlias covers --defsours, elslsim's original spelling of
+// --defsource.  elslc has only ever spelled it in full, so the two commands
+// disagreed; the alias stays so anything scripted against the old name keeps
+// working.  Both must reach the same field, and the later one must win.
+func TestDefSourceAlias(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		argv []string
+		want string
+	}{
+		{"canonical", []string{"--defsource", "https://canonical.invalid/x.yaml"}, "canonical.invalid"},
+		{"alias", []string{"--defsours", "https://alias.invalid/x.yaml"}, "alias.invalid"},
+		{
+			"alias after canonical wins",
+			[]string{"--defsource", "https://first.invalid/x.yaml", "--defsours", "https://last.invalid/x.yaml"},
+			"last.invalid",
+		},
+		{
+			"canonical after alias wins",
+			[]string{"--defsours", "https://first.invalid/x.yaml", "--defsource", "https://last.invalid/x.yaml"},
+			"last.invalid",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			flags, _, _, code := parseArgs(tt.argv, &stderr)
+			if code != 0 {
+				t.Fatalf("parseArgs exit = %d, want 0 (stderr = %q)", code, stderr.String())
+			}
+			if !strings.Contains(flags.DefSource, tt.want) {
+				t.Fatalf("DefSource = %q, want it to contain %q", flags.DefSource, tt.want)
+			}
+		})
 	}
 }
