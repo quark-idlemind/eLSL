@@ -1688,6 +1688,47 @@ func autoEnclosingIsFunction(n Node) bool {
 	return false
 }
 
+// jumpReachesBodyEnd reports whether jumping to j's label lands somewhere that
+// runs nothing further -- making the jump equivalent to a bare return.
+//
+// A `return;` inside a nested block is lowered to a jump to one shared exit
+// label before inlining runs, so `f(); return;` reaches this as `f(); jump L;`
+// with `@L;` near the end of the body.  Treating that as "something follows"
+// would misread the most common shape there is -- it is what `Teleporter.lsl`
+// does at every level of menuResponse <- menuListen <- doListen <- listen.
+//
+// The label may sit at any nesting depth, so rather than assume it is a direct
+// child of the body this asks the question already answered for calls: is the
+// LABEL itself in tail position?  Nothing running after the label is exactly
+// what makes the jump transparent, and autoInTailPosition already handles
+// enclosing ifs and loops correctly.
+func jumpReachesBodyEnd(j *Jump) bool {
+	var body *Block
+	for cur := Node(j); cur != nil && body == nil; cur = cur.Parent() {
+		switch t := cur.Parent().(type) {
+		case *Function:
+			body = t.Body
+		case *Event:
+			body = t.Body
+		}
+	}
+	if body == nil {
+		return false
+	}
+	found := false
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if found {
+			return false
+		}
+		if l, ok := n.(*Label); ok && l.Name == j.Name {
+			found = autoInTailPosition(l)
+			return false
+		}
+		return true
+	})
+	return found
+}
+
 // autoInTailPosition reports whether NOTHING executes after n within the
 // function or event body containing it.
 //
@@ -1711,12 +1752,34 @@ func autoInTailPosition(n Node) bool {
 		if stmt == nil || blk == nil || idx < 0 {
 			return false
 		}
-		// Anything after this statement in the block disqualifies it, ignoring
-		// statements that emit nothing (the optimizer leaves those behind).
+		// Anything after this statement in the block disqualifies it -- with two
+		// exceptions that are genuinely nothing:
+		//
+		//   - statements that emit no code (the optimizer leaves those behind);
+		//   - a bare `return;`, which just ends the body.  Reaching one means
+		//     nothing further runs anywhere, so the call IS in tail position and
+		//     no enclosing level can change that.  Verified: `f(); return;`
+		//     behaves identically inlined and not, where `f(); llOwnerSay(..);`
+		//     does not.
+		//
+		// `return expr;` is NOT transparent -- the expression still evaluates in
+		// the uninlined form and would be skipped in the inlined one.
 		for _, rest := range blk.Statements[idx+1:] {
-			if !stmtIsEmpty(rest) {
-				return false
+			if stmtIsEmpty(rest) {
+				continue
 			}
+			if r, ok := rest.(*Return); ok && r.Expr == nil {
+				return true
+			}
+			// A `jump` to a label with nothing executable after it is the same
+			// thing as a bare return.  Real code hits this constantly: a
+			// `return;` inside a nested block is lowered to a jump to a shared
+			// exit before inlining runs, so without this the rule never fires
+			// on the idiom it exists for.
+			if j, ok := rest.(*Jump); ok && jumpReachesBodyEnd(j) {
+				return true
+			}
+			return false
 		}
 		switch blk.Parent().(type) {
 		case *Function, *Event:

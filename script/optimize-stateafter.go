@@ -34,6 +34,10 @@ func (s *Script) CheckStateAfterCall() {
 	if s == nil || s.lexer == nil {
 		return
 	}
+	// Both helpers walk Parent() chains, so the tree must be reparented first.
+	// Without this they fail to find the enclosing body and report "not tail"
+	// conservatively -- which reads as a false warning on correct code.
+	s.reparentIfNeeded()
 	// Which user functions change state?  Computed once; changesState walks a
 	// body, and a script can call the same function many times.
 	changes := map[string]bool{}
