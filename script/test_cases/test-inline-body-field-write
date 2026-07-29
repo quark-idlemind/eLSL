@@ -1,14 +1,34 @@
 // Coverage: autoBodyOutsideWrites' field-write arm.
 //
 // The inliner needs the set of names a body assigns that are visible OUTSIDE
-// it, to know whether moving the body ahead of a sibling subexpression would be
-// observable.  Plain assignments were covered; a FIELD write to a non-local --
-// `gv.x = ...` on a global vector -- was not, and it reaches the same state by
-// a different node shape (a Binop with Op '.', not an LValue).
+// it, to decide whether moving the body ahead of a sibling subexpression would
+// be observable.  Plain assignments were covered; a FIELD write to a non-local
+// -- `gv.x = ...` on a global vector -- was not, and it reaches the same state
+// through a different node shape (a Binop with Op '.', not an LValue).
 //
-// The RESULT discriminates: the caller reads gv.x after the call, so the write
-// has to have happened, and it has to happen in the right order relative to the
-// argument's evaluation.
+// DISPOSITION 3 -- covered but NOT asserted.
+//
+// This test reaches the arm; it does not pin it.  Verified independently on
+// both boxes:
+//
+//   autoBodyOutsideWrites -> nil (whole function)   this test PASSES
+//   field-write arm removed only                    this test PASSES
+//   field-write arm removed, WHOLE suite            0 failing subtests
+//
+// So the arm can be deleted outright and nothing in the project notices.  An
+// earlier version of this header claimed "the RESULT discriminates".  It does
+// not, and that claim was wrong.
+//
+// Shapes tried and found NOT to discriminate, so nobody repeats them:
+//   - reading gv.x in the caller after the call
+//   - a sibling read in the same statement:
+//       integer r = bump(1) + (integer)gv.x;   // body: gv.x = gv.x + 10.0
+//     gives `3 12.000000` with the arm and without it
+//
+// This is category 3 of the maintainer's standard: attempted, neither covered-
+// and-asserted nor proved unreachable.  It may simply be dead IN EFFECT, which
+// would be a finding about the code rather than about the test -- and therefore
+// the maintainer's to decide, not something to resolve inside a test commit.
 
 NAME:	a body writing a field of a global vector is tracked as an outside write
 INPUT:

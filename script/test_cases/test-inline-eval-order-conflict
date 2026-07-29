@@ -1,0 +1,48 @@
+// Coverage: autoConflictsBeforeCall's conflict arms.
+//
+// The general inlining strategy hoists the body -- and any argument temps --
+// ahead of the whole statement.  That is only safe if nothing evaluated BEFORE
+// the call would see the difference.  LSL evaluates binary operands
+// right-to-left and call arguments left-to-right, so a sibling subexpression
+// can legitimately run first, and hoisting past it is observable.
+//
+// The doc comment's own example is the shape: in
+// `llOwnerSay((string)f(j++) + (string)j)` the right operand `(string)j` runs
+// BEFORE the call, so hoisting the `j++` temp above the statement would make it
+// read the post-increment value.
+//
+// The RESULT below is "2 1", not "2 2", and that is the point: with j=1 the
+// rightmost operand is evaluated first and reads 1, THEN j++ runs and the call
+// returns 2.  I expected "2 2" when writing this and was wrong -- which is a
+// fair demonstration that right-to-left operand order is not intuitive, and
+// exactly why hoisting past it has to be blocked.
+
+NAME:	a sibling read evaluated before the call blocks the inline
+INPUT:
+	#pragma auto-inline
+	integer twice(integer a) {
+	    return a + a;
+	}
+	default {
+	    state_entry() {
+	        integer j = llGetUnixTime() * 0 + 1;
+	        llOwnerSay((string)twice(j++) + " " + (string)j);
+	    }
+	}
+RESULT:
+	2 1
+
+NAME:	a sibling read in a list element before the call blocks the inline
+INPUT:
+	#pragma auto-inline
+	integer twice(integer a) {
+	    return a + a;
+	}
+	default {
+	    state_entry() {
+	        integer j = llGetUnixTime() * 0 + 1;
+	        llOwnerSay(llDumpList2String([j, twice(j++)], ","));
+	    }
+	}
+RESULT:
+	1,2
