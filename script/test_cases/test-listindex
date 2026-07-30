@@ -1,0 +1,99 @@
+// Coverage: CheckUndefined's `_ListIndex` lowering (optimize-check.go), 7
+// statements -- and the feature had NO test of any kind.
+//
+// `_ListIndex(list, pattern)` is an eLSL builtin declared in scope.go and meant to
+// be reached through `$alias ListIndex = _ListIndex;` (script.go documents that
+// spelling).  It lowers to `llListFindList`, whose second argument must be a LIST,
+// so a scalar pattern is wrapped:
+//
+//     _ListIndex([1, 2, 3], 2)     ->  llListFindList([1, 2, 3], [2])
+//     _ListIndex([1, 2, 3], [2])   ->  llListFindList([1, 2, 3], [2])   (no wrap)
+//
+// The convenience is exactly that wrap: llListFindList cannot search for a bare
+// element, so without it every caller writes the brackets by hand.
+//
+// The two arms are the wrap and the skip-the-wrap, and both emit the same thing --
+// which is the point, and why the pair is worth having rather than one case.
+
+NAME:	_ListIndex wraps a scalar pattern into a list
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)_ListIndex([1, 2, 3], 2));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llListFindList((list)1 + 2 + 3, (list)2));
+	    }
+	}
+
+NAME:	_ListIndex leaves a pattern that is already a list alone
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)_ListIndex([1, 2, 3], [2]));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llListFindList((list)1 + 2 + 3, (list)2));
+	    }
+	}
+
+// The documented spelling.  `$alias` must be at global scope; inside a function
+// body it does not take effect.
+NAME:	the ListIndex alias reaches the same lowering
+INPUT:
+	$alias ListIndex = _ListIndex;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)ListIndex([1, 2, 3], 3));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llListFindList((list)1 + 2 + 3, (list)3));
+	    }
+	}
+
+// The values, including the not-found case -- llListFindList returns -1, and a
+// wrap that produced the wrong list would return -1 for a present element too, so
+// the found cases are what discriminate.
+NAME:	_ListIndex finds elements and reports -1 when absent
+INPUT:
+	$alias ListIndex = _ListIndex;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)ListIndex([10, 20, 30], 10));
+	        llOwnerSay((string)ListIndex([10, 20, 30], 20));
+	        llOwnerSay((string)ListIndex([10, 20, 30], 30));
+	        llOwnerSay((string)ListIndex([10, 20, 30], 99));
+	        llOwnerSay((string)ListIndex([10, 20, 30], [20]));
+	    }
+	}
+RESULT:
+	0
+	1
+	2
+	-1
+	1
+
+// A runtime list and a runtime pattern, so neither the search nor the wrap can be
+// folded away: the lowering has to be correct in the emitted program rather than
+// only in the optimizer's arithmetic.
+NAME:	_ListIndex works on values the optimizer cannot see through
+INPUT:
+	$alias ListIndex = _ListIndex;
+	default {
+	    state_entry() {
+	        list l = _new_list([10, 20, 30]);
+	        integer p = _new_integer(20);
+	        llOwnerSay((string)ListIndex(l, p));
+	    }
+	}
+RESULT:
+	1
