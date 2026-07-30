@@ -1,0 +1,113 @@
+// Coverage: ReorderDecls and UnusedParams -- two OPT-IN passes, and the arms that
+// only appear once you turn them on.
+//
+// METHOD NOTE.  Both passes are gated:
+//
+//     optimize-declreorder.go:51   if !s.lexer.pragmas["reorder-decls"] { return }
+//     optimize-params.go:10        if !s.lexer.pragmas["unused-params"] { return }
+//
+// That is the third question this sweep has had to learn to ask, after "what runs
+// before me" and "what builds the node": **what switches me on.**  A pass that never
+// runs is indistinguishable from a pass whose precondition you have not found --
+// every probe compiles and behaves correctly, which is exactly what a disabled pass
+// looks like from outside.  Six earlier probes were lost to that against MergeVars
+// before anyone read line 67.
+//
+// Known opt-in passes, so nobody has to rediscover the list: `merge-vars`,
+// `reorder-decls`, `unused-params`, `elide-assignments`, `auto-inline`.
+
+// ------------------------------------------------ ReorderDecls: a body with a jump
+//
+// ReorderDecls promotes declarations into the fast local slots.  It refuses a body
+// containing a jump, because a jump can enter a scope without executing the
+// declaration it reordered past -- the same reason MergeVars refuses one.
+//
+// The refusal was unexercised.  It is the correctness half of the pass: without it,
+// reordering across a label would move a declaration to a point a jump can bypass.
+NAME:	reorder-decls declines a body containing a jump
+INPUT:
+	#pragma reorder-decls
+	f(integer c) {
+	    integer a = $no_fold(1);
+	    if (c) jump done;
+	    llOwnerSay((string)a);
+	    @done;
+	    llOwnerSay("end");
+	}
+	default {
+	    state_entry() {
+	        f($no_fold(1));
+	    }
+	}
+RESULT:
+	end
+
+// The control: the same pass must still DO something when there is no jump, or
+// "always decline" would pass the case above.
+NAME:	reorder-decls still reorders a body with no jump
+INPUT:
+	#pragma reorder-decls
+	f() {
+	    integer a = $no_fold(1);
+	    integer b = $no_fold(2);
+	    llOwnerSay((string)(a + b));
+	}
+	default {
+	    state_entry() {
+	        f();
+	    }
+	}
+RESULT:
+	3
+
+// --------------------------------- UnusedParams: a function that keeps everything
+//
+// UnusedParams builds a map of functions with removable parameters and then walks
+// every function to rewrite them.  The arm for a function that is NOT in that map
+// was dark, because it needs a program where SOME function loses a parameter (so
+// the pass does not bail at `len(toRemove) == 0`) and ANOTHER keeps all of its own.
+//
+// A single-function test cannot reach it in either direction: with no removals the
+// pass returns early, and with removals there is no second function to skip.
+NAME:	unused-params leaves a function whose parameters are all used
+INPUT:
+	#pragma unused-params
+	drop(integer unused, integer kept) {
+	    llOwnerSay((string)kept);
+	}
+	keep(integer a, integer b) {
+	    llOwnerSay((string)(a + b));
+	}
+	default {
+	    state_entry() {
+	        drop(1, 2);
+	        keep(3, 4);
+	    }
+	}
+RESULT:
+	2
+	7
+
+// =========================================================================
+// CheckGlobalConstants: THREE BLOCKS, NOT REACHABLE -- pass order again.
+//
+// The pass walks global VariableDecls and errors on one whose initializer is not
+// constant, with a constEval fallback for shapes isConstant rejects.  Neither the
+// fallback (:472) nor the error (:476) can fire, for two independent reasons:
+//
+//   - HoistNonConstGlobalInits runs at optimize.go:240, CheckGlobalConstants at
+//     :300.  A non-constant global initializer is MOVED into an init block before
+//     the check ever looks.  Verified: `integer g = llGetUnixTime();` emits
+//     `integer g;` plus `g = llGetUnixTime();` inside state_entry, so by :300 the
+//     decl has no Value at all and takes the `decl.Value == nil` continue.
+//
+//   - anything foldable has already been folded by Optimize1, which runs in both
+//     fixpoint loops above :300.  So a surviving Value is a literal and satisfies
+//     isConstant directly, never reaching the constEval fallback.
+//
+// The pass is a belt-and-braces re-check rather than a live diagnostic -- same
+// family as CheckReturnTypes (H9), and worth reading the same way.
+//
+// Simplify's two remaining blocks (:31, :114) are OPEN -- not attempted here.  :31
+// wants an already-elided node still present when Simplify runs, which is a
+// question about elision bookkeeping rather than about source.
