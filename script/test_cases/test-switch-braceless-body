@@ -1,0 +1,110 @@
+// Coverage: the next six passes in optimize-loop order --
+// HoistSliceAssignIndices, ExpandSwitchAndSlice, ExpandLeftToRight, CheckSources,
+// CheckUsed, CheckSwitchesAndSlices.  CheckUsed was already fully covered.
+//
+// HONEST RESULT: this batch closes ZERO blocks, and that is the finding rather than
+// a failure to find one.  Nineteen uncovered statements remain across the five, and
+// essentially all of them are INTERNAL-INVARIANT ASSERTIONS -- code that fires only
+// if an earlier pass has already malfunctioned:
+//
+//     "unexpanded switch" / "unexpanded slice"   ExpandSwitchAndSlice left one behind
+//     "failed to replace slice"                  Replace() returned false
+//     "failed to replace if l2r"                 Replace() returned false
+//     "Failed to find source"                    a name survived that must not have
+//     "Function %s has no source"                same
+//
+// You cannot write an LSL program that makes `Replace()` fail or that leaves a
+// switch unexpanded; reaching these needs a malformed tree, which the parser cannot
+// produce.  They are the compiler's own smoke detectors.  Covering them would mean
+// breaking a pass on purpose, which tests the harness rather than the compiler.
+//
+// The three cases below exist because ONE member of that group looked genuinely
+// reachable and is not -- and the reason is a real semantic worth pinning.
+//
+// ---------------------------------- "switch parent is of type %T" is unreachable
+//
+// ExpandSwitchAndSlice refuses a *Switch whose parent is not a *Block.  A braceless
+// control-flow body looks like exactly that shape: `if (a) $switch (a) {...}` seems
+// to put the Switch directly under the *If.
+//
+// It does not.  A braceless body is wrapped in a synthesized *Block, so the Switch's
+// parent is a Block after all and the check cannot fire.  Verified in all three
+// braceless positions below -- all compile clean and run correctly.
+//
+// That wrapping is the same mechanism that has intercepted several other attempts in
+// this sweep (the braceless arms of blockBody), which is why it is worth a test
+// rather than a comment: if anyone ever stops wrapping braceless bodies, these three
+// cases fail AND "switch parent is of type" becomes reachable at the same moment.
+NAME:	a switch as a braceless if body runs correctly
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = $no_fold(1);
+	        if (a)
+	            $switch (a) {
+	                $case 1: llOwnerSay("one");
+	            }
+	    }
+	}
+RESULT:
+	one
+
+NAME:	a switch as a braceless while body runs correctly
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = $no_fold(1);
+	        while (a)
+	            $switch (a) {
+	                $case 1: llOwnerSay("loop"); a = 0;
+	            }
+	    }
+	}
+RESULT:
+	loop
+
+NAME:	a switch as a braceless for body runs correctly
+INPUT:
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 2; ++i)
+	            $switch (i) {
+	                $case 0: llOwnerSay("z");
+	                $case 1: llOwnerSay("y");
+	            }
+	    }
+	}
+RESULT:
+	z
+	y
+
+// =========================================================================
+// THE REST OF THE NINETEEN, dispositioned.  Measured, not assumed.
+//
+// CheckSources is the largest group (12 statements) and has ONE explanation.
+// Every arm has the shape `if t.Source != nil { return true }` followed by a
+// lookup.  For *Call the lookup IS exercised; for *EventDecl, *Label, *Variable
+// and *VariableDecl the early return is always taken, so the lookup below it is
+// dead -- those nodes already carry a Source by the time this pass runs.  The
+// *EventDecl arm is deader still: EventDecls live in the symbol table, not in
+// Globals, so the walk never reaches one at all (same reason builtins never
+// appear -- see the nil-body proof in test-basicchecks-labels).
+//
+// Its two error arms cannot fire either, and the mechanism is checkable: a name
+// that cannot be resolved is reported EARLIER, by SetTypes at pass 13
+// ("nosuchfn: undefined", confirmed by compiling one), and `bailOnFailure` stops
+// the pipeline before CheckSources at pass 17.  So an unresolvable name never
+// survives to be counted here.
+//
+// HoistSliceAssignIndices' `block == nil` fallback (1 statement) is the one I am
+// least sure of, and I am recording that rather than dressing it up: it needs a
+// *Slice with a side-effecting assign index whose enclosing statement
+// sliceEnclosingStmt cannot locate.  Its own comment describes it as a fallback,
+// and Slice.Expand has a louder error behind it, so it reads as defensive -- but
+// unlike the cases above I have no production or pass-order argument, only the
+// absence of a way in.  ATTEMPTED, not PROVEN.
+//
+// The general shape, third time in this sweep: when a block in a late pass looks
+// unreachable, the answer has been in the GRAMMAR or in an EARLIER pass, never in
+// the pass holding the block.
