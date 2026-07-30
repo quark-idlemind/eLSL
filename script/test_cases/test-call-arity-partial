@@ -19,9 +19,19 @@
 //	f()     for 3 params  ->  optimize-types.go
 //	f(1, 2) for 1 param   ->  optimize-types.go
 //
-// The other two cases are here so that a future change to SetTypes' condition --
-// widening it to `!=`, the obvious "cleanup" -- fails loudly instead of silently
-// re-darkening the CheckUndefined block.
+// The other two cases record which pass owns which shape.  They do NOT protect
+// the CheckUndefined block, and no case in this format can:
+//
+// Widening SetTypes' condition to `!=` -- the obvious "cleanup" -- was measured.
+// The whole suite still PASSES and the block goes dark (a coverage profile over
+// optimize-check.go:823.46,826.5 drops from 1 to 0).  It cannot do otherwise:
+// both sites use the same format string and arguments, so the two paths emit
+// byte-identical stderr, position included.  An ERROR: assertion is a substring
+// match on that text, so it cannot tell which pass produced the sentence.
+//
+// So this file is COVERAGE, not a guard.  Protecting the block needs the two
+// messages to differ -- a source change, filed as C15 -- and until then the
+// safeguard is the comment on SetTypes' condition, not this test.
 
 NAME:	too few arguments but not zero -- reaches CheckUndefined
 INPUT:
