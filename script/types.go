@@ -553,11 +553,15 @@ func (c *CompoundExpression) variableStatus(uid UniqueID) VStatus {
 // suite.  Treat those tests as the specification of the barrier.
 //
 // CheckNoFold (optimize-nofold.go) is the other half and answers a DIFFERENT
-// question: it detects a barrier that was REMOVED, not one that was bypassed.  A
-// fold pass that looks through the wrapper leaves every node in place, so the
-// count does not drop and CheckNoFold stays quiet -- correctly.  Removal is what
-// the six unit tests cannot see, and bypass is what CheckNoFold cannot see; both
-// are needed.
+// question: it detects a barrier that was BYPASSED -- unwrapped, or dropped by a
+// pass that rebuilt its parent from the child -- which the six unit tests cannot
+// see, because every fold site still behaves correctly in isolation.
+//
+// It compares CHILD IDENTITY, not counts, and that distinction is not academic: a
+// count-based version made valid programs fail to compile, because dead-code
+// elimination legitimately deletes a $no_fold along with the statement holding it
+// (`list l = $no_fold([1]);` with l unused).  A bypass leaves the guarded
+// expression in the tree with no wrapper above it; a deletion takes the child too.
 //
 // Only the BOUNDARY is sealed: the interior of a composite may still be
 // simplified, so `$no_fold(2 + 3)` emits `5`.  The idiom is to wrap the LEAVES --

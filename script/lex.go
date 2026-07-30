@@ -507,7 +507,7 @@ func (x *yyLex) optimize() bool {
 	// Count the $no_fold barriers before anything transforms the tree.  Translate
 	// runs forced inlining and runs even under --noopt, so the count has to be
 	// taken ahead of it rather than at Optimize's entry.
-	noFoldWant, noFoldYY := lex.script.countNoFold()
+	noFoldBefore := lex.script.censusNoFold()
 
 	if !lex.script.Translate() {
 		return false
@@ -529,7 +529,7 @@ func (x *yyLex) optimize() bool {
 	}
 	// After both Translate and Optimize: every barrier that went in must still be
 	// there.  Runs under --noopt too, since Translate can drop one.
-	lex.script.CheckNoFold(noFoldWant, noFoldYY)
+	lex.script.CheckNoFold(noFoldBefore)
 	if lex.fatal {
 		return false
 	}

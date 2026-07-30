@@ -17,45 +17,87 @@ package script
 // node in place, so the count does not drop and this check stays quiet.  That case
 // is nofold_test.go's job, and all six switches are pinned there by mutation.
 //
-// The count is taken before Translate (so it covers forced inlining, which runs
+// The census is taken before Translate (so it covers forced inlining, which runs
 // there and runs even under --noopt) and checked after Optimize.
 
-// countNoFold returns the number of NoFold nodes in the tree, and the yy of the
-// first one found so a later failure can point at a real line.
-func (s *Script) countNoFold() (int, yySymType) {
-	n := 0
-	var first yySymType
-	var haveFirst bool
+// noFoldCensus records, for each NoFold in the tree, the CHILD expression it
+// wraps.  Identity of the child is what makes the check precise: see CheckNoFold.
+type noFoldCensus struct {
+	children []Expression
+	where    yySymType
+	found    bool
+}
+
+// censusNoFold collects one entry per NoFold node, keeping the child it wraps and
+// the position of the first one for error reporting.
+func (s *Script) censusNoFold() noFoldCensus {
+	var c noFoldCensus
 	s.Walk(SelfFirst, nil, func(node Node, _ []Node, _ int) bool {
 		if nf, ok := node.(*NoFold); ok {
-			n++
-			if !haveFirst {
-				first = nf.yy
-				haveFirst = true
+			c.children = append(c.children, nf.Expr)
+			if !c.found {
+				c.where = nf.yy
+				c.found = true
 			}
 		}
 		return true
 	})
-	return n, first
+	return c
 }
 
-// CheckNoFold reports a fatal error if the tree holds fewer NoFold nodes than
-// want.  A drop means some pass looked through the wrapper, which silently
-// removes the barrier every $no_fold test depends on.
+// CheckNoFold reports a fatal error when a barrier was BYPASSED -- removed while
+// the expression it protected stayed in the tree.
 //
-// Only a DECREASE is an error.  Legitimate duplication -- inlining a function
-// whose body contains a $no_fold into several call sites -- increases the count,
-// and each copy is still a barrier.
-func (s *Script) CheckNoFold(want int, where yySymType) {
-	if want == 0 {
+// Counting barriers is not enough, and getting that wrong made valid programs fail
+// to compile: dead-code elimination legitimately deletes a `$no_fold` along with
+// the statement holding it, so
+//
+//	list l = $no_fold([1]);        // l never used
+//
+// drops the count to zero through no fault of any fold pass.  A count-based check
+// calls that an internal error and refuses the program.
+//
+// The distinction is the CHILD.  When a pass unwraps a NoFold, or replaces its
+// parent with something rebuilt from the child, the child survives in the tree
+// with no wrapper above it -- the barrier is gone but the expression it guarded is
+// still being optimized, which is exactly the silent failure this exists to catch.
+// When the surrounding code is deleted instead, the child goes with it and there is
+// nothing left to protect.
+//
+// So: for every child recorded before, complain only if that child is still
+// reachable AND no NoFold now wraps it.  Duplication is fine and needs no special
+// case -- inlining a body containing a `$no_fold` into several sites gives each
+// copy its own wrapper, and the original child is still wrapped.
+func (s *Script) CheckNoFold(before noFoldCensus) {
+	if len(before.children) == 0 {
 		return
 	}
-	got, _ := s.countNoFold()
-	if got >= want {
+
+	// Children still wrapped, and every node still reachable, after optimization.
+	wrapped := map[Expression]bool{}
+	reachable := map[Node]bool{}
+	s.Walk(SelfFirst, nil, func(node Node, _ []Node, _ int) bool {
+		reachable[node] = true
+		if nf, ok := node.(*NoFold); ok && nf.Expr != nil {
+			wrapped[nf.Expr] = true
+		}
+		return true
+	})
+
+	bypassed := 0
+	for _, child := range before.children {
+		if child == nil {
+			continue
+		}
+		if reachable[Node(child)] && !wrapped[child] {
+			bypassed++
+		}
+	}
+	if bypassed == 0 {
 		return
 	}
-	where.Errorf("internal error: %d of %d $no_fold barriers were removed during "+
-		"optimization -- a pass looked through the wrapper (or replaced its parent), "+
-		"so any test relying on those barriers is now silently a constant-fold test",
-		want-got, want)
+	before.where.Errorf("internal error: %d $no_fold barrier(s) were bypassed during "+
+		"optimization -- the guarded expression is still in the tree but its wrapper is "+
+		"gone, so any test relying on those barriers is now silently a constant-fold test",
+		bypassed)
 }

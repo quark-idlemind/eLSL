@@ -775,13 +775,18 @@ Neither guard sees both:
   treat those tests as the specification of the barrier rather than as incidental
   coverage.  Note that a bypassed barrier leaves every node in place, so
   `CheckNoFold` stays quiet on it, correctly.
-- `CheckNoFold` (`optimize-nofold.go`) counts the barriers before `Translate` and
-  again after `Optimize`, and errors if the count DROPPED.  A pass that unwraps a
-  `NoFold`, or that replaces its parent with something rebuilt from the child, is
-  otherwise undetectable.  The count is taken before `Translate` because forced
-  inlining runs there and runs even under `--noopt`.  An increase is fine: inlining
-  a body containing a `$no_fold` into several sites duplicates the barrier, and each
-  copy is still a barrier.
+- `CheckNoFold` (`optimize-nofold.go`) catches BYPASS: it records each barrier's
+  CHILD before `Translate` and, after `Optimize`, reports any child still reachable
+  with no wrapper above it.  The census is taken before `Translate` because forced
+  inlining runs there and runs even under `--noopt`.  Duplication needs no special
+  case -- inlining a body containing a `$no_fold` gives each copy its own wrapper.
+
+  **It must compare child identity, not counts.**  A count-based version shipped and
+  made valid programs fail to compile: dead-code elimination legitimately deletes a
+  `$no_fold` along with the statement holding it, so `list l = $no_fold([1]);` with
+  `l` unused dropped the count to zero and was reported as an internal error.  The
+  distinction is that a bypass leaves the guarded expression in the tree while a
+  deletion removes it too.  Regression: `TestCheckNoFoldAllowsDeadCodeRemoval`.
 
 Two further invariants:
 

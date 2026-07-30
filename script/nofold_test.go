@@ -112,8 +112,12 @@ default { state_entry() { llOwnerSay((string)$no_fold(bump())); } }
 	}
 }
 
-// TestCheckNoFoldFires is the guard on the guard: build a tree, remove the
-// barrier the way a careless pass would, and confirm the check complains.
+// TestCheckNoFoldFires is the guard on the guard, and it pins BOTH directions --
+// the second one because getting it wrong made valid programs fail to compile.
+//
+//   - a barrier BYPASSED (child still in the tree, wrapper gone) must be reported;
+//   - a barrier removed together with the code holding it must NOT be, because
+//     dead-code elimination does that legitimately.
 func TestCheckNoFoldFires(t *testing.T) {
 	src := `default { state_entry() { llOwnerSay((string)($no_fold(2) + 3)); } }` + "\n"
 	var out bytes.Buffer
@@ -123,32 +127,64 @@ func TestCheckNoFoldFires(t *testing.T) {
 	}
 	s := r.Script
 
-	// Whatever survived optimization, CheckNoFold must be satisfied by the tree
-	// as it stands and must complain about one more than that.
-	have, yy := s.countNoFold()
+	// The tree as it stands must satisfy its own census.
+	c := s.censusNoFold()
+	if !c.found {
+		t.Skip("no NoFold survived optimization to check against")
+	}
 	s.lexer.fatal = false
 	s.lexer.errors = nil
-	s.CheckNoFold(have, yy)
+	s.CheckNoFold(c)
 	if s.lexer.fatal {
-		t.Errorf("CheckNoFold(%d) errored on a tree holding %d: %v", have, have, s.lexer.errors)
+		t.Errorf("CheckNoFold complained about an unchanged tree: %v", s.lexer.errors)
 	}
 
+	// BYPASS: unwrap one NoFold the way a careless pass would, leaving the child in
+	// the tree.  That must be reported.
+	var nf *NoFold
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if x, ok := n.(*NoFold); ok && nf == nil {
+			nf = x
+		}
+		return true
+	})
+	if nf == nil {
+		t.Fatalf("census found a NoFold but the walk did not")
+	}
 	s.lexer.fatal = false
 	s.lexer.errors = nil
-	s.CheckNoFold(have+1, yy)
+	Replace(nf, nf.Expr)
+	s.CheckNoFold(c)
 	if !s.lexer.fatal {
-		t.Fatalf("CheckNoFold(%d) accepted a tree holding %d -- the guard does not fire",
-			have+1, have)
+		t.Fatalf("CheckNoFold accepted a bypassed barrier -- the guard does not fire")
 	}
 	var found bool
 	for _, e := range s.lexer.errors {
-		if strings.Contains(e.Message, "$no_fold barriers were removed") {
+		if strings.Contains(e.Message, "$no_fold barrier(s) were bypassed") {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("CheckNoFold complained but not about $no_fold: %v", s.lexer.errors)
+		t.Errorf("CheckNoFold complained but not about a bypass: %v", s.lexer.errors)
 	}
 	s.lexer.fatal = false
 	s.lexer.errors = nil
+}
+
+// TestCheckNoFoldAllowsDeadCodeRemoval is the false-positive regression.  An unused
+// variable initialized from a $no_fold is deleted by dead-code elimination, taking
+// the barrier with it.  A count-based check called that an internal error and
+// refused to compile the program; the child-identity check must accept it.
+func TestCheckNoFoldAllowsDeadCodeRemoval(t *testing.T) {
+	src := `default { state_entry() { list l = $no_fold([1]); } }` + "\n"
+	var out bytes.Buffer
+	r := New(nil).Parse(&out, "test.lsl", []byte(src))
+	for _, e := range r.Errors {
+		if strings.Contains(e.Message, "$no_fold") {
+			t.Errorf("compiling an unused $no_fold variable reported: %s", e.Message)
+		}
+	}
+	if r.Script == nil {
+		t.Fatalf("parse failed entirely: %v", r.Errors)
+	}
 }
