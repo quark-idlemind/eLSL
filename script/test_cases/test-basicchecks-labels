@@ -1,0 +1,177 @@
+// Coverage: BasicChecks (optimize-check.go) and CheckLabels (optimize-labels.go),
+// the next passes in optimize-loop order after CollectInits.  SetTypes, which runs
+// between them, was already fully covered and needed nothing.
+//
+// Four blocks closed, three dispositioned at the bottom.  Every case here was
+// MEASURED against its target block: three further cases that fire exactly the
+// right diagnostic closed nothing at all, because the block was already covered by
+// another file.  Those are recorded below so nobody writes them a second time.
+
+// ------------------------------------------- BasicChecks: $return in a value fn
+//
+// `$return` returns from the CALLER of an inlined function -- it is the abort/guard
+// form -- so it is only meaningful in a VOID $inline function.  The pass has three
+// arms rejecting the three ways to misuse it, and `test-return` already covers two
+// (event handler, non-inlined function).  The third, a $return in an $inline
+// function that returns a value, was unexercised: there the construct cannot work
+// because each exit would have to supply the value, which `$return;` does not
+// express.
+NAME:	$return in a value-returning inline function is rejected
+INPUT:
+	$inline integer f() {
+	    $return;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f());
+	    }
+	}
+ERROR:
+	$return in value-returning
+
+// The same body in a VOID $inline function is the legitimate use, and must keep
+// working -- otherwise the check above could be "reject $return everywhere" and
+// still pass.  `$return` aborts the CALLER, so "after" must not print.
+NAME:	$return in a void inline function aborts the caller
+INPUT:
+	$inline guard(integer bad) {
+	    if (bad) {
+	        $return;
+	    }
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay("before");
+	        guard($no_fold(1));
+	        llOwnerSay("after");
+	    }
+	}
+RESULT:
+	before
+
+// ------------------------------------------ BasicChecks: a value from an event
+//
+// An event handler has no return type, so `return <expr>;` inside one is an error.
+// The neighbouring arm (a function returning the wrong type) is covered by
+// test-return and test-return-coerce; this one was not.
+NAME:	an event handler may not return a value
+INPUT:
+	default {
+	    state_entry() {
+	        return 1;
+	    }
+	}
+ERROR:
+	has a integer return
+
+// A bare `return;` in an event handler is legal and is the control for the case
+// above: without it, "reject every return in an event" would pass.
+NAME:	a bare return in an event handler is accepted
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("a");
+	        if ($no_fold(1)) {
+	            return;
+	        }
+	        llOwnerSay("b");
+	    }
+	}
+RESULT:
+	a
+
+// --------------------------------------------- BasicChecks: a void expression
+//
+// `return <expr>;` evaluates the expression's type first, and a call to a void
+// function has no type at all.  That is a distinct failure from returning the
+// WRONG type, and it is reported before the type comparison -- so it needs a
+// callee with no return type rather than a mismatched one.
+NAME:	returning the result of a void function is rejected
+INPUT:
+	v() {
+	}
+	integer g() {
+	    return v();
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g());
+	    }
+	}
+ERROR:
+	void expression
+
+// --------------------------------------------- CheckLabels: target is not a label
+//
+// A jump target is looked up in the enclosing scopes, and the name may resolve to
+// something that is not a label -- here a global variable.  The neighbouring arm
+// (no such name at all) is already covered elsewhere; this one, where the name
+// EXISTS but is the wrong kind, was not.
+//
+// The distinction matters because the two failures want different fixes from the
+// user: one is a typo, the other is a name collision with a variable.
+NAME:	a jump whose target names a variable is rejected
+INPUT:
+	integer X;
+	default {
+	    state_entry() {
+	        X = 1;
+	        jump X;
+	    }
+	}
+ERROR:
+	jump target X is not a label
+
+// A jump to a real label in the same body still works -- the control for the case
+// above, and it also pins that the lookup accepts the ordinary form.
+NAME:	a jump to a real label still resolves
+INPUT:
+	default {
+	    state_entry() {
+	        if ($no_fold(1)) {
+	            jump done;
+	        }
+	        llOwnerSay("skipped");
+	        @done;
+	        llOwnerSay("arrived");
+	    }
+	}
+RESULT:
+	arrived
+
+// =========================================================================
+// NOT REACHED, and why.  All three measured, not assumed.
+//
+// 1. BasicChecks `%s := %v may not be used as an expression`
+//    (optimize-check.go:59) is GRAMMAR-SHADOWED.  `:=` has exactly ONE production,
+//    `lvalue VAR_ASSIGN expression ';'`, and its action wraps the VariableDecl in an
+//    `&AStatement{}` before returning it.  So `t.Parent().(*AStatement)` always
+//    succeeds for a decl that came from source, and the check cannot fire.  Writing
+//    `(string)(x := 5)` is a syntax error (unexpected VAR_ASSIGN), not a route in.
+//    Same shape as ExpandLen's $char arity checks.  The residual hole, if anyone
+//    wants it: a later pass that re-parents a VariableDecl out of its AStatement.
+//
+// 2. CheckLabels `if body == nil` (optimize-labels.go:84) cannot fire from source
+//    either, and the reason is the more interesting one.  Builtins ARE *Function
+//    nodes with a nil Body, so this looks reachable -- but they live in the symbol
+//    table, not in Globals, so the walk never sees them.  A bodyless declaration in
+//    SOURCE (`integer f();`) does not help: its production is
+//    `global_function_decl ';'`, which calls newFunction to register the name and
+//    then returns `$$ = nil`, contributing NOTHING to the globals list.  The only
+//    production that puts a *Function into the AST is `global_function_decl block`,
+//    which assigns Body in the same action.  So an AST *Function always has a body.
+//
+// 3. BasicChecks `%s: nil node` (optimize-check.go:96) is defensive: it fires only
+//    for a Source whose Node is nil, which Lookup does not produce.  Left ANALYSED
+//    rather than PROVEN -- unlike the two above I have no single production to point
+//    at, only the absence of a producer.
+//
+// ALREADY COVERED -- do not write these again.  Each fires exactly the intended
+// diagnostic and closes ZERO blocks, which is the trap this file exists to warn
+// about:
+//     $return in an event handler        -> test-return
+//     $return in a non-inlined function  -> test-return
+//     jump to a target that does not exist -- block already covered; I did not
+//         identify which file reaches it, and no test_case asserts the message
+//         text, so a case asserting the WORDING would still add something.  What
+//         it will not add is coverage.
