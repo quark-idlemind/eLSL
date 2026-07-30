@@ -1,0 +1,137 @@
+// Coverage: the D46 float-width guards in the inliner (optimize-floatwide.go's
+// floatSubstSafe and floatConsumerNarrows), reached through $inline.
+//
+// WHY THIS FILE EXISTS.  optimize-floatwide.go had 48 uncovered statements and the
+// pass-order sweep never reached it, because it contains no `func (s *Script)` at
+// all -- it is helpers called from inside other passes, so walking Optimize() can
+// never visit it.  That is the limit of pass-order as a selection heuristic.
+//
+// What it implements is the D46 float model, bit-verified in-world 2026-07-09:
+// float LITERALS are float32, float ARITHMETIC runs at DOUBLE precision, and
+// narrowing to float32 happens only when a value is STORED into a float32 slot.
+//
+// floatSubstSafe is what keeps inlining honest about that.  A real call stores each
+// argument into the parameter's float32 slot, narrowing it; substituting the
+// argument expression at the use sites would evaluate it at double precision and
+// skip the narrowing, so `twice(a + b)` inlined naively differs from SL by an ulp.
+// When the argument is not already narrow, the inliner must introduce a temp to
+// restore the store.  These are correctness guards for a model that was measured
+// against the real world, and none of the argument shapes below was exercised.
+//
+// One case per arm of floatSubstSafe's switch, all with runtime values so the
+// constEval fast path at the top does not answer first.
+
+NAME:	ee1 float inline argument shapes, one per floatSubstSafe arm
+INPUT:
+	$inline float twice(float p) {
+	    return p * 2.0;
+	}
+	float src() {
+	    return llFrand(1.0);
+	}
+	default {
+	    state_entry() {
+	        float a = $no_fold(0.5);
+	        integer i = $no_fold(3);
+	        vector v = <1.0, 2.0, 3.0>;
+	        llOwnerSay((string)twice(-a));
+	        llOwnerSay((string)twice((a)));
+	        llOwnerSay((string)twice(v.x));
+	        llOwnerSay((string)twice((float)a));
+	        llOwnerSay((string)twice((float)i));
+	        if (twice(src()) > 100.0) llOwnerSay("never");
+	        llOwnerSay((string)twice(a * a));
+	        llOwnerSay((string)twice((integer)a));
+	        llOwnerSay((string)twice(llList2Float([a], 0)));
+	    }
+	}
+RESULT:
+	-1.000000
+	1.000000
+	2.000000
+	1.000000
+	6.000000
+	0.500000
+	0.000000
+	1.000000
+
+NAME:	ee2 float inline return used in arithmetic
+INPUT:
+	$inline float half() {
+	    return 1;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(half() / 2));
+	    }
+	}
+RESULT:
+	0.500000
+
+NAME:	ee3 float inline whose return expression is arithmetic
+INPUT:
+	$inline float sum(float x, float y) {
+	    return x + y;
+	}
+	default {
+	    state_entry() {
+	        float a = $no_fold(0.1);
+	        float b = $no_fold(0.2);
+	        float c = $no_fold(0.3);
+	        llOwnerSay((string)(sum(a, b) * c));
+	    }
+	}
+RESULT:
+	0.090000
+
+NAME:	ee4 float inline result stored into a float slot
+INPUT:
+	$inline float sum(float x, float y) {
+	    return x + y;
+	}
+	default {
+	    state_entry() {
+	        float a = $no_fold(0.1);
+	        float b = $no_fold(0.2);
+	        float r = sum(a, b);
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	0.300000
+
+// ================================================================
+// SEVEN ARMS OF floatSubstSafe NOT REACHED, with the reason for each.
+//
+// FOUR ARE SHADOWED BY THE FUNCTION'S OWN FAST PATH.  floatSubstSafe opens with
+// `if c := constEval(e); c != nil && isConstant(c) { return true }`, so any argument
+// that folds to a constant is answered there and never reaches the switch:
+//
+//     :247  case *FloatConstant           a float literal folds
+//     :249  case *IntConstant             an int literal folds
+//     :272  Typecast of a StringConstant  (float)"1.5" folds
+//     :274  Typecast of an IntConstant    (float)3 folds
+//
+// These four are dead as written, not merely untested: no expression can reach the
+// switch and still be one of those node types.  Worth noting for whoever maintains
+// this -- the four cases document intent but cannot execute.
+//
+// :251 `case *Call: return t.GetType() == FLOAT` is shadowed differently, by the
+// CALLER.  A call argument trips an earlier `needsTemp` branch in the same switch
+// (side-effect ordering: a real call snapshots arguments before the body runs), so
+// the FLOAT arm at optimize-autoinline.go:1370 is never consulted for one.
+// Confirmed by passing a non-constant float-returning call as an argument.
+//
+// :243 (an *LValue whose Expr is non-nil) and :283 (the final `return false`) stay
+// ATTEMPTED.
+//
+// floatConsumerNarrows is UNREACHED ENTIRELY (12 statements), and the reason is
+// short-circuit evaluation at its only call site, optimize-autoinline.go:1588:
+//
+//     !(f.Return == FLOAT && !floatSubstSafe(r.Expr) && !floatConsumerNarrows(c))
+//
+// Go stops at the first false conjunct, so the helper runs only for a float-returning
+// $inline whose single-return body expression is NOT subst-safe.  Every float inline
+// tried here is answered by one of the two earlier conjuncts.  That is the shape the
+// next attempt needs, and it is a narrow one -- worth knowing before spending a batch
+// on the twelve statements behind it.
