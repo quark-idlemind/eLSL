@@ -726,15 +726,28 @@ kept the call while `for (...; ...; f())` inlined, and a FORCED `$inline` in the
 two-expression form was rejected outright (the general strategy will not touch a
 loop-evaluated slot, so there was no fallback).
 
+A for clause is the only place an `*ExprList` survives to the optimizer.  The
+other `expressionlist` productions copy their elements into their own node and
+drop the list; the one exception, `StencilInstantiation.Args`, is a globals-only
+node that `ExpandStencils` removes unconditionally -- the `*StencilInstantiation`
+case appends only the stamped result, never the node itself, on every path
+including the error ones -- and that runs before any inline pass.
+
 The fix enumerates `*ExprList` and substitutes at the matching element index,
 for the same reason as `*List`: the elements are comma-delimited and each is
 evaluated where it stands, so the expression lands exactly where the call was.
 **Substitute at the element, never at the clause.**  Writing to a fixed index --
-or to the `*For` slot -- moves work between clauses: putting the post's
-expression at index 0 of `bump(), i++` drops the `i++`, and the loop never
-terminates.  Regressions: `test-inline-for-slots` (OUTPUT cases discriminate the
-arm; RESULT cases pin init-runs-once vs post-runs-every-iteration, and elslsim's
-loop detector catches the wrong-element form).
+or to the `*For` slot -- moves work between clauses: pinning the write to index
+0 of `i++, bump()` drops the `i++`, and the loop never terminates.  That is
+caught at COMPILE time, by `Script.Optimize`'s fixpoint guard (`panic("looping")`
+in optimize.go) rather than by anything in the simulator -- non-convergence
+shows up while rewriting the tree, before a run.
+
+Regressions: `test-inline-for-slots`.  The OUTPUT cases discriminate the arm;
+the RESULT cases pin init-runs-once against post-runs-every-iteration.  Note
+that a test whose call sits FIRST in its clause cannot catch a fixed-index
+write, because the correct index is 0 there too -- so one case deliberately puts
+the call second (`i++, bump()`).
 
 Related: a refusal in one of these slots must name the slot it found.
 `autoLoopExprSlot` returns the name and `autoInLoopCond` is defined in terms of

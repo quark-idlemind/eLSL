@@ -136,6 +136,49 @@ OUTPUT:
 		}
 	}
 
+// THE CALL AT A NON-ZERO INDEX.  Every other case here puts the call first in
+// its clause, so the loop variable `i` in `t.Exprs[i] = expr` is only ever 0 --
+// which means pinning that write to the front (`t.Exprs[0]`) passed the whole
+// suite.  That is the likelier slip of the two, and it is precisely the
+// "substitute at the element, never at the clause" invariant, so it needs a
+// shape where the two differ.  Under the fixed-index mutant this overwrites the
+// `i++`, the call survives at index 1, the fixpoint stops converging, and the
+// compile hits elslc's `panic("looping")` guard.
+//
+// The earlier `(i+1)` mutation catches writing PAST the call; only this catches
+// writing BEFORE it.
+NAME:	the call is substituted at its own index, not at the front of the clause
+INPUT:
+	integer g;
+	$inline integer bump() { return ++g; }
+	default { state_entry() {
+		integer i;
+		for (i = 0; i < 3; i++, bump()) { }
+		llOwnerSay((string)g);
+	} }
+OUTPUT:
+	integer g;
+	default {
+		state_entry() {
+			integer i;
+			for (i = 0; i < 3; i++, ++g) {
+			}
+			llOwnerSay((string)g);
+		}
+	}
+
+NAME:	a call at a non-zero clause index keeps the loop's own advance
+INPUT:
+	integer g;
+	$inline integer bump() { return ++g; }
+	default { state_entry() {
+		integer i;
+		for (i = 0; i < 3; i++, bump()) { }
+		llOwnerSay((string)g);
+	} }
+RESULT:
+	3
+
 // A FORCED $inline in the same slot.  This is the case that was not merely a
 // missed optimization: with no *ExprList arm the substitution failed, the call
 // fell through to the general strategy, and that refused it for sitting in a
@@ -197,8 +240,9 @@ RESULT:
 //
 // What all three catch is a substitution that lands in the wrong element of the
 // clause.  Verified: rewriting `t.Exprs[i] = expr` to write a different index
-// leaves `for (i = 0; i < 3; bump(), ++g)`, i never advances, and elslsim's
-// loop detector panics rather than the case timing out.
+// leaves the loop with nothing advancing `i`, and the compile then hits
+// elslc's own fixpoint guard -- `panic("looping")` in Script.Optimize -- so
+// non-convergence is caught while rewriting the tree, before any simulated run.
 NAME:	the two-expression post still runs on every iteration once inlined
 INPUT:
 	#pragma auto-inline

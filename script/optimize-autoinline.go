@@ -1936,13 +1936,18 @@ func autoSubstituteExpr(c *Call, parent Node, expr Expression) bool {
 		// $inline in `for (...; ...; one(), i++)` was rejected outright while
 		// the identical call in `for (...; ...; one())` inlined.
 		//
-		// A for clause is the only place an ExprList survives into the tree:
-		// the other `expressionlist` productions (call arguments, list
-		// literals, $case labels) copy the elements into their own node and
-		// drop the list.  Verified by instrumenting this arm across the whole
-		// suite -- every firing has a *For as the list's parent.  If that ever
-		// stops being true, re-check that the new context evaluates its
-		// elements in place before letting them through here.
+		// A for clause is the only place an ExprList survives TO THE
+		// OPTIMIZER.  The other `expressionlist` productions (call arguments,
+		// list literals, $case labels) copy the elements into their own node
+		// and drop the list.  The one production that does keep the list --
+		// StencilInstantiation.Args -- is a globals-only node that
+		// ExpandStencils removes unconditionally (optimize-stencil.go: the
+		// *StencilInstantiation case appends only the stamped result, never
+		// the node itself, on every path including the error ones), and that
+		// runs long before inlineForced or AutoInline.  So it cannot reach
+		// here.  If stencils ever grow a nested form, or a new context starts
+		// holding an ExprList, re-check that its elements are evaluated in
+		// place before letting them through here.
 		for i, e := range t.Exprs {
 			if e == Node(c) {
 				t.Exprs[i] = expr
