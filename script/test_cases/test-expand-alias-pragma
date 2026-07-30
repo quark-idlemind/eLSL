@@ -171,8 +171,12 @@ RESULT:
 // diagnostic in the source, the emitted text, or at runtime.
 //
 // NOT A MISCOMPILE, and the distinction matters.  llChar(0) returns an empty string
-// in real SL (maintainer, in-world knowledge, 2026-07-30), so the folded text and
-// the unfolded runtime call agree: eLSL emits the RIGHT bytes here.
+// in real SL -- VERIFIED IN-WORLD 2026-07-30, all three legs agreeing byte for byte
+// (unoptimized SL, optimized SL, simulator).  llStringToBase64 is what makes that
+// decisive: a NUL byte would encode as "AA==" and the probe got the empty string,
+// with llChar(65) -> "QQ==" as a control so a probe that saw nothing could not pass.
+// So the folded text and the unfolded runtime call agree: eLSL emits the RIGHT
+// bytes here.
 //
 // That is what separates NUL from the two characters the guard above protects.
 // $char(9) and $char(13) fold to the WRONG BYTES if unguarded -- `\t` is four spaces
