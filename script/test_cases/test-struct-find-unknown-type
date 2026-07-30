@@ -12,9 +12,16 @@
 // "unknown struct type" is emitted from SIX sites in this file with identical
 // text, so both cases assert the POSITION as well -- the lesson from
 // test-struct-type-diagnostics, where a bare text assertion was satisfied by a
-// different site's copy while the named block stayed dark.  Here each input trips
-// exactly one site, but the position is asserted anyway so the case cannot start
-// passing for the wrong reason if another emitter later fires on this input.
+// different site's copy while the named block stayed dark.  That is not a
+// hypothetical here: each input trips TWO sites and emits three copies --
+//
+//	7:4    :297   the `$struct Unknown []u;` declaration     x1
+//	8:13   :1079  lowerStructFind      (expression form)     x2
+//	10:11  :1146  lowerStructFindBind  (two-target form)     x2
+//
+// -- so the position is what separates the target from :297's free copy, which is
+// upstream of every input that declares a bad struct type.  The doubling at the
+// target position is U15 again, in a third pair of lowerings.
 //
 // Both mutation-checked: breaking the message text at the named site fails the
 // corresponding case, and only that case.
