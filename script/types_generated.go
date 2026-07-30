@@ -3078,6 +3078,85 @@ func (n *List) compareNode(o Node) []string {
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
 
+func (n *NoFold) YY() yySymType                 { return n.yy }
+func (n *NoFold) YYp() *yySymType               { return &n.yy }
+func (n *NoFold) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *NoFold) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *NoFold) Parent() Node                  { return n.parent }
+func (n *NoFold) SetParent(p Node)              { n.parent = p }
+func (n *NoFold) VariableStatus(uid UniqueID) VStatus {
+	if n == nil {
+		return VIgnored
+	}
+	var node Node
+	node = n
+	if vs, ok := node.(variableStatus); ok {
+		return vs.variableStatus(uid)
+	}
+	return VIgnored
+}
+func (n *NoFold) Walk(m int, chain []Node, wf walkFn) {
+	if n.Skip() {
+		return
+	}
+	if m == SelfFirst || m == WalkBoth {
+		if !wf(n, chain, SelfFirst) {
+			return
+		}
+	}
+	cchain := append(chain, n)
+	if n.Expr != nil {
+		n.Expr.Walk(m, cchain, wf)
+	}
+	if m == DepthFirst || m == WalkBoth {
+		wf(n, chain, DepthFirst)
+	}
+}
+func (n *NoFold) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T\n", depth, "", name, n)
+	depth++
+	if n.Expr != nil {
+		n.Expr.PrintTree(w, "Expr", depth)
+	}
+}
+func (n *NoFold) Replace(old, new Node) bool {
+	found := false
+	if n.Expr == old {
+		found = true
+		nn, ok := new.(Expression)
+		if !ok {
+			return false
+		}
+		n.Expr = nn
+	}
+	return found
+}
+func (n *NoFold) Clone() Node {
+	var vExpr Expression
+	if n.Expr != nil {
+		vExpr = n.Expr.Clone().(Expression)
+	}
+	return &NoFold{
+		yy:   n.yy,
+		Expr: vExpr,
+	}
+}
+func (n *NoFold) Compare(o *NoFold) (diffs []string) {
+	for _, d := range nilCompareNodes(n.Expr, o.Expr) {
+		diffs = append(diffs, "Expr."+d)
+	}
+	if len(diffs) == 0 && n.String() != o.String() {
+		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
+	}
+	return
+}
+func (n *NoFold) compareNode(o Node) []string {
+	if o2, ok := o.(*NoFold); ok {
+		return n.Compare(o2)
+	}
+	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
+}
+
 func (n *NoSideEffectDecl) YY() yySymType                 { return n.yy }
 func (n *NoSideEffectDecl) YYp() *yySymType               { return &n.yy }
 func (n *NoSideEffectDecl) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }

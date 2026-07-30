@@ -27,6 +27,7 @@ var enhancedIdentifiers = []string{
 	"$enum",
 	"$init",
 	"$inline",
+	"$no_fold",
 	"$no_inline",
 	"$int",
 	"$len",
@@ -62,6 +63,7 @@ var identifiers = map[string]int{
 	"$ifSwitch":      ISWITCH,
 	"$init":          INIT,
 	"$inline":        INLINE,
+	"$no_fold":       NOFOLD,
 	"$no_inline":     NOINLINE,
 	"$deprecated":    DEPRECATED,
 	"$hasSideEffect": HASSIDEEFFECT,
@@ -502,6 +504,11 @@ func (x *yyLex) optimize() bool {
 		lex.script.InitProvenance()
 	}
 
+	// Count the $no_fold barriers before anything transforms the tree.  Translate
+	// runs forced inlining and runs even under --noopt, so the count has to be
+	// taken ahead of it rather than at Optimize's entry.
+	noFoldWant, noFoldYY := lex.script.countNoFold()
+
 	if !lex.script.Translate() {
 		return false
 	}
@@ -520,6 +527,9 @@ func (x *yyLex) optimize() bool {
 			lex.script.InitProvenance()
 		}
 	}
+	// After both Translate and Optimize: every barrier that went in must still be
+	// there.  Runs under --noopt too, since Translate can drop one.
+	lex.script.CheckNoFold(noFoldWant, noFoldYY)
 	if lex.fatal {
 		return false
 	}

@@ -87,6 +87,15 @@ func (s *Sim) eval(expr script.Expression, env *Env) Value {
 	case *script.CompoundExpression:
 		return s.eval(n.Expr, env)
 
+	case *script.NoFold:
+		// $no_fold is a compile-time barrier only: it stops elslc folding the
+		// value, and carries no runtime meaning.  Evaluating it must be exactly
+		// evaluating what it wraps, or the dual run would disagree with itself --
+		// the RESULT harness runs the same source optimized and unoptimized, and
+		// a $no_fold that changed a value would show up there rather than as a
+		// fold difference.
+		return s.eval(n.Expr, env)
+
 	case *script.ExprList:
 		var v Value
 		for _, e := range n.Exprs {

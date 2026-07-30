@@ -1,0 +1,400 @@
+// $no_fold(E) -- an expression the optimizer must not fold, propagate, or treat
+// as constant.  This file is the behavioural contract; nofold_test.go pins the
+// mechanism.
+//
+// WHY IT EXISTS.  Tests need values the optimizer cannot see through, and the
+// idiom the suite had been using -- `llGetUnixTime() * 0 + N` -- does not work:
+// `* 0` legally collapses for a side-effect-free operand, so the whole expression
+// folds and the test silently becomes a constant-fold test.  Nineteen uses across
+// nine files relied on it, seven of those files with no OUTPUT: case to notice.
+//
+// WHAT IT GUARANTEES, precisely.  The VALUE does not escape the wrapper: nothing
+// outside sees a constant, so branches, loops and arithmetic that consume it
+// survive.  A variable initialized from a $no_fold is non-constant from then on,
+// which is the property the tests actually want.
+//
+// WHAT IT DOES NOT GUARANTEE.  The INNER shape of E may still be simplified --
+// `$no_fold(llStringLength("abcd"))` emits `4`, and `$no_fold(2 + 3)` emits `5`.
+// Only the boundary is sealed.  If you need a particular call or shape preserved
+// in the output, do not reach for $no_fold; wrap the smallest thing whose value
+// you want opaque.  This is a deliberate limit: sealing the interior would mean
+// an ancestry check at ~35 fold sites, and that discipline-based approach is the
+// one this file's own history shows failing.
+//
+// EMISSION.  The wrapper is erased, leaving E.  Standard LSL performs no constant
+// folding at all, so elslc is the only folder in the pipeline and stopping elslc
+// is the whole barrier -- what runs in-world is simply an unfolded program.  One
+// consequence: opacity is NOT preserved if elslc recompiles its own output, since
+// the wrapper is gone by then.  That affects only a harness leg that re-parses
+// emitted text, never SL and never the dual run.
+//
+// NO PER-TYPE VARIANTS ARE NEEDED.  GetType() delegates to E, so one spelling
+// covers integer, float, string, vector, rotation and key.  Cases below check
+// each rather than assume the delegation.
+
+// ---------------------------------------------------------------- the barrier
+
+NAME:	arithmetic through a $no_fold is not folded
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)($no_fold(2) + 3));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(2 + 3));
+	    }
+	}
+
+NAME:	the unfolded arithmetic still computes the right value
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)($no_fold(2) + 3));
+	    }
+	}
+RESULT:
+	5
+
+// The motivating case: a branch on an opaque value keeps BOTH arms.  Before
+// $no_fold this was written with `* 0 + N` and the whole if collapsed to one arm.
+NAME:	a branch on a $no_fold value keeps both arms
+INPUT:
+	default {
+	    state_entry() {
+	        integer i = $no_fold(5);
+	        if (i > 100) {
+	            llOwnerSay("big");
+	        } else {
+	            llOwnerSay("small");
+	        }
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i = 5;
+	        if (i > 100) {
+	            llOwnerSay("big");
+	        } else {
+	            llOwnerSay("small");
+	        }
+	    }
+	}
+
+NAME:	the surviving branch picks the correct arm at runtime
+INPUT:
+	default {
+	    state_entry() {
+	        integer i = $no_fold(5);
+	        if (i > 100) {
+	            llOwnerSay("big");
+	        } else {
+	            llOwnerSay("small");
+	        }
+	    }
+	}
+RESULT:
+	small
+
+// A loop bound and a never-taken loop both survive: neither is unrolled nor
+// eliminated as dead.
+NAME:	a loop bounded by a $no_fold value is neither unrolled nor eliminated
+INPUT:
+	default {
+	    state_entry() {
+	        integer i = $no_fold(2);
+	        integer j = $no_fold(0);
+	        integer k;
+	        for (k = 0; k < i; k++) {
+	            llOwnerSay("iter");
+	        }
+	        while (j) {
+	            llOwnerSay("never");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i = 2;
+	        integer j = 0;
+	        integer k;
+	        for (k = 0; k < i; k++) {
+	            llOwnerSay("iter");
+	        }
+	        while (j) {
+	            llOwnerSay("never");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+
+NAME:	the surviving loop runs the right number of times
+INPUT:
+	default {
+	    state_entry() {
+	        integer i = $no_fold(2);
+	        integer j = $no_fold(0);
+	        integer k;
+	        for (k = 0; k < i; k++) {
+	            llOwnerSay("iter");
+	        }
+	        while (j) {
+	            llOwnerSay("never");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	iter
+	iter
+	done
+
+// -------------------------------------------------------------- precedence
+//
+// The miscompile risk.  Erasing the wrapper must not change how the text
+// reparses: `$no_fold(a + b) * 2` becoming `a + b * 2` would be silent and wrong.
+// String() uses wrapExpr as its oracle, so the parens appear only when dropping
+// them would matter.
+//
+// Both cases here DISCRIMINATE, which is why a and b are themselves opaque -- had
+// they been literals the sum would fold to a single constant and the grouping
+// question would disappear.  With the parens dropped the first gives 2 + 3*2 = 8
+// instead of 10, and the second -2 + 3 = 1 instead of -5.
+
+NAME:	erasing the wrapper keeps the grouping of a multiplied sum
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = $no_fold(2);
+	        integer b = $no_fold(3);
+	        llOwnerSay((string)($no_fold(a + b) * 2));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = 2;
+	        integer b = 3;
+	        llOwnerSay((string)((a + b) * 2));
+	    }
+	}
+
+NAME:	the multiplied sum evaluates as grouped
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = $no_fold(2);
+	        integer b = $no_fold(3);
+	        llOwnerSay((string)($no_fold(a + b) * 2));
+	    }
+	}
+RESULT:
+	10
+
+NAME:	a negated sum keeps its grouping
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = $no_fold(2);
+	        integer b = $no_fold(3);
+	        llOwnerSay((string)(-$no_fold(a + b)));
+	    }
+	}
+RESULT:
+	-5
+
+// A constant operand needs no parens, and must not get them -- otherwise every
+// OUTPUT: case in the suite would fill with noise.
+NAME:	a constant operand is erased without parentheses
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)($no_fold(7) * 2));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(7 * 2));
+	    }
+	}
+
+// ---------------------------------------------------------- type transparency
+//
+// One spelling for every type.  A typecast's operand is a unarypostfixexpression,
+// which is why the production sits at that level -- `(string)$no_fold(x)` was a
+// syntax error while it lived one level lower, and that is what this case pins.
+
+NAME:	a typecast applies directly to a $no_fold
+INPUT:
+	default {
+	    state_entry() {
+	        integer i = $no_fold(4);
+	        llOwnerSay((string)$no_fold(i));
+	    }
+	}
+RESULT:
+	4
+
+NAME:	$no_fold carries float, string, vector, rotation and key types
+INPUT:
+	default {
+	    state_entry() {
+	        float f = $no_fold(1.5);
+	        string s = $no_fold("ab");
+	        vector v = $no_fold(<1.0, 2.0, 3.0>);
+	        rotation r = $no_fold(<0.0, 0.0, 0.0, 1.0>);
+	        key k = $no_fold(NULL_KEY);
+	        llOwnerSay((string)f + " " + s + " " + (string)v + " " + (string)r + " " + (string)k);
+	    }
+	}
+RESULT:
+	1.500000 ab <1.00000, 2.00000, 3.00000> <0.00000, 0.00000, 0.00000, 1.00000> 00000000-0000-0000-0000-000000000000
+
+// An integer inside a $no_fold assigned to a float must still get its implicit
+// conversion -- the wrapper must not defeat coercion (int->float here, and the
+// same question applies to key<->string).
+NAME:	an integer $no_fold assigned to a float still converts
+INPUT:
+	default {
+	    state_entry() {
+	        float f = $no_fold(1);
+	        llOwnerSay((string)f);
+	    }
+	}
+RESULT:
+	1.000000
+
+NAME:	a string concatenation through a $no_fold is not folded
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay($no_fold("ab") + "c");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("ab" + "c");
+	    }
+	}
+
+// ------------------------------------------------------- effects and nesting
+//
+// Side-effect status must pass THROUGH unchanged.  If the wrapper hid the call,
+// a pass could hoist or duplicate it; if it claimed an effect where there is
+// none, unrelated optimizations would be suppressed and the tests would measure
+// the wrong thing.  Here bump() must run exactly once.
+
+NAME:	a call inside a $no_fold runs exactly once
+INPUT:
+	integer g;
+	integer bump() {
+	    g = g + 1;
+	    return g;
+	}
+	default {
+	    state_entry() {
+	        integer x = $no_fold(bump());
+	        llOwnerSay((string)x + " " + (string)g);
+	    }
+	}
+RESULT:
+	1 1
+
+NAME:	nested $no_fold is harmless
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)($no_fold($no_fold(6)) + 1));
+	    }
+	}
+RESULT:
+	7
+
+// A $no_fold in a global initializer makes it non-constant, so it moves into the
+// hoisted-initializer path -- the global is declared bare and assigned at the top
+// of state_entry.  Pinned because it changes emitted STRUCTURE, not just values,
+// and anyone using $no_fold at global scope should see it here first.
+NAME:	a $no_fold global initializer moves to the hoisted init path
+INPUT:
+	integer g = $no_fold(5);
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g);
+	    }
+	}
+OUTPUT:
+	integer g;
+	default {
+	    state_entry() {
+	        g = 5;
+	        llOwnerSay((string)g);
+	    }
+	}
+
+NAME:	the hoisted $no_fold global still holds its value
+INPUT:
+	integer g = $no_fold(5);
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g);
+	    }
+	}
+RESULT:
+	5
+
+// ------------------------------------------------------------- interactions
+
+NAME:	a $no_fold argument to a forced $inline survives inlining
+INPUT:
+	$inline integer twice(integer n) {
+	    return n + n;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)twice($no_fold(4)));
+	    }
+	}
+RESULT:
+	8
+
+NAME:	a $no_fold condition refuses to fold under a loop-carried variable
+INPUT:
+	default {
+	    state_entry() {
+	        integer n = $no_fold(3);
+	        integer total = 0;
+	        integer i;
+	        for (i = 0; i < n; i++) {
+	            total = total + i;
+	        }
+	        llOwnerSay((string)total);
+	    }
+	}
+RESULT:
+	3
+
+// ------------------------------------------------------------ standard mode
+
+// The NAME here deliberately does NOT begin with `$`.  standard() exempts any
+// source whose path starts with `$` -- that is how the built-in definition files
+// use extended syntax -- and the harness passes the test's NAME as the path.  So a
+// case named "$no_fold is refused..." is exempted from standard mode and passes
+// while testing nothing.  That cost me a debugging round; TestNoStandardModeNameTrap
+// now fails on it.
+NAME:	a no_fold is refused in standard mode
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        llOwnerSay((string)$no_fold(1));
+	    }
+	}
+ERROR:
+	not allowed in standard mode

@@ -754,6 +754,51 @@ Related: a refusal in one of these slots must name the slot it found.
 it, so the guard and the diagnostic cannot disagree -- the for POST used to be
 reported as "a loop condition", sending the reader to the wrong clause.
 
+### The $no_fold barrier is enforced by absence, so it must be checked
+
+`$no_fold(E)` must not be folded, propagated, or treated as constant.  No folding
+code refers to it and none needs to: every constant evaluator in the package --
+`isConstant`, `isTrue`, `isFalse`, `constEval`, `globalEval`, `keyOrStringConst` --
+is a type switch whose `default` refuses an unrecognized node.  A `*NoFold` is
+therefore non-constant everywhere for free.
+
+**That is a strong property with a silent failure mode, and both halves matter.**
+Adding `case *NoFold:` to any of those six switches -- the natural thing to do while
+"tidying up" a wrapper type -- destroys the barrier, and nothing obviously breaks:
+every test relying on it quietly reverts to being a constant-fold test and stays
+green.  Two guards exist because of that:
+
+- `nofold_test.go` pins the six evaluators directly, so the mechanism is asserted
+  rather than merely relied upon.
+- `CheckNoFold` (`optimize-nofold.go`) counts the barriers before `Translate` and
+  again after `Optimize`, and errors if the count DROPPED.  A pass that unwraps a
+  `NoFold`, or that replaces its parent with something rebuilt from the child, is
+  otherwise undetectable.  The count is taken before `Translate` because forced
+  inlining runs there and runs even under `--noopt`.  An increase is fine: inlining
+  a body containing a `$no_fold` into several sites duplicates the barrier, and each
+  copy is still a barrier.
+
+Two further invariants:
+
+**Erasure must preserve grouping.**  `String()` drops the wrapper, so
+`$no_fold(a + b) * 2` would become `a + b * 2` if it emitted the child bare.  It
+uses `wrapExpr` as the oracle for whether parentheses are needed -- the same
+discipline as the `*Vector` component case above -- rather than duplicating the
+rules.  Regression: `test-no-fold` has OUTPUT and RESULT cases that both
+discriminate, with opaque operands so the sum cannot fold away and hide the
+question.
+
+**Transparency and opacity are different properties.**  Side-effect status passes
+through (`hasSideEffect` walks generically and the generated `Walk` descends into
+`Expr`); constant-ness does not.  Treating a `NoFold` as side-effecting would
+suppress unrelated optimizations and make every test using it measure the wrong
+thing; treating it as pure would let a pass move or duplicate a call inside it.
+
+Scope note: the barrier seals the boundary, not the interior.  `$no_fold(2 + 3)`
+may still emit `5`.  Sealing the interior would require an ancestry check at every
+fold site, which is precisely the discipline-based approach this document's history
+argues against.
+
 ### Eliding a jump is safe only at its true fall-through successor
 
 `Optimize1` drops a `jump X` when its fall-through successor is `@X` -- removing

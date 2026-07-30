@@ -214,6 +214,7 @@ func stdGlobalInit(e Expression) bool {
 
 %token			INLINE
 %token			NOINLINE
+%token			NOFOLD
 %token			IRETURN
 %token                  CONST
 %token                  ERROR
@@ -2870,6 +2871,22 @@ unarypostfixexpression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = $1
+	}
+	| NOFOLD '(' expression ')'
+	{
+		// Sits at the postfix/primary level, not the unary level, for two
+		// reasons.  Precedence: $no_fold(a + b) * 2 must group as
+		// ($no_fold(a + b)) * 2.  And a typecast's operand IS a
+		// unarypostfixexpression, so (string)$no_fold(x) only parses from here --
+		// it was a syntax error while this lived one level down.
+		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf("$no_fold not allowed in standard mode")
+		}
+		$$ = &NoFold{
+			yy:   yyDollar[1],
+			Expr: $3,
+		}
 	}
 	| quaternion_initializer
 	{

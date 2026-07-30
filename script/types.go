@@ -528,6 +528,62 @@ func (c *CompoundExpression) variableStatus(uid UniqueID) VStatus {
 	return c.Expr.VariableStatus(uid)
 }
 
+// NoFold wraps an expression the optimizer must not fold, propagate, or treat as
+// constant.  It exists for tests: a test that needs a value the optimizer cannot
+// see through had no way to say so, and the idiom in use --
+// `llGetUnixTime() * 0 + N` -- does not work, because `* 0` legally collapses for
+// a side-effect-free operand.
+//
+// It is PURE-TRANSPARENT but CONSTANT-OPAQUE, and those are separate properties:
+//
+//   - Side-effect status passes through untouched, because hasSideEffect walks the
+//     tree generically and the generated Walk descends into Expr.  Treating a
+//     NoFold as side-effecting would suppress unrelated optimizations and make
+//     every test using it measure the wrong thing.
+//   - Constant-ness does not pass through, and this needs no code anywhere: every
+//     constant evaluator in the package -- isConstant, isTrue, isFalse,
+//     constEval, globalEval, keyOrStringConst -- is a type switch whose default
+//     refuses an unrecognized node.  So the barrier is the ABSENCE of a case, in
+//     six places.
+//
+// That last point is the fragile part, because it is invisible: adding
+// `case *NoFold:` to any of those switches silently destroys the feature and no
+// test would obviously fail.  TestNoFoldIsNotConstant pins isConstant directly,
+// and CheckNoFold (optimize.go) catches a pass that drops the node entirely.
+//
+// The wrapper is erased at emission.  Standard LSL performs no constant folding
+// at all, so elslc is the only folder in the pipeline and stopping elslc is the
+// whole barrier -- what the test gets in-world is simply an unfolded program.
+// One consequence to know: the opacity is NOT preserved across a recompile of
+// elslc's own output, since the wrapper is gone by then.  That does not affect SL
+// or the dual run, only a harness leg that re-parses emitted text.
+type NoFold struct {
+	parent Node
+	yy     yySymType
+	Expr   Expression
+}
+
+func (n *NoFold) Skip() bool       { return n.Expr == nil }
+func (n *NoFold) GetType() KeyWord { return n.Expr.GetType() }
+
+// String erases the wrapper, parenthesising only when dropping it would change
+// how the text reparses: `$no_fold(a + b) * 2` must not become `a + b * 2`.
+// wrapExpr is the existing discipline for that question and is used here as the
+// oracle -- if it would wrap, parenthesise -- rather than duplicating its rules.
+func (n *NoFold) String() string {
+	if n.Expr == nil {
+		return ""
+	}
+	if wrapExpr(n.Expr) != n.Expr {
+		return fmt.Sprintf("(%v)", n.Expr)
+	}
+	return fmt.Sprintf("%v", n.Expr)
+}
+
+func (n *NoFold) variableStatus(uid UniqueID) VStatus {
+	return n.Expr.VariableStatus(uid)
+}
+
 type Const struct {
 	parent   Node
 	yy       yySymType

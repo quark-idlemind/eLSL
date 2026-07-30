@@ -889,6 +889,39 @@ end-label left by an earlier inline) is given a fresh, unique name at each
 inline site.  Without this, inlining a callee at two call sites in one
 event/function would emit the same label twice -- which Second Life rejects.
 
+## Suppressing Constant Folding
+
+`$no_fold(expr)` is an expression whose value the optimizer will not fold,
+propagate, or treat as constant.  It exists so that tests (and the occasional
+benchmark) can have a value the optimizer cannot see through:
+
+```lsl
+integer i = $no_fold(5);
+if (i > 100) { big(); } else { small(); }   // both arms survive
+```
+
+Without the wrapper the branch would be resolved at compile time and only one arm
+emitted.  The obvious hand-rolled alternative does not work -- `llGetUnixTime() *
+0 + 5` folds away completely, because multiplying a side-effect-free operand by
+zero is a legal fold.
+
+What is guaranteed is that the value does not escape the wrapper: a variable
+initialized from a `$no_fold` is non-constant from then on, so branches, loops
+and arithmetic that consume it are emitted rather than evaluated.  What is *not*
+guaranteed is the inner shape of the expression -- `$no_fold(2 + 3)` may still
+emit `5`.  Wrap the smallest thing whose value you need opaque.
+
+The type is inherited from the operand, so one spelling serves every type; there
+is no `$no_fold_integer`.  Side-effect status also passes through unchanged, so a
+call inside a `$no_fold` still runs exactly once and is never hoisted or
+duplicated.
+
+The wrapper itself is erased at emission, leaving the expression in place.
+Standard LSL performs no constant folding at all, so suppressing elslc's folding
+is the entire barrier -- what runs in-world is simply an unfolded program.
+
+`$no_fold` is rejected in standard mode, like every other `$` keyword.
+
 ## Initialization Blocks
 
 `$init` blocks run exactly once when the script first starts, guarded by a flag
@@ -1445,6 +1478,7 @@ The `enhanced` pragma is the same as the following pragmas:
 *  `$inline`
 *  `$int`
 *  `$len`
+*  `$no_fold`
 *  `$no_inline`
 *  `$noSideEffect`
 *  `$reference`

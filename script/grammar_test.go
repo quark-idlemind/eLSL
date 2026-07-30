@@ -141,6 +141,52 @@ func TestNoMisnamedTestFiles(t *testing.T) {
 	}
 }
 
+// TestNoStandardModeNameTrap guards the third way a test's NAME leaks into its
+// own behaviour.
+//
+// runScriptTest passes the NAME to Parse as the source path, and standard() exempts
+// any source whose path begins with "$" -- that is how the built-in definition
+// files are allowed to use extended syntax.  So a case whose NAME starts with "$"
+// is NOT in standard mode however loudly its INPUT says `#pragma standard`, and a
+// standard-mode rejection test named that way passes while testing nothing.
+//
+// Found the hard way: "$no_fold is refused in standard mode" compiled clean.
+//
+// The other two leaks of this shape are an ERROR:/WARN: assertion that appears in
+// its own NAME (TestNoVacuousErrorAssertions) and a file whose name does not start
+// with "test" (TestNoMisnamedTestFiles).  Anything that consumes the NAME as data
+// is a candidate for the next one.
+func TestNoStandardModeNameTrap(t *testing.T) {
+	fd, err := os.Open("test_cases")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := fd.Readdirnames(-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if !strings.HasPrefix(name, "test") {
+			continue
+		}
+		tests, err := readTest("test_cases/" + name)
+		if err != nil {
+			continue // TestNoDeadTestFiles reports decode errors
+		}
+		for _, tc := range tests {
+			if !strings.HasPrefix(tc.Name, "$") {
+				continue
+			}
+			if strings.Contains(tc.Input, "#pragma standard") {
+				t.Errorf("%s: %q asks for standard mode but its NAME starts with \"$\", "+
+					"so standard() exempts it as an internal source and the pragma has no "+
+					"effect -- rename the case", name, tc.Name)
+			}
+		}
+	}
+}
+
 // TestNoVacuousErrorAssertions guards a second silent failure mode, this one in
 // the ERROR:/WARN: assertions themselves.  runScriptTest calls Parse with the
 // test's NAME as the source filename, so every diagnostic is formatted as

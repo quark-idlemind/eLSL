@@ -38,6 +38,7 @@ type AllTypes struct {
 	LValue               *LValue
 	Label                *Label
 	List                 *List
+	NoFold               *NoFold
 	NoSideEffectDecl     *NoSideEffectDecl
 	NoStatement          *NoStatement
 	Postfix              *Postfix
