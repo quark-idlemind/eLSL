@@ -24,7 +24,19 @@
 // touches no caller-visible variable.  The body also needs two statements, so
 // the general strategy runs rather than the single-expression substitution.
 //
-// `* 0 + 5` pins k without making the call foldable.
+// CORRECTION.  This header used to say "`* 0 + 5` pins k without making the call
+// foldable".  It pins k, and the rest of that claim is false: `llGetUnixTime() * 0`
+// collapses (legal -- the operand is side-effect free), so k becomes 5 and the whole
+// arithmetic folds.  The emitted program is
+//
+//     llOwnerSay("hi");
+//     llOwnerSay("7");
+//
+// with only the observable call surviving.  The case is still valid and the arm is
+// still reached -- auto-inline runs before the folding finishes, confirmed by
+// instrumentation -- and the RESULT dual run still checks the values.  But the
+// mechanism is not opacity, and the `* 0 + N` idiom used across this suite does not
+// produce an opaque value.  That is being addressed separately.
 NAME:	an observable body that writes nothing outside reaches the empty-writes short-circuit
 INPUT:
 	#pragma auto-inline

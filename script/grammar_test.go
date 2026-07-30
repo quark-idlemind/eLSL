@@ -94,6 +94,53 @@ func TestNoDeadTestFiles(t *testing.T) {
 	}
 }
 
+// TestNoMisnamedTestFiles closes the blind spot in the two guards around it.
+//
+// TestBasic only runs files whose name begins with "test" (see the prefix check
+// above), and TestNoDeadTestFiles and TestNoVacuousErrorAssertions skip on that
+// same prefix -- so the guard against silently-skipped files could not see the
+// most likely way a file gets silently skipped, which is being named something
+// else.  A misnamed file with a perfectly good NAME:/INPUT:/RESULT: never runs,
+// and the whole suite stays green: verified by dropping a `zz-misnamed-probe`
+// whose RESULT could not possibly match, and watching it pass.
+//
+// So: any file in test_cases/ that does NOT start with "test" must not look like
+// a test case.  A NAME: or INPUT: line at column 0 is the signature.
+//
+// This is a naming guard, not a content guard -- it deliberately says nothing
+// about whether such a file is otherwise valid, because the point is that the
+// harness will never read it.  Rename it to start with "test" and the other two
+// guards take over.
+func TestNoMisnamedTestFiles(t *testing.T) {
+	fd, err := os.Open("test_cases")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := fd.Readdirnames(-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if strings.HasPrefix(name, "test") {
+			continue
+		}
+		data, err := os.ReadFile("test_cases/" + name)
+		if err != nil {
+			continue // a directory, or unreadable; not our business
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			if strings.HasPrefix(line, "NAME:") || strings.HasPrefix(line, "INPUT:") {
+				t.Errorf("test_cases/%s looks like a test case (%q at column 0) but "+
+					"does not start with \"test\", so TestBasic never runs it and the "+
+					"other two guards skip it -- rename it",
+					name, strings.SplitN(line, ":", 2)[0]+":")
+				break
+			}
+		}
+	}
+}
+
 // TestNoVacuousErrorAssertions guards a second silent failure mode, this one in
 // the ERROR:/WARN: assertions themselves.  runScriptTest calls Parse with the
 // test's NAME as the source filename, so every diagnostic is formatted as
