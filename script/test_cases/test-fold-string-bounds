@@ -1,0 +1,116 @@
+// The bounds-clamping arms of llInsertString and llDeleteSubString folding.
+//
+// Unlike every batch since the arity work, these programs COMPILE AND RUN.  The
+// blocks are reached by giving a constant-folded call an out-of-range or negative
+// constant index, which is legal LSL -- so each case asserts SL's clamping rule as
+// well as covering the arm.
+//
+//	llInsertString("abc", 99, "X")     -> :836  pos > len   -> clamp to end
+//	llDeleteSubString("abcdef", -2,-1) -> :853  start < 0   -> start += n
+//	                                      :856  end < 0     -> end += n
+//	llDeleteSubString("abcdef", -99,2) -> :853  then
+//	                                      :859  start still < 0 -> clamp to 0
+//	llDeleteSubString("abcdef", 1, 99) -> :862  end >= n    -> clamp to n-1
+//	llDeleteSubString("abcdef", 4, 1)  -> :865  start > end -> DECLINE the fold
+//
+// The last one is the interesting arm: a reversed range is not an error and not a
+// clamp -- SL treats it as an exclusion range, and the fold refuses rather than
+// guessing.  Its OUTPUT case asserts the call SURVIVES to runtime, which is the
+// only arm here whose correctness is about what the optimizer does NOT do.
+//
+// RESULT and OUTPUT are in separate cases (I14): the OUTPUT cases assert the fold
+// happened (or, for the reversed range, did not), the RESULT cases assert the value
+// SL produces and dual-run under #pragma no-optimize, which is what pins the fold's
+// clamping against the simulator's.
+//
+// Negative-index semantics differ between the two builtins and both are asserted,
+// because the code comments say they were got wrong once:
+//
+//   - llInsertString clamps ANY negative position to 0 -- there is no end-relative
+//     indexing, so llInsertString("abc", -1, "X") is "Xabc" in-world, not "abcX".
+//   - llDeleteSubString DOES take negatives as end-relative (start += n).
+//
+// Mutation-checked: each clamp arm, when disabled, fails its own case.
+
+NAME:	llInsertString position past the end clamps to the end
+INPUT:
+	default { state_entry() { llOwnerSay(llInsertString("abc", 99, "X")); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("abcX");
+	    }
+	}
+
+NAME:	llInsertString position past the end -- value
+INPUT:
+	default { state_entry() { llOwnerSay(llInsertString("abc", 99, "X")); } }
+RESULT:
+	abcX
+
+NAME:	llInsertString negative position clamps to the start, not the end
+INPUT:
+	default { state_entry() { llOwnerSay(llInsertString("abc", -1, "X")); } }
+RESULT:
+	Xabc
+
+NAME:	llDeleteSubString with both indices negative
+INPUT:
+	default { state_entry() { llOwnerSay(llDeleteSubString("abcdef", -2, -1)); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("abcd");
+	    }
+	}
+
+NAME:	llDeleteSubString with both indices negative -- value
+INPUT:
+	default { state_entry() { llOwnerSay(llDeleteSubString("abcdef", -2, -1)); } }
+RESULT:
+	abcd
+
+NAME:	llDeleteSubString start below the string clamps to zero
+INPUT:
+	default { state_entry() { llOwnerSay(llDeleteSubString("abcdef", -99, 2)); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("def");
+	    }
+	}
+
+NAME:	llDeleteSubString start below the string clamps to zero -- value
+INPUT:
+	default { state_entry() { llOwnerSay(llDeleteSubString("abcdef", -99, 2)); } }
+RESULT:
+	def
+
+NAME:	llDeleteSubString end past the string clamps to the last index
+INPUT:
+	default { state_entry() { llOwnerSay(llDeleteSubString("abcdef", 1, 99)); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("a");
+	    }
+	}
+
+NAME:	llDeleteSubString end past the string clamps to the last index -- value
+INPUT:
+	default { state_entry() { llOwnerSay(llDeleteSubString("abcdef", 1, 99)); } }
+RESULT:
+	a
+
+// A reversed range is an EXCLUSION range in SL, not an error and not a clamp.  The
+// fold declines rather than guessing, so the call must still be there afterwards --
+// this is the one case that asserts what the optimizer leaves alone.
+NAME:	llDeleteSubString with start after end is left for runtime
+INPUT:
+	default { state_entry() { llOwnerSay(llDeleteSubString("abcdef", 4, 1)); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llDeleteSubString("abcdef", 4, 1));
+	    }
+	}
