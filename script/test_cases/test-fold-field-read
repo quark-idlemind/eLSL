@@ -1,0 +1,123 @@
+// The field-substitution arms of both write-chain folders.
+//
+// tryFoldChain (locals) and tryFoldGlobal (globals) each end by substituting the
+// folded constant at the single read site, and each has a separate arm for a read
+// that is a FIELD access (`v.y`): instead of replacing the whole LValue with the
+// vector, it replaces the enclosing `.` Binop with just that component, via
+// foldGetField.  Both arms were dark.
+//
+//	local  vector v = <...>;  ... v.y         -> optimize-fold.go:246  tryFoldChain
+//	global vector g = <...>;  read in a FUNC  -> optimize-fold.go:953  tryFoldGlobal
+//
+// The global case needs the read inside a user function.  A global read directly
+// from state_entry never reaches tryFoldGlobal -- it is folded earlier by other
+// means -- so the obvious one-liner
+//
+//	vector g = <1.0, 2.5, 3.0>;
+//	default { state_entry() { llOwnerSay((string)g.y); } }
+//
+// gives the right answer, covers nothing, and looks like a passing test.  That was
+// this file's first draft; it moved the uncovered total by zero, and a println at
+// the site is the only thing that showed it never arrived.
+//
+// RESULT and OUTPUT are in SEPARATE cases throughout, never combined.  A case
+// carrying both silently drops the OUTPUT assertion -- the harness takes the RESULT
+// path and never looks at Output (I14) -- so the combined form asserts less than it
+// appears to while reporting a pass.  They are split here so the OUTPUT assertions
+// are at least LIVE -- an OUTPUT case states the emitted text, a RESULT case states
+// the runtime value and dual-runs under #pragma no-optimize, and neither subsumes
+// the other.  For these particular inputs neither turns out to guard the path; see
+// the next paragraph.
+//
+// COVERAGE, NOT A GUARD -- and the honest version is stronger than it first looked.
+// Three measurements, each disabling more:
+//
+//	both field arms declined      byte-identical output, every input below
+//	tryFoldChain  -> return false all six cases still pass
+//	tryFoldGlobal -> return false all six cases still pass
+//
+// The first was taken at the compiler, by building an elslc with the arms disabled
+// and diffing emitted text; the other two through the harness.  So for THESE shapes
+// the write-chain folders make no observable difference at all: when they decline,
+// a later constant-propagation pass folds `<1.0, 2.5, 3.0>.y` to the same text and
+// removes the same declaration.
+//
+// These six cases therefore take four blocks from 0 to 1 and pin the observable
+// behaviour.  They do not guard the field arms, and they do not guard the folders
+// either.  Nothing in this format can, for these inputs.  Said plainly because the
+// obvious header -- "the OUTPUT cases assert the fold happened" -- is what I wrote
+// first and it is false; the OUTPUT cases pass with the folder removed.
+//
+// That is worth someone's judgement rather than mine: for field reads these two
+// passes appear to be pure duplication of a later one.  Reported, not resolved.
+//
+// Shared-guard note: foldGetField is called from four places -- these two
+// substitution arms and foldEvalWrite's two compound field-write paths -- so
+// covering it here says nothing about the write paths.
+//
+// Not asserted, and not reachable from here: the two guards in each walk that
+// decline to fold a field access which is itself being ++/--'d.  A variable whose
+// field is incremented is a WRITE, so foldStmtWritesUID bails before the walk runs.
+// The Postfix guard has a second, independent reason: Rewrite() normalizes a
+// statement-level `x++` to `++x` (optimize-math.go mathStmt, 8 -> 6 bytes) and runs
+// before both folders at both call sites, so a *Postfix parent never survives.
+
+NAME:	local vector field read -- folds away
+INPUT:
+	default { state_entry() { vector v = <1.0, 2.5, 3.0>; llOwnerSay((string)v.y); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("2.500000");
+	    }
+	}
+
+NAME:	local vector field read -- value unchanged
+INPUT:
+	default { state_entry() { vector v = <1.0, 2.5, 3.0>; llOwnerSay((string)v.y); } }
+RESULT:
+	2.500000
+
+NAME:	global vector field read from a function -- folds away
+INPUT:
+	vector g = <1.0, 2.5, 3.0>;
+	show() { llOwnerSay((string)g.z); }
+	default { state_entry() { show(); } }
+OUTPUT:
+	show() {
+	    llOwnerSay("3.000000");
+	}
+
+	default {
+	    state_entry() {
+	        show();
+	    }
+	}
+
+NAME:	global vector field read from a function -- value unchanged
+INPUT:
+	vector g = <1.0, 2.5, 3.0>;
+	show() { llOwnerSay((string)g.z); }
+	default { state_entry() { show(); } }
+RESULT:
+	3.000000
+
+NAME:	global rotation field read from a function -- value unchanged
+INPUT:
+	rotation q = <1.0, 2.0, 3.0, 4.5>;
+	show() { llOwnerSay((string)q.s); }
+	default { state_entry() { show(); } }
+RESULT:
+	4.500000
+
+// A whole-valued component must still read back as a float.  mathFloat is allowed
+// to narrow a whole-valued vector component to IntConstant (floatTypeObserved
+// returns false for vector positions), and foldGetField's toFloat restores it --
+// without that, (string) yields "1" rather than "1.000000".
+NAME:	a whole-valued component reads back as a float
+INPUT:
+	vector g = <1.0, 2.5, 3.0>;
+	show() { llOwnerSay((string)g.x); }
+	default { state_entry() { show(); } }
+RESULT:
+	1.000000
