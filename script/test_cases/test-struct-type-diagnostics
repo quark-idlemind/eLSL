@@ -1,0 +1,87 @@
+// The struct type/field diagnostics in optimize-expand-struct.go that a user can
+// actually reach.  Each was dark until now, and each is a plain authoring mistake --
+// the wrong struct type in an initializer, a field that does not exist, a type name
+// that was never declared.
+//
+// Which block each shape reaches was measured with a println at the site compiled
+// into a standalone elslc, not inferred from the message.  That matters more here
+// than usual: "unknown struct type" is emitted from FIVE places in this file
+// (:297, :376, :631, :664, :1079, :1146) with identical text, and "struct type
+// mismatch" from two (:329, :354).
+//
+//	$struct Q{...} into a $struct P []   -> :329   (array element mismatch)
+//	$struct Q{...} into a $struct P      -> :354   (scalar mismatch)
+//	$struct P{Z: 9} where P has no Z     -> :392   (buildStructList field lookup)
+//	$struct Unknown{...} literal         -> :376   (buildStructList type lookup)
+//	read of a $struct Unknown []         -> :631   (lowerStructRead)
+//
+// Not reachable, and not asserted here: the "struct array initializer must contain
+// struct literals" arm at :322.  The grammar's array-initializer production admits
+// only STRUCT or '{', so a non-literal element (`{ 1, 2 }`, or a struct-typed
+// variable) is a syntax error before the pass runs, and the braced short form
+// `{ {X: 1, Y: 2} }` is a valid literal that compiles.
+
+NAME:	wrong struct type in an array initializer
+INPUT:
+	#pragma enhanced
+	$struct P {
+	    X integer
+	    Y integer
+	}
+	$struct Q {
+	    Z integer
+	}
+	$struct P []pts = { $struct Q{Z: 1} };
+	default { state_entry() { llOwnerSay((string)pts[0].X); } }
+ERROR:
+	struct type mismatch: expected "P", got "Q"
+
+NAME:	wrong struct type in a scalar initializer
+INPUT:
+	#pragma enhanced
+	$struct P {
+	    X integer
+	    Y integer
+	}
+	$struct Q {
+	    Z integer
+	}
+	$struct P p = $struct Q{Z: 1};
+	default { state_entry() { llOwnerSay((string)p.X); } }
+ERROR:
+	struct type mismatch: expected "P", got "Q"
+
+NAME:	struct literal names a field the struct does not have
+INPUT:
+	#pragma enhanced
+	$struct P {
+	    X integer
+	    Y integer
+	}
+	$struct P p = $struct P{Z: 9};
+	default { state_entry() { llOwnerSay((string)p.X); } }
+ERROR:
+	struct P has no field "Z"
+
+NAME:	struct literal of an undeclared type
+INPUT:
+	#pragma enhanced
+	$struct P {
+	    X integer
+	    Y integer
+	}
+	default { state_entry() { $struct P []pts; pts += $struct Unknown{X: 1}; llOwnerSay("x"); } }
+ERROR:
+	unknown struct type "Unknown"
+
+NAME:	reading an array declared with an undeclared struct type
+INPUT:
+	#pragma enhanced
+	$struct P {
+	    X integer
+	    Y integer
+	}
+	$struct Unknown []pts = { $struct Unknown{X: 1} };
+	default { state_entry() { llOwnerSay((string)pts[0].X); } }
+ERROR:
+	unknown struct type "Unknown"
