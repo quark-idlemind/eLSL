@@ -1,0 +1,85 @@
+// Coverage: ElideEmptyWarnBranches' non-Block-parent arm (optimize-check.go:1048).
+//
+// `$warn` is consumed by CheckWarns, which leaves an empty `if (g) { }` behind.
+// ElideEmptyWarnBranches cleans that up, and it has two arms depending on what the
+// `if` hangs from:
+//
+//     parent is a *Block                     replace with NoStatement
+//     parent is *If / *While / *For / *Do    replace with EmptyStatement
+//
+// The second was dark, and finding it corrected a rule I had been relying on.
+//
+// THE EXCEPTION TO BRACELESS WRAPPING.  Five separate blocks in this sweep are
+// unreachable because a braceless body is wrapped in a synthesized *Block -- so a
+// statement written as `while (c) STMT` has a Block parent, not a While parent.  I
+// assumed that closed this arm too.  It does not.
+//
+// Measured, one case each:
+//
+//     for (i = 0; i < 1; ++i)         does NOT reach it -- body is wrapped
+//         if (g) $warn("x");
+//
+//     else if (g)                     DOES reach it
+//         $warn("x");
+//
+// An `else if` is not a braceless body; it is an *If sitting directly in the ELSE
+// slot of another *If, and nothing wraps that.  So the rule is narrower than I had
+// been stating it: braceless BODIES are wrapped, the else-if chain is not.
+//
+// That matters beyond this block, because the same wrapping argument was used to
+// disposition ExpandSwitchAndSlice's non-Block-parent check and ElideTailReturns'
+// *If arm.  Those remain correct -- both were tried in body positions -- but anyone
+// revisiting them should try the else-if slot before concluding they are dead.
+NAME:	an empty warn branch in an else-if chain is elided
+INPUT:
+	integer g;
+	default {
+	    state_entry() {
+	        g = $no_fold(0);
+	        if (g)
+	            llOwnerSay("a");
+	        else if (g)
+	            $warn("chain");
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	done
+
+// The guard must not eat the whole chain.  Here the first arm is taken, so a
+// mis-elision that dropped the outer `if` would print nothing but "done".
+NAME:	eliding the warn branch leaves the rest of the chain working
+INPUT:
+	integer g;
+	default {
+	    state_entry() {
+	        g = $no_fold(1);
+	        if (g)
+	            llOwnerSay("a");
+	        else if (g)
+	            $warn("chain");
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	a
+	done
+
+// The companion, recorded because it is the case that does NOT reach the arm and is
+// the natural thing to try first: a braceless loop body wraps, so this takes the
+// *Block arm instead.  Kept so the pair documents the distinction rather than
+// leaving a future reader to rediscover which of the two matters.
+NAME:	an empty warn branch in a braceless for body is elided too
+INPUT:
+	integer g;
+	default {
+	    state_entry() {
+	        integer i;
+	        g = $no_fold(0);
+	        for (i = 0; i < 1; ++i)
+	            if (g) $warn("in for");
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	done
