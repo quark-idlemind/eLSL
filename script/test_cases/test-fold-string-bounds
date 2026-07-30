@@ -114,3 +114,24 @@ OUTPUT:
 	        llOwnerSay(llDeleteSubString("abcdef", 4, 1));
 	    }
 	}
+
+// ...and what it evaluates to, which nothing above pins.  Every other arm in this
+// file has a `-- value` case; this one did not, so the exclusion rule -- the most
+// surprising semantics here, and the reason the fold declines at all -- was the one
+// rule left unasserted.  `(4, 1)` KEEPS the complement [end+1 .. start-1]:
+//
+//	llDeleteSubString("abcdef", 1, 4)  -> "af"   normal range, deletes b..e
+//	llDeleteSubString("abcdef", 4, 1)  -> "cd"   exclusion range, keeps c..d
+//
+// Both directions are asserted together so the pair cannot drift into agreeing.
+NAME:	llDeleteSubString reversed range keeps the complement -- value
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llDeleteSubString("abcdef", 4, 1));
+	        llOwnerSay(llDeleteSubString("abcdef", 1, 4));
+	    }
+	}
+RESULT:
+	cd
+	af
