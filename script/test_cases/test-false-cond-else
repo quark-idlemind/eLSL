@@ -1,0 +1,116 @@
+// Coverage: Optimize1's statically-false-condition arms (optimize-const.go:423 and
+// :430), reached in optimize-loop order.
+//
+// When an `if` condition folds to FALSE and there is an ELSE, the whole statement
+// collapses to the else branch -- but the CONDITION MAY STILL HAVE A SIDE EFFECT,
+// and dropping it would be a miscompile.  The pass has two arms for exactly that
+// distinction, and neither was exercised:
+//
+//     condition is false AND has a side effect   keep the condition as a statement,
+//                                                then the else branch
+//     condition is false, no side effect         emit the else branch alone
+//
+// This is the interesting kind of uncovered block -- not a guard and not an
+// assertion, but a real optimization whose CORRECTNESS depends on telling two cases
+// apart.  A single arm handling both would either leak a side effect or emit a
+// pointless statement.
+//
+// LSL has no short-circuit evaluation, so `poke() && 0` genuinely calls poke() and
+// then yields false.  That is what makes the fold both legal and dangerous: the
+// value is statically known, the call is not optional.
+
+// Both arms in one program so the DIFFERENCE is visible in the emitted text: the
+// side-effecting condition survives as a bare `poke();` statement, the pure one
+// leaves nothing behind.
+NAME:	a false condition with an else keeps a side effect but drops a pure test
+INPUT:
+	integer G;
+	integer poke() {
+	    G = G + 1;
+	    return 1;
+	}
+	default {
+	    state_entry() {
+	        if (poke() && 0) {
+	            llOwnerSay("then");
+	        } else {
+	            llOwnerSay("else");
+	        }
+	        if (0) {
+	            llOwnerSay("then2");
+	        } else {
+	            llOwnerSay("else2");
+	        }
+	        llOwnerSay((string)G);
+	    }
+	}
+OUTPUT:
+	integer G;
+	integer poke() {
+	    ++G;
+	    return 1;
+	}
+	default {
+	    state_entry() {
+	        poke();
+	        llOwnerSay("else");
+	        llOwnerSay("else2");
+	        llOwnerSay((string)G);
+	    }
+	}
+
+// The runtime assertion that makes the emitted form above a FIX rather than a
+// rewrite: the else branches run, the then branches do not, and G is 1 -- proving
+// poke() was still called exactly once after its `if` was folded away.  If the
+// side-effecting arm were lost, G would be 0 and nothing would say so in the
+// emitted text unless you were looking for it.
+NAME:	the folded-away condition still runs its side effect exactly once
+INPUT:
+	integer G;
+	integer poke() {
+	    G = G + 1;
+	    return 1;
+	}
+	default {
+	    state_entry() {
+	        if (poke() && 0) {
+	            llOwnerSay("then");
+	        } else {
+	            llOwnerSay("else");
+	        }
+	        if (0) {
+	            llOwnerSay("then2");
+	        } else {
+	            llOwnerSay("else2");
+	        }
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	else
+	else2
+	1
+
+// The control.  A TRUE condition with a side effect must keep the then branch and
+// still call poke() once -- otherwise "collapse every if with a foldable condition
+// to its else" would pass both cases above.
+NAME:	a true condition with a side effect keeps the then branch
+INPUT:
+	integer G;
+	integer poke() {
+	    G = G + 1;
+	    return 1;
+	}
+	default {
+	    state_entry() {
+	        if (poke() && 1) {
+	            llOwnerSay("then");
+	        } else {
+	            llOwnerSay("else");
+	        }
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	then
+	1
