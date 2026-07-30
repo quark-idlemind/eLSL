@@ -1,0 +1,139 @@
+// Coverage: foldEvalWrite (optimize-fold.go) -- the writes it can track while
+// folding a local variable to a constant.
+//
+// The pass follows a variable's value forward through statements and folds the reads
+// when every intervening write is computable.  foldEvalWrite is what interprets one
+// statement as such a write, and two of its shapes were untested: an increment, and
+// a write to a single FIELD of a vector or rotation.
+//
+// The field cases are the interesting ones.  Tracking `v.y += 10` means reading the
+// current component out of the folded value, applying the base operator, and putting
+// it back -- so a mistake shows up as the wrong component changing, or the wrong
+// arithmetic, rather than as a failure to fold.  Each case therefore pins the WHOLE
+// vector, not just the component written.
+//
+// COVERAGE HONESTY: these cases close ONE statement (in foldSetField), not the arms
+// they were aimed at.  Measured per target block, and every one of foldEvalWrite's
+// uncovered arms stayed dark:
+//
+//     foldEvalWrite *Postfix   (an increment statement)      still 0
+//     foldEvalWrite *Binop     (v.field = / op= expr)        still 0
+//
+// The folding all happens, but through PLAIN CONSTANT PROPAGATION, which reaches
+// these variables before tryFoldChain -- the pass that calls foldEvalWrite -- ever
+// sees them.  So the entry condition for tryFoldChain is what a future attempt needs,
+// and it is not "a variable with several writes then a read", which is what these
+// programs are.
+//
+// Two shapes are worth ruling out first, since they look right and are not:
+//   - a bare `i++` statement NORMALISES to `++i`, so foldEvalWrite's *Postfix* arm
+//     cannot be reached by an increment statement at all; and unlike the analogous
+//     arm in optimize-check.go, the value-used form does not help here, because this
+//     arm requires the statement itself to BE the postfix;
+//   - a vector with straight-line field writes folds by propagation, as below.
+//
+// The cases are kept because they assert real semantics that nothing else pins --
+// which component a field write lands in, and that the other components survive --
+// and arm64's standard applies: a test that fails when the optimization becomes
+// wrong is a correctness test whether or not it moved a counter.
+
+NAME:	a field write is tracked through to the folded value
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <1.0, 2.0, 3.0>;
+	        v.x = 5.0;
+	        llOwnerSay((string)v);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("<5.00000, 2.00000, 3.00000>");
+	    }
+	}
+
+// A compound field write reads the component, applies the operator and writes back.
+// The other two components must be untouched, which is what makes this stronger than
+// the plain assignment above.
+NAME:	a compound field write applies the operator to the right component
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <1.0, 2.0, 3.0>;
+	        v.y += 10.0;
+	        llOwnerSay((string)v);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("<1.00000, 12.00000, 3.00000>");
+	    }
+	}
+
+// Every component and both operator kinds in one program, so a transposed component
+// index cannot hide: each field ends up with a value that identifies it.
+NAME:	field writes to each component land in the right slot
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <0.0, 0.0, 0.0>;
+	        v.x = 1.0;
+	        v.y = 2.0;
+	        v.z = 3.0;
+	        v.x *= 10.0;
+	        v.y -= 1.0;
+	        llOwnerSay((string)v);
+	    }
+	}
+RESULT:
+	<10.00000, 1.00000, 3.00000>
+
+NAME:	a rotation field write tracks the s component too
+INPUT:
+	default {
+	    state_entry() {
+	        rotation r = <0.0, 0.0, 0.0, 1.0>;
+	        r.s = 0.5;
+	        r.x += 0.25;
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	<0.25000, 0.00000, 0.00000, 0.50000>
+
+// An increment as its own statement is a tracked write like any other.  Note that a
+// bare `i++` NORMALISES to `++i` before this pass -- see the normalisation table in
+// Testing.md -- so what this exercises is the prefix path, and the emitted form shows
+// no increment at all because the whole variable folds away.
+NAME:	an increment statement is tracked through to the folded value
+INPUT:
+	default {
+	    state_entry() {
+	        integer i = 1;
+	        i++;
+	        i++;
+	        llOwnerSay((string)i);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("3");
+	    }
+	}
+
+NAME:	mixed increments and decrements accumulate correctly
+INPUT:
+	default {
+	    state_entry() {
+	        integer i = 10;
+	        i++;
+	        i--;
+	        i--;
+	        llOwnerSay((string)i);
+	    }
+	}
+RESULT:
+	9

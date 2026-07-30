@@ -12,6 +12,24 @@
 //
 // The initializers use $no_fold so the value stays non-constant; a constant one is
 // handled by a different path entirely.
+//
+// THE STRUCTURE, which is what the uncovered line numbers cannot tell you and what
+// cost me three cases: tryFoldNonConstList refuses in TWO LAYERS.
+//
+//   1. a scan over the statements BETWEEN the declaration and the read -- a label,
+//      a write to a dependency, a write to the variable itself;
+//   2. separate checks on the READ STATEMENT itself -- does it actually read the
+//      variable, does it also assign to it, does it contain a call that can write a
+//      global the initializer depends on.
+//
+// Layer 1 was already covered.  Writing the interfering call or the dependency write
+// on its own line exercises layer 1 and closes nothing.  The two shapes that reach
+// layer 2 are the whole finding:
+//
+//     llOwnerSay(llList2CSV(l) + (string)poke());   the call is INSIDE the read
+//     l = l + [1];                                  the read also assigns
+//
+// Cases for both layers are below, in that order.
 
 NAME:	a single-read list initializer is inlined at its read site
 INPUT:

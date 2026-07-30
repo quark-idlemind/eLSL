@@ -303,6 +303,30 @@ condition folds, and which therefore asserts the folder's work in the optimized 
 The dual run keeps it passing, so nothing complains.  Pin the fold in its own case
 and the runtime behaviour in a `$no_fold` case -- several files here do exactly that.
 
+## Source Forms That Do Not Survive Into the Emitted Text
+
+An `OUTPUT:` block is the emitted program, not the input reformatted, and several
+constructs are NORMALISED on the way out.  Transcribing the source form is the most
+common way to write an OUTPUT case that fails for a reason unrelated to what it is
+testing.  **Probe the emission first** — `elslc file.lsl` — rather than predicting it.
+
+The ones that have actually caught someone here:
+
+| written | emitted | note |
+|---|---|---|
+| `x++` as a statement | `++x` | postfix normalises to prefix when the value is discarded; only a postfix whose VALUE IS USED stays postfix |
+| `G = G + 1` | `++G` | self-increment assignment becomes an increment |
+| `[a, b]` | `(list)a + b` | the chain form is smaller; refused when reordering is observable |
+| `llGetListLength(L)` | `L != []` | the documented length-difference identity |
+| `if (x) ; else Y` | `if (!x) { Y }` | the empty branch is elided and the condition flipped |
+| `$no_fold(E)` | `E` | erased at emission — and see the AST-comparison rule above |
+| `$switch`/`$case` | `if`/`else` chain | lowered before emission |
+| `_ListIndex(l, p)` | `llListFindList(l, [p])` | with the scalar pattern wrapped |
+| `$struct P p;` | `list p = ...` | structs lower to lists, fields to `llList2*` accessors |
+
+Two of these have caught the same person twice, which is why the list exists: it is
+cheaper to read a table than to rediscover a normalisation from a failing diff.
+
 ## File Naming
 
 - Files must start with `test` (the harness filters on `strings.HasPrefix(name, "test")`).
