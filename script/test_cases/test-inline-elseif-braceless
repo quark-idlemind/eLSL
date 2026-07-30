@@ -126,7 +126,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer i = llGetUnixTime() * 0 + 5;
+	        integer i = $no_fold(5);
 	        if (i > 100) {
 	            llOwnerSay("big");
 	        } else {

@@ -28,7 +28,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        g = llGetUnixTime() * 0 + 3;
+	        g = $no_fold(3);
 	        integer r = twice(g);
 	        llOwnerSay((string)r + " " + (string)g);
 	    }

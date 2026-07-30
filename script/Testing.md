@@ -265,11 +265,20 @@ Two older devices appear in the suite and are worth recognising:
   operand by zero is a legal fold, so the whole expression collapses and the case
   silently becomes a constant-fold test.  If you see it, it is a bug.
 - `_new_integer(v)` and its siblings (`_new_float`, `_new_string`, `_new_key`,
-  `_new_vector`, `_new_quaternion`, `_new_list`) are opaque and fine in existing
-  tests, but they are declared-without-body test helpers, so they survive into the
-  emitted program as calls to functions that do not exist in SL.  That makes them
-  simulator-only: usable for a `RESULT:` case, wrong for anything whose emitted
-  output is meant to be real LSL.
+  `_new_vector`, `_new_quaternion`, `_new_list`) are the established idiom here --
+  27 files, ~484 uses -- and are declared-without-body helpers implemented as
+  identity functions in the simulator.  They are opaque, and they stay opaque in the
+  EMITTED text, because the call survives.  Two consequences, pulling opposite ways:
+    - the emitted program contains calls to functions SL does not have, so it is not
+      uploadable LSL: simulator-only;
+    - but for an `OUTPUT:` case asserting that something did NOT fold, that is
+      exactly what you want.  `$no_fold` erases to a bare literal, so such an OUTPUT
+      would show `gf = 1.0;` -- indistinguishable from a foldable program, and
+      foldable if recompiled.  Use `_new_*` there.
+
+  So: `$no_fold` when you need a runtime value or valid emitted LSL; `_new_*` when
+  the OUTPUT itself must remain visibly non-constant.  Neither replaces the other,
+  and there is no reason to convert the existing 484.
 - A bare `llGetUnixTime()` or `llFrand()` is opaque only because those builtins
   happen not to be foldable.  Nothing declares that, so a future fold could take it
   away silently.  Prefer `$no_fold`.

@@ -27,7 +27,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        float a = (float)llGetUnixTime() * 0.0 + 1.5;
+	        float a = $no_fold(1.5);
 	        float b = a + 1.0;
 	        float c = a + 2.0;
 	        vector v = <dbl(a), dbl(b), dbl(c)>;
@@ -44,7 +44,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        float a = (float)llGetUnixTime() * 0.0 + 2.0;
+	        float a = $no_fold(2.0);
 	        float b = a + 2.0;
 	        float c = a + 4.0;
 	        float d = a + 6.0;
@@ -62,7 +62,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer x = llGetUnixTime() * 0 + 5;
+	        integer x = $no_fold(5);
 	        if (nonzero(x)) {
 	            llOwnerSay("yes");
 	        }
@@ -78,7 +78,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer i = llGetUnixTime() * 0;
+	        integer i = $no_fold(0);
 	        do {
 	            i++;
 	        } while (under(i));
@@ -95,7 +95,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer i = llGetUnixTime() * 0;
+	        integer i = $no_fold(0);
 	        integer n;
 	        for (i = 0; lt(i); i++) {
 	            n++;
@@ -106,22 +106,23 @@ INPUT:
 RESULT:
 	4
 
-// NOT REACHABLE via this path, recorded after trying:
-//   optimize-autoinline.go:1716-1717  autoSubstituteExpr, For.Expr1
-//   optimize-autoinline.go:1720-1721  autoSubstituteExpr, For.Expr3
+// STALE CLAIM, CORRECTED.  This block used to say autoSubstituteExpr's For.Expr1
+// and For.Expr3 arms were NOT REACHABLE and that both slots "still refuse", citing
+// optimize-autoinline.go:1716-1721.  All of that is now wrong:
 //
-// A $inline call occupying a for-loop's INIT or POST slot is refused by
-// autoInlineOne before the simple-substitution path at line 1478 is reached,
-// so autoSubstituteExpr never sees a For parent for those two slots.  Tried
-// with a pure single-return body AND with no parameters at all -- `for (noop();
-// lt(i); noop())` -- and both slots still refuse: the init reports the
-// evaluation-order message, the post reports the loop-condition message.  Only
-// For.Expr2 (the condition, above) gets through.
+//   - Both arms ARE reachable and are covered, by `test-inline-for-slots`.  A
+//     single-expression for-init or for-post is unwrapped from its *ExprList by
+//     optimize-const.go before auto-inline runs, so the Call's parent IS the *For.
+//   - A forced $inline with a single-return body inlines in BOTH slots today,
+//     verified: `for (bump(); i < 3; i++)` emits `for (++g; i < 3; i++)`, and
+//     `for (i = 0; i < 3; bump())` emits `for (i = 0; i < 3; ++g)`.
+//   - The line numbers pointed at unrelated code within days, which is why this
+//     correction names functions and test files instead.
 //
-// Whether that refusal is intended is a separate question from coverage: the
-// While and Do arms document that a simple substitution in a re-evaluated slot
-// IS sound, and the same argument would apply to a for-post.  Worth a look, but
-// it is a behaviour question, not a missing test.
+// What IS still refused is the VOID case -- `$inline bump() { g += 1; }` in either
+// slot gives "a void function cannot be used as an expression".  That is filed as
+// C9 and is a behaviour question, not a missing test.  Keeping the distinction:
+// value-returning works, void does not.
 
 NAME:	simple $inline substituted under a prefix operator
 INPUT:
@@ -130,7 +131,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer x = llGetUnixTime() * 0 + 4;
+	        integer x = $no_fold(4);
 	        llOwnerSay((string)(-val(x)));
 	        llOwnerSay((string)(!val(x)));
 	    }
@@ -139,6 +140,12 @@ RESULT:
 	-5
 	0
 
+// `t` is opaque so that the substitution this case is named for is VISIBLE in the
+// output.  It previously used the `llGetUnixTime() * 0` idiom, which folds, so `t`
+// became the literal "0x", the whole call folded to `llOwnerSay("[0x]")`, and the
+// emitted program showed no substituted body at all -- the case pinned a constant
+// and its subject had disappeared.  Now the inlined `llOwnerSay("[" + s + "]")` is
+// there with `s` replaced by `t`, which is the thing being asserted.
 NAME:	void $inline whose body is one call substituted as a statement
 INPUT:
 	$inline announce(string s) {
@@ -146,14 +153,27 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        string t = (string)(llGetUnixTime() * 0) + "x";
+	        string t = $no_fold("0x");
 	        announce(t);
 	    }
 	}
 OUTPUT:
 	default {
 	    state_entry() {
-	        llOwnerSay("[0x]");
+	        string t = "0x";
+	        llOwnerSay("[" + t + "]");
+	    }
+	}
+
+NAME:	the substituted void body still produces the right output
+INPUT:
+	$inline announce(string s) {
+	    llOwnerSay("[" + s + "]");
+	}
+	default {
+	    state_entry() {
+	        string t = $no_fold("0x");
+	        announce(t);
 	    }
 	}
 RESULT:
@@ -167,7 +187,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        g = llGetUnixTime() * 0;
+	        g = $no_fold(0);
 	        bump();
 	        bump();
 	        llOwnerSay((string)g);

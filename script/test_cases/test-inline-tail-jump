@@ -39,7 +39,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer n = llGetUnixTime() * 0 + 5;
+	        integer n = $no_fold(5);
 	        if (n > 3) {
 	            llOwnerSay("branch");
 	            changer();
@@ -64,7 +64,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer n = llGetUnixTime() * 0 + 1;
+	        integer n = $no_fold(1);
 	        if (n) {
 	            changer();
 	            jump done;
@@ -87,7 +87,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer n = llGetUnixTime() * 0 + 1;
+	        integer n = $no_fold(1);
 	        if (n) {
 	            changer();
 	            jump mid;

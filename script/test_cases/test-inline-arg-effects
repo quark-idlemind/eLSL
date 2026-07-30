@@ -19,7 +19,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer x = llGetUnixTime() * 0 + 1;
+	        integer x = $no_fold(1);
 	        integer r = twice(x += 4);
 	        llOwnerSay((string)r + " " + (string)x);
 	    }
@@ -35,7 +35,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer x = llGetUnixTime() * 0;
+	        integer x = $no_fold(0);
 	        integer r = twice(x = 7);
 	        llOwnerSay((string)r + " " + (string)x);
 	    }
@@ -51,7 +51,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer x = llGetUnixTime() * 0 + 2;
+	        integer x = $no_fold(2);
 	        integer r = twice(++x);
 	        llOwnerSay((string)r + " " + (string)x);
 	    }
@@ -67,7 +67,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer x = llGetUnixTime() * 0 + 9;
+	        integer x = $no_fold(9);
 	        integer r = twice(--x);
 	        llOwnerSay((string)r + " " + (string)x);
 	    }
@@ -102,7 +102,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer n = llGetUnixTime() * 0;
+	        integer n = $no_fold(0);
 	        llOwnerSay(describe(n + 1, n + 2, n + 3));
 	        llOwnerSay(describe(n + 4, n + 5, n + 6));
 	        llOwnerSay(describe(n + 7, n + 8, n + 9));
@@ -124,7 +124,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer n = llGetUnixTime() * 0;
+	        integer n = $no_fold(0);
 	        llOwnerSay(mid(n));
 	        llOwnerSay(mid(n + 10));
 	        llOwnerSay(mid(n + 20));

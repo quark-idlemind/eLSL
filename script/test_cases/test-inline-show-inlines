@@ -22,7 +22,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer x = llGetUnixTime() * 0 + 3;
+	        integer x = $no_fold(3);
 	        llOwnerSay((string)mid(x));
 	        llOwnerSay((string)mid(x + 5));
 	    }
@@ -60,7 +60,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer n = llGetUnixTime() * 0 + 1;
+	        integer n = $no_fold(1);
 	        if (n) {
 	            changer();
 	            llOwnerSay("after");

@@ -46,7 +46,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer k = llGetUnixTime() * 0 + 5;
+	        integer k = $no_fold(5);
 	        llOwnerSay((string)(say(k) + 1));
 	    }
 	}
@@ -96,7 +96,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer k = llGetUnixTime() * 0 + 4;
+	        integer k = $no_fold(4);
 	        llOwnerSay((string)classify(k) + " " + (string)classify(-3));
 	    }
 	}

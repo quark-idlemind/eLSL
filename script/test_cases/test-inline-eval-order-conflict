@@ -25,7 +25,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer j = llGetUnixTime() * 0 + 1;
+	        integer j = $no_fold(1);
 	        llOwnerSay((string)twice(j++) + " " + (string)j);
 	    }
 	}
@@ -40,7 +40,7 @@ INPUT:
 	}
 	default {
 	    state_entry() {
-	        integer j = llGetUnixTime() * 0 + 1;
+	        integer j = $no_fold(1);
 	        llOwnerSay(llDumpList2String([j, twice(j++)], ","));
 	    }
 	}
