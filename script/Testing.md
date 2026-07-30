@@ -280,14 +280,20 @@ Two older devices appear in the suite and are worth recognising:
   the OUTPUT itself must remain visibly non-constant.  Neither replaces the other,
   and there is no reason to convert the existing 484.
 
-  One mechanical constraint reinforces the same split.  The `OUTPUT:` check also
-  compares ASTs, and `$no_fold` is erased at emission -- so if the wrapper is still
-  in the tree around a non-trivial expression when the program is emitted, the
-  expected text reparses as a plain `CompoundExpression` and the comparison cannot
-  match, whatever the text says.  That does not arise when the wrapper collapses to
-  a bare literal (`$no_fold(5)` in an initializer emits `5` and reparses as `5`), but
-  it does when the wrapper survives inside a larger expression.  `_new_*` never has
-  the problem, because the call survives and reparses identically.
+  One mechanical rule covers both, and it is worth stating in general form rather
+  than per device:
+
+  > `OUTPUT:` wants a construct that SURVIVES into the emitted text.  `RESULT:` wants
+  > one that vanishes.
+
+  The `OUTPUT:` check compares ASTs as well as text, so any construct erased at
+  emission is unusable there unless the erasure is idempotent through a reparse.
+  `$no_fold(5)` in an initializer emits `5`, which reparses as `5`, so it is fine;
+  `$no_fold` around anything needing parentheses is not, because the expected text
+  reparses as a `CompoundExpression` the actual tree does not contain.  `_new_*`
+  never has the problem, because the call survives and reparses identically.  That is
+  the same boundary as the guidance above, arrived at from the harness rather than
+  from what the test asserts.
 - A bare `llGetUnixTime()` or `llFrand()` is opaque only because those builtins
   happen not to be foldable.  Nothing declares that, so a future fold could take it
   away silently.  Prefer `$no_fold`.

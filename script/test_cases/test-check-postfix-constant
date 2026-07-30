@@ -1,0 +1,43 @@
+// Coverage: CheckUndefined's *Postfix increment-a-constant arm
+// (optimize-check.go), 2 statements.
+//
+// There are TWO copies of this diagnostic, one per node kind, and telling them
+// apart is the whole point of this file.  `test-builtin-constants` already has
+// `PI++` and asserts "cannot increment a constant" -- but it covers the *Prefix*
+// arm, because the compiler NORMALISES a bare `x++` statement to `++x` when the
+// value is discarded.  Measured, not assumed: that test covers L904-908 and leaves
+// L900-903 at zero.
+//
+// So the *Postfix* arm is reached only when the post-increment's VALUE IS USED,
+// which is exactly when it cannot be normalised away.  `(string)(K++)` does that.
+//
+// This was worth getting right because an earlier attempt at this file guessed the
+// mapping from the message text instead of measuring it, wrote six cases that
+// duplicated four existing tests, closed zero statements, and was deleted.  The
+// rule that came out of it: confirm which BLOCK a probe covers before writing the
+// case, not after.
+//
+// Both verbs are here because the message is built with incDecVerb(t.Op), so
+// "decrement" exercises a branch "increment" does not.
+
+NAME:	post-incrementing a constant is rejected when the value is used
+INPUT:
+	$const K = 5;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(K++));
+	    }
+	}
+ERROR:
+	cannot increment a constant
+
+NAME:	post-decrementing a constant is rejected when the value is used
+INPUT:
+	$const K = 5;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(K--));
+	    }
+	}
+ERROR:
+	cannot decrement a constant

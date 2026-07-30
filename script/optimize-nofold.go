@@ -103,11 +103,14 @@ func (s *Script) CheckNoFold(before noFoldCensus) {
 		return true
 	})
 
+	// No nil-child guard: the grammar production always supplies an expression, so
+	// a NoFold with a nil child cannot be built from source -- Skip() already treats
+	// it as the impossible case.  A defensive check here would be a statement nothing
+	// executes, and it is not needed for safety either: a nil Expression converts to
+	// a nil Node, which is a valid map key, so the lookup simply misses and reports
+	// nothing.
 	bypassed := 0
 	for _, child := range before.children {
-		if child == nil {
-			continue
-		}
 		if reachable[Node(child)] && !wrapped[child] {
 			bypassed++
 		}
