@@ -279,6 +279,15 @@ Two older devices appear in the suite and are worth recognising:
   So: `$no_fold` when you need a runtime value or valid emitted LSL; `_new_*` when
   the OUTPUT itself must remain visibly non-constant.  Neither replaces the other,
   and there is no reason to convert the existing 484.
+
+  One mechanical constraint reinforces the same split.  The `OUTPUT:` check also
+  compares ASTs, and `$no_fold` is erased at emission -- so if the wrapper is still
+  in the tree around a non-trivial expression when the program is emitted, the
+  expected text reparses as a plain `CompoundExpression` and the comparison cannot
+  match, whatever the text says.  That does not arise when the wrapper collapses to
+  a bare literal (`$no_fold(5)` in an initializer emits `5` and reparses as `5`), but
+  it does when the wrapper survives inside a larger expression.  `_new_*` never has
+  the problem, because the call survives and reparses identically.
 - A bare `llGetUnixTime()` or `llFrand()` is opaque only because those builtins
   happen not to be foldable.  Nothing declares that, so a future fold could take it
   away silently.  Prefer `$no_fold`.

@@ -264,3 +264,52 @@ INPUT:
 	}
 ERROR:
 	key && integer: invalid type combination
+
+// ------------------------------------- the same question for `!` (fixNotPrefix)
+//
+// `!x` on a non-integer operand is the negated counterpart: fixNotPrefix rewrites
+// it to a comparison AGAINST the zero value -- `s == ""`, `l == []`,
+// `v == <0,0,0>`, `r == <0,0,0,1>` -- where fixBoolBinop produces `!=`.  Four arms,
+// one per type, none of them exercised, and uncovered for the same reason: a
+// constant operand folds before Rewrite sees it, so each needs $no_fold.
+//
+// The `==` is the whole assertion.  An arm that emitted `!=` here would invert
+// every `!` on a non-integer operand, and the shapes are otherwise identical to the
+// fixBoolBinop cases above.
+NAME:	the not-prefix on non-integer operands becomes a comparison against zero
+INPUT:
+	default {
+	    state_entry() {
+	        string s = $no_fold("a");
+	        list l = $no_fold([1]);
+	        vector v = $no_fold(<1.0, 0.0, 0.0>);
+	        rotation r = $no_fold(<0.0, 0.0, 0.0, 1.0>);
+	        if (!s) { llOwnerSay("s"); }
+	        if (!l) { llOwnerSay("l"); }
+	        if (!v) { llOwnerSay("v"); }
+	        if (!r) { llOwnerSay("r"); }
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string s = "a";
+	        list l = ((list)1);
+	        vector v = <1, 0, 0>;
+	        rotation r = <0, 0, 0, 1>;
+	        if (s == "") {
+	            llOwnerSay("s");
+	        }
+	        if (l == []) {
+	            llOwnerSay("l");
+	        }
+	        if (v == <0, 0, 0>) {
+	            llOwnerSay("v");
+	        }
+	        if (r == <0, 0, 0, 1>) {
+	            llOwnerSay("r");
+	        }
+	        llOwnerSay("done");
+	    }
+	}

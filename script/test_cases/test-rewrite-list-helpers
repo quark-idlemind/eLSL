@@ -1,0 +1,142 @@
+// Coverage: flattenListChain and exprWriteSet/listElemReorderSafe
+// (optimize-rewrite.go) -- the helpers behind the list-chain folds.
+
+// ------------------------------------------------------------ flattenListChain
+//
+// flattenListChain turns a list EXPRESSION into its element list, or returns nil
+// when the structure cannot be determined.  Two of its arms were untested, and they
+// are the two that decide whether a chain fold happens at all.
+
+// `(list)X` where X is already a list is an identity cast, and the inner expression
+// is flattened instead of being treated as a single element.  Without that arm the
+// cast would look like a one-element chain and the count would be wrong -- here it
+// would fold to 1 rather than 2.
+NAME:	an identity list cast is flattened through, not counted as one element
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llGetListLength((list)([1] + [2])));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("2");
+	    }
+	}
+
+// When the right-hand side of a `+` is a list whose structure is NOT known,
+// flattening fails and the fold must be refused.  Returning a partial element list
+// here would fold against the wrong indices.
+//
+// This case uses `_new_list` rather than `$no_fold`, for the reason Testing.md
+// gives: the assertion is that the call was NOT folded, so the emitted text must
+// stay visibly non-constant.  A `$no_fold` would also work as a barrier but erases
+// to `((list)5)` at emission, and the harness compares ASTs -- the expected text
+// reparses as a CompoundExpression while the tree still holds a NoFold, so the
+// comparison cannot match.  Any OUTPUT case whose emitted text would contain an
+// erased `$no_fold` wrapper has that problem; `_new_*` does not, because the call
+// survives and reparses identically.
+NAME:	a chain ending in an opaque list is not folded
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llList2Integer((list)1 + _new_list([5]), 1));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llList2Integer((list)1 + _new_list((list)5), 1));
+	    }
+	}
+
+NAME:	the unfolded opaque chain still selects the right element
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llList2Integer((list)1 + _new_list([5]), 1));
+	    }
+	}
+RESULT:
+	5
+
+// ------------------------------------------ exprWriteSet / listElemReorderSafe
+//
+// A list literal `[a, b]` can be rewritten to the smaller chain form
+// `(list)a + b`, but the chain form evaluates its operands RIGHT-TO-LEFT while the
+// literal evaluates left-to-right.  So the rewrite is only safe when moving the
+// side-effecting element past the others cannot be observed.
+//
+// listElemReorderSafe asks exprWriteSet which variables the effecting element
+// writes, and refuses when any other element reads one of them.  The `*Prefix`
+// INC_OP/DEC_OP arm of exprWriteSet -- the one that reports `++x` as writing x --
+// was untested, and so was the refusal it feeds.
+//
+// These two cases are the same program with one character changed, which is what
+// makes them a discriminating pair.
+
+// Nothing else reads x, so the reorder is safe and the chain form is used.
+NAME:	a prefix increment element allows the chain rewrite when nothing reads it
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = $no_fold(1);
+	        list l = [++x, 7];
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = 1;
+	        list l = (list)(++x) + 7;
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+
+// The other element READS x, which `++x` writes.  Under the chain form's
+// right-to-left order that read would happen BEFORE the increment and see 1
+// instead of 2, so the literal must be kept.  The RESULT below is what would
+// change if this refusal were lost: "2, 1" instead of "2, 2".
+NAME:	a prefix increment element blocks the chain rewrite when another element reads it
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = $no_fold(1);
+	        list l = [++x, x];
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = 1;
+	        list l = [++x, x];
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+
+NAME:	the kept literal evaluates its elements left to right
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = $no_fold(1);
+	        list l = [++x, x];
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+RESULT:
+	2, 2
+
+NAME:	the reordered chain still produces the same list
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = $no_fold(1);
+	        list l = [++x, 7];
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+RESULT:
+	2, 7
