@@ -29,7 +29,22 @@
 //   - a bare `i++` statement NORMALISES to `++i`, so foldEvalWrite's *Postfix* arm
 //     cannot be reached by an increment statement at all; and unlike the analogous
 //     arm in optimize-check.go, the value-used form does not help here, because this
-//     arm requires the statement itself to BE the postfix;
+//     arm requires the statement itself to BE the postfix.
+//
+//     WHERE that happens, traced by arm64 and worth having because it turns a shape
+//     hunt into a fact: only the parser and the generated Clone ever build a
+//     *Postfix -- no optimizer pass synthesises one -- and the normalisation is
+//     `mathStmt` (optimize-math.go), called from `Rewrite()`.  In both optimize
+//     loops `Rewrite()` runs BEFORE `FoldWriteChains()`, which is what calls
+//     foldEvalWrite.  So every statement-level *Postfix is already a *Prefix by the
+//     time this code sees the tree, and a value-used postfix is not a statement.
+//
+//     Still ATTEMPTED rather than PROVEN: the same argument shape was wrong about
+//     blockBody and about the *For arms, both times because one production or one
+//     earlier pass opted out.  The hole to check before upgrading it is whether
+//     anything can put a *Postfix directly under an *AStatement AFTER Rewrite() has
+//     run -- an inlined clone is the candidate, since Clone is the other
+//     constructor;
 //   - a vector with straight-line field writes folds by propagation, as below.
 //
 // The cases are kept because they assert real semantics that nothing else pins --

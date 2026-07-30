@@ -1,0 +1,158 @@
+// Coverage: ExpandAlias and ExpandPragmas (optimize-expand.go).
+//
+// These are the FIRST passes in the pipeline with uncovered lines -- picked by
+// walking the optimize loop in execution order rather than by file size.  That
+// ordering matters: a pass this early has nothing upstream that can intercept the
+// shape under test, which is what defeated several attempts further down the
+// pipeline where an earlier pass had already consumed the construct.
+
+// ------------------------------------------------------------------ ExpandAlias
+//
+// `$alias NEW = OLD;` makes NEW another spelling of OLD, and the substitution has a
+// separate arm per declaration kind.  The *Variable* and *Function* arms were both
+// unexercised: an alias to a user VARIABLE, and to a user FUNCTION.
+//
+// The emitted program is the assertion -- every alias resolves back to the original
+// name, so nothing named V or F survives.
+NAME:	an alias to a variable and to a function both resolve to the original
+INPUT:
+	integer myVar;
+	integer myFn() {
+	    return 1;
+	}
+	$alias V = myVar;
+	$alias F = myFn;
+	default {
+	    state_entry() {
+	        V = 5;
+	        llOwnerSay((string)(V + F()));
+	    }
+	}
+OUTPUT:
+	integer myVar;
+	integer myFn() {
+	    return 1;
+	}
+	default {
+	    state_entry() {
+	        myVar = 5;
+	        llOwnerSay((string)(myVar + myFn()));
+	    }
+	}
+
+NAME:	the aliased variable and function behave as the originals
+INPUT:
+	integer myVar;
+	integer myFn() {
+	    return 1;
+	}
+	$alias V = myVar;
+	$alias F = myFn;
+	default {
+	    state_entry() {
+	        V = 5;
+	        llOwnerSay((string)(V + F()));
+	    }
+	}
+RESULT:
+	6
+
+// ---------------------------------------------------------------- ExpandPragmas
+//
+// The three side-effect pragmas each name an identifier that must exist, and each
+// has its own diagnostic.  All three were unexercised.
+//
+// They are separate cases rather than one program because a single compile reports
+// the first and the messages differ only in the pragma name -- exactly the shape
+// where one assertion could pass while another regressed.
+
+NAME:	noSideEffect naming an identifier that does not exist is reported
+INPUT:
+	$noSideEffect(nosuchfn);
+	default {
+	    state_entry() {
+	        llOwnerSay("x");
+	    }
+	}
+ERROR:
+	$noSideEffect: unknown identifier nosuchfn
+
+NAME:	hasSideEffect naming an identifier that does not exist is reported
+INPUT:
+	$hasSideEffect(nosuchfn);
+	default {
+	    state_entry() {
+	        llOwnerSay("x");
+	    }
+	}
+ERROR:
+	$hasSideEffect: unknown identifier nosuchfn
+
+NAME:	reference naming an identifier that does not exist is reported
+INPUT:
+	$reference(nosuchfn);
+	default {
+	    state_entry() {
+	        llOwnerSay("x");
+	    }
+	}
+ERROR:
+	$reference: unknown identifier nosuchfn
+
+// ONE ARM NOT REACHED, measured: ExpandAlias's `case *Variable` (optimize-expand.go
+// L40-41) stays dark.  The alias above resolves through the *LValue* path -- a
+// global read or write -- not through *Variable*, which in this AST is a function
+// PARAMETER node.  Reaching it needs a parameter whose NAME is an alias name, which
+// is a collision rather than a use, so it may not be constructible from sensible
+// source.  Not pursued; the `case *Function` arm beside it IS covered by the case
+// above, which is the half a reader is likely to care about.
+
+// -------------------------------------------------------- ExpandLen: $char guard
+//
+// `$char(N)` folds to a string literal, EXCEPT for characters that do not survive
+// as literal bytes in LSL source.  That guard exists because folding them was a real
+// miscompile: `\t` is four spaces and `\r` is a bare `r` in an LSL literal, so
+// folding llChar(9) or llChar(13) into the text emitted the wrong bytes.
+//
+// The guard block was unexercised.  The pair below is the assertion: 9 and 13 must
+// stay as calls, and an ordinary character must still fold, or the guard would be
+// indistinguishable from simply never folding.
+NAME:	char folds an ordinary character but not tab or carriage return
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay($char(65) + "|");
+	        llOwnerSay($char(9) + "|");
+	        llOwnerSay($char(13) + "|");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("A|");
+	        llOwnerSay(llChar(9) + "|");
+	        llOwnerSay(llChar(13) + "|");
+	    }
+	}
+
+// The unfolded calls must still produce the right characters at runtime -- that is
+// what makes the guard a fix rather than a refusal.
+NAME:	the unfolded tab and carriage return still produce their characters
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[" + $char(9) + "]");
+	        llOwnerSay("[" + $char(65) + "]");
+	    }
+	}
+RESULT:
+	[	]
+	[A]
+
+// ARITY AND TYPE ARE GRAMMAR-ENFORCED, so ExpandLen's own checks for them are
+// shadowed and are not tested here.  Verified rather than assumed:
+//     $char()          -> syntax error: unexpected ')', expecting INTEGER_CONSTANT
+//     $char(65, 66)    -> syntax error: unexpected ','
+//     $char("x")       -> syntax error: unexpected STRING_CONSTANT
+// The production takes exactly one INTEGER_CONSTANT, so "$char requires 1 parameter"
+// and "$char requires an integer constant" cannot be produced from source.
