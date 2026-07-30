@@ -1,0 +1,242 @@
+// Coverage: tryFoldNonConstList's bail conditions (optimize-fold.go).
+//
+// The optimization inlines a local LIST variable whose initializer is non-constant
+// but side-effect-free, when the variable is read exactly once and nothing the
+// initializer depends on changes in between.  `list l = [a]; ... llList2CSV(l)`
+// becomes `llList2CSV((list)a)` and the declaration goes away.
+//
+// The fold itself was covered; every REFUSAL was not, and the refusals are where the
+// correctness lives -- each one is a case where inlining would move a read across
+// something that changes its answer.  Each case below is paired with the RESULT that
+// would change if the bail were lost.
+//
+// The initializers use $no_fold so the value stays non-constant; a constant one is
+// handled by a different path entirely.
+
+NAME:	a single-read list initializer is inlined at its read site
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = $no_fold(3);
+	        list l = [a];
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = 3;
+	        llOwnerSay(llList2CSV((list)a));
+	    }
+	}
+
+// A dependency written between the declaration and the read.  Inlining would move
+// the read of `a` past `a = 9` and print 9 instead of 3 -- the RESULT is the whole
+// point of the guard.
+NAME:	a list is not inlined past a write to something it depends on
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = $no_fold(3);
+	        list l = [a];
+	        a = 9;
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = 3;
+	        list l = (list)a;
+	        a = 9;
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+
+NAME:	the un-inlined list still holds the value from before the write
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = $no_fold(3);
+	        list l = [a];
+	        a = 9;
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+RESULT:
+	3
+
+// A LIVE label between declaration and read.  A label is a join point: a jump may
+// arrive there having bypassed the declaration or a dependency write, so the
+// straight-line dependency analysis no longer holds and the fold must be refused.
+//
+// The label has to be reachable by an actual jump -- a dead label is elided before
+// this runs, and an earlier version of this case folded anyway for that reason.
+NAME:	a list is not inlined across a label that a jump can reach
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = $no_fold(3);
+	        integer c = $no_fold(1);
+	        list l = [a];
+	        if (c) jump lbl;
+	        llOwnerSay("mid");
+	        @lbl;
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = 3;
+	        integer c = 1;
+	        list l = (list)a;
+	        if (c) {
+	            jump lbl;
+	        }
+	        llOwnerSay("mid");
+	        @ lbl;
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+
+NAME:	the jump skips the middle statement and the list still reads correctly
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = $no_fold(3);
+	        integer c = $no_fold(1);
+	        list l = [a];
+	        if (c) jump lbl;
+	        llOwnerSay("mid");
+	        @lbl;
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+RESULT:
+	3
+
+// A GLOBAL dependency plus a call that can write globals.  The syntactic dependency
+// scan cannot see inside poke(), so a global in the initializer plus any
+// global-writing call between declaration and read is treated as a possible write.
+//
+// This is the conservative arm: poke() does write G, so refusing is also the correct
+// answer here, and the RESULT shows why -- inlining would read G after the increment
+// and print 1 instead of 0.
+NAME:	a list depending on a global is not inlined across a global-writing call
+INPUT:
+	integer G;
+	integer poke() {
+	    G = G + 1;
+	    return 0;
+	}
+	default {
+	    state_entry() {
+	        list l = [G];
+	        poke();
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+OUTPUT:
+	integer G;
+	integer poke() {
+	    ++G;
+	    return 0;
+	}
+	default {
+	    state_entry() {
+	        list l = (list)G;
+	        poke();
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+
+NAME:	the un-inlined global list holds the value from before the call
+INPUT:
+	integer G;
+	integer poke() {
+	    G = G + 1;
+	    return 0;
+	}
+	default {
+	    state_entry() {
+	        list l = [G];
+	        poke();
+	        llOwnerSay(llList2CSV(l));
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	0
+	1
+
+// The two arms above concern statements BETWEEN the declaration and the read.  These
+// two concern the READ STATEMENT ITSELF, which is a separate pair of checks, and the
+// distinction is easy to miss: my first attempt at this file put the interfering call
+// and the write on their own lines, which is caught earlier by the
+// between-statements scan and closes nothing here.
+
+// The global-writing call is INSIDE the read statement, so the between-statements
+// scan never sees it.  LSL evaluates binary operands right-to-left, so poke() runs
+// BEFORE llList2CSV(l) -- inlining `(list)G` into that expression would read G after
+// the increment.
+NAME:	a global-dependent list is not inlined when the read statement itself can write globals
+INPUT:
+	integer G;
+	integer poke() {
+	    G = G + 1;
+	    return 0;
+	}
+	default {
+	    state_entry() {
+	        list l = [G];
+	        llOwnerSay(llList2CSV(l) + (string)poke());
+	    }
+	}
+OUTPUT:
+	integer G;
+	integer poke() {
+	    ++G;
+	    return 0;
+	}
+	default {
+	    state_entry() {
+	        list l = (list)G;
+	        llOwnerSay(llList2CSV(l) + (string)poke());
+	    }
+	}
+
+// The read statement also WRITES the variable: `l = l + [1]` both reads and assigns
+// l, so it is not the single-read shape the fold requires.
+NAME:	a list is not inlined when its read statement also assigns to it
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = $no_fold(3);
+	        list l = [a];
+	        l = l + [1];
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = 3;
+	        list l = (list)a;
+	        l = l + (list)1;
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+
+NAME:	the self-assigning list accumulates correctly
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = $no_fold(3);
+	        list l = [a];
+	        l = l + [1];
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+RESULT:
+	3, 1
