@@ -1,0 +1,88 @@
+// Coverage: MergeVars' `$reference` guards (optimize-varmerge.go:131, :393, :410).
+//
+// METHOD NOTE, because it is the point of this file.  Six constructed programs
+// across two earlier batches failed to reach any MergeVars block.  Reading the pass
+// answered it in two lines, and both were preconditions no amount of writing
+// plausible LSL would have found:
+//
+//     :67   if !s.lexer.pragmas["merge-vars"] { return }     the pass is OPT-IN
+//     :367  if len(params) == 0 { return true }              phase 2 needs a parameter
+//
+// The third precondition is the interesting one.  All three guards test
+// `Source.Referenced`, and `Referenced` has nothing to do with a variable being
+// read: it is set in exactly two places, both of them the `$reference(name)`
+// declaration.  So the guard means "the user pinned this name", not "this name is
+// used" -- and the only way to reach it is to write `$reference`.
+//
+// MergeVars reuses one stack slot for variables whose lifetimes do not overlap.
+// `$reference` exists to say "leave this alone", so these three guards are what
+// makes the directive mean anything here.  Untested, `$reference` on a local or a
+// parameter would have silently stopped working under `#pragma merge-vars`.
+
+// -------------------------------------------------- phase 1: a pinned local
+//
+// Phase 1 merges locals declared in sibling scopes.  A `$reference`d local must be
+// left out of that entirely.  The two sibling blocks give phase 1 something it CAN
+// merge, so the case is not vacuous -- the pass runs and does work, and `pinned` is
+// excluded from it.
+NAME:	a $reference'd local is excluded from sibling-scope merging
+INPUT:
+	#pragma merge-vars
+	f(integer p) {
+	    integer pinned = $no_fold(5);
+	    $reference(pinned);
+	    llOwnerSay((string)pinned);
+	    llOwnerSay((string)p);
+	    integer a = $no_fold(1);
+	    llOwnerSay((string)a);
+	}
+	default {
+	    state_entry() {
+	        f(9);
+	    }
+	}
+RESULT:
+	5
+	9
+	1
+
+// ------------------------------------------------ phase 2: a pinned parameter
+//
+// Phase 2 reuses a PARAMETER's slot for a later local of the same type, once the
+// parameter is dead.  A `$reference`d parameter must keep its slot.
+//
+// Both values are printed after the point where the merge would otherwise happen,
+// so a lost guard shows up as one clobbering the other rather than as a compile
+// failure -- which is why this is a RESULT case and not an OUTPUT one.
+NAME:	a $reference'd parameter does not have its slot reused
+INPUT:
+	#pragma merge-vars
+	g(integer q) {
+	    $reference(q);
+	    llOwnerSay((string)q);
+	    integer a = $no_fold(1);
+	    llOwnerSay((string)a);
+	}
+	default {
+	    state_entry() {
+	        g(7);
+	    }
+	}
+RESULT:
+	7
+	1
+
+// ================================================================
+// TWO MORE IN THIS PASS, NOT REACHED, both measured.
+//
+// `vd.StructName != ""` (:134 and the same clause at :393) cannot be true here.
+// ExpandStructs runs in Translate and lowers every struct declaration to a plain
+// list, clearing the field as it goes -- `optimize-expand-struct.go:363`,
+// `v.StructName = "" // mark as lowered`.  MergeVars runs much later, inside
+// Optimize, so by the time it looks there are no struct-typed decls left.  A
+// top-level `$struct P s = {X: 3};` in a merge-vars body was tried and confirms it:
+// the program compiles and runs correctly and the clause stays dark.
+//
+// `param.Source == nil || param.Type == 0` (:407) is defensive -- a parameter with
+// no Source or no type.  Not attempted; nothing in the pass or the grammar suggests
+// a way to build one.

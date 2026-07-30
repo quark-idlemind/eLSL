@@ -1,0 +1,73 @@
+NAME:	w1 a struct decl in a merge-vars body
+INPUT:
+	#pragma merge-vars
+	$struct P {
+	    X integer
+	}
+	f() {
+	    $struct P p = {X: 1};
+	    llOwnerSay((string)p.X);
+	    {
+	        integer a = $no_fold(1);
+	        llOwnerSay((string)a);
+	    }
+	    {
+	        integer b = $no_fold(2);
+	        llOwnerSay((string)b);
+	    }
+	}
+	default {
+	    state_entry() {
+	        f();
+	    }
+	}
+RESULT:
+	1
+	1
+	2
+
+NAME:	w2 an unreferenced parameter beside mergeable locals
+INPUT:
+	#pragma merge-vars
+	f(integer unused) {
+	    {
+	        integer a = $no_fold(1);
+	        llOwnerSay((string)a);
+	    }
+	    {
+	        integer b = $no_fold(2);
+	        llOwnerSay((string)b);
+	    }
+	}
+	default {
+	    state_entry() {
+	        f(9);
+	    }
+	}
+RESULT:
+	1
+	2
+
+NAME:	w3 a referenced parameter beside mergeable locals
+INPUT:
+	#pragma merge-vars
+	f(integer used) {
+	    llOwnerSay((string)used);
+	    {
+	        integer a = $no_fold(1);
+	        llOwnerSay((string)a);
+	    }
+	    {
+	        integer b = $no_fold(2);
+	        llOwnerSay((string)b);
+	    }
+	}
+	default {
+	    state_entry() {
+	        f(9);
+	    }
+	}
+RESULT:
+	9
+	1
+	2
