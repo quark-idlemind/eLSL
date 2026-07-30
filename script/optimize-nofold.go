@@ -12,13 +12,32 @@ package script
 // on that barrier quietly reverts to being a constant-fold test, still green.
 // This file converts that silence into a compile error.
 //
-// Scope: this catches REMOVAL only.  A pass that merely looks THROUGH the wrapper
-// -- a `case *NoFold:` added to one of the six constant evaluators -- leaves every
-// node in place, so the count does not drop and this check stays quiet.  That case
-// is nofold_test.go's job, and all six switches are pinned there by mutation.
+// VOCABULARY, because an earlier revision of this header used the opposite sense of
+// the word and contradicted the function below within one commit -- in the one file
+// whose whole subject is claims drifting away from code:
+//
+//	BYPASS    the wrapper is gone but the expression it guarded is STILL in the
+//	          tree and still being optimized.  This is what this file reports.  A
+//	          pass that unwraps a NoFold, or does Replace(parent, child), does it.
+//	LOOK-THROUGH
+//	          the wrapper is intact but a constant evaluator was taught to see past
+//	          it -- a `case *NoFold:` added to one of the six.  Every node stays in
+//	          place, so this file cannot see it; that is nofold_test.go's job, and
+//	          all six switches are pinned there by mutation.
+//	DELETION  the surrounding code went away and took the guarded expression with
+//	          it.  Legitimate, common, and must NOT be reported: dead-code
+//	          elimination does it, and reporting it refused valid programs.
 //
 // The census is taken before Translate (so it covers forced inlining, which runs
 // there and runs even under --noopt) and checked after Optimize.
+//
+// WHAT THIS CHECK IS NOT.  It is not complete, and the incompleteness is a chosen
+// trade rather than an oversight.  The census records child POINTERS, so a pass that
+// rewrites the child in place AND unwraps it leaves no recorded pointer reachable
+// and nothing is reported -- a false negative.  The count-based version it replaced
+// had the opposite risk, a false positive, and refused valid programs.  For a check
+// that aborts the compile that is the correct direction to be wrong in, but the
+// guard should not be described as catching every bypass.
 
 // noFoldCensus records, for each NoFold in the tree, the CHILD expression it
 // wraps.  Identity of the child is what makes the check precise: see CheckNoFold.

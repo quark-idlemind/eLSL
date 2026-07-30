@@ -1,0 +1,104 @@
+// Coverage: the smaller remaining arms of optimize-rewrite.go -- one shape each,
+// grouped because they are unrelated to one another.
+
+// listFuncElemType maps a list accessor to the type its result must be cast to.
+// The QUATERNION arm (llList2Rot / llList2Quaternion) was the only one untested, so
+// a chain fold selecting a rotation element had never had its cast checked.  The
+// printed value is the assertion: a missing or wrong cast would not produce a
+// well-formed rotation.
+NAME:	a chain fold selecting a rotation element carries the rotation type
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llList2Rot((list)ZERO_ROTATION + (list)1, 0));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("<0.00000, 0.00000, 0.00000, 1.00000>");
+	    }
+	}
+
+// branchElided asks whether a branch is effectively empty, and its
+// *EmptyStatement/*NoStatement arm was unexercised.  A bare `;` as the then-branch
+// is the shortest way to produce one.  The optimizer elides the empty branch and
+// flips the condition, which is why the emitted test is `!x` rather than `x` --
+// that inversion is the assertion, and it is also what makes the RESULT below
+// meaningful.
+NAME:	an if with an empty then-branch is elided and the condition flipped
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = $no_fold(1);
+	        if (x) ; else llOwnerSay("e");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = 1;
+	        if (!x) {
+	            llOwnerSay("e");
+	        }
+	    }
+	}
+
+// The flip must preserve which branch runs.  x is 1, so the else branch must NOT
+// run: an inverted condition would print "e".
+NAME:	the flipped condition still selects the same branch
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = $no_fold(1);
+	        if (x) ; else llOwnerSay("e");
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	done
+
+// foldConstSlice folds llSubStringIndex when BOTH the haystack and the needle are
+// compile-time constants.  The needle is checked separately, and that check was
+// untested: with an opaque needle the fold must be refused rather than computed
+// against whatever the expression looks like.
+NAME:	llSubStringIndex folds only when both arguments are constant
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llSubStringIndex("hello", "ll"));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("2");
+	    }
+	}
+
+NAME:	llSubStringIndex is not folded when the needle is not constant
+INPUT:
+	default {
+	    state_entry() {
+	        string p = $no_fold("ll");
+	        llOwnerSay((string)llSubStringIndex("hello", p));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string p = "ll";
+	        llOwnerSay((string)llSubStringIndex("hello", p));
+	    }
+	}
+
+NAME:	the unfolded llSubStringIndex computes the same index at runtime
+INPUT:
+	default {
+	    state_entry() {
+	        string p = $no_fold("ll");
+	        llOwnerSay((string)llSubStringIndex("hello", p));
+	    }
+	}
+RESULT:
+	2
