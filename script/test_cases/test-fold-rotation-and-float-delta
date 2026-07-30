@@ -1,0 +1,75 @@
+// Write-chain folding of a ROTATION's components, and of ++/-- on a float.
+//
+// FoldWriteChains folds a local whose whole write chain is constant-computable.
+// Its component-write helper foldSetField has separate arms for *Vector and
+// *Quaternion, and the vector ones were already covered while the quaternion
+// `y` and `z` arms were not -- the suite folds vectors component-wise but never
+// a rotation.  Likewise foldApplyDelta's *FloatConstant arm: ++/-- was only ever
+// folded on integers.
+//
+//	rot r = <0,0,0,1>; r.y = ...;   -> foldSetField  case *Quaternion, "y"
+//	rot r = <0,0,0,1>; r.z = ...;   -> foldSetField  case *Quaternion, "z"
+//	float f = 1.5; f++;             -> foldApplyDelta case *FloatConstant
+//
+// The float delta is the one worth asserting a value for rather than just
+// reaching: ++ on a float is a STORE, so the double-precision add is narrowed
+// through float32 (D46), and foldApplyDelta calls f32Store for exactly that
+// reason.  1.5 and 0.25 are exact in binary32, so the arithmetic here is
+// unambiguous and the case would still be correct if the narrowing rule changed;
+// the third case uses a value that is NOT exact so the narrowing is observable.
+//
+// RESULT runs the script twice, once under #pragma no-optimize, so each case
+// also pins that folding does not change the answer.
+
+NAME:	fold a rotation's y and z components
+INPUT:
+	default {
+	    state_entry() {
+	        rotation r = <0.0, 0.0, 0.0, 1.0>;
+	        r.y = 0.25;
+	        r.z = 0.5;
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	<0.00000, 0.25000, 0.50000, 1.00000>
+
+NAME:	fold ++ and -- on a float
+INPUT:
+	default {
+	    state_entry() {
+	        float f = 1.5;
+	        f++;
+	        float g = 10.25;
+	        g--;
+	        llOwnerSay((string)f + " " + (string)g);
+	    }
+	}
+RESULT:
+	2.500000 9.250000
+
+NAME:	float ++ narrows through the float32 store
+INPUT:
+	default {
+	    state_entry() {
+	        float f = 0.1;
+	        f++;
+	        llOwnerSay((string)f);
+	    }
+	}
+RESULT:
+	1.100000
+
+NAME:	fold a rotation's s component alongside y and z
+INPUT:
+	default {
+	    state_entry() {
+	        rotation r = <1.0, 2.0, 3.0, 4.0>;
+	        r.y = 20.0;
+	        r.z = 30.0;
+	        r.s = 40.0;
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	<1.00000, 20.00000, 30.00000, 40.00000>
