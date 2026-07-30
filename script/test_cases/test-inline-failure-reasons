@@ -1,11 +1,16 @@
-// Coverage: inlineFailureReason's two switch arms, plus autoInLoopCond and
+// Coverage: inlineFailureReason's switch arms, plus autoLoopExprSlot and
 // autoEnclosingStmtInBlock.
 //
 // $inline is a promise: the function is inlined or the compiler explains why
-// not.  Three sites can refuse -- a loop condition (re-evaluated every
-// iteration, so there is nowhere to put the body's statements), a braceless
-// if/while/for/do body (the statements would land outside it), and a call with
-// no enclosing block at all.  Each has its own message; none was exercised.
+// not.  Three sites can refuse -- a loop-evaluated expression (re-evaluated
+// every iteration, so there is nowhere to put the body's statements), a
+// braceless if/while/for/do body (the statements would land outside it), and a
+// call with no enclosing block at all.  Each has its own message; none was
+// exercised.
+//
+// The first of those covers four distinct slots, and autoLoopExprSlot names the
+// one it found rather than calling them all conditions: a while condition, a
+// do-while condition, a for condition, and a for POST expression.
 //
 // The bodies below all need STATEMENTS to inline -- a local declaration is what
 // makes a body irreducible to a single expression -- which is the precondition
@@ -81,7 +86,21 @@ OUTPUT:
 // bare statement body would make them live, and the alternative to bailing is a
 // miscompile (the body's side effects hoisted out of the conditional).
 
-NAME:	$inline in a for-loop POST expression is refused as a loop condition
+// The post expression is refused for the same reason as a condition -- it is
+// re-evaluated every iteration, so the body's statements have nowhere to go
+// that runs each time -- but it is NOT a condition, and the message used to say
+// it was, sending the reader to look at the wrong clause.  The suggested rewrite
+// differs too: the loop body already runs every iteration, so moving the call
+// there needs no restructuring, whereas a condition has to become `while (1)`
+// plus an explicit $break.
+//
+// This case asserted `loop condition` before, and PASSED even after the message
+// stopped containing that phrase.  The harness formats each error as
+// "<name>:<line>:<col> <message>" using the test's NAME as the filename, and
+// ERROR: is a substring match over that whole string -- so the old NAME, "...is
+// refused as a loop condition", satisfied its own assertion.  Any ERROR: text
+// that also appears in the NAME is vacuous; keep the two disjoint.
+NAME:	$inline in a for-loop POST expression names the post, not the condition
 INPUT:
 	$inline integer step(integer a) {
 	    integer t = a * 2;
@@ -96,4 +115,21 @@ INPUT:
 	    }
 	}
 ERROR:
-	loop condition
+	this is a for-loop post expression, which is re-evaluated every iteration
+
+NAME:	the for-post message suggests the loop body, not a while-1 rewrite
+INPUT:
+	$inline integer step(integer a) {
+	    integer t = a * 2;
+	    return t + 1;
+	}
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 20; i = step(i)) {
+	            llOwnerSay((string)i);
+	        }
+	    }
+	}
+ERROR:
+	Move the call to the end of the loop body

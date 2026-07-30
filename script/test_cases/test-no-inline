@@ -74,7 +74,7 @@ INPUT:
 	integer g;
 	default { state_entry() { while (imax(g, 1) && 0) { g++; } llOwnerSay("done"); } }
 ERROR:
-	this is a loop condition, which is re-evaluated every iteration
+	this is a while-loop condition, which is re-evaluated every iteration
 
 NAME:	the loop-condition message names the function in its suggested rewrite
 INPUT:

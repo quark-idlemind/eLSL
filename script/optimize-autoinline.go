@@ -406,9 +406,15 @@ func inlineFailureReason(c *Call, f *Function) string {
 			return "a void function cannot be used as an expression; call it as its own statement"
 		}
 	}
+	slot := autoLoopExprSlot(c)
 	switch {
-	case autoInLoopCond(c):
-		return "its body needs statements, and this is a loop condition, which is re-evaluated every iteration -- there is nowhere to put them that runs each time.  Rewrite the loop so the call is a statement, e.g. `while (1) { integer t = " + f.Name + "(...); if (!t) $break; ... }`, or drop $inline and let it be a call"
+	case slot == slotForPost:
+		// Same cause as a condition -- re-evaluated every iteration, nowhere to
+		// put the statements -- but a different fix: the loop body already runs
+		// each time, so moving the call there needs no restructuring.
+		return "its body needs statements, and this is " + slot + ", which is re-evaluated every iteration -- there is nowhere to put them that runs each time.  Move the call to the end of the loop body, or drop $inline and let it be a call"
+	case slot != "":
+		return "its body needs statements, and this is " + slot + ", which is re-evaluated every iteration -- there is nowhere to put them that runs each time.  Rewrite the loop so the call is a statement, e.g. `while (1) { integer t = " + f.Name + "(...); if (!t) $break; ... }`, or drop $inline and let it be a call"
 	case !autoEnclosingStmtInBlock(c):
 		return "its body needs statements, and this call is the braceless body of an if/while/for/do, so they would land outside it.  Put that body in braces"
 	}
@@ -1024,31 +1030,53 @@ func autoArgCaptured(p Expression, localNames map[string]bool) bool {
 // single-return case does not reach here: autoSubstituteExpr substitutes its
 // expression in place, which is re-evaluated every iteration and is sound.)
 func autoInLoopCond(n Node) bool {
+	return autoLoopExprSlot(n) != ""
+}
+
+// autoLoopExprSlot names the loop-evaluated position n lies in, for use in a
+// diagnostic, or "" when it is in none.  It is the walk behind autoInLoopCond;
+// the two are kept as one function so a slot can never be treated as
+// re-evaluated by the guard and described as something else by the message.
+//
+// The for-post expression is re-evaluated every iteration exactly as a
+// condition is, so it is disqualifying for the same reason -- but it is not a
+// condition, and saying so sends the reader looking at the wrong clause.
+func autoLoopExprSlot(n Node) string {
 	prev := n
 	cur := n.Parent()
 	for cur != nil {
 		switch t := cur.(type) {
 		case *While:
 			if Node(t.Expr) == prev {
-				return true
+				return slotWhileCond
 			}
 		case *Do:
 			if Node(t.Expr) == prev {
-				return true
+				return slotDoCond
 			}
 		case *For:
 			if t.Expr2 != nil && Node(t.Expr2) == prev {
-				return true
+				return slotForCond
 			}
 			if t.Expr3 != nil && Node(t.Expr3) == prev {
-				return true
+				return slotForPost
 			}
 		}
 		prev = cur
 		cur = cur.Parent()
 	}
-	return false
+	return ""
 }
+
+// The loop-evaluated positions, as autoLoopExprSlot names them in diagnostics.
+// Named rather than written inline because inlineFailureReason has to tell the
+// post expression from the conditions to suggest the right rewrite.
+const (
+	slotWhileCond = "a while-loop condition"
+	slotDoCond    = "a do-while condition"
+	slotForCond   = "a for-loop condition"
+	slotForPost   = "a for-loop post expression"
+)
 
 // autoEnclosingStmtInBlock reports whether the statement that the general
 // inlining strategy would insert before lives directly in a Block, rather than
@@ -1888,6 +1916,33 @@ func autoSubstituteExpr(c *Call, parent Node, expr Expression) bool {
 		// comma-delimited, so no parenthesisation is needed, and each is
 		// evaluated where it stands -- exactly where the call was (R2, extended
 		// to list/vector/rotation literals).
+		for i, e := range t.Exprs {
+			if e == Node(c) {
+				t.Exprs[i] = expr
+				return true
+			}
+		}
+		return false
+	case *ExprList:
+		// A for-init or for-post clause with two or more expressions: the
+		// parser always builds one of these, and optimize-const.go unwraps only
+		// the single-element case, so anything with a comma still has the
+		// ExprList as the call's parent when auto-inline runs.  Substitute in
+		// place for the same reason as *List: the elements are comma-delimited
+		// and each is evaluated where it stands, so the return expression lands
+		// exactly where the call was.  Without this case the call fell to the
+		// default below and dropped into the general strategy, which then
+		// refused it for being in a loop-evaluated position -- so a forced
+		// $inline in `for (...; ...; one(), i++)` was rejected outright while
+		// the identical call in `for (...; ...; one())` inlined.
+		//
+		// A for clause is the only place an ExprList survives into the tree:
+		// the other `expressionlist` productions (call arguments, list
+		// literals, $case labels) copy the elements into their own node and
+		// drop the list.  Verified by instrumenting this arm across the whole
+		// suite -- every firing has a *For as the list's parent.  If that ever
+		// stops being true, re-check that the new context evaluates its
+		// elements in place before letting them through here.
 		for i, e := range t.Exprs {
 			if e == Node(c) {
 				t.Exprs[i] = expr

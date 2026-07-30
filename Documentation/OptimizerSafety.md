@@ -709,6 +709,38 @@ while reviewing a user script; regression: `test-inline-deadstore-cost`.
 Lesson: any new traversal that reads `Binop.Left`/`Right` must handle the
 nil-operand (elided-store) shape, exactly as the display/type methods do.
 
+### Substituting a return expression into a for clause is per-element, not per-slot
+
+`autoSubstituteExpr` handles the simple inline strategy: the callee body is a
+single `return expr`, so the call is replaced by `expr` in place.  That is sound
+wherever the substituted expression is evaluated exactly where the call stood --
+which is why it may be used in a loop-evaluated position (a while/do/for
+condition, a for post) that the general result-variable strategy must refuse.
+
+A for-loop's init and post clauses are `*ExprList` out of the parser.
+`optimize-const.go` unwraps the single-element case, so `for (f(); ...; ...)`
+arrives with the `*For` as the call's parent -- but anything with a comma keeps
+the `*ExprList`, and that type was missing from the switch.  The call then fell
+to the top-level `default` and returned false, so `for (...; ...; f(), i++)`
+kept the call while `for (...; ...; f())` inlined, and a FORCED `$inline` in the
+two-expression form was rejected outright (the general strategy will not touch a
+loop-evaluated slot, so there was no fallback).
+
+The fix enumerates `*ExprList` and substitutes at the matching element index,
+for the same reason as `*List`: the elements are comma-delimited and each is
+evaluated where it stands, so the expression lands exactly where the call was.
+**Substitute at the element, never at the clause.**  Writing to a fixed index --
+or to the `*For` slot -- moves work between clauses: putting the post's
+expression at index 0 of `bump(), i++` drops the `i++`, and the loop never
+terminates.  Regressions: `test-inline-for-slots` (OUTPUT cases discriminate the
+arm; RESULT cases pin init-runs-once vs post-runs-every-iteration, and elslsim's
+loop detector catches the wrong-element form).
+
+Related: a refusal in one of these slots must name the slot it found.
+`autoLoopExprSlot` returns the name and `autoInLoopCond` is defined in terms of
+it, so the guard and the diagnostic cannot disagree -- the for POST used to be
+reported as "a loop condition", sending the reader to the wrong clause.
+
 ### Eliding a jump is safe only at its true fall-through successor
 
 `Optimize1` drops a `jump X` when its fall-through successor is `@X` -- removing

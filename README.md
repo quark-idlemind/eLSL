@@ -853,6 +853,16 @@ evaluate exactly once -- and the same label rewriting.  A `$inline` function
 that cannot be expanded (it is recursive, or it returns `void` yet is used as
 an expression) is a compile error, since its definition is not emitted.
 
+A `$inline` whose body reduces to a single expression can be expanded anywhere,
+including in a loop condition or a `for` init or post clause -- the expression
+is substituted where the call stood, so it is re-evaluated exactly as the call
+was.  A body that needs *statements* (more than one `return`, or a local
+declaration, or an argument that has to be bound to a temporary) needs somewhere
+to put them, and in a repeatedly-evaluated slot there is nowhere that runs each
+time.  That is refused, and the message names the slot it found -- a while
+condition, a do-while condition, a `for` condition, or a `for` post expression
+-- along with the rewrite that fits it.
+
 Mark a function `$no_inline` to do the opposite: it is never inlined, even when
 the `auto-inline` pragma would otherwise find it profitable.  Use this when the
 optimizer's cost estimate is incorrect and inlining would actually increase

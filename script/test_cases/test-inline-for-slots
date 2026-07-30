@@ -1,5 +1,5 @@
-// Coverage: autoSubstituteExpr's *For arms (Expr1 and Expr3), and its
-// top-level default -- the "parent context we cannot handle" bail-out.
+// Coverage: autoSubstituteExpr's *For arms (Expr1 and Expr3) and its *ExprList
+// arm.
 //
 // A for-loop's init and post clauses are ALWAYS an *ExprList straight out of
 // the parser (grammar.y's `FOR '(' expressionlist ';' expression ';'
@@ -9,13 +9,32 @@
 // 1 { Replace(t, t.Exprs[0]) }`), which runs before auto-inline: after it, a
 // one-expression init or post IS the bare Call, and its parent IS the *For.
 //
-// That also explains the third case.  With TWO expressions in the post clause
-// the ExprList survives the unwrap, so the Call's parent is the *ExprList --
-// which autoSubstituteExpr does not enumerate, so it falls to the default and
-// declines.  The call is left in place.  That is a real (small) missed
-// optimization rather than a correctness problem, and it is asserted here as
-// current behaviour, not as desirable behaviour: if *ExprList is ever added to
-// the switch, case 3's OUTPUT is the one to update.
+// With TWO expressions the ExprList survives the unwrap and the Call's parent
+// is the *ExprList.  That case used to fall to the top-level default and
+// decline, so `for (...; ...; bump(), i++)` kept the call while the identical
+// `for (...; ...; bump())` inlined -- and a FORCED $inline in the two-expression
+// form was refused outright, since the general strategy will not touch a
+// loop-evaluated slot.  autoSubstituteExpr now enumerates *ExprList and
+// substitutes in place, which is sound for the same reason as *List: the
+// elements are comma-delimited and each is evaluated where it stands.
+//
+// COVERAGE REGRESSION, recorded rather than hidden.  The two-expression case
+// above used to be the ONLY thing in the suite that reached
+// autoSubstituteExpr's top-level `default: return false`.  Adding the
+// *ExprList arm took that away: instrumenting the default and running the whole
+// suite now gives zero hits.  Uncovered in optimize-autoinline.go went 56 -> 58
+// (the other one is the new *ExprList not-found `return false`, which mirrors
+// the equally uncovered *List one).
+//
+// Shapes probed for a replacement, none of which reach it, because every eLSL
+// extension node is lowered to a core node BEFORE auto-inline runs:
+//   "abc"[f():3]        *Slice   -> becomes a call to llGetSubString/llList2List
+//   $case f() == x:     *Case    -> lowered to if/else, parent is a *Binop
+// The enumerated arms cover every core node that can hold a Call as an
+// expression, so this may now be a genuine safeguard-only arm -- but it was
+// "obviously unreachable" reasoning that got the *For arms wrong, so treat this
+// as disposition 3 (tried, could not cover, could not prove unreachable) until
+// someone probes the remaining Expression-holding nodes (*Range in particular).
 //
 // Note for whoever changes this: `RESULT:` short-circuits the OUTPUT check in
 // runScriptTest, so the text assertions and the behaviour assertions have to
@@ -73,7 +92,7 @@ OUTPUT:
 		}
 	}
 
-NAME:	a two-expression for-post keeps the ExprList, so the call stays
+NAME:	a two-expression for-post inlines through the ExprList
 INPUT:
 	#pragma auto-inline
 	integer g;
@@ -85,13 +104,59 @@ INPUT:
 	} }
 OUTPUT:
 	integer g;
-	integer bump() {
-		return ++g;
-	}
 	default {
 		state_entry() {
 			integer i;
-			for (i = 0; i < 3; bump(), i++) {
+			for (i = 0; i < 3; ++g, i++) {
+			}
+			llOwnerSay((string)g);
+		}
+	}
+
+NAME:	a two-expression for-init inlines through the ExprList
+INPUT:
+	#pragma auto-inline
+	integer g;
+	integer j;
+	integer bump() { return ++g; }
+	default { state_entry() {
+		integer i;
+		for (bump(), j = 7; i < 3; i++) { }
+		llOwnerSay((string)g + " " + (string)j);
+	} }
+OUTPUT:
+	integer g;
+	integer j;
+	default {
+		state_entry() {
+			integer i;
+			for (++g, j = 7; i < 3; i++) {
+			}
+			llOwnerSay((string)g + " " + (string)j);
+		}
+	}
+
+// A FORCED $inline in the same slot.  This is the case that was not merely a
+// missed optimization: with no *ExprList arm the substitution failed, the call
+// fell through to the general strategy, and that refused it for sitting in a
+// loop-evaluated position -- so the program was rejected outright.  The
+// single-expression form of the same loop compiled fine, which made the refusal
+// look arbitrary.
+NAME:	a forced $inline in a two-expression for-post is no longer refused
+INPUT:
+	integer g;
+	$inline integer bump() { return ++g; }
+	default { state_entry() {
+		integer i;
+		for (i = 0; i < 3; bump(), i++) { }
+		llOwnerSay((string)g);
+	} }
+OUTPUT:
+	integer g;
+	default {
+		state_entry() {
+			integer i;
+			for (i = 0; i < 3; ++g, i++) {
 			}
 			llOwnerSay((string)g);
 		}
@@ -123,11 +188,48 @@ INPUT:
 RESULT:
 	3
 
-NAME:	the declined two-expression post is unchanged in behaviour
+// The dual run is the point of these three: the ExprList substitution must not
+// change what the loop does, only what it emits.  The first two do NOT fail if
+// the *ExprList arm is removed -- with no substitution the behaviour is the
+// same, which is exactly what they assert -- so they are guards, not
+// discriminators; the third fails, because a forced $inline without that arm is
+// a compile error.
+//
+// What all three catch is a substitution that lands in the wrong element of the
+// clause.  Verified: rewriting `t.Exprs[i] = expr` to write a different index
+// leaves `for (i = 0; i < 3; bump(), ++g)`, i never advances, and elslsim's
+// loop detector panics rather than the case timing out.
+NAME:	the two-expression post still runs on every iteration once inlined
 INPUT:
 	#pragma auto-inline
 	integer g;
 	integer bump() { return ++g; }
+	default { state_entry() {
+		integer i;
+		for (i = 0; i < 3; bump(), i++) { }
+		llOwnerSay((string)g);
+	} }
+RESULT:
+	3
+
+NAME:	the two-expression init still runs exactly once once inlined
+INPUT:
+	#pragma auto-inline
+	integer g;
+	integer j;
+	integer bump() { return ++g; }
+	default { state_entry() {
+		integer i;
+		for (bump(), j = 7; i < 3; i++) { }
+		llOwnerSay((string)g + " " + (string)j);
+	} }
+RESULT:
+	1 7
+
+NAME:	the forced-inline two-expression post runs on every iteration
+INPUT:
+	integer g;
+	$inline integer bump() { return ++g; }
 	default { state_entry() {
 		integer i;
 		for (i = 0; i < 3; bump(), i++) { }
