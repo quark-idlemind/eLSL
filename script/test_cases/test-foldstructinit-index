@@ -1,0 +1,80 @@
+// Coverage: FoldStructInit's index-range guard (optimize-fold.go:1042).
+//
+// The optimization folds a chain of `l = llListReplaceList(l, [v], i, i)` writes
+// back into the list's own initializer, so
+//
+//     list l = [1, 2];  l = llListReplaceList(l, [9], 1, 1);   ->   list l = [1, 9];
+//
+// It does that by treating `i` as an index into the initializer's expression list --
+// `exprs[idx] = val`.  That model is only valid while `idx` is actually a position
+// in that list, and the guard is what enforces it.
+//
+// The guard was unexercised, and it is the correctness half of the fold rather than
+// a defensive check: OUT OF RANGE DOES NOT MEAN "no effect" in LSL.  The two cases
+// below are the proof, and both are ordinary programs:
+//
+//     index 5 into a 2-element list   APPENDS          -> 1, 2, 9
+//     index -1                        counts from the END -> 1, 9
+//
+// Neither is what `exprs[5] = 9` or `exprs[-1] = 9` would produce -- one is out of
+// bounds and the other addresses a different element -- so folding either would
+// change the program's meaning, and the fold correctly declines both.
+
+NAME:	an out-of-range list-replace index is not folded into the initializer
+INPUT:
+	default {
+	    state_entry() {
+	        list l = [1, 2];
+	        l = llListReplaceList(l, [9], 5, 5);
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+RESULT:
+	1, 2, 9
+
+// A negative index is the more dangerous of the two: it is a legal LSL index that
+// addresses from the end, so a fold that took it literally as `exprs[-1]` would
+// either panic or write the wrong slot.  The runtime answer replaces the LAST
+// element, which is not element -1 of the initializer under any reading.
+NAME:	a negative list-replace index is not folded into the initializer
+INPUT:
+	default {
+	    state_entry() {
+	        list l = [1, 2];
+	        l = llListReplaceList(l, [9], -1, -1);
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+RESULT:
+	1, 9
+
+// The control: an in-range index must still fold, or the guard would be
+// indistinguishable from a fold that never fires.  The emitted form is the
+// assertion -- the replace call is gone and the value has moved into the literal.
+NAME:	an in-range list-replace still folds into the initializer
+INPUT:
+	default {
+	    state_entry() {
+	        list l = [1, 2];
+	        l = llListReplaceList(l, [9], 1, 1);
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)1 + 9));
+	    }
+	}
+
+NAME:	the folded in-range replace produces the same list at runtime
+INPUT:
+	default {
+	    state_entry() {
+	        list l = [1, 2];
+	        l = llListReplaceList(l, [9], 1, 1);
+	        llOwnerSay(llList2CSV(l));
+	    }
+	}
+RESULT:
+	1, 9
