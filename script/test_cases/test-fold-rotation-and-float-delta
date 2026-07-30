@@ -73,3 +73,53 @@ INPUT:
 	}
 RESULT:
 	<1.00000, 20.00000, 30.00000, 40.00000>
+
+// The RESULT cases above assert the folded VALUE, and that is all they assert.
+// Disabling either arm outright -- returning nil from foldSetField's *Quaternion
+// case, or from foldApplyDelta's *FloatConstant case -- leaves both of them
+// PASSING, because an unfolded program computes the same answer at run time.
+// That is the whole failure the arm is being covered against: the block goes dark
+// and the suite stays green.
+//
+// So the two cases below assert the OUTPUT instead, which is false unless the
+// fold actually happened.  Verified: with either arm returning nil, the
+// corresponding case fails.
+//
+// They cannot be folded into the RESULT cases above -- grammar_test.go:452 takes
+// the RESULT path and never looks at Output, so a case carrying both silently
+// drops the OUTPUT assertion.
+
+NAME:	the rotation fold actually happens
+INPUT:
+	default {
+	    state_entry() {
+	        rotation r = <0.0, 0.0, 0.0, 1.0>;
+	        r.y = 0.25;
+	        r.z = 0.5;
+	        llOwnerSay((string)r);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("<0.00000, 0.25000, 0.50000, 1.00000>");
+	    }
+	}
+
+NAME:	the float delta fold actually happens
+INPUT:
+	default {
+	    state_entry() {
+	        float f = 1.5;
+	        f++;
+	        float g = 10.25;
+	        g--;
+	        llOwnerSay((string)f + " " + (string)g);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("2.500000 9.250000");
+	    }
+	}
