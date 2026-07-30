@@ -5,9 +5,22 @@
 //
 // Which block each shape reaches was measured with a println at the site compiled
 // into a standalone elslc, not inferred from the message.  That matters more here
-// than usual: "unknown struct type" is emitted from FIVE places in this file
+// than usual: "unknown struct type" is emitted from SIX places in this file
 // (:297, :376, :631, :664, :1079, :1146) with identical text, and "struct type
 // mismatch" from two (:329, :354).
+//
+// The first four cases were mutation-checked: breaking the message text at the
+// named site fails the case.  The FIFTH could not be, on text alone.  Its input
+// trips three of the six sites at once --
+//
+//	6:0   :297  the global declaration
+//	6:42  :376  buildStructList
+//	7:51  :631  lowerStructRead, three times (see U15)
+//
+// -- so a bare text assertion is satisfied by :297's copy and stays green with
+// :631 broken, covering the block without discriminating it.  It therefore
+// asserts the POSITION as well, which only :631 produces; with `:7:51` in the
+// ERROR: line, breaking :631 fails the case, and that is what makes it a guard.
 //
 //	$struct Q{...} into a $struct P []   -> :329   (array element mismatch)
 //	$struct Q{...} into a $struct P      -> :354   (scalar mismatch)
@@ -84,4 +97,4 @@ INPUT:
 	$struct Unknown []pts = { $struct Unknown{X: 1} };
 	default { state_entry() { llOwnerSay((string)pts[0].X); } }
 ERROR:
-	unknown struct type "Unknown"
+	:7:51 unknown struct type "Unknown"
