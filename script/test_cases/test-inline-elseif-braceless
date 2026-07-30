@@ -1,0 +1,140 @@
+// Coverage: the braceless-body refusal -- inlineFailureReason's
+// !autoEnclosingStmtInBlock arm, autoEnclosingStmtInBlock's own
+// if/while/for/do arm and its verdict, and autoInlineOne's matching decline.
+// Four statements across three functions, all reached by one shape.
+//
+// The shape is an `else if` CONDITION, and finding it was the point.  Every
+// if/while/for/do body is wrapped in a Block by the parser -- `one_block_statement`
+// calls `blockBody` (scope.go:592), which returns a Block unconditionally -- so a
+// body is never braceless and none of these arms can be reached through one.  On
+// that basis the group looked dead, and `test-inline-failure-reasons` records the
+// same observation from the other side: its case named "$inline into a braceless if
+// body succeeds -- the parser braces it first".
+//
+// The exception is `one_else_statement`, which deliberately does NOT wrap a nested
+// `*If` (grammar.y:1169), so that `else if` chains stay flat rather than nesting a
+// Block per link.  That leaves exactly one shape in the language where a STATEMENT's
+// parent is an if/while/for/do rather than a Block: the `if` of an `else if`.  A
+// call in its condition then walks up to that bare `*If`, whose parent is the outer
+// `*If`, and autoEnclosingStmtInBlock returns false.
+//
+// So the four statements are REACHABLE, and the "obviously unreachable" reading was
+// wrong -- for the third time on this file, and again because a shape exists that
+// the general rule does not describe.  Recorded here rather than in a report,
+// because the next person to read the group will have the same first thought.
+//
+// Two things the arms are NOT.  The message enumerates "if/while/for/do", but only
+// the `if` case can reach it: while/for/do bodies have no unwrapped form.  And the
+// call is not itself the braceless body -- the enclosing `if` STATEMENT is, and the
+// call is inside its condition.  The advice is nonetheless exactly right, which the
+// third case here pins: brace the else and the same inline succeeds.
+
+// Covers inlineFailureReason's !autoEnclosingStmtInBlock arm (the FORCED path) and
+// autoEnclosingStmtInBlock's if/while/for/do arm plus its `return false`.
+//
+// The body needs statements -- a local declaration is what makes it irreducible to
+// a single expression -- which is the precondition for reaching any of these arms
+// at all.  A single-expression body is substituted in place and never asks for
+// somewhere to put statements.
+//
+// The asserted text is deliberately disjoint from this case's NAME: an ERROR:
+// assertion is matched against "<name>:<line>:<col> <message>", so text that also
+// appears in the NAME would be satisfied by the title alone.
+NAME:	a forced $inline in an else-if condition has nowhere to put its statements
+INPUT:
+	$inline integer step(integer a) {
+	    integer t = a * 2;
+	    return t + 1;
+	}
+	default {
+	    state_entry() {
+	        integer i = llGetUnixTime();
+	        if (i > 100) {
+	            llOwnerSay("big");
+	        } else if (step(i)) {
+	            llOwnerSay("small");
+	        }
+	    }
+	}
+ERROR:
+	the braceless body of an if/while/for/do, so they would land outside it
+
+// The same shape without $inline: auto-inline declines silently at autoInlineOne's
+// !autoEnclosingStmtInBlock guard, which is the fourth statement of the group.  The
+// call survives and the function is still emitted, which is what this OUTPUT
+// discriminates -- there is no diagnostic to assert on this path.
+//
+// What the guard is actually protecting is visible when it is disabled: the setup
+// lands ahead of the whole `if`, giving
+//
+//     integer __v_00001;
+//     { integer t = i + i; __v_00001 = t + 1; }
+//     if (i > 100) { ... } else if (__v_00001) { ... }
+//
+// so the callee's body runs unconditionally -- on the `i > 100` path too, where the
+// else branch is never evaluated.  For THIS callee that is unobservable (pure
+// arithmetic, no side effects, and the result is discarded on that path), so the
+// case is not a miscompile demonstration; it is the hoist itself that the OUTPUT
+// detects.  A body containing an llOwnerSay or a global write in the same position
+// would be a real one, which is why the guard is not merely stylistic.
+NAME:	an auto-inline candidate in an else-if condition is left standing
+INPUT:
+	#pragma auto-inline
+	integer step(integer a) {
+	    integer t = a * 2;
+	    return t + 1;
+	}
+	default {
+	    state_entry() {
+	        integer i = llGetUnixTime();
+	        if (i > 100) {
+	            llOwnerSay("big");
+	        } else if (step(i)) {
+	            llOwnerSay("small");
+	        }
+	    }
+	}
+OUTPUT:
+	integer step(integer a) {
+		integer t = a + a;
+		return t + 1;
+	}
+	default {
+		state_entry() {
+			integer i = llGetUnixTime();
+			if (i > 100) {
+				llOwnerSay("big");
+			} else if (step(i)) {
+				llOwnerSay("small");
+			}
+		}
+	}
+
+// The refusal's advice, pinned: brace the else and the identical inline succeeds.
+// Worth a case of its own because a diagnostic that tells the user to do something
+// impossible is worse than no diagnostic, and nothing else here would notice if the
+// braced form stopped working.
+//
+// i is forced to 5 so the else branch is the one that runs: llGetUnixTime() is
+// genuinely greater than 100, so without the `* 0` this would test the if branch
+// and never evaluate the inlined call at all.
+NAME:	bracing the else lets the same inline succeed
+INPUT:
+	$inline integer step(integer a) {
+	    integer t = a * 2;
+	    return t + 1;
+	}
+	default {
+	    state_entry() {
+	        integer i = llGetUnixTime() * 0 + 5;
+	        if (i > 100) {
+	            llOwnerSay("big");
+	        } else {
+	            if (step(i)) {
+	                llOwnerSay("small");
+	            }
+	        }
+	    }
+	}
+RESULT:
+	small
