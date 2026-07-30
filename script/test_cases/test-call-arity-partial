@@ -1,0 +1,45 @@
+// CheckUndefined's arity diagnostic (optimize-check.go) is reachable only for a
+// call that passes FEWER arguments than declared but not ZERO.
+//
+// SetTypes (optimize-types.go) runs first and reports the IDENTICAL message text,
+// then bails the pipeline -- but its test is deliberately narrower:
+//
+//	tooFew := len(t.Parameters) < len(f.Parameters) && len(t.Parameters) == 0
+//	if len(t.Parameters) > len(f.Parameters) || tooFew {
+//
+// so it catches too-many and exactly-zero.  CheckUndefined tests `!=`, which is
+// everything.  The gap between the two -- `f(1, 2)` for a three-parameter f -- is
+// the only shape that survives SetTypes and reaches the later block.
+//
+// Measured, not inferred: all three shapes below print the same sentence, so the
+// message cannot tell you which pass produced it.  A println at each of the two
+// sites, compiled into a standalone elslc, gives:
+//
+//	f(1, 2) for 3 params  ->  optimize-check.go   (this file's first case)
+//	f()     for 3 params  ->  optimize-types.go
+//	f(1, 2) for 1 param   ->  optimize-types.go
+//
+// The other two cases are here so that a future change to SetTypes' condition --
+// widening it to `!=`, the obvious "cleanup" -- fails loudly instead of silently
+// re-darkening the CheckUndefined block.
+
+NAME:	too few arguments but not zero -- reaches CheckUndefined
+INPUT:
+	f(integer a, integer b, integer c) { llOwnerSay((string)(a + b + c)); }
+	default { state_entry() { f(1, 2); } }
+ERROR:
+	f takes 3 parameters, passed 2
+
+NAME:	zero arguments -- caught earlier, by SetTypes
+INPUT:
+	f(integer a, integer b, integer c) { llOwnerSay((string)(a + b + c)); }
+	default { state_entry() { f(); } }
+ERROR:
+	f takes 3 parameters, passed 0
+
+NAME:	too many arguments -- caught earlier, by SetTypes
+INPUT:
+	f(integer a) { llOwnerSay((string)a); }
+	default { state_entry() { f(1, 2); } }
+ERROR:
+	f takes 1 parameters, passed 2

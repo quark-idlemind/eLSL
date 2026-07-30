@@ -1,0 +1,96 @@
+// The three "struct array index with side effects" diagnostics in
+// optimize-expand-struct.go are reachable ONLY from a global initializer.
+//
+// hoistStructArrayIndices runs at the start of ExpandStructs, before any struct
+// lowering, and rewrites exactly the shape these errors complain about: a
+// side-effecting index is captured into a synthesized temp, so by the time
+// lowerStructWrite / expandStructCompoundAssign / scaleStructArraySlices test
+// `!indexIsSimpleMath(...)` the index is a plain LValue and the guard is false.
+// That is why `pts[i++].X = 5;` inside state_entry compiles cleanly -- the pass
+// that would report it has already removed the reason to.
+//
+// The hoist has one documented escape, at the `block == nil` arm of consider():
+//
+//	block, stmt := sliceEnclosingStmt(owner)
+//	if block == nil {
+//		return // cannot hoist here; the lowering keeps its error fallback
+//	}
+//
+// A temp declaration needs a Block to live in.  Global scope has none -- the
+// walk reaches Globals without passing a *Block -- so the hoist declines and the
+// lowering's "error fallback" is what the user gets.  These cases are that
+// fallback, and the comment's promise is what they pin.
+//
+// A bare (unbraced) loop or if body does NOT reach them: sliceEnclosingStmt
+// synthesizes a Block for that case precisely so the temp is evaluated per
+// iteration, so the hoist succeeds there too.
+//
+// Not closed by this file: the fourth diagnostic, the element-assignment arm of
+// scaleStructArraySlices (`pts[i] = <struct value>`).  Global scope only admits
+// declarations, and a struct-typed assignment cannot be spelled as a global
+// initializer expression -- `$struct P []q = { pts[i++] };` is a syntax error.
+// Left OPEN rather than claimed as proven; the escape it needs is a statement
+// context with no enclosing Block, which may not exist.
+
+NAME:	side-effecting index in a global element extraction
+INPUT:
+	#pragma enhanced
+	$struct P {
+	    X integer
+	    Y integer
+	}
+	$struct P []pts = { $struct P{X: 1, Y: 2}, $struct P{X: 3, Y: 4} };
+	integer i;
+	$struct P q = pts[i++];
+	default { state_entry() { llOwnerSay((string)q.X); } }
+ERROR:
+	struct array index with side effects: hoist `i++` into a local variable before the element extraction
+
+NAME:	side-effecting index in a global struct-field write
+INPUT:
+	#pragma enhanced
+	$struct P {
+	    X integer
+	    Y integer
+	}
+	$struct P []pts = { $struct P{X: 1, Y: 2}, $struct P{X: 3, Y: 4} };
+	integer i;
+	integer z = (pts[i++].X = 5);
+	default { state_entry() { llOwnerSay((string)z); } }
+ERROR:
+	struct array index with side effects: hoist `i++` into a local variable before the assignment
+
+NAME:	side-effecting index in a global compound write
+INPUT:
+	#pragma enhanced
+	$struct P {
+	    X integer
+	    Y integer
+	}
+	$struct P []pts = { $struct P{X: 1, Y: 2}, $struct P{X: 3, Y: 4} };
+	integer i;
+	integer z = (pts[i++].X += 5);
+	default { state_entry() { llOwnerSay((string)z); } }
+ERROR:
+	struct array index with side effects: hoist `i++` into a local variable before the compound assignment
+
+// The braced form is the fix the message asks for, and it must keep compiling --
+// otherwise the diagnostic would be telling the user to do something that also
+// fails.  Inside a block the hoist applies and there is no error at all.
+NAME:	the same index inside a block is hoisted, not rejected
+INPUT:
+	#pragma enhanced
+	$struct P {
+	    X integer
+	    Y integer
+	}
+	$struct P []pts = { $struct P{X: 1, Y: 2}, $struct P{X: 3, Y: 4} };
+	default {
+	    state_entry() {
+	        integer i;
+	        pts[i++].X = 5;
+	        llOwnerSay((string)pts[0].X);
+	    }
+	}
+RESULT:
+	5
