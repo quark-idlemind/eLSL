@@ -182,33 +182,42 @@ RESULT:
 	8
 
 // ATTEMPTED, not reached: the "struct array index with side effects" diagnostic.
+// Eleven shapes tried.  Recording the MECHANISM rather than the shape list, because
+// the mechanism is what the next attempt needs.
 //
 // Three copies exist -- lowerStructWrite, expandStructCompoundAssign,
 // scaleStructArraySlices -- all guarded by `!indexIsSimpleMath(...)`.  The source
-// says when they fire, and it explains why nothing reaches them:
+// says they are a fallback for when the hoist could not run:
 //
 //     // hoistStructArrayIndices captures a side-effecting index into a temp
 //     // earlier; a non-simple-math index only reaches here when it could not
 //     // be hoisted, so error rather than double-evaluate.
 //
-// So the guard needs an index the HOIST refuses.  Seven shapes tried, all compile
-// cleanly with the index hoisted:
+// hoistStructArrayIndices declines in exactly two places, and BOTH are covered by
+// something else:
 //
-//     arr[bump()].X                              read
-//     arr[bump()].X = 9                          write
-//     arr[bump()].X += 1                         compound assign
-//     arr[bump():1]                              slice
-//     while (... arr[bump():1] ...)              slice index in a loop condition
-//     for (; ... arr[bump():1] ...; )            slice index in a for condition
-//     llGetListLength(arr[bump():1])             slice index inside a call
+//   1. `if t.Start != t.Stop { return true }` -- a RANGE slice is not hoisted,
+//      "handled (or rejected) elsewhere".  And it is rejected elsewhere: a range
+//      write gives "range assignment to a struct array (`arr[i:j] = ...`) is not
+//      supported; assign elements individually", a different and earlier check.  A
+//      range READ needs no hoist because its bounds are not duplicated.
+//   2. `block, stmt := sliceEnclosingStmt(owner); if block == nil { return }` --
+//      "cannot hoist here; the lowering keeps its error fallback".  Every shape
+//      tried finds a block, including the two that defeat the analogous check in
+//      optimize-autoinline.go: an assignment inside an `else if` condition and
+//      inside a `while` condition.  sliceEnclosingStmt evidently walks out to the
+//      enclosing statement of the whole construct.
 //
-// The loop-condition shapes were the best guesses -- a condition is re-evaluated, so
-// a hoist above the loop would be wrong -- and the hoist handles them anyway.
+// Shapes tried, all compiling cleanly: read, write and compound assign with
+// `arr[bump()].X`; a bare `arr[bump():1]`; that slice inside a while condition, a
+// for condition and a call; a range write and a range read with a side-effecting
+// start; and an element write inside an else-if condition and a while condition.
 //
-// Left ATTEMPTED rather than unreachable: the guard is reachable BY CONSTRUCTION if
-// the hoist ever declines, and the comment says that is its purpose.  The next
-// attempt should read hoistStructArrayIndices and find its refusal condition, rather
-// than guessing at contexts.
+// So the guard looks unreachable because every route either hoists successfully or
+// is refused by an earlier, different check.  Still ATTEMPTED and not PROVEN: it is
+// reachable BY CONSTRUCTION the moment sliceEnclosingStmt returns nil, and the next
+// attempt should work on THAT function -- find an owner with no enclosing block
+// statement -- rather than trying more source shapes.
 
 // ------------------------------------------- ResolveFieldRefs component checking
 //
