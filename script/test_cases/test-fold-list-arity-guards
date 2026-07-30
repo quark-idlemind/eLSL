@@ -1,0 +1,102 @@
+// The arity guards in foldConstSlice and foldChainListOp.
+//
+// Companion to test-fold-call-arity-guards, which covered foldConstCall's.  The
+// same wrong-arity calls do NOT reach these two functions, because each is entered
+// through a different shape of first argument -- that was the whole question this
+// file answers, and it is one answer for nine of the ten blocks.
+//
+//	foldConstCall     any call         -- covered by test-fold-call-arity-guards
+//	foldConstSlice    first arg is a CONSTANT (a literal list or string)
+//	foldChainListOp   first arg is a list CHAIN (`[a] + [b]`), explicitly NOT a
+//	                  literal -- the code says so: "*List literals are already
+//	                  handled by foldConstSlice"
+//
+// So the same builtin needs three different first arguments to reach its three
+// guards.  A global `list L = [1,2,3];` reaches foldConstCall's; `[1,2,3]` reaches
+// foldConstSlice's; `[n] + [2]` reaches foldChainListOp's.
+//
+//	llList2String([1,2,3])            -> :924    foldConstSlice
+//	llList2List([1,2,3], 1)           -> :957    foldConstSlice
+//	llGetSubString("abcdef", 1)       -> :981    foldConstSlice
+//	llSubStringIndex("abcdef")        -> :1000   foldConstSlice
+//	llList2String([n] + [2])          -> :1185   foldChainListOp
+//	llList2List([n] + [2], 1)         -> :1214   foldChainListOp
+//	llDeleteSubList([n] + [2], 1)     -> :1234   foldChainListOp
+//	llListInsertList([n] + [2], [9])  -> :1257   foldChainListOp
+//	llListReplaceList([n]+[2],[9],1)  -> :1300   foldChainListOp
+//
+// The chain cases use `[n] + [2]` with a runtime `n` rather than `[1] + [2]`: two
+// constant literals fold into a single *List before the pass runs, which turns the
+// argument back into the literal shape foldChainListOp explicitly declines.
+//
+// PROVEN unreachable, the tenth block: `:1153`, foldChainListOp's
+// `len(call.Parameters) == 0`.  A ZERO-argument call cannot reach Rewrite at all.
+// This is the same split found in test-call-arity-partial: SetTypes tests
+// `len > declared || len == 0` and CheckUndefined tests `!=`, and SetTypes runs far
+// earlier (pass 13, optimize.go) -- early enough that its bail stops the pipeline
+// before Rewrite.  Too-few-but-nonzero survives to Rewrite, which is exactly why
+// every case in this file passes fewer arguments and never zero.  `llList2Rot()`
+// was tried and reaches nothing.
+//
+// All nine are guards, not just coverage: without the check each case indexes past
+// the end of Parameters.  Spot-verified on :1185 by deleting the guard, which
+// panics with index out of range and fails only that case.
+
+NAME:	llList2String on a literal list, one argument
+INPUT:
+	default { state_entry() { llOwnerSay(llList2String([1, 2, 3])); } }
+ERROR:
+	llList2String takes 2 parameters, passed 1
+
+NAME:	llList2List on a literal list, two arguments
+INPUT:
+	default { state_entry() { llOwnerSay(llDumpList2String(llList2List([1, 2, 3], 1), ",")); } }
+ERROR:
+	llList2List takes 3 parameters, passed 2
+
+NAME:	llGetSubString on a literal string, two arguments
+INPUT:
+	default { state_entry() { llOwnerSay(llGetSubString("abcdef", 1)); } }
+ERROR:
+	llGetSubString takes 3 parameters, passed 2
+
+NAME:	llSubStringIndex on a literal string, one argument
+INPUT:
+	default { state_entry() { llOwnerSay((string)llSubStringIndex("abcdef")); } }
+ERROR:
+	llSubStringIndex takes 2 parameters, passed 1
+
+NAME:	llList2String on a list chain, one argument
+INPUT:
+	integer n;
+	default { state_entry() { n = 1; llOwnerSay(llList2String([n] + [2])); } }
+ERROR:
+	llList2String takes 2 parameters, passed 1
+
+NAME:	llList2List on a list chain, two arguments
+INPUT:
+	integer n;
+	default { state_entry() { n = 1; llOwnerSay(llDumpList2String(llList2List([n] + [2], 1), ",")); } }
+ERROR:
+	llList2List takes 3 parameters, passed 2
+
+NAME:	llDeleteSubList on a list chain, two arguments
+INPUT:
+	integer n;
+	default { state_entry() { n = 1; llOwnerSay(llDumpList2String(llDeleteSubList([n] + [2], 1), ",")); } }
+ERROR:
+	llDeleteSubList takes 3 parameters, passed 2
+
+NAME:	llListInsertList on a list chain, two arguments
+INPUT:
+	integer n;
+	default { state_entry() { n = 1; llOwnerSay(llDumpList2String(llListInsertList([n] + [2], [9]), ",")); } }
+ERROR:
+	llListInsertList takes 3 parameters, passed 2
+
+NAME:	llListReplaceList on a list chain, three arguments
+INPUT:
+	integer n;
+	default { state_entry() { n = 1; llOwnerSay(llDumpList2String(llListReplaceList([n] + [2], [9], 1), ",")); } }
+ERROR:
+	llListReplaceList takes 4 parameters, passed 3
