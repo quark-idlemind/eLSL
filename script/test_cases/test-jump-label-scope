@@ -41,6 +41,10 @@ INPUT:
 ERROR:
 	jump target
 
+// The assertion quotes the whole message rather than just "duplicate label",
+// which is a substring of this NAME and so was satisfied by the title alone
+// (ERROR: is matched against "<name>:<line>:<col> <message>").  See
+// TestNoVacuousErrorAssertions.
 NAME:	duplicate label names in one event are a compile error
 INPUT:
 	default {
@@ -52,7 +56,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	duplicate label
+	duplicate label same in one event or function
 
 // The rule above is per BODY, not per script: the same label name in two
 // different bodies is legal and must compile.  Verified in-world 2026-07-27

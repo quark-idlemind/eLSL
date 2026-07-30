@@ -53,23 +53,28 @@ INPUT:
 RESULT:
 	xyz
 
+// These three asserted the bare word `return`, which is a substring of all three
+// NAMEs -- and an ERROR: assertion is matched against "<name>:<line>:<col>
+// <message>", so each one was satisfied by its own title and would have passed
+// even if the compiler had accepted the program.  They now quote the real
+// message.  See TestNoVacuousErrorAssertions, which fails on the old form.
 NAME:	a float still may not be returned from an integer function
 INPUT:
 	integer f() { return 1.5; }
 	default { state_entry() { llOwnerSay((string)f()); } }
 ERROR:
-	return
+	integer f() has float return
 
 NAME:	an integer still may not be returned from a string function
 INPUT:
 	string f() { return 1; }
 	default { state_entry() { llOwnerSay(f()); } }
 ERROR:
-	return
+	string f() has integer return
 
 NAME:	a value-returning function still may not fall back on a bare return
 INPUT:
 	float f() { return; }
 	default { state_entry() { llOwnerSay((string)f()); } }
 ERROR:
-	return
+	float f() has void return

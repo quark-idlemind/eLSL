@@ -94,6 +94,62 @@ func TestNoDeadTestFiles(t *testing.T) {
 	}
 }
 
+// TestNoVacuousErrorAssertions guards a second silent failure mode, this one in
+// the ERROR:/WARN: assertions themselves.  runScriptTest calls Parse with the
+// test's NAME as the source filename, so every diagnostic is formatted as
+// "<name>:<line>:<col> <message>", and an ERROR:/WARN: line is a substring match
+// over that whole string -- the name included.  An assertion whose text also
+// appears in the NAME is therefore satisfied by its own title, and keeps passing
+// no matter what the compiler says.
+//
+// That is not hypothetical: test-inline-failure-reasons asserted `loop
+// condition` under the NAME "...is refused as a loop condition" and went on
+// passing after the message stopped containing the phrase.
+//
+// Keep the asserted text disjoint from the NAME.  Quoting the real message is
+// usually the fix, and is a stronger assertion anyway.
+//
+// The check covers the name and its trailing colon, which is the part of the
+// prefix an author controls.  It cannot catch an assertion that matches only the
+// ":<line>:<col>" digits, since those are not known statically -- but no
+// plausible assertion text looks like that.
+func TestNoVacuousErrorAssertions(t *testing.T) {
+	fd, err := os.Open("test_cases")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := fd.Readdirnames(-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if !strings.HasPrefix(name, "test") {
+			continue
+		}
+		tests, err := readTest("test_cases/" + name)
+		if err != nil {
+			continue // TestNoDeadTestFiles reports decode errors
+		}
+		for _, tc := range tests {
+			for _, kind := range []struct {
+				section string
+				lines   []string
+			}{{"ERROR", tc.Errors}, {"WARN", tc.Warns}} {
+				for _, want := range kind.lines {
+					if want == "" || !strings.Contains(tc.Name+":", want) {
+						continue
+					}
+					t.Errorf("%s: %q\n\t%s: %q is a substring of the NAME, so the "+
+						"assertion is satisfied by its own title and passes whatever "+
+						"the compiler emits -- assert text disjoint from the NAME",
+						name, tc.Name, kind.section, want)
+				}
+			}
+		}
+	}
+}
+
 // simOwnerSay runs scr through the simulator and returns all llOwnerSay output,
 // trimmed and joined.  Use it to compare behaviour before and after optimization.
 func simOwnerSay(scr *script.Script) string {

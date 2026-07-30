@@ -73,14 +73,17 @@ INPUT:
 ERROR:
 	global initializer for a reads b, which is declared later
 
-// No order can satisfy a cycle.
+// No order can satisfy a cycle.  The assertion names the initializer as well as
+// the cycle: "dependency cycle" alone is a substring of this NAME, and ERROR: is
+// matched against "<name>:<line>:<col> <message>", so the title satisfied it on
+// its own.  See TestNoVacuousErrorAssertions.
 NAME:	a dependency cycle among global initializers is an error
 INPUT:
 	string a = b + (string)llGetOwner();
 	string b = a + "x";
 	default { state_entry() { llOwnerSay(a + b); } }
 ERROR:
-	dependency cycle
+	global initializer for a is part of a dependency cycle
 
 // A self-reference reads the default value and always has: it is not a forward
 // reference, and is left exactly as it was.
