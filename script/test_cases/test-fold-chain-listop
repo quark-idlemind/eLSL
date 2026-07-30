@@ -1,0 +1,294 @@
+// Coverage: foldChainListOp (optimize-rewrite.go), 20 uncovered statements -- the
+// largest single cluster in that file.
+//
+// It folds a list builtin whose list argument is a CHAIN -- a list built with `+`,
+// such as `(list)1 + (list)2 + (list)3` -- as opposed to a `[1, 2, 3]` literal,
+// which foldConstSlice handles instead.  The chain's elements are known at compile
+// time even though the expression is not a literal, so `llList2Integer(chain, 1)`
+// can be replaced by the element itself.
+//
+// THE SAFETY CONDITION, which is most of what was untested.  Folding discards the
+// elements the call does not select, so it is only legal when those elements have
+// no side effects: replacing `llList2Integer((list)bump() + (list)20, 1)` with `20`
+// would silently delete the call to bump().  Every arm re-checks that over the
+// elements it is about to drop, with a different range per operation, and none of
+// those checks was exercised.  Each is paired below: one case that folds, one that
+// must not.
+//
+// Note on llGetListLength: `llGetListLength(L)` is separately rewritten to
+// `L != []`, which is the documented length-difference identity and smaller.  So
+// the length arm folds to a count only when the whole expression is constant; the
+// non-constant cases below show the `!= []` form instead, which is correct and not
+// a missed fold.
+
+// ------------------------------------------------------------ llGetListLength
+
+NAME:	llGetListLength of a constant chain folds to the count
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llGetListLength((list)1 + (list)2 + (list)3));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("3");
+	    }
+	}
+
+// The count arm drops EVERY element, so any side effect anywhere blocks it.
+NAME:	llGetListLength does not fold when a chain element has a side effect
+INPUT:
+	integer g;
+	integer bump() {
+	    g = g + 1;
+	    return g;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llGetListLength((list)bump() + (list)2));
+	        llOwnerSay((string)g);
+	    }
+	}
+RESULT:
+	2
+	1
+
+// ------------------------------------------------------------- llList2Integer
+
+NAME:	llList2Integer of a chain folds to the selected element
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llList2Integer((list)10 + (list)20, 1));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("20");
+	    }
+	}
+
+// Element 0 is the one being discarded, and it has the side effect.  The fold must
+// be refused even though the SELECTED element is a plain constant.
+NAME:	llList2Integer does not fold when a discarded element has a side effect
+INPUT:
+	integer g;
+	integer bump() {
+	    g = g + 1;
+	    return g;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llList2Integer((list)bump() + (list)20, 1));
+	        llOwnerSay((string)g);
+	    }
+	}
+OUTPUT:
+	integer g;
+	integer bump() {
+	    ++g;
+	    return g;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llList2Integer((list)bump() + 20, 1));
+	        llOwnerSay((string)g);
+	    }
+	}
+
+NAME:	the unfolded llList2Integer still selects the right element and runs the effect
+INPUT:
+	integer g;
+	integer bump() {
+	    g = g + 1;
+	    return g;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llList2Integer((list)bump() + (list)20, 1));
+	        llOwnerSay((string)g);
+	    }
+	}
+RESULT:
+	20
+	1
+
+// An index that is not a compile-time constant cannot select an element, so the
+// fold is refused for a different reason -- getIndex returns not-ok rather than the
+// side-effect check firing.
+NAME:	llList2Integer does not fold on a non-constant index
+INPUT:
+	default {
+	    state_entry() {
+	        integer n = $no_fold(1);
+	        llOwnerSay((string)llList2Integer((list)10 + (list)20, n));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer n = 1;
+	        llOwnerSay((string)llList2Integer((list)10 + 20, n));
+	    }
+	}
+
+// ------------------------------------------------- the range-based operations
+//
+// These three each drop a DIFFERENT set of elements, so each has its own
+// side-effect range: llList2List keeps [start,stop] and drops the rest,
+// llDeleteSubList drops [start,stop] and keeps the rest, and llListReplaceList
+// drops the replaced range.  The pairs below exercise both sides of each.
+
+NAME:	llList2List of a chain folds to the selected sub-chain
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(llList2List((list)1 + (list)2 + (list)3, 1, 2)));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)2 + 3));
+	    }
+	}
+
+// Element 0 is outside [1,2] and so is dropped: its effect blocks the fold.
+NAME:	llList2List does not fold when a dropped element has a side effect
+INPUT:
+	integer g;
+	integer bump() {
+	    g = g + 1;
+	    return g;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(llList2List((list)bump() + (list)2 + (list)3, 1, 2)));
+	        llOwnerSay((string)g);
+	    }
+	}
+RESULT:
+	2, 3
+	1
+
+NAME:	llDeleteSubList of a chain folds to the remaining elements
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(llDeleteSubList((list)1 + (list)2 + (list)3, 0, 0)));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)2 + 3));
+	    }
+	}
+
+// Here the DELETED element is the one with the effect -- the opposite range from
+// the llList2List case above, and a separate check in the source.
+NAME:	llDeleteSubList does not fold when a deleted element has a side effect
+INPUT:
+	integer g;
+	integer bump() {
+	    g = g + 1;
+	    return g;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(llDeleteSubList((list)bump() + (list)2 + (list)3, 0, 0)));
+	        llOwnerSay((string)g);
+	    }
+	}
+RESULT:
+	2, 3
+	1
+
+NAME:	llListInsertList into a chain folds to the merged chain
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(llListInsertList((list)1 + (list)2, (list)9, 1)));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)1 + 9 + 2));
+	    }
+	}
+
+NAME:	llListReplaceList on a chain folds to the substituted chain
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(llListReplaceList((list)1 + (list)2 + (list)3, (list)9, 1, 1)));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)1 + 9 + 3));
+	    }
+	}
+
+NAME:	the folded chain operations all produce the right values
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(llList2List((list)1 + (list)2 + (list)3, 1, 2)));
+	        llOwnerSay(llList2CSV(llDeleteSubList((list)1 + (list)2 + (list)3, 0, 0)));
+	        llOwnerSay(llList2CSV(llListInsertList((list)1 + (list)2, (list)9, 1)));
+	        llOwnerSay(llList2CSV(llListReplaceList((list)1 + (list)2 + (list)3, (list)9, 1, 1)));
+	    }
+	}
+RESULT:
+	2, 3
+	2, 3
+	1, 9, 2
+	1, 9, 3
+
+// ------------------------------------- the remaining refusal paths, per operation
+//
+// Each range operation asks two more questions before folding, and each has its own
+// copy of the check: is the index constant, and (for insert/replace) is the SOURCE
+// list also a chain?  A runtime list argument cannot be flattened, so there is
+// nothing to splice in and the fold is refused.  llListInsertList additionally
+// range-checks the position.
+//
+// One case, because the arms are independent and a single program reaches all of
+// them; the values are what prove each call still did the right thing unfolded.
+NAME:	the chain folds are refused on non-constant indices and non-chain sources
+INPUT:
+	integer g;
+	integer bump() {
+	    g = g + 1;
+	    return g;
+	}
+	default {
+	    state_entry() {
+	        integer n = $no_fold(1);
+	        integer z = $no_fold(0);
+	        list src = $no_fold([7]);
+	        llOwnerSay(llList2CSV(llList2List((list)1 + (list)2 + (list)3, n, 2)));
+	        llOwnerSay(llList2CSV(llDeleteSubList((list)1 + (list)2 + (list)3, z, 0)));
+	        llOwnerSay(llList2CSV(llListInsertList((list)1 + (list)2, (list)9, n)));
+	        llOwnerSay(llList2CSV(llListReplaceList((list)1 + (list)2 + (list)3, (list)9, n, 1)));
+	        llOwnerSay(llList2CSV(llListInsertList((list)1 + (list)2, src, 1)));
+	        llOwnerSay(llList2CSV(llListReplaceList((list)1 + (list)2 + (list)3, src, 1, 1)));
+	        llOwnerSay(llList2CSV(llListReplaceList((list)bump() + (list)2 + (list)3, (list)9, 0, 0)));
+	        llOwnerSay((string)g);
+	    }
+	}
+RESULT:
+	2, 3
+	2, 3
+	1, 9, 2
+	1, 9, 3
+	1, 7, 2
+	1, 7, 3
+	9, 2, 3
+	1

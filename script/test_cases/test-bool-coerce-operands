@@ -1,0 +1,266 @@
+// Coverage: fixBoolBinop (optimize-rewrite.go), which had 12 of its 16 statements
+// unexecuted -- both halves of the function, so neither its coercion nor its
+// standard-mode refusal was tested at all.
+//
+// eLSL allows a non-integer operand to `&&`/`||` and coerces it to a boolean:
+// a string becomes `s != ""`, a list `l != []`, a vector `v != <0,0,0>`.  Standard
+// LSL has no such rule -- its `&&`/`||` are integer-only -- so under
+// `#pragma standard` the coercion is refused rather than silently applied, which
+// would emit code SL rejects.
+//
+// WHY THIS WAS UNCOVERED, and it is the interesting part.  The coercion only runs
+// when the operand is still a non-integer EXPRESSION when Rewrite sees it.  Write
+// `string s = "a"; if (s && 1)` and constant propagation turns the condition into
+// `"a" && 1`, which folds to a constant before fixBoolBinop is reached -- so the
+// obvious test does not exercise the function.  An OPAQUE operand is required, and
+// `$no_fold` is what provides one.  This file is the first place that dependency
+// is load-bearing rather than incidental.
+//
+// A type asymmetry worth knowing, pinned at the end: `string`, `list`, `vector` and
+// `rotation` reach the standard-mode refusal, but `float` and `key` do NOT -- the
+// operator type table rejects those combinations earlier with "invalid type
+// combination".  So the refusal message can only ever name four of the six types
+// ToBool can coerce.
+
+// ----------------------------------------------------- the coercion (eLSL mode)
+
+NAME:	a string operand of && is coerced to a boolean comparison
+INPUT:
+	default {
+	    state_entry() {
+	        string s = $no_fold("a");
+	        if (s && 1) {
+	            llOwnerSay("y");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string s = "a";
+	        if (s != "") {
+	            llOwnerSay("y");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+
+// The same shape with the non-integer operand on the RIGHT.  fixBoolBinop coerces
+// each side independently, and the right-hand assignment is its own arm.
+NAME:	a string operand on the right of && is coerced too
+INPUT:
+	default {
+	    state_entry() {
+	        string s = $no_fold("a");
+	        if (1 && s) {
+	            llOwnerSay("y");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string s = "a";
+	        if (s != "") {
+	            llOwnerSay("y");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+
+NAME:	a list operand of && is coerced to a comparison against the empty list
+INPUT:
+	default {
+	    state_entry() {
+	        list l = $no_fold([1]);
+	        if (l && 1) {
+	            llOwnerSay("y");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list l = ((list)1);
+	        if (l != []) {
+	            llOwnerSay("y");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+
+NAME:	a vector operand of || is coerced to a comparison against ZERO_VECTOR
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = $no_fold(<1.0, 0.0, 0.0>);
+	        if (v || 0) {
+	            llOwnerSay("y");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector v = <1, 0, 0>;
+	        if (v != <0, 0, 0>) {
+	            llOwnerSay("y");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+
+// NO RESULT CASE IS POSSIBLE HERE TODAY, and finding that out is what this file
+// contributed beyond coverage.
+//
+// The coercion is a REQUIRED eLSL lowering that lives inside Optimize (Rewrite ->
+// fixBoolBinop).  Under `--noopt` it never runs, so the type checker sees the raw
+// non-integer operand and rejects the program:
+//
+//     string s = llGetObjectDesc();
+//     if (s && 1) { ... }
+//
+//     with the optimizer:  if (s != "") { ... }
+//     with --noopt:        string && integer: invalid type combination
+//
+// No `$no_fold` is needed to trigger it -- that is ordinary eLSL a user would
+// write.  A `RESULT:` case dual-runs optimized and unoptimized, so it cannot pass
+// until that is fixed; filed as a bug rather than worked around.  When it is fixed,
+// add a case asserting the sense of each coercion both truthy and falsy -- an
+// inverted coercion would still emit a plausible-looking comparison, so the
+// OUTPUT cases above do not fully pin it.
+//
+// The sense IS partly pinned by those OUTPUT cases: the operator is `!=`, not `==`,
+// in each.
+
+// ------------------------------------------- the standard-mode refusal (--std)
+//
+// None of these NAMEs may begin with `$`: standard() exempts a source whose path
+// starts with `$`, and the harness passes the NAME as the path, so such a case
+// would not be in standard mode at all.  TestNoStandardModeNameTrap enforces it.
+
+NAME:	standard mode refuses a string operand of &&
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        string s = "a";
+	        if (s && 1) {
+	            llOwnerSay("y");
+	        }
+	    }
+	}
+ERROR:
+	&& with a string operand is an eLSL extension
+
+// The right-operand position takes a different path to the same message: the
+// diagnostic reports whichever side ToBool wanted to coerce.
+NAME:	standard mode names the right operand when that is the non-integer one
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        string s = "a";
+	        if (1 && s) {
+	            llOwnerSay("y");
+	        }
+	    }
+	}
+ERROR:
+	&& with a string operand is an eLSL extension
+
+// The right operand is a runtime value on purpose.  With a CONSTANT right operand
+// this refusal does not fire at all -- see the next case.
+NAME:	standard mode refuses a list operand of ||
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        list l = [1];
+	        integer n = llGetUnixTime();
+	        if (l || n) {
+	            llOwnerSay("y");
+	        }
+	    }
+	}
+ERROR:
+	|| with a list operand is an eLSL extension
+
+// CURRENT BEHAVIOUR, NOT DESIRABLE, and pinned so a fix shows up here.
+//
+// The identical type violation is ACCEPTED when the other operand is a constant
+// that decides the result: `x || 1` is folded to true before fixBoolBinop runs, so
+// the standard-mode refusal never happens and `--std` accepts source that real SL
+// rejects.  `if (l && 1)` is refused; `if (l || 1)` compiles to `llOwnerSay("y")`.
+//
+// It is not a miscompile -- the emitted program is valid standard LSL, and a
+// side-effecting operand is still evaluated -- but it means --std conformance
+// depends on whether an unrelated fold fires first.  Filed as a bug.
+NAME:	standard mode currently accepts a list operand of || against a constant
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        list l = [1];
+	        if (l || 1) {
+	            llOwnerSay("y");
+	        }
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("y");
+	    }
+	}
+
+NAME:	standard mode refuses a vector operand of &&
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        vector v = <1.0, 0.0, 0.0>;
+	        if (v && 1) {
+	            llOwnerSay("y");
+	        }
+	    }
+	}
+ERROR:
+	&& with a vector operand is an eLSL extension
+
+// The asymmetry.  float and key never reach fixBoolBinop's refusal: the operator
+// type table rejects those combinations first, with its own message.  Pinned so
+// that the four-type limit above is documented behaviour rather than an accident
+// nobody noticed, and so that a change making the type table more permissive shows
+// up here.
+NAME:	a float operand is rejected by the type table before the bool coercion
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        float f = 1.0;
+	        if (f && 1) {
+	            llOwnerSay("y");
+	        }
+	    }
+	}
+ERROR:
+	float && integer: invalid type combination
+
+NAME:	a key operand is rejected by the type table before the bool coercion
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        key k = NULL_KEY;
+	        if (k && 1) {
+	            llOwnerSay("y");
+	        }
+	    }
+	}
+ERROR:
+	key && integer: invalid type combination
