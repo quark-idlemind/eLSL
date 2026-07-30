@@ -1,0 +1,93 @@
+// foldConstCall's per-builtin arity guards.
+//
+// Each `case "llFoo":` in foldConstCall checks its parameter count before reading
+// Parameters[1] and Parameters[2].  Every one of those guards was dark, because a
+// wrong-arity call is a compile error and no test compiled one.
+//
+// It is a compile error, and the fold still runs on it.  CheckUndefined reports the
+// arity at optimize.go:152 but the pipeline reaches Rewrite (optimize.go:227) with
+// the malformed Call still in the tree, so foldConstCall sees a `llPow` with one
+// parameter.  Without the guard it would index Parameters[1] and panic -- an
+// internal error on input that already has a perfectly good diagnostic.  That is
+// what these cases pin.
+//
+// Measured with a println at each guard, one probe per builtin:
+//
+//	llGetSubString(S, 1)          -> :621   (shared case with llList2List)
+//	llList2List(L, 1)             -> :621
+//	llPow(2.0)                    -> :723
+//	llAtan2(1.0)                  -> :740
+//	llModPow(2, 3)                -> :777
+//	llInsertString(S, 1)          -> :819
+//	llDeleteSubString(S, 1)       -> :841
+//	llOrd(S)                      -> :881
+//
+// Every case passes FEWER arguments than declared and never zero, deliberately:
+// foldConstCall returns immediately on `len(call.Parameters) == 0`, so a zero-arg
+// call never reaches any per-builtin guard.  `llList2Rot()` and `llGetListLength()`
+// were tried and reach nothing, which is why they are not here.
+//
+// Not covered by this file, and not reachable this way: the parallel guards in
+// foldConstSlice and foldChainListOp (`:924`, `:957`, `:981`, `:1000`, `:1153`,
+// `:1185`, `:1214`, `:1234`, `:1257`, `:1300`).  The same wrong-arity calls to
+// llDeleteSubList, llListInsertList, llListReplaceList and llSubStringIndex reach
+// none of them, so those two functions are entered by a route this shape does not
+// take.  Left OPEN rather than guessed at.
+//
+// These are ERROR cases, so they assert the diagnostic; the guard is what stops the
+// compiler crashing before it can print it.  Removing any one of them turns its case
+// into an index-out-of-range panic, which fails the case loudly rather than
+// silently -- verified for :723 by deleting the guard.
+
+NAME:	llGetSubString with two arguments
+INPUT:
+	string S = "abcdef";
+	default { state_entry() { llOwnerSay(llGetSubString(S, 1)); } }
+ERROR:
+	llGetSubString takes 3 parameters, passed 2
+
+NAME:	llList2List with two arguments
+INPUT:
+	list L = [1, 2, 3];
+	default { state_entry() { llOwnerSay(llDumpList2String(llList2List(L, 1), ",")); } }
+ERROR:
+	llList2List takes 3 parameters, passed 2
+
+NAME:	llPow with one argument
+INPUT:
+	default { state_entry() { llOwnerSay((string)llPow(2.0)); } }
+ERROR:
+	llPow takes 2 parameters, passed 1
+
+NAME:	llAtan2 with one argument
+INPUT:
+	default { state_entry() { llOwnerSay((string)llAtan2(1.0)); } }
+ERROR:
+	llAtan2 takes 2 parameters, passed 1
+
+NAME:	llModPow with two arguments
+INPUT:
+	default { state_entry() { llOwnerSay((string)llModPow(2, 3)); } }
+ERROR:
+	llModPow takes 3 parameters, passed 2
+
+NAME:	llInsertString with two arguments
+INPUT:
+	string S = "abcdef";
+	default { state_entry() { llOwnerSay(llInsertString(S, 1)); } }
+ERROR:
+	llInsertString takes 3 parameters, passed 2
+
+NAME:	llDeleteSubString with two arguments
+INPUT:
+	string S = "abcdef";
+	default { state_entry() { llOwnerSay(llDeleteSubString(S, 1)); } }
+ERROR:
+	llDeleteSubString takes 3 parameters, passed 2
+
+NAME:	llOrd with one argument
+INPUT:
+	string S = "abcdef";
+	default { state_entry() { llOwnerSay((string)llOrd(S)); } }
+ERROR:
+	llOrd takes 2 parameters, passed 1
