@@ -1,0 +1,154 @@
+// Coverage: zeroExprFor (optimize-expand-struct.go), 7 of its 10 statements.
+//
+// A `$struct` variable declared without an initializer is lowered to a list whose
+// elements are the ZERO value of each field's type, and zeroExprFor is what produces
+// them.  One arm per type, and only a few were exercised -- a struct declaring all
+// six field types in one go reaches the rest.
+//
+// The zero values are type-specific and not interchangeable: a key's zero is
+// `(key)""` rather than `""`, a rotation's is `<0,0,0,1>` rather than `<0,0,0,0>`.
+// The OUTPUT case is what pins each of them, because the lowered list is where they
+// appear literally.
+
+NAME:	an uninitialized struct gets the right zero value for every field type
+INPUT:
+	$struct All {
+	    I integer
+	    F float
+	    S string
+	    K key
+	    V vector
+	    R rotation
+	}
+	default {
+	    state_entry() {
+	        $struct All a;
+	        llOwnerSay((string)a.I + "|" + (string)a.F + "|" + a.S + "|" + (string)a.K + "|" + (string)a.V + "|" + (string)a.R);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list a = (list)0 + 0.0 + "" + ((key)"") + <0, 0, 0> + <0, 0, 0, 1>;
+	        llOwnerSay((string)llList2Integer(a, 0) + "|" + (string)llList2Float(a, 1) + "|" + llList2String(a, 2) + "|" + (string)llList2Key(a, 3) + "|" + (string)llList2Vector(a, 4) + "|" + (string)llList2Rot(a, 5));
+	    }
+	}
+
+// The same program run: the rotation zero in particular has to be <0,0,0,1> -- the
+// identity rotation -- and a <0,0,0,0> would print differently here.
+NAME:	the struct zero values read back correctly at runtime
+INPUT:
+	$struct All {
+	    I integer
+	    F float
+	    S string
+	    K key
+	    V vector
+	    R rotation
+	}
+	default {
+	    state_entry() {
+	        $struct All a;
+	        llOwnerSay((string)a.I);
+	        llOwnerSay((string)a.F);
+	        llOwnerSay((string)a.V);
+	        llOwnerSay((string)a.R);
+	    }
+	}
+RESULT:
+	0
+	0.000000
+	<0.00000, 0.00000, 0.00000>
+	<0.00000, 0.00000, 0.00000, 1.00000>
+
+// Using a struct NAME where a variable is expected.  `All a;` without the `$struct`
+// keyword parses as a declaration of type `All`, and the name resolves to the struct
+// definition rather than to a variable -- ResolveFieldRefs reports it.
+NAME:	using a struct name as though it were a variable is reported
+INPUT:
+	$struct All {
+	    I integer
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)All.I);
+	    }
+	}
+ERROR:
+	not a variable, is
+
+// ---------------------------------------- compound assignment on a struct field
+//
+// `p.X op= v` lowers to a read-modify-write through llListReplaceList, and
+// expandStructCompoundAssign maps each compound operator to its base operator.  Only
+// some arms were exercised; `-=`, `/=` and `%=` were not.
+//
+// The OUTPUT is what pins the mapping -- an arm wired to the wrong base operator
+// would emit a well-formed program computing the wrong thing, and the chained
+// arithmetic below is chosen so each step's result feeds the next: a swapped `/` and
+// `%` would still produce an integer.
+NAME:	subtract, divide and modulo compound assignment on a struct field
+INPUT:
+	$struct P {
+	    X integer
+	}
+	default {
+	    state_entry() {
+	        $struct P p;
+	        p.X = 20;
+	        p.X -= 5;
+	        p.X /= 3;
+	        p.X %= 4;
+	        llOwnerSay((string)p.X);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list p = (list)20;
+	        p = llListReplaceList(p, (list)(llList2Integer(p, 0) - 5), 0, 0);
+	        p = llListReplaceList(p, (list)(llList2Integer(p, 0) / 3), 0, 0);
+	        p = llListReplaceList(p, (list)(llList2Integer(p, 0) % 4), 0, 0);
+	        llOwnerSay((string)llList2Integer(p, 0));
+	    }
+	}
+
+// 20 - 5 = 15, 15 / 3 = 5, 5 % 4 = 1.  Each step depends on the previous one, so a
+// single mis-mapped operator changes the answer.
+NAME:	the chained compound assignments compute the right value
+INPUT:
+	$struct P {
+	    X integer
+	}
+	default {
+	    state_entry() {
+	        $struct P p;
+	        p.X = 20;
+	        p.X -= 5;
+	        p.X /= 3;
+	        p.X %= 4;
+	        llOwnerSay((string)p.X);
+	    }
+	}
+RESULT:
+	1
+
+// ATTEMPTED, not reached: the "struct array index with side effects" diagnostic.
+//
+// Three copies of it exist -- in lowerStructWrite, expandStructCompoundAssign and
+// scaleStructArraySlices -- guarded by `!indexIsSimpleMath(ref.Index)`.  Four shapes
+// were tried and none reaches any of them:
+//
+//     arr[bump()].X            a read
+//     arr[bump()].X = 9        a write
+//     arr[bump()].X += 1       a compound assign
+//     arr[bump():1]            a slice
+//
+// All four compile.  The reason looks to be that a side-effecting index is HOISTED
+// into a temporary before these checks run -- `test-result-struct-array-idx-se` is
+// named for exactly that ("hoisted index workaround preserves side effects exactly
+// once"), so by the time the guard is evaluated the index is a simple variable.
+//
+// Recorded rather than called unreachable: the hoist is a pass, and a pass that
+// declines to hoist would expose the guard.  Whoever picks this up should start by
+// finding an index the hoist refuses.
