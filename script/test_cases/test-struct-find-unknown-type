@@ -1,0 +1,59 @@
+// The two $find type-resolution diagnostics, one per form.
+//
+// $find has an expression form (`list e = $find(arr, F: v);`) and a two-target
+// statement form (`i, e = $find(arr, F: v);`), and each resolves the struct type
+// through its own lowering -- lowerStructFind and lowerStructFindBind.  Both were
+// dark, and both are reached by the same ordinary mistake: searching an array
+// whose declared struct type was never defined.
+//
+//	list e = $find(u, X: 1);   -> :1078   lowerStructFind
+//	i, e   = $find(u, X: 1);   -> :1145   lowerStructFindBind
+//
+// "unknown struct type" is emitted from SIX sites in this file with identical
+// text, so both cases assert the POSITION as well -- the lesson from
+// test-struct-type-diagnostics, where a bare text assertion was satisfied by a
+// different site's copy while the named block stayed dark.  Here each input trips
+// exactly one site, but the position is asserted anyway so the case cannot start
+// passing for the wrong reason if another emitter later fires on this input.
+//
+// Both mutation-checked: breaking the message text at the named site fails the
+// corresponding case, and only that case.
+//
+// Not reachable, and not asserted: :1156 ("$find two-target statement must appear
+// in a block").  A bare `if`, `while`, `for` or `do` body does not qualify --
+// sliceEnclosingStmt synthesizes a Block for exactly that case -- and the
+// statement form cannot appear at global scope at all.  Same family as the
+// `block == nil` escape in test-struct-index-global-init, but with no global-scope
+// route, because this is a statement and global scope admits only declarations.
+
+NAME:	$find expression form on an undeclared struct type
+INPUT:
+	#pragma enhanced
+	$struct P {
+	    X integer
+	    Y integer
+	}
+	default { state_entry() {
+	    $struct Unknown []u;
+	    list e = $find(u, X: 1);
+	    llOwnerSay((string)(e != []));
+	} }
+ERROR:
+	:8:13 unknown struct type "Unknown"
+
+NAME:	$find two-target form on an undeclared struct type
+INPUT:
+	#pragma enhanced
+	$struct P {
+	    X integer
+	    Y integer
+	}
+	default { state_entry() {
+	    $struct Unknown []u;
+	    integer i;
+	    list e;
+	    i, e = $find(u, X: 1);
+	    llOwnerSay((string)i);
+	} }
+ERROR:
+	:10:11 unknown struct type "Unknown"
