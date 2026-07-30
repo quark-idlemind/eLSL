@@ -1,0 +1,122 @@
+// Coverage: CheckInstanceUses (optimize-stencil.go) and ExpandStructs
+// (optimize-expand-struct.go), taken in optimize-loop pass order.
+//
+// Both arms below are ones where the DIAGNOSTIC TEXT does not identify the block
+// that produced it, which is the single most reliable way to waste a batch in this
+// codebase.  Each was measured against the target block, not the file total.
+
+// -------------------------------------------------- CheckInstanceUses *Variable
+//
+// A stencil instance name is reserved in every scope.  The pass has one arm per
+// declaration kind, and *VariableDecl and *Variable emit the SAME message --
+// "is a stencil instance; it cannot be redeclared".  test-stencil already asserts
+// that message via a local `integer One = 3;`, which is the *VariableDecl arm; the
+// *Variable arm stayed dark.
+//
+// *Variable in this AST is a function PARAMETER node.  So the shape that reaches it
+// is a parameter whose name is an instance name -- and unlike the analogous dark arm
+// in ExpandAlias (where an alias resolves through *LValue and a parameter collision
+// is contrived), here it is the natural way to write the mistake: a helper function
+// that happens to name its parameter after a stencil instance.
+//
+// TWO messages are asserted: the parameter DECLARATION (the arm under test) and its
+// USE inside the body, which the *LValue arm reports separately.  Both are genuine
+// -- unlike the struct cascade below, neither is a consequence of the other -- and
+// asserting only the first would let the use-site arm regress unnoticed.
+NAME:	a stencil instance name cannot be reused as a function parameter
+INPUT:
+	$stencil d() {
+		integer .A;
+	}
+	d(One);
+	f(integer One) {
+		llOwnerSay((string)One);
+	}
+	default {
+		state_entry() {
+			f(1);
+		}
+	}
+ERROR:
+	One is a stencil instance; it cannot be redeclared
+	One is a stencil instance, not a variable
+
+// The guard must reject the COLLIDING name, not parameters in general -- a check
+// that refused every parameter would pass the case above and be useless.
+NAME:	a parameter whose name does not collide with an instance is accepted
+INPUT:
+	$stencil d() {
+		integer .A;
+	}
+	d(One);
+	f(integer Two) {
+		llOwnerSay((string)Two);
+	}
+	default {
+		state_entry() {
+			f(7);
+		}
+	}
+RESULT:
+	7
+
+// ------------------------------------ ExpandStructs: literal without a type name
+//
+// A struct literal has two spellings.  The NAMED form `$struct T{...}` is the
+// expression-context one and carries its own type.  The SHORT form `{...}` is only
+// valid in a variable declaration, where lowerStructVarDecl copies the declared
+// type onto the literal -- so a short-form literal that still has no type name by
+// the time the walk reaches it means the declaration failed to supply one.
+//
+// The reachable way to produce that: declare a variable of a struct type that does
+// not exist, WITH a short-form initializer.  lowerStructVarDecl reports the unknown
+// type and clears StructName, the loop runs again, and this time the declaration is
+// no longer struct-typed so its children ARE walked -- and the orphaned literal is
+// reported.  `$struct Unknown v;` (no initializer) is already in test-struct and
+// does not reach this, because there is no literal to orphan.
+//
+// Both messages are asserted, in order.  The second is a CASCADE, and is recorded
+// as a diagnostic nit rather than a defect: the user did name a type, so telling
+// them the literal has no type name is misleading.  Pinned as current behaviour so
+// that if the cascade is ever suppressed, this case is the one to update.
+NAME:	a short-form literal whose declared struct type does not exist is reported
+INPUT:
+	$struct Good {
+	    X integer
+	}
+	$struct Unknown v = {X: 1};
+	default {
+		state_entry() {
+			llOwnerSay("x");
+		}
+	}
+ERROR:
+	unknown struct type "Unknown"
+	$struct literal without type name
+
+// ----------------------------------------------------- CollectInits: NOT REACHED
+//
+// CollectInits' remaining uncovered block is `if s.Globals == nil { return }`, and
+// it is unreachable -- as are the TEN other `s.Globals == nil` guards elsewhere in
+// the optimizer.  Not one of the eleven is taken anywhere in the suite.
+//
+// The grammar has a states-only production (`lscript_program : states`) that yields
+// a nil Globals, carrying the comment "This code will almost never be used as by
+// default we load up a whole bunch of globals prior to this."  That comment is the
+// answer, and it is stronger than "almost never": initScope() ALWAYS injects
+// globals ahead of the user's source, from two independent sources --
+//
+//     $const lines synthesized from definitions.Constants   (1042 with the real yaml)
+//     pushImport(sideEffectSource, ...)                     (540, and unconditional)
+//
+// -- so the production never fires.  Measured, not inferred: a script with no
+// globals of its own parses to a NON-nil, EMPTY GlobalList (the injected globals are
+// all unreferenced and get elided), and under #pragma no-optimize the 1042 injected
+// $const nodes are still there to be counted.  Even an empty definitions.Definitions
+// leaves 540, because the side-effect import does not come from the yaml.
+//
+// The invariant is pinned by TestParseAlwaysYieldsGlobals rather than by a case
+// here, because it is a property of Parse and has no source-level spelling.  These
+// eleven guards are correct defensive code for a hand-built Script; they are simply
+// not reachable through Parse, and should be dispositioned as a group rather than
+// chased one pass at a time.
