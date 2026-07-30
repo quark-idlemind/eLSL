@@ -51,6 +51,19 @@
 // That is worth someone's judgement rather than mine: for field reads these two
 // passes appear to be pure duplication of a later one.  Reported, not resolved.
 //
+// Filed as H11, with the claim narrowed to the ARMS.  Widening the measurement
+// from these six inputs to the whole suite separates them from the folders that
+// contain them:
+//
+//	both field arms declined       go test ./script  PASS, entire suite
+//	tryFoldChain  -> return false                    FAIL
+//	tryFoldGlobal -> return false                    FAIL
+//
+// So the folders are load-bearing and only these two arms are unobserved; eight
+// hand-built shapes (including --std, a rotation `.s`, a field in a condition and
+// a field into a list literal) also emit byte-identical text either way.  H11 is
+// the decision: delete them, or find the shape that needs them.
+//
 // Shared-guard note: foldGetField is called from four places -- these two
 // substitution arms and foldEvalWrite's two compound field-write paths -- so
 // covering it here says nothing about the write paths.
