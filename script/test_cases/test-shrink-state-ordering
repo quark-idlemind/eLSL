@@ -1,0 +1,78 @@
+// Coverage: ShrinkNames' state-name ranking (optimize-shrink.go:122, :127).
+//
+// `#pragma shrink-names` is the SIXTH opt-in pragma found in this sweep -- the
+// others are merge-vars, reorder-decls, unused-params, elide-assignments and
+// auto-inline.  Nothing here runs without it.
+//
+// ShrinkNames renames identifiers to short ones, assigning the shortest names to
+// the most frequently used symbols.  State names are ranked separately from
+// variables, by use count descending and then by name, so the ordering is
+// deterministic across runs.
+//
+// Both comparator arms were dark because ranking only exercises them when there are
+// enough states to compare: the tie-break on equal counts (:127) needs two states
+// used the same number of times, and the count comparison (:122) needs two used
+// differently.  A script with one extra state cannot reach either.
+//
+// The chain below gives four states with a mix, and the RESULT is the assertion:
+// renaming must preserve which state each `state X;` transfers to, so the sequence
+// printed is what proves the ranking did not scramble the mapping.
+NAME:	shrink-names ranks several state names without breaking transitions
+INPUT:
+	#pragma shrink-names
+	integer counter;
+	integer other;
+	integer helper(integer alpha, integer beta) {
+	    integer gamma = alpha + beta;
+	    integer delta = gamma + alpha;
+	    return gamma + delta;
+	}
+	default {
+	    state_entry() {
+	        counter = $no_fold(1);
+	        other = $no_fold(2);
+	        llOwnerSay((string)helper(counter, other));
+	        state second;
+	    }
+	}
+	state second {
+	    state_entry() {
+	        llOwnerSay("second");
+	        state third;
+	    }
+	}
+	state third {
+	    state_entry() {
+	        llOwnerSay("third");
+	        state fourth;
+	    }
+	}
+	state fourth {
+	    state_entry() {
+	        llOwnerSay("fourth");
+	    }
+	}
+RESULT:
+	7
+	second
+	third
+	fourth
+
+// ================================================================
+// THE REST OF ShrinkNames, dispositioned.
+//
+// `:106` -- `return !ui.Param && uj.Param`, the final tie-break of the VARIABLE
+// comparator -- is unreachable, and the reason is a property of the sort key rather
+// than of any program.  The comparator tests Scope, then Name, then Param.  Reaching
+// the Param arm requires two Sources with the SAME scope and the SAME name, which is
+// a redeclaration -- rejected before any optimizer pass runs.  So the key
+// (Scope, Name) is already unique and the third arm is dead by construction.
+//
+// This is the same shape as the grammar proofs: the answer is a property of what
+// can exist, not a shape nobody has written.
+//
+// `:65` (a *Function with Event set, reaching the rename walk) carries its own
+// comment calling it a "Defensive guard", and `:79` (a non-default state name not
+// yet in the frequency map) both stay ATTEMPTED -- the four-state program above
+// exercises the ranking without reaching either, so whatever populates the map does
+// so before that walk.
