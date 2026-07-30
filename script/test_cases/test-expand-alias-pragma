@@ -170,10 +170,16 @@ RESULT:
 // worst of the three options: a script that asks for a NUL gets nothing, with no
 // diagnostic in the source, the emitted text, or at runtime.
 //
-// The asymmetry is what makes it a hole rather than a preference.  The guard above
-// refuses to fold $char(9) and $char(13) precisely because those characters do not
-// survive as literal bytes -- and the same guard's condition names NUL explicitly --
-// yet NUL reaches a different path and folds anyway.
+// NOT A MISCOMPILE, and the distinction matters.  llChar(0) returns an empty string
+// in real SL (maintainer, in-world knowledge, 2026-07-30), so the folded text and
+// the unfolded runtime call agree: eLSL emits the RIGHT bytes here.
+//
+// That is what separates NUL from the two characters the guard above protects.
+// $char(9) and $char(13) fold to the WRONG BYTES if unguarded -- `\t` is four spaces
+// and `\r` a bare `r` in an LSL literal -- which was a real miscompile.  NUL folds to
+// the right value; it is merely a value no LSL string literal can usefully carry.
+// So the shared trait is "useless in a literal", not "wrong output", and the fix
+// wanted is a diagnostic rather than an extension of the no-fold guard.
 //
 // Pinned so the change is visible when it lands, not to bless it.
 NAME:	character zero currently folds away in both spellings

@@ -17,8 +17,12 @@
 // asks for a NUL gets nothing, with no diagnostic in the source, the emitted text or
 // at runtime.  The maintainer's decision is that both should be errors.
 //
-// The asymmetry that makes it a hole: ExpandLen's guard already refuses to fold
-// $char(9) and $char(13) -- because those characters do not survive as literal bytes
+// NOT a miscompile: llChar(0) returns an empty string in real SL, so the fold agrees
+// with the runtime and the emitted bytes are correct.  The defect is the missing
+// diagnostic -- a script that asks for a NUL silently gets nothing.
+//
+// Contrast with ExpandLen's existing guard, which refuses to fold
+// $char(9) and $char(13) -- those characters do not survive as literal bytes
 // -- and its condition names NUL explicitly, yet NUL reaches a different path.
 //
 // Current behaviour is pinned in test-expand-alias-pragma.
