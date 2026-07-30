@@ -1,0 +1,92 @@
+// Coverage: autoConflictsBeforeCall's empty-writes short-circuit, plus a
+// behaviour pin for braceless returns in an inlined body.
+//
+// Read the second header before adding tests for the wrap-a-bare-return arm: it
+// records eight shapes that do NOT reach it, so the obvious ones are already
+// ruled out.
+
+// COVERAGE ONLY, and it cannot be otherwise -- stated up front because a header
+// that implied this case guards something would be wrong.
+//
+// The arm is `if len(writes) == 0 { return false }` inside
+// autoConflictsBeforeCall's `conflicts` closure.  It is a pure short-circuit:
+// with an empty writes map the loop below it, `for name := range exprNameSet(q)`,
+// has nothing to iterate and the closure returns false anyway.  Verified by
+// mutation -- disabling the arm leaves this case passing, exactly as the
+// construction says it must.  So there is no program whose behaviour depends on
+// it, and no test can discriminate it.  It is worth covering because an
+// uncovered line invites the question, and this file is the answer.
+//
+// Reaching it needs a conjunction that is narrower than it looks: the body must
+// be OBSERVABLE (so autoConflictsBeforeCall is consulted at all) while writing
+// NOTHING outside itself (so the writes map is empty).  A body whose only effect
+// is an llOwnerSay is the natural fit -- the call makes it observable, and it
+// touches no caller-visible variable.  The body also needs two statements, so
+// the general strategy runs rather than the single-expression substitution.
+//
+// `* 0 + 5` pins k without making the call foldable.
+NAME:	an observable body that writes nothing outside reaches the empty-writes short-circuit
+INPUT:
+	#pragma auto-inline
+	integer say(integer n) {
+	    llOwnerSay("hi");
+	    return n + 1;
+	}
+	default {
+	    state_entry() {
+	        integer k = llGetUnixTime() * 0 + 5;
+	        llOwnerSay((string)(say(k) + 1));
+	    }
+	}
+RESULT:
+	hi
+	7
+
+// A behaviour pin for braceless returns in an inlined body, and a record of what
+// it does NOT cover.
+//
+// autoInlineOne has an arm that wraps a return in a synthetic Block when its
+// parent is not already one, and the comment above it gives `if (cond) return x;`
+// as the example.  That example does not reach it: `blockBody` (scope.go) wraps
+// every braceless control-flow body at parse time, so the return's parent is
+// already a Block.  This case has exactly that shape and does not reach the arm.
+//
+// Eight shapes were tried, by instrumenting the arm and compiling each -- zero
+// firings, and zero across the whole suite:
+//
+//     if (n < 0) return -1;                      braced by the parser
+//     if (n < 0) return -1; else return n * 2;   both branches braced
+//     while (n > 100) return 7;                  body braced
+//     for (i = 0; i < 3; i++) return i + n;      body braced
+//     do return n + 1; while (n > 100);          body braced
+//     if (a) return 1; if (b) return 0; ...      each braced
+//     $switch { $case n == 1: return 11; ... }   lowered to braced if/else
+//     for i, s = $range(L) { return i; }         lowered to a braced For
+//
+// The known exception to blockBody -- `one_else_statement` not wrapping a nested
+// `*If`, which is what makes the braceless-body refusal reachable (see
+// test-inline-elseif-braceless) -- does NOT help here: it skips the wrap only for
+// an `*If`, and an `*If`'s own body is still a Block, so a Return inside it still
+// has a Block parent.
+//
+// So this is ATTEMPTED, NOT unreachable.  Twice on this file an "unreachable"
+// claim built on parser behaviour has been wrong, and the argument here is the
+// same kind.  What is recorded is the eight shapes and the reason each fails, so
+// the next person starts past them rather than at them.
+//
+// The case is kept regardless of coverage: a multi-return body with braceless
+// returns is an ordinary thing to write and nothing else pins its behaviour.
+NAME:	braceless returns in a multi-return inlined body still produce the right value
+INPUT:
+	$inline integer classify(integer n) {
+	    if (n < 0) return -1;
+	    return n * 2;
+	}
+	default {
+	    state_entry() {
+	        integer k = llGetUnixTime() * 0 + 4;
+	        llOwnerSay((string)classify(k) + " " + (string)classify(-3));
+	    }
+	}
+RESULT:
+	8 -1
