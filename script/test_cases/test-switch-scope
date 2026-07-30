@@ -4,12 +4,17 @@
 // enclosing block landed inside the leaked switch scope: a label there was
 // invisible to earlier jumps ("jump target not found"), and a redeclaration
 // of a name from the same block was silently accepted as a shadow.
+// The jump is guarded by `$no_fold(1)` rather than being unconditional.  Left
+// unconditional, everything between it and the label is dead, the $switch is
+// removed, and the case asserts that a label after a switch is reachable in a
+// program containing no switch -- true but vacuous.  The guard keeps the switch in
+// the optimized program, which is the thing whose scope handling is under test.
 NAME: label after switch-with-expression is reachable
 INPUT:
 	default {
 	    state_entry() {
 	        integer x = _new_integer(0);
-	        jump after;
+	        if ($no_fold(1)) jump after;
 	        $switch (x) {
 	        $case 1: llOwnerSay("no");
 	        }

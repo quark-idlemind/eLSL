@@ -142,7 +142,11 @@ OUTPUT:
 RESULT:
 	hello
 
-NAME:	String equality true
+// These four are two pairs.  With both operands literal the comparison folds and
+// the case tests the FOLDER's string comparison; with one operand wrapped in
+// `$no_fold` the comparison survives and the case tests string equality at RUNTIME,
+// which is what the name promises.  Both are worth having, so both are here.
+NAME:	a constant string comparison folds to its taken branch
 INPUT:
 	default { state_entry() { if ("abc" == "abc") llOwnerSay("yes"); else llOwnerSay("no"); }}
 OUTPUT:
@@ -151,10 +155,8 @@ OUTPUT:
 	        llOwnerSay("yes");
 	    }
 	}
-RESULT:
-	yes
 
-NAME:	String equality false
+NAME:	a constant string mismatch folds to its else branch
 INPUT:
 	default { state_entry() { if ("abc" == "xyz") llOwnerSay("yes"); else llOwnerSay("no"); }}
 OUTPUT:
@@ -163,6 +165,16 @@ OUTPUT:
 	        llOwnerSay("no");
 	    }
 	}
+
+NAME:	String equality true
+INPUT:
+	default { state_entry() { if ($no_fold("abc") == "abc") llOwnerSay("yes"); else llOwnerSay("no"); }}
+RESULT:
+	yes
+
+NAME:	String equality false
+INPUT:
+	default { state_entry() { if ($no_fold("abc") == "xyz") llOwnerSay("yes"); else llOwnerSay("no"); }}
 RESULT:
 	no
 

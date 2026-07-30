@@ -245,6 +245,40 @@ RESULT:
 A test may have `RESULT:` without `OUTPUT:` -- in that case only simulator
 behavior is checked.
 
+## Values the Optimizer Must Not See Through
+
+A test that needs a runtime value -- so that a branch, loop or operator survives
+into the OPTIMIZED leg instead of being folded away -- writes `$no_fold(N)`:
+
+    if ($no_fold(1)) jump done;          // the jump survives
+    integer i = $no_fold(5);
+    if (i > 100) { A } else { B }        // both arms survive
+
+**Use `$no_fold` for this in new tests.**  It is opaque to every constant
+evaluator, it is erased at emission (so the emitted program is valid LSL that runs
+in-world), and it costs nothing at runtime.  Wrap the LEAVES, not a composite:
+`$no_fold(2) + $no_fold(3)`, never `$no_fold(2 + 3)`.
+
+Two older devices appear in the suite and are worth recognising:
+
+- `llGetUnixTime() * 0 + N` **does not work.**  Multiplying a side-effect-free
+  operand by zero is a legal fold, so the whole expression collapses and the case
+  silently becomes a constant-fold test.  If you see it, it is a bug.
+- `_new_integer(v)` and its siblings (`_new_float`, `_new_string`, `_new_key`,
+  `_new_vector`, `_new_quaternion`, `_new_list`) are opaque and fine in existing
+  tests, but they are declared-without-body test helpers, so they survive into the
+  emitted program as calls to functions that do not exist in SL.  That makes them
+  simulator-only: usable for a `RESULT:` case, wrong for anything whose emitted
+  output is meant to be real LSL.
+- A bare `llGetUnixTime()` or `llFrand()` is opaque only because those builtins
+  happen not to be foldable.  Nothing declares that, so a future fold could take it
+  away silently.  Prefer `$no_fold`.
+
+The failure mode to watch for: a case whose name promises runtime behaviour, whose
+condition folds, and which therefore asserts the folder's work in the optimized leg.
+The dual run keeps it passing, so nothing complains.  Pin the fold in its own case
+and the runtime behaviour in a `$no_fold` case -- several files here do exactly that.
+
 ## File Naming
 
 - Files must start with `test` (the harness filters on `strings.HasPrefix(name, "test")`).

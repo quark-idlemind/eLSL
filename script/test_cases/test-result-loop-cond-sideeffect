@@ -32,3 +32,39 @@ RESULT:
 	1
 	0
 
+// The $no_fold twins: the loop condition survives, so the no-short-circuit rule is
+// tested on a loop the optimizer did not remove.  The loop body must still never
+// run, and bump() must still be called exactly once.
+NAME:	a surviving while condition evaluates its right operand once
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 1; }
+	default {
+	    state_entry() {
+	        while ($no_fold(0) && bump()) {
+	            llOwnerSay("never");
+	        }
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	1
+
+NAME:	a surviving for condition evaluates its right operand once
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 1; }
+	integer count = 0;
+	default {
+	    state_entry() {
+	        integer i;
+	        for (count = 0; $no_fold(0) && bump(); count = count + 1) {
+	            llOwnerSay("never");
+	        }
+	        llOwnerSay((string)G);
+	        llOwnerSay((string)count);
+	    }
+	}
+RESULT:
+	1
+	0

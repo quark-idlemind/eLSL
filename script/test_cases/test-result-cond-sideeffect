@@ -1,3 +1,13 @@
+// LSL does NOT short-circuit && or ||: both operands are always evaluated, so a
+// call in the right operand runs even when the left operand decides the result.
+//
+// Each rule is tested twice on purpose.  With a literal left operand the condition
+// FOLDS -- the optimizer emits a bare `bump();` and drops the if -- which is the
+// right thing to do and is worth pinning, but it means no `&&` survives to be
+// evaluated at runtime.  The `$no_fold` twin keeps the operator in the emitted
+// program, so the no-short-circuit rule is exercised where it actually lives: in
+// the simulator, and in SL.
+
 NAME:	if (0 && bump()) must still call bump (LSL is no-short-circuit)
 INPUT:
 	integer G = 0;
@@ -60,3 +70,37 @@ RESULT:
 	a
 	1
 
+// The $no_fold twins.  The `&&`/`||` survives into the optimized program, so the
+// no-short-circuit rule is tested at runtime rather than at fold time.  The counter
+// must still reach 1: bump() runs even though the left operand already decides the
+// result.
+NAME:	a surviving && still evaluates its right operand
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 1; }
+	default {
+	    state_entry() {
+	        if ($no_fold(0) && bump()) {
+	            llOwnerSay("never");
+	        }
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	1
+
+NAME:	a surviving || still evaluates its right operand
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 0; }
+	default {
+	    state_entry() {
+	        if ($no_fold(1) || bump()) {
+	            llOwnerSay("a");
+	        }
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	a
+	1

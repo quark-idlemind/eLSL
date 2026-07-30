@@ -1,4 +1,19 @@
-NAME:	If true branch taken
+// Some cases here use `$no_fold(N)` to hold a value the optimizer cannot see
+// through, so that the branch or jump under test survives into the optimized leg.
+// Without it a constant condition folds and the case asserts the FOLDER's work
+// while its name promises the runtime behaviour -- the dual run still exercises the
+// unoptimized leg, so such a case is not broken, just not testing what it says.
+//
+// The folding is worth pinning too, so each pair is kept: one case named for the
+// fold, one named for the runtime behaviour.
+//
+// Why $no_fold and not `_new_integer`, which this file already uses: both are
+// opaque, but `_new_integer` is a declared-without-body test helper, so it survives
+// into the emitted program as a call to a function that does not exist in SL --
+// usable in the simulator only.  `$no_fold` is erased at emission, so `if ($no_fold(1))`
+// emits `if (1)`: opaque to the optimizer AND valid LSL that runs in-world.
+
+NAME:	a constant-true if folds to its taken branch
 INPUT:
 	default { state_entry() { if (1) llOwnerSay("yes"); else llOwnerSay("no"); }}
 OUTPUT:
@@ -7,10 +22,8 @@ OUTPUT:
 	        llOwnerSay("yes");
 	    }
 	}
-RESULT:
-	yes
 
-NAME:	If false branch taken
+NAME:	a constant-false if folds to its else branch
 INPUT:
 	default { state_entry() { if (0) llOwnerSay("yes"); else llOwnerSay("no"); }}
 OUTPUT:
@@ -19,6 +32,16 @@ OUTPUT:
 	        llOwnerSay("no");
 	    }
 	}
+
+NAME:	If true branch taken
+INPUT:
+	default { state_entry() { if ($no_fold(1)) llOwnerSay("yes"); else llOwnerSay("no"); }}
+RESULT:
+	yes
+
+NAME:	If false branch taken
+INPUT:
+	default { state_entry() { if ($no_fold(0)) llOwnerSay("yes"); else llOwnerSay("no"); }}
 RESULT:
 	no
 
@@ -264,7 +287,7 @@ OUTPUT:
 RESULT:
 	big
 
-NAME:	Jump over code
+NAME:	an unconditional jump over dead code is elided entirely
 INPUT:
 	default { state_entry() {
 		jump done;
@@ -278,6 +301,15 @@ OUTPUT:
 	        llOwnerSay("reached");
 	    }
 	}
+
+NAME:	Jump over code
+INPUT:
+	default { state_entry() {
+		if ($no_fold(1)) jump done;
+		llOwnerSay("skipped");
+		@done;
+		llOwnerSay("reached");
+	}}
 RESULT:
 	reached
 
