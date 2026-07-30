@@ -1,0 +1,102 @@
+// Coverage: Rewrite's foldFloatBoundary arms for the *Return, *List, *Vector and
+// *Quaternion positions (optimize-rewrite.go) -- 9 statements, none exercised.
+//
+// D46: SL evaluates float arithmetic at DOUBLE width and narrows to float32 only
+// when the result is stored.  So `0.1 + 0.2` in a live scalar expression must NOT
+// be folded -- folding it would bake in the double-precision result and lose the
+// narrowing that SL performs.  optimize-floatwide.go therefore refuses that fold in
+// general.
+//
+// At a BOUNDARY the fold becomes safe, because the value is about to be stored into
+// a float32 slot anyway: a function's float return, a list element, and a vector or
+// rotation component are each such a slot.  foldFloatBoundary evaluates the
+// expression at double width, applies the f32 store, and replaces it with the
+// narrowed constant -- exactly what SL would have computed.  Rewrite calls it once
+// per boundary kind, and those four call sites were untested.
+//
+// `0.1 + 0.2` is the discriminator: f64 gives 0.30000000000000004, and the f32
+// store gives 0.3.  A missing boundary fold leaves `0.1 + 0.2` in the emitted text,
+// so these are OUTPUT cases; a wrong one would emit a different constant.
+//
+// The values are assigned to GLOBALS so the folded constants stay visible in the
+// output instead of being propagated into the llOwnerSay calls.
+
+NAME:	a float return expression is folded at the f32 boundary
+INPUT:
+	float f() {
+	    return 0.1 + 0.2;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f());
+	    }
+	}
+OUTPUT:
+	float f() {
+	    return 0.3;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f());
+	    }
+	}
+
+NAME:	a list element, vector component and rotation component fold at the boundary
+INPUT:
+	list gl;
+	vector gv;
+	rotation gr;
+	default {
+	    state_entry() {
+	        gl = [0.1 + 0.2];
+	        gv = <0.1 + 0.2, 0.0, 0.0>;
+	        gr = <0.1 + 0.2, 0.0, 0.0, 1.0>;
+	        llOwnerSay(llList2CSV(gl));
+	        llOwnerSay((string)gv);
+	        llOwnerSay((string)gr);
+	    }
+	}
+OUTPUT:
+	list gl;
+	vector gv;
+	rotation gr;
+	default {
+	    state_entry() {
+	        gl = (list)0.3;
+	        gv = <0.3, 0, 0>;
+	        gr = <0.3, 0, 0, 1>;
+	        llOwnerSay(llList2CSV(gl));
+	        llOwnerSay((string)gv);
+	        llOwnerSay((string)gr);
+	    }
+	}
+
+// The narrowed constant must also be the RIGHT one.  This is the check that the
+// fold matches what SL computes rather than merely happening: the printed values
+// come from the f32 store, and a fold left at double precision would show
+// 0.300000 here too -- so what this pins is agreement between the optimized and
+// unoptimized legs, which is where a boundary-rule mistake would surface.
+NAME:	the boundary-folded values are what SL would compute
+INPUT:
+	list gl;
+	vector gv;
+	rotation gr;
+	float f() {
+	    return 0.1 + 0.2;
+	}
+	default {
+	    state_entry() {
+	        gl = [0.1 + 0.2];
+	        gv = <0.1 + 0.2, 0.0, 0.0>;
+	        gr = <0.1 + 0.2, 0.0, 0.0, 1.0>;
+	        llOwnerSay((string)f());
+	        llOwnerSay(llList2CSV(gl));
+	        llOwnerSay((string)gv);
+	        llOwnerSay((string)gr);
+	    }
+	}
+RESULT:
+	0.300000
+	0.300000
+	<0.30000, 0.00000, 0.00000>
+	<0.30000, 0.00000, 0.00000, 1.00000>
