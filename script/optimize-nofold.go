@@ -12,6 +12,11 @@ package script
 // on that barrier quietly reverts to being a constant-fold test, still green.
 // This file converts that silence into a compile error.
 //
+// Scope: this catches REMOVAL only.  A pass that merely looks THROUGH the wrapper
+// -- a `case *NoFold:` added to one of the six constant evaluators -- leaves every
+// node in place, so the count does not drop and this check stays quiet.  That case
+// is nofold_test.go's job, and all six switches are pinned there by mutation.
+//
 // The count is taken before Translate (so it covers forced inlining, which runs
 // there and runs even under --noopt) and checked after Optimize.
 

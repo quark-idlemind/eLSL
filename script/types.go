@@ -546,10 +546,18 @@ func (c *CompoundExpression) variableStatus(uid UniqueID) VStatus {
 //     refuses an unrecognized node.  So the barrier is the ABSENCE of a case, in
 //     six places.
 //
-// That last point is the fragile part, because it is invisible: adding
-// `case *NoFold:` to any of those switches silently destroys the feature and no
-// test would obviously fail.  TestNoFoldIsNotConstant pins isConstant directly,
-// and CheckNoFold (optimize.go) catches a pass that drops the node entirely.
+// That last point would be the fragile part -- adding `case *NoFold:` to any of
+// those switches destroys the feature -- except that all six are pinned by
+// nofold_test.go, and each has been verified by mutation: adding the case to
+// isConstant, isTrue, isFalse, constEval, globalEval or keyOrStringConst fails the
+// suite.  Treat those tests as the specification of the barrier.
+//
+// CheckNoFold (optimize-nofold.go) is the other half and answers a DIFFERENT
+// question: it detects a barrier that was REMOVED, not one that was bypassed.  A
+// fold pass that looks through the wrapper leaves every node in place, so the
+// count does not drop and CheckNoFold stays quiet -- correctly.  Removal is what
+// the six unit tests cannot see, and bypass is what CheckNoFold cannot see; both
+// are needed.
 //
 // Only the BOUNDARY is sealed: the interior of a composite may still be
 // simplified, so `$no_fold(2 + 3)` emits `5`.  The idiom is to wrap the LEAVES --

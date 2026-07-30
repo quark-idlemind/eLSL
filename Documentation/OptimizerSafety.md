@@ -762,14 +762,19 @@ code refers to it and none needs to: every constant evaluator in the package --
 is a type switch whose `default` refuses an unrecognized node.  A `*NoFold` is
 therefore non-constant everywhere for free.
 
-**That is a strong property with a silent failure mode, and both halves matter.**
-Adding `case *NoFold:` to any of those six switches -- the natural thing to do while
-"tidying up" a wrapper type -- destroys the barrier, and nothing obviously breaks:
-every test relying on it quietly reverts to being a constant-fold test and stays
-green.  Two guards exist because of that:
+**Two guards cover it, and they answer different questions.**  Adding
+`case *NoFold:` to one of those six switches -- the natural thing to do while
+"tidying up" a wrapper type -- would destroy the barrier, and every test relying on
+it would revert to being a constant-fold test.  That is BYPASS.  A pass that unwraps
+the node, or replaces its parent with something rebuilt from the child, is REMOVAL.
+Neither guard sees both:
 
-- `nofold_test.go` pins the six evaluators directly, so the mechanism is asserted
-  rather than merely relied upon.
+- `nofold_test.go` pins the six evaluators directly, so BYPASS is caught.  Each of
+  the six has been verified by mutation -- adding the case to `isConstant`, `isTrue`,
+  `isFalse`, `constEval`, `globalEval` or `keyOrStringConst` fails the suite -- so
+  treat those tests as the specification of the barrier rather than as incidental
+  coverage.  Note that a bypassed barrier leaves every node in place, so
+  `CheckNoFold` stays quiet on it, correctly.
 - `CheckNoFold` (`optimize-nofold.go`) counts the barriers before `Translate` and
   again after `Optimize`, and errors if the count DROPPED.  A pass that unwraps a
   `NoFold`, or that replaces its parent with something rebuilt from the child, is
