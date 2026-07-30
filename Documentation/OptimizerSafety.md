@@ -794,10 +794,13 @@ through (`hasSideEffect` walks generically and the generated `Walk` descends int
 suppress unrelated optimizations and make every test using it measure the wrong
 thing; treating it as pure would let a pass move or duplicate a call inside it.
 
-Scope note: the barrier seals the boundary, not the interior.  `$no_fold(2 + 3)`
-may still emit `5`.  Sealing the interior would require an ancestry check at every
-fold site, which is precisely the discipline-based approach this document's history
-argues against.
+Scope note: the barrier seals the boundary, not the interior, and the documented
+idiom is what makes that sufficient.  Callers wrap the LEAVES --
+`$no_fold(2) + $no_fold(3)`, never `$no_fold(2 + 3)` -- and a Binop with a
+non-constant operand cannot fold, so the whole expression survives.  Sealing the
+interior as well would require an ancestry check at every fold site, which is
+precisely the discipline-based approach this document's history argues against, to
+buy something the idiom already provides.
 
 ### Eliding a jump is safe only at its true fall-through successor
 

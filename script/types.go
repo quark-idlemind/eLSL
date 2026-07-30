@@ -551,6 +551,12 @@ func (c *CompoundExpression) variableStatus(uid UniqueID) VStatus {
 // test would obviously fail.  TestNoFoldIsNotConstant pins isConstant directly,
 // and CheckNoFold (optimize.go) catches a pass that drops the node entirely.
 //
+// Only the BOUNDARY is sealed: the interior of a composite may still be
+// simplified, so `$no_fold(2 + 3)` emits `5`.  The idiom is to wrap the LEAVES --
+// `$no_fold(2) + $no_fold(3)` -- which leaves the whole expression standing,
+// because a Binop with a non-constant operand cannot fold.  That is clearer and
+// strictly more precise than wrapping a composite, so the limit costs nothing.
+//
 // The wrapper is erased at emission.  Standard LSL performs no constant folding
 // at all, so elslc is the only folder in the pipeline and stopping elslc is the
 // whole barrier -- what the test gets in-world is simply an unfolded program.

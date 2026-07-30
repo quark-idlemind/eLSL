@@ -13,13 +13,20 @@
 // survive.  A variable initialized from a $no_fold is non-constant from then on,
 // which is the property the tests actually want.
 //
-// WHAT IT DOES NOT GUARANTEE.  The INNER shape of E may still be simplified --
-// `$no_fold(llStringLength("abcd"))` emits `4`, and `$no_fold(2 + 3)` emits `5`.
-// Only the boundary is sealed.  If you need a particular call or shape preserved
-// in the output, do not reach for $no_fold; wrap the smallest thing whose value
-// you want opaque.  This is a deliberate limit: sealing the interior would mean
-// an ancestry check at ~35 fold sites, and that discipline-based approach is the
-// one this file's own history shows failing.
+// HOW TO USE IT: WRAP THE LEAVES, NOT THE COMPOSITE.  Write
+// `$no_fold(2) + $no_fold(3)`, not `$no_fold(2 + 3)`.  Wrapping each leaf leaves
+// the whole expression standing, because a Binop with a non-constant operand
+// cannot fold, and it gives exact control over what survives.
+//
+// That is also the answer to the one thing the barrier does not do: only the
+// boundary is sealed, so the INTERIOR of a composite may still be simplified --
+// `$no_fold(2 + 3)` emits `5`, and `$no_fold(llStringLength("abcd"))` emits `4`.
+// Since wrapping the leaves is both easier to read and strictly more precise,
+// there is no reason to write the composite form, and the limit costs nothing.
+//
+// Sealing the interior as well would mean an ancestry check at ~35 fold sites --
+// the discipline-based approach this file's own history shows failing -- to buy
+// something the idiom already provides.
 //
 // EMISSION.  The wrapper is erased, leaving E.  Standard LSL performs no constant
 // folding at all, so elslc is the only folder in the pipeline and stopping elslc
@@ -153,6 +160,74 @@ RESULT:
 	iter
 	iter
 	done
+
+// ------------------------------------------------------- wrapping the leaves
+//
+// THE IDIOM.  Wrap the leaves, not the composite.  `$no_fold(2) + $no_fold(3)`
+// leaves the whole sum standing, and there is never a reason to write
+// `$no_fold(2 + 3)` instead -- which is why the boundary-only barrier is not a
+// limitation in practice.  Wrapping every leaf gives exact control over what
+// survives, because a Binop with a non-constant operand cannot fold.
+
+NAME:	wrapping both operands leaves the whole sum standing
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)($no_fold(2) + $no_fold(3)));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(2 + 3));
+	    }
+	}
+
+NAME:	a wrapped-leaf expression tree survives entirely
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)($no_fold(2) * $no_fold(3) + $no_fold(4)));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(2 * 3 + 4));
+	    }
+	}
+
+NAME:	the surviving expression tree still evaluates correctly
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)($no_fold(2) * $no_fold(3) + $no_fold(4)));
+	    }
+	}
+RESULT:
+	10
+
+NAME:	a comparison of wrapped leaves is not decided at compile time
+INPUT:
+	default {
+	    state_entry() {
+	        if ($no_fold(2) + $no_fold(3) > 100) {
+	            llOwnerSay("big");
+	        } else {
+	            llOwnerSay("small");
+	        }
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        if (2 + 3 > 100) {
+	            llOwnerSay("big");
+	        } else {
+	            llOwnerSay("small");
+	        }
+	    }
+	}
 
 // -------------------------------------------------------------- precedence
 //

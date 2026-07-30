@@ -907,9 +907,20 @@ zero is a legal fold.
 
 What is guaranteed is that the value does not escape the wrapper: a variable
 initialized from a `$no_fold` is non-constant from then on, so branches, loops
-and arithmetic that consume it are emitted rather than evaluated.  What is *not*
-guaranteed is the inner shape of the expression -- `$no_fold(2 + 3)` may still
-emit `5`.  Wrap the smallest thing whose value you need opaque.
+and arithmetic that consume it are emitted rather than evaluated.
+
+**Wrap the leaves, not the composite.**  Write `$no_fold(2) + $no_fold(3)` rather
+than `$no_fold(2 + 3)`; a binary operator with a non-constant operand cannot fold,
+so wrapping each leaf leaves the whole expression standing and gives exact control
+over what survives:
+
+```lsl
+llOwnerSay((string)($no_fold(2) * $no_fold(3) + $no_fold(4)));  // emits 2 * 3 + 4
+```
+
+Only the boundary is sealed, so the interior of a composite may still be
+simplified -- `$no_fold(2 + 3)` emits `5`.  Wrapping the leaves is both clearer
+and strictly more precise, so there is no reason to write the composite form.
 
 The type is inherited from the operand, so one spelling serves every type; there
 is no `$no_fold_integer`.  Side-effect status also passes through unchanged, so a
