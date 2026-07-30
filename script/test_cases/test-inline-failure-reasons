@@ -5,8 +5,13 @@
 // not.  Three sites can refuse -- a loop-evaluated expression (re-evaluated
 // every iteration, so there is nowhere to put the body's statements), a
 // braceless if/while/for/do body (the statements would land outside it), and a
-// call with no enclosing block at all.  Each has its own message; none was
-// exercised.
+// call with no enclosing block at all.  Each has a message; none was exercised.
+//
+// Two of those three messages print.  The third, "there is no enclosing block to
+// hold them", is unreachable in practice: the braceless-body arm sits earlier in
+// the same switch and catches the no-enclosing-block case first, so that case
+// gets the braceless message instead -- wrongly, since no braces are involved.
+// See the corrected note further down and the global-initializer case at the end.
 //
 // The first of those covers four distinct slots, and autoLoopExprSlot names the
 // one it found rather than calling them all conditions: a while condition, a
@@ -62,29 +67,51 @@ OUTPUT:
 	    }
 	}
 
-// UNREACHABLE, deliberately recorded rather than tested.
+// CORRECTED.  This block used to declare five arms UNREACHABLE by construction
+// and told the reader not to chase them with tests.  Three of the five are now
+// covered, a fourth is reachable, and the two that remain are not unreachable --
+// only unreached.  The old claim is kept below because the reasoning is the
+// instructive part; what it got wrong is worth more than what it got right.
 //
-// inlineFailureReason's `!autoEnclosingStmtInBlock(c)` arm -- the "braceless
-// body of an if/while/for/do" message -- cannot fire on parsed source, and the
-// test above is why.  `blockBody` (scope.go) wraps EVERY braceless
-// control-flow body in a Block at parse time, so the AST never contains one:
-// walking up from any call, `case *Block: return true` is reached before the
-// If/While/For/Do arm can return false.  Checked that no later pass creates a
-// braceless body either -- every assignment to .Body/.Else either moves an
-// existing Block or sets nil.
+// The old argument, which is still TRUE as far as it goes: `blockBody`
+// (scope.go) wraps every braceless control-flow body in a Block at parse time,
+// so a body is never bare, so walking up from a call reaches
+// `case *Block: return true` before the If/While/For/Do arm can return false.
 //
-// So these stay uncovered by construction, and should NOT be chased with more
-// tests:
-//   optimize-autoinline.go:980-983  autoEnclosingStmtInBlock, the false return
-//   optimize-autoinline.go:986      its exhausted-walk return
-//   optimize-autoinline.go:1005     autoFindEnclosingStmt's not-found return
-//   optimize-autoinline.go:321-322  the braceless-body message
-//   optimize-autoinline.go:324-326  the no-enclosing-block message, which can
-//                                   only fire if autoFindEnclosingStmt fails
+// What it missed, twice:
 //
-// They are worth keeping as safeguards: a future pass that builds an If with a
-// bare statement body would make them live, and the alternative to bailing is a
-// miscompile (the body's side effects hoisted out of the conditional).
+//  1. `one_else_statement` (grammar.y) deliberately does NOT wrap a nested
+//     `*If`, so `else if` chains stay flat.  That leaves one shape where a
+//     STATEMENT's parent is an if/while/for/do rather than a Block: the `if` of
+//     an `else if`.  A call in its CONDITION reaches the arm.  Covered by
+//     test-inline-elseif-braceless.
+//  2. The walk can also fall out of its loop entirely, with no Block anywhere
+//     above -- a call in a GLOBAL INITIALIZER, whose parents run up to the
+//     globals list.  That reaches the exhausted-walk `return false`, which the
+//     old note also called unreachable.  Covered by the case below.
+//
+// Status of the five, by function and arm rather than by line number -- the old
+// note's line numbers all went stale when e15a5db shifted the file, and every
+// one of them pointed at unrelated code by the time anyone reread it:
+//
+//   autoEnclosingStmtInBlock  the if/while/for/do arm      COVERED (else-if)
+//   autoEnclosingStmtInBlock  its `return false`           COVERED (else-if)
+//   autoEnclosingStmtInBlock  the exhausted-walk return    COVERED (below)
+//   inlineFailureReason       the braceless-body message   COVERED (both)
+//   autoFindEnclosingStmt     its not-found return         unreached, shadowed
+//   inlineFailureReason       the no-enclosing-block msg   unreached, shadowed
+//
+// The last two are SHADOWED, which is a weaker claim than unreachable and is
+// stated as such.  For either to fire, `autoEnclosingStmtInBlock` must return
+// TRUE while `autoFindEnclosingStmt` returns nil, and the two differ only in
+// that the latter also requires the ancestor to appear in its Block's
+// `Statements` slice.  A node whose Parent is a Block but which is absent from
+// that Block's Statements would do it; that should not occur in a well-formed
+// tree, so no shape was found -- which is not the same as proving none exists.
+//
+// They are still worth keeping as safeguards, and the reason is unchanged: the
+// alternative to bailing is a miscompile, with the inlined body's side effects
+// hoisted out of the construct that guarded them.
 
 // The post expression is refused for the same reason as a condition -- it is
 // re-evaluated every iteration, so the body's statements have nowhere to go
@@ -133,3 +160,36 @@ INPUT:
 	}
 ERROR:
 	Move the call to the end of the loop body
+
+// Covers autoEnclosingStmtInBlock's EXHAUSTED-WALK return -- the one the note
+// above used to call unreachable by construction.  A global initializer's parent
+// chain runs up to the globals list and never passes through a Block, so the
+// walk falls out of its loop rather than returning from either arm.
+//
+// The message asserted here is WRONG for this shape, and is pinned as current
+// behaviour rather than as desirable behaviour.  There is no if/while/for/do
+// anywhere in this program, so "this call is the braceless body of an
+// if/while/for/do" names constructs that are not present, and "Put that body in
+// braces" is advice that cannot be followed -- there is no body to brace.
+//
+// inlineFailureReason already HAS the right message for this case, "there is no
+// enclosing block to hold them", and it can never print: the
+// `!autoEnclosingStmtInBlock(c)` arm sits earlier in the same switch and the
+// exhausted walk makes it true first.  Fixing that means distinguishing "fell
+// out of the walk" from "found a bare control-flow body", which is a source
+// change and so is filed rather than done here.  If it is fixed, THIS is the
+// case to update.
+NAME:	a forced $inline in a global initializer has no block above it at all
+INPUT:
+	$inline integer two() {
+	    integer t = 1;
+	    return t + 1;
+	}
+	integer g = two();
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g);
+	    }
+	}
+ERROR:
+	this call is the braceless body of an if/while/for/do
