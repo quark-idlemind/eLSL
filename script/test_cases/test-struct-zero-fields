@@ -133,22 +133,130 @@ INPUT:
 RESULT:
 	1
 
+// A struct with ONE field needs no index scaling: element i lives at list index i,
+// so scaleStructArraySlices returns early.  With two or more fields every index is
+// multiplied by the field count, and the emitted indices below are unscaled -- 0, 1
+// and the 0:1 slice -- which is what distinguishes the early return from the scaling
+// path.
+NAME:	a single-field struct array needs no index scaling
+INPUT:
+	$struct One {
+	    X integer
+	}
+	default {
+	    state_entry() {
+	        $struct One[] arr;
+	        arr[0].X = 7;
+	        arr[1].X = 8;
+	        llOwnerSay((string)arr[1].X);
+	        llOwnerSay((string)llGetListLength(arr[0:1]));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list arr = [];
+	        arr = llListReplaceList(arr, (list)7, 0, 0);
+	        arr = llListReplaceList(arr, (list)8, 1, 1);
+	        llOwnerSay((string)llList2Integer(arr, 1));
+	        llOwnerSay((string)(llList2List(arr, 0, 1) != []));
+	    }
+	}
+
+NAME:	the single-field struct array reads back correctly
+INPUT:
+	$struct One {
+	    X integer
+	}
+	default {
+	    state_entry() {
+	        $struct One[] arr;
+	        arr[0].X = 7;
+	        arr[1].X = 8;
+	        llOwnerSay((string)arr[0].X);
+	        llOwnerSay((string)arr[1].X);
+	    }
+	}
+RESULT:
+	7
+	8
+
 // ATTEMPTED, not reached: the "struct array index with side effects" diagnostic.
 //
-// Three copies of it exist -- in lowerStructWrite, expandStructCompoundAssign and
-// scaleStructArraySlices -- guarded by `!indexIsSimpleMath(ref.Index)`.  Four shapes
-// were tried and none reaches any of them:
+// Three copies exist -- lowerStructWrite, expandStructCompoundAssign,
+// scaleStructArraySlices -- all guarded by `!indexIsSimpleMath(...)`.  The source
+// says when they fire, and it explains why nothing reaches them:
 //
-//     arr[bump()].X            a read
-//     arr[bump()].X = 9        a write
-//     arr[bump()].X += 1       a compound assign
-//     arr[bump():1]            a slice
+//     // hoistStructArrayIndices captures a side-effecting index into a temp
+//     // earlier; a non-simple-math index only reaches here when it could not
+//     // be hoisted, so error rather than double-evaluate.
 //
-// All four compile.  The reason looks to be that a side-effecting index is HOISTED
-// into a temporary before these checks run -- `test-result-struct-array-idx-se` is
-// named for exactly that ("hoisted index workaround preserves side effects exactly
-// once"), so by the time the guard is evaluated the index is a simple variable.
+// So the guard needs an index the HOIST refuses.  Seven shapes tried, all compile
+// cleanly with the index hoisted:
 //
-// Recorded rather than called unreachable: the hoist is a pass, and a pass that
-// declines to hoist would expose the guard.  Whoever picks this up should start by
-// finding an index the hoist refuses.
+//     arr[bump()].X                              read
+//     arr[bump()].X = 9                          write
+//     arr[bump()].X += 1                         compound assign
+//     arr[bump():1]                              slice
+//     while (... arr[bump():1] ...)              slice index in a loop condition
+//     for (; ... arr[bump():1] ...; )            slice index in a for condition
+//     llGetListLength(arr[bump():1])             slice index inside a call
+//
+// The loop-condition shapes were the best guesses -- a condition is re-evaluated, so
+// a hoist above the loop would be wrong -- and the hoist handles them anyway.
+//
+// Left ATTEMPTED rather than unreachable: the guard is reachable BY CONSTRUCTION if
+// the hoist ever declines, and the comment says that is its purpose.  The next
+// attempt should read hoistStructArrayIndices and find its refusal condition, rather
+// than guessing at contexts.
+
+// ------------------------------------------- ResolveFieldRefs component checking
+//
+// SHADOWED, and recorded because it caught me twice in this file.  ResolveFieldRefs
+// validates vector and rotation components -- but so does the GRAMMAR, and the
+// parser runs first:
+//
+//     "vector element must be x, y, or z"        grammar.go:4596  AND  this file:143
+//     "rotation element must be x, y, z, or s"   grammar.go:4612  AND  this file:148
+//     "invalid type %v in %s.%s"                 grammar.go:4591/4641  AND  156/166
+//
+// So `rotation r; r.q` is rejected at parse time and the copies here never run.  I
+// wrote four cases against those messages, confirmed each error fired, and closed
+// ZERO statements -- the same mistake as the optimize-check.go attempt: a message
+// does not identify its block.  Two of the four also duplicated `test-grammar` and
+// `test-field` and were removed.
+//
+// What survives below is the part that was not already asserted anywhere: the
+// POSITIVE case, and the struct-array shape.  Neither adds coverage to this file,
+// and both are kept for the assertion rather than the number.
+
+// `s` is valid on a rotation and must not be reported.  The check is an exclusion
+// list, so a missing case rejects a legal component rather than accepting an illegal
+// one -- and no existing test covers the accepting direction.
+NAME:	the rotation s component is accepted
+INPUT:
+	default {
+	    state_entry() {
+	        rotation r = <0.0, 0.0, 0.0, 1.0>;
+	        llOwnerSay((string)r.s);
+	    }
+	}
+RESULT:
+	1.000000
+
+// A struct ARRAY needs an index before a field: `arr[i].X`, not `arr.X`.  Without
+// one the base is a plain list and the access is rejected rather than silently
+// reading element 0.  Not asserted anywhere before this.
+NAME:	a field access on a struct array without an index is reported
+INPUT:
+	$struct P {
+	    X integer
+	}
+	default {
+	    state_entry() {
+	        $struct P[] arr;
+	        llOwnerSay((string)arr.X);
+	    }
+	}
+ERROR:
+	invalid type list in arr.X
