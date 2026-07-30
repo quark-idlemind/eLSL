@@ -184,6 +184,16 @@ SKIP:
 
 A bare marker with no content.  Tells the harness to skip this test completely.
 
+It obeys the section-order rule above: it goes AFTER `INPUT:`, like every other
+section.  Placed between `NAME:` and `INPUT:` it splits the case in two and the
+second half runs UNSKIPPED and fails -- which is the generic mis-sectioning
+failure, wearing a disguise, because the surviving half looks like a complete and
+correct test.  (Written down here because I hit it after writing the rule above.)
+
+Skipped cases are useful for a test written against a FILED BUT UNFIXED behaviour --
+it asserts what the compiler should do, is held inert until someone starts the fix,
+and needs only its `SKIP:` line deleted to become live.  See `test-pending-fixes`.
+
 ### NOPARSE:
 
 ```

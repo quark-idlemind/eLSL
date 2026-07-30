@@ -1,0 +1,107 @@
+// Tests for FILED BUT UNFIXED findings, held as SKIP so they are ready the moment
+// someone starts fixing rather than being written from scratch then.
+//
+// Every case here FAILS against current main by design: it asserts the behaviour the
+// maintainer has decided is correct, not the behaviour the compiler has today.  The
+// corresponding current behaviour is pinned in its own file, marked
+// current-not-desirable, so a fix shows up as one case starting to pass and one case
+// needing its expectation updated.
+//
+// To work on one: delete its SKIP: line and the case runs.
+//
+// Cross-references are to Tasks.md.
+
+// ---------------------------------------------------------------------- C14
+//
+// Character zero silently folds to an empty string in both spellings.  A script that
+// asks for a NUL gets nothing, with no diagnostic in the source, the emitted text or
+// at runtime.  The maintainer's decision is that both should be errors.
+//
+// The asymmetry that makes it a hole: ExpandLen's guard already refuses to fold
+// $char(9) and $char(13) -- because those characters do not survive as literal bytes
+// -- and its condition names NUL explicitly, yet NUL reaches a different path.
+//
+// Current behaviour is pinned in test-expand-alias-pragma.
+NAME:	char zero should be an error, not folded away
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[" + $char(0) + "]");
+	    }
+	}
+ERROR:
+	character zero
+SKIP:
+
+NAME:	llChar zero should be an error, not folded away
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[" + llChar(0) + "]");
+	    }
+	}
+ERROR:
+	character zero
+
+// ---------------------------------------------------------------------- C12
+//
+// The boolean-operand coercion (`s && 1` -> `s != "" && 1`) is a required eLSL
+// lowering that lives inside Optimize, so --noopt never runs it, the type checker
+// sees the raw operand, and ordinary eLSL fails to compile:
+//
+//     with the optimizer:  if (s != "") { ... }
+//     with --noopt:        string && integer: invalid type combination
+//
+// A RESULT case dual-runs optimized and unoptimized, so this cannot pass until the
+// lowering moves to a phase --noopt also runs.  That is exactly why it is the right
+// test: it will start passing when the fix is correct and not before.
+//
+// A new instance of the recorded no-optimize lowering hazard -- $init was lost the
+// same way and fixed in 4f5a9d0.
+SKIP:
+
+NAME:	a coerced boolean operand behaves the same with and without the optimizer
+INPUT:
+	default {
+	    state_entry() {
+	        string s = $no_fold("a");
+	        string e = $no_fold("");
+	        if (s && 1) { llOwnerSay("s"); }
+	        if (e && 1) { llOwnerSay("e"); }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	s
+	done
+
+// ---------------------------------------------------------------------- C13
+//
+// --std should refuse the eLSL extension of a non-integer &&/|| operand.  It does --
+// unless the OTHER operand is a constant that decides the result, in which case the
+// fold erases the evidence before the refusal runs:
+//
+//     if (l && 1)   refused
+//     if (l || 1)   ACCEPTED, emits llOwnerSay("y")
+//
+// Not a miscompile: the emitted program is valid standard LSL.  The defect is that
+// --std is a conformance check whose verdict depends on whether an unrelated pass
+// fired first.
+//
+// Current behaviour is pinned in test-bool-coerce-operands.
+SKIP:
+
+NAME:	standard mode should refuse a list operand of or against a constant
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        list l = [1];
+	        if (l || 1) {
+	            llOwnerSay("y");
+	        }
+	    }
+	}
+ERROR:
+	is an eLSL extension
+SKIP:

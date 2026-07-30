@@ -156,3 +156,38 @@ RESULT:
 //     $char("x")       -> syntax error: unexpected STRING_CONSTANT
 // The production takes exactly one INTEGER_CONSTANT, so "$char requires 1 parameter"
 // and "$char requires an integer constant" cannot be produced from source.
+
+// CURRENT BEHAVIOUR, NOT DESIRABLE -- filed as C14, and this case is the one to
+// update when it is fixed.
+//
+// Character zero folds silently to an empty string, in both spellings:
+//
+//     "[" + $char(0) + "]"     ->  "[]"
+//     "[" + llChar(0) + "]"    ->  "[]"
+//     llStringLength(llChar(0)) ->  0
+//
+// The maintainer's decision is that both should be ERRORS.  Silently folding is the
+// worst of the three options: a script that asks for a NUL gets nothing, with no
+// diagnostic in the source, the emitted text, or at runtime.
+//
+// The asymmetry is what makes it a hole rather than a preference.  The guard above
+// refuses to fold $char(9) and $char(13) precisely because those characters do not
+// survive as literal bytes -- and the same guard's condition names NUL explicitly --
+// yet NUL reaches a different path and folds anyway.
+//
+// Pinned so the change is visible when it lands, not to bless it.
+NAME:	character zero currently folds away in both spellings
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[" + $char(0) + "]");
+	        llOwnerSay("[" + llChar(0) + "]");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[]");
+	        llOwnerSay("[]");
+	    }
+	}

@@ -1,0 +1,72 @@
+// Coverage: ResolveFieldRefs' name-resolution diagnostics (optimize-expand-struct.go).
+//
+// Picked by pass order: ResolveFieldRefs runs at optimize.go:72, BEFORE BasicChecks
+// at :83.  That matters here -- an undefined name in a field access is reported by
+// THIS pass, not by the later general undefined-name check that shadows so many
+// other diagnostics.  Working in pipeline order is what made these reachable; by
+// file size this code sat behind a wall of already-covered struct lowering.
+//
+// A field access `x.f` needs `x` to be a variable.  When it is not, the name is
+// reported here, and which message you get depends on what the name turned out to
+// be -- so the cases below are separated by that, not by the syntax.
+
+NAME:	a field access on an undefined name is reported by name
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)nosuchname.x);
+	    }
+	}
+ERROR:
+	nosuchname: undefined
+
+// A function and a state both land in the same arm, and the message includes the
+// node type -- so these two pin that the arm reports WHAT the name was, not just
+// that it was wrong.  A single case could not show that the type is interpolated.
+//
+// MEASURED: these three close nothing.  The message they produce comes from
+// optimize-expand-struct.go:133 (the `%T %v` variant), which was already covered,
+// NOT from the `default:` arm at :126 that I was aiming at -- that one is inside the
+// stencil-instance member path and needs a stencil member that is not a variable.
+// Three sites emit nearly the same sentence; only the undefined-name case above
+// closed anything (2 statements).  Kept for the assertions, which nothing else pins.
+NAME:	a field access on a function name says what it found
+INPUT:
+	integer f() {
+	    return 1;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f.x);
+	    }
+	}
+ERROR:
+	f: not a variable, is *script.Function
+
+NAME:	a field access on a state name says what it found
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)active.x);
+	    }
+	}
+	state active {
+	    state_entry() {
+	        llOwnerSay("a");
+	    }
+	}
+ERROR:
+	active: not a variable, is *script.State
+
+// A $const takes a different path with its own wording -- pinned so the three are
+// not conflated, since all three are "you cannot take a field of that".
+NAME:	a field access on a constant is reported with its type
+INPUT:
+	$const K = 5;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)K.x);
+	    }
+	}
+ERROR:
+	K: not a variable integer
