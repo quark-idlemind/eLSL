@@ -1,0 +1,71 @@
+// The llGetSubString constant fold (optimize-rewrite.go:993) is the ONE
+// encodeLSLString call site with no stringLiteralSafe guard in front of it.
+// encodeLSLString escapes a carriage return as \r -- and LSL decodes \r to the
+// LETTER r, not to U+000D -- so if a raw tab or CR could ever reach that call,
+// the fold would emit a literal that means something else.  That is the exact
+// class of the tab/CR fold miscompile already found and fixed once.
+//
+// It cannot, today, and the three cases below are what that rests on.  They are
+// pins on the invariant, not on this fold: each one asserts what the substring
+// of a tab/CR-bearing string must be, so a future fold that starts handing a
+// raw tab or CR to a StringConstant fails HERE rather than in emitted LSL.
+//
+//	source spelling      what reaches Val         what the fold sees
+//	"a\rb"               the two chars \ r        the letter r  (SL agrees)
+//	"a\tb"               the two chars \ t        four spaces   (SL agrees)
+//	a raw CR byte        rewritten to \n by       a newline
+//	                     x.get()  (lex.go:1285)
+//	"\x0D" + escapes     never a literal: the lexer lowers it to llChar(13)
+//	                     (lex.go:1917), so the argument is not constant and
+//	                     the fold does not run at all
+NAME:	backslash-r in a folded substring is the letter r
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[" + llGetSubString("a\rb!", 0, 2) + "]");
+	    }
+	}
+RESULT:
+	[arb]
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[arb]");
+	    }
+	}
+
+NAME:	backslash-t in a folded substring is four spaces
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[" + llGetSubString("a\tb!", 0, 4) + "]");
+	    }
+	}
+RESULT:
+	[a    ]
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[a    ]");
+	    }
+	}
+
+// A CR that is genuinely U+000D can only be spelled with #pragma escapes, and
+// the lexer turns it into a runtime llChar(13) rather than a literal -- so the
+// argument is not a constant and the fold never happens.  Pinning the emitted
+// code is the point: if that lowering were ever dropped, the call WOULD fold
+// and this OUTPUT would change.
+NAME:	a real CR keeps llGetSubString at runtime
+INPUT:
+	#pragma escapes
+	default {
+	    state_entry() {
+	        llOwnerSay("[" + llGetSubString("a\x0Db!", 0, 2) + "]");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("[" + llGetSubString("a" + llChar(13) + "b!", 0, 2) + "]");
+	    }
+	}

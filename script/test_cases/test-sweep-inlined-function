@@ -1,0 +1,38 @@
+// Sweep's `if f.Inlined { return false }` guard (optimize-sweep.go:206).
+//
+// An $inline function is normally gone from the tree before Sweep ever runs:
+// every call site was replaced by the body, so WalkStates finds the definition
+// unreached and drops it from Globals (optimize-elide.go:51).  $reference is
+// the one thing that keeps an unreached function -- optimize-elide.go:64 --
+// and with $inline that leaves a Function whose Inlined flag is still set
+// sitting in Globals for every later pass to walk.  Sweep must not descend into
+// it: its body is not code that runs, it is a template that was already
+// stamped out at the call sites, and marking statements inside it unreachable
+// would elide them into NoStatements.
+//
+// RESULT pins that the body still ran where it was inlined, and that the
+// $reference did not resurrect a second copy.  OUTPUT pins that the definition
+// is still not emitted (an $inline function prints as nothing) -- so the
+// guard's job is invisible in the text and has to be checked by running.
+NAME:	a referenced $inline function is kept but not swept
+INPUT:
+	$inline bump(integer x) {
+	    llOwnerSay((string)x);
+	}
+	$reference(bump);
+	default {
+	    state_entry() {
+	        bump(1);
+	        llOwnerSay("A");
+	    }
+	}
+RESULT:
+	1
+	A
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("1");
+	        llOwnerSay("A");
+	    }
+	}

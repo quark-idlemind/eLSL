@@ -1,0 +1,66 @@
+// flattenListChain's two type guards (optimize-rewrite.go:1038 and :1047), and
+// the one-side-effecting-element path through replaceCallWithList (:1397).
+//
+// The two guards are reached only through the llListReplaceList arm of
+// Rewrite's *Call case (optimize-rewrite.go:87), which calls
+// flattenListChain on parameter 1 with NO type check of its own -- so a call
+// whose `list src' argument is the wrong type is what puts a non-list node in
+// front of the guard.  That is a compile error, but the error is reported by
+// CheckUndefined, which runs AFTER Rewrite in the same iteration of the
+// optimize loop, so the malformed Call reaches the guard first.  (Same
+// mechanism as the arity guards in test-fold-call-arity-guards.)
+//
+// The ERROR text names the FUNCTION deliberately: if flattenListChain returned
+// an empty slice instead of nil for these shapes, the :87 arm would rewrite the
+// call to llDeleteSubList and the diagnostic would name that instead.
+NAME:	a non-list typecast as the src argument is not a list chain
+INPUT:
+	integer gi;
+	default {
+	    state_entry() {
+	        list L = [1, 2, 3];
+	        llOwnerSay((string)llListReplaceList(L, (string)gi, 0, 1));
+	    }
+	}
+ERROR:
+	5:27 E2003: llListReplaceList parameter `list src' passed string (string)gi
+
+NAME:	a non-list binop as the src argument is not a list chain
+INPUT:
+	integer gi;
+	default {
+	    state_entry() {
+	        list L = [1, 2, 3];
+	        llOwnerSay((string)llListReplaceList(L, gi + 1, 0, 1));
+	    }
+	}
+ERROR:
+	5:27 E2003: llListReplaceList parameter `list src' passed integer gi + 1
+
+// llDeleteSubList over a chain holding exactly one side-effecting element.
+// replaceCallWithList finds that element, asks listElemReorderSafe whether
+// moving it past the pure ones is observable (it is not: i++ writes only i,
+// and the sibling is the constant 3), and takes the `break` that ends the
+// search.  RESULT pins that i is incremented exactly once and that the surviving
+// element is the one that was NOT deleted; OUTPUT pins that the fold happened
+// at all -- the call is gone from the emitted code.
+NAME:	delete from a chain with one side-effecting element
+INPUT:
+	integer i;
+	default {
+	    state_entry() {
+	        list r = llDeleteSubList([1] + i++ + [3], 0, 0);
+	        llOwnerSay(llList2CSV(r) + "/" + (string)i);
+	    }
+	}
+RESULT:
+	0, 3/1
+OUTPUT:
+	integer i;
+
+	default {
+	    state_entry() {
+	        list r = (list)(i++) + 3;
+	        llOwnerSay(llList2CSV(r) + "/" + (string)i);
+	    }
+	}
