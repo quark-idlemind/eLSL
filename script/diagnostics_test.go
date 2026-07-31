@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strconv"
@@ -27,6 +28,12 @@ import (
 //
 // Duplicate constant NAMES are already a compile error, which is why the value
 // check matters: it is the only way E1234 = 1235 gets caught.
+//
+// A USE is an emitter CALL SITE -- see emitsCode for exactly what that means and
+// why prose does not qualify.  A commented-out call still counts: disabling a
+// diagnostic parks its number at that site, which is what "one origin forever"
+// asks for.  A comment that merely NAMES a code claims nothing and counts for
+// nothing; counting those made the guard fail on its own cross-references.
 func TestDiagnosticCodes(t *testing.T) {
 	decl, declOrder := readDeclared(t)
 	if len(decl) == 0 {
@@ -34,7 +41,6 @@ func TestDiagnosticCodes(t *testing.T) {
 	}
 
 	used := map[string][]string{}
-	ref := regexp.MustCompile(`\bE(\d{4})\b`)
 	for _, path := range sourceFiles(t) {
 		if filepath.Base(path) == "diagnostics.go" {
 			continue // the declarations themselves
@@ -44,9 +50,9 @@ func TestDiagnosticCodes(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i, line := range strings.Split(string(b), "\n") {
-			for _, m := range ref.FindAllStringSubmatch(line, -1) {
+			for _, name := range emitsCode(line) {
 				at := fmt.Sprintf("%s:%d", filepath.Base(path), i+1)
-				used["E"+m[1]] = append(used["E"+m[1]], at)
+				used[name] = append(used[name], at)
 			}
 		}
 	}
@@ -87,6 +93,52 @@ func TestDiagnosticCodes(t *testing.T) {
 	}
 }
 
+// TestEmitsCode pins the emitter/prose boundary directly, so the rule is
+// checked on the shapes that matter rather than only on whatever the tree
+// happens to contain today -- which right now contains no prose mention at all,
+// and so would not notice the distinction being lost.
+func TestEmitsCode(t *testing.T) {
+	for _, tc := range []struct {
+		line string
+		want []string
+	}{
+		// Emitters.  The last two are the real parked ones -- E1051's
+		// "//" form and E7028's, which sits inside a /* */ block, so the
+		// line alone looks live.  Both still count: a parked diagnostic
+		// keeps its number claimed.
+		{`	yy.Errorf(E1234, "%s: undefined", name)`, []string{"E1234"}},
+		{`	t.yy.Errorf(E1234, "x")`, []string{"E1234"}},
+		{`	yyDollar[1].Errorf(E1234, "x")`, []string{"E1234"}},
+		{`	yy.Errorf(-E1234, "wrapper reporting for its caller")`, []string{"E1234"}},
+		{`	bad(&t.yy, E1234, "x")`, []string{"E1234"}},
+		{`	bad(g.YYp(), E1234, "x")`, []string{"E1234"}},
+		{`	idx, ok := structFieldInfo(st, f.Field, f.yy, E1234)`, []string{"E1234"}},
+		{`	Expr: c.ExpandWith(expr, E1234),`, []string{"E1234"}},
+		{`		// yy.Errorf(E1234, "%s: undefined", name)`, []string{"E1234"}},
+		{`			node.YYp().Errorf(E1234, "added twice")`, []string{"E1234"}},
+
+		// Prose.  None of these claims an origin.
+		{`// unlike E1234, this case is different`, nil},
+		{`// I expect an error (E1234) will be reported`, nil},
+		{`// see E1234`, nil},
+		{`// E1234 and E5678 are both about scope`, nil},
+		{`// returns E1234, or nothing`, nil},
+
+		// Not a call argument at all.
+		{`	msg := "E1234: undefined"`, nil},
+		{`	if code == E1234 {`, nil},
+		{`	n := base + E1234`, nil},
+		{`	xE1234(a)`, nil},
+
+		// The wrapper itself is not an origin: it names no number.
+		{`	yy.Errorf(-code, "struct %s has no field %q", st.Name, f)`, nil},
+	} {
+		if got := emitsCode(tc.line); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("emitsCode(%s)\n got %v\nwant %v", tc.line, got, tc.want)
+		}
+	}
+}
+
 // TestNoUncodedErrorf keeps the surface closed: a new diagnostic cannot be added
 // without a code.  The signature already forces an int, but an author can pass a
 // bare literal and sidestep the registry, which is the failure this catches.
@@ -115,6 +167,92 @@ func TestNoUncodedErrorf(t *testing.T) {
 				base, i+1, strings.TrimSpace(line))
 		}
 	}
+}
+
+// codeRef finds a candidate diagnostic-code token; emitsCode decides whether it
+// is really being emitted.
+var codeRef = regexp.MustCompile(`\bE(\d{4})\b`)
+
+// emitsCode returns the diagnostic codes that line EMITS, in order.
+//
+// A code is emitted when it is passed as an argument to a NAMED call.  That is
+// the shape of every emitter we have: the code leads, as in
+//
+//	yy.Errorf(E1234, "...")            t.yy.Errorf(-E1234, "...")
+//
+// or it rides among a wrapper's arguments, because a helper reporting on its
+// caller's behalf takes the code as a parameter rather than naming one:
+//
+//	bad(&t.yy, E4044, "...")           structFieldInfo(st, f.Field, f.yy, E4028)
+//	bad(g.YYp(), E4049, "...")         c.ExpandWith(expr, E7032)
+//
+// so the test cannot just look for "Errorf(".  (Warnf and Commentf, the sibling
+// recorders in lex.go, carry no code at all -- they take only a format -- so
+// there is nothing else to match.)  A negative code marks a wrapper reporting
+// for its caller and is the same origin, hence the optional minus.  A wrapper
+// passing the VARIABLE code is correctly not a use: its caller is the origin.
+//
+// Whether the line is commented out is deliberately not consulted.  A
+// commented-out emitter is a parked diagnostic and keeps its number claimed;
+// see TestDiagnosticCodes.  What this does exclude is prose, which fails to be
+// a call argument:
+//
+//	// unlike E1234, this case ...            -- not after '(' or ','
+//	// I expect an error (E1234) to fire      -- '(' has no callee before it
+//	// see E1234                              -- not after '(' or ','
+//
+// and, for the same reason, a code inside an ordinary string, an identifier, or
+// a struct tag.
+func emitsCode(line string) []string {
+	var out []string
+	for _, m := range codeRef.FindAllStringSubmatchIndex(line, -1) {
+		lo, hi := m[0], m[1]
+		// It must sit at the end of an argument: ",", or the ")" that
+		// closes the call.
+		if rest := strings.TrimLeft(line[hi:], " \t"); rest == "" || (rest[0] != ',' && rest[0] != ')') {
+			continue
+		}
+		// ... and at the START of one: after "(" or ",", allowing the
+		// wrapper convention's unary minus.
+		pre := strings.TrimRight(line[:lo], " \t")
+		pre = strings.TrimRight(strings.TrimSuffix(pre, "-"), " \t")
+		if pre == "" || (pre[len(pre)-1] != '(' && pre[len(pre)-1] != ',') {
+			continue
+		}
+		// ... inside the argument list of something actually CALLED.
+		if !inCallArgs(pre) {
+			continue
+		}
+		out = append(out, "E"+line[m[2]:m[3]])
+	}
+	return out
+}
+
+// inCallArgs reports whether pre -- the text of a line up to some argument --
+// ends inside the argument list of a named call.  It scans left for the "(" that
+// is still open, skipping balanced pairs so a nested call among the earlier
+// arguments -- bad(g.YYp(), E4049) -- does not fool it, and requires that "(" to be
+// preceded by an identifier byte.  That last requirement is what separates
+// "Errorf(E1234" from prose like "an error (E1234)".
+func inCallArgs(pre string) bool {
+	for i, depth := len(pre)-1, 0; i >= 0; i-- {
+		switch pre[i] {
+		case ')':
+			depth++
+		case '(':
+			if depth > 0 {
+				depth--
+				continue
+			}
+			return i > 0 && isIdentByte(pre[i-1])
+		}
+	}
+	return false
+}
+
+func isIdentByte(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' ||
+		c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 type declGroup struct {
