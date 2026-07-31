@@ -225,58 +225,6 @@ ERROR:
 	no return statement
 SKIP:
 
-// -------------------------------------------------- $init-return (G01 sweep)
-//
-// `return` or `$return` inside a GLOBAL $init block CRASHES elslc with a nil
-// pointer dereference instead of reporting anything:
-//
-//     $init { return; }        -> optimize-check.go:128, f.Return with f == nil
-//     $init { $return; }       -> optimize-check.go:106, e.Name  with e == nil
-//
-// Script.Walk descends into $init blocks, so BasicChecks meets these Return /
-// IReturn nodes with neither an enclosing Function nor an enclosing Event -- the
-// one combination its `switch` has no arm for.  Both spellings die the same way
-// with the optimizer on or off, and `$init { if (1) return; }` too.
-//
-// A DIAGNOSTIC GAP, not a miscompile: nothing wrong is emitted, because nothing
-// is emitted at all.  But it is a crash on ordinary user input, which is worse
-// than a bad message, and `return;` in an $init block is an easy thing to write
-// -- an $init block reads like a function body.
-//
-// The right message is the one BasicChecks already gives for the neighbouring
-// case: an $init block is spliced into state_entry, so a `return` there is the
-// event-handler situation and must be refused as such.  Any clear error will do;
-// the assertions below deliberately name only the word "$init" so a fix is free
-// to choose the wording.
-//
-// Current behaviour is pinned in script/init_return_panic_test.go, which catches
-// the panic and asserts the two source positions.  That test is what must be
-// DELETED when this is fixed; these two cases are what must start passing.
-
-NAME:	a plain return in a global init block must be an error
-INPUT:
-	$init { return; }
-	default {
-	    state_entry() {
-	        llOwnerSay("a");
-	    }
-	}
-ERROR:
-	$init
-SKIP:
-
-NAME:	an inline return in a global init block must be an error
-INPUT:
-	$init { $return; }
-	default {
-	    state_entry() {
-	        llOwnerSay("a");
-	    }
-	}
-ERROR:
-	$init
-SKIP:
-
 // ------------------------------------------------- $struct with no struct declared
 //
 // ExpandStructs starts by building s.Structs from Globals and then bails on

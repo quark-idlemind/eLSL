@@ -80,6 +80,13 @@ func (s *Script) Translate() (okay bool) {
 	s.needsReparent = true
 	s.reparentIfNeeded()
 
+	// Before BasicChecks, which has no notion of a $init block: it type-checks
+	// each Return against the enclosing Function or Event, and a $init block is
+	// neither.  LowerInitReturns turns the returns into jumps to the end of the
+	// block and reports the forms that cannot be lowered, so nothing reaches
+	// BasicChecks without an enclosing function or event.
+	s.LowerInitReturns()
+
 	s.BasicChecks()
 	s.CheckLabels()             // Validate user jump targets and label uniqueness
 	s.SetTypes()                // Set up the types of all of our slices

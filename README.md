@@ -951,6 +951,25 @@ function `name` was not eliminated as dead code.  If `name` is reachable
 anywhere in the script, the block always runs at startup; if the optimizer
 removes `name` as unreachable, the block is silently dropped with it.
 
+A `return;` inside an `$init` block leaves **that block**, not `state_entry`.
+The blocks are spliced into `state_entry` one after another, so a `return`
+that abandoned the whole event would drop every later initializer; instead it
+behaves exactly as a `return` inside a void `$inline` function body does, and
+is compiled the same way -- as a jump to the end of the block.  Everything
+after the block still runs.
+
+```
+$init {
+    if (!llGetInventoryNumber(INVENTORY_NOTECARD)) return;  // skip the rest
+    readConfig();                                           // of THIS block
+}
+$init { llListen(PUBLIC_CHANNEL, "", NULL_KEY, ""); }       // still runs
+```
+
+`return expr;` is an error there -- an `$init` block yields no value -- and so
+is `$return`, which means "return from the caller of this `$inline` function"
+and has no caller to return from.
+
 ### Computed Global Initializers
 
 Standard LSL requires global initializers to be constants.  In eLSL, a

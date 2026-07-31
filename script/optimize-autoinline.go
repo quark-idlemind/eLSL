@@ -1224,6 +1224,77 @@ func autoRelabel(body *Block) {
 	})
 }
 
+// returnsToJumps rewrites every `return` in body so that it leaves BODY rather
+// than the larger body that body is about to be spliced into.  Each non-tail
+// return becomes a jump to a single label appended at the end of body; the tail
+// return is simply dropped, because it already falls through to that end.
+//
+// This is what "return" has to mean once a body stops being a function of its
+// own: after the splice the enclosing body continues, and the statements that
+// follow must still run.  Two callers need it and they need the same thing --
+// autoInlineOne for the body of a void $inline function, and LowerInitReturns
+// for a $init block, which CheckInit splices into state_entry ahead of the other
+// $init blocks and the user's own state_entry statements.
+//
+// yy supplies the scope the end label is registered in, and is reused for the
+// jumps, so Lookup resolves the target from the jump site.  Sweep needs that:
+// with an unresolvable target it treats the label as dead, removes it, and
+// orphans the jump.  Pass the yy of a scope that encloses body once body is in
+// its final position -- the call site for an inline, the block itself for a
+// $init.
+//
+// body is assumed to hold no `return expr;`, which neither caller allows: a
+// value return in a void $inline function is rejected by BasicChecks, and one in
+// a $init block by LowerInitReturns.  A tail `return expr;` is nonetheless kept
+// as an expression statement rather than discarded, so its side effects survive
+// if one ever reaches here.
+func returnsToJumps(body *Block, yy yySymType) {
+	// Pre-collect all returns so we can identify the tail return before
+	// mutating the tree.  The tail return (last direct statement of body)
+	// falls through to the end label naturally, so it needs no jump.
+	var allReturns []*Return
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if r, ok := n.(*Return); ok {
+			allReturns = append(allReturns, r)
+		}
+		return true
+	})
+	// Identify the tail return: a Return that is the last statement of body.
+	var tailReturn *Return
+	if n := len(body.Statements); n > 0 {
+		if r, ok := body.Statements[n-1].(*Return); ok {
+			tailReturn = r
+		}
+	}
+	// Replace non-tail returns with jumps to an end label.
+	var label string
+	var endLabelNode *Label
+	for _, r := range allReturns {
+		if r == tailReturn {
+			continue
+		}
+		if endLabelNode == nil {
+			label = yy.lex.nextLabel()
+			endLabelNode = &Label{yy: yy, Name: label}
+			endLabelNode.Source = yy.scope.Add(&yy, 0, label, endLabelNode)
+		}
+		Replace(r, &Jump{yy: yy, Name: label})
+	}
+	// Remove the tail return (execution falls through to end or label).
+	if tailReturn != nil {
+		n := len(body.Statements)
+		if tailReturn.Expr == nil {
+			body.Statements = body.Statements[:n-1]
+		} else {
+			body.Statements[n-1] = &AStatement{yy: tailReturn.yy, Node: tailReturn.Expr}
+		}
+	}
+	// Append the end label after the non-tail jumps.
+	if endLabelNode != nil {
+		body.Statements = append(body.Statements, endLabelNode)
+	}
+}
+
 // autoInlineOne inlines function f at call site c.
 // Returns true if inlining was performed.
 func (s *Script) autoInlineOne(c *Call, f *Function) bool {
@@ -1509,56 +1580,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 		if !Replace(as, body) {
 			as.Node = body
 		}
-		// Convert returns to jumps.
-		// Pre-collect all returns so we can identify the tail return before
-		// mutating the tree.  The tail return (last direct statement of body)
-		// falls through to the end label naturally, so it needs no jump.
-		var allReturns []*Return
-		body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
-			if r, ok := n.(*Return); ok {
-				allReturns = append(allReturns, r)
-			}
-			return true
-		})
-		// Identify the tail return: a Return that is the last statement of body.
-		var tailReturn *Return
-		if n := len(body.Statements); n > 0 {
-			if r, ok := body.Statements[n-1].(*Return); ok {
-				tailReturn = r
-			}
-		}
-		// Replace non-tail returns with jumps to an end label.  Use the
-		// call-site yy for both the label and the jumps, and register the label
-		// in that scope, so Sweep's Lookup can resolve the jump target and mark
-		// the label (and code after it) reachable -- otherwise Sweep treats the
-		// label as dead, removes it, and orphans the jump.  This mirrors the
-		// value-returning path below.
-		var label string
-		var endLabelNode *Label
-		for _, r := range allReturns {
-			if r == tailReturn {
-				continue
-			}
-			if endLabelNode == nil {
-				label = yy.lex.nextLabel()
-				endLabelNode = &Label{yy: yy, Name: label}
-				endLabelNode.Source = yy.scope.Add(&yy, 0, label, endLabelNode)
-			}
-			Replace(r, &Jump{yy: yy, Name: label})
-		}
-		// Remove the tail return (execution falls through to end or label).
-		if tailReturn != nil {
-			n := len(body.Statements)
-			if tailReturn.Expr == nil {
-				body.Statements = body.Statements[:n-1]
-			} else {
-				body.Statements[n-1] = &AStatement{yy: tailReturn.yy, Node: tailReturn.Expr}
-			}
-		}
-		// Append the end label after the non-tail jumps.
-		if endLabelNode != nil {
-			body.Statements = append(body.Statements, endLabelNode)
-		}
+		returnsToJumps(body, yy)
 		return true
 	}
 

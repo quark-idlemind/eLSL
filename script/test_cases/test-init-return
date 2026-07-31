@@ -1,0 +1,238 @@
+// `return` inside a global $init block, and the two return-like forms that have
+// no meaning there.
+//
+// A $init block is spliced into state_entry (CheckInit) ahead of the other $init
+// blocks and ahead of the user's own state_entry statements, so a `return` in
+// one cannot mean "return from state_entry": that would silently drop every
+// later initializer.  It means what a return in a void $inline function body
+// means once that body is spliced into its caller -- leave THIS block -- and
+// LowerInitReturns lowers it the same way, through returnsToJumps: a jump to a
+// label at the end of the block.  So the statements after it IN THAT BLOCK are
+// skipped and everything after the block still runs.
+//
+// Until this was fixed (M2) both spellings CRASHED the compiler with a nil
+// pointer dereference in BasicChecks, which type-checks a Return against the
+// enclosing Function or Event and has no arm for "neither".  The crash was
+// invisible in any script that already had a diagnostic, because BasicChecks'
+// deferred bailOnFailure replaced the in-flight panic value with an ordinary
+// bail -- hence the three cases below that pair an init return with an unrelated
+// E4038 and assert that the compiler still reports rather than crashes.  The
+// masked and unmasked situations are different code paths through the failure
+// and both are pinned here.
+//
+// RESULT is the instrument for the lowering, and it is the right one: the
+// harness runs each case optimized AND under #pragma no-optimize, which are two
+// genuinely different emissions -- optimized, Sweep deletes the dead statements
+// and often the jump with them; unoptimized, the jump and label survive and skip
+// the statements at run time.  Both must produce the same output.  OUTPUT is
+// asserted alongside wherever the emitted shape is the point.
+
+NAME:	a return in an init block leaves the block, not state_entry
+INPUT:
+	integer a;
+	$init {
+	    a = 1;
+	    if ($no_fold(1)) return;
+	    a = 9;
+	}
+	$init {
+	    llOwnerSay("second init ran");
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay("a=" + (string)a);
+	    }
+	}
+RESULT:
+	second init ran
+	a=1
+OUTPUT:
+	integer a;
+
+	default {
+	    state_entry() {
+	        a = 1;
+	        if (1) {
+	            jump L_00001;
+	        }
+	        a = 9;
+	        @ L_00001;
+	        llOwnerSay("second init ran");
+	        llOwnerSay("a=" + (string)a);
+	    }
+	}
+
+NAME:	an unconditional return skips the rest of its own init block only
+INPUT:
+	$init {
+	    llOwnerSay("before");
+	    return;
+	    llOwnerSay("after");
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay("body");
+	    }
+	}
+RESULT:
+	before
+	body
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("before");
+	        llOwnerSay("body");
+	    }
+	}
+
+NAME:	a return in a named init block leaves that block
+INPUT:
+	integer a;
+	helper() {
+	    llOwnerSay("helper");
+	}
+	$init helper {
+	    a = 1;
+	    if ($no_fold(1)) return;
+	    a = 9;
+	}
+	default {
+	    state_entry() {
+	        helper();
+	        llOwnerSay("a=" + (string)a);
+	    }
+	}
+RESULT:
+	helper
+	a=1
+
+NAME:	a return inside a loop in an init block leaves the whole block
+INPUT:
+	integer a;
+	$init {
+	    integer i;
+	    for (i = 0; i < 5; i++) {
+	        if (i == 2) return;
+	        a = i;
+	    }
+	    a = 99;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay("a=" + (string)a);
+	    }
+	}
+RESULT:
+	a=1
+OUTPUT:
+	integer a;
+
+	default {
+	    state_entry() {
+	        {
+	            integer i;
+	            for (i = 0; i < 5; i++) {
+	                if (i == 2) {
+	                    jump L_00001;
+	                }
+	                a = i;
+	            }
+	            a = 99;
+	            @ L_00001;
+	        }
+	        llOwnerSay("a=" + (string)a);
+	    }
+	}
+
+// Rehomed from test-pending-fixes, where it waited as a SKIP case.  $return is
+// the one spelling that stays an error: it means "return from the CALLER of this
+// $inline function", and a $init block has no caller.
+NAME:	an inline return in a global init block must be an error
+INPUT:
+	$init { $return; }
+	default {
+	    state_entry() {
+	        llOwnerSay("a");
+	    }
+	}
+ERROR:
+	1:8 E4063: $return in a $init block
+
+NAME:	an init block cannot return a value
+INPUT:
+	$init { return 1; }
+	default {
+	    state_entry() {
+	        llOwnerSay("a");
+	    }
+	}
+ERROR:
+	1:8 E3023: a $init block cannot return a value (integer)
+
+// The masked situation.  Before the fix these three were the difference between
+// a clean diagnostic and a SIGSEGV: any earlier error turned the crash into a
+// silent bail, so a fix that only worked on an otherwise-clean script would look
+// finished.  E4038 (`$init` naming a function that does not exist) is raised by
+// CollectInits, one pass ahead of the lowering, and does not stop it.
+NAME:	an inline return in an init block is still reported after an earlier error
+INPUT:
+	$init nosuch { llOwnerSay("a"); }
+	$init { $return; }
+	default {
+	    state_entry() {
+	        llOwnerSay("x");
+	    }
+	}
+ERROR:
+	1:0 E4038: $init for unknown function nosuch
+	2:8 E4063: $return in a $init block
+
+NAME:	a value return in an init block is still reported after an earlier error
+INPUT:
+	$init nosuch { llOwnerSay("a"); }
+	$init { return 1; }
+	default {
+	    state_entry() {
+	        llOwnerSay("x");
+	    }
+	}
+ERROR:
+	1:0 E4038: $init for unknown function nosuch
+	2:8 E3023: a $init block cannot return a value (integer)
+
+NAME:	a plain return in an init block does not crash after an earlier error
+INPUT:
+	$init nosuch { llOwnerSay("a"); }
+	$init { return; llOwnerSay("dead"); }
+	default {
+	    state_entry() {
+	        llOwnerSay("x");
+	    }
+	}
+ERROR:
+	1:0 E4038: $init for unknown function nosuch
+
+// The control.  A bare `return;` in an ordinary event handler is legal LSL and
+// means exactly what it says -- leave the handler.  Nothing here changes that,
+// and the lowering must not reach it.
+NAME:	control: a bare return in an event handler still leaves the handler
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("first");
+	        if ($no_fold(1)) return;
+	        llOwnerSay("second");
+	    }
+	}
+RESULT:
+	first
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("first");
+	        if (1) {
+	            return;
+	        }
+	        llOwnerSay("second");
+	    }
+	}
