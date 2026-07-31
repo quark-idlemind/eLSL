@@ -1,0 +1,100 @@
+// checkStencil validates a stencil definition once, independent of any
+// instantiation.  Six of its arms were dark -- every one an ordinary authoring
+// mistake, and the file had error cases only for the INSTANTIATION side
+// (unknown stencil, name collision, too many arguments) and none for the body.
+//
+// Each case asserts the CODE, which is what makes them precise: `checkStencil`
+// reports through a single `bad()` closure, so all seventeen of its diagnostics
+// come from one `Errorf` at optimize-stencil.go:149 and share a file and line.
+// Before the numbering, nothing in this format could say which arm fired -- the
+// callers supply their own formats, so the text differs, but two of them
+// ("stencil %s has no member %s", E1034 and E1035) are byte-identical and would
+// have been indistinguishable.
+//
+//	$const in a body            E4046   :178  case *Const, unmarked
+//	nested $stencil             E4047   :184
+//	instantiation in a body     E4048   :185  case *StencilInstantiation
+//	reference to no such member E1034   :219
+//	++ on a formal              E4055   :228  case *Prefix
+//	-- ... and postfix          E4056   :234  case *Postfix
+//
+// The two formal-assignment cases are separate because the guard is written
+// twice, once per fixity, and a single case would leave the other arm dark --
+// which is exactly the shape that has hidden blocks all through this sweep.
+//
+// Formals are constants at stamp time, so `++.base` is not merely disallowed but
+// meaningless; the message says so and the code now identifies which of the three
+// "cannot assign to stencil formal" sites (E4054 plain assign, E4055 prefix,
+// E4056 postfix) the author tripped.
+
+NAME:	an unmarked $const in a stencil body
+INPUT:
+	#pragma no-optimize
+	$stencil d(integer .base = 1) {
+	    integer .Chan;
+	    $const K = 1;
+	}
+	d(Magic);
+	default { state_entry() { llOwnerSay("hi"); } }
+ERROR:
+	E4046: unmarked $const K in a stencil body
+
+NAME:	a stencil declared inside a stencil
+INPUT:
+	#pragma no-optimize
+	$stencil d(integer .base = 1) {
+	    integer .Chan;
+	    $stencil inner(integer .x = 1) { integer .y; }
+	}
+	d(Magic);
+	default { state_entry() { llOwnerSay("hi"); } }
+ERROR:
+	E4047: a stencil may not declare another stencil
+
+NAME:	a stencil instantiated inside a stencil
+INPUT:
+	#pragma no-optimize
+	$stencil d(integer .base = 1) {
+	    integer .Chan;
+	    d2(Other);
+	}
+	d(Magic);
+	default { state_entry() { llOwnerSay("hi"); } }
+ERROR:
+	E4048: a stencil may not instantiate a stencil
+
+NAME:	a body referencing a member that was never declared
+INPUT:
+	#pragma no-optimize
+	$stencil d(integer .base = 1) {
+	    integer .Chan;
+	    .Go() { .Chan = .NotThere; }
+	}
+	d(Magic);
+	default { state_entry() { llOwnerSay("hi"); } }
+ERROR:
+	E1034: stencil d has no member .NotThere
+
+NAME:	pre-increment of a stencil formal
+INPUT:
+	#pragma no-optimize
+	$stencil d(integer .base = 1) {
+	    integer .Chan;
+	    .Go() { ++.base; }
+	}
+	d(Magic);
+	default { state_entry() { llOwnerSay("hi"); } }
+ERROR:
+	E4055: cannot assign to stencil formal .base
+
+NAME:	post-increment of a stencil formal
+INPUT:
+	#pragma no-optimize
+	$stencil d(integer .base = 1) {
+	    integer .Chan;
+	    .Go() { .base++; }
+	}
+	d(Magic);
+	default { state_entry() { llOwnerSay("hi"); } }
+ERROR:
+	E4056: cannot assign to stencil formal .base
