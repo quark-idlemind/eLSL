@@ -1,0 +1,76 @@
+// Shapes at the edge of the TailRecursion pass (optimize-tailrec.go) that
+// test-tail-recursion and test-result-tailrec-edge do not reach:
+//
+//   - a self-call that is NOT the last statement of its block, so
+//     isTailPosition must reject it and the recursion must survive as real
+//     recursion (the rewrite would drop the code that follows the call);
+//   - a hazard argument whose parameter reference is followed by more of the
+//     expression, so exprRefsParam's early-out after the reference is found is
+//     what stops the rest of the walk;
+//   - a self-call with too FEW arguments, which SetTypes deliberately lets
+//     past (it only rejects too many, or none at all) and CheckUndefined
+//     rejects later -- TailRecursion sees it in between and must decline it
+//     rather than index the missing argument.
+
+NAME:	a self-call that is not the last statement stays real recursion
+// The call is followed by llOwnerSay, so it is not in tail position: rewriting
+// it to a parameter reassignment plus a jump would skip the trailing output on
+// every frame.  The unwind order (1 2 3, not 3 2 1) is what proves the frames
+// are still there.
+INPUT:
+	countUp(integer n) {
+	    if (n <= 0) return;
+	    countUp(n - 1);
+	    llOwnerSay((string)n);
+	}
+	default { state_entry() { countUp(3); } }
+RESULT:
+	1
+	2
+	3
+OUTPUT:
+	countUp(integer n) {
+	    if (n <= 0) {
+	        return;
+	    }
+	    countUp(n - 1);
+	    llOwnerSay((string)n);
+	}
+
+
+	default {
+	    state_entry() {
+	        countUp(3);
+	    }
+	}
+
+NAME:	a hazard argument that reads an earlier parameter mid-expression
+// walk(a - 1, a + b): the second argument reads parameter a, which the first
+// assignment would already have overwritten, so the rewrite must capture both
+// arguments in temporaries first.  The reference to a is the LEFT operand of
+// the sum, so the walk that finds it still has the right operand to visit --
+// which is what the "already found" early-out in exprRefsParam is for.
+INPUT:
+	integer walk(integer a, integer b) {
+	    if (a <= 0) return b;
+	    return walk(a - 1, a + b);
+	}
+	default { state_entry() { llOwnerSay((string)walk(3, 0)); } }
+RESULT:
+	6
+
+NAME:	a self-call with too few arguments is rejected, not rewritten
+// SetTypes (optimize-types.go, E2008) only rejects a call passing MORE
+// arguments than the function takes, or none at all, so this reaches
+// TailRecursion -- which runs before CheckUndefined -- with a self-call whose
+// argument list is shorter than the parameter list.  It must decline it: the
+// rewrite assigns f's parameters from the call's arguments by position, and
+// the missing one is not there to assign.
+INPUT:
+	f(integer a, integer b) {
+	    llOwnerSay((string)a + "/" + (string)b);
+	    if (a > 0) f(a - 1);
+	}
+	default { state_entry() { f(2, 5); } }
+ERROR:
+	3:15 E2002: f takes 2 parameters, passed 1

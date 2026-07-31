@@ -1,0 +1,73 @@
+// ElideTailReturns' if-branch arm (optimize-labels.go).  A bare `return;` at
+// the tail of a void body is a no-op, but the slot it leaves has to stay
+// PRINTABLE: inside a *Block the return becomes a NoStatement (prints as
+// nothing), while a return that is itself the bare body of an if becomes an
+// EmptyStatement (prints as ";"), because an if arm that printed as nothing
+// would emit unparseable LSL.
+//
+// Reaching the second arm takes some doing, because the parser wraps every
+// braceless if/loop body in a Block (blockBody, scope.go), so `if (c) return;`
+// does NOT put a Return under an If.  The one lowering that leaves a bare
+// statement in an if arm is the left-to-right condition expansion: `if $(a||b)`
+// becomes `if (!a) { if (!b) jump END; }` with the jump as the bare arm, and
+// JumpToReturn then rewrites that jump to `return;` once END has drifted to the
+// body tail.  So this is the shape:
+//
+//	if (!a)
+//	    if (!b)
+//	        return;		<- Return whose Parent() is an *If
+//
+// Both cases pin the emitted text, not just the behaviour: with the arm
+// disabled the returns survive as `if (...) { if (...) { return; } }` at the
+// end of the body -- correct, but bytes spent on a no-op.
+
+NAME:	a tail return that is an if arm is elided (function body)
+INPUT:
+	integer hits;
+	tick(integer a, integer b) {
+	    hits = hits + 1;
+	    if $(a || b) { return; }
+	}
+	default {
+	    state_entry() {
+	        tick(1, 0);
+	        tick(0, 0);
+	        llOwnerSay((string)hits);
+	    }
+	}
+RESULT:
+	2
+OUTPUT:
+	integer hits;
+
+	tick(integer a, integer b) {
+	    ++hits;
+	}
+
+
+	default {
+	    state_entry() {
+	        tick(1, 0);
+	        tick(0, 0);
+	        llOwnerSay((string)hits);
+	    }
+	}
+
+NAME:	a tail return that is an if arm is elided (event body)
+// Same shape in an event, where the empty left-to-right body leaves the
+// generated jump as the last thing in the handler.
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("x");
+	        if $(llGetUnixTime() > 0 || llGetUnixTime() < 0) { }
+	    }
+	}
+RESULT:
+	x
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("x");
+	    }
+	}
