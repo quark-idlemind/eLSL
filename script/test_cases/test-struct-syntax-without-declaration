@@ -1,0 +1,186 @@
+// ExpandStructs' ENTRY GUARD: a script that uses $struct syntax while declaring
+// no struct at all must still be diagnosed.
+//
+// The pass used to open with `if len(s.Structs) == 0 { return }`, which asked
+// "does this script DECLARE a struct" when the question is "does it USE struct
+// syntax".  s.Structs is built from the declarations alone, so in a script that
+// names a type it never declares the map is empty and the early return skipped
+// the pass's DIAGNOSTICS along with its lowering.  Two of the shapes below then
+// reached the emitted output verbatim -- `arr[0].X` is eLSL, not LSL, so the
+// result was a silent exit 0 that SL will not accept.
+//
+// The tell that made this the guard and not a missing diagnostic: adding ANY
+// unrelated struct declaration to the same script reported it correctly.  Every
+// case here therefore pins the CODE, and the last case is that tell, kept as a
+// pair so the file states its own argument.
+//
+// Each case is one construct that reports from a different site, so the file is
+// the enumeration of what the guard was suppressing rather than a retelling of
+// the one reported symptom:
+//
+//	$struct Missing []arr;      declaration    E4010  lowerStructVarDecl
+//	arr[0].X / p.X              field read     E4016  lowerStructRead
+//	$struct Missing{X: 1}       literal        E4014  buildStructList
+//	$find(arr, X: 1)            expression     E4027  lowerStructFind
+//	i, e = $find(arr, X: 1)     two-target     E4031  lowerStructFindBind
+//
+// Only two of the guard's node arms are load-bearing, and saying so is more
+// useful than implying all six are tested.  A field read, either $find, and a
+// struct parameter can only be spelled ALONGSIDE a struct-typed declaration or
+// parameter, so the VariableDecl arm already answers for them; the StructLiteral
+// arm is the one that is independently required, by "a struct literal assigned
+// to a plain list" (its target is a `list`, so no declaration carries a struct
+// name).  The remaining arms are deliberate over-approximation -- see
+// usesStructSyntax.
+
+NAME:	an undeclared struct array type is reported, not silently degraded to a list
+INPUT:
+	$struct Missing []arr;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)$len(arr));
+	    }
+	}
+ERROR:
+	:1:0 E4010: unknown struct type "Missing"
+
+// This one and the parameter case below were the MISCOMPILES: before the fix
+// both emitted `arr[0].X` / `p[0].X` into the output and exited 0.
+NAME:	a field read through an undeclared struct type is reported, not emitted
+INPUT:
+	$struct Missing []arr;
+	default {
+	    state_entry() {
+	        integer z = arr[0].X;
+	        llOwnerSay((string)z);
+	    }
+	}
+ERROR:
+	:1:0 E4010: unknown struct type "Missing"
+	:4:26 E4016: unknown struct type "Missing"
+
+// A struct-array PARAMETER, which the bug report did not mention: the type name
+// is on a *Variable rather than a *VariableDecl, and it reaches lowerStructRead
+// through the same suppressed pass.  Note there is no E4010 here -- the pass has
+// no check for a parameter's own type name, only for the read through it.
+NAME:	a field read through an undeclared struct parameter type is reported
+INPUT:
+	integer readIt($struct Missing []p) {
+	    return p[0].X;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)readIt([1, 2]));
+	    }
+	}
+ERROR:
+	:2:15 E4016: unknown struct type "Missing"
+
+NAME:	an undeclared struct singleton and its field read are both reported
+INPUT:
+	default {
+	    state_entry() {
+	        $struct Missing p;
+	        llOwnerSay((string)p.X);
+	    }
+	}
+ERROR:
+	:3:8 E4010: unknown struct type "Missing"
+	:4:28 E4016: unknown struct type "Missing"
+
+// The case that needs the StructLiteral arm of usesStructSyntax: the target is a
+// plain `list`, so nothing in this script is a struct-typed declaration.  Drop
+// that arm and the guard returns early again and this literal reaches the output.
+NAME:	a struct literal of an undeclared type assigned to a plain list is reported
+INPUT:
+	default {
+	    state_entry() {
+	        list a = $struct Missing{X: 1};
+	        llOwnerSay((string)a);
+	    }
+	}
+ERROR:
+	:3:33 E4014: unknown struct type "Missing"
+
+NAME:	the expression form of find on an undeclared struct type is reported
+INPUT:
+	default {
+	    state_entry() {
+	        $struct Missing []arr;
+	        list e = $find(arr, X: 1);
+	        llOwnerSay((string)e);
+	    }
+	}
+ERROR:
+	:3:8 E4010: unknown struct type "Missing"
+	:4:17 E4027: unknown struct type "Missing"
+
+NAME:	the two-target form of find on an undeclared struct type is reported
+INPUT:
+	default {
+	    state_entry() {
+	        $struct Missing []arr;
+	        integer i;
+	        list e;
+	        i, e = $find(arr, X: 1);
+	        llOwnerSay((string)i);
+	    }
+	}
+ERROR:
+	:3:8 E4010: unknown struct type "Missing"
+	:6:15 E4031: unknown struct type "Missing"
+
+// ---------------------------------------------------------------- the controls
+//
+// A struct-typed parameter that is never field-accessed reports NOTHING and
+// compiles, exactly as it did before the fix.  This is the negative control for
+// the *Variable arm of usesStructSyntax: that arm makes the pass RUN on this
+// script, and this case pins that running it changes nothing observable -- no
+// diagnostic invented, and the same `list p` emitted.  If the fix had turned the
+// guard into "always run the pass and validate everything", this case would fail.
+//
+// It is also the shape the fall-through case in test-expand-alias-len-andif
+// depends on (an undeclared parameter type is accepted in silence), so a change
+// in either direction has to update both.
+NAME:	a struct parameter type that is never field-accessed stays silent
+INPUT:
+	integer countIt($struct Missing []p) {
+	    return llGetListLength(p);
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)countIt([1, 2]));
+	    }
+	}
+OUTPUT:
+	integer countIt(list p) {
+	    return (p != []);
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)countIt((list)1 + 2));
+	    }
+	}
+
+// THE TELL, kept as the pair that identified the bug.  Identical body to "a field
+// read through an undeclared struct type", plus one unrelated declaration that the
+// script never uses.  Before the fix that one line was the difference between
+// three diagnostics and a silent, invalid emission; after it, the two cases report
+// the same codes at the same positions, which is the actual assertion.
+NAME:	an unrelated struct declaration does not change what is reported
+INPUT:
+	$struct Other {
+	    Z integer
+	}
+	$struct Missing []arr;
+	default {
+	    state_entry() {
+	        integer z = arr[0].X;
+	        llOwnerSay((string)z);
+	    }
+	}
+ERROR:
+	:4:0 E4010: unknown struct type "Missing"
+	:7:26 E4016: unknown struct type "Missing"

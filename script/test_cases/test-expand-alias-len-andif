@@ -62,9 +62,11 @@ RESULT:
 // divide and reports 4 list entries.  Corrupting the fall-through's return value
 // changes both the emitted divisor and the printed number.
 //
-// NOTE the undeclared-type parameter is accepted in silence today -- see the
-// $struct diagnostic gap filed in test-pending-fixes.  If that is fixed for
-// parameters as well as for variable declarations, this case has to move and the
+// NOTE the undeclared-type parameter is accepted in silence today, and still is
+// after the ExpandStructs entry-guard fix, which reports a field READ through
+// such a parameter but adds no check on the parameter's own type name.  That is
+// pinned as the control case in test-struct-syntax-without-declaration.  If a
+// check on the parameter type IS added later, this case has to move and the
 // fall-through may become unreachable; say so rather than deleting it.
 NAME:	len divides by the field count only when the struct type is declared
 INPUT:
@@ -153,31 +155,10 @@ OUTPUT:
 // SKIP.  A fix shows up as those starting to pass and these needing updating.
 // ============================================================================
 
-// $struct with no struct declared anywhere.  ExpandStructs returns before doing
-// anything when s.Structs is empty, so a struct array of an undeclared type is
-// silently degraded to a plain list with no diagnostic, and $len(arr) does not
-// divide.  See "a struct array whose type is never declared should be reported".
-NAME:	an undeclared struct array type is currently accepted in silence
-INPUT:
-	$struct Missing []arr;
-	default {
-	    state_entry() {
-	        llOwnerSay((string)$len(arr));
-	    }
-	}
-OUTPUT:
-	list arr;
-
-	default {
-	    state_entry() {
-	        llOwnerSay((string)(arr != []));
-	    }
-	}
-
-// The same early return also leaves a FIELD REFERENCE unlowered, so `arr[0].X`
-// is emitted verbatim.  That one cannot be pinned here: the harness re-parses
-// every OUTPUT, and this output does not re-parse -- which is itself the proof
-// that it is broken.  It is pinned in expand_undeclared_struct_test.go instead.
+// The two "$struct with no struct declared" pins that stood here are GONE: the
+// early return they recorded is fixed, and both shapes now report instead of
+// being emitted.  The correct behaviour is asserted in
+// test-struct-syntax-without-declaration.
 
 // The other side of the *Variable rename at the top of this file.  When an alias
 // FROM name collides with TWO parameters of one function, both are renamed to the
