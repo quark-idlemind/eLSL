@@ -16,7 +16,7 @@ import (
 //
 // Categories are the leading digit.  9 is subdivided into ten sub-buckets of
 // 100 for small categories, of which 99xx is reserved for messages the compiler
-// RELAYS rather than raises.
+// RELAYS rather than raises, and 92xx for WARNINGS -- see that heading.
 
 const (
 	// ENone marks a diagnostic with no code: goyacc's own syntax errors,
@@ -343,10 +343,48 @@ const (
 	E9102 = 9102 // optimize-math.go:909  divide by 0
 )
 
+// 92xx  warnings
+//
+// RESERVED for warnings, which are spelled with a leading W.  No E92xx may ever
+// exist and no W may live outside 9200-9299, so the block is a PARTITION: the
+// number alone says which kind of diagnostic it is, and there can never be an
+// E9201/W9201 pair to confuse.  TestDiagnosticCodes enforces both halves, and
+// diagName relies on them to pick the letter.
+//
+// Warnings are numbered for the reason errors are: a warning is a judgement
+// about the user's program that they may need to look up, argue with or
+// suppress, and byte-identical prose gives a test no way to name the site it
+// means.  Comments (yyLex.Commentf) are deliberately NOT numbered; see there.
+const (
+	W9200 = 9200 // optimize-autoinline.go:284  $inline %s() puts a state change inside %s(), which now ends there
+	W9201 = 9201 // optimize-check.go:405  %s  -- the text of a $warn directive that survived elision
+	W9202 = 9202 // optimize-deprecated.go:46  %s is deprecated (%s): marked by a $deprecated declaration in this script
+	W9203 = 9203 // optimize-deprecated.go:48  %s is deprecated (%s): Second Life still compiles it, but ...
+	W9204 = 9204 // optimize-stateafter.go:64  code after this call to %s() still runs: a state change inside ...
+)
+
+// warnFirst and warnLast bound the block above.  TestDiagnosticCodes checks its
+// own copy of these against these, so moving the block cannot leave the guard
+// policing an empty range.
+const (
+	warnFirst = 9200
+	warnLast  = 9299
+)
+
 // 9999  user-generated text
 const (
 	E9999 = 9999 // optimize-check.go:377  %s
 )
+
+// diagName spells a code the way its declaration does: W#### inside the
+// reserved warning block, E#### everywhere else.  The reservation is what makes
+// the number decisive, so nothing has to carry the kind alongside it.
+func diagName(code int) string {
+	if code >= warnFirst && code <= warnLast {
+		return fmt.Sprintf("W%04d", code)
+	}
+	return fmt.Sprintf("E%04d", code)
+}
 
 // diagTrace enables the origin check: every code must come from exactly one
 // place.  Off by default; the cost is a runtime.Caller per diagnostic.
@@ -380,7 +418,7 @@ func diagSeen(code, depth int) {
 	defer diagMu.Unlock()
 	if prev, seen := diagOrigin[code]; seen && prev != at {
 		diagClash = append(diagClash,
-			fmt.Sprintf("E%04d emitted from both %s and %s", code, prev, at))
+			fmt.Sprintf("%s emitted from both %s and %s", diagName(code), prev, at))
 		return
 	}
 	diagOrigin[code] = at

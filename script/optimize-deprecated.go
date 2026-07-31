@@ -43,9 +43,9 @@ func (s *Script) CheckDeprecated() {
 		}
 		seen[key] = true
 		if byUser {
-			s.lexer.Warnf("%s is deprecated (%s): marked by a $deprecated declaration in this script", c.Name, where)
+			s.lexer.Warnf(W9202, "%s is deprecated (%s): marked by a $deprecated declaration in this script", c.Name, where)
 		} else {
-			s.lexer.Warnf("%s is deprecated (%s): Second Life still compiles it, but several deprecated builtins only report an error at runtime", c.Name, where)
+			s.lexer.Warnf(W9203, "%s is deprecated (%s): Second Life still compiles it, but several deprecated builtins only report an error at runtime", c.Name, where)
 		}
 		return true
 	})

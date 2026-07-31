@@ -14,8 +14,8 @@ INPUT:
 	newWay(string m) { llOwnerSay("new: " + m); }
 	default { state_entry() { oldWay("a"); newWay("b"); } }
 WARN:
-	oldWay is deprecated
-	marked by a $deprecated declaration in this script
+	W9202: oldWay is deprecated
+	W9202: marked by a $deprecated declaration in this script
 OUTPUT:
 	oldWay(string m) {
 	    llOwnerSay("old: " + m);

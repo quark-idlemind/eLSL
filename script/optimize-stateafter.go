@@ -61,7 +61,7 @@ func (s *Script) CheckStateAfterCall() {
 			return true
 		}
 		seen[key] = true
-		s.lexer.Warnf("%s:%d: code after this call to %s() still runs: a state "+
+		s.lexer.Warnf(W9204, "%s:%d: code after this call to %s() still runs: a state "+
 			"change inside a function ends only that function, and the switch "+
 			"happens when the event handler finishes",
 			c.yy.file, c.yy.line, c.Name)
