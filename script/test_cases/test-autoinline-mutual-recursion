@@ -1,0 +1,33 @@
+// The cycle guard in auto-inline's effective-copy count.
+//
+// `effectiveCopies` climbs the call graph toward events, multiplying a helper's
+// call count by the copy count of each caller that will itself be inlined.  It
+// memoizes, and it carries a `computing` set as a cycle guard --
+// optimize-autoinline.go:108.
+//
+// Direct recursion cannot reach that guard, for two independent reasons: the
+// candidate list excludes recursive functions, and the accumulation loop skips
+// self-edges outright (`if ctx != name`).  So `integer f(n) { return f(n-1); }`
+// walks straight past it, which is what the first attempt at this test did.
+//
+// MUTUAL recursion is what reaches it: f -> g -> f is not a self-edge at either
+// step, so `effectiveCopies(f)` re-enters itself through g and the guard returns
+// the direct count instead of looping forever.
+//
+// The pass's own comment says candidates are non-recursive and the guard is for
+// "any unexpected cycle".  This case is that cycle, and it is reachable from
+// ordinary source -- so the guard is load-bearing rather than defensive, which is
+// the opposite of what the comment implies.
+//
+// The pragma matters: without `auto-inline` the whole pass is off and this covers
+// nothing.  See the six opt-in pragmas.
+
+NAME:	mutual recursion reaches the effective-copy cycle guard
+INPUT:
+	#pragma enhanced auto-inline
+	integer g(integer n);
+	integer f(integer n) { if (n <= 0) return 0; return g(n - 1); }
+	integer g(integer n) { if (n <= 0) return 1; return f(n - 1); }
+	default { state_entry() { llOwnerSay((string)f(3)); } }
+RESULT:
+	1

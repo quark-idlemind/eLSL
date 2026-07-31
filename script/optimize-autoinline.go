@@ -106,7 +106,6 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			return v
 		}
 		if computing[name] {
-			println("HIT optimize-autoinline.go:109")
 			return callCount[name] // cycle guard: fall back to the direct count
 		}
 		computing[name] = true
@@ -222,11 +221,9 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 
 	for _, cand := range candidates {
 		if noInline[cand.fn.Name] {
-			println("HIT optimize-autoinline.go:224")
 			continue
 		}
 		if !s.shouldInline(cand.fn, effectiveCopies(cand.fn.Name)) {
-			println("HIT optimize-autoinline.go:227")
 			noInline[cand.fn.Name] = true
 			continue
 		}
@@ -681,7 +678,6 @@ func autoArgFoldsToLiteral(e Expression) bool {
 	}
 	switch n := lv.Source.Node.(type) {
 	case *Const:
-		println("HIT optimize-autoinline.go:681")
 		return true
 	case *VariableDecl:
 		return n.Value != nil && isConstant(n.Value)
@@ -858,7 +854,6 @@ func autoBodyObservable(body *Block) bool {
 				return false
 			}
 		case *SwitchState:
-			println("HIT optimize-autoinline.go:857")
 			obs = true
 			return false
 		case *Binop:
@@ -1775,7 +1770,6 @@ func jumpReachesBodyEnd(j *Jump, seen map[string]bool) bool {
 		seen = map[string]bool{}
 	}
 	if seen[j.Name] {
-		println("HIT optimize-autoinline.go:1773")
 		return false
 	}
 	seen[j.Name] = true
