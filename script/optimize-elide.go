@@ -44,6 +44,26 @@ func (s *Script) WalkStates(fn func(Node)) {
 		init.Walk(DepthFirst, nil, w.sweep)
 	}
 
+	// A global variable's initializer is a call site, and it is one that
+	// survives into the emitted script: HoistNonConstGlobalInits turns every
+	// non-constant global initializer into an assignment in state_entry, but it
+	// runs long after this sweep.  Without this walk a function called only from
+	// a global initializer is unreached here and elided, while the hoisted call
+	// to it is emitted anyway -- a script that calls a function it does not
+	// define, with exit status 0.  An initializer that is already constant has
+	// no call in it, so walking every one costs nothing; a global that has been
+	// elided is skipped, because its initializer is dropped rather than hoisted
+	// (the same test HoistNonConstGlobalInits makes).
+	if globals := s.Globals; globals != nil {
+		for _, global := range globals.Globals {
+			decl, ok := global.(*VariableDecl)
+			if !ok || decl.Value == nil || decl.IsElided() {
+				continue
+			}
+			decl.Value.Walk(DepthFirst, nil, w.sweep)
+		}
+	}
+
 	if globals := s.Globals; globals != nil {
 		var nodes []Node
 		for _, global := range globals.Globals {
