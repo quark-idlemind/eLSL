@@ -49,20 +49,8 @@ func (s *Script) FlattenBlocks() {
 		if !isStatement {
 			return true
 		}
-		// A Block's statements are *AStatement wrappers, not the nodes
-		// themselves, so the declaration test has to unwrap.  Testing the
-		// wrapper directly silently matches nothing, which flattens blocks
-		// that DO declare and merges two same-named declarations into one
-		// scope -- the emitted text then fails to re-parse with
-		// "redeclaration of ...".
-		for _, st := range b.Statements {
-			n := Node(st)
-			if a, ok := st.(*AStatement); ok {
-				n = a.Node
-			}
-			if _, ok := n.(*VariableDecl); ok {
-				return true
-			}
+		if blockDeclares(b) {
+			return true
 		}
 		flatten = append(flatten, b)
 		return true
@@ -77,4 +65,34 @@ func (s *Script) FlattenBlocks() {
 		spliceStatement(b, b.Statements)
 		s.changed = true
 	}
+}
+
+// blockDeclares reports whether b introduces a name into its own scope, i.e.
+// whether merging b's statements into the enclosing statement list would widen
+// a declaration's scope.  It is the safety test for every transform that
+// DISCARDS a block's braces -- FlattenBlocks' splice and Simplify's unwrap of a
+// one-statement block -- and the two must ask the same question, so they share
+// this one implementation rather than each carrying its own copy.
+//
+// A Block's statements are *AStatement wrappers, not the nodes themselves, so
+// the test has to unwrap.  Testing the wrapper directly silently matches
+// nothing, which discards the braces around blocks that DO declare and merges
+// two same-named declarations into one scope -- the emitted text then fails to
+// re-parse with "redeclaration of ...".
+//
+// Only DIRECT statements are examined, and that is deliberate rather than an
+// oversight: a declaration nested one level deeper is inside a block of its
+// own, which survives the transform intact and keeps scoping it.  Labels are
+// function-scoped in LSL, so a Label is not a declaration for this purpose.
+func blockDeclares(b *Block) bool {
+	for _, st := range b.Statements {
+		n := Node(st)
+		if a, ok := st.(*AStatement); ok {
+			n = a.Node
+		}
+		if _, ok := n.(*VariableDecl); ok {
+			return true
+		}
+	}
+	return false
 }
