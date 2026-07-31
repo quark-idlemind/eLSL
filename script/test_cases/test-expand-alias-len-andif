@@ -1,0 +1,202 @@
+// Three unrelated arms of optimize-expand.go that no case reached: ExpandAlias's
+// *Variable arm, structArrayFieldCount's "no such struct" fall-through, and
+// ExpandPureAndIf's AND-only guard.
+//
+// Companion to test-expand-alias-pragma, which closed the neighbouring arms and
+// recorded *Variable as "may not be constructible from sensible source".  It is
+// constructible; see below.
+
+// ------------------------------------------------------- ExpandAlias, *Variable
+//
+// ExpandAlias substitutes the alias's FROM name wherever it appears as a name:
+// on a call, an lvalue, a variable declaration, a function -- and on a *Variable,
+// which in this AST is a function or event PARAMETER.
+//
+// A parameter is a DECLARATION, so it is only ever rewritten when the name a
+// script chose for it happens to be an alias's FROM name.  That is a collision
+// rather than a use, which is why the arm stayed dark: every natural alias is
+// read through *LValue.  Under the documented "makes the identifier X appear as
+// Y" rule the rename is consistent -- every V in the script becomes myVar,
+// parameter included -- and the program still works, which is what this asserts.
+//
+// The tell is both OUTPUT and RESULT.  Without the arm the parameter keeps the
+// name V while the body's read of V becomes myVar, so the body silently reads the
+// GLOBAL instead of the argument and twice(21) returns 0.
+NAME:	an alias name reused as a parameter name renames the parameter too
+INPUT:
+	integer myVar;
+	$alias V = myVar;
+	integer twice(integer V) {
+	    return V * 2;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)twice(21));
+	    }
+	}
+OUTPUT:
+	integer twice(integer myVar) {
+	    return myVar + myVar;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)twice(21));
+	    }
+	}
+RESULT:
+	42
+
+// ------------------------------------- ExpandLen, structArrayFieldCount fall-through
+//
+// $len(arr) on a $struct array must divide the flat list length by the field
+// count, because the backing list holds N entries per struct.  structArrayFieldCount
+// supplies N by looking the struct type up in Globals, and returns 0 -- meaning
+// "not a struct array, emit a plain llGetListLength" -- when the lookup finds
+// nothing.
+//
+// The pair below is the assertion: identical bodies, identical argument, and the
+// only difference is whether the parameter's struct type is declared.  A declared
+// two-field struct divides by 2 and reports 2 structs; an undeclared one does not
+// divide and reports 4 list entries.  Corrupting the fall-through's return value
+// changes both the emitted divisor and the printed number.
+//
+// NOTE the undeclared-type parameter is accepted in silence today -- see the
+// $struct diagnostic gap filed in test-pending-fixes.  If that is fixed for
+// parameters as well as for variable declarations, this case has to move and the
+// fall-through may become unreachable; say so rather than deleting it.
+NAME:	len divides by the field count only when the struct type is declared
+INPUT:
+	$struct Pt {
+	    X integer
+	    Y integer
+	}
+	integer countPt($struct Pt []a) {
+	    return $len(a);
+	}
+	integer countNope($struct Nope []b) {
+	    return $len(b);
+	}
+	default {
+	    state_entry() {
+	        list raw = [1, 10, 2, 20];
+	        llOwnerSay((string)countPt(raw) + "," + (string)countNope(raw));
+	    }
+	}
+OUTPUT:
+	integer countPt(list a) {
+	    return (a != []) / 2;
+	}
+
+
+	integer countNope(list b) {
+	    return (b != []);
+	}
+
+
+	default {
+	    state_entry() {
+	        list raw = (list)1 + 10 + 2 + 20;
+	        llOwnerSay((string)countPt(raw) + "," + (string)countNope(raw));
+	    }
+	}
+RESULT:
+	2,4
+
+// -------------------------------------------------- ExpandPureAndIf, AND-only
+//
+// ExpandPureAndIf turns `if (a && b && c) body` into nested ifs, which is smaller
+// bytecode when the condition is pure.  It only does so when the condition is
+// AND-ONLY: a || anywhere in the tree makes the nesting a different program to
+// write, so the pass declines and leaves the condition alone.
+//
+// The outermost operator is && in BOTH cases below, so the earlier `b.Op !=
+// BOOLEAN_AND` guard passes and it is specifically isAndOnly that separates them.
+// The pair is what makes it an assertion: dropping the guard nests the mixed
+// condition too, and the emitted text says so.  RESULT cannot see this -- the
+// nesting is semantically equivalent -- which is why it is OUTPUT.
+NAME:	an and-only condition nests but one containing or does not
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = llGetUnixTime();
+	        integer b = a + 1;
+	        integer c = a + 2;
+	        if ((a || b) && c) llOwnerSay("mixed");
+	        if (a && b && c) llOwnerSay("pure");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = llGetUnixTime();
+	        integer b = a + 1;
+	        integer c = a + 2;
+	        if ((a || b) && c) {
+	            llOwnerSay("mixed");
+	        }
+	        if (a) {
+	            if (b) {
+	                if (c) {
+	                    llOwnerSay("pure");
+	                }
+	            }
+	        }
+	    }
+	}
+
+// ============================================================================
+// CURRENT BEHAVIOUR, NOT DESIRABLE.  These pin what the compiler does today so
+// that the window between finding the defect and fixing it is not unguarded.
+// The cases asserting the CORRECT behaviour are in test-pending-fixes, marked
+// SKIP.  A fix shows up as those starting to pass and these needing updating.
+// ============================================================================
+
+// $struct with no struct declared anywhere.  ExpandStructs returns before doing
+// anything when s.Structs is empty, so a struct array of an undeclared type is
+// silently degraded to a plain list with no diagnostic, and $len(arr) does not
+// divide.  See "a struct array whose type is never declared should be reported".
+NAME:	an undeclared struct array type is currently accepted in silence
+INPUT:
+	$struct Missing []arr;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)$len(arr));
+	    }
+	}
+OUTPUT:
+	list arr;
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(arr != []));
+	    }
+	}
+
+// The same early return also leaves a FIELD REFERENCE unlowered, so `arr[0].X`
+// is emitted verbatim.  That one cannot be pinned here: the harness re-parses
+// every OUTPUT, and this output does not re-parse -- which is itself the proof
+// that it is broken.  It is pinned in expand_undeclared_struct_test.go instead.
+
+// The other side of the *Variable rename at the top of this file.  When an alias
+// FROM name collides with TWO parameters of one function, both are renamed to the
+// same thing -- and nothing notices until elslc re-parses its own output and
+// reports the collision as an INTERNAL error.  The behaviour (refusing to emit)
+// is right; the diagnostic is wrong, because the mistake is in the user's source
+// and should be reported there.  No SKIP companion: what the right message says
+// is a design decision, so this pin is the whole handover.
+NAME:	an alias colliding with two parameters is currently an internal error
+INPUT:
+	integer g;
+	$alias V = g;
+	integer f(integer V, integer g) {
+	    return V * 10 + g;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(1, 2));
+	    }
+	}
+ERROR:
+	3:0 E1043: internal error: generated code failed to re-parse

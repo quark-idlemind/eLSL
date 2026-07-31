@@ -1,0 +1,244 @@
+// Which slice-assignment indices HoistSliceAssignIndices captures into a temp,
+// and where it puts that temp.
+//
+// A single-index list assignment lowers to
+//	L = llListReplaceList(L, [v], idx, idx)
+// with the SAME index node in both slots, so an index with a side effect would
+// run twice.  indexIsSimpleMath (optimize-expand.go) is the syntactic predicate
+// that decides: a constant, a variable read, or any combination of them under
+// arithmetic / unary / cast / parentheses is left aliased (duplicating a pure
+// evaluation is harmless), and everything else is hoisted into a synthesized
+// integer temp.
+//
+// The existing test-slice-list-index-se covers the two ends -- a bare `i + 1`
+// (kept) and a bare call (hoisted).  The arms in between were all dark: the
+// parenthesised, cast and non-inc/dec-unary recursions, and the two arms that
+// answer "no" for ++/-- and for an assignment operator.
+//
+// Each pair below is written so that the WRONG answer is visible.  For the
+// "kept" arms the tell is OUTPUT: losing the arm makes a temp appear.  For the
+// "hoisted" arms the tell is RESULT: losing the arm leaves the index aliased
+// into both slots, so the increment runs twice and both the list and the
+// counter come out different.
+
+NAME:	a parenthesised index is simple math and stays aliased
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [1, 2, 3];
+	        integer i = llGetListLength(L) - 2;
+	        L[(i)] = 9;
+	        llOwnerSay(llDumpList2String(L, ","));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list L = (list)1 + 2 + 3;
+	        integer i = (L != []) - 2;
+	        L = llListReplaceList(L, (list)9, i, i);
+	        llOwnerSay(llDumpList2String(L, ","));
+	    }
+	}
+RESULT:
+	1,9,3
+
+NAME:	a cast index is simple math and stays aliased
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [1, 2, 3];
+	        float f = (float)llGetListLength(L) - 2.0;
+	        L[(integer)f] = 9;
+	        llOwnerSay(llDumpList2String(L, ","));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list L = (list)1 + 2 + 3;
+	        float f = (float)(L != []) - 2.0;
+	        L = llListReplaceList(L, (list)9, (integer)f, (integer)f);
+	        llOwnerSay(llDumpList2String(L, ","));
+	    }
+	}
+RESULT:
+	1,9,3
+
+NAME:	a unary-operator index is simple math and stays aliased
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [1, 2, 3];
+	        integer i = llGetListLength(L) - 3;
+	        L[!i] = 9;
+	        llOwnerSay(llDumpList2String(L, ","));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list L = (list)1 + 2 + 3;
+	        integer i = (L != []) - 3;
+	        L = llListReplaceList(L, (list)9, !i, !i);
+	        llOwnerSay(llDumpList2String(L, ","));
+	    }
+	}
+RESULT:
+	1,9,3
+
+// ++ and -- are the unary operators that are NOT simple math.  Left aliased the
+// index would increment twice: llListReplaceList(L, [9], ++i, ++i) evaluates its
+// arguments left to right, so the slots become 1 and 2 -- a two-element range
+// replace giving "1,9" with i == 2, instead of "1,9,3" with i == 1.
+NAME:	a pre-increment index is hoisted and runs exactly once
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [1, 2, 3];
+	        integer i = llGetListLength(L) - 3;
+	        L[++i] = 9;
+	        llOwnerSay(llDumpList2String(L, ","));
+	        llOwnerSay((string)i);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list L = (list)1 + 2 + 3;
+	        integer i = (L != []) - 3;
+	        integer __v_00001 = ++i;
+	        L = llListReplaceList(L, (list)9, __v_00001, __v_00001);
+	        llOwnerSay(llDumpList2String(L, ","));
+	        llOwnerSay((string)i);
+	    }
+	}
+RESULT:
+	1,9,3
+	1
+
+// An assignment operator in the index is the other "no".  Same tell: aliased,
+// `i += 1` would run twice.
+NAME:	a compound-assignment index is hoisted and runs exactly once
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [1, 2, 3];
+	        integer i = llGetListLength(L) - 3;
+	        L[i += 1] = 9;
+	        llOwnerSay(llDumpList2String(L, ","));
+	        llOwnerSay((string)i);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list L = (list)1 + 2 + 3;
+	        integer i = (L != []) - 3;
+	        integer __v_00001 = ++i;
+	        L = llListReplaceList(L, (list)9, __v_00001, __v_00001);
+	        llOwnerSay(llDumpList2String(L, ","));
+	        llOwnerSay((string)i);
+	    }
+	}
+RESULT:
+	1,9,3
+	1
+
+// ------------------------------------------- where the temp is declared
+//
+// sliceEnclosingStmt walks up to the *Block that will hold the temp.  It also
+// SYNTHESIZES a block when the statement it lands on is the unbraced body of a
+// loop or an if, because declaring the temp in the block OUTSIDE the construct
+// would evaluate the index once, up front, instead of on every entry.
+//
+// The grammar's blockBody() already wraps every unbraced body in a Block, with
+// exactly one exception: `else if` keeps the inner if flat, so that an else-if
+// chain does not nest.  So the one shape that reaches the synthesis is a slice
+// assignment in the CONDITION of an `else if` -- the inner if is a direct child
+// of the outer if's Else slot, with no Block between them.
+//
+// The tell is bump()'s counter.  With the synthesized block the temp is declared
+// inside the else, so taking the first branch never calls bump().  Hoisted to
+// the enclosing block instead it would run unconditionally.
+NAME:	an else-if condition gets its own block so the index is not pulled out of the branch
+INPUT:
+	integer G;
+	integer bump() { G++; return 1; }
+	default {
+	    state_entry() {
+	        list L = [1, 2, 3];
+	        if (llGetUnixTime() > 0) llOwnerSay("first");
+	        else if (llGetListLength(L[bump()] = [9])) llOwnerSay("set");
+	        llOwnerSay(llDumpList2String(L, ","));
+	        llOwnerSay((string)G);
+	    }
+	}
+OUTPUT:
+	integer G;
+
+	integer bump() {
+	    ++G;
+	    return 1;
+	}
+
+
+	default {
+	    state_entry() {
+	        list L = (list)1 + 2 + 3;
+	        if (llGetUnixTime() > 0) {
+	            llOwnerSay("first");
+	        } else {
+	            integer __v_00001 = bump();
+	            if ((L = llListReplaceList(L, (list)9, __v_00001, __v_00001)) != []) {
+	                llOwnerSay("set");
+	            }
+	        }
+	        llOwnerSay(llDumpList2String(L, ","));
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	first
+	1,2,3
+	0
+
+// The same program with the else branch taken, so the lowering itself is
+// exercised rather than only skipped.
+NAME:	the else-if branch when taken replaces the element and calls the index once
+INPUT:
+	integer G;
+	integer bump() { G++; return 1; }
+	default {
+	    state_entry() {
+	        list L = [1, 2, 3];
+	        if (llGetUnixTime() < 0) llOwnerSay("first");
+	        else if (llGetListLength(L[bump()] = [9])) llOwnerSay("set");
+	        llOwnerSay(llDumpList2String(L, ","));
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	set
+	1,9,3
+	1
+
+// ------------------------------------------- nowhere to put the temp
+//
+// A global initializer is not inside any block, so sliceEnclosingStmt finds
+// none and HoistSliceAssignIndices declines.  Slice.Expand then refuses the
+// double evaluation rather than emitting it, which is the loud fallback the
+// hoist's comment promises.
+NAME:	a global-scope slice assignment cannot be hoisted and is refused
+INPUT:
+	integer G;
+	integer bump() { G++; return G; }
+	list L = [1, 2, 3];
+	list Z = (L[bump()] = [9]);
+	default {
+	    state_entry() {
+	        llOwnerSay(llDumpList2String(L, ","));
+	    }
+	}
+ERROR:
+	4:12 E2017: list slice assignment index has potential side effects

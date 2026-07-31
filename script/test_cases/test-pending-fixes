@@ -303,4 +303,44 @@ INPUT:
 	}
 ERROR:
 	$init
+// ------------------------------------------------- $struct with no struct declared
+//
+// ExpandStructs starts by building s.Structs from Globals and then bails on
+// `if len(s.Structs) == 0 { return }` (optimize-expand-struct.go).  In a script
+// that names a struct type it never declares, that map is EMPTY -- so the whole
+// pass, diagnostics included, is skipped, and every $struct construct in the file
+// passes through untouched and unreported.
+//
+// The tell is that adding ANY unrelated struct declaration makes the compiler
+// report the same script correctly (E4010 plus two E4016).  So the diagnostics
+// exist and work; they are simply switched off by the early return.
+//
+// The second case is a MISCOMPILE, not just a missing diagnostic: `arr[0].X`
+// reaches the emitted LSL verbatim.  It is not standard LSL -- feeding the output
+// back through `elslc --std` rejects it -- so the script cannot be uploaded.
+//
+// Current behaviour is pinned in test-expand-alias-len-andif.
+NAME:	a struct array whose type is never declared should be reported
+INPUT:
+	$struct Missing []arr;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)$len(arr));
+	    }
+	}
+ERROR:
+	E4010: unknown struct type "Missing"
+SKIP:
+
+NAME:	a field read through an undeclared struct type should be reported, not emitted
+INPUT:
+	$struct Missing []arr;
+	default {
+	    state_entry() {
+	        integer z = arr[0].X;
+	        llOwnerSay((string)z);
+	    }
+	}
+ERROR:
+	E4016: unknown struct type "Missing"
 SKIP:
