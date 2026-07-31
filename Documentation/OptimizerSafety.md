@@ -1502,6 +1502,44 @@ cd script && go run generators/genoutput/main.go -force
 Only RESULT tests are auto-regenerated.  Non-RESULT tests (like
 `test-struct`, `test-divide`, `test-elide`) need manual updates.
 
+### 7.5 The emitted-code guard, and what it does and does not check
+
+Every compile ends by feeding its own output back in
+(`LSLParse.verify` -> `reparse`, `script/lslparse.go`).  This is the net under
+every pass in this file, so it is worth knowing exactly what it catches.
+
+The re-parse runs with `standard` and `no-optimize`, and it runs **the parse
+plus the whole front end**: `Translate()` and the semantic checks Translate
+performs under `no-optimize` -- `CheckUndefined`, `CheckLabels`,
+`CheckReturnTypes`, `CheckReturns`, `SetTypes`, `CheckStates`,
+`CheckStateAfterCall` and the rest.  That is exactly `elslc --std --noopt` over
+the emitted text.  Any error is reported as
+`internal error: generated code failed to re-parse: ...`, attributed where
+possible to the original source line, and the compile exits 1.
+
+It did NOT always do that.  Until T4 the re-parse ran `lex.parse()` and nothing
+else, so it caught only what a GRAMMAR ACTION reports.  The two miscompiles
+found on 2026-07-31 divided precisely on that line: a redeclaration comes from a
+grammar action and was caught; an undefined call comes from `CheckUndefined`, a
+pass, and shipped at exit 0.  If you are reading an older note that says the
+guard covers something, check whether the check is a grammar action or a pass
+before believing it.
+
+What it still does NOT check, and must not be relied on for:
+
+- **`Optimize()` does not run on the output.**  Deliberate: the guard checks the
+  emitted program with the front end, it does not re-run the machinery under
+  test.  A pass that is wrong in a way the front end accepts -- a fold that
+  changes a value, an elision that drops a side effect -- is invisible here.
+  That is what RESULT dual-run is for.
+- **Semantics are not compared.**  The guard asks "is this a legal program",
+  never "is it the same program".
+- **The event namespace is copied across** (`yyLex.adoptEvents`): `$event`
+  extends it for one compile and is not emitted, so without that the guard would
+  reject valid output.  Any FUTURE eLSL declaration that adds a name without
+  emitting it needs the same treatment, or it will surface as a spurious
+  internal error.
+
 ## 8. Common Anti-Patterns
 
 Each of these has been a real bug.  Watch for them in code review.

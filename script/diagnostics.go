@@ -332,6 +332,7 @@ const (
 	E7039 = 7039 // types_util.go  No type for %s
 	E7040 = 7040 // types_util.go  No type for %T %s
 	E7041 = 7041 // types_util.go  cannot slice %v
+	E7042 = 7042 // lslparse.go  panic while re-checking generated code: %v
 )
 
 // 90xx  lexical
