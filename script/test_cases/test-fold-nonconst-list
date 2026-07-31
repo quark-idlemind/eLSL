@@ -258,3 +258,88 @@ INPUT:
 	}
 RESULT:
 	3, 1
+
+// The `return` terminal, which is a THIRD shape: `return <expr>;` parses to a bare
+// *Return, not an *AStatement, so it takes its own arm of the statement scan --
+// with its own read and write checks.  All three of its outcomes are below.
+//
+// These need a list whose initializer is non-constant; a parameter does that
+// without $no_fold and keeps the function honest about what is being returned.
+
+// The Return mentions p but every mention is an assignment target, so there is no
+// READ to substitute into and the fold must decline.
+//
+// HONEST LIMIT, measured: deleting this guard does not change the output, because
+// the next one (:377, "uid also modified in Return") catches the same inputs --
+// foldHasUID && !foldHasReadUID implies every mention is the direct left operand of
+// an assignment, which is exactly what foldStmtWritesUID looks for.  A redundant
+// check, kept as a sanity guard.  The case does execute it: changing its
+// `return false` to `return true` fails this case.
+NAME:	a return that only assigns the list
+INPUT:
+	list f(integer n)
+	{
+	    list p = [n];
+	    return p = [1];
+	}
+	default { state_entry() { llOwnerSay(llList2CSV(f(3))); } }
+OUTPUT:
+	list f(integer n) {
+	    list p = (list)n;
+	    return p = (list)1;
+	}
+
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(f(3)));
+	    }
+	}
+RESULT:
+	1
+
+// The Return both reads and writes p.  Substituting the read would orphan the
+// write, so this arm declines too -- the separate check from the one above.
+NAME:	a return that reads and rewrites the list
+INPUT:
+	list f(integer n)
+	{
+	    list p = [n];
+	    return p = p + [2];
+	}
+	default { state_entry() { llOwnerSay(llList2CSV(f(3))); } }
+OUTPUT:
+	list f(integer n) {
+	    list p = (list)n;
+	    return p = p + (list)2;
+	}
+
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(f(3)));
+	    }
+	}
+RESULT:
+	3, 2
+
+// A plain `return p;` is the shape that DOES fold: the declaration goes away and
+// the initializer moves into the return expression.
+NAME:	a return that reads the list is the shape that folds
+INPUT:
+	list f(integer n)
+	{
+	    list p = [n];
+	    return p;
+	}
+	default { state_entry() { llOwnerSay(llList2CSV(f(3))); } }
+OUTPUT:
+	list f(integer n) {
+	    return (list)n;
+	}
+
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(f(3)));
+	    }
+	}
+RESULT:
+	3

@@ -109,3 +109,55 @@ INPUT:
 ERROR:
 	is an eLSL extension
 SKIP:
+
+// ---------------------------------------------------------------------- G02
+//
+// ++ and -- are never type-checked at all.  The operand of a Prefix/Postfix
+// INC_OP/DEC_OP goes through no check whatsoever, so
+//
+//     vector v; ++v;      string s; ++s;      key k; ++k;      list p; ++p;
+//
+// all compile clean and are emitted verbatim.  SL defines ++/-- for integer and
+// float only, so every one of those is a script that elslc accepts and the SL
+// compiler then rejects in-world -- the failure surfaces at the far end of the
+// toolchain with nothing in the elslc output to point at.
+//
+// A DIAGNOSTIC GAP, not a miscompile: nothing wrong is emitted, but nothing
+// diagnoses the input either.  optimize-check.go's BasicChecks runs its
+// allowedOps lookup only for *Binop; its *Prefix and *Postfix arms check for a
+// literal-constant target (E3010/E3011) and nothing else.  allowedOps does carry
+// an INC_OP row -- {INC_OP, INTEGER, 0} -- which is never consulted, and which is
+// also incomplete: it has no FLOAT entry, so wiring the lookup up as it stands
+// would wrongly reject `float f; ++f;`.  Fix the row and the check together.
+//
+// Found while covering foldApplyDelta's `return nil` (optimize-fold.go:689), which
+// is reachable only through this gap: it is the arm that says "this value is
+// neither an integer nor a float, so ++ has no delta to apply".
+//
+// Current behaviour is pinned in test-fold-chain-bails, case
+// "incrementing a vector yields no numeric delta".
+NAME:	incrementing a vector should be a type error
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <1.0, 2.0, 3.0>;
+	        ++v;
+	        llOwnerSay((string)v);
+	    }
+	}
+ERROR:
+	invalid type combination
+SKIP:
+
+NAME:	incrementing a string should be a type error
+INPUT:
+	default {
+	    state_entry() {
+	        string s = "a";
+	        s++;
+	        llOwnerSay(s);
+	    }
+	}
+ERROR:
+	invalid type combination
+SKIP:

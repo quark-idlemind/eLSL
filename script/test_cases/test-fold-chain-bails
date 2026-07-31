@@ -1,0 +1,300 @@
+// The guards that make FoldWriteChains / FoldGlobalWriteChains DECLINE, plus the
+// one FoldStructInit guard on the same theme.  Every case here pins the fact that
+// a fold does NOT happen, so each carries OUTPUT: without it a declined fold and a
+// completed fold can produce the same llOwnerSay text and RESULT alone would pass
+// with the guard deleted.
+//
+// Coverage group G02 (optimize-fold.go).  The blocks, in file order:
+//
+//   :176-178  tryFoldChain    Return mentions the variable but never READS it
+//   :239-241  tryFoldChain    component read under a nested postfix ++
+//   :242-244  tryFoldChain    component read under a prefix ++
+//   :257-259  tryFoldChain    the read walk substituted nothing
+//   :648-650  foldEvalWrite   `w.x = ...` is a field write to a DIFFERENT variable
+//   :656-658  foldEvalWrite   field write with a non-constant right side
+//   :665-667  foldEvalWrite   field compound whose folded result is not constant
+//   :689      foldApplyDelta  ++ applied to a value that is not int or float
+//   :946-948  tryFoldGlobal   as :239-241, for a global
+//   :949-951  tryFoldGlobal   as :242-244, for a global
+//   :964-966  tryFoldGlobal   as :257-259, for a global
+//   :1088-90  matchListReplace  the llListReplaceList base is a different list
+//
+// The two ++/-- component guards exist in both folders because substituting the
+// vector into `v.x++` would emit `<1,2,3>.x++`, which is not addressable.  Note
+// the POSTFIX arm is only reachable when the ++ is nested inside an expression:
+// Rewrite's mathStmt rewrites a statement-level `v.x++` to `++v.x` before either
+// folder runs, which is why the two shapes below are spelled differently.
+
+// `return x = 5;` parses to a bare *Return, not an *AStatement, so it takes the
+// Return arm of the statement scan.  x is mentioned but never read there, so the
+// chain has no read site to substitute into.
+//
+// HONEST LIMIT, measured: deleting this guard outright does not change the output,
+// because the very next guard (:181, "uid is also modified in the Return") catches
+// exactly the same inputs -- foldHasUID && !foldHasReadUID implies every mention is
+// the direct left operand of an assignment, which is precisely what
+// foldStmtWritesUID looks for.  The two are mutually exhaustive on the reachable
+// set, so this is a redundant check.  The case does execute it (changing its
+// `return false` to `return true` fails this case), and it is worth keeping as a
+// sanity guard, but no assertion in this format can catch its removal.
+NAME:	a return that writes the local and never reads it
+INPUT:
+	integer f()
+	{
+	    integer x = 1;
+	    return x = 5;
+	}
+	default { state_entry() { llOwnerSay((string)f()); } }
+OUTPUT:
+	integer f() {
+	    integer x = 1;
+	    return x = 5;
+	}
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f());
+	    }
+	}
+RESULT:
+	5
+
+NAME:	a component read under a nested postfix increment
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <1.0, 2.0, 3.0>;
+	        llOwnerSay((string)(v.x++));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector v = <1, 2, 3>;
+	        llOwnerSay((string)(v.x++));
+	    }
+	}
+RESULT:
+	1.000000
+
+NAME:	a component read under a statement-level prefix increment
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <1.0, 2.0, 3.0>;
+	        ++v.x;
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector v = <1, 2, 3>;
+	        ++v.x;
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	done
+
+// `w.x = v.y` IS a field-assignment statement, but the field belongs to w, not to
+// the variable being folded -- so it is not a write to v and v's chain continues
+// with it as the read site.  The shape has to be chosen with care: v must carry a
+// field write of its own, so that only the write-chain folder can compute the
+// value.  With a plain `vector v = <1,2,3>; w.x = v.y;` the ordinary constant
+// propagation reaches the same output, and the case then passes with this guard
+// disabled.  w is a parameter so that its own chain cannot fold and hide the
+// result.
+NAME:	a component write whose target is a different vector
+INPUT:
+	f(vector w)
+	{
+	    vector v = <1.0, 2.0, 3.0>;
+	    v.x = 7.0;
+	    w.y = v.x;
+	    llOwnerSay((string)w);
+	}
+	default { state_entry() { f(<9.0, 9.0, 9.0>); } }
+OUTPUT:
+	f(vector w) {
+	    w.y = 7;
+	    llOwnerSay((string)w);
+	}
+
+	default {
+	    state_entry() {
+	        f(<9, 9, 9>);
+	    }
+	}
+RESULT:
+	<9.00000, 7.00000, 9.00000>
+
+NAME:	a component write with a non-constant right side
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <1.0, 2.0, 3.0>;
+	        v.x = llGetTime();
+	        llOwnerSay((string)v.y);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector v = <1, 2, 3>;
+	        v.x = llGetTime();
+	        llOwnerSay((string)(v.y));
+	    }
+	}
+RESULT:
+	2.000000
+
+NAME:	a component compound assign the folder cannot evaluate
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <1.0, 2.0, 3.0>;
+	        v.x /= 3.0;
+	        llOwnerSay((string)v);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector v = <1, 2, 3>;
+	        v.x /= 3;
+	        llOwnerSay((string)v);
+	    }
+	}
+RESULT:
+	<0.33333, 2.00000, 3.00000>
+
+// foldApplyDelta has no answer for ++ on a vector, so the whole chain bails and
+// the declaration survives.  Reaching this block at all depends on a DIAGNOSTIC
+// GAP: elslc never type-checks the operand of ++/--, so `++v` on a vector (or a
+// string, key or list) compiles silently even though SL rejects it.  This case
+// pins the CURRENT, NOT DESIRABLE behaviour; the assertion that it should be an
+// error is "incrementing a vector should be a type error" in test-pending-fixes.
+// When that is fixed this case must be re-expressed against a shape that still
+// reaches foldApplyDelta's bail -- or the bail becomes unreachable and should be
+// reclassified.
+NAME:	incrementing a vector yields no numeric delta
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <1.0, 2.0, 3.0>;
+	        ++v;
+	        llOwnerSay((string)v);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector v = <1, 2, 3>;
+	        ++v;
+	        llOwnerSay((string)v);
+	    }
+	}
+
+// The same two component-increment guards in the global folder.  A global read
+// has to be inside a user FUNCTION to reach tryFoldGlobal at all -- a read
+// directly in state_entry never gets there.
+NAME:	a global component read under a nested postfix increment
+INPUT:
+	vector G = <1.0, 2.0, 3.0>;
+	f() { llOwnerSay((string)(G.x++)); }
+	default { state_entry() { f(); } }
+OUTPUT:
+	vector G = <1, 2, 3>;
+
+	f() {
+	    llOwnerSay((string)(G.x++));
+	}
+
+	default {
+	    state_entry() {
+	        f();
+	    }
+	}
+RESULT:
+	1.000000
+
+NAME:	a global component read under a statement-level prefix increment
+INPUT:
+	vector G = <1.0, 2.0, 3.0>;
+	f() { ++G.x; llOwnerSay("g"); }
+	default { state_entry() { f(); } }
+OUTPUT:
+	vector G = <1, 2, 3>;
+
+	f() {
+	    ++G.x;
+	    llOwnerSay("g");
+	}
+
+	default {
+	    state_entry() {
+	        f();
+	    }
+	}
+RESULT:
+	g
+
+// FoldStructInit only folds `v = llListReplaceList(v, ...)` back into v's own
+// initializer.  Here the call's base list is w, so the assignment is a plain
+// overwrite and the initializer [1, 2] must not absorb the 9.
+NAME:	llListReplaceList reading a different list is not an init fold
+INPUT:
+	default {
+	    state_entry() {
+	        list w = [3, 4];
+	        list v = [1, 2];
+	        v = llListReplaceList(w, [9], 0, 0);
+	        llOwnerSay(llList2CSV(v));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list v = llListReplaceList((list)3 + 4, (list)9, 0, 0);
+	        llOwnerSay(llList2CSV(v));
+	    }
+	}
+RESULT:
+	9, 4
+
+// foldListSafe, which both write-chain folders consult before substituting a
+// constant LIST value: a read is safe only in `L != []` or as an operand of a
+// list `+`.  Anything else -- indexing, a function argument, a comparison against
+// a non-empty list -- can behave differently once the value is substituted.
+//
+// The obvious spelling of the unsafe case, `L != [1]` against a constant L, cannot
+// reach it: `list != list` is a length difference, so the comparison folds to a
+// constant long before FoldWriteChains runs and no read of L survives to be
+// classified.  Comparing against a list PARAMETER keeps the length unknown, the
+// comparison survives, and the right side is then an LValue rather than a *List.
+//
+// Two reads are needed as well: with one read the single-use substitution
+// downstream inlines the initializer anyway and the emitted text is identical
+// whether the guard fires or not.
+NAME:	a list compared against something that is not the empty list
+INPUT:
+	f(list M, list N)
+	{
+	    list L = [1, 2];
+	    llOwnerSay((string)(L != M) + (string)(L != N));
+	}
+	default { state_entry() { f([5], [7, 8, 9]); } }
+OUTPUT:
+	f(list M, list N) {
+	    list L = (list)1 + 2;
+	    llOwnerSay((string)(L != M) + (string)(L != N));
+	}
+
+	default {
+	    state_entry() {
+	        f((list)5, (list)7 + 8 + 9);
+	    }
+	}
+RESULT:
+	1-1
