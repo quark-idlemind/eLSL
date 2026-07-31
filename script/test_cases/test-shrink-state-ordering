@@ -71,8 +71,23 @@ RESULT:
 // This is the same shape as the grammar proofs: the answer is a property of what
 // can exist, not a shape nobody has written.
 //
-// `:65` (a *Function with Event set, reaching the rename walk) carries its own
-// comment calling it a "Defensive guard", and `:79` (a non-default state name not
-// yet in the frequency map) both stay ATTEMPTED -- the four-state program above
-// exercises the ranking without reaching either, so whatever populates the map does
-// so before that walk.
+// `:65` (a *Function with Event set, reaching the rename walk) and `:79` (a
+// non-default state name not yet in the frequency map) were left ATTEMPTED here.
+// Both were settled by the G12 sweep; see `test-shrink-name-supply`.
+//
+//   :79 -- reachable.  The frequency walk is DEPTH-FIRST, so a state's body is
+//          visited before its declaration; in a chain written in transition order
+//          every state is already counted by then, which is why the four-state
+//          program above misses it.  Declaring a state ABOVE the transition that
+//          targets it reaches it.  It is also REDUNDANT: the `case *SwitchState`
+//          arm enters the same name later in the same walk, and a state with no
+//          transition at all was elided by WalkStates long before ShrinkNames.
+//
+//   :65 -- unreachable.  `Function.Event` is declared (types.go:990) and read at
+//          four sites, and is never assigned anywhere in the repository; events
+//          are `*Event` nodes, not `*Function`s.  Same shape as the inert
+//          `Source.IsParameter` field.  A correct defensive guard, but inert.
+//
+// `:124` (the count comparison) is covered by test-shrink-name-supply, which
+// gives the most-used state the alphabetically LAST name so the ranking and the
+// tie-break disagree.

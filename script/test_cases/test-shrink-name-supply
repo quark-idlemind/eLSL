@@ -1,0 +1,127 @@
+// ShrinkNames, the two arms test-shrink-state-ordering left ATTEMPTED, plus the
+// two-character half of the name alphabet.  All of it needs #pragma shrink-names;
+// without it the pass returns immediately and nothing here means anything.
+//
+// 1.  optimize-shrink.go:79 -- "a non-default state name not yet in the frequency
+//     map".  The frequency walk is DEPTH-FIRST, so a state's own body (and every
+//     `state X;` in it) is visited BEFORE the *State node that declares it.  In a
+//     chain written in transition order every state has therefore already been
+//     counted by the time its declaration is reached, which is why four states in
+//     test-shrink-state-ordering never reach this arm.  Declaring a state ABOVE
+//     the transition that targets it is what reaches it: `gamma` below is declared
+//     second and is only ever entered from `beta`, declared last.
+//
+//     MEASURED, and it belongs in the file rather than in a results document:
+//     the arm is REDUNDANT.  Disabling it does not change this output, because
+//     the `case *SwitchState` arm below puts gamma into stateFreq anyway when
+//     beta's body is reached later in the same walk.  Its effect is observable
+//     only for a state with ZERO incoming transitions -- and such a state is
+//     unreachable, so WalkStates elided it long before ShrinkNames runs.  The
+//     case is here so the arm is exercised and so the next reader does not spend
+//     the same hour on it; the assertion that can fail is the ranking (2) below.
+//
+// 2.  optimize-shrink.go:124 -- `if ci != cj { return ci > cj }`, the count
+//     comparison of the state ranking.  test-shrink-state-ordering's four states
+//     are each targeted exactly once, so only the name tie-break runs.  Here zeta
+//     is targeted twice and must outrank beta and gamma -- and it is the
+//     alphabetically LAST name, so the ranking contradicts the tie-break and the
+//     emitted names differ between the two worlds.  (A more-used state whose name
+//     already sorts first proves nothing: both arms then produce the same order.)
+//
+// 3.  optimize-shrink.go:261 -- the second half of shrinkIdxToName, `aa` onward.
+//     The alphabet is 52 single characters and the generator is shared by
+//     variables, functions and states, so the 53rd name handed out is the first
+//     two-character one.  52 parameters consume exactly a-z A-Z and the function
+//     name is what tips over.  See also TestShrinkIdxToName in shrink_test.go,
+//     which pins the whole documented mapping including the a/A and z/Z edges.
+//
+// These are size-only transforms: RESULT is identical whether or not anything is
+// renamed, so OUTPUT is the assertion that can fail.  RESULT is carried anyway
+// because a renaming that collides or loses a transition target changes it.
+
+NAME:	a state declared above its transition is still ranked and renamed
+INPUT:
+	#pragma shrink-names
+	default {
+	    state_entry() {
+	        state zeta;
+	    }
+	}
+	state gamma {
+	    state_entry() {
+	        llOwnerSay("gamma");
+	    }
+	    touch_start(integer howMany) {
+	        state zeta;
+	    }
+	}
+	state zeta {
+	    state_entry() {
+	        llOwnerSay("zeta");
+	        state beta;
+	    }
+	}
+	state beta {
+	    state_entry() {
+	        llOwnerSay("beta");
+	        state gamma;
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        state b;
+	    }
+	}
+
+	state d {
+	    state_entry() {
+	        llOwnerSay("gamma");
+	    }
+	    touch_start(integer a) {
+	        state b;
+	    }
+	}
+
+	state b {
+	    state_entry() {
+	        llOwnerSay("zeta");
+	        state c;
+	    }
+	}
+
+	state c {
+	    state_entry() {
+	        llOwnerSay("beta");
+	        state d;
+	    }
+	}
+RESULT:
+	zeta
+	beta
+	gamma
+
+NAME:	the 53rd generated name is the first two-character one
+INPUT:
+	#pragma shrink-names
+	integer sum(integer p0, integer p1, integer p2, integer p3, integer p4, integer p5, integer p6, integer p7, integer p8, integer p9, integer p10, integer p11, integer p12, integer p13, integer p14, integer p15, integer p16, integer p17, integer p18, integer p19, integer p20, integer p21, integer p22, integer p23, integer p24, integer p25, integer p26, integer p27, integer p28, integer p29, integer p30, integer p31, integer p32, integer p33, integer p34, integer p35, integer p36, integer p37, integer p38, integer p39, integer p40, integer p41, integer p42, integer p43, integer p44, integer p45, integer p46, integer p47, integer p48, integer p49, integer p50, integer p51) {
+	    return p0 + p1 + p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9 + p10 + p11 + p12 + p13 + p14 + p15 + p16 + p17 + p18 + p19 + p20 + p21 + p22 + p23 + p24 + p25 + p26 + p27 + p28 + p29 + p30 + p31 + p32 + p33 + p34 + p35 + p36 + p37 + p38 + p39 + p40 + p41 + p42 + p43 + p44 + p45 + p46 + p47 + p48 + p49 + p50 + p51;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)sum(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51));
+	    }
+	}
+OUTPUT:
+	integer aa(integer a, integer b, integer m, integer x, integer I, integer T, integer W, integer X, integer Y, integer Z, integer c, integer d, integer e, integer f, integer g, integer h, integer i, integer j, integer k, integer l, integer n, integer o, integer p, integer q, integer r, integer s, integer t, integer u, integer v, integer w, integer y, integer z, integer A, integer B, integer C, integer D, integer E, integer F, integer G, integer H, integer J, integer K, integer L, integer M, integer N, integer O, integer P, integer Q, integer R, integer S, integer U, integer V) {
+	    return a + b + m + x + I + T + W + X + Y + Z + c + d + e + f + g + h + i + j + k + l + n + o + p + q + r + s + t + u + v + w + y + z + A + B + C + D + E + F + G + H + J + K + L + M + N + O + P + Q + R + S + U + V;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)aa(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51));
+	    }
+	}
+RESULT:
+	1326

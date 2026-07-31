@@ -1,0 +1,85 @@
+// ElideDeadInits: the two arms of elideDeadInitsBody/isTransportable that
+// test-elide-dead-inits does not reach.  Both are about the BOOKKEEPING around
+// the transport, not about the transport itself, so both need a body with more
+// than one candidate declaration.
+//
+// 1.  optimize-elidedead.go:155 -- after the write statement W is spliced out of
+//     the body, every body-level declaration that sat AFTER W has moved down one
+//     index, and declIdx must be shifted to match.  Nothing in the existing file
+//     has a declaration after the removed statement, so the shift never ran.
+//
+//     The shift is observable because isTransportable uses declIdx to decide
+//     "was this variable already in scope at D?": a stale (too large) index makes
+//     a variable that IS declared before the next D look like one declared after
+//     it, and the second transport is then refused.  Below, removing `a = p;`
+//     moves b from index 3 to 2 and c from 4 to 3; c's initializer reads b, so
+//     the second fold happens only if b's index was corrected.
+//
+// 2.  optimize-elidedead.go:219 -- isTransportable's nil-Source LValue.  This
+//     one is not defensive: `v.x` is a Binop '.' whose RIGHT operand is an
+//     *LValue named "x" with NO Source (the component selector is not a
+//     variable), so any transported expression that reads a vector or rotation
+//     component walks through it.  Treating it as a variable would look it up in
+//     declIdx under the null UniqueID.
+//
+// Both cases carry OUTPUT because the pass is size-only -- RESULT is identical
+// whether or not the initializer was transported -- and RESULT because a
+// transport that moves an expression past a write of one of its inputs would be
+// a miscompile, which OUTPUT alone would happily pin.
+
+NAME:	a declaration after the removed write is re-indexed
+INPUT:
+	myFunc(integer p, integer q) {
+	    integer a = 3;
+	    llOwnerSay("start");
+	    a = p;
+	    integer b = q;
+	    integer c;
+	    c = b + 1;
+	    llOwnerSay((string)a + (string)c);
+	}
+	default { state_entry() { myFunc(1, 2); } }
+OUTPUT:
+	myFunc(integer p, integer q) {
+	    integer a = p;
+	    llOwnerSay("start");
+	    integer b = q;
+	    integer c = b + 1;
+	    llOwnerSay((string)a + (string)c);
+	}
+
+
+	default {
+	    state_entry() {
+	        myFunc(1, 2);
+	    }
+	}
+RESULT:
+	start
+	13
+
+NAME:	a transported initializer may read a vector component
+INPUT:
+	myFunc(vector v) {
+	    float a = 3.0;
+	    llOwnerSay("start");
+	    a = v.x + v.y;
+	    llOwnerSay((string)a);
+	}
+	default { state_entry() { myFunc($no_fold(<1.0, 2.0, 3.0>)); } }
+OUTPUT:
+	myFunc(vector v) {
+	    float a = v.x + v.y;
+	    llOwnerSay("start");
+	    llOwnerSay((string)a);
+	}
+
+
+	default {
+	    state_entry() {
+	        myFunc(<1, 2, 3>);
+	    }
+	}
+RESULT:
+	start
+	3.000000

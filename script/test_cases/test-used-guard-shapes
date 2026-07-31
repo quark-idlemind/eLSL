@@ -1,0 +1,247 @@
+// $used guard SHAPES -- the parts of usedGuardNames and usedLiveness that
+// test-used never reaches.
+//
+// test-used writes every guard as `if ($used(F) && cond) { ... }` with no
+// else.  ExpandPureAndIf (optimize-expand.go) rewrites exactly that shape
+// into `if ($used(F)) { if (cond) { ... } }`, so by the time usedLiveness
+// runs the condition is a bare *Used node and the && flattening in
+// usedGuardNames never executes.  Adding an `else` blocks that rewrite
+// (ExpandPureAndIf refuses when Else != nil), which is what these cases do:
+// the && survives to usedLiveness, and the "guard not live yet" arm now has
+// an else branch to walk.
+//
+// Every case here needs a SECOND $used to be able to fail.  Whether
+// usedGuardNames recognises a guard decides only whether the guarded BODY is
+// walked, and the body of a starved guard is elided either way -- so the
+// difference is visible only when a function called from that body (or from
+// the else) is itself named by another $used.  That is what g and h are for:
+// h survives exactly when g was counted live.
+//
+// These transforms are size-only, so each case carries an OUTPUT as well as a
+// RESULT: RESULT alone cannot tell "the guard resolved FALSE and the branch
+// was elided" from "the branch was kept but not taken".
+
+NAME:	a used conjunct of an && guard starves the calls in its body
+INPUT:
+	f() {
+	    llOwnerSay("f");
+	}
+	g() {
+	    llOwnerSay("g");
+	}
+	h() {
+	    llOwnerSay("h");
+	}
+	core(string name) {
+	    if ($used(f) && name == "?") {
+	        g();
+	    } else {
+	        llOwnerSay("plain " + name);
+	    }
+	}
+	other(string n) {
+	    if ($used(g) && n == "!") {
+	        h();
+	    } else {
+	        llOwnerSay("other " + n);
+	    }
+	}
+	default {
+	    state_entry() {
+	        core("x");
+	        other("x");
+	    }
+	}
+OUTPUT:
+	core(string name) {
+	    llOwnerSay("plain " + name);
+	}
+
+
+	other(string n) {
+	    llOwnerSay("other " + n);
+	}
+
+
+	default {
+	    state_entry() {
+	        core("x");
+	        other("x");
+	    }
+	}
+RESULT:
+	plain x
+	other x
+
+NAME:	a parenthesized used conjunct is still recognised as a guard
+// Identical to the case above except for the parentheses around $used(f),
+// which put a *CompoundExpression between the && and the *Used node.  Same
+// output: if the flattener did not look through the parens the guard would
+// not be recognised, g would be counted live, and h would survive.
+INPUT:
+	f() {
+	    llOwnerSay("f");
+	}
+	g() {
+	    llOwnerSay("g");
+	}
+	h() {
+	    llOwnerSay("h");
+	}
+	core(string name) {
+	    if (($used(f)) && name == "?") {
+	        g();
+	    } else {
+	        llOwnerSay("plain " + name);
+	    }
+	}
+	other(string n) {
+	    if ($used(g) && n == "!") {
+	        h();
+	    } else {
+	        llOwnerSay("other " + n);
+	    }
+	}
+	default {
+	    state_entry() {
+	        core("x");
+	        other("x");
+	    }
+	}
+OUTPUT:
+	core(string name) {
+	    llOwnerSay("plain " + name);
+	}
+
+
+	other(string n) {
+	    llOwnerSay("other " + n);
+	}
+
+
+	default {
+	    state_entry() {
+	        core("x");
+	        other("x");
+	    }
+	}
+RESULT:
+	plain x
+	other x
+
+NAME:	a function called only from a guarded else branch is still live
+// The guard on core DOES fire (f is never live), so usedLiveness skips the
+// body -- but the else branch still runs at runtime, so it must still be
+// walked.  g is called only from there; h survives only if it was.
+INPUT:
+	f() {
+	    llOwnerSay("f");
+	}
+	g() {
+	    llOwnerSay("g");
+	}
+	h() {
+	    llOwnerSay("h");
+	}
+	core(string name) {
+	    if ($used(f) && name == "?") {
+	        llOwnerSay("feature");
+	    } else {
+	        g();
+	    }
+	}
+	other(string n) {
+	    if ($used(g) && n == "!") {
+	        h();
+	    } else {
+	        llOwnerSay("other " + n);
+	    }
+	}
+	default {
+	    state_entry() {
+	        core("x");
+	        other("x");
+	    }
+	}
+OUTPUT:
+	g() {
+	    llOwnerSay("g");
+	}
+
+
+	h() {
+	    llOwnerSay("h");
+	}
+
+
+	core(string name) {
+	    g();
+	}
+
+
+	other(string n) {
+	    if (1 && n == "!") {
+	        h();
+	    } else {
+	        llOwnerSay("other " + n);
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        core("x");
+	        other("x");
+	    }
+	}
+RESULT:
+	g
+	other x
+
+NAME:	a referenced function is a liveness root so its guard resolves true
+// $reference(f) makes f a root of the fixpoint even though nothing calls it,
+// so $used(f) resolves TRUE and the feature block survives.
+//
+// NOTE the emitted `if (1 && ...)`: with an else present nothing folds the
+// resolved-TRUE constant out of the && chain (plain `if (1 && x) {} else {}`
+// survives the optimizer untouched too, so this is a general const-folding
+// size gap, not a $used one).  Pinned as CURRENT, not desirable.
+INPUT:
+	$reference(f);
+	f() {
+	    llOwnerSay("f");
+	}
+	core(string name) {
+	    if ($used(f) && name == "?") {
+	        llOwnerSay("feature");
+	    } else {
+	        llOwnerSay("plain " + name);
+	    }
+	}
+	default {
+	    state_entry() {
+	        core("?");
+	    }
+	}
+OUTPUT:
+	f() {
+	    llOwnerSay("f");
+	}
+
+
+	core(string name) {
+	    if (1 && name == "?") {
+	        llOwnerSay("feature");
+	    } else {
+	        llOwnerSay("plain " + name);
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        core("?");
+	    }
+	}
+RESULT:
+	feature
