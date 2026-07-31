@@ -1,0 +1,73 @@
+// hoistStructArrayIndices and scaleStructArraySlices walk EVERY Slice in the
+// script, not only the struct-array ones, so both open with a pair of guards that
+// hand back the slices they must not touch.  Neither pass runs at all unless the
+// script declares at least one struct (ExpandStructs returns early otherwise),
+// which is why these guards stayed dark: every existing slice test is in a script
+// with no $struct in it.  Each case below therefore declares a struct that the
+// slice under test has nothing to do with.
+//
+//	:599  hoistStructArrayIndices  LHS is not an LValue at all
+//	:602  hoistStructArrayIndices  LHS is an LValue, but not a struct ARRAY
+//	:764  scaleStructArraySlices   LHS is not an LValue at all
+//	:768  scaleStructArraySlices   LHS is an LValue, but not a struct ARRAY
+//	:772  scaleStructArraySlices   struct array whose type was never declared
+//
+// :768 is the one with teeth.  A struct SINGLETON is a plain flat list at
+// runtime, so `p[1]` means list slot 1 and must NOT be multiplied by the field
+// count -- the second case reads field B out of a two-field singleton and would
+// read slot 2 (past the end, so 0) if the guard stopped firing.  A plain `list`
+// variable cannot show that: its struct name is "", so the NEXT guard (:772,
+// s.Structs[""] == nil) would catch it anyway.
+
+NAME:	slicing a string literal, in a script that also declares a struct
+INPUT:
+	$struct P {
+	    A integer
+	    B integer
+	}
+	default { state_entry() { llOwnerSay("hello"[1]); } }
+RESULT:
+	e
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("e");
+	    }
+	}
+
+NAME:	a struct singleton is sliced as the flat list it is, with no scaling
+INPUT:
+	$struct P {
+	    A integer
+	    B integer
+	}
+	integer one() { return 1; }
+	default {
+	    state_entry() {
+	        $struct P p = { A: 5, B: 6 };
+	        llOwnerSay((string)p[one()]);
+	    }
+	}
+RESULT:
+	6
+OUTPUT:
+	integer one() {
+	    return 1;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2String((list)5 + 6, one()));
+	    }
+	}
+
+NAME:	range slice of an array whose struct type was never declared
+INPUT:
+	$struct Real {
+	    A integer
+	}
+	$struct Fake []arr;
+	default { state_entry() { list x = arr[1:2]; llOwnerSay((string)x); } }
+ERROR:
+	4:0 E4010: unknown struct type "Fake"

@@ -1,0 +1,90 @@
+// ResolveFieldRefs (optimize-expand-struct.go) resolves the `var.field` accesses
+// the parser could not type at parse time.  Three of its arms were dark, and all
+// three need a shape most authors never write: the field access has to be parsed
+// BEFORE the thing it names is in scope, otherwise the grammar's own
+// `identifier PERIOD identifier` rules decide it and the pass never sees it.
+//
+//	:147  E3013  rotation component with a bad name  (deferred global)
+//	:155  E2006  `.field` on a plain list / a struct ARRAY (deferred global)
+//	:85          the Left operand is not an LValue at all
+//
+// The first two are reached by referring to a global from a function DECLARED
+// ABOVE IT.  The parse-time forms of the same mistakes are different codes at
+// different sites -- E0019 and E0017 in grammar.y -- so these cases assert the
+// E#### code, not the shared message text.
+//
+// The third arm has nothing to do with structs.  A stencil const formal used as
+// `.base.z` parses as a deferred field access (the formal is not in scope inside
+// the stencil body), and stampStencil then substitutes the bound CONSTANT for the
+// formal, so by the time ResolveFieldRefs runs the Left operand is a *Vector.
+// See the SKIP case at the end: what the pass does with it is wrong under
+// no-optimize.
+
+NAME:	rotation member spelled w, on a global the function has not seen yet
+INPUT:
+	float f() { return r.w; }
+	rotation r;
+	default { state_entry() { llOwnerSay((string)f()); } }
+ERROR:
+	1:21 E3013: rotation element must be x, y, z, or s, not w
+
+NAME:	member access on an ordinary list global the function has not seen yet
+INPUT:
+	integer f() { return L.X; }
+	list L;
+	default { state_entry() { llOwnerSay((string)f()); } }
+ERROR:
+	1:21 E2006: invalid type list in L.X
+
+NAME:	member access on a struct ARRAY global the function has not seen yet
+INPUT:
+	$struct P {
+	    A integer
+	}
+	integer f() { return arr.A; }
+	$struct P []arr;
+	default { state_entry() { llOwnerSay((string)f()); } }
+ERROR:
+	4:21 E2006: invalid type list in arr.A
+
+// The Left operand is a *Vector, not an LValue, because the stencil formal was
+// substituted before this pass ran.  ResolveFieldRefs declines to touch it and
+// the constant folder collapses `<1,2,3>.z` to 3 -- which is the right ANSWER,
+// but only because the optimizer is on.  OUTPUT, not RESULT: see the SKIP case.
+NAME:	stencil const formal used as a vector component
+INPUT:
+	$stencil st(vector .base = <1.0, 2.0, 3.0>) {
+	    float .get() { return .base.z; }
+	}
+	st(Magic);
+	default { state_entry() { llOwnerSay((string)Magic.get()); } }
+OUTPUT:
+	float Magic__get() {
+	    return 3;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)Magic__get());
+	    }
+	}
+
+// BUG (filed in this group's results as G06-1).  The same script under
+// `#pragma no-optimize` does not compile: ResolveFieldRefs leaves the
+// substituted constant as the base of a component access, so Translate emits
+// `<1.000000, 2.000000, 3.000000>.z`, which is not LSL, and elslc reports
+// E1043 "generated code failed to re-parse".  RESULT compiles the input twice,
+// once with no-optimize, so this case is the assertion that both halves work.
+// The OUTPUT case above pins what the compiler does TODAY; delete this SKIP
+// when the pass folds (or rejects) a non-lvalue component base.
+NAME:	no-optimize must also handle a substituted stencil formal component
+INPUT:
+	$stencil st(vector .base = <1.0, 2.0, 3.0>) {
+	    float .get() { return .base.z; }
+	}
+	st(Magic);
+	default { state_entry() { llOwnerSay((string)Magic.get()); } }
+RESULT:
+	3.000000
+SKIP:

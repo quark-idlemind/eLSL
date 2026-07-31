@@ -1,0 +1,61 @@
+// Struct fields under the BITWISE compound assignments.  ExpandStructs handles
+// `ref OP= rhs` in expandStructCompoundAssign, whose switch covers +=, -=, *=,
+// /=, %= and then has a default arm reading
+//
+//	default:
+//		// AND_ASSIGN, OR_ASSIGN, etc. are already expanded by the grammar.
+//		return false
+//
+// That comment is the whole reason the arm is dead, and nothing tested it.  The
+// `assignment` map (lex.go:165) contains ten operators, so the dispatch in
+// ExpandStructs really does admit |=, &=, <<= and >>= -- but grammar.y's
+// productions for those (and for ^=, which is not even in the map) build a plain
+// '=' Binop over a binary operator at parse time, so no Binop ever carries one of
+// those opcodes and the default arm cannot be entered.
+//
+// These cases pin that: every bitwise form has to keep working on a struct field,
+// and it has to work by the '=' path, not the compound path.  If the grammar ever
+// stopped pre-expanding one of them, the field would silently stop being written
+// (expandStructCompoundAssign returns false and the tree keeps the OP= node) and
+// the RESULT here changes.
+
+NAME:	bitwise and shift compound assignment on a struct field
+INPUT:
+	$struct P {
+	    A integer
+	    B integer
+	}
+	default {
+	    state_entry() {
+	        $struct P p = { A: 6, B: 0 };
+	        p.A |= 1;
+	        p.A &= 0xF;
+	        p.A ^= 2;
+	        p.A <<= 2;
+	        p.A >>= 1;
+	        llOwnerSay((string)p.A);
+	    }
+	}
+RESULT:
+	10
+
+NAME:	the same operators on an element of a struct array
+INPUT:
+	$struct P {
+	    A integer
+	    B integer
+	}
+	default {
+	    state_entry() {
+	        $struct P []arr = { {A: 6, B: 0}, {A: 6, B: 0} };
+	        integer i = 1;
+	        arr[i].A |= 1;
+	        arr[i].A &= 0xF;
+	        arr[i].A ^= 2;
+	        arr[i].A <<= 2;
+	        arr[i].A >>= 1;
+	        llOwnerSay((string)arr[0].A + " " + (string)arr[1].A);
+	    }
+	}
+RESULT:
+	6 10

@@ -1,0 +1,50 @@
+// structIndexNotTrivial (optimize-expand-struct.go:504) is the conservative
+// "could this expression have a side effect?" whitelist.  Its name says struct
+// index, but its only caller is ExpandLen: `$len([...])` folds to the literal
+// element count only when every element is trivial, and this is what decides
+// trivial.  Two of its four arms were dark, because every existing $len-literal
+// test uses constants and the CONSTANT arm answers first.
+//
+//	:508  case *LValue             a bare variable read is trivial
+//	:510  case *CompoundExpression a parenthesised expression defers to its inside
+//
+// Neither RESULT nor an ordinary OUTPUT can see this fold, and that is worth
+// spelling out because it cost a draft.  With the whitelist refusing the two
+// shapes, ExpandLen emits `llGetListLength([g, (g), 1])` instead of the folded
+// count -- and then foldChainListOp/foldConstSlice fold THAT to 3 as well, since
+// by the time they run hasSideEffect correctly reports none.  Optimized output
+// is byte-identical in both worlds.
+//
+// So the second case turns the optimizer off in the INPUT.  ExpandLen runs in
+// Translate, which no-optimize does not skip, so its fold is the only one left
+// and the emitted text finally discriminates.  (OUTPUT is still compared: the
+// harness gates that on ITS injected pragma set, not on the input's.)
+
+NAME:	a variable and a parenthesised variable are both trivial list elements
+INPUT:
+	integer g = 5;
+	default { state_entry() { llOwnerSay((string)$len([g, (g), 1])); } }
+RESULT:
+	3
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("3");
+	    }
+	}
+
+NAME:	with the optimizer off, only the Translate-phase count can produce the 3
+INPUT:
+	#pragma no-optimize
+	integer g = 5;
+	default { state_entry() { llOwnerSay((string)$len([g, (g), 1])); } }
+RESULT:
+	3
+OUTPUT:
+	integer g = 5;
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)3);
+	    }
+	}

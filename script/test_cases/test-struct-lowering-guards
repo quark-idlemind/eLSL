@@ -1,0 +1,121 @@
+// Seven diagnostics inside ExpandStructs' lowering helpers that had never been
+// reached by a test.  Every one of them shares its message text with at least one
+// other site in the same file -- "unknown struct type %q" is emitted from six
+// places, `struct %s has no field %q` from four, "struct array index with side
+// effects" from four -- so each case here asserts the E#### CODE and the source
+// POSITION, never the text alone.  A bare text assertion is satisfied by whichever
+// copy fires first and would stay green with the intended site broken.
+//
+//	:322  E4011  struct array initializer must contain struct literals
+//	:643  E4018  singleton `var.Field` where var is an ARRAY
+//	:664  E4019  lowerStructWrite: struct type never declared
+//	:669  E4020  lowerStructWrite: struct has no such field
+//	:808  E4025  element ASSIGNMENT with an index that could not be hoisted
+//	:1083 E4028  $find expression form: struct has no such field
+//	:1150 E4032  $find two-target form: struct has no such field
+//
+// Two of the shapes are not obvious and are the reason these stayed dark:
+//
+//   - E4018 needs a field access the PARSER read as a singleton and the lowering
+//     later resolves to an array.  Declaring the array first is a different
+//     diagnostic (grammar.y's E0017); declaring it later is another (E2006 in
+//     ResolveFieldRefs).  What reaches :643 is a global singleton shadowed by a
+//     local ARRAY declared further down the same block -- the parse-time lookup
+//     sees the global, the pass's own Lookup sees the local.
+//
+//   - E4025 needs an index that hoistStructArrayIndices REFUSED to hoist.  A
+//     side-effecting integer index is captured into a temp before this runs, so
+//     it never gets here; the index has to be non-integer, which is what makes
+//     hoistStructArrayIndices' `idx.GetType() != INTEGER` bail out.
+//
+// The header of test-struct-type-diagnostics says E4011 at :322 is unreachable
+// because "the grammar's array-initializer production admits only STRUCT or '{'".
+// That is true of the braced `= { ... }` production, but there is a second one --
+// `STRUCT identifier '[' ']' identifier '=' expression ';'` -- which takes an
+// arbitrary expression, and an ordinary list literal goes straight through it.
+
+NAME:	list literal used to initialize a struct array
+INPUT:
+	$struct P {
+	    A integer
+	}
+	$struct P []arr = [1, 2];
+	default { state_entry() { llOwnerSay((string)arr[0].A); } }
+ERROR:
+	4:0 E4011: struct array initializer must contain struct literals
+
+NAME:	singleton field syntax on a name the block redeclares as an array
+INPUT:
+	$struct P {
+	    A integer
+	}
+	$struct P g = { A: 4 };
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g.A);
+	        $struct P []g;
+	    }
+	}
+ERROR:
+	7:28 E4018: use var[i].A for array struct g
+
+NAME:	assignment to a field of an undeclared struct type
+INPUT:
+	$struct Real {
+	    A integer
+	}
+	$struct Fake f;
+	default { state_entry() { f.A = 1; } }
+ERROR:
+	5:27 E4019: unknown struct type "Fake"
+
+NAME:	assignment to a name the struct does not declare
+INPUT:
+	$struct P {
+	    A integer
+	}
+	$struct P p;
+	default { state_entry() { p.Nope = 1; } }
+ERROR:
+	5:27 E4020: struct P has no field "Nope"
+
+NAME:	whole-element write whose subscript is neither integer nor hoistable
+INPUT:
+	$struct P {
+	    A integer
+	    B integer
+	}
+	$struct P []arr = { {A: 1, B: 2}, {A: 3, B: 4} };
+	$struct P e = { A: 9, B: 9 };
+	default { state_entry() { arr[llFrand(2.0)] = e; llOwnerSay((string)arr); } }
+ERROR:
+	7:26 E4025: struct array index with side effects: hoist `llFrand(2.0)` into a local variable before the element assignment
+
+NAME:	expression-form search on a name the struct does not declare
+INPUT:
+	$struct P {
+	    A integer
+	    B integer
+	}
+	$struct P []arr = { {A: 1, B: 2} };
+	default { state_entry() { $struct P *m = $find(arr, Nope: 1); llOwnerSay((string)m); } }
+ERROR:
+	6:41 E4028: struct P has no field "Nope"
+
+NAME:	two-target search on a name the struct does not declare
+INPUT:
+	$struct P {
+	    A integer
+	    B integer
+	}
+	$struct P []arr = { {A: 1, B: 2} };
+	default {
+	    state_entry() {
+	        integer i;
+	        $struct P *m;
+	        i, m = $find(arr, Nope: 1);
+	        llOwnerSay((string)i);
+	    }
+	}
+ERROR:
+	10:15 E4032: struct P has no field "Nope"
