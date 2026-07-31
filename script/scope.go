@@ -545,6 +545,52 @@ func (x *yyLex) newEvent(name string, params []*Variable) {
 	x.scope.Add(yy, 0, name, e)
 }
 
+// adoptEvents re-declares in x every event `from` knows and x does not.
+//
+// A `$event` declaration extends the event namespace for one compile and is NOT
+// emitted -- it cannot be, it is not standard LSL.  So the generated text names
+// a handler whose declaration went with the source, and a fresh lexer reading
+// that text rejects it as an unknown event (SetTypes, E1039).  That is the
+// emitted code being judged against a namespace narrower than the one it was
+// compiled in, not a miscompile, and reparse would report a valid script as an
+// internal error.  Copying the declarations across is what makes the two
+// namespaces the same.
+//
+// Built-in events are already in x from the definitions and are skipped by
+// name, so this adds only what `$event` added.  Nothing is shared between the
+// two trees: the parameters are rebuilt against x's scope, because a Variable
+// carries the yy of the lexer that made it.
+func (x *yyLex) adoptEvents(from *yyLex) {
+	if from == nil {
+		return
+	}
+	for name, src := range from.eventSources {
+		if x.eventSources[name] != nil {
+			continue
+		}
+		// Redundant, and kept as a sanity guard rather than because it can
+		// fire: eventSources is written at exactly one place (Scope.Add's
+		// *EventDecl arm), so every Node in it is an *EventDecl.
+		ed, ok := src.Node.(*EventDecl)
+		if !ok {
+			continue
+		}
+		yy := &yySymType{
+			lex:   x,
+			file:  "$internal events$",
+			line:  1,
+			scope: x.scope,
+		}
+		params := make([]*Variable, 0, len(ed.Parameters))
+		for _, p := range ed.Parameters {
+			v := &Variable{yy: *yy, Type: p.Type, Name: p.Name}
+			v.Source = &Source{Type: v.Type, Name: v.Name, Node: v}
+			params = append(params, v)
+		}
+		x.newEvent(name, params)
+	}
+}
+
 func (yy *yySymType) newVar(kind KeyWord, name string) *Variable {
 	v := &Variable{
 		yy:   *yy,

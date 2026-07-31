@@ -16,7 +16,7 @@ import (
 // TestReparseValid confirms that legal, standard LSL re-parses without error.
 func TestReparseValid(t *testing.T) {
 	p := New(nil)
-	errs := p.reparse("valid.lsl", []byte(`default { state_entry() { integer a; ++a; } }`))
+	errs := p.reparse("valid.lsl", []byte(`default { state_entry() { integer a; ++a; } }`), nil)
 	if len(errs) != 0 {
 		t.Fatalf("valid code should re-parse cleanly, got %d error(s): %v", len(errs), errs)
 	}
@@ -26,9 +26,83 @@ func TestReparseValid(t *testing.T) {
 // non-lvalue -- the exact miscompile class the verify step exists to catch.
 func TestReparseInvalid(t *testing.T) {
 	p := New(nil)
-	errs := p.reparse("invalid.lsl", []byte(`default { state_entry() { ++1; } }`))
+	errs := p.reparse("invalid.lsl", []byte(`default { state_entry() { ++1; } }`), nil)
 	if len(errs) == 0 {
 		t.Fatalf("`++1` is not legal LSL and must fail to re-parse")
+	}
+}
+
+// TestReparseSemanticChecks is the T4 guard proper.  Every input below is
+// GRAMMATICALLY valid standard LSL -- the old parse-only re-parse returned zero
+// errors for every one of them -- and is rejected only by a pass that runs
+// after the parse.  That divide is exactly why the guard caught M1 (a
+// redeclaration, reported from a grammar action) and missed M4 (an undefined
+// call, reported by a pass), and each case here stands for one class of thing a
+// bad transform can emit:
+//
+//	undefined call      what an over-eager elision leaves behind (M4)
+//	unknown event       a handler that does not exist
+//	wrong argument type a substitution that changed a type
+//	bad initializer     the same, on a global
+//	missing return      a control-flow rewrite that dropped a path
+//	duplicate label     two minted labels colliding across sibling blocks;
+//	                    Documentation/OptimizerSafety.md already claimed the
+//	                    re-parse ran CheckLabels over the emitted text, which
+//	                    only became true with this change
+//
+// The codes are asserted, not the prose: several of these messages appear at
+// more than one site.
+func TestReparseSemanticChecks(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"undefined call", `default { state_entry() { f(); } }`, "E1037"},
+		{"unknown event", `default { state_entry() { } bogus_event() { } }`, "E1039"},
+		{"wrong argument type", "f(integer a) { }\ndefault { state_entry() { f(\"s\"); } }", "E2003"},
+		{"bad initializer", "integer x = \"s\";\ndefault { state_entry() { llOwnerSay((string)x); } }", "E2004"},
+		{"missing return", "integer f(integer x) { if (x > 0) return 1; }\n" +
+			"default { state_entry() { llOwnerSay((string)f(1)); } }", "E3006"},
+		{"duplicate label", `default { state_entry() { { @L; } { @L; } } }`, "E1024"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := New(nil)
+			errs := p.reparse("gen.lsl", []byte(tc.src), nil)
+			if len(errs) == 0 {
+				t.Fatalf("the guard must reject this generated text:\n%s", tc.src)
+			}
+			for _, e := range errs {
+				if e.CodeTag() == tc.want+": " {
+					return
+				}
+			}
+			t.Fatalf("want %s, got %v", tc.want, errs)
+		})
+	}
+}
+
+// TestReparseKnowsDeclaredEvents is the false-positive control for the case
+// above, and the reason adoptEvents exists.  A $event declaration extends the
+// event namespace for one compile and is not itself emitted, so the generated
+// text names a handler a fresh lexer has never heard of.  Judging valid output
+// against a narrower namespace than it was compiled in is the guard reporting
+// an internal error on a correct script, which is worse than the hole it closes.
+func TestReparseKnowsDeclaredEvents(t *testing.T) {
+	p := New(nil)
+	var out bytes.Buffer
+	src := "$event newEvent(integer a);\n" +
+		"default { newEvent(integer b) { llOwnerSay((string)b); } }\n"
+	r := p.Parse(&out, "ev.lsl", []byte(src))
+	if r.Fatal {
+		t.Fatalf("a $event script must compile cleanly, got: %v", r.Errors)
+	}
+
+	// ...and the control on the control: without the declaration carried
+	// across, that same output IS rejected.  So the test above is passing
+	// because adoptEvents ran, not because nothing was checked.
+	if errs := p.reparse("ev.lsl", []byte(r.Script.String()), nil); len(errs) == 0 {
+		t.Fatal("without adoptEvents the emitted handler should be an unknown event")
 	}
 }
 
@@ -55,13 +129,13 @@ func TestVerifyGuards(t *testing.T) {
 	p := New(nil)
 
 	fatal := &Result{Fatal: true}
-	p.verify(fatal, "x.lsl")
+	p.verify(fatal, "x.lsl", nil)
 	if len(fatal.Errors) != 0 {
 		t.Fatalf("verify must skip an already-fatal Result, added %v", fatal.Errors)
 	}
 
 	nilScript := &Result{}
-	p.verify(nilScript, "x.lsl")
+	p.verify(nilScript, "x.lsl", nil)
 	if nilScript.Fatal || len(nilScript.Errors) != 0 {
 		t.Fatalf("verify must skip a nil-Script Result, got Fatal=%v Errors=%v",
 			nilScript.Fatal, nilScript.Errors)
@@ -130,7 +204,7 @@ func TestLocateFaithful(t *testing.T) {
 	if r.Fatal {
 		t.Fatalf("seed parse failed: %v", r.Errors)
 	}
-	if errs := p.locate("faith.lsl", r.Script); len(errs) != 0 {
+	if errs := p.locate("faith.lsl", r.Script, nil); len(errs) != 0 {
 		t.Fatalf("annotated valid code must re-parse cleanly, got: %v", errs)
 	}
 }
@@ -213,7 +287,7 @@ func TestVerifyAttributesToSource(t *testing.T) {
 	}
 
 	res := &Result{Script: r.Script}
-	p.verify(res, "orig.lsl")
+	p.verify(res, "orig.lsl", nil)
 	if !res.Fatal || len(res.Errors) == 0 {
 		t.Fatal("verify must flag the corrupted output")
 	}

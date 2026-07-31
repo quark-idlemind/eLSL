@@ -101,7 +101,7 @@ func (p *LSLParse) Parse(output io.Writer, path string, input []byte) Result {
 	// Re-parse the generated code as a safety net against miscompiles that
 	// emit syntactically or semantically invalid LSL (e.g. a `++expr` where
 	// expr is not an lvalue).  Any failure is reported like an ordinary error.
-	p.verify(&r, path)
+	p.verify(&r, path, lex)
 	return r
 }
 
@@ -115,11 +115,11 @@ func (p *LSLParse) Parse(output io.Writer, path string, input []byte) Result {
 // trustworthy output to check).  The re-parse drives the lexer directly rather
 // than calling Parse again, so it neither recurses into verify nor writes to
 // the caller's output stream.
-func (p *LSLParse) verify(r *Result, path string) {
+func (p *LSLParse) verify(r *Result, path string, from *yyLex) {
 	if r.Fatal || r.Script == nil {
 		return
 	}
-	errs := p.reparse(path, []byte(r.Script.String()))
+	errs := p.reparse(path, []byte(r.Script.String()), from)
 	if len(errs) == 0 {
 		return
 	}
@@ -129,7 +129,7 @@ func (p *LSLParse) verify(r *Result, path string) {
 	// per-node #path/#line tag and re-parse that so the fault is attributed to
 	// the original source line that produced it; prefer those errors when the
 	// attribution re-parse reproduced the failure.
-	if located := p.locate(path, r.Script); len(located) > 0 {
+	if located := p.locate(path, r.Script, from); len(located) > 0 {
 		errs = located
 	}
 
@@ -152,7 +152,12 @@ func (p *LSLParse) verify(r *Result, path string) {
 // never runs on the success path.  If the attribution parse does not reproduce
 // the failure (e.g. it was a standard-only violation the enhanced grammar
 // accepts) it returns no errors and the caller keeps the generated-text ones.
-func (p *LSLParse) locate(path string, s *Script) []Error {
+//
+// It runs the same front end reparse does, for the same reason: a failure
+// reported by a PASS rather than by a grammar action would otherwise never be
+// reproduced here, and every such error would keep a position in the generated
+// text.  Being on the failure path only, it costs nothing on a good compile.
+func (p *LSLParse) locate(path string, s *Script, from *yyLex) []Error {
 	// FormatAttributed renders s in lineDebug mode (each node tagged with its
 	// origin) under formatMu, restoring the layout globals afterward.
 	annotated := FormatAttributed(s)
@@ -160,7 +165,16 @@ func (p *LSLParse) locate(path string, s *Script) []Error {
 	lex := newLexer(io.Discard, path, []byte(annotated), p.Definitions)
 	lex.applyConfig(p)
 	lex.pragma("no-optimize")
-	lex.parse()
+	lex.adoptEvents(from)
+
+	// A panic here costs only the attribution: locate returns nil and the
+	// caller reports the generated-text errors it already has.
+	defer func() { _ = recover() }()
+
+	if lex.parse() != 0 || lex.fatal {
+		return lex.errors
+	}
+	lex.optimize()
 	return lex.errors
 }
 
@@ -171,21 +185,76 @@ func (p *LSLParse) locate(path string, s *Script) []Error {
 // Parse's own verify() covers the normal pipeline, but a transform a caller
 // applies to r.Script *after* Parse returns is outside that net.  This lets
 // such a caller extend the same re-parse guarantee across its transform.
+//
+// The caller has no access to the lexer that produced src, so the re-check sees
+// only the built-in event namespace: a script that declared an event with
+// $event must not be checked this way (see reparse's `from` parameter).
 func (p *LSLParse) VerifyOutput(path string, src []byte) []Error {
-	return p.reparse(path, src)
+	return p.reparse(path, src, nil)
 }
 
-// reparse parses src as standard LSL and returns any errors.  It drives the
-// lexer directly (not the public Parse) so it never recurses into verify and
-// never writes to the caller's output stream.  Only the parse is needed: with
-// no-optimize enabled optimize() would do no optimization, and the grammar
-// parse already rejects invalid constructs (e.g. `++` on a non-lvalue).
-func (p *LSLParse) reparse(path string, src []byte) []Error {
+// reparse parses src as standard LSL, runs the front end over it, and returns
+// any errors.  It drives the lexer directly (not the public Parse) so it never
+// recurses into verify and never writes to the caller's output stream.
+//
+// The grammar parse alone is NOT enough, and believing it was is what let a
+// script that calls an undefined function ship at exit 0.  A diagnostic reaches
+// this guard only if the pass that reports it runs here, and the two miscompiles
+// found on the same day divided exactly on that line: a redeclaration is
+// reported from a GRAMMAR ACTION and was caught, an undefined call is reported by
+// CheckUndefined -- a pass -- and was missed.  So after a clean parse we run
+// lex.optimize(), which is Translate plus the semantic checks Translate runs
+// under "no-optimize": CheckUndefined, CheckReturnTypes, CheckReturns,
+// CheckStates, CheckStateAfterCall and the rest.  That is precisely the work
+// `elslc --std --noopt` does on the emitted text, which is how these
+// miscompiles were confirmed by hand.
+//
+// Three things make this safe rather than merely fuller:
+//
+//   - No recursion.  optimize() calls Translate() and, only when "no-optimize"
+//     is absent, Optimize().  The pragma is set here, so the OPTIMIZER never
+//     runs on optimizer output; the guard checks the emitted program with the
+//     front end, it does not re-run the machinery under test.  Nothing on this
+//     path calls Parse or verify.
+//
+//   - No double reporting.  Every diagnostic path sets lex.fatal (yySymType.Errorf,
+//     yyLex.Errorf, yyLex.Error all do), and verify runs only when !r.Fatal --
+//     so the user's compile emitted no error at all before we get here, and any
+//     error from this lexer is necessarily new.  Warnings and comments are
+//     discarded: they belong to the user's source, were already reported from it,
+//     and the throwaway lexer's copies are not returned.
+//
+//   - No crash.  Translate recovers its own bail, but a pass that panics on
+//     generated code would otherwise take the process down while reporting
+//     nothing -- and a compiler panic prints two header lines by default, so
+//     the user would not even learn it happened in the re-check.  Convert it to
+//     the same internal-error report as any other re-parse failure.  Nothing is
+//     swallowed: the panic value is in the message and the compile still exits
+//     1.  The recover body is uncovered by design; reaching it means breaking a
+//     pass on purpose.
+//
+// from is the lexer that produced src, or nil.  It supplies the one piece of
+// context the generated text cannot carry -- see adoptEvents.
+func (p *LSLParse) reparse(path string, src []byte, from *yyLex) (errs []Error) {
 	lex := newLexer(io.Discard, path, src, p.Definitions)
 	lex.applyConfig(p)
 	lex.pragma("standard")
 	lex.pragma("no-optimize")
-	lex.parse()
+	lex.adoptEvents(from)
+
+	defer func() {
+		if r := recover(); r != nil {
+			lex.Errorf(E7042, "panic while re-checking generated code: %v", r)
+			errs = lex.errors
+		}
+	}()
+
+	if lex.parse() != 0 || lex.fatal {
+		return lex.errors
+	}
+	// Semantic pass over the generated tree.  See the comment above for why
+	// this is not a second optimization.
+	lex.optimize()
 	return lex.errors
 }
 
