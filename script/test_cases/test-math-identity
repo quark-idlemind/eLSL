@@ -1,0 +1,136 @@
+// mathBinop's identity and strength-reduction arms that only fire on a
+// NON-constant operand, so the both-constant folder above them cannot stand
+// in.  Every operand here is a function PARAMETER: it is opaque to constant
+// propagation, it is not a global (so the add-chain reductions are allowed),
+// and it keeps the whole file deterministic, which llFrand/llGetUnixTime
+// would not.
+//
+// RESULT and OUTPUT are asserted together throughout.  RESULT on its own is
+// blind to a rewrite that stops firing -- the simulator computes the same
+// answer from the un-rewritten source -- so OUTPUT is what pins the fold.
+
+NAME: x times float one keeps the float type and folds to x
+INPUT:
+	list boxed(float x) { return [x * 1.0]; }
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(boxed(2.5)));
+	    }
+	}
+RESULT:
+	2.500000
+OUTPUT:
+	list boxed(float x) {
+	    return (list)x;
+	}
+
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(boxed(2.5)));
+	    }
+	}
+
+NAME: float one times x folds to x on the same type test
+INPUT:
+	list boxed(float x) { return [1.0 * x]; }
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(boxed(2.5)));
+	    }
+	}
+RESULT:
+	2.500000
+OUTPUT:
+	list boxed(float x) {
+	    return (list)x;
+	}
+
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(boxed(2.5)));
+	    }
+	}
+
+NAME: zero times an effect-free integer folds to the zero
+INPUT:
+	integer zero(integer x) { return 0 * x; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)zero(7));
+	    }
+	}
+RESULT:
+	0
+OUTPUT:
+	integer zero(integer x) {
+	    return 0;
+	}
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)zero(7));
+	    }
+	}
+
+NAME: integer divide by minus one becomes a negation
+INPUT:
+	integer neg(integer x) { return x / -1; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)neg(7));
+	    }
+	}
+RESULT:
+	-7
+OUTPUT:
+	integer neg(integer x) {
+	    return -x;
+	}
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)neg(7));
+	    }
+	}
+
+NAME: a parameter is not a global so the add-chain reduction applies to it
+INPUT:
+	integer twice(integer p) { return p * 2; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)twice(7));
+	    }
+	}
+RESULT:
+	14
+OUTPUT:
+	integer twice(integer p) {
+	    return p + p;
+	}
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)twice(7));
+	    }
+	}
+
+NAME: divide by a power of two whose reciprocal overflows float32 is left alone
+INPUT:
+	float tiny(float x) { return x / 2.938736e-39; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)tiny(1.0e-10));
+	    }
+	}
+RESULT:
+	34028240000000000000000000000.000000
+OUTPUT:
+	float tiny(float x) {
+	    return x / 2.938736e-39;
+	}
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)tiny(1.0e-10));
+	    }
+	}

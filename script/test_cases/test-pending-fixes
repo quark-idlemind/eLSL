@@ -160,4 +160,29 @@ INPUT:
 	}
 ERROR:
 	invalid type combination
+// ----------------------------------------------------------------- D46 / M6
+//
+// An integer constant stored into a float32 SLOT must be narrowed at the store.
+// The constant propagator carries the exact double instead, so the optimized
+// script computes a different value than the runtime does.  LOCAL/open/M6.md
+// filed the `float y = 16777217;` spelling; this is the same hole reached
+// through a VECTOR COMPONENT, which is a float32 slot for the same reason.
+//
+// MISCOMPILE, not a diagnostic gap: 16777217 is not representable in float32,
+// so v.x really is 16777216.0 and the answer is 0.000000.  elslc emits
+// llOwnerSay("1.000000"); the simulator's no-optimize leg says 0.000000, so the
+// two legs of the dual run disagree about the same program.
+//
+// Current behaviour is pinned in test-math-guards, case
+// "vector component keeps the exact double -- current, not desirable".
+NAME:	a vector component narrows its integer initializer to float32
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <16777217, 0, 0>;
+	        llOwnerSay((string)(v.x - 16777216.0));
+	    }
+	}
+RESULT:
+	0.000000
 SKIP:

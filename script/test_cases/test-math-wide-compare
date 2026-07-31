@@ -1,0 +1,111 @@
+// mathBinop's D46 wide-float comparison fold, one case per relational
+// operator.  SL compares floats at DOUBLE precision on the Mono eval stack,
+// so the two sides of these comparisons are NOT equal: the literal
+// 16777217.0 is a float32 and therefore really is 16777216.0, while
+// (float)16777217 is an exact double conversion and really is 16777217.0.
+// The == spelling is already pinned bit-exact in test-float-wide; these are
+// the other five operators, which reach a different arm of the same switch.
+//
+// Each case carries RESULT and OUTPUT together on purpose.  RESULT alone
+// cannot see the fold stop firing -- the simulator evaluates the surviving
+// source form at double precision and produces the same answer -- so OUTPUT
+// pins that the comparison was decided at COMPILE time.
+
+NAME: wide float compare, not-equal folds true
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(16777217.0 != (float)16777217));
+	    }
+	}
+RESULT:
+	1
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("1");
+	    }
+	}
+
+NAME: wide float compare, less-than folds true
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(16777217.0 < (float)16777217));
+	    }
+	}
+RESULT:
+	1
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("1");
+	    }
+	}
+
+NAME: wide float compare, greater-than folds false
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(16777217.0 > (float)16777217));
+	    }
+	}
+RESULT:
+	0
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("0");
+	    }
+	}
+
+NAME: wide float compare, less-or-equal folds true
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(16777217.0 <= (float)16777217));
+	    }
+	}
+RESULT:
+	1
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("1");
+	    }
+	}
+
+NAME: wide float compare, greater-or-equal folds false
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(16777217.0 >= (float)16777217));
+	    }
+	}
+RESULT:
+	0
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("0");
+	    }
+	}
+
+NAME: wide float compare of the same magnitudes the other way round
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)16777217 > 16777217.0));
+	        llOwnerSay((string)((float)16777217 >= 16777217.0));
+	    }
+	}
+RESULT:
+	1
+	1
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("1");
+	        llOwnerSay("1");
+	    }
+	}

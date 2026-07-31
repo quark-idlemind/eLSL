@@ -1,0 +1,140 @@
+// Two pockets of optimize-const.go.
+//
+// (1) isBoolContext's do-while and for arms.  `n != 0` collapses to `n` only
+// where the consumer reads truthiness rather than the value; if/while were
+// already exercised, do-while and the middle clause of a for were not.  Both
+// carry OUTPUT because RESULT cannot see the rewrite stop firing -- the loop
+// runs the same number of times either way.
+//
+// (2) trimBinop, which strips the effect-free operands of a statement-level
+// `&&` / `||` chain.  These are chains whose value is discarded, so only the
+// operands that DO something need to survive; the operand order and the
+// count of calls are what RESULT pins, and OUTPUT pins that the trim
+// happened at compile time.  LSL's && and || do NOT short-circuit, so
+// dropping an effect-free operand is value-neutral for the statement.
+//
+// The three-operand shape is deliberate and the two-operand one is not
+// enough: `f() && G == 1;` reduces to `f();` with trimBinop entirely
+// disabled, because a later pass reaches the same text by another route.
+// Only `f() && <effect-free> && h();` -- where the LEFT operand is itself an
+// && Binop and the RIGHT one has an effect -- produces output no other pass
+// produces.  Note that SL evaluates binary operands RIGHT to LEFT, which is
+// why "h" is said before "f".
+
+NAME: not-equal-zero in a do-while condition is a boolean context
+INPUT:
+	default {
+	    state_entry() {
+	        integer n = 3;
+	        do { llOwnerSay("d"); --n; } while (n != 0);
+	    }
+	}
+RESULT:
+	d
+	d
+	d
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer n = 3;
+	        do {
+	            llOwnerSay("d");
+	            --n;
+	        }
+	        while(n);
+	    }
+	}
+
+NAME: not-equal-zero in a for condition is a boolean context
+INPUT:
+	default {
+	    state_entry() {
+	        integer k;
+	        for (k = 2; k != 0; --k) llOwnerSay("f");
+	    }
+	}
+RESULT:
+	f
+	f
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer k;
+	        for (k = 2; k; --k) {
+	            llOwnerSay("f");
+	        }
+	    }
+	}
+NAME: a discarded and-chain drops the operand that does nothing
+INPUT:
+	integer G;
+	integer f() { G = G + 1; llOwnerSay("f"); return 1; }
+	integer h() { G = G + 10; llOwnerSay("h"); return 0; }
+	default {
+	    state_entry() {
+	        f() && G == 6 && h();
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	h
+	f
+	11
+OUTPUT:
+	integer G;
+
+	integer f() {
+	    ++G;
+	    llOwnerSay("f");
+	    return 1;
+	}
+
+	integer h() {
+	    G = G + 10;
+	    llOwnerSay("h");
+	    return 0;
+	}
+
+	default {
+	    state_entry() {
+	        f() && h();
+	        llOwnerSay((string)G);
+	    }
+	}
+
+NAME: a discarded or-chain drops the operand that does nothing
+INPUT:
+	integer G;
+	integer f() { G = G + 1; llOwnerSay("f"); return 1; }
+	integer h() { G = G + 10; llOwnerSay("h"); return 0; }
+	default {
+	    state_entry() {
+	        f() || G == 6 || h();
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	h
+	f
+	11
+OUTPUT:
+	integer G;
+
+	integer f() {
+	    ++G;
+	    llOwnerSay("f");
+	    return 1;
+	}
+
+	integer h() {
+	    G = G + 10;
+	    llOwnerSay("h");
+	    return 0;
+	}
+
+	default {
+	    state_entry() {
+	        f() || h();
+	        llOwnerSay((string)G);
+	    }
+	}

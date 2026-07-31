@@ -1,0 +1,74 @@
+// Two guards in optimize-math.go that only a slightly unusual shape reaches.
+//
+// 1. isGlobalVar's `lv.Source == nil` bail.  A vector/rotation COMPONENT is
+//    parsed as `Binop{'.', LValue(v), LValue("x")}` and that right-hand
+//    LValue is not a scope entry -- it has no Source at all.  The only
+//    caller that hands isGlobalVar an LValue without first proving it has a
+//    Source is autoArgStaleAfterBody (optimize-autoinline.go), which walks
+//    every LValue in a call argument; it gets there only when the callee's
+//    body makes a side-effecting call to a function that was NOT itself
+//    inlined.  Without the guard the compiler dereferences nil and dies, so
+//    this is a load-bearing guard, not a formality.
+//
+// 2. mathFloat's float32-exactness guard.  Narrowing a whole-valued
+//    FloatConstant to an IntConstant is only value-preserving when the
+//    double is exactly a float32.  2147483647 is not: as a float32 it is
+//    2147483648.0, one past INT_MAX, and SL's (integer) cast narrows to
+//    float32 BEFORE truncating, so the answer is INT_MIN.  Folding the
+//    constant to the integer 2147483647 first would print 2147483647 --
+//    which is what this case catches.
+//
+// The last case in this file is NOT a guard test: it pins current, undesirable
+// behaviour (an integer initializer of a vector component keeps its exact
+// double instead of narrowing at the store), so the D46 hole cannot drift
+// unnoticed while it is unfixed.  The correct behaviour is asserted, SKIPped,
+// in test-pending-fixes under "D46 / M6".  It is OUTPUT-only because the two
+// legs of a RESULT dual run disagree about that program, which is the bug.
+
+NAME: a vector component argument survives inlining past a side-effecting call
+INPUT:
+	#pragma auto-inline
+	integer G;
+	$no_inline bump() { G = G + 1; llOwnerSay("b"); }
+	show(float a) { bump(); llOwnerSay((string)a); llOwnerSay((string)(a + 1.0)); }
+	default {
+	    state_entry() {
+	        vector v = llGetPos();
+	        show(v.x);
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	b
+	0.000000
+	1.000000
+	1
+
+NAME: integer cast of a float constant that is not float32-exact
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <2147483647, 0, 0>;
+	        llOwnerSay((string)((integer)v.x));
+	        float y = 2147483647;
+	        llOwnerSay((string)((integer)y));
+	    }
+	}
+RESULT:
+	-2147483648
+	-2147483648
+
+NAME: vector component keeps the exact double -- current, not desirable
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <16777217, 0, 0>;
+	        llOwnerSay((string)(v.x - 16777216.0));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("1.000000");
+	    }
+	}
