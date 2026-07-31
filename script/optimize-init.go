@@ -1,5 +1,83 @@
 package script
 
+import "sort"
+
+// LowerInitReturns gives `return` inside a $init block the only meaning it can
+// have, and refuses the two return-like forms that have none.
+//
+// CheckInit splices every $init block into state_entry, ahead of the other $init
+// blocks and ahead of the user's own state_entry statements.  So a `return`
+// there cannot mean "return from state_entry" -- that would silently drop every
+// later initializer, which is never what the author of one block among several
+// is asking for.  It means what a return inside a void $inline function body
+// means once that body is spliced into its caller: leave THIS block.  It is
+// lowered exactly the same way, by returnsToJumps -- a jump to a label at the
+// end of the block -- so the statements after it in that block are skipped and
+// everything after the block still runs.
+//
+// Two forms are refused instead of lowered:
+//
+//   - `return expr;`  a $init block yields no value to anything, exactly as an
+//     event handler does not and a void function does not; BasicChecks refuses
+//     both of those, and this is the same condition one context further out.
+//   - `$return;`      only ever valid inside a void $inline function, where it
+//     means "return from the CALLER"; a $init block is not a function at all
+//     and has no caller to return from.
+//
+// This runs BEFORE BasicChecks, and that is deliberate.  BasicChecks type-checks
+// a Return against the enclosing Function or Event it is tracking, and a $init
+// block is neither -- a Return that reached it dereferenced a nil Function and
+// crashed the compiler (M2).  Lowering first means no Return or IReturn is left
+// inside a $init block for BasicChecks to meet, and a diagnostic raised here
+// bails out of Translate before BasicChecks runs at all.  Neither depends on an
+// error having already been reported, which is what made the old crash so easy
+// to miss: it was invisible in any script that already had a diagnostic.
+func (s *Script) LowerInitReturns() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	if len(s.Inits) == 0 {
+		return
+	}
+	// s.Inits is a map, and returnsToJumps allocates a label name from a
+	// counter -- so walk the keys in a fixed order or the emitted label
+	// numbers depend on Go's map iteration order.
+	names := make([]string, 0, len(s.Inits))
+	for name := range s.Inits {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		for _, init := range s.Inits[name] {
+			// init.Block is never nil: both grammar productions for $init end
+			// in a `block`, and neither reduces without one -- every malformed
+			// spelling ($init;, $init x;, an unclosed brace) is a syntax error
+			// at the '{' and no Init node is built at all.  A guard here would
+			// be a line nothing can ever execute.
+			bad := false
+			init.Block.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+				switch t := n.(type) {
+				case *Return:
+					if t.Expr != nil {
+						t.yy.Errorf(E3023, "a $init block cannot return a value (%v); a plain `return;` leaves the block", t.Expr.GetType())
+						bad = true
+					}
+				case *IReturn:
+					t.yy.Errorf(E4063, "$return in a $init block: $return is only valid in a void $inline function (a plain `return;` leaves the block)")
+					bad = true
+				}
+				return true
+			})
+			// Leave a block that has already been reported alone: the deferred
+			// bailOnFailure stops the pipeline here, and rewriting a tree that
+			// is on its way out only risks a second, confusing message.
+			if bad {
+				continue
+			}
+			returnsToJumps(init.Block, init.Block.yy)
+		}
+	}
+}
+
 func (s *Script) CheckInit() {
 	defer s.TraceIn()()
 	if s.Globals == nil {

@@ -164,6 +164,7 @@ const (
 	E3020 = 3020 // optimize-rewrite.go:954  %s called with constant %v
 	E3021 = 3021 // optimize-rewrite.go:978  %s called with constant %v
 	E3022 = 3022 // scope.go:455  consts must be constants
+	E3023 = 3023 // optimize-init.go:59  a $init block cannot return a value (%v); a plain `return;` l...
 )
 
 // 4xxx  eLSL features
@@ -230,6 +231,7 @@ const (
 	E4060 = 4060 // optimize-stencil.go:332  stencil formal %s is %v; the argument is %v
 	E4061 = 4061 // optimize-used.go:54  $used(%s): no such user function
 	E4062 = 4062 // types.go:2008  %s over struct array %q takes no stride or start index; write %s(%...
+	E4063 = 4063 // optimize-init.go:63  $return in a $init block: $return is only valid in a void $inl...
 )
 
 // 5xxx  standard-mode restriction
