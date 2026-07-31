@@ -186,7 +186,10 @@ func (s *Script) ExpandStructs() {
 			}
 		}
 	}
-	if len(s.Structs) == 0 {
+	// Nothing declared AND nothing spelled: there is neither lowering to do nor
+	// anything to say.  The question has to be "does this script USE struct
+	// syntax", not "does it DECLARE a struct" -- see usesStructSyntax.
+	if len(s.Structs) == 0 && !s.usesStructSyntax() {
 		return
 	}
 
@@ -287,6 +290,43 @@ func (s *Script) ExpandStructs() {
 		}
 		s.reparentIfNeeded()
 	}
+}
+
+// usesStructSyntax reports whether the script spells any $struct construct:
+// a struct-typed declaration or parameter, a struct literal, a field
+// reference, or either form of $find.
+//
+// This is the presence question ExpandStructs' entry guard has to ask.  Asking
+// instead whether any struct was DECLARED conflated "nothing to lower" with
+// "nothing to say".  Every one of these constructs is REPORTED from inside this
+// pass when it names a type that does not exist -- E4010 (declaration), E4014
+// (literal), E4016 / E4019 (field read / write), E4027 / E4031 ($find) -- and a
+// script that uses struct syntax while declaring no struct at all has an empty
+// s.Structs, so the old guard switched those diagnostics off along with the
+// lowering and let `arr[0].X`, which is not LSL, reach the emitted script.
+//
+// Deliberately an OVER-APPROXIMATION.  A struct-typed PARAMETER (*Variable) is
+// counted even though the pass has no lowering and no check for one, so that
+// adding a check there later cannot silently fall behind this guard the way the
+// original did.  Running the pass with nothing to do costs a walk that finds
+// nothing; not running it emits a broken script.
+func (s *Script) usesStructSyntax() bool {
+	found := false
+	// SelfFirst, not DepthFirst: only the pre-order modes consult the walk
+	// function's return value, so this is the mode in which returning false
+	// actually prunes the subtree once the answer is known.
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *VariableDecl:
+			found = found || t.StructName != ""
+		case *Variable:
+			found = found || t.StructName != ""
+		case *StructLiteral, *StructFieldRef, *StructFind, *StructFindBind:
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 // lowerStructVarDecl converts a struct-typed VariableDecl to a plain list
