@@ -942,12 +942,9 @@ func foldConstSlice(call *Call) bool {
 			// mismatch, not a converted element; don't fold.
 			return false
 		}
-		// Add a type cast when the element type does not match what the
-		// function is expected to return (e.g. llList2String on an integer).
-		if target := listFuncElemType(call.Name); target != 0 && elem.GetType() != target {
-			return Replace(call, &Typecast{yy: *yy, Type: target, Value: elem})
-		}
-		return Replace(call, elem)
+		// Convert when the element type does not match what the function is
+		// expected to return (e.g. llList2String on an integer).
+		return Replace(call, listElemAsReturnType(elem, listFuncElemType(call.Name), *yy))
 	case "llList2List":
 		cList, ok := value.(*List)
 		if !ok {
@@ -1085,6 +1082,30 @@ func listFuncElemType(name string) KeyWord {
 	return 0
 }
 
+// listElemAsReturnType adapts a folded list ELEMENT to the type its llList2X
+// accessor returns.  Returns elem unchanged when no conversion is needed.
+//
+// The accessor's return value passes through a slot of that type, and for
+// llList2Float that slot is float32 -- so an integer element folds to the
+// NARROWED float constant, not to a cast of itself.  A (float) cast is not a
+// store and does not narrow: `(float)16777217` is an exact double, confirmed
+// in live SL, while `llList2Float([16777217], 0)` returns 16777216.0.  Folding
+// to the cast substitutes a non-store for a store and keeps a value the
+// runtime never returns -- the same defect M6 found in the inliner, one slot
+// over.  Every other conversion this function makes is exact, so a cast is the
+// right lowering for those.
+func listElemAsReturnType(elem Expression, target KeyWord, yy yySymType) Expression {
+	if target == 0 || elem.GetType() == target {
+		return elem
+	}
+	if target == FLOAT {
+		if ic, ok := elem.(*IntConstant); ok {
+			return floatSlotConst(ic)
+		}
+	}
+	return &Typecast{yy: yy, Type: target, Value: elem}
+}
+
 // listFuncFoldOK reports whether extracting an element of type elemType via
 // the list2X function name can be folded, given the function's runtime
 // conversion behavior:
@@ -1203,12 +1224,9 @@ func foldChainListOp(call *Call) bool {
 			// mismatch, not a converted element; don't fold.
 			return false
 		}
-		// Add a type cast when the element type does not already match what
-		// the function is expected to return.
-		if target := listFuncElemType(call.Name); target != 0 && elem.GetType() != target {
-			elem = &Typecast{yy: *yy, Type: target, Value: elem}
-		}
-		return Replace(call, elem)
+		// Convert when the element type does not already match what the
+		// function is expected to return.
+		return Replace(call, listElemAsReturnType(elem, listFuncElemType(call.Name), *yy))
 
 	case "llList2List":
 		if len(call.Parameters) < 3 {

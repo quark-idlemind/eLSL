@@ -162,33 +162,6 @@ ERROR:
 	invalid type combination
 SKIP:
 
-// ----------------------------------------------------------------- D46 / M6
-//
-// An integer constant stored into a float32 SLOT must be narrowed at the store.
-// The constant propagator carries the exact double instead, so the optimized
-// script computes a different value than the runtime does.  LOCAL/open/M6.md
-// filed the `float y = 16777217;` spelling; this is the same hole reached
-// through a VECTOR COMPONENT, which is a float32 slot for the same reason.
-//
-// MISCOMPILE, not a diagnostic gap: 16777217 is not representable in float32,
-// so v.x really is 16777216.0 and the answer is 0.000000.  elslc emits
-// llOwnerSay("1.000000"); the simulator's no-optimize leg says 0.000000, so the
-// two legs of the dual run disagree about the same program.
-//
-// Current behaviour is pinned in test-math-guards, case
-// "vector component keeps the exact double -- current, not desirable".
-NAME:	a vector component narrows its integer initializer to float32
-INPUT:
-	default {
-	    state_entry() {
-	        vector v = <16777217, 0, 0>;
-	        llOwnerSay((string)(v.x - 16777216.0));
-	    }
-	}
-RESULT:
-	0.000000
-SKIP:
-
 // ----------------------------------- inlineFailureReason catch-all misattributes
 //
 // DIAGNOSTIC GAP.  inlineFailureReason ends in a catch-all that states one
@@ -265,67 +238,4 @@ INPUT:
 	}
 ERROR:
 	E4016: unknown struct type "Missing"
-SKIP:
-
-// -------------------------------------------------------------------- G04-1
-//
-// D46 MISCOMPILE.  An integer constant initializing a float variable is
-// constant-propagated as an EXACT double instead of the float32 value the
-// store actually leaves in the variable.  `float y = 16777217;` puts
-// 16777216.0 in y (the initializer is a store, and stores narrow), so
-// `y - 16777216.0` is 0.0; elslc folds it to 1.0 and emits the literal.
-//
-// The same script is right in every other respect: printing y alone gives
-// 16777216 (G7-rendered as "16777220.000000"), and leaving y unfoldable --
-// add a conditional write -- emits `float y = 16777217;` for the runtime to
-// narrow correctly.  Only the folded arithmetic is wrong, which is why no
-// existing case caught it.
-//
-// Site: optimize-rewrite.go's `case *VariableDecl` calls foldFloatBoundary,
-// which returns nil for an INTEGER-typed initializer (`e.GetType() != FLOAT`),
-// so the narrowing store is never materialized and FoldWriteChains then
-// propagates the raw integer constant.
-//
-// Current behaviour is pinned in test-float-wide-eval.
-NAME:	an integer initializer narrows into its float variable
-INPUT:
-	default {
-	    state_entry() {
-	        float y = 16777217;
-	        llOwnerSay((string)(y - 16777216.0));
-	    }
-	}
-RESULT:
-	0.000000
-SKIP:
-
-// -------------------------------------------------------------------- G04-2
-//
-// D46 MISCOMPILE.  The auto-inliner substitutes an integer-constant argument
-// straight into a float parameter's use sites, skipping the call-boundary
-// narrowing.  A real call stores 16777217 into x's float32 slot, giving
-// 16777216.0 and a result of 0.0; the inlined form evaluates
-// `((float)16777217) - 16777216.0`, and (float)intConst is an exact double,
-// giving 1.0.
-//
-// floatSubstSafe already has the correct rule -- `case *IntConstant: return
-// f32Exact(float64(t.Val))` -- but it is unreachable: the constEval
-// short-circuit at the top of the function answers "safe" for any expression
-// that folds to a constant, and a bare IntConstant always does.  The fix is
-// to let the per-type cases decide for constants whose narrowing is lossy.
-//
-// Note the simulator inlines $inline under #pragma no-optimize too, so both
-// legs of the dual run are wrong today; the current behaviour is pinned as
-// emitted text in test-float-wide-eval instead.
-NAME:	an integer argument narrows into a float parameter slot
-INPUT:
-	#pragma enhanced
-	$inline float sub(float x) { return x - 16777216.0; }
-	default {
-	    state_entry() {
-	        llOwnerSay((string)sub(16777217));
-	    }
-	}
-RESULT:
-	0.000000
 SKIP:

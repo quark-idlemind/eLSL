@@ -394,34 +394,21 @@ OUTPUT:
 	    }
 	}
 
-// --- current-not-desirable pins for the two D46 defects this file found.
-// Both are filed as SKIP cases in test-pending-fixes (G04-1, G04-2), which
-// assert the CORRECT behaviour.  These two pin what the compiler does today
-// so the wrong answers cannot drift further while the fix is pending; when a
-// fix lands, the SKIP case starts passing and the pin below needs updating.
+// The two current-not-desirable pins this file used to end with (an integer
+// initializer propagated wide, an integer argument substituted wide) are
+// DELETED, not updated: M6 is fixed, so what they pinned no longer happens and
+// the correct behaviour they pointed at is asserted in
+// test-float-slot-narrowing.  The one thing worth keeping from them is the
+// case immediately below, which is the OTHER direction and is easy to break by
+// accident -- see also the negative controls in that file.
 
-NAME:	current-not-desirable: an integer initializer is propagated wide
-// Should print 0.000000 -- the store into y narrows 16777217 to 16777216.0.
-// See test-pending-fixes G04-1.
-INPUT:
-	default {
-	    state_entry() {
-	        float y = 16777217;
-	        llOwnerSay((string)(y - 16777216.0));
-	        llOwnerSay((string)y);
-	    }
-	}
-OUTPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay("1.000000");
-	        llOwnerSay("16777220.000000");
-	    }
-	}
-
-NAME:	current-not-desirable: an integer argument is substituted wide
-// Should emit the narrowed 16777216.0 (via a temp), not the exact-double
-// cast.  See test-pending-fixes G04-2.
+NAME:	an integer constant argument is not substituted wide
+// The M6 shape, kept here because it is floatSubstSafe's decision that makes
+// it come out right.  A real call stores 16777217 into x's float32 slot, so x
+// holds 16777216.0 and the answer is 0.0.  The bare IntConstant must therefore
+// reach floatSubstSafe's `case *IntConstant` arm and be refused: the temp
+// restores the store the deleted parameter slot performed, and the store fix
+// then narrows the temp and folds it away entirely.
 INPUT:
 	#pragma enhanced
 	$inline float sub(float x) { return x - 16777216.0; }
@@ -430,9 +417,11 @@ INPUT:
 	        llOwnerSay((string)sub(16777217));
 	    }
 	}
+RESULT:
+	0.000000
 OUTPUT:
 	default {
 	    state_entry() {
-	        llOwnerSay((string)(((float)16777217) - 16777216.0));
+	        llOwnerSay("0.000000");
 	    }
 	}

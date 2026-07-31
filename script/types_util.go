@@ -245,9 +245,17 @@ func isNumber(e Expression) bool {
 	return isNumeric(e) != 0
 }
 
+// toFloat gives float type to a vector or rotation component written as an
+// integer constant (`<16777217, 0, 0>`).  A component is a float32 slot, so
+// the value the runtime holds there is the NARROWED one -- see floatSlotConst.
+// IntConstant.Float() is the un-narrowed widening used by mixed-type
+// arithmetic, which is not a store and must stay exact.
 func toFloat(e Expression) Expression {
 	if !isNumber(e) {
 		return e
+	}
+	if ic, ok := e.(*IntConstant); ok {
+		return floatSlotConst(ic)
 	}
 	return e.(NumericConstant).Float()
 }
@@ -538,9 +546,11 @@ func constEval(e Expression) Expression {
 					}
 					// Vector/rotation components are always float in LSL.
 					// Restore FloatConstant if Optimize1 narrowed to int.
+					// A component is a float32 slot, so restore the value the
+					// slot holds, not the exact int (floatSlotConst).
 					switch ic := c.(type) {
 					case *IntConstant:
-						return &FloatConstant{yy: t.yy, Val: float64(ic.Val)}
+						return floatSlotConst(ic)
 					case *FloatConstant:
 						return c
 					}

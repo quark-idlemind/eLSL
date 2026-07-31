@@ -262,8 +262,10 @@ func stencilCoerce(v Expression, f *StencilFormal, yy *yySymType, code int) Expr
 	}
 	switch f.Type {
 	case FLOAT:
+		// A float formal is a float32 slot: an instantiation folds it away, so
+		// what it folds to must be what a float would hold (floatSlotConst).
 		if ic, ok := v.(*IntConstant); ok {
-			return &FloatConstant{yy: ic.yy, Val: float64(ic.Val)}
+			return floatSlotConst(ic)
 		}
 	case LLKEY:
 		if sc, ok := v.(*StringConstant); ok {

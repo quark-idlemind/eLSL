@@ -10,20 +10,38 @@
 //    inlined.  Without the guard the compiler dereferences nil and dies, so
 //    this is a load-bearing guard, not a formality.
 //
-// 2. mathFloat's float32-exactness guard.  Narrowing a whole-valued
-//    FloatConstant to an IntConstant is only value-preserving when the
-//    double is exactly a float32.  2147483647 is not: as a float32 it is
+// 2. mathFloat's INT32 ROUND-TRIP guard.  Narrowing a whole-valued
+//    FloatConstant to an IntConstant is only value-preserving when the value
+//    survives the trip.  2147483647 does not: as a float32 it is
 //    2147483648.0, one past INT_MAX, and SL's (integer) cast narrows to
 //    float32 BEFORE truncating, so the answer is INT_MIN.  Folding the
 //    constant to the integer 2147483647 first would print 2147483647 --
 //    which is what this case catches.
 //
-// The last case in this file is NOT a guard test: it pins current, undesirable
-// behaviour (an integer initializer of a vector component keeps its exact
-// double instead of narrowing at the store), so the D46 hole cannot drift
-// unnoticed while it is unfixed.  The correct behaviour is asserted, SKIPped,
-// in test-pending-fixes under "D46 / M6".  It is OUTPUT-only because the two
-// legs of a RESULT dual run disagree about that program, which is the bug.
+// READ THAT SECOND ENTRY CAREFULLY, BECAUSE IT MOVED.  mathFloat has two
+// guards in a row: a float32-exactness test and then the int32 round-trip
+// test.  Until M6 was fixed this case was caught by the FIRST one, because
+// `<2147483647, 0, 0>` put the exact double 2147483647.0 into the component.
+// A component is a float32 slot, so it now holds 2147483648.0 -- which IS
+// float32-exact -- and the case falls through to the second guard instead.
+// Same input, same RESULT, different guard.
+//
+// The consequence is worth knowing and is deliberately not papered over:
+// **mathFloat's float32-exactness guard is now unreachable.**  M6 closed the
+// last producer of a non-float32-exact FloatConstant, so this file's own
+// invariant ("every FloatConstant in the AST has a float32-exact Val", stated
+// at the top of optimize-floatwide.go) is what makes it dead.  Verified by
+// instrumenting the guard and finding it never fires across the whole test
+// suite or the 415-script corpus.  The guard is KEPT: it is where that
+// invariant is enforced if a future path ever breaks it, and it is one line.
+// Do not write a test for it -- write one only if you find a way to build a
+// wide FloatConstant, which would be a bug report, not a test.
+//
+// This file used to carry a third case pinning current-not-desirable
+// behaviour: an integer initializer of a vector component keeping its exact
+// double instead of narrowing at the store (M6).  That is fixed, and the case
+// is DELETED rather than updated -- it now belongs with the rest of the
+// storage-class evidence, in test-float-slot-narrowing.
 
 NAME: a vector component argument survives inlining past a side-effecting call
 INPUT:
@@ -57,18 +75,3 @@ INPUT:
 RESULT:
 	-2147483648
 	-2147483648
-
-NAME: vector component keeps the exact double -- current, not desirable
-INPUT:
-	default {
-	    state_entry() {
-	        vector v = <16777217, 0, 0>;
-	        llOwnerSay((string)(v.x - 16777216.0));
-	    }
-	}
-OUTPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay("1.000000");
-	    }
-	}
