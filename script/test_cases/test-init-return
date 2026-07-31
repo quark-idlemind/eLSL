@@ -236,3 +236,172 @@ OUTPUT:
 	        llOwnerSay("second");
 	    }
 	}
+
+// ---------------------------------------------------------------------------
+// T7: $returnSwitch is the one return-like form that is REFUSED in a $init
+// block rather than lowered.  Its whole meaning is "each case returns from the
+// enclosing function or event", and here that event is state_entry -- so unlike
+// a plain `return;`, which LowerInitReturns turns into a jump to the end of the
+// block, it would abandon every later $init block and the user's own
+// state_entry body.  It cannot simply be lowered the same way either:
+// ExpandSwitchAndSlice, which rewrites it into the bare returns, runs AFTER
+// LowerInitReturns, so those returns were never seen by the lowering and the
+// script below compiled clean, exit 0, and silently printed NOTHING.
+//
+// The maintainer's ruling is a diagnostic, not a second lowering pass.  E4064.
+
+NAME:	$returnSwitch in an init block is an error
+INPUT:
+	integer g;
+	integer h;
+	$init {
+	    $returnSwitch (g) { $case 0: g = 1; }
+	    h = 5;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g + "," + (string)h);
+	    }
+	}
+ERROR:
+	4:0 E4064: $returnSwitch in a $init block
+
+NAME:	$returnSwitch in a named init block is an error
+INPUT:
+	integer g;
+	helper() {
+	    llOwnerSay("helper");
+	}
+	$init helper {
+	    $returnSwitch (g) { $case 0: g = 1; }
+	}
+	default {
+	    state_entry() {
+	        helper();
+	    }
+	}
+ERROR:
+	6:0 E4064: $returnSwitch in a $init block
+
+// Nesting: the walk is over the whole block, not its top-level statements, so
+// burying it does not get it past the check.
+NAME:	$returnSwitch nested in an if in an init block is an error
+INPUT:
+	integer g;
+	$init {
+	    if (g == 0) {
+	        $returnSwitch (g) { $case 0: g = 1; }
+	    }
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay("x");
+	    }
+	}
+ERROR:
+	4:0 E4064: $returnSwitch in a $init block
+
+// A plain $switch is the alternative the message names, and it does work: the
+// block simply falls off its end and everything after it still runs.
+NAME:	control: a plain switch in an init block is fine
+INPUT:
+	integer g;
+	integer h;
+	$init {
+	    $switch ($no_fold(0)) {
+	    $case 0: g = 1; $break;
+	    $default: g = 2;
+	    }
+	    h = 5;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g + "," + (string)h);
+	    }
+	}
+RESULT:
+	1,5
+
+// The two controls that must stay legal: $returnSwitch is unaffected anywhere
+// that a bare `return;` means what it always meant.
+NAME:	control: $returnSwitch in an ordinary function still returns from it
+INPUT:
+	integer g;
+	work() {
+	    $returnSwitch (g) {
+	    $case 0: llOwnerSay("zero");
+	    }
+	    llOwnerSay("tail");
+	}
+	$init {
+	    g = 0;
+	}
+	default {
+	    state_entry() {
+	        work();
+	        llOwnerSay("after");
+	    }
+	}
+RESULT:
+	zero
+	after
+
+NAME:	control: $returnSwitch in an ordinary event handler still returns from it
+INPUT:
+	integer g;
+	$init {
+	    g = 1;
+	}
+	default {
+	    state_entry() {
+	        $returnSwitch (g) {
+	        $case 1: llOwnerSay("one");
+	        }
+	        llOwnerSay("tail");
+	    }
+	}
+RESULT:
+	one
+
+// The case that is NOT the same thing and stays legal.  A $returnSwitch inside
+// an $inline function returns from THAT function; when the function is inlined
+// into a $init block the inliner's own returnsToJumps turns those returns into
+// a jump to the end of the INLINED BODY, not the end of the event.  So the rest
+// of the init block, and state_entry after it, still run -- which is exactly
+// what the $init-block rule is protecting.  Nothing to refuse.
+NAME:	control: $returnSwitch in an inline function called from an init block
+INPUT:
+	integer g;
+	integer h;
+	$inline setup() {
+	    $returnSwitch (g) { $case 0: g = 1; }
+	    g = 99;
+	}
+	$init {
+	    setup();
+	    h = 5;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g + "," + (string)h);
+	    }
+	}
+RESULT:
+	1,5
+OUTPUT:
+	integer g;
+
+	integer h;
+
+	default {
+	    state_entry() {
+	        if (!g) {
+	            g = 1;
+	            jump L_00001;
+	        }
+	        g = 99;
+	        @ L_00001;
+	        h = 5;
+	        llOwnerSay((string)g + "," + (string)h);
+	    }
+	}

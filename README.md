@@ -970,6 +970,14 @@ $init { llListen(PUBLIC_CHANNEL, "", NULL_KEY, ""); }       // still runs
 is `$return`, which means "return from the caller of this `$inline` function"
 and has no caller to return from.
 
+`$returnSwitch` is an error there too.  Its cases return from the enclosing
+function or event, and inside an `$init` block that event is `state_entry` --
+so it would abandon every later `$init` block and the rest of `state_entry`,
+which is the opposite of what a plain `return;` does there.  Use a plain
+`$switch` and let the block fall off its end.  (A `$returnSwitch` inside an
+`$inline` function *called* from an `$init` block is fine: it returns from that
+function, and the rest of the initialization still runs.)
+
 ### Computed Global Initializers
 
 Standard LSL requires global initializers to be constants.  In eLSL, a
