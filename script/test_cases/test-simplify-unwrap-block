@@ -1,0 +1,82 @@
+// Simplify's last arm for a one-statement *Block (optimize-simplify.go:114) --
+// the `default:` of the switch on the block's PARENT.  The seven structural
+// parents above it (Function, State, Event, If, For, While, Do) deliberately
+// keep their braces; everything else has its single statement lifted into the
+// parent's statement list and the block discarded.
+//
+// Reaching it needs a one-statement block that FlattenBlocks refused, and
+// FlattenBlocks refuses exactly one thing: a block that DECLARES.  Ordinarily a
+// declaration alone in a block is unread, so CheckVars elides it and clears the
+// AStatement's Node, after which the block declares nothing and FlattenBlocks
+// takes it first.  "#pragma no-elide" turns that elision off, which is what
+// leaves the shape standing for Simplify.
+//
+// The unwrap widens the declaration's scope, which is the very thing
+// FlattenBlocks documents as unsafe (optimize-flatten.go:52-66: "merging its
+// names into the parent scope could collide with a later declaration of the
+// same name").  It collides.  See the two cases at the bottom.
+
+NAME:	a one-statement block that declares is unwrapped into its parent
+INPUT:
+	#pragma no-elide
+	default {
+	    state_entry() {
+	        llOwnerSay("a");
+	        { integer x = 5; }
+	        llOwnerSay("b");
+	    }
+	}
+RESULT:
+	a
+	b
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("a");
+	        integer x = 5;
+	        llOwnerSay("b");
+	    }
+	}
+
+// ---------------------------------------------------------------------------
+// The bug the unwrap introduces.  A block scope followed by an outer
+// declaration of the same name is ordinary, valid LSL:
+//
+//	{ integer x = 5; }
+//	integer x = 7;
+//
+// but once Simplify has lifted the inner declaration out, both are in one
+// scope and the emitted text no longer re-parses.  elslc catches its own
+// output (E1043) rather than shipping it, so this is a compile failure on a
+// valid script and not silently wrong bytecode -- but the emitted LSL is
+// wrong, which is why it is filed as a miscompile and not a diagnostic gap.
+//
+// The desired behaviour is below, held SKIP.  What the compiler does today is
+// pinned after it, so the broken behaviour cannot drift further unnoticed.
+
+NAME:	an inner block scope must not collide with a later outer declaration
+INPUT:
+	#pragma no-elide
+	default {
+	    state_entry() {
+	        { integer x = 5; }
+	        integer x = 7;
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	7
+SKIP:
+
+NAME:	current-not-desirable: the unwrapped declaration collides and fails to re-parse
+INPUT:
+	#pragma no-elide
+	default {
+	    state_entry() {
+	        { integer x = 5; }
+	        integer x = 7;
+	        llOwnerSay((string)x);
+	    }
+	}
+ERROR:
+	E1043: internal error: generated code failed to re-parse: redeclaration of integer x

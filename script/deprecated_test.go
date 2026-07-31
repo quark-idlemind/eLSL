@@ -43,4 +43,22 @@ func TestDeprecatedBuiltinWarns(t *testing.T) {
 	if len(warns) != 0 {
 		t.Errorf("dead call: warnings = %v, want none -- it is not in the output", warns)
 	}
+
+	// "One warning per call site" -- and a call site is a file:line, not a
+	// call.  Two calls on ONE line are one site and warn once; the same two
+	// calls on two lines warn twice.  This is the `seen[key]` arm of
+	// CheckDeprecated (optimize-deprecated.go:41), and only a count can see
+	// it: the warning text is identical either way, so a substring assertion
+	// passes whether the second one is suppressed or not.
+	_, warns = run("default { state_entry() { llOldThing(); llOldThing(); } }")
+	if len(warns) != 1 {
+		t.Errorf("two calls on one line: warnings = %v, want exactly one -- "+
+			"the key is name@file:line, so the second call is the same site", warns)
+	}
+
+	_, warns = run("default { state_entry() {\nllOldThing();\nllOldThing();\n} }")
+	if len(warns) != 2 {
+		t.Errorf("two calls on two lines: warnings = %v, want exactly two -- "+
+			"different lines are different sites and must each warn", warns)
+	}
 }

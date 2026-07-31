@@ -1,0 +1,75 @@
+// Three arms of the stencil passes that no other case reached
+// (optimize-stencil.go).  They are the tail of checkStencil's two dispatches:
+// the one node kind a body may legally contain that is neither a member nor a
+// mistake, the catch-all for everything else, and the member-call check.
+//
+//	//@ comment in a body        :182    case *Comment, no diagnostic
+//	anything else in a body      E4049   :187    default arm
+//	call to an undeclared member E1035   :219    case *Call
+//
+// E1035 is byte-identical in text to E1034 ("stencil %s has no member %s"), so
+// only the code distinguishes the call site from the LValue one that
+// test-stencil-body-errors already covers.  Assert the code, not the text.
+//
+// The :187 default arm is reachable by every `global` production that is not a
+// declaration, a function, a $const, a comment, a nested stencil or a nested
+// instantiation -- $init below, but $alias, $enum, $struct, $noSideEffect,
+// $deprecated, $reference and $idempotent land there too.  The message prints
+// the Go type, which is what makes it useful: "*script.Init" names the
+// construct the author wrote.
+
+NAME:	a magic comment is allowed at the top level of a stencil body
+INPUT:
+	$stencil d(integer .base = 1) {
+	    integer .Chan;
+	//@ this line is a magic comment, not a member
+	    .set(integer v) { .Chan = v + .base; }
+	}
+	d(Magic);
+	default {
+	    state_entry() {
+	        Magic.set(41);
+	        llOwnerSay((string)Magic.Chan);
+	    }
+	}
+RESULT:
+	42
+OUTPUT:
+	integer Magic__Chan;
+
+	//@ this line is a magic comment, not a member
+
+	Magic__set(integer v) {
+	    Magic__Chan = v + 1;
+	}
+
+	default {
+	    state_entry() {
+	        Magic__set(41);
+	        llOwnerSay((string)Magic__Chan);
+	    }
+	}
+
+NAME:	an $init block is not one of the things a stencil body may hold
+INPUT:
+	#pragma no-optimize
+	$stencil d(integer .base = 1) {
+	    integer .Chan;
+	    $init { }
+	}
+	d(Magic);
+	default { state_entry() { llOwnerSay("hi"); } }
+ERROR:
+	E4049: *script.Init is not allowed in a stencil body
+
+NAME:	calling a member the stencil never declared
+INPUT:
+	#pragma no-optimize
+	$stencil d(integer .base = 1) {
+	    integer .Chan;
+	    .go() { .absent(); }
+	}
+	d(Magic);
+	default { state_entry() { llOwnerSay("hi"); } }
+ERROR:
+	E1035: stencil d has no member .absent
