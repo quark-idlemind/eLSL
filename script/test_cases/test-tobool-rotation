@@ -1,0 +1,64 @@
+// Coverage: ToBool's QUATERNION arm (optimize-check.go), the only one of its four
+// arms with no test at all.
+//
+// ToBool is reached only from fixBoolBinop (optimize-rewrite.go): `&&` and `||`
+// are integer-only in LSL, so eLSL lowers a non-integer operand into an explicit
+// comparison against the type's zero value.  For a rotation that zero value is
+// <0,0,0,1> -- the IDENTITY rotation, not the all-zero one -- which is why this
+// arm alone builds its S component with oneFloat and the other three with
+// zeroFloat.  An arm that used zeroFloat throughout would make the identity
+// rotation TRUE in a boolean context, which is the bug these cases catch.
+//
+// The sibling file test-bool-coerce-operands covers the STRING, LIST and VECTOR
+// arms and the `!` counterpart (fixNotPrefix, which builds its own comparison and
+// does NOT call ToBool -- that is why its rotation case left this arm untested).
+// Its header asserts that "string, list, vector and rotation reach the
+// standard-mode refusal"; rotation was the one of the four with no case, and the
+// second case below supplies it.
+//
+// NO RESULT CASE IS POSSIBLE, for the reason that file records at length: the
+// coercion lives inside Optimize, so the harness's mandatory #pragma no-optimize
+// re-run fails with "rotation && integer: invalid type combination".  That is
+// finding C12 in test-pending-fixes.  OUTPUT is the stronger assertion here in any
+// case -- it pins the literal <0, 0, 0, 1> that the arm exists to produce.
+
+NAME:	a rotation && operand is lowered to a compare against the identity
+INPUT:
+	default {
+	    state_entry() {
+	        rotation r = llGetRot();
+	        if (r && 1) llOwnerSay("y");
+	        if (0 || llGetRot()) llOwnerSay("z");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        rotation r = llGetRot();
+	        if (r != <0, 0, 0, 1>) {
+	            llOwnerSay("y");
+	        }
+	        if (llGetRot() != <0, 0, 0, 1>) {
+	            llOwnerSay("z");
+	        }
+	    }
+	}
+
+// Standard mode refuses the coercion instead of performing it -- but fixBoolBinop
+// calls ToBool FIRST, to decide which operand is the offending one, so this path
+// runs the same arm.  The message naming `rotation` is what proves ToBool returned
+// non-nil for it rather than the type table having rejected the pair earlier (as
+// it does for float and key).
+NAME:	standard mode names the offending operand type of a refused boolean
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        rotation r = llGetRot();
+	        if (r && 1) {
+	            llOwnerSay("y");
+	        }
+	    }
+	}
+ERROR:
+	E3018: && with a rotation operand is an eLSL extension
