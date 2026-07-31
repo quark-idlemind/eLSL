@@ -2,6 +2,9 @@ package script_test
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -29,7 +32,7 @@ import (
 // Duplicate constant NAMES are already a compile error, which is why the value
 // check matters: it is the only way E1234 = 1235 gets caught.
 //
-// A USE is an emitter CALL SITE -- see emitsCode for exactly what that means and
+// A USE is an emitter CALL SITE -- see codeUses for exactly what that means and
 // why prose does not qualify.  A commented-out call still counts: disabling a
 // diagnostic parks its number at that site, which is what "one origin forever"
 // asks for.  A comment that merely NAMES a code claims nothing and counts for
@@ -49,11 +52,9 @@ func TestDiagnosticCodes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for i, line := range strings.Split(string(b), "\n") {
-			for _, name := range emitsCode(line) {
-				at := fmt.Sprintf("%s:%d", filepath.Base(path), i+1)
-				used[name] = append(used[name], at)
-			}
+		for _, u := range codeUses(t, path, b) {
+			at := fmt.Sprintf("%s:%d", filepath.Base(path), u.line)
+			used[u.code] = append(used[u.code], at)
 		}
 	}
 
@@ -93,59 +94,20 @@ func TestDiagnosticCodes(t *testing.T) {
 	}
 }
 
-// TestEmitsCode pins the emitter/prose boundary directly, so the rule is
-// checked on the shapes that matter rather than only on whatever the tree
-// happens to contain today -- which right now contains no prose mention at all,
-// and so would not notice the distinction being lost.
-func TestEmitsCode(t *testing.T) {
-	for _, tc := range []struct {
-		line string
-		want []string
-	}{
-		// Emitters.  The last two are the real parked ones -- E1051's
-		// "//" form and E7028's, which sits inside a /* */ block, so the
-		// line alone looks live.  Both still count: a parked diagnostic
-		// keeps its number claimed.
-		{`	yy.Errorf(E1234, "%s: undefined", name)`, []string{"E1234"}},
-		{`	t.yy.Errorf(E1234, "x")`, []string{"E1234"}},
-		{`	yyDollar[1].Errorf(E1234, "x")`, []string{"E1234"}},
-		{`	yy.Errorf(-E1234, "wrapper reporting for its caller")`, []string{"E1234"}},
-		{`	bad(&t.yy, E1234, "x")`, []string{"E1234"}},
-		{`	bad(g.YYp(), E1234, "x")`, []string{"E1234"}},
-		{`	idx, ok := structFieldInfo(st, f.Field, f.yy, E1234)`, []string{"E1234"}},
-		{`	Expr: c.ExpandWith(expr, E1234),`, []string{"E1234"}},
-		{`		// yy.Errorf(E1234, "%s: undefined", name)`, []string{"E1234"}},
-		{`			node.YYp().Errorf(E1234, "added twice")`, []string{"E1234"}},
-
-		// Prose.  None of these claims an origin.
-		{`// unlike E1234, this case is different`, nil},
-		{`// I expect an error (E1234) will be reported`, nil},
-		{`// see E1234`, nil},
-		{`// E1234 and E5678 are both about scope`, nil},
-		{`// returns E1234, or nothing`, nil},
-
-		// Not a call argument at all.
-		{`	msg := "E1234: undefined"`, nil},
-		{`	if code == E1234 {`, nil},
-		{`	n := base + E1234`, nil},
-		{`	xE1234(a)`, nil},
-
-		// The wrapper itself is not an origin: it names no number.
-		{`	yy.Errorf(-code, "struct %s has no field %q", st.Name, f)`, nil},
-	} {
-		if got := emitsCode(tc.line); !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("emitsCode(%s)\n got %v\nwant %v", tc.line, got, tc.want)
-		}
-	}
-}
-
 // TestNoUncodedErrorf keeps the surface closed: a new diagnostic cannot be added
 // without a code.  The signature already forces an int, but an author can pass a
 // bare literal and sidestep the registry, which is the failure this catches.
+//
+// It asks the same question as TestDiagnosticCodes -- "what is a call?" -- and
+// gets it from the same place, so the two cannot drift apart.  In particular a
+// COMMENTED-OUT uncoded Errorf trips this guard, for the reason a commented-out
+// coded one counts as an origin above: a parked emitter is a real emitter, and
+// restoring it would restore an uncoded diagnostic.  Prose that merely quotes
+// `x.Errorf("foo")` in a sentence is not a call and does not trip it.
 func TestNoUncodedErrorf(t *testing.T) {
-	bad := regexp.MustCompile(`\.Errorf\(\s*(?:\d|"|'|[a-z])`)
-	allowed := map[string]bool{
-		// The two wrappers take the code from their caller.
+	// The two wrappers report on their caller's behalf, so they pass the
+	// caller's `code` through rather than naming a number of their own.
+	wrapper := map[string]bool{
 		"optimize-expand-struct.go": true,
 		"types.go":                  true,
 		"optimize-stencil.go":       true,
@@ -156,27 +118,158 @@ func TestNoUncodedErrorf(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for i, line := range strings.Split(string(b), "\n") {
-			if !bad.MatchString(line) || strings.Contains(line, "fmt.Errorf") {
-				continue
-			}
-			if allowed[base] && strings.Contains(line, "Errorf(code,") {
-				continue
-			}
-			t.Errorf("%s:%d: Errorf without a code constant:\n\t%s",
-				base, i+1, strings.TrimSpace(line))
+		for _, u := range uncodedErrorfs(t, path, b, wrapper[base]) {
+			t.Errorf("%s:%d: Errorf without a code constant:\n\t%s", base, u.line, u.text)
 		}
 	}
 }
 
-// codeRef finds a candidate diagnostic-code token; emitsCode decides whether it
-// is really being emitted.
-var codeRef = regexp.MustCompile(`\bE(\d{4})\b`)
-
-// emitsCode returns the diagnostic codes that line EMITS, in order.
+// TestEmitsCode pins the emitter/prose boundary directly, so the rule is
+// checked on the shapes that matter rather than only on whatever the tree
+// happens to contain today -- which right now contains no prose mention at all,
+// and so would not notice the distinction being lost.
 //
-// A code is emitted when it is passed as an argument to a NAMED call.  That is
-// the shape of every emitter we have: the code leads, as in
+// Every shape is put through BOTH routes: the Go route (codeUses on a
+// synthesised file, i.e. the AST walk plus the comment pass) and the text route
+// (codesInText, which is what grammar.y gets).  They must agree.  A handful of
+// shapes are not statements on their own -- a struct-literal field, an `if`
+// header -- so those carry a `body` giving the Go context to embed them in;
+// the shape itself is still what the text route sees.
+func TestEmitsCode(t *testing.T) {
+	for _, tc := range []struct {
+		line string
+		body string // Go context, when line is not a statement by itself
+		want []string
+	}{
+		// Emitters.  The last two are the real parked ones -- E1051's
+		// "//" form and E7028's, which sits inside a /* */ block, so the
+		// line alone looks live.  Both still count: a parked diagnostic
+		// keeps its number claimed.
+		{line: `	yy.Errorf(E1234, "%s: undefined", name)`, want: []string{"E1234"}},
+		{line: `	t.yy.Errorf(E1234, "x")`, want: []string{"E1234"}},
+		{line: `	yyDollar[1].Errorf(E1234, "x")`, want: []string{"E1234"}},
+		{line: `	yy.Errorf(-E1234, "wrapper reporting for its caller")`, want: []string{"E1234"}},
+		{line: `	bad(&t.yy, E1234, "x")`, want: []string{"E1234"}},
+		{line: `	bad(g.YYp(), E1234, "x")`, want: []string{"E1234"}},
+		{line: `	idx, ok := structFieldInfo(st, f.Field, f.yy, E1234)`, want: []string{"E1234"}},
+		{
+			line: `	Expr: c.ExpandWith(expr, E1234),`,
+			body: `	_ = Call{Expr: c.ExpandWith(expr, E1234)}`,
+			want: []string{"E1234"},
+		},
+		{line: `		// yy.Errorf(E1234, "%s: undefined", name)`, want: []string{"E1234"}},
+		{line: `			node.YYp().Errorf(E1234, "added twice")`, want: []string{"E1234"}},
+
+		// Prose.  None of these claims an origin.
+		{line: `// unlike E1234, this case is different`},
+		{line: `// I expect an error (E1234) will be reported`},
+		{line: `// see E1234`},
+		{line: `// E1234 and E5678 are both about scope`},
+		{line: `// returns E1234, or nothing`},
+
+		// Not a call argument at all.
+		{line: `	msg := "E1234: undefined"`},
+		{line: `	if code == E1234 {`, body: `	if code == E1234 {` + "\n\t}"},
+		{line: `	n := base + E1234`},
+		{line: `	xE1234(a)`},
+
+		// The wrapper itself is not an origin: it names no number.
+		{line: `	yy.Errorf(-code, "struct %s has no field %q", st.Name, f)`},
+	} {
+		if got := codesInText(tc.line); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("codesInText(%s)\n got %v\nwant %v", tc.line, got, tc.want)
+		}
+		body := tc.body
+		if body == "" {
+			body = tc.line
+		}
+		if got := codesInGoBody(t, body); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("codesInGoBody(%s)\n got %v\nwant %v", body, got, tc.want)
+		}
+	}
+}
+
+// TestEmitsCodeSplitCall pins what the AST route buys over the line-oriented
+// one it replaced: an emitter call split across lines is seen, live or parked.
+// There is no such call in the tree today, so nothing else would notice this
+// being lost -- and the text route, which grammar.y still takes, genuinely
+// cannot do it.  That asymmetry is deliberate and is the reason grammar.y's
+// emitters must stay on one line.
+func TestEmitsCodeSplitCall(t *testing.T) {
+	for _, body := range []string{
+		"\tyy.Errorf(\n\t\tE1234,\n\t\t\"split over three lines\")",
+		"\t// yy.Errorf(\n\t//\tE1234,\n\t//\t\"parked, and split\")",
+	} {
+		if got := codesInGoBody(t, body); !reflect.DeepEqual(got, []string{"E1234"}) {
+			t.Errorf("codesInGoBody(%q)\n got %v\nwant [E1234]", body, got)
+		}
+		for _, l := range strings.Split(body, "\n") {
+			if got := codesInText(l); got != nil {
+				t.Errorf("codesInText(%q) = %v, want nil -- a split call has no single line to match", l, got)
+			}
+		}
+	}
+}
+
+// TestUncodedErrorf pins the call/prose boundary for the uncoded guard, for the
+// same reason TestEmitsCode exists: the tree contains no prose that quotes an
+// Errorf call, so the distinction could be lost again with nothing to notice.
+//
+// The commented-out cases are the settled design question.  A parked uncoded
+// Errorf DOES trip the guard -- it is a real emitter, parked, and restoring it
+// would restore an uncoded diagnostic -- which is the same answer
+// TestDiagnosticCodes gives to "is a commented-out call a call".  There are no
+// such sites in the tree; the rule costs nothing today and holds the two guards
+// together.
+func TestUncodedErrorf(t *testing.T) {
+	for _, tc := range []struct {
+		body    string
+		wrapper bool // the file is one of the two code-forwarding helpers
+		flag    bool // the guard should complain
+	}{
+		{body: `	yy.Errorf(E1234, "x")`},
+		{body: `	t.yy.Errorf(-E1234, "x")`},
+		{body: `	fmt.Errorf("not a diagnostic")`},
+
+		{body: `	yy.Errorf(1234, "bare literal")`, flag: true},
+		{body: `	yy.Errorf("no code at all")`, flag: true},
+		{body: `	yy.Errorf(n, "a variable that is not the wrapper's")`, flag: true},
+
+		// The wrappers forward their caller's code; nobody else may.
+		{body: `	yy.Errorf(-code, "x")`, wrapper: true},
+		{body: `	yy.Errorf(code, "x")`, wrapper: true},
+		{body: `	yy.Errorf(-code, "x")`, flag: true},
+
+		// Prose that quotes a call is not a call.  This is the T10 defect.
+		{body: `	// stops a bare x.Errorf("foo") reaching a user`},
+		{body: `	// see Errorf(1234, ...) for the shape we reject`},
+
+		// Parked emitters are calls, and are judged like any other.
+		{body: `	// yy.Errorf(E1234, "x")`},
+		{body: `	// yy.Errorf("x")`, flag: true},
+		{body: `	// yy.Errorf(1234, "x")`, flag: true},
+	} {
+		src := []byte("package p\n\nfunc _() {\n" + tc.body + "\n}\n")
+		got := len(uncodedErrorfs(t, "shape.go", src, tc.wrapper)) > 0
+		if got != tc.flag {
+			t.Errorf("uncodedErrorfs(%s, wrapper=%v) flagged=%v, want %v",
+				tc.body, tc.wrapper, got, tc.flag)
+		}
+	}
+}
+
+// codeUse is one emitter call site: the code it names, and where.
+type codeUse struct {
+	code string // "E1234"
+	line int    // 1-based, in the scanned file
+	col  int    // 1-based, for stable ordering within a line
+}
+
+// codeUses returns the diagnostic codes that src -- the contents of path --
+// EMITS, in source order.
+//
+// A code is emitted when it is passed as an ARGUMENT to a call.  That is the
+// shape of every emitter we have: the code leads, as in
 //
 //	yy.Errorf(E1234, "...")            t.yy.Errorf(-E1234, "...")
 //
@@ -192,18 +285,258 @@ var codeRef = regexp.MustCompile(`\bE(\d{4})\b`)
 // for its caller and is the same origin, hence the optional minus.  A wrapper
 // passing the VARIABLE code is correctly not a use: its caller is the origin.
 //
-// Whether the line is commented out is deliberately not consulted.  A
-// commented-out emitter is a parked diagnostic and keeps its number claimed;
-// see TestDiagnosticCodes.  What this does exclude is prose, which fails to be
-// a call argument:
+// # Which files take which route
 //
-//	// unlike E1234, this case ...            -- not after '(' or ','
-//	// I expect an error (E1234) to fire      -- '(' has no callee before it
-//	// see E1234                              -- not after '(' or ','
+// .go files go through go/parser -- see eachCall.  Live emitters come from
+// walking *ast.CallExpr, so the code is read from the call's real arguments: a
+// call split over several lines is seen, and an E#### inside a string literal,
+// an identifier or a struct tag is not, both by construction.  Parked emitters
+// are found by re-parsing the text of the file's comments, which is a separate
+// pass because a commented-out call is not an *ast.CallExpr.
 //
-// and, for the same reason, a code inside an ordinary string, an identifier, or
-// a struct tag.
-func emitsCode(line string) []string {
+// grammar.y is goyacc input, not Go, so go/parser cannot read it; it keeps the
+// line-oriented scan (codesInText).  Every emitter in it sits on one line
+// inside an action body, and its rule for "is this a call" is a textual
+// approximation of the AST's -- TestEmitsCode holds the two to the same answers.
+func codeUses(t *testing.T, path string, src []byte) []codeUse {
+	t.Helper()
+	var out []codeUse
+	if filepath.Ext(path) != ".go" {
+		for i, line := range strings.Split(string(src), "\n") {
+			for j, c := range codesInText(line) {
+				out = append(out, codeUse{code: c, line: i + 1, col: j})
+			}
+		}
+		return out
+	}
+	eachCall(t, path, src, func(call *ast.CallExpr, at func(ast.Node) token.Position) {
+		for _, a := range call.Args {
+			if c, ok := codeArg(a); ok {
+				p := at(a)
+				out = append(out, codeUse{code: c, line: p.Line, col: p.Column})
+			}
+		}
+	})
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].line != out[j].line {
+			return out[i].line < out[j].line
+		}
+		return out[i].col < out[j].col
+	})
+	return out
+}
+
+// uncodedCall is an Errorf call whose first argument is not a diagnostic code.
+type uncodedCall struct {
+	line int
+	text string
+}
+
+// uncodedErrorfs returns the Errorf calls in src -- the contents of path --
+// that do not lead with a diagnostic code.  wrapperOK admits the two helpers
+// that forward their caller's `code`.
+//
+// It takes the same routes as codeUses: the AST plus the comment pass for .go,
+// the line scan for grammar.y.  fmt.Errorf is not a diagnostic and is skipped;
+// a bare Errorf(...) with no receiver is not one either, and there are none.
+func uncodedErrorfs(t *testing.T, path string, src []byte, wrapperOK bool) []uncodedCall {
+	t.Helper()
+	lines := strings.Split(string(src), "\n")
+	text := func(n int) string {
+		if n >= 1 && n <= len(lines) {
+			return strings.TrimSpace(lines[n-1])
+		}
+		return ""
+	}
+	var out []uncodedCall
+	if filepath.Ext(path) != ".go" {
+		for i, line := range lines {
+			if !uncodedErrorfText.MatchString(line) || strings.Contains(line, "fmt.Errorf") {
+				continue
+			}
+			out = append(out, uncodedCall{line: i + 1, text: strings.TrimSpace(line)})
+		}
+		return out
+	}
+	eachCall(t, path, src, func(call *ast.CallExpr, at func(ast.Node) token.Position) {
+		if !isErrorf(call.Fun) || len(call.Args) == 0 {
+			return
+		}
+		if _, ok := codeArg(call.Args[0]); ok {
+			return
+		}
+		if wrapperOK && isForwardedCode(call.Args[0]) {
+			return
+		}
+		l := at(call).Line
+		out = append(out, uncodedCall{line: l, text: text(l)})
+	})
+	sort.SliceStable(out, func(i, j int) bool { return out[i].line < out[j].line })
+	return out
+}
+
+// uncodedErrorfText is the grammar.y form of the uncoded-Errorf test: a first
+// argument that starts as a number, a string, a rune or a lower-case name --
+// i.e. anything that is not an E#### constant.
+var uncodedErrorfText = regexp.MustCompile(`\.Errorf\(\s*(?:\d|"|'|[a-z])`)
+
+// eachCall calls fn for every call expression in the Go source src, LIVE and
+// PARKED, with a function mapping a node inside the call back to its position
+// in src.
+//
+// Live calls come from an ordinary AST walk.  Parked ones -- an emitter that
+// has been commented out -- are not in the AST as calls, only as comment TEXT,
+// so they get a second pass: the comment's text is re-parsed as Go, and what
+// parses is walked the same way.  That is also the test for whether a comment
+// is a parked call at all.  Prose does not parse, which is exactly the
+// distinction both guards need and the one a regex kept getting wrong.
+func eachCall(t *testing.T, path string, src []byte, fn func(*ast.CallExpr, func(ast.Node) token.Position)) {
+	t.Helper()
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, path, src, parser.ParseComments)
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok {
+			fn(c, func(n ast.Node) token.Position { return fset.Position(n.Pos()) })
+		}
+		return true
+	})
+	for _, g := range f.Comments {
+		lines := commentLines(fset, g)
+		first := fset.Position(g.Pos()).Line
+		// A whole group first, so a parked call spanning several lines
+		// is seen.  If prose in the group stops it parsing, fall back
+		// to line at a time: a one-line parked call still reads as Go
+		// where the prose around it does not.  scope.go's E7028 is
+		// exactly that shape.
+		if walkGoFragment(strings.Join(lines, "\n"), first, fn) {
+			continue
+		}
+		for i, l := range lines {
+			walkGoFragment(l, first+i, fn)
+		}
+	}
+}
+
+// walkGoFragment parses text as the body of a Go function and, if it parses,
+// calls fn for every call expression in it.  first is the line in the real file
+// that text's first line came from.  It reports whether text parsed.
+func walkGoFragment(text string, first int, fn func(*ast.CallExpr, func(ast.Node) token.Position)) bool {
+	const header = "package p\nfunc _() {\n" // two lines before text
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "fragment.go", header+text+"\n}\n", 0)
+	if err != nil {
+		return false
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok {
+			fn(c, func(n ast.Node) token.Position {
+				p := fset.Position(n.Pos())
+				p.Line += first - 3 // text's line 1 is the fragment's line 3
+				return p
+			})
+		}
+		return true
+	})
+	return true
+}
+
+// commentLines returns the text of a comment group with its markers removed,
+// one entry per line of the FILE it came from, so index i is line g's first
+// line + i.  Blank entries are lines the group spans but says nothing on.
+func commentLines(fset *token.FileSet, g *ast.CommentGroup) []string {
+	first := fset.Position(g.Pos()).Line
+	out := make([]string, fset.Position(g.End()).Line-first+1)
+	put := func(i int, s string) {
+		if i >= 0 && i < len(out) {
+			out[i] = s
+		}
+	}
+	for _, c := range g.List {
+		at := fset.Position(c.Pos()).Line - first
+		if strings.HasPrefix(c.Text, "//") {
+			put(at, "  "+c.Text[2:])
+			continue
+		}
+		body := strings.TrimSuffix(strings.TrimPrefix(c.Text, "/*"), "*/")
+		for i, l := range strings.Split(body, "\n") {
+			if i == 0 {
+				l = "  " + l
+			}
+			put(at+i, l)
+		}
+	}
+	return out
+}
+
+// codeName matches a diagnostic-code identifier and nothing else: E12345 and
+// xE1234 are not codes.
+var codeName = regexp.MustCompile(`^E\d{4}$`)
+
+// codeArg reports the diagnostic code an argument names, if it names one.  The
+// optional unary minus is the wrapper convention -- a negative code marks a
+// helper reporting for its caller, and is the same origin.
+func codeArg(e ast.Expr) (string, bool) {
+	if u, ok := e.(*ast.UnaryExpr); ok && u.Op == token.SUB {
+		e = u.X
+	}
+	id, ok := e.(*ast.Ident)
+	if !ok || !codeName.MatchString(id.Name) {
+		return "", false
+	}
+	return id.Name, true
+}
+
+// isErrorf reports whether fun is a diagnostic Errorf -- a method call, since
+// every emitter goes through a yySymType or a yyLex.  fmt.Errorf is not one.
+func isErrorf(fun ast.Expr) bool {
+	sel, ok := fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Errorf" {
+		return false
+	}
+	x, ok := sel.X.(*ast.Ident)
+	return !ok || x.Name != "fmt"
+}
+
+// isForwardedCode reports whether an argument is the wrappers' `code` parameter
+// being passed through, which is not an origin: the caller is.
+func isForwardedCode(e ast.Expr) bool {
+	if u, ok := e.(*ast.UnaryExpr); ok && u.Op == token.SUB {
+		e = u.X
+	}
+	id, ok := e.(*ast.Ident)
+	return ok && id.Name == "code"
+}
+
+// codesInGoBody runs the Go route over body, embedded in a function, so
+// TestEmitsCode can pin one shape at a time against the real matcher.
+func codesInGoBody(t *testing.T, body string) []string {
+	t.Helper()
+	src := []byte("package p\n\nfunc _() {\n" + body + "\n}\n")
+	var out []string
+	for _, u := range codeUses(t, "shape.go", src) {
+		out = append(out, u.code)
+	}
+	return out
+}
+
+// codeRef finds a candidate diagnostic-code token; codesInText decides whether
+// it is really being emitted.
+var codeRef = regexp.MustCompile(`\bE(\d{4})\b`)
+
+// codesInText returns the diagnostic codes that one LINE emits, in order.  This
+// is the grammar.y route: goyacc input cannot be parsed by go/parser, so "is
+// this a call argument" has to be decided textually.  It requires three things
+// of each candidate -- that it ends an argument (followed by "," or ")"), that
+// it starts one (after "(" or ",", allowing the wrapper minus), and that the
+// enclosing "(" belongs to something actually CALLED.  That last test is what
+// kills the prose shape "an error (E1234)", which has no callee.
+//
+// Whether the line is commented out is deliberately not consulted, for the same
+// reason the Go route re-parses comments: a parked emitter keeps its number.
+func codesInText(line string) []string {
 	var out []string
 	for _, m := range codeRef.FindAllStringSubmatchIndex(line, -1) {
 		lo, hi := m[0], m[1]
