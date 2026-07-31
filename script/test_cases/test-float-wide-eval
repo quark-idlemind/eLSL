@@ -1,0 +1,438 @@
+// D46 float-narrowing internals: the evaluator (evalFloatWide), the
+// component folder (foldComponent), and the two predicates the auto-inliner
+// uses to decide whether a float value may be substituted at its use site
+// (floatSubstSafe) or is about to be narrowed by its consumer anyway
+// (floatConsumerNarrows).  test-float-wide pins the OBSERVABLE arithmetic;
+// this file pins the decisions that produce it, including the bail-outs that
+// have no observable value of their own and so can only be pinned as emitted
+// text.
+//
+// Two facts make the bail-out cases writable at all.  A float literal too
+// large for float32 becomes +Infinity when the lexer narrows it (1.0e40), and
+// elslc spells a non-finite float constant back out as (float)"inf" because
+// LSL has no literal for one -- so an Inf/Inf intermediate is reachable from
+// ordinary source and its emitted form is stable.  And a COMPOUND assignment
+// with a zero divisor (`f /= 0.0`) reaches the folders' divide-by-zero
+// guards without tripping E9101, which mathBinop raises only for a plain `/`.
+//
+// Where a case pins emitted text rather than a value it is because the
+// unfolded and folded forms would print the same thing, or because the folded
+// form is a runtime math error the simulator cannot be asked to produce.
+
+NAME:	a builtin argument that overflows float32 narrows before the fold
+// getConstFloat -> narrowFloatArg: foldFloatBoundary declines the argument
+// (its narrowed value is not finite, so there is no literal for it) and
+// constEval declines it too, so the builtin fold evaluates the argument tree
+// itself and narrows it into the callee's float32 parameter slot.  The fold
+// then declines to materialize +Infinity and the call survives to run.
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llFabs(1.0e40 * 2.0));
+	    }
+	}
+RESULT:
+	Infinity
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llFabs((float)"inf" * 2));
+	    }
+	}
+
+NAME:	a zero divisor is left for the runtime, scalar and per-component
+// SL raises a Math Error when a float division's divisor is zero, so neither
+// evalFloatWide nor foldComponent may fold one away -- the source form has to
+// survive so the error still happens.  A plain `1.0 / 0.0` cannot test this:
+// mathBinop rejects it at compile time with E9101 before either folder runs.
+// A compound assignment takes the same folding path with no such check.
+INPUT:
+	default {
+	    state_entry() {
+	        float f = 1.0;
+	        f /= 0.0;
+	        llOwnerSay((string)f);
+	        vector v = <1.0, 2.0, 3.0>;
+	        v /= 0.0;
+	        llOwnerSay((string)v);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float f = 1.0;
+	        f /= 0;
+	        llOwnerSay((string)f);
+	        vector v = <1, 2, 3>;
+	        v /= 0;
+	        llOwnerSay((string)v);
+	    }
+	}
+
+NAME:	a NaN quotient is left for the runtime
+// Infinity / Infinity is NaN, which is also a Math Error in SL.  Both folds
+// that would consume it here are observable: the (string) conversion would
+// become the literal "NaN", and the comparison would fold to 0.  Both must
+// stay in source form.
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(1.0e40 / 2.0e40));
+	        llOwnerSay((string)(1.0e40 / 2.0e40 == 0.0));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)"inf" / (float)"inf"));
+	        llOwnerSay((string)((float)"inf" / (float)"inf" == 0.0));
+	    }
+	}
+
+NAME:	a component fold that leaves float32 range stays in source form
+// foldComponent narrows every component it produces, so a component whose
+// narrowed value is not finite has no literal spelling and the whole vector
+// fold is abandoned (foldedVector is all-or-nothing).  3.0e38 * 3 overflows
+// float32; the other two components would have folded.
+INPUT:
+	default {
+	    state_entry() {
+	        vector w = <3.0e38, 1.0, 2.0> * 3.0;
+	        llOwnerSay((string)w);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector w = <3.0e+38, 1, 2> * 3;
+	        llOwnerSay((string)w);
+	    }
+	}
+
+NAME:	a component quotient of two infinities stays in source form
+// The NaN arm of foldComponent's division.  Its own comment calls this
+// unreachable "because both operands are finite constants" -- they are not:
+// a float literal that overflows float32 is already +Infinity by the time the
+// folder sees it, and Infinity / Infinity is NaN.
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <1.0e40, 1.0, 2.0> / 2.0e40;
+	        llOwnerSay((string)v);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        vector v = <(float)"inf", 1, 2> / (float)"inf";
+	        llOwnerSay((string)v);
+	    }
+	}
+
+// --- floatConsumerNarrows: does the value flow straight into a float32 slot?
+//
+// Reached only from the auto-inliner's single-return fast path, and only for
+// a float-returning function whose return expression is NOT already narrow.
+// When the answer is yes the return expression is spliced in bare (the
+// consumer narrows it); when no, the general strategy's __result variable
+// restores the store.  plus48() below is that function in every case: its
+// body is one `return x + 48.0;`, live arithmetic, so the predicate decides.
+
+NAME:	a call argument is a narrowing consumer
+// The inlined `c + 48.0` is stored into llFabs's float32 parameter, which is
+// the same store the real call would have done -- so it is spliced in bare.
+INPUT:
+	#pragma enhanced
+	$inline float plus48(float x) { return x + 48.0; }
+	default {
+	    state_entry() {
+	        float c = llFrand(0.0) + 0.172969;
+	        llOwnerSay((string)llFabs(plus48(c)));
+	    }
+	}
+RESULT:
+	48.172970
+OUTPUT:
+	default {
+	    state_entry() {
+	        float c = llFrand(0) + 0.172969;
+	        llOwnerSay((string)llFabs(c + 48));
+	    }
+	}
+
+NAME:	parentheses do not hide the consumer
+// The predicate looks up THROUGH a CompoundExpression; above it is a live
+// division, so this is not a narrowing consumer and a __result temp appears.
+INPUT:
+	#pragma enhanced
+	$inline float plus48(float x) { return x + 48.0; }
+	default {
+	    state_entry() {
+	        float c = llFrand(0.0) + 0.172969;
+	        llOwnerSay((string)((plus48(c)) / 6.704));
+	    }
+	}
+RESULT:
+	7.185706
+OUTPUT:
+	default {
+	    state_entry() {
+	        float c = llFrand(0) + 0.172969;
+	        float __v_00001 = c + 48;
+	        llOwnerSay((string)(__v_00001 / 6.704));
+	    }
+	}
+
+NAME:	unary minus does not hide the consumer either
+// Negation is exact, so the predicate keeps walking up.  Here it reaches a
+// float variable initializer, which IS a narrowing store.
+INPUT:
+	#pragma enhanced
+	$inline float plus48(float x) { return x + 48.0; }
+	default {
+	    state_entry() {
+	        float c = llFrand(0.0) + 0.172969;
+	        float r = -plus48(c);
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	-48.172970
+OUTPUT:
+	default {
+	    state_entry() {
+	        float c = llFrand(0) + 0.172969;
+	        float r = -(c + 48.0);
+	        llOwnerSay((string)r);
+	    }
+	}
+
+NAME:	a prefix operator other than minus is not a narrowing consumer
+// `!` is the one prefix operator LSL accepts on a float other than `-`.  It
+// is a truth test, not an exact transform, so the walk stops there and the
+// result variable is used.
+INPUT:
+	#pragma enhanced
+	$inline float plus48(float x) { return x + 48.0; }
+	default {
+	    state_entry() {
+	        float c = llFrand(0.0) + 0.172969;
+	        llOwnerSay((string)(!plus48(c)));
+	    }
+	}
+RESULT:
+	0
+OUTPUT:
+	default {
+	    state_entry() {
+	        float c = llFrand(0) + 0.172969;
+	        float __v_00001 = c + 48;
+	        llOwnerSay((string)(!__v_00001));
+	    }
+	}
+
+NAME:	a no-op float cast does not hide the consumer
+// (float) of a float expression does not narrow, so the predicate walks
+// through it and finds the live division above.
+INPUT:
+	#pragma enhanced
+	$inline float plus48(float x) { return x + 48.0; }
+	default {
+	    state_entry() {
+	        float c = llFrand(0.0) + 0.172969;
+	        llOwnerSay((string)((float)plus48(c) / 6.704));
+	    }
+	}
+RESULT:
+	7.185706
+OUTPUT:
+	default {
+	    state_entry() {
+	        float c = llFrand(0) + 0.172969;
+	        float __v_00001 = c + 48;
+	        llOwnerSay((string)(__v_00001 / 6.704));
+	    }
+	}
+
+NAME:	a discarded expression statement narrows
+// The value goes nowhere, so no substitution can be observed and the bare
+// splice is allowed.  #pragma no-elide keeps the statement alive to reach it.
+INPUT:
+	#pragma enhanced
+	#pragma no-elide
+	$inline float plus48(float x) { return x + 48.0; }
+	default {
+	    state_entry() {
+	        float c = llFrand(0.0) + 0.172969;
+	        plus48(c);
+	        llOwnerSay("ok");
+	    }
+	}
+RESULT:
+	ok
+OUTPUT:
+	default {
+	    state_entry() {
+	        float c = llFrand(0) + 0.172969;
+	        llOwnerSay("ok");
+	    }
+	}
+
+NAME:	a condition is not a narrowing consumer
+// An `if` condition is none of the boundary node types, so the predicate
+// falls out of its type switch and answers no.
+INPUT:
+	#pragma enhanced
+	$inline float plus48(float x) { return x + 48.0; }
+	default {
+	    state_entry() {
+	        float c = llFrand(0.0) + 0.172969;
+	        if (plus48(c)) llOwnerSay("yes");
+	    }
+	}
+RESULT:
+	yes
+OUTPUT:
+	default {
+	    state_entry() {
+	        float c = llFrand(0) + 0.172969;
+	        float __v_00001 = c + 48;
+	        if (__v_00001) {
+	            llOwnerSay("yes");
+	        }
+	    }
+	}
+
+// --- floatSubstSafe: is this expression already float32-narrow?
+
+NAME:	a float-returning call is already narrow
+// A return passes through a float32 slot, so llFabs(x) may be substituted at
+// the use site without a temp even though the use is live arithmetic.
+INPUT:
+	#pragma enhanced
+	$inline float ab(float x) { return llFabs(x); }
+	default {
+	    state_entry() {
+	        float c = llFrand(0.0) - 2.5;
+	        llOwnerSay((string)(ab(c) * 3.0));
+	    }
+	}
+RESULT:
+	7.500000
+OUTPUT:
+	default {
+	    state_entry() {
+	        float c = llFrand(0) - 2.5;
+	        llOwnerSay((string)(llFabs(c) * 3.0));
+	    }
+	}
+
+NAME:	a float cast of an integer too large for float32 is not narrow
+// (float)16777217 is an EXACT double, not its float32 narrowing, so it must
+// not be substituted at the parameter's use site; the temp restores the
+// store SL would have done at the call.  16777216.0 is what the parameter
+// actually holds, and 16777216.0 * 2 is what the temp computes.
+INPUT:
+	#pragma enhanced
+	$inline float dbl(float x) { return x * 2.0; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(dbl((float)16777217) - 33554432.0));
+	    }
+	}
+RESULT:
+	0.000000
+
+NAME:	an opaque expression is not assumed narrow
+// $no_fold is none of the shapes floatSubstSafe recognises and constEval
+// cannot see through it, so the predicate reaches its final bail-out and the
+// argument is captured in a temp.
+INPUT:
+	#pragma enhanced
+	$inline float dbl(float x) { return x * 2.0; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)dbl($no_fold(1.5)));
+	    }
+	}
+RESULT:
+	3.000000
+OUTPUT:
+	default {
+	    state_entry() {
+	        float __v_00002;
+	        {
+	            float __v_00001_x = 1.5;
+	            __v_00002 = __v_00001_x * 2;
+	        }
+	        llOwnerSay((string)__v_00002);
+	    }
+	}
+
+NAME:	an inline-substituted parameter is as narrow as what it holds
+// id() is inlined first, so dbl()'s argument is the parameter LValue that
+// carries id()'s own argument as an overlay.  The predicate follows the
+// overlay to the plain float variable underneath and answers yes.
+INPUT:
+	#pragma enhanced
+	$inline float id(float x) { return x; }
+	$inline float dbl(float y) { return y * 2.0; }
+	default {
+	    state_entry() {
+	        float c = llFrand(0.0) + 1.5;
+	        llOwnerSay((string)(dbl(id(c)) + 1.0));
+	    }
+	}
+RESULT:
+	4.000000
+OUTPUT:
+	default {
+	    state_entry() {
+	        float c = llFrand(0) + 1.5;
+	        float __v_00001 = c * 2;
+	        llOwnerSay((string)(__v_00001 + 1.0));
+	    }
+	}
+
+// --- current-not-desirable pins for the two D46 defects this file found.
+// Both are filed as SKIP cases in test-pending-fixes (G04-1, G04-2), which
+// assert the CORRECT behaviour.  These two pin what the compiler does today
+// so the wrong answers cannot drift further while the fix is pending; when a
+// fix lands, the SKIP case starts passing and the pin below needs updating.
+
+NAME:	current-not-desirable: an integer initializer is propagated wide
+// Should print 0.000000 -- the store into y narrows 16777217 to 16777216.0.
+// See test-pending-fixes G04-1.
+INPUT:
+	default {
+	    state_entry() {
+	        float y = 16777217;
+	        llOwnerSay((string)(y - 16777216.0));
+	        llOwnerSay((string)y);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("1.000000");
+	        llOwnerSay("16777220.000000");
+	    }
+	}
+
+NAME:	current-not-desirable: an integer argument is substituted wide
+// Should emit the narrowed 16777216.0 (via a temp), not the exact-double
+// cast.  See test-pending-fixes G04-2.
+INPUT:
+	#pragma enhanced
+	$inline float sub(float x) { return x - 16777216.0; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)sub(16777217));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(((float)16777217) - 16777216.0));
+	    }
+	}
