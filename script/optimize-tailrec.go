@@ -268,7 +268,7 @@ func spliceStatement(stmt Statement, repl []Statement) {
 	}
 	wrap := &Block{yy: stmt.YY(), Statements: repl}
 	if !Replace(stmt, wrap) {
-		stmt.YYp().Errorf("tail-recursion: could not splice replacement")
+		stmt.YYp().Errorf(E7025, "tail-recursion: could not splice replacement")
 		return
 	}
 	reparent(wrap)

@@ -97,4 +97,4 @@ INPUT:
 	$struct Unknown []pts = { $struct Unknown{X: 1} };
 	default { state_entry() { llOwnerSay((string)pts[0].X); } }
 ERROR:
-	:7:51 unknown struct type "Unknown"
+	E4016: unknown struct type "Unknown"

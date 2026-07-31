@@ -29,7 +29,7 @@ func setScope(yyVAL *yySymType, yylex yyLexer, yy []yySymType) *yyLex {
 		}
 
 		if lex.scope == nil {
-			lex.Error("lex missing scope")
+			lex.Errorf(E7001, "lex missing scope")
 		}
 		if yy[i].lex == nil {
 			// This reduces the pain of displaying these,
@@ -38,7 +38,7 @@ func setScope(yyVAL *yySymType, yylex yyLexer, yy []yySymType) *yyLex {
 			yy[i].data = nil
 			yy[i].scope = nil
 			// panic(fmt.Sprintf("%s:%d: %d Missing lexor\n%s", yy[i].file, yy[i].line, i, mkpretty(yy[i])))
-			yy[i].Errorf("Missing lexer!")
+			yy[i].Errorf(E7002, "Missing lexer!")
 		}
 	}
 	return lex
@@ -1769,7 +1769,7 @@ yydefault:
 			case "rezzed":
 				id.State = IdempotentRezzed
 			default:
-				yyDollar[1].Errorf("invalid idempotent type: %q", yyDollar[5].sval)
+				yyDollar[1].Errorf(E0001, "invalid idempotent type: %q", yyDollar[5].sval)
 			}
 		}
 	case 27:
@@ -1815,7 +1815,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[1].Errorf("multiple variable declarations not allowed in standard mode")
+				yyDollar[1].Errorf(E5001, "multiple variable declarations not allowed in standard mode")
 			}
 			v := &VariableDecl{
 				yy:   yyDollar[1],
@@ -1860,7 +1860,7 @@ yydefault:
 			// aggregate of those, so `integer B = A * 2;` is a syntax error
 			// there.  Refuse it in standard mode (see stdGlobalInit above).
 			if yylex.(*yyLex).standard() && !stdGlobalInit(yyDollar[4].expression) {
-				yyDollar[3].Errorf("computed global initializer not allowed in standard mode")
+				yyDollar[3].Errorf(E5002, "computed global initializer not allowed in standard mode")
 			}
 			// Store the initializer expression as-is.  CheckGlobalConstants
 			// (run after the optimizer folds calls / typecasts / arithmetic)
@@ -1922,7 +1922,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[1].Errorf("slice operations not allowed in standard mode")
+				yyDollar[1].Errorf(E5003, "slice operations not allowed in standard mode")
 			}
 			yyVAL.expression = &Slice{
 				yy:    yyDollar[1],
@@ -2029,7 +2029,7 @@ yydefault:
 			// The lexer's stencil-region state is production-time and the
 			// parser reads one token ahead, so test the live scope instead.
 			if scopeInStencil(lex.scope) {
-				yyDollar[1].Errorf("$event is not allowed in a stencil body")
+				yyDollar[1].Errorf(E0002, "$event is not allowed in a stencil body")
 			}
 			lex.newEvent(yyDollar[2].sval, nil)
 			lex.popScope()
@@ -2040,7 +2040,7 @@ yydefault:
 		{
 			lex := setScope(&yyVAL, yylex, yyDollar)
 			if scopeInStencil(lex.scope) {
-				yyDollar[1].Errorf("$event is not allowed in a stencil body")
+				yyDollar[1].Errorf(E0003, "$event is not allowed in a stencil body")
 			}
 			lex.newEvent(yyDollar[2].sval, yyDollar[5].function.Parameters)
 			lex.popScope()
@@ -2070,7 +2070,7 @@ yydefault:
 			lex := setScope(&yyVAL, yylex, yyDollar)
 			yyVAL.function = nil
 			if scopeInStencil(lex.scope) {
-				yyDollar[1].Errorf("$getPrimNames is not allowed in a stencil body")
+				yyDollar[1].Errorf(E0004, "$getPrimNames is not allowed in a stencil body")
 				break
 			}
 
@@ -2295,7 +2295,7 @@ yydefault:
 //line grammar.y:1069
 		{
 			if yylex.(*yyLex).standard() {
-				yyDollar[1].Errorf("%% event prefix not allowed in standard mode")
+				yyDollar[1].Errorf(E5004, "%% event prefix not allowed in standard mode")
 			}
 			yyDollar[2].event.ElideEmpty = true
 			yyVAL.event = yyDollar[2].event
@@ -2365,7 +2365,7 @@ yydefault:
 				}
 			default:
 				// I don't think this is possible
-				yyDollar[1].Errorf("expecting a statement")
+				yyDollar[1].Errorf(E0005, "expecting a statement")
 			}
 		}
 	case 88:
@@ -2382,7 +2382,7 @@ yydefault:
 				yyDollar[1].statementlist.Statements = append(yyDollar[1].statementlist.Statements, t)
 			default:
 				// I don't think this is possible
-				yyDollar[1].Errorf("expecting a statement")
+				yyDollar[1].Errorf(E0006, "expecting a statement")
 			}
 		}
 	case 89:
@@ -2416,7 +2416,7 @@ yydefault:
 			}
 			// I do not believe this is possible.
 			yyVAL.statement = &EmptyStatement{yy: yyDollar[1]}
-			yyDollar[1].Errorf("must be a single statement")
+			yyDollar[1].Errorf(E0007, "must be a single statement")
 		}
 	case 92:
 		yyDollar = yyS[yypt-1 : yypt+1]
@@ -2501,7 +2501,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[1].Errorf("name: label not allowed in standard mode")
+				yyDollar[1].Errorf(E5005, "name: label not allowed in standard mode")
 			}
 			n := &Label{
 				yy:   yyDollar[1],
@@ -2564,7 +2564,7 @@ yydefault:
 			if src := yyDollar[3].Lookup(yyDollar[3].sval); src != nil {
 				src.Referenced = true
 			} else {
-				yyDollar[3].Errorf("$reference: unknown identifier %s", yyDollar[3].sval)
+				yyDollar[3].Errorf(E1001, "$reference: unknown identifier %s", yyDollar[3].sval)
 			}
 			yyVAL.anything = &EmptyStatement{yy: yyDollar[1]}
 		}
@@ -2653,7 +2653,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[1].Errorf("if without parentheses not allowed in standard mode")
+				yyDollar[1].Errorf(E5006, "if without parentheses not allowed in standard mode")
 			}
 			yyVAL.anything = &If{
 				yy:   yyDollar[1],
@@ -2667,7 +2667,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[1].Errorf("if without parentheses not allowed in standard mode")
+				yyDollar[1].Errorf(E5007, "if without parentheses not allowed in standard mode")
 			}
 			yyVAL.anything = &If{
 				yy:   yyDollar[1],
@@ -2747,7 +2747,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[1].Errorf("for() not allowed in standard mode")
+				yyDollar[1].Errorf(E5008, "for() not allowed in standard mode")
 			}
 			yyVAL.anything = &For{
 				yy:    yyDollar[1],
@@ -2761,7 +2761,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[1].Errorf("for(expr) not allowed in standard mode")
+				yyDollar[1].Errorf(E5009, "for(expr) not allowed in standard mode")
 			}
 			yyVAL.anything = &For{
 				yy:    yyDollar[1],
@@ -2986,7 +2986,7 @@ yydefault:
 			setScope(&yyVAL, yylex, yyDollar)
 			v := constEval(yyDollar[3].expression)
 			if v == nil {
-				yyDollar[3].Errorf("consts must be constants: %T", yyDollar[3].expression)
+				yyDollar[3].Errorf(E0008, "consts must be constants: %T", yyDollar[3].expression)
 				v = yyDollar[3].expression
 			}
 			yyVAL.statement = yyDollar[1].newConst(yyDollar[1].sval, v)
@@ -3002,7 +3002,7 @@ yydefault:
 			}
 			v := constEval(yyDollar[4].expression)
 			if v == nil {
-				yyDollar[4].Errorf("consts must be constants: %T", yyDollar[4].expression)
+				yyDollar[4].Errorf(E0009, "consts must be constants: %T", yyDollar[4].expression)
 				v = yyDollar[4].expression
 			}
 			yyVAL.statement = yyDollar[1].newConst(yyDollar[1].sval, v)
@@ -3044,7 +3044,7 @@ yydefault:
 			yylex.(*yyLex).newlines = false
 			var start int32
 			if !isConstant(yyDollar[7].expression) || yyDollar[7].expression.GetType() != INTEGER {
-				yyDollar[7].Errorf("enums must be constant integers")
+				yyDollar[7].Errorf(E0010, "enums must be constant integers")
 			} else {
 				start = yyDollar[7].expression.(*IntConstant).Val
 			}
@@ -3142,7 +3142,7 @@ yydefault:
 			setScope(&yyVAL, yylex, yyDollar)
 			for _, f := range yyDollar[1].stencilformals {
 				if f.Name == yyDollar[3].stencilformal.Name {
-					yyDollar[3].Errorf("duplicate stencil formal %s", yyDollar[3].stencilformal.Name)
+					yyDollar[3].Errorf(E1002, "duplicate stencil formal %s", yyDollar[3].stencilformal.Name)
 					break
 				}
 			}
@@ -3154,7 +3154,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yyDollar[2].sval[0] != '.' {
-				yyDollar[2].Errorf("stencil formals must be marked members (.%s)", yyDollar[2].sval)
+				yyDollar[2].Errorf(E0011, "stencil formals must be marked members (.%s)", yyDollar[2].sval)
 			}
 			yyVAL.stencilformal = &StencilFormal{yy: yyDollar[2], Name: yyDollar[2].sval, Type: yyDollar[1].keyword}
 		}
@@ -3164,7 +3164,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yyDollar[2].sval[0] != '.' {
-				yyDollar[2].Errorf("stencil formals must be marked members (.%s)", yyDollar[2].sval)
+				yyDollar[2].Errorf(E0012, "stencil formals must be marked members (.%s)", yyDollar[2].sval)
 			}
 			yyVAL.stencilformal = &StencilFormal{yy: yyDollar[2], Name: yyDollar[2].sval, Type: yyDollar[1].keyword, Default: yyDollar[4].expression}
 		}
@@ -3188,7 +3188,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yyDollar[2].keyword == LIST {
-				yyDollar[2].Errorf("struct fields cannot be of type list")
+				yyDollar[2].Errorf(E0013, "struct fields cannot be of type list")
 			}
 			yyVAL.anything = []*StructFieldDecl{{yy: yyDollar[1], Name: yyDollar[1].sval, Type: yyDollar[2].keyword}}
 		}
@@ -3198,12 +3198,12 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yyDollar[4].keyword == LIST {
-				yyDollar[4].Errorf("struct fields cannot be of type list")
+				yyDollar[4].Errorf(E0014, "struct fields cannot be of type list")
 			}
 			fields := yyDollar[1].anything.([]*StructFieldDecl)
 			for _, f := range fields {
 				if f.Name == yyDollar[3].sval {
-					yyDollar[3].Errorf("duplicate field name %s in struct", yyDollar[3].sval)
+					yyDollar[3].Errorf(E1003, "duplicate field name %s in struct", yyDollar[3].sval)
 					break
 				}
 			}
@@ -3486,7 +3486,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[1].Errorf("multiple variable declarations not allowed in standard mode")
+				yyDollar[1].Errorf(E5010, "multiple variable declarations not allowed in standard mode")
 			}
 			v := &VariableDecl{
 				yy:   yyDollar[1],
@@ -3815,7 +3815,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[1].Errorf("slice operations not allowed in standard mode")
+				yyDollar[1].Errorf(E5011, "slice operations not allowed in standard mode")
 			}
 			yyDollar[2].slice.yy = yyDollar[1]
 			yyDollar[2].slice.Type = yyDollar[1].checkList(yyDollar[1].sval)
@@ -3914,7 +3914,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[2].Errorf("&= not allowed in standard mode")
+				yyDollar[2].Errorf(E5012, "&= not allowed in standard mode")
 			}
 			yyVAL.expression = &Binop{
 				yy:   yyDollar[2],
@@ -3934,7 +3934,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[2].Errorf("|= not allowed in standard mode")
+				yyDollar[2].Errorf(E5013, "|= not allowed in standard mode")
 			}
 			yyVAL.expression = &Binop{
 				yy:   yyDollar[2],
@@ -3954,7 +3954,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[2].Errorf("^= not allowed in standard mode")
+				yyDollar[2].Errorf(E5014, "^= not allowed in standard mode")
 			}
 			yyVAL.expression = &Binop{
 				yy:   yyDollar[2],
@@ -3974,7 +3974,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[2].Errorf("<<= not allowed in standard mode")
+				yyDollar[2].Errorf(E5015, "<<= not allowed in standard mode")
 			}
 			yyVAL.expression = &Binop{
 				yy:   yyDollar[2],
@@ -3994,7 +3994,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[2].Errorf(">>= not allowed in standard mode")
+				yyDollar[2].Errorf(E5016, ">>= not allowed in standard mode")
 			}
 			yyVAL.expression = &Binop{
 				yy:   yyDollar[2],
@@ -4237,7 +4237,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[1].Errorf("slice operations not allowed in standard mode")
+				yyDollar[1].Errorf(E5017, "slice operations not allowed in standard mode")
 			}
 			yyDollar[4].slice.yy = yyDollar[1]
 			yyDollar[4].slice.LHS = yyDollar[2].expression
@@ -4293,7 +4293,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[1].Errorf("typename(expression) cast not allowed in standard mode")
+				yyDollar[1].Errorf(E5018, "typename(expression) cast not allowed in standard mode")
 			}
 			yyVAL.typecast = &Typecast{
 				yy:    yyDollar[1],
@@ -4319,7 +4319,7 @@ yydefault:
 			// it was a syntax error while this lived one level down.
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[1].Errorf("$no_fold not allowed in standard mode")
+				yyDollar[1].Errorf(E5019, "$no_fold not allowed in standard mode")
 			}
 			yyVAL.expression = &NoFold{
 				yy:   yyDollar[1],
@@ -4375,7 +4375,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if len(yyDollar[3].exprlist.Exprs) != 1 {
-				yyDollar[3].Errorf("$len takes exactly 1 argument")
+				yyDollar[3].Errorf(E0015, "$len takes exactly 1 argument")
 			}
 			yyVAL.expression = &Call{
 				yy:         yyDollar[1],
@@ -4389,7 +4389,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[1].Errorf("$used not allowed in standard mode")
+				yyDollar[1].Errorf(E5020, "$used not allowed in standard mode")
 			}
 			yylex.(*yyLex).hasUsed = true
 			yyVAL.expression = &Used{
@@ -4429,7 +4429,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[1].Errorf("slice operations not allowed in standard mode")
+				yyDollar[1].Errorf(E5021, "slice operations not allowed in standard mode")
 			}
 			yyDollar[5].slice.LHS = &Call{
 				yy:         yyDollar[1],
@@ -4445,7 +4445,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			if yylex.(*yyLex).standard() {
-				yyDollar[1].Errorf("slice operations not allowed in standard mode")
+				yyDollar[1].Errorf(E5022, "slice operations not allowed in standard mode")
 			}
 			yyDollar[2].slice.yy = yyDollar[1]
 			yyDollar[2].slice.Type = yyDollar[1].checkSlice(yyDollar[1].sval)
@@ -4471,7 +4471,7 @@ yydefault:
 //line grammar.y:3008
 		{
 			setScope(&yyVAL, yylex, yyDollar)
-			yyDollar[1].Errorf("print is an internal LL function")
+			yyDollar[1].Errorf(E7003, "print is an internal LL function")
 			yyVAL.expression = &Call{
 				yy:         yyDollar[1],
 				Name:       "print",
@@ -4517,7 +4517,7 @@ yydefault:
 			setScope(&yyVAL, yylex, yyDollar)
 			for _, e := range yyDollar[2].exprlist.Exprs {
 				if e.GetType() == LIST {
-					yyDollar[2].Errorf("lists must not contain lists")
+					yyDollar[2].Errorf(E0016, "lists must not contain lists")
 					break
 				}
 			}
@@ -4588,12 +4588,12 @@ yydefault:
 						break
 					}
 				}
-				yyDollar[1].Errorf("invalid type %v in %s.%s\n", lval.Type, yyDollar[1].sval, yyDollar[3].sval)
+				yyDollar[1].Errorf(E0017, "invalid type %v in %s.%s\n", lval.Type, yyDollar[1].sval, yyDollar[3].sval)
 			case VECTOR:
 				switch yyDollar[3].sval {
 				case "x", "y", "z":
 				default:
-					yyDollar[3].Errorf("vector element must be x, y, or z, not %s", yyDollar[3].sval)
+					yyDollar[3].Errorf(E0018, "vector element must be x, y, or z, not %s", yyDollar[3].sval)
 				}
 				yyVAL.expression = &Binop{
 					yy:   yyDollar[2],
@@ -4609,7 +4609,7 @@ yydefault:
 				switch yyDollar[3].sval {
 				case "x", "y", "z", "s":
 				default:
-					yyDollar[3].Errorf("rotation element must be x, y, z, or s, not %s", yyDollar[3].sval)
+					yyDollar[3].Errorf(E0019, "rotation element must be x, y, z, or s, not %s", yyDollar[3].sval)
 				}
 				yyVAL.expression = &Binop{
 					yy:   yyDollar[2],
@@ -4638,7 +4638,7 @@ yydefault:
 					},
 				}
 			default:
-				yyDollar[1].Errorf("invalid type %v in %s.%s\n", lval.Type, yyDollar[1].sval, yyDollar[3].sval)
+				yyDollar[1].Errorf(E0020, "invalid type %v in %s.%s\n", lval.Type, yyDollar[1].sval, yyDollar[3].sval)
 				yyVAL.expression = lval
 			}
 		}

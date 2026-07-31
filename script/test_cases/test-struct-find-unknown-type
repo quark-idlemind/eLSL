@@ -46,7 +46,7 @@ INPUT:
 	    llOwnerSay((string)(e != []));
 	} }
 ERROR:
-	:8:13 unknown struct type "Unknown"
+	E4027: unknown struct type "Unknown"
 
 NAME:	$find two-target form on an undeclared struct type
 INPUT:
@@ -63,4 +63,4 @@ INPUT:
 	    llOwnerSay((string)i);
 	} }
 ERROR:
-	:10:11 unknown struct type "Unknown"
+	E4031: unknown struct type "Unknown"

@@ -43,7 +43,7 @@ func (s *Script) ExpandStencils() {
 			changed = true
 			st, ok := stencils[t.Stencil]
 			if !ok {
-				t.yy.Errorf("%s is not a stencil declared above this instantiation", t.Stencil)
+				t.yy.Errorf(E4042, "%s is not a stencil declared above this instantiation", t.Stencil)
 				break
 			}
 			if bad[t.Stencil] {
@@ -87,31 +87,31 @@ func (s *Script) CheckInstanceUses() {
 		switch t := n.(type) {
 		case *VariableDecl:
 			if instances[t.Name] {
-				t.yy.Errorf("%s is a stencil instance; it cannot be redeclared", t.Name)
+				t.yy.Errorf(E1026, "%s is a stencil instance; it cannot be redeclared", t.Name)
 			}
 		case *Variable:
 			if instances[t.Name] {
-				t.yy.Errorf("%s is a stencil instance; it cannot be redeclared", t.Name)
+				t.yy.Errorf(E1027, "%s is a stencil instance; it cannot be redeclared", t.Name)
 			}
 		case *Label:
 			if instances[t.Name] {
-				t.yy.Errorf("%s is a stencil instance; it cannot be a label", t.Name)
+				t.yy.Errorf(E1028, "%s is a stencil instance; it cannot be a label", t.Name)
 			}
 		case *LValue:
 			if instances[t.Name] {
-				t.yy.Errorf("%s is a stencil instance, not a variable", t.Name)
+				t.yy.Errorf(E1029, "%s is a stencil instance, not a variable", t.Name)
 			}
 		case *Call:
 			if instances[t.Name] {
-				t.yy.Errorf("%s is a stencil instance, not a function", t.Name)
+				t.yy.Errorf(E1030, "%s is a stencil instance, not a function", t.Name)
 				return true
 			}
 			if i := strings.IndexByte(t.Name, '.'); i > 0 && instances[t.Name[:i]] {
 				src := t.yy.Lookup(t.Name)
 				if src == nil {
-					t.yy.Errorf("%s has no member %s", t.Name[:i], t.Name[i:])
+					t.yy.Errorf(E1031, "%s has no member %s", t.Name[:i], t.Name[i:])
 				} else if _, ok := src.Node.(*Function); !ok {
-					t.yy.Errorf("%s is not a function", t.Name)
+					t.yy.Errorf(E1032, "%s is not a function", t.Name)
 				}
 			}
 		}
@@ -145,19 +145,19 @@ func stencilMemberSets(st *Stencil) (formals, members map[string]bool) {
 // lines.  Returns false when the definition is unusable.
 func checkStencil(st *Stencil) (ok bool) {
 	ok = true
-	bad := func(yy *yySymType, format string, args ...interface{}) {
-		yy.Errorf(format, args...)
+	bad := func(yy *yySymType, code int, format string, args ...interface{}) {
+		yy.Errorf(-code, format, args...)
 		ok = false
 	}
 
 	formals, members := stencilMemberSets(st)
 	for _, f := range st.Formals {
 		if members[f.Name] {
-			bad(&f.yy, "stencil member %s redeclares the formal of the same name", f.Name)
+			bad(&f.yy, E1033, "stencil member %s redeclares the formal of the same name", f.Name)
 		}
 		if f.Default != nil {
 			if v := stencilConstValue(f.Default); v == nil {
-				bad(&f.yy, "default for stencil formal %s must be a constant", f.Name)
+				bad(&f.yy, E4043, "default for stencil formal %s must be a constant", f.Name)
 			}
 		}
 	}
@@ -169,23 +169,23 @@ func checkStencil(st *Stencil) (ok bool) {
 		switch t := g.(type) {
 		case *VariableDecl:
 			if !strings.HasPrefix(t.Name, ".") {
-				bad(&t.yy, "unmarked declaration %s in a stencil body (members are declared as .%s)", t.Name, t.Name)
+				bad(&t.yy, E4044, "unmarked declaration %s in a stencil body (members are declared as .%s)", t.Name, t.Name)
 			}
 		case *Function:
 			if !strings.HasPrefix(t.Name, ".") {
-				bad(&t.yy, "unmarked function %s in a stencil body (members are declared as .%s)", t.Name, t.Name)
+				bad(&t.yy, E4045, "unmarked function %s in a stencil body (members are declared as .%s)", t.Name, t.Name)
 			}
 		case *Const:
 			if !strings.HasPrefix(t.Name, ".") {
-				bad(&t.yy, "unmarked $const %s in a stencil body (members are declared as .%s)", t.Name, t.Name)
+				bad(&t.yy, E4046, "unmarked $const %s in a stencil body (members are declared as .%s)", t.Name, t.Name)
 			}
 		case *Comment:
 		case *Stencil:
-			bad(&t.yy, "a stencil may not declare another stencil")
+			bad(&t.yy, E4047, "a stencil may not declare another stencil")
 		case *StencilInstantiation:
-			bad(&t.yy, "a stencil may not instantiate a stencil")
+			bad(&t.yy, E4048, "a stencil may not instantiate a stencil")
 		default:
-			bad(g.YYp(), "%T is not allowed in a stencil body", g)
+			bad(g.YYp(), E4049, "%T is not allowed in a stencil body", g)
 		}
 	}
 
@@ -197,43 +197,43 @@ func checkStencil(st *Stencil) (ok bool) {
 		switch t := n.(type) {
 		case *Variable:
 			if strings.HasPrefix(t.Name, ".") {
-				bad(&t.yy, "a function parameter cannot be a stencil member: %s", t.Name)
+				bad(&t.yy, E4050, "a function parameter cannot be a stencil member: %s", t.Name)
 			}
 		case *VariableDecl:
 			if strings.HasPrefix(t.Name, ".") && !members[t.Name] {
-				bad(&t.yy, "a local variable cannot be a stencil member: %s", t.Name)
+				bad(&t.yy, E4051, "a local variable cannot be a stencil member: %s", t.Name)
 			}
 		case *Label:
 			if strings.HasPrefix(t.Name, ".") {
-				bad(&t.yy, "a label cannot be a stencil member: %s", t.Name)
+				bad(&t.yy, E4052, "a label cannot be a stencil member: %s", t.Name)
 			}
 		case *Jump:
 			if strings.HasPrefix(t.Name, ".") {
-				bad(&t.yy, "a jump target cannot be a stencil member: %s", t.Name)
+				bad(&t.yy, E4053, "a jump target cannot be a stencil member: %s", t.Name)
 			}
 		case *LValue:
 			if strings.HasPrefix(t.Name, ".") && !members[t.Name] && !formals[t.Name] {
-				bad(&t.yy, "stencil %s has no member %s", st.Name, t.Name)
+				bad(&t.yy, E1034, "stencil %s has no member %s", st.Name, t.Name)
 			}
 		case *Call:
 			if strings.HasPrefix(t.Name, ".") && !members[t.Name] {
-				bad(&t.yy, "stencil %s has no member %s", st.Name, t.Name)
+				bad(&t.yy, E1035, "stencil %s has no member %s", st.Name, t.Name)
 			}
 		case *Binop:
 			if assignment[t.Op] {
 				if lv, ok := unwrapExpr(t.Left).(*LValue); ok && formals[lv.Name] {
-					bad(&lv.yy, "cannot assign to stencil formal %s (formals are constants)", lv.Name)
+					bad(&lv.yy, E4054, "cannot assign to stencil formal %s (formals are constants)", lv.Name)
 				}
 			}
 		case *Prefix:
 			if t.Op == INC_OP || t.Op == DEC_OP {
 				if lv, ok := unwrapExpr(t.Right).(*LValue); ok && formals[lv.Name] {
-					bad(&lv.yy, "cannot assign to stencil formal %s (formals are constants)", lv.Name)
+					bad(&lv.yy, E4055, "cannot assign to stencil formal %s (formals are constants)", lv.Name)
 				}
 			}
 		case *Postfix:
 			if lv, ok := unwrapExpr(t.Left).(*LValue); ok && formals[lv.Name] {
-				bad(&lv.yy, "cannot assign to stencil formal %s (formals are constants)", lv.Name)
+				bad(&lv.yy, E4056, "cannot assign to stencil formal %s (formals are constants)", lv.Name)
 			}
 		}
 		return true
@@ -255,7 +255,7 @@ func stencilConstValue(e Expression) Expression {
 // stencilCoerce adapts a constant argument to the formal's declared type:
 // an integer constant is promoted for a float formal and a string constant
 // is accepted for a key formal; anything else must match exactly.
-func stencilCoerce(v Expression, f *StencilFormal, yy *yySymType) Expression {
+func stencilCoerce(v Expression, f *StencilFormal, yy *yySymType, code int) Expression {
 	t := v.GetType()
 	if t == f.Type {
 		return v
@@ -270,7 +270,7 @@ func stencilCoerce(v Expression, f *StencilFormal, yy *yySymType) Expression {
 			return sc
 		}
 	}
-	yy.Errorf("stencil formal %s is %v; the argument is %v", f.Name, f.Type, t)
+	yy.Errorf(-code, "stencil formal %s is %v; the argument is %v", f.Name, f.Type, t)
 	return nil
 }
 
@@ -301,7 +301,7 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 
 	// The instance name must be free, and reserves globally.
 	if src := inst.yy.Lookup(inst.Name); src != nil {
-		inst.yy.Errorf("cannot instantiate %s as %s: %s is already declared%s", st.Name, inst.Name, inst.Name, declaredAt(src.Node))
+		inst.yy.Errorf(E1036, "cannot instantiate %s as %s: %s is already declared%s", st.Name, inst.Name, inst.Name, declaredAt(src.Node))
 		return nil
 	}
 
@@ -311,7 +311,7 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 		args = inst.Args.Exprs
 	}
 	if len(args) > len(st.Formals) {
-		inst.yy.Errorf("too many arguments for stencil %s (%d formals)", st.Name, len(st.Formals))
+		inst.yy.Errorf(E4057, "too many arguments for stencil %s (%d formals)", st.Name, len(st.Formals))
 		return nil
 	}
 	values := map[string]Expression{} // ".base" -> bound constant
@@ -320,16 +320,16 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 		switch {
 		case i < len(args):
 			if v = stencilConstValue(args[i]); v == nil {
-				args[i].YYp().Errorf("stencil argument for %s must be a constant", f.Name)
+				args[i].YYp().Errorf(E4058, "stencil argument for %s must be a constant", f.Name)
 				return nil
 			}
 		case f.Default != nil:
 			v = stencilConstValue(f.Default)
 		default:
-			inst.yy.Errorf("missing argument for stencil formal %s of %s", f.Name, st.Name)
+			inst.yy.Errorf(E4059, "missing argument for stencil formal %s of %s", f.Name, st.Name)
 			return nil
 		}
-		if v = stencilCoerce(v, f, &inst.yy); v == nil {
+		if v = stencilCoerce(v, f, &inst.yy, E4060); v == nil {
 			return nil
 		}
 		values[f.Name] = v

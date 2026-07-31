@@ -261,7 +261,7 @@ func orderHoistedInits(stmts []Statement, decls []*VariableDecl) []Statement {
 		}
 		for j := range deps[i] {
 			if j > i {
-				decls[i].yy.Errorf("global initializer for %s reads %s, which is declared later; move %s above it (initializers with side effects are not reordered)", decls[i].Name, decls[j].Name, decls[j].Name)
+				decls[i].yy.Errorf(E3014, "global initializer for %s reads %s, which is declared later; move %s above it (initializers with side effects are not reordered)", decls[i].Name, decls[j].Name, decls[j].Name)
 				return stmts
 			}
 		}
@@ -295,7 +295,7 @@ func orderHoistedInits(stmts []Statement, decls []*VariableDecl) []Statement {
 			// Everything left is in, or waits on, a cycle.
 			for i := range stmts {
 				if !done[i] {
-					decls[i].yy.Errorf("global initializer for %s is part of a dependency cycle", decls[i].Name)
+					decls[i].yy.Errorf(E3015, "global initializer for %s is part of a dependency cycle", decls[i].Name)
 					break
 				}
 			}
@@ -322,12 +322,12 @@ func (s *Script) CollectInits() {
 			}
 			src := t.yy.Lookup(t.Name)
 			if src == nil {
-				t.yy.Errorf("$init for unknown function %s", t.Name)
+				t.yy.Errorf(E4038, "$init for unknown function %s", t.Name)
 				break
 			}
 			f, ok := src.Node.(*Function)
 			if !ok {
-				t.yy.Errorf("$init for non-function function %s", t.Name)
+				t.yy.Errorf(E4039, "$init for non-function function %s", t.Name)
 				break
 			}
 			if f.Inits == nil {

@@ -60,7 +60,7 @@ func Replace(t, n Node) bool {
 		reparent(n)
 		return true
 	}
-	t.YYp().Errorf("Replace %T, %T (%v) failed\n%v", t, n, t.Parent(), callStack())
+	t.YYp().Errorf(E7035, "Replace %T, %T (%v) failed\n%v", t, n, t.Parent(), callStack())
 	return false
 }
 
@@ -299,12 +299,12 @@ func globalEval(e Expression) Expression {
 		}
 		si, ok2 := t.Start.(*IntConstant)
 		if !ok2 {
-			t.Start.YYp().Errorf("indicies must be integers: %v", t.Start)
+			t.Start.YYp().Errorf(E2023, "indicies must be integers: %v", t.Start)
 			return nil
 		}
 		ei, ok3 := t.Stop.(*IntConstant)
 		if !ok3 {
-			t.Stop.YYp().Errorf("indicies must be integers: %v", t.Stop)
+			t.Stop.YYp().Errorf(E2024, "indicies must be integers: %v", t.Stop)
 			return nil
 		}
 		s, e := si.Val, ei.Val
@@ -316,11 +316,11 @@ func globalEval(e Expression) Expression {
 			e += n
 		}
 		if s < 0 || s >= n || e < 0 || e >= n {
-			t.yy.Errorf("index out of range")
+			t.yy.Errorf(E2025, "index out of range")
 			return nil
 		}
 		if s > e {
-			t.yy.Errorf("index out of order")
+			t.yy.Errorf(E2026, "index out of order")
 			return nil
 		}
 		return &StringConstant{yy: t.yy, Val: sc.Val[s : e+1]}
@@ -621,11 +621,11 @@ func constEval(e Expression) Expression {
 			e += n
 		}
 		if s < 0 || s >= n || e < 0 || e >= n {
-			t.yy.Errorf("index out of range")
+			t.yy.Errorf(E2027, "index out of range")
 			return nil
 		}
 		if s > e {
-			t.yy.Errorf("index out of order")
+			t.yy.Errorf(E2028, "index out of order")
 			return nil
 		}
 		return &StringConstant{yy: t.yy, Val: sc.Val[s : e+1]}
@@ -974,27 +974,27 @@ func (yy *yySymType) checkSlice(name interface{}) KeyWord {
 				kind = STRING
 			}
 		default:
-			yy.Errorf("No type for %T", src.Node)
+			yy.Errorf(E7036, "No type for %T", src.Node)
 		}
 	case Expression:
 		kind = s.GetType()
 	case Node:
-		yy.Errorf("X Cannot slice %T %v\n", name, name)
+		yy.Errorf(E7037, "X Cannot slice %T %v\n", name, name)
 		return 0
 	default:
-		yy.Errorf("internal error: cannot slice %T\n", name)
+		yy.Errorf(E7038, "internal error: cannot slice %T\n", name)
 		return 0
 	}
 
 	switch kind {
 	case 0:
-		yy.Errorf("No type for %s", name)
+		yy.Errorf(E7039, "No type for %s", name)
 		return 0
 	case LIST:
 	case STRING:
 	case STRING_CONSTANT:
 	default:
-		yy.Errorf("slices must be of type string or list")
+		yy.Errorf(E2029, "slices must be of type string or list")
 		return 0
 	}
 	return kind
@@ -1020,13 +1020,13 @@ func (yy *yySymType) checkList(name string) KeyWord {
 	}
 	switch kind {
 	case 0:
-		yy.Errorf("No type for %T %s", src.Node, name)
+		yy.Errorf(E7040, "No type for %T %s", src.Node, name)
 		return 0
 	case LIST:
 	case STRING:
 	default:
-		yy.Errorf("can only assign to list or string slice")
-		yy.Errorf("cannot slice %v", kind)
+		yy.Errorf(E2030, "can only assign to list or string slice")
+		yy.Errorf(E7041, "cannot slice %v", kind)
 		return 0
 	}
 	return kind

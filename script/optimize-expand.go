@@ -15,7 +15,7 @@ func (s *Script) ExpandAlias() {
 			return true
 		}
 		if _, exists := aliases[a.From]; exists {
-			a.yy.Errorf("%s already aliased", a.From)
+			a.yy.Errorf(E1018, "%s already aliased", a.From)
 			return true
 		}
 		aliases[a.From] = a.To
@@ -73,14 +73,14 @@ func (s *Script) ExpandPragmas() {
 			if src := t.yy.Lookup(t.FuncName); src != nil {
 				src.SideEffect = NoSideEffect
 			} else if !generatedSideEffectDecl(t.yy) {
-				t.yy.Errorf("$noSideEffect: unknown identifier %s", t.FuncName)
+				t.yy.Errorf(E1019, "$noSideEffect: unknown identifier %s", t.FuncName)
 			}
 			Replace(t, &EmptyStatement{yy: t.yy})
 		case *HasSideEffectDecl:
 			if src := t.yy.Lookup(t.FuncName); src != nil {
 				src.SideEffect = HasSideEffect
 			} else if !generatedSideEffectDecl(t.yy) {
-				t.yy.Errorf("$hasSideEffect: unknown identifier %s", t.FuncName)
+				t.yy.Errorf(E1020, "$hasSideEffect: unknown identifier %s", t.FuncName)
 			}
 			Replace(t, &EmptyStatement{yy: t.yy})
 		case *DeprecatedDecl:
@@ -92,21 +92,21 @@ func (s *Script) ExpandPragmas() {
 				}
 				s.lexer.deprecatedBy[t.FuncName] = true
 			} else {
-				t.yy.Errorf("$deprecated: unknown identifier %s", t.FuncName)
+				t.yy.Errorf(E1021, "$deprecated: unknown identifier %s", t.FuncName)
 			}
 			Replace(t, &EmptyStatement{yy: t.yy})
 		case *ReferenceDecl:
 			if src := t.yy.Lookup(t.FuncName); src != nil {
 				src.Referenced = true
 			} else {
-				t.yy.Errorf("$reference: unknown identifier %s", t.FuncName)
+				t.yy.Errorf(E1022, "$reference: unknown identifier %s", t.FuncName)
 			}
 			Replace(t, &EmptyStatement{yy: t.yy})
 		case *IdempotentDecl:
 			if src := t.yy.Lookup(t.FuncName); src != nil {
 				src.Idempotent = t.State
 			} else {
-				t.yy.Errorf("$idempotent: unknown identifier %s", t.FuncName)
+				t.yy.Errorf(E1023, "$idempotent: unknown identifier %s", t.FuncName)
 			}
 			Replace(t, &EmptyStatement{yy: t.yy})
 		}
@@ -141,12 +141,12 @@ func (s *Script) ExpandLen() {
 		case *Call:
 			if t.Name == "$char" {
 				if len(t.Parameters) != 1 {
-					t.yy.Errorf("$char requires 1 parameter")
+					t.yy.Errorf(E4034, "$char requires 1 parameter")
 					return false
 				}
 				ic, ok := t.Parameters[0].(*IntConstant)
 				if !ok {
-					t.yy.Errorf("$char requires an integer constant")
+					t.yy.Errorf(E4035, "$char requires an integer constant")
 					return false
 				}
 				// $char(N) IS llChar(N).  $char predates llChar existing in
@@ -192,7 +192,7 @@ func (s *Script) ExpandLen() {
 				// This is an internal error as the parser
 				// already verifies there is one argument to
 				// len.
-				t.yy.Errorf("$len requires 1 parameter")
+				t.yy.Errorf(E4036, "$len requires 1 parameter")
 				return false
 			}
 			p := t.Parameters[0]
@@ -264,7 +264,7 @@ func (s *Script) ExpandLen() {
 			default:
 				// If this ever fires with a Binop argument, see git 2be5880
 				// for removed code that attempted to handle that case.
-				t.yy.Errorf("$len %T does not support type %d", p, p.GetType())
+				t.yy.Errorf(E4037, "$len %T does not support type %d", p, p.GetType())
 				return false
 			}
 			return true
@@ -281,7 +281,7 @@ func (s *Script) ExpandSwitchAndSlice() {
 		switch t := n.(type) {
 		case *Switch:
 			if _, ok := t.Parent().(*Block); !ok {
-				t.yy.Errorf("switch parent is of type %T", t.Parent())
+				t.yy.Errorf(E7016, "switch parent is of type %T", t.Parent())
 				break
 			}
 			Replace(t, t.Expand())
@@ -291,7 +291,7 @@ func (s *Script) ExpandSwitchAndSlice() {
 			if ex != nil {
 				s.changed = true
 				if !Replace(t, ex) {
-					t.yy.Errorf("failed to replace slice")
+					t.yy.Errorf(E7017, "failed to replace slice")
 				}
 			}
 		}
@@ -501,7 +501,7 @@ func (s *Script) ExpandRange() {
 			if ex != nil {
 				s.changed = true
 				if !Replace(t, ex) {
-					t.yy.Errorf("failed to replace slice")
+					t.yy.Errorf(E7018, "failed to replace slice")
 				}
 			}
 		}
@@ -521,7 +521,7 @@ func (s *Script) ExpandLeftToRight() {
 		if ex != nil {
 			s.changed = true
 			if !Replace(t, ex) {
-				t.yy.Errorf("failed to replace if l2r")
+				t.yy.Errorf(E7019, "failed to replace if l2r")
 			}
 		}
 		return true
@@ -558,7 +558,7 @@ func (s *Script) ExpandPureAndIf() {
 		ex := expandL2RAnd(t.Expr, t.Body.(Statement), t.yy)
 		s.changed = true
 		if !Replace(t, ex) {
-			t.yy.Errorf("failed to replace pure-and if")
+			t.yy.Errorf(E7020, "failed to replace pure-and if")
 		}
 		return true
 	})

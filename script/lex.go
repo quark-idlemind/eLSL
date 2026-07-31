@@ -476,6 +476,7 @@ type Error struct {
 	File    string
 	Line    int
 	Column  int
+	Code    int // diagnostic code; ENone for goyacc's own syntax errors
 	Message string
 	Input   []byte
 	Index   int // index into Input where error is recorded
@@ -833,10 +834,27 @@ func (e Error) String() string {
 		loc = indent(fmt.Sprintf("\n----\n%s<ERROR>%s\n----", data[:i], data[i:]))
 	}
 	loc = ""
-	return fmt.Sprintf("%s%d:%d %s%s", path, e.Line, e.Column, e.Message, loc)
+	if e.Code == ENone {
+		// goyacc's own syntax errors carry no code; see Diagnostic-origins.md.
+		return fmt.Sprintf("%s%d:%d %s%s", path, e.Line, e.Column, e.Message, loc)
+	}
+	return fmt.Sprintf("%s%d:%d E%04d: %s%s", path, e.Line, e.Column, e.Code, e.Message, loc)
 }
 
-func (yy *yySymType) Errorf(format string, v ...interface{}) {
+// Errorf records a diagnostic.  code identifies the ORIGIN -- the place that
+// decided to report -- and is unique across the compiler; see
+// LOCAL/Diagnostic-origins.md and diagnostics.go.  A helper that reports on its
+// caller's behalf takes the code as a parameter rather than naming one itself.
+func (yy *yySymType) Errorf(code int, format string, v ...interface{}) {
+	// A NEGATIVE code means a wrapper is reporting for its caller: the origin
+	// is one stack frame further up.  The stored and printed code is always
+	// positive.  This matters for the clash check -- if two callers were given
+	// the SAME code by mistake, attributing both to the wrapper's own line
+	// would hide it, while attributing them to the callers exposes it.
+	depth := 2
+	if code < 0 {
+		code, depth = -code, 3
+	}
 	if yy == nil {
 		fmt.Fprintf(os.Stdout, "FATAL yy:"+format+"\n", v...)
 		return
@@ -845,22 +863,46 @@ func (yy *yySymType) Errorf(format string, v ...interface{}) {
 		fmt.Fprintf(os.Stdout, "FATAL lex:"+format+"\n", v...)
 		return
 	}
+	diagSeen(code, depth)
 	yy.lex.fatal = true
 	yy.lex.errors = append(yy.lex.errors, Error{
 		File:    yy.file,
 		Line:    yy.line,
 		Column:  yy.column,
+		Code:    code,
 		Message: fmt.Sprintf(format, v...),
 		Input:   yy.data,
 		Index:   yy.index,
 	})
 }
 
+// Errorf records a diagnostic from the lexer, where there is no yySymType to
+// carry the position.  Mirrors yyLex.Warnf.  yyLex.Error survives only because
+// goyacc's yyLexer interface requires it.
+func (x *yyLex) Errorf(code int, format string, v ...any) {
+	depth := 2
+	if code < 0 {
+		code, depth = -code, 3
+	}
+	diagSeen(code, depth)
+	x.errors = append(x.errors, Error{
+		File:    x.path,
+		Line:    x.line,
+		Column:  x.col,
+		Code:    code,
+		Message: fmt.Sprintf(format, v...),
+		Input:   x.data,
+		Index:   x.i,
+	})
+	x.fatal = true
+	x.newlines = false
+}
+
 // Lex returns the next token for the parser, or 0 if EOF is hit.
 func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 	if len(x.errors) >= 8 {
 		yylval.lex = x
-		yylval.Errorf("too many errors")
+		yylval.Errorf(E9001, "too many errors")
 		return 0
 	}
 	t := x.nextToken()
@@ -875,7 +917,7 @@ func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 	yylval.index = t.index
 	switch t.kind {
 	case bad:
-		yylval.Errorf("%v", t.err)
+		yylval.Errorf(E9002, "%v", t.err)
 		return 0
 	case integer:
 		// SL saturates an integer literal whose magnitude exceeds 0xFFFFFFFF to
@@ -1307,7 +1349,7 @@ func (x *yyLex) nextToken() (t *token) {
 			return x.nextToken()
 		}
 		if t == nil {
-			x.Error("#repeat missing #endrepeat")
+			x.Errorf(E6001, "#repeat missing #endrepeat")
 			return nil
 		}
 		x.repeat = append(x.repeat, t)
@@ -2100,7 +2142,7 @@ func (x *yyLex) doImport(name string, decode bool) {
 		index:  x.i,
 	}
 
-	yy.Errorf("%s: include not found", name)
+	yy.Errorf(E9003, "%s: include not found", name)
 }
 
 // cppLine returns the next line of text, honoring \ newline.
@@ -2248,7 +2290,7 @@ func (x *yyLex) pragma(pragma string) {
 			delete(x.identifiers, pragma[2:])
 			return
 		}
-		x.Error("Unknown pragma: " + pragma)
+		x.Errorf(E6002, "Unknown pragma: %s", pragma)
 	}
 }
 
@@ -2266,7 +2308,7 @@ func (x *yyLex) cpp() {
 	case "path":
 		name, _ := getQuotedWord(line)
 		if name == "" && false {
-			x.Error("invalid #path " + string(line))
+			x.Errorf(E6003, "invalid #path %s", string(line))
 			return
 		}
 		x.path = name
@@ -2274,7 +2316,7 @@ func (x *yyLex) cpp() {
 		sno, _ := getWord(line)
 		no, err := strconv.Atoi(string(sno))
 		if err != nil || no < 0 {
-			x.Error("invalid #line line number " + string(line))
+			x.Errorf(E6004, "invalid #line line number %s", string(line))
 			return
 		}
 		x.line = no
@@ -2284,7 +2326,7 @@ func (x *yyLex) cpp() {
 		}
 		name, _ := getQuotedWord(line)
 		if name == "" {
-			x.Error("invalid #include path " + string(line))
+			x.Errorf(E6005, "invalid #include path %s", string(line))
 			return
 		}
 		x.doImport(name, false)
@@ -2294,7 +2336,7 @@ func (x *yyLex) cpp() {
 		}
 		name, _ := getQuotedWord(line)
 		if name == "" {
-			x.Error("invalid #import path " + string(line))
+			x.Errorf(E6006, "invalid #import path %s", string(line))
 			return
 		}
 		x.doImport(name, true)
@@ -2304,25 +2346,25 @@ func (x *yyLex) cpp() {
 		}
 		name, line := getWord(line)
 		if len(name) == 0 {
-			x.Error("#define requires a name")
+			x.Errorf(E6007, "#define requires a name")
 			return
 		}
 		if _, ok := x.identifiers[string(name)]; ok {
-			x.Error("#define " + string(name) + " invalid name")
+			x.Errorf(E6008, "#define %s invalid name", string(name))
 			return
 		}
 		if e := validIdentifier(name); e != "" {
-			x.Error("#define " + e)
+			x.Errorf(E6009, "#define %s", e)
 			return
 		}
 		for _, b := range []byte(name[1:]) {
 			if (bTypes[b] & isMiddle) == 0 {
-				x.Error("#define " + string(name) + " invalid name")
+				x.Errorf(E6010, "#define %s invalid name", string(name))
 				return
 			}
 		}
 		if _, ok := x.defines[string(name)]; ok {
-			x.Error("redefined " + string(name))
+			x.Errorf(E6011, "redefined %s", string(name))
 			return
 		}
 		val := make([]byte, len(line)+1)
@@ -2336,11 +2378,11 @@ func (x *yyLex) cpp() {
 		}
 		name, line := getWord(line)
 		if len(line) > 0 || len(name) == 0 {
-			x.Error("Usage: #undef NAME")
+			x.Errorf(E6012, "Usage: #undef NAME")
 			return
 		}
 		if e := validIdentifier(name); e != "" {
-			x.Error("#undef " + e)
+			x.Errorf(E6013, "#undef %s", e)
 			return
 		}
 		delete(x.defines, string(name))
@@ -2351,7 +2393,7 @@ func (x *yyLex) cpp() {
 		}
 		name, _ := getWord(line)
 		if len(name) == 0 {
-			x.Error("#ifdef requires a name")
+			x.Errorf(E6014, "#ifdef requires a name")
 			return
 		}
 		x.modes = append(x.modes, x.mode)
@@ -2360,11 +2402,11 @@ func (x *yyLex) cpp() {
 		}
 	case "else":
 		if len(x.modes) == 0 {
-			x.Error("#else with no #ifdef")
+			x.Errorf(E6015, "#else with no #ifdef")
 			return
 		}
 		if (x.mode & ifElse) != 0 {
-			x.Error("#else already seen")
+			x.Errorf(E6016, "#else already seen")
 			return
 		}
 		x.mode |= ifElse
@@ -2373,24 +2415,24 @@ func (x *yyLex) cpp() {
 		return
 	case "endif":
 		if len(x.modes) == 0 {
-			x.Error("#endif with no #ifdef")
+			x.Errorf(E6017, "#endif with no #ifdef")
 			return
 		}
 		x.mode = x.modes[len(x.modes)-1]
 		x.modes = x.modes[:len(x.modes)-1]
 	case "error":
 		if x.mode&ifToss == 0 {
-			x.Error("ERROR: " + string(line))
+			x.Errorf(E6018, "ERROR: %s", string(line))
 		}
 	case "repeat":
 		if x.repcnt > 0 {
-			x.Error("#repeat within a #repeat")
+			x.Errorf(E6019, "#repeat within a #repeat")
 			return
 		}
 		w, _ := getWord(line)
 		ntimes, err := strconv.Atoi(string(w))
 		if err != nil || ntimes <= 0 {
-			x.Error("#repeat: invalid count: " + string(w))
+			x.Errorf(E6020, "#repeat: invalid count: %s", string(w))
 			return
 		}
 		x.repdex = 0
@@ -2400,7 +2442,7 @@ func (x *yyLex) cpp() {
 	case "endrepeat":
 		x.repuse = true
 	default:
-		x.Error("unknown directive: #" + string(cmd))
+		x.Errorf(E6021, "unknown directive: #%s", string(cmd))
 	}
 }
 

@@ -871,7 +871,7 @@ func mathBinop(t *Binop) bool {
 				// x / c  ->  x * (1/c)  (float/vector divisor)
 				v := *right.Float()
 				if v.Val == 0 {
-					t.yy.Errorf("divide by 0")
+					t.yy.Errorf(E9101, "divide by 0")
 					return false
 				}
 				if v.Val == 1 {
@@ -906,7 +906,7 @@ func mathBinop(t *Binop) bool {
 					// time.  The optimizer must not silently emit code it
 					// knows will crash with a Math Error at runtime, so
 					// this is a hard compile error, as it was before E5.
-					t.yy.Errorf("divide by 0")
+					t.yy.Errorf(E9102, "divide by 0")
 					return false
 				}
 				if i.Val == 1 {

@@ -73,11 +73,11 @@ func (s *Script) CheckStates() {
 				return true
 			}
 			if !defined[sw.Name] {
-				sw.yy.Errorf("state %s is not defined", sw.Name)
+				sw.yy.Errorf(E1025, "state %s is not defined", sw.Name)
 				return true
 			}
 			if inFunction && !shieldedFromStateCheck(sw, chain) {
-				sw.yy.Errorf("state %s: a global function may not change state here -- SL accepts it only inside an if (without else) or a loop body; or mark the function $inline", sw.Name)
+				sw.yy.Errorf(E4041, "state %s: a global function may not change state here -- SL accepts it only inside an if (without else) or a loop body; or mark the function $inline", sw.Name)
 			}
 			return true
 		})
@@ -212,7 +212,7 @@ func (s *Script) ShieldStateChanges() {
 				Body: &Block{yy: sw.yy},
 			}
 			if !Replace(sw, wrapper) {
-				sw.yy.Errorf("internal error: could not shield state %s", sw.Name)
+				sw.yy.Errorf(E7023, "internal error: could not shield state %s", sw.Name)
 				continue
 			}
 			wrapper.Body.(*Block).Statements = []Statement{sw}

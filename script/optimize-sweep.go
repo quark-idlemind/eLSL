@@ -311,7 +311,7 @@ func Sweep(n Node) {
 				}
 			}
 		}
-		t.yy.Errorf("Unable to find jump target %s", t.Name)
+		t.yy.Errorf(E7024, "Unable to find jump target %s", t.Name)
 	}
 }
 

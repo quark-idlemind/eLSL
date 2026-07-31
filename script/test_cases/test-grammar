@@ -76,7 +76,7 @@ INPUT:
 		$error("foo-error") ;
 	}
 ERROR:
-	error string:2:1 foo-error
+	error string:2:1 E9999: foo-error
 
 NAME:	multiple statements
 INPUT:

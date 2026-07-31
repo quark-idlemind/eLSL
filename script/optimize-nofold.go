@@ -118,7 +118,7 @@ func (s *Script) CheckNoFold(before noFoldCensus) {
 	if bypassed == 0 {
 		return
 	}
-	before.where.Errorf("internal error: %d $no_fold barrier(s) were bypassed during "+
+	before.where.Errorf(E7021, "internal error: %d $no_fold barrier(s) were bypassed during "+
 		"optimization -- the guarded expression is still in the tree but its wrapper is "+
 		"gone, so any test relying on those barriers is now silently a constant-fold test",
 		bypassed)

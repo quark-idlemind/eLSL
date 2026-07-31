@@ -26,10 +26,10 @@ func (s *Script) CheckYY() {
 	// Must not call s.bailOnFailure()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		if n.YYp().lex == nil {
-			s.yy.Errorf("Missing lex in %T", n)
+			s.yy.Errorf(E7005, "Missing lex in %T", n)
 		}
 		if n.YYp().scope == nil {
-			s.yy.Errorf("Missing scope in %T", n)
+			s.yy.Errorf(E7006, "Missing scope in %T", n)
 		}
 		return true
 	})
@@ -57,7 +57,7 @@ func (s *Script) BasicChecks() {
 		case *VariableDecl:
 			if t.Type == 0 && t.Value != nil {
 				if _, ok := t.Parent().(*AStatement); !ok {
-					n.YYp().Errorf("%s := %v may not be used as an expression", t.Name, t.Value)
+					n.YYp().Errorf(E3001, "%s := %v may not be used as an expression", t.Name, t.Value)
 				}
 				t.Type = t.Value.GetType()
 			}
@@ -83,18 +83,18 @@ func (s *Script) BasicChecks() {
 						Replace(t, cloneExpr(v.Value))
 						return true
 					default:
-						t.yy.Errorf("%s: not a variable, is %T %v", t.Name, v, v)
+						t.yy.Errorf(E1004, "%s: not a variable, is %T %v", t.Name, v, v)
 						return true
 					}
 				}
 				t.Source = src
 			}
 			if t.Source == nil {
-				t.yy.Errorf("%s: undefined", n)
+				t.yy.Errorf(E1005, "%s: undefined", n)
 				return true
 			}
 			if t.Source.Node == nil {
-				t.yy.Errorf("%s: nil node", n)
+				t.yy.Errorf(E7007, "%s: nil node", n)
 				return true
 			}
 			if t.Type == 0 {
@@ -103,11 +103,11 @@ func (s *Script) BasicChecks() {
 		case *IReturn:
 			switch {
 			case f == nil:
-				n.YYp().Errorf("$return in event handler %s: $return is only valid in a void $inline function", e.Name)
+				n.YYp().Errorf(E4002, "$return in event handler %s: $return is only valid in a void $inline function", e.Name)
 			case !f.Inlined:
-				n.YYp().Errorf("$return in non-inlined function %s(): $return is only valid in a void $inline function (use a plain return)", f.Name)
+				n.YYp().Errorf(E4003, "$return in non-inlined function %s(): $return is only valid in a void $inline function (use a plain return)", f.Name)
 			case f.Return != 0:
-				n.YYp().Errorf("$return in value-returning $inline function %s() (returns %v): $return is only valid in a void $inline function (use `return expr;`)", f.Name, f.Return)
+				n.YYp().Errorf(E4004, "$return in value-returning $inline function %s() (returns %v): $return is only valid in a void $inline function (use `return expr;`)", f.Name, f.Return)
 			default:
 			}
 		case *Return:
@@ -118,15 +118,15 @@ func (s *Script) BasicChecks() {
 			if t.Expr != nil {
 				ret = t.Expr.GetType()
 				if ret == 0 {
-					n.YYp().Errorf("void expression %T %v", t.Expr, t.Expr)
+					n.YYp().Errorf(E3002, "void expression %T %v", t.Expr, t.Expr)
 				}
 			}
 			switch {
 			case e != nil && ret != 0:
-				n.YYp().Errorf("event handler %s has a %v return", e.Name, ret)
+				n.YYp().Errorf(E3003, "event handler %s has a %v return", e.Name, ret)
 			case e != nil:
 			case !checkTypes(f.Return, ret):
-				n.YYp().Errorf("%v %s() has %v return", f.Return, f.Name, ret)
+				n.YYp().Errorf(E3004, "%v %s() has %v return", f.Return, f.Name, ret)
 			}
 		case *Switch:
 			// $returnSwitch makes each case return from the enclosing
@@ -137,7 +137,7 @@ func (s *Script) BasicChecks() {
 			// message rather than letting the synthesized bare returns surface
 			// as a confusing "return type is <T>, got void".
 			if m == SelfFirst && t.Mode == RSWITCH && f != nil && f.Return != 0 {
-				t.yy.Errorf("$returnSwitch is not valid in a value-returning function; use $switch")
+				t.yy.Errorf(E4005, "$returnSwitch is not valid in a value-returning function; use $switch")
 			}
 			var cases []*Case
 
@@ -145,7 +145,7 @@ func (s *Script) BasicChecks() {
 			for _, c := range t.Cases {
 				if len(c.Exprs) == 0 {
 					if t.Default != nil {
-						c.yy.Errorf("two default cases")
+						c.yy.Errorf(E3005, "two default cases")
 					}
 					t.Default = c
 					continue
@@ -173,9 +173,9 @@ func (s *Script) CheckSwitchesAndSlices() {
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch n.(type) {
 		case *Switch:
-			n.YYp().Errorf("unexpanded switch")
+			n.YYp().Errorf(E7008, "unexpanded switch")
 		case *Slice:
-			n.YYp().Errorf("unexpanded slice")
+			n.YYp().Errorf(E7009, "unexpanded slice")
 		}
 		return true
 	})
@@ -294,14 +294,14 @@ func (s *Script) CheckSources() {
 			t.Source = src
 		case *Function:
 			if t.Source == nil {
-				t.yy.Errorf("Function %s has no source", t.Name)
+				t.yy.Errorf(E7010, "Function %s has no source", t.Name)
 			}
 			return true
 		default:
 			return true
 		}
 		if src == nil {
-			n.YYp().Errorf("Failed to find source for %v", n)
+			n.YYp().Errorf(E7011, "Failed to find source for %v", n)
 		}
 		return true
 	})
@@ -319,7 +319,7 @@ func (s *Script) CheckReturns() {
 			continue
 		}
 		if !returns(f.Body) {
-			f.yy.Errorf("%s: missing return statement", f.Name)
+			f.yy.Errorf(E3006, "%s: missing return statement", f.Name)
 		}
 	}
 }
@@ -361,7 +361,7 @@ func (s *Script) CheckReturnTypes() {
 			// returns were both legal but differently typed
 			// (`if (c) return 1; return 2.5;`).
 			if !checkTypes(f.Return, rt) {
-				r.yy.Errorf("%s: return type is %v, got %v", f.Name, f.Return, rt)
+				r.yy.Errorf(E2001, "%s: return type is %v, got %v", f.Name, f.Return, rt)
 			}
 			return false
 		})
@@ -374,7 +374,7 @@ func (s *Script) CheckErrors() {
 	defer s.bailOnFailure()
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		if c, ok := n.(*Call); ok && c.Name == "$error" {
-			c.yy.Errorf("%s", c.Parameters[0].(*StringConstant).Val)
+			c.yy.Errorf(E9999, "%s", c.Parameters[0].(*StringConstant).Val)
 		}
 		return true
 	})
@@ -436,7 +436,7 @@ func (s *Script) RejectErrorsNoOpt() {
 	defer s.bailOnFailure()
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		if c, ok := n.(*Call); ok && c.Name == "$error" {
-			c.yy.Errorf("$error requires optimization; it cannot be used under #pragma no-optimize")
+			c.yy.Errorf(E4006, "$error requires optimization; it cannot be used under #pragma no-optimize")
 		}
 		return true
 	})
@@ -473,7 +473,7 @@ func (s *Script) CheckGlobalConstants() {
 			decl.Value = v
 			continue
 		}
-		decl.Value.YYp().Errorf("%s not assigned constant value", decl.Name)
+		decl.Value.YYp().Errorf(E3007, "%s not assigned constant value", decl.Name)
 	}
 }
 
@@ -770,7 +770,7 @@ func coerceStringConcat(t *Binop) (changed, handled bool) {
 		return false, false
 	}
 	if t.yy.lex != nil && t.yy.lex.standard() {
-		t.yy.Errorf("implicit conversion of %v to string is an eLSL extension: "+
+		t.yy.Errorf(E3008, "implicit conversion of %v to string is an eLSL extension: "+
 			"use an explicit (string) cast in standard mode", other.GetType())
 		return false, true
 	}
@@ -805,23 +805,23 @@ func (s *Script) CheckUndefined() {
 	s.reparentIfNeeded()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		if n.YYp().lex == nil {
-			s.yy.Errorf("%d: %T s has no lexor", n.YYp().line, n)
+			s.yy.Errorf(E7012, "%d: %T s has no lexor", n.YYp().line, n)
 			return false
 		}
 		switch t := n.(type) {
 		case *Call:
 			src := t.yy.Lookup(t.Name)
 			if src == nil {
-				t.yy.Errorf("%s: undefined", t.Name)
+				t.yy.Errorf(E1006, "%s: undefined", t.Name)
 				return true
 			}
 			f, ok := src.Node.(*Function)
 			if !ok {
-				t.yy.Errorf("call of non-function %s", t.Name)
+				t.yy.Errorf(E1007, "call of non-function %s", t.Name)
 				return true
 			}
 			if len(t.Parameters) != len(f.Parameters) {
-				t.yy.Errorf("%s takes %d parameters, passed %d", t.Name, len(f.Parameters), len(t.Parameters))
+				t.yy.Errorf(E2002, "%s takes %d parameters, passed %d", t.Name, len(f.Parameters), len(t.Parameters))
 				return true
 			}
 			if t.Name == "_ListIndex" && len(t.Parameters) == 2 {
@@ -841,12 +841,12 @@ func (s *Script) CheckUndefined() {
 				// Now relook us up as llListFindList.
 				src = t.yy.Lookup(t.Name)
 				if src == nil {
-					t.yy.Errorf("%s: undefined", t.Name)
+					t.yy.Errorf(E1008, "%s: undefined", t.Name)
 					return true
 				}
 				f, ok = src.Node.(*Function)
 				if !ok {
-					t.yy.Errorf("call of non-function %s", t.Name)
+					t.yy.Errorf(E1009, "call of non-function %s", t.Name)
 					return true
 				}
 			}
@@ -854,20 +854,20 @@ func (s *Script) CheckUndefined() {
 				w := f.Parameters[i]
 				switch {
 				case g == nil:
-					t.yy.Errorf("%s parameter %d is nil", t.Name, i)
+					t.yy.Errorf(E7013, "%s parameter %d is nil", t.Name, i)
 				case w == nil:
-					t.yy.Errorf("%s function parameter %d is nil", f.Name, i)
+					t.yy.Errorf(E7014, "%s function parameter %d is nil", f.Name, i)
 				case w.Type == VOID:
 					// A void can take on any value
 				case !checkTypes(w.Type, g.GetType()):
-					t.yy.Errorf("%s parameter `%v %s' passed %v %v", t.Name, w.Type, w.Name, g.GetType(), g)
+					t.yy.Errorf(E2003, "%s parameter `%v %s' passed %v %v", t.Name, w.Type, w.Name, g.GetType(), g)
 				}
 			}
 		case *VariableDecl:
 			if t.Value != nil && t.Type != 0 {
 				vt := t.Value.GetType()
 				if vt != 0 && !checkTypes(t.Type, vt) {
-					t.yy.Errorf("%v initialized with %v: type mismatch", t.Type, vt)
+					t.yy.Errorf(E2004, "%v initialized with %v: type mismatch", t.Type, vt)
 				}
 			}
 		case *Binop:
@@ -880,7 +880,7 @@ func (s *Script) CheckUndefined() {
 				// the grammar rejects a bare literal like `5 = 3` outright.
 				// Report it clearly instead of letting "3.14159 = 4.0" fall
 				// through to the re-parse safety net as an internal error.
-				t.yy.Errorf("cannot assign to a constant")
+				t.yy.Errorf(E3009, "cannot assign to a constant")
 				return true
 			}
 			lt, rt := t.Left.GetType(), t.Right.GetType()
@@ -894,16 +894,16 @@ func (s *Script) CheckUndefined() {
 					}
 					return true
 				}
-				t.yy.Errorf("%v %v %v: invalid type combination\n%v", lt, t.Op, rt, t.Parent())
+				t.yy.Errorf(E2005, "%v %v %v: invalid type combination\n%v", lt, t.Op, rt, t.Parent())
 			}
 		case *Postfix:
 			if (t.Op == INC_OP || t.Op == DEC_OP) && isLiteralConstant(t.Left) {
-				t.yy.Errorf("cannot %s a constant", incDecVerb(t.Op))
+				t.yy.Errorf(E3010, "cannot %s a constant", incDecVerb(t.Op))
 				return true
 			}
 		case *Prefix:
 			if (t.Op == INC_OP || t.Op == DEC_OP) && isLiteralConstant(t.Right) {
-				t.yy.Errorf("cannot %s a constant", incDecVerb(t.Op))
+				t.yy.Errorf(E3011, "cannot %s a constant", incDecVerb(t.Op))
 				return true
 			}
 		}

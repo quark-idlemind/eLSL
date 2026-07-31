@@ -130,7 +130,7 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 				for p.Parent() != Node(b) {
 					p = p.Parent()
 					if p == nil {
-						b.yy.Errorf("internal error: statement not in the block")
+						b.yy.Errorf(E7026, "internal error: statement not in the block")
 						return true
 					}
 					// Walk up to the block that is the scope of the variable.
@@ -546,7 +546,7 @@ func (s *Script) CheckVars() {
 					if _, ok := g.(Elider); ok {
 						s.elide(g, "")
 					} else {
-						t.YYp().Errorf("Eliding type %T", g)
+						t.YYp().Errorf(E7027, "Eliding type %T", g)
 					}
 					changed = true
 					break

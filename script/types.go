@@ -425,13 +425,13 @@ func makeSafe(e Expression) Expression {
 	return e
 }
 
-func (c *Case) ExpandWith(e Expression) Expression {
+func (c *Case) ExpandWith(e Expression, code int) Expression {
 	if e == nil {
 		if len(c.Exprs) == 1 {
 			return c.Exprs[0]
 		}
 		if len(c.Exprs) == 0 {
-			c.yy.Errorf("No expressions!")
+			c.yy.Errorf(-code, "No expressions!")
 			return nil
 		}
 		e = makeSafe(c.Exprs[0])
@@ -488,7 +488,7 @@ func (c *Case) AsBlock(mode int32) *Block {
 			Statements: append(c.Statements.Statements, &Return{yy: c.yy}),
 		}
 	default:
-		c.yy.Errorf("Unuspported type %v", mode)
+		c.yy.Errorf(E2012, "Unuspported type %v", mode)
 		return &Block{
 			yy:         c.yy,
 			Statements: c.Statements.Statements,
@@ -1981,7 +1981,7 @@ func (r *Range) Expand() Statement {
 			default:
 				// Binding it anyway would emit an identifier that does not
 				// exist in the output (e.g. a function name used bare).
-				lv.yy.Errorf("%s: not a variable, is %T %v", lv.Name, v, v)
+				lv.yy.Errorf(E1054, "%s: not a variable, is %T %v", lv.Name, v, v)
 			}
 		}
 	}
@@ -2005,7 +2005,7 @@ func (r *Range) Expand() Statement {
 					if r.Reverse {
 						kw = "$egnar"
 					}
-					r.yy.Errorf("%s over struct array %q takes no stride or start index; write %s(%s)", kw, lv.Name, kw, lv.Name)
+					r.yy.Errorf(E4062, "%s over struct array %q takes no stride or start index; write %s(%s)", kw, lv.Name, kw, lv.Name)
 					// Fall back to the plain form so expansion does not also
 					// emit the broken strided code on top of the error.
 					r.Stride = nil
@@ -2463,7 +2463,7 @@ Loop:
 		case *AStatement:
 		case *Block:
 			s.RType = s.Type
-			// s.yy.Errorf("could not find type of slice")
+			// s.yy.Errorf(E7029, "could not find type of slice")
 			break Loop
 		case *If:
 			if me == t.Expr {
@@ -2488,7 +2488,7 @@ Loop:
 			case t.Right:
 				s.RType = t.Left.GetType()
 			default:
-				s.yy.Errorf("%s", "I am neither right nor left!"+Newline)
+				s.yy.Errorf(E7030, "%s", "I am neither right nor left!"+Newline)
 			}
 		case *Slice:
 			if me == t.Start || me == t.Stop {
@@ -2501,11 +2501,11 @@ Loop:
 		parent = parent.Parent()
 	}
 	if t := s.Start.GetType(); t != INTEGER {
-		s.Start.YYp().Errorf("indicies must be integers, not %v (%v)", t, s)
+		s.Start.YYp().Errorf(E2013, "indicies must be integers, not %v (%v)", t, s)
 		return nil
 	}
 	if t := s.Stop.GetType(); t != INTEGER {
-		s.Stop.YYp().Errorf("indicies must be integers, not %v (%v)", t, s)
+		s.Stop.YYp().Errorf(E2014, "indicies must be integers, not %v (%v)", t, s)
 		return nil
 	}
 
@@ -2516,17 +2516,17 @@ Loop:
 	case LIST:
 	case STRING:
 	default:
-		s.yy.Errorf("cannot slice type %v", left)
+		s.yy.Errorf(E7031, "cannot slice type %v", left)
 		return nil
 	}
 	if s.Value != nil {
 		right = s.Value.GetType()
 		switch {
 		case left == LIST && right == 0:
-			s.yy.Errorf("invalid member assignment: %v", s.RType)
+			s.yy.Errorf(E2015, "invalid member assignment: %v", s.RType)
 			return nil
 		case (left == STRING || left == STRING_CONSTANT) && right != STRING:
-			s.yy.Errorf("invalid string assignment: %v", s.RType)
+			s.yy.Errorf(E2016, "invalid string assignment: %v", s.RType)
 			return nil
 		}
 	}
@@ -2541,7 +2541,7 @@ Loop:
 	// is left aliased -- duplicating its evaluation is harmless.
 	if left == LIST && s.Value != nil && s.Start == s.Stop &&
 		!indexIsSimpleMath(s.Start) {
-		s.Start.YYp().Errorf("list slice assignment index has potential side effects; hoist it to a temporary variable: %v", s.Start)
+		s.Start.YYp().Errorf(E2017, "list slice assignment index has potential side effects; hoist it to a temporary variable: %v", s.Start)
 		return nil
 	}
 
@@ -2611,7 +2611,7 @@ Loop:
 			name = "llList2Key"
 			ret = LLKEY
 		default:
-			s.yy.Errorf("invalid member assignment: %v", s.RType)
+			s.yy.Errorf(E2018, "invalid member assignment: %v", s.RType)
 		}
 		c := &Call{
 			yy:     s.yy,
@@ -2625,7 +2625,7 @@ Loop:
 		if s.RType == LIST {
 			c.Parameters = append(c.Parameters, s.Stop)
 		} else if s.Stop != s.Start {
-			s.Stop.YYp().Errorf("only a single index value allowed %v[%v:%v]", s.LHS, s.Stop, s.Start)
+			s.Stop.YYp().Errorf(E2019, "only a single index value allowed %v[%v:%v]", s.LHS, s.Stop, s.Start)
 		}
 		return c
 	case left == STRING && right != 0:
@@ -2677,7 +2677,7 @@ Loop:
 		// hoisted, so error rather than double-evaluate.  A pure simple-math
 		// index is left duplicated -- harmless.
 		if !indexIsSimpleMath(s.Start) {
-			s.Start.YYp().Errorf("string slice assignment index has potential side effects; hoist it to a temporary variable: %v", s.Start)
+			s.Start.YYp().Errorf(E2020, "string slice assignment index has potential side effects; hoist it to a temporary variable: %v", s.Start)
 			return nil
 		}
 		return &Binop{
@@ -2726,7 +2726,7 @@ Loop:
 			},
 		}
 	default:
-		s.yy.Errorf("unexpected slice combination of %v and %v", left, right)
+		s.yy.Errorf(E2021, "unexpected slice combination of %v and %v", left, right)
 		return nil
 	}
 }
@@ -2876,7 +2876,7 @@ func (s *Switch) Expand() Statement {
 		return nil
 	}
 	if s.Mode == ISWITCH && s.Default != nil {
-		s.Default.yy.Errorf("default statement in ifSwitch")
+		s.Default.yy.Errorf(E2022, "default statement in ifSwitch")
 	}
 	if len(s.Cases) == 0 {
 		return s.Default.AsBlock(s.Mode)
@@ -2932,7 +2932,7 @@ func (s *Switch) Expand() Statement {
 		for _, c := range s.Cases {
 			b.Statements = append(b.Statements, &If{
 				yy:   c.yy,
-				Expr: c.ExpandWith(expr),
+				Expr: c.ExpandWith(expr, E7032),
 				Body: c.AsBlock(s.Mode),
 			})
 		}
@@ -2940,7 +2940,7 @@ func (s *Switch) Expand() Statement {
 		for _, c := range s.Cases {
 			b.Statements = append(b.Statements, &If{
 				yy:   c.yy,
-				Expr: c.ExpandWith(expr),
+				Expr: c.ExpandWith(expr, E7033),
 				Body: c.AsBlock(s.Mode),
 			})
 		}
@@ -2952,7 +2952,7 @@ func (s *Switch) Expand() Statement {
 		for _, c := range s.Cases {
 			nif := &If{
 				yy:   c.yy,
-				Expr: c.ExpandWith(expr),
+				Expr: c.ExpandWith(expr, E7034),
 				Body: c.AsBlock(s.Mode),
 			}
 			if fif == nil {

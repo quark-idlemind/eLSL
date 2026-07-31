@@ -46,7 +46,7 @@ func (s *Script) FixContinues() {
 				return true
 			}
 		}
-		c.yy.Errorf("$continue not in for, do, or while")
+		c.yy.Errorf(E4007, "$continue not in for, do, or while")
 		return true
 	})
 }

@@ -89,17 +89,17 @@ func (s *Script) CheckLabels() {
 			switch t := n.(type) {
 			case *Label:
 				if seen[t.Name] {
-					t.yy.Errorf("duplicate label %s in one event or function", t.Name)
+					t.yy.Errorf(E1024, "duplicate label %s in one event or function", t.Name)
 				}
 				seen[t.Name] = true
 			case *Jump:
 				src := t.yy.Lookup(t.Name)
 				if src == nil {
-					t.yy.Errorf("jump target %s not found in this or an enclosing scope", t.Name)
+					t.yy.Errorf(E3016, "jump target %s not found in this or an enclosing scope", t.Name)
 					return true
 				}
 				if _, ok := src.Node.(*Label); !ok {
-					t.yy.Errorf("jump target %s is not a label", t.Name)
+					t.yy.Errorf(E3017, "jump target %s is not a label", t.Name)
 				}
 			}
 			return true
@@ -438,7 +438,7 @@ func (s *Script) FixBreaks() {
 				panic("There should be no switches")
 			}
 		}
-		b.yy.Errorf("$break not in for, do, while, or $switch")
+		b.yy.Errorf(E4040, "$break not in for, do, while, or $switch")
 		return true
 	})
 }

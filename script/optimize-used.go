@@ -51,7 +51,7 @@ func (s *Script) CheckUsed() {
 	funcs := s.userFuncs()
 	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 		if u, ok := n.(*Used); ok && !funcs[u.Name] {
-			u.yy.Errorf("$used(%s): no such user function", u.Name)
+			u.yy.Errorf(E4061, "$used(%s): no such user function", u.Name)
 		}
 		return true
 	})

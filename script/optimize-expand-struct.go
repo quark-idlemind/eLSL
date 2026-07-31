@@ -20,12 +20,12 @@ func (s *Script) ResolveStructArrayRefs() {
 	resolve := func(yy yySymType, lval *LValue) (string, bool) {
 		src := yy.Lookup(lval.Name)
 		if src == nil {
-			yy.Errorf("%s: undefined", lval.Name)
+			yy.Errorf(E1011, "%s: undefined", lval.Name)
 			return "", false
 		}
 		structName, isArray := structNodeInfo(src.Node)
 		if structName == "" || !isArray {
-			yy.Errorf("%s: not a struct array variable", lval.Name)
+			yy.Errorf(E4008, "%s: not a struct array variable", lval.Name)
 			return "", false
 		}
 		// Backfill the backing LValue's source/type so later passes see a
@@ -87,7 +87,7 @@ func (s *Script) ResolveFieldRefs() {
 		}
 		src := lval.yy.Lookup(lval.Name)
 		if src == nil {
-			lval.yy.Errorf("%s: undefined", lval.Name)
+			lval.yy.Errorf(E1012, "%s: undefined", lval.Name)
 			return true
 		}
 		// Only a variable can carry a field.  Mirror newLValue's parse-time
@@ -105,7 +105,7 @@ func (s *Script) ResolveFieldRefs() {
 			member := lval.Name + "." + field.Name
 			msrc := lval.yy.Lookup(member)
 			if msrc == nil {
-				lval.yy.Errorf("%s has no member .%s", lval.Name, field.Name)
+				lval.yy.Errorf(E1013, "%s has no member .%s", lval.Name, field.Name)
 				return true
 			}
 			switch mn := msrc.Node.(type) {
@@ -121,16 +121,16 @@ func (s *Script) ResolveFieldRefs() {
 				// value exactly as a parse-time const reference would.
 				Replace(b, cloneExpr(mn.Value))
 			case *Function:
-				lval.yy.Errorf("%s is a function; it must be called", member)
+				lval.yy.Errorf(E1014, "%s is a function; it must be called", member)
 			default:
-				lval.yy.Errorf("%s: not a variable, is %T", member, mn)
+				lval.yy.Errorf(E1015, "%s: not a variable, is %T", member, mn)
 			}
 			return true
 		case *Const:
-			lval.yy.Errorf("%s: not a variable %v", lval.Name, v.Value.GetType())
+			lval.yy.Errorf(E1016, "%s: not a variable %v", lval.Name, v.Value.GetType())
 			return true
 		default:
-			lval.yy.Errorf("%s: not a variable, is %T %v", lval.Name, v, v)
+			lval.yy.Errorf(E1017, "%s: not a variable, is %T %v", lval.Name, v, v)
 			return true
 		}
 		lval.Source = src
@@ -140,12 +140,12 @@ func (s *Script) ResolveFieldRefs() {
 		switch lval.Type {
 		case VECTOR:
 			if field.Name != "x" && field.Name != "y" && field.Name != "z" {
-				field.yy.Errorf("vector element must be x, y, or z, not %s", field.Name)
+				field.yy.Errorf(E3012, "vector element must be x, y, or z, not %s", field.Name)
 			}
 			field.Type = FLOAT
 		case QUATERNION:
 			if field.Name != "x" && field.Name != "y" && field.Name != "z" && field.Name != "s" {
-				field.yy.Errorf("rotation element must be x, y, z, or s, not %s", field.Name)
+				field.yy.Errorf(E3013, "rotation element must be x, y, z, or s, not %s", field.Name)
 			}
 			field.Type = FLOAT
 		case LIST:
@@ -153,7 +153,7 @@ func (s *Script) ResolveFieldRefs() {
 			// var[i].Field); error if it is a plain list, not a struct.
 			structName, isArray := structNodeInfo(src.Node)
 			if structName == "" || isArray {
-				lval.yy.Errorf("invalid type %v in %s.%s", lval.Type, lval.Name, field.Name)
+				lval.yy.Errorf(E2006, "invalid type %v in %s.%s", lval.Type, lval.Name, field.Name)
 				return true
 			}
 			Replace(b, &StructFieldRef{
@@ -163,7 +163,7 @@ func (s *Script) ResolveFieldRefs() {
 				StructName: structName,
 			})
 		default:
-			lval.yy.Errorf("invalid type %v in %s.%s", lval.Type, lval.Name, field.Name)
+			lval.yy.Errorf(E2007, "invalid type %v in %s.%s", lval.Type, lval.Name, field.Name)
 		}
 		return true
 	})
@@ -230,7 +230,7 @@ func (s *Script) ExpandStructs() {
 				case *StructLiteral:
 					// Standalone literal (e.g., RHS of list +=).
 					if t.StructName == "" {
-						t.yy.Errorf("$struct literal without type name")
+						t.yy.Errorf(E4009, "$struct literal without type name")
 						return true
 					}
 					lowered := s.buildStructList(t, false)
@@ -294,7 +294,7 @@ func (s *Script) ExpandStructs() {
 func (s *Script) lowerStructVarDecl(v *VariableDecl) bool {
 	st := s.Structs[v.StructName]
 	if st == nil {
-		v.yy.Errorf("unknown struct type %q", v.StructName)
+		v.yy.Errorf(E4010, "unknown struct type %q", v.StructName)
 		v.StructName = ""
 		return true
 	}
@@ -319,14 +319,14 @@ func (s *Script) lowerStructVarDecl(v *VariableDecl) bool {
 			for _, elem := range initList.Exprs {
 				sl, ok := elem.(*StructLiteral)
 				if !ok {
-					v.yy.Errorf("struct array initializer must contain struct literals")
+					v.yy.Errorf(E4011, "struct array initializer must contain struct literals")
 					continue
 				}
 				if sl.StructName == "" {
 					sl.StructName = v.StructName
 				}
 				if sl.StructName != v.StructName {
-					sl.yy.Errorf("struct type mismatch: expected %q, got %q", v.StructName, sl.StructName)
+					sl.yy.Errorf(E4012, "struct type mismatch: expected %q, got %q", v.StructName, sl.StructName)
 					continue
 				}
 				flat := s.buildStructList(sl, isGlobal)
@@ -351,7 +351,7 @@ func (s *Script) lowerStructVarDecl(v *VariableDecl) bool {
 				sl.StructName = v.StructName
 			}
 			if sl.StructName != v.StructName {
-				sl.yy.Errorf("struct type mismatch: expected %q, got %q", v.StructName, sl.StructName)
+				sl.yy.Errorf(E4013, "struct type mismatch: expected %q, got %q", v.StructName, sl.StructName)
 			}
 			flat := s.buildStructList(sl, isGlobal)
 			if flat != nil {
@@ -373,7 +373,7 @@ func (s *Script) lowerStructVarDecl(v *VariableDecl) bool {
 func (s *Script) buildStructList(sl *StructLiteral, isGlobal bool) *List {
 	st := s.Structs[sl.StructName]
 	if st == nil {
-		sl.yy.Errorf("unknown struct type %q", sl.StructName)
+		sl.yy.Errorf(E4014, "unknown struct type %q", sl.StructName)
 		return &List{yy: sl.yy}
 	}
 
@@ -389,7 +389,7 @@ func (s *Script) buildStructList(sl *StructLiteral, isGlobal bool) *List {
 			}
 		}
 		if !found {
-			sl.yy.Errorf("struct %s has no field %q", st.Name, name)
+			sl.yy.Errorf(E4015, "struct %s has no field %q", st.Name, name)
 			continue
 		}
 		supplied[name] = sl.Values[i]
@@ -484,13 +484,13 @@ func llList2FuncName(t KeyWord) string {
 }
 
 // structFieldInfo looks up the field in st and returns its index and type.
-func structFieldInfo(st *Struct, fieldName string, yy yySymType) (int, KeyWord, bool) {
+func structFieldInfo(st *Struct, fieldName string, yy yySymType, code int) (int, KeyWord, bool) {
 	for i, f := range st.Fields {
 		if f.Name == fieldName {
 			return i, f.Type, true
 		}
 	}
-	yy.Errorf("struct %s has no field %q", st.Name, fieldName)
+	yy.Errorf(-code, "struct %s has no field %q", st.Name, fieldName)
 	return 0, 0, false
 }
 
@@ -628,10 +628,10 @@ func (s *Script) hoistStructArrayIndices() {
 func (s *Script) lowerStructRead(ref *StructFieldRef) bool {
 	st := s.Structs[ref.StructName]
 	if st == nil {
-		ref.yy.Errorf("unknown struct type %q", ref.StructName)
+		ref.yy.Errorf(E4016, "unknown struct type %q", ref.StructName)
 		return false
 	}
-	idx, ftype, ok := structFieldInfo(st, ref.Field, ref.yy)
+	idx, ftype, ok := structFieldInfo(st, ref.Field, ref.yy, E4017)
 	if !ok {
 		return false
 	}
@@ -640,7 +640,7 @@ func (s *Script) lowerStructRead(ref *StructFieldRef) bool {
 		src := ref.yy.Lookup(ref.Var.Name)
 		if src != nil {
 			if _, isArray := structNodeInfo(src.Node); isArray {
-				ref.yy.Errorf("use var[i].%s for array struct %s", ref.Field, ref.Var.Name)
+				ref.yy.Errorf(E4018, "use var[i].%s for array struct %s", ref.Field, ref.Var.Name)
 				return false
 			}
 		}
@@ -661,10 +661,10 @@ func (s *Script) lowerStructRead(ref *StructFieldRef) bool {
 func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
 	st := s.Structs[ref.StructName]
 	if st == nil {
-		ref.yy.Errorf("unknown struct type %q", ref.StructName)
+		ref.yy.Errorf(E4019, "unknown struct type %q", ref.StructName)
 		return false
 	}
-	idx, _, ok := structFieldInfo(st, ref.Field, ref.yy)
+	idx, _, ok := structFieldInfo(st, ref.Field, ref.yy, E4020)
 	if !ok {
 		return false
 	}
@@ -675,7 +675,7 @@ func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
 	// than double-evaluate.  A pure simple-math index is left duplicated
 	// (harmless).
 	if ref.Index != nil && !indexIsSimpleMath(ref.Index) {
-		ref.yy.Errorf("struct array index with side effects: hoist `%v` into a local variable before the assignment", ref.Index)
+		ref.yy.Errorf(E4021, "struct array index with side effects: hoist `%v` into a local variable before the assignment", ref.Index)
 		return false
 	}
 	offset := structOffsetExpr(len(st.Fields), idx, ref.Index, b.yy)
@@ -725,7 +725,7 @@ func (s *Script) expandStructCompoundAssign(b *Binop, ref *StructFieldRef) bool 
 	// reaches here when it could not be hoisted, so error rather than
 	// duplicate.  A pure simple-math index is left duplicated (harmless).
 	if ref.Index != nil && !indexIsSimpleMath(ref.Index) {
-		ref.yy.Errorf("struct array index with side effects: hoist `%v` into a local variable before the compound assignment", ref.Index)
+		ref.yy.Errorf(E4022, "struct array index with side effects: hoist `%v` into a local variable before the compound assignment", ref.Index)
 		return false
 	}
 	rhs := &Binop{
@@ -790,7 +790,7 @@ func (s *Script) scaleStructArraySlices() {
 				// arr[i:j] = sub: the RHS length need not match the range, so
 				// there is no safe flat-list lowering.  Documented as
 				// unsupported (README Limitations); reject rather than miscompile.
-				sl.yy.Errorf("range assignment to a struct array (`%v[i:j] = ...`) is not supported; assign elements individually", lv)
+				sl.yy.Errorf(E4023, "range assignment to a struct array (`%v[i:j] = ...`) is not supported; assign elements individually", lv)
 				return true
 			}
 			// arr[i] = rhs is supported only when rhs is a struct value of the
@@ -798,14 +798,14 @@ func (s *Script) scaleStructArraySlices() {
 			// a plain list.  Anything else is rejected rather than miscompiled.
 			rName, rArray, rIsStruct := rhsStructInfo(sl.Value)
 			if !rIsStruct || rArray || rName != structName {
-				sl.yy.Errorf("struct-array element assignment `%v[i] = ...` requires a single %q struct value; assign fields individually (`%v[i].Field = ...`) otherwise", lv, structName, lv)
+				sl.yy.Errorf(E4024, "struct-array element assignment `%v[i] = ...` requires a single %q struct value; assign fields individually (`%v[i].Field = ...`) otherwise", lv, structName, lv)
 				return true
 			}
 			// A side-effecting index would be duplicated across the two
 			// llListReplaceList slots; require simple math (mirrors the read
 			// and field-write paths, which hoist or reject such indices).
 			if !indexIsSimpleMath(origStart) {
-				sl.yy.Errorf("struct array index with side effects: hoist `%v` into a local variable before the element assignment", origStart)
+				sl.yy.Errorf(E4025, "struct array index with side effects: hoist `%v` into a local variable before the element assignment", origStart)
 				return true
 			}
 			if N > 1 {
@@ -836,7 +836,7 @@ func (s *Script) scaleStructArraySlices() {
 		// be hoisted, so error rather than double-evaluate.  A pure simple-math
 		// index is left duplicated (harmless).
 		if isSingle && !indexIsSimpleMath(origStart) {
-			sl.yy.Errorf("struct array index with side effects: hoist `%v` into a local variable before the element extraction", origStart)
+			sl.yy.Errorf(E4026, "struct array index with side effects: hoist `%v` into a local variable before the element extraction", origStart)
 			return true
 		}
 
@@ -1076,10 +1076,10 @@ func (s *Script) ensureFindEntryHelper(yy yySymType) *Function {
 func (s *Script) lowerStructFind(f *StructFind) bool {
 	st := s.Structs[f.StructName]
 	if st == nil {
-		f.yy.Errorf("unknown struct type %q", f.StructName)
+		f.yy.Errorf(E4027, "unknown struct type %q", f.StructName)
 		return false
 	}
-	fieldIdx, fieldType, ok := structFieldInfo(st, f.Field, f.yy)
+	fieldIdx, fieldType, ok := structFieldInfo(st, f.Field, f.yy, E4028)
 	if !ok {
 		return false
 	}
@@ -1122,12 +1122,12 @@ func (s *Script) checkStructFindBindTypes() {
 			return true
 		}
 		if b.IndexTarget != nil && b.IndexTarget.GetType() != INTEGER {
-			b.IndexTarget.YYp().Errorf("$find index target must be `integer`, got `%v`", b.IndexTarget.GetType())
+			b.IndexTarget.YYp().Errorf(E4029, "$find index target must be `integer`, got `%v`", b.IndexTarget.GetType())
 		}
 		if b.EntryTarget != nil {
 			if src := b.EntryTarget.Source; src != nil {
 				if vd, ok := src.Node.(*VariableDecl); ok && vd.StructName != "" && vd.StructName != b.Find.StructName {
-					b.EntryTarget.YYp().Errorf("$find entry target must be `$struct %s *` or `list`, got `$struct %s *`", b.Find.StructName, vd.StructName)
+					b.EntryTarget.YYp().Errorf(E4030, "$find entry target must be `$struct %s *` or `list`, got `$struct %s *`", b.Find.StructName, vd.StructName)
 				}
 			}
 		}
@@ -1143,10 +1143,10 @@ func (s *Script) lowerStructFindBind(b *StructFindBind) bool {
 	find := b.Find
 	st := s.Structs[find.StructName]
 	if st == nil {
-		find.yy.Errorf("unknown struct type %q", find.StructName)
+		find.yy.Errorf(E4031, "unknown struct type %q", find.StructName)
 		return false
 	}
-	fieldIdx, fieldType, ok := structFieldInfo(st, find.Field, find.yy)
+	fieldIdx, fieldType, ok := structFieldInfo(st, find.Field, find.yy, E4032)
 	if !ok {
 		return false
 	}
@@ -1154,7 +1154,7 @@ func (s *Script) lowerStructFindBind(b *StructFindBind) bool {
 
 	block, stmt := sliceEnclosingStmt(b)
 	if block == nil {
-		b.yy.Errorf("$find two-target statement must appear in a block")
+		b.yy.Errorf(E4033, "$find two-target statement must appear in a block")
 		return false
 	}
 

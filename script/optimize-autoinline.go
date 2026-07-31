@@ -156,7 +156,7 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			// (once per function, not per call site).
 			if f.Inlined && !recursiveReported[f.Name] {
 				recursiveReported[f.Name] = true
-				f.yy.Errorf("$inline function %s() is recursive and cannot be inlined", f.Name)
+				f.yy.Errorf(E4001, "$inline function %s() is recursive and cannot be inlined", f.Name)
 			}
 			return true
 		}
@@ -308,7 +308,7 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			// function used as an expression, or an unhandled call context).
 			// The definition will not be emitted, so this must be an error
 			// rather than a silently dropped call.
-			cand.call.yy.Errorf("$inline function %s() could not be inlined at this call site: %s", cand.fn.Name, inlineFailureReason(cand.call, cand.fn))
+			cand.call.yy.Errorf(E7004, "$inline function %s() could not be inlined at this call site: %s", cand.fn.Name, inlineFailureReason(cand.call, cand.fn))
 		}
 	}
 

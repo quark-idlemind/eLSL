@@ -137,7 +137,7 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 		}
 		b, ok := target.Node.Parent().(*Block)
 		if !ok {
-			t.yy.Errorf("Label %s not in a block", t.Name)
+			t.yy.Errorf(E7015, "Label %s not in a block", t.Name)
 			break
 		}
 		found := false

@@ -6,7 +6,7 @@ func appendLabel(statement, label string, n Node) bool {
 	}
 	b, ok := n.Parent().(*Block)
 	if !ok {
-		n.YYp().Errorf("%T not in a *Block", n)
+		n.YYp().Errorf(E7022, "%T not in a *Block", n)
 		return false
 	}
 	ls := &Label{

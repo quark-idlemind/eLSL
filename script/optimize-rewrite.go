@@ -591,7 +591,7 @@ func fixBoolBinop(t *Binop) bool {
 		if left == nil {
 			bad = t.Right
 		}
-		t.yy.Errorf("%v with a %v operand is an eLSL extension: "+
+		t.yy.Errorf(E3018, "%v with a %v operand is an eLSL extension: "+
 			"standard LSL's && and || are integer-only", t.Op, bad.GetType())
 		return false
 	}
@@ -918,7 +918,7 @@ func foldConstSlice(call *Call) bool {
 		"llList2Float", "llList2Vector", "llList2Quaternion", "llList2Rot":
 		cList, ok := value.(*List)
 		if !ok {
-			yy.Errorf("%s called with constant %v", call.Name, value.GetType())
+			yy.Errorf(E3019, "%s called with constant %v", call.Name, value.GetType())
 			return false
 		}
 		if len(call.Parameters) < 2 {
@@ -951,7 +951,7 @@ func foldConstSlice(call *Call) bool {
 	case "llList2List":
 		cList, ok := value.(*List)
 		if !ok {
-			yy.Errorf("%s called with constant %v", call.Name, value.GetType())
+			yy.Errorf(E3020, "%s called with constant %v", call.Name, value.GetType())
 			return false
 		}
 		if len(call.Parameters) < 3 {
@@ -975,7 +975,7 @@ func foldConstSlice(call *Call) bool {
 	case "llGetSubString":
 		sc, ok := value.(*StringConstant)
 		if !ok {
-			yy.Errorf("%s called with constant %v", call.Name, value.GetType())
+			yy.Errorf(E3021, "%s called with constant %v", call.Name, value.GetType())
 			return false
 		}
 		if len(call.Parameters) < 3 {

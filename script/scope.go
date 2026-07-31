@@ -302,7 +302,7 @@ func (s *Scope) add(yy *yySymType, kind KeyWord, name string, node Expression, i
 		if src := s.lex.uid2source[uid]; src != nil {
 			f, ok := src.Node.(*Function)
 			if !ok || f.Body != nil {
-				node.YYp().Errorf("%s:%d:%d: %v added twice\n%#v\n%#v", yy.file, yy.line, yy.column, uid, src.Node, node)
+				node.YYp().Errorf(E7028, "%s:%d:%d: %v added twice\n%#v\n%#v", yy.file, yy.line, yy.column, uid, src.Node, node)
 			}
 		}
 	*/
@@ -422,17 +422,17 @@ func (yy *yySymType) _addIdentifier(kind KeyWord, name string, node Expression, 
 			switch c := v.(type) {
 			case *IntConstant:
 				if c.Val == 0 {
-					yy.Errorf("const %s changed value from %v to %v%s", name, left, right, declaredAt(src.Node))
+					yy.Errorf(E1040, "const %s changed value from %v to %v%s", name, left, right, declaredAt(src.Node))
 				}
 			default:
-				yy.Errorf("const %s changed value from %v to %v %T", name, left, right, v)
+				yy.Errorf(E1041, "const %s changed value from %v to %v %T", name, left, right, v)
 			}
 		} else if _, ok := src.Node.(*EventDecl); ok {
-			yy.Errorf("%s: reserved word", name)
+			yy.Errorf(E1042, "%s: reserved word", name)
 		} else if src.Type == kind {
-			yy.Errorf("redeclaration of %v %s%s", kind, name, declaredAt(src.Node))
+			yy.Errorf(E1043, "redeclaration of %v %s%s", kind, name, declaredAt(src.Node))
 		} else {
-			yy.Errorf("redeclaration of %v %s as %v %s%s", src.Type, src.Name, kind, name, declaredAt(src.Node))
+			yy.Errorf(E1044, "redeclaration of %v %s as %v %s%s", src.Type, src.Name, kind, name, declaredAt(src.Node))
 		}
 		yy.lex.debugf("Found %v already\n", name)
 		return src
@@ -452,7 +452,7 @@ func (yy *yySymType) newConst(name string, value Expression) *Const {
 		internal: isInternalName(yy.file),
 	}
 	if !isConstant(value) {
-		yy.Errorf("consts must be constants")
+		yy.Errorf(E3022, "consts must be constants")
 	}
 	yy.addIdentifier(CONST, name, c)
 	return c
@@ -466,11 +466,11 @@ func (s *State) add() {
 	if src := scope.Lookup(s.Name); src != nil {
 		switch src.Node.(type) {
 		case *EventDecl:
-			s.yy.Errorf("%s: reserved word", s.Name)
+			s.yy.Errorf(E1045, "%s: reserved word", s.Name)
 		case *State:
-			s.yy.Errorf("redeclaration of state %s%s", s.Name, declaredAt(src.Node))
+			s.yy.Errorf(E1046, "redeclaration of state %s%s", s.Name, declaredAt(src.Node))
 		default:
-			s.yy.Errorf("redeclaration of %s%s", s.Name, declaredAt(src.Node))
+			s.yy.Errorf(E1047, "redeclaration of %s%s", s.Name, declaredAt(src.Node))
 		}
 		return
 	}
@@ -483,13 +483,13 @@ func (yy *yySymType) newFunction(f *Function) *Function {
 		switch f2 := src.Node.(type) {
 		case *Function:
 			if !f.Same(f2) {
-				yy.Errorf("redeclaration of %v %s as %v %s%s", src.Type, src.Name, f.Return, f.Name, declaredAt(src.Node))
+				yy.Errorf(E1048, "redeclaration of %v %s as %v %s%s", src.Type, src.Name, f.Return, f.Name, declaredAt(src.Node))
 			}
 			if f.Body == nil {
 				return f
 			}
 		default:
-			yy.Errorf("redeclaration of %v %s as %v %s()%s", src.Type, src.Name, f.Return, f.Name, declaredAt(src.Node))
+			yy.Errorf(E1049, "redeclaration of %v %s as %v %s()%s", src.Type, src.Name, f.Return, f.Name, declaredAt(src.Node))
 		}
 	}
 
@@ -533,7 +533,7 @@ func (x *yyLex) newEvent(name string, params []*Variable) {
 			}
 		}
 		if mismatch {
-			yy.Errorf("redeclaration of event %s with different signature", name)
+			yy.Errorf(E1050, "redeclaration of event %s with different signature", name)
 		}
 		return
 	}
@@ -621,7 +621,7 @@ func (yy *yySymType) newLValue(name string) (l *LValue) {
 	}()
 	src := yy.Lookup(name)
 	if src == nil {
-		// yy.Errorf("%s: undefined", name)
+		// yy.Errorf(E1051, "%s: undefined", name)
 		yy.lex.debugf("Not defined\n")
 		return &LValue{yy: *yy, Name: name}
 	}
@@ -638,12 +638,12 @@ func (yy *yySymType) newLValue(name string) (l *LValue) {
 		case *List:
 		case *StringConstant:
 		default:
-			yy.Errorf("%s: not a variable %v", name, c.GetType())
+			yy.Errorf(E1052, "%s: not a variable %v", name, c.GetType())
 			return &LValue{yy: *yy, Name: name}
 		}
 	default:
 		yy.lex.debugf("Not a variable\n")
-		yy.Errorf("%s: not a variable, is %T %v", name, t, t)
+		yy.Errorf(E1053, "%s: not a variable, is %T %v", name, t, t)
 		return &LValue{yy: *yy, Name: name}
 	}
 	yy.lex.debugf("Declare %v as %v\n", name, kind)
