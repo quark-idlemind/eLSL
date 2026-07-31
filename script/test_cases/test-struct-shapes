@@ -18,20 +18,29 @@
 // field-read path never reaches it.  Index 1 specifically -- index 0 passes
 // whether or not the scale is right.
 //
-// It STILL does not reach :916, and the reason is worth writing down because the
-// emitted code looks like it did.  This lowers to
+// It STILL does not reach :916, and the emitted code looks like it did:
 //
 //	llList2Integer(llList2List(a, 1, 1), 0)
 //
-// which is exactly what the identity path would produce -- but the profile says
-// the `N == 1` body is never entered while the fallthrough is.  So `1 * 1` is
-// being CONSTANT-FOLDED to `1`, and the folded multiply is indistinguishable from
-// the special case in the output.  Reading the emitted LSL would have "confirmed"
-// the wrong conclusion.
+// which is exactly what the identity path would produce.  Reading the emitted LSL
+// would have "confirmed" the wrong conclusion; only the profile separates them.
+//
+// :916 is PROVEN DEAD, and not by a fold.  `structIdxScale` is never CALLED with
+// N == 1 -- all four call sites are dominated by a guard that excludes it:
+//
+//	:811  if N > 1 {            ... :813, :817   (the write path)
+//	:827  if N <= 1 { return }  ... :844, :851   (the read path)
+//
+// So the callee's own `if N == 1 { return expr }` cannot be taken from any input.
+// Confirmed by a println at the function: a one-field struct array with a RUNTIME
+// index does not call it at all, and the index is emitted unscaled (`i`, not
+// `i * 1`), so there is no multiply to fold.  The caller decides; the callee's
+// special case is a second, unreachable copy of that decision.
 //
 // The case is kept as behaviour: nothing else in the suite declares a
 // single-field struct at all, so this is the only test that a stride-1 struct
-// array works.  :916 stays OPEN.
+// array works.  The dead branch is filed as H12 -- deleting it is a source
+// change and this file only records why no test can cover it.
 //
 // The key field matters because a struct's zero value is built per field type,
 // and a GLOBAL key zeroes differently from a local one -- LSL has no key literal,
