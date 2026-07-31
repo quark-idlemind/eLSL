@@ -185,4 +185,71 @@ INPUT:
 	}
 RESULT:
 	0.000000
+// ------------------------------------------------- global-init call elision
+//
+// MISCOMPILE.  A user function whose ONLY call is in a non-constant global
+// initializer has its definition elided while the hoisted call survives, so
+// elslc exits 0 having emitted LSL that calls a function the script does not
+// define.  SL refuses the result; the simulator says "unimplemented: f".
+//
+// The reachability sweep (WalkStates, optimize.go) runs before
+// HoistNonConstGlobalInits moves `g = f();` into state_entry, and it does not
+// count a call sitting in the globals list -- so f is dead when it is swept and
+// live by the time the output is printed.  Adding any second call site from an
+// event makes the definition survive, which is what localises it.
+//
+// Found while covering optimize-autoinline.go's tail-position walk; it is not an
+// auto-inline bug and reproduces with no pragmas at all.  Full writeup:
+// LOCAL/coverage-groups/results/G03-autoinline-results.md, ## Bugs.
+//
+// Current behaviour is pinned in test-global-init-call-elision.
+NAME:	a function called only from a global initializer must survive elision
+INPUT:
+	integer f() {
+	    return $no_fold(7);
+	}
+	integer g = f();
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g);
+	    }
+	}
+RESULT:
+	7
+SKIP:
+
+// ----------------------------------- inlineFailureReason catch-all misattributes
+//
+// DIAGNOSTIC GAP.  inlineFailureReason ends in a catch-all that states one
+// specific cause -- "inlining it here would move its side effects ahead of
+// subexpressions that LSL evaluates first" -- and every refusal it has no arm
+// for is reported with that sentence and its advice, which then does not work.
+//
+// Two shapes reach it for reasons that have nothing to do with evaluation order:
+//
+//   1. a value-returning $inline with NO return statement (below).  The real
+//      complaint is E3006 "missing return statement", which CheckReturns would
+//      make if inlineForced did not error first.
+//   2. `$no_fold(one())`, where autoSubstituteExpr simply has no arm for the
+//      parent node -- see test-inline-substitute-unhandled-parent.
+//
+// Same class as C10 (LOCAL/open/C10.md), where the braceless-body arm shadows
+// the no-enclosing-block message and tells the author to brace an if that does
+// not exist.  A catch-all that names a cause is worse than one that says "this
+// call site is not supported"; the fix is an arm per real cause.
+//
+// Current behaviour is pinned in test-inline-degenerate-callee (case 1) and
+// test-inline-substitute-unhandled-parent, both of which assert the wrong text.
+NAME:	$inline with no return blames evaluation order
+INPUT:
+	$inline integer nada(integer a) {
+	    llOwnerSay("x");
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)nada(1));
+	    }
+	}
+ERROR:
+	no return statement
 SKIP:

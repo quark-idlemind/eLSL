@@ -1,0 +1,161 @@
+// Coverage: three arms of the tail-position walk (autoInTailPositionSeen and
+// jumpReachesBodyEnd) that the existing tail cases never reach.
+//
+// The walk decides whether a state-changing function may be auto-inlined at a
+// given call site: only where NOTHING runs after the call, because inlining
+// moves the state change from "ends the callee" to "ends the caller".
+//
+// Case 1 -- the call has no enclosing STATEMENT at all.
+// A non-constant global initializer is still in the globals list when AutoInline
+// runs (HoistNonConstGlobalInits comes after the first optimize loop), so
+// `integer g = sc();` reaches the tail test with a parent chain of
+// VariableDecl -> Globals -> Script -> nil and no Block anywhere in it.
+// autoFindEnclosingStmt walks off the top and returns (nil, nil, -1) -- its
+// exhausted-walk return -- and autoInTailPositionSeen's nil/idx guard turns that
+// into "not tail", so the initializer keeps its call while the tail call in
+// state_entry is inlined.  Both sites are in the OUTPUT, which is the assertion.
+// Mutation-checked: making the nil/idx guard `return true` inlines the global
+// initializer too and the OUTPUT changes.
+//
+// Case 2 -- the jump is inside a FUNCTION rather than an event.
+// jumpReachesBodyEnd walks up to the enclosing body to look for the label; the
+// *Event arm was covered by test-inline-tail-jump, the *Function arm was not.
+// Mutation-checked: deleting the *Function arm leaves `body` nil, the jump stops
+// counting as a bare return, and `go()` is no longer inlined -- the emitted
+// script keeps both the call and the definition.
+//
+// Case 3 -- the label is found with more of the body still to walk.
+// jumpReachesBodyEnd's own walk prunes itself once it has answered.  For that to
+// execute, the label must be in tail position AND have nodes after it in walk
+// order -- which sounds contradictory and is not: an `if`'s Else subtree is
+// walked after its Body, so a label at the tail of the BODY of a trailing `if`
+// is in tail position (nothing runs after the `if`) while the Else is still
+// ahead of the walk.  The jump must sit in a scope the label encloses, or
+// CheckLabels refuses it (E3016), and it must not be immediately followed by its
+// own label or an earlier pass collapses the pair before AutoInline sees it --
+// hence the nested `if` and the unreachable llOwnerSay.
+
+NAME:	a state change in a global initializer is not in tail position
+INPUT:
+	#pragma auto-inline
+	integer sc() {
+	    state two;
+	    return 1;
+	}
+	integer g = sc();
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g);
+	        sc();
+	    }
+	}
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+OUTPUT:
+	integer sc() {
+	    if (1) {
+	        state two;
+	    }
+	    return 1;
+	}
+	integer g;
+	default {
+	    state_entry() {
+	        g = sc();
+	        llOwnerSay((string)g);
+	        state two;
+	    }
+	}
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+
+NAME:	a tail jump inside a user function counts as tail position
+INPUT:
+	#pragma auto-inline
+	go() {
+	    state two;
+	}
+	helper() {
+	    go();
+	    jump done;
+	    @done;
+	}
+	default {
+	    state_entry() {
+	        helper();
+	    }
+	}
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+RESULT:
+	two
+OUTPUT:
+	default {
+	    state_entry() {
+	        state two;
+	    }
+	}
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+
+NAME:	the label is in tail position with an else branch still to walk
+INPUT:
+	#pragma auto-inline
+	go() {
+	    state two;
+	}
+	helper() {
+	    if ($no_fold(1)) {
+	        if ($no_fold(1)) {
+	            go();
+	            jump done;
+	        }
+	        llOwnerSay("skipped");
+	        @done;
+	    } else {
+	        llOwnerSay("no");
+	    }
+	}
+	default {
+	    state_entry() {
+	        helper();
+	    }
+	}
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+RESULT:
+	two
+OUTPUT:
+	default {
+	    state_entry() {
+	        if (1) {
+	            if (1) {
+	                state two;
+	                return;
+	            }
+	            llOwnerSay("skipped");
+	        } else {
+	            llOwnerSay("no");
+	        }
+	    }
+	}
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}

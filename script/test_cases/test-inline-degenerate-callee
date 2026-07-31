@@ -1,0 +1,90 @@
+// Coverage: two arms of autoInlineOne that only a DEGENERATE callee reaches --
+// one with no return at all, one that changes state.
+//
+// Both depend on WHERE inlineForced sits in the pipeline.  It runs at the end
+// of Translate, ahead of CheckReturns and CheckReturnTypes (which live in
+// Optimize), so a $inline function that those passes would reject reaches
+// autoInlineOne first.  That is the only way to get a value-returning body with
+// returnCount == 0 in front of the inliner.
+//
+// Case 1: `returnCount == 0`.  CheckReturns would refuse this program with
+// E3006 "missing return statement", but it never gets the chance -- the $inline
+// promise is broken first and E7004 wins.  See test-pending-fixes
+// ("$inline with no return blames evaluation order") for the message that
+// SHOULD print here; the refusal itself is correct and is what this case pins.
+// Mutation-checked: changing the guard to `returnCount < 0` makes the compile
+// succeed and the error vanish.
+//
+// Case 2: autoBodyObservable's *SwitchState arm.  A cost-based candidate whose
+// body changes state is filtered out much earlier, by changesState +
+// autoInTailPosition in inlinePass -- so that arm can only be reached by a
+// FORCED $inline, which is exempt from that filter by design ("the author asked
+// for the body here and gets it").  The body must also reach the general
+// strategy (two statements, so not the single-return fast path) and must have
+// no side-effecting call BEFORE the state change, or the *Call arm sets `obs`
+// first and the walk stops short of it.
+//
+// Case 2 asserts the REFUSAL, which is what makes the arm load-bearing: the
+// state change is the ONLY thing that makes the body observable, and only an
+// observable body consults autoConflictsBeforeCall.  With `(string)(j++)` as the
+// right operand -- LSL evaluates binary operands right-to-left, so it runs
+// BEFORE the call -- the hoist is refused and $inline reports it.
+// Mutation-checked: deleting the *SwitchState arm makes the body read as
+// unobservable, the conflict test is skipped, and the program compiles clean.
+//
+// Case 3 is the companion with no earlier sibling: the same body DOES inline,
+// and the spliced `state two;` then aborts the handler where the call used to
+// return, so "after" never prints.
+
+NAME:	a forced inline of a value function with no return is refused
+INPUT:
+	$inline integer nada(integer a) {
+	    llOwnerSay("x");
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)nada(1));
+	    }
+	}
+ERROR:
+	E7004: $inline function nada() could not be inlined at this call site: inlining it here would move its side effects ahead of subexpressions
+
+NAME:	a forced inline whose body changes state is observable and cannot be hoisted
+INPUT:
+	$inline integer sc() {
+	    state two;
+	    return 1;
+	}
+	default {
+	    state_entry() {
+	        integer j = $no_fold(1);
+	        llOwnerSay((string)sc() + (string)(j++));
+	    }
+	}
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+ERROR:
+	E7004: $inline function sc() could not be inlined
+
+NAME:	the same body with nothing evaluated before it does inline
+INPUT:
+	$inline integer sc() {
+	    state two;
+	    return 1;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)sc());
+	        llOwnerSay("after");
+	    }
+	}
+	state two {
+	    state_entry() {
+	        llOwnerSay("two");
+	    }
+	}
+RESULT:
+	two

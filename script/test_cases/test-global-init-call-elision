@@ -1,0 +1,32 @@
+// CURRENT BEHAVIOUR PIN, and the behaviour is WRONG.  See the
+// "global-init call elision" case in test-pending-fixes for the assertion that
+// should hold, and LOCAL/coverage-groups/results/G03-autoinline-results.md
+// (## Bugs) for the analysis.
+//
+// A user function called only from a non-constant global initializer is elided
+// while the hoisted call survives, and elslc exits 0.  The broken output CANNOT
+// be pinned with an OUTPUT: assertion, because the harness re-parses what was
+// emitted and it does not parse -- "E1037: f: undefined".  That is itself the
+// proof, and it is why the current-behaviour pin lives in Go instead, as
+// TestGlobalInitCallElidedCurrent in globalinit_test.go.
+//
+// What is left here is the CONTROL: add one more call site from the event and
+// the definition survives.  That is what says the reachability sweep -- not the
+// hoist -- is where the call goes missing, and it is the case that will start
+// failing if someone "fixes" the sweep by keeping every function alive.
+
+NAME:	control: a second call site from the event keeps the definition
+INPUT:
+	integer f() {
+	    return $no_fold(7);
+	}
+	integer g = f();
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g);
+	        llOwnerSay((string)f());
+	    }
+	}
+RESULT:
+	7
+	7

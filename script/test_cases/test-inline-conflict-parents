@@ -1,0 +1,66 @@
+// Coverage: the two arms of autoConflictsBeforeCall that decide whether the
+// general inlining strategy may hoist a body above the enclosing statement,
+// based on what the call's ANCESTORS are.
+//
+// The general strategy lifts the inlined body -- and the argument temps it
+// prepends -- in front of the whole statement.  autoConflictsBeforeCall walks
+// from the call up to the statement boundary asking, at each level, "does
+// anything here evaluate before the call?".  Two of its arms were untested:
+//
+//   *Call, the earlier-ARGUMENT loop.  Call arguments run left-to-right, so an
+//   argument to the LEFT of the one holding the call has already run.  The
+//   existing coverage came from *Binop and *List siblings only.
+//
+//   default, the unmodelled parent.  Vector and rotation components (and
+//   anything else not enumerated) have no evaluation order modelled here, so
+//   the walk assumes the worst and keeps the call.
+//
+// Both cases are the same underlying hazard, so both are asserted by an
+// observable difference rather than by "it compiled":
+//
+//   case 1 asserts the RUNTIME ORDER.  `j` is read as the second argument of
+//   llGetSubString and `twice(j++)` is the third; arguments run left-to-right,
+//   so the read sees 1 and the answer is llGetSubString("abcdef", 1, 2) ==
+//   "bc".  Hoisting the `j++` argument temp above the statement makes the read
+//   see 2 and the answer "c".  Mutation-checked: deleting the `if conflicts(q)
+//   { return true }` inside the *Call arm turns this into "c".
+//
+//   case 2 asserts the REFUSAL.  A $inline is a promise, so a body that cannot
+//   be placed has to be an error rather than a silent call.  Mutation-checked:
+//   changing the default arm to `return false` makes the error disappear and
+//   the vector component inline instead.
+//
+// Note what case 2 needs to get that far: an OBSERVABLE body (the llOwnerSay),
+// because autoBodyObservable is tested first at the same site and an
+// unobservable body commutes with everything and is hoisted unconditionally.
+
+NAME:	an earlier argument of the same call blocks the hoist
+INPUT:
+	#pragma auto-inline
+	integer twice(integer a) {
+	    return a + a;
+	}
+	default {
+	    state_entry() {
+	        integer j = $no_fold(1);
+	        llOwnerSay(llGetSubString("abcdef", j, twice(j++)));
+	    }
+	}
+RESULT:
+	bc
+
+NAME:	a call in a vector component has no modelled evaluation order
+INPUT:
+	$inline float noisy(float a) {
+	    llOwnerSay("side");
+	    return a * 2.0;
+	}
+	default {
+	    state_entry() {
+	        float a = $no_fold(1.5);
+	        vector v = <noisy(a), 0.0, 0.0>;
+	        llOwnerSay((string)v);
+	    }
+	}
+ERROR:
+	E7004: $inline function noisy() could not be inlined

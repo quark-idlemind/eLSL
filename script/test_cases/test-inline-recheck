@@ -1,0 +1,97 @@
+// Coverage: inlinePass's Phase-3 shouldInline RE-CHECK, and the noInline cache
+// that skips the remaining call sites once it has fired.
+//
+// The source comment above the re-check says it "has never been observed to
+// [fire]: zero firings across the whole test suite and across 46 constructed
+// probes", and gives an argument that the mechanism is pre-empted at Phase 2.
+// THAT ARGUMENT IS WRONG, and this file is the counterexample.  The mechanism it
+// dismisses -- "earlier iterations may have inlined callees into f, growing its
+// body and flipping the break-even calculation" -- is real, and it does not need
+// a later ITERATION.  It happens inside a single Phase 3:
+//
+//	Phase 2 walks DepthFirst, so the call to g INSIDE f's body is collected as
+//	a candidate before the calls to f in state_entry.  Phase 3 processes them
+//	in that order: g is spliced into f first, f's body grows by g's, and only
+//	then is f's own break-even re-evaluated -- against a body that is now
+//	bigger than the one Phase 2 priced.
+//
+// What Phase 2 does account for is the CASCADE COUNT (effectiveCopies: a helper
+// called from a function that is itself inlined n times ends up with n copies).
+// That is a different quantity from the callee's own body cost, and memoizing it
+// is exactly why the re-check cannot differ through n -- only through the body,
+// which is the case here.
+//
+// Below, g is 2 statements and f is 3 plus the call to g.  Phase 2 prices f at 4
+// call sites and says inline; after absorbing g, f is 5 statements and the
+// re-check says no.  A sweep of 550 (g-size, f-size, call-count) shapes reaches
+// it in 65 of them, so this is not a knife edge -- (g=2,f=2,n=5), (g=3,f=1,n=5)
+// and (g=4,f=1,n=4) all do it too.
+//
+// The assertion is OUTPUT, because RESULT cannot see this: inlining is
+// behaviour-preserving, so both worlds print the same 20 lines.
+// Mutation-checked: `if false && !s.shouldInline(...)` inlines f at all four
+// sites and the emitted event body becomes 20 llOwnerSay calls with no f().
+//
+// The second block -- `if noInline[cand.fn.Name] { continue }` -- has a strict
+// dependency on the first: noInline is written in exactly one place, inside the
+// re-check arm, so it cannot be reached without the re-check firing first.  Four
+// call sites means it runs for the last three.
+
+NAME:	a callee that grows past break-even while Phase 3 runs is not inlined
+INPUT:
+	#pragma auto-inline
+	g() {
+	    llOwnerSay("g0");
+	    llOwnerSay("g1");
+	}
+	f() {
+	    llOwnerSay("f0");
+	    llOwnerSay("f1");
+	    llOwnerSay("f2");
+	    g();
+	}
+	default {
+	    state_entry() {
+	        f();
+	        f();
+	        f();
+	        f();
+	    }
+	}
+RESULT:
+	f0
+	f1
+	f2
+	g0
+	g1
+	f0
+	f1
+	f2
+	g0
+	g1
+	f0
+	f1
+	f2
+	g0
+	g1
+	f0
+	f1
+	f2
+	g0
+	g1
+OUTPUT:
+	f() {
+	    llOwnerSay("f0");
+	    llOwnerSay("f1");
+	    llOwnerSay("f2");
+	    llOwnerSay("g0");
+	    llOwnerSay("g1");
+	}
+	default {
+	    state_entry() {
+	        f();
+	        f();
+	        f();
+	        f();
+	    }
+	}

@@ -1,0 +1,39 @@
+// Coverage: autoSubstituteExpr's top-level `default` -- the parent node type it
+// does not handle at all.
+//
+// The switch enumerates sixteen parent kinds, and a measurement over the whole
+// script suite (a println at the head of the function) sees exactly those
+// sixteen and nothing else, which is why this arm had no coverage.  The
+// remaining node types with Expression-typed fields are either lowered away
+// before inlineForced runs -- Switch, Case, Slice, Range, StructLiteral,
+// StructFieldRef, StructFind, StencilFormal -- or cannot hold a Call
+// (`f()++` is a syntax error, so *Postfix is out).
+//
+// *NoFold is the exception.  `$no_fold(expr)` survives the whole front end as a
+// node of its own, so `$no_fold(one())` hands autoSubstituteExpr a parent it has
+// never been taught, and the substitution is declined.
+//
+// The refusal is SAFE but not obviously RIGHT: substituting the body's return
+// expression here would give `$no_fold(1)`, which is exactly what the author
+// asked for.  See the Notes in LOCAL/coverage-groups/results/G03 -- adding a
+// `case *NoFold: t.Expr = expr` arm looks correct and is left as a source change
+// for someone who can make one.  This case pins the current behaviour so that
+// adding the arm shows up as a test that needs updating rather than silently.
+//
+// Mutation-checked: turning the default into `return true` makes autoInlineOne
+// report success without touching the tree, so the call survives, inlinePass
+// sets didInline and runs again, and inlineForced never reaches its fixpoint --
+// elslc hangs.  The refusal is what terminates it.
+
+NAME:	a forced inline inside $no_fold has no substitution arm
+INPUT:
+	$inline integer one() {
+	    return 1;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)$no_fold(one()));
+	    }
+	}
+ERROR:
+	E7004: $inline function one() could not be inlined

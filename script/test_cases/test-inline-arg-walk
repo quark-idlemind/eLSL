@@ -1,0 +1,62 @@
+// Coverage: the "already found, stop descending" short-circuits in the two
+// argument walks, autoHasSideEffect and autoArgCaptured.
+//
+// Both walks answer a yes/no question about an argument expression and both
+// prune themselves once the answer is yes.  The prune only executes when the
+// thing being looked for is found EARLY and there are still sibling nodes left
+// to visit -- every existing case put the interesting node last, so the walks
+// ran to the end and the prune never ran.  Hence the `x + y` arguments below,
+// with the interesting operand on the LEFT.
+//
+// Honest note on what the two blocks are worth.  Neither prune is load-bearing:
+// deleting `if found { return false }` leaves the walk visiting a few more nodes
+// and returning the same answer.  They are covered here as reached code, and the
+// assertions are aimed one level out, at the DECISION each walk feeds -- whether
+// the argument is captured in a temp -- because that is the part a regression
+// can break.  Mutation-checked accordingly:
+//
+//	autoHasSideEffect -> always false   case 1 gives 7, not 6: with no temp the
+//	                                    argument is substituted at both reads of
+//	                                    `a` and `j++` runs twice.
+//	autoArgCaptured   -> always false   case 2 gives 8, not 6: with no temp the
+//	                                    caller's `t` is substituted inside the
+//	                                    body, where the callee's own `t` (3)
+//	                                    shadows it.
+//
+// Case 2 also needs the callee's local to SURVIVE to the inliner: written as
+// `integer t = 3;` constant propagation folds it away before AutoInline runs,
+// autoBodyLocalNames comes back empty, and autoArgCaptured returns at its
+// len(localNames) == 0 guard without walking anything.  $no_fold keeps it.
+
+NAME:	a side effect in the left operand of an argument stops the walk early
+INPUT:
+	#pragma auto-inline
+	integer twice(integer a) {
+	    return a + a;
+	}
+	default {
+	    state_entry() {
+	        integer j = $no_fold(1);
+	        integer k = $no_fold(2);
+	        llOwnerSay((string)twice(j++ + k));
+	    }
+	}
+RESULT:
+	6
+
+NAME:	a capture in the left operand of an argument stops the walk early
+INPUT:
+	#pragma auto-inline
+	integer add(integer a) {
+	    integer t = $no_fold(3);
+	    return a + t;
+	}
+	default {
+	    state_entry() {
+	        integer t = $no_fold(1);
+	        integer u = $no_fold(2);
+	        llOwnerSay((string)add(t + u));
+	    }
+	}
+RESULT:
+	6
