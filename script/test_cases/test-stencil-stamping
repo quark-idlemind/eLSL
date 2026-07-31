@@ -1,0 +1,78 @@
+// The stamping side of $stencil: coercing a bound formal, and renaming the
+// things inside a stamped body that are NOT members.
+//
+// test-stencil covers instantiation and member stamping; test-stencil-body-errors
+// covers the body validator.  What neither reaches is what stampStencil does to
+// ordinary code inside the body, and what stencilCoerce does to an argument whose
+// type is close but not equal to the formal's.
+//
+//	float formal bound to an int    :264  stencilCoerce case FLOAT
+//	key formal bound to a string    :268  stencilCoerce case LLKEY
+//	local, parameter and label      :420  :424  :427  stampStencil
+//	a .member $const                :382  stampStencil case *Const
+//
+// The coercion cases are the interesting pair.  A stencil formal is a COMPILE-TIME
+// constant substituted at stamp time, so `d(Magic, 2)` against `float .f` cannot
+// be fixed by a runtime cast the way an ordinary argument would be -- the value
+// has to be converted while it is still a literal, or the stamped body ends up
+// with an integer where it expects a float.  `(string).f` is what makes that
+// visible: 2.000000 if the coercion happened, "2" if it did not.
+//
+// The same holds for `key` bound to a string literal, which is why LSL's usual
+// string/key interchangeability does not cover it: the stamped body needs a key
+// constant, not a string one.
+//
+// The third case is deliberately mundane -- a function with a parameter, a local
+// and a label, none of them members.  stampStencil renames members to
+// Instance__Member and must leave everything else alone; the three arms that skip
+// locals, parameters and labels are only reached by a body that HAS them, and no
+// existing stencil test writes one.
+
+NAME:	an int argument coerces to a float formal
+INPUT:
+	#pragma no-optimize
+	$stencil d(float .f = 1.0) {
+	    integer .Chan;
+	    .Go() { llOwnerSay((string).f); }
+	}
+	d(Magic, 2);
+	default { state_entry() { Magic.Go(); } }
+RESULT:
+	2.000000
+
+NAME:	a string argument coerces to a key formal
+INPUT:
+	#pragma no-optimize
+	$stencil d(key .k = "") {
+	    integer .Chan;
+	    .Go() { llOwnerSay((string).k); }
+	}
+	d(Magic, "abc");
+	default { state_entry() { Magic.Go(); } }
+RESULT:
+	abc
+
+NAME:	a stamped body keeps its locals, parameters and labels
+INPUT:
+	#pragma no-optimize
+	$stencil d(integer .base = 1) {
+	    integer .Chan;
+	    .Go(integer p) { integer loc = p + 1; @again; if (loc > 5) jump again; llOwnerSay((string)loc); }
+	}
+	d(Magic);
+	default { state_entry() { Magic.Go(1); } }
+RESULT:
+	2
+
+NAME:	a $const member is stamped like any other member
+INPUT:
+	#pragma no-optimize
+	$stencil d(integer .base = 1) {
+	    integer .Chan;
+	    $const .K = 7;
+	    .Go() { llOwnerSay((string).K); }
+	}
+	d(Magic);
+	default { state_entry() { Magic.Go(); } }
+RESULT:
+	7
