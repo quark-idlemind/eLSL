@@ -15,6 +15,14 @@ var bail = struct{ failed bool }{true}
 // recover the panic.  Functions calling bailOnFailure must be called from
 // Optimize.
 func (s *Script) bailOnFailure() {
+	// A panic already unwinding through us must not be replaced by panic(bail):
+	// recover() returns the MOST RECENT value, so a genuine compiler bug would
+	// reach Translate's recover as an ordinary bail and exit 0.  Re-raise it
+	// instead, and do not run CheckYY over a tree a panicking pass left
+	// half-rewritten.
+	if r := recover(); r != nil {
+		panic(r)
+	}
 	if !s.yy.lex.fatal {
 		s.CheckYY()
 	}
