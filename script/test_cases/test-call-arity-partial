@@ -38,18 +38,18 @@ INPUT:
 	f(integer a, integer b, integer c) { llOwnerSay((string)(a + b + c)); }
 	default { state_entry() { f(1, 2); } }
 ERROR:
-	f takes 3 parameters, passed 2
+	E2002: f takes 3 parameters, passed 2
 
 NAME:	zero arguments -- caught earlier, by SetTypes
 INPUT:
 	f(integer a, integer b, integer c) { llOwnerSay((string)(a + b + c)); }
 	default { state_entry() { f(); } }
 ERROR:
-	f takes 3 parameters, passed 0
+	E2008: f takes 3 parameters, passed 0
 
 NAME:	too many arguments -- caught earlier, by SetTypes
 INPUT:
 	f(integer a) { llOwnerSay((string)a); }
 	default { state_entry() { f(1, 2); } }
 ERROR:
-	f takes 1 parameters, passed 2
+	E2008: f takes 1 parameters, passed 2
