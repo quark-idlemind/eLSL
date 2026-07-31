@@ -15,7 +15,7 @@ import "sort"
 // end of the block -- so the statements after it in that block are skipped and
 // everything after the block still runs.
 //
-// Two forms are refused instead of lowered:
+// Three forms are refused instead of lowered:
 //
 //   - `return expr;`  a $init block yields no value to anything, exactly as an
 //     event handler does not and a void function does not; BasicChecks refuses
@@ -23,6 +23,16 @@ import "sort"
 //   - `$return;`      only ever valid inside a void $inline function, where it
 //     means "return from the CALLER"; a $init block is not a function at all
 //     and has no caller to return from.
+//   - `$returnSwitch` its whole point is that each case returns from the
+//     enclosing function or event, and here that event is state_entry.  It
+//     cannot be lowered the way a plain `return;` is: ExpandSwitchAndSlice,
+//     which turns it into those bare returns, runs AFTER this pass, so the
+//     returns it synthesizes are never seen here and abandon the entire event
+//     -- every later $init block and the user's own state_entry body silently
+//     skipped (T7).  Lowering it would mean running this pass a second time
+//     after the expansion; the maintainer's ruling is that $returnSwitch is
+//     simply not allowed here, and a plain $switch says the same thing with no
+//     mechanism at all.
 //
 // This runs BEFORE BasicChecks, and that is deliberate.  BasicChecks type-checks
 // a Return against the enclosing Function or Event it is tracking, and a $init
@@ -64,6 +74,14 @@ func (s *Script) LowerInitReturns() {
 				case *IReturn:
 					t.yy.Errorf(E4063, "$return in a $init block: $return is only valid in a void $inline function (a plain `return;` leaves the block)")
 					bad = true
+				case *Switch:
+					// Only $returnSwitch; a plain $switch (and $ifSwitch) is
+					// fine, and any bare `return;` written inside one of those
+					// is reached by this same walk and lowered normally.
+					if t.Mode == RSWITCH {
+						t.yy.Errorf(E4064, "$returnSwitch in a $init block: each case returns from state_entry, abandoning every later $init block and the rest of state_entry (use a plain $switch and let the block fall off its end)")
+						bad = true
+					}
 				}
 				return true
 			})
