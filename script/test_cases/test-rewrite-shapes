@@ -1,0 +1,94 @@
+// Small shapes in optimize-rewrite.go that nothing in the suite wrote.  Two of
+// the four close blocks; two do not, and say so rather than being dropped.
+//
+//	((expr))                        -> :396  unwrapCompound     CLOSED (3 stmts)
+//	llListInsertList(chain, e, -99) -> :1278 position guard     CLOSED (1 stmt)
+//	if (c) ;                        -> :546  branchElided       NOT REACHED
+//	$const L = [...]                -> :1355 inConstNode        NOT REACHED
+//
+// The last two are kept as behaviour tests -- an empty-statement `if` body and a
+// `$const` list surviving untransformed are both worth pinning -- but they are
+// NOT coverage.  Measured: the total moved by exactly the 4 statements above.
+// `branchElided` is presumably reached with a Block or a real statement long
+// before an EmptyStatement survives to it, and a `$const` list evidently reaches
+// the list rewrites by a path with no `*Const` left in the chain.  Both blocks
+// stay OPEN with that much recorded.
+//
+// The double-parenthesis case is the one worth having beyond its three
+// statements: `unwrapCompound` strips ONE wrapper per visit and relies on the
+// fixpoint to strip the rest, so a nested wrapper is the only input that proves
+// the recursion is driven at all.  A single `(expr)` never enters that arm.
+//
+// The out-of-range insert position needs a list CHAIN (`[n] + [2]`), not a
+// literal: a literal goes to foldConstSlice, which has its own bounds handling.
+// See test-fold-list-arity-guards for why the three fold functions need three
+// different first arguments.  Both the too-large and the too-negative direction
+// are asserted -- `pos < 0` is normalised by `pos += len(elems)` first, so the
+// guard sees two quite different values and only one of them exercises the
+// second half of the condition.
+//
+// RESULT and OUTPUT are in separate cases (I14).  The RESULT cases matter here
+// because every shape still RUNS: only the fold declines, and the program has to
+// keep working.
+//
+// Mutation-checked, and the result is asymmetric in a way worth recording:
+//
+//	:396  disabled -> the `emitted form` case fails (double parens survive)
+//	:1278 disabled -> only the FAR-BELOW-ZERO case fails
+//
+// The past-the-end direction does not discriminate: with the guard off, a
+// too-large position still lands the insert at the end and the answer is
+// unchanged.  Only the negative direction, which is normalised by
+// `pos += len(elems)` before the guard sees it, produces a different result.  So
+// the negative case is the guard and the positive one is coverage.
+
+NAME:	nested parentheses unwrap
+INPUT:
+	integer n;
+	default { state_entry() { n = 1; integer y = ((n + 2)); llOwnerSay((string)y); } }
+RESULT:
+	3
+
+NAME:	nested parentheses unwrap -- emitted form
+INPUT:
+	integer n;
+	default { state_entry() { n = 1; integer y = ((n + 2)); llOwnerSay((string)y); } }
+OUTPUT:
+	integer n;
+
+	default {
+	    state_entry() {
+	        n = 1;
+	        integer y = (n + 2);
+	        llOwnerSay((string)y);
+	    }
+	}
+
+NAME:	llListInsertList position past the end of a chain
+INPUT:
+	integer n;
+	default { state_entry() { n = 1; llOwnerSay(llDumpList2String(llListInsertList([n] + [2], [9], 99), ",")); } }
+RESULT:
+	1,2,9
+
+NAME:	llListInsertList position far below zero on a chain
+INPUT:
+	integer n;
+	default { state_entry() { n = 1; llOwnerSay(llDumpList2String(llListInsertList([n] + [2], [9], -99), ",")); } }
+RESULT:
+	9,1,2
+
+NAME:	an if with an empty statement body
+INPUT:
+	integer n;
+	default { state_entry() { n = 1; if (n) ; llOwnerSay("done"); } }
+RESULT:
+	done
+
+NAME:	a $const list is left alone
+INPUT:
+	#pragma enhanced
+	$const L = [1, 2, 3];
+	default { state_entry() { llOwnerSay(llDumpList2String(L, ",")); } }
+RESULT:
+	1,2,3
