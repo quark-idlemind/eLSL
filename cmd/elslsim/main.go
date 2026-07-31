@@ -178,12 +178,12 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	result := p.Parse(stdout, path, src)
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		for _, e := range result.Errors {
-			fmt.Fprintf(stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
+			fmt.Fprintf(stderr, "%s:%d: %s%s\n", e.File, e.Line, e.CodeTag(), e.Message)
 		}
 		return 1
 	}
 	for _, e := range result.Errors {
-		fmt.Fprintf(stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
+		fmt.Fprintf(stderr, "%s:%d: %s%s\n", e.File, e.Line, e.CodeTag(), e.Message)
 	}
 
 	sim := simulator.New(result.Script, nil, stdout)
@@ -282,7 +282,7 @@ func parseScript(path string, src []byte, flags *lslsimFlags, stdout, stderr io.
 	}
 	result := p.Parse(stdout, path, src)
 	for _, e := range result.Errors {
-		fmt.Fprintf(stderr, "%s:%d: %s\n", e.File, e.Line, e.Message)
+		fmt.Fprintf(stderr, "%s:%d: %s%s\n", e.File, e.Line, e.CodeTag(), e.Message)
 	}
 	if result.Fatal || result.Script == nil || result.Script.Failed {
 		return nil

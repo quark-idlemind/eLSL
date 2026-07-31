@@ -823,6 +823,16 @@ func (x *yyLex) Error(s string) {
 	x.errors = append(x.errors, e)
 }
 
+// CodeTag renders the diagnostic code as a prefix, or "" when there is none
+// (goyacc's own syntax errors).  Kept here so every consumer formats it the same
+// way -- cmd/elslsim prints file:line itself and would otherwise drop the code.
+func (e Error) CodeTag() string {
+	if e.Code == ENone {
+		return ""
+	}
+	return fmt.Sprintf("E%04d: ", e.Code)
+}
+
 func (e Error) String() string {
 	path := "Line "
 	if e.File != "" {
@@ -838,7 +848,7 @@ func (e Error) String() string {
 		// goyacc's own syntax errors carry no code; see Diagnostic-origins.md.
 		return fmt.Sprintf("%s%d:%d %s%s", path, e.Line, e.Column, e.Message, loc)
 	}
-	return fmt.Sprintf("%s%d:%d E%04d: %s%s", path, e.Line, e.Column, e.Code, e.Message, loc)
+	return fmt.Sprintf("%s%d:%d %s%s%s", path, e.Line, e.Column, e.CodeTag(), e.Message, loc)
 }
 
 // Errorf records a diagnostic.  code identifies the ORIGIN -- the place that
