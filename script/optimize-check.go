@@ -8,7 +8,11 @@ func (s *Script) defaultReentry() (found bool) {
 	defer s.TraceIn()()
 	type Found struct{}
 	defer func() {
-		_, found = recover().(Found)
+		if r := recover(); r != nil {
+			if _, found = r.(Found); !found {
+				panic(r)
+			}
+		}
 	}()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
