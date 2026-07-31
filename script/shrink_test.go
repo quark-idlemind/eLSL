@@ -22,7 +22,7 @@ func TestShrinkIdxToName(t *testing.T) {
 		{25, "z"},
 		{26, "A"},
 		{51, "Z"},
-		{52, "aa"},  // first two-character name
+		{52, "aa"}, // first two-character name
 		{53, "ab"},
 		{77, "az"},
 		{78, "aA"},
