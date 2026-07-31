@@ -1,0 +1,108 @@
+// Four struct shapes the suite never wrote, each hitting a different corner of
+// the lowering.
+//
+//	a ONE-FIELD struct array        :916  structIdxScale N==1  NOT REACHED
+//	a global struct with a key      :438  zeroStructFieldExpr, isGlobal && LLKEY
+//	a second $find in one script    :964  ensureFindEntryHelper, already present
+//	short-form literals in an array :325  lowerStructVarDecl, StructName == ""
+//
+// The one-field struct is the interesting one.  A struct array lowers to a flat
+// list with a stride, and an element index is scaled by the field count -- so
+// element 1 of a two-field struct starts at slot 2.  With ONE field the stride is
+// 1 and the scale is the identity, which `structIdxScale` special-cases.  Nothing
+// in the suite declared a single-field struct, so the multiply was always a real
+// multiply and the identity path never ran.
+//
+// It has to be an ELEMENT EXTRACTION (`$struct S q = a[1];`), not a field read
+// (`a[1].X`): structIdxScale is called only from scaleStructArraySlices, so the
+// field-read path never reaches it.  Index 1 specifically -- index 0 passes
+// whether or not the scale is right.
+//
+// It STILL does not reach :916, and the reason is worth writing down because the
+// emitted code looks like it did.  This lowers to
+//
+//	llList2Integer(llList2List(a, 1, 1), 0)
+//
+// which is exactly what the identity path would produce -- but the profile says
+// the `N == 1` body is never entered while the fallthrough is.  So `1 * 1` is
+// being CONSTANT-FOLDED to `1`, and the folded multiply is indistinguishable from
+// the special case in the output.  Reading the emitted LSL would have "confirmed"
+// the wrong conclusion.
+//
+// The case is kept as behaviour: nothing else in the suite declares a
+// single-field struct at all, so this is the only test that a stride-1 struct
+// array works.  :916 stays OPEN.
+//
+// The key field matters because a struct's zero value is built per field type,
+// and a GLOBAL key zeroes differently from a local one -- LSL has no key literal,
+// so the global initializer needs the empty-string form.  Printing it bracketed
+// is what makes an accidental "0" or a dropped field visible.
+//
+// The short-form case must be inside an ARRAY initializer: the `StructName == ""`
+// fill-in is in the loop over array elements, so a scalar `$struct P p = {...}`
+// does not reach it.
+//
+// The second $find exercises the helper cache: `$find` needs a
+// __find_entry__ helper spliced into the script, and the second call must reuse
+// the one already there rather than splicing a duplicate (which would not
+// compile).  One $find never reaches that branch, and every existing $find case
+// uses exactly one.
+
+NAME:	element index into a one-field struct array
+INPUT:
+	#pragma enhanced
+	$struct S {
+	    X integer
+	}
+	default { state_entry() {
+	    $struct S []a;
+	    a += $struct S{X: 5};
+	    a += $struct S{X: 7};
+	    $struct S q = a[1];
+	    llOwnerSay((string)q.X);
+	} }
+RESULT:
+	7
+
+NAME:	a global struct with a key field zeroes correctly
+INPUT:
+	#pragma enhanced
+	$struct K {
+	    Id key
+	    N integer
+	}
+	$struct K g;
+	default { state_entry() { llOwnerSay("[" + (string)g.Id + "]"); } }
+RESULT:
+	[]
+
+NAME:	two $find calls share one helper
+INPUT:
+	#pragma enhanced
+	$struct P {
+	    X integer
+	    Y integer
+	}
+	default { state_entry() {
+	    $struct P []a;
+	    a += $struct P{X: 1, Y: 2};
+	    list e = $find(a, X: 1);
+	    list f = $find(a, Y: 2);
+	    llOwnerSay((string)(e != []) + "," + (string)(f != []));
+	} }
+RESULT:
+	2,2
+
+NAME:	a short-form struct literal in a declaration
+INPUT:
+	#pragma enhanced
+	$struct P {
+	    X integer
+	    Y integer
+	}
+	default { state_entry() {
+	    $struct P []a = { {X: 3, Y: 4}, {X: 5, Y: 6} };
+	    llOwnerSay((string)a[1].Y);
+	} }
+RESULT:
+	6
