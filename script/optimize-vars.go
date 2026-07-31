@@ -289,10 +289,12 @@ func (s *Script) CheckVars() {
 		// the float type first, exactly as FoldWriteChains and
 		// FoldGlobalWriteChains already do -- this is the third propagation
 		// path and the only one that was missing the guard.
+		// The decl is also a float32 SLOT, so the value propagated to the read
+		// sites is the one the store leaves behind -- floatSlotConst, D46/M6.
 		value := t.Value
 		if t.Type == FLOAT {
 			if ic, ok2 := value.(*IntConstant); ok2 {
-				value = &FloatConstant{yy: ic.yy, Val: float64(ic.Val)}
+				value = floatSlotConst(ic)
 			}
 		}
 		// A label later in the same block is a join point with unknown
@@ -339,9 +341,7 @@ func (s *Script) CheckVars() {
 						// element; don't fold.
 						return true
 					}
-					if target := listFuncElemType(call.Name); target != 0 && replacement.GetType() != target {
-						replacement = &Typecast{yy: cList.yy, Type: target, Value: replacement}
-					}
+					replacement = listElemAsReturnType(replacement, listFuncElemType(call.Name), cList.yy)
 				case "llList2List":
 					if len(call.Parameters) < 3 {
 						return true

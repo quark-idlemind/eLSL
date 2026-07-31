@@ -57,10 +57,12 @@ func (s *Script) FoldWriteChains() {
 			// integer in a float slot, NOT a mathFloat narrowing (floatTypeObserved
 			// prevents narrowing float-decl inits).  Restore the float type before
 			// folding so the value stays float and a later (string) cast yields
-			// "N.NNNNNN" rather than "N".
+			// "N.NNNNNN" rather than "N".  The decl is a float32 SLOT, so what
+			// is folded onward is the narrowed value (floatSlotConst): SL's
+			// store rounds `float f = 16777217;` to 16777216.0 (D46/M6).
 			if decl.Type == FLOAT {
 				if ic, ok2 := initVal.(*IntConstant); ok2 {
-					initVal = &FloatConstant{yy: ic.yy, Val: float64(ic.Val)}
+					initVal = floatSlotConst(ic)
 				}
 			}
 			if s.tryFoldChain(decl.Source, initVal, block.Statements[i+1:], aStmt) {
@@ -720,9 +722,11 @@ func foldBaseOp(op KeyWord) KeyWord {
 // false for vector/quaternion positions), so restore FloatConstant here so that
 // downstream (string) casts produce "N.NNNNNN" rather than "N".
 func foldGetField(v Expression, field string) Expression {
+	// A component is a float32 slot, so restoring float type restores the
+	// NARROWED value -- see floatSlotConst.
 	toFloat := func(e Expression) Expression {
 		if ic, ok := e.(*IntConstant); ok {
-			return &FloatConstant{yy: ic.yy, Val: float64(ic.Val)}
+			return floatSlotConst(ic)
 		}
 		return e
 	}
@@ -833,10 +837,12 @@ func (s *Script) FoldGlobalWriteChains() {
 		}
 		// An integer-valued initializer of a float global (e.g. `float G = 5;`)
 		// is an IntConstant; restore float type before folding so a later
-		// (string) cast yields "N.NNNNNN".  See FoldWriteChains for details.
+		// (string) cast yields "N.NNNNNN".  See FoldWriteChains for details --
+		// including that a float global is a float32 SLOT, so the restored
+		// value is the narrowed one (floatSlotConst).
 		if decl.Type == FLOAT {
 			if ic, ok2 := initVal.(*IntConstant); ok2 {
-				initVal = &FloatConstant{yy: ic.yy, Val: float64(ic.Val)}
+				initVal = floatSlotConst(ic)
 			}
 		}
 

@@ -1,0 +1,335 @@
+// M6: an integer constant that lands in a float32 SLOT must be narrowed at
+// the store, and a constant that lands nowhere must NOT be.
+//
+// D46 -- bit-verified in live SL on 2026-07-09 and re-verified 2026-07-31 with
+// LOCAL/verify-d46.lsl (17 of 17 cases identical between SL and elslsim) -- is
+// that SL evaluates float arithmetic in f64 and narrows to f32 ON STORE.  The
+// D46 fix covered the arithmetic paths and missed the paths that hand an
+// integer CONSTANT to a float slot, so the optimizer folded `float y =
+// 16777217;` as the exact double 16777217 while the runtime holds 16777216.
+//
+// 16777217 is 2^24+1, the smallest integer float32 cannot represent, so every
+// probe here is written as a subtraction of 16777216.0:
+//
+//     0.000000  the value was narrowed by a store, as SL does
+//     1.000000  the value stayed an exact f64, as SL does where there is no
+//               store
+//
+// THE FILE IS IN TWO HALVES AND BOTH HALVES ARE LOAD-BEARING.  The bug is
+// symmetric: narrowing something SL does not narrow is exactly as wrong as
+// failing to narrow something it does.  The second half's controls are the
+// ones that catch a fix that overshoots into (float) casts and unstored
+// intermediates -- live SL says those really are 1.000000.
+//
+// Every case is a RESULT dual run, which is what makes them worth having: the
+// optimized leg exercises the constant folder and the unoptimized leg
+// exercises the simulator's runtime store, and the bug was precisely that
+// those two disagreed.
+
+// ======================================================================
+// STORES -- every one of these narrows, confirmed in live SL
+// ======================================================================
+
+NAME:	an integer initializer narrows into its float variable
+// The headline M6 repro.  The initializer is a store, so y holds 16777216.0.
+// Printing y alone is included because it was already right (the emitted
+// literal is narrowed by the printer) -- only the FOLDED arithmetic was wrong,
+// which is why no existing case caught this.
+INPUT:
+	default {
+	    state_entry() {
+	        float y = 16777217;
+	        llOwnerSay((string)(y - 16777216.0));
+	        llOwnerSay((string)y);
+	    }
+	}
+RESULT:
+	0.000000
+	16777220.000000
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("0.000000");
+	        llOwnerSay("16777220.000000");
+	    }
+	}
+
+NAME:	an integer initializer narrows into a float global
+// Same store, global scope: FoldGlobalWriteChains is a separate propagation
+// path from FoldWriteChains and had the same hole.
+INPUT:
+	float g = 16777217;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(g - 16777216.0));
+	    }
+	}
+RESULT:
+	0.000000
+
+NAME:	an integer constant reaching a float variable through another name
+// The propagator's own int-to-float restore (optimize-vars.go), a third path
+// again: X folds to an IntConstant, which then initializes a float slot.
+INPUT:
+	$const X = 16777217;
+	default {
+	    state_entry() {
+	        float y = X;
+	        llOwnerSay((string)(y - 16777216.0));
+	    }
+	}
+RESULT:
+	0.000000
+
+NAME:	an integer expression narrows into its float variable
+// The initializer need not be a literal.  Integer arithmetic folds first --
+// 16777216 + 1 is exact in int32 -- and the IntConstant it produces then meets
+// the float slot.
+INPUT:
+	default {
+	    state_entry() {
+	        float y = 16777216 + 1;
+	        llOwnerSay((string)(y - 16777216.0));
+	    }
+	}
+RESULT:
+	0.000000
+
+NAME:	a negative integer initializer narrows too
+// Nothing about the rule is sign-dependent, and -2^24-1 is as unrepresentable
+// as +2^24+1.  A separate case because the constant arrives as a folded
+// Prefix, not as a literal.
+INPUT:
+	default {
+	    state_entry() {
+	        float y = -16777217;
+	        llOwnerSay((string)(y + 16777216.0));
+	    }
+	}
+RESULT:
+	0.000000
+
+NAME:	a vector component narrows its integer initializer to float32
+// A component is a float32 slot for the same reason a variable is.  Filed
+// separately from the float-variable spelling in LOCAL/open/M6.md, and it is a
+// different code path: the int-to-float conversion happens in the GRAMMAR
+// (toFloat), before any optimizer pass runs.
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <16777217, 0, 0>;
+	        llOwnerSay((string)(v.x - 16777216.0));
+	    }
+	}
+RESULT:
+	0.000000
+
+NAME:	a rotation component narrows its integer initializer to float32
+// The fourth component is the one a vector has no equivalent of, so it is
+// worth naming: it goes through the same grammar path.
+INPUT:
+	default {
+	    state_entry() {
+	        rotation r = <0, 0, 0, 16777217>;
+	        llOwnerSay((string)(r.s - 16777216.0));
+	    }
+	}
+RESULT:
+	0.000000
+
+NAME:	an integer constant narrows into a float parameter slot
+// A real (uninlined) call: SL stores the argument into the callee's float32
+// parameter.  This one was already correct before M6 was fixed and is here as
+// the REFERENCE the inlined form below must agree with -- it is what the
+// program means.
+INPUT:
+	float sub(float x) { return x - 16777216.0; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)sub(16777217));
+	    }
+	}
+RESULT:
+	0.000000
+
+NAME:	an integer constant narrows into a float return slot
+// The other half of the call boundary.  Also already correct, and also worth
+// pinning: a return passes through a float32 slot.
+INPUT:
+	float f() { return 16777217; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(f() - 16777216.0));
+	    }
+	}
+RESULT:
+	0.000000
+
+NAME:	inlining a float parameter preserves the slot it deletes
+// The sibling half of M6, and the one whose SYMPTOM was described wrongly.
+// Inlining removes the parameter slot; what it must preserve is the NARROWING
+// that slot performed.  It must not do so by making the (float) cast narrow --
+// a cast is not a store (see the controls below) -- but by keeping the store.
+// Compare against the uninlined reference two cases up: same answer.
+INPUT:
+	#pragma enhanced
+	$inline float sub(float x) { return x - 16777216.0; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)sub(16777217));
+	    }
+	}
+RESULT:
+	0.000000
+
+NAME:	a stencil float formal narrows its integer argument
+// "Formals are constants ... it folds away like a $const" (README), but the
+// formal is DECLARED float, so what it folds to has to be what a float holds.
+// Before the fix elslc printed 1.000000 here while the simulator printed
+// 0.000000 -- the two legs of this very dual run disagreed.
+INPUT:
+	$stencil St(float .base = 0.0) {
+	    .show() { llOwnerSay((string)(.base - 16777216.0)); }
+	}
+	St(A, 16777217);
+	default {
+	    state_entry() {
+	        A.show();
+	    }
+	}
+RESULT:
+	0.000000
+
+NAME:	a float struct field narrows its integer assignment
+// A struct is lowered to a list and the field to a list element, so this asks
+// the question through ExpandStructs rather than through a float variable.
+INPUT:
+	$struct S { A float }
+	$struct S s = $struct S{A: 16777217};
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(s.A - 16777216.0));
+	    }
+	}
+RESULT:
+	0.000000
+
+NAME:	llList2Float narrows an integer element into its float32 return slot
+// A list ELEMENT of integer type stays an integer -- llList2Integer and
+// llList2String below prove it, and both engines agreed about that all along.
+// What narrows is llList2Float's RETURN, which is a float32 slot.  The folder
+// used to lower this to `(float)16777217`, substituting a cast for a store,
+// which is the same shape of mistake as the inliner's: a cast does not narrow.
+// Three reads keep the list alive through the multi-read propagation path.
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [16777217];
+	        llOwnerSay((string)llList2Integer(L, 0));
+	        llOwnerSay((string)(llList2Float(L, 0) - 16777216.0));
+	        llOwnerSay(llList2String(L, 0));
+	    }
+	}
+RESULT:
+	16777217
+	0.000000
+	16777217
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("16777217");
+	        llOwnerSay("0.000000");
+	        llOwnerSay("16777217");
+	    }
+	}
+
+NAME:	llList2Float narrows through the single-read list fold too
+// The same question reaching a different folder: one read of the list means it
+// is folded as a constant literal rather than through the propagation path
+// above.  Both had their own copy of the cast lowering.
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [16777217];
+	        llOwnerSay((string)(llList2Float(L, 0) - 16777216.0));
+	    }
+	}
+RESULT:
+	0.000000
+
+NAME:	a compound assignment narrows at the store, not at the operand
+// `y += 16777217` adds in f64 -- 1.0 + 16777216 is exact -- and narrows the
+// SUM when it is written back.  Both halves matter: an implementation that
+// narrowed the right-hand operand instead would get 16777216.0 + 1.0 wrong in
+// the other direction, and 16777217.0 is the value that must survive to the
+// store.
+INPUT:
+	default {
+	    state_entry() {
+	        float y = 1.0;
+	        y += 16777216;
+	        llOwnerSay((string)(y - 16777216.0));
+	    }
+	}
+RESULT:
+	0.000000
+
+NAME:	a plain assignment narrows like an initializer
+// Distinct from the declaration form: a later `y = ...` is its own store.
+INPUT:
+	default {
+	    state_entry() {
+	        float y;
+	        y = 16777217;
+	        llOwnerSay((string)(y - 16777216.0));
+	    }
+	}
+RESULT:
+	0.000000
+
+// ======================================================================
+// NOT STORES -- these must NOT narrow.  Live SL says 1.000000.
+// ======================================================================
+//
+// If a change to the narrowing rule makes any case below print 0.000000, that
+// change is a miscompile pointing the other way and must be backed out, not
+// accommodated by editing these numbers.
+
+NAME:	a float cast is not a store and does not narrow
+// (float)16777217 mid-expression is an EXACT double.  Verified in live SL
+// (case 42 of LOCAL/verify-d46.lsl): 1.000000, not 0.000000.  This is the
+// control that distinguishes "preserve the deleted parameter slot" from "make
+// casts narrow", and only the first is right.
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)16777217 - 16777216.0));
+	    }
+	}
+RESULT:
+	1.000000
+
+NAME:	an unstored intermediate is not a store and does not narrow
+// The D46 control pair in two lines: identical arithmetic to the compound
+// assignment case above, but the sum never lands anywhere before the
+// subtraction, so nothing rounds it.  Live SL case 32: 1.000000.
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((16777216.0 + 1.0) - 16777216.0));
+	    }
+	}
+RESULT:
+	1.000000
+
+NAME:	a comparison operates on the unnarrowed double
+// Comparisons read the f64 values, so an exact-double cast is NOT equal to
+// its float32 neighbour.  A narrowing overshoot would fold this to 1.
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)16777217 == 16777216.0));
+	    }
+	}
+RESULT:
+	0

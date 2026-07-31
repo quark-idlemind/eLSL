@@ -35,6 +35,31 @@ func f32Exact(v float64) bool { return float64(float32(v)) == v }
 // float32 slot.
 func f32Store(v float64) float64 { return float64(float32(v)) }
 
+// floatSlotConst converts an integer constant that OCCUPIES a float32 slot
+// into the FloatConstant the runtime actually holds there.
+//
+// A slot is a store, and a store narrows (D46).  `float y = 16777217;` holds
+// 16777216.0, not 16777217.0 -- 2^24+1 has no float32 spelling.  Every place
+// the compiler restores float type to an integer constant sitting in a float
+// slot (a float variable's value, a vector or rotation component, a stencil's
+// float formal) is therefore a narrowing point, and carrying the exact int32
+// double past it makes the optimizer fold to an answer the runtime never
+// produces.  That was M6: the run of `f32Store` calls added for D46 covered
+// the arithmetic paths and missed the int-constant-into-a-float-slot paths.
+//
+// This is the STORE rule and ONLY the store rule.  A (float) CAST is not a
+// store: `(float)16777217 - 16777216.0` really is 1.0, in-world and in the
+// simulator, and constTypecast deliberately declines to fold a cast whose
+// value is not float32-exact for exactly that reason.  Narrowing a non-store
+// would be the same bug pointing the other way.
+//
+// It also restores this file's invariant -- every FloatConstant in the AST has
+// a float32-exact Val -- for these conversions, which is what lets the rest of
+// the folder treat a FloatConstant as a value SL can hold.
+func floatSlotConst(ic *IntConstant) *FloatConstant {
+	return &FloatConstant{yy: ic.yy, Val: f32Store(float64(ic.Val))}
+}
+
 // evalFloatWide evaluates a compile-time-constant float expression tree at
 // double precision -- exactly how Mono runs it on the evaluation stack.
 // It returns ok=false when the tree is not a compile-time float constant
@@ -235,8 +260,26 @@ func floatSubstSafe(e Expression) bool {
 	// folds only materialize float32-exact steps (tof's f32Exact gate), so
 	// a successful fold is bit-identical whether it is narrowed at the call
 	// boundary or not.
-	if c := constEval(e); c != nil && isConstant(c) {
-		return true
+	//
+	// A constant is NOT short-circuited here, and that is the point: constEval
+	// hands a constant straight back, so this test used to answer "safe" for
+	// every literal before the switch below could apply the per-kind rule --
+	// and an INTEGER literal is not narrow.  `sub(16777217)` substituted
+	// verbatim evaluates a cast, and a cast is not a store (case 42, live SL):
+	// it keeps the exact double the deleted float32 parameter slot would have
+	// rounded off.  So a literal falls through to the switch (M6).
+	//
+	// With that carve-out the fold is belt and braces and is currently never
+	// taken: constant folding runs ahead of the inliner in the fixpoint loop,
+	// so an argument constEval could fold has already BEEN folded and arrives
+	// as a literal.  Measured, not assumed -- instrumented, it fires zero times
+	// across the test suite and the 415-script corpus.  Kept because it states
+	// the rule, and because failing it is the conservative direction: a false
+	// answer only costs a temp variable, never correctness.
+	if !isConstant(e) {
+		if c := constEval(e); c != nil && isConstant(c) {
+			return floatSubstSafe(c)
+		}
 	}
 	switch t := e.(type) {
 	case *LValue:
