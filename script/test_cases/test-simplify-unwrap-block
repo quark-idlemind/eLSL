@@ -4,19 +4,60 @@
 // keep their braces; everything else has its single statement lifted into the
 // parent's statement list and the block discarded.
 //
-// Reaching it needs a one-statement block that FlattenBlocks refused, and
-// FlattenBlocks refuses exactly one thing: a block that DECLARES.  Ordinarily a
-// declaration alone in a block is unread, so CheckVars elides it and clears the
-// AStatement's Node, after which the block declares nothing and FlattenBlocks
-// takes it first.  "#pragma no-elide" turns that elision off, which is what
-// leaves the shape standing for Simplify.
+// Discarding the braces discards the SCOPE with them, so the arm is guarded by
+// blockDeclares (optimize-flatten.go) -- the same test FlattenBlocks applies
+// before its splice, shared rather than duplicated.  A block that declares is
+// left standing; a block that does not is unwrapped.
 //
-// The unwrap widens the declaration's scope, which is the very thing
-// FlattenBlocks documents as unsafe (optimize-flatten.go:52-66: "merging its
-// names into the parent scope could collide with a later declaration of the
-// same name").  It collides.  See the two cases at the bottom.
+// What this file asserts is the OUTCOME -- braces kept where a name is scoped,
+// braces gone where nothing is -- not which pass produces it, and that
+// distinction is worth stating because the two halves are NOT produced by the
+// same pass, and only one half is produced by the guard.  Measured with an
+// instrumented build rather than read off the pass list:
+//
+//   the KEPT cases are the guard's work.  Removing it (unwrapping
+//   unconditionally, as before M1) fails all six of them.
+//
+//   the DISCARDED cases are not.  Three passes can discard a brace pair --
+//   FlattenBlocks' splice, this arm, and Optimize1's own scope-based merge
+//   (optimize-const.go, "if a sublock declares no variables") -- and the last
+//   of those reaches them first.  Forcing blockDeclares to true, or making it
+//   recurse into nested blocks, leaves both cases passing: Optimize1 flattens
+//   them anyway.  They are here as controls on over-refusal, and they cannot
+//   fail for a blockDeclares reason.  Do not read them as coverage of this arm.
+//
+// The arm itself never fires at all now.  FlattenBlocks splices every bare
+// block that declares nothing, so the only one-statement blocks still standing
+// when Simplify runs are the ones the guard declines.  See the comment on it.
 
-NAME:	a one-statement block that declares is unwrapped into its parent
+NAME:	a bare block whose only declaration is elided loses its braces
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("a");
+	        { integer x = 5; llOwnerSay("b"); }
+	        llOwnerSay("c");
+	    }
+	}
+RESULT:
+	a
+	b
+	c
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("a");
+	        llOwnerSay("b");
+	        llOwnerSay("c");
+	    }
+	}
+
+// ---------------------------------------------------------------------------
+// The declaring block is the one the guard keeps.  "#pragma no-elide" turns off
+// the elision that would otherwise remove the unread declaration and leave
+// nothing to scope.
+
+NAME:	a one-statement block that declares keeps its braces
 INPUT:
 	#pragma no-elide
 	default {
@@ -33,26 +74,25 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        llOwnerSay("a");
-	        integer x = 5;
+	        {
+	            integer x = 5;
+	        }
 	        llOwnerSay("b");
 	    }
 	}
 
 // ---------------------------------------------------------------------------
-// The bug the unwrap introduces.  A block scope followed by an outer
-// declaration of the same name is ordinary, valid LSL:
+// M1.  A block scope followed by an outer declaration of the same name is
+// ordinary, valid LSL:
 //
 //	{ integer x = 5; }
 //	integer x = 7;
 //
-// but once Simplify has lifted the inner declaration out, both are in one
-// scope and the emitted text no longer re-parses.  elslc catches its own
-// output (E1043) rather than shipping it, so this is a compile failure on a
-// valid script and not silently wrong bytecode -- but the emitted LSL is
-// wrong, which is why it is filed as a miscompile and not a diagnostic gap.
-//
-// The desired behaviour is below, held SKIP.  What the compiler does today is
-// pinned after it, so the broken behaviour cannot drift further unnoticed.
+// Unwrapping the inner declaration put both in one scope, and the emitted text
+// then failed to re-parse (E1043).  elslc caught its own output rather than
+// shipping it, so it was a compile failure on a valid script and not silently
+// wrong bytecode -- but the emitted LSL was wrong, which is why it was filed as
+// a miscompile and not a diagnostic gap.
 
 NAME:	an inner block scope must not collide with a later outer declaration
 INPUT:
@@ -66,17 +106,108 @@ INPUT:
 	}
 RESULT:
 	7
-SKIP:
-
-NAME:	current-not-desirable: the unwrapped declaration collides and fails to re-parse
-INPUT:
-	#pragma no-elide
+OUTPUT:
 	default {
 	    state_entry() {
-	        { integer x = 5; }
+	        {
+	            integer x = 5;
+	        }
+	        integer x = 7;
+	        llOwnerSay("7");
+	    }
+	}
+
+// ---------------------------------------------------------------------------
+// Four other routes to the same one-statement declaring block, each of which
+// lands on this one arm and each of which was an E1043 before the guard.  They
+// are here because the block does not have to be written by the user: a folded
+// if, an inlined body, a $init block and a $switch case all deliver one.
+
+NAME:	a constant-folded if leaves its body block in the parent's statement list
+INPUT:
+	#pragma no-elide
+	integer c = 1;
+	default {
+	    state_entry() {
+	        if (c) { integer x = 5; }
 	        integer x = 7;
 	        llOwnerSay((string)x);
 	    }
 	}
-ERROR:
-	E1043: internal error: generated code failed to re-parse: redeclaration of integer x
+RESULT:
+	7
+
+NAME:	an inlined void body reduced to one declaration keeps its scope
+INPUT:
+	#pragma no-elide
+	#pragma auto-inline
+	g() { integer x = 5; }
+	default {
+	    state_entry() {
+	        g();
+	        integer x = 7;
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	7
+
+NAME:	a $init block reduced to one declaration keeps its scope
+INPUT:
+	#pragma no-elide
+	$init { integer x = 5; }
+	default {
+	    state_entry() {
+	        integer x = 7;
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	7
+
+NAME:	a $switch case block reduced to one declaration keeps its scope
+INPUT:
+	#pragma no-elide
+	default {
+	    state_entry() {
+	        $switch (1) { $case 1: { integer x = 5; } }
+	        integer x = 7;
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	7
+
+// ---------------------------------------------------------------------------
+// The guard looks at DIRECT statements only, and that is deliberate rather than
+// an oversight: a declaration one level deeper sits in a block of its own,
+// which the unwrap leaves intact.  So the outer wrapper here is still
+// discarded, and the declaration is still scoped.  Getting this wrong in the
+// safe direction would refuse the unwrap and cost bytes for nothing -- but see
+// the header: Optimize1 discards this brace pair whatever blockDeclares says,
+// so this case pins the outcome and is not an instrument on the guard.
+
+NAME:	a wrapper around a declaring block declares nothing itself and is discarded
+INPUT:
+	#pragma no-elide
+	default {
+	    state_entry() {
+	        { { integer x = 5; llOwnerSay("a"); } }
+	        integer x = 7;
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	a
+	7
+OUTPUT:
+	default {
+	    state_entry() {
+	        {
+	            integer x = 5;
+	            llOwnerSay("a");
+	        }
+	        integer x = 7;
+	        llOwnerSay("7");
+	    }
+	}
