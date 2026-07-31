@@ -1,0 +1,177 @@
+// Four blocks in MergeVars (optimize-varmerge.go) that no case reached.  The
+// pass is opt-in behind `#pragma merge-vars`; every case here carries it.
+//
+// All four are RESULT + OUTPUT.  RESULT pins the behaviour and runs the script
+// twice (optimized and unoptimized); OUTPUT pins the emitted text, which is
+// what catches a merge that quietly stops happening -- three of these four
+// transforms are value-neutral, so RESULT alone would not notice.
+// :305 -- the scan that locates a member's own statement inside its block.
+// Every existing merge-vars case declares the merged variable FIRST in its
+// block, so the `s != v.stmt` skip was never taken.  The llOwnerSay ahead of
+// each declaration is the whole point: it makes the decl statement the SECOND
+// entry in the block, so the scan has to walk past something.  Without the
+// skip the scan inspects the wrong statement and the dead-store removal below
+// it misfires.
+NAME:	a merged variable whose declaration is not first in its block
+INPUT:
+	#pragma merge-vars
+	myFunc() {
+	    integer result;
+	    if (_new_integer(1) > 0) {
+	        llOwnerSay("a");
+	        integer x;
+	        x = _new_integer(10);
+	        result = result + x;
+	    } else {
+	        llOwnerSay("b");
+	        integer y;
+	        y = _new_integer(42);
+	        result = result + y;
+	    }
+	    llOwnerSay((string)result);
+	}
+	default { state_entry() { myFunc(); } }
+RESULT:
+	a
+	10
+OUTPUT:
+	myFunc() {
+	    integer __ZZ0;
+	    integer result;
+	    if (_new_integer(1) > 0) {
+	        llOwnerSay("a");
+	        __ZZ0 = _new_integer(10);
+	        result = result + __ZZ0;
+	    } else {
+	        llOwnerSay("b");
+	        __ZZ0 = _new_integer(42);
+	        result = result + __ZZ0;
+	    }
+	    llOwnerSay((string)result);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
+
+// :515 -- phase 2 supplying the zero initializer.  `x` has no initializer, and
+// the statement after it READS x (`x = x + ...`), so it is not the dead store
+// that :494's branch removes; the merge therefore has to emit `p = 0` before
+// the assignment or x starts life holding the parameter's value.  Existing
+// param-slot cases all had either an initializer or a removable dead store.
+// RESULT is what proves the zero matters: drop it and the sum is 3 + 5.
+NAME:	a local merged into a parameter slot with an implicit zero init
+INPUT:
+	#pragma merge-vars
+	myFunc(integer p) {
+	    llOwnerSay((string)p);
+	    integer x;
+	    x = x + _new_integer(5);
+	    llOwnerSay((string)x);
+	}
+	default { state_entry() { myFunc(3); } }
+RESULT:
+	3
+	5
+OUTPUT:
+	myFunc(integer p) {
+	    llOwnerSay((string)p);
+	    p = 0;
+	    p = p + _new_integer(5);
+	    llOwnerSay((string)p);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc(3);
+	    }
+	}
+
+// :455 -- the index fixup after a __ZZ* slot declaration is spliced out of
+// body.Statements.  It only matters if a LATER parameter then consults those
+// indices, so both cases below take two parameters: the first consumes the
+// slot, the second has to decide about a declaration whose position just
+// moved.  `c` is placed so that its corrected index equals q's last-reference
+// index (no merge, correctly) while its stale index would be one past it
+// (merge).  With the fixup removed, `integer c = q + 9;` collapses into
+// `q = q + 9;` and the emitted text differs.
+NAME:	removing a synthetic slot renumbers the declarations below it
+INPUT:
+	#pragma merge-vars
+	myFunc(integer p, integer q) {
+	    llOwnerSay((string)p);
+	    if (_new_integer(1) > 0) {
+	        integer a = _new_integer(5);
+	        llOwnerSay((string)a);
+	    } else {
+	        integer b = _new_integer(7);
+	        llOwnerSay((string)b);
+	    }
+	    integer c = q + 9;
+	    llOwnerSay((string)c);
+	}
+	default { state_entry() { myFunc(3, 4); } }
+RESULT:
+	3
+	5
+	13
+OUTPUT:
+	myFunc(integer p, integer q) {
+	    llOwnerSay((string)p);
+	    if (_new_integer(1) > 0) {
+	        p = _new_integer(5);
+	        llOwnerSay((string)p);
+	    } else {
+	        p = _new_integer(7);
+	        llOwnerSay((string)p);
+	    }
+	    integer c = q + 9;
+	    llOwnerSay((string)c);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc(3, 4);
+	    }
+	}
+
+// :505 -- the same fixup on the other branch, where it is the merged local's
+// own declaration statement that is spliced out because the next statement is
+// a write-only assignment to it.  Same two-parameter construction.
+NAME:	removing a dead zero init renumbers the declarations below it
+INPUT:
+	#pragma merge-vars
+	myFunc(integer p, integer q) {
+	    llOwnerSay((string)p);
+	    integer x;
+	    x = _new_integer(5);
+	    llOwnerSay((string)x);
+	    integer z = q + 6;
+	    llOwnerSay((string)z);
+	}
+	default { state_entry() { myFunc(3, 4); } }
+RESULT:
+	3
+	5
+	10
+OUTPUT:
+	myFunc(integer p, integer q) {
+	    llOwnerSay((string)p);
+	    p = _new_integer(5);
+	    llOwnerSay((string)p);
+	    integer z = q + 6;
+	    llOwnerSay((string)z);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc(3, 4);
+	    }
+	}
+

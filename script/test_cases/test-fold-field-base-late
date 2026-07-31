@@ -1,0 +1,93 @@
+// optimize-vars.go:414 -- the FOURTH copy of the field-base substitution guard,
+// and the answer to the question left open in LOCAL/closed/H11.md.
+//
+// The other three copies are:
+//
+//	optimize-fold.go:237  tryFoldChain        redundant (H11, resolved)
+//	optimize-fold.go:436  tryFoldNonConstList unreachable (type)
+//	optimize-fold.go:944  tryFoldGlobal       redundant (H11, resolved)
+//
+// H11 resolved the two "redundant" ones by finding a second implementation of
+// the same transform: constEval's Binop '.' case (types_util.go:487-546), driven
+// by mathBinop from Rewrite.  Both folders live only INSIDE the optimize loops
+// (optimize.go:233, :234, :266), a substitution sets s.changed, and Rewrite
+// precedes them in both loops -- so a `<1,2,3>.x` they leave behind is always
+// folded away on the next iteration and nothing observable survives.
+//
+// THAT ARGUMENT DOES NOT EXTEND TO THIS COPY.  CheckVars has four call sites,
+// and two of them -- optimize.go:289 and :294 -- run AFTER the loops, so after
+// the last Rewrite.  There is no constEval behind them.  If CheckVars
+// constant-propagates a vector into a component base at :289, the invalid
+// `<1,2,3>.x` is what gets emitted.
+//
+// Reaching :289 needs a variable that is NOT write-once during the loops and
+// becomes write-once afterwards.  $used does exactly that: the guard is
+// resolved at optimize.go:277, after both loops, and the sweep that follows
+// takes the second write with it.  Below, `v` has two writes while the loops
+// run and one once the dead $used branch is gone.
+//
+// Measured, with the arm forced to decline:
+//
+//	elslc: "internal error: generated code failed to re-parse:
+//	        syntax error: unexpected PERIOD"
+//
+// i.e. the compiler emitted `<1, 2, 3>.x`.  So this copy is LOAD-BEARING, it is
+// the only one of the four that is, and this is the first case in the suite that
+// observes it.  OUTPUT (not RESULT) is the assertion: the harness re-parses the
+// emitted text, which is precisely what catches the malformed component access.
+//
+// RESULT is unusable here on purpose -- the dual run compiles the script a
+// second time under "#pragma no-optimize", where ResolveUsedNoOpt resolves
+// $used to TRUE, the branch stays, and v.x is 9 rather than 1.
+NAME:	a vector propagated into a component base after the last Rewrite
+INPUT:
+	helper() { llOwnerSay("h"); }
+	f() {
+		vector v = <1.0, 2.0, 3.0>;
+		if ($used(helper)) {
+			v = <9.0, 9.0, 9.0>;
+			helper();
+		}
+		llOwnerSay((string)v.x);
+	}
+	default { state_entry() { f(); } }
+OUTPUT:
+	f() {
+		llOwnerSay((string)1.0);
+	}
+	default {
+		state_entry() {
+			f();
+		}
+	}
+
+// The same thing one level further out: `.s` of a rotation, and the field read
+// buried in an expression rather than standing alone, so the case does not
+// depend on the substitution being the whole argument.
+//
+// Note the emitted `(4.0 + 1.0)`: two float literals left unfolded.  That is the
+// premise of this whole file showing up in the output.  Anywhere inside the
+// optimize loops that would have collapsed to `5.0` on the next Rewrite; at
+// optimize.go:289 there is no next Rewrite, which is exactly why the guard at
+// :414 has to do its own work rather than leaning on constEval.
+NAME:	a rotation component base, in an expression
+INPUT:
+	helper2() { llOwnerSay("h"); }
+	g() {
+		rotation r = <0.0, 0.0, 0.0, 4.0>;
+		if ($used(helper2)) {
+			r = <1.0, 1.0, 1.0, 1.0>;
+			helper2();
+		}
+		llOwnerSay((string)(r.s + 1.0));
+	}
+	default { state_entry() { g(); } }
+OUTPUT:
+	g() {
+		llOwnerSay((string)(4.0 + 1.0));
+	}
+	default {
+		state_entry() {
+			g();
+		}
+	}

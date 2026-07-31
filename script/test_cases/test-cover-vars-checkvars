@@ -1,0 +1,72 @@
+// Two guards in CheckVars (optimize-vars.go) that nothing reached: the
+// list-element type-mismatch bail at :336 and the `$reference` pin on the
+// declaration-elision arm at :506.
+// :336 -- the type-mismatch bail in CheckVars' in-place list-read folding.
+//
+// The shape has to hit THIS copy and not one of the two others.  The list is a
+// LOCAL with an initializer and exactly one write, so it is the write-once
+// constant CheckVars propagates; it is read TWICE, which is what sends it down
+// the `t.Source.Read != 1` branch that does the reads in place rather than
+// inlining the literal at each site (:313).  A read of index 0 asks
+// llList2Vector for an INTEGER element -- SL answers ZERO_VECTOR, not a
+// converted 5, so the fold must decline.  Index 1 is a genuine vector and does
+// fold, which keeps the case from passing merely because nothing happened.
+//
+// The obvious first draft, llList2Integer over ["x", 5], does NOT reach the
+// bail: listFuncFoldOK allows STRING for llList2Integer, so both reads fold and
+// the block stays dark.
+NAME:	a type-mismatched llList2* read of a propagated list is not folded
+INPUT:
+	myFunc() {
+	    list a = [5, <1.0, 2.0, 3.0>];
+	    llOwnerSay((string)llList2Vector(a, 0));
+	    llOwnerSay((string)llList2Vector(a, 1));
+	}
+	default { state_entry() { myFunc(); } }
+RESULT:
+	<0.00000, 0.00000, 0.00000>
+	<1.00000, 2.00000, 3.00000>
+OUTPUT:
+	myFunc() {
+	    llOwnerSay((string)llList2Vector((list)5 + <1, 2, 3>, 0));
+	    llOwnerSay("<1.00000, 2.00000, 3.00000>");
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
+
+// :506 -- the `$reference` guard on the DECLARATION-elision arm of CheckVars.
+// Read == 0 and the only write is the initializer, so every other test in that
+// arm is satisfied and the declaration would be removed; `$reference` is the
+// one thing keeping it.  OUTPUT is the assertion because there is no behaviour
+// to observe -- the variable exists precisely so that something outside the
+// script can see it.
+//
+// This is a different guard from the propagation-side `$reference` test at
+// :279, which is already covered: that one stops the value being substituted
+// into reads, this one stops the declaration being deleted.
+NAME:	a $reference'd variable is not elided even when nothing reads it
+INPUT:
+	myFunc() {
+	    integer unused = 5;
+	    $reference(unused);
+	    llOwnerSay("hi");
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+	    integer unused = 5;
+	    llOwnerSay("hi");
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
+

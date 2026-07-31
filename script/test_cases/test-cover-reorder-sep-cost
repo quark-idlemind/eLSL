@@ -1,0 +1,210 @@
+// zeroInitSeparationCost (optimize-declreorder.go:29) returns the byte cost of
+// splitting a declaration's initializer out into a separate assignment, one
+// constant per LSL type.  Only the INTEGER arm had a test; the other four arms
+// were never executed.
+//
+// Each type gets a PAIR of cases that straddle its constant exactly.  The
+// candidate's frequency is src.Read + src.Write, so a decl with an initializer
+// and N reads has freq N+1, and reorderBody separates it only when
+// freq > zeroInitSeparationCost(type).  The "at-cost" case has freq == the
+// constant (no separation; the header is emitted unchanged) and the
+// "over-cost" case has freq == constant+1 (separated: a bare decl promoted to
+// the front and the init re-emitted as an assignment after the header).
+//
+// The pair is what makes the constant itself observable: raising the arm's
+// return value breaks the over-cost case, lowering it breaks the at-cost case.
+// A single case would only pin one side.
+//
+//	FLOAT 22   STRING/LLKEY/LIST 16   VECTOR 53   QUATERNION 68
+//
+// The long (string)hi concatenation is just a frequency dial -- it is the
+// cheapest shape that adds reads without adding statements or letting any
+// folder rewrite them.
+NAME:	float at-cost-no-separation
+INPUT:
+	#pragma reorder-decls
+	myFunc() {
+		integer lo = _new_integer(1);
+		float hi = (float)lo;
+		llOwnerSay((string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+	    integer lo = _new_integer(1);
+	    float hi = (float)lo;
+	    llOwnerSay((string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
+
+NAME:	float over-cost-separated
+INPUT:
+	#pragma reorder-decls
+	myFunc() {
+		integer lo = _new_integer(1);
+		float hi = (float)lo;
+		llOwnerSay((string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+	    float hi;
+	    integer lo = _new_integer(1);
+	    hi = (float)lo;
+	    llOwnerSay((string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
+
+NAME:	string at-cost-no-separation
+INPUT:
+	#pragma reorder-decls
+	myFunc() {
+		integer lo = _new_integer(1);
+		string hi = (string)lo;
+		llOwnerSay((string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+	    integer lo = _new_integer(1);
+	    string hi = (string)lo;
+	    llOwnerSay(hi + hi + hi + hi + hi + hi + hi + hi + hi + hi + hi + hi + hi + hi + hi);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
+
+NAME:	string over-cost-separated
+INPUT:
+	#pragma reorder-decls
+	myFunc() {
+		integer lo = _new_integer(1);
+		string hi = (string)lo;
+		llOwnerSay((string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+	    string hi;
+	    integer lo = _new_integer(1);
+	    hi = (string)lo;
+	    llOwnerSay(hi + hi + hi + hi + hi + hi + hi + hi + hi + hi + hi + hi + hi + hi + hi + hi);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
+
+NAME:	vector at-cost-no-separation
+INPUT:
+	#pragma reorder-decls
+	myFunc() {
+		integer lo = _new_integer(1);
+		vector hi = <(float)lo, 0.0, 0.0>;
+		llOwnerSay((string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+	    integer lo = _new_integer(1);
+	    vector hi = <(float)lo, 0, 0>;
+	    llOwnerSay((string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
+
+NAME:	vector over-cost-separated
+INPUT:
+	#pragma reorder-decls
+	myFunc() {
+		integer lo = _new_integer(1);
+		vector hi = <(float)lo, 0.0, 0.0>;
+		llOwnerSay((string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+	    vector hi;
+	    integer lo = _new_integer(1);
+	    hi = <(float)lo, 0, 0>;
+	    llOwnerSay((string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
+
+NAME:	quaternion at-cost-no-separation
+INPUT:
+	#pragma reorder-decls
+	myFunc() {
+		integer lo = _new_integer(1);
+		rotation hi = <(float)lo, 0.0, 0.0, 1.0>;
+		llOwnerSay((string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+	    integer lo = _new_integer(1);
+	    rotation hi = <(float)lo, 0, 0, 1>;
+	    llOwnerSay((string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
+
+NAME:	quaternion over-cost-separated
+INPUT:
+	#pragma reorder-decls
+	myFunc() {
+		integer lo = _new_integer(1);
+		rotation hi = <(float)lo, 0.0, 0.0, 1.0>;
+		llOwnerSay((string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+	    rotation hi;
+	    integer lo = _new_integer(1);
+	    hi = <(float)lo, 0, 0, 1>;
+	    llOwnerSay((string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
+

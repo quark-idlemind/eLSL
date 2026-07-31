@@ -1,0 +1,116 @@
+// Three blocks in reorderBody (optimize-declreorder.go) that nothing reached:
+// the `$reference` / struct bail at :114, the "later decl has no initializer"
+// skip in the side-effect ordering loop at :175, and the sort comparator at
+// :367 that puts separated initializers back into declaration order.
+//
+// Each case is written so the pass DOES something -- the reordering is
+// observable in OUTPUT -- and so that removing the block under test changes
+// that output, which is what a bare "it still compiles" case would not do.
+//
+//   :114   without the guard, `rare` and `frequent` are reordered as they are
+//          in test-reorder-decls' basic-reorder-no-init.  With it, ReorderDecls
+//          returns before touching the body.  Both decls are uninitialized on
+//          purpose: two side-effecting initializers would have pinned the order
+//          anyway through the side-effect edges and the case would have passed
+//          with the guard gone.
+//
+//   :175   `b` has no initializer, so it must not pick up a side-effect
+//          ordering edge from `a`.  Without the skip, deps[b][a] is added, `b`
+//          is blocked behind `a`, and the higher-frequency `b` is not promoted.
+//
+//   :367   two initializers are separated -- `xx` first, because separation is
+//          frequency-driven and `xx` is read more often -- and then sorted back
+//          into declaration order, so the emitted assignments are `yy` then
+//          `xx`.  Reversing the comparator reverses those two lines.  The long
+//          (string) concatenations are frequency dials: separation needs
+//          freq > 18 for an integer, and the second separation needs the first
+//          one to have been PLACED first, which is why the two counts differ.
+NAME:	a $reference'd header decl stops the whole reordering
+INPUT:
+	#pragma reorder-decls
+	myFunc() {
+	    integer rare;
+	    integer frequent;
+	    $reference(rare);
+	    frequent = 1;
+	    frequent = frequent + 1;
+	    frequent = frequent + 1;
+	    rare = frequent;
+	    llOwnerSay((string)frequent + " " + (string)rare);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+	    integer rare;
+	    integer frequent = 1;
+	    ++frequent;
+	    ++frequent;
+	    rare = frequent;
+	    llOwnerSay((string)frequent + " " + (string)rare);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
+
+NAME:	a later uninitialized decl takes no side-effect edge
+INPUT:
+	#pragma reorder-decls
+	myFunc() {
+	    integer a = _new_integer(1);
+	    integer b;
+	    if (a > 0) { b = 2; } else { b = 3; }
+	    llOwnerSay((string)(b + b + b + a));
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+	    integer b;
+	    integer a = _new_integer(1);
+	    if (a > 0) {
+	        b = 2;
+	    } else {
+	        b = 3;
+	    }
+	    llOwnerSay((string)(b + b + b + a));
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
+
+NAME:	two separated inits are re-sorted into declaration order
+INPUT:
+	#pragma reorder-decls
+	myFunc() {
+	    integer lo = _new_integer(1);
+	    integer yy = lo + 2;
+	    integer xx = lo + 3;
+	    llOwnerSay((string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy);
+	    llOwnerSay((string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx);
+	}
+	default { state_entry() { myFunc(); } }
+OUTPUT:
+	myFunc() {
+	    integer xx;
+	    integer yy;
+	    integer lo = _new_integer(1);
+	    yy = lo + 2;
+	    xx = lo + 3;
+	    llOwnerSay((string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy + (string)yy);
+	    llOwnerSay((string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx + (string)xx);
+	}
+	
+	
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
+
