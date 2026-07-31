@@ -16,7 +16,7 @@ INPUT:
 	default { state_entry() { g = 0; doIt(); llOwnerSay("after"); } }
 	state next { state_entry() { llOwnerSay("n1"); } }
 WARN:
-	code after this call to doIt() still runs
+	W9204: code after this call to doIt() still runs
 RESULT:
 	c1
 	after

@@ -53,7 +53,7 @@ INPUT:
 	default { state_entry() { llOwnerSay("d1"); doIt(); llOwnerSay("d2"); } }
 	state next { state_entry() { llOwnerSay("n1"); } }
 WARN:
-	code after this call to doIt() still runs
+	W9204: code after this call to doIt() still runs
 OUTPUT:
 	integer g;
 
@@ -190,8 +190,8 @@ INPUT:
 	default { state_entry() { h(); llOwnerSay("d2"); } }
 	state next { state_entry() { llOwnerSay("n1"); } }
 WARN:
-	puts a state change inside h()
-	code after the call in h() will not run
+	W9200: puts a state change inside h()
+	W9200: code after the call in h() will not run
 OUTPUT:
 	integer g;
 

@@ -402,7 +402,7 @@ func (s *Script) CheckWarns() {
 		msg := fmt.Sprintf("%s:%d: %s", c.yy.file, c.yy.line, c.Parameters[0].(*StringConstant).Val)
 		if !seen[msg] {
 			seen[msg] = true
-			s.lexer.Warnf("%s", msg)
+			s.lexer.Warnf(W9201, "%s", msg)
 		}
 		// EmptyStatement (prints ";"), NOT NoStatement (prints nothing).  As the
 		// sole BRACELESS body of an if/while/for, a statement that prints

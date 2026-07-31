@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -243,6 +244,49 @@ func TestNoVacuousErrorAssertions(t *testing.T) {
 	}
 }
 
+// TestWarnAssertionsNameTheirCode requires every WARN: line to lead with the
+// code of the warning it means -- `W9204: code after this call`.
+//
+// Prose alone is the shape that motivated numbering in the first place.  Two
+// different origins say nearly the same words here: W9200 (an $inline moved a
+// state change into a function) and W9204 (a call to a state-changing function
+// with code after it) both talk about code after a call not running, and
+// test-inline-tail-state asserts both in the same file.  A bare phrase cannot
+// say which, and a subset match means the OTHER one satisfies it.
+//
+// ERROR: needs no equivalent rule: an error prints its code immediately before
+// its message, so an assertion that wants to pin the origin just quotes both.
+func TestWarnAssertionsNameTheirCode(t *testing.T) {
+	fd, err := os.Open("test_cases")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := fd.Readdirnames(-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if !strings.HasPrefix(name, "test") {
+			continue
+		}
+		tests, err := readTest("test_cases/" + name)
+		if err != nil {
+			continue // TestNoDeadTestFiles reports decode errors
+		}
+		for _, tc := range tests {
+			for _, want := range tc.Warns {
+				if warnAssertion.MatchString(want) {
+					continue
+				}
+				t.Errorf("%s: %q\n\tWARN: %q does not name a code -- write "+
+					"\"W92nn: <text>\" so the assertion pins the ORIGIN and not "+
+					"just a phrase two origins can both satisfy", name, tc.Name, want)
+			}
+		}
+	}
+}
+
 // simOwnerSay runs scr through the simulator and returns all llOwnerSay output,
 // trimmed and joined.  Use it to compare behaviour before and after optimization.
 func simOwnerSay(scr *script.Script) string {
@@ -409,8 +453,22 @@ func runSimTest(tt *script.Test, name string, t *testing.T) bool {
 	return pass
 }
 
+// warnAssertion splits a WARN: line into the code it pins and the text it
+// expects.  A warning prints as "W9204: file:line: message", so the code and the
+// message are NOT adjacent and a plain substring cannot name both -- hence the
+// split form.  An ERROR: assertion needs no such thing: an error prints as
+// "file:line:col E1234: message", so quoting "E1234: message" already pins it.
+var warnAssertion = regexp.MustCompile(`^(W\d{4}): (.*)$`)
+
 // checkDiagnostics compares the WARN: and COMMENTS: sections against what the
 // compile actually produced.  Both are substring matches per line, like ERROR:.
+//
+// A WARN: line may LEAD with a diagnostic code -- `W9204: still runs` -- and
+// then asserts two things: that a warning came from THAT ORIGIN, and that its
+// text contains the rest.  That is the whole reason warnings were numbered
+// (T9): byte-identical prose gave an assertion no way to say which site it
+// meant, and W9200 and W9204 both say "code after the call ... will not run".
+// TestWarnAssertionsNameTheirCode requires the form of every WARN: line.
 //
 // Called from BOTH paths.  It used to live only in runScriptTest, after the
 // early return for RESULT: -- so a test with RESULT: had its WARN:/COMMENTS:
@@ -420,9 +478,13 @@ func runSimTest(tt *script.Test, name string, t *testing.T) bool {
 func checkDiagnostics(tt *script.Test, r script.Result, t *testing.T) {
 	t.Helper()
 	for _, want := range tt.Warns {
+		code, text := "", want
+		if m := warnAssertion.FindStringSubmatch(want); m != nil {
+			code, text = m[1]+": ", m[2]
+		}
 		found := false
 		for _, got := range r.Warnings {
-			if strings.Contains(got, want) {
+			if strings.HasPrefix(got, code) && strings.Contains(got, text) {
 				found = true
 				break
 			}

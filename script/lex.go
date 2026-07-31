@@ -576,14 +576,36 @@ func (x *yyLex) pragmaList() []string {
 	return pragmas
 }
 
+// Commentf records an informational comment for the CLI to print ahead of the
+// generated code.
+//
+// It takes NO diagnostic code, and that asymmetry with Errorf and Warnf is
+// deliberate (maintainer's ruling, 2026-07-31), not an oversight waiting to be
+// corrected.  A comment says what the compiler DID -- what it inlined, what it
+// declined, what it cost.  There is no judgement about the user's program in it
+// to look up, argue with or suppress, and nothing a bug report would cite by
+// number.  A warning is exactly the opposite on all three counts, which is why
+// it is numbered.
 func (x *yyLex) Commentf(format string, v ...any) {
 	x.comments = append(x.comments, fmt.Sprintf(format, v...))
 }
 
-// Warnf records a $warn diagnostic; the CLI emits each one as a comment
-// ahead of the generated code.
-func (x *yyLex) Warnf(format string, v ...any) {
-	x.warnings = append(x.warnings, fmt.Sprintf(format, v...))
+// Warnf records a warning; the CLI emits each one as a comment ahead of the
+// generated code.  code identifies the ORIGIN exactly as Errorf's does, and must
+// be a W92xx constant from diagnostics.go -- the block is reserved for warnings,
+// so the number alone says a warning is what this is.
+//
+// The tag LEADS the text.  An Error carries its position structurally and prints
+// as "file:line:col E1234: message"; a warning's position, where it has one, is
+// part of the message its caller formats, so "W9204: file:line: message" is the
+// same shape read as closely as a plain string allows.
+//
+// No negative-code wrapper convention here, unlike Errorf: every warning names
+// its own number at the site that decided to warn, and nothing reports a warning
+// on another site's behalf.
+func (x *yyLex) Warnf(code int, format string, v ...any) {
+	diagSeen(code, 2)
+	x.warnings = append(x.warnings, codeTag(code)+fmt.Sprintf(format, v...))
 }
 
 func (x *yyLex) results(code int) Result {
@@ -823,14 +845,22 @@ func (x *yyLex) Error(s string) {
 	x.errors = append(x.errors, e)
 }
 
+// codeTag renders a diagnostic code as the prefix it wears in output -- "E1234:
+// " for an error, "W9204: " for a warning -- or "" when there is none.  The
+// letter comes from the number alone, because the 92xx block is reserved for
+// warnings; see diagnostics.go.
+func codeTag(code int) string {
+	if code == ENone {
+		return ""
+	}
+	return diagName(code) + ": "
+}
+
 // CodeTag renders the diagnostic code as a prefix, or "" when there is none
 // (goyacc's own syntax errors).  Kept here so every consumer formats it the same
 // way -- cmd/elslsim prints file:line itself and would otherwise drop the code.
 func (e Error) CodeTag() string {
-	if e.Code == ENone {
-		return ""
-	}
-	return fmt.Sprintf("E%04d: ", e.Code)
+	return codeTag(e.Code)
 }
 
 func (e Error) String() string {

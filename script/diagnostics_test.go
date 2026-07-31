@@ -26,8 +26,15 @@ import (
 //
 //   - every declared code is used exactly once
 //   - every used code is declared
-//   - the constant's value matches its name (E1234 == 1234)
+//   - the constant's value matches its name (E1234 == 1234, W9204 == 9204)
 //   - the leading digit matches the category the constant is declared under
+//   - 9200-9299 is a PARTITION: no E inside it, no W outside it
+//
+// That last pair is the warning reservation, and it takes two rules because it
+// can be broken two ways.  An E in the block and a W out of it are different
+// mistakes with different fixes, so they get different messages; together they
+// are what lets the NUMBER alone say whether a diagnostic is a warning, which
+// diagName and codeTag both depend on.
 //
 // Duplicate constant NAMES are already a compile error, which is why the value
 // check matters: it is the only way E1234 = 1235 gets caught.
@@ -42,6 +49,7 @@ func TestDiagnosticCodes(t *testing.T) {
 	if len(decl) == 0 {
 		t.Fatal("no diagnostic codes declared -- did diagnostics.go move?")
 	}
+	checkWarnBlockBounds(t)
 
 	used := map[string][]string{}
 	for _, path := range sourceFiles(t) {
@@ -59,13 +67,26 @@ func TestDiagnosticCodes(t *testing.T) {
 	}
 
 	for name, val := range decl {
-		want, err := strconv.Atoi(strings.TrimPrefix(name, "E"))
+		want, err := strconv.Atoi(name[1:])
 		if err != nil {
 			t.Errorf("%s: not a four-digit code", name)
 			continue
 		}
 		if val != want {
 			t.Errorf("%s is declared as %d -- the value must match the name", name, val)
+		}
+		// The warning reservation, both ways.  Judged on the NAME's number,
+		// which is what a reader and a bug report see; a name/value mismatch
+		// is already reported just above.
+		switch inBlock := want >= warnBlockFirst && want <= warnBlockLast; {
+		case name[0] == 'E' && inBlock:
+			t.Errorf("%s is an ERROR inside %d-%d, which is RESERVED for warnings -- "+
+				"no E%dxx may exist, or the number stops identifying a warning",
+				name, warnBlockFirst, warnBlockLast, warnBlockFirst/100)
+		case name[0] == 'W' && !inBlock:
+			t.Errorf("%s is a WARNING outside %d-%d -- warnings live nowhere else, "+
+				"or the number stops identifying a warning",
+				name, warnBlockFirst, warnBlockLast)
 		}
 		switch n := len(used[name]); {
 		case n == 0:
@@ -97,6 +118,7 @@ func TestDiagnosticCodes(t *testing.T) {
 // TestNoUncodedErrorf keeps the surface closed: a new diagnostic cannot be added
 // without a code.  The signature already forces an int, but an author can pass a
 // bare literal and sidestep the registry, which is the failure this catches.
+// TestNoUncodedWarnf does the same for warnings.
 //
 // It asks the same question as TestDiagnosticCodes -- "what is a call?" -- and
 // gets it from the same place, so the two cannot drift apart.  In particular a
@@ -105,8 +127,25 @@ func TestDiagnosticCodes(t *testing.T) {
 // restoring it would restore an uncoded diagnostic.  Prose that merely quotes
 // `x.Errorf("foo")` in a sentence is not a call and does not trip it.
 func TestNoUncodedErrorf(t *testing.T) {
-	// The two wrappers report on their caller's behalf, so they pass the
+	checkNoUncoded(t, "Errorf")
+}
+
+// TestNoUncodedWarnf closes the same surface for warnings, which were numbered
+// in T9.  A sibling rather than an extra loop inside TestNoUncodedErrorf so a
+// failure names the emitter it is about, but the same machinery underneath: the
+// two cannot end up disagreeing about what a call is.
+//
+// Commentf has no such guard and must not grow one -- it takes no code by
+// decision, not by omission.
+func TestNoUncodedWarnf(t *testing.T) {
+	checkNoUncoded(t, "Warnf")
+}
+
+func checkNoUncoded(t *testing.T, fn string) {
+	t.Helper()
+	// The wrappers report on their caller's behalf, so they pass the
 	// caller's `code` through rather than naming a number of their own.
+	// Errorf only; see uncodedErrorfs.
 	wrapper := map[string]bool{
 		"optimize-expand-struct.go": true,
 		"types.go":                  true,
@@ -119,7 +158,10 @@ func TestNoUncodedErrorf(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, u := range uncodedErrorfs(t, path, b, wrapper[base]) {
-			t.Errorf("%s:%d: Errorf without a code constant:\n\t%s", base, u.line, u.text)
+			if u.fn != fn {
+				continue
+			}
+			t.Errorf("%s:%d: %s %s:\n\t%s", base, u.line, u.fn, u.why, u.text)
 		}
 	}
 }
@@ -160,7 +202,13 @@ func TestEmitsCode(t *testing.T) {
 		{line: `		// yy.Errorf(E1234, "%s: undefined", name)`, want: []string{"E1234"}},
 		{line: `			node.YYp().Errorf(E1234, "added twice")`, want: []string{"E1234"}},
 
+		// A warning code is an origin on exactly the same terms.
+		{line: `	s.lexer.Warnf(W9204, "%s:%d: still runs", f, l)`, want: []string{"W9204"}},
+		{line: `		// s.lexer.Warnf(W9204, "parked warning")`, want: []string{"W9204"}},
+		{line: `	warn(&t.yy, W9204, "a helper reporting for its caller")`, want: []string{"W9204"}},
+
 		// Prose.  None of these claims an origin.
+		{line: `// unlike W9204, this warning is different`},
 		{line: `// unlike E1234, this case is different`},
 		{line: `// I expect an error (E1234) will be reported`},
 		{line: `// see E1234`},
@@ -175,6 +223,10 @@ func TestEmitsCode(t *testing.T) {
 
 		// The wrapper itself is not an origin: it names no number.
 		{line: `	yy.Errorf(-code, "struct %s has no field %q", st.Name, f)`},
+
+		// Neither letter matches a near miss.
+		{line: `	yy.Errorf(W123, "three digits")`},
+		{line: `	yy.Errorf(X1234, "not a diagnostic letter")`},
 	} {
 		if got := codesInText(tc.line); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("codesInText(%s)\n got %v\nwant %v", tc.line, got, tc.want)
@@ -230,6 +282,23 @@ func TestUncodedErrorf(t *testing.T) {
 		{body: `	yy.Errorf(E1234, "x")`},
 		{body: `	t.yy.Errorf(-E1234, "x")`},
 		{body: `	fmt.Errorf("not a diagnostic")`},
+
+		// Warnf is judged by the same rule, and Commentf by none: it
+		// takes no code, deliberately.
+		{body: `	s.lexer.Warnf(W9204, "x")`},
+		{body: `	s.lexer.Warnf("no code at all")`, flag: true},
+		{body: `	s.lexer.Warnf(9204, "bare literal")`, flag: true},
+		{body: `	s.lexer.Commentf("//: inlined %s()", n)`},
+		{body: `	// s.lexer.Warnf("parked, and uncoded")`, flag: true},
+
+		// A warning has no wrapper convention, so neither a forwarded
+		// code nor a negated one is a wrapper -- in Errorf both are the
+		// convention, in Warnf both would print a code that does not
+		// exist.
+		{body: `	s.lexer.Warnf(code, "x")`, wrapper: true, flag: true},
+		{body: `	s.lexer.Warnf(-code, "x")`, wrapper: true, flag: true},
+		{body: `	s.lexer.Warnf(-W9204, "x")`, flag: true},
+		{body: `	s.lexer.Warnf(-W9204, "x")`, wrapper: true, flag: true},
 
 		{body: `	yy.Errorf(1234, "bare literal")`, flag: true},
 		{body: `	yy.Errorf("no code at all")`, flag: true},
@@ -326,15 +395,31 @@ func codeUses(t *testing.T, path string, src []byte) []codeUse {
 	return out
 }
 
-// uncodedCall is an Errorf call whose first argument is not a diagnostic code.
+// uncodedCall is an emitter call the guard rejects: its first argument is not a
+// diagnostic code, or it is one the emitter cannot render.
 type uncodedCall struct {
+	fn   string // "Errorf" or "Warnf"
+	why  string // what is wrong with it, completing "<fn> <why>"
 	line int
 	text string
 }
 
-// uncodedErrorfs returns the Errorf calls in src -- the contents of path --
-// that do not lead with a diagnostic code.  wrapperOK admits the two helpers
-// that forward their caller's `code`.
+// diagEmitters are the NUMBERED recorders: a call to one of these must lead
+// with a diagnostic code.  Commentf is deliberately absent -- it takes no code
+// at all, by the same 2026-07-31 ruling that gave Warnf one, and its doc comment
+// in lex.go says so.  Adding it here would be the "correction" that ruling
+// exists to refuse.
+var diagEmitters = []string{"Errorf", "Warnf"}
+
+// uncodedErrorfs returns the emitter calls in src -- the contents of path --
+// that do not lead with a diagnostic code.  wrapperOK admits the helpers that
+// forward their caller's `code`.
+//
+// That forwarding allowance is ERRORF'S ONLY.  Errorf reads a negative code as
+// "a wrapper is reporting for its caller"; Warnf implements no such convention
+// -- every warning names its own number at the site that decided to warn -- so a
+// forwarded code in a Warnf is not a wrapper, it is a warning with no number,
+// and would render as garbage besides.
 //
 // It takes the same routes as codeUses: the AST plus the comment pass for .go,
 // the line scan for grammar.y.  fmt.Errorf is not a diagnostic and is skipped;
@@ -351,34 +436,50 @@ func uncodedErrorfs(t *testing.T, path string, src []byte, wrapperOK bool) []unc
 	var out []uncodedCall
 	if filepath.Ext(path) != ".go" {
 		for i, line := range lines {
-			if !uncodedErrorfText.MatchString(line) || strings.Contains(line, "fmt.Errorf") {
+			m := uncodedErrorfText.FindStringSubmatch(line)
+			if m == nil || strings.Contains(line, "fmt.Errorf") {
 				continue
 			}
-			out = append(out, uncodedCall{line: i + 1, text: strings.TrimSpace(line)})
+			out = append(out, uncodedCall{
+				fn: m[1], why: "without a code constant",
+				line: i + 1, text: strings.TrimSpace(line),
+			})
 		}
 		return out
 	}
 	eachCall(t, path, src, func(call *ast.CallExpr, at func(ast.Node) token.Position) {
-		if !isErrorf(call.Fun) || len(call.Args) == 0 {
+		fn := emitterName(call.Fun)
+		if fn == "" || len(call.Args) == 0 {
 			return
+		}
+		add := func(why string) {
+			l := at(call).Line
+			out = append(out, uncodedCall{fn: fn, why: why, line: l, text: text(l)})
 		}
 		if _, ok := codeArg(call.Args[0]); ok {
+			// A NEGATIVE code is Errorf's wrapper convention and
+			// nothing else.  Warnf does not implement it: it would
+			// index diagName below zero and print "E-9204: ".
+			if u, ok := call.Args[0].(*ast.UnaryExpr); ok && u.Op == token.SUB && fn != "Errorf" {
+				add("with a NEGATIVE code -- only Errorf reads that as " +
+					"\"a wrapper is reporting for its caller\"")
+			}
 			return
 		}
-		if wrapperOK && isForwardedCode(call.Args[0]) {
+		if wrapperOK && fn == "Errorf" && isForwardedCode(call.Args[0]) {
 			return
 		}
-		l := at(call).Line
-		out = append(out, uncodedCall{line: l, text: text(l)})
+		add("without a code constant")
 	})
 	sort.SliceStable(out, func(i, j int) bool { return out[i].line < out[j].line })
 	return out
 }
 
-// uncodedErrorfText is the grammar.y form of the uncoded-Errorf test: a first
+// uncodedErrorfText is the grammar.y form of the uncoded-emitter test: a first
 // argument that starts as a number, a string, a rune or a lower-case name --
-// i.e. anything that is not an E#### constant.
-var uncodedErrorfText = regexp.MustCompile(`\.Errorf\(\s*(?:\d|"|'|[a-z])`)
+// i.e. anything that is not an E####/W#### constant.  grammar.y contains no
+// Warnf today; it is here so the two routes ask the same question.
+var uncodedErrorfText = regexp.MustCompile(`\.(Errorf|Warnf)\(\s*(?:\d|"|'|[a-z])`)
 
 // eachCall calls fn for every call expression in the Go source src, LIVE and
 // PARKED, with a function mapping a node inside the call back to its position
@@ -472,8 +573,10 @@ func commentLines(fset *token.FileSet, g *ast.CommentGroup) []string {
 }
 
 // codeName matches a diagnostic-code identifier and nothing else: E12345 and
-// xE1234 are not codes.
-var codeName = regexp.MustCompile(`^E\d{4}$`)
+// xE1234 are not codes.  A W#### warning code counts exactly as an E#### does --
+// one origin, named once -- so the matcher takes both letters and everything
+// downstream of it is indifferent to which.
+var codeName = regexp.MustCompile(`^[EW]\d{4}$`)
 
 // codeArg reports the diagnostic code an argument names, if it names one.  The
 // optional unary minus is the wrapper convention -- a negative code marks a
@@ -489,15 +592,28 @@ func codeArg(e ast.Expr) (string, bool) {
 	return id.Name, true
 }
 
-// isErrorf reports whether fun is a diagnostic Errorf -- a method call, since
-// every emitter goes through a yySymType or a yyLex.  fmt.Errorf is not one.
-func isErrorf(fun ast.Expr) bool {
+// emitterName reports which numbered recorder fun names, or "" for anything
+// else.  Every emitter is a METHOD call, since they all go through a yySymType
+// or a yyLex.  fmt.Errorf is not one.
+func emitterName(fun ast.Expr) string {
 	sel, ok := fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "Errorf" {
-		return false
+	if !ok {
+		return ""
 	}
-	x, ok := sel.X.(*ast.Ident)
-	return !ok || x.Name != "fmt"
+	found := false
+	for _, n := range diagEmitters {
+		if sel.Sel.Name == n {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return ""
+	}
+	if x, ok := sel.X.(*ast.Ident); ok && x.Name == "fmt" {
+		return ""
+	}
+	return sel.Sel.Name
 }
 
 // isForwardedCode reports whether an argument is the wrappers' `code` parameter
@@ -524,7 +640,7 @@ func codesInGoBody(t *testing.T, body string) []string {
 
 // codeRef finds a candidate diagnostic-code token; codesInText decides whether
 // it is really being emitted.
-var codeRef = regexp.MustCompile(`\bE(\d{4})\b`)
+var codeRef = regexp.MustCompile(`\b([EW]\d{4})\b`)
 
 // codesInText returns the diagnostic codes that one LINE emits, in order.  This
 // is the grammar.y route: goyacc input cannot be parsed by go/parser, so "is
@@ -556,7 +672,7 @@ func codesInText(line string) []string {
 		if !inCallArgs(pre) {
 			continue
 		}
-		out = append(out, "E"+line[m[2]:m[3]])
+		out = append(out, line[m[2]:m[3]])
 	}
 	return out
 }
@@ -588,6 +704,41 @@ func isIdentByte(c byte) bool {
 		c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
+// The reserved warning block.  This is package script_test, so it cannot see
+// warnFirst/warnLast in diagnostics.go -- checkWarnBlockBounds holds the two
+// copies together, because a guard reading 9200-9299 while the compiler spells
+// its codes off a different range would enforce nothing and look fine.
+const (
+	warnBlockFirst = 9200
+	warnBlockLast  = 9299
+)
+
+// checkWarnBlockBounds verifies diagnostics.go bounds the warning block where
+// this file thinks it does.
+func checkWarnBlockBounds(t *testing.T) {
+	t.Helper()
+	b, err := os.ReadFile("diagnostics.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []struct {
+		name string
+		val  int
+	}{{"warnFirst", warnBlockFirst}, {"warnLast", warnBlockLast}} {
+		re := regexp.MustCompile(`(?m)^\t` + want.name + `\s*=\s*(\d+)`)
+		m := re.FindSubmatch(b)
+		if m == nil {
+			t.Errorf("diagnostics.go declares no %s -- the reservation guard has "+
+				"nothing to agree with", want.name)
+			continue
+		}
+		if got, _ := strconv.Atoi(string(m[1])); got != want.val {
+			t.Errorf("diagnostics.go has %s = %d but the guard uses %d -- move both "+
+				"or the reservation is unchecked", want.name, got, want.val)
+		}
+	}
+}
+
 type declGroup struct {
 	lead  int
 	names []string
@@ -602,7 +753,10 @@ func readDeclared(t *testing.T) (map[string]int, []declGroup) {
 	decl := map[string]int{}
 	var groups []declGroup
 	head := regexp.MustCompile(`^// (\d)xxx |^// 9(\d)xx |^// (9999) `)
-	line := regexp.MustCompile(`^\tE(\d{4})\s*=\s*(\d+)`)
+	// E#### or W####.  A W92nn under the 92xx heading satisfies the
+	// leading-digit rule unchanged: the letter says what KIND it is, the
+	// digits still say which category.
+	line := regexp.MustCompile(`^\t([EW]\d{4})\s*=\s*(\d+)`)
 	cur := -1
 	for _, l := range strings.Split(string(b), "\n") {
 		if m := head.FindStringSubmatch(l); m != nil {
@@ -617,9 +771,9 @@ func readDeclared(t *testing.T) (map[string]int, []declGroup) {
 		}
 		if m := line.FindStringSubmatch(l); m != nil {
 			v, _ := strconv.Atoi(m[2])
-			decl["E"+m[1]] = v
+			decl[m[1]] = v
 			if len(groups) > 0 {
-				groups[len(groups)-1].names = append(groups[len(groups)-1].names, "E"+m[1])
+				groups[len(groups)-1].names = append(groups[len(groups)-1].names, m[1])
 			}
 		}
 	}

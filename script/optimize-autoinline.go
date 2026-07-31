@@ -281,7 +281,7 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			// every safe inline AND claim the author wrote "$inline" when they
 			// did not.
 			if cand.fn.Inlined && intoFunction && changesState(cand.fn) {
-				s.lexer.Warnf("%s:%d: $inline %s() puts a state change inside %s(), "+
+				s.lexer.Warnf(W9200, "%s:%d: $inline %s() puts a state change inside %s(), "+
 					"which now ends there: code after the call in %s() will not run, "+
 					"and %s() returns its type's zero value to ITS callers",
 					site.file, site.line, cand.fn.Name, site.context, site.context, site.context)
