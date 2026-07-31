@@ -1,0 +1,114 @@
+// Coverage: the three bail-out arms of the constant-fold ACCESSORS in
+// optimize-inline.go -- getConstFloat's two `return 0, false` lines, getConstString's
+// `if !ok` line, and replaceFloat32Fold's non-finite guard.
+//
+// These four helpers are what every builtin fold in optimize-rewrite.go asks before
+// it rewrites a call.  Their success paths were well covered; their refusals were
+// not, and a refusal that stops refusing is a miscompile: the fold fires on an
+// argument it cannot actually evaluate, or bakes a value LSL has no literal for
+// into the emitted source.
+//
+// METHOD NOTE -- why two of these are ERROR cases.  getConstFloat:98 needs
+// constEval() to hand back a constant that is neither float nor integer, and
+// getConstString:108 needs one that is not a string.  Every caller of these two is
+// a builtin whose parameter is declared float (llFabs, llSin, llPow, ...) or string
+// (llStringLength, llToUpper, ...), so a constant of any other type in that slot is
+// by definition a TYPE ERROR -- there is no well-typed script that reaches either
+// line.
+//
+// They are reachable anyway, and the reason is pass ORDER inside Optimize()'s
+// fixpoint loop: `s.Rewrite()` runs BEFORE `s.CheckUndefined()`, so the folder sees
+// the mistyped call one full pass before the type checker rejects it.  What these
+// two cases pin is that the folder DECLINES rather than folding garbage, and that
+// the type error still arrives.  Mutating either `return` to `true` makes the call
+// fold away -- and then CheckUndefined never sees the call at all, so the E2003
+// vanishes and the case fails.  That is the discrimination: the assertion is on the
+// diagnostic, but it is the FOLDER that decides whether the diagnostic happens.
+
+// ---------------------------------------------- getConstFloat:90 -- not a float
+//
+// constEval() returns nil for a non-constant expression, and the fallback
+// narrowFloatArg() is only tried when the expression's static type is FLOAT.  An
+// INTEGER argument in a float slot is legal LSL (implicit widening), non-constant,
+// and therefore lands on line 90.
+NAME:	llFabs declines a non-constant integer argument
+INPUT:
+	report(integer n) {
+	    llOwnerSay((string)llFabs(n - 5));
+	}
+	default {
+	    state_entry() {
+	        report(2);
+	    }
+	}
+RESULT:
+	3.000000
+OUTPUT:
+	report(integer n) {
+	    llOwnerSay((string)llFabs(n - 5));
+	}
+
+
+	default {
+	    state_entry() {
+	        report(2);
+	    }
+	}
+
+// ---------------------------------------- getConstFloat:98 -- a non-numeric constant
+//
+// constEval() succeeds and returns a *StringConstant, which matches neither switch
+// arm, so the accessor falls out of the switch onto line 98.
+NAME:	a string constant in a float slot does not fold
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llFabs("abc"));
+	    }
+	}
+ERROR:
+	E2003: llFabs parameter
+
+// ------------------------------------- getConstString:108 -- a non-string constant
+//
+// The mirror image: constEval() returns an *IntConstant, the type assertion to
+// *StringConstant fails, and line 108 returns "" and false.
+NAME:	an integer constant in a string slot does not fold
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llStringLength(3));
+	    }
+	}
+ERROR:
+	E2003: llStringLength parameter
+
+// ------------------------------- replaceFloat32Fold:140 -- the non-finite bail-out
+//
+// llAsin does no domain clamping (see lslmath.LLAsin), so a constant argument
+// outside [-1, 1] evaluates to NaN.  LSL has no token for NaN, so folding it would
+// emit source that does not parse -- the guard leaves the call alone and lets the
+// script compute it at runtime, where (string) prints the word "NaN".
+//
+// OUTPUT is what does the work here: llAsin(2) must SURVIVE into the emitted
+// script.  RESULT alone could not tell the two worlds apart, since a folded NaN
+// would print the same word.  The second call is the control -- an in-domain
+// constant must still fold, so "the guard always bails" is not a passing answer.
+NAME:	llAsin of an out-of-domain constant is left for runtime
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llAsin(2.0));
+	        llOwnerSay((string)llAsin(0.5));
+	    }
+	}
+RESULT:
+	NaN
+	0.523599
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llAsin(2));
+	        llOwnerSay("0.523599");
+	    }
+	}

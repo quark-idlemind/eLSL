@@ -1,0 +1,345 @@
+// Coverage: insertContinueLabel (optimize-continue.go:74).  Sixteen uncovered
+// statements in four blocks -- the densest single pocket in the optimize* sweep --
+// and this file closes ZERO of them.  That is the finding, not a failure to find
+// one, and the cases below are what makes it checkable rather than asserted.
+//
+// insertContinueLabel appends the synthesized `@L_nnnnn` target to the end of a
+// loop body.  It handles THREE shapes:
+//
+//     :76-93   *AStatement, wrapping a *Block or wrapping something else
+//     :98-100  *Block                                   <- the only one ever taken
+//     :101-109 anything else: wrap the single statement in a new *Block
+//
+// Every loop body the compiler can build is a *Block by the time FixContinues runs,
+// so only the middle arm executes.  The mechanism is the CALLER, twice over:
+//
+//   1. The parser.  For/While/Do all take their body from `one_block_statement`,
+//      which is `blockBody()` (scope.go:592) -- and blockBody returns a *Block on
+//      every path: it passes a *Block through, unwraps an *AStatement that holds a
+//      *Block, and otherwise calls newBlock() to wrap.  A braceless body, a bare
+//      inner block, a `$switch` body, a `$range` body: all of them arrive already
+//      wrapped.  This is the same interception that decided
+//      test-switch-braceless-body, one level up.
+//
+//   2. The grammar's one exception, which cannot carry a $continue.  A `for` whose
+//      condition is statically false (grammar.y:1455, `if isFalse($5)`) has its
+//      body REPLACED by an *EmptyStatement in the reduce action -- the only
+//      non-*Block loop body in the compiler.  The replacement discards the parsed
+//      body subtree, so any $continue that was written in it is detached from the
+//      tree before FixContinues walks it, and insertContinueLabel is never called
+//      for that loop.  The last case below pins exactly that.
+//
+// MEASURED, not read.  A `println("%T", *bodyPtr)` at the head of
+// insertContinueLabel over `go test ./... -v` fired 22 times, all *script.Block.  A
+// second probe printing the Body type of EVERY For/Do/While at FixContinues time
+// saw 194+139+36 *Block and 3 *EmptyStatement -- the three false-condition `for`s,
+// none of which reaches insertContinueLabel.  A third probe inside Replace() found
+// that loop bodies ARE replaced during the pipeline (133 times) but always
+// *Block -> *Block.
+//
+// So the *AStatement arms are speculative -- they were written that way in the
+// original $continue commit (c0fd7bf) and have never run -- and the `default:` arm
+// is a sanity wrapper for a body shape the parser does not produce.  Both are worth
+// KEEPING: they are cheap, and the day someone stops routing loop bodies through
+// blockBody they are the difference between a wrapped label and a nil-deref.  If
+// that day comes, the cases below fail at the same moment the arms become live.
+//
+// The rest of the file is semantics.  $continue lowers to a jump to a label at the
+// END of the body, which is only correct if the label sits AFTER everything and
+// BEFORE the loop's own step: the for-increment must still run, and the do-while
+// condition must still be evaluated.  Those are the placements a jump-target bug
+// would break, and there was none to find -- all seven cases pass today.
+
+// ------------------------------------------- $switch as a braceless while body
+NAME:	continue out of a switch used as a braceless while body
+INPUT:
+	#pragma enhanced
+	default {
+	    state_entry() {
+	        integer a = $no_fold(2);
+	        while (a)
+	            $switch (a) {
+	                $case 2: a = 1; continue;
+	                $case 1: a = 0; llOwnerSay("one");
+	            }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	one
+	done
+
+// ---------------------------------------------- $switch as a braceless do body
+NAME:	continue out of a switch used as a braceless do body
+INPUT:
+	#pragma enhanced
+	default {
+	    state_entry() {
+	        integer a = $no_fold(2);
+	        do
+	            $switch (a) {
+	                $case 2: a = 1; continue;
+	                $case 1: a = 0; llOwnerSay("one");
+	            }
+	        while (a);
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	one
+	done
+
+// ------------------------------------ a $range loop, whose For is BUILT, not parsed
+//
+// Range.Expand (types.go:2091) synthesizes the For itself rather than taking one
+// from the grammar -- so if any code path could hand a non-*Block body to a loop,
+// this is the one that would.  Its Body field is typed *Block, so it cannot.
+NAME:	continue inside a range loop
+INPUT:
+	#pragma enhanced
+	default {
+	    state_entry() {
+	        integer i;
+	        integer v;
+	        for i, v = $range([1, 2, 3]) {
+	            if (v == 2) continue;
+	            llOwnerSay((string)v);
+	        }
+	    }
+	}
+RESULT:
+	1
+	3
+
+// --------------------------------- a braceless if/else as the entire loop body
+NAME:	continue in a braceless if-else that is the whole for body
+INPUT:
+	#pragma enhanced
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 3; i++)
+	            if (i == 1)
+	                continue;
+	            else
+	                llOwnerSay((string)i);
+	    }
+	}
+RESULT:
+	0
+	2
+
+// ------------------------------------------- a bare block nested in the body
+NAME:	continue from inside a bare block in a for body
+INPUT:
+	#pragma enhanced
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 3; i++) {
+	            {
+	                if (i == 1) continue;
+	            }
+	            llOwnerSay((string)i);
+	        }
+	    }
+	}
+RESULT:
+	0
+	2
+
+// -------------------------------------------------- label placement semantics
+//
+// One case per loop kind, each written so that a label in the WRONG place gives a
+// different answer: in the `for`, jumping past the increment would loop forever; in
+// the `do`, jumping past the condition would fall out early; in the `while`, the
+// increment is inside the body so a label placed before it would hang.
+NAME:	continue still runs the for increment and the do-while condition
+INPUT:
+	#pragma enhanced
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 4; i++) {
+	            if (i == 1) continue;
+	            llOwnerSay("A" + (string)i);
+	        }
+	        i = 0;
+	        do {
+	            i++;
+	            if (i == 2) continue;
+	            llOwnerSay("B" + (string)i);
+	        } while (i < 4);
+	        i = 0;
+	        while (i < 4) {
+	            i++;
+	            if (i == 3) continue;
+	            llOwnerSay("C" + (string)i);
+	        }
+	        integer j;
+	        for (i = 0; i < 3; i++) {
+	            for (j = 0; j < 3; j++) {
+	                if (j == 1) continue;
+	                llOwnerSay("D" + (string)i + (string)j);
+	            }
+	            if (i == 1) break;
+	        }
+	    }
+	}
+RESULT:
+	A0
+	A2
+	A3
+	B1
+	B3
+	B4
+	C1
+	C2
+	C4
+	D00
+	D02
+	D10
+	D12
+
+// ---------------------------- continue, break and a USER label in the same loop
+//
+// Three label mechanisms at once -- FixBreaks' loop-exit label, FixContinues'
+// body-end label, and a hand-written `jump`/`@`.  Duplicate labels and lost jump
+// targets have both been real defects in this optimizer, so pin the emitted text
+// as well as the behaviour: the two synthesized labels must be distinct from each
+// other and from the user's, and all three must survive Sweep.
+NAME:	continue and break and a user label coexist in one loop
+INPUT:
+	#pragma enhanced
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 5; i++) {
+	            if (i == 0) { jump skip; }
+	            if (i == 1) continue;
+	            if (i == 4) break;
+	            llOwnerSay("G" + (string)i);
+	            @skip;
+	            llOwnerSay("H" + (string)i);
+	        }
+	        llOwnerSay("END");
+	    }
+	}
+RESULT:
+	H0
+	G2
+	H2
+	G3
+	H3
+	END
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 5; i++) {
+	            if (!i) {
+	                jump skip;
+	            }
+	            if (i == 1) {
+	                jump L_00002;
+	            }
+	            if (i == 4) {
+	                jump L_00001;
+	            }
+	            llOwnerSay("G" + (string)i);
+	            @ skip;
+	            llOwnerSay("H" + (string)i);
+	            @ L_00002;
+	        }
+	        @ L_00001;
+	        llOwnerSay("END");
+	    }
+	}
+
+// -------------------- the synthesized label must be REGISTERED in the scope
+//
+// NOT a coverage case -- a regression case for commit 82844a4, which was shipped
+// with no test.  newContinueLabel() registers the label with `yy.scope.Add` because
+// Sweep's *Jump arm resolves its target with yy.Lookup and gives up silently when
+// that fails; an unregistered label is never marked reachable, so Sweep deletes the
+// `@label` and leaves the `jump` behind, and SL refuses to load the script at all
+// ("Name not defined within scope").
+//
+// Disabling that registration (`if false && yy.scope != nil`) passes the ENTIRE
+// suite -- `go test ./...`, every package, 2026-07-31 -- so the fix was unguarded
+// until this case.  The shape that exposes it needs the label to be unreachable by
+// FALLTHROUGH: end the body with an unconditional `return` so `@L_00001` can only
+// be reached through the continue's jump.  Without that the sequential walk marks
+// the label reachable anyway and the bug hides.
+//
+// OUTPUT is the assertion that matters; RESULT would still be "i=2" with the label
+// missing, because the simulator resolves the jump differently than SL does.
+NAME:	the synthesized continue label survives Sweep after a terminating return
+INPUT:
+	#pragma enhanced
+	f() {
+	    integer i;
+	    for (i = 0; i < 3; i++) {
+	        if (i < 2) continue;
+	        llOwnerSay("i=" + (string)i);
+	        return;
+	    }
+	}
+	default { state_entry() { f(); } }
+RESULT:
+	i=2
+OUTPUT:
+	f() {
+	    integer i;
+	    for (i = 0; i < 3; i++) {
+	        if (i < 2) {
+	            jump L_00001;
+	        }
+	        llOwnerSay("i=" + (string)i);
+	        return;
+	        @ L_00001;
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        f();
+	    }
+	}
+
+// ---------------- the one non-*Block loop body, and why it cannot hold a continue
+//
+// `for (i = 0; 0; i++)` takes grammar.y:1455's isFalse() arm: the post-step is
+// emptied and the body is replaced by an *EmptyStatement.  The `continue` written
+// inside is discarded with the rest of the body -- note that it does NOT provoke
+// E4007 ("$continue not in for, do, or while"), because the node never reaches
+// FixContinues' walk at all.
+//
+// This is the block-shape that would take insertContinueLabel's `default:` arm, and
+// the case pins that it arrives with nothing to do.
+NAME:	a statically false for drops its body and the continue in it
+INPUT:
+	#pragma enhanced
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; 0; i++) {
+	            llOwnerSay("never");
+	            continue;
+	        }
+	        llOwnerSay("after:" + (string)i);
+	    }
+	}
+RESULT:
+	after:0
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; 0; ) {
+	            ;
+	        }
+	        llOwnerSay("after:" + (string)i);
+	    }
+	}
