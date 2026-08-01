@@ -114,7 +114,9 @@ func (p *LSLParse) Parse(output io.Writer, path string, input []byte) Result {
 // "no-optimize" pragmas, to guarantee the output is legal LSL.  The generated
 // code is standard LSL by construction, so a re-parse failure means elslc
 // miscompiled the input; such failures are surfaced as fatal errors on r so
-// callers report them exactly like any other error.
+// callers report them exactly like any other error.  Under #pragma pretty-print
+// the output is eLSL rather than standard LSL and the re-parse adopts the
+// input's own language instead -- see adoptLanguage.
 //
 // Verification is skipped when the primary parse already failed (there is no
 // trustworthy output to check).  The re-parse drives the lexer directly rather
@@ -129,15 +131,13 @@ func (p *LSLParse) Parse(output io.Writer, path string, input []byte) Result {
 // bytes would buy nothing, so it is skipped.  It is NOT skipped when the text
 // did change, because renaming is a transform like any other and has had a
 // collision bug before; the check that covers it is this one.
+//
+// Pretty-print is the exception, and there this site does the whole job: the
+// pre-rename guard runs from Optimize, which --pp never reaches, so `verified`
+// is always "" and the skip below cannot fire.  The two early returns are
+// disjoint -- that one is T21's, this is the only guard --pp has.
 func (p *LSLParse) verify(r *Result, path string, from *yyLex) {
 	if r.Fatal || r.Script == nil {
-		return
-	}
-	// Nothing was compiled under pretty-print, so there is no miscompile to
-	// catch.  The output is the input reformatted -- still eLSL, and reparse
-	// forces "standard", which refuses eLSL enhancements.  Verifying here would
-	// report the user's own $struct / $switch back as a generated-code error.
-	if from != nil && from.pragmas["pretty-print"] {
 		return
 	}
 	src := r.Script.String()
