@@ -1546,9 +1546,13 @@ translation, and once per optimizer round.  With this pragma it runs after
 
 ```
 $ elslc -P verify-tree myscript.lsl
-myscript.lsl:1:1 E7005: Missing lex in *script.IntConstant after (*Script).Rewrite
-myscript.lsl:1:1 E7006: Missing scope in *script.IntConstant after (*Script).Rewrite
+$test functions$:2:2 E7005: Missing lex in *script.IntConstant after (*Script).Rewrite
+$test functions$:2:2 E7006: Missing scope in *script.IntConstant after (*Script).Rewrite
 ```
+
+The position is elslc's own preamble, not a line in your script, and it will be
+the same one every time -- a node with no lexer has no position, so there is
+nothing better to report.  The two useful parts are the node type and the pass.
 
 Any such message is a bug in elslc, not in your script.  Please report it, with
 the pass name -- that is the part that saves the time.

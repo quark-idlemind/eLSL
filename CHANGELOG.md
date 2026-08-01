@@ -41,8 +41,11 @@ SL's own compiler, turned out to be wrong.
   the check back after every pass and names the pass responsible:
 
   ```
-  myscript.lsl:1:1 E7005: Missing lex in *script.IntConstant after (*Script).Rewrite
+  $test functions$:2:2 E7005: Missing lex in *script.IntConstant after (*Script).Rewrite
   ```
+
+  (The position is elslc's preamble rather than your script: a node with no
+  lexer has no position.  The node type and the pass name are the payload.)
 
   If elslc ever crashes on you, re-run with it.  The crash message says so.
 

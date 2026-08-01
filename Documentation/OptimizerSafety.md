@@ -1645,8 +1645,12 @@ per-pass walk back.
 BY the pass, the check can name it:
 
 ```
-E7005: Missing lex in *script.IntConstant after (*Script).Rewrite
+$test functions$:2:2 E7005: Missing lex in *script.IntConstant after (*Script).Rewrite
 ```
+
+The position is the last preamble import, on every such report -- a node with no
+lexer has no position of its own, and `CheckYY` reports through the Script's yy.
+It is not useful and it is not new; the node type and the pass name are.
 
 The two recover arms that re-raise a genuine panic print a line telling the user
 to do exactly that (`Script.hintVerifyTree`).  A setting nobody can find is a
