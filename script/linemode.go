@@ -65,16 +65,26 @@ func FormatAttributed(s *Script) string {
 
 // lineTag returns the `#path`/`#line` directive block that must precede a node
 // so a re-parse reports the node at its original source location, or "" for a
-// synthetic node that has no source position (line 0).
+// node that has no source position to report.
 //
 // The emitted line number is origin-1 on purpose: the lexer treats `#line N`
 // (on its own line) as naming the FOLLOWING physical line, so the node's token
 // -- which sits on the next line -- lands on N+1.  Each directive starts on a
 // fresh line because the lexer only recognizes `#` as a directive at the start
 // of a line.
+//
+// "No source position" means line <= 0, not just line 0.  A synthesized node
+// carries line 0, but initScope stamps every symbol it manufactures in Go --
+// notably the builtinConstants (SEPARATOR and friends) -- with the pseudo-
+// position `~`:-1, and constant substitution can plant such a node in the
+// emitted text.  Subtracting one from that yields `#line -2`, which the lexer
+// rejects with E6004; the attribution re-parse then reported ITS OWN complaint
+// about a directive it had just written, at a bogus position, in place of the
+// real diagnostic.  A line that is not positive is not a source line, so no
+// directive is emitted and the node inherits the enclosing tag.
 func lineTag(n Node) string {
 	yy := n.YY()
-	if yy.line == 0 {
+	if yy.line <= 0 {
 		return ""
 	}
 	return fmt.Sprintf("%s#path %q%s#line %d%s",
