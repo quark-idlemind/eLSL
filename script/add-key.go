@@ -4,18 +4,16 @@ package script
 // This is used by automated systems that need to be able to identify which
 // statements in chat.txt come from which script.
 //
-// prefix is a RUNTIME string value, not LSL source: it is escaped on the way
-// into the literal, so a prefix containing a quote or a backslash arrives at
-// chat intact instead of corrupting the emitted program.
+// prefix is LSL SOURCE text, not a runtime Go string: the caller is writing the
+// contents of a string literal in a program, so it is used verbatim and a
+// caller wanting a literal backslash in chat writes `\\`, exactly as it would
+// in the script being prefixed.
 //
-// It runs outside Optimize, after the front end has finished, so the two
-// lowerings a new `+` node needs are applied here rather than being left for a
-// pass that will never run again:
-//
-//   - the operand is cast to string when `"..." + operand` is not a legal LSL
-//     `+` (an implicit key-to-string concat, which the SL compiler rejects --
-//     see coerceStringConcat), and
-//   - the literal is written in source form.
+// It runs outside Optimize, after the front end has finished, so the one
+// lowering a new `+` node needs is applied here rather than being left for a
+// pass that will never run again: the operand is cast to string when
+// `"..." + operand` is not a legal LSL `+` (an implicit key-to-string concat,
+// which the SL compiler rejects -- see coerceStringConcat).
 //
 // Note that the concatenation is NOT constant-folded: the caller has already
 // had its output optimized, so `llOwnerSay("p" + "x")` reaches SL as a runtime
@@ -46,7 +44,7 @@ func (s *Script) AddLLOwnerSayPrefix(prefix string) {
 			Replace(arg, &Binop{
 				yy:    t.yy,
 				Op:    '+',
-				Left:  &StringConstant{yy: t.yy, Val: encodeLSLString(prefix)},
+				Left:  &StringConstant{yy: t.yy, Val: prefix},
 				Right: right,
 			})
 			return false
