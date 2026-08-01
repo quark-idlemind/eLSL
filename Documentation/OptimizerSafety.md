@@ -1521,10 +1521,34 @@ the emitted text.  Any error is reported as
 `internal error: generated code failed to re-parse: ...`, attributed where
 possible to the original source line, and the compile exits 1.
 
-#### It is off unless asked for, and ON in the test suite
+#### `--pp` is checked in its own language, and forces the guard on
+
+Every compile that translates emits standard LSL by construction, which is why
+the re-parse forces `standard`.  `#pragma pretty-print` does not translate: its
+output is the input, reformatted, and still eLSL.  So under pretty-print the
+re-check adopts the ORIGINATING lexer's language instead (`adoptLanguage`) --
+`standard` only if the input was compiled under it, plus that lexer's identifier
+table -- because judging faithfully printed eLSL as standard LSL reports the
+user's own `$len` back as an internal error.  Events are deliberately *not*
+adopted there: `adoptEvents` exists because a `$event` declaration cannot appear
+in lowered output, whereas under `--pp` it must, so adopting it would hide the
+fact that the emitter drops it.
+
+Pretty-print also **forces the guard on**, which is the one place the opt-in
+rule below does not apply.  `--pp` is an explicit, rare, user-invoked operation
+whose entire contract is "the output is the input, reformatted"; verification is
+not an extra check on top of that, it is the check OF it.  Four eLSL forms used
+to corrupt silently at exit 0 -- `$switch` emitted the literal text `Switch
+statement was found`, a string slice emitted a comment where an expression
+belongs, `$continue` emitted `jump NO_LABEL;`, and `$event` was dropped -- and
+`CheckPrettyPrintable` cannot see any of them, being keyed on nodes that print
+as nothing.  The false-positive class that motivated opt-in is the one
+`adoptLanguage` removes.
+
+#### It is otherwise off unless asked for, and ON in the test suite
 
 `#pragma verify-output` (or `-P verify-output`, or `.pragma += verify-output`)
-turns it on; nothing else does.  The reason is false positives, not cost: the
+turns it on; apart from `pretty-print`, nothing else does.  The reason is false positives, not cost: the
 guard judges the compiler's output against the front end's rules, and when it is
 wrong -- as it was for `$event`, which extends the event namespace for one
 compile and is not emitted -- it refuses a program that is perfectly good.  One

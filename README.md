@@ -187,7 +187,7 @@ Errors go to standard error.  Useful variations:
 elslc -n script.lsl            # check only: no output, errors only
 elslc -c script.lsl            # embed the eLSL source in the output
 elslc --noopt script.lsl       # transpile without optimizing
-elslc --pp script.lsl          # reformat standard LSL (no eLSL, no optimization)
+elslc --pp script.lsl          # reformat the input, do not translate it
 elslc -P shrink-names script.lsl   # enable a pragma from the command line
 ```
 
@@ -247,7 +247,7 @@ the output.
 | `--info`               | Print the number of optimizer passes to stdout           |
 | `--std`                | Accept only standard LSL syntax; reject all eLSL extensions |
 | `--noopt`              | Disable all optimizations (shortcut for `-P no-optimize`) |
-| `--pp`                 | Pretty-print mode: implies `--std` and `--noopt`; reformats standard LSL without any optimization |
+| `--pp`                 | Pretty-print mode: reformats the input in its own language -- no translation, no optimization.  Forces `verify-output` on |
 | `--defage=DURATION`    | Maximum age of the built-in function definition cache    |
 | `--defcache=PATH`      | Path to the definition cache file                        |
 | `--defsource=URL`      | URL of the remote function definitions source            |
@@ -1460,7 +1460,7 @@ file.
 | `full-float`        | When constant-folding a `(string)` float cast, write the full-precision value instead of Second Life's lossy 7-significant-digit form |
 | `no-elide`          | Disable all dead-code and dead-variable elision          |
 | `no-optimize`       | Disable the entire optimization pipeline                 |
-| `standard`          | Accept only standard LSL syntax; reject all eLSL extensions (set by `--std` or `--pp`) |
+| `standard`          | Accept only standard LSL syntax; reject all eLSL extensions (set by `--std`) |
 | `shrink-names`       | Rename all user-defined identifiers to the shortest possible names, ordered by usage frequency (most-used gets single-letter names) |
 | `unused-params`      | Remove function parameters that are never read           |
 | `verify-output`      | Re-check the generated code with elslc's own front end and report anything wrong with it as an internal error (see The output guard below) |
@@ -1505,6 +1505,15 @@ perfectly good -- and a compiler that will not compile a correct script is a
 worse thing to ship than one that misses a rare self-check.  Off by default
 makes that trade yours to make.  eLSL's own test suite compiles every one of its
 cases with the guard on.
+
+**`--pp` is the exception: it forces the guard on, and you cannot turn it off.**
+Verification is not an extra check there, it *is* the contract -- `--pp` promises
+the output is the input, reformatted, and the guard is what checks that promise.
+Without it a construct the pretty-printer cannot render is dropped or mangled
+and the compile still reports success, which is worse than any false positive.
+Note the consequence: `--pp` does not type-check its input, so if your script
+has an error the guard will find it in the output and report it as though elslc
+had put it there.
 
 What it does and does not tell you:
 

@@ -57,6 +57,18 @@ SL's own compiler, turned out to be wrong.
   that prompted this (a valid script elslc refused, fixed in the same release).
   If renaming changes the output the final text is checked as well.
 
+  **`--pp` forces it on and does not let you turn it off.**  Pretty-print does
+  not translate, so its output is the input reformatted -- and the guard is what
+  checks that it really is.  Four eLSL forms used to be corrupted silently at
+  exit 0: `$switch` emitted the literal text `Switch statement was found`, a
+  string slice emitted a comment where an expression belongs, `$continue`
+  emitted `jump NO_LABEL;`, and `$event` was dropped entirely.  All four now
+  fail the compile.  Under `--pp` the re-check runs in the INPUT's language
+  rather than forcing standard LSL, so a script using `$len` or any other eLSL
+  form is not reported back to you as a compiler error.  Note the consequence:
+  `--pp` does not type-check its input, so a fault in your own script now
+  surfaces from the output rather than being formatted over in silence.
+
 - **`elslhelper --version`**, matching `elslc`.  Both now report the same string
   from one shared implementation, so a bug report quoting either is comparable.
   It is answered before the flag machinery runs, so it still works when the
