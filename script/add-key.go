@@ -1,6 +1,10 @@
 package script
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
 
 // AddLLOwnerSayPrefix prepends prefix to the argument of every llOwnerSay call,
 // rewriting llOwnerSay(x) as llOwnerSay(prefix + x).  This is used by automated
@@ -10,7 +14,10 @@ import "errors"
 // prefix is LSL SOURCE text, not a runtime Go string: the caller is writing the
 // contents of a string literal in a program, so it is used verbatim and a
 // caller wanting a literal backslash in chat writes `\\`, exactly as it would
-// in the script being prefixed.
+// in the script being prefixed.  That is the whole treatment bar one: a NUL
+// byte is refused.  LSL source has no escape that spells one, so it cannot be
+// what the caller meant, and passing it through would put a raw NUL inside the
+// emitted literal.
 //
 // It runs outside Optimize, after the front end has finished, so the one
 // lowering a new `+` node needs is applied here rather than being left for a
@@ -41,6 +48,12 @@ import "errors"
 // before the caller's rewrite, so a rewrite that emits illegal LSL ships
 // silently.
 func (s *Script) AddLLOwnerSayPrefix(prefix string) (err error) {
+	// Checked before anything is rewritten, so a refused prefix leaves the
+	// tree exactly as it was found.
+	if i := strings.IndexByte(prefix, 0); i >= 0 {
+		return fmt.Errorf("AddLLOwnerSayPrefix: prefix contains a NUL byte at offset %d, "+
+			"which LSL source cannot spell", i)
+	}
 	// Deferred FIRST so it runs LAST, after bailOnFailure below has had its
 	// turn to raise.
 	defer func() {
