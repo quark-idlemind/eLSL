@@ -336,6 +336,11 @@ func (s *Script) Optimize() {
 	// returns that satisfy SL's syntactic all-paths-return check, and an
 	// earlier run would just have them swept back out.
 	s.TerminateFallThroughFunctions()
+	// Check the program the passes above produced BEFORE any renaming: with
+	// #pragma shrink-names the identifiers are all about to be renamed apart,
+	// which hides every scope collision an over-eager transform can create.
+	// No-op unless the verify-output pragma is set; see verifyGenerated.
+	s.verifyGenerated()
 	s.ShrinkNames()
 	// Last, on the final tree: shield any state change SL would refuse in the
 	// position it ended up in, then check what is actually about to be emitted

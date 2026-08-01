@@ -393,6 +393,11 @@ type yyLex struct {
 	preCILCost  *ScriptCILCost
 	postCILCost *ScriptCILCost
 
+	// The emitted text Script.verifyGenerated already put through the front
+	// end, or "" when the pre-rename guard did not run.  LSLParse.verify
+	// compares the final text against it and re-checks only a change.
+	verified string
+
 	// per-parse mutable state
 	labelIndex   int
 	varIndex     int
@@ -485,6 +490,26 @@ type Error struct {
 type Define struct {
 	Name  string
 	Value string
+}
+
+// forceVerify turns the verify-output guard on for every parse in this process,
+// whatever the source, the rc file or the command line asked for.  It is false
+// in every shipped build and has exactly one writer: the test binary, from
+// TestMain (script/grammar_test.go, flag -verify-output, DEFAULT TRUE).
+//
+// The asymmetry is deliberate.  For a user the guard is a debugging aid that
+// can only cost them -- a false positive refuses a script that is fine -- so it
+// is opt-in.  In the suite it costs a red build and nothing else, and it is the
+// one place a miscompile should be caught, so it is on unless someone turns it
+// off for a timing run or to isolate a failure.  See LOCAL/open/T21.md.
+var forceVerify bool
+
+// verifyOutputEnabled reports whether the emitted-code guard should run.  Both
+// guard sites -- Script.verifyGenerated before renaming and LSLParse.verify at
+// the end -- ask this one question, so the pragma means one thing: check what
+// this compile produced.
+func (x *yyLex) verifyOutputEnabled() bool {
+	return forceVerify || x.pragmas["verify-output"]
 }
 
 func (x *yyLex) optimize() bool {
@@ -2282,6 +2307,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "shrink-names":
 	case "standard":
 	case "unused-params":
+	case "verify-output":
 
 	case "-auto-inline":
 	case "-elide-assignments":
@@ -2304,6 +2330,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "-shrink-names":
 	case "-standard":
 	case "-unused-params":
+	case "-verify-output":
 
 	case "enhanced":
 		for _, pragma := range enhancedIdentifiers {

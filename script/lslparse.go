@@ -101,7 +101,12 @@ func (p *LSLParse) Parse(output io.Writer, path string, input []byte) Result {
 	// Re-parse the generated code as a safety net against miscompiles that
 	// emit syntactically or semantically invalid LSL (e.g. a `++expr` where
 	// expr is not an lvalue).  Any failure is reported like an ordinary error.
-	p.verify(&r, path, lex)
+	//
+	// Opt-in: the guard is a self-check on the compiler, and a false positive
+	// in it refuses a script that is perfectly good.  See verifyOutputEnabled.
+	if lex.verifyOutputEnabled() {
+		p.verify(&r, path, lex)
+	}
 	return r
 }
 
@@ -115,11 +120,24 @@ func (p *LSLParse) Parse(output io.Writer, path string, input []byte) Result {
 // trustworthy output to check).  The re-parse drives the lexer directly rather
 // than calling Parse again, so it neither recurses into verify nor writes to
 // the caller's output stream.
+//
+// This is the SECOND of the two guard sites, and usually there is nothing left
+// for it to do: Script.verifyGenerated has already checked the program as it
+// stood before ShrinkNames, and only ShrinkNames and ShieldStateChanges run
+// after that point.  When neither changed the emitted text -- the normal case,
+// since ShrinkNames is itself opt-in -- re-running the front end over the same
+// bytes would buy nothing, so it is skipped.  It is NOT skipped when the text
+// did change, because renaming is a transform like any other and has had a
+// collision bug before; the check that covers it is this one.
 func (p *LSLParse) verify(r *Result, path string, from *yyLex) {
 	if r.Fatal || r.Script == nil {
 		return
 	}
-	errs := p.reparse(path, []byte(r.Script.String()), from)
+	src := r.Script.String()
+	if from != nil && from.verified != "" && from.verified == src {
+		return
+	}
+	errs := p.reparse(path, []byte(src), from)
 	if len(errs) == 0 {
 		return
 	}
@@ -160,10 +178,26 @@ func (p *LSLParse) verify(r *Result, path string, from *yyLex) {
 func (p *LSLParse) locate(path string, s *Script, from *yyLex) []Error {
 	// FormatAttributed renders s in lineDebug mode (each node tagged with its
 	// origin) under formatMu, restoring the layout globals afterward.
-	annotated := FormatAttributed(s)
-
-	lex := newLexer(io.Discard, path, []byte(annotated), p.Definitions)
+	lex := newLexer(io.Discard, path, []byte(FormatAttributed(s)), p.Definitions)
 	lex.applyConfig(p)
+	return attribute(lex, from)
+}
+
+// locate is the yyLex-driven form of LSLParse.locate, for the pre-rename guard
+// (Script.verifyGenerated), which runs inside Optimize and has no LSLParse to
+// hand.  It attributes against the tree AS IT STANDS, which is the whole point
+// of checking there: once ShrinkNames has run, the collision the pre-rename
+// check just found no longer exists in the final tree and could not be located
+// in it at all.
+func (x *yyLex) locate(path string, s *Script) []Error {
+	lex := newLexer(io.Discard, path, []byte(FormatAttributed(s)), x.definitions)
+	lex.applyLexConfig(x)
+	return attribute(lex, x)
+}
+
+// attribute runs the annotated re-parse for either locate.  The directives are
+// honored -- so no "standard" pragma here, which would forbid them.
+func attribute(lex *yyLex, from *yyLex) []Error {
 	lex.pragma("no-optimize")
 	lex.adoptEvents(from)
 
@@ -235,9 +269,25 @@ func (p *LSLParse) VerifyOutput(path string, src []byte) []Error {
 //
 // from is the lexer that produced src, or nil.  It supplies the one piece of
 // context the generated text cannot carry -- see adoptEvents.
-func (p *LSLParse) reparse(path string, src []byte, from *yyLex) (errs []Error) {
+func (p *LSLParse) reparse(path string, src []byte, from *yyLex) []Error {
 	lex := newLexer(io.Discard, path, src, p.Definitions)
 	lex.applyConfig(p)
+	return recheck(lex, from)
+}
+
+// reparse is the yyLex-driven form, for the pre-rename guard
+// (Script.verifyGenerated): it runs inside Optimize, where the LSLParse that
+// configured this compile is out of reach but the lexer holds every setting it
+// copied in.  `from` is that lexer, so the event namespace comes across too.
+func (x *yyLex) reparse(path string, src []byte) []Error {
+	lex := newLexer(io.Discard, path, src, x.definitions)
+	lex.applyLexConfig(x)
+	return recheck(lex, x)
+}
+
+// recheck is the body shared by both reparse entry points; see the comment on
+// LSLParse.reparse for why it runs the front end and not just the parse.
+func recheck(lex *yyLex, from *yyLex) (errs []Error) {
 	lex.pragma("standard")
 	lex.pragma("no-optimize")
 	lex.adoptEvents(from)
@@ -268,4 +318,64 @@ func (x *yyLex) applyConfig(p *LSLParse) {
 	x.indent = p.Indent
 	x.newline = p.Newline
 	x.space = p.Space
+}
+
+// applyLexConfig is applyConfig for a re-check driven from inside the compiler:
+// it copies the same per-parse configuration from the lexer that already has
+// it.  Kept beside applyConfig so the two lists stay in step -- a field added
+// to one belongs in the other.
+func (x *yyLex) applyLexConfig(from *yyLex) {
+	x.verbose = from.verbose
+	x.showDebug = from.showDebug
+	x.importPaths = from.importPaths
+	x.indent = from.indent
+	x.newline = from.newline
+	x.space = from.space
+}
+
+// verifyGenerated is the emitted-code guard, run from Optimize immediately
+// BEFORE ShrinkNames -- see LSLParse.verify for the second, usually skipped,
+// site at the end of the compile.
+//
+// Checking here rather than only at the end is what makes the guard able to see
+// a scope collision.  ShrinkNames renames every user identifier apart, so a
+// pass that widens a declaration's scope into a name that is already taken
+// emits, after renaming, two DIFFERENT names and a re-parse that passes: right
+// output, wrong reason, and the defect ships to anyone using that pragma.  That
+// is exactly how M1 would have escaped in a script compiled with
+// `#pragma shrink-names`.  The program as it stands here still carries the
+// user's names, so the collision is still visible.
+//
+// The check is skipped -- and this is the normal case -- unless the
+// verify-output pragma asks for it; see verifyOutputEnabled.
+//
+// On failure this reports and bails rather than returning: the remaining passes
+// would be transforming a program already known to be broken, and the errors
+// recorded here make the compile fatal, which is also what suppresses the
+// end-of-compile check (verify runs only on a non-fatal Result).  So one defect
+// is reported once, from the earliest point that can see it.
+func (s *Script) verifyGenerated() {
+	x := s.lexer
+	if !x.verifyOutputEnabled() {
+		return
+	}
+	src := s.String()
+
+	// Remember what was checked: if ShrinkNames and ShieldStateChanges leave
+	// the emitted text identical, verify has nothing left to do.
+	x.verified = src
+
+	errs := x.reparse(x.basePath, []byte(src))
+	if len(errs) == 0 {
+		return
+	}
+	if located := x.locate(x.basePath, s); len(located) > 0 {
+		errs = located
+	}
+	for _, e := range errs {
+		e.Message = "internal error: generated code failed to re-parse: " + e.Message
+		x.errors = append(x.errors, e)
+	}
+	x.fatal = true
+	panic(bail) // recovered by Optimize, like any other fatal diagnostic
 }

@@ -106,6 +106,224 @@ func TestReparseKnowsDeclaredEvents(t *testing.T) {
 	}
 }
 
+// collidingScript compiles a script whose inner block declares an `x` that the
+// enclosing block declares too -- legal, because the inner one is scoped to its
+// braces -- and then UNWRAPS that block by hand, splicing its statements into
+// the parent's list.  That is the M1 miscompile performed deliberately: the
+// input is valid, the emitted text redeclares x, and no pass in the tree today
+// will do it for us because M1 is fixed.
+//
+// The returned Script is the tree as it stands where Optimize calls
+// verifyGenerated, i.e. before ShrinkNames.
+func collidingScript(t *testing.T) *Script {
+	t.Helper()
+	p := New(nil)
+	p.Pragmas = []string{"no-optimize", "no-elide"}
+	src := "default\n{\n    state_entry()\n    {\n" +
+		"        { integer x = 5; llOwnerSay((string)x); }\n" +
+		"        integer x = 7;\n" +
+		"        llOwnerSay((string)x);\n    }\n}\n"
+	var out bytes.Buffer
+	r := p.Parse(&out, "collide.lsl", []byte(src))
+	if r.Fatal {
+		t.Fatalf("the INPUT is valid LSL and must compile: %v", r.Errors)
+	}
+
+	// Statements arrive wrapped in *AStatement; the block is inside.
+	held := func(s Statement) Node {
+		if a, ok := s.(*AStatement); ok {
+			return a.Node
+		}
+		return s
+	}
+
+	var spliced bool
+	r.Script.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		b, ok := n.(*Block)
+		if !ok || spliced {
+			return !spliced
+		}
+		for i, st := range b.Statements {
+			inner, ok := held(st).(*Block)
+			if !ok {
+				continue
+			}
+			ns := append([]Statement{}, b.Statements[:i]...)
+			ns = append(ns, inner.Statements...)
+			b.Statements = append(ns, b.Statements[i+1:]...)
+			spliced = true
+			return false
+		}
+		return true
+	})
+	if !spliced {
+		t.Fatal("expected a nested *Block to unwrap")
+	}
+	return r.Script
+}
+
+// bailed runs f and reports whether it ended in panic(bail) -- the way a pass
+// inside Optimize reports a fatal diagnostic.  Any other panic is re-raised.
+func bailed(f func()) (b bool) {
+	defer func() {
+		switch r := recover(); r {
+		case bail:
+			b = true
+		case nil:
+		default:
+			panic(r)
+		}
+	}()
+	f()
+	return
+}
+
+// TestVerifyOutputIsOptIn is the gate: the guard must do nothing at all unless
+// it was asked for.  The tree here emits code the guard rejects, so "no error"
+// is only possible if the check never ran -- a gate that silently left the
+// check running would fail this, and so would one that left it off when asked.
+//
+// All three ways of asking are covered: off (the shipped default), the
+// verify-output pragma (a user's #pragma, .elslrc or -P), and forceVerify (the
+// test binary's own switch, which is why it is saved and restored).
+func TestVerifyOutputIsOptIn(t *testing.T) {
+	saved := forceVerify
+	defer func() { forceVerify = saved }()
+	forceVerify = false
+
+	s := collidingScript(t)
+	if bailed(s.verifyGenerated) {
+		t.Fatal("the guard must not run when it was not asked for")
+	}
+	if len(s.lexer.errors) != 0 || s.lexer.fatal {
+		t.Fatalf("off by default means no diagnostics at all, got %v", s.lexer.errors)
+	}
+	if s.lexer.verified != "" {
+		t.Fatal("nothing was checked, so nothing should be recorded as checked")
+	}
+
+	s = collidingScript(t)
+	s.lexer.pragma("verify-output")
+	if !bailed(s.verifyGenerated) {
+		t.Fatal("#pragma verify-output must enable the guard")
+	}
+	if !s.lexer.fatal || len(s.lexer.errors) == 0 {
+		t.Fatal("an enabled guard must report the redeclaration it emitted")
+	}
+
+	forceVerify = true
+	s = collidingScript(t)
+	if !bailed(s.verifyGenerated) {
+		t.Fatal("forceVerify must enable the guard for the test binary")
+	}
+}
+
+// TestVerifyPreRenameSeesCollision is change B's proof, in two halves.
+//
+// The first half is the guard doing its job: the collision is caught, reported
+// as an elslc defect, and attributed to the SOURCE line of the declaration that
+// collided rather than to a position in the generated text.
+//
+// The second half is why it must run where it does.  ShrinkNames renames the
+// two declarations apart, after which the emitted text re-parses perfectly --
+// so a guard that only looked at the final output would pass this program and
+// call a miscompile correct.  That is the whole of T20's ruling, as a test.
+func TestVerifyPreRenameSeesCollision(t *testing.T) {
+	saved := forceVerify
+	defer func() { forceVerify = saved }()
+	forceVerify = true
+
+	s := collidingScript(t)
+	if !bailed(s.verifyGenerated) {
+		t.Fatal("the emitted text redeclares x; the guard must reject it")
+	}
+	var found bool
+	for _, e := range s.lexer.errors {
+		if e.CodeTag() != "E1043: " {
+			continue
+		}
+		found = true
+		if !strings.Contains(e.Message, "generated code failed to re-parse") {
+			t.Errorf("must be tagged as an elslc defect, got %q", e.Message)
+		}
+		if e.File != "collide.lsl" || e.Line != 6 {
+			t.Errorf("want attribution to collide.lsl:6 (the second declaration), got %s:%d",
+				e.File, e.Line)
+		}
+	}
+	if !found {
+		t.Fatalf("want E1043 (redeclaration), got %v", s.lexer.errors)
+	}
+
+	// The masking control.  Same corrupt tree, renamed: the output is now
+	// clean, so the end-of-compile check has nothing to find.
+	s = collidingScript(t)
+	s.lexer.pragma("shrink-names")
+	s.ShrinkNames()
+	p := New(nil)
+	if errs := p.reparse("collide.lsl", []byte(s.String()), s.lexer); len(errs) != 0 {
+		t.Fatalf("ShrinkNames should have hidden the collision, got %v", errs)
+	}
+}
+
+// TestVerifyGeneratedRunsBeforeRename pins the call site and its POSITION: a
+// full, ordinary compile with shrink-names on must have checked text that still
+// carries the user's names.  Delete the call from Optimize and nothing is
+// recorded as checked; move it below ShrinkNames and the recorded text is the
+// renamed one.  Either way this fails, which is what the unit tests above --
+// calling verifyGenerated directly -- cannot notice.
+func TestVerifyGeneratedRunsBeforeRename(t *testing.T) {
+	saved := forceVerify
+	defer func() { forceVerify = saved }()
+	forceVerify = false
+
+	p := New(nil)
+	p.Pragmas = []string{"verify-output", "shrink-names"}
+	var out bytes.Buffer
+	src := "integer counterVariable;\n" +
+		"default {\n    state_entry() { counterVariable = llGetUnixTime(); }\n" +
+		"    touch_start(integer n) { llOwnerSay((string)counterVariable); }\n}\n"
+	r := p.Parse(&out, "rename.lsl", []byte(src))
+	if r.Fatal {
+		t.Fatalf("valid script must compile with the guard on: %v", r.Errors)
+	}
+	checked, final := r.Script.lexer.verified, r.Script.String()
+	if checked == "" {
+		t.Fatal("Optimize did not run the pre-rename guard at all")
+	}
+	if !strings.Contains(checked, "counterVariable") {
+		t.Errorf("the checked text should still carry the source names:\n%s", checked)
+	}
+	if strings.Contains(final, "counterVariable") {
+		t.Errorf("shrink-names should have renamed the emitted text:\n%s", final)
+	}
+}
+
+// TestVerifyRechecksOnlyChangedText covers the other half of running the guard
+// early: verify skips the text verifyGenerated already cleared, and re-checks
+// it as soon as a later pass changes a byte of it.  Skipping is what keeps the
+// guard to one front-end run when ShrinkNames is off; re-checking is what keeps
+// ShrinkNames itself covered.  The input here is text the guard rejects, so a
+// skip and a check are told apart by whether the error appears.
+func TestVerifyRechecksOnlyChangedText(t *testing.T) {
+	s := collidingScript(t)
+	emitted := s.String()
+
+	res := &Result{Script: s}
+	p := New(nil)
+	s.lexer.verified = emitted
+	p.verify(res, "collide.lsl", s.lexer)
+	if res.Fatal || len(res.Errors) != 0 {
+		t.Fatalf("verify must skip text the pre-rename check already cleared, got %v", res.Errors)
+	}
+
+	s.lexer.verified = "// what the pre-rename check saw was not this\n"
+	p.verify(res, "collide.lsl", s.lexer)
+	if !res.Fatal || len(res.Errors) == 0 {
+		t.Fatal("verify must re-check output that changed after the pre-rename check")
+	}
+}
+
 // TestVerifyNoFalsePositive drives a full Parse of enhanced LSL and confirms
 // verify does not spuriously flag the well-formed output it produces.
 func TestVerifyNoFalsePositive(t *testing.T) {

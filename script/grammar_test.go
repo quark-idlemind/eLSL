@@ -21,9 +21,18 @@ var verbose bool
 
 func TestMain(m *testing.M) {
 	var testNames string
+	// The verify-output guard is opt-in for users and ON here: the suite is
+	// where an emitted-code defect should be caught, and where a false
+	// positive costs a red build and nothing more.  The flag exists to turn
+	// the guard OFF -- for a timing run, or to isolate a failure -- which is
+	// why it defaults to true.  See LOCAL/open/T21.md.
+	verifyOutput := true
 	flag.StringVar(&testNames, "tests", "", "only run these tests")
 	flag.BoolVar(&verbose, "verbose", false, "more verbose results")
+	flag.BoolVar(&verifyOutput, "verify-output", true,
+		"re-check every compile's generated code (-verify-output=false to disable)")
 	flag.Parse()
+	script.ForceVerifyOutput(verifyOutput)
 	if testNames != "" {
 		for _, n := range strings.Split(testNames, ",") {
 			tests[n] = true

@@ -924,7 +924,9 @@ guards keep it honest:
   `--noopt` emitted the duplicate with exit 0 and SL refused it on save.
 - The output re-parse itself, which runs `CheckLabels` over the emitted text, so
   a duplicate that reaches emission is an internal error rather than a script
-  the user cannot upload.
+  the user cannot upload -- but only when `verify-output` is set, so this one
+  catches it in the suite (where the guard is forced on) rather than for the
+  user.  See 7.5.
 
 The passes below have a second reason to care: `JumpToReturn` collects the
 NAMES of tail labels and converts every jump bearing one, the `Optimize1` jump
@@ -1504,9 +1506,11 @@ Only RESULT tests are auto-regenerated.  Non-RESULT tests (like
 
 ### 7.5 The emitted-code guard, and what it does and does not check
 
-Every compile ends by feeding its own output back in
-(`LSLParse.verify` -> `reparse`, `script/lslparse.go`).  This is the net under
-every pass in this file, so it is worth knowing exactly what it catches.
+A compile can feed its own output back in and check it
+(`Script.verifyGenerated` and `LSLParse.verify` -> `reparse`,
+`script/lslparse.go`).  This is the net under every pass in this file, so it is
+worth knowing exactly what it catches -- **and when it runs at all, because it
+is opt-in.**
 
 The re-parse runs with `standard` and `no-optimize`, and it runs **the parse
 plus the whole front end**: `Translate()` and the semantic checks Translate
@@ -1516,6 +1520,53 @@ performs under `no-optimize` -- `CheckUndefined`, `CheckLabels`,
 the emitted text.  Any error is reported as
 `internal error: generated code failed to re-parse: ...`, attributed where
 possible to the original source line, and the compile exits 1.
+
+#### It is off unless asked for, and ON in the test suite
+
+`#pragma verify-output` (or `-P verify-output`, or `.pragma += verify-output`)
+turns it on; nothing else does.  The reason is false positives, not cost: the
+guard judges the compiler's output against the front end's rules, and when it is
+wrong -- as it was for `$event`, which extends the event namespace for one
+compile and is not emitted -- it refuses a program that is perfectly good.  One
+such hole was found by a test case; the population of undiscovered ones is
+unknown, because the corpora exercise the eLSL features thinly.
+
+**Consequence, stated plainly: an M4-class defect -- emitted code calling a
+function that is not there, exit 0 -- ships silently to a user who has not set
+the pragma.**  The guard is a debugging aid for them, not a safety net.
+
+Where it remains a safety net is here: **the test binary forces it on for every
+compile** (`forceVerify`, set from `TestMain` in `script/grammar_test.go`, flag
+`-verify-output`, default true).  So `go test ./...` runs every case file and
+every Go test through the guard.  Turn it off only for a timing run or to
+isolate a failure -- `go test ./script -verify-output=false`.  If you gate more
+work behind the pragma, check the guard still bites: remove `lex.optimize()`
+from `recheck` and confirm `TestReparseSemanticChecks` fails.  A gated guard
+that never runs and a working guard look identical from a green suite.
+
+#### It runs BEFORE renaming
+
+`Optimize` calls `verifyGenerated` immediately before `ShrinkNames`, and that
+placement is load-bearing rather than incidental.  `shrink-names` renames every
+user identifier apart, so a pass that widens a declaration's scope over another
+declaration of the same name emits two DIFFERENT names -- and a check on the
+final text sees a perfectly legal program.  Right output, wrong reason: M1 was
+precisely that bug, and in a script using `shrink-names` the end-of-compile
+check would have passed it.  A renaming pass upstream of the guard hides exactly
+the errors the guard exists to find.
+
+Only `ShrinkNames` and `ShieldStateChanges` run after that point.  `verify` at
+the end of `Parse` compares the final text with what `verifyGenerated` checked
+and re-checks it only if it changed -- so with `shrink-names` off there is one
+front-end run, and when renaming does change the text `ShrinkNames`' own output
+is checked too (it has had a collision bug before; `nextLabel` and the forbidden
+set above exist because of it).
+
+A failure at the pre-rename site reports and `panic(bail)`s: the passes below it
+would be transforming a program already known to be broken, and the resulting
+fatal is what stops the end-of-compile check from reporting the same defect
+twice.  Attribution is against the live pre-rename tree, which is the only place
+the collision still exists.
 
 It did NOT always do that.  Until T4 the re-parse ran `lex.parse()` and nothing
 else, so it caught only what a GRAMMAR ACTION reports.  The two miscompiles

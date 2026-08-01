@@ -1463,6 +1463,7 @@ file.
 | `standard`          | Accept only standard LSL syntax; reject all eLSL extensions (set by `--std` or `--pp`) |
 | `shrink-names`       | Rename all user-defined identifiers to the shortest possible names, ordered by usage frequency (most-used gets single-letter names) |
 | `unused-params`      | Remove function parameters that are never read           |
+| `verify-output`      | Re-check the generated code with elslc's own front end and report anything wrong with it as an internal error (see The output guard below) |
 | `hoist`             | (Experimental) Promote frequently-repeated float constants to global variables |
 | `merge-vars`         | Merge sibling-scope locals of the same type into one slot, and reuse parameter slots for body-level locals declared after the parameter's last read |
 | `reorder-decls`      | Reorder the leading run of body-level declarations by usage frequency so the most-used locals land in the cheap 1-4 fast-slot window |
@@ -1480,6 +1481,41 @@ file.
 | `$IDENTIFIER`       | Make `IDENTIFIER` an alias for `$IDENTIFIER`             |
 | `-$IDENTIFIER`      | Remove the alias                                         |
 | `-name`             | Disable form of a lex-time pragma (`-enhanced`, `-show-debug`, ...) -- see "Disabling a pragma" below; only well-defined at the top of the script |
+
+#### `#pragma verify-output` -- the output guard
+
+Set this when you suspect the compiler rather than your script.  elslc takes the
+LSL it just generated and puts it back through its own front end -- the parse
+plus every semantic check, which is exactly what `elslc --std --noopt` does to a
+file -- and if the result is not a legal program it says so:
+
+```
+myscript.lsl:14:0 E1037: internal error: generated code failed to re-parse: f: undefined
+```
+
+The position is a line in *your* source, not in the generated text: the guard
+re-emits the program annotated with each statement's origin to work out which
+line produced the fault.  Any such message is a bug in elslc.  Please report it.
+
+Keep it on permanently by putting `.pragma += verify-output` in your `.elslrc`.
+
+It is **off by default**, and the reason is worth stating.  The guard checks the
+compiler, not your script, so its failure mode is refusing a program that is
+perfectly good -- and a compiler that will not compile a correct script is a
+worse thing to ship than one that misses a rare self-check.  Off by default
+makes that trade yours to make.  eLSL's own test suite compiles every one of its
+cases with the guard on.
+
+What it does and does not tell you:
+
+- it answers "is this a legal program", never "is it the same program".  A fold
+  that changes a value, or an elision that drops a side effect, is a legal
+  program and passes.
+- the optimizer is not re-run on the output, deliberately: the guard checks
+  emitted code with the front end, it does not re-run the machinery under test.
+- the check runs before `shrink-names` does its renaming, and again on the final
+  text if the renaming changed it.  Renaming every identifier apart would
+  otherwise hide the scope-collision defects the guard is best at catching.
 
 #### `#pragma provenance`
 
