@@ -1002,7 +1002,7 @@ Applied via `#pragma NAME` or a command-line `-pragma NAME` flag.
 | `no-optimize`      | Disable the optimizer entirely                                |
 | `shrink-names`      | Shorten identifier names to reduce script byte count          |
 | `unused-params`     | Warn on unused function parameters                            |
-| `verify-output`     | Re-check the generated code with the front end (off by default) |
+| `verify-output`     | Re-check the generated code with the front end (off by default; forced on by `pretty-print`) |
 | `print-call-tree`  | Print the function call tree after optimization               |
 | `print-tree-pre`   | Print the AST before optimization                             |
 | `print-tree-post`  | Print the AST after optimization                              |
