@@ -36,6 +36,18 @@ import (
 // for which the arm is a no-op.  What is untested is the arm's whole reason to
 // exist, a value that is NOT bail, and only mutation shows that.
 
+// withVerifyTree turns the fine-grained per-pass CheckYY on and returns the
+// function that puts the previous setting back.  It restores what it FOUND
+// rather than assuming false, so a caller that nests it -- or a future TestMain
+// that turns it on globally -- does not leave the flag wrong for whatever runs
+// next in the same binary.
+func withVerifyTree(t *testing.T) func() {
+	t.Helper()
+	was := forceVerifyTree
+	forceVerifyTree = true
+	return func() { forceVerifyTree = was }
+}
+
 // bailProbe is a panic value of the test's own, distinguishable from bail by
 // identity.  A pass cannot be made to nil-dereference on demand without editing
 // compiler source, so the probe raises this instead; bailOnFailure treats every
@@ -108,6 +120,12 @@ func TestBailOnFailureReRaisesGenuinePanic(t *testing.T) {
 // fatal = true.  After the fix CheckYY must not run at all, so the panic
 // survives and the error list stays empty.
 func TestBailOnFailureSkipsCheckYYWhileUnwinding(t *testing.T) {
+	// The per-pass CheckYY is opt-in now (see verifyTreeEnabled), and without
+	// it this case asserts nothing: the check it is about would not run whether
+	// the fix were present or not.  Turning it on is what keeps the T6
+	// regression live.
+	defer withVerifyTree(t)()
+
 	s := bailFixture(t)
 
 	// A node with no lexer and no scope, reachable from the event body.
@@ -153,6 +171,10 @@ func TestBailOnFailureStillBailsWhenFatal(t *testing.T) {
 // CheckYY rather than being arranged to skip it -- the assertions below check
 // that the walk stayed silent and left fatal clear.
 func TestBailOnFailureReturnsWhenClean(t *testing.T) {
+	// Same reason as above: with the per-pass check off by default, "ran
+	// CheckYY and found nothing" and "did not run CheckYY" are the same green.
+	defer withVerifyTree(t)()
+
 	s := bailFixture(t)
 
 	got := runBailPass(s, nil)

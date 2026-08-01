@@ -8,6 +8,44 @@ Second Life is stated, it was measured against the live grid, not taken from
 the documentation -- more than once the documentation, and the local copy of
 SL's own compiler, turned out to be wrong.
 
+## Unreleased
+
+### Changed
+
+- **elslc checks its own AST far less often, and the fine-grained check is now
+  a pragma.**  The internal invariant that every node carries a lexer and a
+  scope used to be verified after every one of some forty passes, which was 41%
+  of every whole-tree traversal the compiler made -- a self-check on the
+  compiler, paid for on every compile by everyone.  It now runs at the coarse
+  points: the end of translation, and the end of each optimizer round.
+
+  That per-pass placement was never a mistake.  It was written to localise a
+  panic, which is exactly what it is for, at a time when the corpus was a few
+  hundred scripts and a compile was a couple of dozen tree walks.  Both grew --
+  the corpus about twentyfold, the walks per script about tenfold -- and the
+  product is what made it worth changing.  The measurements, so the next reader
+  has something to compare against:
+
+  |                              | before   | after    |
+  |------------------------------|----------|----------|
+  | representative script, walks | 210      | 132      |
+  | of which `CheckYY`           | 83       | 5        |
+  | test-case corpus (2006)      | 310,837  | 191,500  |
+  | of which `CheckYY`           | 126,614  | 7,277    |
+  | `go test ./script`           | 53.3s    | 48.5s    |
+
+  What that gives up is the DIAGNOSTIC, not the detection.  When a pass does
+  corrupt the tree, the next pass along usually dereferences the missing lexer
+  first, so elslc dies in a stack trace instead of reporting `E7005`.  The new
+  **`#pragma verify-tree`** (`-P verify-tree`, `.pragma += verify-tree`) puts
+  the check back after every pass and names the pass responsible:
+
+  ```
+  myscript.lsl:1:1 E7005: Missing lex in *script.IntConstant after (*Script).Rewrite
+  ```
+
+  If elslc ever crashes on you, re-run with it.  The crash message says so.
+
 ## v0.10.2 -- 2026-08-01
 
 ### Fixed

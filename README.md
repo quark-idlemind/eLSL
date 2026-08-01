@@ -1464,6 +1464,7 @@ file.
 | `shrink-names`       | Rename all user-defined identifiers to the shortest possible names, ordered by usage frequency (most-used gets single-letter names) |
 | `unused-params`      | Remove function parameters that are never read           |
 | `verify-output`      | Re-check the generated code with elslc's own front end and report anything wrong with it as an internal error (see The output guard below) |
+| `verify-tree`        | Check the internal AST invariant after every optimizer pass instead of only at the coarse points, and name the pass that broke it (see The tree guard below) |
 | `hoist`             | (Experimental) Promote frequently-repeated float constants to global variables |
 | `merge-vars`         | Merge sibling-scope locals of the same type into one slot, and reuse parameter slots for body-level locals declared after the parameter's last read |
 | `reorder-decls`      | Reorder the leading run of body-level declarations by usage frequency so the most-used locals land in the cheap 1-4 fast-slot window |
@@ -1525,6 +1526,39 @@ What it does and does not tell you:
 - the check runs before `shrink-names` does its renaming, and again on the final
   text if the renaming changed it.  Renaming every identifier apart would
   otherwise hide the scope-collision defects the guard is best at catching.
+
+#### `#pragma verify-tree` -- the tree guard
+
+Set this when **elslc crashes**.  It is the other half of `verify-output`: that
+one checks the code elslc emitted, this one checks elslc's own working tree
+between passes.
+
+Every node in the AST is supposed to carry a lexer and a scope -- that is what
+gives a diagnostic its source position and what makes a name lookup through the
+node find anything.  A pass that builds a node out of nothing leaves one that
+carries neither, and the damage surfaces much later, usually as elslc
+dereferencing the missing lexer and dying with a Go stack trace that names a
+pass which had nothing to do with it.
+
+By default the check runs at the coarse points only -- once at the end of
+translation, and once per optimizer round.  With this pragma it runs after
+*every* pass, so the first thing you see is the pass that actually did it:
+
+```
+$ elslc -P verify-tree myscript.lsl
+myscript.lsl:1:1 E7005: Missing lex in *script.IntConstant after (*Script).Rewrite
+myscript.lsl:1:1 E7006: Missing scope in *script.IntConstant after (*Script).Rewrite
+```
+
+Any such message is a bug in elslc, not in your script.  Please report it, with
+the pass name -- that is the part that saves the time.
+
+It is **off by default** because it is not free: the per-pass check was 41% of
+every whole-tree traversal elslc made, and paying that on every compile to guard
+against a compiler bug that a re-run will diagnose anyway is the wrong trade.
+Turn it on for the re-run.  Keep it on permanently with
+`.pragma += verify-tree` in your `.elslrc` if you would rather have the
+diagnostic than the speed.
 
 #### `#pragma provenance`
 

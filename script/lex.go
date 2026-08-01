@@ -502,8 +502,29 @@ type Result struct {
 	//     keeps counting if a consumer walks the tree afterwards; the two are
 	//     the same number until something does.
 	//
-	// About 200 for a typical script today, of which some 40% is the CheckYY
-	// invariant check that bailOnFailure runs after every pass.
+	// THE BASELINE.  A number is only a metric next to a reference point, so
+	// record measurements here with their date rather than replacing them.
+	// All figures below are `go test ./script -run TestWalkCensus -walk-census
+	// -verify-output=false -v`, which is the same compile a user gets.
+	//
+	//	                            2026-08-01  2026-08-01
+	//	                            before      after
+	//	representative script          210         132     of which CheckYY 83 -> 5
+	//	  same, #pragma no-optimize     57          34                      24 -> 1
+	//	test_cases corpus, 2006      310837      191500              126614 -> 7277
+	//	  per compile                  154          95
+	//	CheckYY's share of all walks   40.7%        3.8%
+	//
+	// The "after" column is the CheckYY move described at verifyTreeEnabled,
+	// and the arithmetic is worth stating rather than leaving to the reader:
+	// 210 - 83 = 127, plus the five coarse checks that remain = 132.  Nothing
+	// else changed.
+	//
+	// Two things had grown, and only their PRODUCT was ever going to be
+	// noticed.  The corpus went from a few hundred scripts to 2,006 cases, each
+	// compiled twice; walks per script went from a couple of dozen to 210.  A
+	// test file being added is visible in a diff.  A pass that walks the tree
+	// is not, and that is the half this field exists to expose.
 	WalkCount   int
 	PreCILCost  *ScriptCILCost
 	PostCILCost *ScriptCILCost
@@ -564,6 +585,38 @@ var forceVerify bool
 // off while pretty-print is still in force.
 func (x *yyLex) verifyOutputEnabled() bool {
 	return forceVerify || x.pragmas["verify-output"] || x.pragmas["pretty-print"]
+}
+
+// forceVerifyTree is to verify-tree what forceVerify is to verify-output: a
+// process-wide override with exactly one writer, the test binary.  Unlike
+// forceVerify it is NOT set by default in the suite -- see Script.checkTree for
+// why the per-pass check is not worth its cost as a standing gate -- so the
+// tests that need the fine-grained mode turn it on for themselves.
+var forceVerifyTree bool
+
+// verifyTreeEnabled reports whether the CheckYY invariant should run after
+// EVERY pass rather than only at the coarse points Translate and Optimize check
+// anyway.
+//
+// This is the ORIGINAL tool, not a fallback bolted on to excuse a removal.
+// CheckYY was written per-pass, and written for one job: a panic whose origin
+// had to be localised.  It still does that job and nothing else does -- the
+// coarse check usually is not what notices first, because a later pass
+// dereferences the missing lexer and the compile dies in a Go stack trace
+// naming a pass that had nothing to do with it.  Turn this on and the first
+// thing that fires is a diagnostic naming the pass that built the bad node.
+//
+// What changed is not the tool but the corpus.  Per-pass was the right default
+// when there were a few hundred scripts to compile; at two thousand cases,
+// compiled twice each, it is 41% of every whole-tree walk the compiler makes --
+// paid on every compile, by everyone, to guard against a compiler bug rather
+// than a user's mistake.  So the DEFAULT moved and the tool stayed one flag
+// away.  The general lesson is that a cost which scales with the corpus is
+// worth re-examining when the corpus grows: nothing was wrong when this was
+// written, and Result.WalkCount exists so the next one shows up as a share of
+// the work rather than as a few per cent of wall time nobody attributes.
+func (x *yyLex) verifyTreeEnabled() bool {
+	return forceVerifyTree || x.pragmas["verify-tree"]
 }
 
 func (x *yyLex) optimize() bool {
@@ -2411,6 +2464,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "standard":
 	case "unused-params":
 	case "verify-output":
+	case "verify-tree":
 
 	case "-auto-inline":
 	case "-elide-assignments":
@@ -2434,6 +2488,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "-standard":
 	case "-unused-params":
 	case "-verify-output":
+	case "-verify-tree":
 
 	case "enhanced":
 		for _, pragma := range enhancedIdentifiers {

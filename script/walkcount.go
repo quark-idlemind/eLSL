@@ -45,25 +45,40 @@ type passCensus struct {
 
 // charge attributes one whole-tree walk to the function that asked for it.
 //
-// Skip 3 frames: runtime.Callers, charge and Script.Walk itself -- so the frame
-// named is the caller of Walk.  A pass whose walk sits in a local helper is
-// charged to the helper, which is the honest answer: the helper is what would
-// have to be merged with something.
+// The frame named is the caller of Walk.  A pass whose walk sits in a local
+// helper is charged to the helper, which is the honest answer: the helper is
+// what would have to be merged with something.
 func (w *passCensus) charge() {
 	w.total++
+	// runtime.Callers(0) is itself, 1 is passName, 2 is here, 3 is Script.Walk
+	// -- so 4 is the pass that asked for the walk.
+	name := passName(4)
+	if name == "" {
+		name = "?"
+	}
+	w.byPass[name]++
+}
+
+// passName is the compiler-side name of the function skip frames up the stack,
+// with the package path trimmed off: "(*Script).CheckVars" is what a reader
+// wants, not
+// "github.com/quark-idlemind/elsl/script.(*Script).CheckVars".  It returns ""
+// if the stack cannot be read.
+//
+// Shared by the walk census and by the verify-tree check's pass attribution --
+// both answer "which pass are we inside", and both pay a runtime.Callers only
+// when something has explicitly been switched on.
+func passName(skip int) string {
 	var pc [1]uintptr
-	if runtime.Callers(3, pc[:]) < 1 {
-		w.byPass["?"]++
-		return
+	if runtime.Callers(skip, pc[:]) < 1 {
+		return ""
 	}
 	frame, _ := runtime.CallersFrames(pc[:]).Next()
 	name := frame.Function
-	// Trim the package path; "(*Script).CheckVars" is what a reader wants.
 	if i := strings.LastIndex(name, "/"); i >= 0 {
 		name = name[i+1:]
 	}
-	name = strings.TrimPrefix(name, "script.")
-	w.byPass[name]++
+	return strings.TrimPrefix(name, "script.")
 }
 
 // startWalkCensus turns per-pass attribution on, returning the previous counter
@@ -139,4 +154,3 @@ func walkCountOf(n Node) int {
 	}
 	return 0
 }
-

@@ -23,12 +23,84 @@ func (s *Script) bailOnFailure() {
 	if r := recover(); r != nil {
 		panic(r)
 	}
-	if !s.yy.lex.fatal {
-		s.CheckYY()
+	// The per-pass invariant check is the FINE-GRAINED mode and is opt-in: it
+	// is 41% of every whole-tree walk the compiler makes, which was a fair
+	// price for a debugging aid when the corpus was a few hundred scripts and
+	// is not at two thousand.  checkTree runs it at the coarse points instead.
+	// See verifyTreeEnabled for what turning it back on buys.
+	if !s.yy.lex.fatal && s.yy.lex.verifyTreeEnabled() {
+		s.checkYYAfterPass()
 	}
 	if s.yy.lex.fatal {
 		panic(bail)
 	}
+}
+
+// checkTree runs the CheckYY invariant at a COARSE point -- the end of
+// Translate, and the end of each optimize-loop iteration -- and bails if it
+// fired.  This is what the default build pays for the check: six or so walks a
+// compile instead of one after every pass.
+//
+// What the coarse placement gives up is the DIAGNOSTIC, not the detection.  A
+// node left without a lexer is usually dereferenced by the next pass along, so
+// with only these checks in place the compile dies in a Go panic before the
+// loop's own check is reached, and the reader gets a stack trace rather than
+// "Missing lex in *script.IntConstant after (*Script).Rewrite".  That is the
+// accepted cost, and it is why the fine-grained mode has to stay one flag away:
+// re-run with `-P verify-tree` and the check is back after every pass, naming
+// the one that did it.  The panic path says so; see rethrow.
+func (s *Script) checkTree() {
+	if s.yy.lex.fatal {
+		return
+	}
+	s.CheckYY()
+	if s.yy.lex.fatal {
+		panic(bail)
+	}
+}
+
+// checkYYAfterPass is CheckYY plus the attribution that makes the fine-grained
+// mode worth turning on: it names the pass that left the tree in this state.
+//
+// bailOnFailure is DEFERRED by the pass, so at the moment it runs the pass's own
+// frame is still on the stack, two above this one.  That is the same trick
+// walkcount.go's charge uses, and it is only ever paid on the opt-in path.
+func (s *Script) checkYYAfterPass() {
+	before := len(s.yy.lex.errors)
+	s.CheckYY()
+	// runtime.Callers(0) is itself, 1 is passName, 2 is here, 3 is
+	// bailOnFailure, 4 is the pass that deferred it.
+	if name := passName(4); name != "" {
+		for i := before; i < len(s.yy.lex.errors); i++ {
+			s.yy.lex.errors[i].Message += " after " + name
+		}
+	}
+}
+
+// rethrow re-raises a panic that is not bail -- a genuine compiler bug rather
+// than a reported diagnostic -- after telling the reader how to get a
+// diagnostic out of it instead of a stack trace.
+//
+// One function rather than the same two lines in Translate's recover and
+// Optimize's: they are making the same decision about the same kind of value,
+// and a hint that gets added to one of them and not the other is exactly the
+// half-applied fix this file has produced before.
+func (s *Script) rethrow(r any) {
+	s.hintVerifyTree()
+	panic(r)
+}
+
+// hintVerifyTree tells a reader staring at a compiler panic how to get a
+// diagnostic instead.  Printed from rethrow, and only when the fine-grained check is not already on -- with
+// it on, either the check already spoke or the panic is not a broken tree.
+func (s *Script) hintVerifyTree() {
+	if s.yy.lex.verifyTreeEnabled() {
+		return
+	}
+	fmt.Fprintf(s.lexer.output,
+		"// internal error: the compiler panicked.  If the tree was corrupted by a\n"+
+			"// pass, re-running with `-P verify-tree` (or `#pragma verify-tree`) checks\n"+
+			"// it after every pass and reports which one, instead of crashing later.\n")
 }
 
 func (s *Script) TraceIn() func() {
@@ -43,7 +115,7 @@ func (s *Script) Translate() (okay bool) {
 			okay = false
 		case nil:
 		default:
-			panic(r)
+			s.rethrow(r)
 		}
 	}()
 
@@ -184,6 +256,11 @@ func (s *Script) Translate() (okay bool) {
 		s.CheckWarns()
 	}
 
+	// The coarse invariant check for the whole of Translate.  Under
+	// #pragma verify-tree every pass above has already been checked and this is
+	// one more walk; by default it is the only one Translate makes.
+	s.checkTree()
+
 	return true
 }
 
@@ -194,7 +271,7 @@ func (s *Script) Optimize() {
 		case bail:
 		case nil:
 		default:
-			panic(r)
+			s.rethrow(r)
 		}
 	}()
 
@@ -251,6 +328,7 @@ func (s *Script) Optimize() {
 		if s.lexer.pragmas["auto-inline"] {
 			s.AutoInline() // experimental: inline functions called exactly once
 		}
+		s.checkTree() // coarse invariant check; see checkTree
 	}
 	s.HoistNonConstGlobalInits()
 	s.CheckInit()
@@ -283,6 +361,7 @@ func (s *Script) Optimize() {
 		if s.lexer.pragmas["elide-assignments"] {
 			s.ElideUnusedAssignments()
 		}
+		s.checkTree() // coarse invariant check; see checkTree
 	}
 	s.WalkStates(nil)
 	// Resolve $used weak references (optimize-used.go): compute the

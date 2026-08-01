@@ -1615,6 +1615,57 @@ What it still does NOT check, and must not be relied on for:
   emitting it needs the same treatment, or it will surface as a spurious
   internal error.
 
+### 7.6 The tree guard (`CheckYY`) -- coarse by default, `#pragma verify-tree` for the rest
+
+`verify-output` checks what the compiler EMITS.  `CheckYY` checks the compiler's
+own working tree: every node must carry a lexer and a scope.  A node with
+neither has no source position (so nothing it reports can be located) and no
+symbol table (so a name lookup through it silently finds nothing), and it is the
+signature of a pass that built a node from a zero `yySymType`.  Several
+downstream guards -- `CheckUndefined`'s `E7012` among them -- exist only because
+this one can fire first.
+
+**Where it runs, and why not everywhere.**  It used to run from
+`bailOnFailure`, i.e. after every one of the forty-odd passes that defer it.
+That was **41% of every whole-tree walk the compiler made** (167,111 of 406,920
+over the case corpus).  It now runs from `Script.checkTree` at three coarse
+points -- the end of `Translate`, and the end of each of `Optimize`'s two
+`for s.changed` loops.  A representative compile fell from 210 whole-tree walks
+to 132 and `go test ./script` from 53.3s to 48.5s.
+
+**What the coarse placement gives up is the DIAGNOSTIC, not the detection**, and
+this is the whole trade.  A node without a lexer is usually dereferenced by the
+NEXT pass along, so the compile dies in a Go nil-pointer panic before the loop's
+own check is reached: the reader gets a stack trace naming a pass that had
+nothing to do with it.  `TestVerifyTreeDefaultLosesTheDiagnostic` pins that
+outcome deliberately, so that nobody "fixes" the panic by quietly putting the
+per-pass walk back.
+
+**`#pragma verify-tree` restores it**, and because `bailOnFailure` is deferred
+BY the pass, the check can name it:
+
+```
+E7005: Missing lex in *script.IntConstant after (*Script).Rewrite
+```
+
+The two recover arms that re-raise a genuine panic print a line telling the user
+to do exactly that (`Script.hintVerifyTree`).  A setting nobody can find is a
+setting nobody uses.
+
+**Note what is NOT covered by the coarse points**: the passes after the second
+optimize loop -- `ResolveUsed`, `MergeVars`, `ReorderDecls`, `HoistConstants`,
+`Simplify`, `UnusedParams`, `ShrinkNames` and the rest of the tail -- run with no
+`CheckYY` between them and the end of the compile.  If one of them ever does
+produce a positionless node, only `verify-tree` will say which.
+
+Unlike `verify-output`, this one is **not** forced on in the test suite: it
+guards a compiler invariant rather than emitted code, and the suite's ~9% would
+buy nothing that `checkTree` does not already detect.  The tests that are about
+the fine-grained mode turn it on for themselves (`withVerifyTree` in
+`script/bail_test.go`); `TestBailOnFailureSkipsCheckYYWhileUnwinding` and
+`TestBailOnFailureReturnsWhenClean` would otherwise be green without running the
+check they are about.
+
 ## 8. Common Anti-Patterns
 
 Each of these has been a real bug.  Watch for them in code review.
