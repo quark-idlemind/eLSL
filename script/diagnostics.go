@@ -334,6 +334,7 @@ const (
 	E7040 = 7040 // types_util.go  No type for %T %s
 	E7041 = 7041 // types_util.go  cannot slice %v
 	E7042 = 7042 // lslparse.go  panic while re-checking generated code: %v
+	E7043 = 7043 // lslparse.go  source attribution failed, so the position ...
 )
 
 // 90xx  lexical

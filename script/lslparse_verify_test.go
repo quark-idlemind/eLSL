@@ -458,8 +458,12 @@ func TestLocateFaithful(t *testing.T) {
 	if r.Fatal {
 		t.Fatalf("seed parse failed: %v", r.Errors)
 	}
-	if errs := p.locate("faith.lsl", r.Script, nil); len(errs) != 0 {
+	errs, notes := p.locate("faith.lsl", r.Script, nil)
+	if len(errs) != 0 {
 		t.Fatalf("annotated valid code must re-parse cleanly, got: %v", errs)
+	}
+	if len(notes) != 0 {
+		t.Fatalf("attribution of valid code must not fail on its own directives, got: %v", notes)
 	}
 }
 
@@ -606,5 +610,102 @@ func TestBuiltinConstNoBadDirective(t *testing.T) {
 	}
 	if !strings.Contains(e.Message, "foo: undefined") {
 		t.Fatalf("the real diagnostic must survive attribution, got %q", e.Message)
+	}
+}
+
+// TestAttributeDiscardsOwnDirectiveErrors is T22: a malformed `#path`/`#line`
+// directive is elslc complaining about text elslc wrote, and it must never be
+// reported in place of the user's diagnostic.
+//
+// The script is TestBuiltinConstNoBadDirective's shape: a prototype is
+// correctly not emitted, so the generated text calls an undefined function --
+// a fault reported by a PASS (E1037), which is the class that goes missing.
+// The bad directive is injected by rewriting the first `#line N` the attributed
+// text carries into `#line -2`, which is the exact text lineTag produced for a
+// prologue-sourced node before 42a2d48 fixed it.  Injecting it rather than
+// provoking it keeps the test alive after that fix: it is the DISCARD that is
+// under test here, not the arithmetic that made the directive bad.
+//
+// Three arms, and the middle one is the substance of the entry:
+//
+//	good directives  attribute reports E1037 at m.lsl:2 -- the real diagnostic,
+//	                 at the real source line, which is what locate() is for
+//	raw lexer, bad   the errors are E6004 and NOTHING ELSE: E6004 sets fatal,
+//	                 optimize() returns at once on a fatal lexer, so the pass
+//	                 that reports E1037 never runs.  The real diagnostic is not
+//	                 outranked, it is never produced
+//	attribute, bad   no errors at all, plus the E7043 note.  Empty is the whole
+//	                 point: the caller keeps the un-attributed errors it already
+//	                 has, so the user reads the real message at a worse position
+func TestAttributeDiscardsOwnDirectiveErrors(t *testing.T) {
+	p := New(nil)
+	src := "foo(string s);\ndefault { touch_start(integer n) { foo(\"x\"); } }\n"
+	var out bytes.Buffer
+	r := p.Parse(&out, "m.lsl", []byte(src))
+	if r.Script == nil {
+		t.Fatalf("seed parse produced no script: %v", r.Errors)
+	}
+	good := FormatAttributed(r.Script)
+
+	run := func(text string) (located, notes []Error) {
+		lex := newLexer(io.Discard, "m.lsl", []byte(text), p.Definitions)
+		lex.applyConfig(p)
+		return attribute(lex, nil)
+	}
+
+	// Arm 1: the directives are sound, so attribution does its job.
+	located, notes := run(good)
+	if len(notes) != 0 {
+		t.Fatalf("sound directives must not report an attribution failure: %v", notes)
+	}
+	if len(located) != 1 || located[0].Code != E1037 ||
+		located[0].File != "m.lsl" || located[0].Line != 2 {
+		t.Fatalf("want one E1037 at m.lsl:2, got %v", located)
+	}
+
+	// Break the first directive, exactly as lineTag once did.
+	i := strings.Index(good, "#line ")
+	if i < 0 {
+		t.Fatalf("attributed output carries no #line directive:\n%s", good)
+	}
+	j := i + strings.IndexByte(good[i:], '\n')
+	bad := good[:i] + "#line -2" + good[j:]
+
+	// Arm 2: the loss, measured rather than asserted from the source.  Run the
+	// same front end attribute runs, without attribute's discard.
+	lex := newLexer(io.Discard, "m.lsl", []byte(bad), p.Definitions)
+	lex.applyConfig(p)
+	lex.pragma("no-optimize")
+	if lex.parse() == 0 && !lex.fatal {
+		lex.optimize()
+	}
+	for _, e := range lex.errors {
+		if e.Code == E1037 {
+			t.Fatalf("E1037 reached the error list; T22's premise is that it "+
+				"cannot, so this test proves nothing: %v", lex.errors)
+		}
+	}
+	if len(lex.errors) == 0 || lex.errors[0].Code != E6004 {
+		t.Fatalf("want the lexer's own E6004 about `#line -2`, got %v", lex.errors)
+	}
+
+	// Arm 3: the fix.  Nothing is reported as the program's fault, and the
+	// attribution failure is reported separately so it is not hidden either.
+	located, notes = run(bad)
+	for _, e := range located {
+		if selfInflicted(e) {
+			t.Fatalf("a complaint about elslc's own directive was reported as "+
+				"the user's error: %v", e)
+		}
+	}
+	if len(located) != 0 {
+		t.Fatalf("a failed attribution has nothing trustworthy to say, got %v", located)
+	}
+	if len(notes) != 1 || notes[0].Code != E7043 || notes[0].File != "m.lsl" {
+		t.Fatalf("want one E7043 note against m.lsl, got %v", notes)
+	}
+	if !strings.Contains(notes[0].Message, "attribution failed") ||
+		!strings.Contains(notes[0].Message, "invalid #line line number -2") {
+		t.Fatalf("the note must say what failed and why, got %q", notes[0].Message)
 	}
 }
