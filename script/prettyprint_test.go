@@ -63,6 +63,19 @@ func TestPrettyPrintFoldsWhenNotAsked(t *testing.T) {
 // never calls the visitor even on itself.  A Walk-based check passes it
 // silently, which is exactly the bug this test exists to catch.  Stencil,
 // StencilInstantiation and EventDecl share that shape.
+//
+// The table covers every arm of unprintable() that can fire.  THREE cannot,
+// and have no case here because no input reaches them -- verified by replacing
+// each with a panic and finding nothing that trips it:
+//
+//	*EventDecl        an $event declaration is consumed at parse time and is
+//	                  in neither Globals nor any Walk, so `$event e(integer n);`
+//	                  is still dropped SILENTLY and its handler then fails to
+//	                  re-parse.  The arm does not stop it.
+//	*Consts           a `$const ( ... )` group reports its child *Const nodes;
+//	                  the group node itself is never visited.
+//	*Const.Internal() report() already exempts everything from a `$`-named
+//	                  internal file, which is every internal *Const.
 func TestPrettyPrintRefusesUnprintable(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -95,6 +108,56 @@ default { state_entry() { llOwnerSay((string)A); } }`,
 		want: "$init",
 		src: `$init { llOwnerSay("from init"); }
 default { state_entry() { llOwnerSay("x"); } }`,
+	}, {
+		name: "alias",
+		want: "$alias",
+		src: `$alias say = llOwnerSay;
+default { state_entry() { say("x"); } }`,
+	}, {
+		name: "stencil",
+		want: "$stencil d",
+		src: `$stencil d(integer .base = 1) {
+    integer .Chan;
+}
+default { state_entry() { llOwnerSay("x"); } }`,
+	}, {
+		name: "stencil-instantiation",
+		want: "a $stencil instantiation",
+		src: `$stencil d(integer .base = 1) {
+    integer .Chan;
+}
+d(Magic);
+default { state_entry() { llOwnerSay((string)Magic.Chan); } }`,
+	}, {
+		name: "idempotent",
+		want: "$idempotent",
+		src: `$idempotent(f, always);
+f() { llOwnerSay("x"); }
+default { state_entry() { f(); } }`,
+	}, {
+		name: "deprecated",
+		want: "$deprecated",
+		src: `$deprecated(f);
+f() { llOwnerSay("x"); }
+default { state_entry() { f(); } }`,
+	}, {
+		name: "noSideEffect",
+		want: "$noSideEffect",
+		src: `$noSideEffect(f);
+f() { llOwnerSay("x"); }
+default { state_entry() { f(); } }`,
+	}, {
+		name: "hasSideEffect",
+		want: "$hasSideEffect",
+		src: `$hasSideEffect(f);
+f() { llOwnerSay("x"); }
+default { state_entry() { f(); } }`,
+	}, {
+		name: "reference",
+		want: "$reference",
+		src: `$reference(f);
+f() { llOwnerSay("x"); }
+default { state_entry() { f(); } }`,
 	}} {
 		t.Run(tc.name, func(t *testing.T) {
 			// parse returns e.Message, which carries the text but not the
