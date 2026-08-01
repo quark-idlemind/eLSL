@@ -86,8 +86,8 @@ func simChat(t *testing.T, s *script.Script) (chat string) {
 // checked on every case rather than once.
 //
 // CheckYY is the third such invariant and is checked for free: the method
-// defers bailOnFailure, which runs CheckYY and panics(bail) if it reports, so
-// any case that returns without panicking has already passed it.
+// defers bailOnFailure, which runs CheckYY and reports it as an error if it
+// finds anything, so any case whose call returned nil has already passed it.
 func checkTreeInvariants(t *testing.T, s *script.Script) {
 	t.Helper()
 	if shared := s.SharedNodes(); len(shared) > 0 {
@@ -169,7 +169,9 @@ func TestAddLLOwnerSayPrefix(t *testing.T) {
 	}} {
 		t.Run(tc.name, func(t *testing.T) {
 			p, s := addKeyParse(t, "addkey.lsl", tc.src)
-			s.AddLLOwnerSayPrefix(prefix)
+			if err := s.AddLLOwnerSayPrefix(prefix); err != nil {
+				t.Fatal(err)
+			}
 			checkTreeInvariants(t, s)
 			emitted, chat := addKeyRun(t, p, "addkey.lsl", s)
 			if got, want := collapse(emitted), collapse(tc.emitted); got != want {
@@ -193,7 +195,9 @@ func TestAddLLOwnerSayPrefixLeavesOtherScriptsAlone(t *testing.T) {
 	want := before.String()
 
 	_, after := addKeyParse(t, "same.lsl", src)
-	after.AddLLOwnerSayPrefix("P: ")
+	if err := after.AddLLOwnerSayPrefix("P: "); err != nil {
+		t.Fatal(err)
+	}
 	checkTreeInvariants(t, after)
 	if got := after.String(); got != want {
 		t.Errorf("a script with no llOwnerSay was rewritten:\nGot:  %q\nWant: %q", got, want)
@@ -207,8 +211,12 @@ func TestAddLLOwnerSayPrefixLeavesOtherScriptsAlone(t *testing.T) {
 // the maintainer; this case exists so the answer cannot change by accident.
 func TestAddLLOwnerSayPrefixTwice(t *testing.T) {
 	p, s := addKeyParse(t, "twice.lsl", `default { state_entry() { llOwnerSay("x"); } }`)
-	s.AddLLOwnerSayPrefix("A: ")
-	s.AddLLOwnerSayPrefix("B: ")
+	if err := s.AddLLOwnerSayPrefix("A: "); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddLLOwnerSayPrefix("B: "); err != nil {
+		t.Fatal(err)
+	}
 	checkTreeInvariants(t, s)
 	emitted, chat := addKeyRun(t, p, "twice.lsl", s)
 	if got, want := collapse(emitted),
@@ -217,63 +225,6 @@ func TestAddLLOwnerSayPrefixTwice(t *testing.T) {
 	}
 	if want := "B: A: x"; chat != want {
 		t.Errorf("chat:\nGot:  %q\nWant: %q", chat, want)
-	}
-}
-
-// TestAddLLOwnerSayPrefixPanicsOnFailedScript pins CURRENT, UNDESIRABLE
-// behaviour -- see LOCAL/open/T19 item 3 and the review notes on this branch.
-//
-// AddLLOwnerSayPrefix is exported but defers bailOnFailure, whose contract
-// (optimize.go:16) is "Functions calling bailOnFailure must be called from
-// Optimize", because Optimize is what recovers the bail sentinel.  Called from
-// outside, the sentinel escapes: a consumer that parses a script with any
-// diagnostic, sees a non-nil Result.Script -- which it is, errors and all --
-// and transforms it gets a panic carrying an UNEXPORTED value it cannot name,
-// match or meaningfully report, instead of an error.
-//
-// The case also pins the arity guard, which is the one thing that makes this
-// survivable at all: llOwnerSay() with no argument is E2008 and therefore
-// fatal, but the walk still runs over that tree, so without `len(Parameters)
-// != 1` the panic that escapes is an index-out-of-range from inside the
-// compiler.  This is a guard that looks defensive and is in fact load-bearing.
-func TestAddLLOwnerSayPrefixPanicsOnFailedScript(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		src  string
-	}{
-		{"a diagnostic anywhere in the script", `default { state_entry() { nosuchfunc(); llOwnerSay("x"); } }`},
-		{"llOwnerSay with no argument at all", `default { state_entry() { llOwnerSay(); } }`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			p := script.New(nil)
-			p.Pragmas = []string{"no-optimize"}
-			var out bytes.Buffer
-			r := p.Parse(&out, "failed.lsl", []byte(tc.src))
-			if !r.Fatal {
-				t.Fatalf("fixture should have failed to compile: %v", r.Errors)
-			}
-			if r.Script == nil {
-				t.Fatalf("fixture no longer yields a Script; the hazard this pins is gone")
-			}
-
-			raised := func() (raised any) {
-				defer func() { raised = recover() }()
-				r.Script.AddLLOwnerSayPrefix("P: ")
-				return nil
-			}()
-
-			if raised == nil {
-				t.Fatalf("AddLLOwnerSayPrefix no longer panics on a failed script -- " +
-					"if that was fixed deliberately, delete this case and assert the new contract")
-			}
-			// The value must at least be the bail sentinel and not a fault
-			// from inside the walk; bail is unexported, so identify it by the
-			// shape the caller can actually see.
-			if _, ok := raised.(error); ok {
-				t.Fatalf("the escaping panic is a runtime fault, not the bail sentinel: %v", raised)
-			}
-			t.Logf("panicked with %#v (an unexported sentinel the caller cannot name)", raised)
-		})
 	}
 }
 
