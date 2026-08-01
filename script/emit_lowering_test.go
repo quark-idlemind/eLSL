@@ -58,14 +58,18 @@ default { state_entry() { show(7, 2.5, <1,2,3>); } }`
 // EXTENSION -- LSL requires an explicit (string) cast -- so standard mode has
 // to refuse it. It is a SEMANTIC extension rather than a syntactic one, so the
 // lexer's $-keyword and #-directive gates never see it; without an explicit
-// check it sailed through --std and --pp.
+// check it sailed through --std.
+//
+// Both cases are standard mode; the second pins that adding no-optimize does
+// not open a hole in it.  It is no longer the --pp case: --pp does not imply
+// "standard", because it pretty-prints eLSL, which may use extensions.
 func TestStringConcatRejectedInStandardMode(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		pragmas []string
 	}{
 		{"standard", []string{"standard"}},
-		{"pretty-print", []string{"standard", "no-optimize"}},
+		{"standard+no-optimize", []string{"standard", "no-optimize"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, errs := parse(tc.pragmas, concatSrc)

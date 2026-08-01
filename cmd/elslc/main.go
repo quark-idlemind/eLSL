@@ -46,7 +46,7 @@ type elslcFlags struct {
 	Info        bool          `getopt:"--info show additional information"`
 	Standard    bool          `getopt:"--std only accept standard LSL"`
 	NoOpt       bool          `getopt:"--noopt do not optimize"`
-	PrettyPrint bool          `getopt:"--pp pretty print (--std and --noopt)"`
+	PrettyPrint bool          `getopt:"--pp pretty print the input without translating it"`
 	Attribute   bool          `getopt:"--attribute -a annotate output with #path/#line source directives"`
 	Deps        bool          `getopt:"--deps emit a '//# depend:' line for each included file"`
 	Version     bool          `getopt:"--version show the version and exit"`
@@ -330,11 +330,18 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	p.Definitions = defs
 	p.Pragmas = flags.Pragma
 	p.Defines = defines
-	if flags.Standard || flags.PrettyPrint {
+	// --pp does NOT imply "standard".  It pretty-prints the source it was
+	// given, which is eLSL; standard mode refuses eLSL enhancements outright.
+	if flags.Standard {
 		p.Pragmas = append(p.Pragmas, "standard")
 	}
-	if flags.NoOpt || flags.PrettyPrint {
+	if flags.NoOpt {
 		p.Pragmas = append(p.Pragmas, "no-optimize")
+	}
+	// "pretty-print" sets "no-optimize" itself and goes further: it also skips
+	// Translate, so the input is reformatted rather than lowered.
+	if flags.PrettyPrint {
+		p.Pragmas = append(p.Pragmas, "pretty-print")
 	}
 	r := p.Parse(stdout, path, data)
 	if flags.Deps {

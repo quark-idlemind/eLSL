@@ -502,7 +502,7 @@ func foldAssocConst(t *Binop) Expression {
 func mathBinop(t *Binop) bool {
 	// Constant folding: evaluate at compile time when both sides are constants.
 	if isConstant(t.Right) && isConstant(t.Left) {
-		if e := doBinop(t.yy, t.Op, t.Left, t.Right); isConstant(e) {
+		if e := foldBinop(t.yy, t.Op, t.Left, t.Right); isConstant(e) {
 			Replace(t, e)
 			return true
 		}
