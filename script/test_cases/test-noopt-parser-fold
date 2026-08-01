@@ -1,0 +1,79 @@
+// The parser no longer folds constant operands as it builds the tree when
+// "#pragma no-optimize" is set (doBinop / foldBinop in types_util.go).  Three
+// things downstream WANT the value rather than the source text, and each of
+// them broke -- silently in one case, with a spurious error in two -- when the
+// value stopped arriving pre-folded.  These cases pin all three.
+//
+// The RESULT cases are the instrument for the two that became ERRORS: the
+// harness compiles and runs every RESULT case TWICE, once with "no-optimize"
+// injected and once without, and both runs must produce the RESULT.  Before
+// the fix the no-optimize run did not compile at all.
+//
+// The OUTPUT case carries "#pragma no-optimize" in its own INPUT, because what
+// it pins is the UNOPTIMIZED text -- the optimized text was never wrong.
+//
+//	$const with a container   E0008/E3022 "consts must be constants"
+//	$enum with a start value  E0010 "enums must be constant integers"
+//	global container init     hoisted into state_entry instead of folded
+
+
+NAME:	a $const vector or list whose elements need folding is still a constant
+INPUT:
+	$const V = <1, 3 - 1, 3>;
+	$const L = [1 + 1, "a" + "b"];
+	default {
+	    state_entry() {
+	        llOwnerSay((string)V);
+	        llOwnerSay(llList2String(L, 0) + llList2String(L, 1));
+	    }
+	}
+RESULT:
+	<1.00000, 2.00000, 3.00000>
+	2ab
+
+
+NAME:	a $enum start value is evaluated, not just recognised
+INPUT:
+	$enum (
+		A = 3 + 4
+		B
+		C
+	)
+	default {
+	    state_entry() {
+	        llOwnerSay((string)A + " " + (string)B + " " + (string)C);
+	    }
+	}
+RESULT:
+	7 8 9
+
+
+NAME:	a $enum start value that is not an integer is still rejected
+INPUT:
+	$enum (
+		X = 1.5
+		Y
+	)
+ERROR:
+	E0010: enums must be constant integers
+
+
+NAME:	an unoptimized global container initializer folds rather than hoisting
+INPUT:
+	#pragma no-optimize
+	vector V = <1 + 1, 2, 3>;
+	list L = [1 + 1, 2];
+	default {
+	    state_entry() {
+	        llOwnerSay((string)V + (string)L);
+	    }
+	}
+OUTPUT:
+	vector V = <2.0, 2.0, 3.0>;
+	list L = [2, 2];
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)V + (string)L);
+	    }
+	}
