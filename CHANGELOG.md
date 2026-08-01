@@ -36,6 +36,27 @@ SL's own compiler, turned out to be wrong.
 
 ### Added
 
+- **`#pragma verify-output` re-checks the code elslc just generated**, and is
+  the way to ask "is the compiler doing this to me?"  With it set, elslc feeds
+  its own output back through its front end -- parse plus every semantic check,
+  exactly `elslc --std --noopt` over the emitted text -- and reports anything it
+  finds as `internal error: generated code failed to re-parse`, attributed to
+  the line of YOUR source that produced it.  Turn it on when a script that
+  should work does not, or keep it on with `.pragma += verify-output` in your
+  `.elslrc`.
+
+  It is off by default because it is a check on the compiler, not on your
+  script: when it is wrong it refuses a program that is perfectly good, and a
+  compiler that will not compile a correct script is worse than one that misses
+  a rare self-check.  eLSL's own test suite runs with it on for every compile.
+
+  The check runs BEFORE `shrink-names` renames anything.  That matters: renaming
+  every identifier apart hides exactly the class of defect -- a declaration
+  whose scope was widened over another one -- that the check exists to find, so
+  a guard that only looked at the final output would have passed the very bug
+  that prompted this (a valid script elslc refused, fixed in the same release).
+  If renaming changes the output the final text is checked as well.
+
 - **`elslhelper --version`**, matching `elslc`.  Both now report the same string
   from one shared implementation, so a bug report quoting either is comparable.
   It is answered before the flag machinery runs, so it still works when the

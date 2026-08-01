@@ -167,8 +167,15 @@ OUTPUT:
 // is right; the diagnostic is wrong, because the mistake is in the user's source
 // and should be reported there.  No SKIP companion: what the right message says
 // is a design decision, so this pin is the whole handover.
+//
+// The INPUT asks for the guard itself.  This is the ONE case whose assertion is
+// a message only the guard produces, so it must not depend on the test binary's
+// -verify-output default: with `go test -verify-output=false` -- the switch that
+// exists for timing runs and for isolating a failure -- everything else still
+// passes and this would be the only casualty.
 NAME:	an alias colliding with two parameters is currently an internal error
 INPUT:
+	#pragma verify-output
 	integer g;
 	$alias V = g;
 	integer f(integer V, integer g) {
@@ -180,4 +187,4 @@ INPUT:
 	    }
 	}
 ERROR:
-	3:0 E1043: internal error: generated code failed to re-parse
+	4:0 E1043: internal error: generated code failed to re-parse
