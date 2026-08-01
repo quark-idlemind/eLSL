@@ -133,6 +133,13 @@ func (p *LSLParse) verify(r *Result, path string, from *yyLex) {
 	if r.Fatal || r.Script == nil {
 		return
 	}
+	// Nothing was compiled under pretty-print, so there is no miscompile to
+	// catch.  The output is the input reformatted -- still eLSL, and reparse
+	// forces "standard", which refuses eLSL enhancements.  Verifying here would
+	// report the user's own $struct / $switch back as a generated-code error.
+	if from != nil && from.pragmas["pretty-print"] {
+		return
+	}
 	src := r.Script.String()
 	if from != nil && from.verified != "" && from.verified == src {
 		return

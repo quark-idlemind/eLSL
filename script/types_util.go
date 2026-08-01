@@ -364,7 +364,7 @@ func globalEval(e Expression) Expression {
 		if right == nil || left == nil {
 			return nil
 		}
-		switch tt := doBinop(t.yy, t.Op, left, right).(type) {
+		switch tt := foldBinop(t.yy, t.Op, left, right).(type) {
 		case *IntConstant, *FloatConstant, *StringConstant:
 			return tt
 		case *Vector, *Quaternion, *List:
@@ -582,7 +582,7 @@ func constEval(e Expression) Expression {
 		if !isConstant(left) || !isConstant(right) {
 			return nil
 		}
-		switch tt := doBinop(t.yy, t.Op, left, right).(type) {
+		switch tt := foldBinop(t.yy, t.Op, left, right).(type) {
 		case *IntConstant, *FloatConstant, *StringConstant:
 			return tt
 		case *Vector, *Quaternion:
@@ -921,7 +921,39 @@ type HasBinop interface {
 	Binop(KeyWord, Expression) Expression
 }
 
-func doBinop(yy yySymType, op KeyWord, v1, v2 Expression) (expr Expression) {
+// doBinop is the parser's binary-expression constructor: every `a OP b` rule in
+// grammar.y builds its node through here.  Constant operands are folded as the
+// tree is built, so `"hello " + "world"` never exists as a *Binop -- which is
+// why disabling Optimize/Simplify/Translate does not bring the operator back.
+//
+// Under #pragma no-optimize (which --noopt and --pp both set) the fold is
+// suppressed and the written operator survives into the output.  Only the fold
+// is skipped; the Slice RType propagation below is type resolution, not an
+// optimization, and runs either way.
+//
+// Constant EVALUATION does not go through here -- see foldBinop.
+func doBinop(yy yySymType, op KeyWord, v1, v2 Expression) Expression {
+	return binop(yy, op, v1, v2, !yy.noFold())
+}
+
+// foldBinop folds whatever the pragmas say.  The constant evaluators
+// (constEval, globalEval, mathBinop) want the VALUE, not the source text, and
+// several of their callers treat "did not reduce" as an error rather than as a
+// missed optimization: `$const X = "a" + "b";` is E0008 if it does not fold,
+// and a global initializer must be a literal to emit legal LSL.  Gating those
+// on no-optimize would turn --pp into a compile error.
+func foldBinop(yy yySymType, op KeyWord, v1, v2 Expression) Expression {
+	return binop(yy, op, v1, v2, true)
+}
+
+// noFold reports whether constant folding is disabled for this token.  Nil-safe
+// on both the lexer and the map: scope.go builds a synthetic Binop for const
+// redefinition checks with a zero yySymType, which has no lexer.
+func (yy *yySymType) noFold() bool {
+	return yy.lex != nil && yy.lex.pragmas["no-optimize"]
+}
+
+func binop(yy yySymType, op KeyWord, v1, v2 Expression, fold bool) (expr Expression) {
 	defer func() {
 		if expr == nil {
 			expr = &Binop{
@@ -936,8 +968,10 @@ func doBinop(yy yySymType, op KeyWord, v1, v2 Expression) (expr Expression) {
 	if !ok {
 		return nil
 	}
-	if e := bo.Binop(op, v2); e != nil {
-		return e
+	if fold {
+		if e := bo.Binop(op, v2); e != nil {
+			return e
+		}
 	}
 	v1.Walk(DepthFirst, []Node{v1}, func(n Node, chain []Node, _ int) bool {
 		if s, ok := n.(*Slice); ok {

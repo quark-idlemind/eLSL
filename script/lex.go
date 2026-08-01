@@ -530,6 +530,25 @@ func (x *yyLex) optimize() bool {
 		lex.script.InitProvenance()
 	}
 
+	// #pragma pretty-print (--pp) reformats its input; it does not change it.
+	// Translate is the eLSL -> LSL lowering -- it expands $struct / $switch /
+	// $const / stencils / forced inlines, hoists non-constant global inits into
+	// state_entry, and folds globals to literals -- so running any of it would
+	// print something other than what was read.  Optimize is already off.
+	//
+	// This also drops the semantic checks Translate carries (undefined names,
+	// return paths, type mismatches): they cannot be salvaged separately,
+	// because each one runs on the LOWERED tree and would report nonsense
+	// against eLSL constructs that have not been expanded.  A formatter that
+	// does not type-check is the trade --pp is asking for.  Use --noopt for an
+	// unoptimized but translated and checked compile.
+	if lex.pragmas["pretty-print"] {
+		// Refuse what the emitter cannot render rather than dropping it
+		// silently -- see optimize-prettyprint.go.
+		lex.script.CheckPrettyPrintable()
+		return !lex.fatal
+	}
+
 	// Count the $no_fold barriers before anything transforms the tree.  Translate
 	// runs forced inlining and runs even under --noopt, so the count has to be
 	// taken ahead of it rather than at Optimize's entry.
@@ -2344,6 +2363,13 @@ func (x *yyLex) pragma(pragma string) {
 		for _, pragma := range enhancedIdentifiers {
 			delete(x.identifiers, pragma[1:])
 		}
+	case "pretty-print":
+		// Reformat the input, do not translate it.  Implies no-optimize (which
+		// is what suppresses the parser's constant fold in doBinop); optimize()
+		// additionally skips Translate, so no eLSL lowering runs either.
+		x.pragmas["no-optimize"] = true
+	case "-pretty-print":
+		delete(x.pragmas, "no-optimize")
 	case "show-debug":
 		x.showDebug = true
 	case "-show-debug":
