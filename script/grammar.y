@@ -1740,10 +1740,17 @@ enum
 		setScope(&yyVAL, yylex, yyDollar)
 		yylex.(*yyLex).newlines = false
 		var start int32
-		if !isConstant($7) || $7.GetType() != INTEGER {
-			yyDollar[7].Errorf(E0010, "enums must be constant integers")
+		// constEval, not isConstant: the start value is WANTED, not merely
+		// permitted, so it has to be EVALUATED rather than recognised.  Under
+		// #pragma no-optimize the parser leaves `3 + 4` as a *Binop (doBinop),
+		// which isConstant rejects -- and the $const rule two productions up
+		// has always used constEval for exactly this reason.  The type test is
+		// folded into the assertion: only an integer result is accepted, so a
+		// float or string start still reports E0010.
+		if v, ok := constEval($7).(*IntConstant); ok {
+			start = v.Val
 		} else {
-			start = $7.(*IntConstant).Val
+			yyDollar[7].Errorf(E0010, "enums must be constant integers")
 		}
 		var s []*Const
 		s = append(s, yyDollar[5].newConst($5, &IntConstant{yy: yyDollar[5], Val: int32(start)}))
