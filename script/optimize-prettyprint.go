@@ -44,6 +44,13 @@ func unprintable(n Node) string {
 		return "$const " + t.Name
 	case *EventDecl:
 		return "$event"
+	case *Init:
+		// Init.String() is unconditionally "": CollectInits is meant to have
+		// moved the block out of Globals and spliced it into state_entry, and
+		// that runs in Translate, which --pp does not.  Untranslated it prints
+		// as nothing, so the whole block -- user CODE, not a declaration --
+		// disappears at exit 0.
+		return "$init"
 	case *Stencil:
 		return "$stencil " + t.Name
 	case *StencilInstantiation:
