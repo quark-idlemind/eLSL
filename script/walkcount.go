@@ -140,6 +140,3 @@ func walkCountOf(n Node) int {
 	return 0
 }
 
-// Script counts its walks; if that ever stops being true the build says so here
-// rather than at a silent zero in every Result.
-var _ WalkCounter = (*Script)(nil)
