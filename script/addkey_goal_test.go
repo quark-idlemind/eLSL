@@ -285,6 +285,16 @@ func TestAddLLOwnerSayPrefixGoalOverCorpus(t *testing.T) {
 		t.Errorf("only %d llOwnerSay calls prefixed across %d scripts; too few to be measuring "+
 			"the transform", calls, files)
 	}
+	// Check 2 admits a (string) cast, because the goal admits the one the
+	// concat forces.  It cannot tell a forced cast from a gratuitous one, and
+	// a gratuitous one IS a change to the source.  Every llOwnerSay in this
+	// corpus is already passed a string, so the correct number here is zero
+	// and an implementation that casts more freely has nowhere to hide.
+	if casts != 0 {
+		t.Errorf("%d (string) casts inserted, want 0: every llOwnerSay in this corpus is "+
+			"already passed a string, so no cast is forced and any cast is an unrequested "+
+			"edit to the source", casts)
+	}
 }
 
 // countCalls counts `llOwnerSay (` in a token stream.
