@@ -238,6 +238,10 @@ func (p *LSLParse) VerifyOutput(path string, src []byte) []Error {
 // any errors.  It drives the lexer directly (not the public Parse) so it never
 // recurses into verify and never writes to the caller's output stream.
 //
+// "As standard LSL" holds for every compile that translates.  The one that does
+// not is #pragma pretty-print, whose output is still eLSL; there the re-parse
+// adopts the originating lexer's language instead -- see adoptLanguage.
+//
 // The grammar parse alone is NOT enough, and believing it was is what let a
 // script that calls an undefined function ship at exit 0.  A diagnostic reaches
 // this guard only if the pass that reports it runs here, and the two miscompiles
@@ -295,9 +299,13 @@ func (x *yyLex) reparse(path string, src []byte) []Error {
 // recheck is the body shared by both reparse entry points; see the comment on
 // LSLParse.reparse for why it runs the front end and not just the parse.
 func recheck(lex *yyLex, from *yyLex) (errs []Error) {
-	lex.pragma("standard")
+	if from != nil && from.pragmas["pretty-print"] {
+		lex.adoptLanguage(from)
+	} else {
+		lex.pragma("standard")
+		lex.adoptEvents(from)
+	}
 	lex.pragma("no-optimize")
-	lex.adoptEvents(from)
 
 	defer func() {
 		if r := recover(); r != nil {
@@ -325,6 +333,40 @@ func (x *yyLex) applyConfig(p *LSLParse) {
 	x.indent = p.Indent
 	x.newline = p.Newline
 	x.space = p.Space
+}
+
+// adoptLanguage configures lex to re-check text that `from` produced under
+// #pragma pretty-print, where "is this legal LSL" is the wrong question.
+//
+// Every other compile lowers eLSL away, so its output is standard LSL by
+// construction and recheck forces the "standard" pragma.  --pp does not
+// translate: its output is the INPUT, reformatted, and the contract it asserts
+// is that the output is the same LANGUAGE as the input.  Judging that against
+// "standard" reports the user's own $len or $struct back as a generated-code
+// error -- the compiler blaming itself for a feature the user asked for.  So the
+// honest re-parse is the one the originating lexer would have done:
+//
+//   - "standard" only if the input was compiled under it (--std --pp), where the
+//     output being standard LSL IS the contract.
+//   - the originating identifier table, which is what "#pragma enhanced" and
+//     "#pragma $keyword" mutate.  Those pragmas are not emitted -- they cannot
+//     be, they are directives, not code -- so a fresh lexer would lex a bare
+//     `len(...)` as a call to an undefined function.
+//
+// Events are deliberately NOT adopted here, which is the one place this differs
+// from a translating compile.  adoptEvents exists because a `$event` declaration
+// legitimately cannot appear in lowered output; under --pp it legitimately MUST,
+// since the output is meant to be the input.  Adopting the declaration across
+// would hide the fact that the emitter dropped it -- see unprintable's *EventDecl
+// arm, which does not catch it either.
+func (x *yyLex) adoptLanguage(from *yyLex) {
+	if from.pragmas["standard"] {
+		x.pragma("standard")
+	}
+	x.identifiers = make(map[string]int, len(from.identifiers))
+	for k, v := range from.identifiers {
+		x.identifiers[k] = v
+	}
 }
 
 // applyLexConfig is applyConfig for a re-check driven from inside the compiler:
