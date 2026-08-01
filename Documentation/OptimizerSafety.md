@@ -1628,10 +1628,11 @@ this one can fire first.
 **Where it runs, and why not everywhere.**  It used to run from
 `bailOnFailure`, i.e. after every one of the forty-odd passes that defer it.
 That was **41% of every whole-tree walk the compiler made** (167,111 of 406,920
-over the case corpus).  It now runs from `Script.checkTree` at three coarse
-points -- the end of `Translate`, and the end of each of `Optimize`'s two
-`for s.changed` loops.  A representative compile fell from 210 whole-tree walks
-to 132 and `go test ./script` from 53.3s to 48.5s.
+over the case corpus).  It now runs from `Script.checkTree` at four coarse
+points -- the end of `Translate`, the end of each of `Optimize`'s two
+`for s.changed` loops, and once more at the very end of `Optimize`.  A
+representative compile fell from 210 whole-tree walks to 133 and
+`go test ./script` from 53.3s to 48.5s.
 
 **What the coarse placement gives up is the DIAGNOSTIC, not the detection**, and
 this is the whole trade.  A node without a lexer is usually dereferenced by the
@@ -1656,11 +1657,24 @@ The two recover arms that re-raise a genuine panic print a line telling the user
 to do exactly that (`Script.hintVerifyTree`).  A setting nobody can find is a
 setting nobody uses.
 
-**Note what is NOT covered by the coarse points**: the passes after the second
-optimize loop -- `ResolveUsed`, `MergeVars`, `ReorderDecls`, `HoistConstants`,
-`Simplify`, `UnusedParams`, `ShrinkNames` and the rest of the tail -- run with no
-`CheckYY` between them and the end of the compile.  If one of them ever does
-produce a positionless node, only `verify-tree` will say which.
+**The fourth point is the tail of `Optimize`**, and it closes what was a real
+gap: eleven passes -- `ResolveUsed`, `CheckErrors`, `MergeVars`,
+`ElideDeadInits`, `ReorderDecls`, `HoistConstants`, `Simplify`, `UnusedParams`,
+`TerminateFallThroughFunctions`, `ShrinkNames`, `ShieldStateChanges` -- run after
+the second loop, so the loop checks verify a tree that eleven passes then
+rewrite, and until 2026-08-01 the program actually EMITTED was the one part of
+the compile the invariant never saw.  `ShrinkNames` is among them and has
+produced a name collision before.  The check goes after `reparent`, i.e. last of
+everything, and costs one walk per compile (132 -> 133).
+
+Attribution is still what `verify-tree` is for: the fourth point says the tail
+broke the tree, not which of the eleven did it.
+
+`TestCheckYYRunsOnTheTreeThatGetsEMITTED` pins both halves, and needs both -- the
+walk COUNT (`1 + Passes1 + Passes2 + 1`) fails if the call is deleted or
+duplicated, but a check placed before the tail passes gives the identical count,
+so the ORDER assertion (the last `CheckYY` comes after the last `reparent`) is
+what pins the placement.
 
 Unlike `verify-output`, this one is **not** forced on in the test suite: it
 guards a compiler invariant rather than emitted code, and the suite's ~9% would

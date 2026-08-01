@@ -37,9 +37,16 @@ func (s *Script) bailOnFailure() {
 }
 
 // checkTree runs the CheckYY invariant at a COARSE point -- the end of
-// Translate, and the end of each optimize-loop iteration -- and bails if it
-// fired.  This is what the default build pays for the check: six or so walks a
-// compile instead of one after every pass.
+// Translate, the end of each optimize-loop iteration, and once more at the very
+// end of Optimize -- and bails if it fired.  This is what the default build pays
+// for the check: six or so walks a compile instead of one after every pass.
+//
+// The last of those four is not one of the loops: the tail of Optimize is a
+// dozen straight-line passes (ResolveUsed, MergeVars, ReorderDecls,
+// HoistConstants, Simplify, UnusedParams, ShrinkNames, ShieldStateChanges and
+// the rest) that no loop check follows, so without it the tree that is actually
+// EMITTED would be the one part of the compile never verified.  ShrinkNames is
+// in that tail and has produced a name collision before.  One walk per compile.
 //
 // What the coarse placement gives up is the DIAGNOSTIC, not the detection.  A
 // node left without a lexer is usually dereferenced by the next pass along, so
@@ -429,4 +436,10 @@ func (s *Script) Optimize() {
 	s.CheckDeprecated()
 	s.CheckStateAfterCall()
 	reparent(s)
+	// The fourth coarse check, and the last thing that happens to the tree: the
+	// tail passes above run with no loop check between them and the emitted
+	// output, so this is the only one that sees the program that will actually
+	// be printed.  After reparent rather than before it, so that what is checked
+	// is the final tree and not a tree one step short of it.  See checkTree.
+	s.checkTree()
 }

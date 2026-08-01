@@ -507,18 +507,25 @@ type Result struct {
 	// All figures below are `go test ./script -run TestWalkCensus -walk-census
 	// -verify-output=false -v`, which is the same compile a user gets.
 	//
-	//	                            2026-08-01  2026-08-01
-	//	                            before      after
-	//	representative script          210         132     of which CheckYY 83 -> 5
-	//	  same, #pragma no-optimize     57          34                      24 -> 1
-	//	test_cases corpus, 2006      310837      191500              126614 -> 7277
-	//	  per compile                  154          95
-	//	CheckYY's share of all walks   40.7%        3.8%
+	//	                            2026-08-01  2026-08-01  2026-08-01
+	//	                            before      after       +4th point
+	//	representative script          210         132         133   CheckYY 83 -> 5 -> 6
+	//	  same, #pragma no-optimize     57          34          34           24 -> 1 -> 1
+	//	test_cases corpus, 2006      310837      191500      193142    126614 -> 7277 -> 8919
+	//	  per compile                  154          95          96
+	//	CheckYY's share of all walks   40.7%        3.8%        4.6%
 	//
 	// The "after" column is the CheckYY move described at verifyTreeEnabled,
 	// and the arithmetic is worth stating rather than leaving to the reader:
 	// 210 - 83 = 127, plus the five coarse checks that remain = 132.  Nothing
 	// else changed.
+	//
+	// The third column adds the FOURTH coarse point, at the very end of Optimize
+	// (see checkTree): one walk per compile that runs the optimizer, which is
+	// why no-optimize does not move and why the corpus gains 1,642 rather than
+	// 2,006 -- the difference is the cases that skip Optimize or fail before it.
+	// It buys the eleven tail passes a check between them and the emitted
+	// output, which until then had none.
 	//
 	// Two things had grown, and only their PRODUCT was ever going to be
 	// noticed.  The corpus went from a few hundred scripts to 2,006 cases, each

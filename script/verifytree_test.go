@@ -9,8 +9,9 @@ import (
 // The two behaviours of the CheckYY invariant check, both of which are now
 // intended -- see Script.checkTree and verifyTreeEnabled.
 //
-// DEFAULT (coarse).  CheckYY runs at the end of Translate and at the end of
-// each optimize-loop iteration.  A tree corrupted by a pass is usually
+// DEFAULT (coarse).  CheckYY runs at the end of Translate, at the end of each
+// optimize-loop iteration, and once more at the very end of Optimize, on the
+// tree that is about to be emitted.  A tree corrupted by a pass is usually
 // dereferenced by the NEXT pass before the loop's own check is reached, so what
 // the reader gets is a Go panic.  That is the accepted cost of not walking the
 // whole program after every one of forty passes.
@@ -221,7 +222,9 @@ func TestVerifyTreePragmaReachesTheCheck(t *testing.T) {
 
 // TestCheckYYRunsAtTheCoarsePoints is the other half, and the one nothing else
 // would notice: that the DEFAULT still checks the tree.  Deleting the
-// s.checkTree() calls from Translate and the two optimize loops makes the
+// s.checkTree() calls from Translate, the two optimize loops and the tail of
+// Optimize (TestCheckYYRunsOnTheTreeThatGetsEMITTED is about that last one)
+// makes the
 // compiler faster still and breaks no case file, because the invariant they
 // check is one no pass currently violates.  The instrument that can see it is
 // the walk census -- CheckYY charges its own walk -- so this asserts the shape
@@ -243,7 +246,8 @@ func TestCheckYYRunsAtTheCoarsePoints(t *testing.T) {
 	got := w.Count("(*Script).CheckYY")
 	if got < 3 {
 		t.Errorf("CheckYY ran %d times in a whole compile; the coarse checks in "+
-			"Translate and the two optimize loops are not being reached, so nothing "+
+			"Translate, the two optimize loops and the tail of Optimize are not being "+
+			"reached, so nothing "+
 			"verifies the tree at all by default", got)
 	}
 	// Per-pass would be forty-odd out of ~166 total; a fifth of the walks is
@@ -282,6 +286,77 @@ func TestCheckYYRunsAtTheCoarsePoints(t *testing.T) {
 		}
 		t.Logf("fine: CheckYY %d of %d walks", fine, w.Total())
 	}()
+}
+
+// TestCheckYYRunsOnTheTreeThatGetsEMITTED is the fourth coarse point, and it is
+// the one no other case here can see.  The tail of Optimize -- ResolveUsed,
+// CheckErrors, MergeVars, ElideDeadInits, ReorderDecls, HoistConstants,
+// Simplify, UnusedParams, TerminateFallThroughFunctions, ShrinkNames,
+// ShieldStateChanges -- runs after the second fixpoint loop, so the loop checks
+// above it verify a tree that eleven passes then rewrite.  Without a check after
+// them the program that is actually PRINTED is the one part of the compile the
+// invariant never sees.
+//
+// Two assertions, because the obvious one is not enough.  The COUNT (one per
+// Translate, one per iteration of each loop, one at the end) is exact
+// arithmetic, so it fails if the call is deleted and equally if a second one is
+// added.  But a check placed before the tail passes produces the very same
+// count, so the count alone cannot tell "at the end" from "just after the loop"
+// -- which is the whole point of the change.  The ORDER settles that: the last
+// CheckYY must come after the last reparent, and reparent is the final statement
+// of Optimize.
+//
+// verify-output is turned off for the compile: its guard re-parses the emitted
+// text into a second tree whose own Translate charges another CheckYY to the
+// same process-wide census, and that would turn the exact count into an
+// approximate one.  This is the same reason the baseline figures in
+// Result.WalkCount are recorded with -verify-output=false.
+func TestCheckYYRunsOnTheTreeThatGetsEMITTED(t *testing.T) {
+	if forceVerifyTree {
+		t.Fatal("the per-pass check is forced on process-wide; this case measures the default")
+	}
+	defer withoutVerifyOutput(t)()
+
+	w, r := censusCompile(t, "final.lsl", censusScript, nil)
+	if r.Fatal {
+		t.Fatalf("fixture did not compile: %v", r.Errors)
+	}
+	if r.Passes1 < 1 || r.Passes2 < 1 {
+		t.Fatalf("fixture ran %d and %d optimize-loop iterations; the arithmetic below "+
+			"assumes both loops run", r.Passes1, r.Passes2)
+	}
+	// Translate + one per loop iteration + one at the end of Optimize.
+	want := 1 + r.Passes1 + r.Passes2 + 1
+	got := w.Count("(*Script).CheckYY")
+	if got != want {
+		t.Errorf("CheckYY ran %d times, want %d = 1 (Translate) + %d + %d (loop "+
+			"iterations) + 1 (end of Optimize).  Either the final check is gone -- "+
+			"and the eleven tail passes emit a tree nothing verified -- or there is "+
+			"one more walk per compile than the coarse placement is supposed to cost",
+			got, want, r.Passes1, r.Passes2)
+	}
+
+	last := w.LastIndexOf("(*Script).CheckYY")
+	tail := w.LastIndexOf("reparent")
+	if tail < 0 {
+		t.Fatal("no reparent walk in the census; this case navigates by it")
+	}
+	if last < tail {
+		t.Errorf("the last CheckYY is walk %d and the last reparent is walk %d: the "+
+			"final check runs BEFORE the tail of Optimize finishes, so the tree it "+
+			"verifies is not the tree that gets emitted", last, tail)
+	}
+}
+
+// withoutVerifyOutput turns the emitted-code guard off for one test and returns
+// the restore.  The suite forces it on process-wide (see forceVerify), which is
+// right for everything that is about generated code and wrong for a case
+// counting walks, because the guard compiles a second script.
+func withoutVerifyOutput(t *testing.T) func() {
+	t.Helper()
+	was := forceVerify
+	forceVerify = false
+	return func() { forceVerify = was }
 }
 
 // TestCheckTreeStaysQuietOnAReportedError pins the guard at the top of

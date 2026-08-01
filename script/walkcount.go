@@ -41,6 +41,13 @@ var walkCensus *passCensus
 type passCensus struct {
 	total  int
 	byPass map[string]int
+	// order is the same walks in the order they happened, which is the only
+	// thing here that can answer a question about WHERE in the pipeline a walk
+	// sits rather than how many there are.  A check placed at the end of
+	// Optimize and a check placed before the tail passes produce identical
+	// totals, so a count cannot tell them apart and an ordered list can.
+	// Recorded only while attribution is on, i.e. never in a real compile.
+	order []string
 }
 
 // charge attributes one whole-tree walk to the function that asked for it.
@@ -57,6 +64,7 @@ func (w *passCensus) charge() {
 		name = "?"
 	}
 	w.byPass[name]++
+	w.order = append(w.order, name)
 }
 
 // passName is the compiler-side name of the function skip frames up the stack,
@@ -120,7 +128,24 @@ func (w *passCensus) ByPass() (names []string, counts []int) {
 // Count reports the walks charged to one pass, by the name ByPass gives it.
 func (w *passCensus) Count(pass string) int { return w.byPass[pass] }
 
+// LastIndexOf reports the position of the LAST walk charged to pass, or -1 if it
+// made none.  Comparing two of these is how a caller asks which of two passes
+// walked the tree later -- see the order field.
+func (w *passCensus) LastIndexOf(pass string) int {
+	for i := len(w.order) - 1; i >= 0; i-- {
+		if w.order[i] == pass {
+			return i
+		}
+	}
+	return -1
+}
+
 // Add folds other into w, for aggregating a corpus.
+//
+// The per-walk ORDER is deliberately not merged: a position within one compile
+// means something, and a position within a concatenation of two thousand of them
+// means nothing, so an aggregate reports -1 from LastIndexOf rather than a
+// number that would invite the wrong reading.
 func (w *passCensus) Add(other *passCensus) {
 	w.total += other.total
 	for n, c := range other.byPass {
