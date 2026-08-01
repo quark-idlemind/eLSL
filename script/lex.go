@@ -508,8 +508,30 @@ var forceVerify bool
 // guard sites -- Script.verifyGenerated before renaming and LSLParse.verify at
 // the end -- ask this one question, so the pragma means one thing: check what
 // this compile produced.
+//
+// pretty-print FORCES it on, and this is deliberately not the same trade T21
+// made for everything else.  T21 chose opt-in because an ordinary compile paid
+// ~6% for a self-check whose false-positive population was unknown, and a false
+// positive refuses a script that is perfectly good.  Neither half of that
+// applies here.  --pp is an explicit, rare, user-invoked operation whose ENTIRE
+// contract is "the output is the input, reformatted": verification is not an
+// extra check on top of that contract, it IS the contract, and the cost lands
+// on someone who asked for one file to be reformatted.  The false-positive
+// class that motivated opt-in -- faithfully printed eLSL judged as standard LSL
+// -- is the one adoptLanguage removes.
+//
+// Without it the default `elslc --pp foo.lsl` corrupts silently at exit 0:
+// $switch emits the literal text "Switch statement was found", a string slice
+// emits a comment where an expression belongs, $continue emits `jump NO_LABEL`,
+// and $event is dropped entirely.  A formatter that emits garbage and reports
+// success is the worst failure mode available, so please do not "fix" the
+// inconsistency with T21 by taking this clause out.
+//
+// Asked here rather than set in pragma() so that no ordering of pragmas -- an
+// rc file, a later `#pragma -verify-output` in the source -- can turn it back
+// off while pretty-print is still in force.
 func (x *yyLex) verifyOutputEnabled() bool {
-	return forceVerify || x.pragmas["verify-output"]
+	return forceVerify || x.pragmas["verify-output"] || x.pragmas["pretty-print"]
 }
 
 func (x *yyLex) optimize() bool {
