@@ -1,8 +1,11 @@
 package script
 
-// AddLLOwnerSayPrefix prepends prefix to the argument of every llOwnerSay call.
-// This is used by automated systems that need to be able to identify which
-// statements in chat.txt come from which script.
+import "errors"
+
+// AddLLOwnerSayPrefix prepends prefix to the argument of every llOwnerSay call,
+// rewriting llOwnerSay(x) as llOwnerSay(prefix + x).  This is used by automated
+// systems that need to be able to identify which statements in chat.txt come
+// from which script.
 //
 // prefix is LSL SOURCE text, not a runtime Go string: the caller is writing the
 // contents of a string literal in a program, so it is used verbatim and a
@@ -18,7 +21,37 @@ package script
 // Note that the concatenation is NOT constant-folded: the caller has already
 // had its output optimized, so `llOwnerSay("p" + "x")` reaches SL as a runtime
 // concat.  That is a size cost, not a correctness one.
-func (s *Script) AddLLOwnerSayPrefix(prefix string) {
+//
+// It is not idempotent.  Calling it twice gives llOwnerSay(b + (a + x)) and
+// chat lines carrying both prefixes; detecting an already-prefixed call would
+// be guesswork on a runtime string.  Call it once.
+//
+// A non-nil error means the script must not be emitted.  It reports that the
+// script already carries a fatal diagnostic -- Parse returns a non-nil
+// Result.Script even then, so a caller can reach this with a broken tree -- or
+// that the compiler's own invariant check rejected the tree afterwards.  Both
+// arrive here as bailOnFailure's panic(bail), whose documented contract
+// (optimize.go) is that Optimize recovers it; this method is not called from
+// Optimize but from outside the package entirely, so it supplies the same
+// recover rather than letting an unexported sentinel escape to a caller that
+// cannot name, match or report it.
+//
+// A caller that does not run LSLParse.VerifyOutput over the emitted text has no
+// guard on this transform at all: the verify-output pragma runs inside Parse,
+// before the caller's rewrite, so a rewrite that emits illegal LSL ships
+// silently.
+func (s *Script) AddLLOwnerSayPrefix(prefix string) (err error) {
+	// Deferred FIRST so it runs LAST, after bailOnFailure below has had its
+	// turn to raise.
+	defer func() {
+		switch r := recover(); r {
+		case bail:
+			err = errors.New("AddLLOwnerSayPrefix: the script has a fatal error; do not emit it")
+		case nil:
+		default:
+			panic(r)
+		}
+	}()
 	defer s.bailOnFailure()
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, m int) bool {
 		switch t := n.(type) {
@@ -52,4 +85,5 @@ func (s *Script) AddLLOwnerSayPrefix(prefix string) {
 			return true
 		}
 	})
+	return nil
 }
