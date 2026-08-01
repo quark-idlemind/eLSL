@@ -8,9 +8,53 @@ Second Life is stated, it was measured against the live grid, not taken from
 the documentation -- more than once the documentation, and the local copy of
 SL's own compiler, turned out to be wrong.
 
-## Unreleased
+## v0.10.2 -- 2026-08-01
 
 ### Fixed
+
+- **A function called only from a non-constant global initializer is no longer
+  elided.**  `integer g = f();` had its definition of `f` swept away while the
+  hoisted call to it survived, so elslc exited 0 having emitted a script that
+  calls a function it does not define.  SL refuses the result.  The reachability
+  sweep did not count a call sitting in the globals list; it does now.
+
+- **Constants reaching a float32 slot are narrowed, as Second Life narrows
+  them.**  SL evaluates float arithmetic in f64 and narrows on STORE, and elslc
+  folded some stores without narrowing -- so the compiled answer differed from
+  the runtime's:
+
+  ```
+  float y = 16777217;  llOwnerSay((string)(y - 16777216.0));
+  was:      1.000000
+  in-world: 0.000000
+  ```
+
+  Fixed at every storage class rather than the three that were reported, after
+  a live-grid probe established that ALL of them narrow: global, local, vector
+  and rotation component, list element, parameter, return, compound assignment.
+  A cast is NOT a store and is left alone -- `(float)16777217 - 16777216.0` is
+  1.000000 in SL and stays that way.
+
+- **A script that uses a struct type it never declares is now diagnosed.**  If
+  the script declared no struct at all, the whole lowering pass -- diagnostics
+  included -- was skipped, and `arr[0].X` reached the emitted output verbatim at
+  exit 0.  Adding any unrelated struct declaration made the same script report
+  correctly.  The guard asked whether a struct was DECLARED where it should have
+  asked whether struct syntax was USED.
+
+- **`return` in a global `$init` block no longer crashes elslc.**  It nil-dereferenced,
+  and an unrelated error elsewhere in the script HID the crash -- the deferred
+  bail replaced the panic, so two nearly identical scripts behaved completely
+  differently.  A plain `return;` in a `$init` block is legal and now leaves the
+  block, like a return inside an inlined function; the rest of initialization and
+  your own `state_entry` body still run.  `$return` there is an error (E4063):
+  it is only valid in a void `$inline` function.
+
+- **A one-statement block that DECLARES keeps its braces.**  Unwrapping it
+  widened the declaration's scope into the enclosing block, and elslc then
+  rejected its own output.  `{ integer x = 5; } integer x = 7;` is valid and now
+  compiles.
+
 
 - **`llEuler2Rot` of constant arguments is no longer folded, because the fold
   was wrong.**  It emitted a rotation with every component sign-flipped on
@@ -35,6 +79,22 @@ SL's own compiler, turned out to be wrong.
   one reaches 48% bit-exact, which fixes the signs but not the value.
 
 ### Added
+
+- **Warnings carry diagnostic codes, in a reserved `W92xx` block.**  A warning
+  now prints as `W9203: ...` the way an error prints `E1037: ...`, so a test or a
+  bug report can name the exact warning rather than quoting its prose.  The 92xx
+  block is reserved: no `E92xx` code may ever exist, so the number alone
+  identifies a warning.  `$comment` output is deliberately NOT numbered -- it
+  reports what the compiler did, not a judgement about your script.
+
+- **`Script.AddLLOwnerSayPrefix(prefix)`**, for programs that import the script
+  package.  It prepends a prefix to every `llOwnerSay` call so an automated
+  system can tell which chat lines came from which script, and changes nothing
+  else: measured over the standard-LSL corpus, the only differences from an
+  untransformed compile are the prefixes themselves.  The prefix is LSL source
+  text, used as given; a NUL byte is refused.  It returns an error rather than
+  panicking.
+
 
 - **`#pragma verify-output` re-checks the code elslc just generated**, and is
   the way to ask "is the compiler doing this to me?"  With it set, elslc feeds
@@ -121,6 +181,17 @@ SL's own compiler, turned out to be wrong.
   refreshes -- within 24 hours by default, or at once with `--defage=0`.
 
 ### Changed
+
+- **`#pragma no-optimize` no longer folds constants.**  The parser folded as it
+  built the tree, so `"hello " + "world"` never existed as an expression and no
+  amount of disabling later passes brought it back.  `no-optimize` now means what
+  it says, which is what makes `--pp` able to reproduce your source.
+
+- **`$returnSwitch` inside a `$init` block is now an error (E4064).**  Each case
+  returned from `state_entry`, abandoning every later `$init` block and the rest
+  of your `state_entry` -- silently, at exit 0.  Use a plain `$switch` and let the
+  block fall off its end.
+
 
 - **`auto-inline` now inlines a state-changing function at a TAIL call site.**
   It previously refused everywhere, which blocked the idiom the rule exists to
