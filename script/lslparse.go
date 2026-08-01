@@ -353,6 +353,13 @@ func (x *yyLex) applyConfig(p *LSLParse) {
 //     be, they are directives, not code -- so a fresh lexer would lex a bare
 //     `len(...)` as a call to an undefined function.
 //
+// The identifier table is BELT AND BRACES today and is kept because it is what
+// "the same language" means, not because anything depends on it: the emitter
+// always prints the canonical `$` spelling, so `#pragma enhanced` plus `len(L)`
+// comes back out as `$len(L)` and re-parses either way.  It stops being
+// belt-and-braces the moment --pp is made faithful about that, which it is not
+// yet and arguably should be.
+//
 // Events are deliberately NOT adopted here, which is the one place this differs
 // from a translating compile.  adoptEvents exists because a `$event` declaration
 // legitimately cannot appear in lowered output; under --pp it legitimately MUST,
