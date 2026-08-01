@@ -106,6 +106,42 @@ func TestReparseKnowsDeclaredEvents(t *testing.T) {
 	}
 }
 
+// TestReparsePrettyPrintUsesTheInputsLanguage pins the one compile whose output
+// is NOT standard LSL.  --pp does not translate, so what it emits is the input,
+// reformatted -- still eLSL -- and forcing "standard" on the re-check reports
+// the user's own $len back as `internal error: generated code failed to
+// re-parse: $ keywords not allowed in standard mode`.  That is the compiler
+// blaming itself for a feature the user asked for, and it is the entire reason
+// verification could not simply be switched on for --pp.
+//
+// Both directions are asserted, because only the pair is meaningful: the eLSL
+// output must pass through the pretty-print path, and the SAME bytes must fail
+// through the ordinary standard-forcing path.  Without the second assertion
+// this test would pass with the re-check gutted.
+func TestReparsePrettyPrintUsesTheInputsLanguage(t *testing.T) {
+	p := New(nil)
+	p.Pragmas = []string{"pretty-print"}
+	var out bytes.Buffer
+	src := "list L = [1, 2, 3];\n" +
+		"default { state_entry() { llOwnerSay((string)$len(L)); } }\n"
+	r := p.Parse(&out, "len.lsl", []byte(src))
+	if r.Fatal || len(r.Errors) != 0 {
+		t.Fatalf("faithfully printed eLSL must survive --pp, got: %v", r.Errors)
+	}
+	emitted := []byte(r.Script.String())
+	if !strings.Contains(string(emitted), "$len") {
+		t.Fatalf("--pp did not reproduce $len, so the case is vacuous:\n%s", emitted)
+	}
+
+	// The control: judged as standard LSL -- which is what every translating
+	// compile's output is, and what the re-check forced before -- those same
+	// bytes are refused.  So the compile above passed because adoptLanguage
+	// ran, not because nothing was checked.
+	if errs := p.reparse("len.lsl", emitted, nil); len(errs) == 0 {
+		t.Fatal("under the standard-forcing path $len should be refused")
+	}
+}
+
 // collidingScript compiles a script whose inner block declares an `x` that the
 // enclosing block declares too -- legal, because the inner one is scoped to its
 // braces -- and then UNWRAPS that block by hand, splicing its statements into

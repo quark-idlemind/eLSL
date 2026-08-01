@@ -11,3 +11,9 @@ package script
 // pragma is opt-in for users and ON in the suite, which is where a miscompile
 // should be caught and where a false positive costs only a red build.
 func ForceVerifyOutput(on bool) { forceVerify = on }
+
+// ForcedVerifyOutput reports the current setting.  A test that has to turn the
+// force OFF -- to prove that something ELSE turns the guard on, which is what
+// pretty-print does -- uses this to put it back exactly as it found it rather
+// than assuming the default.
+func ForcedVerifyOutput() bool { return forceVerify }
