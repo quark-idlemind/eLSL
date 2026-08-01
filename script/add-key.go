@@ -66,6 +66,14 @@ func (s *Script) AddLLOwnerSayPrefix(prefix string) (err error) {
 		}
 	}()
 	defer s.bailOnFailure()
+	// Replace() reads t.Parent(), and a tree that never went through Translate
+	// has no parent pointers -- #pragma pretty-print skips it entirely, and
+	// pretty-print is the closest thing to "no change to the source", so it is
+	// the mode a consumer of this method is most likely to be in.  Without this
+	// the walk below nil-derefs inside Replace.  Cheap when the pointers are
+	// already good: reparentIfNeeded does nothing unless the flag is set.
+	s.needsReparent = true
+	s.reparentIfNeeded()
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, m int) bool {
 		switch t := n.(type) {
 		case *Call:

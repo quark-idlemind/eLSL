@@ -353,3 +353,30 @@ func TestAddLLOwnerSayPrefixErrorsOnFailedScript(t *testing.T) {
 		})
 	}
 }
+
+// TestAddLLOwnerSayPrefixOnPrettyPrintTree pins that the method works on a tree
+// that never went through Translate.
+//
+// #pragma pretty-print skips Translate, so parent pointers are never set, and
+// Replace() reads t.Parent().  Without the reparent in AddLLOwnerSayPrefix this
+// nil-dereferences -- and the method's own recover correctly re-raises it, since
+// a runtime fault is not bail, so the consumer gets a panic rather than an error.
+//
+// This is not an exotic mode.  pretty-print is the closest the compiler has to
+// "emit the input unchanged", which is exactly what a consumer prepending a chat
+// prefix wants, so it is the mode they are most likely to be in.  T27.
+func TestAddLLOwnerSayPrefixOnPrettyPrintTree(t *testing.T) {
+	p := script.New(nil)
+	p.Pragmas = []string{"pretty-print"}
+	r := p.Parse(&bytes.Buffer{}, "pp.lsl", []byte(`default { state_entry() { llOwnerSay("hi"); } }`))
+	if r.Script == nil {
+		t.Fatal("pretty-print parse produced no tree")
+	}
+	if err := r.Script.AddLLOwnerSayPrefix("P: "); err != nil {
+		t.Fatalf("AddLLOwnerSayPrefix on a pretty-print tree: %v", err)
+	}
+	got := r.Script.String()
+	if !strings.Contains(got, `llOwnerSay("P: " + "hi")`) {
+		t.Errorf("prefix not applied to a pretty-print tree:\n%s", got)
+	}
+}
