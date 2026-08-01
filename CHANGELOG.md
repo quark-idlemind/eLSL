@@ -80,6 +80,24 @@ SL's own compiler, turned out to be wrong.
 
 ### Added
 
+- **`Result.WalkCount`**, for programs that import the script package: how many
+  times a compile traversed the whole program.  Nearly every pass in the
+  optimizer is one walk of the tree, so the number says how much work a compile
+  did in a unit that does not move -- it is identical on every machine and under
+  any load, which a wall time is not, so it can be quoted in a bug report,
+  diffed between two versions, or asserted on in a test.  A pass added later that
+  walks twice where one traversal would do shows up in it immediately.  About 200
+  for a typical script today.
+
+  One walk is one call to `Walk` on a counting node, not one node visited; a
+  subtree walk a pass does from inside its own callback is part of the traversal
+  that reached it.  The count is history, not structure: a `Clone` starts at zero
+  and `Compare` ignores it.
+
+  The `WalkCounter` interface (`GetWalkCount() int`) is how to ask a node for its
+  count without naming its type.  `Script` is the only node that counts today; a
+  caller written against the interface picks up any that are added.
+
 - **Warnings carry diagnostic codes, in a reserved `W92xx` block.**  A warning
   now prints as `W9203: ...` the way an error prints `E1037: ...`, so a test or a
   bug report can name the exact warning rather than quoting its prose.  The 92xx

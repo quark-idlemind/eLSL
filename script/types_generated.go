@@ -3901,9 +3901,14 @@ func (n *Script) VariableStatus(uid UniqueID) VStatus {
 	}
 	return VIgnored
 }
+func (n *Script) GetWalkCount() int { return n.WalkCount }
 func (n *Script) Walk(m int, chain []Node, wf walkFn) {
 	if n.Skip() {
 		return
+	}
+	n.WalkCount++
+	if walkCensus != nil {
+		walkCensus.charge()
 	}
 	if m == SelfFirst || m == WalkBoth {
 		if !wf(n, chain, SelfFirst) {

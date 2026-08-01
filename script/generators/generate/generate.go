@@ -71,6 +71,7 @@ func (n *%s) VariableStatus(uid UniqueID) VStatus {
 	return VIgnored
 }`, sf.Name)
 		genSource(sf)
+		genWalkCount(sf)
 		genWalk(sf)
 		genTree(sf)
 		genReplace(sf)
@@ -107,6 +108,21 @@ func (n *%s) Walk(m int, chain []Node, wf walkFn) {`
 	skipWalkFormat = `
 	if n.Skip() {
 		return
+	}`
+
+	// walkCountFormat is emitted into Walk for a node type that DECLARES a
+	// WalkCount field, and for no other -- see walkCountField.  It costs one
+	// increment on a struct already in cache, which is what lets it stay on in
+	// every shipped compile without distorting what it measures.
+	//
+	// The second half is the per-pass attribution (script/walkcount.go), which
+	// costs a runtime.Callers and is therefore nil in every compile that did
+	// not explicitly ask for it.  It is a diagnostic for finding two passes
+	// worth merging into one traversal; the count above it is the metric.
+	walkCountFormat = `
+	n.WalkCount++
+	if walkCensus != nil {
+		walkCensus.charge()
 	}`
 
 	firstWalkFormat = `
@@ -178,6 +194,9 @@ func genWalk(sf reflect.StructField) {
 			if sf.Type.Implements(Skip) {
 				fmt.Print(skipWalkFormat)
 			}
+			if hasWalkCount(sf) {
+				fmt.Print(walkCountFormat)
+			}
 			fmt.Print(firstWalkFormat)
 			didChain = true
 			hasNodes[sf.Name] = true
@@ -195,11 +214,53 @@ func genWalk(sf reflect.StructField) {
 	}
 	if didChain {
 		fmt.Print(lastWalkFormat)
+	} else if hasWalkCount(sf) {
+		// A leaf type that opts in: the one-line forms below have nowhere to
+		// put the increment, so spell the body out.
+		fmt.Printf(declWalkFormat, sf.Name)
+		if sf.Type.Implements(Elider) {
+			fmt.Print(elideWalkFormat)
+		}
+		if sf.Type.Implements(Skip) {
+			fmt.Print(skipWalkFormat)
+		}
+		fmt.Print(walkCountFormat)
+		fmt.Print(`
+	wf(n, chain, LeafNode)
+}`)
 	} else if sf.Type.Implements(Elider) {
 		fmt.Printf(simpleElideWalkFormat, sf.Name)
 	} else {
 		fmt.Printf(simpleWalkFormat, sf.Name)
 	}
+}
+
+// walkCountField is the name of the opt-in walk counter.  A node type that
+// declares
+//
+//	WalkCount int
+//
+// gets an increment of it at the top of its generated Walk, and is excluded
+// from the generated Clone and Compare -- a fresh clone has not been walked,
+// and two structurally identical trees are equal however often either was
+// traversed.  Opting a second type in is that declaration and nothing else;
+// there is no list here to keep in step with the struct.
+const walkCountField = "WalkCount"
+
+// genWalkCount emits the WalkCounter accessor for a type that opts in.  It is
+// generated rather than written so that opting a second type in stays a one-line
+// change to a struct: the field brings the increment and the accessor with it.
+func genWalkCount(sf reflect.StructField) {
+	if !hasWalkCount(sf) {
+		return
+	}
+	fmt.Printf("\nfunc (n *%s) GetWalkCount() int { return n.%s }", sf.Name, walkCountField)
+}
+
+// hasWalkCount reports whether a node type opts in to walk counting.
+func hasWalkCount(sf reflect.StructField) bool {
+	f, ok := sf.Type.Elem().FieldByName(walkCountField)
+	return ok && f.Type.Kind() == reflect.Int
 }
 
 func replaceSlice(kind, name string) {
@@ -301,7 +362,7 @@ func genClone(sf reflect.StructField) {
 	var b strings.Builder
 	for ii := 0; ii < nn; ii++ {
 		ssf := tt.Field(ii)
-		if specials[ssf.Name] {
+		if specials[ssf.Name] || ssf.Name == walkCountField {
 			continue
 		}
 		switch {
@@ -334,6 +395,20 @@ func (n *%s) Clone() Node {%s
 		ssf := tt.Field(ii)
 		switch {
 		case ssf.Name == "parent":
+		// DELIBERATELY not copied -- the clone starts at zero, and a reader
+		// wondering whether the copy was forgotten should stop here.
+		//
+		// A walk count is history, not structure, and a fresh node has none.
+		// Zero says something TRUE of both nodes: the original was walked N
+		// times and still claims N, the clone has never been walked and claims
+		// nothing.  The alternative considered was splitting the count between
+		// them, which leaves neither figure true, decays towards zero if a tree
+		// is cloned repeatedly, and -- the reason it was rejected -- makes the
+		// count depend on how many clones happened, so an assertion on a walk
+		// count would move when someone adds a Clone that changes no traversal
+		// at all.  Monotone-in-walks is what makes the number a regression
+		// detector.  It is the same reason Compare ignores the field.
+		case ssf.Name == walkCountField:
 		case specials[ssf.Name]:
 			fmt.Printf(`
 		%s: n.%s,`, ssf.Name, ssf.Name)
@@ -365,6 +440,13 @@ func (n *%s) Compare(o *%s) (diffs []string) {`, sf.Name, sf.Name)
 	for ii := 0; ii < nn; ii++ {
 		ssf := tt.Field(ii)
 		if specials[ssf.Name] {
+			continue
+		}
+		// A walk counter is not part of the program.  Comparing it would make
+		// two structurally identical trees differ because one of them was
+		// walked more often, which is what Compare exists to say is NOT a
+		// difference -- and the suite's OUTPUT assertions go through here.
+		if ssf.Name == walkCountField {
 			continue
 		}
 		sst := ssf.Type

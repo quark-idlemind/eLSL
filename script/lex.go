@@ -473,8 +473,39 @@ type Result struct {
 	Pragmas       []string
 	Passes1       int // number of passes through the optimizer
 	Passes2       int // number of passes through the optimizer
-	PreCILCost    *ScriptCILCost
-	PostCILCost   *ScriptCILCost
+	// WalkCount is how many times this compile traversed the whole program:
+	// one per call to Script.Walk, the root of the AST.  It is a work metric,
+	// reported so that a change in how much work a compile does is visible
+	// without a profiler -- unlike wall time it is identical on every machine
+	// and under any load, so it can be quoted, diffed and asserted on.
+	//
+	// Exactly what counts as one walk, because the number is worthless if two
+	// readers count differently:
+	//
+	//   - One call to Script.Walk is one walk, whatever the walk mode and
+	//     however many nodes the program has.  A 10-line script and a
+	//     10000-line script running the same passes count the same: this
+	//     measures the PIPELINE, not the program.
+	//   - A walk a pass starts from somewhere other than the root -- the
+	//     `body.Walk(...)` a callback does over one function -- is NOT a
+	//     separate walk.  It is part of the traversal that reached it.
+	//   - A nested walk that IS rooted at the script -- one pass calling
+	//     s.Walk from inside another's callback -- counts once for each call,
+	//     the inner one included.  Nothing collapses.
+	//   - Only THIS tree's walks are counted, because the counter lives on the
+	//     Script (see its WalkCount field).  The re-parse guards -- verify-output,
+	//     and the source attribution behind a generated-code error -- build a
+	//     tree of their own from the emitted text and count into that one, so
+	//     this number does not move when the guard is turned on or off.
+	//   - It is a snapshot taken when the Result is built.  Script.WalkCount
+	//     keeps counting if a consumer walks the tree afterwards; the two are
+	//     the same number until something does.
+	//
+	// About 200 for a typical script today, of which some 40% is the CheckYY
+	// invariant check that bailOnFailure runs after every pass.
+	WalkCount   int
+	PreCILCost  *ScriptCILCost
+	PostCILCost *ScriptCILCost
 }
 
 type Error struct {
@@ -688,6 +719,7 @@ func (x *yyLex) results(code int) Result {
 		Pragmas:       x.pragmaList(),
 		Passes1:       x.passes1,
 		Passes2:       x.passes2,
+		WalkCount:     walkCountOf(x.script),
 		PreCILCost:    x.preCILCost,
 		PostCILCost:   x.postCILCost,
 	}

@@ -112,6 +112,30 @@ type Namer interface {
 	GetName() string
 }
 
+// WalkCounter is implemented by a node type that counts the walks it has been
+// the ROOT of.  Named for what it is rather than as HasWalkCount because the
+// single-method capability interfaces here are agent nouns -- Skip, Elider,
+// Namer -- and Namer/GetName is the same accessor-behind-a-noun shape.
+//
+// The accessor is generated, not written: a type opts in by declaring a
+// WalkCount int field and gets both the increment in its Walk and this method
+// (see generators/generate).  So a caller that reaches the count through this
+// interface -- `if wc, ok := n.(WalkCounter); ok` while walking -- keeps working
+// when a second type opts in, with no type switch to extend.
+//
+// One walk is one call to that type's Walk.  Not one node visited: Walk is
+// recursive, so a traversal of a subtree is part of the walk that reached it and
+// is not counted again.  A walk rooted at the node itself always counts, nested
+// inside another walk's callback or not.  Script is the root of the AST, so
+// Script.GetWalkCount is the number of WHOLE-PROGRAM traversals -- the number
+// Result.WalkCount reports.
+//
+// The count is history, not structure: Clone starts a fresh node at zero and
+// Compare ignores the field.
+type WalkCounter interface {
+	GetWalkCount() int
+}
+
 type EmptyWalk interface {
 	EmptyWalk()
 }
@@ -2269,6 +2293,18 @@ func (r Return) variableStatus(uid UniqueID) VStatus {
 }
 
 type Script struct {
+	// WalkCount is how many times this tree has been walked: one per call to
+	// Script.Walk, incremented by the generated Walk itself.  Script is the
+	// root of the AST, so its count is the number of WHOLE-TREE traversals --
+	// see Result.WalkCount for the definition a consumer reads, and
+	// generators/generate for how a second node type opts in (it declares the
+	// field; nothing else).
+	//
+	// Excluded from Clone and Compare, deliberately: a cloned tree has not
+	// been walked, and two structurally identical trees are equal however
+	// often either of them was traversed.
+	WalkCount int
+
 	parent        Node
 	yy            yySymType
 	Globals       *GlobalList
