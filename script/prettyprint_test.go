@@ -3,6 +3,8 @@ package script_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/quark-idlemind/elsl/script"
 )
 
 // #pragma pretty-print (--pp) reformats its input instead of translating it.
@@ -70,12 +72,13 @@ func TestPrettyPrintFoldsWhenNotAsked(t *testing.T) {
 //
 //	*EventDecl        an $event declaration is consumed at parse time and is
 //	                  in neither Globals nor any Walk, so `$event e(integer n);`
-//	                  is still dropped SILENTLY and its handler then fails to
-//	                  re-parse.  The arm does not stop it.
-//	*Consts           a `$const ( ... )` group reports its child *Const nodes;
-//	                  the group node itself is never visited.
-//	*Const.Internal() report() already exempts everything from a `$`-named
-//	                  internal file, which is every internal *Const.
+//	                  is still dropped by this check.  What stops it shipping is
+//	                  verify-output -- see TestPrettyPrintForcesVerifyOutput.
+//	*Consts           no grammar action builds one; a `$const ( ... )` group
+//	                  reports its child *Const nodes instead.
+//
+// (There was a third, a `t.Internal()` early return in the *Const arm; it is
+// gone -- report() already drops everything from a `$`-named internal file.)
 func TestPrettyPrintRefusesUnprintable(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -190,5 +193,101 @@ default {
 	}
 	if !strings.Contains(out, "add(1, 2)") {
 		t.Errorf("pretty-print did not reproduce a plain call:\n%s", out)
+	}
+}
+
+// TestPrettyPrintForcesVerifyOutput covers the other half of the --pp contract,
+// the half CheckPrettyPrintable cannot see.  That check is keyed on nodes that
+// print as NOTHING; each construct below prints the WRONG THING, or is dropped
+// somewhere the check cannot reach, and every one of them shipped at exit 0:
+//
+//	$switch       emitted the literal text `Switch statement was found`
+//	string slice  emitted `/* s[1:3] */`, a comment where an expression belongs
+//	$continue     emitted `jump NO_LABEL;`
+//	$event        dropped, leaving a handler for an event nothing declares
+//
+// A formatter that emits garbage and reports success is the worst failure mode
+// available, so --pp forces the verify-output guard on -- it does not merely
+// permit it.  The distinction is the whole test: verify-output is opt-in (T21),
+// so "permitted" would leave a plain `elslc --pp foo.lsl` silently corrupting.
+//
+// The process-wide force is turned OFF here for exactly that reason.  With it
+// on -- the suite default -- every one of these fails whether pretty-print
+// forces anything or not, and the test would be green with the feature removed.
+func TestPrettyPrintForcesVerifyOutput(t *testing.T) {
+	was := script.ForcedVerifyOutput()
+	script.ForceVerifyOutput(false)
+	defer script.ForceVerifyOutput(was)
+
+	for _, tc := range []struct {
+		name string
+		src  string
+	}{{
+		name: "switch",
+		src: `default { state_entry() {
+    integer n = 2;
+    $switch (n) {
+        $case 1: llOwnerSay("one"); $break;
+        $default: llOwnerSay("other");
+    }
+} }`,
+	}, {
+		name: "string-slice",
+		src: `default { state_entry() {
+    string s = "abcdef";
+    llOwnerSay(s[1:3]);
+} }`,
+	}, {
+		name: "continue",
+		src: `default { state_entry() {
+    integer i;
+    for (i = 0; i < 5; i++) {
+        if (i == 2) $continue;
+        llOwnerSay((string)i);
+    }
+} }`,
+	}, {
+		// $event is also the control on adoptLanguage's refusal to adopt
+		// events: carrying the declaration across, which every translating
+		// compile does, would make this case pass with the handler still
+		// orphaned in the output.
+		name: "event",
+		src: `$event custom_event(integer n);
+default {
+    state_entry() { llOwnerSay("x"); }
+    custom_event(integer n) { llOwnerSay((string)n); }
+}`,
+	}} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, errs := parse([]string{"pretty-print"}, tc.src)
+			if !strings.Contains(errs, "generated code failed to re-parse") {
+				t.Errorf("--pp accepted output it cannot re-parse -- silent corruption at exit 0.\n"+
+					"errors:\n%s\noutput:\n%s", errs, out)
+			}
+		})
+	}
+}
+
+// TestPrettyPrintVerifyDoesNotRefuseELSL is the false-positive control for the
+// test above: forcing the guard on must not turn --pp into a mode that refuses
+// the very language it exists to reformat.  $len is eLSL, is printed back
+// faithfully, and must survive the re-parse -- which it does only because the
+// re-check runs in the INPUT's language instead of forcing "standard".
+//
+// The internal half of this, with the control proving it is not vacuous, is
+// TestReparsePrettyPrintUsesTheInputsLanguage.
+func TestPrettyPrintVerifyDoesNotRefuseELSL(t *testing.T) {
+	was := script.ForcedVerifyOutput()
+	script.ForceVerifyOutput(false)
+	defer script.ForceVerifyOutput(was)
+
+	const src = `list L = [1, 2, 3];
+default { state_entry() { llOwnerSay((string)$len(L)); } }`
+	out, errs := parse([]string{"pretty-print"}, src)
+	if errs != "" {
+		t.Errorf("--pp refused faithfully printed eLSL:\n%s\noutput:\n%s", errs, out)
+	}
+	if !strings.Contains(out, "$len(L)") {
+		t.Errorf("--pp did not reproduce $len:\n%s", out)
 	}
 }
