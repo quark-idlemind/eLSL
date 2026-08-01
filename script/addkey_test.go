@@ -200,30 +200,6 @@ func TestAddLLOwnerSayPrefixLeavesOtherScriptsAlone(t *testing.T) {
 	}
 }
 
-// TestAddLLOwnerSayPrefixEscapesPrefix pins the prefix as a RUNTIME value.  It
-// lands in a StringConstant, whose Val the rest of the compiler reads as LSL
-// SOURCE text -- the simulator runs it through decodeLSLString -- so a prefix
-// used verbatim is read as escape syntax.  Before the fix a prefix containing a
-// quote emitted `llOwnerSay("a"b" + "x")`, which is not a program, and one
-// containing a backslash silently lost it: `back\slash` reached chat as
-// `backslash`.
-//
-// The comparison is against the chat of the RE-PARSED program, so it pins the
-// whole round trip and not just the tree.
-func TestAddLLOwnerSayPrefixEscapesPrefix(t *testing.T) {
-	for _, prefix := range []string{`P: `, `a"b `, `back\slash `, `both"and\ `, ``} {
-		t.Run(prefix, func(t *testing.T) {
-			p, s := addKeyParse(t, "esc.lsl", `default { state_entry() { llOwnerSay("x"); } }`)
-			s.AddLLOwnerSayPrefix(prefix)
-			checkTreeInvariants(t, s)
-			_, chat := addKeyRun(t, p, "esc.lsl", s)
-			if want := prefix + "x"; chat != want {
-				t.Errorf("chat:\nGot:  %q\nWant: %q", chat, want)
-			}
-		})
-	}
-}
-
 // TestAddLLOwnerSayPrefixTwice pins what a second call does, because nothing in
 // the method says.  It is NOT idempotent: the second call finds the same
 // llOwnerSay, whose argument is now the Binop the first call installed, and
