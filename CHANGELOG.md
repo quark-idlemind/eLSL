@@ -46,6 +46,15 @@ SL's own compiler, turned out to be wrong.
 
   If elslc ever crashes on you, re-run with it.  The crash message says so.
 
+- **A tree walk no longer allocates once per branch.**  Every `Walk` extends the
+  ancestor chain by one node and hands it down, so with a plain `append` the
+  chain was grown from nothing on every branch of the tree -- an allocation for
+  each node at depth 1, 2, 4, 8, 16 and so on, repeated across all ~130 walks of
+  a compile.  The chain is now pre-sized once at the root: one walk of a
+  1,372-node script goes from 206 allocations to 1.  Compiling the 419-script
+  reference corpus costs 20.1s of CPU against 25.6s before these two changes,
+  and no output byte moves.
+
 ## v0.10.2 -- 2026-08-01
 
 ### Fixed

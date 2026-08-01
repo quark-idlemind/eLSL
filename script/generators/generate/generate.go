@@ -131,7 +131,7 @@ func (n *%s) Walk(m int, chain []Node, wf walkFn) {`
 			return
 		}
 	}
-	cchain := append(chain, n)`
+	cchain := chainAppend(chain, n)`
 
 	normalWalkFormat = `
 	if n.%s != nil {

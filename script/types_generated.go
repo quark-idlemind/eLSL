@@ -34,7 +34,7 @@ func (n *AStatement) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Node != nil {
 		n.Node.Walk(m, cchain, wf)
 	}
@@ -164,7 +164,7 @@ func (n *Binop) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Left != nil {
 		n.Left.Walk(m, cchain, wf)
 	}
@@ -266,7 +266,7 @@ func (n *Block) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	for _, sn := range n.Statements {
 		if sn != nil {
 			sn.Walk(m, cchain, wf)
@@ -422,7 +422,7 @@ func (n *Call) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	for _, sn := range n.Parameters {
 		if sn != nil {
 			sn.Walk(m, cchain, wf)
@@ -551,7 +551,7 @@ func (n *Case) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	for _, sn := range n.Exprs {
 		if sn != nil {
 			sn.Walk(m, cchain, wf)
@@ -725,7 +725,7 @@ func (n *CompoundExpression) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Expr != nil {
 		n.Expr.Walk(m, cchain, wf)
 	}
@@ -801,7 +801,7 @@ func (n *Const) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Value != nil {
 		n.Value.Walk(m, cchain, wf)
 	}
@@ -888,7 +888,7 @@ func (n *Consts) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	for _, sn := range n.Consts {
 		if sn != nil {
 			sn.Walk(m, cchain, wf)
@@ -1083,7 +1083,7 @@ func (n *Do) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Expr != nil {
 		n.Expr.Walk(m, cchain, wf)
 	}
@@ -1191,7 +1191,7 @@ func (n *ElidedNode) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Node != nil {
 		n.Node.Walk(m, cchain, wf)
 	}
@@ -1312,7 +1312,7 @@ func (n *Enum) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	for _, sn := range n.Enums {
 		if sn != nil {
 			sn.Walk(m, cchain, wf)
@@ -1417,7 +1417,7 @@ func (n *Event) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	for _, sn := range n.Parameters {
 		if sn != nil {
 			sn.Walk(m, cchain, wf)
@@ -1642,7 +1642,7 @@ func (n *Events) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	for _, sn := range n.Events {
 		if sn != nil {
 			sn.Walk(m, cchain, wf)
@@ -1747,7 +1747,7 @@ func (n *ExprList) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	for _, sn := range n.Exprs {
 		if sn != nil {
 			sn.Walk(m, cchain, wf)
@@ -1890,7 +1890,7 @@ func (n *For) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Expr1 != nil {
 		n.Expr1.Walk(m, cchain, wf)
 	}
@@ -2055,7 +2055,7 @@ func (n *Function) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	for _, sn := range n.Parameters {
 		if sn != nil {
 			sn.Walk(m, cchain, wf)
@@ -2243,7 +2243,7 @@ func (n *GlobalList) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	for _, sn := range n.Globals {
 		if sn != nil {
 			sn.Walk(m, cchain, wf)
@@ -2476,7 +2476,7 @@ func (n *If) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Expr != nil {
 		n.Expr.Walk(m, cchain, wf)
 	}
@@ -2602,7 +2602,7 @@ func (n *Init) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Block != nil {
 		n.Block.Walk(m, cchain, wf)
 	}
@@ -2780,7 +2780,7 @@ func (n *LStatement) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Node != nil {
 		n.Node.Walk(m, cchain, wf)
 	}
@@ -2863,7 +2863,7 @@ func (n *LValue) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Expr != nil {
 		n.Expr.Walk(m, cchain, wf)
 	}
@@ -3003,7 +3003,7 @@ func (n *List) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	for _, sn := range n.Exprs {
 		if sn != nil {
 			sn.Walk(m, cchain, wf)
@@ -3104,7 +3104,7 @@ func (n *NoFold) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Expr != nil {
 		n.Expr.Walk(m, cchain, wf)
 	}
@@ -3266,7 +3266,7 @@ func (n *Postfix) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Left != nil {
 		n.Left.Walk(m, cchain, wf)
 	}
@@ -3346,7 +3346,7 @@ func (n *Prefix) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Right != nil {
 		n.Right.Walk(m, cchain, wf)
 	}
@@ -3426,7 +3426,7 @@ func (n *Quaternion) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.X != nil {
 		n.X.Walk(m, cchain, wf)
 	}
@@ -3575,7 +3575,7 @@ func (n *Range) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Target != nil {
 		n.Target.Walk(m, cchain, wf)
 	}
@@ -3829,7 +3829,7 @@ func (n *Return) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Expr != nil {
 		n.Expr.Walk(m, cchain, wf)
 	}
@@ -3915,7 +3915,7 @@ func (n *Script) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Globals != nil {
 		n.Globals.Walk(m, cchain, wf)
 	}
@@ -4101,7 +4101,7 @@ func (n *Slice) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.LHS != nil {
 		n.LHS.Walk(m, cchain, wf)
 	}
@@ -4252,7 +4252,7 @@ func (n *State) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Events != nil {
 		n.Events.Walk(m, cchain, wf)
 	}
@@ -4340,7 +4340,7 @@ func (n *StatementList) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	for _, sn := range n.Statements {
 		if sn != nil {
 			sn.Walk(m, cchain, wf)
@@ -4441,7 +4441,7 @@ func (n *States) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	for _, sn := range n.States {
 		if sn != nil {
 			sn.Walk(m, cchain, wf)
@@ -4976,7 +4976,7 @@ func (n *StructFieldRef) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Var != nil {
 		n.Var.Walk(m, cchain, wf)
 	}
@@ -5088,7 +5088,7 @@ func (n *StructFind) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Array != nil {
 		n.Array.Walk(m, cchain, wf)
 	}
@@ -5200,7 +5200,7 @@ func (n *StructFindBind) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.IndexTarget != nil {
 		n.IndexTarget.Walk(m, cchain, wf)
 	}
@@ -5338,7 +5338,7 @@ func (n *StructLiteral) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	for _, sn := range n.Names {
 		if sn != nil {
 			sn.Walk(m, cchain, wf)
@@ -5491,7 +5491,7 @@ func (n *Switch) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	for _, sn := range n.Cases {
 		if sn != nil {
 			sn.Walk(m, cchain, wf)
@@ -5699,7 +5699,7 @@ func (n *Typecast) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Value != nil {
 		n.Value.Walk(m, cchain, wf)
 	}
@@ -5907,7 +5907,7 @@ func (n *VariableDecl) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Value != nil {
 		n.Value.Walk(m, cchain, wf)
 	}
@@ -6007,7 +6007,7 @@ func (n *Vector) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.X != nil {
 		n.X.Walk(m, cchain, wf)
 	}
@@ -6127,7 +6127,7 @@ func (n *While) Walk(m int, chain []Node, wf walkFn) {
 			return
 		}
 	}
-	cchain := append(chain, n)
+	cchain := chainAppend(chain, n)
 	if n.Expr != nil {
 		n.Expr.Walk(m, cchain, wf)
 	}
