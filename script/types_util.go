@@ -454,6 +454,58 @@ func constEvalCall(c *Call) Expression {
 	return nil
 }
 
+// foldContainer evaluates the elements of a vector, rotation or list literal
+// and rebuilds it, returning nil when any element does not reduce to a
+// constant.  kind selects which container to rebuild.
+//
+// It is needed because the parser no longer folds as it builds under
+// #pragma no-optimize (see doBinop): `<1, 3 - 1, 3>` now reaches the constant
+// evaluators as a Vector holding a *Binop, where it used to arrive already
+// folded.  constEval's callers do not treat "did not reduce" as a missed
+// optimization -- newConst reports E0008 "consts must be constants", and
+// HoistNonConstGlobalInits moves the initializer into state_entry -- so
+// without this a no-optimize compile rejects a $const that an optimized one
+// accepts.
+//
+// A container whose elements are ALREADY constant never gets here: constEval
+// returns it unchanged from its isConstant fast path.
+func foldContainer(yy yySymType, elems []Expression, kind KeyWord) Expression {
+	folded := make([]Expression, len(elems))
+	for i, e := range elems {
+		v := constEval(e)
+		if v == nil {
+			return nil
+		}
+		folded[i] = v
+	}
+	var n Expression
+	switch kind {
+	case VECTOR, QUATERNION:
+		// A component is a float32 slot, so an integer result is narrowed to
+		// the value the slot holds -- the same toFloat the grammar applies
+		// when it builds the literal, so a folded component is spelled exactly
+		// as an unfolded one would have been.
+		for i, v := range folded {
+			folded[i] = toFloat(v)
+		}
+		if kind == VECTOR {
+			n = &Vector{yy: yy, X: folded[0], Y: folded[1], Z: folded[2]}
+		} else {
+			n = &Quaternion{yy: yy, X: folded[0], Y: folded[1], Z: folded[2], S: folded[3]}
+		}
+	default:
+		n = &List{yy: yy, Exprs: folded}
+	}
+	// isConstant carries the per-kind element rules -- vector and rotation
+	// components must be numbers, a list must not contain a list -- so the
+	// rebuilt container is offered to it rather than re-deriving them here.
+	if !isConstant(n) {
+		return nil
+	}
+	reparent(n)
+	return n
+}
+
 func constEval(e Expression) Expression {
 	if isConstant(e) {
 		return e
@@ -490,6 +542,11 @@ func constEval(e Expression) Expression {
 	case *Call:
 		return constEvalCall(t)
 	case *Vector:
+		return foldContainer(t.yy, []Expression{t.X, t.Y, t.Z}, VECTOR)
+	case *Quaternion:
+		return foldContainer(t.yy, []Expression{t.X, t.Y, t.Z, t.S}, QUATERNION)
+	case *List:
+		return foldContainer(t.yy, t.Exprs, LIST)
 	case *VariableDecl:
 		return t.Value
 	case *Binop:
