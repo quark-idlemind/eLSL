@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	lindent "github.com/pborman/indent"
@@ -747,10 +748,39 @@ func (x *yyLex) results(code int) Result {
 	return r
 }
 
+// defaultDefinitions is the LSL definitions table used by a caller that
+// supplied none -- newLexer's `defs == nil` case.  It is loaded ONCE per
+// process.
+//
+// It has to be, because newLexer is not called once per compile: the main
+// parse, the pre-rename guard's re-parse (Script.verifyGenerated) and the
+// end-of-compile guard's (LSLParse.verify) each make one, as does every
+// attribution re-parse.  Loading meant stat-ing, reading and YAML-decoding the
+// whole 1MB-odd definitions cache every single time, which measured 17% of the
+// CPU of `go test ./script` -- more than the grammar parse -- and the garbage it
+// made cost considerably more than that again in allocator contention.  Two
+// things follow from doing it once instead: nothing is recomputed, and a stale
+// cache no longer means a network fetch PER LEXER.
+//
+// Sharing one table between compiles is what the commands already do -- elslc
+// and elslsim call definitions.Load themselves and pass the result to every
+// compile in the run -- and it is safe for the same reason: the table is
+// read-only after load (scope.go and optimize-shrink.go only range over it), and
+// TestConcurrentParse exercises exactly this sharing under -race.
+//
+// Once per process, not once per cache mtime: a compile that read one
+// definitions table for its main parse and a different one for the guard that
+// re-checks its output would be comparing two languages.  definitions.Source and
+// definitions.Cache are set at init and never written, so there is no second
+// answer to give.
+var defaultDefinitions = sync.OnceValues(func() (*definitions.Definitions, error) {
+	return definitions.Load(definitions.Source, definitions.Cache, time.Hour*24)
+})
+
 func newLexer(output io.Writer, path string, data []byte, defs *definitions.Definitions) *yyLex {
 	if defs == nil {
 		var err error
-		defs, err = definitions.Load(definitions.Source, definitions.Cache, time.Hour*24)
+		defs, err = defaultDefinitions()
 		if err != nil {
 			fmt.Fprintf(os.Stderr,
 				"elsl: cannot load LSL definitions: %v\n"+
