@@ -21,6 +21,12 @@ package script_test
 // the only assertion that proves the prefix reaches chat rather than merely
 // appearing in the tree.  Comparing the emitted text as well is what catches a
 // transform that stops firing but leaves behaviour unchanged.
+//
+// What is here is the half of the contract a hand-written expectation can state:
+// that the difference the transform makes is the RIGHT one, down to the bytes
+// that reach chat.  The other half -- that there is no OTHER difference, which
+// is the goal the implementation is held to -- cannot be written out by hand and
+// is measured over a corpus in addkey_goal_test.go.
 
 import (
 	"bytes"
@@ -232,4 +238,118 @@ func TestAddLLOwnerSayPrefixTwice(t *testing.T) {
 // be written on one line, matching what the test_cases harness does.
 func collapse(s string) string {
 	return strings.Join(strings.Fields(s), " ")
+}
+
+// TestAddLLOwnerSayPrefixRejectsNUL pins the one and only treatment the prefix
+// receives.  It is LSL SOURCE text and is used verbatim, so `\\` and `\"` reach
+// the emitted literal as the caller wrote them -- see
+// TestAddLLOwnerSayPrefixIsSourceText.  NUL is the exception: LSL has no escape
+// that spells one, so it cannot be what a caller meant, and a raw NUL inside the
+// emitted literal is not a program.
+//
+// The tree must also be left alone.  A rejected prefix that had already
+// rewritten half the calls would hand the consumer a script that is neither
+// transformed nor untouched, and the error would not tell it which.
+func TestAddLLOwnerSayPrefixRejectsNUL(t *testing.T) {
+	const src = `default { state_entry() { llOwnerSay("a"); llOwnerSay("b"); } }`
+	for _, prefix := range []string{"\x00", "P\x00: ", "P: \x00"} {
+		t.Run(strings.ReplaceAll(prefix, "\x00", "@"), func(t *testing.T) {
+			_, s := addKeyParse(t, "nul.lsl", src)
+			want := s.String()
+			err := s.AddLLOwnerSayPrefix(prefix)
+			if err == nil {
+				t.Fatalf("a prefix containing a NUL was accepted")
+			}
+			if !strings.Contains(err.Error(), "NUL") {
+				t.Errorf("error does not say what is wrong: %v", err)
+			}
+			if got := s.String(); got != want {
+				t.Errorf("a rejected prefix rewrote the script anyway:\nGot:  %q\nWant: %q", got, want)
+			}
+		})
+	}
+}
+
+// TestAddLLOwnerSayPrefixIsSourceText is the other side of the NUL rule: every
+// byte that is NOT a NUL goes through untouched, because the caller is writing
+// the contents of an LSL string literal and knows it.  A caller that wants a
+// backslash in chat writes `\\`, exactly as it would in the script it is
+// prefixing, and gets one -- not two.
+//
+// The comparison is against the chat of the RE-PARSED program, so it pins the
+// whole round trip rather than the tree: the emitted text has to be a legal
+// program AND mean what the caller asked for.
+func TestAddLLOwnerSayPrefixIsSourceText(t *testing.T) {
+	for _, tc := range []struct{ prefix, chat string }{
+		{`P: `, "P: x"},
+		{`a\"b `, `a"b x`},
+		{`back\\slash `, `back\slash x`},
+		{`both\"and\\ `, `both"and\ x`},
+		{``, "x"},
+	} {
+		t.Run(tc.prefix, func(t *testing.T) {
+			p, s := addKeyParse(t, "src.lsl", `default { state_entry() { llOwnerSay("x"); } }`)
+			if err := s.AddLLOwnerSayPrefix(tc.prefix); err != nil {
+				t.Fatal(err)
+			}
+			checkTreeInvariants(t, s)
+			_, chat := addKeyRun(t, p, "src.lsl", s)
+			if chat != tc.chat {
+				t.Errorf("chat:\nGot:  %q\nWant: %q", chat, tc.chat)
+			}
+		})
+	}
+}
+
+// TestAddLLOwnerSayPrefixErrorsOnFailedScript replaces
+// TestAddLLOwnerSayPrefixPanicsOnFailedScript, which pinned the panic as CURRENT
+// and UNDESIRABLE behaviour and said in its own failure message to assert the new
+// contract when it was fixed deliberately.  It was.
+//
+// Parse reports a fatal diagnostic and still returns a non-nil Result.Script, so
+// a consumer can and does reach this method with a broken tree.  What it gets
+// back must be an error it can name and report, not panic(bail) carrying an
+// UNEXPORTED value it cannot match on.
+//
+// The second fixture also pins the arity guard, which is what makes this
+// survivable at all: llOwnerSay() with no argument is E2008 and therefore fatal,
+// but the walk still runs over that tree, so without `len(Parameters) != 1` the
+// failure is an index-out-of-range from inside the compiler -- a runtime fault
+// the recover deliberately re-raises rather than reports.  This is a guard that
+// looks defensive and is in fact load-bearing.
+func TestAddLLOwnerSayPrefixErrorsOnFailedScript(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+	}{
+		{"a diagnostic anywhere in the script", `default { state_entry() { nosuchfunc(); llOwnerSay("x"); } }`},
+		{"llOwnerSay with no argument at all", `default { state_entry() { llOwnerSay(); } }`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := script.New(nil)
+			p.Pragmas = []string{"no-optimize"}
+			var out bytes.Buffer
+			r := p.Parse(&out, "failed.lsl", []byte(tc.src))
+			if !r.Fatal {
+				t.Fatalf("fixture should have failed to compile: %v", r.Errors)
+			}
+			if r.Script == nil {
+				t.Fatalf("fixture no longer yields a Script; the hazard this pins is gone")
+			}
+
+			err, raised := func() (err error, raised any) {
+				defer func() { raised = recover() }()
+				return r.Script.AddLLOwnerSayPrefix("P: "), nil
+			}()
+
+			if raised != nil {
+				t.Fatalf("AddLLOwnerSayPrefix panicked with %#v instead of returning an error; "+
+					"a consumer cannot name that value", raised)
+			}
+			if err == nil {
+				t.Fatalf("AddLLOwnerSayPrefix returned nil on a script that did not compile")
+			}
+			t.Logf("error: %v", err)
+		})
+	}
 }
