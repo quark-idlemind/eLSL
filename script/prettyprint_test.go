@@ -85,6 +85,16 @@ default { state_entry() { llOwnerSay((string)f()); } }`,
 		want: "$const A",
 		src: `$const A = 1 + 2;
 default { state_entry() { llOwnerSay((string)A); } }`,
+	}, {
+		// $init is the one on this list that is CODE rather than a
+		// declaration: dropping it removes statements the script was going to
+		// run, not just a name.  It reached the emitter as an empty string for
+		// the same reason as the rest -- CollectInits, which would have moved
+		// it into state_entry, lives in Translate.
+		name: "init",
+		want: "$init",
+		src: `$init { llOwnerSay("from init"); }
+default { state_entry() { llOwnerSay("x"); } }`,
 	}} {
 		t.Run(tc.name, func(t *testing.T) {
 			// parse returns e.Message, which carries the text but not the
