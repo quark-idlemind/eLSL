@@ -302,3 +302,55 @@ func TestVerifyAttributesToSource(t *testing.T) {
 		t.Fatalf("error should be tagged as an elslc defect, got %q", res.Errors[0].Message)
 	}
 }
+
+// TestLineTagInternalSentinel pins the fix for the `#line -2` defect.
+//
+// initScope stamps every symbol it manufactures in Go with the pseudo-position
+// `~`:-1 -- a sentinel for "came from the injected prologue, has no source
+// line" -- and the builtinConstants (SEPARATOR and friends) are among them.
+// lineTag emits origin-1, so treating that sentinel as a number produced
+// `#line -2`, a directive the lexer rejects.  Anything not positive is not a
+// source line and must get no tag at all.
+func TestLineTagInternalSentinel(t *testing.T) {
+	c := &StringConstant{Val: "\001"}
+	yy := c.YYp()
+	yy.file = "~"
+	yy.line = -1
+	if tag := lineTag(c); tag != "" {
+		t.Fatalf("prologue node (line -1) must get no tag, got %q", tag)
+	}
+}
+
+// TestBuiltinConstNoBadDirective is the end-to-end proof, and the minimised
+// form of the elsl-library/timer/timer-test.lsl failure: a forward-declared
+// function whose prototype is correctly not emitted makes the output fail the
+// re-parse, and folding SEPARATOR plants a prologue-sourced node in that same
+// output.  Before the fix the attribution pass tagged that node `#line -2`,
+// E6004'd on its own directive, and -- E6004 being fatal, so locate() returned
+// before running the front end -- reported that in place of the real
+// CheckUndefined diagnostic, at a position in the nonexistent file `~`.
+func TestBuiltinConstNoBadDirective(t *testing.T) {
+	p := New(nil)
+	src := "foo(string s);\ndefault { touch_start(integer n) { foo(SEPARATOR); } }\n"
+	var out bytes.Buffer
+	r := p.Parse(&out, "m.lsl", []byte(src))
+	if !r.Fatal || len(r.Errors) == 0 {
+		t.Fatal("a call to an undefined function must be reported")
+	}
+	for _, e := range r.Errors {
+		if e.Code == E6004 {
+			t.Fatalf("attribution emitted a directive it cannot itself read: %v", e)
+		}
+		if e.File == "~" || e.Line < 0 {
+			t.Fatalf("error attributed to a non-source position: %s:%d", e.File, e.Line)
+		}
+	}
+	e := r.Errors[0]
+	if e.Code != E1037 || e.File != "m.lsl" || e.Line != 2 {
+		t.Fatalf("want E1037 at m.lsl:2, got %d at %s:%d (%s)",
+			e.Code, e.File, e.Line, e.Message)
+	}
+	if !strings.Contains(e.Message, "foo: undefined") {
+		t.Fatalf("the real diagnostic must survive attribution, got %q", e.Message)
+	}
+}
