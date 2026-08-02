@@ -124,7 +124,18 @@ func TestWalkAllocatesTheChainOnce(t *testing.T) {
 // of a compile's ~130 walks.
 //
 // Bytes rather than allocation COUNT, since that is the quantity the mistake
-// moves: one allocation of 32KB counts the same as one of 512 bytes.
+// moves: one allocation of 32KB counts the same as one of 512 bytes.  And bytes
+// are not a proxy here, they are the cost: make() zeroes the whole capacity, so
+// a walk pays memclr on chainCap*16 bytes whether the depth uses them or not --
+// which is why raising the constant to 512 costs 14% of a corpus compile for
+// 0.06% fewer allocations (the table at chainCap).
+//
+// THE BOUND IS AN ABSOLUTE NUMBER ON PURPOSE.  Deriving it from chainCap -- say
+// `per > 2*chainCap*16` -- reads like the tidier test and disarms it completely:
+// it would then scale with whatever constant it is handed, and pass at 4096 as
+// happily as at 64.  A test whose expectation moves with the value under test
+// has no opinion about that value.  2048 is calibrated so that the NEXT doubling
+// fails (128 measures 2304), and it was mutation-checked at 128, 256 and 512.
 func TestChainPreSizeIsNotOversized(t *testing.T) {
 	var out bytes.Buffer
 	r := New(nil).Parse(&out, "size.lsl", []byte(censusScript))
