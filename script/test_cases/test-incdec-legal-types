@@ -1,0 +1,199 @@
+// The operand types Second Life ACCEPTS for ++ and --, and what it does with them.
+//
+// Measured in live SL 2026-08-02, 51 cells, one compilation per cell:
+// LOCAL/inworld-tasks/M3-results.md, probe in LOCAL/inworld-tasks/M3-probe/.
+// See LOCAL/open/M3.md.
+//
+// SL accepts ++/-- on integer and float ONLY, plus a vector or rotation
+// COMPONENT -- which is not a fourth case but the float case again, since v.x is
+// a float lvalue.  string, key, list, vector and rotation are rejected in all
+// four forms with "ERROR : Type mismatch".  There is no dependence on prefix vs
+// postfix, statement vs expression, or global vs local vs parameter.
+//
+// This file pins the ACCEPTED half -- the behaviour a type check added to
+// BasicChecks' *Prefix/*Postfix arms must not break.  It is green today and must
+// stay green.  The REJECTED half is in test-pending-fixes, block G02, as SKIP
+// cases: elslc accepts all twenty and emits them for SL to refuse at upload.
+//
+// The reason this file exists at all is that allowedOps' increment rows are
+// INTEGER-only, so the obvious one-line fix -- point the existing lookup at the
+// existing row -- rejects every case below.
+
+// ---------------------------------------------------------------- integer
+
+NAME:	the four integer increment forms all fold
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = 1;  ++a;  llOwnerSay((string)a);
+	        integer b = 1;  --b;  llOwnerSay((string)b);
+	        integer c = 1;  c++;  llOwnerSay((string)c);
+	        integer d = 1;  d--;  llOwnerSay((string)d);
+	    }
+	}
+RESULT:
+	2
+	0
+	2
+	0
+
+// ---------------------------------------------------------------- float
+//
+// The cell the whole task was blocked on.  SL accepts every one of these; a
+// check consulting {INC_OP, INTEGER, 0} as it stands today would reject them.
+// The printed values are SL's, not the simulator's: measured 2026-08-02.
+
+NAME:	the four float increment forms all fold
+INPUT:
+	default {
+	    state_entry() {
+	        float a = 1.0;  ++a;  llOwnerSay((string)a);
+	        float b = 1.0;  --b;  llOwnerSay((string)b);
+	        float c = 1.0;  c++;  llOwnerSay((string)c);
+	        float d = 1.0;  d--;  llOwnerSay((string)d);
+	    }
+	}
+RESULT:
+	2.000000
+	0.000000
+	2.000000
+	0.000000
+
+// The entry's own example, and the reason the fix cannot be one line.
+NAME:	incrementing a float folds to the constant SL prints
+INPUT:
+	default {
+	    state_entry() {
+	        float f = 1.0;
+	        ++f;
+	        llOwnerSay((string)f);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("2.000000");
+	    }
+	}
+
+// The delta is 1.0 applied as float arithmetic, not an integer step: SL prints
+// 1.100000 for this, measured.
+NAME:	a float increment adds exactly one to a non-integral value
+INPUT:
+	default {
+	    state_entry() {
+	        float h = $no_fold(0.1);
+	        h++;
+	        llOwnerSay((string)h);
+	    }
+	}
+RESULT:
+	1.100000
+
+// Prefix yields the NEW value and postfix the OLD one for float, exactly as for
+// integer.  Every line here is a value SL printed.
+NAME:	prefix and postfix differ for float the way they do for integer
+INPUT:
+	default {
+	    state_entry() {
+	        float f = $no_fold(1.5);
+	        ++f;
+	        llOwnerSay((string)f);
+	        llOwnerSay((string)(f++));
+	        llOwnerSay((string)f);
+	        llOwnerSay((string)(++f));
+	        llOwnerSay((string)f);
+	        f--;
+	        llOwnerSay((string)f);
+	        llOwnerSay((string)(f--));
+	        llOwnerSay((string)f);
+	    }
+	}
+RESULT:
+	2.500000
+	2.500000
+	3.500000
+	4.500000
+	4.500000
+	3.500000
+	3.500000
+	2.500000
+
+// ---------------------------------------------------------------- components
+//
+// A component needs no allowedOps row of its own -- v.x and r.s have type FLOAT,
+// so the FLOAT row covers them, PROVIDED the check looks at the operand
+// expression's type and not at the base variable's declared type.  Looking at
+// the base rejects ++v.x, which SL accepts.  That is the one way to get the fix
+// wrong that the measurement can pre-empt, so it is pinned here.
+
+NAME:	every vector and rotation component accepts every increment form
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = $no_fold(<1.5, 2.5, 3.5>);
+	        ++v.x;
+	        v.y++;
+	        --v.z;
+	        llOwnerSay((string)v);
+	        rotation r = $no_fold(<1.5, 2.5, 3.5, 4.5>);
+	        ++r.x;
+	        r.y++;
+	        --r.z;
+	        ++r.s;
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	<2.50000, 3.50000, 2.50000>
+	<2.50000, 3.50000, 2.50000, 5.50000>
+
+// A component postfix keeps the old value, like any other float.
+NAME:	a component postfix increment yields the old value
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = $no_fold(<1.5, 2.5, 3.5>);
+	        llOwnerSay((string)(v.y++));
+	        llOwnerSay((string)v);
+	        rotation r = $no_fold(<1.5, 2.5, 3.5, 4.5>);
+	        llOwnerSay((string)(r.x--));
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	2.500000
+	<1.50000, 3.50000, 3.50000>
+	1.500000
+	<0.50000, 2.50000, 3.50000, 4.50000>
+
+// ---------------------------------------------------------------- scope
+//
+// SL's verdict is a function of the operand's TYPE and nothing else: global,
+// local, function parameter and event parameter all behave identically.  Ten
+// cells measured, no scope dependence found.  So the check needs no notion of
+// where the operand lives.
+
+NAME:	globals and parameters increment the same as locals
+INPUT:
+	integer GI = 1;
+	float GF = 1.0;
+	vector GV = <1.5, 2.5, 3.5>;
+	f(integer p, float q, vector w) {
+	    ++p;
+	    q++;
+	    ++w.x;
+	    llOwnerSay((string)p + " " + (string)q + " " + (string)w);
+	}
+	default {
+	    state_entry() {
+	        ++GI;
+	        GF++;
+	        ++GV.x;
+	        llOwnerSay((string)GI + " " + (string)GF + " " + (string)GV);
+	        f($no_fold(1), $no_fold(1.0), $no_fold(<1.5, 2.5, 3.5>));
+	    }
+	}
+RESULT:
+	2 2.000000 <2.50000, 2.50000, 3.50000>
+	2 2.000000 <2.50000, 2.50000, 3.50000>
