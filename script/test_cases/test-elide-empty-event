@@ -1,0 +1,61 @@
+// Current behaviour of the `%` empty-event elision, pinned.
+//
+// Measured in live Second Life 2026-08-02 (LOCAL/inworld-tasks/S4-results.md):
+//
+//   * `default { }` is `(1, 0) : ERROR : Syntax error` in SL, and so is
+//     `state two { }` -- a state with no handlers at all is not a state.
+//   * a state with ONE handler is fine whatever the handler is, including an
+//     empty `state_entry()` and including a handler that is not state_entry.
+//
+// So eliding the LAST handler out of a state produces a file Second Life will
+// not compile, and elslc does exactly that today.
+//
+// The suite runs with the emitted-code guard forced on, so here the fault
+// surfaces as an INTERNAL ERROR -- which is the right shape of complaint from
+// a compiler that has emitted invalid code, and is what the first two cases
+// pin.  It is not what a user sees: `verify-output` is off in the shipping
+// CLI, so `elslc --norc` prints `default {\n}` and exits 0, and SL refuses it.
+// The cases asserting a proper diagnostic instead are in test-pending-fixes,
+// marked SKIP.
+//
+// The third case is the safe shape and is correct: the state keeps a handler,
+// so the output is valid LSL.  It is here beside the other two because the
+// difference between them is the whole of the rule.
+//
+// The elision is NOT behaviour-preserving even in the safe shape when the
+// handler is a touch handler or `money`: measured in SL, an EMPTY touch_start,
+// touch, touch_end or money handler in the state the script is running sets
+// the object's HANDLE_TOUCH / TAKES_MONEY flag, and eliding it clears the flag
+// -- the object stops showing a hand cursor, or loses its Pay option.  That is
+// why the `%` prefix is opt-in and why an automatic pass must never touch
+// those four names.  See S4-results.md.
+
+NAME:	current-not-desirable: eliding the only handler of default emits default { }
+INPUT:
+	default {
+		%state_entry() { }
+	}
+ERROR:
+	generated code failed to re-parse
+
+NAME:	current-not-desirable: eliding the only handler of a named state emits state two { }
+INPUT:
+	default {
+		state_entry() { state two; }
+	}
+	state two {
+		%state_entry() { }
+	}
+ERROR:
+	generated code failed to re-parse
+
+NAME:	eliding a handler out of a state that keeps another is fine
+INPUT:
+	default {
+		state_entry() { llOwnerSay("hi"); }
+		%touch_start(integer n) { }
+	}
+OUTPUT:
+	default {
+		state_entry() { llOwnerSay("hi"); }
+	}

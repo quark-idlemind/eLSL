@@ -481,3 +481,240 @@ INPUT:
 ERROR:
 	cannot be represented as a global initializer
 SKIP:
+
+// ------------------------------------------------- C13, continued (live-SL block)
+//
+// Appended after the live measurement, 2026-08-02, 127 cells in Second Life --
+// LOCAL/inworld-tasks/C13-results.md.  The C13 block above already holds the one
+// case the entry described (`if (l || 1)`); these are the shapes the measurement
+// ADDED, and they are kept here rather than merged into that block so that this
+// branch and the other in-world branches touching this file merge cleanly.
+//
+// WHAT SL SAID.  Its `&&`, `||` and `!` are integer-only with no exceptions:
+// all 78 non-integer operand cells are `ERROR : Type mismatch` -- float, string,
+// key, list, vector, rotation; left operand and right; constant other operand or
+// runtime; deciding constant or not.  So C13's premise is VERIFIED: `--std` does
+// accept source real SL rejects.  It is also five times wider than filed -- 30
+// cells, four binary shapes (`x && 0`, `0 && x`, `x || 1`, `1 || x`) and `!x`,
+// over six types.
+//
+// AND FOLD ORDER IS NOT THE ONLY ERASER.  SL type-checks dead code -- a dead
+// branch, an uncalled function, an unentered state -- and elslc compiles none of
+// it, so ELISION erases the same refusals.  That is why moving the standard() arm
+// earlier within Rewrite would not fix this: by the time any part of Rewrite runs
+// the branch and the function are already gone.  The check has to run over the
+// tree as parsed.
+//
+// The candidate list the entry left open ("the same shape presumably applies to
+// other refusals that live in Rewrite") is now closed: `standard()` has 39 call
+// sites, 15 in lex.go and 22 in grammar.go which all fire during the read and the
+// parse and are structurally immune, and exactly two inside Optimize --
+// fixBoolBinop (E3018) and coerceStringConcat (E3008, optimize-check.go:776).
+// Both have the defect; the E3008 case is below.
+//
+// SEVERITY: missing diagnostic, not miscompile.  Every emitted program here is
+// valid standard LSL that compiles and runs correctly in SL; what the user loses
+// is the warning, and finds out from SL's own compiler.  C13-results.md section 8
+// recommends dropping C13 from P1 to P4.
+//
+// Current behaviour for every case below is pinned in test-bool-coerce-operands,
+// each marked current-not-desirable.
+
+// The && half, which the entry's own example makes look absent: `if (l && 1)` IS
+// refused today, but only because 1 is the && constant that does not decide.
+NAME:	standard mode should refuse a list operand of && against a deciding constant
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        list l = [1];
+	        if (l && 0) {
+	            llOwnerSay("y");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+ERROR:
+	&& with a list operand is an eLSL extension
+SKIP:
+
+// Not fold order: there is no check here to erase.  fixNotPrefix performs the
+// identical eLSL coercion for `!` and has NO standard() arm at all, so no `!`
+// operand of any type is ever refused.  It needs one, with the same message shape.
+NAME:	standard mode should refuse the not-prefix on a list operand
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        list l = llGetObjectDetails(llGetKey(), [1]);
+	        if (!l) {
+	            llOwnerSay("y");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+ERROR:
+	! with a list operand is an eLSL extension
+SKIP:
+
+// The elision half.  SL refuses both of these -- `(8, 22)` and
+// `(4, 14) : ERROR : Type mismatch` -- and a control with the same violation live
+// confirms SL is not merely being lenient about unreachable code.
+NAME:	standard mode should refuse a boolean-operand violation inside a dead branch
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        list l = [1];
+	        integer n = llGetUnixTime();
+	        if (0) {
+	            if (l || n) {
+	                llOwnerSay("y");
+	            }
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+ERROR:
+	|| with a list operand is an eLSL extension
+SKIP:
+
+NAME:	standard mode should refuse a boolean-operand violation in an uncalled function
+INPUT:
+	#pragma standard
+	f() {
+	    list l = [1];
+	    integer n = llGetUnixTime();
+	    if (l || n) {
+	        llOwnerSay("y");
+	    }
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay("done");
+	    }
+	}
+ERROR:
+	|| with a list operand is an eLSL extension
+SKIP:
+
+// The SECOND optimizer-resident refusal, E3008.  coerceStringConcat also runs only
+// from inside Optimize, so elision erases it identically.  SL refuses this source
+// at `(7, 31) : ERROR : Type mismatch`.
+NAME:	standard mode should refuse an implicit string conversion inside a dead branch
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        integer n = llGetUnixTime();
+	        if (0) {
+	            llOwnerSay("n=" + n);
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+ERROR:
+	implicit conversion of integer to string is an eLSL extension
+SKIP:
+
+// ------------------------- the not-prefix on a float or key operand (found by C13)
+//
+// NOT a --std issue and worse than one: this is ENHANCED mode, exit 0, and the
+// EMITTED OUTPUT does not compile in SL.  fixNotPrefix has arms for STRING, LIST,
+// VECTOR and QUATERNION and falls through SILENTLY for FLOAT and KEY, and
+// allowedOps has no row governing prefix `!` at all -- so `!f` and `!k` are
+// neither lowered nor refused.  elslc prints them back verbatim in every mode and
+// SL says `(4, 14) : ERROR : Type mismatch`.  Measured in world against elslc's
+// own output, not against the source.
+//
+// `!` is also mistyped as returning the operand's type: `integer a = !f;` is
+// E2004 "integer initialized with float".
+//
+// Both cases assert a DIAGNOSTIC, because that answer is right whatever the
+// maintainer decides.  For FLOAT a lowering is also available and may be
+// preferred -- `!f` -> `f == 0.0`, which matches SL's own `if (f)` truth (0.0
+// false, every other value true) -- in which case convert that case to an OUTPUT
+// case.  For KEY there is NO correct expression lowering: measured, a key's truth
+// in SL is "is a valid non-null UUID", so `"not-a-key"` is FALSE while
+// `k != NULL_KEY` and `k != ""` both give 1.  The only standard-LSL spellings of a
+// key's truth are the bare condition `if (k)` and a branch inversion, so the key
+// case must stay a diagnostic unless fixNotPrefix can rewrite the enclosing
+// statement.
+//
+// Current behaviour is pinned in test-bool-coerce-operands, "the not-prefix on a
+// float or key operand is emitted verbatim".
+NAME:	the not-prefix on a float operand should not be emitted verbatim
+INPUT:
+	default {
+	    state_entry() {
+	        float f = llGetTime();
+	        if (!f) {
+	            llOwnerSay("f");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+ERROR:
+	invalid type combination
+SKIP:
+
+NAME:	the not-prefix on a key operand should not be emitted verbatim
+INPUT:
+	default {
+	    state_entry() {
+	        key k = llGetOwner();
+	        if (!k) {
+	            llOwnerSay("k");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+ERROR:
+	invalid type combination
+SKIP:
+
+// ----------------------------------------------------------------------- S4
+//
+// The `%` empty-event elision can empty a state, and a state with no handlers
+// at all is a SYNTAX ERROR in Second Life.  Measured 2026-08-02 in live SL
+// (LOCAL/inworld-tasks/S4-results.md):
+//
+//     default { }            (1, 0) : ERROR : Syntax error
+//     state two { }          (7, 0) : ERROR : Syntax error
+//     default { state_entry() { } }        compiles
+//     default { timer() { } }              compiles
+//
+// so a state must keep at least one handler, and it does not matter which.
+// elslc emits `default {\n}` for `default { %state_entry() { } }`, exit 0, and
+// SL refuses its output -- confirmed in world against elslc's own bytes, not
+// against the source.  The emitted-code guard DOES catch it, but only with
+// `#pragma verify-output`, which the shipping CLI does not set; the suite
+// forces it on, so what the harness sees is an internal error rather than the
+// silent bad output a user gets.
+//
+// The wanted behaviour is a user-facing diagnostic (or, equally acceptable to
+// the measurement, simply not eliding the last handler).  Both cases below
+// assert a diagnostic, because that answer is right whichever the maintainer
+// picks.
+//
+// Current behaviour is pinned in test-elide-empty-event.
+NAME:	eliding the only handler of default should not empty the state
+INPUT:
+	default {
+		%state_entry() { }
+	}
+ERROR:
+	state with no handlers
+SKIP:
+
+NAME:	eliding the only handler of a named state should not empty the state
+INPUT:
+	default {
+		state_entry() { state two; }
+	}
+	state two {
+		%state_entry() { }
+	}
+ERROR:
+	state with no handlers
+SKIP:

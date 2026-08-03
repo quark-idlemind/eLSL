@@ -199,7 +199,12 @@ ERROR:
 //
 // It is not a miscompile -- the emitted program is valid standard LSL, and a
 // side-effecting operand is still evaluated -- but it means --std conformance
-// depends on whether an unrelated fold fires first.  Filed as a bug.
+// depends on whether an unrelated fold fires first.  Filed as a bug (C13).
+//
+// MEASURED IN LIVE SL 2026-08-02 (LOCAL/inworld-tasks/C13-results.md, 127 cells):
+// SL refuses this source, `(5, 18) : ERROR : Type mismatch`, so --std really is
+// accepting a non-conforming program.  SL's && , || and ! are integer-only with no
+// exceptions at all -- both operand positions, constant or not, deciding or not.
 NAME:	standard mode currently accepts a list operand of || against a constant
 INPUT:
 	#pragma standard
@@ -310,6 +315,216 @@ OUTPUT:
 	        if (r == <0, 0, 0, 1>) {
 	            llOwnerSay("r");
 	        }
+	        llOwnerSay("done");
+	    }
+	}
+
+// ------------------------------------------ what live SL settled about all of this
+//
+// 127 cells in Second Life, 2026-08-02: LOCAL/inworld-tasks/C13-results.md.  Three
+// facts came back, and each pins something this file could not decide from the
+// inside.
+//
+//  1. SL's `&&`, `||` and `!` are INTEGER-ONLY, with no exception whatever.  All 78
+//     non-integer operand cells are `ERROR : Type mismatch` -- float, string, key,
+//     list, vector, rotation; left operand and right; constant other operand or
+//     runtime; deciding constant or not.  So every eLSL coercion in this file is a
+//     real extension, and every case where --std lets one through is a real hole.
+//
+//  2. SL's conditional CONTEXT -- if, while, for, do/while -- accepts EVERY type.
+//     `if (s)` is legal LSL.  So elslc passing a bare non-integer condition through
+//     untouched is CORRECT, not a gap, and must stay that way.
+//
+//  3. The SENSE of every coercion matches SL's own conditional truth, type by type:
+//     "" false, [] false, ZERO_VECTOR false, and -- the one that could have been
+//     wrong -- rotation zero is ZERO_ROTATION `<0,0,0,1>` (false) while all-zeros
+//     `<0,0,0,0>` is TRUE.  ToBool and fixNotPrefix already compare against
+//     `<0, 0, 0, 1>`.
+//
+// Also measured, and it is why no key arm should ever be added to ToBool: a key's
+// truth in SL is "is a valid non-null UUID".  `"not-a-key"` is a non-empty string
+// and it is FALSE, so neither `k != NULL_KEY` nor `k != ""` is a correct lowering.
+
+// The `&&` half of the fold-order hole, which the || case above makes look absent.
+// `if (l && 1)` is refused (case earlier in this file) only because 1 is the &&
+// constant that does NOT decide.  With 0 it decides, the fold fires first, and the
+// same violation goes through.  CURRENT BEHAVIOUR, NOT DESIRABLE; SL refuses this
+// source.  The desired behaviour is a SKIP case in test-pending-fixes.
+NAME:	standard mode currently accepts a list operand of && against a deciding constant
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        list l = [1];
+	        if (l && 0) {
+	            llOwnerSay("y");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("done");
+	    }
+	}
+
+// fixNotPrefix performs the identical eLSL coercion for `!` and has NO standard()
+// arm at all, so --std accepts every non-integer `!` operand.  This is NOT the
+// fold-order defect -- there is no check here to be erased -- and no reordering
+// fixes it.  CURRENT BEHAVIOUR, NOT DESIRABLE; SL refuses `!l`,
+// `(6, 14) : ERROR : Type mismatch`.
+//
+// The operand has to be opaque or it folds before Rewrite sees it, and $no_fold is
+// itself refused in standard mode, so an ll-call supplies the opacity here.
+NAME:	standard mode currently accepts the not-prefix on a list operand
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        list l = llGetObjectDetails(llGetKey(), [1]);
+	        if (!l) {
+	            llOwnerSay("y");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list l = llGetObjectDetails(llGetKey(), (list)1);
+	        if (l == []) {
+	            llOwnerSay("y");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+
+// CORRECT, and pinned so nobody "fixes" it.  A bare non-integer condition is passed
+// through untouched in every mode, and SL accepts it -- if, while, for and do/while
+// all take a condition of any type.  Adding a coercion here would cost bytecode for
+// nothing; adding a --std refusal here would reject valid standard LSL.
+NAME:	a bare non-integer condition is passed through, and standard LSL allows it
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        string s = llGetObjectDesc();
+	        list l = llGetObjectDetails(llGetKey(), [1]);
+	        if (s) {
+	            llOwnerSay("s");
+	        }
+	        while (l) {
+	            llOwnerSay("l");
+	            l = [];
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string s = llGetObjectDesc();
+	        list l = llGetObjectDetails(llGetKey(), (list)1);
+	        if (s) {
+	            llOwnerSay("s");
+	        }
+	        while (l) {
+	            llOwnerSay("l");
+	            l = [];
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+
+// CURRENT BEHAVIOUR, NOT DESIRABLE, and the worst thing in this file: fixNotPrefix
+// has arms for STRING, LIST, VECTOR and QUATERNION and falls through SILENTLY for
+// FLOAT and KEY, while allowedOps has no row governing prefix `!` at all.  So `!f`
+// and `!k` are neither lowered nor refused -- they are emitted VERBATIM, exit 0, in
+// enhanced mode as well as --std and --noopt -- and SL refuses elslc's own output,
+// `(4, 14) : ERROR : Type mismatch`.  Measured in world.
+//
+// `!` is also mistyped: `integer a = !f;` is E2004 "integer initialized with float",
+// so elslc believes `!` returns its operand's type.
+NAME:	the not-prefix on a float or key operand is emitted verbatim
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        float f = llGetTime();
+	        key k = llGetOwner();
+	        if (!f) {
+	            llOwnerSay("f");
+	        }
+	        if (!k) {
+	            llOwnerSay("k");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float f = llGetTime();
+	        key k = llGetOwner();
+	        if (!f) {
+	            llOwnerSay("f");
+	        }
+	        if (!k) {
+	            llOwnerSay("k");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+
+// CURRENT BEHAVIOUR, NOT DESIRABLE.  Fold order is not the only thing that can erase
+// a --std refusal: SL type-checks dead code and elslc does not compile it, so
+// DEAD-CODE ELIMINATION carries the violation away as well.  Measured: SL refuses
+// each of these, `(8, 22)` and `(4, 14) : ERROR : Type mismatch`, and a control with
+// the same violation live confirms SL is not simply being lenient.
+//
+// This is why moving the standard() arm earlier inside Rewrite would not fix C13.
+// The check has to run over the tree as parsed, before any transform.
+NAME:	standard mode currently accepts a violation inside a dead branch
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        list l = [1];
+	        integer n = llGetUnixTime();
+	        if (0) {
+	            if (l || n) {
+	                llOwnerSay("y");
+	            }
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("done");
+	    }
+	}
+
+NAME:	standard mode currently accepts a violation inside an uncalled function
+INPUT:
+	#pragma standard
+	f() {
+	    list l = [1];
+	    integer n = llGetUnixTime();
+	    if (l || n) {
+	        llOwnerSay("y");
+	    }
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
 	        llOwnerSay("done");
 	    }
 	}
