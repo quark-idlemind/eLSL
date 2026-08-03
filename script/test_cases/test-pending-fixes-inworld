@@ -1,0 +1,129 @@
+// Tests for findings made by compiling elslc's OUTPUT with Second Life's own
+// compiler -- the I3 leg, LOCAL/slgate.  Held as SKIP for the same reason as
+// test-pending-fixes: filed, unfixed, and ready the moment someone starts.
+//
+// This file is separate only because the task that produced it was not allowed
+// to edit existing files under script/.  It belongs merged into
+// test-pending-fixes; nothing here needs its own file.
+//
+// Every case FAILS against current main by design, and every one of them
+// asserts a diagnostic that does not exist yet.  What makes them worth writing
+// down is that the compiler is SILENT on all of them -- exit 0, no warning, in
+// every mode -- and Second Life then refuses the bytes elslc printed.  So a
+// script that compiles cannot be uploaded, and nothing in elslc's output points
+// at why.
+//
+// The SL verdicts quoted are measured, live, 2026-08-03.  Full evidence in
+// LOCAL/inworld-tasks/I3-results.md; reductions in LOCAL/slgate/regress/.
+//
+// To work on one: delete its SKIP: line and the case runs.
+//
+// Cross-references are to Tasks.md.
+
+// ---------------------------------------------------------------------- C19
+//
+// `++`, `--`, `~` and unary `-` have no operand type check at all: allowedOps
+// has no row for any of them, so the operand type is never consulted and the
+// expression is printed as written.  Second Life takes `++`/`--` on integer and
+// float ONLY, `~` on integer only, and unary `-` on integer, float, vector and
+// rotation.
+//
+// Measured: of 49 type-by-operator cells elslc accepts 45, and SL refuses 34 of
+// those 45 with `ERROR : Type mismatch` at the operator.
+//
+// One fix with C17, which is the `!` column of the same table.
+NAME:	incrementing a vector should be refused, not emitted
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <1.0, 2.0, 3.0>;
+	        ++v;
+	        llOwnerSay((string)v);
+	    }
+	}
+ERROR:
+	++ requires an integer or float operand
+SKIP:
+
+NAME:	decrementing a string should be refused, not emitted
+INPUT:
+	default {
+	    state_entry() {
+	        string s = "a";
+	        --s;
+	        llOwnerSay(s);
+	    }
+	}
+ERROR:
+	-- requires an integer or float operand
+SKIP:
+
+NAME:	complementing a float should be refused, not emitted
+INPUT:
+	default {
+	    state_entry() {
+	        float f = 1.5;
+	        f = (float)(~f);
+	        llOwnerSay((string)f);
+	    }
+	}
+ERROR:
+	~ requires an integer operand
+SKIP:
+
+// ---------------------------------------------------------------------- C20
+//
+// An event handler's parameter types are compared with key and string treated
+// as interchangeable, because they convert freely in expressions.  Second Life
+// matches an event signature EXACTLY, and answers `Syntax error` at the first
+// parameter whose type is wrong -- with the types changed it is not a
+// recognised event at all.
+//
+// The definitions table is correct: listen(integer channel, string name, key
+// id, string msg).  It is the comparison that is lenient.  E2011 is the
+// diagnostic that should fire and does not.
+//
+// NOTE five existing cases declare `listen(integer, string, string, key)` and
+// pass only because of this hole -- test-elide/assignment-17 and -18,
+// test-switch/switch9 and switch10, test-unused-params/event-unchanged.  They
+// are not valid LSL.  Correct them in the same change.
+NAME:	a listen handler with key and string swapped should be refused
+INPUT:
+	default {
+	    listen(integer c, string n, string m, key i) {
+	        llOwnerSay(m);
+	    }
+	}
+ERROR:
+	E2011
+SKIP:
+
+NAME:	a dataserver handler with key and string swapped should be refused
+INPUT:
+	default {
+	    dataserver(string queryid, key data) {
+	        llOwnerSay((string)data);
+	    }
+	}
+ERROR:
+	E2011
+SKIP:
+
+// ---------------------------------------------------------------------- C18
+//
+// A state whose only handler is elided emits `default {\n}`, which is not a
+// form the language has: SL answers `(1, 0) : ERROR : Syntax error`, and a bare
+// `default { }` written by hand is refused identically.
+//
+// elslc's own emitted-code re-parse DOES catch this -- and it is off in the
+// shipping CLI, which is why it reached a release.  So this case passes today
+// in the suite (where verify-output is forced on) and fails for a user.  It is
+// here as the assertion a fix should satisfy in BOTH configurations: the error
+// should come from the pass that emptied the state, not from a self-check that
+// most compiles do not run.
+NAME:	a state emptied by elision should be refused before it is printed
+INPUT:
+	default { %state_entry() { } }
+ERROR:
+	has no handlers left
+SKIP:
