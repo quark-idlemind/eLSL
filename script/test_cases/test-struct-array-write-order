@@ -232,7 +232,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3041
+	E3032
 	arr[next()].N: the array index `next()` may have a side effect
 	move it into the loop body and index with a local integer assigned there
 
@@ -260,5 +260,5 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3041
+	E3032
 	arr[next()]: the array index `next()` may have a side effect

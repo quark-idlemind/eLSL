@@ -1298,7 +1298,7 @@ to produce, which is the state C28 was filed against.
 Where the index temp CANNOT be placed at all is a loop condition or a `for`
 clause: the enclosing statement is then the LOOP, so the index would be
 evaluated once before the first iteration and every iteration would address the
-entry that one named (E3041).  This is `structCompRepeatsEval`'s question asked
+entry that one named (E3032).  This is `structCompRepeatsEval`'s question asked
 of the index rather than of a component read, and it has no answer --
 `for (i = 0; i < 2; arr[next()].N = 7) i++;` hoisted `next()` above the loop and
 wrote entry 0 twice, silently, since the emitted LSL is valid.  The capture is
@@ -1325,7 +1325,7 @@ Three things make the rewrite safe, and each is a way it could be got wrong:
 - **Only where the value is discarded.**  What the rewrite leaves behind is an
   assignment to the backing LIST, so `x = s.N++` would see a list, not the old
   field value.  A statement of its own and the two `for` clauses qualify; an
-  operand position and a loop condition do not, and are refused (E3040) naming
+  operand position and a loop condition do not, and are refused (E3031) naming
   the local that does work.
 - **The index is still captured once.**  `structWriteOp` already counts `++` and
   `--` as writes, which is what tells `hoistStructArrayIndices` to capture

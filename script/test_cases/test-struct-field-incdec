@@ -171,7 +171,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3040
+	E3031
 	s.N++: a struct field's ++ cannot be used for its value
 	read s.N into a local variable, use and increment that, and assign it back to s.N
 
@@ -193,7 +193,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3040
+	E3031
 	--s.N: a struct field's -- cannot be used for its value
 
 NAME:	a struct field increment in a loop condition is refused
@@ -210,7 +210,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3040
+	E3031
 	s.N++: a struct field's ++ cannot be used for its value
 
 // A field type SL will not increment at all declines the rewrite and is lowered

@@ -831,7 +831,7 @@ func (s *Script) hoistStructArrayIndices() {
 			if sl != nil {
 				what = fmt.Sprintf("%v[%v]", sl.LHS, sl.Start)
 			}
-			owner.YYp().Errorf(E3041,
+			owner.YYp().Errorf(E3032,
 				"%s: the array index `%v` may have a side effect, and it has to be evaluated exactly once into a local -- but this is a loop condition or a for clause, where that local would be evaluated once for the whole loop; move it into the loop body and index with a local integer assigned there",
 				what, idx)
 			// Then capture it anyway, and do NOT return.  Every lowering
@@ -1194,7 +1194,7 @@ func structIncDecOperand(n Node) (KeyWord, *StructFieldRef, bool) {
 // temp and no second statement: the result is one expression, which is why a
 // `for` post clause is served here and refused there.  What it cannot serve is a
 // position that uses the ++'s VALUE, because the expression it becomes has the
-// value of the whole list (E3040).
+// value of the whole list (E3031).
 //
 // Only integer and float are rewritten.  Every other type SL refuses to ++ at
 // all -- string, key, vector, rotation and list all answer "ERROR : Type
@@ -1219,7 +1219,7 @@ func (s *Script) lowerStructIncDec(n Node, op KeyWord, ref *StructFieldRef) bool
 	}
 	if !incDecValueUnused(n) {
 		yy := n.YYp()
-		yy.Errorf(E3040,
+		yy.Errorf(E3031,
 			"%v: a struct field's %s cannot be used for its value, because the field is a list element and the %s lowers to `%v = %v %c 1`, whose value is the whole list; read %v into a local variable, use and %s that, and assign it back to %v",
 			n, op, op, ref, ref, incDecSign(op), ref, incDecVerb(op), ref)
 		return false
