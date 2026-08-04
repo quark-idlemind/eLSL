@@ -1057,7 +1057,7 @@ func structCompIndexMoves(b *Binop, ref *StructFieldRef) bool {
 // for both, which is why it is one report: name the index and say to make it a
 // local.  Always returns false, so a caller can `return` it.
 func refuseStructArrayCompIndex(ref *StructFieldRef, comp *LValue) bool {
-	comp.yy.Errorf(E3040,
+	comp.yy.Errorf(E3028,
 		"%v.%s: the array index `%v` may have a side effect, and lowering a component of a struct field needs the index evaluated exactly once, ahead of the rest of the statement; assign `%v` to a local integer first and index with that",
 		ref, comp.Name, ref.Index, ref.Index)
 	return false

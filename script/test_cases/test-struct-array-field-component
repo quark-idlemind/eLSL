@@ -366,7 +366,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3040: arr[bump()].V.x: the array index `bump()` may have a side effect
+	E3028: arr[bump()].V.x: the array index `bump()` may have a side effect
 	assign `bump()` to a local integer first and index with that
 
 // A write lowers to three statements, so an assignment that is an OPERAND has

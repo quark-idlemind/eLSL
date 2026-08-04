@@ -1249,7 +1249,7 @@ obligation: the index must be evaluated exactly ONCE (C26).
   read being carried ahead of a PURE sibling that would have seen the old value.
   So the test is coarser: anything at all evaluated before the position refuses,
   with `conflictsBeforePosition` supplying SL's orders (call arguments left to
-  right, binary operands right to left).  E3040 names the index and the remedy.
+  right, binary operands right to left).  E3028 names the index and the remedy.
 
 The index temp lands ahead of the right-hand side's, which is
 `hoistStructArrayIndices`' placement rather than this lowering's, and is the
