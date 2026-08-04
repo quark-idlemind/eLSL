@@ -174,8 +174,13 @@ func (s *Script) Optimize1() {
 	}()
 
 	// Turn  ``(a = 1);'' into ``a = 1;''
-	// Look for duplicate states
-	saw := map[string]bool{}
+	//
+	// The duplicate-handler refusal used to ride along on this walk, keeping a
+	// per-state `saw' set as it passed each *State and *Event.  It is
+	// CheckDuplicateEvents now, called from Translate: a check that only the
+	// optimizing path reaches is not a check, and with `--noopt' this one never
+	// ran -- elslc printed both handlers, at exit 0, and SL refused the file
+	// (C22).  See optimize-states.go.
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
 		case *AStatement:
@@ -251,14 +256,6 @@ func (s *Script) Optimize1() {
 				t.Node = nil
 			default:
 			}
-		case *State:
-			// This is a new state so we have not seen any events yet.
-			saw = map[string]bool{}
-		case *Event:
-			if saw[t.Name] {
-				t.yy.Errorf(E1010, "multiple declarations of state %s", t.Name)
-			}
-			saw[t.Name] = true
 		case *Block:
 			var ss []Statement
 			for _, s := range t.Statements {

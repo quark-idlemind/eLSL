@@ -76,6 +76,37 @@ SL's own compiler, turned out to be wrong.
   `k != ""` are TRUE.  Test a key with the bare condition `if (k)`, which is
   legal LSL, and invert the branches.
 
+- **A state that declares the same handler twice is refused in every mode.**
+  Second Life takes one handler per event in a state, so two of them is a file
+  that cannot be uploaded.  elslc said so by default and, with the optimizer
+  off, printed both and exited 0:
+
+  ```
+  default { state_entry() { llOwnerSay("a"); } state_entry() { llOwnerSay("b"); } }
+
+  was, --noopt:  both handlers, exit 0, no diagnostic
+  now, --noopt:  default declares state_entry more than once ...
+  ```
+
+  The check was four lines riding on an optimizer walk, which `--noopt` and
+  `--pp` skip whole.  It is its own pass now, run from the translation step, so
+  both modes agree -- in `default` and in a named state alike.  The three
+  neighbouring redeclarations (a duplicate global, function or state) are caught
+  during the parse and never had this problem; there are cases pinning all three
+  in both modes now.
+
+  The message changed with the fix.  It used to read `multiple declarations of
+  state state_entry`, which names a state that does not exist -- `state_entry`
+  is a handler *inside* a state, and the message for a genuinely duplicated
+  state is nearly the same words.  It now names the state, the handler and the
+  remedy:
+
+  ```
+  E1010: default declares state_entry more than once; previously declared at
+         dup.lsl:1; SL accepts one handler per event, so merge the two bodies
+         into one
+  ```
+
 - **`--noopt` no longer refuses a non-integer operand of `&&` or `||`.**  eLSL
   coerces one to a boolean -- `s && 1` is emitted as `(s != "") && 1` -- and
   that rewrite lived in the optimizer, so with the optimizer off the type

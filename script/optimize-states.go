@@ -201,6 +201,74 @@ func (s *Script) CheckEmptyStates() {
 	}
 }
 
+// CheckDuplicateEvents refuses a state that declares the same event handler
+// twice.  Second Life accepts one handler per event in a state and rejects
+//
+//	default { state_entry() { } state_entry() { } }
+//
+// so emitting both is emitting a file that cannot be uploaded.
+//
+// # Why it runs from Translate
+//
+// Because it has to run in EVERY mode.  This check used to be four lines riding
+// on Optimize1's rewriting walk, which `#pragma no-optimize' (and the --noopt /
+// --pp flags that set it) skip entirely: elslc refused the duplicate by default
+// and printed both handlers under --noopt, at exit 0, with no diagnostic.  That
+// is defect C22, and the same structural cause as C12 and C13 -- a thing that
+// must happen in every mode living somewhere only one mode goes.
+//
+// Translate is also the earliest point that can answer the question, which is
+// the other half of why it belongs here: the handler list of a state is fixed by
+// the PARSE.  Nothing in Translate or Optimize appends to Events.Events except
+// CheckInit, and that searches for an existing state_entry first and only
+// synthesizes one when default has none -- so no pass can create a duplicate
+// after this, and none can hide one from it either.  A duplicate is refused
+// where it was written, before any fold or elision has had a chance to make one
+// of the two invisible.
+//
+// The three neighbouring redeclarations -- a duplicate global (E1043), a
+// duplicate function (E1048) and a duplicate state (E1046) -- are all caught at
+// PARSE time by scope.go, from the grammar, and were structurally immune to
+// this; checked, both modes, when C22 was fixed.  A handler is the one
+// declaration with no scope entry of its own, which is how it came to be checked
+// somewhere else and got it wrong.
+func (s *Script) CheckDuplicateEvents() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	if s.States == nil {
+		return
+	}
+	for _, st := range s.States.States {
+		if st.Events == nil {
+			continue
+		}
+		label := "state " + st.Name
+		if st.Name == "default" {
+			label = "default"
+		}
+		first := map[string]*Event{}
+		for _, e := range st.Events.Events {
+			prev, dup := first[e.Name]
+			if !dup {
+				first[e.Name] = e
+				continue
+			}
+			// Reported at the SECOND declaration, with declaredAt naming the
+			// first: that is the one the author is looking at, and it matches
+			// what E1043/E1046/E1048 do for the other redeclarations.
+			//
+			// The old wording was "multiple declarations of state %s" with the
+			// HANDLER's name substituted, so a duplicate state_entry was
+			// reported as a duplicate `state state_entry' -- a state of that
+			// name does not exist, and E1046 says almost exactly those words
+			// for the redeclaration that really is one.
+			e.yy.Errorf(E1010, "%s declares %s more than once%s; SL accepts one "+
+				"handler per event, so merge the two bodies into one",
+				label, e.Name, declaredAt(prev))
+		}
+	}
+}
+
 // shieldedFromStateCheck reports whether sw sits under a construct SL's
 // state-change checker does not descend into: the body of an if WITHOUT an
 // else, or the body of a while/do/for.  chain is the ancestor chain the walk

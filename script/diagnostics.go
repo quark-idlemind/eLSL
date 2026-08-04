@@ -62,7 +62,7 @@ const (
 	E1007 = 1007 // optimize-check.go  call of non-function %s
 	E1008 = 1008 // optimize-check.go  %s: undefined
 	E1009 = 1009 // optimize-check.go  call of non-function %s
-	E1010 = 1010 // optimize-const.go  multiple declarations of state %s
+	E1010 = 1010 // optimize-states.go  %s declares %s more than once%s; SL accepts one handler per event
 	E1011 = 1011 // optimize-expand-struct.go  %s: undefined
 	E1012 = 1012 // optimize-expand-struct.go  %s: undefined
 	E1013 = 1013 // optimize-expand-struct.go  %s has no member .%s

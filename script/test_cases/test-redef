@@ -27,5 +27,83 @@ INPUT:
 		state_entry(){}
 	}
 ERROR:
-	multiple declarations of state state_entry
+	default declares state_entry more than once
+
+
+// C22: this used to be asserted on the DEFAULT path only, and the check it
+// asserts lived in Optimize1 -- so with the optimizer off elslc printed both
+// handlers at exit 0 and SL refused the file.  Every case below pins BOTH
+// modes; the fix moved the check to CheckDuplicateEvents, called from Translate.
+//
+// The message changed with the fix.  It used to read "multiple declarations of
+// state state_entry", which names a state that does not exist -- state_entry is
+// a handler INSIDE a state, and E1046 says nearly those words for a duplicate
+// state, which really is one.
+
+NAME:	err-redef3-noopt
+INPUT:
+	#pragma no-optimize
+	default {
+		state_entry(){}
+		state_entry(){}
+	}
+ERROR:
+	default declares state_entry more than once
+
+
+NAME:	err-redef-dup-event-named-state
+INPUT:
+	default { state_entry() { state two; } }
+	state two {
+		touch_start(integer n){}
+		touch_start(integer n){}
+	}
+ERROR:
+	state two declares touch_start more than once
+
+
+NAME:	err-redef-dup-event-named-state-noopt
+INPUT:
+	#pragma no-optimize
+	default { state_entry() { state two; } }
+	state two {
+		touch_start(integer n){}
+		touch_start(integer n){}
+	}
+ERROR:
+	state two declares touch_start more than once
+
+
+// The three neighbouring redeclarations, pinned in both modes as well: all
+// three are caught by scope.go during the PARSE, so none of them had C22's
+// defect, and these cases are what says so.
+
+NAME:	err-redef-dup-function-noopt
+INPUT:
+	#pragma no-optimize
+	f() { llOwnerSay("a"); }
+	f() { llOwnerSay("b"); }
+	default { state_entry() { f(); } }
+ERROR:
+	redeclaration of void f as void f
+
+
+NAME:	err-redef-dup-global-noopt
+INPUT:
+	#pragma no-optimize
+	integer g = 1;
+	integer g = 2;
+	default { state_entry() { llOwnerSay((string)g); } }
+ERROR:
+	redeclaration of integer g
+
+
+NAME:	err-redef-dup-state-noopt
+INPUT:
+	#pragma no-optimize
+	default { state_entry() { state two; } }
+	state two { state_entry() { llOwnerSay("a"); } }
+	state two { touch_start(integer n) { llOwnerSay("b"); } }
+ERROR:
+	redeclaration of state two
 

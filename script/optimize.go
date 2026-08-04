@@ -179,6 +179,14 @@ func (s *Script) Translate() (okay bool) {
 	// BasicChecks without an enclosing function or event.
 	s.LowerInitReturns()
 
+	// Before BasicChecks so the duplicate is the first thing said about a state
+	// that has one, and in Translate rather than in Optimize1 (where it used to
+	// ride on the rewriting walk) so that it is said in every mode: --noopt
+	// printed both handlers at exit 0 for a file SL refuses (C22).  The handler
+	// list is settled by the parse, so here is as good an answer as the end of
+	// the pipeline gives -- see CheckDuplicateEvents.
+	s.CheckDuplicateEvents()
+
 	s.BasicChecks()
 	s.CheckLabels()             // Validate user jump targets and label uniqueness
 	s.SetTypes()                // Set up the types of all of our slices

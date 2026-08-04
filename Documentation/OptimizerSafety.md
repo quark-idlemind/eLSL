@@ -1476,10 +1476,35 @@ A differential worth re-running when you touch this pipeline: compile a
 corpus with and without `--noopt` and compare *exit status*, not output.
 Every disagreement is either a required lowering that is missing from one
 path or a diagnostic that only one path can make, and both are worth
-knowing about.  Over the whole case suite and 415 scripts of the
-`src.lsl` corpus that differential is down to three cases, all of them
-diagnostics the optimizer alone can reach (a const-propagated `0/0`, a
-duplicate `state_entry`, and a state change in code that gets elided).
+knowing about.
+
+Re-run 2026-08-04, after C22, over the whole case suite (2124 inputs, the
+`SKIP:` ones excluded) and 415 scripts of the `src.lsl` corpus.  The
+corpus diverges nowhere.  Five cases in the suite do, and each is
+explained:
+
+| case                                                | verdict | why |
+|-----------------------------------------------------|---------|-----|
+| `test-edge-review2` E5, a const-propagated `0/0`     | refused by default, accepted by `--noopt` | only const propagation makes the division by zero visible |
+| `test-state-checks`, a state change into an undefined state inside dead code | accepted by default, refused by `--noopt` | pinned deliberately: with the optimizer on the code is elided, so it is not in the output to be wrong |
+| `test-warn` `error-used-guard-composition`, `$error` | accepted by default, refused by `--noopt` | `$error` is a reachability assertion; E4006 says it cannot work with the optimizer off |
+| `test-elide-empty-event`, `%state_entry() { integer x = 1; }` | refused by default, accepted by `--noopt` | the `%` marker only elides under the optimizer, so only there does `default` end up with no handlers (E3024, C18) |
+| `test-grammar` `const as statement`, `integer b = -1.0;` | accepted by default, refused by `--noopt` | a fold narrows the integral float literal before the type check sees it -- **unresolved**, filed |
+
+The last is the one to look at.  `integer b = 1.0;` compiles by default
+and `integer b = 1.5;` does not, because the first folds to an
+`IntConstant` before `CheckUndefined` runs and the second cannot: the
+verdict depends on the value the author wrote, which is the C13 shape
+exactly.  `--noopt` refuses both.
+
+Two more of the same family are NOT reachable from the suite and were
+found by probe, so re-running the differential alone will not show them:
+a type error in a function nobody calls (`g() { integer x = "s"; }`) and
+the `~f;` case 6a-bis records below are both elided before
+`CheckUndefined` sees them, so both are refused by `--noopt` and accepted
+by default.  All three have one cause -- `CheckUndefined` is a
+conformance check living inside the optimize loop -- and closing them is
+the same move C13 made for `CheckStandardCoercions`.
 
 ### 6a-bis. A CONFORMANCE check must not live in `Optimize()` either
 
@@ -1496,9 +1521,22 @@ evidence silently turns the refusal off:
   calls, is deleted before any part of `Rewrite` runs.  Second Life
   type-checks dead code — measured — so those are refusals SL makes and
   elslc did not.
+- **The optimizer not running at all** (C22, 2026-08-04).  The bluntest
+  erasure of the three and the easiest to miss, because there is nothing
+  clever about it: the duplicate-handler refusal was four lines riding on
+  `Optimize1`'s rewriting walk, and `#pragma no-optimize` skips that walk
+  whole, so `--noopt` printed two `state_entry` handlers at exit 0 for a
+  file SL will not take.  Nothing folded and nothing was elided; the
+  check simply was not on the path.  It is `CheckDuplicateEvents` now,
+  called from `Translate`.
 
-Reordering *within* `Rewrite` fixes neither: by the time the pass runs,
-the branch and the function are already gone.  The check has to run over
+  This one had *no* reason to be inside the loop — a state's handler list
+  is settled by the parse — which is the tell to look for.  A check whose
+  answer cannot change during optimization has nothing to gain from
+  running there, and everything to lose.
+
+Reordering *within* `Rewrite` fixes neither of the first two: by the time
+the pass runs, the branch and the function are already gone.  The check has to run over
 the tree as parsed, which is what `CheckStandardCoercions` does from
 `Translate()`.  It costs one walk, and only in standard mode.
 
@@ -1513,13 +1551,21 @@ synthesized after `Translate` (`AutoInline` clones callee bodies into the
 optimize loop).
 
 The general rule: **a diagnostic that reports on the program the author
-wrote must run before the passes that rewrite it.**  One known gap is
-left, deliberately — `checkUnaryOperand` runs from `CheckUndefined`
-inside the loop, so a dead expression statement (`~f;` with its value
-discarded) is elided before the check sees it and is refused under
-`--noopt` but accepted by default.  Closing it means running the unary
-check, and therefore the `!` lowering it depends on, from `Translate` in
-every mode.
+wrote must run before the passes that rewrite it.**
+
+One known gap is left, deliberately — `checkUnaryOperand` runs from
+`CheckUndefined` inside the loop, so a dead expression statement (`~f;`
+with its value discarded) is elided before the check sees it and is
+refused under `--noopt` but accepted by default.  Closing it means
+running the unary check, and therefore the `!` lowering it depends on,
+from `Translate` in every mode.
+
+That gap is wider than the `~f;` instance it was recorded from, and the
+remedy above does not close it: *every* check `CheckUndefined` makes is
+in the same position.  A type-mismatched initializer in a function
+nobody calls is elided the same way, and `integer b = 1.0;` is folded
+past the check by the value-dependent route above — see the 6a
+differential table, and the two entries filed against it.
 
 ### 6b. The tree can be right and the emitted text still wrong
 
