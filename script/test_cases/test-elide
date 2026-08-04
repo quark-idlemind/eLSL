@@ -318,7 +318,7 @@ INPUT:
 	#pragma elide-assignments $int
 
 	default {
-		listen(int n, string name, string msg, key id) {
+		listen(int n, string name, key id, string msg) {
 			n = 1;
 			n = 2;
 			llOwnerSay(string(n));
@@ -326,7 +326,7 @@ INPUT:
 	}
 OUTPUT:
 	default {
-		listen(integer n, string name, string msg, key id) {
+		listen(integer n, string name, key id, string msg) {
 			n = 2;
 			llOwnerSay((string)n);
 		}
@@ -336,7 +336,7 @@ INPUT:
 	#pragma elide-assignments $int
 
 	default {
-		listen(int n, string name, string msg, key id) {
+		listen(int n, string name, key id, string msg) {
 			// name = "name 1";
 			n = 1;
 			n = 2;
@@ -346,7 +346,7 @@ INPUT:
 	}
 OUTPUT:
 	default {
-		listen(integer n, string name, string msg, key id) {
+		listen(integer n, string name, key id, string msg) {
 			n = 2;
 			name = "name 2";
 			llOwnerSay((string)n + name);

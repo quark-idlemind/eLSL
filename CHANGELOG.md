@@ -10,6 +10,33 @@ SL's own compiler, turned out to be wrong.
 
 ## Unreleased
 
+### Fixed
+
+- **An event handler's parameter types must now match the event exactly.**
+  elslc compared them with the rule it uses for expressions, where `key` and
+  `string` convert freely and an `integer` widens to a `float`.  Second Life
+  recognises a handler by its name AND its parameter types, so a swapped pair
+  is not a type mismatch to SL -- it is not that event at all:
+
+  ```
+  default { listen(integer c, string n, string m, key i) { llOwnerSay(m); } }
+  was:      emitted verbatim, exit 0
+  in-world: (1, 32) : ERROR : Syntax error
+  ```
+
+  Any event with both a `key` and a `string` parameter could be written wrong
+  this way and compile, `listen`, `dataserver` and `http_response` among them.
+  elslc now says which parameter is wrong and prints the whole real signature
+  beside it, because the mistake is almost always an ordering one:
+
+  ```
+  E2011: event listen parameter 3 must be `key id', not `string m';
+         the signature is listen(integer channel, string name, key id, string msg)
+  ```
+
+  Nothing about assignment or argument passing changes: `string s = k;` with a
+  key `k`, and a key passed to a `string` parameter, are as valid as they were.
+
 ### Changed
 
 - **elslc checks its own AST far less often, and the fine-grained check is now

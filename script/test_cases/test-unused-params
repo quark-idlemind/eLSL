@@ -71,13 +71,13 @@ NAME:	event-unchanged
 INPUT:
 	#pragma unused-params
 	default {
-		listen(integer channel, string name, string msg, key id) {
+		listen(integer channel, string name, key id, string msg) {
 			llOwnerSay(msg);
 		}
 	}
 OUTPUT:
 	default {
-		listen(integer channel, string name, string msg, key id) {
+		listen(integer channel, string name, key id, string msg) {
 			llOwnerSay(msg);
 		}
 	}

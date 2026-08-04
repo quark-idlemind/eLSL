@@ -177,3 +177,25 @@ OUTPUT:
 	    http_request(key zz, string aaa, string bbb) {
 	    }
 	}
+
+
+// C20 made an event signature match exactly.  That is the ONLY place the
+// exactness belongs: key and string still convert freely in expressions, in
+// assignments and as arguments, and this case is the guard on that.
+NAME:	key and string still interchange outside an event signature
+INPUT:
+	default {
+	    listen(integer c, string n, key i, string m) {
+	        string s = i;
+	        key k = n;
+	        llOwnerSay(s + (string)k + llKey2Name(m));
+	    }
+	}
+OUTPUT:
+	default {
+	    listen(integer c, string n, key i, string m) {
+	        string s = i;
+	        key k = n;
+	        llOwnerSay(s + (string)k + llKey2Name(m));
+	    }
+	}

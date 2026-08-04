@@ -30,5 +30,5 @@ NAME:	err-state5
 INPUT:
 	default{ touch(string s) {} }
 ERROR:
-	touch parameter `integer num_detected' passed string
+	event touch parameter 1 must be `integer num_detected', not `string s'
 

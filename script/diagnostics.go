@@ -121,7 +121,7 @@ const (
 	E2008 = 2008 // optimize-types.go  %s takes %d parameters, passed %d
 	E2009 = 2009 // optimize-types.go  invalid event %s
 	E2010 = 2010 // optimize-types.go  event %s requires %d parameters, got %d
-	E2011 = 2011 // optimize-types.go  %s parameter `%v %s' passed %v
+	E2011 = 2011 // optimize-types.go  event %s parameter %d must be `%v', not `%v'; the s...
 	E2012 = 2012 // types.go  Unuspported type %v
 	E2013 = 2013 // types.go  indicies must be integers, not %v (%v)
 	E2014 = 2014 // types.go  indicies must be integers, not %v (%v)

@@ -1,5 +1,31 @@
 package script
 
+import (
+	"fmt"
+	"strings"
+)
+
+// eventSignature renders the declared signature of an event as an author would
+// write it -- `listen(integer channel, string name, key id, string msg)' -- for
+// the diagnostic that says a handler does not match it.
+func eventSignature(name string, params []*Variable) string {
+	var b strings.Builder
+	b.WriteString(name)
+	b.WriteByte('(')
+	for i, p := range params {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		if p == nil {
+			b.WriteString("?")
+			continue
+		}
+		fmt.Fprintf(&b, "%v", p)
+	}
+	b.WriteByte(')')
+	return b.String()
+}
+
 func (s *Script) SetTypes() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
@@ -40,9 +66,25 @@ func (s *Script) SetTypes() {
 			}
 			for i, g := range gotparams {
 				w := wantparams[i]
-				if !checkTypes(w.Type, g.GetType()) {
-					t.yy.Errorf(E2011, "%s parameter `%v %s' passed %v", t.Name, w.Type, w.Name, g.GetType())
+				if g == nil || w == nil {
+					continue
 				}
+				// An event signature is matched EXACTLY.  checkTypes is the
+				// expression rule -- key and string convert freely there, and
+				// an integer widens to a float -- and it is the wrong rule
+				// here: Second Life recognises a handler by its name AND its
+				// parameter types, so `listen(integer, string, string, key)'
+				// is not a type mismatch to SL, it is not `listen' at all and
+				// the answer is `Syntax error'.  Compare the types themselves.
+				if w.Type == g.GetType() {
+					continue
+				}
+				// One report per handler: the parameter SL would choke on
+				// first, with the whole correct signature beside it, which is
+				// what an author who swapped two parameters needs to see.
+				t.yy.Errorf(E2011, "event %s parameter %d must be `%v', not `%v'; the signature is %s",
+					t.Name, i+1, w, g, eventSignature(t.Name, wantparams))
+				break
 			}
 		}
 		return true

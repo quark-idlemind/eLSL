@@ -48,7 +48,7 @@ NAME:	switch10
 INPUT:
 	#pragma $case
 
-	default{ listen(integer ch, string name, string msg, key id) {
+	default{ listen(integer ch, string name, key id, string msg) {
 		$switch (msg) {
 		case "one":
 			llOwnerSay("one");
@@ -63,7 +63,7 @@ INPUT:
 
 OUTPUT:
 	default {
-	    listen(integer ch, string name, string msg, key id) {
+	    listen(integer ch, string name, key id, string msg) {
 	        if (msg == "one") {
 	            llOwnerSay("one");
 	        } else if (msg == "two") {
@@ -270,7 +270,7 @@ NAME:	switch9
 INPUT:
 	#pragma $case
 
-	default{ listen(integer ch, string name, string msg, key id) {
+	default{ listen(integer ch, string name, key id, string msg) {
 		$returnSwitch (msg) {
 		case "one":
 			llOwnerSay("one");
@@ -285,7 +285,7 @@ INPUT:
 
 OUTPUT:
 	default {
-	    listen(integer ch, string name, string msg, key id) {
+	    listen(integer ch, string name, key id, string msg) {
 	        if (msg == "one") {
 	            llOwnerSay("one");
 	            return;

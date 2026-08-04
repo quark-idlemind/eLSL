@@ -96,7 +96,8 @@ INPUT:
 	}
 ERROR:
 	E2011
-SKIP:
+	event listen parameter 3 must be `key id', not `string m'
+	the signature is listen(integer channel, string name, key id, string msg)
 
 NAME:	a dataserver handler with key and string swapped should be refused
 INPUT:
@@ -107,7 +108,8 @@ INPUT:
 	}
 ERROR:
 	E2011
-SKIP:
+	event dataserver parameter 1 must be `key queryid', not `string queryid'
+	the signature is dataserver(key queryid, string data)
 
 // ---------------------------------------------------------------------- C18
 //
