@@ -437,16 +437,23 @@ OUTPUT:
 	    }
 	}
 
-// CURRENT BEHAVIOUR, NOT DESIRABLE, and the worst thing in this file: fixNotPrefix
-// has arms for STRING, LIST, VECTOR and QUATERNION and falls through SILENTLY for
-// FLOAT and KEY, while allowedOps has no row governing prefix `!` at all.  So `!f`
-// and `!k` are neither lowered nor refused -- they are emitted VERBATIM, exit 0, in
-// enhanced mode as well as --std and --noopt -- and SL refuses elslc's own output,
+// FIXED (C17/C19).  This used to be the worst thing in this file: fixNotPrefix had
+// arms for STRING, LIST, VECTOR and QUATERNION and fell through SILENTLY for FLOAT
+// and KEY, and nothing consulted allowedOps' `!` row, so `!f` and `!k` were neither
+// lowered nor refused -- emitted VERBATIM at exit 0 in enhanced mode as well as
+// --std and --noopt, and SL then refused elslc's own output,
 // `(4, 14) : ERROR : Type mismatch`.  Measured in world.
 //
-// `!` is also mistyped: `integer a = !f;` is E2004 "integer initialized with float",
-// so elslc believes `!` returns its operand's type.
-NAME:	the not-prefix on a float or key operand is emitted verbatim
+// Both are now refused, and the choice of refuse-over-lower is the one this file
+// already documents two cases above: `&&` and `||` refuse a float operand too
+// (ToBool has no FLOAT arm), so `!` matching them is worth more than the one extra
+// cell a `f == 0.0` lowering would buy.  A key has no lowering at any price -- its
+// truth is "a valid non-null UUID", so neither `k != NULL_KEY` nor `k != ""` is it.
+//
+// The message names the remedy in each case, which is the whole point of refusing
+// rather than emitting: the float one is an expression the author can paste, the
+// key one is the branch inversion that is the only standard-LSL spelling.
+NAME:	the not-prefix on a float or key operand is refused, with the remedy named
 INPUT:
 	#pragma standard
 	default {
@@ -462,7 +469,17 @@ INPUT:
 	        llOwnerSay("done");
 	    }
 	}
-OUTPUT:
+ERROR:
+	E3025: ! requires an integer operand, not a float; write (f == 0.0) to test a float for zero
+	E3025: ! requires an integer operand, not a key
+
+// The same two cells with the optimizer off.  They are one case in three modes and
+// the refusal has to be the same in all of them: it lives in CheckUndefined, which
+// Translate runs itself on the no-optimize path, so nothing here depends on an
+// optimizer pass having fired.
+NAME:	the not-prefix on a float or key operand is refused under no-optimize too
+INPUT:
+	#pragma no-optimize
 	default {
 	    state_entry() {
 	        float f = llGetTime();
@@ -472,6 +489,55 @@ OUTPUT:
 	        }
 	        if (!k) {
 	            llOwnerSay("k");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+ERROR:
+	! requires an integer operand, not a float
+	! requires an integer operand, not a key
+
+// The counterpart the refusal must NOT swallow: the four types `!` DOES lower have
+// to keep working with the optimizer off, where Rewrite never runs.  Before
+// LowerNotPrefixes existed --noopt printed `!s` verbatim -- legal to elslc, refused
+// by SL -- so this is the no-optimize half of the OUTPUT case further up this file.
+//
+// The doubled parentheses are the unoptimized print of the CompoundExpression the
+// lowering builds; the optimized run folds them away.
+NAME:	the not-prefix lowering also happens with the optimizer off
+INPUT:
+	#pragma no-optimize
+	default {
+	    state_entry() {
+	        string s = llGetObjectDesc();
+	        list l = llGetObjectDetails(llGetKey(), [1]);
+	        vector v = llGetPos();
+	        rotation r = llGetRot();
+	        if (!s) { llOwnerSay("s"); }
+	        if (!l) { llOwnerSay("l"); }
+	        if (!v) { llOwnerSay("v"); }
+	        if (!r) { llOwnerSay("r"); }
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string s = llGetObjectDesc();
+	        list l = llGetObjectDetails(llGetKey(), [1]);
+	        vector v = llGetPos();
+	        rotation r = llGetRot();
+	        if ((s == "")) {
+	            llOwnerSay("s");
+	        }
+	        if ((l == [])) {
+	            llOwnerSay("l");
+	        }
+	        if ((v == <0.0, 0.0, 0.0>)) {
+	            llOwnerSay("v");
+	        }
+	        if ((r == <0.0, 0.0, 0.0, 1.0>)) {
+	            llOwnerSay("r");
 	        }
 	        llOwnerSay("done");
 	    }

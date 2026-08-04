@@ -243,6 +243,14 @@ func (s *Script) Translate() (okay bool) {
 		// The optimizer being off is not a reason to emit a broken script:
 		// these passes only diagnose (plus the required coercion), so they
 		// are safe on an unoptimized tree.
+		//
+		// eLSL's `!` on a string, list, vector or rotation is a required
+		// lowering of exactly the same kind, normally done by fixNotPrefix
+		// inside Rewrite: SL's `!` is integer-only, so a bare `!s` in the
+		// output is another "Type mismatch" (C17/C19).  It runs before
+		// CheckUndefined because that is the pass which now refuses a `!`
+		// operand with no lowering, and it must not see the four that have one.
+		s.LowerNotPrefixes()
 		s.CheckUndefined()
 		s.CheckReturnTypes()
 		s.CheckReturns()

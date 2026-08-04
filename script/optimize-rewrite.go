@@ -465,13 +465,17 @@ func negateComparison(op KeyWord) (KeyWord, bool) {
 // fixNotPrefix replaces `!x` with the explicit equality form when x is
 // not an integer (LSL's `!` is only defined on integers).  Originally
 // FixNot in optimize-check.go.
+//
+// The two arms here are OPTIMIZATIONS -- their input was already legal LSL and
+// they just spend fewer instructions.  The type arms are not, and live in
+// lowerNotPrefix so the no-optimize path can perform them too.
 func fixNotPrefix(t *Prefix) bool {
 	right := unwrapExpr(t.Right)
 	// !(!x)  ->  x != 0  (double NOT normalises to boolean)
 	// Depth-first guarantees the inner ! has already been processed; if the
 	// inner was a comparison it has been negated to a Binop by now and this
 	// check will simply not match, letting the Binop path below handle it.
-	if inner, ok := right.(*Prefix); ok && inner.Op == '!' {
+	if inner, ok := right.(*Prefix); ok && inner.Op == '!' && doubleNotNormalises(inner.Right.GetType()) {
 		Replace(t, &Binop{yy: t.yy, Op: NEQ, Left: inner.Right, Right: &IntConstant{yy: t.yy, Val: 0}})
 		return true
 	}
@@ -480,6 +484,40 @@ func fixNotPrefix(t *Prefix) bool {
 			b.Op = neg
 			return Replace(t, b)
 		}
+	}
+	return lowerNotPrefix(t)
+}
+
+// doubleNotNormalises reports whether `!(!x)` may be rewritten as `x != 0` for
+// an inner operand of type t.  Only where that comparison is itself legal LSL:
+// integer and float.  It is NOT legal for a key -- `k != 0` has no allowedOps
+// row, and a key's truth is not "differs from zero" anyway -- and the unguarded
+// rewrite used to turn `!(!k)` into a confusing
+// "key != integer: invalid type combination" instead of the message that names
+// what is actually wrong with it.  The other four types never reach here: the
+// depth-first walk has already lowered the inner `!` to a comparison.
+func doubleNotNormalises(t KeyWord) bool { return t == INTEGER || t == FLOAT }
+
+// lowerNotPrefix performs the REQUIRED half of the `!` rewrite: the part
+// without which the emitted expression is not legal LSL.  Second Life's `!` is
+// integer-only -- measured, 2026-08-03, C17/C19 -- and eLSL extends it by
+// comparing the operand against its type's zero value, so that comparison has
+// to appear in the OUTPUT.  Same obligation as the implicit string-concat cast,
+// and for the same reason: an optimizer-resident lowering vanishes under
+// --noopt and leaves a script Second Life refuses.
+//
+// The zero values are SL's own conditional truth, type by type, measured on the
+// cell that could have been wrong: a rotation's zero is ZERO_ROTATION
+// `<0,0,0,1>`, while all-zeros `<0,0,0,0>` is TRUE.
+//
+// float and key are absent on purpose and are refused by checkUnaryOperand
+// instead; see notPrefixLowered for why.
+func lowerNotPrefix(t *Prefix) bool {
+	// !(!f)  ->  f != 0.  Restricted to a float operand -- the required half of
+	// doubleNotNormalises.  `!!i` is already legal LSL, so normalising it is an
+	// optimization and does not belong on the no-optimize path.
+	if inner, ok := unwrapExpr(t.Right).(*Prefix); ok && inner.Op == '!' && inner.Right.GetType() == FLOAT {
+		return Replace(t, &Binop{yy: t.yy, Op: NEQ, Left: inner.Right, Right: &IntConstant{yy: t.yy, Val: 0}})
 	}
 	switch t.Right.GetType() {
 	case STRING:
@@ -535,6 +573,29 @@ func fixNotPrefix(t *Prefix) bool {
 		})
 	}
 	return false
+}
+
+// LowerNotPrefixes runs the required `!` lowering over the whole script.
+// Translate calls it on the no-optimize path, where the Rewrite walk that
+// normally performs it never runs -- without this, --noopt printed `!s`
+// verbatim and Second Life answered "ERROR : Type mismatch", the same hazard
+// CoerceStringConcats exists to close for the implicit string cast.  (--pp
+// still prints it verbatim: it returns before Translate and is documented as a
+// formatter that does not type-check.)
+//
+// It also has to run BEFORE CheckUndefined, which refuses a `!` operand SL will
+// not take: the four types below have a lowering and must not be refused, and
+// they only look like integers to that check once this walk has rewritten them.
+func (s *Script) LowerNotPrefixes() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.reparentIfNeeded()
+	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if t, ok := n.(*Prefix); ok && t.Op == '!' {
+			lowerNotPrefix(t)
+		}
+		return true
+	})
 }
 
 // branchElided reports whether an if branch has been reduced to a no-op: an

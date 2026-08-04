@@ -170,14 +170,20 @@ RESULT:
 	<0.33333, 2.00000, 3.00000>
 
 // foldApplyDelta has no answer for ++ on a vector, so the whole chain bails and
-// the declaration survives.  Reaching this block at all depends on a DIAGNOSTIC
-// GAP: elslc never type-checks the operand of ++/--, so `++v` on a vector (or a
-// string, key or list) compiles silently even though SL rejects it.  This case
-// pins the CURRENT, NOT DESIRABLE behaviour; the assertion that it should be an
-// error is "incrementing a vector should be a type error" in test-pending-fixes.
-// When that is fixed this case must be re-expressed against a shape that still
-// reaches foldApplyDelta's bail -- or the bail becomes unreachable and should be
-// reclassified.
+// the declaration survives.  This case USED to assert that `++v` came out the
+// far end untouched -- which it does, but the `++v` it printed is not legal LSL:
+// SL takes ++/-- on integer and float ONLY and answers
+// `(3, 11) : ERROR : Type mismatch` (C19, measured live 2026-08-03).  The
+// assertion is now that diagnostic, which is what the case was always about --
+// its old comment said in as many words that the behaviour it pinned was not
+// desirable.
+//
+// The bail is still covered, and only just.  Optimize1 -- where the write-chain
+// folder runs -- comes BEFORE Rewrite and CheckUndefined in the optimize loop,
+// so the first iteration reaches foldApplyDelta with the `++v` still in the
+// tree and takes its `return nil` arm on the way to the error.  Outside that
+// window the arm is now defensive: a ++/-- whose operand is neither an integer
+// nor a float no longer survives to be folded.
 NAME:	incrementing a vector yields no numeric delta
 INPUT:
 	default {
@@ -187,14 +193,8 @@ INPUT:
 	        llOwnerSay((string)v);
 	    }
 	}
-OUTPUT:
-	default {
-	    state_entry() {
-	        vector v = <1, 2, 3>;
-	        ++v;
-	        llOwnerSay((string)v);
-	    }
-	}
+ERROR:
+	++ requires an integer or float operand, not a vector
 
 // The same two component-increment guards in the global folder.  A global read
 // has to be inside a user FUNCTION to reach tryFoldGlobal at all -- a read

@@ -584,6 +584,18 @@ func checkTypes(dst, src KeyWord) bool {
 // allowedOps maps operations to result values or 0
 // if the operation is not allowed.
 // Unary operations have 0 as the third int.
+//
+// The unary rows -- the ones with 0 as the third int -- are Second Life's rule
+// as measured live 2026-08-03 (C19), a matrix of seven types by seven
+// prefix/postfix operators: SL takes `++`/`--` on integer and float, `~` and
+// `!` on integer, and unary `-` on integer, float, vector and rotation, and
+// answers "ERROR : Type mismatch" at the operator for every other combination.
+// checkUnaryOperand is what consults them; before it existed the rows were
+// dead, so every one of the 34 refused cells was printed as written.
+//
+// Two rows here are not reachable from the grammar and are kept only so the
+// table stays a complete statement of the rule: there is no unary `+`, and `#n`
+// (the mask operator) is built as `1 << n`, a *Binop.
 var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{'!', INTEGER, 0}:                    INTEGER,
 	[3]KeyWord{'#', INTEGER, 0}:                    INTEGER,
@@ -629,7 +641,9 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{'-', INTEGER, 0}:                    INTEGER,
 	[3]KeyWord{'-', INTEGER, FLOAT}:                FLOAT,
 	[3]KeyWord{'-', INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{'-', QUATERNION, 0}:                 QUATERNION, // -r negates every component
 	[3]KeyWord{'-', QUATERNION, QUATERNION}:        QUATERNION,
+	[3]KeyWord{'-', VECTOR, 0}:                     VECTOR, // -v negates every component
 	[3]KeyWord{'-', VECTOR, VECTOR}:                VECTOR,
 	[3]KeyWord{'.', QUATERNION, FLOAT}:             FLOAT,
 	[3]KeyWord{'.', VECTOR, FLOAT}:                 FLOAT,
@@ -677,6 +691,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{ADD_ASSIGN, VECTOR, VECTOR}:         VECTOR,
 	[3]KeyWord{BOOLEAN_AND, INTEGER, INTEGER}:      INTEGER,
 	[3]KeyWord{BOOLEAN_OR, INTEGER, INTEGER}:       INTEGER,
+	[3]KeyWord{DEC_OP, FLOAT, 0}:                   FLOAT,
 	[3]KeyWord{DEC_OP, INTEGER, 0}:                 INTEGER,
 	[3]KeyWord{DIV_ASSIGN, FLOAT, FLOAT}:           FLOAT,
 	[3]KeyWord{DIV_ASSIGN, FLOAT, INTEGER}:         FLOAT,
@@ -700,6 +715,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{GEQ, FLOAT, INTEGER}:                INTEGER,
 	[3]KeyWord{GEQ, INTEGER, FLOAT}:                INTEGER,
 	[3]KeyWord{GEQ, INTEGER, INTEGER}:              INTEGER,
+	[3]KeyWord{INC_OP, FLOAT, 0}:                   FLOAT,
 	[3]KeyWord{INC_OP, INTEGER, 0}:                 INTEGER,
 	[3]KeyWord{LEQ, FLOAT, FLOAT}:                  INTEGER,
 	[3]KeyWord{LEQ, FLOAT, INTEGER}:                INTEGER,
@@ -735,6 +751,93 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{SUB_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{SUB_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
 	[3]KeyWord{SUB_ASSIGN, VECTOR, VECTOR}:         VECTOR,
+}
+
+// unaryOperandTypes names, for each unary operator, the operand types Second
+// Life accepts -- the "requires ..." clause of checkUnaryOperand's message.
+// allowedOps is the membership test; this map only supplies the wording, and
+// the two have to agree.  An operator absent from here is not governed: `#` is
+// lowered to a shift by the grammar and there is no unary `+`.
+var unaryOperandTypes = map[KeyWord]string{
+	INC_OP: "an integer or float",
+	DEC_OP: "an integer or float",
+	'~':    "an integer",
+	'!':    "an integer",
+	'-':    "an integer, float, vector or rotation",
+}
+
+// notPrefixLowered reports whether lowerNotPrefix has a comparison lowering for
+// `!` on an operand of type t.  These four are eLSL's extension of `!` past
+// SL's integer-only rule, and accepting them still emits legal LSL because the
+// operand is rewritten into a comparison against the type's zero value --
+// `s == ""`, `l == []`, `v == <0,0,0>`, `r == <0,0,0,1>`.
+//
+// float and key are deliberately absent.  A float HAS a comparison form, but
+// `&&` and `||` refuse a float operand too -- ToBool has no FLOAT arm, so
+// `f && 1` is "float && integer: invalid type combination" -- and `!` matching
+// them is worth more than the extra cell.  A key's truth in SL is "a valid
+// non-null UUID", measured, so no comparison expresses it at all.
+//
+// DEFENSIVE, and known to be: both paths into CheckUndefined lower these four
+// first -- Rewrite in the optimize loop, LowerNotPrefixes in Translate's
+// no-optimize block -- so a `!` on one of them should never arrive here, and
+// deleting this guard does not turn any test red.  It stays because the failure
+// it prevents is the worse kind: if a lowering is ever skipped (a Replace that
+// does not take, a path added later that checks before it lowers) the result
+// with the guard is a missed diagnostic, and without it a refusal of a working
+// script.
+func notPrefixLowered(t KeyWord) bool {
+	switch t {
+	case STRING, LIST, VECTOR, QUATERNION:
+		return true
+	}
+	return false
+}
+
+// checkUnaryOperand reports a unary operator applied to an operand type Second
+// Life refuses.  Nothing consulted allowedOps' unary rows before this, so the
+// expression was printed as written: elslc exited 0 and SL then answered
+// "ERROR : Type mismatch" at the operator, with nothing in elslc's output to
+// point at (C17, C19).
+//
+// It is deliberately the operand EXPRESSION's type, not the base variable's:
+// `++v.x` is an increment of a float and SL accepts it, measured.
+func checkUnaryOperand(yy *yySymType, op KeyWord, operand Expression) {
+	want, governed := unaryOperandTypes[op]
+	if !governed || operand == nil {
+		return
+	}
+	t := operand.GetType()
+	if t == 0 {
+		// Void or not yet resolved.  The return-type and name checks say
+		// something more useful about those than this message would.
+		return
+	}
+	if allowedOps[[3]KeyWord{op, t, 0}] != 0 {
+		return
+	}
+	if op == '!' && notPrefixLowered(t) {
+		return
+	}
+	name := op.String()
+	if op == '-' {
+		// "- requires ..." reads as the binary operator; say which one.
+		name = "unary -"
+	}
+	// Name a remedy where one exists.  For `++`/`--`/`~`/unary `-` there is
+	// none to name: the operation has no meaning on the operand's type.
+	hint := ""
+	switch {
+	case op == '!' && t == FLOAT:
+		hint = fmt.Sprintf("; write (%v == 0.0) to test a float for zero", operand)
+	case op == '!' && t == LLKEY:
+		hint = fmt.Sprintf("; a key's truth is `a valid non-null UUID', which no comparison expresses"+
+			" -- test it as `if (%v)' and swap the branches", operand)
+	}
+	// "a" is always right here: the only types that reach this point are
+	// float, string, key, list, vector and rotation -- integer is accepted by
+	// every operator in the map.
+	yy.Errorf(E3025, "%s requires %s operand, not a %v%s", name, want, t, hint)
 }
 
 // CheckUndefined checks for undefined variables and functions as well as type
@@ -905,11 +1008,13 @@ func (s *Script) CheckUndefined() {
 				t.yy.Errorf(E3010, "cannot %s a constant", incDecVerb(t.Op))
 				return true
 			}
+			checkUnaryOperand(&t.yy, t.Op, t.Left)
 		case *Prefix:
 			if (t.Op == INC_OP || t.Op == DEC_OP) && isLiteralConstant(t.Right) {
 				t.yy.Errorf(E3011, "cannot %s a constant", incDecVerb(t.Op))
 				return true
 			}
+			checkUnaryOperand(&t.yy, t.Op, t.Right)
 		}
 		return true
 	})

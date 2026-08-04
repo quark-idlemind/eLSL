@@ -36,6 +36,50 @@ SL's own compiler, turned out to be wrong.
 
   Nothing about assignment or argument passing changes: `string s = k;` with a
   key `k`, and a key passed to a `string` parameter, are as valid as they were.
+- **A unary operator on the wrong operand type is now an error instead of a
+  script that will not upload.**  `++`, `--`, `~`, unary `-` and `!` were never
+  type-checked: the operand's type was not consulted and the expression was
+  printed back as written, so elslc exited 0 with no diagnostic in any mode and
+  Second Life then refused its output with `ERROR : Type mismatch`.  Measured in
+  world, a matrix of seven types by seven operators: of the 45 cells elslc
+  accepted, SL refused 34.
+
+  SL's rule, which elslc now enforces:
+
+  | operator                 | operand                                    |
+  |--------------------------|--------------------------------------------|
+  | `++x` `x++` `--x` `x--`  | integer, float                              |
+  | unary `-`                | integer, float, vector, rotation            |
+  | `~`                      | integer                                     |
+  | `!`                      | integer -- plus eLSL's extension, below     |
+
+  A vector or rotation *component* is a float, so `++v.x` and `--r.s` are
+  accepted; the check reads the operand expression's type, not the variable's.
+
+  So `++v` on a vector, `--s` on a string, `~f` on a float and `-l` on a list
+  are now refused at compile time rather than at upload, and the message names
+  the types the operator does take.
+
+- **`!` on a string, list, vector or rotation now reaches the output as a
+  comparison with the optimizer off, too.**  eLSL extends `!` past SL's
+  integer-only rule by emitting `s == ""`, `l == []`, `v == <0,0,0>` or
+  `r == <0,0,0,1>`.  That rewrite lived in the optimizer, so `--noopt` emitted a
+  bare `!s` -- valid eLSL, not valid LSL.  It is a required lowering and now
+  runs in both modes, like the implicit `(string)` cast before it.
+
+  `!` on a **float** or a **key** is refused rather than lowered, and the
+  message says what to write instead.  For a float that is `(f == 0.0)`, and the
+  reason it is not done for you is consistency: `f && 1` has always been a type
+  error, so `!f` being one keeps the three boolean operators on the same rule.
+  For a key there is nothing to lower to -- measured, SL's key truth is "is a
+  valid non-null UUID", so `"not-a-key"` is FALSE while both `k != NULL_KEY` and
+  `k != ""` are TRUE.  Test a key with the bare condition `if (k)`, which is
+  legal LSL, and invert the branches.
+
+- **`!x` and `~x` are typed as integers.**  Both were typed as their operand, so
+  `integer f(string s) { return !s; }` -- valid eLSL -- was refused with
+  "integer f() has string return", and `return ~x;` on a float reported the
+  return rather than the operator.
 
 ### Changed
 

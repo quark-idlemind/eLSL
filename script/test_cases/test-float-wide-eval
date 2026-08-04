@@ -208,9 +208,19 @@ OUTPUT:
 	}
 
 NAME:	a prefix operator other than minus is not a narrowing consumer
-// `!` is the one prefix operator LSL accepts on a float other than `-`.  It
-// is a truth test, not an exact transform, so the walk stops there and the
-// result variable is used.
+// The comment this case used to carry -- "`!` is the one prefix operator LSL
+// accepts on a float other than `-`" -- was WRONG, and live SL says so: `!` is
+// integer-only, `~` is integer-only, and `++`/`--` need an lvalue, so there is
+// NO prefix operator Second Life accepts on a float except `-` (C17/C19,
+// measured 2026-08-03).
+//
+// So floatConsumerNarrows' non-minus *Prefix arm is now defensive, and this
+// case still reaches it only because of an ordering accident worth writing
+// down: the inliner runs inside Translate, and the refusal is in
+// CheckUndefined, which runs later.  The `return false` is taken, the result
+// variable is materialized, and only then is the script rejected -- so the arm
+// is covered, on the way to the diagnostic, and nothing downstream of it can
+// ever ship.
 INPUT:
 	#pragma enhanced
 	$inline float plus48(float x) { return x + 48.0; }
@@ -220,16 +230,8 @@ INPUT:
 	        llOwnerSay((string)(!plus48(c)));
 	    }
 	}
-RESULT:
-	0
-OUTPUT:
-	default {
-	    state_entry() {
-	        float c = llFrand(0) + 0.172969;
-	        float __v_00001 = c + 48;
-	        llOwnerSay((string)(!__v_00001));
-	    }
-	}
+ERROR:
+	! requires an integer operand, not a float
 
 NAME:	a no-op float cast does not hide the consumer
 // (float) of a float expression does not narrow, so the predicate walks

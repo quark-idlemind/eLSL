@@ -22,16 +22,21 @@
 
 // ---------------------------------------------------------------------- C19
 //
-// `++`, `--`, `~` and unary `-` have no operand type check at all: allowedOps
-// has no row for any of them, so the operand type is never consulted and the
-// expression is printed as written.  Second Life takes `++`/`--` on integer and
-// float ONLY, `~` on integer only, and unary `-` on integer, float, vector and
-// rotation.
+// FIXED, with C17, which is the `!` column of the same table.  allowedOps HAD a
+// row for `!`, `~`, `++`, `--` and unary `-` -- what it did not have was a
+// reader: BasicChecks/CheckUndefined looked the table up for a *Binop only, so
+// the operand type of a unary operator was never consulted and the expression
+// was printed as written.  checkUnaryOperand (optimize-check.go) is that
+// reader, and the FLOAT increment rows and the VECTOR/QUATERNION negation rows
+// the table was missing are in it now.
 //
-// Measured: of 49 type-by-operator cells elslc accepts 45, and SL refuses 34 of
-// those 45 with `ERROR : Type mismatch` at the operator.
+// Second Life takes `++`/`--` on integer and float ONLY, `~` and `!` on integer
+// only, and unary `-` on integer, float, vector and rotation.  Measured: of 49
+// type-by-operator cells elslc accepted 45, and SL refused 34 of those 45 with
+// `ERROR : Type mismatch` at the operator.
 //
-// One fix with C17, which is the `!` column of the same table.
+// The rest of the matrix -- every refused cell, and the accepted ones that must
+// stay accepted -- is in test-unary-operand-types.
 NAME:	incrementing a vector should be refused, not emitted
 INPUT:
 	default {
@@ -43,7 +48,6 @@ INPUT:
 	}
 ERROR:
 	++ requires an integer or float operand
-SKIP:
 
 NAME:	decrementing a string should be refused, not emitted
 INPUT:
@@ -56,7 +60,6 @@ INPUT:
 	}
 ERROR:
 	-- requires an integer or float operand
-SKIP:
 
 NAME:	complementing a float should be refused, not emitted
 INPUT:
@@ -69,7 +72,6 @@ INPUT:
 	}
 ERROR:
 	~ requires an integer operand
-SKIP:
 
 // ---------------------------------------------------------------------- C20
 //

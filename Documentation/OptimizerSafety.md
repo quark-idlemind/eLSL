@@ -1360,7 +1360,7 @@ simulator).  If only the optimized run is wrong, the bug is in
 
 If the emitted LSL is *invalid* without a transformation, that
 transformation is a lowering, not an optimization — it has to run on the
-no-optimize path too.  Two have been lost this way already:
+no-optimize path too.  Three have been lost this way already:
 
 - `$init` block injection (fixed in `583b7a0`): `--noopt` silently
   dropped every `$init` body.
@@ -1370,6 +1370,22 @@ no-optimize path too.  Two have been lost this way already:
   `"n=" + count`, which SL rejects with `Type mismatch`.  The coercion
   now lives in `coerceStringConcat` and `Translate()` calls
   `CoerceStringConcats()` on the no-optimize path.
+- eLSL's `!` on a non-integer operand (2026-08-04, C17/C19): SL's `!` is
+  integer-only, measured, and eLSL extends it by comparing the operand
+  against its type's zero value — `!s` is emitted as `s == ""`.  That
+  comparison was built by `fixNotPrefix`, which runs only from `Rewrite`,
+  so `--noopt` printed a bare `!s` and SL answered `Type mismatch`.  The
+  required half now lives in `lowerNotPrefix` and `Translate()` calls
+  `LowerNotPrefixes()` on the no-optimize path; `fixNotPrefix` keeps the
+  two arms that are genuinely optimizations (`!(a < b) -> a >= b`, and
+  the double-NOT normalisation for an operand that is *already* legal).
+
+  The same change added `checkUnaryOperand`, which refuses a unary
+  operand type SL will not take.  Note the coupling that creates: the
+  check runs after the lowering in **both** paths, and it has to, or it
+  would refuse the four types the lowering exists to accept.  A new path
+  that type-checks before it lowers reintroduces the bug in the opposite
+  direction — valid eLSL rejected instead of invalid LSL emitted.
 
 When you add anything to `Optimize()`, ask: *is the output still valid,
 compilable LSL with this skipped?*  If not, it belongs in `Translate()`.

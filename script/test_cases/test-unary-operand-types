@@ -1,0 +1,511 @@
+// Second Life's operand-type rule for the unary operators, and elslc's
+// refusals where it differs -- C17 and C19, which are one defect.
+//
+// MEASURED IN LIVE SL, 2026-08-02 (the `!` column, 127 cells,
+// LOCAL/inworld-tasks/C13-results.md) and 2026-08-03 (the rest, 49 cells of
+// seven types by seven prefix/postfix operators,
+// LOCAL/inworld-tasks/I3-results.md sec.7).  SL's rule:
+//
+//     ++x  x++  --x  x--     integer, float ONLY
+//     unary -                integer, float, vector, rotation
+//     ~                      integer ONLY
+//     !                      integer ONLY
+//
+// Everything else is `ERROR : Type mismatch`, reported at the operator, with no
+// type named and no operator named -- so there is nothing there to imitate and
+// the wording below is elslc's own.
+//
+// elslc accepted 45 of the 49 cells and SL refused 34 of those 45.  allowedOps
+// HAD rows for these operators; what it had no reader was: the lookup ran for a
+// *Binop only, so a unary operand's type was never consulted and the expression
+// was printed as written -- exit 0, no diagnostic in any mode, and a script that
+// cannot be uploaded.  checkUnaryOperand (optimize-check.go) is the reader.
+//
+// eLSL EXTENDS `!` past SL's rule for the four types that have a sound lowering
+// -- `!s` is emitted as `s == ""`, and likewise list, vector and rotation --
+// which is why those cells are accepted here and are covered, with their
+// output, in test-bool-coerce-operands.  float and key have no such cell: see
+// the last block of this file for what was measured and why.
+//
+// The ACCEPTED ++/-- half is pinned separately and more thoroughly in
+// test-incdec-legal-types; this file pins the boundary.
+
+// --------------------------------------------------------------- accepted
+//
+// The cells SL takes.  They are here because the cheap way to write a refusal
+// is one that refuses too much, and a check that rejected `-v` or `++f` would
+// stop a working script compiling -- a worse defect than the one being fixed.
+// Every operator/type pair below was measured ACCEPTED in world.
+//
+// mathStmt normalises a statement-level `i++` to `++i`, so only the prefix
+// forms survive into the OUTPUT; the postfix ones are in the INPUT because the
+// point of the case is that they COMPILE.
+NAME:	every unary operand type Second Life accepts still compiles
+INPUT:
+	default {
+	    state_entry() {
+	        integer i = llGetUnixTime();
+	        float f = llGetTime();
+	        vector v = llGetPos();
+	        rotation r = llGetRot();
+	        ++i; --i; i++; i--;
+	        ++f; --f; f++; f--;
+	        i = -i; i = ~i; i = !i;
+	        f = -f;
+	        v = -v;
+	        r = -r;
+	        llOwnerSay((string)i + (string)f + (string)v + (string)r);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i = llGetUnixTime();
+	        float f = llGetTime();
+	        vector v = llGetPos();
+	        rotation r = llGetRot();
+	        ++i;
+	        --i;
+	        ++i;
+	        --i;
+	        ++f;
+	        --f;
+	        ++f;
+	        --f;
+	        i = -i;
+	        i = ~i;
+	        i = !i;
+	        f = -f;
+	        v = -v;
+	        r = -r;
+	        llOwnerSay((string)i + (string)f + (string)v + (string)r);
+	    }
+	}
+
+// The vector and rotation negations, with values, because a check that consults
+// the type is one edit away from a rewrite that changes it.  SL negates every
+// component, the s component included.
+//
+// No zero components on purpose: `-0.0` prints with its sign, and pinning that
+// here would be pinning a formatting question this file has nothing to say
+// about.
+NAME:	negating a vector and a rotation negates every component
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = $no_fold(<1.0, -2.0, 3.0>);
+	        rotation r = $no_fold(<0.5, 1.0, -0.5, 1.0>);
+	        llOwnerSay((string)(-v));
+	        llOwnerSay((string)(-r));
+	    }
+	}
+RESULT:
+	<-1.00000, 2.00000, -3.00000>
+	<-0.50000, -1.00000, 0.50000, -1.00000>
+
+// A vector or rotation COMPONENT is accepted in every ++/-- form, `.s`
+// included, so the check has to read the OPERAND EXPRESSION's type -- `v.x` is
+// a float -- and not the base variable's.  Looking at the base would reject
+// `++v.x`, which SL accepts.
+NAME:	incrementing a component reads the component's type, not the base's
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = $no_fold(<1.0, 2.0, 3.0>);
+	        rotation r = $no_fold(<0.0, 0.0, 0.0, 1.0>);
+	        ++v.x;
+	        v.y++;
+	        --r.s;
+	        llOwnerSay((string)v + (string)r);
+	    }
+	}
+RESULT:
+	<2.00000, 3.00000, 3.00000><0.00000, 0.00000, 0.00000, 0.00000>
+
+// ------------------------------------------------------- ++ and -- refused
+//
+// All 20 cells were measured, none inferred: string, key, list, vector and
+// rotation are rejected in all four forms.
+NAME:	incrementing a vector is a type error
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <1.0, 2.0, 3.0>;
+	        ++v;
+	        llOwnerSay((string)v);
+	    }
+	}
+ERROR:
+	E3025: ++ requires an integer or float operand, not a vector
+
+NAME:	incrementing a string is a type error
+INPUT:
+	default {
+	    state_entry() {
+	        string s = "a";
+	        s++;
+	        llOwnerSay(s);
+	    }
+	}
+ERROR:
+	++ requires an integer or float operand, not a string
+
+NAME:	incrementing a key is a type error
+INPUT:
+	default {
+	    state_entry() {
+	        key k = "00000000-0000-0000-0000-000000000000";
+	        ++k;
+	        llOwnerSay((string)k);
+	    }
+	}
+ERROR:
+	++ requires an integer or float operand, not a key
+
+NAME:	incrementing a list is a type error
+INPUT:
+	default {
+	    state_entry() {
+	        list p = [1];
+	        p++;
+	        llOwnerSay((string)p);
+	    }
+	}
+ERROR:
+	++ requires an integer or float operand, not a list
+
+NAME:	decrementing a rotation is a type error
+INPUT:
+	default {
+	    state_entry() {
+	        rotation r = <1.0, 2.0, 3.0, 4.0>;
+	        --r;
+	        llOwnerSay((string)r);
+	    }
+	}
+ERROR:
+	-- requires an integer or float operand, not a rotation
+
+// Postfix as well as prefix.  Rewrite's mathStmt normalises a statement-level
+// `x++` to `++x`, so a statement case only ever reaches the *Prefix* arm -- the
+// *Postfix* arm needs the value used, and this is the case that reaches it.  SL
+// rejects it too: "(5, 36) : ERROR : Type mismatch" and again at column 38.
+NAME:	a postfix increment whose value is used is a type error too
+INPUT:
+	default {
+	    state_entry() {
+	        string s = "a";
+	        llOwnerSay("V=" + (string)(s++));
+	    }
+	}
+ERROR:
+	++ requires an integer or float operand, not a string
+
+// No scope dependence, measured: a global and a parameter are refused by SL for
+// exactly the same reason a local is, so the check has to reach them too.
+NAME:	incrementing a global vector is a type error
+INPUT:
+	vector G = <1.0, 2.0, 3.0>;
+	default {
+	    state_entry() {
+	        ++G;
+	        llOwnerSay((string)G);
+	    }
+	}
+ERROR:
+	++ requires an integer or float operand, not a vector
+
+NAME:	incrementing a string parameter is a type error
+INPUT:
+	f(string p) {
+	    p++;
+	    llOwnerSay(p);
+	}
+	default {
+	    state_entry() {
+	        f("a");
+	    }
+	}
+ERROR:
+	++ requires an integer or float operand, not a string
+
+// An event parameter is an lvalue like any other and SL refuses this one at
+// (8, 10).  It is here because it is the one shape where a scope-aware check
+// could plausibly have been written to look the other way.
+NAME:	incrementing a key event parameter is a type error
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("go");
+	    }
+	    money(key id, integer amount) {
+	        id++;
+	        llOwnerSay((string)id);
+	    }
+	}
+ERROR:
+	++ requires an integer or float operand, not a key
+
+// And with the optimizer off.  The check lives in CheckUndefined, which
+// Translate runs itself on the no-optimize path, so the verdict does not depend
+// on an optimizer pass having fired -- which matters, because the mode a user
+// reaches for when elslc has confused them is --noopt.
+NAME:	an increment of the wrong type is refused with the optimizer off
+INPUT:
+	#pragma no-optimize
+	default {
+	    state_entry() {
+	        list p = [1];
+	        ++p;
+	        llOwnerSay((string)p);
+	    }
+	}
+ERROR:
+	++ requires an integer or float operand, not a list
+
+// ------------------------------------------------------------- ~ refused
+//
+// `~` is integer-only.  A float is the interesting cell: it is the one type
+// where an author might expect a silent conversion, and SL does not do one.
+NAME:	complementing a float is a type error
+INPUT:
+	default {
+	    state_entry() {
+	        float f = 1.5;
+	        f = (float)(~f);
+	        llOwnerSay((string)f);
+	    }
+	}
+ERROR:
+	E3025: ~ requires an integer operand, not a float
+
+NAME:	complementing a string is a type error
+INPUT:
+	default {
+	    state_entry() {
+	        string s = llGetObjectDesc();
+	        llOwnerSay((string)(~s));
+	    }
+	}
+ERROR:
+	~ requires an integer operand, not a string
+
+// --------------------------------------------------- unary minus refused
+//
+// The widest of the four rules and still not universal: string, key and list
+// have no negation and SL says so.
+NAME:	negating a string is a type error
+INPUT:
+	default {
+	    state_entry() {
+	        string s = llGetObjectDesc();
+	        llOwnerSay(-s);
+	    }
+	}
+ERROR:
+	E3025: unary - requires an integer, float, vector or rotation operand, not a string
+
+NAME:	negating a list is a type error
+INPUT:
+	default {
+	    state_entry() {
+	        list l = llGetObjectDetails(llGetKey(), [1]);
+	        llOwnerSay((string)(-l));
+	    }
+	}
+ERROR:
+	unary - requires an integer, float, vector or rotation operand, not a list
+
+NAME:	negating a key is a type error
+INPUT:
+	default {
+	    state_entry() {
+	        key k = llGetOwner();
+	        llOwnerSay((string)(-k));
+	    }
+	}
+ERROR:
+	unary - requires an integer, float, vector or rotation operand, not a key
+
+// The message says "unary -" and not "-".  A bare "- requires ..." reads as the
+// subtraction operator, and the author's next move -- looking for the other
+// operand -- is a wasted one.
+NAME:	the negation message names the unary operator, not the binary one
+INPUT:
+	default {
+	    state_entry() {
+	        list l = llGetObjectDetails(llGetKey(), [1]);
+	        llOwnerSay((string)(-l));
+	    }
+	}
+ERROR:
+	unary -
+
+// --------------------------------------------------------------- ! refused
+//
+// C17, the `!` column of the same table, found first.  fixNotPrefix had arms
+// for STRING, LIST, VECTOR and QUATERNION and fell through SILENTLY for FLOAT
+// and KEY, so `!f` and `!k` were neither lowered nor refused: emitted verbatim,
+// exit 0, in every mode, and SL answered `(0, 31) : ERROR : Type mismatch`.
+//
+// Both are refusals rather than lowerings, and the reason is in this file's
+// sibling test-bool-coerce-operands: `&&` and `||` refuse a float operand too
+// (ToBool has no FLOAT arm), so `!` matching them is worth more than the one
+// extra cell an `f == 0.0` lowering would buy.  A key cannot be lowered at any
+// price -- measured, a key's truth in SL is "is a valid non-null UUID", so
+// `"not-a-key"` is FALSE while both `k != NULL_KEY` and `k != ""` give 1.
+NAME:	the not-prefix on a float is a type error, and names the expression to use
+INPUT:
+	default {
+	    state_entry() {
+	        float f = llGetTime();
+	        if (!f) {
+	            llOwnerSay("f");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+ERROR:
+	E3025: ! requires an integer operand, not a float; write (f == 0.0) to test a float for zero
+
+// The remedy has to name the operand the author wrote, not a placeholder: this
+// one is a component read, and "write (v.x == 0.0)" is an expression that can
+// be pasted where the `!v.x` was.
+NAME:	the float remedy quotes the operand expression
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = llGetPos();
+	        if (!v.x) {
+	            llOwnerSay("x");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+ERROR:
+	write (v.x == 0.0) to test a float for zero
+
+// For a key the remedy is a branch inversion, because that and the bare
+// condition are the only standard-LSL spellings of a key's truth.  Naming a
+// comparison here would be worse than naming nothing: it would compile, and be
+// wrong for exactly the inputs a key check exists to catch.
+NAME:	the not-prefix on a key is a type error, and names the branch inversion
+INPUT:
+	default {
+	    state_entry() {
+	        key k = llGetOwner();
+	        if (!k) {
+	            llOwnerSay("k");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+ERROR:
+	E3025: ! requires an integer operand, not a key
+	test it as `if (k)' and swap the branches
+
+// `!` and `~` are not type-preserving and never were: both yield an integer
+// whatever the operand is.  Prefix.GetType returned the OPERAND's type, and the
+// place that showed is BasicChecks' return check, which runs in Translate
+// BEFORE any of the lowering above -- so it is the one reader that sees a raw
+// `!s` in every mode.
+//
+// This case is the expensive half of the mistyping: `!s` IS valid eLSL, and
+// judging the return on the operand's type refused a working script with
+// "integer f() has string return" -- a message about a return statement, for a
+// defect in an operator, naming a type the author never wrote.
+NAME:	a not-prefix return is an integer return, not a string one
+INPUT:
+	integer f(string s) {
+	    return !s;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(llGetObjectDesc()));
+	    }
+	}
+OUTPUT:
+	integer f(string s) {
+	    return (s == "");
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(llGetObjectDesc()));
+	    }
+	}
+
+// And the cheap half, for `~`.  The script is invalid either way -- `~` on a
+// float is refused -- but WHICH diagnostic comes out is the point: "~ requires
+// an integer operand" is the defect, and "integer g() has float return" is a
+// consequence of it that sends the reader to the wrong line.
+NAME:	a complement of the wrong type reports the operator, not the return
+INPUT:
+	integer g(float x) {
+	    return ~x;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g(llGetTime()));
+	    }
+	}
+ERROR:
+	~ requires an integer operand, not a float
+
+// The other place a `!` is typed before it is lowered is an initializer, which
+// CheckUndefined checks -- after LowerNotPrefixes, so this one passes on the
+// lowering rather than on GetType.  It is here because it is the shape C17 was
+// filed with, and because it pins that --noopt agrees with the default mode.
+NAME:	a not-prefix initializes an integer, with the optimizer off
+INPUT:
+	#pragma no-optimize
+	default {
+	    state_entry() {
+	        string s = llGetObjectDesc();
+	        integer a = !s;
+	        llOwnerSay((string)a);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string s = llGetObjectDesc();
+	        integer a = (s == "");
+	        llOwnerSay((string)a);
+	    }
+	}
+
+// The double NOT of a float, which is the one shape where a `!` on a float is
+// NOT refused: `!(!f)` normalises to `f != 0`, so the float `!` never reaches
+// the output.  It has to survive with the optimizer off as well -- see
+// test-result-float-not for the values -- which is what lowerNotPrefix's
+// float-gated double-NOT arm is for.
+NAME:	a double not of a float lowers instead of being refused
+INPUT:
+	#pragma no-optimize
+	default {
+	    state_entry() {
+	        float f = llGetTime();
+	        llOwnerSay((string)(!(!f)));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float f = llGetTime();
+	        llOwnerSay((string)(f != 0));
+	    }
+	}
+
+// A double NOT of a KEY has no such escape: the inner `!k` is refused, and it
+// must be, because the `k != 0` the double-NOT normalisation would produce is
+// not a key's truth and is not even a legal comparison.
+NAME:	a double not of a key is still refused
+INPUT:
+	default {
+	    state_entry() {
+	        key k = llGetOwner();
+	        llOwnerSay((string)(!(!k)));
+	    }
+	}
+ERROR:
+	! requires an integer operand, not a key

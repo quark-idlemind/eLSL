@@ -1824,7 +1824,26 @@ type Prefix struct {
 	Right  Expression
 }
 
-func (p *Prefix) GetType() KeyWord { return p.Right.GetType() }
+// GetType: `++x`, `--x` and `-x` yield the operand's own type, but `!x` and
+// `~x` yield an INTEGER whatever the operand is -- `!` is a truth test and `~`
+// is a bitwise complement.  Returning the operand's type was wrong in both
+// directions, and BasicChecks -- which runs before any lowering -- is where it
+// showed (C17):
+//
+//	integer f(string s) { return !s; }  E3004 "integer f() has string return"
+//	integer g(float x)  { return ~x; }  E3004 "integer g() has float return"
+//
+// The first is valid eLSL -- `!s` is emitted as `s == ""` -- so that was a
+// working script refused.  The second is not valid, but the author deserves to
+// be told that `~` needs an integer, not that the function returns a float.
+func (p *Prefix) GetType() KeyWord {
+	switch p.Op {
+	case '!', '~':
+		return INTEGER
+	}
+	return p.Right.GetType()
+}
+
 func (p *Prefix) String() string {
 	return fmt.Sprintf("%v%s", p.Op, unaryOperand(p.Right))
 }

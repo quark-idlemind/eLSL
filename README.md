@@ -2009,6 +2009,29 @@ When an `if/else` has a negated condition, the branches are swapped and the
 The operands of `&&` and `||` are coerced to integer boolean form when
 needed, so non-integer types work correctly in logical expressions.
 
+`!` gets the same treatment, and it is a *required* rewrite rather than an
+optimization: Second Life's `!` is integer-only, so the comparison has to reach
+the emitted source or the script will not upload.  It is performed with the
+optimizer off as well.
+
+| Original | Emitted             |
+|----------|---------------------|
+| `!s`     | `s == ""`           |
+| `!l`     | `l == []`           |
+| `!v`     | `v == <0,0,0>`      |
+| `!r`     | `r == <0,0,0,1>`    |
+| `!(!f)`  | `f != 0`            |
+
+A rotation's zero is `ZERO_ROTATION` `<0,0,0,1>`, not all-zeros: SL treats
+`<0,0,0,0>` as TRUE, and the table above matches it.
+
+There is no `!float` and no `!key` row.  A single `!` on a `float` is refused
+rather than lowered, so that `!` and `&&`/`||` accept the same operand types --
+`f && 1` has always been a type error.  A `key` cannot be lowered at all: a
+key's truth in SL is "is a valid non-null UUID", so `"not-a-key"` is FALSE
+while both `k != NULL_KEY` and `k != ""` are TRUE.  Test a key with the bare
+condition `if (k)`, which is legal LSL and which eLSL passes through untouched.
+
 ### List Literal Encoding
 
 Non-empty list literals are rewritten to the typecast-and-add form, which
@@ -2629,6 +2652,12 @@ instantly, 365/366-day year-length change included.  See
 Beyond optimization, elslc validates the script and reports:
 
 - Type mismatches in expressions and assignments
+- A unary operator applied to an operand type Second Life refuses.  SL takes
+  `++` and `--` on `integer` and `float` only, `~` on `integer` only, and unary
+  `-` on `integer`, `float`, `vector` and `rotation`.  `!` is `integer`-only in
+  SL and eLSL extends it -- see *Boolean Expression Optimization* -- but a `!`
+  on a `float` or a `key` is refused, because neither has a lowering that is
+  both legal LSL and correct
 - Undefined identifiers
 - Missing or mismatched return types
 - Use of undefined variables (before assignment)

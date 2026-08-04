@@ -169,6 +169,7 @@ const (
 	E3022 = 3022 // scope.go  consts must be constants
 	E3023 = 3023 // optimize-init.go  a $init block cannot return a value (%v); a plain `return;` l...
 	E3024 = 3024 // optimize-states.go  <state> has no handlers left: <ev> was elided because its...
+	E3025 = 3025 // optimize-check.go  %s requires %s operand, not %v%s
 )
 
 // 4xxx  eLSL features
