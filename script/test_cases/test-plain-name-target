@@ -1,0 +1,298 @@
+// C27.  Positions that BIND a name, given something that is not one.
+//
+// `lvalue` is the grammar's "assignable thing", and it has five productions:
+// a bare identifier, `a.b`, `a[i].b`, `a[i].b.c` and `a.b.c`.  Only the first
+// yields an *LValue.  A vector or rotation component and a struct field yield a
+// *Binop or a *StructFieldRef, a name that resolves to a CONSTANT yields the
+// constant node, and an lvalue whose own action already reported an error (a
+// field of a plain `list`) yields nil.
+//
+// Four rules take an `lvalue` but can only work with a plain NAME -- `:=`
+// declares one, and `$range`/`$egnar`/`$find` hand one to generated code that
+// assigns to it by name.  Three of them asserted `.(*LValue)` and PANICKED on
+// every other spelling; the two-target `for i, v = $range(...)` and
+// `idx, e = $find(...)` forms used the comma-ok form but then silently DROPPED
+// the target, which compiled a loop that never assigned what the author asked
+// for.  Both are now E3030 / E3031.
+//
+// The cases assert the code and the remedy clause rather than the whole line:
+// the diagnosis half is prose, the remedy half is what the author acts on.
+
+NAME:	:= with a vector component on the left is diagnosed, not a panic
+INPUT:
+	default {
+	    state_entry() {
+	        vector v;
+	        v.x := 1.0;
+	        llOwnerSay((string)v);
+	    }
+	}
+ERROR:
+	E3030
+	`:=` declares a variable, so its left side must be a plain undeclared name
+	use `=` to assign to an existing variable, field or component
+
+NAME:	:= with a component of a struct field on the left
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        s.V.x := 1.0;
+	    }
+	}
+ERROR:
+	E3030
+	its left side must be a plain undeclared name
+
+NAME:	:= with a struct array field on the left
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr = {
+	    $struct S{V: <1.0, 2.0, 3.0>}
+	};
+	default {
+	    state_entry() {
+	        arr[0].V := <4.0, 5.0, 6.0>;
+	    }
+	}
+ERROR:
+	E3030
+	its left side must be a plain undeclared name
+
+NAME:	:= with a component of a struct array field on the left
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr = {
+	    $struct S{V: <1.0, 2.0, 3.0>}
+	};
+	default {
+	    state_entry() {
+	        arr[0].V.x := 4.0;
+	    }
+	}
+ERROR:
+	E3030
+	its left side must be a plain undeclared name
+
+// A bare name that is already a CONSTANT reaches the same guard by a different
+// route: the lvalue action folds the name to its value, so what arrives is an
+// *IntConstant, not an *LValue.  "must be a plain UNDECLARED name" is the half
+// of the message this case turns on.
+NAME:	:= onto the name of a constant is diagnosed, not a panic
+INPUT:
+	default {
+	    state_entry() {
+	        PI := 1.0;
+	        llOwnerSay((string)PI);
+	    }
+	}
+ERROR:
+	E3030
+	its left side must be a plain undeclared name
+
+// The construct itself still works.  A RESULT case, so the declaration is
+// checked by running it, in both the optimized and the no-optimize dual run.
+NAME:	:= declaring a new variable still works
+INPUT:
+	default {
+	    state_entry() {
+	        x := $no_fold(1.5);
+	        y := x + 1.0;
+	        llOwnerSay((string)y);
+	    }
+	}
+RESULT:
+	2.500000
+
+// The $range family.  `for v.x = $range(L)` is not the unreachable shape the
+// entry guessed at -- `for (v.x = 1 to 3)` is not the syntax -- it parses, and
+// before the fix it panicked exactly like `:=`.
+NAME:	a $range loop target must be a plain name
+INPUT:
+	default {
+	    state_entry() {
+	        vector v;
+	        for v.x = $range([1.0, 2.0]) {
+	            llOwnerSay((string)v);
+	        }
+	    }
+	}
+ERROR:
+	E3031
+	a $range target must be a plain variable name
+	bind a plain variable here and copy from it
+
+// The two-target form did not panic; it silently dropped the index target and
+// compiled a loop that never assigned v.x.  A wrong-code bug, not a crash.
+NAME:	a dropped $range index target is refused rather than ignored
+INPUT:
+	default {
+	    state_entry() {
+	        vector v;
+	        float f;
+	        for v.x, f = $range([1.0, 2.0]) {
+	            llOwnerSay((string)v + (string)f);
+	        }
+	    }
+	}
+ERROR:
+	E3031
+	a $range target must be a plain variable name
+
+// The message names the keyword the author wrote, not the node both spellings
+// reduce to.
+NAME:	the $egnar spelling is named as $egnar
+INPUT:
+	default {
+	    state_entry() {
+	        vector v;
+	        float f;
+	        for v.x, f = $egnar([1.0, 2.0]) {
+	            llOwnerSay((string)f);
+	        }
+	    }
+	}
+ERROR:
+	E3031
+	a $egnar target must be a plain variable name
+
+NAME:	a $find bind target must be a plain name
+INPUT:
+	$struct S {
+	    N integer
+	}
+	$struct S []arr = {
+	    $struct S{N: 1},
+	    $struct S{N: 2}
+	};
+	default {
+	    state_entry() {
+	        vector v;
+	        list e;
+	        v.x, e = $find(arr, N: 2);
+	        llOwnerSay((string)v);
+	    }
+	}
+ERROR:
+	E3031
+	a $find target must be a plain variable name
+
+// The guard must not catch the `$_` discard, which is a nil *LValue and not a
+// non-LValue.  test-discard covers the emitted shape; this one is here so the
+// two live next to the check that could break them.
+NAME:	the $_ discard is still accepted in a $range target
+INPUT:
+	#pragma $_
+	default {
+	    state_entry() {
+	        integer i;
+	        for i, $_ = $range([10, 20, 30]) {
+	            llOwnerSay((string)i);
+	        }
+	    }
+	}
+RESULT:
+	0
+	1
+	2
+
+// The other half of the audit: an `lvalue` production can hand back a NIL
+// Expression as well as the wrong one.  `somelist.field` reports E0017 and
+// leaves $$ unset, and the five compound BIT-assignments are the only rules
+// that call a method on what they were given -- `a &= b` becomes `a = a & b`,
+// so the left operand is cloned.  A nil interface has no Clone, so each of them
+// crashed with a nil dereference on a script that had ALREADY been diagnosed.
+// Five separate grammar actions, so five cases; see cloneOperand.
+NAME:	`&=` on a list field is diagnosed, not a nil dereference
+INPUT:
+	default {
+	    state_entry() {
+	        list L;
+	        L.foo &= 1;
+	    }
+	}
+ERROR:
+	E0017
+	invalid type list in L.foo
+
+NAME:	`|=` on a list field is diagnosed, not a nil dereference
+INPUT:
+	default {
+	    state_entry() {
+	        list L;
+	        L.foo |= 1;
+	    }
+	}
+ERROR:
+	E0017
+	invalid type list in L.foo
+
+NAME:	`^=` on a list field is diagnosed, not a nil dereference
+INPUT:
+	default {
+	    state_entry() {
+	        list L;
+	        L.foo ^= 1;
+	    }
+	}
+ERROR:
+	E0017
+	invalid type list in L.foo
+
+NAME:	`<<=` on a list field is diagnosed, not a nil dereference
+INPUT:
+	default {
+	    state_entry() {
+	        list L;
+	        L.foo <<= 1;
+	    }
+	}
+ERROR:
+	E0017
+	invalid type list in L.foo
+
+NAME:	`>>=` on a list field is diagnosed, not a nil dereference
+INPUT:
+	default {
+	    state_entry() {
+	        list L;
+	        L.foo >>= 1;
+	    }
+	}
+ERROR:
+	E0017
+	invalid type list in L.foo
+
+// cloneOperand's ordinary path: every one of the five still rewrites to the
+// two-operand form and still computes the right answer.  $no_fold keeps the
+// starting value out of the folder so the arithmetic is really performed.
+NAME:	the compound bit-assignments still rewrite and still run
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = $no_fold(12);
+	        a &= 6;
+	        llOwnerSay((string)a);
+	        a |= 1;
+	        llOwnerSay((string)a);
+	        a ^= 3;
+	        llOwnerSay((string)a);
+	        a <<= 2;
+	        llOwnerSay((string)a);
+	        a >>= 1;
+	        llOwnerSay((string)a);
+	    }
+	}
+RESULT:
+	4
+	5
+	6
+	24
+	12

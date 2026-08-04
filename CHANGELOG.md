@@ -12,6 +12,32 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **A name-binding position given something that is not a name no longer
+  crashes the compiler.**  `:=` declares a variable, and `$range`, `$egnar` and
+  `$find` bind one, so all four take a plain name -- but the parser read the
+  much wider "assignable thing" there, and then assumed it had got a name:
+
+  ```
+  default { state_entry() { vector v; v.x := 1.0; } }
+  was:  panic: interface conversion: script.Expression is *script.Binop, ...
+  now:  E3030: `:=` declares a variable, so its left side must be a plain
+        undeclared name; use `=` to assign to an existing variable, field or
+        component
+  ```
+
+  A stack trace and exit 2, with no file or line, for `v.x := 1.0`,
+  `s.V.x := 1.0`, `arr[0].V := <1,2,3>`, `PI := 1.0` and
+  `for v.x = $range(L)`.  The two-target forms -- `for v.x, n = $range(L)` and
+  `v.x, e = $find(arr, N: 1)` -- did not crash; they silently DROPPED the
+  target and compiled a loop or a search that never assigned it, which is the
+  worse failure of the two.  Both are now E3031.
+
+  Found alongside them and fixed with them: `L.foo &= 1` on a plain `list`
+  crashed with a nil dereference, having already reported the real error, and
+  so did `|=`, `^=`, `<<=` and `>>=`.
+
+  Nothing that compiled before compiles differently.  `x := 1.0` still declares
+  `x`, `for i, v = $range(L)` still binds both, and `$_` still discards.
 - **An event handler's parameter types must now match the event exactly.**
   elslc compared them with the rule it uses for expressions, where `key` and
   `string` convert freely and an `integer` widens to a `float`.  Second Life

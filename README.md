@@ -1234,6 +1234,12 @@ idx, $_ = $find(people, ID: who);  // index only
 $_, e   = $find(people, ID: who);  // entry only
 ```
 
+Apart from `$_`, each target must be a plain variable name: a component or a
+field cannot be bound, and `v.x, e = $find(...)` is refused (E3031) rather
+than -- as it once was -- accepted with the `v.x` target silently dropped.
+Bind a plain variable and copy from it.  The same rule holds for the
+`$range`/`$egnar` loop targets, and `:=` likewise declares a plain name only.
+
 Both forms lower to a single `llListFindStrided` call; the expression form
 additionally shares one generated helper function across all `$find` uses in
 the script.

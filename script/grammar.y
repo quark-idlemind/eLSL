@@ -91,6 +91,56 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 	return "", false
 }
 
+// plainTarget returns the *LValue that a BINDING position requires.
+//
+// Several rules take an `lvalue` but can only bind a plain NAME: `$range`,
+// `$egnar` and `$find` hand the target to generated code that assigns to it by
+// name.  `lvalue` has five productions and only the bare-identifier one yields
+// an *LValue -- a vector or rotation component and a struct field yield a
+// *Binop or a *StructFieldRef, a constant name yields the constant itself, and
+// an already-diagnosed `somelist.foo` yields nil -- so asserting rather than
+// checking panicked the compiler on `for v.x = $range(L)` (C27).
+//
+// ok is false, and E3031 has been reported at yy, when anything but a plain
+// name was written there.  A nil *LValue with ok true is the `$_` discard
+// marker, which the two-target forms accept; it must pass through unchanged.
+func plainTarget(yy *yySymType, what string, e Expression) (*LValue, bool) {
+	if lv, isName := e.(*LValue); isName {
+		return lv, true
+	}
+	yy.Errorf(E3031, "a %s target must be a plain variable name, not a component, "+
+		"field or constant; bind a plain variable here and copy from it", what)
+	return nil, false
+}
+
+// rangeWord names the loop keyword the author actually wrote, so a diagnostic
+// about a `$egnar` loop does not talk about `$range`.  Both spellings reduce
+// to the same Range node.
+func rangeWord(r *Range) string {
+	if r != nil && r.Reverse {
+		return "$egnar"
+	}
+	return "$range"
+}
+
+// cloneOperand duplicates an expression the compound bit-assignments have to name
+// twice (`a &= b` becomes `a = a & b`).
+//
+// It exists because an `lvalue` production can hand back a NIL Expression: the
+// `list.field` branch reports E0017 and leaves $$ unset, and a nil interface
+// has no Clone to call.  `L.foo &= 1` therefore crashed with a nil dereference
+// -- the same "a grammar action assumed a shape the grammar does not
+// guarantee" defect as C27, in the one place an assertion was not the vehicle.
+// The five sites that clone are the only ones affected: every other operator
+// merely stores the nil, which the tree already tolerates because E0017 has
+// made the parse fatal and nothing downstream will run.
+func cloneOperand(e Expression) Expression {
+	if e == nil {
+		return nil
+	}
+	return e.Clone().(Expression)
+}
+
 // stdGlobalInit reports whether e is legal as a global initializer in
 // STANDARD LSL.  SL's grammar for a global initializer is not an expression:
 // it is a literal, a name, or an aggregate of those.  Anything computed --
@@ -1331,10 +1381,10 @@ statement
 			yy:   yyDollar[1],
 			Find: $5.(*StructFind),
 		}
-		if lv, _ := $1.(*LValue); lv != nil {
+		if lv, ok := plainTarget(&yyDollar[1], "$find", $1); ok && lv != nil {
 			b.IndexTarget = lv
 		}
-		if lv, _ := $3.(*LValue); lv != nil {
+		if lv, ok := plainTarget(&yyDollar[3], "$find", $3); ok && lv != nil {
 			b.EntryTarget = lv
 		}
 		$$ = b
@@ -1342,9 +1392,22 @@ statement
 	| lvalue VAR_ASSIGN expression ';'
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		// `:=` DECLARES, so the only thing its left side can be is a name
+		// that is not taken yet.  `lvalue` is much wider than that -- see
+		// plainTarget -- and this used to assert *LValue and panic on every
+		// other spelling (C27).  Not a lowering: `v.x := 1.0` has no meaning
+		// to lower to, since there is no variable `v.x` to bring into being.
+		lv, isName := $1.(*LValue)
+		if !isName {
+			yyDollar[1].Errorf(E3030, "`:=` declares a variable, so its left side "+
+				"must be a plain undeclared name; use `=` to assign to an "+
+				"existing variable, field or component")
+			$$ = &EmptyStatement{yy: yyDollar[2]}
+			break
+		}
 		decl := &VariableDecl{
 			yy:    yyDollar[2],
-			Name:  $1.(*LValue).Name,
+			Name:  lv.Name,
 			Value: $3,
 		}
 		$$ = &AStatement{
@@ -1531,16 +1594,23 @@ statement
 	| FOR lvalue '=' range
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		$4.Target = $2.(*LValue)
+		// `for v.x = $range(L)` reaches here with a *Binop, not an *LValue;
+		// asserting panicked the compiler (C27).  Target is left nil on the
+		// error path, exactly as the `$_` discard leaves it in the two-target
+		// form below, so nothing downstream sees a shape it does not already
+		// have to handle.
+		if lv, ok := plainTarget(&yyDollar[2], rangeWord($4), $2); ok {
+			$4.Target = lv
+		}
 		$$ = $4
 	}
 	| FOR range_target ',' range_target '=' range
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		if lv, _ := $2.(*LValue); lv != nil {
+		if lv, ok := plainTarget(&yyDollar[2], rangeWord($6), $2); ok && lv != nil {
 			$6.I = lv
 		}
-		if lv, _ := $4.(*LValue); lv != nil {
+		if lv, ok := plainTarget(&yyDollar[4], rangeWord($6), $4); ok && lv != nil {
 			$6.Target = lv
 		}
 		$$ = $6
@@ -2566,7 +2636,7 @@ expression
 			Right: &Binop{
 				yy:    yyDollar[3],
 				Op:    KeyWord('&'),
-				Left:  $1.Clone().(Expression),
+				Left:  cloneOperand($1),
 				Right: $3,
 			},
 		}
@@ -2584,7 +2654,7 @@ expression
 			Right: &Binop{
 				Op:    KeyWord('|'),
 				yy:    yyDollar[3],
-				Left:  $1.Clone().(Expression),
+				Left:  cloneOperand($1),
 				Right: $3,
 			},
 		}
@@ -2602,7 +2672,7 @@ expression
 			Right: &Binop{
 				yy:    yyDollar[3],
 				Op:    KeyWord('^'),
-				Left:  $1.Clone().(Expression),
+				Left:  cloneOperand($1),
 				Right: $3,
 			},
 		}
@@ -2620,7 +2690,7 @@ expression
 			Right: &Binop{
 				yy:    yyDollar[3],
 				Op:    SHIFT_LEFT,
-				Left:  $1.Clone().(Expression),
+				Left:  cloneOperand($1),
 				Right: $3,
 			},
 		}
@@ -2638,7 +2708,7 @@ expression
 			Right: &Binop{
 				yy:    yyDollar[3],
 				Op:    SHIFT_RIGHT,
-				Left:  $1.Clone().(Expression),
+				Left:  cloneOperand($1),
 				Right: $3,
 			},
 		}
