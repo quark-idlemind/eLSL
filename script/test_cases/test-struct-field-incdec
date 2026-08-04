@@ -1,0 +1,237 @@
+// C29.  `s.N++` -- a ++ or -- applied to a WHOLE struct field.
+//
+// A field read lowers to a CALL, and SL will no more increment a call than take
+// a component of one.  lowerStructRead replaced the StructFieldRef with that
+// call whatever context it stood in, and nothing asked whether the context
+// WROTE, so `s.N++;` emitted
+//
+//	++llList2Integer(s, 0);
+//
+// at exit 0 with no diagnostic, and Second Life answered "(4, 24) : ERROR :
+// Syntax error" (slprobe, 2026-08-04).
+//
+// The component spelling `s.V.x++` was fixed with C26 and needs the three-
+// statement read / set / write-back, because a component of a copy is a copy.
+// A WHOLE field needs none of that: `s.N++` is `s.N += 1`, which the pass
+// already lowers, so what reaches the output is one expression -- which is why
+// a `for` post clause is served here and refused there.
+//
+// Only integer and float are rewritten.  SL refuses ++ on every other type --
+// string, key, vector, rotation and list all answer "ERROR : Type mismatch",
+// measured 2026-08-04 -- and for those the message an author wants is
+// checkUnaryOperand's, which needs the lowered read to have a type to name.
+
+NAME:	incrementing and decrementing a struct field
+INPUT:
+	$struct S {
+	    N integer
+	    F float
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        s.N = $no_fold(1);
+	        s.F = $no_fold(1.5);
+	        s.N++;
+	        ++s.N;
+	        s.N--;
+	        s.F++;
+	        --s.F;
+	        s.F--;
+	        llOwnerSay((string)s.N);
+	        llOwnerSay((string)s.F);
+	    }
+	}
+RESULT:
+	2
+	0.500000
+
+// The array spelling is the same rewrite with the index arithmetic the compound
+// assignment already knows how to build.  Two fields, so the stride is 2 and the
+// float field sits at offset 1.
+NAME:	incrementing and decrementing a struct array field
+INPUT:
+	$struct S {
+	    N integer
+	    F float
+	}
+	$struct S []arr;
+	integer i;
+	default {
+	    state_entry() {
+	        arr += $struct S{N: $no_fold(10), F: $no_fold(1.5)};
+	        arr += $struct S{N: $no_fold(20), F: $no_fold(2.5)};
+	        i = 1;
+	        arr[0].N++;
+	        arr[1].F--;
+	        ++arr[i].N;
+	        llOwnerSay((string)arr[0].N);
+	        llOwnerSay((string)arr[1].N);
+	        llOwnerSay((string)arr[1].F);
+	    }
+	}
+RESULT:
+	11
+	21
+	1.500000
+
+// The emitted text.  This is the whole of C29: what used to be here was
+// `++llList2Integer(s, 0);`, which is not LSL.  The value written back is
+// computed from a fresh read of the field, so the list is the one thing the
+// increment touches.
+NAME:	the increment of a struct field reaches the output as an assignment
+INPUT:
+	$struct S {
+	    N integer
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        s.N = 1;
+	        s.N++;
+	    }
+	}
+OUTPUT:
+	list s = [0];
+
+	default {
+	    state_entry() {
+	        s = llListReplaceList(s, (list)1, 0, 0);
+	        s = llListReplaceList(s, (list)(llList2Integer(s, 0) + 1), 0, 0);
+	    }
+	}
+
+// A `for` post clause holds an expression whose value is thrown away, which is
+// exactly what this lowering leaves behind -- so it is served, and the loop
+// counts.  (The component spelling refuses the same position, because its
+// rewrite needs three statements and a clause has room for none.)
+NAME:	a struct field increments in a for post clause
+INPUT:
+	$struct S {
+	    N integer
+	}
+	$struct S s;
+	integer i;
+	default {
+	    state_entry() {
+	        for (i = 0; i < $no_fold(3); s.N++) {
+	            i++;
+	        }
+	        llOwnerSay((string)s.N);
+	    }
+	}
+RESULT:
+	3
+
+// A side-effecting index is captured once, by the same hoist the plain write
+// uses -- structWriteOp is what tells hoistStructArrayIndices that a ++ writes.
+// bump() ran once (i is 1), and the read and the write-back addressed the same
+// entry: a second evaluation would have read entry 0 and written entry 1.
+NAME:	a side-effecting index on a struct field increment runs once
+INPUT:
+	$struct S {
+	    N integer
+	}
+	$struct S []arr;
+	integer i;
+	integer bump() {
+	    ++i;
+	    return i - 1;
+	}
+	default {
+	    state_entry() {
+	        arr += $struct S{N: $no_fold(5)};
+	        arr += $struct S{N: $no_fold(6)};
+	        arr[bump()].N++;
+	        llOwnerSay((string)i);
+	        llOwnerSay((string)arr[0].N);
+	        llOwnerSay((string)arr[1].N);
+	    }
+	}
+RESULT:
+	1
+	6
+	6
+
+// THE POSITION THAT IS REFUSED.  What the rewrite leaves behind is an assignment
+// to the backing LIST, so anything that uses the ++'s value would see the list
+// and not the field.  Refused rather than rewritten, naming the local that does
+// work.
+NAME:	the value of a struct field increment is refused
+INPUT:
+	$struct S {
+	    N integer
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        integer x;
+	        x = s.N++;
+	        llOwnerSay((string)x);
+	    }
+	}
+ERROR:
+	E3040
+	s.N++: a struct field's ++ cannot be used for its value
+	read s.N into a local variable, use and increment that, and assign it back to s.N
+
+// The same refusal from an argument position, on the prefix form, which is the
+// other way the value gets used.  A loop CONDITION is a use too -- its value is
+// the test -- and is refused by the same question.
+NAME:	a struct field decrement in an argument is refused
+INPUT:
+	$struct S {
+	    N integer
+	}
+	$struct S s;
+	show(integer q) {
+	    llOwnerSay((string)q);
+	}
+	default {
+	    state_entry() {
+	        show(--s.N);
+	    }
+	}
+ERROR:
+	E3040
+	--s.N: a struct field's -- cannot be used for its value
+
+NAME:	a struct field increment in a loop condition is refused
+INPUT:
+	$struct S {
+	    N integer
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        while (s.N++) {
+	            ;
+	        }
+	    }
+	}
+ERROR:
+	E3040
+	s.N++: a struct field's ++ cannot be used for its value
+
+// A field type SL will not increment at all declines the rewrite and is lowered
+// normally, so the operand-type check sees a call whose type it can name.  This
+// is the reason for the type gate: rewriting `s.T++` into `s.T = s.T + 1` would
+// have swapped this message for one about a string plus an integer, and for a
+// LIST field -- if one were ever allowed -- the rewrite would silently APPEND.
+NAME:	a struct field type that cannot be incremented keeps its own message
+INPUT:
+	$struct S {
+	    T string
+	    V vector
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        s.T++;
+	        s.V++;
+	    }
+	}
+ERROR:
+	E3025
+	++ requires an integer or float operand, not a string
+	++ requires an integer or float operand, not a vector

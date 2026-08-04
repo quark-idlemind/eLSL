@@ -1,0 +1,264 @@
+// C28.  The evaluation order of a struct-array write: the INDEX runs before the
+// right-hand side.
+//
+// There is no oracle for this one.  LSL has no assignable indexed expression, so
+// `arr[i].F = e` is an eLSL construct Second Life has no counterpart for and
+// nothing in world can settle it.  It is a decision, argued in
+// Documentation/OptimizerSafety.md ("A struct-array write evaluates its INDEX
+// before its right-hand side") and summarized in the README; the short of it is
+// that the index says WHICH element the assignment names, that settling the
+// target before computing the value is what every language with an indexed
+// assignment does and is plain source order besides, and that SL's own measured
+// rule -- binary operands right to left -- is about operands that are both
+// values and cannot answer a question its grammar cannot pose.
+//
+// These cases exist so that the order is a decision rather than an accident.
+// Before them nothing pinned it: it fell out of hoistStructArrayIndices running
+// at the top of ExpandStructs, and any later change to the pass order would have
+// moved it silently.  Every spelling of the write is here, because the one
+// constraint that outranks the choice itself is that they keep agreeing.
+//
+// The probe is the same in each: k() reports i, f() sets i to 1.  Index-first
+// means k() reads 0 and the write lands in entry 0; right-hand-side-first would
+// have put it in entry 1.  Both halves of every RESULT say so -- which entry
+// changed, and that f() did run.
+
+NAME:	a struct array field write evaluates the index before the value
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	integer i;
+	integer k() {
+	    return i;
+	}
+	float f() {
+	    i = 1;
+	    return 9.5;
+	}
+	default {
+	    state_entry() {
+	        arr += $struct S{};
+	        arr += $struct S{};
+	        arr[k()].V = <f(), 0.0, 0.0>;
+	        llOwnerSay((string)i);
+	        llOwnerSay((string)arr[0].V);
+	        llOwnerSay((string)arr[1].V);
+	    }
+	}
+RESULT:
+	1
+	<9.50000, 0.00000, 0.00000>
+	<0.00000, 0.00000, 0.00000>
+
+// The COMPONENT spelling, which shares the hoist deliberately (C26).  Its
+// right-hand side gets a temp of its own, and that temp goes AFTER the index's
+// -- so the full order is index, right-hand side, field read, write-back, and
+// the answer is the same one.
+NAME:	a struct array component write evaluates the index before the value
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	integer i;
+	integer k() {
+	    return i;
+	}
+	float f() {
+	    i = 1;
+	    return 9.5;
+	}
+	default {
+	    state_entry() {
+	        arr += $struct S{};
+	        arr += $struct S{};
+	        arr[k()].V.x = f();
+	        llOwnerSay((string)i);
+	        llOwnerSay((string)arr[0].V);
+	        llOwnerSay((string)arr[1].V);
+	    }
+	}
+RESULT:
+	1
+	<9.50000, 0.00000, 0.00000>
+	<0.00000, 0.00000, 0.00000>
+
+// The compound forms, whose expansion duplicates the reference before the write
+// ever gets it.  Both spellings again, in one case, because what is being pinned
+// is that they agree.
+NAME:	a compound struct array write evaluates the index before the value
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	integer i;
+	integer k() {
+	    return i;
+	}
+	float f() {
+	    i = 1;
+	    return 9.5;
+	}
+	reset() {
+	    i = 0;
+	}
+	default {
+	    state_entry() {
+	        arr += $struct S{};
+	        arr += $struct S{};
+	        arr[k()].V += <f(), 0.0, 0.0>;
+	        llOwnerSay((string)i);
+	        llOwnerSay((string)arr[0].V);
+	        llOwnerSay((string)arr[1].V);
+	        reset();
+	        arr[k()].V.y += f();
+	        llOwnerSay((string)i);
+	        llOwnerSay((string)arr[0].V);
+	        llOwnerSay((string)arr[1].V);
+	    }
+	}
+RESULT:
+	1
+	<9.50000, 0.00000, 0.00000>
+	<0.00000, 0.00000, 0.00000>
+	1
+	<9.50000, 9.50000, 0.00000>
+	<0.00000, 0.00000, 0.00000>
+
+// The whole-ELEMENT write, which is the Slice half of the same hoist.
+NAME:	a struct array element write evaluates the index before the value
+INPUT:
+	$struct S {
+	    V vector
+	    N integer
+	}
+	$struct S []arr;
+	integer i;
+	integer k() {
+	    return i;
+	}
+	float f() {
+	    i = 1;
+	    return 9.5;
+	}
+	default {
+	    state_entry() {
+	        arr += $struct S{};
+	        arr += $struct S{};
+	        arr[k()] = $struct S{V: <f(), 0.0, 0.0>, N: 7};
+	        llOwnerSay((string)i);
+	        llOwnerSay((string)arr[0].V);
+	        llOwnerSay((string)arr[1].V);
+	    }
+	}
+RESULT:
+	1
+	<9.50000, 0.00000, 0.00000>
+	<0.00000, 0.00000, 0.00000>
+
+// The emitted text of the plain field write, where the order actually lives: one
+// statement for the index, and the right-hand side still inside the call that
+// stores it.  The component spelling's OUTPUT is pinned in
+// test-struct-array-field-component ("the captured index reaches the output
+// once"), and the two must not drift apart.
+NAME:	the index temp precedes the right-hand side in the output
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	integer i;
+	integer k() {
+	    return i;
+	}
+	float f() {
+	    i = 1;
+	    return 9.5;
+	}
+	default {
+	    state_entry() {
+	        arr[k()].V = <f(), 0.0, 0.0>;
+	        llOwnerSay((string)arr);
+	    }
+	}
+OUTPUT:
+	list arr = [];
+
+	integer i;
+
+	integer k() {
+	    return i;
+	}
+
+	float f() {
+	    i = 1;
+	    return 9.5;
+	}
+
+	default {
+	    state_entry() {
+	        integer __v_00001 = k();
+	        arr = llListReplaceList(arr, (list)(<f(), 0, 0>), __v_00001, __v_00001);
+	        llOwnerSay((string)arr);
+	    }
+	}
+
+// The one position where the index temp has nowhere to go: a `for` clause runs
+// once per iteration and the statement the temp would be declared in front of is
+// the loop itself.  The hoist used to happen anyway -- `next()` above the loop,
+// every iteration addressing the entry the first one named, valid LSL and a
+// wrong answer.
+NAME:	a side-effecting index in a for clause is refused
+INPUT:
+	$struct S {
+	    N integer
+	}
+	$struct S []arr;
+	integer c;
+	integer next() {
+	    return c++;
+	}
+	default {
+	    state_entry() {
+	        integer i;
+	        arr += $struct S{};
+	        arr += $struct S{};
+	        for (i = 0; i < 2; arr[next()].N = 7) {
+	            i++;
+	        }
+	    }
+	}
+ERROR:
+	E3041
+	arr[next()].N: the array index `next()` may have a side effect
+	move it into the loop body and index with a local integer assigned there
+
+// The same refusal for an element EXTRACTION in a loop condition, which is the
+// Slice half.  It named itself `/* arr[next()] */` at first -- a Slice prints
+// itself commented out, because it must never reach the output as code, and a
+// diagnostic is the one place that is wrong.
+NAME:	a side-effecting index in a loop condition is refused
+INPUT:
+	$struct S {
+	    N integer
+	    M integer
+	}
+	$struct S []arr;
+	integer c;
+	integer next() {
+	    return c++;
+	}
+	default {
+	    state_entry() {
+	        arr += $struct S{};
+	        while (llGetListLength(arr[next()])) {
+	            ;
+	        }
+	    }
+	}
+ERROR:
+	E3041
+	arr[next()]: the array index `next()` may have a side effect

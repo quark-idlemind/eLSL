@@ -418,13 +418,34 @@ func (s *Script) ExpandStructs() {
 							anyChange = true
 						}
 					}
+				case *Prefix, *Postfix:
+					// `s.N++` and its three siblings.  The operand is a WRITE
+					// (structWriteOp), so the *StructFieldRef arm below left it
+					// alone: a field read lowers to a CALL and SL will no more
+					// increment one than take a component of it, so what the
+					// plain read path emitted was `++llList2Integer(s, 0)`,
+					// which SL refuses (C29).
+					//
+					// Declining leaves the read to be lowered here rather than
+					// on the next iteration, because the arm below will decline
+					// again -- and an un-lowered StructFieldRef reaches the
+					// output.  lowerStructRead is where the type and field
+					// errors are reported, and where a field type that has no
+					// ++ at all gets the call whose type checkUnaryOperand can
+					// name (E3025).
+					op, ref, isIncDec := structIncDecOperand(n)
+					if !isIncDec {
+						return true
+					}
+					if s.lowerStructIncDec(n, op, ref) || s.lowerStructRead(ref) {
+						anyChange = true
+						s.needsReparent = true
+					}
 				case *StructFieldRef:
-					// Skip if we are the LHS of a write or compound-assign.
-					parent := t.Parent()
-					if b, ok := parent.(*Binop); ok && b.Left == t {
-						if b.Op == '=' || assignment[b.Op] {
-							return true
-						}
+					// Skip if we are written through: the parent handles the
+					// write (Binop) or the ++ / -- (Prefix, Postfix).
+					if structWritesThrough(t) {
+						return true
 					}
 					if s.lowerStructRead(t) {
 						anyChange = true
@@ -789,6 +810,39 @@ func (s *Script) hoistStructArrayIndices() {
 		if idx == nil || indexIsSimpleMath(idx) || idx.GetType() != INTEGER {
 			return
 		}
+		if structCompRepeatsEval(owner) {
+			// The temp goes in front of the enclosing STATEMENT, and in a loop
+			// condition or a for clause that statement is the LOOP: the index
+			// would be evaluated once, before the first iteration, and every
+			// iteration would then address the entry it happened to name.
+			//
+			//	for (i = 0; i < 2; arr[next()].N = 7) i++;
+			//
+			// hoisted `integer __v_00001 = next();` above the for and wrote
+			// entry 0 twice -- silently, since the emitted LSL is valid.  This
+			// is the same question expandStructFieldComponents asks with
+			// structCompRepeatsEval before hoisting a component read, asked of
+			// the index; there is no placement that answers it, so refuse.
+			//
+			// Name the access the way the author spelled it.  A Slice prints
+			// itself commented out, because it must never reach the output as
+			// code, and a message is the one place that is wrong.
+			what := fmt.Sprint(owner)
+			if sl != nil {
+				what = fmt.Sprintf("%v[%v]", sl.LHS, sl.Start)
+			}
+			owner.YYp().Errorf(E3041,
+				"%s: the array index `%v` may have a side effect, and it has to be evaluated exactly once into a local -- but this is a loop condition or a for clause, where that local would be evaluated once for the whole loop; move it into the loop body and index with a local integer assigned there",
+				what, idx)
+			// Then capture it anyway, and do NOT return.  Every lowering
+			// downstream refuses an index it can see was not captured
+			// (E4021 / E4022 / E4025 / E4026), so returning here would report
+			// the same mistake a second time in vaguer words.  The capture is
+			// error RECOVERY: Errorf is fatal, s.bailOnFailure ends the pass
+			// and nothing is emitted, so the misplaced temp is never anyone's
+			// answer.  A future that makes this diagnostic non-fatal has to
+			// return here instead.
+		}
 		block, stmt := sliceEnclosingStmt(owner)
 		if block == nil {
 			return // cannot hoist here; the lowering keeps its error fallback
@@ -1097,6 +1151,130 @@ func structWriteOp(n Node) (Node, bool) {
 func structWritesThrough(n Node) bool {
 	_, ok := structWriteOp(n)
 	return ok
+}
+
+// structIncDecOperand is structWriteOp read from the other end: given the ++ or
+// -- itself, it answers with the operator token and the struct field being
+// written.  Anything else -- a `!`, a `~`, a unary minus, an operand that is not
+// a field reference -- is not this lowering's business and answers false.
+func structIncDecOperand(n Node) (KeyWord, *StructFieldRef, bool) {
+	var op KeyWord
+	var operand Expression
+	switch t := n.(type) {
+	case *Prefix:
+		op, operand = t.Op, t.Right
+	case *Postfix:
+		op, operand = t.Op, t.Left
+	default:
+		return 0, nil, false
+	}
+	if op != INC_OP && op != DEC_OP {
+		return 0, nil, false
+	}
+	ref, ok := operand.(*StructFieldRef)
+	if !ok {
+		return 0, nil, false
+	}
+	return op, ref, true
+}
+
+// lowerStructIncDec rewrites `s.N++` -- a ++ or -- applied to a WHOLE struct
+// field, in either position, on either spelling -- into the compound assignment
+// the field's list representation requires:
+//
+//	s.N++;      ->  s.N += 1;   ->  s = llListReplaceList(s, [llList2Integer(s, 0) + 1], 0, 0);
+//
+// The rewrite is deliberately into eLSL rather than straight into the lowered
+// form: expandStructCompoundAssign and lowerStructWrite already know how to turn
+// `s.N += 1` into the read-modify-write, index arithmetic and all, and the
+// pass's loop runs them on the next iteration.  It is also exactly the
+// workaround the author would otherwise write by hand.
+//
+// This is a whole-field write, so unlike rewriteStructCompWrite it needs no
+// temp and no second statement: the result is one expression, which is why a
+// `for` post clause is served here and refused there.  What it cannot serve is a
+// position that uses the ++'s VALUE, because the expression it becomes has the
+// value of the whole list (E3040).
+//
+// Only integer and float are rewritten.  Every other type SL refuses to ++ at
+// all -- string, key, vector, rotation and list all answer "ERROR : Type
+// mismatch", measured 2026-08-04 -- and the message an author wants for those is
+// checkUnaryOperand's, which needs the lowered read to have a type to name.  So
+// they decline here and are lowered normally, and E3025 reports them.  Declining
+// is also the answer for a struct type or field name that does not exist, which
+// lowerStructRead reports (E4016 / E4017).
+func (s *Script) lowerStructIncDec(n Node, op KeyWord, ref *StructFieldRef) bool {
+	st := s.Structs[ref.StructName]
+	if st == nil {
+		return false
+	}
+	ftype := KeyWord(0)
+	for _, f := range st.Fields {
+		if f.Name == ref.Field {
+			ftype = f.Type
+		}
+	}
+	if ftype != INTEGER && ftype != FLOAT {
+		return false
+	}
+	if !incDecValueUnused(n) {
+		yy := n.YYp()
+		yy.Errorf(E3040,
+			"%v: a struct field's %s cannot be used for its value, because the field is a list element and the %s lowers to `%v = %v %c 1`, whose value is the whole list; read %v into a local variable, use and %s that, and assign it back to %v",
+			n, op, op, ref, ref, incDecSign(op), ref, incDecVerb(op), ref)
+		return false
+	}
+	assignOp := KeyWord(ADD_ASSIGN)
+	if op == DEC_OP {
+		assignOp = KeyWord(SUB_ASSIGN)
+	}
+	yy := *n.YYp()
+	Replace(n, &Binop{
+		yy:    yy,
+		Op:    assignOp,
+		Left:  ref,
+		Right: &IntConstant{yy: yy, Val: 1},
+	})
+	s.needsReparent = true
+	return true
+}
+
+// incDecSign is the binary operator ++ and -- stand for, for a message that
+// spells out the assignment the lowering performs.
+func incDecSign(op KeyWord) rune {
+	if op == DEC_OP {
+		return '-'
+	}
+	return '+'
+}
+
+// incDecValueUnused reports whether the ++ or -- at n is evaluated for its
+// effect alone, which is the only case lowerStructIncDec can serve: what it
+// leaves behind is an assignment to the backing LIST, so any use of the value
+// would see the list rather than the field.
+//
+// Three positions qualify.  A statement of its own is the obvious one; a `for`
+// init clause and a `for` post clause are the two places LSL puts a bare
+// expression whose value it then throws away.  A loop CONDITION is not among
+// them -- its value is the loop's test -- and neither is any operand position.
+//
+// Both intervening nodes are stepped through.  A for clause holds an ExprList
+// even when it holds one expression, which is the same step autoForClauseSlot
+// takes to answer the same question about a void call; and `(s.N++);` is a
+// statement whose value is discarded just as much as `s.N++;` is.
+func incDecValueUnused(n Node) bool {
+	for {
+		switch p := n.Parent().(type) {
+		case *AStatement:
+			return true
+		case *For:
+			return Node(p.Expr1) == n || Node(p.Expr3) == n
+		case *ExprList, *CompoundExpression:
+			n = p
+		default:
+			return false
+		}
+	}
 }
 
 // rewriteStructCompWrite lowers `s.V.x = e` (and the compound and ++/-- forms)

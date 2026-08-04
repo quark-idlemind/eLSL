@@ -1106,7 +1106,15 @@ Reading and writing fields:
 ```
 integer x = p.X;   // integer x = llList2Integer(p, 0);
 p.Y = 10;          // p = llListReplaceList(p, [10], 1, 1);
+p.X++;             // p = llListReplaceList(p, [llList2Integer(p, 0) + 1], 0, 0);
 ```
+
+`++` and `--` on an integer or float field are the compound assignment
+`p.X += 1`, written the short way; a field of any other type refuses them, as
+Second Life refuses them on a variable of that type.  Their VALUE is not
+available -- `x = p.X++`, `f(p.X++)` and `while (p.X++)` are refused -- because
+what the increment becomes is an assignment to the backing list, whose value is
+the list.  Read the field into a local, change that, and assign it back.
 
 A vector or rotation field may be used one component at a time.  A field read
 lowers to `llList2Vector(...)`, and LSL will not take a component of a call, so
@@ -1133,7 +1141,10 @@ bs[i].Pos.x = 3.0;
 
 An index that may have a side effect -- `bs[next()].Pos.x = 3.0` -- is evaluated
 once, into a local of its own, because the write-back needs that same index a
-second time.
+second time.  That local goes in front of the enclosing statement as well, so an
+array write or element extraction with such an index is refused in a loop
+condition or a `for` clause, where it would be evaluated once for the whole loop
+and every iteration would then address the entry the first one named.
 
 That local goes in front of the enclosing statement, so a few positions cannot
 have one and are refused rather than guessed at: a loop condition or `for` post
@@ -1199,6 +1210,29 @@ struct literal or a struct singleton variable.  A struct-array value, a
 different struct type, or a plain list is rejected at compile time (assign the
 fields individually with `points[i].Field = ...` for anything else).  Range
 writes (`points[i:j] = sub`) are not supported.
+
+#### The index is evaluated before the right-hand side
+
+When a struct-array write has side effects on BOTH sides, the **index runs
+first**:
+
+```
+arr[k()].V = <f(), 0.0, 0.0>;      // k() runs, then f()
+```
+
+`arr[i].F = e` has no LSL counterpart -- LSL has no assignable indexed
+expression -- so this is a rule eLSL chooses rather than one Second Life can be
+asked about.  The index is what says WHICH element the assignment names, and
+settling the target before computing the value is both plain left-to-right
+source order and what every language with an indexed assignment does.  SL's own
+measured rule (call arguments left to right, binary operands right to left) is
+about operands that are both values, and cannot answer a question its grammar
+cannot pose.
+
+The rule holds for every spelling of the write -- `arr[k()].V = e`,
+`arr[k()].V.x = e`, the `+=` forms, `arr[k()].F++`, and the whole-element
+`arr[k()] = e` -- and the full order for the component form is: index, then
+right-hand side, then the field read, then the write-back.
 
 ### Searching arrays with $find
 

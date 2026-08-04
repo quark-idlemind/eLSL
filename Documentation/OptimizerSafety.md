@@ -1263,6 +1263,78 @@ no-optimize half fails to re-parse.  Covered in `test-inline-field-base`,
 `test-deferred-field-refs`, `test-struct-field-component` and
 `test-struct-array-field-component`.
 
+### A struct-array write evaluates its INDEX before its right-hand side
+
+That placement is a LANGUAGE DECISION, not a consequence, and this is where it
+is recorded (C28).  `arr[k()].V = <f(), 0.0, 0.0>` runs `k()` first, and there
+is no oracle for whether it should: LSL has no assignable indexed expression, so
+`arr[i].F = e` is an eLSL construct Second Life has no counterpart for, and
+nothing in world can be measured to settle it.  It is index-first for three
+reasons, in order of weight:
+
+- The index says WHICH storage the assignment names.  Every language that HAS an
+  indexed assignment settles the target before computing the value -- Java (JLS
+  15.26.1), C#, JavaScript and Go all evaluate the index of `a[i()] = v()` before
+  its right-hand side -- and it is also plain left-to-right source order, which
+  is what an author reading the line predicts.
+- SL's measured order (call arguments left to right, binary operands RIGHT to
+  left) is about operands that are both VALUES.  Reading `=` as a binary
+  operator and the index as part of its left operand is an analogy, not a
+  measurement: no LSL expression can have a side effect on the left of `=`, so
+  the rule has never had to answer this question and cannot be extended to it.
+- It is the order the necessary capture already produces.  Right-hand-side-first
+  would need an impure right-hand side captured into a temp of the FIELD's type
+  as well, ahead of the index temp, on every struct-array write -- a second temp,
+  and a second order to settle it against the field read -- to buy an order
+  nobody can check.
+
+The rule is that the index is evaluated first for EVERY spelling of the write:
+`arr[k()].F = e`, `arr[k()].F.x = e`, the compound forms, `arr[k()].F++` and the
+whole-element `arr[k()] = e`.  The full order for a component write is index,
+right-hand side, field read, write-back.  `test-struct-array-write-order` pins
+it -- without a pinning test the order is whatever the pass order last happened
+to produce, which is the state C28 was filed against.
+
+Where the index temp CANNOT be placed at all is a loop condition or a `for`
+clause: the enclosing statement is then the LOOP, so the index would be
+evaluated once before the first iteration and every iteration would address the
+entry that one named (E3041).  This is `structCompRepeatsEval`'s question asked
+of the index rather than of a component read, and it has no answer --
+`for (i = 0; i < 2; arr[next()].N = 7) i++;` hoisted `next()` above the loop and
+wrote entry 0 twice, silently, since the emitted LSL is valid.  The capture is
+still performed after the report, as error recovery, so that the lowerings
+downstream do not report the same mistake again in vaguer words; the diagnostic
+is fatal, so the misplaced temp is never emitted.
+
+### A ++ or -- on a whole struct field is the compound assignment (C29)
+
+`s.N++` is `s.N += 1`, rewritten before the lowering loop reaches it and lowered
+by the machinery that was already there.  What it must not be is what it was:
+`lowerStructRead` replaced the field reference with its `llList2Integer` call
+whatever context it stood in, so `s.N++;` emitted `++llList2Integer(s, 0);`,
+which Second Life refuses outright ("Syntax error", slprobe 2026-08-04).
+
+Three things make the rewrite safe, and each is a way it could be got wrong:
+
+- **Only integer and float.**  SL refuses `++` on string, key, vector, rotation
+  and list alike ("Type mismatch", all five measured 2026-08-04).  Rewriting
+  those into `s.T = s.T + 1` would replace `checkUnaryOperand`'s exact message
+  with one about a string plus an integer -- and for a list field, if one were
+  ever allowed, `+ 1` is an APPEND and the rewrite would silently do something.
+  So they decline the rewrite, are lowered as reads, and E3025 names the type.
+- **Only where the value is discarded.**  What the rewrite leaves behind is an
+  assignment to the backing LIST, so `x = s.N++` would see a list, not the old
+  field value.  A statement of its own and the two `for` clauses qualify; an
+  operand position and a loop condition do not, and are refused (E3040) naming
+  the local that does work.
+- **The index is still captured once.**  `structWriteOp` already counts `++` and
+  `--` as writes, which is what tells `hoistStructArrayIndices` to capture
+  `arr[bump()].N++`'s index before the compound expansion clones the reference.
+
+Unlike the COMPONENT form this needs no temp and no extra statement -- the
+result is one expression -- which is why a `for` post clause is served here and
+refused there.  `test-struct-field-incdec` covers it.
+
 ### $egnar (reverse $range) decrements at the body top, not the loop post-step
 
 `$egnar` counts the loop variable from `len` down while the guard is `i > 0`,
