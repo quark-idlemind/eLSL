@@ -47,18 +47,31 @@ OUTPUT:
 	    }
 	}
 
-NAME: llChar zero folds to the empty string
+// llChar(0) USED to fold to the empty string here, and the fold was right about the
+// value -- that IS what SL's llChar(0) returns.  It is refused instead now (C14):
+// the empty string is all an LSL string can hold of character zero, so a script that
+// asked for a NUL got nothing and was never told.  The ordinary character below is
+// the control that keeps the fold itself asserted.
+NAME: llChar zero is refused rather than folded
 INPUT:
 	default {
 	    state_entry() {
 	        llOwnerSay("[" + llChar(0) + "]");
+	    }
+	}
+ERROR:
+	character zero
+
+NAME: llChar of an ordinary character still folds
+INPUT:
+	default {
+	    state_entry() {
 	        llOwnerSay(llChar(65));
 	    }
 	}
 OUTPUT:
 	default {
 	    state_entry() {
-	        llOwnerSay("[]");
 	        llOwnerSay("A");
 	    }
 	}

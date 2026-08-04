@@ -247,10 +247,13 @@ INPUT:
 ERROR:
 	print is an internal LL function
 
+// A compile-time builtin used as a statement computes nothing and is dropped.
+// The argument was $char(0) until character zero became an error of its own
+// (C14); any ordinary code point makes the same point.
 NAME:	zero
 INPUT:	foo
 	foo() {
-		$char(0);
+		$char(65);
 		__DATE__;
 		llDie();
 	}

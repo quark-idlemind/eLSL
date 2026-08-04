@@ -1662,7 +1662,7 @@ the pragma, string lexing is unchanged.
 | Builtin              | Meaning                                              |
 |----------------------|------------------------------------------------------|
 | `$len(expr)`         | Length of a string, list, or `$data` key count; folded to a constant when the argument is constant |
-| `$char(N)`           | Code point `N` as a single-character string literal; exactly `llChar(N)` (see below) |
+| `$char(N)`           | Code point `N` as a single-character string literal; exactly `llChar(N)` (see below).  `N` may not be 0 |
 | `__LINE__`           | Current source line number as an integer constant    |
 | `__PATH__`           | Current source file path as a string constant        |
 | `__DATE__`           | Build date/time as a string (`YYYY:MM:DD-HH:MM:SS`) |
@@ -1673,8 +1673,21 @@ the pragma, string lexing is unchanged.
 
 `$char(N)` predates `llChar` existing in LSL, and the two must agree: it
 folds to the UTF-8 encoding of code point `N`, yielding U+FFFD for a
-surrogate or an out-of-range value and the empty string for 0, exactly as
-`llChar` does.
+surrogate or an out-of-range value, exactly as `llChar` does.
+
+Character zero is a compile error, in both spellings and in every mode:
+
+```c
+llOwnerSay("[" + $char(0) + "]");    // error: asks for character zero
+llOwnerSay("[" + llChar(0) + "]");   // error: same
+```
+
+An LSL string cannot hold a NUL, so SL's own `llChar(0)` returns the empty
+string.  Both used to fold to `""` silently, which left a script that asked
+for a NUL with nothing to show for it and no diagnostic anywhere -- in the
+source, in the emitted text, or at runtime.  Write `""` if an empty string
+is what you want.  Only a *compile-time* zero is refused: `llChar(n)` for a
+runtime `n` is ordinary LSL and still returns `""` when `n` is 0.
 
 > **Changed 2026-07:** `$char` used to pack `N`'s bytes big-endian, which
 > agreed with `llChar` only below 128 -- `$char(0x2123)` produced the two
@@ -1682,9 +1695,10 @@ surrogate or an out-of-range value and the empty string for 0, exactly as
 > 0xE9 byte, not valid UTF-8.  Code that relied on the packing to build a
 > multi-byte string needs `$char` per character, or arithmetic of its own.
 
-A value with no LSL literal spelling -- tab, CR, or NUL, where `\t` is four
-spaces and `\r` is the letter `r` -- falls back to a runtime `llChar` call
-rather than corrupting the literal.
+A value with no LSL literal spelling -- tab or CR, where `\t` is four spaces
+and `\r` is the letter `r` -- falls back to a runtime `llChar` call rather
+than corrupting the literal.  (NUL is the one that has no runtime spelling
+either, which is why it is refused outright rather than deferred.)
 
 ### $used -- Weak Function References
 

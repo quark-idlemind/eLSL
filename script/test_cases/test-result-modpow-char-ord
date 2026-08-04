@@ -15,18 +15,19 @@ RESULT:
 	3
 	8
 
+// The llChar(0) line that stood first here is a compile error now (C14), so the
+// runtime half of it -- that llChar of a zero the compiler cannot see is still ""
+// -- moved to test-charzero, where the argument is hidden behind $no_fold.
 NAME: llChar/llOrd match fold (RESULT)
 INPUT:
 	default {
 	    state_entry() {
-	        llOwnerSay("[" + llChar(0) + "]");
 	        llOwnerSay(llChar(65));
 	        llOwnerSay((string)llOrd("abc", -1));
 	        llOwnerSay((string)llOrd("abc", -4));
 	    }
 	}
 RESULT:
-	[]
 	A
 	99
 	0

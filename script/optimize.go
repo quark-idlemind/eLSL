@@ -154,6 +154,11 @@ func (s *Script) Translate() (okay bool) {
 	s.ExpandForSimple()
 	s.ExpandConst() // Expand all constants
 	s.ExpandRange() // Expand all range statements
+	// After ExpandConst, so a $const argument is already substituted, and
+	// before ExpandLen (which folds $char) and any optimization (which folds
+	// llChar): character zero is refused rather than folded away (C14).  Being
+	// in Translate is what makes the refusal fire under --noopt too.
+	s.CheckCharZero()
 	s.ExpandLen()
 	s.ResolveStructArrayRefs() // Resolve parser-deferred arr[i].field / $find targets
 	s.ResolveFieldRefs()       // Resolve parser-deferred var.field (vector/rotation/struct)
@@ -251,6 +256,11 @@ func (s *Script) Translate() (okay bool) {
 		// CheckUndefined because that is the pass which now refuses a `!`
 		// operand with no lowering, and it must not see the four that have one.
 		s.LowerNotPrefixes()
+		// Another lowering of the same kind, for generated code rather than
+		// source: inlining can substitute a constant 0 into a callee's
+		// llChar(n), and with no optimizer to fold it the output would be a
+		// llChar(0) this compiler's own front end refuses (C14).
+		s.LowerCharZero()
 		s.CheckUndefined()
 		s.CheckReturnTypes()
 		s.CheckReturns()

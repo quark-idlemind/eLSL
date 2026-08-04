@@ -2,6 +2,13 @@ NAME: const-llchar
 // $const initializers may call llChar/llOrd: pure builtins folded at
 // parse time.  llChar(0) is "" (SL semantics), and results are usable
 // in further const arithmetic.
+//
+// EMPTY is CURRENT BEHAVIOUR, NOT DESIRABLE, and this case is the one to update
+// when it changes.  llChar(0) is refused everywhere else (C14, test-charzero),
+// but a $const initializer is folded by the PARSER -- grammar.y's `assignment`
+// production calls constEval -- so the call is gone before checkCharZero, or any
+// other pass, can see it.  Closing it means calling checkCharZero on the
+// initializer expression there, in grammar.y.
 INPUT:
 	$const SEP = llChar(1);
 	$const A = llChar(65);

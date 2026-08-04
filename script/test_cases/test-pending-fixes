@@ -11,41 +11,9 @@
 //
 // Cross-references are to Tasks.md.
 
-// ---------------------------------------------------------------------- C14
-//
-// Character zero silently folds to an empty string in both spellings.  A script that
-// asks for a NUL gets nothing, with no diagnostic in the source, the emitted text or
-// at runtime.  The maintainer's decision is that both should be errors.
-//
-// NOT a miscompile: llChar(0) returns an empty string in real SL, so the fold agrees
-// with the runtime and the emitted bytes are correct.  The defect is the missing
-// diagnostic -- a script that asks for a NUL silently gets nothing.
-//
-// Contrast with ExpandLen's existing guard, which refuses to fold
-// $char(9) and $char(13) -- those characters do not survive as literal bytes
-// -- and its condition names NUL explicitly, yet NUL reaches a different path.
-//
-// Current behaviour is pinned in test-expand-alias-pragma.
-NAME:	char zero should be an error, not folded away
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay("[" + $char(0) + "]");
-	    }
-	}
-ERROR:
-	character zero
-SKIP:
-
-NAME:	llChar zero should be an error, not folded away
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay("[" + llChar(0) + "]");
-	    }
-	}
-ERROR:
-	character zero
+// The two C14 character-zero cases that stood here are FIXED and have moved,
+// un-skipped, to test-expand-alias-pragma, beside the $char guard they belong
+// with; the mode matrix and the runtime half are in test-charzero.
 
 // ---------------------------------------------------------------------- C12
 //
@@ -62,7 +30,6 @@ ERROR:
 //
 // A new instance of the recorded no-optimize lowering hazard -- $init was lost the
 // same way and fixed in 4f5a9d0.
-SKIP:
 
 NAME:	a coerced boolean operand behaves the same with and without the optimizer
 INPUT:

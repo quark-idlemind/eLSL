@@ -452,6 +452,19 @@ The remaining fabel-review fixes (Bugs 1, 2, 4, 5, 6, 7, 9, 13-16; fixed
   was blind here -- regressions are OUTPUT pins (`test-foldconst-sl-edges`),
   and fixing elslsim is companion work.
 
+  llChar(0) is no longer folded at all: it is REFUSED (C14, checkCharZero,
+  run from Translate).  The fold was right about the value -- SL returns "",
+  re-verified in world 2026-07-30 -- but a right answer nobody asked for is
+  not the point.  The author asked for a NUL, an LSL string cannot hold one,
+  and the fold left no trace of that in the source, the emitted text or the
+  run.  Note what this is NOT: it is not the $char(9)/$char(13) no-fold guard
+  (`stringLiteralSafe`), which exists because those folds emit the WRONG
+  BYTES and defers them to a runtime llChar.  NUL has no correct runtime form
+  to defer to either, so the answer is a diagnostic and not a wider guard.
+  The refusal is a front-end check on purpose: a zero the optimizer alone can
+  see (an inlined argument) still folds, because a diagnostic that only fires
+  with `-O` is the C13 shape.  (`test-charzero`)
+
 - **$len of a string literal counts decoded code points.**  ExpandLen used
   `len(c.Val)` -- the ENCODED byte length -- while the non-constant lowering
   is llStringLength (rune count of the decoded string).  Fold via

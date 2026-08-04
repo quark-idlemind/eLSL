@@ -26,6 +26,102 @@ func (s *Script) defaultReentry() (found bool) {
 	return false
 }
 
+// checkCharZero reports every compile-time request for character zero in the
+// tree rooted at n -- `llChar(0)` or `$char(0)`, in either spelling and with any
+// argument the front end can already see is zero.
+//
+// The request is futile rather than wrong: SL's llChar(0) returns the empty
+// string, not a one-character NUL (verified in world 2026-07-30, all three legs
+// agreeing byte for byte), so the fold that used to erase it emitted the RIGHT
+// bytes.  What the author lost was any sign that the NUL they asked for did not
+// arrive -- invisible in the source, in the emitted text and at runtime -- so
+// the answer is a diagnostic, not a wider no-fold guard.  The lexer already
+// refuses the escape spelling: `\u0000` is "escape yields NUL (U+0000), which
+// an LSL string cannot hold".  This closes the other two spellings.
+//
+// Only a constant zero is refused.  llChar(n) for a runtime n is legal LSL that
+// returns "" when n happens to be 0, and must keep compiling and running.
+//
+// This is a FRONT-END check by design: it runs from Translate, so it fires
+// identically with the optimizer on, under --noopt and under --std.  A zero the
+// OPTIMIZER later derives (an inlined argument, a folded expression) is left to
+// the fold, which is correct there -- a check that only fires with the optimizer
+// on is the shape C13 is filed for.
+func checkCharZero(n Node) {
+	n.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		c, ok := n.(*Call)
+		if !ok || len(c.Parameters) != 1 {
+			return true
+		}
+		if c.Name != "llChar" && c.Name != "$char" {
+			return true
+		}
+		if v, ok := getIntConstant(c.Parameters[0]); ok && v == 0 {
+			c.yy.Errorf(E3026, "%s(0) asks for character zero, which an LSL "+
+				"string cannot hold: it yields the empty string, not a "+
+				"one-character NUL -- write \"\" if an empty string is what "+
+				"you want", c.Name)
+		}
+		return true
+	})
+}
+
+// CheckCharZero is the whole-script pass form of checkCharZero.  It runs from
+// Translate BEFORE ExpandLen, which is what folds $char, and before any
+// optimization, which is what folds llChar.
+//
+// ONE HOLE REMAINS, and it is deliberate rather than overlooked: a $const
+// initializer is folded by the PARSER (grammar.y's `assignment` production
+// calls constEval, which reaches constEvalCall), so `$const NUL = llChar(0);`
+// has already become "" before this or any other pass can see the call.
+// Closing it needs a checkCharZero($3) call in that production -- see C14's
+// report.  It is not closed here because reporting from constEvalCall instead
+// would fire for a zero the OPTIMIZER derived (an inlined argument), which
+// --noopt could not see, and a diagnostic that depends on the optimizer is the
+// C13 shape.
+func (s *Script) CheckCharZero() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	checkCharZero(s)
+}
+
+// LowerCharZero replaces a llChar(0) the COMPILER produced with the "" it is
+// equal to.  Only inlining makes one: it substitutes a constant argument into
+// the callee body, so
+//
+//	$inline string f(integer n) { return llChar(n); }   ... f(0)
+//
+// leaves a literal llChar(0) in the tree from source that named no zero at all
+// and is rightly not refused.  With the optimizer on foldConstCall then folds
+// it away; with the optimizer off nothing does, and the emitted text is a
+// script elslc's own front end now rejects -- reported by verify-output as an
+// internal error, and hit by anyone who recompiles the output.  A compiler that
+// emits what it will not read back is the S4 shape, so the no-optimize path
+// lowers it instead.
+//
+// Safe because SL agrees the two are the same value: llChar(0) IS "" there
+// (verified in world 2026-07-30).  This is a lowering of GENERATED code, not a
+// reinstatement of the fold C14 removed -- a zero written in the source was
+// refused by CheckCharZero long before this runs.
+func (s *Script) LowerCharZero() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		c, ok := n.(*Call)
+		if !ok || c.Name != "llChar" || len(c.Parameters) != 1 {
+			return true
+		}
+		// unwrapInlineExpr, because the substituted argument is still an LValue
+		// carrying the caller's expression in .Expr: that is what PRINTS as 0
+		// in the emitted text, and printing is what this pass is about.
+		// checkCharZero deliberately does NOT unwrap -- see its comment.
+		if v, ok := getIntConstant(unwrapInlineExpr(c.Parameters[0])); ok && v == 0 {
+			Replace(c, mkString(c, ""))
+		}
+		return true
+	})
+}
+
 func (s *Script) CheckYY() {
 	// Must not call s.bailOnFailure()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
