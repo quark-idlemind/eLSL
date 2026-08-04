@@ -213,6 +213,16 @@ func (s *Script) Translate() (okay bool) {
 		s.Globals.Globals = ng
 	}
 
+	// Standard-mode conformance, on the tree as parsed and in EVERY mode.  The
+	// refusals of eLSL's implicit coercions used to live in fixBoolBinop and
+	// coerceStringConcat, inside the optimize loop, so they never saw a
+	// violation an earlier pass had already folded or elided away and --std
+	// accepted `if (l || 1)` (C13).  A check that Optimize can pre-empt is not a
+	// check; this one runs before anything transforms the tree, and before the
+	// no-optimize block below, so all four of --std, --std --noopt, default and
+	// --noopt give the same verdict.
+	s.CheckStandardCoercions()
+
 	// CollectInits (above) moved every $init block out of Globals into
 	// s.Inits; CheckInit is what injects them into state_entry.  CheckInit
 	// normally runs in Optimize, which is skipped under #pragma no-optimize --
@@ -255,7 +265,19 @@ func (s *Script) Translate() (okay bool) {
 		// output is another "Type mismatch" (C17/C19).  It runs before
 		// CheckUndefined because that is the pass which now refuses a `!`
 		// operand with no lowering, and it must not see the four that have one.
+		//
+		// eLSL's `&&` and `||` on a non-integer operand are the same lowering
+		// once more, done by fixBoolBinop inside Rewrite: SL's boolean
+		// operators are integer-only, so the coercion `s != ""` has to reach
+		// the output.  Without it --noopt did not merely leave the coercion
+		// undone -- CheckUndefined below saw the raw operand and REFUSED the
+		// program, "string && integer: invalid type combination", so --noopt
+		// rejected ordinary eLSL that compiles by default (C12).  Both
+		// lowerings run before CheckUndefined for that reason, and `!` first:
+		// `!s && 1` becomes `(s == "") && 1`, whose operands are then integers
+		// and need no coercion at all.
 		s.LowerNotPrefixes()
+		s.LowerBoolBinops()
 		// Another lowering of the same kind, for generated code rather than
 		// source: inlining can substitute a constant 0 into a callee's
 		// llChar(n), and with no optimizer to fold it the output would be a

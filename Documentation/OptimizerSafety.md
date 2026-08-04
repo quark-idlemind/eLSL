@@ -1415,7 +1415,7 @@ simulator).  If only the optimized run is wrong, the bug is in
 
 If the emitted LSL is *invalid* without a transformation, that
 transformation is a lowering, not an optimization — it has to run on the
-no-optimize path too.  Three have been lost this way already:
+no-optimize path too.  Four have been lost this way already:
 
 - `$init` block injection (fixed in `583b7a0`): `--noopt` silently
   dropped every `$init` body.
@@ -1441,9 +1441,70 @@ no-optimize path too.  Three have been lost this way already:
   would refuse the four types the lowering exists to accept.  A new path
   that type-checks before it lowers reintroduces the bug in the opposite
   direction — valid eLSL rejected instead of invalid LSL emitted.
+- eLSL's `&&` and `||` on a non-integer operand (2026-08-04, C12): the
+  same extension on the binary operators, `s && 1` emitted as
+  `(s != "") && 1`, built by `fixBoolBinop` inside `Rewrite`.  This one
+  did not merely emit something SL refuses — `CheckUndefined` saw the raw
+  operand and refused the *source*, so `--noopt` rejected ordinary eLSL
+  that compiles by default, which is the louder failure of the two and
+  went unnoticed just as long.  The required half is `lowerBoolBinop`
+  and `Translate()` calls `LowerBoolBinops()` on the no-optimize path,
+  after `LowerNotPrefixes()` and before `CheckUndefined()`.
 
 When you add anything to `Optimize()`, ask: *is the output still valid,
 compilable LSL with this skipped?*  If not, it belongs in `Translate()`.
+And note that the answer "the output is fine, it just fails to compile"
+is not an exemption: three of the four above were found from the emitted
+text and the fourth from a refusal, and they are the same defect.
+
+A differential worth re-running when you touch this pipeline: compile a
+corpus with and without `--noopt` and compare *exit status*, not output.
+Every disagreement is either a required lowering that is missing from one
+path or a diagnostic that only one path can make, and both are worth
+knowing about.  Over the whole case suite and 415 scripts of the
+`src.lsl` corpus that differential is down to three cases, all of them
+diagnostics the optimizer alone can reach (a const-propagated `0/0`, a
+duplicate `state_entry`, and a state change in code that gets elided).
+
+### 6a-bis. A CONFORMANCE check must not live in `Optimize()` either
+
+The mirror image, and it took a separate defect (C13) to notice.  A check
+that refuses an eLSL extension under `#pragma standard` can only refuse
+what is still in front of it, so anything upstream that erases the
+evidence silently turns the refusal off:
+
+- **A fold.**  `if (l || 1)` folds to `1` before `fixBoolBinop` runs, so
+  `--std` accepted a list operand of `||` while refusing the identical
+  `if (l && 1)`, which folds to nothing.  The verdict depended on which
+  constant the author happened to write.
+- **Elision.**  A violation inside `if (0)`, or in a function nobody
+  calls, is deleted before any part of `Rewrite` runs.  Second Life
+  type-checks dead code — measured — so those are refusals SL makes and
+  elslc did not.
+
+Reordering *within* `Rewrite` fixes neither: by the time the pass runs,
+the branch and the function are already gone.  The check has to run over
+the tree as parsed, which is what `CheckStandardCoercions` does from
+`Translate()`.  It costs one walk, and only in standard mode.
+
+Both semantic standard-mode refusals were affected — `fixBoolBinop`
+(E3018) and `coerceStringConcat` (E3008); the other 37 `standard()` call
+sites are in `lex.go` and `grammar.go` and fire during the read and the
+parse, where nothing has transformed anything yet, so they are
+structurally immune.  If you add a semantic one, put it in
+`CheckStandardCoercions` rather than in the pass that performs the
+lowering, and leave the pass's own arm as a fallback for nodes
+synthesized after `Translate` (`AutoInline` clones callee bodies into the
+optimize loop).
+
+The general rule: **a diagnostic that reports on the program the author
+wrote must run before the passes that rewrite it.**  One known gap is
+left, deliberately — `checkUnaryOperand` runs from `CheckUndefined`
+inside the loop, so a dead expression statement (`~f;` with its value
+discarded) is elided before the check sees it and is refused under
+`--noopt` but accepted by default.  Closing it means running the unary
+check, and therefore the `!` lowering it depends on, from `Translate` in
+every mode.
 
 ### 6b. The tree can be right and the emitted text still wrong
 

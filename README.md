@@ -2036,12 +2036,23 @@ When an `if/else` has a negated condition, the branches are swapped and the
 | `if (!a) { T } else { F }`            | `if (a) { F } else { T }`             |
 
 The operands of `&&` and `||` are coerced to integer boolean form when
-needed, so non-integer types work correctly in logical expressions.
+needed, so non-integer types work correctly in logical expressions:
 
-`!` gets the same treatment, and it is a *required* rewrite rather than an
-optimization: Second Life's `!` is integer-only, so the comparison has to reach
-the emitted source or the script will not upload.  It is performed with the
-optimizer off as well.
+| Original  | Emitted                   |
+|-----------|---------------------------|
+| `s && 1`  | `(s != "") && 1`          |
+| `l && 1`  | `(l != []) && 1`          |
+| `v && 1`  | `(v != <0,0,0>) && 1`     |
+| `r && 1`  | `(r != <0,0,0,1>) && 1`   |
+
+That is a *required* lowering and not an optimization -- Second Life's `&&` and
+`||` are integer-only, so the comparison has to reach the emitted source or the
+script will not upload -- and it is performed with the optimizer off as well.
+
+`!` gets the same treatment, with the comparison reversed (`==` where the
+binary operators produce `!=`).  It too is a *required* rewrite: Second Life's
+`!` is integer-only, so the comparison has to reach the emitted source.  It is
+performed with the optimizer off as well.
 
 | Original | Emitted             |
 |----------|---------------------|
@@ -2060,6 +2071,21 @@ rather than lowered, so that `!` and `&&`/`||` accept the same operand types --
 key's truth in SL is "is a valid non-null UUID", so `"not-a-key"` is FALSE
 while both `k != NULL_KEY` and `k != ""` are TRUE.  Test a key with the bare
 condition `if (k)`, which is legal LSL and which eLSL passes through untouched.
+
+Both coercions are eLSL extensions, so `--std` refuses them rather than
+performing them, and names the comparison to write by hand:
+
+```
+E3018: || with a list operand is an eLSL extension: standard LSL's && and ||
+       are integer-only; write (l != []) instead
+E3018: ! with a list operand is an eLSL extension: standard LSL's ! is
+       integer-only; write (l == []) instead
+```
+
+The refusal does not depend on the optimizer: it is made before anything is
+folded or elided, so a violation in a branch that is never taken or a function
+that is never called is refused too, as Second Life's own compiler refuses it.
+The same is true of the implicit `(string)` conversion in a concatenation.
 
 ### List Literal Encoding
 

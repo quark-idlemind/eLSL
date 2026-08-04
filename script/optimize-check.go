@@ -290,6 +290,27 @@ func (s *Script) CheckSwitchesAndSlices() {
 func zeroFloat(yy yySymType) *FloatConstant { return &FloatConstant{yy: yy, Val: 0} }
 func oneFloat(yy yySymType) *FloatConstant  { return &FloatConstant{yy: yy, Val: 1.0} }
 
+// toBoolCoerces reports whether ToBool has a coercion for an operand of type t
+// -- the four types eLSL extends `&&`, `||` and `!` to.  It is the membership
+// test for ToBool's arms below and MUST agree with them: the lowering asks
+// ToBool, the standard-mode refusal and the unary operand check ask this, and a
+// type in one and not the other is either a refusal of code eLSL compiles or a
+// silent acceptance of code SL will not take.
+//
+// float and key are absent from both, deliberately.  A float has an obvious
+// comparison form and is still refused, because a key has none -- SL's truth
+// for a key is "a valid non-null UUID", measured, and neither `k != NULL_KEY`
+// nor `k != ""` expresses it -- and the two operators agreeing on which types
+// they take is worth more than the one extra cell.  Adding a float arm is a
+// deliberate widening of the extension and belongs to whoever maintains it.
+func toBoolCoerces(t KeyWord) bool {
+	switch t {
+	case STRING, LIST, VECTOR, QUATERNION:
+		return true
+	}
+	return false
+}
+
 func ToBool(n Expression) Expression {
 	yy := n.YY()
 	switch n.GetType() {
@@ -883,13 +904,7 @@ var unaryOperandTypes = map[KeyWord]string{
 // does not take, a path added later that checks before it lowers) the result
 // with the guard is a missed diagnostic, and without it a refusal of a working
 // script.
-func notPrefixLowered(t KeyWord) bool {
-	switch t {
-	case STRING, LIST, VECTOR, QUATERNION:
-		return true
-	}
-	return false
-}
+func notPrefixLowered(t KeyWord) bool { return toBoolCoerces(t) }
 
 // checkUnaryOperand reports a unary operator applied to an operand type Second
 // Life refuses.  Nothing consulted allowedOps' unary rows before this, so the
@@ -957,25 +972,17 @@ func checkUnaryOperand(yy *yySymType, op KeyWord, operand Expression) {
 // is one of them -- it just happens to be a semantic rather than a syntactic
 // one, so the lexer's $-keyword and #-directive gates never see it.
 func coerceStringConcat(t *Binop) (changed, handled bool) {
-	if t.Op != '+' || t.Left == nil || t.Right == nil {
+	other := stringConcatExtension(t)
+	if other == nil {
 		return false, false
 	}
-	lt, rt := t.Left.GetType(), t.Right.GetType()
-	if allowedOps[[3]KeyWord{t.Op, lt, rt}] != 0 {
-		return false, false
-	}
-	var other Expression
-	switch KeyWord(STRING) {
-	case lt:
-		other = t.Right
-	case rt:
-		other = t.Left
-	default:
-		return false, false
-	}
+	lt := t.Left.GetType()
 	if t.yy.lex != nil && t.yy.lex.standard() {
-		t.yy.Errorf(E3008, "implicit conversion of %v to string is an eLSL extension: "+
-			"use an explicit (string) cast in standard mode", other.GetType())
+		// A FALLBACK, like fixBoolBinop's: CheckStandardCoercions refuses this
+		// from Translate, over the tree as parsed, which is the refusal a --std
+		// user gets.  This one can still fire on a Binop synthesized after that
+		// check ran.
+		refuseStringConcatExtension(&t.yy, other)
 		return false, true
 	}
 	tc := &Typecast{parent: t, yy: other.YY(), Type: STRING, Value: other}
@@ -986,6 +993,36 @@ func coerceStringConcat(t *Binop) (changed, handled bool) {
 		t.Left = tc
 	}
 	return true, true
+}
+
+// stringConcatExtension returns the non-string operand of a `+` that eLSL
+// converts to string implicitly, or nil when the node is not that shape --
+// which includes `string + string`, whose allowedOps row makes it plain LSL.
+// The membership test for the lowering AND for the standard-mode refusal, so
+// that the two cannot disagree about which concatenations are an extension.
+func stringConcatExtension(t *Binop) Expression {
+	if t.Op != '+' || t.Left == nil || t.Right == nil {
+		return nil
+	}
+	lt, rt := t.Left.GetType(), t.Right.GetType()
+	if allowedOps[[3]KeyWord{t.Op, lt, rt}] != 0 {
+		return nil
+	}
+	switch KeyWord(STRING) {
+	case lt:
+		return t.Right
+	case rt:
+		return t.Left
+	}
+	return nil
+}
+
+// refuseStringConcatExtension reports eLSL's implicit string conversion under
+// #pragma standard.  The one E3008 origin; see refuseBoolExtension for why the
+// diagnostic has to be raised from a single place.
+func refuseStringConcatExtension(yy *yySymType, other Expression) {
+	yy.Errorf(E3008, "implicit conversion of %v to string is an eLSL extension: "+
+		"use an explicit (string) cast in standard mode", other.GetType())
 }
 
 // CoerceStringConcats runs the required string-concatenation lowering over the

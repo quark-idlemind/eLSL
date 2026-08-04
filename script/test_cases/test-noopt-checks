@@ -10,6 +10,12 @@
 // Both messages below were confirmed against the real SL compiler: it rejects
 // the emitted output with "Not all code paths return a value" and "Type
 // mismatch" respectively.
+//
+// The block also runs the two REQUIRED lowerings that used to live only in the
+// optimizer -- LowerNotPrefixes for `!s` (C17/C19) and LowerBoolBinops for
+// `s && 1` (C12) -- both of them comparisons SL's integer-only boolean
+// operators need in the output.  Their cases are in test-bool-coerce-operands,
+// with the rest of the coercion, rather than here.
 
 NAME:	a missing return is diagnosed with the optimizer off
 INPUT:

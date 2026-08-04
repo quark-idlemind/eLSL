@@ -76,6 +76,48 @@ SL's own compiler, turned out to be wrong.
   `k != ""` are TRUE.  Test a key with the bare condition `if (k)`, which is
   legal LSL, and invert the branches.
 
+- **`--noopt` no longer refuses a non-integer operand of `&&` or `||`.**  eLSL
+  coerces one to a boolean -- `s && 1` is emitted as `(s != "") && 1` -- and
+  that rewrite lived in the optimizer, so with the optimizer off the type
+  checker saw the raw operand and rejected the script:
+
+  ```
+  string s = llGetObjectDesc();
+  if (s && 1) { llOwnerSay("y"); }
+
+  was, --noopt:  string && integer: invalid type combination
+  now, --noopt:  if ((s != "") && 1) { llOwnerSay("y"); }
+  ```
+
+  Ordinary eLSL, no pragma involved, and `--noopt` is meant to skip
+  optimization rather than to reject valid input.  It is the third required
+  lowering found living in the optimizer, after `$init` block injection and the
+  implicit `(string)` cast, and it now runs in both modes as they do.
+
+- **`--std` refuses an eLSL boolean coercion whatever the optimizer did with
+  it.**  Standard mode refused `if (l && 1)` but accepted `if (l || 1)`: the
+  fold decided `|| 1` before the refusal ran, so the evidence was gone by the
+  time anything looked for it.  Dead-code elision erased the same refusal a
+  second way -- a violation inside `if (0)`, or in a function nobody calls, was
+  never compiled and so never refused -- and both erasures applied equally to
+  the implicit `(string)` conversion in a concatenation.  Second Life
+  type-checks all of these and refuses all of them, measured in world.
+
+  The conformance check now runs before anything transforms the program, so
+  `--std` and `--std --noopt` give the same verdict, and it reports every
+  violation in the file rather than the first one to survive the optimizer.
+
+  `!` was not refused in standard mode at all -- `--std` lowered `!l` to
+  `l == []` and emitted it, an eLSL extension applied silently in the mode
+  whose purpose is to refuse them.  It is refused now, with the same message
+  shape as `&&` and `||`, and each message names the comparison to write by
+  hand:
+
+  ```
+  E3018: ! with a list operand is an eLSL extension: standard LSL's ! is
+         integer-only; write (l == []) instead
+  ```
+
 - **`!x` and `~x` are typed as integers.**  Both were typed as their operand, so
   `integer f(string s) { return !s; }` -- valid eLSL -- was refused with
   "integer f() has string return", and `return ~x;` on a float reported the

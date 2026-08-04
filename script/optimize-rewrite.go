@@ -637,23 +637,39 @@ func flipIfNot(t *If) bool {
 // fixBoolBinop coerces non-integer operands of && and || into integer
 // boolean expressions via ToBool.  Originally FixBool in
 // optimize-check.go.
+//
+// The standard-mode refusal here is a FALLBACK.  CheckStandardCoercions refuses
+// the same combinations from Translate, on the tree as parsed, and that is the
+// refusal a --std user actually gets (C13): a check that runs from inside the
+// optimize loop can only see what the folds and the elision passes have left
+// behind.  This arm still stands because a Binop synthesized after Translate --
+// AutoInline clones a callee body into the loop -- has never been past that
+// check, and refusing it here is better than lowering it silently.
 func fixBoolBinop(t *Binop) bool {
+	if t.yy.lex != nil && t.yy.lex.standard() {
+		if bad := boolBinopExtension(t); bad != nil {
+			refuseBoolExtension(&t.yy, t.Op, bad)
+		}
+		// Either way nothing is lowered: with no coercion to make there is
+		// nothing to do, and with one it is the extension just refused.
+		return false
+	}
+	return lowerBoolBinop(t)
+}
+
+// lowerBoolBinop performs the REQUIRED half of the && / || rewrite: eLSL's
+// coercion of a non-integer operand to a boolean, `s != ""` and friends.
+// Second Life's && and || are integer-only -- measured, 2026-08-02, C13,
+// all 78 non-integer cells are "Type mismatch" -- so the comparison has to
+// appear in the OUTPUT or SL refuses elslc's own work.  That makes this a
+// lowering and not an optimization, and it is why LowerBoolBinops exists: with
+// the optimizer off Rewrite never runs and --noopt refused ordinary eLSL that
+// compiles by default (C12).  Same obligation, and same history, as the
+// implicit string-concat cast and the `!` lowering above.
+func lowerBoolBinop(t *Binop) bool {
 	left := ToBool(t.Left)
 	right := ToBool(t.Right)
 	if left == nil && right == nil {
-		return false
-	}
-	if t.yy.lex != nil && t.yy.lex.standard() {
-		// Standard LSL's && and || are integer-only; coercing a non-integer
-		// operand to a boolean is an eLSL extension.  Refuse it in standard
-		// mode, exactly as the implicit string-concat coercion is refused --
-		// otherwise --std silently accepts and lowers code SL would reject.
-		bad := t.Left
-		if left == nil {
-			bad = t.Right
-		}
-		t.yy.Errorf(E3018, "%v with a %v operand is an eLSL extension: "+
-			"standard LSL's && and || are integer-only", t.Op, bad.GetType())
 		return false
 	}
 	if left != nil {
@@ -664,6 +680,161 @@ func fixBoolBinop(t *Binop) bool {
 	}
 	reparent(t)
 	return true
+}
+
+// LowerBoolBinops runs the required && / || coercion over the whole script.
+// Translate calls it on the no-optimize path, where the Rewrite walk that
+// normally performs it never runs -- without this, `if (s && 1)` was REFUSED
+// under --noopt ("string && integer: invalid type combination") while
+// compiling by default, so --noopt rejected valid eLSL rather than merely
+// leaving it unoptimized (C12).
+//
+// Like LowerNotPrefixes it has to run BEFORE CheckUndefined, which is the pass
+// that reports the invalid combination: the operands only look like integers to
+// that check once this walk has rewritten them.  (--pp still prints the
+// operand verbatim: it returns before Translate and is documented as a
+// formatter that does not type-check.)
+func (s *Script) LowerBoolBinops() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.reparentIfNeeded()
+	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if t, ok := n.(*Binop); ok && (t.Op == BOOLEAN_AND || t.Op == BOOLEAN_OR) {
+			lowerBoolBinop(t)
+		}
+		return true
+	})
+}
+
+// boolBinopExtension returns the operand of a && or || that eLSL coerces and
+// standard LSL refuses, or nil if there is none.  The left operand wins when
+// both are non-integer: one message per operator names the first thing to fix.
+func boolBinopExtension(t *Binop) Expression {
+	if t.Op != BOOLEAN_AND && t.Op != BOOLEAN_OR {
+		return nil
+	}
+	if t.Left != nil && toBoolCoerces(t.Left.GetType()) {
+		return t.Left
+	}
+	if t.Right != nil && toBoolCoerces(t.Right.GetType()) {
+		return t.Right
+	}
+	return nil
+}
+
+// refuseBoolExtension reports an eLSL boolean coercion under #pragma standard.
+// The one E3018 origin: &&, || and ! all reach it, so that a --std user gets
+// the same sentence whichever operator they wrote.
+//
+// The remedy is the lowering elslc would have applied, spelled out for the
+// author to paste -- `s != ""` for the binary operators, `s == ""` for `!`,
+// which is exactly the sense difference between them.
+func refuseBoolExtension(yy *yySymType, op KeyWord, operand Expression) {
+	rule, cmp := "standard LSL's && and || are integer-only", "!="
+	if op == '!' {
+		rule, cmp = "standard LSL's ! is integer-only", "=="
+	}
+	yy.Errorf(E3018, "%v with a %v operand is an eLSL extension: %s; write (%v %s %s) instead",
+		op, operand.GetType(), rule, operand, cmp, zeroValueSpelling(operand.GetType()))
+}
+
+// zeroValueSpelling is the LSL literal each coercible type is compared against
+// -- SL's own conditional truth for that type, measured (C13-results.md).  The
+// rotation cell is the one that could have been wrong: ZERO_ROTATION is
+// `<0,0,0,1>` and all-zeros `<0,0,0,0>` is TRUE.  Kept beside ToBool's arms and
+// lowerNotPrefix's; the three have to agree.
+func zeroValueSpelling(t KeyWord) string {
+	switch t {
+	case STRING:
+		return `""`
+	case LIST:
+		return "[]"
+	case VECTOR:
+		return "<0.0, 0.0, 0.0>"
+	case QUATERNION:
+		return "<0.0, 0.0, 0.0, 1.0>"
+	}
+	return ""
+}
+
+// CheckStandardCoercions refuses eLSL's IMPLICIT COERCIONS under
+// #pragma standard: a non-integer operand of `&&`, `||` or `!`, and the
+// conversion to string in a concatenation.  Those two are the whole set --
+// `standard()` has 39 call sites, and the 37 in lex.go and grammar.go all fire
+// during the read and the parse, where nothing can have transformed anything
+// yet.  These are the only refusals that were left to a later phase.
+//
+// Second Life's three boolean operators are integer-only with no exception
+// whatever: 78 non-integer cells measured in world 2026-08-02, every one of them
+// "Type mismatch", in both operand positions and whether or not the other
+// operand is a constant that decides the result
+// (LOCAL/inworld-tasks/C13-results.md).
+//
+// It runs from TRANSLATE, over the tree as parsed, and that placement is the
+// whole fix (C13).  The refusals used to live in fixBoolBinop and
+// coerceStringConcat, inside the optimize loop, where they could only refuse a
+// violation that had survived everything upstream of them:
+//
+//	if (l || 1)			the fold decided the operator away
+//	if (0) { if (l || n) ... }	dead-code elision carried it off
+//	f() { if (l || n) ... }		an uncalled function was never compiled
+//
+// SL type-checks all three and refuses all three.  A conformance check whose
+// verdict depends on what an unrelated pass did first is not a conformance
+// check, and no reordering WITHIN Rewrite fixes that -- by the time any part of
+// Rewrite runs, the dead branch and the uncalled function are already gone.
+// Only running before any transform does it.
+//
+// That the answer is right is not a new judgement about the language: this pass
+// runs at exactly the point where Translate's no-optimize block already ran
+// CheckUndefined, so what --std now says is what --std --noopt has always said.
+//
+// `!` had no standard() arm at all until now: --std lowered `!l` to `l == []`
+// and emitted it, an eLSL extension applied silently in the mode that exists to
+// refuse them.
+//
+// float and key are deliberately not mentioned here.  Neither has a coercion to
+// refuse -- ToBool has no arm for either -- and they are already refused in
+// every mode, by the operator type table for `&&`/`||` and by checkUnaryOperand
+// for `!`, with messages that name their own remedies.  Widening this check to
+// them would only replace those with a worse one.
+func (s *Script) CheckStandardCoercions() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	// One whole-tree walk, and only in standard mode: enhanced mode has
+	// nothing to refuse and does not pay for the walk.
+	if !s.lexer.standard() {
+		return
+	}
+	s.reparentIfNeeded()
+	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Binop:
+			// The per-node lexer, not the script's: an included source whose
+			// path starts with `$` is an internal definition file and is exempt
+			// from standard mode, exactly as fixBoolBinop has it.
+			if t.yy.lex == nil || !t.yy.lex.standard() {
+				return true
+			}
+			if bad := boolBinopExtension(t); bad != nil {
+				refuseBoolExtension(&t.yy, t.Op, bad)
+			}
+			if other := stringConcatExtension(t); other != nil {
+				refuseStringConcatExtension(&t.yy, other)
+			}
+		case *Prefix:
+			if t.Op != '!' || t.Right == nil {
+				return true
+			}
+			if t.yy.lex == nil || !t.yy.lex.standard() {
+				return true
+			}
+			if toBoolCoerces(t.Right.GetType()) {
+				refuseBoolExtension(&t.yy, t.Op, t.Right)
+			}
+		}
+		return true
+	})
 }
 
 // foldConstCall implements the constant-folding rules previously in

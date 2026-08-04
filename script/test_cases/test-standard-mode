@@ -174,3 +174,28 @@ INPUT:
 	}
 ERROR:
 	implicit conversion of key to string is an eLSL extension
+
+// The same refusal where an optimizer pass used to erase the evidence first.
+// It lived in coerceStringConcat, which runs only from inside Optimize, so a
+// violation in code the optimizer deleted was never seen: elslc compiled this
+// clean under --std and refused it under --std --noopt, the same fold-order
+// shape as C13's boolean operands and the second of the two standard()
+// refusals that were left to a later phase.  SL type-checks dead code and
+// refuses this source at `(7, 31) : ERROR : Type mismatch`, measured.
+//
+// CheckStandardCoercions now makes the refusal from Translate, over the tree as
+// parsed, so an elided branch cannot carry it away.
+NAME:	an implicit string conversion inside a dead branch is refused in standard mode
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        integer n = llGetUnixTime();
+	        if (0) {
+	            llOwnerSay("n=" + n);
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+ERROR:
+	implicit conversion of integer to string is an eLSL extension

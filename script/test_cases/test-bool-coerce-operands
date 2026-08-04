@@ -114,12 +114,12 @@ OUTPUT:
 	    }
 	}
 
-// NO RESULT CASE IS POSSIBLE HERE TODAY, and finding that out is what this file
-// contributed beyond coverage.
+// FIXED (C12).  There used to be NO RESULT CASE POSSIBLE HERE, and finding that
+// out is what this file contributed beyond coverage.
 //
-// The coercion is a REQUIRED eLSL lowering that lives inside Optimize (Rewrite ->
-// fixBoolBinop).  Under `--noopt` it never runs, so the type checker sees the raw
-// non-integer operand and rejects the program:
+// The coercion is a REQUIRED eLSL lowering that lived inside Optimize (Rewrite ->
+// fixBoolBinop).  Under `--noopt` it never ran, so the type checker saw the raw
+// non-integer operand and rejected the program:
 //
 //     string s = llGetObjectDesc();
 //     if (s && 1) { ... }
@@ -127,15 +127,92 @@ OUTPUT:
 //     with the optimizer:  if (s != "") { ... }
 //     with --noopt:        string && integer: invalid type combination
 //
-// No `$no_fold` is needed to trigger it -- that is ordinary eLSL a user would
-// write.  A `RESULT:` case dual-runs optimized and unoptimized, so it cannot pass
-// until that is fixed; filed as a bug rather than worked around.  When it is fixed,
-// add a case asserting the sense of each coercion both truthy and falsy -- an
-// inverted coercion would still emit a plausible-looking comparison, so the
-// OUTPUT cases above do not fully pin it.
+// No `$no_fold` was needed to trigger it -- that is ordinary eLSL a user would
+// write -- and a `RESULT:` case dual-runs optimized and unoptimized, so no such
+// case could pass.  The required half now lives in lowerBoolBinop and Translate
+// calls LowerBoolBinops on the no-optimize path, the same shape the `!` lowering
+// and the implicit string-concat cast already had.  The two cases below are what
+// that bought: the emitted lowering with the optimizer off, and the SENSE of every
+// coercion, which the OUTPUT cases above do not fully pin -- an inverted coercion
+// would still emit a plausible-looking comparison.
+
+NAME:	the bool coercion also happens with the optimizer off
+INPUT:
+	#pragma no-optimize
+	default {
+	    state_entry() {
+	        string s = llGetObjectDesc();
+	        list l = llGetObjectDetails(llGetKey(), [1]);
+	        vector v = llGetPos();
+	        rotation r = llGetRot();
+	        if (s && 1) { llOwnerSay("s"); }
+	        if (1 && l) { llOwnerSay("l"); }
+	        if (v || 0) { llOwnerSay("v"); }
+	        if (r || 0) { llOwnerSay("r"); }
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string s = llGetObjectDesc();
+	        list l = llGetObjectDetails(llGetKey(), [1]);
+	        vector v = llGetPos();
+	        rotation r = llGetRot();
+	        if ((s != "") && 1) {
+	            llOwnerSay("s");
+	        }
+	        if (1 && (l != [])) {
+	            llOwnerSay("l");
+	        }
+	        if ((v != <0.0, 0.0, 0.0>) || 0) {
+	            llOwnerSay("v");
+	        }
+	        if ((r != <0.0, 0.0, 0.0, 1.0>) || 0) {
+	            llOwnerSay("r");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+
+// The sense of the coercion, every type both truthy and falsy, run in the
+// simulator -- and RESULT dual-runs, so the no-optimize leg is C12's regression
+// guard as well.  An inverted coercion flips all eight lines.
 //
-// The sense IS partly pinned by those OUTPUT cases: the operator is `!=`, not `==`,
-// in each.
+// The last pair is the cell that could have been wrong and was measured for it:
+// a rotation's zero is ZERO_ROTATION `<0,0,0,1>`, which is FALSE, while all-zeros
+// `<0,0,0,0>` is TRUE.
+NAME:	the coercion's sense, each type truthy and falsy
+INPUT:
+	default {
+	    state_entry() {
+	        string s = $no_fold("a");
+	        string es = $no_fold("");
+	        list l = $no_fold([1]);
+	        list el = $no_fold([]);
+	        vector v = $no_fold(<1.0, 0.0, 0.0>);
+	        vector zv = $no_fold(<0.0, 0.0, 0.0>);
+	        rotation r = $no_fold(<0.0, 0.0, 0.0, 1.0>);
+	        rotation nr = $no_fold(<0.0, 0.0, 0.0, 0.0>);
+	        if (s && 1) { llOwnerSay("s=1"); } else { llOwnerSay("s=0"); }
+	        if (es && 1) { llOwnerSay("es=1"); } else { llOwnerSay("es=0"); }
+	        if (1 && l) { llOwnerSay("l=1"); } else { llOwnerSay("l=0"); }
+	        if (1 && el) { llOwnerSay("el=1"); } else { llOwnerSay("el=0"); }
+	        if (v || 0) { llOwnerSay("v=1"); } else { llOwnerSay("v=0"); }
+	        if (zv || 0) { llOwnerSay("zv=1"); } else { llOwnerSay("zv=0"); }
+	        if (r || 0) { llOwnerSay("r=1"); } else { llOwnerSay("r=0"); }
+	        if (nr || 0) { llOwnerSay("nr=1"); } else { llOwnerSay("nr=0"); }
+	    }
+	}
+RESULT:
+	s=1
+	es=0
+	l=1
+	el=0
+	v=1
+	zv=0
+	r=0
+	nr=1
 
 // ------------------------------------------- the standard-mode refusal (--std)
 //
@@ -190,22 +267,25 @@ INPUT:
 ERROR:
 	|| with a list operand is an eLSL extension
 
-// CURRENT BEHAVIOUR, NOT DESIRABLE, and pinned so a fix shows up here.
+// FIXED (C13), and this is the case that named the defect.
 //
-// The identical type violation is ACCEPTED when the other operand is a constant
-// that decides the result: `x || 1` is folded to true before fixBoolBinop runs, so
-// the standard-mode refusal never happens and `--std` accepts source that real SL
-// rejects.  `if (l && 1)` is refused; `if (l || 1)` compiles to `llOwnerSay("y")`.
+// The identical type violation used to be ACCEPTED when the other operand was a
+// constant that decides the result: `x || 1` folds to true before fixBoolBinop
+// runs, so the standard-mode refusal never happened and `--std` accepted source
+// that real SL rejects.  `if (l && 1)` was refused; `if (l || 1)` compiled to
+// `llOwnerSay("y")`.
 //
-// It is not a miscompile -- the emitted program is valid standard LSL, and a
-// side-effecting operand is still evaluated -- but it means --std conformance
-// depends on whether an unrelated fold fires first.  Filed as a bug (C13).
+// It was not a miscompile -- the emitted program is valid standard LSL, and a
+// side-effecting operand is still evaluated -- but it meant --std conformance
+// depended on whether an unrelated fold fired first.  The refusal now runs from
+// Translate (CheckStandardBoolOps), over the tree as parsed, so no fold and no
+// elision can get in front of it.
 //
 // MEASURED IN LIVE SL 2026-08-02 (LOCAL/inworld-tasks/C13-results.md, 127 cells):
-// SL refuses this source, `(5, 18) : ERROR : Type mismatch`, so --std really is
-// accepting a non-conforming program.  SL's && , || and ! are integer-only with no
-// exceptions at all -- both operand positions, constant or not, deciding or not.
-NAME:	standard mode currently accepts a list operand of || against a constant
+// SL refuses this source, `(5, 18) : ERROR : Type mismatch`.  SL's && , || and !
+// are integer-only with no exceptions at all -- both operand positions, constant
+// or not, deciding or not.
+NAME:	standard mode refuses a list operand of || against a deciding constant
 INPUT:
 	#pragma standard
 	default {
@@ -216,12 +296,8 @@ INPUT:
 	        }
 	    }
 	}
-OUTPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay("y");
-	    }
-	}
+ERROR:
+	|| with a list operand is an eLSL extension
 
 NAME:	standard mode refuses a vector operand of &&
 INPUT:
@@ -345,12 +421,13 @@ OUTPUT:
 // truth in SL is "is a valid non-null UUID".  `"not-a-key"` is a non-empty string
 // and it is FALSE, so neither `k != NULL_KEY` nor `k != ""` is a correct lowering.
 
-// The `&&` half of the fold-order hole, which the || case above makes look absent.
-// `if (l && 1)` is refused (case earlier in this file) only because 1 is the &&
-// constant that does NOT decide.  With 0 it decides, the fold fires first, and the
-// same violation goes through.  CURRENT BEHAVIOUR, NOT DESIRABLE; SL refuses this
-// source.  The desired behaviour is a SKIP case in test-pending-fixes.
-NAME:	standard mode currently accepts a list operand of && against a deciding constant
+// The `&&` half of the same hole, which the || case above makes look absent.
+// `if (l && 1)` was refused (case earlier in this file) only because 1 is the &&
+// constant that does NOT decide.  With 0 it decides, the fold fired first, and the
+// same violation went through.  Both halves are refused now, and both are here so
+// that a check which drifts back inside the optimize loop reddens on whichever
+// operator it happens to reach first.
+NAME:	standard mode refuses a list operand of && against a deciding constant
 INPUT:
 	#pragma standard
 	default {
@@ -362,22 +439,20 @@ INPUT:
 	        llOwnerSay("done");
 	    }
 	}
-OUTPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay("done");
-	    }
-	}
+ERROR:
+	&& with a list operand is an eLSL extension
 
-// fixNotPrefix performs the identical eLSL coercion for `!` and has NO standard()
-// arm at all, so --std accepts every non-integer `!` operand.  This is NOT the
-// fold-order defect -- there is no check here to be erased -- and no reordering
-// fixes it.  CURRENT BEHAVIOUR, NOT DESIRABLE; SL refuses `!l`,
+// `!` performs the identical eLSL coercion and had NO standard() arm at all, so
+// --std lowered `!l` to `l == []` and emitted it -- an eLSL extension applied
+// silently in the mode that exists to refuse them.  This was NOT the fold-order
+// defect: there was no check here to be erased.  Both now live in the one place,
+// CheckStandardBoolOps, which is why the message differs only in the operator and
+// the sense of the comparison it names.  SL refuses `!l`,
 // `(6, 14) : ERROR : Type mismatch`.
 //
 // The operand has to be opaque or it folds before Rewrite sees it, and $no_fold is
 // itself refused in standard mode, so an ll-call supplies the opacity here.
-NAME:	standard mode currently accepts the not-prefix on a list operand
+NAME:	standard mode refuses the not-prefix on a list operand
 INPUT:
 	#pragma standard
 	default {
@@ -389,16 +464,8 @@ INPUT:
 	        llOwnerSay("done");
 	    }
 	}
-OUTPUT:
-	default {
-	    state_entry() {
-	        list l = llGetObjectDetails(llGetKey(), (list)1);
-	        if (l == []) {
-	            llOwnerSay("y");
-	        }
-	        llOwnerSay("done");
-	    }
-	}
+ERROR:
+	! with a list operand is an eLSL extension: standard LSL's ! is integer-only; write (l == []) instead
 
 // CORRECT, and pinned so nobody "fixes" it.  A bare non-integer condition is passed
 // through untouched in every mode, and SL accepts it -- if, while, for and do/while
@@ -543,15 +610,17 @@ OUTPUT:
 	    }
 	}
 
-// CURRENT BEHAVIOUR, NOT DESIRABLE.  Fold order is not the only thing that can erase
-// a --std refusal: SL type-checks dead code and elslc does not compile it, so
-// DEAD-CODE ELIMINATION carries the violation away as well.  Measured: SL refuses
-// each of these, `(8, 22)` and `(4, 14) : ERROR : Type mismatch`, and a control with
-// the same violation live confirms SL is not simply being lenient.
+// Fold order was not the only thing that could erase a --std refusal: SL
+// type-checks dead code and elslc does not compile it, so DEAD-CODE ELIMINATION
+// carried the violation away as well.  Measured: SL refuses each of these,
+// `(8, 22)` and `(4, 14) : ERROR : Type mismatch`, and a control with the same
+// violation live confirms SL is not simply being lenient.
 //
-// This is why moving the standard() arm earlier inside Rewrite would not fix C13.
-// The check has to run over the tree as parsed, before any transform.
-NAME:	standard mode currently accepts a violation inside a dead branch
+// This pair is why moving the standard() arm earlier inside Rewrite would not have
+// fixed C13, and why the check runs over the tree as parsed instead: no ordering
+// within the optimize loop can see a function the loop deleted.  They are the two
+// cases that redden if it is ever moved back.
+NAME:	standard mode refuses a violation inside a dead branch
 INPUT:
 	#pragma standard
 	default {
@@ -566,14 +635,10 @@ INPUT:
 	        llOwnerSay("done");
 	    }
 	}
-OUTPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay("done");
-	    }
-	}
+ERROR:
+	|| with a list operand is an eLSL extension
 
-NAME:	standard mode currently accepts a violation inside an uncalled function
+NAME:	standard mode refuses a violation inside an uncalled function
 INPUT:
 	#pragma standard
 	f() {
@@ -588,9 +653,5 @@ INPUT:
 	        llOwnerSay("done");
 	    }
 	}
-OUTPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay("done");
-	    }
-	}
+ERROR:
+	|| with a list operand is an eLSL extension
