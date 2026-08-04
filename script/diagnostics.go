@@ -163,9 +163,13 @@ const (
 	E3016 = 3016 // optimize-labels.go  jump target %s not found in this or an enclosing scope
 	E3017 = 3017 // optimize-labels.go  jump target %s is not a label
 	E3018 = 3018 // optimize-rewrite.go  %v with a %v operand is an eLSL extension:
-	E3019 = 3019 // optimize-rewrite.go  %s called with constant %v
-	E3020 = 3020 // optimize-rewrite.go  %s called with constant %v
-	E3021 = 3021 // optimize-rewrite.go  %s called with constant %v
+	// 3019, 3020 and 3021 are RETIRED and stay retired -- do not reuse them.
+	// They were foldConstSlice's three "%s called with constant %v" asserts,
+	// deleted by U16: the parameter-type check (E2003) reports the same input
+	// in house style, and since CheckAsWritten (C24/C25) it reports it FIRST,
+	// from Translate, in every mode -- so these three could no longer fire at
+	// all.  See the comment on foldConstSlice for why the asserts themselves
+	// are kept, silent.
 	E3022 = 3022 // scope.go  consts must be constants
 	E3023 = 3023 // optimize-init.go  a $init block cannot return a value (%v); a plain `return;` l...
 	E3024 = 3024 // optimize-states.go  <state> has no handlers left: <ev> was elided because its...

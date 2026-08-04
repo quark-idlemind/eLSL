@@ -1,0 +1,145 @@
+// A wrong-typed first argument to the slicing builtins -- llList2X, llList2List,
+// llGetSubString, llSubStringIndex, llGetListLength -- and the one diagnostic
+// the author gets for it.
+//
+// Renamed from test-fold-constant-type-guards, which is what this file was when
+// it was written: a coverage batch for the type asserts inside foldConstSlice
+// and foldChainListOp, mutation-checked so that each case failed when its own
+// assert was inverted and no other did.  Two changes took that framing away, and
+// the cases are worth keeping for what is left of them.
+//
+// CheckAsWritten (2026-08-04, C24/C25) moved the parameter-type check into
+// Translate, over the tree as parsed, in every mode.  A call like these is
+// refused before Optimize is entered, so Rewrite never sees one and none of
+// those asserts is reached by any input -- inverting one turns nothing here red.
+// They used to be reachable only because the check ran from INSIDE the optimize
+// loop, so a wrong-typed constant argument was an error the pipeline carried as
+// far as Rewrite before anything refused it.  --noopt always behaved the way the
+// default path behaves now; the two agreeing was the point of C24.
+//
+// U16 then deleted the messages those asserts raised -- E3019, E3020 and E3021,
+// "%s called with constant %v", now retired -- because they named neither the
+// parameter nor its type nor what was passed, and because, being raised from
+// Rewrite, they were raised INSTEAD of the parameter-type diagnostic rather than
+// as well as it.  The asserts themselves are kept, silent, guarding their cast;
+// see the comment on foldConstSlice for the reachability argument and for why
+// declining the fold is the right answer if it ever stops holding.
+//
+// So what each case pins is the message, and that there is exactly one of it:
+// the house-style parameter-type diagnostic, in every mode.  That is a real
+// assertion about a user interface and it is the one U16 argued for -- but read
+// it as a message pin, not as coverage of the folds.  The mutation that turns
+// these red is a regression in CheckAsWritten, not in foldConstSlice.
+//
+// Case five is llGetListLength, whose argument is not constant at all; it is
+// here because foldChainListOp's list-type guard is the fourth member of the
+// same family and went dark with the other three.
+
+NAME:	llList2String with a constant string instead of a list
+INPUT:
+	default { state_entry() { llOwnerSay(llList2String("abc", 0)); } }
+ERROR:
+	llList2String parameter `list src' passed string
+
+NAME:	llList2List with a constant string instead of a list
+INPUT:
+	default { state_entry() { llOwnerSay(llDumpList2String(llList2List("abc", 0, 1), ",")); } }
+ERROR:
+	llList2List parameter `list src' passed string
+
+NAME:	llGetSubString with a constant list instead of a string
+INPUT:
+	default { state_entry() { llOwnerSay(llGetSubString([1, 2], 0, 1)); } }
+ERROR:
+	llGetSubString parameter `string src' passed list
+
+NAME:	llSubStringIndex with a constant list -- the fold stays silent
+INPUT:
+	default { state_entry() { llOwnerSay((string)llSubStringIndex([1, 2], "a")); } }
+ERROR:
+	llSubStringIndex parameter `string source' passed list
+
+NAME:	llGetListLength on a non-list chain argument
+INPUT:
+	integer n;
+	default { state_entry() { n = 1; llOwnerSay((string)llGetListLength(n + 1)); } }
+ERROR:
+	llGetListLength parameter `list src' passed integer
+
+// The other five names foldConstSlice's first case answers to, so the message is
+// pinned for the whole family rather than for the one spelling U16 quoted.  They
+// shared E3019 between them, which is exactly why one case for the family was
+// enough while the fold was the reporter and is not enough now that the message
+// names the function and its parameter.
+
+NAME:	llList2Key with a constant string instead of a list
+INPUT:
+	default { state_entry() { llOwnerSay(llList2Key("abc", 0)); } }
+ERROR:
+	llList2Key parameter `list src' passed string
+
+NAME:	llList2Integer with a constant string instead of a list
+INPUT:
+	default { state_entry() { llOwnerSay((string)llList2Integer("abc", 0)); } }
+ERROR:
+	llList2Integer parameter `list src' passed string
+
+NAME:	llList2Float with a constant string instead of a list
+INPUT:
+	default { state_entry() { llOwnerSay((string)llList2Float("abc", 0)); } }
+ERROR:
+	llList2Float parameter `list src' passed string
+
+NAME:	llList2Vector with a constant string instead of a list
+INPUT:
+	default { state_entry() { llOwnerSay((string)llList2Vector("abc", 0)); } }
+ERROR:
+	llList2Vector parameter `list src' passed string
+
+NAME:	llList2Rot with a constant string instead of a list
+INPUT:
+	default { state_entry() { llOwnerSay((string)llList2Rot("abc", 0)); } }
+ERROR:
+	llList2Rot parameter `list src' passed string
+
+// A named constant reaches the same place by a different route: ExpandConst
+// substitutes the value into the call, in Translate and before any check, so
+// what the parameter-type diagnostic sees -- and quotes -- is the VALUE and not
+// the name.  That substitution is also what empties the arm of getConstValue
+// that would have to survive for one of the folds' asserts to be handed anything
+// other than a *List or a *StringConstant.
+
+NAME:	a $const string passed where a list is wanted is refused
+INPUT:
+	$const S = "abc";
+	default { state_entry() { llOwnerSay(llList2String(S, 0)); } }
+ERROR:
+	llList2String parameter `list src' passed string "abc"
+
+NAME:	a builtin key constant passed where a list is wanted is refused
+INPUT:
+	default { state_entry() { llOwnerSay(llList2String(NULL_KEY, 0)); } }
+ERROR:
+	llList2String parameter `list src' passed string "00000000-0000-0000-0000-000000000000"
+
+// The lowered-operand exemption is the one way an argument can reach the
+// optimizer with CheckAsWritten not having typed it: `"a" + 1` has no allowedOps
+// cell until coerceStringConcat runs, so CheckAsWritten steps over it rather
+// than refuse valid eLSL.  The lowering and the check that follows it are both
+// in the transforming walk and that walk is depth-first, so the operand is
+// coerced and the call refused in the same pass -- before any later round of
+// Rewrite can fold the concatenation into the StringConstant an assert would
+// otherwise have been handed.  The pair below is that argument as a test: the
+// same argument refused where a list is wanted, folded where a string is.
+
+NAME:	an implicitly converted concatenation passed where a list is wanted is refused
+INPUT:
+	default { state_entry() { llOwnerSay(llList2String("a" + 1, 0)); } }
+ERROR:
+	llList2String parameter `list src' passed string
+
+NAME:	the same concatenation is folded, not refused, where a string is wanted
+INPUT:
+	default { state_entry() { llOwnerSay(llGetSubString("a" + 1, 0, 1)); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("a1"); } }

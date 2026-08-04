@@ -1136,6 +1136,37 @@ func foldConstCall(call *Call) bool {
 // folds llList2X/llGetSubString of a *constant collection* with any
 // in-range index, while foldConstCall only handles the (0, -1) full-
 // slice identity.
+//
+// Each case below re-asserts the constant's TYPE, because getConstValue only
+// establishes that the first argument is CONSTANT.  A failed assertion DECLINES
+// THE FOLD AND SAYS NOTHING (U16): the type checker has already refused the
+// call, in house style, naming the parameter and what was passed --
+//
+//	llList2String("abc", 0)
+//	-> llList2String parameter `list src' passed string "abc"
+//
+// -- where the fold's own message named none of those and read like an internal
+// assertion.  Three of the four asserts used to report it themselves and, being
+// reached from Rewrite, reported it INSTEAD of the parameter-type diagnostic.
+//
+// The asserts are now unreachable as well as silent, and that is a property of
+// another pass rather than of this one: CheckAsWritten (C24/C25) runs the
+// parameter-type check from Translate, over the tree as parsed, in every mode,
+// and every Errorf is fatal -- so a call whose constant argument is of the wrong
+// type never reaches Optimize.  Working from getConstValue outwards, that is
+// airtight rather than merely untested: after ExpandConst nothing reaches here
+// through getConstValue's *Const arm (verified empty over the suite and over the
+// 415-script corpus), so `value` is the argument node itself, and it is a *List
+// or a *StringConstant, whose GetType is unconditionally LIST or STRING.  An
+// assert fails only when that type is the one checkTypes refuses for the
+// parameter -- which is the call CheckAsWritten has already killed.
+//
+// They are kept, rather than deleted, because they guard a cast: `value` is an
+// Expression, and declining the fold is the correct answer to a shape this code
+// cannot slice, whereas a bare type assertion would panic.  Their unreachability
+// rests on the `g.GetType() == 0` exemption in checkUndefinedNode staying as
+// narrow as it is, which is a list that has grown before; if it ever delivers a
+// wrong-typed constant here, silence and no fold is the safe outcome.
 func foldConstSlice(call *Call) bool {
 	if len(call.Parameters) == 0 {
 		return false
@@ -1150,7 +1181,6 @@ func foldConstSlice(call *Call) bool {
 		"llList2Float", "llList2Vector", "llList2Quaternion", "llList2Rot":
 		cList, ok := value.(*List)
 		if !ok {
-			yy.Errorf(E3019, "%s called with constant %v", call.Name, value.GetType())
 			return false
 		}
 		if len(call.Parameters) < 2 {
@@ -1180,7 +1210,6 @@ func foldConstSlice(call *Call) bool {
 	case "llList2List":
 		cList, ok := value.(*List)
 		if !ok {
-			yy.Errorf(E3020, "%s called with constant %v", call.Name, value.GetType())
 			return false
 		}
 		if len(call.Parameters) < 3 {
@@ -1204,7 +1233,6 @@ func foldConstSlice(call *Call) bool {
 	case "llGetSubString":
 		sc, ok := value.(*StringConstant)
 		if !ok {
-			yy.Errorf(E3021, "%s called with constant %v", call.Name, value.GetType())
 			return false
 		}
 		if len(call.Parameters) < 3 {

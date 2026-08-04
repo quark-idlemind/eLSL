@@ -1688,6 +1688,40 @@ half of `CheckUndefined` with it.  See the end of 6a for what it does and
 does not share with the loop's walk, and for the exemptions that are the
 price of running first.
 
+### 6a-ter. A pass must not RAISE the diagnostic it can pre-empt
+
+6a-bis is about a check the optimizer erases.  This is the same coupling
+seen from the other end: a check the optimizer *outruns*.
+
+`foldConstSlice` type-asserts the constant it is about to slice, because
+being constant does not make it the right type.  Three of its four
+asserts used to report the failure themselves --
+
+    llList2String("abc", 0)   ->   llList2String called with constant string
+
+-- and being raised from `Rewrite`, which runs before `CheckUndefined` in
+the optimize loop, that message was raised *instead of* the parameter-type
+diagnostic, never as well as it.  Every `Errorf` is fatal, so whichever
+pass speaks first is the only one that speaks.  The author was told about
+an internal assertion in a fold rather than that
+``llList2String parameter `list src' passed string "abc"`` (U16, deleted
+2026-08-04; codes E3019, E3020, E3021 retired).
+
+The rule this leaves is narrower than 6a-bis's and worth stating on its
+own: **an optimizer pass may DECLINE a transform for any reason it likes,
+but the reason must not be a diagnostic the front end already makes.**  A
+failed precondition is `return false`; the emitted source form is always a
+correct answer, and the real check gets to report in its own words, in
+every mode, at the same position.
+
+The asserts are kept rather than deleted, silent.  They guard a cast, and
+declining to fold a shape the code cannot slice is the right answer even
+if it becomes reachable again -- which is the other half of the reasoning:
+their unreachability rests on `CheckAsWritten` and on how narrow the
+`GetType() == 0` exemption in `checkUndefinedNode` stays, and neither is
+this function's to promise.  A silent guard is correct under both
+outcomes; a raised diagnostic was correct under neither.
+
 ### 6b. The tree can be right and the emitted text still wrong
 
 `Binop.String()` used to print its operands with no precedence
