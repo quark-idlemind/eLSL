@@ -32,8 +32,34 @@ character (`\t`).
 | `OUTPUT:`    | Expected LSL source code after parsing + optimization.  If omitted the test is purely a simulator (RESULT) test and no code comparison is done. |
 | `ERROR:`     | One or more tab-prefixed error substrings that must appear in the parser's error output.  A test may have `ERROR` or `OUTPUT`, never both. |
 | `RESULT:`    | Expected runtime output (joined `llOwnerSay` calls, trimmed).  When present the test is run through the elslsim simulator. A test that has a `RESULT` can have an `OUTPUT` but cannot have an `ERROR`|
-| `SKIP:`      | Marker that tells the harness to skip this test entirely.  No content lines follow. |
+| `SKIP:`      | Tells the harness to skip this test entirely.  **Name the case on the same line** -- `SKIP:<tab>my-test` -- and the name must match the case's `NAME:`.  A bare `SKIP:` still works but should not be written; see below.  No content lines follow. |
 | `NOPARSE:`   | Marker meaning the generated `OUTPUT` is not expected to successfully parse again.  Only use when the output contains constructs the parser cannot ingest (e.g. `$event`).  No content lines follow. |
+
+### SKIP: names its case
+
+Write `SKIP:` with the case's name after a tab:
+
+```
+NAME:	an infinite global initializer emits a literal SL accepts
+INPUT:
+	...
+SKIP:	an infinite global initializer emits a literal SL accepts
+```
+
+A mismatch is a decode error, so the whole file fails to load rather than one
+case quietly changing state.
+
+The reason is mechanical rather than stylistic.  A bare `SKIP:` is IDENTICAL in
+every case, so anything that reasons about lines rather than cases can move one:
+a three-way merge here silently disarmed two live cases by "keeping both sides",
+and a conflict resolution left an orphan `SKIP:` that armed a third.  Neither
+produced a parse error, and both changed which tests ran.  A named `SKIP:` is
+unique, so a merge has nothing to collapse, and a marker that ends up in the
+wrong case names a case it is not in and is refused.
+
+It also makes the count meaningful.  `grep -c '^SKIP:'` says how many cases are
+parked; `grep '^SKIP:' | sort | uniq -d` says whether any name is duplicated,
+which is what a bad merge leaves behind.
 
 ### Comments
 
@@ -179,10 +205,13 @@ This ensures the optimizer does not change runtime behavior.
 ### SKIP:
 
 ```
-SKIP:
+SKIP:	my-test
 ```
 
-A bare marker with no content.  Tells the harness to skip this test completely.
+Tells the harness to skip this test completely.  The name after the tab must
+match the case's `NAME:`; a mismatch is a decode error.  A bare `SKIP:` is still
+accepted -- there is no name to check -- but should not be written: see
+"SKIP: names its case" above for what a bare one costs at merge time.
 
 It obeys the section-order rule above: it goes AFTER `INPUT:`, like every other
 section.  Placed between `NAME:` and `INPUT:` it splits the case in two and the

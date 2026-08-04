@@ -67,6 +67,45 @@ INPUT:
 	}
 }
 
+// TestSkipNamesItsCase pins the guard that makes a SKIP: line safe to merge.
+//
+// A bare `SKIP:' is identical in every case, so anything reasoning about lines
+// rather than cases can drop one or attach one to the wrong case and leave a
+// file that still parses.  Both have happened: a three-way merge silently
+// disarmed two live cases, and a conflict resolution left an orphan SKIP: that
+// armed a third.  Naming the case makes the line unique -- nothing to collapse
+// -- and makes a misplaced one detectable, which is what this asserts.
+func TestSkipNamesItsCase(t *testing.T) {
+	for _, tt := range []struct {
+		what    string
+		input   string
+		wantErr bool
+		skipped bool
+	}{
+		{"named SKIP matching its case", "NAME:\tone\nINPUT:\n\tfoo\nSKIP:\tone\n", false, true},
+		{"bare SKIP still works", "NAME:\tone\nINPUT:\n\tfoo\nSKIP:\n", false, true},
+		{"SKIP naming another case", "NAME:\tone\nINPUT:\n\tfoo\nSKIP:\ttwo\n", true, true},
+		{"named SKIP in a case with no NAME", "INPUT:\n\tfoo\nSKIP:\tone\n", true, true},
+	} {
+		tests, err := DecodeTest([]byte(tt.input))
+		switch {
+		case tt.wantErr && err == nil:
+			t.Errorf("%s: decoded without error; a SKIP: that names the wrong case "+
+				"must be refused, or it is no better than a bare one", tt.what)
+		case !tt.wantErr && err != nil:
+			t.Errorf("%s: %v", tt.what, err)
+		}
+		// The case is skipped either way: the guard is about noticing a
+		// misplaced marker, not about arming a test as a side effect of one.
+		if len(tests) != 1 {
+			t.Fatalf("%s: decoded %d cases, want 1", tt.what, len(tests))
+		}
+		if tests[0].Skip != tt.skipped {
+			t.Errorf("%s: Skip = %v, want %v", tt.what, tests[0].Skip, tt.skipped)
+		}
+	}
+}
+
 func TestNewIsEnhanced(t *testing.T) {
 	for _, s := range []string{
 		"//@ pre: something",

@@ -51,7 +51,7 @@ INPUT:
 	}
 ERROR:
 	no return statement
-SKIP:
+SKIP:	$inline with no return blames evaluation order
 
 // The two "$struct with no struct declared" cases that stood here are FIXED and
 // have moved, un-skipped, to test-struct-syntax-without-declaration, together
@@ -115,7 +115,7 @@ OUTPUT:
 	        BAD_FLOAT = (float)n;
 	    }
 	}
-SKIP:
+SKIP:	an infinite global initializer emits a literal SL accepts
 
 NAME:	a negative infinite global initializer emits a literal SL accepts
 INPUT:
@@ -139,7 +139,7 @@ OUTPUT:
 	        BAD_FLOAT = (float)n;
 	    }
 	}
-SKIP:
+SKIP:	a negative infinite global initializer emits a literal SL accepts
 
 NAME:	an infinite element of a global list emits a literal SL accepts
 INPUT:
@@ -163,7 +163,7 @@ OUTPUT:
 	        L = (list)((float)n);
 	    }
 	}
-SKIP:
+SKIP:	an infinite element of a global list emits a literal SL accepts
 
 NAME:	an infinite component of a global vector emits a literal SL accepts
 INPUT:
@@ -187,7 +187,7 @@ OUTPUT:
 	        V = <(float)n, 0, 0>;
 	    }
 	}
-SKIP:
+SKIP:	an infinite component of a global vector emits a literal SL accepts
 
 // A NaN cannot be spelled as an LSL literal at all, so there is nothing for the
 // emitter to print and the only correct answer is a diagnostic.  SL's verdict on
@@ -206,7 +206,7 @@ INPUT:
 	}
 ERROR:
 	cannot be represented as a global initializer
-SKIP:
+SKIP:	a NaN global initializer is diagnosed rather than emitted
 
 // ----------------------------------------------------------------------- S4
 //
@@ -240,7 +240,7 @@ INPUT:
 	}
 ERROR:
 	state with no handlers
-SKIP:
+SKIP:	eliding the only handler of default should not empty the state
 
 NAME:	eliding the only handler of a named state should not empty the state
 INPUT:
@@ -252,4 +252,4 @@ INPUT:
 	}
 ERROR:
 	state with no handlers
-SKIP:
+SKIP:	eliding the only handler of a named state should not empty the state

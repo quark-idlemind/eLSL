@@ -165,6 +165,7 @@ func EncodeDataExternal(data []byte, flags ...string) ([]byte, error) {
 type Test struct {
 	Name     string
 	Skip     bool
+	SkipName string // the name SKIP: carried, "" if it carried none
 	NoParse  bool // true if the result is not expected to parse
 	Input    string
 	Output   string
@@ -220,9 +221,24 @@ Check:
 	var tests []*Test
 	t := &Test{}
 
+	// The first mis-named SKIP:.  Collected rather than returned on the spot so
+	// the whole file is still parsed and the caller sees one clear error rather
+	// than a truncated test list.
+	var skipErr error
+
 	addTest := func() {
 		t.Input += t.trailer
 		t.Output += t.trailer
+		if t.SkipName != "" && t.SkipName != t.Name && skipErr == nil {
+			switch t.Name {
+			case "":
+				skipErr = fmt.Errorf("SKIP: names %q but the case it is in has no NAME:", t.SkipName)
+			default:
+				skipErr = fmt.Errorf("SKIP: names %q but the case it is in is %q -- "+
+					"a SKIP: line has moved, or a case has been renamed without it",
+					t.SkipName, t.Name)
+			}
+		}
 		tests = append(tests, t)
 		t = &Test{}
 		mode = modeNone
@@ -286,8 +302,19 @@ Check:
 			}
 			t.Name = line
 			mode = modeNone
-		case line == "SKIP:":
+		case prefix("SKIP:"):
+			// SKIP: may name the case it disarms, and that name is checked
+			// against NAME: when the case closes.  It exists because a bare
+			// `SKIP:' is IDENTICAL in every case, so anything that reasons
+			// about lines rather than cases -- a three-way merge, a
+			// de-duplicating editor -- can drop one, or attach one to the
+			// wrong case, and leave a file that still parses.  Both have
+			// happened here: a merge silently disarmed two live cases, and a
+			// conflict resolution left an orphan SKIP: that armed a third.
+			// A named SKIP: is unique, so a merge has nothing to collapse, and
+			// a misplaced one names a case it is not in and is refused.
 			t.Skip = true
+			t.SkipName = line
 		case line == "NOPARSE:":
 			t.NoParse = true
 		case line == "INPUT:":
@@ -333,5 +360,5 @@ default {
 	if !t.Empty() {
 		addTest()
 	}
-	return tests, nil
+	return tests, skipErr
 }
