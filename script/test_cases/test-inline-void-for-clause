@@ -1,0 +1,404 @@
+// A bare VOID call in a for loop's init or post clause -- the neighbour of
+// test-inline-for-slots, which covers the same two clauses for a callee that
+// returns a value.
+//
+// The two clauses are the only positions in LSL where an expression is evaluated
+// and its value discarded, which makes them the only positions besides a
+// statement of its own where a call to a void function is legal.  SL compiles
+// `for (bump(); g < 3; bump())`; elslc refused it, with a diagnostic that said a
+// void function "cannot be used as an expression; call it as its own statement"
+// -- advice that cannot be followed, because in a for-init the init slot IS the
+// statement.  That was C9, and it was the worse half of the entry: a refusal of
+// valid input, not merely a badly worded one.
+//
+// autoForClauseSlot names the clause and autoInlineVoidForClause does the work.
+// The clauses are not equally free, and the split is what these cases pin:
+//
+//   - a body that is ONE EXPRESSION statement is substituted in place, which is
+//     sound in both clauses because the expression then runs exactly where the
+//     call ran -- including the post, on every iteration;
+//   - a body that needs STATEMENTS can only go in front of the whole for
+//     statement.  That is sound for the INIT, which runs once and first, and
+//     wrong for the POST, which runs every iteration -- so the post is still
+//     refused, and now says where the call CAN go instead.
+//
+// Note for whoever changes this: `RESULT:` short-circuits the OUTPUT check, so
+// the emitted-text cases and the behaviour cases are separate, and every `for`
+// in a RESULT case has to advance something or the test binary hangs to its
+// timeout (test-inline-for-slots learned that one the hard way).
+
+NAME:	a bare void $inline in the for-init and for-post is inlined, not refused
+INPUT:
+	integer g;
+	$inline bump() { g += 1; }
+	default { state_entry() {
+		integer i;
+		for (bump(); g < 3; bump()) { i++; }
+		llOwnerSay((string)g + " " + (string)i);
+	} }
+OUTPUT:
+	integer g;
+	default {
+		state_entry() {
+			integer i;
+			for (++g; g < 3; ++g) {
+				++i;
+			}
+			llOwnerSay((string)g + " " + (string)i);
+		}
+	}
+
+// The dual run, and the reason the single-expression body may go in the post at
+// all: the substituted expression is evaluated where the call was, so the init
+// still runs once (g reaches 1 before the first test) and the post still runs
+// per iteration (two more increments, two body passes).
+NAME:	the inlined void init runs once and the void post every iteration
+INPUT:
+	integer g;
+	$inline bump() { g += 1; }
+	default { state_entry() {
+		integer i;
+		for (bump(); g < 3; bump()) { i++; }
+		llOwnerSay((string)g + " " + (string)i);
+	} }
+RESULT:
+	3 2
+
+// Auto-inline reaches the same path: the void-in-a-for-clause case is not a
+// $inline special case, it is what the inliner does when a candidate call site
+// happens to be a for clause.  Without the pragma this stays a call.
+NAME:	an auto-inlined void call in a for clause takes the same path
+INPUT:
+	#pragma auto-inline
+	integer g;
+	bump() { g += 1; }
+	default { state_entry() {
+		integer i;
+		for (bump(); g < 3; bump()) { i++; }
+		llOwnerSay((string)g + " " + (string)i);
+	} }
+OUTPUT:
+	integer g;
+	default {
+		state_entry() {
+			integer i;
+			for (++g; g < 3; ++g) {
+				++i;
+			}
+			llOwnerSay((string)g + " " + (string)i);
+		}
+	}
+
+// A body that needs statements: the local declaration is what makes it
+// irreducible to one expression.  The init clause runs once, before everything
+// else in the loop, so the statements go in front of the whole for statement and
+// the clause is left empty -- which is exactly the shape the parser builds for a
+// `for (; ...; ...)` the author wrote that way.
+NAME:	a void body that needs statements is hoisted out of the for-init
+INPUT:
+	integer g;
+	integer h;
+	$inline bump() { integer t = 2; g += t; }
+	default { state_entry() {
+		integer i;
+		for (bump(); i < 3; i++) { h++; }
+		llOwnerSay((string)g + " " + (string)h);
+	} }
+OUTPUT:
+	integer g;
+	integer h;
+	default {
+		state_entry() {
+			integer i;
+			g += 2;
+			for (; i < 3; i++) {
+				++h;
+			}
+			llOwnerSay((string)g + " " + (string)h);
+		}
+	}
+
+NAME:	the hoisted init body still runs exactly once
+INPUT:
+	integer g;
+	integer h;
+	$inline bump() { integer t = 2; g += t; }
+	default { state_entry() {
+		integer i;
+		for (bump(); i < 3; i++) { h++; }
+		llOwnerSay((string)g + " " + (string)h);
+	} }
+RESULT:
+	2 3
+
+// THE CLAUSE'S PARENT DIFFERS BY PASS, which is not obvious and is why these two
+// cases exist.  A for clause is an *ExprList straight out of the parser, and
+// optimize-const unwraps the single-element case -- but that unwrap runs in
+// Optimize, AFTER inlineForced.  So a forced $inline in a one-expression clause
+// sees an *ExprList parent (every $inline case above), and only an AUTO-inlined
+// one sees the bare *For.  autoDropForClauseExpr has an arm for each; with only
+// $inline cases in the file, breaking the *For arm changed nothing and the whole
+// file still passed.  Mutation-checked with it returning true without removing
+// anything: this case then emits the hoisted body AND keeps the call.
+NAME:	an auto-inlined void body that needs statements empties the init clause
+INPUT:
+	#pragma auto-inline
+	integer g;
+	bump() { integer t = 2; g += t; }
+	default { state_entry() {
+		integer i;
+		for (bump(); i < 3; i++) { }
+		bump();
+		llOwnerSay((string)g);
+	} }
+OUTPUT:
+	integer g;
+	default {
+		state_entry() {
+			integer i;
+			g += 2;
+			for (; i < 3; i++) {
+			}
+			g += 2;
+			llOwnerSay((string)g);
+		}
+	}
+
+NAME:	the emptied init clause runs its body once, not once per call site
+INPUT:
+	#pragma auto-inline
+	integer g;
+	bump() { integer t = 2; g += t; }
+	default { state_entry() {
+		integer i;
+		for (bump(); i < 3; i++) { }
+		bump();
+		llOwnerSay((string)g);
+	} }
+RESULT:
+	4
+
+NAME:	an auto-inlined empty void body is dropped from the bare for-init too
+INPUT:
+	#pragma auto-inline
+	integer g;
+	nop() { }
+	default { state_entry() {
+		integer i;
+		for (nop(); i < 3; i++) { g++; }
+		nop();
+		llOwnerSay((string)g);
+	} }
+OUTPUT:
+	integer g;
+	default {
+		state_entry() {
+			integer i;
+			for (; i < 3; i++) {
+				++g;
+			}
+			llOwnerSay((string)g);
+		}
+	}
+
+// The same body in the POST is still refused, and this is the honest half of
+// C9: the statements would have to run once, ahead of the loop, where the post
+// runs every iteration.  What changed is the message.  It used to be the void
+// one -- "call it as its own statement" -- which is impossible in a clause; it
+// is now the for-post message, whose remedy works, because the end of the loop
+// body runs on every iteration and is a statement position.
+NAME:	a statements-needing void body in the for-post is refused, with somewhere to put it
+INPUT:
+	integer g;
+	$inline bump() { integer t = 2; g += t; }
+	default { state_entry() {
+		integer i;
+		for (i = 0; i < 30; bump()) { llOwnerSay((string)g); }
+	} }
+ERROR:
+	Move the call to the end of the loop body
+
+// The case above does not actually isolate the rule it looks like it tests.  Its
+// body writes a global, so autoConflictsBeforeCall refuses the hoist on its own
+// and the post-clause guard is never asked: deleting that guard leaves the case
+// passing.  Mutation-checked, and this is the case that was added because of it.
+//
+// A body that needs statements but writes nothing outside itself gets past the
+// conflict guard, so only the post-clause guard stands between it and a hoist --
+// which is why the callee here is deliberately pointless.  With the guard
+// removed this compiles, emitting the two declarations once, in front of a loop
+// whose post clause used to run them three times.
+NAME:	nothing is hoisted out of a for-post, not even a body with no outside writes
+INPUT:
+	integer g;
+	$inline quiet(integer n) { integer t = n * 2; integer u = t + n; }
+	default { state_entry() {
+		integer i;
+		for (i = 0; i < 3; quiet(i)) { g++; }
+		llOwnerSay((string)g);
+	} }
+ERROR:
+	a for-loop post expression
+
+NAME:	the refused for-post inlines once the call moves into the loop body
+INPUT:
+	integer g;
+	$inline bump() { integer t = 2; g += t; }
+	default { state_entry() {
+		integer i;
+		for (i = 0; i < 3; i++) { llOwnerSay((string)g); bump(); }
+	} }
+RESULT:
+	0
+	2
+	4
+
+// A comma clause keeps the call's parent an *ExprList, so the substitution goes
+// through autoSubstituteExpr's *ExprList arm at the call's own index -- the
+// element to its left keeps its place and its order.
+NAME:	a void call in a comma-separated clause is substituted at its own element
+INPUT:
+	integer g;
+	integer j;
+	$inline bump() { g += 1; }
+	default { state_entry() {
+		integer i;
+		for (j = 7, bump(); i < 3; i++, bump()) { }
+		llOwnerSay((string)g + " " + (string)j);
+	} }
+OUTPUT:
+	integer g;
+	integer j;
+	default {
+		state_entry() {
+			integer i;
+			for (j = 7, ++g; i < 3; i++, ++g) {
+			}
+			llOwnerSay((string)g + " " + (string)j);
+		}
+	}
+
+NAME:	the comma clause still runs its elements in order and per iteration
+INPUT:
+	integer g;
+	integer j;
+	$inline bump() { g += 1; }
+	default { state_entry() {
+		integer i;
+		for (j = 7, bump(); i < 3; i++, bump()) { }
+		llOwnerSay((string)g + " " + (string)j);
+	} }
+RESULT:
+	4 7
+
+// An empty body has nothing to evaluate, so the clause expression goes away
+// entirely -- the clause equivalent of the statement path's `as.Node = nil`.
+// Dropping the only element of a clause leaves the empty clause; dropping one of
+// two leaves the other where it was.
+//
+// The post clause is `i++, nop()` and not `nop(), i++` on purpose: the call is
+// at index 1, so a removal pinned to the front of the list takes the loop's
+// counter instead and the emitted post clause comes out empty.  That is the same
+// invariant test-inline-for-slots pins for substitution -- act at the call's own
+// index, never at the clause's front.
+//
+// The loop is advanced by `g++` in its BODY rather than by that `i++` so the
+// mutant does not hang: with the counter removed a body-driven loop still
+// terminates and the OUTPUT case reports the difference, where a post-driven one
+// spins until the harness timeout.
+NAME:	an empty void body is dropped from both clauses
+INPUT:
+	integer g;
+	integer i;
+	$inline nop() { }
+	default { state_entry() {
+		for (nop(); g < 3; i++, nop()) { g++; }
+		llOwnerSay((string)g + " " + (string)i);
+	} }
+OUTPUT:
+	integer g;
+	integer i;
+	default {
+		state_entry() {
+			for (; g < 3; i++) {
+				++g;
+			}
+			llOwnerSay((string)g + " " + (string)i);
+		}
+	}
+
+NAME:	dropping the empty body leaves the loop counting the same way
+INPUT:
+	integer g;
+	integer i;
+	$inline nop() { }
+	default { state_entry() {
+		for (nop(); g < 3; i++, nop()) { g++; }
+		llOwnerSay((string)g + " " + (string)i);
+	} }
+RESULT:
+	3 3
+
+// THE LIMIT OF THE HOIST.  Hoisting the body in front of the for statement moves
+// it ahead of the init expressions to the call's LEFT, and `i = noisy()` has an
+// effect the body can see, so the hoist is refused rather than reordered
+// (autoConflictsBeforeCall, which now models a clause's comma list as
+// left-to-right instead of assuming the worst about every ExprList).
+//
+// The remedy has to preserve that order, so it is not "call it before the loop"
+// but "move the clause out and run its expressions ahead of the loop, in order".
+// The case below applies it and compiles.
+NAME:	a statements-needing init body is not hoisted over an effect to its left
+INPUT:
+	integer g;
+	$inline bump() { integer t = 2; g += t; }
+	integer noisy() { g = 5; return 0; }
+	default { state_entry() {
+		integer i;
+		for (i = noisy(), bump(); i < 3; i++) { llOwnerSay((string)g); }
+	} }
+ERROR:
+	Move the init clause out and run its expressions as statements ahead of the loop
+
+NAME:	moving the init clause out in order is enough to inline it
+INPUT:
+	integer g;
+	$inline bump() { integer t = 2; g += t; }
+	integer noisy() { g = 5; return 0; }
+	default { state_entry() {
+		integer i;
+		i = noisy();
+		bump();
+		for (; i < 3; i++) { llOwnerSay((string)g); }
+	} }
+RESULT:
+	7
+	7
+	7
+
+// WHERE THE WIDENING STOPS.  A for clause discards the value; a condition
+// consumes it, and so does an operand or an argument.  A void call in any of
+// those is an error in SL too, so it must keep the message it had -- the point
+// of C9 was that valid input was being refused, not that the void rule should go
+// away.
+NAME:	a void $inline in the for-condition is still used as an expression
+INPUT:
+	integer g;
+	$inline bump() { g += 1; }
+	default { state_entry() {
+		integer i;
+		for (i = 0; bump(); i++) { }
+	} }
+ERROR:
+	a void function cannot be used as an expression
+
+NAME:	a void $inline assigned to a variable is still used as an expression
+INPUT:
+	integer g;
+	$inline bump() { g += 1; }
+	default { state_entry() {
+		integer x = bump();
+		llOwnerSay((string)x);
+	} }
+ERROR:
+	a void function cannot be used as an expression

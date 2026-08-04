@@ -863,6 +863,21 @@ time.  That is refused, and the message names the slot it found -- a while
 condition, a do-while condition, a `for` condition, or a `for` post expression
 -- along with the rewrite that fits it.
 
+The two `for` clauses are the only places besides a statement of its own where
+LSL evaluates an expression and discards its value, so a *void* `$inline` may be
+called there: `for (bump(); g < 3; bump())` inlines, as does a call in a
+comma-separated clause.  A void body that needs statements can only put them in
+front of the whole loop, which is right for the init clause (it runs once, and
+first) and wrong for the post clause (it runs every iteration) -- so the init
+clause gets them hoisted and the clause left empty, and the post clause is
+refused with the end of the loop body named as the place the call can go
+instead.
+
+A `$inline` in a *global initializer* is expanded there when its body reduces to
+an expression.  One that needs statements is refused: a global initializer is
+not inside any function or event, so there is no block to hold them.  Do the
+initialization from a `$init` block instead.
+
 Mark a function `$no_inline` to do the opposite: it is never inlined, even when
 the `auto-inline` pragma would otherwise find it profitable.  Use this when the
 optimizer's cost estimate is incorrect and inlining would actually increase

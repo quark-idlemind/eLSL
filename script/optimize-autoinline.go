@@ -403,7 +403,23 @@ func (s *Script) inlineForced() {
 func inlineFailureReason(c *Call, f *Function) string {
 	if f.Return == 0 {
 		if _, ok := c.Parent().(*AStatement); !ok {
-			return "a void function cannot be used as an expression; call it as its own statement"
+			switch autoForClauseSlot(c) {
+			case slotForInit:
+				// The init clause holds expressions, not statements, so a body
+				// that needs statements goes in front of the whole loop -- which
+				// is what autoInlineVoidForClause does when it can.  Reaching
+				// here means it could not: the body is observable and something
+				// to the call's left in a comma list would be reordered.  "Call
+				// it as its own statement" is right, and the missing half is
+				// WHERE, since the init clause is already a statement position.
+				return "its body needs statements, and this is " + slotForInit + ", which holds expressions rather than statements -- they would have to run before the loop, ahead of the init expressions to its left.  Move the init clause out and run its expressions as statements ahead of the loop, in the order they are written"
+			case slotForPost:
+				// Handled by the slotForPost arm below, which already says the
+				// right thing: the statements cannot run once per iteration
+				// anywhere but the loop body.
+			default:
+				return "a void function cannot be used as an expression; call it as its own statement"
+			}
 		}
 	}
 	slot := autoLoopExprSlot(c)
@@ -976,14 +992,43 @@ func autoConflictsBeforeCall(c *Call, writes map[string]bool) bool {
 					return true
 				}
 			}
+		case *ExprList:
+			// A for clause's comma list -- the only ExprList that survives to
+			// the optimizer (see autoSubstituteExpr's *ExprList case).  Its
+			// elements evaluate left-to-right, exactly like a list literal's, so
+			// only the ones to the call's left have already run.  Without this
+			// arm the list fell to the conservative default below, and a lone
+			// `for (bump(); ...)` -- whose clause is a one-element list until
+			// optimize-const unwraps it, which is after inlineForced -- was
+			// refused for a conflict with siblings it does not have.
+			for _, q := range p.Exprs {
+				if Node(q) == child {
+					break
+				}
+				if conflicts(q) {
+					return true
+				}
+			}
 		case *CompoundExpression, *Typecast, *Prefix, *Postfix:
 			// No sibling subexpressions.
 		case *AStatement, *Return, *VariableDecl, *If:
 			return false // statement boundary; nothing evaluates before
+		case *For:
+			// The init clause is the first thing the for statement evaluates, so
+			// nothing in the statement runs before a call there -- a statement
+			// boundary like the ones above.  The condition and post expressions
+			// are NOT: they run once per iteration and are refused before this
+			// (autoInLoopCond for a value-returning callee, autoForClauseSlot
+			// for a void one), so keep the conservative answer for them in case
+			// a future path arrives here.
+			if Node(p.Expr1) == child {
+				return false
+			}
+			return true
 		default:
-			// Vector/quaternion components, ExprList, or anything not
-			// enumerated: evaluation order not modeled here -- assume the
-			// worst so the call is kept.
+			// Vector/quaternion components, or anything not enumerated:
+			// evaluation order not modeled here -- assume the worst so the call
+			// is kept.
 			return true
 		}
 	}
@@ -1109,12 +1154,50 @@ func autoLoopExprSlot(n Node) string {
 // The loop-evaluated positions, as autoLoopExprSlot names them in diagnostics.
 // Named rather than written inline because inlineFailureReason has to tell the
 // post expression from the conditions to suggest the right rewrite.
+//
+// slotForInit is the odd one out and autoLoopExprSlot never returns it: the init
+// clause runs ONCE, before the loop, so it is not a loop-evaluated position and
+// nothing about it disqualifies the general strategy.  It is named here because
+// autoForClauseSlot reports it and the diagnostics have to name it.
 const (
 	slotWhileCond = "a while-loop condition"
 	slotDoCond    = "a do-while condition"
 	slotForCond   = "a for-loop condition"
 	slotForPost   = "a for-loop post expression"
+	slotForInit   = "a for-loop init expression"
 )
+
+// autoForClauseSlot names the for-loop clause in which c stands as a
+// value-DISCARDING expression -- slotForInit, slotForPost, or "" for anywhere
+// else.
+//
+// The two for clauses are the only positions in LSL where an expression is
+// evaluated and its value thrown away, which makes them the only positions
+// besides a statement of its own where a call to a VOID function is legal.  SL
+// compiles `for (bump(); g < 3; bump())`, so elslc must too.
+//
+// Precision matters here, and the walk is deliberately two steps rather than a
+// search up the chain: the call is either the whole clause or one element of the
+// clause's comma list.  Anything else between it and the For -- an operand, an
+// argument, a cast -- CONSUMES the value, and a void call there is an error, not
+// a discard.
+func autoForClauseSlot(c *Call) string {
+	cur := Node(c)
+	if el, ok := cur.Parent().(*ExprList); ok {
+		cur = el
+	}
+	f, ok := cur.Parent().(*For)
+	if !ok {
+		return ""
+	}
+	switch cur {
+	case Node(f.Expr1):
+		return slotForInit
+	case Node(f.Expr3):
+		return slotForPost
+	}
+	return ""
+}
 
 // autoEnclosingStmtInBlock reports whether the statement that the general
 // inlining strategy would insert before lives directly in a Block, rather than
@@ -1609,7 +1692,11 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	if f.Return == 0 {
 		as, ok := c.Parent().(*AStatement)
 		if !ok {
-			return false // void function used as expression -- skip
+			// Not a statement of its own.  A for-loop init or post clause is
+			// still a place the value is discarded, and a bare void call there
+			// is valid LSL, so try those before giving up; everything else is a
+			// void function used as a value, which the caller reports.
+			return autoInlineVoidForClause(c, body, yy)
 		}
 		if len(body.Statements) == 0 {
 			as.Node = nil
@@ -1786,6 +1873,128 @@ func (s *Script) autoInlineOne(c *Call, f *Function) bool {
 	// Replace the call expression with a reference to the result variable.
 	Replace(c, &LValue{yy: yy, Type: f.Return, Name: retVarName, Source: retSrc})
 	return true
+}
+
+// autoInlineVoidForClause inlines a bare void call standing in a for loop's
+// init or post clause, and reports whether it did.  Returns false for any other
+// context, where a void call really is being used as a value.
+//
+// Both clauses are statement positions as far as the author is concerned:
+// `for (bump(); g < 3; bump())` is exactly what a void function is for, SL
+// compiles it, and in a for-init there is nowhere else to put the call -- the
+// init slot IS the statement.  Refusing it made `$inline` reject valid LSL and
+// then advise "call it as its own statement", which cannot be done (C9).
+//
+// The two clauses are NOT equally free, because they run a different number of
+// times:
+//
+//   - A body that is one expression statement is substituted IN PLACE, exactly
+//     as the single-return case is for a value-returning callee.  The expression
+//     is then evaluated where the call stood, so this is sound in both clauses,
+//     including the post, which runs every iteration.
+//   - A body that needs STATEMENTS has nowhere to go inside a clause -- a clause
+//     holds expressions -- so it must go in front of the whole for statement.
+//     That is sound for the INIT, which runs exactly once and before everything
+//     else in the loop, and WRONG for the POST, which runs every iteration: the
+//     statements would run once, ahead of the loop.  So the post is refused and
+//     inlineFailureReason tells the author to move the call to the end of the
+//     loop body, which runs every iteration and is a statement position.
+func autoInlineVoidForClause(c *Call, body *Block, yy yySymType) bool {
+	slot := autoForClauseSlot(c)
+	if slot == "" {
+		return false
+	}
+
+	// An empty body leaves nothing to evaluate; drop the clause expression
+	// entirely, as the statement path drops the statement.
+	if len(body.Statements) == 0 {
+		return autoDropForClauseExpr(c)
+	}
+
+	// One expression statement: substitute it where the call stood.
+	if len(body.Statements) == 1 {
+		if e := autoStmtAsExpr(body.Statements[0]); e != nil {
+			return autoSubstituteExpr(c, c.Parent(), e)
+		}
+	}
+
+	if slot != slotForInit {
+		return false // the post clause cannot hold statements; see above
+	}
+
+	// Statements in the init clause: hoist them in front of the for statement.
+	// The guards below are the general strategy's, held for the same reasons --
+	// see the comments there.  autoConflictsBeforeCall covers the one ordering
+	// hazard this shape adds: with a comma list (`for (a(), bump(); ...)`) the
+	// hoist moves the body ahead of the elements to its left, and an ExprList
+	// parent is one of the shapes it treats conservatively.
+	if autoBodyObservable(body) && autoConflictsBeforeCall(c, autoBodyOutsideWrites(body)) {
+		return false
+	}
+	if !autoEnclosingStmtInBlock(c) {
+		return false
+	}
+	_, encBlock, idx := autoFindEnclosingStmt(c)
+	if encBlock == nil {
+		return false
+	}
+	if !autoDropForClauseExpr(c) {
+		return false
+	}
+	// A `return;` in the body becomes a jump to a label appended to the body,
+	// exactly as on the statement path -- there is no result variable, so
+	// nothing else has to happen at the exit.
+	returnsToJumps(body, yy)
+	autoInsertBefore(encBlock, idx, []Statement{body})
+	return true
+}
+
+// autoStmtAsExpr returns the expression a statement consists of, or nil when the
+// statement is not simply an expression.
+//
+// The types are listed rather than tested with an Expression assertion because
+// *VariableDecl satisfies Expression too, and `integer t = 1` is not something
+// that can be dropped into a for clause.
+func autoStmtAsExpr(st Statement) Expression {
+	as, ok := st.(*AStatement)
+	if !ok {
+		return nil
+	}
+	switch as.Node.(type) {
+	case *Binop, *Call, *Prefix, *Postfix, *CompoundExpression, *Typecast:
+		if e, ok := as.Node.(Expression); ok {
+			return e
+		}
+	}
+	return nil
+}
+
+// autoDropForClauseExpr removes call c from the for clause holding it, leaving
+// an empty clause (`for (; c; p)`) when it was the whole thing.  The empty
+// clause is an empty ExprList, which is what the parser itself builds for a
+// clause the author left out, rather than a nil Expression -- several nodes call
+// methods on the clause without a nil check.
+func autoDropForClauseExpr(c *Call) bool {
+	switch t := c.Parent().(type) {
+	case *For:
+		empty := &ExprList{yy: c.yy}
+		switch Node(c) {
+		case t.Expr1:
+			t.Expr1 = empty
+			return true
+		case t.Expr3:
+			t.Expr3 = empty
+			return true
+		}
+	case *ExprList:
+		for i, e := range t.Exprs {
+			if e == Node(c) {
+				t.Exprs = append(t.Exprs[:i], t.Exprs[i+1:]...)
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // autoEnclosingIsFunction reports whether the nearest enclosing body is a

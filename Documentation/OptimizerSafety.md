@@ -378,6 +378,48 @@ because $inline expands in Translate, which runs in both harness modes, so
 the dual run alone cannot judge it (its third case is an ERROR test for the
 hoist refusal).
 
+### A void call in a `for` clause (C9, 2026-08)
+
+A `for` loop's init and post clauses are the only positions in LSL where an
+expression is evaluated and its value discarded, which makes them the only
+positions besides a statement of its own where a call to a *void* function is
+legal.  `autoInlineOne` treated "parent is not an `*AStatement`" as "used as an
+expression" and refused, so `for (bump(); g < 3; bump())` -- valid LSL that SL
+compiles -- was rejected, and told to call it as its own statement when the init
+slot already IS the statement.  `autoForClauseSlot` now names the clause and
+`autoInlineVoidForClause` does the work.  What makes each shape safe:
+
+- **One expression statement: substitute in place.**  Same argument as the
+  single-return case for a value-returning callee -- the expression is evaluated
+  exactly where the call was, so it is sound in the post clause too, which runs
+  every iteration.  It has to be a real expression: `*VariableDecl` satisfies
+  `Expression` and `integer t = 1` cannot go in a clause, so `autoStmtAsExpr`
+  enumerates the node types rather than asserting the interface.
+- **Statements: hoist in front of the whole `for`, INIT ONLY.**  The init clause
+  runs exactly once and before everything else in the loop, so statements placed
+  ahead of the `for` statement run when the clause would have.  The post clause
+  runs once per iteration and has no such position -- hoisting there would run
+  the body once, before the loop -- so it stays refused, with the end of the loop
+  body named as the place that does run every iteration.
+- **The clause's own ordering.**  The hoist still moves the body ahead of
+  anything to the call's left in a comma clause, so it is gated on the same
+  `autoBodyObservable`/`autoConflictsBeforeCall` pair as the general strategy.
+  Two arms were added there for precision rather than pessimism: `*ExprList`
+  (a clause's comma list evaluates left-to-right, exactly like a list literal, so
+  only elements to the left have run) and `*For` (a call in `Expr1` is a
+  statement boundary -- nothing in the loop runs before the init clause -- while
+  `Expr2`/`Expr3` keep the conservative answer).  Without the `*ExprList` arm the
+  common `for (bump(); ...)` was refused for conflicting with siblings it does
+  not have: its clause is still a one-element `ExprList` at `inlineForced` time,
+  because `optimize-const`'s unwrap runs later, in `Optimize`.
+- **Removing the call.**  An emptied clause becomes an empty `*ExprList`, which
+  is what the parser builds for a clause the author omitted -- not a nil
+  `Expression`, which `For.variableStatus` and the printer would dereference.
+
+Regressions: `test-inline-void-for-clause` (OUTPUT, ERROR and dual-run RESULT
+cases, each mutation-checked), alongside `test-inline-for-slots` for the
+value-returning half of the same two clauses.
+
 ### 2026-06 review fixes: moved code vs. unseen writes and SL numeric edges
 
 The remaining fabel-review fixes (Bugs 1, 2, 4, 5, 6, 7, 9, 13-16; fixed
