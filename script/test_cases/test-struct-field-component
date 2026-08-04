@@ -12,7 +12,7 @@
 // SL's own parser refuses `llGetPos().y`.  Nor is there anything to fold, which
 // is what made C16 -- the neighbouring "substituted field base" defect -- easy.
 // So expandStructFieldComponents synthesizes the temp the author would
-// otherwise write by hand, and refuses (E3040) in the positions where a temp
+// otherwise write by hand, and refuses (E3027) in the positions where a temp
 // would change WHEN the field is read or HOW MANY TIMES.
 //
 // The refusal cases assert the code and the remedy clause rather than the whole
@@ -263,7 +263,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3040: s.V.x: a component of a struct field needs a variable base
+	E3027: s.V.x: a component of a struct field needs a variable base
 	in a loop condition or a for-post clause
 	assign s.V to a local variable first and use that variable's .x
 
@@ -281,7 +281,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3040: s.V.x: a component of a struct field needs a variable base
+	E3027: s.V.x: a component of a struct field needs a variable base
 
 // A global initializer has no enclosing block to declare a temp in.
 NAME:	a component in a global initializer is refused
@@ -297,7 +297,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3040: s.V.x: a component of a struct field needs a variable base
+	E3027: s.V.x: a component of a struct field needs a variable base
 	there is no enclosing block to declare it in
 
 // A read hoisted to the front of its statement would jump ahead of the call in
@@ -316,7 +316,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3040: s.V.x: a component of a struct field needs a variable base
+	E3027: s.V.x: a component of a struct field needs a variable base
 	after something in the same statement that may have a side effect
 
 // A write lowers to three statements, so an assignment that is an OPERAND has
@@ -334,7 +334,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3040: s.V.x: a component of a struct field needs a variable base
+	E3027: s.V.x: a component of a struct field needs a variable base
 	where the assignment is not a statement of its own
 	read s.V into a local variable, set its .x, and assign the local back to s.V
 
@@ -355,7 +355,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3040: s.V.x: a component of a struct field needs a variable base
+	E3027: s.V.x: a component of a struct field needs a variable base
 	or it is a for clause
 	read s.V into a local variable, set its .x, and assign the local back to s.V
 

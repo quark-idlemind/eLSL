@@ -1206,7 +1206,7 @@ be made field-aware:
 
 A synthesized temp is sound only where it does not move WHEN the field is read
 or change HOW MANY TIMES, and the positions where it does not hold are refused
-(E3040) rather than rewritten:
+(E3027) rather than rewritten:
 
 - a loop condition or a `for` post clause -- the enclosing statement runs once
   and the clause runs once per iteration, so a temp in front of the statement is

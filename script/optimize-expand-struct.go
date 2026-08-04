@@ -848,7 +848,7 @@ func (s *Script) hoistStructArrayIndices() {
 // one step later and the call ends up where it is addressable.
 //
 // A temp is only sound where it does not move WHEN the field is read or change
-// HOW MANY TIMES.  Four positions fail that test and are refused (E3040) rather
+// HOW MANY TIMES.  Four positions fail that test and are refused (E3027) rather
 // than rewritten, each naming the hand-written remedy, which the author can
 // place where the compiler may not:
 //
@@ -1019,7 +1019,7 @@ func structCompWrite(b *Binop) (*Binop, bool) {
 // the assignment must be a statement of its own: the rewrite spans three
 // statements, so an assignment that is an OPERAND -- `f(s.V.x = 1.0)` -- or a
 // for clause, which holds an expression and not a statement, has nowhere to put
-// them and is refused (E3040).
+// them and is refused (E3027).
 //
 // A right-hand side that is not syntactically pure is captured FIRST, in a
 // float temp of its own.  SL evaluates an assignment's right-hand side before
@@ -1101,7 +1101,7 @@ func refuseStructComp(ref *StructFieldRef, comp *LValue, write bool, why string)
 		remedy = fmt.Sprintf("read %v into a local variable, set its .%s, and assign the local back to %v",
 			ref, comp.Name, ref)
 	}
-	comp.yy.Errorf(E3040,
+	comp.yy.Errorf(E3027,
 		"%v.%s: a component of a struct field needs a variable base, and one cannot be synthesized %s; %s",
 		ref, comp.Name, why, remedy)
 	return false
