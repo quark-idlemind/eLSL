@@ -254,6 +254,39 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			}
 			continue
 		}
+		// A forced $inline call is type-checked HERE because in a moment there
+		// will be no call left to check.  autoInlineOne replaces it with the
+		// callee's body and binds each argument by overlaying it on the
+		// parameter's *LValue (`e.Expr = sub`) -- and LValue.GetType answers the
+		// PARAMETER's declared type, never the overlay's, so from that instant the
+		// argument's own type is invisible to every type check in the compiler.
+		//
+		// That is C31.  CheckAsWritten (C24/C25) runs later in Translate and, for
+		// `$inline string g(list l) { return llList2String(l, 0); }` called
+		// `g("abc")`, walks an expansion whose types all agree: the argument hides
+		// behind `list l`.  Only the optimize loop strips the overlay -- Optimize1
+		// in argument position, foldConstLValue for a literal -- so the loop's own
+		// CheckUndefined saw `llList2String("abc", 0)` and refused it, and --noopt,
+		// where nothing strips it, emitted that call and exited 0 for a script
+		// Second Life will not take.
+		//
+		// An ORDINARY call was never affected, in either mode, and that asymmetry
+		// is the whole of the defect: its *Call node survives Translate, so
+		// CheckAsWritten checks it.  This gives the $inline call the same check at
+		// the last moment it exists -- so both modes now say the same thing, and
+		// say it about the call the author wrote rather than about a builtin
+		// somewhere inside the expanded body.
+		//
+		// FORCED only.  An AutoInline candidate is expanded from inside the
+		// optimize loop, long after CheckAsWritten has checked its call.
+		if cand.fn.Inlined && !s.checkInlineCall(cand.call) {
+			// Ill-typed: leave the call where it is rather than expand a body
+			// whose parameter bindings do not type-check.  bailOnFailure ends this
+			// pass, and with it Translate, before anything downstream can meet the
+			// call that stayed -- and skipping the expansion is also what keeps
+			// the E7004 below from adding a second complaint about the same call.
+			continue
+		}
 		// Capture call-site info before the node may be replaced.
 		site := inlineSite{
 			context: autoFindContext(cand.call),
@@ -389,6 +422,35 @@ func (s *Script) AutoInline() { s.inlinePass(false) }
 func (s *Script) inlineForced() {
 	for s.inlinePass(true) {
 	}
+}
+
+// checkInlineCall gives one call the conformance check CheckAsWritten gives
+// every call that survives Translate, and reports whether it passed -- false
+// means a diagnostic has just been filed about it.  See the call site in
+// inlinePass for why a forced $inline call cannot wait for CheckAsWritten.
+//
+// The body is checkUndefinedNode's, unchanged and shared, so an $inline call and
+// an ordinary one are refused by the same code, on the same rule, with the same
+// message: `g parameter `list l' passed string "abc"'.  Sharing is also what
+// keeps E2003 (and E2002, and E1006) at the one call site TestDiagnosticCodes
+// requires.
+//
+// `lower` is false, as it is for CheckAsWritten and for the same reason: this
+// runs from Translate, ahead of the lowerings, so the tree still holds eLSL
+// extensions that will only look well-typed once a later pass has rewritten
+// them.  The exemptions that buys -- an argument whose type is not settled
+// until the string concatenation is coerced, chiefly -- are exactly the ones a
+// $inline call needs too, and refusing any of them would trade C31's
+// silent-wrong-output for a rejects-valid-input defect (C12's shape).
+//
+// It reports by comparing the fatal flag rather than by returning from the
+// check, because a script that was ALREADY failing must not have its remaining
+// inlines suppressed: the errors after the first are what an author fixes in the
+// same pass.
+func (s *Script) checkInlineCall(c *Call) bool {
+	was := s.yy.lex.fatal
+	s.checkUndefinedNode(c, false)
+	return s.yy.lex.fatal == was
 }
 
 // inlineFailureReason explains why a forced $inline could not be performed

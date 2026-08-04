@@ -1794,6 +1794,59 @@ their unreachability rests on `CheckAsWritten` and on how narrow the
 this function's to promise.  A silent guard is correct under both
 outcomes; a raised diagnostic was correct under neither.
 
+### 6a-quater. A check cannot see a node that a SUBSTITUTION has replaced
+
+The third position in the same family, and the one `CheckAsWritten` does
+not reach by running early enough — because the node it needs is gone
+before `Translate` is over, and what replaced it answers the question
+wrongly rather than not at all.
+
+`inlineForced` expands every `$inline` call in `Translate`, well before
+`CheckAsWritten` walks.  `autoInlineOne` binds an argument by overlaying
+it on the parameter's `*LValue` (`e.Expr = sub`), and `LValue.GetType`
+returns the **parameter's declared type**, never the overlay's.  So:
+
+    $inline string g(list l) { return llList2String(l, 0); }
+    default { state_entry() { llOwnerSay(g("abc")); } }
+
+`CheckAsWritten` does walk the expansion, and finds
+`llList2String(<list l>, 0)` — types agree, nothing to report.  Only the
+optimize loop strips the overlay (`Optimize1` in argument position,
+`foldConstLValue` for a literal), so the loop's `CheckUndefined` saw
+`llList2String("abc", 0)` and refused it, while `--noopt` emitted that
+call and exited 0 for a script Second Life will not take (C31, 2026-08-04) —
+measured, on that output as emitted:
+
+    llOwnerSay(llList2String("abc", 0));
+        (2, 41) : ERROR : Function call mismatches type or number of arguments
+
+The tell is the asymmetry: an ORDINARY call with the same mistake was
+refused in both modes all along, because its `*Call` node survives
+`Translate` for `CheckAsWritten` to check.  Only the call that *stops
+existing* escaped, and it escaped in the mode where nothing later
+recreated the evidence.
+
+Note what does NOT fix it.  Running the check earlier is 6a-bis's remedy
+and it is already in place; the problem is not order but that the
+substitution is lossy to a type query.  Nor is teaching the type checker
+to look through `.Expr` the right shape — every check in
+`checkUndefinedNode` would need it, each with its own exemptions, to
+re-derive a fact the call site knew exactly.
+
+So: **check a call while there still is one.**  `inlinePass` calls
+`checkInlineCall` on a forced candidate immediately before
+`autoInlineOne` replaces it, and that is `checkUndefinedNode` itself,
+shared and unchanged, with `lower=false` for `CheckAsWritten`'s reasons —
+`inlineForced` runs ahead of the lowerings too, so the same three
+exemptions are the same load-bearing ones here.  The message therefore
+names the call the author wrote (``g parameter `list l' passed string
+"abc"``) instead of a builtin inside the expanded body, and both modes
+now give it.
+
+The general form, for the next pass that consumes a node rather than
+rewriting it: **a transform that destroys the only node carrying a fact
+owns the check that needs it.**
+
 ### 6b. The tree can be right and the emitted text still wrong
 
 `Binop.String()` used to print its operands with no precedence

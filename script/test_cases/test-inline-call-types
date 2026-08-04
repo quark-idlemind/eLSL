@@ -1,0 +1,213 @@
+// C31 -- a $inline call is type-checked like any other call.
+//
+//	$inline string g(list l) { return llList2String(l, 0); }
+//	default { state_entry() { llOwnerSay(g("abc")); } }
+//
+//	elslc		E2003, exit 1
+//	elslc --noopt	llOwnerSay(llList2String("abc", 0));   exit 0
+//
+// Second Life refuses the emitted call -- a string where `list src' is declared
+// -- so --noopt was exit 0 for a script that cannot be uploaded, the C17-C20
+// silent-wrong-output shape.  MEASURED IN LIVE SL, 2026-08-04, on the --noopt
+// output above, uploaded exactly as elslc emitted it:
+//
+//	llOwnerSay(llList2String("abc", 0));
+//		(2, 41) : ERROR : Function call mismatches type or number of arguments
+//
+// THE MECHANISM, because the fix only makes sense with it.  autoInlineOne binds
+// an argument by overlaying it on the parameter's *LValue (`e.Expr = sub`), and
+// LValue.GetType answers the PARAMETER's declared type -- never the overlay's.
+// So the moment inlineForced expands the call, the argument's own type is
+// invisible: CheckAsWritten, which runs later in Translate and does walk the
+// expanded body, sees `llList2String(<list l>, 0)` and finds nothing wrong.
+// Only the optimize loop strips the overlay -- Optimize1 in argument position,
+// foldConstLValue for a literal -- which is why the DEFAULT path refused this
+// (from the loop's CheckUndefined, blaming llList2String) and --noopt, where
+// nothing strips it, did not.  An ordinary call was refused in both modes all
+// along, because its *Call node survives Translate for CheckAsWritten to check.
+//
+// The fix checks the forced $inline call in inlinePass, at the last moment the
+// call exists, with checkUndefinedNode -- the same body, the same rule, the same
+// message an ordinary call gets.  So the message now names g and `list l', the
+// call the author wrote, rather than a builtin inside the expanded body.
+//
+// MODES.  A `RESULT:` case is compiled twice by the harness, once under
+// #pragma no-optimize and once optimized, so the "still compiles" half below
+// covers both modes by construction.  An `ERROR:` case is compiled ONCE, in the
+// default mode, so the refusal carries its own `#pragma no-optimize` copy -- and
+// --noopt is the mode C31 is about, so a file without one would assert the half
+// that never broke.  `--std` cannot be tested at all: it rejects `$` keywords
+// outright (E9002), so $inline never reaches this code.  Untestable, not
+// untested.
+
+// ------------------------------------------------------------------ refused
+
+NAME:	a $inline call with a wrong-typed argument is refused
+INPUT:
+	$inline string g(list l) { return llList2String(l, 0); }
+	default { state_entry() { llOwnerSay(g("abc")); } }
+ERROR:
+	g parameter `list l' passed string "abc"
+
+// The same source under #pragma no-optimize -- the mode C31 measured, and the
+// only one that ever emitted the call.  Same message, and that is the assertion:
+// the two modes agree about the program and about what they say of it.
+
+NAME:	a $inline call with a wrong-typed argument is refused under no-optimize
+INPUT:
+	#pragma no-optimize
+	$inline string g(list l) { return llList2String(l, 0); }
+	default { state_entry() { llOwnerSay(g("abc")); } }
+ERROR:
+	g parameter `list l' passed string "abc"
+
+// The parameter reaches the output in three different places below -- an
+// argument, an initializer, an operand -- and the old default path caught each
+// one somewhere else (E2003 on the builtin, E2004 on the declaration, E2005 on
+// the `!=`), all of them missed under --noopt.  Blaming the call answers all
+// three with one message, and it is the message that names something the author
+// can change.
+
+NAME:	a wrong-typed $inline argument is refused where it initializes a local
+INPUT:
+	$inline g(list l) { list m = l; llOwnerSay(llList2String(m, 0)); }
+	default { state_entry() { g("abc"); } }
+ERROR:
+	g parameter `list l' passed string "abc"
+
+NAME:	a wrong-typed $inline argument is refused where it is an operand
+INPUT:
+	$inline integer g(list l) { return (l != []); }
+	default { state_entry() { llOwnerSay((string)g("abc")); } }
+ERROR:
+	g parameter `list l' passed string "abc"
+
+// A non-constant argument: the old default path reached this one only because
+// copy propagation put the string back in front of the check.  Nothing about
+// the refusal should depend on the argument being foldable.
+
+NAME:	a wrong-typed $inline argument that is a variable is refused
+INPUT:
+	$inline string g(list l) { return llList2String(l, 0); }
+	default { state_entry() { string s = llGetObjectDesc(); llOwnerSay(g(s)); } }
+ERROR:
+	g parameter `list l' passed string s
+
+// An UNUSED parameter is the case where the bad argument never reaches the
+// output at all, so Second Life never sees it.  Refused anyway, for the reason
+// C24/C25 settled: elslc refuses what the author WROTE, not what the optimizer
+// left -- and a plain function with the same signature and the same mistake has
+// always been refused here, in both modes.  This is the one shape where the fix
+// refuses something the old compiler accepted in EVERY mode.
+
+NAME:	a wrong-typed $inline argument is refused even when the parameter is unused
+INPUT:
+	$inline string g(list l) { return "x"; }
+	default { state_entry() { llOwnerSay(g("abc")); } }
+ERROR:
+	g parameter `list l' passed string "abc"
+
+// $inline inside $inline, both directions: the call the author wrote, and the
+// call one $inline body makes to another.  The inner one is blamed on h, which
+// is where the type disagreement is.
+
+NAME:	a wrong-typed argument to a $inline called from a $inline is refused
+INPUT:
+	$inline string h(list l) { return llList2String(l, 0); }
+	$inline string g(list l) { return h(l); }
+	default { state_entry() { llOwnerSay(g("abc")); } }
+ERROR:
+	g parameter `list l' passed string "abc"
+
+NAME:	a $inline body passing the wrong type to another $inline is refused
+INPUT:
+	$inline string h(list l) { return llList2String(l, 0); }
+	$inline string g(string s) { return h(s); }
+	default { state_entry() { llOwnerSay(g("abc")); } }
+ERROR:
+	h parameter `list l' passed string s
+
+// ------------------------------------------------------------- still compiles
+//
+// The other half, and the one that decides whether the check is worth having:
+// running a type check where inlineForced runs means running it BEFORE the
+// lowerings, so every eLSL extension in argument position still looks ill-typed
+// (C25's three exemptions, reached here through the shared checkUndefinedNode
+// with lower=false).  Refusing any of these would trade C31's silent wrong
+// output for a rejects-valid-input defect, which is worse.
+//
+// RESULT cases: the harness runs each through the simulator twice, once under
+// #pragma no-optimize and once optimized, so each asserts that both modes still
+// compile AND that the emitted program does the same thing.
+
+NAME:	a correctly typed $inline call still compiles
+INPUT:
+	$inline string g(list l) { return llList2String(l, 0); }
+	default { state_entry() { llOwnerSay(g(["ok", 2])); } }
+RESULT:
+	ok
+
+// The emission the refusal is measured against: under no-optimize the expansion
+// IS the output, argument substituted and all, and with the right type there is
+// nothing to refuse.  C31 emitted this same shape with `"abc"` in place of the
+// list and exited 0.
+
+NAME:	a correctly typed $inline emits its expansion under no-optimize
+INPUT:
+	#pragma no-optimize
+	$inline string g(list l) { return llList2String(l, 0); }
+	default { state_entry() { llOwnerSay(g(["ok", 2])); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2String(["ok", 2], 0));
+	    }
+	}
+
+NAME:	a correctly typed $inline calling a $inline still compiles
+INPUT:
+	$inline string h(list l) { return llList2String(l, 0); }
+	$inline string g(list l) { return h(l); }
+	default { state_entry() { llOwnerSay(g(["deep", 2])); } }
+RESULT:
+	deep
+
+NAME:	an implicit string conversion in a $inline argument still compiles
+INPUT:
+	$inline say(string s) { llOwnerSay(s); }
+	default { state_entry() { integer n = 3; say("n=" + n); } }
+RESULT:
+	n=3
+
+NAME:	a not of a string in a $inline argument still compiles
+INPUT:
+	$inline sayb(integer b) { llOwnerSay((string)b); }
+	default { state_entry() { string s = $no_fold("x"); sayb(!s); } }
+RESULT:
+	0
+
+NAME:	a boolean coercion in a $inline argument still compiles
+INPUT:
+	$inline sayb(integer b) { llOwnerSay((string)b); }
+	default { state_entry() { string s = $no_fold("x"); sayb(s && 1); } }
+RESULT:
+	1
+
+// The two implicit conversions the call boundary really does perform.  checkTypes
+// accepts both, exactly as it does for an ordinary call, and inlineNeedsCast then
+// re-inserts the cast the substitution would otherwise drop (test-inline-arg-cast
+// pins that half).
+
+NAME:	an integer argument to a float $inline parameter still compiles
+INPUT:
+	$inline half(float f) { llOwnerSay((string)(f / 2)); }
+	default { state_entry() { half(1); } }
+RESULT:
+	0.500000
+
+NAME:	a key argument to a string $inline parameter still compiles
+INPUT:
+	$inline sayk(string s) { llOwnerSay(s); }
+	default { state_entry() { key k = "01234567-89ab-cdef-0123-456789abcdef"; sayk(k); } }
+RESULT:
+	01234567-89ab-cdef-0123-456789abcdef

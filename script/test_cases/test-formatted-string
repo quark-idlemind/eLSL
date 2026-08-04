@@ -112,6 +112,20 @@ OUTPUT:
 	foo() {
 		llOwnerSay("0.000000");
 	}
+// The two `bar(v.y)` calls this case used to make passed a FLOAT to
+// `int bar(int a)`.  Every call in this compiler is refused for that -- E2003,
+// in both modes -- and it was only `$inline` that let these two through (C31).
+// Second Life refuses the same call outright, measured 2026-08-04:
+//
+//	integer bar(integer a) { return a * 2 + 42; }
+//	... bar(v.y) ...	(1, 80) : ERROR : Function call mismatches
+//				type or number of arguments
+//
+// So the old expectation pinned elslc accepting a program SL will not take --
+// and the old OUTPUT shows what that cost: `(v.y) * 2 + 42` is bar's body doing
+// FLOAT arithmetic, which is not what `int a` says it does.  `int(v.y)` is what
+// an author has to write, here and for the same call not inlined; the nesting
+// this case exists to test is untouched by it.
 NAME:	complex-inline
 INPUT:	foo
 	#pragma enhanced
@@ -123,13 +137,13 @@ INPUT:	foo
 	foo() {
 		vector v;
 		llOwnerSay(%"%{bar(7)}");
-		llOwnerSay(%"%{bar(int(v.z)*bar(v.y))}");
-		llOwnerSay(%"%{bar(int(v.z))*bar(v.y)}");
+		llOwnerSay(%"%{bar(int(v.z)*bar(int(v.y)))}");
+		llOwnerSay(%"%{bar(int(v.z))*bar(int(v.y))}");
 	}
 OUTPUT:
 	foo() {
 		vector v;
 		llOwnerSay("56");
-		llOwnerSay((string)(((integer)(v.z) * ((v.y) * 2 + 42)) * 2 + 42));
-		llOwnerSay((string)((((integer)(v.z)) * 2 + 42) * ((v.y) * 2 + 42)));
+		llOwnerSay((string)(((integer)(v.z) * (((integer)(v.y)) * 2 + 42)) * 2 + 42));
+		llOwnerSay((string)((((integer)(v.z)) * 2 + 42) * (((integer)(v.y)) * 2 + 42)));
 	}
