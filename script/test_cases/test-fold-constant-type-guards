@@ -4,12 +4,7 @@
 // constant (see test-fold-list-arity-guards for the three entry shapes).  That
 // establishes CONSTANT, not the right constant TYPE, so each case re-asserts the
 // type it needs -- `value.(*List)` for the list functions, `value.(*StringConstant)`
-// for the string ones -- and every one of those assertions was dark.
-//
-// They are reachable for the same reason the arity guards are: the fold runs on
-// code that has already failed the type check.  A wrong-typed constant argument is
-// a compile error, but the pipeline still reaches Rewrite with the call in the
-// tree, so the fold sees an llList2String holding a StringConstant.
+// for the string ones.
 //
 //	llList2String("abc", 0)       -> :920   value is not a *List
 //	llList2List("abc", 0, 1)      -> :953   value is not a *List
@@ -17,41 +12,50 @@
 //	llSubStringIndex([1,2], "a")  -> :997   value is not a *StringConstant
 //	llGetListLength(n + 1)        -> :1157  foldChainListOp, arg type is not LIST
 //
-// :1157 is also reached incidentally by the first two, which is why it needs no
-// case of its own beyond the one that isolates it.
+// THOSE FIVE BLOCKS NO LONGER RUN, and these cases no longer reach them.  Read
+// the paragraph below before treating this file as coverage for them.
 //
-// WARNING, and see open/U16: three of these four folds report the failure
-// THEMSELVES and their message is the only one the user gets --
+// They used to be reachable for one reason: the parameter-type check lived in
+// CheckUndefined, which ran from inside the optimize loop, so a wrong-typed
+// constant argument was a compile error that the pipeline nonetheless carried as
+// far as Rewrite -- the fold saw an llList2String holding a StringConstant
+// because nothing had refused the call yet.  CheckAsWritten (2026-08-04, C24 and
+// C25) makes that check part of Translate, over the tree as parsed, so a call
+// like these is refused before Optimize is entered at all and Rewrite never sees
+// it.  --noopt always behaved this way; what changed is that the default path
+// now agrees, which was the point.
 //
-//	llList2String("abc", 0)       llList2String called with constant string
-//	llSubStringIndex([1,2], "a")  llSubStringIndex parameter `string source' passed list [1, 2]
+// So each case below pins the message the author actually gets, and gets in
+// every mode.  That is the house-style parameter-type diagnostic, which is what
+// open/U16 argues these calls should have said all along -- U16 proposed
+// DELETING the three folds' own `called with constant` Errorf (E3019, E3020,
+// E3021) on the grounds that the type checker says it better, and its open
+// question was whether any input reaches those folds without also failing the
+// type check.  The answer is now no, in every mode, so U16's deletion is
+// unblocked -- and until someone does it, those three Errorf calls are dark.
 //
-// -- while :997 returns silently and lets the type checker speak, which is the
-// house style.  The three cases below that assert `called with constant` are
-// therefore asserting a message that U16 proposes to DELETE.  They are written this
-// way because it is the only thing a test in this format can assert, and U16 names
-// this file so the two move together.  If U16 is fixed, those three cases should
-// assert the parameter-type message instead.
-//
-// Mutation-checked: each case fails when its own guard is inverted, and no other.
+// What is NOT pinned any more is the guards themselves: inverting one no longer
+// turns any case below red, because no case gets that far.  Filed as
+// C1.fold-type-guards-unreachable so the loss is not discovered by someone
+// wondering why a mutation went unnoticed.
 
 NAME:	llList2String with a constant string instead of a list
 INPUT:
 	default { state_entry() { llOwnerSay(llList2String("abc", 0)); } }
 ERROR:
-	llList2String called with constant string
+	llList2String parameter `list src' passed string
 
 NAME:	llList2List with a constant string instead of a list
 INPUT:
 	default { state_entry() { llOwnerSay(llDumpList2String(llList2List("abc", 0, 1), ",")); } }
 ERROR:
-	llList2List called with constant string
+	llList2List parameter `list src' passed string
 
 NAME:	llGetSubString with a constant list instead of a string
 INPUT:
 	default { state_entry() { llOwnerSay(llGetSubString([1, 2], 0, 1)); } }
 ERROR:
-	llGetSubString called with constant list
+	llGetSubString parameter `string src' passed list
 
 NAME:	llSubStringIndex with a constant list -- the fold stays silent
 INPUT:
@@ -64,4 +68,4 @@ INPUT:
 	integer n;
 	default { state_entry() { n = 1; llOwnerSay((string)llGetListLength(n + 1)); } }
 ERROR:
-	invalid type combination
+	llGetListLength parameter `list src' passed integer

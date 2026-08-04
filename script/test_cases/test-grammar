@@ -40,10 +40,18 @@ INPUT:
 ERROR:
 	consts must be constants
 
+// `integer b = -1.0;` stood here until 2026-08-04 and was wrong: Second Life
+// refuses an integer initialized with a float whether or not the value is
+// integral -- `integer b = 1.0;` and `integer b = 1.5;` are both "Type mismatch"
+// in world, measured.  The case passed only because a narrowing fold turned the
+// literal into an IntConstant before the type check -- which ran from inside the
+// optimize loop -- ever saw the declaration; --noopt refused the same line
+// (C24).  The subject here is `$const a = 1;` shadowing a global, so the global
+// is a float now and the case tests what it always meant to.
 NAME:	const as statement
 INPUT:	foo()
 	integer a = -1;
-	integer b = -1.0;
+	float b = -1.0;
 	foo() {
 		$const a = 1;
 		llOwnerSay("");

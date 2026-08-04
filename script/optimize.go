@@ -231,6 +231,25 @@ func (s *Script) Translate() (okay bool) {
 	// --noopt give the same verdict.
 	s.CheckStandardCoercions()
 
+	// The rest of the conformance checks, on the tree as parsed and in every
+	// mode, for exactly the reason above -- CheckStandardCoercions was only the
+	// first half of the answer.  CheckUndefined refuses an undefined name, a
+	// mistyped initializer, a bad parameter and an operand combination SL will
+	// not take, and it runs from inside the optimize loop, so all four verdicts
+	// depended on what the folds and the elision passes left in front of it:
+	// `integer b = 1.0;` was narrowed past the check (C24), a type error in an
+	// uncalled function was elided before it (C25), and so was a dead `~f;`
+	// (OptimizerSafety.md 6a-bis).  All three exit 0 by default and 1 under
+	// --noopt, for source SL refuses in every case -- measured.
+	//
+	// AFTER CheckStandardCoercions, so a --std user still gets E3018/E3008 with
+	// their remedies rather than E2005's generic "invalid type combination", and
+	// before the no-optimize block below, so all four of --std, --std --noopt,
+	// default and --noopt give the same verdict.  It is the diagnostic half
+	// only; see CheckAsWritten for what that costs and why the loop keeps its
+	// own full walk.
+	s.CheckAsWritten()
+
 	// CollectInits (above) moved every $init block out of Globals into
 	// s.Inits; CheckInit is what injects them into state_entry.  CheckInit
 	// normally runs in Optimize, which is skipped under #pragma no-optimize --

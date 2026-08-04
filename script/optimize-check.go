@@ -906,6 +906,37 @@ var unaryOperandTypes = map[KeyWord]string{
 // script.
 func notPrefixLowered(t KeyWord) bool { return toBoolCoerces(t) }
 
+// innerNotOfFloat reports whether t is the INNER `!` of the `!(!f)` pair that
+// lowerNotPrefix rewrites WHOLE into `f != 0`.  That inner `!` never reaches the
+// output, so refusing it refuses a form eLSL accepts and emits legal LSL for --
+// `test-unary-operand-types: a double not of a float lowers instead of being
+// refused` pins it.
+//
+// notPrefixLowered cannot answer this one, because it takes a TYPE and the
+// answer here depends on the node: `!f` on its own has no lowering and is
+// rightly refused, and only the enclosing `!` gives it one.
+//
+// Only CheckAsWritten has to ask.  Both transforming walks lower first, so by
+// the time they check there is no inner `!` left to find -- which is exactly why
+// the type-only guard was enough until a walk ran BEFORE the lowering.  The
+// operand test mirrors lowerNotPrefix's first arm, unwrapExpr included, so the
+// two agree about which pairs are lowered.
+func innerNotOfFloat(t *Prefix) bool {
+	if t.Op != '!' || t.Right == nil || t.Right.GetType() != FLOAT {
+		return false
+	}
+	p := t.Parent()
+	for {
+		ce, ok := p.(*CompoundExpression)
+		if !ok {
+			break
+		}
+		p = ce.Parent()
+	}
+	outer, ok := p.(*Prefix)
+	return ok && outer.Op == '!' && unwrapExpr(outer.Right) == Expression(t)
+}
+
 // checkUnaryOperand reports a unary operator applied to an operand type Second
 // Life refuses.  Nothing consulted allowedOps' unary rows before this, so the
 // expression was printed as written: elslc exited 0 and SL then answered
@@ -1040,119 +1071,221 @@ func (s *Script) CoerceStringConcats() {
 	})
 }
 
+// CheckAsWritten refuses, over the tree AS PARSED, everything CheckUndefined
+// refuses about source the author wrote.  It runs from Translate, in every mode,
+// and it is the same move C13 made for CheckStandardCoercions -- see
+// Documentation/OptimizerSafety.md 6a-bis.
+//
+// CheckUndefined itself cannot be that check, because it runs from inside the
+// optimize loop and so can only report on what the folds and the elision passes
+// have left in front of it.  Three measured instances, all of them exit 0 by
+// default and exit 1 under --noopt for a program Second Life refuses:
+//
+//	integer b = 1.0;		a fold narrows the initializer (C24)
+//	g() { integer x = "s"; }	nobody calls g, so g is elided (C25)
+//	float f = 1.5; ~f;		a dead expression statement is elided (6a-bis)
+//
+// SL type-checks all three -- dead code included, measured against C13 -- so the
+// refusals are ones SL makes and elslc did not.  `integer b = 1.0;` and
+// `integer b = 1.5;` are both "Type mismatch" in world, measured 2026-08-04,
+// which is what settles the direction: --noopt was right.
+//
+// It is the DIAGNOSTIC half only.  CheckUndefined also performs two rewrites --
+// the implicit `(string)` cast in a concatenation and the `_ListIndex`
+// substitution -- and those must not happen here: the first is a required
+// LOWERING whose place is the transforming walk (Optimize's loop, or Translate's
+// no-optimize block), and doing either from a conformance check would make this
+// pass one of the things it exists to run ahead of.  checkUndefinedNode's
+// `lower` parameter is that split, and sharing the body is what keeps the two
+// halves from drifting apart -- and keeps each diagnostic code at the one call
+// site TestDiagnosticCodes requires.
+//
+// Running twice is harmless, and that is why this is an ADDITION rather than a
+// move.  Every Errorf sets lex.fatal, bailOnFailure turns that into a bail, and
+// lex.optimize() returns without calling Optimize when Translate fails -- so
+// when this walk reports, the loop's CheckUndefined never runs, and when it does
+// not report there is nothing to report twice.  A move instead would stop the
+// loop's walk seeing what AutoInline and the other synthesizing passes build,
+// which is a regression in the opposite direction and one the suite would not
+// show.
+//
+// What it must NOT do is refuse an eLSL extension that a later pass lowers into
+// legal LSL: the operands of `&&`, `||` and `!` (fixBoolBinop / fixNotPrefix)
+// and the non-string side of a concatenation (coerceStringConcat) only look
+// like integers and strings to these checks once that lowering has run.  That is
+// the coupling 6a records -- "a new path that type-checks before it lowers
+// reintroduces the bug in the opposite direction" -- and this IS such a path, so
+// the three exemptions below are load-bearing, not defensive.  In standard mode
+// there is no lowering and the extension is refused outright, but by
+// CheckStandardCoercions, which has already run and named its own remedy.
+func (s *Script) CheckAsWritten() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.reparentIfNeeded()
+	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		return s.checkUndefinedNode(n, false)
+	})
+}
+
 func (s *Script) CheckUndefined() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	s.reparentIfNeeded()
-	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
-		if n.YYp().lex == nil {
-			s.yy.Errorf(E7012, "%d: %T s has no lexor", n.YYp().line, n)
-			return false
+	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		return s.checkUndefinedNode(n, true)
+	})
+}
+
+// checkUndefinedNode is the walk body shared by CheckUndefined and
+// CheckAsWritten.
+//
+// lower says whether this walk may REWRITE what it finds.  It is true for
+// CheckUndefined, which runs after the lowerings and is allowed to perform two
+// of its own, and false for CheckAsWritten, which runs before them and must
+// neither rewrite nor refuse what they will fix.  Nothing else differs: every
+// diagnostic below is made by both walks, on purpose.
+func (s *Script) checkUndefinedNode(n Node, lower bool) bool {
+	if n.YYp().lex == nil {
+		s.yy.Errorf(E7012, "%d: %T s has no lexor", n.YYp().line, n)
+		return false
+	}
+	switch t := n.(type) {
+	case *Call:
+		src := t.yy.Lookup(t.Name)
+		if src == nil {
+			t.yy.Errorf(E1006, "%s: undefined", t.Name)
+			return true
 		}
-		switch t := n.(type) {
-		case *Call:
-			src := t.yy.Lookup(t.Name)
+		f, ok := src.Node.(*Function)
+		if !ok {
+			t.yy.Errorf(E1007, "call of non-function %s", t.Name)
+			return true
+		}
+		if len(t.Parameters) != len(f.Parameters) {
+			t.yy.Errorf(E2002, "%s takes %d parameters, passed %d", t.Name, len(f.Parameters), len(t.Parameters))
+			return true
+		}
+		if t.Name == "_ListIndex" && len(t.Parameters) == 2 {
+			// integer ListIndex(list array, any pattern);
+			if !lower {
+				// The substitution below is what decides which signature this
+				// call is checked against, so a walk that may not perform it
+				// has no business checking the arguments either.  The name and
+				// arity checks above have already run, which is everything
+				// there is to say about the call as the author wrote it.
+				return true
+			}
+			t.Name = "llListFindList"
+			pattern := t.Parameters[1]
+			if _, ok := pattern.(*List); !ok {
+				list := &List{
+					parent: t.Parent(),
+					yy:     t.YY(),
+					Exprs:  []Expression{pattern},
+				}
+				pattern.SetParent(list)
+				t.Parameters[1] = list
+				s.changed = true
+			}
+			// Now relook us up as llListFindList.
+			src = t.yy.Lookup(t.Name)
 			if src == nil {
-				t.yy.Errorf(E1006, "%s: undefined", t.Name)
+				t.yy.Errorf(E1008, "%s: undefined", t.Name)
 				return true
 			}
-			f, ok := src.Node.(*Function)
+			f, ok = src.Node.(*Function)
 			if !ok {
-				t.yy.Errorf(E1007, "call of non-function %s", t.Name)
+				t.yy.Errorf(E1009, "call of non-function %s", t.Name)
 				return true
 			}
-			if len(t.Parameters) != len(f.Parameters) {
-				t.yy.Errorf(E2002, "%s takes %d parameters, passed %d", t.Name, len(f.Parameters), len(t.Parameters))
-				return true
+		}
+		for i, g := range t.Parameters {
+			w := f.Parameters[i]
+			switch {
+			case g == nil:
+				t.yy.Errorf(E7013, "%s parameter %d is nil", t.Name, i)
+			case w == nil:
+				t.yy.Errorf(E7014, "%s function parameter %d is nil", f.Name, i)
+			case w.Type == VOID:
+				// A void can take on any value
+			case !lower && g.GetType() == 0:
+				// An argument with no type YET.  `llOwnerSay("i=" + cnt)` is
+				// the common one: Binop.GetType is allowedOps' cell, and the
+				// cell for `string + integer` is empty precisely because the
+				// lowering has not run -- so the argument reads as void and
+				// the honest-looking message would be
+				// "llOwnerSay parameter `string msg' passed void".  The
+				// transforming walk sees the (string) cast (depth-first: the
+				// operand is coerced before its call is checked) and reports
+				// the ones that really are untyped.
+			case !checkTypes(w.Type, g.GetType()):
+				t.yy.Errorf(E2003, "%s parameter `%v %s' passed %v %v", t.Name, w.Type, w.Name, g.GetType(), g)
 			}
-			if t.Name == "_ListIndex" && len(t.Parameters) == 2 {
-				// integer ListIndex(list array, any pattern);
-				t.Name = "llListFindList"
-				pattern := t.Parameters[1]
-				if _, ok := pattern.(*List); !ok {
-					list := &List{
-						parent: t.Parent(),
-						yy:     t.YY(),
-						Exprs:  []Expression{pattern},
-					}
-					pattern.SetParent(list)
-					t.Parameters[1] = list
+		}
+	case *VariableDecl:
+		if t.Value != nil && t.Type != 0 {
+			vt := t.Value.GetType()
+			if vt != 0 && !checkTypes(t.Type, vt) {
+				t.yy.Errorf(E2004, "%v initialized with %v: type mismatch", t.Type, vt)
+			}
+		}
+	case *Binop:
+		if t.Left == nil || t.Right == nil {
+			return true
+		}
+		if assignment[t.Op] && isLiteralConstant(t.Left) {
+			// A constant on the left of an assignment can only come from
+			// substituting a named constant (PI, TRUE, ZERO_VECTOR, ...);
+			// the grammar rejects a bare literal like `5 = 3` outright.
+			// Report it clearly instead of letting "3.14159 = 4.0" fall
+			// through to the re-parse safety net as an internal error.
+			t.yy.Errorf(E3009, "cannot assign to a constant")
+			return true
+		}
+		lt, rt := t.Left.GetType(), t.Right.GetType()
+		if allowedOps[[3]KeyWord{t.Op, lt, rt}] == 0 {
+			if !lower {
+				// Both of these are eLSL extensions with a lowering that has
+				// not run yet -- `"n=" + count` becomes `"n=" + (string)count`
+				// and `s && 1` becomes `(s != "") && 1` -- and both are absent
+				// from allowedOps precisely BECAUSE the lowered form is what
+				// standard LSL accepts.  Refusing them here would reject valid
+				// eLSL, which is the C12 failure in a new place.  Standard mode
+				// does refuse them, from CheckStandardCoercions, which has
+				// already run and says something more specific than E2005.
+				if stringConcatExtension(t) != nil || boolBinopExtension(t) != nil {
+					return true
+				}
+			} else if changed, handled := coerceStringConcat(t); handled {
+				// In standard mode coerceStringConcat reports its own,
+				// more specific error instead of rewriting; either way it
+				// owns this node, so skip the generic message below.
+				if changed {
 					s.changed = true
 				}
-				// Now relook us up as llListFindList.
-				src = t.yy.Lookup(t.Name)
-				if src == nil {
-					t.yy.Errorf(E1008, "%s: undefined", t.Name)
-					return true
-				}
-				f, ok = src.Node.(*Function)
-				if !ok {
-					t.yy.Errorf(E1009, "call of non-function %s", t.Name)
-					return true
-				}
-			}
-			for i, g := range t.Parameters {
-				w := f.Parameters[i]
-				switch {
-				case g == nil:
-					t.yy.Errorf(E7013, "%s parameter %d is nil", t.Name, i)
-				case w == nil:
-					t.yy.Errorf(E7014, "%s function parameter %d is nil", f.Name, i)
-				case w.Type == VOID:
-					// A void can take on any value
-				case !checkTypes(w.Type, g.GetType()):
-					t.yy.Errorf(E2003, "%s parameter `%v %s' passed %v %v", t.Name, w.Type, w.Name, g.GetType(), g)
-				}
-			}
-		case *VariableDecl:
-			if t.Value != nil && t.Type != 0 {
-				vt := t.Value.GetType()
-				if vt != 0 && !checkTypes(t.Type, vt) {
-					t.yy.Errorf(E2004, "%v initialized with %v: type mismatch", t.Type, vt)
-				}
-			}
-		case *Binop:
-			if t.Left == nil || t.Right == nil {
 				return true
 			}
-			if assignment[t.Op] && isLiteralConstant(t.Left) {
-				// A constant on the left of an assignment can only come from
-				// substituting a named constant (PI, TRUE, ZERO_VECTOR, ...);
-				// the grammar rejects a bare literal like `5 = 3` outright.
-				// Report it clearly instead of letting "3.14159 = 4.0" fall
-				// through to the re-parse safety net as an internal error.
-				t.yy.Errorf(E3009, "cannot assign to a constant")
-				return true
-			}
-			lt, rt := t.Left.GetType(), t.Right.GetType()
-			if allowedOps[[3]KeyWord{t.Op, lt, rt}] == 0 {
-				if changed, handled := coerceStringConcat(t); handled {
-					// In standard mode coerceStringConcat reports its own,
-					// more specific error instead of rewriting; either way it
-					// owns this node, so skip the generic message below.
-					if changed {
-						s.changed = true
-					}
-					return true
-				}
-				t.yy.Errorf(E2005, "%v %v %v: invalid type combination\n%v", lt, t.Op, rt, t.Parent())
-			}
-		case *Postfix:
-			if (t.Op == INC_OP || t.Op == DEC_OP) && isLiteralConstant(t.Left) {
-				t.yy.Errorf(E3010, "cannot %s a constant", incDecVerb(t.Op))
-				return true
-			}
-			checkUnaryOperand(&t.yy, t.Op, t.Left)
-		case *Prefix:
-			if (t.Op == INC_OP || t.Op == DEC_OP) && isLiteralConstant(t.Right) {
-				t.yy.Errorf(E3011, "cannot %s a constant", incDecVerb(t.Op))
-				return true
-			}
-			checkUnaryOperand(&t.yy, t.Op, t.Right)
+			t.yy.Errorf(E2005, "%v %v %v: invalid type combination\n%v", lt, t.Op, rt, t.Parent())
 		}
-		return true
-	})
-
+	case *Postfix:
+		if (t.Op == INC_OP || t.Op == DEC_OP) && isLiteralConstant(t.Left) {
+			t.yy.Errorf(E3010, "cannot %s a constant", incDecVerb(t.Op))
+			return true
+		}
+		checkUnaryOperand(&t.yy, t.Op, t.Left)
+	case *Prefix:
+		if (t.Op == INC_OP || t.Op == DEC_OP) && isLiteralConstant(t.Right) {
+			t.yy.Errorf(E3011, "cannot %s a constant", incDecVerb(t.Op))
+			return true
+		}
+		if !lower && innerNotOfFloat(t) {
+			// The one `!` lowering notPrefixLowered cannot express, because it
+			// is decided by the node and not by the type -- see innerNotOfFloat.
+			return true
+		}
+		checkUnaryOperand(&t.yy, t.Op, t.Right)
+	}
+	return true
 }
 
 // isLiteralConstant reports whether e is a bare constant literal node.  Such a

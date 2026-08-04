@@ -1553,22 +1553,70 @@ explained:
 | `test-state-checks`, a state change into an undefined state inside dead code | accepted by default, refused by `--noopt` | pinned deliberately: with the optimizer on the code is elided, so it is not in the output to be wrong |
 | `test-warn` `error-used-guard-composition`, `$error` | accepted by default, refused by `--noopt` | `$error` is a reachability assertion; E4006 says it cannot work with the optimizer off |
 | `test-elide-empty-event`, `%state_entry() { integer x = 1; }` | refused by default, accepted by `--noopt` | the `%` marker only elides under the optimizer, so only there does `default` end up with no handlers (E3024, C18) |
-| `test-grammar` `const as statement`, `integer b = -1.0;` | accepted by default, refused by `--noopt` | a fold narrows the integral float literal before the type check sees it -- **unresolved**, filed |
+| `test-grammar` `const as statement`, `integer b = -1.0;` | accepted by default, refused by `--noopt` | a fold narrows the integral float literal before the type check sees it -- **CLOSED**, C24 |
 
-The last is the one to look at.  `integer b = 1.0;` compiles by default
-and `integer b = 1.5;` does not, because the first folds to an
+The last was the one to look at.  `integer b = 1.0;` compiled by default
+and `integer b = 1.5;` did not, because the first folds to an
 `IntConstant` before `CheckUndefined` runs and the second cannot: the
-verdict depends on the value the author wrote, which is the C13 shape
-exactly.  `--noopt` refuses both.
+verdict depended on the value the author wrote, which is the C13 shape
+exactly.  `--noopt` refused both, and `--noopt` was right: SL refuses
+both spellings, measured in world 2026-08-04.
 
-Two more of the same family are NOT reachable from the suite and were
-found by probe, so re-running the differential alone will not show them:
-a type error in a function nobody calls (`g() { integer x = "s"; }`) and
-the `~f;` case 6a-bis records below are both elided before
-`CheckUndefined` sees them, so both are refused by `--noopt` and accepted
-by default.  All three have one cause -- `CheckUndefined` is a
-conformance check living inside the optimize loop -- and closing them is
-the same move C13 made for `CheckStandardCoercions`.
+Two more of the same family were NOT reachable from the suite and were
+found by probe, so re-running the differential alone did not show them:
+a type error in a function nobody calls (`g() { integer x = "s"; }`,
+C25) and the `~f;` case 6a-bis records below, both elided before
+`CheckUndefined` saw them, so both were refused by `--noopt` and accepted
+by default.  All three had one cause -- `CheckUndefined` is a conformance
+check living inside the optimize loop -- and all three are closed by
+`CheckAsWritten`, which is the move C13 made for
+`CheckStandardCoercions`.
+
+**Re-run 2026-08-04, after `CheckAsWritten`.**  Same 415 corpus scripts
+and the same case suite.  The corpus still diverges nowhere and not one
+corpus script changed verdict in either mode (32 fail in both modes,
+before and after, and they are the same 32).  The suite is down from five
+divergences to four: the `test-grammar` row above is gone, both modes
+refuse that line now, and the case has been corrected to
+`float b = -1.0;` because SL refuses the line it used to pin.  The four
+that remain are the four explained rows, unchanged.
+
+`CheckAsWritten` is an ADDITION to the pipeline, not a move: the loop
+keeps its own full `CheckUndefined` walk, because that one also has to
+see what `AutoInline` and the other synthesizing passes build, and a
+Translate-only check would stop catching those -- the same defect
+pointing the other way.  Running the same diagnostics twice is free:
+every `Errorf` sets `lex.fatal`, `bailOnFailure` turns that into a bail,
+and `lex.optimize()` returns without calling `Optimize` when `Translate`
+fails, so when the early walk reports the later one never runs, and when
+it does not report there is nothing to report twice.  What the two walks
+do NOT share is the two rewrites `CheckUndefined` performs -- the
+implicit `(string)` cast and the `_ListIndex` substitution.  Those are
+lowerings and belong to the transforming half; performing either from a
+conformance check would make the check one of the things it exists to run
+ahead of.  The split is `checkUndefinedNode`'s `lower` parameter, and the
+body is shared so the two halves cannot drift.
+
+The price of running before the lowerings is exactly the coupling 6a
+states in its `!` bullet -- *a new path that type-checks before it lowers
+reintroduces the bug in the opposite direction* -- and this is such a
+path, so the exemptions are load-bearing rather than defensive.  Three
+eLSL extensions look ill-typed until the pass that lowers them has run,
+and `CheckAsWritten` must not refuse any of them:
+
+- an unlowered `&&` / `||` operand (`s && 1`), and
+- an unlowered string concatenation (`"n=" + count`) -- in ARGUMENT
+  position as well, where `Binop.GetType` is the empty `allowedOps` cell
+  and the argument reads as `void`, so the message would have been
+  ``llOwnerSay parameter `string msg' passed void``, and
+- the inner `!` of the `!(!f)` pair, which `lowerNotPrefix` rewrites
+  whole into `f != 0`.  This one is not expressible as a type, which is
+  why `notPrefixLowered` cannot answer it and `innerNotOfFloat` exists.
+
+Refusing any of the three trades a silent-wrong-output defect for a
+rejects-valid-input one, which is the worse of the two.
+`test-check-as-written` pins all of them in its `NOT refused` section,
+and they are what the corpus run is really testing.
 
 ### 6a-bis. A CONFORMANCE check must not live in `Optimize()` either
 
@@ -1617,19 +1665,28 @@ optimize loop).
 The general rule: **a diagnostic that reports on the program the author
 wrote must run before the passes that rewrite it.**
 
-One known gap is left, deliberately — `checkUnaryOperand` runs from
-`CheckUndefined` inside the loop, so a dead expression statement (`~f;`
-with its value discarded) is elided before the check sees it and is
-refused under `--noopt` but accepted by default.  Closing it means
-running the unary check, and therefore the `!` lowering it depends on,
-from `Translate` in every mode.
+One known gap was left here deliberately for a while, and is now CLOSED —
+`checkUnaryOperand` ran from `CheckUndefined` inside the loop, so a dead
+expression statement (`~f;` with its value discarded) was elided before
+the check saw it and was refused under `--noopt` but accepted by default.
 
-That gap is wider than the `~f;` instance it was recorded from, and the
-remedy above does not close it: *every* check `CheckUndefined` makes is
-in the same position.  A type-mismatched initializer in a function
-nobody calls is elided the same way, and `integer b = 1.0;` is folded
-past the check by the value-dependent route above — see the 6a
-differential table, and the two entries filed against it.
+The remedy recorded at the time was "run the unary check, and therefore
+the `!` lowering it depends on, from `Translate` in every mode", and that
+was too small twice over.  It was too small in SCOPE — the gap is wider
+than the `~f;` instance it was recorded from, because *every* check
+`CheckUndefined` makes is in the same position, and a type-mismatched
+initializer in a function nobody calls (C25) and `integer b = 1.0;`
+folded past the check (C24) are the same defect.  And it was wrong about
+the `!` lowering: running the lowering early is exactly what a
+conformance check must not do, because then the check is one of the
+passes that rewrites the program.  What the check needs is not the
+lowering but knowledge of it — `notPrefixLowered` and `innerNotOfFloat`,
+which say which operands a later pass will make legal.
+
+`CheckAsWritten` (2026-08-04) closes all three, and takes the diagnostic
+half of `CheckUndefined` with it.  See the end of 6a for what it does and
+does not share with the loop's walk, and for the exemptions that are the
+price of running first.
 
 ### 6b. The tree can be right and the emitted text still wrong
 

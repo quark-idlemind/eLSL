@@ -1,0 +1,161 @@
+// CheckAsWritten -- the conformance half of CheckUndefined, run from Translate
+// over the tree as parsed, in every mode.  C24 and C25, which are one defect
+// with two faces, plus the third instance OptimizerSafety.md 6a-bis recorded.
+//
+// CheckUndefined ran only from inside the optimize loop, so every verdict it
+// reached depended on what the folds and the elision passes had left in front of
+// it.  Three shapes came out of that, all of them exit 0 by default and exit 1
+// under --noopt, and all three for source Second Life refuses:
+//
+//	integer b = 1.0;		a narrowing fold rewrote the initializer   (C24)
+//	g() { integer x = "s"; }	nobody calls g, so g was elided whole      (C25)
+//	float f = 1.5; ~f;		a dead expression statement was elided     (6a-bis)
+//
+// MEASURED IN LIVE SL, 2026-08-04, for the one that decided the direction:
+//
+//	integer b = 1.0;	(0, 15) : ERROR : Type mismatch
+//	integer b = 1.5;	(0, 15) : ERROR : Type mismatch   (control)
+//
+// SL refuses BOTH spellings, identically -- so `--noopt` was right and the
+// default path was accepting a program SL will not take.
+//
+// Every refusal this file adds to the DEFAULT path was then measured in world
+// too, 2026-08-04, because each one is a script that compiled before and does
+// not now, and that is the direction worth being sure about:
+//
+//	g() { integer x = "s"; ... }		(0, 21) : ERROR : Type mismatch
+//	if (0) { integer x = "s"; ... }		(0, 50) : ERROR : Type mismatch
+//	g() { llOwnerSay(5); }			(0, 18) : ERROR : Function call
+//						mismatches type or number of arguments
+//	float f = 1.5; ~f;			(0, 43) : ERROR : Type mismatch
+//
+// SL compiles the whole script, dead or not -- which was already recorded
+// against C13 and is re-measured here per shape.
+//
+// Every case here is written to be ERASED by the optimizer: an uncalled
+// function, a value-discarding statement, a fold that removes the evidence.
+// That is the whole point -- a case whose subject survives to the optimize loop
+// tests nothing this file is about, because the old CheckUndefined would have
+// caught it as well.  The harness compiles each case in both modes, so a case
+// passing here is the two modes agreeing.
+
+// ---------------------------------------------------------- C24: a fold hides it
+//
+// The literal is integral, so the narrowing fold could rewrite `1.0` to an
+// IntConstant and did, before the *VariableDecl check saw the declaration.
+// `1.5` cannot be narrowed, so it survived and was refused -- the verdict
+// depended on the value the author happened to write, which is C13's shape one
+// layer down.
+
+NAME:	an integer initialized with an integral float literal is refused
+INPUT:
+	integer b = 1.0;
+	default { state_entry() { llOwnerSay((string)b); } }
+ERROR:
+	integer initialized with float
+
+NAME:	an integer initialized with a fractional float literal is refused
+INPUT:
+	integer b = 1.5;
+	default { state_entry() { llOwnerSay((string)b); } }
+ERROR:
+	integer initialized with float
+
+NAME:	a negative integral float initializer is refused too
+INPUT:
+	integer b = -1.0;
+	default { state_entry() { llOwnerSay((string)b); } }
+ERROR:
+	integer initialized with float
+
+NAME:	an integral float initializer of a local is refused
+INPUT:
+	default { state_entry() { integer b = 1.0; llOwnerSay((string)b); } }
+ERROR:
+	integer initialized with float
+
+// ------------------------------------------------------- C25: elision hides it
+//
+// SL compiles the whole script, dead or not.  elslc deleted the function first
+// and then found nothing wrong with what was left.
+
+NAME:	a type error in an uncalled function is refused
+INPUT:
+	g() { integer x = "s"; llOwnerSay((string)x); }
+	default { state_entry() { llOwnerSay("hi"); } }
+ERROR:
+	integer initialized with string
+
+NAME:	a type error in an unreachable branch is refused
+INPUT:
+	default { state_entry() { if (0) { integer x = "s"; llOwnerSay((string)x); } llOwnerSay("hi"); } }
+ERROR:
+	integer initialized with string
+
+// An undefined CALL in an uncalled function has no case here on purpose.  It is
+// refused in every mode already, and always was -- but by E1037 from
+// CheckSources, which is not in the optimize loop, so a case asserting it does
+// not go red when CheckAsWritten is removed and is not evidence of anything.
+
+NAME:	a wrong-typed argument in an uncalled function is refused
+INPUT:
+	g() { llOwnerSay(5); }
+	default { state_entry() { llOwnerSay("hi"); } }
+ERROR:
+	llOwnerSay parameter `string msg' passed integer
+
+// ------------------------------------------- 6a-bis: a dead statement hides it
+//
+// `~f;` computes a value and discards it, so the statement is elided before
+// checkUnaryOperand ran.  This was the instance 6a-bis recorded as a KNOWN gap
+// left open; it closes with the rest.
+
+NAME:	a discarded unary result is still type-checked
+INPUT:
+	default { state_entry() { float f = 1.5; ~f; llOwnerSay("hi"); } }
+ERROR:
+	~ requires an integer operand, not a float
+
+// ------------------------------------------------------------ NOT refused
+//
+// The other half of the job, and the harder half.  CheckAsWritten runs BEFORE
+// the lowerings, so everything eLSL extends past standard LSL still looks
+// ill-typed when it walks -- and refusing any of it would turn a
+// silent-wrong-output defect into a rejects-valid-input one, which is worse.
+// Each case below is valid eLSL whose operand only becomes legal once a later
+// pass has rewritten it (C12's failure, in a new place, if these go red).
+
+NAME:	an implicit string conversion in a dead function still compiles
+INPUT:
+	g() { integer n = 1; llOwnerSay("n=" + n); }
+	default { state_entry() { llOwnerSay("hi"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("hi"); } }
+
+NAME:	a boolean coercion in a dead function still compiles
+INPUT:
+	g() { string s = "x"; if (s && 1) llOwnerSay("y"); }
+	default { state_entry() { llOwnerSay("hi"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("hi"); } }
+
+NAME:	a not of a string in a dead function still compiles
+INPUT:
+	g() { string s = "x"; if (!s) llOwnerSay("y"); }
+	default { state_entry() { llOwnerSay("hi"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("hi"); } }
+
+NAME:	a double not of a float in a dead function still compiles
+INPUT:
+	g() { float f = llGetTime(); llOwnerSay((string)(!(!f))); }
+	default { state_entry() { llOwnerSay("hi"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("hi"); } }
+
+NAME:	ListIndex with a scalar pattern in a dead function still compiles
+INPUT:
+	g() { llOwnerSay((string)_ListIndex([1, 2, 3], 2)); }
+	default { state_entry() { llOwnerSay("hi"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("hi"); } }
