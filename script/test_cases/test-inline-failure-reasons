@@ -7,11 +7,14 @@
 // braceless if/while/for/do body (the statements would land outside it), and a
 // call with no enclosing block at all.  Each has a message; none was exercised.
 //
-// Two of those three messages print.  The third, "there is no enclosing block to
-// hold them", is unreachable in practice: the braceless-body arm sits earlier in
-// the same switch and catches the no-enclosing-block case first, so that case
-// gets the braceless message instead -- wrongly, since no braces are involved.
-// See the corrected note further down and the global-initializer case at the end.
+// All three messages now print.  The third, "there is no enclosing block to hold
+// them", used to be unreachable: the braceless-body arm sat earlier in the same
+// switch and caught the no-enclosing-block case first, so a global initializer
+// was told to brace an if/while/for/do it did not contain (C10).  The two
+// questions are now asked in the other order -- autoFindEnclosingStmt returns nil
+// only when there is no block at all, and still finds one for the braceless
+// shape -- so each ending gets its own message.  See the global-initializer cases
+// at the end.
 //
 // The first of those covers four distinct slots, and autoLoopExprSlot names the
 // one it found rather than calling them all conditions: a while condition, a
@@ -98,18 +101,15 @@ OUTPUT:
 //   autoEnclosingStmtInBlock  its `return false`           COVERED (else-if)
 //   autoEnclosingStmtInBlock  the exhausted-walk return    COVERED (below)
 //   inlineFailureReason       the braceless-body message   COVERED (both)
-//   autoFindEnclosingStmt     its not-found return         unreached, shadowed
-//   inlineFailureReason       the no-enclosing-block msg   unreached, shadowed
+//   autoFindEnclosingStmt     its not-found return         COVERED (below)
+//   inlineFailureReason       the no-enclosing-block msg   COVERED (below)
 //
-// The last two are SHADOWED, which is a weaker claim than unreachable and is
-// stated as such.  For either to fire, `autoEnclosingStmtInBlock` must return
-// TRUE while `autoFindEnclosingStmt` returns nil, and the two differ only in
-// that the latter also requires the ancestor to appear in its Block's
-// `Statements` slice.  A node whose Parent is a Block but which is absent from
-// that Block's Statements would do it; that should not occur in a well-formed
-// tree, so no shape was found -- which is not the same as proving none exists.
+// The last two were filed as SHADOWED rather than unreachable, and that is what
+// they were: the global initializer reached the refusal, but the braceless
+// question was asked first and answered "yes" for a shape with no braces in it.
+// Asking autoFindEnclosingStmt first fires both (C10).
 //
-// They are still worth keeping as safeguards, and the reason is unchanged: the
+// The braceless bail is still worth keeping, and the reason is unchanged: the
 // alternative to bailing is a miscompile, with the inlined body's side effects
 // hoisted out of the construct that guarded them.
 
@@ -162,24 +162,17 @@ ERROR:
 	Move the call to the end of the loop body
 
 // Covers autoEnclosingStmtInBlock's EXHAUSTED-WALK return -- the one the note
-// above used to call unreachable by construction.  A global initializer's parent
-// chain runs up to the globals list and never passes through a Block, so the
-// walk falls out of its loop rather than returning from either arm.
+// above used to call unreachable by construction -- and, since C10, the
+// no-enclosing-block message and autoFindEnclosingStmt's not-found return with
+// it.  A global initializer's parent chain runs up to the globals list and never
+// passes through a Block, so the walk falls out of its loop rather than
+// returning from either arm.
 //
-// The message asserted here is WRONG for this shape, and is pinned as current
-// behaviour rather than as desirable behaviour.  There is no if/while/for/do
-// anywhere in this program, so "this call is the braceless body of an
-// if/while/for/do" names constructs that are not present, and "Put that body in
-// braces" is advice that cannot be followed -- there is no body to brace.
-//
-// inlineFailureReason already HAS the right message for this case, "there is no
-// enclosing block to hold them", and it can never print: the
-// `!autoEnclosingStmtInBlock(c)` arm sits earlier in the same switch and the
-// exhausted walk makes it true first.  Fixing that means distinguishing "fell
-// out of the walk" from "found a bare control-flow body", which is a source
-// change and so is filed rather than done here.  If it is fixed, THIS is the
-// case to update.
-NAME:	a forced $inline in a global initializer has no block above it at all
+// This case used to assert "this call is the braceless body of an
+// if/while/for/do", pinned as current-not-desirable: there is no if/while/for/do
+// anywhere in the program and no body to brace, so the one thing the message
+// told the author to do could not be done.
+NAME:	a forced $inline in a global initializer says no block, not no braces
 INPUT:
 	$inline integer two() {
 	    integer t = 1;
@@ -192,4 +185,50 @@ INPUT:
 	    }
 	}
 ERROR:
-	this call is the braceless body of an if/while/for/do
+	there is no enclosing block to hold them
+
+// The remedy, asserted separately from the diagnosis for the same reason as the
+// for-post pair above: a message that names the cause and stops is still a
+// message the reader cannot act on.  The suggestion names the global by its own
+// name, and `two()` rather than `two(...)` because two takes no arguments.
+NAME:	the global-initializer message suggests a $init block by name
+INPUT:
+	$inline integer two() {
+	    integer t = 1;
+	    return t + 1;
+	}
+	integer g = two();
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g);
+	    }
+	}
+ERROR:
+	e.g. `$init { g = two(); }`
+
+// And the advice works: the identical inline succeeds once the initialization
+// moves into a $init block, which is a block, so the body's statements have
+// somewhere to go.  Without this the two cases above would pin the wording of a
+// suggestion nobody had tried.
+NAME:	moving the initialization into $init is enough to make it inline
+INPUT:
+	$inline integer two() {
+	    integer t = 1;
+	    return t + 1;
+	}
+	integer g;
+	$init { g = two(); }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g);
+	    }
+	}
+OUTPUT:
+	integer g;
+
+	default {
+	    state_entry() {
+	        g = 2;
+	        llOwnerSay((string)g);
+	    }
+	}

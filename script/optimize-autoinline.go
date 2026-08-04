@@ -414,14 +414,52 @@ func inlineFailureReason(c *Call, f *Function) string {
 		// each time, so moving the call there needs no restructuring.
 		return "its body needs statements, and this is " + slot + ", which is re-evaluated every iteration -- there is nowhere to put them that runs each time.  Move the call to the end of the loop body, or drop $inline and let it be a call"
 	case slot != "":
-		return "its body needs statements, and this is " + slot + ", which is re-evaluated every iteration -- there is nowhere to put them that runs each time.  Rewrite the loop so the call is a statement, e.g. `while (1) { integer t = " + f.Name + "(...); if (!t) $break; ... }`, or drop $inline and let it be a call"
-	case !autoEnclosingStmtInBlock(c):
+		return "its body needs statements, and this is " + slot + ", which is re-evaluated every iteration -- there is nowhere to put them that runs each time.  Rewrite the loop so the call is a statement, e.g. `while (1) { integer t = " + inlineCallSketch(f) + "; if (!t) $break; ... }`, or drop $inline and let it be a call"
+	}
+	// ORDER MATTERS, and it was wrong: ask "is there a block at all?" BEFORE
+	// "is the enclosing statement a braceless body?".  Both questions are
+	// answered by a walk up the parent chain, and autoEnclosingStmtInBlock
+	// returns false for two different endings -- it met a control-flow node
+	// holding a bare statement, or it ran off the top having met no Block.  A
+	// call in a GLOBAL INITIALIZER is the second: its parents run up to the
+	// globals list.  Asked braceless-first, such a program was told to brace an
+	// if/while/for/do it does not contain, around a body that does not exist,
+	// and the message that fits it could never print (C10).
+	//
+	// autoFindEnclosingStmt separates them: it returns a block for the braceless
+	// case (the else-if that reaches it still sits inside one), and nil only
+	// when there is no enclosing block at all.
+	if _, encBlock, _ := autoFindEnclosingStmt(c); encBlock == nil {
+		return "its body needs statements and there is no enclosing block to hold them: this call is not inside a function or event.  Do the initialization in a $init block or an event instead, e.g. `$init { " + inlineInitTarget(c) + " = " + inlineCallSketch(f) + "; }`"
+	}
+	if !autoEnclosingStmtInBlock(c) {
 		return "its body needs statements, and this call is the braceless body of an if/while/for/do, so they would land outside it.  Put that body in braces"
 	}
-	if _, encBlock, _ := autoFindEnclosingStmt(c); encBlock == nil {
-		return "its body needs statements and there is no enclosing block to hold them"
-	}
 	return "inlining it here would move its side effects ahead of subexpressions that LSL evaluates first (binop operands run right-to-left, call arguments left-to-right).  Assign the call to a temporary on its own statement, then use that"
+}
+
+// inlineCallSketch writes a call to f the way the author would type it, for use
+// inside a suggested rewrite: `f()` when it takes no arguments and `f(...)` when
+// it does.  A suggestion is only followed if it reads like code, and `two(...)`
+// for a function declared `two()` reads like a typo.
+func inlineCallSketch(f *Function) string {
+	if len(f.Parameters) == 0 {
+		return f.Name + "()"
+	}
+	return f.Name + "(...)"
+}
+
+// inlineInitTarget names the variable a call is initializing, for the suggested
+// rewrite of a global initializer.  Falls back to a placeholder if the call is
+// not in an initializer after all -- the message is still true, only less
+// specific.
+func inlineInitTarget(c *Call) string {
+	for cur := Node(c); cur != nil; cur = cur.Parent() {
+		if vd, ok := cur.(*VariableDecl); ok {
+			return vd.Name
+		}
+	}
+	return "g"
 }
 
 // shouldInline is the inlining policy.  $no_inline never inlines; $inline
