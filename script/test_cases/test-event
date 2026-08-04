@@ -199,3 +199,28 @@ OUTPUT:
 	        llOwnerSay(s + (string)k + llKey2Name(m));
 	    }
 	}
+
+
+// The exactness reaches integer/float too, which C20's table did not cover
+// because it only measured key and string.  Measured live 2026-08-04 rather
+// than inferred, because it is a widening that IS legal in every expression
+// context and so had a plausible case for being allowed here:
+//
+//	default { state_entry(){...} touch(float num_detected) { } }
+//	    ->  (2, 10) : ERROR : Syntax error
+//	the same handler with `integer num_detected'  ->  accepted, runs
+//
+// So SL matches a handler by exact parameter type, with no widening, and
+// "exact except float" would have been an incoherent rule as well as a wrong
+// one.
+NAME:	an event parameter widened to float is refused
+INPUT:
+	default {
+	    touch(float num_detected) {
+	        llOwnerSay((string)num_detected);
+	    }
+	}
+ERROR:
+	E2011
+	event touch parameter 1 must be `integer
+	, not `float num_detected'
