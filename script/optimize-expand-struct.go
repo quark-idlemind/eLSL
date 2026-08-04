@@ -435,6 +435,39 @@ func (s *Script) ExpandStructs() {
 				case *StructLiteral:
 					if lowerOnce(t, func() bool {
 						// Standalone literal (e.g., RHS of list +=).
+						//
+						// This arm is REACHED, by one shape and only one.
+						// C34 filed it as dark; it is not, and it was
+						// already pinned when that was filed -- see
+						// test-pipeline-passes, "a short-form literal
+						// whose declared struct type does not exist is
+						// reported", which asserts both messages and
+						// records the cascade.
+						//
+						// A nameless literal is the braced SHORT form,
+						// which the grammar admits nowhere but a var-decl
+						// initializer -- expression context takes
+						// struct_named_literal, which always carries a
+						// name -- and lowerStructVarDecl fills the name in
+						// from the declaration before this loop can reach
+						// the literal.  Except on its E4010 arm: an
+						// unknown struct type is reported, StructName is
+						// cleared to mark the declaration lowered, and the
+						// initializer is left standing.  The next
+						// iteration then walks into it, because the
+						// declaration no longer claims a struct type:
+						//
+						//	$struct Bogus v = { X: 1 };
+						//	4:4  E4010: unknown struct type "Bogus"
+						//	4:24 E4009: $struct literal without type name
+						//
+						// So it is always a CASCADE and never the only
+						// thing said, in every mode -- the array form says
+						// it once per element.  If that arm ever stops
+						// leaving its initializer behind, nothing
+						// else builds a nameless literal (Clone copies
+						// StructName) and this becomes dead: retire E4009
+						// then rather than leaving it dark.
 						if t.StructName == "" {
 							t.yy.Errorf(E4009, "$struct literal without type name")
 							return false
@@ -1454,6 +1487,37 @@ func (s *Script) lowerStructRead(ref *StructFieldRef) bool {
 	}
 	if ref.Index == nil && ref.Var != nil {
 		// Verify singleton context.
+		//
+		// REACHED, and pinned -- test-struct-lowering-guards, "singleton
+		// field syntax on a name the block redeclares as an array".  It
+		// looks unbuildable, and C34 filed it as dark on that reading:
+		// every site that BUILDS a nil-Index StructFieldRef does ask this
+		// same structNodeInfo question and refuse an array first, in
+		// grammar.y's `identifier PERIOD identifier` (E0017), in
+		// ResolveFieldRefs (E2006) and in resolveNestedFieldRef (E2007).
+		//
+		// What those three answer is "is the name the PARSER saw an
+		// array".  Two things can make this pass look up a different
+		// variable under that name.  A local array declared LATER in the
+		// same block shadows the global singleton the parse resolved --
+		// that is the pinned case -- and $alias rewrites the name in an
+		// LValue, a Variable and a VariableDecl without rewriting the
+		// scope table they were registered in (ExpandAlias runs before
+		// both resolvers and before this pass):
+		//
+		//	$struct P one = { X: 1, Y: 2 };
+		//	$struct P []many;
+		//	$alias one = many;
+		//	... one.X   ->  E4018: use var[i].X for array struct many
+		//
+		// The second route is not pinned here on purpose: it rests on the
+		// name/scope desync being present, and a test asserting it would
+		// have to change when that is fixed.
+		//
+		// It is the LOOKUP that has to be believed, not ref.StructName:
+		// the field ref still carries the singleton's struct type, which
+		// is why the offset arithmetic below would otherwise read element
+		// zero of the array and say nothing.
 		src := ref.yy.Lookup(ref.Var.Name)
 		if src != nil {
 			if _, isArray := structNodeInfo(src.Node); isArray {
@@ -1969,6 +2033,39 @@ func (s *Script) lowerStructFindBind(b *StructFindBind) bool {
 	}
 	N := len(st.Fields)
 
+	// DARK, and deliberately kept.  sliceEnclosingStmt answers nil three
+	// ways: it walks off the top of the tree, it meets a Block whose child
+	// on the path is not a Statement, or it cannot Replace a bare loop/if
+	// body with a Block.  A StructFindBind can produce none of them.  It is
+	// a Statement, so the second is out on the path's first step; the only
+	// statement containers that are not Blocks are the Body and Else slots
+	// of If/For/While/Do, which the parser has already braced (blockBody)
+	// and which sliceBareBody wraps anyway, and a $switch case's
+	// StatementList, which is walked PAST to the Switch -- itself a
+	// Statement in a Block.  At global scope the production does not parse.
+	//
+	// Note what that last one costs, because it is the reason this branch
+	// stays dark rather than the reason it is safe: walking past the Switch
+	// returns a block OUTSIDE it, so the temp declared below is evaluated
+	// whether or not the case runs.  Filed separately; the helper finding
+	// some block is not the same as it finding the right one.
+	//
+	// Measured, not assumed: zero hits with a probe at this line across the
+	// test suite, 415 corpus scripts in six modes, and a battery of twelve
+	// hand-written shapes (braceless if / else / while / do / for, an
+	// else-if chain, a $switch case both braced and bare, $default, $init,
+	// $inline, and an if nested in a bare for body).  The probe fires when
+	// the test below is inverted, so it is instrumentation that can speak.
+	//
+	// It stays because it is not optional.  block is dereferenced just
+	// below (declareIndexTemp), so deleting the test is a nil dereference,
+	// and returning false silently would leave an un-lowered StructFindBind
+	// in the emitted script -- unlike a fold, declining here is not safe.
+	//
+	// What would make it live: a new statement container that holds a
+	// Statement outside a Block without being one of the four sliceBareBody
+	// knows, or this pass moving after CollectInits, whose Function.Inits is
+	// a StatementList hanging off a Function rather than off a Block.
 	block, stmt := sliceEnclosingStmt(b)
 	if block == nil {
 		b.yy.Errorf(E4033, "$find two-target statement must appear in a block")
