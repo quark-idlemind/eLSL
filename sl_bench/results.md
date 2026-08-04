@@ -176,11 +176,17 @@ form, per-occurrence saving. All costs in bytes.
 | `if (1) body;`  | 28      | body           | 10     |
 | `if (0) body;`  | 28      | (eliminated)   | 28     |
 
-**Loop restructuring**
+**Loop restructuring — RETRACTED, the saving is zero**
 
-`for (i=0; i<N; ++i) body;` (105 bytes) rewrites to `i = 0; while(i<N){body; ++i;}`.
-For-overhead is ~87; while-overhead is ~41 plus +18 for the manual `i` increment.
-Net saving for a small body: ~28 bytes.
+`for (i=0; i<N; ++i) body;` (105 bytes) does *not* get cheaper as
+`i = 0; while(i<N){body; ++i;}`. Both measure `106 ±1` at the same copy count, and
+`for (;cond;) body;` and `while (cond) body;` both measure `66 ±0` — the constructs cost
+the same and the rewrite only moves the init and update from one place to another.
+
+The original ~28-byte saving came from comparing `bench-flow-for` against
+`bench-flow-while`, which are not the same shape: the `for` probe carries an init, a
+comparison condition and an update that the `while` probe does not. See Round 6 for the
+corrected comparison and the measurements. **Not an optimizer target.**
 
 **Larger structural wins**
 
@@ -326,12 +332,24 @@ Read cost depends only on storage class, not on the type being read:
 Write cost is the sum of a type-specific literal-store cost plus the same
 storage-class adjustments:
 
-    write = type_lit + (5 extra for global) + (1 if 5th-or-later local)
+    write = type_lit + (10 extra for global) + (1 if 5th-or-later local)
 
 | type_lit                     | Bytes |
 |------------------------------|-------|
 | `g = 1;` (integer)           | 8     |
 | `g = <1.0,2.0,3.0>;` (vector)| 35    |
+
+**`type_lit` is a component of the formula above, not the cost of the statement.** 8 is
+the local-slot-1 figure — it is `bench-int-write-global`'s local twin, `bench-int-write-local1`
+— and the *same* `g = 1;` written to a **global** costs **18**. That is Round 1's own
+`bench-int-write-global`, and it was re-measured live on 2026-08-03 at `18 ±0`
+(`autobench --ipad 413 --globals x --statement 'x = 1;'`). Read this table only through
+the formula; on its own it has already misled a reader into quoting 8 as a statement cost.
+
+*(The global adjustment above reads 10, not the 5 this section originally gave: 5 is the
+read adjustment. Round 1 has write-global 18 against write-local1 8, and Round 2 has
+45 against 35 — +10 both times, which is also what the Notes below say. The 5 was a
+transcription slip, and it is the other half of why 8 did not reconcile with 18.)*
 
 Writing a vector literal costs about 27 bytes more than writing an integer literal at
 the same storage class — the type tax is independent of where you store it.
@@ -520,6 +538,17 @@ have no body.
 | bench-flow-do-while            | 61      | 43 (= 61 - 18)     |
 | bench-flow-for                 | 105     | ~87 (includes init, cond, update) |
 
+**The `for` and `while` rows are not the same shape, and the "overhead" column must not
+be compared across them.** The probes are
+
+    bench-flow-for-test.lsl      for (g = 0; g < 1; ++g) g = 0;
+    bench-flow-while-test.lsl    while (g) g = 0;
+
+so the `for` pays for an init, a *comparison* condition and an update, and the `while`
+pays for none of the three — its condition is a bare variable. Subtracting only the
+shared 18-byte body leaves all of that inside the `for`'s ~87 and nothing of it inside
+the `while`'s 41. See the corrected comparison below.
+
 Observations:
 - `return` is essentially free (1 byte/instance). Statements after return are not
   elided — they cost their own bytes — but `return;` itself is nearly nothing.
@@ -530,10 +559,48 @@ Observations:
   separate ifs.
 - Loops are ~41–43 bytes of overhead before the body. `while` and `do-while` are
   essentially equivalent (do-while is +2 bytes).
-- `for` is the most expensive at ~87 bytes of overhead. Rewriting `for (i=0; i<N; ++i)
-  body;` as `i=0; while (i<N) { body; ++i; }` will usually save bytes.
-- Optimizer-relevant: if/else collapse is cheaper than two separate ifs; for→while with
-  manual update is a code-size win; do-while vs while is a wash.
+- `for` and `while` cost **the same**. Rewriting a `for` as a `while` with a manual
+  update saves nothing. See below.
+- Optimizer-relevant: if/else collapse is cheaper than two separate ifs; do-while vs
+  while is a wash. for→while is **not** a win and is not an optimizer target.
+
+**Corrected: `for` vs `while`, measured apples-to-apples (live 2026-08-03)**
+
+Measured with autobench copy mode — the same 512-copies-in-an-unreferenced-function
+construction these probes use — at the same copy count for both, so the two readings are
+directly comparable:
+
+| statement                                | Bytes    |
+|------------------------------------------|----------|
+| `for (x = 0; x < 1; ++x) x = 0;`         | `106 ±1` |
+| `x = 0; while (x < 1) { x = 0; ++x; }`   | `106 ±1` |
+
+The rewrite saves **0 bytes**, not the ~28 this section originally claimed. The
+constructs themselves are the same price; strip the `for` of the two parts a `while` does
+not have and they are byte-identical:
+
+| statement                | Bytes   |
+|--------------------------|---------|
+| `for (; x < 1; ) x = 0;` | `66 ±0` |
+| `while (x < 1) x = 0;`   | `66 ±0` |
+
+So the whole 105-vs-59 gap is work the loop does either way, not `for` overhead:
+
+| part                                          | Bytes |
+|-----------------------------------------------|-------|
+| `while (x) x = 0;` (bare condition)           | 59    |
+| condition `x < 1` instead of bare `x`         | +7    |
+| init `x = 0;`                                 | +18   |
+| update `++x;`                                 | +21   |
+| **total**                                     | 105   |
+
+against 106 ±1 measured for the `for` itself; the residual byte is the braced block the
+rewrite needs where the `for` had a braceless body.
+
+`script/cilcost.go` already models it this way and always has: `While` is
+`cond + 5 + body + cilLoopBack`, `For` is `init + cond + 5 + body + post + cilLoopBack`
+— the same expression plus exactly the two parts a `for` names. Only the prose here ever
+claimed a difference.
 
 ---
 
@@ -852,11 +919,22 @@ When to use LSD vs globals:
 | bench-gap-self-sub       | 30      | `g = g - g;`             |
 | bench-gap-if-double-not  | 35      | `if (!!g) g = 0;`        |
 
+**`g` here is `integer g;`, and the type is load-bearing.** Re-measured live 2026-08-03,
+`bench-gap-int-cast-round` is **29**, confirming this table
+(`autobench --globals x --statement 'x = (integer)((string)x);'` → `Size: 29 ±0`,
+`COUNT=512`, the same divisor these probes use). The same statement on a **float**
+measures **30** — the round trip is then float→string→integer→float and costs one byte
+more. An audit reported 30 against this row; it had run `autobench --globals g`, whose
+`mkVar` types any name beginning `f` or `g` as a float. Quote these figures with the
+declaration attached.
+
 **Compiler features confirmed already in place**
 
 - Integer literal magnitude is free: `g + 1` (25) == `g + 1000` (25) == `g + 1000000`
   (25). NOT an optimizer target.
 - Same-type cast is a no-op: `(string)s` when s is string = 19 (same as `g = g;`).
+  Also true for integers: `g = (integer)g;` on an `integer g` measures 19, byte-identical
+  to `g = g;` (live 2026-08-03, `19 ±0`). A same-type cast costs nothing in either.
 
 **New optimizer targets validated**
 
@@ -868,6 +946,14 @@ When to use LSD vs globals:
 | `g - g`                | 30      | `0` (= `g = 0;` = 18)      | 12     |
 | `g % 2`                | 29      | `g & 1` (= 25) *(non-neg)* | 4      |
 | `if (!!x) ...`         | 35      | `if (x) ...` (= 29)        | 6      |
+
+The `(integer)((string)g)` row folds all the way to bare `g`, and 19 is right for it:
+with `integer g`, both `g = g;` and the half-folded `g = (integer)g;` measure 19, so the
+redundant integer cast is free and folding it away is worth nothing on its own — the 10
+bytes are all in dropping the `(string)`. Do not read 19 as a float figure: `float g;
+g = (integer)g;` measures **25**, and there the cast is not redundant at all but a real
+truncation toward zero, in line with Round 13c's float→int cast at 24. (Live 2026-08-03:
+`19 ±0` integer, `25 ±0` float.)
 
 Compound assignment confirmed equivalent to explicit:
 - `g += 1` (25) == `g = g + 1` (25)
