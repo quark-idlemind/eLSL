@@ -1,6 +1,9 @@
 package script
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // ExpandStencils lowers $stencil declarations and instantiations
 // (Documentation/Stencil-Design.md).  A stencil is a named, parameterized
@@ -287,6 +290,74 @@ func scopeInStencil(sc *Scope) bool {
 	return false
 }
 
+// stencilInstance returns the $stencil instantiation whose stamp sc belongs
+// to, or nil when sc is not inside one.  Nil-receiver safe: a yySymType built
+// by hand (several tests, and a few synthesised nodes) carries no scope.
+func (sc *Scope) stencilInstance() *StencilInstantiation {
+	for ; sc != nil; sc = sc.parent {
+		if sc.instance != nil {
+			return sc.instance
+		}
+	}
+	return nil
+}
+
+// stencilNoted attaches the instance attribution to msg's FIRST line.
+//
+// `st(A); st(B);` clones the body twice and each clone carries whatever fault
+// the body has, so two nodes really are wrong and two reports are honest --
+// but a clone keeps the STENCIL's position, so without this the author reads
+// the same file:line:col twice with nothing telling the copies apart and no
+// reason given for there being two, and a third instance makes it three (C33).
+//
+// The FIRST line, not the end: a few messages are deliberately multi-line --
+// E2005 prints the offending statement under its headline -- and a note
+// appended to the whole thing would sit on a line of its own under that,
+// attached to nothing.
+func stencilNoted(msg string, inst *StencilInstantiation) string {
+	note := stencilInstanceNote(inst)
+	if note == "" {
+		return msg
+	}
+	if i := strings.IndexByte(msg, '\n'); i >= 0 {
+		return msg[:i] + note + msg[i:]
+	}
+	return msg + note
+}
+
+// stencilInstanceNote is the attribution itself, or "" when there is no
+// instance to name.
+//
+// It gives the stencil, the instance and the instantiation site, because the
+// remedy is at one end of that pair or the other and which end depends on the
+// fault: a name that does not exist is a mistake in the stencil's TEXT, at the
+// position the diagnostic already carries, and is identical in every instance;
+// a formal that folds to a bad value -- `100 / .base` under `st(B, 0)` -- is a
+// mistake in the ARGUMENT, at the instantiation, and belongs to that instance
+// alone.  The two are indistinguishable from the printed position, which is
+// the same for both, so the note supplies the other end either way.
+//
+// The wording is the one Stencil-Design.md 4.5 specified and v1 never
+// implemented.  It names the stencil as well as the instance because the
+// position the message carries is inside a body the author may not have open:
+// a stencil reached through $include puts the two ends of the pair in two
+// different files.
+func stencilInstanceNote(inst *StencilInstantiation) string {
+	if inst == nil {
+		return ""
+	}
+	yy := inst.yy
+	if yy.line == 0 || isInternalName(yy.file) {
+		return fmt.Sprintf("; in stencil %s, instantiated as %s", inst.Stencil, inst.Name)
+	}
+	if yy.file == "" {
+		return fmt.Sprintf("; in stencil %s, instantiated as %s at line %d",
+			inst.Stencil, inst.Name, yy.line)
+	}
+	return fmt.Sprintf("; in stencil %s, instantiated as %s at %s:%d",
+		inst.Stencil, inst.Name, yy.file, yy.line)
+}
+
 // stampStencil stamps one instance of st for inst and returns the global
 // nodes to splice in at the instantiation point.  The clone is made fully
 // independent of both the stencil and any other instance:
@@ -356,6 +427,11 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 			return ns
 		}
 		ns := lex.freshScope(mapScope(sc.parent))
+		// Mark every scope of the stamp, not just its root: a later pass may
+		// re-parent a node under a different one of them, and the mark has to
+		// survive that.  stencilInstance walks up, so marking the root alone
+		// would in fact be enough -- but only while the chain stays intact.
+		ns.instance = inst
 		scopeMap[sc] = ns
 		return ns
 	}

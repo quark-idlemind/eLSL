@@ -212,10 +212,30 @@ error keeps that design space open.  See 8 (deferred work).
 - Type checking runs on the stamped copies through the ordinary pipeline
   (BasicChecks, SetTypes, CheckSideEfects, ...), so instantiated code is
   held to exactly the same standard as hand-written code.  A stencil-body
-  type error therefore surfaces at the first instantiation; diagnostics
-  carry provenance ("in stencil newDialog, instantiated as Magic at
-  line N") and identical errors from additional instantiations of the same
-  stencil are deduplicated.
+  type error therefore surfaces once per instantiation, and each message
+  carries its provenance: "in stencil newDialog, instantiated as Magic at
+  line N".  The provenance is added where a diagnostic is RECORDED, so it
+  reaches every check and every lowering pass without any of them knowing
+  about stencils.
+- Identical errors from additional instantiations are NOT deduplicated
+  (2026-08-04, C33; the deduplication this section originally called for
+  was never implemented and is now rejected).  The rule would have to be
+  "identical in every instance means the mistake is in the stencil TEXT",
+  and that reads a whole class of mistake backwards:
+
+  ```
+  $stencil st(integer .base = 1) { .Go() { .Chan = 100 / .base; } }
+  st(A, 0);
+  st(B, 0);
+  ```
+
+  Both stamps divide by zero, with the same message at the same position,
+  and the stencil body is correct for every argument but these two.  The
+  mistake is in the ARGUMENTS and the remedy is two edits at two
+  instantiation lines -- which is exactly what the two messages name and
+  what one collapsed message could not.  N instances of one typo do cost N
+  lines, which is the price; each line says which stamp and where it came
+  from, so none of them is a puzzle.
 
 ### 4.6 What a stencil body may not contain (v1)
 
@@ -382,6 +402,10 @@ document with these refinements:
   locals in variable-tracking passes).
 - **#preserve** accepted the dotted form unchanged; removed along with the
   obfuscation pass it served.
+- **Diagnostic provenance (4.5) shipped 2026-08-04, not with v1** (C33).
+  Until then a fault in a stencil body printed the stencil's position once
+  per instance with nothing telling the copies apart.  The deduplication
+  4.5 also called for was rejected at the same time; the reason is there.
 
 ## 10. Design history (how we got here)
 

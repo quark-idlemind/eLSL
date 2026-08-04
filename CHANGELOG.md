@@ -12,6 +12,42 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **A diagnostic inside a `$stencil` body now says which instance it came
+  from.**  An instantiation stamps a clone of the body, so `st(A); st(B);`
+  makes two copies of any mistake in it -- and both copies kept the stencil's
+  position, so what reached the author was the same file:line:col twice with
+  nothing telling them apart:
+
+  ```
+  $stencil st(integer .base = 1) {
+      integer .Chan;
+      .Go() { .Chan = .base; llOwnerSay(nosuchfn()); }
+  }
+  st(A);
+  st(B);
+
+  was:  x.lsl:3:38 E1037: nosuchfn: undefined
+        x.lsl:3:38 E1037: nosuchfn: undefined
+  now:  x.lsl:3:38 E1037: nosuchfn: undefined; in stencil st, instantiated
+            as A at x.lsl:5
+        x.lsl:3:38 E1037: nosuchfn: undefined; in stencil st, instantiated
+            as B at x.lsl:6
+  ```
+
+  Every diagnostic reported at a stamped node is covered, not one pass's
+  worth: undefined names, type errors, argument counts, `$struct` field
+  errors and constant folds all print the note, in a member function and in a
+  member's initializer alike.  Diagnostics about the stencil DEFINITION
+  (`.X` never declared, an unmarked member) are checked once before any
+  stamping and are unchanged.
+
+  The messages are still one per instance rather than collapsed into one,
+  because "the same mistake in every instance" is not the same thing as "a
+  mistake in the stencil text": under `st(A, 0); st(B, 0);` a body reading
+  `100 / .base` divides by zero in both stamps, and the two edits that fix it
+  are at the two instantiations the two messages name.  The position stays on
+  the author's own text in the body either way.
+
 - **A name-binding position given something that is not a name no longer
   crashes the compiler.**  `:=` declares a variable, and `$range`, `$egnar` and
   `$find` bind one, so all four take a plain name -- but the parser read the

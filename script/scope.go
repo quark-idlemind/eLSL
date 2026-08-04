@@ -71,6 +71,13 @@ type Scope struct {
 	lex         *yyLex
 	Identifiers map[string]*Source
 	stencil     bool // scope of a $stencil declaration (see newFunction)
+
+	// instance is the $stencil instantiation this scope was stamped for, on
+	// the per-instance copies of the stencil body's scopes that stampStencil
+	// makes; nil everywhere else, including on the stencil's own parse-time
+	// scope.  It is what lets a diagnostic reported at a stamped node say
+	// which stamp it came from -- see stencilInstanceNote (C33).
+	instance *StencilInstantiation
 }
 
 var (

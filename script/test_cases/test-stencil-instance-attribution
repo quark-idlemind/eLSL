@@ -1,0 +1,197 @@
+// An instantiation clones the stencil body, so `st(A); st(B);` makes two
+// independent copies of whatever fault the body has and two nodes really are
+// wrong.  Both copies keep the STENCIL's position, though, so before C33 what
+// reached the author was the same file:line:col twice, with nothing telling the
+// copies apart and no reason given for there being two; a third instance made
+// it three.
+//
+// Every diagnostic below now names the stamp it came from and where that stamp
+// was asked for.  The cases exist to pin three separate things:
+//
+//   - the POSITION is still the stencil body, which is where the author's text
+//     is.  Every assertion here leads with ":<line>:<col>", so a fix that moved
+//     the message to the instantiation line to make it unique would fail;
+//   - the note reaches diagnostics from FOUR different passes -- name
+//     resolution, the type checker, struct lowering and the constant folder --
+//     because it is attached where the diagnostic is recorded and not in any
+//     one of them;
+//   - the per-instance case is real.  `100 / .base` under `st(A, 5); st(B, 0);`
+//     is a fault in ONE stamp, and its single unlabelled message used to point
+//     at a line of the stencil body that reads perfectly well.  The remedy is
+//     at the instantiation, and now the message says so.
+//
+// These are substring assertions and cannot count (script/Testing.md), so the
+// counts -- two instances, two messages, and no note at all outside a stencil --
+// are asserted in Go, in stencilnote_test.go.
+//
+// What is NOT done here, and the case that decided it, is collapsing the copies
+// when every instance says the same thing.  See "both instantiations pass the
+// bad argument" below: the message is identical in both stamps, yet the fault is
+// in the ARGUMENTS and the remedy is two edits at two instantiation lines.  A
+// collapse rule keyed on "identical in every instance" reads that as a mistake
+// in the stencil text and prints one unlabelled line pointing at a body that is
+// not wrong.
+
+NAME:	an undefined name in a stencil body names each stamp
+// C33's repro, verbatim.  Two instances, one typo, two messages -- which is
+// honest, since two stamped nodes are undefined -- now told apart.
+INPUT:
+	$stencil st(integer .base = 1) {
+	    integer .Chan;
+	    .Go() { .Chan = .base; llOwnerSay(nosuchfn()); }
+	}
+	st(A);
+	st(B);
+	default { state_entry() { A.Go(); } }
+ERROR:
+	:3:38 E1037: nosuchfn: undefined; in stencil st, instantiated as A at
+	:3:38 E1037: nosuchfn: undefined; in stencil st, instantiated as B at
+
+NAME:	a third instance is a third named message
+// The count follows the instances, so the entry's "a third instance makes it
+// three" is still true -- it is just no longer a mystery which three.
+INPUT:
+	$stencil st(integer .base = 1) {
+	    integer .Chan;
+	    .Go() { .Chan = .base; llOwnerSay(nosuchfn()); }
+	}
+	st(A);
+	st(B);
+	st(C);
+	default { state_entry() { A.Go(); } }
+ERROR:
+	:3:38 E1037: nosuchfn: undefined; in stencil st, instantiated as A at
+	:3:38 E1037: nosuchfn: undefined; in stencil st, instantiated as B at
+	:3:38 E1037: nosuchfn: undefined; in stencil st, instantiated as C at
+
+NAME:	a fault in one stamp only says which one
+// The case that rules out suppressing the later stamps: the body is fine for
+// A and divides by zero for B, so there is one message, and the position it
+// carries -- `100 / .base` -- is a line the author has no reason to doubt.
+// The instantiation named at the end is the thing to edit.
+INPUT:
+	$stencil st(integer .base = 1) {
+	    integer .Chan;
+	    .Go() { .Chan = 100 / .base; }
+	}
+	st(A, 5);
+	st(B, 0);
+	default { state_entry() { A.Go(); B.Go(); } }
+ERROR:
+	:3:24 E9102: divide by 0; in stencil st, instantiated as B at
+
+NAME:	both instantiations pass the bad argument
+// The same fault in every stamp, and yet NOT a mistake in the stencil text:
+// two instantiations each pass 0, and the two edits that fix it are on the two
+// lines the messages name.  This is why the identical messages are not
+// collapsed into one -- a collapse would drop both names and leave the author
+// staring at a division that is correct for any argument but theirs.
+INPUT:
+	$stencil st(integer .base = 1) {
+	    integer .Chan;
+	    .Go() { .Chan = 100 / .base; }
+	}
+	st(A, 0);
+	st(B, 0);
+	default { state_entry() { A.Go(); B.Go(); } }
+ERROR:
+	:3:24 E9102: divide by 0; in stencil st, instantiated as A at
+	:3:24 E9102: divide by 0; in stencil st, instantiated as B at
+
+NAME:	a type error in a stencil member function
+// Not name resolution: the type checker's message is recorded through the same
+// Errorf, so it is attributed without knowing anything about stencils.  E2005
+// prints the offending statement on a second line, and the note goes on the
+// FIRST -- appended to the whole message it would sit under the statement,
+// belonging to nothing.
+INPUT:
+	$stencil st(integer .base = 1) {
+	    integer .Chan;
+	    .Go() { .Chan = <1, 2, 3>; }
+	}
+	st(A);
+	st(B);
+	default { state_entry() { A.Go(); } }
+ERROR:
+	:3:18 E2005: integer = vector: invalid type combination; in stencil st, instantiated as A at
+	:3:18 E2005: integer = vector: invalid type combination; in stencil st, instantiated as B at
+
+NAME:	a call with the wrong number of arguments in a stencil
+INPUT:
+	$stencil st(integer .base = 1) {
+	    integer .Chan;
+	    .Go() { llOwnerSay("a", "b"); }
+	}
+	st(A);
+	st(B);
+	default { state_entry() { A.Go(); } }
+ERROR:
+	:3:12 E2008: llOwnerSay takes 1 parameters, passed 2; in stencil st, instantiated as A at
+	:3:12 E2008: llOwnerSay takes 1 parameters, passed 2; in stencil st, instantiated as B at
+
+NAME:	a struct mistake inside a stencil member function
+// Struct lowering is a third pass reaching the same code path.  C32 made this
+// message print once per MISTAKE instead of once per lowering iteration, and
+// deliberately kept the one-per-STAMP count; this is the half C32 left.
+INPUT:
+	$struct S {
+	    a integer
+	}
+	$stencil st(integer .base = 1) {
+	    integer .Chan;
+	    .Go() { $struct S s; .Chan = s.nosuchfield; }
+	}
+	st(A);
+	st(B);
+	default { state_entry() { A.Go(); } }
+ERROR:
+	:6:34 E4017: struct S has no field "nosuchfield"; in stencil st, instantiated as A at
+	:6:34 E4017: struct S has no field "nosuchfield"; in stencil st, instantiated as B at
+
+NAME:	a mistake in a member initializer rather than a member function
+// A member's initializer is stamped like the rest of the body, so the two
+// places an author can write a member -- the declaration and the function --
+// behave the same.  Before C33 this was the shape most likely to be misread:
+// the position is a declaration line, and a declaration duplicated is not an
+// obvious thing for a compiler to say.
+INPUT:
+	$stencil st(integer .base = 1) {
+	    integer .Chan = <1, 2, 3>;
+	    .Go() { .Chan = .base; }
+	}
+	st(A);
+	st(B);
+	default { state_entry() { A.Go(); } }
+ERROR:
+	:2:4 E2004: integer initialized with vector: type mismatch; in stencil st, instantiated as A at
+	:2:4 E2004: integer initialized with vector: type mismatch; in stencil st, instantiated as B at
+
+NAME:	a stencil whose body is correct still compiles and runs
+// The note is attached where a diagnostic is recorded, so a stencil that
+// reports nothing is untouched.  Run for its output, optimized and not.
+INPUT:
+	$stencil st(integer .base = 1) {
+	    integer .Chan;
+	    .Go() { .Chan = .base; llOwnerSay((string).Chan); }
+	}
+	st(A);
+	st(B, 7);
+	default { state_entry() { A.Go(); B.Go(); } }
+RESULT:
+	1
+	7
+
+NAME:	a stencil definition error is still reported once
+// checkStencil validates the DEFINITION, before any stamping, so its
+// diagnostics never had the defect and must not acquire a note: there is no
+// instance to name, and two instantiations below it still yield one message.
+INPUT:
+	$stencil st(integer .base = 1) {
+	    integer .Chan;
+	    .Go() { .Chan = .NotThere; }
+	}
+	st(A);
+	st(B);
+	default { state_entry() { A.Go(); } }
+ERROR:
+	:3:20 E1034: stencil st has no member .NotThere

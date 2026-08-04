@@ -1097,12 +1097,17 @@ func (yy *yySymType) Errorf(code int, format string, v ...interface{}) {
 	}
 	diagSeen(code, depth)
 	yy.lex.fatal = true
+	// A node stamped from a $stencil body keeps the STENCIL's position, so N
+	// instances report the same file:line:col N times.  Say which stamp this
+	// one is -- the position alone cannot (C33).  Appended to the message
+	// rather than carried beside it so that every consumer shows it: elslc's
+	// comment output and elslsim both print Message and not String().
 	yy.lex.errors = append(yy.lex.errors, Error{
 		File:    yy.file,
 		Line:    yy.line,
 		Column:  yy.column,
 		Code:    code,
-		Message: fmt.Sprintf(format, v...),
+		Message: stencilNoted(fmt.Sprintf(format, v...), yy.scope.stencilInstance()),
 		Input:   yy.data,
 		Index:   yy.index,
 	})
