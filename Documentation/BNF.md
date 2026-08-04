@@ -340,7 +340,7 @@ find_stmt     ::= find_target ',' find_target '=' struct_find ';'
 
 A target BINDS a name, so it is a plain IDENTIFIER and not the full `lvalue`
 of section 8.  The parser reads an `lvalue` there and then refuses anything
-else (E3031); `v.x, e = $find(...)` used to drop the `v.x` target silently and
+else (E3030); `v.x, e = $find(...)` used to drop the `v.x` target silently and
 compile a search that assigned nothing.
 
 The first `IDENTIFIER` must name a declared `$struct T []` array variable;
@@ -456,7 +456,7 @@ Declares a new local variable whose type is inferred from the right-hand
 expression. The name must not already be in scope.
 
 The IDENTIFIER above is exact: the parser reads the full `lvalue` of section 8
-there and then refuses anything that is not a plain undeclared name (E3030).
+there and then refuses anything that is not a plain undeclared name (E3029).
 `v.x := 1.0` has nothing to declare -- there is no variable `v.x` to bring into
 being -- and used to crash the compiler; `PI := 1.0` names something that
 already exists.  Use `=` to assign to a component, a field, or an existing
@@ -587,7 +587,7 @@ three-argument form.
 
 A target BINDS a name, so it is a plain IDENTIFIER and not the full `lvalue`
 of section 8.  The parser reads an `lvalue` there and then refuses anything
-else (E3031): `for v.x = $range(L)` crashed the compiler, and the two-target
+else (E3030): `for v.x = $range(L)` crashed the compiler, and the two-target
 form dropped such a target silently.  Write the loop over a plain variable and
 copy from it in the body.  `$_` is accepted only in the two-target form, where
 there is another binding left to make.

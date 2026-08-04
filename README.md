@@ -1235,7 +1235,7 @@ $_, e   = $find(people, ID: who);  // entry only
 ```
 
 Apart from `$_`, each target must be a plain variable name: a component or a
-field cannot be bound, and `v.x, e = $find(...)` is refused (E3031) rather
+field cannot be bound, and `v.x, e = $find(...)` is refused (E3030) rather
 than -- as it once was -- accepted with the `v.x` target silently dropped.
 Bind a plain variable and copy from it.  The same rule holds for the
 `$range`/`$egnar` loop targets, and `:=` likewise declares a plain name only.

@@ -20,7 +20,7 @@ SL's own compiler, turned out to be wrong.
   ```
   default { state_entry() { vector v; v.x := 1.0; } }
   was:  panic: interface conversion: script.Expression is *script.Binop, ...
-  now:  E3030: `:=` declares a variable, so its left side must be a plain
+  now:  E3029: `:=` declares a variable, so its left side must be a plain
         undeclared name; use `=` to assign to an existing variable, field or
         component
   ```
@@ -30,7 +30,7 @@ SL's own compiler, turned out to be wrong.
   `for v.x = $range(L)`.  The two-target forms -- `for v.x, n = $range(L)` and
   `v.x, e = $find(arr, N: 1)` -- did not crash; they silently DROPPED the
   target and compiled a loop or a search that never assigned it, which is the
-  worse failure of the two.  Both are now E3031.
+  worse failure of the two.  Both are now E3030.
 
   Found alongside them and fixed with them: `L.foo &= 1` on a plain `list`
   crashed with a nil dereference, having already reported the real error, and

@@ -13,7 +13,7 @@
 // every other spelling; the two-target `for i, v = $range(...)` and
 // `idx, e = $find(...)` forms used the comma-ok form but then silently DROPPED
 // the target, which compiled a loop that never assigned what the author asked
-// for.  Both are now E3030 / E3031.
+// for.  Both are now E3029 / E3030.
 //
 // The cases assert the code and the remedy clause rather than the whole line:
 // the diagnosis half is prose, the remedy half is what the author acts on.
@@ -28,7 +28,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3030
+	E3029
 	`:=` declares a variable, so its left side must be a plain undeclared name
 	use `=` to assign to an existing variable, field or component
 
@@ -44,7 +44,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3030
+	E3029
 	its left side must be a plain undeclared name
 
 NAME:	:= with a struct array field on the left
@@ -61,7 +61,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3030
+	E3029
 	its left side must be a plain undeclared name
 
 NAME:	:= with a component of a struct array field on the left
@@ -78,7 +78,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3030
+	E3029
 	its left side must be a plain undeclared name
 
 // A bare name that is already a CONSTANT reaches the same guard by a different
@@ -94,7 +94,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3030
+	E3029
 	its left side must be a plain undeclared name
 
 // The construct itself still works.  A RESULT case, so the declaration is
@@ -125,7 +125,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3031
+	E3030
 	a $range target must be a plain variable name
 	bind a plain variable here and copy from it
 
@@ -143,7 +143,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3031
+	E3030
 	a $range target must be a plain variable name
 
 // The message names the keyword the author wrote, not the node both spellings
@@ -160,7 +160,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3031
+	E3030
 	a $egnar target must be a plain variable name
 
 NAME:	a $find bind target must be a plain name
@@ -181,7 +181,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	E3031
+	E3030
 	a $find target must be a plain variable name
 
 // The guard must not catch the `$_` discard, which is a nil *LValue and not a

@@ -107,14 +107,14 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 // an already-diagnosed `somelist.foo` yields nil -- so asserting rather than
 // checking panicked the compiler on `for v.x = $range(L)` (C27).
 //
-// ok is false, and E3031 has been reported at yy, when anything but a plain
+// ok is false, and E3030 has been reported at yy, when anything but a plain
 // name was written there.  A nil *LValue with ok true is the `$_` discard
 // marker, which the two-target forms accept; it must pass through unchanged.
 func plainTarget(yy *yySymType, what string, e Expression) (*LValue, bool) {
 	if lv, isName := e.(*LValue); isName {
 		return lv, true
 	}
-	yy.Errorf(E3031, "a %s target must be a plain variable name, not a component, "+
+	yy.Errorf(E3030, "a %s target must be a plain variable name, not a component, "+
 		"field or constant; bind a plain variable here and copy from it", what)
 	return nil, false
 }
@@ -2662,7 +2662,7 @@ yydefault:
 			// to lower to, since there is no variable `v.x` to bring into being.
 			lv, isName := yyDollar[1].expression.(*LValue)
 			if !isName {
-				yyDollar[1].Errorf(E3030, "`:=` declares a variable, so its left side "+
+				yyDollar[1].Errorf(E3029, "`:=` declares a variable, so its left side "+
 					"must be a plain undeclared name; use `=` to assign to an "+
 					"existing variable, field or component")
 				yyVAL.anything = &EmptyStatement{yy: yyDollar[2]}
