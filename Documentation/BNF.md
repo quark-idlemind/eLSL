@@ -675,6 +675,8 @@ lvalue        ::= IDENTIFIER
                 | IDENTIFIER '.' component
                 | IDENTIFIER '.' IDENTIFIER           (* struct singleton field *)
                 | IDENTIFIER '[' expression ']' '.' IDENTIFIER  (* struct array field *)
+                | IDENTIFIER '.' IDENTIFIER '.' component
+                | IDENTIFIER '[' expression ']' '.' IDENTIFIER '.' component
 
 component     ::= 'x' | 'y' | 'z' | 's'
 ```
@@ -686,6 +688,15 @@ quaternion only.
 identifier resolves to a singleton struct variable. `IDENTIFIER '[' expr ']' '.'
 IDENTIFIER` accesses field `IDENTIFIER` of element `expr` in a struct array
 variable. Both forms may appear as lvalues (read or write).
+
+The two three-part forms take a component of a vector or rotation struct field.
+They build the same AST shape and are lowered the same way -- through a
+synthesized local, because the field read lowers to `llList2Vector(...)` and LSL
+will not take a component of a call.  The singleton form is ambiguous with a
+stencil instance member (`A.B` may be one flat identifier), so it is parsed as
+the member reading and re-read after parsing; the array form is not ambiguous
+and is built directly.  A few positions cannot hold the local and are refused --
+see the struct section of `README.md`.
 
 ### 6.7 Expression List
 

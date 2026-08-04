@@ -746,16 +746,35 @@ func structOffsetExpr(N, fieldIdx int, index Expression, yy yySymType) Expressio
 }
 
 // hoistStructArrayIndices captures the array index of a struct field write
-// (arr[i].X = v), compound write (arr[i].X += v), or singleton extraction
+// (arr[i].X = v), compound write (arr[i].X += v), component write
+// (arr[i].V.x = f, and the ++ / -- forms), or singleton extraction
 // ($struct Point p = arr[i]) into a synthesized integer temp when that index
 // may have a side effect.  Each of those lowerings duplicates the index --
-// across the two llListReplaceList / llList2List slots, and (for compound)
-// across the cloned LHS/RHS -- so a side-effecting index such as arr[next()].X
-// would otherwise run next() more than once.  A pure "simple math" index
-// (indexIsSimpleMath, e.g. i + 1) is left alone; duplicating its evaluation is
-// harmless.  Runs at the start of ExpandStructs, before any struct lowering.
+// across the two llListReplaceList / llList2List slots, (for compound) across
+// the cloned LHS/RHS, and (for a component write) across the read and the
+// write-back, which are two separate statements -- so a side-effecting index
+// such as arr[next()].X would otherwise run next() more than once.  A pure
+// "simple math" index (indexIsSimpleMath, e.g. i + 1) is left alone;
+// duplicating its evaluation is harmless.  Runs at the start of ExpandStructs,
+// before any struct lowering.
 // Jobs are collected in a read-only walk and applied afterward to avoid
 // mutating a block's statement list while it is being walked.
+//
+// THE ORDER AGAINST expandStructFieldComponents, which is the one thing the
+// component-write arm turns on.  This pass runs FIRST, and must: the component
+// write lowers to `read the field / set the component / write the field back`,
+// and the write-back holds a CLONE of the whole StructFieldRef, index and all.
+// Capturing the index afterwards would be capturing two copies of it into two
+// temps -- `arr[i++].V.x = 1.0` incrementing i twice -- and no later pass can
+// tell the copies came from one source expression.  Capture first, and the
+// clone is a clone of a temp read.
+//
+// The placement that follows from running first is that the index temp lands
+// AHEAD of the right-hand side, which SL evaluates before the store.  That is
+// the order `arr[i].F = e` (no component) already has, because the same hoist
+// puts the same temp in the same place, so the two spellings agree; it is a
+// question about this pass as a whole rather than about the component arm, and
+// changing it here alone would make them disagree.
 func (s *Script) hoistStructArrayIndices() {
 	defer s.TraceIn()()
 	type job struct {
@@ -779,13 +798,20 @@ func (s *Script) hoistStructArrayIndices() {
 	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
 		switch t := n.(type) {
 		case *StructFieldRef:
-			// Only an assignment / compound-assignment LHS duplicates the
-			// index; a plain read lowers it once.
+			// Only a WRITE duplicates the index; a plain read lowers it once,
+			// and so does a component read, whose temp initializer holds the
+			// one and only copy of the ref.
 			if t.Index == nil {
 				return true
 			}
-			if b, ok := t.Parent().(*Binop); ok && b.Left == Node(t) &&
-				(b.Op == '=' || assignment[b.Op]) {
+			// Look through a component access: in `arr[i].V.x = e` the ref is
+			// the base of the '.' and the assignment is the '.'s parent, but
+			// it is still the ref -- and its index -- that gets duplicated.
+			child := Node(t)
+			if c, ok := t.Parent().(*Binop); ok && c.Op == '.' && c.Left == child {
+				child = c
+			}
+			if structWritesThrough(child) {
 				consider(t, t.Index, t, nil)
 			}
 		case *Slice:
@@ -934,12 +960,15 @@ func (s *Script) expandOneStructFieldComponent(b *Binop) bool {
 		return false
 	}
 
-	if w, isWrite := structCompWrite(b); isWrite {
-		return s.rewriteStructCompWrite(b, ref, ftype, w)
+	if op, isWrite := structWriteOp(b); isWrite {
+		return s.rewriteStructCompWrite(b, ref, ftype, op)
 	}
 
 	if structCompRepeatsEval(b) {
 		return refuseStructComp(ref, comp, false, "in a loop condition or a for-post clause, which runs once per iteration while the temp would be evaluated once")
+	}
+	if structCompIndexMoves(b, ref) {
+		return refuseStructArrayCompIndex(ref, comp)
 	}
 	if structCompCrossesImpurity(b) {
 		return refuseStructComp(ref, comp, false, "after something in the same statement that may have a side effect, which the temp would be evaluated before")
@@ -993,32 +1022,94 @@ func structCompCrossesImpurity(b *Binop) bool {
 	}
 }
 
-// structCompWrite reports whether b -- a `structvar.Field.component` -- is
-// being assigned through, and returns the assignment if so.  A temp is a COPY,
-// so a write to it would be lost; rewriteStructCompWrite reads, modifies and
-// writes the field back instead.
-func structCompWrite(b *Binop) (*Binop, bool) {
-	w, ok := b.Parent().(*Binop)
-	if !ok || Node(w.Left) != Node(b) {
-		return nil, false
+// structCompIndexMoves reports whether hoisting the field READ at b out to the
+// front of its statement would move a side effect in the ARRAY INDEX ahead of
+// work that SL evaluates first.
+//
+// This is the mirror of structCompCrossesImpurity, and the one question the
+// singleton spelling never has to ask.  `s.V` is pure, so the only hazard there
+// is something impure standing BEFORE it.  `arr[i++].V` is not pure: hoisting
+// it is what makes the i++ run first, and an operand SL would have evaluated
+// earlier then sees the bumped i.  The temp evaluates the index exactly ONCE
+// either way -- that part was never in doubt -- so the question here is only
+// about order, and only for an index that is not syntactically pure.
+//
+// The test is "is anything at all evaluated before this position", deliberately
+// coarser than structCompCrossesImpurity's "anything IMPURE": a pure sibling is
+// exactly what an impure index disturbs, so purity does not excuse it here.
+// conflictsBeforePosition supplies SL's orders -- call arguments left to right,
+// binary operands right to left -- so `(string)i + (string)arr[i++].V.x`, whose
+// right operand SL runs first, is accepted, and the same expression with the
+// operands swapped is refused.
+func structCompIndexMoves(b *Binop, ref *StructFieldRef) bool {
+	if ref.Index == nil || indexIsSimpleMath(ref.Index) {
+		return false
 	}
-	if w.Op != '=' && !assignment[w.Op] {
-		return nil, false
-	}
-	return w, true
+	return conflictsBeforePosition(b, func(Expression) bool { return true })
 }
 
-// rewriteStructCompWrite lowers `s.V.x = e` (and the compound forms) into the
-// read-modify-write the field's list representation requires:
+// refuseStructArrayCompIndex reports the one refusal the ARRAY spelling of a
+// struct field component adds to the singleton's: an index that may have a side
+// effect, where the lowering cannot both keep it to one evaluation and leave it
+// where the author put it.  Two callers reach it -- a READ whose hoist would
+// carry the index past something evaluated before it, and a WRITE whose index
+// hoistStructArrayIndices could not capture -- and the remedy is the same one
+// for both, which is why it is one report: name the index and say to make it a
+// local.  Always returns false, so a caller can `return` it.
+func refuseStructArrayCompIndex(ref *StructFieldRef, comp *LValue) bool {
+	comp.yy.Errorf(E3040,
+		"%v.%s: the array index `%v` may have a side effect, and lowering a component of a struct field needs the index evaluated exactly once, ahead of the rest of the statement; assign `%v` to a local integer first and index with that",
+		ref, comp.Name, ref.Index, ref.Index)
+	return false
+}
+
+// structWriteOp reports whether n is WRITTEN THROUGH by its parent, and returns
+// the node that does the writing.  Three shapes qualify: the left operand of an
+// assignment or a compound assignment, and the operand of a ++ or --.
+//
+// The ++ and -- forms are here because leaving them out is not "unsupported",
+// it is silent: `s.V.x++` took the plain read path, incremented the temp and
+// dropped it on the floor -- valid-looking eLSL that compiled to a no-op, and
+// C23's one hole.  Asking the question in ONE place is what keeps the two
+// callers -- hoistStructArrayIndices, which must capture an index the
+// write-back is about to clone, and expandOneStructFieldComponent, which must
+// take the read-modify-write path -- from disagreeing about which shapes write.
+func structWriteOp(n Node) (Node, bool) {
+	switch p := n.Parent().(type) {
+	case *Binop:
+		if Node(p.Left) == n && (p.Op == '=' || assignment[p.Op]) {
+			return p, true
+		}
+	case *Prefix:
+		if Node(p.Right) == n && (p.Op == INC_OP || p.Op == DEC_OP) {
+			return p, true
+		}
+	case *Postfix:
+		if Node(p.Left) == n && (p.Op == INC_OP || p.Op == DEC_OP) {
+			return p, true
+		}
+	}
+	return nil, false
+}
+
+// structWritesThrough is structWriteOp's question without the answer, for the
+// caller that only needs to know whether the index is about to be duplicated.
+func structWritesThrough(n Node) bool {
+	_, ok := structWriteOp(n)
+	return ok
+}
+
+// rewriteStructCompWrite lowers `s.V.x = e` (and the compound and ++/-- forms)
+// into the read-modify-write the field's list representation requires:
 //
 //	vector __v = s.V;
 //	__v.x = e;
 //	s.V = __v;
 //
 // The write-back is what makes this different from the read case, and it is why
-// the assignment must be a statement of its own: the rewrite spans three
-// statements, so an assignment that is an OPERAND -- `f(s.V.x = 1.0)` -- or a
-// for clause, which holds an expression and not a statement, has nowhere to put
+// the write must be a statement of its own: the rewrite spans three statements,
+// so a write that is an OPERAND -- `f(s.V.x = 1.0)`, `f(s.V.x++)` -- or a for
+// clause, which holds an expression and not a statement, has nowhere to put
 // them and is refused (E3027).
 //
 // A right-hand side that is not syntactically pure is captured FIRST, in a
@@ -1027,18 +1118,36 @@ func structCompWrite(b *Binop) (*Binop, bool) {
 // value written back; capturing `s.V` before running `e` would silently discard
 // it.  The component slot is a float, so a float temp is exactly the coercion
 // the assignment itself would perform.  A pure `e` needs none of this and gets
-// the two-statement form.
-func (s *Script) rewriteStructCompWrite(b *Binop, ref *StructFieldRef, ftype KeyWord, w *Binop) bool {
+// the two-statement form, as does ++ / --, which has no right-hand side at all.
+//
+// The ARRAY spelling adds nothing here: hoistStructArrayIndices has already
+// captured a side-effecting index into a temp, precisely because the ref is
+// about to be cloned into the write-back, so ref.Index is a pure read by the
+// time this runs.  The check below is the assertion of that, not a second
+// hoist -- if it ever fires, the capture is what needs fixing.
+func (s *Script) rewriteStructCompWrite(b *Binop, ref *StructFieldRef, ftype KeyWord, op Node) bool {
 	comp := b.Right.(*LValue)
-	as, ok := w.Parent().(*AStatement)
+	as, ok := op.Parent().(*AStatement)
 	if !ok {
-		return refuseStructComp(ref, comp, true, "where the assignment is not a statement of its own -- its value is used, or it is a for clause -- because the read-modify-write it lowers to needs three statements")
+		// Name the operator the author wrote; the two shapes reach this the
+		// same way but "the assignment" is not what `f(s.V.x++)` has.
+		what := "the assignment"
+		if _, isAssign := op.(*Binop); !isAssign {
+			what = "the ++ or --"
+		}
+		return refuseStructComp(ref, comp, true, "where "+what+" is not a statement of its own -- its value is used, or it is a for clause -- because the read-modify-write it lowers to needs three statements")
 	}
-	block, anchor := sliceEnclosingStmt(w)
+	block, anchor := sliceEnclosingStmt(op)
 	if block == nil || anchor != Statement(as) {
 		return refuseStructComp(ref, comp, true, "here: there is no enclosing block to declare it in")
 	}
-	if !indexIsSimpleMath(w.Right) {
+	if ref.Index != nil && !indexIsSimpleMath(ref.Index) {
+		// The index could not be captured (no block, or not an integer, so
+		// hoistStructArrayIndices left it for the lowering to report).  The
+		// write-back would run it a second time; refuse instead.
+		return refuseStructArrayCompIndex(ref, comp)
+	}
+	if w, isAssign := op.(*Binop); isAssign && !indexIsSimpleMath(w.Right) {
 		rsrc := declareTempBefore(block, anchor, w.yy, FLOAT, w.Right)
 		w.Right = &LValue{yy: w.yy, Type: FLOAT, Name: rsrc.Name, Source: rsrc}
 	}

@@ -205,6 +205,49 @@ INPUT:
 RESULT:
 	<4.50000, 8.50000, 9.50000>
 
+// ++ and -- write through the component too, and leaving them out of the write
+// test was not "unsupported" but SILENT: `s.V.x++` took the plain READ path,
+// incremented the temp and dropped it, so the statement compiled to a no-op.
+// structWriteOp is now the one place that answers "is this a write", and both
+// the prefix and the postfix spelling reach the same read-modify-write.
+// (Found while fixing C26, whose new production would have inherited it.)
+NAME:	incrementing and decrementing a component of a struct field
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        s.V = <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>;
+	        s.V.x++;
+	        ++s.V.y;
+	        s.V.z--;
+	        llOwnerSay((string)s.V);
+	    }
+	}
+RESULT:
+	<2.50000, 3.50000, 2.50000>
+
+// The write-back needs three statements, so a ++ whose VALUE is used is refused
+// exactly as an assignment is -- and the message names the operator the author
+// wrote, because "the assignment" is not what `f(s.V.x++)` has.
+NAME:	a component increment whose value is used is refused
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(s.V.x++));
+	    }
+	}
+ERROR:
+	E3027: s.V.x: a component of a struct field needs a variable base
+	where the ++ or -- is not a statement of its own
+	read s.V into a local variable, set its .x, and assign the local back to s.V
+
 // A braceless loop body: the temp has to be re-evaluated on every iteration, so
 // it needs a block of its own INSIDE the loop.  sliceEnclosingStmt makes one --
 // the same answer HoistSliceAssignIndices needed for the same reason.

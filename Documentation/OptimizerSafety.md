@@ -1220,8 +1220,11 @@ or change HOW MANY TIMES, and the positions where it does not hold are refused
   variable, but this runs before `CheckSideEfects`, where a call's
   classification is not yet trustworthy -- `indexIsSimpleMath`'s syntactic
   purity is the test that can be relied on there;
-- an assignment that is not a statement of its own, because the read-modify-write
-  needs three statements and an operand position has room for none.
+- a write that is not a statement of its own, because the read-modify-write
+  needs three statements and an operand position has room for none.  "Write"
+  here is `structWriteOp`'s question, and it has to include `++` and `--`:
+  they were once left out, took the plain READ path, incremented the temp and
+  dropped it, so `s.V.x++` compiled to a silent no-op.
 
 One more ordering rule belongs to the write: an impure right-hand side is
 captured in a float temp BEFORE the field is read.  SL evaluates an assignment's
@@ -1229,11 +1232,36 @@ right-hand side before the store, so a right-hand side that writes the same
 struct must see its own effect survive; capturing the field first would write
 back the pre-call components and silently discard it.
 
+The ARRAY spelling, `arr[i].V.x`, is the same rewrite with one extra
+obligation: the index must be evaluated exactly ONCE (C26).
+
+- On a WRITE the ref is cloned into the write-back, so the index is duplicated
+  across two statements.  `hoistStructArrayIndices` captures a side-effecting
+  index into an integer temp, and that is why it runs BEFORE
+  `expandStructFieldComponents`: capture afterwards is capture of two copies,
+  and `arr[i++].V.x = 1.0` increments `i` twice with no later pass able to tell
+  the copies apart.  A `RESULT:` case pins it -- swap the two passes and the
+  index runs twice, so the read addresses one entry and the write-back another.
+- On a READ no capture is needed: the temp's initializer holds the one and only
+  copy of the ref.  But the hoist MOVES that index's side effect to the front of
+  the statement, which is the mirror of the impurity rule above -- there the
+  hazard is something impure standing before a pure read, here it is an impure
+  read being carried ahead of a PURE sibling that would have seen the old value.
+  So the test is coarser: anything at all evaluated before the position refuses,
+  with `conflictsBeforePosition` supplying SL's orders (call arguments left to
+  right, binary operands right to left).  E3040 names the index and the remedy.
+
+The index temp lands ahead of the right-hand side's, which is
+`hoistStructArrayIndices`' placement rather than this lowering's, and is the
+order `arr[i].F = e` (no component) already has for the same reason -- the two
+spellings agree deliberately.
+
 The class is easy to miss because a `RESULT:` simulation runs the in-memory AST,
 where `<1,2,3>.x` evaluates fine; the bug only shows in the emitted **text**, so
 it is an `OUTPUT:` regression -- or, for the stencil case, a `RESULT:` whose
 no-optimize half fails to re-parse.  Covered in `test-inline-field-base`,
-`test-deferred-field-refs` and `test-struct-field-component`.
+`test-deferred-field-refs`, `test-struct-field-component` and
+`test-struct-array-field-component`.
 
 ### $egnar (reverse $range) decrements at the body top, not the loop post-step
 

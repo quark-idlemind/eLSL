@@ -3207,6 +3207,43 @@ lvalue
 			Field: $6,
 		}
 	}
+	| identifier '[' expression ']' PERIOD identifier PERIOD identifier
+	{
+		// arr[i].Field.component -- a vector or rotation COMPONENT of a
+		// struct ARRAY field.  There is nothing ambiguous to resolve here,
+		// unlike the singleton A.B.C: the brackets already say that A is an
+		// array and that A[i].B is a field, so the shape is built directly
+		// rather than parked for ResolveFieldRefs to retry.
+		//
+		// It is nonetheless the SAME shape resolveNestedFieldRef builds for
+		// the singleton -- a Binop '.' over a StructFieldRef -- so
+		// expandStructFieldComponents handles both; the only difference is
+		// the non-nil Index, and the extra care that index needs there.
+		//
+		// The component is typed FLOAT, which every vector and rotation
+		// component is, and which is also what stops ResolveFieldRefs
+		// mistaking this for a deferred `var.field` access (it re-examines
+		// only a type-0 Right).  Whether the FIELD has this component at
+		// all cannot be checked until the struct declarations are collected,
+		// so that check is expandStructFieldComponents'.  StructName is left
+		// empty for ResolveStructArrayRefs, exactly as above.
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &Binop{
+			yy: yyDollar[7],
+			Op: '.',
+			Left: &StructFieldRef{
+				yy:    yyDollar[5],
+				Var:   yyDollar[1].newLValue($1),
+				Index: $3,
+				Field: $6,
+			},
+			Right: &LValue{
+				yy:   yyDollar[8],
+				Type: FLOAT,
+				Name: $8,
+			},
+		}
+	}
 	| identifier PERIOD identifier PERIOD identifier
 	{
 		// A.B.C resolves the leftmost pair first: A.B is a stencil-instance

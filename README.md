@@ -1119,15 +1119,30 @@ $struct Body b;
 float y = b.Pos.y;     // vector __v = llList2Vector(b, 0);  float y = __v.y;
 b.Pos.x = 3.0;         // vector __v = llList2Vector(b, 0);  __v.x = 3.0;
                        // b = llListReplaceList(b, [__v], 0, 0);
+b.Pos.z++;             // the same read / set / write-back
 ```
+
+An array field works the same way, index and all:
+
+```
+$struct Body []bs;
+
+float y = bs[i].Pos.y;
+bs[i].Pos.x = 3.0;
+```
+
+An index that may have a side effect -- `bs[next()].Pos.x = 3.0` -- is evaluated
+once, into a local of its own, because the write-back needs that same index a
+second time.
 
 That local goes in front of the enclosing statement, so a few positions cannot
 have one and are refused rather than guessed at: a loop condition or `for` post
 clause (the local would be evaluated once and the clause once per iteration), a
 global initializer (there is no block to declare it in), a read that would have
-to move ahead of a call in the same statement, and an assignment that is not a
-statement of its own.  Each refusal names the remedy, which is always the same
-local written by hand.
+to move ahead of a call in the same statement, a write (`=`, `+=`, `++`, `--`)
+that is not a statement of its own, and a read whose side-effecting index would
+be carried ahead of something the same statement evaluates first.  Each refusal
+names the remedy, which is always the same local written by hand.
 
 ### Array variable
 

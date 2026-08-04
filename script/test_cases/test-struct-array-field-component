@@ -1,0 +1,490 @@
+// C26.  `arr[i].V.x` -- a vector or rotation COMPONENT of a struct ARRAY field.
+//
+// The singleton spelling of the same thing is C23's, and reaches
+// expandStructFieldComponents by a longer road: the parser cannot tell `s.V.x`
+// from a stencil member without knowing s's type, so ResolveFieldRefs retries
+// the other reading.  The array spelling has no such ambiguity -- the brackets
+// already say arr is an array and arr[i].V a field -- and simply had no
+// production at all, so it was a syntax error while the singleton compiled.
+//
+// The grammar now builds the SAME `Binop{'.', StructFieldRef, component}` shape,
+// with Index set, and expandStructFieldComponents handles both.  What the index
+// adds is that it must be evaluated ONCE: the write lowers to read / set /
+// write back, and the write-back holds a clone of the whole ref.
+// hoistStructArrayIndices captures a side-effecting index before that clone is
+// made, which is why it runs first; the read needs no capture (its temp's
+// initializer holds the one and only copy) but does have to answer whether
+// hoisting the index out of the expression moves it past work SL runs earlier.
+//
+// The refusal cases assert the code and the remedy clause rather than the whole
+// line, as C23's do.
+
+NAME:	reading the components of a struct array field
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	integer i;
+	default {
+	    state_entry() {
+	        arr += $struct S{V: <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>};
+	        arr += $struct S{V: <$no_fold(4.5), $no_fold(5.5), $no_fold(6.5)>};
+	        i = 1;
+	        llOwnerSay((string)arr[0].V.x);
+	        llOwnerSay((string)arr[0].V.y);
+	        llOwnerSay((string)arr[0].V.z);
+	        llOwnerSay((string)arr[i].V.z);
+	        llOwnerSay((string)arr[i - 1].V.y);
+	    }
+	}
+RESULT:
+	1.500000
+	2.500000
+	3.500000
+	6.500000
+	2.500000
+
+// The emitted shape, pinned where the folder cannot rewrite it away.  The field
+// read becomes a local and the component is taken of THAT -- `arr[0].V` lowers
+// to llList2Vector(arr, 0), and a CALL cannot be the base of a component access.
+NAME:	the synthesized temp is what reaches the output
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	default {
+	    state_entry() {
+	        arr += $struct S{V: _new_vector(<1.0, 2.0, 3.0>)};
+	        llOwnerSay((string)arr[0].V.x);
+	    }
+	}
+OUTPUT:
+	list arr = [];
+
+	default {
+	    state_entry() {
+	        arr += _new_vector(<1, 2, 3>);
+	        vector __v_00001 = llList2Vector(arr, 0);
+	        llOwnerSay((string)(__v_00001.x));
+	    }
+	}
+
+// A rotation field, and `.s` -- the component only a rotation has.  A struct
+// with two fields also proves the offset arithmetic survives the rewrite: the
+// field is at stride 2, offset 1.
+NAME:	reading a rotation component of a struct array field
+INPUT:
+	$struct S {
+	    N integer
+	    R rotation
+	}
+	$struct S []arr;
+	default {
+	    state_entry() {
+	        arr += $struct S{N: 7, R: <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5), $no_fold(4.5)>};
+	        arr += $struct S{N: 8, R: <$no_fold(5.5), $no_fold(6.5), $no_fold(7.5), $no_fold(8.5)>};
+	        llOwnerSay((string)arr[1].R.s);
+	        llOwnerSay((string)arr[0].R.x);
+	    }
+	}
+RESULT:
+	8.500000
+	1.500000
+
+// WRITING through the component.  A temp is a copy, so the assignment would be
+// lost; the lowering reads the field, sets the component and writes it back.
+NAME:	assigning to a component of a struct array field
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	integer i;
+	default {
+	    state_entry() {
+	        arr += $struct S{V: <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>};
+	        arr += $struct S{V: <$no_fold(4.5), $no_fold(5.5), $no_fold(6.5)>};
+	        i = 1;
+	        arr[0].V.x = $no_fold(9.5);
+	        arr[i].V.y += $no_fold(2.0);
+	        llOwnerSay((string)arr[0].V);
+	        llOwnerSay((string)arr[1].V);
+	    }
+	}
+RESULT:
+	<9.50000, 2.50000, 3.50000>
+	<4.50000, 7.50000, 6.50000>
+
+// ++ and -- are writes too, and leaving them out of structWriteOp is not
+// "unsupported" but SILENT: they took the plain read path, bumped the temp and
+// dropped it.  This is the array half of that; test-struct-field-component has
+// the singleton half.
+NAME:	incrementing and decrementing a component of a struct array field
+INPUT:
+	$struct S {
+	    R rotation
+	}
+	$struct S []arr;
+	default {
+	    state_entry() {
+	        arr += $struct S{R: <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5), $no_fold(4.5)>};
+	        arr[0].R.x++;
+	        ++arr[0].R.y;
+	        arr[0].R.s--;
+	        llOwnerSay((string)arr[0].R);
+	    }
+	}
+RESULT:
+	<2.50000, 3.50000, 3.50000, 3.50000>
+
+// THE CASE THE ARRAY SPELLING EXISTS FOR.  The write lowers to three statements
+// and the write-back holds a CLONE of the ref, index and all, so a side-effecting
+// index would run twice unless it is captured before the clone is made.  Both
+// halves of the RESULT say so: bump() ran once (i is 1, not 2), and the read and
+// the write-back addressed the SAME entry (arr[0] changed, arr[1] did not).  A
+// second evaluation would have read entry 0 and written entry 1.
+NAME:	a side-effecting index on a component write runs once
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	integer i;
+	integer bump() {
+	    ++i;
+	    return i - 1;
+	}
+	default {
+	    state_entry() {
+	        arr += $struct S{V: <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>};
+	        arr += $struct S{V: <$no_fold(4.5), $no_fold(5.5), $no_fold(6.5)>};
+	        arr[bump()].V.x = $no_fold(9.5);
+	        llOwnerSay((string)i);
+	        llOwnerSay((string)arr[0].V);
+	        llOwnerSay((string)arr[1].V);
+	    }
+	}
+RESULT:
+	1
+	<9.50000, 2.50000, 3.50000>
+	<4.50000, 5.50000, 6.50000>
+
+// The same for a compound write, whose expansion duplicates the ref a second
+// time (`ref = ref + rhs`) before the write-back ever gets it.
+NAME:	a side-effecting index on a compound component write runs once
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	integer i;
+	integer bump() {
+	    ++i;
+	    return i - 1;
+	}
+	default {
+	    state_entry() {
+	        arr += $struct S{V: <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>};
+	        arr += $struct S{V: <$no_fold(4.5), $no_fold(5.5), $no_fold(6.5)>};
+	        arr[bump()].V.z += $no_fold(10.0);
+	        llOwnerSay((string)i);
+	        llOwnerSay((string)arr[0].V);
+	        llOwnerSay((string)arr[1].V);
+	    }
+	}
+RESULT:
+	1
+	<1.50000, 2.50000, 13.50000>
+	<4.50000, 5.50000, 6.50000>
+
+// The captured index in the emitted text: ONE call, one integer temp, read by
+// both the field read and the write-back.
+//
+// It also pins the order of the two captures, which is hoistStructArrayIndices'
+// answer and not this lowering's: the index temp comes first, ahead of the
+// right-hand side's.  That is the order `arr[i].F = e` (no component) already
+// has, because it is the same hoist putting the same temp in the same place, so
+// the two spellings agree -- see the pass's comment for why the question belongs
+// to the pass as a whole.
+NAME:	the captured index reaches the output once
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	integer bump() {
+	    return 0;
+	}
+	default {
+	    state_entry() {
+	        arr += $struct S{V: _new_vector(<1.0, 2.0, 3.0>)};
+	        arr[bump()].V.x = _new_float(9.5);
+	    }
+	}
+OUTPUT:
+	list arr = [];
+
+	integer bump() {
+	    return 0;
+	}
+
+	default {
+	    state_entry() {
+	        arr += _new_vector(<1, 2, 3>);
+	        integer __v_00001 = bump();
+	        float __v_00002 = _new_float(9.5);
+	        vector __v_00003 = llList2Vector(arr, __v_00001);
+	        __v_00003.x = __v_00002;
+	        arr = llListReplaceList(arr, (list)__v_00003, __v_00001, __v_00001);
+	    }
+	}
+
+// A READ needs no capture -- its temp's initializer holds the one and only copy
+// of the ref -- so a side-effecting index runs once there too, without a second
+// temp.
+NAME:	a side-effecting index on a component read runs once
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	integer i;
+	integer bump() {
+	    ++i;
+	    return i - 1;
+	}
+	default {
+	    state_entry() {
+	        arr += $struct S{V: <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>};
+	        arr += $struct S{V: <$no_fold(4.5), $no_fold(5.5), $no_fold(6.5)>};
+	        llOwnerSay((string)arr[bump()].V.y);
+	        llOwnerSay((string)i);
+	    }
+	}
+RESULT:
+	2.500000
+	1
+
+// The read's hoist moves the index's side effect to the front of the statement,
+// so the question is whether anything SL evaluates EARLIER would notice.  Here
+// nothing does: SL runs a binary operator's RIGHT operand first, so bump() was
+// already going to run before `(string)i`.  conflictsBeforePosition is where that
+// order lives, and this case is the accepted side of it; the refusal below is the
+// same expression with the operands swapped.
+NAME:	a side-effecting index whose hoist crosses nothing
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	integer i;
+	integer bump() {
+	    ++i;
+	    return i - 1;
+	}
+	default {
+	    state_entry() {
+	        arr += $struct S{V: <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>};
+	        llOwnerSay((string)i + " " + (string)arr[bump()].V.x);
+	    }
+	}
+RESULT:
+	1 1.500000
+
+// A braceless loop body: the temp has to be re-evaluated on every iteration, so
+// it needs a block of its own INSIDE the loop.  With a loop-variable index that
+// is also what makes the read address a different entry each time.
+NAME:	a component of an array field in a braceless loop body
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	default {
+	    state_entry() {
+	        integer i;
+	        arr += $struct S{V: <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>};
+	        arr += $struct S{V: <$no_fold(4.5), $no_fold(5.5), $no_fold(6.5)>};
+	        for (i = 0; i < 2; ++i)
+	            llOwnerSay((string)arr[i].V.x);
+	        for (i = 0; i < 2; ++i)
+	            arr[i].V.y += 1.0;
+	        llOwnerSay((string)arr[0].V);
+	        llOwnerSay((string)arr[1].V);
+	    }
+	}
+RESULT:
+	1.500000
+	4.500000
+	<1.50000, 3.50000, 3.50000>
+	<4.50000, 6.50000, 6.50000>
+
+// A struct array arriving as a PARAMETER, which is the other spelling of the
+// container: the temp is declared in the function's own block.
+NAME:	a component of an array field of a struct-array parameter
+INPUT:
+	$struct S {
+	    V vector
+	}
+	show($struct S []a) {
+	    llOwnerSay((string)a[1].V.z);
+	}
+	default {
+	    state_entry() {
+	        $struct S []arr;
+	        arr += $struct S{V: <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>};
+	        arr += $struct S{V: <$no_fold(4.5), $no_fold(5.5), $no_fold(6.5)>};
+	        show(arr);
+	    }
+	}
+RESULT:
+	6.500000
+
+// The refusals.
+
+// The mirror of the accepted case above: SL evaluates `(string)i` -- the RIGHT
+// operand -- first, so hoisting the field read would run bump() ahead of it and
+// print the bumped i.  The test here is coarser than the one C23 needs: it is
+// "anything at all evaluated before", not "anything IMPURE", because a PURE
+// sibling is exactly what an impure index disturbs.
+NAME:	a side-effecting index whose hoist would cross earlier work is refused
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	integer i;
+	integer bump() {
+	    ++i;
+	    return i - 1;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)arr[bump()].V.x + (string)i);
+	    }
+	}
+ERROR:
+	E3040: arr[bump()].V.x: the array index `bump()` may have a side effect
+	assign `bump()` to a local integer first and index with that
+
+// A write lowers to three statements, so an assignment that is an OPERAND has
+// nowhere to put them -- and the index is captured whether or not the rewrite
+// goes ahead, so this reports the position, not the index.
+NAME:	a component assignment on an array field whose value is used is refused
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(arr[0].V.x = 1.0));
+	    }
+	}
+ERROR:
+	E3027: arr[0].V.x: a component of a struct field needs a variable base
+	where the assignment is not a statement of its own
+	read arr[0].V into a local variable, set its .x, and assign the local back to arr[0].V
+
+// The same for ++, which needs the write-back just as much and whose message
+// has to name the operator the author actually wrote.
+NAME:	a component increment on an array field whose value is used is refused
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(arr[0].V.x++));
+	    }
+	}
+ERROR:
+	E3027: arr[0].V.x: a component of a struct field needs a variable base
+	where the ++ or -- is not a statement of its own
+	read arr[0].V into a local variable, set its .x, and assign the local back to arr[0].V
+
+// A loop condition runs once per iteration; the statement it belongs to runs
+// once, so a temp in front of the loop would be pinned at the entry value.  The
+// array form asks this before it asks about the index.
+NAME:	a component of an array field in a while condition is refused
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	default {
+	    state_entry() {
+	        while (arr[0].V.x > 0.0) {
+	            arr[0].V = <0.0, 0.0, 0.0>;
+	        }
+	    }
+	}
+ERROR:
+	E3027: arr[0].V.x: a component of a struct field needs a variable base
+	in a loop condition or a for-post clause
+	assign arr[0].V to a local variable first and use that variable's .x
+
+// A global initializer has no enclosing block to declare a temp in.
+NAME:	a component of an array field in a global initializer is refused
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	float g = arr[0].V.x;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g);
+	    }
+	}
+ERROR:
+	E3027: arr[0].V.x: a component of a struct field needs a variable base
+	there is no enclosing block to declare it in
+
+// The component name and the field type are checked for the array spelling by
+// the same two origins the singleton uses -- the check lives in
+// expandStructFieldComponents, which sees both.
+NAME:	a bad component name on a struct array field
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S []arr;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)arr[0].V.w);
+	    }
+	}
+ERROR:
+	E3012: vector element must be x, y, or z, not w
+
+NAME:	a component of a struct array field that has no components
+INPUT:
+	$struct S {
+	    N integer
+	}
+	$struct S []arr;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)arr[0].N.x);
+	    }
+	}
+ERROR:
+	E2007: invalid type integer in arr[0].N.x
+
+// Indexing something that is not a struct array at all: the production is
+// reached, and the report is ResolveStructArrayRefs', the same one `arr[0].V`
+// already gets.
+NAME:	a component of a field of a plain list
+INPUT:
+	list plain;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)plain[0].V.x);
+	    }
+	}
+ERROR:
+	E4008: plain: not a struct array variable
