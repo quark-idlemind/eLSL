@@ -2714,6 +2714,13 @@ simSetTime("2026-12-31T23:59:55.000000Z");  // reposition the wall clock
 simAutoAdvance(0.05);  // advance the clock after every event; 0 disables
 ```
 
+`llEuler2Rot` and the rotation arithmetic around it do not agree with the
+grid bit for bit, and are not going to.  Second Life is not running the
+published algorithm, and the residual difference is a quaternion sign that
+does not change what the rotation does -- so it is visible only to a script
+that reads a component, prints the rotation, or compares it to a literal.
+Closed 2026-08-04; `matrixToQuat` in `script/lslmath` has the measurements.
+
 They are registered only inside elslsim; plain elslc rejects them
 unless the script declares bodyless prototypes
 (`simSetTime(string timestamp);`), which compile to nothing.  Setting

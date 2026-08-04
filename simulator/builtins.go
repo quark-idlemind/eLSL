@@ -396,6 +396,10 @@ func makeBuiltins() map[string]func(*Sim, []Value) Value {
 	m["llVecDist"] = func(_ *Sim, args []Value) Value {
 		return fromLSLFloat(lsl.LLVecDist(toLSLVec(args, 0), toLSLVec(args, 1)))
 	}
+	// Does not match the grid bit for bit, and will not be made to: SL is not
+	// running this algorithm, and a sign flip does not change what the rotation
+	// does (measured, 0 of 2187).  Closed 2026-08-04; see matrixToQuat in
+	// script/lslmath for the measurements, and D55/D56.
 	m["llEuler2Rot"] = func(_ *Sim, args []Value) Value {
 		return fromLSLRot(lsl.LLEuler2Rot(toLSLVec(args, 0)))
 	}

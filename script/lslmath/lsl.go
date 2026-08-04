@@ -123,6 +123,46 @@ func eulerMatrix(roll, pitch, yaw float32) [3][3]float32 {
 // SL's llEuler2Rot does not: skipping it agrees with the grid on all three
 // independent data sets, moving 100 to 107 of 128 components inside 2 ULP.  The
 // LLQuaternion(LLMatrix3) constructor is the code path that skips it.
+//
+// # Closed: the residual disagreement with Second Life is not pursued
+//
+// This function does not match the grid bit for bit and will not be made to.
+// The decision is the maintainer's, 2026-08-04, and the measurements behind it
+// are worth keeping because the temptation to "improve" this recurs.
+//
+// What is left, over a 1076-point corpus run through the grid and through
+// elslsim as the same scripts (LOCAL/inworld-tasks/R7-results.md, D55):
+//
+//   - 45 points return the NEGATED quaternion.  A tie in the branch above --
+//     `tr > 0`, and which diagonal entry is largest -- decides the sign of all
+//     four components at once, and 8 ULP of difference in one matrix entry is
+//     enough to switch branches.  Median argmax margin at the flips: 0.63 ULP.
+//   - near-zero components differ in sign between engines below 5e-07.
+//
+// Three reasons it stops here.
+//
+// SL IS NOT RUNNING THIS ALGORITHM.  Below 1.41415294e-05 rad llEuler2Rot
+// returns exactly the identity, where the published formula -- evaluated by SL
+// itself -- returns sin(a)/2.  So bit-exactness is not reachable from the code
+// we have; the flip rate can be lowered and cannot be zeroed.
+//
+// A SIGN FLIP DOES NOT CHANGE WHAT THE ROTATION DOES.  q and -q are the same
+// rotation in algebra, and measured in floating point too: 729 Euler angles by
+// three test vectors, each rotated by llEuler2Rot(e) and by its negation, is
+// 2187 comparisons with 0 differing -- in live SL and in elslsim alike.  So the
+// exposure is only a script that reads a component, prints the rotation, or
+// compares it against a literal, and never one that rotates something.
+//
+// AND DO NOT NORMALISE THE SIGN.  The obvious fix -- force s >= 0 so the flips
+// cannot happen -- is wrong, because SL returns a negative s freely: 185 of 729
+// points on a plain -PI..PI grid, minimum -0.5.  Forcing it positive would
+// create far more disagreements than it removed.  The -0.5 floor is itself a
+// consequence of the branch structure below (|s| > 0.5 implies tr > 0, which
+// takes the positive branch), and SL obeying that bound is the evidence that it
+// uses this same branch structure -- the divergence is which branch a tie lands
+// in, not a different convention.
+//
+// Probes: LOCAL/inworld-tasks/D55-probe/{negs,negrot,d55case}.lsl.
 func matrixToQuat(m [3][3]float32) Quaternion {
 	nxt := [3]int{1, 2, 0}
 	tr := float32(m[0][0]+m[1][1]) + m[2][2]
