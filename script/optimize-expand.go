@@ -299,10 +299,11 @@ func (s *Script) ExpandSwitchAndSlice() {
 	})
 }
 
-// indexIsSimpleMath reports whether a slice index is a pure expression -- a
-// numeric constant, a variable read, a field read, or any combination of them
-// under arithmetic / bitwise / comparison / logical operators, unary +/-/~/!,
-// or a typecast.  Such an index has no side effect, so the single-index
+// indexIsSimpleMath reports whether an expression is syntactically pure -- a
+// literal, a variable read, a vector/rotation/list of pure elements, a struct
+// field read, a vector or rotation component, or any combination of them under
+// arithmetic / bitwise / comparison / logical operators, unary +/-/~/!, or a
+// typecast.  Such an index has no side effect, so the single-index
 // L[i]=v lowering (which aliases the index into two slots of the lowered call)
 // may evaluate it twice harmlessly.  Anything else -- a call, ++/--, an
 // assignment, or a shape not enumerated -- may carry a side effect and must be
@@ -312,10 +313,26 @@ func (s *Script) ExpandSwitchAndSlice() {
 // where hasSideEffect's call classification is not yet reliable.
 func indexIsSimpleMath(e Expression) bool {
 	switch t := e.(type) {
-	case *IntConstant, *FloatConstant:
+	case *IntConstant, *FloatConstant, *StringConstant:
 		return true
 	case *LValue:
 		return true
+	case *Vector:
+		return indexIsSimpleMath(t.X) && indexIsSimpleMath(t.Y) && indexIsSimpleMath(t.Z)
+	case *Quaternion:
+		return indexIsSimpleMath(t.X) && indexIsSimpleMath(t.Y) &&
+			indexIsSimpleMath(t.Z) && indexIsSimpleMath(t.S)
+	case *List:
+		for _, q := range t.Exprs {
+			if !indexIsSimpleMath(q) {
+				return false
+			}
+		}
+		return true
+	case *StructFieldRef:
+		// A field read is an llList2X of a list variable: pure, apart from
+		// whatever an array index brings with it.
+		return t.Index == nil || indexIsSimpleMath(t.Index)
 	case *CompoundExpression:
 		return indexIsSimpleMath(t.Expr)
 	case *Typecast:
@@ -453,11 +470,19 @@ func sliceBareBody(parent, child Node) bool {
 // index slot(s) to fresh LValue reads of it (see mkIndexLV) so the original
 // side-effecting expression runs exactly once.
 func declareIndexTemp(block *Block, anchor Statement, yy yySymType, idx Expression) *Source {
+	return declareTempBefore(block, anchor, yy, INTEGER, idx)
+}
+
+// declareTempBefore inserts `<t> <tmp> = val;` immediately before anchor in
+// block and returns the new temp's Source.  Called more than once for the same
+// anchor it keeps call order: each insertion goes directly in front of the
+// anchor, so the first caller's declaration ends up first.
+func declareTempBefore(block *Block, anchor Statement, yy yySymType, t KeyWord, val Expression) *Source {
 	name := yy.lex.nextVar()
-	vd := &VariableDecl{yy: yy, Type: INTEGER, Name: name}
+	vd := &VariableDecl{yy: yy, Type: t, Name: name}
 	src := block.yy.scope.Add(&vd.yy, vd.Type, vd.Name, vd)
 	vd.Source = src
-	vd.Value = idx
+	vd.Value = val
 	declStmt := &AStatement{yy: yy, Node: vd}
 
 	for i, st := range block.Statements {
@@ -468,6 +493,19 @@ func declareIndexTemp(block *Block, anchor Statement, yy yySymType, idx Expressi
 		}
 	}
 	return src
+}
+
+// insertStmtAfter splices st into block directly after anchor.  The companion
+// of declareTempBefore, for a lowering that has to run something once the
+// anchor statement has finished -- a write-back, in the one caller.
+func insertStmtAfter(block *Block, anchor Statement, st Statement) {
+	for i, cur := range block.Statements {
+		if cur == anchor {
+			tail := append([]Statement{st}, block.Statements[i+1:]...)
+			block.Statements = append(block.Statements[:i+1:i+1], tail...)
+			return
+		}
+	}
 }
 
 // mkIndexLV builds a fresh integer LValue read of the temp declared by

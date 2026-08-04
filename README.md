@@ -1108,6 +1108,27 @@ integer x = p.X;   // integer x = llList2Integer(p, 0);
 p.Y = 10;          // p = llListReplaceList(p, [10], 1, 1);
 ```
 
+A vector or rotation field may be used one component at a time.  A field read
+lowers to `llList2Vector(...)`, and LSL will not take a component of a call, so
+the compiler declares the local that component needs:
+
+```
+$struct Body { Pos vector }
+$struct Body b;
+
+float y = b.Pos.y;     // vector __v = llList2Vector(b, 0);  float y = __v.y;
+b.Pos.x = 3.0;         // vector __v = llList2Vector(b, 0);  __v.x = 3.0;
+                       // b = llListReplaceList(b, [__v], 0, 0);
+```
+
+That local goes in front of the enclosing statement, so a few positions cannot
+have one and are refused rather than guessed at: a loop condition or `for` post
+clause (the local would be evaluated once and the clause once per iteration), a
+global initializer (there is no block to declare it in), a read that would have
+to move ahead of a call in the same statement, and an assignment that is not a
+statement of its own.  Each refusal names the remedy, which is always the same
+local written by hand.
+
 ### Array variable
 
 An array variable holds a sequence of struct instances packed end-to-end in

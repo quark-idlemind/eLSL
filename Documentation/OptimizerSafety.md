@@ -1193,11 +1193,47 @@ be made field-aware:
   temp is not needed here because a stencil argument and a stencil default are
   both required to be constants (E4058, E4043).
 
+- **Struct field lowering (`optimize-expand-struct.go` `ExpandStructs`)** turns
+  `s.V` into `llList2Vector(s, 0)`, so `s.V.x` would put a **call** in the base.
+  This is the one member of the family where no fold is available: the base is
+  not a constant and never becomes one.  `expandStructFieldComponents` runs
+  ahead of the lowering loop, while `s.V` is still a `StructFieldRef`, and
+  declares the local the author would otherwise have to write, initialized with
+  that same node so the lowering puts the call where it is addressable.  A write
+  cannot use a copy, so `s.V.x = e` becomes read / set / write-back.  Also in
+  **Translate**, for 6a's reason: there is no valid source form to fall back to,
+  so the rewrite is mandatory in every mode (C23).
+
+A synthesized temp is sound only where it does not move WHEN the field is read
+or change HOW MANY TIMES, and the positions where it does not hold are refused
+(E3040) rather than rewritten:
+
+- a loop condition or a `for` post clause -- the enclosing statement runs once
+  and the clause runs once per iteration, so a temp in front of the statement is
+  pinned at the entry value.  This is the hazard `sliceEnclosingStmt` documents
+  for a BARE loop body, with the difference that a bare body has an answer (give
+  it a block of its own inside the loop, where re-evaluation is correct) and a
+  condition has none;
+- a position with no enclosing block, such as a global initializer;
+- after anything in the same statement that may have a side effect.  The read is
+  pure, so this only matters when that side effect can write the struct
+  variable, but this runs before `CheckSideEfects`, where a call's
+  classification is not yet trustworthy -- `indexIsSimpleMath`'s syntactic
+  purity is the test that can be relied on there;
+- an assignment that is not a statement of its own, because the read-modify-write
+  needs three statements and an operand position has room for none.
+
+One more ordering rule belongs to the write: an impure right-hand side is
+captured in a float temp BEFORE the field is read.  SL evaluates an assignment's
+right-hand side before the store, so a right-hand side that writes the same
+struct must see its own effect survive; capturing the field first would write
+back the pre-call components and silently discard it.
+
 The class is easy to miss because a `RESULT:` simulation runs the in-memory AST,
 where `<1,2,3>.x` evaluates fine; the bug only shows in the emitted **text**, so
 it is an `OUTPUT:` regression -- or, for the stencil case, a `RESULT:` whose
-no-optimize half fails to re-parse.  Covered in `test-inline-field-base` and
-`test-deferred-field-refs`.
+no-optimize half fails to re-parse.  Covered in `test-inline-field-base`,
+`test-deferred-field-refs` and `test-struct-field-component`.
 
 ### $egnar (reverse $range) decrements at the body top, not the loop post-step
 

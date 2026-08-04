@@ -1,0 +1,416 @@
+// C23.  `s.V.x` -- a vector or rotation COMPONENT of a struct FIELD.
+//
+// The parser reads `A.B.C` as a stencil instance member (`A.B` is one flat
+// identifier) followed by a component, because that is the only reading it can
+// resolve without knowing A's type.  When no such member exists the other
+// reading is (A.B).C, and for a struct singleton that is a perfectly ordinary
+// thing to write -- but ResolveFieldRefs used to report `s.V: undefined`, naming
+// the one part of the expression that is definitely fine.
+//
+// It cannot simply be passed through either.  `s.V` lowers to
+// `llList2Vector(s, 0)`, and a CALL cannot be the base of a component access:
+// SL's own parser refuses `llGetPos().y`.  Nor is there anything to fold, which
+// is what made C16 -- the neighbouring "substituted field base" defect -- easy.
+// So expandStructFieldComponents synthesizes the temp the author would
+// otherwise write by hand, and refuses (E3040) in the positions where a temp
+// would change WHEN the field is read or HOW MANY TIMES.
+//
+// The refusal cases assert the code and the remedy clause rather than the whole
+// line: the diagnosis half of the message is prose, the remedy half is what the
+// author acts on.
+
+NAME:	reading a vector component of a struct field
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        s.V = <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>;
+	        llOwnerSay((string)s.V.x);
+	        llOwnerSay((string)s.V.y);
+	        llOwnerSay((string)s.V.z);
+	    }
+	}
+RESULT:
+	1.500000
+	2.500000
+	3.500000
+
+// The emitted shape, pinned where the folder cannot rewrite it away: the field
+// read becomes a local, and the component is taken of THAT.  `_new_vector` keeps
+// the value opaque in the emitted text (see Testing.md), so this is the
+// lowering, not a constant the optimizer rescued.
+NAME:	the synthesized temp is what reaches the output
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        s.V = _new_vector(<1.0, 2.0, 3.0>);
+	        llOwnerSay((string)s.V.x);
+	    }
+	}
+OUTPUT:
+	list s = [<0, 0, 0>];
+
+	default {
+	    state_entry() {
+	        s = llListReplaceList(s, (list)_new_vector(<1, 2, 3>), 0, 0);
+	        vector __v_00001 = llList2Vector(s, 0);
+	        llOwnerSay((string)(__v_00001.x));
+	    }
+	}
+
+// A rotation field, and `.s` -- the component only a rotation has, so this is
+// the *Quaternion arm rather than the *Vector one.
+NAME:	reading a rotation component of a struct field
+INPUT:
+	$struct S {
+	    R rotation
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        s.R = <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5), $no_fold(4.5)>;
+	        llOwnerSay((string)s.R.s);
+	    }
+	}
+RESULT:
+	4.500000
+
+// A struct singleton declared as a LOCAL, and one arriving as a PARAMETER: the
+// two other spellings of the container.  The parameter case also proves the temp
+// is declared in the function's own block, not the caller's.
+NAME:	a local struct variable and a struct parameter
+INPUT:
+	$struct S {
+	    V vector
+	}
+	show($struct S p) {
+	    llOwnerSay((string)p.V.y);
+	}
+	default {
+	    state_entry() {
+	        $struct S s;
+	        s.V = <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>;
+	        llOwnerSay((string)s.V.z);
+	        show(s);
+	    }
+	}
+RESULT:
+	3.500000
+	2.500000
+
+// Repeated evaluation: one temp per access, deliberately.  Sharing one across
+// two accesses would only be sound with a proof that nothing between them writes
+// the struct, and the optimizer is the right place to notice that a second
+// identical read is redundant.  The RESULT is what matters -- both components
+// come from the same value.
+NAME:	two components of the same field in one expression
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        s.V = <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>;
+	        llOwnerSay((string)(s.V.x + s.V.y));
+	    }
+	}
+RESULT:
+	4.000000
+
+// A vector LITERAL built out of the components.  The evaluation order of a
+// vector literal's three slots is not modelled, so the hoist cannot be placed
+// relative to the siblings -- but when NO sibling is impure, no order can put an
+// impure one first, and that is the question structCompCrossesImpurity asks.
+NAME:	a vector literal built from three components of one field
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        s.V = <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>;
+	        vector p = <s.V.z, s.V.y, s.V.x>;
+	        llOwnerSay((string)p);
+	    }
+	}
+RESULT:
+	<3.50000, 2.50000, 1.50000>
+
+// WRITING through the component.  A temp is a copy, so the assignment would be
+// lost; the lowering reads the field, sets the component and writes it back.
+NAME:	assigning to a vector component of a struct field
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        s.V = <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>;
+	        s.V.x = $no_fold(9.5);
+	        llOwnerSay((string)s.V);
+	    }
+	}
+RESULT:
+	<9.50000, 2.50000, 3.50000>
+
+NAME:	compound assignment to a rotation component of a struct field
+INPUT:
+	$struct S {
+	    R rotation
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        s.R = <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5), $no_fold(4.5)>;
+	        s.R.s += $no_fold(2.0);
+	        llOwnerSay((string)s.R);
+	    }
+	}
+RESULT:
+	<1.50000, 2.50000, 3.50000, 6.50000>
+
+// The write's right-hand side runs BEFORE the field is captured.  SL evaluates
+// an assignment's right-hand side before the store, so a right-hand side that
+// writes the same struct must be able to see its own effect survive.  Capturing
+// `s.V` first would write back the pre-call y and z and silently discard bump()'s
+// work.  The lowering puts an impure right-hand side in a float temp of its own,
+// ahead of the capture -- this RESULT is what says so.
+NAME:	a write whose right-hand side rewrites the same struct field
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	float bump() {
+	    s.V = <$no_fold(7.5), $no_fold(8.5), $no_fold(9.5)>;
+	    return 4.5;
+	}
+	default {
+	    state_entry() {
+	        s.V = <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>;
+	        s.V.x = bump();
+	        llOwnerSay((string)s.V);
+	    }
+	}
+RESULT:
+	<4.50000, 8.50000, 9.50000>
+
+// A braceless loop body: the temp has to be re-evaluated on every iteration, so
+// it needs a block of its own INSIDE the loop.  sliceEnclosingStmt makes one --
+// the same answer HoistSliceAssignIndices needed for the same reason.
+NAME:	a component read in a braceless loop body
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        integer i;
+	        s.V = <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>;
+	        for (i = 0; i < 2; ++i)
+	            llOwnerSay((string)s.V.x);
+	    }
+	}
+RESULT:
+	1.500000
+	1.500000
+
+NAME:	a component write in a braceless loop body
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        integer i;
+	        s.V = <$no_fold(1.5), $no_fold(2.5), $no_fold(3.5)>;
+	        for (i = 0; i < 3; ++i)
+	            s.V.x += 1.0;
+	        llOwnerSay((string)s.V);
+	    }
+	}
+RESULT:
+	<4.50000, 2.50000, 3.50000>
+
+// The refusals.  Each names the remedy the author can apply where the compiler
+// cannot, which is the whole point of not leaving E1012 in place.
+
+// A loop condition runs once per iteration; the statement it belongs to runs
+// once, so a temp in front of the loop would be pinned at the entry value.
+NAME:	a component in a while condition is refused
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        while (s.V.x > 0.0) {
+	            s.V = <0.0, 0.0, 0.0>;
+	        }
+	    }
+	}
+ERROR:
+	E3040: s.V.x: a component of a struct field needs a variable base
+	in a loop condition or a for-post clause
+	assign s.V to a local variable first and use that variable's .x
+
+NAME:	a component in a for condition is refused
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	integer i;
+	default {
+	    state_entry() {
+	        for (i = 0; s.V.x > 0.0; ++i) {
+	        }
+	    }
+	}
+ERROR:
+	E3040: s.V.x: a component of a struct field needs a variable base
+
+// A global initializer has no enclosing block to declare a temp in.
+NAME:	a component in a global initializer is refused
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	float g = s.V.x;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g);
+	    }
+	}
+ERROR:
+	E3040: s.V.x: a component of a struct field needs a variable base
+	there is no enclosing block to declare it in
+
+// A read hoisted to the front of its statement would jump ahead of the call in
+// the other operand.  The read is pure, so this only matters when that call can
+// write `s` -- but ExpandStructs runs before CheckSideEfects, where a call's
+// classification is not yet trustworthy, so every call counts.
+NAME:	a component after an impure operand is refused
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)s.V.x + (string)llGetTime());
+	    }
+	}
+ERROR:
+	E3040: s.V.x: a component of a struct field needs a variable base
+	after something in the same statement that may have a side effect
+
+// A write lowers to three statements, so an assignment that is an OPERAND has
+// nowhere to put them.  The remedy has to spell out the write-back: "assign it
+// to a local" alone would silently drop the assignment.
+NAME:	a component assignment whose value is used is refused
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(s.V.x = 1.0));
+	    }
+	}
+ERROR:
+	E3040: s.V.x: a component of a struct field needs a variable base
+	where the assignment is not a statement of its own
+	read s.V into a local variable, set its .x, and assign the local back to s.V
+
+// A for clause holds an expression, not a statement, so the same refusal covers
+// it -- and this is why the message does not say "its value is used", which is
+// true of the case above and not of this one.
+NAME:	a component assignment in a for-post clause is refused
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	integer i;
+	default {
+	    state_entry() {
+	        for (i = 0; i < 2; s.V.x += 1.0) {
+	        }
+	    }
+	}
+ERROR:
+	E3040: s.V.x: a component of a struct field needs a variable base
+	or it is a for clause
+	read s.V into a local variable, set its .x, and assign the local back to s.V
+
+// The component name and the field type are checked here too, and report through
+// the same two origins the rest of the compiler uses.  Before C23 both of these
+// came out as "s.V: undefined" / "s.N: undefined".
+NAME:	a bad component name on a struct field
+INPUT:
+	$struct S {
+	    V vector
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)s.V.w);
+	    }
+	}
+ERROR:
+	E3012: vector element must be x, y, or z, not w
+
+NAME:	a component of a struct field that has no components
+INPUT:
+	$struct S {
+	    N integer
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)s.N.x);
+	    }
+	}
+ERROR:
+	E2007: invalid type integer in s.N.x
+
+// Not a struct at all: `a.x` is a float, and a float has no fields.  This used
+// to be "a.x: undefined", about a name the author did write and did define.
+NAME:	a component of a vector component
+INPUT:
+	default {
+	    state_entry() {
+	        vector a = <1.0, 2.0, 3.0>;
+	        llOwnerSay((string)a.x.y);
+	    }
+	}
+ERROR:
+	E2007: invalid type float in a.x.y
+
+// A genuinely undefined base still says so -- and now names the part that is
+// undefined rather than the two-part member the parser guessed at.
+NAME:	an undefined base of a three-part field access
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)zz.a.b);
+	    }
+	}
+ERROR:
+	E1012: zz.a: undefined

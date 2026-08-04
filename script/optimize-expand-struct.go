@@ -1,6 +1,9 @@
 package script
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // ResolveStructArrayRefs fills in the StructName of the struct-array
 // expressions the parser deliberately leaves unresolved: arr[i].field
@@ -90,6 +93,26 @@ func (s *Script) ResolveFieldRefs() {
 		}
 		src := lval.yy.Lookup(lval.Name)
 		if src == nil {
+			// A dotted Name is the `A.B.C` production: the parser reads the
+			// leftmost pair as a stencil-instance member, one flat identifier.
+			// When no such member exists the other reading is A.B.C = (A.B).C,
+			// where A is an ordinary variable -- a struct singleton whose field
+			// B is a vector or rotation, which is what resolveNestedFieldRef
+			// builds.  Only a *variable* base is retried: leaving a stencil
+			// instance (or anything else) to the message below keeps the
+			// has-no-member and undefined-instance reports where they are.
+			if base, fname, dotted := strings.Cut(lval.Name, "."); dotted {
+				if bsrc := lval.yy.Lookup(base); bsrc != nil {
+					switch bsrc.Node.(type) {
+					case *Variable, *VariableDecl:
+						// The new base is spliced into b rather than Replaced,
+						// so its parent pointer is this pass's to schedule.
+						resolveNestedFieldRef(b, bsrc, base, fname, field)
+						s.needsReparent = true
+						return true
+					}
+				}
+			}
 			lval.yy.Errorf(E1012, "%s: undefined", lval.Name)
 			return true
 		}
@@ -163,6 +186,7 @@ func (s *Script) ResolveFieldRefs() {
 		}
 		return true
 	})
+	s.reparentIfNeeded()
 }
 
 // checkComponentName rejects a component name the base type does not have.
@@ -174,15 +198,76 @@ func (s *Script) ResolveFieldRefs() {
 // t is VECTOR or QUATERNION; anything else has no components and is
 // badFieldBase's business.
 func checkComponentName(yy *yySymType, t KeyWord, name string) {
+	if validComponentName(t, name) {
+		return
+	}
 	switch t {
 	case VECTOR:
-		if name != "x" && name != "y" && name != "z" {
-			yy.Errorf(E3012, "vector element must be x, y, or z, not %s", name)
-		}
+		yy.Errorf(E3012, "vector element must be x, y, or z, not %s", name)
 	case QUATERNION:
-		if name != "x" && name != "y" && name != "z" && name != "s" {
-			yy.Errorf(E3013, "rotation element must be x, y, z, or s, not %s", name)
+		yy.Errorf(E3013, "rotation element must be x, y, z, or s, not %s", name)
+	}
+}
+
+// validComponentName is checkComponentName's question without the report, for
+// the caller that has to know the answer before it decides what to build.
+// Anything that is not VECTOR or QUATERNION has no components at all, so it
+// answers false -- badFieldBase, not checkComponentName, is that base's report.
+func validComponentName(t KeyWord, name string) bool {
+	switch t {
+	case VECTOR:
+		return name == "x" || name == "y" || name == "z"
+	case QUATERNION:
+		return name == "x" || name == "y" || name == "z" || name == "s"
+	}
+	return false
+}
+
+// resolveNestedFieldRef resolves `A.B.C` where A is an ordinary variable, the
+// reading the parser does NOT take: its A.B.C production assumes A.B is a
+// stencil-instance member (a single flat identifier), and ResolveFieldRefs only
+// gets here when no member of that name exists.
+//
+//	$struct S { V vector }
+//	$struct S s;
+//	... s.V.x ...
+//
+// The base A.B becomes the StructFieldRef the two-part form would have built,
+// so `b` is left as the same Binop '.' a plain `v.x` parses to -- with a base
+// that is not yet addressable.  expandStructFieldComponents gives it a variable
+// base later, once ExpandStructs knows the field's type.
+//
+// The two non-struct bases are reported here rather than left to fall out
+// somewhere later as a confusing type error: a vector/rotation A makes A.B a
+// float, which has no components, and any other A has no fields at all.
+func resolveNestedFieldRef(b *Binop, bsrc *Source, base, fname string, comp *LValue) {
+	bt := bsrc.Node.GetType()
+	switch bt {
+	case VECTOR, QUATERNION:
+		checkComponentName(&comp.yy, bt, fname)
+		badFieldBase(&comp.yy, FLOAT, base+"."+fname, comp.Name)
+	case LIST:
+		structName, isArray := structNodeInfo(bsrc.Node)
+		if structName == "" || isArray {
+			// A plain list has no fields; a struct ARRAY needs an index, and
+			// arr[i].F.C has no production at all, so this is the singleton
+			// spelling of an array variable.
+			badFieldBase(&comp.yy, bt, base, fname)
+			return
 		}
+		blv := &LValue{yy: comp.yy, Type: bt, Name: base, Source: bsrc}
+		b.Left = &StructFieldRef{
+			yy:         b.yy,
+			Var:        blv,
+			Field:      fname,
+			StructName: structName,
+		}
+		// A component is always a float; whether this FIELD has components at
+		// all is expandStructFieldComponents' check, which needs the struct
+		// declaration ExpandStructs has not collected yet.
+		comp.Type = FLOAT
+	default:
+		badFieldBase(&comp.yy, bt, base, fname)
 	}
 }
 
@@ -276,6 +361,10 @@ func (s *Script) ExpandStructs() {
 	// Capture side-effecting struct array indices in temps before any
 	// lowering duplicates them (write / compound write / singleton extract).
 	s.hoistStructArrayIndices()
+
+	// Give `s.V.x` a variable base, before lowerStructRead turns `s.V` into
+	// the llList2Vector call a component cannot be taken of.
+	s.expandStructFieldComponents()
 
 	// Scale struct array slice indices to flat-list coordinates before any
 	// VariableDecl lowering clears the StructName / IsArray fields.
@@ -735,6 +824,287 @@ func (s *Script) hoistStructArrayIndices() {
 		s.needsReparent = true
 		s.reparentIfNeeded()
 	}
+}
+
+// expandStructFieldComponents gives every `structvar.Field.component` a
+// variable base.
+//
+//	$struct S { V vector }
+//	$struct S s;
+//	llOwnerSay((string)s.V.x);
+//
+// `s.V` lowers to llList2Vector(s, 0), and a CALL cannot be the base of a
+// component access any more than a literal can -- Second Life's own parser
+// refuses llGetPos().y.  Nothing can be folded out either, the way C16's
+// substituted constant base could be, so the only rewrite available is the one
+// the author would otherwise write by hand: assign the field to a local and
+// take the component of THAT.
+//
+//	vector __v_00001 = llList2Vector(s, 0);
+//	llOwnerSay((string)__v_00001.x);
+//
+// Runs before the lowering loop, while `s.V` is still a StructFieldRef: the
+// temp's initializer is that same node, so lowerStructRead lowers it in place
+// one step later and the call ends up where it is addressable.
+//
+// A temp is only sound where it does not move WHEN the field is read or change
+// HOW MANY TIMES.  Four positions fail that test and are refused (E3040) rather
+// than rewritten, each naming the hand-written remedy, which the author can
+// place where the compiler may not:
+//
+//   - a loop condition or for-post clause, where the enclosing statement runs
+//     once and the clause runs once per iteration (structCompRepeatsEval);
+//   - a global initializer or any other position with no enclosing block to
+//     declare the temp in (sliceEnclosingStmt);
+//   - after something impure in the same statement, which the hoist would jump
+//     ahead of (structCompCrossesImpurity).  The read itself is pure, so this
+//     only matters when the earlier work can write the struct variable, but in
+//     Translate -- before CheckSideEfects -- indexIsSimpleMath's syntactic
+//     purity is the only trustworthy test;
+//   - an assignment that is not a statement of its own, because the write's
+//     read-modify-write needs three statements (rewriteStructCompWrite).
+//
+// One node is rewritten per iteration, re-walking each time, because a rewrite
+// moves nodes (a hoisted RHS carries its own `s.V.x` into a new statement) and
+// a job list collected up front would hold stale positions.  A node that cannot
+// be rewritten is recorded so the loop still terminates.
+func (s *Script) expandStructFieldComponents() {
+	defer s.TraceIn()()
+	refused := map[Node]bool{}
+	for {
+		var target *Binop
+		s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+			if target != nil {
+				return true
+			}
+			b, ok := n.(*Binop)
+			if !ok || b.Op != '.' || refused[b] {
+				return true
+			}
+			if _, ok := b.Left.(*StructFieldRef); ok {
+				target = b
+			}
+			return true
+		})
+		if target == nil {
+			return
+		}
+		if !s.expandOneStructFieldComponent(target) {
+			refused[target] = true
+			continue
+		}
+		s.changed = true
+		s.needsReparent = true
+		s.reparentIfNeeded()
+	}
+}
+
+// expandOneStructFieldComponent rewrites a single `structvar.Field.component`.
+// Returns false when it did not change the tree -- either because it reported
+// the refusal itself, or because the node is malformed in a way ExpandStructs'
+// own lowering reports (an unknown struct type or field name), which it must be
+// left in place to do.
+func (s *Script) expandOneStructFieldComponent(b *Binop) bool {
+	ref := b.Left.(*StructFieldRef)
+	comp, ok := b.Right.(*LValue)
+	if !ok {
+		return false
+	}
+	st := s.Structs[ref.StructName]
+	if st == nil {
+		return false // lowerStructRead reports the unknown type
+	}
+	ftype := KeyWord(0)
+	for _, f := range st.Fields {
+		if f.Name == ref.Field {
+			ftype = f.Type
+		}
+	}
+	if ftype == 0 {
+		return false // lowerStructRead reports the unknown field
+	}
+	if !validComponentName(ftype, comp.Name) {
+		// Either the component name is wrong for a vector/rotation field, or
+		// the field has no components at all.
+		if ftype == VECTOR || ftype == QUATERNION {
+			checkComponentName(&comp.yy, ftype, comp.Name)
+		} else {
+			badFieldBase(&comp.yy, ftype, ref.String(), comp.Name)
+		}
+		return false
+	}
+
+	if w, isWrite := structCompWrite(b); isWrite {
+		return s.rewriteStructCompWrite(b, ref, ftype, w)
+	}
+
+	if structCompRepeatsEval(b) {
+		return refuseStructComp(ref, comp, false, "in a loop condition or a for-post clause, which runs once per iteration while the temp would be evaluated once")
+	}
+	if structCompCrossesImpurity(b) {
+		return refuseStructComp(ref, comp, false, "after something in the same statement that may have a side effect, which the temp would be evaluated before")
+	}
+	block, anchor := sliceEnclosingStmt(b)
+	if block == nil {
+		return refuseStructComp(ref, comp, false, "here: there is no enclosing block to declare it in")
+	}
+	src := declareTempBefore(block, anchor, b.yy, ftype, ref)
+	b.Left = &LValue{yy: b.yy, Type: ftype, Name: src.Name, Source: src}
+	return true
+}
+
+// structCompCrossesImpurity reports whether hoisting the field read at b to the
+// front of its enclosing statement would jump it ahead of something that may
+// have a side effect.  The read itself is pure, so this only matters when that
+// something can write the struct variable -- but in Translate, before
+// CheckSideEfects, indexIsSimpleMath's syntactic purity is the only test that
+// can be trusted (see its comment), so a call of any kind counts.
+//
+// conflictsBeforePosition does the walk; the loop in front of it is the one arm
+// this caller needs and the inliner deliberately does not have.  A vector or
+// rotation LITERAL is that walk's unmodeled `default`, answered by refusing --
+// which would refuse `<s.V.x, s.V.y, s.V.z>`, the shape a struct of vectors is
+// most often spelled with.  Not knowing the order between the components is not
+// the same as being unable to answer: if NO component is impure, no order can
+// put an impure one first.  Ask that question, then hand the walk the outermost
+// literal, whose own parent order IS modeled.  The inliner keeps its pessimism,
+// which test-inline-conflict-parents pins as the coverage for that arm; moving a
+// whole inlined body is a larger move than hoisting one pure read, and widening
+// it is a separate question from this one.
+func structCompCrossesImpurity(b *Binop) bool {
+	impure := func(q Expression) bool { return !indexIsSimpleMath(q) }
+	from := Node(b)
+	for {
+		var siblings []Expression
+		switch p := from.Parent().(type) {
+		case *Vector:
+			siblings = []Expression{p.X, p.Y, p.Z}
+		case *Quaternion:
+			siblings = []Expression{p.X, p.Y, p.Z, p.S}
+		default:
+			return conflictsBeforePosition(from, impure)
+		}
+		for _, q := range siblings {
+			if q != nil && Node(q) != from && impure(q) {
+				return true
+			}
+		}
+		from = from.Parent()
+	}
+}
+
+// structCompWrite reports whether b -- a `structvar.Field.component` -- is
+// being assigned through, and returns the assignment if so.  A temp is a COPY,
+// so a write to it would be lost; rewriteStructCompWrite reads, modifies and
+// writes the field back instead.
+func structCompWrite(b *Binop) (*Binop, bool) {
+	w, ok := b.Parent().(*Binop)
+	if !ok || Node(w.Left) != Node(b) {
+		return nil, false
+	}
+	if w.Op != '=' && !assignment[w.Op] {
+		return nil, false
+	}
+	return w, true
+}
+
+// rewriteStructCompWrite lowers `s.V.x = e` (and the compound forms) into the
+// read-modify-write the field's list representation requires:
+//
+//	vector __v = s.V;
+//	__v.x = e;
+//	s.V = __v;
+//
+// The write-back is what makes this different from the read case, and it is why
+// the assignment must be a statement of its own: the rewrite spans three
+// statements, so an assignment that is an OPERAND -- `f(s.V.x = 1.0)` -- or a
+// for clause, which holds an expression and not a statement, has nowhere to put
+// them and is refused (E3040).
+//
+// A right-hand side that is not syntactically pure is captured FIRST, in a
+// float temp of its own.  SL evaluates an assignment's right-hand side before
+// the store, so an `e` that writes s must be able to see its own effect in the
+// value written back; capturing `s.V` before running `e` would silently discard
+// it.  The component slot is a float, so a float temp is exactly the coercion
+// the assignment itself would perform.  A pure `e` needs none of this and gets
+// the two-statement form.
+func (s *Script) rewriteStructCompWrite(b *Binop, ref *StructFieldRef, ftype KeyWord, w *Binop) bool {
+	comp := b.Right.(*LValue)
+	as, ok := w.Parent().(*AStatement)
+	if !ok {
+		return refuseStructComp(ref, comp, true, "where the assignment is not a statement of its own -- its value is used, or it is a for clause -- because the read-modify-write it lowers to needs three statements")
+	}
+	block, anchor := sliceEnclosingStmt(w)
+	if block == nil || anchor != Statement(as) {
+		return refuseStructComp(ref, comp, true, "here: there is no enclosing block to declare it in")
+	}
+	if !indexIsSimpleMath(w.Right) {
+		rsrc := declareTempBefore(block, anchor, w.yy, FLOAT, w.Right)
+		w.Right = &LValue{yy: w.yy, Type: FLOAT, Name: rsrc.Name, Source: rsrc}
+	}
+	src := declareTempBefore(block, anchor, b.yy, ftype, ref)
+	tmp := func() *LValue {
+		return &LValue{yy: b.yy, Type: ftype, Name: src.Name, Source: src}
+	}
+	b.Left = tmp()
+	insertStmtAfter(block, anchor, &AStatement{yy: b.yy, Node: &Binop{
+		yy:    b.yy,
+		Op:    '=',
+		Left:  ref.Clone().(*StructFieldRef),
+		Right: tmp(),
+	}})
+	return true
+}
+
+// structCompRepeatsEval reports whether hoisting out to the enclosing statement
+// would change how many times the hoisted expression runs.  A loop condition
+// and a for-post clause run once per iteration; the statement they belong to
+// runs once, so a temp declared in front of it is pinned at the entry value.
+// (A BARE loop body is not one of these -- sliceEnclosingStmt gives it a block
+// of its own, inside the loop, where the temp is re-evaluated correctly.)
+func structCompRepeatsEval(n Node) bool {
+	for cur := n; cur != nil; cur = cur.Parent() {
+		p := cur.Parent()
+		if p == nil {
+			return false
+		}
+		switch t := p.(type) {
+		case *While:
+			if Node(t.Expr) == cur {
+				return true
+			}
+		case *Do:
+			if Node(t.Expr) == cur {
+				return true
+			}
+		case *For:
+			if Node(t.Expr2) == cur || Node(t.Expr3) == cur {
+				return true
+			}
+		case *Block:
+			return false
+		}
+	}
+	return false
+}
+
+// refuseStructComp reports the one position-dependent refusal this lowering
+// has, naming the remedy the author can apply where the compiler cannot: the
+// hand-written temp.  A write needs the write-back spelled out too -- "assign
+// it to a local" alone would silently drop the assignment -- so the remedy
+// varies with `write` while the report stays at a single origin.  Always
+// returns false, so a caller can `return` it.
+func refuseStructComp(ref *StructFieldRef, comp *LValue, write bool, why string) bool {
+	remedy := fmt.Sprintf("assign %v to a local variable first and use that variable's .%s",
+		ref, comp.Name)
+	if write {
+		remedy = fmt.Sprintf("read %v into a local variable, set its .%s, and assign the local back to %v",
+			ref, comp.Name, ref)
+	}
+	comp.yy.Errorf(E3040,
+		"%v.%s: a component of a struct field needs a variable base, and one cannot be synthesized %s; %s",
+		ref, comp.Name, why, remedy)
+	return false
 }
 
 // lowerStructRead replaces a StructFieldRef read with an llList2X call.

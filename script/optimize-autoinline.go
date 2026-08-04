@@ -949,7 +949,7 @@ func autoEffectsBeforeCall(c *Call) bool {
 // `j++` argument temp above the statement makes it read 4 instead of 1.
 // A nil writes map restores the plain side-effect-only question.
 func autoConflictsBeforeCall(c *Call, writes map[string]bool) bool {
-	conflicts := func(q Expression) bool {
+	return conflictsBeforePosition(c, func(q Expression) bool {
 		if autoHasSideEffect(q) {
 			return true
 		}
@@ -962,9 +962,22 @@ func autoConflictsBeforeCall(c *Call, writes map[string]bool) bool {
 			}
 		}
 		return false
-	}
-	var child Node = c
-	for parent := c.Parent(); parent != nil; child, parent = parent, parent.Parent() {
+	})
+}
+
+// conflictsBeforePosition is autoConflictsBeforeCall's walk, with the test for
+// "this sibling is a problem" supplied by the caller.  It answers a question
+// two lowerings ask: if the work at position `from` were moved to the front of
+// its enclosing statement, would it cross anything?  It reports true when some
+// expression that SL evaluates BEFORE `from` satisfies conflicts.
+//
+// The second caller is expandStructFieldComponents, which hoists a struct field
+// into a temp: its conflict test is syntactic purity (indexIsSimpleMath),
+// because it runs in Translate where autoHasSideEffect's call classification is
+// not yet reliable.
+func conflictsBeforePosition(from Node, conflicts func(Expression) bool) bool {
+	child := from
+	for parent := from.Parent(); parent != nil; child, parent = parent, parent.Parent() {
 		switch p := parent.(type) {
 		case *Call:
 			// Arguments evaluate left-to-right; the dispatch runs after.
