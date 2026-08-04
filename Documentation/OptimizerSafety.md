@@ -1162,7 +1162,7 @@ In LSL the base of a component access (`v.x`, `r.s`) must be an addressable
 variable.  `<1,2,3>.x` is a **syntax error** -- the parser rejects it
 ("unexpected PERIOD") -- and so is `llGetPos().y`.  Any pass that substitutes a
 value for a variable read therefore must never put a non-lvalue (a literal or a
-compound expression) into a field-access base.  Three substitution sites had to
+compound expression) into a field-access base.  Four substitution sites had to
 be made field-aware:
 
 - **Inline (`optimize-autoinline.go`)** substitutes a simple-variable argument by
@@ -1179,10 +1179,25 @@ be made field-aware:
 - **Write-once-constant propagation (`optimize-vars.go` `CheckVars`)** mirrors
   `FoldWriteChains`: a constant value substituted at a field-base read is folded
   to the component (`foldGetField`) instead of producing `<lit>.field`.
+- **Stencil instantiation (`optimize-stencil.go` `stampStencil`)** substitutes
+  the bound constant for a const-formal reference.  Inside a stencil body the
+  formal is not in scope, so `.base.z` is one of the deferred `Binop '.'` shapes
+  the section above describes, and the substitution runs BEFORE
+  `ResolveFieldRefs` -- which found a `*Vector` where it expects an `*LValue`
+  and handed the node back untouched, emitting `<1.0, 2.0, 3.0>.z`.
+  `resolveConstFieldRef` (optimize-expand-struct.go) folds the component out
+  there instead.  This one is unlike the three above in two ways: the fold is
+  mandatory rather than an optimization -- there is no source form to fall back
+  to -- and it therefore belongs in **Translate**, not Optimize.  Constant
+  folding hid it in the default mode, so only `--noopt` ever saw it (C16).  A
+  temp is not needed here because a stencil argument and a stencil default are
+  both required to be constants (E4058, E4043).
 
 The class is easy to miss because a `RESULT:` simulation runs the in-memory AST,
 where `<1,2,3>.x` evaluates fine; the bug only shows in the emitted **text**, so
-it is an `OUTPUT:` regression.  Covered in `test-inline-field-base`.
+it is an `OUTPUT:` regression -- or, for the stencil case, a `RESULT:` whose
+no-optimize half fails to re-parse.  Covered in `test-inline-field-base` and
+`test-deferred-field-refs`.
 
 ### $egnar (reverse $range) decrements at the body top, not the loop post-step
 

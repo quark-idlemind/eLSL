@@ -17,8 +17,8 @@
 // `.base.z` parses as a deferred field access (the formal is not in scope inside
 // the stencil body), and stampStencil then substitutes the bound CONSTANT for the
 // formal, so by the time ResolveFieldRefs runs the Left operand is a *Vector.
-// See the SKIP case at the end: what the pass does with it is wrong under
-// no-optimize.
+// resolveConstFieldRef folds the component out there -- see the cases at the end
+// of this file, which are C16.
 
 NAME:	rotation member spelled w, on a global the function has not seen yet
 INPUT:
@@ -47,10 +47,11 @@ INPUT:
 ERROR:
 	4:21 E2006: invalid type list in arr.A
 
-// The Left operand is a *Vector, not an LValue, because the stencil formal was
-// substituted before this pass ran.  ResolveFieldRefs declines to touch it and
-// the constant folder collapses `<1,2,3>.z` to 3 -- which is the right ANSWER,
-// but only because the optimizer is on.  OUTPUT, not RESULT: see the SKIP case.
+// C16.  The Left operand is a *Vector, not an LValue, because the stencil formal
+// was substituted before this pass ran.  ResolveFieldRefs used to decline to
+// touch it, and only the constant folder -- which no-optimize does not run --
+// collapsed `<1,2,3>.z` to 3.  The pass folds it itself now, so this OUTPUT is
+// what Translate produces before any optimization, not what the folder rescued.
 NAME:	stencil const formal used as a vector component
 INPUT:
 	$stencil st(vector .base = <1.0, 2.0, 3.0>) {
@@ -70,14 +71,13 @@ OUTPUT:
 	    }
 	}
 
-// BUG (filed in this group's results as G06-1).  The same script under
-// `#pragma no-optimize` does not compile: ResolveFieldRefs leaves the
-// substituted constant as the base of a component access, so Translate emits
-// `<1.000000, 2.000000, 3.000000>.z`, which is not LSL, and elslc reports
-// E1043 "generated code failed to re-parse".  RESULT compiles the input twice,
-// once with no-optimize, so this case is the assertion that both halves work.
-// The OUTPUT case above pins what the compiler does TODAY; delete this SKIP
-// when the pass folds (or rejects) a non-lvalue component base.
+// The other half of C16 (filed by the G06 coverage agent as G06-1).  The same
+// script under `#pragma no-optimize` used to emit
+// `return <1.000000, 2.000000, 3.000000>.z;`, which is not LSL -- a component
+// access needs an addressable base -- so elslc's own re-parse guard reported
+// "generated code failed to re-parse", and with the guard off (its default) the
+// invalid script shipped at exit 0.  RESULT compiles the input twice, once with
+// no-optimize, so this case is the assertion that both halves work.
 NAME:	no-optimize must also handle a substituted stencil formal component
 INPUT:
 	$stencil st(vector .base = <1.0, 2.0, 3.0>) {
@@ -87,4 +87,84 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)Magic.get()); } }
 RESULT:
 	3.000000
-SKIP:
+
+// A rotation formal takes the same path, and .s is the component only a rotation
+// has -- it exercises the *Quaternion arm rather than the *Vector one.
+NAME:	stencil const formal used as a rotation component
+INPUT:
+	$stencil st(rotation .base = <1.0, 2.0, 3.0, 4.0>) {
+	    float .get() { return .base.s; }
+	}
+	st(Magic);
+	default { state_entry() { llOwnerSay((string)Magic.get()); } }
+OUTPUT:
+	float Magic__get() {
+	    return 4;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)Magic__get());
+	    }
+	}
+RESULT:
+	4.000000
+
+// The component-name check has to happen on the substituted-constant path too.
+// Before C16 the pass returned before reaching it, the bare `w` survived as an
+// LValue, and CheckUndefined reported it as "w: undefined" -- a message about a
+// variable the author never wrote.  Asserted on the code because the parse-time
+// spelling of the same mistake is E0018 at a different site.
+NAME:	bad vector component on a stencil const formal
+INPUT:
+	$stencil st(vector .base = <1.0, 2.0, 3.0>) {
+	    float .get() { return .base.w; }
+	}
+	st(Magic);
+	default { state_entry() { llOwnerSay((string)Magic.get()); } }
+ERROR:
+	E3012: vector element must be x, y, or z, not w
+
+NAME:	bad rotation component on a stencil const formal
+INPUT:
+	$stencil st(rotation .base = <1.0, 2.0, 3.0, 4.0>) {
+	    float .get() { return .base.w; }
+	}
+	st(Magic);
+	default { state_entry() { llOwnerSay((string)Magic.get()); } }
+ERROR:
+	E3013: rotation element must be x, y, z, or s, not w
+
+// A component access on a type that has no components.  The same message the
+// variable-base form gives ("invalid type string in s.z", above), with the
+// substituted VALUE standing in for the name the substitution consumed -- which
+// is the thing the author has to look at, since the formal is bound at the
+// instantiation and not at the use.  It used to reach the type checker instead
+// and come out as "string . float: invalid type combination".
+NAME:	component access on a string stencil const formal
+INPUT:
+	$stencil st(string .base = "hi") {
+	    float .get() { return .base.z; }
+	}
+	st(Magic);
+	default { state_entry() { llOwnerSay((string)Magic.get()); } }
+ERROR:
+	E2007: invalid type string in "hi".z
+
+// Writing through a substituted formal is a write to a constant.  With the
+// optimizer on the folder made that visible (`3.0 = 9.0`) and BasicChecks
+// refused it; with the optimizer off nothing folded and the refusal never fired,
+// so the internal re-parse error was all the author got.  The fold now happens
+// in Translate, so both modes give the same answer -- this case pins the
+// no-optimize one.
+NAME:	assigning through a stencil const formal component, optimizer off
+INPUT:
+	#pragma no-optimize
+	$stencil st(vector .base = <1.0, 2.0, 3.0>) {
+	    float .get() { .base.z = 9.0; return .base.z; }
+	}
+	st(Magic);
+	default { state_entry() { llOwnerSay((string)Magic.get()); } }
+ERROR:
+	E3009: cannot assign to a constant

@@ -1,5 +1,7 @@
 package script
 
+import "fmt"
+
 // ResolveStructArrayRefs fills in the StructName of the struct-array
 // expressions the parser deliberately leaves unresolved: arr[i].field
 // (a StructFieldRef with a non-nil Index) and $find(arr, Field: value)
@@ -83,6 +85,7 @@ func (s *Script) ResolveFieldRefs() {
 		}
 		lval, ok := b.Left.(*LValue)
 		if !ok {
+			resolveConstFieldRef(b, field)
 			return true
 		}
 		src := lval.yy.Lookup(lval.Name)
@@ -138,15 +141,8 @@ func (s *Script) ResolveFieldRefs() {
 			lval.Type = src.Node.GetType()
 		}
 		switch lval.Type {
-		case VECTOR:
-			if field.Name != "x" && field.Name != "y" && field.Name != "z" {
-				field.yy.Errorf(E3012, "vector element must be x, y, or z, not %s", field.Name)
-			}
-			field.Type = FLOAT
-		case QUATERNION:
-			if field.Name != "x" && field.Name != "y" && field.Name != "z" && field.Name != "s" {
-				field.yy.Errorf(E3013, "rotation element must be x, y, z, or s, not %s", field.Name)
-			}
+		case VECTOR, QUATERNION:
+			checkComponentName(&field.yy, lval.Type, field.Name)
 			field.Type = FLOAT
 		case LIST:
 			// Struct singleton field var.Field (an array would have parsed as
@@ -163,10 +159,87 @@ func (s *Script) ResolveFieldRefs() {
 				StructName: structName,
 			})
 		default:
-			lval.yy.Errorf(E2007, "invalid type %v in %s.%s", lval.Type, lval.Name, field.Name)
+			badFieldBase(&lval.yy, lval.Type, lval.Name, field.Name)
 		}
 		return true
 	})
+}
+
+// checkComponentName rejects a component name the base type does not have.
+// Both bases ResolveFieldRefs can meet -- a variable and a substituted constant
+// -- ask this same question, so it lives here rather than being spelled twice:
+// a diagnostic code names ONE origin (see diagnostics.go), and duplicating the
+// test would need duplicate codes for the identical mistake.
+//
+// t is VECTOR or QUATERNION; anything else has no components and is
+// badFieldBase's business.
+func checkComponentName(yy *yySymType, t KeyWord, name string) {
+	switch t {
+	case VECTOR:
+		if name != "x" && name != "y" && name != "z" {
+			yy.Errorf(E3012, "vector element must be x, y, or z, not %s", name)
+		}
+	case QUATERNION:
+		if name != "x" && name != "y" && name != "z" && name != "s" {
+			yy.Errorf(E3013, "rotation element must be x, y, z, or s, not %s", name)
+		}
+	}
+}
+
+// badFieldBase reports `base.field` on a type that has no such field.  base is
+// how the base should be named back to the author: the variable's name where
+// there is one, and the substituted value's own text where there is not.
+func badFieldBase(yy *yySymType, t KeyWord, base, field string) {
+	yy.Errorf(E2007, "invalid type %v in %s.%s", t, base, field)
+}
+
+// resolveConstFieldRef resolves a deferred `X.field` whose base X is no longer
+// an LValue by the time ResolveFieldRefs runs.  One shape reaches it: a stencil
+// const formal used as a vector or rotation component.
+//
+//	$stencil st(vector .base = <1.0, 2.0, 3.0>) {
+//	    float .get() { return .base.z; }
+//	}
+//
+// `.base` is not in scope inside the stencil body, so the parser parks
+// `.base.z` as the deferred Binop '.' this pass resolves -- and stampStencil
+// substitutes the BOUND CONSTANT for the formal before the pass runs, so the
+// Left operand is a *Vector, not an *LValue.
+//
+// Handing the node back untouched (which is what this used to do) emits
+// `<1.0, 2.0, 3.0>.z`, which is not LSL: a component access needs an
+// addressable base, and Second Life's own parser refuses `<1,2,3>.x` outright.
+// With the optimizer on, constant folding collapsed the same node later and hid
+// it, so valid eLSL compiled by default and failed under --noopt (C16).  This is
+// the fourth site in the "a substituted field base must stay an lvalue" family;
+// the other three synthesize a temp because their base is an arbitrary
+// expression, but a stencil argument and a stencil default are both required to
+// be constants (E4058, E4043), so folding the component out is enough here.
+//
+// The fold is constEval's, not a private copy, so the value this emits under
+// --noopt is bit-for-bit the one the optimizer produces for the same node --
+// including the float32 slot narrowing a vector component carries.  constEval
+// declining is not "leave it alone": it means the component name or the base
+// type is wrong, and saying so here is what keeps `.base.w` reporting E3012
+// rather than letting the bare `w` LValue survive to CheckUndefined as
+// "w: undefined".
+func resolveConstFieldRef(b *Binop, field *LValue) {
+	if c := constEval(b); c != nil {
+		Replace(b, cloneExpr(c))
+		return
+	}
+	base := constEval(b.Left)
+	if base == nil {
+		base = b.Left
+	}
+	switch base.(type) {
+	case *Vector:
+		checkComponentName(&field.yy, VECTOR, field.Name)
+	case *Quaternion:
+		checkComponentName(&field.yy, QUATERNION, field.Name)
+	default:
+		badFieldBase(&field.yy, b.Left.GetType(), fmt.Sprint(b.Left), field.Name)
+	}
 }
 
 // ExpandStructs lowers all $struct declarations, variables, literals, and
