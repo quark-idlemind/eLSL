@@ -370,6 +370,46 @@ func (s *Script) ExpandStructs() {
 	// VariableDecl lowering clears the StructName / IsArray fields.
 	s.scaleStructArraySlices()
 
+	// A lowering that REPORTS instead of lowering returns false and leaves its
+	// node in the tree, deliberately: nothing else below knows how to lower it,
+	// and the pass bails at the end anyway.  But the loop re-walks, so the next
+	// iteration finds that same node and says the same thing again -- once per
+	// iteration remaining, which is a fact about the rest of the file and not
+	// about the mistake.  Two unrelated compound assignments ahead of a bad
+	// field name turned two copies of its message into three (C32).
+	//
+	// reported is the memory that makes each of these come out once.  It is
+	// keyed by NODE rather than by (position, message) on purpose: two $stencil
+	// instances stamp two copies of one mistake and each copy is a real one, so
+	// what the author sees is the stencil's position twice -- exactly what every
+	// other diagnostic in a stencil body already prints.
+	//
+	// NOT shared with expandStructFieldComponents' `refused` map, which is the
+	// same shape over a different set.  That one records "do not retry", and its
+	// members include nodes that declined WITHOUT reporting precisely so that
+	// lowerStructRead here reports them; one map for both would swallow those.
+	reported := map[Node]bool{}
+
+	// lowerOnce runs one lowering attempt on n and reports whether it changed
+	// the tree.  An attempt that reported is not made again.  The error count is
+	// what separates "declined and said so" from the several arms that decline
+	// SILENTLY -- a compound operator the grammar already expanded, a field type
+	// that has no ++ at all -- which must stay retryable, since another arm is
+	// expected to lower or report those on a later visit.
+	lowerOnce := func(n Node, lower func() bool) bool {
+		if reported[n] {
+			return false
+		}
+		before := len(s.yy.lex.errors)
+		if lower() {
+			return true
+		}
+		if len(s.yy.lex.errors) != before {
+			reported[n] = true
+		}
+		return false
+	}
+
 	// Loop until the tree is fully lowered.  Expanding a compound-assign
 	// creates new StructFieldRef nodes that need another pass.
 	for {
@@ -384,7 +424,7 @@ func (s *Script) ExpandStructs() {
 				if !ok || vd.StructName == "" {
 					return true
 				}
-				if s.lowerStructVarDecl(vd) {
+				if lowerOnce(vd, func() bool { return s.lowerStructVarDecl(vd) }) {
 					anyChange = true
 					s.needsReparent = true
 				}
@@ -393,14 +433,19 @@ func (s *Script) ExpandStructs() {
 			case DepthFirst, LeafNode:
 				switch t := n.(type) {
 				case *StructLiteral:
-					// Standalone literal (e.g., RHS of list +=).
-					if t.StructName == "" {
-						t.yy.Errorf(E4009, "$struct literal without type name")
-						return true
-					}
-					lowered := s.buildStructList(t, false)
-					if lowered != nil {
+					if lowerOnce(t, func() bool {
+						// Standalone literal (e.g., RHS of list +=).
+						if t.StructName == "" {
+							t.yy.Errorf(E4009, "$struct literal without type name")
+							return false
+						}
+						lowered := s.buildStructList(t, false)
+						if lowered == nil {
+							return false
+						}
 						Replace(t, lowered)
+						return true
+					}) {
 						anyChange = true
 					}
 				case *Binop:
@@ -410,11 +455,11 @@ func (s *Script) ExpandStructs() {
 					}
 					switch {
 					case t.Op == '=':
-						if s.lowerStructWrite(t, ref) {
+						if lowerOnce(t, func() bool { return s.lowerStructWrite(t, ref) }) {
 							anyChange = true
 						}
 					case assignment[t.Op]:
-						if s.expandStructCompoundAssign(t, ref) {
+						if lowerOnce(t, func() bool { return s.expandStructCompoundAssign(t, ref) }) {
 							anyChange = true
 						}
 					}
@@ -437,7 +482,9 @@ func (s *Script) ExpandStructs() {
 					if !isIncDec {
 						return true
 					}
-					if s.lowerStructIncDec(n, op, ref) || s.lowerStructRead(ref) {
+					if lowerOnce(n, func() bool {
+						return s.lowerStructIncDec(n, op, ref) || s.lowerStructRead(ref)
+					}) {
 						anyChange = true
 						s.needsReparent = true
 					}
@@ -447,7 +494,7 @@ func (s *Script) ExpandStructs() {
 					if structWritesThrough(t) {
 						return true
 					}
-					if s.lowerStructRead(t) {
+					if lowerOnce(t, func() bool { return s.lowerStructRead(t) }) {
 						anyChange = true
 					}
 				case *StructFind:
@@ -456,11 +503,11 @@ func (s *Script) ExpandStructs() {
 					if _, ok := t.Parent().(*StructFindBind); ok {
 						return true
 					}
-					if s.lowerStructFind(t) {
+					if lowerOnce(t, func() bool { return s.lowerStructFind(t) }) {
 						anyChange = true
 					}
 				case *StructFindBind:
-					if s.lowerStructFindBind(t) {
+					if lowerOnce(t, func() bool { return s.lowerStructFindBind(t) }) {
 						anyChange = true
 					}
 				}

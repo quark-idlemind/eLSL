@@ -1,0 +1,191 @@
+package script
+
+import (
+	"io"
+	"testing"
+)
+
+// ExpandStructs lowers in a loop -- expanding a compound assignment creates new
+// StructFieldRef nodes that need another pass -- and a lowering that REPORTS
+// instead of lowering leaves its node in the tree, because nothing below knows
+// how to lower it.  Before C32 the loop therefore found that node again on every
+// remaining iteration and said the same thing again each time, so the number of
+// copies of one message was a fact about the REST of the file: the two-line
+// repro printed twice, and two unrelated `s.N += 1;` ahead of it made it three.
+//
+// This is the guard for that, and it cannot be a test_cases case: `ERROR:` lines
+// are substring assertions (script/Testing.md), so a case that asserts "struct S
+// has no field" is satisfied by the first copy and stays green with the defect
+// fully restored.  Counting is the whole point here, so the check is in Go.
+//
+// Every diagnostic in the table is fatal, so what the defect cost was noise
+// rather than correctness -- but a user reading five copies of one sentence at
+// three positions goes looking for four more mistakes that do not exist.
+//
+// The counts are per DIAGNOSTIC CODE, not per line of output, because several of
+// these inputs legitimately produce more than one message: an undeclared struct
+// type is resolved independently by the declaration (E4010), by the literal in
+// its initializer (E4014) and by the read (E4016), and each of those is a
+// separate site reporting once.  Collapsing those three into one is a different
+// question (U15's second half) and is deliberately NOT asserted away here -- the
+// table records what each site currently emits, so a change to any of it is
+// visible rather than silent.
+
+// diagCounts compiles src and returns how many times each diagnostic code was
+// reported.
+func diagCounts(t *testing.T, src string, pragmas ...string) map[int]int {
+	t.Helper()
+	p := New(nil)
+	p.Pragmas = pragmas
+	r := p.Parse(io.Discard, "test", []byte(src))
+	got := map[int]int{}
+	for _, e := range r.Errors {
+		got[e.Code]++
+	}
+	return got
+}
+
+func TestStructDiagnosticsReportedOnce(t *testing.T) {
+	const decl = "$struct S {\n    N integer\n}\n$struct S s;\n"
+
+	for _, tt := range []struct {
+		name string
+		src  string
+		want map[int]int
+	}{{
+		// C32's repro, verbatim.
+		name: "read of a field the struct does not have",
+		src:  decl + "default { state_entry() { llOwnerSay((string)s.Q); } }",
+		want: map[int]int{E4017: 1},
+	}, {
+		// The same mistake with two unrelated compound assignments ahead of
+		// it.  Each of those costs the loop an extra iteration, and before the
+		// fix each extra iteration cost the user another copy of the message.
+		// This is the case that separates "reported once" from "reported once
+		// per iteration": without the fix it prints three times.
+		name: "compound assignments ahead of the bad read do not multiply it",
+		src: decl + `default { state_entry() {
+			s.N += 1;
+			s.N += 2;
+			llOwnerSay((string)s.Q);
+		} }`,
+		want: map[int]int{E4017: 1},
+	}, {
+		name: "write to a field the struct does not have",
+		src:  decl + "default { state_entry() { s.Q = 1; llOwnerSay(\"x\"); } }",
+		want: map[int]int{E4020: 1},
+	}, {
+		name: "++ of a field the struct does not have",
+		src:  decl + "default { state_entry() { s.Q++; llOwnerSay(\"x\"); } }",
+		want: map[int]int{E4017: 1},
+	}, {
+		// Reported once even before C32, because lowerStructIncDec declines and
+		// the read below it then succeeds, which changes the node's shape.  In
+		// the table so that a rearrangement of that arm cannot quietly make it
+		// repeat like its neighbours did.
+		name: "++ used for its value",
+		src:  decl + "default { state_entry() { llOwnerSay((string)(s.N++)); } }",
+		want: map[int]int{E3031: 1},
+	}, {
+		name: "assignment through a struct array index with side effects",
+		src: `$struct S {
+    N integer
+}
+$struct S []a = { $struct S{N: 1} };
+integer i;
+integer z = (a[i++].N = 5);
+default { state_entry() { llOwnerSay((string)z); } }`,
+		want: map[int]int{E4021: 1},
+	}, {
+		name: "compound assignment through a struct array index with side effects",
+		src: `$struct S {
+    N integer
+}
+$struct S []a = { $struct S{N: 1} };
+integer i;
+integer z = (a[i++].N += 5);
+default { state_entry() { llOwnerSay((string)z); } }`,
+		want: map[int]int{E4022: 1},
+	}, {
+		// Three sites resolve "Unknown" and each reports once: the declaration,
+		// the literal in its initializer, and the read.  Before C32 the read's
+		// copy alone appeared three times, for five lines in all.
+		name: "read of an array declared with an undeclared struct type",
+		src: `#pragma enhanced
+$struct P {
+    X integer
+    Y integer
+}
+$struct Unknown []pts = { $struct Unknown{X: 1} };
+default { state_entry() { llOwnerSay((string)pts[0].X); } }`,
+		want: map[int]int{E4010: 1, E4014: 1, E4016: 1},
+	}, {
+		name: "$find on a field the struct does not have",
+		src: `#pragma enhanced
+$struct P {
+    X integer
+}
+$struct P []u;
+default { state_entry() { list e = $find(u, Q: 1); llOwnerSay((string)e); } }`,
+		want: map[int]int{E4028: 1},
+	}, {
+		name: "two-target $find on a field the struct does not have",
+		src: `#pragma enhanced
+$struct P {
+    X integer
+}
+$struct P []u;
+default { state_entry() { integer i; list e; i, e = $find(u, Q: 1); llOwnerSay((string)i + (string)e); } }`,
+		want: map[int]int{E4032: 1},
+	}, {
+		// Two mistakes in one statement.  Neither stops the other, and neither
+		// multiplies the other: before the fix this printed four lines, the two
+		// messages interleaved in loop-iteration order.
+		name: "two different struct mistakes each report once",
+		src:  decl + "default { state_entry() { llOwnerSay((string)s.Q); s.R = 1; } }",
+		want: map[int]int{E4017: 1, E4020: 1},
+	}, {
+		// TWO, not one, and that is the right answer: `st(A); st(B);` stamps two
+		// independent copies of the body, so there are two distinct bad nodes
+		// that happen to share the stencil's source position.  Any other
+		// diagnostic in a stencil body prints twice for the same reason -- an
+		// undefined function in this same body does -- so suppressing by
+		// (position, message) here would make struct diagnostics behave unlike
+		// every other kind.  This is what fixes the count of ITERATIONS without
+		// also hiding the count of INSTANCES: before the fix it printed four.
+		name: "one mistake in a stencil stamped twice reports once per stamp",
+		src: decl + `$stencil st(integer .base = 1) {
+    integer .Chan;
+    .Go() { llOwnerSay((string)s.Q); .Chan = .base; }
+}
+st(A);
+st(B);
+default { state_entry() { A__Go(); } }`,
+		want: map[int]int{E4017: 2},
+	}} {
+		t.Run(tt.name, func(t *testing.T) {
+			// Both modes: the loop that duplicated runs in Translate, ahead of
+			// the optimizer, so -O off must not change the count either.
+			for _, mode := range []struct {
+				name    string
+				pragmas []string
+			}{
+				{"default", nil},
+				{"no-optimize", []string{"no-optimize"}},
+			} {
+				got := diagCounts(t, tt.src, mode.pragmas...)
+				for code, want := range tt.want {
+					if got[code] != want {
+						t.Errorf("%s: E%d reported %d times, want %d (all codes: %v)",
+							mode.name, code, got[code], want, got)
+					}
+				}
+				for code, n := range got {
+					if _, ok := tt.want[code]; !ok {
+						t.Errorf("%s: unexpected E%d, reported %d times", mode.name, code, n)
+					}
+				}
+			}
+		})
+	}
+}
