@@ -720,12 +720,22 @@ type Event struct {
 	ElideEmpty bool
 }
 
+// ElidesToNothing reports whether String will print nothing for e -- the `%'
+// marker asked for the handler to disappear once its body was empty, and it is.
+//
+// Split out of String so that CheckEmptyStates can ask the same question of the
+// tree it is about to hand to the printer.  The two must not drift: a state
+// every one of whose handlers elides prints as `default {\n}', which is not a
+// form LSL has (SL answers "Syntax error"), and the whole point of that check is
+// to predict this predicate exactly.
+func (e *Event) ElidesToNothing() bool {
+	return e.ElideEmpty && (e.Body == nil || len(e.Body.Statements) == 0)
+}
+
 func (e *Event) String() string {
 	var b strings.Builder
-	if e.ElideEmpty {
-		if len(e.Body.Statements) == 0 {
-			return ""
-		}
+	if e.ElidesToNothing() {
+		return ""
 	}
 
 	fmt.Fprintf(&b, "%s(", e.Name)

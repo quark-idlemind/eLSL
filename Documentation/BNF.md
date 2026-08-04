@@ -384,7 +384,7 @@ default_state ::= 'default' '{' state_body '}'
 
 named_state   ::= 'state' IDENTIFIER '{' state_body '}'
 
-state_body    ::= { event_handler }
+state_body    ::= event_handler { event_handler }
 
 event_handler ::= IDENTIFIER '(' ')' block
                 | IDENTIFIER '(' function_params ')' block
@@ -394,6 +394,12 @@ event_handler ::= IDENTIFIER '(' ')' block
 
 The optional `%` prefix marks a handler as elidable: if the body is empty
 after optimization, the handler is removed from the output entirely.
+
+A state must contain at least one handler -- Second Life refuses `default { }`
+and `state two { }` with a syntax error -- and that applies to what is EMITTED,
+not only to what is written: eliding the last handler out of a state is an
+error, not an empty state.  Any handler satisfies the rule; it need not be
+`state_entry`.
 
 ---
 

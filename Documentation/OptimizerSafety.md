@@ -1568,6 +1568,66 @@ work behind the pragma, check the guard still bites: remove `lex.optimize()`
 from `recheck` and confirm `TestReparseSemanticChecks` fails.  A gated guard
 that never runs and a working guard look identical from a green suite.
 
+#### The asymmetry is a blind spot, and it has shipped a defect (C18)
+
+The suite forces the guard on and the shipping CLI leaves it off.  That is two
+different compilers, and for one whole class of bug the suite sees the good
+outcome while the user gets the bad one: **elslc emits invalid LSL, the suite
+reports `internal error: generated code failed to re-parse` and goes red only if
+nothing asserts it -- and the user gets those bytes at exit 0.**
+
+C18 is the worked example.  `default { %state_entry() { } }` printed
+
+    default {
+    }
+
+which SL refuses with `(1, 0) : ERROR : Syntax error`.  The re-parse caught it,
+so the behaviour was pinned by a test case whose `ERROR:` section read `generated
+code failed to re-parse` -- a green suite, a released compiler, and silent bad
+output in the field.  The fix was not to change the guard but to write the check
+the guard was standing in for (`CheckEmptyStates`, `optimize-states.go`), placed
+*before* `verifyGenerated` so the same diagnostic comes out in both
+configurations.
+
+The rule that follows: **a test case may not assert `generated code failed to
+re-parse` unless its own INPUT contains `#pragma verify-output`.**  Without the
+pragma the case is asserting the suite's configuration rather than the
+compiler's, and the thing it pins is invisible to every user.
+`test-expand-alias-len-andif` does it the right way -- the pragma is in the
+INPUT, so `go test -verify-output=false` still exercises it.  The four T26 cases
+in `test-global-init-infinity` do not, and are a live instance of the same
+blind spot: `float BAD_FLOAT = 1e3000;` still emits `(float)"inf"` at exit 0.
+
+#### What turning it on by default would cost, measured
+
+Measured 2026-08-03 on this Mac, so the next person does not have to guess.
+
+*Cost.*  It is close to a second compile, because it is: one more full front-end
+run, including the built-in scope setup, which does not scale with the input.
+
+| input | guard off | guard on |
+| --- | --- | --- |
+| 1-line script | 10.2 ms | 19.6 ms |
+| 1123-line script (`HUD Parser v3.4.4.lsl`) | 31 ms | 52 ms |
+| 2245-line script (`Magic Lightboard.lsl`) | 41 ms | 61 ms |
+| `go test ./script -count=1` | 52 s | 60-70 s |
+
+That is +50% to +90% of compile time, not the ~6% an older note in `lex.go`
+claimed; the perf work that made the passes cheaper made the fixed-cost re-parse
+a proportionally larger share, so re-measure before quoting a number.
+
+*False positives -- the actual reason it is opt-in (see cd6ac43).*  419 real
+scripts compiled with the guard on and off produced identical results: 302 clean
+and 113 with ordinary errors in both, and **zero** re-parse failures either way.
+The whole case suite passes with it forced on.  That is evidence, not proof: the
+corpus is one author's, and the known false-positive class is eLSL features
+judged as standard LSL, which such a corpus exercises thinly.
+
+The cheap half of the cost looks removable -- a 1-line script pays 9.4 ms for a
+re-parse of one line, which is nearly all `initScope` populating the builtin
+table a second time.  Sharing that between the two runs would make "on by
+default" a much easier argument.  Nobody has tried it.
+
 #### It runs BEFORE renaming
 
 `Optimize` calls `verifyGenerated` immediately before `ShrinkNames`, and that

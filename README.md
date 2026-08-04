@@ -2520,6 +2520,23 @@ state_entry() {
 This is useful in library files that provide a default handler which may
 reduce to nothing after inlining or constant folding.
 
+A state cannot be left with no handlers.  Second Life has no such form --
+`default { }` and `state two { }` are both a syntax error there -- so eliding
+the last handler out of a state is refused:
+
+```
+default { %state_entry() { } }
+    default has no handlers left: state_entry was elided because its body is
+    empty, and SL refuses a state with no handler in it; drop the `%' from a
+    handler default should keep
+```
+
+Any handler satisfies the rule, not just `state_entry`: `default { timer() { }
+}` is a legal script.  Note also that eliding an empty `touch_start`, `touch`,
+`touch_end` or `money` handler is not behaviour-preserving -- their presence is
+what sets the object's touch cursor and Pay option -- which is why `%` is opt-in
+per handler.
+
 ### Preserved Comment Lines
 
 A comment line that begins with `//@` at column 1 is passed through to the

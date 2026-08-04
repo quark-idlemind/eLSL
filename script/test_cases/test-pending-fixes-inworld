@@ -117,14 +117,13 @@ ERROR:
 // `default { }` written by hand is refused identically.
 //
 // elslc's own emitted-code re-parse DOES catch this -- and it is off in the
-// shipping CLI, which is why it reached a release.  So this case passes today
-// in the suite (where verify-output is forced on) and fails for a user.  It is
-// here as the assertion a fix should satisfy in BOTH configurations: the error
-// should come from the pass that emptied the state, not from a self-check that
-// most compiles do not run.
+// shipping CLI, which is why it reached a release.  So this case passed in the
+// suite (where verify-output is forced on) and failed for a user.  It is here as
+// the assertion the fix satisfies in BOTH configurations: the error now comes
+// from CheckEmptyStates, on the finished tree, not from a self-check that most
+// compiles do not run.  FIXED -- the rest of the matrix is in test-state-checks.
 NAME:	a state emptied by elision should be refused before it is printed
 INPUT:
 	default { %state_entry() { } }
 ERROR:
 	has no handlers left
-SKIP:

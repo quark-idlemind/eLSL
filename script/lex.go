@@ -570,10 +570,14 @@ var forceVerify bool
 // this compile produced.
 //
 // pretty-print FORCES it on, and this is deliberately not the same trade T21
-// made for everything else.  T21 chose opt-in because an ordinary compile paid
-// ~6% for a self-check whose false-positive population was unknown, and a false
-// positive refuses a script that is perfectly good.  Neither half of that
-// applies here.  --pp is an explicit, rare, user-invoked operation whose ENTIRE
+// made for everything else.  T21 chose opt-in because the guard's
+// false-positive population was unknown and a false positive refuses a script
+// that is perfectly good, and because an ordinary compile paid for a self-check
+// it did not ask for.  (The "~6%" this comment used to quote for that second
+// half is stale: measured 2026-08-03 the guard costs +50% to +90% of compile
+// time, the passes below it having got cheaper while the re-parse did not.  See
+// Documentation/OptimizerSafety.md 7.5 for the table.)  Neither half of the
+// trade applies here.  --pp is an explicit, rare, user-invoked operation whose ENTIRE
 // contract is "the output is the input, reformatted": verification is not an
 // extra check on top of that contract, it IS the contract, and the cost lands
 // on someone who asked for one file to be reformatted.  The false-positive

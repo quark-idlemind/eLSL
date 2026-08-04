@@ -253,6 +253,7 @@ func (s *Script) Translate() (okay bool) {
 		// the raw $error(...) leak into the output.
 		s.ShieldStateChanges()
 		s.CheckStates()
+		s.CheckEmptyStates()
 		s.CheckDeprecated()
 		s.CheckStateAfterCall()
 		s.RejectErrorsNoOpt()
@@ -422,6 +423,15 @@ func (s *Script) Optimize() {
 	// returns that satisfy SL's syntactic all-paths-return check, and an
 	// earlier run would just have them swept back out.
 	s.TerminateFallThroughFunctions()
+	// Before verifyGenerated, not beside CheckStates at the end.  A state every
+	// one of whose handlers elided is exactly the miscompile the re-parse guard
+	// catches, and when that guard is on it reports first, bails, and the tail
+	// checks never run -- so the author would get "internal error: generated
+	// code failed to re-parse" instead of a message naming the state and the
+	// handler to un-mark.  Nothing between here and the emitter can empty a
+	// handler or fill one, so this tree answers the question as well as the
+	// final one does.  See CheckEmptyStates.
+	s.CheckEmptyStates()
 	// Check the program the passes above produced BEFORE any renaming: with
 	// #pragma shrink-names the identifiers are all about to be renamed apart,
 	// which hides every scope collision an over-eager transform can create.

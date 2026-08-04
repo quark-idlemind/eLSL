@@ -1,5 +1,7 @@
 package script
 
+import "strings"
+
 // CheckStates validates every `state X;` against what Second Life will actually
 // compile.  Both rules below were mapped by probing the live grid on
 // 2026-07-27 -- scripts written straight into a script slot, bypassing lslcomp,
@@ -94,6 +96,109 @@ func (s *Script) CheckStates() {
 		}
 		return true
 	})
+}
+
+// CheckEmptyStates refuses a state that is about to be printed with no handlers
+// in it.
+//
+// LSL has no such form.  Measured on the live grid 2026-08-03: a hand-written
+// `default { }' is refused with `(0, 10) : ERROR : Syntax error', and so are the
+// exact bytes elslc used to emit for it --
+//
+//	default {
+//	}                                     (1, 0) : ERROR : Syntax error
+//	state two {
+//	}                                     (7, 0) : ERROR : Syntax error
+//
+// -- so the rule is "a state needs at least one handler", not "a state needs
+// state_entry": `default { timer() { } }' compiles.
+//
+// elslc's own grammar already refuses the hand-written form (state_body has no
+// empty production), which left exactly one way to reach it: the `%' marker.
+// `%state_entry() { }' asks for the handler to be dropped once its body is
+// empty, and when it was the state's only handler the emitter printed a state
+// with nothing in it, at exit 0, with no diagnostic -- silent output SL will not
+// accept.  That is defect C18.
+//
+// # Why here and not in a pass named "elide"
+//
+// There is no such pass to hook.  Handler elision is decided by the PRINTER --
+// Event.String returns "" for an ElideEmpty handler whose body came out empty --
+// so the earliest moment the question can be answered is on a tree that no
+// further pass will change the answer for.  Asking Event.ElidesToNothing rather
+// than re-deriving its condition is what keeps the prediction honest.
+//
+// Called from two places, both after the last pass that can empty a handler or
+// fill one: just before verifyGenerated on the optimized path, and beside
+// CheckStates in Translate's no-optimize branch (which has no verifyGenerated of
+// its own; the guard site there is LSLParse.verify, after Parse).
+//
+// BEFORE verifyGenerated, not after, and not at the very end beside CheckStates.
+// An emptied state is exactly the miscompile the emitted-code re-parse catches,
+// so when that guard is on it reports first, bails, and every tail check is
+// skipped -- the author would get "internal error: generated code failed to
+// re-parse" and a position in the generated text.  Ordering this ahead of it is
+// what makes the SAME message come out whether the guard is on or off.
+//
+// And it is deliberately not left to that guard at all: it is opt-in (see
+// verifyOutputEnabled) and off in the shipping CLI, so it fired for the test
+// suite and never for a user -- which is how this reached a release.  A check on
+// the tree also has what the re-parse cannot have: the name of the state, and of
+// the handlers whose elision emptied it.
+func (s *Script) CheckEmptyStates() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	if s.States == nil {
+		return
+	}
+
+	for _, st := range s.States.States {
+		var elided []string
+		kept := 0
+		if st.Events != nil {
+			for _, e := range st.Events.Events {
+				if e.ElidesToNothing() {
+					elided = append(elided, e.Name)
+					continue
+				}
+				kept++
+			}
+		}
+		if kept > 0 {
+			continue
+		}
+
+		label := "state " + st.Name
+		remedy := "drop the `%' from a handler this state should keep, or delete the state"
+		if st.Name == "default" {
+			label = "default"
+			remedy = "drop the `%' from a handler default should keep -- a script cannot do without its default state"
+		}
+
+		// One report site: a code names one origin (see diagnostics.go), so the
+		// wording is assembled rather than branched over two Errorf calls.
+		msg := label + " has no handlers left"
+		switch len(elided) {
+		case 0:
+			// The state arrived here with no handlers at all.  The grammar
+			// cannot build that -- state_body has no empty production, and
+			// nothing appends to or removes from Events.Events -- but the
+			// printer would emit the same broken state for it, so say the fact
+			// and skip the blame: with no `%' to point at there is no remedy to
+			// name and naming one would send the reader looking for a marker
+			// that is not there.
+			remedy = ""
+		case 1:
+			msg += ": " + elided[0] + " was elided because its body is empty"
+		default:
+			msg += ": " + strings.Join(elided, ", ") + " were elided because their bodies are empty"
+		}
+		msg += ", and SL refuses a state with no handler in it"
+		if remedy != "" {
+			msg += "; " + remedy
+		}
+		st.yy.Errorf(E3024, "%s", msg)
+	}
 }
 
 // shieldedFromStateCheck reports whether sw sits under a construct SL's

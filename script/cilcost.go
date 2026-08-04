@@ -1139,7 +1139,7 @@ func (s *Script) CILScriptCost() *ScriptCILCost {
 				if e.Body == nil {
 					continue
 				}
-				if e.ElideEmpty && len(e.Body.Statements) == 0 {
+				if e.ElidesToNothing() {
 					continue
 				}
 				ec := CILEventCost(s, state, e)

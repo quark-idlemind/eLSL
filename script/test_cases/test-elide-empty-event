@@ -1,26 +1,28 @@
-// Current behaviour of the `%` empty-event elision, pinned.
+// The `%` empty-event elision, and the state it must not empty.
 //
-// Measured in live Second Life 2026-08-02 (LOCAL/inworld-tasks/S4-results.md):
+// Measured in live Second Life 2026-08-02 (LOCAL/inworld-tasks/S4-results.md)
+// and re-confirmed 2026-08-03 (task C18):
 //
 //   * `default { }` is `(1, 0) : ERROR : Syntax error` in SL, and so is
 //     `state two { }` -- a state with no handlers at all is not a state.
 //   * a state with ONE handler is fine whatever the handler is, including an
 //     empty `state_entry()` and including a handler that is not state_entry.
+//     So the rule is "a state needs a handler", NOT "a state needs state_entry".
 //
 // So eliding the LAST handler out of a state produces a file Second Life will
-// not compile, and elslc does exactly that today.
+// not compile.  elslc used to do exactly that, at exit 0 with no diagnostic:
+// the elision is done by the PRINTER (Event.String returns "" for a `%` handler
+// whose body came out empty), so nothing on the way there had an opinion about
+// the state it left behind.  CheckEmptyStates now asks, on the finished tree,
+// what the printer is about to do.
 //
-// The suite runs with the emitted-code guard forced on, so here the fault
-// surfaces as an INTERNAL ERROR -- which is the right shape of complaint from
-// a compiler that has emitted invalid code, and is what the first two cases
-// pin.  It is not what a user sees: `verify-output` is off in the shipping
-// CLI, so `elslc --norc` prints `default {\n}` and exits 0, and SL refuses it.
-// The cases asserting a proper diagnostic instead are in test-pending-fixes,
-// marked SKIP.
-//
-// The third case is the safe shape and is correct: the state keeps a handler,
-// so the output is valid LSL.  It is here beside the other two because the
-// difference between them is the whole of the rule.
+// The first two cases used to pin the bad output through the INTERNAL ERROR the
+// re-parse guard raised, and that they did is the point of the whole task.  The
+// suite forces that guard on and the shipping CLI leaves it off, so the fault
+// surfaced here as a compiler self-check and in the field as bytes SL rejects at
+// exit 0 -- the suite could not see the bug it was meant to catch.
+// CheckEmptyStates runs BEFORE verifyGenerated precisely so the same message
+// comes out in either configuration.
 //
 // The elision is NOT behaviour-preserving even in the safe shape when the
 // handler is a touch handler or `money`: measured in SL, an EMPTY touch_start,
@@ -30,15 +32,17 @@
 // why the `%` prefix is opt-in and why an automatic pass must never touch
 // those four names.  See S4-results.md.
 
-NAME:	current-not-desirable: eliding the only handler of default emits default { }
+NAME:	eliding the only handler of default is refused
 INPUT:
 	default {
 		%state_entry() { }
 	}
 ERROR:
-	generated code failed to re-parse
+	default has no handlers left
+	state_entry was elided because its body is empty
+	drop the `%' from a handler default should keep
 
-NAME:	current-not-desirable: eliding the only handler of a named state emits state two { }
+NAME:	eliding the only handler of a named state is refused
 INPUT:
 	default {
 		state_entry() { state two; }
@@ -47,7 +51,47 @@ INPUT:
 		%state_entry() { }
 	}
 ERROR:
-	generated code failed to re-parse
+	state two has no handlers left
+	state_entry was elided because its body is empty
+	or delete the state
+
+// Every elided handler is named, so an author with several marked does not have
+// to guess which one to un-mark.
+NAME:	a state that elides several handlers names all of them
+INPUT:
+	default {
+		state_entry() { state two; }
+	}
+	state two {
+		%timer() { }
+		%touch_start(integer n) { }
+	}
+ERROR:
+	state two has no handlers left
+	timer, touch_start were elided because their bodies are empty
+
+// The author need not have WRITTEN the body empty: `%` says "elide once this is
+// empty", and here the optimizer is what empties it.  Same diagnostic, and it
+// still names the handler to un-mark.
+NAME:	a handler the optimizer empties elides the same way
+INPUT:
+	default {
+		%state_entry() { integer x = 1; }
+	}
+ERROR:
+	default has no handlers left
+	state_entry was elided because its body is empty
+
+// The check has to run on the no-optimize path too.  Nothing else is elided
+// there -- but this elision is the printer's, and the printer runs regardless.
+NAME:	an emptied state is refused under no-optimize as well
+INPUT:
+	#pragma no-optimize
+	default {
+		%state_entry() { }
+	}
+ERROR:
+	default has no handlers left
 
 NAME:	eliding a handler out of a state that keeps another is fine
 INPUT:
@@ -59,3 +103,25 @@ OUTPUT:
 	default {
 		state_entry() { llOwnerSay("hi"); }
 	}
+
+// The surviving handler need not be state_entry -- the half of the rule S4's
+// entry did not say.
+NAME:	the surviving handler need not be state_entry
+INPUT:
+	default {
+		%state_entry() { }
+		timer() { llOwnerSay("t"); }
+	}
+OUTPUT:
+	default {
+		timer() { llOwnerSay("t"); }
+	}
+
+// The hand-written form, which the grammar already refuses -- state_body has no
+// empty production.  Pinned so the refusal is not quietly relaxed later, which
+// would reopen this from the other end.
+NAME:	a state written empty by hand is refused by the grammar
+INPUT:
+	default { }
+ERROR:
+	syntax error: unexpected '}'
