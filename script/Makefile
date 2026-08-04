@@ -35,8 +35,19 @@ FAKE=./generators/fake/fake.go
 GENERATE=./generators/generate/generate.go
 TYPES=./generators/types/types.go
 
+# goyacc is PINNED, and not taken from $PATH.  A goyacc older than x/tools
+# v0.10 emits `[...]int' parser tables where a current one emits `[...]int16';
+# both work, but regenerating with the wrong one rewrites 300 lines of tables
+# that have nothing to do with the grammar change being made.  That is how an
+# edit to grammar.y becomes unreviewable, and it is why the $char(0) hole in a
+# $const initializer went unfixed once already -- see C14.
+#
+# Verified 2026-08-04: this command reproduces the committed grammar.go byte for
+# byte from an unchanged grammar.y.
+GOYACC = go run golang.org/x/tools/cmd/goyacc@v0.48.0
+
 grammar.go: grammar.y
-	@goyacc -o grammar.gox grammar.y
+	@$(GOYACC) -o grammar.gox grammar.y
 	@sed -e 's,		//,//,' -e 's,line yaccpar,,' < grammar.gox | gofmt > grammar.go
 	@rm -f grammar.gox
 

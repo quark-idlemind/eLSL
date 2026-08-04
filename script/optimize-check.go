@@ -70,15 +70,16 @@ func checkCharZero(n Node) {
 // Translate BEFORE ExpandLen, which is what folds $char, and before any
 // optimization, which is what folds llChar.
 //
-// ONE HOLE REMAINS, and it is deliberate rather than overlooked: a $const
-// initializer is folded by the PARSER (grammar.y's `assignment` production
-// calls constEval, which reaches constEvalCall), so `$const NUL = llChar(0);`
-// has already become "" before this or any other pass can see the call.
-// Closing it needs a checkCharZero($3) call in that production -- see C14's
-// report.  It is not closed here because reporting from constEvalCall instead
-// would fire for a zero the OPTIMIZER derived (an inlined argument), which
-// --noopt could not see, and a diagnostic that depends on the optimizer is the
-// C13 shape.
+// It does not see a $const initializer, which is folded by the PARSER
+// (grammar.y's `assignment` production calls constEval, so `$const NUL =
+// llChar(0);' has become "" before any pass runs).  That case is covered by a
+// checkCharZero call in the production itself, which is why this is a plain
+// function and not only a method.
+//
+// Reporting from constEvalCall would have covered both in one place and is
+// wrong: it also fires for a zero the OPTIMIZER derived by substituting an
+// inlined argument, which --noopt cannot see, and a diagnostic that depends on
+// the optimizer is the C13 shape.  See LowerCharZero for what happens to those.
 func (s *Script) CheckCharZero() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()

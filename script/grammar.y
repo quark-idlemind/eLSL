@@ -1685,6 +1685,10 @@ assignment
 	: identifier '=' expression 
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		// Before constEval, which folds the call away: a $const initializer is
+		// the one place a llChar(0) is evaluated by the PARSER, so no later
+		// pass can see it (C14).
+		checkCharZero($3)
 		v := constEval($3)
 		if v == nil {
 			yyDollar[3].Errorf(E0008, "consts must be constants: %T", $3)
@@ -1699,6 +1703,7 @@ assignment
 			$$ = &NoStatement{yy: yyDollar[1]}
 			break
 		}
+		checkCharZero($4)
 		v := constEval($4)
 		if v == nil {
 			yyDollar[4].Errorf(E0009, "consts must be constants: %T", $4)

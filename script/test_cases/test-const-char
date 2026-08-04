@@ -3,12 +3,10 @@ NAME: const-llchar
 // parse time.  llChar(0) is "" (SL semantics), and results are usable
 // in further const arithmetic.
 //
-// EMPTY is CURRENT BEHAVIOUR, NOT DESIRABLE, and this case is the one to update
-// when it changes.  llChar(0) is refused everywhere else (C14, test-charzero),
-// but a $const initializer is folded by the PARSER -- grammar.y's `assignment`
-// production calls constEval -- so the call is gone before checkCharZero, or any
-// other pass, can see it.  Closing it means calling checkCharZero on the
-// initializer expression there, in grammar.y.
+// llChar(0) is NOT among them: it is refused here as everywhere else (C14).
+// A $const initializer is folded by the PARSER -- grammar.y's `assignment`
+// production calls constEval -- so no pass can see the call, and the refusal
+// lives in that production.  The separate case below is the guard.
 INPUT:
 	$const SEP = llChar(1);
 	$const A = llChar(65);
@@ -16,18 +14,15 @@ INPUT:
 	$const N = llOrd("Q", 0);
 	$const NEG = llOrd("Qz", -1);
 	$const OOB = llOrd("Q", 5);
-	$const EMPTY = llChar(0);
 	default {
 	    state_entry() {
 	        llOwnerSay((string)llOrd(SEP, 0) + ":" + (string)llStringLength(SEP));
 	        llOwnerSay(A + AB + (string)N + ":" + (string)NEG + ":" + (string)OOB);
-	        llOwnerSay((string)llStringLength(EMPTY));
 	    }
 	}
 RESULT:
 	1:1
 	AAB81:122:0
-	0
 
 NAME: const-llchar-tab-rejected
 // llChar(9)/llChar(13) cannot fold into a literal (stringLiteralSafe);
@@ -37,3 +32,15 @@ INPUT:
 	default { state_entry() { llOwnerSay(T); } }
 ERROR:
 	consts must be constants
+
+NAME: const-llchar-zero-refused
+// The $const path is the one place a llChar(0) never reaches a pass: constEval
+// folds it at parse time.  grammar.y's `assignment' production asks
+// checkCharZero before folding, so this is refused like every other spelling
+// (C14) rather than silently becoming "".
+INPUT:
+	$const NUL = llChar(0);
+	default { state_entry() { llOwnerSay("[" + NUL + "]"); } }
+ERROR:
+	E3026
+	an LSL string cannot hold
