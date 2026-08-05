@@ -166,7 +166,7 @@ type Test struct {
 	Name     string
 	Skip     bool
 	SkipName string // the name SKIP: carried, "" if it carried none
-	NoParse  bool // true if the result is not expected to parse
+	NoParse  bool   // true if the result is not expected to parse
 	Input    string
 	Output   string
 	Errors   []string
