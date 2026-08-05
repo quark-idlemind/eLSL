@@ -8,8 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-
-	yindent "github.com/pborman/indent"
 )
 
 // These are used
@@ -20,15 +18,12 @@ var (
 	StatementInterface       Statement
 )
 
-// formatMu serializes writes to the package-level Newline/Space/Indent vars
-// from concurrent (*LSLParse).Parse calls (Option B).
+// formatMu serializes whole-script renders.  It once covered the layout
+// vars too; those are per-compile values now (see emitLayout) and this lock
+// is down to its one remaining job, emitGlobalInit -- the last piece of
+// render state that is still package-level and still TOGGLED mid-render.
+// Its comment says why that flag cannot simply be read from the tree.
 var formatMu sync.Mutex
-
-var Indent = "    "
-
-func indent(i interface{}) string {
-	return yindent.String(Indent, fmt.Sprintf("%v", i))
-}
 
 // Inherit copies standard values from t to n if they are not already set in n.
 func Inherit(t, n Node) {

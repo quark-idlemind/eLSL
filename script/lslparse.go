@@ -17,11 +17,12 @@ import (
 // Safe to call Parse concurrently on different *LSLParse instances.
 // Not safe to call Parse concurrently on the same instance.
 //
-// Note: Result.Script.String() reads the package-level Newline, Indent,
-// and Space variables.  When a single goroutine calls Parse and then
-// immediately stringifies the result, no race occurs.  Concurrent parses
-// with different formatting settings may race on these variables; see
-// LSLParse.Newline/Indent/Space for details.
+// The formatting settings below are copied INTO the parse at its start and
+// travel with the resulting tree, so Result.Script.String() prints with the
+// settings that Parse was given even if a peer goroutine is parsing something
+// else with different ones.  (They used to be copied to package variables,
+// which is why the rule was once "use identical settings or serialize"; see
+// emitLayout for what replaced them.)
 type LSLParse struct {
 	// Definitions for built-in functions, events, and constants.
 	// Set by New(); required.
@@ -33,12 +34,10 @@ type LSLParse struct {
 	Defines     []Define
 	ImportPaths []string
 
-	// Output formatting.  These values are also written to the package-level
-	// Newline, Indent, and Space variables at the start of each Parse call
-	// so that AST String() methods (called after Parse returns) can read
-	// them.  Two concurrent Parse calls with different formatting settings
-	// may race on those package-level vars; use identical settings or
-	// serialize such calls.
+	// Output formatting.  applyConfig copies these into the lexer's
+	// emitLayout at the start of each Parse call, and every AST String()
+	// reads them back from the tree it is printing (layoutOf), so two
+	// concurrent parses with different settings do not interfere.
 	Indent  string // default "    "
 	Newline string // default "\n"
 	Space   string // default " "
@@ -62,16 +61,6 @@ func New(defs *definitions.Definitions) *LSLParse {
 
 // Parse parses input as LSL source.  See LSLParse for concurrency rules.
 func (p *LSLParse) Parse(output io.Writer, path string, input []byte) Result {
-	// Write formatting settings to package-level vars so that AST
-	// String() methods (called after Parse returns) can read them.
-	// formatMu serializes concurrent writes from different goroutines.
-	// See the concurrency note in the LSLParse doc comment.
-	formatMu.Lock()
-	Newline = p.Newline
-	Indent = p.Indent
-	Space = p.Space
-	formatMu.Unlock()
-
 	// newLexer loads defs from cache when nil, preserving the old behaviour
 	// for callers that pass nil Definitions (e.g. internal EncodeData).
 	lex := newLexer(output, path, input, p.Definitions)
@@ -412,9 +401,9 @@ func (x *yyLex) applyConfig(p *LSLParse) {
 	x.verbose = p.Verbose
 	x.showDebug = p.ShowDebug
 	x.importPaths = p.ImportPaths
-	x.indent = p.Indent
-	x.newline = p.Newline
-	x.space = p.Space
+	// The one write of x.layout that a compile makes; see emitLayout for why
+	// nothing after this point may make another.
+	x.layout = emitLayout{indent: p.Indent, newline: p.Newline, space: p.Space}
 }
 
 // adoptLanguage configures lex to re-check text that `from` produced under
@@ -466,9 +455,13 @@ func (x *yyLex) applyLexConfig(from *yyLex) {
 	x.verbose = from.verbose
 	x.showDebug = from.showDebug
 	x.importPaths = from.importPaths
-	x.indent = from.indent
-	x.newline = from.newline
-	x.space = from.space
+	// The whole layout, so a re-check prints its own tree the way the compile
+	// that produced the text printed it.  The lineDebug flag inside it is
+	// always false here: FormatAttributed restores it before its result is
+	// handed to newLexer, so an attribution re-parse is configured from a
+	// lexer that is no longer in line-debug mode -- which is what it wants,
+	// since it is READING directives, not writing them.
+	x.layout = from.layout
 }
 
 // verifyGenerated is the emitted-code guard, run from Optimize immediately

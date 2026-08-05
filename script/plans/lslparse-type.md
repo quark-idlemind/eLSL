@@ -410,6 +410,16 @@ have been migrated to method-call form.
 
 ### 3.5 Phase 5: Stringification — the Newline/Indent/Space problem
 
+DONE (task I1).  Option B shipped as the interim it was described as, and
+`go test -race ./script` reported it on every run from then on; Option A has
+now replaced it.  What landed differs from the sketch below in one detail: the
+layout is a value (`emitLayout`, `script/layout.go`) on the **yyLex**, not on
+the Script, so no `lex.script` back-pointer was needed -- there is exactly one
+lexer per tree, and every node already points at it.  `layoutOf(n)` is the
+`formatConfig` helper below; its fallback is a `defaultLayout` constant rather
+than package vars, because the package vars are gone.  Option C, threading the
+config through every `String()`, is still rejected for the reason given.
+
 `Result.Script.String()` is called from `main.go:331` *after* `Parse`
 returns.  At that point we no longer hold a `*yyLex`, but the AST
 nodes still need `Newline`/`Indent`/`Space` to format themselves.

@@ -331,7 +331,7 @@ type input struct {
 }
 
 func (i input) String() string {
-	return indent(fmt.Sprintf("%s:%d:%d[%d] %s\n", i.path, i.line, i.col, i.i, i.data[i.i:]))
+	return indentDiagnostic(fmt.Sprintf("%s:%d:%d[%d] %s\n", i.path, i.line, i.col, i.i, i.data[i.i:]))
 }
 
 const (
@@ -420,9 +420,11 @@ type yyLex struct {
 	verbose     bool
 	showDebug   bool
 	importPaths []string
-	indent      string
-	newline     string
-	space       string
+
+	// layout is the emitted-text shape for this compile.  Every String() in
+	// the package reaches it through layoutOf, so it must not change once
+	// lexing has begun; see emitLayout.
+	layout emitLayout
 
 	// yySymType the literal constructors below stamp their nodes with (see
 	// True/One/ZeroInt/End64K/EmptyStr).
@@ -867,6 +869,11 @@ func newLexer(output io.Writer, path string, data []byte, defs *definitions.Defi
 		definitions:  defs,
 		eventSources: map[string]*Source{},
 		output:       output,
+		// applyConfig/applyLexConfig overwrite this the moment a caller has
+		// settings to copy in.  It is set here so that a lexer built without
+		// either -- internal EncodeData, and the direct newLexer calls in
+		// tests -- still prints ordinary LSL rather than one unbroken line.
+		layout: defaultLayout,
 	}
 	// Copy the package-level keyword tables so that per-parse pragma
 	// mutations ("enhanced", "$keyword", "-$keyword") do not bleed across
@@ -1063,7 +1070,7 @@ func (e Error) String() string {
 	data, i := trimInput(e.Input, e.Index)
 	loc := " at EOF"
 	if len(e.Input) > 0 {
-		loc = indent(fmt.Sprintf("\n----\n%s<ERROR>%s\n----", data[:i], data[i:]))
+		loc = indentDiagnostic(fmt.Sprintf("\n----\n%s<ERROR>%s\n----", data[:i], data[i:]))
 	}
 	loc = ""
 	if e.Code == ENone {

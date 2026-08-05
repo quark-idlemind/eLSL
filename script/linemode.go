@@ -6,17 +6,6 @@ import (
 	"strings"
 )
 
-// lineDebug, when true, makes formatNode prefix every AST node rendered with
-// the %v verb by a `#path`/`#line` directive pointing at the node's original
-// source location.  Combined with the newline-heavy formatting locate() sets
-// up, this puts each node on its own line preceded by its origin, so that
-// re-parsing the generated code attributes a syntax error to the original line
-// of source that produced it.  See (*LSLParse).locate.
-//
-// It is guarded by formatMu together with the Newline/Space/Indent package
-// vars, since all four are read by String()/Format during rendering.
-var lineDebug bool
-
 // formatNode is the single rendering hook shared by every node's generated
 // Format method (see generators/generate/generate.go).  Because the generated
 // methods make each node satisfy fmt.Formatter, every %v/%s render of a node --
@@ -31,7 +20,7 @@ func formatNode(f fmt.State, verb rune, n Node) {
 	s := n.String()
 	// Only tag nodes that actually contribute text: elided globals and other
 	// empty nodes would otherwise emit a directive with nothing after it.
-	if lineDebug && verb == 'v' && strings.TrimSpace(s) != "" {
+	if verb == 'v' && layoutOf(n).lineDebug && strings.TrimSpace(s) != "" {
 		io.WriteString(f, lineTag(n))
 	}
 	io.WriteString(f, s)
@@ -44,22 +33,35 @@ func formatNode(f fmt.State, verb rune, n Node) {
 // directives let a reader -- or a re-parse in enhanced (non-standard) mode --
 // map every generated construct back to the source line it came from.
 //
-// The layout is forced to one node per line (Newline/Space "\n", no Indent)
-// because the lexer only recognizes a `#` directive at the start of a line.
-// The lineDebug flag and those layout vars are package-level and read by
-// Format/String during rendering, so the swap is serialized under formatMu and
-// restored via defer -- a panic inside String() on a malformed AST cannot leave
-// the globals flipped or the mutex held.
+// The layout is forced to one node per line, no indent, every node tagged --
+// the lexer only recognizes a `#` directive at the start of a line, so a
+// directive can only be emitted by a layout that gives each node a line of its
+// own.  (lineDebug rode along beside Newline/Space/Indent as a fourth package
+// variable, with the same race and the same lock.  It is a field of emitLayout
+// now, because it is switched on by the same swap as the layout it depends on
+// and has exactly the same lifetime.)
+//
+// Forcing it writes THIS COMPILE's layout, not a package variable -- a
+// concurrent render of another script is unaffected, which is the whole reason
+// emitLayout exists -- but it is still a write to state the tree being printed
+// reads, so it is restored by defer: a panic inside String() on a malformed
+// AST (and locate calls this on trees already known to be malformed) must not
+// leave the compile stuck in line-debug mode.
+//
+// formatMu is still taken, for emitGlobalInit and nothing else; see the
+// comment on that variable.  bytes(), not String(), because Script.Bytes takes
+// the same lock and would deadlock.
 func FormatAttributed(s *Script) string {
+	if s == nil {
+		return ""
+	}
 	formatMu.Lock()
-	savedNewline, savedSpace, savedIndent, savedDebug := Newline, Space, Indent, lineDebug
-	Newline, Space, Indent, lineDebug = "\n", "\n", "", true
-	defer func() {
-		Newline, Space, Indent, lineDebug = savedNewline, savedSpace, savedIndent, savedDebug
-		formatMu.Unlock()
-	}()
-	// bytes(), not String(): formatMu is already held here and Script.Bytes
-	// takes it too.
+	defer formatMu.Unlock()
+	if lex := s.yy.lex; lex != nil {
+		saved := lex.layout
+		lex.layout = emitLayout{indent: "", newline: "\n", space: "\n", lineDebug: true}
+		defer func() { lex.layout = saved }()
+	}
 	return string(s.bytes())
 }
 
@@ -87,6 +89,7 @@ func lineTag(n Node) string {
 	if yy.line <= 0 {
 		return ""
 	}
+	nl := layoutOf(n).newline
 	return fmt.Sprintf("%s#path %q%s#line %d%s",
-		Newline, yy.file, Newline, yy.line-1, Newline)
+		nl, yy.file, nl, yy.line-1, nl)
 }

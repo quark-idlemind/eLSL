@@ -161,15 +161,16 @@ func pastes(l, r byte) bool {
 	return false
 }
 
-// opSep returns the separator to place between adjacent emitted pieces a and b.
-// It is the usual Space, except that in space-stripped output (Space == "") it
-// forces a single space where the boundary would otherwise paste into one token
-// (see pastes) -- the parenthesisation in operandString/unaryOperand guards
-// against RE-ASSOCIATION, but two operators printed flush against each other are
-// a purely lexical hazard that needs a space, not a paren.
-func opSep(a, b string) string {
-	if Space != "" || a == "" || b == "" {
-		return Space
+// opSep returns the separator to place between adjacent emitted pieces a and b
+// under layout l.  It is l's ordinary space, except that in space-stripped
+// output (l.space == "") it forces a single space where the boundary would
+// otherwise paste into one token (see pastes) -- the parenthesisation in
+// operandString/unaryOperand guards against RE-ASSOCIATION, but two operators
+// printed flush against each other are a purely lexical hazard that needs a
+// space, not a paren.
+func opSep(l emitLayout, a, b string) string {
+	if l.space != "" || a == "" || b == "" {
+		return l.space
 	}
 	if pastes(a[len(a)-1], b[0]) {
 		return " "

@@ -49,27 +49,22 @@ func (s VStatus) String() string {
 	}
 }
 
-// Newline, Space, and Indent are read by AST String() methods after Parse
-// returns.  They are written by (*LSLParse).Parse at the start of each parse
-// call; concurrent writes from different goroutines are serialized by
-// formatMu.  See the Option B note in lslparse.go.
-var Newline = "\n"
-var Space = " "
-
 // emitGlobalInit is set while a GLOBAL variable's initializer is being printed
 // (see Script.bytes).  SL's grammar for a global initializer admits only
 // literals, names, and aggregates of those -- a cast there is a syntax error --
 // so FloatConstant.String must not use its byte-saving `((float)-x)` spelling
 // at global scope.
 //
-// Unlike Newline/Space/Indent, which are written once per Parse and then only
-// read, this one is TOGGLED mid-render.  Two goroutines stringifying different
-// scripts would interleave those writes even with identical formatting
-// settings -- the mitigation the LSLParse doc offers for the other three --
-// and the flag would leak across, emitting the cast into a global initializer
-// (a syntax error SL refuses) or dropping it from a function body (a wasted
-// byte).  So Script.Bytes holds formatMu for the whole render; that is the
-// lock that covers this variable.
+// It is the one piece of render state still at package scope.  The layout
+// (emitLayout) moved onto the compile because it is settled ONCE and then only
+// read, so a node can be asked which layout it belongs to; this flag is
+// TOGGLED mid-render, per global, and answers a question about WHERE IN THE
+// RENDER the printer currently is, which no node can be asked.  Two goroutines
+// stringifying different scripts would interleave those writes and the flag
+// would leak across, emitting the cast into a global initializer (a syntax
+// error SL refuses) or dropping it from a function body (a wasted byte).  So
+// Script.Bytes holds formatMu for the whole render; that is the lock that
+// covers this variable, and the only thing left that formatMu covers.
 var emitGlobalInit bool
 
 // a walkFn is called when walking the tree.  A walkFn is called exactly once
@@ -201,7 +196,7 @@ func (s *AStatement) String() string {
 	if _, ok := s.Node.(Statement); ok {
 		return s.Node.String()
 	}
-	return fmt.Sprintf("%v;%s"+Newline, s.Node, s.ProvComment())
+	return fmt.Sprintf("%v;%s"+layoutOf(s).newline, s.Node, s.ProvComment())
 }
 
 func (s *AStatement) variableStatus(uid UniqueID) VStatus {
@@ -253,7 +248,8 @@ func (b *Binop) String() string {
 		left := operandString(b.Left, b.Op, false)
 		op := b.Op.String()
 		right := operandString(b.Right, b.Op, true)
-		return left + opSep(left, op) + op + opSep(op, right) + right
+		l := layoutOf(b)
+		return left + opSep(l, left, op) + op + opSep(l, op, right) + right
 	}
 }
 func (b *Binop) variableStatus(uid UniqueID) (vs VStatus) {
@@ -313,20 +309,21 @@ func (b *Block) String() string {
 	// inner block's parent is the wrapper, not the If, and asking it split
 	// "} else" across two lines.
 	outer := b
+	l := layoutOf(b)
 	b = getBlock(b)
 	var buf strings.Builder
-	fmt.Fprint(&buf, "{"+prov+Newline)
+	fmt.Fprint(&buf, "{"+prov+l.newline)
 	for _, s := range b.Statements {
-		fmt.Fprintf(&buf, "%v", indent(s))
+		fmt.Fprintf(&buf, "%v", l.indented(s))
 	}
 	i, ok := outer.parent.(*If)
 	switch {
 	case !ok:
-		fmt.Fprint(&buf, "}"+prov+Newline)
+		fmt.Fprint(&buf, "}"+prov+l.newline)
 	case i.Body == Node(outer) && i.Else != nil:
-		fmt.Fprint(&buf, "}"+Space)
+		fmt.Fprint(&buf, "}"+l.space)
 	default:
-		fmt.Fprint(&buf, "}"+prov+Newline)
+		fmt.Fprint(&buf, "}"+prov+l.newline)
 	}
 	return buf.String()
 }
@@ -348,11 +345,12 @@ type Break struct {
 func (*Break) amStatement() {}
 func (b *Break) String() string {
 	// This should not be called as we should have changed all breaks into jumps already.
+	nl := layoutOf(b).newline
 	if b.Label == "" {
 		// We probably do not have a lable to assign yet.
-		return "jump NO_LABEL;" + Newline
+		return "jump NO_LABEL;" + nl
 	}
-	return fmt.Sprintf("jump %s;"+Newline, b.Label)
+	return fmt.Sprintf("jump %s;"+nl, b.Label)
 }
 
 type Continue struct {
@@ -364,10 +362,11 @@ type Continue struct {
 func (*Continue) amStatement() {}
 func (c *Continue) String() string {
 	// This should not be called as we should have changed all continues into jumps already.
+	nl := layoutOf(c).newline
 	if c.Label == "" {
-		return "jump NO_LABEL;" + Newline
+		return "jump NO_LABEL;" + nl
 	}
-	return fmt.Sprintf("jump %s;"+Newline, c.Label)
+	return fmt.Sprintf("jump %s;"+nl, c.Label)
 }
 
 type Call struct {
@@ -409,10 +408,11 @@ func (c *Call) String() string {
 		return c.Expr.String()
 	}
 	var b strings.Builder
+	sp := layoutOf(c).space
 	fmt.Fprintf(&b, "%s(", emitName(c.Name))
 	for i, p := range c.Parameters {
 		if i != 0 {
-			fmt.Fprint(&b, ","+Space)
+			fmt.Fprint(&b, ","+sp)
 		}
 		fmt.Fprintf(&b, "%v", p)
 	}
@@ -528,7 +528,9 @@ type Comment struct {
 }
 
 func (c *Comment) String() string {
-	if Newline != "\n" {
+	// A comment runs to the end of the line, so it needs a real "\n" after it
+	// even under a layout that does not emit one between statements.
+	if layoutOf(c).newline != "\n" {
 		return c.Val + "\n"
 	}
 	return c.Val
@@ -642,7 +644,7 @@ func (c *Const) String() string {
 	if !c.yy.lex.verbose {
 		return ""
 	}
-	return fmt.Sprintf("/* const %s = %v */"+Newline, c.Name, c.Value)
+	return fmt.Sprintf("/* const %s = %v */"+layoutOf(c).newline, c.Name, c.Value)
 }
 
 type Consts struct {
@@ -667,11 +669,12 @@ type Do struct {
 func (*Do) amStatement() {}
 func (d *Do) String() string {
 	var b strings.Builder
+	l := layoutOf(d)
 	prov := d.ProvComment()
-	fmt.Fprintf(&b, "do %vwhile(%v);%s"+Newline,
-		bracedBody(d.Body, prov, prov+Newline), d.Expr, prov)
+	fmt.Fprintf(&b, "do %vwhile(%v);%s"+l.newline,
+		bracedBody(l, d.Body, prov, prov+l.newline), d.Expr, prov)
 	if d.Label != "" {
-		fmt.Fprintf(&b, "@%s;%s"+Newline, d.Label, d.ProvComment())
+		fmt.Fprintf(&b, "@%s;%s"+l.newline, d.Label, d.ProvComment())
 	}
 	return b.String()
 }
@@ -687,8 +690,8 @@ type EmptyStatement struct {
 	yy     yySymType
 }
 
-func (*EmptyStatement) amStatement()   {}
-func (*EmptyStatement) String() string { return ";" + Newline }
+func (*EmptyStatement) amStatement()     {}
+func (e *EmptyStatement) String() string { return ";" + layoutOf(e).newline }
 
 type Enum struct {
 	parent Node
@@ -702,11 +705,12 @@ func (e *Enum) String() string {
 		return ""
 	}
 	var b strings.Builder
-	fmt.Fprint(&b, "/* $enum ("+Newline)
+	nl := layoutOf(e).newline
+	fmt.Fprint(&b, "/* $enum ("+nl)
 	for _, c := range e.Enums {
-		fmt.Fprintf(&b, "    %s = %v"+Newline, c.Name, c.Value)
+		fmt.Fprintf(&b, "    %s = %v"+nl, c.Name, c.Value)
 	}
-	fmt.Fprint(&b, ") */"+Newline)
+	fmt.Fprint(&b, ") */"+nl)
 	return b.String()
 }
 
@@ -738,15 +742,16 @@ func (e *Event) String() string {
 		return ""
 	}
 
+	sp := layoutOf(e).space
 	fmt.Fprintf(&b, "%s(", e.Name)
 	for i, p := range e.Parameters {
 		if i != 0 {
-			fmt.Fprint(&b, ","+Space)
+			fmt.Fprint(&b, ","+sp)
 		}
 		fmt.Fprintf(&b, "%v", p)
 	}
 	fmt.Fprintf(&b, ")")
-	fmt.Fprintf(&b, Space+"%v", e.Body)
+	fmt.Fprintf(&b, sp+"%v", e.Body)
 	return b.String()
 }
 
@@ -781,9 +786,10 @@ type ExprList struct {
 func (*ExprList) GetType() KeyWord { return 0 }
 func (e *ExprList) String() string {
 	var b strings.Builder
+	sp := layoutOf(e).space
 	for i, e := range e.Exprs {
 		if i != 0 {
-			fmt.Fprint(&b, ","+Space)
+			fmt.Fprint(&b, ","+sp)
 		}
 		fmt.Fprint(&b, e)
 	}
@@ -987,12 +993,13 @@ type For struct {
 func (*For) amStatement() {}
 func (f *For) String() string {
 	var b strings.Builder
-	// The braced body already ends in Newline, so the statement is terminated.
+	// The braced body already ends in a newline, so the statement is terminated.
+	l := layoutOf(f)
 	prov := f.ProvComment()
-	fmt.Fprintf(&b, "for%s(%v;%s%v;%s%v)%s%v", Space, f.Expr1, Space, f.Expr2, Space, f.Expr3, Space,
-		bracedBody(f.Body, prov, prov+Newline))
+	fmt.Fprintf(&b, "for%s(%v;%s%v;%s%v)%s%v", l.space, f.Expr1, l.space, f.Expr2, l.space, f.Expr3, l.space,
+		bracedBody(l, f.Body, prov, prov+l.newline))
 	if f.Label != "" {
-		fmt.Fprintf(&b, "@%s;%s"+Newline, f.Label, f.ProvComment())
+		fmt.Fprintf(&b, "@%s;%s"+l.newline, f.Label, f.ProvComment())
 	}
 	return b.String()
 }
@@ -1049,10 +1056,11 @@ func (f *Function) String() string {
 		}
 		fmt.Fprintf(&b, "%v", p)
 	}
+	l := layoutOf(f)
 	if f.Body != nil {
-		fmt.Fprintf(&b, ")%s%v"+Newline, Space, f.Body)
+		fmt.Fprintf(&b, ")%s%v"+l.newline, l.space, f.Body)
 	} else {
-		fmt.Fprint(&b, ");"+f.ProvComment()+Newline)
+		fmt.Fprint(&b, ");"+f.ProvComment()+l.newline)
 	}
 	return b.String()
 }
@@ -1130,7 +1138,7 @@ type IReturn struct {
 
 func (*IReturn) amStatement() {}
 func (r *IReturn) String() string {
-	return "return;" + Newline
+	return "return;" + layoutOf(r).newline
 }
 
 type If struct {
@@ -1160,25 +1168,28 @@ func (*If) amStatement() {}
 // A *Block prints its own braces, and knows to close them with a space when an
 // else follows, so it is emitted unchanged; every other body is wrapped here.
 // prov is the enclosing statement's provenance comment, and tail is emitted
-// after the closing brace.
-func bracedBody(body Node, prov, tail string) string {
+// after the closing brace.  l is the layout of the ENCLOSING statement, not of
+// body: a *Block asks for its own, and a wrapped single statement has to be
+// laid out to match the construct that is wrapping it.
+func bracedBody(l emitLayout, body Node, prov, tail string) string {
 	if _, ok := body.(*Block); ok {
 		return fmt.Sprintf("%v", body)
 	}
 	if body == nil {
-		return "{" + prov + Newline + "}" + tail
+		return "{" + prov + l.newline + "}" + tail
 	}
-	return "{" + prov + Newline + indent(body) + "}" + tail
+	return "{" + prov + l.newline + l.indented(body) + "}" + tail
 }
 
 func (i *If) String() string {
 	var b strings.Builder
+	l := layoutOf(i)
 	prov := i.ProvComment()
-	tail := prov + Newline
+	tail := prov + l.newline
 	if i.Else != nil {
-		tail = Space
+		tail = l.space
 	}
-	fmt.Fprintf(&b, "if%s(%v)%s%v", Space, i.Expr, Space, bracedBody(i.Body, prov, tail))
+	fmt.Fprintf(&b, "if%s(%v)%s%v", l.space, i.Expr, l.space, bracedBody(l, i.Body, prov, tail))
 	switch {
 	case i.Else == nil:
 	case isIf(i.Else):
@@ -1187,7 +1198,7 @@ func (i *If) String() string {
 		// spelling would nest one level deeper for every arm.
 		fmt.Fprintf(&b, "else %v", i.Else)
 	default:
-		fmt.Fprintf(&b, "else%s%v", Space, bracedBody(i.Else, prov, prov+Newline))
+		fmt.Fprintf(&b, "else%s%v", l.space, bracedBody(l, i.Else, prov, prov+l.newline))
 	}
 	return b.String()
 }
@@ -1530,7 +1541,7 @@ type Jump struct {
 func (*Jump) amStatement()       {}
 func (j *Jump) TreeData() string { return fmt.Sprintf(" (%s)", j.Name) }
 func (j *Jump) String() string {
-	return fmt.Sprintf("jump %s;%s"+Newline, j.Name, j.ProvComment())
+	return fmt.Sprintf("jump %s;%s"+layoutOf(j).newline, j.Name, j.ProvComment())
 }
 func (j *Jump) variableStatus(uid UniqueID) VStatus {
 	// We have no idea what the jump will do so we just say it
@@ -1661,7 +1672,7 @@ func (*Label) amStatement()       {}
 func (*Label) GetType() KeyWord   { return 0 }
 func (l *Label) TreeData() string { return fmt.Sprintf(" (%s)", l.Name) }
 func (l *Label) String() string {
-	return fmt.Sprintf("@ %s;%s"+Newline, l.Name, l.ProvComment())
+	return fmt.Sprintf("@ %s;%s"+layoutOf(l).newline, l.Name, l.ProvComment())
 }
 
 type List struct {
@@ -1713,10 +1724,11 @@ func (l *List) Binop(op KeyWord, e Expression) Expression {
 }
 func (l *List) String() string {
 	var b strings.Builder
+	sp := layoutOf(l).space
 	fmt.Fprintf(&b, "[")
 	for i, e := range l.Exprs {
 		if i != 0 {
-			fmt.Fprint(&b, ","+Space)
+			fmt.Fprint(&b, ","+sp)
 		}
 		fmt.Fprintf(&b, "%v", e)
 	}
@@ -1938,7 +1950,8 @@ func (q *Quaternion) Binop(op KeyWord, e Expression) Expression {
 	return nil
 }
 func (q *Quaternion) String() string {
-	return fmt.Sprintf("<%v,%s%v,%s%v,%s%v>", q.X, Space, q.Y, Space, q.Z, Space, q.S)
+	sp := layoutOf(q).space
+	return fmt.Sprintf("<%v,%s%v,%s%v,%s%v>", q.X, sp, q.Y, sp, q.Z, sp, q.S)
 }
 func (q *Quaternion) variableStatus(uid UniqueID) VStatus {
 	if s := q.X.VariableStatus(uid); s != VIgnored {
@@ -1971,7 +1984,7 @@ type Range struct {
 
 func (*Range) amStatement() {}
 func (r *Range) String() string {
-	return "range statement was found" + Newline
+	return "range statement was found" + layoutOf(r).newline
 }
 func (r Range) variableStatus(uid UniqueID) VStatus {
 	if s := r.Target.VariableStatus(uid); s != VIgnored {
@@ -2287,10 +2300,11 @@ type Return struct {
 
 func (*Return) amStatement() {}
 func (r *Return) String() string {
+	nl := layoutOf(r).newline
 	if r.Expr == nil {
-		return "return;" + r.ProvComment() + Newline
+		return "return;" + r.ProvComment() + nl
 	}
-	return fmt.Sprintf("return %v;%s"+Newline, r.Expr, r.ProvComment())
+	return fmt.Sprintf("return %v;%s"+nl, r.Expr, r.ProvComment())
 }
 func (r Return) variableStatus(uid UniqueID) VStatus {
 	if r.Expr == nil {
@@ -2385,6 +2399,8 @@ func (s *Script) bytes() []byte {
 	// set for every later render in the process.
 	defer func() { emitGlobalInit = false }()
 	var b bytes.Buffer
+	// Read once, before the loops below shadow s.
+	nl := layoutOf(s).newline
 	showSource := s.lexer.pragmas["show-source"]
 	if s.Globals != nil {
 		for _, g := range s.Globals.Globals {
@@ -2392,7 +2408,7 @@ func (s *Script) bytes() []byte {
 				continue
 			}
 			if showSource {
-				fmt.Fprintf(&b, "// %s:%d"+Newline, g.YY().file, g.YY().line)
+				fmt.Fprintf(&b, "// %s:%d"+nl, g.YY().file, g.YY().line)
 			}
 			// Only a variable declaration carries a global initializer;
 			// the other entries here are functions, whose bodies are
@@ -2402,19 +2418,19 @@ func (s *Script) bytes() []byte {
 			s := fmt.Sprintf("%v", g)
 			emitGlobalInit = false
 			if s != "" {
-				fmt.Fprintf(&b, "%v"+Newline, s)
+				fmt.Fprintf(&b, "%v"+nl, s)
 			}
 		}
 	}
 	if s.States != nil {
 		for _, s := range s.States.States {
 			if showSource {
-				fmt.Fprintf(&b, "// %s:%d"+Newline, s.YY().file, s.YY().line)
+				fmt.Fprintf(&b, "// %s:%d"+nl, s.YY().file, s.YY().line)
 			}
-			fmt.Fprintf(&b, "%v"+Newline, s)
+			fmt.Fprintf(&b, "%v"+nl, s)
 		}
 	}
-	if Newline != "\n" {
+	if nl != "\n" {
 		fmt.Fprintln(&b)
 	}
 	return b.Bytes()
@@ -2531,7 +2547,7 @@ Loop:
 			case t.Right:
 				s.RType = t.Left.GetType()
 			default:
-				s.yy.Errorf(E7030, "%s", "I am neither right nor left!"+Newline)
+				s.yy.Errorf(E7030, "%s", "I am neither right nor left!\n")
 			}
 		case *Slice:
 			if me == t.Start || me == t.Stop {
@@ -2792,15 +2808,16 @@ func (*State) GetType() KeyWord   { return 0 }
 func (s *State) TreeData() string { return fmt.Sprintf(" (%s)", s.Name) }
 func (s *State) String() string {
 	var b strings.Builder
+	l := layoutOf(s)
 	if s.Name == "default" {
-		fmt.Fprintf(&b, "default%s{%s"+Newline, Space, s.ProvComment())
+		fmt.Fprintf(&b, "default%s{%s"+l.newline, l.space, s.ProvComment())
 	} else {
-		fmt.Fprintf(&b, "state %v%s{%s"+Newline, s.Name, Space, s.ProvComment())
+		fmt.Fprintf(&b, "state %v%s{%s"+l.newline, s.Name, l.space, s.ProvComment())
 	}
 	for _, e := range s.Events.Events {
-		fmt.Fprintf(&b, "%v", indent(e))
+		fmt.Fprintf(&b, "%v", l.indented(e))
 	}
-	fmt.Fprint(&b, "}"+s.ProvComment()+Newline)
+	fmt.Fprint(&b, "}"+s.ProvComment()+l.newline)
 	return b.String()
 }
 
@@ -2838,7 +2855,7 @@ func (s *States) String() string {
 	for _, w := range s.States {
 		parts = append(parts, fmt.Sprintf("%v", w))
 	}
-	return strings.Join(parts, ""+Newline)
+	return strings.Join(parts, ""+layoutOf(s).newline)
 }
 
 // KeyWord does not have its Walk or Replace methods automatically created.
@@ -3061,7 +3078,7 @@ type SwitchState struct {
 func (*SwitchState) amStatement()       {}
 func (s *SwitchState) TreeData() string { return fmt.Sprintf(" (%s)", s.Name) }
 func (s *SwitchState) String() string {
-	return fmt.Sprintf("state %s;"+Newline, s.Name)
+	return fmt.Sprintf("state %s;"+layoutOf(s).newline, s.Name)
 }
 
 type Typecast struct {
@@ -3137,13 +3154,14 @@ func (v *VariableDecl) TreeData() string {
 	return fmt.Sprintf(" (%v %v)", v.Type, v.Name)
 }
 func (v *VariableDecl) String() string {
+	l := layoutOf(v)
 	switch {
 	case v.Name == "":
 		return ""
 	case v.Value != nil:
-		return fmt.Sprintf("%v %v%s=%s%v;%s"+Newline, v.Type, emitName(v.Name), Space, Space, v.Value, v.ProvComment())
+		return fmt.Sprintf("%v %v%s=%s%v;%s"+l.newline, v.Type, emitName(v.Name), l.space, l.space, v.Value, v.ProvComment())
 	default:
-		return fmt.Sprintf("%v %v;%s"+Newline, v.Type, emitName(v.Name), v.ProvComment())
+		return fmt.Sprintf("%v %v;%s"+l.newline, v.Type, emitName(v.Name), v.ProvComment())
 	}
 }
 func (v *VariableDecl) variableStatus(uid UniqueID) VStatus {
@@ -3223,7 +3241,8 @@ func (v *Vector) Binop(op KeyWord, e Expression) Expression {
 	return nil
 }
 func (v *Vector) String() string {
-	return fmt.Sprintf("<%v,%s%v,%s%v>", v.X, Space, v.Y, Space, v.Z)
+	sp := layoutOf(v).space
+	return fmt.Sprintf("<%v,%s%v,%s%v>", v.X, sp, v.Y, sp, v.Z)
 }
 func (v *Vector) variableStatus(uid UniqueID) VStatus {
 	if s := v.X.VariableStatus(uid); s != VIgnored {
@@ -3405,7 +3424,7 @@ func (b *StructFindBind) String() string {
 	if b.EntryTarget != nil {
 		ent = b.EntryTarget.String()
 	}
-	return fmt.Sprintf("%s, %s = %v;"+Newline, idx, ent, b.Find)
+	return fmt.Sprintf("%s, %s = %v;"+layoutOf(b).newline, idx, ent, b.Find)
 }
 
 type While struct {
@@ -3421,12 +3440,13 @@ type While struct {
 func (*While) amStatement() {}
 func (w *While) String() string {
 	var b strings.Builder
-	// The braced body already ends in Newline, so the statement is terminated.
+	l := layoutOf(w)
+	// The braced body already ends in a newline, so the statement is terminated.
 	prov := w.ProvComment()
-	fmt.Fprintf(&b, "while%s(%v)%s%v", Space, w.Expr, Space,
-		bracedBody(w.Body, prov, prov+Newline))
+	fmt.Fprintf(&b, "while%s(%v)%s%v", l.space, w.Expr, l.space,
+		bracedBody(l, w.Body, prov, prov+l.newline))
 	if w.Label != "" {
-		fmt.Fprintf(&b, "@%s;%s"+Newline, w.Label, w.ProvComment())
+		fmt.Fprintf(&b, "@%s;%s"+l.newline, w.Label, w.ProvComment())
 	}
 	return b.String()
 }

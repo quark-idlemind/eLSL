@@ -45,8 +45,19 @@ func TestNoTokenPasteWhenSpaceStripped(t *testing.T) {
 
 			// The stripped text must still re-parse to the same tree.  A paste
 			// would make the re-parse associate the ++/-- with the wrong operand.
+			//
+			// The re-parse is given the SAME stripped layout as the first.
+			// Compare falls back to comparing rendered text, and a tree now
+			// renders with the layout its own parse was configured with (see
+			// emitLayout), so two trees compared across different layouts
+			// differ on every statement -- for spacing, not for shape.  This
+			// used to pass with the default layout here only because the
+			// layout was a package variable and the SECOND parse's settings
+			// were therefore the ones both trees printed under.
+			p2 := script.New(nil)
+			p2.Newline, p2.Indent, p2.Space = "", "", ""
 			var out2 bytes.Buffer
-			r2 := script.New(nil).Parse(&out2, c.name+"-reparse", []byte(got))
+			r2 := p2.Parse(&out2, c.name+"-reparse", []byte(got))
 			if r2.Fatal || len(r2.Errors) > 0 {
 				t.Fatalf("stripped output is not valid LSL: %v\n%s", r2.Errors, got)
 			}

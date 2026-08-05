@@ -434,10 +434,8 @@ func TestLineTagOffByOne(t *testing.T) {
 	yy.line = 10
 	yy.file = "x.lsl"
 
-	saved := Newline
-	Newline = "\n"
+	// c has no lexer, so it prints under defaultLayout, whose newline is "\n".
 	tag := lineTag(c)
-	Newline = saved
 
 	if want := "\n#path \"x.lsl\"\n#line 9\n"; tag != want {
 		t.Fatalf("lineTag = %q, want %q", tag, want)
@@ -470,8 +468,8 @@ func TestLocateFaithful(t *testing.T) {
 // TestFormatAttributed covers the shared renderer behind the --attribute CLI
 // flag: it must tag the emitted code with #path/#line directives pointing at
 // the source, the tagged text must still re-parse cleanly (in enhanced mode,
-// where # directives are honored), and it must leave the layout globals as it
-// found them so ordinary rendering afterward is unaffected.
+// where # directives are honored), and it must leave the compile's layout as
+// it found it so ordinary rendering afterward is unaffected.
 func TestFormatAttributed(t *testing.T) {
 	p := New(nil)
 	p.Pragmas = []string{"no-optimize"}
@@ -482,14 +480,14 @@ func TestFormatAttributed(t *testing.T) {
 		t.Fatalf("seed parse failed: %v", r.Errors)
 	}
 
-	savedN, savedS, savedI := Newline, Space, Indent
+	saved := r.Script.yy.lex.layout
 	got := FormatAttributed(r.Script)
 
-	if Newline != savedN || Space != savedS || Indent != savedI {
-		t.Fatalf("FormatAttributed must restore layout globals, got N=%q S=%q I=%q",
-			Newline, Space, Indent)
+	if now := r.Script.yy.lex.layout; now != saved {
+		t.Fatalf("FormatAttributed must restore the compile's layout, got %+v want %+v",
+			now, saved)
 	}
-	if lineDebug {
+	if r.Script.yy.lex.layout.lineDebug {
 		t.Fatal("FormatAttributed must restore lineDebug to false")
 	}
 	if !strings.Contains(got, "#path \"attr.lsl\"") {
@@ -534,7 +532,17 @@ func TestVerifyAttributesToSource(t *testing.T) {
 			yy := c.YYp()
 			yy.line = 42
 			yy.file = "orig.lsl"
-			pf.Left = c
+			// Replace, not `pf.Left = c`: a pass splices a node in through
+			// Replace/Inherit, which is what stamps the new node with the
+			// enclosing compile's lexer and scope.  The attributed render
+			// asks each node which compile it belongs to (layoutOf), so a
+			// node spliced in with neither a lexer nor a parent -- which
+			// CheckYY reports as E7005 in its own right -- would be laid out
+			// under the default layout instead of the attribution one and
+			// would lose its #line tag.  Assigning the field directly modelled
+			// a splice no pass performs, and only ever worked because the
+			// layout was a package variable.
+			Replace(pf.Left, c)
 			mutated = true
 			return false
 		}
