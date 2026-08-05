@@ -5,10 +5,151 @@ import (
 	"unicode/utf8"
 )
 
+// aliasDecl returns the name and the scope entry of n when n is one of the
+// DECLARATION kinds $alias renames, and ok=false otherwise.
+//
+// $alias renames IDENTIFIERS, not uses: the feature began life as a lexer
+// substitution (getAlias, called from yyLex.token before the parser ever saw
+// the identifier), so a declaration was rewritten exactly like a read of it,
+// and the README still describes it as making one name "a synonym for
+// [another] everywhere in the script".  Uses-only would be a MISCOMPILE, not a
+// narrowing: with
+//
+//	integer myVar;
+//	$alias V = myVar;
+//	integer twice(integer V) { return V * 2; }
+//
+// leaving the parameter's own declaration spelled V while its body's reads
+// become myVar silently redirects the body to the GLOBAL, and twice(21)
+// returns 0 (test-expand-alias-len-andif asserts the 42).
+//
+// So the three kinds below are exactly the declaration arms of the
+// substitution walk.  *Call and *LValue are uses and carry no scope entry of
+// their own; *Const, *Struct, *State and *Label are declarations the
+// substitution does NOT rename, so they are deliberately absent -- flagging a
+// collision for a name that is never rewritten would refuse a working program.
+func aliasDecl(n Node) (name string, src *Source, ok bool) {
+	switch t := n.(type) {
+	case *Variable:
+		return t.Name, t.Source, true
+	case *VariableDecl:
+		return t.Name, t.Source, true
+	case *Function:
+		return t.Name, t.Source, true
+	}
+	return "", nil, false
+}
+
+// aliasFinalName is the name a scope entry will be EMITTED under once the
+// aliases have been substituted: the alias target for a declaration kind the
+// substitution rewrites, and the registered name for everything else.
+//
+// It has to be the final name rather than the registered one, or a chain would
+// be refused for a clash that never happens.  With
+//
+//	integer a; integer b;  $alias a = b;  $alias b = c;
+//
+// `b` is occupied at the moment `a` is renamed onto it, but `b` is on its way to
+// `c`, and the pair emits as `b` and `c`.  Refusing that would be the worse of
+// the two mistakes available here: silent invalid output is caught on upload, a
+// refusal of valid input stops a working script compiling.
+func aliasFinalName(aliases map[string]string, src *Source) string {
+	if src == nil {
+		return ""
+	}
+	switch src.Node.(type) {
+	case *Variable, *VariableDecl, *Function:
+		if to, ok := aliases[src.Name]; ok {
+			return to
+		}
+	}
+	return src.Name
+}
+
+// aliasOccupant returns the OTHER scope entry that will be emitted under the
+// name `to`, or nil when the name is free.  Ties are broken by registered name
+// so the diagnostic cannot depend on Go's map iteration order.
+func aliasOccupant(aliases map[string]string, sc *Scope, src *Source, to string) *Source {
+	// An event name is reserved in every scope -- declaring one is E1042 --
+	// so no rename may land on one either.
+	if ev := sc.lex.eventSources[to]; ev != nil && ev != src {
+		return ev
+	}
+	var best *Source
+	for _, other := range sc.Identifiers {
+		if other == src || aliasFinalName(aliases, other) != to {
+			continue
+		}
+		if best == nil || other.Name < best.Name {
+			best = other
+		}
+	}
+	return best
+}
+
+// checkAliasCollisions reports every alias that would rename a declaration onto
+// a name another declaration in the SAME scope will be emitted under, and
+// deletes those aliases from the map so no rename happens for them.
+//
+// Renaming the declaration is the whole point (see aliasDecl), so an alias onto
+// an OCCUPIED name produces two declarations with one name -- which is not eLSL
+// output that Second Life would reject for being eLSL, it is plain LSL that SL
+// rejects for being wrong.  `$alias a = b` with both `a` and `b` declared
+// globally emitted `integer b = 1; integer b = 2;` at exit 0 (C36); the same
+// shape with two parameters of one function reached the re-parse guard and
+// blamed the compiler (E1043 "internal error") for a mistake in the source; and
+// two aliases sharing one free target (`$alias a = z; $alias b = z;`) got there
+// without either target ever being declared at all.
+//
+// SAME SCOPE, no parent walk, because that is precisely the test
+// _addIdentifier applies to a declaration the user wrote.
+// Matching it means the alias path refuses what the direct spelling refuses and
+// accepts what it accepts: a parameter or local renamed onto a name declared in
+// an ENCLOSING scope is shadowing, which LSL allows and elslc already allows.
+func (s *Script) checkAliasCollisions(aliases map[string]string, decls map[string]*Alias) {
+	reported := map[string]bool{}
+	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
+		name, src, ok := aliasDecl(n)
+		if !ok {
+			return true
+		}
+		to, aliased := aliases[name]
+		if !aliased || to == name || reported[name] || src == nil || src.Scope == nil {
+			return true
+		}
+		other := aliasOccupant(aliases, src.Scope, src, to)
+		if other == nil {
+			return true
+		}
+		// Both halves of a two-aliases-one-target pair see each other, so
+		// whichever the walk reaches first is the one that reports.
+		if reported[other.Name] {
+			return true
+		}
+		reported[name] = true
+		a := decls[name]
+		if a == nil {
+			return true
+		}
+		if otherTo, ok := aliases[other.Name]; ok && otherTo == to {
+			a.yy.Errorf(E3041, "$alias %s = %s: %s is aliased to %s as well, so both declarations would be named %s -- alias one of them to a different name%s",
+				name, to, other.Name, to, to, declaredAt(other.Node))
+			return true
+		}
+		a.yy.Errorf(E3040, "$alias %s = %s cannot rename the declaration of %s: %s is declared in the same scope%s -- remove one of the two declarations",
+			name, to, name, to, declaredAt(other.Node))
+		return true
+	})
+	for name := range reported {
+		delete(aliases, name)
+	}
+}
+
 func (s *Script) ExpandAlias() {
 	defer s.TraceIn()()
 	s.reparentIfNeeded()
 	aliases := map[string]string{}
+	decls := map[string]*Alias{}
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		a, ok := n.(*Alias)
 		if !ok {
@@ -19,10 +160,16 @@ func (s *Script) ExpandAlias() {
 			return true
 		}
 		aliases[a.From] = a.To
+		decls[a.From] = a
 		Replace(a, &EmptyStatement{yy: a.yy})
 		return true
 	})
 	if len(aliases) == 0 {
+		return
+	}
+	s.checkAliasCollisions(aliases, decls)
+	if len(aliases) == 0 {
+		s.reparentIfNeeded()
 		return
 	}
 	substitute := func(name string) string {
@@ -31,6 +178,26 @@ func (s *Script) ExpandAlias() {
 		}
 		return name
 	}
+	// A renamed DECLARATION has to take its scope entry with it.  The scope
+	// table is built at parse time from the names the author wrote, so
+	// renaming only the tree leaves yy.Lookup answering about a variable that
+	// no longer exists under that name -- ExpandStructs looks its operand up
+	// by name and reported `E1011: renamed: undefined` for a struct array the
+	// alias had merely renamed.  Re-keying keeps the two halves agreeing,
+	// which is what makes the collision check above sufficient: the TO slot is
+	// known free by the time anything is moved into it.
+	rename := func(name string, src *Source) string {
+		to := substitute(name)
+		if to == name || src == nil || src.Scope == nil {
+			return to
+		}
+		if src.Scope.Identifiers[name] == src {
+			delete(src.Scope.Identifiers, name)
+		}
+		src.Scope.Identifiers[to] = src
+		src.Name = to
+		return to
+	}
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
 		case *Call:
@@ -38,11 +205,28 @@ func (s *Script) ExpandAlias() {
 		case *LValue:
 			t.Name = substitute(t.Name)
 		case *Variable:
-			t.Name = substitute(t.Name)
+			t.Name = rename(t.Name, t.Source)
 		case *VariableDecl:
-			t.Name = substitute(t.Name)
+			t.Name = rename(t.Name, t.Source)
 		case *Function:
-			t.Name = substitute(t.Name)
+			t.Name = rename(t.Name, t.Source)
+		// The side-effect and reference pragmas name an identifier in a plain
+		// string field rather than through an LValue, and ExpandPragmas
+		// resolves it by name in the very next pass.  Substituting here is
+		// what "everywhere in the script" means for them, and it is also what
+		// keeps the re-keying above from breaking a pragma that names the
+		// alias's FROM: `$alias a = b; $noSideEffect(a);` would otherwise stop
+		// finding `a` in the scope table.
+		case *NoSideEffectDecl:
+			t.FuncName = substitute(t.FuncName)
+		case *HasSideEffectDecl:
+			t.FuncName = substitute(t.FuncName)
+		case *DeprecatedDecl:
+			t.FuncName = substitute(t.FuncName)
+		case *ReferenceDecl:
+			t.FuncName = substitute(t.FuncName)
+		case *IdempotentDecl:
+			t.FuncName = substitute(t.FuncName)
 		}
 		return true
 	})

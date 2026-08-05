@@ -149,31 +149,32 @@ OUTPUT:
 	}
 
 // ============================================================================
-// CURRENT BEHAVIOUR, NOT DESIRABLE.  These pin what the compiler does today so
-// that the window between finding the defect and fixing it is not unguarded.
-// The cases asserting the CORRECT behaviour are in test-pending-fixes, marked
-// SKIP.  A fix shows up as those starting to pass and these needing updating.
+// The "CURRENT BEHAVIOUR, NOT DESIRABLE" block that stood here is EMPTY of pins.
+// Both of its "$struct with no struct declared" cases went first -- the early
+// return they recorded is fixed, and the correct behaviour is asserted in
+// test-struct-syntax-without-declaration -- and the alias-collision pin below is
+// now a real assertion rather than a pin.
 // ============================================================================
-
-// The two "$struct with no struct declared" pins that stood here are GONE: the
-// early return they recorded is fixed, and both shapes now report instead of
-// being emitted.  The correct behaviour is asserted in
-// test-struct-syntax-without-declaration.
 
 // The other side of the *Variable rename at the top of this file.  When an alias
 // FROM name collides with TWO parameters of one function, both are renamed to the
-// same thing -- and nothing notices until elslc re-parses its own output and
-// reports the collision as an INTERNAL error.  The behaviour (refusing to emit)
-// is right; the diagnostic is wrong, because the mistake is in the user's source
-// and should be reported there.  No SKIP companion: what the right message says
-// is a design decision, so this pin is the whole handover.
+// same thing.  This USED to be pinned as an internal error: nothing noticed until
+// elslc re-parsed its own output, and the re-parse guard blamed the compiler
+// (E1043 "internal error: generated code failed to re-parse") for a mistake in
+// the user's source.  Refusing to emit was right; the message was not.
 //
-// The INPUT asks for the guard itself.  This is the ONE case whose assertion is
-// a message only the guard produces, so it must not depend on the test binary's
-// -verify-output default: with `go test -verify-output=false` -- the switch that
-// exists for timing runs and for isolating a failure -- everything else still
-// passes and this would be the only casualty.
-NAME:	an alias colliding with two parameters is currently an internal error
+// C36 replaced it with a diagnostic reported at the $alias, in the same terms as
+// every other collision it now refuses -- see test-alias-collision, which holds
+// the global, local and function shapes and the boundary cases the refusal must
+// NOT swallow.  Two parameters of one function are one scope like any other, so
+// this is the same rule; it stays here because it is the second half of the
+// *Variable arm above and reads with it.
+//
+// The `#pragma verify-output` is no longer load-bearing -- the message no longer
+// comes from the re-parse guard -- but it is kept because it costs nothing and
+// pins that the two checks agree rather than fight: the guard has nothing left to
+// complain about once E3040 has fired.
+NAME:	an alias colliding with two parameters is refused
 INPUT:
 	#pragma verify-output
 	integer g;
@@ -187,4 +188,4 @@ INPUT:
 	    }
 	}
 ERROR:
-	4:0 E1043: internal error: generated code failed to re-parse
+	3:0 E3040: $alias V = g cannot rename the declaration of V: g is declared in the same scope

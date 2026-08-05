@@ -2066,10 +2066,19 @@ The rule that follows: **a test case may not assert `generated code failed to
 re-parse` unless its own INPUT contains `#pragma verify-output`.**  Without the
 pragma the case is asserting the suite's configuration rather than the
 compiler's, and the thing it pins is invisible to every user.
-`test-expand-alias-len-andif` does it the right way -- the pragma is in the
-INPUT, so `go test -verify-output=false` still exercises it.  The four T26 cases
+`test-expand-alias-len-andif` did it the right way -- the pragma was in the
+INPUT, so `go test -verify-output=false` still exercised it.  The four T26 cases
 in `test-global-init-infinity` do not, and are a live instance of the same
 blind spot: `float BAD_FLOAT = 1e3000;` still emits `(float)"inf"` at exit 0.
+
+The alias case has since gone the whole way, and is the second worked example of
+the paragraph above.  What it pinned was `$alias V = g` renaming two parameters
+of one function to the same name: the guard caught the duplicate on re-parse and
+blamed the compiler for it.  C36 wrote the check the guard was standing in for
+(`checkAliasCollisions`, `optimize-expand.go`), so the collision is now reported
+at the `$alias` in every mode, and the case asserts that instead.  The pragma
+stays in its INPUT, now pinning that the two agree rather than fight: the guard
+has nothing left to complain about once the real diagnostic has fired.
 
 #### What turning it on by default would cost, measured
 

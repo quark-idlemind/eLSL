@@ -1,0 +1,378 @@
+// C36: `$alias FROM = TO` onto a name that is already declared.
+//
+// WHAT $alias RENAMES, because the fix turns on it and the entry could not settle
+// it.  It renames IDENTIFIERS -- declarations included -- not uses only.  Three
+// independent things say so:
+//
+//   - It began life as a LEXER substitution.  Before the AST rewrite (2bcd969)
+//     yyLex.token called getAlias on every identifier before the parser saw it, so
+//     a declaration was rewritten exactly like a read of it.
+//   - README ("Function Aliasing"): NewName becomes "a synonym for ExistingName
+//     everywhere in the script".
+//   - Uses-only would be a MISCOMPILE, not a narrowing.  With
+//
+//         integer myVar;
+//         $alias V = myVar;
+//         integer twice(integer V) { return V * 2; }
+//
+//     leaving the parameter's own declaration spelled V while the body's reads
+//     become myVar points the body at the GLOBAL, and twice(21) returns 0.
+//     test-expand-alias-len-andif asserts the 42.
+//
+// So the declaration is renamed, and an alias onto an OCCUPIED name produced two
+// declarations with one name.  The emitted text contains no `$` keyword at all --
+// it is plain LSL that Second Life refuses because the name is declared twice --
+// which is why this is "elslc emits invalid LSL" and not "an extension leaked".
+//
+// The collision test is Scope.Lookup, SAME SCOPE ONLY, which is exactly the test
+// _addIdentifier applies to a declaration the user wrote.  Matching it is what
+// keeps the refusal from widening: shadowing an enclosing scope stays legal here
+// because it is legal there, and is asserted below.
+
+// ------------------------------------------------------------ the filed repro
+//
+// Two globals.  Before the fix this was exit 0 with no diagnostic and
+// `integer b = 1; integer b = 2;` in the output.
+NAME:	two globals aliased onto each other are refused
+INPUT:
+	integer a = 1;
+	integer b = 2;
+	$alias a = b;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)a + " " + (string)b);
+	    }
+	}
+ERROR:
+	3:0 E3040: $alias a = b cannot rename the declaration of a: b is declared in the same scope
+
+// The refusal must not depend on the optimizer: ExpandAlias runs from Translate,
+// which every mode runs, and --noopt is the mode that emitted the duplicate
+// verbatim.  (Under -O the constant folder consumed both globals and the
+// duplicate never reached the text, so the optimized mode is the one that hid
+// the defect rather than the one that showed it.)
+NAME:	the collision is refused with the optimizer off
+INPUT:
+	#pragma no-optimize
+	integer a = 1;
+	integer b = 2;
+	$alias a = b;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)a + " " + (string)b);
+	    }
+	}
+ERROR:
+	4:0 E3040: $alias a = b cannot rename the declaration of a: b is declared in the same scope
+
+// STANDARD MODE IS UNTESTABLE HERE, not untested: `#pragma standard` refuses
+// every `$` keyword at the LEXER (E9002), so an input carrying a $alias never
+// reaches this check.  Measured, not assumed:
+//	#pragma standard
+//	$alias say = llOwnerSay;   ->  2:0 E9002: $ keywords not allowed in standard mode
+
+// Locals are the same rule in a block scope rather than the global one.  The two
+// declarations are in the block, and the alias is at global scope, so this also
+// pins that the scope consulted is the DECLARATION's, not the alias's.
+NAME:	two locals in one block aliased onto each other are refused
+INPUT:
+	$alias x = y;
+	default {
+	    state_entry() {
+	        integer x = 1;
+	        integer y = 2;
+	        llOwnerSay((string)(x + y));
+	    }
+	}
+ERROR:
+	1:0 E3040: $alias x = y cannot rename the declaration of x: y is declared in the same scope
+
+// Functions collide the same way, and this is the shape --noopt made loudest: it
+// emitted two `integer h()` definitions, while -O elided one of them and emitted
+// a program that silently called the survivor twice.
+NAME:	two functions aliased onto each other are refused
+INPUT:
+	integer f() {
+	    return 1;
+	}
+	integer g() {
+	    return 2;
+	}
+	$alias f = g;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(f() + g()));
+	    }
+	}
+ERROR:
+	7:0 E3040: $alias f = g cannot rename the declaration of f: g is declared in the same scope
+
+// TWO ALIASES, ONE FREE TARGET.  Neither `z` nor anything else is declared under
+// that name, so a check that only asked "is TO occupied?" said no twice and
+// emitted `integer z = 1; integer z = 2;` -- the filed repro's output with the
+// collision hidden one level further back.  What has to be compared is the name
+// each declaration will be EMITTED under, not the name it was registered under.
+NAME:	two aliases onto one free name are refused
+INPUT:
+	integer a = 1;
+	integer b = 2;
+	$alias a = z;
+	$alias b = z;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)a + " " + (string)b);
+	    }
+	}
+ERROR:
+	3:0 E3041: $alias a = z: b is aliased to z as well, so both declarations would be named z
+
+// ------------------------------------------------- what must keep working
+//
+// The mirror of the case above, and the reason the comparison is on final names
+// rather than registered ones.  `b` IS occupied when `a` is renamed onto it --
+// but `b` is on its way to `c`, so the pair emits as `b` and `c` and nothing
+// collides.  Refusing this would be the worse mistake of the two available:
+// invalid output is caught on upload, a refusal of valid input stops a working
+// script compiling.
+NAME:	an alias onto a name that is itself aliased away is not a collision
+INPUT:
+	integer a = 1;
+	integer b = 2;
+	$alias a = b;
+	$alias b = c;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)a + " " + (string)b);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("1 2");
+	    }
+	}
+RESULT:
+	1 2
+
+//
+// An alias onto a FREE name renames the declaration and every use of it.  This is
+// the shape the refusal above must not swallow, so it is asserted twice over: the
+// emitted program names the target and nothing else, and it computes what the
+// author meant.
+NAME:	an alias onto a free name renames the declaration and runs
+INPUT:
+	integer count = 2;
+	$alias count = n;
+	integer bump(integer n) {
+	    return n + 1;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)bump(n));
+	    }
+	}
+OUTPUT:
+	integer bump(integer n) {
+	    return n + 1;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)bump(2));
+	    }
+	}
+RESULT:
+	3
+
+// An alias onto a BUILTIN is the documented use (`$alias say = llOwnerSay`), and
+// it is the case where renaming a declaration is impossible because there is no
+// declaration of `say` to rename.  It worked before the fix and must still: the
+// collision check only ever looks at a declaration spelled FROM, and there is
+// none.
+NAME:	an alias onto a builtin has no declaration to rename
+INPUT:
+	$alias say = llOwnerSay;
+	default {
+	    state_entry() {
+	        say("aliased");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("aliased");
+	    }
+	}
+RESULT:
+	aliased
+
+// Neither name declared: the substitution finds nothing to rewrite and the alias
+// itself is dropped, so the program is unchanged.  Nothing here can collide, and
+// the case exists to say that a $alias naming two unknowns is not an error.
+NAME:	an alias with neither name declared is a no-op
+INPUT:
+	$alias undeclaredA = undeclaredB;
+	default {
+	    state_entry() {
+	        llOwnerSay("plain");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("plain");
+	    }
+	}
+
+// SHADOWING IS NOT A COLLISION, and this is the boundary the same-scope test
+// buys.  The alias renames the GLOBAL `total` to `t`; the parameter of pick() is
+// already called `t` and lives in the function's own scope, so the two coexist
+// exactly as `integer t;` plus `pick(integer t)` written by hand would.
+//
+// RESULT is the tell rather than OUTPUT: 7 says the body of pick read its
+// PARAMETER, and 4 says the global survived the rename with its value.  Refusing
+// this pair -- the mistake a parent-walking lookup would make -- would refuse a
+// program LSL accepts, and reading the global inside pick would print "4,4".
+NAME:	an alias onto a name a nested scope declares is shadowing, not a collision
+INPUT:
+	integer total;
+	$alias total = t;
+	integer pick(integer t) {
+	    return t;
+	}
+	default {
+	    state_entry() {
+	        t = 4;
+	        llOwnerSay((string)pick(7) + "," + (string)t);
+	    }
+	}
+OUTPUT:
+	integer t;
+
+	integer pick(integer t) {
+	    return t;
+	}
+
+
+	default {
+	    state_entry() {
+	        t = 4;
+	        llOwnerSay((string)pick(7) + "," + (string)t);
+	    }
+	}
+RESULT:
+	7,4
+
+// The other direction, and the one a parent-walking lookup would break: a LOCAL
+// renamed onto a name the GLOBAL scope holds.  `#pragma no-optimize` so the
+// shadowing survives into the emitted text -- with the optimizer on the local
+// folds away and only the compile itself is the assertion.
+//
+// RESULT discriminates: 2 says bump() read its own local, and 7 says the global
+// it now shares a name with is untouched.
+NAME:	a local renamed onto a global's name shadows it
+INPUT:
+	#pragma no-optimize
+	integer outer = 7;
+	$alias inner = outer;
+	integer bump() {
+	    integer inner = 1;
+	    return inner + 1;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)bump() + "," + (string)outer);
+	    }
+	}
+OUTPUT:
+	integer outer = 7;
+
+	integer bump() {
+	    integer outer = 1;
+	    return outer + 1;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)bump() + "," + (string)outer);
+	    }
+	}
+RESULT:
+	2,7
+
+// ------------------------------------------- the scope table moves with the name
+//
+// The other half of C36.  ExpandAlias renamed the TREE and left the scope table
+// keyed on the name the parser registered, so any later pass that resolves BY NAME
+// asked about a variable that no longer existed under that spelling.  ExpandStructs
+// is such a pass, and this input reported `E1011: pts: undefined` for a struct
+// array the alias had merely renamed -- a working program refused.
+//
+// It is a struct array because that is where a name lookup survives into the
+// lowering; a renamed plain integer never needed one and worked throughout.  The
+// tell is RESULT as well as OUTPUT: the lowering has to find the SAME variable the
+// tree names, or the offsets are computed against the wrong declaration.
+// The pragmas that name an identifier in a plain string field rather than
+// through an LValue -- $noSideEffect, $hasSideEffect, $deprecated, $reference,
+// $idempotent -- resolve it BY NAME, in the pass that runs immediately after
+// this one.  Moving the scope entry without substituting their operand too
+// would have made the name they were written with stop resolving, so the
+// substitution covers them as well; "everywhere in the script" includes them.
+//
+// $reference is the one whose effect is visible in the emitted text: it keeps a
+// function that is never called.  Nothing calls kept() here, so an unsubstituted
+// $reference would either lose it to the unreached-function sweep or report
+// `$reference: unknown identifier f`.
+NAME:	a pragma naming the alias resolves after the rename
+INPUT:
+	integer f() {
+	    return 1;
+	}
+	$alias f = kept;
+	$reference(f);
+	default {
+	    state_entry() {
+	        llOwnerSay("no call");
+	    }
+	}
+OUTPUT:
+	integer kept() {
+	    return 1;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay("no call");
+	    }
+	}
+
+NAME:	a renamed declaration takes its scope entry with it
+INPUT:
+	$struct P {
+	    X integer
+	    Y integer
+	}
+	$struct P []many;
+	$alias many = pts;
+	default {
+	    state_entry() {
+	        pts[0].X = 3;
+	        pts[0].Y = 4;
+	        llOwnerSay((string)(pts[0].X + pts[0].Y));
+	    }
+	}
+OUTPUT:
+	list pts = [];
+
+	default {
+	    state_entry() {
+	        pts = llListReplaceList(pts, (list)3, 0, 0);
+	        pts = llListReplaceList(pts, (list)4, 1, 1);
+	        llOwnerSay((string)(llList2Integer(pts, 0) + llList2Integer(pts, 1)));
+	    }
+	}
+RESULT:
+	7

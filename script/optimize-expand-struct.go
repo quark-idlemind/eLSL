@@ -1497,22 +1497,26 @@ func (s *Script) lowerStructRead(ref *StructFieldRef) bool {
 		// ResolveFieldRefs (E2006) and in resolveNestedFieldRef (E2007).
 		//
 		// What those three answer is "is the name the PARSER saw an
-		// array".  Two things can make this pass look up a different
-		// variable under that name.  A local array declared LATER in the
-		// same block shadows the global singleton the parse resolved --
-		// that is the pinned case -- and $alias rewrites the name in an
+		// array".  What makes this pass look up a DIFFERENT variable
+		// under that name is a local array declared LATER in the same
+		// block, shadowing the global singleton the parse resolved.
+		// That is the pinned case, and it is now the only one.
+		//
+		// There used to be a second route.  $alias rewrote the name in an
 		// LValue, a Variable and a VariableDecl without rewriting the
-		// scope table they were registered in (ExpandAlias runs before
-		// both resolvers and before this pass):
+		// scope table they were registered in, so
 		//
 		//	$struct P one = { X: 1, Y: 2 };
 		//	$struct P []many;
 		//	$alias one = many;
 		//	... one.X   ->  E4018: use var[i].X for array struct many
 		//
-		// The second route is not pinned here on purpose: it rests on the
-		// name/scope desync being present, and a test asserting it would
-		// have to change when that is fixed.
+		// arrived here with the tree saying `many` and the scope table
+		// still saying `one`.  C36 closed it from both ends: that input is
+		// now refused at the alias (E3040, two declarations would end up
+		// named `many`), and ExpandAlias moves a renamed declaration's
+		// scope entry with it, so the tree and yy.Lookup no longer
+		// disagree for any alias that is accepted.
 		//
 		// It is the LOOKUP that has to be believed, not ref.StructName:
 		// the field ref still carries the singleton's struct type, which

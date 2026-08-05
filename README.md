@@ -2746,6 +2746,31 @@ $alias say = llOwnerSay;
 // all calls to say(...) are replaced by llOwnerSay(...)
 ```
 
+`$alias` renames the IDENTIFIER, so a *declaration* spelled `NewName` is
+renamed along with every use of it -- a global, a local, a parameter or a
+function.  That is what makes an alias whose name is also a parameter name
+work: every `V` in
+
+```
+integer myVar;
+$alias V = myVar;
+integer twice(integer V) { return V * 2; }
+```
+
+becomes `myVar`, the parameter included, so the body still reads its argument
+rather than the global.
+
+It follows that `NewName` and `ExistingName` cannot both end up declared in one
+scope, and elslc refuses an alias that would do so rather than emitting two
+declarations with the same name -- which is not eLSL that Second Life would
+reject for being eLSL, it is plain LSL that SL rejects for being wrong.  Two
+aliases sharing one target are refused for the same reason.  Aliasing onto a
+name declared in an *enclosing* scope is ordinary shadowing, which LSL allows,
+and is allowed here too.
+
+`$alias` does not reach state names or `$struct` type names; only the
+identifier kinds listed above are renamed.
+
 ### Custom Event Declarations
 
 `$event name(params);` declares a custom event type for use with the
