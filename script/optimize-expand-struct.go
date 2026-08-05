@@ -923,6 +923,13 @@ func (s *Script) hoistStructArrayIndices() {
 			// answer.  A future that makes this diagnostic non-fatal has to
 			// return here instead.
 		}
+		// Same shape of answer, for the position C39 names: the test of a
+		// $case that is not the first one, where the local would be declared
+		// in front of the whole dispatch and would run even when an earlier
+		// case matched.  Reported here and then captured anyway, for the
+		// reason the paragraph above gives -- the downstream lowerings would
+		// otherwise repeat it as E4021 / E4022 / E4025 / E4026.
+		refuseCaseTestHoist(owner, idx)
 		block, stmt := sliceEnclosingStmt(owner)
 		if block == nil {
 			return // cannot hoist here; the lowering keeps its error fallback

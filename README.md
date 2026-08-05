@@ -586,6 +586,23 @@ so the `$` prefix is not required, matching the style of other languages.
 **No fall-through:** unlike C, execution does not fall through from one case
 to the next.
 
+**A case test that needs a temporary is refused (E3033).**  A few constructs are
+lowered by evaluating a sub-expression into a synthesized local first -- a slice
+assignment whose index may have a side effect (`s[bump():2] = "Z"`), and the same
+index in a struct-array field write.  That local has to be declared in front of
+the whole `$switch`, where it would run even when an earlier case matched, so
+one of them in the test of a case other than the FIRST is refused rather than
+compiled:
+
+```
+$case llStringLength(gs[bump():2] = "Z") - 5:      <- E3033
+```
+
+Compute the value into a local before the `$switch` and use that local in the
+test.  It applies to all three switch variants, and only to the handful of
+expressions that hoist -- an ordinary call in a case test is evaluated in the
+arm where it was written, as always.
+
 **Boolean switch:** omitting the parenthesized expression (or passing `TRUE`)
 tests each case condition as a full boolean expression:
 

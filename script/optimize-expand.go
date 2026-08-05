@@ -573,6 +573,13 @@ func (s *Script) HoistSliceAssignIndices() {
 		if idx.GetType() != INTEGER {
 			return true
 		}
+		if refuseCaseTestHoist(sl, idx) {
+			// Reported; do not hoist.  The pass bails at its own
+			// bailOnFailure, so ExpandSwitchAndSlice never runs and
+			// Slice.Expand's E2017/E2020 fallback does not say it again in
+			// vaguer words.
+			return true
+		}
 		block, stmt := sliceEnclosingStmt(sl)
 		if block == nil {
 			// Cannot find a block to insert into -- leave it; Slice.Expand
@@ -699,6 +706,93 @@ func sliceBareBody(parent, child Node) bool {
 		return t.Body == child || t.Else == child
 	}
 	return false
+}
+
+// refuseCaseTestHoist reports E3033 and answers true when val -- an expression
+// a hoisting pass is about to lift into a temp declared in front of the
+// enclosing STATEMENT -- sits in the test expression of a `$case` that is not
+// the first one.  Callers ask BEFORE calling sliceEnclosingStmt, which both
+// answers with a block that is wrong here and wraps things on the way.
+//
+// This is [[C35]]'s defect one slot over, and it is the half that cannot be
+// fixed by wrapping.  A case BODY is a statement container, so C35 gave it a
+// Block of its own and the temp landed inside it.  A case TEST is not a
+// container at all: the walk correctly reaches the block the `$switch` sits in,
+// and every hoisting pass runs in Translate, BEFORE ExpandSwitchAndSlice builds
+// the else-if chain -- so at hoist time there is no "reached only if every
+// earlier case failed" block to name.  The temp is therefore declared in front
+// of the whole dispatch and its initializer runs whether or not the case is
+// ever tested:
+//
+//	$case llStringLength(gs[bump():2] = "Z") - 5:
+//
+// hoisted `integer __v_00001 = bump();` above the switch, so bump() ran with
+// `$case 0:` matching -- where the same tests written as an if / else-if chain
+// by hand do not call it (C39).  All three modes are exposed, measured: the
+// default `$switch` chains the tests with `else`, `$returnSwitch` emits
+// independent `if`s whose bodies return, and `$ifSwitch` emits independent
+// `if`s that a `$break` jumps past -- in each of them an earlier case that
+// matches means a later case's test is never evaluated.
+//
+// Refusing is the maintainer's decision, not the only answer: making it WORK
+// means hoisting at or after Switch.Expand, or having Switch.Expand carry a
+// pending declaration per case, and that is a feature request.  So the message
+// says "yet", and names the local the author can write by hand today.
+//
+// The FIRST case is exempt: its test is the chain's unconditional first `if`,
+// so a temp in front of the switch is evaluated exactly as often as the test
+// is.  How OFTEN, not WHEN: the temp is still declared ahead of the switch's
+// own subject (Switch.Expand puts `__sw__` at the top of the block it replaces
+// the switch with), so a subject whose side effect the test reads is a separate
+// and narrower defect -- measured, and filed on its own rather than folded in
+// here, because covering it means refusing `$switch (mode) { $case cfg.P.x: }`
+// and shapes like it, which are sound.  This refusal does not address that one
+// and must not be read as covering it.
+func refuseCaseTestHoist(n Node, val Expression) bool {
+	if laterCaseTest(n) == nil {
+		return false
+	}
+	val.YYp().Errorf(E3033,
+		"a $case test that needs `%v` evaluated into a local is not supported yet: the local would be declared in front of the whole $switch, so it would run even when an earlier case matched; assign `%v` to a local variable before the $switch and use that local in the case test",
+		val, val)
+	return true
+}
+
+// laterCaseTest returns the *Case whose TEST expression n belongs to, when that
+// case is not its switch's first, and nil otherwise.  Nil covers every position
+// where a hoist is sound: outside a switch entirely, in a case BODY (which C35
+// wraps in a Block of its own), and in the first case's test.
+//
+// The ONE thing it looks for is a *Case reached through its Exprs.  Reached
+// through its Statements it is a case BODY, which is C35's fix and not this
+// one, and the walk answers nil.  It deliberately has no stop arms of its own
+// mirroring sliceEnclosingStmt's (*Block, a case body's *StatementList, a bare
+// loop or if body): a statement container between n and a Case can only be
+// under Statements, which already answers nil, so a stop would be unreachable
+// -- verified by mutation, deleting one changed no test.  It would also point
+// the wrong way.  Walking on is the CONSERVATIVE direction here: a container
+// nobody has invented yet, holding statements inside a case test, would be
+// refused rather than silently hoisted out of the dispatch.
+func laterCaseTest(n Node) *Case {
+	for cur := n; cur != nil; cur = cur.Parent() {
+		c, ok := cur.Parent().(*Case)
+		if !ok {
+			continue
+		}
+		for _, e := range c.Exprs {
+			if Node(e) != cur {
+				continue
+			}
+			// A Case whose parent is not a Switch is not a shape the parser
+			// builds; refuse it rather than guess.
+			if sw, ok := c.Parent().(*Switch); ok && len(sw.Cases) > 0 && sw.Cases[0] == c {
+				return nil
+			}
+			return c
+		}
+		return nil
+	}
+	return nil
 }
 
 // declareIndexTemp inserts `integer <tmp> = idx;` immediately before anchor in

@@ -1,0 +1,339 @@
+// A temp hoisted out of a $case TEST is refused rather than miscompiled (C39).
+//
+// [[C35]]'s defect one slot over, and the half that cannot be fixed by wrapping.
+// A case BODY is a statement container, so C35 gave it a Block of its own and
+// the temp landed inside it (test-switch-case-temp-hoist).  A case TEST is not a
+// container at all: the walk correctly reaches the block the $switch sits in,
+// and every hoisting pass runs in Translate, BEFORE ExpandSwitchAndSlice builds
+// the else-if chain -- so at hoist time there is no "reached only if every
+// earlier case failed" block to name.  The temp was declared in front of the
+// whole dispatch and its initializer ran whether or not the case was ever
+// tested: exit 0, valid LSL, and the same tests written as an if / else-if chain
+// by hand gave a different answer, which is the tell.
+//
+// Making it work is a feature request -- the hoist would have to happen at or
+// after Switch.Expand, or Switch.Expand would have to carry a pending
+// declaration per case -- so the compiler says so and names the local the author
+// can write by hand today.  The refusal cases assert the code and the remedy
+// clause rather than the whole line: the diagnosis half is prose, the remedy
+// half is what the author acts on.
+//
+// Two passes reach a case test with a hoist, and there is a case for each:
+// HoistSliceAssignIndices (a slice-assign index) and hoistStructArrayIndices (a
+// struct array index).  The other three sliceEnclosingStmt callers cannot get
+// there -- lowerStructFindBind is a statement, rewriteStructCompWrite needs its
+// own AStatement, and expandOneStructFieldComponent is already refused by
+// structCompCrossesImpurity, whose conflictsBeforePosition walk does not model
+// a *Case and answers conservatively.
+//
+// $switch is eLSL syntax the --std lexer refuses outright, so none of this is
+// reachable in standard mode: untestable there, not untested.
+
+NAME:	a slice-assign index in a later case test is refused
+INPUT:
+	integer n = 0;
+	string gs = "abcdef";
+	integer bump() { n = n + 1; return 2; }
+	default {
+	    state_entry() {
+	        integer k = $no_fold(0);
+	        $switch (k) {
+	        $case 0:
+	            llOwnerSay("zero");
+	            $break;
+	        $case llStringLength(gs[bump():2] = "Z") - 5:
+	            llOwnerSay("hit");
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n + " gs=" + gs);
+	    }
+	}
+ERROR:
+	E3033
+	assign `bump()` to a local variable before the $switch and use that local in the case test
+
+// The other two switch modes build their arms differently, and C39 recorded
+// their exposure as INFERRED.  Measured: $ifSwitch emits independent `if`s that
+// a $break jumps past, $returnSwitch emits independent `if`s whose bodies
+// return, and in both an earlier case that matches means a later case's test is
+// never evaluated -- the same defect, and the same refusal.
+NAME:	a slice-assign index in a later ifSwitch case test is refused
+INPUT:
+	integer n = 0;
+	string gs = "abcdef";
+	integer bump() { n = n + 1; return 2; }
+	default {
+	    state_entry() {
+	        integer k = $no_fold(0);
+	        $ifSwitch (k) {
+	        $case 0:
+	            llOwnerSay("zero");
+	            $break;
+	        $case llStringLength(gs[bump():2] = "Z") - 5:
+	            llOwnerSay("hit");
+	            $break;
+	        }
+	    }
+	}
+ERROR:
+	E3033
+	assign `bump()` to a local variable before the $switch and use that local in the case test
+
+NAME:	a slice-assign index in a later returnSwitch case test is refused
+INPUT:
+	integer n = 0;
+	string gs = "abcdef";
+	integer bump() { n = n + 1; return 2; }
+	f(integer k) {
+	    $returnSwitch (k) {
+	    $case 0:
+	        llOwnerSay("zero");
+	    $case llStringLength(gs[bump():2] = "Z") - 5:
+	        llOwnerSay("hit");
+	    }
+	}
+	default {
+	    state_entry() {
+	        f($no_fold(0));
+	    }
+	}
+ERROR:
+	E3033
+	assign `bump()` to a local variable before the $switch and use that local in the case test
+
+// The second pass that gets here.  hoistStructArrayIndices captures the index of
+// a struct-array field WRITE, and a write is an expression, so it can be spelled
+// inside a case test.  Before the refusal this compiled at exit 0 with
+// `integer __v_00001 = bump();` in front of the whole dispatch.
+NAME:	a struct array index in a later case test is refused
+INPUT:
+	$struct S {
+	    N integer
+	}
+	$struct S []arr;
+	integer n = 0;
+	integer bump() { n = n + 1; return 0; }
+	default {
+	    state_entry() {
+	        integer k = $no_fold(1);
+	        arr += $struct S{N: 7};
+	        $switch (k) {
+	        $case 1:
+	            llOwnerSay("one");
+	            $break;
+	        $case llGetListLength(arr[bump()].N = 7):
+	            llOwnerSay("hit");
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n);
+	    }
+	}
+ERROR:
+	E3033
+	assign `bump()` to a local variable before the $switch and use that local in the case test
+
+// The remedy the message names, run: the author computes the value into a local
+// before the $switch and indexes with that.  It has to actually compile, and the
+// evaluation it asks for is the one the author chose to make unconditional.
+NAME:	the remedy the message names compiles and runs
+INPUT:
+	integer n = 0;
+	string gs = "abcdef";
+	integer bump() { n = n + 1; return 2; }
+	default {
+	    state_entry() {
+	        integer k = $no_fold(0);
+	        integer i = bump();
+	        $switch (k) {
+	        $case 0:
+	            llOwnerSay("zero");
+	            $break;
+	        $case llStringLength(gs[i:2] = "Z") - 5:
+	            llOwnerSay("hit");
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n + " gs=" + gs);
+	    }
+	}
+RESULT:
+	zero
+	n=1 gs=abcdef
+
+// The FIRST case is exempt: its test is the chain's unconditional first `if`, so
+// a temp in front of the switch is evaluated exactly as often as the test is.
+// Refusing it would turn a rare miscompile into a common false refusal.
+NAME:	the first case test still hoists and runs
+INPUT:
+	integer n = 0;
+	string gs = "abcdef";
+	integer bump() { n = n + 1; return 2; }
+	default {
+	    state_entry() {
+	        integer k = $no_fold(1);
+	        $switch (k) {
+	        $case llStringLength(gs[bump():2] = "Z") - 5:
+	            llOwnerSay("hit");
+	            $break;
+	        $case 99:
+	            llOwnerSay("nope");
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n + " gs=" + gs);
+	    }
+	}
+RESULT:
+	hit
+	n=1 gs=abZdef
+
+// Guards against over-correcting, one per thing the refusal must not touch.
+// An ordinary $switch whose case tests need no temp is the overwhelming
+// majority and must be untouched.
+NAME:	plain case tests in a later case are unaffected
+INPUT:
+	integer f(integer x) { return x + 1; }
+	default {
+	    state_entry() {
+	        integer k = $no_fold(3);
+	        $switch (k) {
+	        $case 1:
+	            llOwnerSay("one");
+	            $break;
+	        $case 2 + 1:
+	            llOwnerSay("three");
+	            $break;
+	        $case f(9):
+	            llOwnerSay("ten");
+	            $break;
+	        }
+	    }
+	}
+RESULT:
+	three
+
+// A CALL in a later case test is not a hoist.  It is lowered where the author
+// wrote it, inside the arm's `if`, so it runs only when every earlier case has
+// failed -- which is exactly the behaviour the hoist destroyed, and the reason
+// the refusal must ask "does this hoist" and not "is there a call here".
+NAME:	a call in a later case test is evaluated only when the case is reached
+INPUT:
+	integer n = 0;
+	integer f() { n = n + 1; return 5; }
+	default {
+	    state_entry() {
+	        integer k = $no_fold(1);
+	        $switch (k) {
+	        $case 1:
+	            llOwnerSay("one");
+	            $break;
+	        $case f():
+	            llOwnerSay("five");
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n);
+	    }
+	}
+RESULT:
+	one
+	n=0
+
+// The same shape with the earlier case failing: the call runs exactly once, in
+// place.
+NAME:	a call in a later case test still runs when the case is reached
+INPUT:
+	integer n = 0;
+	integer f() { n = n + 1; return 5; }
+	default {
+	    state_entry() {
+	        integer k = $no_fold(5);
+	        $switch (k) {
+	        $case 1:
+	            llOwnerSay("one");
+	            $break;
+	        $case f():
+	            llOwnerSay("five");
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n);
+	    }
+	}
+RESULT:
+	five
+	n=1
+
+// A struct-array READ index in a case test does not hoist either -- only a WRITE
+// duplicates the index -- so it keeps compiling, and keeps being evaluated in
+// the arm.
+NAME:	a struct array read index in a later case test is unaffected
+INPUT:
+	$struct S {
+	    N integer
+	}
+	$struct S []arr;
+	integer n = 0;
+	integer bump() { n = n + 1; return 0; }
+	default {
+	    state_entry() {
+	        integer k = $no_fold(1);
+	        arr += $struct S{N: 7};
+	        $switch (k) {
+	        $case 1:
+	            llOwnerSay("one");
+	            $break;
+	        $case arr[bump()].N:
+	            llOwnerSay("hit");
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n);
+	    }
+	}
+RESULT:
+	one
+	n=0
+
+// C35's fix must survive: a hoist in a later case BODY is still wrapped, not
+// refused.  The refusal is about the Exprs slot of a Case, not the Case.
+NAME:	a hoist in a later case body is still allowed
+INPUT:
+	integer n = 0;
+	integer bump() { n = n + 1; return 0; }
+	default {
+	    state_entry() {
+	        string s = "abcd";
+	        integer k = $no_fold(2);
+	        $switch (k) {
+	        $case 1:
+	            llOwnerSay("one");
+	            $break;
+	        $case 2:
+	            s[bump():2] = "Z";
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n + " s=" + s);
+	    }
+	}
+RESULT:
+	n=1 s=Zd
+
+// And the switch EXPRESSION, which is evaluated once before any dispatch, still
+// hoists in front of the switch where it belongs.
+NAME:	a temp from the switch expression is not refused
+INPUT:
+	integer n = 0;
+	string gs = "abcdef";
+	integer bump() { n = n + 1; return 2; }
+	default {
+	    state_entry() {
+	        $switch (llStringLength(gs[bump():2] = "Z")) {
+	        $case 5:
+	            llOwnerSay("five");
+	            $break;
+	        $case 6:
+	            llOwnerSay("six");
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n + " gs=" + gs);
+	    }
+	}
+RESULT:
+	six
+	n=1 gs=abZdef

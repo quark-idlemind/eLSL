@@ -1354,6 +1354,53 @@ one in the tree is `Function.Inits`, and its children are always `*Block`
 (`CollectInits` appends `Init.Block`), so the walk meets the block first and
 never reaches it.
 
+### A temp cannot be hoisted out of a `$case` TEST at all (C39)
+
+The same invariant, one slot over, and the half that wrapping cannot fix.  A
+case BODY is a statement container, so C35 could give it a Block.  A case TEST
+is not a container at all: `sliceEnclosingStmt` correctly reaches the block the
+`$switch` sits in, and correctly is the problem, because a `$switch` lowers to
+an else-if chain in which the second and later tests are evaluated only if every
+earlier one failed, while a temp in front of the switch is evaluated always.
+
+    $case llStringLength(gs[bump():2] = "Z") - 5:
+
+hoisted `integer __v_00001 = bump();` above the dispatch, so `bump()` ran with
+`$case 0:` matching -- where the same tests written by hand as an if / else-if
+chain do not call it.  All three switch modes are exposed, measured: the default
+`$switch` chains with `else`, `$returnSwitch` emits independent `if`s whose
+bodies return, and `$ifSwitch` emits independent `if`s that a `$break` jumps
+past.  In each of them, an earlier case that matches means a later case's test
+is never evaluated.
+
+There is no placement to move the temp to, because the chain does not exist yet:
+every hoisting pass runs in `Translate`, BEFORE `ExpandSwitchAndSlice` calls
+`Switch.Expand`.  So this one is REFUSED (`E3033`), by `refuseCaseTestHoist`,
+asked by the two passes that can reach a case test -- `HoistSliceAssignIndices`
+and `hoistStructArrayIndices`.  The message says the construct is not supported
+*yet*, because the script has a well-defined meaning and making it work is a
+feature request: it needs the hoist to happen at or after `Switch.Expand`, or
+`Switch.Expand` to carry a pending declaration per case.  The remedy it names is
+the one the author can apply today -- compute the value into a local before the
+`$switch` and use that local in the test.
+
+What the refusal must NOT do is widen.  The test asked is "does this position
+hoist", not "is there a call here": a call in a case test that needs no temp is
+lowered where it was written, inside the arm's `if`, and keeps running only when
+that arm is reached.  The other three `sliceEnclosingStmt` callers cannot reach a
+case test -- `lowerStructFindBind` is a statement, `rewriteStructCompWrite`
+requires its own `AStatement`, and `expandOneStructFieldComponent` is already
+refused by `structCompCrossesImpurity`, whose `conflictsBeforePosition` walk does
+not model a `*Case` and answers conservatively.
+
+The FIRST case is exempt: its test is the chain's unconditional first `if`, so a
+temp in front of the switch is evaluated exactly as often as the test is.  That
+is about how OFTEN, not about WHEN -- the temp is still declared ahead of the
+switch's own subject expression, which for a subject with a side effect is a
+separate and narrower defect, filed rather than folded into this refusal, since
+covering it means refusing shapes (`$switch (mode) { $case cfg.P.x: ... }`) that
+are perfectly sound.
+
 ### A ++ or -- on a whole struct field is the compound assignment (C29)
 
 `s.N++` is `s.N += 1`, rewritten before the lowering loop reaches it and lowered
