@@ -2831,6 +2831,13 @@ Beyond optimization, elslc validates the script and reports:
   enclosing scope)
 - Duplicate label names within one event or function (illegal in SL, which
   scopes labels per handler)
+- A global function DEFINED with the name of a function Second Life provides,
+  which SL refuses with "Name previously declared within scope".  A bodyless
+  PROTOTYPE of such a name is not refused: it compiles to nothing, so there is
+  no emitted declaration to collide with, and it is how a script announces a
+  function plain elslc does not know about -- see *The elslsim Simulator*.  A
+  local variable or a parameter MAY take a builtin's name, because Second Life
+  accepts those; a global variable may not, and already could not
 - `$error("msg")` directives in source
 
 ## Development and Credits

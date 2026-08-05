@@ -109,6 +109,7 @@ const (
 	E1054 = 1054 // types.go  %s: not a variable, is %T %v
 	E1055 = 1055 // optimize-expand.go  $alias %s = %s cannot rename the declaration of %s: %s is de...
 	E1056 = 1056 // optimize-expand.go  $alias %s = %s: %s is aliased to %s as well%s, so both decl...
+	E1057 = 1057 // scope.go  %s: Second Life provides a function of this name; rename this one
 )
 
 // 2xxx  types

@@ -222,7 +222,7 @@ func (x *yyLex) initScope() {
 	// Constants are returned in text form and need to be parsed.  This
 	// eliminates the need to parse vectors and quaternions.
 	x.pushImport("$internal constants$", llConstants.Bytes())
-	x.pushImport("$missing functions$", []byte(`
+	x.pushImport(missingFunctions, []byte(`
 		rotation llNormalizeRot(rotation Rotation);
 	`))
 	x.pushImport("$missing constants$", []byte(`
@@ -484,12 +484,64 @@ func (s *State) add() {
 	scope.Add(&s.yy, 0, s.Name, s)
 }
 
+// missingFunctions is the pseudo-file initScope declares the Second Life
+// builtins through that the published definitions omit.  It is one of the two
+// places isSLBuiltin looks; see there.
+const missingFunctions = "$missing functions$"
+
+// isSLBuiltin reports whether src stands for a function Second Life provides
+// itself, as opposed to one this script declared or one elslc invented for its
+// own use.
+//
+// SL's set is the loaded definitions plus whatever `$missing functions$`
+// patches in, and NOTHING else.  In particular `_ListIndex` and the `_new_*`
+// helpers are elslc's own prototypes, registered in the same root scope from
+// the same initScope: a script that defines a function by one of those names
+// emits plain LSL that SL compiles, so refusing it would stop a working script
+// building.  Erring generous here costs a script that would have uploaded; the
+// other direction only costs a diagnostic SL will raise anyway.
+func (yy *yySymType) isSLBuiltin(src *Source) bool {
+	if _, ok := src.Node.(*Function); !ok {
+		return false
+	}
+	if yy.lex != nil && yy.lex.definitions != nil {
+		if _, ok := yy.lex.definitions.Functions[src.Name]; ok {
+			return true
+		}
+	}
+	return src.Node.YY().file == missingFunctions
+}
+
 func (yy *yySymType) newFunction(f *Function) *Function {
 	src := yy.Lookup(f.Name)
 	if src != nil {
 		switch f2 := src.Node.(type) {
 		case *Function:
-			if !f.Same(f2) {
+			switch {
+			case f.Body != nil && yy.isSLBuiltin(src):
+				// A DEFINITION, which is emitted, and which Second Life
+				// then refuses -- "Name previously declared within scope",
+				// measured 2026-08-04 (C37) -- because the builtin holds
+				// the name in an outer scope there too.
+				//
+				// _addIdentifier never saw this: it tests Scope.Lookup,
+				// which is the one scope, and the builtins are in the root
+				// while a user global is in a child.  newFunction is the
+				// only caller that walks the chain, and having found the
+				// builtin it asked only whether the SIGNATURES matched --
+				// so the natural way to write the mistake, with the same
+				// signature, went through, and the other way was blamed on
+				// a redeclaration the author never wrote.
+				//
+				// A bodyless PROTOTYPE is deliberately not caught: that is
+				// how a script announces a function elslc does not know
+				// about (the elslsim-only simSetTime / simAutoAdvance --
+				// README, "The elslsim Simulator"), and under elslsim,
+				// where those names ARE registered, the prototype and the
+				// builtin have to coexist.  It compiles to nothing, so
+				// there is no emitted declaration to collide with anything.
+				yy.Errorf(E1057, "%s: Second Life provides a function of this name; rename this one", f.Name)
+			case !f.Same(f2):
 				yy.Errorf(E1048, "redeclaration of %v %s as %v %s%s", src.Type, src.Name, f.Return, f.Name, declaredAt(src.Node))
 			}
 			if f.Body == nil {

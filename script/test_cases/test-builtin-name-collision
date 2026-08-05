@@ -1,0 +1,297 @@
+// C37: a global function DEFINITION whose name is one Second Life already
+// provides.
+//
+// Measured 2026-08-04, live, so the refusal is not an inference:
+//
+//	llOwnerSay(string s) { llSay(0, s); }
+//	default { state_entry() { llOwnerSay("RESULT:ok"); } }
+//	    ->  (0, 36) : ERROR : Name previously declared within scope
+//
+// elslc emitted that verbatim at exit 0.  The output contains no `$` keyword,
+// so this is "elslc emits plain LSL that SL refuses", the same class as [[C36]]
+// and with the same cause: _addIdentifier and Scope.Lookup test ONE scope, and
+// the builtins live in the root scope.  newFunction is the one caller that
+// walks the chain, and it reached the builtin and then asked only whether the
+// signatures matched -- so a matching signature (the natural way to write the
+// mistake) was accepted and a mismatched one was blamed on the wrong thing.
+//
+// SL's message is about SCOPE, not about the name being a builtin, which is
+// consistent with builtins being ordinary declarations in an outer scope there
+// too.
+//
+// WHAT THE REFUSAL TURNS ON IS THE BODY.  A bodyless PROTOTYPE of the same name
+// is legal and must stay legal: it is how a script announces a function plain
+// elslc does not know about -- the elslsim-only simSetTime / simAutoAdvance,
+// README "The elslsim Simulator" -- and under elslsim, where those names ARE
+// registered from the definitions, the prototype and the builtin have to
+// coexist.  A prototype compiles to nothing, so there is no emitted
+// declaration for SL to collide with.  simulator/clock_test.go
+// TestPrototypeDoesNotShadowBuiltin covers the elslsim half, which cannot be
+// written here because the script tests load the standard definitions only;
+// the case below covers the plain-elslc half with a name that IS a builtin.
+
+// ------------------------------------------------------------ the filed repro
+//
+// Before the fix: exit 0, no diagnostic, emitted verbatim.  `#pragma
+// verify-output` was silent too, because the output is self-consistent -- it
+// re-parses fine, it is only Second Life that refuses it.
+NAME:	a function defined with a builtin's name is refused
+INPUT:
+	llOwnerSay(string s) {
+	    llSay(0, s);
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	    }
+	}
+ERROR:
+	1:0 E1057: llOwnerSay: Second Life provides a function of this name
+
+// The refusal is in newFunction, which runs at parse time, so no optimizer
+// setting can reach it.  --noopt is the mode the entry filed the repro under.
+NAME:	the builtin-name refusal does not depend on the optimizer
+INPUT:
+	#pragma no-optimize
+	llOwnerSay(string s) {
+	    llSay(0, s);
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	    }
+	}
+ERROR:
+	2:0 E1057: llOwnerSay: Second Life provides a function of this name
+
+// STANDARD MODE REFUSES IT TOO, and must: the input is plain LSL, with no `$`
+// keyword anywhere, so `#pragma standard` has nothing of its own to object to
+// and the refusal has to come from this check.  (Contrast test-alias-collision,
+// where standard mode is untestable because the input carries a $alias the
+// lexer rejects first.)
+NAME:	standard mode refuses a function named after a builtin
+INPUT:
+	#pragma standard
+	llOwnerSay(string s) {
+	    llSay(0, s);
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	    }
+	}
+ERROR:
+	2:0 E1057: llOwnerSay: Second Life provides a function of this name
+
+// A DIFFERENT signature was already refused, but by E1048 "redeclaration of
+// void llOwnerSay as integer llOwnerSay; previously declared at ~:-1" -- which
+// blames a redeclaration the author cannot see and points at the internal
+// pseudo-file the builtins are registered from.  The builtin check comes first
+// now, so both spellings of the same mistake get the message that names it.
+NAME:	a mismatched signature gets the builtin message, not a redeclaration one
+INPUT:
+	integer llOwnerSay(integer x) {
+	    return x;
+	}
+	default {
+	    state_entry() {
+	        llSay(0, (string)llOwnerSay(3));
+	    }
+	}
+ERROR:
+	1:0 E1057: llOwnerSay: Second Life provides a function of this name
+
+// llNormalizeRot is a real Second Life builtin that the published
+// lsl_definitions.yaml does not list; initScope declares it through the
+// `$missing functions$` pseudo-file instead.  The check consults that source as
+// well as the definitions, because SL refuses this one exactly like the rest.
+NAME:	a builtin the published definitions omit is still a builtin
+INPUT:
+	rotation llNormalizeRot(rotation r) {
+	    return r;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llNormalizeRot(ZERO_ROTATION));
+	    }
+	}
+ERROR:
+	1:0 E1057: llNormalizeRot: Second Life provides a function of this name
+
+// ---------------------------------------------------- what must keep working
+//
+// THE PROTOTYPE PATTERN, on a name that really is a builtin -- so the
+// declaration reaches the same branch of newFunction as the repro and is let
+// through on the strength of having no body.  It compiles to nothing and the
+// call still binds to the builtin, which RESULT is the proof of: a shadowing
+// user function would have produced no output at all.
+NAME:	a bodyless prototype of a builtin still compiles to nothing
+INPUT:
+	llOwnerSay(string s);
+	default {
+	    state_entry() {
+	        llOwnerSay("prototype");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("prototype");
+	    }
+	}
+RESULT:
+	prototype
+
+// A LOCAL variable may take a builtin's name.  MEASURED live 2026-08-04 --
+// `integer llGetTime = 3;` inside state_entry compiled and ran and printed 3 --
+// so refusing it would stop a script SL accepts.  This is the widening the fix
+// must not do, and the reason the check sits in newFunction rather than in
+// _addIdentifier where every declaration passes.
+NAME:	a local variable may be named after a builtin
+INPUT:
+	default {
+	    state_entry() {
+	        integer llGetTime = 3;
+	        llOwnerSay((string)llGetTime);
+	    }
+	}
+RESULT:
+	3
+
+// A PARAMETER may too.  MEASURED live 2026-08-04, same shape, same verdict.
+NAME:	a parameter may be named after a builtin
+INPUT:
+	#pragma no-optimize
+	f(integer llGetTime) {
+	    llOwnerSay((string)llGetTime);
+	}
+	default {
+	    state_entry() {
+	        f(3);
+	    }
+	}
+OUTPUT:
+	f(integer llGetTime) {
+	    llOwnerSay((string)llGetTime);
+	}
+
+
+	default {
+	    state_entry() {
+	        f(3);
+	    }
+	}
+RESULT:
+	3
+
+// A GLOBAL variable may NOT -- `integer llGetTime;` at global scope is
+// `(0, 17) : ERROR : Name previously declared within scope` live, measured the
+// same day -- and elslc already refused it, through _addIdentifier finding the
+// builtin because global variables and builtins share the root scope.  Pinned
+// here as the neighbour that was already right, so a later attempt to unify
+// these checks cannot quietly drop it.
+NAME:	a global variable may not be named after a builtin
+INPUT:
+	integer llGetTime;
+	default {
+	    state_entry() {
+	        llGetTime = 3;
+	        llOwnerSay((string)llGetTime);
+	    }
+	}
+ERROR:
+	1:0 E1044: redeclaration of float llGetTime as integer llGetTime
+
+// The elslc-internal prototypes are NOT Second Life builtins, and the check
+// must not treat them as such just because initScope registers them in the same
+// root scope: `_new_integer` and friends exist to hide a value from the
+// optimizer, `_ListIndex` is reached through `$alias ListIndex = _ListIndex`,
+// and none of them is a name SL knows.  A script defining one emits plain LSL
+// that SL compiles, so this must stay accepted -- a refusal here would stop a
+// working script building, which is the worse of the two available mistakes.
+NAME:	an elslc-internal prototype is not a Second Life builtin
+INPUT:
+	integer _new_integer(integer v) {
+	    return v + 1;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)_new_integer(4));
+	    }
+	}
+OUTPUT:
+	integer _new_integer(integer v) {
+	    return v + 1;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)_new_integer(4));
+	    }
+	}
+RESULT:
+	5
+
+// A user function forward-declared and then defined is the OTHER declaration
+// that arrives at newFunction with a matching signature already in scope.  It
+// has to keep working, and it is what stops the fix from being written as "any
+// second declaration with a body".
+NAME:	a user function may still be forward-declared and then defined
+INPUT:
+	myFn(string s);
+	myFn(string s) {
+	    llOwnerSay(s);
+	}
+	default {
+	    state_entry() {
+	        myFn("hi");
+	    }
+	}
+OUTPUT:
+	myFn(string s) {
+	    llOwnerSay(s);
+	}
+
+
+	default {
+	    state_entry() {
+	        myFn("hi");
+	    }
+	}
+RESULT:
+	hi
+
+// Two definitions of one user function are still a redeclaration, not a
+// builtin collision: the builtin branch is reached only when the declaration
+// already in scope is one elslc registered.
+NAME:	two user definitions of one name are still a redeclaration
+INPUT:
+	myFn(string s) {
+	    llOwnerSay(s);
+	}
+	myFn(string s) {
+	    llOwnerSay(s);
+	}
+	default {
+	    state_entry() {
+	        myFn("hi");
+	    }
+	}
+ERROR:
+	4:0 E1048: redeclaration of void myFn as void myFn
+
+// A name that merely CONTAINS a builtin's is not a builtin.  The lookup is by
+// whole identifier, and this pins that it stays that way.
+NAME:	a name with a builtin as a prefix is not a builtin
+INPUT:
+	integer llOwnerSayCount(integer n) {
+	    return n + 1;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llOwnerSayCount(4));
+	    }
+	}
+RESULT:
+	5
