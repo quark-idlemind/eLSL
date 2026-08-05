@@ -595,6 +595,26 @@ func (s *Script) HoistSliceAssignIndices() {
 // sliceEnclosingStmt walks up from n to the *Block that directly contains the
 // statement n belongs to, returning that block and the statement (a direct
 // child of the block).  Returns nil if no enclosing block is found.
+//
+// The block it answers with must be one that runs exactly when the statement
+// runs -- callers declare a temp in it and the temp's initializer is whatever
+// side-effecting expression they lifted out.  A block that runs MORE often
+// (a bare loop body's enclosing block) or LESS conditionally (the block a
+// $switch sits in) is not merely a worse answer, it is a miscompile.  Every
+// statement container the walk can meet that is not a *Block is therefore
+// handled below rather than walked past:
+//
+//	If/For/While/Do Body, If Else   bare (unbraced) statement -> wrapped here
+//	Case.Statements                 $switch/$ifSwitch/$returnSwitch case or
+//	                                $default body -> wrapped here
+//	Function.Inits                  the $init blocks CollectInits attached to
+//	                                a named function.  Its children are always
+//	                                *Block (CollectInits appends Init.Block),
+//	                                so the walk meets the block first and never
+//	                                reaches the StatementList itself.
+//
+// Anything else falls off the top and answers nil, which callers treat as
+// "decline" (or, in lowerStructFindBind, as E4033).
 func sliceEnclosingStmt(n Node) (*Block, Statement) {
 	for cur := n; cur != nil; cur = cur.Parent() {
 		p := cur.Parent()
@@ -604,6 +624,38 @@ func sliceEnclosingStmt(n Node) (*Block, Statement) {
 				return nil, nil
 			}
 			return b, st
+		}
+		// A $switch case body is a StatementList under a Case, and neither is
+		// a Block, so the walk used to go PAST the switch and answer with the
+		// block the SWITCH sits in.  The temp -- and the call initializing it
+		// -- was then declared before the whole dispatch and ran whether or
+		// not the case matched (C35): `$case 1:` with k == 2 still called
+		// bump(), and a $find hoisted out of a case read the array before the
+		// case appended to it, so the bind answered [] instead of the entry.
+		//
+		// Same answer as the bare-body arm below, for the same reason: give
+		// the conditional body a Block of its own.  The WHOLE list is wrapped,
+		// not just cur -- wrapping cur alone would put a declaration into a
+		// scope of its own and hide it from the rest of the case.  Wrapping
+		// the list is scope-neutral: switch_case brackets each case in its own
+		// parser scope already, and Case.AsBlock turns the body into a Block
+		// when Switch.Expand runs, so the extra Block adds no scope that was
+		// not there (and getBlock unwraps the doubled braces when printing).
+		if sl, ok := p.(*StatementList); ok {
+			if _, inCase := sl.Parent().(*Case); !inCase {
+				return nil, nil
+			}
+			st, ok := cur.(Statement)
+			if !ok {
+				return nil, nil
+			}
+			blk := &Block{yy: st.YY(), parent: sl}
+			blk.Statements = sl.Statements
+			for _, bs := range blk.Statements {
+				bs.SetParent(blk)
+			}
+			sl.Statements = []Statement{blk}
+			return blk, st
 		}
 		// The index temp has to be evaluated every time the statement runs.
 		// When cur is the BARE (unbraced) body of a loop or an if, the nearest

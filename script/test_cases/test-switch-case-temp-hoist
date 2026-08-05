@@ -1,0 +1,414 @@
+// A temp hoisted out of a $switch case body belongs INSIDE that case (C35).
+//
+// Five call sites lift a sub-expression into a synthesized local so it is
+// evaluated once, or so it has a variable base -- HoistSliceAssignIndices (a
+// slice-assign index), hoistStructArrayIndices (a struct array index),
+// lowerStructFindBind (the llListFindStrided call of a two-target $find),
+// expandOneStructFieldComponent and rewriteStructCompWrite (the field behind
+// `s.V.x`).  All five ask sliceEnclosingStmt for the *Block to declare that
+// local in, and there is a case below for each.
+//
+// A $case body is a StatementList under a Case, and neither is a Block, so the
+// walk used to go PAST the whole $switch and answer with the block the SWITCH
+// sits in.  The temp -- and the call initializing it -- was then declared before
+// the dispatch and ran whether or not any case matched.  Exit 0, valid LSL, and
+// the same body written as a braced `if` gave a different answer, which is the
+// tell.  sliceEnclosingStmt now gives the case body a Block of its own, the same
+// answer it already gave a braceless loop body and for the same reason: the
+// block it hands back must run exactly when the statement does.
+//
+// The first three cases are the miscompile itself, one per pass.  A braced case
+// body (`$case 1: { ... }`) was always correct -- the braces put a real Block in
+// the case's statement list -- so every INPUT here is deliberately UNBRACED.
+//
+// $switch is eLSL syntax the --std lexer refuses outright, so none of this is
+// reachable in standard mode: untestable there, not untested.
+
+NAME:	a slice-assign index temp stays inside the case that uses it
+INPUT:
+	integer n = 0;
+	integer bump() { n = n + 1; return 0; }
+	default {
+	    state_entry() {
+	        string s = "abcd";
+	        integer k = $no_fold(2);
+	        $switch (k) {
+	        $case 1:
+	            s[bump():2] = "Z";
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n + " s=" + s);
+	    }
+	}
+RESULT:
+	n=0 s=abcd
+
+NAME:	a struct array index temp stays inside the case that uses it
+INPUT:
+	$struct P {
+	    A integer
+	    B integer
+	}
+	integer n = 0;
+	integer bump() { n = n + 1; return 0; }
+	default {
+	    state_entry() {
+	        $struct P []ps;
+	        ps += $struct P{A: 1, B: 2};
+	        integer k = $no_fold(2);
+	        $switch (k) {
+	        $case 1:
+	            ps[bump()].A = 9;
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n + " A=" + (string)ps[0].A);
+	    }
+	}
+RESULT:
+	n=0 A=1
+
+// This one is a WRONG VALUE, not merely a stray side effect: the hoisted
+// llListFindStrided reads the array that the case body appends to two lines
+// above the bind, so hoisting it out of the case searched the array as it was
+// BEFORE the append and the bind answered with the empty entry.
+NAME:	a two-target $find searches the array as the case left it
+INPUT:
+	$struct P {
+	    ID string
+	    Name string
+	}
+	default {
+	    state_entry() {
+	        $struct P []ps;
+	        ps += $struct P{ID: "a", Name: "Ann"};
+	        $struct P e;
+	        integer k = $no_fold(1);
+	        $switch (k) {
+	        $case 1:
+	            ps += $struct P{ID: "b", Name: "Zed"};
+	            $_, e = $find(ps, Name: "Zed");
+	            llOwnerSay("[" + (string)e + "]");
+	            $break;
+	        }
+	    }
+	}
+RESULT:
+	[bZed]
+
+// Two more callers the C35 entry did not name.  expandOneStructFieldComponent
+// hoists the FIELD (not an index) into a temp so `sv.V.x` has a variable base;
+// out of the case, the temp read the field as it stood before the case ran, so
+// this printed the value from the declaration rather than the one assigned two
+// lines above it.  A second wrong value, from the same helper.
+NAME:	a struct field component read in a case sees the case's own write
+INPUT:
+	$struct S {
+	    V vector
+	    N integer
+	}
+	default {
+	    state_entry() {
+	        $struct S sv = $struct S{V: <1,2,3>, N: 0};
+	        float f = -1.0;
+	        integer k = $no_fold(1);
+	        $switch (k) {
+	        $case 1:
+	            sv.V = <7,8,9>;
+	            f = sv.V.x;
+	            $break;
+	        }
+	        llOwnerSay("f=" + (string)f);
+	    }
+	}
+RESULT:
+	f=7.000000
+
+// rewriteStructCompWrite is the one caller that noticed.  It needs the anchor to
+// be its OWN statement (it splices the write-back in after it), and the block
+// from outside the switch came back anchored on the Switch, so it refused a
+// valid script with E3027 rather than miscompiling it.  A refusal is the better
+// failure, but it is still a script SL would have run.
+NAME:	a struct field component write in a case is no longer refused
+INPUT:
+	$struct S {
+	    V vector
+	    N integer
+	}
+	default {
+	    state_entry() {
+	        $struct S sv = $struct S{V: <1,2,3>, N: 0};
+	        integer k = $no_fold(1);
+	        $switch (k) {
+	        $case 1:
+	            sv.V.x = 9.0;
+	            $break;
+	        }
+	        llOwnerSay("V=" + (string)sv.V);
+	    }
+	}
+RESULT:
+	V=<9.00000, 2.00000, 3.00000>
+
+// The other half of the fix: a case that DOES match must still get a working
+// temp, evaluated once, in the arm that uses it.
+NAME:	a matching case still evaluates its temp exactly once
+INPUT:
+	integer n = 0;
+	integer bump() { n = n + 1; return 1; }
+	default {
+	    state_entry() {
+	        string s = "abcd";
+	        integer k = $no_fold(1);
+	        $switch (k) {
+	        $case 1:
+	            s[bump():2] = "Z";
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n + " s=" + s);
+	    }
+	}
+RESULT:
+	n=1 s=aZd
+
+// Per-case, not one per switch: two cases each hoist, and only the arm that
+// runs may evaluate its index.  A single temp at the top of the switch is
+// exactly the defect.
+NAME:	two hoisting cases evaluate only the arm that matches
+INPUT:
+	integer n = 0;
+	integer bump() { n = n + 1; return 0; }
+	default {
+	    state_entry() {
+	        string s = "abcd";
+	        string t = "wxyz";
+	        integer k = $no_fold(2);
+	        $switch (k) {
+	        $case 1:
+	            s[bump():2] = "Z";
+	            $break;
+	        $case 2:
+	            t[bump():1] = "Q";
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n + " s=" + s + " t=" + t);
+	    }
+	}
+RESULT:
+	n=1 s=abcd t=Qyz
+
+// And per-case is SUFFICIENT as well as necessary, because a $switch does not
+// fall through: Switch.Expand chains the cases as an else-if, so case 2's body
+// cannot be entered from case 1 and no two cases ever share a temp.  Case 1
+// runs (s changes), case 2's body does not (t does not), and n counts one
+// bump -- the missing $break costs nothing here, which is the point.
+NAME:	a case without a break does not fall into the next case
+INPUT:
+	integer n = 0;
+	integer bump() { n = n + 1; return 0; }
+	default {
+	    state_entry() {
+	        string s = "abcd";
+	        string t = "wxyz";
+	        integer k = $no_fold(1);
+	        $switch (k) {
+	        $case 1:
+	            s[bump():2] = "Z";
+	        $case 2:
+	            t[bump():1] = "Q";
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n + " s=" + s + " t=" + t);
+	    }
+	}
+RESULT:
+	n=1 s=Zd t=wxyz
+
+// $default is a Case too, and had the same hole.
+NAME:	a temp in the $default arm stays inside it
+INPUT:
+	integer n = 0;
+	integer bump() { n = n + 1; return 0; }
+	default {
+	    state_entry() {
+	        string s = "abcd";
+	        integer k = $no_fold(1);
+	        $switch (k) {
+	        $case 1:
+	            s = "hit";
+	            $break;
+	        $default:
+	            s[bump():2] = "Z";
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n + " s=" + s);
+	    }
+	}
+RESULT:
+	n=0 s=hit
+
+// The other two switch modes build their arms differently (independent `if`s
+// rather than an else-if chain, and $returnSwitch appends a return to each
+// body) but the case body is the same Case/StatementList, so both had the hole.
+NAME:	an ifSwitch case keeps its temp inside the arm
+INPUT:
+	integer n = 0;
+	integer bump() { n = n + 1; return 0; }
+	default {
+	    state_entry() {
+	        string s = "abcd";
+	        integer k = $no_fold(2);
+	        $ifSwitch (k) {
+	        $case 1:
+	            s[bump():2] = "Z";
+	        }
+	        llOwnerSay("n=" + (string)n + " s=" + s);
+	    }
+	}
+RESULT:
+	n=0 s=abcd
+
+NAME:	a returnSwitch case keeps its temp inside the arm
+INPUT:
+	integer n = 0;
+	string gs = "abcd";
+	integer bump() { n = n + 1; return 0; }
+	f(integer k) {
+	    $returnSwitch (k) {
+	    $case 1:
+	        gs[bump():2] = "Z";
+	    }
+	}
+	default {
+	    state_entry() {
+	        f($no_fold(2));
+	        llOwnerSay("n=" + (string)n + " gs=" + gs);
+	    }
+	}
+RESULT:
+	n=0 gs=abcd
+
+// Guards against over-correcting.  The switch EXPRESSION is evaluated once,
+// before any dispatch, so a temp hoisted out of IT belongs before the switch and
+// must keep going there -- the new arm fires only for a statement in a case
+// BODY.
+NAME:	a temp from the switch expression still hoists before the switch
+INPUT:
+	integer n = 0;
+	string gs = "abcdef";
+	integer bump() { n = n + 1; return 2; }
+	default {
+	    state_entry() {
+	        $switch (llStringLength(gs[bump():2] = "Z")) {
+	        $case 6:
+	            llOwnerSay("six");
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n + " gs=" + gs);
+	    }
+	}
+RESULT:
+	six
+	n=1 gs=abZdef
+
+// A braceless loop body nested in a case has TWO non-Block containers between
+// the slice and the nearest real block.  The inner one wins, and must: the index
+// is re-evaluated per iteration, so a temp at the top of the case would pin it
+// at the first value.
+NAME:	a braceless loop body inside a case still hoists per iteration
+INPUT:
+	integer n = 0;
+	string gs = "abcdef";
+	integer bump(integer i) { n = n + 1; return i; }
+	default {
+	    state_entry() {
+	        integer k = $no_fold(1);
+	        integer i;
+	        $switch (k) {
+	        $case 1:
+	            for (i = 0; i < 2; i++)
+	                gs[bump(i):2] = "Z";
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n + " gs=" + gs);
+	    }
+	}
+RESULT:
+	n=2 gs=ZZf
+
+// Scope neutrality, and the reason the WHOLE case body is wrapped in one Block
+// rather than only the statement being lowered.  The statement can itself be a
+// DECLARATION -- a struct singleton extraction, or a slice assignment used as an
+// initializer -- and a Block around that one statement takes the declared name
+// out of the case's scope, so a later line of the same case no longer sees it.
+// Both spellings below emit `p: undefined` / `t: undefined` LSL at exit 0 when
+// only the statement is wrapped.  Wrapping the list cannot do that: the parser
+// already brackets each case in its own scope and Switch.Expand already turns
+// each body into a Block, so the extra Block adds no boundary that was not
+// there.  Both also keep the C35 assertion (a non-matching case, n=0).
+NAME:	a struct singleton extraction in a case keeps its name in scope
+INPUT:
+	$struct P {
+	    A integer
+	    B integer
+	}
+	integer n = 0;
+	integer bump() { n = n + 1; return 0; }
+	default {
+	    state_entry() {
+	        $struct P []ps;
+	        ps += $struct P{A: 1, B: 2};
+	        integer k = $no_fold(2);
+	        $switch (k) {
+	        $case 1:
+	            $struct P p = ps[bump()];
+	            llOwnerSay("A=" + (string)p.A);
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n);
+	    }
+	}
+RESULT:
+	n=0
+
+NAME:	a slice assignment used as an initializer keeps its name in scope
+INPUT:
+	integer n = 0;
+	integer bump() { n = n + 1; return 2; }
+	default {
+	    state_entry() {
+	        string s = "abcdef";
+	        integer k = $no_fold(2);
+	        $switch (k) {
+	        $case 1:
+	            string t = (s[bump():2] = "Z");
+	            llOwnerSay("t=" + t);
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n + " s=" + s);
+	    }
+	}
+RESULT:
+	n=0 s=abcdef
+
+NAME:	a local declared in a case is still visible after the hoisted statement
+INPUT:
+	integer n = 0;
+	integer bump() { n = n + 1; return 0; }
+	default {
+	    state_entry() {
+	        string s = "abcd";
+	        integer k = $no_fold(1);
+	        $switch (k) {
+	        $case 1:
+	            integer q = 7;
+	            s[bump():2] = "Z";
+	            q = q + 1;
+	            llOwnerSay("q=" + (string)q);
+	            $break;
+	        }
+	        llOwnerSay("n=" + (string)n + " s=" + s);
+	    }
+	}
+RESULT:
+	q=8
+	n=1 s=Zd

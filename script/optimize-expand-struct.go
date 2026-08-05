@@ -2037,22 +2037,27 @@ func (s *Script) lowerStructFindBind(b *StructFindBind) bool {
 	}
 	N := len(st.Fields)
 
-	// DARK, and deliberately kept.  sliceEnclosingStmt answers nil three
-	// ways: it walks off the top of the tree, it meets a Block whose child
-	// on the path is not a Statement, or it cannot Replace a bare loop/if
-	// body with a Block.  A StructFindBind can produce none of them.  It is
+	// DARK, and deliberately kept.  sliceEnclosingStmt answers nil four
+	// ways: it walks off the top of the tree, it meets a container whose
+	// child on the path is not a Statement, it cannot Replace a bare
+	// loop/if body with a Block, or it meets a StatementList that is not a
+	// $switch case body.  A StructFindBind can produce none of them.  It is
 	// a Statement, so the second is out on the path's first step; the only
 	// statement containers that are not Blocks are the Body and Else slots
 	// of If/For/While/Do, which the parser has already braced (blockBody)
 	// and which sliceBareBody wraps anyway, and a $switch case's
-	// StatementList, which is walked PAST to the Switch -- itself a
-	// Statement in a Block.  At global scope the production does not parse.
+	// StatementList, which the helper now wraps in a Block of its own
+	// rather than walking past.  At global scope the production does not
+	// parse.
 	//
-	// Note what that last one costs, because it is the reason this branch
-	// stays dark rather than the reason it is safe: walking past the Switch
-	// returns a block OUTSIDE it, so the temp declared below is evaluated
-	// whether or not the case runs.  Filed separately; the helper finding
-	// some block is not the same as it finding the right one.
+	// That last one used to be walked past, and it is why C35 was a
+	// miscompile rather than a diagnostic: the helper answered with a block
+	// OUTSIDE the switch, so the temp declared below ran whether or not the
+	// case matched, and a $find hoisted out of a case searched the array as
+	// it stood BEFORE the case's own appends.  The fix wraps instead of
+	// refusing, which keeps this branch dark on purpose: refusing would
+	// turn every hoisting $switch case -- including one that MATCHES -- into
+	// an error for a script that has a well-defined meaning.
 	//
 	// Measured, not assumed: zero hits with a probe at this line across the
 	// test suite, 415 corpus scripts in six modes, and a battery of twelve
@@ -2067,9 +2072,9 @@ func (s *Script) lowerStructFindBind(b *StructFindBind) bool {
 	// in the emitted script -- unlike a fold, declining here is not safe.
 	//
 	// What would make it live: a new statement container that holds a
-	// Statement outside a Block without being one of the four sliceBareBody
-	// knows, or this pass moving after CollectInits, whose Function.Inits is
-	// a StatementList hanging off a Function rather than off a Block.
+	// Statement outside a Block without being one sliceEnclosingStmt knows,
+	// or this pass moving after CollectInits, whose Function.Inits is a
+	// StatementList hanging off a Function rather than off a Case.
 	block, stmt := sliceEnclosingStmt(b)
 	if block == nil {
 		b.yy.Errorf(E4033, "$find two-target statement must appear in a block")

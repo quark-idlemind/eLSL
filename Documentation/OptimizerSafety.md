@@ -1306,6 +1306,54 @@ still performed after the report, as error recovery, so that the lowerings
 downstream do not report the same mistake again in vaguer words; the diagnostic
 is fatal, so the misplaced temp is never emitted.
 
+### The block a temp is declared in must run exactly when the statement does (C35)
+
+Five call sites synthesize a local and declare it in front of the statement
+being lowered -- `HoistSliceAssignIndices`, `hoistStructArrayIndices`,
+`lowerStructFindBind`, `expandOneStructFieldComponent` and
+`rewriteStructCompWrite` -- and all five get the block from
+`sliceEnclosingStmt`.  The invariant that makes any of them sound is that the
+block it answers with runs **exactly** as often, and under exactly the same
+condition, as the statement.  A block that runs MORE often is the bare-loop-body
+hazard above; a block that runs LESS conditionally is C35.
+
+`sliceEnclosingStmt` walks up to the nearest `*Block`, so every statement
+container that is NOT a `*Block` has to be handled rather than walked past.
+There are exactly two, and the grammar is what makes that list short:
+
+- the `Body`/`Else` slots of `If`/`For`/`While`/`Do`.  The parser braces these
+  (`blockBody`), so they are normally Blocks already; when an optimizer pass has
+  unwrapped one, `sliceBareBody` gives it a Block of its own containing that one
+  statement.  The one exception the parser makes is an `else if` chain, whose
+  `Else` holds a bare `*If` -- and that `If`'s own body is braced, so the walk
+  meets a Block before it ever reaches the chain.
+- a `Case`'s `StatementList` -- the body of a `$case` or `$default` in any of
+  the three switch modes.  This was walked past, and the block it answered with
+  was the one the whole `$switch` sits in, so the temp and the expression
+  initializing it ran whether or not the case matched: `bump()` called for a
+  case that did not match, and a `$find` in a case answering from the array as
+  it stood before the case's own `+=`.  The case body is now given a Block of
+  its own, the same answer for the same reason.
+
+The WHOLE case body is wrapped, not just the statement being lowered.  That
+statement can be a declaration (`$struct P p = ps[bump()];`), and a Block around
+it alone would take the name out of the case's scope and emit LSL that no longer
+resolves.  Wrapping the list adds no scope boundary that was not there:
+`switch_case` already brackets each case in its own parser scope and
+`Case.AsBlock` already turns the body into a `*Block` when `Switch.Expand` runs.
+
+Wrapping rather than REFUSING is the deliberate choice.  Refusing would have
+made `lowerStructFindBind`'s `E4033` reachable and turned three other shapes
+into errors -- including a case that MATCHES, where the emitted code was
+correct all along.  Correctness first, but a refusal is only better than a wrong
+answer when there is no right answer available, and here the right answer is
+well defined: the temp belongs at the top of the case body that uses it.
+
+A `*StatementList` in any other position answers nil (decline).  The only other
+one in the tree is `Function.Inits`, and its children are always `*Block`
+(`CollectInits` appends `Init.Block`), so the walk meets the block first and
+never reaches it.
+
 ### A ++ or -- on a whole struct field is the compound assignment (C29)
 
 `s.N++` is `s.N += 1`, rewritten before the lowering loop reaches it and lowered
