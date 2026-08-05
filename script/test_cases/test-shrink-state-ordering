@@ -71,9 +71,10 @@ RESULT:
 // This is the same shape as the grammar proofs: the answer is a property of what
 // can exist, not a shape nobody has written.
 //
-// `:65` (a *Function with Event set, reaching the rename walk) and `:79` (a
-// non-default state name not yet in the frequency map) were left ATTEMPTED here.
-// Both were settled by the G12 sweep; see `test-shrink-name-supply`.
+// The former `:65` (a *Function with Event set, reaching the rename walk) and
+// `:79` (a non-default state name not yet in the frequency map) were left
+// ATTEMPTED here.  Both were settled by the G12 sweep; see
+// `test-shrink-name-supply`.  Line numbers below are the pre-M9 ones.
 //
 //   :79 -- reachable.  The frequency walk is DEPTH-FIRST, so a state's body is
 //          visited before its declaration; in a chain written in transition order
@@ -83,10 +84,11 @@ RESULT:
 //          arm enters the same name later in the same walk, and a state with no
 //          transition at all was elided by WalkStates long before ShrinkNames.
 //
-//   :65 -- unreachable.  `Function.Event` is declared (types.go:990) and read at
-//          four sites, and is never assigned anywhere in the repository; events
-//          are `*Event` nodes, not `*Function`s.  Same shape as the inert
-//          `Source.IsParameter` field.  A correct defensive guard, but inert.
+//   :65 -- unreachable.  `Function.Event` was declared on Function and read at
+//          four sites, and was never assigned anywhere in the repository; events
+//          are `*Event` nodes, not `*Function`s.  A correct-looking defensive
+//          guard, but inert -- so M9 DELETED the field and all four reads, and
+//          the guard no longer exists to be covered.
 //
 // `:124` (the count comparison) is covered by test-shrink-name-supply, which
 // gives the most-used state the alphabetically LAST name so the ranking and the

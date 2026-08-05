@@ -2150,7 +2150,6 @@ func (n *Function) Clone() Node {
 		Inits:      vInits,
 		Inlined:    n.Inlined,
 		NoInline:   n.NoInline,
-		Event:      n.Event,
 		Elided:     n.Elided,
 	}
 }
@@ -2200,9 +2199,6 @@ func (n *Function) Compare(o *Function) (diffs []string) {
 	}
 	if n.NoInline != o.NoInline {
 		diffs = append(diffs, fmt.Sprintf("NoInline: %v != %v", n.NoInline, o.NoInline))
-	}
-	if n.Event != o.Event {
-		diffs = append(diffs, fmt.Sprintf("Event: %v != %v", n.Event, o.Event))
 	}
 	if len(diffs) == 0 && n.String() != o.String() {
 		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))

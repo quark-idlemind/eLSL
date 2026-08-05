@@ -20,7 +20,7 @@ func (s *Script) UnusedParams() {
 	// Collect parameters with Read == 0 from user-defined functions.
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		f, ok := n.(*Function)
-		if !ok || f.Event || f.Body == nil {
+		if !ok || f.Body == nil {
 			return true
 		}
 		for i, param := range f.Parameters {
@@ -100,7 +100,7 @@ func (s *Script) UnusedParams() {
 	// Remove parameters from function declarations.
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		f, ok := n.(*Function)
-		if !ok || f.Event {
+		if !ok {
 			return true
 		}
 		indices, exists := toRemove[f.Name]

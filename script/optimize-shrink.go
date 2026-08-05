@@ -61,11 +61,6 @@ func (s *Script) ShrinkNames() {
 			forbidden[src.Name] = true
 			return true
 		}
-		// Defensive guard: event handler Function entries must not be renamed.
-		if f, isFunc := n.(*Function); isFunc && f.Event {
-			forbidden[src.Name] = true
-			return true
-		}
 		srcs[src] = struct{}{}
 		return true
 	})

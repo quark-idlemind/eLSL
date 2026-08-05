@@ -1021,7 +1021,6 @@ type Function struct {
 	Inits      *StatementList
 	Inlined    bool
 	NoInline   bool
-	Event      bool
 	Elided     bool
 }
 
@@ -1060,7 +1059,6 @@ func (f *Function) String() string {
 func (f *Function) Same(f2 *Function) bool {
 	switch {
 	case f.Body != nil && f2.Body != nil:
-	case f.Event:
 	case f.Inlined:
 	case f.Name != f2.Name:
 	case f.Return != f2.Return:
