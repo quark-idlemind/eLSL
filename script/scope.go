@@ -21,14 +21,19 @@ type Source struct {
 	Type        KeyWord  // What type of thing this is
 	Name        string   // Name of the variable, const, function
 	Scope       *Scope
-	IsParameter bool // true if this is a parameter
-	Node        Expression
-	Read        int
-	Write       int
-	Refs        []Ref
-	SideEffect  SideEffect // $noSideEffect / $hasSideEffect pragma
-	Referenced  bool       // $reference: keep this function even if unreached
-	Idempotent  int        // $idempotent state
+	IsParameter bool // true if this is a parameter; mirrors Uid.Param.
+	// Read as "and it is not a parameter" by isGlobalVar, by both of
+	// MergeVars' decl collectors and by ElideDeadInits.  Three of those four
+	// cannot see a parameter today -- they take the Source off a
+	// *VariableDecl, and a parameter's Source hangs off a *Variable -- so
+	// setting it keeps those guards honest rather than changing a decision.
+	Node       Expression
+	Read       int
+	Write      int
+	Refs       []Ref
+	SideEffect SideEffect // $noSideEffect / $hasSideEffect pragma
+	Referenced bool       // $reference: keep this function even if unreached
+	Idempotent int        // $idempotent state
 }
 
 type Ref struct {
@@ -315,11 +320,12 @@ func (s *Scope) add(yy *yySymType, kind KeyWord, name string, node Expression, i
 	*/
 
 	src := &Source{
-		Type:  kind,
-		Name:  name,
-		Node:  node,
-		Scope: s,
-		Uid:   uid,
+		Type:        kind,
+		Name:        name,
+		Node:        node,
+		Scope:       s,
+		Uid:         uid,
+		IsParameter: isParam,
 	}
 	s.lex.uid2source[uid] = src
 
