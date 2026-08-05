@@ -67,6 +67,13 @@ func (s VStatus) String() string {
 // covers this variable, and the only thing left that formatMu covers.
 var emitGlobalInit bool
 
+// infiniteFloatLiteral is the float literal FloatConstant.String prints for
+// +Infinity in a global initializer, where the (float)"inf" cast it uses
+// everywhere else is a syntax error.  Any decimal literal whose exponent
+// overflows would do; this one overflows a float64 too, so elslc reads its own
+// output back as the same infinity.
+const infiniteFloatLiteral = "1e3000"
+
 // a walkFn is called when walking the tree.  A walkFn is called exactly once
 // for each node except when the walk mode is WalkBoth.  When using the WalkBoth
 // mode, the third argument will be one of :
@@ -926,10 +933,30 @@ func (f *FloatConstant) String() string {
 	// LSL has no Infinity/NaN literal syntax; round-trip through the
 	// (float) string cast that SL's runtime evaluates to that value
 	// (Report3, sl_bench/verify-inf-nan.lsl).
+	//
+	// Except at global scope, where a cast is a syntax error (see
+	// emitGlobalInit).  An infinity has a second spelling that IS a literal
+	// and so is legal there: a decimal literal too large for a float, which
+	// SL's compiler saturates to +/-Infinity -- `float f = 1e3000;` compiles
+	// in SL and stores +Infinity, and `-1e3000` stores -Infinity, both
+	// measured in world (test-global-init-infinity, T26).  The exponent is
+	// out of range for a float64 as well, so a re-parse of this text reads
+	// back the same infinity rather than a merely-huge finite double, which
+	// matters for the wide-float model (D46).
+	//
+	// NaN has no literal spelling at all, at global scope or anywhere else,
+	// so the cast is all there is; CheckGlobalInitLiterals refuses a NaN
+	// global rather than let this print one there.
 	switch nonFiniteLSLString(f.Val) {
 	case "Infinity":
+		if emitGlobalInit {
+			return infiniteFloatLiteral
+		}
 		return `(float)"inf"`
 	case "-Infinity":
+		if emitGlobalInit {
+			return "-" + infiniteFloatLiteral
+		}
 		return `(float)"-inf"`
 	case "NaN":
 		// The sign bit of a NaN survives into llList2CSV's glibc formatting

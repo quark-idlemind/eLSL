@@ -2241,8 +2241,20 @@ pragma the case is asserting the suite's configuration rather than the
 compiler's, and the thing it pins is invisible to every user.
 `test-expand-alias-len-andif` did it the right way -- the pragma was in the
 INPUT, so `go test -verify-output=false` still exercised it.  The four T26 cases
-in `test-global-init-infinity` do not, and are a live instance of the same
-blind spot: `float BAD_FLOAT = 1e3000;` still emits `(float)"inf"` at exit 0.
+in `test-global-init-infinity` did not, and were a live instance of the same
+blind spot: `float BAD_FLOAT = 1e3000;` emitted `(float)"inf"` at exit 0.
+
+T26 is the third worked example, and it went the same way as the alias case.
+The guard was standing in for two different missing pieces, because a global
+initializer has no expression grammar in SL: an infinity needed a SPELLING the
+grammar admits, which it has -- an overflowing decimal literal, measured in
+world -- so `FloatConstant.String` now prints `1e3000` in the global position it
+already distinguishes (`emitGlobalInit`); and a NaN, which no literal denotes,
+needed the CHECK the guard was standing in for, so `CheckGlobalInitLiterals`
+(optimize-check.go, E3034) refuses it at the author's line in every mode.  The
+four cases assert OUTPUT now, and no test case in the suite asserts `generated
+code failed to re-parse` any more -- which is what the rule above was waiting
+on.
 
 The alias case has since gone the whole way, and is the second worked example of
 the paragraph above.  What it pinned was `$alias V = g` renaming two parameters

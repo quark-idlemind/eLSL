@@ -2400,6 +2400,15 @@ A fold that would produce a non-finite result (NaN or +/-Infinity) is never
 emitted: LSL has no source token for these values, so the call/expression is
 left in its original form instead.
 
+A non-finite value that arrives from the SOURCE rather than from a fold still
+has to be printed, and how depends on where it lands.  In a function body an
+infinity or a NaN is spelled `(float)"inf"` / `(float)"-inf"` / `(float)"nan"`,
+the cast SL's runtime evaluates to that value.  In a global initializer SL's
+grammar has no cast, so an infinity is spelled as an overflowing decimal literal
+instead -- `float f = 1e3000;`, which SL saturates to `+Infinity` -- and a NaN,
+which no literal denotes, is refused with a diagnostic naming the global; assign
+it in a function body there instead.
+
 `llFloor`, `llCeil`, `llRound`, and `(integer)` casts of a float saturate to
 `-2147483648` (`INT_MIN`) for NaN or any value outside the 32-bit integer
 range, matching SL's Mono VM (and unlike Go's host-arch-dependent

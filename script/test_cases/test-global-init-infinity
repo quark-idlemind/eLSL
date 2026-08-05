@@ -339,38 +339,35 @@ OUTPUT:
 	    }
 	}
 
-// ------------------------- CURRENT BEHAVIOUR, NOT DESIRABLE -- see T26
+// -------------------------------- the spelling the emitter uses -- T26 fixed
 //
 // A float LITERAL whose value is infinite is not computed, so stdGlobalInit
-// never sees a problem and E5002 does not fire on the source -- but
-// FloatConstant.String() has no literal spelling for an infinity and prints
-// the (float) cast, which puts a cast into the one position SL's grammar has
-// none.  The emitted script is refused by SL with
+// never sees a problem and E5002 does not fire on the source.  What used to go
+// wrong was downstream of that: FloatConstant.String() had only one spelling for
+// an infinity, the `(float)"inf"` cast, and printing it in a global initializer
+// put a cast into the one position SL's grammar has none for.  SL answered the
+// emitted script with
 //
 //     (0, 10) : ERROR : Syntax error
 //
-// measured 2026-08-02, at global scope and inside a global list and vector,
-// with and without --std and with and without -O.
+// measured 2026-08-02, at global scope and inside a global list and vector, with
+// and without --std and with and without -O.  -O does not rescue it: the value is
+// a constant, so the hoist-to-state_entry path above never fires, and the illegal
+// global survives every optimization level -- measured in SL, the -O output was
+// refused exactly as the --noopt output was.
 //
-// -O does NOT rescue it.  The task entry says the initializer is hoisted into
-// the function body under -O; that is only true when the initializer is
-// genuinely unfoldable (see the hoist case above).  Here the value is a
-// constant, so no hoist happens and the illegal global survives every
-// optimization level -- measured in SL, the -O output is refused exactly as the
-// --noopt output is.
+// The fix keeps the value and changes only the spelling, in the global position
+// the printer already distinguishes (emitGlobalInit): an overflowing decimal
+// literal IS a literal, so the grammar takes it, and SL saturates it to an
+// infinity -- both measured above.  The literal asserted below is `1e3000`; any
+// overflowing decimal would do, and if the spelling changes these expectations
+// change with it.  What may not change is that the emitted global re-parses in
+// standard mode, which the suite's verify-output guard now checks for free.
 //
-// These are ERROR cases and not OUTPUT cases because the suite runs with the
-// verify-output guard on (TestMain, T21), and that guard re-parses generated
-// code in STANDARD mode -- so it catches this defect by itself and turns it
-// into a fatal internal error.  The guard is opt-in for users, which is why
-// `elslc file.lsl` still emits the bad global and exits 0.  Turning
-// verify-output on by default would surface this class without any other
-// change; that is a separate decision from T26's.
-//
-// When T26 is fixed these four stop erroring and need OUTPUT: sections instead.
-// The desired output is in test-pending-fixes under T26.
+// These four cases were ERROR cases before the fix, asserting the internal error
+// that guard raised on elslc's own output; they now assert the output.
 
-NAME:	current-not-desirable: an infinite global reaches the emitter as a cast
+NAME:	an infinite global initializer emits a literal SL accepts
 INPUT:
 	float BAD_FLOAT = 1e3000;
 	default {
@@ -381,10 +378,19 @@ INPUT:
 	        BAD_FLOAT = (float)n;
 	    }
 	}
-ERROR:
-	E5002: internal error: generated code failed to re-parse
+OUTPUT:
+	float BAD_FLOAT = 1e3000;
 
-NAME:	current-not-desirable: a negative infinite global reaches the emitter as a cast
+	default {
+	    state_entry() {
+	        llOwnerSay("V=" + (string)BAD_FLOAT);
+	    }
+	    touch_start(integer n) {
+	        BAD_FLOAT = (float)n;
+	    }
+	}
+
+NAME:	a negative infinite global initializer emits a literal SL accepts
 INPUT:
 	float BAD_FLOAT = -1e3000;
 	default {
@@ -395,15 +401,24 @@ INPUT:
 	        BAD_FLOAT = (float)n;
 	    }
 	}
-ERROR:
-	E5002: internal error: generated code failed to re-parse
+OUTPUT:
+	float BAD_FLOAT = -1e3000;
 
-// The same defect inside a global aggregate.  SL refuses both emitted forms
-// too: `(0, 10) : ERROR : Syntax error` for `list L = [(float)"inf", 2.0];`
-// and `(0, 12)` for `vector V = <(float)"inf", 0.0, 0.0>;`.  The same values
-// spelled as literals -- `[1e3000, 2.0]` and `<1e3000, 0.0, 0.0>` -- both
-// compile in SL and store an infinity, measured.
-NAME:	current-not-desirable: an infinite element of a global list
+	default {
+	    state_entry() {
+	        llOwnerSay("V=" + (string)BAD_FLOAT);
+	    }
+	    touch_start(integer n) {
+	        BAD_FLOAT = (float)n;
+	    }
+	}
+
+// The same value inside a global aggregate.  SL refused both emitted forms too:
+// `(0, 10) : ERROR : Syntax error` for `list L = [(float)"inf", 2.0];` and
+// `(0, 12)` for `vector V = <(float)"inf", 0.0, 0.0>;`.  The literal spellings
+// asserted here -- `[1e3000, 2.0]` and `<1e3000, 0.0, 0.0>` -- both compile in SL
+// and store an infinity, measured.
+NAME:	an infinite element of a global list emits a literal SL accepts
 INPUT:
 	list L = [1e3000, 2.0];
 	default {
@@ -414,10 +429,19 @@ INPUT:
 	        L = [(float)n];
 	    }
 	}
-ERROR:
-	E5002: internal error: generated code failed to re-parse
+OUTPUT:
+	list L = [1e3000, 2.0];
 
-NAME:	current-not-desirable: an infinite component of a global vector
+	default {
+	    state_entry() {
+	        llOwnerSay("V=" + llList2CSV(L));
+	    }
+	    touch_start(integer n) {
+	        L = (list)((float)n);
+	    }
+	}
+
+NAME:	an infinite component of a global vector emits a literal SL accepts
 INPUT:
 	vector V = <1e3000, 0.0, 0.0>;
 	default {
@@ -428,5 +452,73 @@ INPUT:
 	        V = <(float)n, 0.0, 0.0>;
 	    }
 	}
+OUTPUT:
+	vector V = <1e3000, 0, 0>;
+
+	default {
+	    state_entry() {
+	        llOwnerSay("V=" + (string)V);
+	    }
+	    touch_start(integer n) {
+	        V = <(float)n, 0, 0>;
+	    }
+	}
+
+// A NaN has no literal spelling at all, so there is nothing for the emitter to
+// print and the only correct answer is a diagnostic.  SL's verdict on the text
+// elslc used to emit, `float f = (float)"nan";`, is `(0, 10) : ERROR : Syntax
+// error` -- measured.  Only a source-level cast can reach here: constant folding
+// refuses to produce a non-finite value, and --std refuses the cast itself with
+// E5002 (the "standard mode refuses a cast" case above), so this is plain eLSL.
+NAME:	a NaN global initializer is diagnosed rather than emitted
+INPUT:
+	float BAD_FLOAT = (float)"nan";
+	default {
+	    state_entry() {
+	        llOwnerSay("V=" + (string)BAD_FLOAT);
+	    }
+	    touch_start(integer n) {
+	        BAD_FLOAT = (float)n;
+	    }
+	}
 ERROR:
-	E5002: internal error: generated code failed to re-parse
+	cannot be represented as a global initializer
+
+// The same NaN reached through a global aggregate, and under #pragma
+// no-optimize -- the emitter prints that global on both paths, so the check has
+// to run on both.  The message names the global the author has to move, which
+// for the -O case is the one the value was propagated INTO.
+NAME:	a NaN inside a global list is diagnosed too
+INPUT:
+	#pragma no-optimize
+	list L = [(float)"nan", 2.0];
+	default {
+	    state_entry() {
+	        llOwnerSay("V=" + llList2CSV(L));
+	    }
+	}
+ERROR:
+	L: NaN cannot be represented as a global initializer
+
+// The remedy the diagnostic names, spelled out: an uninitialized global assigned
+// in a function body is legal LSL, and the cast is legal there.  The value stays
+// in the assignment rather than being propagated into the string: the fold
+// refuses to carry a non-finite constant across.
+NAME:	a NaN assigned in a function body is accepted
+INPUT:
+	float BAD_FLOAT;
+	default {
+	    state_entry() {
+	        BAD_FLOAT = (float)"nan";
+	        llOwnerSay("V=" + (string)BAD_FLOAT);
+	    }
+	}
+OUTPUT:
+	float BAD_FLOAT;
+
+	default {
+	    state_entry() {
+	        BAD_FLOAT = (float)"nan";
+	        llOwnerSay("V=" + (string)BAD_FLOAT);
+	    }
+	}

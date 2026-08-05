@@ -695,6 +695,10 @@ func (x *yyLex) optimize() bool {
 	// After both Translate and Optimize: every barrier that went in must still be
 	// there.  Runs under --noopt too, since Translate can drop one.
 	lex.script.CheckNoFold(noFoldBefore)
+	// Also after both, and for the same reason: Translate folds a global
+	// initializer to a constant on either path, so a value the emitter has no
+	// literal for is only visible now -- and --noopt emits that global too.
+	lex.script.CheckGlobalInitLiterals()
 	if lex.fatal {
 		return false
 	}

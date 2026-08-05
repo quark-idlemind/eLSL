@@ -1,6 +1,9 @@
 package script
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+)
 
 // defaultReentry returns true if another state switches back to the default
 // state.
@@ -607,6 +610,58 @@ func (s *Script) CheckGlobalConstants() {
 			continue
 		}
 		decl.Value.YYp().Errorf(E3007, "%s not assigned constant value", decl.Name)
+	}
+}
+
+// CheckGlobalInitLiterals reports a global initializer holding a value that
+// has no LSL literal spelling, which today means exactly one value: NaN.
+//
+// SL's grammar for a global initializer admits a literal, a name, a negated
+// numeric literal, and an aggregate of those -- a cast is `ERROR : Syntax
+// error` (measured, test-global-init-infinity).  An infinity survives that
+// grammar because an overflowing decimal literal is one (FloatConstant.String
+// prints infiniteFloatLiteral there), but no literal denotes a NaN, so a
+// NaN-valued global cannot be emitted at all: printing the (float)"nan" cast
+// gives the author bytes SL refuses at exit 0, which is the defect this pass
+// exists to prevent (T26).
+//
+// Only a source-level cast can produce one -- constant folding refuses to
+// produce a non-finite value (nonFiniteAsFloat32), and standard mode has
+// already refused the cast with E5002 -- so this fires only for eLSL input
+// like `float f = (float)"nan";`.
+//
+// It runs after Translate and after Optimize (see yyLex.optimize), because the
+// NaN only becomes visible once the initializer has been folded to a constant,
+// and it must run on the --noopt path too: that path emits the same global.
+// Unlike the passes Optimize drives it does NOT bailOnFailure: it is called
+// from yyLex.optimize, outside the recover that turns a bail back into a
+// reported error, so a bail here would escape as a panic.  Its caller tests
+// lex.fatal on the next line instead.
+func (s *Script) CheckGlobalInitLiterals() {
+	defer s.TraceIn()()
+	if s.Globals == nil {
+		return
+	}
+	for _, g := range s.Globals.Globals {
+		decl, ok := g.(*VariableDecl)
+		if !ok || decl.Value == nil {
+			continue
+		}
+		if e, isElider := g.(Elider); isElider && e.IsElided() {
+			continue
+		}
+		// One report per declaration: a `list L = [(float)"nan",
+		// (float)"nan"];` has one thing wrong with it and one remedy.
+		reported := false
+		decl.Value.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			f, ok := n.(*FloatConstant)
+			if reported || !ok || !math.IsNaN(f.Val) {
+				return true
+			}
+			reported = true
+			f.YYp().Errorf(E3034, "%s: NaN cannot be represented as a global initializer -- LSL has no NaN literal; leave %s uninitialized and assign it in a function body", decl.Name, decl.Name)
+			return true
+		})
 	}
 }
 
