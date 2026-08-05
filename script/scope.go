@@ -448,7 +448,7 @@ func (yy *yySymType) _addIdentifier(kind KeyWord, name string, node Expression, 
 }
 
 func isInternalName(s string) bool {
-	return s != "" && s[0] == '$' && s[len(s)-1] == '$'
+	return s == "~" || (s != "" && s[0] == '$' && s[len(s)-1] == '$')
 }
 
 func (yy *yySymType) newConst(name string, value Expression) *Const {
