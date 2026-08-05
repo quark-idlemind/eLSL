@@ -350,18 +350,11 @@ func (s *Script) Optimize() {
 		}
 	}()
 
-	if false {
-		fmt.Fprintf(s.lexer.output, "Input:\n%v\n", s)
-		defer func() {
-			fmt.Fprintf(s.lexer.output, "Output:\n%v\n", s)
-			fmt.Fprintf(s.lexer.output, "Elides:\n")
-			for _, em := range s.Elided {
-				if em.Elided() {
-					fmt.Fprintf(s.lexer.output, "%s\n", em.Message)
-				}
-			}
-		}()
-	}
+	// There used to be an `if false` block here that dumped the script before
+	// and after this function and then listed the elides.  Every part of it is
+	// a supported pragma now -- print-tree-pre and print-tree-post for the two
+	// dumps (and --noopt for the un-optimized source form), show-elides for the
+	// list -- so it was seven statements no build could reach.
 
 	s.CheckReturnTypes()
 

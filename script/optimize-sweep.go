@@ -195,6 +195,27 @@ func (s *Script) Sweep() {
 	}
 	if s.Globals != nil {
 		for _, n := range s.Globals.Globals {
+			// A global *Const is skipped, and this is the whole of the
+			// reason: Sweep has no *Const arm, so all it does to one is
+			// markReached, and the only reader of that mark is the block
+			// scan below -- which looks at (*Block).Statements and nothing
+			// else.  A member of Globals is a child of the *GlobalList, not
+			// of a *Block, so its mark is never read and setting it cannot
+			// change what this pass concludes.
+			//
+			// It is skipped HERE rather than in Sweep because a $const CAN
+			// be a block statement (`$const a = 1;` inside a function body),
+			// and that one arrives through SweepBlock, must still be marked,
+			// and is untouched by this.
+			//
+			// The reason to bother: Globals holds the builtin constant table,
+			// so this loop is ~317 constants and ~1 of anything else, and
+			// Optimize1 calls Sweep once per iteration.  Over the test suite
+			// that was 3,234,633 calls that did nothing, of 3,246,993 the
+			// loop made in total.
+			if _, ok := n.(*Const); ok {
+				continue
+			}
 			Sweep(n)
 		}
 	}
@@ -292,8 +313,6 @@ func Sweep(n Node) {
 		SweepExpr(t.Expr)
 		Sweep(t.Body)
 		Sweep(t.Else)
-	case *LStatement:
-		SweepExpr(t.Node)
 	case *While:
 		SweepExpr(t.Expr)
 		Sweep(t.Body)

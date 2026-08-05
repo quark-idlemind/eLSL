@@ -74,15 +74,13 @@ func (s *Sim) execLoop(breakLabel string, body func()) {
 	body()
 }
 
-// unwrapStmt strips AStatement/LStatement wrappers, returns (inner, ok).
+// unwrapStmt strips the AStatement wrapper, returns (inner, ok).
 func unwrapStmt(stmt script.Statement) (script.Node, bool) {
 	switch s := stmt.(type) {
 	case *script.AStatement:
 		if s.Node == nil {
 			return nil, false
 		}
-		return s.Node, true
-	case *script.LStatement:
 		return s.Node, true
 	default:
 		return stmt, true

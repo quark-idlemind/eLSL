@@ -1597,26 +1597,6 @@ func (k KeyWord) String() string {
 	return fmt.Sprintf("T%d", k)
 }
 
-// An LStatement is like an AStatement but it is only used for the default
-// case of a switch statement.  The main difference is that it does not
-// need to print a ; after the value.
-type LStatement struct {
-	parent Node
-	yy     yySymType
-	Node   Node
-}
-
-func (s *LStatement) amStatement() {}
-func (s *LStatement) String() string {
-	if _, ok := s.Node.(Statement); ok {
-		return s.Node.String()
-	}
-	return fmt.Sprintf("%v", s.Node)
-}
-func (s *LStatement) variableStatus(uid UniqueID) VStatus {
-	return s.Node.VariableStatus(uid)
-}
-
 type LValue struct {
 	parent Node
 	yy     yySymType

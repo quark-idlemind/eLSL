@@ -34,7 +34,6 @@ type AllTypes struct {
 	Init                 *Init
 	IntConstant          *IntConstant
 	Jump                 *Jump
-	LStatement           *LStatement
 	LValue               *LValue
 	Label                *Label
 	List                 *List

@@ -2438,10 +2438,11 @@ default { state_entry() {
 	}
 }
 
-// -- $switch with $default case (LStatement) ----------------------------------
+// -- $switch with $default case ----------------------------------------------
 
 func TestSwitch_defaultCase(t *testing.T) {
-	// A $switch/$default block produces an LStatement node for the default case.
+	// Case.AsBlock lowers the $default body to a plain *Block, like any other
+	// case; the simulator sees no wrapper node of its own for it.
 	src := `default { state_entry() {
 		integer x = 42;
 		$switch (x) {

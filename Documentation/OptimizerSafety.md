@@ -1638,6 +1638,35 @@ side-effecting init that originally ran after the candidate.  Regressions:
 `test-result-reorder-sep-dep` covers the separated-vs-separated ordering fixed
 in the 2026-06-09 review.
 
+### A reach mark is only safe to skip where nothing reads it (D1)
+
+`(*Script).Sweep` marks reachable nodes and then makes ONE use of the marks: it
+walks the tree for `*Block` nodes and replaces every entry of
+`(*Block).Statements` that is unmarked with a `NoStatement`.  Nothing else reads
+`reached` in that epoch -- `WalkStates` bumps `s.lexer.reachEpoch` on entry, so
+its own marks are a separate set.
+
+That is what licenses the one skip in the pass: the loop over
+`s.Globals.Globals` does not call `Sweep` on a `*Const`.  `Sweep` has no `*Const`
+arm, so all it ever did to one was `markReached`, and a member of `Globals` is a
+child of the `*GlobalList`, never of a `*Block` -- so the mark could not be read
+and setting it could not change what the pass concludes.  The point of skipping
+is compile time: `Globals` carries the builtin constant table, so the loop is
+~317 constants and ~1 of anything else, and `Optimize1` calls `Sweep` once per
+iteration.
+
+The trap, and the reason the skip is at the CALL SITE rather than at the top of
+`Sweep`: a `$const` is a `Statement`, and it may legally BE a block statement --
+`foo() { $const a = 1; ... }`.  That one arrives through `SweepBlock`, is read by
+the block scan, and must still be marked; skipping `*Const` inside `Sweep` would
+elide it as unreachable code.  It is the same node type in both places and only
+the parent tells them apart.  Regressions: `test-grammar` case `const as
+statement` and `test-range-opt-interact` both declare a block-local `$const`;
+`test-sweep-const-scope` asserts both halves directly.
+
+The general rule: a marking pass may skip a node only where its mark has no
+reader, and "no reader" is a property of the node's POSITION, not of its type.
+
 ## 4. Constancy Checks on Both Sides
 
 Every `HasBinop` implementation in `types.go` (`Vector.Binop`,
