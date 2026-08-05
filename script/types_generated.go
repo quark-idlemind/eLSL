@@ -3927,11 +3927,9 @@ func (n *Script) Walk(m int, chain []Node, wf walkFn) {
 	if n.States != nil {
 		n.States.Walk(m, cchain, wf)
 	}
-	for _, value := range n.Inits {
-		for _, sn := range value {
-			if sn != nil {
-				sn.Walk(m, cchain, wf)
-			}
+	for _, sn := range n.Inits {
+		if sn != nil {
+			sn.Walk(m, cchain, wf)
 		}
 	} //Ignoreing map Structs
 
@@ -3951,6 +3949,10 @@ func (n *Script) PrintTree(w io.Writer, name string, depth int) {
 	}
 	if n.States != nil {
 		n.States.PrintTree(w, "States", depth)
+	}
+	for i, c := range n.Inits {
+		aname := fmt.Sprintf("[%d]Inits", i)
+		c.PrintTree(w, aname, depth)
 	}
 }
 func (n *Script) Replace(old, new Node) bool {
@@ -3988,6 +3990,23 @@ func (n *Script) Replace(old, new Node) bool {
 		}
 		n.States = nn
 	}
+	{
+		ln := len(n.Inits)
+		for i := 0; i < ln; i++ {
+			if n.Inits[i] == old {
+				found = true
+				if new == nil {
+					n.Inits = append(n.Inits[:i], n.Inits[i+1:]...)
+					continue
+				}
+				nn, ok := new.(*Init)
+				if !ok {
+					return false
+				}
+				n.Inits[i] = nn
+			}
+		}
+	}
 	return found
 }
 func (n *Script) Clone() Node {
@@ -4007,6 +4026,14 @@ func (n *Script) Clone() Node {
 	if n.States != nil {
 		vStates = n.States.Clone().(*States)
 	}
+	var sInits []*Init
+	for _, x := range n.Inits {
+		if x == nil {
+			sInits = append(sInits, nil)
+		} else {
+			sInits = append(sInits, nilClone(x).(*Init))
+		}
+	}
 	return &Script{
 		yy:            n.yy,
 		Globals:       vGlobals,
@@ -4014,7 +4041,7 @@ func (n *Script) Clone() Node {
 		States:        vStates,
 		Failed:        n.Failed,
 		Elided:        n.Elided,
-		Inits:         n.Inits,
+		Inits:         sInits,
 		Structs:       n.Structs,
 		Instances:     n.Instances,
 		changed:       n.changed,
@@ -4052,6 +4079,22 @@ func (n *Script) Compare(o *Script) (diffs []string) {
 	}
 	if n.Failed != o.Failed {
 		diffs = append(diffs, fmt.Sprintf("Failed: %v != %v", n.Failed, o.Failed))
+	}
+	if len(n.Inits) != len(o.Inits) {
+		diffs = append(diffs, fmt.Sprintf("Inits: len %d != %d", len(n.Inits), len(o.Inits)))
+	} else {
+		for i, v := range n.Inits {
+			ov := o.Inits[i]
+			switch {
+			case v == nil && ov == nil:
+			case v == nil || ov == nil:
+				diffs = append(diffs, fmt.Sprintf("Inits[%d]: nil vs non-nil", i))
+			default:
+				for _, d := range v.Compare(ov) {
+					diffs = append(diffs, fmt.Sprintf("Inits[%d].%s", i, d))
+				}
+			}
+		}
 	}
 	if n.changed != o.changed {
 		diffs = append(diffs, fmt.Sprintf("changed: %v != %v", n.changed, o.changed))

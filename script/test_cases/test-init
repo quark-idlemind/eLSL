@@ -260,3 +260,80 @@ INPUT:
 	}
 RESULT:
 	43
+
+// C38: a named $init block used to be filed BOTH under its name in the
+// script-wide init map and on the function it names, so the walk reached the
+// same *Block twice and every walk-driven pass between CollectInits and
+// CheckInit rewrote it twice.  The cases below are the two shapes that showed
+// it: a side-effecting slice index (hoisted into two temps, so the index
+// expression ran twice) and a $switch (whose case was wrapped twice, after
+// which the optimizer could not splice the result and reported an internal
+// error).  Each is paired with, or checked against, the unnamed spelling of the
+// same body -- that pairing is the property, not the temp count.
+
+NAME:	a named $init evaluates a side-effecting slice index once
+INPUT:
+	integer n;
+	string gs = "abcd";
+	integer bump() { n = n + 1; return 0; }
+	f() { llOwnerSay("n=" + (string)n + " gs=" + gs); }
+	$init f { gs[bump():2] = "Z"; }
+	default { state_entry() { f(); } }
+RESULT:
+	n=1 gs=Zd
+
+NAME:	an unnamed $init evaluates a side-effecting slice index once
+INPUT:
+	integer n;
+	string gs = "abcd";
+	integer bump() { n = n + 1; return 0; }
+	f() { llOwnerSay("n=" + (string)n + " gs=" + gs); }
+	$init { gs[bump():2] = "Z"; }
+	default { state_entry() { f(); } }
+RESULT:
+	n=1 gs=Zd
+
+NAME:	a $switch inside a named $init compiles and runs its case once
+INPUT:
+	integer n;
+	integer k = 2;
+	list L = [0, 0, 0];
+	integer bump() { n = n + 1; return 0; }
+	f() { llOwnerSay("n=" + (string)n + " L=" + llList2CSV(L)); }
+	$init f { $switch (k) { $case 1: L[bump()] = 5; $break; $case 2: llOwnerSay("two"); $break; } }
+	default { state_entry() { f(); } }
+RESULT:
+	two
+	n=0 L=0, 0, 0
+
+NAME:	several named $init blocks run once each, in the order their functions are declared
+INPUT:
+	integer c;
+	$init g { c = c + 1; llOwnerSay("ig"); }
+	$init f { c = c + 10; llOwnerSay("if1"); }
+	$init f { c = c + 100; llOwnerSay("if2"); }
+	f() { llOwnerSay("f c=" + (string)c); }
+	g() { llOwnerSay("g c=" + (string)c); }
+	default { state_entry() { f(); g(); } }
+RESULT:
+	if1
+	if2
+	ig
+	f c=111
+	g c=111
+
+// A global whose only write is in a named $init.  The write is not part of the
+// function's body -- CheckInit splices the block into state_entry, where it runs
+// before f is ever called -- so FoldGlobalWriteChains, which looks for the one
+// function containing every reference to a global and then scans that function's
+// BODY for writes, must not treat the block as part of f.  It found no write
+// there and folded gs to its initializer at the read site, dropping the
+// assignment: "gs=abcd" instead of "gs=xyz".  See enclosingFunctionBody.
+NAME:	a global written only by a named $init is not folded to its initializer
+INPUT:
+	string gs = "abcd";
+	f() { llOwnerSay("f gs=" + gs); }
+	$init f { gs = "xyz"; }
+	default { state_entry() { f(); } }
+RESULT:
+	f gs=xyz

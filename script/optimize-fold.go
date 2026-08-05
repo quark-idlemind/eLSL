@@ -859,13 +859,7 @@ func (s *Script) FoldGlobalWriteChains() {
 				return true
 			}
 			// Find the enclosing function (walk chain in reverse).
-			var fn *Function
-			for i := len(chain) - 1; i >= 0; i-- {
-				if f, ok3 := chain[i].(*Function); ok3 {
-					fn = f
-					break
-				}
-			}
+			fn := enclosingFunctionBody(chain)
 			if fn == nil {
 				onlyOneFn = false
 				return false
@@ -886,6 +880,40 @@ func (s *Script) FoldGlobalWriteChains() {
 			changed = true
 		}
 	}
+}
+
+// enclosingFunctionBody returns the function whose BODY contains the node this
+// chain leads to, or nil if the node is not in one.
+//
+// The distinction the plain "innermost *Function in the chain" test misses is a
+// named $init: CollectInits files its block on the function it names, so the
+// walk reaches it through that function and the chain says `f` -- but the block
+// is not part of f.  CheckInit splices it into state_entry, where it runs once,
+// before f is ever called; f's own body is somewhere else entirely.  A caller
+// that then goes looking in targetFn.Body.Statements does not find the
+// statement it was told about, which for FoldGlobalWriteChains meant a global
+// written by `$init f` looked never-written and was folded to its initializer
+// at every read (the assignment vanished with it).
+//
+// A $init block is code that runs from state_entry, so the honest answer for
+// anything inside one is the same answer an UNNAMED $init gets: no enclosing
+// function.  The caller reads that as "referenced outside any function" and
+// declines to fold, which is what the unnamed form has always got.
+func enclosingFunctionBody(chain []Node) *Function {
+	for i := len(chain) - 1; i >= 0; i-- {
+		// Function.Inits is the only *StatementList a *Function holds (the
+		// others are Parameters and Body), so this pair identifies a $init
+		// block filed on a function and nothing else.
+		if _, ok := chain[i].(*StatementList); ok && i > 0 {
+			if _, isFn := chain[i-1].(*Function); isFn {
+				return nil
+			}
+		}
+		if f, ok := chain[i].(*Function); ok {
+			return f
+		}
+	}
+	return nil
 }
 
 // tryFoldGlobal substitutes the constant initial value of a READ-ONLY global

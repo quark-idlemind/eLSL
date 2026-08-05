@@ -212,6 +212,25 @@ INPUT:
 ERROR:
 	1:0 E4038: $init for unknown function nosuch
 
+// The three cases above put the illegal return in a DIFFERENT block from the
+// one E4038 is about.  This one puts it in the orphan itself.  CollectInits has
+// no function to file an orphaned block on, and what it does with it decides
+// whether anything downstream can still read it: it files the block with the
+// unnamed ones, which is what keeps the E3023 below reachable.  Dropping it
+// instead would hold that message back until the misspelled name was fixed and
+// the script recompiled.
+NAME:	a value return inside the orphaned $init block itself is still reported
+INPUT:
+	$init nosuch { return 1; }
+	default {
+	    state_entry() {
+	        llOwnerSay("x");
+	    }
+	}
+ERROR:
+	1:0 E4038: $init for unknown function nosuch
+	1:15 E3023: a $init block cannot return a value (integer)
+
 // The control.  A bare `return;` in an ordinary event handler is legal LSL and
 // means exactly what it says -- leave the handler.  Nothing here changes that,
 // and the lowering must not reach it.

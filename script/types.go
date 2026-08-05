@@ -2341,7 +2341,7 @@ type Script struct {
 	States        *States
 	Failed        bool
 	Elided        []ElidedNode
-	Inits         map[string][]*Init
+	Inits         []*Init            // unnamed $init blocks; a named one lives on its Function
 	Structs       map[string]*Struct // struct type table, populated by ExpandStructs
 	Instances     map[string]bool    // stencil instance names, populated by ExpandStencils
 	changed       bool

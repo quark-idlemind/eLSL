@@ -1401,6 +1401,53 @@ separate and narrower defect, filed rather than folded into this refusal, since
 covering it means refusing shapes (`$switch (mode) { $case cfg.P.x: ... }`) that
 are perfectly sound.
 
+### A node reachable twice is rewritten twice (C38)
+
+Every walk-driven pass visits a node once per ROUTE from the root and applies
+its rewrite each time.  So a subtree filed in two slots is not merely untidy: it
+is a duplicated side effect waiting for the next pass that walks.
+
+`CollectInits` filed a named `$init f` under `f` in the script-wide init map AND
+appended the same `*Block` to `f.Inits` on the function.  `Script.Walk` reaches
+both -- the map directly, and `f.Inits` through `Globals -> Function` -- so from
+`CollectInits` (pass 12) until `CheckInit` drains them, every walk-driven pass
+saw a named `$init` body twice and an unnamed one once.  Three symptoms, one
+cause:
+
+- `HoistSliceAssignIndices` captured `gs[bump():2] = "Z"` into TWO temps, so
+  `bump()` ran twice: `n=2`, where the same body written `$init { ... }` gave
+  `n=1`.  Exit 0, valid LSL, no diagnostic.
+- a `$switch` in a named `$init` had its case wrapped twice, and the duplicated
+  `$break` label then made the generated code fail to re-parse (`E1024`) or the
+  splice fail outright (`E7035`): the script did not compile at all.
+- `FoldGlobalWriteChains` looks for the one function containing every reference
+  to a global and then scans that function's BODY.  Reached through `f.Inits`
+  the chain says `f` -- but `CheckInit` splices the block into `state_entry`,
+  where it runs before `f` is ever called, so the write was not in the body the
+  pass went on to scan.  A global written only by `$init f` was folded to its
+  initializer at every read, and the assignment vanished with it.  This one was
+  LATENT: the map route, whose chain has no enclosing function, made the pass
+  bail, and it became reachable the moment the double filing was removed.
+  `enclosingFunctionBody` now answers "no enclosing function" for anything under
+  `Function.Inits` -- the same answer an unnamed `$init` has always got, and the
+  honest one, since a `$init` block is code that runs from `state_entry`.
+
+The fix is one owner per block -- an unnamed `$init` in `Script.Inits`, a named
+one on its function and nowhere else -- rather than a visited-set in the pass
+that noticed.  A dedup keyed on the node would have fixed the temp and left the
+structure that produced it for the next pass to rediscover.  The function is the
+right owner because elision reaches a named `$init` only through a call to the
+function, which is what makes `$init f` run exactly when `f` is reachable.
+
+The property to test is not "the temp is emitted once" -- that is one pass's
+symptom -- but that a named `$init` body is walked exactly as often as an
+unnamed one, which is once (`TestNamedInitIsWalkedLikeAnUnnamedOne`, and
+`TestInitBlocksAreReachableByOneRouteOnly` for the same statement made over the
+whole tree).  C32 (a struct diagnostic reported once per lowering iteration) and
+C35 (a temp hoisted to the wrong block) are the neighbours in this family:
+reported once, run once, walked once are one question asked of a diagnostic, a
+statement and a node.
+
 ### A ++ or -- on a whole struct field is the compound assignment (C29)
 
 `s.N++` is `s.N += 1`, rewritten before the lowering loop reaches it and lowered

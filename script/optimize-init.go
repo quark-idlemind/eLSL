@@ -45,55 +45,88 @@ import "sort"
 func (s *Script) LowerInitReturns() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
-	if len(s.Inits) == 0 {
-		return
+	// Every $init block, whoever owns it: the unnamed ones from s.Inits, the
+	// named ones from the functions they were filed on.  Both are needed --
+	// a script whose only $init is a named one has an empty s.Inits, and its
+	// returns still have to be lowered before BasicChecks meets them.
+	for _, init := range s.Inits {
+		// init.Block is never nil: both grammar productions for $init end in a
+		// `block`, and neither reduces without one -- every malformed spelling
+		// ($init;, $init x;, an unclosed brace) is a syntax error at the '{'
+		// and no Init node is built at all.  A guard here would be a line
+		// nothing can ever execute.
+		lowerOneInitReturn(init.Block)
 	}
-	// s.Inits is a map, and returnsToJumps allocates a label name from a
-	// counter -- so walk the keys in a fixed order or the emitted label
-	// numbers depend on Go's map iteration order.
-	names := make([]string, 0, len(s.Inits))
-	for name := range s.Inits {
-		names = append(names, name)
+	for _, block := range s.namedInitBlocks() {
+		lowerOneInitReturn(block)
 	}
-	sort.Strings(names)
-	for _, name := range names {
-		for _, init := range s.Inits[name] {
-			// init.Block is never nil: both grammar productions for $init end
-			// in a `block`, and neither reduces without one -- every malformed
-			// spelling ($init;, $init x;, an unclosed brace) is a syntax error
-			// at the '{' and no Init node is built at all.  A guard here would
-			// be a line nothing can ever execute.
-			bad := false
-			init.Block.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
-				switch t := n.(type) {
-				case *Return:
-					if t.Expr != nil {
-						t.yy.Errorf(E3023, "a $init block cannot return a value (%v); a plain `return;` leaves the block", t.Expr.GetType())
-						bad = true
-					}
-				case *IReturn:
-					t.yy.Errorf(E4063, "$return in a $init block: $return is only valid in a void $inline function (a plain `return;` leaves the block)")
-					bad = true
-				case *Switch:
-					// Only $returnSwitch; a plain $switch (and $ifSwitch) is
-					// fine, and any bare `return;` written inside one of those
-					// is reached by this same walk and lowered normally.
-					if t.Mode == RSWITCH {
-						t.yy.Errorf(E4064, "$returnSwitch in a $init block: each case returns from state_entry, abandoning every later $init block and the rest of state_entry (use a plain $switch and let the block fall off its end)")
-						bad = true
-					}
-				}
-				return true
-			})
-			// Leave a block that has already been reported alone: the deferred
-			// bailOnFailure stops the pipeline here, and rewriting a tree that
-			// is on its way out only risks a second, confusing message.
-			if bad {
-				continue
-			}
-			returnsToJumps(init.Block, init.Block.yy)
+}
+
+// namedInitBlocks returns the body of every named $init, which CollectInits
+// filed on the function the $init names and nowhere else.
+//
+// Ordered by function name because returnsToJumps allocates its label names
+// from a script-wide counter, so the order two blocks are lowered in decides
+// what those labels are called.  Declaration order would do as well; sorting
+// by name is what the old map-of-name-to-blocks did, and keeping it means this
+// change cannot move a label number in anyone's output.
+func (s *Script) namedInitBlocks() []*Block {
+	if s.Globals == nil {
+		return nil
+	}
+	var funcs []*Function
+	for _, g := range s.Globals.Globals {
+		if f, ok := g.(*Function); ok && f.Inits != nil {
+			funcs = append(funcs, f)
 		}
 	}
+	sort.Slice(funcs, func(i, j int) bool { return funcs[i].Name < funcs[j].Name })
+	var blocks []*Block
+	for _, f := range funcs {
+		for _, st := range f.Inits.Statements {
+			// Always a *Block -- CollectInits appends Init.Block and is the
+			// only writer -- and checked rather than asserted so that a future
+			// writer of Function.Inits gets a missed lowering rather than a
+			// compiler panic.
+			if b, ok := st.(*Block); ok {
+				blocks = append(blocks, b)
+			}
+		}
+	}
+	return blocks
+}
+
+// lowerOneInitReturn applies LowerInitReturns' rules to one $init body.
+func lowerOneInitReturn(block *Block) {
+	bad := false
+	block.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Return:
+			if t.Expr != nil {
+				t.yy.Errorf(E3023, "a $init block cannot return a value (%v); a plain `return;` leaves the block", t.Expr.GetType())
+				bad = true
+			}
+		case *IReturn:
+			t.yy.Errorf(E4063, "$return in a $init block: $return is only valid in a void $inline function (a plain `return;` leaves the block)")
+			bad = true
+		case *Switch:
+			// Only $returnSwitch; a plain $switch (and $ifSwitch) is fine, and
+			// any bare `return;` written inside one of those is reached by this
+			// same walk and lowered normally.
+			if t.Mode == RSWITCH {
+				t.yy.Errorf(E4064, "$returnSwitch in a $init block: each case returns from state_entry, abandoning every later $init block and the rest of state_entry (use a plain $switch and let the block fall off its end)")
+				bad = true
+			}
+		}
+		return true
+	})
+	// Leave a block that has already been reported alone: the deferred
+	// bailOnFailure stops the pipeline here, and rewriting a tree that is on
+	// its way out only risks a second, confusing message.
+	if bad {
+		return
+	}
+	returnsToJumps(block, block.yy)
 }
 
 func (s *Script) CheckInit() {
@@ -106,7 +139,7 @@ func (s *Script) CheckInit() {
 	}()
 	var blocks []Statement
 	globals := s.Globals.Globals
-	for _, init := range s.Inits[""] {
+	for _, init := range s.Inits {
 		blocks = append(blocks, init.Block)
 	}
 	for _, g := range globals {
@@ -217,7 +250,12 @@ func (s *Script) CheckInit() {
 // initializer (which standard LSL could not compile anyway).
 func (s *Script) HoistNonConstGlobalInits() {
 	defer s.TraceIn()()
-	if s.Globals == nil || s.Inits == nil {
+	// No `s.Inits == nil` guard: it used to mean "CollectInits has not run"
+	// (which left a nil MAP, and appending to one panics), and a nil slice is
+	// now the ordinary state of a script with no unnamed $init.  Both callers
+	// are the line before CheckInit in a pipeline that ran CollectInits during
+	// Translate, so there is nothing left for the guard to catch.
+	if s.Globals == nil {
 		return
 	}
 	var hoisted []Statement
@@ -261,7 +299,7 @@ func (s *Script) HoistNonConstGlobalInits() {
 		},
 	}
 	reparent(init)
-	s.Inits[""] = append([]*Init{init}, s.Inits[""]...)
+	s.Inits = append([]*Init{init}, s.Inits...)
 	s.changed = true
 	s.needsReparent = true
 }
@@ -401,10 +439,29 @@ func orderHoistedInits(stmts []Statement, decls []*VariableDecl) []Statement {
 	return out
 }
 
-// CollectInits moves Init blocks out of Globals and into s.Inits
+// CollectInits moves Init blocks out of Globals and gives each one exactly one
+// owner: an unnamed $init goes to s.Inits, a named `$init f` goes to f.Inits on
+// the function it names, and neither is filed in both places.
+//
+// That is a rule about the SHAPE of the tree, not about this pass.  Every block
+// here is reachable from the root, so a block filed twice is a block the walk
+// finds twice, and a walk-driven pass applies its rewrite once per visit: a
+// named $init used to be filed under its name in the old s.Inits map AND
+// appended to f.Inits, so HoistSliceAssignIndices captured its side-effecting
+// slice index into TWO temps and called the index expression twice, while the
+// same body written as an unnamed $init was rewritten once (C38).  Nothing
+// about that was specific to the pass that noticed; the next walk-driven pass
+// added between CollectInits and CheckInit would have inherited it, which is
+// why the fix is one owner rather than a visited-set in the pass.
+//
+// The function is the right owner for a named block, and not merely a place to
+// put it: elision reaches a named $init only through a call to the function
+// (optimize-elide.go, the *Call arm), so `$init f` runs exactly when f is
+// reachable.  An unnamed $init has no such anchor, and s.Inits is its home
+// until CheckInit splices everything into state_entry.
 func (s *Script) CollectInits() {
 	defer s.TraceIn()()
-	s.Inits = map[string][]*Init{}
+	s.Inits = nil
 	if s.Globals == nil {
 		return
 	}
@@ -412,18 +469,30 @@ func (s *Script) CollectInits() {
 	for _, node := range s.Globals.Globals {
 		switch t := node.(type) {
 		case *Init:
-			s.Inits[t.Name] = append(s.Inits[t.Name], t)
 			if t.Name == "" {
+				s.Inits = append(s.Inits, t)
 				break
 			}
+			// Neither arm below has a function to hand the block to, so the
+			// orphan is filed with the unnamed blocks instead -- ONE owner
+			// still, just not the one it asked for.  Filed rather than dropped
+			// so that the passes after this one can still diagnose what is
+			// INSIDE it: `$init typo { return 1; }` reports the bad name here
+			// and the illegal return in LowerInitReturns, and dropping the
+			// block would hold the second message back until the name was
+			// fixed.  Both arms set lex.fatal, so nothing reaches state_entry
+			// from here; were that ever to change, running an unattachable
+			// block at init time is what this spelling already asks for.
 			src := t.yy.Lookup(t.Name)
 			if src == nil {
 				t.yy.Errorf(E4038, "$init for unknown function %s", t.Name)
+				s.Inits = append(s.Inits, t)
 				break
 			}
 			f, ok := src.Node.(*Function)
 			if !ok {
 				t.yy.Errorf(E4039, "$init for non-function function %s", t.Name)
+				s.Inits = append(s.Inits, t)
 				break
 			}
 			if f.Inits == nil {

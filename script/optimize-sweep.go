@@ -188,8 +188,9 @@ func (s *Script) Sweep() {
 			}
 		}
 	}
-	// Sweep default inits
-	for _, n := range s.Inits[""] {
+	// Sweep the unnamed inits; a named one is reached through its function,
+	// in the *Function arm of Sweep below.
+	for _, n := range s.Inits {
 		Sweep(n.Block)
 	}
 	if s.Globals != nil {

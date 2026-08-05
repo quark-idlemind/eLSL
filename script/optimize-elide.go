@@ -40,7 +40,11 @@ func (s *Script) WalkStates(fn func(Node)) {
 	markReached(n)
 	n.Walk(DepthFirst, nil, w.sweep)
 
-	for _, init := range s.Inits[""] {
+	// The unnamed $init blocks.  They always run, so anything they call is
+	// reached.  A NAMED $init is not here -- it hangs off the function it
+	// names and is reached through a call to that function, in the *Call arm
+	// of sweep below, which is what makes `$init f` live exactly when f is.
+	for _, init := range s.Inits {
 		init.Walk(DepthFirst, nil, w.sweep)
 	}
 
