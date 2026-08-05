@@ -278,7 +278,7 @@ default {
 bint foo() { return 1; }
 `[1:],
 			out: `
-// Line 2:9 syntax error: unexpected IDENTIFIER, expecting '('
+// <stdin>:2:9 syntax error: unexpected IDENTIFIER, expecting '('
 //##-- Start of original code.  Do not edit.
 // //@ pre: something
 // bint foo() { return 1; }
