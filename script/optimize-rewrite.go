@@ -579,9 +579,9 @@ func lowerNotPrefix(t *Prefix) bool {
 // Translate calls it on the no-optimize path, where the Rewrite walk that
 // normally performs it never runs -- without this, --noopt printed `!s`
 // verbatim and Second Life answered "ERROR : Type mismatch", the same hazard
-// CoerceStringConcats exists to close for the implicit string cast.  (--pp
-// still prints it verbatim: it returns before Translate and is documented as a
-// formatter that does not type-check.)
+// the CheckUndefined call in that same block closes for the implicit string
+// cast (coerceStringConcat).  (--pp still prints it verbatim: it returns before
+// Translate and is documented as a formatter that does not type-check.)
 //
 // It also has to run BEFORE CheckUndefined, which refuses a `!` operand SL will
 // not take: the four types below have a lowering and must not be refused, and

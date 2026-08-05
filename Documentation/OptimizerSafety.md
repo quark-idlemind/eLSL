@@ -1745,8 +1745,10 @@ no-optimize path too.  Four have been lost this way already:
   `(string)` cast was materialized only by `CheckUndefined`, which runs
   from `Optimize()`.  `--noopt`, `--pp` and `--std` emitted a bare
   `"n=" + count`, which SL rejects with `Type mismatch`.  The coercion
-  now lives in `coerceStringConcat` and `Translate()` calls
-  `CoerceStringConcats()` on the no-optimize path.
+  lives in `coerceStringConcat`, and `Translate()` reaches it on the
+  no-optimize path by calling `CheckUndefined()` there — the same walk,
+  run explicitly.  (`--pp` still emits it verbatim by design: it returns
+  before `Translate()` and does not type-check.)
 - eLSL's `!` on a non-integer operand (2026-08-04, C17/C19): SL's `!` is
   integer-only, measured, and eLSL extends it by comparing the operand
   against its type's zero value — `!s` is emitted as `s == ""`.  That

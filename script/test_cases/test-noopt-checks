@@ -4,8 +4,8 @@
 //
 // Turning the optimizer off is not a reason to emit a broken script, so
 // Translate's no-optimize block now runs CheckUndefined (which also performs
-// the required implicit string-concat coercion, subsuming the
-// CoerceStringConcats call it replaced), CheckReturnTypes and CheckReturns.
+// the required implicit string-concat coercion, subsuming the standalone
+// coercion walk it replaced), CheckReturnTypes and CheckReturns.
 //
 // Both messages below were confirmed against the real SL compiler: it rejects
 // the emitted output with "Not all code paths return a value" and "Type

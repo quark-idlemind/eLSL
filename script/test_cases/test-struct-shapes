@@ -1,7 +1,7 @@
 // Four struct shapes the suite never wrote, each hitting a different corner of
 // the lowering.
 //
-//	a ONE-FIELD struct array        :916  structIdxScale N==1  NOT REACHED
+//	a ONE-FIELD struct array              scaleStructArraySlices, stride 1
 //	a global struct with a key      :438  zeroStructFieldExpr, isGlobal && LLKEY
 //	a second $find in one script    :964  ensureFindEntryHelper, already present
 //	short-form literals in an array :325  lowerStructVarDecl, StructName == ""
@@ -9,38 +9,32 @@
 // The one-field struct is the interesting one.  A struct array lowers to a flat
 // list with a stride, and an element index is scaled by the field count -- so
 // element 1 of a two-field struct starts at slot 2.  With ONE field the stride is
-// 1 and the scale is the identity, which `structIdxScale` special-cases.  Nothing
-// in the suite declared a single-field struct, so the multiply was always a real
-// multiply and the identity path never ran.
+// 1 and the element index IS the flat index, so no scaling happens at all:
+// `scaleStructArraySlices` leaves Start/Stop alone and never calls
+// `structIdxScale`.  Nothing in the suite declared a single-field struct, so that
+// no-scale path had no coverage.
 //
 // It has to be an ELEMENT EXTRACTION (`$struct S q = a[1];`), not a field read
-// (`a[1].X`): structIdxScale is called only from scaleStructArraySlices, so the
+// (`a[1].X`): the stride handling lives in scaleStructArraySlices, so the
 // field-read path never reaches it.  Index 1 specifically -- index 0 passes
 // whether or not the scale is right.
 //
-// It STILL does not reach :916, and the emitted code looks like it did:
+// A WARNING about what this case can and cannot show.  `structIdxScale` used to
+// open with `if N == 1 { return expr }`, and the emitted code here --
 //
 //	llList2Integer(llList2List(a, 1, 1), 0)
 //
-// which is exactly what the identity path would produce.  Reading the emitted LSL
-// would have "confirmed" the wrong conclusion; only the profile separates them.
-//
-// :916 is PROVEN DEAD, and not by a fold.  `structIdxScale` is never CALLED with
-// N == 1 -- all four call sites are dominated by a guard that excludes it:
-//
-//	:811  if N > 1 {            ... :813, :817   (the write path)
-//	:827  if N <= 1 { return }  ... :844, :851   (the read path)
-//
-// So the callee's own `if N == 1 { return expr }` cannot be taken from any input.
-// Confirmed by a println at the function: a one-field struct array with a RUNTIME
-// index does not call it at all, and the index is emitted unscaled (`i`, not
-// `i * 1`), so there is no multiply to fold.  The caller decides; the callee's
-// special case is a second, unreachable copy of that decision.
+// -- is exactly what that identity branch would have produced.  It was not
+// producing it: the function was never entered with N == 1, because all four of
+// its call sites sit under a caller guard (`if N > 1` on the write path,
+// `if N <= 1 { return }` on the read path).  Reading the emitted LSL would have
+// "confirmed" the wrong mechanism; only a profile or a probe separates them.
+// The branch was deleted as unreachable (H12) and the output above did not
+// change, which is the same evidence from the other side.
 //
 // The case is kept as behaviour: nothing else in the suite declares a
 // single-field struct at all, so this is the only test that a stride-1 struct
-// array works.  The dead branch is filed as H12 -- deleting it is a source
-// change and this file only records why no test can cover it.
+// array works.
 //
 // The key field matters because a struct's zero value is built per field type,
 // and a GLOBAL key zeroes differently from a local one -- LSL has no key literal,

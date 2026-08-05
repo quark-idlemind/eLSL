@@ -114,7 +114,9 @@ const (
 
 // 2xxx  types
 const (
-	E2001 = 2001 // optimize-check.go  %s: return type is %v, got %v
+	// E2001 is an internal assertion (CheckReturnTypes re-validates returns
+	// after the lowerings); BasicChecks owns the source-level version.
+	E2001 = 2001 // optimize-check.go  internal error: a lowering gave %s() a %v return, declared %v
 	E2002 = 2002 // optimize-check.go  %s takes %d parameters, passed %d
 	E2003 = 2003 // optimize-check.go  %s parameter `%v %s' passed %v %v
 	E2004 = 2004 // optimize-check.go  %v initialized with %v: type mismatch

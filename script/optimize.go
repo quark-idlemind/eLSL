@@ -272,10 +272,10 @@ func (s *Script) Translate() (okay bool) {
 		//
 		// CheckUndefined performs that coercion AND the semantic checks that
 		// go with it (undefined names, parameter and initializer types,
-		// invalid operand combinations); it strictly subsumes the
-		// CoerceStringConcats call that used to stand here.  Together with
-		// the two return checks below it closes a gap where --noopt / --pp
-		// exited 0 on a script the real SL compiler refuses:
+		// invalid operand combinations); it strictly subsumes the standalone
+		// coercion walk that used to stand here.  Together with the two
+		// return checks below it closes a gap where --noopt / --pp exited 0
+		// on a script the real SL compiler refuses:
 		//
 		//   integer f(integer x) { if (x > 0) return 1; }
 		//	-> SL: "Not all code paths return a value"

@@ -53,6 +53,15 @@ func (s *Source) IsElided() bool {
 	return false
 }
 
+// Elide sets (or clears) the elided mark on the declaration a reference points
+// at.  It currently has no caller: its last one was a `Revive` pass in
+// optimize-inline.go, deleted 2026-08-05 as dead code, which walked the whole
+// tree and did `t.Source.Elide(false)` for every *LValue whose Source was
+// elided -- the exact inverse of the elision bookkeeping.  That is the shape to
+// reach for if elision is ever suspected of being over-eager: un-elide
+// everything still referenced, and see which pass marked it.  Recovering the
+// pass itself from git is cheap; knowing that this is how you would investigate
+// is what is worth keeping here.
 func (s *Source) Elide(v bool) {
 	if s == nil {
 		return

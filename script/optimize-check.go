@@ -235,8 +235,9 @@ func (s *Script) BasicChecks() {
 			// does: an event handler or a void function.  In a value-returning
 			// function each case would need to supply the value itself, which
 			// the construct does not express -- catch it here with a clear
-			// message rather than letting the synthesized bare returns surface
-			// as a confusing "return type is <T>, got void".
+			// message rather than letting the synthesized bare returns reach
+			// CheckReturnTypes, whose wording would blame a lowering for what
+			// is really a misuse of the construct.
 			if m == SelfFirst && t.Mode == RSWITCH && f != nil && f.Return != 0 {
 				t.yy.Errorf(E4005, "$returnSwitch is not valid in a value-returning function; use $switch")
 			}
@@ -446,18 +447,28 @@ func (s *Script) CheckReturns() {
 	}
 }
 
+// CheckReturnTypes is an INTERNAL ASSERTION, not a user-facing check.  The
+// identical checkTypes(f.Return, ret) test is applied to the tree as parsed by
+// BasicChecks, from inside Translate, and bailOnFailure stops the pipeline
+// there -- so a source-level `integer f() { return "s"; }` is always reported
+// by BasicChecks' wording ("integer f() has string return") and never reaches
+// this pass.
+//
+// What this pass covers is the tree AFTER Translate's lowerings and the whole
+// optimize loop: inlining, struct expansion, switch expansion.  A lowering that
+// produces a bad return is a defect this compiler has actually shipped --
+// auto-inline once dropped a callee's implicit return coercion, so
+// `$inline float half() { return 1; }` used as `half() / 2` became integer
+// division -- and $returnSwitch's synthesized bare returns are another shape of
+// it (caught earlier now, by E4005; see the note there).  This is the net for
+// that class, which is why it runs at the top of Optimize() rather than with
+// the other source checks, and why its message is phrased as a compiler bug.
 func (s *Script) CheckReturnTypes() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	if s.States == nil && s.Globals == nil {
 		return
 	}
-	changed := false
-	defer func() {
-		if changed {
-			s.changed = true
-		}
-	}()
 
 	// Look for invalid return types
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
@@ -483,7 +494,7 @@ func (s *Script) CheckReturnTypes() {
 			// returns were both legal but differently typed
 			// (`if (c) return 1; return 2.5;`).
 			if !checkTypes(f.Return, rt) {
-				r.yy.Errorf(E2001, "%s: return type is %v, got %v", f.Name, f.Return, rt)
+				r.yy.Errorf(E2001, "internal error: a lowering gave %s() a %v return, declared %v", f.Name, rt, f.Return)
 			}
 			return false
 		})
@@ -994,9 +1005,13 @@ func checkUnaryOperand(yy *yySymType, op KeyWord, operand Expression) {
 //
 // LSL itself has no such conversion, so outside standard mode this is a
 // REQUIRED lowering, not an optimization -- the cast has to appear in the
-// emitted source or the SL compiler rejects it with "Type mismatch".  That is
-// why CoerceStringConcats exists as well: CheckUndefined only runs from
-// Optimize(), which is skipped under #pragma no-optimize / --noopt / --pp.
+// emitted source or the SL compiler rejects it with "Type mismatch".  The only
+// walk that performs it is CheckUndefined's, and CheckUndefined normally runs
+// only from Optimize(), which #pragma no-optimize / --noopt skip -- so
+// Translate's no-optimize block calls CheckUndefined directly, for this
+// lowering as much as for the checks (see optimize.go).  --pp is the one path
+// that still emits `"n=" + count` verbatim: it returns before Translate
+// entirely, and is documented as a formatter that does not type-check.
 //
 // In STANDARD mode the implicit conversion is refused instead of lowered.
 // Standard mode's whole purpose is to reject the eLSL enhancements, and this
@@ -1054,21 +1069,6 @@ func stringConcatExtension(t *Binop) Expression {
 func refuseStringConcatExtension(yy *yySymType, other Expression) {
 	yy.Errorf(E3008, "implicit conversion of %v to string is an eLSL extension: "+
 		"use an explicit (string) cast in standard mode", other.GetType())
-}
-
-// CoerceStringConcats runs the required string-concatenation lowering over the
-// whole script.  Translate calls it on the no-optimize path, where the
-// CheckUndefined walk that normally performs it never runs.
-func (s *Script) CoerceStringConcats() {
-	defer s.TraceIn()()
-	defer s.bailOnFailure()
-	s.reparentIfNeeded()
-	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
-		if t, ok := n.(*Binop); ok {
-			coerceStringConcat(t)
-		}
-		return true
-	})
 }
 
 // CheckAsWritten refuses, over the tree AS PARSED, everything CheckUndefined

@@ -1803,11 +1803,18 @@ func rhsStructInfo(e Expression) (name string, isArray, isStruct bool) {
 	return "", false, false
 }
 
-// structIdxScale returns expr * N, or expr itself when N == 1.
+// structIdxScale returns expr * N, the flat-list offset of struct element expr
+// in an array of N-field structs.
+//
+// N > 1 is the CALLER'S contract, and it is enforced rather than assumed: all
+// four call sites are in scaleStructArraySlices, where N is `len(st.Fields)`,
+// computed once and never reassigned, and both paths guard it -- the write path
+// enters under `if N > 1`, the read path returns early under `if N <= 1`.  A
+// stride-1 struct array needs no scaling at all (the element index IS the flat
+// index), so those callers skip the call rather than passing 1 for this
+// function to undo.  It used to open `if N == 1 { return expr }`; that was a
+// second, unreachable copy of the decision the callers had already made.
 func structIdxScale(expr Expression, N int, yy yySymType) Expression {
-	if N == 1 {
-		return expr
-	}
 	return &Binop{
 		yy: yy,
 		Op: '*',
