@@ -1513,7 +1513,7 @@ func (s *Script) lowerStructRead(ref *StructFieldRef) bool {
 		//
 		// arrived here with the tree saying `many` and the scope table
 		// still saying `one`.  C36 closed it from both ends: that input is
-		// now refused at the alias (E3040, two declarations would end up
+		// now refused at the alias (E1055, two declarations would end up
 		// named `many`), and ExpandAlias moves a renamed declaration's
 		// scope entry with it, so the tree and yy.Lookup no longer
 		// disagree for any alias that is accepted.

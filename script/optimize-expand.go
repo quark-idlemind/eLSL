@@ -132,11 +132,11 @@ func (s *Script) checkAliasCollisions(aliases map[string]string, decls map[strin
 			return true
 		}
 		if otherTo, ok := aliases[other.Name]; ok && otherTo == to {
-			a.yy.Errorf(E3041, "$alias %s = %s: %s is aliased to %s as well, so both declarations would be named %s -- alias one of them to a different name%s",
+			a.yy.Errorf(E1056, "$alias %s = %s: %s is aliased to %s as well, so both declarations would be named %s -- alias one of them to a different name%s",
 				name, to, other.Name, to, to, declaredAt(other.Node))
 			return true
 		}
-		a.yy.Errorf(E3040, "$alias %s = %s cannot rename the declaration of %s: %s is declared in the same scope%s -- remove one of the two declarations",
+		a.yy.Errorf(E1055, "$alias %s = %s cannot rename the declaration of %s: %s is declared in the same scope%s -- remove one of the two declarations",
 			name, to, name, to, declaredAt(other.Node))
 		return true
 	})

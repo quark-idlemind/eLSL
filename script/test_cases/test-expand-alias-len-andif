@@ -173,7 +173,7 @@ OUTPUT:
 // The `#pragma verify-output` is no longer load-bearing -- the message no longer
 // comes from the re-parse guard -- but it is kept because it costs nothing and
 // pins that the two checks agree rather than fight: the guard has nothing left to
-// complain about once E3040 has fired.
+// complain about once E1055 has fired.
 NAME:	an alias colliding with two parameters is refused
 INPUT:
 	#pragma verify-output
@@ -188,4 +188,4 @@ INPUT:
 	    }
 	}
 ERROR:
-	3:0 E3040: $alias V = g cannot rename the declaration of V: g is declared in the same scope
+	3:0 E1055: $alias V = g cannot rename the declaration of V: g is declared in the same scope

@@ -44,7 +44,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	3:0 E3040: $alias a = b cannot rename the declaration of a: b is declared in the same scope
+	3:0 E1055: $alias a = b cannot rename the declaration of a: b is declared in the same scope
 
 // The refusal must not depend on the optimizer: ExpandAlias runs from Translate,
 // which every mode runs, and --noopt is the mode that emitted the duplicate
@@ -63,7 +63,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	4:0 E3040: $alias a = b cannot rename the declaration of a: b is declared in the same scope
+	4:0 E1055: $alias a = b cannot rename the declaration of a: b is declared in the same scope
 
 // STANDARD MODE IS UNTESTABLE HERE, not untested: `#pragma standard` refuses
 // every `$` keyword at the LEXER (E9002), so an input carrying a $alias never
@@ -85,7 +85,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	1:0 E3040: $alias x = y cannot rename the declaration of x: y is declared in the same scope
+	1:0 E1055: $alias x = y cannot rename the declaration of x: y is declared in the same scope
 
 // Functions collide the same way, and this is the shape --noopt made loudest: it
 // emitted two `integer h()` definitions, while -O elided one of them and emitted
@@ -105,7 +105,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	7:0 E3040: $alias f = g cannot rename the declaration of f: g is declared in the same scope
+	7:0 E1055: $alias f = g cannot rename the declaration of f: g is declared in the same scope
 
 // TWO ALIASES, ONE FREE TARGET.  Neither `z` nor anything else is declared under
 // that name, so a check that only asked "is TO occupied?" said no twice and
@@ -124,7 +124,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	3:0 E3041: $alias a = z: b is aliased to z as well, so both declarations would be named z
+	3:0 E1056: $alias a = z: b is aliased to z as well, so both declarations would be named z
 
 // ------------------------------------------------- what must keep working
 //
