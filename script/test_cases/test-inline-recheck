@@ -1,13 +1,13 @@
 // Coverage: inlinePass's Phase-3 shouldInline RE-CHECK, and the noInline cache
 // that skips the remaining call sites once it has fired.
 //
-// The source comment above the re-check says it "has never been observed to
-// [fire]: zero firings across the whole test suite and across 46 constructed
-// probes", and gives an argument that the mechanism is pre-empted at Phase 2.
-// THAT ARGUMENT IS WRONG, and this file is the counterexample.  The mechanism it
-// dismisses -- "earlier iterations may have inlined callees into f, growing its
-// body and flipping the break-even calculation" -- is real, and it does not need
-// a later ITERATION.  It happens inside a single Phase 3:
+// The source comment above the re-check used to say it "has never been observed
+// to [fire]: zero firings across the whole test suite and across 46 constructed
+// probes", and argued the mechanism was pre-empted at Phase 2.  THAT ARGUMENT
+// WAS WRONG and this file is the counterexample; the comment now says so.  The
+// mechanism it dismissed -- "earlier iterations may have inlined callees into f,
+// growing its body and flipping the break-even calculation" -- is real, and it
+// does not need a later ITERATION.  It happens inside a single Phase 3:
 //
 //	Phase 2 walks DepthFirst, so the call to g INSIDE f's body is collected as
 //	a candidate before the calls to f in state_entry.  Phase 3 processes them

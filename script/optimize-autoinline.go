@@ -61,7 +61,13 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 		}
 		src := c.yy.Lookup(c.Name)
 		if src == nil {
-			return true // built-in
+			// An unresolved name, NOT a builtin.  A builtin resolves, and its
+			// src.Node is a *Function with a nil Body, so it passes both this
+			// check and the *Function check below and is counted here like any
+			// other callee; Phase 2 is where it drops out, on `f.Body == nil`.
+			// A name that resolves to nothing is an undeclared callee, already
+			// diagnosed elsewhere -- there is nothing to count.
+			return true
 		}
 		if _, ok := src.Node.(*Function); !ok {
 			return true
@@ -169,31 +175,34 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 
 	// Phase 3: inline each candidate and collect per-function records.
 	//
-	// The shouldInline re-check below is BELIEVED REDUNDANT with the one at
-	// Phase 2 (line 163), and is retained as a cheap guard rather than because
-	// it is known to fire.  It has never been observed to: zero firings across
-	// the whole test suite and across 46 constructed probes spanning callee
-	// bodies of 1 to 250 statements against 2 to 40 call sites.
+	// The shouldInline re-check below is NOT redundant with the one in Phase 2
+	// (the filter that collects candidates).  It fires, and the test case
+	// `test-inline-recheck` is the counterexample: with the re-check disabled
+	// that case inlines all four sites and its OUTPUT changes.
 	//
-	// This comment used to say the re-check existed because earlier ITERATIONS
-	// may have inlined callees into f, growing its body and flipping the
-	// break-even calculation.  That is not the mechanism, and believing it cost
-	// a reader an hour of tracing (2026-07-29).  Two things prevent it:
+	// It fires because a callee's BODY can grow between the two checks, within
+	// a single Phase 3.  Phase 2 walks DepthFirst, so a call to g inside f's
+	// body is collected before the calls to f; Phase 3 splices g into f first,
+	// and f's break-even is then re-evaluated against a body bigger than the
+	// one Phase 2 priced.  No later optimize ITERATION is needed, which is why
+	// 46 single-shot probes saw zero firings -- a 550-shape sweep of
+	// (g-size, f-size, call-count) reaches it in 65.
+	//
+	// What Phase 2 does pre-empt is a re-check that differs through n, the call
+	// count.  That is a separate quantity and it cannot move here:
 	//
 	//   - the n argument is the same at both sites.  effectiveCopies memoizes
-	//     into copiesMemo and nothing invalidates it during Phase 3, so the
-	//     re-check cannot differ through the call count -- only through the
-	//     body.
-	//   - the cascade growth is already priced in at 163.  effectiveCopies is
-	//     recursive and consults willInline, which calls shouldInline, so
-	//     Phase 2 already knows the whole chain: a callee that would grow its
-	//     caller is rejected there with the grown count in hand.  The growth
-	//     cannot surprise a decision that predicted it.
+	//     into copiesMemo and nothing invalidates it during Phase 3.
+	//   - the cascade count is already priced in by that Phase-2 filter.
+	//     effectiveCopies is recursive and consults willInline, which calls
+	//     shouldInline, so Phase 2 already knows the whole chain: a callee
+	//     whose copies multiply through an inlined caller is judged there with
+	//     the grown count in hand.
 	//
-	// The body-cost path is not PROVEN unreachable -- only that nothing anyone
-	// has built reaches it and the mechanism that would drive it is pre-empted.
-	// Four lines and a net, so it stays.  If it ever fires, this comment is
-	// wrong and the reason is worth finding.
+	// So the re-check is load-bearing on exactly one axis, body cost, and is a
+	// no-op on the other.  Removing it would inline callees the cost model says
+	// are no longer worth it -- a size regression, not a miscompile, since
+	// inlining is behaviour-preserving either way.
 	//
 	// Bodies only grow from inlining, so once a function fails the re-check it
 	// will never become profitable again; noInline caches that to skip the
@@ -667,17 +676,6 @@ func autoIsRecursive(f *Function) bool {
 	return found
 }
 
-// autoIsSimpleVar reports whether e is a plain variable reference: a bare
-// LValue with no substituted Expr.  Such an expression is safe to use as
-// the base of a field write (e.g. v.y -= 1) after substitution, because
-// the variable itself is a persistent, addressable location.  A typecast,
-// a binop, or any other compound expression is not addressable and cannot
-// be assigned through.
-func autoIsSimpleVar(e Expression) bool {
-	lv, ok := e.(*LValue)
-	return ok && lv.Expr == nil
-}
-
 // autoParamIsWritten reports whether variable v is used in a write position
 // anywhere in body.  Write positions include:
 //   - direct assignment: v = expr
@@ -988,19 +986,14 @@ func autoBodyObservable(body *Block) bool {
 	return obs
 }
 
-// autoEffectsBeforeCall reports whether, within its enclosing statement, any
-// side-effecting subexpression evaluates BEFORE call c under LSL's evaluation
-// order: call arguments left-to-right, binary operands RIGHT-to-left, list
-// elements left-to-right.  The general inlining strategy moves c's body in
-// front of the whole statement, which would reorder c's effects ahead of any
-// such subexpression.  Unrecognized parent shapes are treated conservatively
-// as having earlier effects.
-func autoEffectsBeforeCall(c *Call) bool {
-	return autoConflictsBeforeCall(c, nil)
-}
-
-// autoConflictsBeforeCall generalises autoEffectsBeforeCall: a sibling
-// subexpression evaluated before c conflicts if it has a side effect, OR if it
+// autoConflictsBeforeCall reports whether, within its enclosing statement, any
+// subexpression that evaluates BEFORE call c conflicts with hoisting c's body
+// in front of the whole statement.  LSL's evaluation order decides what runs
+// first: call arguments left-to-right, binary operands RIGHT-to-left, list
+// elements left-to-right; unrecognized parent shapes are treated
+// conservatively as evaluating earlier.
+//
+// A sibling evaluated before c conflicts if it has a side effect, OR if it
 // merely REFERENCES one of writes -- the names the inlined body assigns that
 // are visible outside it.
 //

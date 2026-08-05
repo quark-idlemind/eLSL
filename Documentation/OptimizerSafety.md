@@ -359,7 +359,7 @@ fixed together (fabel review 2026-06-09/10):
    LSL evaluates binop operands right-to-left and call arguments
    left-to-right, so in `f2(1) + m()` the `m()` call runs before `f2`.
    Hoisting f2's multi-return body above the statement produced trace "fm"
-   instead of "mf".  Guard: `autoEffectsBeforeCall` (which models exactly
+   instead of "mf".  Guard: `autoConflictsBeforeCall` (which models exactly
    those evaluation-order rules and is conservative for unmodeled parents)
    bails the general strategy -- but only when `autoBodyObservable` says the
    inlined body (including prepended argument temps) has effects visible
