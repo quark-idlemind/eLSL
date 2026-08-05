@@ -67,33 +67,59 @@ func (s *Script) CountVars() map[*Source]struct{} {
 	return srcs
 }
 
+// lineKeyBias makes a line or column number non-negative before countKey
+// renders it as fixed-width text.  The builtin table declares itself at a
+// negative line, and as text "-3" sorts before "-20".  The addition is done in
+// int64 so the bias cannot overflow a 32-bit int.
+const lineKeyBias int64 = 1 << 31
+
+// countKey is the total order DisplayCounts sorts its input by.  It is computed
+// once per Source, before any comparison, so neither the dump's order nor which
+// lines of DisplayCounts execute depends on the order Go hands back the keys of
+// a map.
+//
+// That mattered: the comparator this replaced tested si.Node and sj.Node
+// inline, so whether those two branches ran depended on where randomised map
+// iteration happened to place the one Source that has no Node.  The block was
+// covered on some runs and not others, which moved the project's uncovered
+// count by one between identical runs of the same commit (T12).
+//
+// The order encoded here is the old comparator's: sources that have a Node come
+// first, ordered by file, then by name, then by declaration line; sources
+// without one go last.  The fields after that are tie-breaks the old comparator
+// did not have.  They decide nothing a reader can see -- two sources that agree
+// on file, name and line print adjacent either way -- and exist only so that no
+// two keys can compare equal and be left in map order.
+func countKey(src *Source) string {
+	// Rank 1 sorts after rank 0, which is where the old comparator's two nil
+	// guards put a Source with no Node: at the end, under its own "// File
+	// nil:" header.
+	rank, file, line, column := 1, "", 0, 0
+	if src.Node != nil {
+		yy := src.Node.YY()
+		rank, file, line, column = 0, yy.file, yy.line, yy.column
+	}
+	return fmt.Sprintf("%d\x00%s\x00%s\x00%010d\x00%010d\x00%s\x00%s\x00%v",
+		rank, file, src.Name, int64(line)+lineKeyBias, int64(column)+lineKeyBias,
+		src.Uid.Scope, src.Uid.Name, src.Uid.Param)
+}
+
 func DisplayCounts(w io.Writer, srcs map[*Source]struct{}) {
-	var srcList []*Source
+	type keyed struct {
+		src *Source
+		key string
+	}
+	srcList := make([]keyed, 0, len(srcs))
 	for src := range srcs {
-		srcList = append(srcList, src)
+		srcList = append(srcList, keyed{src, countKey(src)})
 	}
 	sort.Slice(srcList, func(i, j int) bool {
-		si, sj := srcList[i], srcList[j]
-		var yi, yj yySymType
-		if si.Node == nil {
-			return false
-		}
-		if sj.Node == nil {
-			return true
-		}
-		yi = si.Node.YY()
-		yj = sj.Node.YY()
-		if yi.file != yj.file {
-			return yi.file < yj.file
-		}
-		if si.Name != sj.Name {
-			return si.Name < sj.Name
-		}
-		return yi.line < yj.line
+		return srcList[i].key < srcList[j].key
 	})
 
 	lastfile := "\000"
-	for _, src := range srcList {
+	for _, ks := range srcList {
+		src := ks.src
 		var ref yySymType
 		ref.file = "nil"
 		var annotate string

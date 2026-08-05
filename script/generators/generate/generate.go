@@ -605,9 +605,27 @@ func (n *%s) PrintTree(w io.Writer, name string, depth int) {`, sf.Name)
 		n.%s.PrintTree(w, "%s", depth)
 	}`, ssf.Name, ssf.Name, ssf.Name)
 		} else {
+			// The nil element is not reachable from a tree the compiler
+			// built, but PrintTree is the tool you reach for when a pass has
+			// left one half-rewritten, so it must not be the thing that
+			// panics.  Walk's slice arm guards for the same reason.  Unlike
+			// Walk, which just skips, print the hole: a silently dropped
+			// element is exactly the detail you came here to see, and the
+			// index in the name would be its only trace.  A nil reads as
+			// "[3]Statements: <nil>", in the column a real child's header line
+			// occupies.
+			//
+			// The marker is a literal rather than %%T of the element, because
+			// the element type varies: a []Statement holds an interface, whose
+			// nil does print as "<nil>", but a []*Case holds a pointer, whose
+			// nil prints as its type name and reads like a node that is there.
 			fmt.Printf(`
 	for i, c := range n.%s {
 		aname := fmt.Sprintf("[%%d]%s", i)
+		if c == nil {
+			fmt.Fprintf(w, "%%*s%%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}`, ssf.Name, ssf.Name)
 		}

@@ -281,6 +281,10 @@ func (n *Block) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Statements {
 		aname := fmt.Sprintf("[%d]Statements", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 }
@@ -440,6 +444,10 @@ func (n *Call) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Parameters {
 		aname := fmt.Sprintf("[%d]Parameters", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 	if n.Expr != nil {
@@ -569,6 +577,10 @@ func (n *Case) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Exprs {
 		aname := fmt.Sprintf("[%d]Exprs", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 	if n.Statements != nil {
@@ -903,6 +915,10 @@ func (n *Consts) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Consts {
 		aname := fmt.Sprintf("[%d]Consts", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 }
@@ -1327,6 +1343,10 @@ func (n *Enum) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Enums {
 		aname := fmt.Sprintf("[%d]Enums", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 }
@@ -1435,6 +1455,10 @@ func (n *Event) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Parameters {
 		aname := fmt.Sprintf("[%d]Parameters", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 	if n.Body != nil {
@@ -1567,6 +1591,10 @@ func (n *EventDecl) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Parameters {
 		aname := fmt.Sprintf("[%d]Parameters", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 }
@@ -1657,6 +1685,10 @@ func (n *Events) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Events {
 		aname := fmt.Sprintf("[%d]Events", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 }
@@ -1762,6 +1794,10 @@ func (n *ExprList) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Exprs {
 		aname := fmt.Sprintf("[%d]Exprs", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 }
@@ -2076,6 +2112,10 @@ func (n *Function) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Parameters {
 		aname := fmt.Sprintf("[%d]Parameters", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 	if n.Body != nil {
@@ -2254,6 +2294,10 @@ func (n *GlobalList) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Globals {
 		aname := fmt.Sprintf("[%d]Globals", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 }
@@ -2938,6 +2982,10 @@ func (n *List) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Exprs {
 		aname := fmt.Sprintf("[%d]Exprs", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 }
@@ -3865,6 +3913,10 @@ func (n *Script) PrintTree(w io.Writer, name string, depth int) {
 	}
 	for i, c := range n.GlobalElided {
 		aname := fmt.Sprintf("[%d]GlobalElided", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 	if n.States != nil {
@@ -3872,6 +3924,10 @@ func (n *Script) PrintTree(w io.Writer, name string, depth int) {
 	}
 	for i, c := range n.Inits {
 		aname := fmt.Sprintf("[%d]Inits", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 }
@@ -4318,6 +4374,10 @@ func (n *StatementList) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Statements {
 		aname := fmt.Sprintf("[%d]Statements", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 }
@@ -4419,6 +4479,10 @@ func (n *States) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.States {
 		aname := fmt.Sprintf("[%d]States", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 }
@@ -4509,6 +4573,10 @@ func (n *Stencil) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Formals {
 		aname := fmt.Sprintf("[%d]Formals", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 	if n.Body != nil {
@@ -4816,6 +4884,10 @@ func (n *Struct) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Fields {
 		aname := fmt.Sprintf("[%d]Fields", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 }
@@ -5321,10 +5393,18 @@ func (n *StructLiteral) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Names {
 		aname := fmt.Sprintf("[%d]Names", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 	for i, c := range n.Values {
 		aname := fmt.Sprintf("[%d]Values", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 }
@@ -5475,6 +5555,10 @@ func (n *Switch) PrintTree(w io.Writer, name string, depth int) {
 	depth++
 	for i, c := range n.Cases {
 		aname := fmt.Sprintf("[%d]Cases", i)
+		if c == nil {
+			fmt.Fprintf(w, "%*s%s: <nil>\n", depth, "", aname)
+			continue
+		}
 		c.PrintTree(w, aname, depth)
 	}
 	if n.Default != nil {

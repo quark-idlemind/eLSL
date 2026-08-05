@@ -43,11 +43,39 @@ default {
 }
 `
 
+// tieSrc declares two functions on ONE line, so their two parameters share a
+// file, a name and a declaration line -- everything the dump sorts by.  Under
+// the comparator this file used to test, such a pair compared equal and kept
+// whatever order Go's randomised map iteration handed the sort, so the dump
+// came out differently from one run of the same binary on the same input to the
+// next.  That is not hypothetical: it happened on two scripts of the 415-file
+// corpus, and it is what made the project's uncovered-block count move by one
+// between identical runs (T12).
+// The two parameters are given different TYPES so that the order the tie is
+// broken in is visible in the dump; were they identical in every printed field,
+// swapping them would be undetectable and there would be nothing to pin.
+const tieSrc = `
+integer gi;
+f(integer n) { gi = n; } g(float n) { gi = (integer)n; }
+default {
+    state_entry() {
+        f(1);
+        g(2.0);
+        llOwnerSay((string)gi);
+    }
+}
+`
+
 // dumpCounts compiles refSrc, optionally adds extra Sources, and returns the
 // DisplayCounts dump.
 func dumpCounts(t *testing.T, extra ...*script.Source) string {
 	t.Helper()
-	r := script.New(nil).Parse(io.Discard, "refs", []byte(refSrc))
+	return dumpCountsOf(t, refSrc, extra...)
+}
+
+func dumpCountsOf(t *testing.T, src string, extra ...*script.Source) string {
+	t.Helper()
+	r := script.New(nil).Parse(io.Discard, "refs", []byte(src))
 	if r.Fatal || r.Script == nil {
 		for _, e := range r.Errors {
 			t.Logf("parse error: %s:%d: %s", e.File, e.Line, e.Message)
@@ -155,5 +183,95 @@ func TestDisplayCountsUnnamedSourceSkipped(t *testing.T) {
 	}
 	if strings.Contains(got, "[8,7]") {
 		t.Errorf("the unnamed Source was printed:\n%s", got)
+	}
+}
+
+// TestDisplayCountsDeterministic is the T12 case: the same sources, dumped
+// repeatedly, must produce byte-identical output.
+//
+// The input DisplayCounts is handed is a Go map, and Go deliberately randomises
+// the order a map yields its keys, so the ONLY thing that can make the dump
+// reproducible is a sort key that no two sources share.  The fixtures below
+// each supply a tie the old comparator had no answer for -- two parameters at
+// the same file, name and line, and eight sources with no Node at all, which
+// the old comparator made equal to each other by construction.
+//
+// Repetition is the assertion because non-reproducibility is the defect.  One
+// run of the old code proves nothing: it was right about half the time on the
+// two-way tie, and the eight-way one it got right once in 8!.  Thirty runs is
+// what turns "usually wrong" into "always red".  The fixed code is
+// deterministic by construction, so it cannot fail this intermittently either.
+func TestDisplayCountsDeterministic(t *testing.T) {
+	const runs = 30
+	nilNodes := func() []*script.Source {
+		var out []*script.Source
+		for _, name := range []string{"zz", "yy", "xx", "ww", "vv", "uu", "tt", "ss"} {
+			out = append(out, &script.Source{Name: name, Type: script.INTEGER})
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name string
+		src  string
+		nils bool
+	}{
+		{"same-line parameters", tieSrc, false},
+		{"sources with no Node", refSrc, true},
+		{"both", tieSrc, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var first string
+			for i := 0; i < runs; i++ {
+				var extra []*script.Source
+				if tc.nils {
+					extra = nilNodes()
+				}
+				got := strings.Join(userLines(dumpCountsOf(t, tc.src, extra...)), "\n")
+				if i == 0 {
+					first = got
+					continue
+				}
+				if got != first {
+					t.Fatalf("run %d differs from run 0:\nrun 0:\n%s\n\nrun %d:\n%s", i, first, i, got)
+				}
+			}
+		})
+	}
+}
+
+// TestDisplayCountsTieOrder names the order the tie-breaks impose, so that
+// "deterministic" above is pinned to a specific dump and not merely to whatever
+// the sort happens to settle on.
+//
+// Two parameters both called "n", declared on the same line of the same file:
+// the one declared first -- the smaller column -- prints first.  Eight sources
+// with no Node: they sort after everything that has one, in name order.
+func TestDisplayCountsTieOrder(t *testing.T) {
+	var extra []*script.Source
+	for _, name := range []string{"zz", "ss", "vv"} {
+		extra = append(extra, &script.Source{Name: name, Type: script.INTEGER})
+	}
+	got := userLines(dumpCountsOf(t, tieSrc, extra...))
+	want := []string{
+		"// File refs:",
+		"//   3 void     f() [0,2] 3 6",
+		"//   3 void     g() [0,2] 3 7",
+		"//   2 integer  gi [2,1] 2 &3 &3 8",
+		// f's parameter, then g's: same file, name and line, so the column
+		// decides, and f is declared to the left of g.
+		"//   3 integer  n [0,2] 3 3",
+		"//   3 float    n [0,2] 3 3",
+		"// File nil:",
+		"//   0 integer  ss [0,0]",
+		"//   0 integer  vv [0,0]",
+		"//   0 integer  zz [0,0]",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("dump line count: got %d want %d\ngot:\n%s", len(got), len(want), strings.Join(got, "\n"))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("line %d:\ngot  %q\nwant %q", i, got[i], want[i])
+		}
 	}
 }
