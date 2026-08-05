@@ -9,8 +9,10 @@ import "fmt"
 // correct, but printing operands bare lets the emitted source re-associate:
 // `x << 2` rewritten to `x * 4` would print `a + b * 4` when x is `a + b`, and
 // the re-parsed program means something different from the tree that produced
-// it.  elslsim runs the tree, so a RESULT test cannot see this -- only the
-// emitted text is wrong.
+// it.  The first two legs of a RESULT test run the TREE, so neither can see
+// this -- only the emitted text is wrong.  The third leg re-parses the emission
+// and runs THAT (runEmittedLeg, grammar_test.go), which is what makes this file
+// reachable from a case in test_cases/ at all.
 //
 // The guard is in the printer, not in the passes: Binop.String and
 // Prefix.String route every operand through operandString or unaryOperand, so

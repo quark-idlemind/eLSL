@@ -31,7 +31,7 @@ character (`\t`).
 |--------------|--------------------------------------------------------------------|
 | `OUTPUT:`    | Expected LSL source code after parsing + optimization.  If omitted the test is purely a simulator (RESULT) test and no code comparison is done. |
 | `ERROR:`     | One or more tab-prefixed error substrings that must appear in the parser's error output.  A test may have `ERROR` or `OUTPUT`, never both. |
-| `RESULT:`    | Expected runtime output (joined `llOwnerSay` calls, trimmed).  When present the test is run through the elslsim simulator. A test that has a `RESULT` can have an `OUTPUT` but cannot have an `ERROR`|
+| `RESULT:`    | Expected runtime output (joined `llOwnerSay` calls, trimmed).  When present the test is run through the elslsim simulator three times -- unoptimized, optimized, and over the emitted text re-parsed.  A test that has a `RESULT` can have an `OUTPUT` but cannot have an `ERROR`|
 | `SKIP:`      | Tells the harness to skip this test entirely.  **Name the case on the same line** -- `SKIP:<tab>my-test` -- and the name must match the case's `NAME:`.  A bare `SKIP:` still works but should not be written; see below.  No content lines follow. |
 | `NOPARSE:`   | Marker meaning the generated `OUTPUT` is not expected to successfully parse again.  Only use when the output contains constructs the parser cannot ingest (e.g. `$event`).  No content lines follow. |
 
@@ -193,14 +193,31 @@ One or more tab-prefixed lines representing the expected runtime output from
 `llOwnerSay` calls when the script is executed through the elslsim simulator.
 Lines are compared against the simulator's output (trimmed, joined with newlines).
 
-When `RESULT:` is present the harness runs the test twice:
+When `RESULT:` is present the harness runs the test three times:
 1. With `#pragma no-optimize` -- verifies the unoptimized script produces the
    expected result.
 2. Without pragmas (optimized) -- verifies the optimized script produces the
    same result.  If `OUTPUT:` is also present the optimized generated code is
    compared against `OUTPUT:` as well.
+3. Over the EMITTED TEXT of leg 2 -- `r.Script.String()` is parsed again (under
+   `no-optimize`, so the emission is run as written) and the simulator is run on
+   *that* tree.
 
-This ensures the optimizer does not change runtime behavior.
+Legs 1 and 2 ensure the optimizer does not change runtime behaviour.  Leg 3
+ensures the PRINTER does not: legs 1 and 2 both hand an AST straight to the
+simulator, so a defect that exists only in the emitted text -- an expression
+printed so that it re-associates when read back, say -- cannot fail either of
+them however loudly the case asserts.  Only the emitted text is uploaded to
+Second Life, so leg 3 is the one asking about the artefact a user actually gets.
+
+Leg 3 is skipped for a case marked `NOPARSE:`, and for nothing else -- there is
+no skip list.  It is distinct from the compiler's own emitted-code guard
+(`#pragma verify-output`, forced on for the whole suite by `TestMain`), which
+asks whether the emission still parses and typechecks; leg 3 asks whether it
+still *means* the same thing, which a clean re-parse does not establish.
+
+A case whose `RESULT:` passes legs 1 and 2 but fails leg 3 is an emission
+defect, not a test defect.  Do not weaken the `RESULT:` to make it pass.
 
 ### SKIP:
 
@@ -231,7 +248,11 @@ NOPARSE:
 
 A bare marker with no content.  Used when the `OUTPUT` contains constructs
 that the parser cannot re-parse (e.g. `$event` definitions).  When set the
-harness only does a textual comparison and skips the re-parse validation step.
+harness only does a textual comparison and skips the re-parse validation step --
+and, on a `RESULT:` case, skips the third leg for the same reason.
+
+It is the ONLY thing that disarms the third leg.  If a case re-parses but does
+not re-run, that is a finding: file it rather than adding a second marker.
 
 ## Test Case Examples
 

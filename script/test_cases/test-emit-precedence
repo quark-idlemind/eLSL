@@ -3,8 +3,15 @@
 // A pass that splices an expression in as an operand of a NEW operator, or that
 // rewrites a node's operator in place, leaves a CORRECT tree -- but Binop.String
 // prints operands without parentheses, so the emitted text can re-associate and
-// mean something else.  elslsim runs the tree, so a RESULT section alone cannot
-// see these: the OUTPUT sections below are the real assertions.
+// mean something else.
+//
+// The first two legs of a RESULT test run the TREE, so neither could ever see
+// one of these, and when this file was written the OUTPUT sections were the only
+// real assertions in it -- which left every case here that has no OUTPUT
+// asserting nothing about the defect it was written for.  The third leg (I2)
+// re-parses the emitted text and runs THAT, so a RESULT section does now see
+// them.  Keep both where the emitted form is itself interesting: an OUTPUT says
+// which text was meant, a RESULT says only that some text agreed.
 //
 // Both cases were confirmed against live Second Life before being fixed.
 // See script/precedence.go; the printers themselves now parenthesize their
@@ -329,6 +336,32 @@ INPUT:
 	}
 RESULT:
 	RESULT: 6,0
+
+NAME:	$len as the right operand of % re-associates on a different value
+// The twin of the case above, and the numbers are the whole point of it.
+// $len(arr) lowers to `(arr != []) / 2`, which is the same precedence as the
+// `/` and `%` it lands under, so it needs parentheses as a RIGHT operand -- but
+// with n = 24 the % half comes out 0 either way (24 % (8/2) and (24 % 8) / 2
+// are both 0), so the case above pins the / rule and leaves the % rule
+// unasserted anywhere in the suite.  Verified by deleting the right-operand
+// clause of needsParens for '%' alone: the whole suite stayed green.
+//
+// 27 separates them: 27 % (8 / 2) is 3, (27 % 8) / 2 is 1.
+INPUT:
+	$struct P { A integer
+	            B integer }
+	$struct P []arr;
+	integer f() { return 27; }
+	default {
+	    state_entry() {
+	        arr += $struct P{A:1,B:1}; arr += $struct P{A:2,B:2};
+	        arr += $struct P{A:3,B:3}; arr += $struct P{A:4,B:4};
+	        integer n = f();
+	        llOwnerSay("RESULT: " + (string)(n % $len(arr)));
+	    }
+	}
+RESULT:
+	RESULT: 3
 
 NAME:	$warn as a braceless body does not swallow the next statement
 // CheckWarns replaced the directive with NoStatement, which prints as nothing,

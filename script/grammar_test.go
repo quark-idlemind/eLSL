@@ -458,8 +458,71 @@ func runSimTest(tt *script.Test, name string, t *testing.T) bool {
 				pass = false
 			}
 		}
+		if len(pragmas) == 0 && !tt.NoParse {
+			if !runEmittedLeg(r, want, name, t) {
+				pass = false
+			}
+		}
 	}
 	return pass
+}
+
+// runEmittedLeg is the third leg of a RESULT test: it runs the simulator over
+// what elslc EMITS, rather than over the tree elslc emitted from.
+//
+// The other two legs both hand `r.Script` -- an AST -- straight to the
+// simulator, so a defect that lives only in the PRINTER is invisible to them by
+// construction.  Only the emitted text is uploaded to Second Life, so if the
+// tree means one thing and the text elslc prints for it means another, the text
+// is the one that is wrong and nothing here noticed.  The re-association class
+// precedence.go exists to prevent is exactly that shape, and until this leg the
+// only tests that could see it were the hand-built unit tests in
+// precedence_test.go -- no case in test_cases/ could, whatever it asserted.
+//
+// This is NOT the same check as the emitted-code guard inside the compiler
+// (LSLParse.verify, forced on for the suite by TestMain).  That one asks whether
+// the emitted text still PARSES and passes the semantic checks; this one asks
+// whether it still MEANS the same thing.  A re-association parses perfectly.
+//
+// The re-parse is deliberately run under `no-optimize`: the question is what the
+// emitted text means, and optimizing it again would answer a different one
+// (whether a second optimizer pass over already-optimized code is sound).  The
+// emitted text is plain LSL, so the enhanced-syntax lowering has nothing to do
+// on it either way.
+//
+// Skipped for NOPARSE:, whose OUTPUT is documented not to re-parse at all.  No
+// case currently combines NOPARSE: with RESULT:, so the guard is inert today and
+// kept because the one case that would need it -- $event -- is the same case
+// NOPARSE: was invented for.  There is no skip list beyond it: all 988 RESULT
+// cases run this leg.
+func runEmittedLeg(r script.Result, want, name string, t *testing.T) bool {
+	emitted := r.Script.String()
+	var output bytes.Buffer
+	pp := script.New(nil)
+	pp.Pragmas = []string{"no-optimize"}
+	// The path is PREFIXED, not suffixed: standard() exempts a source whose
+	// path starts with "$" as an internal definition file, and plenty of cases
+	// are named for the $-directive they exercise.  It makes no difference
+	// while this parse does not ask for standard mode, and it is the shape
+	// TestNoStandardModeNameTrap exists to stop someone rediscovering.
+	er := pp.Parse(&output, "emitted-"+name, []byte(emitted))
+	if er.Fatal || er.Script == nil || len(er.Errors) > 0 {
+		for _, e := range er.Errors {
+			t.Errorf("emitted: parse: %v", e)
+		}
+		t.Errorf("emitted: elslc's own output does not re-parse:\n%s", emitted)
+		return false
+	}
+	got, panicked := safeSimOwnerSay(er.Script)
+	if panicked != nil {
+		t.Errorf("emitted: simulator panicked: %v\nEmitted:\n%s", panicked, emitted)
+		return false
+	}
+	if got != want {
+		t.Errorf("emitted:\nGot:  %q\nWant: %q\nEmitted:\n%s", got, want, emitted)
+		return false
+	}
+	return true
 }
 
 // warnAssertion splits a WARN: line into the code it pins and the text it
