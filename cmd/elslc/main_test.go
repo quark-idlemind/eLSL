@@ -27,6 +27,9 @@ functions:
     arguments: [{channel: {type: integer}}, {msg: {type: string}}]
   llOwnerSay:
     arguments: [{msg: {type: string}}]
+  llRemoteLoadScript:
+    deprecated: true
+    arguments: [{target: {type: key}}, {name: {type: string}}, {pin: {type: integer}}, {running: {type: integer}}]
 `
 
 // writeCache writes definitionsCache to a fresh temp file and returns its path.
@@ -328,6 +331,44 @@ func TestRunPathOverride(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "state_entry") {
 		t.Fatalf("stdout = %q, want compiled script", stdout)
+	}
+}
+
+// TestRunStdinIsNamed pins what a piped compile calls its input.  Every
+// diagnostic renders as "file:line[:column]", and with no name at all the
+// deprecation warning came out as "(:3)" -- an empty name and a bare colon --
+// while errors fell back to a bare "Line 3:20" that reads like prose (U9).
+// "<stdin>" is the name, which is what the no-states message already called the
+// same input, and --path still overrides it (elslhelper passes the real script
+// name that way).
+func TestRunStdinIsNamed(t *testing.T) {
+	// A deprecated call for the warning, and a type error for the error: the
+	// two diagnostics render the position differently ("(%s:%d)" vs
+	// "%s:%d:%d"), and only the first is what U9 reported.
+	const warns = "default\n{\n    state_entry() { llRemoteLoadScript(\"a\", \"b\", 1, 2); }\n}\n"
+	const errs = "default\n{\n    state_entry() { integer x = \"a\"; }\n}\n"
+
+	for _, tt := range []struct {
+		name string
+		src  string
+		args []string
+		want string
+	}{
+		{"warning", warns, nil, "(<stdin>:3)"},
+		{"error", errs, nil, "<stdin>:3:20"},
+		{"--path still wins", warns, []string{"--path", "real.lsl"}, "(real.lsl:3)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			cache := writeCache(t)
+			argv := append([]string{"--norc", "--defcache", cache}, tt.args...)
+			var stdout, stderr bytes.Buffer
+			run(argv, strings.NewReader(tt.src), &stdout, &stderr)
+			got := stdout.String() + stderr.String()
+			if !strings.Contains(got, tt.want) {
+				t.Fatalf("output = %q, want it to contain %q", got, tt.want)
+			}
+		})
 	}
 }
 

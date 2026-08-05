@@ -283,7 +283,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	4:0 E4064: $returnSwitch in a $init block
+	4:4 E4064: $returnSwitch in a $init block
 
 NAME:	$returnSwitch in a named init block is an error
 INPUT:
@@ -300,7 +300,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	6:0 E4064: $returnSwitch in a $init block
+	6:4 E4064: $returnSwitch in a $init block
 
 // Nesting: the walk is over the whole block, not its top-level statements, so
 // burying it does not get it past the check.
@@ -318,7 +318,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	4:0 E4064: $returnSwitch in a $init block
+	4:8 E4064: $returnSwitch in a $init block
 
 // A plain $switch is the alternative the message names, and it does work: the
 // block simply falls off its end and everything after it still runs.

@@ -132,3 +132,22 @@ OUTPUT:
 			foo();
 		}
 	}
+
+
+// U14: WHERE the arity error points when the argument list is EMPTY.  It was
+// reported through the expressionlist, and an empty expressionlist is an empty
+// production: goyacc hands its action a recycled parser stack slot, so it still
+// held the position of whatever reduce last used the slot -- for `$len()` that
+// was elslc's own injected `$missing constants$` import, and the author was sent
+// to a file that does not exist.  Report at the keyword instead, which is always
+// the author's own `$len`.  `3:8` is the `$`; the surrounding lines are indented
+// differently so a fallback to any neighbouring token misses.
+NAME:	err-len-empty is located at the user's $len
+INPUT:
+	integer a;
+	foo() {
+	    a = $len();
+	}
+	default { state_entry() { foo(); } }
+ERROR:
+	3:8 E0015: $len takes exactly 1 argument

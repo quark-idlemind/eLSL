@@ -259,6 +259,19 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var err error
 	switch len(args) {
 	case 0:
+		// A piped compile still has to call its input something: every
+		// diagnostic renders as "file:line[:column]", so with no name the
+		// deprecation warning came out as "(:3)" -- an empty name and a bare
+		// colon -- and errors fell back to a bare "Line 3:20" (U9).
+		//
+		// "<stdin>" and not "-": it is what this program already calls the
+		// same input in the no-states message below, it is what gcc and clang
+		// print for a piped compile, and the angle brackets cannot be mistaken
+		// for a path the author could open.  ("-" also is not spelled that way
+		// here: elslc has no "-" argument, only the no-argument form.)
+		// --path still overrides it, which is how elslhelper supplies the real
+		// script name.
+		path = "<stdin>"
 		data, err = ioutil.ReadAll(stdin)
 	case 1:
 		path = args[0]

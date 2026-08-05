@@ -38,6 +38,21 @@ func setScope(yyVAL *yySymType, yylex yyLexer, yy []yySymType) *yyLex {
 	return lex
 }
 
+// switchAt moves a Switch's reported position onto the keyword that introduced
+// it.  switch_cases builds the node out of its FIRST CASE, whose position comes
+// from the empty `startscope` production -- the line of the body's '{', and an
+// uninitialized column that printed as 0 -- while every diagnostic reported at
+// a Switch names the keyword ($returnSwitch, "unexpanded switch") (T13).
+//
+// Only the position moves.  Replacing the whole yySymType would also move the
+// scope, and Switch.Expand registers the `__sw__` temporary in s.yy.scope; that
+// is the first case's scope, which is where it has always gone.
+func switchAt(s *Switch, kw yySymType) {
+	s.yy.file = kw.file
+	s.yy.line = kw.line
+	s.yy.column = kw.column
+}
+
 type primName struct {
 	Required bool
 	Name     string
@@ -1168,6 +1183,18 @@ block
 startscope
 	:
 	{
+		// An empty production has no position of its own, and goyacc hands its
+		// action a yyVAL recycled from an unrelated stack slot, so every field
+		// not assigned here is stale.  file and line are copied from the symbol
+		// this scope opens after; column, data and index are not.
+		//
+		// Deliberate, not an oversight.  *Case is the only node that takes its
+		// position from a startscope, so E3005 ("two default cases") is the
+		// only diagnostic that can print the stale column -- and assigning
+		// yyDollar[0].column here only makes it deterministically the switch
+		// body's '{', which is no closer to the duplicate `$default` the
+		// message is about.  E3005 wants its position from the case's own
+		// keyword instead; that is a separate change, filed on its own.
 		yyVAL.file = yyDollar[0].file
 		yyVAL.line = yyDollar[0].line
 		$$ = yylex.(*yyLex).newScope()
@@ -1578,6 +1605,7 @@ statement
 	{
 		setScope(&yyVAL, yylex, yyDollar).popScope()
 		$4.Mode = $2
+		switchAt($4, yyDollar[2])
 		$$ = yyDollar[2].newBlock([]Statement{$4})
 	}
 	| startscope switch '(' expression ')' '{' switch_cases '}'
@@ -1589,6 +1617,7 @@ statement
 		setScope(&yyVAL, yylex, yyDollar).popScope()
 		$7.Expr = $4
 		$7.Mode = $2
+		switchAt($7, yyDollar[2])
 		$$ = yyDollar[2].newBlock([]Statement{$7})
 	}
 	| FOR lvalue '=' range
@@ -3007,7 +3036,13 @@ unarypostfixexpression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		if len($3.Exprs) != 1 {
-			yyDollar[3].Errorf(E0015, "$len takes exactly 1 argument")
+			// Report at the $len keyword, not at the argument list: an EMPTY
+			// expressionlist is an empty production, so its yySymType is a
+			// recycled stack slot still holding whatever reduce last used it
+			// -- for `$len()` that was the injected constants import, and the
+			// error named "$missing constants$", a file the author cannot open
+			// (U14).  yyDollar[1] is always the user's own `$len`.
+			yyDollar[1].Errorf(E0015, "$len takes exactly 1 argument")
 		}
 		$$ = &Call{
 			yy:         yyDollar[1],

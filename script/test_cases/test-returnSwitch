@@ -53,3 +53,25 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)f(1)); } }
 ERROR:
 	$returnSwitch is not valid in a value-returning function
+
+
+// T13: WHERE a $switch-family diagnostic points.  switch_cases builds the
+// Switch node out of its first case, whose position comes from the empty
+// `startscope` production -- so the node named the body's '{' rather than the
+// keyword, and carried whatever column the recycled parser stack slot happened
+// to hold (usually 0).  Written here with the keyword and the '{' on different
+// lines and at different columns so BOTH halves are pinned: `3:4` is the
+// `$returnSwitch`, and nothing else in the script is at 3:4.
+NAME:	$returnSwitch in a value-returning function is reported at the keyword
+INPUT:
+	integer f(integer a)
+	{
+	    $returnSwitch (a)
+	        {
+	        $case 1: return 10;
+	        $default: return 0;
+	        }
+	}
+	default { state_entry() { llOwnerSay((string)f(1)); } }
+ERROR:
+	3:4 E4005: $returnSwitch is not valid in a value-returning function
