@@ -322,7 +322,8 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			// there is nothing to warn about -- warning anyway would fire on
 			// every safe inline AND claim the author wrote "$inline" when they
 			// did not.
-			if cand.fn.Inlined && intoFunction && changesState(cand.fn) {
+			if cand.fn.Inlined && intoFunction && changesState(cand.fn) &&
+				!s.lexer.warnSuppressed(site.file, site.line) {
 				s.lexer.Warnf(W9200, "%s:%d: $inline %s() puts a state change inside %s(), "+
 					"which now ends there: code after the call in %s() will not run, "+
 					"and %s() returns its type's zero value to ITS callers",

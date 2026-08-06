@@ -398,6 +398,21 @@ type yyLex struct {
 	// first refusal, which is the common case.
 	refused map[string]bool
 
+	// #pragma no-warn bookkeeping (warnSuppressed).  warnAll is the whole-file
+	// form the command line takes; warnOff holds the in-file regions, keyed by
+	// the path they were opened in so that an unclosed one in an #include
+	// cannot leak into the file that included it.
+	warnAll    bool
+	warnOff    map[string][]warnRegion
+	lexStarted bool
+
+	// Raw control bytes found inside string literals (noteControlByte).  They
+	// are collapsed to one warning per file per byte value, so the count has to
+	// outlive the literal that produced it; flushControlBytes turns them into
+	// warnings once lexing is done.  ctlOrder keeps the report deterministic.
+	ctlSeen  map[ctlKey]*ctlSite
+	ctlOrder []ctlKey
+
 	preCILCost  *ScriptCILCost
 	postCILCost *ScriptCILCost
 
@@ -407,15 +422,16 @@ type yyLex struct {
 	verified string
 
 	// per-parse mutable state
-	labelIndex   int
-	varIndex     int
-	labelNames   map[string]bool // every label name declared so far; see nextLabel
-	deprecated   map[string]bool // builtins the definitions mark deprecated
-	deprecatedBy map[string]bool // names marked by a $deprecated declaration
-	eventSources map[string]*Source
-	initialized  bool
-	identifiers  map[string]int // per-parse copy of package identifiers
-	num2ident    map[int]string // derived from identifiers; used by token.String
+	labelIndex    int
+	varIndex      int
+	labelNames    map[string]bool   // every label name declared so far; see nextLabel
+	deprecated    map[string]bool   // builtins the definitions mark deprecated
+	deprecatedBy  map[string]bool   // names marked by a $deprecated declaration
+	deprecatedUse map[string]string // the replacement the definitions name, where there is one
+	eventSources  map[string]*Source
+	initialized   bool
+	identifiers   map[string]int // per-parse copy of package identifiers
+	num2ident     map[int]string // derived from identifiers; used by token.String
 
 	stencilPending bool // saw $stencil; its body's '{' has not arrived yet
 	stencilDepth   int  // brace depth inside a $stencil body (0 = outside)
@@ -740,6 +756,9 @@ func (x *yyLex) optimize() bool {
 }
 
 func (x *yyLex) parse() int {
+	// From here on a #pragma has a position, which is what makes `no-warn` a
+	// region rather than a switch; see noWarnOpen.
+	x.lexStarted = true
 	return yyParse(x)
 }
 
@@ -2253,12 +2272,15 @@ func (x *yyLex) getString() *token {
 			if b == 0 {
 				return &token{kind: bad, err: "unterminated string"}
 			}
+			x.noteControlByte(b, true)
 		case b == '\t':
 			s.WriteByte(byte(backslash))
 			b = 't'
 		case b == '\n':
 			s.WriteByte(byte(backslash))
 			b = 'n'
+		default:
+			x.noteControlByte(b, false)
 		}
 		s.WriteByte(byte(b))
 	}
@@ -2281,6 +2303,8 @@ func (x *yyLex) getStringLit() *token {
 		case '\t':
 			s.WriteByte(backslash)
 			b = 't'
+		default:
+			x.noteControlByte(b, false)
 		}
 		s.WriteByte(byte(b))
 	}
@@ -2547,6 +2571,10 @@ func (x *yyLex) pragma(pragma string) {
 		x.showDebug = true
 	case "-show-debug":
 		x.showDebug = false
+	case "no-warn":
+		x.noWarnOpen()
+	case "-no-warn":
+		x.noWarnClose()
 	default:
 		if pragma[0] == '$' && x.identifiers[pragma] != 0 {
 			x.identifiers[pragma[1:]] = x.identifiers[pragma]

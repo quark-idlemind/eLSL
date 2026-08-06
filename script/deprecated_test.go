@@ -62,3 +62,72 @@ func TestDeprecatedBuiltinWarns(t *testing.T) {
 			"different lines are different sites and must each warn", warns)
 	}
 }
+
+// TestDeprecatedNamesTheReplacement covers what the message is allowed to claim.
+//
+// The definitions carry a replacement for some deprecated builtins and nothing
+// at all for the rest, and they do NOT anywhere distinguish "deprecated and
+// still works" from "deprecated and fails at runtime".  So the message may name
+// the replacement where the data has one and must say nothing about runtime
+// behaviour, which the compiler cannot know.  The upstream field is spelled in
+// SLua ("ll.NewThing"); LSL's spelling of the same builtin drops the dot.
+func TestDeprecatedNamesTheReplacement(t *testing.T) {
+	defs := &definitions.Definitions{
+		Functions: map[string]definitions.Function{
+			"llWithUse":  {Return: "void", Deprecated: map[string]any{"use": "ll.NewThing"}},
+			"llNoUse":    {Return: "void", Deprecated: true},
+			"llBadUse":   {Return: "void", Deprecated: map[string]any{"use": "ll.NotABuiltin"}},
+			"llNewThing": {Return: "void"},
+		},
+		Events: map[string]definitions.Event{"state_entry": {}},
+	}
+	run := func(src string) []string {
+		p := script.New(nil)
+		p.Definitions = defs
+		var out bytes.Buffer
+		return p.Parse(&out, "dep.lsl", []byte(src)).Warnings
+	}
+
+	warns := run(`default { state_entry() { llWithUse(); } }`)
+	if len(warns) != 1 || !strings.Contains(warns[0], "use llNewThing instead") {
+		t.Errorf("warnings = %v, want one naming llNewThing in LSL spelling", warns)
+	}
+
+	warns = run(`default { state_entry() { llNoUse(); } }`)
+	if len(warns) != 1 || !strings.Contains(warns[0], "name no replacement") {
+		t.Errorf("warnings = %v, want one saying no replacement is named", warns)
+	}
+
+	// A replacement elslc cannot resolve would send the author to a name that
+	// does not compile, so it is dropped rather than repeated.
+	warns = run(`default { state_entry() { llBadUse(); } }`)
+	if len(warns) != 1 || strings.Contains(warns[0], "llNotABuiltin") {
+		t.Errorf("warnings = %v, want one that does NOT name an unknown builtin", warns)
+	}
+
+	// The claim the entry objected to: true of the class, unknowable for the
+	// call, and loudest on the calls it was least true of.
+	for _, w := range run(`default { state_entry() { llWithUse(); llNoUse(); } }`) {
+		if strings.Contains(w, "runtime") {
+			t.Errorf("warning %q still claims to know about runtime behaviour", w)
+		}
+	}
+}
+
+// TestDeprecatedRespectsNoWarn: the opt-out is one mechanism, not one per
+// warning.  The same #pragma that silences a raw control byte silences the call
+// the author has already decided to keep.
+func TestDeprecatedRespectsNoWarn(t *testing.T) {
+	defs := &definitions.Definitions{
+		Functions: map[string]definitions.Function{"llOldThing": {Return: "void", Deprecated: true}},
+		Events:    map[string]definitions.Event{"state_entry": {}},
+	}
+	p := script.New(nil)
+	p.Definitions = defs
+	var out bytes.Buffer
+	r := p.Parse(&out, "dep.lsl", []byte(
+		"default { state_entry() {\nllOldThing();\n#pragma no-warn\nllOldThing();\n} }"))
+	if len(r.Warnings) != 1 || !strings.Contains(r.Warnings[0], "dep.lsl:2") {
+		t.Errorf("warnings = %v, want only the call above the pragma", r.Warnings)
+	}
+}

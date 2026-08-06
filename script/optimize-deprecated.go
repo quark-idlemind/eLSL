@@ -36,6 +36,9 @@ func (s *Script) CheckDeprecated() {
 		if !byUser && !s.lexer.deprecated[c.Name] {
 			return true
 		}
+		if s.lexer.warnSuppressed(c.yy.file, c.yy.line) {
+			return true
+		}
 		where := fmt.Sprintf("%s:%d", c.yy.file, c.yy.line)
 		key := c.Name + "@" + where
 		if seen[key] {
@@ -44,9 +47,24 @@ func (s *Script) CheckDeprecated() {
 		seen[key] = true
 		if byUser {
 			s.lexer.Warnf(W9202, "%s is deprecated (%s): marked by a $deprecated declaration in this script", c.Name, where)
-		} else {
-			s.lexer.Warnf(W9203, "%s is deprecated (%s): Second Life still compiles it, but several deprecated builtins only report an error at runtime", c.Name, where)
+			return true
 		}
+		// The definitions carry a replacement for 15 of the 35 deprecated
+		// builtins and nothing at all for the rest.  Say which of those two the
+		// author is in and stop there.
+		//
+		// What this message used to add -- "several deprecated builtins only
+		// report an error at runtime" -- was true of the CLASS and unknowable
+		// for the CALL, and it fired hardest on llSetPrimitiveParams and
+		// llSetLinkPrimitiveParams, which work perfectly and are deprecated
+		// only in favour of the ...Fast variants.  Nothing in the definitions
+		// distinguishes "deprecated and functional" from "deprecated and dead",
+		// so the compiler cannot say which this is and no longer implies it can.
+		detail := "the definitions name no replacement"
+		if use := s.lexer.deprecatedUse[c.Name]; use != "" {
+			detail = "use " + use + " instead"
+		}
+		s.lexer.Warnf(W9203, "%s is deprecated (%s): %s", c.Name, where, detail)
 		return true
 	})
 }

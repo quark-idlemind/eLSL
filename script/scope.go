@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/quark-idlemind/elsl/script/definitions"
 )
@@ -164,6 +165,12 @@ func (x *yyLex) initScope() {
 				x.deprecated = map[string]bool{}
 			}
 			x.deprecated[name] = true
+			if use := deprecatedUse(f.Deprecated); use != "" {
+				if x.deprecatedUse == nil {
+					x.deprecatedUse = map[string]string{}
+				}
+				x.deprecatedUse[name] = use
+			}
 		}
 		nf := yy.newFunction(yy.makeFunction(str2type[f.Return], name))
 		nf.Parameters = argsToParams(yy, f.Arguments)
@@ -171,6 +178,15 @@ func (x *yyLex) initScope() {
 			Type: str2type[f.Return],
 			Name: name,
 			Node: nf,
+		}
+	}
+	// A replacement elslc cannot resolve is worse than none: it sends the
+	// author to a name that will not compile.  The check has to run after the
+	// loop above because map iteration reaches the replacement in no
+	// particular order.
+	for name, use := range x.deprecatedUse {
+		if _, ok := x.definitions.Functions[use]; !ok {
+			delete(x.deprecatedUse, name)
 		}
 	}
 	x.pushImport(sideEffectSource, sideEffectSrc)
@@ -288,6 +304,30 @@ func isDeprecated(v any) bool {
 		return t
 	}
 	return true
+}
+
+// deprecatedUse reads the replacement out of the definitions' object form of
+// `deprecated`, which upstream writes as
+//
+//	deprecated:
+//	    use: ll.SetLinkPrimitiveParamsFast
+//
+// It returns "" for the bare `deprecated: true` form, which names no
+// replacement -- 20 of the 35 deprecated builtins are in that state, so a
+// message that assumes one exists would be inventing it.
+//
+// The name is in SLua's spelling.  LSL's spelling of the same builtin is the
+// same name without the dot, and nothing else in the field needs translating.
+func deprecatedUse(v any) string {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return ""
+	}
+	s, _ := m["use"].(string)
+	if strings.HasPrefix(s, "ll.") {
+		s = "ll" + s[len("ll."):]
+	}
+	return s
 }
 
 var str2type = map[string]KeyWord{

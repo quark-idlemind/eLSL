@@ -1593,6 +1593,7 @@ file.
 | `full-float`        | When constant-folding a `(string)` float cast, write the full-precision value instead of Second Life's lossy 7-significant-digit form |
 | `no-elide`          | Disable all dead-code and dead-variable elision          |
 | `no-optimize`       | Disable the entire optimization pipeline                 |
+| `no-warn`           | Stop warning about the code from here to `#pragma -no-warn` (see "Silencing a warning" below); from the command line, `-P no-warn` silences the whole compile |
 | `standard`          | Accept only standard LSL syntax; reject all eLSL extensions (set by `--std`) |
 | `shrink-names`       | Rename all user-defined identifiers to the shortest possible names, ordered by usage frequency (most-used gets single-letter names) |
 | `unused-params`      | Remove function parameters that are never read           |
@@ -1615,6 +1616,30 @@ file.
 | `$IDENTIFIER`       | Make `IDENTIFIER` an alias for `$IDENTIFIER`             |
 | `-$IDENTIFIER`      | Remove the alias                                         |
 | `-name`             | Disable form of a lex-time pragma (`-enhanced`, `-show-debug`, ...) -- see "Disabling a pragma" below; only well-defined at the top of the script |
+
+#### `#pragma no-warn` -- silencing a warning
+
+A warning is a question, and once you have answered it the compiler should stop
+asking.  `#pragma no-warn` suppresses the warnings elslc raises about your
+program from where it appears until `#pragma -no-warn`:
+
+```lsl
+#pragma no-warn
+llSetPrimitiveParams(rules);      // yes, I know; the Fast variant is not what
+#pragma -no-warn                  // this prim needs
+```
+
+Unlike every other pragma this one is POSITIONAL -- where you put it is the
+whole point -- so the same call warns above the region and below it.  A region
+left open runs to the end of the file it was opened in and does not leak into a
+file that `#include`d it.  From the command line (`-P no-warn`) there is no
+position to anchor to, so it silences the whole compile.
+
+It covers the warnings the compiler raises about your code: deprecated calls
+(`W9202`, `W9203`), a state change that will not end the handler (`W9200`,
+`W9204`), and raw control bytes in a string literal (`W9205`, `W9206`).  It
+deliberately does NOT cover `$warn("...")`: that message is one you asked for,
+and dropping it would be losing it rather than suppressing it.
 
 #### `#pragma verify-output` -- the output guard
 
@@ -1789,6 +1814,34 @@ literal containing them is automatically lowered into a concatenation:
 expression context.  In a global initializer the assignment is hoisted
 into a synthesized `$init` (see Computed Global Initializers).  Without
 the pragma, string lexing is unchanged.
+
+### Raw control bytes in a string literal
+
+A string literal may contain a raw C0 control byte or DEL.  Second Life
+accepts them and hands them back unchanged (measured in-world: `"A\x01B"`,
+`"A\x0fB"`, `"A\x1bB"` and `"A\x7fB"` all round-trip byte for byte through
+`llStringToBase64`), so elslc emits them unchanged too -- but it warns,
+because such a byte shows as nothing in every editor:
+
+```
+W9205: cfg.lsl:12: string literal holds a raw 0x14 (DC4) byte -- it is
+invisible in an editor; write $char(20) instead, or bracket the code with
+#pragma no-warn / #pragma -no-warn to keep it as it is
+```
+
+Tab and newline are exempt: they are what a multi-line literal is made of.
+CR never reaches a literal (the lexer folds `\r` and `\r\n` into `\n`), and
+NUL is already the "unterminated string" error.
+
+A backslash immediately before such a byte gets its own warning (`W9206`).
+Second Life DROPS the backslash and keeps the byte -- `"A\<0x0F>B"` is three
+characters, not four -- so the backslash means nothing and only makes the
+literal harder to read.
+
+The warning is collapsed to one line per file per byte value, carrying the
+count, because a control byte used deliberately is used a lot: a separator
+byte can appear hundreds of times in one script, and the count is what tells
+an author whether they are looking at a stray paste or their own design.
 
 ### Compile-Time Builtins
 
@@ -1999,6 +2052,21 @@ typo is worth catching.
 Like the builtin warning it is reported per call site and runs late, so a call
 that dead-code elimination removed is not reported: warning about a call that
 will not be emitted is noise.
+
+The builtin form takes its list, and the replacement it names, from the LSL
+definitions file, so it tracks upstream rather than drifting:
+
+```
+W9203: hud.lsl:31: llSetPrimitiveParams is deprecated: use
+       llSetLinkPrimitiveParamsFast instead
+W9203: hud.lsl:44: llRemoteLoadScript is deprecated: the definitions name no
+       replacement
+```
+
+Nothing in the definitions distinguishes a builtin that still works from one
+that only fails at runtime, so the message does not claim to know which this is;
+the replacement, where there is one, is upstream's own recommendation and is not
+always signature-compatible.  Both forms are silenced by `#pragma no-warn`.
 
 never be reached are removed entirely.  Use `$reference(name)` to prevent a
 function from being elided.

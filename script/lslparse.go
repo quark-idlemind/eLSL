@@ -82,6 +82,12 @@ func (p *LSLParse) Parse(output io.Writer, path string, input []byte) Result {
 		lex.pragma(pragma)
 	}
 	code := lex.parse()
+	// A lex-time finding that cannot be reported until the whole file has been
+	// read; see flushControlBytes.  Ahead of optimize() so the warnings come
+	// out in source-then-analysis order, and unconditional because an invisible
+	// byte is worth naming even in a file that failed to parse for some other
+	// reason.
+	lex.flushControlBytes()
 	if code == 0 {
 		lex.optimize()
 	}

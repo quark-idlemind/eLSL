@@ -56,6 +56,9 @@ func (s *Script) CheckStateAfterCall() {
 		if !ok || !changes[c.Name] || autoInTailPosition(c) {
 			return true
 		}
+		if s.lexer.warnSuppressed(c.yy.file, c.yy.line) {
+			return true
+		}
 		key := c.Name + "@" + c.yy.file + ":" + strconv.Itoa(c.yy.line)
 		if seen[key] {
 			return true

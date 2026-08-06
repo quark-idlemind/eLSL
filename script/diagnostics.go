@@ -397,8 +397,10 @@ const (
 	W9200 = 9200 // optimize-autoinline.go  $inline %s() puts a state change inside %s(), which now ends there
 	W9201 = 9201 // optimize-check.go  %s  -- the text of a $warn directive that survived elision
 	W9202 = 9202 // optimize-deprecated.go  %s is deprecated (%s): marked by a $deprecated declaration in this script
-	W9203 = 9203 // optimize-deprecated.go  %s is deprecated (%s): Second Life still compiles it, but ...
+	W9203 = 9203 // optimize-deprecated.go  %s is deprecated (%s): use %s instead / ... names no replacement
 	W9204 = 9204 // optimize-stateafter.go  code after this call to %s() still runs: a state change inside ...
+	W9205 = 9205 // lex.go  string literal holds a raw 0x%02X (%s) byte -- invisible in an editor
+	W9206 = 9206 // lex.go  string literal holds a backslash before a raw 0x%02X (%s) byte
 )
 
 // warnFirst and warnLast bound the block above.  TestDiagnosticCodes checks its
