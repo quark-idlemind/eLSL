@@ -1463,11 +1463,21 @@ func stmtIsEmpty(n Node) bool {
 //
 // Runs in the optimize path only.  Under #pragma no-optimize nothing is elided
 // by design, and an empty branch there is honest output.
+//
+// The walk is DepthFirst -- children before parents -- and that ordering is the
+// whole reason one walk is enough.  Emptying a branch can only empty the branch
+// that CONTAINS it, never a sibling and never one already visited, so a nested
+// `if (g) if (g) $warn(...)` collapses bottom-up in a single traversal: the
+// inner `if` becomes an EmptyStatement while the outer one is still unvisited,
+// and the outer then sees an empty body.  Visiting parents first (as this did)
+// leaves `if (g) { }` behind, because the outer `if` is judged before the inner
+// one has gone.  Iterating the pass to a fixpoint would also work but costs a
+// full extra traversal per level of nesting to reach the same answer.
 func (s *Script) ElideEmptyWarnBranches() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	s.reparentIfNeeded()
-	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
 		t, ok := n.(*If)
 		if !ok || t.Else != nil || !stmtIsEmpty(t.Body) || hasSideEffect(t.Expr) {
 			return true

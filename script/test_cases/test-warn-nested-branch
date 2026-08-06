@@ -1,0 +1,79 @@
+// ElideEmptyWarnBranches and NESTING (S11).
+//
+// A `$warn` is consumed by CheckWarns, which leaves an EmptyStatement rather
+// than nothing so that a braceless body cannot swallow the statement after it;
+// ElideEmptyWarnBranches then drops the `if` that body belonged to.  Emptying
+// that `if` empties the `if` around IT, and the pass runs once, outside the
+// elision fixpoints -- so with a SelfFirst walk the outer `if` was judged
+// before the inner one had gone, and
+//
+//     if (g) if (g) $warn("dep");
+//
+// emitted `if (g) { }`.  The walk is DepthFirst now: a branch can only empty
+// its own ancestors, never a sibling and never one already visited, so one
+// bottom-up traversal reaches the same fixpoint as re-running the pass would.
+//
+// These cases need both sections.  RESULT alone cannot see the defect -- the
+// residue is an `if` with an empty body, which does nothing -- so OUTPUT is what
+// asserts it is gone, and RESULT is what asserts nothing ELSE went with it.
+
+NAME:	a nested braceless warn branch leaves no residue
+INPUT:
+	default {
+	    state_entry() {
+	        integer g = $no_fold(0);
+	        if (g) if (g) $warn("nested");
+	        if (g) if (g) if (g) $warn("deeper");
+	        if (g) { if (g) { $warn("blocked"); } }
+	        llOwnerSay("done " + (string)g);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer g = 0;
+	        llOwnerSay("done " + (string)g);
+	    }
+	}
+RESULT:
+	done 0
+
+// The guard the nesting must not run past.  An empty branch is removable only
+// when its CONDITION is pure: `if (f()) $warn(...)` still has to call f().
+// Both orders matter -- a side-effecting condition on the OUTER `if` (which
+// keeps a now-empty body) and on the INNER one (which keeps the outer `if`
+// alive, because its body is a real statement) -- and the RESULT is what
+// proves it, one "f" line per call that survived.
+NAME:	a side-effecting condition keeps its emptied branch
+INPUT:
+	integer f() { llOwnerSay("f"); return 0; }
+	default {
+	    state_entry() {
+	        integer g = $no_fold(1);
+	        if (f()) if (g) $warn("outer effect");
+	        if (g) if (f()) $warn("inner effect");
+	        llOwnerSay("done " + (string)g);
+	    }
+	}
+OUTPUT:
+	integer f() {
+	    llOwnerSay("f");
+	    return 0;
+	}
+
+	default {
+	    state_entry() {
+	        integer g = 1;
+	        if (f()) {
+	        }
+	        if (g) {
+	            if (f()) {
+	            }
+	        }
+	        llOwnerSay("done " + (string)g);
+	    }
+	}
+RESULT:
+	f
+	f
+	done 1
