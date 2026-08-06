@@ -181,6 +181,11 @@ elslc script.lsl > script.out.lsl
 elslc < script.lsl
 ```
 
+Line endings do not matter.  LF, CRLF and lone-CR input all compile, to the
+same bytes and with the same diagnostics on the same line numbers, so a script
+saved by a Windows editor -- or one that arrived through a zip, a web download
+or a viewer copy-paste -- needs no conversion first.  The output always uses LF.
+
 Errors go to standard error.  Useful variations:
 
 ```sh

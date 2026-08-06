@@ -335,6 +335,16 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(preamble) > 0 {
 		data = append(append(preamble, []byte(fmt.Sprintf("#path \"%s\"\n#line 0\n", path))...), data...)
 	}
+	// Fold the source's line endings to LF once, here, rather than leaving it to
+	// the parser.  The parser normalizes its own input regardless (see
+	// script.NormalizeLineEndings), so this changes nothing about the compile --
+	// what it changes is the OTHER thing data is used for: under -c it is copied
+	// into the output as the "original code" comment block.  A file saved on
+	// Windows would otherwise put a raw CR on every line of that block, so the
+	// same script compiled from a CRLF file and from an LF file produced
+	// different bytes even though both compiled.  --decode returns above this
+	// point on purpose: that flag exists to hand back exactly what was stored.
+	data = script.NormalizeLineEndings(data)
 	defs, err := definitions.Load(flags.DefSource, flags.DefCache, flags.DefAge)
 	if err != nil {
 		fmt.Fprintln(stderr, err)

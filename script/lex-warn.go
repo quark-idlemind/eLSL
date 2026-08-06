@@ -103,9 +103,10 @@ type ctlSite struct {
 //
 // Tab and newline are exempt: getString rewrites them to \t and \n, they are
 // what a multi-line literal is made of, and nobody pastes one by accident.  CR
-// never reaches here at all -- get() folds it into \n long before.  NUL is not
-// reachable either: the lexer reads 0 as end of input, so a NUL inside a
-// literal is already the "unterminated string" error.
+// never reaches here at all -- NormalizeLineEndings turns every one in the
+// source buffer into a '\n' before the lexer starts.  NUL is not reachable
+// either: the lexer reads 0 as end of input, so a NUL inside a literal is
+// already the "unterminated string" error.
 func (x *yyLex) noteControlByte(b int, escaped bool) {
 	if b == 0 || b == '\t' || b == '\n' || b == '\r' {
 		return

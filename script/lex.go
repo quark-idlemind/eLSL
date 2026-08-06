@@ -873,6 +873,51 @@ var defaultDefinitions = sync.OnceValues(func() (*definitions.Definitions, error
 	return definitions.Load(definitions.Source, definitions.Cache, time.Hour*24)
 })
 
+// NormalizeLineEndings folds CRLF and lone-CR line endings to LF.  Every source
+// buffer passes through it before the lexer looks at a single byte of it, so no
+// part of the compiler downstream of here ever sees a CR.
+//
+// This is the ONLY place carriage returns are handled, and it is deliberately
+// not the lexer.  _get used to do the fold as it read, consuming TWO bytes for a
+// CRLF while unget stepped back ONE; peek is get-then-unget, so peeking at a
+// CRLF moved the cursor.  That was invisible to the readers that consume what
+// get RETURNS, and wrong for the ones that slice x.data between two cursor
+// positions -- getIdentifier, cppLine, eatTo, the number scanners.  A CRLF file
+// therefore lexed `default` as `default\r`, an unknown identifier, and failed
+// with a syntax error on the NEXT line (C54).  A lone-CR file lexed correctly
+// but counted its lines twice, because unget tested the byte it stepped back
+// onto for '\n' and a CR is not one.
+//
+// Normalizing the buffer instead of repairing unget kills the whole class:
+// after this, _get advances by exactly one byte for every character it returns,
+// which is precisely what unget assumes.  It costs the ability to map a lexer
+// index back to an offset in the original file -- nothing does that; Error.Index
+// exists but its only consumer is a source-excerpt branch in Error.String that
+// is overwritten before it is printed, and line and column are counted as the
+// lexer walks rather than derived from an offset.
+//
+// A raw CR is a line ending everywhere, including inside a string literal.  That
+// matches what the lexer already did (get folded a bare CR to '\n' wherever it
+// found one), so no literal changes meaning; whether Second Life instead keeps
+// the byte is unmeasured, and if it does, this is the function to revisit.
+func NormalizeLineEndings(data []byte) []byte {
+	if bytes.IndexByte(data, '\r') < 0 {
+		return data
+	}
+	out := make([]byte, 0, len(data))
+	for i := 0; i < len(data); i++ {
+		if data[i] == '\r' {
+			if i+1 < len(data) && data[i+1] == '\n' {
+				i++
+			}
+			out = append(out, '\n')
+			continue
+		}
+		out = append(out, data[i])
+	}
+	return out
+}
+
 func newLexer(output io.Writer, path string, data []byte, defs *definitions.Definitions) *yyLex {
 	if defs == nil {
 		var err error
@@ -886,7 +931,7 @@ func newLexer(output io.Writer, path string, data []byte, defs *definitions.Defi
 		}
 	}
 	x := &yyLex{
-		input:        input{path: path, data: data, line: 1},
+		input:        input{path: path, data: NormalizeLineEndings(data), line: 1},
 		basePath:     path,
 		usedInlined:  map[string]bool{},
 		defines:      map[string][]byte{},
@@ -998,12 +1043,17 @@ func (x *yyLex) expandingDefine(s string) bool {
 	return false
 }
 
+// pushImport suspends the current input and reads from data instead.  Every
+// caller's bytes go through NormalizeLineEndings here rather than at each call
+// site: a #include'd header written on Windows arrives raw from os.ReadFile, and
+// a #define body is sliced out of a buffer that is already normalized, so the
+// check costs one scan and cannot be forgotten.
 func (x *yyLex) pushImport(name string, data []byte) {
 	x.stack = append(x.stack, x.input)
 	x.input = input{
 		path:    name,
 		line:    1,
-		data:    data,
+		data:    NormalizeLineEndings(data),
 		imports: x.input.imports,
 	}
 }
@@ -1467,8 +1517,10 @@ func (x *yyLex) eatTo(s string) (string, bool) {
 	return r, true
 }
 
+// peek returns the next character without consuming it.  It is get-then-unget,
+// which is only non-destructive because _get advances by exactly one byte per
+// character; see NormalizeLineEndings.
 func (x *yyLex) peek() int {
-	// Actually call x.get to get the '\r' processing
 	b := x.get()
 	if b != 0 {
 		x.unget()
@@ -1543,15 +1595,13 @@ func (x *yyLex) _get() int {
 	if !x.settle() {
 		return 0
 	}
+	// One byte in, one byte forward -- see NormalizeLineEndings, which has
+	// already turned every CRLF and every lone CR in x.data into a single '\n'.
+	// _get must keep that property: unget steps back exactly one byte, so any
+	// character that consumed two would make peek() move the cursor and every
+	// reader that slices x.data between two positions would pick up the extra
+	// byte.  That was C54.
 	b := x.data[x.i]
-
-	// Turn "\r\n" into "\n" and a bare "\r" into "\n"
-	if b == '\r' {
-		b = '\n'
-		if x.i+1 < len(x.data) && x.data[x.i+1] == '\n' {
-			x.i++
-		}
-	}
 	if b == '\n' {
 		x.line++
 		x.col = 0

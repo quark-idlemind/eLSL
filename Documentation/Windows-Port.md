@@ -364,10 +364,17 @@ viewer.
   result and by `--elslc`, so it does not bite you as long as `elslc.exe`
   is discoverable.
 
-* **Line endings.**  LSL source round-trips through the helper as bytes; CRLF vs
-  LF should be harmless, but if you see odd diffs, make sure your editor is not
-  rewriting line endings on every save (which would cause a re-upload on each
-  save even with no real change -- annoying but not broken).
+* **Line endings.**  `elslc` accepts LF, CRLF and lone-CR input and compiles all
+  three to the same bytes; the output is always LF.  This is worth stating
+  because it was NOT true until C54 was fixed: a CRLF file did not compile at
+  all, and failed with a syntax error pointing at line 2 that said nothing about
+  line endings.  Anything of that vintage running on Windows would have looked
+  like a compiler that could not read a perfectly ordinary script.
+
+  LSL source still round-trips through the HELPER as bytes, so if you see odd
+  diffs, make sure your editor is not rewriting line endings on every save
+  (which would cause a re-upload on each save even with no real change --
+  annoying but not broken).
 
 
 ## 6. Summary / suggested order of work

@@ -61,11 +61,12 @@ func encodeLSLString(s string) string {
 // stringLiteralSafe reports whether s can be emitted as an LSL string literal
 // and read back unchanged.  It CANNOT if s contains a tab (U+0009) or carriage
 // return (U+000D): LSL has no escape that yields those characters -- \t decodes
-// to four spaces, \r drops to a plain 'r' -- and the lexer rewrites a raw tab to
-// \t and a raw CR to \n on the way back in.  A fold that would produce such a
-// literal (e.g. llChar(9)/llChar(13), or a concatenation/slice of a string that
-// contains a tab or CR) must be suppressed so the value is computed at runtime
-// instead, where it is correct.  See project_optimizer_string_tab_cr_miscompile.
+// to four spaces, \r drops to a plain 'r' -- and on the way back in the lexer
+// rewrites a raw tab to \t while NormalizeLineEndings has already turned a raw
+// CR into a newline.  A fold that would produce such a literal (e.g.
+// llChar(9)/llChar(13), or a concatenation/slice of a string that contains a tab
+// or CR) must be suppressed so the value is computed at runtime instead, where
+// it is correct.  See project_optimizer_string_tab_cr_miscompile.
 func stringLiteralSafe(s string) bool {
 	return !strings.ContainsAny(s, "\t\r")
 }

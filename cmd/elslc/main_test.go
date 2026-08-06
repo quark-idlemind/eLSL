@@ -372,6 +372,59 @@ func TestRunStdinIsNamed(t *testing.T) {
 	}
 }
 
+// TestRunCRLFInputMatchesLF covers the one thing the parser's own line-ending
+// normalization does not reach: the copy of the source that -c embeds in the
+// output.  The compiler normalizes its input regardless, so a CRLF file
+// compiled without -c was already byte-identical to the LF form once C54 was
+// fixed -- but -c writes `data` straight into the "original code" comment
+// block, and a Windows-saved file put a raw CR on every line of it.
+//
+// Asserted against the LF form rather than against a literal, so the test says
+// "these two are the same compile" and not "the output looks like this".
+func TestRunCRLFInputMatchesLF(t *testing.T) {
+	// A keyword flush against the line ending is the shape C54 broke on; -c
+	// carries the whole file through, so the rest of it is covered too.
+	const lf = "default\n{\n    state_entry()\n    {\n        llOwnerSay(\"hi\");\n    }\n}\n"
+
+	compile := func(src string, args ...string) string {
+		t.Helper()
+		t.Setenv("HOME", t.TempDir())
+		cache := writeCache(t)
+		// --path fixes the reported name, so the two runs cannot differ
+		// merely by which temp file they read.
+		argv := append([]string{"--norc", "--defcache", cache, "--std", "--path", "x.lsl"}, args...)
+		var stdout, stderr bytes.Buffer
+		if code := run(argv, strings.NewReader(src), &stdout, &stderr); code != 0 {
+			t.Fatalf("run exit = %d, stderr = %q", code, stderr.String())
+		}
+		return stdout.String()
+	}
+
+	for _, mode := range []struct {
+		name string
+		args []string
+	}{
+		{"plain", nil},
+		{"--comment", []string{"--comment"}},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			want := compile(lf, mode.args...)
+			for _, form := range []struct{ name, src string }{
+				{"CRLF", strings.ReplaceAll(lf, "\n", "\r\n")},
+				{"CR", strings.ReplaceAll(lf, "\n", "\r")},
+			} {
+				got := compile(form.src, mode.args...)
+				if strings.ContainsRune(got, '\r') {
+					t.Errorf("%s: output holds a raw CR: %q", form.name, got)
+				}
+				if got != want {
+					t.Errorf("%s output differs from LF\n got: %q\nwant: %q", form.name, got, want)
+				}
+			}
+		})
+	}
+}
+
 func TestRunLoadFailure(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	src := writeScript(t, "default { state_entry() { } }\n")

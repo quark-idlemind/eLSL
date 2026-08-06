@@ -318,9 +318,11 @@ tail -F ~/.cache/elsl/elslhelper.log
 
 **elslc would likely port easily.**  It is pure Go with no process- or
 OS-specific code; it reads a file or standard input and writes standard output.
-The only friction is a few spots that read `$HOME` directly (for the rc file and
-the definitions cache), which would need `os.UserHomeDir()` so they resolve on
-Windows, plus tolerance for `\r\n` line endings.  A day's mechanical work.
+The only friction left is a few spots that read `$HOME` directly (for the rc
+file and the definitions cache), which would need `os.UserHomeDir()` so they
+resolve on Windows.  A day's mechanical work.  `\r\n` line endings were on this
+list until C54 was fixed; CRLF and lone-CR source now compile to the same bytes
+as LF.
 
 **elslhelper is where the real work is**, because its job is precisely the
 platform-specific part: launching an editor and detecting when editing ends.
