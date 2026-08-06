@@ -421,6 +421,12 @@ type yyLex struct {
 	// compares the final text against it and re-checks only a change.
 	verified string
 
+	// How many frames on this compile's stack have promised to recover
+	// panic(bail); see Script.guardBail and bailOnFailure.  A depth rather than
+	// a flag, because Optimize runs inside a caller that also guards and the
+	// two nest.
+	bailGuard int
+
 	// per-parse mutable state
 	labelIndex    int
 	varIndex      int

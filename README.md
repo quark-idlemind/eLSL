@@ -645,9 +645,10 @@ $case str == "two": handleTwo();
 
 ### $break and $continue
 
-`$break` exits the enclosing switch or loop.  `$continue` skips the rest of
-the current loop body and advances to the next iteration.  Both are compiled
-to `jump` and labels.
+`$break` exits the IMMEDIATELY enclosing switch or loop -- a `$break` inside a
+`for` inside a `$case` leaves the `for`, not the `$switch`.  `$continue` skips
+the rest of the current loop body and advances to the next iteration.  Both are
+compiled to `jump` and labels.
 
 ### for Loop Simplification
 
@@ -1596,12 +1597,12 @@ file.
 | `escapes`           | Enable numeric string escapes: `"\007"` (three octal digits), `"\x07"`, `"\u0007"`, `"\U00000007"` -- each with a strict digit count, naming a Unicode code point (see String Escapes below) |
 | `elide-assignments` | Remove assignments that are overwritten before being read |
 | `full-float`        | When constant-folding a `(string)` float cast, write the full-precision value instead of Second Life's lossy 7-significant-digit form |
-| `no-elide`          | Disable all dead-code and dead-variable elision          |
+| `no-elide`          | Disable dead-VARIABLE and dead-global elision.  Unreachable code is still removed |
 | `no-optimize`       | Disable the entire optimization pipeline                 |
 | `no-warn`           | Stop warning about the code from here to `#pragma -no-warn` (see "Silencing a warning" below); from the command line, `-P no-warn` silences the whole compile |
 | `standard`          | Accept only standard LSL syntax; reject all eLSL extensions (set by `--std`) |
 | `shrink-names`       | Rename all user-defined identifiers to the shortest possible names, ordered by usage frequency (most-used gets single-letter names) |
-| `unused-params`      | Remove function parameters that are never read           |
+| `unused-params`      | Remove function parameters that are never read (warns)   |
 | `verify-output`      | Re-check the generated code with elslc's own front end and report anything wrong with it as an internal error (see The output guard below) |
 | `verify-tree`        | Check the internal AST invariant after every optimizer pass instead of only at the coarse points, and name the pass that broke it (see The tree guard below) |
 | `hoist`             | (Experimental) Promote frequently-repeated float constants to global variables |
@@ -2785,6 +2786,11 @@ With `#pragma unused-params`, parameters that are declared in a function
 signature but never read inside the body are removed from both the
 declaration and all call sites.  Arguments at removed positions are dropped
 from every call as long as none of them has side effects.
+
+Each removal is reported as a warning (`W9207`), because it changes the
+signature a *separate* script would have to call this one with, which nothing
+in this compile can see.  `#pragma no-warn` silences the report without
+turning the removal off.
 
 ## Developer Tools and Annotations
 

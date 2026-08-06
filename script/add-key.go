@@ -55,7 +55,10 @@ func (s *Script) AddLLOwnerSayPrefix(prefix string) (err error) {
 			"which LSL source cannot spell", i)
 	}
 	// Deferred FIRST so it runs LAST, after bailOnFailure below has had its
-	// turn to raise.
+	// turn to raise.  guardBail is what tells bailOnFailure that this recover
+	// exists; without it the raise is the `unrecovered` report instead, which
+	// is exactly right for every OTHER external call site and wrong here.
+	defer s.guardBail()()
 	defer func() {
 		switch r := recover(); r {
 		case bail:

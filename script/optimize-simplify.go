@@ -146,7 +146,14 @@ func (s *Script) Simplify() {
 					}
 				}
 			default:
-				Replace(n, getBlock(t))
+				// Two or more statements, and there is nothing to do with
+				// them.  This arm used to read `Replace(n, getBlock(t))`,
+				// which looked load-bearing and decided nothing: getBlock
+				// returns its argument unchanged when the statement count is
+				// not 1 (types.go), and n IS t here, so the call was
+				// Replace(t, t) -- a slot rewritten to the value it already
+				// held.  Removing it changes no emitted byte; the reparent it
+				// did as a side effect is the unconditional one below.
 			}
 			reparent(n)
 		case *Call:

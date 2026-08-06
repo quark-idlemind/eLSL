@@ -95,9 +95,18 @@ argument-binding variant is closed by `inlineNeedsCast` (see sec 3,
 
 ### 2.1 When is `hasSideEffect` reliable?
 
-`hasSideEffect` only returns accurate answers for `Call` nodes
-**after** `CheckSideEfects` has run.  Before that, `Call.Source` may be
-`nil` and the helper underreports.
+`hasSideEffect` only returns accurate answers for `Call` nodes **after**
+`CheckSources` has run.  `CheckSources` is what fills `Call.Source`
+(`optimize-check.go`); before it, `Source` is `nil`, `hasSideEffect` returns
+`true` without setting `found`, and the helper UNDERREPORTS -- the unsafe
+direction, and the one this map exists for.
+
+`CheckSideEfects` is a different pass and a different hazard.  It classifies a
+user `*Function`'s `Source.SideEffect` from `SideEffectUnknown` to
+`Has`/`NoSideEffect`; before it runs, a `Source` that exists but is still
+`Unknown` makes `hasSideEffect` answer `true`, which OVERREPORTS and is
+conservative.  So the "No" rows below are about `CheckSources`, not about this
+one -- both were previously attributed to `CheckSideEfects`.
 
 | Pass / function                          | Phase            | `hasSideEffect` reliable? |
 |------------------------------------------|------------------|---------------------------|
@@ -115,8 +124,17 @@ argument-binding variant is closed by `inlineNeedsCast` (see sec 3,
 
 Source of truth: `optimize.go` — `Translate()` runs first (always, even
 under `no-optimize`), then `Optimize()` is gated by the pragma.
-`CheckSideEfects()` is called inside the `Optimize()` main loop at the
-top of every iteration.
+`CheckSources()` is the last-but-few pass of `Translate`, which is what the
+"No" rows above are bounded by.
+
+`CheckSideEfects()` is called from the FIRST optimize loop only, and not at the
+top of it: seven passes run ahead of it in every iteration (`Optimize1`,
+`FlattenBlocks`, `JumpToReturn`, `ElideTailReturns`, `ElideDeadLabels`,
+`Rewrite`, `CheckUndefined`), and the second loop does not call it at all.  So
+"**Yes**" above means "after `CheckSources`, and conservative rather than exact
+until the first `CheckSideEfects` of the compile" -- which is the safe
+direction.  `TailRecursion` and the first `WalkStates` run before the loop
+entirely.
 
 If you write an optimization for a pre-`CheckSideEfects` pass, do **not**
 call `hasSideEffect`.  Use a conservative whitelist instead:
@@ -925,7 +943,7 @@ Neither guard sees both:
   treat those tests as the specification of the barrier rather than as incidental
   coverage.  Note that a bypassed barrier leaves every node in place, so
   `CheckNoFold` stays quiet on it, correctly.
-- `CheckNoFold` (`optimize-nofold.go`) catches BYPASS: it records each barrier's
+- `CheckNoFold` (`optimize-nofold.go`) catches REMOVAL: it records each barrier's
   CHILD before `Translate` and, after `Optimize`, reports any child still reachable
   with no wrapper above it.  The census is taken before `Translate` because forced
   inlining runs there and runs even under `--noopt`.  Duplication needs no special
@@ -1672,9 +1690,63 @@ switch with `$break`s:
   **not** clone an `*LValue` (it returns the node unchanged) -- use the `Clone()`
   method.  Same invariant as `Range.Expand`'s per-slot `Clone()`.
 
+A third rule, found while settling whether `panic("break")` in the reachability
+sweep was reachable (T15) and belonging to the same walk:
+
+- **A `$break` belongs to the IMMEDIATELY enclosing loop or switch** (BNF.md
+  5.4), so `Switch.retargetBreaks` must take its own and only its own.  Both
+  halves of that were wrong, and both were SILENT -- valid LSL out, a different
+  program:
+
+  - the retarget walk descended into a nested `for`/`do`/`while` and took the
+    LOOP's breaks, so `$case 1: { for (...) { $break; } more(); }` jumped clear
+    out of the switch and `more()` never ran.  It now stops at a loop, which
+    leaves the break for `FixBreaks` to bind correctly.  A nested `$switch` needs
+    no such stop: `ExpandSwitchAndSlice` walks DepthFirst, so an inner switch is
+    already a block of jumps and has no `*Break` left to take.
+
+  - a switch with only a `$default` returned its block from an early shortcut in
+    `Switch.Expand` that skipped the retarget entirely, so its breaks were left
+    for `FixBreaks` -- which bound them to the enclosing LOOP if there was one
+    (breaking out of it, skipping the rest of its body) and refused the program
+    with `E4040 "$break not in for, do, while, or $switch"` if there was not.
+    The refusal is the more instructive half: it named a construct the `$break`
+    was plainly inside, because by then the construct was gone.
+
 Both had only condition-mode (`$switch { $case cond: }`, no `$break`) OUTPUT
 tests; value-mode switches with breaks were untested.  RESULT/regression
-coverage now in `test-switch-break-label`.
+coverage now in `test-switch-break-label`, which has a case for each of the
+three rules.
+
+### A struct field carries its DECLARED width into storage
+
+A `$struct` lowers to a `list`, and its fields to elements of that list.  The
+element's TYPE is therefore part of what the declaration promised, and a write
+has to honour it: `$struct S { A float }` with `s.A = <an integer>` emitted
+`(list)16777217`, an integer element in a field declared float.
+
+This is M6's rule -- "an integer constant occupying a float32 slot narrows,
+because a slot is a store" -- reaching one more storage class than that
+enumeration found (T17).  It looked harmless because `llList2Float` converts on
+read, so every access through the field's own accessor gave the right number.
+What it did not survive is the struct being a list: `llList2CSV`,
+`llList2String`, `llDumpList2String` and `llGetListEntryType` all read the
+element as written, and eLSL lets an author pass the struct variable to any of
+them.
+
+`lowerStructWrite` now casts the right-hand side to the field's declared type
+when that type is `float`, which is also what the struct-LITERAL path
+(`lowerStructVarDecl`) already did -- before this the same field had one width
+written as `$struct S{A: 1}` and another written as `s.A = 1`.
+
+**Only `float` is coerced, deliberately.**  A `key` field is stored as a plain
+string on this path and the global zero value is chosen to match it (see
+`zeroStructFieldExpr`); aligning those two is a separate decision with a
+separate in-world question behind it, and widening the coercion without asking
+it would change the representation of every key field.  Coverage:
+`test-float-slot-narrowing`, the two struct cases, each asserting
+`llGetListEntryType` as well as the arithmetic -- the arithmetic alone passes
+either way and pins nothing.
 
 ### Struct-array references resolve after parsing, not in the grammar
 
@@ -1819,7 +1891,8 @@ the block scan, and must still be marked; skipping `*Const` inside `Sweep` would
 elide it as unreachable code.  It is the same node type in both places and only
 the parent tells them apart.  Regressions: `test-grammar` case `const as
 statement` and `test-range-opt-interact` both declare a block-local `$const`;
-`test-sweep-const-scope` asserts both halves directly.
+`sweep_const_test.go` asserts both halves directly (it was a case file once;
+the Go test is where it lives now).
 
 The general rule: a marking pass may skip a node only where its mark has no
 reader, and "no reader" is a property of the node's POSITION, not of its type.
@@ -1925,7 +1998,7 @@ not just one.
 | `$reference(name)`        | Variable/function declaration **and** its writes | `Source.Referenced`  |
 | `$noSideEffect(name)`     | Call may be elided if return unused | `Source.SideEffect == NoSideEffect` |
 | `$hasSideEffect(name)`    | Call may not be elided | `Source.SideEffect == HasSideEffect` |
-| `#pragma no-elide`        | Disable elision passes globally | `s.lexer.pragmas["no-elide"]` |
+| `#pragma no-elide`        | Disable dead-VARIABLE and dead-global elision.  Unreachable-code removal (`Sweep`, `WalkStates`, `ElideDeadLabels`, `ElideTailReturns`, `ElideDeadInits`) is NOT affected -- the pragma is read at five sites only, in `optimize-vars.go`, `optimize-rewrite.go`, `optimize-fold.go` (x2) and `optimize-math.go` | `s.lexer.pragmas["no-elide"]` |
 | `#pragma no-optimize`     | Disable `Optimize()` entirely | `s.lexer.pragmas["no-optimize"]` in `lex.go` |
 
 The audit found `$reference` was honored at the variable-declaration
@@ -2294,7 +2367,7 @@ Second Life's compiler rejects a value-returning function whose body can
 value` — and it does not know that a backward `jump` never falls
 through.  `TailRecursion` produces exactly that shape, which made the
 whole script **unuploadable** (not merely slower).
-`TerminateJumpEndedFunctions` appends an unreachable `return <zero>;`
+`TerminateFallThroughFunctions` appends an unreachable `return <zero>;`
 and must run after every elision pass, or the terminator is correctly
 identified as dead and swept back out.
 
@@ -2604,11 +2677,15 @@ to do exactly that (`Script.hintVerifyTree`).  A setting nobody can find is a
 setting nobody uses.
 
 **The fourth point is the tail of `Optimize`**, and it closes what was a real
-gap: eleven passes -- `ResolveUsed`, `CheckErrors`, `MergeVars`,
-`ElideDeadInits`, `ReorderDecls`, `HoistConstants`, `Simplify`, `UnusedParams`,
-`TerminateFallThroughFunctions`, `ShrinkNames`, `ShieldStateChanges` -- run after
-the second loop, so the loop checks verify a tree that eleven passes then
-rewrite, and until 2026-08-01 the program actually EMITTED was the one part of
+gap: roughly thirty calls run after the second loop (`optimize.go`, from the
+`WalkStates` that follows it to the final `reparent`), of which at least a dozen
+REWRITE -- `WalkStates` twice, `resolveUsedRound`, `ElideEmptyWarnBranches`,
+`MergeVars`, `ElideDeadInits`, `ReorderDecls`, `HoistConstants`,
+`RewriteListAppends`, `RewriteListLiterals`, `Simplify` and the `JumpToReturn` /
+`ElideTailReturns` / `ElideDeadLabels` run that follows it, `UnusedParams`,
+`TerminateFallThroughFunctions`, `ShrinkNames`, `ShieldStateChanges`.  (An
+enumeration here goes stale; read the tail of `Optimize`.)  So the loop checks
+verify a tree that a dozen passes then rewrite, and until 2026-08-01 the program actually EMITTED was the one part of
 the compile the invariant never saw.  `ShrinkNames` is among them and has
 produced a name collision before.  The check goes after `reparent`, i.e. last of
 everything, and costs one walk per compile (132 -> 133).
@@ -2751,9 +2828,9 @@ Before submitting any change to the optimizer:
 - [ ] If you added a `Replace(t, subtree)` or a `Clone()` call, you
       have written or quoted the invariant that justifies it (in
       comments, commit message, or both).
-- [ ] If your optimization is in `Translate()` (i.e. before
-      `CheckSideEfects` runs), you used a conservative whitelist —
-      not `hasSideEffect`.
+- [ ] If your optimization is in `Translate()` before `CheckSources`
+      runs, you used a conservative whitelist — not `hasSideEffect`,
+      which underreports while `Call.Source` is still nil.
 - [ ] You wrote at least one RESULT test using the `bump()` tracer
       pattern that exercises the new optimization with a side-effecting
       operand.
@@ -2772,7 +2849,7 @@ Before submitting any change to the optimizer:
 |----------------------------------------|----------------------------------------------|
 | Both `no-optimize` and optimized fail RESULT | `Translate()` passes or simulator       |
 | Only optimized fails RESULT            | `Optimize()` main loop                       |
-| `Source` field nil, panic in fold      | The pass runs before `CheckSideEfects`       |
+| `Source` field nil, panic in fold      | The pass runs before `CheckSources`          |
 | Side effect ran too many times         | A `Clone()` of user expression without guard |
 | Side effect did not run                | A `Replace(t, subtree)` where `subtree` does not include the SE branch |
 | Float printed as int (`"1"` vs `"1.000000"`) | `mathFloat` / `floatTypeObserved` missed a context |

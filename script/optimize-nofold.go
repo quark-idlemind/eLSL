@@ -64,8 +64,16 @@ func (s *Script) censusNoFold() noFoldCensus {
 	return c
 }
 
-// CheckNoFold reports a fatal error when a barrier was BYPASSED -- removed while
-// the expression it protected stayed in the tree.
+// CheckNoFold reports a fatal error when a barrier was REMOVED -- unwrapped, or
+// its parent rebuilt from the child -- while the expression it protected stayed
+// in the tree.
+//
+// It is NOT the guard against BYPASS, which is the other way a barrier dies: a
+// `case *NoFold:` added to one of the six constant evaluators leaves every node
+// exactly where it was, so nothing here can see it.  nofold_test.go is that
+// guard.  Naming both of them after the same failure was how the two came to
+// look interchangeable; see OptimizerSafety.md, "The $no_fold barrier is
+// enforced by absence".
 //
 // Counting barriers is not enough, and getting that wrong made valid programs fail
 // to compile: dead-code elimination legitimately deletes a `$no_fold` along with

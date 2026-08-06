@@ -401,6 +401,7 @@ const (
 	W9204 = 9204 // optimize-stateafter.go  code after this call to %s() still runs: a state change inside ...
 	W9205 = 9205 // lex.go  string literal holds a raw 0x%02X (%s) byte -- invisible in an editor
 	W9206 = 9206 // lex.go  string literal holds a backslash before a raw 0x%02X (%s) byte
+	W9207 = 9207 // optimize-params.go  %s() never reads its parameter %s, so it is not emitted
 )
 
 // warnFirst and warnLast bound the block above.  TestDiagnosticCodes checks its

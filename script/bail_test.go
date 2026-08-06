@@ -2,6 +2,7 @@ package script
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -83,7 +84,22 @@ func bailPass(s *Script, raise any) {
 
 // runBailPass plays the part of Translate: it calls a pass and reports what
 // reaches its own recover().  nil means the pass returned normally.
+//
+// Playing that part now means saying so.  bailOnFailure raises `unrecovered`
+// rather than bail when nothing on the stack has promised a recover (T19), and
+// guardBail is the promise; a stand-in for Translate that omitted it would be
+// testing the violation path while claiming to test the ordinary one.
 func runBailPass(s *Script, raise any) (got any) {
+	defer func() { got = recover() }()
+	defer s.guardBail()()
+	bailPass(s, raise)
+	return nil
+}
+
+// runBailPassUnguarded is the same call WITHOUT that promise: an external
+// consumer calling a pass on the *Script Parse handed back, which is the shape
+// the contract at optimize.go was always about and the shape nothing checked.
+func runBailPassUnguarded(s *Script, raise any) (got any) {
 	defer func() { got = recover() }()
 	bailPass(s, raise)
 	return nil
@@ -162,6 +178,31 @@ func TestBailOnFailureStillBailsWhenFatal(t *testing.T) {
 
 	if got != any(bail) {
 		t.Fatalf("recover() = %#v, want bail (%#v)", got, bail)
+	}
+}
+
+// TestBailOnFailureRefusesAnUnguardedCaller is the other half of the case above,
+// and the one the contract at optimize.go names: "functions calling
+// bailOnFailure must be called from Optimize".  Called from anywhere else,
+// panic(bail) escapes as an UNEXPORTED sentinel to a caller that cannot name it,
+// match it or report it -- so what escapes now is an error that says what the
+// caller did wrong, and names the pass that raised it.
+func TestBailOnFailureRefusesAnUnguardedCaller(t *testing.T) {
+	s := bailFixture(t)
+	s.yy.lex.fatal = true
+
+	got := runBailPassUnguarded(s, nil)
+
+	if got == any(bail) {
+		t.Fatal("an unguarded caller got the bail sentinel, which it has no way " +
+			"to interpret; the contract is unenforced again")
+	}
+	err, ok := got.(unrecovered)
+	if !ok {
+		t.Fatalf("recover() = %#v, want an unrecovered", got)
+	}
+	if !strings.Contains(err.Error(), "bailPass") {
+		t.Errorf("the report does not name the pass that raised it: %q", err.Error())
 	}
 }
 

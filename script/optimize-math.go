@@ -334,6 +334,19 @@ func mathFloat(t *FloatConstant) bool {
 	if t.Val == 0 && math.Signbit(t.Val) {
 		return false
 	}
+	// UNREACHABLE as the compiler stands, and kept deliberately (T17).  The M6
+	// fix closed the last producer of a non-float32-exact *FloatConstant --
+	// FloatConstant.Binop materialises only float32-exact results, and
+	// foldFloatBoundary narrows everything else at the storage boundary
+	// (optimize-floatwide.go) -- so a constant arriving here is already
+	// float32-exact and this test cannot fail.  Measured rather than assumed:
+	// instrumented, zero arrivals over the whole ./script suite and over all
+	// 1844 files of /Users/prb/src.lsl.
+	//
+	// It stays because this is where that invariant is ENFORCED.  Nothing else
+	// asserts that no pass reintroduces a wide constant, and the paragraph above
+	// says what breaks the moment one does.  Do not "simplify" it away, and do
+	// not report it as dead code without reading this.
 	if float64(float32(t.Val)) != t.Val {
 		return false
 	}

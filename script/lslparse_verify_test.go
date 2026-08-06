@@ -104,6 +104,20 @@ func TestReparseKnowsDeclaredEvents(t *testing.T) {
 	if errs := p.reparse("ev.lsl", []byte(r.Script.String()), nil); len(errs) == 0 {
 		t.Fatal("without adoptEvents the emitted handler should be an unknown event")
 	}
+
+	// The two exported forms of that same question, which is what an EXTERNAL
+	// caller reaches for.  LSLParse.VerifyOutput is the `nil` call above wearing
+	// a public name, so it inherits the false positive and cannot do otherwise;
+	// Script.VerifyOutput carries the compile's lexer and does not (T19).  Both
+	// are asserted so that a change to either is visible here.
+	if errs := p.VerifyOutput("ev.lsl", []byte(r.Script.String())); len(errs) == 0 {
+		t.Fatal("LSLParse.VerifyOutput has no lexer to adopt events from, so it " +
+			"must still reject this; if it stopped, its doc comment is now wrong")
+	}
+	if errs := r.Script.VerifyOutput("ev.lsl", []byte(r.Script.String())); len(errs) != 0 {
+		t.Fatalf("Script.VerifyOutput reported a false positive on a valid $event "+
+			"script, which is the whole reason it exists: %v", errs)
+	}
 }
 
 // TestReparsePrettyPrintUsesTheInputsLanguage pins the one compile whose output

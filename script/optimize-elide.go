@@ -1,5 +1,52 @@
 package script
 
+import "fmt"
+
+// breakSurvived is the panic value the two *Break arms of sweep raise.  It is a
+// TYPE rather than the string "break" they used to raise, and the difference is
+// not cosmetic: nothing in this package recovers it, so it arrives at Optimize's
+// `default:` arm and is re-raised as a genuine crash (see rethrow).  A raw
+// string cannot be told apart from an unrelated panic carrying the same text,
+// which is the exact confusion [[T6]] was about, and a value that prints what
+// went wrong beats a stack trace over the word "break".
+//
+// Reaching either arm is a COMPILER BUG, and the loud crash is the right
+// outcome for one -- a control-flow node that should not exist by this point has
+// no correct handling, only a report.
+//
+// # Why it cannot be reached
+//
+// WalkStates runs only from Optimize, and lex.go runs Optimize only after
+// Translate returned true.  Translate calls FixBreaks, which walks the whole
+// tree from the Script root and, for each *Break, either replaces it with a jump
+// to the innermost enclosing loop's label or reports E4040; a failed Replace
+// reports E7035.  Every diagnostic path sets lex.fatal, so a *Break that
+// FixBreaks could not rewrite bails out of Translate and Optimize never runs.
+//
+// Nothing mints one afterwards.  A *Break has two constructors: the grammar's
+// `$break` production, long past by then, and Clone -- whose callers between
+// FixBreaks and here (inlineForced, and AutoInline inside the loop) clone
+// function bodies FixBreaks has already been over.
+//
+// Nothing hides one from that walk either.  The only generated Walk methods that
+// refuse to descend belong to Function (Elided, which no pass sets before
+// Optimize, and Body == nil, which the grammar cannot produce), VariableDecl,
+// AStatement, Binop, CompoundExpression and NoFold -- and a *Break is a
+// Statement, so none of the last four can contain one.
+//
+// Measured as well as argued: an instrumented build that reports instead of
+// panicking reaches neither arm once, over the whole ./script suite or over all
+// 1844 files of the /Users/prb/src.lsl corpus.
+type breakSurvived struct{ at yySymType }
+
+// Error makes the crash say what happened.  Go prints a panic value's Error()
+// when it has one, so this is the message a reader meets, rather than "break".
+func (b breakSurvived) Error() string {
+	return fmt.Sprintf("internal error: %s:%d:%d: a $break reached the reachability "+
+		"sweep; FixBreaks rewrites or reports every one, so this is a compiler bug",
+		b.at.file, b.at.line, b.at.column)
+}
+
 type walker struct {
 	funcs  map[string]*Function
 	states map[string]*State
@@ -149,7 +196,9 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 	default:
 		return true
 	case *Break:
-		panic("break")
+		// Unreachable; see breakSurvived for the proof and for why this is a
+		// panic rather than a diagnostic.
+		panic(breakSurvived{at: t.yy})
 	case *Jump:
 		target := t.yy.Lookup(t.Name)
 		if target == nil {
@@ -187,7 +236,8 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 			}
 			switch st := sn.(type) {
 			case *Break:
-				panic("break")
+				// Unreachable; see breakSurvived.
+				panic(breakSurvived{at: st.yy})
 			case *Jump:
 				elide = true
 			case *Return:

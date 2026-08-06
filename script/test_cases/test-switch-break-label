@@ -70,3 +70,91 @@ INPUT:
 	}
 RESULT:
 	high
+
+// ---------------------------------------------------------------------------
+// (3) Which construct a $break belongs to.  BNF.md 5.4: "$break and $continue
+// apply to the immediately enclosing loop or switch."  Switch.Expand rewrites
+// the breaks that are ITS OWN, and both halves of "its own" were wrong.
+//
+// The retarget walk descended into a nested loop and took the LOOP's breaks,
+// and the default-only shortcut returned without retargeting anything and took
+// none of its own.  Both were silent -- valid LSL out, wrong program -- except
+// for the third case below, where the second bug surfaced as a refusal of a
+// valid script (E4040, "$break not in for, do, while, or $switch", about a
+// $break that plainly is in a $switch).
+
+NAME: a $break inside a loop inside a case belongs to the loop
+INPUT:
+	#pragma enhanced $switch $case
+	check(integer x) {
+	    $switch (x) {
+	    $case 1:
+	        {
+	            integer j;
+	            for (j = 0; j < 3; ++j) {
+	                if (j == 1) $break;
+	                llOwnerSay("j" + (string)j);
+	            }
+	            llOwnerSay("loop done");
+	        }
+	    $default:
+	        llOwnerSay("def");
+	    }
+	    llOwnerSay("after");
+	}
+	default {
+	    state_entry() {
+	        check(1);
+	    }
+	}
+RESULT:
+	j0
+	loop done
+	after
+
+NAME: a $break in a default-only switch leaves the switch, not the enclosing loop
+INPUT:
+	#pragma enhanced $switch $case
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 3; ++i) {
+	            $switch (i) {
+	            $default:
+	                $break;
+	            }
+	            llOwnerSay("body" + (string)i);
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	body0
+	body1
+	body2
+	done
+
+NAME: a $break in a default-only switch with no enclosing loop is not an error
+INPUT:
+	#pragma enhanced $switch $case
+	check(integer n) {
+	    $switch (n) {
+	    $default:
+	        llOwnerSay("in");
+	        if (n) $break;
+	        llOwnerSay("tail");
+	    }
+	    llOwnerSay("after");
+	}
+	default {
+	    state_entry() {
+	        check(1);
+	        check(0);
+	    }
+	}
+RESULT:
+	in
+	after
+	in
+	tail
+	after

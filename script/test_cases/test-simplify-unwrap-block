@@ -118,6 +118,49 @@ OUTPUT:
 	}
 
 // ---------------------------------------------------------------------------
+// The same repro under #pragma shrink-names.  ShrinkNames renames every user
+// identifier apart, so before M1 was fixed this input compiled CLEAN on main --
+// the two `x` declarations were merged into one scope and then given different
+// names, and the re-parse saw nothing wrong.  Right output, wrong reason, and
+// the defect shipped to anyone using that pragma.
+//
+// So this is the M1 case with the masking pragma turned on, and what it asserts
+// is that the guard is no longer what stands between that program and a wrong
+// emission: the braces are kept because blockDeclares refuses the unwrap, and
+// the OUTPUT pin is what says so -- the RESULT alone cannot, since renaming
+// makes the merged program print 7 as well.
+//
+// It does NOT pin where the guard runs.  Removing the M1 guard fails this case
+// whichever side of ShrinkNames verifyGenerated sits on, because the OUTPUT is
+// wrong either way.  The guard's PLACEMENT is pinned directly instead, by
+// TestGuardChecksTheProgramBeforeRenaming (verifyprerename_test.go), which asks
+// what text the guard checked rather than waiting for a defect to reveal it.
+
+NAME:	an inner block scope survives shrink-names as well as the guard
+INPUT:
+	#pragma no-elide
+	#pragma shrink-names
+	default {
+	    state_entry() {
+	        { integer x = 5; }
+	        integer x = 7;
+	        llOwnerSay((string)x);
+	    }
+	}
+RESULT:
+	7
+OUTPUT:
+	default {
+	    state_entry() {
+	        {
+	            integer b = 5;
+	        }
+	        integer a = 7;
+	        llOwnerSay("7");
+	    }
+	}
+
+// ---------------------------------------------------------------------------
 // Four other routes to the same one-statement declaring block, each of which
 // lands on this one arm and each of which was an E1043 before the guard.  They
 // are here because the block does not have to be written by the user: a folded

@@ -287,6 +287,64 @@ INPUT:
 RESULT:
 	0.000000
 
+// ----------------------------------------------------------------------
+// A $struct float FIELD is a slot too, and it was the one storage class M6's
+// enumeration missed (T17).  The field lives in a backing list, so the write
+// went in as `(list)16777217` -- an INTEGER element in a field declared float.
+//
+// llList2Float converts on read, so the arithmetic below was already right by
+// accident; what was wrong is the element's TYPE, and a struct is an ordinary
+// list variable in eLSL, so llList2CSV and llGetListEntryType can both see it.
+// Those two are what the case asserts, because the subtraction alone passes
+// either way and would have pinned nothing.
+//
+// The struct-LITERAL path already cast to the field type, so the same field had
+// one width when written by `$struct S{A: 1}` and another when written by
+// `s.A = 1`.
+
+NAME:	a struct float field narrows the integer written to it, and stays a float
+INPUT:
+	#pragma enhanced
+	$struct S {
+	    A float
+	    B integer
+	}
+	$struct S s;
+	default {
+	    state_entry() {
+	        s.A = 16777217;
+	        llOwnerSay((string)(s.A - 16777216.0));
+	        llOwnerSay(llList2CSV(s));
+	        llOwnerSay((string)llGetListEntryType(s, 0));
+	    }
+	}
+RESULT:
+	0.000000
+	16777216.000000, 0
+	2
+
+NAME:	a struct float field written from an integer VARIABLE is still a float
+// The same slot with nothing to constant-fold: the cast has to survive into the
+// emitted code, or the element is an integer at runtime.  TYPE_FLOAT is 2.
+INPUT:
+	#pragma enhanced
+	$struct S {
+	    A float
+	    B integer
+	}
+	$struct S s;
+	integer g = 3;
+	default {
+	    state_entry() {
+	        s.A = g;
+	        llOwnerSay(llList2CSV(s));
+	        llOwnerSay((string)llGetListEntryType(s, 0));
+	    }
+	}
+RESULT:
+	3.000000, 0
+	2
+
 // ======================================================================
 // NOT STORES -- these must NOT narrow.  Live SL says 1.000000.
 // ======================================================================

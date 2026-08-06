@@ -1632,9 +1632,29 @@ func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
 		}
 		return false
 	}
-	idx, _, ok := structFieldInfo(st, ref.Field, ref.yy, E4020)
+	idx, ftype, ok := structFieldInfo(st, ref.Field, ref.yy, E4020)
 	if !ok {
 		return false
+	}
+	// A float field is a float32 slot, and a write to a slot is a STORE -- the
+	// rule M6 established and the in-world table confirmed for every storage
+	// class, list element included.  Without the cast the backing list holds an
+	// INTEGER element in a field the author declared float, so the value's width
+	// is decided by whoever reads it rather than by the declaration: llList2Float
+	// converts and gets the right number, but llList2CSV, llList2String,
+	// llDumpList2String and llGetListEntryType all see an integer, and a struct
+	// IS a list variable in eLSL, so all four are reachable.
+	//
+	// The struct-LITERAL path already does this (lowerStructVarDecl casts each
+	// initializer to its field's type), so before this the same field had one
+	// width when written by `$struct S{A: 1}` and another when written by
+	// `s.A = 1`.  Only FLOAT is coerced here: a `key` field is deliberately
+	// stored as a plain string on this path and the global zero is chosen to
+	// match it (see zeroStructFieldExpr), and changing that is a separate
+	// decision with a separate in-world question behind it.
+	rhs := b.Right
+	if ftype == FLOAT && rhs.GetType() != FLOAT {
+		rhs = &Typecast{yy: b.yy, Type: FLOAT, Value: rhs}
 	}
 	// The offset expression is used in both index slots of llListReplaceList.
 	// A side-effecting index would run twice; hoistStructArrayIndices captures
@@ -1657,7 +1677,7 @@ func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
 			Name:   "llListReplaceList",
 			Parameters: []Expression{
 				ref.Var,
-				&List{yy: b.yy, Exprs: []Expression{b.Right}},
+				&List{yy: b.yy, Exprs: []Expression{rhs}},
 				offset,
 				offset,
 			},

@@ -125,3 +125,51 @@ INPUT:	foo(1)
 	}
 OUTPUT:
 	foo(integer x) { llOwnerSay("hi"); }
+
+// ---------------------------------------------------------------------------
+// The pass SAYS what it did.  It used to elide silently -- a pass named for a
+// user-visible condition that never mentioned it (T18) -- while BNF.md's pragma
+// table described `unused-params` as "warn on unused function parameters".  The
+// documentation made the better promise; the code now keeps it.
+//
+// This matters beyond tidiness: dropping a parameter changes the signature a
+// SEPARATE script calls, and nothing in this compile can see such a caller.
+//
+// WARN is asserted as a substring, so the case below pins the parameter and the
+// function it belongs to rather than the whole sentence.
+
+NAME:	an elided parameter is reported
+INPUT:
+	#pragma unused-params
+	foo(integer x, integer y) {
+	    llOwnerSay((string)y);
+	}
+	default {
+	    state_entry() {
+	        foo(1, 2);
+	    }
+	}
+WARN:
+	W9207: foo() never reads its parameter x
+OUTPUT:
+	foo(integer y) { llOwnerSay((string)y); }
+	default { state_entry() { foo(2); } }
+
+// #pragma no-warn silences it like any other warning, which is what makes "I
+// know, I meant that" expressible without also turning the transform off.
+
+NAME:	no-warn silences the elided-parameter report
+INPUT:
+	#pragma unused-params
+	#pragma no-warn
+	foo(integer x, integer y) {
+	    llOwnerSay((string)y);
+	}
+	default {
+	    state_entry() {
+	        foo(1, 2);
+	    }
+	}
+OUTPUT:
+	foo(integer y) { llOwnerSay((string)y); }
+	default { state_entry() { foo(2); } }

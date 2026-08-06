@@ -1037,11 +1037,11 @@ Applied via `#pragma NAME` or a command-line `-pragma NAME` flag.
 | `auto-inline`      | Automatically inline single-call-site functions               |
 | `elide-assignments`| Remove assignments whose value is never subsequently read     |
 | `hoist`            | Hoist loop-invariant expressions out of loops                 |
-| `no-elide`         | Disable dead-code elision                                     |
+| `no-elide`         | Disable dead-variable elision (unreachable code still goes)    |
 | `no-optimize`      | Disable the optimizer entirely                                |
 | `no-warn`          | Suppress compiler warnings about the code up to `-no-warn` (positional) |
 | `shrink-names`      | Shorten identifier names to reduce script byte count          |
-| `unused-params`     | Warn on unused function parameters                            |
+| `unused-params`     | Remove unread function parameters, and warn (W9207) for each  |
 | `verify-output`     | Re-check the generated code with the front end (off by default; forced on by `pretty-print`) |
 | `verify-tree`       | Check the AST invariant after every pass, not only at the coarse points (off by default) |
 | `print-call-tree`  | Print the function call tree after optimization               |

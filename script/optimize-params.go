@@ -112,7 +112,33 @@ func (s *Script) UnusedParams() {
 		for i, p := range f.Parameters {
 			if !remove[i] {
 				params = append(params, p)
+				continue
 			}
+			// Say so.  A pass named for a user-visible condition that only ever
+			// acted silently was a pass whose name oversold it (T18), and
+			// BNF.md's pragma table has always described this one as "warn on
+			// unused function parameters" -- so the documented behaviour and the
+			// code disagreed, with the documentation making the better promise.
+			//
+			// The signature the author wrote is not the signature elslc emits,
+			// and that is worth a line: a dropped parameter changes what a
+			// SEPARATE script may call this one with (nothing here can see a
+			// cross-script call), and an unread parameter is as often a bug in
+			// the body as it is dead weight in the interface.
+			//
+			// Cheap to be honest about: the pass is opt-in (#pragma
+			// unused-params, above), so nobody is warned who did not ask for
+			// the transform, and it fires on 55 parameters across 38 of the 762
+			// compiling scripts in /Users/prb/src.lsl -- about 1.4 per affected
+			// script.  no-warn silences it like any other, which is what makes
+			// "I meant that" expressible.
+			if s.lexer.warnSuppressed(p.yy.file, p.yy.line) {
+				continue
+			}
+			s.lexer.Warnf(W9207, "%s:%d: %s() never reads its parameter %s, so it is "+
+				"not emitted; a caller in another script still passing it will not "+
+				"compile against this one",
+				p.yy.file, p.yy.line, f.Name, p.Name)
 		}
 		f.Parameters = params
 		return true

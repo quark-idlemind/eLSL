@@ -11,9 +11,51 @@ import "fmt"
 
 var bail = struct{ failed bool }{true}
 
+// guardBail records that the caller's frame will recover panic(bail), and
+// returns the function that takes the promise back.  Use it as
+// `defer s.guardBail()()` in any function that supplies such a recover.
+//
+// It exists because the contract stated below had nothing enforcing it.  The
+// three keepers of it are Translate, Optimize and AddLLOwnerSayPrefix -- the
+// last being an exported entry point outside Optimize entirely, which supplies
+// its own recover precisely so the sentinel does not escape.  A name-keyed check
+// on the call stack would do the same job and break silently on a rename; this
+// cannot.
+//
+// The counter is per-compile (it lives on the lexer) rather than per-process, so
+// two parses in parallel do not see each other's promises.
+func (s *Script) guardBail() func() {
+	x := s.yy.lex
+	x.bailGuard++
+	return func() { x.bailGuard-- }
+}
+
+// unrecovered is what bailOnFailure raises instead of bail when nothing on the
+// stack has promised to recover it.  It is an error, so it prints itself, and it
+// is exported-shaped prose rather than a struct{bool}: the whole failure being
+// described is a caller receiving a value it cannot interpret.
+type unrecovered struct{ pass string }
+
+func (u unrecovered) Error() string {
+	return "elsl: " + u.pass + " reported a fatal diagnostic from outside " +
+		"Optimize/Translate, where nothing recovers it.  A pass may only be " +
+		"called from there, or from a caller that supplies the same recover " +
+		"(see Script.guardBail and Script.AddLLOwnerSayPrefix)."
+}
+
 // bailOnFailure panics if there was a fatal error and expects Optimize to
 // recover the panic.  Functions calling bailOnFailure must be called from
 // Optimize.
+//
+// That contract is now checked rather than merely written down: a call site with
+// no recover for panic(bail) gets `unrecovered` instead, which says what the
+// caller did wrong.  It was worth checking because the failure is silent and
+// remote -- a prototype that called a check directly panicked on every corpus
+// script during T4 -- and because every one of the ~56 exported passes is a
+// one-word call an external consumer can make on the *Script that Parse returns
+// even after a fatal diagnostic.  Cost: nothing on a clean compile, since the
+// test is inside the `fatal` branch and that branch fires at most once per
+// failing compile.
 func (s *Script) bailOnFailure() {
 	// A panic already unwinding through us must not be replaced by panic(bail):
 	// recover() returns the MOST RECENT value, so a genuine compiler bug would
@@ -32,6 +74,12 @@ func (s *Script) bailOnFailure() {
 		s.checkYYAfterPass()
 	}
 	if s.yy.lex.fatal {
+		if s.yy.lex.bailGuard == 0 {
+			// runtime.Callers(0) is itself, 1 is passName, 2 is here, 3 is the
+			// pass that deferred us -- one frame shallower than
+			// checkYYAfterPass, which has an extra call in between.
+			panic(unrecovered{pass: passName(3)})
+		}
 		panic(bail)
 	}
 }
@@ -116,6 +164,7 @@ func (s *Script) TraceIn() func() {
 
 func (s *Script) Translate() (okay bool) {
 	defer s.TraceIn()()
+	defer s.guardBail()()
 	defer func() {
 		switch r := recover(); r {
 		case bail:
@@ -341,6 +390,7 @@ func (s *Script) Translate() (okay bool) {
 
 func (s *Script) Optimize() {
 	defer s.TraceIn()()
+	defer s.guardBail()()
 	defer func() {
 		switch r := recover(); r {
 		case bail:

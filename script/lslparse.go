@@ -306,9 +306,37 @@ func note(code int, file, format string, v ...any) Error {
 //
 // The caller has no access to the lexer that produced src, so the re-check sees
 // only the built-in event namespace: a script that declared an event with
-// $event must not be checked this way (see reparse's `from` parameter).
+// $event must not be checked this way (see reparse's `from` parameter).  It
+// also cannot know whether the compile was a #pragma pretty-print one, so a --pp
+// output judged here is judged as standard LSL and its eLSL reported back as a
+// generated-code error.
+//
+// Prefer Script.VerifyOutput, which has both those things and needs neither
+// from its caller.  This form stays because its signature is public API.
 func (p *LSLParse) VerifyOutput(path string, src []byte) []Error {
 	return p.reparse(path, src, nil)
+}
+
+// VerifyOutput re-parses src -- text emitted from THIS script -- and returns any
+// errors, exactly as LSLParse.VerifyOutput does but with the compile's own lexer
+// behind it.  That is the whole difference, and it fixes two false positives the
+// LSLParse form cannot avoid (T19):
+//
+//   - $event.  A declared event extends the event namespace for one compile and
+//     is not emitted, so a re-check that does not adopt it reports the emitted
+//     handler as an unknown event (E1039) on a script that is fine.  See
+//     adoptEvents; lslparse_verify_test.go pins that exact failure as the
+//     negative control for the internal guard.
+//
+//   - #pragma pretty-print.  --pp output is the INPUT reformatted, so it is eLSL
+//     and not standard LSL; recheck asks the originating lexer which of the two
+//     to judge it as.  See adoptLanguage.
+//
+// The caller already holds a *Script -- it is the thing whose emitted text is
+// being checked -- so this is no harder to call, and it is the same re-parse the
+// internal pre-rename guard makes (verifyGenerated).
+func (s *Script) VerifyOutput(path string, src []byte) []Error {
+	return s.lexer.reparse(path, src)
 }
 
 // reparse parses src as standard LSL, runs the front end over it, and returns
