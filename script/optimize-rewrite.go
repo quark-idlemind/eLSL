@@ -370,6 +370,58 @@ func (s *Script) RewriteListLiterals() {
 		return true
 	})
 	s.reparentIfNeeded()
+	s.tightenListChains()
+}
+
+// tightenListChains removes the redundant (list) cast that the rewrite above
+// leaves at the head of a chain APPENDED to another list.
+//
+//	notes + [name]        ->  notes + (list)name        ->  notes + name
+//	items + [a, b]        ->  items + ((list)a + b)     ->  items + a + b
+//
+// Both cleanups already exist: optimizeTypecast drops `list_expr + (list)T`
+// and OptimizeMath left-rotates `A + (B + C)` so that the cast reaches that
+// rule as a right operand.  Neither ever sees these casts, because
+// RewriteListLiterals is the pass that CREATES them and it runs after the
+// optimize loops have finished -- which is why compiling elslc's own output a
+// second time used to shrink it by six bytes per appended literal (26 corpus
+// files, ~210 bytes).  Re-applying the two rules here closes that gap at the
+// point the casts appear.
+//
+// The rotation is evaluation-order neutral: LSL evaluates binary operands
+// right-to-left, so `A + (B + C)` evaluates C, B, A and `(A + B) + C`
+// evaluates C, B, A as well.  rewriteListLiteral has already refused to build
+// a chain whose elements could not be reordered at all, so nothing here needs
+// a second side-effect guard.
+func (s *Script) tightenListChains() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	// A rotation exposes a fresh cast one level down, so iterate; the bound is
+	// the same defensive one the optimize loops use.
+	for i := 0; i < 50; i++ {
+		changed := false
+		s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+			t, ok := n.(*Binop)
+			if !ok || t.Op != '+' || t.GetType() != LIST {
+				return true
+			}
+			// A + (B + C)  ->  (A + B) + C
+			if inner, ok := t.Right.(*Binop); ok && inner.Op == '+' && inner.GetType() == LIST {
+				left := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: inner.Left}
+				changed = Replace(t, &Binop{yy: t.yy, Op: '+', Left: left, Right: inner.Right}) || changed
+				return true
+			}
+			// list_expr + (list)T  ->  list_expr + T
+			if tc, ok := t.Right.(*Typecast); ok && tc.Type == LIST &&
+				tc.Value.GetType() != LIST && t.Left.GetType() == LIST {
+				changed = Replace(tc, tc.Value) || changed
+			}
+			return true
+		})
+		if !changed {
+			break
+		}
+	}
 }
 
 // foldConstLValue replaces an LValue whose Expr is a literal constant
@@ -1320,6 +1372,50 @@ func flattenListChain(expr Expression) []Expression {
 		return append(left, t.Right)
 	}
 	return nil // opaque (LValue, Call, etc.)
+}
+
+// constListChain recognizes a constant list written in the `(list)a + b + ...`
+// spelling and returns the `[a, b, ...]` literal it is equivalent to, or nil
+// when the chain is not one (an opaque operand, a non-constant element, a
+// nested list).
+//
+// That spelling is the one elslc EMITS -- RewriteListLiterals lowers every
+// literal to it because Mono encodes it more compactly -- but only the literal
+// is recognized as a compile-time constant, so a global initializer written
+// the way elslc prints it was demoted to a runtime assignment in state_entry
+// while the identical `[a, b]` stayed a global.  Compiling elslc's own output
+// therefore cost a global slot and an init statement that the first compile
+// did not (S1c).
+//
+// Every element is a constant here, so the left-to-right literal and the
+// right-to-left `+` chain evaluate to the same list with no side effects to
+// reorder -- which is what makes this recognition safe where the general
+// normalization of the two spellings is not.
+func constListChain(e Expression) *List {
+	if e == nil || e.GetType() != LIST {
+		return nil
+	}
+	if _, isLiteral := e.(*List); isLiteral {
+		return nil
+	}
+	elems := flattenListChain(e)
+	if len(elems) == 0 {
+		return nil
+	}
+	out := make([]Expression, len(elems))
+	for i, el := range elems {
+		v := constEval(el)
+		if v == nil && isConstant(el) {
+			v = el
+		}
+		// A list element that is itself a list has no LSL representation, so
+		// a chain that flattened to one is not the literal it looks like.
+		if v == nil || !isConstant(v) || v.GetType() == LIST {
+			return nil
+		}
+		out[i] = v
+	}
+	return &List{yy: e.YY(), Exprs: out}
 }
 
 // listFuncElemType returns the type each llList2X function extracts from

@@ -1,0 +1,113 @@
+// RewriteListLiterals lowers `[a, b]` to `(list)a + b` because Mono encodes
+// that form more compactly, and it runs AFTER the optimize loops -- so the
+// casts it creates are never seen by the two rules that would tidy them:
+// optimizeTypecast's `list_expr + (list)T -> list_expr + T` and OptimizeMath's
+// `A + (B + C) -> (A + B) + C` left rotation.
+//
+// The symptom was that compiling elslc's own output shrank it again, six bytes
+// per appended literal (26 files of the /Users/prb/src.lsl corpus, ~210 bytes).
+// tightenListChains re-applies both rules where the casts appear.
+//
+// The cast is only redundant when the LEFT operand is already a list: `[]` and
+// `(list)x` are the same value, but `x + (list)y` with x a string is string
+// concatenation, so the guard is on the left operand's type, not on the cast.
+
+NAME:	appending a one-element literal needs no (list) cast
+INPUT:
+	list notes;
+	f(string name) {
+	    notes = notes + [name];
+	}
+	default { state_entry() { f("x"); llOwnerSay((string)notes); } }
+OUTPUT:
+	list notes;
+
+	f(string name) {
+	    notes = notes + name;
+	}
+
+
+	default {
+	    state_entry() {
+	        f("x");
+	        llOwnerSay((string)notes);
+	    }
+	}
+
+NAME:	appending a multi-element literal flattens into the chain
+INPUT:
+	list notes;
+	g(string a, string b) {
+	    notes = notes + [a, b];
+	}
+	default { state_entry() { g("y", "z"); llOwnerSay((string)notes); } }
+OUTPUT:
+	list notes;
+
+	g(string a, string b) {
+	    notes = notes + a + b;
+	}
+
+
+	default {
+	    state_entry() {
+	        g("y", "z");
+	        llOwnerSay((string)notes);
+	    }
+	}
+
+// The appended elements must still be appended, in order, and as ONE element
+// each -- `notes + a + b` is not `notes + (a + b)`.
+NAME:	the tightened chain appends the same elements in the same order
+INPUT:
+	list notes;
+	g(string a, string b) {
+	    notes = notes + [a, b];
+	}
+	default {
+	    state_entry() {
+	        notes = ["k"];
+	        g("y", "z");
+	        llOwnerSay(llList2CSV(notes));
+	        llOwnerSay((string)(notes != []));
+	    }
+	}
+RESULT:
+	k, y, z
+	3
+
+// Not a list on the left: the cast is what MAKES the one-element list, and
+// dropping it would turn a two-element list into a one-element one.
+NAME:	a cast that is not a redundant append survives
+INPUT:
+	list f(string a, string b) {
+	    return (list)a + b;
+	}
+	default { state_entry() { llOwnerSay(llList2CSV(f("y", "z"))); } }
+OUTPUT:
+	list f(string a, string b) {
+	    return (list)a + b;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(f("y", "z")));
+	    }
+	}
+RESULT:
+	y, z
+
+// The element being appended is a list itself, so there is no cast to drop and
+// the concatenation must stay a concatenation.
+NAME:	concatenating two list variables is left alone
+INPUT:
+	default {
+	    state_entry() {
+	        list c = [1, 2];
+	        list d = [3, 4, 5];
+	        llOwnerSay(llList2CSV(c + d));
+	    }
+	}
+RESULT:
+	1, 2, 3, 4, 5

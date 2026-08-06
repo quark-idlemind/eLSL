@@ -275,6 +275,11 @@ func (s *Script) HoistNonConstGlobalInits() {
 			decl.Value = v
 			continue
 		}
+		if v := constListChain(decl.Value); v != nil {
+			decl.Value = v
+			reparent(decl)
+			continue
+		}
 		hoisted = append(hoisted, &AStatement{
 			yy: decl.yy,
 			Node: &Binop{

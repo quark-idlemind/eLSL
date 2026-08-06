@@ -12,6 +12,28 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **Appending a list literal no longer emits a cast that means nothing.**
+  `notes = notes + [name];` compiled to `notes + (list)name` and
+  `notes + [a, b]` to `notes + ((list)a + b)`, because the pass that lowers a
+  literal to the `(list)a + b` form Mono prefers runs after the two cleanups
+  that would have tidied the result.  Both now emit the flat append:
+
+  ```
+  was:  notes = notes + (list)name;        notes = notes + ((list)a + b);
+  now:  notes = notes + name;              notes = notes + a + b;
+  ```
+
+  Over the 1117-script test corpus that is 75 scripts and 642 bytes, and no
+  script got larger.
+
+- **A constant global list written the way elslc prints it stays a constant.**
+  `list L = [20, 30];` and `list L = (list)20 + 30;` are the same list, but only
+  the bracket form was recognized as constant, so the second spelling -- which
+  is the one elslc EMITS -- was demoted to a runtime assignment in
+  `state_entry`, costing a global slot and an init statement.  Recompiling
+  emitted output no longer costs more than compiling its input.  A chain with a
+  runtime element still hoists, as it must.
+
 - **A diagnostic inside a `$stencil` body now says which instance it came
   from.**  An instantiation stamps a clone of the body, so `st(A); st(B);`
   makes two copies of any mistake in it -- and both copies kept the stencil's

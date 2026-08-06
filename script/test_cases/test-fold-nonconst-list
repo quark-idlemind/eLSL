@@ -241,7 +241,7 @@ OUTPUT:
 	    state_entry() {
 	        integer a = 3;
 	        list l = (list)a;
-	        l = l + (list)1;
+	        l = l + 1;
 	        llOwnerSay(llList2CSV(l));
 	    }
 	}
@@ -310,7 +310,7 @@ INPUT:
 OUTPUT:
 	list f(integer n) {
 	    list p = (list)n;
-	    return p = p + (list)2;
+	    return p = p + 2;
 	}
 
 	default {

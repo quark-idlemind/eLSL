@@ -2206,6 +2206,22 @@ first.
 Empty lists (`[]`) and lists in global variable initializers are not
 transformed.
 
+When the literal is appended to another list the leading `(list)` cast is
+redundant -- `L + x` appends `x` as one element just as `L + (list)x` does --
+so the chain is flattened into the append rather than nested inside it.
+
+| Original          | Optimized              |
+|-------------------|------------------------|
+| `L + [a]`         | `L + a`                |
+| `L + [a, b]`      | `L + a + b`            |
+
+A global initializer written in the typecast-and-add form is recognized as the
+constant list it is -- `list L = (list)20 + 30;` is `list L = [20, 30];` -- so
+recompiling emitted output does not demote the global to a runtime assignment
+in `state_entry`.  That recognition requires every element to be constant: the
+bracket form evaluates left-to-right and the chain right-to-left, so the two
+spellings are interchangeable only when there are no side effects to reorder.
+
 ### List Append Splitting
 
 When appending 1-3 elements to a list variable with `+=`, a single-element

@@ -278,6 +278,46 @@ element has a side effect and that effect is a write a pure sibling reads:
 `[g, g++]` becomes `(list)g + (g++)`, where the `++` runs first and the read
 sees the new value.  `listElemReorderSafe` performs that dependency check.
 
+### Tightening the chain a list literal lowers to (S1, 2026-08)
+
+`RewriteListLiterals` runs AFTER the optimize loops, so the `(list)a + b + ...`
+chains it creates are the one shape the loops' two list cleanups never see:
+`optimizeTypecast`'s `list_expr + (list)T -> list_expr + T` and `mathBinop`'s
+`A + (B + C) -> (A + B) + C` left rotation.  A literal appended to another list
+therefore shipped a cast that means nothing -- `notes + (list)name` -- and
+compiling elslc's own output removed it, six bytes at a time (75 corpus files,
+642 bytes).  `tightenListChains` re-applies both rules where the casts appear.
+
+Why each is safe in this position:
+
+- **The rotation** is evaluation-order neutral, not merely order-preserving:
+  LSL evaluates binary operands right-to-left, so `A + (B + C)` evaluates
+  `C, B, A` and `(A + B) + C` evaluates `C, B, A` as well.  It is also the
+  shape `rewriteListLiteral` already commits to -- it builds the chain
+  left-heavy from the head element -- so nothing here decides an order that
+  pass had not already decided.  `rewriteListLiteral` refuses to build a chain
+  at all when its elements could not be reordered (see the section above), so
+  the reorder question is settled before this pass runs.
+- **Dropping the cast** is a no-op on evaluation and depends only on the LEFT
+  operand being a list: `list + T` and `list + (list)T` both append `T` as one
+  element, but `string + (list)T` is not `string + T`, so the guard is on
+  `Left.GetType() == LIST` rather than on the cast alone.
+
+Neither rule may run before `RewriteListLiterals`: they consume the chain form,
+and until that pass runs the literal is still a `*List`.
+
+### A constant list has two spellings and both must be recognized (S1c)
+
+`[a, b]` and `(list)a + b` are the same list, and the second is the spelling
+elslc PRINTS.  Only the literal was recognized as a compile-time constant, so a
+global initializer written the way elslc emits it was demoted to a runtime
+assignment in `state_entry` while the identical literal source stayed a global.
+`constListChain` recognizes the chain, and the reason it is allowed to is that
+it requires EVERY element to be constant: a literal evaluates left-to-right and
+a chain right-to-left, so the two spellings are interchangeable exactly when
+there are no side effects to reorder.  A chain with one runtime element is not
+the literal it resembles and still hoists.
+
 ### Splitting a list append into sequential appends exposes the partial list
 
 `expandListAppend` rewrites `lst += [e1, e2, e3]` into `lst += e1; lst += e2;

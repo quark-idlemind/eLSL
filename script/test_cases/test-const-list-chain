@@ -1,0 +1,62 @@
+// S1c.  `[a, b]` and `(list)a + b` are the same list, but only the literal was
+// recognized as a compile-time constant -- and `(list)a + b` is the spelling
+// elslc itself PRINTS.  So a global list initializer written the way elslc
+// emits it was demoted to a runtime assignment in state_entry, keeping a global
+// slot and an init statement the identical `[a, b]` source did not: compiling
+// elslc's output cost more than compiling its input.
+//
+// constListChain recognizes the chain when every element is constant, which is
+// what makes it safe -- the literal evaluates left-to-right and the `+` chain
+// right-to-left, so a chain with side effects is NOT the literal it resembles.
+
+NAME:	a constant global list written as a cast chain is a constant
+INPUT:
+	list L = (list)20 + 30 + "a";
+	default { state_entry() { llOwnerSay(llList2CSV(L)); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)20 + 30 + "a"));
+	    }
+	}
+
+// The same program spelled with a literal, to show the two now compile alike.
+NAME:	a constant global list written as a literal is unchanged
+INPUT:
+	list L = [20, 30, "a"];
+	default { state_entry() { llOwnerSay(llList2CSV(L)); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)20 + 30 + "a"));
+	    }
+	}
+
+NAME:	the recognized chain holds the values it was written with
+INPUT:
+	list L = (list)20 + 30 + "a";
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(L));
+	        llOwnerSay((string)(L != []));
+	    }
+	}
+RESULT:
+	20, 30, a
+	3
+
+// A runtime element is still a runtime initializer: it has to keep the global
+// and the hoisted assignment.
+NAME:	a global cast chain with a runtime element still hoists
+INPUT:
+	list M = (list)llGetKey() + 1;
+	default { state_entry() { llOwnerSay((string)(M != [])); } }
+OUTPUT:
+	list M;
+
+	default {
+	    state_entry() {
+	        M = (list)llGetKey() + 1;
+	        llOwnerSay((string)(M != []));
+	    }
+	}
