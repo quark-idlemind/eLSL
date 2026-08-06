@@ -49,6 +49,42 @@ func diagCounts(t *testing.T, src string, pragmas ...string) map[int]int {
 	return got
 }
 
+// TestUnknownStructRecoveryLowersTheLiteral is the other half of U13, and the
+// half a diagnostic count cannot see.
+//
+// Silencing the second message would have been enough to make the counts
+// above right, and would have left the short-form literal in the tree
+// un-lowered: the pass would have declined it, on the grounds that it has no
+// type name, forever.  That is only survivable because the compile has already
+// failed and nothing is emitted -- take the E4010 away (fix the typo, keep the
+// literal) and the same shape would reach the output as eLSL.
+//
+// So the recovery NAMES the literal from the declaration instead, which lowers
+// it like any other, and this asserts the tree rather than the message: no
+// StructLiteral survives ExpandStructs.
+func TestUnknownStructRecoveryLowersTheLiteral(t *testing.T) {
+	for _, src := range []string{
+		"$struct Unknown v = {X: 1};\ndefault { state_entry() { llOwnerSay((string)v); } }",
+		"$struct Unknown []a = { {X: 1}, {X: 2} };\ndefault { state_entry() { llOwnerSay((string)a); } }",
+	} {
+		p := New(nil)
+		r := p.Parse(io.Discard, "test", []byte(src))
+		if r.Script == nil {
+			t.Fatalf("%s: no script", src)
+		}
+		var left int
+		r.Script.Walk(WalkBoth, nil, func(n Node, chain []Node, m int) bool {
+			if _, ok := n.(*StructLiteral); ok && m != SelfFirst {
+				left++
+			}
+			return true
+		})
+		if left != 0 {
+			t.Errorf("%s: %d StructLiteral(s) left un-lowered", src, left)
+		}
+	}
+}
+
 func TestStructDiagnosticsReportedOnce(t *testing.T) {
 	const decl = "$struct S {\n    N integer\n}\n$struct S s;\n"
 
@@ -123,6 +159,37 @@ $struct P {
 }
 $struct Unknown []pts = { $struct Unknown{X: 1} };
 default { state_entry() { llOwnerSay((string)pts[0].X); } }`,
+		want: map[int]int{E4010: 1},
+	}, {
+		// U13, the last site of that rule.  A declaration of an absent type
+		// with a SHORT-FORM initializer used to add "$struct literal without
+		// type name" (E4009, now retired) at the literal's position: the
+		// recovery cleared the declaration's type name, which orphaned the
+		// literal, so the author was told they had not named a type on the
+		// line where they had.  The recovery names the literal from the
+		// declaration now, so the literal's own resolution of "Unknown" is a
+		// use, and defers.
+		name: "a short-form initializer of an absent type adds nothing",
+		src: `#pragma enhanced
+$struct P {
+    X integer
+}
+$struct Unknown v = {X: 1};
+default { state_entry() { llOwnerSay((string)v); } }`,
+		want: map[int]int{E4010: 1},
+	}, {
+		// The array form of the same declaration, which orphaned one literal
+		// PER ELEMENT: two elements, two extra messages.  It is here because
+		// the naming step has to walk the initializer list, not just test it
+		// for being a literal, and a fix that handled the singleton alone
+		// would leave this at three messages.
+		name: "a short-form array initializer of an absent type adds nothing",
+		src: `#pragma enhanced
+$struct P {
+    X integer
+}
+$struct Unknown []a = { {X: 1}, {X: 2} };
+default { state_entry() { llOwnerSay((string)a); } }`,
 		want: map[int]int{E4010: 1},
 	}, {
 		// The other side of that rule: with no declaration to defer to, the use

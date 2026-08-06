@@ -379,9 +379,34 @@ $enum (
 )
 ```
 
-Every use of a constant is replaced by its literal value at compile time.
-Arithmetic on constants is folded, so `$const PAGE = 4 * 1024;` produces the
-literal `4096` wherever `PAGE` appears.
+Every use of a constant is replaced by its value at compile time.  Arithmetic
+on constants is folded, so `$const PAGE = 4 * 1024;` produces the literal
+`4096` wherever `PAGE` appears.
+
+An initializer has to be CONSTANT -- built from literals, operators, casts and
+folds -- but does not have to reduce to a literal.  Some constants have no
+literal spelling, and those are substituted as the expression that was written:
+
+```c
+$const RATIO = 512.0 / 303.0;                       // no float32 literal for it
+$const TAN   = <210.0/255.0, 180.0/255.0, 0.55>;    // nor for two components
+$const OWNER = (key)"a2e76fcd-9360-4f6d-a924-000000000001";
+$const HALF  = TAN.y;                               // a component of a constant
+```
+
+`RATIO` is a name for `512.0 / 303.0`, so it means at each use what writing the
+division there would mean: narrowed to a `float` wherever Second Life narrows
+one (a store, a list element, a vector component, `(string)`) and evaluated at
+double precision wherever SL evaluates at double precision.  A `key` constant
+keeps its cast, since dropping it would drop the type that `llListFindList` and
+`==` compare on.
+
+What is refused is what is not constant -- a variable, or a call that is not
+folded at compile time:
+
+```c
+$const NOW = llGetTime();   // consts must be constants: llGetTime() is a function call
+```
 
 A `$const` initializer may also call `llChar` and `llOrd` with constant
 arguments; they are folded at parse time:

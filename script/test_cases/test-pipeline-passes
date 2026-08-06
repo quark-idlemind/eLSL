@@ -60,7 +60,7 @@ INPUT:
 RESULT:
 	7
 
-// ------------------------------------ ExpandStructs: literal without a type name
+// ---------------------------- ExpandStructs: a short form takes the decl's name
 //
 // A struct literal has two spellings.  The NAMED form `$struct T{...}` is the
 // expression-context one and carries its own type.  The SHORT form `{...}` is only
@@ -68,17 +68,21 @@ RESULT:
 // type onto the literal -- so a short-form literal that still has no type name by
 // the time the walk reaches it means the declaration failed to supply one.
 //
-// The reachable way to produce that: declare a variable of a struct type that does
-// not exist, WITH a short-form initializer.  lowerStructVarDecl reports the unknown
-// type and clears StructName, the loop runs again, and this time the declaration is
-// no longer struct-typed so its children ARE walked -- and the orphaned literal is
-// reported.  `$struct Unknown v;` (no initializer) is already in test-struct and
-// does not reach this, because there is no literal to orphan.
+// One input reached that: a declaration of a struct type that does not exist, WITH
+// a short-form initializer.  lowerStructVarDecl reported the unknown type, cleared
+// StructName to mark the declaration lowered and left the initializer standing; the
+// next iteration walked into it, the declaration no longer claiming a struct type,
+// and the orphaned literal was reported as "$struct literal without type name" at
+// its own position -- telling the author they had not named a type on the line
+// where they had (U13).
 //
-// Both messages are asserted, in order.  The second is a CASCADE, and is recorded
-// as a diagnostic nit rather than a defect: the user did name a type, so telling
-// them the literal has no type name is misleading.  Pinned as current behaviour so
-// that if the cascade is ever suppressed, this case is the one to update.
+// The recovery names the literal from the declaration now, on the failing path as
+// on the succeeding ones, so nothing reaches that message and E4009 is RETIRED.
+// The case stays as the guard for it: one mistake, one message, and the message is
+// the one that names the type which does not exist.  `$struct Unknown v;` (no
+// initializer) is in test-struct and is the same rule with nothing to orphan;
+// structonce_test.go's two "short-form initializer of an absent type" cases COUNT
+// the diagnostics, which an ERROR: substring assertion cannot do.
 NAME:	a short-form literal whose declared struct type does not exist is reported
 INPUT:
 	$struct Good {
@@ -92,7 +96,6 @@ INPUT:
 	}
 ERROR:
 	unknown struct type "Unknown"
-	$struct literal without type name
 
 // ----------------------------------------------------- CollectInits: NOT REACHED
 //

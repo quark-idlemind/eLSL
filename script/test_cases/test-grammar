@@ -386,3 +386,50 @@ INPUT:
 	default { state_entry() { foo(); } }
 ERROR:
 	$error requires optimization
+
+// The two shapes U6 recorded: a mistake the parser could see but could only
+// describe as an unexpected token, because nothing in the grammar admitted the
+// wrong form and so nothing could name it.  Both are cheap productions that
+// accept the wrong form in order to REFUSE it in the author's terms.
+
+// `vector v = <1,2>;` used to say "syntax error: unexpected ';'".  The parser
+// shifted the '>' as a comparison operator and failed at the next token, so the
+// position and the token it named were both innocent.
+NAME:	a two-component vector literal says what is wrong with it
+INPUT:
+	default {
+		state_entry() {
+			vector v = <1, 2>;
+			llOwnerSay((string)v);
+		}
+	}
+ERROR:
+	3:13 E3037: a vector literal has three components, a rotation four; this has two
+
+// The production must not have swallowed the comparison it sits next to: '<'
+// in operator position is not a vector, so `[a < b, c > d]` is still two
+// comparisons and not a vector literal.
+NAME:	comparisons in a list are not a two-component vector
+INPUT:
+	integer a = 1;
+	integer b = 2;
+	integer c = 3;
+	integer d = 4;
+	default {
+		state_entry() {
+			llOwnerSay(llList2CSV([a < b, c > d]));
+		}
+	}
+RESULT:
+	1, 0
+
+// A second `default` used to say "syntax error: unexpected STATE_DEFAULT",
+// naming a keyword the author typed on purpose.  It is admitted as an ordinary
+// state now, so State.add() reports it the way it reports every other state
+// declared twice -- and points at the first one.
+NAME:	a second default state is a redeclaration
+INPUT:
+	default { state_entry() { llOwnerSay("a"); } }
+	default { state_entry() { llOwnerSay("b"); } }
+ERROR:
+	2:0 E1046: redeclaration of state default; previously declared at

@@ -12,6 +12,72 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **A `$const` initializer only has to be constant, not to reduce to a
+  literal.**  `$const A = 512.0 / 303.0;` was refused as "consts must be
+  constants".  The arithmetic folds; what it folds to is a double that no
+  float32 literal denotes (D46 -- SL computes in double and narrows on store,
+  and a source literal is narrowed by SL's compiler), so the fold deliberately
+  leaves the expression in source form -- and `$const` then rejected it.  The
+  same refusal caught `(key)"..."`, which must keep its cast to keep its type,
+  and every colour written as a fraction of 255:
+
+  ```
+  $const RATIO = 512.0 / 303.0;
+  $const TAN   = <210.0/255.0, 180.0/255.0, 140.0/255.0>;
+  $const OWNER = (key)"a2e76fcd-9360-4f6d-a924-000000000001";
+
+  was:  2:11 consts must be constants: 512.0 / 303.0 is a float expression
+        2:7  consts must be constants
+  now:  compiles
+  ```
+
+  A `$const` is a name for an expression, not a slot: it is substituted at each
+  use, so it means there exactly what writing it there would mean -- narrowed
+  to a `float` where SL narrows one, evaluated wide where SL evaluates wide.
+  Nothing new is accepted that is not constant: a variable or an unfolded call
+  in an initializer is still refused, with the same message.
+
+  Seven scripts in the 1229-script corpus compile that did not; three more lose
+  the message and fail on something else.
+
+- **A component of a `$const` vector or rotation can be read.**  `$const V =
+  <1,2,3>;` followed by `V.x` -- in another `$const` or in any statement --
+  reported "V: not a variable vector", which is true and is not the mistake.
+  The component is folded to the constant it is.  A field name the type does
+  not have now says so, instead of blaming the base.
+
+  ```
+  was:  V: not a variable vector
+  now:  compiles;  V.w -> vector element must be x, y, or z, not w
+  ```
+
+- **A malformed vector literal and a second `default` state say what is
+  wrong.**  Both were reported by naming the token the parser stopped at, which
+  in the first case is not even part of the mistake:
+
+  ```
+  vector v = <1,2>;
+  was:  syntax error: unexpected ';'
+  now:  a vector literal has three components, a rotation four; this has two
+
+  a second `default { ... }`
+  was:  syntax error: unexpected STATE_DEFAULT
+  now:  redeclaration of state default; previously declared at x.lsl:1
+  ```
+
+- **An unknown `$struct` type with an initializer is one message, not two.**
+  The recovery cleared the declaration's type name, which orphaned the
+  short-form literal in its initializer, and the literal was then reported as
+  having no type name -- on the line where the author had written one:
+
+  ```
+  $struct Unknown v = {X: 1};
+
+  was:  1:0  unknown struct type "Unknown"
+        1:21 $struct literal without type name
+  now:  1:0  unknown struct type "Unknown"
+  ```
+
 - **Diagnostics say what kind of thing a name is, in LSL's words.**  Eleven
   messages formatted a node with Go's `%T` and handed the author the compiler's
   own implementation type, so declaring a variable called `llGetTime` reported

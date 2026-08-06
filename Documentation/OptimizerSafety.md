@@ -1235,6 +1235,16 @@ be made field-aware:
   temp is not needed here because a stencil argument and a stencil default are
   both required to be constants (E4058, E4043).
 
+- **A `$const` component read (`scope.go` `lookupConstComponent`)** is the same
+  constraint one step earlier.  A `$const` is not a variable, so `V.x` on a
+  const vector has no lvalue base available and no source form to fall back to:
+  the fold is MANDATORY, like the two above, and it happens in the parser
+  because that is the only point where the name and its value are both in hand.
+  A component is a float32 slot, so the value taken is the narrowed one -- the
+  same store rule `toFloat` and `floatSlotConst` carry.  Before this the read
+  was refused ("V: not a variable vector"), which is the other safe answer to
+  the same constraint and the less useful one.
+
 - **Struct field lowering (`optimize-expand-struct.go` `ExpandStructs`)** turns
   `s.V` into `llList2Vector(s, 0)`, so `s.V.x` would put a **call** in the base.
   This is the one member of the family where no fold is available: the base is
@@ -1304,6 +1314,56 @@ it is an `OUTPUT:` regression -- or, for the stencil case, a `RESULT:` whose
 no-optimize half fails to re-parse.  Covered in `test-inline-field-base`,
 `test-deferred-field-refs`, `test-struct-field-component` and
 `test-struct-array-field-component`.
+
+### A `$const` holds an EXPRESSION, and the boundary that narrows it is the use
+
+`$const` is not a slot.  `lookupConst` substitutes a clone of the value at every
+use, at parse time, so a `$const` means at each use exactly what writing its
+initializer there would mean.  That is the whole safety argument for accepting
+an initializer that does not reduce to a literal, and it decides where the
+folding may happen.
+
+`constEval` is asked first and folds what it can.  What it hands back unfolded
+is either an expression with no literal spelling or a genuinely non-constant
+one, and `isConstExpr` separates them: literals, operators, casts, aggregates
+and the parse-time-foldable builtins on one side; a variable, a slice, an
+assignment, an unfolded call on the other.  Only the first is a legal `$const`.
+
+The one that matters for correctness is float arithmetic.  D46: SL evaluates in
+double and narrows to float32 only at a store, and a source literal is narrowed
+by SL's compiler -- so `512.0 / 303.0` has no literal that denotes its value,
+which is why `FloatConstant.Binop` leaves it in source form.  It would be
+tempting to treat the `$const` declaration as the narrowing boundary and fold
+it to `1.68976903` there.  That is wrong for the same reason `floatSubstSafe`
+refuses to substitute arithmetic at a call boundary: it narrows where SL does
+not.
+
+    $const A = 512.0 / 303.0;
+    llSetTimerEvent(A * 1000000.0);
+
+    narrowed at the const:  1.68976903 * 1000000.0     wrong -- SL is wide here
+    substituted:            512.0 / 303.0 * 1000000.0  what the author wrote
+
+Left in source form, the expression reaches each use and the ordinary boundary
+folds do the narrowing where SL has a boundary and not where it does not:
+`foldFloatBoundary` for a store, a list element or a `(string)`, `toFloat` and
+`lookupConstComponent` for a vector or rotation component, `narrowFloatArg` for
+a folded builtin argument.  The test for it is a pair of cases in
+`test-const-expr` -- the same script written with a `$const` and with the
+expression inline -- whose `OUTPUT:` and `RESULT:` must agree line for line.
+
+Two consequences worth knowing:
+
+- a `*Const` value may now be an operator tree, so anything reading one must go
+  through the precedence-aware printer (it does -- `operandString`) and must not
+  assume `isConstant`.  The places that require a literal are unchanged, because
+  they ask `isConstant` about the substituted expression at the use site, where
+  a global initializer that did not fold is hoisted into `$init` as always;
+- two declarations of one such const cannot be compared by folding a `==`
+  between them, which is what a header included twice produces.  `sameConstExpr`
+  compares wide float values by evaluation and everything else by type plus
+  printed form, so a redeclaration with the same text is not reported as a
+  change from a value to itself.
 
 ### A struct-array write evaluates its INDEX before its right-hand side
 

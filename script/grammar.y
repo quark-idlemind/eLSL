@@ -1106,6 +1106,27 @@ state
 		}
 		$$.add()
 	}
+	// A SECOND `default` state.  The `default` rule above matches the first one
+	// only -- it is the head of `states` -- so without this the parser had
+	// nothing to shift and said "syntax error: unexpected STATE_DEFAULT",
+	// which names the token and not the mistake (U6).  Admitting it here as an
+	// ordinary state hands it to State.add(), which already has the message
+	// for a state declared twice and points at the first one; a duplicate
+	// `default` and a duplicate `state foo` are now reported the same way.
+	//
+	// No conflict: the two productions have distinct cores (`default` is
+	// reachable only at the head of `states`, `state` only after it), so the
+	// item sets never merge.
+	| STATE_DEFAULT '{' state_body '}'
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		$$ = &State{
+			yy:     yyDollar[1],
+			Name:   "default",
+			Events: $3,
+		}
+		$$.add()
+	}
 	;
 
 state_body
@@ -1790,8 +1811,16 @@ assignment
 		checkCharZero($3)
 		v := constEval($3)
 		if v == nil {
-			yyDollar[3].Errorf(E0008, "consts must be constants: %v is %s", $3, userKind($3))
+			// constEval yields a VALUE, and a constant expression does not
+			// always have one that can be written down: `512.0 / 303.0` has
+			// no float32 literal (D46) and `(key)"..."` would lose its type
+			// as one.  A $const is a name for an expression, not a slot, so
+			// the expression IS the value -- see isConstExpr, which is the
+			// line between that and a genuinely non-constant initializer.
 			v = $3
+			if !isConstExpr(v) {
+				yyDollar[3].Errorf(E0008, "consts must be constants: %v is %s", $3, userKind($3))
+			}
 		}
 		$$ = yyDollar[1].newConst($1, v)
 	}
@@ -1805,8 +1834,11 @@ assignment
 		checkCharZero($4)
 		v := constEval($4)
 		if v == nil {
-			yyDollar[4].Errorf(E0009, "consts must be constants: %v is %s", $4, userKind($4))
+			// See the `=` form above.
 			v = $4
+			if !isConstExpr(v) {
+				yyDollar[4].Errorf(E0009, "consts must be constants: %v is %s", $4, userKind($4))
+			}
 		}
 		$$ = yyDollar[1].newConst($1, v)
 	}
@@ -3139,7 +3171,34 @@ unarypostfixexpression
 	;
 
 vector_initializer
-	: '<' expression ',' expression ',' expression '>'	%prec INITIALIZER
+	// A two-component literal is not valid LSL, and without this rule it was
+	// not even reported as one: the parser shifted the '>' as a comparison
+	// operator and failed at whatever came next, so `vector v = <1,2>;` said
+	// "syntax error: unexpected ';'" at the semicolon, naming a token that is
+	// exactly where it belongs and no part of the mistake (U6).
+	//
+	// It costs no conflict.  '<' can only START an expression here (a
+	// comparison's '<' is in operator position, after one), so the choice
+	// between reducing this and continuing the second expression with a
+	// comparison is made by the token AFTER the '>' -- an operand continues
+	// the comparison, anything else reduces.  Measured: the generated tables
+	// have the same 4 shift/reduce and 1 reduce/reduce as before, and
+	// `[a < b, c > d]` and `f(a < b, c > d)` still parse as two comparisons.
+	: '<' expression ',' expression '>'	%prec INITIALIZER
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		yyDollar[1].Errorf(E3037, "a vector literal has three components, a rotation four; this has two")
+		// Recovery only -- the compile is already failed.  A third component
+		// makes it a well-formed Vector for whatever runs before the error is
+		// reported to the author.
+		$$ = &Vector{
+			yy: yyDollar[2],
+			X:  toFloat($2),
+			Y:  toFloat($4),
+			Z:  &FloatConstant{yy: yyDollar[2]},
+		}
+	}
+	| '<' expression ',' expression ',' expression '>'	%prec INITIALIZER
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &Vector{
@@ -3227,6 +3286,15 @@ lvalue
 	| identifier PERIOD identifier
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		// A component of a $const vector or rotation is itself a constant, and
+		// is folded to one here -- the base of a `.` has to be an lvalue in
+		// LSL, and a $const is not one (U5).  Nil for every other kind of
+		// name, including a $const of another type, which falls through to the
+		// ordinary path and its "not a variable" message.
+		if c := yyDollar[1].lookupConstComponent($1, $3); c != nil {
+			$$ = c
+			break
+		}
 		lval := yyDollar[1].newLValue($1)
 		yyDollar[1].lex.debugf("Get LValue: %s %v\n", $1, lval.Type)
 		switch lval.Type {

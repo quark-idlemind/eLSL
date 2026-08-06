@@ -95,6 +95,111 @@ func nilCompareNodes(n, o Node) []string {
 	return nil
 }
 
+// isConstExpr reports whether e is a compile-time CONSTANT EXPRESSION: built
+// from literals, operators, casts and compile-time-foldable builtins, with
+// nothing in it that has to wait for the script to run.
+//
+// This is a different question from isConstant, which asks whether e IS a
+// constant value -- a literal, or an aggregate of them.  isConstant is the
+// right question wherever a literal has to be emitted (a global initializer,
+// an element of a list SL will build at load time).  isConstExpr is the right
+// question for `$const`, whose value is emitted nowhere: the name is replaced
+// by the expression at each use, so anything the author could have written at
+// the use site is a legal const.
+//
+// The two differ on exactly the expressions that ARE constant but have no
+// literal spelling, which is what `$const` was refusing:
+//
+//	$const A = 512.0 / 303.0;    no float32 literal denotes the double (D46)
+//	$const K = (key)"...";       folding to a string would drop the key type
+//	$const B = <210.0/255.0, 1.0, 1.0>;   the same, per component
+//
+// constEval is still asked first everywhere, and still folds everything it
+// can; this only decides what happens to what it hands back unfolded.  Leaving
+// such a const in source form is not a missed fold: the expression reaches
+// each use site as if the author had typed it there, where the ordinary D46
+// boundary folds (foldFloatBoundary, constTypecast) narrow it if and only if
+// SL would.  Folding it HERE would narrow at a boundary SL does not have --
+// a $const is not a slot, nothing is stored, and floatSubstSafe already
+// records that substituting arithmetic where a narrowing is expected is the
+// unsafe direction.
+//
+// What it must keep refusing is anything reaching a variable, a runtime value
+// or a call that is not folded at compile time -- `$const A = llGetTime();`
+// stays E0008.
+// isConstNumExpr is isConstExpr for a vector or rotation COMPONENT, which must
+// also be a number: isConstant carries the same rule through isNumber, and
+// without it `$const V = <"a", 1, 2>;` would become a legal const.  The test is
+// on the TYPE rather than on the node kind, since a component may now be an
+// unfolded arithmetic expression.
+func isConstNumExpr(e Expression) bool {
+	if !isConstExpr(e) {
+		return false
+	}
+	switch e.GetType() {
+	case FLOAT, INTEGER:
+		return true
+	}
+	return false
+}
+
+func isConstExpr(e Expression) bool {
+	switch t := e.(type) {
+	case nil:
+		return false
+	case *IntConstant, *FloatConstant, *StringConstant:
+		return true
+	case *CompoundExpression:
+		return isConstExpr(t.Expr)
+	case *Vector:
+		return isConstNumExpr(t.X) && isConstNumExpr(t.Y) && isConstNumExpr(t.Z)
+	case *Quaternion:
+		return isConstNumExpr(t.X) && isConstNumExpr(t.Y) &&
+			isConstNumExpr(t.Z) && isConstNumExpr(t.S)
+	case *List:
+		for _, x := range t.Exprs {
+			// isConstant's rule, and LSL's: a list cannot hold a list.  The
+			// grammar reports that (E0016); refusing it here as well keeps
+			// E3022 saying what it says today about the same input.
+			if x.GetType() == LIST || !isConstExpr(x) {
+				return false
+			}
+		}
+		return true
+	case *Typecast:
+		return isConstExpr(t.Value)
+	case *Prefix:
+		switch t.Op {
+		case '-', '~', '!':
+			return isConstExpr(t.Right)
+		}
+		return false
+	case *Binop:
+		// The operator whitelist is what keeps an assignment out: `$const A =
+		// (b = 1);` is a write to a variable however constant its right side
+		// looks.  '.' is excluded because a component of a constant vector is
+		// already folded by the parser (a $const is not an lvalue, so an
+		// unfolded one would emit `<1,2,3>.x`, which SL rejects).
+		switch t.Op {
+		case '+', '-', '*', '/', '%',
+			'&', '|', '^',
+			SHIFT_LEFT, SHIFT_RIGHT,
+			EQ, NEQ, '<', '>', LEQ, GEQ,
+			BOOLEAN_AND, BOOLEAN_OR:
+			return isConstExpr(t.Left) && isConstExpr(t.Right)
+		}
+		return false
+	case *Call:
+		// Only the builtins constEvalCall folds at parse time.  Anything else
+		// is a runtime value -- and if it did fold, constEval would already
+		// have returned the folded constant and this would not be asked.
+		return constEvalCall(t) != nil
+	case *Const:
+		return true
+	}
+	return false
+}
+
 func isConstant(v interface{}) bool {
 	switch t := v.(type) {
 	case *FloatConstant:

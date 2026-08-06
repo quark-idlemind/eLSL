@@ -1,0 +1,285 @@
+// A $const initializer may be any CONSTANT EXPRESSION, not only an expression
+// that folds to a literal.
+//
+// constEval is asked first and still folds everything it can; what changed is
+// what happens to what it hands back UNFOLDED.  Two kinds of constant have no
+// literal spelling and used to be refused as "consts must be constants":
+//
+//   - float arithmetic whose double result is not float32-exact.  D46: SL
+//     computes in double and narrows on store, and a source literal is
+//     narrowed by SL's compiler, so `512.0 / 303.0` has no literal that
+//     denotes it and FloatConstant.Binop deliberately leaves it in source
+//     form.
+//   - a cast that must keep its cast: `(key)"..."` folded to a string would
+//     lose the key type that llListFindList and friends compare on.
+//
+// A $const is a name for an expression, not a slot -- lookupConst substitutes
+// the value at each use, at parse time -- so the expression itself is the
+// value, and the ordinary D46 boundary folds narrow it at each use where SL
+// would.  "same as writing it inline" is the property, and the pair of cases
+// at the top asserts exactly that: identical RESULT, identical OUTPUT.
+//
+// The line held is constant-FOLDABLE versus non-constant, not literal versus
+// everything else; the refusal cases at the bottom are the other side of it.
+
+NAME:	a const of inexact float arithmetic is the expression written inline
+INPUT:
+	$const A = 512.0 / 303.0;
+	default {
+		state_entry() {
+			llOwnerSay((string)A);
+			llOwnerSay((string)(A * 1000000.0));
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("1.689769");
+	        llOwnerSay("1689769.000000");
+	    }
+	}
+RESULT:
+	1.689769
+	1689769.000000
+
+// The same script with the expression written where the name was.  Every line
+// of the two outputs has to agree: a $const is substitution, so a fold that
+// applies to one applies to the other, and a fold applied HERE rather than at
+// the use would show up as a difference in the second line -- the one where
+// the value is NOT narrowed, because multiplication is not a store.
+NAME:	the same, spelled inline
+INPUT:
+	default {
+		state_entry() {
+			llOwnerSay((string)(512.0 / 303.0));
+			llOwnerSay((string)(512.0 / 303.0 * 1000000.0));
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("1.689769");
+	        llOwnerSay("1689769.000000");
+	    }
+	}
+RESULT:
+	1.689769
+	1689769.000000
+
+// The corpus shape, from `Puzzle New.elsl` line 14 and four other scripts: a
+// colour as a fraction of 255.  A vector COMPONENT is a float32 slot, so here
+// the fold does narrow -- at the component, which is a boundary SL has.
+NAME:	a const vector of inexact components
+INPUT:
+	$const tan = <210.0 / 255.0, 180.0 / 255.0, 140.0 / 255.0>;
+	default {
+		state_entry() {
+			llOwnerSay((string)tan);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("<0.82353, 0.70588, 0.54902>");
+	    }
+	}
+RESULT:
+	<0.82353, 0.70588, 0.54902>
+
+// Not half a rule: an operand that is itself arithmetic is no less constant.
+NAME:	arithmetic over arithmetic is still constant
+INPUT:
+	$const A = 512.0 / 303.0 + 1.0;
+	default {
+		state_entry() {
+			llOwnerSay((string)A);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("2.689769");
+	    }
+	}
+RESULT:
+	2.689769
+
+// A key literal keeps its cast, which is why constEval will not fold it and
+// why the const has to hold the expression.  The emitted `(key)"..."` is what
+// the author would have written.
+NAME:	a const key literal
+INPUT:
+	$const K = (key)"a2e76fcd-9360-4f6d-a924-000000000001";
+	default {
+		state_entry() {
+			llOwnerSay((string)K);
+			llOwnerSay((string)(K == NULL_KEY));
+		}
+	}
+RESULT:
+	a2e76fcd-9360-4f6d-a924-000000000001
+	0
+
+// (vector) and (rotation) string casts have no fold at all, so they reach the
+// same arm.  The value is computed at run time from a constant string, which
+// is exactly what the author asked for.
+NAME:	a const vector-from-string cast
+INPUT:
+	$const V = (vector)"<1,2,3>";
+	default {
+		state_entry() {
+			llOwnerSay((string)V);
+		}
+	}
+RESULT:
+	<1.00000, 2.00000, 3.00000>
+
+// A component of a $const vector.  The base of a `.` has to be an lvalue in
+// LSL and a $const is not one, so this could not be written anywhere -- in a
+// const initializer or in a statement -- and said "V: not a variable vector".
+// It is folded in the parser, where the name and its value are both in hand.
+NAME:	a component of a const vector, in a const and in a statement
+INPUT:
+	$const V = <1.5, 2.5, 3.5>;
+	$const F = V.z;
+	default {
+		state_entry() {
+			llOwnerSay((string)F);
+			llOwnerSay((string)V.y);
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("3.500000");
+	        llOwnerSay("2.500000");
+	    }
+	}
+RESULT:
+	3.500000
+	2.500000
+
+// The rotation form, including the fourth component, and a component of a
+// const whose own components are inexact -- the slot narrows it, which is the
+// same store rule toFloat applies to an integer component.
+NAME:	a component of a const rotation
+INPUT:
+	$const Q = <0.0, 0.0, 0.70710678, 0.70710678>;
+	$const B = <210.0 / 255.0, 1.0, 1.0>;
+	default {
+		state_entry() {
+			llOwnerSay((string)Q.s);
+			llOwnerSay((string)B.x);
+		}
+	}
+RESULT:
+	0.707107
+	0.823529
+
+// A field name a vector does not have now gets the message a variable's
+// component gets, instead of "V: not a variable vector" -- which is true and
+// is not the mistake.
+NAME:	a bad component name on a const vector
+INPUT:
+	$const V = <1.0, 2.0, 3.0>;
+	default {
+		state_entry() {
+			llOwnerSay((string)V.w);
+		}
+	}
+ERROR:
+	vector element must be x, y, or z, not w
+
+NAME:	a bad component name on a const rotation
+INPUT:
+	$const Q = <1.0, 2.0, 3.0, 4.0>;
+	default {
+		state_entry() {
+			llOwnerSay((string)Q.w);
+		}
+	}
+ERROR:
+	rotation element must be x, y, z, or s, not w
+
+// A $const of some other type is not a component base at all, and still says
+// so through the ordinary path.
+NAME:	a component of a const that is not a vector
+INPUT:
+	$const N = 7;
+	default {
+		state_entry() {
+			llOwnerSay((string)N.x);
+		}
+	}
+ERROR:
+	N: not a variable integer
+
+// The other side of the line.  A call that is not folded at compile time is a
+// run-time value however constant its arguments look.
+NAME:	a call is not a constant
+INPUT:
+	$const A = llGetTime();
+	default { state_entry() { llOwnerSay((string)A); } }
+ERROR:
+	consts must be constants: llGetTime() is a function call
+
+NAME:	arithmetic on a call is not a constant
+INPUT:
+	$const A = llFrand(1.0) + 2.0;
+	default { state_entry() { llOwnerSay((string)A); } }
+ERROR:
+	consts must be constants: llFrand(1.0) + 2.0 is a float expression
+
+// A variable, however initialized: a global can be written before the const is
+// read, so its value is not a compile-time one.
+NAME:	a variable is not a constant
+INPUT:
+	integer g = 3;
+	$const A = g + 1;
+	default { state_entry() { llOwnerSay((string)A); } }
+ERROR:
+	consts must be constants: g + 1 is an integer expression
+
+// An assignment is a write, whatever it writes.
+NAME:	an assignment is not a constant
+INPUT:
+	integer g;
+	$const A = (g = 1);
+	default { state_entry() { llOwnerSay((string)A); } }
+ERROR:
+	consts must be constants
+
+// A list of lists is still refused, by the grammar and by the const rule, so
+// the same input says what it always said.
+NAME:	a list of lists is still not a constant
+INPUT:
+	$const L = [1, [2]];
+	default { state_entry() { llOwnerSay(llList2CSV(L)); } }
+ERROR:
+	lists must not contain lists
+	consts must be constants
+
+// A header included twice declares the same const twice, and the two values
+// have to compare equal.  constEval cannot compare two expressions it could
+// not fold, so this reported "changed value from 512.0 / 303.0 to
+// 512.0 / 303.0" -- from a value to itself -- until sameConstExpr.
+NAME:	the same const declared twice with an unfoldable value is not a change
+INPUT:
+	$const A = 512.0 / 303.0;
+	$const A = 512.0 / 303.0;
+	$const K = (key)"abc";
+	$const K = (key)"abc";
+	default { state_entry() { llOwnerSay((string)A + (string)K); } }
+RESULT:
+	1.689769abc
+
+// And a real change still is one.  Two spellings of one value agree (they are
+// evaluated, at double precision, which is what SL does with them); two values
+// do not.
+NAME:	a const redeclared with a different unfoldable value still reports
+INPUT:
+	$const A = 512.0 / 303.0;
+	$const A = 512.0 / 304.0;
+	default { state_entry() { llOwnerSay((string)A); } }
+ERROR:
+	const A changed value

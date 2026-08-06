@@ -409,6 +409,73 @@ func (yy *yySymType) lookupConst(name string) Expression {
 	return nil
 }
 
+// lookupConstComponent folds `NAME.FIELD` where NAME is a $const vector or
+// rotation, returning nil when it is anything else (so the caller falls back
+// to the ordinary variable path).
+//
+// A $const is not a variable, and the field-access rule resolves its base
+// through newLValue -- which reports "V: not a variable vector" and stops.  So
+// a component of a constant vector could not be read AT ALL, in a $const
+// initializer or anywhere else, even though it is as constant as the vector
+// (U5).  It cannot be handled by building the ordinary `.` Binop over the
+// const's value either: the base of a component access has to be an lvalue in
+// LSL, so an unfolded `<1,2,3>.x` reaching the output is a syntax error at
+// upload.  It is folded HERE, at the only point where both the name and its
+// value are in hand, or not admitted at all.
+//
+// A component is a float32 slot, so the value is the NARROWED one -- the same
+// store rule toFloat and floatSlotConst apply to a component written as an
+// integer, and the same one foldComponent applies to a folded one.  That is
+// why this evaluates through evalFloatWide/f32Store rather than constEval:
+// `$const B = <210.0/255.0, 1.0, 1.0>;` holds an unfolded component (there is
+// no float32 literal for the double), and B.x is nonetheless a perfectly good
+// float32 constant.
+func (yy *yySymType) lookupConstComponent(name, field string) Expression {
+	src := yy.Lookup(name)
+	if src == nil || src.Type != CONST {
+		return nil
+	}
+	var comp Expression
+	switch v := src.Node.(*Const).Value.(type) {
+	case *Vector:
+		switch field {
+		case "x":
+			comp = v.X
+		case "y":
+			comp = v.Y
+		case "z":
+			comp = v.Z
+		default:
+			yy.Errorf(E3035, "vector element must be x, y, or z, not %s", field)
+			return &FloatConstant{yy: *yy}
+		}
+	case *Quaternion:
+		switch field {
+		case "x":
+			comp = v.X
+		case "y":
+			comp = v.Y
+		case "z":
+			comp = v.Z
+		case "s":
+			comp = v.S
+		default:
+			yy.Errorf(E3036, "rotation element must be x, y, z, or s, not %s", field)
+			return &FloatConstant{yy: *yy}
+		}
+	default:
+		return nil
+	}
+	// A component that does not evaluate can only come from a const whose own
+	// initializer was already refused, so leave that case to the path below
+	// and let it report in the ordinary way.
+	f, ok := evalFloatWide(comp)
+	if !ok {
+		return nil
+	}
+	return &FloatConstant{yy: *yy, Val: f32Store(f)}
+}
+
 // declaredAt returns a "; previously declared at file:line" suffix for a
 // redeclaration message, or "" when the earlier declaration carries no usable
 // position (a synthesized node, or an internal pseudo-file like
@@ -425,6 +492,34 @@ func declaredAt(node Node) string {
 		return fmt.Sprintf("; previously declared at line %d", yy.line)
 	}
 	return fmt.Sprintf("; previously declared at %s:%d", yy.file, yy.line)
+}
+
+// sameConstExpr reports whether two $const initializers that constEval could
+// not compare are the same value anyway.
+//
+// constEval compares VALUES, and a constant expression does not always have
+// one to compare: `512.0 / 303.0` stays in source form because no float32
+// literal denotes the double it evaluates to (D46).  Two declarations of that
+// same const -- what a header included twice gives you -- would otherwise be
+// reported as a change from a value to itself.
+//
+// Float arithmetic is evaluated at double precision, which is what SL does
+// with it, so two spellings of one value agree.  Anything else has to agree on
+// its printed form AND its type: this is a tie-breaker for a comparison that
+// already failed, and it must not start calling two different types equal --
+// naming those is what E1041 is for.
+func sameConstExpr(a, b Expression) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	if a.GetType() == FLOAT && b.GetType() == FLOAT {
+		if av, ok := evalFloatWide(a); ok {
+			if bv, ok := evalFloatWide(b); ok {
+				return av == bv
+			}
+		}
+	}
+	return a.GetType() == b.GetType() && a.String() == b.String()
 }
 
 func (yy *yySymType) addIdentifier(kind KeyWord, name string, node Expression) *Source {
@@ -455,6 +550,16 @@ func (yy *yySymType) _addIdentifier(kind KeyWord, name string, node Expression, 
 				// program either way (U17).  Name the two TYPES
 				// instead; that is the fact the author is missing, and it is
 				// what makes this message different from E1040's.
+				//
+				// Unless they are the same constant expression, which constEval
+				// also declines to compare -- an initializer that has no
+				// literal spelling has no comparable value either -- and which
+				// a header included twice produces.  Reporting THAT as a value
+				// change from a thing to itself is the message this arm exists
+				// to avoid.
+				if sameConstExpr(left, right) {
+					break
+				}
 				yy.Errorf(E1041, "const %s changed value from %v %v to %v %v%s",
 					name, left.GetType(), left, right.GetType(), right, declaredAt(src.Node))
 			}
@@ -501,7 +606,12 @@ func (yy *yySymType) newConst(name string, value Expression) *Const {
 		Value:    value,
 		internal: isInternalName(yy.file),
 	}
-	if !isConstant(value) {
+	// isConstExpr, not isConstant: a $const's value is never emitted where a
+	// literal is required -- the name is replaced by the expression at each
+	// use -- so a constant expression that has no literal spelling is a
+	// perfectly good const.  The two grammar actions that build one ask the
+	// same question, so this and E0008 agree on every input.
+	if !isConstExpr(value) {
 		yy.Errorf(E3022, "consts must be constants")
 	}
 	yy.addIdentifier(CONST, name, c)

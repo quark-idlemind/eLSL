@@ -188,6 +188,9 @@ const (
 	E3032 = 3032 // optimize-expand-struct.go  %v: the array index `%v` may have a side effect, and th...
 	E3033 = 3033 // optimize-expand.go  a $case test that needs `%v` evaluated into a local is not su...
 	E3034 = 3034 // optimize-check.go  %s: NaN cannot be represented as a global initializer -- LSL h...
+	E3035 = 3035 // scope.go  vector element must be x, y, or z, not %s
+	E3036 = 3036 // scope.go  rotation element must be x, y, z, or s, not %s
+	E3037 = 3037 // grammar.y  a vector literal has three components, a rotation four
 )
 
 // 4xxx  eLSL features
@@ -200,7 +203,15 @@ const (
 	E4006 = 4006 // optimize-check.go  $error requires optimization; it cannot be used under #pragma no-o...
 	E4007 = 4007 // optimize-continue.go  $continue not in for, do, or while
 	E4008 = 4008 // optimize-expand-struct.go  %s: not a struct array variable
-	E4009 = 4009 // optimize-expand-struct.go  $struct literal without type name
+	// 4009 is RETIRED and stays retired -- do not reuse it.  It was "$struct
+	// literal without type name", and the one input that reached it was a
+	// declaration of an UNKNOWN struct type with a short-form initializer:
+	// the recovery cleared the declaration's type name and left the literal
+	// orphaned, so one mistake printed two messages and the second one told
+	// the author their literal had no type name on the line where they had
+	// written one.  The recovery now names the literal from the declaration
+	// (U13), which is what the succeeding paths always did, so nothing can
+	// reach the message.
 	E4010 = 4010 // optimize-expand-struct.go  unknown struct type %q
 	E4011 = 4011 // optimize-expand-struct.go  struct array initializer must contain struct literals
 	E4012 = 4012 // optimize-expand-struct.go  struct type mismatch: expected %q, got %q

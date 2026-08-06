@@ -436,40 +436,29 @@ func (s *Script) ExpandStructs() {
 					if lowerOnce(t, func() bool {
 						// Standalone literal (e.g., RHS of list +=).
 						//
-						// This arm is REACHED, by one shape and only one.
-						// C34 filed it as dark; it is not, and it was
-						// already pinned when that was filed -- see
-						// test-pipeline-passes, "a short-form literal
-						// whose declared struct type does not exist is
-						// reported", which asserts both messages and
-						// records the cascade.
-						//
 						// A nameless literal is the braced SHORT form,
 						// which the grammar admits nowhere but a var-decl
 						// initializer -- expression context takes
 						// struct_named_literal, which always carries a
 						// name -- and lowerStructVarDecl fills the name in
 						// from the declaration before this loop can reach
-						// the literal.  Except on its E4010 arm: an
-						// unknown struct type is reported, StructName is
-						// cleared to mark the declaration lowered, and the
-						// initializer is left standing.  The next
-						// iteration then walks into it, because the
-						// declaration no longer claims a struct type:
+						// the literal.  That is now true on ALL of its
+						// paths including the E4010 one (U13 --
+						// nameShortFormLiterals), and nothing else builds
+						// a nameless literal, Clone copying StructName.
 						//
-						//	$struct Bogus v = { X: 1 };
-						//	4:4  E4010: unknown struct type "Bogus"
-						//	4:24 E4009: $struct literal without type name
-						//
-						// So it is always a CASCADE and never the only
-						// thing said, in every mode -- the array form says
-						// it once per element.  If that arm ever stops
-						// leaving its initializer behind, nothing
-						// else builds a nameless literal (Clone copies
-						// StructName) and this becomes dead: retire E4009
-						// then rather than leaving it dark.
+						// So this cannot fire, and E4009 -- "$struct
+						// literal without type name", which used to be
+						// what an unknown struct type's orphaned
+						// initializer got -- is RETIRED rather than left
+						// dark.  Declining is the right answer if the
+						// impossible happens: the literal survives the
+						// pass un-lowered and the output re-parse rejects
+						// it, which is a compiler bug reported as one,
+						// rather than a message telling an author their
+						// literal has no name when they wrote the name on
+						// the line above.
 						if t.StructName == "" {
-							t.yy.Errorf(E4009, "$struct literal without type name")
 							return false
 						}
 						lowered := s.buildStructList(t, false)
@@ -630,6 +619,36 @@ func (s *Script) reportedUnknownStruct(name string) bool {
 	return seen
 }
 
+// nameShortFormLiterals copies v's declared struct type onto every short-form
+// literal in its initializer that does not already carry a name.
+//
+// The short form `{X: 1}` is admitted by the grammar in one place only, a
+// struct variable declaration's initializer, and it is the declaration that
+// says what type it is.  The lowering arms below do this as a step of building
+// the list; this exists for the arm that never gets that far, where naming the
+// literal is the difference between one message and two (see the E4010 arm).
+//
+// A literal that already names a type keeps it: `$struct A v = $struct B{...}`
+// is a type MISMATCH, which is a different message (E4012/E4013), and on the
+// unknown-type path it is the second unknown name and reports on its own.
+func (s *Script) nameShortFormLiterals(v *VariableDecl) {
+	name := func(e Expression) {
+		if sl, ok := e.(*StructLiteral); ok && sl.StructName == "" {
+			sl.StructName = v.StructName
+		}
+	}
+	switch t := v.Value.(type) {
+	case *StructLiteral:
+		name(t)
+	case *List:
+		// The array form: `$struct T []a = { {X: 1}, {X: 2} };` is a List of
+		// one literal per element, and each of them is short-form.
+		for _, e := range t.Exprs {
+			name(e)
+		}
+	}
+}
+
 // lowerStructVarDecl converts a struct-typed VariableDecl to a plain list
 // variable.  Returns true if any change was made.
 func (s *Script) lowerStructVarDecl(v *VariableDecl) bool {
@@ -637,6 +656,18 @@ func (s *Script) lowerStructVarDecl(v *VariableDecl) bool {
 	if st == nil {
 		s.reportedUnknownStruct(v.StructName)
 		v.yy.Errorf(E4010, "unknown struct type %q", v.StructName)
+		// Clearing StructName marks the declaration lowered, which leaves any
+		// short-form initializer standing: the next walk no longer sees a
+		// struct-typed declaration, so it descends into the children it
+		// skipped before.  A short form has no type name of its own -- it
+		// takes the declaration's, exactly as the arms below give it one --
+		// and an unnamed literal reaching the walk was reported as "$struct
+		// literal without type name", which contradicts what the author
+		// wrote: they DID name a type, and the type is what does not exist
+		// (U13).  Name it here too, on the failing path as on the succeeding
+		// ones, and the literal's own resolution of the name is then a USE
+		// that badStructs (recorded just above) keeps quiet.
+		s.nameShortFormLiterals(v)
 		v.StructName = ""
 		return true
 	}
