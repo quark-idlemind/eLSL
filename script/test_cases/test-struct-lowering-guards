@@ -59,15 +59,22 @@ INPUT:
 ERROR:
 	7:28 E4018: use var[i].A for array struct g
 
+// Through a PARAMETER, not a declaration.  Written as `$struct Fake f;` plus
+// `f.A = 1;` the declaration reports E4010 first and the write defers to it
+// (U15), which would leave :664 with no case of its own; the pass has no check
+// for a parameter's type name, so here the write is the first site to resolve
+// "Fake" and E4019 is the only line this can produce.
 NAME:	assignment to a field of an undeclared struct type
 INPUT:
 	$struct Real {
 	    A integer
 	}
-	$struct Fake f;
-	default { state_entry() { f.A = 1; } }
+	setIt($struct Fake f) {
+	    f.A = 1;
+	}
+	default { state_entry() { setIt([0]); } }
 ERROR:
-	5:27 E4019: unknown struct type "Fake"
+	5:5 E4019: unknown struct type "Fake"
 
 NAME:	assignment to a name the struct does not declare
 INPUT:

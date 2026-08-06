@@ -290,12 +290,15 @@ INPUT:
 ERROR:
 	$len takes exactly 1 argument
 
+// The message used to be "$len %T does not support type %d": a Go type name
+// followed by an LSL type printed as its raw KeyWord number (57346 for
+// `integer`).  Both halves named something the author never wrote (U17).
 NAME:	len integer
 INPUT:
 	$const a = 1;
 	foo() { $len(a); }
 ERROR:
-	$len *script.IntConstant does not support type 57346
+	$len does not support integer; $len takes a string or a list
 
 NAME:	len binop
 INPUT:	foo

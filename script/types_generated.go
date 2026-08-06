@@ -4020,6 +4020,7 @@ func (n *Script) Clone() Node {
 		Inits:         sInits,
 		Structs:       n.Structs,
 		Instances:     n.Instances,
+		badStructs:    n.badStructs,
 		changed:       n.changed,
 		needsReparent: n.needsReparent,
 		lexer:         n.lexer,

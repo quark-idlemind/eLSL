@@ -391,6 +391,13 @@ type yyLex struct {
 	hasUsed     bool
 	usedInlined map[string]bool
 
+	// Names whose DECLARATION was refused and dropped, and whose surviving
+	// meaning is not something a variable reference can bind to (see
+	// _addIdentifier).  newLValue consults it so that one refused declaration
+	// reports once instead of once more per later use (U17).  Nil until the
+	// first refusal, which is the common case.
+	refused map[string]bool
+
 	preCILCost  *ScriptCILCost
 	postCILCost *ScriptCILCost
 

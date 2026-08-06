@@ -149,14 +149,14 @@ func (s *Script) ResolveFieldRefs() {
 			case *Function:
 				lval.yy.Errorf(E1014, "%s is a function; it must be called", member)
 			default:
-				lval.yy.Errorf(E1015, "%s: not a variable, is %T", member, mn)
+				lval.yy.Errorf(E1015, "%s: not a variable, is %s%s", member, userKind(mn), declaredWhere(mn))
 			}
 			return true
 		case *Const:
 			lval.yy.Errorf(E1016, "%s: not a variable %v", lval.Name, v.Value.GetType())
 			return true
 		default:
-			lval.yy.Errorf(E1017, "%s: not a variable, is %T %v", lval.Name, v, v)
+			lval.yy.Errorf(E1017, "%s: not a variable, is %s%s", lval.Name, userKind(v), declaredWhere(v))
 			return true
 		}
 		lval.Source = src
@@ -592,11 +592,50 @@ func (s *Script) usesStructSyntax() bool {
 	return found
 }
 
+// reportedUnknownStruct records name as a struct type known not to exist, and
+// reports whether it had ALREADY been recorded.
+//
+// One misspelt or undeclared type name is resolved independently by the
+// declaration, by any literal in its initializer, by every field read and
+// write through it and by either form of $find, and each of those six sites
+// asked the question and answered it out loud.  So `$struct Unknown []pts = {
+// $struct Unknown{X: 1} };` plus one read printed the same sentence three
+// times at three different positions, inviting the author to hunt for two more
+// mistakes that do not exist (U15).  C32 had already removed the re-walk that
+// multiplied each of those three; this removes the three.
+//
+// The line drawn is between a place the author must EDIT and a place that is
+// merely a consequence:
+//
+//   - a DECLARATION (E4010) always reports.  Two declarations naming the same
+//     absent type are two lines to fix, and staying quiet about the second
+//     would send the author round the loop twice.
+//   - a USE -- literal, read, write, either $find -- reports only if the type
+//     name has not been reported yet.  Fixing the declaration fixes every one
+//     of them, so a second message adds a position and no information.
+//
+// A use still reports when it is the FIRST site to see the name, which is what
+// keeps a struct-typed PARAMETER diagnosed: the pass has no check of its own
+// for a parameter's type name, so there is no declaration message to defer to.
+//
+// Suppression can never silence a compile: nothing is suppressed until
+// something has been reported, so lex.fatal is already set and the pass still
+// bails rather than emitting the un-lowered eLSL.
+func (s *Script) reportedUnknownStruct(name string) bool {
+	if s.badStructs == nil {
+		s.badStructs = map[string]bool{}
+	}
+	seen := s.badStructs[name]
+	s.badStructs[name] = true
+	return seen
+}
+
 // lowerStructVarDecl converts a struct-typed VariableDecl to a plain list
 // variable.  Returns true if any change was made.
 func (s *Script) lowerStructVarDecl(v *VariableDecl) bool {
 	st := s.Structs[v.StructName]
 	if st == nil {
+		s.reportedUnknownStruct(v.StructName)
 		v.yy.Errorf(E4010, "unknown struct type %q", v.StructName)
 		v.StructName = ""
 		return true
@@ -676,7 +715,9 @@ func (s *Script) lowerStructVarDecl(v *VariableDecl) bool {
 func (s *Script) buildStructList(sl *StructLiteral, isGlobal bool) *List {
 	st := s.Structs[sl.StructName]
 	if st == nil {
-		sl.yy.Errorf(E4014, "unknown struct type %q", sl.StructName)
+		if !s.reportedUnknownStruct(sl.StructName) {
+			sl.yy.Errorf(E4014, "unknown struct type %q", sl.StructName)
+		}
 		return &List{yy: sl.yy}
 	}
 
@@ -1485,7 +1526,9 @@ func refuseStructComp(ref *StructFieldRef, comp *LValue, write bool, why string)
 func (s *Script) lowerStructRead(ref *StructFieldRef) bool {
 	st := s.Structs[ref.StructName]
 	if st == nil {
-		ref.yy.Errorf(E4016, "unknown struct type %q", ref.StructName)
+		if !s.reportedUnknownStruct(ref.StructName) {
+			ref.yy.Errorf(E4016, "unknown struct type %q", ref.StructName)
+		}
 		return false
 	}
 	idx, ftype, ok := structFieldInfo(st, ref.Field, ref.yy, E4017)
@@ -1553,7 +1596,9 @@ func (s *Script) lowerStructRead(ref *StructFieldRef) bool {
 func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
 	st := s.Structs[ref.StructName]
 	if st == nil {
-		ref.yy.Errorf(E4019, "unknown struct type %q", ref.StructName)
+		if !s.reportedUnknownStruct(ref.StructName) {
+			ref.yy.Errorf(E4019, "unknown struct type %q", ref.StructName)
+		}
 		return false
 	}
 	idx, _, ok := structFieldInfo(st, ref.Field, ref.yy, E4020)
@@ -1975,7 +2020,9 @@ func (s *Script) ensureFindEntryHelper(yy yySymType) *Function {
 func (s *Script) lowerStructFind(f *StructFind) bool {
 	st := s.Structs[f.StructName]
 	if st == nil {
-		f.yy.Errorf(E4027, "unknown struct type %q", f.StructName)
+		if !s.reportedUnknownStruct(f.StructName) {
+			f.yy.Errorf(E4027, "unknown struct type %q", f.StructName)
+		}
 		return false
 	}
 	fieldIdx, fieldType, ok := structFieldInfo(st, f.Field, f.yy, E4028)
@@ -2042,7 +2089,9 @@ func (s *Script) lowerStructFindBind(b *StructFindBind) bool {
 	find := b.Find
 	st := s.Structs[find.StructName]
 	if st == nil {
-		find.yy.Errorf(E4031, "unknown struct type %q", find.StructName)
+		if !s.reportedUnknownStruct(find.StructName) {
+			find.yy.Errorf(E4031, "unknown struct type %q", find.StructName)
+		}
 		return false
 	}
 	fieldIdx, fieldType, ok := structFieldInfo(st, find.Field, find.yy, E4032)

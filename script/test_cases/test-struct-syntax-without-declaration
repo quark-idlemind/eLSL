@@ -24,6 +24,15 @@
 //	$find(arr, X: 1)            expression     E4027  lowerStructFind
 //	i, e = $find(arr, X: 1)     two-target     E4031  lowerStructFindBind
 //
+// U15 changed which INPUT reaches which of those.  One absent type name is now
+// reported once: a DECLARATION always reports it, and a use -- literal, read,
+// write, either $find -- reports only when it is the first site to see the name.
+// So the four cases below that paired a declaration with a use now assert the
+// declaration alone, and the read and the two $find forms are reached instead
+// through a struct-typed PARAMETER, whose type name the pass never checks on its
+// own.  Every site in the table above is still asserted by exactly one case; what
+// changed is which case, not how many.
+//
 // Only two of the guard's node arms are load-bearing, and saying so is more
 // useful than implying all six are tested.  A field read, either $find, and a
 // struct parameter can only be spelled ALONGSIDE a struct-typed declaration or
@@ -45,7 +54,9 @@ ERROR:
 	:1:0 E4010: unknown struct type "Missing"
 
 // This one and the parameter case below were the MISCOMPILES: before the fix
-// both emitted `arr[0].X` / `p[0].X` into the output and exited 0.
+// both emitted `arr[0].X` / `p[0].X` into the output and exited 0.  What proves
+// the pass ran is that anything at all is reported; the read's own E4016 used to
+// be here too and now defers to the declaration (U15).
 NAME:	a field read through an undeclared struct type is reported, not emitted
 INPUT:
 	$struct Missing []arr;
@@ -57,7 +68,6 @@ INPUT:
 	}
 ERROR:
 	:1:0 E4010: unknown struct type "Missing"
-	:4:26 E4016: unknown struct type "Missing"
 
 // A struct-array PARAMETER, which the bug report did not mention: the type name
 // is on a *Variable rather than a *VariableDecl, and it reaches lowerStructRead
@@ -76,7 +86,9 @@ INPUT:
 ERROR:
 	:2:15 E4016: unknown struct type "Missing"
 
-NAME:	an undeclared struct singleton and its field read are both reported
+// A LOCAL declaration, which is a different arm of the same lowering from the
+// global one above.  The field read that follows it defers to it (U15).
+NAME:	an undeclared struct singleton is reported at its declaration
 INPUT:
 	default {
 	    state_entry() {
@@ -86,7 +98,6 @@ INPUT:
 	}
 ERROR:
 	:3:8 E4010: unknown struct type "Missing"
-	:4:28 E4016: unknown struct type "Missing"
 
 // The case that needs the StructLiteral arm of usesStructSyntax: the target is a
 // plain `list`, so nothing in this script is a struct-typed declaration.  Drop
@@ -102,33 +113,39 @@ INPUT:
 ERROR:
 	:3:33 E4014: unknown struct type "Missing"
 
+// Through a PARAMETER, so that lowerStructFind is the first site to resolve
+// "Missing" and E4027 is the only line this can produce.  Written with a local
+// declaration it reported E4010 as well, and since U15 it would report only that
+// -- which would leave this site with no case of its own.
 NAME:	the expression form of find on an undeclared struct type is reported
 INPUT:
+	list findIt($struct Missing []arr) {
+	    return $find(arr, X: 1);
+	}
 	default {
 	    state_entry() {
-	        $struct Missing []arr;
-	        list e = $find(arr, X: 1);
-	        llOwnerSay((string)e);
+	        llOwnerSay((string)findIt([1]));
 	    }
 	}
 ERROR:
-	:3:8 E4010: unknown struct type "Missing"
-	:4:17 E4027: unknown struct type "Missing"
+	:2:11 E4027: unknown struct type "Missing"
 
+// Through a PARAMETER for the same reason as the case above.
 NAME:	the two-target form of find on an undeclared struct type is reported
 INPUT:
+	integer findIt($struct Missing []arr) {
+	    integer i;
+	    list e;
+	    i, e = $find(arr, X: 1);
+	    return i;
+	}
 	default {
 	    state_entry() {
-	        $struct Missing []arr;
-	        integer i;
-	        list e;
-	        i, e = $find(arr, X: 1);
-	        llOwnerSay((string)i);
+	        llOwnerSay((string)findIt([1]));
 	    }
 	}
 ERROR:
-	:3:8 E4010: unknown struct type "Missing"
-	:6:15 E4031: unknown struct type "Missing"
+	:4:11 E4031: unknown struct type "Missing"
 
 // ---------------------------------------------------------------- the controls
 //
@@ -167,8 +184,8 @@ OUTPUT:
 // THE TELL, kept as the pair that identified the bug.  Identical body to "a field
 // read through an undeclared struct type", plus one unrelated declaration that the
 // script never uses.  Before the fix that one line was the difference between
-// three diagnostics and a silent, invalid emission; after it, the two cases report
-// the same codes at the same positions, which is the actual assertion.
+// a diagnostic and a silent, invalid emission; after it, the two cases report
+// the same codes at the same (relative) positions, which is the actual assertion.
 NAME:	an unrelated struct declaration does not change what is reported
 INPUT:
 	$struct Other {
@@ -183,4 +200,3 @@ INPUT:
 	}
 ERROR:
 	:4:0 E4010: unknown struct type "Missing"
-	:7:26 E4016: unknown struct type "Missing"

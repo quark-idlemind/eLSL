@@ -1149,8 +1149,10 @@ both confirmed by probe before the fix:
     returns its return type, so a vector-returning function `g` slipped through
     `ResolveFieldRefs`' type dispatch as a component access and `g.x` was
     emitted with `g` swept away.  A late resolver must error
-    ("not a variable, is %T") for anything that is not `*Variable` /
-    `*VariableDecl` / `*Const`.
+    ("not a variable, is a function") for anything that is not `*Variable` /
+    `*VariableDecl` / `*Const`.  (That message used to interpolate the Go type with
+    `%T`; U17 replaced it with `userKind`, which names the kind of thing the
+    author actually wrote.)
 
 The three late-resolution sites are `BasicChecks` (the generic LValue late bind;
 substitutes consts, errors on the rest), `Range.Expand` (substitutes a const

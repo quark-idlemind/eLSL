@@ -2052,7 +2052,7 @@ func (r *Range) Expand() Statement {
 			default:
 				// Binding it anyway would emit an identifier that does not
 				// exist in the output (e.g. a function name used bare).
-				lv.yy.Errorf(E1054, "%s: not a variable, is %T %v", lv.Name, v, v)
+				lv.yy.Errorf(E1054, "%s: not a variable, is %s%s", lv.Name, userKind(v), declaredWhere(v))
 			}
 		}
 	}
@@ -2363,6 +2363,7 @@ type Script struct {
 	Inits         []*Init            // unnamed $init blocks; a named one lives on its Function
 	Structs       map[string]*Struct // struct type table, populated by ExpandStructs
 	Instances     map[string]bool    // stencil instance names, populated by ExpandStencils
+	badStructs    map[string]bool    // struct type names already reported unknown; see reportUnknownStruct
 	changed       bool
 	needsReparent bool
 	lexer         *yyLex

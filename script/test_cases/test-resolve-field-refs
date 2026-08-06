@@ -21,8 +21,14 @@ ERROR:
 	nosuchname: undefined
 
 // A function and a state both land in the same arm, and the message includes the
-// node type -- so these two pin that the arm reports WHAT the name was, not just
-// that it was wrong.  A single case could not show that the type is interpolated.
+// KIND of thing the name turned out to be -- so these two pin that the arm reports
+// WHAT the name was, not just that it was wrong.  A single case could not show
+// that the kind is interpolated.
+//
+// The kind used to be printed with "%T", so this file asserted "*script.Function"
+// and "*script.State" -- the Go types of the AST nodes, which name nothing an LSL
+// author wrote.  U17 replaced that with userKind; the assertion is the same
+// assertion, in the words the message now uses.
 //
 // MEASURED: these three close nothing.  The message they produce comes from
 // optimize-expand-struct.go:133 (the `%T %v` variant), which was already covered,
@@ -41,7 +47,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	f: not a variable, is *script.Function
+	f: not a variable, is a function
 
 NAME:	a field access on a state name says what it found
 INPUT:
@@ -56,7 +62,7 @@ INPUT:
 	    }
 	}
 ERROR:
-	active: not a variable, is *script.State
+	active: not a variable, is a state
 
 // A $const takes a different path with its own wording -- pinned so the three are
 // not conflated, since all three are "you cannot take a field of that".

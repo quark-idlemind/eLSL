@@ -11,16 +11,25 @@
 //
 // The first four cases were mutation-checked: breaking the message text at the
 // named site fails the case.  The FIFTH could not be, on text alone.  Its input
-// trips three of the six sites at once --
+// used to trip three of the six sites at once --
 //
 //	6:0   :297  the global declaration
 //	6:42  :376  buildStructList
 //	7:51  :631  lowerStructRead, three times (see U15)
 //
-// -- so a bare text assertion is satisfied by :297's copy and stays green with
-// :631 broken, covering the block without discriminating it.  It therefore
-// asserts the POSITION as well, which only :631 produces; with `:7:51` in the
-// ERROR: line, breaking :631 fails the case, and that is what makes it a guard.
+// -- so a bare text assertion was satisfied by :297's copy and stayed green with
+// :631 broken, covering the block without discriminating it.
+//
+// U15 has since closed both halves of that.  C32 removed the x3 (the lowering
+// loop re-reporting a node it had already reported), and this batch removed the
+// remaining two of the three: one absent type name is now reported once, at the
+// DECLARATION, and the literal and the read defer to it.  So the fifth case
+// asserts what it now emits -- E4010 at the declaration and nothing else -- and
+// the guard for :631 moved to the SIXTH case, which reaches the read through a
+// struct-typed PARAMETER.  The pass has no check of its own for a parameter's
+// type name, so there is no declaration message there to defer to and the read
+// is the first site to see the name.  That is the shape in which :631 is the
+// only thing that can produce the message, which is what makes it the guard.
 //
 //	$struct Q{...} into a $struct P []   -> :329   (array element mismatch)
 //	$struct Q{...} into a $struct P      -> :354   (scalar mismatch)
@@ -87,6 +96,12 @@ INPUT:
 ERROR:
 	unknown struct type "Unknown"
 
+// U15's repro.  The declaration, the literal in its initializer and the read all
+// resolve "Unknown" independently, and all three used to say so -- three
+// sentences at three positions for one absent type.  The position asserted here
+// is the DECLARATION's, which is the one place the author has to edit; the other
+// two are consequences of it and now stay quiet.  See structonce_test.go, which
+// counts the codes rather than matching a substring.
 NAME:	reading an array declared with an undeclared struct type
 INPUT:
 	#pragma enhanced
@@ -97,4 +112,22 @@ INPUT:
 	$struct Unknown []pts = { $struct Unknown{X: 1} };
 	default { state_entry() { llOwnerSay((string)pts[0].X); } }
 ERROR:
-	E4016: unknown struct type "Unknown"
+	:6:0 E4010: unknown struct type "Unknown"
+
+// The guard for :631 (lowerStructRead), which the case above no longer is.  A
+// struct-typed PARAMETER carries a type name the pass never checks on its own,
+// so the read is the first site to resolve "Unknown" and the only one that can
+// produce this line.  Breaking :631 fails this case and only this case.
+NAME:	reading through a parameter whose struct type was never declared
+INPUT:
+	#pragma enhanced
+	$struct P {
+	    X integer
+	    Y integer
+	}
+	integer readIt($struct Unknown []pts) {
+	    return pts[0].X;
+	}
+	default { state_entry() { llOwnerSay((string)readIt([1])); } }
+ERROR:
+	:7:17 E4016: unknown struct type "Unknown"

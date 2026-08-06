@@ -448,7 +448,12 @@ func (s *Script) ExpandLen() {
 			default:
 				// If this ever fires with a Binop argument, see git 2be5880
 				// for removed code that attempted to handle that case.
-				t.yy.Errorf(E4037, "$len %T does not support type %d", p, p.GetType())
+				// Was "$len %T does not support type %d", which printed a Go
+				// type and then an LSL type as a raw KeyWord integer -- both
+				// halves unreadable, and the %d the worse of the two (U17).
+				// The operand's own type is the whole of what went wrong, and
+				// KeyWord.String already spells it the way LSL does.
+				t.yy.Errorf(E4037, "$len does not support %v; $len takes a string or a list", p.GetType())
 				return false
 			}
 			return true

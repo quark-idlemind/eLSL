@@ -187,7 +187,7 @@ func (s *Script) BasicChecks() {
 						Replace(t, cloneExpr(v.Value))
 						return true
 					default:
-						t.yy.Errorf(E1004, "%s: not a variable, is %T %v", t.Name, v, v)
+						t.yy.Errorf(E1004, "%s: not a variable, is %s%s", t.Name, userKind(v), declaredWhere(v))
 						return true
 					}
 				}
@@ -222,7 +222,11 @@ func (s *Script) BasicChecks() {
 			if t.Expr != nil {
 				ret = t.Expr.GetType()
 				if ret == 0 {
-					n.YYp().Errorf(E3002, "void expression %T %v", t.Expr, t.Expr)
+					// No userKind here: the "%T" this replaced sat directly in
+					// front of the expression's own text, so the kind word
+					// would only say again what the "%v" already shows.  What
+					// the author is missing is what to DO, which is the tail.
+					n.YYp().Errorf(E3002, "void expression %v has no value to return", t.Expr)
 				}
 			}
 			switch {

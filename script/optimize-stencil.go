@@ -188,7 +188,12 @@ func checkStencil(st *Stencil) (ok bool) {
 		case *StencilInstantiation:
 			bad(&t.yy, E4048, "a stencil may not instantiate a stencil")
 		default:
-			bad(g.YYp(), E4049, "%T is not allowed in a stencil body", g)
+			// U17's survey counted ten user-facing "%T" diagnostics and did
+			// not include this one; it is an eleventh, of exactly the same
+			// shape.  "*script.Init" was defended as naming "the construct
+			// the author wrote" -- which is the right goal and the wrong
+			// spelling: the author wrote "$init", not "*script.Init".
+			bad(g.YYp(), E4049, "%s is not allowed in a stencil body", userKind(g))
 		}
 	}
 

@@ -12,6 +12,65 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **Diagnostics say what kind of thing a name is, in LSL's words.**  Eleven
+  messages formatted a node with Go's `%T` and handed the author the compiler's
+  own implementation type, so declaring a variable called `llGetTime` reported
+  "not a variable, is `*script.Function`".  One managed a Go type and a raw
+  token number in the same sentence:
+
+  ```
+  was:  llGetTime: not a variable, is *script.Function // float llGetTime();
+  now:  llGetTime: not a variable, is a built-in function
+
+  was:  $len *script.IntConstant does not support type 57346
+  now:  $len does not support integer; $len takes a string or a list
+
+  was:  *script.Init is not allowed in a stencil body
+  now:  an $init block is not allowed in a stencil body
+  ```
+
+  Where the name resolves to something declared elsewhere in the sources, the
+  message now points at that declaration -- including across an `#include`,
+  which is where the answer usually is.  Diagnostics about the compiler's own
+  internal state keep their Go types; their reader wants them.
+
+- **A refused declaration is reported once, not once more per use.**  A
+  declaration that collides with an existing name is refused and dropped, so
+  every later use of the name resolved to whatever it collided with and was
+  reported again -- the real error first, then buried under messages describing
+  its consequences.
+
+  ```
+  integer llGetTime;
+  default { state_entry() { llGetTime = 3; llOwnerSay((string)llGetTime); } }
+
+  was:  1:0   redeclaration of float llGetTime as integer llGetTime
+        2:26  llGetTime: not a variable, is *script.Function
+        2:60  llGetTime: not a variable, is *script.Function
+  now:  1:0   redeclaration of float llGetTime as integer llGetTime
+  ```
+
+- **An undeclared `$struct` type is reported once, at the declaration.**  The
+  declaration, any literal in its initializer, every field read and write
+  through it and either form of `$find` each resolved the type name
+  independently and each said so, so one absent type produced up to three
+  sentences at three positions and read as three mistakes:
+
+  ```
+  $struct Unknown []pts = { $struct Unknown{X: 1} };
+  ... pts[0].X ...
+
+  was:  5:0   unknown struct type "Unknown"     the declaration
+        6:51  unknown struct type "Unknown"     the read
+        5:42  unknown struct type "Unknown"     the literal
+  now:  5:0   unknown struct type "Unknown"
+  ```
+
+  Uses defer to the declaration because fixing it fixes all of them.  A second
+  DECLARATION of the same absent type still reports -- it is a second line to
+  edit -- and a use still reports when nothing declared the type at all, which
+  is how a struct-typed parameter stays diagnosed.
+
 - **Appending a list literal no longer emits a cast that means nothing.**
   `notes = notes + [name];` compiled to `notes + (list)name` and
   `notes + [a, b]` to `notes + ((list)a + b)`, because the pass that lowers a

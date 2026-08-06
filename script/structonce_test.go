@@ -22,14 +22,18 @@ import (
 // rather than correctness -- but a user reading five copies of one sentence at
 // three positions goes looking for four more mistakes that do not exist.
 //
-// The counts are per DIAGNOSTIC CODE, not per line of output, because several of
-// these inputs legitimately produce more than one message: an undeclared struct
-// type is resolved independently by the declaration (E4010), by the literal in
-// its initializer (E4014) and by the read (E4016), and each of those is a
-// separate site reporting once.  Collapsing those three into one is a different
-// question (U15's second half) and is deliberately NOT asserted away here -- the
-// table records what each site currently emits, so a change to any of it is
-// visible rather than silent.
+// The counts are per DIAGNOSTIC CODE, not per line of output, because an input
+// can legitimately produce more than one message.
+//
+// U15's second half has since landed too.  An absent struct type name used to be
+// resolved independently by the declaration (E4010), by the literal in its
+// initializer (E4014) and by the read (E4016), and each of those reported once --
+// three sentences at three positions for one mistake.  Now a DECLARATION always
+// reports it and a USE reports it only when no site has yet: fixing the
+// declaration fixes every use, so a use's message adds a position and no
+// information, while a second declaration is a second line to edit and still
+// earns its own.  The last three cases in the table are that rule, in the three
+// shapes that distinguish it from "report the first one and stop".
 
 // diagCounts compiles src and returns how many times each diagnostic code was
 // reported.
@@ -107,9 +111,10 @@ integer z = (a[i++].N += 5);
 default { state_entry() { llOwnerSay((string)z); } }`,
 		want: map[int]int{E4022: 1},
 	}, {
-		// Three sites resolve "Unknown" and each reports once: the declaration,
-		// the literal in its initializer, and the read.  Before C32 the read's
-		// copy alone appeared three times, for five lines in all.
+		// U15's repro.  Three sites resolve "Unknown" -- the declaration, the
+		// literal in its initializer, and the read -- and all three used to say
+		// so.  Before C32 the read's copy alone appeared three times, for five
+		// lines in all; after C32, three; now one, at the declaration.
 		name: "read of an array declared with an undeclared struct type",
 		src: `#pragma enhanced
 $struct P {
@@ -118,7 +123,47 @@ $struct P {
 }
 $struct Unknown []pts = { $struct Unknown{X: 1} };
 default { state_entry() { llOwnerSay((string)pts[0].X); } }`,
-		want: map[int]int{E4010: 1, E4014: 1, E4016: 1},
+		want: map[int]int{E4010: 1},
+	}, {
+		// The other side of that rule: with no declaration to defer to, the use
+		// reports.  A struct-typed PARAMETER carries a type name the pass never
+		// checks on its own, so lowerStructRead is the first site to resolve
+		// "Unknown" here.  Without this case the fix above is indistinguishable
+		// from deleting E4016's call site.
+		name: "a use reports when no declaration reported first",
+		src: `#pragma enhanced
+$struct P {
+    X integer
+}
+integer readIt($struct Unknown []pts) { return pts[0].X; }
+default { state_entry() { llOwnerSay((string)readIt([1])); } }`,
+		want: map[int]int{E4016: 1},
+	}, {
+		// TWO declarations of the same absent type are two lines the author has
+		// to edit, so both report.  Suppression is of CONSEQUENCES, not of the
+		// second occurrence of a string: keying it on the name alone would print
+		// one message here and send them round the compile loop twice.
+		name: "two declarations of one absent type each report",
+		src: `#pragma enhanced
+$struct P {
+    X integer
+}
+$struct Unknown []a;
+$struct Unknown []b;
+default { state_entry() { llOwnerSay((string)(llGetListLength(a) + llGetListLength(b))); } }`,
+		want: map[int]int{E4010: 2},
+	}, {
+		// Two DIFFERENT absent type names are two mistakes and keep their own
+		// messages; the suppression is per name, not a global "said it once".
+		name: "two different absent type names each report",
+		src: `#pragma enhanced
+$struct P {
+    X integer
+}
+$struct Alpha []a;
+$struct Beta []b;
+default { state_entry() { llOwnerSay((string)(llGetListLength(a) + llGetListLength(b))); } }`,
+		want: map[int]int{E4010: 2},
 	}, {
 		name: "$find on a field the struct does not have",
 		src: `#pragma enhanced

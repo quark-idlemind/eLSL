@@ -14,9 +14,12 @@
 // The :187 default arm is reachable by every `global` production that is not a
 // declaration, a function, a $const, a comment, a nested stencil or a nested
 // instantiation -- $init below, but $alias, $enum, $struct, $noSideEffect,
-// $deprecated, $reference and $idempotent land there too.  The message prints
-// the Go type, which is what makes it useful: "*script.Init" names the
-// construct the author wrote.
+// $deprecated, $reference and $idempotent land there too.  Naming the construct
+// is what makes the message useful, and it used to do that with "%T": the
+// assertion here was "*script.Init".  That was the right goal in the wrong
+// spelling -- what the author wrote is "$init" -- so U17 routed it through
+// userKind with the rest of the family.  Still the CODE plus the construct, so
+// this case still discriminates the arm.
 
 NAME:	a magic comment is allowed at the top level of a stencil body
 INPUT:
@@ -60,7 +63,7 @@ INPUT:
 	d(Magic);
 	default { state_entry() { llOwnerSay("hi"); } }
 ERROR:
-	E4049: *script.Init is not allowed in a stencil body
+	E4049: an $init block is not allowed in a stencil body
 
 NAME:	calling a member the stencil never declared
 INPUT:

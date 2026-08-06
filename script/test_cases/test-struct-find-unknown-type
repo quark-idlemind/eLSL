@@ -12,16 +12,23 @@
 // "unknown struct type" is emitted from SIX sites in this file with identical
 // text, so both cases assert the POSITION as well -- the lesson from
 // test-struct-type-diagnostics, where a bare text assertion was satisfied by a
-// different site's copy while the named block stayed dark.  That is not a
-// hypothetical here: each input trips TWO sites and emits three copies --
+// different site's copy while the named block stayed dark.  That was not a
+// hypothetical here: each input used to trip TWO sites and emit three copies --
 //
 //	7:4    :297   the `$struct Unknown []u;` declaration     x1
 //	8:13   :1079  lowerStructFind      (expression form)     x2
 //	10:11  :1146  lowerStructFindBind  (two-target form)     x2
 //
-// -- so the position is what separates the target from :297's free copy, which is
-// upstream of every input that declares a bad struct type.  The doubling at the
-// target position is U15 again, in a third pair of lowerings.
+// U15 removed both multiplications.  C32 removed the x2 (the loop re-reporting a
+// node it had already reported); this batch removed :297's free copy, by making a
+// USE of an absent type name defer to the DECLARATION that already reported it.
+// The consequence for this file is that the local `$struct Unknown []u;` had to
+// go: with it, both cases report :297 and nothing else, and neither $find site
+// would be reached at all.  Both inputs now take the array as a PARAMETER, whose
+// type name the pass never checks on its own -- so the $find lowering is the
+// first site to resolve "Unknown" and is the only thing that can produce the
+// asserted line.  The position assertion is still what discriminates the two
+// sites from each other, since their text is identical.
 //
 // Both mutation-checked: breaking the message text at the named site fails the
 // corresponding case, and only that case.
@@ -40,13 +47,14 @@ INPUT:
 	    X integer
 	    Y integer
 	}
+	list findIt($struct Unknown []u) {
+	    return $find(u, X: 1);
+	}
 	default { state_entry() {
-	    $struct Unknown []u;
-	    list e = $find(u, X: 1);
-	    llOwnerSay((string)(e != []));
+	    llOwnerSay((string)(findIt([]) != []));
 	} }
 ERROR:
-	E4027: unknown struct type "Unknown"
+	:7:11 E4027: unknown struct type "Unknown"
 
 NAME:	$find two-target form on an undeclared struct type
 INPUT:
@@ -55,12 +63,14 @@ INPUT:
 	    X integer
 	    Y integer
 	}
-	default { state_entry() {
-	    $struct Unknown []u;
+	integer findIt($struct Unknown []u) {
 	    integer i;
 	    list e;
 	    i, e = $find(u, X: 1);
-	    llOwnerSay((string)i);
+	    return i;
+	}
+	default { state_entry() {
+	    llOwnerSay((string)findIt([]));
 	} }
 ERROR:
-	E4031: unknown struct type "Unknown"
+	:9:11 E4031: unknown struct type "Unknown"

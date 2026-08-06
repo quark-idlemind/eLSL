@@ -36,8 +36,8 @@ const (
 	E0005 = 5  // grammar.y  expecting a statement
 	E0006 = 6  // grammar.y  expecting a statement
 	E0007 = 7  // grammar.y  must be a single statement
-	E0008 = 8  // grammar.y  consts must be constants: %T
-	E0009 = 9  // grammar.y  consts must be constants: %T
+	E0008 = 8  // grammar.y  consts must be constants: %v is %s
+	E0009 = 9  // grammar.y  consts must be constants: %v is %s
 	E0010 = 10 // grammar.y  enums must be constant integers
 	E0011 = 11 // grammar.y  stencil formals must be marked members (.%s)
 	E0012 = 12 // grammar.y  stencil formals must be marked members (.%s)
@@ -56,7 +56,7 @@ const (
 	E1001 = 1001 // grammar.y  $reference: unknown identifier %s
 	E1002 = 1002 // grammar.y  duplicate stencil formal %s
 	E1003 = 1003 // grammar.y  duplicate field name %s in struct
-	E1004 = 1004 // optimize-check.go  %s: not a variable, is %T %v
+	E1004 = 1004 // optimize-check.go  %s: not a variable, is %s%s
 	E1005 = 1005 // optimize-check.go  %s: undefined
 	E1006 = 1006 // optimize-check.go  %s: undefined
 	E1007 = 1007 // optimize-check.go  call of non-function %s
@@ -67,9 +67,9 @@ const (
 	E1012 = 1012 // optimize-expand-struct.go  %s: undefined
 	E1013 = 1013 // optimize-expand-struct.go  %s has no member .%s
 	E1014 = 1014 // optimize-expand-struct.go  %s is a function; it must be called
-	E1015 = 1015 // optimize-expand-struct.go  %s: not a variable, is %T
+	E1015 = 1015 // optimize-expand-struct.go  %s: not a variable, is %s%s
 	E1016 = 1016 // optimize-expand-struct.go  %s: not a variable %v
-	E1017 = 1017 // optimize-expand-struct.go  %s: not a variable, is %T %v
+	E1017 = 1017 // optimize-expand-struct.go  %s: not a variable, is %s%s
 	E1018 = 1018 // optimize-expand.go  %s already aliased
 	E1019 = 1019 // optimize-expand.go  $noSideEffect: unknown identifier %s
 	E1020 = 1020 // optimize-expand.go  $hasSideEffect: unknown identifier %s
@@ -93,7 +93,7 @@ const (
 	E1038 = 1038 // optimize-types.go  call of non-function %s
 	E1039 = 1039 // optimize-types.go  unknown event %s
 	E1040 = 1040 // scope.go  const %s changed value from %v to %v%s
-	E1041 = 1041 // scope.go  const %s changed value from %v to %v %T
+	E1041 = 1041 // scope.go  const %s changed value from %v %v to %v %v%s
 	E1042 = 1042 // scope.go  %s: reserved word
 	E1043 = 1043 // scope.go  redeclaration of %v %s%s
 	E1044 = 1044 // scope.go  redeclaration of %v %s as %v %s%s
@@ -105,8 +105,8 @@ const (
 	E1050 = 1050 // scope.go  redeclaration of event %s with different signature
 	E1051 = 1051 // scope.go  %s: undefined
 	E1052 = 1052 // scope.go  %s: not a variable %v
-	E1053 = 1053 // scope.go  %s: not a variable, is %T %v
-	E1054 = 1054 // types.go  %s: not a variable, is %T %v
+	E1053 = 1053 // scope.go  %s: not a variable, is %s%s
+	E1054 = 1054 // types.go  %s: not a variable, is %s%s
 	E1055 = 1055 // optimize-expand.go  $alias %s = %s cannot rename the declaration of %s: %s is de...
 	E1056 = 1056 // optimize-expand.go  $alias %s = %s: %s is aliased to %s as well%s, so both decl...
 	E1057 = 1057 // scope.go  %s: Second Life provides a function of this name; rename this one
@@ -151,7 +151,7 @@ const (
 // 3xxx  semantic / control flow
 const (
 	E3001 = 3001 // optimize-check.go  %s := %v may not be used as an expression
-	E3002 = 3002 // optimize-check.go  void expression %T %v
+	E3002 = 3002 // optimize-check.go  void expression %v has no value to return
 	E3003 = 3003 // optimize-check.go  event handler %s has a %v return
 	E3004 = 3004 // optimize-check.go  %v %s() has %v return
 	E3005 = 3005 // optimize-check.go  two default cases
@@ -228,7 +228,7 @@ const (
 	E4034 = 4034 // optimize-expand.go  $char requires 1 parameter
 	E4035 = 4035 // optimize-expand.go  $char requires an integer constant
 	E4036 = 4036 // optimize-expand.go  $len requires 1 parameter
-	E4037 = 4037 // optimize-expand.go  $len %T does not support type %d
+	E4037 = 4037 // optimize-expand.go  $len does not support %v; $len takes a string or a list
 	E4038 = 4038 // optimize-init.go  $init for unknown function %s
 	E4039 = 4039 // optimize-init.go  $init for non-function function %s
 	E4040 = 4040 // optimize-labels.go  $break not in for, do, while, or $switch
@@ -240,7 +240,7 @@ const (
 	E4046 = 4046 // optimize-stencil.go  unmarked $const %s in a stencil body (members are declared as .%s)
 	E4047 = 4047 // optimize-stencil.go  a stencil may not declare another stencil
 	E4048 = 4048 // optimize-stencil.go  a stencil may not instantiate a stencil
-	E4049 = 4049 // optimize-stencil.go  %T is not allowed in a stencil body
+	E4049 = 4049 // optimize-stencil.go  %s is not allowed in a stencil body
 	E4050 = 4050 // optimize-stencil.go  a function parameter cannot be a stencil member: %s
 	E4051 = 4051 // optimize-stencil.go  a local variable cannot be a stencil member: %s
 	E4052 = 4052 // optimize-stencil.go  a label cannot be a stencil member: %s

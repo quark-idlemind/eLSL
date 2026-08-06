@@ -3095,7 +3095,7 @@ yydefault:
 			checkCharZero(yyDollar[3].expression)
 			v := constEval(yyDollar[3].expression)
 			if v == nil {
-				yyDollar[3].Errorf(E0008, "consts must be constants: %T", yyDollar[3].expression)
+				yyDollar[3].Errorf(E0008, "consts must be constants: %v is %s", yyDollar[3].expression, userKind(yyDollar[3].expression))
 				v = yyDollar[3].expression
 			}
 			yyVAL.statement = yyDollar[1].newConst(yyDollar[1].sval, v)
@@ -3112,7 +3112,7 @@ yydefault:
 			checkCharZero(yyDollar[4].expression)
 			v := constEval(yyDollar[4].expression)
 			if v == nil {
-				yyDollar[4].Errorf(E0009, "consts must be constants: %T", yyDollar[4].expression)
+				yyDollar[4].Errorf(E0009, "consts must be constants: %v is %s", yyDollar[4].expression, userKind(yyDollar[4].expression))
 				v = yyDollar[4].expression
 			}
 			yyVAL.statement = yyDollar[1].newConst(yyDollar[1].sval, v)

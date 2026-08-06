@@ -447,7 +447,16 @@ func (yy *yySymType) _addIdentifier(kind KeyWord, name string, node Expression, 
 					yy.Errorf(E1040, "const %s changed value from %v to %v%s", name, left, right, declaredAt(src.Node))
 				}
 			default:
-				yy.Errorf(E1041, "const %s changed value from %v to %v %T", name, left, right, v)
+				// The two values are not even comparable, which is why
+				// constEval declined: they have different types, so the value
+				// certainly changed.  The old message ended in a bare "%T" of
+				// the failed comparison -- "<nil>" for every input found that
+				// reaches here, and about the compiler rather than about the
+				// program either way (U17).  Name the two TYPES
+				// instead; that is the fact the author is missing, and it is
+				// what makes this message different from E1040's.
+				yy.Errorf(E1041, "const %s changed value from %v %v to %v %v%s",
+					name, left.GetType(), left, right.GetType(), right, declaredAt(src.Node))
 			}
 		} else if _, ok := src.Node.(*EventDecl); ok {
 			yy.Errorf(E1042, "%s: reserved word", name)
@@ -455,6 +464,25 @@ func (yy *yySymType) _addIdentifier(kind KeyWord, name string, node Expression, 
 			yy.Errorf(E1043, "redeclaration of %v %s%s", kind, name, declaredAt(src.Node))
 		} else {
 			yy.Errorf(E1044, "redeclaration of %v %s as %v %s%s", src.Type, src.Name, kind, name, declaredAt(src.Node))
+		}
+		// The declaration was REFUSED: it is not added, so the name goes on
+		// meaning what it already meant.  When that is not something a
+		// variable reference can bind to -- a built-in function, an event, a
+		// $struct -- every later use of the name reports again, describing a
+		// consequence of the error just reported (U17).  Remember the name so
+		// newLValue can keep quiet about it.
+		//
+		// A surviving *Variable / *VariableDecl / *Const is deliberately NOT
+		// recorded: uses of those bind (or, for a write to a $const, earn a
+		// genuine E1052 that has nothing to do with the redeclaration), so
+		// suppressing there would hide a second, real mistake.
+		switch src.Node.(type) {
+		case *Variable, *VariableDecl, *Const:
+		default:
+			if yy.lex.refused == nil {
+				yy.lex.refused = map[string]bool{}
+			}
+			yy.lex.refused[name] = true
 		}
 		yy.lex.debugf("Found %v already\n", name)
 		return src
@@ -763,7 +791,15 @@ func (yy *yySymType) newLValue(name string) (l *LValue) {
 		}
 	default:
 		yy.lex.debugf("Not a variable\n")
-		yy.Errorf(E1053, "%s: not a variable, is %T %v", name, t, t)
+		// A name whose own DECLARATION was already refused still resolves to
+		// whatever it collided with, so every later USE says "not a variable"
+		// about a thing the author never meant to name.  One refused
+		// declaration then reads as one error plus N consequences, with the
+		// real one first and buried under them (U17).  The refusal said
+		// everything these would -- fix it and they all go -- so say nothing.
+		if !yy.lex.refused[name] {
+			yy.Errorf(E1053, "%s: not a variable, is %s%s", name, userKind(t), declaredWhere(t))
+		}
 		return &LValue{yy: *yy, Name: name}
 	}
 	yy.lex.debugf("Declare %v as %v\n", name, kind)

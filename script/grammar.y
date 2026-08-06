@@ -1790,7 +1790,7 @@ assignment
 		checkCharZero($3)
 		v := constEval($3)
 		if v == nil {
-			yyDollar[3].Errorf(E0008, "consts must be constants: %T", $3)
+			yyDollar[3].Errorf(E0008, "consts must be constants: %v is %s", $3, userKind($3))
 			v = $3
 		}
 		$$ = yyDollar[1].newConst($1, v)
@@ -1805,7 +1805,7 @@ assignment
 		checkCharZero($4)
 		v := constEval($4)
 		if v == nil {
-			yyDollar[4].Errorf(E0009, "consts must be constants: %T", $4)
+			yyDollar[4].Errorf(E0009, "consts must be constants: %v is %s", $4, userKind($4))
 			v = $4
 		}
 		$$ = yyDollar[1].newConst($1, v)
