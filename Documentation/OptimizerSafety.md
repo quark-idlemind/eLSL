@@ -1667,6 +1667,68 @@ statement` and `test-range-opt-interact` both declare a block-local `$const`;
 The general rule: a marking pass may skip a node only where its mark has no
 reader, and "no reader" is a property of the node's POSITION, not of its type.
 
+### Substituting a tracked value into the RHS that reads it (S13)
+
+`foldEvalWrite` folds `x OP= e` by evaluating `cur OP e`, where `cur` is the
+value `tryFoldChain` says `x` holds at that statement.  `foldSubstSelf` extends
+the same reasoning to a plain `x = <expr reading x>`, which is not an exotic
+shape: grammar.y desugars the five eLSL-extension compound assignments (`&= |=
+^= <<= >>=`) into `x = x <op> e` at parse time while keeping `+= -= *= /= %=`
+as compound opcodes, so those five only ever exist in the desugared form.
+
+What makes the substitution valid is that `cur` is a CONSTANT.  Replacing a
+read of `x` by a constant cannot observe the store the statement is about to
+perform, and cannot be re-ordered wrongly against the other operands -- which
+matters, because SL evaluates binary operands right to left and the substituted
+expression no longer records that order.
+
+What makes it invalid, and therefore what `foldSubstSelf` refuses:
+
+- **A second write to `x` inside the RHS.**  `x = x | (x = 3)` and `x = x |
+  (x++)` have no single value of `x` for the duration of the RHS -- the answer
+  depends on operand order -- and eliding the statement would drop the second
+  write as well.  Any `assignment` opcode, and any `Prefix`/`Postfix` `++`/`--`,
+  bails.
+- **Anything that can have an effect.**  A `*Call` is not in the switch, so a
+  subtree containing `x` and a call bails.  A subtree NOT containing `x` is
+  handed to `constEval` unchanged, which is exactly the treatment it had
+  before, so no new expression becomes foldable by being next to `x`.
+- **A component access** (`v = v.x + 1`).  The field name is an `LValue` that
+  is not a value, and the shape it would leave behind if the surrounding fold
+  then failed (`<1,2,3>.x`) is not legal LSL -- see "Field-base substitution
+  must stay an lvalue".
+
+Float safety comes from `constEval` rather than from this function: it folds
+only when the double-precision result is float32-exact, so the literal that
+replaces the chain reads back through the float32 store (D46) unchanged.  The
+compound path is the one that has to narrow explicitly, because it deliberately
+folds the non-exact cases; this path never sees them.  Regressions:
+`test-fold-bitwise-compound` (all four cases), and
+`test-struct-bitwise-compound-assign`, which pins the grammar pre-expansion
+this fix deliberately did NOT move.
+
+### An elision that can empty its own parent must walk bottom-up (S11)
+
+`ElideEmptyWarnBranches` removes an `if` whose body `CheckWarns` emptied.  Doing
+so empties the `if` AROUND it, so the pass creates its own next opportunity --
+and it runs once, after the elision fixpoints, so nothing else was going to
+clean up after it.  With a `SelfFirst` walk `if (g) if (g) $warn("dep")` left
+`if (g) { }` behind: the outer `if` was judged before the inner one had gone.
+
+The fix is the walk order, not a loop.  `DepthFirst` visits children before
+parents, and the only node a removal can newly empty is an ANCESTOR of the node
+removed -- never a sibling, never one already visited -- so one bottom-up
+traversal reaches the same fixpoint that re-running the pass would, in one
+traversal instead of one per level of nesting.  The general form: a pass whose
+effect propagates strictly UP the tree needs bottom-up order, not iteration; a
+pass whose effect can propagate sideways or down needs the fixpoint (see
+`ExpandStructs`).
+
+The guard is unchanged, and is what the new ordering must not run past: an empty
+branch is removable only when its CONDITION is pure, because `if (f()) $warn(...)`
+still has to call `f()`.  Regressions: `test-warn-nested-branch` (both the
+nesting and the side-effecting-condition case), `test-warn-elseif-branch`.
+
 ## 4. Constancy Checks on Both Sides
 
 Every `HasBinop` implementation in `types.go` (`Vector.Binop`,

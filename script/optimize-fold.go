@@ -599,6 +599,17 @@ func foldEvalWrite(uid UniqueID, cur Expression, aStmt *AStatement) (Expression,
 				return nil, false
 			}
 			rhs := constEval(t.Right)
+			if rhs == nil && t.Op == '=' {
+				// The RHS may still be computable if the only thing
+				// stopping it is that it reads the variable being
+				// written -- `x = x | 2`.  That is not an exotic shape:
+				// it is what the five eLSL bitwise compound assignments
+				// LOOK like by the time any pass sees them, because
+				// grammar.y desugars `&= |= ^= <<= >>=` into it at parse
+				// time while keeping `+= -= *= /= %=` as compound Binops.
+				// See foldSubstSelf.
+				rhs = foldSubstSelf(uid, cur, t.Right)
+			}
 			if rhs == nil {
 				return nil, true // write but non-computable RHS
 			}
@@ -674,6 +685,78 @@ func foldEvalWrite(uid UniqueID, cur Expression, aStmt *AStatement) (Expression,
 	return nil, false
 }
 
+// foldSubstSelf evaluates an assignment RHS that reads the variable being
+// assigned, by substituting cur -- the value the chain says the variable holds
+// on entry to the statement -- for every read of uid.  It returns the folded
+// constant, or nil when the RHS is not reducible that way.
+//
+// This is what makes `s |= 2` fold.  grammar.y builds `s = s | 2` for the five
+// eLSL-extension compound assignments (`&= |= ^= <<= >>=`) and keeps the five
+// standard ones (`+= -= *= /= %=`) as compound Binop opcodes, so foldEvalWrite
+// only ever meets the extension operators as a plain '=' over an RHS that names
+// the target.  Substituting cur is the definition of that write, not an
+// approximation: cur is a constant, so the substituted operands cannot observe
+// the store, and LSL's right-to-left operand order cannot matter between them.
+// It is written against the general shape rather than against those five
+// operators, so `x = x + 1` written by hand folds by the same route.
+//
+// Everything not proven safe returns nil, which the caller reports as an
+// uncomputable write -- the chain then bails exactly as it did before:
+//
+//   - an assignment or a ++/-- anywhere inside the RHS (`s = s | (s = 3)`,
+//     `s = (s++) | 2`) writes uid a second time, so no single value of uid is
+//     the right substitution;
+//   - a call or any other node that could have an effect is not in the switch,
+//     so it never reaches the substituting path;
+//   - a component access (`v = v.x + 1`) bails because the field name is an
+//     LValue that is not a value, and `<1,2,3>.x` is not legal LSL to leave
+//     behind if the surrounding fold then failed.
+//
+// A subtree that does not mention uid at all is handed to constEval unchanged,
+// which is the same treatment it got before this function existed.
+func foldSubstSelf(uid UniqueID, cur, e Expression) Expression {
+	if e == nil || cur == nil {
+		return nil
+	}
+	if !foldHasUID(e, uid) {
+		return constEval(e)
+	}
+	switch t := e.(type) {
+	case *LValue:
+		if t.Source != nil && t.Source.Uid == uid && !isLValue(t) {
+			// Clone: the substituted value may land in several slots
+			// of the expression being built (`s = s | s`), and one
+			// Node in two slots is a latent miscompile.
+			return cur.Clone().(Expression)
+		}
+	case *CompoundExpression:
+		return foldSubstSelf(uid, cur, t.Expr)
+	case *Prefix:
+		if t.Op == INC_OP || t.Op == DEC_OP {
+			return nil // a write, not a read
+		}
+		r := foldSubstSelf(uid, cur, t.Right)
+		if r == nil {
+			return nil
+		}
+		return constEval(&Prefix{yy: t.yy, Op: t.Op, Right: r})
+	case *Binop:
+		if assignment[t.Op] || t.Op == '.' {
+			return nil
+		}
+		l := foldSubstSelf(uid, cur, t.Left)
+		if l == nil {
+			return nil
+		}
+		r := foldSubstSelf(uid, cur, t.Right)
+		if r == nil {
+			return nil
+		}
+		return constEval(&Binop{yy: t.yy, Op: t.Op, Left: l, Right: r})
+	}
+	return nil
+}
+
 // foldApplyDelta applies a ++ or -- to a constant numeric expression.
 func foldApplyDelta(yy yySymType, val Expression, op KeyWord) Expression {
 	d := float64(1)
@@ -692,6 +775,15 @@ func foldApplyDelta(yy yySymType, val Expression, op KeyWord) Expression {
 }
 
 // foldBaseOp maps a compound-assignment operator to its base operator.
+//
+// Only the first five arms are reachable.  grammar.y desugars `&= |= ^= <<=
+// >>=` into `x = x <op> e` at parse time, so no Binop in the tree ever carries
+// OR_ASSIGN, AND_ASSIGN, LSHIFT_ASSIGN or RSHIFT_ASSIGN (XOR_ASSIGN is not even
+// a case here, which is consistent) and neither can the `return 0` be reached.
+// They are kept as documentation of the mapping, and as the answer if that
+// desugaring is ever moved later; the desugared form folds through
+// foldSubstSelf instead.  See test-struct-bitwise-compound-assign, which pins
+// the same pre-expansion from ExpandStructs' side.
 func foldBaseOp(op KeyWord) KeyWord {
 	switch op {
 	case ADD_ASSIGN:

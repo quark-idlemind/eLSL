@@ -17,24 +17,39 @@
 // OUTPUT sections pin the emitted shape so a regression that reintroduced the
 // add chains on globals would be caught (pure RESULT would not catch it -- the
 // values are unchanged; only the size regresses).
+//
+// The local half of the first case is a PARAMETER, not `integer loc = 7`.  A
+// local with a constant initializer no longer survives to be looked at: since
+// S13, FoldWriteChains folds the desugared `loc = loc + loc + loc` as well, so
+// the whole chain becomes the literal 42 and the reduction this case exists to
+// show is not in the output at all.  A parameter has no constant value to fold
+// from, so the reduced shape stays on the page.
 
 NAME:	global integer mul/shift not add-reduced (locals still are)
 INPUT:
 	integer G;
+	integer loc6(integer loc) {
+	    loc *= 2;
+	    loc = loc * 3;
+	    return loc;
+	}
 	default {
 	    state_entry() {
 	        G *= 2;
 	        G = G * 3;
 	        G <<= 1;
 	        G = G << 2;
-	        integer loc = 7;
-	        loc *= 2;
-	        loc = loc * 3;
-	        llOwnerSay((string)G + "," + (string)loc);
+	        llOwnerSay((string)G + "," + (string)loc6(7));
 	    }
 	}
 OUTPUT:
 	integer G;
+
+	integer loc6(integer loc) {
+	    loc += loc;
+	    loc = loc + loc + loc;
+	    return loc;
+	}
 
 	default {
 	    state_entry() {
@@ -42,10 +57,7 @@ OUTPUT:
 	        G = G * 3;
 	        G = G * 2;
 	        G = G * 4;
-	        integer loc = 7;
-	        loc += loc;
-	        loc = loc + loc + loc;
-	        llOwnerSay((string)G + "," + (string)loc);
+	        llOwnerSay((string)G + "," + (string)loc6(7));
 	    }
 	}
 RESULT:

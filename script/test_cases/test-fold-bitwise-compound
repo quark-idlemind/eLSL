@@ -1,0 +1,144 @@
+// FoldWriteChains and the five eLSL bitwise compound assignments (S13).
+//
+// `p += 2` on a foldable local folds to a constant; `s |= 2` did not, and
+// neither did `&=`, `^=`, `<<=` or `>>=`.  Nothing about those operators is
+// special -- the difference is where the tree comes from.  grammar.y keeps
+// `+= -= *= /= %=` as compound Binop opcodes and DESUGARS the five extension
+// operators into `x = x <op> e` at parse time, so by the time foldEvalWrite
+// looks at `s |= 2` it is a plain '=' whose RHS reads s; constEval fails on it
+// (an LValue is not a constant) and the whole chain bailed as "write with a
+// non-computable RHS".
+//
+// The fix is in the matcher, not the grammar: foldSubstSelf substitutes the
+// value the chain is already tracking for the reads of the target, which is the
+// definition of the write rather than a new rule about those five operators.
+// Because the grammar is untouched, the pre-expansion documented in
+// test-struct-bitwise-compound-assign still happens at the same point and the
+// dead default arm it pins stays dead.
+//
+// Size, not correctness: the code emitted before was right, just two statements
+// and a runtime concat where a literal would do.  So each case carries both
+// sections -- OUTPUT for the thing that changed, RESULT for the thing that must
+// not have.
+
+NAME:	the five bitwise compound assignments fold like the arithmetic ones
+INPUT:
+	default {
+	    state_entry() {
+	        integer p = 5;  p += 2;
+	        integer s = 5;  s |= 2;
+	        integer t = 5;  t &= 6;
+	        integer u = 5;  u ^= 3;
+	        integer v = 5;  v <<= 2;
+	        integer w = 40; w >>= 2;
+	        llOwnerSay((string)p+" "+(string)s+" "+(string)t+" "+(string)u+" "+(string)v+" "+(string)w);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("7 7 4 6 20 10");
+	    }
+	}
+RESULT:
+	7 7 4 6 20 10
+
+// The folded shift results have to be SL's, not Go's: a shift count is masked
+// to &31, `<<` wraps in 32 bits and `>>` is arithmetic.  That was a miscompile
+// once already (the folder used Go's native semantics), and folding these
+// chains puts constEval on a path it was not on before, so the dual run is the
+// point of this case -- leg 1 computes the values in the simulator, leg 2 reads
+// them out of the emitted literal.
+NAME:	folded shifts use SL shift semantics
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = 1;   a <<= 33;
+	        integer b = 1;   b <<= 31;
+	        integer c = -8;  c >>= 1;
+	        integer d = -8;  d = d >> 33;
+	        integer e = 0x7FFFFFFF; e <<= 1;
+	        integer h = -1;  h &= 0xFF;
+	        llOwnerSay((string)a+" "+(string)b+" "+(string)c+" "+(string)d+" "+(string)e+" "+(string)h);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("2 -2147483648 -4 -4 -2 255");
+	    }
+	}
+RESULT:
+	2 -2147483648 -4 -4 -2 255
+
+// What the substitution must refuse.  Each RHS below writes the target a second
+// time or can do something no constant can, so there is no single value that is
+// "the" value of the variable while the RHS runs:
+//
+//     a = a | (a = 3)      a second assignment
+//     b = b | (b++)        a ++ inside the RHS
+//     c = c | f()          a call, which could do anything
+//
+// All three must survive to runtime unchanged.  The values assert LSL's
+// right-to-left binary operand order (`b++` yields 5 and leaves 6, so the left
+// operand reads 6 and 5|6 is 7); they are the same in all three legs precisely
+// because nothing was folded.
+NAME:	a self-assignment the substitution cannot prove is not folded
+INPUT:
+	integer f() { llOwnerSay("f"); return 3; }
+	default {
+	    state_entry() {
+	        integer a = 5;  a = a | (a = 3);
+	        integer b = 5;  b = b | (b++);
+	        integer c = 5;  c = c | f();
+	        llOwnerSay((string)a + " " + (string)b + " " + (string)c);
+	    }
+	}
+OUTPUT:
+	integer f() {
+	    llOwnerSay("f");
+	    return 3;
+	}
+
+	default {
+	    state_entry() {
+	        integer a = 5;
+	        a = a | (a = 3);
+	        integer b = 5;
+	        b = b | (b++);
+	        integer c = 5;
+	        c = c | f();
+	        llOwnerSay((string)a + " " + (string)b + " " + (string)c);
+	    }
+	}
+RESULT:
+	f
+	3 7 7
+
+// The same route reaches `x = x <op> e` for every type, so the float rule has to
+// hold there too: a fold is allowed only when the double-precision result is
+// float32-exact, because the emitted literal is read back as a float32 (D46).
+// constEval enforces that, so `a = a + 0.25` folds and `b = b * 3.0` does not --
+// while the compound `c *= 3.0` DOES, by narrowing the wide result explicitly.
+// The asymmetry is deliberate: this path is the conservative one.
+NAME:	a self-referencing float RHS folds only when float32-exact
+INPUT:
+	default {
+	    state_entry() {
+	        float a = 0.5;   a = a + 0.25;
+	        float b = 3.3;   b = b * 3.0;
+	        float c = 3.3;   c *= 3.0;
+	        string s = "a";  s = s + "b";
+	        llOwnerSay((string)a + " " + (string)b + " " + (string)c + " " + s);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float b = 3.29999995;
+	        b = b * 3;
+	        llOwnerSay("0.750000 " + (string)b + " 9.900000 ab");
+	    }
+	}
+RESULT:
+	0.750000 9.900000 9.900000 ab

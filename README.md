@@ -1932,6 +1932,14 @@ llOwnerSay((string)n);
 This works for all types including vectors and rotations, including field
 assignments like `v.x = 1.0`.
 
+An assignment whose right-hand side READS the variable being assigned folds
+too, so `n = n * 2 + 1` reduces exactly as `n *= 2; n += 1` does.  That is what
+makes the bitwise and shift compound assignments (`&=`, `|=`, `^=`, `<<=`,
+`>>=`) fold: they are written as compound assignments but reach the optimizer
+as `n = n | 2`, and both spellings now reduce to the same constant.  A
+right-hand side that writes the variable a second time (`n = n | (n = 3)`) or
+calls a function is left alone.
+
 A global variable with a constant initializer that is used in only one
 function is folded the same way, but only when that function never WRITES
 it: unlike a local, a global keeps its value across calls, so a written
