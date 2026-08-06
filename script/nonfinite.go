@@ -1,0 +1,239 @@
+package script
+
+// $Inf and $NaN: spellings for the two float values LSL can hold and standard
+// LSL cannot write down.
+//
+// They are spelled with a leading '$' because they are eLSL extensions, and
+// with their conventional capitalisation rather than the lower case most other
+// eLSL keywords use, because they name VALUES and not syntax: the reader is
+// meant to see the IEEE names.  Standard mode never sees either -- getIdentifier
+// refuses every '$' word before it gets this far -- and the emitted LSL never
+// contains either spelling, so --std output is unaffected.
+//
+// # $Inf
+//
+// A plain float literal token.  Nothing downstream needs to know it came from
+// `$Inf`: FloatConstant already knows both LSL spellings of an infinity and
+// picks by context (types.go, FloatConstant.String) --
+//
+//	(float)"inf"    in a function body, where a cast is legal
+//	1e3000          in a global initializer, where a cast is a syntax error
+//	                and an overflowing decimal literal is not
+//
+// Both were re-measured in world for this change: `float P = 1e3000;` and
+// `float N = -1e3000;` compile as globals and read back "Infinity" and
+// "-Infinity" (slprobe, Haut Quai, 2026-08-06).  That is the assumption the
+// whole of $Inf rests on, and it holds.
+//
+// `-$Inf` needs nothing: the grammar's unary-minus fold over a FloatConstant
+// negates the value, and IEEE negation of an infinity is exact.
+//
+// # $NaN
+//
+// NaN has no literal spelling anywhere in LSL, so there is nothing for
+// FloatConstant to print in a global initializer -- which is what
+// CheckGlobalInitLiterals refuses with E3034, and must go on refusing for a
+// hand-written `(float)"nan"` (T26: the text SL gets back is a syntax error at
+// exit 0).
+//
+// So `$NaN` is not a literal at all.  It is an ALIAS for one synthesized global
+// (MAINTAINER, 2026-08-06):
+//
+//	float __NaN = $no_fold((float)"nan");     // prepended to the globals
+//
+// and every `$NaN` in the source is a read of that global.  HoistNonConstGlobalInits
+// then does the rest of the work, because a non-constant global initializer is
+// exactly what it exists to move:
+//
+//	float g = $NaN;          float __NaN;
+//	                    ->   float g;
+//	                         default { state_entry() {
+//	                             __NaN = (float)"nan";
+//	                             g = __NaN;
+//	                             ...
+//
+// Three properties make that work, and each is load-bearing:
+//
+//   - The $no_fold barrier.  Without it constEval folds `(float)"nan"` to a NaN
+//     FloatConstant, the folder propagates that into every reader, and a global
+//     initialized from `$NaN` becomes exactly the NaN literal E3034 exists to
+//     refuse.  Measured before this change: `float N = (float)"nan"; float g = N;`
+//     reports E3034 against g.  NoFold is opaque to all six constant evaluators
+//     (optimize-nofold.go), so `__NaN` never has a compile-time value and every
+//     read of it survives to runtime.
+//
+//   - Declaration order.  The decl is PREPENDED, so it is the first hoisted
+//     initializer and no user initializer that reads it is a forward reference.
+//     That matters beyond tidiness: orderHoistedInits reorders only when it can
+//     prove reordering invisible, and refuses (E3014) when a forward reference
+//     crosses an initializer with side effects.  Appending would have made every
+//     `$NaN` in a global a forward reference and put that refusal one ordinary
+//     script away, reported against a name the author never wrote.
+//
+//   - Costing nothing when unused.  The decl is built only when `$NaN` is
+//     actually lexed, so a script that does not mention it is byte-identical in
+//     every mode -- including --noopt, which has no elision to fall back on.
+//     When it IS mentioned but the use is elided, ordinary global elision takes
+//     the decl and its assignment away.
+//
+// Re-entering `default` re-runs the assignment.  That is harmless: the value
+// cannot change, and CheckInit's __init_called guard already covers the case
+// where re-entry matters.
+const (
+	infKeyword = "$Inf"
+	nanKeyword = "$NaN"
+
+	// nanGlobalName is the global `$NaN` reads.  It has to be a legal LSL
+	// identifier because it is emitted verbatim -- there is no internal-name
+	// rewriting for identifiers, as `__init_called` (optimize-init.go) has always
+	// shown.  Being spellable is why a script that uses $NaN may not also declare
+	// or assign it: see CheckNaNGlobal.
+	nanGlobalName = "__NaN"
+)
+
+// nanToken answers a `$NaN` with the identifier token for the global it aliases,
+// building that global on the first mention.
+//
+// The declaration is added to the ROOT scope here, during the lex, rather than
+// later from a pass.  The parser is one token ahead of its reductions, so the
+// scope entry is in place before any reduction can call newLValue for this
+// token: the LValue binds normally, with its type and its Source, and every
+// later pass sees an ordinary read of an ordinary global.  Binding it afterwards
+// would mean patching up LValues that had already been built untyped and
+// unreferenced, and the reference counts elision reads are accumulated by the
+// binding.
+func (x *yyLex) nanToken() *token {
+	if x.nanDecl == nil {
+		root := x.scope
+		for root.parent != nil {
+			root = root.parent
+		}
+		// A global of this name that the author declared ABOVE the first $NaN.
+		// (Below it, the ordinary redeclaration check E1043 catches the same
+		// collision from the other side, and a local or parameter anywhere is
+		// caught by CheckNaNGlobal.)  Refused rather than aliased: silently
+		// pointing $NaN at somebody else's variable is the one outcome that must
+		// not happen.
+		if src := root.Lookup(nanGlobalName); src != nil {
+			return &token{kind: bad, err: nanKeyword + ": " + nanGlobalName + " is already declared"}
+		}
+		yy := yySymType{
+			lex:    x,
+			scope:  root,
+			file:   x.path,
+			line:   x.line,
+			column: x.col,
+		}
+		decl := &VariableDecl{
+			Type: FLOAT,
+			Name: nanGlobalName,
+			Value: &NoFold{
+				yy: yy,
+				Expr: &Typecast{
+					yy:    yy,
+					Type:  FLOAT,
+					Value: &StringConstant{yy: yy, Val: "nan"},
+				},
+			},
+		}
+		// Scope.add fills in decl.yy and decl.Source.
+		root.add(&yy, FLOAT, nanGlobalName, decl, false)
+		x.nanDecl = decl
+	}
+	return &token{kind: IDENTIFIER, s: nanGlobalName}
+}
+
+// AddNaNGlobal puts the $NaN global into the globals list, first, if the script
+// used $NaN.  See the file comment for why first.
+//
+// Called at the top of Translate, so both the optimized and the --noopt path get
+// it (both run Translate, and both run HoistNonConstGlobalInits afterwards), and
+// so that every later pass sees a script whose globals are complete.  --pp
+// returns before Translate and therefore before this, which is correct for a
+// formatter: it prints what it read.
+func (s *Script) AddNaNGlobal() {
+	defer s.TraceIn()()
+	if s.lexer == nil || s.lexer.nanDecl == nil || s.lexer.nanAdded || s.Globals == nil {
+		return
+	}
+	s.lexer.nanAdded = true
+	s.Globals.Globals = append([]Node{s.lexer.nanDecl}, s.Globals.Globals...)
+	s.needsReparent = true
+	s.changed = true
+}
+
+// CheckNaNGlobal enforces the two rules that make `$NaN` mean one thing, and it
+// enforces them ONLY in a script that used `$NaN`.
+//
+//   - Nothing else may DECLARE the name.  A global of that name is already
+//     refused by the ordinary redeclaration check, but a LOCAL or a PARAMETER is
+//     not: `_addIdentifier` looks only at the scope being added to, so
+//     `float __NaN;` inside a function would SHADOW the global and make every
+//     `$NaN` in that function read an uninitialized local -- silently, and with
+//     the right type.  That is the failure mode of this feature that no test of
+//     the feature itself would catch.
+//
+//   - Nothing may ASSIGN to it.  `$NaN` is a constant to its reader, and the
+//     alias makes the variable behind it spellable, so `__NaN = 0;` would compile
+//     and quietly turn every later `$NaN` into zero.  The global is written once,
+//     by the initializer this feature synthesizes, and by nothing else.
+//
+// The "only in a script that used $NaN" gate is what keeps elslc idempotent.  Its
+// OWN OUTPUT declares `float __NaN;` and assigns it in state_entry, and that
+// output contains no `$NaN` -- there is no `$` left in emitted LSL at all -- so
+// on a recompile the name is an ordinary global and both rules stand down.
+// Reserving the name unconditionally instead made elslc reject the script elslc
+// had just written, which the suite's verify-output guard turns into a failure of
+// every test that uses the feature.  It also has the better user-facing property:
+// a standard LSL script that happens to use `__NaN` is untouched.
+//
+// The gate is a property of the whole script, not of a position in it, so this
+// runs in Translate where the parse is complete.  Doing it at declaration time
+// would depend on whether the declaration came before or after the first `$NaN`.
+//
+// Being in Translate is also what makes the assignment rule expressible: it is
+// ahead of HoistNonConstGlobalInits, so the only assignment to the name that can
+// exist yet is one the author wrote.
+func (s *Script) CheckNaNGlobal() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	if s.lexer == nil || s.lexer.nanDecl == nil {
+		return
+	}
+	ours := Node(s.lexer.nanDecl)
+	named := func(e Expression) bool {
+		lv, ok := e.(*LValue)
+		return ok && lv.Name == nanGlobalName
+	}
+	badWrite := func(n Node) {
+		n.YYp().Errorf(E4066, "%s cannot be assigned: it holds the value %s reads", nanGlobalName, nanKeyword)
+	}
+	badDecl := func(n Node) {
+		n.YYp().Errorf(E1058, "%s is declared here and is the global %s reads; rename it, or the %s in this script would read this one instead", nanGlobalName, nanKeyword, nanKeyword)
+	}
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *VariableDecl:
+			if t.Name == nanGlobalName && n != ours {
+				badDecl(t)
+			}
+		case *Variable:
+			if t.Name == nanGlobalName {
+				badDecl(t)
+			}
+		case *Binop:
+			if assignment[t.Op] && t.Left != nil && named(t.Left) {
+				badWrite(t)
+			}
+		case *Prefix:
+			if (t.Op == INC_OP || t.Op == DEC_OP) && t.Right != nil && named(t.Right) {
+				badWrite(t)
+			}
+		case *Postfix:
+			if (t.Op == INC_OP || t.Op == DEC_OP) && t.Left != nil && named(t.Left) {
+				badWrite(t)
+			}
+		}
+		return true
+	})
+}

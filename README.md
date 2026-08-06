@@ -1877,6 +1877,7 @@ an author whether they are looking at a stray paste or their own design.
 |----------------------|------------------------------------------------------|
 | `$len(expr)`         | Length of a string, list, or `$data` key count; folded to a constant when the argument is constant |
 | `$char(N)`           | Code point `N` as a single-character string literal; exactly `llChar(N)` (see below).  `N` may not be 0 |
+| `$Inf`, `$NaN`       | +Infinity and NaN as float constants, usable anywhere a float literal is (see "`$Inf` and `$NaN`" below).  `-$Inf` is negative infinity |
 | `__LINE__`           | Current source line number as an integer constant    |
 | `__PATH__`           | Current source file path as a string constant        |
 | `__DATE__`           | Build date/time as a string (`YYYY:MM:DD-HH:MM:SS`) |
@@ -1913,6 +1914,77 @@ A value with no LSL literal spelling -- tab or CR, where `\t` is four spaces
 and `\r` is the letter `r` -- falls back to a runtime `llChar` call rather
 than corrupting the literal.  (NUL is the one that has no runtime spelling
 either, which is why it is refused outright rather than deferred.)
+
+### `$Inf` and `$NaN`
+
+Both values LSL can hold and standard LSL cannot write down, given spellings.
+Each is usable anywhere a float literal is, **including a global initializer**;
+each is refused in standard mode, like every other `$` keyword; and `-$Inf` is
+negative infinity, folded at compile time (IEEE negation of an infinity is
+exact).
+
+```c
+float LIMIT   = $Inf;            // no reading yet: nothing compares greater
+float LOWEST  = -$Inf;
+float NOT_SET = $NaN;            // a sentinel no real reading can collide with
+
+default {
+    state_entry() {
+        if (NOT_SET != NOT_SET) llOwnerSay("still unset");   // the NaN test
+    }
+}
+```
+
+They exist because the alternatives are folklore: a magic number a real reading
+could collide with, or one of the two spellings above, which the next reader
+will not recognise and which `1e3000` in particular reads like a typo.
+
+`$Inf` is a float literal and nothing more; it lowers to the same `1e3000` /
+`(float)"inf"` pair described above, chosen by position.  `$NaN` is not a
+literal, because there is no NaN literal to lower to.  It is an alias for one
+global elslc declares and assigns at init time:
+
+```c
+float G = $NaN;              float __NaN;
+                        ->   float G;
+default { ... }              default {
+                                 state_entry() {
+                                     __NaN = (float)"nan";
+                                     G = __NaN;
+                                     ...
+```
+
+The assignment is ordered ahead of every global initializer that reads it, and
+ahead of any `$init` block.  If `default` has no `state_entry`, one is
+synthesized.  Re-entering `default` runs the assignment again, harmlessly: the
+value cannot change.
+
+What this costs, exactly:
+
+  - **Nothing, in a script that does not use `$NaN`.**  The declaration is
+    created only when `$NaN` is lexed, so such a script emits exactly the bytes
+    it emitted before the feature existed -- including under `--noopt`, where
+    there is no elision to fall back on.
+  - **Nothing, when every use is elided.**  The declaration and its assignment
+    are ordinary globals and go the way of any other dead one.
+  - **One global and one assignment otherwise**, and `$NaN` does not fold: a
+    read of it survives to runtime, so `(string)$NaN` emits a cast rather than
+    the constant `"NaN"`.  That is deliberate -- a folded NaN would land back in
+    a global initializer, which is the thing SL will not compile.
+
+In a script that uses `$NaN`, the name `__NaN` is the compiler's: declaring it
+(at any scope, including as a parameter) or assigning it is an error, because
+either would silently change what every `$NaN` in the script means.  In a script
+that does not use `$NaN` it is an ordinary identifier and nothing is checked --
+which is also what lets elslc recompile its own output.
+
+`#pragma enhanced` does not give either constant an unprefixed form; `Inf` and
+`NaN` remain available as ordinary identifiers.
+
+`--pp` (pretty-print) refuses a script using `$NaN` rather than emitting one.
+It stops before the pass that declares `__NaN`, so its output would name a
+global nothing declares.  Use `--noopt` to compile without optimizing.
+
 
 ### $used -- Weak Function References
 
@@ -2562,8 +2634,8 @@ infinity or a NaN is spelled `(float)"inf"` / `(float)"-inf"` / `(float)"nan"`,
 the cast SL's runtime evaluates to that value.  In a global initializer SL's
 grammar has no cast, so an infinity is spelled as an overflowing decimal literal
 instead -- `float f = 1e3000;`, which SL saturates to `+Infinity` -- and a NaN,
-which no literal denotes, is refused with a diagnostic naming the global; assign
-it in a function body there instead.
+which no literal denotes, is refused with a diagnostic naming `$Inf` and `$NaN`
+(see "Compile-Time Builtins"), the eLSL spellings that work in either position.
 
 `llFloor`, `llCeil`, `llRound`, and `(integer)` casts of a float saturate to
 `-2147483648` (`INT_MIN`) for NaN or any value outside the 32-bit integer

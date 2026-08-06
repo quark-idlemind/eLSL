@@ -1969,6 +1969,55 @@ branch is removable only when its CONDITION is pure, because `if (f()) $warn(...
 still has to call `f()`.  Regressions: `test-warn-nested-branch` (both the
 nesting and the side-effecting-condition case), `test-warn-elseif-branch`.
 
+### $NaN is a global read on purpose, and the fold barrier is what keeps it one (C66)
+
+`$NaN` cannot be a literal, because LSL has no NaN literal in any position and
+`CheckGlobalInitLiterals` (E3034) refuses a global initializer that holds one --
+correctly, since the text SL gets back is a syntax error at exit 0 (T26).  So
+`$NaN` lowers to a read of a global elslc declares and assigns at init time
+(`nonfinite.go`), where the value never exists at compile time at all.
+
+That only works if the value stays out of the folder's hands, and the folder
+would otherwise take it: `constEval` folds `(float)"nan"` to a NaN
+`FloatConstant`, and a global whose initializer folds to a constant is not
+hoisted -- it is emitted as a global initializer.  So
+
+    float N = (float)"nan";
+    float g = N;              // E3034 against g, before this change
+
+is what the naive version of this feature produces.  The synthesized declaration
+therefore wraps its initializer in a `NoFold`:
+
+    float __NaN = $no_fold((float)"nan");
+
+`NoFold` is opaque to all six constant evaluators, so `__NaN` never has a
+compile-time value, `HoistNonConstGlobalInits` moves the assignment into
+`state_entry`, and every read of it survives to runtime.  The cost is real and
+accepted: `(string)$NaN` emits a cast rather than the constant `"NaN"`.  Correct
+beats small, and here small is also uncompilable.
+
+The `$Inf` half needs none of this and gets none: an infinity HAS a literal
+spelling in a global initializer -- an overflowing decimal, re-measured live
+2026-08-06 -- so `$Inf` is an ordinary float literal and `FloatConstant.String`
+already picks the right spelling for the position.
+
+The standing rule that a FOLD may not produce a non-finite value
+(`nonFiniteAsFloat32`, in `optimize-fold.go`, `optimize-floatwide.go`,
+`optimize-inline.go`) is UNCHANGED by this.  It was tempting to relax it for
+infinities now that both positions have a spelling, and it would be wrong: the
+guards bail to source form, and the source form is what reproduces SL's runtime
+behaviour at the operations that can reach an infinity.  `1.0 / 0.0` is the
+plain example -- SL throws a Math Error when a float division's divisor is zero
+or its result is NaN, so folding it to `Infinity` would delete a crash the script
+would really have had.  Each such fold needs its own in-world measurement before
+it is allowed to produce a non-finite value, and none of them has one.
+
+The second invariant, ordering, is in `nonfinite.go` and is why the declaration
+is PREPENDED: `orderHoistedInits` refuses to reorder past a side-effecting
+initializer, so a `$NaN` read that was a forward reference would report E3014
+against a name the author never wrote.  Regressions:
+`test-nonfinite-constants`.
+
 ## 4. Constancy Checks on Both Sides
 
 Every `HasBinop` implementation in `types.go` (`Vector.Binop`,

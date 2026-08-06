@@ -836,9 +836,33 @@ float_constant
               ::= DECIMAL_LIT '.' { DIGIT } [ EXPONENT ]
                 | DECIMAL_LIT EXPONENT
                 | '.' DIGIT { DIGIT } [ EXPONENT ]
+                | '$Inf'
+                | '$NaN'
 
 EXPONENT      ::= ( 'e' | 'E' ) [ '+' | '-' ] DECIMAL_LIT
 ```
+
+`$Inf` and `$NaN` are eLSL spellings for the two float values standard LSL can
+hold but cannot write down.  Both are accepted anywhere a float literal is,
+including a global initializer, and both are refused in standard mode like every
+other `$` keyword.  `-$Inf` is negative infinity and is folded at compile time.
+
+They are not literals in the emitted LSL, which has no spelling for either:
+
+  - `$Inf` becomes `1e3000` in a global initializer, where SL's grammar admits a
+    literal but not a cast and saturates the overflowing exponent to infinity,
+    and `(float)"inf"` in a function body.  This is the same pair of spellings
+    `FloatConstant` already chose for an infinity arriving any other way.
+
+  - `$NaN` becomes a read of a global elslc declares, `__NaN`, assigned
+    `(float)"nan"` at the top of `default`'s `state_entry` -- so there is no NaN
+    at compile time at all.  The declaration exists only in a script that
+    mentions `$NaN`, and is elided with its assignment when every use is.  In
+    such a script the name `__NaN` may not be declared or assigned by the
+    script itself; elsewhere it is an ordinary identifier.
+
+`#pragma enhanced` does not give either an unprefixed form: `Inf` and `NaN`
+stay available as ordinary identifiers.
 
 ### 7.3 String Constants
 
@@ -954,6 +978,11 @@ requires `#pragma enhanced` or a specific `#pragma $keyword`):
     $keys      $len       $no_inline   $noSideEffect   $range
     $reference
     $return    $returnSwitch   $struct   $switch   $void
+
+Enhanced LSL float constants (`$` prefix only; there is no unprefixed form and
+`#pragma enhanced` does not create one -- see 7.2):
+
+    $Inf       $NaN
 
 Compile-time expansion identifiers:
 

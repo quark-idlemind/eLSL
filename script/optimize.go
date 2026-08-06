@@ -196,6 +196,13 @@ func (s *Script) Translate() (okay bool) {
 	// for `v.x`, BasicChecks, SetTypes, CheckLabels -- are exactly the setup
 	// standard LSL needs too.  So run the normal pipeline in both modes.
 
+	// Before everything else: the $NaN global has to be in the globals list
+	// before any pass reads that list, and a write to it has to be refused
+	// before HoistNonConstGlobalInits adds the one write that is allowed.  Both
+	// are no-ops in a script that never wrote $NaN.  See nonfinite.go.
+	s.AddNaNGlobal()
+	s.CheckNaNGlobal()
+
 	s.ExpandStencils() // Stamp stencil instances first: the clones flow
 	// through every later expansion and check as if hand-written.
 	s.ExpandAlias()

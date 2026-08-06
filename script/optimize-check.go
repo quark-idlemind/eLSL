@@ -634,6 +634,13 @@ func (s *Script) CheckGlobalConstants() {
 // already refused the cast with E5002 -- so this fires only for eLSL input
 // like `float f = (float)"nan";`.
 //
+// `$NaN` does NOT reach here and must not: it is not a literal but a read of a
+// global elslc assigns at init time (nonfinite.go), so the initializer this pass
+// sees is an LValue and the NaN never exists at compile time at all.  That is
+// what the remedy names -- the hand-written cast stays refused, because the text
+// SL would get back is still a syntax error, and `$NaN` is the spelling that
+// works.
+//
 // It runs after Translate and after Optimize (see yyLex.optimize), because the
 // NaN only becomes visible once the initializer has been folded to a constant,
 // and it must run on the --noopt path too: that path emits the same global.
@@ -663,7 +670,7 @@ func (s *Script) CheckGlobalInitLiterals() {
 				return true
 			}
 			reported = true
-			f.YYp().Errorf(E3034, "%s: NaN cannot be represented as a global initializer -- LSL has no NaN literal; leave %s uninitialized and assign it in a function body", decl.Name, decl.Name)
+			f.YYp().Errorf(E3034, "%s: NaN cannot be represented as a global initializer -- LSL has no NaN literal; write %s, which elslc assigns at state_entry", decl.Name, nanKeyword)
 			return true
 		})
 	}

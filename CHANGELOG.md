@@ -58,6 +58,47 @@ SL's own compiler, turned out to be wrong.
   No script in the 1117-file reference corpus writes `$break` inside a `$switch`,
   so the measured blast radius is nil -- but that corpus is one author's.
 
+### Added
+
+- **`$Inf` and `$NaN`**, spellings for the two float values LSL can hold and
+  standard LSL cannot write down.  Both work anywhere a float literal does,
+  **including a global initializer**; `-$Inf` is negative infinity and folds
+  exactly.  Both are refused in standard mode, like every other `$` keyword.
+
+  ```
+  float LIMIT   = $Inf;
+  float NOT_SET = $NaN;            // a sentinel no real reading can collide with
+  if (NOT_SET != NOT_SET) ...      // the standard LSL NaN test
+  ```
+
+  Before this there were two spellings and both were folklore: `1e3000`, which
+  reads like a typo, and `(float)"nan"`, which SL's global grammar refuses
+  outright.
+
+  `$Inf` is a plain float literal and emits what SL accepts in each position --
+  `1e3000` in a global initializer (measured live: SL saturates the overflowing
+  exponent to `+Infinity`), the `(float)"inf"` cast in a function body.  `$NaN`
+  cannot be a literal, because LSL has no NaN literal anywhere, so it is an alias
+  for one global elslc declares and assigns at the top of `default`'s
+  `state_entry`, ordered ahead of every initializer that reads it.  If `default`
+  has no `state_entry`, one is synthesized.
+
+  It costs nothing when unused: a script that does not write `$NaN` emits exactly
+  the bytes it did before, in every mode, and one whose every use is elided loses
+  the global with them.  In a script that DOES use `$NaN` the name `__NaN` is the
+  compiler's -- declaring or assigning it is an error, since either would change
+  what every `$NaN` means -- and elsewhere it stays an ordinary identifier.
+
+  Two consequences worth knowing.  `$NaN` does not constant-fold, deliberately: a
+  folded NaN would land back in a global initializer, which is the text SL will
+  not compile, so `(string)$NaN` emits a cast rather than `"NaN"`.  And `--pp`
+  refuses a script using `$NaN` rather than printing a global nothing declares;
+  use `--noopt`.
+
+  `E3034`, which refuses a hand-written `float f = (float)"nan";`, still refuses
+  it -- the emitted text really is a syntax error in SL -- but now names `$NaN` as
+  the remedy instead of telling the author to restructure the script.
+
 ### Fixed
 
 - **A `$break` inside a loop inside a `$switch` case now belongs to that loop.**

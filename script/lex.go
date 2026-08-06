@@ -391,6 +391,14 @@ type yyLex struct {
 	hasUsed     bool
 	usedInlined map[string]bool
 
+	// $NaN bookkeeping (nonfinite.go).  nanDecl is the one global declaration
+	// `$NaN` is an alias for, built by nanToken the first time `$NaN` is lexed
+	// and left nil in every script that never mentions it -- which is what
+	// keeps the feature free for everybody else.  Script.AddNaNGlobal puts it
+	// into Globals at the top of Translate.
+	nanDecl  *VariableDecl
+	nanAdded bool
+
 	// Names whose DECLARATION was refused and dropped, and whose surviving
 	// meaning is not something a variable reference can bind to (see
 	// _addIdentifier).  newLValue consults it so that one refused declaration
@@ -2392,6 +2400,18 @@ func (x *yyLex) getIdentifier() *token {
 		x.pushImport("#"+s, line)
 		return nil
 	}
+	// The two non-finite float constants.  Neither is a keyword: each stands
+	// where a float literal stands, so each is answered with the token a float
+	// literal produces rather than with a grammar rule of its own.  Standard
+	// mode never reaches here -- the '$' was refused at the top of this
+	// function -- so no mode test is needed.  See nonfinite.go.
+	switch s {
+	case infKeyword:
+		return &token{kind: float, f: math.Inf(1)}
+	case nanKeyword:
+		return x.nanToken()
+	}
+
 	t := &token{s: s, kind: x.identifiers[s]}
 	if t.kind == 0 {
 		if s[0] == '$' {

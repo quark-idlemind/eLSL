@@ -1,0 +1,453 @@
+// $Inf and $NaN -- eLSL spellings for the two float values LSL can hold and
+// standard LSL cannot write down.  See script/nonfinite.go for the design and
+// C66 for the request.
+//
+// The load-bearing measurement is that SL accepts an overflowing decimal
+// literal as a GLOBAL initializer.  It was re-measured live for this change,
+// through LOCAL/slrun/inworld, in Haut Quai on 2026-08-06:
+//
+//     float P = 1e3000;      llOwnerSay((string)P)    ->  Infinity
+//     float N = -1e3000;     llOwnerSay((string)N)    ->  -Infinity
+//                            llList2CSV([P, N])       ->  inf, -inf
+//
+// compiled=true.  So $Inf needs no runtime construction at all: it is a float
+// literal, and FloatConstant.String already knows to print the literal spelling
+// at global scope and the cast spelling in a body (test-global-init-infinity
+// pins both).  $NaN has no literal spelling anywhere, and is an alias for a
+// global elslc declares and assigns at init time.
+
+// ------------------------------------------------------------------- $Inf
+
+// $Inf in a global initializer emits the overflowing literal, because a cast is
+// a syntax error in that position (measured, test-global-init-infinity).  The
+// touch_start keeps the globals alive past the optimizer.
+NAME:	$Inf and -$Inf as global initializers
+INPUT:
+	float P = $Inf;
+	float N = -$Inf;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)P + "/" + (string)N);
+	    }
+	    touch_start(integer n) {
+	        P = (float)n;
+	        N = (float)n;
+	    }
+	}
+OUTPUT:
+	float P = 1e3000;
+
+	float N = -1e3000;
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)P + "/" + (string)N);
+	    }
+	    touch_start(integer n) {
+	        P = (float)n;
+	        N = (float)n;
+	    }
+	}
+
+// In a function body a cast IS legal, and it is what FloatConstant prints
+// there.  -$Inf needs no special case: the grammar's unary-minus fold negates
+// the FloatConstant, and IEEE negation of an infinity is exact -- which is what
+// the RESULT below actually checks, since -Infinity is not what a lost sign or
+// a saturating negation would give.
+NAME:	$Inf in a function body, and -$Inf folds exactly
+INPUT:
+	default {
+	    state_entry() {
+	        float p = $Inf;
+	        float n = -$Inf;
+	        llOwnerSay("A=" + (string)p);
+	        llOwnerSay("B=" + (string)n);
+	        llOwnerSay("C=" + (string)(p == p));
+	        llOwnerSay("D=" + (string)(n < 0.0));
+	        llOwnerSay("E=" + (string)(p + n == p + n));
+	        llOwnerSay("F=" + llList2CSV([p, n]));
+	    }
+	}
+RESULT:
+	A=Infinity
+	B=-Infinity
+	C=1
+	D=1
+	E=0
+	F=inf, -inf
+
+// $Inf inside global aggregates, both of which SL's global grammar takes when
+// the element is a literal.
+NAME:	$Inf inside a global list and vector
+INPUT:
+	list L = [$Inf, -$Inf];
+	vector V = <$Inf, 0.0, -$Inf>;
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(L) + (string)V);
+	    }
+	    touch_start(integer n) {
+	        L = [(float)n];
+	        V = <(float)n, 0.0, 0.0>;
+	    }
+	}
+OUTPUT:
+	list L = [1e3000, -1e3000];
+
+	vector V = <1e3000, 0, -1e3000>;
+
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(L) + (string)V);
+	    }
+	    touch_start(integer n) {
+	        L = (list)((float)n);
+	        V = <(float)n, 0, 0>;
+	    }
+	}
+
+// ------------------------------------------------------------------- $NaN
+
+// The shape of the whole feature: the declaration elslc adds, and the order the
+// two assignments run in.  `__NaN = (float)"nan";` MUST come before `G = __NaN;`
+// -- the reverse leaves G at zero, silently, which is exactly what a hand-written
+// `$init` block does (HoistNonConstGlobalInits puts its own block ahead of the
+// author's), and is why this is not spelled with one.
+//
+// The order is not luck: the declaration is PREPENDED to the globals, so it is
+// the first hoisted initializer and no user initializer reading it is a forward
+// reference.  See the "declared before" case below for the half of that which a
+// reordering would break.
+NAME:	a $NaN global becomes a declaration plus an ordered init
+INPUT:
+	float G = $NaN;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)G);
+	    }
+	    touch_start(integer n) {
+	        G = (float)n;
+	    }
+	}
+OUTPUT:
+	float __NaN;
+
+	float G;
+
+	default {
+	    state_entry() {
+	        __NaN = (float)"nan";
+	        G = __NaN;
+	        llOwnerSay((string)G);
+	    }
+	    touch_start(integer n) {
+	        G = (float)n;
+	    }
+	}
+
+// Every global that reads $NaN is assigned after __NaN is, including one that
+// also reads an earlier global -- so orderHoistedInits is sequencing three
+// initializers here, not two, and the user's own dependency (B on A) survives.
+NAME:	several globals read $NaN and all are ordered after it
+INPUT:
+	float A = $NaN;
+	float B = A;
+	float C = $NaN;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)A + (string)B + (string)C);
+	    }
+	    touch_start(integer n) {
+	        A = (float)n;
+	        B = (float)n;
+	        C = (float)n;
+	    }
+	}
+OUTPUT:
+	float __NaN;
+
+	float A;
+
+	float B;
+
+	float C;
+
+	default {
+	    state_entry() {
+	        __NaN = (float)"nan";
+	        A = __NaN;
+	        B = A;
+	        C = __NaN;
+	        llOwnerSay((string)A + (string)B + (string)C);
+	    }
+	    touch_start(integer n) {
+	        A = (float)n;
+	        B = (float)n;
+	        C = (float)n;
+	    }
+	}
+
+// Why the declaration is PREPENDED rather than appended, in the one shape where
+// it shows.  orderHoistedInits reorders hoisted initializers only when it can
+// prove the reordering invisible, and refuses outright when a forward reference
+// crosses an initializer with side effects:
+//
+//	E3014: global initializer for g reads __NaN, which is declared later;
+//	       move __NaN above it
+//
+// which is what this case reports if the declaration goes last -- an instruction
+// the author cannot follow, about a name they did not write, on a script that is
+// perfectly reasonable.  Prepended, __NaN is never a forward reference and the
+// reordering machinery is never asked.
+NAME:	a side-effecting global initializer may still read $NaN
+INPUT:
+	float g = llGetAndResetTime() + $NaN;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g);
+	    }
+	    touch_start(integer n) {
+	        g = (float)n;
+	    }
+	}
+OUTPUT:
+	float __NaN;
+
+	float g;
+
+	default {
+	    state_entry() {
+	        __NaN = (float)"nan";
+	        g = llGetAndResetTime() + __NaN;
+	        llOwnerSay((string)g);
+	    }
+	    touch_start(integer n) {
+	        g = (float)n;
+	    }
+	}
+
+// The value $NaN actually delivers, at runtime, in a global and in a local.
+// `n != n` is the only test that distinguishes a NaN from every other float, so
+// it is the one that matters: a fold that turned $NaN into 0.0 would still print
+// something for (string), but D and E would be 0.
+NAME:	$NaN is a real NaN at runtime, global and local
+INPUT:
+	float G = $NaN;
+	default {
+	    state_entry() {
+	        float l = $NaN;
+	        llOwnerSay("A=" + (string)G);
+	        llOwnerSay("B=" + (string)l);
+	        llOwnerSay("C=" + llList2CSV([G, l]));
+	        llOwnerSay("D=" + (string)(G != G));
+	        llOwnerSay("E=" + (string)(l != l));
+	        llOwnerSay("F=" + (string)(G == 0.0));
+	        llOwnerSay("G=" + (string)(G > 0.0));
+	        llOwnerSay("H=" + (string)(-$NaN));
+	    }
+	}
+RESULT:
+	A=NaN
+	B=NaN
+	C=nan, nan
+	D=1
+	E=1
+	F=0
+	G=0
+	H=NaN
+
+// The $no_fold barrier on the synthesized initializer, pinned.  Without it
+// constEval folds `(float)"nan"` to a NaN FloatConstant, the folder propagates
+// that through __NaN into every reader, and this case emits `llOwnerSay("NaN")`
+// -- with the global initializer of a script like the one above becoming exactly
+// the NaN literal E3034 exists to refuse.  A folded $NaN is visible here as the
+// (string) cast disappearing.
+NAME:	$NaN does not fold into its readers
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)$NaN);
+	    }
+	}
+OUTPUT:
+	float __NaN;
+
+	default {
+	    state_entry() {
+	        __NaN = (float)"nan";
+	        llOwnerSay((string)__NaN);
+	    }
+	}
+
+// A script with no state_entry at all still gets one: CheckInit synthesizes the
+// handler when there are init blocks and none to put them in.
+NAME:	$NaN in a script with no state_entry
+INPUT:
+	float G = $NaN;
+	default {
+	    touch_start(integer n) {
+	        llOwnerSay((string)G);
+	    }
+	}
+OUTPUT:
+	float __NaN;
+
+	float G;
+
+	default {
+	    touch_start(integer n) {
+	        llOwnerSay((string)G);
+	    }
+	    state_entry() {
+	        __NaN = (float)"nan";
+	        G = __NaN;
+	    }
+	}
+
+// A feature nobody uses must cost nothing.  $NaN appears only in a function
+// nothing calls, so the function goes, and the declaration and its assignment go
+// with it: the output is what this script compiles to with no $NaN in it at all.
+NAME:	an unused $NaN leaves nothing behind
+INPUT:
+	float dead() {
+	    return $NaN;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	    }
+	}
+
+// ------------------------------------------------- the global behind $NaN
+
+// $NaN is an alias for a global, and the alias makes that global spellable, so
+// a write to it would quietly change what every later $NaN means.
+NAME:	the $NaN global cannot be assigned
+INPUT:
+	default {
+	    state_entry() {
+	        __NaN = 1.0;
+	        llOwnerSay((string)$NaN);
+	    }
+	}
+ERROR:
+	__NaN cannot be assigned
+
+// A LOCAL of the same name is the dangerous one: the ordinary redeclaration
+// check looks only at the scope being added to, so this would SHADOW the global
+// and make the $NaN below it read an uninitialized local -- silently, and with
+// the right type.
+NAME:	a local cannot shadow the $NaN global
+INPUT:
+	default {
+	    state_entry() {
+	        float __NaN = 3.0;
+	        llOwnerSay((string)$NaN);
+	    }
+	}
+ERROR:
+	is the global $NaN reads
+
+NAME:	a parameter cannot shadow the $NaN global
+INPUT:
+	f(float __NaN) {
+	    llOwnerSay((string)($NaN + __NaN));
+	}
+	default {
+	    state_entry() {
+	        f(1.0);
+	    }
+	}
+ERROR:
+	is the global $NaN reads
+
+// Both rules are OFF in a script that never wrote $NaN, and that is what keeps
+// elslc idempotent: its own output declares `float __NaN;` and assigns it in
+// state_entry, and contains no `$NaN` -- no `$` at all -- so recompiling that
+// output must work.  Here the name is just a name.
+NAME:	__NaN is an ordinary name in a script that does not use $NaN
+INPUT:
+	float __NaN = 3.0;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)__NaN);
+	    }
+	    touch_start(integer n) {
+	        __NaN = (float)n;
+	    }
+	}
+OUTPUT:
+	float __NaN = 3.0;
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)__NaN);
+	    }
+	    touch_start(integer n) {
+	        __NaN = (float)n;
+	    }
+	}
+
+// ---------------------------------------------------------------- refusals
+
+// Both spellings are eLSL extensions by their '$', so standard mode refuses
+// them at the lexer, as it refuses every other $ keyword.
+NAME:	standard mode refuses $Inf
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        llOwnerSay((string)$Inf);
+	    }
+	}
+ERROR:
+	$ keywords not allowed in standard mode
+
+NAME:	standard mode refuses $NaN
+INPUT:
+	#pragma standard
+	default {
+	    state_entry() {
+	        llOwnerSay((string)$NaN);
+	    }
+	}
+ERROR:
+	$ keywords not allowed in standard mode
+
+// --pp returns before Translate, so the declaration $NaN needs is never added
+// and the LValue would print as a bare `__NaN` that nothing declares.  Refused,
+// which is what this pass is for; before it was, the verify-output guard turned
+// it into "internal error: generated code failed to re-parse: __NaN: undefined".
+NAME:	pretty-print refuses $NaN rather than emitting an undeclared name
+INPUT:
+	#pragma pretty-print
+	default {
+	    state_entry() {
+	        llOwnerSay((string)$NaN);
+	    }
+	}
+ERROR:
+	$NaN has no source form the pretty-printer can emit
+
+// The hand-written cast stays refused -- the emitted text really is a syntax
+// error in SL (T26) -- and the diagnostic now names the spelling that works
+// instead of telling the author to restructure their script.
+NAME:	a hand-written NaN global is still refused, and names $NaN
+INPUT:
+	float BAD = (float)"nan";
+	default {
+	    state_entry() {
+	        llOwnerSay((string)BAD);
+	    }
+	    touch_start(integer n) {
+	        BAD = (float)n;
+	    }
+	}
+ERROR:
+	write $NaN, which elslc assigns at state_entry

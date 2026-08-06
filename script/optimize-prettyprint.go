@@ -118,6 +118,22 @@ func unprintable(n Node) string {
 		if t.Inlined {
 			return "$inline " + t.Name + "()"
 		}
+	case *LValue:
+		// `$NaN` is a read of a global elslc declares (nonfinite.go), and the
+		// declaration is added by Translate, which --pp does not run.  So the
+		// LValue prints as the bare name `__NaN` with nothing declaring it and
+		// the --pp output does not compile -- which showed up, before this arm
+		// existed, as the verify-output guard's "internal error: generated code
+		// failed to re-parse: __NaN: undefined".  A construct --pp cannot render
+		// is refused here rather than emitted broken; that is what this pass is
+		// for.
+		//
+		// Gated on the script having actually used `$NaN`: `__NaN` is otherwise
+		// an ordinary identifier a script is entitled to use, and --pp prints
+		// that one perfectly well.
+		if t.Name == nanGlobalName && t.yy.lex != nil && t.yy.lex.nanDecl != nil {
+			return nanKeyword
+		}
 	}
 	return ""
 }

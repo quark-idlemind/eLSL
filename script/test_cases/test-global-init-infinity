@@ -500,10 +500,14 @@ INPUT:
 ERROR:
 	L: NaN cannot be represented as a global initializer
 
-// The remedy the diagnostic names, spelled out: an uninitialized global assigned
-// in a function body is legal LSL, and the cast is legal there.  The value stays
-// in the assignment rather than being propagated into the string: the fold
-// refuses to carry a non-finite constant across.
+// An uninitialized global assigned in a function body is legal LSL, and the cast
+// is legal there.  The value stays in the assignment rather than being propagated
+// into the string: the fold refuses to carry a non-finite constant across.
+//
+// This used to be the remedy E3034 named.  It is still correct and still
+// compiles; the message now names `$NaN` instead, which gets the same value
+// without the author having to restructure anything (C66,
+// test-nonfinite-constants).
 NAME:	a NaN assigned in a function body is accepted
 INPUT:
 	float BAD_FLOAT;
