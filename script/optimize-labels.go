@@ -392,6 +392,65 @@ func (s *Script) ElideDeadLabels() {
 	})
 }
 
+// switchSurvived is the panic value FixBreaks' *Switch arm raises.  It is a TYPE
+// rather than the string "There should be no switches" it used to raise, for the
+// reasons breakSurvived gives: nothing in this package recovers it, so it
+// arrives at Translate's `default:` arm and is re-raised as a genuine crash, and
+// a raw string cannot be told apart from an unrelated panic carrying the same
+// text.  Reaching the arm is a COMPILER BUG.
+//
+// # Why the arm has to stay
+//
+// Deleting it does not leave nothing: the loop would fall through the *Switch
+// and keep climbing, find the next enclosing *For/*Do/*While, and retarget a
+// $break that belongs to the switch to the LOOP's label instead.  That is
+// exactly the silent miscompile T15 found and Switch.retargetBreaks now
+// prevents -- "the statements after the switch never ran".  An assert is the
+// only correct handling here, because there is no correct rewriting.
+//
+// # Why it cannot be reached
+//
+// Two independent fatal checks stand between the last *Switch and this pass, and
+// Translate runs them in this order (Script.Translate):
+//
+//   - ExpandSwitchAndSlice replaces every *Switch with its expansion.  Its one
+//     non-replacing path -- a *Switch whose parent is not a *Block -- reports
+//     E7016 and leaves the node alone; E7016 sets lex.fatal, so that pass's own
+//     deferred bailOnFailure raises bail at its end and Translate returns false.
+//     Optimize never runs and neither does FixBreaks.
+//   - CheckSwitchesAndSlices runs immediately before FixBreaks and reports E7008
+//     "unexpanded switch" for any *Switch still in the tree, which bails the same
+//     way.  So even a *Switch that ExpandSwitchAndSlice failed to replace
+//     WITHOUT reporting (Replace's own failure reports E7035, but the return
+//     value is dropped at that call site) is caught one line before this pass.
+//
+// Nothing mints a *Switch in between: the constructors are the grammar's
+// `$switch` production, long past by then, and Clone, whose callers between the
+// two are ExpandLeftToRight and the Check* passes -- none of which can clone a
+// node that no longer exists.
+//
+// Nothing hides one from the walk either, and the argument is cheaper here than
+// it was for breakSurvived: ExpandSwitchAndSlice, CheckSwitchesAndSlices and
+// FixBreaks all walk with s.Walk from the Script root, so the three see exactly
+// the same set of nodes.  A *Switch this pass can reach is one the other two
+// could reach as well.
+//
+// Measured as well as argued, the same way breakSurvived was: an instrumented
+// build that counts *Switch nodes in the tree at FixBreaks entry, and reports
+// instead of panicking in the arm, saw zero of both over the whole ./script
+// suite (13457 compiles) and over the 984 files of the /Users/prb/src.lsl
+// corpus (865 of which reach FixBreaks).
+type switchSurvived struct{ at yySymType }
+
+// Error makes the crash say what happened; Go prints a panic value's Error()
+// when it has one, rather than the bare value.
+func (s switchSurvived) Error() string {
+	return fmt.Sprintf("internal error: %s:%d:%d: a $break inside an unexpanded "+
+		"$switch reached FixBreaks; ExpandSwitchAndSlice replaces every $switch "+
+		"and CheckSwitchesAndSlices refuses any that is left, so this is a "+
+		"compiler bug", s.at.file, s.at.line, s.at.column)
+}
+
 func (s *Script) FixBreaks() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
@@ -435,7 +494,10 @@ func (s *Script) FixBreaks() {
 				Replace(b, &Jump{Name: t.Label})
 				return true
 			case *Switch:
-				panic("There should be no switches")
+				// Unreachable; see switchSurvived for the proof, for why this
+				// is a panic rather than a diagnostic, and for why the arm
+				// cannot simply be deleted.
+				panic(switchSurvived{at: b.yy})
 			}
 		}
 		b.yy.Errorf(E4040, "$break not in for, do, while, or $switch")

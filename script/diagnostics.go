@@ -243,7 +243,7 @@ const (
 	E4038 = 4038 // optimize-init.go  $init for unknown function %s
 	E4039 = 4039 // optimize-init.go  $init for non-function function %s
 	E4040 = 4040 // optimize-labels.go  $break not in for, do, while, or $switch
-	E4041 = 4041 // optimize-states.go  state %s: a global function may not change state here -- SL accept...
+	E4041 = 4041 // optimize-states.go  internal error: state %s: a state change in a global function reac...
 	E4042 = 4042 // optimize-stencil.go  %s is not a stencil declared above this instantiation
 	E4043 = 4043 // optimize-stencil.go  default for stencil formal %s must be a constant
 	E4044 = 4044 // optimize-stencil.go  unmarked declaration %s in a stencil body (members are declared as...
@@ -366,6 +366,7 @@ const (
 	E7041 = 7041 // types_util.go  cannot slice %v
 	E7042 = 7042 // lslparse.go  panic while re-checking generated code: %v
 	E7043 = 7043 // lslparse.go  source attribution failed, so the position ...
+	E7044 = 7044 // optimize.go  optimizer loop %d did not converge after %d iterations over %s
 )
 
 // 90xx  lexical

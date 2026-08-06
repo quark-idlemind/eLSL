@@ -62,9 +62,18 @@ func (s *Script) WalkStates(fn func(Node)) {
 	// epoch's value, so isReached() is automatically false on entry.
 	s.lexer.reachEpoch++
 
+	// fn is the sweep's observation hook: sweep calls it for every node it
+	// reaches, before marking it.  Assigning it here is the whole of the
+	// producer end -- the consumer end in sweep was already written, so for as
+	// long as this line was missing WalkStates took a callback that read as a
+	// working one and dropped it.  All three call sites in Optimize pass nil, so
+	// wiring it changes nothing they do; what it buys is the "which nodes did
+	// the sweep reach" question, which T15 and C63 each had to answer by
+	// patching the compiler because the parameter did not work.
 	w := &walker{
 		funcs:  map[string]*Function{},
 		states: map[string]*State{},
+		fn:     fn,
 	}
 
 	if globals := s.Globals; globals != nil {

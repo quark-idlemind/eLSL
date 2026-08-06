@@ -388,6 +388,76 @@ func (s *Script) Translate() (okay bool) {
 	return true
 }
 
+// optimizeLoopLimit is how many times a fixpoint loop may run its pass list
+// before the compiler gives up on reaching a fixpoint.  Three loops share it:
+// Optimize's two, and resolveUsedRound's (optimize-used.go), which C63 did not
+// know about.
+//
+// The headroom is large but the limit is NOT unreachable.  Measured: over the
+// whole ./script suite (13457 compiles) the deepest script takes 8 iterations of
+// the first loop and 4 of the second; over the 984 files of the
+// /Users/prb/src.lsl corpus, 6 and 2.  A script that reverses the declaration
+// order of a chain of constant-folding globals -- which eLSL supports and
+// README.md documents -- needs one iteration per link and reaches the limit at
+// 48 links.  See loopDidNotConverge.
+const optimizeLoopLimit = 50
+
+// loopDidNotConverge refuses the compile when a fixpoint loop hits
+// optimizeLoopLimit.  It does not return.
+//
+// `loop` names the loop for the reader, and is a STRING rather than the number
+// C63 asked for because the third caller is not numbered: "1", "2" and "the
+// $used resolution round" all have to read naturally in the same sentence.
+//
+// # Why a diagnostic and not a panic
+//
+// This used to be panic("looping"), which named neither the loop nor the script
+// and left the reader a Go stack trace -- preceded, since T6, by hintVerifyTree's
+// advice to re-run with -P verify-tree, which is about a CORRUPTED TREE and has
+// nothing to say about non-convergence.  So the loudest thing the compiler said
+// about it pointed the wrong way.
+//
+// # Why FATAL and not a warning that stops optimizing
+//
+// The tempting alternative -- stop iterating, emit what the tree currently holds
+// -- is unsafe, and it is unsafe for a specific reason rather than a general
+// nervousness.  Some of what the loop does is not optimization at all but
+// REQUIRED LOWERING: Rewrite's fixNotPrefix and fixBoolBinop turn eLSL's `!` and
+// `&&`/`||` on non-integer operands into forms SL will accept, and the
+// llChar(0) refusal is the same shape.  Optimize's no-optimize branch calls
+// LowerNotPrefixes, LowerBoolBinops and LowerCharZero by hand for exactly that
+// reason, and the comments there record what leaking one costs: SL rejects the
+// upload with "Type mismatch" (C12, C17, C19).  A pass can create work for
+// another one -- inlining substitutes a constant into a callee's llChar(n) --
+// so `s.changed` still being true at the limit means a required lowering may
+// still be outstanding.  Emitting then is the silent-wrong-output failure this
+// compiler ranks worst.
+//
+// Refusing is not free either: the input that reaches the limit today is legal,
+// so this refuses a script elslc ought to compile.  That is the lesser evil only
+// because the message names a remedy that WORKS -- --noopt compiles the same
+// script, correctly, by skipping the loop entirely -- and because the behaviour
+// it replaces was a crash, which refuses the script too and says nothing.
+func (s *Script) loopDidNotConverge(loop string) {
+	// Naming the SCRIPT is half the point of the change, and s.yy cannot do it:
+	// the Script node's position is in the built-in "$test functions$" preamble
+	// rather than in the user's file -- checked, on all 865 corpus compiles that
+	// got this far.  lex.basePath is the main file.  There is no source LINE to
+	// blame, because the claim is about the whole compile and not about one
+	// statement, so the position stays 0:0; Error.String prints "path:0:0",
+	// which is the standard prefix every consumer already knows how to read, so
+	// the message body does not repeat the path.
+	yy := s.yy
+	yy.file, yy.line, yy.column = s.lexer.basePath, 0, 0
+	yy.Errorf(E7044, "internal error: optimizer loop %s did not converge on this "+
+		"script after %d iterations (loop 1 has run %d pass(es), loop 2 %d).  "+
+		"This is a compiler bug, not an error in the script: compiling with "+
+		"--noopt (or `#pragma no-optimize`) skips the optimizer and produces a "+
+		"correct, unoptimized script.  Please report this one",
+		loop, optimizeLoopLimit, s.lexer.passes1, s.lexer.passes2)
+	panic(bail)
+}
+
 func (s *Script) Optimize() {
 	defer s.TraceIn()()
 	defer s.guardBail()()
@@ -425,8 +495,8 @@ func (s *Script) Optimize() {
 	for s.changed {
 		s.lexer.passes1++
 		cnt++
-		if cnt > 50 {
-			panic("looping")
+		if cnt > optimizeLoopLimit {
+			s.loopDidNotConverge("1")
 		}
 		s.changed = false
 		s.Optimize1()
@@ -457,8 +527,8 @@ func (s *Script) Optimize() {
 	for s.changed {
 		s.lexer.passes2++
 		cnt++
-		if cnt > 50 {
-			panic("looping")
+		if cnt > optimizeLoopLimit {
+			s.loopDidNotConverge("2")
 		}
 
 		s.changed = false

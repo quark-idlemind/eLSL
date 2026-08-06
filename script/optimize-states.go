@@ -53,16 +53,56 @@ import "strings"
 //     optimizer folds `if (1) { state two; }` down to a bare `state two;` --
 //     the script elslc is about to emit is one SL will refuse, and this is
 //     where that is caught instead of at upload.
+//
+// # Why the unshielded arm no longer speaks to the author
+//
+// E4041's wording used to name a remedy ("SL accepts it only inside an if
+// (without else) or a loop body; or mark the function $inline").  No author can
+// ever have read it: ShieldStateChanges runs IMMEDIATELY before this check on
+// both paths (Script.Optimize, in the no-optimize branch and at the tail) and
+// wraps every unshielded state change in `if (1) { ... }`, after which
+// shieldedFromStateCheck is true for all of them.  Both passes ask the SAME
+// predicate about the SAME nodes, reached by the same two walks, so the sets
+// cannot differ.  Its one non-wrapping path -- a failed Replace -- reports
+// E7023, which is fatal, so its own deferred bailOnFailure bails before this
+// pass runs at all.
+//
+// Measured, not only argued: an instrumented build reporting each firing saw
+// ZERO over the whole ./script suite -- which does exercise the shielding, 21
+// wrappers applied -- and zero over the 984 files of the /Users/prb/src.lsl
+// corpus.  There is no test for it anywhere either.
+//
+// Retiring the code was the other option and is the wrong one: this arm is the
+// only thing standing between a shielding failure and an upload SL refuses,
+// which is the job the section above says this check exists to do.  What was
+// wrong was the CATEGORY, not the check -- a message that blames the author for
+// a state a transformation put the tree in.  So it is now an internal-invariant
+// assert, and it is tested as one (TestCheckStatesUnshieldedIsInternal) by
+// unshielding a wrapped state change by hand, which is the only way in.
 func (s *Script) CheckStates() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
-	if s.States == nil {
-		return
-	}
 
+	// No early return on a state-less script.  It used to bail on
+	// `s.States == nil`, which made E1025 -- "state X is not defined" -- depend
+	// on whether the file happened to declare a `default` state, and suppressed
+	// it entirely for the one input where it is most certainly true: a file with
+	// no states at all, where EVERY `state X;` names something undefined.  T31's
+	// repro, `f() { state two; }`, came back from Parse with no error, no
+	// warning and a populated Result.Script.  An empty table means nothing is
+	// defined; that is an answer, not a reason to skip the question.
+	//
+	// This is only HALF of what T31 asks for.  "An LSL script must have at least
+	// a default state" is a different claim -- it is about the file being a
+	// whole script rather than a fragment -- and `script/` still has no way to
+	// know which it was handed (386 of this suite's own INPUT blocks are
+	// state-less fragments), so that half stays in cmd/elslc until there is a
+	// flag for it.  Filed separately.
 	defined := map[string]bool{}
-	for _, st := range s.States.States {
-		defined[st.Name] = true
+	if s.States != nil {
+		for _, st := range s.States.States {
+			defined[st.Name] = true
+		}
 	}
 
 	check := func(body *Block, inFunction bool) {
@@ -79,7 +119,14 @@ func (s *Script) CheckStates() {
 				return true
 			}
 			if inFunction && !shieldedFromStateCheck(sw, chain) {
-				sw.yy.Errorf(E4041, "state %s: a global function may not change state here -- SL accepts it only inside an if (without else) or a loop body; or mark the function $inline", sw.Name)
+				// An assert about ShieldStateChanges, NOT advice to the author;
+				// see "Why the unshielded arm no longer speaks to the author"
+				// above.
+				sw.yy.Errorf(E4041, "internal error: state %s: a state change in a "+
+					"global function reached the final tree unshielded, and the script "+
+					"about to be emitted is one SL refuses to compile.  "+
+					"ShieldStateChanges runs immediately before this check and wraps "+
+					"every one of them, so this is a compiler bug", sw.Name)
 			}
 			return true
 		})

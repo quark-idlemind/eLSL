@@ -12,6 +12,48 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **`state two;` with no state in the file is reported.**  `CheckStates`
+  returned early when a script declared no states at all, so whether E1025
+  ("state two is not defined") was reported depended on whether the file
+  happened to also declare a `default` state.  A file that is nothing but
+  `f() { state two; }` came back from the library with no error, no warning and
+  a compiled script.  An empty state table means nothing is defined, which is an
+  answer:
+
+  ```
+  was:  (nothing; exit 0 under --errors, with the lowered function printed)
+  now:  f.lsl:1:6 E1025: state two is not defined
+  ```
+
+  `elslc` still says "no states defined; an LSL script must have at least a
+  default state" for a file that references no state at all -- that half is
+  about the file being a whole script rather than a fragment, and the library is
+  handed fragments (include files, `--cxref` input) all the time.
+
+- **The compiler no longer crashes when the optimizer cannot converge.**  Two
+  fixpoint loops -- three, counting `$used` resolution -- gave up after 50
+  iterations by raising `panic("looping")`, which named neither the loop nor the
+  script and printed a Go stack trace, preceded by advice to re-run with
+  `-P verify-tree` that has nothing to do with non-convergence.  It is now a
+  fatal diagnostic (E7044) naming the loop, the script, the pass counts and a
+  remedy that works:
+
+  ```
+  chain.lsl:0:0 E7044: internal error: optimizer loop 1 did not converge on this
+  script after 50 iterations (loop 1 has run 51 pass(es), loop 2 0).  This is a
+  compiler bug, not an error in the script: compiling with --noopt (or
+  `#pragma no-optimize`) skips the optimizer and produces a correct,
+  unoptimized script.  Please report this one
+  ```
+
+  Fatal rather than "stop optimizing and emit what we have", because part of
+  what the loop does is required LOWERING rather than optimization, so a tree
+  taken at the limit may still hold an eLSL construct SL will not accept.
+
+  It is reachable, and one way in is filed as a defect of its own: a chain of
+  globals in reverse declaration order resolves one link per iteration, so 48 of
+  them exhaust the limit.  47 compile.
+
 - **A `$const` initializer only has to be constant, not to reduce to a
   literal.**  `$const A = 512.0 / 303.0;` was refused as "consts must be
   constants".  The arithmetic folds; what it folds to is a double that no

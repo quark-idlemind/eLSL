@@ -282,12 +282,23 @@ fold miscompiles -- e.g. `llList2List((list)tA() + tB() + 99, 0, 1)` evaluated
 `B, A` but the naive fold `[tA(), tB()]` evaluates `A, B`.
 
 The guard is `replaceCallWithList`: it bails when the rebuilt list holds `>= 2`
-side-effecting elements.  This is exactly the threshold `rewriteListLiteral`
-uses to decide whether it may turn a literal back into a chain, so a result
-that passes the guard is later re-emitted as a chain and its original
-right-to-left order is restored.  The separate per-case `hasSideEffect` guards
-on *dropped* elements remain necessary -- they prevent losing a dropped
-element's effect entirely, which the reorder guard does not cover.
+side-effecting elements, and when the ONE side-effecting element it does allow
+fails `listElemReorderSafe`.  Both halves are `rewriteListLiteral`'s, applied
+here for the same reason -- see the mirror image below.
+
+Do NOT read the safety of the one-element case as "the later pass turns the
+literal back into a chain anyway, restoring the original order".  It used to say
+that, and it stopped being true in 2026-08: `rewriteListLiteral` now also keeps
+the literal on SIZE grounds (S19, next section), so a result that passes both
+reorder guards may well be EMITTED as a literal, left to right.  What makes that
+sound is the guards themselves and nothing else -- with at most one side effect
+and `listElemReorderSafe` satisfied, neither order is observable.  A guard whose
+justification is another pass's behaviour is a guard that a change to that pass
+can silently invalidate; these two do not depend on it.
+
+The separate per-case `hasSideEffect` guards on *dropped* elements remain
+necessary -- they prevent losing a dropped element's effect entirely, which the
+reorder guard does not cover.
 
 The mirror image lives in `rewriteListLiteral`, which turns literals into
 chains: reversing two or more side-effecting elements is observable, so it
@@ -907,9 +918,10 @@ evaluated where it stands, so the expression lands exactly where the call was.
 **Substitute at the element, never at the clause.**  Writing to a fixed index --
 or to the `*For` slot -- moves work between clauses: pinning the write to index
 0 of `i++, bump()` drops the `i++`, and the loop never terminates.  That is
-caught at COMPILE time, by `Script.Optimize`'s fixpoint guard (`panic("looping")`
-in optimize.go) rather than by anything in the simulator -- non-convergence
-shows up while rewriting the tree, before a run.
+caught at COMPILE time, by `Script.Optimize`'s fixpoint guard (`E7044`, from
+`loopDidNotConverge` in optimize.go -- it was a bare `panic("looping")` until
+2026-08) rather than by anything in the simulator: non-convergence shows up
+while rewriting the tree, before a run.
 
 Regressions: `test-inline-for-slots`.  The OUTPUT cases discriminate the arm;
 the RESULT cases pin init-runs-once against post-runs-every-iteration.  Note
@@ -1690,8 +1702,11 @@ switch with `$break`s:
   **not** clone an `*LValue` (it returns the node unchanged) -- use the `Clone()`
   method.  Same invariant as `Range.Expand`'s per-slot `Clone()`.
 
-A third rule, found while settling whether `panic("break")` in the reachability
-sweep was reachable (T15) and belonging to the same walk:
+A third rule, found while settling whether the reachability sweep's `*Break` arms
+were reachable (T15) and belonging to the same walk.  Those arms raise
+`breakSurvived` (`optimize-elide.go`), which is where the unreachability proof
+is written; they raised the bare string `"break"` when T15 was filed, so that is
+what the older notes call them:
 
 - **A `$break` belongs to the IMMEDIATELY enclosing loop or switch** (BNF.md
   5.4), so `Switch.retargetBreaks` must take its own and only its own.  Both
@@ -2854,6 +2869,40 @@ Before submitting any change to the optimizer:
 | Side effect did not run                | A `Replace(t, subtree)` where `subtree` does not include the SE branch |
 | Float printed as int (`"1"` vs `"1.000000"`) | `mathFloat` / `floatTypeObserved` missed a context |
 | Optimized identifier missing definition | `f.Inlined` makes `String()` return `""` — the AST still has the def, only the printer hides it |
+| `E7044`, "optimizer loop N did not converge" | A pass sets `s.changed` without making progress, or makes only ONE step of progress per iteration — see below |
+
+### When a fixpoint loop gives up (E7044)
+
+`Optimize`'s two loops run their pass lists until nothing sets `s.changed`, and
+stop at `optimizeLoopLimit` (50) iterations.  Hitting the limit is a compiler
+defect, and `loopDidNotConverge` refuses the compile rather than emitting.
+
+The refusal is FATAL on purpose, and the reasoning is worth keeping because the
+tempting alternative looks safe.  Emitting the tree as it stands at the limit
+would be sound if the loop only ever OPTIMIZED -- every pass preserves
+semantics, so an under-optimized tree is still the right program.  But part of
+what the loop does is REQUIRED LOWERING: `Rewrite`'s `fixNotPrefix` and
+`fixBoolBinop` turn eLSL's `!`, `&&` and `||` on non-integer operands into forms
+SL accepts, and the no-optimize branch calls `LowerNotPrefixes` /
+`LowerBoolBinops` / `LowerCharZero` by hand for exactly that reason (C12, C17,
+C19).  A pass can create work for another one -- inlining substitutes a constant
+into a callee's `llChar(n)` -- so `s.changed` still being true at the limit means
+a lowering may still be outstanding, and emitting then is silent wrong output.
+
+Two shapes reach it, and they want different fixes:
+
+- **Oscillation** -- two passes undoing each other, or a pass that sets
+  `s.changed` without changing anything.  Never observed here.
+- **Linear convergence** -- a pass that makes one step of progress per
+  iteration, so the count scales with the input.  This one is real: a chain of
+  globals in REVERSE declaration order (`integer vN = v(N-1) + 1; ... integer
+  v0 = 1;`, a documented eLSL shape) resolves one link per iteration and reaches
+  the limit at 48 links.  Filed separately.
+
+Measured headroom, so a report can be judged against it: over the whole
+`./script` suite (13457 compiles) the deepest script takes 8 iterations of the
+first loop and 4 of the second; over the 984 files of `/Users/prb/src.lsl`, 6 and
+2.  Anything near 50 is a defect, not a big script.
 
 ## 11. When in Doubt
 

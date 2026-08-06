@@ -204,8 +204,14 @@ func (s *Script) resolveUsedRound() {
 	defer s.TraceIn()()
 	s.changed = true
 	for cnt := 0; s.changed; cnt++ {
-		if cnt > 50 {
-			panic("looping")
+		// The THIRD fixpoint loop with this guard, and the one C63 did not know
+		// about.  Same diagnostic as Optimize's two, named rather than numbered
+		// because this one is not "loop 1" or "loop 2" to anyone reading the
+		// message; it runs from Optimize, so panic(bail) reaches the same
+		// recover.  It keeps no pass counter of its own -- passes1/passes2 in the
+		// message are the enclosing compile's.
+		if cnt > optimizeLoopLimit {
+			s.loopDidNotConverge("the $used resolution round")
 		}
 		s.changed = false
 		s.Optimize1()
