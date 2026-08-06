@@ -399,14 +399,17 @@ func (s *Script) ElideDeadLabels() {
 // a raw string cannot be told apart from an unrelated panic carrying the same
 // text.  Reaching the arm is a COMPILER BUG.
 //
-// # Why the arm has to stay
+// # Why the arm is an assert and not a fall-through
 //
-// Deleting it does not leave nothing: the loop would fall through the *Switch
-// and keep climbing, find the next enclosing *For/*Do/*While, and retarget a
-// $break that belongs to the switch to the LOOP's label instead.  That is
-// exactly the silent miscompile T15 found and Switch.retargetBreaks now
-// prevents -- "the statements after the switch never ran".  An assert is the
-// only correct handling here, because there is no correct rewriting.
+// Not because the climb would bind the $break wrongly: a $switch does not
+// capture $break (Switch.Expand), so climbing past it to the enclosing loop is
+// exactly what the language says should happen, and deleting the arm would give
+// the right answer for the $break.  It would give it inside a tree that is
+// already broken, though -- a *Switch this far down is one that
+// ExpandSwitchAndSlice did not expand and CheckSwitchesAndSlices did not refuse,
+// and it has no lowering left to reach, so whatever is emitted for it is wrong
+// whatever the $break does.  The assert names that bug here, at the first pass
+// that can see it, instead of letting it print as "Switch statement was found".
 //
 // # Why it cannot be reached
 //
@@ -500,7 +503,7 @@ func (s *Script) FixBreaks() {
 				panic(switchSurvived{at: b.yy})
 			}
 		}
-		b.yy.Errorf(E4040, "$break not in for, do, while, or $switch")
+		b.yy.Errorf(E4040, "$break not in for, do, or while")
 		return true
 	})
 }

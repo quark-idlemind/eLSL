@@ -40,10 +40,8 @@ INPUT:
 	        $switch (k) {
 	        $case 0:
 	            llOwnerSay("zero");
-	            $break;
 	        $case llStringLength(gs[bump():2] = "Z") - 5:
 	            llOwnerSay("hit");
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n + " gs=" + gs);
 	    }
@@ -53,10 +51,10 @@ ERROR:
 	assign `bump()` to a local variable before the $switch and use that local in the case test
 
 // The other two switch modes build their arms differently, and C39 recorded
-// their exposure as INFERRED.  Measured: $ifSwitch emits independent `if`s that
-// a $break jumps past, $returnSwitch emits independent `if`s whose bodies
-// return, and in both an earlier case that matches means a later case's test is
-// never evaluated -- the same defect, and the same refusal.
+// their exposure as INFERRED.  Measured: $ifSwitch emits independent `if`s,
+// $returnSwitch emits independent `if`s whose bodies return, and in both an
+// earlier case that matches means a later case's test is never evaluated -- the
+// same defect, and the same refusal.
 NAME:	a slice-assign index in a later ifSwitch case test is refused
 INPUT:
 	integer n = 0;
@@ -68,10 +66,8 @@ INPUT:
 	        $ifSwitch (k) {
 	        $case 0:
 	            llOwnerSay("zero");
-	            $break;
 	        $case llStringLength(gs[bump():2] = "Z") - 5:
 	            llOwnerSay("hit");
-	            $break;
 	        }
 	    }
 	}
@@ -120,10 +116,8 @@ INPUT:
 	        $switch (k) {
 	        $case 1:
 	            llOwnerSay("one");
-	            $break;
 	        $case llGetListLength(arr[bump()].N = 7):
 	            llOwnerSay("hit");
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n);
 	    }
@@ -147,10 +141,8 @@ INPUT:
 	        $switch (k) {
 	        $case 0:
 	            llOwnerSay("zero");
-	            $break;
 	        $case llStringLength(gs[i:2] = "Z") - 5:
 	            llOwnerSay("hit");
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n + " gs=" + gs);
 	    }
@@ -173,10 +165,8 @@ INPUT:
 	        $switch (k) {
 	        $case llStringLength(gs[bump():2] = "Z") - 5:
 	            llOwnerSay("hit");
-	            $break;
 	        $case 99:
 	            llOwnerSay("nope");
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n + " gs=" + gs);
 	    }
@@ -197,13 +187,10 @@ INPUT:
 	        $switch (k) {
 	        $case 1:
 	            llOwnerSay("one");
-	            $break;
 	        $case 2 + 1:
 	            llOwnerSay("three");
-	            $break;
 	        $case f(9):
 	            llOwnerSay("ten");
-	            $break;
 	        }
 	    }
 	}
@@ -224,10 +211,8 @@ INPUT:
 	        $switch (k) {
 	        $case 1:
 	            llOwnerSay("one");
-	            $break;
 	        $case f():
 	            llOwnerSay("five");
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n);
 	    }
@@ -248,10 +233,8 @@ INPUT:
 	        $switch (k) {
 	        $case 1:
 	            llOwnerSay("one");
-	            $break;
 	        $case f():
 	            llOwnerSay("five");
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n);
 	    }
@@ -278,10 +261,8 @@ INPUT:
 	        $switch (k) {
 	        $case 1:
 	            llOwnerSay("one");
-	            $break;
 	        $case arr[bump()].N:
 	            llOwnerSay("hit");
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n);
 	    }
@@ -303,10 +284,8 @@ INPUT:
 	        $switch (k) {
 	        $case 1:
 	            llOwnerSay("one");
-	            $break;
 	        $case 2:
 	            s[bump():2] = "Z";
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n + " s=" + s);
 	    }
@@ -326,10 +305,8 @@ INPUT:
 	        $switch (llStringLength(gs[bump():2] = "Z")) {
 	        $case 5:
 	            llOwnerSay("five");
-	            $break;
 	        $case 6:
 	            llOwnerSay("six");
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n + " gs=" + gs);
 	    }

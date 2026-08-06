@@ -19,7 +19,8 @@ import (
 // argument in switchSurvived is structural, but this half is the half a future
 // change can break -- a new switch MODE whose expansion returns the node, an
 // early return from Expand, a lowering that rebuilds a switch.  The
-// default-only shortcut in Switch.Expand did return the node raw until T15.
+// default-only shortcut in Switch.Expand is exactly such an early return, and
+// has an input of its own below.
 //
 // The answer to the second is no as well, and TestFixBreaksSwitchArmPanicTyped
 // pins it.
@@ -35,9 +36,14 @@ import (
 // A switch with NO case at all is deliberately absent: the grammar's
 // switch_cases requires at least one, so `$switch (x) { }` is a syntax error and
 // Switch.Expand's `len(Cases) == 0 && Default == nil` arm cannot be reached.
+//
+// Only the "inside a loop" input writes a $break, and it has the loop the $break
+// belongs to: a $switch does not capture $break (Switch.Expand), so one in a
+// case with no loop around it is E4040 and the program would never get as far as
+// the invariant this file is about.
 var switchInputs = []struct{ name, src string }{
 	{"switch", `#pragma enhanced $switch $case
-		f(integer x) { $switch (x) { $case 1: llOwnerSay("a"); $break; $case 2: llOwnerSay("b"); } }
+		f(integer x) { $switch (x) { $case 1: llOwnerSay("a"); $case 2: llOwnerSay("b"); } }
 		default { state_entry() { f(1); } }`},
 	{"ifSwitch", `#pragma enhanced $ifSwitch $case
 		f(integer x) { $ifSwitch { $case (x == 1): llOwnerSay("a"); $case (x == 2): llOwnerSay("b"); } }
@@ -49,19 +55,19 @@ var switchInputs = []struct{ name, src string }{
 		f(integer x) { $switch (x) { $default: llOwnerSay("d"); } }
 		default { state_entry() { f(1); } }`},
 	{"nested", `#pragma enhanced $switch $case
-		f(integer x) { $switch (x) { $case 1: $switch (x + 1) { $case 2: llOwnerSay("a"); $break; } $break; } }
+		f(integer x) { $switch (x) { $case 1: $switch (x + 1) { $case 2: llOwnerSay("a"); } } }
 		default { state_entry() { f(1); } }`},
 	{"inside a loop", `#pragma enhanced $switch $case
 		f(integer x) { integer i; for (i = 0; i < 3; ++i) { $switch (i) { $case 1: $break; $default: llOwnerSay("d"); } } }
 		default { state_entry() { f(1); } }`},
 	{"side-effecting subject", `#pragma enhanced $switch $case
-		f() { $switch (llGetUnixTime()) { $case 1: llOwnerSay("a"); $break; $case 2: llOwnerSay("b"); } }
+		f() { $switch (llGetUnixTime()) { $case 1: llOwnerSay("a"); $case 2: llOwnerSay("b"); } }
 		default { state_entry() { f(); } }`},
 	{"constant-true ifSwitch case", `#pragma enhanced $ifSwitch $case
 		f(integer x) { $ifSwitch { $case (x == 1): llOwnerSay("a"); $case (1): llOwnerSay("b"); $default: llOwnerSay("d"); } }
 		default { state_entry() { f(1); } }`},
 	{"inline body", `#pragma enhanced $switch $case
-		$inline g(integer x) { $switch (x) { $case 1: llOwnerSay("a"); $break; $default: llOwnerSay("d"); } }
+		$inline g(integer x) { $switch (x) { $case 1: llOwnerSay("a"); $default: llOwnerSay("d"); } }
 		default { state_entry() { g(1); } }`},
 }
 

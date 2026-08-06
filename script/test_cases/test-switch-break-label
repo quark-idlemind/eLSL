@@ -1,43 +1,30 @@
-// Regression for two $switch bugs found by differential probing.
+// $switch lowering, and what $break and $continue mean inside one.
 //
-// (1) Multiple-$break label: Switch.Expand allocated a FRESH end label for every
-//     $break (s.Label = nextLabel() inside the per-break walk) but emitted only
-//     the last one, so every break except the last jumped to an UNDEFINED label
-//     -- invalid LSL that will not compile in SL and crashes the simulator. The
-//     fix allocates the end label once and routes all breaks to it.
-//
-// (2) Constant switch value crash: the switch expression node was shared by
+// (1) Constant switch value crash: the switch expression node was shared by
 //     every lowered "expr == case" comparison (one Node in many AST slots). When
 //     the value was a write-once constant, CheckVars const-propagated into the
 //     shared node and Replace panicked ("Replace *LValue, *IntConstant (N == M)
 //     failed"). The fix clones the expression at each comparison (Case.ExpandWith).
 //
-// These run as RESULT dual-runs: the unoptimized path executes the lowered
-// jumps/labels directly, so a regression of (1) faults the simulator and a
-// regression of (2) panics the optimizer -- both now surface as failures.
-
-NAME: switch value-mode with a break in every case reaches each case
-INPUT:
-	#pragma enhanced $switch $case
-	check(integer x) {
-	    $switch (x) {
-	        $case 1: llOwnerSay("one"); $break;
-	        $case 2: llOwnerSay("two"); $break;
-	        $case 3: llOwnerSay("three"); $break;
-	    }
-	}
-	default {
-	    state_entry() {
-	        check(2);
-	        check(1);
-	        check(3);
-	        check(9);
-	    }
-	}
-RESULT:
-	two
-	one
-	three
+// (2) $switch is a GO-STYLE switch: no fallthrough, so only the first matching
+//     case runs -- and therefore $switch does NOT capture $break. $break and
+//     $continue apply to the immediately enclosing LOOP, never to a switch
+//     (BNF.md 5.4). A $break at the end of a case would be redundant with the
+//     end of the case, so capturing it would buy only the ability to skip the
+//     rest of a case -- which an `if` already says -- at the price of making
+//     "leave the enclosing loop from inside a switch" unwritable, eLSL having no
+//     labelled break to say it any other way.
+//
+//     Nothing in Switch.Expand implements that: ExpandSwitchAndSlice runs before
+//     FixBreaks, so a $break in a case is just a $break inside an `if` by the
+//     time anything looks at it, and FixBreaks' climb to the innermost
+//     *For/*Do/*While walks straight through the lowered switch. The cases below
+//     pin that it does, in all three switch modes, and pin the refusal when
+//     there is no loop to reach.
+//
+// The RESULT cases are dual-runs: the unoptimized path executes the lowered
+// jumps and labels directly, so a regression faults the simulator or panics the
+// optimizer rather than merely printing something else.
 
 NAME: constant switch value does not crash the optimizer
 INPUT:
@@ -46,9 +33,9 @@ INPUT:
 	    state_entry() {
 	        integer x = 2;
 	        $switch (x) {
-	            $case 1: llOwnerSay("one"); $break;
-	            $case 2: llOwnerSay("two"); $break;
-	            $case 3: llOwnerSay("three"); $break;
+	            $case 1: llOwnerSay("one");
+	            $case 2: llOwnerSay("two");
+	            $case 3: llOwnerSay("three");
 	        }
 	    }
 	}
@@ -72,16 +59,13 @@ RESULT:
 	high
 
 // ---------------------------------------------------------------------------
-// (3) Which construct a $break belongs to.  BNF.md 5.4: "$break and $continue
-// apply to the immediately enclosing loop or switch."  Switch.Expand rewrites
-// the breaks that are ITS OWN, and both halves of "its own" were wrong.
+// $break passes through a switch to the enclosing loop.
 //
-// The retarget walk descended into a nested loop and took the LOOP's breaks,
-// and the default-only shortcut returned without retargeting anything and took
-// none of its own.  Both were silent -- valid LSL out, wrong program -- except
-// for the third case below, where the second bug surfaced as a refusal of a
-// valid script (E4040, "$break not in for, do, while, or $switch", about a
-// $break that plainly is in a $switch).
+// This first case is the one shape that reads the same under either rule, and
+// it is here because the rule it USED to test was the opposite one: a retarget
+// walk that descended into the nested `for` took the LOOP's break for the
+// switch and jumped clear out of the switch, so `loop done` never printed. The
+// walk is gone; nothing is left to take the break but the `for`.
 
 NAME: a $break inside a loop inside a case belongs to the loop
 INPUT:
@@ -112,7 +96,12 @@ RESULT:
 	loop done
 	after
 
-NAME: a $break in a default-only switch leaves the switch, not the enclosing loop
+// And this is the shape the rule decides. The $break is in the case body
+// itself, so the innermost construct around it that can take a break is the
+// `for` OUTSIDE the switch: it leaves the loop, and neither the rest of the
+// loop body nor any later iteration runs.
+
+NAME: a $break in a default-only switch leaves the enclosing loop
 INPUT:
 	#pragma enhanced $switch $case
 	default {
@@ -129,12 +118,97 @@ INPUT:
 	    }
 	}
 RESULT:
-	body0
-	body1
-	body2
 	done
 
-NAME: a $break in a default-only switch with no enclosing loop is not an error
+NAME: a $break in a cased switch leaves the enclosing loop
+INPUT:
+	#pragma enhanced $switch $case
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 4; ++i) {
+	            $switch (i) {
+	            $case 2:
+	                $break;
+	            $default:
+	                llOwnerSay("case" + (string)i);
+	            }
+	            llOwnerSay("body" + (string)i);
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	case0
+	body0
+	case1
+	body1
+	done
+
+NAME: a $break in an $ifSwitch leaves the enclosing loop
+INPUT:
+	#pragma enhanced $ifSwitch $case
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 4; ++i) {
+	            $ifSwitch (i) {
+	            $case 0, 1:
+	                llOwnerSay("low" + (string)i);
+	            $case 2:
+	                $break;
+	            }
+	            llOwnerSay("body" + (string)i);
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	low0
+	body0
+	low1
+	body1
+	done
+
+// $returnSwitch appends an implicit `return` to each case body, so the $break
+// sits in front of one. It still belongs to the loop, and reaching it leaves
+// the loop rather than returning from the function -- the `return` after it is
+// simply never reached. (The case that does NOT break returns, as always, which
+// is why no other case matches here: a match would end the function and there
+// would be nothing left to say about the $break.)
+
+NAME: a $break in a $returnSwitch leaves the enclosing loop, not the function
+INPUT:
+	#pragma enhanced $returnSwitch $case
+	work() {
+	    integer i;
+	    for (i = 0; i < 4; ++i) {
+	        $returnSwitch (i) {
+	        $case 2:
+	            $break;
+	        }
+	        llOwnerSay("body" + (string)i);
+	    }
+	    llOwnerSay("out of loop");
+	}
+	default {
+	    state_entry() {
+	        work();
+	        llOwnerSay("returned");
+	    }
+	}
+RESULT:
+	body0
+	body1
+	out of loop
+	returned
+
+// ---------------------------------------------------------------------------
+// With no loop to reach, the $break has nowhere to go, and E4040 is the right
+// refusal rather than a construct invented to catch it. All three modes, and
+// both the default-only shortcut in Switch.Expand and the case-chain path.
+
+NAME: a $break in a default-only switch with no enclosing loop is refused
 INPUT:
 	#pragma enhanced $switch $case
 	check(integer n) {
@@ -149,12 +223,105 @@ INPUT:
 	default {
 	    state_entry() {
 	        check(1);
-	        check(0);
+	    }
+	}
+ERROR:
+	E4040
+	$break not in for, do, or while
+
+NAME: a $break in a cased switch with no enclosing loop is refused
+INPUT:
+	#pragma enhanced $switch $case
+	check(integer x) {
+	    $switch (x) {
+	        $case 1: llOwnerSay("one"); $break;
+	        $case 2: llOwnerSay("two"); $break;
+	    }
+	}
+	default {
+	    state_entry() {
+	        check(2);
+	    }
+	}
+ERROR:
+	E4040
+	$break not in for, do, or while
+
+NAME: a $break in an $ifSwitch with no enclosing loop is refused
+INPUT:
+	#pragma enhanced $ifSwitch $case
+	check(integer x) {
+	    $ifSwitch (x) {
+	        $case 1: llOwnerSay("one"); $break;
+	    }
+	}
+	default {
+	    state_entry() {
+	        check(1);
+	    }
+	}
+ERROR:
+	E4040
+	$break not in for, do, or while
+
+NAME: a $break in a $returnSwitch with no enclosing loop is refused
+INPUT:
+	#pragma enhanced $returnSwitch $case
+	check(integer x) {
+	    $returnSwitch (x) {
+	        $case 1: llOwnerSay("one"); $break;
+	    }
+	}
+	default {
+	    state_entry() {
+	        check(1);
+	    }
+	}
+ERROR:
+	E4040
+	$break not in for, do, or while
+
+// ---------------------------------------------------------------------------
+// $continue is the same rule and the same doc line, and has always behaved this
+// way -- FixContinues has no *Switch arm at all -- but nothing pinned it.
+
+NAME: a $continue in a switch case continues the enclosing loop
+INPUT:
+	#pragma enhanced $switch $case
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 4; ++i) {
+	            $switch (i) {
+	            $case 1, 2:
+	                $continue;
+	            $default:
+	                llOwnerSay("case" + (string)i);
+	            }
+	            llOwnerSay("body" + (string)i);
+	        }
+	        llOwnerSay("done");
 	    }
 	}
 RESULT:
-	in
-	after
-	in
-	tail
-	after
+	case0
+	body0
+	case3
+	body3
+	done
+
+NAME: a $continue in a switch with no enclosing loop is refused
+INPUT:
+	#pragma enhanced $switch $case
+	check(integer x) {
+	    $switch (x) {
+	        $case 1: $continue;
+	    }
+	}
+	default {
+	    state_entry() {
+	        check(1);
+	    }
+	}
+ERROR:
+	$continue not in for, do, or while

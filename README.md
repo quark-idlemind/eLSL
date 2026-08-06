@@ -645,10 +645,32 @@ $case str == "two": handleTwo();
 
 ### $break and $continue
 
-`$break` exits the IMMEDIATELY enclosing switch or loop -- a `$break` inside a
-`for` inside a `$case` leaves the `for`, not the `$switch`.  `$continue` skips
-the rest of the current loop body and advances to the next iteration.  Both are
-compiled to `jump` and labels.
+`$break` exits the IMMEDIATELY enclosing LOOP -- `for`, `do` or `while`.
+`$continue` skips the rest of the current loop body and advances to the next
+iteration.  Both are compiled to `jump` and labels, and both report an error
+(`E4040`, `E4007`) when there is no loop to apply to.
+
+Neither applies to a `$switch`.  A `$switch` is a Go-style switch: it does not
+fall through, so a case ends by itself and a `$break` at the end of one would be
+redundant.  Capturing `$break` would buy only the ability to skip the rest of a
+case -- which an `if` already expresses -- and would cost the ability to leave
+the enclosing loop from inside a switch, which eLSL, having no labelled break,
+could then not express at all.  So a `$break` in a case leaves the loop AROUND
+the switch:
+
+```
+for (i = 0; i < n; ++i) {
+    $switch (a[i]) {
+    $case QUIT: $break;         // leaves the for
+    $default:   handle(a[i]);
+    }
+    tick();                     // not reached when the $break is taken
+}
+```
+
+The same `$break` written in a `$switch` with no loop around it is an error.
+A `$break` inside a `for` inside a `$case` leaves that `for`, as it would
+anywhere else.
 
 ### for Loop Simplification
 

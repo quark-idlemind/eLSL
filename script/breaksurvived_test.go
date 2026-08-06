@@ -28,16 +28,22 @@ import (
 // nothing but its default, a loop nested in a case (whose break is the LOOP's,
 // not the switch's), a $inline body that is spliced after FixBreaks runs, and a
 // $init block, which lives in Script.Inits rather than in Globals or States.
+//
+// The two switch routes carry a loop of their own, because a $switch does not
+// capture $break (Switch.Expand) -- one written in a case with no loop around it
+// is E4040 and would never reach FixBreaks at all.  What they exercise is the
+// break travelling OUT of a lowered switch to the loop outside it, which is the
+// route with a construct in the middle.
 var breakInputs = []struct{ name, src string }{
 	{"for", `default { state_entry() { integer i; for (i = 0; i < 3; ++i) { $break; } } }`},
 	{"while", `default { state_entry() { while (1) { $break; } } }`},
 	{"do", `default { state_entry() { do { $break; } while (1); } }`},
 	{"braceless body", `default { state_entry() { while (1) $break; } }`},
 	{"switch case", `#pragma enhanced $switch $case
-		check(integer x) { $switch (x) { $case 1: llOwnerSay("a"); $break; } }
+		check(integer x) { while (1) { $switch (x) { $case 1: llOwnerSay("a"); $break; } } }
 		default { state_entry() { check(1); } }`},
 	{"default-only switch", `#pragma enhanced $switch $case
-		check(integer x) { $switch (x) { $default: llOwnerSay("a"); if (x) $break; llOwnerSay("b"); } }
+		check(integer x) { while (1) { $switch (x) { $default: llOwnerSay("a"); if (x) $break; llOwnerSay("b"); } } }
 		default { state_entry() { check(1); } }`},
 	{"loop inside a case", `#pragma enhanced $switch $case
 		check(integer x) { $switch (x) { $case 1: { integer j; for (j = 0; j < 3; ++j) { $break; } } } }

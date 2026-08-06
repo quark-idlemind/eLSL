@@ -499,8 +499,13 @@ reference_stmt ::= '$reference' '(' IDENTIFIER ')' ';'
 
 `$return` is an inline return: it jumps to the end of the nearest enclosing
 inlined function body. `$break` and `$continue` apply to the immediately
-enclosing loop or switch. `$reference` at statement scope marks a local
-identifier as referenced, preventing elision.
+enclosing LOOP -- `for`, `do` or `while` -- and never to a switch: a `$switch`
+does not fall through, so a `$break` written at the end of a case would be
+redundant with the end of the case, while capturing it would leave no way to
+leave the enclosing loop from inside a switch (eLSL has no labelled break). A
+`$break` with no enclosing loop is an error (`E4040`), as is a `$continue`
+(`E4007`), whether or not there is a switch around it. `$reference` at statement
+scope marks a local identifier as referenced, preventing elision.
 
 ### 5.5 If Statement
 
@@ -556,6 +561,11 @@ implicit `return` at the end of each case body. Supports `default` as a
 fallback return case.
 
 Without an expression, `switch { ... }` is equivalent to `switch (TRUE) { ... }`.
+
+None of the three captures `$break`. There is no fallthrough in any of them, so
+a case ends by itself and a `$break` written at the end of one says nothing;
+what a `$break` inside a case DOES say is "leave the enclosing loop", exactly as
+it would outside the switch (5.4). With no enclosing loop it is `E4040`.
 
 ### 5.8 Range-For Statement
 

@@ -242,7 +242,7 @@ const (
 	E4037 = 4037 // optimize-expand.go  $len does not support %v; $len takes a string or a list
 	E4038 = 4038 // optimize-init.go  $init for unknown function %s
 	E4039 = 4039 // optimize-init.go  $init for non-function function %s
-	E4040 = 4040 // optimize-labels.go  $break not in for, do, while, or $switch
+	E4040 = 4040 // optimize-labels.go  $break not in for, do, or while
 	E4041 = 4041 // optimize-states.go  internal error: state %s: a state change in a global function reac...
 	E4042 = 4042 // optimize-stencil.go  %s is not a stencil declared above this instantiation
 	E4043 = 4043 // optimize-stencil.go  default for stencil formal %s must be a constant

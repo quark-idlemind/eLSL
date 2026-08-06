@@ -328,7 +328,7 @@ INPUT:
 	integer h;
 	$init {
 	    $switch ($no_fold(0)) {
-	    $case 0: g = 1; $break;
+	    $case 0: g = 1;
 	    $default: g = 2;
 	    }
 	    h = 5;

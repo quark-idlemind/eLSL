@@ -522,7 +522,7 @@ NAME:	err-break-outside-loop-in-state
 INPUT:
 	default { state_entry() { $break; } }
 ERROR:
-	$break not in for, do, while, or $switch
+	$break not in for, do, or while
 
 NAME:	err-break-outside-loop-in-function
 INPUT:
@@ -533,7 +533,7 @@ INPUT:
 	}
 	default { state_entry() { foo(); } }
 ERROR:
-	$break not in for, do, while, or $switch
+	$break not in for, do, or while
 
 NAME:	err-break-outside-loop-in-block
 INPUT:
@@ -544,4 +544,4 @@ INPUT:
 	}
 	default { state_entry() { foo(); } }
 ERROR:
-	$break not in for, do, while, or $switch
+	$break not in for, do, or while

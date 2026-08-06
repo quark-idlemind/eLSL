@@ -2954,11 +2954,28 @@ type Switch struct {
 	Cases   []*Case
 	Default *Case
 	Expr    Expression
-	Label   string
 	Mode    int32
 }
 
 func (s *Switch) amStatement() {}
+
+// Expand lowers a $switch/$ifSwitch/$returnSwitch to plain LSL: an if/else-if
+// chain for $switch, independent ifs for the other two.
+//
+// It does NOT touch $break.  A $switch is a GO-STYLE switch -- there is no
+// fallthrough, so only the first matching case runs and a $break at the end of a
+// case would be redundant with the end of the case.  $break and $continue
+// therefore apply to the immediately enclosing LOOP and never to a switch
+// (BNF.md 5.4); capturing $break here would buy only the ability to skip the
+// rest of a case, which an `if` already expresses, and would cost the ability to
+// leave the enclosing loop from inside a switch, which eLSL has no labelled
+// break to say any other way.
+//
+// Nothing has to be done to get that.  ExpandSwitchAndSlice runs before
+// FixBreaks, so by the time a $break is looked at, the switch around it is an
+// If/Block like any other and FixBreaks' climb to the innermost *For/*Do/*While
+// passes straight through it.  With no loop to find it reports E4040, which is
+// the right refusal: eLSL has nowhere for that $break to go.
 func (s *Switch) Expand() Statement {
 	if len(s.Cases) == 0 && s.Default == nil {
 		return nil
@@ -2967,23 +2984,7 @@ func (s *Switch) Expand() Statement {
 		s.Default.yy.Errorf(E2022, "default statement in ifSwitch")
 	}
 	if len(s.Cases) == 0 {
-		// A switch that is nothing but its default still IS a switch, so its
-		// $breaks are the switch's breaks and have to be retargeted here like
-		// everyone else's.  Returning the block raw skipped that, and the two
-		// ways it went wrong were both wrong SILENTLY:
-		//
-		//   $switch (i) { $default: $break; }  inside a for loop -- FixBreaks
-		//   found the FOR as the innermost breakable and broke the LOOP, so
-		//   the statements after the switch never ran.
-		//
-		//   the same construct outside a loop -- FixBreaks found no loop at
-		//   all and refused a valid program with E4040, "$break not in for,
-		//   do, while, or $switch", about a $break that plainly is.
-		//
-		// See retargetBreaks for the rest of the rule.
-		d := s.Default.AsBlock(s.Mode)
-		s.retargetBreaks(d)
-		return d
+		return s.Default.AsBlock(s.Mode)
 	}
 	var expr Expression
 	var vd *VariableDecl
@@ -3077,62 +3078,8 @@ func (s *Switch) Expand() Statement {
 		}
 		b.Statements = append(b.Statements, fif)
 	}
-	s.retargetBreaks(b)
 	reparent(s.Parent().Parent())
 	return b
-}
-
-// retargetBreaks turns every $break that belongs to THIS switch into a jump to
-// the switch's one end label, and appends that label to b.  Called from both
-// arms of Expand -- the case chain and the default-only shortcut -- because a
-// $break means the same thing in either.
-//
-// Two rules, and both have been got wrong here:
-//
-//   - Every $break in the switch jumps to the SAME end label.  Allocate it once
-//     (lazily, so a switch with no break emits no label) and reuse it.
-//     Allocating a fresh nextLabel() per break emitted a distinct label for each
-//     one but appended only the last, so every break but the last jumped to an
-//     UNDEFINED label -- invalid LSL, and a fault in the simulator.
-//
-//   - A $break belongs to the IMMEDIATELY enclosing loop or switch (BNF.md
-//     5.4), so the walk must stop at a nested for/do/while: a break inside one
-//     of those is the LOOP's, and leaving it alone is what hands it to
-//     FixBreaks, which binds it correctly.  Descending into the loop retargeted
-//     it to the switch's end label instead, jumping clean out of a loop the
-//     author only meant to leave one iteration of, and skipping every statement
-//     between the loop and the end of the switch.  That was silent: the output
-//     was valid LSL, just not the program.
-//
-// A nested $switch needs no such stop.  ExpandSwitchAndSlice walks DepthFirst,
-// so an inner switch has already become a Block of jumps by the time the outer
-// one gets here, and there is no *Break left in it to take.
-func (s *Switch) retargetBreaks(b *Block) {
-	b.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
-		switch br := n.(type) {
-		case *For, *Do, *While:
-			return false // the break inside belongs to the loop, not to us
-		case *Break:
-			if s.Label == "" {
-				s.Label = s.yy.lex.nextLabel()
-			}
-			n.Parent().Replace(n, &Jump{
-				parent: br.parent,
-				yy:     s.yy,
-				Name:   s.Label,
-			})
-		}
-		return true
-	})
-	if s.Label != "" {
-		label := &Label{
-			yy:   s.yy,
-			Name: s.Label,
-		}
-		src := s.yy.scope.Add(&s.yy, 0, s.Label, label)
-		label.Source = src
-		b.Statements = append(b.Statements, label)
-	}
 }
 
 func (s *Switch) String() string {

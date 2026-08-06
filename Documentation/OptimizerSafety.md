@@ -1556,9 +1556,11 @@ hoisted `integer __v_00001 = bump();` above the dispatch, so `bump()` ran with
 `$case 0:` matching -- where the same tests written by hand as an if / else-if
 chain do not call it.  All three switch modes are exposed, measured: the default
 `$switch` chains with `else`, `$returnSwitch` emits independent `if`s whose
-bodies return, and `$ifSwitch` emits independent `if`s that a `$break` jumps
-past.  In each of them, an earlier case that matches means a later case's test
-is never evaluated.
+bodies return, and `$ifSwitch` emits independent `if`s.  In the first two an
+earlier case that matches means a later case's test is never evaluated at all;
+in `$ifSwitch` it is evaluated, but only after the earlier case's body has run,
+so hoisting it in front of the whole dispatch still moves it past that body.
+Either way the hoist changes when the side effect happens.
 
 There is no placement to move the temp to, because the chain does not exist yet:
 every hoisting pass runs in `Translate`, BEFORE `ExpandSwitchAndSlice` calls
@@ -1606,7 +1608,10 @@ cause:
   `n=1`.  Exit 0, valid LSL, no diagnostic.
 - a `$switch` in a named `$init` had its case wrapped twice, and the duplicated
   `$break` label then made the generated code fail to re-parse (`E1024`) or the
-  splice fail outright (`E7035`): the script did not compile at all.
+  splice fail outright (`E7035`): the script did not compile at all.  That
+  particular symptom is no longer reachable -- a `$switch` mints no label of its
+  own now that it does not capture `$break` -- so the case in `test-init` pins
+  the double-wrap through its `RESULT` (`bump()` must run zero times) instead.
 - `FoldGlobalWriteChains` looks for the one function containing every reference
   to a global and then scans that function's BODY.  Reached through `f.Inits`
   the chain says `f` -- but `CheckInit` splices the block into `state_entry`,
@@ -1678,20 +1683,10 @@ This was latent for a long time: `$egnar` had only OUTPUT tests, which baked in
 the buggy expansion; no RESULT test ever ran a reverse loop.  RESULT dual-run
 coverage now in `test-result-egnar`.
 
-### $switch lowering: one end label, and clone the switch value per case
+### $switch lowering: clone the switch value per case, and do not touch $break
 
 `Switch.Expand` lowers `$switch (e) { $case k: ... }` to an `if (e == k) ...`
-chain.  Two correctness rules, both found by differential probing of a constant
-switch with `$break`s:
-
-- **All `$break`s share ONE end label.**  The per-break walk must allocate
-  `s.Label` once (lazily) and route every break to it.  Allocating a fresh
-  `nextLabel()` per break (the original bug) emitted a distinct label for each
-  break but appended only the last one, so every break but the last jumped to an
-  **undefined** label -- invalid LSL that will not compile in SL and faults the
-  simulator.  The optimizer elides a break-jump that is a trivial fall-through,
-  so simple switches looked fine, but a `$break` nested inside a conditional
-  survives into the optimized output and reached SL-bound code.
+chain.  Two rules:
 
 - **Clone the switch value at every comparison.**  `Case.ExpandWith` must place a
   fresh `e.Clone()` in each `e == k` Binop, never the same node.  A single Node
@@ -1702,36 +1697,36 @@ switch with `$break`s:
   **not** clone an `*LValue` (it returns the node unchanged) -- use the `Clone()`
   method.  Same invariant as `Range.Expand`'s per-slot `Clone()`.
 
-A third rule, found while settling whether the reachability sweep's `*Break` arms
-were reachable (T15) and belonging to the same walk.  Those arms raise
-`breakSurvived` (`optimize-elide.go`), which is where the unreachability proof
-is written; they raised the bare string `"break"` when T15 was filed, so that is
-what the older notes call them:
+- **The lowering does not touch `$break` or `$continue`, and must not.**  A
+  `$switch` is a Go-style switch -- the chain is an else-if chain, so only the
+  first matching case runs and there is no fallthrough.  With no fallthrough a
+  `$break` at the end of a case is redundant with the end of the case, so
+  capturing it would buy only the ability to skip the rest of a case, which an
+  `if` already expresses, at the price of making "leave the enclosing loop from
+  inside a switch" unwritable: eLSL has no labelled break, so there would be no
+  other spelling.  `$break` and `$continue` therefore apply to the immediately
+  enclosing LOOP and never to a switch (BNF.md 5.4).
 
-- **A `$break` belongs to the IMMEDIATELY enclosing loop or switch** (BNF.md
-  5.4), so `Switch.retargetBreaks` must take its own and only its own.  Both
-  halves of that were wrong, and both were SILENT -- valid LSL out, a different
-  program:
+  This is a LANGUAGE DECISION, not an implementation convenience, and it is what
+  makes the lowering free of it.  Nothing has to be written to get it:
+  `ExpandSwitchAndSlice` runs before `FixBreaks`, so by the time a `$break` is
+  looked at, the switch around it is an `If`/`Block` like any other and
+  `FixBreaks`' climb to the innermost `*For`/`*Do`/`*While` passes straight
+  through it.  With no loop it reports `E4040`, which is the correct refusal --
+  there is nowhere for that `$break` to go.  `FixContinues` has never had a
+  `*Switch` arm and needed no change.
 
-  - the retarget walk descended into a nested `for`/`do`/`while` and took the
-    LOOP's breaks, so `$case 1: { for (...) { $break; } more(); }` jumped clear
-    out of the switch and `more()` never ran.  It now stops at a loop, which
-    leaves the break for `FixBreaks` to bind correctly.  A nested `$switch` needs
-    no such stop: `ExpandSwitchAndSlice` walks DepthFirst, so an inner switch is
-    already a block of jumps and has no `*Break` left to take.
+  A `Switch.retargetBreaks` existed briefly and rewrote a case's `$break` into a
+  jump to a per-switch end label.  It was deleted, along with the `Switch.Label`
+  field it filled and the "all breaks share ONE end label" rule that only
+  mattered because it existed.  What survives the deletion is `FixBreaks`'
+  `*Switch` arm, which is an assert on an unexpanded switch (see
+  `switchSurvived`) and not a break rule.
 
-  - a switch with only a `$default` returned its block from an early shortcut in
-    `Switch.Expand` that skipped the retarget entirely, so its breaks were left
-    for `FixBreaks` -- which bound them to the enclosing LOOP if there was one
-    (breaking out of it, skipping the rest of its body) and refused the program
-    with `E4040 "$break not in for, do, while, or $switch"` if there was not.
-    The refusal is the more instructive half: it named a construct the `$break`
-    was plainly inside, because by then the construct was gone.
-
-Both had only condition-mode (`$switch { $case cond: }`, no `$break`) OUTPUT
-tests; value-mode switches with breaks were untested.  RESULT/regression
-coverage now in `test-switch-break-label`, which has a case for each of the
-three rules.
+RESULT/regression coverage in `test-switch-break-label`: a `$break` passing
+through each of the three switch modes to the loop outside, the same `$break`
+refused in each mode with no loop, a `$break` inside a loop inside a case
+binding to that loop, and both `$continue` shapes.
 
 ### A struct field carries its DECLARED width into storage
 

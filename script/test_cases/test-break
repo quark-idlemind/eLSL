@@ -2,7 +2,7 @@ NAME:	err-break1
 INPUT:
 	default { state_entry() { $break; } }
 ERROR:
-	$break not in for, do, while, or $switch
+	$break not in for, do, or while
 
 
 NAME:	err-break2
@@ -14,7 +14,7 @@ INPUT:
 	}
 	default { state_entry() { foo(); } }
 ERROR:
-	$break not in for, do, while, or $switch
+	$break not in for, do, or while
 
 
 NAME:	err-break3
@@ -26,7 +26,7 @@ INPUT:
 	}
 	default { state_entry() { foo(); } }
 ERROR:
-	$break not in for, do, while, or $switch
+	$break not in for, do, or while
 
 
 NAME:	break

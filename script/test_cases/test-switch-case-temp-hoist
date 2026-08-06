@@ -35,7 +35,6 @@ INPUT:
 	        $switch (k) {
 	        $case 1:
 	            s[bump():2] = "Z";
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n + " s=" + s);
 	    }
@@ -59,7 +58,6 @@ INPUT:
 	        $switch (k) {
 	        $case 1:
 	            ps[bump()].A = 9;
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n + " A=" + (string)ps[0].A);
 	    }
@@ -88,7 +86,6 @@ INPUT:
 	            ps += $struct P{ID: "b", Name: "Zed"};
 	            $_, e = $find(ps, Name: "Zed");
 	            llOwnerSay("[" + (string)e + "]");
-	            $break;
 	        }
 	    }
 	}
@@ -115,7 +112,6 @@ INPUT:
 	        $case 1:
 	            sv.V = <7,8,9>;
 	            f = sv.V.x;
-	            $break;
 	        }
 	        llOwnerSay("f=" + (string)f);
 	    }
@@ -141,7 +137,6 @@ INPUT:
 	        $switch (k) {
 	        $case 1:
 	            sv.V.x = 9.0;
-	            $break;
 	        }
 	        llOwnerSay("V=" + (string)sv.V);
 	    }
@@ -162,7 +157,6 @@ INPUT:
 	        $switch (k) {
 	        $case 1:
 	            s[bump():2] = "Z";
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n + " s=" + s);
 	    }
@@ -185,10 +179,8 @@ INPUT:
 	        $switch (k) {
 	        $case 1:
 	            s[bump():2] = "Z";
-	            $break;
 	        $case 2:
 	            t[bump():1] = "Q";
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n + " s=" + s + " t=" + t);
 	    }
@@ -215,7 +207,6 @@ INPUT:
 	            s[bump():2] = "Z";
 	        $case 2:
 	            t[bump():1] = "Q";
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n + " s=" + s + " t=" + t);
 	    }
@@ -235,10 +226,8 @@ INPUT:
 	        $switch (k) {
 	        $case 1:
 	            s = "hit";
-	            $break;
 	        $default:
 	            s[bump():2] = "Z";
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n + " s=" + s);
 	    }
@@ -301,7 +290,6 @@ INPUT:
 	        $switch (llStringLength(gs[bump():2] = "Z")) {
 	        $case 6:
 	            llOwnerSay("six");
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n + " gs=" + gs);
 	    }
@@ -327,7 +315,6 @@ INPUT:
 	        $case 1:
 	            for (i = 0; i < 2; i++)
 	                gs[bump(i):2] = "Z";
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n + " gs=" + gs);
 	    }
@@ -362,7 +349,6 @@ INPUT:
 	        $case 1:
 	            $struct P p = ps[bump()];
 	            llOwnerSay("A=" + (string)p.A);
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n);
 	    }
@@ -382,7 +368,6 @@ INPUT:
 	        $case 1:
 	            string t = (s[bump():2] = "Z");
 	            llOwnerSay("t=" + t);
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n + " s=" + s);
 	    }
@@ -404,7 +389,6 @@ INPUT:
 	            s[bump():2] = "Z";
 	            q = q + 1;
 	            llOwnerSay("q=" + (string)q);
-	            $break;
 	        }
 	        llOwnerSay("n=" + (string)n + " s=" + s);
 	    }

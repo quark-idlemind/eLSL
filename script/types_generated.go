@@ -5628,7 +5628,6 @@ func (n *Switch) Clone() Node {
 		Cases:   sCases,
 		Default: vDefault,
 		Expr:    vExpr,
-		Label:   n.Label,
 		Mode:    n.Mode,
 	}
 }
@@ -5660,9 +5659,6 @@ func (n *Switch) Compare(o *Switch) (diffs []string) {
 	}
 	for _, d := range nilCompareNodes(n.Expr, o.Expr) {
 		diffs = append(diffs, "Expr."+d)
-	}
-	if n.Label != o.Label {
-		diffs = append(diffs, fmt.Sprintf("Label: %v != %v", n.Label, o.Label))
 	}
 	if n.Mode != o.Mode {
 		diffs = append(diffs, fmt.Sprintf("Mode: %v != %v", n.Mode, o.Mode))
