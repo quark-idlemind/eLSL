@@ -1,3 +1,10 @@
+// Two of these cases keep the bracket form, and that is the guard from
+// [[S19]] doing its job rather than a missed rewrite: both have the call in
+// element 0 of a multi-element literal, where the chain would hold every other
+// element live across it.  What the cases assert is the RESULT -- that the
+// dropped elements' side effects still happen exactly once -- and that is
+// unchanged by which spelling reaches the output.
+
 NAME:	llList2Integer must preserve side effects in dropped chain elements
 INPUT:
 	integer G = 0;
@@ -20,7 +27,7 @@ OUTPUT:
 	
 	default {
 	    state_entry() {
-	        integer x = llList2Integer((list)bump() + 5, 1);
+	        integer x = llList2Integer([bump(), 5], 1);
 	        llOwnerSay((string)x);
 	        llOwnerSay((string)G);
 	    }
@@ -88,7 +95,7 @@ OUTPUT:
 	
 	default {
 	    state_entry() {
-	        list L = llList2List((list)bump() + 5 + 6 + 7, 1, 2);
+	        list L = llList2List([bump(), 5, 6, 7], 1, 2);
 	        llOwnerSay((string)(L != []));
 	        llOwnerSay((string)G);
 	    }

@@ -2289,11 +2289,22 @@ The same is true of the implicit `(string)` conversion in a concatenation.
 ### List Literal Encoding
 
 Non-empty list literals are rewritten to the typecast-and-add form, which
-the LSL Mono compiler encodes more compactly than the bracket form.  This
-optimization is only applied when the elements have no side effects, as the
-transformation changes the evaluation order.  This pass runs after all
+the LSL Mono compiler usually encodes more compactly than the bracket form.
+This optimization is only applied when the elements have no side effects, as
+the transformation changes the evaluation order.  This pass runs after all
 constant folding so that lists reducible at compile time are fully eliminated
 first.
+
+The two forms evaluate their elements in opposite orders -- a literal left to
+right, a `+` chain right to left -- so a call in an element is reached with the
+elements BEFORE it live in one form and the elements AFTER it live in the
+other, and each live value costs about 40 bytes to spill across the call.  A
+call near the front of a long list therefore makes the rewrite a large
+pessimisation: on a 39-element `llParticleSystem` list whose element 6 is a
+call it converts 6 spills into 32.  The pass costs both spellings and keeps the
+cheaper, so a literal with an early call is left alone while the same list with
+the call in its LAST element -- where the chain spills nothing -- is still
+rewritten.
 
 | Original          | Optimized              |
 |-------------------|------------------------|

@@ -109,6 +109,29 @@ call, because it converts *i* spills into *n-1-i* of them: measured at 657 bytes
 per copy on a 20-element list whose element 0 calls.  See the finding filed with
 this change.
 
+`RewriteListLiterals` now asks the model before rewriting (`ListChainDelta`), so
+that measurement is no longer only a diagnosis -- it is a guard.  Asking it
+required one further correction, found the same way:
+
+    the `(list)` cast is NOT a flat 15 bytes.  It costs exactly one list
+    APPEND of a value of the source type -- 5 for the already-boxed
+    string/key/list, 10 for a boxed value type -- which is the one-element
+    literal `[x]` less its 5-byte newobj.
+
+Measured over 512 copies of a single statement, so 1 byte of resolution
+(llGetUsedMemory, Agni/Haut Quai, 2026-08-06), against a plain store of the
+same value:
+
+    gS = "a";   0        gI = 1;     0
+    gL = ["a"]; +10      gL = [1];   +15      <- newobj(5) + append(5 or 10)
+    gL = (list)"a"; +5   gL = (list)1; +10    <- append alone
+
+The flat 15 put the chain 5 bytes the WRONG side of the line for a list of
+strings, where world says it is 5 bytes cheaper, and 5 bytes wrong for every
+value-typed element.  Left uncorrected, the new guard would have kept the
+literal at 4171 corpus sites, each a small loss.  The per-element overheads
+(5/10) and the spill slope were already right; only this intercept was wrong.
+
 **Do not validate any of this against `~/bin/lslsize`.**  Its RuntimeBytes column
 is the Round-18 formula evaluated on real `lslcomp` CIL sizes, and `lslcomp` does
 not reproduce Linden's spill codegen at all: it reports byte-identical

@@ -278,6 +278,61 @@ element has a side effect and that effect is a write a pure sibling reads:
 `[g, g++]` becomes `(list)g + (g++)`, where the `++` runs first and the read
 sees the new value.  `listElemReorderSafe` performs that dependency check.
 
+### The chain is not always smaller, so the pass costs both (S19, 2026-08)
+
+`RewriteListLiterals` is a SIZE transform, and until 2026-08-06 it consulted no
+size model: it rewrote every eligible literal.  That is safe in the correctness
+sense -- the two spellings denote the same list, and the order guards above
+settle the only observable difference -- but it is not free, because the same
+order difference that the guards reason about also moves where values are SPILLED.
+
+A call is a preemption point: everything already on the evaluation stack is
+written to migration-safe storage across it and read back, at about 40 heap bytes
+per live value.  A list literal evaluates its elements left to right, so a call
+in element *i* of an *n*-element literal is reached with *i* values live.  A `+`
+chain evaluates operands right to left, so the SAME call is reached with the
+*n-1-i* values that follow it live.  For a call near the front of a long list the
+rewrite therefore trades a small number of spills for a large one -- measured in
+live Second Life at 657 bytes on a 20-element list whose element 0 calls, and
+about 1000 bytes on the corpus's 39-element `llParticleSystem` list whose element
+6 calls.
+
+So the pass now asks `ListChainDelta` (`cilcost.go`) which spelling is cheaper
+and keeps the literal when the chain is not strictly smaller.  Three things make
+that a trustworthy question to ask of a model that is only approximately right in
+absolute terms:
+
+- **It is a comparison of two spellings of ONE expression in ONE method.**  The
+  elements' own evaluation cost is identical in both forms and cancels exactly,
+  so `ListChainDelta` prices only structure and needs no `cilCostCtx`.  Every
+  per-method term -- the 269-byte migration base, the per-local migration cost,
+  the one-time per-method offset that is still unexplained -- is paid once by the
+  enclosing method whichever spelling it holds, and cancels too.  What is left is
+  the per-element overhead and the spill slope, which are the parts measured
+  against live Second Life (`cilcost_spill_test.go`).
+- **It is asked directly, not through a proxy.**  "Does any element contain a
+  call" is the tempting guard and it is wrong in one direction: a call in the
+  LAST element spills nothing in the chain form, so the rewrite still wins there.
+- **A tie keeps the literal**, which is the source form.  The model is indifferent
+  between `[x]` and `(list)x` for some types, and the standing rule when a rewrite
+  cannot be shown to pay is to emit what the author wrote.
+
+The comparison has to know one thing about its context: `tightenListChains`
+(below) rewrites `X + ((list)e0 + e1)` into `(X + e0) + e1` when the literal is
+appended to another list, so in that shape the two forms being compared are not
+the ones this function would otherwise build.  `listAppendTarget` detects it and
+`ListChainDelta` prices the tightened form, including the fact that a call in `X`
+then spills at every link rather than only at the append.
+
+KNOWN LIMIT, measured and not modelled: the spill charge appears to be per
+METHOD, not per site.  Sixteen copies of the same call-containing literal in one
+function measure the same as one; sixteen copies in sixteen functions measure
+sixteen times as much.  The model charges per site, so when a method holds
+several such literals it overstates what keeping them all saves.  Keeping them is
+still not a loss in the shapes measured, and the corpus averages 1.7 kept
+literals per affected file, but a method with many of them is a case this guard
+does not get exactly right.  See the finding filed with this change.
+
 ### Tightening the chain a list literal lowers to (S1, 2026-08)
 
 `RewriteListLiterals` runs AFTER the optimize loops, so the `(list)a + b + ...`

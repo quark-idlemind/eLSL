@@ -272,3 +272,159 @@ func TestCILCostDeltaSigns(t *testing.T) {
 		}
 	}
 }
+
+// --- statement-level calibration of the list literal vs `+` chain -----------
+//
+// The shapes above are whole FUNCTIONS, which is the right granularity for the
+// migration base and the call-site bases.  It is the wrong one for
+// RewriteListLiterals: what that pass decides, per list literal, is which of
+// two spellings of ONE STATEMENT to emit, and the difference between them is
+// tens of bytes, well under a function-level measurement's resolution.
+//
+// So this table is statement-level.  Each row is a whole script holding
+// `copies` copies of `stmt` in an uncalled function, and `used` is the
+// llGetUsedMemory() it reported in live Second Life (Agni, Haut Quai,
+// 2026-08-06).  Only the DIFFERENCE between two rows of the same group and the
+// same copy count means anything -- the absolute reading includes a script base
+// nobody measured -- and at 512 copies that difference resolves to 1 byte.
+//
+// This is what caught the model's `(list)` cast cost: it was a flat 15, which
+// made the chain look 5 bytes DEARER than the literal for a list of strings
+// when world says it is 5 cheaper.  Acting on that would have kept the literal
+// at 4171 corpus sites, every one of them a small loss.
+type listShape struct {
+	group  string // rows are comparable only within a group (same globals)
+	name   string
+	stmt   string
+	copies int
+	used   int // llGetUsedMemory of the whole script, live SL
+}
+
+// listGlobals is the global block every listShape script declares.  It is
+// identical across all of them, so it cancels in every difference taken here.
+const listGlobals = "list gL;\nlist gM;\nstring gS;\ninteger gI;\n"
+
+var listShapes = []listShape{
+	// Group q: does the delta depend on the number of elements?  For a
+	// reference-typed element it does not (both spellings pay 10 a head); for a
+	// value type the literal pays 5 more per element for the box.
+	{"q", "s1lit", `gL = ["a"];`, 512, 18292},
+	{"q", "s1chn", `gL = (list)"a";`, 512, 15732},
+	{"q", "s2lit", `gL = ["a", "b"];`, 512, 23412},
+	{"q", "s2chn", `gL = (list)"a" + "b";`, 512, 20852},
+	{"q", "s3lit", `gL = ["a", "b", "c"];`, 512, 28532},
+	{"q", "s3chn", `gL = (list)"a" + "b" + "c";`, 512, 25972},
+	{"q", "s6lit", `gL = ["a", "b", "c", "d", "e", "f"];`, 256, 23924},
+	{"q", "s6chn", `gL = (list)"a" + "b" + "c" + "d" + "e" + "f";`, 256, 22388},
+	{"q", "i1lit", `gL = [1];`, 512, 20852},
+	{"q", "i1chn", `gL = (list)1;`, 512, 18292},
+	{"q", "i2lit", `gL = [1, 2];`, 512, 28532},
+	{"q", "i2chn", `gL = (list)1 + 2;`, 512, 23412},
+	{"q", "i3lit", `gL = [1, 2, 3];`, 512, 36212},
+	{"q", "i3chn", `gL = (list)1 + 2 + 3;`, 512, 28532},
+	{"q", "i6lit", `gL = [1, 2, 3, 4, 5, 6];`, 256, 31604},
+	{"q", "i6chn", `gL = (list)1 + 2 + 3 + 4 + 5 + 6;`, 256, 23924},
+	// Appending to an existing list: tightenListChains drops the cast, so the
+	// rewrite is a bigger win here than for a standalone literal.
+	{"q", "aplit", `gL = gM + ["a", "b"];`, 128, 10100},
+	{"q", "apchn", `gL = gM + "a" + "b";`, 128, 8564},
+
+	// Group r splits the difference the q rows only measure jointly: against a
+	// plain store of the same value, how much does wrapping it in a list cost?
+	// This is what says the correction belongs in the CAST and not in the list
+	// literal's newobj -- the literal's 5/10 per element was already right.
+	{"r", "strStore", `gS = "a";`, 512, 13194},
+	{"r", "strLit", `gL = ["a"];`, 512, 18314},
+	{"r", "strCast", `gL = (list)"a";`, 512, 15754},
+	{"r", "intStore", `gI = 1;`, 512, 13194},
+	{"r", "intLit", `gL = [1];`, 512, 20874},
+	{"r", "intCast", `gL = (list)1;`, 512, 18314},
+}
+
+// modelStmtCopies is how many copies of a statement the model is asked about.
+// Taking a difference over several copies divides out the 4-byte body
+// alignment, exactly as the live probe divides out the script base.
+const modelStmtCopies = 16
+
+// modelListStmt returns the model's marginal RuntimeBytes for one copy of stmt.
+func modelListStmt(t *testing.T, stmt string) float64 {
+	t.Helper()
+	body := ""
+	for i := 0; i < modelStmtCopies; i++ {
+		body += stmt + " "
+	}
+	full := modelListFn(t, body)
+	empty := modelListFn(t, "")
+	return float64(full-empty) / modelStmtCopies
+}
+
+// modelListFn returns RuntimeBytes for `probe() { body }` under listGlobals.
+func modelListFn(t *testing.T, body string) int {
+	t.Helper()
+	src := listGlobals + "probe() { " + body + " }\n" +
+		"default { state_entry() { probe(); } }\n"
+	var out bytes.Buffer
+	r := script.New(nil).Parse(&out, "liststmt.lsl", []byte(src))
+	if len(r.Errors) > 0 {
+		t.Fatalf("parse error in %q: %v", src, r.Errors)
+	}
+	if r.PreCILCost == nil {
+		t.Fatalf("no PreCILCost for %q", src)
+	}
+	for _, fc := range r.PreCILCost.Functions {
+		if fc.Name == "probe" {
+			return fc.RuntimeBytes
+		}
+	}
+	t.Fatalf("probe not found in PreCILCost for %q", src)
+	return 0
+}
+
+// listDeltas are the pairs whose difference the model has to reproduce.  Every
+// one of them is a decision RewriteListLiterals makes.
+var listDeltas = []deltaCase{
+	{"s1lit", "s1chn", "one string: the chain is the literal less the newobj"},
+	{"s2lit", "s2chn", "two strings: no per-element difference for a reference type"},
+	{"s3lit", "s3chn", "three strings: still the same constant"},
+	{"s6lit", "s6chn", "six strings: still the same constant"},
+	{"i1lit", "i1chn", "one integer: the box makes the cast dearer than for a string"},
+	{"i2lit", "i2chn", "two integers: 5 a head for the box the chain does not pay"},
+	{"i3lit", "i3chn", "three integers"},
+	{"i6lit", "i6chn", "six integers: the slope has to hold out to six"},
+	{"aplit", "apchn", "appending to a list: tightenListChains drops the cast too"},
+	{"strStore", "strLit", "a one-string literal over a plain string store"},
+	{"strStore", "strCast", "a (list) cast of a string is one append, not a newobj plus one"},
+	{"intStore", "intLit", "a one-integer literal over a plain integer store"},
+	{"intStore", "intCast", "a (list) cast of an integer boxes, so it is 5 dearer"},
+}
+
+func TestCILCostListStatementDeltas(t *testing.T) {
+	byName := map[string]listShape{}
+	for _, s := range listShapes {
+		byName[s.name] = s
+	}
+	for _, d := range listDeltas {
+		a, ok := byName[d.a]
+		if !ok {
+			t.Fatalf("unknown list shape %q", d.a)
+		}
+		b, ok := byName[d.b]
+		if !ok {
+			t.Fatalf("unknown list shape %q", d.b)
+		}
+		if a.group != b.group || a.copies != b.copies {
+			t.Fatalf("%s -> %s: not comparable (group %q/%q, copies %d/%d)",
+				d.a, d.b, a.group, b.group, a.copies, b.copies)
+		}
+		// llGetUsedMemory reports in 512-byte chunks, so one copy resolves to
+		// 512/copies.
+		res := 512.0 / float64(a.copies)
+		measured := float64(b.used-a.used) / float64(a.copies)
+		model := modelListStmt(t, b.stmt) - modelListStmt(t, a.stmt)
+		tol := 2 * res
+		if math.Abs(model-measured) > tol {
+			t.Errorf("%s -> %s: world %+.1f (+/-%.1f), model %+.1f, off by %.1f > %.1f\n  why: %s",
+				d.a, d.b, measured, res, model, math.Abs(model-measured), tol, d.why)
+		}
+	}
+}

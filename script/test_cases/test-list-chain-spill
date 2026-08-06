@@ -1,0 +1,103 @@
+// RewriteListLiterals turns `[a, b, c]` into `(list)a + b + c` because Mono
+// encodes the chain more compactly -- but only when it does.  The two forms
+// evaluate their elements in OPPOSITE orders: a list literal goes left to
+// right, a `+` chain goes right to left.  A call is a preemption point that
+// spills every value already on the evaluation stack, so a call in element i of
+// an n-element list is reached with i values live in the literal and n-1-i in
+// the chain.  Swapping 6 spills for 32 is what a 39-element llParticleSystem
+// list with a call in element 6 costs; measured in live Second Life at 657
+// bytes on a 20-element list.
+//
+// So the pass asks ListChainDelta which spelling is cheaper.  It is a
+// STRUCTURAL comparison -- the elements' own cost is the same in both forms and
+// cancels -- which is what makes it immune to the per-method terms the model is
+// least sure of.
+//
+// A "does any element contain a call" proxy would be wrong: a call in the LAST
+// element spills nothing in the chain form and the rewrite still wins there.
+// Both directions are asserted below.
+
+NAME:	a call early in a list literal keeps the literal
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV([llGetUnixTime(), 1, 2, 3]));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV([llGetUnixTime(), 1, 2, 3]));
+	    }
+	}
+
+// The mirror image.  Nothing is live across the call when the chain evaluates
+// right to left and the call is the last operand, so the chain is cheaper by
+// the boxing it saves and the rewrite happens.  A guard on "contains a call"
+// would keep the literal here and lose 140 modelled bytes.
+NAME:	a call in the last element still rewrites
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV([1, 2, 3, llGetUnixTime()]));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)1 + 2 + 3 + llGetUnixTime()));
+	    }
+	}
+
+// Nothing to spill: the ordinary case, and the pass's whole reason to exist.
+NAME:	a call-free literal still rewrites
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV([1, 2, 3, 4]));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)1 + 2 + 3 + 4));
+	    }
+	}
+
+// A one-element literal of a reference type is the tightest case in the table:
+// `["x"]` is a newobj plus one append, `(list)"x"` is the append alone, so the
+// chain wins by exactly the 5-byte newobj.  Measured in live Second Life over
+// 512 copies: `gL = ["a"];` costs 10 bytes over a plain string store and
+// `gL = (list)"a";` costs 5.  The model called the cast 15 until 2026-08-06,
+// which put this case 5 bytes the WRONG side of the line and would have kept
+// the literal here and in 4171 other corpus sites.
+NAME:	a single reference-typed element is still worth the cast
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV(["x"]));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)"x"));
+	    }
+	}
+
+// Keeping the literal must not change what the list IS, in value or in
+// evaluation order.  bump() runs exactly once and the elements keep their
+// positions.
+NAME:	the kept literal evaluates to the same list, once
+INPUT:
+	integer G = 0;
+	integer bump() { G++; return 7; }
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV([bump(), 1, 2, 3]));
+	        llOwnerSay((string)G);
+	    }
+	}
+RESULT:
+	7, 1, 2, 3
+	1

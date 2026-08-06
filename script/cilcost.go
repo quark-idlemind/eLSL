@@ -401,6 +401,87 @@ func listElemOverhead(t KeyWord) int {
 	}
 }
 
+// ListChainDelta returns the modelled CIL byte cost of the
+// `(list)e0 + e1 + ...` chain form MINUS the `[e0, e1, ...]` literal form of
+// the same elements.  Positive means the chain is the more expensive spelling
+// and the literal should be kept.
+//
+// leftIsList says the literal is the right operand of a list-typed `+` whose
+// left operand is also list-typed -- `X + [e...]`.  tightenListChains rewrites
+// that shape to `((X + e0) + e1) + ...`, dropping the (list) cast and folding
+// the append into the chain, so the two forms being compared are different
+// there.  leftHasCall reports whether X itself contains a call; it is ignored
+// unless leftIsList.
+//
+// Only the STRUCTURE is priced.  The elements' own evaluation costs are
+// identical in the two forms and cancel exactly, so this needs no cilCostCtx
+// and -- more importantly -- it is immune to every per-method term in the
+// model: the migration base, the per-local migration cost and the one-time
+// per-method offset of C60 are all paid once by the enclosing method whichever
+// spelling it contains.  What is left is the part the model was validated on
+// against live Second Life: the per-element overheads and the spill slopes.
+//
+// The two forms spill OPPOSITE halves of the list across a call, which is what
+// makes this comparison worth making at all.  A list literal evaluates its
+// elements left to right, so a call in element i is reached with the i
+// preceding elements live; a `+` chain evaluates operands right to left, so the
+// same call is reached with the n-1-i FOLLOWING elements live.  For a call near
+// the front of a long list that turns a cheap spelling into an expensive one:
+// measured 657 heap bytes on a 20-element list whose element 0 was a call
+// (S19), which this model puts at 665.
+func ListChainDelta(elems []Expression, leftIsList, leftHasCall bool) int {
+	n := len(elems)
+	if n == 0 {
+		return 0
+	}
+	calls := make([]bool, n)
+	for i, e := range elems {
+		calls[i] = exprContainsCall(e)
+	}
+
+	// Literal form: newobj ArrayList (5) plus, per element, the boxing/Add
+	// overhead and the spill of every element already evaluated before it.
+	lit := 5
+	for i, e := range elems {
+		lit += listElemOverhead(e.GetType())
+		lit += callSpillCost(i, e)
+	}
+
+	// Chain form: the (list) cast on the head element, then one list `+` per
+	// remaining element.  Each `+` holds its already-evaluated right-hand
+	// operand across everything to its left, so once any element to the left
+	// contains a call, every `+` above it spills -- which is exactly what
+	// binopCost charges through the nesting.
+	chain := 0
+	live := false
+	// The (list) cast on the head element costs exactly one list append of a
+	// value of that type -- see typecastCost.
+	cast := listElemOverhead(elems[0].GetType())
+	if leftIsList {
+		// tightenListChains removes the cast, but only when the head element is
+		// not itself a list (`X + (list)L` is not the same expression as
+		// `X + L`).  The append's own `+` becomes the chain's first link, so
+		// the chain is one operator longer and the append operator that the
+		// literal form paid drops out; both cancel.  What does NOT cancel is X:
+		// a call in X now spills at every link instead of only at the append.
+		live = leftHasCall
+		if elems[0].GetType() == LIST {
+			chain += cast
+		}
+	} else {
+		chain += cast
+	}
+	live = live || calls[0]
+	for j := 1; j < n; j++ {
+		chain += 5 // list `+` is a runtime call, not an opcode
+		if live {
+			chain += cilCallSpill
+		}
+		live = live || calls[j]
+	}
+	return chain - lit
+}
+
 // binopCost returns the CIL byte cost for a Binop expression.
 func (ctx *cilCostCtx) binopCost(b *Binop) int {
 	// elideAssignments nils the Left of an assignment Binop to mark the store
@@ -662,8 +743,24 @@ func (ctx *cilCostCtx) typecastCost(t *Typecast) int {
 	case QUATERNION:
 		return inner + 5
 	case LIST:
-		// newobj ArrayList + add: ~15 bytes
-		return inner + 15
+		// `(list)x` is exactly the one-element literal `[x]` less the 5-byte
+		// newobj, i.e. it costs one list APPEND of a value of x's type and
+		// nothing else -- so it is 5 for the already-boxed string/key/list and
+		// 10 for a boxed value type, the same split listElemOverhead makes.
+		//
+		// This was a flat 15 until 2026-08-06, which made the cast look 10 bytes
+		// dearer than it is for a reference type and 5 for a value type, and that
+		// is the whole cost difference between a list literal and the
+		// `(list)a + b + ...` chain RewriteListLiterals builds from it.  Measured
+		// in live SL with llGetUsedMemory over 512 copies (1-byte resolution),
+		// chain minus literal:
+		//
+		//	elements   1     2     3      model was    model now
+		//	string    -5    -5    -5           +5           -5
+		//	integer   -5   -10   -15        0/-5/-10   -5/-10/-15
+		//
+		// Both slopes were already right; only this intercept was wrong.
+		return inner + listElemOverhead(srcType)
 	default:
 		return inner + 5
 	}

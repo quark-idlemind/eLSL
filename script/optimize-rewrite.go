@@ -1864,6 +1864,30 @@ func groupIfBinop(yy yySymType, e Expression) Expression {
 	return e
 }
 
+// listAppendTarget reports whether list literal t is the right operand of a
+// list-typed `+` whose left operand is also list-typed -- `X + [e...]` -- and,
+// if so, whether X contains a call.
+//
+// That shape has to be costed differently, because tightenListChains does not
+// leave the rewrite's output alone there: it rotates and drops the redundant
+// cast, turning `X + ((list)e0 + e1)` into `(X + e0) + e1`.  The rewrite is a
+// much bigger win in that shape (the whole (list) cast disappears) unless X
+// contains a call, in which case the extra links each spill.  See
+// ListChainDelta.
+func listAppendTarget(t *List, chain []Node) (leftIsList, leftHasCall bool) {
+	if len(chain) == 0 {
+		return false, false
+	}
+	b, ok := chain[len(chain)-1].(*Binop)
+	if !ok || b.Op != '+' || b.Right != Expression(t) || b.GetType() != LIST {
+		return false, false
+	}
+	if b.Left == nil || b.Left.GetType() != LIST {
+		return false, false
+	}
+	return true, containsCall(b.Left)
+}
+
 // rewriteListLiteral converts a non-empty list literal [a, b, c, ...] to
 // (list)a + b + c + ..., which the LSL Mono compiler encodes more compactly
 // than the bracket form.  Empty lists, lists inside global variable
@@ -1901,6 +1925,20 @@ func rewriteListLiteral(t *List, chain []Node) bool {
 		if !listElemReorderSafe(t.Exprs[seIndex], others) {
 			return false
 		}
+	}
+	// The chain is not unconditionally the smaller spelling.  It is smaller for
+	// the common case -- a literal of constants, where every element sheds its
+	// boxing overhead -- but the two forms evaluate their elements in OPPOSITE
+	// orders, so a call in an element spills the elements BEFORE it in the
+	// literal and the elements AFTER it in the chain.  On a 39-element
+	// llParticleSystem list whose element 6 is a call the rewrite converts 6
+	// spills into 32; measured in live SL at 657 bytes on a 20-element list
+	// (S19).  Ask the cost model rather than guessing from "contains a call": a
+	// call in the LAST element spills nothing in the chain form, and the rewrite
+	// still wins there.
+	leftIsList, leftHasCall := listAppendTarget(t, chain)
+	if ListChainDelta(t.Exprs, leftIsList, leftHasCall) >= 0 {
+		return false
 	}
 	var expr Expression = &Typecast{
 		yy:    t.yy,
