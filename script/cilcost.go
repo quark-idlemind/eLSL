@@ -228,9 +228,15 @@ func (ctx *cilCostCtx) exprCost(e Expression) int {
 		// element is dup + load + (box) + callvirt Add; value types pay an
 		// extra box, so the overhead is 10 for int/float/vector/rotation and
 		// 5 for the already-boxed string/key/list.
+		//
+		// A call in element i is a preemption point reached with the i
+		// already-evaluated elements live, so it spills all of them: see
+		// callSpillCost.  Element 0 is free, which is why moving the only
+		// call-valued element to the front of a literal is worth ~40 bytes an
+		// element -- measured in live SL, table in cilcost_spill_test.go.
 		cost := 5
-		for _, elem := range e.Exprs {
-			cost += ctx.exprCost(elem) + listElemOverhead(elem.GetType())
+		for i, elem := range e.Exprs {
+			cost += ctx.exprCost(elem) + listElemOverhead(elem.GetType()) + callSpillCost(i, elem)
 		}
 		return cost
 
@@ -337,6 +343,34 @@ func exprContainsCall(e Expression) bool {
 		return !found // prune once a call is found
 	})
 	return found
+}
+
+// callSpillCost returns the spill charge for an expression that is evaluated
+// with nLive values already on the evaluation stack.
+//
+// A call is a preemption point in Mono LSL: everything already on the stack has
+// to be spilled to migration-safe storage across it and reloaded after.  The
+// charge is therefore proportional to how MANY values are live at that point --
+// not a flat per-call constant, which is what this model charged until
+// 2026-08-06.
+//
+// Measured in live Second Life 2026-08-06 with llGetUsedMemory (60 copies of a
+// 20-element list literal whose only call-valued element moves along the list;
+// elements evaluate left to right, so element i is reached with i live):
+//
+//	element index of the call    0      5     10
+//	measured bytes over no-call  34    239    435
+//
+// which is the call's own cost plus 41.0 and 39.2 bytes per preceding element.
+// The mirror-image measurement on a `(list)a + b + ...` chain, where operands
+// evaluate RIGHT to left so the spilled siblings are the ones AFTER the call,
+// gives 41.3 and 44.6 per operator (see binopCost, which gets the same effect
+// for free from the nesting).
+func callSpillCost(nLive int, e Expression) int {
+	if nLive <= 0 || !exprContainsCall(e) {
+		return 0
+	}
+	return nLive * cilCallSpill
 }
 
 // isCallTypedOperand reports whether an operand's type makes an arithmetic
@@ -566,19 +600,31 @@ func (ctx *cilCostCtx) callCost(c *Call) int {
 	if c.GetType() == 0 {
 		ret = 0 // void call leaves nothing on the stack
 	}
-	// Nested-call spill: an argument that is itself (or contains) a call is a
-	// preemption point reached while the partially-built argument list -- and,
-	// for a user call, the pushed 'this' -- is live on the stack, forcing a
-	// spill/reload, the same mechanism as the binop call-spill (exprContainsCall).
-	// autobench: f(a, g(x)) costs ~cilCallSpill more than f(a, b).  Charged per
-	// call-containing argument (each is a separate preemption holding more
-	// stack).  The real magnitude is context-dependent (larger when the inner
-	// call returns/handles a list), so this is approximate but right in sign.
+	// Nested-call spill: a call inside an argument is a preemption point, and
+	// what it costs is the number of values already on the stack when it is
+	// reached (callSpillCost).  LSL evaluates call arguments LEFT TO RIGHT, so
+	// argument i is reached with i arguments live.  A user function is an
+	// INSTANCE method, so its 'this' is pushed before argument 0 and is live
+	// too; a built-in is static and pushes nothing.  Hence base0.
+	//
+	// The first argument of a BUILT-IN call therefore costs no spill at all --
+	// the very common `llOwnerSay((string)llGetOwner())` shape.  Charging it one
+	// (as this did until 2026-08-06) overstated such a call site by ~40 bytes,
+	// which made call sites look twice as expensive as they are; that is exactly
+	// the number shouldAutoInline and the CSE threshold are decided on.
+	//
+	// Measured in live SL 2026-08-06; both cases are in cilcost_spill_test.go.
+	// The two shapes that separate them, at 100 copies:
+	//
+	//	llOwnerSay((string)llGetOwner())  vs cached  measured delta   0  (no spill)
+	//	g_0(llGetFreeMemory())            vs cached  measured delta  +5  (one spill)
+	base0 := 0
+	if user {
+		base0 = 1
+	}
 	spill := 0
-	for _, a := range c.Parameters {
-		if exprContainsCall(a) {
-			spill += cilCallSpill
-		}
+	for i, a := range c.Parameters {
+		spill += callSpillCost(base0+i, a)
 	}
 	return argCost + base + ret + spill
 }
@@ -814,12 +860,17 @@ const (
 	cilLoopBack = 31
 	cilDoBack   = 38
 
-	// cilCallSpill is the extra cost a value-producing operator pays when its
-	// operand subtree contains a function call.  A call is a preemption point
-	// in Mono LSL: a value combined with (or live across) a call result must
-	// be spilled to migration-safe storage and reloaded.  autobench: `x =
-	// call + 1` costs ~40 more than `x = var + 1`, and each further operator
-	// over a call-containing expression adds another ~40 (`call*a+b` -> ~80).
+	// cilCallSpill is what ONE live value costs when a call preempts the method
+	// with that value on the evaluation stack: it is spilled to migration-safe
+	// storage and reloaded.  It is charged per LIVE VALUE, not per call -- see
+	// callSpillCost for the argument and list-element cases, and binopCost,
+	// which gets the same effect from operator nesting because operands
+	// evaluate right to left.
+	//
+	// autobench 2026-06-02: `x = call + 1` costs ~40 more than `x = var + 1`,
+	// and each further operator over a call-containing expression adds another
+	// ~40 (`call*a+b` -> ~80).  Live SL 2026-08-06 puts it at 39.2-44.6 across
+	// six independent points, so 40 stands.
 	cilCallSpill = 40
 
 	// cilReturnElsePenalty is the Linden codegen overhead for an `if` whose

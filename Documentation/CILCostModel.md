@@ -62,7 +62,7 @@ the bare call/branch opcode and read ~30-50% low on call/loop-heavy functions):
 |-----------|-----------------------|
 | built-in call site | 31 base + args (+10 if value-returning) |
 | user call site | 48 base + args (+13 if value-returning) |
-| call contained in an argument | +40 spill per call-containing arg |
+| call in an argument or list element | +40 spill **per value already live** |
 | value-op whose **left** operand contains a call | +40 spill (R-to-L eval) |
 | `while` / `for` back-edge | 31 (per-iteration checkpoint, not a bare `br`) |
 | `do`-`while` back-edge | 38 |
@@ -72,6 +72,50 @@ the bare call/branch opcode and read ~30-50% low on call/loop-heavy functions):
 Constants live in `cilcost.go`: `cilMigrationBase`, `cilBuiltinCallBase`/`Ret`,
 `cilUserCallBase`/`Ret`, `cilCallSpill`, `cilLoopBack`, `cilDoBack`,
 `cilReturnElsePenalty`.  The regression anchor is `cilcost_calib_test.go`.
+
+### The spill is proportional to stack depth, not a per-call constant
+
+A call is a preemption point: every value already on the evaluation stack must
+be spilled to migration-safe storage across it.  The charge is therefore the
+NUMBER of live values, which until **2026-08-06** this model got wrong -- it
+charged a flat 40 for any call-containing argument, including the first, and
+nothing at all for a call inside a list literal.  `callSpillCost` now takes the
+live-value count:
+
+| position of the call | values live | note |
+|----------------------|-------------|------|
+| argument *i* of a built-in call | *i* | static: nothing pushed before argument 0 |
+| argument *i* of a user call | *i* + 1 | instance method: `this` is pushed first |
+| element *i* of a list literal | *i* | elements evaluate left to right |
+| operand of a `+` chain | operands to its RIGHT | binops evaluate right to left |
+
+Measured in live Second Life (`llGetUsedMemory`, Agni/Haut Quai, 2026-08-06),
+60-100 copies per point, so 5-9 bytes of resolution:
+
+    a call at element i of a 20-element list literal, over the no-call literal
+      i =  0        5       10
+        34.2    239.0    435.2      -> 41.0 and 39.2 bytes per preceding element
+
+    the same list as a (list)a + b + ... chain, over the no-call chain
+      i =  0                10
+       785.0             401.1      -> 41.3 and 44.6 bytes per following operator
+
+The practical consequences are large and go both ways.  `llOwnerSay((string)
+llGetOwner())` was overcharged ~40 bytes, which is why call sites looked twice as
+dear as they are to `shouldAutoInline` and to every re-derivation of the CSE
+threshold.  And `RewriteListLiterals` -- which turns `[a, b, c]` into
+`(list)a + b + c` -- is a large PESSIMISATION when an early element contains a
+call, because it converts *i* spills into *n-1-i* of them: measured at 657 bytes
+per copy on a 20-element list whose element 0 calls.  See the finding filed with
+this change.
+
+**Do not validate any of this against `~/bin/lslsize`.**  Its RuntimeBytes column
+is the Round-18 formula evaluated on real `lslcomp` CIL sizes, and `lslcomp` does
+not reproduce Linden's spill codegen at all: it reports byte-identical
+RuntimeBytes (589) for the two chain shapes above, which differ by 785 bytes per
+copy in world.  lslsize is ground truth for IL and a model for heap.
+`script/cilcost_spill_test.go` holds the live-SL table and the delta-sign
+assertions.
 
 ## Marginal vs absolute: what RuntimeBytes deliberately does NOT include
 
