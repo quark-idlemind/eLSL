@@ -10,40 +10,45 @@ SL's own compiler, turned out to be wrong.
 
 ## Unreleased
 
-### Breaking
+### Changed
 
-- **`$switch` no longer captures `$break`.**  `$break` and `$continue` now apply
-  to the immediately enclosing LOOP -- `for`, `do`, `while` -- and never to a
-  `$switch`, `$ifSwitch` or `$returnSwitch`.  A `$switch` is a Go-style switch:
-  it does not fall through, so a case ends by itself and a `$break` written at
-  the end of a case says nothing.  Capturing it would buy only the ability to
-  skip the rest of a case -- which an `if` already expresses -- and would cost
-  the ability to leave the enclosing loop from inside a switch, which eLSL,
-  having no labelled break, could then not express at all.  Go pays that price
-  and compensates with labels; eLSL has no labels to compensate with.
+- **`$switch` does not capture `$break`** -- `$break` and `$continue` apply to the
+  immediately enclosing LOOP (`for`, `do`, `while`) and never to a `$switch`,
+  `$ifSwitch` or `$returnSwitch`.  A `$switch` is a Go-style switch: it does not
+  fall through, so a case ends by itself and a `$break` written at the end of a
+  case says nothing.  Capturing it would buy only the ability to skip the rest of
+  a case -- which an `if` already expresses -- and would cost the ability to leave
+  the enclosing loop from inside a switch, which eLSL, having no labelled break,
+  could then not express at all.  Go pays that price and compensates with labels;
+  eLSL has no labels to compensate with.
 
-  Two things change for existing code:
+  **This is NOT a change from v0.10.2 -- it is what v0.10.2 already did.**  The
+  rule was briefly inverted after v0.10.2 and is restored here, so code written
+  against the last release is unaffected.  It is recorded because the rule was
+  undocumented and is now stated, and because `Documentation/BNF.md`, `README.md`
+  and `Documentation/OptimizerSafety.md` all previously described the C rule
+  ("the immediately enclosing loop or switch"), which was wrong.
 
-  ```
-  for (...) {
-      $switch (x) { $case 1: a(); $break; }
-      tail();                     // was: reached.  now: not reached --
-  }                               // the $break leaves the for
-
-  f() { $switch (x) { $case 1: a(); $break; } }
-                                  // was: compiled.  now: E4040
-  ```
-
-  The remedy for the second is to delete the `$break`; the case already ends
-  there.  The remedy for the first is the same when the intent was to end the
-  case, and nothing when the intent was to leave the loop -- which is now what
-  it says.  A `$break` inside a `for`/`do`/`while` inside a case is unaffected:
-  it belongs to that loop, as it always did.
-
-  E4040's text is now `$break not in for, do, or while`; it used to name
-  `$switch` as a fourth option.
+  The one user-visible difference from v0.10.2: `E4040`'s text is now `$break not
+  in for, do, or while`.  It used to name `$switch` as a fourth option, which was
+  the most confusing thing it could say -- the commonest way to hit it is a
+  `$break` sitting in plain sight inside a `$switch`.
 
 ### Fixed
+
+- **A `$break` inside a loop inside a `$switch` case now belongs to that loop.**
+  It used to jump out of the whole switch, silently skipping any code after the
+  loop but still inside the case:
+
+  ```
+  $switch (x) {
+    $case 1: { for (...) { if (...) $break; }  done(); }
+  }                                         // done() was never reached
+  ```
+
+  Present in v0.10.2 and every release before it.  No script in the corpus writes
+  `$break` inside a `$switch`, so the practical blast radius is nil, but the
+  wrong-output shape was real.
 
 - **`state two;` with no state in the file is reported.**  `CheckStates`
   returned early when a script declared no states at all, so whether E1025
