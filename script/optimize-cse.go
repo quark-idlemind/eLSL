@@ -44,9 +44,28 @@ func isBranchBoundary(stmt Statement) bool {
 // CSENullaryBuiltins replaces repeated calls to idempotent nullary built-ins
 // within a single basic block with a single cached local variable.
 //
-// Break-even is 3 calls: 32*3=96 bytes vs 48+32+2+3*2=88 bytes with CSE
-// (local variable read costs 2 bytes, not 8).  Groups with fewer than 3
-// calls are left unchanged.
+// Groups with fewer than 3 calls are left unchanged.
+//
+// The threshold is 3 and break-even is just under 2, so the pass pays wherever
+// it fires.  Measured in live Second Life 2026-08-06 with llGetUsedMemory, a
+// function whose body is N copies of llOwnerSay((string)llGetOwner()) with and
+// without the call cached in a local:
+//
+//	N            1     3     6
+//	uncached   420   560   776       349 + 71N
+//	cached     448   520   624       413 + 35N
+//	delta      +28   -40  -152        64 - 36N   ->  break-even N = 1.8
+//
+// Confirmed independently by reading llGetUsedMemory off two whole scripts of
+// 60 such functions each: 37668 uncached against 34596 cached, 51 bytes a site.
+//
+// The arithmetic this comment used to carry -- "32*3=96 bytes vs 48+32+2+3*2=88
+// with CSE" -- was not wrong by a tuning increment; it was computed on emitted
+// bytes, and so is the CIL model that later put break-even at 1.6 and the heap
+// model that put it at 11.  None of them charges anything for a CALL SITE, and
+// in world one costs about 36 bytes beyond its IL, which is the entire term that
+// decides this.  Do not re-derive the threshold from a model until that is
+// fixed; see the S10 measurements.
 func (s *Script) CSENullaryBuiltins() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
