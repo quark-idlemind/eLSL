@@ -375,3 +375,54 @@ default { state_entry() {} }
 		t.Errorf("CodeSize: got %d, expected 18-34 for global read+write", got.CodeSize)
 	}
 }
+
+// TestAutoDemigrationCredit checks the caller-side credit shouldAutoInline
+// adds when inlining a leaf function would let its callers stop migrating.
+// The shape is the one validated live on 2026-08-08 (script/testdata/
+// inline-validation, program P4): a ~220-byte leaf helper called once each
+// from two otherwise call-free, loop-free functions.  The raw break-even
+// keeps it; with the credit it inlines, and the measured saving was 712
+// bytes (2160 kept vs 1448 inlined).
+func TestAutoDemigrationCredit(t *testing.T) {
+	body := `integer t = p;
+	t = t * 3 + 11; t = t / 7 + 13; t = t * 5 + 17; t = t % 251 + 19;
+	t = t * 7 + 23; t = t / 3 + 29; t = t * 11 + 31; t = t % 241 + 37;
+	t = t * 13 + 41; t = t / 5 + 43; t = t * 17 + 47; t = t % 239 + 53;
+	return t;`
+	src := `
+integer u4(integer p) { ` + body + ` }
+integer f1(integer p) { integer x = u4(p) + 5; return x * 3; }
+integer f2(integer p) { integer y = u4(p + 1) + 7; return y * 5; }
+default { state_entry() { llOwnerSay((string)(f1(1) + f2(2))); } }
+`
+	s := cilParseScript(t, src)
+	f := cilFindFunction(s, "u4")
+	if f == nil {
+		t.Fatal("function u4 not found")
+	}
+	// f1 and f2 each free the migration base plus one param and one local
+	// slot; state_entry also calls llOwnerSay, so it is not credited.
+	want := 2 * (cilMigrationBase + 2*localMigCost(INTEGER))
+	if got := s.autoDemigrationCredit(f); got != want {
+		t.Errorf("autoDemigrationCredit(u4): got %d, want %d", got, want)
+	}
+	if !s.shouldAutoInline(f, 2) {
+		t.Errorf("u4 at 2 sites: should inline once callers' de-migration is credited")
+	}
+
+	// Negative: a caller with any other call keeps migrating, so a helper
+	// whose callers all have other calls earns no credit.
+	src2 := `
+integer u4(integer p) { ` + body + ` }
+integer f1(integer p) { integer x = u4(p) + 5; llOwnerSay("x"); return x * 3; }
+default { state_entry() { llOwnerSay((string)f1(1)); } }
+`
+	s2 := cilParseScript(t, src2)
+	f2 := cilFindFunction(s2, "u4")
+	if f2 == nil {
+		t.Fatal("function u4 not found in src2")
+	}
+	if got := s2.autoDemigrationCredit(f2); got != 0 {
+		t.Errorf("autoDemigrationCredit(u4, caller has other calls): got %d, want 0", got)
+	}
+}

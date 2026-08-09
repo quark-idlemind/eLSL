@@ -35,6 +35,10 @@ func TestCILCostCalibration(t *testing.T) {
 		{"foo_000", 39, 0, `foo_000(){}`},
 		{"foo_000", 47, 0, `foo_000(){ integer a; integer b; integer c; integer d; }`},
 		{"bmul_000", 52, 0, `bmul_000(string num, integer mul){ }`},
+		// parameter access, measured 2026-08-08: a live param read costs 5,
+		// not ldarg.s's 2.  The pre-recalibration model priced this body at
+		// 57; the measured 65 is what caught the gap.
+		{"foo_000", 65, 0, `foo_000(integer p){ integer x; x = p + p + p; }`},
 		// void calls + migration base.
 		{"foo_000", 344, 3, `foo_000(){ llOwnerSay(""); }`},
 		{"foo_000", 384, 7, `string num; foo_000(){ llOwnerSay(num); llOwnerSay(num); }`},

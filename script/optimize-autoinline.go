@@ -216,7 +216,12 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 		fn        *Function
 		callCount int
 		cost      CILCost
-		sites     []inlineSite
+		// credit is the caller de-migration credit AT DECISION TIME.  It
+		// cannot be recomputed when the records are printed: by then the
+		// calls it was computed from have been inlined away and
+		// autoDemigrationCredit answers 0.
+		credit int
+		sites  []inlineSite
 	}
 	var recordOrder []string
 	records := map[string]*inlineRecord{}
@@ -304,6 +309,13 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 		}
 		// Same reason: the parent chain is gone once the call is replaced.
 		intoFunction := autoEnclosingIsFunction(cand.call)
+		// The de-migration credit has to be read BEFORE the splice below:
+		// it is computed from the calls to cand.fn still in the tree, and
+		// inlining is what removes them.
+		credit := 0
+		if records[cand.fn.Name] == nil {
+			credit = s.autoDemigrationCredit(cand.fn)
+		}
 		if s.autoInlineOne(cand.call, cand.fn) {
 			// U10.  Putting a state change into a FUNCTION changes that
 			// function's contract for its own callers: it now ends there,
@@ -338,6 +350,7 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 					fn:        cand.fn,
 					callCount: callCount[cand.fn.Name],
 					cost:      CILFunctionCost(s, cand.fn),
+					credit:    credit,
 				}
 				records[cand.fn.Name] = rec
 				recordOrder = append(recordOrder, cand.fn.Name)
@@ -390,11 +403,22 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			rec := records[name]
 			f := rec.fn
 			D := rec.cost.RuntimeBytes
-			C := rec.cost.CodeSize + rec.cost.MigLocalBytes
+			// InlineCodeSize, matching shouldAutoInline: what a copy costs.
+			C := rec.cost.InlineCodeSize + rec.cost.MigLocalBytes
 			I := cilCallOverhead(f)
 			n := len(rec.sites)
-			s.lexer.Commentf("//: inlined %s() [%s:%d] function_cost=%d call_count=%d inline_cost=%d call_cost=%d",
-				f.Name, f.yy.file, f.yy.line, D, rec.callCount, C, I)
+			// The caller-side de-migration credit is part of the keep-cost
+			// the decision compared against; without it a credit-tipped
+			// inline prints old_cost < inline_cost and looks like a mistake.
+			credit := rec.credit
+			if credit > 0 {
+				s.lexer.Commentf("//: inlined %s() [%s:%d] function_cost=%d call_count=%d inline_cost=%d call_cost=%d caller_credit=%d",
+					f.Name, f.yy.file, f.yy.line, D, rec.callCount, C, I, credit)
+			} else {
+				s.lexer.Commentf("//: inlined %s() [%s:%d] function_cost=%d call_count=%d inline_cost=%d call_cost=%d",
+					f.Name, f.yy.file, f.yy.line, D, rec.callCount, C, I)
+			}
+			D += credit
 			effectiveCopies := 0
 			hasCascade := false
 			for _, site := range rec.sites {
