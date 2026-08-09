@@ -730,13 +730,21 @@ func (s *Script) shouldAutoInline(f *Function, n int) bool {
 func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, credit int) {
 	fLeaf := !cost.HasCalls && !cost.HasLoop && !changesState(f)
 
-	// The slots one inlined copy always adds to the destination: the body's
-	// locals and, for a value-returning f, the result temp.
+	// The slots one inlined copy adds to the destination, in two parts.
+	// The body's locals live in the copy's own block, so under
+	// #pragma merge-vars sibling copies share them and they are charged
+	// once per destination rather than per site (measured 2026-08-08: a
+	// four-local helper inlined three times cost 1396 plain and 1080 with
+	// merge-vars, the 316 recovered being the eight merged slots).  The
+	// result temp is declared in the destination's own scope, which
+	// MergeVars does not touch, so it stays per site.
+	mergeVars := s.lexer.pragmas["merge-vars"]
 	ctx := buildSlotMap(f)
-	slots := 0
+	localSlots := 0
 	for _, t := range ctx.locals {
-		slots += localMigCost(t)
+		localSlots += localMigCost(t)
 	}
+	slots := 0
 	if f.Return != 0 {
 		slots += localMigCost(f.Return)
 	}
@@ -803,9 +811,16 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 			return
 		}
 		// Destination keeps migrating: every copy's slots are charged,
-		// including per-site argument temps.
+		// including per-site argument temps.  Body locals are shared
+		// across sibling copies when merge-vars is on, charged per copy
+		// otherwise.
 		for _, c := range sites {
 			slotCharge += siteSlots(c)
+		}
+		if mergeVars {
+			slotCharge += localSlots
+		} else {
+			slotCharge += callsF * localSlots
 		}
 	}
 	if s.Globals != nil {

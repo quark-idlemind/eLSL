@@ -104,3 +104,29 @@ Regression tests: TestAutoInlineFlipPoint pins the sweep flip at 2;
 test-inline-migrated-locals pins the argument-temp charge; the two
 adversarial goldens were regenerated for the (now correct) keep
 decisions their helpers get under the destination slot charge.
+
+## Round 3: merge-vars composed with inlining
+
+MergeVars (opt-in, #pragma merge-vars) merges same-type locals in
+sibling scopes -- which is exactly what inlined copies' block locals
+are -- and runs after AutoInline in the optimize fixpoint, so the two
+passes do compose.  Measured, forced-inline spellings with and without
+the pragma:
+
+| program | kept | inlined | inlined + merge-vars |
+|---|---|---|---|
+| H4: 4-local leaf, 3 sites | 908 | 1396 | 1080 |
+| N2 | 820 | 912 | 868 |
+| N4 | 1048 | 1344 | 1200 |
+| N8 | 1540 | 2212 | 1860 |
+
+Merging recovers ~39-48 bytes per merged slot (H4's 316 is the eight
+collapsed slots at ~37 plus declarations plus slot indexes staying in
+the short encodings).  It flips no decision in these shapes: the result
+temps are declared in the destination's own scope, which MergeVars does
+not merge, and the remaining body duplication keeps the kept form ahead
+from two sites even with every block local shared.
+
+The break-even now knows the difference: with the pragma set,
+autoCallerAccounting charges body locals once per destination instead
+of per site (TestAutoInlineMergeVarsCharge pins both charges).

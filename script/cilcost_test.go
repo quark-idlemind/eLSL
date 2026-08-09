@@ -467,3 +467,49 @@ default { state_entry() {
 		}
 	}
 }
+
+// TestAutoInlineMergeVarsCharge checks that #pragma merge-vars halves the
+// destination slot charge for body locals: sibling inlined copies share
+// merged __ZZ slots (measured 2026-08-08: 4-local helper x3 sites, 1396
+// plain vs 1080 merged), while the per-site result temp does not merge.
+func TestAutoInlineMergeVarsCharge(t *testing.T) {
+	src := `
+integer h(integer p) {
+    integer t = p * 3 + 11;
+    integer u = t / 7 + 13;
+    integer v = u * 5 + 17;
+    integer w = v % 251 + 19;
+    return t + u + v + w;
+}
+default { state_entry() {
+    integer seed = llGetUnixTime();
+    llOwnerSay((string)(h(seed) + h(seed + 1) + h(seed + 2)));
+} }
+`
+	charge := func(pragmas ...string) int {
+		t.Helper()
+		p := New(nil)
+		p.Pragmas = pragmas
+		var out bytes.Buffer
+		r := p.Parse(&out, "test.lsl", []byte(src))
+		if len(r.Errors) > 0 {
+			t.Fatalf("Parse errors: %v", r.Errors)
+		}
+		f := cilFindFunction(r.Script, "h")
+		if f == nil {
+			t.Fatal("function h not found")
+		}
+		slotCharge, _ := r.Script.autoCallerAccounting(f, CILFunctionCost(r.Script, f))
+		return slotCharge
+	}
+	plain := charge("no-optimize")
+	merged := charge("no-optimize", "merge-vars")
+	// 3 sites: plain = 3*(4 locals + ret) = 3*5*37; merged = 4 locals once
+	// + 3 result temps.
+	if want := 3 * 5 * localMigCost(INTEGER); plain != want {
+		t.Errorf("plain slot charge: got %d, want %d", plain, want)
+	}
+	if want := 4*localMigCost(INTEGER) + 3*localMigCost(INTEGER); merged != want {
+		t.Errorf("merge-vars slot charge: got %d, want %d", merged, want)
+	}
+}
