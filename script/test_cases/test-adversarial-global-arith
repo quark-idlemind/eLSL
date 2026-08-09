@@ -61,6 +61,13 @@ OUTPUT:
 
 	list History;
 
+	integer smallHelper(integer x) {
+	    integer local = x;
+	    local += local;
+	    return local + 1;
+	}
+
+
 	default {
 	    state_entry() {
 	        G2 = 5;
@@ -73,25 +80,7 @@ OUTPUT:
 	        G2 = G2 * 3;
 	        __v_00001 = G1 + G2;
 	        integer r1 = __v_00001;
-	        integer __v_00002;
-	        {
-	            integer local = 10;
-	            local += local;
-	            __v_00002 = local + 1;
-	        }
-	        integer __v_00003;
-	        {
-	            integer local = 20;
-	            local += local;
-	            __v_00003 = local + 1;
-	        }
-	        integer __v_00004;
-	        {
-	            integer local = 30;
-	            local += local;
-	            __v_00004 = local + 1;
-	        }
-	        integer r2 = __v_00002 + __v_00003 + __v_00004;
+	        integer r2 = smallHelper(10) + smallHelper(20) + smallHelper(30);
 	        History += G1;
 	        History += G2;
 	        History += r1;

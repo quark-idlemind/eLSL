@@ -216,12 +216,13 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 		fn        *Function
 		callCount int
 		cost      CILCost
-		// credit is the caller de-migration credit AT DECISION TIME.  It
-		// cannot be recomputed when the records are printed: by then the
-		// calls it was computed from have been inlined away and
-		// autoDemigrationCredit answers 0.
-		credit int
-		sites  []inlineSite
+		// credit and slotCharge are the caller-side terms AT DECISION TIME.
+		// They cannot be recomputed when the records are printed: by then
+		// the calls they were computed from have been inlined away and
+		// autoCallerAccounting answers 0.
+		credit     int
+		slotCharge int
+		sites      []inlineSite
 	}
 	var recordOrder []string
 	records := map[string]*inlineRecord{}
@@ -309,12 +310,12 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 		}
 		// Same reason: the parent chain is gone once the call is replaced.
 		intoFunction := autoEnclosingIsFunction(cand.call)
-		// The de-migration credit has to be read BEFORE the splice below:
-		// it is computed from the calls to cand.fn still in the tree, and
-		// inlining is what removes them.
-		credit := 0
+		// The caller-side terms have to be read BEFORE the splice below:
+		// they are computed from the calls to cand.fn still in the tree,
+		// and inlining is what removes them.
+		credit, slotCharge := 0, 0
 		if records[cand.fn.Name] == nil {
-			credit = s.autoDemigrationCredit(cand.fn)
+			slotCharge, credit = s.autoCallerAccounting(cand.fn, CILFunctionCost(s, cand.fn))
 		}
 		if s.autoInlineOne(cand.call, cand.fn) {
 			// U10.  Putting a state change into a FUNCTION changes that
@@ -347,10 +348,11 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			rec := records[cand.fn.Name]
 			if rec == nil {
 				rec = &inlineRecord{
-					fn:        cand.fn,
-					callCount: callCount[cand.fn.Name],
-					cost:      CILFunctionCost(s, cand.fn),
-					credit:    credit,
+					fn:         cand.fn,
+					callCount:  callCount[cand.fn.Name],
+					cost:       CILFunctionCost(s, cand.fn),
+					credit:     credit,
+					slotCharge: slotCharge,
 				}
 				records[cand.fn.Name] = rec
 				recordOrder = append(recordOrder, cand.fn.Name)
@@ -404,16 +406,16 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			f := rec.fn
 			D := rec.cost.RuntimeBytes
 			// InlineCodeSize, matching shouldAutoInline: what a copy costs.
-			C := rec.cost.InlineCodeSize + rec.cost.MigLocalBytes
+			C := rec.cost.InlineCodeSize
 			I := cilCallOverhead(f)
 			n := len(rec.sites)
-			// The caller-side de-migration credit is part of the keep-cost
-			// the decision compared against; without it a credit-tipped
-			// inline prints old_cost < inline_cost and looks like a mistake.
+			// The caller-side terms are part of what the decision compared;
+			// without them a credit-tipped inline prints old_cost less than
+			// inline_cost and looks like a mistake.
 			credit := rec.credit
-			if credit > 0 {
-				s.lexer.Commentf("//: inlined %s() [%s:%d] function_cost=%d call_count=%d inline_cost=%d call_cost=%d caller_credit=%d",
-					f.Name, f.yy.file, f.yy.line, D, rec.callCount, C, I, credit)
+			if credit > 0 || rec.slotCharge > 0 {
+				s.lexer.Commentf("//: inlined %s() [%s:%d] function_cost=%d call_count=%d inline_cost=%d call_cost=%d slot_charge=%d caller_credit=%d",
+					f.Name, f.yy.file, f.yy.line, D, rec.callCount, C, I, rec.slotCharge, credit)
 			} else {
 				s.lexer.Commentf("//: inlined %s() [%s:%d] function_cost=%d call_count=%d inline_cost=%d call_cost=%d",
 					f.Name, f.yy.file, f.yy.line, D, rec.callCount, C, I)
@@ -433,9 +435,9 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			}
 			if hasCascade {
 				s.lexer.Commentf("//:    old_cost=%d inline_cost=%d effective_copies=%d effective_inline_cost=%d",
-					D+n*I, n*C, effectiveCopies, effectiveCopies*C)
+					D+n*I, n*C+rec.slotCharge, effectiveCopies, effectiveCopies*C)
 			} else {
-				s.lexer.Commentf("//:    old_cost=%d inline_cost=%d", D+n*I, n*C)
+				s.lexer.Commentf("//:    old_cost=%d inline_cost=%d", D+n*I, n*C+rec.slotCharge)
 			}
 		}
 	}
@@ -673,56 +675,108 @@ func (s *Script) shouldAutoInline(f *Function, n int) bool {
 	}
 	cost := CILFunctionCost(s, f)
 	D := cost.RuntimeBytes
-	// Per-copy frame growth: duplicated code plus duplicated local/param
-	// slots.  InlineCodeSize, not CodeSize: an inlined copy accesses the
-	// substituted arguments (locals), not live parameters, and the two are
-	// priced differently since the 2026-08-08 recalibration.
-	C := cost.InlineCodeSize + cost.MigLocalBytes
+	// Per-copy code growth.  InlineCodeSize, not CodeSize: an inlined copy
+	// accesses the substituted arguments (locals), not live parameters, and
+	// the two are priced differently since the 2026-08-08 recalibration.
+	//
+	// NOT plus MigLocalBytes: whether the copy's slots pay migration cost
+	// depends on the DESTINATION frame, not on whether f itself migrated.
+	// That charge is per caller, in the walk below.  (For a non-leaf f every
+	// destination migrates -- f's own calls move in -- so the walk charges
+	// exactly what the old C+MigLocalBytes did; for a leaf f inlined into a
+	// migrating caller the old formula charged nothing, and the N-sweep of
+	// 2026-08-08 measured ~74 real bytes a copy for a one-local helper:
+	// inlined copies grew the script at ~217/copy against a modelled 89,
+	// which put the break-even at 4 call sites when the measured flip is 2.)
+	C := cost.InlineCodeSize
 	I := cilCallOverhead(f)
+	slotCharge, credit := s.autoCallerAccounting(f, cost)
 
-	if C <= I {
+	if C <= I && slotCharge == 0 {
 		// Inlining saves bytes at every call site; always inline.
 		return true
 	}
-	// Integer break-even: inline when n*(C-I) < D + credit, where credit is
-	// what inlining f saves in its CALLERS: a caller whose only calls are to
-	// a leaf f stops migrating when f is inlined away, and its migration
-	// base and per-slot costs -- which D knows nothing about -- disappear
-	// with it.  Measured live 2026-08-08: the leaf-to-non-leaf step is ~270,
-	// so omitting this kept mid-size leaf helpers whose inlining shrinks the
-	// script by hundreds of bytes.
-	return n*(C-I) < D+s.autoDemigrationCredit(f)
+	// Integer break-even: inline when the copies' growth is less than the
+	// keep-side cost: the definition, the call sites, and -- for callers
+	// whose only calls are to a leaf f -- the migration machinery those
+	// callers stop paying once the calls are inlined away (~270 base plus
+	// their own slots; the leaf-to-non-leaf step measured ~270 live).
+	//
+	// n is the cascade-aware effective copy count; slotCharge is computed
+	// from the DIRECT sites the walk can see, so a cascade under-counts it
+	// slightly -- conservative in the direction of the (already
+	// conservative) measured residuals.
+	return n*(C-I)+slotCharge < D+credit
 }
 
-// autoDemigrationCredit returns the caller-side bytes freed when f is inlined
-// at every call site: for each function or event whose ONLY calls are to f
-// and which contains no loop, the caller stops migrating, saving the
-// migration base plus the per-slot migration cost of its locals and
-// parameters.
+// autoCallerAccounting walks f's callers once and returns the two caller-side
+// terms of the break-even:
 //
-// Zero unless f is a leaf (no calls, no loops): inlining a non-leaf f moves
-// f's calls into the caller, which then migrates as before.  Zero when f
-// contains a state change: the tail-position gate (see inlinePass) can leave
-// some sites uninlined, and a caller that keeps even one call keeps its
-// migration base.  Callers whose other calls are to functions that will
-// themselves be inlined are NOT credited -- that would need a fixpoint over
-// the whole candidate set; this is the conservative first-order credit.
-func (s *Script) autoDemigrationCredit(f *Function) int {
-	cost := CILFunctionCost(s, f)
-	if cost.HasCalls || cost.HasLoop || changesState(f) {
-		return 0
+// slotCharge: for every call site whose destination still migrates after
+// inlining, the migration cost of the slots an inlined copy adds to that
+// frame -- f's locals, a result temp for a value-returning f, and a temp for
+// any parameter the body writes (a read-only parameter is substituted away
+// and adds no slot).  Measured live 2026-08-08 (N-sweep, RESULTS.md): ~37 a
+// slot, the same rate the callee's own frame would have paid.
+//
+// credit: for every caller whose ONLY calls are to a leaf f and which has no
+// loop, the migration machinery it stops paying when those calls are inlined
+// away: the migration base plus its own locals' and parameters' slots.  Zero
+// credit unless f is a leaf (inlining a non-leaf f moves f's calls into the
+// caller, which then migrates as before) or when f contains a state change
+// (the tail-position gate can leave sites uninlined).  Callers whose other
+// calls are to functions that will themselves be inlined are not credited --
+// that would need a fixpoint over the whole candidate set.
+func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, credit int) {
+	fLeaf := !cost.HasCalls && !cost.HasLoop && !changesState(f)
+
+	// The slots one inlined copy always adds to the destination: the body's
+	// locals and, for a value-returning f, the result temp.
+	ctx := buildSlotMap(f)
+	slots := 0
+	for _, t := range ctx.locals {
+		slots += localMigCost(t)
 	}
-	credit := 0
+	if f.Return != 0 {
+		slots += localMigCost(f.Return)
+	}
+	// Parameters add a slot only at sites where the expansion makes an
+	// argument temp.  Mirror the dominant needsTemp conditions from
+	// autoInlineOne per (param, argument) pair below; the two rarer ones
+	// (name capture, float rounding) are left uncharged -- a slight
+	// undercount on unusual sites.
+	var bodyWrites map[string]bool
+	bodySECall := false
+	if f.Body != nil {
+		bodyWrites, bodySECall = autoBodyWriteNames(f.Body)
+	}
+	siteSlots := func(c *Call) int {
+		extra := slots
+		for i, p := range f.Parameters {
+			if i >= len(c.Parameters) {
+				break
+			}
+			arg := c.Parameters[i]
+			if autoHasSideEffect(arg) || autoArgStaleAfterBody(arg, bodyWrites, bodySECall) ||
+				(f.Body != nil && autoParamIsWritten(p, f.Body)) {
+				extra += localMigCost(p.GetType())
+			}
+		}
+		return extra
+	}
+
 	caller := func(params []*Variable, body *Block) {
 		if body == nil {
 			return
 		}
 		callsF, others, loops := 0, 0, false
+		var sites []*Call
 		body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 			switch c := n.(type) {
 			case *Call:
 				if c.Name == f.Name {
 					callsF++
+					sites = append(sites, c)
 				} else {
 					others++
 				}
@@ -731,15 +785,27 @@ func (s *Script) autoDemigrationCredit(f *Function) int {
 			}
 			return true
 		})
-		if callsF > 0 && others == 0 && !loops {
+		if callsF == 0 {
+			return
+		}
+		if fLeaf && others == 0 && !loops {
+			// This caller stops migrating once f is inlined away, so the
+			// copies' slots are free here and the caller's own machinery
+			// is saved.
 			credit += cilMigrationBase
-			ctx := buildSlotMapParts(params, body)
-			for _, t := range ctx.locals {
+			cctx := buildSlotMapParts(params, body)
+			for _, t := range cctx.locals {
 				credit += localMigCost(t)
 			}
 			for _, p := range params {
 				credit += localMigCost(p.GetType())
 			}
+			return
+		}
+		// Destination keeps migrating: every copy's slots are charged,
+		// including per-site argument temps.
+		for _, c := range sites {
+			slotCharge += siteSlots(c)
 		}
 	}
 	if s.Globals != nil {
@@ -759,6 +825,24 @@ func (s *Script) autoDemigrationCredit(f *Function) int {
 			}
 		}
 	}
+	return slotCharge, credit
+}
+
+// autoDemigrationCredit returns the caller-side bytes freed when f is inlined
+// at every call site: for each function or event whose ONLY calls are to f
+// and which contains no loop, the caller stops migrating, saving the
+// migration base plus the per-slot migration cost of its locals and
+// parameters.
+//
+// Zero unless f is a leaf (no calls, no loops): inlining a non-leaf f moves
+// f's calls into the caller, which then migrates as before.  Zero when f
+// contains a state change: the tail-position gate (see inlinePass) can leave
+// some sites uninlined, and a caller that keeps even one call keeps its
+// migration base.  Callers whose other calls are to functions that will
+// themselves be inlined are NOT credited -- that would need a fixpoint over
+// the whole candidate set; this is the conservative first-order credit.
+func (s *Script) autoDemigrationCredit(f *Function) int {
+	_, credit := s.autoCallerAccounting(f, CILFunctionCost(s, f))
 	return credit
 }
 

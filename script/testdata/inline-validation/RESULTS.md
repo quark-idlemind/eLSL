@@ -47,3 +47,60 @@ The parameter-access recalibration was confirmed exactly:
 `foo_000(integer p){ integer x; x = p + p + p; }` measures 65 a copy;
 the recalibrated model says 65, the old model said 57.  See the new case
 in cilcost_calib_test.go and the atoms in testdata/autobench-atoms.json.
+
+## Round 2: the N-sweep and cascade (same day, later)
+
+The first round never varied the call count to the flip point or crossed
+an inlining level, so a second round did both (sweep/ has the programs).
+
+**N-sweep.**  A six-statement leaf helper (one local, integer return),
+N call sites summed inside one llOwnerSay in state_entry, measured both
+ways at every N:
+
+| N | inlined | kept | winner |
+|---|---|---|---|
+| 1 | 692 | 752 | inline |
+| 2 | 912 | 820 | keep |
+| 3 | 1124 | 940 | keep |
+| 4 | 1344 | 1048 | keep |
+| 5 | 1560 | 1164 | keep |
+| 6 | 1776 | 1288 | keep |
+| 7 | 1992 | 1412 | keep |
+| 8 | 2212 | 1540 | keep |
+
+The measured flip is at N=2.  The model flipped at N=4, wrongly inlining
+N=2 and N=3 for a measured loss of ~100 and ~200 bytes.  The slopes give
+the mechanism: inlined copies grow the script by ~217 each against a
+modelled 89, and the missing ~110 is the migrating DESTINATION frame --
+state_entry migrates, so the copy's local and its result temp each cost
+~37 of migration state there, a charge the model applied only when the
+CALLEE migrated.  shouldAutoInline now prices copy slots (locals, result
+temp, and argument temps for side-effecting or written-parameter
+arguments) per call site whose destination still migrates after
+inlining; with that the model's flip lands at 2, matching measurement at
+every N.  The kept side's ~120/site slope (against call base 61) is the
+call-spill cost of summing call results -- real, unmodelled at the site,
+and one of the offsetting residuals left alone.
+
+**Cascade.**  g (the same six-statement leaf) called twice by m, m
+called three times by state_entry, all four spellings measured:
+
+| spelling | bytes |
+|---|---|
+| keep both | 1504 |
+| force-inline both | 1960 |
+| inline m, keep g | 1268 |
+| inline g into m, keep m (auto's choice) | 1072-1096 |
+
+Auto picks the best spelling: g inlines into m (2 sites), m's grown body
+then fails its own re-check and stays.  The Phase-3 re-check and the
+effectiveCopies cascade accounting both behave as designed.
+
+**Chain.**  a -> b -> c, one site each: auto collapses all three levels,
+512 bytes against 1644 kept -- three definitions and two migration bases
+removed.
+
+Regression tests: TestAutoInlineFlipPoint pins the sweep flip at 2;
+test-inline-migrated-locals pins the argument-temp charge; the two
+adversarial goldens were regenerated for the (now correct) keep
+decisions their helpers get under the destination slot charge.

@@ -426,3 +426,44 @@ default { state_entry() { llOwnerSay((string)f1(1)); } }
 		t.Errorf("autoDemigrationCredit(u4, caller has other calls): got %d, want 0", got)
 	}
 }
+
+// TestAutoInlineFlipPoint pins the break-even against the measured N-sweep of
+// 2026-08-08 (script/testdata/inline-validation/RESULTS.md): a six-statement
+// leaf helper inlined into a migrating state_entry.  Measured, inlining wins
+// at one call site (692 vs 752) and loses from two (912 vs 820), because each
+// copy's locals and result temp join the migrating caller's frame at ~37 a
+// slot.  The model flipped at four sites until the destination slot charge
+// was added; it must flip at two.
+func TestAutoInlineFlipPoint(t *testing.T) {
+	prog := func(n int) string {
+		calls := "h(seed)"
+		for k := 1; k < n; k++ {
+			calls += " + h(seed + " + string(rune('0'+k)) + ")"
+		}
+		return `
+integer h(integer p) {
+    integer t = p * 3 + 11;
+    t = t / 7 + 13;
+    t = t * 5 + 17;
+    t = t % 251 + 19;
+    t = t * 7 + 23;
+    t = t / 3 + 29;
+    return t;
+}
+default { state_entry() {
+    integer seed = llGetUnixTime();
+    llOwnerSay((string)(` + calls + `));
+} }
+`
+	}
+	for n, want := range map[int]bool{1: true, 2: false, 3: false} {
+		s := cilParseScript(t, prog(n))
+		f := cilFindFunction(s, "h")
+		if f == nil {
+			t.Fatal("function h not found")
+		}
+		if got := s.shouldAutoInline(f, n); got != want {
+			t.Errorf("shouldAutoInline(h, %d): got %v, want %v (measured flip is at 2)", n, got, want)
+		}
+	}
+}
