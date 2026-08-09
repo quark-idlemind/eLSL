@@ -425,6 +425,51 @@ func TestRunCRLFInputMatchesLF(t *testing.T) {
 	}
 }
 
+// TestRunCRInLiteralReachesTheOutput is the command-level half of C56.  The
+// lexer keeping a raw CR inside a string literal is worth nothing if main folds
+// the byte away before the parser is called, which is exactly what it used to
+// do: the fold that exists for the -c comment block ran over the buffer that
+// was then handed to Parse.  Second Life keeps the byte (measured in world
+// 2026-08-09: "a<0x0D>b" is three characters, base64 YQ1i), so elslc must emit
+// it.
+//
+// The -c form is checked in the same run because that fold is still there, on
+// the COPY: the comment block must stay CR-free -- that is C54, and
+// TestRunCRLFInputMatchesLF pins it -- while the code above it keeps the byte.
+func TestRunCRInLiteralReachesTheOutput(t *testing.T) {
+	const src = "default\n{\n    state_entry()\n    {\n        llOwnerSay(\"a\rb\");\n    }\n}\n"
+
+	compile := func(args ...string) string {
+		t.Helper()
+		t.Setenv("HOME", t.TempDir())
+		cache := writeCache(t)
+		argv := append([]string{"--norc", "--defcache", cache, "--std", "--path", "x.lsl"}, args...)
+		var stdout, stderr bytes.Buffer
+		if code := run(argv, strings.NewReader(src), &stdout, &stderr); code != 0 {
+			t.Fatalf("run exit = %d, stderr = %q", code, stderr.String())
+		}
+		return stdout.String()
+	}
+
+	for _, mode := range []struct {
+		name string
+		args []string
+	}{
+		{"plain", nil},
+		{"--comment", []string{"--comment"}},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			got := compile(mode.args...)
+			if !strings.Contains(got, "llOwnerSay(\"a\rb\")") {
+				t.Errorf("the raw CR did not survive into the emitted code: %q", got)
+			}
+			if strings.Contains(got, `\r`) {
+				t.Errorf("emitted the \\r escape, which LSL decodes to the letter r: %q", got)
+			}
+		})
+	}
+}
+
 func TestRunLoadFailure(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	src := writeScript(t, "default { state_entry() { } }\n")

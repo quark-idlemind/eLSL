@@ -34,10 +34,15 @@ func decodeLSLString(s string) string {
 }
 
 // encodeLSLString is the inverse used when a fold produces a new string literal:
-// it escapes the characters that must not appear raw in source ("\\, \n, \r).
+// it escapes the characters that must not appear raw in source ("\\ and \n).
 // Other characters (including spaces produced by a decoded \t) stay literal.
+//
+// A CR passes through RAW, and must: LSL's \r decodes to the letter 'r', so
+// writing the escape would be a miscompile, while the raw byte is what SL
+// itself keeps inside a literal and what elslc's own lexer now reads back
+// (C56).  The raw byte is the only spelling of a CR that round-trips.
 func encodeLSLString(s string) string {
-	if !strings.ContainsAny(s, "\"\\\n\r") {
+	if !strings.ContainsAny(s, "\"\\\n") {
 		return s
 	}
 	var b strings.Builder
@@ -49,8 +54,6 @@ func encodeLSLString(s string) string {
 			b.WriteString("\\\\")
 		case '\n':
 			b.WriteString("\\n")
-		case '\r':
-			b.WriteString("\\r")
 		default:
 			b.WriteByte(s[i])
 		}
@@ -58,15 +61,28 @@ func encodeLSLString(s string) string {
 	return b.String()
 }
 
-// stringLiteralSafe reports whether s can be emitted as an LSL string literal
-// and read back unchanged.  It CANNOT if s contains a tab (U+0009) or carriage
-// return (U+000D): LSL has no escape that yields those characters -- \t decodes
-// to four spaces, \r drops to a plain 'r' -- and on the way back in the lexer
-// rewrites a raw tab to \t while NormalizeLineEndings has already turned a raw
-// CR into a newline.  A fold that would produce such a literal (e.g.
-// llChar(9)/llChar(13), or a concatenation/slice of a string that contains a tab
-// or CR) must be suppressed so the value is computed at runtime instead, where
-// it is correct.  See project_optimizer_string_tab_cr_miscompile.
+// stringLiteralSafe reports whether a fold may turn the value s into a string
+// literal.  It refuses a tab (U+0009) or a carriage return (U+000D), for two
+// different reasons now that C56 has measured what SL does with each:
+//
+//   - TAB cannot be spelled at all.  SL's compiler turns a raw 0x09 in a
+//     literal into FOUR SPACES, and \t into the same four spaces, so no literal
+//     carries the character -- re-measured by the C56 probe alongside the CR
+//     reading.  Folding llChar(9) into a literal emits the WRONG BYTES.
+//   - CR can now be spelled, as the raw byte: SL keeps a raw 0x0D in a literal
+//     and so does the lexer here, so encodeLSLString would round-trip it.  The
+//     refusal is kept anyway, as policy rather than necessity.  The optimizer
+//     PRESERVING an invisible byte the author wrote is required; INVENTING one
+//     -- writing a 0x0D into generated source that no editor will show and the
+//     next tool to touch the file may quietly convert -- buys nothing but a few
+//     bytes over the runtime llChar(13) it would replace, and the runtime form
+//     is correct.  If this is ever relaxed, the only thing it turns on is the
+//     fold; nothing downstream depends on literals being CR-free.
+//
+// A fold that would produce such a literal (e.g. llChar(9)/llChar(13), or a
+// concatenation/slice of a string that contains a tab or CR) is suppressed so
+// the value is computed at runtime instead, where it is correct.  See
+// project_optimizer_string_tab_cr_miscompile.
 func stringLiteralSafe(s string) bool {
 	return !strings.ContainsAny(s, "\t\r")
 }
@@ -154,12 +170,13 @@ func mkString(call *Call, val string) *StringConstant {
 	return &StringConstant{parent: call.parent, yy: call.yy, Val: encodeLSLString(val)}
 }
 
-// foldToString replaces call with the constant string val, but only if val can
-// round-trip as an LSL string literal.  If val contains a tab or CR (which no
-// LSL escape can represent -- see stringLiteralSafe), the fold is suppressed
-// (returns false, leaving call intact) so the value is computed at runtime,
-// where it is correct.  Folding it would silently turn tabs into four spaces
-// and CRs into 'r' (e.g. llChar(9)/llChar(13)).
+// foldToString replaces call with the constant string val, but only if a
+// literal is an acceptable spelling of val.  If val contains a tab or CR the
+// fold is suppressed (returns false, leaving call intact) so the value is
+// computed at runtime, where it is correct: folding a tab would silently turn
+// it into four spaces, and folding a CR would write an invisible byte nobody
+// asked for.  See stringLiteralSafe, which states which of those is
+// correctness and which is policy.
 func foldToString(call *Call, val string) bool {
 	if !stringLiteralSafe(val) {
 		return false

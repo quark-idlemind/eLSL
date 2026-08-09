@@ -365,7 +365,10 @@ viewer.
   is discoverable.
 
 * **Line endings.**  `elslc` accepts LF, CRLF and lone-CR input and compiles all
-  three to the same bytes; the output is always LF.  This is worth stating
+  three to the same bytes; the output is always LF.  (The exception, C56: a
+  carriage return INSIDE a string literal is a character, not a line ending --
+  SL keeps the byte -- so a literal that spans two lines differs between a CRLF
+  file and an LF one, as it should.)  This is worth stating
   because it was NOT true until C54 was fixed: a CRLF file did not compile at
   all, and failed with a syntax error pointing at line 2 that said nothing about
   line endings.  Anything of that vintage running on Windows would have looked

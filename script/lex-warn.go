@@ -103,12 +103,16 @@ type ctlSite struct {
 //
 // Tab and newline are exempt: getString rewrites them to \t and \n, they are
 // what a multi-line literal is made of, and nobody pastes one by accident.  CR
-// never reaches here at all -- NormalizeLineEndings turns every one in the
-// source buffer into a '\n' before the lexer starts.  NUL is not reachable
-// either: the lexer reads 0 as end of input, so a NUL inside a literal is
-// already the "unterminated string" error.
+// is NOT exempt any more.  It used to be unreachable -- NormalizeLineEndings
+// folded every one in the source buffer to a '\n' before the lexer started --
+// and that fold WAS the C56 miscompile: SL keeps the byte (measured in world
+// 2026-08-09), so the lexer keeps it now and hands it here.  It earns the
+// warning on exactly the ground the warning exists for: it shows as nothing in
+// an editor, and a CR inside a literal is far more often a Windows-edited file
+// than a decision.  NUL is not reachable: the lexer reads 0 as end of input, so
+// a NUL inside a literal is already the "unterminated string" error.
 func (x *yyLex) noteControlByte(b int, escaped bool) {
-	if b == 0 || b == '\t' || b == '\n' || b == '\r' {
+	if b == 0 || b == '\t' || b == '\n' {
 		return
 	}
 	if b >= 0x20 && b != 0x7f {

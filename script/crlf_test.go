@@ -31,6 +31,11 @@ func crlfDefs() *definitions.Definitions {
 			"llStringLength": {Return: "integer", Arguments: []map[string]definitions.Type{
 				{"src": {Type: "string"}},
 			}},
+			"llGetSubString": {Return: "string", Arguments: []map[string]definitions.Type{
+				{"src": {Type: "string"}},
+				{"start": {Type: "integer"}},
+				{"end": {Type: "integer"}},
+			}},
 		},
 		Events: map[string]definitions.Event{"state_entry": {}},
 	}
@@ -72,6 +77,14 @@ func toCR(s string) string   { return strings.ReplaceAll(s, "\n", "\r") }
 var crlfSources = []struct {
 	name string
 	src  string
+	// inLiteral marks a source with a line ending INSIDE a string literal.
+	// Converting one of those to CRLF or CR does not just respell the file's
+	// line endings, it changes a string's contents: SL keeps a raw CR in a
+	// literal and counts a CRLF there as two characters (C56).  Such a case is
+	// still compiled in all three forms here -- it must not fail -- but the
+	// byte-for-byte equality the other cases assert is not true of it, and
+	// TestCRInLiteralIsKept owns what its bytes must be instead.
+	inLiteral bool
 }{{
 	// The C54 repro itself: a KEYWORD flush against the line ending.  The
 	// keyword table is consulted with the identifier text, so `default\r` was
@@ -107,8 +120,9 @@ var crlfSources = []struct {
 	src: "#define ON 1\n#ifdef ON\ninteger on = 1;\n#else\ninteger on = 0;\n#endif\n" +
 		"default { state_entry() { llOwnerSay((string)on); } }\n",
 }, {
-	name: "string literal spanning two lines",
-	src:  "default { state_entry() { llOwnerSay(\"one\ntwo\"); } }\n",
+	name:      "string literal spanning two lines",
+	src:       "default { state_entry() { llOwnerSay(\"one\ntwo\"); } }\n",
+	inLiteral: true,
 }, {
 	name: "no trailing line ending at end of file",
 	src:  "default { state_entry() { llOwnerSay(\"x\"); } }",
@@ -120,6 +134,9 @@ var crlfSources = []struct {
 // rather than as "CRLF compiles" because the failure that shipped was not a
 // refusal to compile -- 108 corpus files compiled under both spellings and
 // emitted DIFFERENT text, the CR having survived into a comment in the output.
+//
+// The equivalence is about LINE ENDINGS, and a line ending inside a string
+// literal is not one -- see inLiteral above.
 func TestLineEndingsCompileIdentically(t *testing.T) {
 	for _, c := range crlfSources {
 		t.Run(c.name, func(t *testing.T) {
@@ -138,6 +155,20 @@ func TestLineEndingsCompileIdentically(t *testing.T) {
 				{"CR", toCR(c.src)},
 			} {
 				gotText, gotDiag := crlfCompile(t, "crlf.lsl", form.src)
+				if c.inLiteral {
+					// The CR is data now, so the text differs on purpose and
+					// the control-byte warning is expected.  What must still
+					// hold is that it compiles at all.
+					for _, d := range gotDiag {
+						if !strings.HasPrefix(d, "warning: W9205") {
+							t.Errorf("%s form: %q", form.name, d)
+						}
+					}
+					if gotText == "" {
+						t.Errorf("%s form emitted nothing", form.name)
+					}
+					continue
+				}
 				if len(gotDiag) != 0 {
 					t.Errorf("%s form: %q\nthe same program with LF endings compiles cleanly", form.name, gotDiag)
 					continue
@@ -239,48 +270,171 @@ func TestCRLFIncludeIsNormalized(t *testing.T) {
 	}
 }
 
-// TestCRInLiteralIsALineEnding records a RULING, not a discovery.  A carriage
-// return inside a string literal is treated as a line ending -- the same as a
-// bare newline -- and does NOT survive as a 0x0D byte.
+// TestCRInLiteralIsKept is the acceptance test for C56, and it OVERTURNS a
+// ruling this file used to record.  Until it was measured, a carriage return
+// inside a string literal was treated as a line ending and folded to '\n' --
+// the ruling was written down here as "TestCRInLiteralIsALineEnding", with a
+// note that whether Second Life agreed was unmeasured.  It does not agree.
 //
-// That is what the compiler did before this change (get() folded every CR it
-// read into '\n', wherever it found it), and it is what it does now
-// (NormalizeLineEndings folds them before the lexer starts), so the fix moved
-// no bytes here.  It is asserted rather than left implicit because two things
-// depend on it: stringLiteralSafe refuses to fold a value containing a CR
-// precisely because no literal spelling of one round-trips, and noteControlByte
-// exempts CR from the raw-control-byte lint on the grounds that it never
-// reaches a literal.  Whether Second Life keeps the byte instead has not been
-// measured -- it could not be, from a CRLF file, until C54 was fixed.
-func TestCRInLiteralIsALineEnding(t *testing.T) {
-	// A raw CR, a raw CRLF and a raw LF inside the literal must all emit the
-	// same literal.  \n is what an LSL literal spells a newline as.
-	want := `llOwnerSay("a\nb")`
-	for _, c := range []struct{ name, src string }{
-		{"LF", "default { state_entry() { llOwnerSay(\"a\nb\"); } }"},
-		{"CR", "default { state_entry() { llOwnerSay(\"a\rb\"); } }"},
-		{"CRLF", "default { state_entry() { llOwnerSay(\"a\r\nb\"); } }"},
+// Measured in world 2026-08-09 by posting the raw source through slprobe (no
+// elslc, no viewer, no printer in the path), with a raw tab in a sibling
+// literal as the positive control:
+//
+//	"a<0x0D>b"        -> a%0Db, length 3, base64 YQ1i     CR kept, byte for byte
+//	"p<0x0D><0x0A>q"  -> p%0D%0Aq, length 4               BOTH bytes kept
+//	"x<0x09>y"        -> x%20%20%20%20y, length 6         tab IS four spaces
+//
+// and the stored asset holds 22 61 0d 62 22, so the round trip is real rather
+// than an artifact of how it was uploaded.  Folding the CR was therefore a
+// silent miscompile: elslc emitted "a\nb", a different byte, and "p\nq", a
+// different byte AND a shorter string.
+//
+// The emitted spelling of a kept CR is the RAW BYTE.  LSL has no escape for it
+// -- \r decodes to the letter 'r' -- so the raw byte is the only spelling that
+// survives, which is why encodeLSLString no longer writes \r and why
+// noteControlByte now warns about a CR like any other invisible byte.
+func TestCRInLiteralIsKept(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		src  string
+		want string // the literal as it must be emitted, byte for byte
+	}{{
+		// A lone CR is a character, not a line ending, and stays raw.
+		name: "lone CR",
+		src:  "default { state_entry() { llOwnerSay(\"a\rb\"); } }",
+		want: "llOwnerSay(\"a\rb\")",
+	}, {
+		// A CRLF inside a literal is TWO characters.  The CR is raw and the
+		// LF keeps the escape an LSL literal spells a newline with.
+		name: "CRLF",
+		src:  "default { state_entry() { llOwnerSay(\"p\r\nq\"); } }",
+		want: "llOwnerSay(\"p\r\\nq\")",
+	}, {
+		// The LF case is unchanged, and is here so that a fix which simply
+		// stopped folding everything would not pass.
+		name: "LF",
+		src:  "default { state_entry() { llOwnerSay(\"a\nb\"); } }",
+		want: "llOwnerSay(\"a\\nb\")",
+	}, {
+		// SL drops a backslash before a control byte and keeps the byte
+		// (W9206's whole subject), so this is the same three characters as
+		// the lone-CR case and must be emitted with the backslash intact --
+		// dropping it here would change nothing, but respelling the CR
+		// would.
+		name: "backslash before the CR",
+		src:  "default { state_entry() { llOwnerSay(\"a\\\rb\"); } }",
+		want: "llOwnerSay(\"a\\\rb\")",
+	}, {
+		// eLSL's formatted string is a third literal scanner, and it stores
+		// the value rather than the escaped source form.  It has to keep the
+		// byte too, or the same literal would mean two things depending on
+		// which quote introduced it.
+		name: "formatted string",
+		src:  "default { state_entry() { llOwnerSay(%\"a\rb\"); } }",
+		want: "llOwnerSay(\"a\rb\")",
+	}} {
+		t.Run(c.name, func(t *testing.T) {
+			text, diag := crlfCompile(t, "lit.lsl", c.src)
+			for _, d := range diag {
+				if !strings.HasPrefix(d, "warning: W920") {
+					t.Errorf("%q", d)
+				}
+			}
+			if !strings.Contains(text, c.want) {
+				t.Errorf("emitted %q, want it to contain %q", text, c.want)
+			}
+			// And the emitted text must mean the same thing to elslc as the
+			// source did: a second compile has to reproduce it exactly.  This
+			// is the property that makes a raw byte an acceptable spelling.
+			again, diag2 := crlfCompile(t, "lit.lsl", text)
+			for _, d := range diag2 {
+				if !strings.HasPrefix(d, "warning: W920") {
+					t.Errorf("re-compile: %q", d)
+				}
+			}
+			if again != text {
+				t.Errorf("re-compiling the output changed it\n got: %q\nwant: %q", again, text)
+			}
+		})
+	}
+}
+
+// TestCRInLiteralCountsAsOneCharacter pins the VALUE, not the spelling: the
+// compiler's own constant folder must count a kept CR the way SL's runtime
+// does.  A fix that emitted the right bytes but decoded them to something else
+// internally would pass the test above and fold llStringLength wrong.
+func TestCRInLiteralCountsAsOneCharacter(t *testing.T) {
+	for _, c := range []struct{ name, src, want string }{
+		{"lone CR", "\"a\rb\"", `llOwnerSay("3")`},
+		{"CRLF", "\"p\r\nq\"", `llOwnerSay("4")`},
+		{"backslash before the CR", "\"a\\\rb\"", `llOwnerSay("3")`},
+		{"a raw tab is four spaces", "\"x\ty\"", `llOwnerSay("6")`},
 	} {
-		text, diag := crlfCompile(t, "lit.lsl", c.src)
-		if len(diag) != 0 {
-			t.Errorf("%s: %q", c.name, diag)
-			continue
-		}
-		if !strings.Contains(text, want) {
-			t.Errorf("%s emitted %q, want it to contain %s", c.name, text, want)
-		}
-		if strings.ContainsRune(text, '\r') {
-			t.Errorf("%s emitted a raw CR: %q", c.name, text)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			src := "default { state_entry() { llOwnerSay((string)llStringLength(" + c.src + ")); } }"
+			text, _ := crlfCompile(t, "len.lsl", src)
+			if !strings.Contains(text, c.want) {
+				t.Errorf("emitted %q, want it to contain %q", text, c.want)
+			}
+		})
+	}
+}
+
+// TestCRInLiteralFoldsThroughEncodeLSLString covers the one place a CR-bearing
+// VALUE turns back into a literal.  The llGetSubString constant fold is the
+// single encodeLSLString call site with no stringLiteralSafe guard in front of
+// it (see test-getsubstring-literal-safety), and until C56 it was unreachable
+// with a real CR because no literal could hold one.  It is reachable now, so
+// encodeLSLString has to spell the CR the way the lexer reads it: raw.  Writing
+// the \r escape it used to write would decode to the letter 'r' -- a fold that
+// changes the string, which is the tab/CR miscompile class all over again.
+func TestCRInLiteralFoldsThroughEncodeLSLString(t *testing.T) {
+	src := "default { state_entry() { llOwnerSay(llGetSubString(\"a\rb!\", 0, 2)); } }"
+	want := "llOwnerSay(\"a\rb\")"
+	text, _ := crlfCompile(t, "sub.lsl", src)
+	if !strings.Contains(text, want) {
+		t.Errorf("emitted %q, want it to contain %q", text, want)
+	}
+	if strings.Contains(text, `\r`) {
+		t.Errorf("emitted the \\r escape, which LSL decodes to the letter r: %q", text)
+	}
+}
+
+// TestCRInLiteralWarns checks the lint half of C56.  A CR reaching a literal is
+// new, and it is exactly the shape the raw-control-byte warning exists for: an
+// author who opened a Windows-edited file has a 0x0D in a string, cannot see
+// it, and now gets different bytes out of SL than out of a LF-edited copy.
+// noteControlByte used to exempt CR because it could not reach there.
+func TestCRInLiteralWarns(t *testing.T) {
+	for _, c := range []struct{ name, src, want string }{
+		{"raw CR", "default { state_entry() { llOwnerSay(\"a\rb\"); } }",
+			"warning: W9205: lit.lsl:1: string literal holds a raw 0x0D (CR) byte"},
+		{"backslash before the CR", "default { state_entry() { llOwnerSay(\"a\\\rb\"); } }",
+			"warning: W9206: lit.lsl:1: string literal holds a backslash before a raw 0x0D (CR) byte"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, diag := crlfCompile(t, "lit.lsl", c.src)
+			for _, d := range diag {
+				if strings.HasPrefix(d, c.want) {
+					return
+				}
+			}
+			t.Errorf("no warning about the CR; diagnostics: %q, want one starting %q", diag, c.want)
+		})
 	}
 }
 
 // TestNoRawCRReachesTheOutput is the blunt version of the equivalence test: a
-// CR anywhere in the source, in any construct, must not appear in the emitted
-// file.  Before the fix a //@ comment carried one through -- 108 corpus files
-// emitted output containing a stray 0x0D and still exited zero.
+// CR anywhere in the source OUTSIDE a string literal, in any construct, must
+// not appear in the emitted file.  Before C54 a //@ comment carried one through
+// -- 108 corpus files emitted output containing a stray 0x0D and still exited
+// zero.  Inside a literal the answer is the opposite one, and deliberate: see
+// TestCRInLiteralIsKept.
 func TestNoRawCRReachesTheOutput(t *testing.T) {
 	for _, c := range crlfSources {
+		if c.inLiteral {
+			continue
+		}
 		for _, form := range []struct{ name, src string }{
 			{"CRLF", toCRLF(c.src)},
 			{"CR", toCR(c.src)},

@@ -1,23 +1,30 @@
-// The llGetSubString constant fold (optimize-rewrite.go:993) is the ONE
-// encodeLSLString call site with no stringLiteralSafe guard in front of it.
-// encodeLSLString escapes a carriage return as \r -- and LSL decodes \r to the
-// LETTER r, not to U+000D -- so if a raw tab or CR could ever reach that call,
-// the fold would emit a literal that means something else.  That is the exact
-// class of the tab/CR fold miscompile already found and fixed once.
+// The llGetSubString constant fold (optimize-rewrite.go) is the ONE
+// encodeLSLString call site with no stringLiteralSafe guard in front of it, so
+// what encodeLSLString does with a tab or a CR is load-bearing here.
 //
-// It cannot, today, and the three cases below are what that rests on.  They are
-// pins on the invariant, not on this fold: each one asserts what the substring
-// of a tab/CR-bearing string must be, so a future fold that starts handing a
-// raw tab or CR to a StringConstant fails HERE rather than in emitted LSL.
+// A RAW CR can reach it, since C56: SL keeps a raw 0x0D inside a literal, so
+// the lexer keeps one too, and a substring of a CR-bearing literal is a
+// CR-bearing value handed straight to encodeLSLString.  That is safe only
+// because encodeLSLString writes the raw byte back; it used to write \r, which
+// LSL decodes to the LETTER r, and that would have been a fresh instance of the
+// tab/CR fold miscompile.  The Go test TestCRInLiteralFoldsThroughEncodeLSLString
+// pins it, because a test-case file cannot carry a raw 0x0D safely (DecodeTest
+// splits on \n and an editor eats the byte).
+//
+// A raw TAB still cannot reach it, and the cases below are what that rests on.
+// They are pins on the invariant, not on this fold: each asserts what the
+// substring of a tab/CR-bearing string must be, so a future fold that starts
+// handing a raw tab to a StringConstant fails HERE rather than in emitted LSL.
 //
 //	source spelling      what reaches Val         what the fold sees
 //	"a\rb"               the two chars \ r        the letter r  (SL agrees)
 //	"a\tb"               the two chars \ t        four spaces   (SL agrees)
-//	a raw CR byte        rewritten to \n by       a newline
-//	                     x.get()  (lex.go:1285)
-//	"\x0D" + escapes     never a literal: the lexer lowers it to llChar(13)
-//	                     (lex.go:1917), so the argument is not constant and
-//	                     the fold does not run at all
+//	a raw CR byte        kept as the raw byte     a U+000D (SL agrees, C56)
+//	a raw TAB byte       rewritten to \t by       four spaces   (SL agrees)
+//	                     getString
+//	"\x0D" + escapes     never a literal: the lexer lowers it to llChar(13),
+//	                     so the argument is not constant and the fold does
+//	                     not run at all
 NAME:	backslash-r in a folded substring is the letter r
 INPUT:
 	default {

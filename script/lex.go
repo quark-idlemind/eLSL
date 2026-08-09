@@ -323,6 +323,7 @@ func (t *token) String() string {
 type input struct {
 	path    string
 	data    []byte
+	crmap   []byte // per byte of data: crNone/crLone/crCRLF, or nil (no CR in the source)
 	i       int
 	line    int
 	col     int
@@ -887,9 +888,19 @@ var defaultDefinitions = sync.OnceValues(func() (*definitions.Definitions, error
 	return definitions.Load(definitions.Source, definitions.Cache, time.Hour*24)
 })
 
+// What normalizeLineEndings recorded about one byte of the folded buffer: see
+// NormalizeLineEndings, and lastCR, which is how a literal scanner asks.
+const (
+	crNone byte = 0 // this byte is the source's own
+	crLone byte = 1 // a lone CR, folded to '\n'
+	crCRLF byte = 2 // a CRLF pair, folded to one '\n'
+)
+
 // NormalizeLineEndings folds CRLF and lone-CR line endings to LF.  Every source
 // buffer passes through it before the lexer looks at a single byte of it, so no
-// part of the compiler downstream of here ever sees a CR.
+// part of the compiler downstream of here ever sees a CR in the buffer it
+// walks.  (A literal scanner can still recover one; see the crmap paragraph
+// below.)
 //
 // This is the ONLY place carriage returns are handled, and it is deliberately
 // not the lexer.  _get used to do the fold as it read, consuming TWO bytes for a
@@ -910,26 +921,116 @@ var defaultDefinitions = sync.OnceValues(func() (*definitions.Definitions, error
 // is overwritten before it is printed, and line and column are counted as the
 // lexer walks rather than derived from an offset.
 //
-// A raw CR is a line ending everywhere, including inside a string literal.  That
-// matches what the lexer already did (get folded a bare CR to '\n' wherever it
-// found one), so no literal changes meaning; whether Second Life instead keeps
-// the byte is unmeasured, and if it does, this is the function to revisit.
+// A raw CR is a line ending everywhere the LEXER is concerned -- but NOT inside
+// a string literal, where it is a character.  Measured in world 2026-08-09
+// (C56): SL's compiler keeps a raw 0x0D inside a literal byte for byte
+// ("a<CR>b" is three characters, base64 YQ1i) and keeps BOTH bytes of a CRLF
+// (four characters), and the stored asset round-trips them.  Folding one to a
+// newline is a silent miscompile, so the fold cannot simply be undone here: the
+// buffer this returns is what every other reader wants, and only the two string
+// scanners want the source bytes back.
+//
+// normalizeLineEndings therefore returns the folded buffer AND a parallel map
+// saying which of its bytes were a CR in the source.  The buffer keeps the
+// property the paragraph above rests on -- one byte in, one byte forward, no CR
+// downstream -- while the literal scanners consult the map for the character
+// they have just read and re-emit the source's own bytes.  See lastCR.
 func NormalizeLineEndings(data []byte) []byte {
+	out, _ := normalizeLineEndings(data)
+	return out
+}
+
+// normalizeLineEndings folds the line endings and reports what it folded.  The
+// second result is either nil (the source held no CR at all, the common case,
+// and no reader need ask again) or a byte per byte of the FOLDED buffer holding
+// crNone, crLone or crCRLF.
+func normalizeLineEndings(data []byte) ([]byte, []byte) {
 	if bytes.IndexByte(data, '\r') < 0 {
-		return data
+		return data, nil
 	}
 	out := make([]byte, 0, len(data))
+	crmap := make([]byte, 0, len(data))
 	for i := 0; i < len(data); i++ {
 		if data[i] == '\r' {
+			kind := crLone
 			if i+1 < len(data) && data[i+1] == '\n' {
 				i++
+				kind = crCRLF
 			}
 			out = append(out, '\n')
+			crmap = append(crmap, kind)
 			continue
 		}
 		out = append(out, data[i])
+		crmap = append(crmap, crNone)
 	}
-	return out
+	return out, crmap
+}
+
+// lastCR reports whether the character get() has just returned came from a
+// carriage return in the source, and if so whether it was alone or half of a
+// CRLF.  It is only meaningful immediately after a get() that returned a '\n',
+// and only the string scanners ask: everywhere else the folded buffer is the
+// right answer.
+func (x *yyLex) lastCR() byte {
+	if x.crmap == nil || x.i <= 0 || x.i > len(x.crmap) {
+		return crNone
+	}
+	return x.crmap[x.i-1]
+}
+
+// keepLiteralCR is called by a literal scanner that has just read a '\n' the
+// fold made from a CR and is about to keep the source's byte instead.  It fixes
+// the position and raises the control-byte warning; the caller writes the
+// bytes, because the three scanners store them differently.
+//
+// A kept lone CR is a character, so the line _get counted for it is put back:
+// the fold made it a '\n' in the buffer, and the buffer is what the line
+// counter walks.  That is right for the shape C56 is about -- an embedded CR in
+// a file whose line endings are LF, where the literal does not span two lines
+// and an author sent to the next one finds nothing there.  A file whose line
+// endings ARE lone CRs loses a line per literal that spans two of them; such a
+// file has to predate OS X to exist.  A CRLF is left counted, because there the
+// literal really does span two lines.
+func (x *yyLex) keepLiteralCR(escaped bool) {
+	x.uncountLoneCR()
+	x.noteControlByte('\r', escaped)
+}
+
+// uncountLoneCR is the position half of keepLiteralCR, for the one literal that
+// gets no warning: a character constant is not a string, and W9205's text says
+// string.  See keepLiteralCR for why only a lone CR is put back.
+func (x *yyLex) uncountLoneCR() {
+	if x.lastCR() == crLone {
+		x.line--
+		x.col = findCol(x.data[:x.i-1]) + 1
+	}
+}
+
+// literalLineEnding appends to s the ESCAPED SOURCE FORM of a line ending that
+// get() has just returned from inside a string literal.  A CR is written raw,
+// because that is the only spelling that survives -- LSL's \r decodes to the
+// letter 'r' -- and it gets the control-byte warning any other invisible byte
+// in a literal gets, which is why noteControlByte no longer exempts CR (C56).
+func (x *yyLex) literalLineEnding(s *strings.Builder, escaped bool) {
+	switch x.lastCR() {
+	case crLone:
+		x.keepLiteralCR(escaped)
+		s.WriteByte('\r')
+		return
+	case crCRLF:
+		x.keepLiteralCR(escaped)
+		s.WriteByte('\r')
+	}
+	if escaped {
+		// The source's own backslash is already in s, and LSL drops it: the
+		// newline after it is the value, so it stays raw rather than becoming
+		// an escape that would re-read as a backslash and an 'n'.
+		s.WriteByte('\n')
+		return
+	}
+	s.WriteByte(byte(backslash))
+	s.WriteByte('n')
 }
 
 func newLexer(output io.Writer, path string, data []byte, defs *definitions.Definitions) *yyLex {
@@ -944,8 +1045,9 @@ func newLexer(output io.Writer, path string, data []byte, defs *definitions.Defi
 			os.Exit(1)
 		}
 	}
+	folded, crmap := normalizeLineEndings(data)
 	x := &yyLex{
-		input:        input{path: path, data: NormalizeLineEndings(data), line: 1},
+		input:        input{path: path, data: folded, crmap: crmap, line: 1},
 		basePath:     path,
 		usedInlined:  map[string]bool{},
 		defines:      map[string][]byte{},
@@ -1063,11 +1165,13 @@ func (x *yyLex) expandingDefine(s string) bool {
 // a #define body is sliced out of a buffer that is already normalized, so the
 // check costs one scan and cannot be forgotten.
 func (x *yyLex) pushImport(name string, data []byte) {
+	folded, crmap := normalizeLineEndings(data)
 	x.stack = append(x.stack, x.input)
 	x.input = input{
 		path:    name,
 		line:    1,
-		data:    NormalizeLineEndings(data),
+		data:    folded,
+		crmap:   crmap,
 		imports: x.input.imports,
 	}
 }
@@ -1352,6 +1456,17 @@ func (x *yyLex) getFormatted(lit bool) {
 		switch {
 		default:
 			s.WriteByte(byte(b))
+		case b == '\n' && x.lastCR() != crNone:
+			// A raw CR inside a literal is a character SL keeps, not a line
+			// ending (C56).  Unlike getString this scanner stores the VALUE
+			// and not the escaped source form -- StringConstant.String
+			// re-escapes a raw newline when it prints -- so the source's own
+			// bytes go straight in.
+			x.keepLiteralCR(false)
+			s.WriteByte('\r')
+			if x.lastCR() == crCRLF {
+				s.WriteByte('\n')
+			}
 		case b == 0:
 			errString = "unterminated string 1"
 			return
@@ -2195,6 +2310,16 @@ func (x *yyLex) getChar() *token {
 				}
 			}
 			return &token{kind: integer, i: int(r)}
+		case b == '\n' && x.lastCR() != crNone:
+			// '<CR>' is 13, not 10, and '<CR><LF>' is two characters and
+			// therefore the error below -- the same C56 reading as a string
+			// literal, since the line ending never got here on its own.
+			x.uncountLoneCR()
+			s.WriteByte('\r')
+			if x.lastCR() == crCRLF {
+				s.WriteByte('\n')
+			}
+			continue
 		}
 		s.WriteByte(byte(b))
 	}
@@ -2239,9 +2364,11 @@ func (x *yyLex) stringEscape(s *strings.Builder) (handled bool, runtimeChar rune
 	case r == 0:
 		return true, 0, "escape yields NUL (U+0000), which an LSL string cannot hold"
 	case r == '\t' || r == '\r':
-		// See stringLiteralSafe: no literal spelling reaches SL intact, but
-		// the value is fine at runtime.  Signal the caller to lower the
-		// literal into a concatenation with llChar(r).
+		// See stringLiteralSafe: a tab has no literal spelling that reaches SL
+		// intact, and a CR has only the raw byte, which elslc declines to
+		// write on the author's behalf.  Either way the value is fine at
+		// runtime, so signal the caller to lower the literal into a
+		// concatenation with llChar(r).
 		return true, r, ""
 	case r >= 0xD800 && r <= 0xDFFF:
 		return true, 0, fmt.Sprintf("U+%04X is a UTF-16 surrogate, not a character", v)
@@ -2291,12 +2418,13 @@ func (x *yyLex) llCharPart(r rune) part {
 	return part{t: []*token{name, tok(openp), num, tok(closep)}}
 }
 
-// getString lexes a "..." string.  Under #pragma escapes a literal
-// containing tab or CR escapes cannot stay a single literal (see
-// stringLiteralSafe); it is lowered into a parenthesized concatenation with
-// llChar(...) pieces via the formatted-string part machinery, in which case
-// getString returns nil after pushing the tokens and the caller re-enters
-// the token loop.
+// getString lexes a "..." string.  Under #pragma escapes a literal containing
+// a tab or CR ESCAPE does not stay a single literal (see stringLiteralSafe); it
+// is lowered into a parenthesized concatenation with llChar(...) pieces via the
+// formatted-string part machinery, in which case getString returns nil after
+// pushing the tokens and the caller re-enters the token loop.  A RAW CR is a
+// different matter: it stays in the literal, as the byte the source held, which
+// is what SL does with it (C56, literalLineEnding).
 func (x *yyLex) getString() *token {
 	var s strings.Builder
 	var parts []part
@@ -2336,13 +2464,17 @@ func (x *yyLex) getString() *token {
 			if b == 0 {
 				return &token{kind: bad, err: "unterminated string"}
 			}
+			if b == '\n' {
+				x.literalLineEnding(&s, true)
+				continue
+			}
 			x.noteControlByte(b, true)
 		case b == '\t':
 			s.WriteByte(byte(backslash))
 			b = 't'
 		case b == '\n':
-			s.WriteByte(byte(backslash))
-			b = 'n'
+			x.literalLineEnding(&s, false)
+			continue
 		default:
 			x.noteControlByte(b, false)
 		}
@@ -2362,8 +2494,8 @@ func (x *yyLex) getStringLit() *token {
 		case backslash, quote:
 			s.WriteByte(backslash)
 		case '\n':
-			s.WriteByte(backslash)
-			b = 'n'
+			x.literalLineEnding(&s, false)
+			continue
 		case '\t':
 			s.WriteByte(backslash)
 			b = 't'

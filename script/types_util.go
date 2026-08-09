@@ -511,9 +511,9 @@ func unwrapInlineExpr(e Expression) Expression {
 //
 // llChar follows the optimizer's fold exactly (llChar(0) is "", and Go's
 // string(rune(n)) yields U+FFFD for surrogates and out-of-range values,
-// matching SL).  A result that cannot live in an LSL string literal (tab,
-// CR -- see stringLiteralSafe) does not fold; use a computed global
-// instead, which lowers to a runtime llChar via the $init hoist.
+// matching SL).  A result elslc will not put in a string literal (tab, CR --
+// see stringLiteralSafe) does not fold; use a computed global instead, which
+// lowers to a runtime llChar via the $init hoist.
 func constEvalCall(c *Call) Expression {
 	switch c.Name {
 	case "llChar":

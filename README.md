@@ -186,6 +186,14 @@ same bytes and with the same diagnostics on the same line numbers, so a script
 saved by a Windows editor -- or one that arrived through a zip, a web download
 or a viewer copy-paste -- needs no conversion first.  The output always uses LF.
 
+The one place a carriage return is not a line ending is INSIDE a string
+literal, where it is a character: Second Life keeps a raw 0x0D there (measured
+in world), so elslc keeps it too rather than folding it to a newline, and a
+CRLF inside a literal is two characters.  A literal that spans two lines
+therefore says something slightly different in a CRLF file than in an LF one --
+which is what the file says -- and the raw byte gets the invisible-character
+warning below.
+
 Errors go to standard error.  Useful variations:
 
 ```sh
@@ -1835,9 +1843,11 @@ const CmdPrefix = "\024";   // CTRL-T, previously a raw invisible byte
 ```
 
 Wrong digit counts are compile errors, as are NUL, UTF-16 surrogates,
-and code points beyond U+10FFFF.  Tab (U+0009) and CR (U+000D) have no
-LSL literal spelling (`\t` decodes to four spaces, `\r` to `r`), so a
-literal containing them is automatically lowered into a concatenation:
+and code points beyond U+10FFFF.  Tab (U+0009) has no LSL literal
+spelling at all (`\t` decodes to four spaces, and so does a raw tab), and
+CR (U+000D) has only the raw byte (`\r` decodes to the letter `r`), which
+elslc declines to write into generated source, so a literal containing
+either is automatically lowered into a concatenation:
 `"a\x09b"` compiles as `("a" + llChar(9) + "b")`, valid in any
 expression context.  In a global initializer the assignment is hoisted
 into a synthesized `$init` (see Computed Global Initializers).  Without
@@ -1858,8 +1868,9 @@ invisible in an editor; write $char(20) instead, or bracket the code with
 ```
 
 Tab and newline are exempt: they are what a multi-line literal is made of.
-CR never reaches a literal (the lexer folds `\r` and `\r\n` into `\n`), and
-NUL is already the "unterminated string" error.
+CR is not exempt, and used to be: the lexer folded every `\r` into `\n`
+before the warning could see one, which was itself a miscompile -- SL keeps
+the byte.  NUL is already the "unterminated string" error.
 
 A backslash immediately before such a byte gets its own warning (`W9206`).
 Second Life DROPS the backslash and keeps the byte -- `"A\<0x0F>B"` is three
@@ -1910,9 +1921,10 @@ runtime `n` is ordinary LSL and still returns `""` when `n` is 0.
 > 0xE9 byte, not valid UTF-8.  Code that relied on the packing to build a
 > multi-byte string needs `$char` per character, or arithmetic of its own.
 
-A value with no LSL literal spelling -- tab or CR, where `\t` is four spaces
-and `\r` is the letter `r` -- falls back to a runtime `llChar` call rather
-than corrupting the literal.  (NUL is the one that has no runtime spelling
+A value elslc will not write into a literal -- tab, whose four-space
+decoding loses it outright, or CR, whose only spelling is an invisible raw
+byte -- falls back to a runtime `llChar` call rather than corrupting the
+literal or inventing a character no editor shows.  (NUL is the one that has no runtime spelling
 either, which is why it is refused outright rather than deferred.)
 
 ### `$Inf` and `$NaN`

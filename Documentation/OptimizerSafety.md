@@ -624,12 +624,33 @@ The remaining fabel-review fixes (Bugs 1, 2, 4, 5, 6, 7, 9, 13-16; fixed
   not the point.  The author asked for a NUL, an LSL string cannot hold one,
   and the fold left no trace of that in the source, the emitted text or the
   run.  Note what this is NOT: it is not the $char(9)/$char(13) no-fold guard
-  (`stringLiteralSafe`), which exists because those folds emit the WRONG
-  BYTES and defers them to a runtime llChar.  NUL has no correct runtime form
+  (`stringLiteralSafe`), which defers them to a runtime llChar.  For $char(9)
+  that guard is correctness: a tab in a literal IS four spaces to SL's
+  compiler, so the fold would emit the WRONG BYTES.  For $char(13) it is
+  policy since C56 -- SL keeps a raw 0x0D in a literal and elslc's lexer now
+  reads one back, so the fold WOULD round-trip, and the guard stays only
+  because writing an invisible byte into generated source that the author did
+  not write buys a few bytes and costs everyone who reads the file.  NUL has no correct runtime form
   to defer to either, so the answer is a diagnostic and not a wider guard.
   The refusal is a front-end check on purpose: a zero the optimizer alone can
   see (an inlined argument) still folds, because a diagnostic that only fires
   with `-O` is the C13 shape.  (`test-charzero`)
+
+- **A string literal can hold a raw CR, and every re-emission must pass it
+  through (C56, 2026-08-09).**  Measured in world: SL's compiler keeps a raw
+  0x0D inside a literal ("a<CR>b" is three characters, base64 YQ1i) and keeps
+  both bytes of a CRLF there.  elslc used to fold every CR to a newline before
+  the lexer ran, which was a silent miscompile; it now keeps the byte, so
+  `StringConstant.Val` may contain one.  What that costs the optimizer is one
+  invariant: the ONLY spelling of a CR that round-trips is the raw byte -- LSL's
+  `\r` decodes to the letter `r` -- so `encodeLSLString` writes it raw, and any
+  new code that re-escapes a literal must do the same.  The reachable path is
+  the llGetSubString fold, the one encodeLSLString call site with no
+  `stringLiteralSafe` guard: a substring of a CR-bearing literal is a CR-bearing
+  value handed straight to the encoder.  Guarded by
+  `TestCRInLiteralFoldsThroughEncodeLSLString` and the rest of `crlf_test.go`;
+  the test-case format cannot carry the byte (DecodeTest splits on `\n`), which
+  is why the pins are Go tests.
 
 - **$len of a string literal counts decoded code points.**  ExpandLen used
   `len(c.Val)` -- the ENCODED byte length -- while the non-constant lowering

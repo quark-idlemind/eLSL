@@ -322,7 +322,8 @@ The only friction left is a few spots that read `$HOME` directly (for the rc
 file and the definitions cache), which would need `os.UserHomeDir()` so they
 resolve on Windows.  A day's mechanical work.  `\r\n` line endings were on this
 list until C54 was fixed; CRLF and lone-CR source now compile to the same bytes
-as LF.
+as LF, except inside a string literal, where a carriage return is a character
+SL keeps rather than a line ending (C56).
 
 **elslhelper is where the real work is**, because its job is precisely the
 platform-specific part: launching an editor and detecting when editing ends.

@@ -335,16 +335,19 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(preamble) > 0 {
 		data = append(append(preamble, []byte(fmt.Sprintf("#path \"%s\"\n#line 0\n", path))...), data...)
 	}
-	// Fold the source's line endings to LF once, here, rather than leaving it to
-	// the parser.  The parser normalizes its own input regardless (see
-	// script.NormalizeLineEndings), so this changes nothing about the compile --
-	// what it changes is the OTHER thing data is used for: under -c it is copied
-	// into the output as the "original code" comment block.  A file saved on
-	// Windows would otherwise put a raw CR on every line of that block, so the
-	// same script compiled from a CRLF file and from an LF file produced
-	// different bytes even though both compiled.  --decode returns above this
-	// point on purpose: that flag exists to hand back exactly what was stored.
-	data = script.NormalizeLineEndings(data)
+	// Fold the source's line endings to LF for the OTHER thing the source bytes
+	// are used for: under -c they are copied into the output as the "original
+	// code" comment block.  A file saved on Windows would otherwise put a raw CR
+	// on every line of that block, so the same script compiled from a CRLF file
+	// and from an LF file produced different bytes even though both compiled.
+	// --decode returns above this point on purpose: that flag exists to hand
+	// back exactly what was stored.
+	//
+	// The PARSER gets the file's own bytes, unfolded.  It normalizes its own
+	// input (see script.NormalizeLineEndings) and can tell a line ending from a
+	// character: a raw CR inside a string literal is a character SL keeps (C56),
+	// and folding it here would destroy it before the lexer ever saw it.
+	commentSource := script.NormalizeLineEndings(data)
 	defs, err := definitions.Load(flags.DefSource, flags.DefCache, flags.DefAge)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -448,12 +451,12 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(r.Comments) > 0 {
 		fmt.Fprintln(stdout, strings.Join(r.Comments, "\n"))
 	}
-	if len(data) > 0 && data[len(data)-1] != '\n' {
-		data = append(data, '\n')
+	if len(commentSource) > 0 && commentSource[len(commentSource)-1] != '\n' {
+		commentSource = append(commentSource, '\n')
 	}
 	if flags.Comment {
 		if flags.Encode {
-			data, err := code.Encode(data)
+			data, err := code.Encode(commentSource)
 			if err != nil {
 				fmt.Fprintf(stderr, "%s\n", err)
 				return 1
@@ -464,7 +467,7 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "%s\n", buildinfo.BuildStamp())
 			fmt.Fprintf(stdout, "%s\n", buildinfo.CompileStamp(time.Now()))
 			fmt.Fprintf(stdout, "%s\n", start)
-			stdout.Write(indent.Bytes([]byte("// "), data))
+			stdout.Write(indent.Bytes([]byte("// "), commentSource))
 			fmt.Fprintf(stdout, "%s\n", stop)
 		}
 	}

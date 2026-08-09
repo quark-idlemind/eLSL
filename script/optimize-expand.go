@@ -355,10 +355,11 @@ func (s *Script) ExpandLen() {
 				// vanished, or the output failed to re-parse as an
 				// unterminated string) and $char(34) did the same with a quote.
 				if !stringLiteralSafe(sc) || strings.ContainsRune(sc, 0) {
-					// Tab, CR and NUL have no literal spelling at all: an LSL
-					// \t is four spaces and \r is the letter r -- the same trap
-					// llChar folding already guards against.  Hand those to a
-					// runtime llChar, which lowers correctly.
+					// Tab and NUL have no literal spelling at all (an LSL \t
+					// is four spaces), and a CR has only the raw invisible byte,
+					// which elslc will not write on the author's behalf -- the
+					// same trap llChar folding already guards against.  Hand
+					// those to a runtime llChar, which lowers correctly.
 					t.Name = "llChar"
 					return true
 				}

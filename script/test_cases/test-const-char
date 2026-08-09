@@ -25,7 +25,7 @@ RESULT:
 	AAB81:122:0
 
 NAME: const-llchar-tab-rejected
-// llChar(9)/llChar(13) cannot fold into a literal (stringLiteralSafe);
+// llChar(9)/llChar(13) do not fold into a literal (stringLiteralSafe);
 // a computed global lowers to runtime llChar instead.
 INPUT:
 	$const T = llChar(9);
