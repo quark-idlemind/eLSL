@@ -649,16 +649,93 @@ func (s *Script) shouldAutoInline(f *Function, n int) bool {
 	}
 	cost := CILFunctionCost(s, f)
 	D := cost.RuntimeBytes
-	// Per-copy frame growth: duplicated code plus duplicated local/param slots.
-	C := cost.CodeSize + cost.MigLocalBytes
+	// Per-copy frame growth: duplicated code plus duplicated local/param
+	// slots.  InlineCodeSize, not CodeSize: an inlined copy accesses the
+	// substituted arguments (locals), not live parameters, and the two are
+	// priced differently since the 2026-08-08 recalibration.
+	C := cost.InlineCodeSize + cost.MigLocalBytes
 	I := cilCallOverhead(f)
 
 	if C <= I {
 		// Inlining saves bytes at every call site; always inline.
 		return true
 	}
-	// Integer break-even: inline when n*(C-I) < D.
-	return n*(C-I) < D
+	// Integer break-even: inline when n*(C-I) < D + credit, where credit is
+	// what inlining f saves in its CALLERS: a caller whose only calls are to
+	// a leaf f stops migrating when f is inlined away, and its migration
+	// base and per-slot costs -- which D knows nothing about -- disappear
+	// with it.  Measured live 2026-08-08: the leaf-to-non-leaf step is ~270,
+	// so omitting this kept mid-size leaf helpers whose inlining shrinks the
+	// script by hundreds of bytes.
+	return n*(C-I) < D+s.autoDemigrationCredit(f)
+}
+
+// autoDemigrationCredit returns the caller-side bytes freed when f is inlined
+// at every call site: for each function or event whose ONLY calls are to f
+// and which contains no loop, the caller stops migrating, saving the
+// migration base plus the per-slot migration cost of its locals and
+// parameters.
+//
+// Zero unless f is a leaf (no calls, no loops): inlining a non-leaf f moves
+// f's calls into the caller, which then migrates as before.  Zero when f
+// contains a state change: the tail-position gate (see inlinePass) can leave
+// some sites uninlined, and a caller that keeps even one call keeps its
+// migration base.  Callers whose other calls are to functions that will
+// themselves be inlined are NOT credited -- that would need a fixpoint over
+// the whole candidate set; this is the conservative first-order credit.
+func (s *Script) autoDemigrationCredit(f *Function) int {
+	cost := CILFunctionCost(s, f)
+	if cost.HasCalls || cost.HasLoop || changesState(f) {
+		return 0
+	}
+	credit := 0
+	caller := func(params []*Variable, body *Block) {
+		if body == nil {
+			return
+		}
+		callsF, others, loops := 0, 0, false
+		body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			switch c := n.(type) {
+			case *Call:
+				if c.Name == f.Name {
+					callsF++
+				} else {
+					others++
+				}
+			case *While, *Do, *For:
+				loops = true
+			}
+			return true
+		})
+		if callsF > 0 && others == 0 && !loops {
+			credit += cilMigrationBase
+			ctx := buildSlotMapParts(params, body)
+			for _, t := range ctx.locals {
+				credit += localMigCost(t)
+			}
+			for _, p := range params {
+				credit += localMigCost(p.GetType())
+			}
+		}
+	}
+	if s.Globals != nil {
+		for _, g := range s.Globals.Globals {
+			if fn, ok := g.(*Function); ok && fn != f && fn.Body != nil {
+				caller(fn.Parameters, fn.Body)
+			}
+		}
+	}
+	if s.States != nil {
+		for _, state := range s.States.States {
+			if state.Events == nil {
+				continue
+			}
+			for _, e := range state.Events.Events {
+				caller(e.Parameters, e.Body)
+			}
+		}
+	}
+	return credit
 }
 
 // autoIsRecursive reports whether f directly calls itself.

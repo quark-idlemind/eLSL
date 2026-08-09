@@ -32,8 +32,19 @@ type CILCost struct {
 	// that import -- they are marginal (paid per migrating method / per call site)
 	// and ARE modeled.
 	RuntimeBytes int
+	// InlineCodeSize is the estimated instruction bytes of the body as it
+	// appears when INLINED into a caller: parameter accesses are priced as
+	// local-variable accesses, because inlining substitutes the argument (a
+	// local, a temp local, or a direct expression) for the parameter.
+	// CodeSize prices the same accesses at the dearer live parameter rate
+	// (see cilParamLoad); using CodeSize on the per-copy side of the
+	// break-even would overstate what an inlined copy costs.
+	InlineCodeSize int
 	// HasCalls is true when the method body contains any call.
 	HasCalls bool
+	// HasLoop is true when the method body contains any loop.  A method
+	// migrates -- pays cilMigrationBase -- when HasCalls || HasLoop.
+	HasLoop bool
 	// MigLocalBytes is the migration cost of the body's local variables and
 	// parameters alone (sum(LocalMigCost[type]), excluding the cilMigrationBase).
 	// It is the part of RuntimeBytes that DUPLICATES when the function is
@@ -67,6 +78,11 @@ type cilCostCtx struct {
 	// Order matches slot assignment order.
 	inDeclInit bool // true when counting cost inside a VariableDecl.Value.
 	// In declaration context, the store does NOT use dup/pop.
+
+	// paramsAsLocals prices parameter accesses as local-variable accesses.
+	// Used for CILCost.InlineCodeSize: an inlined copy of the body no longer
+	// has parameters, only the substituted arguments (typically locals).
+	paramsAsLocals bool
 }
 
 // buildSlotMapParts assigns a CIL slot number to every local VariableDecl in
@@ -281,7 +297,14 @@ func (ctx *cilCostCtx) lvalueCost(lv *LValue) int {
 		return 6 // ldarg.0 (1) + ldfld (5)
 	}
 	if ctx.paramSrcs[lv.Source] {
-		return 2 // ldarg.s N (always 2 bytes regardless of index)
+		if ctx.paramsAsLocals {
+			return 2 // substituted argument: approximate as a local load
+		}
+		// autobench 2026-08-08: a live parameter read costs 5, not the 2 a
+		// bare ldarg.s would.  Measured at statement level: `j;` = 6 (load +
+		// pop), `j+j;` = 12, `x = j >> 2;` = 22 = 5+5+5+6+1 -- Linden's
+		// codegen does something fatter than clean CIL for parameters.
+		return cilParamLoad
 	}
 	return ctx.loadSrc(lv.Source) // 1 (slot 0-3) or 2 (slot 4+)
 }
@@ -301,8 +324,12 @@ func (ctx *cilCostCtx) assignStoreCost(lv *LValue) int {
 		return 12
 	}
 	if ctx.paramSrcs[lv.Source] {
-		// dup(1) + starg.s(2) = 3
-		return 3
+		if ctx.paramsAsLocals {
+			return 3 // substituted argument: approximate as a local store
+		}
+		// autobench 2026-08-08: a live parameter store in an assignment costs
+		// 6, not dup+starg's 3 (`x = 0;` = 12 = 5+6+1).
+		return cilParamStore
 	}
 	// local: dup(1) + stloc.N(1-2)
 	return 1 + ctx.storeSrc(lv.Source)
@@ -603,8 +630,13 @@ func (ctx *cilCostCtx) incDecCost(lv *LValue) int {
 		return 19
 	}
 	if ctx.paramSrcs[lv.Source] {
-		// ldarg.s(2) + ldarg.s(2) + ldc.i4.1(1) + add(1) + dup(1) + starg.s(2) + pop(1) = 10
-		return 10
+		if ctx.paramsAsLocals {
+			return 10 // substituted argument: the old ldarg-based estimate
+		}
+		// autobench 2026-08-08: `++x;` on a parameter measures 14 as a
+		// statement, so 13 in value-on-stack form (the statement pop is
+		// added by stmtCost).
+		return 13
 	}
 	load := ctx.loadSrc(lv.Source)   // 1 or 2
 	store := ctx.storeSrc(lv.Source) // 1 or 2
@@ -636,14 +668,19 @@ func (ctx *cilCostCtx) prefixCost(p *Prefix) int {
 }
 
 // postfixCost returns the CIL byte cost for a postfix increment/decrement
-// (i++ or i--).  The compiler emits the same bytecode as prefix for statement
-// usage.
+// (i++ or i--).
+//
+// Postfix is NOT the same cost as prefix, contrary to what this said until
+// 2026-08-08: autobench measures `x++;` at 20 against `++x;` at 14 as
+// statements (parameter x), a consistent +6 for keeping the old value
+// around.  Only the parameter case has been measured; the surcharge is
+// applied to every storage class pending a local/global measurement.
 func (ctx *cilCostCtx) postfixCost(p *Postfix) int {
 	lv, ok := p.Left.(*LValue)
 	if !ok {
-		return 10
+		return 10 + cilPostfixExtra
 	}
-	return ctx.incDecCost(lv)
+	return ctx.incDecCost(lv) + cilPostfixExtra
 }
 
 // callCost returns the CIL byte cost for a Call expression.
@@ -941,6 +978,19 @@ const (
 	cilMigrationBase = 269 // migration checkpoint base when the method migrates
 	cilParamCost     = 6   // PE Param table row cost per explicit parameter
 
+	// Live parameter access (autobench 2026-08-08, statement-mode marginals
+	// against Agni; see slgo/doc/memory2.md and testdata/autobench-atoms.json).
+	// A parameter read measures 5 and an assignment store 6 -- well above the
+	// bare ldarg.s(2)/dup+starg(3) this model assumed before calibration.
+	// The old values remain in use for InlineCodeSize, where they stand in
+	// for the substituted argument's local access.
+	cilParamLoad  = 5
+	cilParamStore = 6
+
+	// cilPostfixExtra is what x++ costs over ++x (autobench 2026-08-08:
+	// 20 vs 14 as parameter statements).
+	cilPostfixExtra = 6
+
 	// Call-site costs (autobench-calibrated 2026-06-02).  The base is the
 	// 0-argument call cost; arguments are added separately as their own load
 	// cost.  ret is the extra cost a value-returning call pays to bring its
@@ -1078,6 +1128,20 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 		codeSize++
 	}
 
+	// Second walk with parameters priced as locals: the body as an inlined
+	// copy would cost it.  Same slot map, fresh flags; the hasCalls/hasLoop
+	// results are identical by construction so the first walk's are kept.
+	inlineCtx := buildSlotMapParts(params, body)
+	inlineCtx.globalSrcs = globalSrcs
+	inlineCtx.paramsAsLocals = true
+	inlineSize := 0
+	for _, stmt := range body.Statements {
+		inlineSize += inlineCtx.stmtCost(stmt)
+	}
+	if !stmtTerminates(body) {
+		inlineSize++
+	}
+
 	bodySize := (12 + codeSize + 3) &^ 3
 
 	// Compute migration cost.  A method migrates (saves its frame at a
@@ -1103,11 +1167,13 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 	runtimeBytes := cilNameBase + nameLen + bodySize + nParams*cilParamCost + migration
 
 	return CILCost{
-		CodeSize:      codeSize,
-		BodySize:      bodySize,
-		RuntimeBytes:  runtimeBytes,
-		HasCalls:      ctx.hasCalls,
-		MigLocalBytes: migLocals,
+		CodeSize:       codeSize,
+		InlineCodeSize: inlineSize,
+		BodySize:       bodySize,
+		RuntimeBytes:   runtimeBytes,
+		HasCalls:       ctx.hasCalls,
+		HasLoop:        ctx.hasLoop,
+		MigLocalBytes:  migLocals,
 	}
 }
 

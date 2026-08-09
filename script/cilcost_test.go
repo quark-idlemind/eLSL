@@ -98,17 +98,26 @@ func cilCostCase(t *testing.T, name, src, wantFunc string,
 
 // TestCILFunctionCost_Add tests a minimal two-param function.
 //
-// Ground truth from monodis (lslcomp cilsize_test.go):
-//
-//	gadd: CodeSize=6
-//
-// CIL: ldarg.s a(2) + ldarg.s b(2) + add(1) + ret(1) = 6.
+// Clean CIL (monodis, lslcomp cilsize_test.go) is 6 bytes:
+// ldarg.s a(2) + ldarg.s b(2) + add(1) + ret(1).  Live, parameter access
+// costs 5 a read (autobench 2026-08-08, see testdata/autobench-atoms.json),
+// so CodeSize -- the keep-the-function cost -- is 5+5+1+1 = 12, while
+// InlineCodeSize -- the body with parameters replaced by locals, which is
+// also what clean CIL happens to price -- stays 6.
 func TestCILFunctionCost_Add(t *testing.T) {
 	src := `
 integer add(integer a, integer b) { return a + b; }
 default { state_entry() {} }
 `
-	cilCostCase(t, "add", src, "add", 6, 0, 5)
+	cilCostCase(t, "add", src, "add", 12, 0, 5)
+	s := cilParseScript(t, src)
+	f := cilFindFunction(s, "add")
+	if f == nil {
+		t.Fatal("function add not found")
+	}
+	if got := CILFunctionCost(s, f); got.InlineCodeSize != 6 {
+		t.Errorf("InlineCodeSize: got %d, want 6 (ldarg-priced body)", got.InlineCodeSize)
+	}
 }
 
 // TestCILFunctionCost_Greet tests a string-concat return.
