@@ -12,11 +12,37 @@ import (
 // definitionsCache is a minimal but functional definitions cache: enough events,
 // functions, and constants to parse the small scripts these tests compile.  The
 // leading "#" line mimics the comment the real cache format requires.
+//
+// The constants are eight rather than the one the scripts here need, because
+// TestRunAttributeIsReproducible needs enough of them that Go's randomized map
+// order would show: with eight, the odds of an unsorted build laying them out
+// the same way twice running are 1 in 40320.
 const definitionsCache = `#
 constants:
   PI:
     type: float
     value: "3.14159"
+  TWO_PI:
+    type: float
+    value: "6.28318"
+  PI_BY_TWO:
+    type: float
+    value: "1.57079"
+  DEG_TO_RAD:
+    type: float
+    value: "0.01745"
+  RAD_TO_DEG:
+    type: float
+    value: "57.29578"
+  SQRT2:
+    type: float
+    value: "1.41421"
+  TRUE:
+    type: integer
+    value: "1"
+  FALSE:
+    type: integer
+    value: "0"
 events:
   state_entry:
     arguments: []
@@ -331,6 +357,35 @@ func TestRunPathOverride(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "state_entry") {
 		t.Fatalf("stdout = %q, want compiled script", stdout)
+	}
+}
+
+// TestRunAttributeIsReproducible pins that two --attribute runs of one source
+// agree byte for byte.
+//
+// The builtin constants are substituted from a buffer elslc synthesizes, and
+// the loop that built it ranged over a map, so every constant landed on a
+// different LINE of that buffer on each run and the `#line` --attribute prints
+// for a substituted constant changed run to run (C45).  Nothing else prints a
+// builtin's origin, so this was the one output mode that could not be
+// regression-tested by comparing bytes -- which is what this test does.
+func TestRunAttributeIsReproducible(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	// The constants have to reach the OUTPUT to carry a #path, so they are
+	// mixed with a runtime value rather than folded away into one string.
+	src := writeScript(t, "default { touch_start(integer n) { llOwnerSay((string)(PI * (float)n + DEG_TO_RAD + SQRT2)); llSay(TRUE, \"x\"); } }\n")
+	code, first, stderr := runArgs(t, "--attribute", src)
+	if code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(first, "$internal constants$") {
+		t.Fatalf("stdout = %q, want a #path for the substituted constants", first)
+	}
+	for i := 0; i < 4; i++ {
+		_, again, _ := runArgs(t, "--attribute", src)
+		if again != first {
+			t.Fatalf("--attribute run %d differs from the first:\n%s\nwant:\n%s", i+2, again, first)
+		}
 	}
 }
 

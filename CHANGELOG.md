@@ -169,6 +169,14 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **`--attribute` output is reproducible.**  A builtin constant is substituted
+  from a buffer elslc synthesizes, and the buffer was built by ranging over a
+  map, so each constant landed on a different line of it on every run and the
+  `#line` `--attribute` printed for a substituted constant changed between two
+  compiles of the same source.  Nothing else prints a builtin's origin, so no
+  other output mode was affected -- but `--attribute` could not be diffed
+  against a stored copy, which is what the flag is for.
+
 - **E3005 "two default cases" points at the second `$default`.**  It reported
   at the switch body's `{`, on a column that was not computed at all -- a
   `$case`/`$default` took its position from the empty production that opens its

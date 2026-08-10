@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/quark-idlemind/elsl/script/definitions"
@@ -133,6 +134,17 @@ func argsToParams(yy yySymType, args []map[string]definitions.Type) []*Variable 
 	return params
 }
 
+// sortedKeys gives a map's keys in a fixed order, so what is built by ranging
+// over it does not depend on the run.
+func sortedKeys[V any](m map[string]V) []string {
+	names := make([]string, 0, len(m))
+	for name := range m {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
 func (x *yyLex) initScope() {
 	x.eventSources = map[string]*Source{}
 	x.newScope()
@@ -149,17 +161,27 @@ func (x *yyLex) initScope() {
 		panic("nil definitions")
 	}
 
-	for name, c := range x.definitions.Constants {
+	// Sorted, not map order.  Each constant's LINE in this synthesized buffer
+	// is the position everything declared there reports at, and --attribute
+	// prints it, so map order made that output differ on every run of the same
+	// compile and left --attribute the one mode that cannot be regression-
+	// tested by comparing bytes (C45).  The events and functions below are
+	// sorted for the same reason and by the same argument that makes it safe:
+	// any order is already reachable, so nothing can depend on one.
+	for _, name := range sortedKeys(x.definitions.Constants) {
+		c := x.definitions.Constants[name]
 		if c.Type == "string" {
 			fmt.Fprintf(&llConstants, "$const %s = \"%s\";\n", name, c.Value)
 		} else {
 			fmt.Fprintf(&llConstants, "$const %s = %s;\n", name, c.Value)
 		}
 	}
-	for name, e := range x.definitions.Events {
+	for _, name := range sortedKeys(x.definitions.Events) {
+		e := x.definitions.Events[name]
 		x.newEvent(name, argsToParams(yy, e.Arguments))
 	}
-	for name, f := range x.definitions.Functions {
+	for _, name := range sortedKeys(x.definitions.Functions) {
+		f := x.definitions.Functions[name]
 		if isDeprecated(f.Deprecated) {
 			if x.deprecated == nil {
 				x.deprecated = map[string]bool{}
