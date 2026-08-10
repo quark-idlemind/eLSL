@@ -60,6 +60,7 @@ simulator/magic
 # out inside this tree for convenience; it is its own git repository.
 /elsl-library/
 /LOCAL/
+/elsl-local
 
 # scratch backups from coverage instrumentation
 *.instrbak
