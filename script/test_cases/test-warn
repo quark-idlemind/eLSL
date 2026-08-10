@@ -117,10 +117,39 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        llGetUnixTime();
 	        llOwnerSay("x");
 	    }
 	}
+
+// The write to g goes with the read, and what CheckVars keeps in its place is
+// the RIGHT OPERAND -- "so its side effects survive", to be dropped by the
+// unused-expression elision if it turns out to have none.  That elision only
+// judged a Binop, so anything else stayed as a bare statement: the case above
+// used to emit `llGetUnixTime();` on a line of its own, and this one emitted
+// `0;`, which reads as a compiler bug in the output and made a test case
+// assert a statement about nothing (C48).
+//
+// `$no_fold` is what makes the RHS opaque -- with a plain `g = 0` the write
+// chain folds away long before this -- and the `$warn` is what removes the
+// last read LATE, after the elision fixpoints have finished.  It takes both.
+NAME:	a dropped write leaves no bare expression statement behind
+INPUT:
+	integer g;
+	default {
+	    state_entry() {
+	        g = $no_fold(0);
+	        if (g) $warn("x");
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	done
 
 NAME:	a side-effecting condition keeps its if
 INPUT:

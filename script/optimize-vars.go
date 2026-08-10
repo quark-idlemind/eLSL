@@ -232,9 +232,24 @@ func (s *Script) CheckVars() {
 			case *LValue:
 				Replace(t, &EmptyStatement{yy: t.yy})
 				changed = true
-				// We should be able to elide any Expression
-				// where hasSideEffect returns false.
 			default:
+				// Any other bare expression statement computes a value
+				// nothing consumes, so it is dead unless evaluating it does
+				// something.  hasSideEffect answers yes for the statement
+				// nodes an AStatement also carries -- a VariableDecl, a Label,
+				// a Jump, a Return -- so this arm cannot reach them.
+				//
+				// The shape that made this necessary is a write to a variable
+				// whose last read has just gone: the write is replaced by its
+				// right operand (see the Left/LValue arm below, "keep the
+				// right operand so its side effects survive"), and if that
+				// operand is not a Binop nothing was left to judge it.  A
+				// `$no_fold(0)` RHS emitted a bare `0;` (C48).
+				if !hasSideEffect(b) {
+					s.elide(t, "unused expression")
+					Replace(t, &EmptyStatement{yy: t.yy})
+					changed = true
+				}
 			}
 			return true
 		case *GlobalList:
