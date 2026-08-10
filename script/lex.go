@@ -814,7 +814,7 @@ func (x *yyLex) Commentf(format string, v ...any) {
 // on another site's behalf.
 func (x *yyLex) Warnf(code int, format string, v ...any) {
 	diagSeen(code, 2)
-	x.warnings = append(x.warnings, codeTag(code)+fmt.Sprintf(format, v...))
+	x.warnings = append(x.warnings, codeTag(code)+nanSpelled(fmt.Sprintf(format, v...), x))
 }
 
 func (x *yyLex) results(code int) Result {
@@ -1312,7 +1312,7 @@ func (yy *yySymType) Errorf(code int, format string, v ...interface{}) {
 		Line:    yy.line,
 		Column:  yy.column,
 		Code:    code,
-		Message: stencilNoted(fmt.Sprintf(format, v...), yy.scope.stencilInstance()),
+		Message: nanSpelled(stencilNoted(fmt.Sprintf(format, v...), yy.scope.stencilInstance()), yy.lex),
 		Input:   yy.data,
 		Index:   yy.index,
 	})
@@ -1332,7 +1332,7 @@ func (x *yyLex) Errorf(code int, format string, v ...any) {
 		Line:    x.line,
 		Column:  x.col,
 		Code:    code,
-		Message: fmt.Sprintf(format, v...),
+		Message: nanSpelled(fmt.Sprintf(format, v...), x),
 		Input:   x.data,
 		Index:   x.i,
 	})

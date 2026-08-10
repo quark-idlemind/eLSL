@@ -169,6 +169,20 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **A diagnostic about `$NaN` now says `$NaN`.**  `$NaN` is an alias for a
+  global elslc declares, and a message raised against the substituted read
+  quoted that global rather than the spelling in the source:
+
+  ```
+  was:  t.lsl:1:13 E0008: consts must be constants: __NaN is a variable
+  now:  t.lsl:1:13 E0008: consts must be constants: $NaN is a variable
+  ```
+
+  The same held for `call of non-function`, `jump target ... is not a label`,
+  and anything else that quotes an identifier.  The refusals are unchanged.
+  E1058 and E4066 are about the two spellings naming one variable and still
+  print both.
+
 - **A `$break` inside a loop inside a `$switch` case now belongs to that loop.**
   It used to jump out of the whole switch, silently skipping any code after the
   loop but still inside the case:

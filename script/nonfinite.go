@@ -1,5 +1,7 @@
 package script
 
+import "strings"
+
 // $Inf and $NaN: spellings for the two float values LSL can hold and standard
 // LSL cannot write down.
 //
@@ -90,6 +92,54 @@ const (
 	// or assign it: see CheckNaNGlobal.
 	nanGlobalName = "__NaN"
 )
+
+// nanSpelled restores the spelling the AUTHOR wrote to a message that names the
+// global `$NaN` was substituted for (C1).
+//
+// `$NaN` is an alias, so every diagnostic raised against the substituted read
+// quotes `__NaN`, a name the source does not contain: "consts must be
+// constants: __NaN is a variable", "call of non-function __NaN", "jump target
+// __NaN is not a label".  Those names reach Errorf as plain strings -- an
+// LValue.Name, a Source.Name, a grammar sval -- from a dozen unrelated sites,
+// so the substitution is undone once, where every message passes, rather than
+// one message at a time.
+//
+// Two things bound it.  A message that ALREADY names `$NaN` is left alone:
+// E1058 and E4066 are about the relation between the two spellings and have to
+// print both.  And the whole rewrite is off unless the script actually used
+// `$NaN` (x.nanDecl), because `__NaN` is otherwise an ordinary identifier a
+// standard script may use -- the same gate CheckNaNGlobal and --pp apply.
+//
+// The name is matched whole, so a script's own `__NaNs` is untouched; a `__NaN`
+// occurring inside a string literal the message quotes is not distinguishable
+// here and is rewritten too.
+func nanSpelled(msg string, x *yyLex) string {
+	if x == nil || x.nanDecl == nil || strings.Contains(msg, nanKeyword) || !strings.Contains(msg, nanGlobalName) {
+		return msg
+	}
+	identChar := func(b byte) bool {
+		return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+	}
+	var b strings.Builder
+	for i := 0; i < len(msg); {
+		j := strings.Index(msg[i:], nanGlobalName)
+		if j < 0 {
+			b.WriteString(msg[i:])
+			break
+		}
+		j += i
+		end := j + len(nanGlobalName)
+		if (j > 0 && identChar(msg[j-1])) || (end < len(msg) && identChar(msg[end])) {
+			b.WriteString(msg[i:end])
+			i = end
+			continue
+		}
+		b.WriteString(msg[i:j])
+		b.WriteString(nanKeyword)
+		i = end
+	}
+	return b.String()
+}
 
 // nanToken answers a `$NaN` with the identifier token for the global it aliases,
 // building that global on the first mention.
