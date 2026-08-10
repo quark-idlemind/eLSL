@@ -642,6 +642,27 @@ SL's own compiler, turned out to be wrong.
 
 ### Changed
 
+- **Tail recursion is eliminated wherever optimization exposes it.**  The pass
+  ran once, before the optimizer, so a self-call that only reaches tail position
+  later -- after a tail `return;` is elided, a write chain folded, or a block
+  flattened -- stayed a real recursive call.  It runs inside the loop now:
+
+  ```
+  f(integer n) {                     f(integer n) {
+      if (n <= 0) return;                @ L_00001;
+      total += n;                        if (n <= 0) return;
+      f(n - 1);                          total += n;
+      return;                            --n;
+  }                                      jump L_00001;
+                                     }
+  ```
+
+  The emitted script grows -- 63 source bytes on each of the three corpus
+  scripts affected -- and the compiled script shrinks: 28 fewer Mono bytes for
+  that function by the CIL cost model, because a call site costs more than a
+  jump.  The recursion also stops consuming a stack frame per iteration, which
+  is what the transform is for.
+
 - **An infinity is emitted as `1e3000` everywhere**, not only in a global
   initializer.  A function body used to get the `(float)"inf"` cast, which is
   legal there but is a string load and a runtime conversion where the literal is

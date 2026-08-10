@@ -485,11 +485,6 @@ func (s *Script) Optimize() {
 
 	s.CheckReturnTypes()
 
-	// Turn self-tail-calls into loops before the main loop, so the resulting
-	// parameter reassignments and any now-dead code are cleaned up by the
-	// passes below.
-	s.TailRecursion()
-
 	// Initial pass at removing unreachable code.
 	s.WalkStates(nil)
 
@@ -506,6 +501,15 @@ func (s *Script) Optimize() {
 			s.loopDidNotConverge("1")
 		}
 		s.changed = false
+		// Turn self-tail-calls into loops, first thing, so the resulting
+		// parameter reassignments and any now-dead code are cleaned up by the
+		// passes below.  IN the loop and not ahead of it because the passes
+		// below CREATE tail positions -- by eliding a tail return, folding a
+		// write chain, or flattening a block -- and a self-call that was not
+		// yet in tail position when this ran once was never reconsidered.  The
+		// compiler's own output proved it: compiling elslc's output turned the
+		// missed call into the jump the first compile did not (C49).
+		s.TailRecursion()
 		s.Optimize1()
 		s.FlattenBlocks()
 		s.JumpToReturn()

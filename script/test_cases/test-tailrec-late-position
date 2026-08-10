@@ -1,0 +1,50 @@
+// TailRecursion and a tail position the OPTIMIZER creates (C49).
+//
+// The pass used to run once, ahead of the optimize loop, so a self-call that
+// was not yet in tail position at that moment was never reconsidered -- and the
+// loop routinely creates tail positions, by eliding a tail return, folding a
+// write chain or flattening a block.  The compiler's own output was the proof:
+// compiling elslc's output turned the missed call into the jump the first
+// compile did not, on five corpus scripts.
+//
+// The shape below is the smallest of those: a `return;` sits after the
+// self-call, so isTailPosition declines it, and ElideTailReturns then removes
+// the return.  TailRecursion runs at the top of the optimize loop now, so the
+// next iteration sees the call it can rewrite.
+//
+// RESULT is what says the rewrite kept the answer; OUTPUT is what says it
+// happened at all -- a surviving recursion computes the same 6.
+NAME:	a tail position created by eliding a tail return is still rewritten
+INPUT:
+	integer total;
+	f(integer n) {
+	    if (n <= 0) {
+	        return;
+	    }
+	    total = total + n;
+	    f(n - 1);
+	    return;
+	}
+	default { state_entry() { f(3); llOwnerSay((string)total); } }
+OUTPUT:
+	integer total;
+
+	f(integer n) {
+	    @ L_00001;
+	    if (n <= 0) {
+	        return;
+	    }
+	    total = total + n;
+	    --n;
+	    jump L_00001;
+	}
+
+
+	default {
+	    state_entry() {
+	        f(3);
+	        llOwnerSay((string)total);
+	    }
+	}
+RESULT:
+	6
