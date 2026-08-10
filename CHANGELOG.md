@@ -58,6 +58,11 @@ SL's own compiler, turned out to be wrong.
   No script in the 1117-file reference corpus writes `$break` inside a `$switch`,
   so the measured blast radius is nil -- but that corpus is one author's.
 
+  The editor tooltip file (`elsl.tips`) and `script/README` described the C rule
+  ("exit the enclosing switch or loop") and now describe this one, as
+  `Documentation/BNF.md`, `README.md` and `Documentation/OptimizerSafety.md`
+  already did.
+
 ### Added
 
 - **`elslrund`**, a daemon that runs LSL for programs that want LSL run, using

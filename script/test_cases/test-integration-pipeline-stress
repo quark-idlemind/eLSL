@@ -11,7 +11,7 @@
 // - write chains (local and global) that Fold* should handle
 // - CSENullaryBuiltins on llGetOwner (idempotent) vs llGetPos (not)
 // - auto-inline interacting with subsequent MergeVars / ReorderDecls
-// - labels/jumps from $break in switch and $continue in range body
+// - labels/jumps from break and continue in a $range body
 // - dead code after const fold + state reachability
 // - $data read (non-invariant) repeated, to pair with advisory task
 // - final ShrinkNames + Simplify + ElideDeadLabels

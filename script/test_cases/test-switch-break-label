@@ -203,6 +203,100 @@ RESULT:
 	out of loop
 	returned
 
+// The loop it reaches is whichever of the three is nearest, not `for` in
+// particular: FixBreaks climbs to the innermost *For/*Do/*While and the lowered
+// switch is an If/Block it walks straight through. `while` and `do` next.
+
+NAME: a $break in a case leaves the enclosing while
+INPUT:
+	#pragma enhanced $switch $case
+	default {
+	    state_entry() {
+	        integer i;
+	        while (i < 4) {
+	            ++i;
+	            $switch (i) {
+	            $case 3:
+	                $break;
+	            $default:
+	                llOwnerSay("case" + (string)i);
+	            }
+	            llOwnerSay("body" + (string)i);
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	case1
+	body1
+	case2
+	body2
+	done
+
+NAME: a $break in a case leaves the enclosing do
+INPUT:
+	#pragma enhanced $switch $case
+	default {
+	    state_entry() {
+	        integer i;
+	        do {
+	            ++i;
+	            $switch (i) {
+	            $case 3:
+	                $break;
+	            $default:
+	                llOwnerSay("case" + (string)i);
+	            }
+	            llOwnerSay("body" + (string)i);
+	        } while (i < 5);
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	case1
+	body1
+	case2
+	body2
+	done
+
+// Both rules in one script: a loop inside a case inside a loop. The inner
+// $break has the inner `for` to take it and stops there, so the rest of the
+// case still runs; the case-body $break has nothing nearer than the outer
+// `for` and leaves it.
+
+NAME: a $break binds to the nearest loop with a loop in a switch in a loop
+INPUT:
+	#pragma enhanced $switch $case
+	default {
+	    state_entry() {
+	        integer i;
+	        integer j;
+	        for (i = 0; i < 3; ++i) {
+	            $switch (i) {
+	            $case 0:
+	                {
+	                    for (j = 0; j < 3; ++j) {
+	                        if (j == 1) $break;
+	                        llOwnerSay("inner" + (string)j);
+	                    }
+	                    llOwnerSay("case tail");
+	                }
+	            $case 1:
+	                $break;
+	            $default:
+	                llOwnerSay("never");
+	            }
+	            llOwnerSay("body" + (string)i);
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	inner0
+	case tail
+	body0
+	done
+
 // ---------------------------------------------------------------------------
 // With no loop to reach, the $break has nowhere to go, and E4040 is the right
 // refusal rather than a construct invented to catch it. All three modes, and

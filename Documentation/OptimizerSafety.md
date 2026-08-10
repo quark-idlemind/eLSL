@@ -1746,8 +1746,10 @@ chain.  Two rules:
 
 RESULT/regression coverage in `test-switch-break-label`: a `$break` passing
 through each of the three switch modes to the loop outside, the same `$break`
-refused in each mode with no loop, a `$break` inside a loop inside a case
-binding to that loop, and both `$continue` shapes.
+refused in each mode with no loop, a `$break` reaching a `while` and a `do` as
+well as a `for`, a `$break` inside a loop inside a case binding to that loop, a
+loop inside a case inside a loop pinning both bindings in one script, and both
+`$continue` shapes.
 
 ### A struct field carries its DECLARED width into storage
 

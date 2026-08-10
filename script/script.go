@@ -262,7 +262,9 @@
 //	SEPARATOR3 "\003",
 //	SEPARATOR4 "\004",
 
-// Added support for $break in do, for, $switch, and while statements.
+// Added support for $break in do, for, and while statements.  A $switch does
+// not capture it -- there is no fallthrough, so a case ends by itself and a
+// $break in a case leaves the loop AROUND the switch (BNF.md 5.4).
 //
 // Lists can have a trailing ,
 //
@@ -278,10 +280,12 @@
 //
 //	#pragma $switch $case $break
 //
-//	switch (a) {
-//	case 1:
-//		if (debug) {
-//			break;
+//	while (more) {
+//		switch (a) {
+//		case 1:
+//			if (done) {
+//				break;		// leaves the while, not the switch
+//			}
 //		}
 //	}
 //

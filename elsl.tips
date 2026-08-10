@@ -73,7 +73,10 @@ returnSwitch
 break
     $break;
 
-    eLSL: exit the enclosing switch or loop (compiled to jump and labels).
+    eLSL: exit the immediately enclosing loop -- for, do or while
+    (compiled to jump and labels).  A switch does not capture it: a case
+    ends by itself, so a break in a case leaves the loop AROUND the
+    switch, and with no loop around it the break is an error (E4040).
     Standard LSL has no break statement.
 
 continue
