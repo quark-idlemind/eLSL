@@ -160,17 +160,7 @@ func (s *Script) Rewrite() {
 				if branchElided(t.Else) {
 					t.Else = nil
 					changed = true
-				} else if branchElided(t.Body) && t.Expr.GetType() == INTEGER {
-					// `if (c) ; else X` -> `if (!c) X` (the then-branch was
-					// reduced to a no-op, e.g. a tail return removed by
-					// ElideTailReturns).  Restricted to integer conditions:
-					// `!` is only defined on integers, and non-integer
-					// truthiness (notably key) has no simple complement.
-					// fixNotPrefix later folds `!(a == b)` into `a != b`.
-					t.Expr = &Prefix{yy: t.yy, Op: '!', Right: wrapExpr(t.Expr)}
-					t.Body = t.Else
-					t.Else = nil
-					reparent(t)
+				} else if invertEmptyThen(t) {
 					changed = true
 				}
 			}
@@ -667,6 +657,34 @@ func branchElided(n Node) bool {
 		return true
 	}
 	return false
+}
+
+// invertEmptyThen rewrites `if (c) ; else X` to `if (!c) X`, where the
+// then-branch has been reduced to a no-op -- by ElideTailReturns in the loop,
+// or by CheckWarns after it (C47).
+//
+// Restricted to integer conditions: `!` is only defined on integers, and
+// non-integer truthiness (notably key) has no simple complement.  No
+// side-effect guard is needed, unlike dropping the `if` outright: the condition
+// is still evaluated exactly once, and only its VALUE is negated.
+//
+// The `!` it builds is legal LSL as it stands -- that is what the integer
+// restriction buys -- and it is folded here rather than left for the loop's
+// own fixNotPrefix, so that a caller running AFTER the loop gets the same
+// `a != b` a caller inside it does.  Two spellings of one condition would
+// otherwise differ only by which pass produced them, and the second compile of
+// the output would print the other one.
+func invertEmptyThen(t *If) bool {
+	if t.Else == nil || !branchElided(t.Body) || t.Expr.GetType() != INTEGER {
+		return false
+	}
+	not := &Prefix{yy: t.yy, Op: '!', Right: wrapExpr(t.Expr)}
+	t.Expr = not
+	t.Body = t.Else
+	t.Else = nil
+	reparent(t)
+	fixNotPrefix(not)
+	return true
 }
 
 // flipIfNot rewrites `if (!a) { T } else { F }` to `if (a) { F } else { T }`.

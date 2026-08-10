@@ -1,0 +1,88 @@
+// ElideEmptyWarnBranches and an ELSE (C47).
+//
+// A `$warn` is consumed by CheckWarns, which leaves an EmptyStatement rather
+// than nothing so that a braceless body cannot swallow the statement after it.
+// ElideEmptyWarnBranches then drops the `if` that body belonged to -- but only
+// when there is no else, so
+//
+//     if (g) $warn("w"); else llOwnerSay("A");
+//
+// shipped as `if (g) { } else { llOwnerSay("A"); }`: an empty branch and a test
+// that could have been one branch.  The same shape written by hand is inverted
+// by the optimize loop, which CheckWarns runs after.
+//
+// With an else there is nothing to drop, so the statement is inverted instead
+// (invertEmptyThen, the loop's own rewrite).  No side-effect guard is needed
+// for that -- unlike dropping the `if`, inverting still evaluates the condition
+// exactly once -- which the f() case below is what pins.
+//
+// OUTPUT is what asserts the residue is gone; RESULT is what asserts the
+// inversion did not change which branch runs.
+NAME:	an emptied warn branch with an else is inverted, not left empty
+INPUT:
+	integer f() {
+	    llOwnerSay("f");
+	    return 0;
+	}
+	default {
+	    state_entry() {
+	        integer g = $no_fold(0);
+	        if (g) $warn("plain"); else llOwnerSay("A");
+	        if (g == 3) $warn("cmp"); else llOwnerSay("B");
+	        if (f()) $warn("call"); else llOwnerSay("C");
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	integer f() {
+	    llOwnerSay("f");
+	    return 0;
+	}
+
+	default {
+	    state_entry() {
+	        integer g = 0;
+	        if (!g) {
+	            llOwnerSay("A");
+	        }
+	        if (g != 3) {
+	            llOwnerSay("B");
+	        }
+	        if (!(f())) {
+	            llOwnerSay("C");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	A
+	B
+	f
+	C
+	done
+
+// The restriction that comes with the rewrite: `!` is only defined on integers
+// and a key's truth has no simple complement, so a non-integer condition keeps
+// the empty branch.  That output is correct, just not folded -- recorded here
+// as the boundary rather than left for someone to read as a second instance of
+// the defect above.
+NAME:	a non-integer condition keeps its empty warn branch
+INPUT:
+	default {
+	    state_entry() {
+	        key k = llGetOwner();
+	        if (k) $warn("keycond"); else llOwnerSay("A");
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        key k = llGetOwner();
+	        if (k) {
+	        } else {
+	            llOwnerSay("A");
+	        }
+	        llOwnerSay("done");
+	    }
+	}

@@ -1472,6 +1472,12 @@ func stmtIsEmpty(n Node) bool {
 // EmptyStatement in a branch position, where printing nothing would again
 // capture the following statement.
 //
+// With an ELSE there is nothing to drop, so the statement is inverted instead:
+// `if (g) $warn(...) else X` becomes `if (!g) X`, the same rewrite the optimize
+// loop makes for a then-branch some other pass emptied (invertEmptyThen).  That
+// needs no side-effect guard -- the condition is still evaluated exactly once --
+// and without it an emptied branch shipped as `if (g) { } else X` (C47).
+//
 // Runs in the optimize path only.  Under #pragma no-optimize nothing is elided
 // by design, and an empty branch there is honest output.
 //
@@ -1490,7 +1496,20 @@ func (s *Script) ElideEmptyWarnBranches() {
 	s.reparentIfNeeded()
 	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
 		t, ok := n.(*If)
-		if !ok || t.Else != nil || !stmtIsEmpty(t.Body) || hasSideEffect(t.Expr) {
+		if !ok {
+			return true
+		}
+		if t.Else != nil {
+			// With an else there is still a statement to run, so the `if` is
+			// inverted rather than dropped -- and no side-effect guard is
+			// needed for that, since the condition is still evaluated once
+			// (C47).
+			if stmtIsEmpty(t.Body) && invertEmptyThen(t) {
+				s.changed = true
+			}
+			return true
+		}
+		if !stmtIsEmpty(t.Body) || hasSideEffect(t.Expr) {
 			return true
 		}
 		switch t.Parent().(type) {
