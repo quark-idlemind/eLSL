@@ -120,7 +120,15 @@ newDialog(Wizard, 0x100000);  // overrides .base
   const formals positionally.  Omitted trailing formals take their
   defaults; a formal with no default must be supplied.
 - Arguments must be compile-time constant expressions of the formal's
-  declared type (same constant rules as `$const`).
+  declared type (same constant rules as `$const`).  The VALUE bound is the
+  one the formal's declared type holds: a `float` formal, and every component
+  of a `vector`, `rotation` or `list` formal, is a float32 slot, so an
+  argument that folds to a wider double narrows there, exactly as SL narrows
+  at a store (D46).  That is a real difference from `$const`, which is a name
+  for an expression and narrows nowhere -- and it is forced, because the value
+  is substituted into the body, where `.col.x` must find a literal vector to
+  read from.  A constant with no literal form in the formal's type, such as
+  `(vector)"<1,2,3>"` -- a runtime string parse -- is refused (E4058).
 
 ### 3.4 Member access
 
@@ -182,8 +190,9 @@ symbol `.X` becomes the flat symbol `Magic.X`:
 
 A formal `integer .base = 0x80000` declares a per-instance constant member
 bound at instantiation.  Inside the body it is referenced as `.base`; after
-stamping it behaves as if declared `$const` with the supplied value, so it
-folds away and costs nothing.  This avoids a third namespace: parameters
+stamping it behaves as if declared `$const` with the value the formal's type
+holds (3.3 -- the narrowing is where the two part company), so it folds away
+and costs nothing.  This avoids a third namespace: parameters
 cannot shadow globals because they are members, and members never shadow
 anything.
 

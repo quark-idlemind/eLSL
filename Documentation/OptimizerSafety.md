@@ -1339,7 +1339,11 @@ be made field-aware:
   to -- and it therefore belongs in **Translate**, not Optimize.  Constant
   folding hid it in the default mode, so only `--noopt` ever saw it (C16).  A
   temp is not needed here because a stencil argument and a stencil default are
-  both required to be constants (E4058, E4043).
+  both required to be constants (E4058, E4043) -- and, since C55 let them be
+  constant EXPRESSIONS, to be materialized as literals before they are bound
+  (`stencilSlotFold`).  That materialization is what this fold reads: an
+  unfolded `<210.0/255.0, 1.0, 1.0>` substituted here has no component for
+  `constEval` to find.
 
 - **A `$const` component read (`scope.go` `lookupConstComponent`)** is the same
   constraint one step earlier.  A `$const` is not a variable, so `V.x` on a

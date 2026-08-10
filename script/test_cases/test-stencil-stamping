@@ -76,3 +76,85 @@ INPUT:
 	default { state_entry() { Magic.Go(); } }
 RESULT:
 	7
+
+// C55: a formal takes any constant EXPRESSION, not only a literal.  $const has
+// accepted one since batch 12, and Stencil-Design.md 3.3 says an argument obeys
+// "the same constant rules as $const" -- but stencilConstValue asked constEval
+// alone, and constEval leaves a float whose double value is not float32-exact in
+// source form, because a $const is not a slot and there is no literal spelling
+// for the double (D46).  A FORMAL is a declared slot, so the value it holds is
+// the narrowed one, and stencilSlotFold materializes it.
+//
+// Materializing matters beyond the acceptance: the bound value is SUBSTITUTED
+// into the body, so a vector formal read as `.col.x` has to leave a literal
+// vector behind for resolveConstFieldRef to fold -- `<210.0/255.0, ...>.x` is
+// not even legal LSL.  The component reads below are what pin that.
+
+NAME:	a float formal narrows a constant expression argument
+INPUT:
+	$stencil d(float .f = 1.0) {
+	    .Go() { llOwnerSay((string).f); }
+	}
+	d(Magic, 512.0 / 303.0);
+	default { state_entry() { Magic.Go(); } }
+RESULT:
+	1.689769
+
+NAME:	a vector formal takes a $const of unfolded components
+// The reported repro: colour as a fraction of 255, the dominant live shape
+// (C52), passed through a $const and read component-wise inside the body.
+INPUT:
+	$const TAN = <210.0/255.0, 180.0/255.0, 140.0/255.0>;
+	$stencil d(vector .col = <1,1,1>) {
+	    .Go() { llOwnerSay((string).col + " " + (string).col.x); }
+	}
+	d(Magic, TAN);
+	default { state_entry() { Magic.Go(); } }
+RESULT:
+	<0.82353, 0.70588, 0.54902> 0.823529
+
+NAME:	a rotation formal takes unfolded components
+INPUT:
+	$stencil d(rotation .r = <0,0,0,1>) {
+	    .Go() { llOwnerSay((string).r.s); }
+	}
+	d(Magic, <1.0/3.0, 0.0, 0.0, 2.0/3.0>);
+	default { state_entry() { Magic.Go(); } }
+RESULT:
+	0.666667
+
+NAME:	a list formal narrows its float elements
+INPUT:
+	$stencil d(list .l = []) {
+	    .Go() { llOwnerSay(llList2CSV(.l)); }
+	}
+	d(Magic, [1, 2.0 / 3.0]);
+	default { state_entry() { Magic.Go(); } }
+RESULT:
+	1, 0.666667
+
+NAME:	a key formal takes a (key) cast
+// constTypecast deliberately leaves `(key)"..."` unfolded -- a bare string
+// would drop the key tag type-strict list ops rely on -- so there is nothing to
+// materialize, and a key has no components to read.  The cast binds as written.
+INPUT:
+	$stencil d(key .k = "") {
+	    .Go() { llOwnerSay((string).k); }
+	}
+	d(Magic, (key)"11111111-2222-3333-4444-555555555555");
+	default { state_entry() { Magic.Go(); } }
+RESULT:
+	11111111-2222-3333-4444-555555555555
+
+NAME:	a formal default is a constant expression too
+// checkStencil validates the default at the DECLARATION, before any
+// instantiation, through the same stencilConstValue -- so it was refusing the
+// same shapes with E4043 and needs the same evidence.
+INPUT:
+	$stencil d(vector .col = <210.0/255.0, 1.0, 1.0>, float .f = 512.0/303.0) {
+	    .Go() { llOwnerSay((string).col.x + " " + (string).f); }
+	}
+	d(Magic);
+	default { state_entry() { Magic.Go(); } }
+RESULT:
+	0.823529 1.689769

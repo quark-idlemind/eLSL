@@ -253,6 +253,35 @@ SL's own compiler, turned out to be wrong.
   Seven scripts in the 1229-script corpus compile that did not; three more lose
   the message and fail on something else.
 
+- **A `$stencil` argument obeys that same rule.**  A formal took the narrower
+  "must be a literal" test one pass later, and told the author the same untruth
+  about the same `$const`.  A formal's DEFAULT was refused identically:
+
+  ```
+  $const TAN = <210.0/255.0, 180.0/255.0, 140.0/255.0>;
+  $stencil paint(vector .col = <1,1,1>) {
+      .Go() { llSetColor(.col, ALL_SIDES); }
+  }
+  paint(Magic, TAN);
+
+  was:  2:14 stencil argument for .col must be a constant
+  now:  compiles
+  ```
+
+  A formal is not a `$const`, though, and the difference decides the value it
+  holds.  It has a DECLARED TYPE, and the instantiation SUBSTITUTES its value
+  into the body, where a component read (`.col.x`) has to find a literal vector
+  to read from -- `<210.0/255.0, ...>.x` is not legal LSL.  So a formal narrows
+  where a `$const` does not: a `float` formal, and every component of a
+  `vector`, `rotation` or `list` formal, is a float32 slot, which is exactly
+  where SL narrows.  A `(key)"..."` argument keeps its cast, since that is what
+  keeps its type.
+
+  What still reports is a constant with no literal form at all --
+  `(vector)"<1,2,3>"` is a runtime string parse -- and E4058/E4043 now say
+  "must be a compile-time constant" rather than denying that the author wrote a
+  constant.
+
 - **A component of a `$const` vector or rotation can be read.**  `$const V =
   <1,2,3>;` followed by `V.x` -- in another `$const` or in any statement --
   reported "V: not a variable vector", which is true and is not the mistake.

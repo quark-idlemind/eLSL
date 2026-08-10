@@ -159,8 +159,8 @@ func checkStencil(st *Stencil) (ok bool) {
 			bad(&f.yy, E1033, "stencil member %s redeclares the formal of the same name", f.Name)
 		}
 		if f.Default != nil {
-			if v := stencilConstValue(f.Default); v == nil {
-				bad(&f.yy, E4043, "default for stencil formal %s must be a constant", f.Name)
+			if v := stencilConstValue(f.Default, f.Type); v == nil {
+				bad(&f.yy, E4043, "default for stencil formal %s must be a compile-time constant", f.Name)
 			}
 		}
 	}
@@ -249,15 +249,83 @@ func checkStencil(st *Stencil) (ok bool) {
 	return ok
 }
 
-// stencilConstValue evaluates e to a compile-time constant, or nil.
-func stencilConstValue(e Expression) Expression {
+// stencilConstValue evaluates e to the constant a formal of type typ is
+// bound to, or nil.
+func stencilConstValue(e Expression, typ KeyWord) Expression {
 	if c := constEval(e); c != nil {
 		return c
+	}
+	if v := stencilSlotFold(e, typ); v != nil {
+		return v
 	}
 	if isConstant(e) {
 		return e
 	}
 	return nil
+}
+
+// stencilSlotFold materializes a constant that constEval declines to fold,
+// using the formal's DECLARED type (C55).
+//
+// A $const accepts any constant expression and keeps it in source form, since
+// a $const is not a slot and folding one at a non-float32-exact value would
+// narrow where SL does not (isConstExpr).  A stencil formal is the other case:
+// it is a declared slot, and its value is SUBSTITUTED into the body, where a
+// member read of a component -- `.base.z` -- must find a literal vector to fold
+// against (resolveConstFieldRef; the base of a component access cannot be an
+// expression).  So a formal has to be bound to a literal, and its declared type
+// says which narrowing produces one: a float formal and every component of a
+// vector, rotation or list formal is a float32 store, which is exactly where SL
+// itself narrows (D46), so foldFloatBoundary yields the value the runtime would
+// hold there.  stencilCoerce already treats a float formal as that slot.
+//
+// Returns nil when the constant has no literal spelling in the formal's type --
+// `(vector)"<1,2,3>"`, whose string parse is a runtime conversion -- and the
+// caller reports it.
+func stencilSlotFold(e Expression, typ KeyWord) Expression {
+	switch typ {
+	case FLOAT:
+		if fc := foldFloatBoundary(e); fc != nil {
+			return fc
+		}
+	case VECTOR:
+		if v, ok := unwrapExpr(e).(*Vector); ok {
+			return foldContainer(v.yy, stencilNarrowSlots([]Expression{v.X, v.Y, v.Z}), VECTOR)
+		}
+	case QUATERNION:
+		if q, ok := unwrapExpr(e).(*Quaternion); ok {
+			return foldContainer(q.yy, stencilNarrowSlots([]Expression{q.X, q.Y, q.Z, q.S}), QUATERNION)
+		}
+	case LIST:
+		if l, ok := unwrapExpr(e).(*List); ok {
+			return foldContainer(l.yy, stencilNarrowSlots(l.Exprs), LIST)
+		}
+	case LLKEY:
+		// constTypecast deliberately leaves `(key)"..."` unfolded: a bare
+		// string would drop the key tag that type-strict list ops rely on.
+		// There is nothing to materialize -- a key has no components, so the
+		// cast substitutes as written -- only a constancy test to make.
+		if tc, ok := unwrapExpr(e).(*Typecast); ok && tc.Type == LLKEY && isConstExpr(tc) {
+			return tc
+		}
+	}
+	return nil
+}
+
+// stencilNarrowSlots boundary-folds the elements of a container formal that are
+// themselves float32 slots, and leaves the rest for foldContainer's constEval.
+// The originals are not touched: an argument may be a $const's own value node,
+// shared with every other use of that const.
+func stencilNarrowSlots(elems []Expression) []Expression {
+	out := make([]Expression, len(elems))
+	for i, e := range elems {
+		if fc := foldFloatBoundary(e); fc != nil {
+			out[i] = fc
+			continue
+		}
+		out[i] = e
+	}
+	return out
 }
 
 // stencilCoerce adapts a constant argument to the formal's declared type:
@@ -397,12 +465,12 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 		var v Expression
 		switch {
 		case i < len(args):
-			if v = stencilConstValue(args[i]); v == nil {
-				args[i].YYp().Errorf(E4058, "stencil argument for %s must be a constant", f.Name)
+			if v = stencilConstValue(args[i], f.Type); v == nil {
+				args[i].YYp().Errorf(E4058, "stencil argument for %s must be a compile-time constant", f.Name)
 				return nil
 			}
 		case f.Default != nil:
-			v = stencilConstValue(f.Default)
+			v = stencilConstValue(f.Default, f.Type)
 		default:
 			inst.yy.Errorf(E4059, "missing argument for stencil formal %s of %s", f.Name, st.Name)
 			return nil

@@ -214,7 +214,21 @@ INPUT:
 	d(One, g + 1);
 	default { state_entry() { llOwnerSay("x"); } }
 ERROR:
-	stencil argument for .a must be a constant
+	stencil argument for .a must be a compile-time constant
+
+NAME:	stencil-arg-without-a-literal
+// C55: what still reports after the constant-expression arguments below is a
+// constant with no literal form -- `(vector)"..."` is a RUNTIME string parse,
+// which is why constTypecast declines it -- so the message says compile-time
+// rather than denying that the author wrote a constant.
+INPUT:
+	$stencil d(vector .a) {
+		integer .A;
+	}
+	d(One, (vector)"<1,2,3>");
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	stencil argument for .a must be a compile-time constant
 
 NAME:	stencil-arg-type-mismatch
 INPUT:
@@ -311,7 +325,7 @@ INPUT:
 	}
 	default { state_entry() { llOwnerSay("x"); } }
 ERROR:
-	default for stencil formal .a must be a constant
+	default for stencil formal .a must be a compile-time constant
 
 NAME:	stencil-nested-declaration
 INPUT:

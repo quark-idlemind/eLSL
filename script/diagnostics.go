@@ -246,7 +246,7 @@ const (
 	E4040 = 4040 // optimize-labels.go  $break not in for, do, or while
 	E4041 = 4041 // optimize-states.go  internal error: state %s: a state change in a global function reac...
 	E4042 = 4042 // optimize-stencil.go  %s is not a stencil declared above this instantiation
-	E4043 = 4043 // optimize-stencil.go  default for stencil formal %s must be a constant
+	E4043 = 4043 // optimize-stencil.go  default for stencil formal %s must be a compile-time constant
 	E4044 = 4044 // optimize-stencil.go  unmarked declaration %s in a stencil body (members are declared as...
 	E4045 = 4045 // optimize-stencil.go  unmarked function %s in a stencil body (members are declared as .%...
 	E4046 = 4046 // optimize-stencil.go  unmarked $const %s in a stencil body (members are declared as .%s)
@@ -261,7 +261,7 @@ const (
 	E4055 = 4055 // optimize-stencil.go  cannot assign to stencil formal %s (formals are constants)
 	E4056 = 4056 // optimize-stencil.go  cannot assign to stencil formal %s (formals are constants)
 	E4057 = 4057 // optimize-stencil.go  too many arguments for stencil %s (%d formals)
-	E4058 = 4058 // optimize-stencil.go  stencil argument for %s must be a constant
+	E4058 = 4058 // optimize-stencil.go  stencil argument for %s must be a compile-time constant
 	E4059 = 4059 // optimize-stencil.go  missing argument for stencil formal %s of %s
 	E4060 = 4060 // optimize-stencil.go  stencil formal %s is %v; the argument is %v
 	E4061 = 4061 // optimize-used.go  $used(%s): no such user function

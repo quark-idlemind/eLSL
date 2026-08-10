@@ -299,7 +299,8 @@ func badFieldBase(yy *yySymType, t KeyWord, base, field string) {
 // the fourth site in the "a substituted field base must stay an lvalue" family;
 // the other three synthesize a temp because their base is an arbitrary
 // expression, but a stencil argument and a stencil default are both required to
-// be constants (E4058, E4043), so folding the component out is enough here.
+// be constants (E4058, E4043) that stencilSlotFold has already materialized as
+// literals, so folding the component out is enough here.
 //
 // The fold is constEval's, not a private copy, so the value this emits under
 // --noopt is bit-for-bit the one the optimizer produces for the same node --
