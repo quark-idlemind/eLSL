@@ -1951,8 +1951,8 @@ They exist because the alternatives are folklore: a magic number a real reading
 could collide with, or one of the two spellings above, which the next reader
 will not recognise and which `1e3000` in particular reads like a typo.
 
-`$Inf` is a float literal and nothing more; it lowers to the same `1e3000` /
-`(float)"inf"` pair described above, chosen by position.  `$NaN` is not a
+`$Inf` is a float literal and nothing more; it lowers to the same `1e3000`
+described above, in every position.  `$NaN` is not a
 literal, because there is no NaN literal to lower to.  It is an alias for one
 global elslc declares and assigns at init time:
 
@@ -2641,13 +2641,15 @@ emitted: LSL has no source token for these values, so the call/expression is
 left in its original form instead.
 
 A non-finite value that arrives from the SOURCE rather than from a fold still
-has to be printed, and how depends on where it lands.  In a function body an
-infinity or a NaN is spelled `(float)"inf"` / `(float)"-inf"` / `(float)"nan"`,
-the cast SL's runtime evaluates to that value.  In a global initializer SL's
-grammar has no cast, so an infinity is spelled as an overflowing decimal literal
-instead -- `float f = 1e3000;`, which SL saturates to `+Infinity` -- and a NaN,
-which no literal denotes, is refused with a diagnostic naming `$Inf` and `$NaN`
-(see "Compile-Time Builtins"), the eLSL spellings that work in either position.
+has to be printed.  An infinity is spelled as an overflowing decimal literal --
+`1e3000` and `-1e3000`, which SL saturates to `+/-Infinity` -- in every
+position: it is the only spelling SL's global-initializer grammar admits, which
+has no cast, and in a function body it is a compile-time constant where the
+`(float)"inf"` cast is a string load and a runtime conversion.  A NaN has no
+literal, so it is spelled `(float)"nan"` / `(float)"-nan"`, the cast SL's
+runtime evaluates to that value -- and in a global initializer, where a cast
+cannot go, it is refused with a diagnostic naming `$Inf` and `$NaN` (see
+"Compile-Time Builtins"), the eLSL spellings that work in either position.
 
 `llFloor`, `llCeil`, `llRound`, and `(integer)` casts of a float saturate to
 `-2147483648` (`INT_MIN`) for NaN or any value outside the 32-bit integer

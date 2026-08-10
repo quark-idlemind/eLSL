@@ -1,11 +1,24 @@
 NAME:	list-inf-first-elem
 INPUT:	foo
 	foo() {
-		// (list)(float)"inf" is a syntax error in SL (two consecutive casts);
-		// the non-finite float constant must be wrapped in parens.
+		// An infinity prints as the literal 1e3000 (C46), so the lowered
+		// list starts with `(list)1e3000` and needs no parens at all.
 		float inf = (float)"inf";
 		llOwnerSay(llList2CSV([inf, -inf, 1.0]));
 	}
 OUTPUT:
-	foo() { llOwnerSay(llList2CSV((list)((float)"inf") + -(float)"inf" + 1.0)); }
+	foo() { llOwnerSay(llList2CSV((list)1e3000 + -1e3000 + 1.0)); }
+
+// A NaN is what still reaches the paren rule, and it is the case the rule was
+// written for: `(list)(float)"nan"` is two consecutive casts, which SL answers
+// with a syntax error, so the constant is wrapped.  NaN has no literal
+// spelling anywhere, so this shape cannot go the way the infinity above did.
+NAME:	nan-first-elem is parenthesized
+INPUT:	foo
+	foo() {
+		float nan = (float)"nan";
+		llOwnerSay(llList2CSV([nan, -nan, 1.0]));
+	}
+OUTPUT:
+	foo() { llOwnerSay(llList2CSV((list)((float)"nan") + -(float)"nan" + 1.0)); }
 

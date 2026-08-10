@@ -15,14 +15,11 @@ import "strings"
 // # $Inf
 //
 // A plain float literal token.  Nothing downstream needs to know it came from
-// `$Inf`: FloatConstant already knows both LSL spellings of an infinity and
-// picks by context (types.go, FloatConstant.String) --
+// `$Inf`: FloatConstant prints an infinity as the overflowing decimal literal
+// `1e3000` in every position (types.go, FloatConstant.String) -- a cast is a
+// syntax error in a global initializer and merely dearer in a body (C46).
 //
-//	(float)"inf"    in a function body, where a cast is legal
-//	1e3000          in a global initializer, where a cast is a syntax error
-//	                and an overflowing decimal literal is not
-//
-// Both were re-measured in world for this change: `float P = 1e3000;` and
+// The literal was re-measured in world for this change: `float P = 1e3000;` and
 // `float N = -1e3000;` compile as globals and read back "Infinity" and
 // "-Infinity" (slprobe, Haut Quai, 2026-08-06).  That is the assumption the
 // whole of $Inf rests on, and it holds.

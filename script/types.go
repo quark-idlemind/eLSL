@@ -68,10 +68,9 @@ func (s VStatus) String() string {
 var emitGlobalInit bool
 
 // infiniteFloatLiteral is the float literal FloatConstant.String prints for
-// +Infinity in a global initializer, where the (float)"inf" cast it uses
-// everywhere else is a syntax error.  Any decimal literal whose exponent
-// overflows would do; this one overflows a float64 too, so elslc reads its own
-// output back as the same infinity.
+// +Infinity, in every position.  Any decimal literal whose exponent overflows
+// would do; this one overflows a float64 too, so elslc reads its own output
+// back as the same infinity.
 const infiniteFloatLiteral = "1e3000"
 
 // a walkFn is called when walking the tree.  A walkFn is called exactly once
@@ -930,34 +929,30 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 }
 func (f *FloatConstant) TreeData() string { return fmt.Sprintf(" (%s)", f.String()) }
 func (f *FloatConstant) String() string {
-	// LSL has no Infinity/NaN literal syntax; round-trip through the
-	// (float) string cast that SL's runtime evaluates to that value
-	// (Report3, sl_bench/verify-inf-nan.lsl).
+	// An infinity is a decimal literal too large for a float, which SL's
+	// compiler saturates to +/-Infinity: `float f = 1e3000;` stores +Infinity
+	// and `-1e3000` stores -Infinity, measured in world both as a global
+	// initializer and in a function body (test-global-init-infinity, T26).
+	// The exponent is out of range for a float64 as well, so a re-parse of
+	// this text reads back the same infinity rather than a merely-huge finite
+	// double, which matters for the wide-float model (D46).
 	//
-	// Except at global scope, where a cast is a syntax error (see
-	// emitGlobalInit).  An infinity has a second spelling that IS a literal
-	// and so is legal there: a decimal literal too large for a float, which
-	// SL's compiler saturates to +/-Infinity -- `float f = 1e3000;` compiles
-	// in SL and stores +Infinity, and `-1e3000` stores -Infinity, both
-	// measured in world (test-global-init-infinity, T26).  The exponent is
-	// out of range for a float64 as well, so a re-parse of this text reads
-	// back the same infinity rather than a merely-huge finite double, which
-	// matters for the wide-float model (D46).
+	// The literal EVERYWHERE, not just at global scope where a cast is a
+	// syntax error (see emitGlobalInit).  T26 printed `(float)"inf"` in a body
+	// on the grounds that a cast is legal there, which it is -- but it is a
+	// string load and a conversion where the literal is a constant the Mono
+	// compiler folds, six source bytes longer, and by the CIL cost model four
+	// runtime bytes dearer per occurrence (C46).
 	//
-	// NaN has no literal spelling at all, at global scope or anywhere else,
-	// so the cast is all there is; CheckGlobalInitLiterals refuses a NaN
-	// global rather than let this print one there.
+	// NaN has no literal spelling at all, in any position, so the cast SL's
+	// runtime evaluates is all there is (Report3,
+	// sl_bench/verify-inf-nan.lsl); CheckGlobalInitLiterals refuses a NaN
+	// global rather than let this print one where a cast cannot go.
 	switch nonFiniteLSLString(f.Val) {
 	case "Infinity":
-		if emitGlobalInit {
-			return infiniteFloatLiteral
-		}
-		return `(float)"inf"`
+		return infiniteFloatLiteral
 	case "-Infinity":
-		if emitGlobalInit {
-			return "-" + infiniteFloatLiteral
-		}
-		return `(float)"-inf"`
+		return "-" + infiniteFloatLiteral
 	case "NaN":
 		// The sign bit of a NaN survives into llList2CSV's glibc formatting
 		// ("-nan"), so it has to survive the round-trip through the literal
@@ -3110,9 +3105,11 @@ func (t *Typecast) String() string {
 	s := t.Value.String()
 	switch t.Value.(type) {
 	case NumericConstant:
-		// Some NumericConstants emit as a cast expression, e.g. FloatConstant{Inf}
-		// emits as (float)"inf".  (list)(float)"inf" is a syntax error in SL because
-		// two consecutive cast tokens are not valid.  Wrap with parens in that case.
+		// Some NumericConstants emit as a cast expression: a NaN, which has no
+		// literal spelling, is `(float)"nan"`.  `(list)(float)"nan"` is a syntax
+		// error in SL because two consecutive cast tokens are not valid.  Wrap
+		// with parens in that case.  (An infinity used to need this too, and
+		// stopped when it started printing as the literal 1e3000 -- C46.)
 		if s != "" && s[0] == '(' {
 			return fmt.Sprintf("(%v)(%v)", t.Type, s)
 		}

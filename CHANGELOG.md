@@ -143,9 +143,9 @@ SL's own compiler, turned out to be wrong.
   reads like a typo, and `(float)"nan"`, which SL's global grammar refuses
   outright.
 
-  `$Inf` is a plain float literal and emits what SL accepts in each position --
-  `1e3000` in a global initializer (measured live: SL saturates the overflowing
-  exponent to `+Infinity`), the `(float)"inf"` cast in a function body.  `$NaN`
+  `$Inf` is a plain float literal and emits `1e3000` (measured live: SL saturates
+  the overflowing exponent to `+Infinity`), in a global initializer and in a
+  function body alike -- see the infinity entry under Changed below.  `$NaN`
   cannot be a literal, because LSL has no NaN literal anywhere, so it is an alias
   for one global elslc declares and assigns at the top of `default`'s
   `state_entry`, ordered ahead of every initializer that reads it.  If `default`
@@ -641,6 +641,20 @@ SL's own compiler, turned out to be wrong.
   return rather than the operator.
 
 ### Changed
+
+- **An infinity is emitted as `1e3000` everywhere**, not only in a global
+  initializer.  A function body used to get the `(float)"inf"` cast, which is
+  legal there but is a string load and a runtime conversion where the literal is
+  a constant SL's compiler folds -- six source bytes longer and, by the CIL cost
+  model, four runtime bytes dearer per occurrence:
+
+  ```
+  was:  float f = (float)"inf" * (float)n;
+  now:  float f = 1e3000 * (float)n;
+  ```
+
+  The two spellings are the same value in SL, measured in world.  A NaN keeps
+  the cast: it has no literal spelling in any position.
 
 - **elslc checks its own AST far less often, and the fine-grained check is now
   a pragma.**  The internal invariant that every node carries a lexer and a

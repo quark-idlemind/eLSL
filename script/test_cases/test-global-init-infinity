@@ -334,7 +334,7 @@ OUTPUT:
 
 	default {
 	    state_entry() {
-	        f = (float)"inf" - (float)"inf";
+	        f = 1e3000 - 1e3000;
 	        llOwnerSay("V=" + (string)f);
 	    }
 	}
@@ -524,5 +524,32 @@ OUTPUT:
 	    state_entry() {
 	        BAD_FLOAT = (float)"nan";
 	        llOwnerSay("V=" + (string)BAD_FLOAT);
+	    }
+	}
+
+// An infinity in a FUNCTION BODY prints as the literal too, where T26 left the
+// `(float)"inf"` cast because a cast is legal there (C46).  Legal but dearer:
+// the cast is a string load and a conversion where the literal is a constant,
+// six source bytes longer, and four runtime bytes per occurrence by the CIL
+// cost model.  The value is the same one the first case in this file measured
+// in world -- `float f = 1e3000;` in a state_entry, reading back Infinity.
+//
+// The touch_start is what keeps the constant in the body: with a literal
+// operand alone the whole expression folds to the string "Infinity".
+NAME:	an infinity in a function body emits the literal, not a cast
+INPUT:
+	default {
+	    touch_start(integer n) {
+	        float f = 1.0e40 * (float)n;
+	        float g = -1.0e40 * (float)n;
+	        llOwnerSay((string)f + (string)g);
+	    }
+	}
+OUTPUT:
+	default {
+	    touch_start(integer n) {
+	        float f = 1e3000 * (float)n;
+	        float g = -(1e3000 * (float)n);
+	        llOwnerSay((string)f + (string)g);
 	    }
 	}

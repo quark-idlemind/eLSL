@@ -849,10 +849,11 @@ other `$` keyword.  `-$Inf` is negative infinity and is folded at compile time.
 
 They are not literals in the emitted LSL, which has no spelling for either:
 
-  - `$Inf` becomes `1e3000` in a global initializer, where SL's grammar admits a
-    literal but not a cast and saturates the overflowing exponent to infinity,
-    and `(float)"inf"` in a function body.  This is the same pair of spellings
-    `FloatConstant` already chose for an infinity arriving any other way.
+  - `$Inf` becomes `1e3000`, the overflowing decimal literal SL saturates to
+    infinity -- in a global initializer, where SL's grammar admits a literal but
+    not a cast, and in a function body, where a cast is legal but is a runtime
+    conversion where the literal is a constant.  This is the spelling
+    `FloatConstant` uses for an infinity arriving any other way.
 
   - `$NaN` becomes a read of a global elslc declares, `__NaN`, assigned
     `(float)"nan"` at the top of `default`'s `state_entry` -- so there is no NaN

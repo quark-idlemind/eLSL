@@ -9,9 +9,9 @@
 //
 // Two facts make the bail-out cases writable at all.  A float literal too
 // large for float32 becomes +Infinity when the lexer narrows it (1.0e40), and
-// elslc spells a non-finite float constant back out as (float)"inf" because
-// LSL has no literal for one -- so an Inf/Inf intermediate is reachable from
-// ordinary source and its emitted form is stable.  And a COMPOUND assignment
+// elslc spells an infinity back out as the overflowing literal 1e3000 (a NaN
+// as (float)"nan", which has no literal) -- so an Inf/Inf intermediate is
+// reachable from ordinary source and its emitted form is stable.  And a COMPOUND assignment
 // with a zero divisor (`f /= 0.0`) reaches the folders' divide-by-zero
 // guards without tripping E9101, which mathBinop raises only for a plain `/`.
 //
@@ -36,7 +36,7 @@ RESULT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        llOwnerSay((string)llFabs((float)"inf" * 2));
+	        llOwnerSay((string)llFabs(1e3000 * 2));
 	    }
 	}
 
@@ -84,8 +84,8 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        llOwnerSay((string)((float)"inf" / (float)"inf"));
-	        llOwnerSay((string)((float)"inf" / (float)"inf" == 0.0));
+	        llOwnerSay((string)(1e3000 / 1e3000));
+	        llOwnerSay((string)(1e3000 / 1e3000 == 0.0));
 	    }
 	}
 
@@ -124,7 +124,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        vector v = <(float)"inf", 1, 2> / (float)"inf";
+	        vector v = <1e3000, 1, 2> / 1e3000;
 	        llOwnerSay((string)v);
 	    }
 	}
