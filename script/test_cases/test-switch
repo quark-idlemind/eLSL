@@ -1,3 +1,9 @@
+// E3005 reports at the SECOND $default, which is the one to delete.  It used to
+// report at the switch body's '{': a *Case took its position from the empty
+// `startscope` production, so the line was the '{'s and the column was whatever
+// an unrelated reduce had left in that recycled stack slot (C44).  The position
+// is asserted here and in the one-line case below, which is the shape that
+// showed the column was not computed at all.
 NAME:	err-switch1
 INPUT:
 	foo() {
@@ -9,7 +15,16 @@ INPUT:
 		}
 	}
 ERROR:
-	two default cases
+	6:1 E3005: two default cases
+
+NAME:	the second of two default cases on one line is the one reported
+INPUT:
+	foo() {
+		integer a;
+		$switch { $default: llOwnerSay("1"); $default: llOwnerSay("2"); }
+	}
+ERROR:
+	3:38 E3005: two default cases
 
 
 NAME:	switch1

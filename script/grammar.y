@@ -53,6 +53,21 @@ func switchAt(s *Switch, kw yySymType) {
 	s.yy.column = kw.column
 }
 
+// caseAt does for a *Case what switchAt does for a *Switch: the node is built
+// from the empty `startscope` that opens its scope, so without this it reports
+// at the switch body's '{' with an uninitialized column, and E3005 ("two
+// default cases") names neither the line nor the column of the duplicate it is
+// about (C44).
+//
+// Only the position moves, for the same reason as switchAt: Case.AsBlock builds
+// the lowered Block out of c.yy, scope included, and that scope is the one
+// startscope opened.
+func caseAt(c *Case, kw yySymType) {
+	c.yy.file = kw.file
+	c.yy.line = kw.line
+	c.yy.column = kw.column
+}
+
 type primName struct {
 	Required bool
 	Name     string
@@ -1209,13 +1224,12 @@ startscope
 		// not assigned here is stale.  file and line are copied from the symbol
 		// this scope opens after; column, data and index are not.
 		//
-		// Deliberate, not an oversight.  *Case is the only node that takes its
-		// position from a startscope, so E3005 ("two default cases") is the
-		// only diagnostic that can print the stale column -- and assigning
-		// yyDollar[0].column here only makes it deterministically the switch
-		// body's '{', which is no closer to the duplicate `$default` the
-		// message is about.  E3005 wants its position from the case's own
-		// keyword instead; that is a separate change, filed on its own.
+		// Deliberate, not an oversight.  The two nodes built over a startscope
+		// -- *Switch and *Case -- both move their position onto the keyword
+		// that introduced them (switchAt, caseAt), so no diagnostic reads the
+		// stale column.  Assigning yyDollar[0].column here instead would only
+		// make it deterministically the switch body's '{', which is no closer
+		// to the case the message is about.
 		yyVAL.file = yyDollar[0].file
 		yyVAL.line = yyDollar[0].line
 		$$ = yylex.(*yyLex).newScope()
@@ -1763,19 +1777,23 @@ switch_case
 	: startscope CASE expressionlist ':' statements
 	{
 		setScope(&yyVAL, yylex, yyDollar).popScope()
-		$$ = &Case{
+		c := &Case{
 			yy:         yyDollar[1],
 			Exprs:      $3.Exprs,
 			Statements: $5,
 		}
+		caseAt(c, yyDollar[2])
+		$$ = c
 	}
 	| startscope switch_default ':' statements
 	{
 		setScope(&yyVAL, yylex, yyDollar).popScope()
-		$$ = &Case{
+		c := &Case{
 			yy:         yyDollar[1],
 			Statements: $4,
 		}
+		caseAt(c, yyDollar[2])
+		$$ = c
 	}
 	;
 

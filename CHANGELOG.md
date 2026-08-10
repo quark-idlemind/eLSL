@@ -169,6 +169,19 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **E3005 "two default cases" points at the second `$default`.**  It reported
+  at the switch body's `{`, on a column that was not computed at all -- a
+  `$case`/`$default` took its position from the empty production that opens its
+  scope, so the column held whatever an unrelated parser reduce had last left in
+  that stack slot:
+
+  ```
+  was:  t.lsl:5:12 E3005: two default cases     // the '{' of the switch body
+  now:  t.lsl:10:12 E3005: two default cases    // the duplicate $default
+  ```
+
+  Every other diagnostic reported at a case moves with it.
+
 - **A diagnostic about `$NaN` now says `$NaN`.**  `$NaN` is an alias for a
   global elslc declares, and a message raised against the substituted read
   quoted that global rather than the spelling in the source:
