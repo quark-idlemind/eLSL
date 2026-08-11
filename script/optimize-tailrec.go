@@ -64,20 +64,39 @@ func (s *Script) tailRecOne(f *Function) bool {
 		return false
 	}
 
-	// One shared label at the top of the body.  Register it in the body scope
-	// (where the jumps below resolve) so the reachability sweep can find it.
+	// One shared label at the top of the body.  A label that is ALREADY the
+	// first statement of the body is reused rather than stacked on top of:
+	// entering at a label in position 0 and entering at a fresh label prepended
+	// ahead of it are the same point in the same scope, so the rewrite is
+	// identical and one label shorter.
+	//
+	// This is not hypothetical.  Since the pass runs inside the fixpoint loops
+	// (C49) and inside the $used round (S20), one function can be rewritten on
+	// more than one iteration -- loop 1 rewrites a tail call, then $used
+	// resolution deletes a trailing guard and exposes a second one -- and before
+	// this each firing minted its own label:
+	//
+	//	f(integer n) { @ L_00002; @ L_00001; ... jump L_00001; ... jump L_00002; }
+	//
+	// which is correct but pays for a label nobody needs.
 	yy := f.Body.yy
-	label := yy.lex.nextLabel()
-	labelNode := &Label{yy: yy, Name: label}
-	labelNode.Source = yy.scope.Add(&yy, 0, label, labelNode)
+	var labelNode *Label
+	if len(f.Body.Statements) > 0 {
+		labelNode, _ = f.Body.Statements[0].(*Label)
+	}
+	if labelNode == nil {
+		label := yy.lex.nextLabel()
+		labelNode = &Label{yy: yy, Name: label}
+		labelNode.Source = yy.scope.Add(&yy, 0, label, labelNode)
+		f.Body.Statements = append([]Statement{labelNode}, f.Body.Statements...)
+	}
 
 	for _, tc := range calls {
 		repl := s.tailReassign(f, tc.call, tc.stmt.YY())
-		repl = append(repl, &Jump{yy: tc.stmt.YY(), Name: label})
+		repl = append(repl, &Jump{yy: tc.stmt.YY(), Name: labelNode.Name})
 		spliceStatement(tc.stmt, repl)
 	}
 
-	f.Body.Statements = append([]Statement{labelNode}, f.Body.Statements...)
 	reparent(f.Body)
 	return true
 }

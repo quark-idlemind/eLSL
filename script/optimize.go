@@ -543,6 +543,15 @@ func (s *Script) Optimize() {
 		}
 
 		s.changed = false
+		// Here for the same reason as in loop 1, though no input reaches it
+		// today: loop 2's pass list is a strict subset of loop 1's plus
+		// ElideUnusedAssignments, and the only new work between the loops is
+		// HoistNonConstGlobalInits/CheckInit, which touch globals and
+		// state_entry -- neither of which TailRecursion visits.  That makes it
+		// insurance against a future pass being added here, not a fix; adding it
+		// left all 154 compilable corpus outputs byte-identical, including the
+		// 18 that do get a tail-recursion rewrite (S20).
+		s.TailRecursion()
 		s.Optimize1()
 		s.FlattenBlocks()
 		s.ElideTailReturns()
@@ -600,6 +609,17 @@ func (s *Script) Optimize() {
 	// `return` for a void body -- then elide any tail return that leaves behind.
 	// A second compile of the output already does exactly this; doing it now
 	// closes that size gap.
+	//
+	// TailRecursion deliberately does NOT join these two, even though eliding a
+	// tail return is one of the ways a tail position appears and that is exactly
+	// the argument for the other three sites (C49, S20).  It is unsafe HERE, and
+	// for a reason that has nothing to do with tail recursion: MergeVars,
+	// ElideDeadInits and ReorderDecls have already run, and all three opt out of
+	// a body by asking hasJump() first.  Each has therefore already merged slots,
+	// dropped inits or hoisted declarations on the strength of there being no
+	// backward edge -- decisions a jump to the top of the body would invalidate,
+	// silently and in the direction of a wrong answer rather than a big one.  The
+	// pass has to stay upstream of them, which every other site is.
 	s.JumpToReturn()
 	s.ElideTailReturns()
 	// ElideDeadLabels also runs inside the optimize loops above (reaping labels

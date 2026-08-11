@@ -214,6 +214,13 @@ func (s *Script) resolveUsedRound() {
 			s.loopDidNotConverge("the $used resolution round")
 		}
 		s.changed = false
+		// Resolving $used(x) to 0 DELETES the code it guarded, and deleting the
+		// last statement of a function is one of the ways a self-call becomes a
+		// tail call.  C49 put TailRecursion inside Optimize's loops for exactly
+		// that reason, but this loop runs after both of them, so a tail position
+		// only $used could expose was still missed on the first compile and only
+		// picked up by compiling the output again (S20).
+		s.TailRecursion()
 		s.Optimize1()
 		s.ElideTailReturns()
 		s.ElideDeadLabels()

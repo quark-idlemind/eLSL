@@ -128,13 +128,31 @@ under `no-optimize`), then `Optimize()` is gated by the pragma.
 "No" rows above are bounded by.
 
 `CheckSideEfects()` is called from the FIRST optimize loop only, and not at the
-top of it: seven passes run ahead of it in every iteration (`Optimize1`,
-`FlattenBlocks`, `JumpToReturn`, `ElideTailReturns`, `ElideDeadLabels`,
-`Rewrite`, `CheckUndefined`), and the second loop does not call it at all.  So
-"**Yes**" above means "after `CheckSources`, and conservative rather than exact
-until the first `CheckSideEfects` of the compile" -- which is the safe
-direction.  `TailRecursion` and the first `WalkStates` run before the loop
-entirely.
+top of it: eight passes run ahead of it in every iteration (`TailRecursion`,
+`Optimize1`, `FlattenBlocks`, `JumpToReturn`, `ElideTailReturns`,
+`ElideDeadLabels`, `Rewrite`, `CheckUndefined`), and the second loop does not
+call it at all.  So "**Yes**" above means "after `CheckSources`, and
+conservative rather than exact until the first `CheckSideEfects` of the
+compile" -- which is the safe direction.  The first `WalkStates` runs before the
+loop entirely.
+
+`TailRecursion` is the FIRST pass of iteration 1, so it must not call
+`hasSideEffect`, and today it does not.  It used to run once ahead of the loop;
+it now runs inside all three optimize fixpoints -- loop 1, loop 2 and
+`resolveUsedRound` (`optimize-used.go`) -- because every one of them can CREATE
+a tail position, by eliding a tail return, flattening a block, or (in the $used
+round) deleting the guarded statement that followed the self-call.  A self-call
+that was not in tail position the one time the pass ran was otherwise never
+reconsidered, which showed up as a missed rewrite and a first compile whose
+output was not idempotent (C49, S20).
+
+It deliberately does NOT run at the post-`Simplify` `JumpToReturn` /
+`ElideTailReturns` pair near the end of `Optimize()`, and that exclusion is
+load-bearing rather than an oversight: `MergeVars`, `ElideDeadInits` and
+`ReorderDecls` have run by then, and each of them opts out of a body by asking
+`hasJump()` first.  Introducing a backward jump after they have merged slots or
+hoisted declarations would invalidate the assumption they were allowed to make.
+The pass has to stay upstream of them.
 
 If you write an optimization for a pre-`CheckSideEfects` pass, do **not**
 call `hasSideEffect`.  Use a conservative whitelist instead:
