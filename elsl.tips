@@ -42,7 +42,9 @@ switch
 
     eLSL switch statement, compiled to an if/else-if chain.  The expression
     is evaluated once and each case is tested in order.  Unlike C there is
-    no fall-through.  See also $ifSwitch and $returnSwitch.
+    no fall-through: a case ends by itself, so a break in a case is not
+    redundant -- it leaves the enclosing LOOP, not the switch (see break).
+    See also $ifSwitch and $returnSwitch.
 
 case
     $case value:
@@ -62,13 +64,15 @@ ifSwitch
 
     eLSL switch variant compiled as independent if statements: every case
     is tested even after an earlier match.  Useful when several cases can
-    apply to the same value.  default is not allowed.
+    apply to the same value.  default is not allowed.  A break in a case
+    leaves the enclosing loop, not the switch (see break).
 
 returnSwitch
     $returnSwitch (expr) { $case v: ... default: ... }
 
     eLSL switch variant where each case executes and then returns.  Useful
-    for functions that dispatch on a value and return early.
+    for functions that dispatch on a value and return early.  A break in a
+    case does not return: it leaves the enclosing loop (see break).
 
 break
     $break;
@@ -83,8 +87,10 @@ continue
     $continue;
 
     eLSL: skip the rest of the current loop body and advance to the next
-    iteration (compiled to jump and labels).  Standard LSL has no continue
-    statement.
+    iteration of the immediately enclosing loop -- for, do or while
+    (compiled to jump and labels).  A switch does not capture it either,
+    and with no loop around it the continue is an error (E4007).
+    Standard LSL has no continue statement.
 
 # Iteration.
 range

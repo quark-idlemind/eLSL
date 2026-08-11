@@ -7,6 +7,7 @@ Most enhanced LSL keywords start with a $, e.g., $const.  The new keywords are:
 	$break          *
 	$case           *
 	$const          *
+	$continue       *
 	$default
 	$enum           *
 	$error
@@ -82,6 +83,12 @@ $const - introduce a constant.  There are two forms:
 
 Any of the basic types may be used as a constant: integer, float, string, list,
 vector, rotation, or key.
+
+$continue - continue with the next iteration of the immediately enclosing do,
+for, or while statement, skipping the rest of the loop body.
+
+Like $break, a $continue is not captured by a $switch; with no loop around it a
+$continue is an error (E4007).
 
 $default - see $switch
 $enum - create an enumerate list:

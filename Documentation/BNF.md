@@ -507,7 +507,11 @@ does not fall through, so a `$break` written at the end of a case would be
 redundant with the end of the case, while capturing it would leave no way to
 leave the enclosing loop from inside a switch (eLSL has no labelled break). A
 `$break` with no enclosing loop is an error (`E4040`), as is a `$continue`
-(`E4007`), whether or not there is a switch around it. `$reference` at statement
+(`E4007`), whether or not there is a switch around it. Unlike `$return`, that
+binding is LEXICAL and is resolved BEFORE inlining, so the loop must be in the
+same function or event body as the `$break`: a `$break` (or `$continue`) in an
+`$inline` function body needs a loop of its own inside that body, and is `E4040`
+(`E4007`) even when every call site is inside a loop. `$reference` at statement
 scope marks a local identifier as referenced, preventing elision.
 
 ### 5.5 If Statement
