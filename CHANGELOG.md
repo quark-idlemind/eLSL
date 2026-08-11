@@ -169,6 +169,34 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **A statement that can stop the script, or never finish, is no longer deleted
+  as dead.**  A bare expression statement is removed when nothing consumes its
+  value and evaluating it does nothing.  Two things that DO something were not
+  counted:
+
+  ```lsl
+  integer z = llGetUnixTime() - llGetUnixTime();
+  100 / z;                          // was: deleted.  now: kept
+  hang() { while (TRUE) { } }
+  ...  hang();                      // was: deleted.  now: kept
+  ```
+
+  Division by zero is a runtime error in SL -- for floats as well as integers,
+  and only an infinite RESULT is harmless -- so the script stops at `100 / z`.
+  Deleting the statement let it carry on into code it could never have reached.
+  The same held for a call to a function that cannot return.
+
+  A `/` or `%` is now kept unless the divisor is provably non-zero (a non-zero
+  constant, or a `vector`/`rotation` divisor, neither of which can fault), and a
+  loop whose condition is a constant true counts as an effect.  Compiling all
+  348 scripts in the test corpus produced byte-identical output, so this costs
+  nothing in practice.
+
+  Not changed, and deliberately: a busy-wait whose end the compiler cannot see
+  -- `while (llGetTime() < 5.0) { }` -- is still removed.  eLSL does not model
+  elapsed time as observable.  The reasoning is written down in
+  `Documentation/OptimizerSafety.md` section 16.
+
 - **`#pragma auto-inline` no longer miscompiles mutual recursion.**  A function
   that can reach itself through the call graph -- `f` calls `g` calls `f`, or
   any longer cycle -- was inlined as if it were an ordinary helper, and the

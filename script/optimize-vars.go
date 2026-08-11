@@ -215,6 +215,13 @@ func (s *Script) CheckVars() {
 					// Descend
 					return true
 				}
+				// The operator itself can stop the script: a `/` or `%` by a
+				// divisor that is not provably non-zero.  The rewrites below
+				// keep only ONE operand, which discards the operator and with
+				// it the fault, so this whole statement has to stay put.
+				if divMayFault(b) {
+					return true
+				}
 				le := hasSideEffect(b.Left)
 				re := hasSideEffect(b.Right)
 				switch {
@@ -226,18 +233,25 @@ func (s *Script) CheckVars() {
 					s.elide(b.Left, "useless lhs")
 					t.Node = b.Right
 				default:
-					s.elide(t, "unused expression")
-					Replace(t, &EmptyStatement{yy: t.yy})
+					// Claim the change only once Replace has actually made
+					// it: a recorded elide for a statement that is still in
+					// the output makes --elides lie, and a spurious `changed`
+					// re-runs the whole pass list for nothing (and, sustained,
+					// aborts with loopDidNotConverge).  Same shape as the twin
+					// rule in optimize-const.go.
+					if Replace(t, &EmptyStatement{yy: t.yy}) {
+						s.elide(t, "unused expression")
+						changed = true
+					}
 				}
-			case *LValue:
-				Replace(t, &EmptyStatement{yy: t.yy})
-				changed = true
 			default:
 				// Any other bare expression statement computes a value
 				// nothing consumes, so it is dead unless evaluating it does
 				// something.  hasSideEffect answers yes for the statement
 				// nodes an AStatement also carries -- a VariableDecl, a Label,
-				// a Jump, a Return -- so this arm cannot reach them.
+				// a Jump, a Return -- and a bare *Block is unwrapped by
+				// Optimize1 before this pass ever sees one, so this arm does
+				// not reach any of them.
 				//
 				// The shape that made this necessary is a write to a variable
 				// whose last read has just gone: the write is replaced by its
@@ -245,10 +259,19 @@ func (s *Script) CheckVars() {
 				// right operand so its side effects survive"), and if that
 				// operand is not a Binop nothing was left to judge it.  A
 				// `$no_fold(0)` RHS emitted a bare `0;` (C48).
+				//
+				// A bare *LValue lands here too.  It used to have an arm of
+				// its own that dropped it WITHOUT asking, which was wrong in
+				// principle: inline expansion overlays the caller's argument
+				// on the parameter's LValue (LValue.Expr, set at
+				// optimize-autoinline.go's `e.Expr = sub`), and LValue.Walk
+				// descends into it, so hasSideEffect can legitimately answer
+				// yes for an *LValue (C76).
 				if !hasSideEffect(b) {
-					s.elide(t, "unused expression")
-					Replace(t, &EmptyStatement{yy: t.yy})
-					changed = true
+					if Replace(t, &EmptyStatement{yy: t.yy}) {
+						s.elide(t, "unused expression")
+						changed = true
+					}
 				}
 			}
 			return true

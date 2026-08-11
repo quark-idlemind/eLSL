@@ -1,0 +1,247 @@
+// What `hasSideEffect` has to answer YES to before a bare expression
+// statement may be deleted (C76).
+//
+// Three holes were found in that judgement.  Two of them are here; the third
+// -- an *LValue arm in CheckVars that dropped without asking at all -- is not
+// testable from source, because the only thing that puts a side effect inside
+// an *LValue is inline expansion (LValue.Expr) and the inliner hoists every
+// side-effecting argument into a temp first.  That one is pinned directly in
+// statement_drop_test.go instead.
+//
+// Note what is NOT here: a RESULT leg on the two cases that matter most.  The
+// behaviour being preserved is a script that STOPS (a math error) or a script
+// that never returns (an infinite loop), and the dual-run oracle can express
+// neither -- the simulator panics on the first and would hang on the second.
+// So those cases are OUTPUT-only by necessity, and the RESULT legs below cover
+// the neighbouring shapes that do run.
+
+// A `/` or `%` by a divisor that is not provably non-zero can stop the script:
+// division by zero is a runtime MATH ERROR in SL, for floats as well as
+// integers.  Deleting the statement turns a script that halted into one that
+// carries on, which is an observable change -- so the statement stays even
+// though its VALUE is dead.
+//
+// The divisors are opaque builtin reads rather than `$no_fold(0)` on purpose.
+// A literal `100 / 0` is refused at compile time (E9102), and `$no_fold(0)`
+// only hides the zero from THIS compile: the barrier is erased at emission, so
+// the output would be `integer z = 0; 100 / z;` -- which a second compile
+// diagnoses.  What is at issue here is a divisor the compiler cannot see the
+// value of, which is the only shape that reaches a running script.
+NAME:	a division that can fault is not dropped as dead
+INPUT:
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        float f = llGetTime();
+	        100 / z;
+	        100 % z;
+	        100.0 / f;
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer z = llGetUnixTime();
+	        float f = llGetTime();
+	        100 / z;
+	        100 % z;
+	        100 / f;
+	        llOwnerSay("done");
+	    }
+	}
+
+// The boundary, and the half that would go unnoticed if the guard were simply
+// "never drop a division": a divisor that CANNOT be zero is still dead code.
+// A non-zero constant divisor is one case; the other is a divisor whose type
+// has no zero-divisor fault at all -- `v % v` is the cross product and `v / r`
+// the quaternion quotient, neither of which can throw.
+NAME:	a divisor that cannot be zero is still dropped
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = $no_fold(<1, 2, 3>);
+	        rotation r = llGetRot();
+	        100 / 4;
+	        100 % 4;
+	        v % v;
+	        v / r;
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	done
+
+// The guard keeps the WHOLE statement, not one operand.  The rewrite it now
+// bails out of splits `a op b;` into whichever operand carries the effect --
+// which discards the operator, and with it the fault.  Both operands must
+// still run, and in left-to-right order; RESULT is what asserts that.
+NAME:	both operands of a kept division still run in order
+INPUT:
+	integer c;
+	integer bump(string s) {
+	    llOwnerSay(s);
+	    ++c;
+	    return c;
+	}
+	default {
+	    state_entry() {
+	        integer z = $no_fold(2);
+	        bump("l") / z;
+	        100 / bump("r");
+	        llOwnerSay("done " + (string)c);
+	    }
+	}
+OUTPUT:
+	integer c;
+
+	integer bump(string s) {
+	    llOwnerSay(s);
+	    ++c;
+	    return c;
+	}
+
+
+	default {
+	    state_entry() {
+	        integer z = 2;
+	        bump("l") / z;
+	        100 / bump("r");
+	        llOwnerSay("done " + (string)c);
+	    }
+	}
+RESULT:
+	l
+	r
+	done 2
+
+// A function that cannot return is not a pure function.  Each body below is
+// side-effect-free by every other measure, so the call used to be deleted and
+// the script carried on past a point it could never have reached.
+//
+// The rule is narrow on purpose: a loop counts as an effect only when its
+// condition is a constant true (or, for `for`, absent).  That is exactly the
+// set of loops that provably never exit -- any loop body containing a `break`,
+// `return` or `jump` already answers yes to hasSideEffect on that node alone,
+// so widening the rule to "any loop" would buy nothing and cost every pure
+// function that happens to contain one.
+NAME:	a call to a function that cannot return is not dropped
+INPUT:
+	hang() {
+	    while (TRUE) {
+	    }
+	}
+	sit() {
+	    do {
+	    } while (TRUE);
+	}
+	loop() {
+	    for (; TRUE;) {
+	    }
+	}
+	default {
+	    state_entry() {
+	        hang();
+	        sit();
+	        loop();
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	hang() {
+	    while (1) {
+	    }
+	}
+
+
+	sit() {
+	    do {
+	    }
+	    while(1);
+	}
+
+
+	loop() {
+	    for (; 1; ) {
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        hang();
+	        sit();
+	        loop();
+	        llOwnerSay("done");
+	    }
+	}
+
+// The deliberate limit, recorded as a case so it is not re-reported as the
+// defect above.  A busy-wait is not PROVABLY infinite -- `llGetTime()` does
+// reach 5.0 -- so it stays droppable, and dropping it removes a five-second
+// delay.  eLSL does not model elapsed time as observable anywhere (a bare
+// `llGetTime();` is dead too), and inferring termination in general is not
+// something a peephole predicate can do.  See Documentation/OptimizerSafety.md.
+//
+// No RESULT: the simulator's clock does not advance inside a busy loop, so the
+// UNOPTIMIZED leg of a dual run never leaves this loop.  (It hung the suite
+// once; that is the shape, not a flake.)
+NAME:	a busy-wait the compiler cannot prove infinite is still dropped
+INPUT:
+	spin() {
+	    while (llGetTime() < 5.0) {
+	    }
+	}
+	default {
+	    state_entry() {
+	        spin();
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("done");
+	    }
+	}
+
+// The shape that reaches the arm the *LValue case used to shadow: `g = h`
+// where g's last read has just been removed becomes a bare `h;`, and the
+// default arm now judges it.  For a plain variable read the answer is the
+// same as the deleted arm's -- drop it -- so this pins that deleting the arm
+// changed nothing here.  What it also gains, invisibly to OUTPUT, is an
+// --elides entry the old arm never recorded.
+NAME:	a bare variable statement is still elided
+INPUT:
+	integer g;
+	integer h;
+	default {
+	    state_entry() {
+	        h = llGetUnixTime();
+	        g = h;
+	        if (h > 0) llOwnerSay("positive");
+	        if (g) $warn("x");
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	integer h;
+
+	default {
+	    state_entry() {
+	        h = llGetUnixTime();
+	        if (h > 0) {
+	            llOwnerSay("positive");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	positive
+	done

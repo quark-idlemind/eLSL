@@ -1013,6 +1013,12 @@ What is guaranteed is that the value does not escape the wrapper: a variable
 initialized from a `$no_fold` is non-constant from then on, so branches, loops
 and arithmetic that consume it are emitted rather than evaluated.
 
+What is sealed is the VALUE, not the STATEMENT.  `$no_fold` says nothing about
+whether an expression is worth evaluating, so a bare `$no_fold(expr);` on a line
+of its own is still dead code and is still deleted: nothing consumes the value,
+and a pure expression is unobservable in SL.  To force an evaluation, consume
+the result -- assign it to something the program reads, or pass it to a call.
+
 **Wrap the leaves, not the composite.**  Write `$no_fold(2) + $no_fold(3)` rather
 than `$no_fold(2 + 3)`; a binary operator with a non-constant operand cannot fold,
 so wrapping each leaf leaves the whole expression standing and gives exact control
@@ -2217,7 +2223,14 @@ the function declaration and all call sites (provided no call site passes a
 side-effect-producing argument at that position).
 
 **Dead expressions:** Expressions with no side effects whose result is
-discarded are removed.
+discarded are removed.  Two things count as side effects here beyond the
+obvious ones, because both are observable in SL: a `/` or `%` whose divisor
+the compiler cannot prove non-zero (division by zero is a runtime error that
+stops the script, for floats as well as integers), and a loop that provably
+never exits -- so a call to `hang() { while (TRUE) { } }` is kept.  A busy-wait
+whose end the compiler cannot see, such as `while (llGetTime() < 5.0) { }`, is
+NOT in that set and is still removed; elapsed time is not modelled as
+observable.  See `Documentation/OptimizerSafety.md` section 16.
 
 **Unused assignments:** With `#pragma elide-assignments`, assignments to a
 variable that are overwritten before the variable is ever read are removed.

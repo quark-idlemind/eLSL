@@ -3270,6 +3270,69 @@ Structural braces are not candidates: the pass only considers a block whose
 parent is itself a `*Block` and which appears in that parent's statement
 list, so a function/event body or an if/while body is never touched.
 
+## 16. Deleting a bare expression statement: three things that are effects
+
+A bare expression statement -- `E;` -- computes a value nothing consumes, so
+two rules delete it when `hasSideEffect(E)` is false: `optimize-const.go`'s
+`*AStatement` arm inside `Optimize1`, and the statement-elision walk at the
+head of `CheckVars` (`optimize-vars.go`).  Everything those rules are allowed
+to do rests on that one predicate, so every arm that drops has to ASK it.  One
+did not, and two things the predicate did not model were observable (C76).
+
+**Every arm asks.**  `CheckVars` used to carry an `*LValue` arm that dropped
+without consulting anything, on the reasoning that a variable read is pure.  It
+is not always: inline expansion overlays the caller's ARGUMENT on the
+parameter's `*LValue` (`LValue.Expr`, `optimize-autoinline.go`), `LValue.Walk`
+descends into it, and `hasSideEffect` can legitimately answer yes.  The arm is
+gone; the `default` arm, which asks, handles the case and additionally records
+an `--elides` entry the old one never did.  Nothing in the corpus or the suite
+changed, and no LSL program reaches it today -- the inliner captures every
+side-effecting argument in a temp first -- so this is a safety argument, not a
+bug fix.  `statement_drop_test.go` pins the mechanism directly, because a test
+written in LSL cannot tell the two compilers apart.
+
+**A runtime fault is an effect.**  `/` and `%` by zero is a MATH ERROR in SL --
+for floats as well as integers; only an INFINITE *result* is fine -- and it
+stops the script.  Deleting `100 / z;` turns a script that halted into one that
+carries on, and everything after that point runs when it should not have.  So
+`divMayFault` (`types_util.go`) reports yes for a `/` or `%` whose divisor is
+not provably non-zero, `hasSideEffect` folds that in, and the `*Binop` arm in
+`CheckVars` -- which otherwise rewrites `a op b;` down to whichever operand
+carries an effect, discarding the operator along with the fault -- bails out on
+it.  The exemptions are the cases that provably cannot throw: a constant
+non-zero divisor, and a `vector` or `rotation` divisor (`v % v` is the cross
+product, `v / r` the quaternion quotient).
+
+**Provable non-termination is an effect.**  A void function whose body is
+`while (TRUE) { }` was pure by every measure the predicate had, so the call was
+deleted and the script ran past a point it could never have reached.  A loop
+whose condition is a constant true -- or, for `for`, absent -- now answers yes.
+
+The rule is deliberately narrow, and the narrowness costs nothing: any loop
+body containing a `break`, `return`, `jump` or a state change already makes
+`hasSideEffect` answer yes on that node alone, so the ONLY loops this newly
+marks are the ones with no way out.  "Constant-true condition" and "provably
+non-terminating" name the same set here.  Widening it to "any loop" would make
+every pure function that happens to contain one impure, for nothing.
+
+**What is deliberately NOT modelled, and why.**  A busy-wait --
+`spin() { while (llGetTime() < 5.0) { } }` -- is still deleted.  It does
+terminate, so it is not the case above; what deleting it removes is a
+five-second delay.  eLSL does not treat elapsed time as observable anywhere (a
+bare `llGetTime();` is dead too, and `CSENullaryBuiltins` shares clock reads
+across a body), and deciding termination in general is not something a
+peephole predicate can do.  Recording the decision is the point: this is a
+choice, not an oversight, and the boundary is pinned as a case in
+`test_cases/test-statement-drop-effects` so it is not re-reported as the defect
+above.  If it is ever revisited, the argument to beat is that a delay loop is
+a real LSL idiom and SL's event ordering can observe it.
+
+**Blast radius.**  `hasSideEffect` is consulted by CSE, function-purity
+classification, write-chain folding and the inliner, so widening it costs
+optimization everywhere, not just at the drop sites.  Both widenings above were
+measured against all 348 files under the corpus: zero files changed, zero byte
+delta.  That is the check to repeat before widening it again.
+
 The audit memo in the project's private memory directory (when present)
 tracks audited passes, remaining suspects, and probe techniques.  Reading it
 before starting new optimizer work will save you rediscovery.

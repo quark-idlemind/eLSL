@@ -1265,6 +1265,10 @@ func hasSideEffect(n Node) bool {
 				found = true
 				return false
 			}
+			if divMayFault(t) {
+				found = true
+				return false
+			}
 		case *Postfix:
 			found = true
 			return false
@@ -1275,10 +1279,52 @@ func hasSideEffect(n Node) bool {
 			}
 			// Unary -, !, ~, + carry no effect themselves but their operand
 			// can (e.g. -bump()): descend.
+		case *While:
+			if isTrue(t.Expr) {
+				found = true
+				return false
+			}
+		case *Do:
+			if isTrue(t.Expr) {
+				found = true
+				return false
+			}
+		case *For:
+			if t.Expr2 == nil || isTrue(t.Expr2) {
+				found = true
+				return false
+			}
 		}
 		return true
 	})
 	return found
+}
+
+// divMayFault reports whether evaluating this binop can itself stop the
+// script.  `/` and `%` with a zero divisor is a runtime MATH ERROR in SL --
+// for floats as well as integers -- and it is the STOPPING that has to be
+// preserved: dropping the expression turns a script that halted into one that
+// carries on, which is an observable change and the strongest reason not to
+// treat such an expression as dead.  (An INFINITE result is fine; only a zero
+// divisor faults.  See Documentation/OptimizerSafety.md section 16.)
+//
+// A vector or rotation divisor has no zero-divisor fault (`v % v` is the cross
+// product, `v / r` the quaternion quotient), and a divisor that is a constant
+// known to be non-zero cannot fault either -- both stay droppable.  Anything
+// else is assumed to be able to fault, so this is conservative in the safe
+// direction: at worst a statement survives that need not have.
+func divMayFault(t *Binop) bool {
+	if t.Op != '/' && t.Op != '%' {
+		return false
+	}
+	if t.Right == nil {
+		return false
+	}
+	switch t.Right.GetType() {
+	case VECTOR, QUATERNION:
+		return false
+	}
+	return !(isConstant(t.Right) && isTrue(t.Right))
 }
 
 // wrapExpr wraps e in a CompoundExpression if e is not simple
