@@ -146,6 +146,34 @@ INPUT:
 RESULT:
 	11111111-2222-3333-4444-555555555555
 
+NAME:	a legal (key) cast binds in every position
+// C74 narrowed the key arm to the casts LSL actually has, so this pins the
+// other direction: the four shapes a key formal is written with in practice
+// must all still bind.  A cast in the DEFAULT reaches the arm from
+// checkStencil rather than stampStencil; a cast of a $const string is the
+// case that shows the test is not really about literals; NULL_KEY is the
+// most common default there is; and a bare string still coerces
+// (stencilCoerce's LLKEY arm) without going near the cast check at all.
+//
+// llList2CSV rather than (string) because the tag is the point: a key element
+// prints the same either way here, but only a cast survives as `(key)"..."`
+// in the stamped body, which is what type-strict list ops read.
+INPUT:
+	$const KS = "22222222-3333-4444-5555-666666666666";
+	$stencil d(key .k = (key)"11111111-2222-3333-4444-555555555555") {
+	    .Go() { llOwnerSay(llList2CSV([.k])); }
+	}
+	d(Magic);
+	d(Two, (key)KS);
+	d(Three, NULL_KEY);
+	d(Four, "abc");
+	default { state_entry() { Magic.Go(); Two.Go(); Three.Go(); Four.Go(); } }
+RESULT:
+	11111111-2222-3333-4444-555555555555
+	22222222-3333-4444-5555-666666666666
+	00000000-0000-0000-0000-000000000000
+	abc
+
 NAME:	a formal default is a constant expression too
 // checkStencil validates the default at the DECLARATION, before any
 // instantiation, through the same stencilConstValue -- so it was refusing the

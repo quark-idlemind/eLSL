@@ -160,7 +160,11 @@ func checkStencil(st *Stencil) (ok bool) {
 		}
 		if f.Default != nil {
 			if v := stencilConstValue(f.Default, f.Type); v == nil {
-				bad(&f.yy, E4043, "default for stencil formal %s must be a compile-time constant", f.Name)
+				if src, isCast := illegalKeyCast(f.Default); isCast {
+					bad(&f.yy, E4067, "default for stencil formal %s casts %v to key; LSL casts to key only from string", f.Name, src)
+				} else {
+					bad(&f.yy, E4043, "default for stencil formal %s must be a compile-time constant", f.Name)
+				}
 			}
 		}
 	}
@@ -308,12 +312,53 @@ func stencilSlotFold(e Expression, typ KeyWord) Expression {
 		// constTypecast deliberately leaves `(key)"..."` unfolded: a bare
 		// string would drop the key tag that type-strict list ops rely on.
 		// There is nothing to materialize -- a key has no components, so the
-		// cast substitutes as written -- only a constancy test to make.
-		if tc, ok := unwrapExpr(e).(*Typecast); ok && tc.Type == LLKEY && isConstExpr(tc) {
+		// cast substitutes as written -- only two tests to make: the operand
+		// is constant, AND the cast is one LSL has (keyCastLegal).  isConstExpr
+		// answers the first question only, and a cast that does not exist is
+		// not made acceptable by having a constant operand: `(key)1` used to be
+		// refused here and was then emitted verbatim into every stamp, where
+		// SL's own compiler rejects it (C74).
+		if tc, ok := unwrapExpr(e).(*Typecast); ok && tc.Type == LLKEY && keyCastLegal(tc) && isConstExpr(tc) {
 			return tc
 		}
 	}
 	return nil
+}
+
+// keyCastLegal reports whether LSL has the cast to key that tc performs.
+//
+// LSL casts to key from string, and from key itself; from nothing else.  That
+// was established locally rather than assumed: LOCAL/type-matrix/slcheck, which
+// wraps the SL front end (lslcomp), accepts `(key)a` for a string and a key
+// operand and rejects it for integer, float, vector, rotation and list.
+//
+// elslc has no cast-legality check of its own anywhere, so a hand-written
+// `(key)1` in ordinary code still passes through untouched; that gap is wider
+// than stencils and is not fixed here.  A stencil formal is the one place worth
+// closing on its own, because the value is materialized into every
+// instantiation, so one bad cast is emitted N times.
+func keyCastLegal(tc *Typecast) bool {
+	if tc.Value == nil {
+		return false // no operand to cast; constTypecast guards the same way
+	}
+	switch tc.Value.GetType() {
+	case STRING, LLKEY:
+		return true
+	}
+	return false
+}
+
+// illegalKeyCast returns the type a cast to key converts FROM, when e is a cast
+// to key that LSL cannot perform.  It exists so that the refusal reads as what
+// it is: "must be a compile-time constant" is false of `(key)1`, which is
+// perfectly constant and merely not a cast, and it sends the author looking for
+// the wrong mistake.
+func illegalKeyCast(e Expression) (KeyWord, bool) {
+	tc, ok := unwrapExpr(e).(*Typecast)
+	if !ok || tc.Type != LLKEY || keyCastLegal(tc) {
+		return 0, false
+	}
+	return tc.Value.GetType(), true
 }
 
 // stencilNarrowSlots materializes each element of a container formal at the
@@ -493,7 +538,11 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 		switch {
 		case i < len(args):
 			if v = stencilConstValue(args[i], f.Type); v == nil {
-				args[i].YYp().Errorf(E4058, "stencil argument for %s must be a compile-time constant", f.Name)
+				if src, isCast := illegalKeyCast(args[i]); isCast {
+					args[i].YYp().Errorf(E4068, "stencil argument for %s casts %v to key; LSL casts to key only from string", f.Name, src)
+				} else {
+					args[i].YYp().Errorf(E4058, "stencil argument for %s must be a compile-time constant", f.Name)
+				}
 				return nil
 			}
 		case f.Default != nil:

@@ -1349,7 +1349,19 @@ be made field-aware:
   materializer still ends every container at `foldContainer`, whose `isConstant`
   gate carries the per-kind element rules, so making it deeper does not make it
   wider -- `[(vector)"<1,2,3>"]` is still refused, exactly as the bare
-  `(vector)"<1,2,3>"` is.
+  `(vector)"<1,2,3>"` is.  The `key` arm is the one that materializes nothing:
+  a key has no components, so `(key)"..."` binds AS THE CAST, which is what
+  keeps its type where a bare string would not.  That arm therefore has to ask a
+  question the others do not -- whether the cast exists at all.  LSL casts to
+  `key` from `string` and from `key`; a constant operand of any other type is
+  not made castable by being constant, and substituting `(key)1` into every
+  stamp emits a script SL will not compile (C74, `keyCastLegal`).
+
+  The general rule this is a local instance of: **a cast is only a value the
+  optimizer may carry if LSL has that cast.**  elslc does not check cast
+  legality anywhere else, so `key k = (key)1;` written by hand still passes
+  through; that is a type-checker gap, not a licence for a pass to manufacture
+  the same shape at a slot where the input was previously refused.
 
 - **A `$const` component read (`scope.go` `lookupConstComponent`)** is the same
   constraint one step earlier.  A `$const` is not a variable, so `V.x` on a

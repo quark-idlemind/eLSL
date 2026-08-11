@@ -134,6 +134,13 @@ newDialog(Wizard, 0x100000);  // overrides .base
   and a legal argument.  A constant with no literal form in the formal's type,
   such as `(vector)"<1,2,3>"` -- a runtime string parse -- is refused (E4058),
   in a nested position as well as a top-level one.
+- A `key` formal is the one type whose value stays a CAST: `(key)"..."` binds
+  as written, because a bare string would drop the tag that type-strict list
+  operations read.  Only a cast LSL has qualifies, and LSL casts to `key` from
+  `string` and from `key`, and from nothing else -- so `(key)1` and
+  `(key)<1,2,3>` are refused (E4068 as an argument, E4067 as a default) rather
+  than materialized into every stamp.  A bare string argument is still accepted
+  and coerced, as 3.2 says.
 
 ### 3.4 Member access
 

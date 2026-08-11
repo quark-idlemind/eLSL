@@ -245,6 +245,47 @@ INPUT:
 ERROR:
 	stencil argument for .a must be a compile-time constant
 
+NAME:	stencil-arg-illegal-key-cast-int
+// C74: the key arm checked only that the cast's TARGET was key, so any
+// constant at all could be cast to one and was then emitted verbatim into
+// every stamp -- and SL casts to key from string alone (checked against the
+// SL front end for all seven types), so the stamped script does not upload.
+// The message says what is wrong: `(key)1` IS a compile-time constant, and
+// telling the author it is not sends them after the wrong mistake.
+INPUT:
+	$stencil d(key .k = "") {
+		.Go() { llOwnerSay((string).k); }
+	}
+	d(One, (key)1);
+	default { state_entry() { One.Go(); } }
+ERROR:
+	stencil argument for .k casts integer to key; LSL casts to key only from string
+
+NAME:	stencil-arg-illegal-key-cast-vector
+// The same through a $const, so the refusal cannot be read as "a literal
+// operand only": isConstExpr is happy with either, and neither cast exists.
+INPUT:
+	$const V = <1,2,3>;
+	$stencil d(key .k = "") {
+		.Go() { llOwnerSay((string).k); }
+	}
+	d(One, (key)V);
+	default { state_entry() { One.Go(); } }
+ERROR:
+	stencil argument for .k casts vector to key; LSL casts to key only from string
+
+NAME:	stencil-default-illegal-key-cast
+// The default position reaches the same materializer from checkStencil, one
+// instantiation earlier, and has to refuse the same shape.
+INPUT:
+	$stencil d(key .k = (key)<1,2,3>) {
+		.Go() { llOwnerSay((string).k); }
+	}
+	d(One);
+	default { state_entry() { One.Go(); } }
+ERROR:
+	default for stencil formal .k casts vector to key; LSL casts to key only from string
+
 NAME:	stencil-arg-type-mismatch
 INPUT:
 	$stencil d(integer .a) {

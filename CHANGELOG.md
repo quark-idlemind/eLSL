@@ -340,7 +340,20 @@ SL's own compiler, turned out to be wrong.
   where a `$const` does not: a `float` formal, and every component of a
   `vector`, `rotation` or `list` formal, is a float32 slot, which is exactly
   where SL narrows.  A `(key)"..."` argument keeps its cast, since that is what
-  keeps its type.
+  keeps its type -- but only a cast LSL has.  LSL casts to `key` from `string`
+  and from `key`; `(key)1` and `(key)<1,2,3>` are not casts at all, and a
+  script containing one does not upload, so a `key` formal refuses them:
+
+  ```
+  $stencil d(key .k = "") { .Go() { llOwnerSay((string).k); } }
+  d(Magic, (key)1);
+
+  now:  2:9 stencil argument for .k casts integer to key;
+            LSL casts to key only from string
+  ```
+
+  The message says which cast was asked for, because `(key)1` IS a compile-time
+  constant and telling the author otherwise sends them after the wrong mistake.
 
   The narrowing goes all the way down, so a colour palette -- the shape that
   makes the feature worth having -- is a legal default and a legal argument:
