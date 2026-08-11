@@ -120,9 +120,12 @@ func (p *LSLParse) Parse(output io.Writer, path string, input []byte) Result {
 //
 // This is the SECOND of the two guard sites, and usually there is nothing left
 // for it to do: Script.verifyGenerated has already checked the program as it
-// stood before ShrinkNames, and only ShrinkNames and ShieldStateChanges run
-// after that point.  When neither changed the emitted text -- the normal case,
-// since ShrinkNames is itself opt-in -- re-running the front end over the same
+// stood before ShrinkNames, and only ShrinkNames and ShieldStateChanges can
+// CHANGE THE TEXT after that point.  Seven calls follow verifyGenerated in
+// Optimize; the other five -- CheckStates, CheckDeprecated,
+// CheckStateAfterCall, reparent and the final checkTree -- do not transform.
+// When neither of the two changed the emitted text -- the normal case, since
+// ShrinkNames is itself opt-in -- re-running the front end over the same
 // bytes would buy nothing, so it is skipped.  It is NOT skipped when the text
 // did change, because renaming is a transform like any other and has had a
 // collision bug before; the check that covers it is this one.

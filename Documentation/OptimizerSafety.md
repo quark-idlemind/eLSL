@@ -543,8 +543,18 @@ fixed together (fabel review 2026-06-09/10):
    (the needsTemp test) originally detected only `*Call` nodes, so `twice(G++)`
    substituted `G++` at both parameter uses and incremented twice.  It now also
    reports assignment Binops, Postfix, and INC/DEC Prefix.  It stays syntactic
-   on purpose: `inlineForced` runs at the end of Translate, before
-   `CheckSideEfects`, where `hasSideEffect` underreports.
+   on purpose, but not for the reason the code used to give.  `inlineForced` is
+   `optimize.go:257`, inside `Translate`, and the single `CheckSideEfects` call
+   (`optimize.go:520`, `Optimize`'s first loop) is indeed still ahead of it --
+   yet `CheckSources` ran five lines earlier, so every `Call.Source` is filled
+   and an unresolved user call reads `SideEffectUnknown`, on which
+   `hasSideEffect` answers YES.  Running early is the CONSERVATIVE direction.
+   What rules `hasSideEffect` out here is what it answers: observable EFFECTS,
+   not re-evaluation.  It says no for any callee marked `NoSideEffect` -- every
+   pure builtin, and every user function once `CheckSideEfects` has run -- and
+   substituting `llGetUnixTime()` at two parameter uses calls it twice where a
+   real call evaluates the argument once.  Measured on an instrumented build:
+   for that argument `hasSideEffect` is false and `autoHasSideEffect` is true.
 
 2. **Substitution must preserve the pass-by-value snapshot.**  A real call
    binds the parameter to the argument's value BEFORE the body runs; inline

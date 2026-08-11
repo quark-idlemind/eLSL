@@ -1151,8 +1151,17 @@ func autoArgFoldsToLiteral(e Expression) bool {
 
 // autoHasSideEffect reports whether evaluating expression e may have
 // observable side effects: a Call, an assignment, or an inc/dec.  It is
-// deliberately syntactic (no hasSideEffect): inlineForced runs at the end of
-// Translate, before CheckSideEfects, where hasSideEffect underreports.
+// deliberately syntactic (no hasSideEffect), and the reason is not WHERE it
+// runs.  inlineForced is optimize.go:257, inside Translate and well before the
+// one CheckSideEfects call (optimize.go:520, Optimize's first loop) -- but
+// CheckSources has filled every Call.Source five lines earlier, so an
+// unresolved user call reads SideEffectUnknown and hasSideEffect answers YES,
+// the conservative direction.  The reason is WHAT hasSideEffect answers: it
+// reports observable EFFECTS, not re-evaluation, so it says no for any callee
+// marked NoSideEffect -- every pure builtin, and every user function once
+// CheckSideEfects has run.  Substituting llGetUnixTime() at two parameter uses
+// calls it twice where a real call evaluates the argument once; measured,
+// hasSideEffect is false for that argument and this test is true.
 // Non-call writes matter just as much as calls here -- an argument like
 // `G++` substituted at two parameter uses would run twice.
 func autoHasSideEffect(e Expression) bool {
