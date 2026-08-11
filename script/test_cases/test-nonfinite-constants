@@ -398,10 +398,13 @@ OUTPUT:
 
 // A diagnostic raised against the substituted read named the global and not the
 // alias, so an author who wrote $NaN was told about __NaN, a name their source
-// does not contain (C1).  The names reach Errorf as plain strings from a dozen
-// sites, so nanSpelled undoes the substitution once, in the formatter.  The
-// three below are the shapes found: an expression printed with %v, a callee
-// name, a jump target.
+// does not contain (C68).  Each site that reports an identifier or an
+// expression asks for the spelling itself, and the answer is decided by
+// IDENTITY -- does this name resolve to the one Source `$NaN` built? -- and
+// never by matching the text `__NaN` in a formatted message, which cannot tell
+// the alias from a name the author wrote (U18; the "not rewritten" block
+// below).  The three below are the shapes found: an expression printed with
+// %v, a callee name, a jump target.
 NAME:	a $const initialized from $NaN is refused by the name the author wrote
 INPUT:
 	$const BAD = $NaN;
@@ -434,11 +437,11 @@ INPUT:
 ERROR:
 	E3017: jump target $NaN is not a label
 
-// The rewrite is by whole name, so a longer identifier that merely starts with
-// it is left as the author spelled it.  (E4066 and E1058 are the other side of
-// the same rule -- they print both spellings on purpose and are left alone
-// because the message already names $NaN; the assignment case above asserts
-// the `__NaN` in one of them.)
+// A longer identifier that merely starts with the global's name is left as the
+// author spelled it.  (E4066 and E1058 are a different thing again -- they name
+// both spellings on purpose, as deliberate literals, and are not reporting a
+// resolved name at all; the assignment case above asserts the `__NaN` in one of
+// them.)
 NAME:	a name that only begins with the global's is not rewritten
 INPUT:
 	default {
@@ -449,6 +452,131 @@ INPUT:
 	}
 ERROR:
 	E3017: jump target __NaNs is not a label
+
+// The expression sites print the WHOLE expression, so the substitution has to
+// reach a read nested inside one -- only the leaves know which reads are the
+// alias.
+NAME:	$NaN nested in a $const initializer is spelled as the author wrote it
+INPUT:
+	$const BAD = $NaN + 1.0;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)BAD);
+	    }
+	}
+ERROR:
+	E0008: consts must be constants: $NaN + 1.0 is a float expression
+
+NAME:	a $NaN argument is reported by the name the author wrote
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay($NaN);
+	    }
+	}
+ERROR:
+	E2003: llOwnerSay parameter `string msg' passed float $NaN
+
+// A site that reports a name used where a NAME, not a value, was expected has
+// no node to take a Source from, so it resolves the name in the scope it was
+// written in -- the same question, asked the same way.  (E1025, `state $NaN;`,
+// is the other one; it is not asserted here because the harness re-parses the
+// generated code, and the re-parse has no alias, so what it reports is the
+// second, correct, `__NaN` message.)
+NAME:	a component named $NaN is refused by the name the author wrote
+INPUT:
+	vector v;
+	float g = v.$NaN;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g);
+	    }
+	}
+ERROR:
+	E0018: vector element must be x, y, or z, not $NaN
+
+// ------------------------------------- and what must NOT be rewritten (U18)
+
+// The cases above all want the substitution; these are the ones that must not
+// get it, and they are what makes identity the only workable rule.  Matching
+// the text `__NaN` in the finished message got every one of them wrong, because
+// the author's own `__NaN` is spelled exactly like the compiler's.
+
+// The sharp case, because nanToken's comment relies on it: a global of the name
+// declared BELOW the first $NaN is refused by the ordinary redeclaration check,
+// and that message has to name what the author declared.  Told they redeclared
+// `$NaN`, they have nothing to act on -- no line of their source declares it.
+NAME:	a global the author declared is reported by the name they declared
+INPUT:
+	float g = $NaN;
+	float __NaN;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g);
+	    }
+	}
+ERROR:
+	E1043: redeclaration of float __NaN
+
+// The same construct with the $NaN moved.  Rewriting a formatted message made
+// these two disagree, because the message was only rewritten once the alias
+// existed -- so the name an author saw depended on where an unrelated statement
+// sat.  Identity does not depend on when the message was formatted.
+NAME:	a local redeclaration is named the same way with the alias above it
+INPUT:
+	default {
+	    state_entry() {
+	        float f = $NaN;
+	        float __NaN;
+	        float __NaN;
+	        llOwnerSay((string)f);
+	    }
+	}
+ERROR:
+	E1043: redeclaration of float __NaN
+
+NAME:	a local redeclaration is named the same way with the alias below it
+INPUT:
+	default {
+	    state_entry() {
+	        float __NaN;
+	        float __NaN;
+	        float f = $NaN;
+	        llOwnerSay((string)f);
+	    }
+	}
+ERROR:
+	E1043: redeclaration of float __NaN
+
+// A message quotes the author's own text back at them -- a string literal here,
+// and equally a file name or a directory in the path being compiled.  None of
+// those is a name that resolves to anything, so none of them is the alias.
+NAME:	a string literal spelling the global is quoted back unchanged
+INPUT:
+	default {
+	    state_entry() {
+	        float f = $NaN;
+	        llSetTimerEvent("__NaN");
+	        llOwnerSay((string)f);
+	    }
+	}
+ERROR:
+	E2003: llSetTimerEvent parameter `float sec' passed string "__NaN"
+
+// And a script that never wrote $NaN has no alias at all, so `__NaN` is an
+// ordinary identifier -- the gate that keeps elslc idempotent on its own
+// output, which declares `float __NaN;`.
+NAME:	a script that never wrote the keyword keeps its own __NaN
+INPUT:
+	float __NaN = 1.0;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)__NaN);
+	        jump __NaN;
+	    }
+	}
+ERROR:
+	E3017: jump target __NaN is not a label
 
 // ---------------------------------------------------------------- refusals
 

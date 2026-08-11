@@ -99,7 +99,7 @@ func (s *Script) CheckLabels() {
 					return true
 				}
 				if _, ok := src.Node.(*Label); !ok {
-					t.yy.Errorf(E3017, "jump target %s is not a label", t.Name)
+					t.yy.Errorf(E3017, "jump target %s is not a label", t.yy.nanName(t.Name, src))
 				}
 			}
 			return true

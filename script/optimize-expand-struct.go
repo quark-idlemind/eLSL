@@ -172,7 +172,7 @@ func (s *Script) ResolveFieldRefs() {
 			// var[i].Field); error if it is a plain list, not a struct.
 			structName, isArray := structNodeInfo(src.Node)
 			if structName == "" || isArray {
-				lval.yy.Errorf(E2006, "invalid type %v in %s.%s", lval.Type, lval.Name, field.Name)
+				lval.yy.Errorf(E2006, "invalid type %v in %s.%s", lval.Type, lval.yy.nanName(lval.Name, lval.Source), field.Name)
 				return true
 			}
 			Replace(b, &StructFieldRef{
@@ -201,11 +201,15 @@ func checkComponentName(yy *yySymType, t KeyWord, name string) {
 	if validComponentName(t, name) {
 		return
 	}
+	// The component name is an identifier in a name position, so it may be the
+	// `$NaN` alias -- `v.$NaN` on a base whose type was not known at parse time
+	// lands here rather than in the grammar's E0018/E0019 (U18).
+	shown := yy.nanName(name, yy.Lookup(name))
 	switch t {
 	case VECTOR:
-		yy.Errorf(E3012, "vector element must be x, y, or z, not %s", name)
+		yy.Errorf(E3012, "vector element must be x, y, or z, not %s", shown)
 	case QUATERNION:
-		yy.Errorf(E3013, "rotation element must be x, y, z, or s, not %s", name)
+		yy.Errorf(E3013, "rotation element must be x, y, z, or s, not %s", shown)
 	}
 }
 

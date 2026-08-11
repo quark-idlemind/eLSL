@@ -40,7 +40,7 @@ func (s *Script) SetTypes() {
 			}
 			f, ok := src.Node.(*Function)
 			if !ok {
-				t.yy.Errorf(E1038, "call of non-function %s", t.Name)
+				t.yy.Errorf(E1038, "call of non-function %s", t.yy.nanName(t.Name, src))
 				return true
 			}
 			tooFew := len(t.Parameters) < len(f.Parameters) && len(t.Parameters) == 0

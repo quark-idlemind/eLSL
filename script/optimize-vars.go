@@ -185,7 +185,16 @@ func (s *Script) elide(n Node, what string) {
 	yy := n.YY()
 	msg := fmt.Sprintf("%s:%d: elided (%T) %s", yy.file, yy.line, n, what)
 	if nm, ok := n.(Namer); ok {
-		msg += " " + nm.GetName()
+		name := nm.GetName()
+		// The one global `$NaN` aliases is elided under the name the author
+		// wrote, like every other diagnostic about it: the message cites the
+		// author's `$NaN` line, so it may not name something that line does not
+		// contain (U18).  Identity, not the spelling -- a `__NaN` of the
+		// script's own is a different node.
+		if s.lexer != nil && s.lexer.nanDecl != nil && n == Node(s.lexer.nanDecl) {
+			name = nanKeyword
+		}
+		msg += " " + name
 	}
 	s.Elided = append(s.Elided, ElidedNode{
 		Node:    n,

@@ -2599,11 +2599,11 @@ Loop:
 		parent = parent.Parent()
 	}
 	if t := s.Start.GetType(); t != INTEGER {
-		s.Start.YYp().Errorf(E2013, "indicies must be integers, not %v (%v)", t, s)
+		s.Start.YYp().Errorf(E2013, "indicies must be integers, not %v (%v)", t, s.Start.YYp().nanExpr(s))
 		return nil
 	}
 	if t := s.Stop.GetType(); t != INTEGER {
-		s.Stop.YYp().Errorf(E2014, "indicies must be integers, not %v (%v)", t, s)
+		s.Stop.YYp().Errorf(E2014, "indicies must be integers, not %v (%v)", t, s.Stop.YYp().nanExpr(s))
 		return nil
 	}
 

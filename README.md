@@ -2016,6 +2016,13 @@ either would silently change what every `$NaN` in the script means.  In a script
 that does not use `$NaN` it is an ordinary identifier and nothing is checked --
 which is also what lets elslc recompile its own output.
 
+A diagnostic about a `$NaN` says `$NaN`, not `__NaN`, whenever the name it is
+reporting is the alias -- decided by which variable the name resolves to, so
+your own text is never rewritten.  A `__NaN` you wrote yourself, in a string, in
+an `#include` name or in the path of the file being compiled, is quoted back
+exactly as you wrote it.  The two messages about the collision itself, E1058 and
+E4066, name both spellings on purpose.
+
 `#pragma enhanced` does not give either constant an unprefixed form; `Inf` and
 `NaN` remain available as ordinary identifiers.
 

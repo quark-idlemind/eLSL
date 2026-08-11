@@ -3155,7 +3155,7 @@ yydefault:
 				// line between that and a genuinely non-constant initializer.
 				v = yyDollar[3].expression
 				if !isConstExpr(v) {
-					yyDollar[3].Errorf(E0008, "consts must be constants: %v is %s", yyDollar[3].expression, userKind(yyDollar[3].expression))
+					yyDollar[3].Errorf(E0008, "consts must be constants: %v is %s", yyDollar[3].nanExpr(yyDollar[3].expression), userKind(yyDollar[3].expression))
 				}
 			}
 			yyVAL.statement = yyDollar[1].newConst(yyDollar[1].sval, v)
@@ -4799,12 +4799,12 @@ yydefault:
 						break
 					}
 				}
-				yyDollar[1].Errorf(E0017, "invalid type %v in %s.%s\n", lval.Type, yyDollar[1].sval, yyDollar[3].sval)
+				yyDollar[1].Errorf(E0017, "invalid type %v in %s.%s\n", lval.Type, yyDollar[1].nanName(yyDollar[1].sval, lval.Source), yyDollar[3].sval)
 			case VECTOR:
 				switch yyDollar[3].sval {
 				case "x", "y", "z":
 				default:
-					yyDollar[3].Errorf(E0018, "vector element must be x, y, or z, not %s", yyDollar[3].sval)
+					yyDollar[3].Errorf(E0018, "vector element must be x, y, or z, not %s", yyDollar[3].nanName(yyDollar[3].sval, yyDollar[3].Lookup(yyDollar[3].sval)))
 				}
 				yyVAL.expression = &Binop{
 					yy:   yyDollar[2],
@@ -4820,7 +4820,7 @@ yydefault:
 				switch yyDollar[3].sval {
 				case "x", "y", "z", "s":
 				default:
-					yyDollar[3].Errorf(E0019, "rotation element must be x, y, z, or s, not %s", yyDollar[3].sval)
+					yyDollar[3].Errorf(E0019, "rotation element must be x, y, z, or s, not %s", yyDollar[3].nanName(yyDollar[3].sval, yyDollar[3].Lookup(yyDollar[3].sval)))
 				}
 				yyVAL.expression = &Binop{
 					yy:   yyDollar[2],
@@ -4849,7 +4849,7 @@ yydefault:
 					},
 				}
 			default:
-				yyDollar[1].Errorf(E0020, "invalid type %v in %s.%s\n", lval.Type, yyDollar[1].sval, yyDollar[3].sval)
+				yyDollar[1].Errorf(E0020, "invalid type %v in %s.%s\n", lval.Type, yyDollar[1].nanName(yyDollar[1].sval, lval.Source), yyDollar[3].sval)
 				yyVAL.expression = lval
 			}
 		}

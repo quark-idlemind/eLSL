@@ -1,7 +1,5 @@
 package script
 
-import "strings"
-
 // $Inf and $NaN: spellings for the two float values LSL can hold and standard
 // LSL cannot write down.
 //
@@ -90,52 +88,125 @@ const (
 	nanGlobalName = "__NaN"
 )
 
-// nanSpelled restores the spelling the AUTHOR wrote to a message that names the
-// global `$NaN` was substituted for (C1).
+// Naming `$NaN` in a diagnostic (C68, U18).
 //
-// `$NaN` is an alias, so every diagnostic raised against the substituted read
-// quotes `__NaN`, a name the source does not contain: "consts must be
+// `$NaN` is an alias, so a diagnostic raised against the substituted read would
+// otherwise quote `__NaN`, a name the source does not contain: "consts must be
 // constants: __NaN is a variable", "call of non-function __NaN", "jump target
-// __NaN is not a label".  Those names reach Errorf as plain strings -- an
-// LValue.Name, a Source.Name, a grammar sval -- from a dozen unrelated sites,
-// so the substitution is undone once, where every message passes, rather than
-// one message at a time.
+// __NaN is not a label".
 //
-// Two things bound it.  A message that ALREADY names `$NaN` is left alone:
-// E1058 and E4066 are about the relation between the two spellings and have to
-// print both.  And the whole rewrite is off unless the script actually used
-// `$NaN` (x.nanDecl), because `__NaN` is otherwise an ordinary identifier a
-// standard script may use -- the same gate CheckNaNGlobal and --pp apply.
+// The question "is this thing the alias?" is decided by IDENTITY and never by
+// matching the text `__NaN`, because the two are not the same question.  The
+// script may contain that name for reasons of its own -- a global the author
+// declared (which is exactly what E1043 and E1058 report), a string literal, an
+// #include path, a directory in the path of the file being compiled -- and
+// every one of those must be quoted back the way it was written.  Identity also
+// makes the answer independent of WHEN the message was formatted, which matters
+// because errors raised during the parse are formatted before the rest of the
+// file has been read.
 //
-// The name is matched whole, so a script's own `__NaNs` is untouched; a `__NaN`
-// occurring inside a string literal the message quotes is not distinguishable
-// here and is rewritten too.
-func nanSpelled(msg string, x *yyLex) string {
-	if x == nil || x.nanDecl == nil || strings.Contains(msg, nanKeyword) || !strings.Contains(msg, nanGlobalName) {
-		return msg
+// There is exactly one thing to compare against: `$NaN` builds one
+// *VariableDecl (x.nanDecl) with one *Source, and every `$NaN` in the source
+// binds to it.  So a name is the alias iff it resolves to that Source, and a
+// name the author wrote never does.
+//
+// Each site that reports an identifier or an expression asks for the spelling
+// itself, with nanName or nanExpr below; nothing rewrites a formatted message.
+// E1058 and E4066 are unaffected: they name both spellings on purpose, as
+// deliberate literals, and are not reporting a resolved node at all.
+
+// isNaNAlias reports whether src is the Source of the global `$NaN` aliases.
+// False in a script that never wrote `$NaN`, where `__NaN` is an ordinary
+// identifier -- the gate CheckNaNGlobal applies, and what keeps elslc idempotent
+// on its own output.
+func (x *yyLex) isNaNAlias(src *Source) bool {
+	return x != nil && x.nanDecl != nil && src != nil && src == x.nanDecl.Source
+}
+
+// nanName answers the name a diagnostic should PRINT for an identifier that
+// resolved to src: `$NaN` when that is the alias, and the name the author wrote
+// otherwise.
+//
+// src is whatever the reporting site already has -- the Source it looked the
+// name up in, or a node's own -- so the rule is "a reference that RESOLVES to
+// the alias is spelled `$NaN`".  A name that resolves anywhere else, or nowhere,
+// is printed verbatim: a global the author declared, a local that shadows, a
+// label, a state, a field.
+func (x *yyLex) nanName(name string, src *Source) string {
+	if x.isNaNAlias(src) {
+		return nanKeyword
 	}
-	identChar := func(b byte) bool {
-		return b == '_' || b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z'
+	return name
+}
+
+// nanName is the yySymType spelling of yyLex.nanName, for the many sites that
+// hold a node's yy rather than the lexer.
+func (yy *yySymType) nanName(name string, src *Source) string {
+	if yy == nil {
+		return name
 	}
-	var b strings.Builder
-	for i := 0; i < len(msg); {
-		j := strings.Index(msg[i:], nanGlobalName)
-		if j < 0 {
-			b.WriteString(msg[i:])
-			break
+	return yy.lex.nanName(name, src)
+}
+
+// nanExpr wraps a node a diagnostic prints with %v -- an expression, or the
+// statement one sits in -- so that a read of the `$NaN` global inside it is
+// spelled the way the author wrote it.
+//
+// It has to work on the whole subtree, not just on a bare LValue, because the
+// messages that print an expression print all of it: "consts must be constants:
+// $NaN + 1.0 is a float expression".  Only the leaves know which reads are the
+// alias.
+type nanExpr struct {
+	e Node
+	x *yyLex
+}
+
+// nanExpr answers the wrapper for e.  Method and type share a name deliberately:
+// the call sites read as `yy.nanExpr(e)` and there is nothing else to call it.
+func (yy *yySymType) nanExpr(e Node) nanExpr {
+	if yy == nil {
+		return nanExpr{e: e}
+	}
+	return nanExpr{e: e, x: yy.lex}
+}
+
+// String renders the expression with the alias's reads renamed.
+//
+// The rename is done in place and undone immediately, rather than on a clone,
+// because String() is the EMITTER's as well: a clone prints from a subtree with
+// no parent, and this must render exactly what the unclonded expression would
+// have.  The swap spans one String() call and is undone by defer.
+func (n nanExpr) String() string {
+	if n.e == nil {
+		return "<nil>"
+	}
+	defer n.x.spellNaN(n.e)()
+	return n.e.String()
+}
+
+// spellNaN renames every read of the `$NaN` global within n to `$NaN`, and
+// answers the function that puts the emitted names back.  Nothing outside a
+// diagnostic's String() may see the tree in between.
+func (x *yyLex) spellNaN(n Node) func() {
+	if x == nil || x.nanDecl == nil || n == nil {
+		return func() {}
+	}
+	var swapped []*LValue
+	n.Walk(SelfFirst, nil, func(m Node, _ []Node, _ int) bool {
+		if lv, ok := m.(*LValue); ok && x.isNaNAlias(lv.Source) {
+			lv.Name = nanKeyword
+			swapped = append(swapped, lv)
 		}
-		j += i
-		end := j + len(nanGlobalName)
-		if (j > 0 && identChar(msg[j-1])) || (end < len(msg) && identChar(msg[end])) {
-			b.WriteString(msg[i:end])
-			i = end
-			continue
-		}
-		b.WriteString(msg[i:j])
-		b.WriteString(nanKeyword)
-		i = end
+		return true
+	})
+	if len(swapped) == 0 {
+		return func() {}
 	}
-	return b.String()
+	return func() {
+		for _, lv := range swapped {
+			lv.Name = nanGlobalName
+		}
+	}
 }
 
 // nanToken answers a `$NaN` with the identifier token for the global it aliases,

@@ -1851,7 +1851,7 @@ assignment
 			// line between that and a genuinely non-constant initializer.
 			v = $3
 			if !isConstExpr(v) {
-				yyDollar[3].Errorf(E0008, "consts must be constants: %v is %s", $3, userKind($3))
+				yyDollar[3].Errorf(E0008, "consts must be constants: %v is %s", yyDollar[3].nanExpr($3), userKind($3))
 			}
 		}
 		$$ = yyDollar[1].newConst($1, v)
@@ -3345,12 +3345,12 @@ lvalue
 					break
 				}
 			}
-			yyDollar[1].Errorf(E0017, "invalid type %v in %s.%s\n", lval.Type, $1, $3)
+			yyDollar[1].Errorf(E0017, "invalid type %v in %s.%s\n", lval.Type, yyDollar[1].nanName($1, lval.Source), $3)
 		case VECTOR:
 			switch $3 {
 			case "x", "y", "z":
 			default:
-				yyDollar[3].Errorf(E0018, "vector element must be x, y, or z, not %s", $3)
+				yyDollar[3].Errorf(E0018, "vector element must be x, y, or z, not %s", yyDollar[3].nanName($3, yyDollar[3].Lookup($3)))
 			}
 			$$ = &Binop{
 				yy:   yyDollar[2],
@@ -3366,7 +3366,7 @@ lvalue
 			switch $3 {
 			case "x", "y", "z", "s":
 			default:
-				yyDollar[3].Errorf(E0019, "rotation element must be x, y, z, or s, not %s", $3)
+				yyDollar[3].Errorf(E0019, "rotation element must be x, y, z, or s, not %s", yyDollar[3].nanName($3, yyDollar[3].Lookup($3)))
 			}
 			$$ = &Binop{
 				yy:   yyDollar[2],
@@ -3395,7 +3395,7 @@ lvalue
 				},
 			}
 		default:
-			yyDollar[1].Errorf(E0020, "invalid type %v in %s.%s\n", lval.Type, $1, $3)
+			yyDollar[1].Errorf(E0020, "invalid type %v in %s.%s\n", lval.Type, yyDollar[1].nanName($1, lval.Source), $3)
 			$$ = lval
 		}
 	}

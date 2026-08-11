@@ -344,6 +344,24 @@ SL's own compiler, turned out to be wrong.
   E1058 and E4066 are about the two spellings naming one variable and still
   print both.
 
+  Each site now asks for the spelling, and the answer is decided by which
+  variable the name resolves to.  The first version of this decided it by
+  looking for the text `__NaN` in the finished message, which cannot tell the
+  alias from the author's own words, and so rewrote things that were not the
+  alias at all -- a string literal, an `#include` name, a directory in the path
+  of the file being compiled, and, worst, a global of that name the author
+  really did declare:
+
+  ```lsl
+  float g = $NaN;
+  float __NaN;      // E1043 said "redeclaration of float $NaN", citing line 1
+  ```
+
+  which named a variable no line of the script declares, and left the author
+  nothing to act on.  It also made the spelling depend on statement order.  All
+  of that is gone; the reports above are unchanged.  `#pragma show-elides` now
+  names `$NaN` too -- it never went through the message rewrite at all.
+
 - **A `$break` inside a loop inside a `$switch` case now belongs to that loop.**
   It used to jump out of the whole switch, silently skipping any code after the
   loop but still inside the case:

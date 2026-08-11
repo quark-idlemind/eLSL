@@ -115,7 +115,7 @@ func (s *Script) CheckStates() {
 				return true
 			}
 			if !defined[sw.Name] {
-				sw.yy.Errorf(E1025, "state %s is not defined", sw.Name)
+				sw.yy.Errorf(E1025, "state %s is not defined", sw.yy.nanName(sw.Name, sw.yy.Lookup(sw.Name)))
 				return true
 			}
 			if inFunction && !shieldedFromStateCheck(sw, chain) {

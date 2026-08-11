@@ -1285,7 +1285,7 @@ func (s *Script) checkUndefinedNode(n Node, lower bool) bool {
 				// operand is coerced before its call is checked) and reports
 				// the ones that really are untyped.
 			case !checkTypes(w.Type, g.GetType()):
-				t.yy.Errorf(E2003, "%s parameter `%v %s' passed %v %v", t.Name, w.Type, w.Name, g.GetType(), g)
+				t.yy.Errorf(E2003, "%s parameter `%v %s' passed %v %v", t.Name, w.Type, w.Name, g.GetType(), t.yy.nanExpr(g))
 			}
 		}
 	case *VariableDecl:
@@ -1331,7 +1331,7 @@ func (s *Script) checkUndefinedNode(n Node, lower bool) bool {
 				}
 				return true
 			}
-			t.yy.Errorf(E2005, "%v %v %v: invalid type combination\n%v", lt, t.Op, rt, t.Parent())
+			t.yy.Errorf(E2005, "%v %v %v: invalid type combination\n%v", lt, t.Op, rt, t.yy.nanExpr(t.Parent()))
 		}
 	case *Postfix:
 		if (t.Op == INC_OP || t.Op == DEC_OP) && isLiteralConstant(t.Left) {
