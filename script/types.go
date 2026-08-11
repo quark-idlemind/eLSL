@@ -2544,6 +2544,24 @@ func (s *Slice) duplicatedAssignIndex() Expression {
 	return nil
 }
 
+// dupSliceStop returns the Stop bound for a lowered slot, copying it when it is
+// the very same node as Start.
+//
+// `a[1]` deliberately stores one node in both Slice.Start and Slice.Stop:
+// `Start == Stop` is how the tree says "one index, not a range", and the slice
+// type rules, the llListReplaceList lowering, optimize-expand.go and
+// optimize-expand-struct.go all test that pointer identity.  That sharing must
+// stay -- cloning it makes `a[1]` read as `a[1:1]`, which is rejected.  It is
+// confined to the *Slice node: once the bound is copied into two argument slots
+// of the CALL the slice lowers to, nothing tests identity any more and the
+// hazard is the ordinary one, so the second slot gets its own node.
+func dupSliceStop(s *Slice) Expression {
+	if s.Stop == s.Start {
+		return dupForSlot(s.Stop)
+	}
+	return s.Stop
+}
+
 func (s *Slice) Expand() Expression {
 	if s.Type == 0 {
 		s.Type = s.LHS.GetType()
@@ -2655,10 +2673,10 @@ Loop:
 				Return: LIST,
 				Name:   "llListReplaceList",
 				Parameters: []Expression{
-					s.LHS,
+					dupForSlot(s.LHS),
 					s.Value,
 					s.Start,
-					s.Stop,
+					dupSliceStop(s),
 				},
 			},
 		}
@@ -2673,13 +2691,13 @@ Loop:
 				Return: LIST,
 				Name:   "llListReplaceList",
 				Parameters: []Expression{
-					s.LHS,
+					dupForSlot(s.LHS),
 					&List{
 						yy:    s.yy,
 						Exprs: []Expression{s.Value},
 					},
 					s.Start,
-					s.Stop,
+					dupSliceStop(s),
 				},
 			},
 		}
@@ -2721,7 +2739,7 @@ Loop:
 			},
 		}
 		if s.RType == LIST {
-			c.Parameters = append(c.Parameters, s.Stop)
+			c.Parameters = append(c.Parameters, dupSliceStop(s))
 		} else if s.Stop != s.Start {
 			s.Stop.YYp().Errorf(E2019, "only a single index value allowed %v[%v:%v]", s.LHS, s.Stop, s.Start)
 		}
@@ -2738,9 +2756,9 @@ Loop:
 					Return: STRING,
 					Name:   "llDeleteSubString",
 					Parameters: []Expression{
-						s.LHS,
+						dupForSlot(s.LHS),
 						s.Start,
-						s.Stop,
+						dupSliceStop(s),
 					},
 				},
 			}
@@ -2758,7 +2776,7 @@ Loop:
 					Return: STRING,
 					Name:   "llInsertString",
 					Parameters: []Expression{
-						s.LHS,
+						dupForSlot(s.LHS),
 						s.Start,
 						s.Value,
 					},
@@ -2792,9 +2810,9 @@ Loop:
 						Return: STRING,
 						Name:   "llDeleteSubString",
 						Parameters: []Expression{
-							s.LHS,
+							dupForSlot(s.LHS),
 							s.Start,
-							s.Stop,
+							dupSliceStop(s),
 						},
 					},
 					// A CLONE, not the same node again: sharing one Node
@@ -2820,7 +2838,7 @@ Loop:
 			Parameters: []Expression{
 				s.LHS,
 				s.Start,
-				s.Stop,
+				dupSliceStop(s),
 			},
 		}
 	default:

@@ -25,8 +25,17 @@ func cloneExpr(e Expression) Expression {
 			exprs[i] = cloneExpr(e)
 		}
 		return &List{yy: v.yy, Exprs: exprs}
+	case nil:
+		return nil
 	}
-	return e
+	// Anything else -- a `$const` bound to a call, a cast, an arithmetic
+	// expression -- gets the generated deep copy.  Returning e itself here
+	// left the Const's OWN value node standing in the use site, so the node
+	// had two parents (the Const and the use) and, with the const used twice,
+	// two use sites shared one node.  A Node carries a single .parent, so the
+	// pass that rewrites it through one of them silently changes the others
+	// ("One node, one parent", Documentation/OptimizerSafety.md).
+	return e.Clone().(Expression)
 }
 
 func (s *Script) ExpandConst() {

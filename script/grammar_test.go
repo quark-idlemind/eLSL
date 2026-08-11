@@ -434,6 +434,7 @@ func runSimTest(tt *script.Test, name string, t *testing.T) bool {
 		if len(pragmas) == 0 {
 			checkDiagnostics(tt, r, t)
 		}
+		checkShared(r, label, name, t)
 
 		got, panicked := safeSimOwnerSay(r.Script)
 		if panicked != nil {
@@ -579,6 +580,32 @@ func checkDiagnostics(tt *script.Test, r script.Result, t *testing.T) {
 	}
 }
 
+// checkShared fails the case if any AST node in the compiled tree is reachable
+// through two slots.  A Node carries a single .parent, so a node in two slots
+// is a latent miscompile: whichever pass rewrites or reparents it through one
+// use silently changes the other ("One node, one parent" in
+// Documentation/OptimizerSafety.md), and that class has produced real bugs here
+// -- the string slice replace emitted an index temp in one slot and the
+// original expression in the other, a name SL rejects.
+//
+// It runs over every case in test_cases, on BOTH legs of a RESULT test, because
+// a lowering that shares a node may only run under one of them.  There is no
+// skip list: the one deliberate sharing (a one-index slice's `Start == Stop`)
+// is exempted inside SharedNodes itself, so every report reaching here is a
+// defect.  A tree whose parse failed is not walked -- Parse can return a
+// partial tree, and a shared node in one is a diagnosis of the error, not a
+// bug.
+func checkShared(r script.Result, label, name string, t *testing.T) {
+	t.Helper()
+	if r.Script == nil || len(r.Errors) > 0 {
+		return
+	}
+	if shared := r.Script.SharedNodes(); len(shared) > 0 {
+		t.Errorf("%s: %s: nodes reachable through two AST slots:\n  %s",
+			name, label, strings.Join(shared, "\n  "))
+	}
+}
+
 func runScriptTest(tt *script.Test, name string, t *testing.T) bool {
 	if tt.Skip {
 		return true
@@ -592,6 +619,7 @@ func runScriptTest(tt *script.Test, name string, t *testing.T) bool {
 		t.Logf("Error: %v", err)
 	}
 	checkDiagnostics(tt, r, t)
+	checkShared(r, "optimized", name, t)
 
 	switch {
 	case len(tt.Errors) > 0 && len(tt.Output) > 0:

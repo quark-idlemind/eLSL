@@ -1414,6 +1414,13 @@ func notGlobal(n Node) bool {
 // the literal constructors on yyLex (True, One, ZeroInt, ...) hand out a fresh
 // node per call so lowering cannot reintroduce it.
 //
+// ONE sharing is deliberate and exempt: a one-index slice (`a[1]`) stores one
+// node in both Slice.Start and Slice.Stop, because `Start == Stop` is how the
+// tree says "one index, not a range" and several passes test that pointer
+// identity (see the slice rule in grammar.y).  The exemption is exact -- one
+// extra reference for the node a one-index *Slice holds -- so a node that is
+// ALSO reachable from a third slot is still reported.
+//
 // This is a diagnostic for tests -- the test harness runs it over every case in
 // test_cases -- not a pass: it allocates a set the size of the tree, and a
 // violation is a compiler bug, never a user error.
@@ -1421,6 +1428,15 @@ func (s *Script) SharedNodes() []string {
 	if s == nil {
 		return nil
 	}
+	// The deliberate exemptions, counted rather than flagged, so a node in a
+	// one-index slice AND somewhere else still gets reported once.
+	allowed := map[Node]int{}
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if sl, ok := n.(*Slice); ok && sl.Start != nil && sl.Start == sl.Stop {
+			allowed[sl.Start]++
+		}
+		return true
+	})
 	seen := map[Node]bool{}
 	var shared []string
 	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
@@ -1428,6 +1444,10 @@ func (s *Script) SharedNodes() []string {
 			return true
 		}
 		if seen[n] {
+			if allowed[n] > 0 {
+				allowed[n]--
+				return false // deliberate; do not walk it twice either
+			}
 			shared = append(shared, fmt.Sprintf("%T %v", n, n))
 			return false // do not walk the shared subtree twice
 		}

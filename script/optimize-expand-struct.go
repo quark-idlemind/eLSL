@@ -833,11 +833,14 @@ func zeroExprFor(t KeyWord, yy yySymType) Expression {
 	case LLKEY:
 		return &Typecast{yy: yy, Type: LLKEY, Value: &StringConstant{yy: yy}}
 	case VECTOR:
-		z := &FloatConstant{yy: yy}
-		return &Vector{yy: yy, X: z, Y: z, Z: z}
+		// One node per SLOT.  A single &FloatConstant{} stored into X, Y and
+		// Z would be one node with three parents and one .parent field, so
+		// whichever pass rewrote or reparented one component would silently
+		// move the other two ("One node, one parent", OptimizerSafety.md).
+		return &Vector{yy: yy, X: &FloatConstant{yy: yy}, Y: &FloatConstant{yy: yy}, Z: &FloatConstant{yy: yy}}
 	case QUATERNION:
-		z := &FloatConstant{yy: yy}
-		return &Quaternion{yy: yy, X: z, Y: z, Z: z, S: &FloatConstant{yy: yy, Val: 1.0}}
+		return &Quaternion{yy: yy, X: &FloatConstant{yy: yy}, Y: &FloatConstant{yy: yy},
+			Z: &FloatConstant{yy: yy}, S: &FloatConstant{yy: yy, Val: 1.0}}
 	default:
 		return &IntConstant{yy: yy}
 	}
@@ -1672,6 +1675,13 @@ func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
 		return false
 	}
 	offset := structOffsetExpr(len(st.Fields), idx, ref.Index, b.yy)
+	// One node per slot: the variable is both the assignment target and the
+	// call's first argument, and the offset fills both index slots, so the
+	// straightforward spelling would give one node two or three parents and a
+	// single .parent field ("One node, one parent", OptimizerSafety.md).  The
+	// copies are compile-time only -- the emitted text is unchanged, and the
+	// double EVALUATION of a duplicated index is the separate question the
+	// E4021 refusal above already settled.
 	newNode := &Binop{
 		yy:   b.yy,
 		Op:   '=',
@@ -1681,10 +1691,10 @@ func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
 			Return: LIST,
 			Name:   "llListReplaceList",
 			Parameters: []Expression{
-				ref.Var,
+				dupForSlot(ref.Var),
 				&List{yy: b.yy, Exprs: []Expression{rhs}},
 				offset,
-				offset,
+				dupForSlot(offset),
 			},
 		},
 	}

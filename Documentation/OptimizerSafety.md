@@ -1202,10 +1202,28 @@ class came from two habits:
 - **Desugarings that mention the lvalue twice.**  `a &= b` lowers to
   `a = a & b`, and the two `a`s were one node.  Same for `|=`, `^=`, `<<=`,
   `>>=`.  The read side is now `$1.Clone().(Expression)`.
+- **Lowerings that mention their operand twice.**  A slice write lowers to a
+  call that names the sliced variable again -- `L[i] = v` becomes
+  `L = llListReplaceList(L, [v], i, i)`, three re-used nodes in one statement --
+  and the struct write (`s.F = v`), the string replace, the one-index read
+  (`llGetSubString(s, i, i)`) and the struct-field zero (`<0,0,0>` built from
+  one `*FloatConstant`) all had the same shape.  Each such slot now gets its own
+  node: `dupForSlot` (types_util.go) for the plain case, `dupSliceStop` for a
+  slice bound, and the generated `Clone()` in `cloneExpr` for a `$const` value
+  substituted at a use site.  This is not a size question -- the emitted TEXT is
+  identical, byte for byte across the whole `src.lsl` corpus -- and it is not the
+  double-EVALUATION question either: whether a duplicated index may run twice is
+  settled earlier, by `HoistSliceAssignIndices` and the E2017/E2020/E4021
+  refusals.
 
-`Script.SharedNodes()` reports every node reachable through two slots;
-`TestSharedNodes` runs it over sources that exercise each lowering twice in one
-body, which is the shape that produces the second parent.
+`Script.SharedNodes()` reports every node reachable through two slots.  **It is
+wired into the test harness** (`checkShared` in grammar_test.go), so every case
+in `test_cases` is checked, on both legs of a RESULT test -- a lowering's sharing
+can be optimized out of the `-O` tree and still be there under `no-optimize`,
+which is a tree elslc emits.  There is no skip list: every report that reaches
+the harness is a defect.  `TestSharedNodes` additionally runs the detector over
+sources that exercise one lowering twice in one body, which is the shape that
+produces the second parent.
 
 **One sharing is deliberate and must stay.**  A one-index slice (`a[1]`) puts
 the same node in `Slice.Start` and `Slice.Stop`: `Start == Stop` is how the tree
@@ -1214,11 +1232,13 @@ says "one index, not a range", and the slice type rules, the
 `optimize-expand-struct.go` all test that pointer identity.  Cloning it makes
 `a[1]` read as `a[1:1]`, which is rejected outright.  Replacing it needs an
 explicit `Slice.Single` flag and a sweep of those tests -- not a clone.
-
-Running `SharedNodes` over the whole `test_cases` corpus still reports sharing
-in the struct, slice and stencil lowerings (about 56 reports across 19 files).
-Those are the same latent class and are recorded as their own task; the guard
-above is deliberately scoped to what is fixed.
+`SharedNodes` exempts exactly it, and exempts it by COUNT rather than by marking
+the node: one extra reference for the node a one-index `*Slice` holds, so the
+same node in a third slot is still reported
+(`TestSharedNodesOneIndexSliceExemption` pins both halves).  The exemption stops
+at the `*Slice`: once the bound is copied into two argument slots of the call
+the slice lowers to, nothing tests identity any more, so the second slot gets
+its own node.
 
 ### No body may emit two labels of one name, and the passes assume it
 

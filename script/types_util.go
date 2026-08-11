@@ -75,6 +75,30 @@ func nilClone(n Node) Node {
 	return n.Clone()
 }
 
+// dupForSlot returns a fresh copy of an expression a lowering is about to store
+// into a SECOND slot of the tree it builds.
+//
+// A slice lowers to a call that mentions the sliced variable more than once --
+// `L[i] = v` becomes `L = llListReplaceList(L, [v], i, i)` -- and the obvious
+// way to write that puts ONE node into two (or three) slots.  A Node carries a
+// single .parent, so the pass that rewrites or reparents it through one use
+// silently changes the other, and the damage surfaces far from the cause
+// ("One node, one parent", Documentation/OptimizerSafety.md).  The string
+// replace arm hit exactly that: an index temp was patched into one slot and
+// the original expression stayed in the other, emitting a name SL rejects.
+//
+// Copying is free -- these are compile-time nodes and the emitted TEXT is
+// identical either way -- and it is only ever applied to a slot that would
+// otherwise re-use a node, never to one that introduces a new evaluation.  The
+// double EVALUATION a duplicated index causes is a separate question, settled
+// before this point by HoistSliceAssignIndices and the E2017/E2020 refusals.
+func dupForSlot(e Expression) Expression {
+	if e == nil {
+		return nil
+	}
+	return e.Clone().(Expression)
+}
+
 type nodeComparer interface {
 	compareNode(o Node) []string
 }

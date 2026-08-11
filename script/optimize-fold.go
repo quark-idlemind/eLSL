@@ -75,19 +75,26 @@ func (s *Script) FoldWriteChains() {
 
 // foldDefaultVal returns the LSL default value for a given type.
 func foldDefaultVal(yy yySymType, typ KeyWord) Expression {
-	zero := &FloatConstant{yy: yy, Val: 0}
+	// A fresh node per slot: one *FloatConstant shared by X, Y and Z would
+	// have three parents and one .parent field ("One node, one parent",
+	// OptimizerSafety.md).  DEFENSIVE here rather than a fixed bug -- this
+	// value is a scratch value tryFoldChain evaluates against, and both places
+	// that put it into the tree Clone() it first, so no shared node reaches an
+	// AST today.  A future substitution that skipped the clone would inherit
+	// one; building it unshared costs nothing and removes the question.
+	zero := func() Expression { return &FloatConstant{yy: yy, Val: 0} }
 	switch typ {
 	case INTEGER:
 		return &IntConstant{yy: yy, Val: 0}
 	case FLOAT:
-		return zero
+		return zero()
 	case STRING:
 		return &StringConstant{yy: yy, Val: ""}
 	case VECTOR:
-		return &Vector{yy: yy, X: zero, Y: zero, Z: zero}
+		return &Vector{yy: yy, X: zero(), Y: zero(), Z: zero()}
 	case QUATERNION:
 		one := &FloatConstant{yy: yy, Val: 1}
-		return &Quaternion{yy: yy, X: zero, Y: zero, Z: zero, S: one}
+		return &Quaternion{yy: yy, X: zero(), Y: zero(), Z: zero(), S: one}
 	case LIST:
 		return &List{yy: yy}
 	}
