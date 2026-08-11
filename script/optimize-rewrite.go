@@ -1020,9 +1020,12 @@ func zeroValueSpelling(t KeyWord) string {
 // CheckStandardCoercions refuses eLSL's IMPLICIT COERCIONS under
 // #pragma standard: a non-integer operand of `&&`, `||` or `!`, and the
 // conversion to string in a concatenation.  Those two are the whole set --
-// `standard()` has 39 call sites, and the 37 in lex.go and grammar.go all fire
+// `standard()` has 42 call sites, and the 37 in lex.go and grammar.y all fire
 // during the read and the parse, where nothing can have transformed anything
-// yet.  These are the only refusals that were left to a later phase.
+// yet.  These are the only refusals that were left to a later phase.  The
+// remaining five are this pass's own: the mode gate and the per-node Binop and
+// Prefix tests below, plus the two fallback arms in fixBoolBinop and
+// coerceStringConcat that this pass took the real refusal away from.
 //
 // Second Life's three boolean operators are integer-only with no exception
 // whatever: 78 non-integer cells measured in world 2026-08-02, every one of them

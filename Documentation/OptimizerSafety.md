@@ -115,7 +115,7 @@ one -- both were previously attributed to `CheckSideEfects`.
 | `ExpandLen`, `ExpandStructs`             | Translate        | No                        |
 | `ExpandSwitchAndSlice`, `Slice.Expand`   | Translate        | No                        |
 | `ExpandLeftToRight`                      | Translate        | No                        |
-| `Inline`                                 | Translate (end)  | No                        |
+| `inlineForced` (`optimize.go:257`)       | Translate, AFTER `CheckSources` | Conservative |
 | Everything inside `Optimize()`'s main loop | Optimize       | **Yes**                   |
 | `Optimize1`, `Rewrite`, `mathBinop`      | Optimize         | **Yes**                   |
 | `FoldStructInit`, `FoldWriteChains`      | Optimize         | **Yes**                   |
@@ -126,6 +126,14 @@ Source of truth: `optimize.go` — `Translate()` runs first (always, even
 under `no-optimize`), then `Optimize()` is gated by the pragma.
 `CheckSources()` is the last-but-few pass of `Translate`, which is what the
 "No" rows above are bounded by.
+
+The one Translate row that is not a "No" is the inline expansion, and the row
+used to name a pass -- `Inline` -- that no longer exists: forced `$inline` is
+`inlineForced` -> `inlinePass` -> `autoInlineOne`, and it runs five lines AFTER
+`CheckSources`.  So every `Call.Source` is filled, an unresolved user call reads
+`SideEffectUnknown`, and `hasSideEffect` answers yes for it -- conservative, not
+underreporting.  It still does not call `hasSideEffect`, for a different reason
+entirely; see `autoHasSideEffect` under "Inline argument side effects" below.
 
 `CheckSideEfects()` is called from the FIRST optimize loop only, and not at the
 top of it: eight passes run ahead of it in every iteration (`TailRecursion`,
@@ -181,11 +189,19 @@ Use `floatTypeObserved(parent)` from `optimize-math.go`.  It walks up
 the AST looking for the first **type-observing** ancestor.  The list
 of safe (non-observing) wrappers is small and explicit:
 
-- `Binop` whose result type is not `LIST`
+- `Binop` whose result type is not `LIST` **and neither of whose operands is
+  `INTEGER`** -- an integer sibling makes narrowing change the OPERATION
+  (int/int truncates, int arithmetic wraps at int32, comparisons become
+  integer compares), so the code answers "observed" for it
 - `Prefix` (unary +/-)
 - `CompoundExpression` (parens)
 - `Vector`, `Quaternion` — components auto-promote at runtime
 - `AStatement`, `If`, `While`, `Do`, `For`, `Return` — boundary statements
+
+A `VariableDecl` is on the list too, but conditionally: it is observing exactly
+when the declared type is `float`, because a global float constant is inlined at
+its uses and narrowing it there loses the float-ness at every list/string-cast
+site that reads it.
 
 Anything not on that list returns `true` (do not convert).  This is the
 **fail-safe default**: if you add a new wrapper node type to the
@@ -1259,10 +1275,14 @@ one of its own:
 `Rewrite`'s if cleanup then finishes the job: an else branch reduced to an
 `EmptyStatement`/`NoStatement`/all-elided block is dropped (`branchElided`),
 and an emptied *then*-branch with a live else is folded by negating the
-condition (`if (c) ; else X` -> `if (!c) X`).  That negation is synthesized
-**only for INTEGER conditions**: LSL's `!` is undefined on other types, and
-non-integer truthiness -- notably key, where truthy means "valid UUID and not
-NULL_KEY" -- has no simple complement expression.  The condition is wrapped
+condition (`if (c) ; else X` -> `if (!c) X`).  The negation is
+`complementCondition` (optimize-rewrite.go), and it is INTEGER-only only in its
+`!` form: LSL's `!` is integer-only, so the other five types it accepts --
+float, string, list, vector, rotation -- are complemented by an equality against
+the type's zero value (`c == 0`, `c == ""`, `c == []`, `c == <0,0,0>`,
+`c == <0,0,0,1>`) instead.  The one type it refuses, returning nil, is **key**,
+where truthy means "valid UUID and not `NULL_KEY`" and no such equality
+expresses the complement.  The condition is wrapped
 via `wrapExpr` so `!` cannot capture only the left operand of a binop
 (`!a == b` parses as `(!a) == b`); `fixNotPrefix` later folds `!(a == b)` into
 `a != b`.  OUTPUT/RESULT regressions: `test-elide-tail-returns`.
@@ -1414,8 +1434,9 @@ In LSL the base of a component access (`v.x`, `r.s`) must be an addressable
 variable.  `<1,2,3>.x` is a **syntax error** -- the parser rejects it
 ("unexpected PERIOD") -- and so is `llGetPos().y`.  Any pass that substitutes a
 value for a variable read therefore must never put a non-lvalue (a literal or a
-compound expression) into a field-access base.  Four substitution sites had to
-be made field-aware:
+compound expression) into a field-access base.  Six substitution sites had to
+be made field-aware (the first four are the original set; the `$const` read and
+the struct-field lowering joined them later):
 
 - **Inline (`optimize-autoinline.go`)** substitutes a simple-variable argument by
   setting the parameter LValue's `.Expr` to the argument rather than replacing
@@ -1960,9 +1981,12 @@ correctness traps live here, both guarded.
   `struct-find-err-index-target-not-integer`.
 
 Each re-read of `IndexTarget`/the index temp uses a fresh `Clone()` per call
-site (the `flatIdx()` closure), never one shared node reused across slots --
-the targets are LValues, so the clones are pure (see "Before calling
-`node.Clone()`").
+site (the `flatIdx()` closure), never one shared node reused across slots.
+Duplicating a target is safe here, but NOT because "LValues are pure" -- an
+LValue can carry an inline-substituted `Expr`, which is the whole point of the
+correction in "Before calling `node.Clone()`".  It is safe because
+`ExpandStructs` has exactly one call site, in `Translate` (`optimize.go:222`),
+ahead of `inlineForced` (:257), so no LValue it sees can carry an overlay yet.
 
 ### Braceless printing before `else` exposed a dangling `if` (2026-07-01, closed structurally 2026-07-25)
 
@@ -1981,8 +2005,10 @@ else                                  // SL binds this to if(c)!
 ```
 
 Confirmed in live SL (verify-dangling-braced/braceless.lsl: `G=0` vs `G=99`).
-This is an **OUTPUT-only** bug: the RESULT dual-run executes the AST and never
-sees how the text reparses.
+It is invisible to the two AST legs of a RESULT test, which execute the tree and
+never see how the text reparses.  The leg that does see it is the third one,
+`runEmittedLeg` (grammar_test.go): it re-parses the EMITTED text under
+`no-optimize` and runs THAT, and every RESULT case runs it.
 
 Originally closed by `elseWouldBind`, an analysis that decided when braces were
 needed.  Replaced on 2026-07-25 by `bracedBody` (types.go): every
@@ -1993,10 +2019,12 @@ tree, and braces compile to nothing, so the fidelity costs no bytecode.  The
 one remaining flat spelling is `else if`, where this `if` has already consumed
 the `else` keyword and the nested `if` cannot capture it.
 
-Regression: `test-result-dangling-else` (its OUTPUT is compared textually
-because the test also has a RESULT section -- the structural-compare fallback
-for plain OUTPUT tests would parse the expected text with the same grammar and
-miss the rebinding).
+Regression: `test-result-dangling-else`, which carries both an OUTPUT and a
+RESULT section.  Both harness paths compare OUTPUT textually and fail on any
+difference: `runSimTest` for a case with RESULT, and `runScriptTest`'s
+OUTPUT-only path, which reports the mismatch before it ever reaches the
+structural `Compare` -- that compare adds a tree diff and cannot pass a case
+whose text differs.  What the RESULT section buys is the emitted leg above.
 
 Rule of thumb: a printer must never let the emitted text be grouped
 differently from the tree it was printed from.  Braces and parentheses are
@@ -2491,10 +2519,11 @@ the tree as parsed, which is what `CheckStandardCoercions` does from
 `Translate()`.  It costs one walk, and only in standard mode.
 
 Both semantic standard-mode refusals were affected — `fixBoolBinop`
-(E3018) and `coerceStringConcat` (E3008); the other 37 `standard()` call
-sites are in `lex.go` and `grammar.go` and fire during the read and the
+(E3018) and `coerceStringConcat` (E3008); of the other 40 `standard()` call
+sites, 37 are in `lex.go` and `grammar.y` and fire during the read and the
 parse, where nothing has transformed anything yet, so they are
-structurally immune.  If you add a semantic one, put it in
+structurally immune, and the last three are `CheckStandardCoercions`' own (its
+mode gate and its per-node `Binop` and `Prefix` tests).  If you add a semantic one, put it in
 `CheckStandardCoercions` rather than in the pass that performs the
 lowering, and leave the pass's own arm as a fallback for nodes
 synthesized after `Translate` (`AutoInline` clones callee bodies into the
@@ -2676,10 +2705,13 @@ identified as dead and swept back out.
 
 ### 7.1 The RESULT test pattern
 
-The harness at `script/grammar_test.go` runs every RESULT test
-**twice**: once with `#pragma no-optimize`, once with default
-optimizations.  Both runs must produce the same trimmed string in the
-RESULT section.
+The harness at `script/grammar_test.go` (`runSimTest`) runs every RESULT test
+**three** times, and all three must produce the same trimmed string in the
+RESULT section.  Two are AST legs -- once with `#pragma no-optimize`, once with
+default optimizations -- and the third is `runEmittedLeg`, which re-parses what
+the optimized run EMITTED (under `no-optimize`, so the question stays "what does
+this text mean") and runs that.  The third leg is the only one that can see a
+defect living in the printer; the other two hand the same tree to the simulator.
 
 This double-run is your single best safety net.  Any optimization
 that produces a different runtime trace than the unoptimized form
@@ -2734,14 +2766,19 @@ expected output.  If the test really does describe stale behaviour,
 update it but explain in the commit message why.
 
 For OUTPUT tests that broke because the optimizer's output changed
-shape (not semantics), regenerate via:
+shape (not semantics), update the section by hand: nothing regenerates a case
+file.  (An earlier revision of this guide named
+`script/generators/genoutput/main.go -force`; no such generator exists, and none
+ever did -- `script/generators/` holds `fake`, `generate` and `types`.)  The
+harness prints both sides, so the work is reading them:
 
 ```
-cd script && go run generators/genoutput/main.go -force
+go test ./script/ -tests <case-file-name> -verbose
 ```
 
-Only RESULT tests are auto-regenerated.  Non-RESULT tests (like
-`test-struct`, `test-divide`, `test-elide`) need manual updates.
+`-tests` narrows the run to one case file and `-verbose` adds the formatted
+`Got`/`Want` in addition to the trimmed one-line forms (both flags are declared
+in `grammar_test.go`'s `TestMain`).
 
 ### 7.5 The emitted-code guard, and what it does and does not check
 
@@ -3022,7 +3059,7 @@ produced a name collision before.  The check goes after `reparent`, i.e. last of
 everything, and costs one walk per compile (132 -> 133).
 
 Attribution is still what `verify-tree` is for: the fourth point says the tail
-broke the tree, not which of the eleven did it.
+broke the tree, not which of the transforming calls listed above did it.
 
 `TestCheckYYRunsOnTheTreeThatGetsEMITTED` pins both halves, and needs both -- the
 walk COUNT (`1 + Passes1 + Passes2 + 1`) fails if the call is deleted or
@@ -3059,8 +3096,9 @@ The `Quaternion.Binop` EQ fold did exactly this.  When `a` was
 so `r` stayed `0` — silently dropping the call.
 
 **Rule:** before any compile-time fold, prove that the inputs you are
-about to discard are pure.  Pure means constant, LValue, or guarded by
-`hasSideEffect` (in optimize) or `structIndexNotTrivial` (in
+about to discard are pure.  Pure means constant, an LValue whose `Expr` is nil
+(a bare LValue is NOT automatically pure -- see section 3, item 1), or guarded
+by `hasSideEffect` (in optimize) or `structIndexNotTrivial` (in
 translate).
 
 ### 8.2 "Drop the variable if it's never read"
