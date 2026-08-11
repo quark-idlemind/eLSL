@@ -158,3 +158,75 @@ INPUT:
 	default { state_entry() { Magic.Go(); } }
 RESULT:
 	0.823529 1.689769
+
+// C73: the narrowing above stopped ONE LEVEL DEEP.  stencilNarrowSlots applied
+// foldFloatBoundary to each element and nothing else, and foldFloatBoundary
+// bails on anything that is not a FLOAT -- so a *Vector element of a list
+// reached foldContainer's constEval unnarrowed and declined the WHOLE
+// container.  The same vector passed to a VECTOR formal was accepted, and the
+// same list written as a $const was accepted, so it was a nesting bug and not
+// a missing feature.  A colour palette -- a list of /255.0 vectors -- is the
+// shape that did not work.
+//
+// The materializer now dispatches on the ELEMENT's own type and re-enters
+// itself, which is the recursion Rewrite's *Vector/*Quaternion/*List arms get
+// for free from the Walk they sit in.
+//
+// The `* 1e8` in these cases is deliberate.  A vector component is a float32
+// slot, so 210.0/255.0 has to land on the value SL stores there and not on the
+// double it evaluates to first (D46).  Printing the value alone cannot tell
+// those apart at six decimals; printing the distance from a nearby round number
+// at 1e8 can, and gives the same digits as the ordinary float32-slot path --
+// plain `list cols = [<210.0/255.0, ...>];` -- which is the oracle.
+
+NAME:	a list formal materializes a nested vector, not just its float elements
+INPUT:
+	$stencil paint(list .cols = []) {
+	    .Go() {
+	        vector c = llList2Vector(.cols, 0);
+	        llOwnerSay(llList2CSV(.cols));
+	        llOwnerSay((string)((c.x - 0.8) * 1e8));
+	    }
+	}
+	paint(Magic, [<210.0/255.0, 180.0/255.0, 140.0/255.0>]);
+	default { state_entry() { Magic.Go(); } }
+RESULT:
+	<0.823529, 0.705882, 0.549020>
+	2352941.000000
+
+NAME:	a nested container is materialized in a formal default too
+// The default goes through checkStencil, not stampStencil, so it had the same
+// refusal under its own code (E4043) and needs its own evidence.  A rotation
+// element, a $const-supplied vector element and a bare float element in one
+// list exercise every arm of the recursion at once.
+INPUT:
+	$const TAN = <210.0/255.0, 180.0/255.0, 140.0/255.0>;
+	$stencil paint(list .cols = [<1.0/3.0, 0.0, 0.0, 1.0>, TAN, 2.0/3.0]) {
+	    .Go() {
+	        llOwnerSay(llList2CSV(.cols));
+	        vector c = llList2Vector(.cols, 1);
+	        llOwnerSay((string)((c.y - 0.7) * 1e8));
+	    }
+	}
+	paint(Magic);
+	default { state_entry() { Magic.Go(); } }
+RESULT:
+	<0.333333, 0.000000, 0.000000, 1.000000>, <0.823529, 0.705882, 0.549020>, 0.666667
+	588238.200000
+
+NAME:	a $const list of vectors binds a list formal
+// ExpandConst has already substituted the $const's own value node by the time
+// the stencil pass sees the argument, so this is the same nesting through the
+// path that shares AST nodes with every other use of the const -- which is why
+// stencilNarrowSlots copies an element it passes through rather than handing
+// the original to foldContainer, whose reparent would claim it.
+INPUT:
+	$const PAL = [<210.0/255.0, 180.0/255.0, 140.0/255.0>, <1.0/3.0, 0.0, 0.0>];
+	$stencil paint(list .cols = []) {
+	    .Go() { llOwnerSay(llList2CSV(.cols)); }
+	}
+	paint(Magic, PAL);
+	default { state_entry() { llOwnerSay(llList2CSV(PAL)); Magic.Go(); } }
+RESULT:
+	<0.823529, 0.705882, 0.549020>, <0.333333, 0.000000, 0.000000>
+	<0.823529, 0.705882, 0.549020>, <0.333333, 0.000000, 0.000000>

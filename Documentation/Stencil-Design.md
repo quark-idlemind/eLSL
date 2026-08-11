@@ -127,8 +127,13 @@ newDialog(Wizard, 0x100000);  // overrides .base
   at a store (D46).  That is a real difference from `$const`, which is a name
   for an expression and narrows nowhere -- and it is forced, because the value
   is substituted into the body, where `.col.x` must find a literal vector to
-  read from.  A constant with no literal form in the formal's type, such as
-  `(vector)"<1,2,3>"` -- a runtime string parse -- is refused (E4058).
+  read from.  The rule applies at EVERY DEPTH, not just to the formal itself:
+  a `vector` nested in a `list` formal is materialized as a literal vector with
+  narrowed components, so a colour palette --
+  `list .cols = [<210.0/255.0, 180.0/255.0, 140.0/255.0>]` -- is a legal default
+  and a legal argument.  A constant with no literal form in the formal's type,
+  such as `(vector)"<1,2,3>"` -- a runtime string parse -- is refused (E4058),
+  in a nested position as well as a top-level one.
 
 ### 3.4 Member access
 

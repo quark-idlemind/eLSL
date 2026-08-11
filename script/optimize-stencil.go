@@ -255,13 +255,11 @@ func stencilConstValue(e Expression, typ KeyWord) Expression {
 	if c := constEval(e); c != nil {
 		return c
 	}
-	if v := stencilSlotFold(e, typ); v != nil {
-		return v
-	}
-	if isConstant(e) {
-		return e
-	}
-	return nil
+	// No isConstant fallback: constEval's own first line is `if isConstant(e)
+	// { return e }`, so a third branch asking the same question is dead.  The
+	// two steps above are the whole rule -- fold it, else materialize it at
+	// the slot.
+	return stencilSlotFold(e, typ)
 }
 
 // stencilSlotFold materializes a constant that constEval declines to fold,
@@ -282,6 +280,12 @@ func stencilConstValue(e Expression, typ KeyWord) Expression {
 // Returns nil when the constant has no literal spelling in the formal's type --
 // `(vector)"<1,2,3>"`, whose string parse is a runtime conversion -- and the
 // caller reports it.
+//
+// It is RECURSIVE through stencilNarrowSlots, so a vector nested in a list
+// formal is materialized as a vector rather than handed to foldContainer
+// unnarrowed, which used to decline the whole container -- a colour palette,
+// `list .cols = [<210.0/255.0, 180.0/255.0, 140.0/255.0>]`, being the shape
+// that did not work (C73).
 func stencilSlotFold(e Expression, typ KeyWord) Expression {
 	switch typ {
 	case FLOAT:
@@ -290,15 +294,15 @@ func stencilSlotFold(e Expression, typ KeyWord) Expression {
 		}
 	case VECTOR:
 		if v, ok := unwrapExpr(e).(*Vector); ok {
-			return foldContainer(v.yy, stencilNarrowSlots([]Expression{v.X, v.Y, v.Z}), VECTOR)
+			return foldContainer(v.yy, stencilNarrowSlots([]Expression{v.X, v.Y, v.Z}, FLOAT), VECTOR)
 		}
 	case QUATERNION:
 		if q, ok := unwrapExpr(e).(*Quaternion); ok {
-			return foldContainer(q.yy, stencilNarrowSlots([]Expression{q.X, q.Y, q.Z, q.S}), QUATERNION)
+			return foldContainer(q.yy, stencilNarrowSlots([]Expression{q.X, q.Y, q.Z, q.S}, FLOAT), QUATERNION)
 		}
 	case LIST:
 		if l, ok := unwrapExpr(e).(*List); ok {
-			return foldContainer(l.yy, stencilNarrowSlots(l.Exprs), LIST)
+			return foldContainer(l.yy, stencilNarrowSlots(l.Exprs, 0), LIST)
 		}
 	case LLKEY:
 		// constTypecast deliberately leaves `(key)"..."` unfolded: a bare
@@ -312,18 +316,41 @@ func stencilSlotFold(e Expression, typ KeyWord) Expression {
 	return nil
 }
 
-// stencilNarrowSlots boundary-folds the elements of a container formal that are
-// themselves float32 slots, and leaves the rest for foldContainer's constEval.
+// stencilNarrowSlots materializes each element of a container formal at the
+// slot that element is, and leaves the rest for foldContainer's constEval.
+//
+// slot is the declared type shared by every element -- FLOAT for a vector or
+// rotation component, which is a float32 store -- or 0 for a list, whose
+// elements each carry their own type and are dispatched on it.  Elements go
+// back through stencilSlotFold rather than straight to foldFloatBoundary, and
+// that is the whole of the recursion: a *Vector element of a list re-enters
+// the VECTOR arm and comes back a literal, where before it reached
+// foldContainer's constEval unnarrowed and killed the container (C73).
+// Rewrite's *Vector/*Quaternion/*List arms get the same recursion for free
+// from the Walk they sit in; this is a flat loop, so it recurses itself.
+//
+// Depth is bounded by the value's own nesting, and a list may not contain a
+// list (isConstant), so the recursion is two levels in practice.
+//
 // The originals are not touched: an argument may be a $const's own value node,
-// shared with every other use of that const.
-func stencilNarrowSlots(elems []Expression) []Expression {
+// shared with every other use of that const.  An element that needs no
+// narrowing is COPIED rather than passed through, because foldContainer
+// reparents everything it is handed, and a shared node must not end up with a
+// Parent pointing at a container that is not in the AST.  cloneExpr copies
+// constants and returns anything else unchanged, which is exactly the set that
+// reaches reparent as a leaf.
+func stencilNarrowSlots(elems []Expression, slot KeyWord) []Expression {
 	out := make([]Expression, len(elems))
 	for i, e := range elems {
-		if fc := foldFloatBoundary(e); fc != nil {
-			out[i] = fc
+		typ := slot
+		if typ == 0 {
+			typ = e.GetType()
+		}
+		if v := stencilSlotFold(e, typ); v != nil {
+			out[i] = v
 			continue
 		}
-		out[i] = e
+		out[i] = cloneExpr(e)
 	}
 	return out
 }

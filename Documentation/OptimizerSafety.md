@@ -1343,7 +1343,13 @@ be made field-aware:
   constant EXPRESSIONS, to be materialized as literals before they are bound
   (`stencilSlotFold`).  That materialization is what this fold reads: an
   unfolded `<210.0/255.0, 1.0, 1.0>` substituted here has no component for
-  `constEval` to find.
+  `constEval` to find.  It is RECURSIVE (C73): a container element is
+  materialized at its own slot, so a vector inside a `list` formal is a literal
+  vector too, and the value bound is a literal all the way down.  The
+  materializer still ends every container at `foldContainer`, whose `isConstant`
+  gate carries the per-kind element rules, so making it deeper does not make it
+  wider -- `[(vector)"<1,2,3>"]` is still refused, exactly as the bare
+  `(vector)"<1,2,3>"` is.
 
 - **A `$const` component read (`scope.go` `lookupConstComponent`)** is the same
   constraint one step earlier.  A `$const` is not a variable, so `V.x` on a

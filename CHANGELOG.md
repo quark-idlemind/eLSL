@@ -342,6 +342,15 @@ SL's own compiler, turned out to be wrong.
   where SL narrows.  A `(key)"..."` argument keeps its cast, since that is what
   keeps its type.
 
+  The narrowing goes all the way down, so a colour palette -- the shape that
+  makes the feature worth having -- is a legal default and a legal argument:
+
+  ```
+  $stencil paint(list .cols = [<210.0/255.0, 180.0/255.0, 140.0/255.0>]) {
+      .Go() { llSetColor(llList2Vector(.cols, 0), ALL_SIDES); }
+  }
+  ```
+
   What still reports is a constant with no literal form at all --
   `(vector)"<1,2,3>"` is a runtime string parse -- and E4058/E4043 now say
   "must be a compile-time constant" rather than denying that the author wrote a

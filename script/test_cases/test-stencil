@@ -230,6 +230,21 @@ INPUT:
 ERROR:
 	stencil argument for .a must be a compile-time constant
 
+NAME:	stencil-nested-arg-without-a-literal
+// C73 made the materializer recursive, so the same constant with no literal
+// form has to keep reporting from the ELEMENT position it now reaches.  A
+// recursion that widened the acceptance instead of deepening it would emit
+// `[(vector)"<1,2,3>"]` into the stamped body, where the string parse happens
+// at run time and `.cols` is not the literal list the formal promises.
+INPUT:
+	$stencil d(list .a) {
+		integer .A;
+	}
+	d(One, [(vector)"<1,2,3>", 1]);
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	stencil argument for .a must be a compile-time constant
+
 NAME:	stencil-arg-type-mismatch
 INPUT:
 	$stencil d(integer .a) {
