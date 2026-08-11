@@ -1,0 +1,158 @@
+// negateComparison and NaN (C70).
+//
+// `!(A op B)` is `(A neg B)` only where NaN cannot arise.  IEEE-754 makes every
+// ordered comparison involving NaN false, so with A NaN both `A <= B` and
+// `A > B` are 0 while `!(A <= B)` is 1 -- complementing the operator loses the
+// case.  The four ordered operators are therefore restricted to INTEGER
+// operands, which have no NaN; the second case below pins that they keep the
+// rewrite, since that is the common one.
+//
+// RESULT is what makes this bite.  Before the fix the four ordered legs of the
+// first case printed nothing at all, and the emptied-$warn-branch case lost its
+// else arm -- the same rewrite reached through invertEmptyThen (C47).
+
+NAME:	an ordered float comparison under ! keeps its !
+INPUT:
+	default {
+	    state_entry() {
+	        float n = $NaN;
+	        if (!(n <  1.0)) llOwnerSay("LT");
+	        if (!(n >  1.0)) llOwnerSay("GT");
+	        if (!(n <= 1.0)) llOwnerSay("LE");
+	        if (!(n >= 1.0)) llOwnerSay("GE");
+	        if (!(n == 1.0)) llOwnerSay("EQ");
+	        if (!(n != 1.0)) llOwnerSay("NE");
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	float __NaN;
+
+	default {
+	    state_entry() {
+	        __NaN = (float)"nan";
+	        float n = __NaN;
+	        if (!(n < 1)) {
+	            llOwnerSay("LT");
+	        }
+	        if (!(n > 1)) {
+	            llOwnerSay("GT");
+	        }
+	        if (!(n <= 1)) {
+	            llOwnerSay("LE");
+	        }
+	        if (!(n >= 1)) {
+	            llOwnerSay("GE");
+	        }
+	        if (n != 1) {
+	            llOwnerSay("EQ");
+	        }
+	        if (n == 1) {
+	            llOwnerSay("NE");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	LT
+	GT
+	LE
+	GE
+	EQ
+	done
+
+// An integer comparison has no NaN, so the complement stands and the `!`
+// disappears.  This is the case the rewrite exists for.
+NAME:	an integer comparison under ! is still complemented
+INPUT:
+	default {
+	    state_entry() {
+	        integer i = $no_fold(4);
+	        if (!(i <  1)) llOwnerSay("LT");
+	        if (!(i >  1)) llOwnerSay("GT");
+	        if (!(i <= 1)) llOwnerSay("LE");
+	        if (!(i >= 1)) llOwnerSay("GE");
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i = 4;
+	        if (i >= 1) {
+	            llOwnerSay("LT");
+	        }
+	        if (i <= 1) {
+	            llOwnerSay("GT");
+	        }
+	        if (i > 1) {
+	            llOwnerSay("LE");
+	        }
+	        if (i < 1) {
+	            llOwnerSay("GE");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	LT
+	LE
+	done
+
+// The route C47 opened: CheckWarns empties the then-branch and invertEmptyThen
+// builds the `!`, which fixNotPrefix used to fold into `n > 1`.  With a NaN
+// condition that dropped the else arm on the floor.
+NAME:	an emptied warn branch over a float comparison keeps its !
+INPUT:
+	default {
+	    state_entry() {
+	        float n = $NaN;
+	        if (n <= 1.0) $warn("dead"); else llOwnerSay("ELSE ran");
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	float __NaN;
+
+	default {
+	    state_entry() {
+	        __NaN = (float)"nan";
+	        float n = __NaN;
+	        if (!(n <= 1)) {
+	            llOwnerSay("ELSE ran");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	ELSE ran
+	done
+
+// The other half of the same contract: the complement has to preserve the
+// VALUE, not just the truth.  List `==` is true-iff-equal-length (0 or 1) but
+// list `!=` is the length DIFFERENCE, so `!(a == b)` is 1 where `a != b` is 3.
+// The reverse direction is sound and is kept: `!(a != b)` is 1 exactly when the
+// difference is 0, which is what `a == b` returns.
+NAME:	list == under ! keeps its ! because != is a length difference
+INPUT:
+	default {
+	    state_entry() {
+	        list a = llParseString2List("x|y|z", ["|"], []);
+	        list b = [];
+	        integer d = !(a == b);
+	        integer e = !(a != b);
+	        llOwnerSay((string)d + " " + (string)e);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        list a = llParseString2List("x|y|z", (list)"|", []);
+	        list b = [];
+	        integer d = !(a == b);
+	        integer e = a == b;
+	        llOwnerSay((string)d + " " + (string)e);
+	    }
+	}
+RESULT:
+	1 0

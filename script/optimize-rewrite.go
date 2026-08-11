@@ -483,11 +483,42 @@ func optimizeTypecast(t *Typecast) bool {
 	return false
 }
 
-// negateComparison returns the logical complement of op such that
-// !(A op B) == (A neg B) for all A, B.  Returns ok=false for operators
-// without a simple complement (&&, ||, arithmetic, etc.).
-func negateComparison(op KeyWord) (KeyWord, bool) {
-	switch op {
+// negateComparison returns the logical complement of b's operator, such that
+// `!(A op B)` and `(A neg B)` are the same VALUE -- not merely the same truth --
+// for every A and B the operand types admit.  Returns ok=false for operators
+// without such a complement (&&, ||, arithmetic, etc.) and for the two operand
+// shapes where the identity does not hold:
+//
+//   - An ORDERED comparison (<, <=, >, >=) with a FLOAT operand.  IEEE-754 makes
+//     every ordered comparison involving NaN false, so with A NaN both `A <= B`
+//     and `A > B` are 0 while `!(A <= B)` is 1 -- the complement loses the case
+//     entirely.  NaN is reachable in eLSL by $NaN, llSqrt of a negative,
+//     llAsin(2) and llPow(-1.0, 0.5), so this is not a theoretical operand.
+//     Restricting the four ordered operators to INTEGER operands -- which have no
+//     NaN -- keeps the rewrite for the common case and is the widest sound rule
+//     available without value-range analysis: one non-NaN operand does not help,
+//     because it is the OTHER operand being NaN that breaks the identity (C70).
+//
+//   - `==` on LIST operands.  List `==` is true-iff-equal-length (0 or 1) but
+//     list `!=` is the length DIFFERENCE, so `!(A == B)` is 1 where `A != B` is
+//     3.  Equally true in a condition, different as a value.  The reverse
+//     direction is sound and is kept: `!(A != B)` is 1 exactly when the length
+//     difference is 0, which is what `A == B` returns.  Same list-comparison
+//     asymmetry isBoolBinop records.
+func negateComparison(b *Binop) (KeyWord, bool) {
+	switch b.Op {
+	case EQ:
+		if b.Left.GetType() == LIST || b.Right.GetType() == LIST {
+			return 0, false
+		}
+		return NEQ, true
+	case NEQ:
+		return EQ, true
+	}
+	if b.Left.GetType() != INTEGER || b.Right.GetType() != INTEGER {
+		return 0, false
+	}
+	switch b.Op {
 	case '<':
 		return GEQ, true
 	case '>':
@@ -496,10 +527,6 @@ func negateComparison(op KeyWord) (KeyWord, bool) {
 		return '>', true
 	case GEQ:
 		return '<', true
-	case EQ:
-		return NEQ, true
-	case NEQ:
-		return EQ, true
 	}
 	return 0, false
 }
@@ -522,7 +549,7 @@ func fixNotPrefix(t *Prefix) bool {
 		return true
 	}
 	if b, ok := right.(*Binop); ok {
-		if neg, ok := negateComparison(b.Op); ok {
+		if neg, ok := negateComparison(b); ok {
 			b.Op = neg
 			return Replace(t, b)
 		}

@@ -2332,7 +2332,11 @@ equality comparison so LSL sees only valid syntax:
 | `!rot`   | `rot == <0,0,0,1>`     |
 
 Negated comparisons (`!(a < b)`) are simplified to their complement
-(`a >= b`).
+(`a >= b`).  The four ordered operators are complemented only for INTEGER
+operands: a float can be NaN, and every ordered comparison with a NaN operand is
+false, so `!(n <= 1.0)` is TRUE where `n > 1.0` is false.  `!(a == b)` becomes
+`a != b` for every type but `list`, whose `!=` is a length difference rather
+than a 0/1 value.  Where the complement is refused the `!` is simply kept.
 
 When an `if/else` has a negated condition, the branches are swapped and the
 `!` is dropped, saving one bytecode instruction:

@@ -2045,6 +2045,48 @@ initializer, so a `$NaN` read that was a forward reference would report E3014
 against a name the author never wrote.  Regressions:
 `test-nonfinite-constants`.
 
+### Complementing a comparison operator needs a NaN-free and 0/1-valued operator pair (C70)
+
+`negateComparison` (`optimize-rewrite.go`) answers one question for
+`fixNotPrefix`: which operator makes `(A neg B)` the same as `!(A op B)`, so the
+`!` can be deleted.  Its contract is the same VALUE, not merely the same truth,
+for every A and B the operand types admit -- `fixNotPrefix` fires wherever a `!`
+appears, and `integer d = !(a == b);` is not a condition.  Two operand shapes
+fail it, and both used to be rewritten:
+
+**Ordered comparison with a FLOAT operand.**  IEEE-754 makes every ordered
+comparison involving NaN false, so with `n` NaN both `n <= 1.0` and `n > 1.0`
+are 0 while `!(n <= 1.0)` is 1.  Complementing the operator does not negate the
+expression; it loses the NaN case entirely.  All four of `<`, `<=`, `>`, `>=`
+are affected, and they are now restricted to INTEGER operands, which have no
+NaN.  This is the same rule E3 applies to the `a == a -> 1` self-compare fold,
+and the same reachability argument carries it: NaN arrives from `$NaN`, from
+`llSqrt` of a negative, from `llAsin(2)` and from `llPow(-1.0, 0.5)`.
+
+INTEGER-only is the widest sound rule available without value-range analysis.
+Allowing a provably-non-NaN operand to stand in for one side does not help: it
+is the OTHER operand being NaN that breaks the identity, so both would have to
+be proven non-NaN, and a comparison of two constants has already folded.
+
+**`==` on LIST operands.**  A list `==`/`!=` is not a 0/1 boolean (see that
+entry in section 3): `==` is true-iff-equal-length but `!=` is the length
+DIFFERENCE, so `!(a == b)` is 1 where `a != b` is 3.  Equally true in a
+condition, different as a value.  `EQ -> NEQ` is therefore refused for lists.
+The reverse direction is kept and is sound: `!(a != b)` is 1 exactly when the
+difference is 0, which is what `a == b` returns.
+
+`fixNotPrefix` bails to source form on a refusal -- the `!` simply stays -- and
+that costs nothing measurable: the 157 compiling files of the `src.lsl` corpus
+emit byte-identical output before and after.  The `!` it leaves is legal LSL
+without further lowering, because a comparison's result is INTEGER.
+
+`invertEmptyThen` (C47) reaches this through `fixNotPrefix` and inherited the
+defect: an emptied `$warn` then-branch over a float comparison shipped
+`if (n > 1)` and dropped the else arm.  Nothing in that pass needed changing --
+fixing the root fixed both the in-loop and the after-the-loop caller, which is
+the point of having one.  Regressions: `test-not-compare-nan` (RESULT legs on
+`$NaN`, plus the integer case that pins the rewrite still firing).
+
 ## 4. Constancy Checks on Both Sides
 
 Every `HasBinop` implementation in `types.go` (`Vector.Binop`,
