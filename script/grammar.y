@@ -38,34 +38,31 @@ func setScope(yyVAL *yySymType, yylex yyLexer, yy []yySymType) *yyLex {
 	return lex
 }
 
-// switchAt moves a Switch's reported position onto the keyword that introduced
-// it.  switch_cases builds the node out of its FIRST CASE, whose position comes
-// from the empty `startscope` production -- the line of the body's '{', and an
-// uninitialized column that printed as 0 -- while every diagnostic reported at
-// a Switch names the keyword ($returnSwitch, "unexpanded switch") (T13).
+// posAt moves a node's reported position onto the keyword that introduced it.
+// Exactly two nodes need it, and for one reason: a *Case is built from the
+// empty `startscope` production that opens its scope, and switch_cases builds
+// the *Switch out of its FIRST CASE, so both take their position from that
+// production -- the line of the switch body's '{', and an uninitialized column
+// that printed as 0.  Every diagnostic reported at a Switch names the keyword
+// instead ($returnSwitch, "unexpanded switch") (T13), and E3005 ("two default
+// cases") named neither the line nor the column of the duplicate it is about
+// until a Case did too (C44).
 //
 // Only the position moves.  Replacing the whole yySymType would also move the
-// scope, and Switch.Expand registers the `__sw__` temporary in s.yy.scope; that
-// is the first case's scope, which is where it has always gone.
-func switchAt(s *Switch, kw yySymType) {
-	s.yy.file = kw.file
-	s.yy.line = kw.line
-	s.yy.column = kw.column
-}
-
-// caseAt does for a *Case what switchAt does for a *Switch: the node is built
-// from the empty `startscope` that opens its scope, so without this it reports
-// at the switch body's '{' with an uninitialized column, and E3005 ("two
-// default cases") names neither the line nor the column of the duplicate it is
-// about (C44).
+// scope, and the scope has to stay the one startscope opened: Switch.Expand
+// registers the `__sw__` temporary in s.yy.scope, Case.AsBlock builds the
+// lowered Block out of c.yy with the scope included, and Errorf reads
+// yy.scope.stencilInstance() for the stamp attribution.
 //
-// Only the position moves, for the same reason as switchAt: Case.AsBlock builds
-// the lowered Block out of c.yy, scope included, and that scope is the one
-// startscope opened.
-func caseAt(c *Case, kw yySymType) {
-	c.yy.file = kw.file
-	c.yy.line = kw.line
-	c.yy.column = kw.column
+// data and index are deliberately not moved either, and that costs nothing
+// because they are dead.  Errorf carries them into Error as Input/Index, and
+// their only reader is the source-excerpt branch of Error.String, which builds
+// loc out of them and then clears loc unconditionally before printing.
+func posAt(n Node, kw yySymType) {
+	yy := n.YYp()
+	yy.file = kw.file
+	yy.line = kw.line
+	yy.column = kw.column
 }
 
 type primName struct {
@@ -1240,10 +1237,10 @@ startscope
 		//
 		// Deliberate, not an oversight.  The two nodes built over a startscope
 		// -- *Switch and *Case -- both move their position onto the keyword
-		// that introduced them (switchAt, caseAt), so no diagnostic reads the
-		// stale column.  Assigning yyDollar[0].column here instead would only
-		// make it deterministically the switch body's '{', which is no closer
-		// to the case the message is about.
+		// that introduced them (posAt), so no diagnostic reads the stale
+		// column.  Assigning yyDollar[0].column here instead would only make it
+		// deterministically the switch body's '{', which is no closer to the
+		// case the message is about.
 		yyVAL.file = yyDollar[0].file
 		yyVAL.line = yyDollar[0].line
 		$$ = yylex.(*yyLex).newScope()
@@ -1654,7 +1651,7 @@ statement
 	{
 		setScope(&yyVAL, yylex, yyDollar).popScope()
 		$4.Mode = $2
-		switchAt($4, yyDollar[2])
+		posAt($4, yyDollar[2])
 		$$ = yyDollar[2].newBlock([]Statement{$4})
 	}
 	| startscope switch '(' expression ')' '{' switch_cases '}'
@@ -1666,7 +1663,7 @@ statement
 		setScope(&yyVAL, yylex, yyDollar).popScope()
 		$7.Expr = $4
 		$7.Mode = $2
-		switchAt($7, yyDollar[2])
+		posAt($7, yyDollar[2])
 		$$ = yyDollar[2].newBlock([]Statement{$7})
 	}
 	| FOR lvalue '=' range
@@ -1796,7 +1793,7 @@ switch_case
 			Exprs:      $3.Exprs,
 			Statements: $5,
 		}
-		caseAt(c, yyDollar[2])
+		posAt(c, yyDollar[2])
 		$$ = c
 	}
 	| startscope switch_default ':' statements
@@ -1806,7 +1803,7 @@ switch_case
 			yy:         yyDollar[1],
 			Statements: $4,
 		}
-		caseAt(c, yyDollar[2])
+		posAt(c, yyDollar[2])
 		$$ = c
 	}
 	;
