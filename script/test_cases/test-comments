@@ -13,3 +13,32 @@ INPUT:
 	// //@ not a special line
 OUTPUT:
 
+// A "//@" line is special when its "//" starts at column 0, which the lexer
+// decides by asking whether the column is 2 once it has read them.  The column
+// was recomputed from the whole buffer after any comment, so it was 1 rather
+// than 0 at the start of a line that followed one, the check saw 3, and every
+// magic line after the first comment in a file was silently eaten (U19).  That
+// is the shape elslhelper produces: a -c compile puts the original source in a
+// block of "//" lines, so a magic line below it stopped surviving the next
+// compile.  26 of the 618 reference-corpus scripts recovered a magic line.
+NAME:	comment-special-after-a-line-comment
+INPUT:
+	// an ordinary comment
+	//@ a special line
+OUTPUT:
+	//@ a special line
+
+NAME:	comment-special-after-a-block-comment
+INPUT:
+	/* an ordinary comment */
+	//@ a special line
+OUTPUT:
+	//@ a special line
+
+// The boundary in the other direction: the rule is "at column 0", not "first
+// thing on the line", and it is unchanged.
+NAME:	comment-special-indented
+INPUT:
+	 //@ not at the start of a line
+OUTPUT:
+

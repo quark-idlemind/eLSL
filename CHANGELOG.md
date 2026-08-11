@@ -169,6 +169,27 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **A comment no longer moves the column every diagnostic on that line
+  reports**, and a `//@` line below a comment is no longer eaten.  The lexer
+  skips a comment by jumping over it rather than reading it character by
+  character, and it then recomputed the column from the whole file -- which is
+  the column at EOF, 1 for any file ending in a newline:
+
+  ```lsl
+  /* c */ integer x = "a";     // was reported at column 2, is at column 8
+  ```
+
+  Two things followed from it.  Every diagnostic on a line holding a comment
+  was short by the width of everything before it, which is long-standing and
+  affects `E1005`, `E1037`, `E3005` and `E4040` alike.  And the test for a
+  magic `//@` line is "the column is 2 once `//` has been read", so after the
+  first `//` comment in a file no `//@` line was recognised: it was skipped as
+  an ordinary comment and dropped from the output.  That is exactly what a `-c`
+  compile produces -- the original source as a block of `//` lines -- so a
+  magic line below it did not survive the next compile.  26 of the 618
+  reference-corpus scripts get a `//@` line back; nothing else in their emitted
+  code changes.
+
 - **`--elides` no longer crashes on a source that does not parse.**  A failed
   parse produces no script, and the elides report walked it anyway, so
 

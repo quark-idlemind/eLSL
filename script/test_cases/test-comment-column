@@ -1,0 +1,81 @@
+// A comment must not move the column a diagnostic reports for the tokens that
+// follow it.  The lexer skips a comment by jumping the buffer pointer past it
+// rather than by reading it a character at a time, and it then recomputed the
+// column from the WHOLE buffer -- which is the column at EOF, 1 for any file
+// ending in a newline -- instead of from the current position.  So every
+// diagnostic on a line holding a comment came out short by the width of
+// everything before it on that line (U19).
+//
+// The convention being pinned is a 0-based byte offset into the line, with a
+// tab counted as one column; it is the same one E1037, E1005, E3005 and E4040
+// use, so these cases are worth as much to them as to E2004.
+//
+// The error text is the same in every case, so each case is doing its work
+// through the POSITION alone: get the column wrong and the substring does not
+// match.
+
+NAME:	a comment at the start of a line does not move the token after it
+INPUT:
+	integer g;
+	    /* c */ integer x = "a";
+	default { state_entry() { } }
+ERROR:
+	:2:12 E2004
+
+NAME:	a comment in the middle of a line does not move the token after it
+INPUT:
+	integer g;
+	integer y; /* c */ integer x = "a";
+	default { state_entry() { } }
+ERROR:
+	:2:19 E2004
+
+NAME:	a token after a comment that spans lines is placed in its own line
+// The line count is the other half of eatTo's bookkeeping and was always
+// right; what was wrong is the column within line 3.
+INPUT:
+	integer g;
+	/* a
+	   b */ integer x = "a";
+	default { state_entry() { } }
+ERROR:
+	:3:8 E2004
+
+NAME:	three comments on one line each move the token by their own width
+INPUT:
+	integer g;
+	/*a*/ /*bb*/  /*ccc*/ integer x = "a";
+	default { state_entry() { } }
+ERROR:
+	:2:22 E2004
+
+NAME:	a line comment leaves the next line starting at column 0
+// eatTo consumes the newline as well, so this case says the fix does not
+// merely add a constant: the column has to come back to 0 here.
+INPUT:
+	// leading line comment
+	integer x = "a";
+	default { state_entry() { } }
+ERROR:
+	:2:0 E2004
+
+NAME:	a tab is one column, before and after a comment
+// The convention counts bytes, not display positions, so the tab in front of
+// the comment and the tab after it are worth one column each.
+INPUT:
+	integer g;
+		/* c */	integer x = "a";
+	default { state_entry() { } }
+ERROR:
+	:2:9 E2004
+
+NAME:	a comment on the first line of the file counts from the start of the buffer
+// The boundary case, and the one that says why the column is computed and not
+// patched: on line 1 there is no newline to count from, so a fix that
+// subtracts one from a whole-buffer measurement lands one column short here
+// while looking right everywhere else.
+INPUT:
+	/* c */ integer x = "a";
+	default { state_entry() { } }
+ERROR:
+	:1:8 E2004

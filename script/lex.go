@@ -1629,16 +1629,29 @@ func findCol(data []byte) int {
 	return len(data) - j
 }
 
+// syncCol recomputes x.col from x.i, for a reader that has jumped over a run of
+// bytes instead of calling get() for each of them.  A column is the number of
+// bytes of the current line already consumed -- the 0-based column of the next
+// character -- which is the invariant _get maintains one byte at a time and
+// what a token's reported position is taken from.
+//
+// A bulk move used to reset x.col from the WHOLE buffer, which is the column at
+// EOF -- 1 for any file ending in a newline -- so every diagnostic on a line
+// following a comment came out short by the width of everything before it on
+// that line (U19).
+func (x *yyLex) syncCol() {
+	x.col = x.i - bytes.LastIndexByte(x.data[:x.i], '\n') - 1
+}
+
 // returns everthing up to s and then moves the pointer past s.
 func (x *yyLex) eatTo(s string) (string, bool) {
 	start := x.i
 	i := bytes.Index(x.data[x.i:], []byte(s))
 	if i < 0 {
 		r := x.data[x.i:]
-		x.col = 0
 		x.line += bytes.Count(x.data[:x.i], []byte{'\n'})
 		x.i = len(x.data)
-		x.col = findCol(x.data)
+		x.syncCol()
 		return string(r), false
 	}
 	x.line += bytes.Count(x.data[start:x.i+i], []byte{'\n'})
@@ -1647,7 +1660,7 @@ func (x *yyLex) eatTo(s string) (string, bool) {
 	for range []byte(s) {
 		x.get()
 	}
-	x.col = findCol(x.data)
+	x.syncCol()
 	return r, true
 }
 
