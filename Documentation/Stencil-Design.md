@@ -140,7 +140,21 @@ newDialog(Wizard, 0x100000);  // overrides .base
   `string` and from `key`, and from nothing else -- so `(key)1` and
   `(key)<1,2,3>` are refused (E4068 as an argument, E4067 as a default) rather
   than materialized into every stamp.  A bare string argument is still accepted
-  and coerced, as 3.2 says.
+  and coerced, as 3.2 says.  The same holds for a `(key)` cast as an ELEMENT of
+  a `list` formal -- `[(key)"...", 1]` binds and `[(key)1]` is refused, on the
+  same test -- so the two positions admit exactly the same set.
+- A constant that SL cannot evaluate is refused, and says so.  `1.0 / 0.0` is a
+  compile-time constant, and it is a runtime Math Error in SL; the source form
+  is what reproduces that error, so the value cannot be folded, and the refusal
+  reports the fault (E4071 as an argument, E4070 as a default) rather than
+  claiming the argument is not constant.  A fault in a component or a list
+  element reads the same way.
+- Two constants a `$const` accepts are still refused, and deliberately: a
+  negated container (`-<1,2,3>`), because a folded `-0.0` component has no
+  settled spelling and would print a bare `-0`; and an arithmetic overflow to
+  infinity (`1e30 * 1e30`), because LSL has no Infinity literal and the rule
+  against folding to a non-finite value belongs to the float folder rather than
+  to stencils.  Both report E4058/E4043.
 
 ### 3.4 Member access
 

@@ -286,6 +286,116 @@ INPUT:
 ERROR:
 	default for stencil formal .k casts vector to key; LSL casts to key only from string
 
+NAME:	stencil-list-illegal-key-cast
+// C77 made a LEGAL `(key)` cast bind as a list element, which makes the
+// illegal one the neighbouring mistake -- so the cast message has to reach
+// inside the container too, or the shape next door to the one that now works
+// is answered with "not a compile-time constant", which is the very complaint
+// C74's message exists to answer.
+INPUT:
+	$stencil d(list .l = []) {
+		.Go() { llOwnerSay(llList2CSV(.l)); }
+	}
+	d(One, [(key)1, 2]);
+	default { state_entry() { One.Go(); } }
+ERROR:
+	stencil argument for .l casts integer to key; LSL casts to key only from string
+
+NAME:	stencil-arg-divide-by-zero
+// C77: `1.0 / 0.0` IS a compile-time constant.  What it is not is a VALUE --
+// SL raises a Math Error when the division runs, which is why the fold is
+// refused (Round 133) and why the refusal must not be reported as a
+// non-constant.  A $const of the same text says "divide by 0" (E9101) and this
+// is the same fact about the same text.
+//
+// foldFloatBoundary returns nil for both refusals alike; evalFloatWide is what
+// knows which, and the message now asks it.
+INPUT:
+	$stencil d(float .f = 1.0) {
+		.Go() { llOwnerSay((string).f); }
+	}
+	d(One, 1.0 / 0.0);
+	default { state_entry() { One.Go(); } }
+ERROR:
+	stencil argument for .f faults at runtime in SL: divide by 0
+
+NAME:	stencil-default-divide-by-zero
+// The default is checked at the DECLARATION, by checkStencil, under its own
+// code -- so it needs its own evidence that it reports the fault and not the
+// constancy.
+INPUT:
+	$stencil d(float .f = 1.0 / 0.0) {
+		.Go() { llOwnerSay((string).f); }
+	}
+	d(One);
+	default { state_entry() { One.Go(); } }
+ERROR:
+	default for stencil formal .f faults at runtime in SL: divide by 0
+
+NAME:	stencil-component-divide-by-zero
+// The fault is looked for below the top level, because a formal is refused for
+// a component that faults exactly as for a scalar that does.  A component also
+// proves the search is not simply "is the whole argument a faulting float":
+// this argument is a vector.
+INPUT:
+	$stencil d(vector .v = <1,1,1>) {
+		.Go() { llOwnerSay((string).v); }
+	}
+	d(One, <1.0 / 0.0, 0.0, 0.0>);
+	default { state_entry() { One.Go(); } }
+ERROR:
+	stencil argument for .v faults at runtime in SL: divide by 0
+
+NAME:	stencil-divide-by-zero-among-non-constants
+// The other side of that search: when the argument is not constant ANYWAY, the
+// non-constant part is the first thing to fix and the division must not be
+// reported over it.  isConstExpr -- the $const rule a formal is promised to
+// obey -- is the gate, so the honest message is claimed only when the fault is
+// the whole story.
+INPUT:
+	integer x;
+	$stencil d(vector .v = <1,1,1>) {
+		.Go() { llOwnerSay((string).v); }
+	}
+	d(One, <1.0 / 0.0, (float)x, 0.0>);
+	default { state_entry() { One.Go(); } }
+ERROR:
+	stencil argument for .v must be a compile-time constant
+
+NAME:	stencil-negated-container-still-refused
+// C77 item 1, deliberately NOT accepted, pinned so it cannot be accepted by
+// accident.  `-<1,2,3>` is a *Prefix over a container, and folding it means
+// negating the components, which means deciding how a folded `-0.0` component
+// is SPELLED: FloatConstant.String tests `f.Val < 0`, false for negative zero,
+// so it would fall to formatFloat and print a bare `-0` -- the paste hazard
+// C71 fixed for `-1e3000`.  The optimizer folds `-<0,1,2>` nowhere else
+// either, so the decision is project-wide and not a stencil's to make.  A
+// wrong value is worse than a refusal.
+INPUT:
+	$stencil d(vector .v = <1,1,1>) {
+		.Go() { llOwnerSay((string).v); }
+	}
+	d(One, -<1.0, 2.0, 3.0>);
+	default { state_entry() { One.Go(); } }
+ERROR:
+	stencil argument for .v must be a compile-time constant
+
+NAME:	stencil-overflow-to-infinity-still-refused
+// C77 item 3, also deliberately NOT accepted.  1e30*1e30 is finite as a double
+// and overflows only at the float32 store, and the rule that the optimizer
+// must not fold to a non-finite (reference_float_special_formatting) predates
+// C46's ability to spell 1e3000 in a body -- so accepting it is a decision
+// about foldFloatBoundary and every one of its callers, not about stencils.
+// Pinned here so the acceptance cannot arrive as a side effect.
+INPUT:
+	$stencil d(float .f = 1.0) {
+		.Go() { llOwnerSay((string).f); }
+	}
+	d(One, 1e30 * 1e30);
+	default { state_entry() { One.Go(); } }
+ERROR:
+	stencil argument for .f must be a compile-time constant
+
 NAME:	stencil-arg-type-mismatch
 INPUT:
 	$stencil d(integer .a) {

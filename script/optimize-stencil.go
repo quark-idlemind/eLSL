@@ -162,6 +162,8 @@ func checkStencil(st *Stencil) (ok bool) {
 			if v := stencilConstValue(f.Default, f.Type); v == nil {
 				if src, isCast := illegalKeyCast(f.Default); isCast {
 					bad(&f.yy, E4067, "default for stencil formal %s casts %v to key; LSL casts to key only from string", f.Name, src)
+				} else if why := stencilFloatFault(f.Default); why != "" {
+					bad(&f.yy, E4070, "default for stencil formal %s faults at runtime in SL: %s", f.Name, why)
 				} else {
 					bad(&f.yy, E4043, "default for stencil formal %s must be a compile-time constant", f.Name)
 				}
@@ -306,23 +308,95 @@ func stencilSlotFold(e Expression, typ KeyWord) Expression {
 		}
 	case LIST:
 		if l, ok := unwrapExpr(e).(*List); ok {
-			return foldContainer(l.yy, stencilNarrowSlots(l.Exprs, 0), LIST)
+			return stencilFoldList(l.yy, stencilNarrowSlots(l.Exprs, 0))
 		}
 	case LLKEY:
-		// constTypecast deliberately leaves `(key)"..."` unfolded: a bare
-		// string would drop the key tag that type-strict list ops rely on.
 		// There is nothing to materialize -- a key has no components, so the
-		// cast substitutes as written -- only two tests to make: the operand
-		// is constant, AND the cast is one LSL has (keyCastLegal).  isConstExpr
-		// answers the first question only, and a cast that does not exist is
-		// not made acceptable by having a constant operand: `(key)1` used to be
-		// refused here and was then emitted verbatim into every stamp, where
-		// SL's own compiler rejects it (C74).
-		if tc, ok := unwrapExpr(e).(*Typecast); ok && tc.Type == LLKEY && keyCastLegal(tc) && isConstExpr(tc) {
+		// cast substitutes as written -- only the two tests stencilKeyCast
+		// makes.
+		if tc := stencilKeyCast(e); tc != nil {
 			return tc
 		}
 	}
 	return nil
+}
+
+// stencilKeyCast returns e as the `(key)` cast a formal may be bound to, or
+// nil.
+//
+// constTypecast deliberately leaves `(key)"..."` unfolded: a bare string would
+// drop the key tag that type-strict list ops rely on.  So the cast itself is
+// the bound value, and there are two tests to make: the operand is constant,
+// AND the cast is one LSL has (keyCastLegal).  isConstExpr answers the first
+// question only, and a cast that does not exist is not made acceptable by
+// having a constant operand: `(key)1` used to be accepted here and was then
+// emitted verbatim into every stamp, where SL's own compiler rejects it (C74).
+func stencilKeyCast(e Expression) *Typecast {
+	if tc, ok := unwrapExpr(e).(*Typecast); ok && tc.Type == LLKEY &&
+		keyCastLegal(tc) && isConstExpr(tc) {
+		return tc
+	}
+	return nil
+}
+
+// stencilFoldList rebuilds the value of a LIST formal from elements each
+// already materialized at its own slot, or returns nil for an element that has
+// no such value.
+//
+// It is foldContainer's list case with one element rule widened: a legal
+// `(key)"..."` cast stands as itself, which foldContainer cannot allow because
+// its gate is `isConstant` and `isConstant` declines every *Typecast (the arm
+// is commented out in types_util.go).  That predicate is consulted by every
+// pass in the compiler and widening it to admit casts is a far larger change
+// than this one question needs -- so the stencil path carries its own element
+// rule and leaves isConstant alone (C77).
+//
+// Widening it here is safe in the one way that matters: the AST this produces
+// already exists.  `$const L = [(key)"...", 1];` is accepted today and
+// ExpandConst substitutes that same List-holding-a-Typecast at every use of L,
+// so no pass downstream meets a shape it does not already meet.  What the
+// stencil adds is that the value is materialized into every instantiation --
+// which is exactly why the cast has to be checked (keyCastLegal) rather than
+// merely constant, and why the check is the same one the top-level key arm
+// makes.  The two ends of that arm disagreed before this: `d(M, (key)"...")`
+// bound and `d(M, [(key)"...", 1])` did not.
+//
+// Every other element rule is unchanged and still comes from isConstant, which
+// is why a list cannot hold a list and why `[(vector)"<1,2,3>"]` is still
+// refused.
+func stencilFoldList(yy yySymType, elems []Expression) Expression {
+	folded := make([]Expression, len(elems))
+	for i, e := range elems {
+		v := constEval(e)
+		if v == nil {
+			// constEval folds no cast to key at all (constTypecast has no
+			// LLKEY target arm), so a key element reaches here unfolded and
+			// stencilListElem is what decides it.
+			v = e
+		}
+		if !stencilListElem(v) {
+			return nil
+		}
+		if tc := stencilKeyCast(v); tc != nil {
+			// The cast is the argument's OWN node, not a fold of it, and
+			// reparent below would claim a node that may still be a $const's
+			// value shared with every other use of that const (C73).
+			v = cloneExpr(tc)
+		}
+		folded[i] = v
+	}
+	n := &List{yy: yy, Exprs: folded}
+	reparent(n)
+	return n
+}
+
+// stencilListElem reports whether v may stand as an element of a list formal's
+// value: isConstant's rules, plus a legal constant cast to key.
+func stencilListElem(v Expression) bool {
+	if v == nil || v.GetType() == LIST {
+		return false // isConstant's rule, and LSL's: a list holds no list
+	}
+	return isConstant(v) || stencilKeyCast(v) != nil
 }
 
 // keyCastLegal reports whether LSL has the cast to key that tc performs.
@@ -348,17 +422,81 @@ func keyCastLegal(tc *Typecast) bool {
 	return false
 }
 
-// illegalKeyCast returns the type a cast to key converts FROM, when e is a cast
-// to key that LSL cannot perform.  It exists so that the refusal reads as what
-// it is: "must be a compile-time constant" is false of `(key)1`, which is
-// perfectly constant and merely not a cast, and it sends the author looking for
-// the wrong mistake.
+// stencilFloatFault returns the runtime math error that is the only thing
+// standing between e and a bound value, or "" when the refusal is about
+// something else.
+//
+// Both refusals arrive at the caller as one nil from stencilConstValue, and
+// "must be a compile-time constant" is FALSE of `1.0 / 0.0`: it is a constant,
+// and it is a fault -- SL raises a Math Error when the division runs, which is
+// why the value is refused and why it must stay refused (Round 133).  A $const
+// of the same text reports "divide by 0" (E9101) and that is the honest answer
+// here too (C77).
+//
+// isConstExpr gates it because that is the $const rule Stencil-Design.md 3.3
+// promises a formal obeys: when it holds, the argument IS constant as a whole
+// and the fault inside it is the entire story.  When it does not -- `<1.0/0.0,
+// x, 0>` -- the argument is genuinely non-constant as well, and leading with
+// the division would send the author past the variable that is the real
+// problem.
+//
+// The walk is what finds a fault below the top level: a formal is refused for a
+// component or element that faults just as much as for a scalar that does, and
+// `<1.0/0.0, 0.0, 0.0>` gets the same misleading message today.
+func stencilFloatFault(e Expression) string {
+	if e == nil || !isConstExpr(e) {
+		return ""
+	}
+	why := ""
+	e.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		// The first fault wins and the rest of the walk is a formality:
+		// returning false only prunes THIS node's children, and the walk
+		// carries on with its siblings, so without the guard a clean sibling
+		// visited afterwards would erase the answer.
+		if why != "" {
+			return false
+		}
+		if x, ok := n.(Expression); ok {
+			why = constFloatFault(x)
+		}
+		return why == ""
+	})
+	return why
+}
+
+// illegalKeyCast returns the type a cast to key converts FROM, when e contains
+// a cast to key that LSL cannot perform.  It exists so that the refusal reads
+// as what it is: "must be a compile-time constant" is false of `(key)1`, which
+// is perfectly constant and merely not a cast, and it sends the author looking
+// for the wrong mistake.
+//
+// It looks below the top level for the same reason stencilFloatFault does, and
+// C77's list end is why it now has to: `[(key)"..."]` binds, so `[(key)1]` is
+// the neighbouring mistake, and answering it with "not a compile-time constant"
+// repeats exactly the complaint this function was added to fix.  The first bad
+// cast wins; there is nothing to choose between two of them.
 func illegalKeyCast(e Expression) (KeyWord, bool) {
-	tc, ok := unwrapExpr(e).(*Typecast)
-	if !ok || tc.Type != LLKEY || keyCastLegal(tc) {
+	if e == nil {
 		return 0, false
 	}
-	return tc.Value.GetType(), true
+	var from KeyWord
+	found := false
+	e.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if found {
+			return false // a pruned node's SIBLINGS are still visited
+		}
+		x, ok := n.(Expression)
+		if !ok {
+			return true
+		}
+		tc, ok := unwrapExpr(x).(*Typecast)
+		if !ok || tc.Type != LLKEY || tc.Value == nil || keyCastLegal(tc) {
+			return true
+		}
+		from, found = tc.Value.GetType(), true
+		return false
+	})
+	return from, found
 }
 
 // stencilNarrowSlots materializes each element of a container formal at the
@@ -540,6 +678,8 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 			if v = stencilConstValue(args[i], f.Type); v == nil {
 				if src, isCast := illegalKeyCast(args[i]); isCast {
 					args[i].YYp().Errorf(E4068, "stencil argument for %s casts %v to key; LSL casts to key only from string", f.Name, src)
+				} else if why := stencilFloatFault(args[i]); why != "" {
+					args[i].YYp().Errorf(E4071, "stencil argument for %s faults at runtime in SL: %s", f.Name, why)
 				} else {
 					args[i].YYp().Errorf(E4058, "stencil argument for %s must be a compile-time constant", f.Name)
 				}

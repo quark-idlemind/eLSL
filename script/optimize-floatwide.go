@@ -60,6 +60,20 @@ func floatSlotConst(ic *IntConstant) *FloatConstant {
 	return &FloatConstant{yy: ic.yy, Val: f32Store(float64(ic.Val))}
 }
 
+// floatFault says WHY a wide evaluation produced no value.  The two reasons
+// are different facts about the source and a caller that reports the refusal
+// must not confuse them: "this is not a compile-time constant" is false of
+// `1.0 / 0.0`, which is perfectly constant and is instead a fault SL raises
+// when the division runs (C77).  Only the stencil path asks; every other
+// caller wants the value or nothing and uses evalFloatWide.
+type floatFault int
+
+const (
+	floatOK        floatFault = iota // e evaluated; the value is good
+	floatNotConst                    // e is not a compile-time float constant
+	floatMathError                   // e IS constant, and SL faults evaluating it
+)
+
 // evalFloatWide evaluates a compile-time-constant float expression tree at
 // double precision -- exactly how Mono runs it on the evaluation stack.
 // It returns ok=false when the tree is not a compile-time float constant
@@ -73,76 +87,106 @@ func floatSlotConst(ic *IntConstant) *FloatConstant {
 // an exact double -- NOT a float32 narrowing (bit-proven: the old
 // `16777217.0 == (float)16777217` LIVE=0 result).
 func evalFloatWide(e Expression) (float64, bool) {
+	v, fault, _ := evalFloatWideFault(e)
+	return v, fault == floatOK
+}
+
+// evalFloatWideFault is evalFloatWide's body, plus which of the two refusals
+// it made and -- for a fault -- the words a diagnostic prints for it ("divide
+// by 0", "NaN result").  The distinction costs nothing to carry and is the
+// only way a caller can report the honest message; see floatFault.
+func evalFloatWideFault(e Expression) (float64, floatFault, string) {
 	switch t := e.(type) {
 	case *FloatConstant:
-		return t.Val, true
+		return t.Val, floatOK, ""
 	case *IntConstant:
-		return float64(t.Val), true
+		return float64(t.Val), floatOK, ""
 	case *CompoundExpression:
-		return evalFloatWide(t.Expr)
+		return evalFloatWideFault(t.Expr)
 	case *Prefix:
 		if t.Op != '-' {
-			return 0, false
+			return 0, floatNotConst, ""
 		}
-		v, ok := evalFloatWide(t.Right)
-		if !ok {
-			return 0, false
+		v, fault, why := evalFloatWideFault(t.Right)
+		if fault != floatOK {
+			return 0, fault, why
 		}
-		return -v, true
+		return -v, floatOK, ""
 	case *Typecast:
 		if t.Type != FLOAT {
-			return 0, false
+			return 0, floatNotConst, ""
 		}
 		switch inner := t.Value.(type) {
 		case *IntConstant:
 			// (float)intConst mid-expression: exact double.
-			return float64(inner.Val), true
+			return float64(inner.Val), floatOK, ""
 		case *StringConstant:
 			// (float)"..." parses at runtime to a float32.  Raw Val to
 			// match constTypecast's StringConstant->FLOAT fold.
-			return f32Store(convertFloat(inner.Val)), true
+			return f32Store(convertFloat(inner.Val)), floatOK, ""
 		default:
 			// (float) of a float expression is a no-op.
 			if t.Value.GetType() == FLOAT {
-				return evalFloatWide(t.Value)
+				return evalFloatWideFault(t.Value)
 			}
 		}
-		return 0, false
+		return 0, floatNotConst, ""
 	case *Binop:
 		if t.GetType() != FLOAT {
-			return 0, false
+			return 0, floatNotConst, ""
 		}
-		a, ok := evalFloatWide(t.Left)
-		if !ok {
-			return 0, false
+		a, fault, why := evalFloatWideFault(t.Left)
+		if fault != floatOK {
+			return 0, fault, why
 		}
-		b, ok := evalFloatWide(t.Right)
-		if !ok {
-			return 0, false
+		b, fault, why := evalFloatWideFault(t.Right)
+		if fault != floatOK {
+			return 0, fault, why
 		}
 		switch t.Op {
 		case '+':
-			return a + b, true
+			return a + b, floatOK, ""
 		case '-':
-			return a - b, true
+			return a - b, floatOK, ""
 		case '*':
-			return a * b, true
+			return a * b, floatOK, ""
 		case '/':
 			// SL raises a runtime Math Error when a float division's
 			// divisor is zero or the result is NaN; keep the source form
 			// so the error still happens (Report2 E5 / Round 133).
 			if b == 0 {
-				return 0, false
+				return 0, floatMathError, "divide by 0"
 			}
 			r := a / b
 			if r != r { // NaN
-				return 0, false
+				return 0, floatMathError, "NaN result"
 			}
-			return r, true
+			return r, floatOK, ""
 		}
-		return 0, false
+		return 0, floatNotConst, ""
 	}
-	return 0, false
+	return 0, floatNotConst, ""
+}
+
+// constFloatFault reports the runtime math error a constant float expression
+// would raise, or "" when e is not a constant float tree or holds no fault.
+//
+// It answers the question "is the refusal about constancy, or about a value SL
+// cannot produce?", which foldFloatBoundary's bare nil cannot: the caller
+// reporting the refusal is otherwise obliged to say "not a compile-time
+// constant" about `1.0 / 0.0`, which is false and sends the author looking for
+// the wrong mistake (C77).  It does not change what is accepted -- a fault is
+// still a refusal, and must be, since the source form is what reproduces the
+// runtime error (Round 133).
+func constFloatFault(e Expression) string {
+	if e == nil || e.GetType() != FLOAT {
+		return ""
+	}
+	_, fault, why := evalFloatWideFault(e)
+	if fault != floatMathError {
+		return ""
+	}
+	return why
 }
 
 // foldFloatBoundary folds a constant float expression that sits at a

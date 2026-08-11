@@ -543,6 +543,32 @@ SL's own compiler, turned out to be wrong.
   "must be a compile-time constant" rather than denying that the author wrote a
   constant.
 
+  A `(key)` cast binds as a LIST ELEMENT on the same terms, so the two ends of
+  that rule agree: `[(key)"...", 1]` is a legal default and a legal argument,
+  and `[(key)1]` is refused with the cast message, not the constancy one.
+
+  A constant SL cannot EVALUATE is refused as the fault it is:
+
+  ```
+  $stencil d(float .f = 1.0) { .Go() { llOwnerSay((string).f); } }
+  d(Magic, 1.0 / 0.0);
+
+  was:  2:13 stencil argument for .f must be a compile-time constant
+  now:  2:13 stencil argument for .f faults at runtime in SL: divide by 0
+  ```
+
+  `1.0 / 0.0` is a compile-time constant; what it is not is a value, since SL
+  raises a Math Error when the division runs -- which is also why the value
+  cannot be folded away.  A `$const` of the same text has always said "divide by
+  0".  A fault in a vector component or a list element reads the same way.
+
+  Two constants a `$const` accepts are still refused: a negated container
+  (`-<1,2,3>`) and an overflow to infinity (`1e30 * 1e30`).  The first would
+  have to decide how a folded `-0.0` component is spelled, and the second how
+  the float folder as a whole treats a non-finite result; both are wider than
+  stencils.  They report "must be a compile-time constant", which for these two
+  shapes remains the message the compiler has.
+
 - **A component of a `$const` vector or rotation can be read.**  `$const V =
   <1,2,3>;` followed by `V.x` -- in another `$const` or in any statement --
   reported "V: not a variable vector", which is true and is not the mistake.

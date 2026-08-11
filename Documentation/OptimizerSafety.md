@@ -1490,17 +1490,28 @@ the struct-field lowering joined them later):
   unfolded `<210.0/255.0, 1.0, 1.0>` substituted here has no component for
   `constEval` to find.  It is RECURSIVE (C73): a container element is
   materialized at its own slot, so a vector inside a `list` formal is a literal
-  vector too, and the value bound is a literal all the way down.  The
-  materializer still ends every container at `foldContainer`, whose `isConstant`
-  gate carries the per-kind element rules, so making it deeper does not make it
+  vector too, and the value bound is a literal all the way down.  A vector and a
+  rotation still end at `foldContainer`, whose `isConstant` gate carries the
+  per-kind element rules, so making the materializer deeper did not make it
   wider -- `[(vector)"<1,2,3>"]` is still refused, exactly as the bare
-  `(vector)"<1,2,3>"` is.  The `key` arm is the one that materializes nothing:
+  `(vector)"<1,2,3>"` is.  A LIST ends at `stencilFoldList`, which is that same
+  gate element by element with one addition: a legal `(key)` cast stands as
+  itself (C77).  It has to be a separate rule because `isConstant` declines
+  every `*Typecast` and is consulted by every pass in the compiler, so widening
+  the predicate to admit one cast would be a far larger change than the question
+  needs.  Widening it HERE is safe because the AST it produces already exists:
+  `$const L = [(key)"...", 1];` is accepted and `ExpandConst` substitutes that
+  same List-holding-a-Typecast at every use, so no pass downstream meets a shape
+  it does not already meet.  The `key` arm is the one that materializes nothing:
   a key has no components, so `(key)"..."` binds AS THE CAST, which is what
   keeps its type where a bare string would not.  That arm therefore has to ask a
   question the others do not -- whether the cast exists at all.  LSL casts to
   `key` from `string` and from `key`; a constant operand of any other type is
   not made castable by being constant, and substituting `(key)1` into every
-  stamp emits a script SL will not compile (C74, `keyCastLegal`).
+  stamp emits a script SL will not compile (C74, `keyCastLegal`).  The list end
+  applies `keyCastLegal` too, and only that -- the two ends of the arm admit the
+  same set, which is the point of doing it there rather than "any cast whose
+  target is key" (the C74 bug, one arm up).
 
   The general rule this is a local instance of: **a cast is only a value the
   optimizer may carry if LSL has that cast.**  elslc does not check cast

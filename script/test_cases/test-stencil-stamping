@@ -258,3 +258,38 @@ INPUT:
 RESULT:
 	<0.823529, 0.705882, 0.549020>, <0.333333, 0.000000, 0.000000>
 	<0.823529, 0.705882, 0.549020>, <0.333333, 0.000000, 0.000000>
+
+NAME:	a (key) cast binds as a list element too
+// C77: the two ends of the key arm disagreed.  `d(M, (key)"...")` bound and
+// `d(M, [(key)"...", 1])` did not, because a list goes through foldContainer,
+// whose gate is isConstant, and isConstant declines every *Typecast (the arm
+// is commented out in types_util.go).  Widening THAT predicate would change
+// every pass in the compiler; the list is folded by the stencil's own rule
+// instead, which is isConstant's rules plus the legal key cast -- the same
+// keyCastLegal the top-level arm applies, so the two ends now admit the same
+// set (C74) and no wider one.
+//
+// llGetListEntryType is the evidence that matters: 4 is TYPE_KEY and 3 is
+// TYPE_STRING, so it fails if the tag is dropped -- which is the whole reason
+// constTypecast leaves the cast unfolded and the reason a bare string is not
+// an acceptable substitute.  The values match a hand-written
+// `list l = [(key)"...", 7];` element for element.
+//
+// Both positions, since the default is checked by checkStencil one
+// instantiation earlier, and a $const operand as well as a literal one.
+INPUT:
+	$const KS = "22222222-3333-4444-5555-666666666666";
+	$stencil d(list .l = [(key)"11111111-2222-3333-4444-555555555555", 7]) {
+	    .Go() {
+	        llOwnerSay(llList2CSV(.l));
+	        llOwnerSay((string)llGetListEntryType(.l, 0));
+	    }
+	}
+	d(Magic);
+	d(Two, [(key)KS, 1, 2.0 / 3.0]);
+	default { state_entry() { Magic.Go(); Two.Go(); } }
+RESULT:
+	11111111-2222-3333-4444-555555555555, 7
+	4
+	22222222-3333-4444-5555-666666666666, 1, 0.666667
+	4
