@@ -206,6 +206,25 @@ SL's own compiler, turned out to be wrong.
   reference-corpus scripts get a `//@` line back; nothing else in their emitted
   code changes.
 
+- **A raw CR in a string literal no longer moves the column of the diagnostics
+  after it on that line.**  The sibling of the entry above, in the code that
+  keeps a CR as a character rather than a line ending (C56): undoing the line
+  the fold counted has to put back a column too, and the column it put back was
+  computed by the same search that counts the newline it finds, so it was one
+  too many on every line of a file but the first:
+
+  ```lsl
+  string s = "a<CR>b"; integer x = "a";   // was reported at column 19, is at 18
+  ```
+
+  Recomputing from the buffer was the deeper error, since the fold leaves a
+  `\n` behind for every kept CR: a second CR in the same literal measured its
+  column from the first, and a line carrying two such literals came out
+  fourteen columns short.  The column is now the one the CR itself was read
+  from.  Diagnostics only -- no emitted byte changes, in the reference corpus
+  or anywhere else -- and it applies to a string literal, a character constant
+  and a `` ` `` format string alike.
+
 - **`--elides` no longer crashes on a source that does not parse.**  A failed
   parse produces no script, and the elides report walked it anyway, so
 

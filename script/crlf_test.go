@@ -424,6 +424,101 @@ func TestCRInLiteralWarns(t *testing.T) {
 	}
 }
 
+// crPos is the position convention TestCRInLiteralDoesNotMoveTheColumn is
+// written against, COMPUTED from the source bytes rather than typed in, so a
+// case cannot be "fixed" by editing its expectation.  A line ends at an LF; a
+// CR that is half of a CRLF belongs to that terminator and counts for nothing;
+// a lone CR -- which every case here puts INSIDE a literal, where C56 says it
+// is a character and not a line ending -- is worth one column.  The column is a
+// 0-based byte offset into the line, so a tab is worth one too (U19).
+func crPos(t *testing.T, src, mark string) (int, int) {
+	t.Helper()
+	off := strings.Index(src, mark)
+	if off < 0 {
+		t.Fatalf("the marker %q is not in the source", mark)
+	}
+	line, col := 1, 0
+	for i := 0; i < off; i++ {
+		switch {
+		case src[i] == '\n':
+			line, col = line+1, 0
+		case src[i] == '\r' && i+1 < len(src) && src[i+1] == '\n':
+			// Half of a CRLF; the LF it precedes does the counting.
+		default:
+			col++
+		}
+	}
+	return line, col
+}
+
+// TestCRInLiteralDoesNotMoveTheColumn pins the POSITION half of C56.  Keeping a
+// raw CR means undoing the line the fold's '\n' made get() count, and the undo
+// has to put back a column as well -- the CR occupies one.  It did not: it
+// recomputed the column from the buffer with findCol, a search that counted the
+// newline it found, so every diagnostic after a CR-bearing literal on the same
+// line came out one column too far right, on every line of a file but the first
+// (U21).  findCol was the last of its two callers and is gone with it.
+//
+// Recomputing from the buffer at all was the deeper error, because the fold
+// left a '\n' behind for every kept CR: a second CR in the same literal measured
+// its column from the first, and a line with two such literals landed fourteen
+// columns short.  The column is now the one the CR itself was read from, kept by
+// _get, which needs no search and cannot be confused by a fold.
+//
+// The error text is identical in every case, so each case does its work through
+// the reported LINE and COLUMN alone.
+func TestCRInLiteralDoesNotMoveTheColumn(t *testing.T) {
+	const mark = `integer x = "a";` // E2004, and the token under test
+	const tail = "\ndefault { state_entry() { } }\n"
+	for _, c := range []struct{ name, src string }{
+		// The boundary: on line 1 there is no preceding newline for the old
+		// search to over-count, so it happened to be right and the old code
+		// passed this one.  A fix that merely
+		// dropped the plus one would break this one and nothing else -- the
+		// mirror image of the U19 trap.
+		{"a CR-bearing literal on line 1", "string s = \"a\rb\"; " + mark},
+		// The control: the same line with an ordinary character in place of
+		// the CR must report the same column.
+		{"a space where the CR was", "integer g;\nstring s = \"a b\"; " + mark},
+		{"a CR in the middle of a literal", "integer g;\nstring s = \"a\rb\"; " + mark},
+		{"a CR at the start of a literal", "integer g;\nstring s = \"\rab\"; " + mark},
+		{"a CR at the end of a literal", "integer g;\nstring s = \"ab\r\"; " + mark},
+		// Two shapes that the buffer search got wrong by more than one.
+		{"three CRs in one literal", "integer g;\nstring s = \"a\rb\rc\rd\"; " + mark},
+		{"two literals each holding a CR",
+			"integer g;\nstring s = \"a\rb\"; string t = \"c\rd\"; " + mark},
+		// A tab is one column on both sides of the literal, as in U19.
+		{"a tab before a CR-bearing literal", "integer g;\n\tstring s = \"a\rb\";\t" + mark},
+		// The other two scanners that keep a CR: getChar, which calls
+		// uncountLoneCR directly because a character constant gets no W9205,
+		// and the backquote format string.
+		{"a CR in a character constant", "integer g;\ninteger c = '\r'; " + mark},
+		{"a CR in a format string", "integer g;\nstring s = `a\rb`; " + mark},
+		// A CRLF really does span two lines, so it is left counted and the
+		// marker is on the NEXT line at column 4.
+		{"a CRLF in a literal", "integer g;\nstring s = \"a\r\nb\"; " + mark},
+		// The line number is the other half of the bookkeeping: a kept CR must
+		// not shift what comes after it on later lines either.
+		{"a later line after a CR-bearing literal",
+			"integer g;\nstring s = \"a\rb\";\ninteger r;\n    " + mark},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			line, col := crPos(t, c.src, mark)
+			want := fmt.Sprintf("pos.lsl:%d:%d ", line, col)
+			_, diag := crlfCompile(t, "pos.lsl", c.src+tail)
+			for _, d := range diag {
+				if strings.Contains(d, "E2004") {
+					if !strings.Contains(d, want) {
+						t.Errorf("reported %q, want position %q", d, want)
+					}
+					return
+				}
+			}
+			t.Errorf("no E2004 for %q; diagnostics: %q", mark, diag)
+		})
+	}
+}
+
 // TestNoRawCRReachesTheOutput is the blunt version of the equivalence test: a
 // CR anywhere in the source OUTSIDE a string literal, in any construct, must
 // not appear in the emitted file.  Before C54 a //@ comment carried one through

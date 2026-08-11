@@ -327,6 +327,7 @@ type input struct {
 	i       int
 	line    int
 	col     int
+	prevcol int // col before the last _get: the column of the byte it returned
 	imports int // what to return imports to
 	pop     func()
 }
@@ -1008,7 +1009,18 @@ func (x *yyLex) keepLiteralCR(escaped bool) {
 func (x *yyLex) uncountLoneCR() {
 	if x.lastCR() == crLone {
 		x.line--
-		x.col = findCol(x.data[:x.i-1]) + 1
+		// The CR is a character, so the position after it is its own column
+		// plus one for itself; x.prevcol is the column _get took it from,
+		// sampled before the fold's '\n' zeroed x.col.  The plus one is real
+		// -- syncCol would answer 0, the column after a line ending, which is
+		// exactly what this call exists to deny.
+		//
+		// The column cannot be recomputed from the buffer, which was U21: the
+		// fold leaves a '\n' behind for every kept CR, so a second CR in the
+		// same literal would measure from the first.  The old form searched it
+		// with findCol, which also counted the newline it found and so was one
+		// column too many on every line of a file but the first.
+		x.col = x.prevcol + 1
 	}
 }
 
@@ -1621,19 +1633,18 @@ func (x *yyLex) eatSpace() {
 	}
 }
 
-func findCol(data []byte) int {
-	j := bytes.LastIndexByte(data, '\n')
-	if j < 0 {
-		return len(data)
-	}
-	return len(data) - j
-}
-
 // syncCol recomputes x.col from x.i, for a reader that has jumped over a run of
 // bytes instead of calling get() for each of them.  A column is the number of
 // bytes of the current line already consumed -- the 0-based column of the next
 // character -- which is the invariant _get maintains one byte at a time and
-// what a token's reported position is taken from.
+// what a token's reported position is taken from.  It degrades correctly with
+// no newline in the buffer yet, where LastIndexByte returns -1 and the
+// expression is x.i.
+//
+// The trailing minus one is the whole of U19 and U21: a search that COUNTS the
+// newline it finds -- findCol, which both bugs used and which no longer exists
+// -- answers one more than the column on every line of a file but the first,
+// which is why both looked right in the probe everybody writes.
 //
 // A bulk move used to reset x.col from the WHOLE buffer, which is the column at
 // EOF -- 1 for any file ending in a newline -- so every diagnostic on a line
@@ -1749,6 +1760,10 @@ func (x *yyLex) _get() int {
 	// reader that slices x.data between two positions would pick up the extra
 	// byte.  That was C54.
 	b := x.data[x.i]
+	// x.col is the column b sits in -- see syncCol -- so keep it before the
+	// byte moves it on.  uncountLoneCR is the only reader, and only in the
+	// instant after the get() that returned the byte.
+	x.prevcol = x.col
 	if b == '\n' {
 		x.line++
 		x.col = 0
