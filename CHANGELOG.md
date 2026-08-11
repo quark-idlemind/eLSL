@@ -408,6 +408,30 @@ SL's own compiler, turned out to be wrong.
   of that is gone; the reports above are unchanged.  `#pragma show-elides` now
   names `$NaN` too -- it never went through the message rewrite at all.
 
+- **A `$const` initialized from `$NaN` now says why, and what to write
+  instead.**  The refusal is unchanged and correct; the message stated a rule
+  and not a reason, and "is a variable" is true of the lowering rather than of
+  anything the author wrote:
+
+  ```
+  was:  t.lsl:1:13 E0008: consts must be constants: $NaN is a variable
+  now:  t.lsl:1:13 E0008: consts must be constants: $NaN is a variable -- LSL has
+        no NaN literal for a $const to expand to; write float X = $NaN; instead
+  ```
+
+  The reason is spelling, not timing.  `$const OK = $Inf;` compiles: an infinity
+  HAS a literal form, `1e3000`, and a `$const` expands to it.  NaN has none in
+  any position -- which is what E3034 refuses from the other side -- so there is
+  nothing for the expansion to be.  A `float`, global or local, takes `$NaN` and
+  is assigned at `state_entry`.
+
+  Only a bare `$NaN` initializer gets the clause.  In `$NaN + 1.0`, or
+  `llGetTime() + $NaN`, the `$NaN` need not be why the expression is not
+  constant, so naming it as the cause could be wrong and those keep the plain
+  message.  The `?=` form (E0009) gains the clause too, and with it the `$NaN`
+  spelling: it was the one `$const` site the fix above missed, and it still
+  printed `__NaN`.
+
 - **A `$break` inside a loop inside a `$switch` case now belongs to that loop.**
   It used to jump out of the whole switch, silently skipping any code after the
   loop but still inside the case:

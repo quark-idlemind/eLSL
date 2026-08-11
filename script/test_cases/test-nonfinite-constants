@@ -495,6 +495,112 @@ INPUT:
 ERROR:
 	E0018: vector element must be x, y, or z, not $NaN
 
+// ------------------------------------------ the reason the message gives
+
+// Naming what the author wrote is half a diagnostic; the other half is why
+// (C67).  "consts must be constants: $NaN is a variable" is true of the
+// lowering and answers neither question an author has -- they wrote what looks
+// like a constant, and nothing in that sentence says what to write instead.
+//
+// The reason is SPELLING, and it is the fact that predicts the behaviour rather
+// than merely accompanying it: `$const OK = $Inf;` below compiles, so "$NaN is
+// constructed at runtime" -- equally true of both -- cannot be the reason.  An
+// infinity HAS a literal form, `1e3000`, and a $const expands to it.  NaN has
+// none in any position, which is what E3034 refuses from the other side, so
+// there is nothing for the expansion to be.
+NAME:	a $const initialized from $NaN says why, and what to write instead
+INPUT:
+	$const BAD = $NaN;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)BAD);
+	    }
+	}
+ERROR:
+	E0008: consts must be constants: $NaN is a variable -- LSL has no NaN literal for a $const to expand to; write float BAD = $NaN; instead
+
+// The remedy names the author's own $const, in a body as at global scope -- a
+// local `float` takes $NaN too, hoisted the same way.
+NAME:	a $const in a body names the same remedy
+INPUT:
+	default {
+	    state_entry() {
+	        $const L = $NaN;
+	        llOwnerSay((string)L);
+	    }
+	}
+ERROR:
+	E0008: consts must be constants: $NaN is a variable -- LSL has no NaN literal for a $const to expand to; write float L = $NaN; instead
+
+// The `?=` form is a separate production with its own copy of the action, and
+// before C67 it had neither half: it explained nothing AND it printed `__NaN`,
+// because it was the one const site U18 did not wrap.
+NAME:	the defaulting $const form says the same thing and names $NaN
+INPUT:
+	$const D ?= $NaN;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)D);
+	    }
+	}
+ERROR:
+	E0009: consts must be constants: $NaN is a variable -- LSL has no NaN literal for a $const to expand to; write float D = $NaN; instead
+
+// The contrast the explanation claims, compiled.  Nothing refuses $Inf in a
+// $const: it is an ordinary float literal by the time the $const sees it, and it
+// expands to one.
+NAME:	$Inf in a $const is a literal and compiles
+INPUT:
+	$const OK = $Inf;
+	float g = OK;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g);
+	    }
+	    touch_start(integer n) {
+	        g = (float)n;
+	    }
+	}
+OUTPUT:
+	float g = 1e3000;
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)g);
+	    }
+	    touch_start(integer n) {
+	        g = (float)n;
+	    }
+	}
+
+// The other contrast: the remedy the message hands out has to work.  A local
+// `float` initialized from $NaN is hoisted into state_entry, like a global one.
+NAME:	the remedy compiles, as a local float
+INPUT:
+	default {
+	    state_entry() {
+	        float BAD = $NaN;
+	        llOwnerSay((string)BAD);
+	    }
+	}
+OUTPUT:
+	float __NaN;
+
+	default {
+	    state_entry() {
+	        __NaN = (float)"nan";
+	        float BAD = __NaN;
+	        llOwnerSay((string)BAD);
+	    }
+	}
+
+// A COMPOUND initializer keeps the unadorned message.  `$NaN` is not necessarily
+// the only reason such an expression is not constant -- `llGetTime() + $NaN` is
+// refused whether or not the $NaN is in it -- so naming one cause authoritatively
+// would be wrong on the shapes where it is not the cause.  The nested case above
+// pins the wording; TestNaNConstReasonOnlyOnTheBareRead pins the ABSENCE of the
+// clause, which a substring assertion cannot.
+
 // ------------------------------------- and what must NOT be rewritten (U18)
 
 // The cases above all want the substitution; these are the ones that must not

@@ -1851,7 +1851,7 @@ assignment
 			// line between that and a genuinely non-constant initializer.
 			v = $3
 			if !isConstExpr(v) {
-				yyDollar[3].Errorf(E0008, "consts must be constants: %v is %s", yyDollar[3].nanExpr($3), userKind($3))
+				yyDollar[3].Errorf(E0008, "consts must be constants: %v is %s%s", yyDollar[3].nanExpr($3), userKind($3), yyDollar[3].nanConstHint($1, $3))
 			}
 		}
 		$$ = yyDollar[1].newConst($1, v)
@@ -1869,7 +1869,7 @@ assignment
 			// See the `=` form above.
 			v = $4
 			if !isConstExpr(v) {
-				yyDollar[4].Errorf(E0009, "consts must be constants: %v is %s", $4, userKind($4))
+				yyDollar[4].Errorf(E0009, "consts must be constants: %v is %s%s", yyDollar[4].nanExpr($4), userKind($4), yyDollar[4].nanConstHint($1, $4))
 			}
 		}
 		$$ = yyDollar[1].newConst($1, v)

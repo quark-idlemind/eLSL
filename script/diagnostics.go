@@ -36,8 +36,8 @@ const (
 	E0005 = 5  // grammar.y  expecting a statement
 	E0006 = 6  // grammar.y  expecting a statement
 	E0007 = 7  // grammar.y  must be a single statement
-	E0008 = 8  // grammar.y  consts must be constants: %v is %s
-	E0009 = 9  // grammar.y  consts must be constants: %v is %s
+	E0008 = 8  // grammar.y  consts must be constants: %v is %s%s
+	E0009 = 9  // grammar.y  consts must be constants: %v is %s%s
 	E0010 = 10 // grammar.y  enums must be constant integers
 	E0011 = 11 // grammar.y  stencil formals must be marked members (.%s)
 	E0012 = 12 // grammar.y  stencil formals must be marked members (.%s)

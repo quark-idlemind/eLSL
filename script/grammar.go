@@ -3155,7 +3155,7 @@ yydefault:
 				// line between that and a genuinely non-constant initializer.
 				v = yyDollar[3].expression
 				if !isConstExpr(v) {
-					yyDollar[3].Errorf(E0008, "consts must be constants: %v is %s", yyDollar[3].nanExpr(yyDollar[3].expression), userKind(yyDollar[3].expression))
+					yyDollar[3].Errorf(E0008, "consts must be constants: %v is %s%s", yyDollar[3].nanExpr(yyDollar[3].expression), userKind(yyDollar[3].expression), yyDollar[3].nanConstHint(yyDollar[1].sval, yyDollar[3].expression))
 				}
 			}
 			yyVAL.statement = yyDollar[1].newConst(yyDollar[1].sval, v)
@@ -3175,7 +3175,7 @@ yydefault:
 				// See the `=` form above.
 				v = yyDollar[4].expression
 				if !isConstExpr(v) {
-					yyDollar[4].Errorf(E0009, "consts must be constants: %v is %s", yyDollar[4].expression, userKind(yyDollar[4].expression))
+					yyDollar[4].Errorf(E0009, "consts must be constants: %v is %s%s", yyDollar[4].nanExpr(yyDollar[4].expression), userKind(yyDollar[4].expression), yyDollar[4].nanConstHint(yyDollar[1].sval, yyDollar[4].expression))
 				}
 			}
 			yyVAL.statement = yyDollar[1].newConst(yyDollar[1].sval, v)

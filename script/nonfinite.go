@@ -1,5 +1,7 @@
 package script
 
+import "fmt"
+
 // $Inf and $NaN: spellings for the two float values LSL can hold and standard
 // LSL cannot write down.
 //
@@ -207,6 +209,43 @@ func (x *yyLex) spellNaN(n Node) func() {
 			lv.Name = nanGlobalName
 		}
 	}
+}
+
+// isNaNRead reports whether e is the WHOLE expression and is a read of the
+// `$NaN` global -- not a leaf somewhere inside one.  An LValue whose Expr has
+// been filled in by inline expansion is not a plain read and does not count: it
+// prints as the expansion, not as a name.
+func (yy *yySymType) isNaNRead(e Node) bool {
+	if yy == nil || yy.lex == nil {
+		return false
+	}
+	lv, ok := e.(*LValue)
+	return ok && lv.Expr == nil && yy.lex.isNaNAlias(lv.Source)
+}
+
+// nanConstHint answers the clause E0008 and E0009 append when the initializer
+// they refused is a bare `$NaN` (C67).  Empty for everything else.
+//
+// Without it the message states a rule and not a reason: "consts must be
+// constants: $NaN is a variable" is true of the lowering and tells an author who
+// wrote what looks like a constant neither why it was refused nor what to write
+// instead.  The reason is SPELLING, and it is the fact that predicts the
+// behaviour: `$const OK = $Inf;` compiles, because an infinity HAS a literal
+// form (`1e3000`) and a $const expands to the literal, while NaN has none in any
+// position -- which is the same fact E3034 reports from the other side -- so
+// there is nothing for the expansion to be.  The remedy is a `float`, global or
+// local, where the initializer is hoisted into state_entry instead of expanded.
+//
+// Only the bare read gets this.  In a compound initializer -- `$NaN + 1.0`,
+// `<$NaN, 0.0, 0.0>`, `llGetTime() + $NaN` -- the `$NaN` may not be the only
+// reason the expression is not constant, and naming one cause authoritatively
+// would be wrong on the shapes where it is not the cause at all.  Those keep the
+// unadorned message, which already quotes the expression back with `$NaN` in it.
+func (yy *yySymType) nanConstHint(name string, e Expression) string {
+	if !yy.isNaNRead(e) {
+		return ""
+	}
+	return fmt.Sprintf(" -- LSL has no NaN literal for a $const to expand to; write float %s = %s; instead", name, nanKeyword)
 }
 
 // nanToken answers a `$NaN` with the identifier token for the global it aliases,
