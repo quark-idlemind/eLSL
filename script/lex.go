@@ -782,12 +782,12 @@ func (x *yyLex) parse() int {
 	return yyParse(x)
 }
 
+// pragmaList is what Result.Pragmas reports.  It is sorted because the field is
+// exported and an external caller has no way to know the order it was given was
+// a map's: no in-repo consumer reads it today, so the sort is there to keep the
+// next one from being written against a random order (H18).
 func (x *yyLex) pragmaList() []string {
-	var pragmas []string
-	for p := range x.pragmas {
-		pragmas = append(pragmas, p)
-	}
-	return pragmas
+	return sortedKeys(x.pragmas)
 }
 
 // Commentf records an informational comment for the CLI to print ahead of the

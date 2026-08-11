@@ -109,11 +109,9 @@ func (s *Script) ShrinkNames() {
 		return srcList[i].Name < srcList[j].Name
 	})
 
-	stateNames := make([]string, 0, len(stateFreq))
-	for name := range stateFreq {
-		stateNames = append(stateNames, name)
-	}
-	sort.Strings(stateNames)
+	// Name order is the base order the frequency sort below is stable against,
+	// so it decides which of two equally used states gets the shorter name.
+	stateNames := sortedKeys(stateFreq)
 	sort.SliceStable(stateNames, func(i, j int) bool {
 		ci, cj := stateFreq[stateNames[i]], stateFreq[stateNames[j]]
 		if ci != cj {

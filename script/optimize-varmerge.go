@@ -1,9 +1,6 @@
 package script
 
-import (
-	"fmt"
-	"sort"
-)
+import "fmt"
 
 // blockChainContains reports whether blk appears anywhere in chain.
 func blockChainContains(chain []*Block, blk *Block) bool {
@@ -177,13 +174,7 @@ func (s *Script) MergeVars() {
 
 			// Sort type keys for a deterministic processing order so that
 			// the prepended slot declarations always appear in the same order.
-			typeKeys := make([]KeyWord, 0, len(byType))
-			for k := range byType {
-				typeKeys = append(typeKeys, k)
-			}
-			sort.Slice(typeKeys, func(a, b int) bool { return typeKeys[a] < typeKeys[b] })
-
-			for _, typ := range typeKeys {
+			for _, typ := range sortedKeys(byType) {
 				indices := byType[typ]
 				if len(indices) < 2 {
 					continue
@@ -236,13 +227,7 @@ func (s *Script) MergeVars() {
 				}
 
 				// Sort color keys for a deterministic slot-creation order.
-				colors := make([]int, 0, len(colorGroups))
-				for c := range colorGroups {
-					colors = append(colors, c)
-				}
-				sort.Ints(colors)
-
-				for _, c := range colors {
+				for _, c := range sortedKeys(colorGroups) {
 					members := colorGroups[c]
 					if len(members) < 2 {
 						continue

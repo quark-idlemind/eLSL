@@ -1,7 +1,5 @@
 package script
 
-import "sort"
-
 // idempotentBuiltins is the whitelist of nullary built-in functions whose
 // return value is invariant for the script's lifetime.  A function must be
 // both NoSideEffect AND guaranteed to return the same value on every call
@@ -100,12 +98,7 @@ func coalesceCallsInBlock(block *Block) bool {
 	flushGroups := func() {
 		// Sort names so that hoisting order is deterministic when multiple
 		// eligible groups share the same anchor statement.
-		names := make([]string, 0, len(groups))
-		for name := range groups {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for _, name := range names {
+		for _, name := range sortedKeys(groups) {
 			calls := groups[name]
 			if len(calls) < 3 {
 				continue

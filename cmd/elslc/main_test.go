@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -385,6 +386,121 @@ func TestRunAttributeIsReproducible(t *testing.T) {
 		_, again, _ := runArgs(t, "--attribute", src)
 		if again != first {
 			t.Fatalf("--attribute run %d differs from the first:\n%s\nwant:\n%s", i+2, again, first)
+		}
+	}
+}
+
+// callTree returns the "// Call Tree" block of a compile, ending at the blank
+// line that closes it.
+func callTree(out string) string {
+	i := strings.Index(out, "// Call Tree")
+	if i < 0 {
+		return ""
+	}
+	rest := out[i:]
+	if j := strings.Index(rest, "\n\n"); j >= 0 {
+		return rest[:j]
+	}
+	return rest
+}
+
+// TestRunCallTreeOrderIsStable pins the order #pragma print-call-tree prints
+// its callers in.
+//
+// The tree is sorted case-insensitively, so two names differing only in case
+// compare EQUAL, and the tie was settled by whatever order a map handed the
+// names over -- different per process.  Three files in the reference corpus
+// print two different call trees run to run because of it (H18).
+//
+// The fix has two halves and this test fails without either.  Collecting the
+// names with sortedKeys is what makes the base order not the map's: with the
+// map-order collection restored, the test failed 40 times out of 40 separate
+// `go test` processes.  Sorting them STABLY is what makes the tie fall to byte
+// order rather than to an artifact of the unstable sort's partitioning: with
+// sort.Slice restored and sortedKeys kept, `a` comes out ahead of `A` -- but
+// only once the caller count passes Go's insertion-sort cutoff, which is why
+// this script has twelve pairs rather than the two the corpus files have.
+//
+// Go re-randomizes map iteration on every execution of a range statement, so
+// eight compiles in ONE process are eight independent orders and an in-process
+// test can see this.
+func TestRunCallTreeOrderIsStable(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	const letters = "ABCDEFGHIJKL"
+	var src, want strings.Builder
+	for _, u := range letters {
+		l := u + 'a' - 'A'
+		fmt.Fprintf(&src, "%c() { llOwnerSay(\"x\"); }\n%c() { llOwnerSay(\"x\"); }\n", u, l)
+	}
+	src.WriteString("default { state_entry() {")
+	for _, u := range letters {
+		fmt.Fprintf(&src, " %c(); %c();", u, u+'a'-'A')
+	}
+	src.WriteString(" } }\n")
+
+	// The default state first with its callees sorted by byte, then every
+	// caller case-insensitively by name, the tie broken by byte.
+	want.WriteString("// Call Tree\n//\n//   default-state_entry\n")
+	for _, u := range letters {
+		fmt.Fprintf(&want, "//     %c\n", u)
+	}
+	for _, u := range letters {
+		fmt.Fprintf(&want, "//     %c\n", u+'a'-'A')
+	}
+	for _, u := range letters {
+		fmt.Fprintf(&want, "//   %c\n//   %c\n", u, u+'a'-'A')
+	}
+	want.WriteString("//")
+
+	path := writeScript(t, src.String())
+	for i := 0; i < 8; i++ {
+		code, out, stderr := runArgs(t, "-P", "print-call-tree", path)
+		if code != 0 {
+			t.Fatalf("run exit = %d, stderr = %q", code, stderr)
+		}
+		if got := callTree(out); got != want.String() {
+			t.Fatalf("call tree of run %d:\n%s\nwant:\n%s", i+1, got, want.String())
+		}
+	}
+}
+
+// TestRunRCUnknownDirectivesAreReportedInOrder pins the order the rc-file
+// diagnostics come out in.  processRC collects the directives into a map and
+// the loop that acts on them ranged over it, so a file with several unknown
+// directives reported them in a rotation chosen per process (H18).
+//
+// The assertion is that eight runs agree AND that they agree on the SORTED
+// order: eight runs of the unfixed build agreeing with each other is what a
+// bare self-comparison would miss.  Eight directives rather than the two that
+// make the point, because map iteration starts at a random slot of a bucket and
+// not at a random KEY -- with four directives in an eight-slot bucket the
+// unfixed build already printed them sorted 62% of the time, and eight runs
+// agreeing by chance was measured at 1 in 20.  With eight it is 11% a run.
+func TestRunRCUnknownDirectivesAreReportedInOrder(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := t.TempDir()
+	names := []string{".aaa", ".bbb", ".ccc", ".ddd", ".eee", ".fff", ".ggg", ".hhh"}
+	var rc, want strings.Builder
+	for i, n := range names {
+		fmt.Fprintf(&rc, "%s=%d\n", n, i)
+		fmt.Fprintf(&want, "%s: unknown directive\n", n)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".elslrc"), []byte(rc.String()), 0644); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, "script.lsl")
+	if err := os.WriteFile(src, []byte("default { state_entry() { llOwnerSay(\"x\"); } }\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cache := writeCache(t)
+	for i := 0; i < 8; i++ {
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"--defcache", cache, src}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+			t.Fatalf("run exit = %d, stderr = %q", code, stderr.String())
+		}
+		if got := stderr.String(); got != want.String() {
+			t.Fatalf("stderr of run %d = %q, want %q", i+1, got, want.String())
 		}
 	}
 }

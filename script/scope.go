@@ -2,9 +2,11 @@ package script
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
+	"maps"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/quark-idlemind/elsl/script/definitions"
@@ -135,14 +137,17 @@ func argsToParams(yy yySymType, args []map[string]definitions.Type) []*Variable 
 }
 
 // sortedKeys gives a map's keys in a fixed order, so what is built by ranging
-// over it does not depend on the run.
-func sortedKeys[V any](m map[string]V) []string {
-	names := make([]string, 0, len(m))
-	for name := range m {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
+// over it does not depend on the run.  Go randomizes map iteration per range
+// statement, so anything ordered by a bare range -- an emitted list, a hoisting
+// order, the base order of a later STABLE sort -- differs between two compiles
+// of one source.
+//
+// It is one stdlib call; the name is what earns it a function, since a bare
+// slices.Sorted at a call site says what it does and not why it is there.  A
+// map range that is NOT ordered through here needs its own reason: either it
+// feeds a total comparator, or the result is order-independent.
+func sortedKeys[K cmp.Ordered, V any](m map[K]V) []K {
+	return slices.Sorted(maps.Keys(m))
 }
 
 func (x *yyLex) initScope() {

@@ -78,14 +78,22 @@ func (s *Script) PrintCallTree() {
 			e.Walk(SelfFirst, nil, wf)
 		}
 	}
-	var names []string
-	for caller := range calls {
-		names = append(names, caller)
-	}
 	// Sort the default state first
 	// Then sort by event
 	// Finally sort function name
-	sort.Slice(names, func(i, j int) bool {
+	//
+	// The comparator lowercases both sides, so two names differing only in case
+	// compare EQUAL and something else has to settle the tie.  It used to be the
+	// order the map handed the names over, which is per-run, so the call tree of
+	// a script holding both `H` and `h` came out two different ways (H18).
+	//
+	// sortedKeys is what makes it not the map's order.  The STABLE sort is what
+	// then makes the tie fall to BYTE order rather than to wherever an unstable
+	// sort's partitioning happens to leave equal elements -- which is repeatable
+	// for a given input but is nobody's intent, and does change with the number
+	// of callers.
+	names := sortedKeys(calls)
+	sort.SliceStable(names, func(i, j int) bool {
 		n1, n2 := strings.ToLower(names[i]), strings.ToLower(names[j])
 		n1d := strings.HasPrefix(n1, "default-")
 		n2d := strings.HasPrefix(n2, "default-")

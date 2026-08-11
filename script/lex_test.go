@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -797,5 +798,38 @@ func TestIncludeRelativeToIncludingFile(t *testing.T) {
 	}
 	if len(names) != 1 || names[0] != "nested" {
 		t.Errorf("identifiers = %v, want [nested]: the foobar.h beside bar.h must win over the one on the import path", names)
+	}
+}
+
+// TestPragmaListIsSorted pins the order of Result.Pragmas.  It is built from a
+// map, and was returned in that map's iteration order, which Go randomizes per
+// range statement -- so an exported field of an exported type handed every
+// caller a different order (H18).  No in-repo consumer reads it for order
+// today; the sort is there so the next one can.
+//
+// Eight pragmas and eight parses: with the map order restored, a run agreeing
+// with the sorted order is about one in eight, and eight parses in one process
+// are eight independent orders, since Go re-randomizes per range execution.
+func TestPragmaListIsSorted(t *testing.T) {
+	names := []string{
+		"auto-inline", "elide-assignments", "escapes", "hoist",
+		"merge-vars", "provenance", "reorder-decls", "unused-params",
+	}
+	var src strings.Builder
+	for _, n := range names {
+		fmt.Fprintf(&src, "#pragma %s\n", n)
+	}
+	src.WriteString("default { state_entry() { } }\n")
+	want := append([]string{}, names...)
+	sort.Strings(want)
+	for i := 0; i < 8; i++ {
+		var out bytes.Buffer
+		r := New(nil).Parse(&out, "pragmas.lsl", []byte(src.String()))
+		if len(r.Errors) != 0 {
+			t.Fatalf("parse %d: %v", i+1, r.Errors)
+		}
+		if !reflect.DeepEqual(r.Pragmas, want) {
+			t.Fatalf("parse %d: Pragmas = %v, want %v", i+1, r.Pragmas, want)
+		}
 	}
 }

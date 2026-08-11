@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"io/ioutil"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -101,7 +103,13 @@ func findRC(path string, flags *elslcFlags, set *getopt.Set, stderr io.Writer) {
 			}
 		}
 	}
-	for k, vs := range dict {
+	// Sorted, because two things this loop produces are ordered by it: the
+	// "unknown directive" diagnostics, which came out in a different order on
+	// every run, and flags.Define, which is built by PREPENDING.  Define's order
+	// is harmless -- Parse folds the defines into a map keyed by name, and the
+	// names are distinct here -- but it costs nothing to settle it too (H18).
+	for _, k := range slices.Sorted(maps.Keys(dict)) {
+		vs := dict[k]
 		switch k {
 		case ".verbose":
 			for _, v := range vs {

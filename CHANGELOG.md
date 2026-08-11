@@ -171,6 +171,20 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **`#pragma print-call-tree` prints one order.**  The tree is sorted
+  case-insensitively, so two functions differing only in case compare EQUAL, and
+  the tie was settled by the order the names came out of a map -- different on
+  every run.  A script holding both `H` and `h` produced two different call
+  trees, and since the tree is emitted into the script as comments, two compiles
+  of one source shipped different bytes.  Three files in the 1117-file reference
+  corpus did this.  Names are collected sorted now and the sort is stable, so
+  the tie falls to byte order, and the compiled code was never affected.
+
+- **rc-file `unknown directive` diagnostics come out in the file's order** --
+  sorted, rather than in a per-run rotation of however the directives happened
+  to sit in a map.  `Result.Pragmas`, an exported field that had the same
+  problem and no consumer that had noticed yet, is sorted for the same reason.
+
 - **A comment no longer moves the column every diagnostic on that line
   reports**, and a `//@` line below a comment is no longer eaten.  The lexer
   skips a comment by jumping over it rather than reading it character by
