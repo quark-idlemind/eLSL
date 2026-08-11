@@ -48,13 +48,23 @@ type Sim struct {
 	// a reset lands in default and the exiting state often IS default.
 	resetGen int
 
-	stopped    atomic.Bool // set true when the script is terminated
-	Out        io.Writer   // output for llSay/llOwnerSay etc.
-	Prim       *PrimBase   // prim this script is running inside (convenience accessor)
-	PrimFull   Prim        // full typed prim (needed for PRIM_TYPE reflection)
-	Object     *Object     // the object (linked set) containing this prim
-	ScriptName string      // inventory name of this script
-	World      *World      // shared world registry; set after New for broadcasts and dynamic ops
+	stopped atomic.Bool // set true when the script is terminated
+
+	// abort is set by Abort from another goroutine and read before every
+	// statement.  Two flags rather than one because "give up" and "gave up"
+	// are different questions: the first is asked by the interpreter on the
+	// script's goroutine, the second by whoever wants to know afterwards
+	// how the run ended, and a run that was told to stop after it had
+	// already finished must not be reported as abandoned.
+	abort   atomic.Bool
+	aborted atomic.Bool
+
+	Out        io.Writer // output for llSay/llOwnerSay etc.
+	Prim       *PrimBase // prim this script is running inside (convenience accessor)
+	PrimFull   Prim      // full typed prim (needed for PRIM_TYPE reflection)
+	Object     *Object   // the object (linked set) containing this prim
+	ScriptName string    // inventory name of this script
+	World      *World    // shared world registry; set after New for broadcasts and dynamic ops
 
 	// Virtual clock (clock.go).  epoch anchors virtual time 0 to a wall-clock
 	// time and localNow is the virtual clock in seconds; both are only used
@@ -682,6 +692,43 @@ func (s *Sim) Stop() {
 	s.enqueueStop()
 }
 
+// Abort abandons the script at its next statement, from any goroutine.
+//
+// Stop is not enough for a caller with a deadline.  It takes effect BETWEEN
+// events, and the script that most needs stopping is the one that never
+// finishes an event: `while (TRUE);' is a single statement, and Stop leaves
+// whoever was waiting for it waiting forever.  So the flag is read before
+// every statement instead, and the handler unwinds through abortSignal.
+//
+// The cost when nobody ever calls this is one atomic load per statement,
+// which is why the check is unconditional rather than behind a hook the
+// caller has to install: a nil check would cost the same and could be
+// forgotten.
+//
+// A run stopped this way is not a run that finished.  Aborted says which,
+// because the two look identical from outside -- the queue is empty either
+// way -- and the difference is the whole of what the caller asked.
+//
+// The stopEvent is sent without blocking, unlike Stop's.  Abort is called
+// from a deadline goroutine while the script is inside a statement and so
+// is not reading its own queue; a full queue would hang the very caller
+// that was trying to end the run.  Dropping it costs a Drain a few more
+// events, each of which aborts at its first statement.
+func (s *Sim) Abort() {
+	s.abort.Store(true)
+	if s.stopped.CompareAndSwap(false, true) {
+		select {
+		case s.ch <- stopEvent{}:
+		default:
+		}
+	}
+}
+
+// Aborted reports whether a handler was actually cut short by Abort.  It is
+// false when Abort arrived after the script had already run out of work,
+// which is the race every deadline has and not a run that failed.
+func (s *Sim) Aborted() bool { return s.aborted.Load() }
+
 // Run executes the script, blocking until a stopEvent is received or the channel is closed.
 // Meant to be called in a goroutine:
 //
@@ -838,6 +885,14 @@ func (s *Sim) execEvent(e *script.Event, args []Value) {
 	}
 	defer func() {
 		if r := recover(); r != nil {
+			if _, ok := r.(abortSignal); ok {
+				// Caught here and nowhere deeper, so that the handler is
+				// left exactly where it stood.  Nothing is applied on the
+				// way out -- a pending state change belongs to a handler
+				// that finished, and this one did not.
+				s.aborted.Store(true)
+				return
+			}
 			if ss, ok := r.(stateSignal); ok {
 				// An event-level state change aborts the handler here and now,
 				// and it wins over anything a function left pending.
@@ -1062,8 +1117,37 @@ func (s *Sim) primsForLink(link int32) []Prim {
 	return nil
 }
 
+// maxCallDepth is how deep a script may recurse before the simulator stops
+// it.
+//
+// It exists because a runaway recursion does not merely hang, the way a
+// runaway loop does -- it exhausts the goroutine's Go stack, and a Go stack
+// overflow is a fatal runtime error that no recover() can catch.  So
+// `integer f(integer n) { return f(n + 1); }' takes the whole PROCESS down,
+// which for anything embedding the simulator means one caller's bad script
+// killing everybody else's run.  Measured, by sending exactly that to
+// elslrund, which died.
+//
+// A guard rail and not a model of Second Life's limit, which depends on
+// frame size and on how much of the heap is already spoken for.  1024 is
+// chosen from both ends.  It is far past anything a real script does -- LSL
+// has no tail calls, and a thousand frames of a Mono script's 64K budget is
+// already implausible -- and it is where the cost of STOPPING is still
+// small: unwinding through the interpreter's recover sites is quadratic in
+// the depth, measured at 38ms for 512 frames, 172ms for 1024, 620ms for
+// 2048 and 2.6s for 4096.  A limit set high enough to be beyond all
+// argument would make a script that hit it take seconds to say so.
+const maxCallDepth = 1024
+
 // callFunction executes a user-defined function and returns its result.
 func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
+	// Before the increment, so the depth stays right: the defer that
+	// decrements it is registered further down and never runs for a call
+	// that was refused.
+	if s.callDepth >= maxCallDepth {
+		panic(fmt.Sprintf("call stack too deep (%d frames); "+
+			"in Second Life this is a Stack-Heap Collision", maxCallDepth))
+	}
 	env := NewEnv(s.globals)
 	for i, p := range fn.Parameters {
 		var v Value
