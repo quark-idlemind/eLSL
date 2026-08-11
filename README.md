@@ -241,6 +241,7 @@ the output.
 
 | Flag                   | Meaning                                                  |
 |------------------------|----------------------------------------------------------|
+| `-a`, `--attribute`    | Annotate the output with `#path`/`#line` directives naming each construct's source |
 | `-c`, `--comment`      | Embed the original eLSL source as a comment in the output |
 | `--cxref`              | Print an identifier cross-reference and exit             |
 | `--decode`             | Decode a previously encoded (commented) script and exit  |
@@ -264,6 +265,14 @@ the output.
 | `--defage=DURATION`    | Maximum age of the built-in function definition cache    |
 | `--defcache=PATH`      | Path to the definition cache file                        |
 | `--defsource=URL`      | URL of the remote function definitions source            |
+
+Where `--attribute` annotates a value substituted from a built-in constant, the
+`#path` is the pseudo-file `$internal constants$` and the `#line` is that
+constant's line in a buffer **elslc** builds from the definitions file.  Those
+line numbers are fixed for a given definitions file, but a definitions update
+that adds a constant shifts every later one, so two `--attribute` outputs are
+comparable only if both were produced from the same definitions.  Directives
+naming your own source are unaffected.
 
 ### Configuration Files
 
