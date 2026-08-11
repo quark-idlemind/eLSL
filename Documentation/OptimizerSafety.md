@@ -3433,3 +3433,40 @@ delta.  That is the check to repeat before widening it again.
 The audit memo in the project's private memory directory (when present)
 tracks audited passes, remaining suspects, and probe techniques.  Reading it
 before starting new optimizer work will save you rediscovery.
+
+## 17. Re-entering a declaration re-zeroes it -- measured, not assumed
+
+`TailRecursion` (optimize-tailrec.go) replaces a self-tail-call with parameter
+reassignment plus a `jump` to a label at the TOP of the function body.  Every
+local declared in that body is therefore re-entered on each pass, and the
+rewrite computes what the recursion computed only if an uninitialized local --
+`integer acc;` -- is set to its zero value AT ITS DECLARATION each time control
+crosses it.  If the slot instead kept what the previous pass left there, a
+converted function would differ from the one it replaced, silently, in every
+tail-recursive function in the corpus.
+
+Neither elslsim nor elslc can settle that: they share the model, so they agree
+with each other whether or not the model is right.  It was measured in the live
+world (V14, 2026-08-11).
+
+**SL re-zeroes.**  A hand-written probe with a backward `jump` over
+`integer acc;` -- in an event body and in a function body, in the exact shape
+the pass emits -- saw `acc == 0` on every pass, and a `string t;` saw `""`.  A
+declaration WITH an initializer (`integer acc = 0;`) re-runs its initializer
+too, which is the same observable.  The differential confirmed it end to end:
+
+    integer f(integer n) { integer acc; acc = acc * 10 + n;
+                           if (n <= 1) return acc; return f(n - 1); }
+
+is 1 if the declaration re-zeroes and 321 if the slot persists.  Compiled with
+the rewrite (`@L; ... --n; jump L;`) and with `--noopt` (real recursion), both
+emitted scripts returned `f(3) = 1` in world.  elslsim agrees.
+
+So the invariant holds, and it is an invariant of the LANGUAGE, not of this
+pass: a declaration is an executable statement whose effect is the store, and
+re-entering it re-executes it.  `optimize-continue.go` and any future pass that
+jumps backward over a declaration rest on the same fact.  What would invalidate
+the rewrite is not the re-zeroing going away, but a pass that HOISTS a
+declaration out of the re-entered region -- moving `integer acc;` above the
+label would make the slot persist across passes and reintroduce exactly the bug
+this measurement rules out.
