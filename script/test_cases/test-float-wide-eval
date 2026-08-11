@@ -11,9 +11,10 @@
 // large for float32 becomes +Infinity when the lexer narrows it (1.0e40), and
 // elslc spells an infinity back out as the overflowing literal 1e3000 (a NaN
 // as (float)"nan", which has no literal) -- so an Inf/Inf intermediate is
-// reachable from ordinary source and its emitted form is stable.  And a COMPOUND assignment
-// with a zero divisor (`f /= 0.0`) reaches the folders' divide-by-zero
-// guards without tripping E9101, which mathBinop raises only for a plain `/`.
+// reachable from ordinary source and its emitted form is stable.  And a
+// COMPOUND assignment with a zero divisor (`f /= 0.0`) reaches the folders'
+// divide-by-zero guards without tripping E9101, which mathBinop raises only
+// for a plain `/`.
 //
 // Where a case pins emitted text rather than a value it is because the
 // unfolded and folded forms would print the same thing, or because the folded

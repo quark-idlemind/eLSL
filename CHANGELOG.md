@@ -169,6 +169,36 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **A negated infinity no longer emits `--1e3000`, which SL will not compile.**
+  Printing an infinity as a literal in a function body (see the entry under
+  Changed) gave a negative infinity a spelling that starts with `-`, and a
+  unary minus is printed flush against its operand, so the two pasted into a
+  decrement token:
+
+  ```
+  float ninf = -1.0e40;
+  llOwnerSay(llList2CSV([-ninf, 1.0]));
+
+  was:  llList2CSV((list)(--1e3000) + 1.0)     // rejected by SL, and by elslc
+  now:  llList2CSV((list)(-((float)-1e3000)) + 1.0)
+  ```
+
+  Plain standard LSL reached it -- no eLSL feature involved -- in an
+  initializer, a `return`, a call argument, an `if`/`while`/`for` condition and a
+  list element, and it shipped at exit 0 because the re-parse self-check is on in
+  the test suite and off in the CLI.  No corpus script produced the shape, so it
+  is rare; the failure mode is that the script cannot be uploaded at all.
+
+  A negative infinity in a function body is now `((float)-1e3000)`, the same
+  cast-and-parens form the printer already used for every other negative float
+  there.  It is a Mono byte CHEAPER than the bare literal, so the fix costs
+  nothing at runtime.  Global initializers are unchanged: a cast is a syntax
+  error there, and no unary minus can reach a float constant in that position.
+
+  A prefix operator now also parenthesizes any operand whose first byte would
+  paste onto it, rather than only a nested negation, so a future change to how
+  some constant is spelled cannot bring this back.
+
 - **`--attribute` output is reproducible.**  A builtin constant is substituted
   from a buffer elslc synthesizes, and the buffer was built by ranging over a
   map, so each constant landed on a different line of it on every run and the
@@ -663,7 +693,7 @@ SL's own compiler, turned out to be wrong.
   jump.  The recursion also stops consuming a stack frame per iteration, which
   is what the transform is for.
 
-- **An infinity is emitted as `1e3000` everywhere**, not only in a global
+- **An infinity is emitted as a literal everywhere**, not only in a global
   initializer.  A function body used to get the `(float)"inf"` cast, which is
   legal there but is a string load and a runtime conversion where the literal is
   a constant SL's compiler folds -- six source bytes longer and, by the CIL cost
@@ -676,6 +706,12 @@ SL's own compiler, turned out to be wrong.
 
   The two spellings are the same value in SL, measured in world.  A NaN keeps
   the cast: it has no literal spelling in any position.
+
+  A NEGATIVE infinity is `-1e3000` in a global initializer, where SL's grammar
+  admits a literal but no cast, and `((float)-1e3000)` in a function body -- the
+  same cast-and-parens form the printer already used for every other negative
+  float there, which is a Mono byte cheaper than the bare literal and cannot
+  paste onto a preceding unary minus.  See the `--1e3000` entry under Fixed.
 
 - **elslc checks its own AST far less often, and the fine-grained check is now
   a pragma.**  The internal invariant that every node carries a lexer and a

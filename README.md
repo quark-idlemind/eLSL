@@ -1952,7 +1952,8 @@ could collide with, or one of the two spellings above, which the next reader
 will not recognise and which `1e3000` in particular reads like a typo.
 
 `$Inf` is a float literal and nothing more; it lowers to the same `1e3000`
-described above, in every position.  `$NaN` is not a
+described above, in every position, and `-$Inf` to the `-1e3000` /
+`((float)-1e3000)` pair described with it.  `$NaN` is not a
 literal, because there is no NaN literal to lower to.  It is an alias for one
 global elslc declares and assigns at init time:
 
@@ -2646,10 +2647,14 @@ left in its original form instead.
 
 A non-finite value that arrives from the SOURCE rather than from a fold still
 has to be printed.  An infinity is spelled as an overflowing decimal literal --
-`1e3000` and `-1e3000`, which SL saturates to `+/-Infinity` -- in every
-position: it is the only spelling SL's global-initializer grammar admits, which
-has no cast, and in a function body it is a compile-time constant where the
-`(float)"inf"` cast is a string load and a runtime conversion.  A NaN has no
+`1e3000`, which SL saturates to `+Infinity` -- in every position: it is the only
+spelling SL's global-initializer grammar admits, which has no cast, and in a
+function body it is a compile-time constant where the `(float)"inf"` cast is a
+string load and a runtime conversion.  A NEGATIVE infinity is `-1e3000` in a
+global initializer and `((float)-1e3000)` in a function body, the same
+cast-and-parens form every other negative float gets there: it is a Mono byte
+cheaper than the bare literal, and a spelling that opens with `-` would paste
+onto a preceding unary minus and emit `--1e3000`, a decrement token.  A NaN has no
 literal, so it is spelled `(float)"nan"` / `(float)"-nan"`, the cast SL's
 runtime evaluates to that value -- and in a global initializer, where a cast
 cannot go, it is refused with a diagnostic naming `$Inf` and `$NaN` (see

@@ -178,18 +178,30 @@ func opSep(l emitLayout, a, b string) string {
 	return ""
 }
 
-// unaryOperand prints e as the operand of a prefix operator (! ~ - ++ --),
-// which binds tighter than every binary operator, so anything with a printed
-// binary operator on top needs parentheses.  A nested *Prefix is parenthesized
-// too even though it binds tightly enough: `- -a` would otherwise print as
-// `--a` and relex as a single decrement token, and Space is empty under
-// space-stripped output so a separating space cannot be relied on.
-func unaryOperand(e Expression) string {
+// unaryOperand prints e as the operand of the prefix operator spelled op
+// (! ~ - ++ --), which binds tighter than every binary operator, so anything
+// with a printed binary operator on top needs parentheses.  A nested *Prefix is
+// parenthesized too even though it binds tightly enough: `- -a` would otherwise
+// print as `--a` and relex as a single decrement token, and Space is empty
+// under space-stripped output so a separating space cannot be relied on.
+//
+// The nested-*Prefix rule is a special case of a lexical one, and the general
+// case is what the third test enforces: parenthesize whenever the operator's
+// last byte would paste onto the operand's first byte (see pastes).  A nested
+// prefix is not the only operand that can begin with an operator character --
+// a FloatConstant printing an infinity begins with `-`, and `-(-Infinity)`
+// shipped as `--1e3000`, which SL refused to compile (C71).  Unlike Binop,
+// which puts opSep on both boundaries, Prefix.String emits no space at all
+// (`-x`, not `- x`), so a paren is the only remedy available here.
+func unaryOperand(op string, e Expression) string {
 	if e == nil {
 		return ""
 	}
 	s := fmt.Sprintf("%v", e)
 	if _, isPrefix := e.(*Prefix); isPrefix || exprPrec(e) < precUnary {
+		return "(" + s + ")"
+	}
+	if op != "" && s != "" && pastes(op[len(op)-1], s[0]) {
 		return "(" + s + ")"
 	}
 	return s

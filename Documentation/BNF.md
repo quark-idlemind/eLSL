@@ -676,9 +676,18 @@ unary_expr    ::= '-' expression
 typecast_expr ::= '(' typename ')' lvalue
                 | '(' typename ')' constant
                 | '(' typename ')' postfix_expr
+                | '(' typename ')' '-' FP_CONSTANT
+                | '(' typename ')' '-' INTEGER_CONSTANT
                 | '(' typename ')' '(' expression ')'
                 | typename '(' expression ')'         (* function-call style *)
 ```
+
+The two `'-'` productions mirror SL's own grammar: a cast binds tighter than a
+unary minus, so `(float)-1.5` has to be a rule rather than a cast applied to a
+negation.  They are not decoration -- elslc EMITS that form.  A negative float
+in a function body is printed `((float)-1.5)`, one Mono byte cheaper than the
+bare `-1.5`, and a negative infinity is printed `((float)-1e3000)` for the same
+reason and to keep a leading `-` from pasting onto a preceding operator (C71).
 
 ### 6.5 Postfix Expressions
 
@@ -853,7 +862,9 @@ They are not literals in the emitted LSL, which has no spelling for either:
     infinity -- in a global initializer, where SL's grammar admits a literal but
     not a cast, and in a function body, where a cast is legal but is a runtime
     conversion where the literal is a constant.  This is the spelling
-    `FloatConstant` uses for an infinity arriving any other way.
+    `FloatConstant` uses for an infinity arriving any other way.  `-$Inf` is
+    `-1e3000` in a global initializer and `((float)-1e3000)` in a body -- see
+    the `'(' typename ')' '-' FP_CONSTANT` production in 6.4.
 
   - `$NaN` becomes a read of a global elslc declares, `__NaN`, assigned
     `(float)"nan"` at the top of `default`'s `state_entry` -- so there is no NaN

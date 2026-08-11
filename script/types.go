@@ -952,7 +952,22 @@ func (f *FloatConstant) String() string {
 	case "Infinity":
 		return infiniteFloatLiteral
 	case "-Infinity":
-		return "-" + infiniteFloatLiteral
+		// Position-dependent for the same two reasons the negative-finite arm
+		// below is.  A bare `-1e3000` in a body is a leading minus sign, and
+		// `Prefix.String` prints its operator flush against its operand, so
+		// `-(-Infinity)` -- reachable from plain LSL as `float n = -1.0e40;
+		// ... -n` -- came out as `--1e3000` and re-lexed as a decrement token.
+		// SL refused the upload and elslc's own re-parse refused the output
+		// (C71).  A body form that opens with `(` cannot paste onto anything,
+		// and it is a Mono byte cheaper besides (measured: CodeSize 29 vs 30,
+		// exactly as for the finite case).  A cast is a syntax error in a
+		// global initializer, so that position keeps the bare literal -- where
+		// no unary minus can meet it, because the grammar folds `-` onto a
+		// float constant before it is ever printed.
+		if emitGlobalInit {
+			return "-" + infiniteFloatLiteral
+		}
+		return "((float)-" + infiniteFloatLiteral + ")"
 	case "NaN":
 		// The sign bit of a NaN survives into llList2CSV's glibc formatting
 		// ("-nan"), so it has to survive the round-trip through the literal
@@ -1857,7 +1872,8 @@ func (p *Prefix) GetType() KeyWord {
 }
 
 func (p *Prefix) String() string {
-	return fmt.Sprintf("%v%s", p.Op, unaryOperand(p.Right))
+	op := fmt.Sprintf("%v", p.Op)
+	return op + unaryOperand(op, p.Right)
 }
 func (p *Prefix) variableStatus(uid UniqueID) VStatus {
 	return p.Right.VariableStatus(uid)

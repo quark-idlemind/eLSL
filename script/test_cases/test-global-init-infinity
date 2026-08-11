@@ -553,3 +553,82 @@ OUTPUT:
 	        llOwnerSay((string)f + (string)g);
 	    }
 	}
+
+// A NEGATIVE infinity in a body is the one spelling that cannot be the bare
+// literal.  `-1e3000` opens with a minus sign, and Prefix.String prints its
+// operator flush against its operand, so `-(-Infinity)` came out as `--1e3000`
+// -- a decrement token.  SL refused the upload and elslc's own re-parse refused
+// the output, at exit 0, because the re-parse guard is off in the CLI (C71).
+//
+// The body spelling is therefore `((float)-1e3000)`, exactly the form the same
+// printer already mandates for every other negative float (test-signs pins
+// `((float)-12.25)`).  It cannot paste, because it opens with `(` -- and it is
+// a Mono byte CHEAPER than the bare literal, measured through lslcomp: the
+// method holding `float f = ((float)-1e3000);` has CodeSize 29 against 30 for
+// `float f = -1e3000;`, the same one byte the finite case documents.
+//
+// Nothing changes at global scope, where a cast is a syntax error: `float
+// BAD_FLOAT = -1e3000;` above still emits the bare literal, and no unary minus
+// can meet it there because the grammar folds `-` onto a float constant.
+//
+// `-ninf` reaches the printer as a unary minus over the CONSTANT -Infinity
+// rather than folding away, so this is the shape the output has to survive.
+NAME:	a negative infinity under a unary minus does not paste into a decrement
+INPUT:	foo
+	foo() {
+	    float ninf = -1.0e40;
+	    llOwnerSay(llList2CSV([-ninf, 1.0]));
+	}
+OUTPUT:
+	foo() { llOwnerSay(llList2CSV((list)(-((float)-1e3000)) + 1.0)); }
+
+// The same shape is not confined to an initializer or a list: it reaches a
+// return, an if/while/for condition and a call argument, and each one shipped
+// `--1e3000`.  Pinned together because the printer is shared and a regression
+// in it would show in all of them at once.
+NAME:	the same in a return, a condition and a call argument
+INPUT:	foo(1)
+	float g(float x) { return x; }
+	float h() { float ninf = -1.0e40; return -ninf; }
+	foo(integer n) {
+	    float ninf = -1.0e40;
+	    if (-ninf > (float)n) llOwnerSay("a");
+	    while (-ninf < (float)n) llOwnerSay("b");
+	    for (; -ninf != (float)n; ) llOwnerSay("c");
+	    llOwnerSay((string)g(-ninf));
+	    llOwnerSay((string)h());
+	}
+OUTPUT:
+	float g(float x) { return x; }
+	float h() { return -((float)-1e3000); }
+	foo(integer n) {
+	    if (-((float)-1e3000) > (float)n) { llOwnerSay("a"); }
+	    while (-((float)-1e3000) < (float)n) { llOwnerSay("b"); }
+	    for (; -((float)-1e3000) != (float)n; ) { llOwnerSay("c"); }
+	    llOwnerSay((string)g(-((float)-1e3000)));
+	    llOwnerSay((string)h());
+	}
+
+// $no_fold reaches it without any constant propagation at all, and survives
+// any change to what the folder is willing to fold -- which is why the printer
+// is where the fix has to live rather than the folder (C71).
+NAME:	a negated infinity the folder never sees
+INPUT:	foo
+	foo() {
+	    float f = -$no_fold(-1.0e40);
+	    llOwnerSay((string)f);
+	}
+OUTPUT:
+	foo() { float f = -((float)-1e3000); llOwnerSay((string)f); }
+
+// A POSITIVE infinity under a unary minus is unaffected: `1e3000` opens with a
+// digit, nothing pastes, and the bare literal stays.  Pinned so that a future
+// belt-and-braces paren rule cannot quietly wrap it and cost a byte.
+NAME:	a positive infinity under a unary minus keeps the bare literal
+INPUT:	foo
+	foo() {
+	    float inf = (float)"inf";
+	    llOwnerSay(llList2CSV([-inf, 1.0]));
+	}
+OUTPUT:
+	foo() { llOwnerSay(llList2CSV((list)(-1e3000) + 1.0)); }

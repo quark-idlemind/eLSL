@@ -1,6 +1,7 @@
 package script
 
 import (
+	"math"
 	"strings"
 	"testing"
 )
@@ -107,11 +108,75 @@ func TestPrefixStringParenthesizesOperand(t *testing.T) {
 		expr: &Prefix{Op: '-', Right: num(1)},
 		want: "-1",
 	}, {
+		// A negative infinity is the only constant whose body spelling could
+		// begin with a bare `-`, and for a while it did: `--1e3000` relexed as
+		// a decrement and SL refused the upload (C71).  It prints the cast form
+		// instead, which opens with `(` and cannot paste onto anything.
+		name: "negative infinity prints the cast form in a body",
+		expr: &Prefix{Op: '-', Right: &FloatConstant{Val: math.Inf(-1)}},
+		want: "-((float)-1e3000)",
+	}, {
+		// The positive literal opens with a digit, so nothing is added -- the
+		// guard must not cost a byte where there is no hazard.
+		name: "positive infinity needs nothing",
+		expr: &Prefix{Op: '-', Right: &FloatConstant{Val: math.Inf(1)}},
+		want: "-1e3000",
+	}, {
 		// A cast binds as tightly as the prefix operator, and `!(integer)x`
 		// already parses as `!((integer)x)`.
 		name: "cast needs nothing",
 		expr: &Prefix{Op: '!', Right: &Typecast{Type: INTEGER, Value: num(1)}},
 		want: "!(integer)1",
+	}} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.expr.String(); got != tt.want {
+				t.Errorf("String() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestUnaryOperandParenthesizesAPastingOperand drives the general paste guard.
+//
+// It is defence in depth: no operand printed in a FUNCTION BODY begins with an
+// operator byte today, because a negative float prints `((float)-x)` and a
+// negative integer prints unsigned, so nothing in test_cases/ can reach the
+// guard.  The global-initializer position is the one that does print a bare
+// leading `-` (a cast is a syntax error there), so it is what this drives the
+// guard with.  A prefix operator cannot meet that text today either -- the
+// grammar folds `-` onto a float constant before printing -- but the pairing is
+// one spelling change away, and the spelling change that created it last time
+// shipped `--1e3000` at exit 0 (C71).
+func TestUnaryOperandParenthesizesAPastingOperand(t *testing.T) {
+	formatMu.Lock()
+	emitGlobalInit = true
+	defer func() {
+		emitGlobalInit = false
+		formatMu.Unlock()
+	}()
+
+	ninf := &FloatConstant{Val: math.Inf(-1)}
+	if got, want := ninf.String(), "-1e3000"; got != want {
+		t.Fatalf("global-init spelling = %q, want %q; the guard is being "+
+			"driven with the wrong text", got, want)
+	}
+	for _, tt := range []struct {
+		name string
+		expr Expression
+		want string
+	}{{
+		name: "minus onto a leading minus",
+		expr: &Prefix{Op: '-', Right: ninf},
+		want: "-(-1e3000)",
+	}, {
+		name: "decrement onto a leading minus",
+		expr: &Prefix{Op: DEC_OP, Right: ninf},
+		want: "--(-1e3000)",
+	}, {
+		// `~` and `-` do not paste, so the operand stays bare.
+		name: "complement does not paste onto a minus",
+		expr: &Prefix{Op: '~', Right: ninf},
+		want: "~-1e3000",
 	}} {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := tt.expr.String(); got != tt.want {

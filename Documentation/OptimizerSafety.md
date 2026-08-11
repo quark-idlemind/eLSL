@@ -2676,6 +2676,31 @@ four cases assert OUTPUT now, and no test case in the suite asserts `generated
 code failed to re-parse` any more -- which is what the rule above was waiting
 on.
 
+C46 then extended that literal to the function-body position, and C71 is the
+bill for it.  The bare literal is fine standing alone; it is not fine as the
+operand of a unary minus, because `Prefix.String` prints its operator flush
+against its operand and `-` `-1e3000` pastes into `--1e3000`, a decrement token.
+`float n = -1.0e40; ... -n` -- plain LSL, no pragma -- shipped a script that
+neither SL nor elslc's own re-parse would accept, at exit 0, for exactly the
+reason this section is about: the guard that would have caught it is on in the
+suite and off in the CLI.  The negative infinity therefore prints
+`((float)-1e3000)` in a body, the same cast-and-parens form the printer already
+mandates for every other negative float; a form that opens with `(` cannot paste
+onto anything, and it is a Mono byte cheaper besides.  Global scope is unchanged
+and cannot reach the hazard, since a cast is a syntax error there and the
+grammar folds a `-` onto a float constant before printing.
+
+The second half of the fix is the general rule the special case belonged to.
+`Binop` routes both operand boundaries through `opSep`, which inserts a space
+when the bytes would paste; `Prefix` deliberately emits no space at all, so its
+only remedy is a paren, and `unaryOperand` now takes one whenever the operator's
+last byte would paste onto the operand's first byte.  Its previous rule --
+parenthesize a nested `*Prefix` -- was that same predicate written for one
+operand shape, and the shape that broke was a different one.  Nothing in the
+corpus reaches the general guard today (`TestUnaryOperandParenthesizesAPasting-
+Operand` drives it directly), which is the point: it is there so the NEXT change
+to a constant's spelling cannot reintroduce this.
+
 The alias case has since gone the whole way, and is the second worked example of
 the paragraph above.  What it pinned was `$alias V = g` renaming two parameters
 of one function to the same name: the guard caught the duplicate on re-parse and

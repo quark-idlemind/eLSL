@@ -803,10 +803,18 @@ func constEval(e Expression) Expression {
 // nonFiniteAsFloat32 reports whether f is NaN or +/-Infinity once narrowed
 // to float32, the precision of an LSL FLOAT.  A float64 result that is
 // itself finite but exceeds the float32 range (e.g. 3.0e38 + 3.0e38 =
-// 6.0e38) becomes +/-Inf when stored as an LSL float constant.  LSL has no
-// source token for NaN/Inf, so a constant fold that would produce one --
-// directly or via this float32 overflow -- must bail and leave the
-// expression in source form (Report2 E1).
+// 6.0e38) becomes +/-Inf when stored as an LSL float constant.  A constant
+// fold that would produce one -- directly or via this float32 overflow --
+// bails and leaves the expression in source form (Report2 E1).
+//
+// The original reason was that LSL had no source token for either value.  That
+// is now only half true: an infinity is emitted as `1e3000` / `((float)-1e3000)`
+// in every position (T26, C46, C71), and only NaN still has no spelling
+// outside a `(float)"nan"` cast.  The bail is therefore wider than its stated
+// justification, and deliberately left that way for now -- unfolding an
+// infinity is never wrong, only occasionally larger, and letting an infinity
+// through would need the wide-float model (D46) and the llList2CSV formatting
+// rules re-checked against it.  Recorded as a size item, not a correctness one.
 func nonFiniteAsFloat32(f float64) bool {
 	g := float64(float32(f))
 	return math.IsNaN(g) || math.IsInf(g, 0)
