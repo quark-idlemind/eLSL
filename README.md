@@ -930,6 +930,9 @@ side-effecting or written-through arguments are bound to a temporary so they
 evaluate exactly once -- and the same label rewriting.  A `$inline` function
 that cannot be expanded (it is recursive, or it returns `void` yet is used as
 an expression) is a compile error, since its definition is not emitted.
+"Recursive" here means *can reach itself*: a function that calls itself, and
+equally a mutually recursive pair or any longer cycle -- `f` calls `g` calls
+`f`.  The message says which of the two it found.
 
 A `$inline` whose body reduces to a single expression can be expanded anywhere,
 including in a loop condition or a `for` init or post clause -- the expression
@@ -976,6 +979,14 @@ inlined regardless of call count.  The cost model (`script/cilcost.go`) is
 calibrated against real in-world `llGetUsedMemory()` measurements; see that
 file for the per-construct constants.  `$inline` forces inlining and
 `$no_inline` forbids it; both override the cost formula.
+
+A call to a function that can reach itself through the call graph is never
+inlined, by either route.  Direct self-recursion has always been excluded; a
+cycle through a second function is too, because one inlined step of a cycle
+leaves the copy holding the *callee's* parameter bindings, and the next step
+overwrites them and loses the argument.  `#pragma show-inlines` lists the
+functions skipped for this reason.  A chain of calls with no way back to its
+own caller is unaffected and inlines as usual.
 
 Any label inside an inlined body (a user `@label`, a `$continue` label, or an
 end-label left by an earlier inline) is given a fresh, unique name at each

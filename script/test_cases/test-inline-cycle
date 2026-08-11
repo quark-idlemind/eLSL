@@ -1,0 +1,171 @@
+// auto-inline must refuse a call to any function that can reach itself through
+// the call graph, not just one that calls itself directly.  [Tasks C75]
+//
+// The mechanism: autoInlineOne binds an argument by OVERLAYING it on the
+// parameter's *LValue rather than replacing the node, so a spliced copy keeps
+// LValue nodes tagged with the CALLEE's parameter symbol.  Around a cycle f's
+// body ends up holding LValues tagged with f's OWN parameters whose overlay is
+// some other expression, and the next inline of f matches them by symbol and
+// overwrites that overlay -- destroying the argument the earlier inline
+// installed.  `g(n - 1)` in the copy became `g(n)`.
+
+NAME:	a mutually recursive pair is not inlined, and still counts down
+INPUT:
+	#pragma auto-inline
+	integer total;
+	f(integer n);
+	g(integer n) { total = total + n; f(n - 1); }
+	f(integer n) { if (n <= 0) return; g(n); }
+	default { state_entry() { f(4); llOwnerSay((string)total); } }
+OUTPUT:
+	integer total;
+	g(integer n) {
+	    total = total + n;
+	    f(n - 1);
+	}
+	f(integer n) {
+	    if (n <= 0) {
+	        return;
+	    }
+	    g(n);
+	}
+	default {
+	    state_entry() {
+	        f(4);
+	        llOwnerSay((string)total);
+	    }
+	}
+RESULT:
+	10
+
+// The two-statement form of the same cycle.  Do NOT give this one a RESULT:
+// with the refusal removed it compiles to
+//
+//	total = total + 3;
+//	@ L_00003;
+//	total = total + 3;
+//	jump L_00003;
+//
+// which does not terminate, and a regression must FAIL, not hang.  The OUTPUT
+// comparison catches it before any simulator runs.
+NAME:	the smallest cycle is refused rather than unrolled into an endless loop
+INPUT:
+	#pragma auto-inline
+	integer total;
+	f(integer n);
+	g(integer n) { total = total + n; f(n - 1); }
+	f(integer n) { if (n > 0) g(n); }
+	default { state_entry() { f(3); llOwnerSay((string)total); } }
+OUTPUT:
+	integer total;
+	g(integer n) {
+	    total = total + n;
+	    f(n - 1);
+	}
+	f(integer n) {
+	    if (n > 0) {
+	        g(n);
+	    }
+	}
+	default {
+	    state_entry() {
+	        f(3);
+	        llOwnerSay((string)total);
+	    }
+	}
+
+// A cycle of three.  Back-edge detection alone is not enough to find every
+// member of an SCC, which is why the pass runs Tarjan.
+NAME:	a cycle of three functions is refused too
+INPUT:
+	#pragma auto-inline
+	integer total;
+	f(integer a);
+	h(integer c) { total = total + c; f(c - 1); }
+	g(integer b) { h(b); }
+	f(integer a) { if (a > 0) g(a); }
+	default { state_entry() { f(4); llOwnerSay((string)total); } }
+OUTPUT:
+	integer total;
+	h(integer c) {
+	    total = total + c;
+	    f(c - 1);
+	}
+	g(integer b) {
+	    h(b);
+	}
+	f(integer a) {
+	    if (a > 0) {
+	        g(a);
+	    }
+	}
+	default {
+	    state_entry() {
+	        f(4);
+	        llOwnerSay((string)total);
+	    }
+	}
+RESULT:
+	10
+
+NAME:	a value-returning mutually recursive pair is not inlined
+INPUT:
+	#pragma auto-inline
+	integer f(integer n);
+	integer g(integer n) { return n + f(n - 1); }
+	integer f(integer n) { if (n <= 0) return 0; return g(n); }
+	default { state_entry() { llOwnerSay((string)f(4)); } }
+OUTPUT:
+	integer g(integer n) {
+	    return n + f(n - 1);
+	}
+	integer f(integer n) {
+	    if (n <= 0) {
+	        return 0;
+	    }
+	    return g(n);
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)f(4));
+	    }
+	}
+RESULT:
+	10
+
+// The refusal has to be precise: a chain that merely LOOKS like the shape
+// above, with no way back to its own caller, must still inline completely.
+NAME:	a non-recursive chain of three still inlines
+INPUT:
+	#pragma auto-inline
+	integer total;
+	h(integer c) { total = total + c; }
+	g(integer b) { h(b + 1); }
+	f(integer a) { g(a); h(a); }
+	default { state_entry() { f(4); llOwnerSay((string)total); } }
+OUTPUT:
+	integer total;
+	default {
+	    state_entry() {
+	        total = total + 5;
+	        total = total + 4;
+	        llOwnerSay((string)total);
+	    }
+	}
+RESULT:
+	9
+
+// A forced $inline cannot be skipped silently -- the definition is dropped, so
+// the call would dangle.  Direct recursion already said "is recursive"; a
+// mutual cycle must not, because that names a call the author cannot find in
+// the function the message is reported against.
+NAME:	forced $inline around a cycle is refused, and says it is a cycle
+INPUT:
+	integer total;
+	f(integer n);
+	$inline g(integer n) { total = total + n; f(n - 1); }
+	$inline f(integer n) { if (n > 0) g(n); }
+	default { state_entry() { f(3); llOwnerSay((string)total); } }
+ERROR:
+	$inline function g() is part of a call cycle and cannot be inlined
+	$inline function f() is part of a call cycle and cannot be inlined

@@ -169,6 +169,35 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **`#pragma auto-inline` no longer miscompiles mutual recursion.**  A function
+  that can reach itself through the call graph -- `f` calls `g` calls `f`, or
+  any longer cycle -- was inlined as if it were an ordinary helper, and the
+  expansion silently lost an argument:
+
+  ```lsl
+  #pragma auto-inline
+  integer total;
+  f(integer n);
+  g(integer n) { total = total + n; f(n - 1); }
+  f(integer n) { if (n <= 0) return; g(n); }
+  default { state_entry() { f(4); llOwnerSay((string)total); } }
+
+  was:  14        // the recursion runs one level too many
+  now:  10        // 4 + 3 + 2 + 1
+  ```
+
+  Cut down to two statements the same cycle compiled to
+  `total = total + 3; @ L; total = total + 3; jump L;` -- a script that never
+  returns from its event.  Direct self-recursion was already refused; only the
+  cycle through a second function got through.
+
+  Such a call is now not inlined at all, and a `$inline` written on a function
+  in a cycle is refused with a message that says so rather than claiming the
+  function "is recursive", which named a call the author could not find in it.
+  `#pragma show-inlines` lists the functions skipped for this reason.  Nothing
+  else changes: a chain of calls with no way back to its own caller inlines
+  exactly as before.
+
 - **A negated infinity no longer emits `--1e3000`, which SL will not compile.**
   Printing an infinity as a literal in a function body (see the entry under
   Changed) gave a negative infinity a spelling that starts with `-`, and a

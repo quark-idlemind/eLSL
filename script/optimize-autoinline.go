@@ -92,6 +92,12 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 	// effective count.  The recursion climbs the call graph toward events;
 	// candidates are non-recursive (recursive functions are excluded below), and
 	// a `computing` guard keeps any unexpected cycle finite.
+	// Functions that lie on a call cycle are never inlined -- see
+	// autoCallCycles for why, and C75 for what happens when they are.  Computed
+	// here rather than in Phase 2 because willInline has to know it too: a
+	// caller that cannot be inlined does not multiply its callees' copies.
+	cyclic := autoCallCycles(s)
+
 	copiesMemo := map[string]int{}
 	computing := map[string]bool{}
 	willInlineMemo := map[string]bool{}
@@ -102,7 +108,7 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			return willInlineMemo[name]
 		}
 		f := funcByName[name]
-		res := f != nil && s.shouldInline(f, effectiveCopies(name))
+		res := f != nil && !cyclic[name] && s.shouldInline(f, effectiveCopies(name))
 		willInlineDone[name] = true
 		willInlineMemo[name] = res
 		return res
@@ -155,14 +161,20 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 		if forcedOnly && !f.Inlined {
 			return true
 		}
-		if autoIsRecursive(f) {
-			// A forced $inline function cannot be expanded if it calls
+		if cyclic[f.Name] {
+			// A forced $inline function cannot be expanded if it can reach
 			// itself; the definition is dropped (Function.String returns ""),
 			// so silently skipping would leave dangling calls.  Error instead
-			// (once per function, not per call site).
+			// (once per function, not per call site).  Say which kind of cycle
+			// it is: for a mutually recursive pair "is recursive" names a call
+			// the author cannot find in the function it is reported against.
 			if f.Inlined && !recursiveReported[f.Name] {
 				recursiveReported[f.Name] = true
-				f.yy.Errorf(E4001, "$inline function %s() is recursive and cannot be inlined", f.Name)
+				why := "is recursive"
+				if !autoIsRecursive(f) {
+					why = "is part of a call cycle"
+				}
+				f.yy.Errorf(E4001, "$inline function %s() %s and cannot be inlined", f.Name, why)
 			}
 			return true
 		}
@@ -396,6 +408,30 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 		s.lexer.Commentf("//: (nothing after it in the enclosing body) inlines normally.")
 		for _, d := range declined {
 			s.lexer.Commentf("//: declined %s() in %s() [%s:%d]", d.fn, d.context, d.file, d.line)
+		}
+	}
+	// The other silent refusal, and the one an author is likeliest to file a
+	// bug about: a function on a call cycle is never a candidate at all, so it
+	// appears in none of the accounting below.  Say so rather than leave it
+	// unexplained.  Sorted, because the cycle set comes out of a map.
+	if s.lexer.pragmas["show-inlines"] && len(cyclic) > 0 && !s.lexer.cyclicShown {
+		var names []string
+		for name := range cyclic {
+			if callCount[name] > 0 && funcByName[name] != nil {
+				names = append(names, name)
+			}
+		}
+		if len(names) > 0 {
+			sort.Strings(names)
+			s.lexer.cyclicShown = true
+			s.lexer.Commentf("//:")
+			s.lexer.Commentf("//: Not inlined -- these functions can reach themselves through the")
+			s.lexer.Commentf("//: call graph (directly, or around a cycle of several functions).")
+			s.lexer.Commentf("//: Inlining one step of a cycle is not supported; see C75.")
+			for _, name := range names {
+				f := funcByName[name]
+				s.lexer.Commentf("//: recursive %s() [%s:%d]", name, f.yy.file, f.yy.line)
+			}
 		}
 	}
 	if s.lexer.pragmas["show-inlines"] {
@@ -875,6 +911,119 @@ func autoIsRecursive(f *Function) bool {
 		return true
 	})
 	return found
+}
+
+// autoCallCycles returns the names of the user functions that can reach
+// themselves through the call graph -- direct self-recursion (f calls f) and
+// mutual recursion of any depth (f -> g -> f, f -> g -> h -> f, ...).  No call
+// to any of them may be inlined.
+//
+// Why the whole cycle and not just the self-call: autoInlineOne binds an
+// argument by OVERLAYING it on the parameter's *LValue (`e.Expr = sub`) rather
+// than replacing the node, so the spliced copy keeps LValue nodes still tagged
+// with the CALLEE's parameter symbol.  That is harmless while a body is only
+// ever absorbed by other functions.  On a cycle it is not: f's body eventually
+// absorbs a copy of f's own body, so f's body holds LValues tagged with f's own
+// parameters whose overlay is some other expression.  The next inline of f
+// matches those by symbol and overwrites the overlay, DESTROYING the argument
+// the earlier inline installed -- `g(n - 1)` in the copy becomes `g(n)`.  The
+// recursion then runs one level too many, or never terminates at all.  That is
+// C75: a mutually recursive pair returned 14 for an answer of 10, and the
+// two-statement form compiled to `total = total + 3; @L; total = total + 3;
+// jump L;`.
+//
+// This is a REFUSAL, not a repair.  Inlining one step of a cycle is a partial
+// unroll and would be sound if the substitution were, but the cost model prices
+// a call count that a cycle makes meaningless, and nothing bounds how many
+// times a body may absorb itself; bailing to the source form is what the
+// project asks for when the compiler cannot be sure.
+func autoCallCycles(s *Script) map[string]bool {
+	if s.Globals == nil {
+		return nil
+	}
+	// calls[caller] = the functions caller invokes directly.  An edge to a
+	// builtin is recorded like any other and costs nothing: a builtin has no
+	// body, so it has no outgoing edges and cannot lie on a cycle.
+	calls := map[string]map[string]bool{}
+	for _, g := range s.Globals.Globals {
+		f, ok := g.(*Function)
+		if !ok || f.Body == nil {
+			continue
+		}
+		if calls[f.Name] == nil {
+			calls[f.Name] = map[string]bool{}
+		}
+		f.Body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			c, ok := n.(*Call)
+			if !ok {
+				return true
+			}
+			src := c.yy.Lookup(c.Name)
+			if src == nil {
+				return true
+			}
+			if cf, ok := src.Node.(*Function); ok {
+				calls[f.Name][cf.Name] = true
+			}
+			return true
+		})
+	}
+
+	// Tarjan's strongly connected components.  A function lies on a cycle
+	// exactly when its component has more than one member, or when it calls
+	// itself.  Plain back-edge detection is NOT enough here: with a -> b, b ->
+	// a, a -> c, c -> b the whole of {a, b, c} is one cycle, but a depth-first
+	// search that finishes b before it reaches c sees only a cross edge out of
+	// c and would leave c unmarked.
+	index := map[string]int{}
+	low := map[string]int{}
+	onStack := map[string]bool{}
+	var stack []string
+	next := 0
+	cyclic := map[string]bool{}
+	var connect func(v string)
+	connect = func(v string) {
+		next++
+		index[v], low[v] = next, next
+		stack = append(stack, v)
+		onStack[v] = true
+		for w := range calls[v] {
+			if _, seen := index[w]; !seen {
+				connect(w)
+				if low[w] < low[v] {
+					low[v] = low[w]
+				}
+			} else if onStack[w] && index[w] < low[v] {
+				low[v] = index[w]
+			}
+		}
+		if low[v] != index[v] {
+			return
+		}
+		var comp []string
+		for {
+			w := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			onStack[w] = false
+			comp = append(comp, w)
+			if w == v {
+				break
+			}
+		}
+		if len(comp) > 1 {
+			for _, w := range comp {
+				cyclic[w] = true
+			}
+		} else if calls[v][v] {
+			cyclic[v] = true
+		}
+	}
+	for name := range calls {
+		if _, seen := index[name]; !seen {
+			connect(name)
+		}
+	}
+	return cyclic
 }
 
 // autoParamIsWritten reports whether variable v is used in a write position

@@ -473,6 +473,58 @@ its dialog channel `(integer)msg` read the callee's `string msg` sort-hint local
 -> `0` (the owner menu escaped only because its colliding local was dead-
 eliminated).  RESULT regression: `test-result-autoinline-arg-capture`.
 
+### No call on a call CYCLE may be inlined (C75, 2026-08)
+
+The substitution above is an **overlay**, not a replacement: `e.Expr = sub`
+leaves the node an `*LValue` whose `Source` still names the CALLEE's parameter,
+merely printing as the argument.  Every spliced copy therefore carries LValues
+tagged with a parameter that belongs to a function the copy is no longer inside.
+
+That is harmless as long as a body is only ever absorbed by OTHER functions:
+`f`'s parameter tags can only be met again by an inline of `f`, and no other
+function's body contains them.  A call cycle breaks the "only other functions"
+part.  Around `f -> g -> f`, `g`'s body absorbs a copy of `f`'s body, and then
+`f`'s body absorbs a copy of `g`'s -- so `f`'s body now holds LValues tagged
+with `f`'s OWN parameters whose overlay is an expression in `g`'s terms.  The
+next inline of `f` matches them by symbol and overwrites the overlay,
+**discarding the argument the earlier inline installed**: `g(n - 1)` inside the
+copy became `g(n)`.
+
+The consequence is a silent wrong answer, and in the two-statement form not even
+that -- a mutually recursive pair summing 4+3+2+1 returned 14, and
+
+```lsl
+g(integer n) { total = total + n; f(n - 1); }
+f(integer n) { if (n > 0) g(n); }
+```
+
+compiled to `total = total + 3; @ L; total = total + 3; jump L;`, which does not
+terminate.  `TailRecursion` is not a participant: the pre-C49 compiler produces
+the same wrong answer with no jumps in it at all.
+
+Guard: `autoCallCycles` (optimize-autoinline.go) computes the strongly connected
+components of the call graph with Tarjan's algorithm and reports every function
+whose component has more than one member, or that calls itself.  `inlinePass`
+refuses every call to such a function, and `willInline` reports `false` for it
+so the cascade arithmetic does not credit copies that will never be made.  The
+old test was `autoIsRecursive`, a direct self-call only; it survives solely to
+choose the wording of the E4001 message, because "`g()` is recursive" names a
+call the author cannot find in `g`.  Tarjan rather than back-edge detection
+because a depth-first search alone does not find every member of an SCC: with
+`a -> b`, `b -> a`, `a -> c`, `c -> b` all three are on a cycle, but a search
+that finishes `b` before it reaches `c` sees only a cross edge out of `c`.
+
+This is a REFUSAL, not a repair.  Inlining one step of a cycle is a partial
+unroll and would be sound if the binding were, but the break-even formula prices
+a call count that a cycle makes meaningless, and nothing bounds how many times a
+body may absorb itself.  What would make the refusal wrong is inlining a call
+that is NOT on a cycle -- so the boundary is pinned from both sides:
+`test-inline-cycle` has a non-recursive chain of three that must still inline
+completely, next to the 2-cycle, the 3-cycle and the value-returning pair that
+must not.  Note the smallest case is pinned by OUTPUT and deliberately has no
+RESULT: without the guard it compiles to an endless loop, and a regression must
+fail rather than hang.
+
 ### Inline argument side effects, snapshots, and hoist order (2026-06 review fixes)
 
 Three related `autoInlineOne` invariants, all violated by the original code and

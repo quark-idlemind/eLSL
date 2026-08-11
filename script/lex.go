@@ -392,6 +392,11 @@ type yyLex struct {
 	hasUsed     bool
 	usedInlined map[string]bool
 
+	// show-inlines bookkeeping (optimize-autoinline.go).  The call-cycle
+	// refusal is a property of the SOURCE, so it is the same on every one of
+	// the many inlinePass runs a compile makes; report it once.
+	cyclicShown bool
+
 	// $NaN bookkeeping (nonfinite.go).  nanDecl is the one global declaration
 	// `$NaN` is an alias for, built by nanToken the first time `$NaN` is lexed
 	// and left nil in every script that never mentions it -- which is what
