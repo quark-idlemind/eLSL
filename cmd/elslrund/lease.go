@@ -118,10 +118,6 @@ type waiter struct {
 func (s *server) take(who string, n int) *group {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.takeLocked(who, n)
-}
-
-func (s *server) takeLocked(who string, n int) *group {
 	for _, g := range s.groups {
 		if g.held || len(g.targets) < n {
 			continue

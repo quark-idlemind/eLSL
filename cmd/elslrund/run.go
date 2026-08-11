@@ -79,6 +79,14 @@ func (s *server) Run(req *scriptv1.RunRequest, stream grpc.ServerStreamingServer
 // execute is the run itself, once there is somewhere to run it.
 func (s *server) execute(ctx context.Context, stream grpc.ServerStreamingServer[scriptv1.RunEvent], req *scriptv1.RunRequest, t *slot) error {
 	start := time.Now()
+
+	// The name is a label here and nothing else.  In world it is the
+	// inventory item, and reusing one replaces that script rather than
+	// adding another; nothing is installed in this backend, so there is
+	// nothing for a repeated name to replace and no way for two names to
+	// leave two scripts running in one object.  Where it does show up is
+	// where it is worth having: the compiler files its complaints against
+	// it, and so does a fault.
 	name := req.GetName()
 	if name == "" {
 		name = "script"
