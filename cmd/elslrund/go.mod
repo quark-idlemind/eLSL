@@ -7,14 +7,18 @@
 // is exactly the boundary wanted here: `go build ./...' at the top of the
 // repository still builds eLSL, and this is built from this directory.
 //
-// The replace directives are the price.  slgo is where script.proto lives
-// and it is the single source of truth for the contract -- copying the
-// generated stubs in here would buy independence from a path and pay for it
-// with two contracts that can drift, which is the one failure this daemon
-// cannot detect in itself.  So it is built against a checkout, and the
-// require line names the published commit that checkout is at, so that the
-// path is what has to be corrected on another machine rather than the
-// version.
+// slgo is where script.proto lives and is the single source of truth for
+// the contract, so it is required by version like any other dependency.
+// Copying the generated stubs in here would buy independence and pay for
+// it with two contracts that can drift, which is the one failure this
+// daemon cannot detect in itself.
+//
+// eLSL itself is replaced with the checkout above, and that one stays.
+// This daemon is part of that repository and has to build against the
+// working tree: a released eLSL is a version of the simulator without
+// whatever the branch in hand is changing about it -- v0.10.2 has no
+// Sim.Abort, and a daemon built against it could not stop a runaway
+// script at all.
 module github.com/quark-idlemind/elsl/cmd/elslrund
 
 go 1.26.1
@@ -23,7 +27,7 @@ require (
 	github.com/pborman/getopt/v2 v2.1.0
 	github.com/pborman/options v1.5.0
 	github.com/quark-idlemind/elsl v0.10.2
-	github.com/quark-idlemind/slgo v0.0.0-20260808210335-0e36c65fa6e1
+	github.com/quark-idlemind/slgo v0.1.0
 	google.golang.org/grpc v1.83.0
 )
 
@@ -38,5 +42,3 @@ require (
 )
 
 replace github.com/quark-idlemind/elsl => ../..
-
-replace github.com/quark-idlemind/slgo => ../../../../src/slgo
