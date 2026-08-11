@@ -214,9 +214,13 @@ Apply this checklist **every time** you write code that rewrites an
 expression tree.  These are the questions every past bug failed to
 answer correctly.
 
-### Before calling `Replace(parent, newExpr)`
+### Before calling `Replace(old, newExpr)`
 
-1. **Does `newExpr` reference every side-effectful subterm of `parent`
+(The signature is `Replace(t, n Node)` and the FIRST argument is the node being
+REPLACED, not its parent -- `Replace` finds the parent itself.  `old` below is
+that first argument.)
+
+1. **Does `newExpr` reference every side-effectful subterm of `old`
    that was in the original?**  If you are extracting a single element
    from a list and the other elements have side effects, you have
    dropped them.  Guard with `hasSideEffect` (in optimize) or a
@@ -239,8 +243,13 @@ expression.  Before cloning ask:
 
 1. **Is the thing I am cloning user input or a constant?**  Constants
    (`IntConstant`, `FloatConstant`, `StringConstant`, `Vector`/`Quaternion`
-   of constants, `List` of constants) are pure — clone freely.  LValues
-   are also pure (just memory reads) — clone freely.
+   of constants, `List` of constants) are pure — clone freely.  An LValue is
+   pure -- a memory read -- **when `LValue.Expr` is nil**.  It is not otherwise:
+   auto-inline OVERLAYS the caller's argument there (`e.Expr = sub`), `Walk`
+   descends into it and `hasSideEffect` can legitimately answer yes for what
+   looks like a bare variable read.  That is why `mathBinop`'s `x*2 -> x+x`
+   tests `lv.Expr == nil` before cloning, and why the `*LValue` arm that dropped
+   a bare statement without asking had to go (C76, section 16).
 
 2. **Is it anything else?**  Anything that could contain a `Call`,
    assignment, or `++`/`--` must not be cloned without an SE guard.
@@ -253,9 +262,9 @@ The safe `Clone()` callers in the codebase today:
 | File / line                          | What it clones      | Why safe                                |
 |--------------------------------------|---------------------|-----------------------------------------|
 | `optimize-fold.go` chain folders     | `currentVal`        | `constEval` guarantees constants only  |
-| `optimize-math.go` `x*2 → x+x`       | LValue              | LValue reads are pure                  |
-| `optimize-inline.go` `f.Body.Clone()` | function body      | Definition, not user expression        |
-| `optimize-rewrite.go` `expandListAppend` | LValue          | LValue reads are pure                  |
+| `optimize-math.go` `x*2 → x+x`       | LValue              | guarded on `lv.Expr == nil`, so a pure read |
+| `optimize-autoinline.go` `autoInlineOne` `f.Body.Clone()` | function body | Definition, not user expression   |
+| `optimize-rewrite.go` `expandListAppend` | LValue          | the append target, never an overlay    |
 | `optimize-rewrite.go` `foldChainListOp` | list elements    | `hasSideEffect` guards on dropped elements + `replaceCallWithList` reorder guard |
 
 If you are about to add a new `Clone()` call, write a one-line comment
@@ -777,8 +786,8 @@ Regression tests: `test-edge-review2` (OUTPUT and RESULT cases) plus
 **E1 -- non-finite float folds emit invalid LSL source.** `mkFloat`/
 `mkFloat32` folds (llSqrt, llPow, llAtan2, llFabs, trig/log, and the
 parse-time float `Binop` constant fold) could produce a `FloatConstant`
-holding NaN or +/-Infinity.  LSL has no source token for these (`NaN.0` and
-`+Inf.0` are not valid LSL and fail to compile in SL) -- this was a
+holding NaN or +/-Infinity.  LSL had no source token for these at the time
+(`NaN.0` and `+Inf.0` are not valid LSL and fail to compile in SL) -- this was a
 **compile-break**, invisible to the RESULT dual-run because the simulator
 executes the AST and never re-parses the emitted text.  Fix: a float64
 result is non-finite *as an LSL float* if `float64(float32(result))` is NaN
@@ -790,6 +799,19 @@ form) on a non-finite result; `FloatConstant.Binop`'s `tof` closure
 (types.go) returns `nil` (an untyped nil `Expression`, not a nil
 `*FloatConstant` boxed in the interface -- that would be non-nil and crash
 later) so `doBinop` falls back to the unfolded `Binop`.
+
+The premise has since changed and the guard has not.  An INFINITY does have a
+source spelling now: `FloatConstant.String` prints `+Infinity` as the literal
+`1e3000` in every position, and `-Infinity` as `-1e3000` in a global initializer
+(where a cast is a syntax error) or `((float)-1e3000)` in a body (T26, C46,
+C71).  So `nonFiniteAsFloat32` is today wider than the justification above, and
+only NaN still has no spelling outside a `(float)"nan"` cast.  That is
+deliberate, and recorded as a SIZE item rather than a correctness one (the
+comment on `nonFiniteAsFloat32` says the same): unfolding an infinity is never
+wrong, only occasionally larger, and letting one through the folder would mean
+re-checking the wide-float model (D46) and the `llList2CSV` formatting rules
+against a constant that can be infinite.  Do not "fix" the inconsistency
+without doing that work.
 
 **E2 -- `(string)` of +/-Inf prints `+Inf`/`-Inf`; SL prints
 `Infinity`/`-Infinity`.** `floatToLSLString`'s `lex == nil` fallback path
@@ -822,9 +844,9 @@ non-constant, its zero-ness can't be proven at compile time; `0 / 0` is a
 runtime Math Error that kills the script in SL.  Folding `0 / x` to `0`
 unconditionally removes that crash for the `x == 0` case.  Fix: the rule was
 **deleted outright** (not narrowed) -- a constant nonzero divisor is already
-handled by the ordinary both-operands-constant fold a few lines above it in
-`mathBinop`.  One fallout fix was needed once this path became reachable
-with both operands constant-zero (e.g. `integer y = 0; integer q = 0 / y;`
+handled by the ordinary both-operands-constant fold at the TOP of `mathBinop`,
+which runs before any of the per-operator rules.  One fallout fix was needed
+once this path became reachable with both operands constant-zero (e.g. `integer y = 0; integer q = 0 / y;`
 after write-chain const-prop substitutes `y -> 0`):
   - `IntConstant.Binop` for `/` and `%` previously did unguarded
     `i.Val / t.Int().Val`, which **panics** in Go on division by the
@@ -836,8 +858,10 @@ after write-chain const-prop substitutes `y -> 0`):
   runtime -- so a divisor that the optimizer can see is the constant `0`
   (whether written literally as `expr / 0`, or arrived at via const-prop as
   in the `0 / y` example above) is a **hard compile error**
-  (`t.yy.Errorf("divide by 0")`), exactly as it was for the literal case
-  before E5.  This is the same `err-divide1`/`err-divide2` error path in
+  (`t.yy.Errorf(E9101, "divide by 0")` for a float/vector divisor and
+  `t.yy.Errorf(E9102, ...)` for an integer one -- `Errorf` takes the diagnostic
+  code first), exactly as it was for the literal case before E5.  This is the
+  same `err-divide1`/`err-divide2` error path in
   `test-divide`.  The distinction E5 actually fixes is: when the divisor is
   *not* a compile-time constant (e.g. a parameter `y` whose value isn't
   known), the `0 / x -> 0` fold no longer fires at all -- the division is
@@ -2836,9 +2860,10 @@ only remedy is a paren, and `unaryOperand` now takes one whenever the operator's
 last byte would paste onto the operand's first byte.  Its previous rule --
 parenthesize a nested `*Prefix` -- was that same predicate written for one
 operand shape, and the shape that broke was a different one.  Nothing in the
-corpus reaches the general guard today (`TestUnaryOperandParenthesizesAPasting-
-Operand` drives it directly), which is the point: it is there so the NEXT change
-to a constant's spelling cannot reintroduce this.
+corpus reaches the general guard today
+(`TestUnaryOperandParenthesizesAPastingOperand` in `precedence_test.go` drives
+it directly), which is the point: it is there so the NEXT change to a
+constant's spelling cannot reintroduce this.
 
 The alias case has since gone the whole way, and is the second worked example of
 the paragraph above.  What it pinned was `$alias V = g` renaming two parameters
@@ -2890,7 +2915,11 @@ precisely that bug, and in a script using `shrink-names` the end-of-compile
 check would have passed it.  A renaming pass upstream of the guard hides exactly
 the errors the guard exists to find.
 
-Only `ShrinkNames` and `ShieldStateChanges` run after that point.  `verify` at
+Only `ShrinkNames` and `ShieldStateChanges` can CHANGE THE TEXT after that
+point, which is the property the skip below depends on.  More calls than those
+two follow `verifyGenerated` in `Optimize` -- `CheckStates`, `CheckDeprecated`,
+`CheckStateAfterCall`, `reparent` and the final `checkTree` -- but none of them
+transforms.  `verify` at
 the end of `Parse` compares the final text with what `verifyGenerated` checked
 and re-checks it only if it changed -- so with `shrink-names` off there is one
 front-end run, and when renaming does change the text `ShrinkNames`' own output
