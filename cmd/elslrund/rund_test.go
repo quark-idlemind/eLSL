@@ -448,3 +448,43 @@ func TestCompileOnlyStillRefusesABadScript(t *testing.T) {
 		t.Error("compile_only accepted a script the compiler rejects")
 	}
 }
+
+// TestRunawayRecursionIsAFaultAndNotADeadDaemon: a runaway LOOP is stopped by
+// the timeout; a runaway RECURSION used to be the end of the process.  Go's
+// stack overflow is a fatal runtime error that no recover() can catch, so
+// `integer f(integer n) { return f(n + 1); }' sent to this daemon killed it
+// outright and took every other caller's run down with it.  Measured, on this
+// daemon, before the simulator grew a call-depth bound.
+//
+// A caller sends arbitrary code by definition, so this is not an exotic case:
+// it is one typo in one recursive function.
+func TestRunawayRecursionIsAFaultAndNotADeadDaemon(t *testing.T) {
+	c := dial(t, 1, 1)
+	events := collect(t, c, &scriptv1.RunRequest{
+		Source: `integer f(integer n) { return f(n + 1); }
+		default { state_entry() { llOwnerSay("recursing"); llOwnerSay((string)f(0)); } }`,
+		Done: "DONE",
+		// Ten seconds of test time.  Unwinding a thousand interpreter
+		// frames is not instant -- around 170ms, and quadratic in the
+		// depth -- so the default here, thirty milliseconds, would time the
+		// run out before the fault it is waiting for arrived.
+		TimeoutSeconds: 10000,
+	})
+	want := []string{"compiled", "line", "fault", "finished"}
+	if got := shape(events); !eq(got, want) {
+		t.Fatalf("unbounded recursion produced %v, want %v", got, want)
+	}
+	if r := events[2].GetFault().GetReason(); !strings.Contains(r, "call stack too deep") {
+		t.Errorf("the fault said %q, which does not say the stack ran out", r)
+	}
+
+	// And the daemon is still here to answer the next one, which is the
+	// whole point.
+	events = collect(t, c, &scriptv1.RunRequest{
+		Source: `default { state_entry() { llOwnerSay("DONE"); } }`,
+		Done:   "DONE",
+	})
+	if !finished(t, events).GetSentinel() {
+		t.Error("the daemon did not survive a script that recursed without end")
+	}
+}

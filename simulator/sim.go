@@ -1117,8 +1117,37 @@ func (s *Sim) primsForLink(link int32) []Prim {
 	return nil
 }
 
+// maxCallDepth is how deep a script may recurse before the simulator stops
+// it.
+//
+// It exists because a runaway recursion does not merely hang, the way a
+// runaway loop does -- it exhausts the goroutine's Go stack, and a Go stack
+// overflow is a fatal runtime error that no recover() can catch.  So
+// `integer f(integer n) { return f(n + 1); }' takes the whole PROCESS down,
+// which for anything embedding the simulator means one caller's bad script
+// killing everybody else's run.  Measured, by sending exactly that to
+// elslrund, which died.
+//
+// A guard rail and not a model of Second Life's limit, which depends on
+// frame size and on how much of the heap is already spoken for.  1024 is
+// chosen from both ends.  It is far past anything a real script does -- LSL
+// has no tail calls, and a thousand frames of a Mono script's 64K budget is
+// already implausible -- and it is where the cost of STOPPING is still
+// small: unwinding through the interpreter's recover sites is quadratic in
+// the depth, measured at 38ms for 512 frames, 172ms for 1024, 620ms for
+// 2048 and 2.6s for 4096.  A limit set high enough to be beyond all
+// argument would make a script that hit it take seconds to say so.
+const maxCallDepth = 1024
+
 // callFunction executes a user-defined function and returns its result.
 func (s *Sim) callFunction(fn *script.Function, args []Value) Value {
+	// Before the increment, so the depth stays right: the defer that
+	// decrements it is registered further down and never runs for a call
+	// that was refused.
+	if s.callDepth >= maxCallDepth {
+		panic(fmt.Sprintf("call stack too deep (%d frames); "+
+			"in Second Life this is a Stack-Heap Collision", maxCallDepth))
+	}
 	env := NewEnv(s.globals)
 	for i, p := range fn.Parameters {
 		var v Value

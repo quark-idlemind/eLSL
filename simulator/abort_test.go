@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/quark-idlemind/elsl/script"
 	"github.com/quark-idlemind/elsl/simulator"
 )
 
@@ -195,4 +196,57 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("the script never got as far as the test needed it to")
+}
+
+// TestRunawayRecursionIsStoppedBeforeItTakesTheProcessDown: a runaway LOOP
+// merely hangs, and Abort is the answer to that.  A runaway RECURSION is
+// worse: it exhausts the goroutine's Go stack, and a Go stack overflow is a
+// fatal runtime error no recover() can catch.  Without a bound,
+//
+//	integer f(integer n) { return f(n + 1); }
+//
+// kills the whole process -- measured, by sending exactly that to elslrund,
+// which died and took every other caller's run with it.  A run-time error is
+// the right answer and the one Second Life gives.
+//
+// Unoptimized, and that is not a detail: the optimizer rewrites a self tail
+// call into `@L; ++n; jump L;', which is a runaway LOOP and Abort's problem
+// rather than this one.  So the recursion this guards against is what an
+// interpreter running what it was handed sees -- which is what elslrund
+// does, deliberately.
+func TestRunawayRecursionIsStoppedBeforeItTakesTheProcessDown(t *testing.T) {
+	p := script.New(nil)
+	p.Pragmas = []string{"no-optimize"}
+	r := p.Parse(&bytes.Buffer{}, "recursion.lsl", []byte(`
+	integer f(integer n) { return f(n + 1); }
+	default { state_entry() { llOwnerSay((string)f(0)); } }`))
+	if r.Fatal || r.Script == nil || r.Script.Failed {
+		t.Fatalf("the recursive script did not compile: %v", r.Errors)
+	}
+
+	var caught any
+	func() {
+		defer func() { caught = recover() }()
+		sim := simulator.New(r.Script, nil, &bytes.Buffer{})
+		sim.Prim.Scripts = []*simulator.Sim{sim}
+		sim.Drain("default")
+	}()
+	if caught == nil {
+		t.Fatal("unbounded recursion ran to completion; it should have been stopped")
+	}
+	if s, _ := caught.(string); !strings.Contains(s, "call stack too deep") {
+		t.Errorf("unbounded recursion raised %v, which does not say the stack ran out", caught)
+	}
+}
+
+// TestOrdinaryRecursionIsNotStopped: the bound is a guard rail, and a guard
+// rail that a real script can hit is a bug.  Nothing anybody writes recurses
+// thousands deep, but plenty recurses tens.
+func TestOrdinaryRecursionIsNotStopped(t *testing.T) {
+	got := runScript(t, `
+	integer sum(integer n) { if (n <= 0) return 0; return n + sum(n - 1); }
+	default { state_entry() { llOwnerSay((string)sum(100)); } }`)
+	if got != "5050" {
+		t.Errorf("a hundred-deep recursion gave %q, want %q", got, "5050")
+	}
 }

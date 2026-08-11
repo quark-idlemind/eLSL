@@ -95,6 +95,34 @@ SL's own compiler, turned out to be wrong.
   Costs one atomic load per statement and per turn of a loop.  Nothing changes
   for a run nobody aborts.
 
+- **Unbounded recursion is a run-time error rather than the end of the
+  process.**  A runaway loop merely hangs; a runaway recursion exhausted the
+  Go stack, and that is a fatal runtime error no `recover()` can catch, so
+
+  ```
+  integer f(integer n) { return f(n + 1); }
+  ```
+
+  killed anything embedding the simulator outright.  Measured, by sending
+  exactly that to `elslrund`, which died and took every other caller's run
+  with it.  A call more than 1024 frames deep now raises `call stack too deep`,
+  which is what Second Life reports as a Stack-Heap Collision.
+
+  1024 is a guard rail and not a model of SL's limit.  It is far past anything
+  a real script does, and it is where the cost of stopping is still small:
+  unwinding through the interpreter's recover sites is quadratic in the depth
+  -- 38ms at 512 frames, 172ms at 1024, 2.6s at 4096.
+
+  Note that the optimizer rewrites a self tail call into a `jump` loop, so an
+  optimized script hits the loop case and not this one.
+
+- **A block with no labels in it no longer wraps every statement in a deferred
+  recover.**  The recover was there to catch a `jump` to a label in that block,
+  and a block with no labels has none to catch.  Most blocks have no labels, so
+  most scripts stop paying for it; and a panic travelling a long way used to
+  pay for each of those closures on the way out, which is most of why deep
+  unwinding was so slow.
+
 - **`$Inf` and `$NaN`**, spellings for the two float values LSL can hold and
   standard LSL cannot write down.  Both work anywhere a float literal does,
   **including a global initializer**; `-$Inf` is negative infinity and folds
