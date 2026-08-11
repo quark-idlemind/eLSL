@@ -60,6 +60,41 @@ SL's own compiler, turned out to be wrong.
 
 ### Added
 
+- **`elslrund`**, a daemon that runs LSL for programs that want LSL run, using
+  the simulator and no grid at all.  It answers `script.v1`
+  (`proto/script.proto` in the slgo repository), which is the seam `autobench`
+  and `automate` are written against, so
+
+  ```
+  elslrund --addr=127.0.0.1:9701 &
+  automate --backend=127.0.0.1:9701 script.lsl
+  ```
+
+  runs those programs against an interpreter in this process: no login, no
+  region time, nothing anybody can see -- and eLSL source works, which is one
+  thing this backend can do that Second Life cannot.
+
+  What it can and cannot do is answered honestly by `Health`, because a caller
+  believes what it is told there.  It compiles, it runs, it reports run-time
+  faults, and an object keeps what a script left in it between runs of a lease
+  (through the prim's linkset data, which is how a benchmark's base reading
+  travels).  It has **no memory model**: `llGetUsedMemory` is the constant 4096
+  whatever the script, so `out_of_memory` is false and a benchmark measuring
+  bytecode size gets real transcripts, real timings, and a size of zero.
+
+  `make elslrund` builds it.  Not part of `make all`, and a module of its own:
+  it needs gRPC and a checkout of slgo, and eLSL itself needs neither.
+
+- **The simulator can be stopped mid-script.**  `Sim.Abort` abandons a run at
+  its next statement, from any goroutine, and `Sim.Aborted` says whether a run
+  ended that way.  `Sim.Stop` only ever took effect between events, which is no
+  answer to the script that most needs stopping: `while (TRUE);` never finishes
+  the event it is in, so anything driving the simulator on somebody else's
+  deadline could only leak the goroutine.
+
+  Costs one atomic load per statement and per turn of a loop.  Nothing changes
+  for a run nobody aborts.
+
 - **`$Inf` and `$NaN`**, spellings for the two float values LSL can hold and
   standard LSL cannot write down.  Both work anywhere a float literal does,
   **including a global initializer**; `-$Inf` is negative infinity and folds
