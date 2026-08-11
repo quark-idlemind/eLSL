@@ -685,9 +685,17 @@ for (i = 0; i < n; ++i) {
 }
 ```
 
-The same `$break` written in a `$switch` with no loop around it is an error.
+Because that is not what the same code does in C, elslc says so both ways.  A
+case `$break` that DOES reach a loop compiles and warns (`W9208`) that it leaves
+the loop and not the switch; the same `$break` with no loop around it is an
+error (`E4040`) whose text names the switch and the remedy -- a case ends by
+itself, so delete the `$break`.  `#pragma no-warn` silences the warning where
+leaving the loop is what you meant, which is the only way to say it: eLSL has no
+labelled break.
+
 A `$break` inside a `for` inside a `$case` leaves that `for`, as it would
-anywhere else.
+anywhere else, and warns about nothing: it is neither surprising nor the C
+idiom.
 
 ### for Loop Simplification
 
@@ -1707,7 +1715,8 @@ position to anchor to, so it silences the whole compile.
 
 It covers the warnings the compiler raises about your code: deprecated calls
 (`W9202`, `W9203`), a state change that will not end the handler (`W9200`,
-`W9204`), and raw control bytes in a string literal (`W9205`, `W9206`).  It
+`W9204`), raw control bytes in a string literal (`W9205`, `W9206`), and a
+`$break` in a `$case` that leaves the enclosing loop (`W9208`).  It
 deliberately does NOT cover `$warn("...")`: that message is one you asked for,
 and dropping it would be losing it rather than suppressing it.
 

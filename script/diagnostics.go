@@ -411,6 +411,7 @@ const (
 	W9205 = 9205 // lex.go  string literal holds a raw 0x%02X (%s) byte -- invisible in an editor
 	W9206 = 9206 // lex.go  string literal holds a backslash before a raw 0x%02X (%s) byte
 	W9207 = 9207 // optimize-params.go  %s() never reads its parameter %s, so it is not emitted
+	W9208 = 9208 // optimize-labels.go  this $break is in a $switch case, so it leaves the enclosing loop
 )
 
 // warnFirst and warnLast bound the block above.  TestDiagnosticCodes checks its

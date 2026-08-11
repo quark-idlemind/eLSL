@@ -376,13 +376,17 @@ func (n *Break) PrintTree(w io.Writer, name string, depth int) {
 func (*Break) Replace(old, new Node) bool { return false }
 func (n *Break) Clone() Node {
 	return &Break{
-		yy:    n.yy,
-		Label: n.Label,
+		yy:     n.yy,
+		Label:  n.Label,
+		CaseOf: n.CaseOf,
 	}
 }
 func (n *Break) Compare(o *Break) (diffs []string) {
 	if n.Label != o.Label {
 		diffs = append(diffs, fmt.Sprintf("Label: %v != %v", n.Label, o.Label))
+	}
+	if n.CaseOf != o.CaseOf {
+		diffs = append(diffs, fmt.Sprintf("CaseOf: %v != %v", n.CaseOf, o.CaseOf))
 	}
 	if len(diffs) == 0 && n.String() != o.String() {
 		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))

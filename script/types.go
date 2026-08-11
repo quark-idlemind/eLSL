@@ -346,6 +346,16 @@ type Break struct {
 	parent Node
 	yy     yySymType
 	Label  string
+	CaseOf string // keyword of the switch whose case body holds this $break; "" if none.
+	// Spelled as the author wrote it ("$switch", "$ifSwitch", "$returnSwitch"),
+	// and set by Switch.Expand (markCaseBreaks) on the way past, because after
+	// the lowering there is no *Switch left for FixBreaks to see.  Empty for a
+	// $break inside a loop nested in the case, which belongs to that loop.
+	//
+	// It changes no binding -- no switch mode captures a $break -- it only lets
+	// FixBreaks name the switch: as the remedy in E4040 when the climb finds no
+	// loop, and as W9208 when it does.  Cloned along with the node, which is
+	// right: a clone of a case $break is still one.
 }
 
 func (*Break) amStatement() {}
@@ -3005,10 +3015,14 @@ func (s *Switch) amStatement() {}
 // If/Block like any other and FixBreaks' climb to the innermost *For/*Do/*While
 // passes straight through it.  With no loop to find it reports E4040, which is
 // the right refusal: eLSL has nowhere for that $break to go.
+//
+// What it does do is MARK those $breaks (markCaseBreaks), which changes no
+// binding and only lets FixBreaks say "$switch" in a message about one.
 func (s *Switch) Expand() Statement {
 	if len(s.Cases) == 0 && s.Default == nil {
 		return nil
 	}
+	s.markCaseBreaks()
 	if s.Mode == ISWITCH && s.Default != nil {
 		s.Default.yy.Errorf(E2022, "default statement in ifSwitch")
 	}
@@ -3109,6 +3123,50 @@ func (s *Switch) Expand() Statement {
 	}
 	reparent(s.Parent().Parent())
 	return b
+}
+
+// markCaseBreaks sets Break.CaseOf on every $break this switch lowers PAST --
+// one written in a case (or default) body, which is the C idiom and the shape a
+// C programmer expects to end the case.  It rewrites nothing; the mark is read
+// only by FixBreaks, to name the switch in E4040's remedy or in W9208.
+//
+// The walk STOPS at a nested for/do/while, and that stop is the whole rule: a
+// $break inside a loop inside a case belongs to that loop, is neither a mistake
+// nor a surprise, and must not be marked or it would be warned about.  This is
+// the same stop the deleted retargetBreaks made, for the same reason -- see
+// OptimizerSafety.md, "The lowering does not touch $break or $continue".
+//
+// A nested $switch needs no stop.  ExpandSwitchAndSlice walks DepthFirst, so an
+// inner switch is already an If/Block by the time the outer one gets here and
+// its case breaks are already marked.  An already-marked $break keeps the name
+// it has, so the INNERMOST switch is the one named -- that is the case the
+// $break appears to end, and the keyword the author is looking at.
+func (s *Switch) markCaseBreaks() {
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *For, *Do, *While:
+			return false
+		case *Break:
+			if t.CaseOf == "" {
+				t.CaseOf = s.keyword()
+			}
+		}
+		return true
+	})
+}
+
+// keyword spells this switch's mode the way the source did, for a message that
+// has to name it.  A $ifSwitch author told that "$switch" does something is
+// being pointed at a keyword they did not write, which is the misdirection C65
+// is about in the first place.
+func (s *Switch) keyword() string {
+	switch s.Mode {
+	case ISWITCH:
+		return "$ifSwitch"
+	case RSWITCH:
+		return "$returnSwitch"
+	}
+	return "$switch"
 }
 
 func (s *Switch) String() string {

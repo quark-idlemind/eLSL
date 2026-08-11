@@ -69,8 +69,11 @@ For example:
 If x becomes less than or equal to zero the while loop will be terminated.
 
 A $switch does not capture $break: it is a Go-style switch, so a case ends by
-itself and a $break in a case leaves the loop AROUND the switch.  With no loop
-around it, a $break is an error (E4040).
+itself and a $break in a case leaves the loop AROUND the switch.  Because C
+readers expect otherwise, elslc says so: a case $break that reaches a loop warns
+(W9208, silenced by #pragma no-warn), and with no loop around it a $break is an
+error (E4040) that names the switch and the remedy.  A $break inside a loop
+nested in a case belongs to that loop and says nothing.
 
 $case - see $switch
 $const - introduce a constant.  There are two forms:

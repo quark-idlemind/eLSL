@@ -476,6 +476,7 @@ func (s *Script) FixBreaks() {
 		for p := b.Parent(); p != nil; p = p.Parent() {
 			switch t := p.(type) {
 			case *For:
+				s.warnCaseBreak(b)
 				if t.Label == "" {
 					t.Label = s.yy.lex.nextLabel()
 					changed = true
@@ -483,6 +484,7 @@ func (s *Script) FixBreaks() {
 				Replace(b, &Jump{Name: t.Label})
 				return true
 			case *Do:
+				s.warnCaseBreak(b)
 				if t.Label == "" {
 					t.Label = s.yy.lex.nextLabel()
 					changed = true
@@ -490,6 +492,7 @@ func (s *Script) FixBreaks() {
 				Replace(b, &Jump{Name: t.Label})
 				return true
 			case *While:
+				s.warnCaseBreak(b)
 				if t.Label == "" {
 					t.Label = s.yy.lex.nextLabel()
 					changed = true
@@ -503,7 +506,47 @@ func (s *Script) FixBreaks() {
 				panic(switchSurvived{at: b.yy})
 			}
 		}
-		b.yy.Errorf(E4040, "$break not in for, do, or while")
+		msg := "$break not in for, do, or while"
+		if b.CaseOf != "" {
+			// The climb found no loop and this $break ends a case, so it is the
+			// C idiom, and the bare text sent its author looking for a
+			// for/do/while they never wrote (C65).  Name the switch they DID
+			// write, and the remedy: no switch mode has fall-through, so a case
+			// ends by itself and the $break is not doing anything the code
+			// needs.  One Errorf and not two: a diagnostic code names ONE
+			// origin (TestDiagnosticCodes), and this is one refusal with two
+			// spellings, not two refusals.
+			msg += "; the " + b.CaseOf + " around it does not capture $break" +
+				" -- a case ends by itself, so delete the $break"
+		}
+		b.yy.Errorf(E4040, "%s", msg)
 		return true
 	})
+}
+
+// warnCaseBreak reports W9208 for a $break that FixBreaks has just bound to a
+// loop and that Switch.Expand marked as written in a case body (Break.CaseOf).
+//
+// That shape compiles, and what it does is not what a C programmer wrote it to
+// do: it leaves the LOOP, skipping every statement between the end of the switch
+// and the end of the loop body, where in C it would have left the switch alone
+// and carried on.  It is the half of C65 that says nothing today, and the more
+// dangerous half -- the other one is at least a compile error.
+//
+// Said here rather than in Switch.Expand because here is where the binding is
+// actually made: the mark says "this is a case $break", the climb says "and it
+// reaches a loop", and only the two together are worth a line.  A $break in a
+// loop nested inside a case is never marked, so it never warns; nor does one
+// with no loop at all, which is the E4040 above and needs no second opinion.
+//
+// #pragma no-warn silences it like any other, which is how "I meant to leave the
+// loop" is written -- eLSL has no labelled break to say it in the code.
+func (s *Script) warnCaseBreak(b *Break) {
+	if b.CaseOf == "" || s.lexer.warnSuppressed(b.yy.file, b.yy.line) {
+		return
+	}
+	s.lexer.Warnf(W9208, "%s:%d: this $break is in a case of the %s around it, "+
+		"so it leaves the enclosing loop, not the %s -- a case ends by itself, "+
+		"so delete the $break unless leaving the loop is what you meant",
+		b.yy.file, b.yy.line, b.CaseOf, b.CaseOf)
 }

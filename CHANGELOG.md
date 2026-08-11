@@ -55,7 +55,9 @@ SL's own compiler, turned out to be wrong.
   `E4040`'s text is now `$break not in for, do, or while`; it used to offer
   `$switch` as a fourth option, which was the most confusing thing it could say,
   since the commonest way to reach it is a `$break` sitting in plain sight inside
-  a `$switch`.
+  a `$switch`.  It names the switch again when the `$break` is in a case -- but
+  as the thing to delete, not as a fourth place to jump to; see the diagnostics
+  entry below.
 
   No script in the 1117-file reference corpus writes `$break` inside a `$switch`,
   so the measured blast radius is nil -- but that corpus is one author's.
@@ -66,6 +68,47 @@ SL's own compiler, turned out to be wrong.
   already did.
 
 ### Added
+
+- **A `$break` in a `$case` is now diagnosed both ways** (C65).  Since `$switch`
+  stopped capturing `$break`, the C idiom has two outcomes and neither said
+  enough:
+
+  ```
+  $switch (x) {
+      $case 1: llOwnerSay("one"); $break;
+  }
+  ```
+
+  With no loop around it, `E4040` said `$break not in for, do, or while` -- true,
+  and it sent the author looking for a `for` they never wrote.  It now names the
+  keyword they DID write and what to do about it:
+
+  ```
+  t.lsl:4:36 E4040: $break not in for, do, or while; the $switch around it
+  does not capture $break -- a case ends by itself, so delete the $break
+  ```
+
+  `$ifSwitch` and `$returnSwitch` are named as themselves.
+
+  With a loop around it the same `$break` compiled SILENTLY and left the loop,
+  which is the dangerous half -- a C reader sees a switch and gets a loop exit.
+  That now warns:
+
+  ```
+  W9208: t.lsl:6: this $break is in a case of the $switch around it, so it
+  leaves the enclosing loop, not the $switch -- a case ends by itself, so
+  delete the $break unless leaving the loop is what you meant
+  ```
+
+  Leaving the loop is legitimate and has no other spelling (eLSL has no labelled
+  break), so `#pragma no-warn` silences it like any other warning.  A `$break`
+  inside a `for`/`do`/`while` NESTED in a case belongs to that loop and says
+  nothing, in either shape; a `$switch` inside a `$switch` reports once, naming
+  the inner one.  `$continue` is unchanged: `E4007` needs no such remedy, since
+  deleting a `$continue` is not what its author meant.
+
+  Nothing about binding changed, and no emitted byte moves: the reference corpus
+  compiles to identical output, and none of its 12 `break`s is in a case.
 
 - **`elslrund`**, a daemon that runs LSL for programs that want LSL run, using
   the simulator and no grid at all.  It answers `script.v1`

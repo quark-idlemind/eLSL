@@ -507,7 +507,10 @@ does not fall through, so a `$break` written at the end of a case would be
 redundant with the end of the case, while capturing it would leave no way to
 leave the enclosing loop from inside a switch (eLSL has no labelled break). A
 `$break` with no enclosing loop is an error (`E4040`), as is a `$continue`
-(`E4007`), whether or not there is a switch around it. Unlike `$return`, that
+(`E4007`), whether or not there is a switch around it -- and a `$break` in a
+`$case` is diagnosed either way: `E4040` names the switch and the remedy when
+there is no loop, `W9208` says which construct is left when there is (5.7).
+Unlike `$return`, that
 binding is LEXICAL and is resolved BEFORE inlining, so the loop must be in the
 same function or event body as the `$break`: a `$break` (or `$continue`) in an
 `$inline` function body needs a loop of its own inside that body, and is `E4040`
@@ -572,7 +575,12 @@ Without an expression, `switch { ... }` is equivalent to `switch (TRUE) { ... }`
 None of the three captures `$break`. There is no fallthrough in any of them, so
 a case ends by itself and a `$break` written at the end of one says nothing;
 what a `$break` inside a case DOES say is "leave the enclosing loop", exactly as
-it would outside the switch (5.4). With no enclosing loop it is `E4040`.
+it would outside the switch (5.4). With no enclosing loop it is `E4040`, whose
+text names the switch keyword and the remedy (delete it); with one it compiles
+and warns (`W9208`) that the loop, not the switch, is what it leaves --
+suppressed like any warning by `#pragma no-warn`, which is how "I meant to leave
+the loop" is written. A `$break` inside a loop NESTED in a case belongs to that
+loop and does neither.
 
 ### 5.8 Range-For Statement
 

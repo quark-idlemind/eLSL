@@ -22,6 +22,18 @@
 //     pin that it does, in all three switch modes, and pin the refusal when
 //     there is no loop to reach.
 //
+//     Neither half of that is silent any more (C65). Switch.Expand marks the
+//     $breaks it lowers past -- Break.CaseOf, the keyword the author wrote --
+//     and FixBreaks reads the mark twice: E4040 gains the remedy ("a case ends
+//     by itself, so delete the $break") when the climb finds no loop, and W9208
+//     says which construct the $break actually leaves when it does. The mark
+//     changes no binding; every RESULT below is the same program it was.
+//
+//     The mark stops at a loop nested in the case, so the two cases here that
+//     break out of such a loop assert no warning -- absence is not assertable in
+//     a case file, so switchbreak_test.go pins it, along with the warning COUNT
+//     for a switch nested in a switch and #pragma no-warn.
+//
 // The RESULT cases are dual-runs: the unoptimized path executes the lowered
 // jumps and labels directly, so a regression faults the simulator or panics the
 // optimizer rather than merely printing something else.
@@ -117,6 +129,8 @@ INPUT:
 	        llOwnerSay("done");
 	    }
 	}
+WARN:
+	W9208: leaves the enclosing loop, not the $switch
 RESULT:
 	done
 
@@ -138,6 +152,8 @@ INPUT:
 	        llOwnerSay("done");
 	    }
 	}
+WARN:
+	W9208: leaves the enclosing loop, not the $switch
 RESULT:
 	case0
 	body0
@@ -163,6 +179,8 @@ INPUT:
 	        llOwnerSay("done");
 	    }
 	}
+WARN:
+	W9208: leaves the enclosing loop, not the $ifSwitch
 RESULT:
 	low0
 	body0
@@ -197,6 +215,8 @@ INPUT:
 	        llOwnerSay("returned");
 	    }
 	}
+WARN:
+	W9208: leaves the enclosing loop, not the $returnSwitch
 RESULT:
 	body0
 	body1
@@ -226,6 +246,8 @@ INPUT:
 	        llOwnerSay("done");
 	    }
 	}
+WARN:
+	W9208: leaves the enclosing loop, not the $switch
 RESULT:
 	case1
 	body1
@@ -252,6 +274,8 @@ INPUT:
 	        llOwnerSay("done");
 	    }
 	}
+WARN:
+	W9208: leaves the enclosing loop, not the $switch
 RESULT:
 	case1
 	body1
@@ -291,6 +315,8 @@ INPUT:
 	        llOwnerSay("done");
 	    }
 	}
+WARN:
+	W9208: leaves the enclosing loop, not the $switch
 RESULT:
 	inner0
 	case tail
@@ -366,7 +392,8 @@ INPUT:
 	}
 ERROR:
 	E4040
-	$break not in for, do, or while
+	$break not in for, do, or while; the $switch around it does not
+	capture $break -- a case ends by itself, so delete the $break
 
 NAME: a $break in a cased switch with no enclosing loop is refused
 INPUT:
@@ -384,7 +411,8 @@ INPUT:
 	}
 ERROR:
 	E4040
-	$break not in for, do, or while
+	$break not in for, do, or while; the $switch around it does not
+	capture $break -- a case ends by itself, so delete the $break
 
 NAME: a $break in an $ifSwitch with no enclosing loop is refused
 INPUT:
@@ -401,7 +429,8 @@ INPUT:
 	}
 ERROR:
 	E4040
-	$break not in for, do, or while
+	$break not in for, do, or while; the $ifSwitch around it does not
+	capture $break -- a case ends by itself, so delete the $break
 
 NAME: a $break in a $returnSwitch with no enclosing loop is refused
 INPUT:
@@ -418,7 +447,65 @@ INPUT:
 	}
 ERROR:
 	E4040
-	$break not in for, do, or while
+	$break not in for, do, or while; the $returnSwitch around it does not
+	capture $break -- a case ends by itself, so delete the $break
+
+// An $inline body is a function body like any other while FixBreaks runs
+// (inlineForced comes after it), so the climb stops at its head and the call
+// site's loop is not reachable -- E4040, with the same remedy, which is the
+// right one: the $break is still ending a case and still has nothing to do.
+
+NAME: a $break in a switch in an $inline body called from a loop is refused
+INPUT:
+	#pragma enhanced $switch $case $inline
+	$inline check(integer x) {
+	    $switch (x) {
+	        $case 1: llOwnerSay("one"); $break;
+	    }
+	}
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 2; ++i) {
+	            check(i);
+	        }
+	    }
+	}
+ERROR:
+	E4040
+	$break not in for, do, or while; the $switch around it does not
+	capture $break -- a case ends by itself, so delete the $break
+
+// ---------------------------------------------------------------------------
+// The loop W9208 names does not have to be one the author wrote. A $range body
+// is a synthesized For by the time ExpandSwitchAndSlice runs, and the $break
+// leaves it -- so the iteration stops, which is exactly the surprise the
+// warning is for.
+
+NAME: a $break in a case leaves a $range loop, and says so
+INPUT:
+	#pragma enhanced $switch $case $range
+	default {
+	    state_entry() {
+	        integer v;
+	        for v = $range([1, 2, 3]) {
+	            $switch (v) {
+	            $case 2:
+	                $break;
+	            $default:
+	                llOwnerSay("case" + (string)v);
+	            }
+	            llOwnerSay("body" + (string)v);
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+WARN:
+	W9208: leaves the enclosing loop, not the $switch
+RESULT:
+	case1
+	body1
+	done
 
 // ---------------------------------------------------------------------------
 // $continue is the same rule and the same doc line, and has always behaved this

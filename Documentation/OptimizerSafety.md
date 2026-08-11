@@ -1915,6 +1915,18 @@ chain.  Two rules:
   there is nowhere for that `$break` to go.  `FixContinues` has never had a
   `*Switch` arm and needed no change.
 
+  What the lowering DOES do to a case `$break` is mark it
+  (`Switch.markCaseBreaks` -> `Break.CaseOf`, the switch keyword as written),
+  and that is a diagnostic aid with no semantics in it: nothing reads the mark
+  but `FixBreaks`, which uses it to name the switch in `E4040`'s remedy and to
+  raise `W9208` when the climb does find a loop (C65).  The safety condition is
+  that it stays that way -- a mark that ever decided a binding would be the
+  deleted retarget wearing a different hat.  The marking walk therefore makes
+  the same stop the retarget made, at a nested `for`/`do`/`while`, so a `$break`
+  that belongs to a loop inside the case is not marked and is not warned about;
+  and an already-marked `$break` keeps its name, so a switch nested in a switch
+  names the inner one and reports once.
+
   A `Switch.retargetBreaks` existed briefly and rewrote a case's `$break` into a
   jump to a per-switch end label.  It was deleted, along with the `Switch.Label`
   field it filled and the "all breaks share ONE end label" rule that only
@@ -1927,7 +1939,11 @@ through each of the three switch modes to the loop outside, the same `$break`
 refused in each mode with no loop, a `$break` reaching a `while` and a `do` as
 well as a `for`, a `$break` inside a loop inside a case binding to that loop, a
 loop inside a case inside a loop pinning both bindings in one script, and both
-`$continue` shapes.
+`$continue` shapes -- plus, for the diagnostics, the `W9208` assertions on the
+warning cases, the `E4040` remedy text in each mode, a `$range` body as the loop
+that is left, and `switchbreak_test.go` for what a case file cannot say: that
+the nested-loop shapes warn ZERO times, that one `$break` warns ONCE however
+many switches lower past it, and that `#pragma no-warn` silences it.
 
 ### A struct field carries its DECLARED width into storage
 
