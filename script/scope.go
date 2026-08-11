@@ -780,6 +780,24 @@ func (yy *yySymType) newFunction(f *Function) *Function {
 	return f
 }
 
+// attrNeedsBody refuses $inline or $no_inline written in front of a
+// global_function that yielded no function to mark -- a forward declaration
+// (`f(integer n);`) or $getPrimNames.  Both attributes say how a BODY is
+// compiled, and neither of those forms has one; before this the grammar
+// dereferenced the nil and the compiler died with a Go stack trace.
+//
+// Refusing rather than carrying the attribute over to a later definition is
+// deliberate.  eLSL needs no forward declaration to call a function defined
+// further down -- declaration order does not matter (README, "Declaration
+// Order") -- so the documented use of the bodyless form is announcing a
+// built-in that elslc does not know about, and such a function never has a
+// definition here to carry anything to and could not be inlined if it did.
+// Accepting it would therefore mean accepting an attribute that silently does
+// nothing, which is a worse answer than a message.
+func (yy *yySymType) attrNeedsBody(attr string) {
+	yy.Errorf(E4069, "%s applies to a function body and there is none here; write %s on the definition", attr, attr)
+}
+
 func (yy *yySymType) makeFunction(kind KeyWord, name string) (f *Function) {
 	return &Function{
 		yy:     *yy,

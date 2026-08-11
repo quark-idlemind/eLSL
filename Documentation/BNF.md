@@ -111,7 +111,10 @@ function_param
 A function with no leading typename, or one with `$void`, returns no value.
 The `$inline` modifier forces the function to be expanded at every call site
 (and emits no definition); `$no_inline` forbids inlining, even under the
-`auto-inline` pragma.  Struct parameters are lowered to `list` in the output;
+`auto-inline` pragma.  Both attach to a function DEFINITION: the grammar admits
+them in front of any `global_function`, but in front of the forward-declaration
+form or `getprims_stmt` -- neither of which has a body -- they are refused
+(`E4069`).  Struct parameters are lowered to `list` in the output;
 field access and slice syntax work inside the function body exactly as for
 local struct variables.
 

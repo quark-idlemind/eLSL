@@ -595,12 +595,26 @@ global
 	| INLINE global_function
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		// $$ is an interface and $2 a *Function, so the nil arm has to
+		// assign an untyped nil -- exactly as `global: global_function`
+		// does -- or a bodyless form hands on a non-nil interface holding
+		// a nil pointer and the crash simply moves downstream.
+		if $2 == nil {
+			$$ = nil
+			yyDollar[1].attrNeedsBody("$inline")
+			break
+		}
 		$2.Inlined = true
 		$$ = $2
 	}
 	| NOINLINE global_function
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		if $2 == nil {
+			$$ = nil
+			yyDollar[1].attrNeedsBody("$no_inline")
+			break
+		}
 		$2.NoInline = true
 		$$ = $2
 	}

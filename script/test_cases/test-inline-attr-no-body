@@ -1,0 +1,125 @@
+// $inline / $no_inline in front of a global_function that has no BODY.
+//
+// The grammar lets both attributes precede any global_function, and two of the
+// three global_function forms -- a forward declaration `f(integer n);` and
+// $getPrimNames -- reduce to a nil *Function.  The action then wrote through
+// that nil, so `$inline f(integer n);` killed the compiler in the parser with a
+// Go stack trace and no diagnostic at all (C78).
+//
+// The attribute is REFUSED there rather than carried over to a later
+// definition.  Both attributes describe how a BODY is compiled and neither form
+// has one; and eLSL needs no forward declaration to call a function defined
+// further down (declaration order does not matter), so the documented use of
+// the bodyless form is announcing a built-in elslc does not know about -- which
+// never gets a definition here and could not be inlined if it did.  Accepting
+// it would mean accepting an attribute that silently does nothing.
+//
+// The OUTPUT cases below are the neighbourhood that must keep working: they are
+// here because a nil check is easy to write in a way that also swallows the
+// legal forms.
+
+NAME:	$inline on a forward declaration is refused, not a crash
+INPUT:
+	$inline f(integer n);
+	f(integer n) { llOwnerSay((string)n); }
+	default { state_entry() { f(1); } }
+ERROR:
+	$inline applies to a function body and there is none here; write $inline on the definition
+
+// Same shape with the pragma on: the refusal is the parser's, so it happens
+// before auto-inline ever runs and the pragma cannot change it.
+NAME:	$inline on a forward declaration is refused under auto-inline too
+INPUT:
+	#pragma auto-inline
+	$inline f(integer n);
+	f(integer n) { llOwnerSay((string)n); }
+	default { state_entry() { f(1); } }
+ERROR:
+	$inline applies to a function body and there is none here; write $inline on the definition
+
+NAME:	$no_inline on a forward declaration is refused, not a crash
+INPUT:
+	$no_inline f(integer n);
+	f(integer n) { llOwnerSay((string)n); }
+	default { state_entry() { f(1); } }
+ERROR:
+	$no_inline applies to a function body and there is none here; write $no_inline on the definition
+
+// The documented use of the bodyless form -- announcing a built-in elslc does
+// not know about.  There is no definition anywhere for the attribute to attach
+// to, which is the case that decided the refusal.
+NAME:	$inline on a declared-but-undefined built-in is refused
+INPUT:
+	$inline integer llMyNewFunction(string arg);
+	default { state_entry() { llMyNewFunction("x"); } }
+ERROR:
+	$inline applies to a function body and there is none here; write $inline on the definition
+
+// $getPrimNames is the third global_function form and reduces to nil for a
+// different reason: it declares variables and pushes a synthesized helper
+// rather than producing a function node at all.  It crashed identically.
+NAME:	$inline on $getPrimNames is refused, not a crash
+INPUT:
+	$inline $getPrimNames("root" rootPrim);
+	default { state_entry() { llOwnerSay((string)rootPrim); } }
+ERROR:
+	$inline applies to a function body and there is none here; write $inline on the definition
+
+// A stencil body is parsed by the same `globals` rule, so the member form
+// reaches the same action.  It crashed too.
+NAME:	$no_inline on a stencil member declaration is refused, not a crash
+INPUT:
+	$stencil d() {
+	    integer .A;
+	    $no_inline .F(integer n);
+	}
+	d(One);
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	$no_inline applies to a function body and there is none here; write $no_inline on the definition
+
+// --- the neighbourhood that must keep working ---
+
+NAME:	a plain forward declaration with its definition below still compiles
+INPUT:
+	f(integer n);
+	f(integer n) { llOwnerSay((string)n); }
+	default { state_entry() { f(1); } }
+OUTPUT:
+	f(integer n) {
+	    llOwnerSay((string)n);
+	}
+
+	default {
+	    state_entry() {
+	        f(1);
+	    }
+	}
+
+NAME:	$inline on the definition still expands the call
+INPUT:
+	$inline f(integer n) { llOwnerSay((string)n); }
+	default { state_entry() { f(1); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("1");
+	    }
+	}
+
+NAME:	$no_inline on the definition still keeps the call under auto-inline
+INPUT:
+	#pragma auto-inline
+	$no_inline f(integer n) { llOwnerSay((string)n); }
+	default { state_entry() { f(1); f(2); } }
+OUTPUT:
+	f(integer n) {
+	    llOwnerSay((string)n);
+	}
+
+	default {
+	    state_entry() {
+	        f(1);
+	        f(2);
+	    }
+	}

@@ -968,6 +968,14 @@ script size.
 $no_inline log(string m) { llOwnerSay(m); }   // kept as a real function
 ```
 
+Both attributes go on the *definition*.  Written in front of a bodyless form --
+a forward declaration (`$inline f(integer n);`) or `$getPrimNames` -- they are
+refused, because they describe how a body is compiled and there is none there.
+They are not carried over to a definition further down: declaration order does
+not matter in eLSL, so nothing needs a forward declaration to call a function
+defined later, and the form's documented use is announcing a built-in elslc
+does not know about -- which never has a definition here at all.
+
 The `auto-inline` pragma (see Pragmas) automatically inlines small functions
 using a CIL byte-cost break-even formula.  A function is inlined at all its
 call sites when `N * (C - I) < D`, where N is the number of call sites, C is

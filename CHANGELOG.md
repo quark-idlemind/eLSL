@@ -169,6 +169,25 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **`$inline` or `$no_inline` on a bodyless function no longer crashes the
+  compiler.**  Both attributes may be written in front of any global function,
+  but two of the forms have no body -- a forward declaration and
+  `$getPrimNames` -- and the parser wrote the attribute through the function it
+  assumed was there:
+
+  ```lsl
+  $inline f(integer n);             // was: a Go stack trace, no diagnostic
+  f(integer n) { llOwnerSay((string)n); }
+  ```
+
+  It is now refused with `E4069`, naming the attribute and pointing at the
+  definition.  The attribute is not carried over to a definition further down:
+  it says how a BODY is compiled, and eLSL needs no forward declaration to call
+  a function defined later, so the documented use of the bodyless form is
+  announcing a built-in elslc does not know about -- which has no definition to
+  carry it to and could not be inlined if it did.  A plain forward declaration,
+  and either attribute on a definition, are unaffected.
+
 - **A statement that can stop the script, or never finish, is no longer deleted
   as dead.**  A bare expression statement is removed when nothing consumes its
   value and evaluating it does nothing.  Two things that DO something were not
