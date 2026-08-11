@@ -1991,10 +1991,57 @@ effect propagates strictly UP the tree needs bottom-up order, not iteration; a
 pass whose effect can propagate sideways or down needs the fixpoint (see
 `ExpandStructs`).
 
-The guard is unchanged, and is what the new ordering must not run past: an empty
-branch is removable only when its CONDITION is pure, because `if (f()) $warn(...)`
-still has to call `f()`.  Regressions: `test-warn-nested-branch` (both the
-nesting and the side-effecting-condition case), `test-warn-elseif-branch`.
+**The rules the walk applies are shared with the optimize loop, and the
+side-effect guard belongs to exactly one of them (C72).**  `cleanupIf`
+(`optimize-rewrite.go`) is the single place four `if`-shape rules live -- clear
+an elided else, flip a `!` condition, invert an emptied then, drop an `if` with
+nothing left -- and both `Rewrite` inside the loop and `ElideEmptyWarnBranches`
+after it call it.  That is a correctness property, not tidiness: the pass that
+runs LAST used to know the smaller set, so what it shipped was output a SECOND
+compile changed.  `if (g) X; else $warn(...)` shipped `else { }`, and
+`if (g) $warn(...) else $warn(...)` shipped a dead `if (!g) { }` that a second
+compile deleted -- both because the else arm returned before reaching the rule
+that would have finished the job.  The contract is therefore "apply every rule
+that applies", not "apply the first one".
+
+Which rule needs the guard follows from what is left to evaluate the condition:
+
+* **Inverting** (`if (c) ; else X` -> `if (!c) X`) needs NO guard.  The
+  condition is still evaluated exactly once and only its VALUE is negated, so
+  `if (f()) $warn(...) else X` still calls `f()`.
+* **Dropping** (`if (c) ;` -> nothing) DOES, because there is no branch left to
+  evaluate the condition for.  A condition with an effect is not deleted: it
+  becomes a bare expression statement, so `if (f()) $warn(...)` is `f();` --
+  which is also what `Optimize1` makes of the same shape inside the loop, and
+  what a second compile made of the `if (f()) { }` this used to emit.
+
+The complement the inversion builds is `complementCondition`'s, not a
+synthesized `!` handed to `lowerNotPrefix`.  `!` is integer-only in SL, but that
+restricts the SPELLING, not the concept: five of the six non-integer types have
+a zero value whose comparison is the complement (`s == ""`, `L == []`,
+`f == 0`, `v == <0,0,0>`, `r == ZERO_ROTATION`), and eLSL already emits exactly
+those when an author writes `!s`.  `key` is the one refusal: SL's truth for a
+key is "a valid non-null UUID" -- measured -- and neither `k == NULL_KEY` nor
+`k == ""` expresses it, so `if (k) { } else X` keeps its empty branch.  That is
+a size cost, not a correctness one.
+
+Two bails belong to the after-the-loop caller specifically, both about printing
+what the loop's own output would have printed:
+
+* A CONSTANT condition is refused.  Complementing one just builds a second
+  constant expression for the constant-if folder, and that folder is no longer
+  running: `if (<1,2,3>) ; else X` became `if (<1,2,3> == <0,0,0>) X`, which the
+  next compile deletes outright.
+* The synthesized text is put through the loop's own normalisations --
+  `fixNotPrefix` (so `!(a == b)` prints as `a != b`), `unwrapCompound` (so
+  `!(f())` is not two spellings of `!f()`), and `mathFloat` (so a vector zero is
+  `<0, 0, 0>` and not `<0.0, 0.0, 0.0>`).
+
+Regressions: `test-warn-nested-branch` (the nesting and the side-effecting
+condition), `test-warn-else-branch` (all three emptied-branch shapes, the
+non-integer complements, and `key` as the boundary), `test-warn`,
+`test-warn-elseif-branch`, `test-elide-tail-returns` (`then-return-nonint-cond`,
+the in-loop caller of the same complement).
 
 ### $NaN is a global read on purpose, and the fold barrier is what keeps it one (C66)
 
@@ -2084,7 +2131,11 @@ without further lowering, because a comparison's result is INTEGER.
 defect: an emptied `$warn` then-branch over a float comparison shipped
 `if (n > 1)` and dropped the else arm.  Nothing in that pass needed changing --
 fixing the root fixed both the in-loop and the after-the-loop caller, which is
-the point of having one.  Regressions: `test-not-compare-nan` (RESULT legs on
+the point of having one.  C72 then widened that pass to non-integer conditions
+without widening what arrives here: a non-integer condition is complemented by
+comparing it against its type's zero (`complementCondition`) and never becomes a
+`Prefix`, so `fixNotPrefix` -- and this guard -- still sees only the INTEGER
+conditions it always did.  Regressions: `test-not-compare-nan` (RESULT legs on
 `$NaN`, plus the integer case that pins the rewrite still firing).
 
 ## 4. Constancy Checks on Both Sides

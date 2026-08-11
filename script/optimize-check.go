@@ -1458,7 +1458,7 @@ func stmtIsEmpty(n Node) bool {
 	return false
 }
 
-// ElideEmptyWarnBranches removes an `if` whose body CheckWarns just emptied.
+// ElideEmptyWarnBranches cleans up the `if` statements CheckWarns just emptied.
 //
 // A `$warn` becomes an EmptyStatement rather than nothing, because as the sole
 // BRACELESS body of an if it would otherwise leave a dangling header that
@@ -1466,17 +1466,11 @@ func stmtIsEmpty(n Node) bool {
 // `if (g) { }` behind, and CheckWarns runs after the elision fixpoints, so
 // nothing was left to clean it up.
 //
-// Dropping the whole `if` is only safe when its CONDITION has no side effects:
-// `if (f()) $warn(...)` must still call f().  The replacement follows the same
-// printability rule as the other elisions -- NoStatement inside a block, but
-// EmptyStatement in a branch position, where printing nothing would again
-// capture the following statement.
-//
-// With an ELSE there is nothing to drop, so the statement is inverted instead:
-// `if (g) $warn(...) else X` becomes `if (!g) X`, the same rewrite the optimize
-// loop makes for a then-branch some other pass emptied (invertEmptyThen).  That
-// needs no side-effect guard -- the condition is still evaluated exactly once --
-// and without it an emptied branch shipped as `if (g) { } else X` (C47).
+// The rules themselves are cleanupIf's, shared with the optimize loop's Rewrite
+// walk rather than written a second time here: an emptied branch is an emptied
+// branch whichever pass emptied it, and the two copies this pass used to carry
+// were the smaller set, so what it shipped was output a SECOND compile changed
+// (C72).  cleanupIf carries the side-effect reasoning for each rule.
 //
 // Runs in the optimize path only.  Under #pragma no-optimize nothing is elided
 // by design, and an empty branch there is honest output.
@@ -1495,29 +1489,7 @@ func (s *Script) ElideEmptyWarnBranches() {
 	defer s.bailOnFailure()
 	s.reparentIfNeeded()
 	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
-		t, ok := n.(*If)
-		if !ok {
-			return true
-		}
-		if t.Else != nil {
-			// With an else there is still a statement to run, so the `if` is
-			// inverted rather than dropped -- and no side-effect guard is
-			// needed for that, since the condition is still evaluated once
-			// (C47).
-			if stmtIsEmpty(t.Body) && invertEmptyThen(t) {
-				s.changed = true
-			}
-			return true
-		}
-		if !stmtIsEmpty(t.Body) || hasSideEffect(t.Expr) {
-			return true
-		}
-		switch t.Parent().(type) {
-		case *Block:
-			Replace(t, &NoStatement{yy: t.yy})
-			s.changed = true
-		case *If, *While, *For, *Do:
-			Replace(t, &EmptyStatement{yy: t.yy})
+		if t, ok := n.(*If); ok && cleanupIf(t) {
 			s.changed = true
 		}
 		return true

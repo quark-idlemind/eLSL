@@ -151,7 +151,12 @@ OUTPUT:
 RESULT:
 	done
 
-NAME:	a side-effecting condition keeps its if
+// The condition must still be EVALUATED; the `if` around it need not survive.
+// Dropping the whole statement would lose the call, so what is left is the
+// call itself as a statement -- which is also what a second compile of
+// `if (f()) { }` produced, so shipping the `if` was an idempotence failure
+// as well as two wasted bytecode ops (C72).
+NAME:	a side-effecting condition survives as a statement
 INPUT:
 	integer g;
 	integer f() { g++; return g; }
@@ -167,8 +172,7 @@ OUTPUT:
 
 	default {
 	    state_entry() {
-	        if (f()) {
-	        }
+	        f();
 	        llOwnerSay("x");
 	    }
 	}

@@ -38,13 +38,15 @@ OUTPUT:
 RESULT:
 	done 0
 
-// The guard the nesting must not run past.  An empty branch is removable only
-// when its CONDITION is pure: `if (f()) $warn(...)` still has to call f().
-// Both orders matter -- a side-effecting condition on the OUTER `if` (which
-// keeps a now-empty body) and on the INNER one (which keeps the outer `if`
-// alive, because its body is a real statement) -- and the RESULT is what
-// proves it, one "f" line per call that survived.
-NAME:	a side-effecting condition keeps its emptied branch
+// The guard the nesting must not run past.  An `if` is removable outright only
+// when its CONDITION is pure; `if (f()) $warn(...)` still has to call f(), so
+// what is left is the call as a bare statement rather than nothing (C72 -- it
+// used to ship the `if` with its empty body, which a second compile reduced to
+// exactly this).  Both orders matter -- a side-effecting condition on the OUTER
+// `if` and on the INNER one (which keeps the outer `if` alive, because its body
+// is a real statement) -- and the RESULT is what proves the call survived, one
+// "f" line per call.
+NAME:	a side-effecting condition survives as a statement
 INPUT:
 	integer f() { llOwnerSay("f"); return 0; }
 	default {
@@ -64,11 +66,9 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer g = 1;
-	        if (f()) {
-	        }
+	        f();
 	        if (g) {
-	            if (f()) {
-	            }
+	            f();
 	        }
 	        llOwnerSay("done " + (string)g);
 	    }

@@ -150,9 +150,12 @@ RESULT:
 	1
 
 NAME:	then-return-nonint-cond
-// Same shape but a string condition: `!` is not synthesized for non-integer
-// truthiness, so the emptied then-branch stays as an empty statement.  The
-// tail return is still elided.
+// Same shape but a STRING condition.  `!` is integer-only in SL, so the
+// inversion cannot spell the complement with one -- it uses the type's zero
+// value instead, `s == ""`, which is what eLSL's own `!s` lowers to anyway
+// (complementCondition / lowerNotPrefix).  Five of the six non-integer types
+// have such a zero; `key` is the one that does not, and test-warn-else-branch
+// pins that boundary.  The tail return is still elided.
 INPUT:
 	string s;
 	foo() {
@@ -175,8 +178,7 @@ OUTPUT:
 
 	foo() {
 	    llOwnerSay("work");
-	    if (s) {
-	    } else {
+	    if (s == "") {
 	        s = "x";
 	    }
 	}

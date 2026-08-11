@@ -1,20 +1,21 @@
-// ElideEmptyWarnBranches and an ELSE (C47).
+// ElideEmptyWarnBranches and an ELSE (C47, C72).
 //
 // A `$warn` is consumed by CheckWarns, which leaves an EmptyStatement rather
 // than nothing so that a braceless body cannot swallow the statement after it.
-// ElideEmptyWarnBranches then drops the `if` that body belonged to -- but only
-// when there is no else, so
+// ElideEmptyWarnBranches then cleans up the `if` that body belonged to --
+// using cleanupIf, the same set of rules the optimize loop's Rewrite walk uses,
+// so that what it emits is what a SECOND compile of that output emits.
 //
-//     if (g) $warn("w"); else llOwnerSay("A");
+// C47 fixed one shape of three (an emptied THEN with a live else); the other
+// two are below, and each was an idempotence failure as well as dead code.
 //
-// shipped as `if (g) { } else { llOwnerSay("A"); }`: an empty branch and a test
-// that could have been one branch.  The same shape written by hand is inverted
-// by the optimize loop, which CheckWarns runs after.
+// With an else there is nothing to drop, so the statement is inverted:
 //
-// With an else there is nothing to drop, so the statement is inverted instead
-// (invertEmptyThen, the loop's own rewrite).  No side-effect guard is needed
-// for that -- unlike dropping the `if`, inverting still evaluates the condition
-// exactly once -- which the f() case below is what pins.
+//     if (g) $warn("w"); else llOwnerSay("A");   ->  if (!g) { llOwnerSay("A"); }
+//
+// No side-effect guard is needed for that -- unlike dropping the `if`,
+// inverting still evaluates the condition exactly once -- which the f() case
+// below is what pins.
 //
 // OUTPUT is what asserts the residue is gone; RESULT is what asserts the
 // inversion did not change which branch runs.
@@ -48,7 +49,7 @@ OUTPUT:
 	        if (g != 3) {
 	            llOwnerSay("B");
 	        }
-	        if (!(f())) {
+	        if (!f()) {
 	            llOwnerSay("C");
 	        }
 	        llOwnerSay("done");
@@ -61,12 +62,195 @@ RESULT:
 	C
 	done
 
-// The restriction that comes with the rewrite: `!` is only defined on integers
-// and a key's truth has no simple complement, so a non-integer condition keeps
-// the empty branch.  That output is correct, just not folded -- recorded here
-// as the boundary rather than left for someone to read as a second instance of
-// the defect above.
-NAME:	a non-integer condition keeps its empty warn branch
+// (a) The mirror image: the ELSE is what $warn emptied.  There is nothing to
+// invert -- the then-branch is live -- so the else is simply dropped.  This
+// shipped as `if (g) { ... } else { }`, and a second compile removed the empty
+// arm, which is how it was found (C72).
+//
+// Both entry points matter: `if (!g) $warn(...); else X` lands here too,
+// because flipIfNot swaps the arms inside the optimize loop and puts the
+// $warn in the else.
+NAME:	an emptied else is dropped, not shipped as an empty arm
+INPUT:
+	default {
+	    state_entry() {
+	        integer g = $no_fold(1);
+	        if (g) llOwnerSay("A"); else $warn("w");
+	        if (!g) $warn("v"); else llOwnerSay("B");
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer g = 1;
+	        if (g) {
+	            llOwnerSay("A");
+	        }
+	        if (g) {
+	            llOwnerSay("B");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	A
+	B
+	done
+
+// (b) BOTH arms emptied.  Clearing the elided else leaves a one-armed `if`
+// with nothing in it, so the drop rule -- which used to be unreachable here,
+// the else arm having returned before it -- takes the whole statement.  A
+// nested chain collapses bottom-up in the one DepthFirst walk.
+//
+// Before C72 this shipped `if (!g) { }` and, for the chain, two dead levels of
+// it; a second compile deleted every line.
+NAME:	both arms emptied leaves no dead if at all
+INPUT:
+	default {
+	    state_entry() {
+	        integer g = $no_fold(1);
+	        integer h = $no_fold(0);
+	        if (g) $warn("a"); else $warn("b");
+	        if (g) $warn("x"); else if (h) $warn("y"); else $warn("z");
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	done
+
+// The one guard on the drop, and the reason it is not the same guard the
+// inversion needs: with both arms gone the condition has no branch left to be
+// evaluated for, so a condition that CALLS something has to survive on its
+// own.  It survives as a bare expression statement -- `f();` -- which is both
+// smaller than the `if (!(f())) { }` this used to emit and what a second
+// compile of that made of it.  RESULT is what proves f() still runs.
+NAME:	a side-effecting condition survives both arms being emptied
+INPUT:
+	integer c;
+	integer f() {
+	    ++c;
+	    llOwnerSay("f");
+	    return 0;
+	}
+	default {
+	    state_entry() {
+	        if (f()) $warn("a"); else $warn("b");
+	        llOwnerSay("done " + (string)c);
+	    }
+	}
+OUTPUT:
+	integer c;
+
+	integer f() {
+	    ++c;
+	    llOwnerSay("f");
+	    return 0;
+	}
+
+
+	default {
+	    state_entry() {
+	        f();
+	        llOwnerSay("done " + (string)c);
+	    }
+	}
+RESULT:
+	f
+	done 1
+
+// (c) The non-integer conditions.  `!` is integer-only in SL, but that is a
+// restriction on the SPELLING, not on the concept: five of the six types have
+// a zero value whose comparison is the complement, and eLSL already emits
+// exactly those comparisons when an author writes `!s` (lowerNotPrefix).  So
+// the inversion uses them and the empty branch goes.
+//
+// float is included even though `!f` is refused as INPUT (E3025 names
+// `f == 0.0` in its own message): what is at issue here is what the compiler
+// PRINTS, and `f == 0` has always been plain LSL.
+NAME:	a non-integer condition is complemented by its zero value
+INPUT:
+	default {
+	    state_entry() {
+	        string s = llGetObjectName();
+	        list l = llGetLinkPrimitiveParams(1, [PRIM_NAME]);
+	        float f = llGetTime();
+	        vector v = llGetPos();
+	        rotation r = llGetRot();
+	        if (s) $warn("s"); else llOwnerSay("S");
+	        if (l) $warn("l"); else llOwnerSay("L");
+	        if (f) $warn("f"); else llOwnerSay("F");
+	        if (v) $warn("v"); else llOwnerSay("V");
+	        if (r) $warn("r"); else llOwnerSay("R");
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string s = llGetObjectName();
+	        list l = llGetLinkPrimitiveParams(1, (list)27);
+	        float f = llGetTime();
+	        vector v = llGetPos();
+	        rotation r = llGetRot();
+	        if (s == "") {
+	            llOwnerSay("S");
+	        }
+	        if (l == []) {
+	            llOwnerSay("L");
+	        }
+	        if (f == 0) {
+	            llOwnerSay("F");
+	        }
+	        if (v == <0, 0, 0>) {
+	            llOwnerSay("V");
+	        }
+	        if (r == <0, 0, 0, 1>) {
+	            llOwnerSay("R");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+
+// The other bail, and it belongs to this caller rather than to the rewrite: a
+// CONSTANT condition is the constant-if folder's business.  Complementing one
+// just builds a second constant expression for that folder to reduce, and the
+// folder stopped running when the optimize loop did -- so `<1,2,3>` became
+// `<1,2,3> == <0,0,0>`, which a second compile deletes along with the branch.
+// Bailing leaves exactly the shape the loop itself leaves.
+NAME:	a constant condition is left to the constant folder
+INPUT:
+	default {
+	    state_entry() {
+	        if (<1, 2, 3>) $warn("v"); else llOwnerSay("V");
+	        llOwnerSay("done");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        if (<1, 2, 3>) {
+	        } else {
+	            llOwnerSay("V");
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	done
+
+// The one type that stays refused.  SL's truth for a key is "a valid non-null
+// UUID" -- measured -- and neither `k == NULL_KEY` nor `k == ""` expresses it,
+// so there is no complement to invert with and the empty branch is kept.  That
+// output is correct, just not folded; recorded here as the boundary rather
+// than left for someone to read as an instance of the defect above.
+NAME:	a key condition keeps its empty warn branch
 INPUT:
 	default {
 	    state_entry() {

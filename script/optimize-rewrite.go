@@ -154,15 +154,8 @@ func (s *Script) Rewrite() {
 				}
 			}
 		case *If:
-			if flipIfNot(t) {
+			if cleanupIf(t) {
 				changed = true
-			} else if t.Else != nil {
-				if branchElided(t.Else) {
-					t.Else = nil
-					changed = true
-				} else if invertEmptyThen(t) {
-					changed = true
-				}
 			}
 		case *Typecast:
 			if optimizeTypecast(t) {
@@ -686,32 +679,202 @@ func branchElided(n Node) bool {
 	return false
 }
 
+// cleanupIf applies EVERY If-level simplification that applies to t and reports
+// whether anything changed.  It is the one place the four rules live, shared by
+// the optimize loop's Rewrite walk and by ElideEmptyWarnBranches after it
+// (C72), so the pass that runs LAST does not have the smaller repertoire.  That
+// is what makes the output second-compile stable: the after-the-loop caller
+// runs the same rules as the in-loop one, leaving compile two nothing to find.
+//
+// "Every rule that applies", not "the first rule that applies".  Emptying one
+// arm is what MAKES the next rule apply -- an elided else clears to nil, which
+// is what lets the drop rule see a one-armed `if` -- so a rule that returned
+// early shipped a dead `if (!g) { }` that a second compile deleted (C72).
+//
+// The order is not arbitrary, and clearing an elided else appears twice on
+// purpose.  It runs BEFORE the flip so `if (!c) X else ;` keeps its one arm
+// instead of being swapped into `if (c) ; else X` and negated straight back,
+// and AGAIN after it because a flip moves an elided THEN into the else slot.
+// The two runs cannot both fire: the flip needs a non-nil else, so the first
+// run firing disables it.
+func cleanupIf(t *If) bool {
+	changed := clearElidedElse(t)
+	if flipIfNot(t) {
+		changed = true
+	}
+	if clearElidedElse(t) {
+		changed = true
+	}
+	if invertEmptyThen(t) {
+		changed = true
+	}
+	if dropElidedIf(t) {
+		changed = true
+	}
+	return changed
+}
+
+// clearElidedElse drops an else branch that has been reduced to a no-op.
+func clearElidedElse(t *If) bool {
+	if t.Else == nil || !branchElided(t.Else) {
+		return false
+	}
+	t.Else = nil
+	return true
+}
+
+// dropElidedIf removes an `if` that has no else and whose then-branch has been
+// reduced to a no-op, so nothing is left but the test.
+//
+// This one DOES need a side-effect guard, in contrast to the inversion below:
+// there is no branch left to evaluate the condition for, so removing the `if`
+// removes the only evaluation of it.  A condition that calls something
+// therefore becomes a bare expression statement rather than disappearing --
+// `if (f()) { }` is `f();`, which is also what a second compile of the former
+// produces (Optimize1's own rule for an `if` no part of which has an effect).
+//
+// The replacement for a condition with no effect follows the printability rule
+// the other elisions use: NoStatement inside a block, but EmptyStatement in a
+// branch position, where printing nothing would let the enclosing header
+// capture the statement that follows.
+func dropElidedIf(t *If) bool {
+	if t.Else != nil || !branchElided(t.Body) {
+		return false
+	}
+	var empty Statement
+	switch t.Parent().(type) {
+	case *Block:
+		empty = &NoStatement{yy: t.yy}
+	case *If, *While, *For, *Do:
+		empty = &EmptyStatement{yy: t.yy}
+	default:
+		return false
+	}
+	if hasSideEffect(t.Expr) {
+		return Replace(t, exprStatement(t.yy, t.Expr))
+	}
+	return Replace(t, empty)
+}
+
 // invertEmptyThen rewrites `if (c) ; else X` to `if (!c) X`, where the
 // then-branch has been reduced to a no-op -- by ElideTailReturns in the loop,
 // or by CheckWarns after it (C47).
 //
-// Restricted to integer conditions: `!` is only defined on integers, and
-// non-integer truthiness (notably key) has no simple complement.  No
-// side-effect guard is needed, unlike dropping the `if` outright: the condition
-// is still evaluated exactly once, and only its VALUE is negated.
+// No side-effect guard is needed here, unlike dropping the `if` outright: the
+// condition is still evaluated exactly once, and only its VALUE is negated.
 //
-// The `!` it builds is legal LSL as it stands -- that is what the integer
-// restriction buys -- and it is folded here rather than left for the loop's
-// own fixNotPrefix, so that a caller running AFTER the loop gets the same
+// The complement is built rather than folded out of a synthesized `!` so that
+// what it emits is legal LSL for every type it accepts (complementCondition),
+// and the integer form is put through fixNotPrefix here rather than left for
+// the loop's own walk, so that a caller running AFTER the loop gets the same
 // `a != b` a caller inside it does.  Two spellings of one condition would
 // otherwise differ only by which pass produced them, and the second compile of
-// the output would print the other one.
+// the output would print the other one.  For the same reason the paren
+// wrapExpr adds is unwrapped again when the operand did not need it: the loop's
+// unwrapCompound would have removed it, so leaving it makes `!(f())` a
+// statement a second compile rewrites to `!f()`.
 func invertEmptyThen(t *If) bool {
-	if t.Else == nil || !branchElided(t.Body) || t.Expr.GetType() != INTEGER {
+	if t.Else == nil || !branchElided(t.Body) {
 		return false
 	}
-	not := &Prefix{yy: t.yy, Op: '!', Right: wrapExpr(t.Expr)}
-	t.Expr = not
+	// A constant condition belongs to the constant-if folder, not here.
+	// Complementing one just builds a second constant expression for that
+	// folder to reduce -- and the caller after the loop is running when the
+	// folder no longer is, so `if (<1,2,3>) ; else X` became
+	// `if (<1,2,3> == <0,0,0>) X`, which the folder deletes outright on the
+	// next compile.  Bailing leaves the empty arm the loop itself leaves.
+	if isConstant(unwrapExpr(t.Expr)) {
+		return false
+	}
+	neg := complementCondition(t.yy, t.Expr)
+	if neg == nil {
+		return false
+	}
+	t.Expr = neg
 	t.Body = t.Else
 	t.Else = nil
 	reparent(t)
-	fixNotPrefix(not)
+	narrowConstFloats(neg)
+	if not, ok := neg.(*Prefix); ok && !fixNotPrefix(not) {
+		if ce, ok := not.Right.(*CompoundExpression); ok {
+			unwrapCompound(ce)
+		}
+	}
 	return true
+}
+
+// narrowConstFloats applies the loop's own whole-float narrowing (mathFloat) to
+// a subtree that was just built, with all of that function's guards.  Same
+// reason invertEmptyThen calls fixNotPrefix: a condition synthesized AFTER the
+// optimize loop has to print what the loop's output would have printed, and a
+// vector zero left as `<0.0, 0.0, 0.0>` is `<0, 0, 0>` on the second compile.
+func narrowConstFloats(e Expression) {
+	e.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if fc, ok := n.(*FloatConstant); ok {
+			mathFloat(fc)
+		}
+		return true
+	})
+}
+
+// complementCondition builds an expression that is TRUE exactly when c is
+// FALSE, for use as an inverted `if` condition.  It returns nil for the one
+// type whose truth has no complement expressible in LSL.
+//
+// The zero values are lowerNotPrefix's -- SL's own conditional truth, type by
+// type, including the cell that could have been wrong (a rotation's zero is
+// ZERO_ROTATION `<0,0,0,1>`; all-zeros is TRUE).  The comparison is built here
+// instead of by lowering a synthesized `!` because two of the six types cannot
+// travel that road:
+//
+//   - FLOAT has no `!` at all.  checkUnaryOperand refuses `!f` and names the
+//     replacement in the message ("write (f == 0.0)"), because `&&`, `||` and
+//     `!` agree on which types they extend to and float is out of that set on
+//     purpose (toBoolCoerces).  That is a rule about what an AUTHOR may write;
+//     `f == 0` in the compiler's OUTPUT is plain LSL and always was.
+//
+//   - Every lowerNotPrefix arm wraps its comparison in a CompoundExpression,
+//     which is right in the middle of a larger expression and wrong here: an
+//     `if` condition is already parenthesised, so the wrapper ships as a second
+//     pair of parens that a second compile removes.
+//
+// KEY is the type with no complement.  SL's truth for a key is "a valid
+// non-null UUID" -- measured -- and neither `k == NULL_KEY` nor `k == ""`
+// expresses it, so `if (k) { } else X` keeps its empty branch.  That is a size
+// cost, not a correctness one.
+func complementCondition(yy yySymType, c Expression) Expression {
+	switch c.GetType() {
+	case INTEGER:
+		return &Prefix{yy: yy, Op: '!', Right: wrapExpr(c)}
+	case FLOAT:
+		// NaN is truthy and `NaN == 0` is false, so this complement holds for
+		// it -- unlike an ordered comparison, which is why negateComparison
+		// refuses those on floats (C70).
+		return &Binop{yy: yy, Op: EQ, Left: c, Right: &IntConstant{yy: yy}}
+	case STRING:
+		return &Binop{yy: yy, Op: EQ, Left: c, Right: &StringConstant{yy: yy}}
+	case LIST:
+		// List `==` is true-iff-equal-LENGTH, so `L == []` is true exactly
+		// when L is empty, which is what is wanted.  (The asymmetric `!=`,
+		// which returns the length difference, is not used here.)
+		return &Binop{yy: yy, Op: EQ, Left: c, Right: &List{yy: yy}}
+	case VECTOR:
+		return &Binop{yy: yy, Op: EQ, Left: c, Right: &Vector{
+			yy: yy,
+			X:  zeroFloat(yy),
+			Y:  zeroFloat(yy),
+			Z:  zeroFloat(yy),
+		}}
+	case QUATERNION:
+		return &Binop{yy: yy, Op: EQ, Left: c, Right: &Quaternion{
+			yy: yy,
+			X:  zeroFloat(yy),
+			Y:  zeroFloat(yy),
+			Z:  zeroFloat(yy),
+			S:  oneFloat(yy),
+		}}
+	}
+	return nil
 }
 
 // flipIfNot rewrites `if (!a) { T } else { F }` to `if (a) { F } else { T }`.
