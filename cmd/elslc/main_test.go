@@ -389,6 +389,48 @@ func TestRunAttributeIsReproducible(t *testing.T) {
 	}
 }
 
+// TestRunAttributeAttributesACaseToItsOwnLine pins where --attribute says a
+// switch case came from.
+//
+// A `$case` is lowered to an `if` and a block, both stamped with the case's
+// position, and --attribute emits that position as `#line`.  Before C44 a
+// `$case`/`$default` took its position from the empty production that opens its
+// scope, so every case in a switch reported the switch body's `{` -- which was
+// visible as a wrong E3005 and, silently, as a wrong `#line` for every case
+// body in every script with a switch.  The improvement was unrecorded and
+// unpinned (H17); this is the pin.
+//
+// `#line` is 0-based, so source line 5 is `#line 4`.  The assertions are on the
+// `if` and the `{` because those are the two tokens that moved: the calls
+// inside the case bodies already carried their own line.
+func TestRunAttributeAttributesACaseToItsOwnLine(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, "#pragma enhanced\n"+ // line 1
+		"default { touch_start(integer n) {\n"+ // line 2
+		"    integer a = n;\n"+ // line 3
+		"    $switch (a) {\n"+ // line 4
+		"    $case 1: llOwnerSay(\"1\");\n"+ // line 5
+		"    $case 2: llOwnerSay(\"2\");\n"+ // line 6
+		"    }\n} }\n")
+	code, out, stderr := runArgs(t, "--attribute", src)
+	if code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr)
+	}
+	// The `$switch` line is 4, so `#line 3` is what the old behavior printed.
+	// It still appears for the switch SUBJECT, which really is on that line,
+	// so the tokens have to be part of the assertion.
+	for _, want := range []string{"#line 4\nif\n", "#line 4\n{\n", "#line 5\nif\n", "#line 5\n{\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout does not contain %q, want each case attributed to its own line:\n%s", want, out)
+		}
+	}
+	for _, bad := range []string{"#line 3\nif\n", "#line 3\n{\n"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("stdout contains %q, want no case attributed to the switch body's `{`:\n%s", bad, out)
+		}
+	}
+}
+
 // TestRunStdinIsNamed pins what a piped compile calls its input.  Every
 // diagnostic renders as "file:line[:column]", and with no name at all the
 // deprecation warning came out as "(:3)" -- an empty name and a bare colon --

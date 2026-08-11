@@ -31,9 +31,11 @@ SL's own compiler, turned out to be wrong.
   | `$switch` default-only, in a loop | leaves the loop | unchanged |
   | `$switch` **with `$case`**, in a loop | leaves the **switch** | **leaves the loop** |
   | `$ifSwitch`, in a loop | leaves the **switch** | **leaves the loop** |
+  | `$returnSwitch`, in a loop | leaves the loop | unchanged |
+  | `$switch` default-only, no loop | E4040 | unchanged |
   | `$switch` **with `$case`**, no loop | **compiled** | **E4040** |
   | `$ifSwitch`, no loop | **compiled** | **E4040** |
-  | `$returnSwitch`, either | E4040 | unchanged |
+  | `$returnSwitch`, no loop | E4040 | unchanged |
 
   The first of these is a SILENT change -- the script still compiles and does
   something different:
@@ -309,13 +311,19 @@ SL's own compiler, turned out to be wrong.
   paste onto it, rather than only a nested negation, so a future change to how
   some constant is spelled cannot bring this back.
 
-- **`--attribute` output is reproducible.**  A builtin constant is substituted
-  from a buffer elslc synthesizes, and the buffer was built by ranging over a
-  map, so each constant landed on a different line of it on every run and the
-  `#line` `--attribute` printed for a substituted constant changed between two
-  compiles of the same source.  Nothing else prints a builtin's origin, so no
-  other output mode was affected -- but `--attribute` could not be diffed
-  against a stored copy, which is what the flag is for.
+- **`--attribute` and `--cxref` output is reproducible.**  A builtin constant is
+  substituted from a buffer elslc synthesizes, and the buffer was built by
+  ranging over a map, so each constant landed on a different line of it on every
+  run and the `#line` `--attribute` printed for a substituted constant changed
+  between two compiles of the same source.  Neither flag could be diffed against
+  a stored copy, which is what they are for.
+
+  `--cxref` was affected as heavily: it prints a builtin's origin
+  (`llEmail_0[1] $side effects$:300:1`) and listed the builtins in the order
+  they were registered, which was map order -- 494 of the 533 lines a one-line
+  script produces changed place between two runs, and 170 of the 348 files in
+  the reference corpus were nondeterministic.  Both are 0 now.  A normal compile
+  was never affected: no diagnostic prints a builtin's synthesized position.
 
 - **E3005 "two default cases" points at the second `$default`.**  It reported
   at the switch body's `{`, on a column that was not computed at all -- a
@@ -328,7 +336,12 @@ SL's own compiler, turned out to be wrong.
   now:  t.lsl:10:12 E3005: two default cases    // the duplicate $default
   ```
 
-  Every other diagnostic reported at a case moves with it.
+  Every other diagnostic reported at a case moves with it, and so does the
+  `#line` `--attribute` prints for the case: a case body is lowered to an `if`
+  and a block stamped with the case's position, so every case in every switch
+  used to be attributed to the switch body's `{` and is now attributed to its
+  own `$case` or `$default` line.  `--attribute` output therefore changed for
+  every script containing a switch.
 
 - **A diagnostic about `$NaN` now says `$NaN`.**  `$NaN` is an alias for a
   global elslc declares, and a message raised against the substituted read
@@ -837,7 +850,7 @@ SL's own compiler, turned out to be wrong.
                                      }
   ```
 
-  The emitted script grows -- 63 source bytes on each of the three corpus
+  The emitted script grows -- 63 source bytes on each of the five corpus
   scripts affected -- and the compiled script shrinks: 28 fewer Mono bytes for
   that function by the CIL cost model, because a call site costs more than a
   jump.  The recursion also stops consuming a stack frame per iteration, which
