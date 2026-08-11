@@ -87,8 +87,23 @@ func unwrapStmt(stmt script.Statement) (script.Node, bool) {
 	}
 }
 
+// checkAbort raises abortSignal if the run has been given up on.  See Abort
+// for why the interpreter is asked at all, and what the atomic load costs
+// when nobody ever calls it.
+//
+// Two places ask: every statement, and every turn of a loop.  The second is
+// not covered by the first, and that is the whole point of it -- `while
+// (TRUE);' and `for (;;);' have no statements in them, and are exactly the
+// scripts somebody needs to be able to stop.
+func (s *Sim) checkAbort() {
+	if s.abort.Load() {
+		panic(abortSignal{})
+	}
+}
+
 // execStmt executes a single statement.
 func (s *Sim) execStmt(stmt script.Statement, env *Env) {
+	s.checkAbort()
 	inner, ok := unwrapStmt(stmt)
 	if !ok {
 		return
@@ -124,6 +139,7 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 	case *script.While:
 		s.execLoop(n.Label, func() {
 			for {
+				s.checkAbort()
 				cond := s.eval(n.Expr, env)
 				if !cond.IsTrue() {
 					break
@@ -135,6 +151,7 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 	case *script.Do:
 		s.execLoop(n.Label, func() {
 			for {
+				s.checkAbort()
 				s.execNode(n.Body, env)
 				cond := s.eval(n.Expr, env)
 				if !cond.IsTrue() {
@@ -150,6 +167,7 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 		}
 		s.execLoop(n.Label, func() {
 			for {
+				s.checkAbort()
 				if n.Expr2 != nil {
 					cond := s.eval(n.Expr2, loopEnv)
 					if !cond.IsTrue() {

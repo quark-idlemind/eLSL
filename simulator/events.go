@@ -22,5 +22,15 @@ type stateSignal struct{ name string }
 // the whole handler stops, so the signal has to reach execEvent.
 type resetSignal struct{}
 
+// abortSignal unwinds a handler that Abort has given up on.  It is not a
+// language construct like the three above -- no LSL statement raises it --
+// but it travels the same way, because there is no other way out of a
+// statement the interpreter is in the middle of.
+//
+// Only execEvent catches it.  The recover sites in execBlock, execLoop and
+// callFunction re-panic anything they do not recognise, so a script cannot
+// swallow its own abort on the way out.
+type abortSignal struct{}
+
 // stopEvent is sent on Sim.ch to terminate the Run loop (e.g. by llRemoveInventory).
 type stopEvent struct{}
