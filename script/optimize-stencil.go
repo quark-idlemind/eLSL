@@ -686,7 +686,27 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 				return nil
 			}
 		case f.Default != nil:
-			v = stencilConstValue(f.Default, f.Type)
+			if v = stencilConstValue(f.Default, f.Type); v == nil {
+				// Believed unreachable: checkStencil asks this exact question
+				// of this exact default (E4043/E4067/E4070) and ExpandStencils'
+				// bad[] gate skips every instantiation of a stencil whose check
+				// failed.  The guard is here because that invariant is held at
+				// a distance, in another function, and because what it protects
+				// is not a diagnostic but a nil dereference: stencilCoerce's
+				// first line is v.GetType().  Without it, a later change that
+				// lets one bad definition through crashes the compiler instead
+				// of reporting anything.
+				//
+				// One message, not the argument arm's three: the refinement
+				// into "casts to key" and "faults at runtime" belongs at the
+				// definition, where the fault is and where checkStencil already
+				// makes it.  This one only has to be honest about what is
+				// missing and never silent -- returning nil without reporting
+				// would drop the instantiation and let the compile succeed with
+				// the stamp's globals absent.
+				inst.yy.Errorf(E4072, "default for stencil formal %s of %s must be a compile-time constant", f.Name, st.Name)
+				return nil
+			}
 		default:
 			inst.yy.Errorf(E4059, "missing argument for stencil formal %s of %s", f.Name, st.Name)
 			return nil

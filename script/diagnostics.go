@@ -275,6 +275,7 @@ const (
 	E4069 = 4069 // scope.go  %s applies to a function body and there is none here; write %s o...
 	E4070 = 4070 // optimize-stencil.go  default for stencil formal %s faults at runtime in SL: %s
 	E4071 = 4071 // optimize-stencil.go  stencil argument for %s faults at runtime in SL: %s
+	E4072 = 4072 // optimize-stencil.go  default for stencil formal %s of %s must be a compile-time c...
 )
 
 // 5xxx  standard-mode restriction
