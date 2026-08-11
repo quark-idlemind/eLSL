@@ -297,6 +297,51 @@ RESULT:
 	body0
 	done
 
+// The same pair of bindings with the other loop kinds, which is what makes the
+// rule a rule rather than a fact about `for`: a `do` inside a case inside a
+// `while`. The $break is nested one loop deep in the case body, so the `do`
+// takes it and the `while` runs its second iteration; if the climb walked past
+// the `do` the whole function would end after the first "j1".
+
+NAME: a $break inside a do inside a case belongs to the do, not the while
+INPUT:
+	#pragma enhanced $switch $case
+	check(integer x) {
+	    integer i;
+	    while (i < 2) {
+	        ++i;
+	        $switch (x) {
+	        $case 1:
+	            {
+	                integer j;
+	                do {
+	                    ++j;
+	                    if (j == 2) $break;
+	                    llOwnerSay("j" + (string)j);
+	                } while (j < 4);
+	                llOwnerSay("case tail");
+	            }
+	        $default:
+	            llOwnerSay("def");
+	        }
+	        llOwnerSay("outer" + (string)i);
+	    }
+	    llOwnerSay("after");
+	}
+	default {
+	    state_entry() {
+	        check(1);
+	    }
+	}
+RESULT:
+	j1
+	case tail
+	outer1
+	j1
+	case tail
+	outer2
+	after
+
 // ---------------------------------------------------------------------------
 // With no loop to reach, the $break has nowhere to go, and E4040 is the right
 // refusal rather than a construct invented to catch it. All three modes, and
@@ -402,6 +447,39 @@ RESULT:
 	body0
 	case3
 	body3
+	done
+
+// And the same for a `while`, which is where $continue differs most from
+// $break: FixContinues appends its label to the END of the loop body, so the
+// jump reaches the condition test and the loop keeps going. A $continue that
+// bound to the loop's BREAK label instead -- the near miss, the two labels
+// sitting on the same node -- would leave after "i" first reached 1 and print
+// "done" alone. The increment is before the switch so a continue cannot spin.
+
+NAME: a $continue in a switch case continues the enclosing while
+INPUT:
+	#pragma enhanced $switch $case
+	default {
+	    state_entry() {
+	        integer i;
+	        while (i < 4) {
+	            ++i;
+	            $switch (i) {
+	            $case 1, 2:
+	                $continue;
+	            $default:
+	                llOwnerSay("case" + (string)i);
+	            }
+	            llOwnerSay("body" + (string)i);
+	        }
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	case3
+	body3
+	case4
+	body4
 	done
 
 NAME: a $continue in a switch with no enclosing loop is refused

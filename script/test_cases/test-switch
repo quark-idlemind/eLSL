@@ -4,6 +4,13 @@
 // an unrelated reduce had left in that recycled stack slot (C44).  The position
 // is asserted here and in the one-line case below, which is the shape that
 // showed the column was not computed at all.
+//
+// Both assertions open with the ':' that ends the file name in a diagnostic
+// (`file:line:col Ennnn: msg`).  An ERROR line is a SUBSTRING match, so a bare
+// `6:1` would also be satisfied by a report at 16:1 or 26:1, and `3:38` by one
+// at 13:38 -- neither input is long enough for that today, and one added line
+// above the switch is all it would take.  The leading ':' costs nothing and
+// makes the assertion say what it means.
 NAME:	err-switch1
 INPUT:
 	foo() {
@@ -15,7 +22,7 @@ INPUT:
 		}
 	}
 ERROR:
-	6:1 E3005: two default cases
+	:6:1 E3005: two default cases
 
 NAME:	the second of two default cases on one line is the one reported
 INPUT:
@@ -24,7 +31,7 @@ INPUT:
 		$switch { $default: llOwnerSay("1"); $default: llOwnerSay("2"); }
 	}
 ERROR:
-	3:38 E3005: two default cases
+	:3:38 E3005: two default cases
 
 
 NAME:	switch1

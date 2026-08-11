@@ -16,8 +16,20 @@ import (
 //
 // The constants are eight rather than the one the scripts here need, because
 // TestRunAttributeIsReproducible needs enough of them that Go's randomized map
-// order would show: with eight, the odds of an unsorted build laying them out
-// the same way twice running are 1 in 40320.
+// order would show.
+//
+// That randomization is a ROTATION, not a shuffle, so eight constants give
+// eight orders and not 8! = 40320 of them: a map this small is one group of
+// eight slots, and `range` starts at a randomly chosen slot and wraps.
+// Measured with exactly these eight keys on go1.26.1 -- 200000 ranges produced
+// 8 distinct orders, every one a rotation of the others, each drawn about an
+// eighth of the time.  So an unsorted build has 1 chance in 8 of laying the
+// constants out the way the first run did, and 1 in 8^4 = 4096 of doing it for
+// all four comparisons TestRunAttributeIsReproducible makes.
+//
+// The start slot is drawn afresh at every `range`, not once per process, which
+// is what lets a test that compiles five times IN ONE PROCESS see the
+// randomization at all.
 const definitionsCache = `#
 constants:
   PI:
