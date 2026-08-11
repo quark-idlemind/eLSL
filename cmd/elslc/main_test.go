@@ -525,6 +525,68 @@ func TestRunCRInLiteralReachesTheOutput(t *testing.T) {
 	}
 }
 
+// TestRunElidesAfterParseError pins that --elides survives a source that does
+// not parse.  A failed parse hands back no script, and the elides loop walked
+// r.Script.Elided with no nil check, so `elslc --elides -e broken.lsl` printed
+// the syntax error and then a Go stack trace -- on 189 of the 348 corpus files
+// (U20).  -e is what reaches it: without it the fatal-error return above fires
+// first.
+//
+// The panic is recovered here rather than left to crash the test binary, so an
+// unguarded build reports this one test failing instead of taking the package
+// down with it.
+func TestRunElidesAfterParseError(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		args []string
+		code int
+	}{
+		// -e: diagnostics as comments on stdout, exit 0, as elslhelper drives it.
+		{"errors as comments", []string{"--elides", "-e"}, 0},
+		// Without -e the parse error is fatal and elslc exits non-zero.
+		{"fatal", []string{"--elides"}, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			src := writeScript(t, "default { state_entry() { integer x = ; } }\n")
+			cache := writeCache(t)
+			argv := append([]string{"--norc", "--defcache", cache}, tt.args...)
+			argv = append(argv, src)
+
+			var stdout, stderr bytes.Buffer
+			code := func() (code int) {
+				defer func() {
+					if r := recover(); r != nil {
+						t.Fatalf("--elides panicked on a source that does not parse: %v", r)
+					}
+				}()
+				return run(argv, strings.NewReader(""), &stdout, &stderr)
+			}()
+
+			if code != tt.code {
+				t.Errorf("run exit = %d, want %d", code, tt.code)
+			}
+			if got := stdout.String() + stderr.String(); !strings.Contains(got, "syntax error") {
+				t.Errorf("output = %q, want the parse error reported", got)
+			}
+		})
+	}
+}
+
+// TestRunElides is the other half: the guard added for U20 must not silence the
+// report on a script that does parse.
+func TestRunElides(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	src := writeScript(t, "integer f() { if (1) { return 1; } return 2; }\ndefault { state_entry() { llOwnerSay((string)f()); } }\n")
+	code, stdout, stderr := runArgs(t, "--std", "--elides", src)
+	if code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, stderr)
+	}
+	if !strings.Contains(stdout, "elided") {
+		t.Fatalf("stdout = %q, want an elide reported for the unreachable call", stdout)
+	}
+}
+
 func TestRunLoadFailure(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	src := writeScript(t, "default { state_entry() { } }\n")

@@ -436,7 +436,14 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 1
 		}
 	}
-	if flags.Elides {
+	// A parse that failed hands back no script, and then there is nothing to
+	// report elides from; the errors above are the news.  Without the nil check
+	// --elides turned every syntax error into a Go panic, which is the one
+	// diagnostic outcome worse than a wrong message (U20).  The other paths that
+	// touch r.Script are already nil-safe: the states check tests it, Bytes and
+	// FormatAttributed return empty for a nil script, and PrintCallTree is a
+	// no-op unless the pragma is set and returns early on nil besides.
+	if flags.Elides && r.Script != nil {
 		for _, em := range r.Script.Elided {
 			if em.Elided() {
 				fmt.Fprintf(stdout, "%s\n", em.Message)

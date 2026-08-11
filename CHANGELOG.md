@@ -169,6 +169,19 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **`--elides` no longer crashes on a source that does not parse.**  A failed
+  parse produces no script, and the elides report walked it anyway, so
+
+  ```sh
+  elslc --elides -e broken.lsl
+  ```
+
+  printed the syntax error and then a Go stack trace.  `-e` is what reached it:
+  without it the fatal error returns first.  The report is now skipped when
+  there is no script, and the diagnostics print as they always did.  86 of the
+  reference corpus's files -- every one that does not parse standalone --
+  reproduced it.
+
 - **`$inline` or `$no_inline` on a bodyless function no longer crashes the
   compiler.**  Both attributes may be written in front of any global function,
   but two of the forms have no body -- a forward declaration and
