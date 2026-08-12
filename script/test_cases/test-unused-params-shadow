@@ -2,12 +2,17 @@
 // local of the same name, because the local's initializer reads the parameter.
 // In LSL, `string msg = llEscapeURL(msg);` inside a function with parameter
 // `msg` binds the initializer's `msg` to the PARAMETER (the not-yet-live local
-// is not in scope during its own init).  CountVars attributes that read to the
-// local (same name), so the parameter's Read count understates its uses and it
-// looks droppable.  Removing it rebinds the initializer to the uninitialized
-// local -- llEscapeURL("") == "", so strlen("hello world") returns 0 instead
-// of 13.  This shadow-the-parameter idiom is common in shared header libraries.
-// The RESULT dual-run (no-optimize baseline == 13) catches the miscompile.
+// is not in scope during its own init).  Name resolution attributes that read to
+// the local (same name), so anything keyed on the parameter's own Source
+// understates its uses and it looks droppable.  Removing it rebinds the
+// initializer to the uninitialized local -- llEscapeURL("") == "", so
+// strlen("hello world") returns 0 instead of 13.  This shadow-the-parameter
+// idiom is common in shared header libraries.  The RESULT dual-run
+// (no-optimize baseline == 13) catches the miscompile.
+//
+// What keeps it correct is the NAME half of collectBodyUses (optimize-params.go):
+// the body mentions the spelling `msg`, so the parameter is live whatever the
+// binding says.  See OptimizerSafety.md section 21.
 
 NAME:	unused-params must keep a parameter shadowed by a local whose init reads it
 INPUT:

@@ -5,6 +5,23 @@ package script
 //
 // The conservative v1 approach: if any call site passes a side-effect
 // argument at a candidate index, the parameter is left in place.
+//
+// # Where the liveness comes from
+//
+// This pass derives its own liveness, over the one function body it is about
+// to edit, rather than reading Source.Read/Source.Write -- counters that
+// CheckVars/CountVars maintain several passes upstream (C58).  A count cannot
+// distinguish "nobody reads this parameter" from "nobody has counted yet", and
+// the second reading is fatal here: with the counters at their zero value every
+// parameter in the file looks dead, and the pass deletes each one AND rewrites
+// its call sites to match, so the result re-parses cleanly and the emitted-code
+// guard has nothing to object to.  Measured, with CheckVars gated off: 348,877
+// bytes "saved" by silently breaking 519 corpus scripts.
+//
+// Deriving it here needs no whole-program information and no bookkeeping any
+// other pass has to remember to keep: a parameter's scope is exactly the body
+// below it, so one walk of that body answers the question completely.  See
+// collectBodyUses, and OptimizerSafety.md section 21.
 func (s *Script) UnusedParams() {
 	defer s.TraceIn()()
 	if !s.lexer.pragmas["unused-params"] {
@@ -17,33 +34,15 @@ func (s *Script) UnusedParams() {
 	}
 	funcs := map[string]*funcEntry{}
 
-	// Collect parameters with Read == 0 from user-defined functions.
+	// Collect parameters that the body never mentions.
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		f, ok := n.(*Function)
-		if !ok || f.Body == nil {
+		if !ok || f.Body == nil || len(f.Parameters) == 0 {
 			return true
 		}
+		uses := collectBodyUses(f.Body)
 		for i, param := range f.Parameters {
-			// Read == 1 means only the Variable declaration node itself was
-			// counted; no LValue references inside the body exist.  A param
-			// that the body WRITES (a dead store / scratch use) but never
-			// reads still has Read == 1, so also require Write == 0: the bare
-			// *Variable decl node is not counted as a Write, so any body
-			// assignment makes Write >= 1.  Removing such a param would leave
-			// an undefined variable behind (b = a + 1 with no decl of b).
-			if param.Source == nil || param.Source.Read > 1 || param.Source.Write > 0 {
-				continue
-			}
-			// A local that shadows the parameter (same name in a nested
-			// scope) can read the parameter in its own initializer: SL binds
-			// `string msg = f(msg)` to the enclosing parameter, not the
-			// not-yet-live local.  CountVars attributes that read to the local
-			// (same name), so the parameter's Read count understates its true
-			// uses and it looks droppable.  Removing it rebinds the
-			// initializer to the uninitialized local -- a miscompile.  The
-			// shadowing idiom is common in shared header libraries.  Keep any
-			// parameter shadowed by a local decl.
-			if paramShadowedByLocal(f.Body, param) {
+			if !uses.unused(param) {
 				continue
 			}
 			fe := funcs[f.Name]
@@ -168,19 +167,74 @@ func (s *Script) UnusedParams() {
 	s.CountVars()
 }
 
-// paramShadowedByLocal reports whether body declares a local variable whose
-// name matches param.  Parameters are *Variable; any *VariableDecl of the same
-// name is a genuine shadowing local, whose initializer may read the parameter.
-func paramShadowedByLocal(body *Block, param *Variable) bool {
-	shadowed := false
+// bodyUses is what one function body can refer to a parameter BY: the Source
+// that name resolution bound the reference to, and the spelling of the name.
+//
+// Both, rather than either alone, and the redundancy is deliberate.  The Source
+// pointer is the exact answer -- it is what ShrinkNames renames by and what
+// CountVars counts by -- but it is set by a pass upstream too (CheckSources, in
+// Translate), so keying only on it would trade one silent dependency for
+// another.  The name is the coarse answer: it can only ever over-report a use,
+// which costs an optimization and never a correct program.  A parameter is
+// dropped only when NEITHER says the body mentions it.
+type bodyUses struct {
+	srcs  map[*Source]bool
+	names map[string]bool
+}
+
+// collectBodyUses walks body once and records every variable reference in it.
+//
+// It reads no counter and follows no parent pointer, so its answer does not
+// depend on which passes have run: it is a property of the tree in front of it.
+// That is the whole point -- see UnusedParams.
+//
+// Names are collected from the variable-shaped nodes only (*LValue, *Variable,
+// *VariableDecl).  A *Call, *Label or *Function of the same name is a different
+// namespace and would keep parameters alive for no reason; those nodes still
+// contribute their Source, which cannot collide with a parameter's.
+func collectBodyUses(body *Block) bodyUses {
+	u := bodyUses{srcs: map[*Source]bool{}, names: map[string]bool{}}
 	body.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
-		if vd, ok := n.(*VariableDecl); ok && vd.Name == param.Name {
-			shadowed = true
-			return false
+		if g, ok := n.(getSource); ok {
+			if src := g.getSource(); src != nil {
+				u.srcs[src] = true
+			}
 		}
-		return !shadowed
+		switch t := n.(type) {
+		case *LValue:
+			u.names[t.Name] = true
+		case *Variable:
+			u.names[t.Name] = true
+		case *VariableDecl:
+			u.names[t.Name] = true
+		}
+		return true
 	})
-	return shadowed
+	return u
+}
+
+// unused reports whether nothing in the body these uses were collected from can
+// refer to param, so that dropping the parameter changes no behaviour.
+//
+// A body that WRITES the parameter without reading it (a dead store, a scratch
+// use) counts as a use: removing the parameter would leave an undefined
+// variable behind -- `b = a + 1` with no declaration of b.
+//
+// A local that shadows the parameter counts as a use too, and by the name half
+// of the test.  SL binds the initializer of `string msg = f(msg)` to the
+// ENCLOSING parameter, not to the not-yet-live local, so such a body really does
+// read the parameter; resolution attributes the read to the local, so the
+// Source half alone would call the parameter dead and removing it would rebind
+// the initializer to the uninitialized local -- a miscompile.  The idiom is
+// common in shared header libraries.
+//
+// A parameter with no Source at all is kept: name resolution has not run or did
+// not reach it, and this pass is in no position to reason about the binding.
+func (u bodyUses) unused(param *Variable) bool {
+	if param == nil || param.Source == nil {
+		return false
+	}
+	return !u.srcs[param.Source] && !u.names[param.Name]
 }
 
 func indexSet(indices []int) map[int]bool {

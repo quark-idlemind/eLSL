@@ -3821,3 +3821,92 @@ non-idempotence for that one value.
     this fold would still be value-correct but would buy nothing, and C50 -- the
     refuted proposal to print every negative integer signed -- is the record of
     why it should not be.
+
+## 21. A pass that deletes on another pass's counters (C58)
+
+`Source.Read` / `Source.Write` are maintained by `CheckVars`/`CountVars`, which
+run from inside `Optimize`'s two loops.  Any pass that reads them is trusting a
+number computed elsewhere, at an unstated time, over a tree that has since been
+rewritten.  `UnusedParams` used to be such a pass, and it is the case worth
+writing down because its failure is SILENT and produces valid-looking LSL.
+
+**The failure.**  The old test was `param.Source.Read == 1 && param.Source.Write
+== 0` -- "only the declaration node itself was ever counted".  The zero value of
+a counter satisfies it too, so a parameter nobody has counted is
+indistinguishable from a parameter nobody reads, and the two mean opposite
+things.  With `CheckVars` gated off, the pass deleted EVERY parameter in every
+file and rewrote the call sites to match, which is exactly what makes it silent:
+the output has consistent arity and re-parses cleanly, so neither the re-parse
+guard nor `verifyGenerated` has anything to object to; only the body still
+mentions a name that is no longer declared.  Measured over the 341-entry corpus:
+2,651 parameters deleted across 258 scripts (55 across 51 in a correct build),
+reported as a size win of 348,877 bytes.
+
+**The fix, and why this remedy and not the other one.**  The obvious alternative
+is a `countsValid` flag -- set by `CheckVars`, cleared by anything that rewrites
+the tree -- and it fails for the same reason the counters do: it is a global
+invariant that every future pass has to remember to maintain, so it moves the
+silent-staleness problem up one level rather than removing it.  Instead
+`UnusedParams` now derives its own liveness, in `collectBodyUses`, over the one
+function body it is about to edit.  That is sound because a parameter's scope IS
+that body: there is no other place in the program where a reference to it can
+be, so a single walk of the body is not an approximation of the whole-program
+answer, it is the whole-program answer.  It is cheap for the same reason -- one
+walk per function, in an opt-in pass -- and it is self-contained: no other pass
+has to do anything for it to stay correct, and no ordering constraint is added
+to `Optimize`.
+
+**What makes the derived answer sound.**
+
+*   It keys on TWO things, the `*Source` a reference was bound to and the
+    spelling of the name, and drops a parameter only when neither says the body
+    mentions it.  The `Source` pointer is the exact answer, but it is also set
+    upstream (`CheckSources`, in `Translate`), so keying on it alone would trade
+    one silent dependency for another.  A name match can only ever over-report a
+    use, which costs an optimization and never a correct program.
+*   A body that only WRITES the parameter counts as a use.  Removing it would
+    leave the write with no declaration behind it -- `b = a + 1` where nothing
+    declares `b`.
+*   A local that shadows the parameter counts as a use, via the name half.  SL
+    binds the initializer of `string msg = f(msg)` to the ENCLOSING parameter,
+    not to the not-yet-live local, so the body really does read the parameter
+    while resolution attributes the read to the local; dropping it would rebind
+    the initializer to the uninitialized local.  This is the rule the old
+    `paramShadowedByLocal` guard existed for, and the name key subsumes it.
+*   A parameter with no `Source` at all is kept.  Name resolution did not reach
+    it and this pass is in no position to reason about the binding.
+*   It reads no counter and follows no parent pointer, so its answer is a
+    property of the tree in front of it rather than of the pass schedule.
+
+The call-site rule is unchanged and is a separate condition: a candidate index
+is still abandoned if any call site passes a side-effecting argument there,
+because deleting the argument would delete the effect.
+
+**Cost of the change: none, measured.**  Byte-identical output over all 341
+corpus entries (12 files differ only in an embedded `__TIME__`), and the same 55
+parameters are removed across the same 51 scripts.
+
+**What would invalidate it.**
+
+*   A construct that can reference a parameter from outside its function body.
+    LSL has none today; a future one (a closure, a default-argument expression,
+    a `$stencil` that splices a body elsewhere) would make the body walk an
+    under-approximation, which is the direction that miscompiles.
+*   Narrowing the two keys to one.  Either alone is a dependency on a pass that
+    ran earlier; the pair is what makes the answer local.
+*   Collecting names from more node kinds than the variable-shaped ones
+    (`*LValue`, `*Variable`, `*VariableDecl`).  A `*Call` or `*Label` of the same
+    name is a different namespace, and folding it in would keep parameters alive
+    for no reason -- harmless but pointless.  Collecting from FEWER is the
+    dangerous direction.
+
+**The general rule.**  Before a pass reads `Source.Read`, `Source.Write`,
+`Source.Refs` or any other cross-pass cache, ask what the ZERO value of that
+field would make the pass do.  If the answer is "delete something", the pass
+must derive the fact itself or refuse to act; a comment saying `CheckVars` runs
+first is not a mechanism.  `test-pragma-gated-passes` and
+`script/unusedparams_test.go` pin this one: the tests reach the uncounted state
+through `#pragma no-optimize` -- which runs `Translate` and skips `Optimize`,
+and so leaves a fully resolved tree on which nothing has counted -- rather than
+through a build-time gate, and they assert that precondition before asserting
+anything else.

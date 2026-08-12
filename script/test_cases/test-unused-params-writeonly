@@ -1,12 +1,14 @@
 // #pragma unused-params removes a parameter when no call site needs it AND
-// the body never reads it.  A parameter that is WRITTEN in the body (a dead
-// store, e.g. used as scratch) but never read still satisfies the
+// the body never mentions it.  A parameter that is WRITTEN in the body (a dead
+// store, e.g. used as scratch) but never read used to satisfy the old
 // "Read <= 1" candidate test (CountVars counts an assignment LHS as a Write,
-// not a Read), so as of 2026-06-12 the pass removes the parameter from the
-// declaration and every call site while the body still references it --
+// not a Read), so as of 2026-06-12 the pass removed the parameter from the
+// declaration and every call site while the body still referenced it --
 // `b = a + 1;` survives with no declaration of `b` anywhere, which is not
-// valid LSL.  The conservative correct behavior is to keep a parameter that
-// is referenced in the body at all (read OR written).
+// valid LSL.  The correct behavior is to keep a parameter that is referenced in
+// the body at all (read OR written), which is what collectBodyUses now reports
+// directly rather than inferring from two counters -- see OptimizerSafety.md
+// section 21.
 
 NAME:	write-only parameter must not be removed by unused-params
 INPUT:

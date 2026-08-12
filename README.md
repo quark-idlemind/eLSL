@@ -3025,9 +3025,11 @@ This typically saves hundreds of bytes on large scripts.
 ### Unused Parameter Removal (opt-in)
 
 With `#pragma unused-params`, parameters that are declared in a function
-signature but never read inside the body are removed from both the
+signature but never mentioned inside the body are removed from both the
 declaration and all call sites.  Arguments at removed positions are dropped
-from every call as long as none of them has side effects.
+from every call as long as none of them has side effects.  A parameter the body
+only WRITES (a dead store) is mentioned, and is kept: dropping it would leave
+the write with nothing declaring it.
 
 Each removal is reported as a warning (`W9207`), because it changes the
 signature a *separate* script would have to call this one with, which nothing
