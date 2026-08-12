@@ -55,6 +55,14 @@ OUTPUT:
 	    }
 	}
 
+// The accumulator idiom, and the case S22 exists for: `acc + n` reads n, so
+// assigning n first would clobber it, and the pass used to answer that with a
+// temporary per parameter.  Assigning acc FIRST needs none, and
+// tailReassignOrder finds that order -- an argument reading a parameter is an
+// edge saying "assign me before you overwrite it", and this graph is acyclic.
+// Both arguments are movable (reads and arithmetic, no call, no divisor), so
+// departing from source order is allowed here; the two cases below are the
+// ones where it is not.
 NAME:	value-returning tail recursion (accumulator) is rewritten as a loop
 INPUT:
 	integer sum(integer n, integer acc) {
@@ -70,8 +78,55 @@ OUTPUT:
 	    if (n <= 0) {
 	        return acc;
 	    }
+	    acc = acc + n;
+	    --n;
+	    jump L_00001;
+	    return 0;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)sum(5, 0));
+	    }
+	}
+
+// Fallback 1 of 2: an argument that is not movable.  The dependency graph is
+// the accumulator's -- `acc + step(n)` reads n, so acc wants assigning first --
+// but reordering the assignments reorders ARGUMENT EVALUATION, and step() is a
+// call: it can write, and even a call that writes nothing (llFrand, llGetTime)
+// need not return the same value at a different moment.  So this one keeps the
+// temporaries, which evaluate left to right exactly as SL does.
+//
+// step() must have a side effect visible in RESULT, or a later pass folds the
+// call away and the case stops testing anything.
+NAME:	a tail call with a call in an argument keeps its temporaries
+INPUT:
+	integer calls;
+	integer step(integer n) { calls = calls + 1; return n; }
+	integer sum(integer n, integer acc) {
+	    if (n <= 0) return acc * 100 + calls;
+	    return sum(n - 1, acc + step(n));
+	}
+	default { state_entry() { llOwnerSay((string)sum(5, 0)); } }
+RESULT:
+	1505
+OUTPUT:
+	integer calls;
+
+	integer step(integer n) {
+	    ++calls;
+	    return n;
+	}
+
+
+	integer sum(integer n, integer acc) {
+	    @ L_00001;
+	    if (n <= 0) {
+	        return acc * 100 + calls;
+	    }
 	    integer __v_00001_n = n - 1;
-	    integer __v_00002_acc = acc + n;
+	    integer __v_00002_acc = acc + step(n);
 	    n = __v_00001_n;
 	    acc = __v_00002_acc;
 	    jump L_00001;
@@ -85,6 +140,83 @@ OUTPUT:
 	    }
 	}
 
+// Fallback 2 of 2: an argument that can FAULT.  Nothing here writes anything,
+// so every syntactic side-effect test calls both arguments clean -- but a `/`
+// whose divisor is not provably non-zero is a runtime error in SL, and which
+// error fires, in a sequence that may stop the script, is observable.  divisor
+// is a parameter of the enclosing function rather than a literal precisely so
+// that divMayFault cannot rule the fault out.
+//
+// The companion is the case below, which is this one with the divisor written
+// as a literal.
+NAME:	a tail call with a divisor it cannot prove non-zero keeps its temporaries
+INPUT:
+	integer sum(integer n, integer acc, integer d) {
+	    if (n <= 0) return acc;
+	    return sum(n - 1, acc + n / d, d);
+	}
+	default { state_entry() { llOwnerSay((string)sum(6, 0, 2)); } }
+RESULT:
+	9
+OUTPUT:
+	integer sum(integer n, integer acc, integer d) {
+	    @ L_00001;
+	    if (n <= 0) {
+	        return acc;
+	    }
+	    integer __v_00001_n = n - 1;
+	    integer __v_00002_acc = acc + n / d;
+	    integer __v_00003_d = d;
+	    n = __v_00001_n;
+	    acc = __v_00002_acc;
+	    d = __v_00003_d;
+	    jump L_00001;
+	    return 0;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)sum(6, 0, 2));
+	    }
+	}
+
+// The other side of the divMayFault boundary: a divisor that IS a constant
+// known non-zero cannot fault, so the same shape is movable and the temporaries
+// go.  If this and the case above ever agree, the fault test has stopped
+// discriminating.
+NAME:	a tail call whose divisor is a non-zero constant is still reordered
+INPUT:
+	integer sum(integer n, integer acc) {
+	    if (n <= 0) return acc;
+	    return sum(n - 1, acc + n / 2);
+	}
+	default { state_entry() { llOwnerSay((string)sum(9, 0)); } }
+RESULT:
+	20
+OUTPUT:
+	integer sum(integer n, integer acc) {
+	    @ L_00001;
+	    if (n <= 0) {
+	        return acc;
+	    }
+	    acc = acc + n / 2;
+	    --n;
+	    jump L_00001;
+	    return 0;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)sum(9, 0));
+	    }
+	}
+
+// A genuine parallel assignment: a wants b's old value and b wants a's, so
+// there is no order at all in which single assignments do the job.  This is the
+// cycle tailReassignOrder reports by returning nil, and it is the reason the
+// temporaries have to stay in the pass however good the ordering gets.
 NAME:	tail call with cross-referencing arguments evaluates them before reassigning (temps)
 INPUT:
 	integer go(integer a, integer b, integer k) {
@@ -94,6 +226,28 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)go(1, 2, 3)); } }
 RESULT:
 	2
+OUTPUT:
+	integer go(integer a, integer b, integer k) {
+	    @ L_00001;
+	    if (k <= 0) {
+	        return a;
+	    }
+	    integer __v_00001_a = b;
+	    integer __v_00002_b = a;
+	    integer __v_00003_k = k - 1;
+	    a = __v_00001_a;
+	    b = __v_00002_b;
+	    k = __v_00003_k;
+	    jump L_00001;
+	    return 0;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)go(1, 2, 3));
+	    }
+	}
 
 NAME:	non-tail self-call (result used by an enclosing operator) stays recursive
 INPUT:

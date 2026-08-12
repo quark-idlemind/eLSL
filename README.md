@@ -2841,9 +2841,30 @@ A self-call in tail position -- the whole expression of a `return f(...)`, or a
 `f(...)` statement that is the last thing `f` does on its path -- is rewritten
 into a loop: the call arguments are assigned back to the parameters and control
 jumps to a label at the top of the body.  This reuses a single stack frame
-instead of recursing.  Arguments are still evaluated once, left to right; when
-an argument reads a parameter that an earlier assignment would overwrite (e.g.
-`f(b, a)`), the arguments are captured in temporaries first.
+instead of recursing.
+
+Each argument is evaluated exactly once.  When an argument reads a parameter
+that an earlier assignment would overwrite, the parameters are assigned in a
+different order instead -- `f(n - 1, acc + n)` assigns `acc` before `n`, and
+needs no temporaries at all:
+
+```
+integer f(integer n, integer acc) {    integer f(integer n, integer acc) {
+    if (n <= 0) return acc;                @top;
+    return f(n - 1, acc + n);     ->       if (n <= 0) return acc;
+}                                          acc = acc + n;
+                                           --n;
+                                           jump top;
+                                       }
+```
+
+Reordering the assignments reorders argument evaluation, which SL performs left
+to right, so it is done only when every argument of the call is a read or an
+arithmetic operator: no call of any kind, no assignment or `++`/`--`, and no `/`
+or `%` whose divisor is not known to be non-zero.  Otherwise -- and for a
+genuine cycle such as `f(b, a)`, where no order works -- every argument is
+captured in a temporary first, left to right, and the parameters are written
+afterwards.
 
 ```
 countDown(integer n) {                 countDown(integer n) {

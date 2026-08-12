@@ -961,6 +961,36 @@ SL's own compiler, turned out to be wrong.
 
 ### Changed
 
+- **Tail recursion assigns the parameters in a dependency order**, so the
+  accumulator idiom no longer needs a temporary per parameter:
+
+  ```lsl
+  integer f(integer n, integer acc) {
+      if (n <= 0) return acc;
+      return f(n - 1, acc + n);
+  }
+  ```
+
+  ```
+  was:  integer __v_00001_n = n - 1;      now:  acc = acc + n;
+        integer __v_00002_acc = acc + n;        --n;
+        n = __v_00001_n;
+        acc = __v_00002_acc;
+  ```
+
+  `acc + n` reads `n`, so assigning `n` first would clobber it -- but assigning
+  `acc` first clobbers nothing, and a topological sort of "this argument reads
+  that parameter" finds that order.  88 source bytes and, measured in world,
+  8 bytes of `llGetUsedMemory` on the shape above.
+
+  Reordering the assignments reorders ARGUMENT EVALUATION, which SL performs
+  left to right, so it is allowed only when every argument is a read or an
+  arithmetic operator -- no call of any kind, no assignment or `++`/`--`, and
+  no `/` or `%` whose divisor is not provably non-zero.  Anything else, and any
+  genuine cycle (`f(b, a)`), keeps the temporaries and the left-to-right order
+  they already had.  Nothing in the 341-file reference corpus changes: no tail
+  call in it needed a temporary in the first place.
+
 - **A constant float expression that reaches an infinity now folds** where it
   is stored into a float, instead of being left in source form.  A store is
   where SL narrows to float32 (the wide-float model), and an infinity is one of

@@ -185,27 +185,22 @@ func isTailPosition(stmt Node, f *Function) bool {
 }
 
 // tailReassign builds the statements that reassign f's parameters to call's
-// arguments for a tail call.  Arguments are evaluated and assigned in order; a
-// temporary is introduced only when an in-order assignment would clobber a
-// parameter that a later argument still needs (e.g. swap(a, b) -> swap(b, a)).
+// arguments for a tail call.  Arguments are evaluated and assigned one at a
+// time whenever an order exists in which no assignment clobbers a parameter a
+// later argument still needs; otherwise every argument is captured in a
+// temporary first and the parameters are written afterwards.
+//
+// The order is not always source order -- see tailReassignOrder for the graph
+// and tailArgMovable for what has to be true of the arguments before this pass
+// is allowed to depart from source order.
 func (s *Script) tailReassign(f *Function, call *Call, yy yySymType) []Statement {
 	params := f.Parameters
 	args := call.Parameters
 
-	// Hazard: some args[i] reads a parameter params[j] that an earlier
-	// assignment (j < i) has already overwritten.
-	hazard := false
-	for i := range args {
-		for j := 0; j < i && !hazard; j++ {
-			if exprRefsParam(args[i], params[j]) {
-				hazard = true
-			}
-		}
-	}
-
 	var stmts []Statement
-	if !hazard {
-		for i, p := range params {
+	if order := tailReassignOrder(params, args); order != nil && tailOrderAllowed(order, args) {
+		for _, i := range order {
+			p := params[i]
 			if isParamRef(args[i], p) {
 				continue // p = p is a no-op
 			}
@@ -236,6 +231,161 @@ func (s *Script) tailReassign(f *Function, call *Call, yy yySymType) []Statement
 		}})
 	}
 	return stmts
+}
+
+// tailReassignOrder returns an order in which f's parameters can be assigned
+// directly from the tail call's arguments, or nil when no such order exists.
+//
+// The constraint is one edge per read: if args[i] reads params[j] then params[j]
+// must still hold its old value when args[i] is evaluated, so assignment i has
+// to come before assignment j.  i == j is not an edge -- `n = n - 1` reads the
+// parameter it writes, in one statement, which is exactly what an assignment
+// does.  Kahn's algorithm over that graph, always taking the lowest index still
+// available, returns SOURCE ORDER whenever source order is legal, so every call
+// that needed no reorder before this existed is emitted unchanged.
+//
+// A cycle is a genuine parallel assignment -- `f(b, a)` -- and there is no
+// sequential order for it; nil sends the caller to the temporaries.
+func tailReassignOrder(params []*Variable, args []Expression) []int {
+	n := len(params)
+	if n != len(args) {
+		return nil
+	}
+	// after[i] lists the assignments that must follow assignment i; indeg[j]
+	// counts how many must precede assignment j.
+	after := make([][]int, n)
+	indeg := make([]int, n)
+	for i := range args {
+		for j := 0; j < n; j++ {
+			if i != j && exprRefsParam(args[i], params[j]) {
+				after[i] = append(after[i], j)
+				indeg[j]++
+			}
+		}
+	}
+	done := make([]bool, n)
+	order := make([]int, 0, n)
+	for len(order) < n {
+		pick := -1
+		for i := 0; i < n; i++ {
+			if !done[i] && indeg[i] == 0 {
+				pick = i
+				break
+			}
+		}
+		if pick < 0 {
+			return nil
+		}
+		done[pick] = true
+		order = append(order, pick)
+		for _, j := range after[pick] {
+			indeg[j]--
+		}
+	}
+	return order
+}
+
+// tailOrderAllowed reports whether the assignments may be emitted in this
+// order.  Source order is always allowed; any other order needs every argument
+// to be movable.
+//
+// WHAT THIS PASS PROMISES ABOUT EVALUATION ORDER, and why it is not simply
+// "side-effect-free" (S22).
+//
+// Reordering the assignments reorders ARGUMENT EVALUATION, and SL evaluates
+// call arguments left to right (measured).  Three separate things make
+// "hasSideEffect says no" the wrong licence to depart from that:
+//
+//  1. Side-effect-free is not cannot-throw.  `f(x / y, y / x)` faults in one
+//     argument or the other depending purely on which is evaluated first.  This
+//     one is now covered -- C76 taught hasSideEffect about divMayFault, so it
+//     answers YES for `x / y` -- but it is covered by accident, from a change
+//     made for dead-statement elimination, and the guard here should not depend
+//     on that staying true.
+//
+//  2. NoSideEffect is not "the same value whenever you evaluate it".  llFrand,
+//     llGetTime and llGetPos are all NoSideEffect and all depend on WHEN they
+//     run; optimize-cse.go says so in as many words, for exactly this reason.
+//     Two such calls whose relative order swaps can return swapped values, and
+//     llFrand advances a sequence, which is a write the table does not model.
+//
+//  3. TailRecursion is the first pass of iteration 1, before CheckSideEfects,
+//     so it must not call hasSideEffect at all (OptimizerSafety.md section 2).
+//
+// So the licence is a conservative whitelist instead, which is the pattern that
+// document prescribes for a pre-CheckSideEfects pass.  Under it an argument
+// reads memory and computes; it cannot write, cannot call, and cannot fault.
+// That leaves NOTHING an observer can use to tell one order from another: the
+// only writes in the emitted sequence are the parameter assignments themselves,
+// and those are what the topological order is about.  The argument is not
+// "reordering these is probably fine", it is that there is no observable event
+// left to reorder.
+//
+// Everything else -- a call of any kind, an assignment or ++/-- inside an
+// argument, a divisor not provably non-zero -- keeps the temporaries, which
+// evaluate left to right exactly as before.
+func tailOrderAllowed(order []int, args []Expression) bool {
+	sourceOrder := true
+	for i, j := range order {
+		if i != j {
+			sourceOrder = false
+			break
+		}
+	}
+	if sourceOrder {
+		return true
+	}
+	for _, a := range args {
+		if !tailArgMovable(a) {
+			return false
+		}
+	}
+	return true
+}
+
+// tailArgMovable reports whether evaluating e can be moved past another
+// argument's evaluation and past a parameter assignment without changing what
+// anything observes: reads and pure operators only.  Anything not enumerated --
+// a Call, a Postfix, a Slice, an assignment -- is rejected.  See
+// tailOrderAllowed for why this is a whitelist and not hasSideEffect.
+func tailArgMovable(e Expression) bool {
+	switch t := e.(type) {
+	case nil:
+		return true
+	case *IntConstant, *FloatConstant, *StringConstant, *StringLiteral:
+		return true
+	case *LValue:
+		// A plain variable read.  Expr is non-nil only after an inline
+		// expansion has substituted an expression for the name.
+		return tailArgMovable(t.Expr)
+	case *CompoundExpression:
+		return tailArgMovable(t.Expr)
+	case *Typecast:
+		return tailArgMovable(t.Value)
+	case *Vector:
+		return tailArgMovable(t.X) && tailArgMovable(t.Y) && tailArgMovable(t.Z)
+	case *Quaternion:
+		return tailArgMovable(t.X) && tailArgMovable(t.Y) &&
+			tailArgMovable(t.Z) && tailArgMovable(t.S)
+	case *List:
+		for _, x := range t.Exprs {
+			if !tailArgMovable(x) {
+				return false
+			}
+		}
+		return true
+	case *Prefix:
+		if t.Op == INC_OP || t.Op == DEC_OP {
+			return false
+		}
+		return tailArgMovable(t.Right)
+	case *Binop:
+		if assignment[t.Op] || divMayFault(t) {
+			return false
+		}
+		return tailArgMovable(t.Left) && tailArgMovable(t.Right)
+	}
+	return false
 }
 
 // paramAssign builds "param = value;".

@@ -45,11 +45,17 @@ OUTPUT:
 	}
 
 NAME:	a hazard argument that reads an earlier parameter mid-expression
-// walk(a - 1, a + b): the second argument reads parameter a, which the first
-// assignment would already have overwritten, so the rewrite must capture both
-// arguments in temporaries first.  The reference to a is the LEFT operand of
-// the sum, so the walk that finds it still has the right operand to visit --
-// which is what the "already found" early-out in exprRefsParam is for.
+// walk(a - 1, a + b): the second argument reads parameter a, which assigning
+// in source order would already have overwritten.  The reference to a is the
+// LEFT operand of the sum, so the walk that finds it still has the right
+// operand to visit -- which is what the "already found" early-out in
+// exprRefsParam is for.
+//
+// Until S22 that hazard cost two temporaries.  It no longer does: the read is
+// an edge saying "assign b before you overwrite a", the graph is acyclic, and
+// both arguments are movable, so the pass emits `b = a + b; --a;`.  RESULT is
+// the part that matters here either way -- what the reordering must not change
+// is the answer.
 INPUT:
 	integer walk(integer a, integer b) {
 	    if (a <= 0) return b;
@@ -58,6 +64,60 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)walk(3, 0)); } }
 RESULT:
 	6
+OUTPUT:
+	integer walk(integer a, integer b) {
+	    @ L_00001;
+	    if (a <= 0) {
+	        return b;
+	    }
+	    b = a + b;
+	    --a;
+	    jump L_00001;
+	    return 0;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)walk(3, 0));
+	    }
+	}
+
+NAME:	four parameters are assigned in a dependency order, not source order
+// The ordering is a topological sort, not a reversal: chain(a - 1, b + d,
+// c + b, d + 1) has b reading d and c reading b, so the assignments come out
+// a, c, b, d -- c before b before d, and a wherever it fits.  A reversal would
+// give d, c, b, a, which happens to work here and would not in general; a
+// three-parameter shape cannot tell the two apart, which is why this one has
+// four.
+INPUT:
+	integer chain(integer a, integer b, integer c, integer d) {
+	    if (a <= 0) return b * 10000 + c * 100 + d;
+	    return chain(a - 1, b + d, c + b, d + 1);
+	}
+	default { state_entry() { llOwnerSay((string)chain(4, 1, 2, 3)); } }
+RESULT:
+	192807
+OUTPUT:
+	integer chain(integer a, integer b, integer c, integer d) {
+	    @ L_00001;
+	    if (a <= 0) {
+	        return b * 10000 + c * 100 + d;
+	    }
+	    --a;
+	    c = c + b;
+	    b = b + d;
+	    ++d;
+	    jump L_00001;
+	    return 0;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)chain(4, 1, 2, 3));
+	    }
+	}
 
 NAME:	a self-call with too few arguments is rejected, not rewritten
 // SetTypes (optimize-types.go, E2008) only rejects a call passing MORE

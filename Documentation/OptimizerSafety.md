@@ -145,7 +145,8 @@ compile" -- which is the safe direction.  The first `WalkStates` runs before the
 loop entirely.
 
 `TailRecursion` is the FIRST pass of iteration 1, so it must not call
-`hasSideEffect`, and today it does not.  It used to run once ahead of the loop;
+`hasSideEffect`, and today it does not -- section 18 is the pass wanting exactly
+that and using a whitelist instead.  It used to run once ahead of the loop;
 it now runs inside all three optimize fixpoints -- loop 1, loop 2 and
 `resolveUsedRound` (`optimize-used.go`) -- because every one of them can CREATE
 a tail position, by eliding a tail return, flattening a block, or (in the $used
@@ -3532,3 +3533,73 @@ the rewrite is not the re-zeroing going away, but a pass that HOISTS a
 declaration out of the re-entered region -- moving `integer acc;` above the
 label would make the slot persist across passes and reintroduce exactly the bug
 this measurement rules out.
+
+## 18. What TailRecursion promises about argument evaluation order
+
+SL evaluates call arguments **left to right** (measured; binary OPERANDS go
+right to left, which is a different question).  `TailRecursion` replaces a
+self-tail-call with one assignment per parameter, and the order of those
+assignments is the order the arguments are evaluated in -- so the pass owes the
+script a statement about it.
+
+**The promise.**  Every argument is evaluated exactly once, and in source order
+UNLESS every argument of that call is *movable*, in which case the assignments
+may be emitted in any order consistent with "no parameter is overwritten while
+a later argument still needs it".  Movable is the whitelist in `tailArgMovable`
+(optimize-tailrec.go): constants, variable reads, casts, vector/quaternion/list
+literals, unary `+ - ! ~`, and non-assigning binary operators whose `/` or `%`
+divisor is provably non-zero.  A call of ANY kind, an assignment, a `++`/`--`,
+a slice, or a divisor that might be zero disqualifies the whole call, which
+then falls back to a temporary per parameter -- evaluated left to right, as
+before.  So does a genuine cycle, `f(b, a)`, which has no sequential order at
+all.
+
+**Why the whitelist, and not `!hasSideEffect(arg)`.**  Three reasons, and only
+the first is the obvious one:
+
+1. *Side-effect-free is not cannot-throw.*  `f(x / y, y / x)` faults in one
+   argument or the other depending purely on which runs first, and division by
+   zero is a runtime error in SL (section 13).  This particular hole is closed
+   today -- C76 taught `hasSideEffect` about `divMayFault`, so it answers YES
+   for `x / y` -- but it was closed for dead-statement elimination, by a change
+   that had no idea this pass existed, and an ordering guard should not rest on
+   that staying true.
+
+2. *`NoSideEffect` is not "the same value whenever you evaluate it".*  `llFrand`,
+   `llGetTime` and `llGetPos` are all `NoSideEffect` and all depend on WHEN they
+   run; `optimize-cse.go` refuses them for the same reason, in as many words.
+   Two of them whose relative order swaps can return each other's values, and
+   `llFrand` advances a sequence, which is a write the table does not model.
+
+3. `TailRecursion` is the first pass of iteration 1, before `CheckSideEfects`,
+   so section 2 forbids it from calling `hasSideEffect` at all and prescribes
+   a conservative whitelist -- which is what this is.
+
+**Why the whitelist is enough.**  Under it an argument reads memory and
+computes: it cannot write, cannot call, and cannot fault.  The only writes left
+in the emitted sequence are the parameter assignments, and which of those may
+precede which is exactly what the topological order decides.  So there is no
+observable event left for a reordering to reorder.  That is the whole argument;
+it is not "these are probably interchangeable".
+
+**Measured, because the looser rule sounds right and is wrong.**  "At most one
+argument with an effect, since one effect cannot be out of order with itself"
+would permit reordering a faulting argument past a side-effecting one.  In world
+(2026-08-11):
+
+    g(1 / z, bump())   ->  START faultfirst,  then Math Error.  NO "BUMP".
+    g(bump(), 1 / z)   ->  START faultsecond, "BUMP", then Math Error.
+
+A fault in an earlier argument stops the script before a later argument runs, so
+that swap is observable and the loose rule is refuted.  (Two faulting arguments
+are NOT distinguishable from each other -- `g(11 / z, 22 / z)` and
+`g(22 / z, 11 / z)` both print exactly `Math Error` -- but that rescues nothing,
+because the case above does not involve two faults.)
+
+**What would invalidate this.**  Adding a node type to `tailArgMovable` that can
+write, call, fault, or read a clock; or letting the ordering emit anything but a
+topological order of the read graph.  The tie-break matters too: Kahn's
+algorithm always takes the lowest index still available, which returns SOURCE
+ORDER whenever source order is legal -- that is what keeps every call that
+needed no reorder byte-identical, and the four-parameter case in
+`test-tailrec-shapes` is what stops it degenerating into a reversal.
