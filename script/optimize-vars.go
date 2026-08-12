@@ -316,6 +316,16 @@ func (s *Script) CheckVars() {
 	// every read site can be replaced with a clone of that constant.
 	// After replacement CountVars is re-run so the elision pass below
 	// sees accurate Read/Write counts and can remove the now-unused decl.
+	//
+	// A GLOBAL initializer may name another global, in either declaration
+	// order, and then it is not a literal here however constant it is.  Waiting
+	// for Rewrite to fold it advanced such a chain by one link per iteration of
+	// the optimize loop and refused a 48-link one outright (C64), so the
+	// resolver is asked instead: it evaluates the initializer in dependency
+	// order, on a copy, under these same two guards.  It answers nil for a
+	// local, for a cycle, and for anything that does not reduce, and then this
+	// walk behaves exactly as it did.  See optimize-globalconst.go.
+	gc := newGlobalConstResolver(s)
 	propagated := false
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		t, ok := n.(*VariableDecl)
@@ -326,8 +336,14 @@ func (s *Script) CheckVars() {
 		if t.Source.Referenced {
 			return true
 		}
-		if t.Value == nil || !isConstant(t.Value) {
+		if t.Value == nil {
 			return true
+		}
+		value := t.Value
+		if !isConstant(value) {
+			if value = gc.value(t.Source); value == nil {
+				return true
+			}
 		}
 		// An integer-valued initializer of a float variable (`float f = 7;`)
 		// is an IntConstant occupying a float slot.  Propagating it verbatim
@@ -338,7 +354,6 @@ func (s *Script) CheckVars() {
 		// path and the only one that was missing the guard.
 		// The decl is also a float32 SLOT, so the value propagated to the read
 		// sites is the one the store leaves behind -- floatSlotConst, D46/M6.
-		value := t.Value
 		if t.Type == FLOAT {
 			if ic, ok2 := value.(*IntConstant); ok2 {
 				value = floatSlotConst(ic)
@@ -359,7 +374,7 @@ func (s *Script) CheckVars() {
 		// do not contribute to bloat.  Fold those reads in place now, then
 		// re-count: if more than one non-foldable read remains, keep the
 		// variable rather than bloating the output.
-		if cList, isList := t.Value.(*List); isList && t.Source.Read != 1 {
+		if cList, isList := value.(*List); isList && t.Source.Read != 1 {
 			foldedAny := false
 			s.Walk(DepthFirst, nil, func(inner Node, _ []Node, _ int) bool {
 				lv, ok := inner.(*LValue)

@@ -3430,10 +3430,17 @@ Two shapes reach it, and they want different fixes:
 - **Oscillation** -- two passes undoing each other, or a pass that sets
   `s.changed` without changing anything.  Never observed here.
 - **Linear convergence** -- a pass that makes one step of progress per
-  iteration, so the count scales with the input.  This one is real: a chain of
-  globals in REVERSE declaration order (`integer vN = v(N-1) + 1; ... integer
-  v0 = 1;`, a documented eLSL shape) resolves one link per iteration and reaches
-  the limit at 48 links.  Filed separately.
+  iteration, so the count scales with the input.  This one is real.  A chain of
+  SCALAR globals (`integer vN = v(N-1) + 1; ... integer v0 = 1;`, a documented
+  eLSL shape) used to resolve one link per iteration and was refused at 48
+  links; that is C64, fixed by section 22, and it converges in 3 iterations at
+  any length now.  The LIST form of the same chain, `list LN = L(N-1) + [1];`,
+  still costs n + 2 iterations and is still refused at 49: `constEval` does not
+  materialize a folded list (its `*Binop` arm returns an Int/Float/String,
+  Vector or Rotation and nothing else), so the resolver has nothing to hand the
+  propagation walk and only Rewrite's list machinery advances the chain.  That
+  shape is what `TestOptimizeLoopDoesNotConverge` drives to keep this arm
+  covered.
 
 Measured headroom, so a report can be judged against it: over the whole
 `./script` suite (13457 compiles) the deepest script takes 8 iterations of the
@@ -3910,3 +3917,99 @@ through `#pragma no-optimize` -- which runs `Translate` and skips `Optimize`,
 and so leaves a fully resolved tree on which nothing has counted -- rather than
 through a build-time gate, and they assert that precondition before asserting
 anything else.
+
+## 22. Resolving a global constant chain in dependency order (C64)
+
+eLSL lets a global initializer name a global declared later in the file
+(`README.md`, "Declaration Order"), and when every link of such a chain is a
+compile-time constant the chain folds away entirely: 10 links of
+`integer vN = v(N-1) + 1;` compile to `llOwnerSay("11")`.
+
+**The defect.**  It folded one LINK per iteration of `Optimize`'s first fixpoint
+loop, because the job was split between two passes that alternate.  `CheckVars`'
+constant-propagation walk inlines a write-once variable's value at its read
+sites, but only once that value is already a literal; `Rewrite` is what turns
+the `1 + 1` a previous inline left behind into that literal.  So each trip round
+the loop moved the front of the chain by exactly one declaration, the count was
+n + 3 for n links, and at 48 links `optimizeLoopLimit` was reached and the
+compile REFUSED with E7044 -- for legal, documented input.
+
+**Two facts the filed entry had wrong, and they decided the fix.**  The entry
+said the FORWARD-ordered chain converges in 3 iterations regardless of length,
+and concluded the ordering was the variable.  Measured, the forward chain costs
+n + 3 as well, and an 80-link forward chain was refused too.  Sorting the
+globals so a dependency precedes its dependant -- the suggestion on the entry --
+therefore would not have fixed anything: a sorted chain IS the forward chain.
+It also would have been the more dangerous of the two candidate fixes, because
+reordering globals is user-visible: it changes the order initializers run in at
+script start, which is sound only if no initializer can observe another's
+effects, and it has to be kept from fighting `orderHoistedInits`.
+
+**The fix (`optimize-globalconst.go`).**  Nothing is reordered and no evaluation
+order changes.  `globalConstResolver` answers "what constant does this global's
+initializer denote", following references to other globals recursively and
+memoizing, and `CheckVars`' propagation walk consults it for a global whose
+initializer is not yet a literal.  Every link then gets its final value on the
+walk's first visit, whatever order the declarations are in, and the loop
+converges in 3 iterations for a chain of any length in any order.
+
+**What makes it safe.**
+
+*   It answers only for a global that passes the two guards the propagation
+    walk already applies to anything it inlines: `Source.Write == 1`, so the
+    initializer is the only store and the variable really does hold that value
+    for the whole run, and not `$reference`'d, so nothing outside the script
+    observes it.  A global assigned in an event handler fails the first and is
+    not a link in any chain (`test-global-const-chain`, "a global written
+    elsewhere").
+*   The arithmetic is `constEval` -- the same evaluator, on the same tree shape,
+    reaching the same answer the old fixpoint reached one iteration later.  This
+    is a scheduling change, not a new fold.
+*   The substitution happens on a CLONE that is discarded.  A substitution that
+    does not reduce cannot leave a form SL would refuse in the emitted tree: the
+    `<1,2,3>.x` that substituting a vector global into a component access
+    creates -- not valid LSL, a component base must be an addressable variable
+    -- either folds inside the copy or is thrown away with it, and the resolver
+    answers nil.
+*   A FLOAT initializer is narrowed through `foldFloatBoundary`, not left to
+    `constEval` alone.  A float variable is a float32 SLOT, so the value the
+    runtime holds there is the narrowed one (D46), and `Rewrite`'s
+    `*VariableDecl` arm does exactly this to the initializer in the tree.
+    Skipping it would propagate an un-narrowed double to the read sites -- a
+    value SL never computes and no LSL literal spells.
+*   Cycles terminate.  A global is marked busy while it is being evaluated and a
+    reference that reaches a busy one answers nil instead of recursing, so
+    `integer a = b; integer b = a;` resolves to nothing here and is left to
+    `orderHoistedInits` to report as E3015, exactly as before.  `integer a = a +
+    1;` is the same mechanism and is not a cycle at all -- it reads the type
+    default before the store -- and is hoisted unchanged.
+*   Every global is resolved BEFORE the propagation walk starts, not lazily
+    during it.  The walk rewrites the initializers it has not reached yet, which
+    is the point of it, and an initializer already rewritten from `v0 + 1` to
+    `1 + 1` no longer mentions a global at all -- a resolver asked afterwards
+    would take its "nothing to resolve" exit and hand back nil.  That is the
+    original one-link-per-iteration defect reappearing inside the fix; priming
+    up front is what prevents it, and it also makes the answers independent of
+    Go map iteration order.
+
+**What would invalidate it.**
+
+*   Relaxing either guard.  A global that is written anywhere else, or one a
+    `$reference` pins, does not denote its initializer.
+*   Making the resolver substitute into the LIVE tree instead of a copy.  The
+    copy is what makes a failed reduction free.
+*   Teaching `constEval` to materialize a folded LIST so that list chains
+    resolve here too.  That would change the emitted form of ordinary constant
+    list expressions, which are currently emitted as `(list)1 + 1 + ...` chains,
+    and is a separate question from convergence.
+*   Caching the resolver across passes.  It describes one state of a tree that
+    the passes around it rewrite; it is built fresh in each `CheckVars` call,
+    from the `Read`/`Write` counts `CountVars` has just refreshed (section 21).
+
+**Cost of the change: none, measured.**  Byte-identical stdout, stderr and exit
+status over all 440 `MANIFEST.tsv` corpus entries (328 of which compile),
+`TestSecondCompileIsIdentical` still passes, and the whole `./script` suite is
+green.  `test-global-const-chain` covers the three declaration orders at 50
+links each with a `RESULT` dual-run, plus the float, vector-component, mutable
+and cycle cases; `TestGlobalConstChainConverges` pins the iteration COUNT, which
+a test case cannot see.

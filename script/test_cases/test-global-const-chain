@@ -1,0 +1,281 @@
+// Global constant chains: a global initializer that names another global folds
+// away whatever order the two are declared in (README.md, "Out of order
+// globals"), and the fold no longer costs one iteration of Optimize's first
+// fixpoint loop per link.
+//
+// It used to.  A 48-link chain reached optimizeLoopLimit and the compile was
+// REFUSED with E7044 -- for legal, documented input -- because CheckVars'
+// propagation only inlined a global whose initializer was already a literal and
+// Rewrite was what turned the `1 + 1` the previous inline left behind into one.
+// Each trip round the loop therefore advanced the front by exactly one
+// declaration.  Measured at n + 3 iterations in EITHER declaration order, so
+// sorting the globals would not have fixed it; the resolver in
+// optimize-globalconst.go evaluates the initializers in dependency order
+// instead, and every chain below converges in 3 iterations at any length.
+//
+// The chains here are 50 links: long enough that all three shapes were refused
+// before the fix, so a regression brings back E7044 rather than a slow compile.
+// Each has a RESULT so the simulator checks the VALUE and not merely that
+// something compiled -- a fold that converges quickly to the wrong number would
+// pass an OUTPUT-only test if the OUTPUT were regenerated from the code.
+//
+// TestGlobalConstChainConverges (loopconverge_test.go) pins the iteration COUNT,
+// which a test case cannot see.
+
+NAME:	reverse-ordered 50-link global constant chain
+// Every link names the global declared on the NEXT line.  Before C64 this
+// needed one iteration of the first optimize loop per link and was refused
+// outright at 48; it converges in 3 iterations at any length now.
+INPUT:
+	integer v50 = v49 + 1;
+	integer v49 = v48 + 1;
+	integer v48 = v47 + 1;
+	integer v47 = v46 + 1;
+	integer v46 = v45 + 1;
+	integer v45 = v44 + 1;
+	integer v44 = v43 + 1;
+	integer v43 = v42 + 1;
+	integer v42 = v41 + 1;
+	integer v41 = v40 + 1;
+	integer v40 = v39 + 1;
+	integer v39 = v38 + 1;
+	integer v38 = v37 + 1;
+	integer v37 = v36 + 1;
+	integer v36 = v35 + 1;
+	integer v35 = v34 + 1;
+	integer v34 = v33 + 1;
+	integer v33 = v32 + 1;
+	integer v32 = v31 + 1;
+	integer v31 = v30 + 1;
+	integer v30 = v29 + 1;
+	integer v29 = v28 + 1;
+	integer v28 = v27 + 1;
+	integer v27 = v26 + 1;
+	integer v26 = v25 + 1;
+	integer v25 = v24 + 1;
+	integer v24 = v23 + 1;
+	integer v23 = v22 + 1;
+	integer v22 = v21 + 1;
+	integer v21 = v20 + 1;
+	integer v20 = v19 + 1;
+	integer v19 = v18 + 1;
+	integer v18 = v17 + 1;
+	integer v17 = v16 + 1;
+	integer v16 = v15 + 1;
+	integer v15 = v14 + 1;
+	integer v14 = v13 + 1;
+	integer v13 = v12 + 1;
+	integer v12 = v11 + 1;
+	integer v11 = v10 + 1;
+	integer v10 = v9 + 1;
+	integer v9 = v8 + 1;
+	integer v8 = v7 + 1;
+	integer v7 = v6 + 1;
+	integer v6 = v5 + 1;
+	integer v5 = v4 + 1;
+	integer v4 = v3 + 1;
+	integer v3 = v2 + 1;
+	integer v2 = v1 + 1;
+	integer v1 = v0 + 1;
+	integer v0 = 1;
+	default { state_entry() { llOwnerSay((string)v50); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("51"); } }
+RESULT:
+	51
+
+NAME:	forward-ordered 50-link global constant chain
+// The same chain in dependency order -- what sorting the globals would have
+// produced.  It cost n + 3 iterations too, and was refused at 48 links just
+// like the reverse form, which is why C64 was not fixed by reordering.
+INPUT:
+	integer v0 = 1;
+	integer v1 = v0 + 1;
+	integer v2 = v1 + 1;
+	integer v3 = v2 + 1;
+	integer v4 = v3 + 1;
+	integer v5 = v4 + 1;
+	integer v6 = v5 + 1;
+	integer v7 = v6 + 1;
+	integer v8 = v7 + 1;
+	integer v9 = v8 + 1;
+	integer v10 = v9 + 1;
+	integer v11 = v10 + 1;
+	integer v12 = v11 + 1;
+	integer v13 = v12 + 1;
+	integer v14 = v13 + 1;
+	integer v15 = v14 + 1;
+	integer v16 = v15 + 1;
+	integer v17 = v16 + 1;
+	integer v18 = v17 + 1;
+	integer v19 = v18 + 1;
+	integer v20 = v19 + 1;
+	integer v21 = v20 + 1;
+	integer v22 = v21 + 1;
+	integer v23 = v22 + 1;
+	integer v24 = v23 + 1;
+	integer v25 = v24 + 1;
+	integer v26 = v25 + 1;
+	integer v27 = v26 + 1;
+	integer v28 = v27 + 1;
+	integer v29 = v28 + 1;
+	integer v30 = v29 + 1;
+	integer v31 = v30 + 1;
+	integer v32 = v31 + 1;
+	integer v33 = v32 + 1;
+	integer v34 = v33 + 1;
+	integer v35 = v34 + 1;
+	integer v36 = v35 + 1;
+	integer v37 = v36 + 1;
+	integer v38 = v37 + 1;
+	integer v39 = v38 + 1;
+	integer v40 = v39 + 1;
+	integer v41 = v40 + 1;
+	integer v42 = v41 + 1;
+	integer v43 = v42 + 1;
+	integer v44 = v43 + 1;
+	integer v45 = v44 + 1;
+	integer v46 = v45 + 1;
+	integer v47 = v46 + 1;
+	integer v48 = v47 + 1;
+	integer v49 = v48 + 1;
+	integer v50 = v49 + 1;
+	default { state_entry() { llOwnerSay((string)v50); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("51"); } }
+RESULT:
+	51
+
+NAME:	mixed-order 50-link global constant chain
+// Declared from both ends inwards (v50, v0, v49, v1, ...), so neither
+// declaration order nor its reverse is the dependency order.
+INPUT:
+	integer v50 = v49 + 1;
+	integer v0 = 1;
+	integer v49 = v48 + 1;
+	integer v1 = v0 + 1;
+	integer v48 = v47 + 1;
+	integer v2 = v1 + 1;
+	integer v47 = v46 + 1;
+	integer v3 = v2 + 1;
+	integer v46 = v45 + 1;
+	integer v4 = v3 + 1;
+	integer v45 = v44 + 1;
+	integer v5 = v4 + 1;
+	integer v44 = v43 + 1;
+	integer v6 = v5 + 1;
+	integer v43 = v42 + 1;
+	integer v7 = v6 + 1;
+	integer v42 = v41 + 1;
+	integer v8 = v7 + 1;
+	integer v41 = v40 + 1;
+	integer v9 = v8 + 1;
+	integer v40 = v39 + 1;
+	integer v10 = v9 + 1;
+	integer v39 = v38 + 1;
+	integer v11 = v10 + 1;
+	integer v38 = v37 + 1;
+	integer v12 = v11 + 1;
+	integer v37 = v36 + 1;
+	integer v13 = v12 + 1;
+	integer v36 = v35 + 1;
+	integer v14 = v13 + 1;
+	integer v35 = v34 + 1;
+	integer v15 = v14 + 1;
+	integer v34 = v33 + 1;
+	integer v16 = v15 + 1;
+	integer v33 = v32 + 1;
+	integer v17 = v16 + 1;
+	integer v32 = v31 + 1;
+	integer v18 = v17 + 1;
+	integer v31 = v30 + 1;
+	integer v19 = v18 + 1;
+	integer v30 = v29 + 1;
+	integer v20 = v19 + 1;
+	integer v29 = v28 + 1;
+	integer v21 = v20 + 1;
+	integer v28 = v27 + 1;
+	integer v22 = v21 + 1;
+	integer v27 = v26 + 1;
+	integer v23 = v22 + 1;
+	integer v26 = v25 + 1;
+	integer v24 = v23 + 1;
+	integer v25 = v24 + 1;
+	default { state_entry() { llOwnerSay((string)v50); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("51"); } }
+RESULT:
+	51
+
+NAME:	global constant chain through a float store
+// Each link is a float32 SLOT, so the value it holds is the NARROWED one (D46):
+// 0.1 + 0.2 is 0.30000000000000004 as a double and 0.3 once stored.  The
+// resolver narrows through foldFloatBoundary for exactly this reason -- with
+// constEval alone the un-narrowed double would reach the read sites.
+INPUT:
+	float c = b + 0.4;
+	float b = a + 0.2;
+	float a = 0.1;
+	default { state_entry() { llOwnerSay((string)b); llOwnerSay((string)c); llOwnerSay((string)(b * 3.0)); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("0.300000"); llOwnerSay("0.700000"); llOwnerSay("0.900000"); } }
+RESULT:
+	0.300000
+	0.700000
+	0.900000
+
+NAME:	global constant chain through a vector component
+// A link whose initializer reads a COMPONENT of an earlier global.  The
+// resolver substitutes on a copy, so the `<1,2,3>.x` the substitution creates --
+// which is not valid LSL, a component base must be a variable -- either folds
+// there or is thrown away with the copy; it can never reach the output.
+INPUT:
+	vector c = <b.x + 1.0, b.y, b.z>;
+	vector b = <a.x, a.y + 2.0, a.z>;
+	vector a = <1.0, 2.0, 3.0>;
+	default { state_entry() { llOwnerSay((string)c); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("<2.00000, 4.00000, 3.00000>"); } }
+RESULT:
+	<2.00000, 4.00000, 3.00000>
+
+NAME:	a global written elsewhere is not a link in the chain
+// The guard the resolver inherits from CheckVars' propagation: `base` is stored
+// to in state_entry, so it does not hold its initializer's value for the whole
+// run and `derived` may not be folded against it.  SL evaluates global
+// initializers in declaration order, which is what the hoisted assignment
+// reproduces, so derived is 2 and not 11.
+INPUT:
+	integer base = 1;
+	integer derived = base + 1;
+	default { state_entry() { base = 10; llOwnerSay((string)derived + " " + (string)base); } }
+OUTPUT:
+	integer base = 1;
+	integer derived;
+	default { state_entry() { derived = base + 1; base = 10; llOwnerSay((string)derived + " " + (string)base); } }
+RESULT:
+	2 10
+
+NAME:	a global constant cycle is still diagnosed
+// Two globals naming each other.  The resolver marks a global busy while it is
+// being evaluated and answers nil to a reference that reaches a busy one, so
+// this terminates with no value rather than recursing, and the cycle is left to
+// orderHoistedInits to report as it always was.
+INPUT:
+	integer a = b;
+	integer b = a;
+	default { state_entry() { llOwnerSay((string)a + (string)b); } }
+ERROR:
+	dependency cycle
+
+NAME:	a global naming itself is not a chain
+// `a = a + 1` reads the variable's own type default (0) before the store, which
+// is not a cycle and not a constant; it is hoisted into state_entry unchanged.
+INPUT:
+	integer a = a + 1;
+	default { state_entry() { llOwnerSay((string)a); } }
+OUTPUT:
+	integer a;
+	default { state_entry() { ++a; llOwnerSay((string)a); } }
+RESULT:
+	1
