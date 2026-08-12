@@ -834,11 +834,22 @@ func constEval(e Expression) Expression {
 // The original reason was that LSL had no source token for either value.  That
 // is now only half true: an infinity is emitted as `1e3000` / `((float)-1e3000)`
 // in every position (T26, C46, C71), and only NaN still has no spelling
-// outside a `(float)"nan"` cast.  The bail is therefore wider than its stated
-// justification, and deliberately left that way for now -- unfolding an
-// infinity is never wrong, only occasionally larger, and letting an infinity
-// through would need the wide-float model (D46) and the llList2CSV formatting
-// rules re-checked against it.  Recorded as a size item, not a correctness one.
+// outside a `(float)"nan"` cast.
+//
+// So this predicate is no longer the whole rule, and a caller must say which
+// half it means.  foldFloatBoundary asks only about NaN (S21): it folds at a
+// float32 STORE, where an infinity is what SL itself produces and the literal
+// that denotes it round-trips through both compilers -- measured in world, the
+// folded and unfolded forms print the same bytes through (string), llList2CSV
+// and llDumpList2String, at both signs.  Every OTHER caller still bails on
+// both, and none of them may be widened on the strength of S21: each has its
+// own question to answer first.  FloatConstant.Binop materializes into a LIVE
+// expression, where SL has NOT narrowed and a literal cannot denote the double
+// on the stack.  replaceFloatFold (optimize-inline.go) folds a BUILTIN, and
+// what a builtin returns for an infinite argument is a measurement about that
+// builtin, not about the number -- llPow is the standing example (D28/D29,
+// test-pow-nonfinite-fold), where Go and SL disagree.  Widen one of those only
+// with its own evidence.
 func nonFiniteAsFloat32(f float64) bool {
 	g := float64(float32(f))
 	return math.IsNaN(g) || math.IsInf(g, 0)

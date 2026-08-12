@@ -21,11 +21,16 @@
 // form is a runtime math error the simulator cannot be asked to produce.
 
 NAME:	a builtin argument that overflows float32 narrows before the fold
-// getConstFloat -> narrowFloatArg: foldFloatBoundary declines the argument
-// (its narrowed value is not finite, so there is no literal for it) and
-// constEval declines it too, so the builtin fold evaluates the argument tree
-// itself and narrows it into the callee's float32 parameter slot.  The fold
-// then declines to materialize +Infinity and the call survives to run.
+// A call argument is a float32 store, so foldFloatBoundary folds the argument
+// tree at double precision and narrows it -- to +Infinity, which it now
+// materializes (S21).  The BUILTIN fold is what declines: replaceFloatFold
+// still refuses every non-finite result, so the call survives to run and the
+// script prints what SL computes.
+//
+// The two refusals are not the same refusal and must not be merged.  What
+// llFabs answers for an infinite argument is a fact about llFabs; llPow is the
+// standing counter-example (D28/D29, test-pow-nonfinite-fold), where SL and Go
+// disagree on exactly these arguments.
 INPUT:
 	default {
 	    state_entry() {
@@ -37,7 +42,29 @@ RESULT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        llOwnerSay((string)llFabs(1e3000 * 2));
+	        llOwnerSay((string)llFabs(1e3000));
+	    }
+	}
+
+NAME:	a builtin argument that is a NaN stays wide for narrowFloatArg
+// The path the case above used to take, now reachable only through a NaN:
+// foldFloatBoundary declines the argument (NaN has no literal in any position),
+// constEval declines it too, so the builtin fold evaluates the argument tree
+// itself through getConstFloat -> narrowFloatArg and narrows it into the
+// callee's float32 parameter slot -- and then declines to materialize the NaN.
+// Both refusals fire, and the emitted text shows the argument untouched.
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llFabs(1.0e40 - 1.0e40));
+	    }
+	}
+RESULT:
+	NaN
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llFabs(1e3000 - 1e3000));
 	    }
 	}
 

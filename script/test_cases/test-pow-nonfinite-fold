@@ -20,3 +20,30 @@ OUTPUT:
 		llOwnerSay("1024.000000");
 		llOwnerSay("2.000000");
 	}
+
+NAME:	pow-argument-folds-but-pow-does-not
+// S21 lets a float32 STORE fold to an infinity, and a call argument is a
+// store: `1e30 * 1e30` -- finite as a double, infinite once narrowed -- folds
+// to `1e3000` in the argument slot.  llPow's own fold is a separate refusal
+// and stays: what SL answers for an infinite exponent is a measurement about
+// llPow, not about the number.  Measured live 2026-08-11 with automate:
+// llPow(1.0, 1e60) is NaN in SL where C's pow() is 1.0, llPow(2.0, 1e60) is
+// Infinity, llPow(1e60, 2.0) is Infinity.  Folding any of them by Go's
+// math.Pow would ship the first one wrong.
+//
+// The last line is the NaN control: the argument does not fold either, because
+// there is no NaN literal to fold it to.
+INPUT:	foo
+	foo() {
+		llOwnerSay((string)llPow(1.0, 1.0e30 * 1.0e30));
+		llOwnerSay((string)llPow(2.0, 1.0e30 * 1.0e30));
+		llOwnerSay((string)llPow(1.0e30 * 1.0e30, 2.0));
+		llOwnerSay((string)llPow(1.0, 1.0e40 - 1.0e40));
+	}
+OUTPUT:
+	foo() {
+		llOwnerSay((string)llPow(1, 1e3000));
+		llOwnerSay((string)llPow(2, 1e3000));
+		llOwnerSay((string)llPow(1e3000, 2));
+		llOwnerSay((string)llPow(1, 1e3000 - 1e3000));
+	}

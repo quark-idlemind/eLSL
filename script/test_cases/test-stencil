@@ -380,18 +380,37 @@ INPUT:
 ERROR:
 	stencil argument for .v must be a compile-time constant
 
-NAME:	stencil-overflow-to-infinity-still-refused
-// C77 item 3, also deliberately NOT accepted.  1e30*1e30 is finite as a double
-// and overflows only at the float32 store, and the rule that the optimizer
-// must not fold to a non-finite (reference_float_special_formatting) predates
-// C46's ability to spell 1e3000 in a body -- so accepting it is a decision
-// about foldFloatBoundary and every one of its callers, not about stencils.
-// Pinned here so the acceptance cannot arrive as a side effect.
+NAME:	stencil-overflow-to-infinity-accepted
+// C77 item 3, and it was never a stencil question: the refusal was
+// foldFloatBoundary's, which declined to materialize a non-finite value, and
+// S21 settled that for infinities.  1e30*1e30 is finite as a double and
+// overflows only at the float32 store -- which is the very store this fold
+// happens at, so the stamped value is what SL holds after `float f = 1e30 *
+// 1e30;`.  Measured: the stamped output and a hand-written LSL control print
+// the same three lines in world.
+//
+// NaN is still refused, one case down, and by the same folder.
 INPUT:
 	$stencil d(float .f = 1.0) {
 		.Go() { llOwnerSay((string).f); }
 	}
 	d(One, 1e30 * 1e30);
+	d(Two, -1e30 * 1e30);
+	default { state_entry() { One.Go(); Two.Go(); } }
+RESULT:
+	Infinity
+	-Infinity
+
+NAME:	stencil-nan-still-refused
+// The half of the old guard that stays.  `1e30*1e30 - 1e30*1e30` folds to a
+// plain 0.0 -- the doubles cancel before anything narrows -- so the NaN has to
+// be built from two infinities that are already infinite as doubles.  There is
+// no NaN literal in any position, so there is nothing for the stencil to stamp.
+INPUT:
+	$stencil d(float .f = 1.0) {
+		.Go() { llOwnerSay((string).f); }
+	}
+	d(One, 1e3000 - 1e3000);
 	default { state_entry() { One.Go(); } }
 ERROR:
 	stencil argument for .f must be a compile-time constant

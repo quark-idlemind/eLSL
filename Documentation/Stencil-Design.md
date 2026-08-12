@@ -149,12 +149,14 @@ newDialog(Wizard, 0x100000);  // overrides .base
   reports the fault (E4071 as an argument, E4070 as a default) rather than
   claiming the argument is not constant.  A fault in a component or a list
   element reads the same way.
-- Two constants a `$const` accepts are still refused, and deliberately: a
-  negated container (`-<1,2,3>`), because a folded `-0.0` component has no
-  settled spelling and would print a bare `-0`; and an arithmetic overflow to
-  infinity (`1e30 * 1e30`), because LSL has no Infinity literal and the rule
-  against folding to a non-finite value belongs to the float folder rather than
-  to stencils.  Both report E4058/E4043.
+- An arithmetic overflow to infinity (`1e30 * 1e30`) BINDS, and stamps
+  `1e3000`.  The refusal was the float folder's, not the stencil's: a formal is
+  a float32 slot, that slot is where SL narrows, and an infinity is a value the
+  narrowing produces (S21).  A NaN -- `1e3000 - 1e3000` -- is still refused,
+  because LSL has no NaN literal in any position to stamp.
+- One constant a `$const` accepts is still refused, and deliberately: a negated
+  container (`-<1,2,3>`), because a folded `-0.0` component has no settled
+  spelling and would print a bare `-0`.  It reports E4058/E4043.
 
 ### 3.4 Member access
 

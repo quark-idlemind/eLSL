@@ -1,5 +1,7 @@
 package script
 
+import "math"
+
 // SL's float evaluation model (bit-proven in-world 2026-07-09, D46 in
 // explore/lslsim-divergences.md):
 //
@@ -195,8 +197,26 @@ func constFloatFault(e Expression) string {
 // evaluated at double precision and the result narrowed to float32, which
 // is exactly what SL's runtime does when the value reaches that store.
 // Returns nil when e is not a foldable constant float tree, is already a
-// constant, or narrows to a non-finite value (LSL has no Inf/NaN literal;
-// the source form reproduces the runtime behavior).
+// constant, or is a NaN.
+//
+// An INFINITY folds (S21).  The narrowing IS the model: SL evaluates the tree
+// at double precision and converts to float32 at the store, and a double that
+// overflows the float32 range becomes an infinity there -- so `1e30 * 1e30`
+// stored into a float slot is +Infinity in world, and folding it to the
+// literal that denotes +Infinity reproduces exactly that.  The two values this
+// admits, +Infinity and -Infinity, both have a source spelling in every
+// position (`1e3000` and `((float)-1e3000)`, T26/C46/C71), so materializing
+// one is a round trip: elslc's own lexer reads that text back as the same
+// infinity, and SL's compiler saturates it to the same infinity.  Verified in
+// world against the unfolded form, byte for byte, through (string),
+// llList2CSV and llDumpList2String, at both signs.
+//
+// NaN still refuses, and must.  There is no NaN literal in any position --
+// only a `(float)"nan"` cast, which is not a literal and is a syntax error in
+// a global initializer, which is what CheckGlobalInitLiterals (E3034) reports.
+// It is reachable here: `inf - inf` and `inf + -inf` are constant float trees
+// whose double value is NaN, and neither is a division, so evalFloatWide
+// hands them back as ordinary values rather than as a math fault.
 func foldFloatBoundary(e Expression) *FloatConstant {
 	if e == nil || isConstant(e) || e.GetType() != FLOAT {
 		return nil
@@ -206,7 +226,7 @@ func foldFloatBoundary(e Expression) *FloatConstant {
 		return nil
 	}
 	v = f32Store(v)
-	if nonFiniteAsFloat32(v) {
+	if math.IsNaN(v) {
 		return nil
 	}
 	return &FloatConstant{yy: e.YY(), Val: v}

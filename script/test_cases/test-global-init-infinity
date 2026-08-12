@@ -571,21 +571,29 @@ OUTPUT:
 // BAD_FLOAT = -1e3000;` above still emits the bare literal, and no unary minus
 // can meet it there because the grammar folds `-` onto a float constant.
 //
-// `-ninf` reaches the printer as a unary minus over the CONSTANT -Infinity
-// rather than folding away, so this is the shape the output has to survive.
-NAME:	a negative infinity under a unary minus does not paste into a decrement
+// A list element is a float32 store, so S21 now FOLDS this one: the negation
+// of a constant -Infinity is +Infinity, which the boundary folder materializes
+// as the bare literal.  The C71 reproducer is kept as the entry point it was --
+// this is the shape a field report arrives in -- and the printer rule it fixed
+// is pinned by the non-boundary positions below and by the `$no_fold` case,
+// neither of which any folding change can reach.
+NAME:	a negative infinity under a unary minus folds at a list element
 INPUT:	foo
 	foo() {
 	    float ninf = -1.0e40;
 	    llOwnerSay(llList2CSV([-ninf, 1.0]));
 	}
 OUTPUT:
-	foo() { llOwnerSay(llList2CSV((list)(-((float)-1e3000)) + 1.0)); }
+	foo() { llOwnerSay(llList2CSV((list)1e3000 + 1.0)); }
 
-// The same shape is not confined to an initializer or a list: it reaches a
-// return, an if/while/for condition and a call argument, and each one shipped
-// `--1e3000`.  Pinned together because the printer is shared and a regression
-// in it would show in all of them at once.
+// The same shape reaches a return, an if/while/for condition and a call
+// argument, and each one shipped `--1e3000`.  Pinned together because the
+// printer is shared and a regression in it would show in all of them at once.
+//
+// The split here is exactly D46's: a return value and a call argument are
+// float32 stores and fold to +Infinity (S21); a CONDITION is live arithmetic,
+// nothing narrows there, and the unary minus survives to the printer -- which
+// is what keeps the C71 paste rule under test.
 NAME:	the same in a return, a condition and a call argument
 INPUT:	foo(1)
 	float g(float x) { return x; }
@@ -600,12 +608,12 @@ INPUT:	foo(1)
 	}
 OUTPUT:
 	float g(float x) { return x; }
-	float h() { return -((float)-1e3000); }
+	float h() { return 1e3000; }
 	foo(integer n) {
 	    if (-((float)-1e3000) > (float)n) { llOwnerSay("a"); }
 	    while (-((float)-1e3000) < (float)n) { llOwnerSay("b"); }
 	    for (; -((float)-1e3000) != (float)n; ) { llOwnerSay("c"); }
-	    llOwnerSay((string)g(-((float)-1e3000)));
+	    llOwnerSay((string)g(1e3000));
 	    llOwnerSay((string)h());
 	}
 
@@ -621,14 +629,171 @@ INPUT:	foo
 OUTPUT:
 	foo() { float f = -((float)-1e3000); llOwnerSay((string)f); }
 
-// A POSITIVE infinity under a unary minus is unaffected: `1e3000` opens with a
-// digit, nothing pastes, and the bare literal stays.  Pinned so that a future
-// belt-and-braces paren rule cannot quietly wrap it and cost a byte.
+// A POSITIVE infinity under a unary minus is unaffected by the paren rule:
+// `1e3000` opens with a digit, nothing pastes, and the bare literal stays.
+// Pinned so that a future belt-and-braces paren rule cannot quietly wrap it and
+// cost a byte.  Routed through `$no_fold` because S21 folds the plain form
+// (a list element narrows), and this case is about the PRINTER.
 NAME:	a positive infinity under a unary minus keeps the bare literal
 INPUT:	foo
 	foo() {
-	    float inf = (float)"inf";
-	    llOwnerSay(llList2CSV([-inf, 1.0]));
+	    llOwnerSay(llList2CSV([-$no_fold((float)"inf"), 1.0]));
 	}
 OUTPUT:
 	foo() { llOwnerSay(llList2CSV((list)(-1e3000) + 1.0)); }
+
+// ------------------------------------------------------------------- S21
+//
+// The negation above folds because a float32 STORE is where SL narrows, and an
+// infinity is a value SL produces there.  The literal is a round trip in both
+// compilers: elslc's lexer reads `1e3000` back as +Infinity (the exponent
+// overflows a float64 too) and SL's compiler saturates it to +Infinity, and
+// `((float)-1e3000)` does the same at the other sign.
+//
+// Measured, not argued.  Every emitted form below was run on the live grid
+// against the same source compiled WITHOUT the fold, and the two printed the
+// same bytes on every line -- through (string), llList2CSV and
+// llDumpList2String, at both signs, from a variable, a list element, a
+// vector/rotation component, a return value and a global initializer.  The
+// interesting agreements are the ones where the two spellings could have
+// differed: llList2CSV says `inf`/`-inf` where (string) says
+// `Infinity`/`-Infinity`, and it says them for the folded literal too.
+//
+// The value need not be infinite in the SOURCE.  `1e30 * 1e30` is finite as a
+// double -- 1e60 -- and becomes +Infinity only when it is narrowed into the
+// float slot, which is precisely the store this fold happens at.  In world,
+// `float f = 1e30 * 1e30;` is +Infinity.
+NAME:	an overflow at the store folds to an infinity
+INPUT:
+	default {
+	    state_entry() {
+	        float ovf = 1.0e30 * 1.0e30;
+	        llOwnerSay("C1=" + (string)ovf);
+	        llOwnerSay("C2=" + llList2CSV([1.0e30 * 1.0e30]));
+	        llOwnerSay("C3=" + llDumpList2String([1.0e30 * 1.0e30], "|"));
+	        llOwnerSay("C4=" + (string)(-1.0e30 * 1.0e30));
+	        llOwnerSay("C5=" + llList2CSV([-1.0e30 * 1.0e30]));
+	        llOwnerSay("C6=" + llList2CSV([3.0e38 + 3.0e38]));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("C1=Infinity");
+	        llOwnerSay("C2=" + llList2CSV((list)1e3000));
+	        llOwnerSay("C3=" + llDumpList2String((list)1e3000, "|"));
+	        llOwnerSay("C4=-Infinity");
+	        llOwnerSay("C5=" + llList2CSV((list)(((float)-1e3000))));
+	        llOwnerSay("C6=" + llList2CSV((list)1e3000));
+	    }
+	}
+
+// The other narrowing boundaries take the same fold.  A vector or rotation
+// COMPONENT is a float32 slot, and so is a function's return value -- and once
+// the components are constant the whole aggregate is, which is why E1 and E3
+// come out as folded strings rather than as literals.
+NAME:	the same fold at a component and at a return
+INPUT:
+	float inf1() { return 1.0e30 * 1.0e30; }
+	default {
+	    state_entry() {
+	        vector v = <1.0e30 * 1.0e30, -1.0e30 * 1.0e30, 0.0>;
+	        rotation r = <1.0e30 * 1.0e30, 0.0, 0.0, 1.0>;
+	        llOwnerSay("E1=" + (string)v);
+	        llOwnerSay("E2=" + llList2CSV([v]));
+	        llOwnerSay("E3=" + (string)r);
+	        llOwnerSay("F1=" + (string)inf1());
+	    }
+	}
+OUTPUT:
+	float inf1() {
+	    return 1e3000;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay("E1=<Infinity, -Infinity, 0.00000>");
+	        llOwnerSay("E2=" + llList2CSV((list)(<1e3000, ((float)-1e3000), 0>)));
+	        llOwnerSay("E3=<Infinity, 0.00000, 0.00000, 1.00000>");
+	        llOwnerSay("F1=" + (string)inf1());
+	    }
+	}
+
+// A GLOBAL initializer is a store too, and this is where the fold pays most:
+// an initializer the folder refuses is not a constant, so HoistNonConstGlobalInits
+// moves it into state_entry and the global becomes a bare declaration plus an
+// assignment.  Folding it puts the value back in the initializer and the
+// assignment disappears.  The global-scope spelling is the bare literal at both
+// signs -- a cast is a syntax error there (T26) -- and `-1e3000` cannot paste
+// onto anything, because the grammar folds `-` onto a float constant before the
+// printer sees it.
+//
+// The globals are written in touch_start so constant propagation cannot take
+// them away and leave nothing to look at.  Both forms were run in world: the
+// hoisted one and this one print the same bytes.
+NAME:	a folded infinity survives as a global initializer
+INPUT:
+	float gp = 1.0e30 * 1.0e30;
+	float gn = -1.0e30 * 1.0e30;
+	default {
+	    state_entry() {
+	        llOwnerSay("I1=" + llList2CSV([gp, gn]));
+	        llOwnerSay("I2=" + (string)gp + " " + (string)gn);
+	    }
+	    touch_start(integer n) { gp = 0.0; gn = 0.0; }
+	}
+OUTPUT:
+	float gp = 1e3000;
+	float gn = -1e3000;
+	default {
+	    state_entry() {
+	        llOwnerSay("I1=" + llList2CSV((list)gp + gn));
+	        llOwnerSay("I2=" + (string)gp + " " + (string)gn);
+	    }
+	    touch_start(integer n) {
+	        gp = 0;
+	        gn = 0;
+	    }
+	}
+
+// NaN is the half of the old guard that STAYS.  There is no NaN literal in any
+// position, only a `(float)"nan"` cast, which is a syntax error in a global
+// initializer -- which is what CheckGlobalInitLiterals (E3034) reports, and why
+// it exists.  A NaN reaches this folder from ordinary source without any cast:
+// `Infinity - Infinity` and `Infinity + -Infinity` are constant float trees and
+// neither is a division, so evalFloatWide hands the NaN back as a value rather
+// than as a math fault.  Every boundary below must leave the source form alone.
+//
+// The sign is why it matters and not merely why it is tidy.  In world,
+// `llList2CSV([1e3000 + -1e3000])` prints `-nan`, not `nan` -- the glibc
+// formatter shows the sign bit of the NaN the runtime computed, which no
+// literal could be chosen to reproduce.
+NAME:	a NaN at a boundary still refuses to fold
+INPUT:
+	float nanf() { return 1.0e40 - 1.0e40; }
+	default {
+	    state_entry() {
+	        float p = 1.0e40;
+	        float n1 = p - p;
+	        llOwnerSay("G1=" + (string)n1);
+	        llOwnerSay("G2=" + llList2CSV([p - p]));
+	        llOwnerSay("G3=" + llDumpList2String([p + -p], "|"));
+	        vector v = <p - p, 1.0, 2.0>;
+	        llOwnerSay("G4=" + (string)v);
+	        llOwnerSay("G5=" + (string)nanf());
+	    }
+	}
+OUTPUT:
+	float nanf() {
+	    return 1e3000 - 1e3000;
+	}
+	default {
+	    state_entry() {
+	        float n1 = 1e3000 - 1e3000;
+	        llOwnerSay("G1=" + (string)n1);
+	        llOwnerSay("G2=" + llList2CSV((list)(1e3000 - 1e3000)));
+	        llOwnerSay("G3=" + llDumpList2String((list)(1e3000 + -1e3000), "|"));
+	        vector v = <1e3000 - 1e3000, 1, 2>;
+	        llOwnerSay("G4=" + (string)v);
+	        llOwnerSay("G5=" + (string)nanf());
+	    }
+	}

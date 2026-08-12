@@ -826,18 +826,51 @@ form) on a non-finite result; `FloatConstant.Binop`'s `tof` closure
 `*FloatConstant` boxed in the interface -- that would be non-nil and crash
 later) so `doBinop` falls back to the unfolded `Binop`.
 
-The premise has since changed and the guard has not.  An INFINITY does have a
-source spelling now: `FloatConstant.String` prints `+Infinity` as the literal
-`1e3000` in every position, and `-Infinity` as `-1e3000` in a global initializer
-(where a cast is a syntax error) or `((float)-1e3000)` in a body (T26, C46,
-C71).  So `nonFiniteAsFloat32` is today wider than the justification above, and
-only NaN still has no spelling outside a `(float)"nan"` cast.  That is
-deliberate, and recorded as a SIZE item rather than a correctness one (the
-comment on `nonFiniteAsFloat32` says the same): unfolding an infinity is never
-wrong, only occasionally larger, and letting one through the folder would mean
-re-checking the wide-float model (D46) and the `llList2CSV` formatting rules
-against a constant that can be infinite.  Do not "fix" the inconsistency
-without doing that work.
+The premise has since changed, and ONE caller has been re-decided on evidence
+(S21, 2026-08-11).  An INFINITY does have a source spelling now:
+`FloatConstant.String` prints `+Infinity` as the literal `1e3000` in every
+position, and `-Infinity` as `-1e3000` in a global initializer (where a cast is
+a syntax error) or `((float)-1e3000)` in a body (T26, C46, C71).  Only NaN
+still has no spelling outside a `(float)"nan"` cast.
+
+`foldFloatBoundary` (optimize-floatwide.go) therefore bails on NaN alone.  It
+folds at a float32 STORE, and the two things that had to be re-checked before
+it could were checked:
+
+* **The wide-float model (D46).**  The fold is `f32Store(evalFloatWide(tree))`,
+  which is the store SL performs, applied where SL performs it.  An infinity is
+  a value that store PRODUCES -- `1e30 * 1e30` is finite as a double (1e60) and
+  becomes `+Infinity` only on the way into the slot -- so materializing it is
+  not reaching past the boundary, it is stopping at it.  The literal is a round
+  trip in both compilers: `1e3000` overflows a float64 as well as a float32, so
+  elslc's own lexer reads its output back as the same infinity, and SL's
+  compiler saturates it to the same infinity.
+* **`llList2CSV`'s formatting.**  Neither `llList2CSV` nor
+  `llDumpList2String` is constant-folded by elslc at all, so the fold changes
+  the VALUE they receive and never the spelling they choose.  Measured
+  anyway, because that is the check the entry asked for: the same source
+  compiled with and without the fold prints the same bytes on the live grid,
+  through `(string)` (`Infinity`), `llList2CSV` (`inf`) and
+  `llDumpList2String` (`Infinity`), at both signs, from a variable, a list
+  element, a vector and rotation component, a return value and a global
+  initializer -- and through the downstream folds an infinite constant then
+  reaches: `(integer)` (`-2147483648`), `llRound`, the comparisons, and
+  `llFabs`/`llPow`/`llSqrt`, which still decline.
+
+NaN keeps the bail at that caller too, and it is reachable from ordinary
+source: `Infinity - Infinity` is a constant float tree and is not a division,
+so `evalFloatWide` returns the NaN as a value rather than as a math fault.  The
+sign is why this is not merely tidy -- in world `llList2CSV([1e3000 + -1e3000])`
+prints `-nan`, showing the sign bit of the NaN the runtime computed, which no
+choice of literal could reproduce.
+
+Every OTHER caller still bails on both, and none may be widened by analogy.
+`FloatConstant.Binop` materializes into a LIVE expression, where SL has not
+narrowed and no literal denotes the double on the stack.  `replaceFloatFold`
+folds a BUILTIN, and what a builtin answers for an infinite argument is a
+measurement about that builtin: `llPow(1.0, Infinity)` is `NaN` in SL where C's
+`pow()` is `1.0` (D28/D29, re-measured 2026-08-11), so a fold by Go's
+`math.Pow` would ship it wrong.
 
 **E2 -- `(string)` of +/-Inf prints `+Inf`/`-Inf`; SL prints
 `Infinity`/`-Infinity`.** `floatToLSLString`'s `lex == nil` fallback path
@@ -2274,14 +2307,16 @@ already picks the right spelling for the position.
 
 The standing rule that a FOLD may not produce a non-finite value
 (`nonFiniteAsFloat32`, in `optimize-fold.go`, `optimize-floatwide.go`,
-`optimize-inline.go`) is UNCHANGED by this.  It was tempting to relax it for
-infinities now that both positions have a spelling, and it would be wrong: the
-guards bail to source form, and the source form is what reproduces SL's runtime
-behaviour at the operations that can reach an infinity.  `1.0 / 0.0` is the
-plain example -- SL throws a Math Error when a float division's divisor is zero
-or its result is NaN, so folding it to `Infinity` would delete a crash the script
-would really have had.  Each such fold needs its own in-world measurement before
-it is allowed to produce a non-finite value, and none of them has one.
+`optimize-inline.go`) is UNCHANGED by this feature, and the rule that governs
+relaxing it is stated under E1 above: each fold needs its OWN in-world
+measurement, and exactly one has since been made (S21, `foldFloatBoundary`).
+The guards bail to source form, and the source form is what reproduces SL's
+runtime behaviour at the operations that can reach an infinity.  `1.0 / 0.0` is
+the plain example -- SL throws a Math Error when a float division's divisor is
+zero or its result is NaN, so folding it to `Infinity` would delete a crash the
+script would really have had.  That one is not a spelling question at all and no
+measurement will change it: `evalFloatWide` reports it as a fault, not a value,
+so even the relaxed `foldFloatBoundary` leaves it alone.
 
 The second invariant, ordering, is in `nonfinite.go` and is why the declaration
 is PREPENDED: `orderHoistedInits` refuses to reorder past a side-effecting

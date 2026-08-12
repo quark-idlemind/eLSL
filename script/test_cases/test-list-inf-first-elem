@@ -3,11 +3,18 @@ INPUT:	foo
 	foo() {
 		// An infinity prints as the literal 1e3000 (C46), so the lowered
 		// list starts with `(list)1e3000` and needs no parens at all.
+		//
+		// The second element is a list element, which is a float32 store, so
+		// S21 folds `-inf` to the constant -Infinity rather than leaving a
+		// unary minus -- and a negative float constant in a body is spelled
+		// `((float)-1e3000)`, one Mono byte cheaper than the bare literal
+		// (C71).  Either way nothing pastes: the `+` of the lowered list is
+		// printed with its separator.
 		float inf = (float)"inf";
 		llOwnerSay(llList2CSV([inf, -inf, 1.0]));
 	}
 OUTPUT:
-	foo() { llOwnerSay(llList2CSV((list)1e3000 + -1e3000 + 1.0)); }
+	foo() { llOwnerSay(llList2CSV((list)1e3000 + ((float)-1e3000) + 1.0)); }
 
 // A NaN is what still reaches the paren rule, and it is the case the rule was
 // written for: `(list)(float)"nan"` is two consecutive casts, which SL answers

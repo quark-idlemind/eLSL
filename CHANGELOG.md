@@ -961,6 +961,43 @@ SL's own compiler, turned out to be wrong.
 
 ### Changed
 
+- **A constant float expression that reaches an infinity now folds** where it
+  is stored into a float, instead of being left in source form.  A store is
+  where SL narrows to float32 (the wide-float model), and an infinity is one of
+  the values that narrowing produces, so the folded literal is what the script
+  held anyway:
+
+  ```
+  was:  float ninf = -1.0e40;   ...   llList2CSV((list)(-((float)-1e3000)) + 1.0)
+  now:                                llList2CSV((list)1e3000 + 1.0)
+
+  was:  float f = 1.0e30 * 1.0e30;    hoisted out of the global into state_entry
+  now:  float f = 1e3000;             an ordinary constant initializer
+  ```
+
+  The second is the one that pays: an initializer the folder refused was not a
+  constant, so it was moved into `state_entry` and the global became a bare
+  declaration plus an assignment.  On a probe covering both signs at every
+  store, the emitted script lost 244 source bytes and 241 Mono code bytes.
+
+  Verified on the live grid: the same source compiled with and without the fold
+  prints the same bytes, through `(string)` (`Infinity`), `llList2CSV` (`inf`)
+  and `llDumpList2String` (`Infinity`), at both signs, from a variable, a list
+  element, a vector and rotation component, a return value and a global
+  initializer.  No script in the 348-file corpus changes by a byte -- none of
+  them computes an infinity.
+
+  **A NaN still does not fold**, and that is not an oversight: `Infinity -
+  Infinity` is a constant expression, but there is no NaN literal in any
+  position to fold it to.  Nor do the builtins -- `llPow(1.0, Infinity)` is
+  `NaN` in SL where C's `pow()` answers `1.0`, so the value would have to be
+  measured before it could be folded, one builtin at a time.
+
+  A `$stencil` float argument accepts an expression that overflows to an
+  infinity as a consequence, since the refusal was this folder's and not the
+  stencil's:  `d(One, 1e30 * 1e30);` binds, where it used to be rejected as not
+  a compile-time constant.
+
 - **Tail recursion is eliminated wherever optimization exposes it.**  The pass
   ran once, before the optimizer, so a self-call that only reaches tail position
   later -- after a tail `return;` is elided, a write chain folded, or a block

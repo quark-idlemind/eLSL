@@ -2698,9 +2698,23 @@ call is evaluated at compile time and replaced with the result:
 Trigonometric functions use LSL's actual float32 math library so that the
 folded result exactly matches what the viewer would produce at runtime.
 
-A fold that would produce a non-finite result (NaN or +/-Infinity) is never
-emitted: LSL has no source token for these values, so the call/expression is
-left in its original form instead.
+A fold that would produce a NaN is never emitted: LSL has no source token for
+that value, so the call or expression is left in its original form instead.
+The same goes for an INFINITY out of a builtin -- what a builtin answers for an
+infinite argument is a fact about that builtin, and `llPow(1.0, Infinity)` is
+`NaN` in SL where C's `pow()` answers `1.0`.
+
+But an infinity that arrives at a float32 STORE -- a variable initializer or
+assignment, a list element, a vector or rotation component, a call argument, a
+return value -- does fold.  A store is where SL narrows a float, an infinity is
+one of the values that narrowing produces, and both signs have a literal
+spelling, so the constant that replaces the expression is the value the script
+held anyway:
+
+```
+was:  float f = 1.0e30 * 1.0e30;    a global hoisted into state_entry
+now:  float f = 1e3000;             an ordinary constant initializer
+```
 
 A non-finite value that arrives from the SOURCE rather than from a fold still
 has to be printed.  An infinity is spelled as an overflowing decimal literal --
