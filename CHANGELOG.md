@@ -768,6 +768,27 @@ SL's own compiler, turned out to be wrong.
   edit -- and a use still reports when nothing declared the type at all, which
   is how a struct-typed parameter stays diagnosed.
 
+- **A non-constant `$const` initializer is reported once, at the
+  initializer.**  The parser refused it, naming the expression and what kind of
+  thing it is, and then the const's declaration asked the same question of the
+  same expression and refused it again in four words at a different position:
+
+  ```
+  $const A = llGetTime();
+
+  was:  2:11 consts must be constants: llGetTime() is a function call
+        2:7  consts must be constants
+  now:  2:11 consts must be constants: llGetTime() is a function call
+  ```
+
+  The site that can say WHAT is wrong keeps the message; the one with nothing
+  to add defers to it.  The `?=` form paired with the same second message and
+  loses it too.  Two bad consts are still two messages, and an unrelated
+  diagnostic about the same initializer -- `$const L = [1, [2]];` is also a
+  list inside a list -- is untouched.  Every script in the reference corpus
+  that reported the first message reported the second with it, so this is the
+  pair a user actually saw.
+
 - **Appending a list literal no longer emits a cast that means nothing.**
   `notes = notes + [name];` compiled to `notes + (list)name` and
   `notes + [a, b]` to `notes + ((list)a + b)`, because the pass that lowers a

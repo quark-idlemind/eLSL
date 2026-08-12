@@ -413,6 +413,13 @@ type yyLex struct {
 	// first refusal, which is the common case.
 	refused map[string]bool
 
+	// $const initializer expressions a grammar action has already refused as
+	// non-constant (E0008 / E0009).  newConst asks isConstExpr the same
+	// question of the same node and consults this so that one initializer
+	// earns one message (C53); see reportedNonConst.  Nil until the first
+	// refusal, which is the common case.
+	nonConstInits map[Expression]bool
+
 	// #pragma no-warn bookkeeping (warnSuppressed).  warnAll is the whole-file
 	// form the command line takes; warnOff holds the in-file regions, keyed by
 	// the path they were opened in so that an unclosed one in an #include

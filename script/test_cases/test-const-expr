@@ -216,12 +216,32 @@ ERROR:
 
 // The other side of the line.  A call that is not folded at compile time is a
 // run-time value however constant its arguments look.
+//
+// This one asserts the CODE and the POSITION as well as the text, because the
+// shape used to print twice: E0008 here, at the initializer, naming the
+// expression and what kind of thing it is, and then E3022 at the const's own
+// name, saying "consts must be constants" and nothing else about the very same
+// node (C53).  newConst now defers to the grammar action that has already
+// refused the initializer, so the line that survives is the one that says what
+// is wrong.  An `ERROR:` line is a substring match and is satisfied by either
+// message, so it cannot see the duplicate on its own -- constonce_test.go
+// counts the codes.
 NAME:	a call is not a constant
 INPUT:
 	$const A = llGetTime();
 	default { state_entry() { llOwnerSay((string)A); } }
 ERROR:
-	consts must be constants: llGetTime() is a function call
+	:1:11 E0008: consts must be constants: llGetTime() is a function call
+
+// The `?=` form is a separate production with its own copy of the check, and
+// so had its own copy of the duplicate.  Its message stands one column later:
+// the initializer of `A ?= e` starts after the extra token.
+NAME:	a call is not a constant in the ?= form
+INPUT:
+	$const A ?= llGetTime();
+	default { state_entry() { llOwnerSay((string)A); } }
+ERROR:
+	:1:12 E0009: consts must be constants: llGetTime() is a function call
 
 NAME:	arithmetic on a call is not a constant
 INPUT:

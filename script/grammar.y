@@ -1849,6 +1849,9 @@ assignment
 			v = $3
 			if !isConstExpr(v) {
 				yyDollar[3].Errorf(E0008, "consts must be constants: %v is %s%s", yyDollar[3].nanExpr($3), userKind($3), yyDollar[3].nanConstHint($1, $3))
+				// newConst asks isConstExpr about this same node, and
+				// says less about it; this is what keeps it quiet (C53).
+				yyDollar[3].reportedNonConst(v)
 			}
 		}
 		$$ = yyDollar[1].newConst($1, v)
@@ -1867,6 +1870,8 @@ assignment
 			v = $4
 			if !isConstExpr(v) {
 				yyDollar[4].Errorf(E0009, "consts must be constants: %v is %s%s", yyDollar[4].nanExpr($4), userKind($4), yyDollar[4].nanConstHint($1, $4))
+				// See the `=` form above.
+				yyDollar[4].reportedNonConst(v)
 			}
 		}
 		$$ = yyDollar[1].newConst($1, v)

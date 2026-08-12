@@ -666,6 +666,55 @@ func isInternalName(s string) bool {
 	return s == "~" || (s != "" && s[0] == '$' && s[len(s)-1] == '$')
 }
 
+// reportedNonConst records value as a $const initializer already refused for
+// not being constant, and reports whether it had ALREADY been recorded.
+//
+// One initializer is examined twice.  The grammar action for `$const A = e;`
+// (and for the `?=` form) asks constEval to fold e, and when the fold yields
+// nothing the const takes the expression itself as its value -- so the action
+// asks isConstExpr whether that is allowed and reports E0008/E0009 if it is
+// not.  It then hands the very same node to newConst, which asks isConstExpr
+// again and reported E3022 about it: one mistake, two messages, at two
+// positions (C53).
+//
+// The line drawn is the one U15 drew for `unknown struct type`: the site that
+// can SAY WHAT IS WRONG keeps the message.  The action names the offending
+// expression and what kind of thing it is -- "llGetTime() is a function call",
+// with the $NaN remedy where that applies -- and stands at the initializer.
+// E3022 is the bare sentence at the const's own name, and says strictly less
+// about strictly the same node, so it defers.
+//
+// It defers to a REPORT, not to the shape of the input, which is why the
+// record is keyed on the initializer NODE rather than simply switched off in
+// newConst:
+//
+//   - two bad consts are two nodes and two messages, since the record is per
+//     initializer and not "the file has said this once";
+//   - a value that reaches newConst WITHOUT having been offered to isConstExpr
+//     first -- one constEval folded to something still not constant, or a
+//     future caller that does no checking of its own -- is unrecorded, and
+//     E3022 is the only diagnostic it will ever get.
+//
+// Nothing in the test suite reaches that second case today: with the Errorf
+// below replaced by a panic the whole package still passed, so E3022 is a
+// backstop rather than a message a user sees.  It stays because deleting it
+// would put newConst's callers on trust; it costs one map lookup, on a path
+// that has already failed to compile.
+//
+// Suppression can never silence a compile: nothing is suppressed until
+// something has been reported, so lex.fatal is already set.
+func (yy *yySymType) reportedNonConst(value Expression) bool {
+	if yy.lex == nil {
+		return false
+	}
+	if yy.lex.nonConstInits == nil {
+		yy.lex.nonConstInits = map[Expression]bool{}
+	}
+	seen := yy.lex.nonConstInits[value]
+	yy.lex.nonConstInits[value] = true
+	return seen
+}
+
 func (yy *yySymType) newConst(name string, value Expression) *Const {
 	c := &Const{
 		yy:       *yy,
@@ -677,8 +726,10 @@ func (yy *yySymType) newConst(name string, value Expression) *Const {
 	// literal is required -- the name is replaced by the expression at each
 	// use -- so a constant expression that has no literal spelling is a
 	// perfectly good const.  The two grammar actions that build one ask the
-	// same question, so this and E0008 agree on every input.
-	if !isConstExpr(value) {
+	// same question, so this and E0008/E0009 agree on every initializer they
+	// have already refused -- and defer to it, which is what reportedNonConst
+	// records.
+	if !isConstExpr(value) && !yy.reportedNonConst(value) {
 		yy.Errorf(E3022, "consts must be constants")
 	}
 	yy.addIdentifier(CONST, name, c)
