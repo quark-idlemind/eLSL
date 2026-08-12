@@ -3338,7 +3338,7 @@ Two shapes reach it, and they want different fixes:
 
 Measured headroom, so a report can be judged against it: over the whole
 `./script` suite (13457 compiles) the deepest script takes 8 iterations of the
-first loop and 4 of the second; over the 984 files of `/Users/prb/src.lsl`, 6 and
+first loop and 4 of the second; over the 984 files of `src.lsl`, 6 and
 2.  Anything near 50 is a defect, not a big script.
 
 ## 11. When in Doubt

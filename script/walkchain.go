@@ -35,7 +35,7 @@ package script
 // interface, so 64 of them is 1KB (1152 bytes once the allocator has rounded
 // it), once per whole-tree walk.
 //
-// 64 was chosen by measuring.  Over 1,254 scripts (2026-08-01: /Users/prb/src.lsl
+// 64 was chosen by measuring.  Over 1,254 scripts (2026-08-01: src.lsl
 // plus sl_bench, LOCAL/explore and elsl-library) the deepest chain a compile
 // reaches is distributed like this:
 //
@@ -61,7 +61,7 @@ package script
 //
 // RE-MEASURED at 64, 128, 256 and 512 (2026-08-01), because "64 was chosen by
 // measuring" and "64 is where the returns stop" are different claims and only
-// the first had been checked.  Over /Users/prb/src.lsl -- 413 files, 391 of
+// the first had been checked.  Over src.lsl -- 413 files, 391 of
 // which compile -- with the allocation figures from one walk of the final tree:
 //
 //	cap   corpus allocs      corpus bytes   deepest script   413-file compile

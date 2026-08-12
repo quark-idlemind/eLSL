@@ -36,7 +36,7 @@ import "fmt"
 //
 // Measured as well as argued: an instrumented build that reports instead of
 // panicking reaches neither arm once, over the whole ./script suite or over all
-// 1844 files of the /Users/prb/src.lsl corpus.
+// 1844 files of the src.lsl corpus.
 type breakSurvived struct{ at yySymType }
 
 // Error makes the crash say what happened.  Go prints a panic value's Error()

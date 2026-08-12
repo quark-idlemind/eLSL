@@ -69,7 +69,7 @@ import "strings"
 //
 // Measured, not only argued: an instrumented build reporting each firing saw
 // ZERO over the whole ./script suite -- which does exercise the shielding, 21
-// wrappers applied -- and zero over the 984 files of the /Users/prb/src.lsl
+// wrappers applied -- and zero over the 984 files of the src.lsl
 // corpus.  There is no test for it anywhere either.
 //
 // Retiring the code was the other option and is the wrong one: this arm is the

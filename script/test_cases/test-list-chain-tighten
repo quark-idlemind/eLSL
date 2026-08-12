@@ -5,7 +5,7 @@
 // `A + (B + C) -> (A + B) + C` left rotation.
 //
 // The symptom was that compiling elslc's own output shrank it again, six bytes
-// per appended literal (26 files of the /Users/prb/src.lsl corpus, ~210 bytes).
+// per appended literal (26 files of the src.lsl corpus, ~210 bytes).
 // tightenListChains re-applies both rules where the casts appear.
 //
 // The cast is only redundant when the LEFT operand is already a list: `[]` and

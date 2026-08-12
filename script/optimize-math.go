@@ -341,7 +341,7 @@ func mathFloat(t *FloatConstant) bool {
 	// (optimize-floatwide.go) -- so a constant arriving here is already
 	// float32-exact and this test cannot fail.  Measured rather than assumed:
 	// instrumented, zero arrivals over the whole ./script suite and over all
-	// 1844 files of /Users/prb/src.lsl.
+	// 1844 files of src.lsl.
 	//
 	// It stays because this is where that invariant is ENFORCED.  Nothing else
 	// asserts that no pass reintroduces a wide constant, and the paragraph above

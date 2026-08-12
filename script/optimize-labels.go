@@ -441,7 +441,7 @@ func (s *Script) ElideDeadLabels() {
 // Measured as well as argued, the same way breakSurvived was: an instrumented
 // build that counts *Switch nodes in the tree at FixBreaks entry, and reports
 // instead of panicking in the arm, saw zero of both over the whole ./script
-// suite (13457 compiles) and over the 984 files of the /Users/prb/src.lsl
+// suite (13457 compiles) and over the 984 files of the src.lsl
 // corpus (865 of which reach FixBreaks).
 type switchSurvived struct{ at yySymType }
 

@@ -403,7 +403,7 @@ func (s *Script) Translate() (okay bool) {
 // The headroom is large but the limit is NOT unreachable.  Measured: over the
 // whole ./script suite (13457 compiles) the deepest script takes 8 iterations of
 // the first loop and 4 of the second; over the 984 files of the
-// /Users/prb/src.lsl corpus, 6 and 2.  A script that reverses the declaration
+// src.lsl corpus, 6 and 2.  A script that reverses the declaration
 // order of a chain of constant-folding globals -- which eLSL supports and
 // README.md documents -- needs one iteration per link and reaches the limit at
 // 48 links.  See loopDidNotConverge.

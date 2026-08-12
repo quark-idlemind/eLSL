@@ -129,7 +129,7 @@ func (s *Script) UnusedParams() {
 			// Cheap to be honest about: the pass is opt-in (#pragma
 			// unused-params, above), so nobody is warned who did not ask for
 			// the transform, and it fires on 55 parameters across 38 of the 762
-			// compiling scripts in /Users/prb/src.lsl -- about 1.4 per affected
+			// compiling scripts in src.lsl -- about 1.4 per affected
 			// script.  no-warn silences it like any other, which is what makes
 			// "I meant that" expressible.
 			if s.lexer.warnSuppressed(p.yy.file, p.yy.line) {
