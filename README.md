@@ -2139,7 +2139,10 @@ string PREFIX = "item_" + "x"; // output: string PREFIX = "item_x";
 
 Constant folding also applies to:
 - Typecast expressions: `(integer)3.7` -> `3`
-- Unary minus: `-(5)` -> `-5`
+- Unary minus: `-(5)` -> `-5`, and over a vector or rotation literal
+  componentwise: `-<1,2,3>` -> `<-1.0, -2.0, -3.0>`.  The sign of zero is kept,
+  so `-<0,1,2>` folds to a NEGATIVE zero x -- SL prints it `-0.00000` and
+  `llAtan2` reads it as negative, so it is a value and not a spelling
 - Compound expressions: `((3 + 4))` -> `7`
 
 ### Constant Propagation

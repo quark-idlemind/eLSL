@@ -471,7 +471,7 @@ func globalEval(e Expression) Expression {
 			case *FloatConstant:
 				return &FloatConstant{yy: t.yy, Val: -tt.Val}
 			}
-			return nil
+			return negateContainer(t.yy, e)
 		case '~':
 			switch tt := e.(type) {
 			case *IntConstant:
@@ -578,6 +578,81 @@ func constEvalCall(c *Call) Expression {
 	return nil
 }
 
+// negateContainer folds unary minus over a constant vector or rotation by
+// negating each component, returning nil for anything else -- including a
+// container with one component that does not reduce to a number, since a
+// PARTLY negated container is a wrong value, not a missed optimization.
+//
+// The fold exists because `-<1,2,3>` is a *Prefix over a container and the
+// evaluators only ever negated a scalar, so it folded nowhere: a `$const` kept
+// the minus in source form, a global initializer was hoisted into state_entry
+// as non-constant, and a stencil formal was refused outright although 3.3
+// promises it the constant rules of a `$const` (C77).
+//
+// e may be UNFOLDED: each component is put through constEval here rather than
+// assumed constant, so the Rewrite caller can hand over the raw operand and
+// the constancy test lives in one place.  constEval's and globalEval's own
+// callers pass an operand they have already reduced, where that step is the
+// isConstant fast path and costs nothing.
+//
+// Safety rests on three points.
+//
+//   - Componentwise IS what SL does.  Measured in world: `-<0.0,1.0,2.0>` and
+//     `<-0.0,-1.0,-2.0>` print the same bytes through `(string)` and through
+//     llList2CSV, and so do the four-component forms.  A rotation negates all
+//     four components; SL's compiler accepts it.
+//   - The SIGN OF ZERO is preserved, and must be.  It is observable two ways,
+//     both measured in world: `(string)` prints "-0.00000" for a negative-zero
+//     component, and llAtan2 follows IEEE -- llAtan2(-0.0, -1) is -3.141593
+//     where llAtan2(0.0, -1) is 3.141593 -- so the sign reaches a computed
+//     VALUE and not only a printed one.  `==` and llListFindList are blind to
+//     it, so equality is not the test.  The negation is applied to the float
+//     VALUE (toFloat first), never to an integer spelling, because negating
+//     the integer 0 of `<0,1,2>` would give +0.0 and lose the sign.
+//     FloatConstant.String spells the result "-0.0", and mathFloat's narrowing
+//     back to an integer spelling already refuses a negative zero.
+//   - No new rounding.  IEEE negation only flips the sign bit, so a
+//     float32-exact component stays float32-exact and there is no store to
+//     narrow at -- the components of the operand are already the values their
+//     slots hold.  It also cannot conflate -0.0 with a nonzero negative that
+//     merely rounds to zero: -1e-7 stays -1e-7, which `(string)` prints
+//     "0.00000" where a genuine -0.0 prints "-0.00000" (D6).
+//
+// Every component is a FRESH node, so nothing is shared between the operand
+// and the result (T34).
+func negateContainer(yy yySymType, e Expression) Expression {
+	neg := func(c Expression) Expression {
+		v := constEval(c)
+		if v == nil {
+			return nil
+		}
+		f, ok := toFloat(v).(*FloatConstant)
+		if !ok {
+			return nil
+		}
+		return &FloatConstant{yy: yy, Val: -f.Val}
+	}
+	var n Expression
+	switch t := e.(type) {
+	case *Vector:
+		x, y, z := neg(t.X), neg(t.Y), neg(t.Z)
+		if x == nil || y == nil || z == nil {
+			return nil
+		}
+		n = &Vector{yy: yy, X: x, Y: y, Z: z}
+	case *Quaternion:
+		x, y, z, s := neg(t.X), neg(t.Y), neg(t.Z), neg(t.S)
+		if x == nil || y == nil || z == nil || s == nil {
+			return nil
+		}
+		n = &Quaternion{yy: yy, X: x, Y: y, Z: z, S: s}
+	default:
+		return nil
+	}
+	reparent(n)
+	return n
+}
+
 // foldContainer evaluates the elements of a vector, rotation or list literal
 // and rebuilds it, returning nil when any element does not reduce to a
 // constant.  kind selects which container to rebuild.
@@ -652,7 +727,7 @@ func constEval(e Expression) Expression {
 			case *FloatConstant:
 				return &FloatConstant{yy: t.yy, Val: -tt.Val}
 			}
-			return nil
+			return negateContainer(t.yy, e)
 		case '~':
 			switch tt := e.(type) {
 			case *IntConstant:

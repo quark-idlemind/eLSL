@@ -115,6 +115,29 @@ func (s *Script) Rewrite() {
 				}
 			}
 		case *Prefix:
+			if t.Op == '-' {
+				// -<1,2,3> folds componentwise (C77).  grammar.y folds `-`
+				// onto a scalar constant as it parses, which is why no pass
+				// has ever needed a unary fold, but it cannot do that for a
+				// container: `-<1,2,3>` is a Prefix over a Vector.  Without
+				// this the same expression folded under a $const, a global
+				// initializer and a stencil formal -- all of which ask
+				// constEval -- and stayed in source form when it was nested
+				// in a larger expression, which is the one place no evaluator
+				// is consulted.
+				//
+				// Deliberately narrower than `constEval(t)`: a scalar operand
+				// is left exactly as it is.  The unfolded scalar shapes that
+				// reach here are the ones T26/C71 spell by hand -- an
+				// infinity, and `-(float)"nan"`, whose sign bit is observable
+				// through llList2CSV -- and this is not the change that
+				// re-decides how those print.
+				if c := negateContainer(t.yy, unwrapExpr(t.Right)); c != nil {
+					Replace(t, c)
+					changed = true
+					return true
+				}
+			}
 			if t.Op == '~' {
 				if inner, ok := unwrapExpr(t.Right).(*Prefix); ok && inner.Op == '~' {
 					// ~~x  ->  x

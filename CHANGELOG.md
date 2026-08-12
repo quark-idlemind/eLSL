@@ -214,6 +214,31 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **`-<1,2,3>` is a constant.**  Unary minus over a vector or rotation literal
+  folds componentwise now.  The constant evaluators only ever negated a scalar,
+  so the shape folded nowhere: a `$const` kept the minus in source form, a
+  global initializer was hoisted into `state_entry` as though it were not
+  constant, and a `$stencil` formal was refused outright -- although
+  Stencil-Design.md 3.3 promises an argument the constant rules of a `$const`.
+  All three agree now, and so does the same expression written inside a larger
+  one.
+
+  ```lsl
+  $stencil d(vector .col = <1,1,1>) ...
+  d(Magic, -<1.0, 2.0, 3.0>);   // was E4058; binds, and stamps <-1.0, -2.0, -3.0>
+  vector g = -<0.0, 1.0, 2.0>;  // was hoisted into state_entry; is a literal
+  ```
+
+  The fold keeps the SIGN OF ZERO, which is what makes it delicate: `-<0,1,2>`
+  has a negative-zero x component, and SL distinguishes that from `+0.0` two
+  ways -- `(string)` prints `-0.00000`, and `llAtan2(-0.0, -1)` is `-3.141593`
+  where `llAtan2(0.0, -1)` is `3.141593`, so the sign reaches a computed value
+  and not only a printed one.  `==` and `llListFindList` are blind to it.  The
+  negation is therefore applied to the float value, never to the integer
+  spelling a component may be written with, since negating the integer `0` of
+  `<0,1,2>` would give `+0.0`.  Componentwise negation, the negative zero, and
+  the rotation form were all measured in world.
+
 - **`#pragma print-call-tree` prints one order.**  The tree is sorted
   case-insensitively, so two functions differing only in case compare EQUAL, and
   the tie was settled by the order the names came out of a map -- different on

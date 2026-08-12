@@ -362,20 +362,47 @@ INPUT:
 ERROR:
 	stencil argument for .v must be a compile-time constant
 
-NAME:	stencil-negated-container-still-refused
-// C77 item 1, deliberately NOT accepted, pinned so it cannot be accepted by
-// accident.  `-<1,2,3>` is a *Prefix over a container, and folding it means
-// negating the components, which means deciding how a folded `-0.0` component
-// is SPELLED: FloatConstant.String tests `f.Val < 0`, false for negative zero,
-// so it would fall to formatFloat and print a bare `-0` -- the paste hazard
-// C71 fixed for `-1e3000`.  The optimizer folds `-<0,1,2>` nowhere else
-// either, so the decision is project-wide and not a stencil's to make.  A
-// wrong value is worse than a refusal.
+NAME:	stencil-negated-container-accepted
+// C77 item 1, and it was never a stencil question either: `-<1,2,3>` is a
+// *Prefix over a container and the constant evaluators only ever negated a
+// SCALAR, so a stencil formal was refused because nothing in the compiler
+// folded the shape.  negateContainer folds it now, in constEval and globalEval
+// -- so a $const, a global initializer and a formal all agree -- and the
+// stencil arm is unchanged.
+//
+// The old refusal was recorded as waiting on how a folded `-0.0` component is
+// SPELLED.  That was out of date: C71's unaryOperand paste predicate already
+// covers a leading minus, and formatFloat(-0.0) is "-0.0", not the bare "-0"
+// the note feared.  Two positions and both container types, with an x that
+// negates to a negative zero in Two and Four.
 INPUT:
+	$stencil d(vector .v = <9,9,9>, rotation .r = <9,9,9,9>) {
+		.Go() { llOwnerSay((string).v + " " + (string).r); }
+	}
+	d(One, -<1.0, 2.0, 3.0>, -<1.0, 2.0, 3.0, 4.0>);
+	d(Two, -<0.0, 1.0, 2.0>, -<0.0, 1.0, 2.0, 3.0>);
+	$stencil e(vector .v = -<1.0, 2.0, 3.0>, rotation .r = -<0.0, 1.0, 2.0, 3.0>) {
+		.Go() { llOwnerSay((string).v + " " + (string).r); }
+	}
+	e(Three);
+	e(Four, -<0.0, 1.0, 2.0>);
+	default { state_entry() { One.Go(); Two.Go(); Three.Go(); Four.Go(); } }
+RESULT:
+	<-1.00000, -2.00000, -3.00000> <-1.00000, -2.00000, -3.00000, -4.00000>
+	<-0.00000, -1.00000, -2.00000> <-0.00000, -1.00000, -2.00000, -3.00000>
+	<-1.00000, -2.00000, -3.00000> <-0.00000, -1.00000, -2.00000, -3.00000>
+	<-0.00000, -1.00000, -2.00000> <-0.00000, -1.00000, -2.00000, -3.00000>
+
+NAME:	stencil-negated-container-non-constant-still-refused
+// The refusal that stays: negating does not make a non-constant argument
+// constant.  negateContainer returns nil unless every component reduced to a
+// number, so this reports what it always did.
+INPUT:
+	integer x;
 	$stencil d(vector .v = <1,1,1>) {
 		.Go() { llOwnerSay((string).v); }
 	}
-	d(One, -<1.0, 2.0, 3.0>);
+	d(One, -<1.0, (float)x, 3.0>);
 	default { state_entry() { One.Go(); } }
 ERROR:
 	stencil argument for .v must be a compile-time constant

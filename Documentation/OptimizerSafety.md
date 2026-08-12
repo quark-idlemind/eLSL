@@ -3603,3 +3603,54 @@ algorithm always takes the lowest index still available, which returns SOURCE
 ORDER whenever source order is legal -- that is what keeps every call that
 needed no reorder byte-identical, and the four-parameter case in
 `test-tailrec-shapes` is what stops it degenerating into a reversal.
+
+## 19. Negating a container: the sign of zero is a VALUE, not a spelling
+
+`negateContainer` (types_util.go) folds `-<1,2,3>` and `-<1,2,3,4>` by negating
+each component.  It is reached from `constEval`, from `globalEval`, and from
+`Rewrite`'s `*Prefix` arm, which is the only position no evaluator is consulted
+at -- a negated container nested in a larger, non-constant expression.
+
+**Why it is valid.**  Componentwise is what SL does, measured in world
+2026-08-11 with raw LSL (no elslc in the path):
+
+    vector a = -<0.0, 1.0, 2.0>;    (string)a -> <-0.00000, -1.00000, -2.00000>
+    vector b = <-0.0, -1.0, -2.0>;  (string)b -> <-0.00000, -1.00000, -2.00000>
+    rotation p = -<0.0,1.0,2.0,3.0>;
+    (string)p -> <-0.00000, -1.00000, -2.00000, -3.00000>
+
+IEEE negation flips the sign bit and does nothing else, so it introduces no
+rounding: a float32-exact component stays float32-exact, and there is no store
+to narrow at, because the operand's components already hold the values their
+slots hold.  That is why the fold does NOT call `f32Store` -- a store where SL
+has none would be the bug, not the safety.
+
+**What would invalidate it.**  Normalising a folded `-0.0` to `0.0`.  Section 3
+already says a negative zero must not be narrowed to an integer; this is the
+stronger statement that it must not be produced as a positive zero either,
+because the sign is observable in two independent ways:
+
+    (string)         signs a component iff it is GENUINELY zero, so -0.0 gives
+                     "-0.00000" and -1e-7 gives "0.00000" -- these are two
+                     different values and the fold must not conflate them
+    llAtan2          the VALUE route, and not a formatting effect: measured in
+                     world, llAtan2(-0.0, -1) is -3.141593 where
+                     llAtan2(0.0, -1) is 3.141593, so the sign flows into
+                     arithmetic and comparison downstream
+    llList2CSV       glibc %f, signs every negative -- usable, but a minus here
+                     does not prove a genuine negative zero (D6)
+    llDumpList2String  ALWAYS strips the sign.  Useless as a probe.
+    == , llListFindList  BLIND.  `-0.0 == 0.0` is 1 and
+                     `llListFindList([0.0, -0.0], [-0.0])` is 0, so a test that
+                     reports through a comparison proves nothing about this.
+
+The practical consequence for the implementation: negate the FLOAT, never the
+integer spelling.  `<0,1,2>` holds integer constants, and `-0` as an integer is
+`0`, which widens to `+0.0` and loses the sign.  `toFloat` runs first for
+exactly that reason, and it is the mutation the tests are written to catch.
+
+**And the guard that has to stay.**  A container with one component that does
+not reduce to a number folds to nothing at all.  A PARTLY negated container is
+a wrong value, not a missed optimization, and `negateContainer` evaluates its
+own components rather than trusting a caller to have pre-filtered -- a version
+that trusted the caller had an unreachable, and therefore untestable, guard.

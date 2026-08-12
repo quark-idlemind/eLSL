@@ -154,9 +154,16 @@ newDialog(Wizard, 0x100000);  // overrides .base
   a float32 slot, that slot is where SL narrows, and an infinity is a value the
   narrowing produces (S21).  A NaN -- `1e3000 - 1e3000` -- is still refused,
   because LSL has no NaN literal in any position to stamp.
-- One constant a `$const` accepts is still refused, and deliberately: a negated
-  container (`-<1,2,3>`), because a folded `-0.0` component has no settled
-  spelling and would print a bare `-0`.  It reports E4058/E4043.
+- A negated container (`-<1,2,3>`, `-<1,2,3,4>`) BINDS, and stamps the
+  componentwise negation.  This was the last constant a `$const` accepted and a
+  formal refused, and it was never a stencil question either: unary minus over
+  a container folded nowhere in the compiler, because the constant evaluators
+  only ever negated a scalar.  `negateContainer` folds it now, so a `$const`, a
+  global initializer and a formal all agree.  The sign of zero is kept --
+  `-<0,1,2>` stamps a negative-zero x, which SL prints as `-0.00000` and
+  `llAtan2` reads as a genuinely negative operand -- so the value stamped is the
+  one SL computes.  A container with a non-constant component is still not
+  constant, and still reports E4058/E4043.
 
 ### 3.4 Member access
 
