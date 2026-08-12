@@ -126,14 +126,42 @@ func (s *Script) Rewrite() {
 				// in a larger expression, which is the one place no evaluator
 				// is consulted.
 				//
-				// Deliberately narrower than `constEval(t)`: a scalar operand
-				// is left exactly as it is.  The unfolded scalar shapes that
-				// reach here are the ones T26/C71 spell by hand -- an
-				// infinity, and `-(float)"nan"`, whose sign bit is observable
-				// through llList2CSV -- and this is not the change that
-				// re-decides how those print.
+				// Deliberately narrower than `constEval(t)`: a FLOAT scalar
+				// operand is left exactly as it is.  The unfolded float
+				// shapes that reach here are the ones T26/C71 spell by hand
+				// -- an infinity, and `-(float)"nan"`, whose sign bit is
+				// observable through llList2CSV -- and this is not the change
+				// that re-decides how those print.
 				if c := negateContainer(t.yy, unwrapExpr(t.Right)); c != nil {
 					Replace(t, c)
+					changed = true
+					return true
+				}
+				// -<integer constant> folds to one IntConstant (C69).
+				// grammar.y's unaryexpression already does exactly this for a
+				// literal written under the minus, so this is that same
+				// rewrite applied to the shape the parser never sees: a NAME
+				// that constant propagation turned into a literal only later
+				// (`integer c = 12345; ... llListen(-c, ...)`).  Without it
+				// the first compile emitted `-12345` and a second compile of
+				// that output emitted `4294967295`-style unsigned -- a
+				// non-idempotence, and the dearer of the two spellings: a
+				// literal under a unary minus costs one more Mono byte than a
+				// plain positive literal, whose cost does not depend on its
+				// magnitude (sl_bench/Raw Results.md, Operators table,
+				// `g = g + 1` 5 bytes against `g = g + -1` 6).
+				//
+				// INTEGERS ONLY.  The float side is a settled and OPPOSITE
+				// rule -- a negative float is emitted as `((float)-x)` -- and
+				// the negative-zero spelling (C77) depends on the sign bit
+				// surviving, so no FloatConstant arm belongs here.
+				//
+				// Negating in wrapped int32 is the value SL computes: Mono's
+				// integer arithmetic is unchecked, so -INT_MIN is INT_MIN
+				// there as it is here, and the lexer above folds the written
+				// form the same way.
+				if ic, ok := unwrapExpr(t.Right).(*IntConstant); ok {
+					Replace(t, &IntConstant{yy: t.yy, Val: -ic.Val})
 					changed = true
 					return true
 				}

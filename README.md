@@ -2662,7 +2662,15 @@ Negative integer constants are emitted as their unsigned 32-bit (two's
 complement) representation.  For example, `-1` is output as `4294967295`
 and `-2` as `4294967294`.  LSL's Mono runtime encodes large positive
 integer literals in fewer bytes than a negative literal preceded by a
-unary-minus operator, saving one byte per occurrence.
+unary-minus operator, saving one byte per occurrence.  The saving is
+measured, not assumed -- `sl_bench/Raw Results.md`, Operators table, 512
+copies each in live SL: `g = g + 1;` is 5 bytes and `g = g + -1;` is 6,
+and a positive literal's cost does not depend on its magnitude.
+
+A unary minus over an integer constant is folded into that spelling
+wherever it appears, including a minus over a name the optimizer has just
+replaced with its value: `integer c = 12345; llListen(-c, ...)` emits
+`llListen(4294954951, ...)`.
 
 ### Negative Float Literals
 

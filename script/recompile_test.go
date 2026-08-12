@@ -35,12 +35,6 @@ func TestSecondCompileIsIdentical(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		src  string
-		// residue, when set, is the pass-two output for a difference this
-		// change did NOT fix: the case then asserts EXACTLY that difference,
-		// so the known gap is pinned rather than ignored, and closing it turns
-		// the case red on purpose.
-		residue string
-		why     string
 	}{{
 		name: "appended list literal",
 		src: `list notes;
@@ -84,34 +78,23 @@ default { state_entry() { llOwnerSay(llList2CSV(llList2ListStrided(z, 0, -1, 2) 
 }
 default { state_entry() { f(5); } }`,
 	}, {
-		// The unary minus on a global constant survives pass one as a
-		// Prefix over a literal and prints as "-12345"; pass two folds it
-		// to an IntConstant, and IntConstant.String prints unsigned.  Both
-		// spellings are the same 32-bit value in SL (a decimal literal in
-		// [0, 0xFFFFFFFF] wraps two's-complement, re-confirmed in-world),
-		// so this is four bytes and no behaviour -- but it is a real
-		// non-idempotence and it is pinned here, not hidden.  See the
-		// C2.negative-int-prints-unsigned finding.
+		// The unary minus on a global constant used to survive pass one as
+		// a Prefix over the propagated literal and print as "-12345", while
+		// pass two folded it and printed unsigned.  Rewrite now folds
+		// `-<integer constant>` whenever it appears, so pass one already
+		// emits `llListen(4294954951, ...)`: same 32-bit value (a decimal
+		// literal in [0, 0xFFFFFFFF] wraps two's-complement in SL,
+		// re-confirmed in-world) and one Mono byte cheaper.  C69.
 		name: "negated global integer constant",
 		src: `integer remoteChannel = 12345;
 default { state_entry() { llListen(-remoteChannel, "", llGetOwner(), ""); } }`,
-		residue: `default {
-    state_entry() {
-        llListen(4294954951, "", llGetOwner(), "");
-    }
-}`,
-		why: "IntConstant prints unsigned; -12345 and 4294954951 are the same integer in SL",
 	}} {
 		t.Run(tt.name, func(t *testing.T) {
 			first := compileOnce(t, tt.name+".lsl", tt.src)
 			second := compileOnce(t, tt.name+".out.lsl", first)
-			want, why := first, "a second compile must change nothing"
-			if tt.residue != "" {
-				want, why = tt.residue, tt.why
-			}
-			if strings.TrimSpace(second) != strings.TrimSpace(want) {
-				t.Errorf("%s\n--- first compile ---\n%s\n--- second compile ---\n%s\n--- wanted ---\n%s",
-					why, first, second, want)
+			if strings.TrimSpace(second) != strings.TrimSpace(first) {
+				t.Errorf("a second compile must change nothing\n--- first compile ---\n%s\n--- second compile ---\n%s",
+					first, second)
 			}
 		})
 	}

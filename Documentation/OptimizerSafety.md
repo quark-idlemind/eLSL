@@ -3680,3 +3680,71 @@ not reduce to a number folds to nothing at all.  A PARTLY negated container is
 a wrong value, not a missed optimization, and `negateContainer` evaluates its
 own components rather than trusting a caller to have pre-filtered -- a version
 that trusted the caller had an unreachable, and therefore untestable, guard.
+
+## 20. Negating an INTEGER constant: same node, cheaper spelling (C69)
+
+`Rewrite`'s `*Prefix` arm folds `-<IntConstant>` into one `IntConstant` holding
+the negated value.  It sits directly below the `negateContainer` call of section
+19 and is deliberately a separate, narrower arm: the container fold is about a
+VALUE (the sign of a component zero), this one is about a SPELLING.
+
+**Why it is needed at all.**  `grammar.y`'s `unaryexpression` already performs
+this fold on a literal written under the minus, so nothing downstream ever had
+to.  It cannot see the shape this arm exists for: a minus over a NAME that
+constant propagation replaces with a literal LATER, long after parsing.
+
+    integer remoteChannel = 12345;
+    default { state_entry() { llListen(-remoteChannel, "", llGetOwner(), ""); } }
+
+    before:  llListen(-12345, ...)        and a second compile emitted
+             llListen(4294954951, ...)    -- a non-idempotence, and the first
+                                             compile shipped the DEARER form
+
+**Why it is valid.**  Two claims, both measured, neither assumed:
+
+1.  The two spellings are the same 32-bit integer to SL.  A decimal literal in
+    [0, 0xFFFFFFFF] wraps two's-complement in SL's own compiler -- `integer M =
+    4294954951;` compiles at GLOBAL scope and prints `-12345` (C50, in world),
+    re-confirmed 2026-07-27 -- and `elslc`'s lexer does the same wrap, so the
+    emitted text reads back as the value the fold computed.  ("Global overflow
+    is a compile error" applies ABOVE 0xFFFFFFFF, which this never emits.)
+
+    The global half was re-measured on review, 2026-08-12, because this fold
+    puts the unsigned spelling into a global INITIALIZER, which is a separately
+    checked path in SL: `integer d = 4294954951; integer e = 4294967295;
+    integer f = 2147483648;` at file scope compile and read back as -12345, -1
+    and INT_MIN.  The unsigned components section 19 already emitted in a vector
+    literal were measured with them -- `<4294967295, 4294967294, 4294967293>`
+    is `<-1, -2, -3>` at global and local scope alike.
+2.  The unsigned spelling is one Mono byte CHEAPER, not merely equal.
+    `sl_bench/Raw Results.md`, Operators table, 512 copies each, live SL:
+    `g = g + 1;` is 5 bytes and `g = g + -1;` is 6.  A positive literal's cost
+    does not depend on its magnitude (`bench-gap-huge-const`), so the saving is
+    unconditional.  SL's compiler does NOT fold a unary minus over a literal;
+    it emits the negation.  That is the same measured byte the neighbouring
+    FLOAT rule spends `((float)-x)` to avoid.
+
+INT_MIN is not a special case and must not be given one.  `-INT_MIN` is INT_MIN
+in wrapped int32, which is what Mono's unchecked integer arithmetic gives LSL
+and what the lexer's own fold gives elslc; `2147483648` is already what elslc
+emits for a hand-written `-2147483648`, so the fold introduces no spelling that
+was not already shipping.  A guard skipping INT_MIN would only re-open the
+non-idempotence for that one value.
+
+**What would invalidate it.**
+
+*   Extending the arm to `FloatConstant`.  The float rule is the OPPOSITE one --
+    a negative float is emitted as `((float)-x)` for the same byte -- and
+    section 19 explains why the sign of a folded zero is a value there.  An
+    integer 0 has no sign to lose; a float 0 does.  This arm must stay
+    `*IntConstant`-only.
+*   Looking through `$no_fold`.  The arm tests `unwrapExpr(t.Right)`, and
+    `unwrapExpr` strips only `CompoundExpression`, so a `*NoFold` operand is not
+    an `*IntConstant` and the arm declines.  Reaching past the wrapper -- or
+    rebuilding the operand from its child -- would bypass the barrier of section
+    3's `$no_fold` entry.
+*   A future change to `IntConstant.String()`.  The saving lives entirely in
+    that printer emitting `uint32(Val)`.  If it were ever made to print signed,
+    this fold would still be value-correct but would buy nothing, and C50 -- the
+    refuted proposal to print every negative integer signed -- is the record of
+    why it should not be.

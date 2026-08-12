@@ -1,0 +1,161 @@
+// C69: unary minus over an INTEGER constant folds to a single IntConstant,
+// wherever the constant appears.
+//
+// grammar.y's unaryexpression already folds `-` onto a literal written under
+// it, so `llListen(-12345, ...)` written by hand has always emitted the folded
+// form.  What no pass folded was a minus over a NAME that constant propagation
+// turned into a literal later -- by then the parser's fold is long past:
+//
+//	integer remoteChannel = 12345;
+//	default { state_entry() { llListen(-remoteChannel, "", llGetOwner(), ""); } }
+//
+//	first compile:   llListen(-12345, ...)
+//	second compile:  llListen(4294954951, ...)
+//
+// Two things were wrong with that.  It is a non-idempotence -- the second
+// compile of the compiler's own output is smaller, which is the compiler
+// telling you what it missed -- and the form it shipped is the DEARER of the
+// two.  A literal under a unary minus costs one more Mono byte than a plain
+// positive literal, and a positive literal's cost does not depend on its
+// magnitude: sl_bench/Raw Results.md, Operators table, 512 copies each, live
+// SL, `g = g + 1;` 5 bytes against `g = g + -1;` 6.
+//
+// That measurement is also why the fold is the right direction and its
+// opposite is not.  C50 proposed printing every negative integer SIGNED on the
+// assumption that the two spellings cost the same in Mono; they do not, SL's
+// compiler does not fold a unary minus over a literal, and C50 was refuted.
+//
+// INTEGERS ONLY, and the float cases below are here to hold that line.  The
+// float rule is the opposite one -- a negative float is emitted as
+// `((float)-x)`, for the same measured byte -- and the sign of a negative zero
+// has to survive it (C77, test-negate-container).  Nothing here may fold a
+// FloatConstant.
+
+NAME:	a propagated global constant folds under the minus
+// The C69 repro, exactly as filed.  OUTPUT rather than RESULT: llListen has no
+// observable result, and the assertion being made is about the SPELLING.
+// 4294954951 and -12345 are the same 32-bit integer to SL -- a decimal literal
+// in [0, 0xFFFFFFFF] wraps two's-complement, re-confirmed in-world 2026-07-27,
+// and elslc's own lexer does the same -- so this is one Mono byte and no
+// behaviour.  TestSecondCompileIsIdentical pins the idempotence half.
+INPUT:
+	integer remoteChannel = 12345;
+	default { state_entry() { llListen(-remoteChannel, "", llGetOwner(), ""); } }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llListen(4294954951, "", llGetOwner(), "");
+	    }
+	}
+
+NAME:	the folded literal is the same value in every position
+// The dual run is the point: leg 1 runs the unoptimized tree (a Prefix over
+// the propagated literal), leg 2 the folded one, and leg 3 re-parses the
+// EMITTED TEXT -- which is the leg that would catch `4294954951` being read
+// back as something other than -12345.  $no_fold keeps each expression from
+// collapsing to a string constant, so the literal survives into the output in
+// four different positions: a list element, a call argument, an operand, and a
+// builtin's argument.
+INPUT:
+	integer ch = 12345;
+	f(integer n) { llOwnerSay((string)n); }
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV([-ch, $no_fold(0)]));
+	        f(-ch);
+	        llOwnerSay((string)($no_fold(0) + -ch));
+	        llOwnerSay((string)llAbs(-ch + $no_fold(0)));
+	    }
+	}
+OUTPUT:
+	f(integer n) {
+	    llOwnerSay((string)n);
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)4294954951 + 0));
+	        f(4294954951);
+	        llOwnerSay((string)(0 + 4294954951));
+	        llOwnerSay((string)llAbs(4294954951 + 0));
+	    }
+	}
+RESULT:
+	-12345, 0
+	-12345
+	-12345
+	12345
+
+NAME:	INT_MIN negates to itself
+// The one value where negation is not an involution in the reals.  In wrapped
+// int32 -- which is what Mono's unchecked integer arithmetic gives LSL, and
+// what the lexer's own two's-complement fold gives elslc -- -INT_MIN is
+// INT_MIN, so the fold is still the value SL computes.  It emits 2147483648,
+// which is already what elslc emits for `-2147483648` written by hand, so no
+// new spelling is introduced here.  In-world (C50, Agni 2026-08-10) SL
+// accepted the overflowing literal under the minus and printed -2147483648.
+INPUT:
+	integer lo = -2147483648;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)($no_fold(0) + -lo));
+	        llOwnerSay((string)($no_fold(0) + lo));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(0 + 2147483648));
+	        llOwnerSay((string)(0 + 2147483648));
+	    }
+	}
+RESULT:
+	-2147483648
+	-2147483648
+
+NAME:	a float operand is left alone
+// The line this fold must not cross.  A negated float constant keeps the
+// `((float)-x)` spelling in a body and the plain `-x` in a global initializer
+// (where a cast is a syntax error), and neither becomes an integer literal.
+// The negative zero is in here because it is the case where the two rules
+// disagree most: an integer 0 has no sign to lose, a float one does.
+INPUT:
+	float scale = 0.5;
+	float zero = 0.0;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)($no_fold(0.0) + -scale));
+	        llOwnerSay(llList2CSV([-scale, $no_fold(0)]));
+	        llOwnerSay(llList2CSV([-zero, $no_fold(0)]));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(0.0 + -0.5));
+	        llOwnerSay(llList2CSV((list)(((float)-0.5)) + 0));
+	        llOwnerSay(llList2CSV((list)(((float)-0.0)) + 0));
+	    }
+	}
+RESULT:
+	-0.500000
+	-0.500000, 0
+	-0.000000, 0
+
+NAME:	$no_fold blocks the fold
+// The barrier holds because unwrapExpr strips only parentheses: a *NoFold is
+// not an *IntConstant, so the arm declines and the minus is emitted in source
+// form.  If this case ever prints 4294967293 the barrier has been bypassed.
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)($no_fold(0) + -$no_fold(3)));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(0 + -3));
+	    }
+	}
+RESULT:
+	-3
