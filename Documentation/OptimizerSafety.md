@@ -2397,6 +2397,79 @@ comparing it against its type's zero (`complementCondition`) and never becomes a
 conditions it always did.  Regressions: `test-not-compare-nan` (RESULT legs on
 `$NaN`, plus the integer case that pins the rewrite still firing).
 
+### A dead initializer is retried, and the retry needs every guard the first fold had (C51)
+
+`ElideDeadInits` folds a store into the declaration it kills:
+
+    string b;  b = "";        ->    string b = "";
+
+It used to do that once per declaration, so two dead stores in a row converged
+one store per compile -- pass one emitted `string b = "\n "; b = "";` and only
+pass two emitted the `string b = "";` pass one owed.  The pass now retries the
+same declaration after every successful fold.  Retrying is the right spelling
+of the fix rather than "elide the initializer and leave the store" because both
+are the same size and folding is what the second compile already did, so the
+output is idempotent by construction (`TestSecondCompileIsIdentical`).
+
+**What makes the transform valid.**  Three things, and the retry re-establishes
+all three from scratch on the rewritten body -- nothing is carried over from the
+previous round:
+
+1. *The discarded initializer is unobservable.*  It is dropped only when
+   `hasSideEffect` says no (so `integer a = foo(); a = 6;` keeps the call) and
+   only when no read of the variable occurs between the declaration and the
+   store.  A pure READ is genuinely unobservable in LSL -- there is no volatile
+   storage, and every expression that can FAULT rather than yield a value (a
+   call, a division whose divisor may be zero) is already a side effect to
+   `hasSideEffect`.  The read test is `VariableStatus`, which sees a read
+   wherever it hides: in a call argument, in a condition, and -- the one that is
+   easy to forget -- inside the initializer of a LATER declaration, since
+   `VariableDecl.variableStatus` forwards to its `Value`.
+2. *The store is unconditional and is the first thing to touch the variable.*
+   The scan takes the first statement whose `VariableStatus` is not `VIgnored`,
+   and folds only if that is `VAssigned` on a body-level `*AStatement` holding a
+   `'='` `*Binop` whose `Left` is this variable.  A store under an `if` or at the
+   top of a loop body reports `VPartial` and is refused -- the initializer is
+   live on the not-taken path and on the zero-trip loop -- and a store nested in
+   a block is not an `*AStatement` at this level, so it is refused too.
+3. *The RHS may be evaluated at the declaration's position.*  `isTransportable`:
+   side-effect free, referencing only variables already in scope at the
+   declaration, none of them written between the two points, and no global read
+   at all once an intervening statement contained a call (`collectWriteTargets`
+   is syntactic and cannot see a write made inside a callee).
+
+The retry adds no fourth condition because it cannot: the initializer sitting
+there on round N+1 is one this pass itself transported on round N, so it is
+already known side-effect free, and every round deletes a statement, so the loop
+is bounded by the body length.
+
+**What would make it invalid.**
+
+* *Running it on a body that contains a `jump`.*  A backward edge re-enters the
+  declaration, and an eLSL declaration re-zeroes on every pass (measured
+  in-world; it is what makes `TailRecursion` sound), so a store below a label is
+  not dead with respect to the initializer the NEXT pass will see.
+  `hasJump(body)` opts the whole body out, and it has to stay ahead of the retry
+  and not merely ahead of the first fold.
+* *Widening the shape test.*  Accepting `VPartial`, or reaching through an `if`
+  or loop body to the assignment inside it, silently deletes an initializer that
+  a not-taken path still reads.
+* *Looking at declarations below the top level of a function or event body.*  The
+  pass reasons "this statement runs exactly once, in this order" without a CFG,
+  and only a top-level statement of a jump-free body earns that.
+* *Unwrapping a `$no_fold` instead of deleting it.*  A dead initializer that is a
+  `NoFold` goes away WITH the store, which is DELETION and legitimate -- see "The
+  $no_fold barrier is enforced by absence" above.  Moving the guarded child up
+  and discarding the wrapper would be a bypass, and `CheckNoFold` reports it
+  (E7021).
+* A parameter is excluded outright (`Source.IsParameter`): its "initializer" is
+  the incoming argument, which is not ours to drop.
+
+Regressions: `test-elide-dead-inits-chain` (the two- and three-store folds, plus
+one case per guard above -- each of them goes red under a mutation that removes
+exactly that guard), `test-elide-dead-inits`, `test-result-elidedead-dep-call`,
+and the `two dead stores in a row` case in `TestSecondCompileIsIdentical`.
+
 ## 4. Constancy Checks on Both Sides
 
 Every `HasBinop` implementation in `types.go` (`Vector.Binop`,

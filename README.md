@@ -2964,9 +2964,11 @@ skipped because a `goto` can bypass a declaration.
 
 ### Dead Init Elimination
 
-When a body-level variable is declared with no initializer (or an implicit
-zero) and its first use is a simple write with a side-effect-free RHS, the
-write is folded into the declaration and the separate assignment is removed.
+When a body-level variable's first use is an unconditional simple write with a
+side-effect-free RHS, the write is folded into the declaration and the separate
+assignment is removed.  The declaration's own initializer -- whether it was
+written, or is the implicit zero -- is dead at that point, so it is discarded,
+unless it has a side effect of its own.
 
 ```
 // before
@@ -2975,6 +2977,18 @@ x = n + 1;
 
 // after
 integer x = n + 1;
+```
+
+A run of dead stores collapses in a single compile, not one store per compile:
+
+```
+// before
+string b;
+b = "\n ";
+b = "";
+
+// after
+string b = "";
 ```
 
 ### Declaration Reordering for Fast-Slot Promotion (opt-in)

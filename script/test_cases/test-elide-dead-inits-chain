@@ -1,0 +1,300 @@
+// C51: two dead stores in a row used to fold one per compile.  ElideDeadInits
+// folded the FIRST store into the declaration and never looked at that
+// declaration again, so `string b; b = "\n "; b = "";` came out as
+// `string b = "\n "; b = "";` and only a SECOND compile produced the
+// `string b = "";` the first one should have.  The pass now retries a
+// declaration after every successful fold.
+//
+// The negative cases below pin the guards on the RETRY round specifically:
+// each of them folds once (or not at all) and must then stop.
+
+NAME:	two dead stores fold in one compile
+INPUT:
+	f(integer n) {
+		string blanks;
+		blanks = "\n ";
+		blanks = "";
+		while (n-- > 0) {
+			blanks += "x";
+		}
+		llOwnerSay(blanks);
+	}
+	default { state_entry() { f(3); } }
+OUTPUT:
+	f(integer n) {
+		string blanks = "";
+		while (n-- > 0) {
+			blanks += "x";
+		}
+		llOwnerSay(blanks);
+	}
+	default { state_entry() { f(3); } }
+RESULT:
+	xxx
+
+NAME:	three dead stores fold in one compile
+INPUT:
+	f(integer n) {
+		string a;
+		a = "one";
+		a = "two";
+		a = "";
+		while (n-- > 0) {
+			a += "x";
+		}
+		llOwnerSay(a);
+	}
+	default { state_entry() { f(2); } }
+OUTPUT:
+	f(integer n) {
+		string a = "";
+		while (n-- > 0) {
+			a += "x";
+		}
+		llOwnerSay(a);
+	}
+	default { state_entry() { f(2); } }
+RESULT:
+	xx
+
+// The retry must see a read of the variable that hides in ANOTHER
+// declaration's initializer.  If it did not, `b` would get "two".
+NAME:	no retry past a read in a following declaration
+INPUT:
+	f() {
+		string a;
+		a = "one";
+		string b = a;
+		a = "two";
+		llOwnerSay(b + "/" + a);
+	}
+	default { state_entry() { f(); } }
+OUTPUT:
+	f() {
+		string a = "one";
+		string b = a;
+		a = "two";
+		llOwnerSay(b + "/" + a);
+	}
+	default { state_entry() { f(); } }
+RESULT:
+	one/two
+
+// A read hidden in a call argument stops the retry the same way.
+NAME:	no retry past a read in a call argument
+INPUT:
+	f() {
+		string a;
+		a = "one";
+		llOwnerSay(a);
+		a = "two";
+		llOwnerSay(a);
+	}
+	default { state_entry() { f(); } }
+OUTPUT:
+	f() {
+		string a = "one";
+		llOwnerSay(a);
+		a = "two";
+		llOwnerSay(a);
+	}
+	default { state_entry() { f(); } }
+RESULT:
+	one
+	two
+
+// The second store's RHS reads q, which is written between the declaration
+// and that store: transporting it to the declaration would read the old q.
+NAME:	no retry when the second RHS depends on a value written between
+INPUT:
+	f(integer p) {
+		integer q = p;
+		integer a;
+		a = 1;
+		++q;
+		a = q;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { f(4); } }
+OUTPUT:
+	f(integer p) {
+		integer q = p;
+		integer a = 1;
+		++q;
+		a = q;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { f(4); } }
+RESULT:
+	5
+
+// Same, for a global the intervening CALL writes -- invisible to a syntactic
+// scan, so the retry has to refuse any global read once a call has run.
+NAME:	no retry when a call between writes the global the RHS reads
+INPUT:
+	integer G = 1;
+	wr() { G = 99; }
+	f() {
+		integer a;
+		a = 0;
+		wr();
+		a = G;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { f(); } }
+OUTPUT:
+	integer G = 1;
+	wr() { G = 99; }
+	f() {
+		integer a = 0;
+		wr();
+		a = G;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { f(); } }
+RESULT:
+	99
+
+// A dead store whose RHS has a side effect is not a dead store: nothing folds
+// and nothing is dropped, so bump() still runs.
+NAME:	no fold at all when the first store has a side effect
+INPUT:
+	integer n;
+	integer bump() { ++n; return 7; }
+	f() {
+		integer a;
+		a = bump();
+		a = 2;
+		llOwnerSay((string)a + "/" + (string)n);
+	}
+	default { state_entry() { f(); } }
+OUTPUT:
+	integer n;
+	integer bump() { ++n; return 7; }
+	f() {
+		integer a;
+		a = bump();
+		a = 2;
+		llOwnerSay((string)a + "/" + (string)n);
+	}
+	default { state_entry() { f(); } }
+RESULT:
+	2/1
+
+// Likewise for a side-effecting initializer written as one.
+NAME:	no fold at all when the initializer has a side effect
+INPUT:
+	integer n;
+	integer bump() { ++n; return 7; }
+	f() {
+		integer a = bump();
+		a = 1;
+		a = 2;
+		llOwnerSay((string)a + "/" + (string)n);
+	}
+	default { state_entry() { f(); } }
+RESULT:
+	2/1
+
+// A conditional store is not "the next statement overwrites it": the
+// initializer is live on the not-taken path.
+NAME:	no retry into a conditional store
+INPUT:
+	f(integer c) {
+		string a;
+		a = "one";
+		if (c) {
+			a = "two";
+		}
+		llOwnerSay(a);
+	}
+	default { state_entry() { f(0); llOwnerSay("|"); f(1); } }
+OUTPUT:
+	f(integer c) {
+		string a = "one";
+		if (c) {
+			a = "two";
+		}
+		llOwnerSay(a);
+	}
+	default { state_entry() { f(0); llOwnerSay("|"); f(1); } }
+RESULT:
+	one
+	|
+	two
+
+// A store at the top of a loop body runs zero times when the loop does not,
+// so it cannot claim the initializer.
+NAME:	no retry into a loop-body store
+INPUT:
+	f(integer n) {
+		string a;
+		a = "z";
+		while (n-- > 0) {
+			a = "y";
+		}
+		llOwnerSay(a);
+	}
+	default { state_entry() { f(0); llOwnerSay("|"); f(1); } }
+OUTPUT:
+	f(integer n) {
+		string a = "z";
+		while (n-- > 0) {
+			a = "y";
+		}
+		llOwnerSay(a);
+	}
+	default { state_entry() { f(0); llOwnerSay("|"); f(1); } }
+RESULT:
+	z
+	|
+	y
+
+// A body with a jump is skipped whole: a backward edge re-enters the
+// declaration, which re-zeroes on every pass, so no store here is dead.
+NAME:	no fold in a body containing a jump
+INPUT:
+	f(integer n) {
+		string a;
+		a = "one";
+		@top;
+		a = "two";
+		if (n-- > 0) jump top;
+		llOwnerSay(a);
+	}
+	default { state_entry() { f(2); } }
+OUTPUT:
+	f(integer n) {
+		string a;
+		a = "one";
+		@ top;
+		a = "two";
+		if (n-- > 0) {
+			jump top;
+		}
+		llOwnerSay(a);
+	}
+	default { state_entry() { f(2); } }
+RESULT:
+	two
+
+// A $no_fold initializer that is overwritten before any read is DELETED, not
+// unwrapped -- the guarded expression leaves the tree with the dead store, so
+// no barrier is bypassed.  The surviving value is the last store's.
+NAME:	a dead $no_fold initializer is deleted by the retry
+INPUT:
+	f(integer p) {
+		integer a;
+		a = $no_fold(1 + 1);
+		a = p;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { f(5); } }
+OUTPUT:
+	f(integer p) {
+		integer a = p;
+		llOwnerSay((string)a);
+	}
+	default { state_entry() { f(5); } }
+RESULT:
+	5

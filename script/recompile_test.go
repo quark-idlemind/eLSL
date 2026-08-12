@@ -88,6 +88,24 @@ default { state_entry() { f(5); } }`,
 		name: "negated global integer constant",
 		src: `integer remoteChannel = 12345;
 default { state_entry() { llListen(-remoteChannel, "", llGetOwner(), ""); } }`,
+	}, {
+		// Two dead stores in a row used to converge one store per compile:
+		// ElideDeadInits folded the first into the declaration and never
+		// revisited that declaration, so pass one emitted
+		// `string blanks = "\n "; blanks = "";` and only pass two produced
+		// the `string blanks = "";` pass one owed.  The pass now retries a
+		// declaration after every successful fold.  C51.
+		name: "two dead stores in a row",
+		src: `f(integer n) {
+    string blanks;
+    blanks = "\n ";
+    blanks = "";
+    while (n-- > 0) {
+        blanks += "x";
+    }
+    llOwnerSay(blanks);
+}
+default { state_entry() { f(3); } }`,
 	}} {
 		t.Run(tt.name, func(t *testing.T) {
 			first := compileOnce(t, tt.name+".lsl", tt.src)

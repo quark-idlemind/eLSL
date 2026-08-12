@@ -17,6 +17,20 @@ package script
 //   - None of those referenced variables have been written in
 //     body.Statements[D+1 .. W-1]
 //
+// A successful fold is retried on the SAME declaration, because folding W into
+// D leaves D holding an initializer that a THIRD statement may in turn
+// overwrite before any read:
+//
+//	string b;  b = "\n ";  b = "";       // two dead stores in a row
+//
+// Folding the first store gives `string b = "\n "; b = "";`, which is the very
+// shape this pass exists to collapse -- and used to be left for a second
+// compile to find, one store per compile (C51).  Retrying costs nothing (each
+// fold removes a statement, so the retry loop is bounded by the body length)
+// and it is the same transform with the same guards, not a wider one: the
+// initializer being discarded on the second round is one this pass itself just
+// transported, so it is already known to be side-effect free.
+//
 // Bodies containing jump statements are skipped (as in MergeVars/ReorderDecls)
 // because a goto can bypass a declaration, invalidating the analysis.
 func (s *Script) ElideDeadInits() {
@@ -94,78 +108,92 @@ func elideDeadInitsBody(body *Block) bool {
 		if src == nil || src.IsParameter || src.Referenced || vd.StructName != "" {
 			continue
 		}
-		// Skip when D's initializer has side effects: removing it would drop
-		// a required evaluation (e.g. integer a = foo(); a = 6; must still
-		// call foo()).
-		if vd.Value != nil && hasSideEffect(vd.Value) {
-			continue
-		}
-
-		// Scan forward for the first read or write of src.Uid.
-		writtenSinceD := map[UniqueID]bool{}
-		callWroteGlobals := false
-		for wi := i + 1; wi < len(body.Statements); wi++ {
-			stmt := body.Statements[wi]
-			status := stmt.VariableStatus(src.Uid)
-			switch status {
-			case VIgnored:
-				// Accumulate writes made by this intermediate statement so
-				// isTransportable can verify W's RHS hasn't been invalidated.
-				// A call can write globals collectWriteTargets cannot see, so
-				// track those separately.
-				collectWriteTargets(stmt, writtenSinceD)
-				if !callWroteGlobals && stmtHasGlobalWritingCall(stmt) {
-					callWroteGlobals = true
-				}
-				continue
-
-			case VAssigned:
-				// First occurrence is a write-only assignment.  Only proceed
-				// when it is a direct body-level simple assignment:
-				//   src = rhs
-				was, ok3 := stmt.(*AStatement)
-				if !ok3 {
-					break
-				}
-				bin, ok4 := was.Node.(*Binop)
-				if !ok4 || bin.Op != '=' {
-					break
-				}
-				lv, ok5 := bin.Left.(*LValue)
-				if !ok5 || lv.Source != src {
-					break
-				}
-				rhs := bin.Right
-				// RHS with side effects cannot be moved to an earlier position
-				// (reordering may change observable behaviour).
-				if hasSideEffect(rhs) {
-					break
-				}
-				if !isTransportable(rhs, i, declIdx, writtenSinceD, callWroteGlobals) {
-					break
-				}
-				// Replace D's initializer with rhs and remove W.
-				vd.Value = rhs.Clone().(Expression)
-				body.Statements = append(
-					body.Statements[:wi],
-					body.Statements[wi+1:]...,
-				)
-				// Shift declIdx for declarations that were after wi.
-				for uid, idx := range declIdx {
-					if idx > wi {
-						declIdx[uid] = idx - 1
-					}
-				}
-				changed = true
-
-			default:
-				// VReferenced or VPartial: variable is read before it is
-				// unconditionally written; cannot elide the initializer.
-			}
-			break
+		// Keep folding into THIS declaration for as long as the statement
+		// that follows it is another dead store (C51).  Every round is a
+		// fresh, full analysis -- the forward scan, the writtenSinceD set and
+		// the side-effect check are all recomputed against the rewritten body
+		// -- so nothing is carried over from the previous fold.
+		for elideOneDeadInit(body, i, vd, src, declIdx) {
+			changed = true
 		}
 	}
 	return changed
+}
+
+// elideOneDeadInit performs at most one dead-init fold for the body-level
+// VariableDecl at body.Statements[declI] (vd, declaring src).  It returns true
+// if it folded a following store into vd and removed that store.
+func elideOneDeadInit(body *Block, declI int, vd *VariableDecl, src *Source, declIdx map[UniqueID]int) bool {
+	// Skip when D's initializer has side effects: removing it would drop
+	// a required evaluation (e.g. integer a = foo(); a = 6; must still
+	// call foo()).
+	if vd.Value != nil && hasSideEffect(vd.Value) {
+		return false
+	}
+
+	// Scan forward for the first read or write of src.Uid.
+	writtenSinceD := map[UniqueID]bool{}
+	callWroteGlobals := false
+	for wi := declI + 1; wi < len(body.Statements); wi++ {
+		stmt := body.Statements[wi]
+		switch stmt.VariableStatus(src.Uid) {
+		case VIgnored:
+			// Accumulate writes made by this intermediate statement so
+			// isTransportable can verify W's RHS hasn't been invalidated.
+			// A call can write globals collectWriteTargets cannot see, so
+			// track those separately.
+			collectWriteTargets(stmt, writtenSinceD)
+			if !callWroteGlobals && stmtHasGlobalWritingCall(stmt) {
+				callWroteGlobals = true
+			}
+			continue
+
+		case VAssigned:
+			// First occurrence is a write-only assignment.  Only proceed
+			// when it is a direct body-level simple assignment:
+			//   src = rhs
+			was, ok3 := stmt.(*AStatement)
+			if !ok3 {
+				return false
+			}
+			bin, ok4 := was.Node.(*Binop)
+			if !ok4 || bin.Op != '=' {
+				return false
+			}
+			lv, ok5 := bin.Left.(*LValue)
+			if !ok5 || lv.Source != src {
+				return false
+			}
+			rhs := bin.Right
+			// RHS with side effects cannot be moved to an earlier position
+			// (reordering may change observable behaviour).
+			if hasSideEffect(rhs) {
+				return false
+			}
+			if !isTransportable(rhs, declI, declIdx, writtenSinceD, callWroteGlobals) {
+				return false
+			}
+			// Replace D's initializer with rhs and remove W.
+			vd.Value = rhs.Clone().(Expression)
+			body.Statements = append(
+				body.Statements[:wi],
+				body.Statements[wi+1:]...,
+			)
+			// Shift declIdx for declarations that were after wi.
+			for uid, idx := range declIdx {
+				if idx > wi {
+					declIdx[uid] = idx - 1
+				}
+			}
+			return true
+
+		default:
+			// VReferenced or VPartial: variable is read before it is
+			// unconditionally written; cannot elide the initializer.
+			return false
+		}
+	}
+	return false
 }
 
 // collectWriteTargets records all variables written anywhere inside n into
