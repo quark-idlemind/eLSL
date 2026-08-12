@@ -28,13 +28,13 @@ Status values:
 | llAxes2Rot | Implemented | |
 | llAxisAngle2Rot | Implemented | In-world validated |
 | llBase64ToInteger | Implemented | Big-endian signed; 0 if >8 chars; in-world validated |
-| llBase64ToString | Implemented | |
+| llBase64ToString | Implemented | NOT the inverse of llStringToBase64: C0 controls other than tab/LF are scrubbed to '?', except in the final character; a trailing NUL terminates; in-world fuzzed |
 | llBreakAllLinks | Implemented | Delinks all children to own objects; PERMISSION_CHANGE_LINKS-gated; fires changed(CHANGED_LINK) (Category C) |
 | llBreakLink | Implemented | Delinks one prim to its own object (root promotes next); gated; fires changed(CHANGED_LINK) (Category C) |
 | llCSV2List | Implemented | |
 | llCastRay | Implemented | Geometric sphere cast against world objects; nearest-first hits (G18) |
 | llCeil | Implemented | |
-| llChar | Implemented | |
+| llChar | Implemented | U+FFFD for surrogates, out-of-range, U+FFFE and U+FFFF; "" for 0; in-world validated |
 | llClearCameraParams | Stub | No-op (G16) |
 | llClearExperience | Implemented | No-op (G22) |
 | llClearExperiencePermissions | Implemented | Revokes an agent's experience acceptance (G22) |
@@ -519,7 +519,7 @@ XP_ERROR (G22) |
 | llTriggerSound | Stub | No-op; sound not modeled (G4) |
 | llTriggerSoundLimited | Stub | No-op; sound not modeled (G4) |
 | llUnSit | Implemented | Stands the avatar up off this object (G12) |
-| llUnescapeURL | Implemented | Decodes %XX (case-insensitive), '+' kept literal; in-world validated |
+| llUnescapeURL | Implemented | Decodes %XX (case-insensitive), '+' kept literal; stops at a NUL; invalid UTF-8 becomes '?' per byte, but NO control scrub (unlike llBase64ToString); in-world fuzzed |
 | llUpdateCharacter | Stub | No-op; no navmesh (G21) |
 | llUpdateKeyValue | Implemented | Experience KV update/create (checked compare) via dataserver (G22) |
 | llVecDist | Implemented | |

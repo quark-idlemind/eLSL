@@ -1942,7 +1942,9 @@ an author whether they are looking at a stray paste or their own design.
 
 `$char(N)` predates `llChar` existing in LSL, and the two must agree: it
 folds to the UTF-8 encoding of code point `N`, yielding U+FFFD for a
-surrogate or an out-of-range value, exactly as `llChar` does.
+surrogate, an out-of-range value, or U+FFFE or U+FFFF, exactly as `llChar`
+does.  (Those last two are the only non-characters SL rewrites: `$char(0xFDD0)`
+and `$char(0x1FFFF)` come back unchanged.)
 
 Character zero is a compile error, in both spellings and in every mode:
 

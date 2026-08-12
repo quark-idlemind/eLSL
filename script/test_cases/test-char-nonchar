@@ -1,0 +1,73 @@
+// The two code points llChar rewrites -- C78.
+//
+// `llChar(n)` folds to a string literal, and the fold used Go's string(rune(n)),
+// which agrees with SL everywhere except U+FFFE and U+FFFF: SL returns U+FFFD for
+// those two, Go passes them through.  Folding therefore emitted a character the
+// script would never have seen at runtime.
+//
+// It is only those two.  U+FDD0, U+FDEF, U+1FFFE, U+1FFFF and U+10FFFE are all
+// returned unchanged, so this is not the Unicode non-character range and must not
+// be widened to it -- measured in world 2026-08-12, alongside the llBase64ToString
+// scrub that sent us looking.  Surrogates and out-of-range values were already
+// right, because Go replaces those too.
+//
+// The dual run is the point: RESULT compiles and runs the case twice, optimized and
+// not, so it fails if the fold and the simulator ever disagree about which code
+// point comes back.
+
+NAME:	U+FFFE and U+FFFF fold to U+FFFD, their neighbours do not
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llOrd(llChar(0xFFFE), 0));
+	        llOwnerSay((string)llOrd(llChar(0xFFFF), 0));
+	        llOwnerSay((string)llOrd(llChar(0xFFFD), 0));
+	        llOwnerSay((string)llOrd(llChar(0xFDD0), 0));
+	        llOwnerSay((string)llOrd(llChar(0xFDEF), 0));
+	        llOwnerSay((string)llOrd(llChar(0x1FFFE), 0));
+	        llOwnerSay((string)llOrd(llChar(0x10FFFE), 0));
+	    }
+	}
+RESULT:
+	65533
+	65533
+	65533
+	64976
+	65007
+	131070
+	1114110
+
+// A surrogate and an out-of-range value were never wrong, but nothing pinned them
+// either; they share the replacement and belong in the same table.
+NAME:	surrogates and out-of-range values still fold to U+FFFD
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llOrd(llChar(0xD800), 0));
+	        llOwnerSay((string)llOrd(llChar(0xDFFF), 0));
+	        llOwnerSay((string)llOrd(llChar(0x110000), 0));
+	        llOwnerSay((string)llOrd(llChar(-1), 0));
+	    }
+	}
+RESULT:
+	65533
+	65533
+	65533
+	65533
+
+// The runtime form goes through the simulator's LLChar rather than the fold, so it
+// says the same thing about the same two code points from the other side.
+NAME:	a runtime code point takes the same two exceptions
+INPUT:
+	default {
+	    state_entry() {
+	        integer n = $no_fold(0xFFFE);
+	        llOwnerSay((string)llOrd(llChar(n), 0));
+	        llOwnerSay((string)llOrd(llChar(n + 1), 0));
+	        llOwnerSay((string)llOrd(llChar(n - 46), 0));
+	    }
+	}
+RESULT:
+	65533
+	65533
+	65488

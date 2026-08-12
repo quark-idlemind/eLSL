@@ -742,6 +742,32 @@ The remaining fabel-review fixes (Bugs 1, 2, 4, 5, 6, 7, 9, 13-16; fixed
   see (an inlined argument) still folds, because a diagnostic that only fires
   with `-O` is the C13 shape.  (`test-charzero`)
 
+  The llChar fold spells the code point with Go's `string(rune(n))`, which
+  agrees with SL on surrogates and out-of-range values -- both sides give
+  U+FFFD -- but not on U+FFFE and U+FFFF, which SL also rewrites to U+FFFD and
+  Go passes through.  Folding those two emitted a character the running script
+  would never have produced, so they are special-cased to match.  Measured in
+  world 2026-08-12; it is exactly those two code points, and widening this to
+  the Unicode non-character range would be wrong -- U+FDD0, U+FDEF, U+1FFFE,
+  U+1FFFF and U+10FFFE all come back unchanged.  This is the same lesson as the
+  entry above, one function further along: the borrowed formula was right for
+  most of its domain, and a fold has to be right for all of it.
+  (`test-char-nonchar`)
+
+- **llBase64ToString is deliberately NOT folded, and should stay that way.**
+  It is not the inverse of llStringToBase64.  SL scrubs the decoded string of
+  the C0 controls XML cannot carry (tab and LF excepted, U+007F and the C1
+  controls unaffected) -- and the scrub loop stops one character short, so the
+  LAST character is never scrubbed: `llBase64ToString("AQ==")` is "\x01" while
+  `llBase64ToString("AQID")` is "??\x03".  Invalid UTF-8 becomes '?' too, by a
+  rule that differs from llUnescapeURL's for the same bytes.  A fold would have
+  to reproduce all of that, off-by-one included, and any drift is a miscompile;
+  the payload it could fold is also mostly unfoldable anyway, since
+  `stringLiteralSafe` refuses the tab and CR such a decode readily produces.
+  Measured in world 2026-08-12 (632 fuzz vectors, model fitted on half and
+  blind-predicted on the other half); the simulator implements it in
+  `simulator/lsl/string.go`, which is where the rules are written down.
+
 - **A string literal can hold a raw CR, and every re-emission must pass it
   through (C56, 2026-08-09).**  Measured in world: SL's compiler keeps a raw
   0x0D inside a literal ("a<CR>b" is three characters, base64 YQ1i) and keeps

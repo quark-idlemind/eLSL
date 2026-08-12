@@ -1,6 +1,10 @@
 package lsl
 
-import "testing"
+import (
+	"strconv"
+	"strings"
+	"testing"
+)
 
 // TestLLChar checks SL's llChar semantics, ground-truthed in-world (see
 // ../Fix-Plan.md item 2.3).
@@ -409,5 +413,344 @@ func TestSubstringCountOverflow(t *testing.T) {
 	}
 	if got := LLDeleteSubString("abc", 0, 0x7FFFFFFE); got != "" {
 		t.Errorf("DeleteSubString(0, MAX-1) = %q, want \"\"", got)
+	}
+}
+
+// ordsOf renders a string as its code points, the way llOrd would read it.
+func ordsOf(s String) string {
+	var b strings.Builder
+	for i, r := range []rune(string(s)) {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.Itoa(int(r)))
+	}
+	return b.String()
+}
+
+// TestBase64ToStringSemantics states each rule llBase64ToString follows, all
+// of them measured in-world 2026-08-12.  The headline is that this is NOT the
+// inverse of llStringToBase64: the decode scrubs the C0 controls that XML
+// cannot carry, and its scrub loop stops one character short, so whether a
+// byte survives depends on where in the string it sits.
+func TestBase64ToStringSemantics(t *testing.T) {
+	cases := []struct{ in, want, why string }{
+		{"SGVsbG8=", "72,101,108,108,111", "plain ASCII is untouched"},
+		{"AQ==", "1", "a lone control byte IS the last character: kept"},
+		{"QQE=", "65,1", "trailing control byte: kept"},
+		{"AQID", "63,63,3", "01 02 03: only the last one survives"},
+		{"QQIC", "65,63,2", "same byte, replaced at 1 and kept at 2"},
+		{"QQlB", "65,9,65", "tab is whitelisted anywhere"},
+		{"QQ1B", "65,63,65", "CR is not"},
+		{"f0E=", "127,65", "DEL is above the scrub range"},
+		{"wp9B", "159,65", "U+009F is a C1 control and is NOT scrubbed"},
+		{"QQAAQQ==", "65,63,63,65", "embedded NULs become '?' and do not truncate"},
+		{"QQA=", "65", "a trailing NUL escapes the scrub, then terminates"},
+		{"AA==", "", "so a lone NUL yields the empty string"},
+		{"7aCAQQ==", "63,63,63,65", "surrogate ED A0 80: one '?' per byte"},
+		{"9Y+/v0E=", "63,63,63,63,65", "F5 8F BF BF is out of range: per byte"},
+		{"wK9B", "63,65", "overlong C0 AF: a single '?'"},
+		{"4ICvQQ==", "63,65", "overlong E0 80 AF: a single '?'"},
+		{"4oJB", "63,65", "truncated E2 82: a single '?'"},
+		{"QcI=", "65,63", "invalid UTF-8 is replaced even at the end"},
+		{"8J+YgEE=", "128512,65", "astral characters survive"},
+		{"QfCfmIA=", "65,128512", "including as the final character"},
+	}
+	for _, c := range cases {
+		if got := ordsOf(LLBase64ToString(String(c.in))); got != c.want {
+			t.Errorf("LLBase64ToString(%q) = [%s], want [%s] -- %s", c.in, got, c.want, c.why)
+		}
+	}
+}
+
+// TestBase64ToStringInWorld replays fuzz vectors captured from Second Life
+// (2026-08-12: 480 random byte strings, of which these are the ones that
+// exercise the scrub or the UTF-8 repair, plus a sample of clean ones).  The
+// model these pin down was fitted on half the corpus and then predicted the
+// other half with no mismatches.
+func TestBase64ToStringInWorld(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"h7z/62U=", "63,63,63,63,101"},
+		{"hg==", "63"},
+		{"DImI", "63,63,63"},
+		{"KgcZ8gs=", "42,63,63,63,11"},
+		{"6qiQ84q/gA==", "43536,831424"},
+		{"Og==", "58"},
+		{"8aaAhOOoIg==", "417796,63,34"},
+		{"odLzAw==", "63,63,63,3"},
+		{"85Omm/OTnY7dug==", "866715,866126,1914"},
+		{"JQ==", "37"},
+		{"bMOJ", "108,201"},
+		{"zKJB8ouvng==", "802,65,572382"},
+		{"tQ4PCg==", "63,63,63,10"},
+		{"oBstB64H", "63,63,45,63,63,7"},
+		{"7YOW15I=", "53462,1490"},
+		{"xqQCJw==", "420,63,39"},
+		{"HdiKzKA=", "63,1546,800"},
+		{"G8257YCf", "63,889,53279"},
+		{"8oChl8yD3Zo=", "526423,771,1882"},
+		{"KDA=", "40,48"},
+		{"DqM=", "63,63"},
+		{"Jofm", "38,63,63"},
+		{"GA==", "24"},
+		{"Bg==", "6"},
+		{"Iw==", "35"},
+		{"6B7XBB5y", "63,63,63,63,63,114"},
+		{"xIAQdpc=", "256,63,118,63"},
+		{"xScSqA==", "63,39,63,63"},
+		{"87WUoA==", "1004832"},
+		{"8xKIo/OOoK4=", "63,63,63,63,845870"},
+		{"DuuvjQE=", "63,48077,1"},
+		{"HvSOnIg=", "63,1107720"},
+		{"hfA=", "63,63"},
+		{"Efs=", "63,63"},
+		{"FYzfrao=", "63,63,2029,63"},
+		{"ynT8", "63,116,63"},
+		{"WvmP", "90,63"},
+		{"Yg==", "98"},
+		{"cxVM", "115,63,76"},
+		{"3ZwcoaCR", "1884,63,63,63,63"},
+		{"9qaIgWE=", "63,63,63,63,97"},
+		{"7g==", "63"},
+		{"s/hE", "63,63,68"},
+		{"4oij85Wkow4=", "8739,874787,14"},
+		{"A6qMCA==", "63,63,63,8"},
+		{"5oOAUQ==", "24768,81"},
+		{"RKTa", "68,63,63"},
+		{"FAQ=", "63,4"},
+		{"8r6LoA==", "778976"},
+		{"3wMDiJWc", "63,63,63,63,63,63"},
+		{"ANYLNg==", "63,63,63,54"},
+		{"8qupqeWikvGUnYM=", "703081,22674,345923"},
+		{"rYtZ1M0X", "63,63,89,63,63,23"},
+		{"FKKFLg==", "63,63,63,46"},
+		{"hzHv4V7N", "63,49,63,63,94,63"},
+		{"/gM=", "63,3"},
+		{"1rU=", "1461"},
+		{"Gg==", "26"},
+		{"ORIY", "57,63,24"},
+		{"E/EXgg==", "63,63,63,63"},
+		{"aRCySPKg", "105,63,63,72,63"},
+		{"jEwX", "63,76,23"},
+		{"xqLwlqCx0bM=", "418,92209,1139"},
+		{"KBECEA==", "40,63,63,16"},
+		{"8Km5rg==", "171630"},
+		{"BIR7h8CU", "63,63,123,63,63"},
+		{"WgY0", "90,63,52"},
+		{"8q2//Q==", "63,63"},
+		{"aXHxqbOm", "105,113,433382"},
+		{"ZOgS7BI=", "100,63,63,63,18"},
+		{"74W/z50R", "61823,989,17"},
+		{"/54IklU=", "63,63,63,63,85"},
+		{"wg==", "63"},
+		{"8Jyd8w==", "63,63"},
+		{"NfYJpLg=", "53,63,9,63,63"},
+		{"AssZ", "63,63,25"},
+		{"pQ9zLg==", "63,63,115,46"},
+		{"dPug9QE=", "116,63,63,1"},
+		{"54ex", "29169"},
+		{"0rnq17c=", "1209,63,1527"},
+		{"BMA=", "63,63"},
+		{"AQy4yviq", "63,63,63,63,63"},
+		{"FesrpcW3", "63,63,43,63,375"},
+		{"yxrnClg=", "63,63,63,10,88"},
+		{"EQ==", "17"},
+		{"igr8Fhih", "63,10,63,63,63,63"},
+		{"8hwg/iM=", "63,63,32,63,35"},
+		{"EvKTqbLnt5Q=", "63,604786,32212"},
+		{"JAoPEyyk", "36,10,63,63,44,63"},
+		{"77Go1Ks=", "64616,1323"},
+		{"z6byo7qZzY4=", "998,671385,846"},
+		{"SPKRuKLxk5aG", "72,597538,341382"},
+		{"2Ex2", "63,76,118"},
+		{"81urEw==", "63,91,63,19"},
+		{"m9YM", "63,63,12"},
+		{"Fxn0VA==", "63,63,63,84"},
+		{"DgVOoIE=", "63,63,78,63,63"},
+		{"qQ==", "63"},
+		{"yPOKFL2x", "63,63,63,63,63"},
+		{"348xx7M=", "1999,49,499"},
+		{"6bio", "40488"},
+		{"JxI=", "39,18"},
+		{"8buhlt6fcA==", "505942,1951,112"},
+		{"ipkUZw==", "63,63,63,103"},
+		{"u4g9WzOq", "63,63,61,91,51,63"},
+		{"Agg=", "63,8"},
+		{"Aa8=", "63,63"},
+		{"wrnUn/Glk4U=", "185,1311,414917"},
+		{"TK/klZ8=", "76,63,17759"},
+		{"3Ku3pJ8=", "1835,63,63,63"},
+		{"6KUg8Li3ow==", "63,32,232931"},
+		{"842DuOulsA==", "839928,47472"},
+		{"ruN5Bg==", "63,63,121,6"},
+		{"ChKM", "10,63,63"},
+		{"p8ltFa4=", "63,63,109,63,63"},
+		{"HVk=", "63,89"},
+		{"W68=", "91,63"},
+		{"uuc=", "63,63"},
+		{"0+EJqA==", "63,63,9,63"},
+		{"cmyejQ==", "114,108,63,63"},
+		{"0po=", "1178"},
+		{"+xLV", "63,63,63"},
+		{"SciY55aY", "73,536,30104"},
+		{"ExLn8g==", "63,63,63,63"},
+		{"FhWsHx8R", "63,63,63,63,63,17"},
+		{"FxcNLA==", "63,63,63,44"},
+		{"CA+Kgnc=", "63,63,63,63,119"},
+		{"826iovC1h4su", "63,110,63,63,217547,46"},
+		{"wu0=", "63,63"},
+		{"qg==", "63"},
+		{"7Ya186CktQ==", "53685,919861"},
+		{"T5+Oza7ytYa9", "79,63,63,878,741821"},
+		{"ye/XrOOvlg==", "63,63,1516,15318"},
+		{"jTP5FQ==", "63,51,63,21"},
+		{"wXoA", "63,122"},
+		{"b+aUtPSH07A=", "111,25908,63,1264"},
+		{"CxMU", "63,63,20"},
+		{"TLI=", "76,63"},
+		{"GrK/CQ==", "63,63,63,9"},
+		{"CqOK", "10,63,63"},
+		{"/8Cqqw==", "63,63,63"},
+		{"7CEn/w==", "63,33,39,63"},
+		{"7hNu", "63,63,110"},
+		{"p64dAg==", "63,63,63,2"},
+		{"JuqhovCWork=", "38,43106,92345"},
+		{"5Zkw", "63,48"},
+		{"FhPhvqE=", "63,63,8097"},
+		{"VUTniq4=", "85,68,29358"},
+		{"FjKY", "63,50,63"},
+		{"3J++", "1823,63"},
+	}
+	for _, c := range cases {
+		if got := ordsOf(LLBase64ToString(String(c.in))); got != c.want {
+			t.Errorf("LLBase64ToString(%q) = [%s], want [%s]", c.in, got, c.want)
+		}
+	}
+}
+
+// TestUnescapeURLUTF8 covers the other decoder.  llUnescapeURL shares the
+// UTF-8 repair but NOT the control scrub, and it counts a bad sequence
+// differently: one '?' per byte where llBase64ToString collapses a truncated
+// or overlong sequence to one.  Both halves are measured (2026-08-12).
+func TestUnescapeURLUTF8(t *testing.T) {
+	cases := []struct{ in, want, why string }{
+		{"%01A", "1,65", "no control scrub here, unlike llBase64ToString"},
+		{"A%01", "65,1", "at either end"},
+		{"%00A", "", "a decoded NUL still terminates (D27)"},
+		{"%FFA", "63,65", "but invalid UTF-8 is still replaced"},
+		{"%C3%A9A", "233,65", "well-formed UTF-8 decodes"},
+	}
+	for _, c := range cases {
+		if got := ordsOf(LLUnescapeURL(String(c.in))); got != c.want {
+			t.Errorf("LLUnescapeURL(%q) = [%s], want [%s] -- %s", c.in, got, c.want, c.why)
+		}
+	}
+}
+
+// TestUnescapeURLInWorld replays the llUnescapeURL fuzz vectors.
+func TestUnescapeURLInWorld(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"%B0%92%B9", "63,63,63"},
+		{"%93%BE%B2%11%62", "63,63,63,17,98"},
+		{"%DE%F2", "63,63"},
+		{"%E4", "63"},
+		{"%89", "63"},
+		{"%FF%DB%00%CF%0C%60", "63,63"},
+		{"%0F%AD%F3%DE", "15,63,63,63"},
+		{"%B8%0B", "63,11"},
+		{"%A3%EC%66%21%3B", "63,63,102,33,59"},
+		{"%48%0B%0A%0E%13", "72,11,10,14,19"},
+		{"%CE%58%F0%B0%AC%87%EF%99%8D", "63,88,199431,63053"},
+		{"%E9%40%03%83%04%E5", "63,64,3,63,4,63"},
+		{"%A9%FE%18%9B%11%40", "63,63,24,63,17,64"},
+		{"%3E%F2%AA%8F%B8%DE%24", "62,697336,63,36"},
+		{"%FA%A8", "63,63"},
+		{"%FD", "63"},
+		{"%E2%88%A3%F3%95%A4%A3%0E", "8739,874787,14"},
+		{"%26%EA%A1%A2%F0%96%A2%B9", "38,43106,92345"},
+		{"%99%05", "63,5"},
+		{"%45", "69"},
+		{"%D7%1B%6D%C7%FF", "63,27,109,63,63"},
+		{"%E1%B3%F6%00", "63,63,63"},
+		{"%27%AC%28", "39,63,40"},
+		{"%F1%7E%98%A9%4A", "63,126,63,63,74"},
+		{"%DA%B8%48%D3%02", "1720,72,63,2"},
+		{"%3A%BB%09%BF%0E%13", "58,63,9,63,14,19"},
+		{"%5B%CA%9F", "91,671"},
+		{"%5B%E4%82%89", "91,16521"},
+		{"%BF%73", "63,115"},
+		{"%84", "63"},
+		{"%E2%A0%9D%CF%89", "10269,969"},
+		{"%0C%8D%BB", "12,63,63"},
+		{"%F0%98%A9%B4%D4%A4%D7%A1", "100980,1316,1505"},
+		{"%B0%12%01%E8%AF%0B", "63,18,1,63,63,11"},
+		{"%EB%8D%A3%ED%9C%83%EF%C5%A2", "45923,55043,63,354"},
+		{"%CC%A2%41%F2%8B%AF%9E", "802,65,572382"},
+		{"%47%B2", "71,63"},
+		{"%F7%FD%88%0C%DF", "63,63,63,12,63"},
+		{"%08%3A%2D%C7", "8,58,45,63"},
+		{"%C3%A0", "224"},
+		{"%CB%94%F1%A2%B1%9B", "724,404571"},
+		{"%A0%04%16%F9", "63,4,22,63"},
+		{"%EF%B1%A8%D4%AB", "64616,1323"},
+		{"%E6%B6%A4%D1%73%D2%B0", "28068,63,115,1200"},
+		{"%E7%80%91%EB%BE%96", "28689,49046"},
+		{"%51%67%C3%91%FF%0C", "81,103,209,63,12"},
+		{"%F3%77%17%07", "63,119,23,7"},
+		{"%8A%19", "63,25"},
+		{"%7F%92%95%5A", "127,63,63,90"},
+		{"%DE", "63"},
+		{"%18%F2%A0%B3%B9", "24,658681"},
+		{"%A4", "63"},
+		{"%F3%AB%EC%75%F6%14", "63,63,63,117,63,20"},
+		{"%4F%AB", "79,63"},
+		{"%C6%4C%0F%B3%97%11", "63,76,15,63,63,17"},
+		{"%EF%1D%83", "63,29,63"},
+		{"%ED%9D%89%B8%83%92", "55113,63,63,63"},
+		{"%AE%2D%00%0F%39%F2", "63,45"},
+		{"%F6%E1%F2", "63,63,63"},
+		{"%68", "104"},
+	}
+	for _, c := range cases {
+		if got := ordsOf(LLUnescapeURL(String(c.in))); got != c.want {
+			t.Errorf("LLUnescapeURL(%q) = [%s], want [%s]", c.in, got, c.want)
+		}
+	}
+}
+
+// TestBase64ToStringCorners covers the cases the random fuzz did not reach:
+// the obsolete 5- and 6-byte lead forms, and NUL next to a scrubbed control.
+// All measured in-world 2026-08-12.
+func TestBase64ToStringCorners(t *testing.T) {
+	cases := []struct{ in, want, why string }{
+		{"+IiAgIBB", "63,63,63,63,63,65", "complete 5-byte form: one '?' per byte"},
+		{"/ISAgICAQQ==", "63,63,63,63,63,63,65", "complete 6-byte form likewise"},
+		{"AAA=", "63", "00 00: the first is scrubbed, the last terminates"},
+		{"AQA=", "63", "01 00: scrubbed, then terminated"},
+		{"AQIA", "63,63", "01 02 00: both scrubbed, then terminated"},
+		{"AAE=", "63,1", "00 01: scrubbed NUL, kept trailing control"},
+	}
+	for _, c := range cases {
+		if got := ordsOf(LLBase64ToString(String(c.in))); got != c.want {
+			t.Errorf("LLBase64ToString(%q) = [%s], want [%s] -- %s", c.in, got, c.want, c.why)
+		}
+	}
+}
+
+// TestLLCharNonCharacters pins the two code points SL rewrites to U+FFFD but
+// Go does not, and the neighbours it leaves alone (in-world 2026-08-12).
+func TestLLCharNonCharacters(t *testing.T) {
+	cases := []struct {
+		n    Integer
+		want rune
+	}{
+		{0xFFFD, 0xFFFD}, {0xFFFE, 0xFFFD}, {0xFFFF, 0xFFFD},
+		{0xFDD0, 0xFDD0}, {0xFDEF, 0xFDEF},
+		{0x1FFFE, 0x1FFFE}, {0x1FFFF, 0x1FFFF}, {0x10FFFE, 0x10FFFE},
+	}
+	for _, c := range cases {
+		if got := ordsOf(LLChar(c.n)); got != strconv.Itoa(int(c.want)) {
+			t.Errorf("LLChar(%#x) = [%s], want [%d]", c.n, got, c.want)
+		}
 	}
 }

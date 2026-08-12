@@ -22,9 +22,17 @@ func LLStringLength(s String) Integer {
 // point.  SL returns the empty string for 0 (not a 1-char NUL string), and
 // U+FFFD for surrogates and out-of-range values -- which is exactly what
 // Go's string(rune(n)) already produces.
+//
+// U+FFFE and U+FFFF are the exception: SL folds those two to U+FFFD as well,
+// where Go passes them through.  It is only those two -- U+FDD0, U+FDEF,
+// U+1FFFE, U+1FFFF and U+10FFFE are all returned unchanged, so this is not a
+// general non-character rule (measured in-world 2026-08-12).
 func LLChar(n Integer) String {
 	if n == 0 {
 		return ""
+	}
+	if n == 0xFFFE || n == 0xFFFF {
+		return "�"
 	}
 	return String(string(rune(n)))
 }
@@ -230,8 +238,98 @@ func LLStringToBase64(s String) String {
 	return String(result.String())
 }
 
+// LLBase64ToString decodes base64 and interprets the bytes as UTF-8.  It is
+// NOT the inverse of LLStringToBase64: SL scrubs the result of the characters
+// XML cannot carry, so a payload holding any C0 control other than tab or LF
+// does not survive the round trip (measured 2026-08-12).
+//
+// The scrub has an off-by-one that is part of the observable behavior: it
+// stops one character short, so the LAST character is never scrubbed.
+// llBase64ToString("AQ==") is "\x01" while llBase64ToString("AQID") is
+// "??\x03" -- the same byte, replaced or not depending on where it sits.
+// A trailing NUL survives the scrub and then terminates the string, so
+// "QQA=" (41 00) has length 1 and "AA==" (00) is empty.
 func LLBase64ToString(s String) String {
-	return String(string(base64DecodeBytes(string(s))))
+	r := []rune(utf8Repair(base64DecodeBytes(string(s)), true))
+	for i := 0; i+1 < len(r); i++ {
+		if r[i] < 0x20 && r[i] != '\t' && r[i] != '\n' {
+			r[i] = '?'
+		}
+	}
+	if n := len(r); n > 0 && r[n-1] == 0 {
+		r = r[:n-1]
+	}
+	return String(r)
+}
+
+// utf8Repair decodes raw bytes the way SL's string builtins do, with '?'
+// standing in for whatever is not well-formed UTF-8.  SL's decoder still
+// recognizes the obsolete 5- and 6-byte lead forms (F8-FB, FC-FD), which
+// matters only for how many bytes a bad sequence swallows.
+//
+// The two callers disagree about how many '?' an invalid sequence costs.  This
+// is measured, not derived -- 632 in-world fuzz vectors, 2026-08-12:
+//
+//	                       llBase64ToString    llUnescapeURL
+//	truncated sequence     one '?'             one '?' per byte
+//	overlong sequence      one '?'             one '?' per byte
+//	surrogate, > 10FFFF    one '?' per byte    one '?' per byte
+//	stray continuation     one '?'             one '?'
+//
+// collapse selects the llBase64ToString column.
+func utf8Repair(b []byte, collapse bool) string {
+	var out []rune
+	for i := 0; i < len(b); {
+		c := b[i]
+		if c < 0x80 {
+			out = append(out, rune(c))
+			i++
+			continue
+		}
+		need, cp, min := utf8Lead(c)
+		if need == 0 { // stray continuation, FE or FF
+			out = append(out, '?')
+			i++
+			continue
+		}
+		k := 0
+		for k < need && i+1+k < len(b) && b[i+1+k]&0xC0 == 0x80 {
+			cp = cp<<6 | rune(b[i+1+k]&0x3F)
+			k++
+		}
+		bad := k < need || cp < min // truncated or overlong
+		switch {
+		case bad && collapse:
+			out = append(out, '?')
+		case bad, cp > 0x10FFFF, cp >= 0xD800 && cp <= 0xDFFF:
+			for j := 0; j <= k; j++ {
+				out = append(out, '?')
+			}
+		default:
+			out = append(out, cp)
+		}
+		i += 1 + k
+	}
+	return string(out)
+}
+
+// utf8Lead splits a UTF-8 lead byte into the number of continuation bytes it
+// announces, the code-point bits it carries, and the smallest code point that
+// is not overlong at that length.  need is 0 for a byte that cannot lead.
+func utf8Lead(c byte) (need int, cp rune, min rune) {
+	switch {
+	case c >= 0xC0 && c <= 0xDF:
+		return 1, rune(c & 0x1F), 0x80
+	case c >= 0xE0 && c <= 0xEF:
+		return 2, rune(c & 0x0F), 0x800
+	case c >= 0xF0 && c <= 0xF7:
+		return 3, rune(c & 0x07), 0x10000
+	case c >= 0xF8 && c <= 0xFB: // obsolete 5-byte form
+		return 4, rune(c & 0x03), 0x200000
+	case c >= 0xFC && c <= 0xFD: // obsolete 6-byte form
+		return 5, rune(c & 0x01), 0x4000000
+	}
+	return 0, 0, 0
 }
 
 const b64chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -332,6 +430,10 @@ func LLEscapeURL(src String) String {
 // LLUnescapeURL reverses LLEscapeURL: each %XX (case-insensitive hex) becomes
 // its byte; every other character (including '+') is left as-is, and the result
 // is interpreted as UTF-8 (in-world confirmed: "a+b" stays "a+b").
+//
+// Bytes that are not well-formed UTF-8 become '?', one per byte -- but unlike
+// llBase64ToString this function does NOT scrub control characters, so
+// llUnescapeURL("%01A") really is "\x01A" (measured 2026-08-12).
 func LLUnescapeURL(src String) String {
 	str := string(src)
 	var b []byte
@@ -366,7 +468,7 @@ func LLUnescapeURL(src String) String {
 		b = append(b, str[i])
 		i++
 	}
-	return String(b)
+	return String(utf8Repair(b, false))
 }
 
 func hexNibble(c byte) int {

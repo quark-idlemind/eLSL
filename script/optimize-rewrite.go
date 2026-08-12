@@ -1394,6 +1394,14 @@ func foldConstCall(call *Call) bool {
 			// SL returns the empty string, not a 1-char NUL string.
 			return foldToString(call, "")
 		}
+		if n == 0xFFFE || n == 0xFFFF {
+			// SL folds these two to U+FFFD, as it does surrogates and
+			// out-of-range values; Go's string(rune(n)) passes them
+			// through, which would have made this fold a miscompile.
+			// Only these two -- U+FDD0 and U+1FFFF come back unchanged
+			// (measured in-world 2026-08-12).
+			return foldToString(call, "�")
+		}
 		return foldToString(call, string(rune(n)))
 	case "llOrd":
 		if len(call.Parameters) != 2 {
