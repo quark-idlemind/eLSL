@@ -130,8 +130,9 @@ NAME:	negated container nested in a non-constant expression
 // the negative zero survives the multiply -- SL multiplies -0.0 by 1.0 to
 // -0.0 -- which is also what keeps the case honest about the sign.  The
 // unsigned component spelling in the OUTPUT is the existing integer-narrowing
-// choice, not this fold's: `<0.0,-1.0,-2.0>` prints the same way today.
-// Measured in world: this line says <-0.00000, -1.00000, -2.00000>.
+// choice, not this fold's: `<0.0,-1.0,-2.0>` prints the same way today, and
+// the negative zero keeps the cast spelling every other negative float gets in
+// a body.  Measured in world: this line says <-0.00000, -1.00000, -2.00000>.
 INPUT:
 	default {
 	    state_entry() {
@@ -141,7 +142,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        llOwnerSay((string)(<-0.0, 4294967295, 4294967294> * 1.0));
+	        llOwnerSay((string)(<((float)-0.0), 4294967295, 4294967294> * 1.0));
 	    }
 	}
 RESULT:

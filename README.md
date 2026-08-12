@@ -2668,6 +2668,12 @@ Negative float literals are emitted as `((float)-x)` rather than `-x`.
 In Mono bytecode, this form saves one byte per occurrence because the Mono
 runtime encodes the typecast form more compactly than the unary-minus form.
 
+A NEGATIVE ZERO counts as negative here -- the test is the sign bit, not
+`x < 0` -- so `-0.0` gets the same spelling and the same saving.  The cast
+preserves the sign: `((float)-0.0)` prints `-0.000000`, and `llAtan2` against
+it returns `-3.141593` where `+0.0` returns `3.141593`.  A global initializer
+keeps the plain `-0.0`, since a cast is a syntax error there.
+
 ### Linkset Data Write Optimization
 
 | Original                              | Optimized                         |

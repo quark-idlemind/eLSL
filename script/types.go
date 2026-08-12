@@ -987,7 +987,22 @@ func (f *FloatConstant) String() string {
 		}
 		return `(float)"nan"`
 	}
-	if f.Val < 0 {
+	if math.Signbit(f.Val) {
+		// Signbit, not `f.Val < 0`, so a NEGATIVE ZERO takes this arm too.  It
+		// is a negative float in every way that matters here: it needs the
+		// minus printed, and it pays the same Mono byte for the bare spelling
+		// that every other negative does.  `f.Val < 0` is false for -0.0, so
+		// it used to fall through to formatFloat, which prints "-0.0"
+		// correctly but one byte dearer than it needs to.  The NaN arm above
+		// already tests Signbit, for the same reason: a sign bit that survives
+		// into the output is a sign bit the spelling has to carry.
+		//
+		// `((float)-0.0)` really does preserve the sign -- verified in world
+		// rather than assumed, since the sign being observable is the whole
+		// reason it matters: `float f2 = ((float)-0.0);` gives "-0.000000"
+		// through llList2CSV and through (string), and
+		// `<((float)-0.0), 1.0, 2.0>` prints "<-0.00000, 1.00000, 2.00000>".
+		//
 		// `((float)-x)` is one Mono byte cheaper than `-x`, but a cast is not
 		// legal in a global initializer -- SL answers `float A = ((float)-2.5);`
 		// with "Syntax error".  Fall back to the plain literal there.

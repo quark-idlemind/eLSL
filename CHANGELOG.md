@@ -239,6 +239,16 @@ SL's own compiler, turned out to be wrong.
   `<0,1,2>` would give `+0.0`.  Componentwise negation, the negative zero, and
   the rotation form were all measured in world.
 
+- **A negative zero is spelled like every other negative float.**  In a
+  function body a negative float is emitted as `((float)-x)`, one Mono byte
+  cheaper than `-x`, but the test was `f.Val < 0` -- false for `-0.0` -- so a
+  negative zero fell through to the plain spelling and paid the byte.
+  `math.Signbit` is the test now, as the NaN case beside it already used.  The
+  cast preserves the sign, verified in world rather than assumed:
+  `((float)-0.0)` prints `-0.000000` through `(string)` and `llList2CSV`, and
+  `llAtan2` against it is `-3.141593`.  A global initializer keeps the plain
+  spelling, because a cast is a syntax error there.
+
 - **`#pragma print-call-tree` prints one order.**  The tree is sorted
   case-insensitively, so two functions differing only in case compare EQUAL, and
   the tie was settled by the order the names came out of a map -- different on

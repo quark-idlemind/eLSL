@@ -66,3 +66,50 @@ INPUT:
 	}
 RESULT:
 	-2.500000 -0.125000 0.312500
+
+NAME:	a negative ZERO takes the cast spelling too, in a body
+// The gate is math.Signbit, not `f.Val < 0`, which is false for -0.0 -- so a
+// negative zero used to fall through to the plain "-0.0" spelling and pay the
+// Mono byte the cast form saves.  The NaN arm a few lines above already tested
+// Signbit for the same reason: a sign bit that survives into the output is a
+// sign bit the spelling has to carry.
+//
+// The cast is safe here because it preserves the sign, verified in world
+// rather than assumed (the sign being observable is the entire point):
+// `((float)-0.0)` prints "-0.000000" through llList2CSV and through (string),
+// llAtan2 against it is -3.141593 where +0.0 gives 3.141593, and
+// `<((float)-0.0), 1.0, 2.0>` prints "<-0.00000, 1.00000, 2.00000>".
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = -<0.0, 1.0, 2.0>;
+	        llOwnerSay(llList2CSV([v.x]));
+	        llOwnerSay((string)llAtan2(v.x, -1.0));
+	        llOwnerSay((string)v);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)(((float)-0.0))));
+	        llOwnerSay("-3.141593");
+	        llOwnerSay("<-0.00000, -1.00000, -2.00000>");
+	    }
+	}
+RESULT:
+	-0.000000
+	-3.141593
+	<-0.00000, -1.00000, -2.00000>
+
+NAME:	a negative ZERO global keeps the plain spelling
+// The other half of this file's rule: a cast is a syntax error in a global
+// initializer, so the emitGlobalInit arm still prints "-0.0" there.  The
+// global has to be written somewhere or it folds away before it is emitted.
+INPUT:
+	float Z = -0.0;
+	default {
+	    state_entry() { llOwnerSay(llList2CSV([Z])); }
+	    changed(integer c) { Z = 1.0; llOwnerSay(llList2CSV([Z])); }
+	}
+RESULT:
+	-0.000000
