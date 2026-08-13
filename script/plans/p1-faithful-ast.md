@@ -684,6 +684,40 @@ the same 10-line paren effect U1 saw, and diff that count deliberately.
 
 ## U2.  Item 1: parentheses around a numeric literal are preserved
 
+**DONE 2026-08-13, eLSL 084deee.**  Landed as U2.3 describes, one grammar line.
+Three corrections, none of which changed the unit:
+
+  - **U2.4's byte-identity worry does not materialise**, because it was predicated
+    on the plan's version of U1.  U1 as landed has no float arm in `Rewrite` and
+    `FoldNegatedLiterals` switches on the bare `t.Right`; `unwrapCompound` removes
+    the wrapper and the fold still completes.  This settles an open question from
+    U1: **`FoldNegatedLiterals` must NOT acquire an `unwrapExpr`.**
+  - **U1.7 predicted U2 would widen U1's 10-line paren effect.  It shrank it** --
+    5 lines, +5 parens.  A parenthesised bare numeric literal is rare in real
+    source; almost every source paren already wrapped a non-literal and already
+    built a `*CompoundExpression`.  Neither named `isConstant` short-circuit broke.
+  - `(integer)((5))` emits `(integer)(5)`, not `(integer)((5))`: the typecast
+    production does not represent its own parens, so one layer is a pre-existing
+    printer loss unrelated to U2 (before U2 it emitted `(integer)5`).
+
+**A trap this left, for whoever touches the global path:** `integer a = -(5);`
+now emits `4294967291` where between U1 and U2 it emitted `-5`, because
+`negatedGlobalLiteral` tests the BARE operand and a wrapped literal falls through
+to `constEval`.  Legal, means -5, zero corpus occurrences.  **Do not fix it by
+widening that test to look through the wrapper** -- emitting `-(5)` at file scope
+is a syntax error at upload.  The only correct fix strips the wrapper and keeps
+the `Prefix`, and it needs section 1.3's probes re-run.  The plausible real shape
+is `integer a = -(SOME_CONST);`.
+
+**Two facts for every later unit:**
+
+  - **`LSLParse.Parse` runs `optimize()` before returning**, so a unit whose
+    deliverable is a PARSE tree must drive `newLexer` + `lex.parse()` and read
+    `lex.script`.  `parenkept_test.go` is the worked example.
+  - **`lslcomp` writes `<base>.out` beside its input**, so probing a file named
+    `*.out` makes it clobber its own input and every row reads
+    `(0, 0) : ERROR : Syntax error`.  Name emitted probe files `*.lsl`.
+
 ### U2.1 Decision, already made
 
 **Parentheses are PRESERVED.**  They are part of what the author wrote.  That
