@@ -1089,6 +1089,35 @@ while reviewing a user script; regression: `test-inline-deadstore-cost`.
 Lesson: any new traversal that reads `Binop.Left`/`Right` must handle the
 nil-operand (elided-store) shape, exactly as the display/type methods do.
 
+### String-literal storage is a per-SCRIPT cost and must stay out of the per-function model (C61)
+
+A string literal's characters are not in the method body.  The body holds a
+5-byte `ldstr` token; the characters live once per assembly in the PE
+user-string heap, and **identical literals intern to one blob** (measured:
+`LOCAL/autobench-survey` share-literal series, re-confirmed live in S17).  So the
+storage cost is per DISTINCT literal per SCRIPT, and `CILScriptCost` charges it
+there (`cilStringHeap`, reported as `ScriptCILCost.UserStrings`); `exprCost` and
+`CILFunctionCost` keep charging only the `ldstr`.
+
+The natural-looking alternative -- charge `2*len+2` in `exprCost`, where the
+literal is -- is a correctness bug in the cost model, not just an inaccuracy.
+`shouldAutoInline` duplicates a callee body at *n* call sites and compares
+`N*(C-I)` against `D`; every literal in that body is duplicated too, and then
+interns straight back down to one blob, so the duplication costs nothing.  A
+per-occurrence term would price *n* copies of one literal as *n* times its
+storage and turn `shouldAutoInline` against exactly the string-heavy wrappers
+that inline best.  The same reasoning bans it from `InlineCodeSize`.
+
+Invariant to preserve: **nothing in `CILCost` (the per-function struct) may
+depend on the LENGTH of a string literal**, only on the number of `ldstr`s.
+Regression: `TestCILFunctionCostIgnoresLiteralLength` compares a 4-character
+against a 32-character literal in the same function shape.
+
+The inverse is an optimizer fact worth remembering: two occurrences of one
+literal cost what one costs, so a pass that rewrites a shared literal into two
+different ones -- or that declines to unify two equal ones -- is trading 2 bytes
+per character.
+
 ### Substituting a return expression into a for clause is per-element, not per-slot
 
 `autoSubstituteExpr` handles the simple inline strategy: the callee body is a

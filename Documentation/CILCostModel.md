@@ -169,6 +169,63 @@ Bottom line: absolute totals from this model read below an `autobench -1`
 measurement by these one-time amounts, but **deltas are accurate**, which is what
 the model is for.  Validate cost-rule changes against copy mode, not padding mode.
 
+## The user-string heap: a per-SCRIPT term (C61)
+
+`exprCost` charges a string literal 5 bytes, for the `ldstr` -- and that really is
+all a literal costs *in the method body*.  The characters live once per assembly
+in the PE user-string heap (`#US`), as a blob of a compressed-integer length
+prefix, the UTF-16 code units, and one terminal byte (ECMA-335 II.24.2.4):
+
+```
+literal storage = prefix(2*units+1) + 2*units + 1   == 2*units + 2 for units <= 63
+```
+
+`ScriptCILCost.UserStrings` (`cilStringHeap` in `cilcost.go`) charges that once
+for each DISTINCT literal in the script, and `#pragma show-savings` prints it as
+a `Strings:` line.  Identical literals **intern** to one blob, which is what
+makes the term script-wide.
+
+**Where the coefficient comes from.**  Two differential measurements, each
+holding the whole probe constant and varying only whether the literal is the
+same in every autobench copy (interned, marginal cost 0) or distinct per copy
+(`LOCAL/autobench-survey`, share-literal series, copy mode, padding 389):
+
+| probe | shared | distinct | difference | `2*units+2` |
+|-------|-------:|---------:|-----------:|------------:|
+| `string sCNT="AAAA";`    |  48 | 58  | 10 | 10 |
+| `string sCNT="A"x32;`    | 104 | 170 | 66 | 66 |
+
+Residual 0 at both.  S17 re-measured the 4-character case live in a different
+shape (`f_CNT(){string x; x="skkk";}` 49 vs `x="sCNT";` 59) and again got 10.
+The slope of 2 bytes per code unit is pinned over 4..32 units; `2*units+1` would
+be one byte low at both lengths and `2*units` two bytes low.  (C61 filed the
+term as `2*len+1`, from S10's *model residual* of 59-vs-50 on a shape the model
+already read one byte high; the shared-vs-distinct differential is the cleaner
+estimator and says `2*len+2`, which is also exactly what the file format
+predicts.)
+
+Not measured, taken from the storage format: the 2- and 4-byte length prefixes
+(no probe used a literal longer than 32 characters); the empty string costing
+nothing (`#US` always opens with an empty blob at offset 0 that every
+`ldstr ""` points at); and the unit being the UTF-16 **code unit**, so a non-BMP
+rune is a surrogate pair and costs 4 -- every probe was ASCII, where code units
+and characters agree.
+
+**Distinctness is by DECODED value.**  The interning key is what the emitted
+assembly holds, not the source spelling: `"\t"` and four spaces are the same
+four characters to SL (a tab in a literal is four spaces, C56), `"\n"` is one
+character and not two, and two spellings that decode alike share one blob.
+Decoding is also what makes the length right -- escaped source text is longer
+than the string it denotes.
+
+**Why it is not in `CILFunctionCost`** -- see the matching entry in
+`OptimizerSafety.md`: charging per occurrence would invent a per-copy cost that
+interning does not levy and would bias `shouldAutoInline` against string-heavy
+helpers.  Confirmed empirically: adding the term changed the compiled output of
+**0 of 440** corpus scripts (`/Users/claude/src.lsl`), i.e. no inline decision
+moved; under `show-savings` all 378 that produce costs differ only in the
+`Strings:` and `Total:` lines.
+
 ## Validation procedure
 
 Whenever you change a cost rule in `cilcost.go`, validate both halves before

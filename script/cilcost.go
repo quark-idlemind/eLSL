@@ -3,6 +3,7 @@ package script
 import (
 	"fmt"
 	"io"
+	"unicode/utf16"
 )
 
 // CILCost holds the estimated CIL cost of a single user-defined function.
@@ -204,7 +205,12 @@ func (ctx *cilCostCtx) exprCost(e Expression) int {
 		return 9 // ldc.r8 (64-bit double)
 
 	case *StringConstant, *StringLiteral:
-		return 5 // ldstr
+		// ldstr <token>.  The characters themselves are NOT here: they live
+		// once per script in the PE user-string heap, charged by
+		// cilStringHeap from CILScriptCost.  Charging them here would invent
+		// a per-occurrence cost that interning does not levy, and would bias
+		// shouldAutoInline against string-heavy helpers (C61).
+		return 5
 
 	case *LValue:
 		return ctx.lvalueCost(e)
@@ -1214,7 +1220,12 @@ type ScriptCILCost struct {
 	Globals   []CILItemCost // one entry per non-elided global variable
 	Functions []CILItemCost // one entry per non-elided user-defined function
 	Events    []CILItemCost // one entry per event handler, named "state.event"
-	Total     int           // sum of all RuntimeBytes
+	// UserStrings is the PE user-string-heap (#US) storage for the script's
+	// DISTINCT string literals -- see cilStringHeap.  It is script-wide and
+	// deliberately not attributable to any one function: identical literals
+	// intern, so no per-function share of it is well defined.
+	UserStrings int
+	Total       int // sum of all RuntimeBytes plus UserStrings
 }
 
 func (c *ScriptCILCost) Print(w io.Writer) {
@@ -1236,6 +1247,7 @@ func (c *ScriptCILCost) Print(w io.Writer) {
 		fmt.Fprintf(w, "%s(): %d\n", ci.Name, ci.RuntimeBytes)
 	}
 	fmt.Fprintf(w, "Events: %d\n", t)
+	fmt.Fprintf(w, "Strings: %d\n", c.UserStrings)
 	fmt.Fprintf(w, "Total: %d\n", c.Total)
 }
 
@@ -1283,6 +1295,121 @@ func cilOrigStateName(state *State) string {
 	return state.Name
 }
 
+// cilStringHeapBytes returns the estimated PE user-string-heap (#US) cost of
+// ONE distinct string literal whose DECODED value is s.
+//
+// The `ldstr` instruction that exprCost charges 5 bytes for is only a token
+// pointing into that heap; the characters are stored once per assembly, as a
+// blob of a compressed-integer length prefix, the UTF-16 code units, and one
+// terminal byte (ECMA-335 II.24.2.4).  So a literal's storage is
+//
+//	prefix(2*units+1) + 2*units + 1     == 2*units + 2 for units <= 63
+//
+// Fitted to two independent in-world differential measurements, both of which
+// hold everything but the literal constant and vary only whether the literal is
+// the same in every copy (interned, marginal cost 0) or distinct per copy
+// (LOCAL/autobench-survey share-literal series P01-P04, autobench copy mode,
+// padding 389):
+//
+//	string sCNT="AAAA";     48 shared, 58 distinct -> 10 == 2*4  + 2  (resid 0)
+//	string sCNT="A"x32;    104 shared, 170 distinct -> 66 == 2*32 + 2  (resid 0)
+//
+// and re-measured live in a different (function-body) shape by S17:
+// `f_CNT(){string x; x="skkk";}` 49 vs `x="sCNT";` 59, again 10.  The slope of
+// 2 bytes per code unit is pinned over 4..32 units and the intercept of 2 is
+// exact at both; 2*units+1 would be one byte low at both lengths and 2*units
+// two bytes low.  The two- and four-byte length prefixes are ECMA-335, not
+// measurement -- no probe used a literal longer than 32 characters.
+//
+// The empty string costs nothing: #US always opens with an empty blob at
+// offset 0 and every `ldstr ""` points at it.  (Consistent with, but not proven
+// by, the survey's K03 `string gCNT;` and K11 `string gCNT="";` both measuring
+// 40.)
+//
+// The unit is the UTF-16 CODE UNIT, not the character: a non-BMP rune is a
+// surrogate pair and costs 4 bytes.  Every measurement in the series was ASCII,
+// where the two agree, so this half rests on the storage format rather than on
+// a probe.
+func cilStringHeapBytes(s string) int {
+	if s == "" {
+		return 0
+	}
+	units := 0
+	for _, r := range s {
+		n := utf16.RuneLen(r)
+		if n < 0 {
+			// Unpaired surrogate or an invalid UTF-8 byte (range yields
+			// RuneError per byte): one replacement unit each.
+			n = 1
+		}
+		units += n
+	}
+	blob := 2*units + 1 // UTF-16 data plus the terminal byte
+	switch {
+	case blob < 0x80:
+		return 1 + blob
+	case blob < 0x4000:
+		return 2 + blob
+	default:
+		return 4 + blob
+	}
+}
+
+// cilStringHeap accumulates the DISTINCT string literals of a whole script and
+// their total user-string-heap cost.
+//
+// Why script-wide and not per function (C61): identical literals INTERN to one
+// #US blob per assembly, so the cost is per distinct literal per script, not
+// per occurrence.  In particular shouldAutoInline duplicates a function body at
+// every call site, duplicating its literals -- which then intern back down to
+// one copy and cost nothing extra.  A per-occurrence term in CILFunctionCost
+// would therefore invent a cost that does not exist and would bias inlining
+// against exactly the string-heavy helpers that inline best.
+type cilStringHeap struct {
+	seen  map[string]bool // decoded literal values already charged
+	Bytes int             // total #US bytes for the distinct set
+}
+
+func newCILStringHeap() *cilStringHeap {
+	return &cilStringHeap{seen: map[string]bool{}}
+}
+
+// add charges every string literal in the subtree rooted at n that is not
+// already in the set.  Call it on exactly the nodes CILScriptCost charges code
+// for (a non-elided global's initializer, a non-elided function or event body):
+// a literal in an elided element is not emitted and must not be counted.
+func (h *cilStringHeap) add(n Node) {
+	if h == nil || n == nil {
+		return
+	}
+	n.Walk(SelfFirst, nil, func(sub Node, _ []Node, _ int) bool {
+		switch s := sub.(type) {
+		case *StringConstant:
+			h.addValue(s.Val)
+		case *StringLiteral:
+			h.addValue(s.Val)
+		}
+		return true
+	})
+}
+
+// addValue charges the source-spelled literal src if its decoded value is new.
+//
+// The interning key is the DECODED value, not the source text, because that is
+// what the emitted assembly holds: `"\t"` and four spaces are the same four
+// characters to SL (a tab in a literal is four spaces -- C56), `"\n"` is one
+// character and not two, and two spellings that decode alike share one blob.
+// Decoding is also what makes the length right: the escaped text is longer than
+// the string it denotes.
+func (h *cilStringHeap) addValue(src string) {
+	dec := decodeLSLString(src)
+	if h.seen[dec] {
+		return
+	}
+	h.seen[dec] = true
+	h.Bytes += cilStringHeapBytes(dec)
+}
+
 func (s *Script) CILScriptCost() *ScriptCILCost {
 	var result ScriptCILCost
 	if s == nil {
@@ -1291,6 +1418,7 @@ func (s *Script) CILScriptCost() *ScriptCILCost {
 
 	globalSrcs := cilBuildGlobalSrcs(s)
 	hasGlobals := false
+	strHeap := newCILStringHeap()
 
 	if s.Globals != nil {
 		for _, g := range s.Globals.Globals {
@@ -1320,6 +1448,7 @@ func (s *Script) CILScriptCost() *ScriptCILCost {
 						inDeclInit: true,
 					}
 					cost += ctx.exprCost(n.Value)
+					strHeap.add(n.Value)
 				}
 				// Use Uid.Name: ShrinkNames mutates Source.Name but never Uid.Name.
 				origName := n.Name
@@ -1334,6 +1463,7 @@ func (s *Script) CILScriptCost() *ScriptCILCost {
 					continue
 				}
 				fc := CILFunctionCost(s, n)
+				strHeap.add(n.Body)
 				origName := n.Name
 				if n.Source != nil {
 					origName = n.Source.Uid.Name
@@ -1357,12 +1487,18 @@ func (s *Script) CILScriptCost() *ScriptCILCost {
 					continue
 				}
 				ec := CILEventCost(s, state, e)
+				strHeap.add(e.Body)
 				name := cilOrigStateName(state) + "." + e.Name
 				result.Events = append(result.Events, CILItemCost{Name: name, RuntimeBytes: ec.RuntimeBytes})
 				result.Total += ec.RuntimeBytes
 			}
 		}
 	}
+
+	// The user-string heap is a property of the whole script, so it is added
+	// once here rather than shared out among the elements above.
+	result.UserStrings = strHeap.Bytes
+	result.Total += strHeap.Bytes
 
 	return &result
 }
