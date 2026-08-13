@@ -852,6 +852,16 @@ constant
 			Parameters: []Expression{&IntConstant{yy: yyDollar[3], Val: $3}},
 		}
 	}
+	| LINE
+	{
+		setScope(&yyVAL, yylex, yyDollar)
+		// __LINE__ keeps its spelling: the number is carried in the node and
+		// ExpandLen lowers it, exactly as $char above carries its code point and
+		// is lowered there (P1/U5).  Folding it here was the last thing the
+		// parser did that no pass could undo -- a value whose whole meaning is
+		// the position it was written at, with the position thrown away.
+		$$ = &LineConstant{yy: yyDollar[1], Val: int32(yyDollar[1].line)}
+	}
 	;
 
 fp_constant
@@ -862,16 +872,15 @@ fp_constant
 	}
 	;
 
+// integer_constant is an integer LITERAL, and only that: __LINE__ used to be a
+// second production here, which is why it had to be typed <intconstant> and why
+// the line number was folded into an *IntConstant as it parsed.  It is now a
+// production of `constant` above, where it can build a node of its own.
 integer_constant
 	: INTEGER_CONSTANT
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &IntConstant{yy: yyDollar[1], Val: $1}
-	}
-	| LINE
-	{
-		setScope(&yyVAL, yylex, yyDollar)
-		$$ = &IntConstant{yy: yyDollar[1], Val: int32(yyDollar[1].line)}
 	}
 	;
 

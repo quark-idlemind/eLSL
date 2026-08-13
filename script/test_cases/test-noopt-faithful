@@ -654,3 +654,175 @@ INPUT:
 	)
 ERROR:
 	E0010: enums must be constant integers
+// U5 -- `__LINE__`.  It used to be a second production of `integer_constant`
+// whose action folded the line number into an *IntConstant as it parsed, so the
+// one construct in the language whose entire meaning is WHERE it was written
+// lost that fact at the moment the tree was built.  It is now a *LineConstant
+// carrying the line, lowered by ExpandLen -- the same pass, and for the same
+// reason, as the `$char` beside it, which was already faithful and is the
+// template (plan section 3.7).
+//
+// The value is captured at PARSE time and carried in the node rather than read
+// from its position at lowering time: ExpandStencils, ExpandAlias and
+// ExpandConst all run before ExpandLen and all CLONE, so by then a node's
+// position is not a promise about where the author wrote it.
+//
+// --noopt output is UNCHANGED for `__LINE__` and that is correct: --noopt runs
+// Translate, and lowering a compile-time builtin is translation, not
+// optimization -- the same reason a $const use is still substituted there.
+// What U5 buys is the node in the tree, which is what `--pp` prints back.
+
+NAME:	an unoptimized __LINE__ is still the line it was written on
+// The text pin, in the mode where a fold that had moved to the optimizer would
+// show up as an unlowered node: every `__LINE__` here is emitted as its own
+// line's number, in a global initializer, in a body, under an operator, under a
+// minus, in a container and as a call argument.  The numbers count from the
+// first line of this INPUT, and the `#pragma` lines count.
+INPUT:
+	#pragma no-optimize
+	#pragma enhanced
+	integer g = __LINE__;
+	integer h = -__LINE__;
+	integer i = __LINE__ + 1;
+	default {
+	    state_entry() {
+	        integer a = __LINE__;
+	        list L = [__LINE__, __LINE__];
+	        llOwnerSay((string)g + (string)h + (string)i + (string)a + (string)L + (string)llAbs(__LINE__));
+	    }
+	}
+OUTPUT:
+	integer g = 3;
+
+	integer h = -4;
+
+	integer i = 6;
+
+	default {
+	    state_entry() {
+	        integer a = 8;
+	        list L = [9, 9];
+	        llOwnerSay((string)g + (string)h + (string)i + (string)a + (string)L + (string)llAbs(10));
+	    }
+	}
+
+
+NAME:	__LINE__ means the same in every position and every mode
+// The RESULT is what says the relocation preserved the VALUE: the harness runs
+// this unoptimized, optimized, and over the re-parsed emitted text, and a
+// __LINE__ that lowered at the wrong moment -- or that read a position instead
+// of the number it captured -- gives a different answer in one of the three.
+//
+// Every parse-time consumer that used to be handed a folded literal is here: a
+// $const initializer (isConstExpr answers for the node), a chained $const, an
+// $enum start value (constEval evaluates it), a #define macro body, an $inline
+// body that is CLONED into its call site, a vector component, a function body and
+// a string slice index.  Differences rather than absolute numbers where a number
+// would only re-state the fixture's own line count.
+//
+// MLINE is 1 rather than 2 or 23, and that is PRE-EXISTING and unchanged by this
+// unit (byte-identical in both modes before and after): a token handed up from a
+// #define expansion carries no source line of its own.  Pinned here because it is
+// the macro case the plan asks for, and because a change in it would be a change
+// in the macro machinery rather than in __LINE__.
+INPUT:
+	#pragma enhanced
+	#define MLINE __LINE__
+	$const C = __LINE__;
+	$const D = C + 1;
+	$enum (
+		E1 = __LINE__
+		E2
+	)
+	$inline integer li() {
+		return __LINE__;
+	}
+	integer f(integer n) {
+	    return n + __LINE__;
+	}
+	default {
+	    state_entry() {
+	        integer a = __LINE__;
+	        integer b = __LINE__;
+	        vector v = <__LINE__, 2, 3>;
+	        string s = "abcdefghijklmnopqrstuvwxyz";
+	        llOwnerSay((string)(b - a) + " " + (string)(D - C) + " " + (string)(E2 - E1));
+	        llOwnerSay((string)C + " " + (string)li() + " " + (string)f(0));
+	        llOwnerSay((string)v.x + " " + s[__LINE__:25] + " " + (string)MLINE);
+	    }
+	}
+RESULT:
+	1 1 1
+	3 10 13
+	19.000000 xyz 1
+
+
+NAME:	a __LINE__ in a stencil is stamped from the stencil's own line
+// A stencil is the one pre-ExpandLen pass that CLONES the tree, which is the
+// reason the line number is carried in the node rather than read from its
+// position when it is lowered: every instance's clone of `__LINE__` reports the
+// line in the $stencil DECLARATION, which is where the author wrote it, and both
+// instances agree.  A __LINE__ ARGUMENT is a compile-time constant like any
+// other -- stencilConstValue asks constEval, which answers for the node -- and it
+// is materialized into the stamp, including the int-to-float32-slot coercion for
+// the float formal.
+INPUT:
+	#pragma no-optimize
+	#pragma enhanced
+	$stencil st(integer .n, float .f) {
+		integer .v = .n;
+		float   .g = .f;
+		integer .w = __LINE__;
+	}
+	st(X, __LINE__, __LINE__);
+	st(Y, 3, 4.0);
+	default { state_entry() { llOwnerSay("hi"); } }
+OUTPUT:
+	integer X__v = 8;
+
+	float X__g = 8.0;
+
+	integer X__w = 6;
+
+	integer Y__v = 3;
+
+	float Y__g = 4.0;
+
+	integer Y__w = 6;
+
+	default {
+	    state_entry() {
+	        llOwnerSay("hi");
+	    }
+	}
+
+
+NAME:	pretty-print prints __LINE__ back as __LINE__
+// The point of the whole unit, and free once the node exists: --pp returns before
+// Translate (lex.go), so nothing has lowered anything and the printer meets the
+// *LineConstant itself.  $char is in the same case for the same reason and is the
+// precedent -- it was already faithful, which is what made item 8 split (plan
+// section 3.7).  --pp forces verify-output on, so the emitted text is also
+// re-parsed in the input's own language: `__LINE__` has to be a token the front
+// end reads back, not merely something the printer can write.
+INPUT:
+	#pragma pretty-print
+	integer g = __LINE__;
+	default {
+	    state_entry() {
+	        integer a = -__LINE__;
+	        list L = [__LINE__, $char(65)];
+	        llOwnerSay((string)(g + a + __LINE__) + (string)L);
+	    }
+	}
+OUTPUT:
+	integer g = __LINE__;
+
+	default {
+	    state_entry() {
+	        integer a = -__LINE__;
+	        list L = [__LINE__, $char(65)];
+	        llOwnerSay((string)(g + a + __LINE__) + (string)L);
+	    }
+	}
+

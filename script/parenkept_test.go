@@ -57,6 +57,8 @@ func shape(e Expression) string {
 		return "float"
 	case *StringConstant:
 		return "string"
+	case *LineConstant:
+		return "line"
 	case *LValue:
 		return "lvalue"
 	case *List:

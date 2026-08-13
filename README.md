@@ -1935,7 +1935,7 @@ an author whether they are looking at a stray paste or their own design.
 | `$len(expr)`         | Length of a string, list, or `$data` key count; folded to a constant when the argument is constant |
 | `$char(N)`           | Code point `N` as a single-character string literal; exactly `llChar(N)` (see below).  `N` may not be 0 |
 | `$Inf`, `$NaN`       | +Infinity and NaN as float constants, usable anywhere a float literal is (see "`$Inf` and `$NaN`" below).  `-$Inf` is negative infinity |
-| `__LINE__`           | Current source line number as an integer constant    |
+| `__LINE__`           | Current source line number as an integer constant.  The number is substituted by the translation step rather than by the parser, so it appears in every compiled output (including `--noopt` and `--std`) while `--pp`, which does not translate, prints `__LINE__` back |
 | `__PATH__`           | Current source file path as a string constant        |
 | `__DATE__`           | Build date/time as a string (`YYYY:MM:DD-HH:MM:SS`) |
 | `$error("msg")`      | Emit a compile-time error and stop compilation (an optimizer-reachability assertion; requires optimization, so it is rejected under `#pragma no-optimize`) |

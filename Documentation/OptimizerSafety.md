@@ -4709,3 +4709,180 @@ value, and `SharedNodes()` empty.
 **One golden moved**, in `test-noopt-faithful`'s U3 case: a chained
 `$const B = A + 1;` emits `(5 + 1)` under `--noopt` where U3 pinned `6`.  Same
 value, legal LSL, and it is U4's whole point.
+
+## 28. `__LINE__` keeps its spelling until a pass lowers it (P1/U5)
+
+`__LINE__` was a second production of `grammar.y`'s `integer_constant`, and its
+action was `&IntConstant{Val: int32(yyDollar[1].line)}`.  So the one construct in
+the language whose entire meaning is WHERE it was written lost that fact at the
+moment the tree was built: `integer l = __LINE__;` held the number, `--pp`
+printed the number, and no printer could recover the spelling.  It now builds a
+`*LineConstant` carrying the line, and `ExpandLen` lowers it.
+
+Item 8 of the P1 enumeration covered `$char` as well, and `$char` was ALREADY
+faithful -- `CHAR '(' INTEGER_CONSTANT ')'` builds `&Call{Name: "$char"}` and
+`ExpandLen` lowers it, which is why `--pp` round-trips `$char(65)`.  That half is
+the worked precedent for this one, and it is why U5 is the smallest unit in the
+plan.
+
+**Where the lowering goes, and why there.**  `ExpandLen` (optimize-expand.go),
+beside `$char`, called from `Translate` before `BasicChecks` and before the whole
+optimizer.  The ordering IS the safety argument: the node exists only between the
+parse and that pass, so no later pass and no printer except `--pp`'s ever meets
+one.  Ten passes run ahead of it -- `AddNaNGlobal`, `CheckNaNGlobal`,
+`FoldNegatedLiterals`, `ExpandStencils`, `ExpandAlias`, `ExpandPragmas`,
+`ExpandForSimple`, `ExpandConst`, `ExpandRange`, `CheckCharZero` -- and they are
+the exposure, enumerated below.  Being in `Translate` rather than in `Optimize` is
+what makes `--noopt` and `--std` emit the number, which they must: lowering a
+compile-time builtin is translation, not optimization.
+
+**The value is carried in the node, not read from its position.**  This is the
+one design decision the unit makes.  `Val` is captured from `yyDollar[1].line` at
+parse time; `ExpandLen` reads `t.Val` and never `t.yy.line`.  The reason is that
+three of the passes ahead of it CLONE the tree -- `ExpandStencils` stamps a
+stencil body per instance, `ExpandAlias` rewrites, `ExpandConst` inserts
+`cloneExpr` copies -- so by the time the lowering runs a node's position is no
+longer a promise about where the author wrote it.  `$char` solves the same problem
+the same way: it carries its code point as an `*IntConstant` argument built from
+the literal token rather than re-deriving it.  Measured: a `__LINE__` in a
+`$stencil` body reports the line in the DECLARATION for every instance, which is
+where the author wrote it, and both instances agree
+(`test-noopt-faithful`, "a `__LINE__` in a stencil is stamped from the stencil's
+own line").
+
+**Which predicates answer for it, and which must not.**
+
+*   `constEval` DOES, returning a fresh `*IntConstant`.  Not optional: the
+    `$enum` start-value production asserts `constEval($7).(*IntConstant)` and
+    reports E0010 otherwise, `stencilConstValue` asks `constEval` first, and
+    `getIntConstant` -- which `checkCharZero` and `constEvalCall` use -- is a
+    wrapper around it.  Without the arm, `$enum (E1 = __LINE__ ...)` becomes
+    E0010 and a `__LINE__` stencil argument becomes E4058.
+*   `isConstExpr` DOES, returning true.  Without it `$const L = __LINE__;` is
+    E0008, because U4 asks `isConstExpr` first and only falls back to `constEval`.
+*   `isConstant` does NOT, deliberately.  It means "a literal the emitter can
+    write", and a `__LINE__` is not one until it is lowered.  Nothing needs it:
+    every consumer that wants the value asks `constEval`, whose own first line is
+    `if isConstant(e) { return e }` and which therefore reaches the new arm.
+*   `isTrue`, `isFalse`, `keyOrStringConst` and `globalEval` do not, and are not
+    reached: the first three are optimizer predicates, and `globalEval` has no
+    production caller at all (only `nofold_test.go`).
+*   The node is NOT a `NumericConstant`: no `Int()`, `Float()` or `Binop()`
+    method.  Those three are what every fold treats as a value it may compute
+    with, and a `__LINE__` is lowered rather than computed with.  The absence
+    keeps the single lowering point single.
+
+Adding two arms to the "six constant evaluators" that section 20's `NoFold`
+paragraph names does not weaken `$no_fold`: the barrier there is the absence of a
+`case *NoFold:`, and `*LineConstant` is a different node.  `nofold_test.go` still
+pins all six.
+
+**Why a `*Call{Name: "__LINE__"}` was rejected**, which the plan offered as the
+alternative.  It saves nothing and costs three things: `Call.String()` prints
+`Name(args)`, so `--pp` would emit `__LINE__()` and the forced verify-output
+re-parse would fail on it; `isConstExpr`'s `*Call` arm is
+`constEvalCall(t) != nil`, so the arms above would still have to be written; and
+a `*Call` that is not a call is visible to everything keyed on a call NAME -- the
+undefined-function check, the side-effect table, the cost model, the inliner --
+where only pass ORDER would keep it out.  `Used` (`$used`) is the precedent that
+fits: an opaque INTEGER-typed expression node resolved by a named later pass.
+
+**What would make this invalid.**
+
+*   Lowering later than `ExpandLen`.  `BasicChecks`, `SetTypes` and every
+    optimizer pass expect a literal where a literal used to be; the node must be
+    gone before the first of them.
+*   Reading the position at lowering time instead of `Val` (see above).
+*   Giving `LineConstant` an `isConstant` arm, a `Binop` method or the
+    `NumericConstant` interface, any of which lets a fold act on it before the
+    lowering and re-creates the parse-time fold one layer down.
+*   Teaching the vector/rotation productions' `toFloat` to recognise it.  That
+    would restore the parse-time promotion (see the cost below) by throwing the
+    spelling away at the point the unit exists to preserve it.
+
+**Cost of the change, measured.**  Optimized corpus output byte-identical over
+all 341 `MANIFEST.tsv` standalone entries: the same twelve files differ as a
+before-vs-before control run of one binary produces, 24 lines, every one an
+embedded build timestamp.  `--noopt` output is byte-identical by the same measure.
+Exit-code profile unchanged in both modes (339/2 optimized, 328/13 unoptimized)
+and every `.err` file identical.
+
+An empty `--noopt` corpus diff would normally mean a unit did no work; here it
+means the unit is faithful in the tree and unchanged in the text, which is the
+same relationship U3 had.  And it is not for want of coverage: **17 standalone
+corpus files use `__LINE__`, 72 occurrences across 18 files** including a header,
+all of the form `get(__LINE__, key)` -- a call argument -- and every one emits the
+same number as before.
+
+The only output change found anywhere is a `__LINE__` in a VECTOR or ROTATION
+component under `--noopt`:
+
+    vector G6 = <__LINE__, 2, 3>;    <7.0, 2.0, 3.0>  ->  <7, 2.0, 3.0>
+
+`toFloat` (types_util.go), which the two initializer productions apply to each
+component, promotes a numeric LITERAL to the float32 slot the component is; a
+`*LineConstant` is not one, so the promotion no longer happens at parse time and
+the lowered `*IntConstant` stands.  This is section 26's `<5, 2.0, 3.0>` spelling
+reached by a second route -- an integer constant in a float slot -- and it is the
+same answer: `lslcomp` accepts it at global and local scope, in a vector and in a
+rotation, U3 measured it in live SL, and the value is identical because the slot
+narrows it either way.  Zero corpus occurrences.  Equivalence was measured rather
+than argued: the changed `--noopt` text re-compiled through the optimizer is
+byte-identical to the before text re-compiled the same way, with both binaries,
+and `lslcomp` accepts the emitted program.  If it is ever to be preserved the
+place is a pass-side int-to-float slot promotion, exactly as section 26 says --
+NOT a context-sensitive lowering inside `ExpandLen`.
+
+**The U1.7 hazard, enumerated rather than sampled.**  The window is the parse
+plus the ten pre-`ExpandLen` passes, and `ExpandAlias`, `ExpandPragmas`,
+`ExpandForSimple`, `ExpandRange` and `nonfinite.go` match no numeric literal at
+all.  What is left, and what it does:
+
+*   `FoldNegatedLiterals` switches on the bare operand, so `-__LINE__` is not
+    folded there; `ExpandLen` then leaves `Prefix{'-', IntConstant}`, which
+    Rewrite's integer arm folds (C69) and which `negatedGlobalLiteral` passes
+    through unhoisted at global scope.  `integer h = -__LINE__;` emits `-2` under
+    `--noopt` and `4294967294` optimized, both unchanged.
+*   `stencilConstValue` -> `constEval` -> the new arm, so a `__LINE__` argument
+    materializes as the number before `stencilCoerce` type-switches on it.  A
+    float formal still gets `12.0` from `__LINE__` on line 12.
+*   `cloneExpr`'s type switch has no arm, so a `$const` holding a `__LINE__`
+    takes the generated deep `Clone`, which copies `Val`.
+*   `checkCharZero` asks `getIntConstant`, which goes through `constEval`, so
+    `llChar(__LINE__)` is unchanged -- and a line number is never 0 either way.
+*   `stdGlobalInit` (`--std`) matches `*IntConstant` and would refuse a
+    `*LineConstant`, and cannot be reached: `__LINE__` is not a keyword in
+    standard mode, where it is E1005 "undefined" before and after.
+*   `_addIdentifier`'s duplicate-`$const` check (scope.go) compares the two
+    values with `constEval(&Binop{EQ, ...})`, which still evaluates, so E1040
+    still fires on exactly the same input.  Its MESSAGE now reads `const D
+    changed value from __LINE__ to __LINE__`, because the sentence prints the
+    stored expressions: the same class as U4's improved E0008 text, degenerate
+    here because both spellings are the same.  Left alone -- the diagnostic and
+    its position are unchanged, and the two lines are named by the position and by
+    "previously declared at".
+*   `userKind`'s switch has no arm and falls to its generic "an integer
+    expression" arm; no reachable diagnostic names a `*LineConstant`, because
+    every consumer that could refuse one (`$const`, `$enum`, a stencil argument)
+    accepts it.
+
+A 25-position probe -- global and local initializer, under `-`, `~`, `!`, `#`, in
+a binop, a typecast, a vector, a rotation, a list, a call argument, a `$const`
+(plain, chained, container, `llChar`, list), an `$enum` start, a `$stencil`
+argument and body, a `#define` body, an `$inline` body, an `if`, a `while`, a
+`for`, a `$switch` case label, a string slice index, a bare expression statement,
+an `#include`d file and `--std` -- is byte-identical in both modes except the two
+component lines above.  `$char(__LINE__)` is a syntax error before and after
+(`$char` takes an `INTEGER_CONSTANT` token), and a `#define`d `__LINE__` reports
+line 1 before and after (a token from a macro expansion carries no source line).
+
+**The evidence the unit worked is the TREE**, in `linekept_test.go`, plus the one
+text pin the printer does not normalise: `--pp` prints `__LINE__` back, which is
+free once the node exists.  Against the pre-U5 grammar all four tests fail, on the
+`__LINE__` rows only -- five initializer shapes, the three-occurrence position
+test, the ExpandLen lowering and the `$const` -- while the control rows pass in
+both worlds: bare literals whose values are nearby line numbers (`integer e = 4;`
+on line 8, `integer f = 8;` on line 9) still arrive as their own values.  The
+`--noopt` OUTPUT case and the `RESULT` case also pass in both worlds, deliberately:
+`--noopt` still emits the number, and the RESULT's job is to say the meaning did
+not change.

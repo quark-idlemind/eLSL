@@ -173,6 +173,12 @@ func isConstExpr(e Expression) bool {
 		return false
 	case *IntConstant, *FloatConstant, *StringConstant:
 		return true
+	case *LineConstant:
+		// __LINE__ is a compile-time integer, so it is a constant EXPRESSION even
+		// though isConstant refuses it as a literal: `$const L = __LINE__;` and
+		// `$enum (A = __LINE__ ...)` both worked before P1/U5 because the parser
+		// handed them an *IntConstant, and this is what keeps them working.
+		return true
 	case *CompoundExpression:
 		return isConstExpr(t.Expr)
 	case *Vector:
@@ -796,6 +802,13 @@ func constEval(e Expression) Expression {
 	switch t := e.(type) {
 	case *IntConstant, *FloatConstant, *StringConstant:
 		return t
+	case *LineConstant:
+		// The value a __LINE__ stands for is known from the parse onward, so
+		// every consumer that wants one gets it -- a $const initializer, an $enum
+		// start value, a folded operand -- while the tree keeps the spelling
+		// until ExpandLen.  A FRESH node, because callers store the result in the
+		// tree and the LineConstant is still in it (one node, one parent).
+		return &IntConstant{yy: t.yy, Val: t.Val}
 	case *CompoundExpression:
 		return constEval(t.Expr)
 	case *Prefix:

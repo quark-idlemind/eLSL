@@ -2948,6 +2948,51 @@ func (n *Label) compareNode(o Node) []string {
 }
 func (n *Label) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
+func (n *LineConstant) YY() yySymType                 { return n.yy }
+func (n *LineConstant) YYp() *yySymType               { return &n.yy }
+func (n *LineConstant) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }
+func (n *LineConstant) SetYY(yy *yySymType)           { n.yy = *yy }
+func (n *LineConstant) Parent() Node                  { return n.parent }
+func (n *LineConstant) SetParent(p Node)              { n.parent = p }
+func (n *LineConstant) VariableStatus(uid UniqueID) VStatus {
+	if n == nil {
+		return VIgnored
+	}
+	var node Node
+	node = n
+	if vs, ok := node.(variableStatus); ok {
+		return vs.variableStatus(uid)
+	}
+	return VIgnored
+}
+func (n *LineConstant) Walk(m int, chain []Node, wf walkFn) { wf(n, chain, LeafNode) }
+func (n *LineConstant) PrintTree(w io.Writer, name string, depth int) {
+	fmt.Fprintf(w, "%*s%s: %T%s\n", depth, "", name, n, n.TreeData())
+	depth++
+}
+func (*LineConstant) Replace(old, new Node) bool { return false }
+func (n *LineConstant) Clone() Node {
+	return &LineConstant{
+		yy:  n.yy,
+		Val: n.Val,
+	}
+}
+func (n *LineConstant) Compare(o *LineConstant) (diffs []string) {
+	if n.Val != o.Val {
+		diffs = append(diffs, fmt.Sprintf("Val: %v != %v", n.Val, o.Val))
+	}
+	if len(diffs) == 0 && n.String() != o.String() {
+		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
+	}
+	return
+}
+func (n *LineConstant) compareNode(o Node) []string {
+	if o2, ok := o.(*LineConstant); ok {
+		return n.Compare(o2)
+	}
+	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
+}
+
 func (n *List) YY() yySymType                 { return n.yy }
 func (n *List) YYp() *yySymType               { return &n.yy }
 func (n *List) Format(f fmt.State, verb rune) { formatNode(f, verb, n) }

@@ -1487,6 +1487,38 @@ type Used struct {
 func (*Used) GetType() KeyWord { return INTEGER }
 func (u *Used) String() string { return "$used(" + u.Name + ")" }
 
+// LineConstant is `__LINE__`: the source line the token was written on, kept as
+// the author's own spelling until ExpandLen lowers it to that number (P1/U5).
+// The parser used to build the *IntConstant directly, so the one thing in the
+// script whose whole meaning is WHERE it was written could not be printed back.
+//
+// The line number is captured at PARSE time and carried in Val, which is what
+// makes the node position-independent afterwards: by the time ExpandLen runs the
+// tree has been through ExpandStencils, ExpandAlias and ExpandConst, all of
+// which CLONE, so a lowering that read the node's position instead would report
+// whichever line the clone's yy happens to name.  This is how $char carries its
+// code point (an *IntConstant argument built from the literal token) rather than
+// re-deriving it, and it is the same reason.
+//
+// It is deliberately NOT a constant to isConstant: that predicate means "a
+// literal the emitter can write", and __LINE__ is not one until it is lowered.
+// constEval and isConstExpr do answer for it, so a $const or an $enum start
+// value can still be `__LINE__` -- those ask for the VALUE, which is known from
+// the parse onward.
+type LineConstant struct {
+	parent Node
+	yy     yySymType
+	Val    int32 // line the __LINE__ token was written on, captured at parse time
+}
+
+// No Int() / Float() / Binop() here: those three are the NumericConstant
+// interface, and a node that answers them is one every fold treats as a value it
+// may compute with.  A __LINE__ is lowered rather than computed with; giving it
+// the interface would let a fold reach past ExpandLen's single lowering point.
+func (*LineConstant) GetType() KeyWord   { return INTEGER }
+func (*LineConstant) String() string     { return "__LINE__" }
+func (l *LineConstant) TreeData() string { return fmt.Sprintf(" (%d)", l.Val) }
+
 type IntConstant struct {
 	parent Node
 	yy     yySymType

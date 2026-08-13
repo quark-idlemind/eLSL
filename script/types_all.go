@@ -36,6 +36,7 @@ type AllTypes struct {
 	Jump                 *Jump
 	LValue               *LValue
 	Label                *Label
+	LineConstant         *LineConstant
 	List                 *List
 	NoFold               *NoFold
 	NoSideEffectDecl     *NoSideEffectDecl

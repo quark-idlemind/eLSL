@@ -322,6 +322,20 @@ func (s *Script) ExpandLen() {
 	defer s.TraceIn()()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, m int) bool {
 		switch t := n.(type) {
+		case *LineConstant:
+			// __LINE__ lowers to the line the parser captured in the node, here
+			// and nowhere else, for the same reason $char lowers here: this pass
+			// runs from Translate (so it fires in every mode, --noopt and --std
+			// included) and ahead of BasicChecks and of the whole optimizer, so
+			// the faithful node exists only between the parse and this line and
+			// no other pass and no printer but --pp's ever meets one.
+			//
+			// The value is t.Val, NOT t.yy.line: ExpandStencils, ExpandAlias and
+			// ExpandConst have all run and all clone, so the position on the node
+			// is no longer a promise about where the author wrote it (P1/U5).
+			Replace(t, &IntConstant{parent: t.parent, yy: t.yy, Val: t.Val})
+			s.changed = true
+			return true
 		case *Call:
 			if t.Name == "$char" {
 				if len(t.Parameters) != 1 {
