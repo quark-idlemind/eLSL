@@ -56,6 +56,14 @@ type CILCost struct {
 	// auto-inline break-even charges it per copy (see shouldAutoInline).  Zero
 	// when the function does not migrate (no calls and no loop).
 	MigLocalBytes int
+	// RetTypes is the set of DISTINCT return types of the value-returning calls
+	// the body makes, in first-seen order.  The migrating frame holds one
+	// migratable temp per entry (C60), which is why RuntimeBytes charges
+	// localMigCost for each; it is exported because the temps are a property of
+	// the METHOD the calls sit in, so inlining the body somewhere else makes the
+	// DESTINATION need them (see autoCallerAccounting, C80).  Collected whether
+	// or not the body migrates.
+	RetTypes []KeyWord
 }
 
 // cilCostCtx carries state through the AST walk.
@@ -1283,6 +1291,7 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 		HasCalls:       ctx.hasCalls,
 		HasLoop:        ctx.hasLoop,
 		MigLocalBytes:  migLocals,
+		RetTypes:       ctx.retTypes,
 	}
 }
 

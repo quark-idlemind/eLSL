@@ -514,6 +514,107 @@ default { state_entry() {
 	}
 }
 
+// TestAutoInlineDestinationReturnTemps pins the C80 term of the break-even: the
+// CIL return temps an inlined copy's own calls make the DESTINATION need.
+//
+// A migrating method holds one migratable temp per DISTINCT return type among
+// the calls it makes (C60, measured live 2026-08-12).  Inlining moves the
+// callee's calls into the destination, so a return type the destination makes no
+// call of yet costs it one more slot there.  What this asserts:
+//
+//	a destination that already calls something of that type is NOT charged again
+//	a destination that does not IS charged, once, at the per-type local rate
+//	two copies in one destination are charged ONCE between them (per method)
+//	the callee's OWN return type is not charged (the call being removed had it)
+//	a callee whose calls are all void is charged nothing
+func TestAutoInlineDestinationReturnTemps(t *testing.T) {
+	charge := func(name, callee, event string) int {
+		t.Helper()
+		s := cilParseScript(t, callee+"\ndefault { state_entry() {\n"+event+"\n} }\n")
+		f := cilFindFunction(s, name)
+		if f == nil {
+			t.Fatalf("function %s not found", name)
+		}
+		slotCharge, _ := s.autoCallerAccounting(f, CILFunctionCost(s, f))
+		return slotCharge
+	}
+	// hStr returns a string and makes one INTEGER-returning call, so the temp
+	// its copies need is not the one the hStr() call itself supplied.
+	hStr := `
+string hStr(integer p) {
+    integer t = p + llGetFreeMemory();
+    return (string)t;
+}`
+	// Per copy, whatever the destination: the __result variable (string) and
+	// the body's one local (integer).  No parameter temp -- p is read-only and
+	// the argument is a constant.
+	perCopy := localMigCost(STRING) + localMigCost(INTEGER)
+	intTemp := localMigCost(INTEGER)
+
+	one := charge("hStr", hStr, `llOwnerSay(hStr(1));`)
+	if want := perCopy + intTemp; one != want {
+		t.Errorf("one copy, destination with no int-returning call: got %d, want %d", one, want)
+	}
+	// Same destination plus a call of its own returning the same type: the
+	// temp is there either way, so it is not charged.
+	oneHasInt := charge("hStr", hStr, `integer q = llGetFreeMemory();
+    llOwnerSay(hStr(1) + (string)q);`)
+	if want := perCopy; oneHasInt != want {
+		t.Errorf("destination already calling an int-returning built-in: got %d, want %d", oneHasInt, want)
+	}
+	// A call of a DIFFERENT return type does not cover it.
+	oneHasStr := charge("hStr", hStr, `llOwnerSay(llGetObjectName());
+    llOwnerSay(hStr(1));`)
+	if oneHasStr != one {
+		t.Errorf("destination calling a string-returning built-in: got %d, want %d (an int temp is still needed)", oneHasStr, one)
+	}
+	// Two copies in one destination share the destination's single temp of
+	// each type: the second copy adds its own slots and nothing else.
+	two := charge("hStr", hStr, `llOwnerSay(hStr(1));
+    llOwnerSay(hStr(2));`)
+	if want := 2*perCopy + intTemp; two != want {
+		t.Errorf("two copies in one destination: got %d, want %d (one shared int temp, not two)", two, want)
+	}
+	twoHasInt := charge("hStr", hStr, `integer q = llGetFreeMemory();
+    llOwnerSay(hStr(1));
+    llOwnerSay(hStr(2) + (string)q);`)
+	if want := 2 * perCopy; twoHasInt != want {
+		t.Errorf("two copies, destination already has the temp: got %d, want %d", twoHasInt, want)
+	}
+	// The callee's own return type is not charged: the hSame() call the
+	// inlining removes was already holding an integer temp there.
+	hSame := `
+integer hSame(integer p) {
+    integer t = p + llGetFreeMemory();
+    return t;
+}`
+	same := charge("hSame", hSame, `llOwnerSay((string)hSame(1));`)
+	if want := 2 * localMigCost(INTEGER); same != want {
+		t.Errorf("callee returning the type it calls: got %d, want %d (__result + local, no extra temp)", same, want)
+	}
+	// Void calls bring no temp with them.
+	hVoid := `
+string hVoid(integer p) {
+    llResetTime();
+    return (string)p;
+}`
+	void := charge("hVoid", hVoid, `llOwnerSay(hVoid(1));`)
+	if want := localMigCost(STRING); void != want {
+		t.Errorf("callee making only void calls: got %d, want %d (__result only)", void, want)
+	}
+	// Two distinct types moved in cost two temps, each at its own rate.
+	hTwo := `
+float hTwo(integer p) {
+    integer t = p + llGetFreeMemory();
+    if (llGetOwner() == NULL_KEY) return 0.0;
+    return (float)t;
+}`
+	twoTypes := charge("hTwo", hTwo, `llOwnerSay((string)hTwo(1));`)
+	if want := localMigCost(FLOAT) + localMigCost(INTEGER) + localMigCost(INTEGER) + localMigCost(LLKEY); twoTypes != want {
+		t.Errorf("callee calling two return types: got %d, want %d", twoTypes, want)
+	}
+}
+
 // TestCILFunctionCost_ReturnTempPerDistinctType pins the C60 term: a method
 // that makes value-returning calls holds one migratable temp per DISTINCT
 // return type, priced like a local of that type.

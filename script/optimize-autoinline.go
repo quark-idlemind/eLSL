@@ -750,10 +750,12 @@ func (s *Script) shouldAutoInline(f *Function, n int) bool {
 //
 // slotCharge: for every call site whose destination still migrates after
 // inlining, the migration cost of the slots an inlined copy adds to that
-// frame -- f's locals, a result temp for a value-returning f, and a temp for
-// any parameter the body writes (a read-only parameter is substituted away
+// frame -- f's locals, a __result variable for a value-returning f, and a temp
+// for any parameter the body writes (a read-only parameter is substituted away
 // and adds no slot).  Measured live 2026-08-08 (N-sweep, RESULTS.md): ~37 a
-// slot, the same rate the callee's own frame would have paid.
+// slot, the same rate the callee's own frame would have paid.  Plus, ONCE per
+// destination, the return temps the copies' own calls newly need there (C80,
+// see destRetTemps).
 //
 // credit: for every caller whose ONLY calls are to a leaf f and which has no
 // loop, the migration machinery it stops paying when those calls are inlined
@@ -772,8 +774,15 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 	// once per destination rather than per site (measured 2026-08-08: a
 	// four-local helper inlined three times cost 1396 plain and 1080 with
 	// merge-vars, the 316 recovered being the eight merged slots).  The
-	// result temp is declared in the destination's own scope, which
+	// __result variable is declared in the destination's own scope, which
 	// MergeVars does not touch, so it stays per site.
+	//
+	// That __result variable is a REAL LSL local that autoInlineOne declares
+	// once per expansion (`integer _v_3;` in the enclosing block), not the CIL
+	// return temp of C60: a second copy in the same destination declares a
+	// second _v_N, so this charge is rightly per site.  The C60 temps -- one per
+	// distinct return type per METHOD -- are a separate, per-destination charge;
+	// see destRetTemps below.
 	mergeVars := s.lexer.pragmas["merge-vars"]
 	ctx := buildSlotMap(f)
 	localSlots := 0
@@ -809,12 +818,40 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 		return extra
 	}
 
+	// destRetTemps is the charge for the CIL return temps the copies make this
+	// destination need (C80).  A migrating method holds one migratable temp per
+	// DISTINCT return type among the calls it makes -- once per method, not per
+	// call site (C60).  Inlining moves f's calls into the destination, so a
+	// return type that the destination has no call of yet costs it a new temp.
+	//
+	// Charged ONCE per destination however many copies land there, because the
+	// temp is per method: two copies of the same body share the destination's
+	// one temp of each type.
+	//
+	// Two types are NOT charged: one the destination already makes a call of
+	// (otherRets -- it holds that temp either way), and f's own return type
+	// (the f() calls being inlined away were themselves supplying a temp of
+	// that type, so the slot is present in both the keep and the inline world).
+	// otherRets is first-order, like the `others` count beside it: a call whose
+	// own function is inlined later could take its type away with it.
+	destRetTemps := func(otherRets map[KeyWord]bool) int {
+		charge := 0
+		for _, t := range cost.RetTypes {
+			if t == f.Return || otherRets[t] {
+				continue
+			}
+			charge += localMigCost(t)
+		}
+		return charge
+	}
+
 	caller := func(params []*Variable, body *Block) {
 		if body == nil {
 			return
 		}
 		callsF, others, loops := 0, 0, false
 		var sites []*Call
+		otherRets := map[KeyWord]bool{}
 		body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 			switch c := n.(type) {
 			case *Call:
@@ -823,6 +860,9 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 					sites = append(sites, c)
 				} else {
 					others++
+					if t := c.GetType(); t != 0 {
+						otherRets[t] = true
+					}
 				}
 			case *While, *Do, *For:
 				loops = true
@@ -835,7 +875,9 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 		if fLeaf && others == 0 && !loops {
 			// This caller stops migrating once f is inlined away, so the
 			// copies' slots are free here and the caller's own machinery
-			// is saved.
+			// is saved.  No return-temp charge either: fLeaf means f makes
+			// no calls, so cost.RetTypes is empty and there is nothing to
+			// move in.
 			credit += cilMigrationBase
 			cctx := buildSlotMapParts(params, body)
 			for _, t := range cctx.locals {
@@ -858,6 +900,7 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 		} else {
 			slotCharge += callsF * localSlots
 		}
+		slotCharge += destRetTemps(otherRets)
 	}
 	if s.Globals != nil {
 		for _, g := range s.Globals.Globals {

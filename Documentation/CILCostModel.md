@@ -324,13 +324,83 @@ frame the same way) and on `autoCallerAccounting`, which has charged
 `localMigCost(f.Return)` for the result temp of an inlined value-returning user
 function since the 2026-08-08 N-sweep.
 
-**Known gap, not modelled.**  `autoCallerAccounting`'s `slotCharge` prices the
-slots an inlined copy adds to its destination, and it does not know about return
-temps the destination does not already hold: inlining a body that calls a
-string-returning built-in into a caller that never did should add ~36 there.  It
-is bounded by one slot per distinct return type per destination (36-40 each), and
-it only matters where the break-even is that thin -- 28 of the 92 forced-flag
-decisions above have a margin under 25 bytes.
+### The moved calls take their temps with them (C80, 2026-08-12)
+
+C60 charges the temps to the method whose body makes the calls.  Inlining moves
+those calls into a different method, so the destination is the one that has to
+hold them -- and `autoCallerAccounting`'s `slotCharge`, which prices every other
+slot an inlined copy adds to its destination, did not know about them.  The error
+always pointed one way: inlining looked cheaper than it is.
+
+No new measurement was needed.  The coefficient is the per-type local-migration
+rate C60 already measured; C80 is only about levying it in the right frame.
+`CILCost.RetTypes` now exports the distinct return types the C60 walk already
+collects, and `autoCallerAccounting` charges, **once per destination**:
+
+    sum of localMigCost(t) for t in RetTypes(f)
+        where the destination makes no call of its own returning t
+        and t is not f's own return type
+
+Both exemptions are the same test -- is the temp there anyway? -- applied to the
+two ways it can be:
+
+  * *the destination already calls something returning `t`.*  It holds that temp
+    in both worlds, so inlining adds nothing.  The per-destination walk that
+    already counts call sites now also collects the return types of the calls
+    that are NOT to `f`, which is the whole structural change the gap needed:
+    `autoCallerAccounting` was callee-shaped, and this term is a fact about each
+    destination.
+
+  * *`t` is `f`'s own return type.*  The `f()` calls this inlining removes were
+    themselves supplying a temp of that type in the destination.  A method that
+    calls `integer f()` whose body calls `llGetFreeMemory()` holds one integer
+    temp before and one after.
+
+Charged once per destination, not once per copy, because the temp is per method:
+two copies of the same body in one destination share it.  That is the same
+distinction that kept the C60 term out of `MigLocalBytes` -- and note that
+`MigLocalBytes` needs no C80 treatment for the same reason it needed none for
+C60: it never held the temps.  The per-copy charge in `shouldAutoInline` is the
+callee's real locals and parameters (`buildSlotMap`), which genuinely
+re-instantiate in every copy.
+
+The `localMigCost(f.Return)` that `slotCharge` has charged per site since the
+2026-08-08 N-sweep is a DIFFERENT object and is unaffected: it is the
+`__result` variable `autoInlineOne` declares in the destination's own scope
+(`integer _v_3;`), a real LSL local, one per expansion.  Conflating it with the
+C60 temp would double-charge.
+
+**Direction.**  `destRetTemps` is a sum of non-negative costs added to
+`slotCharge`, and `credit` is untouched, so on a fixed tree no decision can flip
+keep -> inline: the break-even `n*(C-I) + slotCharge < D + credit` only gets
+stricter.  Over the 341 standalone corpus files (`MANIFEST.tsv`, each compiled in
+the tree and with the pragmas its mode column names, `-P show-inlines`):
+
+  * under the files' own pragmas, ONE decision changes, from inline to keep --
+    `Magic/Backdrop/HUD Menu Exp.elsl`'s `findPaletteSize`, which is exactly the
+    one decision C60 turned the other way on a predicted 3-byte margin.  It is
+    also the only file whose compiled output changes (11 other files differ
+    between two runs of the SAME binary; they embed `__DATE__`).
+  * forcing `-P auto-inline`, 51 decisions in 49 files turn from inline to keep.
+    Ten decisions in 9 files turn the other way, and every one of those 9 files
+    also loses one: a body that now stays a function changes what the next pass
+    sees, which is a cascade, not a cheaper charge -- the monotonicity above
+    rules the latter out.
+
+**Still not modelled, and it points the other way.**  Three destination-side
+effects of the same term remain unaccounted, all of them making inlining look
+DEARER than it is, so they do not cancel the fix and none of them can turn a keep
+into an inline:
+
+  * when the destination's only call of `f.Return`'s type was `f()` itself, and
+    `f`'s body brings no call of that type back, the destination stops needing
+    that temp -- an uncharged credit of one slot.
+  * the `fLeaf && others == 0` branch credits the destination its migration base
+    and its own local slots when it stops migrating, but not the return temps it
+    also stops holding.
+  * the per-site `__result` charge is levied even where `autoInlineOne` takes the
+    simple substitution path (a single `return expr` body) and declares no
+    `__result` at all.
 
 ## Marginal vs absolute: what RuntimeBytes deliberately does NOT include
 
