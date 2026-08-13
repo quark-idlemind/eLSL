@@ -1116,6 +1116,38 @@ to the `*Call` and say so.
 
 ## U6.  Item 9: `StringConstant.Binop` stops rewriting its operand
 
+**DONE 2026-08-13, eLSL 3318350 -- by DELETION.**  The arm is dead in every mode.
+Established two ways, with the probe proved live before the zero was believed: the
+outer gates record 538 hits over the suite and 5686 over the corpus while the two
+inner gates record zero; and structurally, all 21 hand-built `*Binop`s in
+grammar.y use `=`, a compound assignment or `.` -- never `+` -- so a right-nested
+`+` is always parenthesised and arrives as a `*CompoundExpression`.  The
+structural half is now a standing test.  No optimization was lost: it never
+performed one.
+
+**U4's DONE block was WRONG to say the hypothetical had become real.**  A `$const`
+reference is an `*LValue` and substitution is a pass, long after any `doBinop`.
+U4 was right that the mutation would have been worse if reached -- it would land
+in shared stored state -- and wrong that it became reachable.
+
+**A latent route the plan does not record:** `globalEval`'s `*VariableDecl` arm
+returns `t.Value` UNEVALUATED and its `*LValue` arm resolves a name into it, so
+`globalEval("z" + G)` over `string G = "a" + "b";` would have handed `foldBinop` a
+bare `*Binop` and the arm would have rewritten A GLOBAL'S INITIALIZER in place.
+Dead only because `globalEval` has no production caller.
+
+**U6.3's port target was the wrong shape**: `mathBinop`'s `A + (B + C)` rotation
+is LIST-only, so "port it to `mathBinop`" was really "write a new string
+rotation" -- a new optimization with bytes to measure, not a relocation.
+
+**Section 4.2's rule that an empty `--noopt` diff means the unit did not do its
+job does not apply to a dead-code deletion**, nor to U3 or U5.  Read it as being
+about units that change what a value IS.
+
+**U6-before-U7 is MOOT.**  There was no optimization for U7 to lose, and U7 makes
+the whole `HasBinop` family strictly safer: once `doBinop` stops folding, the only
+routes left are the two `isConstant`-gated fold sites.
+
 ### U6.1 First, prove reachability -- do not skip this
 
 3.8 argues the in-place branch (types.go:2951-2973) cannot fire from any surface
