@@ -826,3 +826,139 @@ OUTPUT:
 	    }
 	}
 
+
+// U6 -- StringConstant.Binop stops rewriting its operand.  The method's job is
+// to EVALUATE a binary operator over two literals and return a fresh node, and
+// two of its three arms did exactly that.  The third did not: given `"a"` and a
+// right operand that was a bare `*Binop{'+', "b", x}` it wrote the concatenation
+// INTO the operand's own literal node (`es.Val = s.Val + es.Val`), pointed the
+// operand at it, and returned the operand as the result.  A tree rewrite inside
+// an evaluator, and -- because `constEval` returns the tree's own node when it is
+// already constant -- a write through a node somebody else owns, which since U3
+// and U4 could be a `$const`'s stored value.  That is the "one node, one parent"
+// class (Documentation/OptimizerSafety.md) that has produced miscompiles here
+// repeatedly.
+//
+// It was DELETED, not ported, because it was dead: measured with a probe at each
+// of its four gates over the whole test suite and all 341 corpus files in both
+// modes, 6224 calls reached the `op == '+'` gate and NONE reached the
+// `right is a *Binop{'+'}` gate.  The reason is structural and is asserted in
+// binopnomutate_test.go: `+` is %left, no grammar production hand-builds a
+// `*Binop` with Op '+', so a right-nested `+` is always parenthesised and arrives
+// as a *CompoundExpression -- and the other two fold sites (constEval, mathBinop)
+// gate on isConstant, which has no *Binop arm.
+//
+// No optimization went with it.  The cases below are the pin on that: every one
+// of these shapes emits the same bytes as before the deletion, in both modes.
+// `"a" + ("b" + x)` is simply not folded -- mathBinop's mirror rule is the one
+// that fires, `(x + "a") + "b"` -> `x + "ab"`, and its A + (B + C) left-rotation
+// is LIST-only.
+
+NAME:	an optimized string concatenation is unchanged by the deleted rewrite
+// The whole point of the unit is that this is a no-op on emitted text, so the
+// OUTPUT is pinned rather than described.  r1 and r2 are the two shapes the
+// deleted arm claimed: they keep the author's grouping and only the fold that
+// mathBinop performs happens (r2's inner `"b" + "c"`).  r4/r5 are the shapes that
+// DO fold and must go on doing so -- they are the ordinary left-associative path
+// and have nothing to do with the deleted arm.  r6 and r7 route the same shapes
+// through a $const, which is U4's route and the one that made the in-place write
+// dangerous rather than merely wrong: S is used four times, and a rewrite of its
+// stored value would show up in the later uses.
+//
+// x is `$no_fold("q")` because the shapes only exist while one operand is not a
+// constant; with a foldable x the whole chain collapses and the fixture tests
+// nothing.
+INPUT:
+	#pragma enhanced
+	$const S = "a" + "b";
+	default { state_entry() {
+	    string x = $no_fold("q");
+	    string r1 = "a" + ("b" + x);
+	    string r2 = "a" + ("b" + "c" + x);
+	    string r3 = "a" + (x + "b");
+	    string r4 = "a" + "b" + x;
+	    string r5 = ("a" + "b") + x;
+	    string r6 = S + ("c" + x);
+	    string r7 = "z" + (S + x);
+	    llOwnerSay(r1 + " " + r2 + " " + r3 + " " + r4);
+	    llOwnerSay(r5 + " " + r6 + " " + r7 + " " + S + S);
+	} }
+OUTPUT:
+	default {
+	    state_entry() {
+	        string x = "q";
+	        string r1 = "a" + ("b" + x);
+	        string r2 = "a" + ("bc" + x);
+	        string r3 = "a" + (x + "b");
+	        string r4 = "ab" + x;
+	        string r5 = "ab" + x;
+	        string r6 = "ab" + ("c" + x);
+	        string r7 = "z" + ("ab" + x);
+	        llOwnerSay(r1 + " " + r2 + " " + r3 + " " + r4);
+	        llOwnerSay(r5 + " " + r6 + " " + r7 + " abab");
+	    }
+	}
+
+
+NAME:	an unoptimized string concatenation keeps the grouping the author wrote
+// Under no-optimize doBinop does not fold at all, so every literal pair stays
+// apart and every parenthesis the author wrote is still there -- including
+// `("a" + "b")`, which the optimized emit above collapses to `"ab"`.  The
+// $const's stored expression is substituted by ExpandConst (which runs in this
+// mode too, U3) and arrives as the unfolded `"a" + "b"`, twice in the last
+// statement and twice more inside r6 and r7: four independent copies, which
+// cloneExpr in ExpandConst is what guarantees.  This case is the one that would
+// have caught the in-place write if the arm had ever fired here, since the arm is
+// suppressed under no-optimize but the substitution is not.
+INPUT:
+	#pragma no-optimize
+	#pragma enhanced
+	$const S = "a" + "b";
+	default { state_entry() {
+	    string x = $no_fold("q");
+	    string r1 = "a" + ("b" + x);
+	    string r2 = "a" + ("b" + "c" + x);
+	    string r6 = S + ("c" + x);
+	    string r7 = "z" + (S + x);
+	    llOwnerSay(r1 + " " + r2 + " " + r6 + " " + r7 + " " + S + S);
+	} }
+OUTPUT:
+	default {
+	    state_entry() {
+	        string x = "q";
+	        string r1 = "a" + ("b" + x);
+	        string r2 = "a" + ("b" + "c" + x);
+	        string r6 = "a" + "b" + ("c" + x);
+	        string r7 = "z" + ("a" + "b" + x);
+	        llOwnerSay(r1 + " " + r2 + " " + r6 + " " + r7 + " " + ("a" + "b") + ("a" + "b"));
+	    }
+	}
+
+
+NAME:	a right-nested string concatenation means the same in every mode
+// The RESULT is what says the deletion preserved meaning: the harness runs this
+// unoptimized, optimized, and over the re-parsed emitted text, so a grouping that
+// moved -- or a $const whose stored literal had been rewritten under it -- gives a
+// different answer in one of the three legs.  Concatenation is associative, so
+// every legal regrouping gives the same string; what a bad in-place write would
+// change is the CONTENT, which is why S is read repeatedly and after the
+// expressions that would have rewritten it.
+INPUT:
+	#pragma enhanced
+	$const S = "a" + "b";
+	$const T = S + "c";
+	string f(string p) { return "<" + (p + ">"); }
+	default { state_entry() {
+	    string x = $no_fold("q");
+	    llOwnerSay("a" + ("b" + x));
+	    llOwnerSay("a" + ("b" + "c" + x));
+	    llOwnerSay("a" + (x + "b") + "|" + ("a" + "b") + x + "|" + "a" + "b" + x);
+	    llOwnerSay(S + ("c" + x) + "|" + "z" + (S + x) + "|" + T + (S + x));
+	    llOwnerSay(S + "|" + T + "|" + f(S) + f(x));
+	} }
+RESULT:
+	abq
+	abcq
+	aqb|abq|abq
+	abcq|zabq|abcabq
+	ab|abc|<ab><q>

@@ -4886,3 +4886,179 @@ on line 8, `integer f = 8;` on line 9) still arrive as their own values.  The
 `--noopt` OUTPUT case and the `RESULT` case also pass in both worlds, deliberately:
 `--noopt` still emits the number, and the RESULT's job is to say the meaning did
 not change.
+
+## 29. An evaluator that rewrote its operand: `StringConstant.Binop` (P1/U6)
+
+`StringConstant.Binop` (types.go) is one of the six `HasBinop` methods `binop`
+consults to fold a binary operator over two constants.  Two of its three arms did
+that: `'+'` returned a fresh `*StringConstant` and `EQ` a fresh `*IntConstant`.
+The third did not evaluate at all -- it REWROTE THE TREE, and in the worst
+available way:
+
+    es, ok := e.(*StringConstant)
+    if !ok {
+        // turn "a" + ("b" + expr) into "ab" + expr
+        if op != '+' { return nil }
+        bo, ok := e.(*Binop)
+        if !ok || bo.Op != '+' { return nil }
+        ce := constEval(bo.Left)
+        if ce == nil { return nil }
+        es, ok := ce.(*StringConstant)
+        if !ok { return nil }
+        es.Val = s.Val + es.Val     // write THROUGH a node constEval handed back
+        bo.Left = es                // re-parent by field assignment, no Replace
+        return bo                   // and return the OPERAND as the result
+    }
+
+Three separate problems in six lines, and the middle one is the one that matters.
+`constEval`'s first line is `if isConstant(e) { return e }`, so for an operand
+that is already a literal it returns THE TREE'S OWN NODE.  `es.Val = ...` is
+therefore a write into a node the caller does not own -- and since P1/U3 and
+P1/U4 a `$const` stores the expression the author wrote, so that node can be a
+`$const`'s stored value, shared by every use of the const.  That is the "one node,
+one parent" class this document keeps returning to (see section 3 and `dupForSlot`
+in types_util.go): a `$const S = "a" + "b";` used twice, with one use under a
+`"z" + (...)`, would have had its stored literal rewritten to `"za"` under the
+other use.
+
+`bo.Left = es` is a bare field assignment where the tree has `Replace`, and
+returning `bo` makes the fold's result an operand of the node being folded, so
+the caller splices a node that is already in the tree into a second position.
+
+**It was deleted, not ported, because it was unreachable.**  The plan (section
+3.8) argued this and a later unit's notes argued the opposite; it was settled by
+measurement, not by reading.
+
+*   *Instrumented.*  A probe at each of the four gates -- entering the
+    non-`*StringConstant` arm, passing `op == '+'`, the right operand being a
+    `*Binop{'+'}`, and the rewrite committing -- over `go test ./script/...` and
+    all 341 standalone `MANIFEST.tsv` corpus files in both modes.  Optimized:
+    5686 calls reached the `op == '+'` gate, ZERO reached the `*Binop` gate.
+    Test suite: 538 and zero.  `--noopt`: zero at every gate, because `doBinop`
+    does not fold there at all.  The probe was proved LIVE first, by handing the
+    method the shape from Go and watching gates C and D record and the panic fire
+    -- U3's lesson about not trusting a silent pass.
+*   *Structural.*  `StringConstant.Binop` has exactly one caller, `binop`
+    (types_util.go), and only when asked to fold.  Three sites ask, and none can
+    present a bare `*Binop`:
+    *   `doBinop`, from the 19 `a OP b` productions in `grammar.y`.  One of them
+        passes `'+'`.  `'+'` is `%left`, and of the 21 places in `grammar.y` that
+        hand-build a `*Binop` NONE uses Op `'+'` -- they are `'='`, the ten
+        compound assignments, and five `'.'` field accesses.  So the right
+        operand of a source-level `+` is another `+` only if the author
+        parenthesised it, and the paren production wraps it in a
+        `*CompoundExpression`.  P1/U2 widened that wrapping (it used to strip a
+        bare numeric literal); it never narrowed it.
+    *   `constEval`'s `*Binop` arm and `mathBinop`, which both gate on
+        `isConstant` of the right operand, and `isConstant` has no `*Binop` arm.
+    *   `globalEval`, which has no production caller at all (only
+        `nofold_test.go`) -- see section 28.
+
+    U4's route was real about the DAMAGE and wrong about the REACH: a `$const`
+    reference parses to an `*LValue` (U3), and `ExpandConst`'s substitution of the
+    stored expression happens in a pass, long after any `doBinop`.  A stored
+    `*Binop` reaches `constEval` and `scope.go`'s duplicate-const comparison, both
+    of which gate on `isConstant` before folding.
+
+**No optimization was lost, because it never performed one.**  `"a" + ("b" + x)`
+with a runtime `x` emits unchanged with the optimizer on, before and after the
+deletion.  What DOES fire is `mathBinop`'s mirror rule, `(x + "a") + "b"` ->
+`x + "ab"`, which is reached by the ordinary left-associative shape and is
+untouched; the `A + (B + C)` left-rotations in `mathBinop` and `tightenListChains`
+are both LIST-only and have no STRING counterpart.  `binop`'s deferred fallback
+builds the unfolded `*Binop` whenever `Binop()` returns nil, which is what makes
+removing an arm behaviour-preserving by construction.
+
+If the string rotation is ever wanted, it belongs in `mathBinop` -- inside the
+fixpoint loop, beside the mirror rule -- as a `Replace` with fresh nodes, and it
+is a NEW optimization with its own bytes to measure, not a relocation.
+
+**What would make this invalid** -- equivalently, what would make the arm
+reachable again, so that a future reader who re-adds it in this shape has a
+miscompile:
+
+*   Giving `isConstant` a `*Binop` arm.  It would open the `constEval` and
+    `mathBinop` fold sites to a `*Binop` right operand directly.  (It would also
+    change what "a literal the emitter can write" means, which section 28 relies
+    on.)
+*   Making `'+'` right-associative, or adding a production that hand-builds a
+    `*Binop` with Op `'+'` and can appear as the right operand of a source `+`.
+*   Narrowing the paren production so a parenthesised `+` stops arriving as a
+    `*CompoundExpression` -- the inverse of P1/U2.
+*   Handing a `$const`'s stored expression to `doBinop` from the grammar, which
+    is what P1/U3 stopped doing.
+*   **Giving `globalEval` a production caller.**  This is the one route that
+    would genuinely have presented the shape, and it is worth naming because it
+    is not obvious: `globalEval`'s `*VariableDecl` arm is `return t.Value` --
+    the stored initializer, UNEVALUATED -- and its `*LValue` arm resolves a name
+    straight into it.  So `globalEval` of `"z" + G`, where `G` is a global
+    `string G = "a" + "b";` whose initializer is still a `*Binop` (which it is
+    under no-optimize, and which it will be for every mode after P1/U7), hands
+    `foldBinop` a bare `*Binop` on the right -- and the deleted arm would then
+    have rewritten a GLOBAL'S INITIALIZER in place.  It is dead only because
+    `globalEval` has no production caller at all (section 28).  Anything that
+    gives it one must first check that all six `HasBinop` methods tolerate a
+    non-constant operand; today they all decline, which is correct.
+*   And, for any replacement: mutating an operand.  `constEval` returns the
+    tree's own node for an already-constant expression, so ANY fold that writes
+    into its result writes into the tree.  A fold builds; only a pass rewrites,
+    and only through `Replace`.
+
+`binopnomutate_test.go` is the standing guard on all five: the first two rows by
+asserting the method declines and mutates nothing, the last three by walking the
+PARSE tree of every way to write a string `+` containing another `+` and asserting
+no bare `*Binop` ever lands on the right of one.
+
+**Cost of the change, measured.**  Optimized corpus output byte-identical over
+all 341 standalone `MANIFEST.tsv` entries: the same twelve files differ, 24 lines,
+as a before-vs-before control run of one binary produces, every one an embedded
+`$timestamp`.  `--noopt` byte-identical by the same measure.  Exit-code profile
+unchanged in both modes (339/2 optimized, 328/13 unoptimized).  An empty `--noopt`
+diff would normally mean a unit did no work; for a deletion of dead code it is the
+only correct outcome, as it was for U3 and U5.
+
+**The U1.7 hazard, enumerated rather than sampled.**  U1.7 asks which passes
+pattern-match a literal and now meet a wrapper over one.  U6 adds no node type and
+no wrapper, and removes a branch nothing reached, so it moves nothing into anyone's
+way; the enumeration is instead of everything that could reach the deleted code or
+the arms next to it.
+
+*   The `HasBinop` implementations are exactly six -- `FloatConstant`,
+    `IntConstant`, `List`, `Quaternion`, `StringConstant`, `Vector` -- and only
+    `StringConstant` had a mutating arm.  `IntConstant.Binop` delegates to
+    `Float().Binop`, `Quaternion.Binop` calls `Float().Binop` per component, and
+    both build fresh nodes.
+*   `binop`'s two entry points are `doBinop` (19 productions, one with `'+'`) and
+    `foldBinop` (three callers, listed above).  There is no other caller in the
+    package.
+*   `constEval` reaches `StringConstant` values through five arms -- `*Binop`,
+    `*Typecast`, `*Slice`, `*LValue` (U3) and `*Const` -- and every one of the
+    four that can return the tree's own node is now safe only because no consumer
+    writes through the result.  The deletion removes the single consumer that did.
+*   The `EQ` arm's `decodeLSLString` comparison is untouched, including that `\t`
+    is FOUR SPACES to SL and a raw tab is one byte, so those two spellings are
+    NOT equal (`reference_lsl_tab_is_four_spaces`); pinned in
+    `binopnomutate_test.go`.
+*   `SharedNodes()` is asserted empty for every test case (`grammar_test.go`) and
+    `checkTree` runs inside both optimize loops, so the suite is already the
+    instrument for the class; it stays green.
+
+**The evidence the unit worked is the absence of a rewrite**, so it is asserted in
+Go rather than in text.  Against the pre-U6 method
+`TestStringConstantBinopDoesNotMutateItsOperand` fails on two of its four
+assertions -- `Binop` returns `"ab" + x` rather than nil, and the operand's
+literal is rewritten to `"ab"` -- while the three control tests pass in both
+worlds, which is the point: the emitted text is identical either way, so a text
+test could not tell the two worlds apart.  The `rhs.Left` assertion passes even
+against the old code, and that is the finding rather than a weak check:
+`bo.Left = es` was a SELF-assignment, because `constEval` had handed back the
+node that was already there.  The damage was never the re-parent; it was always
+the write through a node somebody else owns.
+
+**U6 before U7 is now moot.**  Section 5 sequenced U6 ahead of U7 so that U7
+would not lose an optimization; there is none to lose, and after U7 `doBinop`
+stops folding entirely, which removes the only unguarded route to any
+`HasBinop.Binop` and leaves `constEval` and `mathBinop`, both `isConstant`-gated.
+The two units are independent in either order.  U7 should still expect
+`"a" + ("b" + x)` to emit unchanged: `mathBinop`'s string rule needs a
+`*StringConstant` on the RIGHT, which this shape does not have.

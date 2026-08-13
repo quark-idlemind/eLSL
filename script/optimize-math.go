@@ -644,10 +644,12 @@ func mathBinop(t *Binop) bool {
 		// in a real script after the tab/CR fold guard).  Concatenation is
 		// associative, the merged constants are adjacent and effect-free,
 		// and the non-constant prefix keeps its position, so evaluation
-		// order is unchanged.  (StringConstant.Binop has the mirror rule
-		// for `"a" + ("b" + expr)`.)  Both merged pieces are existing valid
-		// literals, so the merge is literal-safe (tab/CR can only come from
-		// the pieces themselves; see stringLiteralSafe).
+		// order is unchanged.  (StringConstant.Binop used to claim a mirror
+		// rule for `"a" + ("b" + expr)`; it was unreachable and P1/U6 deleted
+		// it, so that direction is simply not folded -- the LIST left-rotation
+		// above has no STRING counterpart.)  Both merged pieces are existing
+		// valid literals, so the merge is literal-safe (tab/CR can only come
+		// from the pieces themselves; see stringLiteralSafe).
 		if t.GetType() == STRING {
 			if rc, ok := unwrapExpr(t.Right).(*StringConstant); ok {
 				if inner, ok2 := unwrapExpr(t.Left).(*Binop); ok2 && inner.Op == '+' && inner.GetType() == STRING {

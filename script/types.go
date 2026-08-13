@@ -2983,25 +2983,30 @@ func (*StringConstant) GetType() KeyWord { return STRING }
 func (s *StringConstant) Binop(op KeyWord, e Expression) Expression {
 	es, ok := e.(*StringConstant)
 	if !ok {
-		// turn "a" + ("b" + expr) into "ab" + expr
-		if op != '+' {
-			return nil
-		}
-		bo, ok := e.(*Binop)
-		if !ok || bo.Op != '+' {
-			return nil
-		}
-		ce := constEval(bo.Left)
-		if ce == nil {
-			return nil
-		}
-		es, ok := ce.(*StringConstant)
-		if !ok {
-			return nil
-		}
-		es.Val = s.Val + es.Val
-		bo.Left = es
-		return bo
+		// Only two literals concatenate.  There used to be a second arm here
+		// (P1 item 9) that turned `"a" + ("b" + expr)` into `"ab" + expr` by
+		// REWRITING the right operand in place -- `es.Val = s.Val + es.Val;
+		// bo.Left = es; return bo` -- inside a method whose whole contract is
+		// to evaluate and return a fresh node.  It was deleted as dead code
+		// (see binopnomutate_test.go for the reachability measurement and
+		// Documentation/OptimizerSafety.md section 29 for why re-adding it in
+		// this shape would be unsafe): the only caller is binop(), which asks
+		// for a fold from three sites, and none of them can present a bare
+		// `*Binop` here.  `+` is %left and no grammar production builds a
+		// `*Binop` with Op '+' except the `expression '+' expression` rule
+		// itself, so a right-nested `+` is always parenthesised and arrives as
+		// a *CompoundExpression; constEval's and mathBinop's fold sites both
+		// gate on isConstant(right), which has no *Binop arm.
+		//
+		// No optimization went with it, because it never performed one:
+		// `"a" + ("b" + x)` emits unchanged with the optimizer on, before and
+		// after the deletion.  mathBinop's mirror rule -- `(x + "a") + "b"` ->
+		// `x + "ab"` -- is the one that actually fires, and the A + (B + C)
+		// left-rotations in mathBinop and tightenListChains are LIST-only.  If
+		// the string rotation is ever wanted it belongs there, as a Replace
+		// with fresh nodes, and it is a new optimization with its own bytes to
+		// measure rather than a relocation.
+		return nil
 	}
 	switch op {
 	case '+':
