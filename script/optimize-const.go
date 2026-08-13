@@ -38,31 +38,69 @@ func cloneExpr(e Expression) Expression {
 	return e.Clone().(Expression)
 }
 
+// ExpandConst replaces every reference to a $const with the const's value.
+//
+// It is the lowering of $const, so it runs from Translate in EVERY mode,
+// --noopt included: a const name is eLSL and `integer x = A;` with no
+// declaration of A is not a program SL will accept.  Since P1/U3 it is also the
+// ONLY substitution -- the parser used to do the same job as it parsed
+// (lookupConst, now constRef), which is why this pass predates the unit and
+// needed no new code to absorb it.
+//
+// The walk repeats while it substituted anything, because a const's value may
+// itself hold a const reference.  `$const D = 512.0/303.0; $const E = D + 1.0;`
+// is the reachable shape: D has no float32 literal, so constEval declines and
+// the *expression* is stored (C52), and after U3 that expression holds an
+// *LValue naming D.  Substituting E's use inserts a clone of `D + 1.0` into the
+// tree -- and a node Replace()d into a slot the walk has already dispatched
+// from is never visited, so one pass leaves the inner name standing and the
+// emitted text names a $const.  Iterating is enough: a $const can only
+// reference one declared earlier, so the chain is finite and acyclic; the cap
+// is there so a future shape that is not cannot hang the compiler.
 func (s *Script) ExpandConst() {
 	defer s.TraceIn()()
-	s.Walk(DepthFirst, nil, func(n Node, chain []Node, m int) bool {
-		switch t := n.(type) {
-		case *LValue:
-			if t.Source == nil {
-				// Source can legitimately be nil here for two reasons:
-				// 1. Field accessors (r.x, v.y, etc.) are not scope entries.
-				// 2. Forward references to globals not yet seen in this pass.
-				// BasicChecks runs after ExpandConst and will catch any
-				// genuinely undefined LValues.
-				return true
+	for pass := 0; ; pass++ {
+		changed := false
+		s.Walk(DepthFirst, nil, func(n Node, chain []Node, m int) bool {
+			switch t := n.(type) {
+			case *LValue:
+				if t.Source == nil {
+					// Source can legitimately be nil here for two reasons:
+					// 1. Field accessors (r.x, v.y, etc.) are not scope entries.
+					// 2. Forward references to globals not yet seen in this pass.
+					// BasicChecks runs after ExpandConst and will catch any
+					// genuinely undefined LValues.
+					return true
+				}
+				switch v := t.Source.Node.(type) {
+				case *Const:
+					Replace(t, cloneExpr(v.Value))
+					changed = true
+				}
 			}
-			switch v := t.Source.Node.(type) {
-			case *Const:
-				Replace(t, cloneExpr(v.Value))
-			}
+			return true
+		})
+		if !changed {
+			return
 		}
-		return true
-	})
+		if pass >= s.loopLimit() {
+			s.loopDidNotConverge("the $const substitution")
+		}
+	}
 }
 
 func getConstValue(e Expression) Expression {
 	switch p0 := e.(type) {
 	case *LValue:
+		if p0.Source == nil {
+			// See ExpandConst: an *LValue's Source is legitimately nil for a
+			// field accessor and for a forward reference.  Since P1/U3 more
+			// const-sourced LValues exist before ExpandConst runs, and both
+			// callers (optimize-rewrite.go's foldConstSlice and
+			// foldConstString) reach here from Rewrite with any expression at
+			// all in hand.
+			return nil
+		}
 		switch v := p0.Source.Node.(type) {
 		case *Const:
 			return v.Value

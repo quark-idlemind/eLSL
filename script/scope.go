@@ -462,18 +462,55 @@ func (yy *yySymType) Lookup(name string) *Source {
 	return nil
 }
 
-func (yy *yySymType) lookupConst(name string) Expression {
+// constRef returns the *LValue that names a $const, or nil when name is not
+// one (so the caller falls back to the ordinary variable path).
+//
+// This replaces lookupConst, which returned cloneExpr(src.Node.(*Const).Value)
+// -- the parser SUBSTITUTED the value as it parsed, so the name the author
+// wrote never entered the AST and no printer could recover it (P1/U3).  The
+// substitution itself has not gone anywhere: ExpandConst (optimize-const.go)
+// walks every *LValue whose Source.Node is a *Const and replaces it with
+// cloneExpr of the value, from Translate, in every mode -- including --noopt,
+// because a $const is an eLSL construct and substitution IS its lowering.  A
+// const NAME cannot survive into emitted standard LSL; what U3 buys is that it
+// survives into the TREE, where --pp (which returns before Translate) and a
+// future eLSL printer can see it.
+//
+// The clone lookupConst did has MOVED rather than gone: cloneExpr in
+// ExpandConst is the same guard at the other end of the same wire.  Both exist
+// because handing out the *Const's own Value node puts one node in several
+// places -- it then has two parents, a Node carries one .parent, and reparent()
+// leaves stale pointers that make Replace() fail (bbcef29: FloatConstant ->
+// IntConstant inside a <0.0, 0.0, 0.0> vector).  This function hands out no
+// piece of the *Const at all, only a reference to it, so there is nothing here
+// to share.
+//
+// newLValue is deliberately NOT used, and its *Const arm is left as it is: it
+// refuses a scalar const with E1052 "not a variable", which is the right answer
+// for the callers that resolve an lvalue in a position a $const cannot occupy
+// (`A.x`, a field base, keeps saying exactly that).  This is the READ position,
+// which is the one position where a const name is not a mistake.
+func (yy *yySymType) constRef(name string) *LValue {
 	src := yy.Lookup(name)
-	if src != nil && src.Type == CONST {
-		// Clone the value so each reference gets its own independent copy.
-		// Returning the shared Const.Value directly causes the same node to
-		// appear in multiple places in the AST.  reparent() then sets stale
-		// parent pointers on the shared children, causing Replace() to fail
-		// when Optimize1 tries to fold them (e.g. FloatConstant -> IntConstant
-		// inside a <0.0, 0.0, 0.0> vector).
-		return cloneExpr(src.Node.(*Const).Value)
+	if src == nil || src.Type != CONST {
+		return nil
 	}
-	return nil
+	c, ok := src.Node.(*Const)
+	if !ok || c.Value == nil {
+		// A CONST scope entry always carries a *Const with a value; if one
+		// ever does not, leave it to newLValue rather than build an untyped
+		// reference to nothing.
+		return nil
+	}
+	// The reference is typed by the VALUE, so every parse-time type rule that
+	// used to see the substituted literal -- doBinop's result type, checkList,
+	// a typecast -- still sees the same type.
+	return &LValue{
+		yy:     *yy,
+		Type:   c.Value.GetType(),
+		Name:   name,
+		Source: src,
+	}
 }
 
 // lookupConstComponent folds `NAME.FIELD` where NAME is a $const vector or

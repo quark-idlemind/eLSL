@@ -220,8 +220,58 @@ func isConstExpr(e Expression) bool {
 		return constEvalCall(t) != nil
 	case *Const:
 		return true
+	case *LValue:
+		// A reference to a $const IS a constant expression, and since P1/U3 it
+		// is what a const reference looks like: the parser no longer
+		// substitutes the value, so `$const B = A;` asks about the name.
+		// Follow it, rather than answering yes on the strength of the source
+		// kind alone -- a const whose own initializer was refused must not
+		// launder that refusal into a second const.  Any other kind of name
+		// (a variable, a parameter) is not constant and falls through.
+		if c := constSource(t); c != nil {
+			return isConstExpr(c.Value)
+		}
+		return false
 	}
 	return false
+}
+
+// constSource returns the *Const an expression names, or nil when it is not a
+// reference to one.
+//
+// Every caller that asks "does this name a $const" goes through it, so the nil
+// Source that a field accessor and a not-yet-resolved forward reference carry is
+// answered in one place (ExpandConst's own arm documents both).
+// The nil *LValue is real and must be answered rather than dereferenced: the
+// `$_` discard marker is a typed nil handed to plainTarget, which asks this.
+func constSource(e Expression) *Const {
+	lv, ok := e.(*LValue)
+	if !ok || lv == nil || lv.Source == nil {
+		return nil
+	}
+	c, _ := lv.Source.Node.(*Const)
+	return c
+}
+
+// constDeref returns the VALUE a $const reference names, cloned, or e itself
+// when e is not one.
+//
+// It is for a consumer that runs before ExpandConst and needs the value's SHAPE
+// rather than its constancy -- a stencil formal materialized at its declared
+// slot is the case (stencilSlotFold): constEval answers "is this a constant"
+// and declines a component that has no float32 literal, which is precisely the
+// case the slot fold exists to handle.  Before P1/U3 the parser had already
+// substituted, so these consumers were handed the shape; this hands it to them.
+//
+// The result is CLONED for the reason lookupConst cloned and ExpandConst still
+// does: the caller stores it in the tree, and the *Const's own Value node must
+// not acquire a second parent.  The loop follows a chain of consts, which is
+// finite because a $const can only name one declared before it.
+func constDeref(e Expression) Expression {
+	for c := constSource(e); c != nil; c = constSource(e) {
+		e = cloneExpr(c.Value)
+	}
+	return e
 }
 
 func isConstant(v interface{}) bool {
@@ -738,6 +788,30 @@ func constEval(e Expression) Expression {
 		return nil
 	case *Const:
 		return constEval(t.Value)
+	case *LValue:
+		// A $const reference, which since P1/U3 is how one reaches any
+		// consumer that runs before ExpandConst: the parser used to substitute
+		// the value here, so `$const B = A + 1;`, an $enum start value, a
+		// stencil argument and a global initializer all met a literal.  Now
+		// they meet the name, and this is what evaluates it.
+		//
+		// The result is CLONED.  constEval returns its argument unchanged when
+		// it is already constant, so without the clone this hands out the
+		// *Const's own Value node, and a caller that stores it in the tree
+		// (stencilFoldList, foldContainer, the $const productions) puts one
+		// node in two places -- the shared-node class bbcef29 and C73 were
+		// both filed for.  Cloning HERE rather than at each caller is the same
+		// choice ExpandConst makes with cloneExpr.
+		//
+		// Only a *Const is followed.  A variable is not constant however
+		// constant its initializer looks: the commented-out arm below records
+		// what happens when that line is crossed.
+		if c := constSource(t); c != nil {
+			if v := constEval(c.Value); v != nil {
+				return cloneExpr(v)
+			}
+		}
+		return nil
 	case *Call:
 		return constEvalCall(t)
 	case *Vector:

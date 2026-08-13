@@ -275,3 +275,159 @@ OUTPUT:
 	}
 RESULT:
 	-3.000000, 5, -5, -1.500000, -0.500000
+
+
+// U3 -- a $const reference keeps its NAME.  grammar.y's `lvalue : identifier`
+// used to call lookupConst, which replaced the name with a CLONE of the const's
+// value as it parsed, so the name never entered the AST and no printer could
+// recover it.  It now builds an *LValue whose Source is the *Const.
+//
+// THE EMITTED TEXT DOES NOT CHANGE, in either mode, and that is the point
+// rather than a shortfall.  A $const is eLSL; `integer x = A;` with no
+// declaration of A is not a program SL accepts, so the substitution is the
+// LOWERING of $const and has to happen in every mode.  ExpandConst
+// (optimize-const.go) does it, from Translate, which --noopt runs -- so these
+// cases pin the text as EQUAL to what the parser used to emit, and the tree
+// that now holds the name is asserted in constnamekept_test.go.
+//
+// What the relocation buys is that --pp, which returns before Translate, sees
+// the name (still refused by E4065 until P2 gives Const a source form), and
+// that every consumer running before ExpandConst had to be taught to evaluate a
+// reference: constEval and isConstExpr follow one now, which is what keeps a
+// chained $const, an $enum start value, a stencil formal and a global
+// initializer working.
+
+NAME:	an unoptimized $const use is still substituted, in every position
+// The text half of U3: identical to what the pre-U3 compiler emitted.  A global
+// initializer, a local, twice in one expression, inside a vector, as a list and
+// a string, and through two links of a chain.
+INPUT:
+	#pragma no-optimize
+	#pragma enhanced
+	$const A = 5;
+	$const S = "abc";
+	$const L = [1, 2];
+	$const V = <1, 2, 3>;
+	$const B = A + 1;
+	integer g = A;
+	default {
+	    state_entry() {
+	        integer x = A;
+	        llOwnerSay((string)(g + x + A + A + B) + S + (string)L + (string)V);
+	    }
+	}
+OUTPUT:
+	integer g = 5;
+
+	default {
+	    state_entry() {
+	        integer x = 5;
+	        llOwnerSay((string)(g + x + 5 + 5 + 6) + "abc" + (string)([1, 2]) + (string)(<1.0, 2.0, 3.0>));
+	    }
+	}
+
+
+NAME:	a $const used twice and inside a container still means the same thing
+// bbcef29's shape, which is why lookupConst cloned: one const used twice in one
+// expression and three times inside a vector.  The clone has MOVED to
+// ExpandConst's cloneExpr (it was always there too), so nothing is shared --
+// and 0.0 is the value bbcef29 was filed on, because the FloatConstant ->
+// IntConstant fold inside <0.0, 0.0, 0.0> is what failed when two use sites
+// held one node.
+INPUT:
+	#pragma enhanced
+	$const Z = 0.0;
+	$const A = 5;
+	default {
+	    state_entry() {
+	        vector v = <Z, Z, Z>;
+	        llOwnerSay(llList2CSV([A + A, v, A * A]));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)10 + <0, 0, 0> + 25));
+	    }
+	}
+RESULT:
+	10, <0.000000, 0.000000, 0.000000>, 25
+
+
+NAME:	a chained $const resolves through every link
+// D has no float32 literal (D46), so constEval declines and the EXPRESSION is
+// stored (C52) -- and after U3 that expression holds a reference to D, so
+// substituting E's use inserts a clone that still names a const.  ExpandConst
+// repeats until nothing changes for exactly this reason: a node Replace()d into
+// a slot the walk has already dispatched from is never visited, so one pass
+// would leave the inner name standing and emit a $const name into the output.
+// K is the same shape for a (key) cast, which constTypecast also declines.
+INPUT:
+	#pragma enhanced
+	$const D = 512.0 / 303.0;
+	$const E = D;
+	$const G = D + 1.0;
+	$const K = (key)"abc";
+	$const M = K;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)E + " " + (string)G + " " + (string)M);
+	    }
+	}
+RESULT:
+	1.689769 2.689769 abc
+
+
+NAME:	a $const is still a constant, so writing to one is refused
+// E3009 is keyed on isLiteralConstant(t.Left) in BasicChecks, which runs AFTER
+// ExpandConst -- so the literal is in place by then and the refusal is
+// unaffected by the parser no longer substituting.
+INPUT:
+	#pragma enhanced
+	$const A = 5;
+	default {
+	    state_entry() {
+	        A = 3;
+	        llOwnerSay((string)A);
+	    }
+	}
+ERROR:
+	E3009
+	cannot assign to a constant
+
+
+NAME:	a $const is still refused as an increment target
+INPUT:
+	#pragma enhanced
+	$const A = 5;
+	default {
+	    state_entry() {
+	        A++;
+	        llOwnerSay((string)A);
+	    }
+	}
+ERROR:
+	E3010
+	cannot increment a constant
+
+
+NAME:	a $const is still refused as a $range target
+// plainTarget used to reject a constant by ACCIDENT: the lvalue action
+// substituted the value, so what arrived was an *IntConstant and failed the
+// *LValue test.  A const reference is an *LValue like any other name now, so
+// the rule its own message states -- "not a component, field or constant" --
+// has to be asked as well as said.  Nothing covered this before U3.
+INPUT:
+	#pragma enhanced
+	$const A = 5;
+	default {
+	    state_entry() {
+	        list L = [1, 2];
+	        for A = $range(L) {
+	            llOwnerSay((string)A);
+	        }
+	    }
+	}
+ERROR:
+	E3030
+	a $range target must be a plain variable name

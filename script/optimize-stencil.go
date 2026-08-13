@@ -293,6 +293,14 @@ func stencilConstValue(e Expression, typ KeyWord) Expression {
 // `list .cols = [<210.0/255.0, 180.0/255.0, 140.0/255.0>]`, being the shape
 // that did not work (C73).
 func stencilSlotFold(e Expression, typ KeyWord) Expression {
+	// A $const argument is a NAME here since P1/U3 -- the parser used to
+	// substitute the value as it parsed -- and what has to be materialized is
+	// the value.  constEval, which the caller tried first, cannot do this job:
+	// it declines exactly the values this fold exists for (a component with no
+	// float32 literal), so a const bound to a container formal was refused
+	// outright without this.  Also reached from stencilNarrowSlots, so a const
+	// reference nested one level inside an unfolded container arrives here too.
+	e = constDeref(e)
 	switch typ {
 	case FLOAT:
 		if fc := foldFloatBoundary(e); fc != nil {

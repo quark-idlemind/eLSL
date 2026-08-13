@@ -4389,3 +4389,149 @@ author put round its name have not.  Total `(` count across the emitted corpus:
 128348 -> 128353 unoptimized, 70547 -> 70547 optimized.  Of the 1689
 global-initializer lines emitted under `--noopt`, 11 contain a `(` and all 11 are
 inside a string literal, before and after.
+
+---
+
+## 26. A `$const` reference keeps its name (P1/U3)
+
+`grammar.y`'s `lvalue : identifier` production used to call `lookupConst`, which
+replaced a `$const` reference with `cloneExpr` of the const's VALUE as it parsed.
+The name the author wrote never entered the AST at all, so no printer could
+recover it -- which is what hard-blocked P2 (round-trip printing).  The
+production now builds an `*LValue` whose `Source` is the `*Const`, via `constRef`
+(scope.go), and `lookupConst` is gone.
+
+**The emitted text does not change, in either mode, and that is the point.**  A
+`$const` is eLSL: `integer x = A;` with no declaration of `A` is not a program SL
+will accept, so substitution is the LOWERING of `$const` and has to happen in
+every mode.  `ExpandConst` (optimize-const.go) does it, from `Translate`, which
+`--noopt` runs -- so `--noopt` still prints `integer x = 5;`, exactly as before.
+What the relocation buys is that the name is in the TREE: `--pp` returns before
+`Translate` (lex.go), so the pretty-printer now sees `A` and P2's remaining work
+at this node is the DECLARATION only (`Const.String()` still returns "", so
+`--pp` is still refused with E4065, unchanged).
+
+**Why the relocation is valid.**  The destination pass already did the whole job,
+on every compile, for every mode: `ExpandConst` walks every `*LValue` whose
+`Source.Node` is a `*Const` and replaces it with `cloneExpr(v.Value)`.  The
+parser's substitution was redundant with it.  Two properties make the switch
+safe:
+
+*   **The checks that refuse writing to a constant run AFTER it.**  E3009
+    ("cannot assign to a constant") and E3010/E3011 ("cannot increment a
+    constant") are keyed on `isLiteralConstant(t.Left)` in `BasicChecks`, which
+    runs at optimize.go's `s.BasicChecks()` -- after `s.ExpandConst()` -- so the
+    literal is in place by then and the refusals fire on the same inputs.
+    Verified: `A = 3;`, `A += 1;` and `A++;` still report E3009/E3010.
+*   **The type is carried on the reference.**  `constRef` types the `*LValue`
+    from `c.Value.GetType()`, so every parse-time type rule that used to see the
+    substituted literal -- `doBinop`'s result type, `checkList`, a typecast, the
+    vector productions -- still sees the same type.
+
+**The clone MOVED; it did not become unnecessary.**  `lookupConst` cloned because
+handing out the `*Const`'s own `Value` node put one node in several places: it
+then had two parents, a `Node` carries one `.parent`, and `reparent()` left stale
+pointers that made `Replace()` fail (bbcef29, on a `FloatConstant` ->
+`IntConstant` fold inside `<0.0, 0.0, 0.0>`).  Its equivalent was already at the
+destination -- `ExpandConst`'s `cloneExpr`, whose own closing comment records the
+same bug from the other end -- and `constRef` hands out no piece of the `*Const`
+at all, only a reference to it, so there is nothing left here to share.  Do NOT
+weaken `cloneExpr`.
+
+Measured rather than argued: `SharedNodes()` (empty for every test case in the
+suite already) is asserted empty on the PARSE tree over bbcef29's own shape in
+`constnamekept_test.go`, together with a whole-tree count that every node appears
+exactly once; and `SharedNodes()` was temporarily wired into `checkTree` and the
+entire 341-file corpus compiled in both modes -- 6 checkpoints per optimized
+compile, 1 per `--noopt` compile, about 2400 walks -- with zero reports.
+
+**Three consumers run before `ExpandConst` and had to learn to evaluate a
+reference.**  This is U1.7's hazard in its largest form: everything that used to
+be handed a literal by the parser is now handed a name.  What runs ahead of
+`ExpandConst` is `AddNaNGlobal`, `CheckNaNGlobal` (both match by NAME, not by
+value), `FoldNegatedLiterals`, `ExpandStencils`, `ExpandAlias`, `ExpandPragmas`
+and `ExpandForSimple` -- plus, and this is the larger half, every parse-time
+grammar action, because the substitution used to happen AT PARSE TIME.
+
+*   `constEval` (types_util.go) gained an `*LValue` arm that follows
+    `Source.Node.(*Const)`.  This is load-bearing: `$const B = A + 1;` and
+    `$const C = <A, B, 0>;` work only through it, and so do an `$enum` start
+    value (`constEval($7)`), a `$switch` case value, `getIntConstant`,
+    `getConstString` and `checkCharZero`, all of which go through `constEval`.
+    Without it a chained `$const` is E0008 "consts must be constants".
+    **The result is cloned**, for the reason above: `constEval` returns its
+    argument unchanged when it is already constant, and callers store what it
+    returns in the tree.
+*   `isConstExpr` gained the matching arm, following the const and asking about
+    its VALUE rather than answering yes on the source kind alone.  Needed for the
+    case where `constEval` legitimately declines: `$const E = D;` where `D =
+    512.0 / 303.0` has no float32 literal (D46) and the EXPRESSION is what gets
+    stored (C52).  Without it, that is E0008 too.
+*   `stencilSlotFold` (optimize-stencil.go) derefs a const reference through
+    `constDeref`.  `constEval` cannot do this job: it declines exactly the values
+    the slot fold exists for -- a component with no float32 literal -- so a
+    `$const` bound to a container formal was refused outright.  Three
+    `test-stencil-stamping` cases caught this, all in the `--noopt` leg.
+*   Two REFUSALS worked by accident and now have to be asked explicitly, because
+    both were shape tests that a substituted literal failed and a name passes:
+    `plainTarget` (a `$range`/`$egnar`/`$find` target, E3030 -- nothing covered
+    it before U3) and the `:=` declaration guard (E3029, covered by
+    `test-plain-name-target`, whose header comment said outright that "a name
+    that resolves to a CONSTANT yields the constant node").
+
+**`ExpandConst` now iterates.**  A const's stored value may itself hold a const
+reference (`$const D = 512.0/303.0; $const E = D + 1.0;`), and a node `Replace`d
+into a slot the walk has already dispatched from is never visited -- so one pass
+left the inner name standing and the emitted text named a `$const`.  The loop
+runs while it substituted anything, capped by `loopLimit`; a `$const` can only
+name one declared earlier, so the chain is finite and acyclic.
+
+**`lookupConstComponent` STAYS.**  It is not the same thing: the base of a `.`
+must be an lvalue in LSL, so an unfolded `<1,2,3>.x` is a syntax error at upload
+(`reference_field_base_substitution`).  A component of a `$const` vector has to
+be folded where both the name and the value are in hand, or refused.  Its
+"falls through to the ordinary path and its not-a-variable message" arm still
+works, because `newLValue`'s `*Const` arm is deliberately UNTOUCHED: E1052 is the
+right answer for the callers that resolve an lvalue in a position a `$const`
+cannot occupy, and `constRef` is used only in the READ position, which is the one
+position where a const name is not a mistake.
+
+**What would invalidate the relocation.**
+
+*   Moving `ExpandConst` later than `CheckCharZero`, `ExpandLen`,
+    `ResolveFieldRefs`, `CollectInits` or `BasicChecks`, all of which are written
+    on the assumption that a const use is already a literal.  Its place in
+    `Translate` is load-bearing in both directions.
+*   Gating `ExpandConst` on the optimizer.  It is a LOWERING; under `--noopt` the
+    name would reach the output and SL would reject the upload.
+*   A new consumer that runs before it and pattern-matches a literal without
+    going through `constEval`/`isConstExpr`/`constDeref`.  That is the whole bug
+    class of this migration.
+*   Returning the `*Const`'s own `Value` node from `constEval`'s or
+    `constDeref`'s const arm, or from `ExpandConst`, instead of a clone.
+*   Making `isConstant` true for a const reference.  It is the predicate that
+    means "is a writable literal", and a reference is not one; E3009 and
+    `isLiteralConstant` depend on the distinction.
+
+**Cost of the change, measured.**  Optimized corpus output byte-identical over
+all 341 `MANIFEST.tsv` standalone entries, and `--noopt` output byte-identical
+too, with the 4.3 exit-code profile unchanged (339/2 optimized, 328/13
+unoptimized) and every `.err` file identical in both modes.  The only files that
+differ are the twelve that embed a build timestamp and differ from THEMSELVES
+between two runs of the same binary -- 24 diff lines in each mode, exactly what a
+before-vs-before control run produces.  A `--noopt` diff of zero is the CORRECT
+outcome for this unit and not a sign that it did nothing: `ExpandConst` runs in
+that mode.  The evidence the unit worked is the tree, in
+`constnamekept_test.go`, which fails on all eight of its `$const` rows against
+the pre-U3 grammar while its two control rows (a bare literal, an ordinary
+variable) pass in both worlds.
+
+One shape not in the corpus DOES change under `--noopt`: an integer `$const` in a
+float slot, `$const N = 5; vector d = <N, 2, 3>;`, now emits `<5, 2.0, 3.0>`
+where it emitted `<5.0, 2.0, 3.0>`.  The vector production's `toFloat` promoted
+the substituted literal at parse time and now meets a name; nothing under
+`--noopt` promotes what `ExpandConst` puts back.  It is legal (`lslcomp` accepts
+both `<1,2,3>` and `<i,2,3>` for an integer `i`) and the value is identical,
+since the component is a float32 slot either way; optimized output is unaffected,
+because the promotion the optimizer does is a later pass.  Left as it is rather
+than "fixed" in `ExpandConst`, which would put a coercion into a substitution.

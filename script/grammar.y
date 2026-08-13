@@ -131,8 +131,14 @@ func structNodeInfo(node Node) (structName string, isArray bool) {
 // ok is false, and E3030 has been reported at yy, when anything but a plain
 // name was written there.  A nil *LValue with ok true is the `$_` discard
 // marker, which the two-target forms accept; it must pass through unchanged.
+//
+// The constant is now refused EXPLICITLY.  Before P1/U3 the lvalue action
+// substituted a $const's value, so a constant name arrived here as the value
+// and failed the type test by accident; a const reference is an *LValue like any
+// other name today, so the rule the message already states ("not a component,
+// field or constant") has to be asked as well as said.
 func plainTarget(yy *yySymType, what string, e Expression) (*LValue, bool) {
-	if lv, isName := e.(*LValue); isName {
+	if lv, isName := e.(*LValue); isName && constSource(lv) == nil {
 		return lv, true
 	}
 	yy.Errorf(E3030, "a %s target must be a plain variable name, not a component, "+
@@ -1470,7 +1476,16 @@ statement
 		// plainTarget -- and this used to assert *LValue and panic on every
 		// other spelling (C27).  Not a lowering: `v.x := 1.0` has no meaning
 		// to lower to, since there is no variable `v.x` to bring into being.
+		//
+		// A $const name is refused EXPLICITLY, as it is in plainTarget and for
+		// the same reason: before P1/U3 the lvalue action substituted the
+		// value, so `PI := 1.0` arrived here as a *FloatConstant and failed the
+		// type test by accident.  It is a name, and it is taken, which is
+		// exactly what the "undeclared" half of the message is about.
 		lv, isName := $1.(*LValue)
+		if isName && constSource(lv) != nil {
+			isName = false
+		}
 		if !isName {
 			yyDollar[1].Errorf(E3029, "`:=` declares a variable, so its left side "+
 				"must be a plain undeclared name; use `=` to assign to an "+
@@ -3327,7 +3342,12 @@ lvalue
 	: identifier
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		if c := yyDollar[1].lookupConst($1); c != nil {
+		// A $const reference keeps its NAME here (P1/U3).  This used to be
+		// lookupConst, which substituted the const's value as it parsed, so
+		// the name never entered the AST at all and no printer could recover
+		// it.  ExpandConst does the substitution instead -- it already did,
+		// for every compile, which is what made the parser's copy redundant.
+		if c := yyDollar[1].constRef($1); c != nil {
 			$$ = c
 		} else {
 			$$ = yyDollar[1].newLValue($1)
