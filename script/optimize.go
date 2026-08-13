@@ -90,8 +90,8 @@ func (s *Script) bailOnFailure() {
 // for the check: six or so walks a compile instead of one after every pass.
 //
 // The last of those four is not one of the loops: the tail of Optimize is a
-// dozen straight-line passes (ResolveUsed, MergeVars, ReorderDecls,
-// HoistConstants, Simplify, UnusedParams, ShrinkNames, ShieldStateChanges and
+// dozen straight-line passes (ResolveUsed, HoistConstants, Simplify,
+// UnusedParams, MergeVars, ReorderDecls, ShrinkNames, ShieldStateChanges and
 // the rest) that no loop check follows, so without it the tree that is actually
 // EMITTED would be the one part of the compile never verified.  ShrinkNames is
 // in that tail and has produced a name collision before.  One walk per compile.
@@ -621,13 +621,11 @@ func (s *Script) Optimize() {
 	// elision fixpoints have already finished, so clean that up here.
 	s.ElideEmptyWarnBranches()
 	s.CheckVars()
-	s.MergeVars()
 	s.ElideDeadInits()
 	if s.changed {
 		s.changed = false
 		s.CheckVars()
 	}
-	s.ReorderDecls()
 	s.HoistConstants()
 	s.RewriteListAppends()
 	s.RewriteListLiterals()
@@ -645,13 +643,19 @@ func (s *Script) Optimize() {
 	// TailRecursion deliberately does NOT join these two, even though eliding a
 	// tail return is one of the ways a tail position appears and that is exactly
 	// the argument for the other three sites (C49, S20).  It is unsafe HERE, and
-	// for a reason that has nothing to do with tail recursion: MergeVars,
-	// ElideDeadInits and ReorderDecls have already run, and all three opt out of
-	// a body by asking hasJump() first.  Each has therefore already merged slots,
-	// dropped inits or hoisted declarations on the strength of there being no
-	// backward edge -- decisions a jump to the top of the body would invalidate,
-	// silently and in the direction of a wrong answer rather than a big one.  The
-	// pass has to stay upstream of them, which every other site is.
+	// for a reason that has nothing to do with tail recursion: ElideDeadInits has
+	// already run, and it opts out of a body by asking hasJump() first.  It has
+	// therefore already dropped inits on the strength of there being no backward
+	// edge -- a decision a jump to the top of the body would invalidate, silently
+	// and in the direction of a wrong answer rather than a big one.  The pass has
+	// to stay upstream of it, which every other site is.
+	//
+	// MergeVars and ReorderDecls ask hasJump() too and used to be named here
+	// alongside ElideDeadInits, but both now run BELOW this point (see their call
+	// site), so neither is part of the argument any more: a jump introduced here
+	// would be visible to them, and they would decline the body rather than merge
+	// slots or reorder declarations on a stale assumption.  ElideDeadInits alone
+	// is what still keeps TailRecursion out.
 	s.JumpToReturn()
 	s.ElideTailReturns()
 	// ElideDeadLabels also runs inside the optimize loops above (reaping labels
@@ -666,6 +670,50 @@ func (s *Script) Optimize() {
 	// returns that satisfy SL's syntactic all-paths-return check, and an
 	// earlier run would just have them swept back out.
 	s.TerminateFallThroughFunctions()
+	// The last three transforms, immediately above ShrinkNames and its re-parse
+	// guard.  MergeVars used to sit thirteen passes further up, with ReorderDecls
+	// right behind it; both moved down here together, and the three lines are one
+	// unit -- see below for why none of them can be separated from the others.
+	//
+	// WHY LAST.  MergeVars gives two locals one slot, so what it may do depends on
+	// which locals still exist and where they are declared, and passes between the
+	// old site and this one change both: CheckVars elides a local outright,
+	// UnusedParams removes a parameter (phase 2 reuses parameter slots, and a
+	// parameter that is gone is a better answer than a parameter reused), Simplify
+	// and JumpToReturn between them remove the jumps that make MergeVars decline a
+	// body at all.  This is the only position from which it sees the program that
+	// is actually emitted -- and the only one from which the guard below re-parses
+	// its work, which matters because merging is a RENAMING (references move onto
+	// a shared __ZZ* slot) and renaming is what can widen a name's scope.
+	//
+	// WHY ReorderDecls COMES WITH IT.  ReorderDecls promotes the most-used
+	// declarations into the four fast slots, and MergeVars is a pass that CREATES
+	// declarations (the __ZZ* slots, prepended at the body top) and redirects
+	// references onto them.  Run in the other order the slot lands in position 1
+	// whatever its frequency, and the frequencies ReorderDecls sorts by are the
+	// pre-merge ones.  Measured: moving MergeVars alone left the corpus 309 bytes
+	// bigger under `-P merge-vars,reorder-decls` (63 files differing, +19 on each
+	// of the fifteen HUD receivers) and broke test-reorder-decls'
+	// merge-then-reorder-result-first; moving the pair is byte-for-byte identical
+	// to the old order on every one of the 341 compiling corpus entries.
+	//
+	// WHY CountVars AND NOT CheckVars.  ReorderDecls sorts on Source.Read+Write
+	// and a fresh __ZZ* slot starts at 0/0, so something has to recount in
+	// between; the old site used the conditional CheckVars just below MergeVars
+	// for that.  CheckVars cannot be that something HERE, because it is not a
+	// check: it propagates a write-once constant variable to its read sites and
+	// elides the declaration, which is exactly what HoistConstants (above) exists
+	// to undo -- HoistConstants CREATES a write-once constant global so that N
+	// read sites can share it.  Measured, not argued: with a CheckVars in this
+	// position all three test-hoist-constants cases lose their `_K_*` global and
+	// go back to the literal.  CountVars re-establishes the counts and nothing
+	// else, which is all the old follow-up was needed for.
+	s.MergeVars()
+	if s.changed {
+		s.changed = false
+		s.CountVars()
+	}
+	s.ReorderDecls()
 	// Before verifyGenerated, not beside CheckStates at the end.  A state every
 	// one of whose handlers elided is exactly the miscompile the re-parse guard
 	// catches, and when that guard is on it reports first, bails, and the tail

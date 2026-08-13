@@ -1088,6 +1088,17 @@ SL's own compiler, turned out to be wrong.
 
 ### Changed
 
+- **`merge-vars` and `reorder-decls` now run last**, immediately above
+  `shrink-names` and the emitted-code guard, instead of in the middle of the
+  optimizer's tail.  From there slot merging sees the final set of locals -- in
+  particular it can now merge in a body whose only `jump` was a `$break` that
+  the intervening passes have since turned into ordinary control flow -- and its
+  renaming of references onto a shared slot is in front of the re-parse guard
+  rather than behind it.  The two moved together, because reordering exists to
+  sort the declarations merging creates; splitting them costs bytes.  Output is
+  byte-identical on all 341 compiling corpus scripts, with and without the
+  optimizer.
+
 - **Tail recursion assigns the parameters in a dependency order**, so the
   accumulator idiom no longer needs a temporary per parameter:
 

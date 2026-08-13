@@ -70,9 +70,22 @@ func (s *Script) FlattenBlocks() {
 // blockDeclares reports whether b introduces a name into its own scope, i.e.
 // whether merging b's statements into the enclosing statement list would widen
 // a declaration's scope.  It is the safety test for every transform that
-// DISCARDS a block's braces -- FlattenBlocks' splice and Simplify's unwrap of a
-// one-statement block -- and the two must ask the same question, so they share
-// this one implementation rather than each carrying its own copy.
+// DISCARDS a block's braces -- FlattenBlocks' splice, Simplify's unwrap of a
+// one-statement block and Optimize1's one-level merge -- and the three must ask
+// the same question, so they share this one implementation rather than each
+// carrying its own copy.
+//
+// The question is asked of the STATEMENTS and not of b.yy.scope.Identifiers,
+// which is the other way it could be asked and was at one of those sites.  The
+// two disagree whenever a declaration has been elided -- its scope entry
+// outlives its statement -- and there the scope count says "declares" for a
+// block that no longer has anything to scope, so it refuses splices that are
+// safe (429 of 4039 blocks over the two corpora, +10028 bytes if this test were
+// changed to match it).  It is also the wrong error direction: the scope count
+// is the form that can call a block holding a live VariableDecl statement
+// empty, which is the case that emits code that will not re-parse.  See
+// optimize-const.go's Block case for the measurement and
+// TestBlockDeclaresAsksTheStatements for the pin.
 //
 // A Block's statements are *AStatement wrappers, not the nodes themselves, so
 // the test has to unwrap.  Testing the wrapper directly silently matches

@@ -3027,6 +3027,12 @@ Phase 2 reuses parameter slots for body-level locals that are first declared
 after the parameter's last read.  Bodies containing `jump` statements are
 skipped because a `goto` can bypass a declaration.
 
+The pass runs last of all the transforms, immediately above name shrinking and
+the emitted-code guard, with declaration reordering directly behind it.  That
+placement is what lets it see the final set of locals -- including bodies whose
+only `jump` was a `$break` the earlier passes have since converted -- and what
+puts its renaming in front of the re-parse guard.
+
 ### Dead Init Elimination
 
 When a body-level variable's first use is an unconditional simple write with a
@@ -3066,13 +3072,19 @@ high-frequency declaration's initializer references a lower-frequency
 variable, the initializer may be separated out as a standalone assignment
 if the byte saving exceeds the zero-init overhead.
 
+The pass runs immediately after slot merging (see above), so the synthetic
+`__ZZ*` slots merging creates compete for the fast window on their real,
+post-merge access counts.  The two are one unit: separating them costs bytes.
+
 ### Constant Hoisting (opt-in)
 
 With `#pragma hoist`, frequently-repeated float constants are promoted to
 global variables.  A single global variable reference costs fewer bytes than
-repeating the same float literal at every use site.  The pass runs after all
-other optimizations so that constants consolidated by earlier passes are
-visible.
+repeating the same float literal at every use site.  The pass runs late, after
+the optimize loops, so that constants consolidated by earlier passes are
+visible.  Nothing that propagates a write-once constant back to its read sites
+may run after it -- that would undo the hoist -- which is why slot merging's
+follow-up below it recounts variables without checking them.
 
 ### Name Shrinking (opt-in)
 

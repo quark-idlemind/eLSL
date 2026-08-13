@@ -315,31 +315,48 @@ func (s *Script) Optimize1() {
 					// can merge it into our block.
 					// This will only go one level deep.
 					//
-					// This is the THIRD implementation of "does this block
-					// declare anything", after blockDeclares
-					// (optimize-flatten.go), which FlattenBlocks and Simplify
-					// now share.  Leaving it unshared is a DECISION rather than
-					// an oversight (T20), on two grounds:
+					// Asked with blockDeclares (optimize-flatten.go), the same
+					// helper FlattenBlocks and Simplify use, so the three sites
+					// that discard a block's braces ask one question with one
+					// implementation.
 					//
-					//   - it is the more PRECISE of the two.  An elided
+					// This used to be a third implementation, `len(b.yy.scope
+					// .Identifiers) == 0`, kept deliberately on the grounds that
+					// the scope count was the more PRECISE test and that the
+					// helper would refuse merges taken here.  That was backwards
+					// in both halves, and measuring it is what showed it (T20):
+					//
+					//   - The two disagree in exactly two ways.  An ELIDED
 					//     declaration leaves its scope entry behind but not its
-					//     statement, so blockDeclares over-approximates and this
-					//     does not.  Adopting the helper here would refuse
-					//     merges that are taken today, which changes emitted
-					//     code -- and this merge is what discards those braces,
-					//     so the change costs bytes for no correctness gain.
+					//     statement: the scope count then says "declares", the
+					//     helper says "does not".  A declaration inserted without
+					//     a scope.Add would be the reverse.  So the helper is the
+					//     PERMISSIVE one and the scope count is the conservative
+					//     one -- and the scope count's error direction is the
+					//     UNSAFE one, since it is the one that can call a block
+					//     holding a live VariableDecl statement empty.
 					//
-					//   - it is unsafe only if a LIVE declaration can reach a
-					//     block whose scope is empty, and every pass that
-					//     inserts a declaration calls block.yy.scope.Add first.
-					//     Measured rather than assumed: instrumented over 1082
-					//     corpus scripts it never once disagreed with
-					//     blockDeclares in the unsafe direction.
+					//   - Instrumented over the 341 compiling corpus entries the
+					//     two forms disagreed on 421 of 4149 blocks here (and 429
+					//     of 4039 in FlattenBlocks), every single one of them in
+					//     the elided-declaration direction and none in the unsafe
+					//     one.  So adopting the helper ADDS merges rather than
+					//     refusing them.
 					//
-					// What would overturn that is a pass that inserts a
-					// declaration WITHOUT registering it in the block's scope.
-					// Such a pass has to make this site use the helper.
-					if len(b.yy.scope.Identifiers) == 0 {
+					// Adopting it is free: byte-identical output on all 341
+					// entries of both corpora.  FlattenBlocks runs immediately
+					// after Optimize1 in both optimize loops and splices every
+					// bare block the helper clears, so the 421 blocks this now
+					// merges were being merged one pass later anyway -- which is
+					// also why the change cannot widen a scope this pipeline did
+					// not already widen.
+					//
+					// Going the other way was measured too, and is what the
+					// argument for keeping two implementations would have cost:
+					// teaching blockDeclares the scope test instead makes
+					// FlattenBlocks refuse those 429 splices, for +10028 bytes
+					// over the two corpora (80 files).
+					if !blockDeclares(b) {
 						changed = true
 						ss = append(ss, b.Statements...)
 					} else {

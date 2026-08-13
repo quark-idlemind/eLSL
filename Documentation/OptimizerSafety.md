@@ -157,11 +157,16 @@ output was not idempotent (C49, S20).
 
 It deliberately does NOT run at the post-`Simplify` `JumpToReturn` /
 `ElideTailReturns` pair near the end of `Optimize()`, and that exclusion is
-load-bearing rather than an oversight: `MergeVars`, `ElideDeadInits` and
-`ReorderDecls` have run by then, and each of them opts out of a body by asking
-`hasJump()` first.  Introducing a backward jump after they have merged slots or
-hoisted declarations would invalidate the assumption they were allowed to make.
-The pass has to stay upstream of them.
+load-bearing rather than an oversight: `ElideDeadInits` has run by then, and it
+opts out of a body by asking `hasJump()` first.  Introducing a backward jump
+after it has dropped an init would invalidate the assumption it was allowed to
+make.  The pass has to stay upstream of it.
+
+`MergeVars` and `ReorderDecls` ask `hasJump()` too and used to be named here
+alongside `ElideDeadInits`; since T20 they run BELOW that pair (see section
+"MergeVars and ReorderDecls run last" below), so a jump introduced there would
+be visible to them and they would decline the body rather than act on a stale
+assumption.  `ElideDeadInits` alone is what keeps `TailRecursion` out.
 
 If you write an optimization for a pre-`CheckSideEfects` pass, do **not**
 call `hasSideEffect`.  Use a conservative whitelist instead:
@@ -2210,6 +2215,83 @@ side-effecting init that originally ran after the candidate.  Regressions:
 `test-result-reorder-sep-dep` covers the separated-vs-separated ordering fixed
 in the 2026-06-09 review.
 
+### MergeVars and ReorderDecls run last, and the three constraints that fix it there (T20)
+
+Both passes moved from the middle of `Optimize`'s tail to the bottom of it, just
+above the re-parse guard and `ShrinkNames`.  The ruling behind the move is about
+robustness -- `merge-vars` is a RENAMING pass (it redirects references onto a
+shared `__ZZ*` slot), and a renaming pass upstream of nothing is a renaming pass
+nothing verifies -- but three ordering constraints decide exactly where "last"
+is, and each of them was found by measurement rather than argument.
+
+- **Below the jump-removing passes, which is the point.**  Both passes decline a
+  function body when `hasJump()` finds a `Jump` in it.  `Simplify` lowers a
+  loop's break label and `JumpToReturn` then converts the jump, so a body whose
+  only jump is a `$break` is untouchable from the old position and mergeable
+  from the new one.  That is what `TestMergeVarsRunsAfterTheJumpsAreGone` and
+  `TestReorderDeclsRunsAfterTheJumpsAreGone` observe: neither can be written as
+  a case file, because a case both positions can see gives the same answer at
+  both.
+
+- **The two must move TOGETHER.**  `MergeVars` creates declarations (the `__ZZ*`
+  slots, prepended at the body top) and moves references onto them;
+  `ReorderDecls` sorts the leading declaration run by `Source.Read+Write`.  Run
+  MergeVars-then-Reorder and the slot competes for a fast slot on its real
+  frequency; run them the other way round and the slot lands in position 1
+  whatever its frequency, sorted on pre-merge counts.  Measured: moving
+  `MergeVars` alone left the corpus **309 bytes bigger** under
+  `-P merge-vars,reorder-decls` (63 of 341 entries differing, +19 on each of the
+  fifteen HUD receivers); moving the pair is **byte-for-byte identical** to the
+  old order on all 341 entries of both corpora.
+
+- **The follow-up is `CountVars`, not `CheckVars`.**  Something has to recount
+  between the two, since a fresh `__ZZ*` slot starts at Read=Write=0 and
+  `ReorderDecls` sorts on those counts; at the old position the conditional
+  `CheckVars` under `MergeVars` did that job.  It cannot do it here.
+  `CheckVars` is not a check: it propagates a write-once constant variable to
+  its read sites and elides the declaration -- exactly the transform
+  `HoistConstants` exists to run in reverse, since a hoist CREATES a write-once
+  constant global so that N read sites can share it.  Any `CheckVars` downstream
+  of `HoistConstants` silently un-hoists.  Measured: with a `CheckVars` in this
+  position all three `test-hoist-constants` cases lose their `_K_*` global.
+  `CountVars` re-establishes the counts and transforms nothing.
+  `TestHoistSurvivesTheMergeVarsFollowUp` pins it.
+
+The general rule the third constraint is an instance of: **a pass whose name
+begins with `Check` is not necessarily a check.**  Before moving one, read what
+it rewrites, not what it is called.
+
+### One question about a block, one implementation of it (T20)
+
+"Does this block declare anything" is the safety test for every transform that
+DISCARDS a block's braces -- `FlattenBlocks`' splice, `Simplify`'s unwrap of a
+one-statement block, `Optimize1`'s one-level merge.  All three ask
+`blockDeclares` (optimize-flatten.go), which looks at the STATEMENTS.
+
+`Optimize1` used to ask it a second way, `len(b.yy.scope.Identifiers) == 0`,
+kept deliberately on the grounds that the scope count was the more precise of
+the two.  That was backwards in both halves:
+
+- The two disagree when a declaration is ELIDED (its scope entry outlives its
+  statement) and when one is INSERTED without a `scope.Add`.  Only the second
+  is unsafe, and the scope count is the form that gets it wrong -- it is the one
+  that can call a block holding a live `VariableDecl` statement empty, splice it
+  into its parent and widen the declaration's scope.  `blockDeclares` cannot.
+- Instrumented over the 341 compiling corpus entries the two disagreed on 421 of
+  4149 blocks at the `Optimize1` site and 429 of 4039 in `FlattenBlocks`, every
+  one of them the elided-declaration case and none the unsafe one.  So the scope
+  count was the CONSERVATIVE form, not the precise one, and adopting the helper
+  ADDS merges rather than refusing them.
+
+Adopting it is free: byte-identical output on all 341 entries of both corpora,
+because `FlattenBlocks` runs immediately after `Optimize1` in both optimize
+loops and splices every block the helper clears -- so those 421 blocks were
+being merged one pass later anyway, which is also why the change cannot widen a
+scope this pipeline did not already widen.  Going the other way was measured
+too: teaching `blockDeclares` the scope count instead makes `FlattenBlocks`
+refuse those 429 splices, for **+10028 bytes** over the two corpora (80 files).
+`TestBlockDeclaresAsksTheStatements` pins the direction.
+
 ### A reach mark is only safe to skip where nothing reads it (D1)
 
 `(*Script).Sweep` marks reachable nodes and then makes ONE use of the marks: it
@@ -3279,10 +3361,11 @@ setting nobody uses.
 gap: roughly thirty calls run after the second loop (`optimize.go`, from the
 `WalkStates` that follows it to the final `reparent`), of which at least a dozen
 REWRITE -- `WalkStates` twice, `resolveUsedRound`, `ElideEmptyWarnBranches`,
-`MergeVars`, `ElideDeadInits`, `ReorderDecls`, `HoistConstants`,
+`ElideDeadInits`, `HoistConstants`,
 `RewriteListAppends`, `RewriteListLiterals`, `Simplify` and the `JumpToReturn` /
 `ElideTailReturns` / `ElideDeadLabels` run that follows it, `UnusedParams`,
-`TerminateFallThroughFunctions`, `ShrinkNames`, `ShieldStateChanges`.  (An
+`TerminateFallThroughFunctions`, `MergeVars`, `ReorderDecls`, `ShrinkNames`,
+`ShieldStateChanges`.  (An
 enumeration here goes stale; read the tail of `Optimize`.)  So the loop checks
 verify a tree that a dozen passes then rewrite, and until 2026-08-01 the program actually EMITTED was the one part of
 the compile the invariant never saw.  `ShrinkNames` is among them and has
