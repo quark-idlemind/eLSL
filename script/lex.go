@@ -287,11 +287,9 @@ type token struct {
 	f    float64
 	s    string
 
-	line  int
-	col   int
-	path  string
-	data  []byte
-	index int
+	line int
+	col  int
+	path string
 }
 
 func (t *token) String() string {
@@ -597,8 +595,6 @@ type Error struct {
 	Column  int
 	Code    int // diagnostic code; ENone for goyacc's own syntax errors
 	Message string
-	Input   []byte
-	Index   int // index into Input where error is recorded
 }
 
 type Define struct {
@@ -1230,35 +1226,12 @@ func (x *yyLex) TraceIn(depth int) func() {
 	}
 }
 
-func trimInput(data []byte, i int) ([]byte, int) {
-	if i >= len(data) {
-		return nil, 0
-	}
-	if i > len(data) {
-		i = len(data)
-	}
-	front := i - 32
-	back := i + 32
-	if front < 0 {
-		front = 0
-	}
-	if front > len(data) {
-		front = len(data)
-	}
-	if back >= len(data) {
-		back = len(data)
-	}
-	return data[front:back], i - front
-}
-
 // Error is called by the parser on a parse error.
 func (x *yyLex) Error(s string) {
 	e := Error{
 		File:    x.path,
 		Line:    x.line,
 		Column:  x.col,
-		Input:   x.data,
-		Index:   x.i,
 		Message: s,
 	}
 	x.Trace("%s", s)
@@ -1290,17 +1263,11 @@ func (e Error) String() string {
 	if e.File != "" {
 		path = e.File + ":"
 	}
-	data, i := trimInput(e.Input, e.Index)
-	loc := " at EOF"
-	if len(e.Input) > 0 {
-		loc = indentDiagnostic(fmt.Sprintf("\n----\n%s<ERROR>%s\n----", data[:i], data[i:]))
-	}
-	loc = ""
 	if e.Code == ENone {
 		// goyacc's own syntax errors carry no code; see Diagnostic-origins.md.
-		return fmt.Sprintf("%s%d:%d %s%s", path, e.Line, e.Column, e.Message, loc)
+		return fmt.Sprintf("%s%d:%d %s", path, e.Line, e.Column, e.Message)
 	}
-	return fmt.Sprintf("%s%d:%d %s%s%s", path, e.Line, e.Column, e.CodeTag(), e.Message, loc)
+	return fmt.Sprintf("%s%d:%d %s%s", path, e.Line, e.Column, e.CodeTag(), e.Message)
 }
 
 // Errorf records a diagnostic.  code identifies the ORIGIN -- the place that
@@ -1338,8 +1305,6 @@ func (yy *yySymType) Errorf(code int, format string, v ...interface{}) {
 		Column:  yy.column,
 		Code:    code,
 		Message: stencilNoted(fmt.Sprintf(format, v...), yy.scope.stencilInstance()),
-		Input:   yy.data,
-		Index:   yy.index,
 	})
 }
 
@@ -1358,8 +1323,6 @@ func (x *yyLex) Errorf(code int, format string, v ...any) {
 		Column:  x.col,
 		Code:    code,
 		Message: fmt.Sprintf(format, v...),
-		Input:   x.data,
-		Index:   x.i,
 	})
 	x.fatal = true
 	x.newlines = false
@@ -1380,8 +1343,6 @@ func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 	yylval.line = t.line
 	yylval.column = t.col
 	yylval.file = t.path
-	yylval.data = t.data
-	yylval.index = t.index
 	switch t.kind {
 	case bad:
 		yylval.Errorf(E9002, "%v", t.err)
@@ -1897,8 +1858,6 @@ func (x *yyLex) nextToken1() (t *token) {
 			t.line = line
 			t.col = col
 			t.path = x.path
-			t.data = x.data
-			t.index = x.i
 			x.debugf("--Token: %v\n", t)
 		}
 	}()
@@ -2666,8 +2625,6 @@ func (x *yyLex) doImport(name string, decode bool) {
 		line:   x.line,
 		column: x.col,
 		file:   x.path,
-		data:   x.data,
-		index:  x.i,
 	}
 
 	yy.Errorf(E9003, "%s: include not found", name)

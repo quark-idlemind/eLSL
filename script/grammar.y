@@ -29,7 +29,6 @@ func setScope(yyVAL *yySymType, yylex yyLexer, yy []yySymType) *yyLex {
 			// This reduces the pain of displaying these,
 			// sonewhat.
 			yy[i].lex = lex
-			yy[i].data = nil
 			yy[i].scope = nil
 			// panic(fmt.Sprintf("%s:%d: %d Missing lexor\n%s", yy[i].file, yy[i].line, i, mkpretty(yy[i])))
 			yy[i].Errorf(E7002, "Missing lexer!")
@@ -54,10 +53,6 @@ func setScope(yyVAL *yySymType, yylex yyLexer, yy []yySymType) *yyLex {
 // lowered Block out of c.yy with the scope included, and Errorf reads
 // yy.scope.stencilInstance() for the stamp attribution.
 //
-// data and index are deliberately not moved either, and that costs nothing
-// because they are dead.  Errorf carries them into Error as Input/Index, and
-// their only reader is the source-excerpt branch of Error.String, which builds
-// loc out of them and then clears loc unconditionally before printing.
 func posAt(n Node, kw yySymType) {
 	yy := n.YYp()
 	yy.file = kw.file
@@ -229,8 +224,6 @@ func stdGlobalInit(e Expression) bool {
 	line          int
 	column        int
 	file          string
-	data          []byte // source where error came from
-	index         int    // index into source at end of token
 	reached       int  // epoch counter; matches yy.lex.reachEpoch when marked
 	oldScope      int
 	scope         *Scope
@@ -1251,7 +1244,7 @@ startscope
 		// An empty production has no position of its own, and goyacc hands its
 		// action a yyVAL recycled from an unrelated stack slot, so every field
 		// not assigned here is stale.  file and line are copied from the symbol
-		// this scope opens after; column, data and index are not.
+		// this scope opens after; column is not.
 		//
 		// Deliberate, not an oversight.  The two nodes built over a startscope
 		// -- *Switch and *Case -- both move their position onto the keyword
