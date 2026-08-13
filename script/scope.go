@@ -1025,6 +1025,19 @@ func (yy *yySymType) newString(name string) *Variable { return yy.newVar(KeyWord
 // real block's parent pointing at the wrapper instead of the If, which costs
 // Block.String its "} else" spacing and changes what the block-structure
 // passes see.
+//
+// The wrap is RECORDED rather than dropped (P1 U8): the returned *Block carries
+// braceless, so the tree no longer loses the fact that the author wrote no
+// braces, while every pass keeps seeing the same shape e5db0da gave it.
+//
+// Neither pass-through arm sets it, for two DIFFERENT reasons.  The *AStatement
+// arm is a body the author braced -- `startscope block` is the only production
+// that makes one, so a braced body always arrives wrapped.  A bare *Block is not
+// a braced body at all: measured over the suite and the corpus, the only shape
+// that reaches that arm is a `$switch` used as a braceless body, whose *Block is
+// the switch production's own synthesis (grammar.y:1677-1698).  That block is out
+// of P1's scope by section 9.3 of the plan, so it stays false here rather than
+// being claimed as the author's.
 func blockBody(yy *yySymType, s Statement) Statement {
 	switch t := s.(type) {
 	case *Block:
@@ -1034,7 +1047,9 @@ func blockBody(yy *yySymType, s Statement) Statement {
 			return b
 		}
 	}
-	return yy.newBlock([]Statement{s})
+	b := yy.newBlock([]Statement{s})
+	b.braceless = true
+	return b
 }
 
 func (yy *yySymType) newBlock(s []Statement) *Block {

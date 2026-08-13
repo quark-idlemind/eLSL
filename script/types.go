@@ -282,6 +282,14 @@ type Block struct {
 	Provenance []Provenance
 	Statements []Statement
 	returns    bool // used when looking for dead code.
+	braceless  bool // the parser synthesized this block; the author wrote no braces.
+	// Set by blockBody only, for an if/else/while/for/do body that arrived as a
+	// bare statement (P1 U8).  It records what e5db0da's wrap discards; it does
+	// NOT change the shape, so no pass may branch on it, and a pass that builds
+	// a *Block of its own leaves it false because the author wrote none of it.
+	// The printer ignores it: emitting a body bracelessly is P2's decision, and
+	// it is not always possible -- a pass may have added statements to a body
+	// the author wrote without braces.
 }
 
 func (*Block) amStatement() {}

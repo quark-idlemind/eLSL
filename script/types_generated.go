@@ -323,6 +323,7 @@ func (n *Block) Clone() Node {
 		Provenance: n.Provenance,
 		Statements: sStatements,
 		returns:    n.returns,
+		braceless:  n.braceless,
 	}
 }
 func (n *Block) Compare(o *Block) (diffs []string) {
@@ -337,6 +338,9 @@ func (n *Block) Compare(o *Block) (diffs []string) {
 	}
 	if n.returns != o.returns {
 		diffs = append(diffs, fmt.Sprintf("returns: %v != %v", n.returns, o.returns))
+	}
+	if n.braceless != o.braceless {
+		diffs = append(diffs, fmt.Sprintf("braceless: %v != %v", n.braceless, o.braceless))
 	}
 	if len(diffs) == 0 && n.String() != o.String() {
 		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))

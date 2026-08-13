@@ -5332,3 +5332,131 @@ SL, which is the deliberate laxness the first bullet describes.
 
 No corpus file compiles with `--std`, so the gate does not see any of this; it is
 recorded here because a `--std` user's exit status changes.
+
+## 31. The AST records that the author wrote no braces (P1/U8)
+
+`blockBody` (`scope.go`) normalizes a compound-statement body -- an `if` arm, or
+a `while`, `for` or `do` body -- to a `*Block`.  When the author wrote braces the
+body already is one; when the author wrote none, `blockBody` synthesizes one.
+That synthesis was SILENT, so the tree could not say which of the two it was
+looking at, and the one fact a round-trip printer needs about a compound
+statement was gone before the tree existed.
+
+U8 adds an unexported `Block.braceless bool`, set by `blockBody` on the
+synthesizing path only.
+
+### The wrap STAYS.  Recording it is the whole change
+
+The other way to make the tree faithful is to drop the wrap and let the body slot
+hold the bare statement.  That is a revert of **`e5db0da` (2026-07-25, "parse:
+normalize compound-statement bodies to blocks")**, which was added on purpose:
+
+  - passes that reason about block structure need a real `*Block`;
+    `sliceEnclosingStmt` was synthesizing one on the spot for want of it;
+  - it let `atBodyTail` see through the `*AStatement` wrapper, which ENABLED
+    tail-recursion elimination in `test-if`;
+  - it changed five goldens, including OPTIMIZED output.
+
+So a revert would move optimized bytes, which P1's constraint 1.1 forbids.  The
+`*Block` therefore stays exactly where `e5db0da` put it and merely stops being
+silent.  Anyone reading item 6 of `LOCAL/open/P1.md` as "stop wrapping" should
+read this section first.
+
+### Why this is safe: it is not a shape change, and nothing reads it
+
+`braceless` is an unexported scalar on `*Block`.  It is written in exactly one
+place (`blockBody`) and read in exactly one place (`bracelesskept_test.go`).  No
+pass, no check and no printer branches on it, so every pass sees the tree
+`e5db0da` gave it, node for node.  That is the entire safety argument, and it is
+what makes both corpora byte-identical in both modes -- the gate P1 judges a unit
+by, here reduced to a formality on purpose.
+
+**Every other `*Block` in the compiler leaves it false, and that is enumerated
+rather than sampled.**  There are 33 `&Block{...}` composite literals (32 in
+package `script` plus one in a test) and one constructor, `newBlock`; all of them
+are keyed literals, so the field is zero unless someone assigns it, and only
+`blockBody` does.  Because the field is unexported, no other package can set it
+at all.  A pass that synthesizes a block -- `FixContinues`, `HoistSliceAssignIndices`, `Range.Expand`, `TailRecursion`'s
+wrap, the struct-array lowerings, `ExpandConst`'s if-wrappers -- is not reporting
+anything about the author's source, so false is the correct answer for all of
+them.
+
+### What the code generator does with it, and the one consequence
+
+`cd script && make` is the whole plumbing, as `Block.returns` (the precedent)
+predicts, but the four generated methods do four different things and only two of
+them are no-ops:
+
+  - **`Clone` copies it.**  Required, not incidental: three passes ahead of the
+    printer clone whole subtrees (`ExpandStencils` per instance, `ExpandAlias`,
+    `ExpandConst`'s `cloneExpr`), and a stamped copy of a braceless body is still
+    a braceless body.
+  - **`Walk` is untouched.**  It descends `Node` fields only; a scalar is not a
+    child.  (And per U7: `Walk` in `DepthFirst` mode descends into everything
+    before calling the callback, so an `isFalse` guard in a walk callback is a
+    traversal optimization and never a reachability decision.  Nothing in U8
+    depends on one either way.)
+  - **`PrintTree` ignores it**, exactly as it ignores `returns`: the generator
+    prints `Node` fields only.  So `-P print-tree-pre` does NOT show the flag.
+    That is a gap for P2 rather than for U8, whose evidence is a Go test.
+  - **`Compare` compares it.**  This is the one behaviour change, and it needed
+    checking rather than assuming: two `*Block`s that differ only in `braceless`
+    now compare UNEQUAL.
+
+On that last point: nothing in the compiler proper calls `Compare` -- it has
+three callers, all tests -- and nothing dedupes, CSEs or hash-conses a `*Block`,
+so there is no place that needs two blocks differing only in their braces to
+compare equal.  The three callers are safe today for three different reasons:
+`walkcensus_test.go` compares a `Script` against its own `Clone`, which copies
+the field; `grammar_test.go`'s compare is diagnostic-only on a path that has
+already failed on text; and `emit_layout_test.go` compares a tree against a
+re-parse of its own emitted text, which WOULD report a spurious diff for a
+braceless body -- its three fixtures have none.  **That is the shape to watch:
+the emitted text always has braces, so a re-parse of it always reads
+`braceless=false`.  A tree-versus-re-parse comparison over a braceless body must
+filter this field, the way `walkCountDiffs` already filters `WalkCount`.**
+
+### What would make it invalid
+
+  - **A pass branching on it.**  The flag describes the SOURCE, not the tree's
+    current contents; a pass that has inserted a statement into a braceless block
+    has not made the source braced.  Anything keyed on it would be keyed on
+    something the tree no longer describes.
+  - **The printer reading it without both guards.**  `Block.String()` deliberately
+    does not, and P2 is where that decision belongs, but the two conditions are
+    known now.  (1) `len(Statements) == 1`: `Translate` runs under `--noopt` too
+    and `HoistSliceAssignIndices`, `FixContinues`, `FixBreaks`, `CheckInit` and
+    forced inlining all insert into the block `blockBody` synthesized, so a body
+    the author wrote as one statement is often two by the time it is printed --
+    printing THAT bracelessly puts the second statement outside the construct and
+    is a miscompile, not a formatting change.  `test-noopt-faithful` carries both
+    passes as cases for exactly this reason.  And note which block to ask:
+    `Block.String()` prints `getBlock(b)`'s statements, which may be an INNER
+    block it unwrapped to, while the flag is on the outer one that occupies the
+    body slot -- the same distinction its `outer` variable already draws for the
+    `} else` spacing.  (2) a mode gate: braces cost bytes,
+    so dropping them with the optimizer on would be an optimization introduced by
+    a faithfulness plan, and a constraint-1.1 violation.  `bracedBody`'s own
+    comment (`types.go`) adds a third hazard the flag cannot see -- the classic
+    dangling `else`.
+  - **Setting it on either pass-through arm of `blockBody`.**  The plan (U8.3)
+    says both arms mean "the author DID write braces".  That is true of the
+    `*AStatement{*Block}` arm -- `startscope block` is the only production that
+    builds one, so a braced body always arrives wrapped -- and FALSE of the bare
+    `*Block` arm.  Instrumenting `blockBody` over the whole suite and both corpus
+    modes counted 14040 `*AStatement` hits, 2881 synthesized, and 10 bare
+    `*Block`s, all ten of them a `$switch` used as a braceless body and none in
+    the corpus at all.  That block is the switch production's own synthesis
+    (`grammar.y:1677-1698`, plan section 9.3), so it is neither the author's braces nor in
+    P1's scope, and it stays false: claiming it would make the flag mean "some
+    parser synthesized this", and P2 would then print bracelessly a body whose
+    braces the author never wrote.  Making the switch's block faithful is its own
+    decision.
+
+### What P2 inherits, measured
+
+2881 bodies across the 341-file corpus are written without braces and printed
+with them -- 5762 brace tokens the author did not write, in both modes (the count
+is identical, and it includes a shared header once per including file).  The plan
+cites 16300 token insertions from an earlier and differently-taken measurement;
+5762 is what the wrap itself accounts for, counted at the site that does it.

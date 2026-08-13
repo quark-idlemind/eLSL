@@ -1355,6 +1355,60 @@ diff must be empty.  Known suspects:
 
 ## U8.  Item 6: the AST records that the author wrote no braces
 
+**DONE 2026-08-13 (uncommitted).**  `Block` gains an unexported `braceless bool`,
+`blockBody` sets it on the synthesizing path, and that is the whole change.  Both
+corpora are byte-identical to the `$timestamp` noise floor in both modes (12 files
+/ 24 lines, the same twelve as a before-vs-before control), the exit-code profile
+is unchanged (339/2 and 328/13), no golden moved and the full suite is green.
+
+**THE PRINTING HALF WAS SCOPED OUT BY THE MAINTAINER, and U8.4's `len == 1` guard
+is the reason to keep it out.**  U8.3 step 3 and step 4 are NOT done and must not
+be read as unfinished work: the output is a pretty-printer (1.2a) and a
+pretty-printer writes braces, so emitting a braceless body moves `--noopt` text
+for no gain -- and it is not always possible, because `Translate` runs under
+`--noopt` and inserts statements into the very block `blockBody` synthesized.  Two
+such passes are now cases in `test-noopt-faithful`: `HoistSliceAssignIndices` puts
+a temp declaration in a braceless `if` body, `FixContinues` appends a label to a
+braceless `for` body.  Rendering the source form is P2's decision, and P2 can now
+make one.  This is why U8 is the only unit whose `--noopt` output does not change,
+and section 4.2's "an empty diff means the unit did not do its job" does not apply
+(U6's DONE block already narrowed that rule).
+
+**U8.3's plumbing claim is right, with one consequence it does not mention.**
+`cd script && make` is the whole job: the generator copies the field in `Clone`
+and compares it in `Compare`, as `returns` predicts.  But `PrintTree` does NOT
+print it -- the generator prints `Node` fields only -- so `-P print-tree-pre`
+cannot show the flag, and the evidence has to be a Go test
+(`bracelesskept_test.go`).  And `Compare` comparing it means two `Block`s
+differing only in `braceless` now compare UNEQUAL.  Harmless today: `Compare` has
+three callers, all tests, and nothing in the compiler dedupes or CSEs a `*Block`.
+The shape to watch is a tree-versus-re-parse comparison (`emit_layout_test.go`),
+because the emitted text always has braces and therefore always re-parses to
+false; it must filter the field as `walkCountDiffs` filters `WalkCount`.
+
+**U8.3 step 2 is WRONG about ONE of the two pass-through arms, and it does not
+change the code.**  The `*AStatement{*Block}` arm does mean the author wrote
+braces -- `startscope block` is the only production that builds one.  A bare
+`*Block` does not: instrumenting `blockBody` over the suite and both corpus modes
+counted 14040 `*AStatement` hits, 2881 synthesized, and 10 bare `*Block`s -- all
+ten a `$switch` used as a braceless body, none in the corpus -- and that block is
+the switch production's OWN synthesis (9.3), not the author's braces.  It stays
+false because 9.3 puts it out of scope, so the flag keeps meaning "the author
+wrote no braces at this body" rather than "some parser synthesized this".  If P2
+wants the switch faithful, 9.3 is its own decision.
+
+**U8.5's 16300 token insertions, re-measured:** 2881 synthesized bodies across the
+341-file corpus, so 5762 brace tokens the author did not write, identical in both
+modes (a shared header counts once per including file).  That is the size of what
+P2 inherits, counted at the site that does the wrapping.
+
+**An observation for whoever wants item 6's other half:** `autoEnclosingStmtInBlock`
+(`optimize-autoinline.go`) answers "is this call the braceless body of an
+if/while/for/do?" by walking the parent chain, and since `e5db0da` a braceless
+body IS a `*Block`, so it returns true at the first step.  The message it guards
+now describes a shape only an `else if` chain still produces.  Not a U8 defect and
+not touched here; it is the one existing consumer that would rather ask the flag.
+
 ### U8.1 Decision, already made, and what it means mechanically
 
 **The AST must be able to represent "the author wrote no braces", and a braceless

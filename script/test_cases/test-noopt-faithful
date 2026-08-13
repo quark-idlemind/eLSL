@@ -1207,3 +1207,200 @@ RESULT:
 	24a
 	1, 2, 3|1, 2, 3, 4
 	4
+
+
+// U8 -- the AST records that the author wrote no braces.  blockBody (scope.go)
+// wraps a braceless if/else/while/for/do body in a synthesized *Block (e5db0da,
+// 2026-07-25) and the wrap was SILENT, so the tree could not say whether a body
+// was written as a block.  The *Block STAYS -- e5db0da added it on purpose,
+// passes that reason about block structure need a real one, and it enabled
+// tail-recursion elimination by letting atBodyTail see through the *AStatement
+// wrapper, changing five goldens including OPTIMIZED output.  What U8 adds is an
+// unexported braceless bool recording that the parser, not the author, put it
+// there.
+//
+// THE PRINTER DELIBERATELY DOES NOT READ IT, so unlike every other unit in this
+// file U8 changes no output at all, in any mode.  Two reasons, and the second is
+// the one these cases are here for:
+//
+//   - the emitted program is a pretty-print, and a pretty-printer writes braces
+//     (gofmt does).  Emitting a braceless body would move --noopt text for no
+//     gain.
+//   - it is not always POSSIBLE.  Translate runs under --noopt too, and several
+//     passes insert statements into the very block blockBody synthesized, so the
+//     body the author wrote without braces is not always one statement by the
+//     time it is printed.  Printing THAT bracelessly changes what the program
+//     means.  The last two cases below are two such passes.
+//
+// Rendering the source form is P2's decision; the flag is what lets it make one.
+// The tree assertions are in bracelesskept_test.go, because there is no text in
+// which the flag can be seen -- these cases pin the text that must NOT move.
+
+NAME:	an unoptimized braceless body still prints its braces
+INPUT:
+	#pragma no-optimize
+	default {
+	    state_entry() {
+	        integer a = llGetFreeMemory();
+	        integer x = 0;
+	        if (a) x = 1; else x = 2;
+	        if (x == 1) x = 3; else if (x == 2) x = 4; else x = 5;
+	        while (x < 6) ++x;
+	        do --x; while (x > 3);
+	        for (x = 0; x < 2; ++x) a = x;
+	        llOwnerSay((string)x + (string)a);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = llGetFreeMemory();
+	        integer x = 0;
+	        if (a) {
+	            x = 1;
+	        } else {
+	            x = 2;
+	        }
+	        if (x == 1) {
+	            x = 3;
+	        } else if (x == 2) {
+	            x = 4;
+	        } else {
+	            x = 5;
+	        }
+	        while (x < 6) {
+	            ++x;
+	        }
+	        do {
+	            --x;
+	        }
+	        while(x > 3);
+	        for (x = 0; x < 2; ++x) {
+	            a = x;
+	        }
+	        llOwnerSay((string)x + (string)a);
+	    }
+	}
+
+
+NAME:	an optimized braceless body still prints its braces
+// The same six shapes with the pragma off.  Dropping the braces would make the
+// optimized output SMALLER, which is why doing it would be an optimization this
+// plan added rather than the relocation it promised -- and a constraint-1.1
+// violation.  llGetFreeMemory keeps every branch live.
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = llGetFreeMemory();
+	        integer x = 0;
+	        if (a) x = 1; else x = 2;
+	        if (x == 1) x = 3; else if (x == 2) x = 4; else x = 5;
+	        while (x < 6) ++x;
+	        do --x; while (x > 3);
+	        for (x = 0; x < 2; ++x) a = x;
+	        llOwnerSay((string)x + (string)a);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = llGetFreeMemory();
+	        integer x = 0;
+	        if (a) {
+	            x = 1;
+	        } else {
+	            x = 2;
+	        }
+	        if (x == 1) {
+	            x = 3;
+	        } else if (x == 2) {
+	            x = 4;
+	        } else {
+	            x = 5;
+	        }
+	        while (x < 6) {
+	            ++x;
+	        }
+	        do {
+	            --x;
+	        }
+	        while(x > 3);
+	        for (x = 0; x < 2; ++x) {
+	            a = x;
+	        }
+	        llOwnerSay((string)x + (string)a);
+	    }
+	}
+
+
+NAME:	a braceless body a pass has added a statement to still means the same
+// HoistSliceAssignIndices captures a side-effecting slice-assignment index into
+// a temp, because Slice.Expand aliases the index node into both index slots of
+// llListReplaceList and bump() must run once.  The temp declaration goes into
+// the block holding the statement -- here the *Block blockBody synthesized for a
+// braceless if body -- so a body the author wrote as ONE statement is TWO by the
+// time it is printed.  The braces in the OUTPUT are load-bearing: without them
+// the declaration and the assignment would be an if body and a following
+// statement, the assignment would run unconditionally, and the temp would be out
+// of scope where it is used.  That is the miscompile U8 does not risk, because
+// the printer never drops a brace.
+INPUT:
+	#pragma enhanced
+	integer n;
+	integer bump() {
+	    ++n;
+	    return 1;
+	}
+	default {
+	    state_entry() {
+	        list L = [1, 2, 3];
+	        if (llGetListLength(L))
+	            L[bump()] = 9;
+	        llOwnerSay(llDumpList2String(L, ",") + "|" + (string)n);
+	    }
+	}
+OUTPUT:
+	integer n;
+	
+	integer bump() {
+	    ++n;
+	    return 1;
+	}
+	
+	
+	default {
+	    state_entry() {
+	        list L = (list)1 + 2 + 3;
+	        if (L != []) {
+	            integer __v_00001 = bump();
+	            L = llListReplaceList(L, (list)9, __v_00001, __v_00001);
+	        }
+	        llOwnerSay(llDumpList2String(L, ",") + "|" + (string)n);
+	    }
+	}
+RESULT:
+	1,9,3|1
+
+
+NAME:	a continue in a braceless loop body means the same in every mode
+// FixContinues rewrites `continue` into a jump and appends the target label to
+// the LOOP BODY's statement list, which for a braceless body is again the block
+// blockBody synthesized: `for (...) if (...) continue; else ...` leaves the for
+// body holding the if AND an @label.  The RESULT is what makes the point -- the
+// harness runs it unoptimized, optimized and over the re-parsed emitted text, so
+// leg 3 is a real re-parse of a two-statement body that started as one statement
+// with no braces.
+INPUT:
+	#pragma enhanced
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; i < 3; ++i)
+	            if (i == 1) continue; else llOwnerSay((string)i);
+	        llOwnerSay("done");
+	    }
+	}
+RESULT:
+	0
+	2
+	done
