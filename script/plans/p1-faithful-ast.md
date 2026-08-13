@@ -927,6 +927,48 @@ hand, or refused.
 
 ## U4.  Item 7: `$const` and `$enum` keep the expression
 
+**DONE 2026-08-13, eLSL d5a48a1.**  C82 fixed with it, as assigned.
+
+**This is the first unit whose `--noopt` TEXT legitimately changes**, and any
+brief demanding byte-identity there is wrong.  U3's text held still because
+`ExpandConst` substitutes a const's VALUE; U4 changes what that value IS.  211
+files, 5158 lines, every hunk a substitution and no file's line count changed.
+Equivalence was MEASURED: all 211 changed outputs re-compiled through the
+optimizer from both texts came out byte-identical, and the whole `--noopt` corpus
+re-parses under `verify-output`.  Optimized output is byte-identical, which is the
+gate that matters.
+
+**How E0008 is kept identical -- the plan does not say, and it is the whole risk
+of inverting the default.**  Ask the two questions in the other order:
+`isConstExpr` first, `constEval` as the fallback.  That is today's
+`!isConstExpr && constEval == nil` rewritten, so the discrepancy set between the
+two predicates keeps its old behaviour and no new `isConstExpr` arms are needed.
+
+**The `$enum` guard rests on a wrong premise; no new field, no U4b.**  The derived
+values are a SYNTHESIS, not a transcription -- the author wrote a bare name -- so
+keeping them as `*IntConstant` is already faithful.  Only the start value is the
+author's expression, and it belongs in the first `*Const`.
+
+**A defect the corpus cannot catch:** three consumers switch on the value's KIND
+-- `newLValue`'s `*Const` arm, `checkSlice`'s, and `lookupConstComponent` -- so
+`$const T = "ab" + "cd"; T[0]` and `$const V1 = V0; V1.y` became E1052 in the
+DEFAULT mode too.  `constShape` evaluates on demand and falls back to the stored
+expression; `evalFloatWide` has no `*LValue` arm, so `constShape` is what feeds it
+a shape it can read.
+
+**Take the `-P print-tree-pre` handover dump under `--noopt`.**  In the default
+mode `doBinop` has already folded `1 + 2`, so the dump shows `IntConstant (3)` and
+a working unit looks like a failed one.
+
+**For U7, and it is a shipping regression if ignored:** `constEval`'s `*Binop` arm
+has no `*List` result arm, so `$const L = [1,2] + [3]; L[1]` is E1052.  Today only
+`--noopt` reaches it, because `doBinop` folds in the default mode; U7 makes the
+default mode reach it too.  Filed as C84 -- decide it before U7, not after.
+
+**For U6:** `StringConstant.Binop`'s in-place mutation can now reach a `$const`'s
+stored value, since `$const S = "a" + "b";` stores a `*Binop` whose operands
+`constEval` hands back.  If that branch is alive, U6 must not mutate.
+
 ### U4.1 Where it lands, and why there
 
 Same destination as U3 -- `ExpandConst` substitutes, `constEval` evaluates for
