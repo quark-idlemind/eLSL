@@ -832,6 +832,7 @@ type FloatConstant struct {
 	parent Node
 	yy     yySymType
 	Val    float64
+	Text   string // source spelling (`.5`, `1e3`), pretty-print only; see sourceText
 }
 
 func (f *FloatConstant) Float() *FloatConstant { return f }
@@ -947,6 +948,15 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 }
 func (f *FloatConstant) TreeData() string { return fmt.Sprintf(" (%s)", f.String()) }
 func (f *FloatConstant) String() string {
+	// Ahead of the non-finite arms below, and deliberately: `$Inf` and `$NaN`
+	// are the source spellings SL has no literal for, and printing back what
+	// was written is more faithful than the `(float)"nan"` cast the emitter
+	// needs when there is no spelling to return to.  Both re-lex to the same
+	// value; the position-dependence the arms below manage is about a MINUS
+	// that only exists once the spelling is gone.
+	if s, ok := sourceText(f.Text); ok {
+		return s
+	}
 	// An infinity is a decimal literal too large for a float, which SL's
 	// compiler saturates to +/-Infinity: `float f = 1e3000;` stores +Infinity
 	// and `-1e3000` stores -Infinity, measured in world both as a global
@@ -1531,6 +1541,7 @@ type IntConstant struct {
 	parent Node
 	yy     yySymType
 	Val    int32
+	Text   string // source spelling (`0x8392015f`, `'A'`), pretty-print only; see sourceText
 }
 
 func (*IntConstant) GetType() KeyWord { return INTEGER }
@@ -1630,7 +1641,42 @@ func (i *IntConstant) Binop(op KeyWord, e Expression) Expression {
 }
 func (i *IntConstant) TreeData() string { return fmt.Sprintf(" (%s)", i.String()) }
 func (i *IntConstant) String() string {
+	if s, ok := sourceText(i.Text); ok {
+		return s
+	}
 	return fmt.Sprintf("%v", uint32(i.Val))
+}
+
+// sourceText returns a literal's own source spelling, and whether it has one.
+// IntConstant, FloatConstant and StringConstant each consult it first and fall
+// back to their normalized spelling when it answers false.
+//
+// WHY IT IS ASKED INSIDE String() AND NOT BY A DISPATCHER OUTSIDE IT.  The
+// emitter does not recurse through explicit String() calls -- it recurses
+// through `%v` in Sprintf, which fmt resolves on a Node by calling String()
+// through fmt.Stringer, and there are a hundred such verbs in this file against
+// twenty-seven explicit call sites.  `Binop.String` is the shape:
+// `fmt.Sprintf("%v%v%v", b.Left, b.Op, b.Right)`.  An external "print this node
+// from source if it has source" function would therefore fire at the ROOT of
+// whatever tree it was handed and nowhere else; every nested constant would
+// print through its parent's `%v` with the dispatcher never consulted.  Here
+// the existing recursion carries it for free.
+//
+// WHY IT IS SAFE FOR EVERY CALLER, not just the pretty-printer.  Text is set
+// only by grammar.y, and only where $N is the literal token itself;
+// Script.ClearSourceText then wipes it as the first action of Translate, which
+// --pp returns before.  So a compile has no node carrying Text by the time any
+// pass, check or emitter that matters to output runs, and --pp has them all.
+// The gate is structural rather than a mode flag precisely so that no optimizer
+// pass can ever observe a spelling, and so no fold can leave a stale one behind
+// -- there is nothing to leave.  See Documentation/OptimizerSafety.md.
+//
+// The one place a spelling IS observed before Translate is a parse-time
+// diagnostic that interpolates a node with %v (E1040/E1041 and friends), which
+// then quotes what the author wrote instead of the normalized form.  That is an
+// improvement, and it is pinned by the last case of test_cases/test-source-text.
+func sourceText(text string) (string, bool) {
+	return text, text != ""
 }
 
 type Jump struct {
@@ -2985,6 +3031,7 @@ type StringConstant struct {
 	parent Node
 	yy     yySymType
 	Val    string
+	Text   string // source spelling, QUOTES INCLUDED (`` `t` ``, `"a\tb"`); see sourceText
 }
 
 func (*StringConstant) GetType() KeyWord { return STRING }
@@ -3034,6 +3081,14 @@ func (s *StringConstant) TreeData() string {
 }
 
 func (s *StringConstant) String() string {
+	// Text carries the quotes, so it is a drop-in for the whole expression
+	// below and not just for Val: a backquoted literal stays backquoted, an
+	// escape stays unexpanded, and a raw tab stays a raw tab.  That last one
+	// un-accepts, FOR --pp ONLY, the permanent loss recorded in
+	// script/plans/p1-faithful-ast.md section 8 and in LOCAL/open/P2.md.
+	if t, ok := sourceText(s.Text); ok {
+		return t
+	}
 	r := strings.ReplaceAll(`"`+s.Val+`"`, "\n", `\n`)
 	return strings.ReplaceAll(r, "\t", `\t`)
 }

@@ -287,6 +287,19 @@ type token struct {
 	f    float64
 	s    string
 
+	// text is the EXACT source excerpt this token was scanned from, quotes and
+	// escapes and all: `0x8392015f`, `.5`, "`text`", `"a\tb"`.  It is what the
+	// pretty-printer prints instead of the value's normalized spelling; see
+	// IntConstant.Text and Script.ClearSourceText.  Empty for a SYNTHESIZED
+	// token -- one that came out of pushedTokens rather than off the input --
+	// because there is no source excerpt behind it to print.
+	text string
+	// synth records that this token was delivered from pushedTokens.  nextToken1
+	// returns such a token from an inner frame, and the OUTER frame's defer
+	// would otherwise stamp it with the whole `%"..."` or `"a\tb"` literal that
+	// produced it.  See nextToken1.
+	synth bool
+
 	line int
 	col  int
 	path string
@@ -989,6 +1002,95 @@ func (x *yyLex) lastCR() byte {
 	return x.crmap[x.i-1]
 }
 
+// setSourceText stamps t with the source excerpt the token was scanned from --
+// x.data[start:x.i] with the line endings normalizeLineEndings folded put back,
+// so a CRLF inside a string literal is the two bytes the author wrote and not
+// the one byte the scanner walked (C56).  Undoing the fold HERE, once, is what
+// lets every scanner stay unaware of it: getString and getStringLit reconstruct
+// the VALUE and would otherwise each need a second reconstruction for the text.
+//
+// It declines in three cases, each of which would produce a text that is not the
+// token's source:
+//
+//   - the token is synthesized (see token.synth): it has no source excerpt, and
+//     the range this frame captured belongs to whatever produced it.
+//   - a scanner already set text: it knows something this does not.  Nothing in
+//     the tree does today; the check is what makes adding one safe.
+//   - the input frame changed under the token.  settle runs inside _get, so a
+//     token whose last character is the last character of an #include'd buffer
+//     can leave x.i indexing the PARENT file, where start names an unrelated
+//     byte.  Comparing the buffers catches it; giving up a spelling is the
+//     correct answer, since the excerpt genuinely spans two files.
+func (t *token) setSourceText(x *yyLex, start int, startData []byte) {
+	if t.synth || t.text != "" || !sameBuffer(startData, x.data) {
+		return
+	}
+	if start < 0 || x.i < start || x.i > len(x.data) {
+		return
+	}
+	src := x.data[start:x.i]
+	if x.crmap == nil {
+		t.setSourceTextTo(string(src))
+		return
+	}
+	var b strings.Builder
+	b.Grow(len(src))
+	for i, c := range src {
+		switch {
+		case c != '\n':
+			b.WriteByte(c)
+		case x.crmap[start+i] == crLone:
+			b.WriteByte('\r')
+		case x.crmap[start+i] == crCRLF:
+			b.WriteString("\r\n")
+		default:
+			b.WriteByte('\n')
+		}
+	}
+	t.setSourceTextTo(b.String())
+}
+
+// setSourceTextTo takes the reconstructed excerpt, unless it holds a RAW LINE
+// FEED, in which case the token keeps no spelling at all.
+//
+// The emitter indents a nested body by rendering it and then prefixing every
+// line of the result (layout.indented -> pborman/indent, which splits on '\n'
+// and nothing else).  That is blind to string literals, so a raw newline inside
+// one comes back out with the block's indentation inserted after it: `"p<LF>q"`
+// in a state_entry printed as `"p<LF>        q"`, an eight-character change to
+// the string's VALUE.  #pragma verify-output does not catch it -- the result is
+// still valid LSL that re-parses cleanly, just a different program.
+//
+// So a newline is where the faithful spelling stops, and the literal falls back
+// to the escaped form the emitter has always written (`"p\nq"`).  This covers
+// the CRLF and backslash-continuation shapes too, both of which carry a real LF.
+// A LONE CR is kept: it is a character SL stores (C56), the indenter does not
+// react to it, and the emitter already wrote it raw.
+//
+// The rule is applied to EVERY token, not just to a literal.  Nothing else can
+// span a line -- a `,` looking ahead for `]` is the only other token that can,
+// and it is punctuation with no spelling to keep -- and a rule about what a
+// spelling may contain belongs where the spelling is made rather than at each
+// scanner that might make one.
+//
+// Fixing the indenter instead is the real repair and is a change to the emitter,
+// not to the lexer: it would have to render a body without indenting inside
+// literals, which today's line-oriented indent cannot express.  Until then this
+// is the conservative half of the trade -- a spelling given up, never a value.
+func (t *token) setSourceTextTo(text string) {
+	if strings.IndexByte(text, '\n') >= 0 {
+		return
+	}
+	t.text = text
+}
+
+// sameBuffer reports whether two input buffers are the same slice.  Identity,
+// not equality: the question is whether an index taken against one still names
+// the same byte of the other.
+func sameBuffer(a, b []byte) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
 // keepLiteralCR is called by a literal scanner that has just read a '\n' the
 // fold made from a CR and is about to keep the source's byte instead.  It fixes
 // the position and raises the control-byte warning; the caller writes the
@@ -1343,6 +1445,10 @@ func (x *yyLex) Lex(yylval *yySymType) (kind int) {
 	yylval.line = t.line
 	yylval.column = t.col
 	yylval.file = t.path
+	// Carried for EVERY token, not just the literals: the parser is where the
+	// decision about which symbols may keep a spelling is made, and it can only
+	// make it for symbols it can see.  See yySymType.text for the rule.
+	yylval.text = t.text
 	switch t.kind {
 	case bad:
 		yylval.Errorf(E9002, "%v", t.err)
@@ -1850,20 +1956,32 @@ func (x *yyLex) nextToken1() (t *token) {
 	if len(x.pushedTokens) > 0 {
 		t := x.pushedTokens[0]
 		x.pushedTokens = x.pushedTokens[1:]
+		// Marked here rather than where the slice is filled so that EVERY
+		// producer is covered by the one line that hands the token out.
+		t.synth = true
 		return t
 	}
+	// start is the index of the token's first byte and startData is the buffer
+	// it indexes, both re-taken at the top of every loop pass (see below).
+	start, startData := 0, []byte(nil)
 	defer func() {
 		x.lastToken = t
 		if t != nil {
 			t.line = line
 			t.col = col
 			t.path = x.path
+			t.setSourceText(x, start, startData)
 			x.debugf("--Token: %v\n", t)
 		}
 	}()
 	for {
 		x.settle()
 		line, col = x.line, x.col
+		// Alongside the position, and for the same reason: settle has just
+		// made x.data/x.i the frame the next character actually comes from,
+		// and a pass that consumed no token (a comment, a #directive, a
+		// #define that switched inputs) comes back here to re-take both.
+		start, startData = x.i, x.data
 		switch b := x.get(); b {
 		case '\n':
 			// Compress multiple newlines into a single newline

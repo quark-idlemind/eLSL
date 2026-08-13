@@ -69,6 +69,36 @@ SL's own compiler, turned out to be wrong.
 
 ### Added
 
+- **`--pp` now prints the literal you wrote.**  Pretty-print mode reformats its
+  input without translating it, and it used to normalize every literal on the way
+  out: `0x80000` came back as `524288`, `.5` as `0.5`, `1e3` as `1000.0`,
+  `` `hello` `` as `"hello"`, an escape expanded, a raw tab respelled `\t`.  The
+  token now carries the exact source excerpt it was scanned from and the literal
+  nodes print it back.
+
+  ```lsl
+  integer chan = 0x80000;    float scale = 1.6;    string s = `hello`;
+  ```
+
+  comes back out exactly as written, where every other mode still prints
+  `524288`, `1.60000002` and `"hello"`.
+
+  **Nothing else changes.**  The spelling is dropped at the start of translation,
+  so `--noopt`, `--std` and the default optimizing compile emit the byte-identical
+  output they emitted before -- verified over both corpora, 341 scripts, in both
+  modes.
+
+  Two shapes are still normalized.  A **raw newline** or CRLF inside a string
+  literal prints as `\n`, because `--pp` indents a nested body line by line and
+  would otherwise insert the block's indentation into the string; a `%"..."`
+  **formatted string** still prints as the expression it expands to, as it always
+  has.
+
+  One diagnostic improves with it: a `$const` redeclared with a different value
+  (`E1040`/`E1041`) is issued during the parse, so it now quotes the author's
+  spelling -- `const A changed value from 0x10 to 0x20` rather than `from 16 to
+  32`.
+
 - **A `$break` in a `$case` is now diagnosed both ways** (C65).  Since `$switch`
   stopped capturing `$break`, the C idiom has two outcomes and neither said
   enough:

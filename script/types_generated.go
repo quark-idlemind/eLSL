@@ -1891,13 +1891,17 @@ func (n *FloatConstant) PrintTree(w io.Writer, name string, depth int) {
 func (*FloatConstant) Replace(old, new Node) bool { return false }
 func (n *FloatConstant) Clone() Node {
 	return &FloatConstant{
-		yy:  n.yy,
-		Val: n.Val,
+		yy:   n.yy,
+		Val:  n.Val,
+		Text: n.Text,
 	}
 }
 func (n *FloatConstant) Compare(o *FloatConstant) (diffs []string) {
 	if n.Val != o.Val {
 		diffs = append(diffs, fmt.Sprintf("Val: %v != %v", n.Val, o.Val))
+	}
+	if n.Text != o.Text {
+		diffs = append(diffs, fmt.Sprintf("Text: %v != %v", n.Text, o.Text))
 	}
 	if len(diffs) == 0 && n.String() != o.String() {
 		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
@@ -2738,13 +2742,17 @@ func (n *IntConstant) PrintTree(w io.Writer, name string, depth int) {
 func (*IntConstant) Replace(old, new Node) bool { return false }
 func (n *IntConstant) Clone() Node {
 	return &IntConstant{
-		yy:  n.yy,
-		Val: n.Val,
+		yy:   n.yy,
+		Val:  n.Val,
+		Text: n.Text,
 	}
 }
 func (n *IntConstant) Compare(o *IntConstant) (diffs []string) {
 	if n.Val != o.Val {
 		diffs = append(diffs, fmt.Sprintf("Val: %v != %v", n.Val, o.Val))
+	}
+	if n.Text != o.Text {
+		diffs = append(diffs, fmt.Sprintf("Text: %v != %v", n.Text, o.Text))
 	}
 	if len(diffs) == 0 && n.String() != o.String() {
 		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
@@ -4850,13 +4858,17 @@ func (n *StringConstant) PrintTree(w io.Writer, name string, depth int) {
 func (*StringConstant) Replace(old, new Node) bool { return false }
 func (n *StringConstant) Clone() Node {
 	return &StringConstant{
-		yy:  n.yy,
-		Val: n.Val,
+		yy:   n.yy,
+		Val:  n.Val,
+		Text: n.Text,
 	}
 }
 func (n *StringConstant) Compare(o *StringConstant) (diffs []string) {
 	if n.Val != o.Val {
 		diffs = append(diffs, fmt.Sprintf("Val: %v != %v", n.Val, o.Val))
+	}
+	if n.Text != o.Text {
+		diffs = append(diffs, fmt.Sprintf("Text: %v != %v", n.Text, o.Text))
 	}
 	if len(diffs) == 0 && n.String() != o.String() {
 		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))

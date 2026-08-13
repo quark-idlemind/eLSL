@@ -5460,3 +5460,107 @@ with them -- 5762 brace tokens the author did not write, in both modes (the coun
 is identical, and it includes a shared header once per including file).  The plan
 cites 16300 token insertions from an earlier and differently-taken measurement;
 5762 is what the wrap itself accounts for, counted at the site that does it.
+
+---
+
+## 32. The literal keeps its source spelling until Translate drops it (P1 phase L)
+
+The lexer used to discard the exact text of every literal.  `0x8392015f`, `.5`
+and `1e3` were reparsed and reprinted as normalized decimal; `` `text` `` became
+`"text"`; an escape was expanded.  That is right for compiled output and wrong
+for `--pp`, whose entire promise is to reformat its input without changing it.
+
+The token now carries the source excerpt it was scanned from (`token.text`,
+`yyLex.setSourceText`), seven grammar actions copy it onto the node it belongs to,
+and `IntConstant`, `FloatConstant` and `StringConstant` gained an exported
+`Text string` that their `String()` returns when it is non-empty.
+
+### Why this is safe: `Translate` clears it, first, and `--pp` returns before
+
+`Script.ClearSourceText` (`sourcetext.go`) is the FIRST action of `Translate` --
+ahead of `FoldNegatedLiterals`, whose comment calls itself "before everything
+else".  `--pp` returns from `optimize()` before `Translate` is called
+(`lex.go`, the `pragmas["pretty-print"]` block).  So:
+
+> **After `Translate` has begun, no node carries a source spelling.**
+
+Both the default pipeline and `--noopt` run `Translate`, so both see exactly the
+tree they saw before this feature existed, and both corpora are byte-identical in
+both modes.  `--pp` keeps every spelling.  There is no third path, and no mode
+flag anywhere: the guarantee is an ordering, not a discipline.
+
+Two consequences follow without anyone having to remember them:
+
+  - **No pass can observe a spelling**, so none can branch on one.
+  - **No fold can leave a stale spelling behind.**  If `Text` survived into
+    `Optimize`, `a * 2` folding to `4` on a node that still spelled itself `0x2`
+    would emit the wrong number, and every pass that builds a fresh constant
+    would have to remember not to copy the field.  Cleared before any of them
+    run, the field is empty everywhere a fold can reach: there is nothing to
+    copy and nothing to invalidate.
+
+The clear is a WALK, not a set of assignments at the sites that set `Text`,
+because a spelling reaches nodes the parser did not build -- `Prefix{'-',
+IntConstant}` is one node's spelling under another's, and a future production may
+clone a literal.  A walk answers for the tree that exists.
+
+### What would make it invalid
+
+  - **Reading `Text` from a borrowed `yySymType`.**  goyacc's default action is
+    `yyVAL = $1`, so a non-terminal inherits its first symbol's whole
+    `yySymType`, and roughly fourteen actions in `grammar.y` build a constant out
+    of an UNRELATED symbol's `yySymType` purely for its position -- a synthesized
+    `Stop: -1` from the `[` would inherit the spelling `"["`.  `Text` is
+    therefore set EXPLICITLY, and only at the seven productions where `$N` is the
+    literal token itself: `fp_constant`, `integer_constant`, `string_constant`
+    both bare and sliced, `CHAR '(' INTEGER_CONSTANT ')'`, and the two
+    `'(' typename ')' '-' <literal>` casts.  `string_constant` merges three
+    alternatives and only one is a literal, so its `PATH` and `DATE` arms clear
+    `yyVAL.text` -- without that, a `__PATH__` prints as `__PATH__` for a value
+    that is the file name.  `TestSourceTextIsNotBorrowed` pins it.
+  - **A walk-based invariant check.**  `Stencil`, `StencilFormal` and
+    `StencilInstantiation` are `EmptyWalk` nodes whose generated `Walk` visits
+    NOTHING, not even the node itself, so the first `ClearSourceText` -- a plain
+    `Script.Walk` -- could not see a `$stencil` declaration.  `ExpandStencils`
+    then cloned the untouched body into the program and a stencil that wrote
+    `llFrand(0x7000000)` emitted the hex into the OPTIMIZED build.
+    `ClearSourceText` now reaches into those three explicitly, and
+    `TestSourceTextClearedByTranslate` searches the tree by REFLECTION so the
+    next `EmptyWalk` node is covered the day it is added.  A walk-based check
+    would have agreed with the bug.
+  - **Letting a spelling carry a raw line feed.**  The emitter indents a nested
+    body by rendering it and then prefixing every line of the result
+    (`layout.indented` -> `pborman/indent`, which splits on `'\n'`).  That is
+    blind to string literals, so a raw newline inside one comes back with the
+    block's indentation inserted after it: `"p<LF>q"` in a `state_entry` printed
+    as `"p<LF>        q"`, an eight-character change to the string's VALUE.
+    `#pragma verify-output` does NOT catch this -- the result is valid LSL that
+    re-parses cleanly, just a different program -- and `--pp` forces
+    verify-output on, so it is the one class the guard lets through.
+    `token.setSourceTextTo` therefore refuses any excerpt containing a `'\n'`,
+    and the literal falls back to the escaped spelling the emitter has always
+    written.  A LONE CR is kept: the indenter does not react to it and the
+    emitter already wrote it raw (C56).  Making the indenter literal-aware is the
+    real repair and is a change to the emitter, not to the lexer.
+  - **Slicing the excerpt across an input frame.**  `settle()` runs inside
+    `_get`, so a token whose last character is the last character of an
+    `#include`d buffer can leave the cursor indexing the PARENT file, where the
+    captured start index names an unrelated byte.  `setSourceText` compares the
+    buffers and gives up the spelling rather than emit someone else's text.
+  - **Stamping a SYNTHESIZED token.**  A formatted string (`%"..."`) and a
+    tab/CR escape under `#pragma escapes` are lowered into pushed tokens, and the
+    frame that pops one is not the frame that scanned it -- the outer frame's
+    defer would otherwise stamp the first pushed token with the whole `%"..."`
+    literal that produced it.  `token.synth`, set where the token is handed out
+    of `pushedTokens`, is what stops it.
+
+### What this reverses, deliberately
+
+`script/plans/p1-faithful-ast.md` section 8 and `LOCAL/open/P2.md` record "raw
+TAB -> `\t` in a string literal" as an ACCEPTED permanent loss (maintainer,
+2026-08-01), on the settled ground that SL reads a raw tab and `\t` identically.
+Preserving the exact excerpt un-accepts that, **in `--pp` only**: the value is
+the same either way, and a formatter that rewrites the author's whitespace is not
+reformatting its input.  Every other mode still prints `\t`, because `Text` is
+gone by then.  The raw-NEWLINE half of that row stays accepted, for the indenter
+reason above.

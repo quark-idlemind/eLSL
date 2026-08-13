@@ -146,11 +146,14 @@ it with the syntax.  Leave `doBinop(yyDollar[2], SHIFT_LEFT, ...One(), $2)`
 exactly where it is.  If a later reviewer flags it as "the same class as items 2
 and 4", it is; that is not a reason to move it.
 
-### 2.3 Item 10 is a NAMED, DEFERRED PHASE
+### 2.3 Item 10 is a NAMED, DEFERRED PHASE -- since taken, 2026-08-13
 
 Item 10 -- the LEXER discarding spelling -- gets section 8.  Its rows are listed
-there with the decision each one needs.  **This plan does not make those
-decisions.**  They overlap P2 and belong to whoever scopes P2.
+there with the decision each one needed.  **This plan did not make those
+decisions**; the maintainer did, after the eight units above, and section 8
+records what each row became.  Five of the six rows are done, one stays lost for
+a reason the entry did not have, and one (an escape that lowers to `llChar`) is
+still open.
 
 ---
 
@@ -1538,27 +1541,42 @@ or `types.go` and commit the regenerated files with the change.
 
 ---
 
-## 8. DEFERRED PHASE L: the lexer discards spelling (item 10)
+## 8. PHASE L: the lexer discards spelling (item 10) -- DONE except one row
 
-This is a phase, not a unit.  **Do not start it as part of P1.**  Every row
-below is value-preserving and source-destroying, all of it happens before an AST
-exists, and each row needs its own decision -- decisions that overlap P2 and
-that this plan deliberately does not make.
+**Done 2026-08-13.**  The entry below is kept as written, with a State column
+saying what each row became; the reasoning that was right at the time is worth
+more than a rewrite.
 
-The fix site for every row is `getString` (lex.go:2469) or `getStringLit`
-(lex.go:2526), not the parser and not the printer.
+This was a phase, not a unit.  Every row is value-preserving and
+source-destroying, all of it happens before an AST exists, and each row needed
+its own decision -- decisions that overlap P2.
 
-| Row | State | The decision it needs |
-|-----|-------|-----------------------|
-| numeric spelling: `.5`, `0x8392015f`, `1e3` lose their written form; 5882 token differences in the corpus | open | Does the AST carry the source spelling of a number, and if so on which node -- a field on `IntConstant`/`FloatConstant`, or a side table keyed by position? |
-| raw TAB -> `\t`, raw NEWLINE -> `\n` in a string literal (lex.go:2513-2521, :2536-2540) | **ACCEPTED as permanent loss** (P2, maintainer 2026-08-01) | none; do not re-open.  SL reads a raw tab and `\t` identically (`reference_lsl_tab_is_four_spaces`), settled twice |
-| raw CR | **CHANGED since the entry was written** | The entry says "raw CR -> LF at lex.go:1285 (x.get)".  That is now wrong: `normalizeLineEndings` (lex.go:961-982) folds CR and CRLF to LF for the SCANNER but returns a `crmap` recording which was which, and `lastCR` lets the literal scanners re-emit the source's own bytes (C56).  Decide only whether anything is still lost |
-| backquoted strings: `` `text` `` becomes `"text"` unconditionally (`getStringLit`, lex.go:2526) | open, verified reproducing 2026-08-12 | Is the backquote form a distinct node, a flag on `StringConstant`, or an accepted loss?  It has no observable difference in SL |
-| escape expansion `\OOO`, `\xXX`, `\uXXXX`, `\UXXXXXXXX` under `#pragma escapes` (`stringEscape`) | open | Same question, plus: some escapes lower to a runtime `llChar` part (`llCharPart`), so the answer differs per escape |
+The answer to the question the first row asks ("on which node, or a side table")
+is: **a field on the node, cleared by `Translate`.**  The token carries the source
+excerpt it was scanned from, seven grammar actions copy it onto the node it
+belongs to, `IntConstant.String` / `FloatConstant.String` / `StringConstant.String`
+return it when it is non-empty, and `Script.ClearSourceText` drops it as the FIRST
+action of `Translate`, which `--pp` returns before.  That ordering is the whole
+safety argument and it replaces a mode flag: see
+`Documentation/OptimizerSafety.md` section 32, and `script/sourcetext.go`.
 
-Note the asymmetry that makes this a phase of its own: the raw-whitespace row is
-already accepted as a permanent loss, while a named constant being substituted
-away (item 3) is not.  The decisions will not all be the same.
+The fix site was NOT `getString` / `getStringLit` as this section predicted.  A
+single capture in `nextToken1`, undoing the CR fold once from `crmap`, covers all
+three scanners and the numeric ones too; neither string scanner needed a line.
+
+| Row | State | The decision it needed |
+|-----|-------|------------------------|
+| numeric spelling: `.5`, `0x8392015f`, `1e3` lose their written form; 5882 token differences in the corpus | **DONE** -- a `Text` field on the node | a field on `IntConstant`/`FloatConstant`, cleared at `Translate`'s entry |
+| raw TAB -> `\t` in a string literal | **DONE, and it un-accepts the 2026-08-01 decision, in `--pp` only** | the value is identical either way, but a formatter that rewrites the author's whitespace is not reformatting its input.  Every other mode still prints `\t` |
+| raw NEWLINE -> `\n` in a string literal | **STAYS ACCEPTED, for a NEW reason** | not because a newline and `\n` are the same to SL, but because the emitter indents a nested body by prefixing every line of the rendered text (`pborman/indent`), which is blind to string literals: a raw newline comes back with the block's indentation inserted into the string.  `verify-output` does not catch it.  Making the indenter literal-aware is a change to the EMITTER and is the real repair |
+| raw CR | **DONE** -- kept | `normalizeLineEndings` folds it and `crmap` records it; the capture undoes the fold, so a lone CR reaches `--pp` as the source's own byte.  A CRLF carries an LF and takes the row above |
+| backquoted strings: `` `text` `` becomes `"text"` unconditionally | **DONE** -- the backquotes survive | not a distinct node and not a flag: the excerpt INCLUDES the quotes, so the form is carried by the same field as everything else |
+| escape expansion `\OOO`, `\xXX`, `\uXXXX`, `\UXXXXXXXX` under `#pragma escapes` | **DONE for the literal ones; the `llChar` ones remain OPEN** | an escape that stays inside the literal keeps its written form.  An escape that lowers to a runtime `llChar` part (`llCharPart`) turns the literal into an EXPRESSION, so there is no single node to hang the text on and the tokens are synthesized (`token.synth`).  That is the one row still open, and it is the same shape as the `%"..."` formatted string, which `--pp` has always lost |
+
+Note the asymmetry that made this a phase of its own: the raw-whitespace row was
+accepted as a permanent loss, while a named constant being substituted away
+(item 3) was not.  The decisions were not all the same -- and the tab and the
+newline, filed as one row, split.
 
 ---
 

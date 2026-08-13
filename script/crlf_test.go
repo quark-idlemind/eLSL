@@ -542,3 +542,55 @@ func TestNoRawCRReachesTheOutput(t *testing.T) {
 		}
 	}
 }
+
+// TestLineEndingInLiteralIsNotAPrettyPrintSpelling is the boundary of the
+// source-spelling feature (sourcetext.go), and it lives here because it is a
+// C56 question: a CRLF inside a literal is two characters SL stores, so the
+// obvious reading of "--pp prints what the author wrote" is that both bytes come
+// back out raw.  They must NOT.
+//
+// The emitter indents a nested body by rendering it and then prefixing every
+// line of the rendered text (layout.indented -> pborman/indent, which splits on
+// '\n').  That is blind to string literals, so a raw newline emitted inside one
+// comes back with the block's indentation inserted after it -- `"p<LF>q"` in a
+// state_entry printed as `"p<LF>        q"`, which is a different string.
+// #pragma verify-output cannot catch it: the result is valid LSL that re-parses
+// cleanly, just a different program.  --pp forces verify-output on, so this is
+// the one class it lets through, and the lexer therefore declines the spelling.
+//
+// A LONE CR keeps its spelling, and the difference is the point: the indenter
+// does not react to it, and the emitter has always written it raw.
+func TestLineEndingInLiteralIsNotAPrettyPrintSpelling(t *testing.T) {
+	for _, c := range []struct{ name, src, want string }{
+		{"CRLF", "llOwnerSay(\"p\r\nq\");", "llOwnerSay(\"p\r\\nq\");"},
+		{"LF", "llOwnerSay(\"p\nq\");", "llOwnerSay(\"p\\nq\");"},
+		// A backslash-newline continuation carries a real LF too, so it
+		// declines with the rest and keeps the spelling elslc has always
+		// written.  That spelling is a PRE-EXISTING round-trip defect and
+		// not this feature's: `"p\<LF>q"` prints as `"p\\nq"`, in every
+		// mode and before this change, and `\\n` re-lexes to a backslash
+		// and the letter n rather than to the newline the source held.
+		// Declining is what keeps this feature out of it.
+		{"backslash continuation", "llOwnerSay(\"p\\\nq\");", `llOwnerSay("p\\nq");`},
+		// Kept, byte for byte, and with the hex spelling beside it so the
+		// case also shows that declining a newline does not disarm the
+		// feature for the rest of the token stream.
+		{"lone CR", "llOwnerSay(\"p\rq\" + (string)0x10);", "llOwnerSay(\"p\rq\" + (string)0x10);"},
+		{"raw tab", "llOwnerSay(\"p\tq\");", "llOwnerSay(\"p\tq\");"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			src := "#pragma pretty-print\n#pragma enhanced\ndefault { state_entry() { " + c.src + " } }\n"
+			p := script.New(nil)
+			p.Definitions = crlfDefs()
+			var out bytes.Buffer
+			r := p.Parse(&out, "pp.lsl", []byte(src))
+			if r.Fatal || r.Script == nil {
+				t.Fatalf("compile failed: %v %s", r.Errors, out.String())
+			}
+			text := string(r.Script.Bytes())
+			if !strings.Contains(text, c.want) {
+				t.Errorf("emitted %q, want it to contain %q", text, c.want)
+			}
+		})
+	}
+}

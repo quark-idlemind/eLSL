@@ -224,6 +224,19 @@ func stdGlobalInit(e Expression) bool {
 	line          int
 	column        int
 	file          string
+	// text is the exact source excerpt of the token the LEXER built this symbol
+	// for -- `0x8392015f`, `` `text` ``, `"a\tb"` quotes and all.  See
+	// token.text.
+	//
+	// It is meaningful ONLY for that symbol.  goyacc defaults `$$ = $1`, so a
+	// non-terminal inherits the text of its first symbol, and roughly fourteen
+	// actions in this file build a constant out of an UNRELATED symbol's
+	// yySymType purely for its position -- a synthesized `Stop: -1` from the
+	// `[` would inherit the text "[".  NEVER read it from a borrowed yy: a
+	// node's Text is set explicitly, and only where $N is the literal token
+	// itself.  The `string_constant` rule below clears it on the two
+	// alternatives (PATH, DATE) whose value is not what the author wrote.
+	text          string
 	reached       int  // epoch counter; matches yy.lex.reachEpoch when marked
 	oldScope      int
 	scope         *Scope
@@ -800,10 +813,18 @@ string_constant
 	}
 	| PATH
 	{
+		// goyacc defaults `$$ = $1`, so yyVAL arrives holding the __PATH__
+		// token's own spelling -- which is not a spelling of the VALUE this
+		// rule produces.  Leaving it would make the two StringConstant
+		// productions below print `__PATH__` for a string whose Val is the
+		// file name, and __DATE__ below would print a spelling whose value
+		// changes tomorrow.  Both macros expand; that is what they are for.
+		yyVAL.text = ""
 		$$ = yyDollar[1].file
 	}
 	| DATE
 	{
+		yyVAL.text = ""
 		$$ = yylex.(*yyLex).date
 	}
 	;
@@ -827,7 +848,7 @@ constant
 		}
 		$$ = &Slice{
 			yy:    yyDollar[1],
-			LHS:   &StringConstant{yy: yyDollar[1], Val: $1},
+			LHS:   &StringConstant{yy: yyDollar[1], Val: $1, Text: yyDollar[1].text},
 			Start: $2.Start,
 			Stop:  $2.Stop,
 			Type:  STRING,
@@ -836,7 +857,10 @@ constant
 	| string_constant
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		$$ = &StringConstant{yy: yyDollar[1], Val: $1}
+		// $1 IS the literal token here (the PATH and DATE alternatives of
+		// string_constant clear .text for exactly this reason), so the
+		// spelling is this node's own.  See yySymType.text.
+		$$ = &StringConstant{yy: yyDollar[1], Val: $1, Text: yyDollar[1].text}
 	}
 	| CHAR '(' INTEGER_CONSTANT ')'
 	{
@@ -845,7 +869,7 @@ constant
 			yy:         yyDollar[1],
 			Return:     STRING,
 			Name:       "$char",
-			Parameters: []Expression{&IntConstant{yy: yyDollar[3], Val: $3}},
+			Parameters: []Expression{&IntConstant{yy: yyDollar[3], Val: $3, Text: yyDollar[3].text}},
 		}
 	}
 	| LINE
@@ -864,7 +888,7 @@ fp_constant
 	: FP_CONSTANT
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		$$ = &FloatConstant{yy: yyDollar[1], Val: $1}
+		$$ = &FloatConstant{yy: yyDollar[1], Val: $1, Text: yyDollar[1].text}
 	}
 	;
 
@@ -876,7 +900,7 @@ integer_constant
 	: INTEGER_CONSTANT
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		$$ = &IntConstant{yy: yyDollar[1], Val: $1}
+		$$ = &IntConstant{yy: yyDollar[1], Val: $1, Text: yyDollar[1].text}
 	}
 	;
 
@@ -3070,7 +3094,9 @@ typecast
 			Value: &Prefix{
 				yy:    yyDollar[4],
 				Op:    '-',
-				Right: &FloatConstant{yy: yyDollar[5], Val: $5},
+				// $5 is the literal token itself, so its spelling is this
+				// node's own; the '-' is a separate token and prints itself.
+				Right: &FloatConstant{yy: yyDollar[5], Val: $5, Text: yyDollar[5].text},
 			},
 		}
 	}
@@ -3083,7 +3109,7 @@ typecast
 			Value: &Prefix{
 				yy:    yyDollar[4],
 				Op:    '-',
-				Right: &IntConstant{yy: yyDollar[5], Val: $5},
+				Right: &IntConstant{yy: yyDollar[5], Val: $5, Text: yyDollar[5].text},
 			},
 		}
 	}

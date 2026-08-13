@@ -1,0 +1,357 @@
+// P1 deferred phase L, item 10: the lexer used to discard the exact spelling of
+// every literal.  `0x8392015f`, `.5` and `1e3` were reparsed and reprinted as
+// normalized decimal, `` `text` `` became `"text"`, and an escape was expanded
+// -- fine for compiled output, wrong for --pp, whose entire promise is to
+// reformat its input without changing it.
+//
+// The token now carries the source excerpt it was scanned from, three literal
+// nodes carry it into the tree, and Script.ClearSourceText drops it as the FIRST
+// action of Translate.  --pp returns before Translate (lex.go), so the two
+// halves of that sentence are the whole design: --pp keeps every spelling and
+// nothing else in the compiler can see one.  The pairs of cases below are the
+// evidence -- each spelling case has a --noopt twin on the same source proving
+// the spelling did not leak into a compile.
+//
+// --pp forces verify-output on, so every OUTPUT here is also re-parsed in the
+// input's own language: a spelling that did not read back would fail the compile
+// rather than ship.
+//
+// TWO SHAPES ARE NOT PINNED HERE, and neither is an oversight:
+//
+//   - A RAW TAB inside a literal.  This file's OUTPUT comparison is
+//     whitespace-normalized (grammar_test.go's trim collapses runs of space,
+//     tab and newline), so a tab cannot be told from a space here.  It is
+//     pinned byte-for-byte in sourcetext_test.go instead.
+//   - A RAW NEWLINE or CRLF inside a literal.  Those are deliberately NOT
+//     preserved: the emitter indents a nested body by prefixing every line of
+//     the rendered text, which is blind to string literals, so a raw newline
+//     comes back with the block's indentation inserted after it.  See
+//     token.setSourceTextTo, and crlf_test.go, which pins the fallback.
+
+NAME:	pretty-print keeps the integer spelling the author wrote
+// Every one of these used to print as normalized decimal.  `017` is the case
+// worth being able to SEE: LSL has no C octal, so it is seventeen and not
+// fifteen, and a reader of the pretty-printed output should meet the spelling
+// that misleads rather than the value that does not.
+//
+// `4294967295` is the row where nothing changes: SL wraps it to -1 and
+// IntConstant prints a negative back as its unsigned form, so the spelling and
+// the normalized form already agreed.
+INPUT:
+	#pragma pretty-print
+	#pragma enhanced
+	default {
+	    state_entry() {
+	        integer hex = 0x8392015f;
+	        integer up = 0X1F;
+	        integer oct = 0o17;
+	        integer bin = 0b1011;
+	        integer dec = 017;
+	        integer sep = 0xFF_FF;
+	        integer max = 4294967295;
+	        integer neg = (integer)-0x10;
+	        llOwnerSay((string)(hex + up + oct + bin + dec + sep + max + neg));
+	    }
+	}
+// The parens around `-0x10` are the printer's, not the author's: the grammar
+// production for `(type)-LITERAL` builds a *Prefix and Typecast.String
+// parenthesises a Prefix operand.  A pretty-printer is entitled to add them
+// (plan section 1.2a) and it is not what this case is about; the SPELLING
+// inside them is.
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer hex = 0x8392015f;
+	        integer up = 0X1F;
+	        integer oct = 0o17;
+	        integer bin = 0b1011;
+	        integer dec = 017;
+	        integer sep = 0xFF_FF;
+	        integer max = 4294967295;
+	        integer neg = (integer)(-0x10);
+	        llOwnerSay((string)(hex + up + oct + bin + dec + sep + max + neg));
+	    }
+	}
+
+
+NAME:	a compile sees no integer spelling at all
+// The twin of the case above on the same declarations: ClearSourceText runs at
+// the top of Translate, which --noopt runs too, so every spelling is gone before
+// the first pass looks.  If this case ever prints a `0x` the feature has leaked
+// into the compiler and the optimized corpus is no longer byte-identical.
+INPUT:
+	#pragma no-optimize
+	#pragma enhanced
+	default {
+	    state_entry() {
+	        integer hex = 0x8392015f;
+	        integer oct = 0o17;
+	        integer dec = 017;
+	        integer sep = 0xFF_FF;
+	        integer max = 4294967295;
+	        llOwnerSay((string)(hex + oct + dec + sep + max));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer hex = 2207383903;
+	        integer oct = 15;
+	        integer dec = 17;
+	        integer sep = 65535;
+	        integer max = 4294967295;
+	        llOwnerSay((string)(hex + oct + dec + sep + max));
+	    }
+	}
+
+
+NAME:	pretty-print keeps the float spelling the author wrote
+// A leading dot, a bare exponent, an upper-case exponent with a sign, and a
+// trailing dot: four spellings of a float that the old printer replaced with
+// formatFloat's decimal form.  `1.60000002` is the shape that made the loss
+// visible in the corpus -- the author wrote `1.6` and the output showed the
+// float32 it narrows to.
+INPUT:
+	#pragma pretty-print
+	default {
+	    state_entry() {
+	        float dot = .5;
+	        float exp = 1e3;
+	        float sgn = 1.5E-3;
+	        float tail = 2.;
+	        float wide = 1.6;
+	        llOwnerSay((string)(dot + exp + sgn + tail + wide));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float dot = .5;
+	        float exp = 1e3;
+	        float sgn = 1.5E-3;
+	        float tail = 2.;
+	        float wide = 1.6;
+	        llOwnerSay((string)(dot + exp + sgn + tail + wide));
+	    }
+	}
+
+
+NAME:	a compile sees no float spelling at all
+INPUT:
+	#pragma no-optimize
+	default {
+	    state_entry() {
+	        float dot = .5;
+	        float exp = 1e3;
+	        float sgn = 1.5E-3;
+	        float tail = 2.;
+	        float wide = 1.6;
+	        llOwnerSay((string)(dot + exp + sgn + tail + wide));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float dot = 0.5;
+	        float exp = 1000.0;
+	        float sgn = 0.0015;
+	        float tail = 2.0;
+	        float wide = 1.60000002;
+	        llOwnerSay((string)(dot + exp + sgn + tail + wide));
+	    }
+	}
+
+
+NAME:	pretty-print keeps the string spelling the author wrote
+// The backquote form and an unexpanded escape.  Neither has an observable
+// difference in SL -- a backquoted literal IS the double-quoted one and `A`
+// IS the letter A -- which is exactly why the printer felt free to normalize
+// them, and exactly why a formatter must not: the author chose the spelling for
+// a reason the compiler cannot see.
+//
+// `$char(0x41)` is here because the argument is the literal token itself, so it
+// keeps its spelling like any other; the $char CALL was already faithful (P1
+// plan section 3.7) and is unchanged.
+INPUT:
+	#pragma pretty-print
+	#pragma enhanced
+	#pragma escapes
+	default {
+	    state_entry() {
+	        string lit = `back quoted`;
+	        string esc = "aAb";
+	        string oct = "\101";
+	        string chr = $char(0x41);
+	        llOwnerSay(lit + esc + oct + chr);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string lit = `back quoted`;
+	        string esc = "aAb";
+	        string oct = "\101";
+	        string chr = $char(0x41);
+	        llOwnerSay(lit + esc + oct + chr);
+	    }
+	}
+
+
+NAME:	a compile sees no string spelling at all
+INPUT:
+	#pragma no-optimize
+	#pragma enhanced
+	#pragma escapes
+	default {
+	    state_entry() {
+	        string lit = `back quoted`;
+	        string esc = "aAb";
+	        string oct = "\101";
+	        string chr = $char(0x41);
+	        llOwnerSay(lit + esc + oct + chr);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string lit = "back quoted";
+	        string esc = "aAb";
+	        string oct = "A";
+	        string chr = "A";
+	        llOwnerSay(lit + esc + oct + chr);
+	    }
+	}
+
+
+NAME:	a stencil body's spelling never reaches the stamped clone
+// The bug this pass was written twice for.  Stencil, StencilFormal and
+// StencilInstantiation are EmptyWalk nodes -- the generated `func (*Stencil)
+// Walk(...) {}` visits nothing, not even the node itself -- so the first
+// ClearSourceText, which was a plain Script.Walk, could not see the declaration.
+// ExpandStencils then CLONED the untouched body into the program and the hex
+// went into the OPTIMIZED build.
+//
+// A test that walked the tree would have agreed with the bug, which is why the
+// invariant check in sourcetext_test.go reflects over the tree instead.
+INPUT:
+	#pragma enhanced
+	$stencil newDialog(integer .base = 0x80000) {
+	    integer .Chan;
+	    integer .NewChan() {
+	        .Chan = ((integer)llFrand(0x7000000) + .base);
+	        return .Chan;
+	    }
+	}
+	newDialog(Magic);
+	newDialog(Wizard, 0x100000);
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(Magic.NewChan() + Wizard.NewChan()));
+	    }
+	}
+OUTPUT:
+	integer Magic__Chan;
+	integer Magic__NewChan() {
+	    Magic__Chan = ((integer)llFrand(117440512) + 524288);
+	    return Magic__Chan;
+	}
+	integer Wizard__Chan;
+	integer Wizard__NewChan() {
+	    Wizard__Chan = ((integer)llFrand(117440512) + 1048576);
+	    return Wizard__Chan;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(Magic__NewChan() + Wizard__NewChan()));
+	    }
+	}
+
+
+NAME:	path-and-date-expand
+// goyacc's default action is `$$ = $1`, so a non-terminal inherits its first
+// symbol's yySymType -- text and all.  `string_constant` has three alternatives
+// and only one of them is a literal: without an explicit clear on the other two,
+// the StringConstant built from a `__PATH__` would print `__PATH__` for a value
+// that is the file name, and one built from `__DATE__` would print a spelling
+// whose value changes tomorrow.
+//
+// This is the borrowed-yy hazard in its live form.  It is why a node's Text is
+// set explicitly at the four productions where $N IS the literal token, and
+// never read from a yySymType that was donated for its position.
+INPUT:
+	#pragma pretty-print
+	#pragma enhanced
+	default {
+	    state_entry() {
+	        llOwnerSay(__PATH__);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("path-and-date-expand");
+	    }
+	}
+
+
+NAME:	a const redeclared with a different spelling of one value is still one value
+// sameConstExpr (scope.go) compares two $const initializers by their PRINTED
+// form, at parse time, to decide whether a header included twice declared the
+// same thing.  It is reached only when constEval has declined, which happens
+// only for an initializer with no literal spelling -- `512.0 / 303.0` denotes a
+// double no float32 literal can name (D46) -- so a plain literal never gets
+// here and this feature cannot reach the common case.
+//
+// The residual case is this one: two spellings of the same non-evaluable
+// expression.  Before the spelling was carried, `1.0/3.0` and `1.00/3.0` both
+// printed as `0.333333343` and compared equal.  They still do, because
+// sameConstExpr's FLOAT arm answers from evalFloatWide -- the VALUE -- before it
+// ever reaches the String() comparison.  Only a non-float type could fall
+// through to the printed form, and the two integer spellings below evaluate, so
+// constEval answers first.
+//
+// So the pass-through case is pinned rather than a new diagnostic: no E1041.
+INPUT:
+	#pragma enhanced
+	$const Ratio = 1.0 / 3.0;
+	$const Ratio = 1.00 / 3.0;
+	$const Count = 0x10;
+	$const Count = 16;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)Ratio + (string)Count);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("0.33333316");
+	    }
+	}
+
+
+NAME:	a redeclared const is reported in the spelling the author wrote
+// The one place a spelling IS observed outside --pp, and it is an improvement.
+// E1040 and E1041 are issued at PARSE time -- before Translate, so before
+// ClearSourceText -- and they interpolate the two initializer nodes with %v.
+// The author who wrote `0x10` in one header and `0x20` in another is now told
+// about `0x10` and `0x20` rather than about 16 and 32, which is the difference
+// between a message that names their text and one that makes them convert it.
+//
+// It moved no golden: no case in the suite and no file in either corpus
+// redeclares a const with a non-decimal spelling.  Pinned here so the next
+// change to the diagnostic has to mean it.
+INPUT:
+	#pragma enhanced
+	$const A = 0x10;
+	$const A = 0x20;
+	$const S = `x`;
+	$const S = "y";
+	default {
+	    state_entry() {
+	        llOwnerSay((string)A + S);
+	    }
+	}
+ERROR:
+	const A changed value from 0x10 to 0x20
+	const S changed value from `x` to "y"

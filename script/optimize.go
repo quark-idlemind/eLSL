@@ -175,6 +175,12 @@ func (s *Script) Translate() (okay bool) {
 		}
 	}()
 
+	// FIRST, ahead of even the "before everything else" below: the literals'
+	// source spellings are for --pp, which returns before Translate, and no
+	// pass below may see one.  See sourcetext.go for why the guarantee is this
+	// ordering and not a mode flag.
+	s.ClearSourceText()
+
 	// The parser leaves parent pointers unset; mark dirty so the first
 	// pass that reads Parent() triggers an initial reparent.
 	s.needsReparent = true
