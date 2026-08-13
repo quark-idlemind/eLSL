@@ -533,6 +533,12 @@ moved.  A subagent must not start a unit while an earlier one is uncommitted.
 
 ## U1.  Item 4: unary minus over a numeric literal
 
+**DONE 2026-08-13, eLSL 55de50c.**  Read U1.6 before reading U1.2 or U1.3: both
+were wrong about where the fold goes, and the sections below are left as written
+so the reasoning is auditable.  The two corrections propagate: section 1.2a,
+section 3.4, U1.4 and section 10 all claim the faithful tree prints `-3` at
+global scope on its own, and it does not.
+
 ### U1.1 What is wrong
 
 `grammar.y:2904-2918` folds `-` onto an `*IntConstant` / `*FloatConstant` as it
@@ -621,6 +627,58 @@ unchanged.
   - expect the `--noopt` corpus diff to be LARGE.  3897 occurrences of a
     `42949xxxxx` literal exist in the OPTIMIZED corpus output today; the
     unoptimized figure will be at least that.
+
+---
+
+### U1.6 What U1 actually did, and the two things this plan got wrong
+
+**The fold does NOT go in `Rewrite`.**  `Rewrite` runs after constant
+propagation, so it cannot tell a minus the author WROTE -- which the parser
+folded, printing `((float)-2.5)` -- from a minus over a PROPAGATED name, which
+deliberately reached the printer unfolded as `-0.5`.  Both are
+`Prefix{'-', FloatConstant}` by then.  Measured both ways: a float arm keeps the
+corpus byte-identical but moves four goldens, two of them DEARER; no float arm
+moves 29 corpus files.  Section 20 of OptimizerSafety.md also says that arm must
+stay `*IntConstant`-only, so U1.3 step 4 contradicted a documented invariant.
+
+It went to `FoldNegatedLiterals` (`optimize-negate.go`) instead, called from
+`Translate` ahead of everything that touches the tree and skipped under
+`no-optimize`.  Running before propagation means it sees exactly the shapes the
+parser saw and never a propagated one.  **The top of Translate is load-bearing:**
+later placement leaves an integer vector component where the int->float coercion
+wanted a literal to promote, and moves bytes.
+
+**The global does NOT print itself.**  `HoistNonConstGlobalInits` `constEval`s
+anything that is not `isConstant`, and a `*Prefix` is not, so `IntConstant{-3}`
+was back before the printer ran.  `negatedGlobalLiteral` (`optimize-init.go`) now
+lets a `Prefix` over a numeric SCALAR through unhoisted.  Measured in live SL:
+`integer m = -2147483648;`, `float z = -0.0;` and `float g = -1e3000;` all
+compile at file scope and read back as -2147483648, -0.000000 and -Infinity.
+Vectors, rotations and list elements keep folding -- a bare minus is measured
+legal for scalars only.
+
+**Files U1 touched**, since section 7's table is out by half: `grammar.y`,
+`optimize-negate.go` (new), `optimize.go`, `optimize-init.go`,
+`optimize-math.go`, `optimize-rewrite.go` (comments only), plus tests.
+
+**U2 has less to do than section 7 says**: its global-scope destination is
+already exercised, and `negatedGlobalLiteral` sits just ahead of the `constEval`
+arm U2.2 relies on.
+
+### U1.7 The hazard every remaining unit should grep for
+
+U1 walked into a pre-existing miscompile (C83, fixed in 55de50c): `mathFloat`
+narrows an unobserved float `0.0` to integer `0` and only ever refused a
+NEGATIVE zero, so a minus standing in the PARENT went unseen and
+`<0.0, 0.70711, -0.70711, -z>` lost its sign.
+
+Generalise it, because it is the shape of this whole migration: **a pass that
+pattern-matches a literal now meets a `Prefix` -- or a `CompoundExpression`, or an
+unwrapped block -- over one, and a guard keyed on the FOLDED value is not keyed on
+the value the author WROTE.**  Two known instances waiting for U2 and U7:
+`wrapExpr` (types_util.go:1451) and `HoistNonConstGlobalInits` both short-circuit
+on `isConstant`, which a `*CompoundExpression` also fails.  Expect U2 to widen
+the same 10-line paren effect U1 saw, and diff that count deliberately.
 
 ---
 
