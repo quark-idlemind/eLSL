@@ -235,7 +235,8 @@ elslc --decode widget.out.lsl                  # prints the original eLSL
 `--pp` reformats its input and does not translate it, so it prints every literal
 back in the spelling the source used.  A hex, octal or binary integer stays in
 its base; a float keeps its leading dot, trailing dot or exponent; a backquoted
-string stays backquoted; an escape stays unexpanded; a raw tab stays a raw tab:
+string stays backquoted; an escape stays unexpanded; a raw tab stays a raw tab;
+a string literal that spans lines keeps the line breaks the author typed:
 
 ```lsl
 integer chan = 0x80000;    float scale = 1.6;    string s = `hello`;
@@ -248,11 +249,9 @@ The spelling is dropped at the start of translation, so it reaches `--pp` and
 nothing else -- `--noopt`, `--std` and the default optimizing compile all emit
 the normalized form they always emitted, byte for byte.
 
-Two things are still normalized, both because the emitter cannot render them
-safely.  A **raw newline** (or CRLF) inside a string literal is printed as `\n`:
-`--pp` indents a nested body line by line, which would insert the block's
-indentation into the string.  And a `%"..."` **formatted string** is printed as
-the expression it expands to, as it always has been.
+One thing is still normalized: a `%"..."` **formatted string** is printed as the
+expression it expands to, as it always has been, because it is lowered to several
+tokens during the scan and there is no single literal left to hang a spelling on.
 
 ### Viewer Integration
 

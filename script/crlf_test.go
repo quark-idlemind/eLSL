@@ -543,53 +543,121 @@ func TestNoRawCRReachesTheOutput(t *testing.T) {
 	}
 }
 
-// TestLineEndingInLiteralIsNotAPrettyPrintSpelling is the boundary of the
+// TestLineEndingInLiteralIsAPrettyPrintSpelling is the boundary of the
 // source-spelling feature (sourcetext.go), and it lives here because it is a
 // C56 question: a CRLF inside a literal is two characters SL stores, so the
-// obvious reading of "--pp prints what the author wrote" is that both bytes come
-// back out raw.  They must NOT.
+// reading of "--pp prints what the author wrote" that keeps both bytes raw is
+// the correct one.
 //
-// The emitter indents a nested body by rendering it and then prefixing every
-// line of the rendered text (layout.indented -> pborman/indent, which splits on
-// '\n').  That is blind to string literals, so a raw newline emitted inside one
-// comes back with the block's indentation inserted after it -- `"p<LF>q"` in a
-// state_entry printed as `"p<LF>        q"`, which is a different string.
-// #pragma verify-output cannot catch it: the result is valid LSL that re-parses
-// cleanly, just a different program.  --pp forces verify-output on, so this is
-// the one class it lets through, and the lexer therefore declines the spelling.
+// IT OVERTURNS WHAT THIS TEST USED TO SAY, and the reason it used to say the
+// opposite is worth keeping.  The emitter indents a nested body by rendering it
+// and then prefixing every line of the rendered TEXT, and that prefixing used
+// to be pborman/indent, which splits on '\n' and nothing else.  It was blind to
+// string literals, so a raw newline emitted inside one came back with the
+// block's indentation inserted after it -- `"p<LF>q"` in a state_entry printed
+// as `"p<LF>        q"`, an eight-character change to the string's VALUE.
+// #pragma verify-output cannot catch that: the result is valid LSL that
+// re-parses cleanly, just a different program, so --pp forcing verify-output on
+// bought nothing.  The lexer therefore refused any spelling holding a raw LF --
+// a guard in setSourceTextTo, one line, a long way from the emitter it
+// protected.  C85 fixed the emitter instead (layout.indentCode scans for
+// literals and skips their interiors), the guard came out with the defect, and
+// a raw newline now round-trips exactly as a raw tab already did.
 //
-// A LONE CR keeps its spelling, and the difference is the point: the indenter
-// does not react to it, and the emitter has always written it raw.
-func TestLineEndingInLiteralIsNotAPrettyPrintSpelling(t *testing.T) {
-	for _, c := range []struct{ name, src, want string }{
-		{"CRLF", "llOwnerSay(\"p\r\nq\");", "llOwnerSay(\"p\r\\nq\");"},
-		{"LF", "llOwnerSay(\"p\nq\");", "llOwnerSay(\"p\\nq\");"},
-		// A backslash-newline continuation carries a real LF too, so it
-		// declines with the rest and keeps the spelling elslc has always
-		// written.  That spelling is a PRE-EXISTING round-trip defect and
-		// not this feature's: `"p\<LF>q"` prints as `"p\\nq"`, in every
-		// mode and before this change, and `\\n` re-lexes to a backslash
-		// and the letter n rather than to the newline the source held.
-		// Declining is what keeps this feature out of it.
-		{"backslash continuation", "llOwnerSay(\"p\\\nq\");", `llOwnerSay("p\\nq");`},
-		// Kept, byte for byte, and with the hex spelling beside it so the
-		// case also shows that declining a newline does not disarm the
-		// feature for the rest of the token stream.
-		{"lone CR", "llOwnerSay(\"p\rq\" + (string)0x10);", "llOwnerSay(\"p\rq\" + (string)0x10);"},
-		{"raw tab", "llOwnerSay(\"p\tq\");", "llOwnerSay(\"p\tq\");"},
-	} {
+// Every case here is at nesting depth three -- state, event, if -- so the
+// literal passes through indented three times.  At depth zero nothing would be
+// prefixed and the test would prove nothing.
+//
+// The spelling is only half of it.  The second half re-compiles the emitted
+// text in ordinary mode and compares it with an ordinary compile of the source:
+// that is the VALUE, in the canonical escaped form, and it is what says the
+// preserved bytes still mean what the author wrote rather than merely looking
+// like them.
+func TestLineEndingInLiteralIsAPrettyPrintSpelling(t *testing.T) {
+	// body wraps a statement in state -> event -> if, so anything it emits has
+	// been through layout.indented three times.
+	body := func(stmt string) string {
+		return "default {\n state_entry() {\n  if (1) {\n   " + stmt + "\n  }\n }\n}\n"
+	}
+	for _, c := range []struct{ name, src, want string }{{
+		// A CRLF is two characters and both are the author's; the escaped
+		// form "p<CR>\nq" that non-pp modes emit means the same thing but is
+		// not what was written.
+		name: "CRLF",
+		src:  "llOwnerSay(\"p\r\nq\");",
+		want: "llOwnerSay(\"p\r\nq\");",
+	}, {
+		// The defect's own repro.  The eight spaces are what must NOT appear.
+		name: "LF",
+		src:  "llOwnerSay(\"p\nq\");",
+		want: "llOwnerSay(\"p\nq\");",
+	}, {
+		// A backslash-newline continuation carries a real LF too, and keeping
+		// the spelling is the only thing that has ever printed it correctly.
+		// `"p\<LF>q"` is a PRE-EXISTING round-trip defect, older than this
+		// feature and not fixed by it in general: every non-pp mode prints it
+		// as `"p\\nq"`, and `\\n` re-lexes to a backslash and the letter n
+		// rather than to the newline the source held.  --pp is now the one
+		// mode that gets it right, because it does not respell it at all.
+		// The value check below is what says so -- it compares the emitted
+		// text's value against the SOURCE's, not against the non-pp form,
+		// and it is the one row where those two differ.
+		name: "backslash continuation",
+		src:  "llOwnerSay(\"p\\\nq\");",
+		want: "llOwnerSay(\"p\\\nq\");",
+	}, {
+		// Unchanged by C85: a lone CR was already kept, because the indenter
+		// never reacted to it.  The hex spelling beside it shows the rest of
+		// the token stream is unaffected.
+		name: "lone CR",
+		src:  "llOwnerSay(\"p\rq\" + (string)0x10);",
+		want: "llOwnerSay(\"p\rq\" + (string)0x10);",
+	}, {
+		name: "raw tab",
+		src:  "llOwnerSay(\"p\tq\");",
+		want: "llOwnerSay(\"p\tq\");",
+	}, {
+		// The backquote literal is the other scanner (getStringLit), and it
+		// has no escapes at all, so indentCode has to treat its interior by a
+		// different rule than a quoted literal's.
+		name: "backquoted literal",
+		src:  "llOwnerSay(`p\nq`);",
+		want: "llOwnerSay(`p\nq`);",
+	}} {
 		t.Run(c.name, func(t *testing.T) {
-			src := "#pragma pretty-print\n#pragma enhanced\ndefault { state_entry() { " + c.src + " } }\n"
+			const pragmas = "#pragma enhanced\n"
+			src := body(c.src)
+
 			p := script.New(nil)
 			p.Definitions = crlfDefs()
 			var out bytes.Buffer
-			r := p.Parse(&out, "pp.lsl", []byte(src))
+			r := p.Parse(&out, "pp.lsl", []byte("#pragma pretty-print\n"+pragmas+src))
 			if r.Fatal || r.Script == nil {
 				t.Fatalf("compile failed: %v %s", r.Errors, out.String())
 			}
 			text := string(r.Script.Bytes())
 			if !strings.Contains(text, c.want) {
 				t.Errorf("emitted %q, want it to contain %q", text, c.want)
+			}
+
+			// The value.  An ordinary compile normalizes a literal to the
+			// escaped form, so if re-compiling the pretty-printed text lands
+			// on the same bytes as compiling the source did, the two literals
+			// hold the same characters.
+			want, wantDiag := crlfCompile(t, "v.lsl", pragmas+src)
+			for _, d := range wantDiag {
+				if !strings.HasPrefix(d, "warning: W920") {
+					t.Fatalf("the source must compile cleanly, got %q", d)
+				}
+			}
+			got, gotDiag := crlfCompile(t, "v.lsl", pragmas+text)
+			for _, d := range gotDiag {
+				if !strings.HasPrefix(d, "warning: W920") {
+					t.Fatalf("the pretty-printed text must compile cleanly, got %q", d)
+				}
+			}
+			if got != want {
+				t.Errorf("the pretty-printed text does not mean what the source did\n got: %q\nwant: %q", got, want)
 			}
 		})
 	}

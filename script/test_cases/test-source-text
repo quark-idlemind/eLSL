@@ -22,11 +22,13 @@
 //     whitespace-normalized (grammar_test.go's trim collapses runs of space,
 //     tab and newline), so a tab cannot be told from a space here.  It is
 //     pinned byte-for-byte in sourcetext_test.go instead.
-//   - A RAW NEWLINE or CRLF inside a literal.  Those are deliberately NOT
-//     preserved: the emitter indents a nested body by prefixing every line of
-//     the rendered text, which is blind to string literals, so a raw newline
-//     comes back with the block's indentation inserted after it.  See
-//     token.setSourceTextTo, and crlf_test.go, which pins the fallback.
+//   - A RAW NEWLINE or CRLF inside a literal.  Preserved, as of C85, but for
+//     the same reason as the tab: this file's comparison collapses runs of
+//     whitespace, so a newline inside a literal cannot be told from the layout
+//     newlines around it.  crlf_test.go's
+//     TestLineEndingInLiteralIsAPrettyPrintSpelling pins the bytes, at a
+//     nesting depth where the indenter would have corrupted them, and checks
+//     that the VALUE survives the round trip.
 
 NAME:	pretty-print keeps the integer spelling the author wrote
 // Every one of these used to print as normalized decimal.  `017` is the case

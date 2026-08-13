@@ -1021,6 +1021,17 @@ func (x *yyLex) lastCR() byte {
 //     can leave x.i indexing the PARENT file, where start names an unrelated
 //     byte.  Comparing the buffers catches it; giving up a spelling is the
 //     correct answer, since the excerpt genuinely spans two files.
+//
+// There used to be a fourth, applied by a setSourceTextTo helper: a text holding
+// a RAW LINE FEED was refused outright, so a literal spanning two lines -- LF,
+// CRLF or a backslash continuation -- kept no spelling and fell back to the
+// escaped form.  That was never a fact about the lexer.  It stood in for a
+// defect in the EMITTER (C85): layout.indented prefixed every line of a rendered
+// body by splitting the text on '\n', which is blind to string literals, so a
+// raw newline emitted inside one came back with the block's indentation inserted
+// into the string's VALUE.  indentCode now scans for literals and skips them,
+// the refusal is gone with the defect it guarded, and a raw newline round-trips
+// through --pp exactly as a raw tab already did.
 func (t *token) setSourceText(x *yyLex, start int, startData []byte) {
 	if t.synth || t.text != "" || !sameBuffer(startData, x.data) {
 		return
@@ -1030,7 +1041,7 @@ func (t *token) setSourceText(x *yyLex, start int, startData []byte) {
 	}
 	src := x.data[start:x.i]
 	if x.crmap == nil {
-		t.setSourceTextTo(string(src))
+		t.text = string(src)
 		return
 	}
 	var b strings.Builder
@@ -1047,41 +1058,7 @@ func (t *token) setSourceText(x *yyLex, start int, startData []byte) {
 			b.WriteByte('\n')
 		}
 	}
-	t.setSourceTextTo(b.String())
-}
-
-// setSourceTextTo takes the reconstructed excerpt, unless it holds a RAW LINE
-// FEED, in which case the token keeps no spelling at all.
-//
-// The emitter indents a nested body by rendering it and then prefixing every
-// line of the result (layout.indented -> pborman/indent, which splits on '\n'
-// and nothing else).  That is blind to string literals, so a raw newline inside
-// one comes back out with the block's indentation inserted after it: `"p<LF>q"`
-// in a state_entry printed as `"p<LF>        q"`, an eight-character change to
-// the string's VALUE.  #pragma verify-output does not catch it -- the result is
-// still valid LSL that re-parses cleanly, just a different program.
-//
-// So a newline is where the faithful spelling stops, and the literal falls back
-// to the escaped form the emitter has always written (`"p\nq"`).  This covers
-// the CRLF and backslash-continuation shapes too, both of which carry a real LF.
-// A LONE CR is kept: it is a character SL stores (C56), the indenter does not
-// react to it, and the emitter already wrote it raw.
-//
-// The rule is applied to EVERY token, not just to a literal.  Nothing else can
-// span a line -- a `,` looking ahead for `]` is the only other token that can,
-// and it is punctuation with no spelling to keep -- and a rule about what a
-// spelling may contain belongs where the spelling is made rather than at each
-// scanner that might make one.
-//
-// Fixing the indenter instead is the real repair and is a change to the emitter,
-// not to the lexer: it would have to render a body without indenting inside
-// literals, which today's line-oriented indent cannot express.  Until then this
-// is the conservative half of the trade -- a spelling given up, never a value.
-func (t *token) setSourceTextTo(text string) {
-	if strings.IndexByte(text, '\n') >= 0 {
-		return
-	}
-	t.text = text
+	t.text = b.String()
 }
 
 // sameBuffer reports whether two input buffers are the same slice.  Identity,

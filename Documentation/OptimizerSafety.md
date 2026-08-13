@@ -5528,20 +5528,35 @@ clone a literal.  A walk answers for the tree that exists.
     `TestSourceTextClearedByTranslate` searches the tree by REFLECTION so the
     next `EmptyWalk` node is covered the day it is added.  A walk-based check
     would have agreed with the bug.
-  - **Letting a spelling carry a raw line feed.**  The emitter indents a nested
-    body by rendering it and then prefixing every line of the result
-    (`layout.indented` -> `pborman/indent`, which splits on `'\n'`).  That is
-    blind to string literals, so a raw newline inside one comes back with the
-    block's indentation inserted after it: `"p<LF>q"` in a `state_entry` printed
-    as `"p<LF>        q"`, an eight-character change to the string's VALUE.
-    `#pragma verify-output` does NOT catch this -- the result is valid LSL that
-    re-parses cleanly, just a different program -- and `--pp` forces
-    verify-output on, so it is the one class the guard lets through.
-    `token.setSourceTextTo` therefore refuses any excerpt containing a `'\n'`,
-    and the literal falls back to the escaped spelling the emitter has always
-    written.  A LONE CR is kept: the indenter does not react to it and the
-    emitter already wrote it raw (C56).  Making the indenter literal-aware is the
-    real repair and is a change to the emitter, not to the lexer.
+  - **An indenter that cannot see a string literal (C85, FIXED).**  This bullet
+    used to say the opposite, and the reversal is the point.  The emitter indents
+    a nested body by rendering it and then prefixing every line of the resulting
+    TEXT, and that prefixing was `pborman/indent`, which splits on `'\n'` and
+    nothing else.  It was blind to string literals, so a raw newline inside one
+    came back with the block's indentation inserted after it: `"p<LF>q"` in a
+    `state_entry` printed as `"p<LF>        q"`, an eight-character change to the
+    string's VALUE.  `#pragma verify-output` does NOT catch that -- the result is
+    valid LSL that re-parses cleanly, just a different program -- so `--pp`
+    forcing verify-output on bought nothing, and it was the one class the guard
+    let through.  The lexer answered by refusing any excerpt containing a `'\n'`
+    (`token.setSourceTextTo`), which put a one-line rule in the lexer to protect
+    a defect in the emitter.
+    `layout.indentCode` replaced the library: it is byte-for-byte
+    `pborman/indent` outside literals -- prefix at offset 0 and after every `'\n'`
+    that is not the input's last byte, blank lines prefixed, no dangling prefix
+    after a trailing newline -- and inside a `"..."` or a `` `...` `` it adds
+    nothing.  A backslash escapes the next byte in the first form and nothing at
+    all in the second, matching `getString` and `getStringLit`.  The refusal is
+    gone with the defect it guarded and a raw newline round-trips through `--pp`
+    exactly as a raw tab already did.
+    What would make it invalid now: a scan that leaves literal state too EARLY,
+    which is the direction that writes indentation into a value.  Leaving it too
+    LATE merely loses an indent.  That asymmetry is why `indentCode` tracks only
+    the two quote characters the emitter actually writes and has no comment state
+    -- a comment state would have to be right about a `//` inside a literal, and
+    being wrong there fails the dangerous way.  Idempotence is a requirement, not
+    a nicety: `indented` runs once per nesting level and the inner level renders
+    first, so the scan re-reads its own output at every enclosing level.
   - **Slicing the excerpt across an input frame.**  `settle()` runs inside
     `_get`, so a token whose last character is the last character of an
     `#include`d buffer can leave the cursor indexing the PARENT file, where the
@@ -5562,5 +5577,13 @@ TAB -> `\t` in a string literal" as an ACCEPTED permanent loss (maintainer,
 Preserving the exact excerpt un-accepts that, **in `--pp` only**: the value is
 the same either way, and a formatter that rewrites the author's whitespace is not
 reformatting its input.  Every other mode still prints `\t`, because `Text` is
-gone by then.  The raw-NEWLINE half of that row stays accepted, for the indenter
-reason above.
+gone by then.
+
+The raw-NEWLINE half of that row is un-accepted on the same terms, since C85 fixed
+the indenter: `--pp` now emits a raw LF, a raw CRLF and a backslash-continuation
+inside a literal as the bytes the author wrote.  The continuation is the case that
+gains most, because the escaped spelling every other mode writes for it --
+`"p\<LF>q"` printed as `"p\\nq"` -- does not even round-trip: `\\n` re-lexes to a
+backslash and the letter `n`, four characters where the source held three.  That
+is a PRE-EXISTING defect of the escaped spelling, older than this feature and
+untouched by it outside `--pp`.

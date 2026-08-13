@@ -72,9 +72,9 @@ SL's own compiler, turned out to be wrong.
 - **`--pp` now prints the literal you wrote.**  Pretty-print mode reformats its
   input without translating it, and it used to normalize every literal on the way
   out: `0x80000` came back as `524288`, `.5` as `0.5`, `1e3` as `1000.0`,
-  `` `hello` `` as `"hello"`, an escape expanded, a raw tab respelled `\t`.  The
-  token now carries the exact source excerpt it was scanned from and the literal
-  nodes print it back.
+  `` `hello` `` as `"hello"`, an escape expanded, a raw tab respelled `\t`, a
+  string literal spanning two lines rejoined with `\n`.  The token now carries the
+  exact source excerpt it was scanned from and the literal nodes print it back.
 
   ```lsl
   integer chan = 0x80000;    float scale = 1.6;    string s = `hello`;
@@ -88,11 +88,13 @@ SL's own compiler, turned out to be wrong.
   output they emitted before -- verified over both corpora, 341 scripts, in both
   modes.
 
-  Two shapes are still normalized.  A **raw newline** or CRLF inside a string
-  literal prints as `\n`, because `--pp` indents a nested body line by line and
-  would otherwise insert the block's indentation into the string; a `%"..."`
-  **formatted string** still prints as the expression it expands to, as it always
-  has.
+  One shape is still normalized: a `%"..."` **formatted string** prints as the
+  expression it expands to, as it always has, because the scan lowers it to
+  several tokens and there is no single literal left to carry a spelling.
+
+  A **raw newline**, a CRLF and a backslash continuation inside a string literal
+  are kept as well.  They were normalized to `\n` when this landed, and see the
+  indenter fix below for why.
 
   One diagnostic improves with it: a `$const` redeclared with a different value
   (`E1040`/`E1041`) is issued during the parse, so it now quotes the author's
@@ -243,6 +245,22 @@ SL's own compiler, turned out to be wrong.
   the remedy instead of telling the author to restructure the script.
 
 ### Fixed
+
+- **The emitter's indenter can see a string literal** (C85).  A nested body is
+  indented by rendering it and then prefixing every line of the resulting text,
+  and the prefixing split on `\n` and nothing else.  A raw newline inside a
+  string literal therefore came back with the block's indentation inserted after
+  it -- `llOwnerSay("p<newline>q")` in a `state_entry` emitting the string
+  `"p<newline>` plus eight spaces plus `q"`, a different program.  `#pragma
+  verify-output` could not catch it, because the result is valid LSL that
+  re-parses cleanly.
+
+  Nothing shipped wrong: no mode emitted a raw newline inside a literal, so the
+  defect had nothing to bite on.  It is fixed rather than left latent because a
+  raw newline was one change away in any direction -- and the change that would
+  have reached it, `--pp` keeping the author's literal, is in this same release.
+  `--pp` now prints a multi-line string literal with the author's line breaks
+  intact.  Every other mode is byte-for-byte unchanged over both corpora.
 
 - **`-<1,2,3>` is a constant.**  Unary minus over a vector or rotation literal
   folds componentwise now.  The constant evaluators only ever negated a scalar,
