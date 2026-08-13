@@ -177,6 +177,30 @@ func (r *globalConstResolver) eval(d *VariableDecl) Expression {
 			return fc
 		}
 	}
+	if d.Type == LIST {
+		// constEval cannot answer for a list: its *Binop arm keeps an Int,
+		// Float, String, Vector or Rotation and drops everything else, so the
+		// `[1, 2] + [3]` a substituted chain leaves behind comes back nil even
+		// though foldBinop has just built the whole list.  constListChain is
+		// the evaluator that does answer for this shape, and it is the same one
+		// CheckInit already trusts to decide whether a list-valued global
+		// initializer is a compile-time constant (optimize-init.go), so nothing
+		// new is being called constant here.  Without it a chain of list
+		// globals kept advancing one link per iteration of the optimize loop --
+		// C79, the residual C64 left.
+		//
+		// The result is a *List LITERAL, which is what CheckVars' propagation
+		// wants: the multi-read guard it applies to a list value (do not
+		// duplicate a literal at N sites) is keyed on that type, so a resolved
+		// chain read more than once is held back exactly as a written-out
+		// literal is.  What the literal PRINTS as is not decided here --
+		// RewriteListLiterals lowers it to `(list)a + b + ...` on the way out,
+		// as it does for every other list literal.
+		if l := constListChain(e); l != nil {
+			reparent(l)
+			return l
+		}
+	}
 	return constEval(e)
 }
 

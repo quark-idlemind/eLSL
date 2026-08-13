@@ -1,0 +1,229 @@
+// Global LIST constant chains: a chain of list globals whose initializers name
+// each other folds away in a bounded number of optimize iterations, not one per
+// link.
+//
+// This is the residual C64 left, filed as C79.  The scalar chain was fixed by
+// globalConstResolver, but its evaluator gave up on a list: constEval's *Binop
+// arm keeps an Int, Float, String, Vector or Rotation and drops anything else,
+// so the `[1, 2] + [3]` a substituted link leaves behind came back nil even
+// though foldBinop had just built the whole list.  With nothing to hand the
+// propagation walk, the list chain went on advancing one declaration per
+// iteration of Optimize's first fixpoint loop, and a 48-link one was REFUSED
+// with E7044 -- for legal, documented input (README.md, "Out of order
+// globals").  The resolver now asks constListChain, which is the evaluator that
+// does answer for a list expression, and the one CheckInit already trusts to
+// decide whether a list-valued global initializer is constant.
+//
+// The chains here are 50 links: long enough that both shapes were refused
+// before the fix, so a regression brings back E7044 rather than a slow compile.
+// Each case has a RESULT so the simulator checks the VALUE and not merely that
+// something compiled -- a fold that converges quickly to the wrong list would
+// pass an OUTPUT-only test if the OUTPUT were regenerated from the code.
+//
+// TestGlobalConstChainConverges (loopconverge_test.go) pins the iteration
+// COUNT, which a test case cannot see.  The short cases below pin what a
+// resolved list must NOT change: the emitted spelling.  The value CheckVars
+// propagates is a list LITERAL, and RewriteListLiterals lowers it to
+// `(list)a + b + ...` on the way out exactly as it does for a literal written
+// out by hand, so `llList2CSV([1] + [2] + [3])` still emits
+// `llList2CSV((list)1 + 2 + 3)`.
+
+NAME:	reverse-ordered 50-link global list chain
+// Every link names the global declared on the NEXT line.  Before C79 this
+// needed one iteration of the first optimize loop per link and was refused
+// outright at 48 links; it converges in 3 iterations at any length now.
+INPUT:
+	list L50 = L49 + [1];
+	list L49 = L48 + [1];
+	list L48 = L47 + [1];
+	list L47 = L46 + [1];
+	list L46 = L45 + [1];
+	list L45 = L44 + [1];
+	list L44 = L43 + [1];
+	list L43 = L42 + [1];
+	list L42 = L41 + [1];
+	list L41 = L40 + [1];
+	list L40 = L39 + [1];
+	list L39 = L38 + [1];
+	list L38 = L37 + [1];
+	list L37 = L36 + [1];
+	list L36 = L35 + [1];
+	list L35 = L34 + [1];
+	list L34 = L33 + [1];
+	list L33 = L32 + [1];
+	list L32 = L31 + [1];
+	list L31 = L30 + [1];
+	list L30 = L29 + [1];
+	list L29 = L28 + [1];
+	list L28 = L27 + [1];
+	list L27 = L26 + [1];
+	list L26 = L25 + [1];
+	list L25 = L24 + [1];
+	list L24 = L23 + [1];
+	list L23 = L22 + [1];
+	list L22 = L21 + [1];
+	list L21 = L20 + [1];
+	list L20 = L19 + [1];
+	list L19 = L18 + [1];
+	list L18 = L17 + [1];
+	list L17 = L16 + [1];
+	list L16 = L15 + [1];
+	list L15 = L14 + [1];
+	list L14 = L13 + [1];
+	list L13 = L12 + [1];
+	list L12 = L11 + [1];
+	list L11 = L10 + [1];
+	list L10 = L9 + [1];
+	list L9 = L8 + [1];
+	list L8 = L7 + [1];
+	list L7 = L6 + [1];
+	list L6 = L5 + [1];
+	list L5 = L4 + [1];
+	list L4 = L3 + [1];
+	list L3 = L2 + [1];
+	list L2 = L1 + [1];
+	list L1 = L0 + [1];
+	list L0 = [1];
+	default { state_entry() { llOwnerSay((string)llGetListLength(L50)); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("51"); } }
+RESULT:
+	51
+
+NAME:	forward-ordered 50-link global list chain
+// The same chain in dependency order.  Like the scalar form (C64) it cost one
+// iteration per link in EITHER order, so a dependency sort of the globals would
+// not have fixed it either.
+INPUT:
+	list L0 = [1];
+	list L1 = L0 + [1];
+	list L2 = L1 + [1];
+	list L3 = L2 + [1];
+	list L4 = L3 + [1];
+	list L5 = L4 + [1];
+	list L6 = L5 + [1];
+	list L7 = L6 + [1];
+	list L8 = L7 + [1];
+	list L9 = L8 + [1];
+	list L10 = L9 + [1];
+	list L11 = L10 + [1];
+	list L12 = L11 + [1];
+	list L13 = L12 + [1];
+	list L14 = L13 + [1];
+	list L15 = L14 + [1];
+	list L16 = L15 + [1];
+	list L17 = L16 + [1];
+	list L18 = L17 + [1];
+	list L19 = L18 + [1];
+	list L20 = L19 + [1];
+	list L21 = L20 + [1];
+	list L22 = L21 + [1];
+	list L23 = L22 + [1];
+	list L24 = L23 + [1];
+	list L25 = L24 + [1];
+	list L26 = L25 + [1];
+	list L27 = L26 + [1];
+	list L28 = L27 + [1];
+	list L29 = L28 + [1];
+	list L30 = L29 + [1];
+	list L31 = L30 + [1];
+	list L32 = L31 + [1];
+	list L33 = L32 + [1];
+	list L34 = L33 + [1];
+	list L35 = L34 + [1];
+	list L36 = L35 + [1];
+	list L37 = L36 + [1];
+	list L38 = L37 + [1];
+	list L39 = L38 + [1];
+	list L40 = L39 + [1];
+	list L41 = L40 + [1];
+	list L42 = L41 + [1];
+	list L43 = L42 + [1];
+	list L44 = L43 + [1];
+	list L45 = L44 + [1];
+	list L46 = L45 + [1];
+	list L47 = L46 + [1];
+	list L48 = L47 + [1];
+	list L49 = L48 + [1];
+	list L50 = L49 + [1];
+	default { state_entry() { llOwnerSay((string)llGetListLength(L50)); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("51"); } }
+RESULT:
+	51
+
+NAME:	a resolved list chain keeps the emitted list spelling
+// The whole list reaches its one read site, elements and element TYPES intact,
+// and it prints as the `(list)a + b + ...` chain every list literal prints as --
+// resolving a chain is not licence to change how a constant list is emitted.
+INPUT:
+	list c = b + ["x"];
+	list b = a + [2.5];
+	list a = [1];
+	default { state_entry() { llOwnerSay(llList2CSV(c)); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay(llList2CSV((list)1 + 2.5 + "x")); } }
+RESULT:
+	1, 2.500000, x
+
+NAME:	a resolved list chain read more than once stays a global
+// The guard that keeps propagation from duplicating a list at N sites is keyed
+// on the value being a list LITERAL, and what the resolver answers with IS one,
+// so a chain read three times is held back exactly as a hand-written literal
+// read three times is.  Inlining a 3-element list at 3 sites would be a size
+// regression, and the same guard is what keeps a 50-element one out of 3 sites.
+INPUT:
+	list c = b + [3];
+	list b = a + [2];
+	list a = [1];
+	default { state_entry() { llOwnerSay(llList2CSV(c)); llOwnerSay(llList2CSV(c)); llOwnerSay(llList2CSV(c)); } }
+OUTPUT:
+	list c = [1, 2, 3];
+	default { state_entry() { llOwnerSay(llList2CSV(c)); llOwnerSay(llList2CSV(c)); llOwnerSay(llList2CSV(c)); } }
+RESULT:
+	1, 2, 3
+	1, 2, 3
+	1, 2, 3
+
+NAME:	a list global written elsewhere is not a link in the chain
+// The guard the resolver inherits from CheckVars' propagation: `base` is stored
+// to in state_entry, so it does not hold its initializer's value for the whole
+// run and `derived` may not be folded against it.  SL evaluates global
+// initializers in declaration order, which the hoisted assignment reproduces,
+// so derived is [1, 2] and not [9, 2].
+INPUT:
+	list base = [1];
+	list derived = base + [2];
+	default { state_entry() { base = [9]; llOwnerSay(llList2CSV(derived) + " / " + llList2CSV(base)); } }
+OUTPUT:
+	list base = [1];
+	list derived;
+	default { state_entry() { derived = base + 2; base = (list)9; llOwnerSay(llList2CSV(derived) + " / " + llList2CSV(base)); } }
+RESULT:
+	1, 2 / 9
+
+NAME:	a list constant cycle is still diagnosed
+// Two list globals naming each other.  The resolver marks a global busy while
+// it is being evaluated and answers nil to a reference that reaches a busy one,
+// so this terminates with no value rather than recursing, and the cycle is left
+// to orderHoistedInits to report as it always was.
+INPUT:
+	list a = b + [1];
+	list b = a + [1];
+	default { state_entry() { llOwnerSay(llList2CSV(a) + llList2CSV(b)); } }
+ERROR:
+	dependency cycle
+
+NAME:	a list global naming itself is not a chain
+// `a = a + [1]` reads the variable's own type default (the empty list) before
+// the store, which is not a cycle and not a constant; the resolver marks a
+// global busy while it is being evaluated, so this terminates with no value and
+// the initializer is hoisted into state_entry unchanged.
+INPUT:
+	list a = a + [1];
+	default { state_entry() { llOwnerSay(llList2CSV(a)); } }
+OUTPUT:
+	list a;
+	default { state_entry() { a = a + 1; llOwnerSay(llList2CSV(a)); } }
+RESULT:
+	1

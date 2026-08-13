@@ -385,6 +385,7 @@ type yyLex struct {
 	passes1     int       // number of passes through the first optimizer loop
 	passes2     int       // number of passes through the second optimizer loop
 	reachEpoch  int       // current "reached" epoch; incremented per Sweep/WalkStates
+	loopLimit   int       // per-compile override of optimizeLoopLimit; 0 = the constant
 
 	// $used bookkeeping (optimize-used.go): hasUsed is set at parse time when
 	// a $used() appears; usedInlined records functions whose bodies were

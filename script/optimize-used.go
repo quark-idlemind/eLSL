@@ -210,7 +210,7 @@ func (s *Script) resolveUsedRound() {
 		// message; it runs from Optimize, so panic(bail) reaches the same
 		// recover.  It keeps no pass counter of its own -- passes1/passes2 in the
 		// message are the enclosing compile's.
-		if cnt > optimizeLoopLimit {
+		if cnt > s.loopLimit() {
 			s.loopDidNotConverge("the $used resolution round")
 		}
 		s.changed = false

@@ -405,9 +405,27 @@ func (s *Script) Translate() (okay bool) {
 // the first loop and 4 of the second; over the 984 files of the
 // src.lsl corpus, 6 and 2.  A script that reverses the declaration
 // order of a chain of constant-folding globals -- which eLSL supports and
-// README.md documents -- needs one iteration per link and reaches the limit at
-// 48 links.  See loopDidNotConverge.
+// README.md documents -- used to need one iteration per link and reach the
+// limit at 48 links (C64), and its LIST form at 48 too (C79).  Both converge in
+// three now, so no known input reaches the limit; see loopDidNotConverge, and
+// loopLimit for how the arm is still tested.
 const optimizeLoopLimit = 50
+
+// loopLimit is how many iterations THIS compile allows a fixpoint loop, which
+// is optimizeLoopLimit unless a test lowered it (LSLParse.loopLimit).
+//
+// The seam is there because the give-up arm outlived both of the scripts that
+// used to drive it: each was a real defect, each was fixed, and each fix left
+// the arm covered by nothing until the next one noticed.  Coverage of a
+// permanent arm should not depend on a defect staying unfixed, and a lowered
+// limit drives the same code with the same script -- the loop still runs, still
+// fails to reach a fixpoint within its budget, and still reports.
+func (s *Script) loopLimit() int {
+	if s.lexer != nil && s.lexer.loopLimit > 0 {
+		return s.lexer.loopLimit
+	}
+	return optimizeLoopLimit
+}
 
 // loopDidNotConverge refuses the compile when a fixpoint loop hits
 // optimizeLoopLimit.  It does not return.
@@ -461,7 +479,7 @@ func (s *Script) loopDidNotConverge(loop string) {
 		"This is a compiler bug, not an error in the script: compiling with "+
 		"--noopt (or `#pragma no-optimize`) skips the optimizer and produces a "+
 		"correct, unoptimized script.  Please report this one",
-		loop, optimizeLoopLimit, s.lexer.passes1, s.lexer.passes2)
+		loop, s.loopLimit(), s.lexer.passes1, s.lexer.passes2)
 	panic(bail)
 }
 
@@ -497,7 +515,7 @@ func (s *Script) Optimize() {
 	for s.changed {
 		s.lexer.passes1++
 		cnt++
-		if cnt > optimizeLoopLimit {
+		if cnt > s.loopLimit() {
 			s.loopDidNotConverge("1")
 		}
 		s.changed = false
@@ -538,7 +556,7 @@ func (s *Script) Optimize() {
 	for s.changed {
 		s.lexer.passes2++
 		cnt++
-		if cnt > optimizeLoopLimit {
+		if cnt > s.loopLimit() {
 			s.loopDidNotConverge("2")
 		}
 

@@ -3484,12 +3484,16 @@ Two shapes reach it, and they want different fixes:
   eLSL shape) used to resolve one link per iteration and was refused at 48
   links; that is C64, fixed by section 22, and it converges in 3 iterations at
   any length now.  The LIST form of the same chain, `list LN = L(N-1) + [1];`,
-  still costs n + 2 iterations and is still refused at 49: `constEval` does not
-  materialize a folded list (its `*Binop` arm returns an Int/Float/String,
-  Vector or Rotation and nothing else), so the resolver has nothing to hand the
-  propagation walk and only Rewrite's list machinery advances the chain.  That
-  shape is what `TestOptimizeLoopDoesNotConverge` drives to keep this arm
-  covered.
+  cost n + 3 iterations and was refused at 48 for the same reason one layer
+  down -- the resolver section 22 added had no answer for a list -- and that is
+  C79, fixed by section 23, and it converges in 3 iterations at any length too.
+
+No input is known to reach the limit any longer.  Both scripts that used to
+were defects, both are fixed, and `TestOptimizeLoopDoesNotConverge` therefore
+drives this arm by LOWERING the limit for one compile (`Script.loopLimit`,
+`LSLParse.loopLimit`) rather than by a script that fails to converge; see
+section 23 for why the coverage of a permanent arm should not depend on a defect
+surviving.
 
 Measured headroom, so a report can be judged against it: over the whole
 `./script` suite (13457 compiles) the deepest script takes 8 iterations of the
@@ -4049,8 +4053,9 @@ converges in 3 iterations for a chain of any length in any order.
     copy is what makes a failed reduction free.
 *   Teaching `constEval` to materialize a folded LIST so that list chains
     resolve here too.  That would change the emitted form of ordinary constant
-    list expressions, which are currently emitted as `(list)1 + 1 + ...` chains,
-    and is a separate question from convergence.
+    list expressions, which are currently emitted as `(list)1 + 1 + ...` chains.
+    The list chain was fixed WITHOUT touching `constEval`, by asking
+    `constListChain` from the resolver's own `LIST` arm; see section 23.
 *   Caching the resolver across passes.  It describes one state of a tree that
     the passes around it rewrite; it is built fresh in each `CheckVars` call,
     from the `Read`/`Write` counts `CountVars` has just refreshed (section 21).
@@ -4062,3 +4067,130 @@ green.  `test-global-const-chain` covers the three declaration orders at 50
 links each with a `RESULT` dual-run, plus the float, vector-component, mutable
 and cycle cases; `TestGlobalConstChainConverges` pins the iteration COUNT, which
 a test case cannot see.
+
+## 23. The LIST form of that chain, and the give-up arm's test seam (C79)
+
+Section 22 left the LIST spelling of the same shape unfixed:
+`list LN = L(N-1) + [1]; ... list L0 = [1];` still cost one iteration of the
+first fixpoint loop per link and a 48-link chain was still REFUSED with E7044 --
+again for legal, documented input.  A 6-link one compiled to `llOwnerSay("7")`,
+so the machinery reached the right answer; only the schedule was linear.
+
+Measured with the pre-change binary, the cost is n + 3, not the n + 2 both C64
+and C79 recorded, so the cliff is at 48 links and not 49: 6 links took 9
+iterations, 40 took 43, 47 took exactly 50, and 48 was refused.  Same defect,
+one link earlier than filed.
+
+**The filed diagnosis was half right, and the wrong half chose the wrong fix.**
+The entry said `constEval` never materializes a folded list -- its `*Binop` arm
+keeps an `Int`, `Float`, `String`, `Vector` or `Rotation` and drops everything
+else -- so the resolver had nothing to hand the propagation walk.  That is true,
+and it is why the chain advanced one link per iteration.  What does NOT follow is
+the entry's conclusion that fixing it means teaching `constEval` to fold lists,
+and therefore changing what an ordinary constant list expression PRINTS as.  The
+resolver is free to use a different evaluator for the one type `constEval` cannot
+answer for, and there already is one.
+
+**The fix (`globalConstResolver.eval`, the `LIST` arm).**  For a `LIST`-typed
+initializer whose substituted copy is not already a literal, the resolver asks
+`constListChain` -- the evaluator that recognizes `(list)a + b + ...` and returns
+the `[a, b, ...]` literal it denotes, and the same one `HoistNonConstGlobalInits`
+already trusts to decide whether a list-valued global initializer is a
+compile-time constant (`optimize-init.go`).  Nothing new is called constant, and
+`constEval` is untouched.  Three iterations at 6, 40, 48, 60 and 200 links, all
+answering `llOwnerSay("<n+1>")`.
+
+**Why the answer must be a `*List` LITERAL, not the substituted expression.**
+This is the load-bearing detail and the reason "just hand the walk the fully
+substituted expression" would have been a bug.  `CheckVars` guards against
+duplicating a list at many read sites with
+
+    if cList, isList := value.(*List); isList && t.Source.Read != 1 {
+
+so the guard is keyed on the propagated value's TYPE being a list literal.  Hand
+back the `[1] + [2] + [3]` Binop chain instead and the guard does not match: the
+walk would inline a 50-element list at every one of N read sites, which is a
+large size regression and exactly what that guard exists to prevent.  A chain
+folds today only because each link is read once; the multi-read case must keep
+behaving as a hand-written literal does, and it does because the resolver answers
+with the same kind of node.  `test-global-list-chain` pins both halves -- a chain
+read once folds to its one site, a chain read three times stays a global.
+
+**Why no emitted form changes.**  `RewriteListLiterals` lowers EVERY list
+literal to the `(list)a + b + ...` spelling on the way out, because Mono encodes
+that more compactly.  A literal the resolver produced is lowered by the same
+pass as a literal the author wrote, so `llList2CSV([1] + [2] + [3])` still emits
+`llList2CSV((list)1 + 2 + 3)` and a chain resolved to a 3-element list still
+prints as `(list)1 + 2.5 + "x"`.  The question the entry feared -- what a folded
+list should PRINT as -- is never asked, because the fold does not reach the
+printer by a new route.
+
+**What makes it safe.**  Everything in section 22 applies unchanged: the two
+propagation guards (`Write == 1`, not `$reference`'d), substitution on a
+discarded clone, busy-marking so a cycle answers nil.  Additionally:
+
+*   `constListChain` answers nil for anything it cannot see through -- an opaque
+    operand, a non-constant element, or an element that is itself a list (which
+    has no LSL spelling).  A chain that includes, say, a `(key)` cast therefore
+    does not resolve, and the pre-C79 path runs for it: unchanged output, and the
+    initializer is hoisted as before.  Verified by hand on a mixed
+    integer/float/string/key/vector chain -- byte-identical to the pre-change
+    binary.
+*   Element TYPES survive.  The literal carries the element nodes themselves, so
+    `list c = b + ["x"]` over `[1]` and `[2.5]` reaches its read site as
+    `[1, 2.5, "x"]` -- checked with a `RESULT` dual-run through the simulator,
+    optimized against unoptimized, including `llList2Float` on a wide element.
+*   Cycles are type-blind: the busy mark is on the `*Source`, not on the value,
+    so `list a = b + [1]; list b = a + [1];` still resolves to nothing and is
+    still reported as E3015 by `orderHoistedInits`, and `list a = a + [1];` is
+    still hoisted unchanged.  Both are test cases.
+
+**What would invalidate it.**
+
+*   Returning the substituted expression rather than the literal, per above.
+*   Loosening `constListChain` to accept a non-constant element, or to flatten a
+    nested list.  A list element that is a list has no LSL representation; a
+    non-constant element would be a value the resolver has no right to claim.
+*   Making `constListChain` normalize the two list spellings in general.  It is
+    safe HERE because every element is a constant, so the left-to-right literal
+    and the right-to-left `+` chain evaluate to the same list with no side
+    effects to reorder.
+
+**The give-up arm's test seam, and why it exists now.**
+`TestOptimizeLoopDoesNotConverge` drives `loopDidNotConverge` -- the E7044
+refusal -- and it needs a compile that does not converge.  It has now outlived
+two of them: the scalar chain (C64) and this list chain (C79).  Both were real
+defects, both were fixed, and each fix left the arm covered by nothing until
+somebody noticed.  Coverage of a permanent arm should not depend on a defect
+staying unfixed, so the limit is now a per-compile value, `Script.loopLimit()`,
+which returns `optimizeLoopLimit` unless `LSLParse.loopLimit` was lowered.  The
+loop, the script, the diagnostic and the `recover` are all unchanged; only the
+budget moves, so the test drives the shipped code path with an ordinary script.
+
+Three things keep that seam honest:
+
+*   The field is UNEXPORTED, so it is a seam for `package script`'s own tests and
+    not a knob the CLI or another consumer can reach.  A user cannot lower it,
+    and lowering it buys nothing but a refused compile.  It is per-parse rather
+    than a package variable so it obeys the same concurrency rule as every other
+    `LSLParse` field.
+*   The test compiles the SAME script at the shipped limit first and requires it
+    to succeed.  Without that control, a change that made every long chain refuse
+    would still satisfy the assertions about the diagnostic.
+*   `TestOptimizeLoopLimitDefaults` pins the fallback -- a parse with no override,
+    and a `Script` with no lexer at all, both allow `optimizeLoopLimit` -- so a
+    stray override cannot quietly change how much headroom a real compile gets.
+    The reported message is also asserted to quote the limit that was APPLIED,
+    not the constant.
+
+**Cost of the change: none, measured.**  Byte-identical stdout, stderr and exit
+status over the corpus: all 341 `MANIFEST.tsv` entries that are meant to compile
+standalone (the 61 `header` and 38 `include` rows excluded), each with the flags
+and working directory its `mode` column names, 330 of which compile.  The one
+exception is `HUD/V3.10rc1/Watcher.lsl`, which embeds `__DATE__` and so differs
+from ITSELF between two runs of the same binary, one second apart.  The whole
+`./script` suite is green.  `test-global-list-chain` covers both declaration
+orders at 50 links with `RESULT` dual-runs, plus the emitted-spelling,
+multi-read, mutable-global, cycle and self-reference cases;
+`TestGlobalConstChainConverges` now pins the iteration count for the list shape
+as well as the two scalar ones.

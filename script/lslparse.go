@@ -45,6 +45,20 @@ type LSLParse struct {
 	// Diagnostic output.
 	Verbose   bool // print additional progress information
 	ShowDebug bool // print internal debug() trace output
+
+	// loopLimit lowers optimizeLoopLimit for this parse.  0, the zero value
+	// every caller outside this package gets, means the shipped constant.
+	//
+	// It exists so the give-up arm of the fixpoint loops can be driven from a
+	// test without a script that genuinely fails to converge.  Two such scripts
+	// have been written and both were then FIXED (C64, C79), each time leaving
+	// the arm uncovered until someone noticed; the arm is a permanent piece of
+	// the compiler and its coverage should not depend on a defect surviving.
+	// Unexported, so it is a seam for package script's own tests and not a
+	// knob the CLI or any other consumer can reach: a user who lowers this gets
+	// a refused compile and nothing else.  Per-parse rather than a package
+	// variable so it obeys the same concurrency rule as every other field here.
+	loopLimit int
 }
 
 // New returns an LSLParse configured with the given Definitions and
@@ -438,6 +452,7 @@ func (x *yyLex) applyConfig(p *LSLParse) {
 	x.verbose = p.Verbose
 	x.showDebug = p.ShowDebug
 	x.importPaths = p.ImportPaths
+	x.loopLimit = p.loopLimit
 	// The one write of x.layout that a compile makes; see emitLayout for why
 	// nothing after this point may make another.
 	x.layout = emitLayout{indent: p.Indent, newline: p.Newline, space: p.Space}
