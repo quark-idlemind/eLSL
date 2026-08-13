@@ -214,7 +214,7 @@ XP_ERROR (G22) |
 | llGetScriptState | Stub | Always returns 1 (running) |
 | llGetSimStats | Stub | Returns 0; no region statistics modeled (G2) |
 | llGetSimulatorHostname | Implemented | From RegionInfo (default "localhost") (G2) |
-| llGetStartParameter | Implemented | Returns the on_rez/llRezObject start parameter (G6) |
+| llGetStartParameter | Implemented | Returns the rez start parameter, or the one llRemoteLoadScriptPin delivered with (which arrives without any event) (G6, D54) |
 | llGetStartString | Stub | Returns "" (deprecated) (G6) |
 | llGetStaticPath | Implemented | Straight start->end path with success status (G21) |
 | llGetStatus | Implemented | Reads a stored status flag (G5) |
@@ -359,7 +359,7 @@ XP_ERROR (G22) |
 | llRemoteDataReply | Stub | No-op; XML-RPC disabled (G20) |
 | llRemoteDataSetRegion | Stub | No-op; XML-RPC disabled (G20) |
 | llRemoteLoadScript | Stub | No-op (obsolete, always blocked in SL) (G7) |
-| llRemoteLoadScriptPin | Implemented | Pin-checked script transfer; starts it when running (G7) |
+| llRemoteLoadScriptPin | Implemented | Pin-checked script transfer; starts it when running.  The arriving script runs state_entry ONLY -- no on_rez, no changed for its own arrival -- but llGetStartParameter returns the sent value; scripts already in the target do get changed(CHANGED_INVENTORY).  Failures are on the sender's DEBUG_CHANNEL and a target key that names nobody is silent (G7, D54) |
 | llRemoveFromLandBanList | Stub | Removes from the parcel ban list (G15) |
 | llRemoveFromLandPassList | Stub | Removes from the parcel pass list (G15) |
 | llRemoveInventory | Implemented | Removes item; stops script if self-removed |

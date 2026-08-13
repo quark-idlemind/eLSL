@@ -187,23 +187,37 @@ func (s *Sim) giveAgentInventory(agent *Agent, name string) bool {
 
 // remoteLoadScriptPin copies the named script from this prim into the target
 // prim when the access pin matches, mirroring SL's llRemoteLoadScriptPin.  A
-// running load starts the script (with an on_rez start param); otherwise it
-// arrives disabled.  The target receives changed(CHANGED_INVENTORY).
+// running load starts the script; otherwise it arrives disabled.  The scripts
+// that were ALREADY in the target receive changed(CHANGED_INVENTORY).
+//
+// What the arriving script sees was measured in live SL 2026-08-03 over 13
+// deliveries (V5, LOCAL/inworld-tasks/V5-results.md): it runs state_entry and
+// nothing else.  There is NO on_rez -- delivery is not a rez -- and no
+// changed(CHANGED_INVENTORY) for its own arrival, yet llGetStartParameter
+// returns the value the sender passed, so the parameter is seeded without an
+// event to carry it (World.StartScriptParam).
+//
+// The failure paths are quiet in a different way each time, and all three are
+// SL's, verbatim: a bad pin (including pin 0, and a target that never set one)
+// says "Task 'A' trying to illegally load script onto task 'B'!" on the
+// SENDER's DEBUG_CHANNEL, a missing inventory item says "Missing inventory
+// item 'x'.", and a target key that names nobody says NOTHING AT ALL -- the
+// failure mode to fear, since a mistyped key produces no message anywhere.
+// None of them is visible to a script or stops the sender.
 func (s *Sim) remoteLoadScriptPin(targetID, name string, pin int32, running bool, startParam int32) {
 	if s.World == nil {
 		return
 	}
 	target := s.World.FindPrim(targetID)
 	if target == nil {
-		shoutDebug(s, "llRemoteLoadScriptPin: target not found: "+targetID)
-		return
+		return // SL is silent about a target key that names nothing
 	}
 	tb := target.Base()
 	tb.Lock()
 	tpin := tb.ScriptPin
 	tb.Unlock()
 	if pin == 0 || pin != tpin {
-		shoutDebug(s, "llRemoteLoadScriptPin: pin mismatch")
+		shoutDebug(s, "Task '"+taskName(s.Prim)+"' trying to illegally load script onto task '"+taskName(tb)+"'!")
 		return
 	}
 	pb := s.Prim
@@ -211,7 +225,7 @@ func (s *Sim) remoteLoadScriptPin(targetID, name string, pin int32, running bool
 	idx := invFindItem(pb, name)
 	if idx < 0 || pb.Inventory[idx].Type != InventoryScript {
 		pb.Unlock()
-		shoutDebug(s, "llRemoteLoadScriptPin: no script "+name)
+		shoutDebug(s, "Missing inventory item '"+name+"'.")
 		return
 	}
 	item := pb.Inventory[idx]
@@ -225,11 +239,32 @@ func (s *Sim) remoteLoadScriptPin(targetID, name string, pin int32, running bool
 	} else {
 		tb.Inventory = append(tb.Inventory, item)
 	}
+	// Snapshot the recipients of the changed BEFORE the newcomer joins them.
+	existing := append([]*Sim(nil), tb.Scripts...)
 	tb.Unlock()
 	if running {
-		s.World.StartScript(target, item, Event{Name: "on_rez", Args: []Value{IntVal(startParam)}})
+		s.World.StartScriptParam(target, item, startParam)
 	}
-	tb.DeliverEvent("changed", IntVal(changedInventory))
+	for _, sim := range existing {
+		sim.EnqueueEvent("changed", IntVal(changedInventory))
+	}
+}
+
+// taskName returns the name SL puts in a task-level error message: the name of
+// the OBJECT, which is its root prim's name, not the prim's own.
+func taskName(pb *PrimBase) string {
+	if pb == nil {
+		return ""
+	}
+	if obj := pb.Object; obj != nil && len(obj.Prims) > 0 {
+		root := obj.Prims[0].Base()
+		root.Lock()
+		defer root.Unlock()
+		return root.Name
+	}
+	pb.Lock()
+	defer pb.Unlock()
+	return pb.Name
 }
 
 // REZ_* parameter codes used by llRezObjectWithParams (from the SL definitions).

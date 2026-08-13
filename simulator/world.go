@@ -58,10 +58,11 @@ type World struct {
 	parcel  Parcel
 	env     Environment
 
-	out    io.Writer
-	loader ScriptLoader
-	async  bool
-	wg     sync.WaitGroup
+	out      io.Writer
+	loader   ScriptLoader
+	async    bool
+	stopping bool // StopAll has run: newly started sims stop themselves too
+	wg       sync.WaitGroup
 
 	// Virtual clock (Phase 3 G10): now advances via AdvanceTime (tests) or the
 	// real-time ticker (async CLI); fireDue then delivers due timer / sensor
@@ -249,8 +250,25 @@ func (w *World) StartObject(obj *Object, initial ...Event) []*Sim {
 
 // StartScript compiles and starts a single enabled inventory script in prim,
 // wiring it to the World and queuing the initial events.  Returns nil for a
-// disabled item, a non-script, or a compile failure.
+// disabled item, a non-script, or a compile failure.  An on_rez among the
+// initial events also supplies llGetStartParameter, as it does in SL.
 func (w *World) StartScript(prim Prim, item InventoryItem, initial ...Event) *Sim {
+	return w.startScript(prim, item, startParamOf(initial), initial)
+}
+
+// StartScriptParam starts a single enabled inventory script like StartScript,
+// but seeds llGetStartParameter WITHOUT queueing any event.  This is what
+// llRemoteLoadScriptPin needs: a delivered script runs state_entry and nothing
+// else, yet llGetStartParameter returns the value the sender passed (measured
+// in live SL 2026-08-03, V5, 13 deliveries -- see LOCAL/open/D54.md).
+func (w *World) StartScriptParam(prim Prim, item InventoryItem, startParam int32) *Sim {
+	return w.startScript(prim, item, startParam, nil)
+}
+
+// startScript is the body shared by StartScript and StartScriptParam: the
+// start parameter is passed separately from the initial events, so a caller
+// can set one without the other.
+func (w *World) startScript(prim Prim, item InventoryItem, startParam int32, initial []Event) *Sim {
 	if item.Type != InventoryScript || item.Disabled {
 		return nil
 	}
@@ -269,8 +287,20 @@ func (w *World) StartScript(prim Prim, item InventoryItem, initial ...Event) *Si
 	w.mu.Lock()
 	w.sims = append(w.sims, sim)
 	w.mu.Unlock()
-	w.startSim(sim, initial)
+	w.startSim(sim, startParam, initial)
 	return sim
+}
+
+// startParamOf returns the start parameter carried by an on_rez event among
+// initial (0 if there is none): a rezzed script reads it back with
+// llGetStartParameter as well as receiving it in the event.
+func startParamOf(initial []Event) int32 {
+	for _, ev := range initial {
+		if ev.Name == "on_rez" && len(ev.Args) > 0 {
+			return ev.Args[0].ToInt().ival
+		}
+	}
+	return 0
 }
 
 // loadScript reads an inventory script's source (path or inline) and compiles
@@ -293,33 +323,50 @@ func (w *World) loadScript(item InventoryItem) *script.Script {
 	return w.loader(name, src)
 }
 
-// startSim queues a sim's initial state_entry plus any extra events (in order),
-// then either launches its Run loop in a goroutine (async) or leaves it for a
-// synchronous drain.
-func (w *World) startSim(sim *Sim, initial []Event) {
+// startSim sets the sim's start parameter, queues its initial state_entry plus
+// any extra events (in order), then either launches its Run loop in a goroutine
+// (async) or leaves it for a synchronous drain.
+func (w *World) startSim(sim *Sim, startParam int32, initial []Event) {
+	sim.startParam = startParam
 	sim.state = "default"
 	sim.EnqueueEvent("state_entry")
 	for _, ev := range initial {
-		// The on_rez start parameter is also readable via llGetStartParameter.
-		if ev.Name == "on_rez" && len(ev.Args) > 0 {
-			sim.startParam = ev.Args[0].ToInt().ival
-		}
 		sim.EnqueueEventDetected(ev.Name, ev.Detected, ev.Args...)
 	}
 	if w.async {
-		w.startClock() // real-time timer/sensor ticking for the interactive CLI
+		// A script can start another script (llRemoteLoadScriptPin) after
+		// StopAll has taken its snapshot, and a sim nobody ever stops keeps
+		// Wait blocked forever.  Reading the flag under w.mu pairs with
+		// StopAll setting it there: either the snapshot saw this sim, or this
+		// sees the flag.  The newcomer still runs its state_entry -- the stop
+		// is queued behind it -- so shutdown does not swallow its output.  The
+		// real-time ticker must not be (re)started during shutdown either: its
+		// goroutine is in the same WaitGroup and nothing would stop it again.
+		w.mu.Lock()
+		stopping := w.stopping
+		w.mu.Unlock()
+		if !stopping {
+			w.startClock() // real-time timer/sensor ticking for the interactive CLI
+		}
 		w.wg.Add(1)
 		go func() {
 			defer w.wg.Done()
 			sim.runLoop()
 		}()
+		if stopping {
+			sim.Stop()
+		}
 	}
 }
 
-// StopAll stops the clock and every registered sim's Run loop.
+// StopAll stops the clock and every registered sim's Run loop.  The stopping
+// flag is raised in the same critical section that snapshots the sims, so a
+// script that starts another one during shutdown cannot slip through unstopped
+// (see startSim).
 func (w *World) StopAll() {
 	w.stopClock()
 	w.mu.Lock()
+	w.stopping = true
 	sims := append([]*Sim(nil), w.sims...)
 	w.mu.Unlock()
 	for _, sim := range sims {

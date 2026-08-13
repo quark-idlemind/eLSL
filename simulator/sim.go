@@ -105,7 +105,9 @@ type Sim struct {
 	// llSetMemoryLimit); the simulator models no real allocation (Phase 1 G1).
 	memLimit int32
 
-	// startParam is the on_rez / llRezObject start parameter (llGetStartParameter).
+	// startParam is the start parameter llGetStartParameter reports: the one an
+	// llRezObject rez carried in on_rez, or the one llRemoteLoadScriptPin
+	// delivered with, which arrives with no event at all (D54).
 	startParam int32
 	// running is the script's run state (llGetScriptState / llSetScriptState); a
 	// stopped script does not dispatch events.  Default true.

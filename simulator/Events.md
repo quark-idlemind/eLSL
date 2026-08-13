@@ -5,7 +5,7 @@
 | at_rot_target | Implemented | Fired by llRotTarget while in range (G18) |
 | at_target | Implemented | Fired by llTarget while in range (G18) |
 | attach | Missing | No avatar attachment support |
-| changed | Partial | CHANGED_INVENTORY (Category E) and CHANGED_LINK (Category C) fired; other change bits not yet fired |
+| changed | Partial | CHANGED_INVENTORY (Category E) and CHANGED_LINK (Category C) fired; other change bits not yet fired.  A script arriving by llRemoteLoadScriptPin gets no CHANGED_INVENTORY for its own arrival, only the scripts already there do (D54) |
 | collision | Missing | No physics simulation |
 | collision_end | Missing | No physics simulation |
 | collision_start | Missing | No physics simulation |
@@ -33,7 +33,7 @@
 | object_rez | Implemented | Delivered to the rezzer by llRezObject (Category E) |
 | on_damage | Missing | No damage system |
 | on_death | Implemented | Fired by lethal llDamage before the object is removed (G19) |
-| on_rez | Implemented | Delivered to a rezzed object's scripts after state_entry (Category E) |
+| on_rez | Implemented | Delivered to a rezzed object's scripts after state_entry (Category E).  NOT delivered to a script that arrived by llRemoteLoadScriptPin -- a delivery is not a rez (D54) |
 | path_update | Implemented | PU_GOAL_REACHED reported by llNavigateTo (G21) |
 | remote_data | Missing | XML-RPC disabled (as in SL) (G20) |
 | run_time_permissions | Implemented | Fired by llRequestPermissions auto-grant (Category D) |

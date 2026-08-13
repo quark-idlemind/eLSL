@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/quark-idlemind/elsl/script"
 	"github.com/quark-idlemind/elsl/simulator"
@@ -121,5 +122,41 @@ func TestLLRezObject(t *testing.T) {
 	}
 	if world.FindPrim("Rezzed") == nil {
 		t.Error("rezzed object should be findable by name")
+	}
+}
+
+// TestStopAllStopsLateStartedScript covers the shutdown race that made
+// `elslsim --world world.json < commands` die with "all goroutines are asleep
+// - deadlock!" after every llRemoteLoadScriptPin (D54): a script started AFTER
+// StopAll took its snapshot was never sent a stopEvent, so its goroutine sat
+// on its channel forever and World.Wait never returned.  The late script must
+// still run its state_entry -- shutdown stops scripts, it does not silence
+// them -- and Wait must then return.
+func TestStopAllStopsLateStartedScript(t *testing.T) {
+	prim := simulator.DefaultObject()
+	var buf bytes.Buffer
+	w := simulator.NewWorld(prim.Base().Object)
+	w.SetOutput(&buf)
+	w.SetLoader(testLoader)
+	w.SetAsync(true)
+
+	w.StopAll() // shutdown has begun
+	sim := w.StartScript(prim, simulator.InventoryItem{
+		Name: "late", Type: simulator.InventoryScript,
+		Data: `default { state_entry() { llOwnerSay("late ran"); } }`,
+	})
+	if sim == nil {
+		t.Fatal("late script failed to start")
+	}
+
+	done := make(chan struct{})
+	go func() { w.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("World.Wait did not return: a script started during shutdown was never stopped")
+	}
+	if got := buf.String(); !strings.Contains(got, "late ran") {
+		t.Errorf("the late script should still run state_entry, got %q", got)
 	}
 }
