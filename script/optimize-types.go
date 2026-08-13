@@ -43,8 +43,39 @@ func (s *Script) SetTypes() {
 				t.yy.Errorf(E1038, "call of non-function %s", t.yy.nanName(t.Name, src))
 				return true
 			}
-			tooFew := len(t.Parameters) < len(f.Parameters) && len(t.Parameters) == 0
-			if len(t.Parameters) > len(f.Parameters) || tooFew {
+			// EVERY arity mismatch, not just too-many-or-exactly-zero.  The
+			// narrow form
+			//
+			//	tooFew := len(t.Parameters) < len(f.Parameters) && len(t.Parameters) == 0
+			//	if len(t.Parameters) > len(f.Parameters) || tooFew {
+			//
+			// let `f(1, 2)` for a three-parameter f through this pass on
+			// purpose, "so the simulator zero-fill branch is reachable"
+			// (a239d18).  That is not a reason a COMPILER may accept the call:
+			// SL refuses it, and reaching a simulator branch is not worth
+			// carrying invalid input further down a pipeline.
+			//
+			// What it cost was a window.  SetTypes is the FIRST arity gate;
+			// CheckAsWritten (optimize-check.go, E2002) is the last, and it
+			// bails before Optimize, so the shape was diagnosed either way and
+			// there was never a user-visible bug.  But between the two sit ten
+			// passes of Translate, and each one that consumes a call's
+			// arguments had to defend itself: inlineForced does, via
+			// checkInlineCall, because a $inline body binds parameters to
+			// arguments positionally and a short argument list would index off
+			// the end.  Every pass added in that window would owe the same
+			// guard.  Closing the gate here is one comparison and the window
+			// shuts.
+			//
+			// E2002 stays where it is.  It is no longer the diagnostic for a
+			// call the AUTHOR wrote -- test-call-arity-partial pins which code
+			// each shape now gets -- but it still covers a call the compiler
+			// renames after this pass has run (llListReplaceList ->
+			// llDeleteSubList and the rest; see
+			// TestCheckUndefinedSynthesizedCall), where the substituted builtin
+			// comes from the definitions FILE and its arity is data, not
+			// something this pass ever saw.
+			if len(t.Parameters) != len(f.Parameters) {
 				t.yy.Errorf(E2008, "%s takes %d parameters, passed %d", t.Name, len(f.Parameters), len(t.Parameters))
 				return true
 			}

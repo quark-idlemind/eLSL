@@ -5803,3 +5803,76 @@ inconsistency is worth recording: a `#define` macro is NOT substituted inside a
 `%"..."` interpolation under `--pp` (the formatted string is kept whole since
 2026-08-13) while the same macro in ordinary code IS, so a script that uses one
 in both places does not re-compile from its `--pp` output.
+
+## A pass must not be correct only because of where it is called (T3, 2026-08-13)
+
+Three sites were audited for the same shape: a transformation that is right
+today because of the ORDER the pipeline runs it in, rather than because of what
+it does.  Two were latent, one was already closed, and none was a live
+miscompile.  What the entries below record is the reasoning, so the next audit
+does not have to redo it.
+
+### `ExpandForSimple` now carries the loop's labels
+
+`ExpandForSimple` rebuilds the eLSL one-clause `for (cond)` as `while (cond)`.
+A loop node carries two fields besides its parts: `.Label`, the synthesized
+`$break` target, and `.ContinueLabel`, the synthesized `$continue` target.  The
+rebuild did not copy them.
+
+That was safe, and only by ordering: the pass has one call site in `Translate`,
+forty-five lines ahead of `FixBreaks` and `FixContinues`, which are the only
+passes that ever write those fields; nothing else builds a `*For` carrying one
+(`Range.Expand` builds three-clause loops, which this pass does not touch, and
+does so two lines later besides); and a re-parse of emitted text starts from a
+label-free tree, because `Simplify` has by then lowered the field into a real
+`@label` statement.  Measured as well as argued: a build that panicked when
+`ExpandForSimple` met a non-empty field saw none over the whole `./script` suite
+or over the optimized and `--noopt` compiles of all 341 compiling corpus files.
+
+Both fields are now copied.  **What would make it invalid:** nothing -- but what
+would make DROPPING them invalid is a pass reordering or a second call site.
+The jumps `FixBreaks` plants in the body name the label by string; a `*While`
+that arrives without it emits a `jump` to a label that is nowhere in the tree,
+and SL refuses to load such a script.  There is no diagnostic between here and
+the upload that would catch it, which is why the fix is a copy and not a check.
+`TestExpandForSimpleKeepsLoopLabels` builds the tree by hand, since no source
+can put the compiler in the state it pins.
+
+### `SetTypes` refuses every arity mismatch, not two thirds of them
+
+`SetTypes` tested `> declared || == 0`, so `f(1, 2)` for a three-parameter `f`
+passed the compiler's FIRST arity gate.  The reason recorded for narrowing it
+(a239d18) was "so the simulator zero-fill branch is reachable", which is not a
+reason a compiler may accept a call SL rejects.
+
+There was no user-visible bug: `CheckAsWritten` (`E2002`) refuses the same shape
+at the end of `Translate` and bails before `Optimize`, in every mode.  The cost
+was the window between them -- ten passes, each of which had to defend itself
+against a call whose argument list is shorter than the parameter list.  Two
+already did: `inlineForced` via `checkInlineCall`, because an `$inline` body
+binds parameters positionally, and `TailRecursion` via its own length test, for
+the same reason.  Both guards stay; both are now belt and braces.
+
+**What would make it invalid:** a construct whose arguments are still being
+assembled when `SetTypes` runs, which would then be refused for an arity it has
+not reached yet.  There is none today -- the argument-list rewrites
+(`ExpandStructs`, `Range.Expand`, `$find`) all run earlier -- and the corpus is
+the check: 341 files, optimized and `--noopt`, byte-identical across the change.
+`E2002` keeps its arity arm, which is no longer reachable from source but still
+answers for a call the compiler RENAMES afterwards (`llListReplaceList` ->
+`llDeleteSubList` and the rest), where the substituted builtin's arity comes out
+of the definitions file and is data.
+
+### The one unguarded `encodeLSLString` call site stays unguarded
+
+The `llGetSubString` constant fold is the only `encodeLSLString` call site with
+no `stringLiteralSafe` in front of it, and it is deliberate.  A raw TAB cannot
+reach it: `getString` rewrites one to the `\t` escape, which decodes to four
+spaces, which is what SL's compiler makes of either spelling.  A raw CR can
+reach it, since C56, and `encodeLSLString` writes it back RAW -- the only
+spelling that survives, because LSL's `\r` decodes to the letter `r`.  Adding
+the guard would not fix anything; it would decline a correct fold on a literal
+the author wrote with a CR in it.  Pinned by
+`test-getsubstring-literal-safety` and by
+`TestCRInLiteralFoldsThroughEncodeLSLString`, which carries the raw byte a case
+file cannot.

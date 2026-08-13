@@ -1,53 +1,50 @@
-// CheckUndefined's arity diagnostic (optimize-check.go) is reachable only for a
-// call that passes FEWER arguments than declared but not ZERO.
+// Which pass refuses a call whose argument COUNT is wrong, and why it is only
+// one of them now.
 //
-// SetTypes (optimize-types.go) runs first and reports the IDENTICAL message text,
-// then bails the pipeline -- but its test is deliberately narrower:
+// There are two arity checks with the same sentence and different codes:
 //
-//	tooFew := len(t.Parameters) < len(f.Parameters) && len(t.Parameters) == 0
-//	if len(t.Parameters) > len(f.Parameters) || tooFew {
+//	SetTypes        (optimize-types.go, E2008)  Translate, before ten more passes
+//	CheckAsWritten  (optimize-check.go, E2002)  Translate, at the end -- and
+//	                CheckUndefined, the same function again, inside Optimize
 //
-// so it catches too-many and exactly-zero.  CheckUndefined tests `!=`, which is
-// everything.  The gap between the two -- `f(1, 2)` for a three-parameter f -- is
-// the only shape that survives SetTypes and reaches the later block.
+// SetTypes used to test only `> declared || == 0`, so `f(1, 2)` for a
+// three-parameter f slipped past it and was refused fifty lines later instead.
+// It now tests `!=` and refuses all three shapes, which is what the cases below
+// pin: every arity mistake an author can write is E2008.
 //
-// Measured, not inferred: all three shapes below print the same sentence, so the
-// message cannot tell you which pass produced it.  A println at each of the two
-// sites, compiled into a standalone elslc, gives:
+// The codes are what makes this file a GUARD and not merely coverage.  An
+// earlier version of this comment said the opposite -- that both sites "emit
+// byte-identical stderr, position included", so an ERROR: assertion could not
+// tell which pass spoke, and widening SetTypes would leave the whole suite
+// passing.  That was measured wrong.  The diagnostic code is part of the
+// message and part of the substring the assertion matches, so a case that names
+// E2008 fails the moment SetTypes stops being the pass that answers:
 //
-//	f(1, 2) for 3 params  ->  optimize-check.go   (this file's first case)
-//	f()     for 3 params  ->  optimize-types.go
-//	f(1, 2) for 1 param   ->  optimize-types.go
+//	SetTypes narrowed back to `> declared || == 0`
+//	  -> Error: ...:2:26 E2002: f takes 3 parameters, passed 2
+//	  -> Did not get error "E2008: f takes 3 parameters, passed 2"
 //
-// The other two cases record which pass owns which shape.  They do NOT protect
-// the CheckUndefined block, and no case in this format can:
-//
-// Widening SetTypes' condition to `!=` -- the obvious "cleanup" -- was measured.
-// The whole suite still PASSES and the block goes dark (a coverage profile over
-// optimize-check.go:823.46,826.5 drops from 1 to 0).  It cannot do otherwise:
-// both sites use the same format string and arguments, so the two paths emit
-// byte-identical stderr, position included.  An ERROR: assertion is a substring
-// match on that text, so it cannot tell which pass produced the sentence.
-//
-// So this file is COVERAGE, not a guard.  Protecting the block needs the two
-// messages to differ -- a source change, filed as C15 -- and until then the
-// safeguard is the comment on SetTypes' condition, not this test.
+// E2002 is not dead, and no case here can reach it.  It answers for a call the
+// COMPILER renames after SetTypes has run -- llListReplaceList -> llDeleteSubList
+// and the two others in TestCheckUndefinedSynthesizedCall -- where the arity
+// belongs to a builtin read out of the definitions file rather than to anything
+// the author wrote.
 
-NAME:	too few arguments but not zero -- reaches CheckUndefined
+NAME:	too few arguments but not zero
 INPUT:
 	f(integer a, integer b, integer c) { llOwnerSay((string)(a + b + c)); }
 	default { state_entry() { f(1, 2); } }
 ERROR:
-	E2002: f takes 3 parameters, passed 2
+	E2008: f takes 3 parameters, passed 2
 
-NAME:	zero arguments -- caught earlier, by SetTypes
+NAME:	zero arguments
 INPUT:
 	f(integer a, integer b, integer c) { llOwnerSay((string)(a + b + c)); }
 	default { state_entry() { f(); } }
 ERROR:
 	E2008: f takes 3 parameters, passed 0
 
-NAME:	too many arguments -- caught earlier, by SetTypes
+NAME:	too many arguments
 INPUT:
 	f(integer a) { llOwnerSay((string)a); }
 	default { state_entry() { f(1, 2); } }

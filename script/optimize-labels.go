@@ -481,7 +481,7 @@ func (s *Script) FixBreaks() {
 					t.Label = s.yy.lex.nextLabel()
 					changed = true
 				}
-				Replace(b, &Jump{Name: t.Label})
+				Replace(b, &Jump{yy: b.yy, Name: t.Label})
 				return true
 			case *Do:
 				s.warnCaseBreak(b)
@@ -489,7 +489,7 @@ func (s *Script) FixBreaks() {
 					t.Label = s.yy.lex.nextLabel()
 					changed = true
 				}
-				Replace(b, &Jump{Name: t.Label})
+				Replace(b, &Jump{yy: b.yy, Name: t.Label})
 				return true
 			case *While:
 				s.warnCaseBreak(b)
@@ -497,7 +497,7 @@ func (s *Script) FixBreaks() {
 					t.Label = s.yy.lex.nextLabel()
 					changed = true
 				}
-				Replace(b, &Jump{Name: t.Label})
+				Replace(b, &Jump{yy: b.yy, Name: t.Label})
 				return true
 			case *Switch:
 				// Unreachable; see switchSurvived for the proof, for why this

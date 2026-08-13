@@ -1569,6 +1569,20 @@ func foldConstSlice(call *Call) bool {
 			return false
 		}
 		// Operate on the decoded value, indexed by code point (rune).
+		//
+		// This is the one encodeLSLString call site with no stringLiteralSafe
+		// guard in front of it, and that is deliberate rather than an
+		// oversight -- it has been raised as a suspected miscompile more than
+		// once, so the reasoning lives here as well as in the tests.  A raw TAB
+		// cannot arrive: getString rewrites one to the \t escape, which decodes
+		// to four spaces, which is what SL's own compiler makes of both
+		// spellings.  A raw CR can arrive, since C56, and encodeLSLString
+		// writes it back RAW -- the only spelling that survives, because LSL's
+		// \r decodes to the letter r.  Guarding here would not fix anything; it
+		// would decline a correct fold on a literal the author wrote with a CR
+		// in it.  Pinned by test-getsubstring-literal-safety and by
+		// TestCRInLiteralFoldsThroughEncodeLSLString, which carries the raw
+		// byte a case file cannot.
 		runes := []rune(decodeLSLString(sc.Val))
 		start, stop, ok := getIndicies(call.Name, call.Parameters[1], call.Parameters[2], len(runes))
 		if !ok {

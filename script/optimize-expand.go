@@ -299,6 +299,25 @@ func (s *Script) ExpandPragmas() {
 	s.reparentIfNeeded()
 }
 
+// ExpandForSimple rewrites the eLSL one-clause `for (cond)` into the `while
+// (cond)` it means.  Only that form: the three-clause `for` keeps its init and
+// post expressions and stays a *For.
+//
+// The .Label / .ContinueLabel copy is not reachable today and is here anyway.
+// Those two fields hold the synthesized $break / $continue targets, and the only
+// passes that fill them are FixBreaks and FixContinues, forty-five lines LATER
+// in Translate than this pass' one call site (optimize.go).  So a *For arriving
+// here has both empty -- measured, not merely argued: a build that panicked on a
+// non-empty field saw none over the whole ./script suite and over both the
+// optimized and --noopt compiles of all 341 corpus files.
+//
+// Dropping them would not be a cosmetic loss.  The label is the TARGET of the
+// jumps FixBreaks has already put in the body; a *While that arrives without it
+// gets a fresh one from the next pass that wants one, or none at all, and the
+// jumps are left naming a label no longer in the tree -- which SL refuses to
+// load.  Copying costs two assignments and makes the pass correct wherever it is
+// called from, instead of correct because of where it is called from.  See
+// TestExpandForSimpleKeepsLoopLabels.
 func (s *Script) ExpandForSimple() {
 	defer s.TraceIn()()
 	s.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
@@ -307,9 +326,11 @@ func (s *Script) ExpandForSimple() {
 			return true
 		}
 		w := &While{
-			yy:   t.yy,
-			Expr: t.Expr2,
-			Body: t.Body,
+			yy:            t.yy,
+			Expr:          t.Expr2,
+			Body:          t.Body,
+			Label:         t.Label,
+			ContinueLabel: t.ContinueLabel,
 		}
 		Replace(t, w)
 		s.changed = true
