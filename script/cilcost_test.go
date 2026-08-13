@@ -513,3 +513,50 @@ default { state_entry() {
 		t.Errorf("merge-vars slot charge: got %d, want %d", merged, want)
 	}
 }
+
+// TestCILFunctionCost_ReturnTempPerDistinctType pins the C60 term: a method
+// that makes value-returning calls holds one migratable temp per DISTINCT
+// return type, priced like a local of that type.
+//
+// Measured live 2026-08-12 (64 copies, 8 bytes/copy resolution; the table is in
+// cilcost_spill_test.go).  The two facts a per-call or a per-method charge gets
+// wrong, and this asserts:
+//
+//	four calls of ONE type cost the same one slot as one call     (i4 == i1)
+//	four calls of FOUR types cost four slots                      (t4)
+func TestCILFunctionCost_ReturnTempPerDistinctType(t *testing.T) {
+	cost := func(body string) CILCost {
+		t.Helper()
+		s := cilParseScript(t, "f() { "+body+" }\ndefault { state_entry() { f(); } }\n")
+		f := cilFindFunction(s, "f")
+		if f == nil {
+			t.Fatal("function f not found")
+		}
+		return CILFunctionCost(s, f)
+	}
+	// A void call is the zero-temp reference; its CodeSize differs from the
+	// value-returning shapes, so compare RuntimeBytes less BodySize.
+	frame := func(c CILCost) int { return c.RuntimeBytes - c.BodySize }
+
+	v1 := frame(cost(`llDie();`))
+	i1 := frame(cost(`llGetFreeMemory();`))
+	i4 := frame(cost(`llGetFreeMemory();llGetFreeMemory();llGetFreeMemory();llGetFreeMemory();`))
+	t4 := frame(cost(`llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime();`))
+	consumed := frame(cost(`llOwnerSay((string)llGetFreeMemory());`))
+
+	if want := v1 + localMigCost(INTEGER); i1 != want {
+		t.Errorf("one int-returning call: frame %d, want %d (one int temp over a void call)", i1, want)
+	}
+	if i4 != i1 {
+		t.Errorf("four calls of one type: frame %d, want %d (the temp is reused)", i4, i1)
+	}
+	if want := v1 + localMigCost(INTEGER) + localMigCost(LLKEY) + localMigCost(STRING) + localMigCost(FLOAT); t4 != want {
+		t.Errorf("four calls of four types: frame %d, want %d (one temp each)", t4, want)
+	}
+	// Not measured directly -- every C60 probe discarded its result -- but the
+	// 2026-08-06 shapes whose results ARE consumed only fit with the temp
+	// charged there too (see Documentation/CILCostModel.md).
+	if consumed != i1 {
+		t.Errorf("consumed result: frame %d, want %d (a consumed result takes the same temp)", consumed, i1)
+	}
+}

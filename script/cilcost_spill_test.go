@@ -125,6 +125,44 @@ var spillCases = []spillCase{
 	{"two0", listLitVar(0, "L1") + " " + listLitVar(0, "L2"), 1216.0, 32.0},
 	{"both", listLitVar(10, "L1") + " " + listLitVar(5, "L2"), 1632.0, 32.0},
 	{"two10", listLitVar(10, "L1") + " " + listLitVar(10, "L2"), 1664.0, 32.0},
+
+	// --- the RETURN TEMP: one migratable slot per distinct return type (C60) -
+	// Measured live 2026-08-12 (profile mge, `automate`), 64 copies of an
+	// uncalled function, so 8 bytes per copy of resolution.  The run reported
+	// each shape with an EMPTY-BODY script as its baseline, i.e. the figures
+	// exclude the empty function's own 40 bytes; 40 is added back here so that
+	// these rows are on the same scale as every other row in this table (each
+	// is the whole marginal cost of one copy of f00).  Two shapes appear in
+	// both runs and agree within resolution, which is what licenses the shift:
+	// v1 336 vs void1 337.9, v3 400 vs void3 396.8.
+	//
+	// Fitting v1/v3 gives a method base of 264+40 and 32 per void call.  Beyond
+	// that per-call cost, the FIRST call of each return type carries a one-time
+	// term: int 40, string 40, float 40, key 56 -- migratable-local magnitude.
+	// ii/kk/ss/ff/i4 show that a second (or fourth) call of the SAME type adds
+	// only its per-call cost, so it is not per call; i4 (four calls, one type)
+	// 496 against t4 (four calls, four types) 608 shows it is not once per
+	// method either.  iiL/ikL show the temp does not share the local pool: two
+	// int locals cost 72 on a void-call method, while adding an int and a key
+	// local to a method that already holds int and key temps costs 96.
+	{"v1", `llDie();`, 336.0, 8.0},
+	{"v3", `llDie();llDie();llDie();`, 400.0, 8.0},
+	{"i1", `llGetFreeMemory();`, 384.0, 8.0},
+	{"ii", `llGetFreeMemory(); llGetFreeMemory();`, 424.0, 8.0},
+	{"i3", `llGetFreeMemory();llGetFreeMemory();llGetFreeMemory();`, 464.0, 8.0},
+	{"i4", `llGetFreeMemory();llGetFreeMemory();llGetFreeMemory();llGetFreeMemory();`, 496.0, 8.0},
+	{"k1", `llGetOwner();`, 392.0, 8.0},
+	{"kk", `llGetOwner(); llGetOwner();`, 424.0, 8.0},
+	{"s1", `llGetObjectName();`, 384.0, 8.0},
+	{"ss", `llGetObjectName(); llGetObjectName();`, 424.0, 8.0},
+	{"f1", `llGetTime();`, 384.0, 8.0},
+	{"ff", `llGetTime(); llGetTime();`, 424.0, 8.0},
+	{"ik", `llGetFreeMemory(); llGetOwner();`, 448.0, 8.0},
+	{"ki", `llGetOwner(); llGetFreeMemory();`, 448.0, 8.0},
+	{"iks", `llGetFreeMemory(); llGetOwner(); llGetObjectName();`, 536.0, 8.0},
+	{"t4", `llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime();`, 608.0, 8.0},
+	{"iiL", `integer a; integer b; llDie();`, 408.0, 8.0},
+	{"ikL", `integer a; key b; llGetFreeMemory(); llGetOwner();`, 544.0, 8.0},
 }
 
 // listElems is the length of the probe list literals.
@@ -201,10 +239,11 @@ func modelCost(t *testing.T, body string) int {
 
 // TestCILCostVsLiveSL checks the model's absolute agreement with world.
 //
-// The model is known to run about 30 bytes LOW, once, on any method that makes
-// a value-returning call (characterised but not localised -- see the report
-// filed with this change), so the tolerance has to admit that.  It is here to
-// catch a coefficient going badly wrong, not to pin the fit.
+// The tolerance is loose on purpose: this is here to catch a coefficient going
+// badly wrong, not to pin the fit.  It is not slack the model needs -- since
+// C60 charged the return temp the residual over this table runs +5.0 mean,
+// 9.0 mean absolute (it was -30.7 / 30.8, with every value-returning shape on
+// the low side).  Do NOT widen it to admit a new shape that misses.
 func TestCILCostVsLiveSL(t *testing.T) {
 	for _, c := range spillCases {
 		model := float64(modelCost(t, c.body))

@@ -231,6 +231,107 @@ copy in world.  lslsize is ground truth for IL and a model for heap.
 `script/cilcost_spill_test.go` holds the live-SL table and the delta-sign
 assertions.
 
+### The return temp: one migratable slot per DISTINCT RETURN TYPE (C60, 2026-08-12)
+
+After the spill fit the model's residual against world was no longer structural,
+but it was uniformly NEGATIVE on one family of shapes: any method making a
+value-returning call read 13 to 59 bytes low, and the offset did not scale with
+the number of calls.  It is a migratable temp slot holding the returned value,
+and a method holds ONE PER DISTINCT RETURN TYPE.
+
+Measured in live Second Life (profile mge, `automate`), 64 copies of an uncalled
+function, `llGetUsedMemory()` read in `state_entry`, so 8 bytes per copy of
+resolution; base (empty bodies) 5924, an empty copy costing 40 of it.  Per copy,
+with that base subtracted:
+
+    v1   llDie();                                296.0
+    v3   llDie(); x3                             360.0   32 per extra void call
+    i1   llGetFreeMemory();                      344.0
+    ii   llGetFreeMemory(); x2                   384.0   40 per extra int call
+    i3   llGetFreeMemory(); x3                   424.0
+    i4   llGetFreeMemory(); x4                   456.0
+    k1   llGetOwner();                           352.0
+    kk   llGetOwner(); x2                        384.0   32 per extra key call
+    s1   llGetObjectName();                      344.0
+    ss   llGetObjectName(); x2                   384.0   40 per extra string call
+    f1   llGetTime();                            344.0
+    ff   llGetTime(); x2                         384.0   40 per extra float call
+    ik   int then key                            408.0
+    ki   key then int                            408.0   order does not matter
+    iks  int, key, string                        496.0
+    t4   int, key, string, float                 568.0
+    iiL  integer a; integer b; llDie();          368.0   36 per int local slot
+    ikL  integer a; key b; + int and key calls   504.0
+
+Fitting `v1`/`v3` gives a method base of 264 and 32 per void call; beyond its own
+per-call cost, each type's FIRST value-returning call then carries a one-time
+term of int 40, string 40, float 40, key 56 -- migratable-local magnitude.
+
+- **Not per call.**  `ii`, `kk`, `ss`, `ff` and `i4` all show a second (and a
+  fourth) call of the SAME type adding only its per-call cost.  Bumping
+  `cilBuiltinCallRet` would have over-corrected.
+- **Not once per method.**  `i4` (four calls, ONE type) 456.0 against `t4` (four
+  calls, FOUR types) 568.0.  A single shared slot predicts `t4` = `i4` - 8 = 448,
+  15 resolution units out; one slot per distinct type predicts -8 + 56 + 40 + 40
+  = +128 against a measured +112, within two units.
+- **The temp does not share the local pool.**  Two int locals cost 72 on a
+  void-call method (`iiL` - `v1`), while adding an int and a key local to a
+  method that already holds int and key temps costs 96 (`ikL` - `ik`) -- dearer,
+  not cheaper.  So it sums on top of the locals' migration cost.
+
+**How it is implemented.**  `cilCostCtx.retTypes` collects the distinct
+`Call.GetType()` of every value-returning call in the callable (first-seen order,
+`noteReturnType`), and `cilCallableCost`'s migration block adds `localMigCost` of
+each -- the same per-type table locals pay -- to `migration`.  Nothing is added
+to `cilBuiltinCallRet`/`cilUserCallRet`, which are per call site.
+
+It is deliberately NOT added to `migLocals`, i.e. not to `MigLocalBytes`, which
+is the part of the frame an inlined copy re-instantiates PER COPY.  A temp is one
+per distinct type per method, so a second copy in the same destination needs no
+second slot.
+
+**What it changes.**  It raises `RuntimeBytes` -- `shouldAutoInline`'s `D` --
+for any method making a value-returning call, by 36-40 per distinct return type,
+and leaves `CodeSize`/`InlineCodeSize` alone.  So it biases very slightly TOWARDS
+inlining, which is the direction it was known to be wrong in.  Over the 341-file
+corpus at `/Users/claude/src.lsl` with the files' own pragmas, ONE file's output
+changes (`Magic/Backdrop/HUD Menu Exp.elsl`: `findPaletteSize`, 2 sites, now
+inlined on a 3-byte predicted margin, 965 against 962).  Forcing
+`-P auto-inline,merge-vars,shrink-names` on every file, 83 files gain 92 inline
+decisions and NONE loses one; the predicted margins run 3 to 448, median 46.
+
+The residual over the 51 live-SL shapes in `cilcost_spill_test.go` goes from
+mean -30.7 (mean absolute 30.8) to mean +5.0 (mean absolute 9.0), and every one
+of the 15 value-returning shapes the defect was characterised on improves.  Two
+rows of `cilcost_calib_test.go` -- 2026-06-02 autobench absolutes with a 12%
+tolerance -- move the wrong way: `n = llAbs(n)` x3, residual -15 -> +22, and
+`ftos`, -17 -> +56.  Both stay well inside their bands, and the same table's
+`bmul` (-47 -> +26) and `return llSubStringIndex(...)` (-33 -> +4) improve.
+
+**Measured, and inferred.**  Every probe DISCARDED the returned value.  That the
+same slot is charged when the result is consumed (`llOwnerSay((string)
+llGetOwner())`) is inferred, but it is inferred from 20 further live-SL shapes
+whose results ARE consumed, the whole 2026-08-06 half of the rig: charging them
+uniformly moves `argCall` -35.7 -> +4.3, `nested1` -43.8 -> -3.8, `nested3`
+-43.2 -> -3.2, `flat3` -37.1 -> +2.9, `uArg0Call` -33.9 -> +3.1, `listLit`
+-26.9 -> +10.1 and so on for every one of them; exempting them would leave that
+whole group at its old -25 to -46.  Storing the result straight into a local of
+the same type does not merge the two either (`flat1`, `key k = llGetOwner();`,
+would need the model 29 bytes LOWER to merge them and is 10.6 HIGH with both
+charged).  That a USER function call also takes a slot is likewise inferred --
+the probes used built-ins only -- on the mechanism (the value comes back into the
+frame the same way) and on `autoCallerAccounting`, which has charged
+`localMigCost(f.Return)` for the result temp of an inlined value-returning user
+function since the 2026-08-08 N-sweep.
+
+**Known gap, not modelled.**  `autoCallerAccounting`'s `slotCharge` prices the
+slots an inlined copy adds to its destination, and it does not know about return
+temps the destination does not already hold: inlining a body that calls a
+string-returning built-in into a caller that never did should add ~36 there.  It
+is bounded by one slot per distinct return type per destination (36-40 each), and
+it only matters where the break-even is that thin -- 28 of the 92 forced-flag
+decisions above have a margin under 25 bytes.
+
 ## Marginal vs absolute: what RuntimeBytes deliberately does NOT include
 
 RuntimeBytes is calibrated against autobench **copy** mode, which measures the

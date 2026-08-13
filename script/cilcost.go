@@ -17,7 +17,9 @@ type CILCost struct {
 	//
 	//   RuntimeBytes = 16 + len(Name) + BodySize + N_params*6
 	//                + (migrates ? 269 + sum(LocalMigCost[localtype])
-	//                            + sum(LocalMigCost[paramtype]) : 0)
+	//                            + sum(LocalMigCost[paramtype])
+	//                            + sum(LocalMigCost[t] for t in distinct return
+	//                                  types of the calls the body makes) : 0)
 	//
 	// where migrates = HasCalls || HasLoop: a method saves its frame at a
 	// migration checkpoint when it makes any call OR contains any loop.
@@ -97,6 +99,32 @@ type cilCostCtx struct {
 	// at any preemption point (any Call) in the callable.  It is charged ONCE
 	// per callable, not once per site: see noteSpill and cilCallableCost.
 	maxSpill int
+
+	// retTypes is the set of DISTINCT return types of the value-returning calls
+	// the callable makes, in first-seen order (a handful of entries at most, so
+	// a slice beats a map and keeps the walk deterministic).  Each one costs the
+	// callable one migratable temp slot, once -- see noteReturnType and the
+	// migration block of cilCallableCost (C60).
+	retTypes []KeyWord
+}
+
+// noteReturnType records that the callable makes a call returning type t, so
+// that its frame holds a migratable temp of that type.
+//
+// The charge is per DISTINCT TYPE, not per call and not per method: a second
+// call returning the same type reuses the temp, a call returning a different
+// type needs its own (C60, measured live 2026-08-12 -- `llGetFreeMemory()` four
+// times costs one slot, four calls of four different types cost four).
+func (ctx *cilCostCtx) noteReturnType(t KeyWord) {
+	if t == 0 {
+		return // void call: nothing comes back, so nothing is held
+	}
+	for _, have := range ctx.retTypes {
+		if have == t {
+			return
+		}
+	}
+	ctx.retTypes = append(ctx.retTypes, t)
 }
 
 // noteSpill records that a preemption point -- a call -- is reached with
@@ -765,6 +793,12 @@ func (ctx *cilCostCtx) callCost(c *Call) int {
 	if c.GetType() == 0 {
 		ret = 0 // void call leaves nothing on the stack
 	}
+	// The returned value lands in a migratable temp of its own type, one per
+	// distinct return type per method; the charge is levied in cilCallableCost's
+	// migration block, not here (a bump to `ret` would be per call, which the
+	// C60 probes rule out).  Noted for EVERY value-returning call, whether the
+	// result is consumed or discarded -- see noteReturnType.
+	ctx.noteReturnType(c.GetType())
 	// Nested-call spill: a call inside an argument is a preemption point, and
 	// what it costs is the number of values already on the stack when it is
 	// reached.  LSL evaluates call arguments LEFT TO RIGHT, so argument i is
@@ -1218,7 +1252,24 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 		for _, p := range params {
 			migLocals += localMigCost(p.GetType())
 		}
-		migration = cilMigrationBase + migLocals
+		// A value-returning call brings its result back into a migratable temp
+		// slot of the result's type, and the method holds ONE such slot per
+		// DISTINCT return type -- not one per call site, and not one per method
+		// (C60, measured live 2026-08-12; the table is in cilcost_spill_test.go
+		// under "the RETURN TEMP").  The temp does not share the local pool: a
+		// method holding int and key temps still pays full price for an int and
+		// a key local added beside them, so this sums on top of migLocals.
+		//
+		// It is deliberately NOT added to migLocals, which is MigLocalBytes --
+		// the part of the frame an inlined copy re-instantiates PER COPY.  A
+		// temp is per distinct type per method, so a second copy in the same
+		// destination needs no second slot; charging it per copy would be the
+		// over-correction this measurement rules out.
+		migTemps := 0
+		for _, t := range ctx.retTypes {
+			migTemps += localMigCost(t)
+		}
+		migration = cilMigrationBase + migLocals + migTemps
 	}
 
 	nParams := len(params)

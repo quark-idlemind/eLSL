@@ -7,10 +7,13 @@ package script_test
 // PreCILCost (unoptimized -- what the lslcomp snapshot sees) is compared against the
 // measurement.  The test guards against gross regressions in the recalibrated
 // coefficients (call bases, loop migration/back-edge, div/mod/sub, call spill);
-// it is not a bit-exact fit -- small value-returning helpers with no loop read
-// a few tens of bytes low (a known, documented second-order effect), so the
-// tolerance is the autobench margin plus slack, or 12% of the measurement,
-// whichever is larger.
+// it is not a bit-exact fit, so the tolerance is the autobench margin plus
+// slack, or 12% of the measurement, whichever is larger.  The two loop-and-call
+// heavy rows now read HIGH by a few tens of bytes (`llAbs` x3 +22, ftos +56):
+// C60 charged the return temp these bodies were missing, and where it lands on
+// top of the loop rows' pre-existing +14 it overshoots.  Both are 2026-06-02
+// autobench absolutes; the live-SL rig in cilcost_spill_test.go is the more
+// direct evidence and it improves on every shape.
 //
 // To refresh: rerun the probes with ~/bin/autobench (see the autobench skill)
 // and update the measured column.
