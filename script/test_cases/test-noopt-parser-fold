@@ -15,6 +15,14 @@
 //	$const with a container   E0008/E3022 "consts must be constants"
 //	$enum with a start value  E0010 "enums must be constant integers"
 //	global container init     hoisted into state_entry instead of folded
+//
+// P1/U4 makes all three of those the COMMON path rather than the no-optimize
+// one: a $const and a $enum start value now store the expression the author
+// wrote in every mode and evaluate on demand (constShape / constEval), so the
+// three consumers here meet an unfolded initializer whether or not
+// #pragma no-optimize is set.  These cases are what say that costs nothing --
+// the values and the refusals are unchanged.  U4's own cases are in
+// test-noopt-faithful.
 
 
 NAME:	a $const vector or list whose elements need folding is still a constant

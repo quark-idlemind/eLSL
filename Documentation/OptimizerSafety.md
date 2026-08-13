@@ -4535,3 +4535,177 @@ both `<1,2,3>` and `<i,2,3>` for an integer `i`) and the value is identical,
 since the component is a float32 slot either way; optimized output is unaffected,
 because the promotion the optimizer does is a later pass.  Left as it is rather
 than "fixed" in `ExpandConst`, which would put a coercion into a substitution.
+
+## 27. A `$const` and a `$enum` keep the EXPRESSION (P1/U4)
+
+`grammar.y`'s two `assignment` productions (`identifier '=' expression` and
+`identifier '?' '=' expression`) ran `constEval` as they parsed and stored only
+the VALUE it returned, so the expression the author wrote was gone before the
+tree existed: `$const A = 1 + 2;` held an `*IntConstant` 3, `$const N = -3;` held
+-3 (printed `4294967293`), `$const T = (integer)"7";` held 7 and
+`$const C = llChar(65);` held a one-character string literal.  They now store the
+expression, and the `$enum` start-value production stores the start expression it
+was given.
+
+The machinery was already there.  `886f4d3` (C52) added the keep-the-expression
+FALLBACK, for a constant with no writable literal -- `512.0 / 303.0` has no
+float32 literal (D46) and `(key)"abc"` would lose its type as one.  U4 inverts
+which is the rule and which the exception.
+
+**The order the two questions are asked in is the whole safety argument.**
+
+    v := $3
+    if !isConstExpr(v) {
+        if e := constEval(v); e != nil { v = e } else { E0008 }
+    }
+
+`isConstExpr` first, and `constEval` only for what it does not RECOGNISE but can
+still EVALUATE.  E0008/E0009 therefore fire on exactly the condition they fired
+on before -- `!isConstExpr && constEval == nil`, the same conjunction, evaluated
+in the other order -- so nothing that used to be stored as a value is newly
+refused and nothing that used to be refused is newly admitted.  The discrepancy
+set between the two predicates (a `'.'` component `*Binop`, a `*VariableDecl`
+overlay, a `*Prefix '!'`) keeps its old behaviour by construction rather than by
+inspection.  `newConst`'s own `isConstExpr` guard (E3022) is unaffected for the
+same reason: what it is handed either satisfies `isConstExpr` or is a `constEval`
+result, and every `constEval` result satisfies it.
+
+**`$enum` keeps only the START expression, and that is not a shortfall.**  The
+derived names have no expression to keep -- the author wrote a bare name, and
+`start + i` is a synthesis, not a transcription -- so they stay synthesized
+`*IntConstant`s.  The start is still EVALUATED, because the others are derived
+from it and because E0010 ("enums must be constant integers") is a real
+requirement: an enum's value has to be a number by the time anything uses it.  On
+the E0010 path the synthesized literal STANDS and the expression is not stored,
+which is deliberate: storing a float or a variable reference as the first value
+would mistype the const and draw E3022 on top of an initializer already refused.
+
+**`constShape` is the evaluate-on-demand half, and it is not optional.**  A
+consumer whose answer is a KIND rather than a value cannot read `c.Value`
+directly any more:
+
+*   `newLValue`'s `*Const` arm (scope.go) admits a const list or string as a
+    slice base by switching on the node type;
+*   the slice-type resolution (types_util.go) sets `kind = LIST`/`STRING` the
+    same way;
+*   `lookupConstComponent` (scope.go) reads `.x`/`.y`/`.z`/`.s` out of a `*Vector`
+    or `*Quaternion` value.
+
+All three used to be handed a literal by the parser's `constEval`.  Measured, not
+assumed: with the three call sites reading `c.Value` again,
+`$const L1 = L0; ... L1[1]`, `$const T = "ab" + "cd"; ... T[0]` and
+`$const V1 = V0; ... V1.y` all become **E1052 "not a variable"** for consts that
+are perfectly usable -- in the DEFAULT mode as well as under `--noopt`.  Nothing
+in the 341-file corpus exercises those three shapes, so the corpus run would not
+have caught it; the enumeration did.  `test-noopt-faithful` now covers all three.
+
+One shape `constShape` does NOT rescue, and this is pre-existing rather than U4's:
+`constEval`'s `*Binop` arm accepts only `*IntConstant`, `*FloatConstant`,
+`*StringConstant`, `*Vector` and `*Quaternion` as a folded result -- there is no
+`*List` arm -- so a list-valued constant `*Binop` has no value in any mode, and
+`$const L = [1, 2] + [3]; ... L[1]` is `E7039`/`E1052` under `--noopt` both before
+and after this unit.  Verified identical, byte for byte, against the pre-U4
+binary.  It wants its own task if anyone cares; it is not a P1 regression.
+
+`constShape` falls back to the stored expression when `constEval` declines, which
+is what keeps the D46 case usable: `$const B = <210.0/255.0, 1.0, 1.0>;` has a
+component with no float32 literal, `constEval` refuses the whole vector, and
+`lookupConstComponent` evaluates the component itself through `evalFloatWide`.
+`constShape` does NOT clone, because every caller inspects and none stores; a
+caller that stores must clone, which is what `cloneExpr` in `ExpandConst` and
+`constDeref` do.
+
+**Why the relocation is valid.**  Same destination as U3: `ExpandConst`
+substitutes and `constEval` evaluates for whoever wants a value.  Three
+properties carry it:
+
+*   **The substitution is unchanged.**  `ExpandConst` already replaced a const
+    reference with `cloneExpr(v.Value)` and did not care what `Value` was; the
+    C52 fallback had been putting expressions there since 2026-08-05.  Its
+    fixpoint (U3) is what makes a chain of stored expressions terminate, and it
+    stops being edge-case insurance here: `$const B = A + 1;` is the ordinary
+    shape now.
+*   **The type is still carried.**  `Const.GetType()` is `c.Value.GetType()` and
+    `constRef` types every reference from it.  `Binop.GetType` (through
+    `allowedOps`), `Prefix.GetType`, `CompoundExpression.GetType`,
+    `Typecast.GetType` and `Call.GetType` all answer for the stored expression,
+    so no reference is retyped.
+*   **Optimized output is unchanged because `doBinop` still folds.**  In the
+    default mode a binary operator is folded as the tree is built (P1 item 2, unit
+    U7), so `1 + 2` reaches the `$const` production already folded and U4 cannot
+    unfold it.  What U4 does change in BOTH modes -- a `*Prefix`, a
+    `*CompoundExpression`, a `*Typecast`, a container component, a const
+    reference, a foldable `llChar`/`llOrd` call -- is folded again by the
+    optimizer, at the same place and to the same bytes.
+
+**What would invalidate it.**
+
+*   Reversing the isConstExpr-then-constEval order, or asking only one of them.
+    Either changes which initializers are refused.
+*   Storing the `$enum` start expression when `constEval` did not yield an
+    `*IntConstant`.  The diagnostic is right; the storage must not launder it.
+*   A new consumer that switches on the KIND of a `*Const`'s value without going
+    through `constShape` -- or one that stores what `constShape` returns without
+    cloning it.
+*   Adding a coercion inside `ExpandConst` to tidy the `<5, 2.0, 3.0>` spelling
+    (see 26): the place for an int->float slot promotion is a pass, not a
+    substitution.
+*   Gating any of this on the optimizer.  `ExpandConst` is the lowering of
+    `$const` and runs in every mode; `constShape` answers a parse-time question
+    and has no mode.
+
+**Cost of the change, measured.**  Optimized corpus output byte-identical over all
+341 `MANIFEST.tsv` standalone entries: the same twelve files differ as a
+before-vs-before control run of one binary produces, 24 lines, every one of them
+an embedded build timestamp.  Exit-code profile unchanged in both modes (339/2
+optimized, 328/13 unoptimized) and every `.err` file identical.
+
+`--noopt` output changes on **211 files, 2195 hunks, 5158 lines** -- and every
+hunk is a `c`, with no insertion, no deletion and not one file's line count
+changed, so nothing was hoisted, dropped or added.  562 distinct changed line
+pairs, all of them one const's initializer arriving as itself:
+
+    llMessageLinked(4294967292, ...)  ->  llMessageLinked(-4, ...)
+    if (... > 86400)                  ->  if (... > 60 * 60 * 24)
+    currentState | 512                ->  currentState | 1 << 9
+    llLinksetDataWrite("MBDaccess",   ->  llLinksetDataWrite("" + "MBD" + "access",
+    return <((float)-200.0), ...>     ->  return <-200.0, ...>
+    v == <((float)-1.0), ...>         ->  v == <-1, -1, -1>
+    return "<0x01>";                  ->  return llChar(1);
+
+Two rows there are worth naming.  The last is `const noMatch = llChar(1);`
+(`src.elsl/Magic/Include/lib.h`): before U4 the parser folded the call and the
+printer emitted a string literal holding a RAW 0x01 byte -- which elslc's own
+W9205 lint exists to complain about -- and the faithful form does not.  The
+`<-1, -1, -1>` row is section 26's `<5, 2.0, 3.0>` spelling again, an integer
+const component in a float32 slot; `lslcomp` accepts it at global and local scope
+and the value is identical.
+
+Semantic equivalence was checked rather than argued: each of the 211 changed
+`--noopt` outputs was re-compiled through the optimizer from both the before and
+the after text, and the results are byte-identical except for the timestamps and
+for W9205's count of raw control bytes (which is lower in the after text, being
+the improvement above).  The whole `--noopt` corpus was also run with
+`#pragma verify-output` -- the re-parse guard -- in both directions: 328/13 either
+way, no new diagnostic, which is what proves the printer parenthesises a
+substituted expression correctly (`(string)(512.0 / 303.0)`, `("a" + "b") + x`).
+
+Only TWO global initializers in the corpus changed, `integer DataBasePrim = -1;`
+and `integer displayPrim = -4;`, both from `4294967xxx`.  Section 1.3's eleven
+probes were re-run through `lslcomp` and reproduce exactly, and the two new shapes
+plus `<5, 2.0, 3.0>` and `<-1, -1, -1>` at global scope are accepted; U1 measured
+the bare-minus global in live SL.  No global initializer anywhere in the corpus
+acquired a parenthesis or an operator.
+
+The evidence the unit worked is the TREE, in `constexprkept_test.go`, which
+parses each fixture in BOTH modes so that doBinop's fold and U4's are told apart.
+Against the pre-U4 grammar 15 of its assertions fail -- `N`, `P`, `T`, `R`, `F`
+and `C`'s component in each mode, `A` and `V`'s component under `--noopt`, and the
+`$enum` start value under `--noopt` -- while every control row passes in both
+worlds: `A` and the `$enum` start in the DEFAULT mode (doBinop's fold, U7's job),
+`K` and `D` (kept since 886f4d3), the derived enum names, every `constShape`
+value, and `SharedNodes()` empty.
+
+**One golden moved**, in `test-noopt-faithful`'s U3 case: a chained
+`$const B = A + 1;` emits `(5 + 1)` under `--noopt` where U3 pinned `6`.  Same
+value, legal LSL, and it is U4's whole point.

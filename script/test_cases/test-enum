@@ -7,6 +7,55 @@ ERROR:
 	enums must be constant integers
 
 
+// C82: `$enum (...)` with no start value left the lexer in newline mode, so the
+// next token it handed up was a '\n' nothing expects and the FIRST DECLARATION
+// AFTER the enum was a syntax error -- "4:0 syntax error: unexpected '\n'" for
+// the case below.  send_newlines turns the mode on so the names can be written
+// one per line; both enum productions have to turn it off again, and only the
+// start-value form did.
+//
+// It went unnoticed because every use in the corpus supplies a start value and
+// every test case had nothing after the enum: test-grammar's "enum no
+// assignment" ends the file there, which is exactly the one shape that cannot
+// see it.  So the pin is not the enum, it is the declaration AFTER the enum --
+// two of them, one global and one local, because the mode outlives the parse of
+// either.
+
+NAME:	a declaration after a start-value-less $enum is not a syntax error
+INPUT:
+	$enum (
+		A
+		B
+		C
+	)
+	integer after = 7;
+	default {
+	    state_entry() {
+	        integer local = 1;
+	        llOwnerSay((string)A + (string)B + (string)C + (string)after + (string)local);
+	    }
+	}
+RESULT:
+	01271
+
+
+NAME:	a declaration after a $enum WITH a start value still works
+// The control: this form always cleared the mode, so it must be unaffected.
+INPUT:
+	$enum (
+		A = 4 + 6
+		B
+	)
+	integer after = 7;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)A + " " + (string)B + " " + (string)after);
+	    }
+	}
+RESULT:
+	10 11 7
+
+
 NAME:	err-enum2
 INPUT:
 	integer a;

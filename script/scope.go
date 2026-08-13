@@ -540,7 +540,12 @@ func (yy *yySymType) lookupConstComponent(name, field string) Expression {
 		return nil
 	}
 	var comp Expression
-	switch v := src.Node.(*Const).Value.(type) {
+	// constShape, not .Value: since P1/U4 a $const stores the expression, so
+	// `$const V = W;` naming another const vector holds an *LValue and only the
+	// evaluated value has components at all.  The fallback keeps the D46 case
+	// below working -- constEval declines a vector with a component that has no
+	// float32 literal, and evalFloatWide is what handles that.
+	switch v := constShape(src.Node.(*Const)).(type) {
 	case *Vector:
 		switch field {
 		case "x":
@@ -1065,7 +1070,13 @@ func (yy *yySymType) newLValue(name string) (l *LValue) {
 		yy.lex.debugf("VariableDecl: %v\n", t)
 		kind = t.Type
 	case *Const:
-		switch c := t.Value.(type) {
+		// constShape, not t.Value: since P1/U4 a $const stores the expression,
+		// so `$const L1 = L0;` is an *LValue here and `$const T = "ab" + "cd";`
+		// a *Binop, and both would be refused as "not a variable" for the shape
+		// of the initializer rather than for its type.  E1052 still fires for
+		// every type it fired for -- the two admitted kinds are exactly the two
+		// the caller can use.
+		switch c := constShape(t).(type) {
 		case *List:
 		case *StringConstant:
 		default:

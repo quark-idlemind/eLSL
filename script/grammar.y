@@ -1853,16 +1853,24 @@ assignment
 		// the one place a llChar(0) is evaluated by the PARSER, so no later
 		// pass can see it (C14).
 		checkCharZero($3)
-		v := constEval($3)
-		if v == nil {
-			// constEval yields a VALUE, and a constant expression does not
-			// always have one that can be written down: `512.0 / 303.0` has
-			// no float32 literal (D46) and `(key)"..."` would lose its type
-			// as one.  A $const is a name for an expression, not a slot, so
-			// the expression IS the value -- see isConstExpr, which is the
-			// line between that and a genuinely non-constant initializer.
-			v = $3
-			if !isConstExpr(v) {
+		// A $const is a name for an EXPRESSION, not a slot, so the expression
+		// the author wrote is what is stored -- see constShape for how the
+		// consumers that want a value get one on demand (P1/U4).  886f4d3 built
+		// this half already, as the fallback for a constant with no writable
+		// literal (`512.0 / 303.0`, D46; `(key)"..."`, which would lose its type
+		// as one); U4 makes it the rule and leaves constEval as the SECOND half
+		// of the constancy test rather than as the source of the value.
+		//
+		// The two questions are asked in this order so that E0008 fires on
+		// exactly the inputs it fired on before: isConstExpr first, and constEval
+		// only for what it does not recognise but can still evaluate, so nothing
+		// that used to be stored as a value is newly refused and nothing that
+		// used to be refused is newly admitted.
+		v := $3
+		if !isConstExpr(v) {
+			if e := constEval(v); e != nil {
+				v = e
+			} else {
 				yyDollar[3].Errorf(E0008, "consts must be constants: %v is %s%s", yyDollar[3].nanExpr($3), userKind($3), yyDollar[3].nanConstHint($1, $3))
 				// newConst asks isConstExpr about this same node, and
 				// says less about it; this is what keeps it quiet (C53).
@@ -1879,11 +1887,12 @@ assignment
 			break
 		}
 		checkCharZero($4)
-		v := constEval($4)
-		if v == nil {
-			// See the `=` form above.
-			v = $4
-			if !isConstExpr(v) {
+		// See the `=` form above.
+		v := $4
+		if !isConstExpr(v) {
+			if e := constEval(v); e != nil {
+				v = e
+			} else {
 				yyDollar[4].Errorf(E0009, "consts must be constants: %v is %s%s", yyDollar[4].nanExpr($4), userKind($4), yyDollar[4].nanConstHint($1, $4))
 				// See the `=` form above.
 				yyDollar[4].reportedNonConst(v)
@@ -1914,6 +1923,13 @@ enum
 	: ENUM send_newlines '(' maybenl identifiers maybenl ')'
 	{
 		setScope(&yyVAL, yylex, yyDollar)
+		// send_newlines put the lexer into newline mode so the name list can
+		// be written one per line; turning it off again is this production's
+		// job, exactly as it is the start-value form's below.  Without it the
+		// mode outlives the declaration and the NEXT token the lexer hands up
+		// is a '\n' nothing expects, so `$enum (A, B, C)` followed by any
+		// declaration at all is a syntax error ON THAT DECLARATION (C82).
+		yylex.(*yyLex).newlines = false
 		var s []*Const
 		for i, n := range $5 {
 			s = append(s, yyDollar[5].newConst(n, &IntConstant{yy: yyDollar[5], Val: int32(i)}))
@@ -1932,13 +1948,28 @@ enum
 		// has always used constEval for exactly this reason.  The type test is
 		// folded into the assertion: only an integer result is accepted, so a
 		// float or string start still reports E0010.
+		//
+		// The first name's value is the expression the author WROTE, for the
+		// same reason a $const's is (P1/U4).  The rest have no expression to
+		// keep -- the author wrote a bare name and the value is DERIVED -- so
+		// they stay synthesized literals, which is as faithful as this node
+		// gets without a field that says "one more than the last".
+		//
+		// The start value must still be a compile-time integer, and it is
+		// evaluated here to derive the others, so a start that does not
+		// evaluate to one reports E0010 and the synthesized literal stands:
+		// storing a float or a variable reference as the first value would
+		// mistype the const and draw a second complaint (E3022) about an
+		// initializer already refused.
+		first := Expression(&IntConstant{yy: yyDollar[5], Val: 0})
 		if v, ok := constEval($7).(*IntConstant); ok {
 			start = v.Val
+			first = $7
 		} else {
 			yyDollar[7].Errorf(E0010, "enums must be constant integers")
 		}
 		var s []*Const
-		s = append(s, yyDollar[5].newConst($5, &IntConstant{yy: yyDollar[5], Val: int32(start)}))
+		s = append(s, yyDollar[5].newConst($5, first))
 		start++
 		for i, n := range $9 {
 			s = append(s, yyDollar[9].newConst(n, &IntConstant{yy: yyDollar[3], Val: int32(start + int32(i))}))

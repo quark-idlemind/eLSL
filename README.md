@@ -403,7 +403,10 @@ $enum (
 
 Every use of a constant is replaced by its value at compile time.  Arithmetic
 on constants is folded, so `$const PAGE = 4 * 1024;` produces the literal
-`4096` wherever `PAGE` appears.
+`4096` wherever `PAGE` appears.  What the AST holds is the EXPRESSION the
+declaration was written with, and the folding is a pass; under
+`#pragma no-optimize` there is no pass, so a use in a function body emits
+`4 * 1024` (a global initializer still folds -- see the pragma table).
 
 An initializer has to be CONSTANT -- built from literals, operators, casts and
 folds -- but does not have to reduce to a literal.  Some constants have no
@@ -1670,7 +1673,7 @@ file.
 | `elide-assignments` | Remove assignments that are overwritten before being read |
 | `full-float`        | When constant-folding a `(string)` float cast, write the full-precision value instead of Second Life's lossy 7-significant-digit form |
 | `no-elide`          | Disable dead-VARIABLE and dead-global elision.  Unreachable code is still removed |
-| `no-optimize`       | Disable the entire optimization pipeline.  The output is then closer to the source you wrote: a negative numeric literal keeps its minus (`integer q = -3;`, `integer r = -7;`) instead of being printed as the unsigned 32-bit form an optimized build uses (`4294967293`), at global and local scope alike, and parentheses written around a literal survive (`integer a = (5);`) instead of being dropped by the parser.  A global initializer is the exception: SL's grammar admits no parenthesis there, so those come off in every mode |
+| `no-optimize`       | Disable the entire optimization pipeline.  The output is then closer to the source you wrote: a negative numeric literal keeps its minus (`integer q = -3;`, `integer r = -7;`) instead of being printed as the unsigned 32-bit form an optimized build uses (`4294967293`), at global and local scope alike; parentheses written around a literal survive (`integer a = (5);`) instead of being dropped by the parser; and a `$const` or `$enum` start value reaches its uses as the expression it was declared with rather than as the value that expression folds to (`$const DAY = 60 * 60 * 24;` used in a body emits `60 * 60 * 24`).  A global initializer is the exception: SL's grammar admits no parenthesis and no operator there, so an initializer that will fold is still folded in every mode |
 | `no-warn`           | Stop warning about the code from here to `#pragma -no-warn` (see "Silencing a warning" below); from the command line, `-P no-warn` silences the whole compile |
 | `standard`          | Accept only standard LSL syntax; reject all eLSL extensions (set by `--std`) |
 | `shrink-names`       | Rename all user-defined identifiers to the shortest possible names, ordered by usage frequency (most-used gets single-letter names) |

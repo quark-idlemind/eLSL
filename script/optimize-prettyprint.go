@@ -63,10 +63,17 @@ func unprintable(n Node) string {
 		// nodes instead.
 		return "$const"
 	case *Const:
-		// A $const is substituted into its uses by the parser and its value is
-		// folded there (it has to be: "consts must be constants", E0008), so
-		// even the declaration that survives prints as nothing -- or, under
-		// -v, as a comment.  Neither is the source that was read.
+		// A $const declaration prints as nothing -- or, under -v, as a comment.
+		// Neither is the source that was read, so it is reported here.
+		//
+		// This used to say that the parser substitutes a $const into its uses
+		// and folds the value there.  It does neither any more: P1/U3 made the
+		// USE keep its name (an *LValue whose Source is the *Const, substituted
+		// by ExpandConst, which --pp returns before reaching) and P1/U4 made the
+		// DECLARATION keep the expression the author wrote.  So both halves of
+		// what a printer needs are in the tree and this arm is all that is left
+		// between --pp and a $const: giving Const.String() a source form, and
+		// dropping this arm with it, is P2's job.
 		//
 		// There is no exemption for an internal *Const here: report() already
 		// drops everything from a `$`-named internal file, which is every

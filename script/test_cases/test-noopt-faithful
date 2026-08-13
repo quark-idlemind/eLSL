@@ -298,9 +298,16 @@ RESULT:
 // initializer working.
 
 NAME:	an unoptimized $const use is still substituted, in every position
-// The text half of U3: identical to what the pre-U3 compiler emitted.  A global
-// initializer, a local, twice in one expression, inside a vector, as a list and
-// a string, and through two links of a chain.
+// The text half of U3: identical to what the pre-U3 compiler emitted, EXCEPT for
+// the last chained link -- see below.  A global initializer, a local, twice in
+// one expression, inside a vector, as a list and a string, and through two links
+// of a chain.
+//
+// `B` emits `(5 + 1)` where U3 pinned `6`.  That is U4, not a regression: B's
+// value is the expression `A + 1` now rather than the folded 4, and with the
+// optimizer off nothing folds it after ExpandConst substitutes.  Legal, same
+// value, and pinned deliberately -- the parens are the printer's, because
+// `(string)` binds tighter than `+`.
 INPUT:
 	#pragma no-optimize
 	#pragma enhanced
@@ -322,7 +329,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer x = 5;
-	        llOwnerSay((string)(g + x + 5 + 5 + 6) + "abc" + (string)([1, 2]) + (string)(<1.0, 2.0, 3.0>));
+	        llOwnerSay((string)(g + x + 5 + 5 + (5 + 1)) + "abc" + (string)([1, 2]) + (string)(<1.0, 2.0, 3.0>));
 	    }
 	}
 
@@ -431,3 +438,219 @@ INPUT:
 ERROR:
 	E3030
 	a $range target must be a plain variable name
+
+
+// U4 -- a $const and a $enum keep the EXPRESSION.  Both grammar productions ran
+// constEval as they parsed and stored only the value it returned, so `1 + 2`,
+// `-3`, `(integer)"7"` and `llChar(65)` were gone before the tree existed.  They
+// now store the expression the author wrote; constShape (types_util.go) is the
+// evaluate-on-demand half, for the consumers whose answer is a KIND rather than
+// a value, and constEval serves the ones that want a number.
+//
+// 886f4d3 built the storage already, as the FALLBACK for a constant with no
+// writable literal -- `512.0 / 303.0` (D46) and `(key)"abc"`, both of which are
+// in the cases below and were already kept before this unit.  U4 makes it the
+// rule.  The two questions are asked in the order isConstExpr-then-constEval so
+// that E0008 / E0009 / E3022 fire on exactly the inputs they fired on before:
+// nothing that used to be stored as a value is newly refused, and nothing that
+// used to be refused is newly admitted.
+//
+// OPTIMIZED TEXT IS UNCHANGED and --noopt TEXT CHANGES, which is the split the
+// whole plan is built on.  Under --noopt nothing folds after the substitution,
+// so the expression reaches the output; the tree is asserted directly in
+// constexprkept_test.go.
+//
+// $enum keeps only the START expression.  The derived names have no expression
+// to keep -- the author wrote a bare name -- so they stay synthesized literals,
+// and the start is still EVALUATED so that they can be derived and so E0010
+// still refuses a start that is not a compile-time integer.
+
+NAME:	an unoptimized $const reaches the output as the expression, not the value
+// The text half of U4.  Every row was a literal here before the unit: `1 + 2`
+// was 3, `-3` was 4294967293 in both scopes, `512.0 / 303.0` was already kept
+// (D46), `"a" + "b"` was "ab", `llChar(65)` was a one-character string literal
+// and `A + 1` was 4.
+//
+// The GLOBAL rows are the ones to watch, because SL's grammar for a global
+// initializer admits literals, names, aggregates and a leading minus and
+// NOTHING else (no parenthesis, no operator).  `integer gA = 3;` stays folded
+// because HoistNonConstGlobalInits constEvals anything that is not isConstant,
+// and `integer gN = -3;` is the one shape negatedGlobalLiteral lets through --
+// measured in live SL for U1, and re-screened with lslcomp for this unit.
+INPUT:
+	#pragma no-optimize
+	#pragma enhanced
+	$const A = 1 + 2;
+	$const N = -3;
+	$const K = (key)"abc";
+	$const D = 512.0 / 303.0;
+	$const S = "a" + "b";
+	$const C = llChar(65);
+	$const B = A + 1;
+	integer gA = A;
+	integer gN = N;
+	default {
+	    state_entry() {
+	        integer x = A;
+	        integer y = N;
+	        llOwnerSay((string)gA + (string)gN + (string)x + (string)y);
+	        llOwnerSay((string)K + (string)D + S + C + (string)B);
+	    }
+	}
+OUTPUT:
+	integer gA = 3;
+
+	integer gN = -3;
+
+	default {
+	    state_entry() {
+	        integer x = 1 + 2;
+	        integer y = -3;
+	        llOwnerSay((string)gA + (string)gN + (string)x + (string)y);
+	        llOwnerSay((string)((key)"abc") + (string)(512.0 / 303.0) + ("a" + "b") + llChar(65) + (string)(1 + 2 + 1));
+	    }
+	}
+
+
+NAME:	the optimized bytes of a $const are unchanged by keeping its expression
+// The other half of the same fixture, with the pragma off: constraint 1.1.  Note
+// the parentheses the printer adds around a substituted expression -- `(string)`
+// binds tighter than `+`, so `(string)(512.0 / 303.0)` above is not optional,
+// and #pragma verify-output (on for the whole suite) is what proves it re-parses.
+INPUT:
+	#pragma enhanced
+	$const A = 1 + 2;
+	$const N = -3;
+	$const K = (key)"abc";
+	$const D = 512.0 / 303.0;
+	$const S = "a" + "b";
+	$const C = llChar(65);
+	$const B = A + 1;
+	integer gA = A;
+	integer gN = N;
+	default {
+	    state_entry() {
+	        integer x = A;
+	        integer y = N;
+	        llOwnerSay((string)gA + (string)gN + (string)x + (string)y);
+	        llOwnerSay((string)K + (string)D + S + C + (string)B);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("3-33-3");
+	        llOwnerSay((string)((key)"abc") + "1.689769abA4");
+	    }
+	}
+
+
+NAME:	a stored $const expression means the same in every shape and every mode
+// The RESULT is the point: three legs -- unoptimized, optimized, and over the
+// re-parsed emitted text -- so the value has to survive with the fold on, with
+// the fold off, and through the printer.  One row per stored-expression shape:
+// arithmetic, a leading minus, a parenthesised literal, a typecast, a (key)
+// cast, a float with no float32 literal, a container with an unfoldable
+// component, a list, a foldable builtin call, a $const naming a $const, and a
+// $const used as a global initializer.
+INPUT:
+	#pragma enhanced
+	$const A = 1 + 2;
+	$const N = -3;
+	$const P = (5);
+	$const T = (integer)"7";
+	$const K = (key)"abc";
+	$const D = 512.0 / 303.0;
+	$const V = <1, 3 - 1, 3>;
+	$const L = [1 + 1, "a" + "b"];
+	$const C = llChar(65);
+	$const B = A + 1;
+	$const R = A;
+	integer g = A * 2;
+	vector  gv = V;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)A + " " + (string)N + " " + (string)P + " " + (string)T);
+	        llOwnerSay((string)K + " " + (string)D + " " + (string)B + " " + (string)R);
+	        llOwnerSay((string)V + " " + llList2String(L, 0) + llList2String(L, 1) + " " + C);
+	        llOwnerSay((string)g + " " + (string)gv);
+	    }
+	}
+RESULT:
+	3 -3 5 7
+	abc 1.689769 4 3
+	<1.00000, 2.00000, 3.00000> 2ab A
+	6 <1.00000, 2.00000, 3.00000>
+
+
+NAME:	a $const whose value has to be evaluated to know its KIND still works
+// constShape's reason for existing, and the three consumers that ask it.  Each
+// of these used to be handed a literal by the parser's constEval and now meets
+// the stored expression: newLValue's *Const arm (a const list or string used as
+// a slice base) switches on the node type, the slice-type resolution in
+// types_util.go does the same, and lookupConstComponent reads a component out of
+// the value.  Without the on-demand evaluation all three report
+// "E1052: not a variable" for a const that is perfectly usable -- measured, in
+// both modes.
+INPUT:
+	#pragma enhanced
+	$const L0 = [1, 2, 3];
+	$const L1 = L0;
+	$const T = "ab" + "cd";
+	$const V0 = <1, 2, 3>;
+	$const V1 = V0;
+	$const N = 5;
+	$const W = <N, 2, 3>;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)L1[1] + " " + T[0] + " " + (string)V1.y + " " + (string)W.x);
+	    }
+	}
+RESULT:
+	2 a 2.000000 5.000000
+
+
+NAME:	an unoptimized $enum keeps its start expression and derives the rest
+// The $enum half, as text.  `4 + 6` used to be gone by the time the tree
+// existed; the derived names were and still are synthesized literals.  The
+// declaration after the enum is C82's pin -- see test-enum.
+INPUT:
+	#pragma no-optimize
+	#pragma enhanced
+	$enum (
+		F1 = 4 + 6
+		F2
+	)
+	$enum (
+		G1
+		G2
+	)
+	integer after = 7;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)F1 + " " + (string)F2 + " " + (string)G1 + (string)G2 + " " + (string)after);
+	    }
+	}
+OUTPUT:
+	integer after = 7;
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(4 + 6) + " " + (string)11 + " " + (string)0 + (string)1 + " " + (string)after);
+	    }
+	}
+
+
+NAME:	a $enum start value is still refused when it is not a constant integer
+// E0010 has to fire on exactly what it fired on before, and only once: storing a
+// non-integer start would mistype the const and draw E3022 on top of E0010 about
+// an initializer already refused.  So the synthesized literal stands on the error
+// path and only the accepted start is kept.
+INPUT:
+	#pragma enhanced
+	$enum (
+		X = 1.5
+		Y
+	)
+ERROR:
+	E0010: enums must be constant integers

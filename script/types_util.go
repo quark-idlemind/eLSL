@@ -274,6 +274,40 @@ func constDeref(e Expression) Expression {
 	return e
 }
 
+// constShape returns what a $const holds in the form a consumer that switches
+// on the value's KIND needs: the evaluated value when it evaluates, and the
+// stored expression when it does not.
+//
+// P1/U4 made a $const store the expression the author wrote rather than the
+// value constEval derived from it, so a consumer asking "is this const a list"
+// or "which component is .x" now meets a *Binop, a *Typecast, a *Prefix or an
+// *LValue where the parser used to hand it a literal.  This is the
+// evaluate-on-demand half of that storage, and asking it is not optional for a
+// consumer whose answer is a KIND: `$const T = "ab" + "cd"; ... T[0]` resolves
+// its slice type from the value's node TYPE, and a *Binop is neither a *List nor
+// a *StringConstant however constant it is.  Measured: with the three call sites
+// reading .Value again, that slice, `$const L1 = L0; ... L1[1]` and
+// `$const V1 = V0; ... V1.y` are all E1052 "not a variable", in both modes.
+//
+// The fallback to the stored expression is what keeps a constant expression with
+// no VALUE usable, and it is the case the fallback at grammar.y's $const
+// productions was originally built for: a vector component with no float32
+// literal (D46) is still a component, and lookupConstComponent evaluates it at
+// double precision itself.
+//
+// It does not clone.  Every caller INSPECTS -- a type switch, a component read,
+// a GetType -- and none stores the result in the tree.  A caller that stores
+// must clone, which is what cloneExpr in ExpandConst and constDeref do.
+func constShape(c *Const) Expression {
+	if c == nil {
+		return nil
+	}
+	if v := constEval(c.Value); v != nil {
+		return v
+	}
+	return c.Value
+}
+
 func isConstant(v interface{}) bool {
 	switch t := v.(type) {
 	case *FloatConstant:
@@ -1360,7 +1394,11 @@ func (yy *yySymType) checkSlice(name interface{}) KeyWord {
 		case *VariableDecl:
 			kind = t.Type
 		case *Const:
-			switch t.Value.(type) {
+			// constShape, not t.Value: since P1/U4 a $const stores the
+			// expression, so `$const L1 = L0;` holds an *LValue and
+			// `$const T = "ab" + "cd";` a *Binop; only the evaluated value
+			// says LIST or STRING.
+			switch constShape(t).(type) {
 			case *List:
 				kind = LIST
 			case *StringConstant:
