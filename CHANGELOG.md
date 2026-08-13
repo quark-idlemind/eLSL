@@ -88,9 +88,23 @@ SL's own compiler, turned out to be wrong.
   output they emitted before -- verified over both corpora, 341 scripts, in both
   modes.
 
-  One shape is still normalized: a `%"..."` **formatted string** prints as the
-  expression it expands to, as it always has, because the scan lowers it to
-  several tokens and there is no single literal left to carry a spelling.
+  The two shapes the LEXER used to lower are kept whole as well.  A `%"..."`
+  **formatted string** was expanded during the scan into `("a" + (string)x +
+  "b")`, and under `#pragma escapes` a literal holding a **tab or CR escape**
+  (`"col\x09sep"`) was split around an `llChar(9)` call; either way `--pp`
+  printed the expansion, which is a translation and not a reformat.  Under
+  `--pp` the lexer no longer lowers them:
+
+  ```lsl
+  string s = %"a%{x}b";      string t = "col\x09sep";
+  ```
+
+  Both come back exactly as written, including a `%{...}` holding a nested
+  string literal or spanning two lines.  Every other mode emits the same
+  expansion it always did.  One thing to know when recompiling pretty-printed
+  output: `--pp` cannot write a `#pragma` line back, so a script using `#pragma
+  escapes` needs the pragma supplied again -- true of the escapes that stay
+  inside a literal too, and not new.
 
   A **raw newline**, a CRLF and a backslash continuation inside a string literal
   are kept as well.  They were normalized to `\n` when this landed, and see the
@@ -261,6 +275,15 @@ SL's own compiler, turned out to be wrong.
   have reached it, `--pp` keeping the author's literal, is in this same release.
   `--pp` now prints a multi-line string literal with the author's line breaks
   intact.  Every other mode is byte-for-byte unchanged over both corpora.
+
+  The scan learned one thing more when `--pp` stopped lowering a `%"..."`
+  formatted string, because such a literal can now be EMITTED and its quotes do
+  not come in pairs: in `%"a%{"p<newline>q"}c"` the quotes around the
+  interpolated literal flip a quote-counting scan, so the newline inside it was
+  read as a line start and the indentation went into that string's value -- the
+  same defect, one nesting level down, and found by testing for it.  The scan
+  now tracks a formatted string and its `%{...}` interpolations, and adds
+  nothing anywhere inside one.
 
 - **`-<1,2,3>` is a constant.**  Unary minus over a vector or rotation literal
   folds componentwise now.  The constant evaluators only ever negated a scalar,

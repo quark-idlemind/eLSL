@@ -151,9 +151,12 @@ and 4", it is; that is not a reason to move it.
 Item 10 -- the LEXER discarding spelling -- gets section 8.  Its rows are listed
 there with the decision each one needed.  **This plan did not make those
 decisions**; the maintainer did, after the eight units above, and section 8
-records what each row became.  Five of the six rows are done, one stays lost for
-a reason the entry did not have, and one (an escape that lowers to `llChar`) is
-still open.
+records what each row became.  All six rows are now done: five landed with the
+source-excerpt field on 2026-08-13, and the last -- an escape that lowers to a
+runtime `llChar`, together with the `%"..."` formatted string it shares its shape
+with -- landed the same day, once it was seen that the literal "becomes an
+expression" only because the LEXER lowers it, which under `--pp` it has no
+business doing.
 
 ---
 
@@ -1541,11 +1544,17 @@ or `types.go` and commit the regenerated files with the change.
 
 ---
 
-## 8. PHASE L: the lexer discards spelling (item 10) -- DONE except one row
+## 8. PHASE L: the lexer discards spelling (item 10) -- DONE
 
 **Done 2026-08-13.**  The entry below is kept as written, with a State column
 saying what each row became; the reasoning that was right at the time is worth
 more than a rewrite.
+
+The last row closed later the same day, and it is the one worth reading twice:
+it was recorded as unfixable because the literal "becomes an expression", and
+that is true only because the LEXER lowers it.  Under `--pp` the compiler is not
+lowering, so the lexer must not lower either.  See `yyLex.ppWholeLiteral` and
+`Documentation/OptimizerSafety.md` section 32.
 
 This was a phase, not a unit.  Every row is value-preserving and
 source-destroying, all of it happens before an AST exists, and each row needed
@@ -1571,7 +1580,7 @@ three scanners and the numeric ones too; neither string scanner needed a line.
 | raw NEWLINE -> `\n` in a string literal | **DONE, in `--pp` only** -- it was accepted for one release, on the reasoning below, and C85 removed the reason | the acceptance was never about SL: it was that the emitter indents a nested body by prefixing every line of the rendered text (`pborman/indent`), which is blind to string literals, so a raw newline came back with the block's indentation inserted into the string, and `verify-output` does not catch it.  Making the indenter literal-aware was named here as the real repair and is what happened -- `layout.indentCode` skips literal interiors.  A raw LF, a CRLF and a backslash continuation all reach `--pp` as the author's bytes |
 | raw CR | **DONE** -- kept | `normalizeLineEndings` folds it and `crmap` records it; the capture undoes the fold, so a lone CR reaches `--pp` as the source's own byte.  A CRLF carries an LF and took the row above until C85; it is now kept whole |
 | backquoted strings: `` `text` `` becomes `"text"` unconditionally | **DONE** -- the backquotes survive | not a distinct node and not a flag: the excerpt INCLUDES the quotes, so the form is carried by the same field as everything else |
-| escape expansion `\OOO`, `\xXX`, `\uXXXX`, `\UXXXXXXXX` under `#pragma escapes` | **DONE for the literal ones; the `llChar` ones remain OPEN** | an escape that stays inside the literal keeps its written form.  An escape that lowers to a runtime `llChar` part (`llCharPart`) turns the literal into an EXPRESSION, so there is no single node to hang the text on and the tokens are synthesized (`token.synth`).  That is the one row still open, and it is the same shape as the `%"..."` formatted string, which `--pp` has always lost |
+| escape expansion `\OOO`, `\xXX`, `\uXXXX`, `\UXXXXXXXX` under `#pragma escapes` | **DONE** -- the literal ones with the field, the `llChar` ones by not lowering | an escape that stays inside the literal keeps its written form.  An escape that lowers to a runtime `llChar` part (`llCharPart`) turns the literal into an EXPRESSION, so there is no single node to hang the text on and the tokens are synthesized (`token.synth`).  That was recorded as the one row still open, together with the `%"..."` formatted string it shares its shape with.  Both are closed by the observation that the expression is the LEXER's doing: under `--pp` the scan still runs (it is what finds the literal's end) and its parts are DISCARDED, and one ordinary token -- not a pushed, `synth` one -- carries the whole literal to the parser.  `%"a%{"b"}c"` and `"a\x09b"` now print back as written |
 
 Note the asymmetry that made this a phase of its own: the raw-whitespace row was
 accepted as a permanent loss, while a named constant being substituted away

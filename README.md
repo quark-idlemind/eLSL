@@ -236,7 +236,8 @@ elslc --decode widget.out.lsl                  # prints the original eLSL
 back in the spelling the source used.  A hex, octal or binary integer stays in
 its base; a float keeps its leading dot, trailing dot or exponent; a backquoted
 string stays backquoted; an escape stays unexpanded; a raw tab stays a raw tab;
-a string literal that spans lines keeps the line breaks the author typed:
+a string literal that spans lines keeps the line breaks the author typed; and a
+`%"..."` formatted string stays a formatted string:
 
 ```lsl
 integer chan = 0x80000;    float scale = 1.6;    string s = `hello`;
@@ -249,9 +250,19 @@ The spelling is dropped at the start of translation, so it reaches `--pp` and
 nothing else -- `--noopt`, `--std` and the default optimizing compile all emit
 the normalized form they always emitted, byte for byte.
 
-One thing is still normalized: a `%"..."` **formatted string** is printed as the
-expression it expands to, as it always has been, because it is lowered to several
-tokens during the scan and there is no single literal left to hang a spelling on.
+The two shapes the lexer used to LOWER -- a `%"..."` formatted string, expanded
+into `("a" + (string)x + "b")` during the scan, and (under `#pragma escapes`) a
+tab or CR escape, split around an `llChar(9)` call -- are kept whole too:
+
+```lsl
+string s = %"a%{x}b";      string t = "col\x09sep";
+```
+
+`--pp` prints both back as written; every other mode still emits the expansion,
+which is what SL has to be given.  Note that `--pp` cannot write a `#pragma`
+line back (a directive is not code), so pretty-printed output that uses
+`#pragma escapes` needs the pragma supplied again when it is recompiled -- as it
+always has for the escapes that stay inside a literal.
 
 ### Viewer Integration
 

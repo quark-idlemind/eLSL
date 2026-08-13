@@ -1033,16 +1033,31 @@ func (x *yyLex) lastCR() byte {
 // the refusal is gone with the defect it guarded, and a raw newline round-trips
 // through --pp exactly as a raw tab already did.
 func (t *token) setSourceText(x *yyLex, start int, startData []byte) {
-	if t.synth || t.text != "" || !sameBuffer(startData, x.data) {
+	if t.synth || t.text != "" {
 		return
 	}
+	if src, ok := x.sourceExcerpt(start, startData); ok {
+		t.text = src
+	}
+}
+
+// sourceExcerpt is the body of setSourceText: it returns x.data[start:x.i] with
+// the CR fold undone, and reports false for a range that is not the caller's
+// source (a changed input frame, or an index outside the buffer -- see
+// setSourceText for what those mean).
+//
+// It is separate because a scanner that LOWERS a literal needs the same excerpt
+// before nextToken1's defer can stamp it: see ppWholeLiteral.
+func (x *yyLex) sourceExcerpt(start int, startData []byte) (string, bool) {
+	if !sameBuffer(startData, x.data) {
+		return "", false
+	}
 	if start < 0 || x.i < start || x.i > len(x.data) {
-		return
+		return "", false
 	}
 	src := x.data[start:x.i]
 	if x.crmap == nil {
-		t.text = string(src)
-		return
+		return string(src), true
 	}
 	var b strings.Builder
 	b.Grow(len(src))
@@ -1058,7 +1073,58 @@ func (t *token) setSourceText(x *yyLex, start int, startData []byte) {
 			b.WriteByte('\n')
 		}
 	}
-	t.text = b.String()
+	return b.String(), true
+}
+
+// ppWholeLiteral is what a lowering literal scanner returns under #pragma
+// pretty-print instead of pushing an expansion: one ordinary STRING_CONSTANT
+// token spanning the literal exactly as it was written, from the token's first
+// byte (start) to the cursor.  It returns nil in every other mode, and nil when
+// the excerpt cannot be trusted, in which case the caller lowers as before.
+//
+// UNDER --pp THE COMPILER IS NOT LOWERING, SO THE LEXER MUST NOT LOWER EITHER.
+// Two literals used to stop being literals in the scanner: a formatted string
+// `%"a%{x}b"`, expanded into the token stream `( "a" + (string)( x ) + "b" )`,
+// and -- under #pragma escapes -- a literal holding a tab or CR escape, split
+// around an `llChar(9)` call (see llCharPart).  Both then printed as their
+// expansion, which is a translation, not a reformat.  Keeping them whole is the
+// last row of script/plans/p1-faithful-ast.md section 8, and it is only
+// possible because the parts are DISCARDED here: the scan that produced them
+// still runs, because that scan is what finds the literal's true end.
+//
+// The token is NOT delivered through x.pushedTokens, deliberately.  A token
+// handed out of there is marked synth, which suppresses the source-text stamp
+// (see token.synth); returning an ordinary token through the normal path is
+// what lets nextToken1's defer stamp it for free.  The stamp is set here as
+// well so that a caller does not depend on which frame does it, and because
+// setSourceText declines a token that already carries a text.
+//
+// Val (the token's s, which becomes StringConstant.Val) is deliberately the
+// SOURCE EXCERPT and not a reconstruction of the string's value.  Nothing under
+// --pp reads it -- nothing type-checks, nothing folds, and StringConstant.String
+// returns Text -- so the choice is only about what happens if such a node ever
+// escaped --pp into a real compile.  A value that spelled itself `%"a%{x}b"`
+// fails LOUDLY there: it prints the literal `%"a%{x}b"` and the verify-output
+// re-parse rejects it.  A plausible reconstruction ("ab", say) would ship a
+// quietly wrong string instead.
+//
+// WHEN THE PRAGMA IS READ, since it decides per literal: here, as the literal is
+// SCANNED.  --pp sets it in LSLParse.Parse before lex.parse() runs, so on the
+// flag path -- the only way most users reach pretty-print -- it is in force for
+// the whole file and there is nothing to think about.  A `#pragma pretty-print`
+// written INSIDE the file affects only the literals after it: one above it
+// lowers, and the pretty-print then shows its expansion.  That is exactly how
+// `#pragma escapes` already behaves, and for the same reason.  The pragma must
+// precede the first formatted string.  Measured, not assumed.
+func (x *yyLex) ppWholeLiteral(start int, startData []byte) *token {
+	if !x.pragmas["pretty-print"] {
+		return nil
+	}
+	text, ok := x.sourceExcerpt(start, startData)
+	if !ok {
+		return nil
+	}
+	return &token{kind: STRING_CONSTANT, s: text, text: text}
 }
 
 // sameBuffer reports whether two input buffers are the same slice.  Identity,
@@ -1485,7 +1551,15 @@ type part struct {
 	t []*token
 }
 
-func (x *yyLex) getFormatted(lit bool) {
+// getFormatted lexes a formatted string -- `%"..."` (lit false) or the
+// backquoted form (lit true), the `%` and the opening quote already consumed --
+// and lowers it into the token stream that spells its expansion, via addParts.
+// start and startData are nextToken1's capture of where the token began, used
+// only under #pragma pretty-print: there the parts are discarded and the whole
+// literal is returned as ONE token, which the caller hands to the parser in
+// place of the expansion.  See ppWholeLiteral.  Every other mode gets nil back
+// and reads the pushed tokens exactly as before.
+func (x *yyLex) getFormatted(lit bool, start int, startData []byte) (whole *token) {
 
 	var parts []part
 	var errString string
@@ -1494,6 +1568,12 @@ func (x *yyLex) getFormatted(lit bool) {
 			return
 		}
 		if errString == "" {
+			// The scan above found the literal's end -- including a %{...}
+			// interpolation holding braces or a nested string -- which is the
+			// only reason it runs under --pp at all.  What it BUILT is dropped.
+			if whole = x.ppWholeLiteral(start, startData); whole != nil {
+				return
+			}
 			x.addParts(parts)
 			return
 		}
@@ -2072,14 +2152,18 @@ func (x *yyLex) nextToken1() (t *token) {
 					return &token{kind: bad, err: "formatted strings not allowed in standard mode"}
 				}
 				x.get()
-				x.getFormatted(true)
+				if t := x.getFormatted(true, start, startData); t != nil {
+					return t
+				}
 				return x.nextToken1()
 			case quote:
 				if x.standard() {
 					return &token{kind: bad, err: "formatted strings not allowed in standard mode"}
 				}
 				x.get()
-				x.getFormatted(false)
+				if t := x.getFormatted(false, start, startData); t != nil {
+					return t
+				}
 				return x.nextToken1()
 			default:
 				return &token{kind: b}
@@ -2206,7 +2290,7 @@ func (x *yyLex) nextToken1() (t *token) {
 			x.unget()
 			return x.getNumber()
 		case quote:
-			if t := x.getString(); t != nil {
+			if t := x.getString(start, startData); t != nil {
 				return t
 			}
 			// A tab/CR escape lowered the literal into pushed tokens.
@@ -2520,7 +2604,11 @@ func (x *yyLex) llCharPart(r rune) part {
 // pushing the tokens and the caller re-enters the token loop.  A RAW CR is a
 // different matter: it stays in the literal, as the byte the source held, which
 // is what SL does with it (C56, literalLineEnding).
-func (x *yyLex) getString() *token {
+//
+// Under #pragma pretty-print the lowering does not happen: start and startData
+// are nextToken1's capture of where the token began, and the literal comes back
+// whole, escape and all.  See ppWholeLiteral.
+func (x *yyLex) getString(start int, startData []byte) *token {
 	var s strings.Builder
 	var parts []part
 	for {
@@ -2531,6 +2619,11 @@ func (x *yyLex) getString() *token {
 		case b == quote:
 			if parts == nil {
 				return &token{kind: STRING_CONSTANT, s: s.String()}
+			}
+			// A tab/CR escape asked for an llChar part.  Under --pp the
+			// literal stays a literal instead; the parts are dropped.
+			if t := x.ppWholeLiteral(start, startData); t != nil {
+				return t
 			}
 			if s.Len() > 0 {
 				parts = append(parts, part{s: s.String()})

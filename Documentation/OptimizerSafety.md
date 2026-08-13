@@ -5567,7 +5567,71 @@ clone a literal.  A walk answers for the tree that exists.
     frame that pops one is not the frame that scanned it -- the outer frame's
     defer would otherwise stamp the first pushed token with the whole `%"..."`
     literal that produced it.  `token.synth`, set where the token is handed out
-    of `pushedTokens`, is what stops it.
+    of `pushedTokens`, is what stops it.  It is still what stops it: the `--pp`
+    path below does not push at all, precisely so that the stamp applies.
+
+### The lexer stops LOWERING under `--pp` too (2026-08-13)
+
+The section above closed every row of the plan's item 10 except one, recorded
+there as unfixable: the two literals the LEXER turns into expressions.  A
+`%"a%{x}b"` is expanded by `getFormatted`/`addParts` into the token stream
+`( "a" + (string)( x ) + "b" )`, and under `#pragma escapes` a literal holding a
+tab or CR escape is split around an `llChar(9)` call (`llCharPart`).  Neither
+has a single node to carry a spelling, so `--pp` printed the expansion.
+
+It only becomes an expression because the lexer lowers it, and **under `--pp`
+the compiler is not lowering, so the lexer must not lower either.**
+`yyLex.ppWholeLiteral` returns one ordinary `STRING_CONSTANT` token spanning the
+literal, and the two scanners return it in place of pushing an expansion.  The
+guarantee is unchanged and for the same reason: the node's `Text` is dropped by
+`ClearSourceText` at `Translate`'s entry, which `--pp` returns before, so no
+other mode can see one of these tokens at all.
+
+Four things make it safe rather than merely faithful:
+
+  - **The lowering SCAN still runs**; only its result is discarded.  That scan is
+    what finds the literal's true end -- a `%{...}` interpolation is parsed with
+    recursive `nextToken1` calls that match braces, so an interpolation holding
+    `"}"` or a nested literal ends where the author ended it and not at the first
+    quote.  A second end-finder written for `--pp` would be a second thing to get
+    wrong.  `x.inFormat` still guards nesting, and every diagnostic
+    (`format strings do not nest`, `unterminated string 1`) is issued from the
+    same place with the same text.
+  - **The token is NOT pushed.**  Returning it through `nextToken1`'s normal
+    return is what lets the existing `setSourceText` defer stamp it; a token
+    handed out of `pushedTokens` is marked `synth` exactly to suppress that.
+  - **`Val` is the SOURCE EXCERPT, not a reconstruction.**  Nothing under `--pp`
+    reads it (nothing type-checks, nothing folds, `StringConstant.String` returns
+    `Text`), so the only thing the choice decides is what happens if such a node
+    ever escaped into a real compile.  A value spelling itself `%"a%{x}b"` prints
+    that and fails the verify-output re-parse LOUDLY; a plausible reconstruction
+    would ship a quietly wrong string.
+  - **The excerpt is refused rather than guessed.**  `ppWholeLiteral` shares
+    `sourceExcerpt` with `setSourceText`, so a changed input frame gives up the
+    whole idea and the scanner lowers as it always did.
+
+What would make it invalid:
+
+  - **An indenter that cannot see a FORMATTED string.**  C85 again, one level
+    down, and it was live: in `%"a%{"p<LF>q"}c"` the quotes around the
+    interpolated literal flip a quote-counting scan, so the newline inside it was
+    classified as code and the block's indentation went into that string's VALUE
+    -- valid LSL, invisible to verify-output, and reachable only now that such a
+    token is emitted.  `layout.indentCode` is a STACK now: it tracks `%"` and
+    `` %` ``, their `%{...}` interpolations, and the literals inside those, and
+    adds nothing anywhere inside one.  Losing an indent inside an interpolation
+    is the harmless direction and is what happens.
+  - **Reading the pragma too late.**  `x.pragmas["pretty-print"]` is read when
+    the literal is SCANNED.  `--pp` sets it before the parse, so the flag is
+    always in force; a `#pragma pretty-print` written inside the file only
+    affects literals after it, exactly as `#pragma escapes` does.  A format
+    string ahead of the pragma lowers, and the pretty-print is then of the
+    expansion -- the pragma must precede the first one.
+  - **Letting the parser fold one.**  A `StringConstant` carrying a `Text` is
+    only faithful while nothing rewrites it.  `doBinop` no longer folds (P1/U7),
+    which is what makes `%"a%{x}b" + "c"` safe; a parse-time fold reintroduced
+    over string operands would concatenate the VALUES and emit the two source
+    excerpts glued together.
 
 ### What this reverses, deliberately
 

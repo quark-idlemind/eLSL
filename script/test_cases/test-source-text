@@ -225,6 +225,185 @@ OUTPUT:
 	}
 
 
+NAME:	pretty-print keeps the formatted string the author wrote
+// The row section 8 of the P1 plan recorded as unfixable, "the literal becomes
+// an expression": a `%"..."` was expanded IN THE LEXER into the token stream
+// `( "a" + (string)( x ) + "b" )`, so by the time a node existed there was no
+// literal left to hang a spelling on.  It only became an expression because the
+// lexer lowered it, and under --pp the compiler is not lowering -- so the lexer
+// no longer does either (ppWholeLiteral).  The scan still runs, because it is
+// what finds the literal's true END; its parts are discarded.
+//
+// `brace` is why that scan cannot be replaced by a search for the closing
+// quote: the interpolation holds a string whose content is a `}`, and only
+// getFormatted's recursive nextToken1 loop gets the end right.  `nest` is the
+// same hazard one level down for the EMITTER -- the quotes around an
+// interpolated literal flip a naive quote-parity scan, which is what
+// layout.indentCode had to learn (see ppformat_test.go, where the bytes and the
+// nesting depth are pinned; this file's comparison collapses whitespace).
+//
+// --pp forces verify-output on, so each line here has also been re-parsed: a
+// `%"..."` that printed back wrong would fail the compile rather than ship.
+INPUT:
+	#pragma pretty-print
+	#pragma enhanced
+	default {
+	    state_entry() {
+	        integer x = 3;
+	        string plain = %"a%{x}b";
+	        string nest = %"a%{"b"}c";
+	        string brace = %"a%{"}"}c";
+	        string quoted = %`a%{x}b`;
+	        string empty = %"%{x}";
+	        llOwnerSay(plain + nest + brace + quoted + empty);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = 3;
+	        string plain = %"a%{x}b";
+	        string nest = %"a%{"b"}c";
+	        string brace = %"a%{"}"}c";
+	        string quoted = %`a%{x}b`;
+	        string empty = %"%{x}";
+	        llOwnerSay(plain + nest + brace + quoted + empty);
+	    }
+	}
+
+
+NAME:	a compile still lowers a formatted string
+// The negative control, on the same five literals: the lexer's expansion is
+// unconditional everywhere except --pp, and this is the shape it produces.
+// `empty` is the one-part case addParts special-cases -- no parentheses and no
+// concatenation -- and `quoted` shows the backquoted form lowering to exactly
+// what the double-quoted one does.
+INPUT:
+	#pragma no-optimize
+	#pragma enhanced
+	default {
+	    state_entry() {
+	        integer x = 3;
+	        string plain = %"a%{x}b";
+	        string nest = %"a%{"b"}c";
+	        string brace = %"a%{"}"}c";
+	        string quoted = %`a%{x}b`;
+	        string empty = %"%{x}";
+	        llOwnerSay(plain + nest + brace + quoted + empty);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer x = 3;
+	        string plain = ("a" + (string)x + "b");
+	        string nest = ("a" + (string)"b" + "c");
+	        string brace = ("a" + (string)"}" + "c");
+	        string quoted = ("a" + (string)x + "b");
+	        string empty = (string)x;
+	        llOwnerSay(plain + nest + brace + quoted + empty);
+	    }
+	}
+
+
+NAME:	pretty-print keeps an escape that would need llChar
+// The other half of the same row.  Under #pragma escapes an escape naming a TAB
+// or a CR has no literal spelling elslc will write on the author's behalf (see
+// stringEscape and stringLiteralSafe), so the scanner split the literal around
+// an `llChar(9)` call -- again turning a literal into an expression, again in
+// the lexer.  Under --pp it stays the literal the author wrote.
+//
+// Both runtime characters in all four intro forms, which is every shape
+// stringEscape can return a runtimeChar from: `\NNN`, `\xNN`, `\uNNNN`,
+// `\UNNNNNNNN`.  `mixed` is the shape with no ordinary text of its own -- the
+// old lowering had nothing but llChar parts to concatenate -- and its `%` is
+// there to be sure a per cent inside a literal is not read as the start of a
+// formatted string, by the lexer or by the indenter.
+INPUT:
+	#pragma pretty-print
+	#pragma enhanced
+	#pragma escapes
+	default {
+	    state_entry() {
+	        string hexTab = "a\x09b";
+	        string hexCR = "a\x0Db";
+	        string octTab = "a\011b";
+	        string uniTab = "a\u0009b";
+	        string uniCR = "a\U0000000Db";
+	        string mixed = "\x09%\x0D";
+	        llOwnerSay(hexTab + hexCR + octTab + uniTab + uniCR + mixed);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string hexTab = "a\x09b";
+	        string hexCR = "a\x0Db";
+	        string octTab = "a\011b";
+	        string uniTab = "a\u0009b";
+	        string uniCR = "a\U0000000Db";
+	        string mixed = "\x09%\x0D";
+	        llOwnerSay(hexTab + hexCR + octTab + uniTab + uniCR + mixed);
+	    }
+	}
+
+
+NAME:	a compile still lowers a tab or CR escape into llChar
+// The negative control for the escapes half.  Note that this is NOT the same
+// output as the pretty-printed text re-compiled: the pretty-printer does not
+// emit `#pragma escapes` (it cannot -- a directive is not code), so recompiling
+// --pp output means supplying the pragma again.  That is a pre-existing
+// property of the escapes feature, not of this row: an escape that stays inside
+// the literal, like the `\101` case above, has always printed back needing the
+// same pragma to mean the same thing.
+INPUT:
+	#pragma no-optimize
+	#pragma enhanced
+	#pragma escapes
+	default {
+	    state_entry() {
+	        string hexTab = "a\x09b";
+	        string hexCR = "a\x0Db";
+	        string octTab = "a\011b";
+	        string uniTab = "a\u0009b";
+	        string uniCR = "a\U0000000Db";
+	        string mixed = "\x09%\x0D";
+	        llOwnerSay(hexTab + hexCR + octTab + uniTab + uniCR + mixed);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        string hexTab = ("a" + (string)llChar(9) + "b");
+	        string hexCR = ("a" + (string)llChar(13) + "b");
+	        string octTab = ("a" + (string)llChar(9) + "b");
+	        string uniTab = ("a" + (string)llChar(9) + "b");
+	        string uniCR = ("a" + (string)llChar(13) + "b");
+	        string mixed = ((string)llChar(9) + "%" + (string)llChar(13));
+	        llOwnerSay(hexTab + hexCR + octTab + uniTab + uniCR + mixed);
+	    }
+	}
+
+
+NAME:	a formatted string still does not nest under pretty-print
+// x.inFormat is set and cleared around the scan, and --pp keeps the scan -- it
+// discards only what the scan BUILT -- so the rule and its wording are
+// untouched.  A pp path that had skipped the scan would have lost both.
+// ppformat_test.go covers the unterminated diagnostics beside this one, in both
+// modes.
+INPUT:
+	#pragma pretty-print
+	#pragma enhanced
+	default {
+	    state_entry() {
+	        string bad = %"a%{ %"b%{1}c" }d";
+	        llOwnerSay(bad);
+	    }
+	}
+ERROR:
+	format strings do not nest
+
+
 NAME:	a stencil body's spelling never reaches the stamped clone
 // The bug this pass was written twice for.  Stencil, StencilFormal and
 // StencilInstantiation are EmptyWalk nodes -- the generated `func (*Stencil)

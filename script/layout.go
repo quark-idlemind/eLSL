@@ -100,10 +100,13 @@ func (l emitLayout) indented(v interface{}) string {
 // byte-identical across this change -- and are why the boundaries are spelled
 // out here rather than described as "the same idea".
 //
-// The scan has three states and tracks exactly what the emitter can write:
+// The scan tracks exactly what the emitter can write.  It is a STACK rather
+// than a single state, because a formatted string nests: the prefix goes in
+// only when the stack is empty, which is the old `code` state by another name.
 //
-//   - code: `"` opens a quoted literal, a backquote opens a format literal, and
-//     a '\n' is layout, so the next line gets the prefix.
+//   - code (empty stack): `"` opens a quoted literal, a backquote opens a
+//     backquoted one, `%"` or a `%` and a backquote opens a FORMATTED string,
+//     and a '\n' is layout, so the next line gets the prefix.
 //   - inside `"..."`: a backslash escapes the NEXT byte, whatever it is, so
 //     `"a\"b"` does not end at the middle quote and `"a\\"` does; `"` ends it.
 //     Consuming the escaped byte is what makes a backslash-continuation
@@ -111,9 +114,32 @@ func (l emitLayout) indented(v interface{}) string {
 //   - inside a backquoted literal: there are NO escapes (getStringLit treats a
 //     backslash as data and terminates only on a backquote), so a backquote and
 //     nothing else ends it.
+//   - inside a formatted string: the same escape rule as the literal of that
+//     quote (getFormatted's lit flag), the matching quote ends it, and `%{`
+//     opens an interpolation.
+//   - inside an interpolation: `}` closes it, `{` opens a nested brace that a
+//     `}` closes first, and a literal inside it is scanned as a literal.
+//
+// The formatted-string states are what --pp needs and what nothing else can
+// produce: since 2026-08-13 the lexer hands a `%"..."` to the parser WHOLE
+// under #pragma pretty-print (ppWholeLiteral) instead of lowering it, so the
+// emitter can now write one.  Quote-counting alone gets it wrong the dangerous
+// way: in `%"a%{"b"}c"` the quotes around the interpolated `"b"` FLIP the
+// parity, so a raw newline between them was classified as code and the indent
+// went into the inner literal's value -- C85 again, with the same silence from
+// verify-output, and this is where it was found.  A newline inside an
+// interpolation now loses its indentation instead, which is the harmless
+// direction.
 //
 // A raw tab and a raw CR are ordinary bytes in every state; neither starts a
 // line, so neither has ever needed a rule here.
+//
+// A `%` that is MODULO is not a false start: `a % "x"` has the space the
+// emitter writes between operands, and even squeezed to `a%"x"` the scan ends
+// the run at the same closing quote a quote-counting scan would, so the corpus
+// is unaffected either way.  Such a program is a type error in any case -- LSL
+// has no string modulo -- and the worst a mis-start can do here is lose an
+// indent, never write one into a value.
 //
 // WHY THIS IS IDEMPOTENT, which it must be: indented runs once per nesting
 // level, so text that reaches it at depth N has already been through it at
@@ -144,42 +170,87 @@ func indentCode(prefix, text string) string {
 		return text
 	}
 	const (
-		code = iota
-		inQuote
+		inQuote = iota
 		inBackquote
+		inFormatQuote
+		inFormatBackquote
+		inInterp
 	)
 	var b strings.Builder
 	b.Grow(len(text) + len(prefix))
 	b.WriteString(prefix)
-	state := code
+	// stack is empty in the code state; see the comment above.
+	var stack []int
+	push := func(s int) { stack = append(stack, s) }
+	pop := func() { stack = stack[:len(stack)-1] }
+	state := func() int {
+		if len(stack) == 0 {
+			return -1
+		}
+		return stack[len(stack)-1]
+	}
+	// eat consumes the byte after text[i] as data, for a backslash escape and
+	// for the second byte of a `%"` or `%{` opener.
+	eat := func(i *int) {
+		if *i+1 >= len(text) {
+			return
+		}
+		*i++
+		b.WriteByte(text[*i])
+	}
 	for i := 0; i < len(text); i++ {
 		c := text[i]
 		b.WriteByte(c)
-		switch state {
-		case code:
+		switch state() {
+		case -1, inInterp:
 			switch c {
 			case '"':
-				state = inQuote
+				push(inQuote)
 			case '`':
-				state = inBackquote
+				push(inBackquote)
+			case '%':
+				switch {
+				case i+1 < len(text) && text[i+1] == '"':
+					eat(&i)
+					push(inFormatQuote)
+				case i+1 < len(text) && text[i+1] == '`':
+					eat(&i)
+					push(inFormatBackquote)
+				}
+			case '{':
+				if state() == inInterp {
+					push(inInterp)
+				}
+			case '}':
+				if state() == inInterp {
+					pop()
+				}
 			case '\n':
-				if i != len(text)-1 {
+				if len(stack) == 0 && i != len(text)-1 {
 					b.WriteString(prefix)
 				}
 			}
-		case inQuote:
+		case inQuote, inFormatQuote:
 			switch c {
 			case '\\':
-				if i+1 < len(text) {
-					i++
-					b.WriteByte(text[i])
-				}
+				eat(&i)
 			case '"':
-				state = code
+				pop()
+			case '%':
+				if state() == inFormatQuote && i+1 < len(text) && text[i+1] == '{' {
+					eat(&i)
+					push(inInterp)
+				}
 			}
-		case inBackquote:
-			if c == '`' {
-				state = code
+		case inBackquote, inFormatBackquote:
+			switch c {
+			case '`':
+				pop()
+			case '%':
+				if state() == inFormatBackquote && i+1 < len(text) && text[i+1] == '{' {
+					eat(&i)
+					push(inInterp)
+				}
 			}
 		}
 	}
