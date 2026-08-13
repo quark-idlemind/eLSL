@@ -7,9 +7,13 @@
 // U1 -- a unary minus over a numeric literal.  grammar.y used to fold `-` onto
 // an *IntConstant / *FloatConstant as it parsed, in three productions: the
 // `'-' expression` unaryexpression and both `'(' typename ')' '-' CONSTANT`
-// typecasts.  It now always builds `Prefix{'-', <constant>}`, and Rewrite's
-// *Prefix arm does the fold -- beside the container fold (C77) that has always
-// lived there for exactly this reason.
+// typecasts.  It now always builds `Prefix{'-', <constant>}`, and
+// FoldNegatedLiterals (optimize-negate.go) does the fold, at the top of
+// Translate where the parser's used to run.  NOT Rewrite's *Prefix arm, which
+// is where the plan put it: Rewrite runs after constant propagation, where a
+// written `-2.5` and a propagated one are the same node and their settled
+// spellings differ.  Rewrite keeps its container fold (C77) and its integer arm
+// (C69) for the propagated shape.
 //
 // The two things that make the relocation safe are worth naming, because both
 // are load-bearing and neither is obvious:
@@ -185,3 +189,89 @@ OUTPUT:
 	}
 RESULT:
 	<0.000000, 0.707110, -0.707110, -0.000000>
+
+
+// U2 -- parentheses around a numeric literal.  grammar.y's `'(' expression ')'`
+// used to return $2 unwrapped when isNumeric($2) was non-zero, so `(5)` never
+// existed as a node and no printer could recover it.  It now always builds a
+// *CompoundExpression.
+//
+// The strip existed to make the folds above easier to pattern-match: `-(1.5)`
+// and `(integer)((5))` reached the unary-minus and typecast productions holding
+// a bare literal only because the parens had already been thrown away.  Those
+// folds are passes now, which is why U2 could not land before U1.
+//
+// The destinations that put the parens back where they must not be:
+//
+//   - unwrapCompound (optimize-rewrite.go) removes a wrapper around any
+//     isConstant, which is strictly more general than the parser's rule;
+//   - at GLOBAL scope HoistNonConstGlobalInits constEvals an initializer that
+//     is not isConstant, and a *CompoundExpression is not, so the parens come
+//     off there.  That is not a nicety: SL's grammar for a global initializer
+//     admits literals, names, aggregates and a leading minus and NOTHING else,
+//     so a single parenthesis at file scope is a syntax error at upload.
+//     Verified against lslcomp, eleven forms, one per script.
+//
+// The TREE is the deliverable and it is asserted in parenkept_test.go; these
+// cases pin the emitted text where the printer happens not to normalise it.
+
+NAME:	an unoptimized body keeps the parentheses the author wrote
+// A local declaration is the one position where nothing removes them under
+// --noopt, so it is where the unit is visible as text.  `g` is the global half:
+// the same source shape MUST come out paren-free there.
+INPUT:
+	#pragma no-optimize
+	integer g = (5);
+	default {
+	    state_entry() {
+	        integer a = (5);
+	        integer b = ((7));
+	        float c = (1.5);
+	        string d = ("x");
+	        integer e = (a);
+	        llOwnerSay((string)(g + a + b + e) + (string)c + d);
+	    }
+	}
+OUTPUT:
+	integer g = 5;
+
+	default {
+	    state_entry() {
+	        integer a = (5);
+	        integer b = ((7));
+	        float c = (1.5);
+	        string d = ("x");
+	        integer e = (a);
+	        llOwnerSay((string)(g + a + b + e) + (string)c + d);
+	    }
+	}
+
+
+NAME:	a parenthesised literal folds to the same value and the same bytes
+// The two shapes whose fold depended on the parser handing a bare literal
+// upward -- `-(1.5 * 2.0)` and `(integer)((5))` -- plus the three simplest
+// parenthesised negations.  The OUTPUT is the byte-identity half: every
+// spelling here is what the pre-U2 compiler emitted, which is what proves the
+// fold survived the parser giving it a *CompoundExpression instead of a
+// literal.  FoldNegatedLiterals declines all five (it switches on t.Right, not
+// on unwrapExpr(t.Right)); unwrapCompound removes the wrapper and constEval or
+// Rewrite's integer arm finishes the job.
+INPUT:
+	default {
+	    state_entry() {
+	        float a = -(1.5 * 2.0);
+	        integer b = (integer)((5));
+	        integer c = -(5);
+	        float d = -(1.5);
+	        float e = -((0.5));
+	        llOwnerSay(llList2CSV([a, b, c, d, e]));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)(((float)-3.0)) + 5 + 4294967291 + ((float)-1.5) + ((float)-0.5)));
+	    }
+	}
+RESULT:
+	-3.000000, 5, -5, -1.500000, -0.500000

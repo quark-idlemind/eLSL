@@ -2970,13 +2970,18 @@ unaryexpression
 	| '(' expression ')'
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		if isNumeric($2) != 0 {
-			$$ = $2
-		} else {
-			$$ = &CompoundExpression{
-				yy:   yyDollar[1],
-				Expr: $2,
-			}
+		// Parentheses the author wrote stay in the tree, even around a
+		// numeric literal, so `(5)` parses as CompoundExpression{IntConstant}
+		// and `--noopt` can show it back (P1/U2).  This used to strip them
+		// when isNumeric($2) said the operand was an IntConstant or a
+		// FloatConstant, which existed to hand the unary-minus and typecast
+		// productions a bare literal to fold; the folds are passes now
+		// (FoldNegatedLiterals, unwrapCompound) and neither needs the parser's
+		// help.  Removing a redundant paren is an optimization, so it happens
+		// where the optimizations are.
+		$$ = &CompoundExpression{
+			yy:   yyDollar[1],
+			Expr: $2,
 		}
 	}
 	| '(' expression ')' slice

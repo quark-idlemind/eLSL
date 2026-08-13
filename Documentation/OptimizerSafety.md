@@ -4280,9 +4280,13 @@ the value the author wrote.**
     this section exists to reject.
 *   Making it look through `*CompoundExpression`.  It switches on the bare
     `t.Right`, because the parser switched on the bare `$2`; `-(5)` folded only
-    because the paren production strips parentheses around a numeric literal
-    first.  Looking through the wrapper would DISCARD it, which is U2's decision
-    to make.
+    because the paren production used to strip parentheses around a numeric
+    literal first.  Looking through the wrapper would DISCARD it.  **U2 has now
+    decided this, and the answer is to leave it alone**: with the paren preserved
+    (section 25), `-(5)` reaches this pass as a minus over a wrapper, declines to
+    fold, and `unwrapCompound` plus `Rewrite`'s integer arm produce the same
+    bytes one loop later.  Measured: the optimized corpus is byte-identical
+    without the unwrap, so the pass has no reason to acquire it.
 *   Making it look through `$no_fold`.  A `*NoFold` is not a constant, so the
     barrier holds by construction, exactly as it held against the parser.
 *   Widening `negatedGlobalLiteral` past a scalar literal without measuring the
@@ -4298,3 +4302,90 @@ the twelve that embed a build timestamp and differ from THEMSELVES between two
 runs of the same binary.  The `--noopt` output changes on 241 files / 4104 lines,
 which is the unit's deliverable: 4943 of the 7092 `42949xxxxx` literals become
 signed.
+
+## 25. Keeping the parentheses the author wrote (P1/U2)
+
+`grammar.y`'s `'(' expression ')'` production used to return `$2` unwrapped when
+`isNumeric($2)` was non-zero, so `(5)` and `(1.5)` never existed as nodes: the
+parenthesis was gone before the AST did, and no printer could recover it.  The
+production now always builds a `*CompoundExpression`.
+
+The strip was not a tidy-up, it was scaffolding for the folds above it.
+`-(1.5)` and `(integer)((5))` reached the unary-minus and typecast productions
+holding a bare literal only because the parens had already been thrown away,
+which is why U2 could not land before U1.
+
+**Why the relocation is valid.**  Two destinations already existed and neither
+needed a line written:
+
+*   `unwrapCompound` (optimize-rewrite.go), reached from `Rewrite` and therefore
+    inside the fixpoint loop, removes a wrapper around any `isConstant` -- and
+    around a nested wrapper, an `*LValue` and a `*Call`.  That is strictly MORE
+    general than the parser's rule, which only ever stripped around a numeric
+    literal.
+*   `constEval` recurses through a `*CompoundExpression`, so every consumer that
+    wants a VALUE rather than a tree -- `$const`, `$enum`, a stencil formal, a
+    global initializer, `HoistNonConstGlobalInits` -- is indifferent to the
+    wrapper.  This is the same property that made U1 safe.
+
+**The global initializer is the sharp edge.**  SL's grammar for a global
+initializer admits literals, names, aggregates of those and a leading minus, and
+NOTHING else -- **not one parenthesis, anywhere in it** (measured in live SL and
+re-screened against `lslcomp`, eleven forms, one form per script, because a
+file-scope syntax error kills the whole compile and a script holding six probes
+tells you only that one of them failed).  So a faithful tree is not free to print
+itself at file scope.  What saves it is that a `*CompoundExpression` is not
+`isConstant`, so a parenthesised initializer takes
+`HoistNonConstGlobalInits`' `constEval` arm and the parens come off there --
+which is the arm `negatedGlobalLiteral` (section 24) now sits just ahead of.
+
+`#pragma verify-output`, the re-parse guard the whole test suite runs under,
+**cannot catch this class**: elslc's own front end is more permissive than SL and
+accepts `integer a = (5);`.  `lslcomp` and a live upload are the only oracles.
+
+**The hazard U1 named, checked for U2.**  A pass that short-circuits on
+`isConstant` now meets a `*CompoundExpression`, which fails it.  Two were
+flagged; neither breaks.
+
+*   `wrapExpr` (types_util.go) returns `e` unchanged for an `isConstant` and also
+    for an `e` that already IS a `*CompoundExpression`, so it cannot double-wrap.
+    What changes is only that it now leaves a wrapper standing where it used to
+    hand back a bare literal -- one paren, not two.
+*   `HoistNonConstGlobalInits` is the destination above, not a casualty.
+
+**One `--noopt` spelling moved at global scope, and the tempting fix is wrong.**
+`integer a = -(5);` at file scope now emits `4294967291` where between U1 and U2
+it emitted `-5`: `negatedGlobalLiteral` is a shape test on the bare operand, so a
+wrapped literal fails it, the initializer takes the `constEval` arm and comes
+back as `IntConstant{-5}`, which prints unsigned (section 20).  Both spellings
+are legal and mean -5, and no corpus file has the shape.  Do NOT fix it by
+widening `negatedGlobalLiteral` to look through the wrapper: that leaves
+`Prefix{'-', CompoundExpression{...}}` in the initializer and prints `-(5)`,
+which is a syntax error at upload.  The only correct form of that fix is to
+STRIP the wrapper and keep the `Prefix`, and it needs the eleven probes re-run.
+
+**What would invalidate the relocation.**
+
+*   Any path that lets a parenthesis reach an emitted global initializer.  This
+    is the one rule in P1 that the compiler's own guards cannot check.
+*   A new pattern match that assumes an operand is a bare literal because the
+    source spelled it as one.  `unwrapExpr` is the tool; the reason
+    `FoldNegatedLiterals` deliberately does NOT use it is given in section 24.
+*   Removing `unwrapCompound` from `Rewrite`, or moving it out of the fixpoint
+    loop: `((5))` needs one iteration per layer.
+*   Reintroducing the strip in the parser "for the printer's benefit".  Removing
+    a redundant parenthesis is an optimization -- it saves two bytes -- and
+    belongs where the optimizations are.
+
+**Cost of the change, measured.**  Optimized corpus output byte-identical over
+all 341 `MANIFEST.tsv` standalone entries, with the 4.3 exit-code profile
+unchanged (339/2 optimized, 328/13 unoptimized); the only files that differ are
+the twelve that embed a build timestamp and differ from THEMSELVES between two
+runs of the same binary.  The `--noopt` diff is 3 files / 5 lines, every one of
+them a parenthesis around a numeric literal that the author wrote -- `(0.33) /
+(float)(n-2)` in two `ExampleHUD` scripts, and `v.y / (panelWidth)` in
+`Stage2/hud.elsl` where the `$const` has been substituted but the parens the
+author put round its name have not.  Total `(` count across the emitted corpus:
+128348 -> 128353 unoptimized, 70547 -> 70547 optimized.  Of the 1689
+global-initializer lines emitted under `--noopt`, 11 contain a `(` and all 11 are
+inside a string literal, before and after.
