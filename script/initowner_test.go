@@ -29,11 +29,14 @@ import (
 // and cleared both containers, so a finished compile cannot answer the question.
 // `#pragma pretty-print` returns before Translate runs (see yyLex.optimize), so
 // the $init nodes are still in Globals and CollectInits can be run by hand --
-// which is what puts the tree in the window.  The price is that the
-// pretty-printer refuses a $init (E4065, it has no source form to print), so the
-// fixture parses, checks that E4065 is the ONLY thing reported, and clears it --
-// the same "start from a real tree, then put the lexer state back" that
-// bailFixture does.
+// which is what puts the tree in the window.
+//
+// The E4065 tolerance below is now vestigial and is kept as a guard rather than
+// as a step: --pp refused a $init when this was written (it had no source form),
+// and P2 gave Init.String() one, so a clean fixture reports nothing at all.  The
+// loop still insists that anything reported is that refusal and not something
+// new, then clears the lexer state -- the same "start from a real tree, then put
+// it back" that bailFixture does.
 
 const initOwnerScript = `#pragma pretty-print
 integer n;

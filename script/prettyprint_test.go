@@ -54,123 +54,296 @@ func TestPrettyPrintFoldsWhenNotAsked(t *testing.T) {
 	}
 }
 
-// TestPrettyPrintRefusesUnprintable: the emitter was written for POST-Translate
-// trees, so fourteen declaration nodes have String() returning "" and
-// Function.String() returns "" for an $inline.  Printing an untranslated tree
-// therefore DROPS those declarations while keeping their uses -- output that is
-// neither the input nor valid.  Each must be refused instead.
+// TestPrettyPrintSourceForms: every eLSL declaration --pp used to REFUSE
+// (E4065, "no source form the pretty-printer can emit") now prints itself, and
+// the output has to be the source that was read.
 //
-// $struct is the important case, and the reason this is a table rather than one
-// assertion: Struct declares EmptyWalk, so its generated Walk is a no-op that
-// never calls the visitor even on itself.  A Walk-based check passes it
-// silently, which is exactly the bug this test exists to catch.  Stencil,
-// StencilInstantiation and EventDecl share that shape.
+// Two assertions per case, and both are needed.  The output must CONTAIN the
+// declaration -- printing something that merely re-parses is not the same as
+// printing what the author wrote -- and the compile must report nothing, which
+// is the round trip: --pp forces verify-output on, so a declaration emitted in a
+// form that does not re-parse fails here rather than shipping at exit 0.
 //
-// The table covers every arm of unprintable() that can fire.  THREE cannot,
-// and have no case here because no input reaches them -- verified by replacing
-// each with a panic and finding nothing that trips it:
-//
-//	*EventDecl        an $event declaration is consumed at parse time and is
-//	                  in neither Globals nor any Walk, so `$event e(integer n);`
-//	                  is still dropped by this check.  What stops it shipping is
-//	                  verify-output -- see TestPrettyPrintForcesVerifyOutput.
-//	*Consts           no grammar action builds one; a `$const ( ... )` group
-//	                  reports its child *Const nodes instead.
-//
-// (There was a third, a `t.Internal()` early return in the *Const arm; it is
-// gone -- report() already drops everything from a `$`-named internal file.)
-func TestPrettyPrintRefusesUnprintable(t *testing.T) {
+// The `?=` case is the one that is not just a spelling.  `$const A ?= 9;` after
+// `$const A = 1;` declares nothing; re-printed as `=` it is a redeclaration
+// error, so the form is recorded on the node (Const.defaulted) and printed back.
+func TestPrettyPrintSourceForms(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		want string
+		want []string
 		src  string
 	}{{
 		name: "struct",
-		want: "$struct Item",
+		want: []string{"$struct Item {", "ID integer", "$struct Item it = {ID: 3}", "it.ID"},
 		src: `$struct Item {
     ID integer
 }
-default { state_entry() { llOwnerSay("x"); } }`,
+default { state_entry() {
+    $struct Item it = {ID: 3};
+    llOwnerSay((string)it.ID);
+} }`,
+	}, {
+		name: "struct-array",
+		want: []string{"$struct Item []a = {{ID: 1}, {ID: 2}}", "$struct Item *p;"},
+		src: `$struct Item {
+    ID integer
+}
+$struct Item []a = { {ID: 1}, {ID: 2} };
+$struct Item *p;
+default { state_entry() { llOwnerSay((string)a[1].ID + (string)($len(p))); } }`,
 	}, {
 		name: "inline",
-		want: "$inline f()",
+		want: []string{"$inline integer f()"},
 		src: `$inline integer f() { return 1; }
 default { state_entry() { llOwnerSay((string)f()); } }`,
 	}, {
+		name: "no-inline",
+		want: []string{"$no_inline integer f()"},
+		src: `$no_inline integer f() { return 1; }
+default { state_entry() { llOwnerSay((string)f()); } }`,
+	}, {
 		name: "const",
-		want: "$const A",
+		want: []string{"$const A = 1 + 2;"},
 		src: `$const A = 1 + 2;
 default { state_entry() { llOwnerSay((string)A); } }`,
 	}, {
-		// $init is the one on this list that is CODE rather than a
-		// declaration: dropping it removes statements the script was going to
-		// run, not just a name.  It reached the emitter as an empty string for
-		// the same reason as the rest -- CollectInits, which would have moved
-		// it into state_entry, lives in Translate.
+		// A `$const ( ... )` group prints as one declaration per member: the
+		// grouping is layout, not meaning, and is deliberately not recorded.
+		name: "const-group",
+		want: []string{"$const A = 1;", "$const B = \"x\";"},
+		src: `$const (
+    A = 1
+    B = "x"
+)
+default { state_entry() { llOwnerSay((string)A + B); } }`,
+	}, {
+		name: "const-defaulting",
+		want: []string{"$const A ?= 7;"},
+		src: `$const A ?= 7;
+default { state_entry() { llOwnerSay((string)A); } }`,
+	}, {
+		// The defaulting form when the name is ALREADY taken.  The parser
+		// returns a *NoStatement for this in a translating compile -- correctly,
+		// it declares nothing -- and a *NoStatement prints as nothing, so under
+		// --pp the line would vanish from the output.  Under --pp it builds a
+		// *Const that prints but does not register instead.
+		name: "const-defaulting-shadowed",
+		want: []string{"$const A = 1;", "$const A ?= 99;"},
+		src: `$const A = 1;
+$const A ?= 99;
+default { state_entry() { llOwnerSay((string)A); } }`,
+	}, {
+		// $enum was never named by unprintable, but its members are *Const
+		// nodes, so the $const arm refused it by accident.  Both grammar forms
+		// round-trip: a bare list of names, and a first member with a value.
+		name: "enum",
+		want: []string{"$enum (", "A\n", "B\n", "X = 0x10", "Y\n"},
+		src: `$enum (
+    A
+    B
+)
+$enum (
+    X = 0x10
+    Y
+)
+default { state_entry() { llOwnerSay((string)A + (string)B + (string)X + (string)Y); } }`,
+	}, {
 		name: "init",
-		want: "$init",
+		want: []string{"$init {", "from init"},
 		src: `$init { llOwnerSay("from init"); }
 default { state_entry() { llOwnerSay("x"); } }`,
 	}, {
+		name: "init-named",
+		want: []string{"$init f {"},
+		src: `f() { llOwnerSay("x"); }
+$init f { llOwnerSay("from init"); }
+default { state_entry() { f(); } }`,
+	}, {
 		name: "alias",
-		want: "$alias",
+		want: []string{"$alias say = llOwnerSay;"},
 		src: `$alias say = llOwnerSay;
 default { state_entry() { say("x"); } }`,
 	}, {
+		// A $stencil body is ordinary declarations, and its dotted member names
+		// must come back with the DOT: emitName respells `.Chan` as `__Chan` for
+		// LSL, and that respelling is off under --pp (emitNameIn).  Stencil,
+		// StencilFormal and StencilInstantiation are all EmptyWalk nodes, so the
+		// nesting here is done by rendering, never by a walk.
 		name: "stencil",
-		want: "$stencil d",
+		want: []string{"$stencil d(integer .base = 1)", "integer .Chan;", "$const .k = 2;", "d(Magic);"},
 		src: `$stencil d(integer .base = 1) {
     integer .Chan;
-}
-default { state_entry() { llOwnerSay("x"); } }`,
-	}, {
-		name: "stencil-instantiation",
-		want: "a $stencil instantiation",
-		src: `$stencil d(integer .base = 1) {
-    integer .Chan;
+    $const .k = 2;
 }
 d(Magic);
 default { state_entry() { llOwnerSay((string)Magic.Chan); } }`,
 	}, {
+		name: "stencil-instantiation-args",
+		want: []string{"d(Magic, 7);"},
+		src: `$stencil d(integer .base = 1) {
+    integer .Chan;
+}
+d(Magic, 7);
+default { state_entry() { llOwnerSay((string)Magic.Chan); } }`,
+	}, {
 		name: "idempotent",
-		want: "$idempotent",
-		src: `$idempotent(f, always);
-f() { llOwnerSay("x"); }
+		want: []string{"$idempotent(f, always);"},
+		src: `f() { llOwnerSay("x"); }
+$idempotent(f, always);
 default { state_entry() { f(); } }`,
 	}, {
 		name: "deprecated",
-		want: "$deprecated",
-		src: `$deprecated(f);
-f() { llOwnerSay("x"); }
+		want: []string{"$deprecated(f);"},
+		src: `f() { llOwnerSay("x"); }
+$deprecated(f);
 default { state_entry() { f(); } }`,
 	}, {
 		name: "noSideEffect",
-		want: "$noSideEffect",
-		src: `$noSideEffect(f);
-f() { llOwnerSay("x"); }
-default { state_entry() { f(); } }`,
+		want: []string{"$noSideEffect(f);"},
+		src: `integer f() { return 1; }
+$noSideEffect(f);
+default { state_entry() { llOwnerSay((string)f()); } }`,
 	}, {
 		name: "hasSideEffect",
-		want: "$hasSideEffect",
-		src: `$hasSideEffect(f);
-f() { llOwnerSay("x"); }
+		want: []string{"$hasSideEffect(f);"},
+		src: `f() { llOwnerSay("x"); }
+$hasSideEffect(f);
 default { state_entry() { f(); } }`,
 	}, {
 		name: "reference",
-		want: "$reference",
-		src: `$reference(f);
-f() { llOwnerSay("x"); }
+		want: []string{"$reference(f);"},
+		src: `f() { llOwnerSay("x"); }
+$reference(f);
 default { state_entry() { f(); } }`,
+	}, {
+		// Not declarations, but printed by the same gate and for the same
+		// reason: nothing has been lowered, so each has to hand back the
+		// keyword.  A slice printed as the comment `/* s[0] */` was, on the
+		// corpus, a bigger source of --pp failures than every empty String()
+		// put together.
+		name: "slice",
+		want: []string{`s[1:3]`, `s[0]`, `L[0] = 9`, `([1, 2, 3])[1]`},
+		src: `list L = [1, 2, 3];
+default { state_entry() {
+    string s = "abcdef";
+    L[0] = 9;
+    llOwnerSay(s[1:3] + s[0] + (string)(([1, 2, 3])[1]));
+} }`,
+	}, {
+		name: "switch",
+		want: []string{"$switch (n) {", "$case 1:", "$default:"},
+		src: `default { state_entry() {
+    integer n = 2;
+    $switch (n) {
+        $case 1: llOwnerSay("one");
+        $default: llOwnerSay("other");
+    }
+} }`,
+	}, {
+		name: "break-continue",
+		want: []string{"$break;", "$continue;"},
+		src: `default { state_entry() {
+    integer i;
+    for (i = 0; i < 5; i++) {
+        if (i == 2) $continue;
+        if (i == 4) $break;
+        llOwnerSay((string)i);
+    }
+} }`,
+	}, {
+		name: "range",
+		want: []string{"for v = $range(L)", "for i, w = $egnar(L)"},
+		src: `list L = [1, 2, 3];
+default { state_entry() {
+    integer v;
+    integer i;
+    integer w;
+    for v = $range(L) { llOwnerSay((string)v); }
+    for i, w = $egnar(L) { llOwnerSay((string)i + (string)w); }
+} }`,
+	}, {
+		// `for ()` and `for (expr)` leave Expr1/Expr3 nil, and only the
+		// one-clause spelling rebuilds that tree -- `for (; 1; )` parses but
+		// gives an empty *ExprList, which ExpandForSimple does not turn into a
+		// while.
+		name: "for-forms",
+		want: []string{"for (1) {", "for (n < 3) {"},
+		src: `default { state_entry() {
+    integer n;
+    for () { n++; $break; }
+    for (n < 3) { n++; }
+} }`,
+	}, {
+		// The `%` prefix elides the handler once its body is empty.  It is a
+		// property of the declaration, so --pp -- which has elided nothing --
+		// must hand it back.
+		name: "elidable-event",
+		want: []string{"%touch_start(integer n)"},
+		src: `default {
+    state_entry() { llOwnerSay("x"); }
+    %touch_start(integer n) { llOwnerSay("touched"); }
+}`,
+	}, {
+		// $return inside an $inline returns from the CALLER; printed as
+		// `return;` the function would return from itself.
+		name: "ireturn",
+		want: []string{"$return;"},
+		src: `$inline f(integer n) { if (n) $return; llOwnerSay("no"); }
+default { state_entry() { f(1); } }`,
 	}} {
 		t.Run(tc.name, func(t *testing.T) {
-			// parse returns e.Message, which carries the text but not the
-			// E4065 prefix, so match on the construct name and the reason.
-			out, errs := parse([]string{"pretty-print"}, tc.src)
-			if !strings.Contains(errs, tc.want) || !strings.Contains(errs, "no source form") {
-				t.Errorf("pretty-print did not refuse %s -- it was dropped silently.\n"+
-					"errors:\n%s\noutput:\n%s", tc.want, errs, out)
+			out, errs := parse([]string{"pretty-print", "enhanced"}, tc.src)
+			if errs != "" {
+				t.Fatalf("--pp reported %s\noutput:\n%s", errs, out)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("--pp did not print %q; output was:\n%s", want, out)
+				}
 			}
 		})
+	}
+}
+
+// TestPrettyPrintDropsInternalDeclarations is the control for the source forms
+// above.  Every compile injects "$"-named pseudo-files -- "$side effects$" is
+// some 700 `$noSideEffect(llAbs);` annotations, "$internal constants$" a wall of
+// `$const VISUAL_HEIGHT = 33;` -- and they reach Script.Globals like any other
+// declaration.  Giving those nodes a source form without asking whose text it is
+// puts all of them at the top of every --pp run.  ppSourceForm is where that is
+// decided; this is what says it is still decided.
+func TestPrettyPrintDropsInternalDeclarations(t *testing.T) {
+	const src = `default { state_entry() { llOwnerSay((string)llAbs(-1)); } }`
+	out, errs := parse([]string{"pretty-print"}, src)
+	if errs != "" {
+		t.Fatalf("--pp reported %s", errs)
+	}
+	for _, unwanted := range []string{"$noSideEffect(llAbs)", "$const VISUAL_HEIGHT"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("--pp emitted the compiler's own declaration %q:\n%s", unwanted, out)
+		}
+	}
+}
+
+// TestPrettyPrintSourceFormsAreOffOtherwise: the source forms are gated on
+// pretty-print, and the gate is the point.  Unlike a literal's spelling
+// (sourcetext.go, cleared by Translate before any pass can see it), these
+// declarations SURVIVE Translate -- a $const still prints `/* const x = 1 */`
+// under -v after ExpandConst substituted it away -- so an ungated source form
+// would appear in ordinary output beside the lowering that replaced it.
+func TestPrettyPrintSourceFormsAreOffOtherwise(t *testing.T) {
+	const src = `$const A = 1;
+$alias say = llOwnerSay;
+$inline integer f() { return A; }
+default { state_entry() { say((string)f()); } }`
+	for _, pragmas := range [][]string{{"enhanced"}, {"enhanced", "no-optimize"}} {
+		out := emit(t, pragmas, src)
+		for _, unwanted := range []string{"$const", "$alias", "$inline"} {
+			if strings.Contains(out, unwanted) {
+				t.Errorf("pragmas %v: the --pp source form leaked into ordinary output (%s):\n%s",
+					pragmas, unwanted, out)
+			}
+		}
 	}
 }
 
@@ -198,13 +371,21 @@ default {
 
 // TestPrettyPrintForcesVerifyOutput covers the other half of the --pp contract,
 // the half CheckPrettyPrintable cannot see.  That check is keyed on nodes that
-// print as NOTHING; each construct below prints the WRONG THING, or is dropped
-// somewhere the check cannot reach, and every one of them shipped at exit 0:
+// print as NOTHING; a node that prints the WRONG THING, or is dropped somewhere
+// the check cannot reach, is invisible to it and every such case shipped at
+// exit 0.
 //
-//	$switch       emitted the literal text `Switch statement was found`
-//	string slice  emitted `/* s[1:3] */`, a comment where an expression belongs
-//	$continue     emitted `jump NO_LABEL;`
-//	$event        dropped, leaving a handler for an event nothing declares
+// Most of the list this test once held is gone, because those nodes print their
+// source form now: $switch emitted the literal text `Switch statement was
+// found`, a string slice emitted `/* s[1:3] */` where an expression belongs, and
+// $continue emitted `jump NO_LABEL;`.  See TestPrettyPrintSourceForms, which
+// pins each of them as printed rather than as caught.
+//
+// What is left is $event, and it is not going anywhere by accident: the
+// declaration is consumed at parse time into the lexer's event table, so it is
+// in neither Globals nor any Walk, and CheckPrettyPrintable's *EventDecl arm
+// cannot fire.  Nothing but the re-parse notices that the output declares a
+// handler for an event nothing declared.
 //
 // A formatter that emits garbage and reports success is the worst failure mode
 // available, so --pp forces the verify-output guard on -- it does not merely
@@ -212,8 +393,8 @@ default {
 // so "permitted" would leave a plain `elslc --pp foo.lsl` silently corrupting.
 //
 // The process-wide force is turned OFF here for exactly that reason.  With it
-// on -- the suite default -- every one of these fails whether pretty-print
-// forces anything or not, and the test would be green with the feature removed.
+// on -- the suite default -- this fails whether pretty-print forces anything or
+// not, and the test would be green with the feature removed.
 func TestPrettyPrintForcesVerifyOutput(t *testing.T) {
 	was := script.ForcedVerifyOutput()
 	script.ForceVerifyOutput(false)
@@ -223,30 +404,6 @@ func TestPrettyPrintForcesVerifyOutput(t *testing.T) {
 		name string
 		src  string
 	}{{
-		name: "switch",
-		src: `default { state_entry() {
-    integer n = 2;
-    $switch (n) {
-        $case 1: llOwnerSay("one"); $break;
-        $default: llOwnerSay("other");
-    }
-} }`,
-	}, {
-		name: "string-slice",
-		src: `default { state_entry() {
-    string s = "abcdef";
-    llOwnerSay(s[1:3]);
-} }`,
-	}, {
-		name: "continue",
-		src: `default { state_entry() {
-    integer i;
-    for (i = 0; i < 5; i++) {
-        if (i == 2) $continue;
-        llOwnerSay((string)i);
-    }
-} }`,
-	}, {
 		// $event is also the control on adoptLanguage's refusal to adopt
 		// events: carrying the declaration across, which every translating
 		// compile does, would make this case pass with the handler still

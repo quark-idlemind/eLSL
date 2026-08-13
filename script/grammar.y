@@ -1846,6 +1846,8 @@ switch_case
 		c := &Case{
 			yy:         yyDollar[1],
 			Statements: $4,
+			// See Case.isDefault: an empty Exprs does not say this.
+			isDefault: true,
 		}
 		posAt(c, yyDollar[2])
 		$$ = c
@@ -1908,10 +1910,32 @@ assignment
 		}
 		$$ = yyDollar[1].newConst($1, v)
 	}
-	| identifier '?' '=' expression 
+	| identifier '?' '=' expression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		if yyDollar[1].Lookup($1) != nil {
+			// The name is taken, so `?=` declares nothing: this is the
+			// defaulting form doing its job, and a *NoStatement is the
+			// right answer for a compile that is going to EMIT code.
+			//
+			// It is the wrong answer for one that is going to emit the
+			// SOURCE.  --pp prints what it parsed, and a *NoStatement
+			// prints as nothing, so the declaration would vanish from the
+			// output at exit 0 -- exactly the silent drop E4065 exists to
+			// prevent, arriving through the one door E4065 cannot watch
+			// (NoStatement is a legitimate print-as-nothing node, so
+			// unprintable deliberately does not name it).
+			//
+			// So under --pp build a *Const that PRINTS but does not
+			// REGISTER: it is not passed through newConst, so it adds no
+			// identifier and shadows nothing, and the name still resolves
+			// to whatever already owned it.  Its value is the expression
+			// as written, unchecked -- this arm has never checked one, and
+			// asking now would invent diagnostics --pp does not have.
+			if yylex.(*yyLex).pragmas["pretty-print"] {
+				$$ = &Const{yy: yyDollar[1], Name: $1, Value: $4, defaulted: true}
+				break
+			}
 			$$ = &NoStatement{yy: yyDollar[1]}
 			break
 		}
@@ -1927,7 +1951,10 @@ assignment
 				yyDollar[4].reportedNonConst(v)
 			}
 		}
-		$$ = yyDollar[1].newConst($1, v)
+		c := yyDollar[1].newConst($1, v)
+		// The one bit of the spelling that changes the MEANING; see Const.
+		c.defaulted = true
+		$$ = c
 	}
 	;
 
@@ -2247,6 +2274,8 @@ struct_var_decl
 			Value:      $7,
 			StructName: $2,
 			IsArray:    true,
+			// The braced form; see VariableDecl.StructArrayInit.
+			StructArrayInit: true,
 		}
 		yyDollar[1].addIdentifier(LIST, $5, v)
 		$$ = []*VariableDecl{v}

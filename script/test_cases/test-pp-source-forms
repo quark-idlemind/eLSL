@@ -1,0 +1,188 @@
+// P2: every eLSL declaration --pp used to REFUSE now prints its own source
+// form.  Before this, CheckPrettyPrintable reported E4065 -- "$const A has no
+// source form the pretty-printer can emit" -- for each one, because the emitter
+// was written for POST-Translate trees where the declaration has already been
+// lowered away and its String() returns "".  Print such a tree without
+// translating it and the declaration vanishes while its uses remain, which is
+// output that is neither the input nor valid; refusing it was the placeholder.
+//
+// Two things make the source forms safe, and both are checked below.
+//
+//   - THE FORMS ARE GATED ON PRETTY-PRINT (ppSourceForm, layout.go).  This is
+//     not the same case as a literal's source spelling, which needs no flag
+//     because ClearSourceText drops it at the top of Translate: these
+//     declarations SURVIVE Translate -- a $const still prints
+//     `/* const x = 1 */` under -v after ExpandConst has substituted it away --
+//     so an ungated form would print into ordinary output beside the lowering
+//     that replaced it.
+//   - AND ON WHOSE TEXT IT IS.  Every compile injects "$"-named pseudo-files:
+//     "$side effects$" alone is some 700 `$noSideEffect(llAbs);` annotations.
+//     They reach Script.Globals like any other declaration, so a form printed
+//     without that test puts all of them at the top of every --pp run.
+//
+// The cases here are the ones with a layout worth pinning byte for byte.  The
+// full table of constructs, one assertion per node kind, is
+// TestPrettyPrintSourceForms in prettyprint_test.go; the round-trip evidence is
+// the corpus, where 175 files that --pp refused now compile to the same bytes
+// through the --pp output as they do from source.
+
+NAME:	pretty-print prints the eLSL declarations back
+// $const, $alias, $enum, $struct and the $inline keyword, in one script, with
+// the layout pinned: a $const group prints as one declaration per member (the
+// grouping is layout, not meaning, and is deliberately not recorded), a $struct
+// prints one field per line (the grammar separates fields with a newline and
+// nothing else), and an $enum prints the form it was written in -- a bare list
+// of names, or a first member carrying the value and the rest derived.
+//
+// --pp forces verify-output on, so this text is also re-parsed as ordinary eLSL:
+// each form has to be something the front end reads back, not merely something
+// the printer can write.
+INPUT:
+	#pragma pretty-print
+	$const A = 1 + 2;
+	$const (
+	    B = 2
+	    C = "x"
+	)
+	$const A ?= 99;
+	$alias say = llOwnerSay;
+	$struct Item {
+	    name string
+	    n integer
+	}
+	$enum (
+	    E1
+	    E2
+	)
+	$enum (
+	    F1 = 0x10
+	    F2
+	)
+	$inline integer f(integer x) { return x + A; }
+	default {
+	    state_entry() {
+	        $struct Item it = {name: "a", n: B};
+	        say((string)f(C != "") + (string)E2 + (string)F2 + it.name);
+	    }
+	}
+OUTPUT:
+	$const A = 1 + 2;
+
+	$const B = 2;
+
+	$const C = "x";
+
+	$const A ?= 99;
+
+	$alias say = llOwnerSay;
+
+	$struct Item {
+	    name string
+	    n integer
+	}
+
+	$enum (
+	    E1
+	    E2
+	)
+
+	$enum (
+	    F1 = 0x10
+	    F2
+	)
+
+	$inline integer f(integer x) {
+	    return x + A;
+	}
+
+
+	default {
+	    state_entry() {
+	        $struct Item it = {name: "a", n: B};
+	        say((string)f(C != "") + (string)E2 + (string)F2 + it.name);
+	    }
+	}
+
+
+NAME:	the defaulting $const keeps its `?=` even when it declares nothing
+// `?=` declares the name only if it is free, so the second declaration here is a
+// silent no-op -- and re-printed as `=` it would be a redeclaration error.  That
+// is the one bit of a $const's spelling that changes its MEANING, and the only
+// one recorded (Const.defaulted).
+//
+// The no-op case needs more than the bit.  The grammar returns a *NoStatement
+// for it, correctly, in a compile that is going to emit CODE; a *NoStatement
+// prints as nothing, so under --pp the whole line would vanish from the output
+// at exit 0 -- the silent drop E4065 exists to prevent, arriving through the one
+// door E4065 cannot watch, since NoStatement is a legitimate print-as-nothing
+// node that unprintable deliberately does not name.  Under --pp the production
+// builds a *Const that PRINTS but does not REGISTER instead.
+INPUT:
+	#pragma pretty-print
+	$const V ?= 1;
+	$const V ?= 2;
+	$const W ?= 3;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(V + W));
+	    }
+	}
+OUTPUT:
+	$const V ?= 1;
+
+	$const V ?= 2;
+
+	$const W ?= 3;
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(V + W));
+	    }
+	}
+
+
+NAME:	a $stencil prints its formals and its body, dots and all
+// The body is a *GlobalList of ordinary declarations, so it prints itself -- and
+// the nesting costs nothing BECAUSE it is done by rendering rather than by
+// walking: Stencil, StencilFormal and StencilInstantiation are EmptyWalk nodes
+// whose generated Walk visits nothing at all, so a pass that tried to reach in
+// with a walk would see an empty stencil.
+//
+// The dotted member names come back with the DOT.  emitName respells `.Chan` as
+// `__Chan` because LSL cannot spell a dot, and that respelling is OFF under --pp
+// (emitNameIn): nothing has been expanded, so every dotted name is either a
+// formal being printed as source or a marked reference inside the body, and the
+// dot is what the author wrote and what re-parses.
+INPUT:
+	#pragma pretty-print
+	$stencil d(integer .base = 1, string .tag) {
+	    integer .Chan;
+	    integer .Next() {
+	        .Chan = .Chan + .base;
+	        return .Chan;
+	    }
+	}
+	d(Magic, 7, "m");
+	default {
+	    state_entry() {
+	        llOwnerSay((string)Magic.Next() + Magic.tag);
+	    }
+	}
+OUTPUT:
+	$stencil d(integer .base = 1, string .tag) {
+	    integer .Chan;
+
+	    integer .Next() {
+	        .Chan = .Chan + .base;
+	        return .Chan;
+	    }
+
+	}
+
+	d(Magic, 7, "m");
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)Magic.Next() + Magic.tag);
+	    }
+	}

@@ -641,6 +641,7 @@ func (n *Case) Clone() Node {
 		yy:         n.yy,
 		Exprs:      sExprs,
 		Statements: vStatements,
+		isDefault:  n.isDefault,
 	}
 }
 func (n *Case) Compare(o *Case) (diffs []string) {
@@ -661,6 +662,9 @@ func (n *Case) Compare(o *Case) (diffs []string) {
 		for _, d := range n.Statements.Compare(o.Statements) {
 			diffs = append(diffs, "Statements."+d)
 		}
+	}
+	if n.isDefault != o.isDefault {
+		diffs = append(diffs, fmt.Sprintf("isDefault: %v != %v", n.isDefault, o.isDefault))
 	}
 	if len(diffs) == 0 && n.String() != o.String() {
 		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
@@ -857,10 +861,11 @@ func (n *Const) Clone() Node {
 		vValue = n.Value.Clone().(Expression)
 	}
 	return &Const{
-		yy:       n.yy,
-		Name:     n.Name,
-		Value:    vValue,
-		internal: n.internal,
+		yy:        n.yy,
+		Name:      n.Name,
+		Value:     vValue,
+		internal:  n.internal,
+		defaulted: n.defaulted,
 	}
 }
 func (n *Const) Compare(o *Const) (diffs []string) {
@@ -872,6 +877,9 @@ func (n *Const) Compare(o *Const) (diffs []string) {
 	}
 	if n.internal != o.internal {
 		diffs = append(diffs, fmt.Sprintf("internal: %v != %v", n.internal, o.internal))
+	}
+	if n.defaulted != o.defaulted {
+		diffs = append(diffs, fmt.Sprintf("defaulted: %v != %v", n.defaulted, o.defaulted))
 	}
 	if len(diffs) == 0 && n.String() != o.String() {
 		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))
@@ -6049,16 +6057,17 @@ func (n *VariableDecl) Clone() Node {
 		vValue = n.Value.Clone().(Expression)
 	}
 	return &VariableDecl{
-		yy:         n.yy,
-		Provenance: n.Provenance,
-		Type:       n.Type,
-		Name:       n.Name,
-		Source:     n.Source,
-		Value:      vValue,
-		Elided:     n.Elided,
-		StructName: n.StructName,
-		IsArray:    n.IsArray,
-		IsPointer:  n.IsPointer,
+		yy:              n.yy,
+		Provenance:      n.Provenance,
+		Type:            n.Type,
+		Name:            n.Name,
+		Source:          n.Source,
+		Value:           vValue,
+		Elided:          n.Elided,
+		StructName:      n.StructName,
+		IsArray:         n.IsArray,
+		IsPointer:       n.IsPointer,
+		StructArrayInit: n.StructArrayInit,
 	}
 }
 func (n *VariableDecl) Compare(o *VariableDecl) (diffs []string) {
@@ -6079,6 +6088,9 @@ func (n *VariableDecl) Compare(o *VariableDecl) (diffs []string) {
 	}
 	if n.IsPointer != o.IsPointer {
 		diffs = append(diffs, fmt.Sprintf("IsPointer: %v != %v", n.IsPointer, o.IsPointer))
+	}
+	if n.StructArrayInit != o.StructArrayInit {
+		diffs = append(diffs, fmt.Sprintf("StructArrayInit: %v != %v", n.StructArrayInit, o.StructArrayInit))
 	}
 	if len(diffs) == 0 && n.String() != o.String() {
 		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))

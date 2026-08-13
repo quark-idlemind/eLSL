@@ -76,6 +76,63 @@ func layoutOf(n Node) emitLayout {
 	return defaultLayout
 }
 
+// prettyPrinting reports whether n belongs to a compile that is pretty-printing
+// (--pp / #pragma pretty-print).  It is found the same way layoutOf finds the
+// layout, and for the same reason: the answer is a property of the SCRIPT being
+// printed, not of the process.
+//
+// WHY A MODE FLAG AT ALL, since the source-spelling work next door (see
+// sourcetext.go) needed none.  A literal's spelling is dropped by
+// ClearSourceText, the first thing Translate does, so after Translate no node
+// carries one and there is nothing for a later pass to observe; the flag would
+// have had nothing to guard.  The eLSL DECLARATIONS are the opposite case.  They
+// survive Translate -- a $const still prints `/* const x = 1 */` under -v after
+// it has been expanded away, an $inline function is still in the tree after
+// inlineForced() substituted its call sites -- so a source form printed
+// unconditionally would appear in ORDINARY output, where the declaration has
+// already been lowered and printing it again is a duplicate or a redeclaration.
+// Asking whether this compile is pretty-printing is the honest test, not a
+// simplification waiting to be removed.
+func prettyPrinting(n Node) bool {
+	for p := n; p != nil; p = p.Parent() {
+		if lex := p.YYp().lex; lex != nil {
+			return lex.pragmas["pretty-print"]
+		}
+	}
+	return false
+}
+
+// ppSourceForm reports whether n should print itself as eLSL SOURCE: this
+// compile is pretty-printing, and n is the author's text.
+//
+// The second half is not a nicety.  Every compile injects "$"-named pseudo-files
+// -- "$side effects$" alone is some 700 `$noSideEffect(llAbs);` annotations, and
+// "$internal constants$" a wall of `$const VISUAL_HEIGHT = 33;` -- and their
+// declarations reach Script.Globals like any others.  You can watch them arrive
+// today: -v prints `/* const VISUAL_HEIGHT = 33 */` into the output of a script
+// that touches one.  A source form printed without this test puts all of them at
+// the top of every --pp run, which is not the input by any reading.
+//
+// It is the same exemption CheckPrettyPrintable's report() makes, for the same
+// reason, and deliberately spelled the same way.
+func ppSourceForm(n Node) bool {
+	return prettyPrinting(n) && !isInternalName(n.YYp().file)
+}
+
+// emitNameIn spells name for the emitted output of n's compile.
+//
+// Outside pretty-print it is emitName, which respells a stencil member's dotted
+// identifier (Magic.Chan) as Magic__Chan because LSL cannot spell a dot.  Under
+// --pp the dot must SURVIVE: nothing is expanded, so a dotted name is either a
+// formal of a $stencil that is being printed as source or a marked reference
+// inside its body, and `.Chan` is what the author wrote and what re-parses.
+func emitNameIn(n Node, name string) string {
+	if prettyPrinting(n) {
+		return name
+	}
+	return emitName(name)
+}
+
 // indented returns v rendered and then prefixed with one level of l's indent.
 //
 // It does NOT use pborman/indent, and that is the point: indent splits on '\n'

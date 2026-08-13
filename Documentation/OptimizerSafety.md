@@ -5651,3 +5651,155 @@ gains most, because the escaped spelling every other mode writes for it --
 backslash and the letter `n`, four characters where the source held three.  That
 is a PRE-EXISTING defect of the escaped spelling, older than this feature and
 untouched by it outside `--pp`.
+
+---
+
+## 33. The eLSL declarations print their own source form (P2)
+
+Fourteen declaration nodes had `String() string { return "" }` -- `Struct`,
+`Alias`, `Stencil`, `Consts`, `Init`, the `$noSideEffect` family -- and
+`Function.String()` returned `""` for an `$inline`.  That is correct for
+POST-`Translate` trees, where the declaration has already been lowered away, and
+wrong for `--pp`, which returns before `Translate` and therefore meets every one
+of them still standing.  Printing such a tree DROPS the declaration and keeps its
+uses; `CheckPrettyPrintable` refused the whole script instead (E4065), which was
+honest but left `--pp` unusable on 188 of the 341-script corpus.
+
+Each of those nodes now prints the declaration it stands for.  So do the
+statement forms that are lowered rather than declared and printed a MARKER rather
+than nothing -- `Switch` ("Switch statement was found"), `Slice` (`/* s[1:3] */`),
+`Break`/`Continue` (`jump NO_LABEL;`), `IReturn` (`return;`), `Range` ("range
+statement was found") -- and three shapes that printed the wrong thing quietly:
+a struct-backed `VariableDecl` (printed `list it;`, losing the struct type), the
+type-inferring `name := expr` declaration (printed `void name = expr;`), and an
+`Event` with the `%` elide-if-empty prefix (printed without it).
+
+### Why this is safe: it is gated, and the gate is not a habit
+
+Every source form is behind `ppSourceForm(n)` (`layout.go`), which asks two
+questions:
+
+  - **Is this compile pretty-printing?**  `prettyPrinting(n)` reads
+    `pragmas["pretty-print"]` from the node's own lexer, found the way `layoutOf`
+    finds the layout, so the answer is a property of the SCRIPT being printed and
+    not of the process.
+  - **Is this node the author's text?**  Internal `"$"`-named pseudo-files are
+    injected into every compile: `"$side effects$"` is some 700
+    `$noSideEffect(llAbs);` annotations and `"$internal constants$"` a wall of
+    `$const VISUAL_HEIGHT = 33;`, and they reach `Script.Globals` like any other
+    declaration.  You can watch them arrive today -- `-v` prints
+    `/* const VISUAL_HEIGHT = 33 */` into the output of a script that touches
+    one.  Without this half, every `--pp` run would begin with the compiler's own
+    declarations.  It is the same exemption `CheckPrettyPrintable`'s `report()`
+    makes, deliberately spelled the same way.
+
+**The mode flag is the honest mechanism here, and section 32 is the contrast that
+proves it.**  A literal's source spelling needs no flag because `ClearSourceText`
+drops it at the top of `Translate`, so after `Translate` there is nothing for a
+pass to observe.  These declarations are the opposite case: they SURVIVE
+`Translate`.  A `$const` still prints `/* const x = 1 */` under `-v` after
+`ExpandConst` substituted it away; an `$inline` function is still in the tree
+after `inlineForced()` replaced its call sites.  An ungated source form would
+appear in ORDINARY output beside the lowering that replaced it -- a duplicate
+declaration, or a redeclaration error.  Do not "simplify" the flag away.
+
+Both corpora are byte-identical in the optimized, `--noopt` AND `-v` modes; `-v`
+is in that list precisely because `Const` and `Enum` already print there.
+
+### The one bit of SPELLING that is recorded, and the two of SHAPE
+
+`$const A ?= 1;` declares `A` only if the name is free.  Re-printed as `=` it is a
+redeclaration error where the original was a silent no-op, so the form is
+recorded (`Const.defaulted`) and printed back.  Block-vs-single grouping is NOT
+recorded: `$const ( A = 1 <nl> B = 2 )` prints as two `$const NAME = VALUE;`
+declarations, because the grouping says nothing the compiler acts on.
+
+Two shapes are recorded on the same grounds, both because the VALUE cannot tell
+you which spelling built it:
+
+  - `VariableDecl.StructArrayInit` -- `= { {F:V}, ... }` and `= expr` both leave a
+    `*List` of struct literals, and only the braced spelling re-parses as one.
+  - `Case.isDefault` -- `$case:` with no expressions parses too (`expressionlist`
+    admits the empty list), so an empty `Exprs` cannot stand in for `$default:`.
+    `Expand` later refuses the empty `$case`, but `--pp` never reaches `Expand`.
+
+### The `?=` no-op was a silent drop, and is fixed under `--pp` only
+
+The `identifier '?' '=' expression` production returns a `*NoStatement` when the
+name is already defined.  That is right for a compile that will emit CODE -- the
+declaration does nothing -- and wrong for one that will emit the SOURCE: a
+`*NoStatement` prints as nothing, so the line vanished from `--pp` output at exit
+0.  It is exactly the failure E4065 exists to prevent, arriving through the one
+door E4065 cannot watch, since `NoStatement` is a legitimate print-as-nothing node
+that `unprintable` deliberately does not name.
+
+Under `--pp` the production now builds a `*Const` that PRINTS but does not
+REGISTER: it does not go through `newConst`, so it adds no identifier and shadows
+nothing, and the name still resolves to whatever already owned it.  Its value is
+stored unchecked, because this arm has never checked one and asking now would
+invent diagnostics `--pp` does not have.
+
+### `$enum` had to come with `$const`, or a refusal became a drop
+
+`$enum` was never named by `unprintable`.  It did not need to be: an `$enum`'s
+members are `*Const` nodes reached by the walk, so the `$const` arm refused every
+`$enum` in the corpus by accident.  Removing that arm without giving `Enum` a
+source form would have converted a refusal into a silent drop of the whole
+declaration.  `Enum.String()` covers it, printing whichever of the two grammar
+forms the values say was written -- a bare list of names, or a first member
+carrying a value with the rest derived.
+
+`$no_inline` is the same hazard seen from the other side: it was never refused at
+all, because `Function.String()` prints a `$no_inline` function -- just without
+the keyword.  A check keyed on printing NOTHING is structurally blind to that.
+
+### The `--pp` respelling of a dotted name is OFF
+
+`emitName` respells a stencil member's `Magic.Chan` as `Magic__Chan` because LSL
+cannot spell a dot.  Under `--pp` nothing is expanded, so a dotted name is either
+a `$stencil` formal being printed as source or a marked reference inside its
+body, and the dot is what re-parses.  `emitNameIn` (five call sites: `Call`,
+`Function`, `LValue`, and both `VariableDecl` arms) is `emitName` outside `--pp`
+and the identity inside it.
+
+### What would make it invalid
+
+  - **Printing a source form outside the gate.**  Every `String()` here must ask
+    `ppSourceForm`, not `prettyPrinting`, or the compiler's own injected
+    declarations are emitted as if the author had written them.
+  - **Dropping the `defaulted` / `StructArrayInit` / `isDefault` bit in a
+    `Clone`.**  The generated `Clone` copies unexported fields, which is what
+    keeps this true today; a hand-written clone of any of these three nodes would
+    have to as well.
+  - **Reaching into a `$stencil` with a WALK.**  `Stencil`, `StencilFormal` and
+    `StencilInstantiation` are `EmptyWalk` nodes whose generated `Walk` visits
+    nothing, not even the node itself.  `Stencil.String()` nests by RENDERING --
+    it prints its body, which prints itself -- and never by walking.  A pass that
+    tried to reach in with a walk would see an empty stencil, which is what bit
+    `ClearSourceText`.
+  - **Believing the re-parse is a stronger check than it is.**  `--pp` forces
+    `verify-output` on, but `adoptLanguage` hands the re-check only `standard`
+    and the identifier table, so the re-parse is an ORDINARY compile of the
+    emitted text.  It answers "is this valid eLSL", never "does it mean what the
+    input meant".  What answers the second question is the corpus round-trip:
+    compile the `--pp` output in ordinary mode and require the same bytes as an
+    ordinary compile of the source.  175 corpus files that `--pp` refused before
+    this change now pass `--pp`, and 172 of them round-trip byte-identically.
+    The three that do not lose a `#pragma`, which no printer can write back.
+
+### What is still refused, and what still cannot round-trip
+
+`unprintable` keeps two arms.  `*LValue` for `$NaN` is live: the `__NaN` global is
+declared by `Translate`, so the read has nothing declaring it.  `*EventDecl` is
+belt and braces and cannot fire -- an `$event` declaration is consumed at parse
+time into the lexer's event table and is in neither `Globals` nor any `Walk` --
+so `$event` is still DROPPED, and what catches it is the forced `verify-output`.
+
+The PREPROCESSOR is untouched and out of scope.  `#ifndef` / `#define` / `#endif`
+are consumed in the lexer and macros are substituted before the parser runs, so a
+pretty-printed header comes out with its include guard gone and its macros
+expanded, and a `#pragma` cannot be written back at all.  One measured
+inconsistency is worth recording: a `#define` macro is NOT substituted inside a
+`%"..."` interpolation under `--pp` (the formatted string is kept whole since
+2026-08-13) while the same macro in ordinary code IS, so a script that uses one
+in both places does not re-compile from its `--pp` output.

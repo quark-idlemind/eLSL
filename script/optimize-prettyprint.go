@@ -7,8 +7,8 @@ package script
 //
 // The emitter was written for POST-Translate trees, where every eLSL
 // declaration has already been lowered away.  Fourteen declaration nodes
-// therefore have `String() string { return "" }` (Struct, Alias, Stencil,
-// Consts, the $noSideEffect family, ...), and Function.String() returns "" for
+// therefore had `String() string { return "" }` (Struct, Alias, Stencil,
+// Consts, the $noSideEffect family, ...), and Function.String() returned "" for
 // an $inline function because inlineForced() would normally have substituted
 // every call site.  Print such a tree without translating it and the
 // declarations silently vanish while their uses remain: a $struct type prints
@@ -16,9 +16,18 @@ package script
 // Item, and calls to an $inline function are emitted with no function to call.
 // The result is neither the input nor valid output.
 //
-// So --pp refuses the declarations it can SEE cannot be rendered.  That is a
-// narrower promise than it sounds, and the limits are worth stating because the
-// gaps are real:
+// EACH OF THOSE NOW PRINTS ITS OWN SOURCE FORM, gated on ppSourceForm(): see
+// Const, Enum, Struct, Alias, Init, Stencil and the annotation family in
+// types.go.  What is left in unprintable is the residue -- two arms, and only
+// one of them can fire.  The gate is real and not a habit: unlike a literal's
+// spelling (sourcetext.go, dropped at the top of Translate), these declarations
+// SURVIVE Translate, so an ungated source form would print into ordinary output
+// beside the lowering that replaced it.  Its second half asks whose text the
+// node is, because the compiler injects declarations of its own.
+//
+// So --pp still refuses what it can SEE it cannot render.  That is a narrower
+// promise than it sounds, and the limits are worth stating because the gaps are
+// real:
 //
 //   - The check reaches a node only through Globals or a Walk.  A $event
 //     declaration is consumed at parse time and is in neither, so it is still
@@ -32,58 +41,49 @@ package script
 // verifyOutputEnabled): the emitted text is re-parsed in the input's own
 // language, so anything dropped or mangled fails the compile instead of
 // shipping at exit 0.  This check earns its place by giving the good message --
-// "$struct Item has no source form the pretty-printer can emit" at the
-// declaration -- where the re-parse can only report the damage downstream.
+// "$event has no source form the pretty-printer can emit" at the declaration --
+// where the re-parse can only report the damage downstream.  Do not mistake the
+// re-parse for a stronger check than it is: adoptLanguage (lslparse.go) hands
+// the re-check `standard` and the identifier table and NOTHING else, so the
+// re-parse is an ORDINARY compile of the emitted text.  It answers "is this
+// valid eLSL", not "does it mean what the input meant".
 //
-// The alternative to both -- teaching every eLSL node to print its own source
-// form -- is a real feature and the right eventual fix; until then a clear error
-// beats silent corruption.  --noopt still compiles these scripts unoptimized.
+// One thing --pp still does not round-trip, and it is nothing to do with this
+// file: the PREPROCESSOR.  #ifndef / #define / #endif are consumed in the lexer
+// and macros are substituted before the parser runs, so a header emerges with
+// its include guard gone and its macros expanded.  Fixing that is a separate and
+// larger job.
 
 // unprintable names the source construct n stands for, or "" if the emitter can
 // render n faithfully.  Keyed on the nodes whose String() is empty; NoStatement
 // and ElidedNode are deliberately absent, being internal placeholders that are
 // SUPPOSED to render as nothing.
 //
-// Two arms are BELT AND BRACES: they are entries in the enumeration of
-// empty-String() nodes, and neither can fire today.  They are kept so the
-// enumeration stays complete -- delete one and the next reader comparing this
-// switch against types.go puts it back -- but nothing depends on them, and a
-// test that thought it was exercising one would be testing nothing.  Each says
-// why below.
+// Two arms are left.  The *EventDecl one is BELT AND BRACES: it is an entry in
+// the enumeration of empty-String() nodes and it cannot fire today.  It is kept
+// so the enumeration stays complete -- delete it and the next reader comparing
+// this switch against types.go puts it back -- but nothing depends on it, and a
+// test that thought it was exercising it would be testing nothing.  It says why
+// below.  The *LValue one is live.
+//
+// The arms that USED to be here -- Struct, Alias, Consts, Const, Init, Stencil,
+// StencilInstantiation, the $noSideEffect family and the $inline Function -- are
+// gone because those nodes print themselves now.  Two things went with them and
+// are worth recording, because neither is visible from this switch:
+//
+//   - $enum was never named here and never needed to be: an $enum's members are
+//     *Const nodes reached by the walk, so the $const arm refused it by
+//     accident.  Removing that arm without giving Enum a source form would have
+//     converted a refusal into a silent drop.  Enum.String() covers it.
+//   - $no_inline was never refused at all, because Function.String() prints a
+//     $no_inline function -- just without the keyword, which is a change of
+//     meaning this check is structurally blind to (it is keyed on printing
+//     NOTHING).  Function.String() emits the keyword under --pp now.
 func unprintable(n Node) string {
 	switch t := n.(type) {
-	case *Struct:
-		return "$struct " + t.Name
-	case *Alias:
-		return "$alias"
-	case *Consts:
-		// BELT AND BRACES: unreachable.  No grammar action ever builds a
-		// *Consts -- the only `&Consts{}` in the tree is Clone's, and there is
-		// nothing to clone.  A `$const ( ... )` group reports its child *Const
-		// nodes instead.
-		return "$const"
-	case *Const:
-		// A $const declaration prints as nothing -- or, under -v, as a comment.
-		// Neither is the source that was read, so it is reported here.
-		//
-		// This used to say that the parser substitutes a $const into its uses
-		// and folds the value there.  It does neither any more: P1/U3 made the
-		// USE keep its name (an *LValue whose Source is the *Const, substituted
-		// by ExpandConst, which --pp returns before reaching) and P1/U4 made the
-		// DECLARATION keep the expression the author wrote.  So both halves of
-		// what a printer needs are in the tree and this arm is all that is left
-		// between --pp and a $const: giving Const.String() a source form, and
-		// dropping this arm with it, is P2's job.
-		//
-		// There is no exemption for an internal *Const here: report() already
-		// drops everything from a `$`-named internal file, which is every
-		// *Const the built-in imports declare, and the five builtinConstants
-		// (SEPARATOR and friends) are added straight to the scope and never
-		// enter the tree at all.  One place decides what is internal.
-		return "$const " + t.Name
 	case *EventDecl:
-		// BELT AND BRACES: unreachable, and unlike *Consts this one is covering
-		// a REAL drop -- `$event e(integer n);` does vanish from --pp output.
+		// BELT AND BRACES: unreachable, and covering a REAL drop --
+		// `$event e(integer n);` does vanish from --pp output.
 		// It cannot fire for two independent reasons: an EventDecl is consumed
 		// at parse time into the lexer's event table, so it is in neither
 		// Globals nor any Walk (it declares EmptyWalk); and newEvent stamps
@@ -100,31 +100,6 @@ func unprintable(n Node) string {
 		// emit `$event e(integer n);`, after which --pp HANDLES $event rather
 		// than refusing it, and this arm goes away instead of coming alive.
 		return "$event"
-	case *Init:
-		// Init.String() is unconditionally "": CollectInits is meant to have
-		// moved the block out of Globals and spliced it into state_entry, and
-		// that runs in Translate, which --pp does not.  Untranslated it prints
-		// as nothing, so the whole block -- user CODE, not a declaration --
-		// disappears at exit 0.
-		return "$init"
-	case *Stencil:
-		return "$stencil " + t.Name
-	case *StencilInstantiation:
-		return "a $stencil instantiation"
-	case *IdempotentDecl:
-		return "$idempotent"
-	case *DeprecatedDecl:
-		return "$deprecated"
-	case *NoSideEffectDecl:
-		return "$noSideEffect"
-	case *HasSideEffectDecl:
-		return "$hasSideEffect"
-	case *ReferenceDecl:
-		return "$reference"
-	case *Function:
-		if t.Inlined {
-			return "$inline " + t.Name + "()"
-		}
 	case *LValue:
 		// `$NaN` is a read of a global elslc declares (nonfinite.go), and the
 		// declaration is added by Translate, which --pp does not run.  So the

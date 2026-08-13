@@ -291,9 +291,9 @@ RESULT:
 // that now holds the name is asserted in constnamekept_test.go.
 //
 // What the relocation buys is that --pp, which returns before Translate, sees
-// the name (still refused by E4065 until P2 gives Const a source form), and
-// that every consumer running before ExpandConst had to be taught to evaluate a
-// reference: constEval and isConstExpr follow one now, which is what keeps a
+// the name (and prints it back as `$const A = 5;` since P2 gave Const a source
+// form), and that every consumer running before ExpandConst had to be taught to
+// evaluate a reference: constEval and isConstExpr follow one now, which keeps a
 // chained $const, an $enum start value, a stencil formal and a global
 // initializer working.
 

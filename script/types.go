@@ -183,8 +183,17 @@ type Alias struct {
 	To     string
 }
 
-func (*Alias) amStatement()     {}
-func (a *Alias) String() string { return "" }
+func (*Alias) amStatement() {}
+func (a *Alias) String() string {
+	// Untranslated -- which is what --pp is -- the alias is still live and the
+	// name it introduces is still being used, so it has to be spelled out; see
+	// prettyPrinting for why this is asked rather than done unconditionally.
+	if !ppSourceForm(a) {
+		return ""
+	}
+	l := layoutOf(a)
+	return fmt.Sprintf("$alias %s%s=%s%s;"+l.newline, a.From, l.space, l.space, a.To)
+}
 
 type AStatement struct {
 	parent     Node
@@ -370,6 +379,12 @@ func (*Break) amStatement() {}
 func (b *Break) String() string {
 	// This should not be called as we should have changed all breaks into jumps already.
 	nl := layoutOf(b).newline
+	// Except under --pp, where FixBreaks has not run and never will: the source
+	// form is the keyword, and `jump NO_LABEL;` is neither what was written nor
+	// something that compiles.
+	if ppSourceForm(b) {
+		return "$break;" + nl
+	}
 	if b.Label == "" {
 		// We probably do not have a lable to assign yet.
 		return "jump NO_LABEL;" + nl
@@ -387,6 +402,10 @@ func (*Continue) amStatement() {}
 func (c *Continue) String() string {
 	// This should not be called as we should have changed all continues into jumps already.
 	nl := layoutOf(c).newline
+	// See Break.String: under --pp the keyword is the answer.
+	if ppSourceForm(c) {
+		return "$continue;" + nl
+	}
 	if c.Label == "" {
 		return "jump NO_LABEL;" + nl
 	}
@@ -433,7 +452,7 @@ func (c *Call) String() string {
 	}
 	var b strings.Builder
 	sp := layoutOf(c).space
-	fmt.Fprintf(&b, "%s(", emitName(c.Name))
+	fmt.Fprintf(&b, "%s(", emitNameIn(c, c.Name))
 	for i, p := range c.Parameters {
 		if i != 0 {
 			fmt.Fprint(&b, ","+sp)
@@ -461,6 +480,12 @@ type Case struct {
 	yy         yySymType
 	Exprs      []Expression
 	Statements *StatementList
+	// isDefault records that this arm was written `$default:` rather than
+	// `$case ...:`.  An empty Exprs cannot stand in for it: `$case:` with no
+	// expressions parses too (expressionlist admits the empty list), and while
+	// Expand later refuses it, --pp never reaches Expand -- so without this bit
+	// a `$case:` would be re-printed as `$default:`, which is a different arm.
+	isDefault bool
 }
 
 func makeSafe(e Expression) Expression {
@@ -543,7 +568,33 @@ func (c *Case) AsBlock(mode int32) *Block {
 		}
 	}
 }
-func (c *Case) String() string { return "case statement was found" }
+
+// String prints one arm of a $switch, label and body.  Outside --pp it keeps the
+// old marker text: a *Case reaching the emitter means Switch.Expand did not run,
+// which is a compiler defect, and the marker is what says so.
+func (c *Case) String() string {
+	if !ppSourceForm(c) {
+		return "case statement was found"
+	}
+	l := layoutOf(c)
+	var b strings.Builder
+	if c.isDefault {
+		fmt.Fprint(&b, "$default:"+l.newline)
+	} else {
+		fmt.Fprint(&b, "$case ")
+		for i, e := range c.Exprs {
+			if i != 0 {
+				fmt.Fprint(&b, ","+l.space)
+			}
+			fmt.Fprintf(&b, "%v", e)
+		}
+		fmt.Fprint(&b, ":"+l.newline)
+	}
+	if c.Statements != nil {
+		fmt.Fprint(&b, l.indented(c.Statements))
+	}
+	return b.String()
+}
 
 type Comment struct {
 	parent Node
@@ -653,11 +704,19 @@ func (n *NoFold) variableStatus(uid UniqueID) VStatus {
 }
 
 type Const struct {
-	parent   Node
-	yy       yySymType
-	Name     string
-	Value    Expression
+	parent Node
+	yy     yySymType
+	Name   string
+	Value  Expression
+	// internal marks a $const the compiler declared for itself, from a
+	// "$"-named pseudo-file, rather than one the script wrote.
 	internal bool
+	// defaulted records that the author wrote `?=` and not `=`.  It is the one
+	// bit of a $const's SPELLING that changes its MEANING: `?=` declares the
+	// name only if it is free, so re-printing it as `=` turns a silent no-op
+	// into a redeclaration error.  Block-vs-single grouping, by contrast, is
+	// layout, and is deliberately not recorded.
+	defaulted bool
 }
 
 func (c *Const) Internal() bool   { return c.internal }
@@ -665,6 +724,27 @@ func (*Const) amStatement()       {}
 func (c *Const) GetType() KeyWord { return c.Value.GetType() }
 func (c *Const) TreeData() string { return fmt.Sprintf(" (%s = %v)", c.Name, c.Value) }
 func (c *Const) String() string {
+	if ppSourceForm(c) {
+		// --pp returns before Translate, so ExpandConst has not run: every use
+		// still spells the NAME (an *LValue whose Source is this node) and the
+		// declaration still holds the expression the author wrote.  Print the
+		// declaration and the two halves fit back together; print nothing and
+		// the uses are left referring to a name no longer declared.
+		//
+		// An internal $const -- the built-in imports declare a wall of them --
+		// is NOT the author's text and still prints as nothing; ppSourceForm is
+		// where that is decided, and it asks the same question c.internal
+		// records.
+		l := layoutOf(c)
+		eq := "="
+		if c.defaulted {
+			eq = "?="
+		}
+		// c.Name, not emitName(c.Name): see emitNameIn.  A dotted name here is
+		// a $stencil member being printed inside its own $stencil, where the
+		// dot is the source spelling.
+		return fmt.Sprintf("$const %s%s%s%s%v;"+l.newline, c.Name, l.space, eq, l.space, c.Value)
+	}
 	if !c.yy.lex.verbose {
 		return ""
 	}
@@ -677,8 +757,27 @@ type Consts struct {
 	Consts []*Const
 }
 
-func (*Consts) amStatement()   {}
-func (*Consts) String() string { return "" }
+func (*Consts) amStatement() {}
+
+// String prints each member as its own `$const NAME = VALUE;`.  The `$const (
+// ... )` grouping is layout, not meaning, and is deliberately not reconstructed.
+//
+// This node is STILL unreachable -- no grammar action builds one, `$const (...)`
+// yields a *GlobalList of *Const -- so nothing but a hand-built tree exercises
+// this.  It is written because Consts is the node the group WOULD be if anything
+// built it, and a printer that exists is one fewer silent drop if it ever does.
+func (c *Consts) String() string {
+	if !ppSourceForm(c) {
+		return ""
+	}
+	var b strings.Builder
+	for _, k := range c.Consts {
+		if k != nil {
+			fmt.Fprintf(&b, "%v", k)
+		}
+	}
+	return b.String()
+}
 
 type Do struct {
 	parent        Node
@@ -724,7 +823,53 @@ type Enum struct {
 }
 
 func (e *Enum) amStatement() {}
+
+// isZeroLiteral reports whether e is the integer literal 0 -- the value the
+// parser synthesizes for the first member of a valueless $enum.  It is asked of
+// a node, not of a folded value, on purpose: an author who WROTE `A = 0` gets
+// the valueless form back, which means the same thing, while `A = OFFSET` keeps
+// its expression.
+func isZeroLiteral(e Expression) bool {
+	i, ok := e.(*IntConstant)
+	return ok && i.Val == 0
+}
+
+// String prints an $enum.  It has a source form for the same reason $const does,
+// and it is NOT an extra: an $enum's members are *Const nodes, so before $const
+// became printable every $enum in the corpus was refused by CheckPrettyPrintable
+// as a run of `$const NAME` errors.  Making $const printable without this would
+// have turned that refusal into a silent drop -- the whole declaration gone at
+// exit 0, which is the failure E4065 exists to prevent.
+//
+// The grammar has two forms and this prints ONE of them, chosen by whether the
+// first member's value is the implicit 0:
+//
+//	$enum (        $enum (
+//	    A              A = 0x10
+//	    B              B
+//	)              )
+//
+// The second form is what the parser builds for `$enum (A = expr <nl> B ...)`:
+// only the FIRST member may carry a value, the rest are derived, and that is
+// exactly what is re-emitted.  A bare `$enum (A <nl> B)` reaches here with
+// synthesized 0,1,2... literals and prints as the first form, which re-parses to
+// the same values.  A single-member enum always has value 0 (the grammar's
+// second form needs at least two names), so the two cases cannot collide.
 func (e *Enum) String() string {
+	if ppSourceForm(e) {
+		l := layoutOf(e)
+		var b strings.Builder
+		fmt.Fprint(&b, "$enum ("+l.newline)
+		for i, c := range e.Enums {
+			fmt.Fprintf(&b, "%s%s", l.indent, c.Name)
+			if i == 0 && !isZeroLiteral(c.Value) {
+				fmt.Fprintf(&b, "%s=%s%v", l.space, l.space, c.Value)
+			}
+			fmt.Fprint(&b, l.newline)
+		}
+		fmt.Fprint(&b, ")"+l.newline)
+		return b.String()
+	}
 	if !e.yy.lex.verbose {
 		return ""
 	}
@@ -767,6 +912,14 @@ func (e *Event) String() string {
 	}
 
 	sp := layoutOf(e).space
+	// The `%` prefix asks for the handler to disappear once its body is empty.
+	// It is a property of the DECLARATION, not of the body, so a handler that
+	// still has statements prints without it in ordinary output -- there is
+	// nothing left to elide by then -- but --pp has done no eliding at all and
+	// must hand the marker back or the request is lost.
+	if e.ElideEmpty && ppSourceForm(e) {
+		fmt.Fprint(&b, "%")
+	}
 	fmt.Fprintf(&b, "%s(", e.Name)
 	for i, p := range e.Parameters {
 		if i != 0 {
@@ -1076,8 +1229,24 @@ func (f *For) String() string {
 	// The braced body already ends in a newline, so the statement is terminated.
 	l := layoutOf(f)
 	prov := f.ProvComment()
-	fmt.Fprintf(&b, "for%s(%v;%s%v;%s%v)%s%v", l.space, f.Expr1, l.space, f.Expr2, l.space, f.Expr3, l.space,
-		bracedBody(l, f.Body, prov, prov+l.newline))
+	// The eLSL forms `for ()` and `for (expr)` leave Expr1 and Expr3 nil; the
+	// three-clause form always fills both, so a nil says which was written.
+	// Only Translate fills them in, and --pp does not run it, so a nil
+	// Expression renders through %v as the literal text "<nil>".
+	//
+	// The single-clause form is what goes back out, not `for (; expr; )`.  Both
+	// parse, but only the one-clause spelling re-builds the same TREE: an empty
+	// clause is an empty *ExprList, not a nil, and ExpandForSimple tests for the nil
+	// -- so `for ()` came back as `for (; 1; )` where the source compiled to
+	// `while (1)`.  Same program, different output, and the round-trip check
+	// caught it.
+	if ppSourceForm(f) && f.Expr1 == nil && f.Expr3 == nil {
+		fmt.Fprintf(&b, "for%s(%v)%s%v", l.space, f.Expr2, l.space,
+			bracedBody(l, f.Body, prov, prov+l.newline))
+	} else {
+		fmt.Fprintf(&b, "for%s(%v;%s%v;%s%v)%s%v", l.space, f.Expr1, l.space, f.Expr2, l.space, f.Expr3, l.space,
+			bracedBody(l, f.Body, prov, prov+l.newline))
+	}
 	if f.Label != "" {
 		fmt.Fprintf(&b, "@%s;%s"+l.newline, f.Label, f.ProvComment())
 	}
@@ -1119,17 +1288,31 @@ func (f *Function) Skip() bool       { return f.Body == nil }
 func (f *Function) GetType() KeyWord { return f.Return }
 func (f *Function) TreeData() string { return fmt.Sprintf(" (%s)", f.Name) }
 func (f *Function) String() string {
-	if f.Inlined { // || f.Body == nil {
+	pp := ppSourceForm(f)
+	if f.Inlined && !pp { // || f.Body == nil {
 		return ""
 	}
 	var b strings.Builder
 	if f.Body == nil {
 		fmt.Fprintf(&b, "// ")
 	}
+	if pp {
+		// --pp inlines nothing, so the keyword has to survive.  Without
+		// `$inline` the function prints as an ordinary one AND its call sites
+		// are already emitted as calls, so the output silently means something
+		// else; without `$no_inline` the output is a function the optimizer is
+		// newly free to inline, which is the same loss in the other direction.
+		switch {
+		case f.Inlined:
+			fmt.Fprint(&b, "$inline ")
+		case f.NoInline:
+			fmt.Fprint(&b, "$no_inline ")
+		}
+	}
 	if f.Return != 0 {
 		fmt.Fprintf(&b, "%v ", f.Return)
 	}
-	fmt.Fprintf(&b, "%s(", emitName(f.Name))
+	fmt.Fprintf(&b, "%s(", emitNameIn(f, f.Name))
 	for i, p := range f.Parameters {
 		if i != 0 {
 			fmt.Fprintf(&b, ", ")
@@ -1193,8 +1376,33 @@ type IdempotentDecl struct {
 	State    int
 }
 
-func (*IdempotentDecl) amStatement()   {}
-func (*IdempotentDecl) String() string { return "" }
+func (*IdempotentDecl) amStatement() {}
+func (d *IdempotentDecl) String() string {
+	if !ppSourceForm(d) {
+		return ""
+	}
+	state := "never"
+	switch d.State {
+	case IdempotentAlways:
+		state = "always"
+	case IdempotentRezzed:
+		state = "rezzed"
+	}
+	l := layoutOf(d)
+	return fmt.Sprintf("$idempotent(%s,%s%s);"+l.newline, d.FuncName, l.space, state)
+}
+
+// annotationString spells one of the `$keyword(name);` function annotations for
+// --pp.  They carry no code, but each one changes what the optimizer is allowed
+// to do to the named function -- drop a $noSideEffect and calls that were
+// elidable stop being elidable -- so dropping one silently is a change of
+// meaning even though nothing about the output looks different.
+func annotationString(n Node, keyword, name string) string {
+	if !ppSourceForm(n) {
+		return ""
+	}
+	return fmt.Sprintf("%s(%s);"+layoutOf(n).newline, keyword, name)
+}
 
 type Init struct {
 	parent Node
@@ -1204,8 +1412,20 @@ type Init struct {
 }
 
 func (*Init) amStatement() {}
+
+// String prints `$init NAME { ... }`.  A $init is the one entry in
+// CheckPrettyPrintable's list that is user CODE rather than a declaration:
+// CollectInits splices the block into state_entry, and that runs in Translate,
+// which --pp does not, so an unprinted $init loses a whole block of statements.
 func (i *Init) String() string {
-	return ""
+	if !ppSourceForm(i) {
+		return ""
+	}
+	l := layoutOf(i)
+	if i.Name == "" {
+		return fmt.Sprintf("$init%s%v"+l.newline, l.space, i.Block)
+	}
+	return fmt.Sprintf("$init %s%s%v"+l.newline, i.Name, l.space, i.Block)
 }
 
 // IReturn is $return which is only valid in inlines functions that have no
@@ -1218,6 +1438,13 @@ type IReturn struct {
 
 func (*IReturn) amStatement() {}
 func (r *IReturn) String() string {
+	// `$return` is not `return`.  Inside an $inline it returns from the CALLER,
+	// and inlineForced() is what turns it into control flow that says so -- a
+	// Translate-time pass --pp does not run.  Printing it as `return;` would
+	// leave an $inline function returning from itself.
+	if ppSourceForm(r) {
+		return "$return;" + layoutOf(r).newline
+	}
 	return "return;" + layoutOf(r).newline
 }
 
@@ -1769,7 +1996,7 @@ func (l *LValue) String() string {
 	if l.Expr != nil {
 		return l.Expr.String()
 	}
-	return emitName(l.Name)
+	return emitNameIn(l, l.Name)
 }
 func (n *LValue) isField() bool {
 	switch n.Name {
@@ -1871,16 +2098,21 @@ func (l *List) Binop(op KeyWord, e Expression) Expression {
 	}
 }
 func (l *List) String() string {
+	return "[" + l.exprsString(layoutOf(l)) + "]"
+}
+
+// exprsString is the comma-separated element text, without the brackets, so a
+// caller that has to wrap the same elements in something else can.  The one
+// caller is VariableDecl's --pp form for `$struct N []v = { {...}, ... }`, whose
+// braces are not brackets.
+func (l *List) exprsString(lay emitLayout) string {
 	var b strings.Builder
-	sp := layoutOf(l).space
-	fmt.Fprintf(&b, "[")
 	for i, e := range l.Exprs {
 		if i != 0 {
-			fmt.Fprint(&b, ","+sp)
+			fmt.Fprint(&b, ","+lay.space)
 		}
 		fmt.Fprintf(&b, "%v", e)
 	}
-	fmt.Fprintf(&b, "]")
 	return b.String()
 }
 func (l *List) variableStatus(uid UniqueID) VStatus {
@@ -1910,8 +2142,8 @@ type DeprecatedDecl struct {
 	FuncName string
 }
 
-func (*DeprecatedDecl) amStatement()   {}
-func (*DeprecatedDecl) String() string { return "" }
+func (*DeprecatedDecl) amStatement()     {}
+func (d *DeprecatedDecl) String() string { return annotationString(d, "$deprecated", d.FuncName) }
 
 type NoSideEffectDecl struct {
 	parent   Node
@@ -1919,8 +2151,8 @@ type NoSideEffectDecl struct {
 	FuncName string
 }
 
-func (*NoSideEffectDecl) amStatement()   {}
-func (*NoSideEffectDecl) String() string { return "" }
+func (*NoSideEffectDecl) amStatement()     {}
+func (d *NoSideEffectDecl) String() string { return annotationString(d, "$noSideEffect", d.FuncName) }
 
 type HasSideEffectDecl struct {
 	parent   Node
@@ -1928,8 +2160,8 @@ type HasSideEffectDecl struct {
 	FuncName string
 }
 
-func (*HasSideEffectDecl) amStatement()   {}
-func (*HasSideEffectDecl) String() string { return "" }
+func (*HasSideEffectDecl) amStatement()     {}
+func (d *HasSideEffectDecl) String() string { return annotationString(d, "$hasSideEffect", d.FuncName) }
 
 type ReferenceDecl struct {
 	parent   Node
@@ -1937,8 +2169,8 @@ type ReferenceDecl struct {
 	FuncName string
 }
 
-func (*ReferenceDecl) amStatement()   {}
-func (*ReferenceDecl) String() string { return "" }
+func (*ReferenceDecl) amStatement()     {}
+func (d *ReferenceDecl) String() string { return annotationString(d, "$reference", d.FuncName) }
 
 type Postfix struct {
 	parent Node
@@ -2132,8 +2364,44 @@ type Range struct {
 }
 
 func (*Range) amStatement() {}
+
+// String prints `for [i, ]v = $range(list[, stride[, index]]) { ... }`, or
+// $egnar when Reverse.  Outside --pp it keeps the marker text: a *Range that
+// reaches the emitter means ExpandRange did not run, which is a compiler defect.
+//
+// A discarded target is spelled `$_`, which is what the grammar accepts and what
+// leaves the field nil.  The one-target form and a two-target form whose index
+// is `$_` bind the same way -- Target is the ELEMENT in both -- so a nil I
+// prints as the one-target form without changing what the loop means.
 func (r *Range) String() string {
-	return "range statement was found" + layoutOf(r).newline
+	if !ppSourceForm(r) {
+		return "range statement was found" + layoutOf(r).newline
+	}
+	l := layoutOf(r)
+	kw := "$range"
+	if r.Reverse {
+		kw = "$egnar"
+	}
+	name := func(lv *LValue) string {
+		if lv == nil {
+			return "$_"
+		}
+		return fmt.Sprintf("%v", lv)
+	}
+	var b strings.Builder
+	fmt.Fprint(&b, "for ")
+	if r.I != nil {
+		fmt.Fprintf(&b, "%s,%s", name(r.I), l.space)
+	}
+	fmt.Fprintf(&b, "%s%s=%s%s(%v", name(r.Target), l.space, l.space, kw, r.List)
+	if r.Stride != nil {
+		fmt.Fprintf(&b, ",%s%v", l.space, r.Stride)
+	}
+	if r.Index != nil {
+		fmt.Fprintf(&b, ",%s%v", l.space, r.Index)
+	}
+	fmt.Fprintf(&b, ")%s%v"+l.newline, l.space, r.Body)
+	return b.String()
 }
 func (r Range) variableStatus(uid UniqueID) VStatus {
 	if s := r.Target.VariableStatus(uid); s != VIgnored {
@@ -2958,6 +3226,42 @@ Loop:
 	}
 }
 func (s *Slice) String() string {
+	// The comment form below is a marker for a slice that survived ExpandSlices,
+	// which should not happen and which the emitter has no expression for.  It
+	// is the wrong answer for --pp, where NOTHING has been expanded and every
+	// slice is still here: `s[0] != "0"` came out as `/* s[0] */ != "0"`, which
+	// is a syntax error, and that single node accounted for more --pp failures
+	// than every empty String() put together.
+	//
+	// All four spellings the grammar accepts round-trip through these two
+	// branches.  `a[i]` is the SAME node in Start and Stop (see grammar.y's
+	// slice rules, which rely on that pointer identity), so it is not mistaken
+	// for a range; the open-ended forms are synthesized at parse time as
+	// `[a:-1]` and `[0:b]`, so printing the bounds gives back a tree identical
+	// to the one the open form built.
+	if ppSourceForm(s) {
+		idx := fmt.Sprintf("%v", s.Start)
+		if s.Start != s.Stop {
+			idx = fmt.Sprintf("%v:%v", s.Start, s.Stop)
+		}
+		// Only four things may carry a slice unparenthesized (grammar.y: a
+		// name, a call, a stencil member, a string literal).  Anything else got
+		// here through `'(' expression ')' slice` -- `([a, b, c])[:n]` is the
+		// case in the corpus -- and the parentheses are part of the syntax, not
+		// decoration: without them the emitted text is `[a, b, c][:n]`, which
+		// does not parse.
+		lhs := fmt.Sprintf("%v", s.LHS)
+		switch s.LHS.(type) {
+		case *LValue, *Call, *StringConstant, *StructFieldRef:
+		default:
+			lhs = "(" + lhs + ")"
+		}
+		if s.Value == nil {
+			return fmt.Sprintf("%s[%s]", lhs, idx)
+		}
+		l := layoutOf(s)
+		return fmt.Sprintf("%s[%s]%s=%s%v", lhs, idx, l.space, l.space, s.Value)
+	}
 	if s.Start == s.Stop {
 		return fmt.Sprintf("/* %v[%v] */", s.LHS, s.Start)
 	}
@@ -3284,8 +3588,28 @@ func (s *Switch) keyword() string {
 	return "$switch"
 }
 
+// String prints the whole $switch.  Under --pp nothing has been lowered, so the
+// arms are still in Cases in source order -- Default is filled by Expand and is
+// still nil here, and a `$default:` arm is one of the Cases with isDefault set.
 func (s *Switch) String() string {
-	return "Switch statement was found"
+	if !ppSourceForm(s) {
+		return "Switch statement was found"
+	}
+	l := layoutOf(s)
+	var b strings.Builder
+	if s.Expr != nil {
+		fmt.Fprintf(&b, "%s%s(%v)%s{"+l.newline, s.keyword(), l.space, s.Expr, l.space)
+	} else {
+		fmt.Fprintf(&b, "%s%s{"+l.newline, s.keyword(), l.space)
+	}
+	for _, c := range s.Cases {
+		fmt.Fprintf(&b, "%v", c)
+	}
+	if s.Default != nil {
+		fmt.Fprintf(&b, "%v", s.Default)
+	}
+	fmt.Fprint(&b, "}"+l.newline)
+	return b.String()
 }
 
 type SwitchState struct {
@@ -3363,6 +3687,12 @@ type VariableDecl struct {
 	StructName string // non-empty when this var is a struct-backed list
 	IsArray    bool   // true when declared as struct N []v
 	IsPointer  bool   // true when declared as struct N *v (pointer-style, init = [])
+	// StructArrayInit records that the initializer was written in the braced
+	// array form, `= { {F:V}, {F:V} }`, rather than as an expression.  Both
+	// build a *List of struct literals, so nothing in the VALUE distinguishes
+	// them, and only the spelling that was written re-parses: `{...}` is not an
+	// expression and `[...]` is not a struct_array_init.
+	StructArrayInit bool
 }
 
 func (v *VariableDecl) Elide(e bool)     { v.Elided = e }
@@ -3376,13 +3706,50 @@ func (v *VariableDecl) TreeData() string {
 }
 func (v *VariableDecl) String() string {
 	l := layoutOf(v)
+	if v.Name != "" && v.Type == 0 && v.Value != nil && ppSourceForm(v) {
+		// The type-inferring declaration, `name := expr;` -- the grammar builds
+		// a VariableDecl with no Type and lets a later pass work it out.  The
+		// ordinary form prints a KeyWord of 0, which renders as `void`, and
+		// `void name = ...;` is not a declaration in any dialect.
+		//
+		// `:=` and not `=`: the operator is what DECLARES.  Printed as `=` the
+		// line re-parses as an assignment to a name nothing declared, which is
+		// how this was found (E1005: r4: undefined).
+		return fmt.Sprintf("%v%s:=%s%v;%s"+l.newline,
+			emitNameIn(v, v.Name), l.space, l.space, v.Value, v.ProvComment())
+	}
+	if v.Name != "" && v.StructName != "" && ppSourceForm(v) {
+		// A struct-backed variable is a LIST by the time it is declared -- the
+		// grammar builds `Type: LIST` and remembers the struct type only in
+		// StructName -- so the ordinary form above prints `list it;` and loses
+		// the type the author declared.  ExpandStructs is what makes that
+		// correct, and it runs in Translate, which --pp does not.
+		decl := "$struct " + v.StructName + " "
+		switch {
+		case v.IsPointer:
+			decl += "*"
+		case v.IsArray:
+			decl += "[]"
+		}
+		decl += v.Name
+		if v.Value == nil {
+			return fmt.Sprintf("%s;%s"+l.newline, decl, v.ProvComment())
+		}
+		if v.StructArrayInit {
+			if list, ok := v.Value.(*List); ok {
+				return fmt.Sprintf("%s%s=%s{%s};%s"+l.newline,
+					decl, l.space, l.space, list.exprsString(l), v.ProvComment())
+			}
+		}
+		return fmt.Sprintf("%s%s=%s%v;%s"+l.newline, decl, l.space, l.space, v.Value, v.ProvComment())
+	}
 	switch {
 	case v.Name == "":
 		return ""
 	case v.Value != nil:
-		return fmt.Sprintf("%v %v%s=%s%v;%s"+l.newline, v.Type, emitName(v.Name), l.space, l.space, v.Value, v.ProvComment())
+		return fmt.Sprintf("%v %v%s=%s%v;%s"+l.newline, v.Type, emitNameIn(v, v.Name), l.space, l.space, v.Value, v.ProvComment())
 	default:
-		return fmt.Sprintf("%v %v;%s"+l.newline, v.Type, emitName(v.Name), v.ProvComment())
+		return fmt.Sprintf("%v %v;%s"+l.newline, v.Type, emitNameIn(v, v.Name), v.ProvComment())
 	}
 }
 func (v *VariableDecl) variableStatus(uid UniqueID) VStatus {
@@ -3491,10 +3858,39 @@ type Stencil struct {
 	Body    *GlobalList
 }
 
-func (*Stencil) EmptyWalk()         {}
-func (s *Stencil) GetName() string  { return s.Name }
-func (*Stencil) GetType() KeyWord   { return 0 }
-func (*Stencil) String() string     { return "" }
+func (*Stencil) EmptyWalk()        {}
+func (s *Stencil) GetName() string { return s.Name }
+func (*Stencil) GetType() KeyWord  { return 0 }
+
+// String prints the whole declaration, formals and body.  The body is a
+// *GlobalList of ordinary declarations, so it prints itself -- the nesting costs
+// nothing here BECAUSE it is done by rendering, not by walking: Stencil,
+// StencilFormal and StencilInstantiation are EmptyWalk nodes whose generated
+// Walk visits nothing at all, so a pass that tried to reach in with a walk would
+// see an empty stencil (see ClearSourceText, which was bitten by exactly that).
+//
+// The dotted member names inside are printed as the author wrote them; see
+// emitNameIn for why the LSL respelling is off under --pp.
+func (s *Stencil) String() string {
+	if !ppSourceForm(s) {
+		return ""
+	}
+	l := layoutOf(s)
+	var b strings.Builder
+	fmt.Fprintf(&b, "$stencil %s(", s.Name)
+	for i, f := range s.Formals {
+		if i != 0 {
+			fmt.Fprintf(&b, ",%s", l.space)
+		}
+		fmt.Fprintf(&b, "%v", f)
+	}
+	if s.Body == nil || len(s.Body.Globals) == 0 {
+		fmt.Fprintf(&b, ")%s{}"+l.newline, l.space)
+		return b.String()
+	}
+	fmt.Fprintf(&b, ")%s{"+l.newline+"%s}"+l.newline, l.space, l.indented(s.Body))
+	return b.String()
+}
 func (s *Stencil) TreeData() string { return fmt.Sprintf(" (%s)", s.Name) }
 
 // StencilFormal is one constant formal of a $stencil declaration
@@ -3508,9 +3904,18 @@ type StencilFormal struct {
 	Default Expression // nil when the formal has no default
 }
 
-func (*StencilFormal) EmptyWalk()         {}
-func (*StencilFormal) GetType() KeyWord   { return 0 }
-func (f *StencilFormal) String() string   { return "" }
+func (*StencilFormal) EmptyWalk()       {}
+func (*StencilFormal) GetType() KeyWord { return 0 }
+func (f *StencilFormal) String() string {
+	if !ppSourceForm(f) {
+		return ""
+	}
+	if f.Default == nil {
+		return fmt.Sprintf("%v %s", f.Type, f.Name)
+	}
+	l := layoutOf(f)
+	return fmt.Sprintf("%v %s%s=%s%v", f.Type, f.Name, l.space, l.space, f.Default)
+}
 func (f *StencilFormal) TreeData() string { return fmt.Sprintf(" (%s %v)", f.Name, f.Type) }
 
 // StencilInstantiation is a "stencilName(Instance, args...);" statement at
@@ -3524,10 +3929,19 @@ type StencilInstantiation struct {
 	Args    *ExprList // constant arguments for the const formals; may be nil
 }
 
-func (*StencilInstantiation) EmptyWalk()         {}
-func (n *StencilInstantiation) GetName() string  { return n.Name }
-func (*StencilInstantiation) GetType() KeyWord   { return 0 }
-func (*StencilInstantiation) String() string     { return "" }
+func (*StencilInstantiation) EmptyWalk()        {}
+func (n *StencilInstantiation) GetName() string { return n.Name }
+func (*StencilInstantiation) GetType() KeyWord  { return 0 }
+func (n *StencilInstantiation) String() string {
+	if !ppSourceForm(n) {
+		return ""
+	}
+	l := layoutOf(n)
+	if n.Args == nil {
+		return fmt.Sprintf("%s(%s);"+l.newline, n.Stencil, n.Name)
+	}
+	return fmt.Sprintf("%s(%s,%s%v);"+l.newline, n.Stencil, n.Name, l.space, n.Args)
+}
 func (n *StencilInstantiation) TreeData() string { return fmt.Sprintf(" (%s %s)", n.Stencil, n.Name) }
 
 // StructFieldDecl is one field in a $struct declaration.
@@ -3539,9 +3953,20 @@ type StructFieldDecl struct {
 	Type   KeyWord
 }
 
-func (*StructFieldDecl) EmptyWalk()         {}
-func (*StructFieldDecl) GetType() KeyWord   { return 0 }
-func (f *StructFieldDecl) String() string   { return fmt.Sprintf("%v %s", f.Type, f.Name) }
+func (*StructFieldDecl) EmptyWalk()       {}
+func (*StructFieldDecl) GetType() KeyWord { return 0 }
+
+// String prints a field.  The two spellings are NOT the same order: the source
+// is `name type` (grammar.y, struct_fields), while the form this has always
+// returned is `type name`, which reads like a declaration and is what a
+// diagnostic wants.  Only the source order re-parses, so --pp gets that one and
+// everything else keeps the old text.
+func (f *StructFieldDecl) String() string {
+	if ppSourceForm(f) {
+		return fmt.Sprintf("%s %v", f.Name, f.Type)
+	}
+	return fmt.Sprintf("%v %s", f.Type, f.Name)
+}
 func (f *StructFieldDecl) TreeData() string { return fmt.Sprintf(" (%s %v)", f.Name, f.Type) }
 
 // Struct is a compile-time struct declaration.
@@ -3553,11 +3978,26 @@ type Struct struct {
 	Fields []*StructFieldDecl
 }
 
-func (*Struct) EmptyWalk()         {}
-func (*Struct) Skip() bool         { return false }
-func (s *Struct) GetName() string  { return s.Name }
-func (*Struct) GetType() KeyWord   { return 0 }
-func (*Struct) String() string     { return "" }
+func (*Struct) EmptyWalk()        {}
+func (*Struct) Skip() bool        { return false }
+func (s *Struct) GetName() string { return s.Name }
+func (*Struct) GetType() KeyWord  { return 0 }
+
+// String prints `$struct NAME { <field> ... }`, one field per line, because the
+// grammar separates fields with a newline and nothing else.
+func (s *Struct) String() string {
+	if !ppSourceForm(s) {
+		return ""
+	}
+	l := layoutOf(s)
+	var b strings.Builder
+	fmt.Fprintf(&b, "$struct %s%s{"+l.newline, s.Name, l.space)
+	for _, f := range s.Fields {
+		fmt.Fprintf(&b, "%s%v"+l.newline, l.indent, f)
+	}
+	fmt.Fprint(&b, "}"+l.newline)
+	return b.String()
+}
 func (s *Struct) TreeData() string { return fmt.Sprintf(" (%s)", s.Name) }
 
 // StructLiteral is a "$struct NAME { Field: Value, ... }" expression.
@@ -3574,7 +4014,14 @@ type StructLiteral struct {
 func (*StructLiteral) GetType() KeyWord { return 0 }
 func (s *StructLiteral) String() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "$struct %s{", s.StructName)
+	// The SHORT form, `= {f: v, ...}`, leaves StructName empty -- the type comes
+	// from the enclosing declaration -- and `$struct {` is not a spelling the
+	// grammar accepts.  Emitting the braces alone is what re-parses.
+	if s.StructName == "" && ppSourceForm(s) {
+		fmt.Fprint(&b, "{")
+	} else {
+		fmt.Fprintf(&b, "$struct %s{", s.StructName)
+	}
 	for i, name := range s.Names {
 		if i != 0 {
 			fmt.Fprint(&b, ", ")

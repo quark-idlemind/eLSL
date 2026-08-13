@@ -264,6 +264,34 @@ line back (a directive is not code), so pretty-printed output that uses
 `#pragma escapes` needs the pragma supplied again when it is recompiled -- as it
 always has for the escapes that stay inside a literal.
 
+#### The eLSL declarations print themselves
+
+`--pp` also prints the eLSL *declarations* back rather than refusing them.
+`$const` (including the defaulting `?=` form), `$enum`, `$alias`, `$struct`,
+`$init`, `$stencil` and its instantiations, `$inline` and `$no_inline`, and the
+`$noSideEffect` / `$hasSideEffect` / `$deprecated` / `$reference` /
+`$idempotent` annotations all come back as the declaration that was read.  So do
+the statement forms that are lowered rather than declared -- `$switch`, a string
+or list slice, `$break`, `$continue`, `$return`, `$range` / `$egnar`, `for ()`,
+and the `%` event prefix.  Each of these used to be reported as
+`E4065: ... has no source form the pretty-printer can emit`; that error now
+covers only `$NaN`.
+
+Two things are still lost, and both are the preprocessor rather than the printer:
+
+- **A `#pragma` or a preprocessor directive cannot be written back.**  A header
+  emerges with its `#ifndef` include guard gone and its `#define` macros already
+  substituted, and a script compiled with `#pragma auto-inline` (or any other
+  pragma) needs the pragma supplied again.  Pretty-printing a *header* is
+  therefore not yet a round trip; pretty-printing a *script* is.
+- A `#define` macro used inside a `%"..."` interpolation is **not** expanded
+  under `--pp` (the formatted string is kept whole), while the same macro used
+  in ordinary code is.  Such a script does not re-compile from its `--pp` output.
+
+Formatting is preserved as *meaning*, not as layout: a `$const ( ... )` group
+comes back as one `$const NAME = VALUE;` per member, since the grouping says
+nothing the compiler records.
+
 ### Viewer Integration
 
 The `elslc` program cannot be used directly with a Second Life viewer.
