@@ -771,6 +771,50 @@ it alone.
 
 ## U3.  Item 3: a `$const` reference keeps its name
 
+**DONE 2026-08-13, eLSL 2216c66.**  The emitted text is UNCHANGED in both modes,
+which is the correct outcome and not a shortfall: `$const` does not exist in
+standard LSL, so the name cannot survive into emitted LSL, and `ExpandConst` runs
+from `Translate` in every mode.  What unblocks P2 is the name being in the tree.
+
+**U3.4 step 2 is WRONG.**  Do not teach `newLValue`'s `*Const` arm to accept any
+type: `A.x` on a scalar const goes E1052 -> E0020 and `S.x` on a string const
+goes E2007 -> E0020, and E1052 is the RIGHT answer in a position a `$const`
+cannot occupy.  A dedicated `constRef`, used only in the READ position, leaves
+every other `newLValue` caller bit-for-bit as today.
+
+**Step 3 is right but incomplete**: `constEval`'s new `*LValue` arm must CLONE
+(callers store the result in the tree), and `isConstExpr` needs the matching arm
+or `$const E = D;` for an unfoldable D is E0008.
+
+**Two things the plan missed entirely**, both found by breakage:
+
+  - `ExpandConst` must ITERATE to a fixpoint.  A const's value can hold another
+    const reference, and a node `Replace`d into a slot the walk already dispatched
+    from is never revisited -- one pass emitted a `$const` name into the output.
+  - `stencilSlotFold` needs a deref.  `constEval` cannot serve it: it declines
+    exactly the values the slot fold exists for.
+
+**Two refusals worked BY ACCIDENT** and now ask explicitly, because the parser
+used to hand them a literal: `plainTarget` (E3030) and the `:=` guard (E3029).
+`test-plain-name-target`'s header comment still describes the old mechanism.
+
+**The shared-node clone is GONE, not moved.**  `constRef` hands out no piece of
+the `*Const`; `cloneExpr` in `ExpandConst` is the surviving guard.  Proved by
+wiring `SharedNodes()` into `checkTree` over all 341 corpus files in both modes
+(zero reports) AND confirming the probe was live by forcing unconditional output,
+rather than trusting a silent pass.
+
+**For U4**, which inherits this machinery: the `constEval`/`isConstExpr` arms,
+`constDeref` and the `ExpandConst` fixpoint stop being edge-case insurance and
+become the common path once a `$const` stores an expression rather than a value.
+U4 will also meet the `<5, 2.0, 3.0>` spelling often -- an int-valued const
+component in a float slot.  It is verified legal in live SL at global and local
+scope and the value is identical, but if it is ever to be preserved the place is a
+pass-side int->float slot promotion, NOT a coercion inside `ExpandConst`.
+
+**For U5**: `$char` takes a literal `INTEGER_CONSTANT` token, so `$char(A)` is a
+syntax error before and after -- there is no const-argument case to handle.
+
 ### U3.1 Why this one matters most
 
 The name `A` never enters the AST, so no printer can recover it.  P2 is
