@@ -1034,6 +1034,35 @@ demand.**
 
 ## U5.  Item 8: `__LINE__` stops being an `IntConstant`
 
+**DONE 2026-08-13, eLSL 3c0964f.**  Both corpora byte-identical, and here that is
+a real gate: 18 corpus files use `__LINE__`, 72 occurrences, none of them moved.
+
+**U5.2 step 2 does not compile as written.**  `__LINE__` lived in
+`integer_constant`, which is `%type <intconstant>` -- and that is WHY it had to
+fold.  Move the production to `constant`, where `$char` already lives.
+
+**The node carries its VALUE, not its position, and that is required rather than
+convenient:** three of the ten passes before `ExpandLen` CLONE the tree
+(`ExpandStencils` stamps per instance, `ExpandAlias`, `ExpandConst`'s
+`cloneExpr`), so a node's `yy` is no longer a promise about where the author wrote
+it.  `$char` already solves it this way.
+
+**Not a `*Call`, and U5.2's account of why was wrong.**  No `optimize-check`
+exemption is needed -- that check requires one parameter.  The real costs:
+`Call.String()` prints `__LINE__()` so `--pp` emits what the forced re-parse
+rejects; `isConstExpr`'s `*Call` arm needs the work anyway; and a `*Call` that is
+not a call is visible to everything keyed on a call NAME.  `Used` is the
+precedent -- an opaque INTEGER node resolved by a named later pass.
+
+`--pp` now emits `__LINE__`, free.  **Caveat for P2:** `--pp` is not
+line-preserving, so a `--pp` round trip preserves the text while changing what
+`__LINE__` MEANS.
+
+**For U7:** `globalEval` has NO production caller (only `nofold_test.go`), so
+U7.4 must not treat it as one of `foldBinop`'s three live callers.  And
+`__LINE__ + 1` already reaches the tree as an unfolded `*Binop` in the DEFAULT
+mode, which `mathBinop` folds with bytes identical -- a working preview of U7.
+
 `$char` is already correct (3.7) and is the template.
 
 ### U5.1 Where it lands, and why there
