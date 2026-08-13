@@ -54,6 +54,37 @@ The acceptance test the maintainer named:
 Measured in world: SL accepts `4294967293` and it means `-3`, so today's
 behaviour is not a miscompile.  It is unreadable, which is the whole complaint.
 
+### 1.2a The output is a PRETTY-PRINTER, so the TREE is what a unit is judged on
+
+**MAINTAINER, 2026-08-13:** the emitted text is a pretty-print -- think `gofmt`.
+Parenthesising something the author did not parenthesise, or dropping parens the
+author wrote, "simply makes the output pretty".
+
+That is a licence for the PRINTER, not for the parser, and it settles three
+things this plan otherwise has to keep re-arguing:
+
+  - **A unit is done when the TREE matches the input.**  Emitted text is a
+    formatting choice, so a text pin is a convenience and not the definition of
+    done.  Where the printer normalises the thing a unit just preserved, assert
+    the tree in a Go test -- parse and inspect the node shape -- rather than
+    weakening the unit to make text match.  `verifytree_test.go` and
+    `checkyy_test.go` are the precedent for reaching into a parsed tree.
+  - **It is what makes 1.3 below harmless.**  SL rejects a parenthesised global
+    initializer, and a formatter is entitled to not print parens there.  The
+    parser keeping them (U2) and the emitted global initializer not having them
+    are not in conflict; a transcriber would be stuck here, a formatter is not.
+  - **A formatter may also choose the cheaper spelling.**  This is why item 4
+    splits and U1 takes only the fold: `IntConstant.String()` printing a negative
+    as its unsigned form is a formatting decision with a measured 1-byte win
+    behind it (C69), and it stays.  Under `--noopt` the symptom disappears anyway,
+    because the tree then holds `Prefix{'-', 3}` and that prints as `-3`.
+
+What the licence does NOT cover: anything that changes what the tree CONTAINS.
+Folding, substituting a name away, discarding an expression and keeping its value
+are not formatting, however pretty the result.
+
+---
+
 ### 1.3 There is a third constraint the entry does not state: SL's global
 initializer grammar
 
@@ -461,6 +492,15 @@ Add to `test-noopt-parser-fold` where the case is about the parser no longer
 folding; create `test-noopt-faithful` for the rest.  Do not weaken a `RESULT:`
 to make leg 3 pass; a leg-3 failure is an emission defect.
 
+And a third shape, for the units whose result the printer is entitled to
+normalise away (U2, U8 -- see 1.2a):
+
+  - **a Go test that parses and asserts the NODE SHAPE.**  `(5)` surviving as a
+    `*CompoundExpression`, or a braceless body's `*Block` carrying `braceless`,
+    is the deliverable; whether either shows up in the text is the printer's
+    business.  Pin the tree, not the text, and say in the test comment that the
+    text is deliberately not pinned.
+
 ---
 
 ## 5. The units, in dependency order
@@ -555,6 +595,15 @@ unchanged.
   - Optimized bytes.  In particular `(integer)-4` must still emit
     `(integer)4294967292`: the new fold produces `IntConstant{-4}` inside the
     cast and `optimizeTypecast` collapses the cast, as today.
+  - **`IntConstant.String()` is OUT OF SCOPE and must not be touched** (decided
+    2026-08-13, see 1.2a).  It prints a negative as its unsigned 32-bit form,
+    which is where the entry's `4294967293` comes from -- not from this fold --
+    and that spelling is C69's measured 1-byte win: a literal under a unary minus
+    costs one Mono byte more than a positive one.  Changing it would reverse a
+    measured optimization and would move optimized bytes, so it belongs to its own
+    task with its own measurement if anyone ever wants it.  U1 does not need it:
+    once the parser stops folding, the `--noopt` tree holds `Prefix{'-', 3}` and
+    prints `-3` on its own.
 
 ### U1.5 Verification
 
