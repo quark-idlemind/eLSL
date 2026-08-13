@@ -397,14 +397,34 @@ the ones this function would otherwise build.  `listAppendTarget` detects it and
 `ListChainDelta` prices the tightened form, including the fact that a call in `X`
 then spills at every link rather than only at the append.
 
-KNOWN LIMIT, measured and not modelled: the spill charge appears to be per
-METHOD, not per site.  Sixteen copies of the same call-containing literal in one
-function measure the same as one; sixteen copies in sixteen functions measure
-sixteen times as much.  The model charges per site, so when a method holds
-several such literals it overstates what keeping them all saves.  Keeping them is
-still not a loss in the shapes measured, and the corpus averages 1.7 kept
-literals per affected file, but a method with many of them is a case this guard
-does not get exactly right.  See the finding filed with this change.
+KNOWN LIMIT, now measured and modelled everywhere EXCEPT here (C62, 2026-08-12):
+the spill charge is per METHOD, not per site, and it is sized by the MAXIMUM over
+the method's preemption points.  Sixteen copies of the same call-containing
+literal in one function measure the same as one; a shallower second statement
+beside a deeper one adds nothing; a deeper one raises the maximum.  The method
+cost model does that now (`cilCostCtx.liveDepth` / `noteSpill`, charged once in
+`cilCallableCost` -- see Documentation/CILCostModel.md).
+
+`ListChainDelta` deliberately does NOT.  It compares two spellings of ONE
+statement, and under a per-method maximum that difference is realised only when
+the statement is the method's deepest preemption point; pricing it exactly would
+require deciding all of a method's literals jointly, because each one's spelling
+changes the maximum the others are measured against.  So this guard prices an
+UPPER BOUND on what keeping the literal saves.  Two consequences, and neither
+makes it unsafe:
+
+- The guard can keep a literal whose spill advantage another statement in the
+  same method already pays for.  That is a missed size win, not a loss -- the two
+  spellings denote the same list, and a tie keeps the source form by policy.
+- It cannot claim a saving that does not exist in the other direction: rewriting
+  when the chain is cheaper at statement level can only lower that statement's
+  live count, which can only lower the method's maximum or leave it alone.
+
+The shapes measured bear that out: sixteen copies in one function measure
+identical either way, because the per-statement structural difference and the
+once-paid spill cancel, and the corpus averages 1.7 kept literals per affected
+file.  A method holding many long call-bearing literals is where the bound is
+loosest.
 
 ### Tightening the chain a list literal lowers to (S1, 2026-08)
 

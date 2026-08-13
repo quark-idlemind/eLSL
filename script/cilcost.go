@@ -84,6 +84,42 @@ type cilCostCtx struct {
 	// Used for CILCost.InlineCodeSize: an inlined copy of the body no longer
 	// has parameters, only the substituted arguments (typically locals).
 	paramsAsLocals bool
+
+	// liveDepth is how many already-evaluated values sit on the CIL evaluation
+	// stack at the moment the expression now being costed starts to evaluate.
+	// Each combining construct raises it for the operand it evaluates last:
+	// a list literal's element i is reached with i siblings live, a call's
+	// argument i with i arguments (plus 'this' for a user call) live, and a
+	// binary operator's LEFT operand with its right operand live (LSL
+	// evaluates operands right to left).
+	liveDepth int
+	// maxSpill is the largest spill charge -- liveDepth * cilCallSpill -- seen
+	// at any preemption point (any Call) in the callable.  It is charged ONCE
+	// per callable, not once per site: see noteSpill and cilCallableCost.
+	maxSpill int
+}
+
+// noteSpill records that a preemption point -- a call -- is reached with
+// ctx.liveDepth values live on the evaluation stack.
+//
+// The charge is NOT accumulated.  A method's migration frame has to be able to
+// hold the largest live set any one of its preemption points presents, and it
+// is allocated once; a second statement no deeper than the first raises nothing
+// (C62, measured live 2026-08-12).
+func (ctx *cilCostCtx) noteSpill() {
+	if s := ctx.liveDepth * cilCallSpill; s > ctx.maxSpill {
+		ctx.maxSpill = s
+	}
+}
+
+// exprCostLive costs e with `extra` further values live on the evaluation stack
+// -- i.e. e is evaluated after `extra` siblings whose results must survive any
+// call inside e.  Restores the depth before returning.
+func (ctx *cilCostCtx) exprCostLive(e Expression, extra int) int {
+	ctx.liveDepth += extra
+	cost := ctx.exprCost(e)
+	ctx.liveDepth -= extra
+	return cost
 }
 
 // buildSlotMapParts assigns a CIL slot number to every local VariableDecl in
@@ -232,6 +268,10 @@ func (ctx *cilCostCtx) exprCost(e Expression) int {
 
 	case *Call:
 		ctx.hasCalls = true
+		// The call is a preemption point reached with ctx.liveDepth values
+		// live; that is what the method's frame may have to spill.  The charge
+		// is levied once per method, on the maximum -- see noteSpill.
+		ctx.noteSpill()
 		return ctx.callCost(e)
 
 	case *Typecast:
@@ -252,13 +292,13 @@ func (ctx *cilCostCtx) exprCost(e Expression) int {
 		// 5 for the already-boxed string/key/list.
 		//
 		// A call in element i is a preemption point reached with the i
-		// already-evaluated elements live, so it spills all of them: see
-		// callSpillCost.  Element 0 is free, which is why moving the only
-		// call-valued element to the front of a literal is worth ~40 bytes an
-		// element -- measured in live SL, table in cilcost_spill_test.go.
+		// already-evaluated elements live, so it spills all of them (noteSpill,
+		// via the raised liveDepth).  Element 0 is free, which is why moving the
+		// only call-valued element to the front of a literal is worth ~40 bytes
+		// an element -- measured in live SL, table in cilcost_spill_test.go.
 		cost := 5
 		for i, elem := range e.Exprs {
-			cost += ctx.exprCost(elem) + listElemOverhead(elem.GetType()) + callSpillCost(i, elem)
+			cost += ctx.exprCostLive(elem, i) + listElemOverhead(elem.GetType())
 		}
 		return cost
 
@@ -386,6 +426,13 @@ func exprContainsCall(e Expression) bool {
 // charge is therefore proportional to how MANY values are live at that point --
 // not a flat per-call constant, which is what this model charged until
 // 2026-08-06.
+//
+// It is also paid ONCE PER METHOD, on the deepest preemption point, not once
+// per site (C62, measured 2026-08-12): the method-level walk therefore does not
+// call this at all -- it tracks cilCostCtx.liveDepth and takes the maximum in
+// noteSpill.  What is left here is the STATEMENT-level view, which is what
+// ListChainDelta needs: it compares two spellings of one statement, where the
+// live count at the statement's own preemption points is exactly this.
 //
 // Measured in live Second Life 2026-08-06 with llGetUsedMemory (60 copies of a
 // 20-element list literal whose only call-valued element moves along the list;
@@ -531,18 +578,14 @@ func (ctx *cilCostCtx) binopCost(b *Binop) int {
 		return ctx.exprCost(b.Left)
 	}
 
-	// A value-producing operator pays cilCallSpill when a value must be held
-	// on the stack across a call.  LSL evaluates operands right-to-left, so for
-	// "A op B" the model evaluates B first (its result sits on the stack) and A
-	// second; a spill is forced only when A -- the left operand -- contains a
-	// call, because B's already-computed value must survive that call.  A call
-	// in the right operand runs first with nothing held across it, so it does
-	// NOT spill.  (The plain '=' store and the '.' field read never spill.)
-	spill := 0
-	if exprContainsCall(b.Left) {
-		spill = cilCallSpill
-	}
-
+	// A value-producing operator raises the live depth of its LEFT operand by
+	// one.  LSL evaluates operands right-to-left, so for "A op B" the model
+	// evaluates B first (its result sits on the stack) and A second; a call
+	// inside A is therefore reached with B's already-computed value live and
+	// spills it.  A call in the right operand runs first with nothing held
+	// across it, so it adds no depth.  (The plain '=' store and the '.' field
+	// read never spill.)  The charge itself is levied once per method on the
+	// deepest such point -- see noteSpill.
 	switch b.Op {
 	case '=':
 		// Assignment expression: evaluate rhs, then store.  No spill: the
@@ -558,31 +601,31 @@ func (ctx *cilCostCtx) binopCost(b *Binop) int {
 		// left operand + right operand + operator.  Integer/float +/* are a
 		// 1-byte opcode; -, /, % cost more, and string/list/vector/rotation
 		// operands make it a call (see arithOpCost).
-		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + arithOpCost(b.Op, b.Left, b.Right) + spill
+		return ctx.exprCostLive(b.Left, 1) + ctx.exprCost(b.Right) + arithOpCost(b.Op, b.Left, b.Right)
 
 	case '&', '|', '^':
-		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 1 + spill
+		return ctx.exprCostLive(b.Left, 1) + ctx.exprCost(b.Right) + 1
 
 	case SHIFT_LEFT, SHIFT_RIGHT:
 		// shl / shr: the LSL compiler masks the shift count before shifting,
 		// so the measured op cost is 5 bytes, not the bare 1-byte opcode.
-		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 5 + spill
+		return ctx.exprCostLive(b.Left, 1) + ctx.exprCost(b.Right) + 5
 
 	case '<', '>':
 		// reversed operands + clt/cgt (2-byte 0xFE prefix opcode)
-		return ctx.exprCost(b.Right) + ctx.exprCost(b.Left) + 2 + spill
+		return ctx.exprCost(b.Right) + ctx.exprCostLive(b.Left, 1) + 2
 
 	case LEQ, GEQ:
 		// reversed + cgt/clt (2) + NOT (ldc.i4.0(1) + ceq(2)) = +5
-		return ctx.exprCost(b.Right) + ctx.exprCost(b.Left) + 5 + spill
+		return ctx.exprCost(b.Right) + ctx.exprCostLive(b.Left, 1) + 5
 
 	case EQ:
 		// ceq (2 bytes)
-		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 2 + spill
+		return ctx.exprCostLive(b.Left, 1) + ctx.exprCost(b.Right) + 2
 
 	case NEQ:
 		// ceq(2) + ldc.i4.0(1) + ceq(2) = +5
-		return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + 5 + spill
+		return ctx.exprCostLive(b.Left, 1) + ctx.exprCost(b.Right) + 5
 
 	case BOOLEAN_AND:
 		// short-circuit && materializing a 0/1 result; measured op overhead
@@ -609,11 +652,13 @@ func (ctx *cilCostCtx) binopCost(b *Binop) int {
 		op := arithOpCost(b.Op, b.Left, b.Right)
 		lv, ok := b.Left.(*LValue)
 		if !ok {
-			return ctx.exprCost(b.Left) + ctx.exprCost(b.Right) + op + 5 + spill
+			return ctx.exprCostLive(b.Left, 1) + ctx.exprCost(b.Right) + op + 5
 		}
-		loadCost := ctx.lvalueCost(lv)
+		// The lvalue is loaded after the right-hand side, so a call in a
+		// substituted lvalue expression is reached with the rhs live.
+		loadCost := ctx.exprCostLive(lv, 1)
 		storeCost := ctx.assignStoreCost(lv)
-		return loadCost + ctx.exprCost(b.Right) + op + storeCost + spill
+		return loadCost + ctx.exprCost(b.Right) + op + storeCost
 	}
 
 	// Unrecognised operator: conservative fallback.
@@ -703,10 +748,6 @@ func (ctx *cilCostCtx) postfixCost(p *Postfix) int {
 // subsequent store/discard is counted by assignStoreCost / the statement pop,
 // not here.)
 func (ctx *cilCostCtx) callCost(c *Call) int {
-	argCost := 0
-	for _, a := range c.Parameters {
-		argCost += ctx.exprCost(a)
-	}
 	// A user-defined function is an instance method of the script class;
 	// built-in library functions are static calls.  Both resolve to a
 	// *Function, but a built-in is a signature only (nil Body) while a user
@@ -726,10 +767,10 @@ func (ctx *cilCostCtx) callCost(c *Call) int {
 	}
 	// Nested-call spill: a call inside an argument is a preemption point, and
 	// what it costs is the number of values already on the stack when it is
-	// reached (callSpillCost).  LSL evaluates call arguments LEFT TO RIGHT, so
-	// argument i is reached with i arguments live.  A user function is an
-	// INSTANCE method, so its 'this' is pushed before argument 0 and is live
-	// too; a built-in is static and pushes nothing.  Hence base0.
+	// reached.  LSL evaluates call arguments LEFT TO RIGHT, so argument i is
+	// reached with i arguments live.  A user function is an INSTANCE method, so
+	// its 'this' is pushed before argument 0 and is live too; a built-in is
+	// static and pushes nothing.  Hence base0.
 	//
 	// The first argument of a BUILT-IN call therefore costs no spill at all --
 	// the very common `llOwnerSay((string)llGetOwner())` shape.  Charging it one
@@ -746,11 +787,11 @@ func (ctx *cilCostCtx) callCost(c *Call) int {
 	if user {
 		base0 = 1
 	}
-	spill := 0
+	argCost := 0
 	for i, a := range c.Parameters {
-		spill += callSpillCost(base0+i, a)
+		argCost += ctx.exprCostLive(a, base0+i)
 	}
-	return argCost + base + ret + spill
+	return argCost + base + ret
 }
 
 // typecastCost returns the CIL byte cost for a Typecast expression.
@@ -1133,6 +1174,12 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 	if !stmtTerminates(body) {
 		codeSize++
 	}
+	// The call spill is charged ONCE per method, sized by the deepest
+	// preemption point in it (C62): the migration frame has to be able to hold
+	// the largest live set any one call presents, and it is allocated once.
+	// Two equally deep statements cost one spill, and a shallower statement
+	// beside a deeper one costs none.
+	codeSize += ctx.maxSpill
 
 	// Second walk with parameters priced as locals: the body as an inlined
 	// copy would cost it.  Same slot map, fresh flags; the hasCalls/hasLoop
@@ -1147,6 +1194,11 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 	if !stmtTerminates(body) {
 		inlineSize++
 	}
+	// One copy of the body brings its own deepest preemption point with it.
+	// (Two copies in one caller do not cost two spills -- the max absorbs the
+	// second -- so this overstates a body inlined at several sites into the
+	// SAME caller by up to one spill; see Documentation/CILCostModel.md.)
+	inlineSize += inlineCtx.maxSpill
 
 	bodySize := (12 + codeSize + 3) &^ 3
 
@@ -1448,6 +1500,10 @@ func (s *Script) CILScriptCost() *ScriptCILCost {
 						inDeclInit: true,
 					}
 					cost += ctx.exprCost(n.Value)
+					// Globals initialise in .ctor; charge this initializer's own
+					// deepest preemption point once.  LSL forbids a call in a
+					// global initializer, so this is normally zero.
+					cost += ctx.maxSpill
 					strHeap.add(n.Value)
 				}
 				// Use Uid.Name: ShrinkNames mutates Source.Name but never Uid.Name.

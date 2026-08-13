@@ -101,6 +101,30 @@ var spillCases = []spillCase{
 	{"listLitCall10", listLit(10), 1186.1, 8.5},
 	{"listChainCall0", listChain(0), 1442.1, 8.5},
 	{"listChainCall10", listChain(10), 1049.6, 8.5},
+
+	// --- TWO call-bearing statements in ONE method (C62) --------------------
+	// Measured live 2026-08-12 (profile mge, `automate`), 16 copies of an
+	// uncalled function, so 32 bytes per copy of resolution.  The single-
+	// statement rows repeat the listLitCallN shapes above from an independent
+	// run -- 768.0 vs 785.1, 960.0 vs 989.9, 1184.0 vs 1186.1 -- and it is
+	// their DIFFERENCE from the two-statement rows that matters here.
+	//
+	// two0 is the control: two statements each holding a call but with nothing
+	// live at it, so it prices a second statement's STRUCTURE (448) with its
+	// spill set to zero.  Then, with spill(5)=192 and spill(10)=416:
+	//
+	//	both   per-site predicts 1184+448+192 = 1824;  max predicts 1632.  Got 1632.
+	//	two10  per-site predicts 1184+448+416 = 2048;  max predicts 1632.  Got 1664.
+	//
+	// The spill is therefore charged once per METHOD, sized by the MAXIMUM over
+	// the method's preemption points -- not once per site, and not flat per
+	// method either (it still scales with depth within one statement).
+	{"one0", listLit(0), 768.0, 32.0},
+	{"one5", listLit(5), 960.0, 32.0},
+	{"one10", listLit(10), 1184.0, 32.0},
+	{"two0", listLitVar(0, "L1") + " " + listLitVar(0, "L2"), 1216.0, 32.0},
+	{"both", listLitVar(10, "L1") + " " + listLitVar(5, "L2"), 1632.0, 32.0},
+	{"two10", listLitVar(10, "L1") + " " + listLitVar(10, "L2"), 1664.0, 32.0},
 }
 
 // listElems is the length of the probe list literals.
@@ -108,15 +132,21 @@ const listElems = 20
 
 // listLit builds `[0, 1, ... 19]` with element `at` replaced by a call
 // (at < 0 for no call at all), then reads the list back so it is not dead.
-func listLit(at int) string {
-	s := "list L = ["
+func listLit(at int) string { return listLitVar(at, "L") }
+
+// listLitVar is listLit under a caller-chosen variable name, so that two of
+// them can be spliced into one function body (the C62 two-statement shapes).
+// The name is not priced by the model -- a local is addressed by slot -- so
+// listLit and listLitVar cost the same.
+func listLitVar(at int, v string) string {
+	s := "list " + v + " = ["
 	for j := 0; j < listElems; j++ {
 		if j > 0 {
 			s += ", "
 		}
 		s += listElem(j, at)
 	}
-	return s + "]; llOwnerSay((string)llGetListLength(L));"
+	return s + "]; llOwnerSay((string)llGetListLength(" + v + "));"
 }
 
 // listChain builds the same list as `(list)0 + 1 + ... + 19`, which is what
@@ -226,6 +256,12 @@ var deltaCases = []deltaCase{
 	// Locals: the migration table S10 confirmed.
 	{"int4", "key4", "four keys migrate dearer than four integers"},
 	{"void1", "key4", "four key locals in a migrating method"},
+	// C62: what a SECOND call-bearing statement adds to a method.  These are
+	// the deltas the per-method maximum exists for, and the first thing a
+	// regression to per-site charging would break.
+	{"one0", "two0", "a second call-bearing statement with nothing live at its call"},
+	{"one10", "both", "a shallower second statement adds structure but no spill"},
+	{"one10", "two10", "a second statement no deeper than the first adds no spill either"},
 }
 
 func TestCILCostDeltaSigns(t *testing.T) {

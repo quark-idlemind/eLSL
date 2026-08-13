@@ -64,6 +64,7 @@ the bare call/branch opcode and read ~30-50% low on call/loop-heavy functions):
 | user call site | 48 base + args (+13 if value-returning) |
 | call in an argument or list element | +40 spill **per value already live** |
 | value-op whose **left** operand contains a call | +40 spill (R-to-L eval) |
+| the spill above | charged **once per method**, on its MAXIMUM |
 | `while` / `for` back-edge | 31 (per-iteration checkpoint, not a bare `br`) |
 | `do`-`while` back-edge | 38 |
 | `-`, `/`, `%` and their op-assigns | +4 over `+` / `*` |
@@ -131,6 +132,96 @@ strings, where world says it is 5 bytes cheaper, and 5 bytes wrong for every
 value-typed element.  Left uncorrected, the new guard would have kept the
 literal at 4171 corpus sites, each a small loss.  The per-element overheads
 (5/10) and the spill slope were already right; only this intercept was wrong.
+
+### ...and it is paid ONCE PER METHOD, sized by the maximum (C62, 2026-08-12)
+
+Every shape the 2026-08-06 fit used held exactly ONE call-bearing expression per
+function, so "per site" and "per method" were indistinguishable in that data.
+They are not the same thing, and world says per method.
+
+A method's migration frame has to be able to hold the largest evaluation-stack
+live set any one of its preemption points presents, and it is allocated once.  A
+second statement no deeper than the first raises nothing; a deeper statement
+raises the maximum.  Measured in live Second Life (profile mge, `automate`), 16
+copies of an uncalled function, `llGetUsedMemory()` read in `state_entry`, so 32
+bytes per copy of resolution.  The shapes are the calibration rig's own
+`listLit(at)` -- a 20-element literal with element `at` replaced by a call -- so
+they also reproduce the 2026-08-06 single-statement rows (768.0 against 785.1,
+960.0 against 960, 1184.0 against 1186.1):
+
+    variant                          used   per copy   what it gives
+    base   (empty bodies)            3876       --
+    one0   call at 0                16164      768.0   zero-spill reference
+    one5   call at 5                19236      960.0   spill(5)  = 192
+    one10  call at 10               22820     1184.0   spill(10) = 416
+    two0   two call-at-0 statements 23332     1216.0   a second statement's
+                                                       STRUCTURE = 448
+    both   call-at-10 + call-at-5   29988     1632.0
+    two10  call-at-10 twice         30500     1664.0
+
+`two0` is the control: two statements each holding a call, but with nothing live
+at either, so it prices the second statement's structure with its spill set to
+zero.  Then
+
+    both   per-site predicts 1184 + 448 + 192 = 1824;  max predicts 1632.  Got 1632.
+    two10  per-site predicts 1184 + 448 + 416 = 2048;  max predicts 1632.  Got 1664.
+
+`both` lands exactly on the maximum and `two10` within one resolution unit of it,
+while per-site is 6 and 12 units out.  It is not "flat per method" either: the
+spill still scales with depth WITHIN one statement (192 at 5, 416 at 10), so what
+is charged once is a maximum, not a constant.
+
+Two earlier rows this explains, which per-site charging could not: sixteen copies
+of one call-bearing literal in ONE function measure the same as one copy, and
+`erica.lsl`'s four copies of one shape in a single event measured a zero
+difference between spellings where a per-site model predicted 620.
+
+**How it is implemented.**  The per-site charge was computed deep inside
+expression costing and summed; a maximum cannot be.  So `cilCostCtx` now carries
+
+- `liveDepth` -- how many already-evaluated values are on the evaluation stack
+  when the expression being costed starts.  Each combining construct raises it
+  for the operand it evaluates last, which is exactly what the per-site charges
+  used to encode: list element *i* by *i*, call argument *i* by *i* (plus 1 for a
+  user call's `this`), and a binary operator's LEFT operand by 1 (operands
+  evaluate right to left).  It composes down the nesting, so the depth AT a call
+  equals the sum of the charges the old model levied above it.
+- `maxSpill` -- `max(liveDepth * cilCallSpill)` over every `*Call` in the
+  callable, accumulated by `noteSpill`.
+
+`cilCallableCost` adds `maxSpill` to `CodeSize` ONCE, after the statement walk
+(and the parameters-as-locals walk adds its own to `InlineCodeSize`), so the
+spill still flows through `BodySize` alignment into `RuntimeBytes` exactly where
+it was calibrated.  Because a maximum over one preemption point IS that
+preemption point, every single-statement shape in `cilcost_spill_test.go` and
+`cilcost_calib_test.go` is byte-identical before and after; only `both` and
+`two10` move (1816 -> 1616 and 2016 -> 1616).
+
+**What it changes for consumers.**  It lowers the cost of any method holding more
+than one call-bearing expression, which is common: over the 341-file corpus at
+`/Users/claude/src.lsl`, 257 of the 339 files that report a cost report a lower
+total and none a higher one, -4.07% in aggregate (worst case -4800 on
+`HUD/v3.9.1rc2/Receiver.elsl`, whose `avatarHeight` drops 440 = 11 spills it used
+to pay several times over).  No file's OUTPUT changed, with the default flags or
+with `-P auto-inline,merge-vars,unused-params,reorder-decls,shrink-names,`
+`elide-assignments,hoist`: `shouldAutoInline` weighs the definition cost `D`
+against the per-copy `InlineCodeSize`, and the method maximum leaves BOTH, so it
+cancels out of the break-even unless a copy's maximum differs from the
+definition's.  The `show-savings` numbers move; the decisions did not.
+
+Two things the measurement implies that the model still does not do:
+
+- `InlineCodeSize` carries one copy's maximum, so a body inlined at several sites
+  into the SAME caller is overcharged by up to one spill per extra copy.  Getting
+  that right needs the destination's maximum, which the break-even does not have.
+- `ListChainDelta` stays a STATEMENT-level comparison (see
+  `Documentation/OptimizerSafety.md`, S19).  Under a per-method maximum the
+  difference between two spellings of one statement is realised only when that
+  statement is the method's deepest; pricing it exactly would need a joint
+  decision over all the literals in a method, since each one's spelling changes
+  the maximum the others are measured against.  The statement-level answer is an
+  upper bound on the realised difference and errs towards keeping the source
+  form.
 
 **Do not validate any of this against `~/bin/lslsize`.**  Its RuntimeBytes column
 is the Round-18 formula evaluated on real `lslcomp` CIL sizes, and `lslcomp` does
