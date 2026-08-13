@@ -526,6 +526,60 @@ func (s *Script) Optimize1() {
 				}
 				changed = true
 			}
+		case *For:
+			// The *While arm's counterpart, and the destination of an elision
+			// grammar.y's `for` production still makes as it parses (its
+			// `if isFalse($5)` arm): a constant-false condition means the body
+			// and the increment never run.
+			//
+			// It is NOT the same rewrite as *While's.  Expr1 runs once before
+			// the condition is first tested, so the `for` shell and Expr1 have
+			// to stay -- which is exactly what the parser does, so the emitted
+			// bytes are identical either way, and a side-effecting condition
+			// keeps being evaluated because Expr2 stays too.
+			//
+			// It is here rather than in the parser because after P1/U7 doBinop
+			// does not fold, so a written `for (; 0 * 5; )` reaches the parser's
+			// arm as a *Binop and isFalse -- which has no arithmetic *Binop arm
+			// -- says no.  Nothing downstream recovered it: Optimize1 had no
+			// *For arm at all, and WalkStates' `case *For:` isFalse guard cannot
+			// help, because the generated For.Walk descends into Body
+			// unconditionally in DepthFirst mode, so the body and everything it
+			// calls are already marked reached by the time the arm runs.  A
+			// probe measured that directly: the body of `for (; 0 * 5; )`, and
+			// the function it called, survived into the output where a written
+			// `for (; 0; )` elided both.
+			//
+			// The guards are what keep it out of the fixpoint loop: with a
+			// literal `0` the parser has already emptied both slots, and
+			// re-Replacing an *EmptyStatement with a fresh one would set
+			// s.changed on every iteration for ever.
+			if t.Expr2 != nil && isFalse(t.Expr2) {
+				// Expr3 is an *ExprList as the parser builds it, but the
+				// *ExprList arm above collapses a one-element list into the
+				// element itself, so both spellings have to be answered.  An
+				// empty *ExprList is what the parser leaves behind and prints
+				// as nothing, which is what keeps the bytes identical.
+				switch el := t.Expr3.(type) {
+				case nil:
+				case *ExprList:
+					if len(el.Exprs) != 0 {
+						el.Exprs = nil
+						changed = true
+					}
+				default:
+					if Replace(t.Expr3, &ExprList{yy: t.Expr3.YY()}) {
+						changed = true
+					}
+				}
+				if t.Body != nil {
+					if _, empty := t.Body.(*EmptyStatement); !empty {
+						if Replace(t.Body, &EmptyStatement{yy: t.Body.YY()}) {
+							changed = true
+						}
+					}
+				}
+			}
 		}
 		return true
 	})

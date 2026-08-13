@@ -311,7 +311,91 @@ func constShape(c *Const) Expression {
 	if v := constEval(c.Value); v != nil {
 		return v
 	}
+	if l := constListValue(c.Value); l != nil {
+		return l
+	}
 	return c.Value
+}
+
+// constListValue evaluates a list-valued constant EXPRESSION to the *List
+// literal it denotes.  It returns nil for anything that is not one, including a
+// bare literal -- constEval already answers for that, through foldContainer.
+//
+// constEval will NOT do this, and the asymmetry is deliberate rather than an
+// oversight.  Its *Binop arm keeps the *IntConstant / *FloatConstant /
+// *StringConstant / *Vector / *Quaternion that foldBinop returns and drops the
+// *List foldBinop has just built, because mathBinop and ExpandConst store what
+// constEval returns INTO the tree: materialising a list there would route a
+// folded list to the PRINTER by a new path, changing what an ordinary constant
+// list expression emits as.  That is the question C79 declined to answer --
+// `llList2CSV((list)1 + 2 + 3)` is what ships -- and RewriteListLiterals, S19
+// and C62 all have opinions on it.  C84 is the same gap seen from the other
+// side, in const evaluation, where nothing prints.
+//
+// So the materialisation lives here, reached only from constShape, whose
+// contract is that every caller INSPECTS the shape and none stores it.  It is
+// required from P1/U7 on: doBinop no longer folds, so `$const L = [1,2] + [3];`
+// stores a *Binop in EVERY mode, and the three consumers that switch on the
+// value's kind -- newLValue's *Const arm, checkSlice's, lookupConstComponent --
+// answered E1052 "not a variable list" for it.  Before U7 only --noopt reached
+// that; U7 would otherwise have shipped it as the default.
+//
+// The evaluation itself is constListChain's, which already recognizes exactly
+// this shape for HoistNonConstGlobalInits and answers nil for an opaque operand,
+// a non-constant element or a nested list.  What is added here are the two
+// wrappers it does not see through, since a $const stores what the author wrote:
+// the parenthesis of `([1,2] + [3])` and the name of `$const L2 = L1;`.
+func constListValue(e Expression) *List {
+	switch t := e.(type) {
+	case *List:
+		// constEval's foldContainer owns the literal; answering here as well
+		// would only duplicate it, and constListChain refuses it too.
+		return nil
+	case *CompoundExpression:
+		return constListValue(t.Expr)
+	case *LValue:
+		if c := constSource(t); c != nil {
+			return constListValue(c.Value)
+		}
+		return nil
+	case *Binop:
+		// The concatenation itself, done here rather than by constListChain
+		// because flattenListChain answers nil for an opaque operand and a
+		// $const REFERENCE is opaque to it: `$const L1 = L0 + [3];` stores a
+		// *Binop whose left operand is an *LValue.  Recursing through
+		// constListOperand follows the name; the concatenation is still
+		// foldBinop's, so the nested-list refusal and the element rules are the
+		// ones every other caller gets.
+		if t.Op != '+' {
+			return nil
+		}
+		left := constListOperand(t.Left)
+		right := constListOperand(t.Right)
+		if left == nil || right == nil {
+			return nil
+		}
+		if l, isList := foldBinop(t.yy, '+', left, right).(*List); isList && isConstant(l) {
+			return l
+		}
+		return nil
+	}
+	return constListChain(e)
+}
+
+// constListOperand returns the constant value of one operand of a list
+// concatenation, which may be a list or the scalar being appended to one, or nil
+// when the operand is not constant.
+func constListOperand(e Expression) Expression {
+	if l := constListValue(e); l != nil {
+		return l
+	}
+	if v := constEval(e); v != nil && isConstant(v) {
+		return v
+	}
+	if isConstant(e) {
+		return e
+	}
+	return nil
 }
 
 func isConstant(v interface{}) bool {
@@ -1318,18 +1402,27 @@ type HasBinop interface {
 }
 
 // doBinop is the parser's binary-expression constructor: every `a OP b` rule in
-// grammar.y builds its node through here.  Constant operands are folded as the
-// tree is built, so `"hello " + "world"` never exists as a *Binop -- which is
-// why disabling Optimize/Simplify/Translate does not bring the operator back.
+// grammar.y builds its node through here.  It NEVER folds: `"hello " + "world"`
+// reaches the tree as the *Binop the author wrote, in every mode, and the fold
+// is mathBinop's (optimize-math.go) -- which calls the same foldBinop from
+// inside Rewrite's fixpoint loop.
 //
-// Under #pragma no-optimize (which --noopt and --pp both set) the fold is
-// suppressed and the written operator survives into the output.  Only the fold
-// is skipped; the Slice RType propagation below is type resolution, not an
-// optimization, and runs either way.
+// It used to fold as the tree was built, gated only on #pragma no-optimize, so
+// the default-mode tree never held the operator and no printer could recover
+// it.  P1/U7 removed the gate by removing the fold.  What is left here is the
+// *Slice RType propagation in binop, which is type resolution rather than an
+// optimization and always ran on both paths.
+//
+// Two things the relocation depends on, both measured (OptimizerSafety.md
+// section 30): Rewrite walks DepthFirst, i.e. post-order, so mathBinop folds a
+// chain bottom-up in one walk exactly as bottom-up parsing did; and every fold
+// that must NOT happen -- a float result with no float32 literal (D46), a
+// vector/rotation combination LSL does not have, `c / 0`, a (key)"..." -- is
+// declined by the same HasBinop method from either caller.
 //
 // Constant EVALUATION does not go through here -- see foldBinop.
 func doBinop(yy yySymType, op KeyWord, v1, v2 Expression) Expression {
-	return binop(yy, op, v1, v2, !yy.noFold())
+	return binop(yy, op, v1, v2, false)
 }
 
 // foldBinop folds whatever the pragmas say.  The constant evaluators
@@ -1342,12 +1435,12 @@ func foldBinop(yy yySymType, op KeyWord, v1, v2 Expression) Expression {
 	return binop(yy, op, v1, v2, true)
 }
 
-// noFold reports whether constant folding is disabled for this token.  Nil-safe
-// on both the lexer and the map: scope.go builds a synthetic Binop for const
-// redefinition checks with a zero yySymType, which has no lexer.
-func (yy *yySymType) noFold() bool {
-	return yy.lex != nil && yy.lex.pragmas["no-optimize"]
-}
+// There used to be a `(yy *yySymType) noFold()` here, reading
+// pragmas["no-optimize"], and doBinop was its only caller.  P1/U7 deleted it with
+// the fold: the parser's behaviour is no longer mode-dependent, so a predicate
+// that says "is folding off for this token" has nothing left to answer and
+// keeping it would suggest the fold is still pragma-gated somewhere.  What the
+// pragma still gates is the optimizer, from Optimize/Translate.
 
 func binop(yy yySymType, op KeyWord, v1, v2 Expression, fold bool) (expr Expression) {
 	defer func() {

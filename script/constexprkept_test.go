@@ -84,16 +84,18 @@ func TestConstKeepsItsExpression(t *testing.T) {
 	for _, mode := range []struct {
 		name  string
 		noopt bool
-		// The two rows doBinop decides rather than U4: `1 + 2` is folded as it
-		// is parsed unless no-optimize is set, and `3 - 1` inside the vector
-		// with it.  U7 is the unit that makes these `binop` in both modes.
+		// The two rows doBinop decides rather than U4: `1 + 2` and the `3 - 1`
+		// inside the vector.  They were `int` and `float` in the DEFAULT mode
+		// until P1/U7, which stopped doBinop folding in every mode -- so the
+		// two columns now agree, and their being equal is the U7 deliverable
+		// this test carries.  The `float` the default mode used to show for the
+		// component is the grammar's toFloat narrowing an *IntConstant that
+		// doBinop had just produced; with a *Binop there is no literal to
+		// narrow, and Rewrite folds and promotes it later instead.
 		binop string
-		// The vector component `3 - 1`, which the grammar's toFloat narrows to
-		// a float32 literal once doBinop has folded it and cannot touch while
-		// it is still a *Binop.
-		comp string
+		comp  string
 	}{
-		{"default", false, "int", "float"},
+		{"default", false, "binop", "binop"},
 		{"no-optimize", true, "binop", "binop"},
 	} {
 		consts := parseConsts(t, mode.noopt, constExprFixture)
@@ -232,9 +234,11 @@ func TestEnumKeepsItsStartExpression(t *testing.T) {
 	for _, mode := range []struct {
 		name  string
 		noopt bool
+		// `int` in the default mode until P1/U7 stopped doBinop folding there;
+		// the two modes now agree, which is U7's deliverable at this node.
 		binop string
 	}{
-		{"default", false, "int"},
+		{"default", false, "binop"},
 		{"no-optimize", true, "binop"},
 	} {
 		consts := parseConsts(t, mode.noopt, enumExprFixture)

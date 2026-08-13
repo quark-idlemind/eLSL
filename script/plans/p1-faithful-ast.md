@@ -1200,6 +1200,87 @@ the fixpoint loop, and it already owns the `foldBinop` call.
 
 ## U7.  Item 2: the parser stops folding binary operators
 
+**DONE 2026-08-13 (uncommitted).**  Landed as U7.1 describes -- `doBinop` passes
+`fold: false` -- plus the C84 fix it was told to decide, plus one defect the
+enumeration found.  Both corpora byte-identical to the `$timestamp` noise floor in
+both modes (12 files / 24 lines, the same twelve as a before-vs-before control),
+exit-code profile unchanged (339/2 and 328/13), full suite green.
+
+**U7.3's first suspect is REFUTED, and the reason is worth carrying forward.**
+There is no fixpoint-depth cost proportional to nesting: `Rewrite` walks
+`DepthFirst`, which in this tree is POST-ORDER, so a chain folds bottom-up in ONE
+walk exactly as bottom-up parsing did -- the child's `Replace` writes the literal
+into the parent's slot before the parent's own callback runs.  Measured: 2/4/8/16/
+32/64/128-term string chains, a 64-term integer chain, a 64-deep right-nested
+`"a" + ("b" + ...)`, the C64/C79 global chains at 6/40/47/60 links and 60-link
+`$const` chains all take the SAME iteration count before and after.  `isConstant`
+having no `*Binop` arm never comes up.
+
+What does cost an iteration is narrower: a fold whose RESULT node has its own
+`Rewrite` arm.  `llSetTimerEvent(60.0 * 60.0)` folds to `FloatConstant{3600.0}` in
+pass 1 and `mathFloat` narrows it to integer in pass 2, because a node inserted by
+`Replace` is not revisited in the walk that inserted it.  ONE corpus file goes 2
+-> 3 iterations; the corpus total is 995 -> 996 over 339 files, loop 2 unchanged at
+345, maximum still 6 against a limit of 50.  +1, once, independent of depth.
+
+**C84 is RESOLVED by the narrow fix, exactly as C84 hoped.**  `constListValue`
+(`types_util.go`) materialises the `*List` for `constShape` and for nothing else,
+so no folded list reaches the printer by a new route, `constEval` is untouched and
+C79's emission question is never reached.  It also fixes `--noopt`, where the shape
+had always been refused.  Details in C84 and OptimizerSafety.md section 30.
+
+**The defect the U1.7 enumeration found -- and it is not a `doBinop` fold.**
+`grammar.y`'s `for` production does its OWN dead-code elision as it parses
+(`if isFalse($5)` clears `Expr3` and empties the body).  `isFalse` has no
+arithmetic `*Binop` arm, so `for (; 0 * 5; )` kept its body -- and its callee --
+after U7.  Two things had to be true for nothing to recover it, and the second is
+a standing trap:
+
+  - `Optimize1` has `isFalse` arms for `*If` and `*While` and had NO `*For` arm.
+    The first two self-heal after U7 because they REPLACE the whole statement, so
+    the next iteration removes it and the later `WalkStates` finds the callee
+    unreached.
+  - **`WalkStates`' `case *For:` `isFalse` guard is not a reachability decision.**
+    The generated `For.Walk` descends into `Expr1`/`Expr2`/`Expr3`/`Body`
+    unconditionally in `DepthFirst` mode and only then calls the callback on the
+    `*For`, so the body, the call in it and the callee are already marked reached
+    before the arm runs.  Measured with an instrumented `sweep`.  The same is true
+    of the `*If` and `*Do` guards in that function: they optimize the traversal,
+    they do not decide liveness.  U8 should not read them as one.
+
+Fixed with a `*For` arm in `Optimize1`, mirroring what the parser does (the shell
+and `Expr1` stay, `Expr3` and `Body` go) so the bytes are identical.  No corpus
+file has the shape, so the gate never saw it.
+
+**A second behaviour change, outside the gate and in the right direction.**
+`stdGlobalInit`'s comment recorded a leak -- `integer X = 3 + 4;` slipped past
+`--std` because the parser had folded it -- and U7 closes it: `E5002` now fires,
+which is what SL does (re-confirmed with `lslcomp`).  Only `--std` / `#pragma
+standard` changed; the comment and README are updated rather than the check
+weakened.
+
+**Why the U1.7 enumeration is SHORT, and this is the structural fact U8 inherits:**
+after U7 the tree the parser hands over is MODE-INDEPENDENT for binary operators,
+so every `Translate` pass and every grammar action had already been exercised on
+unfolded constant `*Binop`s by `--noopt` over 328 corpus files.  The newly exposed
+set is only the default-mode-only code ahead of the first `Rewrite`:
+`FoldNegatedLiterals`, `CheckReturnTypes`, `WalkStates`, `TailRecursion`,
+`Optimize1`, `FlattenBlocks`, `JumpToReturn`, `ElideTailReturns`,
+`ElideDeadLabels`.  Enumerated one by one in OptimizerSafety.md section 30.
+
+**U7.4's caller list is right as U5 corrected it**: `globalEval` still has no
+production caller, all six `HasBinop.Binop` methods still decline a non-constant
+operand, and `mathBinop`'s `isConstant` gate on both operands admits exactly the
+pairs those methods already admit -- so the fold sets are equal and no fold was
+gained or lost.
+
+**Files U7 touched:** `types_util.go` (`doBinop`, `constListValue`,
+`constListOperand`), `optimize-const.go` (`Optimize1`'s `*For` arm), `grammar.y`
+(the `stdGlobalInit` comment only), `constexprkept_test.go` (U4's two mode tables
+now agree, as their own comments predicted), `binopkept_test.go` (new),
+`test_cases/test-noopt-faithful`, `README.md`,
+`Documentation/OptimizerSafety.md`.
+
 ### U7.1 The change
 
 `types_util.go:1210`: `doBinop` becomes `binop(yy, op, v1, v2, false)` -- it

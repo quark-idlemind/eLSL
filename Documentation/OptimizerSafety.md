@@ -5062,3 +5062,273 @@ stops folding entirely, which removes the only unguarded route to any
 The two units are independent in either order.  U7 should still expect
 `"a" + ("b" + x)` to emit unchanged: `mathBinop`'s string rule needs a
 `*StringConstant` on the RIGHT, which this shape does not have.
+
+## 30. The parser stops folding binary operators (P1/U7)
+
+`doBinop` is the constructor every `a OP b` production in `grammar.y` builds its
+node through, and it folded constant operands as the tree was built:
+
+    doBinop -> binop(yy, op, v1, v2, fold: !yy.noFold())
+
+So `"hello " + "world"` never existed as a `*Binop` in the DEFAULT mode -- the
+`*StringConstant` "hello world" was in the tree before the statement finished
+parsing, and no printer could recover the operator.  Only `#pragma no-optimize`
+suppressed it.  P1/U7 removes the gate by removing the fold: `doBinop` passes
+`fold: false` in every mode, `foldBinop` keeps folding for the constant
+evaluators that want a value, and the emitted program is unchanged because the
+optimizer folds what the parser used to.
+
+### Why this is safe -- the identical-code argument
+
+The destination is not merely established, it is the same function.  `mathBinop`
+(`optimize-math.go`) begins:
+
+    if isConstant(t.Right) && isConstant(t.Left) {
+        if e := foldBinop(t.yy, t.Op, t.Left, t.Right); isConstant(e) {
+            Replace(t, e); return true
+        }
+    }
+
+`foldBinop` is `binop(..., fold: true)` -- the same call `doBinop` used to make,
+reaching the same six `HasBinop.Binop` methods.  Nothing about the arithmetic,
+the float32-exactness rule, the shift masking, the `c / 0` refusal or the
+`(key)"..."` tagging changes; only WHEN it runs.
+
+The gate difference is nil, and this is worth stating because it is the one place
+an asymmetry could hide.  `mathBinop` requires `isConstant` on both operands
+before asking; `doBinop` asked unconditionally and let each method decide.  But
+`List.Binop`, `Vector.Binop` and `Quaternion.Binop` each open with
+`if !isConstant(e) || !isConstant(receiver) { return nil }`, and
+`IntConstant.Binop` / `FloatConstant.Binop` / `StringConstant.Binop` open with
+`isConstant(e)` (their receiver is a literal by construction).  So the two gates
+admit exactly the same pairs.
+
+### Why the fixpoint depth does not grow -- measured, and the plan was wrong
+
+The plan expected `"a" + "b" + "c" + "d"` to need one loop iteration per nesting
+level, because `isConstant` has no `*Binop` arm and so cannot see through a
+nested constant `*Binop`.  It does not, and the reason is the walk order:
+**`Rewrite` walks `DepthFirst`, which in this tree means POST-ORDER** -- a node's
+callback runs after its children's.  So the innermost `*Binop` folds first,
+`Replace` writes the literal into the parent's `Left` slot, and the parent's own
+callback then reads the literal.  A whole chain folds bottom-up in ONE walk,
+exactly as bottom-up parsing did.
+
+Measured with `--info` on synthetic chains: a 2-, 4-, 8-, 16-, 32-, 64- and
+128-term string chain all take 2 iterations of loop 1 before and after; a 64-term
+integer chain, a 64-deep right-nested `"a" + ("b" + ...)`, and the C79/C64 global
+constant chains at 6, 40, 47 and 60 links all take the same count before and
+after.  `$const` chains at 60 links likewise.
+
+What DOES cost one extra iteration is narrower and bounded: a fold whose RESULT
+node has its own `Rewrite` arm.  `llSetTimerEvent(60.0 * 60.0)` folds to
+`FloatConstant{3600.0}` in pass 1, and `mathFloat` -- which would narrow that to
+integer `3600` -- is the `*FloatConstant` arm of the same walk, already past the
+slot `Replace` wrote into.  A node inserted by `Replace` is not revisited in the
+walk that inserted it, so the narrowing happens in pass 2.  ONE corpus file
+(`src.lsl/Magic/Display/Child.elsl`) moves from 2 iterations to 3; the corpus
+total goes from 995 to 996 loop-1 iterations over 339 files, loop 2 is unchanged
+at 345, the corpus maximum stays 6, and `optimizeLoopLimit` is 50.  The cost is
++1, once, and independent of chain length -- not +1 per level.
+
+### What must not change, and what checks each
+
+  - **Optimized bytes.**  Byte-identical over all 341 standalone `MANIFEST.tsv`
+    entries: the same twelve files differ, 24 lines, as a before-vs-before control
+    run of one binary, every one an embedded `$timestamp`.  Exit-code profile
+    unchanged (339/2).
+  - **`--noopt` bytes.**  Also byte-identical to the noise floor, and here that is
+    the expected answer rather than a shortfall: `no-optimize` already suppressed
+    the fold, so U7 has nothing to change in that mode.  Exit codes 328/13.
+  - **The float32-exactness fallback (D46).**  `FloatConstant.Binop` returns nil
+    when the double result has no float32 literal, and `binop`'s deferred
+    fallback rebuilds the unfolded `*Binop`.  `512.0 / 303.0` is a `*Binop` at
+    parse time in BOTH modes before and after -- pinned in `binopkept_test.go` as
+    a control, precisely because it is a fold that was ALREADY declined and must
+    stay declined.
+  - **The vector/rotation nil-component rule.**  `Vector.Binop` and
+    `Quaternion.Binop` decline a scalar combination LSL does not have, so
+    `BasicChecks` still reports it rather than the folder computing a
+    component-wise result SL would refuse; `foldedVector`'s nil-component rule is
+    unreached by any new path.
+  - **`(key)"..."` stays unfolded** while `==` / `!=` compare the text
+    (`constEval`'s `keyOrStringConst` case).  After U7 the comparison is a
+    `*Binop` at parse time; the casts under it are still `*Typecast`s, asserted in
+    `TestKeyCastIsNotFoldedUnderAComparison` in both modes.
+  - **Global initializers stay literals.**  SL's grammar admits literals, names,
+    aggregates of those and a leading minus, and nothing else -- `integer a = 1 +
+    2;` is a syntax error at upload (measured in live SL 2026-08-12).  After U7
+    every computed global initializer reaches the pipeline as a `*Binop`, so the
+    literal in the emitted text is entirely `Rewrite`'s work with
+    `HoistNonConstGlobalInits` as the backstop.  Re-verified with `lslcomp`: all
+    eleven probes of the reference table reproduce, and elslc's own emitted output
+    for a file of fifteen computed/parenthesised/negated global initializers is
+    accepted in both modes and is byte-identical to the pre-U7 binary's.
+  - **`"a" + ("b" + x)` emits unchanged.**  `mathBinop`'s string rule needs a
+    `*StringConstant` on the RIGHT, which that shape does not have (U6).
+
+### C84: a list-valued constant expression had no value
+
+`constEval`'s `*Binop` arm switches on what `foldBinop` returned and keeps
+`*IntConstant`, `*FloatConstant`, `*StringConstant`, `*Vector` and `*Quaternion`
+-- dropping the `*List` `foldBinop` has just built.  That is deliberate, not an
+oversight: `mathBinop` and `ExpandConst` STORE what `constEval` returns into the
+tree, so materialising a list there routes a folded list to the printer by a new
+path and changes what an ordinary constant list expression emits as.  That is the
+question C79 declined to answer -- `llList2CSV((list)1 + 2 + 3)` is what ships,
+and `RewriteListLiterals`, S19 and C62 all have opinions on it.
+
+The consequence surfaced from the other side.  Three consumers switch on a
+`$const`'s value KIND -- `newLValue`'s `*Const` arm, `checkSlice`'s and
+`lookupConstComponent` -- and a `*Binop` is neither a `*List` nor a
+`*StringConstant` however constant it is, so
+
+    $const L = [1, 2] + [3];
+    ... L[1]
+
+was `E7039: No type for L` / `E1052: L: not a variable list`.  Before U7 only
+`--noopt` reached it, because `doBinop` folded the expression at parse time in the
+default mode; U7 makes the default mode reach it too, which would have shipped
+the regression.
+
+The fix is `constListValue` (`types_util.go`), reached ONLY from `constShape`.
+`constShape`'s documented contract is that every caller INSPECTS -- a type
+switch, a component read, a `GetType` -- and none stores the result in the tree.
+So the materialisation has exactly one consumer, no consumer prints it,
+`constEval` is untouched, and C79's emission question is never reached.  What
+would make it unsafe is a `constShape` caller that starts storing its result:
+such a caller must clone, as `cloneExpr` in `ExpandConst` and `constDeref` do,
+and if it stores a list it reopens C79.
+
+`constListValue` delegates the concatenation to `foldBinop`, so the
+"a list cannot hold a list" refusal and the element rules are the ones every other
+caller gets.  It answers nil for a bare `*List` literal, because `constEval`'s
+`foldContainer` already owns that shape and two evaluators for one shape is how
+they drift apart.  It sees through the two wrappers a stored expression can carry
+that `flattenListChain` answers nil for -- the parenthesis of `([1,2] + [3])` and
+the name of `$const L2 = L1;` -- and falls back to `constListChain` for the
+`(list)a + b` spelling elslc itself emits.  It follows only a `*Const`: a mutable
+global is not constant however constant its initializer looks, which
+`TestConstListValueRefusesWhatItMust` pins.
+
+It also fixes `--noopt`, where this shape has always been refused.  No corpus file
+has it, so the corpus is unmoved in both modes.
+
+### The defect U7 found: a constant-false `for` condition
+
+The `for` production in `grammar.y` does its own dead-code elision as it parses:
+
+    if isFalse($5) { $7.Exprs = nil; $9 = &EmptyStatement{...} }
+
+`isFalse` has arms for `*IntConstant`, `*FloatConstant`, `*StringConstant`,
+`*Typecast`, `*List`, `*CompoundExpression` and the two boolean `*Binop`
+operators -- but none for arithmetic.  So once `doBinop` stopped folding, a
+written `for (; 0 * 5; )` reached that arm as a `*Binop`, `isFalse` said no, and
+the body survived.
+
+**Nothing downstream recovered it**, and the two reasons are each worth recording:
+
+  - `Optimize1` had an `isFalse` arm for `*If` and for `*While` and NO `*For` arm
+    at all.  The `*If` and `*While` cases self-heal after U7 because those arms
+    REPLACE the whole statement, so once `Rewrite` folds the condition in pass 1
+    the next iteration's `Optimize1` removes the statement and the later
+    `WalkStates` finds the callee unreached.  A `for` has no such arm.
+  - `WalkStates`' `sweep` has a `case *For:` that walks the body only
+    `if !isFalse(t.Expr2)` -- and that guard cannot help, because the GENERATED
+    `For.Walk` descends into `Expr1`, `Expr2`, `Expr3` and `Body`
+    unconditionally in `DepthFirst` mode and only then calls the callback on the
+    `*For` itself.  By the time the arm runs, the body, the `*Call` in it and the
+    callee's own body have all been marked reached.  Measured with an
+    instrumented `sweep`: for a literal `for (; 0; )` the sweep never sees the
+    call (the parser had already emptied the body), and for `for (; 0 * 5; )` it
+    logs `sweep call f` BEFORE `sweep for isFalse=false`.  So the selective walks
+    in that arm are an optimization of the traversal, not a reachability
+    decision, and no reader should rely on them as one.
+
+The fix is a `*For` arm in `Optimize1`, beside the `*While` arm.  It is NOT the
+same rewrite: `Expr1` runs once before the condition is first tested, so the
+`for` shell and `Expr1` stay and only `Expr3` and `Body` are cleared -- which is
+exactly what the parser does, so the emitted bytes are identical either way, and
+a side-effecting condition keeps being evaluated because `Expr2` stays too.  Two
+guards keep it out of the fixpoint loop: with a literal `0` the parser has
+already emptied both slots, and re-`Replace`ing an `*EmptyStatement` with a fresh
+one would set `s.changed` on every iteration for ever.
+
+`Expr3` has to be answered in both spellings, because `Optimize1`'s own
+`*ExprList` arm collapses a one-element list into the element.
+
+No corpus file has the shape, so the corpus was byte-identical before this fix
+as well; it is a size regression against the pre-U7 binary on a plausible input,
+found by enumeration rather than by the gate.  The test case is
+`test_cases/test-noopt-faithful`, "a constant-false for condition still elides
+its body"; without the arm it emits the whole body and keeps the callee.
+
+### The U1.7 enumeration, and why it is short
+
+U1.7 asks which passes pattern-match a literal and can now meet something else
+over one.  For U7 the answer is bounded by a structural fact rather than by a
+survey: **after U7 the tree the parser hands over is MODE-INDEPENDENT for binary
+operators.**  Everything in `Translate` runs in both modes, so every Translate
+pass and every grammar action had already been exercised on unfolded constant
+`*Binop`s -- by `--noopt` over 328 corpus files and every `no-optimize` test case
+-- before this unit landed.
+
+That leaves the DEFAULT-mode-only code that runs BEFORE the first `Rewrite`, and
+it is a short list:
+
+  - `FoldNegatedLiterals` (U1's pass, skipped under `no-optimize`, at the top of
+    `Translate`).  It switches on `Prefix{'-', *IntConstant|*FloatConstant}` and
+    now meets `Prefix{'-', *Binop}` for `-1 * 2`, which parses as `-(1 * 2)`
+    because there is no `%prec UMINUS` (plan 9.2).  It declines; `Rewrite` folds
+    the `*Binop` and then C69's integer arm folds the minus, and the printed
+    bytes are unchanged -- probed at global and local scope for `-1 * 2`,
+    `-(1 * 2)`, `-1.5 * 2.0`, `-1e3000 * 1.0`, `- -3`, `-1 - 2`, `-0.0 * 1.0`,
+    `-2 / 1`, `~(1+1)` and `!(1-1)`.
+  - `CheckReturnTypes` -- no literal matching.
+  - `WalkStates` / `sweep` -- the four `isFalse`/`isTrue` guards, all four now
+    reachable with a `*Binop`, all four established above to be traversal
+    optimizations rather than reachability decisions.
+  - `TailRecursion` -- `tailArgMovable` already has a `*Binop` arm that recurses
+    and rejects assignments and `divMayFault`; probed with constant integer,
+    string and `6 / 2` arguments in a self-tail-call, byte-identical.
+  - `Optimize1` (and `Sweep`) -- the `*If`/`*While` arms (self-healing, probed),
+    the missing `*For` arm (fixed above), the `llLinksetDataWrite(k, "")`
+    `*StringConstant` test (self-healing, probed with `"" + ""`), the
+    `*StringConstant` bare-statement arm (subsumed by the `!hasSideEffect` arm
+    above it), and `getConstInt`/`getIndex`, which are only reached from `Rewrite`
+    and therefore see folded indices.
+  - `FlattenBlocks`, `JumpToReturn`, `ElideTailReturns`, `ElideDeadLabels` -- no
+    literal matching at all.
+
+Everything after the first `Rewrite` sees the folded tree.  The one class that
+does not is a constant `*Binop` `Rewrite` DECLINES to fold -- and that set is
+unchanged by U7, because the decline comes from the same `HasBinop` method the
+parser called, on the same operands.
+
+### A behaviour change outside the gate: `--std` closes a documented leak
+
+`stdGlobalInit` (`grammar.y`) implements SL's global-initializer grammar for
+`--std` / `#pragma standard`, and its own comment recorded the leak:
+
+> An initializer built only from literals (`integer X = 3 + 4;`, `list X = [1 +
+> 1];`) has already been folded to a single constant by the time this runs, so it
+> is indistinguishable from a hand-written literal and slips through.  SL rejects
+> it; elslc emits the folded constant, which SL accepts.
+
+After U7 nothing has folded when it runs, so `E5002: computed global initializer
+not allowed in standard mode` now fires on exactly those inputs.  SL rejects
+them -- `integer a = 1 + 2;` at file scope is a syntax error, measured live and
+re-confirmed with `lslcomp` -- so `--std` is now stricter in the correct
+direction, and the comment has been updated rather than the check weakened.
+
+Measured form by form against `lslcomp`, which is the movement claimed and no
+more: four forms move from wrongly-accepted to correctly-refused
+(`integer a = -1 * 2;`, `float c = -1.5 * 2.0;`, `integer x = 3 + 4;`,
+`list L = [1 + 1];`) and NOTHING SL accepts becomes refused
+(`integer q = -3;`, `integer w = 5;`, `vector v = <1.0, 2.0, 3.0>;`,
+`list M = [-1, -2.5];` all still pass).  The remaining leak is the unary-minus
+exemption above, unchanged: `integer e = - -3;` is accepted here and refused by
+SL, which is the deliberate laxness the first bullet describes.
+
+No corpus file compiles with `--std`, so the gate does not see any of this; it is
+recorded here because a `--std` user's exit status changes.

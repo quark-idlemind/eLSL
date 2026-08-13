@@ -182,7 +182,7 @@ func cloneOperand(e Expression) Expression {
 // (elslc folds them to constants before emitting).  Verified against the
 // real SL compiler; a computed global fails with "Syntax error".
 //
-// Deliberately more permissive than SL in two places.  Being laxer only risks
+// Deliberately more permissive than SL in one place.  Being laxer only risks
 // passing something SL rejects at upload; being stricter would reject valid
 // scripts, which is the worse failure.
 //
@@ -190,13 +190,16 @@ func cloneOperand(e Expression) Expression {
 //     quirk about which constants are folded before its parser sees them.  Any
 //     unary minus is allowed here.
 //
-//   - An initializer built only from literals (`integer X = 3 + 4;`,
-//     `list X = [1 + 1];`) has already been folded to a single constant by the
-//     time this runs, so it is indistinguishable from a hand-written literal
-//     and slips through.  SL rejects it; elslc emits the folded constant,
-//     which SL accepts.  Catching it would mean tracking fold provenance on
-//     every constant node -- not worth it for a case that cannot change what
-//     the emitted script does.
+// There used to be a second exemption, and P1/U7 CLOSED it rather than anyone
+// deciding to: an initializer built only from literals (`integer X = 3 + 4;`,
+// `list X = [1 + 1];`) had already been folded to a single constant by the time
+// this ran, so it was indistinguishable from a hand-written literal and slipped
+// through.  doBinop does not fold any more, in any mode, so these now report
+// E5002 -- which is the right answer, because SL refuses them (measured live,
+// and `lslcomp` agrees: `integer a = 1 + 2;` at file scope is a Syntax error).
+// The default mode still folds them in a pass and emits the literal, so only
+// --std / #pragma standard changed.  No fold provenance is tracked, and none is
+// needed: nothing has folded when this runs.
 func stdGlobalInit(e Expression) bool {
 	switch t := e.(type) {
 	case *IntConstant, *FloatConstant, *StringConstant, *LValue:

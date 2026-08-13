@@ -962,3 +962,248 @@ RESULT:
 	aqb|abq|abq
 	abcq|zabq|abcabq
 	ab|abc|<ab><q>
+
+
+// U7 -- item 2: doBinop stops folding.  Every `a OP b` production in grammar.y
+// built its node through doBinop, which folded constant operands as the tree was
+// built unless #pragma no-optimize was set, so `"hello " + "world"` never existed
+// as a *Binop in the default mode and no printer could recover the operator.  It
+// now never folds, in any mode, and mathBinop (optimize-math.go) does the fold
+// from inside Rewrite's fixpoint loop -- calling the SAME foldBinop the parser
+// called, which is why the relocation is not a rewrite of the arithmetic.
+//
+// Three facts make it byte-neutral, and each was measured rather than argued:
+//
+//   - Rewrite walks DepthFirst, i.e. POST-ORDER, so a chain folds bottom-up in
+//     one walk exactly as bottom-up parsing did.  The plan expected one loop
+//     iteration per nesting level ("a"+"b"+"c"+"d"); there are none.  A 128-term
+//     string chain and a 64-term integer chain take the same iteration count as
+//     before.  What does cost one extra iteration is a fold whose RESULT node has
+//     its own Rewrite arm -- `llSetTimerEvent(60.0 * 60.0)`, where mathFloat
+//     narrows the folded 3600.0 to an integer and a node inserted by Replace is
+//     not revisited in the same walk.  One corpus file moved from 2 iterations to
+//     3; the limit is 50 and the corpus maximum is 6.
+//   - every fold that must NOT happen is declined by the same HasBinop method
+//     from either caller: a float result with no float32 literal (D46), a
+//     vector/rotation OP scalar combination LSL does not have, `c / 0`, and a
+//     (key)"..." that must keep its type tag.  mathBinop's isConstant gate on
+//     both operands is exactly the gate each method already applies itself.
+//   - the trees the parser leaves are now mode-independent, so every Translate
+//     pass was already exercised on them by --noopt on 328 corpus files before
+//     this unit landed.  The newly exposed passes are the default-mode-only ones
+//     that run before the first Rewrite: FoldNegatedLiterals, CheckReturnTypes,
+//     WalkStates, TailRecursion, Optimize1, FlattenBlocks, JumpToReturn,
+//     ElideTailReturns and ElideDeadLabels.  Optimize1 is where the one defect
+//     was: see the `for` case below.
+
+NAME:	an optimized constant expression folds to the same bytes as before
+// The byte-identity gate, as a test.  Each line is a fold that used to happen in
+// the parser and now happens in Rewrite, and the spelling on the right is the one
+// the pre-U7 binary emitted: the unsigned integer literal (C69), the
+// ((float)-x) body spelling, the six-decimal (string) of a float, the collapsed
+// (integer) cast, and `1 << 9` reaching the printer as 512.
+//
+// 512.0 / 303.0 is the one that must NOT fold: its double value has no float32
+// literal, so FloatConstant.Binop returns nil and binop's deferred fallback
+// rebuilds the *Binop -- from mathBinop now, exactly as from doBinop before
+// (D46).  The (string) cast is a narrowing boundary, so constTypecast folds the
+// tree at double precision and the printed digits come from there, not from a
+// folded literal.
+//
+// The last line keeps its llList2CSV call: a constant list is not folded through
+// it, and RewriteListLiterals lowers the folded literal to the `(list)a + b`
+// spelling Mono encodes more compactly.  That is what ships today and what the
+// pre-U7 binary emitted for the same input, byte for byte.
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(60 * 60 * 24));
+	        llOwnerSay((string)(1 << 9));
+	        llOwnerSay("" + "MBD" + "access");
+	        llOwnerSay((string)(1 + 2 + 3 + 4));
+	        llOwnerSay((string)(512.0 / 303.0));
+	        llOwnerSay((string)(1.5 * 2.0));
+	        llOwnerSay((string)((integer)(7 / 2)));
+	        llOwnerSay(llList2CSV([1 + 1, 2.5 * 2.0, "a" + "b"]));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("86400");
+	        llOwnerSay("512");
+	        llOwnerSay("MBDaccess");
+	        llOwnerSay("10");
+	        llOwnerSay("1.689769");
+	        llOwnerSay("3.000000");
+	        llOwnerSay("3");
+	        llOwnerSay(llList2CSV((list)2 + 5.0 + "ab"));
+	    }
+	}
+
+
+NAME:	an unoptimized binary operator is still the one the author wrote
+// This mode was already faithful before U7 -- doBinop was gated on no-optimize --
+// so the case is here to pin that U7 did not move it.  It is also the shape U4's
+// stored $const expressions emit as: 211 corpus files gained text like `60 * 60 *
+// 24` under --noopt when U4 landed, and after U7 the DEFAULT mode sees those
+// unfolded too and has to fold them back, which the case above asserts.
+INPUT:
+	#pragma no-optimize
+	#pragma enhanced
+	$const DAY = 60 * 60 * 24;
+	$const MASK = 1 << 9;
+	default { state_entry() {
+	    llOwnerSay((string)DAY + " " + (string)MASK);
+	    llOwnerSay("" + "MBD" + "access");
+	    llOwnerSay((string)(1 + 2 + 3 + 4));
+	} }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(60 * 60 * 24) + " " + (string)(1 << 9));
+	        llOwnerSay("" + "MBD" + "access");
+	        llOwnerSay((string)(1 + 2 + 3 + 4));
+	    }
+	}
+
+
+NAME:	a constant-false for condition still elides its body
+// The one defect U7 found, and the reason Optimize1 has a *For arm.  grammar.y's
+// `for` production still does this elision as it parses -- `if isFalse($5)` clears
+// Expr3 and replaces the body -- and isFalse has no arithmetic *Binop arm, so once
+// doBinop stopped folding, a written `0 * 5` reached that arm as a *Binop and the
+// body survived.  Nothing downstream recovered it: Optimize1 had no *For arm, and
+// WalkStates' `case *For:` isFalse guard cannot help, because the generated
+// For.Walk descends into Body unconditionally in DepthFirst mode -- so the body and
+// the function it calls are already marked reached before the arm runs.  Measured
+// with an instrumented sweep, and visible here: without the pass-side arm this
+// emits the whole body and keeps f.
+//
+// Expr1 stays because it runs once before the condition is first tested; Expr3 and
+// the body do not run at all.  That is what the parser does, so the bytes match.
+INPUT:
+	integer f() { return 7; }
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; 0 * 5; i++) { llOwnerSay((string)f()); }
+	        for (; 2 - 2;) { llOwnerSay((string)f()); }
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer i;
+	        for (i = 0; 0; ) {
+	            ;
+	        }
+	        for (; 0; ) {
+	            ;
+	        }
+	    }
+	}
+
+
+NAME:	the constant folds the parser used to do mean the same in every mode
+// One RESULT per suspect the plan named, so all three legs agree: the fixpoint
+// depth of a long chain, the float32-exactness fallback, the vector and rotation
+// folds and their nil-component rule, a (key)"..." that must stay a key, integer
+// division and shift semantics, and a list concatenation.  x is opaque, so the
+// mixed expressions keep a runtime operand and exercise the partial folds too.
+INPUT:
+	default {
+	    state_entry() {
+	        integer x = $no_fold(5);
+	        llOwnerSay("a" + "b" + "c" + "d" + "e" + "f" + "g" + "h");
+	        llOwnerSay((string)(1 + 2 + 3 + 4 + 5 + 6 + 7 + 8));
+	        llOwnerSay((string)(x + 1 + 2) + " " + (string)(1 + 2 + x));
+	        llOwnerSay((string)(512.0 / 303.0) + " " + (string)(1.5 * 2.0));
+	        llOwnerSay((string)(<1,2,3> * 2) + (string)(<1,2,3> + <4,5,6>));
+	        llOwnerSay((string)(<1,2,3> * <4,5,6>));
+	        llOwnerSay((string)(<0,0,0,1> * <0,0,0,1>));
+	        llOwnerSay((string)((key)"abc" == (key)"abc") + (string)((key)"abc" == NULL_KEY));
+	        llOwnerSay((string)(7 / 2) + " " + (string)(7 % 3) + " " + (string)(1 << 33) + " " + (string)(-8 >> 1));
+	        llOwnerSay(llList2CSV([1, 2] + [3]) + "|" + llList2CSV((list)1 + 2 + 3));
+	        llOwnerSay((string)(16777217.0 == (float)16777217));
+	    }
+	}
+RESULT:
+	abcdefgh
+	36
+	8 8
+	1.689769 3.000000
+	<2.00000, 4.00000, 6.00000><5.00000, 7.00000, 9.00000>
+	32.000000
+	<0.00000, 0.00000, 0.00000, 1.00000>
+	10
+	3 1 2 -4
+	1, 2, 3|1, 2, 3
+	0
+
+
+NAME:	a global initializer built from an expression is still a literal
+// SL's grammar for a global initializer admits literals, names, aggregates of
+// those and a leading minus, and NOTHING else -- `integer a = 1 + 2;` is a syntax
+// error at upload, measured in live SL 2026-08-12 (plan section 1.3).  After U7
+// the parser hands every one of these to the pipeline as a *Binop, so the literal
+// in the emitted text is entirely the optimizer's work: Rewrite folds the scalars
+// and HoistNonConstGlobalInits is the backstop that refuses to print anything
+// else.  Re-verified with lslcomp on this emitted output.
+INPUT:
+	integer a = 1 + 2;
+	float b = 1.5 * 2.0;
+	string c = "a" + "b";
+	vector d = <1 + 1, 2, 3>;
+	rotation e = <1, 0, 0, 1 + 1>;
+	list g = [1 + 1, 2];
+	integer h = 60 * 60 * 24;
+	integer i = 1 << 9;
+	default {
+	    state_entry() {
+	        llOwnerSay((string)a + (string)b + c + (string)d + (string)e);
+	        llOwnerSay(llList2CSV(g) + (string)h + (string)i);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay("33.000000ab<2.00000, 2.00000, 3.00000><1.00000, 0.00000, 0.00000, 2.00000>");
+	        llOwnerSay(llList2CSV((list)2 + 2) + "86400512");
+	    }
+	}
+
+
+NAME:	a list-valued $const expression knows it is a list
+// C84, which U7 had to decide before it could land.  constEval's *Binop arm keeps
+// the Int/Float/String/Vector/Quaternion that foldBinop returns and DROPS the
+// *List it built, deliberately: mathBinop and ExpandConst store what constEval
+// returns into the tree, so materialising a list there routes a folded list to the
+// printer by a new path and changes what an ordinary constant list expression
+// emits as -- the question C79 declined to answer.  So the three consumers that
+// switch on a $const's value KIND -- newLValue's *Const arm, checkSlice's and
+// lookupConstComponent -- saw a *Binop and answered E1052 "not a variable list".
+//
+// Before U7 only --noopt reached that, because doBinop had folded the expression
+// at parse time; U7 makes the default mode reach it too, which would have shipped
+// the regression.  The narrow fix is constListValue (types_util.go), reached only
+// from constShape, whose contract is that every caller inspects and none stores:
+// no new route to the printer, and constEval is untouched.  It fixes --noopt as
+// well, where this shape has always been refused.
+INPUT:
+	#pragma enhanced
+	$const L0 = [1, 2];
+	$const L1 = L0 + [3];
+	$const L2 = ([1, 2] + [3]) + [4];
+	$const T = "ab" + "cd";
+	default {
+	    state_entry() {
+	        llOwnerSay((string)L1[1] + (string)L2[3] + T[0]);
+	        llOwnerSay(llList2CSV(L1) + "|" + llList2CSV(L2));
+	        llOwnerSay((string)llGetListLength(L2));
+	    }
+	}
+RESULT:
+	24a
+	1, 2, 3|1, 2, 3, 4
+	4
