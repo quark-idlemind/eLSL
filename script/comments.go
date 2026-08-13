@@ -182,6 +182,75 @@ func (t *Test) Empty() bool {
 	return !t.Skip && !t.NoParse && t.Input == "" && t.Output == "" && len(t.Errors) == 0 && len(t.Warns) == 0 && len(t.Comments) == 0 && t.Err == nil
 }
 
+// testLines splits a test file into lines, consuming a CRLF as readily as a
+// bare LF.
+//
+// The decoder used to split on '\n' alone, which kept the CR of a CRLF at the
+// end of every line.  A keyword line then read "OUTPUT:\r" and matched nothing,
+// so a fixture saved on Windows -- or round-tripped through anything that
+// rewrites line endings -- lost its section structure: its later cases were
+// merged into their predecessors and their assertions with them.  DecodeTest
+// printed a complaint to stderr and reported success, so nothing went red and
+// the case count simply fell.  Measured on this corpus: respelling all 387 files
+// CRLF took 2610 decoded cases down to 1195, of which 1190 then failed for
+// reasons that named the program rather than the file's bytes, and 4 of the
+// remaining 5 passed having quietly stopped asserting what they were written to
+// assert (T30).
+//
+// A CR that ENDS a line is half of a terminator and is consumed here.  A CR
+// anywhere else in a line is data and is kept, which is what lets a fixture pin
+// the compiler's CR handling: SL keeps a raw 0x0D inside a string literal (C56),
+// and a section whose content is normalized could never say so.  Nothing is lost
+// by consuming the trailing one, because the CRLF-in-a-literal that a line
+// ending could express is spelled on a SINGLE line in the form elslc itself
+// emits -- a raw CR followed by the \n escape -- so it passes through as data.
+//
+// A file whose lines end with a bare CR (classic Mac) is not split by this at
+// all and would arrive as one enormous line; see recognitionLines for how that
+// file is told apart from an ordinary source file that happens to be spelled the
+// same way.
+func testLines(data []byte) []string {
+	lines := strings.Split(string(data), "\n")
+	for i, line := range lines {
+		if strings.HasSuffix(line, "\r") {
+			lines[i] = line[:len(line)-1]
+		}
+	}
+	return lines
+}
+
+// recognitionLines splits a file for the "is this a test file at all?" question
+// ONLY, and it breaks on a bare CR as well as on LF and CRLF.
+//
+// DecodeTest is handed every file elslc compiles, so its answer for something
+// that is not a test file must be (nil, nil) -- no tests, and no error either.
+// That contract is what makes the bare-CR refusal below delicate: a source file
+// with classic-Mac line endings holds carriage returns and no line feeds, and so
+// does a FIXTURE with classic-Mac line endings, and the compiler supports the
+// former (normalizeLineEndings and the crmap exist for it -- C54, C56).  Asking
+// "does the file contain a CR and no LF" cannot tell them apart, and answering
+// with an error refuses a source file elslc compiles perfectly well.
+//
+// Splitting on the CR too separates them, because the question the recognition
+// pass asks is about the FIRST non-blank line: under this splitting a bare-CR
+// fixture's first line is `NAME:' or `INPUT:' and a bare-CR source file's is
+// `default {'.  So the fixture is refused loudly and the source file is handed
+// back untouched.
+//
+// Moving the check after the recognition pass is not enough on its own, and
+// splitting only on LF there would be worse than the bug it replaced: a bare-CR
+// fixture would arrive as one line, be judged "not a test file", and vanish with
+// no error at all -- which is the silent loss T30 is about, wearing a different
+// hat.
+//
+// It is used for nothing else.  A CR that is not a line ending is data (see
+// testLines), and splitting the CONTENT here would destroy it.
+func recognitionLines(data []byte) []string {
+	s := strings.ReplaceAll(string(data), "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	return strings.Split(s, "\n")
+}
+
 // DecodeTest parser modes: indented content captured under each section
 // keyword (NAME:, INPUT:, OUTPUT:, ERROR:, WARN:, COMMENTS:, RESULT:) is
 // appended to the
@@ -199,9 +268,11 @@ const (
 
 func DecodeTest(data []byte) ([]*Test, error) {
 	// If the first non-blank line is not a recognized test keyword,
-	// treat the file as not a test file (no error, no tests).
+	// treat the file as not a test file (no error, no tests).  This runs over
+	// recognitionLines, which breaks on a bare CR as well, so that the answer is
+	// the same for a file however its line endings are spelled.
 Check:
-	for _, line := range strings.Split(string(data), "\n") {
+	for _, line := range recognitionLines(data) {
 		switch line {
 		case "":
 		case "NAME:", "INPUT:", "OUTPUT:", "ERROR:", "WARN:", "COMMENTS:", "SKIP:", "NOPARSE:", "RESULT:":
@@ -217,24 +288,40 @@ Check:
 		}
 	}
 
+	// It is a test file.  Bare-CR line endings are not read by testLines, so
+	// such a file would arrive as one enormous line and decode as a single case
+	// with a preposterous NAME; refuse it instead.  Reaching this only after the
+	// recognition pass is what keeps an ordinary source file with the same line
+	// endings out of it -- see recognitionLines.
+	if bytes.IndexByte(data, '\n') < 0 && bytes.IndexByte(data, '\r') >= 0 {
+		return nil, fmt.Errorf("the file has carriage returns and no line feeds -- " +
+			"its line endings are bare CRs, which this format does not read")
+	}
+	lines := testLines(data)
+
 	mode := modeNone
 	var tests []*Test
 	t := &Test{}
 
-	// The first mis-named SKIP:.  Collected rather than returned on the spot so
-	// the whole file is still parsed and the caller sees one clear error rather
-	// than a truncated test list.
-	var skipErr error
+	// The first thing wrong with the file.  Collected rather than returned on
+	// the spot so the whole file is still parsed and the caller sees one clear
+	// error rather than a truncated test list.
+	var decodeErr error
+	fail := func(format string, args ...interface{}) {
+		if decodeErr == nil {
+			decodeErr = fmt.Errorf(format, args...)
+		}
+	}
 
 	addTest := func() {
 		t.Input += t.trailer
 		t.Output += t.trailer
-		if t.SkipName != "" && t.SkipName != t.Name && skipErr == nil {
+		if t.SkipName != "" && t.SkipName != t.Name {
 			switch t.Name {
 			case "":
-				skipErr = fmt.Errorf("SKIP: names %q but the case it is in has no NAME:", t.SkipName)
+				fail("SKIP: names %q but the case it is in has no NAME:", t.SkipName)
 			default:
-				skipErr = fmt.Errorf("SKIP: names %q but the case it is in is %q -- "+
+				fail("SKIP: names %q but the case it is in is %q -- "+
 					"a SKIP: line has moved, or a case has been renamed without it",
 					t.SkipName, t.Name)
 			}
@@ -244,7 +331,7 @@ Check:
 		mode = modeNone
 	}
 
-	for i, line := range strings.Split(string(data), "\n") {
+	for i, line := range lines {
 		prefix := func(s string) bool {
 			if !strings.HasPrefix(line, s) {
 				return false
@@ -266,7 +353,9 @@ Check:
 			line = line[1:]
 			switch mode {
 			case modeNone:
-				fmt.Fprintf(os.Stderr, "Bad line %d: indented content without an active section keyword (expected NAME:, INPUT:, OUTPUT:, ERROR:, WARN:, COMMENTS:, or RESULT: above): %s\n", i, line)
+				fail("line %d: indented content without an active section keyword "+
+					"(expected NAME:, INPUT:, OUTPUT:, ERROR:, WARN:, COMMENTS:, or "+
+					"RESULT: above): %s", i+1, line)
 			case modeInput:
 				if t.Input != "" {
 					t.Input += "\n"
@@ -354,11 +443,22 @@ default {
 `, line)
 			mode = modeInput
 		default:
-			fmt.Fprintf(os.Stderr, "Invalid line: %s\n", line)
+			// An unrecognized line is a fixture whose bytes are not what its
+			// author thinks they are, and it used to be reported by printing to
+			// stderr and returning success -- so the file loaded, the cases it
+			// still produced ran, and whatever the line was supposed to say was
+			// gone.  That is how the CRLF defect above survived: every keyword
+			// line in the file came through here.
+			hint := ""
+			if strings.ContainsRune(line, '\r') {
+				hint = " (it holds a carriage return that is not a line ending)"
+			}
+			fail("line %d: not a section keyword, a comment, or indented "+
+				"content%s: %q", i+1, hint, line)
 		}
 	}
 	if !t.Empty() {
 		addTest()
 	}
-	return tests, skipErr
+	return tests, decodeErr
 }

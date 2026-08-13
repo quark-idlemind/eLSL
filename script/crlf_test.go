@@ -359,6 +359,54 @@ func TestCRInLiteralIsKept(t *testing.T) {
 	}
 }
 
+// TestAFixtureCanPinACRInALiteral is the C56 half of the T30 fix, and it is here
+// rather than in comments_test.go because what it really asserts is a fact about
+// the LANGUAGE that made the harness's line-ending rule choosable.
+//
+// The decoder consumes a CR that ENDS a line -- it is half of a terminator --
+// and keeps one anywhere else, because a section whose content were normalized
+// could never pin what SL does with a CR in a string literal.  The worry that
+// consuming the trailing one forecloses the CRLF-in-a-literal case is answered
+// by TestCRInLiteralIsKept above: elslc EMITS such a literal as a raw CR
+// followed by the `\n` escape, on one line.  So the two-character CRLF string is
+// writable in a test_cases fixture after all, and a fixture is not confined to
+// the lone-CR case.
+func TestAFixtureCanPinACRInALiteral(t *testing.T) {
+	// "p<CR>\nq" -- the CR is a raw byte in the middle of the line, the LF is
+	// the escape.  Four characters, exactly as a physical CRLF inside the
+	// literal would be.
+	fixture := "NAME:\ta CRLF in a literal is two characters\n" +
+		"INPUT:\n" +
+		"\tdefault { state_entry() { llOwnerSay((string)llStringLength(\"p\r\\nq\")); } }\n" +
+		"RESULT:\n" +
+		"\t4\n"
+	for _, form := range []struct{ name, data string }{
+		{"LF", fixture},
+		{"CRLF", strings.ReplaceAll(fixture, "\n", "\r\n")},
+	} {
+		cases, err := script.DecodeTest([]byte(form.data))
+		if err != nil {
+			t.Errorf("%s: %v", form.name, err)
+			continue
+		}
+		if len(cases) != 1 {
+			t.Errorf("%s: decoded %d cases, want 1", form.name, len(cases))
+			continue
+		}
+		if !strings.Contains(cases[0].Input, "\"p\r\\nq\"") {
+			t.Errorf("%s: the raw CR did not survive decoding: %q", form.name, cases[0].Input)
+			continue
+		}
+		// And the compiler agrees it is four characters: the fold is the same
+		// one TestCRInLiteralCountsAsOneCharacter checks, reached this time
+		// through a fixture rather than a Go string.
+		text, _ := crlfCompile(t, "fixture.lsl", cases[0].Input)
+		if !strings.Contains(text, `llOwnerSay("4")`) {
+			t.Errorf("%s: emitted %q, want it to fold llStringLength to 4", form.name, text)
+		}
+	}
+}
+
 // TestCRInLiteralCountsAsOneCharacter pins the VALUE, not the spelling: the
 // compiler's own constant folder must count a kept CR the way SL's runtime
 // does.  A fix that emitted the right bytes but decoded them to something else

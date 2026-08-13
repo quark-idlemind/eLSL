@@ -1,7 +1,9 @@
 package script
 
 import (
+	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"testing"
 
@@ -102,6 +104,239 @@ func TestSkipNamesItsCase(t *testing.T) {
 		}
 		if tests[0].Skip != tt.skipped {
 			t.Errorf("%s: Skip = %v, want %v", tt.what, tests[0].Skip, tt.skipped)
+		}
+	}
+}
+
+// crlfFixture is a fixture using every section a case can carry, written with LF
+// and respelled CRLF by the tests below.  It is one string so the two spellings
+// cannot drift apart, which is the same reason crlf_test.go converts rather than
+// typing both forms out.
+const crlfFixture = "NAME:\tfirst\n" +
+	"INPUT:\n" +
+	"\tdefault { state_entry() { llOwnerSay(\"x\"); } }\n" +
+	"\n" +
+	"OUTPUT:\n" +
+	"\tdefault { state_entry() { llOwnerSay(\"x\"); } }\n" +
+	"RESULT:\n" +
+	"\tx\n" +
+	"// a comment between cases\n" +
+	"\n" +
+	"NAME:\n" +
+	"\tsecond\n" +
+	"INPUT:\n" +
+	"\t$const a = 1 + foo();\n" +
+	"ERROR:\n" +
+	"\tconsts must be constants\n" +
+	"WARN:\n" +
+	"\tW9204: something\n" +
+	"COMMENTS:\n" +
+	"\tinlined leaf()\n" +
+	"NOPARSE:\n"
+
+// TestDecodeTestReadsCRLF is the acceptance test for T30.
+//
+// A fixture saved on Windows carried a '\r' at the end of every line, so a
+// keyword line read "OUTPUT:\r" and matched nothing.  DecodeTest printed to
+// stderr, returned a nil error, and handed back cases whose sections had been
+// merged into one another -- assertions gone, nothing red.  The two spellings
+// must now decode to the same cases, field for field.
+func TestDecodeTestReadsCRLF(t *testing.T) {
+	lf, err := DecodeTest([]byte(crlfFixture))
+	if err != nil {
+		t.Fatalf("the LF spelling must decode cleanly: %v", err)
+	}
+	if len(lf) != 2 {
+		t.Fatalf("the LF spelling decoded %d cases, want 2", len(lf))
+	}
+	crlf, err := DecodeTest([]byte(strings.ReplaceAll(crlfFixture, "\n", "\r\n")))
+	if err != nil {
+		t.Fatalf("the CRLF spelling must decode cleanly: %v", err)
+	}
+	if len(crlf) != len(lf) {
+		t.Fatalf("the CRLF spelling decoded %d cases, want %d -- its sections have "+
+			"been merged into one another", len(crlf), len(lf))
+	}
+	for i := range lf {
+		if d := diffTests(lf[i], crlf[i]); d != "" {
+			t.Errorf("case %d (%q) decodes differently with CRLF endings:\n%s",
+				i+1, lf[i].Name, d)
+		}
+	}
+}
+
+// diffTests reports the fields on which two decoded cases differ, or "".
+func diffTests(a, b *Test) string {
+	var d []string
+	add := func(field string, x, y interface{}) {
+		if fmt.Sprint(x) != fmt.Sprint(y) {
+			d = append(d, fmt.Sprintf("\t%s: %q vs %q", field, fmt.Sprint(x), fmt.Sprint(y)))
+		}
+	}
+	add("Name", a.Name, b.Name)
+	add("Skip", a.Skip, b.Skip)
+	add("SkipName", a.SkipName, b.SkipName)
+	add("NoParse", a.NoParse, b.NoParse)
+	add("Input", a.Input, b.Input)
+	add("Output", a.Output, b.Output)
+	add("Result", a.Result, b.Result)
+	add("Errors", a.Errors, b.Errors)
+	add("Warns", a.Warns, b.Warns)
+	add("Comments", a.Comments, b.Comments)
+	return strings.Join(d, "\n")
+}
+
+// TestFixturesReadTheSameWithCRLF is the corpus-wide form of the test above,
+// and it is the one that keeps working as fixtures are added.
+//
+// Every file in test_cases/ must decode identically whether its lines end with
+// LF or CRLF.  Nothing here converts a file on disk -- the respelling is done in
+// memory -- so this asserts a property of the DECODER using the whole corpus as
+// its input, and a fixture that arrives with CRLF endings (a Windows editor, a
+// tool that rewrites line endings, a copy-paste through a browser) runs exactly
+// as the author wrote it.
+//
+// It also stands in for the audit that T30 wanted: no file under test_cases/
+// holds a CR today, so no coverage had already been lost when this was written.
+// If one ever does, the file's LF spelling is what this compares against, so a
+// deliberate mid-line CR does not trip it.
+func TestFixturesReadTheSameWithCRLF(t *testing.T) {
+	fd, err := os.Open("test_cases")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := fd.Readdirnames(-1)
+	fd.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if !strings.HasPrefix(name, "test") {
+			continue
+		}
+		data, err := os.ReadFile("test_cases/" + name)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		lf, err := DecodeTest(data)
+		if err != nil {
+			continue // TestNoDeadTestFiles reports decode errors
+		}
+		crlf, err := DecodeTest([]byte(strings.ReplaceAll(string(data), "\n", "\r\n")))
+		if err != nil {
+			t.Errorf("%s: decodes only with LF endings: %v", name, err)
+			continue
+		}
+		if len(lf) != len(crlf) {
+			t.Errorf("%s: decodes to %d cases with LF endings and %d with CRLF -- "+
+				"sections are being merged into one another", name, len(lf), len(crlf))
+			continue
+		}
+		for i := range lf {
+			if d := diffTests(lf[i], crlf[i]); d != "" {
+				t.Errorf("%s: case %d (%q) decodes differently with CRLF endings:\n%s",
+					name, i+1, lf[i].Name, d)
+			}
+		}
+	}
+}
+
+// TestDecodeTestKeepsACRInsideALine is the other half of the rule, and the
+// reason the fix is not a wholesale normalization.
+//
+// A CR at the end of a line is half of a terminator.  A CR anywhere else is
+// data, and it has to stay data: SL keeps a raw 0x0D inside a string literal and
+// counts a CRLF there as two characters (C56), so a fixture that normalized its
+// content could never pin what the compiler does with one.  Both spellings of
+// the file must deliver the same CR-bearing source.
+func TestDecodeTestKeepsACRInsideALine(t *testing.T) {
+	const src = "default { state_entry() { llOwnerSay(\"a\rb\"); } }"
+	fixture := "NAME:\tcr in a literal\nINPUT:\n\t" + src + "\n"
+	for _, form := range []struct{ name, data string }{
+		{"LF", fixture},
+		{"CRLF", strings.ReplaceAll(fixture, "\n", "\r\n")},
+	} {
+		tests, err := DecodeTest([]byte(form.data))
+		if err != nil {
+			t.Errorf("%s: %v", form.name, err)
+			continue
+		}
+		if len(tests) != 1 {
+			t.Errorf("%s: decoded %d cases, want 1", form.name, len(tests))
+			continue
+		}
+		if got := strings.TrimSpace(tests[0].Input); got != src {
+			t.Errorf("%s: INPUT decoded as %q, want %q -- a CR inside a line is "+
+				"data and must survive", form.name, got, src)
+		}
+	}
+}
+
+// TestDecodeTestRefusesALineItCannotRead pins the third part of T30, which is
+// wrong on its own terms whatever is done about line endings: an unreadable line
+// used to be reported by printing to stderr and RETURNING SUCCESS.  The file
+// loaded, whatever cases it still produced ran, and the line's content was
+// simply gone.  That is how the CRLF defect stayed invisible -- every keyword
+// line in a Windows-saved file went through that branch.
+func TestDecodeTestRefusesALineItCannotRead(t *testing.T) {
+	for _, tt := range []struct{ what, input string }{
+		{
+			"a line that is neither keyword, comment nor content",
+			"NAME:\tone\nINPUT:\n\tfoo\nOUTPUT\n\tbar\n", // OUTPUT, no colon
+		},
+		{
+			"indented content with no section above it",
+			"NAME:\tone\n\tstranded\nINPUT:\n\tfoo\n",
+		},
+		{
+			"a stray carriage return that is not a line ending",
+			"NAME:\tone\nINPUT:\n\tfoo\n\rOUTPUT:\n\tbar\n",
+		},
+		{
+			"bare-CR line endings",
+			"NAME:\tone\rINPUT:\r\tfoo\r",
+		},
+	} {
+		if _, err := DecodeTest([]byte(tt.input)); err == nil {
+			t.Errorf("%s: decoded without error -- a fixture whose bytes are not "+
+				"what its author thinks must not load quietly", tt.what)
+		}
+	}
+}
+
+// TestDecodeTestLeavesSourceFilesAlone is the other side of the test above, and
+// it belongs beside it because the two inputs are indistinguishable by the
+// obvious test: both hold carriage returns and no line feeds.
+//
+// DecodeTest is handed every file elslc compiles, and its answer for one that is
+// not a test file is (nil, nil) -- no tests, and no error.  A source file with
+// classic-Mac line endings is a file the COMPILER supports (C54, C56), so a
+// bare-CR check written before the recognition pass refuses a program that
+// compiles perfectly well.  What separates them is the first non-blank line, and
+// finding it means splitting on the CR for that question only.
+func TestDecodeTestLeavesSourceFilesAlone(t *testing.T) {
+	const src = "default {\n state_entry() {\n  llOwnerSay(\"hi\");\n }\n}\n"
+	for _, form := range []struct{ name, data string }{
+		{"LF", src},
+		{"CRLF", strings.ReplaceAll(src, "\n", "\r\n")},
+		{"bare CR", strings.ReplaceAll(src, "\n", "\r")},
+		// A CR that is DATA, in a source file that is not a test either.
+		{"a CR inside a string literal", "default { state_entry() { llOwnerSay(\"a\rb\"); } }\n"},
+		// Leading comments do not make it a test file either, whatever the
+		// endings: the recognition pass reads past them.
+		{"comments then code, bare CR",
+			strings.ReplaceAll("// a note\n// another\n"+src, "\n", "\r")},
+	} {
+		tests, err := DecodeTest([]byte(form.data))
+		if err != nil {
+			t.Errorf("%s: a source file must decode as (nil, nil), got error: %v",
+				form.name, err)
+		}
+		if len(tests) != 0 {
+			t.Errorf("%s: a source file must decode as (nil, nil), got %d tests",
+				form.name, len(tests))
 		}
 	}
 }

@@ -63,14 +63,49 @@ which is what a bad merge leaves behind.
 
 ### Comments
 
-Lines that start with `//` or `\t//` are comments and are silently ignored by the
+A line that starts with `//` **at column 0** is a comment and is ignored by the
 decoder.
+
+A `\t//` line is NOT one: the comment check runs against the raw line, so an
+indented `//` is section CONTENT like any other indented line -- which is what
+you want, since inside `INPUT:` or `OUTPUT:` it is an LSL comment and belongs in
+the source.  (This paragraph used to say both forms were ignored.  They are not,
+and the difference matters for a case asserting that a comment survives
+compilation -- see `test-comments`.)
 
 ### Blank Lines
 
 A blank line inside an `INPUT:` or `OUTPUT:` section appends a `\n` to that
 section's content.  A blank line between test cases simply separates them
 visually.
+
+### Line Endings
+
+A line may end with LF or CRLF; both are read the same way, so a file saved on
+Windows -- or round-tripped through anything that rewrites line endings --
+decodes to exactly the cases its author wrote.  It did not always: the decoder
+split on `\n` alone, every keyword line read `OUTPUT:\r` and matched nothing, and
+the sections merged into one another with no error reported (T30).  Bare-CR
+endings (classic Mac) are refused rather than read.
+
+A CR that ends a line is half of a terminator and is consumed.  **A CR anywhere
+else in a line is data and is kept**, which is what lets a case pin the
+compiler's CR handling: Second Life keeps a raw 0x0D inside a string literal and
+counts a CRLF there as two characters (C56).  Nothing is lost by consuming the
+trailing one, because a CRLF inside a literal is spelled on a SINGLE line in the
+form elslc itself emits -- a raw CR followed by the `\n` escape -- and that
+passes through as data:
+
+```
+INPUT:
+<tab>default { state_entry() { llOwnerSay((string)llStringLength("p<CR>\nq")); } }
+RESULT:
+<tab>4
+```
+
+Such a case rests on an invisible byte, so say so in a comment beside it.  For
+anything the compiler does with line endings OUTSIDE a literal, prefer a Go test:
+`crlf_test.go` writes the spellings as escapes, where a reader can see them.
 
 ## Section Details
 
@@ -120,11 +155,17 @@ want the boiler-free wrapper generated automatically.
 ### OUTPUT:
 
 The expected text of `r.Script.String()` after parsing and optimizing.  Compared
-both textually (whitespace-normalized via the `trim()` function that collapses
-runs of spaces/tabs/newlines into a single space) and structurally (by
-re-parsing the generated output and calling `want.Script.Compare(r.Script)`).
-If the structural comparison yields zero diffs the test passes even if the
-textual comparison differs.
+textually, whitespace-normalized via the `trim()` function that collapses runs of
+spaces/tabs/newlines into a single space.
+
+**The textual comparison is the one that decides.**  A mismatch fails the case
+there and then.  The structural comparison that follows -- re-parsing the
+expected text and calling `want.Script.Compare(r.Script)` -- only decides how
+much DETAIL the failure reports: with diffs it names them, without diffs it says
+nothing more.  It cannot rescue a case, so an `OUTPUT:` that differs only in
+whitespace `trim()` does not collapse (a raw carriage return, say) is a failing
+case.  (This section used to claim a clean structural comparison made the case
+pass.  It does not, and has not.)
 
 Every `OUTPUT` is also re-parsed (unless `NOPARSE:` is set) to ensure the
 optimizer produces valid LSL.
@@ -368,7 +409,7 @@ and the runtime behaviour in a `$no_fold` case -- several files here do exactly 
 An `OUTPUT:` block is the emitted program, not the input reformatted, and several
 constructs are NORMALISED on the way out.  Transcribing the source form is the most
 common way to write an OUTPUT case that fails for a reason unrelated to what it is
-testing.  **Probe the emission first** — `elslc file.lsl` — rather than predicting it.
+testing.  **Probe the emission first** -- `elslc file.lsl` -- rather than predicting it.
 
 The ones that have actually caught someone here:
 
@@ -379,7 +420,7 @@ The ones that have actually caught someone here:
 | `[a, b]` | `(list)a + b` | the chain form is smaller; refused when reordering is observable |
 | `llGetListLength(L)` | `L != []` | the documented length-difference identity |
 | `if (x) ; else Y` | `if (!x) { Y }` | the empty branch is elided and the condition flipped |
-| `$no_fold(E)` | `E` | erased at emission — and see the AST-comparison rule above |
+| `$no_fold(E)` | `E` | erased at emission -- and see the AST-comparison rule above |
 | `$switch`/`$case` | `if`/`else` chain | lowered before emission |
 | `_ListIndex(l, p)` | `llListFindList(l, [p])` | with the scalar pattern wrapped |
 | `$struct P p;` | `list p = ...` | structs lower to lists, fields to `llList2*` accessors |

@@ -650,6 +650,80 @@ func TestRunCRLFInputMatchesLF(t *testing.T) {
 	}
 }
 
+// TestRunTestFileDecodeErrorIsReported is the legibility half of T30.
+//
+// elslc compiles a test-case file as its first case's INPUT:, and it used to
+// swallow the decode error while doing it (`err == nil && len(tests) > 0`).  So
+// a fixture with a mis-typed keyword -- or one whose line endings had been
+// rewritten, which is the defect T30 is about -- was compiled as though the
+// whole file were LSL, and what came out was a syntax error naming the LINE OF
+// THE PROGRAM: "Invalid line: OUTPUT" on stderr followed by "2:0 syntax error:
+// unexpected IDENTIFIER", neither of which says the file is malformed.
+//
+// The three cases below are the three answers DecodeTest can give, and the point
+// is that the command distinguishes them.  The last one is the reason the
+// (nil, nil) contract for a non-test file matters here rather than only in the
+// harness: elslc calls DecodeTest on EVERY file it is handed.
+func TestRunTestFileDecodeErrorIsReported(t *testing.T) {
+	const good = "NAME:\tone\nINPUT:\n\tdefault { state_entry() { llOwnerSay(\"hi\"); } }\n"
+
+	for _, c := range []struct {
+		name     string
+		src      string
+		wantCode int
+		wantErr  string // a substring stderr must contain, "" for none
+		wantOut  string // a substring stdout must contain, "" for none
+	}{{
+		// A well-formed fixture still compiles as its first case's INPUT:.
+		name:     "a fixture compiles as its INPUT",
+		src:      good,
+		wantCode: 0,
+		wantOut:  "llOwnerSay(\"hi\")",
+	}, {
+		// OUTPUT without its colon: the error names the LINE OF THE FIXTURE and
+		// the text it could not read, and no compile is attempted.
+		name:     "a malformed fixture is reported as one",
+		src:      good + "OUTPUT\n\tbar\n",
+		wantCode: 1,
+		wantErr:  `line 4: not a section keyword, a comment, or indented content: "OUTPUT"`,
+	}, {
+		// The same file with bare-CR endings: still a fixture, still refused,
+		// and the message says what is wrong with it.
+		name:     "a fixture with bare-CR endings says so",
+		src:      strings.ReplaceAll(good, "\n", "\r"),
+		wantCode: 1,
+		wantErr:  "line endings are bare CRs",
+	}, {
+		// And a SOURCE file with the same endings is not a fixture at all: it
+		// compiles, exactly as its LF spelling does.  A bare-CR check that ran
+		// before the "is this a test file?" pass refused this one.
+		name: "a bare-CR source file is not a fixture",
+		src: strings.ReplaceAll(
+			"default { state_entry() { llOwnerSay(\"hi\"); } }\n", "\n", "\r"),
+		wantCode: 0,
+		wantOut:  "llOwnerSay(\"hi\")",
+	}} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			code, stdout, stderr := runArgs(t, writeScript(t, c.src))
+			if code != c.wantCode {
+				t.Errorf("exit = %d, want %d\nstdout: %s\nstderr: %s",
+					code, c.wantCode, stdout, stderr)
+			}
+			if c.wantErr == "" {
+				if stderr != "" {
+					t.Errorf("stderr = %q, want empty", stderr)
+				}
+			} else if !strings.Contains(stderr, c.wantErr) {
+				t.Errorf("stderr = %q, want it to contain %q", stderr, c.wantErr)
+			}
+			if c.wantOut != "" && !strings.Contains(stdout, c.wantOut) {
+				t.Errorf("stdout = %q, want it to contain %q", stdout, c.wantOut)
+			}
+		})
+	}
+}
+
 // TestRunCRInLiteralReachesTheOutput is the command-level half of C56.  The
 // lexer keeping a raw CR inside a string literal is worth nothing if main folds
 // the byte away before the parser is called, which is exactly what it used to

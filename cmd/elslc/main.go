@@ -309,7 +309,23 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		})
 	}
 
-	if tests, err := script.DecodeTest(data); err == nil && len(tests) > 0 {
+	// A test-case file compiles as its first case's INPUT:.  A file that is not
+	// one at all decodes as (nil, nil) and falls straight through -- see
+	// script.recognitionLines for how that answer is kept true of a source file
+	// whatever its line endings are.
+	//
+	// A decode error is REPORTED rather than swallowed.  It used to be dropped on
+	// the floor (`err == nil && len(tests) > 0`), so a fixture with a mis-typed
+	// keyword or rewritten line endings was compiled as though the whole file
+	// were LSL, and what the author saw was a syntax error about the word OUTPUT
+	// -- a diagnostic that points at the section keyword and says nothing about
+	// the file being malformed (T30).
+	tests, err := script.DecodeTest(data)
+	if err != nil {
+		fmt.Fprintf(stderr, "%s: %v\n", path, err)
+		return 1
+	}
+	if len(tests) > 0 {
 		if len(tests[0].Input) > 0 {
 			data = []byte(tests[0].Input)
 		}
