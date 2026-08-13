@@ -234,6 +234,43 @@ func (s *Script) CheckInit() {
 	reparent(se)
 }
 
+// negatedGlobalLiteral reports whether e is a leading minus over a scalar
+// numeric literal -- `-3`, `-1.5` -- which SL's grammar for a global
+// initializer ACCEPTS, so HoistNonConstGlobalInits has no reason to fold it and
+// no reason to hoist it.
+//
+// Measured in live SL, file scope, one form per script: `integer g = -12345;`
+// compiles and reads back as -12345, and so do the unsigned spellings
+// (`4294967295` -> -1, `2147483648` -> INT_MIN).  What that grammar refuses is
+// a PARENTHESIS or any arithmetic anywhere in the initializer, which is why
+// this is a shape test on one node and not a call to a constant evaluator.
+//
+// Without it the `--noopt` half of P1/U1 stopped at the door of a global.  The
+// parser no longer folds `-3`, but a `*Prefix` is not `isConstant`, so the
+// initializer took the constEval arm below, arrived back as `IntConstant{-3}`,
+// and printed as the `4294967293` that IntConstant.String gives a negative
+// value -- the exact symptom the unit exists to remove, restored one pass
+// later.  Changing that printer instead would reverse C69's measured byte and
+// is a separate task (OptimizerSafety section 20).
+//
+// SCALARS ONLY, and deliberately so.  A leading minus over a VECTOR or a
+// rotation, and a minus on an ELEMENT of a global list, are separate rows of
+// that grammar and have not been measured the same way; they keep folding, so
+// `list L = [-1, -2.5];` still emits its elements folded.  In the OPTIMIZED
+// path nothing reaches here anyway: FoldNegatedLiterals has already folded
+// every written negation at the top of Translate.
+func negatedGlobalLiteral(e Expression) bool {
+	p, ok := e.(*Prefix)
+	if !ok || p.Op != '-' {
+		return false
+	}
+	switch p.Right.(type) {
+	case *IntConstant, *FloatConstant:
+		return true
+	}
+	return false
+}
+
 // HoistNonConstGlobalInits moves every global variable initializer that is
 // not a compile-time constant into an unnamed $init block, so
 //
@@ -269,6 +306,9 @@ func (s *Script) HoistNonConstGlobalInits() {
 			continue
 		}
 		if isConstant(decl.Value) {
+			continue
+		}
+		if negatedGlobalLiteral(decl.Value) {
 			continue
 		}
 		if v := constEval(decl.Value); v != nil && isConstant(v) {

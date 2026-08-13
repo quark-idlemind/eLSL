@@ -77,3 +77,39 @@ OUTPUT:
 	        llOwnerSay((string)V + (string)L);
 	    }
 	}
+
+
+// The parser no longer folds a unary minus onto a numeric literal either
+// (P1/U1, grammar.y's unaryexpression and the two `'(' typename ')' '-'
+// CONSTANT` typecasts).  This is the acceptance test the maintainer named: the
+// tree keeps `Prefix{'-', IntConstant{7}}`, so the unoptimized text shows the
+// minus the author wrote instead of the unsigned 32-bit spelling
+// IntConstant.String() gives a negative value.
+//
+// The GLOBAL is the half that needed a second site.  A *Prefix is not
+// `isConstant`, so the initializer took HoistNonConstGlobalInits' constEval
+// arm, came back as `IntConstant{-3}`, and printed unsigned again -- the
+// symptom removed by the parser and restored one pass later.
+// `negatedGlobalLiteral` now lets a leading minus over a scalar literal
+// through unfolded, which SL's global-initializer grammar accepts (measured in
+// world: `integer g = -12345;` at file scope reads back as -12345).  Fixing it
+// in IntConstant.String() instead would have reversed C69's measured byte.
+NAME:	an unoptimized negative literal keeps its minus in both scopes
+INPUT:
+	#pragma no-optimize
+	integer q = -3;
+	default {
+	    state_entry() {
+	        integer r = -7;
+	        llOwnerSay((string)(q + r));
+	    }
+	}
+OUTPUT:
+	integer q = -3;
+
+	default {
+	    state_entry() {
+	        integer r = -7;
+	        llOwnerSay((string)(q + r));
+	    }
+	}

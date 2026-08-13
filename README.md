@@ -1670,7 +1670,7 @@ file.
 | `elide-assignments` | Remove assignments that are overwritten before being read |
 | `full-float`        | When constant-folding a `(string)` float cast, write the full-precision value instead of Second Life's lossy 7-significant-digit form |
 | `no-elide`          | Disable dead-VARIABLE and dead-global elision.  Unreachable code is still removed |
-| `no-optimize`       | Disable the entire optimization pipeline                 |
+| `no-optimize`       | Disable the entire optimization pipeline.  The output is then closer to the source you wrote: a negative numeric literal keeps its minus (`integer q = -3;`, `integer r = -7;`) instead of being printed as the unsigned 32-bit form an optimized build uses (`4294967293`), at global and local scope alike |
 | `no-warn`           | Stop warning about the code from here to `#pragma -no-warn` (see "Silencing a warning" below); from the command line, `-P no-warn` silences the whole compile |
 | `standard`          | Accept only standard LSL syntax; reject all eLSL extensions (set by `--std`) |
 | `shrink-names`       | Rename all user-defined identifiers to the shortest possible names, ordered by usage frequency (most-used gets single-letter names) |

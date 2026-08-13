@@ -3870,7 +3870,9 @@ non-idempotence for that one value.
     a negative float is emitted as `((float)-x)` for the same byte -- and
     section 19 explains why the sign of a folded zero is a value there.  An
     integer 0 has no sign to lose; a float 0 does.  This arm must stay
-    `*IntConstant`-only.
+    `*IntConstant`-only.  P1/U1 tried a `FloatConstant` arm here and it moved
+    four goldens; section 24 has the measurement and why the scalar fold runs
+    before propagation instead.
 *   Looking through `$no_fold`.  The arm tests `unwrapExpr(t.Right)`, and
     `unwrapExpr` strips only `CompoundExpression`, so a `*NoFold` operand is not
     an `*IntConstant` and the arm declines.  Reaching past the wrapper -- or
@@ -4194,3 +4196,105 @@ orders at 50 links with `RESULT` dual-runs, plus the emitted-spelling,
 multi-read, mutable-global, cycle and self-reference cases;
 `TestGlobalConstChainConverges` now pins the iteration count for the list shape
 as well as the two scalar ones.
+
+## 24. Moving the parser's unary-minus fold out of the parser (P1/U1)
+
+`grammar.y` used to fold `-` onto an `*IntConstant` / `*FloatConstant` as it
+parsed -- in `unaryexpression : '-' expression` and in both
+`'(' typename ')' '-' <CONSTANT>` typecast productions -- ungated by
+`no-optimize`, so `--noopt` could not show the author `-3`, only the
+`4294967293` that `IntConstant.String` gives a negative value.  The parser now
+builds the `Prefix` and **`FoldNegatedLiterals`** (optimize-negate.go) folds it,
+at the very top of `Translate`, skipped under `no-optimize`.
+
+**Why a once-only pass in `Translate` and not an arm in `Rewrite`.**  This is
+the whole design of the unit, and the obvious home is the wrong one.  `Rewrite`
+runs inside the optimize loops, which is after constant propagation, and there
+two different source shapes have become the same node:
+
+    written literal    `height < -2.5`   the parser folded it    -> ((float)-2.5)
+    propagated name    `0.0 + -scale`    the parser never saw it -> -0.5
+
+Both are `Prefix{'-', FloatConstant}` by then, and the settled spelling for them
+differs: the first pays a Mono byte for the cast form, the second is a live
+negation the printer is entitled to leave alone (C71, whose own test comment
+says the printer rather than the folder is where that rule belongs).  Measured
+in both directions: an arm in `Rewrite` that folds every float keeps the corpus
+byte-identical but moves four `./script` goldens, two of them DEARER; no arm at
+all keeps the goldens but changes 76 lines across 29 corpus files.  A pass that
+runs where the parser ran sees only the first shape, because the second does not
+exist yet -- so both hold, with no golden edited.
+
+`Rewrite` keeps its INTEGER arm (section 20) for the propagated shape, where the
+two spellings agree and the unsigned one is a measured byte cheaper.  It must
+still stay `*IntConstant`-only.
+
+**Why the top of `Translate` specifically.**  That is where the parser's fold
+had already happened, so every later pass and check sees the tree it has always
+seen.  It matters concretely: the int->float coercion for a vector component
+needs an `IntConstant` to promote, so `<0, 0, -1>` keeps emitting
+`((float)-1.0)` rather than leaving an integer component behind.
+
+**Why the relocation is valid at all.**  `constEval` (types_util.go) has always
+folded `Prefix{'-', IntConstant|FloatConstant}` recursively, so every consumer
+that wants a VALUE rather than a tree kept working unchanged the moment the
+parser stopped: `$const`, `$enum`, a stencil formal, a global initializer, and
+`HoistNonConstGlobalInits`.  Nothing was written to make that happen; it was
+already the path the container fold (section 19) depended on.
+
+**The global initializer needed a second site.**  SL's grammar for a global
+initializer admits a literal and a leading minus and nothing else -- no
+parenthesis, no arithmetic (measured in live SL, one form per script; `integer g
+= -12345;` at file scope reads back as -12345).  A `*Prefix` is not
+`isConstant`, so under `no-optimize` the initializer took
+`HoistNonConstGlobalInits`' `constEval` arm, came back as `IntConstant{-3}`, and
+printed unsigned again -- the symptom removed by the parser and restored one
+pass later.  `negatedGlobalLiteral` (optimize-init.go) now lets a leading minus
+over a SCALAR literal through unfolded.  Scalars only: a minus over a vector or
+a rotation, and a minus on an element of a global list, are separate rows of
+that grammar and have not been measured the same way, so they keep folding.
+Fixing this in `IntConstant.String()` instead would have reversed C69's measured
+byte and is a separate task.
+
+**What it must NOT change, and the bug it uncovered.**  `mathFloat` narrows a
+`FloatConstant` to an `IntConstant` when nothing observes the float type, and a
+vector or rotation component does not.  It has always refused a NEGATIVE zero
+(section 19), but not a POSITIVE zero whose sign is in the PARENT: it narrowed
+the operand, and C69's integer arm then folded `-0` to integer 0 with no arm
+left to notice.  That is a bug that PREDATES P1/U1 and reproduces on main via a
+propagated name (`float z = 0.0; ... <0, 0, -z>`), found by this unit's corpus
+byte-identity gate.  `mathFloat` now also refuses a zero sitting directly under
+a unary minus, and lets the `*Prefix` arm fold the pair first.
+
+This is the general shape of the hazard the whole of P1 creates, and the one to
+look for in every remaining unit: **a pass that pattern-matches a literal now
+meets a `Prefix` over one, and a guard keyed on the FOLDED value is not keyed on
+the value the author wrote.**
+
+**What would invalidate the relocation.**
+
+*   Moving `FoldNegatedLiterals` later in `Translate`, or into a loop.  Its
+    correctness argument is entirely "it runs before anything else has
+    rewritten the tree, and before propagation exists".  Run it twice and it is
+    still idempotent; run it after propagation and it becomes the `Rewrite` arm
+    this section exists to reject.
+*   Making it look through `*CompoundExpression`.  It switches on the bare
+    `t.Right`, because the parser switched on the bare `$2`; `-(5)` folded only
+    because the paren production strips parentheses around a numeric literal
+    first.  Looking through the wrapper would DISCARD it, which is U2's decision
+    to make.
+*   Making it look through `$no_fold`.  A `*NoFold` is not a constant, so the
+    barrier holds by construction, exactly as it held against the parser.
+*   Widening `negatedGlobalLiteral` past a scalar literal without measuring the
+    global-initializer grammar for the shape being added.  `#pragma
+    verify-output` CANNOT catch this class: elslc's own front end accepts
+    `integer a = (5);` where SL refuses it, so `lslcomp` and a live upload are
+    the only oracles.
+
+**Cost of the change, measured.**  Optimized corpus output byte-identical over
+all 341 `MANIFEST.tsv` standalone entries, with the 4.3 exit-code profile
+unchanged (339/2 optimized, 328/13 unoptimized); the only files that differ are
+the twelve that embed a build timestamp and differ from THEMSELVES between two
+runs of the same binary.  The `--noopt` output changes on 241 files / 4104 lines,
+which is the unit's deliverable: 4943 of the 7092 `42949xxxxx` literals become
+signed.

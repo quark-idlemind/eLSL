@@ -116,10 +116,12 @@ func (s *Script) Rewrite() {
 			}
 		case *Prefix:
 			if t.Op == '-' {
-				// -<1,2,3> folds componentwise (C77).  grammar.y folds `-`
-				// onto a scalar constant as it parses, which is why no pass
-				// has ever needed a unary fold, but it cannot do that for a
-				// container: `-<1,2,3>` is a Prefix over a Vector.  Without
+				// -<1,2,3> folds componentwise (C77).  FoldNegatedLiterals
+				// folds `-` onto a SCALAR constant once at the top of
+				// Translate (it is where grammar.y used to do it), which is
+				// why no pass has ever needed a scalar unary fold, but it
+				// cannot do that for a container: `-<1,2,3>` is a Prefix over
+				// a Vector.  Without
 				// this the same expression folded under a $const, a global
 				// initializer and a stencil formal -- all of which ask
 				// constEval -- and stayed in source form when it was nested
@@ -138,10 +140,11 @@ func (s *Script) Rewrite() {
 					return true
 				}
 				// -<integer constant> folds to one IntConstant (C69).
-				// grammar.y's unaryexpression already does exactly this for a
-				// literal written under the minus, so this is that same
-				// rewrite applied to the shape the parser never sees: a NAME
-				// that constant propagation turned into a literal only later
+				// FoldNegatedLiterals already does exactly this for a literal
+				// written under the minus, so this is that same rewrite
+				// applied to the shape that pass cannot see, because it runs
+				// before propagation does: a NAME that constant propagation
+				// turned into a literal only later
 				// (`integer c = 12345; ... llListen(-c, ...)`).  Without it
 				// the first compile emitted `-12345` and a second compile of
 				// that output emitted `4294967295`-style unsigned -- a
@@ -154,12 +157,17 @@ func (s *Script) Rewrite() {
 				// INTEGERS ONLY.  The float side is a settled and OPPOSITE
 				// rule -- a negative float is emitted as `((float)-x)` -- and
 				// the negative-zero spelling (C77) depends on the sign bit
-				// surviving, so no FloatConstant arm belongs here.
+				// surviving, so no FloatConstant arm belongs here.  P1/U1 tried
+				// one and it moved four goldens: a written `-2.5` and a
+				// propagated `-scale` are the same node HERE, and the settled
+				// spellings for them differ, which is exactly why the scalar
+				// fold has to run before propagation instead (OptimizerSafety
+				// section 24).
 				//
 				// Negating in wrapped int32 is the value SL computes: Mono's
 				// integer arithmetic is unchecked, so -INT_MIN is INT_MIN
-				// there as it is here, and the lexer above folds the written
-				// form the same way.
+				// there as it is here, and FoldNegatedLiterals folds the
+				// written form the same way.
 				if ic, ok := unwrapExpr(t.Right).(*IntConstant); ok {
 					Replace(t, &IntConstant{yy: t.yy, Val: -ic.Val})
 					changed = true

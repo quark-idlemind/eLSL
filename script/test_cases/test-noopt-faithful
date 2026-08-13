@@ -1,0 +1,187 @@
+// P1: the parser's transformations move out of the parser, so the AST matches
+// what the author wrote and `--noopt` can show it back.  One case group per
+// unit; this file is for the cases that are about the TREE being faithful
+// rather than about a fold that used to happen at parse time (those go in
+// test-noopt-parser-fold).
+//
+// U1 -- a unary minus over a numeric literal.  grammar.y used to fold `-` onto
+// an *IntConstant / *FloatConstant as it parsed, in three productions: the
+// `'-' expression` unaryexpression and both `'(' typename ')' '-' CONSTANT`
+// typecasts.  It now always builds `Prefix{'-', <constant>}`, and Rewrite's
+// *Prefix arm does the fold -- beside the container fold (C77) that has always
+// lived there for exactly this reason.
+//
+// The two things that make the relocation safe are worth naming, because both
+// are load-bearing and neither is obvious:
+//
+//   - constEval already folded `Prefix{'-', IntConstant|FloatConstant}`
+//     (types_util.go), so every consumer that wants a VALUE rather than a tree
+//     -- $const, $enum, a global initializer, HoistNonConstGlobalInits, a
+//     stencil formal -- kept working the moment the parser stopped folding.
+//   - `- -3` cannot emit `--3`: unaryOperand (precedence.go) parenthesises a
+//     nested *Prefix, so it prints `-(-3)` and re-lexes as two minuses rather
+//     than one decrement (C71).
+
+NAME:	a negated literal means the same in every position and every mode
+// The RESULT is the whole point: the harness runs it unoptimized, optimized,
+// and over the re-parsed emitted text, so all three trees have to agree about
+// the VALUE while only the middle one folds.  Every shape U1 touches is here.
+//
+// The two zeroes are the interesting ones.  `-0.0` must keep its sign bit --
+// llList2CSV shows it as "-0.000000" and nothing else can -- and `-z` must
+// give it back, so the pair pins that negation is an involution on zero and
+// that no step along the way narrowed -0.0 to an integer 0.  `-1e3000` is the
+// non-finite scalar: it folds like any other, and `-i` returns +Infinity.
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = -3;
+	        float b = -2.5;
+	        integer c = - -3;
+	        integer d = (integer)-4;
+	        float e = (float)-8;
+	        vector v = -<1,2,3>;
+	        float z = -0.0;
+	        float i = -1e3000;
+	        llOwnerSay((string)a + " " + (string)c + " " + (string)d);
+	        llOwnerSay(llList2CSV([b, e, z]));
+	        llOwnerSay((string)v);
+	        llOwnerSay((string)i + " " + (string)(-i));
+	        llOwnerSay(llList2CSV([-z]));
+	    }
+	}
+RESULT:
+	-3 3 -4
+	-2.500000, -8.000000, -0.000000
+	<-1.00000, -2.00000, -3.00000>
+	-Infinity Infinity
+	0.000000
+
+
+NAME:	the optimized spellings of a negated literal are unchanged
+// The constraint U1 is judged on: moving the fold must not move a byte of
+// optimized output.  Each line pins a spelling that a different measurement
+// chose, and the pass-side fold is what keeps producing the node those
+// spellings are attached to:
+//
+//	integer     unsigned 32-bit, one Mono byte cheaper than a minus  (C69)
+//	float       ((float)-x) in a body, one Mono byte cheaper than -x
+//	-1e3000     ((float)-1e3000), which also cannot paste onto a minus (C71)
+//	-0.0        ((float)-0.0), the sign bit is observable            (C77)
+//	(integer)-4 the cast collapses onto the folded literal, as before
+//
+// $no_fold keeps each value from collapsing into the (string) cast, so the
+// literal survives to the printer instead of becoming one string constant.
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)($no_fold(0) + -3));
+	        llOwnerSay((string)($no_fold(0.0) + -2.5));
+	        llOwnerSay((string)($no_fold(0) + (integer)-4));
+	        llOwnerSay((string)($no_fold(0.0) + (float)-8));
+	        llOwnerSay((string)($no_fold(0.0) + -1e3000));
+	        llOwnerSay((string)($no_fold(0.0) + -0.0));
+	        llOwnerSay((string)($no_fold(0) + - -3));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(0 + 4294967293));
+	        llOwnerSay((string)(0.0 + ((float)-2.5)));
+	        llOwnerSay((string)(0 + 4294967292));
+	        llOwnerSay((string)(0.0 + ((float)-8.0)));
+	        llOwnerSay((string)(0.0 + ((float)-1e3000)));
+	        llOwnerSay((string)(0.0 + ((float)-0.0)));
+	        llOwnerSay((string)(0 + 3));
+	    }
+	}
+
+
+NAME:	an unoptimized negated literal prints as the author wrote it
+// The tree half of U1, pinned as text because the printer happens not to
+// normalise it away here.  `- -3` is the exception the C71 paste rule owns:
+// the author wrote no parentheses and gets some, because `--3` would re-lex as
+// a decrement.  Per 1.2a that is the printer's business and not a failure to be
+// faithful.
+INPUT:
+	#pragma no-optimize
+	default {
+	    state_entry() {
+	        integer a = -3;
+	        float b = -2.5;
+	        integer c = - -3;
+	        integer d = (integer)-4;
+	        float e = (float)-8;
+	        float z = -0.0;
+	        llOwnerSay((string)a + (string)b + (string)c + (string)d + (string)e + (string)z);
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = -3;
+	        float b = -2.5;
+	        integer c = -(-3);
+	        integer d = (integer)(-4);
+	        float e = (float)(-8);
+	        float z = -0.0;
+	        llOwnerSay((string)a + (string)b + (string)c + (string)d + (string)e + (string)z);
+	    }
+	}
+
+
+NAME:	a negated zero under a minus is not narrowed to an integer
+// A LATENT BUG in mathFloat, independent of U1 and reproducible on main: it
+// narrows a FloatConstant to an IntConstant when nothing observes the float
+// type, and a vector or rotation component does not observe it.  It has always
+// refused a NEGATIVE zero, because int32(-0.0) is 0 and the sign is observable
+// through (string) and llList2CSV (section 19 of OptimizerSafety).  What it did
+// not refuse is a POSITIVE zero under a unary minus: it narrowed the operand,
+// and then C69's integer arm folded `-0` to integer 0 with no arm left to
+// notice.
+//
+// The shape that reaches it is a PROPAGATED name, which is why `z` is a
+// variable and not a literal here.  A written `-0.0` cannot reach it any more:
+// FoldNegatedLiterals folds that at the top of Translate, before any pass sees
+// a Prefix at all.  On main this case emits `<0, 0.70711, ((float)-0.70711), 0>`
+// and prints 0.000000 for the last component.
+//
+// `- -z` is the other half: negation is an involution on zero, so the sign has
+// to come back.
+INPUT:
+	float z = 0.0;
+	default {
+	    state_entry() {
+	        rotation r = <0.0, 0.70711, -0.70711, -z>;
+	        vector v = <0.0, -z, 1.0>;
+	        llOwnerSay(llList2CSV([r, v]));
+	        llOwnerSay((string)(-z) + " " + (string)(- -z));
+	    }
+	}
+RESULT:
+	<0.000000, 0.707110, -0.707110, -0.000000>, <0.000000, -0.000000, 1.000000>
+	-0.000000 0.000000
+
+
+NAME:	a written negated zero in a component keeps the cast spelling
+// The corpus shape, and the byte-identity half.  `-0.00000` written in a
+// rotation component emitted `((float)-0.0)` before P1/U1 because the parser
+// folded the minus onto the literal; it still does, because
+// FoldNegatedLiterals runs where the parser used to.  Ten corpus globals have
+// this shape, and they are what caught the mathFloat bug above.
+INPUT:
+	default {
+	    state_entry() {
+	        rotation r = <0.0, 0.70711, -0.70711, -0.00000>;
+	        llOwnerSay(llList2CSV([r]));
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)(<0, 0.70711, ((float)-0.70711), ((float)-0.0)>)));
+	    }
+	}
+RESULT:
+	<0.000000, 0.707110, -0.707110, -0.000000>

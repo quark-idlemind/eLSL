@@ -2904,17 +2904,16 @@ unaryexpression
 	: '-' expression
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		switch t := $2.(type) {
-		case *IntConstant:
-			$$ = &IntConstant{yy: t.yy, Val: -t.Val}
-		case *FloatConstant:
-			$$ = &FloatConstant{yy: t.yy, Val: -t.Val}
-		default:
-			$$ = &Prefix{
-				yy:    yyDollar[1],
-				Op:    '-',
-				Right: $2,
-			}
+		// The minus stays in the tree even over a literal, so `-3` parses as
+		// the author wrote it and `--noopt` can show it back (P1/U1).  The
+		// fold that used to happen here lives in Rewrite's *Prefix arm, beside
+		// the container fold that has always been there, so the optimized
+		// output is unchanged; constEval already folded this shape for every
+		// value consumer ($const, $enum, a global initializer).
+		$$ = &Prefix{
+			yy:    yyDollar[1],
+			Op:    '-',
+			Right: $2,
 		}
 	}
 	| '!' expression
@@ -3002,22 +3001,34 @@ typecast
 			Value: $4,
 		}
 	}
+	// These two productions exist because `-5` is not a
+	// unarypostfixexpression, so `(integer)-5` parses only from here.  The
+	// minus is kept as a *Prefix rather than folded onto the literal, for the
+	// reason given at unaryexpression above (P1/U1).
 	| '(' typename ')' '-' FP_CONSTANT
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &Typecast{
-			yy:    yyDollar[1],
-			Type:  $2,
-			Value: &FloatConstant{yy: yyDollar[4], Val: -$5},
+			yy:   yyDollar[1],
+			Type: $2,
+			Value: &Prefix{
+				yy:    yyDollar[4],
+				Op:    '-',
+				Right: &FloatConstant{yy: yyDollar[5], Val: $5},
+			},
 		}
 	}
 	| '(' typename ')' '-' INTEGER_CONSTANT
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		$$ = &Typecast{
-			yy:    yyDollar[1],
-			Type:  $2,
-			Value: &IntConstant{yy: yyDollar[4], Val: -$5},
+			yy:   yyDollar[1],
+			Type: $2,
+			Value: &Prefix{
+				yy:    yyDollar[4],
+				Op:    '-',
+				Right: &IntConstant{yy: yyDollar[5], Val: $5},
+			},
 		}
 	}
 	| '(' typename ')' '(' expression ')'

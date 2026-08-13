@@ -331,7 +331,26 @@ func mathFloat(t *FloatConstant) bool {
 	// not value-preserving.  floatTypeObserved does not catch it because a
 	// vector/rotation component's parent is the Vector node, not the outer
 	// (string) cast.
-	if t.Val == 0 && math.Signbit(t.Val) {
+	//
+	// A POSITIVE zero under a unary minus is the same hazard one node up, and
+	// the test above cannot see it: the sign is in the PARENT.  Narrowing the
+	// operand to integer 0 lets C69's integer arm fold `-0` to integer 0, and
+	// there is no arm left to notice.  Refuse, and let the *Prefix arm fold
+	// first; the narrowing question is then asked again of the resulting
+	// FloatConstant{-0.0}, where the test above answers it.
+	//
+	// The shape that reaches this is a PROPAGATED name -- `float z = 0.0; ...
+	// <0, 0, -z>` -- not a written literal, because FoldNegatedLiterals folds
+	// every written negation at the top of Translate.  So this is a bug that
+	// predates P1/U1 and reproduces on main; it was found by P1/U1's corpus
+	// byte-identity gate, when an intermediate version of the unit folded the
+	// scalar minus in Rewrite instead and the WRITTEN form started arriving
+	// here too.  Ten corpus globals lost the sign of a rotation component then
+	// (`<0, 0.70711, -0.70711, -0.0>` became `<..., 0>`), which is what a
+	// propagated `-z` still did before this guard.  Pinned by
+	// test-noopt-faithful, "a negated zero under a minus is not narrowed to an
+	// integer".
+	if t.Val == 0 && (math.Signbit(t.Val) || negatedOperand(t)) {
 		return false
 	}
 	// UNREACHABLE as the compiler stands, and kept deliberately (T17).  The M6
@@ -365,6 +384,23 @@ func mathFloat(t *FloatConstant) bool {
 // until it hits a type-observing boundary (List, Typecast to STRING or
 // LIST, _new_float argument) or a type-isolating one (any other Typecast,
 // any other Call, assignment).
+// negatedOperand reports whether e sits directly under a unary minus, looking
+// through parentheses.  Only the sign of a ZERO needs this (see mathFloat); for
+// every other value the negation is carried by the value itself.
+func negatedOperand(e Expression) bool {
+	for p := e.Parent(); p != nil; p = p.Parent() {
+		switch n := p.(type) {
+		case *CompoundExpression:
+			// `-(0.0)`: the parens do not change what the minus applies to.
+		case *Prefix:
+			return n.Op == '-'
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 func floatTypeObserved(p Node) bool {
 	for p != nil {
 		switch n := p.(type) {

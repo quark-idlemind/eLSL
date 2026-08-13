@@ -14,6 +14,13 @@ NAME:	stencil-stamps-two-instances
 // The motivating example: per-instance listen-channel management.  Two
 // instances stamp independent globals and functions; the .base formal
 // folds per instance (0x80000 default vs 0x100000 override).
+//
+// The case carries #pragma no-optimize, so P1/U1 shows through it: every `-1`
+// the stencil author wrote is emitted with its minus rather than as the
+// unsigned form the optimized build uses, in a body and in a global initializer
+// alike.  A leading minus over a scalar literal is legal in an SL global
+// initializer (measured in world), so HoistNonConstGlobalInits leaves it
+// unfolded -- see negatedGlobalLiteral.
 INPUT:
 	#pragma no-optimize
 	$stencil newDialog(integer .base = 0x80000) {
@@ -41,11 +48,11 @@ INPUT:
 OUTPUT:
 	integer Magic__Chan;
 
-	integer Magic__Handle = 4294967295;
+	integer Magic__Handle = -1;
 
 	integer Magic__NewChan() {
 	    Magic__Chan = ((integer)llFrand(117440512) + 524288);
-	    if (Magic__Handle != 4294967295) {
+	    if (Magic__Handle != -1) {
 	        llListenRemove(Magic__Handle);
 	    }
 	    Magic__Handle = llListen(Magic__Chan, "", llGetOwner(), "");
@@ -54,20 +61,20 @@ OUTPUT:
 
 
 	Magic__CloseChan() {
-	    if (Magic__Handle != 4294967295) {
+	    if (Magic__Handle != -1) {
 	        llListenRemove(Magic__Handle);
-	        Magic__Handle = 4294967295;
+	        Magic__Handle = -1;
 	    }
 	}
 
 
 	integer Wizard__Chan;
 
-	integer Wizard__Handle = 4294967295;
+	integer Wizard__Handle = -1;
 
 	integer Wizard__NewChan() {
 	    Wizard__Chan = ((integer)llFrand(117440512) + 1048576);
-	    if (Wizard__Handle != 4294967295) {
+	    if (Wizard__Handle != -1) {
 	        llListenRemove(Wizard__Handle);
 	    }
 	    Wizard__Handle = llListen(Wizard__Chan, "", llGetOwner(), "");
@@ -76,9 +83,9 @@ OUTPUT:
 
 
 	Wizard__CloseChan() {
-	    if (Wizard__Handle != 4294967295) {
+	    if (Wizard__Handle != -1) {
 	        llListenRemove(Wizard__Handle);
-	        Wizard__Handle = 4294967295;
+	        Wizard__Handle = -1;
 	    }
 	}
 

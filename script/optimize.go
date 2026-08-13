@@ -203,6 +203,14 @@ func (s *Script) Translate() (okay bool) {
 	s.AddNaNGlobal()
 	s.CheckNaNGlobal()
 
+	// Then the fold grammar.y used to do as it parsed: `-3` is one
+	// IntConstant from here on, exactly as it was before P1/U1, so every pass
+	// and check below sees the tree it has always seen.  Skipped under
+	// no-optimize, which is what makes `--noopt` show the author `-3`.  See
+	// optimize-negate.go for why this is a once-only pass here and not an arm
+	// in Rewrite.
+	s.FoldNegatedLiterals()
+
 	s.ExpandStencils() // Stamp stencil instances first: the clones flow
 	// through every later expansion and check as if hand-written.
 	s.ExpandAlias()
