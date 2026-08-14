@@ -406,7 +406,12 @@ default { state_entry() { llOwnerSay((string)(f1(1) + f2(2))); } }
 	// Nothing is credited for the return temp of the u4() call each frame
 	// stops making: a user call carries none (see TestAutoDemigrationCredit's
 	// second half and Documentation/CILCostModel.md).
-	want := 2 * (cilMigrationBase + 2*localMigCost(INTEGER))
+	//
+	// Minus the C89 two-slot discount, once per freed frame: one parameter and
+	// one local is EXACTLY TWO migratable slots, and such a frame never cost
+	// the sum of its two slots, so crediting the sum would hand back 16 bytes
+	// the destination was not paying.
+	want := 2 * (cilMigrationBase + 2*localMigCost(INTEGER) - cilTwoSlotDiscount)
 	if got := s.autoDemigrationCredit(f); got != want {
 		t.Errorf("autoDemigrationCredit(u4): got %d, want %d", got, want)
 	}
@@ -480,21 +485,27 @@ func TestAutoInlineResultTempOnlyWhereDeclared(t *testing.T) {
 	// Same body shape, but the parameter is written, so it needs a temp at
 	// every site however simple the argument.
 	wr := `integer wr(integer p) { return p++ * 3; }`
-	if got, want := charge("wr", wr, `llOwnerSay((string)wr(2));`), 2*intTemp; got != want {
+	// (C89: state_entry holds no slot of its own, so the two the copy adds
+	// leave it holding exactly two, and a two-slot frame costs 16 less than
+	// its two slots -- hence the discount on the charge here and below.)
+	if got, want := charge("wr", wr, `llOwnerSay((string)wr(2));`),
+		2*intTemp-cilTwoSlotDiscount; got != want {
 		t.Errorf("written parameter: got %d, want %d", got, want)
 	}
 	// Two statements: not the simple path, so the __result is real.  The
 	// body's local is charged beside it.
 	two := `integer two(integer p) { integer t = p * 3; return t + 11; }`
-	if got, want := charge("two", two, `llOwnerSay((string)two(2));`), 2*intTemp; got != want {
+	if got, want := charge("two", two, `llOwnerSay((string)two(2));`),
+		2*intTemp-cilTwoSlotDiscount; got != want {
 		t.Errorf("two-statement body: got %d, want %d", got, want)
 	}
 	// A float one-liner whose return expression is not already narrow falls
 	// through to the general strategy so the __result restores D46's
 	// narrowing store -- unless the consumer narrows it anyway.
 	fl := `float fl(float p) { return p * 1.5 + 0.25; }`
+	// The destination already holds one slot (g), so the __result makes two.
 	if got, want := charge("fl", fl, `float g = 2.0; llOwnerSay((string)(fl(g) * 3.0));`),
-		localMigCost(FLOAT); got != want {
+		localMigCost(FLOAT)-cilTwoSlotDiscount; got != want {
 		t.Errorf("wide float return: got %d, want %d", got, want)
 	}
 	if got := charge("fl", fl, `float g = 2.0; float h = fl(g); llOwnerSay((string)h);`); got != 0 {
@@ -620,11 +631,14 @@ default { state_entry() {
 	plain := charge("no-optimize")
 	merged := charge("no-optimize", "merge-vars")
 	// 3 sites: plain = 3*(4 locals + ret) = 3*5*37; merged = 4 locals once
-	// + 3 result temps.
-	if want := 3 * 5 * localMigCost(INTEGER); plain != want {
+	// + 3 result temps.  Both also LOSE the C89 two-slot discount: the
+	// destination holds exactly two slots before the copies land (the `seed`
+	// local and the integer temp of its own llGetUnixTime call) and many more
+	// after, so a term it was getting is taken away -- a charge either way.
+	if want := 3*5*localMigCost(INTEGER) + cilTwoSlotDiscount; plain != want {
 		t.Errorf("plain slot charge: got %d, want %d", plain, want)
 	}
-	if want := 4*localMigCost(INTEGER) + 3*localMigCost(INTEGER); merged != want {
+	if want := 4*localMigCost(INTEGER) + 3*localMigCost(INTEGER) + cilTwoSlotDiscount; merged != want {
 		t.Errorf("merge-vars slot charge: got %d, want %d", merged, want)
 	}
 }
@@ -676,7 +690,10 @@ string hStr(integer p) {
 	// temp is there either way, so it is not charged.
 	oneHasInt := charge("hStr", hStr, `integer q = llGetFreeMemory();
     llOwnerSay(hStr(1) + (string)q);`)
-	if want := perCopy; oneHasInt != want {
+	// (+ C89: this destination holds exactly two slots before the copy lands --
+	// `q` and the temp of its own llGetFreeMemory call -- and four after, so
+	// the two-slot discount it was getting is taken away.)
+	if want := perCopy + cilTwoSlotDiscount; oneHasInt != want {
 		t.Errorf("destination already calling an int-returning built-in: got %d, want %d", oneHasInt, want)
 	}
 	// A call of a DIFFERENT return type does not cover it.
@@ -695,7 +712,7 @@ string hStr(integer p) {
 	twoHasInt := charge("hStr", hStr, `integer q = llGetFreeMemory();
     llOwnerSay(hStr(1));
     llOwnerSay(hStr(2) + (string)q);`)
-	if want := 2 * perCopy; twoHasInt != want {
+	if want := 2*perCopy + cilTwoSlotDiscount; twoHasInt != want {
 		t.Errorf("two copies, destination already has the temp: got %d, want %d", twoHasInt, want)
 	}
 	// The callee's own return type buys NO exemption (C87).  C80 exempted it,
@@ -717,7 +734,7 @@ integer hSame(integer p) {
 	// the only way the temp is there in both worlds.
 	sameHasInt := charge("hSame", hSame, `integer q = llGetFreeMemory();
     llOwnerSay((string)(hSame(1) + q));`)
-	if want := 2 * localMigCost(INTEGER); sameHasInt != want {
+	if want := 2*localMigCost(INTEGER) + cilTwoSlotDiscount; sameHasInt != want {
 		t.Errorf("callee's type covered by the destination's own built-in call: got %d, want %d", sameHasInt, want)
 	}
 	// A USER call of that type in the destination does NOT cover it: it holds

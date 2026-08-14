@@ -1,0 +1,76 @@
+f00() { llGetTime(); llGetTime(); }
+f01() { llGetTime(); llGetTime(); }
+f02() { llGetTime(); llGetTime(); }
+f03() { llGetTime(); llGetTime(); }
+f04() { llGetTime(); llGetTime(); }
+f05() { llGetTime(); llGetTime(); }
+f06() { llGetTime(); llGetTime(); }
+f07() { llGetTime(); llGetTime(); }
+f08() { llGetTime(); llGetTime(); }
+f09() { llGetTime(); llGetTime(); }
+f10() { llGetTime(); llGetTime(); }
+f11() { llGetTime(); llGetTime(); }
+f12() { llGetTime(); llGetTime(); }
+f13() { llGetTime(); llGetTime(); }
+f14() { llGetTime(); llGetTime(); }
+f15() { llGetTime(); llGetTime(); }
+f16() { llGetTime(); llGetTime(); }
+f17() { llGetTime(); llGetTime(); }
+f18() { llGetTime(); llGetTime(); }
+f19() { llGetTime(); llGetTime(); }
+f20() { llGetTime(); llGetTime(); }
+f21() { llGetTime(); llGetTime(); }
+f22() { llGetTime(); llGetTime(); }
+f23() { llGetTime(); llGetTime(); }
+f24() { llGetTime(); llGetTime(); }
+f25() { llGetTime(); llGetTime(); }
+f26() { llGetTime(); llGetTime(); }
+f27() { llGetTime(); llGetTime(); }
+f28() { llGetTime(); llGetTime(); }
+f29() { llGetTime(); llGetTime(); }
+f30() { llGetTime(); llGetTime(); }
+f31() { llGetTime(); llGetTime(); }
+f32() { llGetTime(); llGetTime(); }
+f33() { llGetTime(); llGetTime(); }
+f34() { llGetTime(); llGetTime(); }
+f35() { llGetTime(); llGetTime(); }
+f36() { llGetTime(); llGetTime(); }
+f37() { llGetTime(); llGetTime(); }
+f38() { llGetTime(); llGetTime(); }
+f39() { llGetTime(); llGetTime(); }
+f40() { llGetTime(); llGetTime(); }
+f41() { llGetTime(); llGetTime(); }
+f42() { llGetTime(); llGetTime(); }
+f43() { llGetTime(); llGetTime(); }
+f44() { llGetTime(); llGetTime(); }
+f45() { llGetTime(); llGetTime(); }
+f46() { llGetTime(); llGetTime(); }
+f47() { llGetTime(); llGetTime(); }
+f48() { llGetTime(); llGetTime(); }
+f49() { llGetTime(); llGetTime(); }
+f50() { llGetTime(); llGetTime(); }
+f51() { llGetTime(); llGetTime(); }
+f52() { llGetTime(); llGetTime(); }
+f53() { llGetTime(); llGetTime(); }
+f54() { llGetTime(); llGetTime(); }
+f55() { llGetTime(); llGetTime(); }
+f56() { llGetTime(); llGetTime(); }
+f57() { llGetTime(); llGetTime(); }
+f58() { llGetTime(); llGetTime(); }
+f59() { llGetTime(); llGetTime(); }
+f60() { llGetTime(); llGetTime(); }
+f61() { llGetTime(); llGetTime(); }
+f62() { llGetTime(); llGetTime(); }
+f63() { llGetTime(); llGetTime(); }
+f64() { llGetTime(); llGetTime(); }
+f65() { llGetTime(); llGetTime(); }
+f66() { llGetTime(); llGetTime(); }
+f67() { llGetTime(); llGetTime(); }
+f68() { llGetTime(); llGetTime(); }
+f69() { llGetTime(); llGetTime(); }
+default {
+    state_entry() {
+        llOwnerSay("\nRESULT: kth_yqfa " + (string)llGetUsedMemory());
+        llOwnerSay("DONE");
+    }
+}

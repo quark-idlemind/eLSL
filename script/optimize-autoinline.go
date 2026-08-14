@@ -873,6 +873,25 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 		}
 		return extra
 	}
+	// siteSlotCount is siteSlots counted in SLOTS rather than bytes, for the
+	// two-slot discount below, which is keyed on how many slots the frame ends
+	// up holding and not on what they cost.  The two must stay in step: every
+	// branch that adds bytes there adds one here.
+	siteSlotCount := func(c *Call) int {
+		n := 0
+		if f.Return != 0 && !siteSimple(c) {
+			n++
+		}
+		for i, p := range f.Parameters {
+			if i >= len(c.Parameters) {
+				break
+			}
+			if needsTempCharged(p, c.Parameters[i]) {
+				n++
+			}
+		}
+		return n
+	}
 
 	// destRetTemps is the charge for the CIL return temps the copies make this
 	// destination need (C80).  A migrating method holds one migratable temp per
@@ -952,6 +971,11 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 			for _, p := range params {
 				credit += localMigCost(p.GetType())
 			}
+			// ... but a frame of exactly two slots never cost the sum of its
+			// two slots in the first place (C89), so crediting the sum would
+			// hand back 16 bytes the destination was not paying.  otherRets is
+			// empty on this branch (others == 0), so the count is just these.
+			credit -= twoSlotDiscount(len(cctx.locals) + len(params))
 			// Nothing further.  The frame this caller stops saving does hold
 			// C60 return temps that MigLocalBytes never counted -- but with
 			// others == 0 every call it makes is to f, a USER call, and those
@@ -962,15 +986,35 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 		// including per-site argument temps.  Body locals are shared
 		// across sibling copies when merge-vars is on, charged per copy
 		// otherwise.
+		added := 0
 		for _, c := range sites {
 			slotCharge += siteSlots(c)
+			added += siteSlotCount(c)
 		}
 		if mergeVars {
 			slotCharge += localSlots
+			added += len(ctx.locals)
 		} else {
 			slotCharge += callsF * localSlots
+			added += callsF * len(ctx.locals)
 		}
 		slotCharge += destRetTemps(otherRets)
+		for _, t := range cost.RetTypes {
+			if !otherRets[t] {
+				added++
+			}
+		}
+		// C89: a frame holding EXACTLY TWO migratable slots costs 16 less than
+		// its two slots do.  It is one pool -- locals, parameters and return
+		// temps together -- so moving copies in can carry the destination's
+		// count across two in either direction, and the term has to be levied
+		// on the destination as well as on f itself (the C80/C87 lesson: a
+		// whole-method term charged only forward is charged in the wrong
+		// frame).  slotCharge is a COST, so losing the discount is a charge and
+		// gaining it is a credit.
+		dctx := buildSlotMapParts(params, body)
+		before := len(dctx.locals) + len(params) + len(otherRets)
+		slotCharge += twoSlotDiscount(before) - twoSlotDiscount(before+added)
 	}
 	if s.Globals != nil {
 		for _, g := range s.Globals.Globals {

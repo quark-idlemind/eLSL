@@ -1,0 +1,74 @@
+f00() { llGetPos(); llGetPos(); }
+f01() { llGetPos(); llGetPos(); }
+f02() { llGetPos(); llGetPos(); }
+f03() { llGetPos(); llGetPos(); }
+f04() { llGetPos(); llGetPos(); }
+f05() { llGetPos(); llGetPos(); }
+f06() { llGetPos(); llGetPos(); }
+f07() { llGetPos(); llGetPos(); }
+f08() { llGetPos(); llGetPos(); }
+f09() { llGetPos(); llGetPos(); }
+f10() { llGetPos(); llGetPos(); }
+f11() { llGetPos(); llGetPos(); }
+f12() { llGetPos(); llGetPos(); }
+f13() { llGetPos(); llGetPos(); }
+f14() { llGetPos(); llGetPos(); }
+f15() { llGetPos(); llGetPos(); }
+f16() { llGetPos(); llGetPos(); }
+f17() { llGetPos(); llGetPos(); }
+f18() { llGetPos(); llGetPos(); }
+f19() { llGetPos(); llGetPos(); }
+f20() { llGetPos(); llGetPos(); }
+f21() { llGetPos(); llGetPos(); }
+f22() { llGetPos(); llGetPos(); }
+f23() { llGetPos(); llGetPos(); }
+f24() { llGetPos(); llGetPos(); }
+f25() { llGetPos(); llGetPos(); }
+f26() { llGetPos(); llGetPos(); }
+f27() { llGetPos(); llGetPos(); }
+f28() { llGetPos(); llGetPos(); }
+f29() { llGetPos(); llGetPos(); }
+f30() { llGetPos(); llGetPos(); }
+f31() { llGetPos(); llGetPos(); }
+f32() { llGetPos(); llGetPos(); }
+f33() { llGetPos(); llGetPos(); }
+f34() { llGetPos(); llGetPos(); }
+f35() { llGetPos(); llGetPos(); }
+f36() { llGetPos(); llGetPos(); }
+f37() { llGetPos(); llGetPos(); }
+f38() { llGetPos(); llGetPos(); }
+f39() { llGetPos(); llGetPos(); }
+f40() { llGetPos(); llGetPos(); }
+f41() { llGetPos(); llGetPos(); }
+f42() { llGetPos(); llGetPos(); }
+f43() { llGetPos(); llGetPos(); }
+f44() { llGetPos(); llGetPos(); }
+f45() { llGetPos(); llGetPos(); }
+f46() { llGetPos(); llGetPos(); }
+f47() { llGetPos(); llGetPos(); }
+f48() { llGetPos(); llGetPos(); }
+f49() { llGetPos(); llGetPos(); }
+f50() { llGetPos(); llGetPos(); }
+f51() { llGetPos(); llGetPos(); }
+f52() { llGetPos(); llGetPos(); }
+f53() { llGetPos(); llGetPos(); }
+f54() { llGetPos(); llGetPos(); }
+f55() { llGetPos(); llGetPos(); }
+f56() { llGetPos(); llGetPos(); }
+f57() { llGetPos(); llGetPos(); }
+f58() { llGetPos(); llGetPos(); }
+f59() { llGetPos(); llGetPos(); }
+f60() { llGetPos(); llGetPos(); }
+f61() { llGetPos(); llGetPos(); }
+f62() { llGetPos(); llGetPos(); }
+f63() { llGetPos(); llGetPos(); }
+f64() { llGetPos(); llGetPos(); }
+f65() { llGetPos(); llGetPos(); }
+f66() { llGetPos(); llGetPos(); }
+f67() { llGetPos(); llGetPos(); }
+default {
+    state_entry() {
+        llOwnerSay("\nRESULT: kth_yqvc " + (string)llGetUsedMemory());
+        llOwnerSay("DONE");
+    }
+}

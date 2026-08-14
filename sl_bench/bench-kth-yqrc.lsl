@@ -1,0 +1,74 @@
+f00() { llGetRot(); llGetRot(); }
+f01() { llGetRot(); llGetRot(); }
+f02() { llGetRot(); llGetRot(); }
+f03() { llGetRot(); llGetRot(); }
+f04() { llGetRot(); llGetRot(); }
+f05() { llGetRot(); llGetRot(); }
+f06() { llGetRot(); llGetRot(); }
+f07() { llGetRot(); llGetRot(); }
+f08() { llGetRot(); llGetRot(); }
+f09() { llGetRot(); llGetRot(); }
+f10() { llGetRot(); llGetRot(); }
+f11() { llGetRot(); llGetRot(); }
+f12() { llGetRot(); llGetRot(); }
+f13() { llGetRot(); llGetRot(); }
+f14() { llGetRot(); llGetRot(); }
+f15() { llGetRot(); llGetRot(); }
+f16() { llGetRot(); llGetRot(); }
+f17() { llGetRot(); llGetRot(); }
+f18() { llGetRot(); llGetRot(); }
+f19() { llGetRot(); llGetRot(); }
+f20() { llGetRot(); llGetRot(); }
+f21() { llGetRot(); llGetRot(); }
+f22() { llGetRot(); llGetRot(); }
+f23() { llGetRot(); llGetRot(); }
+f24() { llGetRot(); llGetRot(); }
+f25() { llGetRot(); llGetRot(); }
+f26() { llGetRot(); llGetRot(); }
+f27() { llGetRot(); llGetRot(); }
+f28() { llGetRot(); llGetRot(); }
+f29() { llGetRot(); llGetRot(); }
+f30() { llGetRot(); llGetRot(); }
+f31() { llGetRot(); llGetRot(); }
+f32() { llGetRot(); llGetRot(); }
+f33() { llGetRot(); llGetRot(); }
+f34() { llGetRot(); llGetRot(); }
+f35() { llGetRot(); llGetRot(); }
+f36() { llGetRot(); llGetRot(); }
+f37() { llGetRot(); llGetRot(); }
+f38() { llGetRot(); llGetRot(); }
+f39() { llGetRot(); llGetRot(); }
+f40() { llGetRot(); llGetRot(); }
+f41() { llGetRot(); llGetRot(); }
+f42() { llGetRot(); llGetRot(); }
+f43() { llGetRot(); llGetRot(); }
+f44() { llGetRot(); llGetRot(); }
+f45() { llGetRot(); llGetRot(); }
+f46() { llGetRot(); llGetRot(); }
+f47() { llGetRot(); llGetRot(); }
+f48() { llGetRot(); llGetRot(); }
+f49() { llGetRot(); llGetRot(); }
+f50() { llGetRot(); llGetRot(); }
+f51() { llGetRot(); llGetRot(); }
+f52() { llGetRot(); llGetRot(); }
+f53() { llGetRot(); llGetRot(); }
+f54() { llGetRot(); llGetRot(); }
+f55() { llGetRot(); llGetRot(); }
+f56() { llGetRot(); llGetRot(); }
+f57() { llGetRot(); llGetRot(); }
+f58() { llGetRot(); llGetRot(); }
+f59() { llGetRot(); llGetRot(); }
+f60() { llGetRot(); llGetRot(); }
+f61() { llGetRot(); llGetRot(); }
+f62() { llGetRot(); llGetRot(); }
+f63() { llGetRot(); llGetRot(); }
+f64() { llGetRot(); llGetRot(); }
+f65() { llGetRot(); llGetRot(); }
+f66() { llGetRot(); llGetRot(); }
+f67() { llGetRot(); llGetRot(); }
+default {
+    state_entry() {
+        llOwnerSay("\nRESULT: kth_yqrc " + (string)llGetUsedMemory());
+        llOwnerSay("DONE");
+    }
+}

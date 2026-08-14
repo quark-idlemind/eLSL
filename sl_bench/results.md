@@ -1444,3 +1444,87 @@ A constant per-slot cost is ruled out even after chunk quantisation: the 1st,
 misses n=2 by 12-17.  The SAME dip, same place and size, appears in plain
 locals, so it is a migration-frame property and not a return-temp one; it is
 left unmodelled and wants its own round (locals by type at counts 1-6).
+
+---
+
+### Round `bench-kth-`: the k-th migratable slot  (2026-08-14)
+
+**Locals, parameters and built-in return temps are ONE pool of migratable slots,
+and a frame holding exactly two of them costs 16 bytes less than those two slots
+do.**  That is the whole of the "dip at two" the previous round left open, and it
+is the same 16 in every carrier and every mixture of them.
+
+**Why this round needed a new instrument.**  The dip is 16 bytes and the previous
+rig resolved 5.1, so the increments in dispute (20.5 against 51.2) were three
+quantisation units apart and any number of laws fitted.  So: a VERNIER.  A script
+of N uncalled copies of `f00` uses exactly `C + N*L`; hold N FIXED and replace m
+of the copies of shape A with shape B, and the reading is a monotone staircase in
+m whose step SPACING is `512/d`.  The spacing measures d and depends on neither C,
+nor N, nor what A costs, nor where the chunk boundaries fall.  Two bisections
+locate the first and last step; with j crossings between them
+`512j/(span+1) < d < 512j/(span-1)`, under a byte wide over a 100-copy span.
+Generator and analysis: `kthv.py` (three rounds of quantities; `kthv.py` alone
+re-derives every figure here from the log, `kthv.py run ROUND` re-measures one in
+world).  The straight readings come from `gen-kth.py` + `run-kth.sh` and are
+bounded by `an-kth.py`.  Every reading of the round is in `kth-readings.txt`.
+
+**Anchor on the SECOND step, not the first.**  Where B calls a built-in A does
+not, the first copy of B also pays a one-time script-level cost for that callee,
+so the crossing straddling m=0 -> m=1 is off the affine part of the line.  This
+bit: first-anchored, the k=2 return temp read 23.0-23.5 at 100 copies against
+21.9-22.3 at 125 -- a flat contradiction between two rigs.  Re-anchored on the
+second step, both read 22.  The locals repeats, whose A and B call the same
+built-in, reproduced to the byte either way (25 at 112 and 135 copies; 53 at 98
+and 120; 30 at 105 and 130).
+
+**Marginal cost of the k-th slot** (bytes; two values where the bound spans two
+integers):
+
+    k                1    2    3    4     5    6     7      8      9   10
+    integer local   41   25   53   37    37   41    37    37/38  36/37  41
+    key local       54   30   66   46  50/51  46  50/51  45/46
+    string local    45   29   57
+    float local     49   33   61
+    return temp     41   22   49   33    38  41/42  38
+
+The first return temp is 41 by two routes: `llDie();`x2 -> `llGetFreeMemory();`x2
+is 57 and x3 -> x3 is 65, so a value-returning built-in call is 8 dearer than a
+void one and the first temp is 41; and directly, `llDie();` -> `llGetFreeMemory();`
+is 49 = 8 + 41.
+
+**A flat rate plus the body's 4-byte padding, and one exception.**  A declaration
+adds an odd number of code bytes (one per `integer`, two per `key`) and `bodySize`
+rounds to 4, so the +4 bump falls every 4th integer slot and every 2nd key one.
+Exactly:
+
+    integer   cum(k) = 37k + 4 + 4*ceil((k-1)/4)     k = 1 and 3..10
+    key       cum(k) = 48k + 4 + 2*(k odd)           k = 1 and 3..8
+
+reproduce every count to the byte, and k=2 lands 16 below both.  The integer
+series was carried to TEN counts on purpose: "a dip at exactly two" is only worth
+believing if the line continues, and it does.
+
+**One pool, not three.**  The same `integer a1;` costs 41 in an empty frame, 21
+beside a return temp, 53 beside a temp and a local, 25 in a method that has a
+PARAMETER, and 21 after a key local.  A return temp costs 41 in an empty frame,
+and 29 / 57 beside one / two locals (8 of each being the call).  Mixed types sum
+and commute: `key`-then-`integer` and `integer`-then-`key` both total 75 over
+`llDie();`, and both read 40740 at 90 copies.
+
+**A CONSUMED return value takes ONE slot** -- C60 charged one and said so was
+inferred.  Adding `integer z;` to `llOwnerSay((string)llGetOwner());` costs 25,
+the second-slot price, so that frame held one slot; adding it to
+`key k; llOwnerSay((string)llGetOwner());` costs 53, the third-slot price, so that
+one held two.  Same 53 with the call hoisted into the local
+(`key k = llGetOwner();`), and 21 for the discarded control.
+
+**Host independence, and the third avatar.**  The maintainer's 12-objects-each
+change gives 9 concurrent runs, and this round used them: 178 + ~600 scripts
+across `mge`, `qi` and `guardian` in roughly even thirds.  C88 had checked two
+avatars; `guardian` had none at the time, so it was spot-checked here -- two
+shapes pinned with `automate -a` to each of the three read 54564 nine times out of
+nine.  The `-a`-less runs are logged with the avatar they landed on in
+`kth-readings.txt`.
+
+**Baseline.**  3364 in every run of the round, and 292 + 512k holds for every one
+of the ~800 readings.

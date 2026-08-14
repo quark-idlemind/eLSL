@@ -528,6 +528,144 @@ Over the live-SL table the residual goes from mean +4.30 / |8.31| to +2.70 /
 |7.49| on C87's 57 shapes, and from +4.70 / |8.08| to +3.01 / |7.27| on the 71
 shapes this round leaves behind.
 
+### The slots are ONE POOL, and a frame holding exactly two costs 16 less (C89, 2026-08-14)
+
+C88 left the k-th slot unmodelled: 1st ~36, 2nd 20.5, 3rd ~51, 4th ~35, with the
+same dip in plain LOCALS, so a migration-frame property rather than a
+return-temp law.  Those figures were differences of chunk-quantised readings at
+5.1 bytes per copy of resolution, which is not enough to tell one law from
+another when the effect is 16.
+
+**The instrument.**  A vernier on the quantiser (`sl_bench/kthv.py`, which
+also re-derives every figure below from the saved log `sl_bench/kth-readings.txt`
+and can re-measure any of its three rounds in world).  A script holding N
+uncalled copies of `f00`
+uses exactly `C + N*L`; hold N FIXED and replace m of the A copies with B copies,
+and the reading is a monotone staircase in m whose STEP SPACING is `512/d`, where
+d is the per-copy difference.  The spacing measures d without depending on C, on
+N, on what A costs, or on where the chunk boundaries fall.  With the step
+positions found by bisection and j crossings between them,
+
+    512*j/(span+1)  <  d  <  512*j/(span-1)
+
+which over a ~100-copy span is a bound under a byte wide.  All but four of the
+figures below admit exactly ONE integer, and a per-copy cost is a whole number of
+bytes.
+
+Anchored on the SECOND step, not the first.  Where B calls a built-in A does not,
+the first copy of B also pays a ONE-TIME script-level cost for it, so the crossing
+straddling m=0 -> m=1 is off the affine part of the line.  This is not
+hypothetical: first-anchored, the k=2 return temp read 23.0-23.5 at 100 copies
+against 21.9-22.3 at 125, and the two rigs disagreed.  Re-anchored, both read 22.
+The three LOCALS repeats -- whose A and B call the same built-in -- reproduced to
+the byte either way.
+
+**The marginal cost of the k-th slot**, live Second Life 2026-08-14, region Haut
+Quai:
+
+    k                1    2    3    4     5    6     7      8      9   10
+    integer local   41   25   53   37    37   41    37    37/38  36/37  41
+    key local       54   30   66   46  50/51  46  50/51  45/46
+    string local    45   29   57
+    float local     49   33   61
+    return temp     41   22   49   33    38  41/42  38
+
+**Every series is a flat per-type rate plus the method body's 4-byte padding,
+except that k=2 is 16 low.**  A declaration adds an odd number of code bytes --
+one per `integer`, two per `key` -- and `bodySize` rounds to 4, so the bump falls
+every 4th slot for integers and every 2nd for keys.  Exactly, for the running
+total over a 0-slot frame:
+
+    integer   cum(k) = 37k + 4 + 4*ceil((k-1)/4)      k = 1 and 3..10, ten counts
+    key       cum(k) = 48k + 4 + 2*(k odd)            k = 1 and 3..8
+
+reproduce every count to the BYTE, and k=2 lands 16 below both.  Nothing periodic
+is hiding at k=7..10: the integer series was carried to ten counts precisely
+because "a dip at exactly two" is only worth believing if the line continues.
+
+**It is ONE POOL of slots, not three.**  This is what makes it a property of the
+frame and not of any carrier, and it is the half C89 was filed to settle:
+
+    integer a1;  costs  41  in an empty frame
+                        21  beside a built-in return temp
+                        53  beside a return temp AND a local
+                        25  in a method that has a PARAMETER
+                        21  after a key local
+    a return temp costs  41  in an empty frame
+                        29  beside one local        (of which 8 is the call)
+                        57  beside two locals       (ditto)
+
+The mixed-type pair also says the frame is a plain sum otherwise, and
+order-independent: `key` then `integer` and `integer` then `key` both total 75
+over `llDie();`, and both read 40740 at 90 copies.
+
+**A CONSUMED return value takes ONE slot.**  C60 charged one and recorded that it
+was inferred, never measured.  Measured now, by asking what the NEXT slot costs:
+adding `integer z;` to `llOwnerSay((string)llGetOwner());` costs 25, the
+second-slot price, so that frame held one slot and not two; adding it to
+`key k; llOwnerSay((string)llGetOwner());` costs 53, the third-slot price, so
+that one held two.  The same 53 for `key k = llGetOwner(); llOwnerSay((string)k);`,
+and 21 for the discarded control.  C60's inference stands.
+
+**How it is implemented.**  `twoSlotDiscount(n)` returns `cilTwoSlotDiscount`
+(16) when n is 2.  `cilCallableCost` subtracts it from `migration` using
+`CILCost.Slots`, the count of locals + parameters + distinct built-in return
+types.  `autoCallerAccounting` levies it on the DESTINATION as well, because a
+whole-method term charged only in the callee's own frame is the C80/C87 mistake,
+and it does so on both of its branches:
+
+  * where the destination keeps migrating, `slotCharge` takes the DELTA of the
+    discount across the destination's slot count before and after the copies
+    land -- a charge when inlining carries it off two slots, a credit when it
+    carries it on to two.  `siteSlotCount` mirrors `siteSlots` in slots rather
+    than bytes, and the two have to stay in step.
+  * where the destination stops migrating altogether (`fLeaf && others == 0`),
+    the credit for the frame it stops saving is reduced by the discount that
+    frame was getting.  A destination of one parameter and one local is exactly
+    two slots, so this is not a corner: it fires on `TestAutoDemigrationCredit`'s
+    own shape, the one validated in world on 2026-08-08.
+
+**What it moved.**  Over the 341-file corpus (`MANIFEST.tsv`, two trees, each
+row's own mode pragmas, `--norc`, `-P show-inlines`): under the files' own
+pragmas NOTHING changes -- no decision, no emitted byte (12 files differ only in
+a `$timestamp` substitution, which differs between two runs of the same binary).
+Forcing `-P auto-inline`, 3 files change decisions: `SetChain` turns from inline
+to keep, `readConfig` and `addBackdrop` turn from keep to inline, `Add.NewChan`
+turns to keep in the file that gains `addBackdrop`.  Emitted text RISES 1177
+bytes over those 3 files; forcing `-P auto-inline,merge-vars,shrink-names` gives
+the same 3 decision changes and 1061 bytes.  All 6 changed outputs were driven
+through `elslsim` world mode -- create, notecard, an observer script echoing
+`link_message` and chat, touch, say, region-say, tick, then `save` -- and produced
+identical chat traces AND identical saved world state, linkset data included.
+
+**The residual.**  Over the 71 shapes C88 left behind, mean +3.01 / |7.27| ->
+**-1.94 / |6.74|**.  Over the 82 the round leaves (11 new absolute rows),
++2.44 / |7.16| -> **-2.83 / |6.97|**.  Note the SIGN: the model used to
+over-state `RuntimeBytes` and now under-states it slightly, so the residual bias
+on `shouldAutoInline` has flipped from very slightly towards inlining to very
+slightly against it.
+
+**Two things this round measured and deliberately did NOT fix**, both smaller
+than the term it did fix and neither able to produce a 16:
+
+  * the model gets the 4-byte sawtooth's PHASE wrong about as often as right, so
+    an individual slot can be 4 out either way while any run of four is right.
+  * the per-type rates are a little off on the same instrument: a key slot is
+    about 2 dear and a float slot about 3 cheap, measured against the model's own
+    step.  Re-fitting `localMigCost` is a different measurement with a wider blast
+    radius -- it feeds `MigLocalBytes` and the whole inline accounting -- and the
+    increments cannot separate the migration slot from the declaration's code.
+
+**And one it could not explain.**  `argCall`/`argVar`/`flat1`/`flat3`/`uArg0Flat`/
+`uArg1Flat` -- a key local beside a CONSUMED key temp, from the 2026-08-06 half of
+the rig -- now read 10 to 18 LOW where they used to read within 7.  Their slot
+count is right (measured above, c1/c2), the discount belongs on them, and the
+2026-08-06 absolute is independently confirmed by this round's own reading of the
+same shape (456.2 against 455.7).  So the model has a separate ~16-byte
+under-charge on that family which was cancelling against the missing discount.
+It is not the two-slot term, it is not the rates above, and it wants its own
+round.
+
 ### The moved calls take their temps with them (C80, 2026-08-12)
 
 C60 charges the temps to the method whose body makes the calls.  Inlining moves

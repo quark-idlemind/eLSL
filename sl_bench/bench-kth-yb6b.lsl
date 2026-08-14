@@ -1,0 +1,75 @@
+f00() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f01() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f02() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f03() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f04() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f05() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f06() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f07() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f08() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f09() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f10() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f11() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f12() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f13() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f14() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f15() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f16() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f17() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f18() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f19() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f20() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f21() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f22() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f23() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f24() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f25() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f26() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f27() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f28() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f29() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f30() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f31() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f32() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f33() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f34() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f35() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f36() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f37() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f38() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f39() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f40() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f41() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f42() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f43() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f44() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f45() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f46() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f47() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f48() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f49() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f50() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f51() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f52() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f53() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f54() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f55() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f56() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f57() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f58() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f59() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f60() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f61() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f62() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f63() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f64() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f65() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f66() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f67() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+f68() { llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos(); llGetRot(); }
+default {
+    state_entry() {
+        llOwnerSay("\nRESULT: kth_yb6b " + (string)llGetUsedMemory());
+        llOwnerSay("DONE");
+    }
+}

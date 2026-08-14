@@ -66,6 +66,13 @@ type CILCost struct {
 	//
 	// User calls are NOT in here: their temp measures zero (C87).
 	RetTypes []KeyWord
+	// Slots is how many migratable slots the frame holds: one per local, one
+	// per parameter and one per entry of RetTypes, which are ONE pool (C89).
+	// Exported because the two-slot discount is keyed on the count and not on
+	// what the slots cost, so anything reasoning about a frame that gains or
+	// loses slots needs the count as well as the bytes.  Zero when the function
+	// does not migrate.
+	Slots int
 }
 
 // cilCostCtx carries state through the AST walk.
@@ -1075,6 +1082,16 @@ var cilLocalMigCost = map[KeyWord]int{
 	LIST:       36,
 }
 
+// twoSlotDiscount returns what a frame holding n migratable slots pays LESS
+// than the sum of those n slots: 16 bytes when n is exactly two, and nothing
+// otherwise (C89).  See cilTwoSlotDiscount for the measurement.
+func twoSlotDiscount(n int) int {
+	if n == 2 {
+		return cilTwoSlotDiscount
+	}
+	return 0
+}
+
 // localMigCost returns the per-variable migration state-save cost for a
 // variable of the given type when the method makes any call.  Parameters
 // incur this cost too, at the same per-type rate as locals.
@@ -1097,6 +1114,46 @@ const (
 	// from the same round: the void-call method base is 308.9 per copy, a
 	// value-returning built-in call 38.4 and a void one 28.2.
 	cilRetTempCost = 36
+
+	// cilTwoSlotDiscount is what a method holding EXACTLY TWO migratable slots
+	// pays less than the sum of those two slots (C89, live 2026-08-14).
+	//
+	// The slots are counted together whatever fills them -- locals, parameters
+	// and built-in return temps are one pool, which is why this is levied here
+	// and not inside either of the per-carrier terms.  Measured by a vernier on
+	// the 512-byte quantiser (sl_bench/kthv.py: hold the copy count fixed and
+	// substitute one shape for the other, so the STEP SPACING of the staircase
+	// measures the increment; every figure below is bounded to under a byte and
+	// resolves to a single integer).  Marginal cost of the k-th slot:
+	//
+	//	int locals   41 25 53 37 37 41 37 37 37 41   (k = 1..10)
+	//	key locals   54 30 66 46 50 46 50 46         (k = 1..8)
+	//	return temps 41 22 49 33 38 42 38            (k = 1..7)
+	//
+	// (Four of those figures had a bound spanning two integers; the value shown
+	// is the one the closed form below picks, and the bound admits it.)
+	//
+	// Every one of those series is a constant per-slot rate plus a 4-byte
+	// sawtooth -- the method body's 4-byte padding, one code byte per int
+	// declaration and two per key one, so the bump falls every 4th slot for
+	// integers and every 2nd for keys -- EXCEPT that k=2 is 16 low and k=3 is
+	// 16 high, so the running total is back on the line from three slots on.
+	// Only k=2 is off it.  For the running total over a 0-slot frame,
+	//
+	//	integer  cum(k) = 37k + 4 + 4*ceil((k-1)/4)   k = 1 and 3..10
+	//	key      cum(k) = 48k + 4 + 2*(k odd)         k = 1 and 3..8
+	//
+	// reproduce every count to the BYTE, and k=2 lands 16 below both.  Ten
+	// counts for the integer series on purpose: a dip at exactly two is only
+	// worth believing if the line continues past it, and it does.
+	//
+	// It is one pool and not three: an int local added to a method that already
+	// holds a return temp costs 21, not the 41 it costs alone; added to a method
+	// that already holds a temp AND a local it costs 53, the third-slot price.
+	// A method with a parameter pays 25 for its first local, the second-slot
+	// price.  The mixed-type pair confirms the frame is a plain sum otherwise:
+	// key-then-int and int-then-key both total 75.
+	cilTwoSlotDiscount = 16
 
 	cilParamCost = 6 // PE Param table row cost per explicit parameter
 
@@ -1286,6 +1343,7 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 	// counted below.
 	migration := 0
 	migLocals := 0
+	slots := 0
 	if ctx.hasCalls || ctx.hasLoop {
 		for _, t := range ctx.locals {
 			migLocals += localMigCost(t)
@@ -1320,6 +1378,15 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 		// over-correction this measurement rules out.
 		migTemps := len(ctx.retTypes) * cilRetTempCost
 		migration = cilMigrationBase + migLocals + migTemps
+
+		// Locals, parameters and return temps occupy ONE pool of migratable
+		// slots, and a frame holding exactly two of them costs 16 less than
+		// the two slots' own prices (C89).  Measured across all three carriers
+		// and every mixture of them; see cilTwoSlotDiscount.  It is levied on
+		// the whole frame, so it belongs here rather than in migLocals (which
+		// is MigLocalBytes, a per-copy quantity) or in migTemps.
+		slots = len(ctx.locals) + len(params) + len(ctx.retTypes)
+		migration -= twoSlotDiscount(slots)
 	}
 
 	nParams := len(params)
@@ -1333,6 +1400,7 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 		HasCalls:       ctx.hasCalls,
 		HasLoop:        ctx.hasLoop,
 		MigLocalBytes:  migLocals,
+		Slots:          slots,
 		RetTypes:       ctx.retTypes,
 	}
 }

@@ -263,6 +263,44 @@ var spillCases = []spillCase{
 	{"c88_m12", `llGetFreeMemory(); u_int(1); u_int(1);`, 512.0, 5.12},
 	{"c88_uik", `u_int(1); u_key(1);`, 430.1, 5.12},
 	{"c88_ukk", `u_key(1); u_key(1);`, 430.1, 5.12},
+
+	// --- a frame holding EXACTLY TWO slots costs 16 less (C89) --------------
+	// Measured live 2026-08-14 (sl_bench/bench-kth-*, N uncalled copies of f00,
+	// baselined against the same script with the copies removed; the baseline
+	// read 3364 in every run of the round and the same script read the same
+	// number on all three avatars, mge/qi/guardian, byte for byte).
+	//
+	// The rows below are absolute per-copy readings at the resolution in the
+	// last column.  What makes them a measurement of the k-th SLOT rather than
+	// of these particular shapes is the companion vernier -- see
+	// TestCILTwoSlotFrame, where the same round pins each marginal slot to
+	// under a byte by stepping the copy count instead of reading the total.
+	//
+	// The four-slot and six-slot rows are here because a per-slot constant has
+	// to reproduce them too: the running total is back on its straight line
+	// from three slots on, so the discount is a dip at two and not a step.
+	{"c89_i2", `integer a1; integer a2; llDie();`, 402.8, 5.69},
+	{"c89_i3", `integer a1; integer a2; integer a3; llDie();`, 454.0, 5.69},
+	{"c89_i6", `integer a1; integer a2; integer a3; integer a4; integer a5; integer a6; llDie();`, 573.5, 5.69},
+	{"c89_k2", `key k1; key k2; llDie();`, 421.0, 5.69},
+	{"c89_k3", `key k1; key k2; key k3; llDie();`, 489.2, 5.69},
+	// Mixed types, and the order does not matter: `integer a; key k;` and
+	// `key k; integer a;` read 40740 alike at 90 copies.
+	{"c89_ik", `integer a1; key k1; llDie();`, 415.3, 5.69},
+
+	// Locals and return temps are ONE pool of slots.  c89_x2 is a method whose
+	// only local sits beside a built-in return temp -- two slots, so discounted
+	// -- and c89_x3 adds a second local to it, which is a third slot and pays
+	// the discount back.  Measured at 128 and 118 copies.
+	{"c89_x2", `integer a1; llGetFreeMemory();`, 408.0, 4.00},
+	{"c89_x3", `integer a1; integer a2; llGetFreeMemory();`, 459.9, 4.34},
+
+	// ... and a CONSUMED return value takes one slot, not the two a spill
+	// would make it.  C60 charged one and said so was inferred; this measures
+	// it.  c89_c0 holds one slot, c89_c4 two (discounted), c89_c1 three.
+	{"c89_c0", `llOwnerSay((string)llGetOwner());`, 418.5, 4.45},
+	{"c89_c4", `integer z; llOwnerSay((string)llGetOwner());`, 445.2, 4.45},
+	{"c89_c1", `key k; integer z; llOwnerSay((string)llGetOwner());`, 507.3, 4.65},
 }
 
 // listElems is the length of the probe list literals.
@@ -414,6 +452,13 @@ var deltaCases = []deltaCase{
 	// of a type already held costs none, and neither does a second built-in.
 	{"c88_bk2", "c88_bks", "a second distinct return type buys a second temp"},
 	{"ret_bi", "c88_bd2", "a second built-in of the SAME type buys no temp"},
+	// C89: the two-slot discount, and its repayment at the third slot.  The
+	// first of these is the one the model failed before the term existed: it
+	// charged the second slot its full price and read 12 high.
+	{"c89_i2", "c89_i3", "a third slot pays back the two-slot discount"},
+	{"c89_x2", "c89_x3", "and it does so when one of the two slots is a temp"},
+	{"c89_c0", "c89_c4", "a local beside a consumed temp is a SECOND slot"},
+	{"c89_i3", "c89_i6", "three more slots at the flat rate, no further dip"},
 }
 
 // TestCILReturnTempIsTypeIndependent pins C88's finding: the migratable temp a
@@ -651,5 +696,171 @@ func TestCILCostListStatementDeltas(t *testing.T) {
 			t.Errorf("%s -> %s: world %+.1f (+/-%.1f), model %+.1f, off by %.1f > %.1f\n  why: %s",
 				d.a, d.b, measured, res, model, math.Abs(model-measured), tol, d.why)
 		}
+	}
+}
+
+// slotCase is one measurement of the MARGINAL cost of adding a single
+// migratable slot to a frame that already holds `have` of them.
+//
+// Absolute readings cannot answer the k-th-slot question: llGetUsedMemory
+// reports in 512-byte chunks, so a 100-copy rig resolves 5.1 bytes and the
+// increments in dispute are 12 to 16.  These figures come from a vernier on
+// that same quantiser (sl_bench/kthv.py, live 2026-08-14; that script
+// re-derives every figure below from sl_bench/kth-readings.txt).
+// Hold the copy count fixed at N and replace m of the copies of shape A with
+// shape B: the reading is a monotone staircase in m whose STEP SPACING is
+// 512/d, and the spacing measures d without depending on the baseline, on N,
+// on what A costs or on where the chunk boundaries fall.  With the first and
+// last step located by bisection and j crossings between them,
+//
+//	512*j/(span+1) < d < 512*j/(span-1)
+//
+// which over a ~100-copy span is a bound under a byte wide -- narrow enough
+// that all but four of the figures below admit exactly ONE integer.
+//
+// Anchored on the SECOND step, not the first: where B calls a built-in A does
+// not, the first copy of B also pays a one-time script-level cost for it, so
+// the crossing that straddles m=0 -> m=1 is not on the affine part of the line.
+// Anchoring on the first step made the k=2 temp read 23.0-23.5 at 100 copies
+// against 21.9-22.3 at 125; re-anchored, both read 22.
+type slotCase struct {
+	name string  // what the added slot is
+	have int     // migratable slots the frame holds BEFORE the addition
+	a, b string  // bodies of f00 either side; they differ by one slot
+	d    float64 // measured marginal bytes, live SL
+}
+
+// twoSlotCases is the C89 round.  Read down the `have` column: adding a slot to
+// a frame that holds ONE costs about 16 less than adding it to a frame that
+// holds none or two, and every carrier behaves the same way -- locals of four
+// types, a parameter, and a built-in return temp, in every mixture.
+var twoSlotCases = []slotCase{
+	// integer locals, k = 1..10.  Nine of the ten land on
+	// 37k + 8 + 4*floor((k-2)/4) to the byte -- a flat rate plus the body's
+	// 4-byte alignment, one code byte per declaration -- and k=2 lands 16 below.
+	{"int local", 0, `llDie();`, `integer a1; llDie();`, 41},
+	{"int local", 1, `integer a1; llDie();`, `integer a1; integer a2; llDie();`, 25},
+	{"int local", 2, `integer a1; integer a2; llDie();`, `integer a1; integer a2; integer a3; llDie();`, 53},
+	{"int local", 3, `integer a1; integer a2; integer a3; llDie();`, `integer a1; integer a2; integer a3; integer a4; llDie();`, 37},
+	{"int local", 4, `integer a1; integer a2; integer a3; integer a4; llDie();`, `integer a1; integer a2; integer a3; integer a4; integer a5; llDie();`, 37},
+	{"int local", 5, `integer a1; integer a2; integer a3; integer a4; integer a5; llDie();`, `integer a1; integer a2; integer a3; integer a4; integer a5; integer a6; llDie();`, 41},
+
+	// key locals: dearer per slot, same shape, same 16.
+	{"key local", 0, `llDie();`, `key k1; llDie();`, 54},
+	{"key local", 1, `key k1; llDie();`, `key k1; key k2; llDie();`, 30},
+	{"key local", 2, `key k1; key k2; llDie();`, `key k1; key k2; key k3; llDie();`, 66},
+	{"key local", 3, `key k1; key k2; key k3; llDie();`, `key k1; key k2; key k3; key k4; llDie();`, 46},
+
+	// string and float locals: two more rates, the same dip.
+	{"string local", 0, `llDie();`, `string s1; llDie();`, 45},
+	{"string local", 1, `string s1; llDie();`, `string s1; string s2; llDie();`, 29},
+	{"string local", 2, `string s1; string s2; llDie();`, `string s1; string s2; string s3; llDie();`, 57},
+	{"float local", 0, `llDie();`, `float f1; llDie();`, 49},
+	{"float local", 1, `float f1; llDie();`, `float f1; float f2; llDie();`, 33},
+	{"float local", 2, `float f1; float f2; llDie();`, `float f1; float f2; float f3; llDie();`, 61},
+
+	// A slot's price does not depend on the type of the slots beside it, and
+	// the frame is order-independent: key-then-int and int-then-key both total
+	// 75 over `llDie();`.
+	{"int local after a key", 1, `key k1; llDie();`, `key k1; integer a1; llDie();`, 21},
+	{"key local after an int", 1, `integer a1; llDie();`, `integer a1; key k1; llDie();`, 34},
+
+	// RETURN TEMPS.  Both sides make the same NUMBER of calls; the b side just
+	// makes one of them to a built-in of a return type the frame has no temp
+	// of yet.  So these are the marginal cost of a temp with the per-call cost
+	// held out, and they track the locals slot for slot.
+	{"return temp", 1, `llGetFreeMemory(); llGetFreeMemory();`, `llGetFreeMemory(); llGetOwner();`, 22},
+	{"return temp", 2, `llGetFreeMemory(); llGetOwner(); llGetFreeMemory();`, `llGetFreeMemory(); llGetOwner(); llGetObjectName();`, 49},
+	{"return temp", 3, `llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetFreeMemory();`, `llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime();`, 33},
+	{"return temp", 4, `llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetFreeMemory();`, `llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime(); llGetPos();`, 38},
+
+	// LOCALS AND TEMPS ARE ONE POOL.  This is the pair that makes the term a
+	// property of the frame and not of either carrier: the same `integer a1;`
+	// costs 41 in an empty frame, 21 beside a return temp, and 53 beside a
+	// temp and a local.
+	{"int local beside a temp", 1, `llGetFreeMemory();`, `integer a1; llGetFreeMemory();`, 21},
+	{"int local beside temp+local", 2, `integer a1; llGetFreeMemory();`, `integer a1; integer a2; llGetFreeMemory();`, 53},
+	// ... and the mirror: a temp added to a frame already holding locals.  The
+	// step also turns a void call into a value-returning one, which is 8 bytes
+	// on its own (measured separately: `llDie();` x2 -> `llGetFreeMemory();` x2
+	// is 57 and x3 -> x3 is 65, so the per-call part is 8 and the first temp 41).
+	{"temp, void call -> value call", 0, `llDie();`, `llGetFreeMemory();`, 49},
+	{"temp beside one local", 1, `integer a1; llDie();`, `integer a1; llGetFreeMemory();`, 29},
+	{"temp beside two locals", 2, `integer a1; integer a2; llDie();`, `integer a1; integer a2; llGetFreeMemory();`, 57},
+
+	// A CONSUMED return value takes ONE slot.  C60 charged one and recorded
+	// that it was inferred, never measured; these measure it.  If it took two,
+	// the first row would be a third slot and read ~53.
+	{"int local beside a consumed temp", 1, `llOwnerSay((string)llGetOwner());`, `integer z; llOwnerSay((string)llGetOwner());`, 25},
+	{"int local, consumed temp + local", 2, `key k; llOwnerSay((string)llGetOwner());`, `key k; integer z; llOwnerSay((string)llGetOwner());`, 53},
+	{"int local, temp hoisted to a local", 2, `key k = llGetOwner(); llOwnerSay((string)k);`, `key k = llGetOwner(); integer z; llOwnerSay((string)k);`, 53},
+	{"int local beside a discarded temp", 1, `llGetOwner();`, `integer z; llGetOwner();`, 21},
+}
+
+// TestCILTwoSlotFrame pins C89: locals, parameters and built-in return temps
+// are ONE pool of migratable slots, and a frame holding exactly two of them
+// costs 16 bytes less than those two slots' own prices.
+//
+// The tolerance is 8 and cannot usefully be tighter, for two reasons the model
+// does not track and this round did not set out to fix:
+//
+//   - the method body is padded to 4 bytes, and a declaration adds an odd
+//     number of code bytes (one per integer, two per key), so the true cost of
+//     the k-th slot carries a +4 sawtooth whose phase the model gets wrong as
+//     often as right.  Over 6 int slots the model's phase and the world's
+//     differ at k=3, 5 and 7 and agree elsewhere, never by more than 4.
+//   - the per-type rates are a little off in the same round: measured against
+//     the model's own step, a key slot is about 2 dear and a float slot about
+//     3 cheap.  Left alone deliberately -- C89 is the k-th slot, and re-fitting
+//     localMigCost is a different measurement with a wider blast radius.
+//
+// Neither can produce a 16.  Against the model as C88 left it -- no two-slot
+// term -- 20 of these 32 rows fail, and they are exactly the rows where the
+// frame ends up at two slots (model 9 to 20 HIGH) or leaves two behind (model
+// 9 to 18 LOW).  Every row where the count stays clear of two passes either
+// way, which is what says the defect is the two-slot frame and not the rates.
+func TestCILTwoSlotFrame(t *testing.T) {
+	const tol = 8.0
+	for _, c := range twoSlotCases {
+		model := float64(modelCost(t, c.b) - modelCost(t, c.a))
+		if math.Abs(model-c.d) > tol {
+			t.Errorf("%s, added to a frame holding %d: world %+.1f, model %+.0f, off by %.1f > %.1f\n  a: %s\n  b: %s",
+				c.name, c.have, c.d, model, math.Abs(model-c.d), tol, c.a, c.b)
+		}
+	}
+}
+
+// TestCILParameterTakesASlot is the last carrier: a parameter occupies one of
+// the same slots, so a method with one parameter pays the SECOND-slot price
+// for its first local.  Live 2026-08-14, 125 copies: 25 bytes, the same figure
+// the second int local costs anywhere else, against the 41 a first one costs.
+func TestCILParameterTakesASlot(t *testing.T) {
+	cost := func(sig, body string) int {
+		t.Helper()
+		src := userFns + "f00(" + sig + ") { " + body + " }\n"
+		var out bytes.Buffer
+		r := script.New(nil).Parse(&out, "spill.lsl", []byte(src))
+		if len(r.Errors) > 0 {
+			t.Fatalf("parse error in %q: %v", src, r.Errors)
+		}
+		for _, fc := range r.PreCILCost.Functions {
+			if fc.Name == "f00" {
+				return fc.RuntimeBytes
+			}
+		}
+		t.Fatalf("f00 not found in %q", src)
+		return 0
+	}
+	got := cost("integer p", `integer a1; llDie();`) - cost("integer p", `llDie();`)
+	if want, tol := 25, 8; got < want-tol || got > want+tol {
+		t.Errorf("first local of a one-parameter method: model %d, world %d (+/-%d)",
+			got, want, tol)
+	}
+	// The control on the same instrument: with no parameter the same local is
+	// the frame's FIRST slot and costs 41.
+	got = cost("", `integer a1; llDie();`) - cost("", `llDie();`)
+	if want, tol := 41, 8; got < want-tol || got > want+tol {
+		t.Errorf("first local of a no-parameter method: model %d, world %d (+/-%d)",
+			got, want, tol)
 	}
 }
