@@ -245,7 +245,7 @@ func (x *yyLex) locate(path string, s *Script, failed []Error) (located, notes [
 // diagnostic, it ERASES it: the complaint sets lex.fatal, optimize() returns at
 // once on a fatal lexer, and a diagnostic reported by a PASS -- E1037 for an
 // undefined call, say -- is then never produced at all.  verify() preferred any
-// non-empty attribution result -- it does not any more, which is T34 -- so what
+// non-empty attribution result -- it does not any more, which is T35 -- so what
 // reached the user was a complaint about a directive elslc wrote, positioned in
 // generated text, in a file they never created.  That is what [[T22]] is.
 //
@@ -294,14 +294,14 @@ func attribute(lex *yyLex, from *yyLex, failed []Error) (located, notes []Error)
 // `failed`, the errors the plain re-parse of the same program produced, or ""
 // when they may.  The string is the body of the E7043 note.
 //
-// # The rule: keep the attribution only when it REPRODUCES the failure (T34)
+// # The rule: keep the attribution only when it REPRODUCES the failure (T35)
 //
 // locate() exists to supply a POSITION for a failure the plain re-parse has
 // already found and named.  It is not a second opinion on the program: the
 // annotated text it parses is not the text elslc emitted, it is that text with
 // `#path`/`#line` directives interleaved, so any error it raises that the plain
 // re-parse did not raise is a statement about the ANNOTATION and not about the
-// program.  Such an error must never be shown, and showing it is [[T34]]: a
+// program.  Such an error must never be shown, and showing it is [[T35]]: a
 // `#line` directive landing inside a newline-delimited `$enum` member list ends
 // the list, and the user was handed `syntax error: unexpected '=', expecting ')'`
 // at a correct line of a correct construct, in place of the undefined call that
@@ -316,13 +316,13 @@ func attribute(lex *yyLex, from *yyLex, failed []Error) (located, notes []Error)
 // The alternatives are all worse in the same direction, of accepting an
 // attribution that does not describe the failure:
 //
-//   - COUNT alone is what the caller did, and is T34.
-//   - CODES alone lets T34 straight back in for a syntactically invalid emission:
+//   - COUNT alone is what the caller did, and is T35.
+//   - CODES alone lets T35 straight back in for a syntactically invalid emission:
 //     every syntax error carries code 0, so the annotation's own syntax error
 //     matches the emitter's, and the user reads the wrong one of the two.
 //   - A SUBSET relation ("the attribution found at least the plain errors")
 //     accepts an extra diagnostic that only the annotation can produce, which is
-//     T34 with the real error still present but no longer alone or first.
+//     T35 with the real error still present but no longer alone or first.
 //   - The other subset ("the plain errors include everything the attribution
 //     found") accepts an attribution that lost one of several failures, and the
 //     user then fixes what they were shown and meets the rest one at a time.
@@ -432,9 +432,9 @@ func reparseFailurePrefix(from *yyLex) string {
 // writes none of its own.  So the complaints those two arms of cpp() raise can
 // only ever be about text this compiler generated.
 //
-// The set is these two and no more, and [[T34]] is why it must not grow: an
+// The set is these two and no more, and [[T35]] is why it must not grow: an
 // enumeration of the ways an attribution can hurt itself is never finished, and
-// T34 is the entry that was missing from this one -- a plain syntax error, from
+// T35 is the entry that was missing from this one -- a plain syntax error, from
 // a `#line` landing inside a newline-delimited `$enum`, which sails through any
 // list of directive complaints.  What replaced the enumeration is unusable's
 // reproduction test, which does not care HOW the attribution went wrong.  This

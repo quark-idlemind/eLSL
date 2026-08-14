@@ -673,7 +673,7 @@ func TestAttributeDiscardsOwnDirectiveErrors(t *testing.T) {
 	good := FormatAttributed(r.Script)
 
 	// What the plain re-parse of the same generated text reports, which is the
-	// failure the attribution is asked to position -- and, since T34, the thing
+	// failure the attribution is asked to position -- and, since T35, the thing
 	// it has to reproduce before it is believed.
 	failed := p.reparse("m.lsl", []byte(r.Script.String()), nil)
 	if len(failed) != 1 || failed[0].Code != E1037 {
@@ -741,11 +741,11 @@ func TestAttributeDiscardsOwnDirectiveErrors(t *testing.T) {
 		!strings.Contains(notes[0].Message, "invalid #line line number -2") {
 		t.Fatalf("the note must say what failed and why, got %q", notes[0].Message)
 	}
-	// Which RULE discarded it, and not merely that something did.  T34 added a
+	// Which RULE discarded it, and not merely that something did.  T35 added a
 	// second and more general one -- keep the attribution only if it reproduces
 	// the failure -- and this shape trips both, so without this assertion the
 	// test would stay green with selfInflicted deleted, and would then be
-	// pinning T34's fix while claiming to pin T22's.  They are not the same
+	// pinning T35's fix while claiming to pin T22's.  They are not the same
 	// rule: see unusable for what a rejected directive does to the POSITIONS of
 	// an attribution whose messages are right.
 	if strings.Contains(notes[0].Message, "reported a different failure") {
@@ -767,7 +767,7 @@ func TestAttributeDiscardsOwnDirectiveErrors(t *testing.T) {
 	}
 }
 
-// enumMisattributed is T34's script.  `$enum` is newline-delimited, so a `#line`
+// enumMisattributed is T35's script.  `$enum` is newline-delimited, so a `#line`
 // directive lineTag inserts into its member list ENDS the list, and the
 // attributed re-parse fails on the compiler's own annotation -- at line 3, which
 // is inside an `$enum` that is perfectly correct.  The real fault is the call to
@@ -784,7 +784,7 @@ const enumMisattributed = `$enum (
 default { state_entry() { llOwnerSay((string)A); llBogusCall(); } }
 `
 
-// TestAttributionMustReproduceTheFailure is [[T34]]: the attributed re-parse's
+// TestAttributionMustReproduceTheFailure is [[T35]]: the attributed re-parse's
 // own error replaced the real diagnostic, because the caller believed any
 // non-empty attribution result.
 //
@@ -833,7 +833,7 @@ func TestAttributionMustReproduceTheFailure(t *testing.T) {
 	}
 	if !sawEnumBreak {
 		t.Fatalf("the #line directive no longer breaks the $enum member list, so "+
-			"T34's premise is gone: %v", lex.errors)
+			"T35's premise is gone: %v", lex.errors)
 	}
 
 	// Arm 2: the fix.  The user reads the real diagnostic, and the note says the
@@ -897,7 +897,7 @@ func TestSameDiagnosticsIgnoresPositionsOnly(t *testing.T) {
 			[]Error{{Code: E1043, Message: at5}}, true},
 		{"fileless position inside the message differs", []Error{{Code: E1043, Message: bare3}},
 			[]Error{{Code: E1043, Message: bare9}}, true},
-		// T34: same length, and the annotation's syntax error even shares the
+		// T35: same length, and the annotation's syntax error even shares the
 		// code every syntax error carries.  Only the message tells them apart.
 		{"syntax error for a pass error", []Error{{Code: E1037, Message: "llBogusCall: undefined"}},
 			[]Error{{Message: "syntax error: unexpected '=', expecting ')'"}}, false},

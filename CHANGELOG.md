@@ -260,7 +260,7 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
-- **A failed re-parse no longer names a construct that is correct** (T34).  When
+- **A failed re-parse no longer names a construct that is correct** (T35).  When
   `#pragma verify-output` finds the emitted text invalid, it re-emits the program
   annotated with `#path`/`#line` directives and re-parses that, so the fault can
   be attributed to the source line that produced it.  Those errors were then

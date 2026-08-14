@@ -3111,7 +3111,7 @@ the emitted text.  Any error is reported as
 possible to the original source line, and the compile exits 1.
 
 "Where possible" is decided by comparing diagnostics, not by counting them
-(T34).  The attribution re-parse reads the emitted text with `#path`/`#line`
+(T35).  The attribution re-parse reads the emitted text with `#path`/`#line`
 directives interleaved, which is not the text elslc emitted, so an error only
 that text can produce -- a `#line` inside a newline-delimited `$enum` member
 list, say -- is a statement about the annotation and not about the program.  The
@@ -3119,7 +3119,7 @@ attributed errors are used only when they REPRODUCE the un-attributed ones: same
 codes, same messages, positions aside.  Otherwise the un-attributed errors stand,
 with an `E7043` note saying the position they carry is a generated-text line.
 The rule replaced an enumeration of the ways the annotation could hurt itself
-(`E6004`/`E6003`), which T34 is the proof was never going to be complete; that
+(`E6004`/`E6003`), which T35 is the proof was never going to be complete; that
 enumeration survives for the narrower thing this rule cannot see, a rejected
 directive desynchronising every position after it.
 
