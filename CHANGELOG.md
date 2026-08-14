@@ -1144,6 +1144,25 @@ SL's own compiler, turned out to be wrong.
 
 ### Changed
 
+- **`--pp` now pretty-prints a file that declares no state.**  A header or an
+  include file -- globals, functions, no `default` -- used to be refused with
+  "no states defined; an LSL script must have at least a default state".  `--pp`
+  emits no script: it reformats its input and does not translate it, so that
+  requirement was never its to enforce, and reformatting an include file is a
+  reasonable thing to want.  Every mode that does emit a script still refuses
+  one with no state, and `--cxref` still accepts one, both unchanged.  Of the 99
+  header and include files in the corpus, 59 now pretty-print where 4 did; the
+  rest fail for reasons of their own (`#if`, function-like `#define`, names a
+  fragment expects its includer to have defined).
+
+  The requirement itself moved out of the `elslc` driver and into the compiler
+  as **E3038**, so a consumer of `package script` can now make it: set
+  `LSLParse.RequireStates` when the input is meant to BE a script.  Nothing in
+  the source can tell a script from a fragment, so the flag is off by default
+  and only the caller can answer.  Previously `script.Parse` handed back a clean
+  `Result` -- and a `Script` that renders as the empty string -- for a file that
+  is not a whole script.
+
 - **`merge-vars` and `reorder-decls` now run last**, immediately above
   `shrink-names` and the emitted-code guard, instead of in the middle of the
   optimizer's tail.  From there slot merging sees the final set of locals -- in

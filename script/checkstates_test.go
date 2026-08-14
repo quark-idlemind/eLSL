@@ -62,6 +62,67 @@ func TestStateLessFragmentStillParses(t *testing.T) {
 	}
 }
 
+// TestRequireStatesIsTheCallersToSay drives the other half of T31, which is
+// T33: "an LSL script must have at least a default state" is a claim about the
+// file being a whole SCRIPT, and the source cannot answer it -- a header, an
+// include file and 386 of this suite's own INPUT blocks all declare no state and
+// all are perfectly good.  Only whoever supplied the input knows, so the
+// question is asked by LSLParse.RequireStates and the answer is E3038.
+//
+// Until it existed the claim could only be made by cmd/elslc's driver, where a
+// library consumer could not hear it at all: Parse handed back a clean Result
+// and a Script that renders as the empty string.  So both directions are pinned
+// here, on both pipeline paths -- CheckStates runs once at the end of Optimize
+// and once in Translate's no-optimize branch, and a check wired into only one of
+// them is a check --noopt does not have.
+func TestRequireStatesIsTheCallersToSay(t *testing.T) {
+	for _, tc := range []struct{ name, src string }{
+		{"globals and functions", "integer g = 1;\nadd() { g = g + 1; }"},
+		{"comment only", "// nothing here\n"},
+		{"empty", ""},
+		{"no-optimize", "#pragma no-optimize\ninteger g = 1;\nadd() { g = g + 1; }"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			p := New(nil)
+			p.RequireStates = true
+			r := p.Parse(&out, "frag.lsl", []byte(tc.src))
+			if !r.Fatal {
+				t.Fatalf("RequireStates: a state-less source came back clean; "+
+					"errors: %v", r.Errors)
+			}
+			found := false
+			for _, e := range r.Errors {
+				if e.Code == E3038 {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("RequireStates: no E3038 among %v", r.Errors)
+			}
+
+			// And with it unset -- the default every other consumer of this
+			// package gets -- the same source is a fragment and is silent.
+			out.Reset()
+			if r := New(nil).Parse(&out, "frag.lsl", []byte(tc.src)); r.Fatal || len(r.Errors) > 0 {
+				t.Errorf("without RequireStates a fragment was refused: %v", r.Errors)
+			}
+		})
+	}
+
+	// The control: a whole script satisfies the requirement, so setting the
+	// flag must not disturb a compile that has states.
+	t.Run("whole script", func(t *testing.T) {
+		var out bytes.Buffer
+		p := New(nil)
+		p.RequireStates = true
+		r := p.Parse(&out, "s.lsl", []byte(`default { state_entry() { llOwnerSay("hi"); } }`))
+		if r.Fatal || len(r.Errors) > 0 {
+			t.Errorf("RequireStates refused a script that has a default state: %v", r.Errors)
+		}
+	})
+}
+
 // TestCheckStatesUnshieldedIsInternal drives E4041.  Source cannot reach it:
 // ShieldStateChanges runs immediately before CheckStates on both paths and wraps
 // every unshielded state change in a function, and an instrumented build saw

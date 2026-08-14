@@ -393,6 +393,35 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if flags.PrettyPrint {
 		p.Pragmas = append(p.Pragmas, "pretty-print")
 	}
+	// An LSL script must define at least one state; SL rejects one that does
+	// not, and a state-less source -- everything commented out, or a header of
+	// globals and functions -- renders as the empty string, so without this the
+	// compiler printed nothing, exited 0, and a build script shipped an empty
+	// file.  The check itself lives in script.CheckStates (E3038) so that a
+	// library consumer hears it too; only the caller can say whether the input
+	// was meant to BE a script, which is what this flag says.  See
+	// LSLParse.RequireStates.
+	//
+	// It is set for every mode that emits a script, which is every mode not
+	// named here:
+	//
+	//   - --cxref is a query mode.  It prints a cross reference and returns
+	//     before any code is emitted, and running it over a state-less include
+	//     file is the point of it (TestRunCXRefNoStates).
+	//   - --decode is a query mode too, and returns further up still -- before
+	//     Parse is even reached -- so this could not reach it in any case; it is
+	//     named because it belongs in the list of things elslc does that are not
+	//     compiling a script.
+	//   - --pp emits no script.  It is a reformatter: it skips Translate
+	//     entirely, its output is its input, and reformatting a header or an
+	//     include file is a thing people do.  "This is not a whole script" is
+	//     not its business, so it accepts one that is not.
+	//
+	// (--pp is the one behaviour change here.  It used to be refused, because
+	// the old driver-side check did not exempt it; --pp does not reach
+	// CheckStates at all, so leaving the flag clear is also the only way it
+	// could still have been refused.)
+	p.RequireStates = !flags.CXRef && !flags.Decode && !flags.PrettyPrint
 	r := p.Parse(stdout, path, data)
 	if flags.Deps {
 		// One line per included file, emitted before any code so a consumer
@@ -435,30 +464,6 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout)
 		}
 		return 0
-	}
-	// An LSL script must define at least one state; SL rejects one that does
-	// not.  A state-less source (everything commented out, or a header of
-	// globals and functions) renders as the empty string, so without this
-	// check elslc printed nothing and exited 0 and a build script shipped an
-	// empty file.  Reported like any other error -- to stderr and fatal, or as
-	// a comment under --errors, which is how elslhelper drives elslc.
-	//
-	// Suppressed when the parse already failed: missing states is then a
-	// consequence of the real error, not news.  The query modes above
-	// (--decode, --cxref) have already returned; they emit no code and are
-	// legitimately run against a fragment.
-	if len(r.Errors) == 0 && (r.Script == nil || !r.Script.HasStates()) {
-		name := path
-		if name == "" {
-			name = "<stdin>"
-		}
-		msg := fmt.Sprintf("%s: no states defined; an LSL script must have at least a default state", name)
-		if flags.Errors {
-			fmt.Fprintf(indent.NewWriter(stdout, "// "), "%s\n", msg)
-		} else {
-			fmt.Fprintln(stderr, msg)
-			return 1
-		}
 	}
 	// A parse that failed hands back no script, and then there is nothing to
 	// report elides from; the errors above are the news.  Without the nil check

@@ -47,6 +47,25 @@ type LSLParse struct {
 	Verbose   bool // print additional progress information
 	ShowDebug bool // print internal debug() trace output
 
+	// RequireStates says the input is a whole SCRIPT and not a fragment, so a
+	// source that declares no state at all is an error (E3038): SL rejects such
+	// a script, and it renders as the empty string, so a caller that emits the
+	// result ships an empty file.
+	//
+	// Off by default, and it has to be, because this package is asked to parse
+	// fragments constantly -- headers, include files, and 386 of its own suite's
+	// INPUT blocks declare no state.  Nothing in the source distinguishes the
+	// two, so only the caller knows which it handed over: set this when the
+	// parse result is about to be emitted AS a script.  cmd/elslc sets it for
+	// every mode that emits one, and leaves it clear for the query modes
+	// (--cxref, --decode) and for --pp, which reformats its input rather than
+	// compiling it.
+	//
+	// Until this existed the claim could only be made by cmd/elslc's driver,
+	// where no library consumer could hear it: script.Parse handed back a clean
+	// Result for a file that is not a whole script (T31, T33).
+	RequireStates bool
+
 	// loopLimit lowers optimizeLoopLimit for this parse.  0, the zero value
 	// every caller outside this package gets, means the shipped constant.
 	//
@@ -681,6 +700,7 @@ func (x *yyLex) applyConfig(p *LSLParse) {
 	x.showDebug = p.ShowDebug
 	x.importPaths = p.ImportPaths
 	x.loopLimit = p.loopLimit
+	x.requireStates = p.RequireStates
 	// The one write of x.layout that a compile makes; see emitLayout for why
 	// nothing after this point may make another.
 	x.layout = emitLayout{indent: p.Indent, newline: p.Newline, space: p.Space}
@@ -735,6 +755,13 @@ func (x *yyLex) applyLexConfig(from *yyLex) {
 	x.verbose = from.verbose
 	x.showDebug = from.showDebug
 	x.importPaths = from.importPaths
+	// Carried across, like everything else here: a re-check runs over code the
+	// compile GENERATED, and if the input was a whole script its output has to
+	// be one too.  It cannot fire on the way to this point -- a state-less input
+	// with the flag set is already fatal, and neither guard site runs on a fatal
+	// compile -- so this arm only ever catches a transformation that lost every
+	// state, which is exactly the class the re-check exists for.
+	x.requireStates = from.requireStates
 	// The whole layout, so a re-check prints its own tree the way the compile
 	// that produced the text printed it.  The lineDebug flag inside it is
 	// always false here: FormatAttributed restores it before its result is

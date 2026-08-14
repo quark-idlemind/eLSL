@@ -484,6 +484,13 @@ type yyLex struct {
 	showDebug   bool
 	importPaths []string
 
+	// requireStates says this input is meant to be a whole script rather
+	// than a fragment, so CheckStates may report a state-less one; see
+	// LSLParse.RequireStates.  False by default, which is what keeps every
+	// fragment this package is asked to parse -- test cases, headers,
+	// include files -- parsing as it always has.
+	requireStates bool
+
 	// layout is the emitted-text shape for this compile.  Every String() in
 	// the package reaches it through layoutOf, so it must not change once
 	// lexing has begun; see emitLayout.

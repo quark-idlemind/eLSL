@@ -361,6 +361,43 @@ func TestRunCXRefNoStates(t *testing.T) {
 	}
 }
 
+// TestRunPPNoStates pins the --pp side of T33, and it is a deliberate change of
+// behaviour: --pp used to refuse a state-less file, because the old driver-side
+// check ran on every mode that reached it and --pp reached it.
+//
+// It should not.  --pp emits no script -- it skips Translate entirely and its
+// output is its input, reformatted -- so "an LSL script must have at least a
+// default state" is not a claim it is making, and reformatting a header or an
+// include file is a thing people want to do.  The requirement now belongs to
+// script.CheckStates, which --pp does not reach, and elslc leaves
+// LSLParse.RequireStates clear for it.
+//
+// The three shapes are TestRunNoStates', so the pair reads as the one decision
+// it is: refused when compiling, reformatted when pretty-printing.
+func TestRunPPNoStates(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, tc := range []struct{ name, src, want string }{
+		{"comment only", "// just a comment\n", ""},
+		{"empty", "", ""},
+		{"functions only", "integer g = 1;\nadd() { g = g + 1; }\n", "add()"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := writeScript(t, tc.src)
+			code, stdout, stderr := runArgs(t, "--std", "--pp", src)
+			if code != 0 {
+				t.Fatalf("run exit = %d, want 0: --pp reformats a fragment; stderr = %q", code, stderr)
+			}
+			if strings.Contains(stdout, "no states") || strings.Contains(stderr, "no states") {
+				t.Errorf("--pp still reports the no-states diagnostic; stdout = %q stderr = %q",
+					stdout, stderr)
+			}
+			if tc.want != "" && !strings.Contains(stdout, tc.want) {
+				t.Errorf("stdout = %q, want the reformatted source containing %q", stdout, tc.want)
+			}
+		})
+	}
+}
+
 func TestRunPathOverride(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	src := writeScript(t, "default { state_entry() { } }\n")

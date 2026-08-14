@@ -91,18 +91,30 @@ func (s *Script) CheckStates() {
 	// repro, `f() { state two; }`, came back from Parse with no error, no
 	// warning and a populated Result.Script.  An empty table means nothing is
 	// defined; that is an answer, not a reason to skip the question.
-	//
-	// This is only HALF of what T31 asks for.  "An LSL script must have at least
-	// a default state" is a different claim -- it is about the file being a
-	// whole script rather than a fragment -- and `script/` still has no way to
-	// know which it was handed (386 of this suite's own INPUT blocks are
-	// state-less fragments), so that half stays in cmd/elslc until there is a
-	// flag for it.  Filed separately.
 	defined := map[string]bool{}
 	if s.States != nil {
 		for _, st := range s.States.States {
 			defined[st.Name] = true
 		}
+	}
+	// The OTHER claim T31 asked for, and a different one: not "you named a state
+	// that does not exist" but "this file is not a whole script".  SL rejects a
+	// script with no state, and one renders as the empty string here, so a
+	// caller that emits the result ships an empty file.
+	//
+	// It is asked only when the caller says the input was meant to BE a script.
+	// Nothing in the source can distinguish a script from a fragment -- 386 of
+	// this suite's own INPUT blocks declare no state, and so does every header
+	// and include file -- so the question belongs to whoever supplied the input;
+	// see LSLParse.RequireStates.  It used to be asked in cmd/elslc's driver
+	// instead, where no library consumer could hear the answer (T33).
+	//
+	// Reported here rather than returning, so that a state-less file which also
+	// changes state gets both diagnostics: an empty table means every `state X;`
+	// below names something undefined, and saying so is not noise.
+	if s.lexer.requireStates && len(defined) == 0 {
+		s.lexer.Errorf(E3038, "no states defined; an LSL script must have at "+
+			"least a default state")
 	}
 
 	check := func(body *Block, inFunction bool) {
