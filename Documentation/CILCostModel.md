@@ -43,7 +43,8 @@ Formula:
 ```
 RuntimeBytes = 16 + len(Name) + BodySize + N_params*6
              + (migrates ? 269 + sum(localMig[localtype])
-                         + sum(localMig[paramtype]) : 0)
+                         + sum(localMig[paramtype])
+                         + 36 * (distinct return types of its BUILT-IN calls) : 0)
 BodySize     = (12 + CodeSize + 3) & ~3
 migrates     = HasCalls || HasLoop
 ```
@@ -234,7 +235,10 @@ assertions.
 ### The return temp: one migratable slot per DISTINCT RETURN TYPE (C60, 2026-08-12)
 
 > **Scope, added 2026-08-13.**  Everything in this section was measured with
-> BUILT-IN callees.  The term is **measured at ZERO for a call to a USER
+> BUILT-IN callees, and its per-TYPE spread does not survive a finer rig: the
+> temp costs the same for every return type (C88, below), so the "int 40, string
+> 40, float 40, key 56" fitted here is one 8-byte quantum of noise on a 64-copy
+> run.  The COUNT rule -- one per distinct type -- stands.  The term is **measured at ZERO for a call to a USER
 > function** -- see "Measured at zero for USER calls" below.  Since C87
 > `cilCostCtx.retTypes` collects BUILT-IN callees only, and `callCost` gates
 > `noteReturnType` on `!cilCallIsUser(c)`; read every "value-returning call" in
@@ -427,6 +431,102 @@ Against those six the old model read `ret_ui` **+36.4** and `ret_uf` **+39.4**
 high -- one temp slot each, to within two bytes -- and every other row to within
 6.4.  The corrected model reads -0.6 on both.  Over all 57 shapes the residual
 goes from mean +5.65 / |9.62| to +4.30 / |8.31|.
+
+### The temp is FLAT: the same slot whatever the type (C88, 2026-08-13)
+
+C60 priced the return temp with `localMigCost(t)` -- the table locals pay -- on
+the reasonable assumption that a temp is a local.  It is not priced like one.
+
+Measured live 2026-08-13 (`sl_bench/bench-mix-*`, `bench-mix2-*`, `bench-mix4-*`;
+the C87 rig unchanged -- 100 uncalled copies of `f00`, baselined against the same
+script with the copies removed, 5.12 bytes per copy).  One call of each of four
+differently-typed 0-argument built-ins, and two calls of each:
+
+    one call   llGetFreeMemory 42788   llGetOwner 42788   llGetObjectName 42788   llGetTime 42788
+    two calls                  46372              46372                  46372              46372
+
+Byte-identical, four return types, two call counts.  A LOCAL does vary by type on
+the same rig in the same round -- one `integer` local reads 42276 (+40.96 per
+copy over `llDie();`) and one `key` local 43300 (+51.20) -- so the null is not
+the instrument.  Hence `cilRetTempCost = 36`, used by `cilCallableCost`'s
+migration block and by `autoCallerAccounting`'s `destRetTemps`.
+
+**The coefficients the round also fixes**, per copy over the 4388 baseline:
+
+    llDie();          x1/x2/x3   337.92 / 363.52 / 394.24   -> void call 28.2, method base 308.9
+    llGetFreeMemory() x1..x5     384.00 / 419.84 / 460.80 / 496.64 / 537.60
+                                 -> value call 38.4, i.e. 10.2 over a void one
+                                    (cilBuiltinCallRet = 10, to the byte)
+                                 -> and the FIRST one carries 35.8 beyond that: the temp
+
+**C60's per-type spread was resolution.**  Its `k1` 392 against `i1`/`s1`/`f1`
+384 was one 8-byte quantum on a 64-copy rig; at 5.12 all four read 384.00.  Its
+`cb_key = 32` (from `kk` - `k1`) was the same quantum, and at 5.12 every type's
+second call adds 35.84.
+
+**The temp count is the number of distinct types and nothing else.**  Two
+DIFFERENT int-returning built-ins (`llGetFreeMemory` + `llGetUsedMemory`) read
+46372, exactly two calls of one -- C60 already said this and it replicates
+byte-exactly.  And two types cost the same at 2, 3, 4 and 5 calls: 48932 /
+52516 / 56100 / 60196, flat once the extra calls are taken off.
+
+**There is no call-CLASS mix term, and the "+20.5" that was filed as one is a
+misattribution.**  C87 and C88 both record that a user-int call beside a
+built-in-int call -- the same return type -- costs +20.5, "which no
+per-return-type rule can produce".  No measurement of that shape exists anywhere
+in the tree; the number is the measured cost of a second distinct BUILT-IN return
+type (`llGetFreeMemory(); llGetObjectName();` minus `llGetFreeMemory();` x2 =
+20.48), attached to the wrong shape.  Measured directly, the two classes are
+additive to within one resolution unit at three different splits:
+
+    llGetFreeMemory(); u_int(1);                     450.56   predicted 446.50
+    llGetFreeMemory(); llGetFreeMemory(); u_int(1);  486.40   predicted 484.90
+    llGetFreeMemory(); u_int(1); u_int(1);           512.00   predicted 509.99
+
+from the single-class coefficients above plus a user value call at 63.5
+(`u_int(1);` x1..x4 = 368.64 / 430.08 / 496.64 / 558.08, against `u_void(1);`
+x1..x3 = 358.40 / 409.60 / 460.80, so 51.2 per user void call and 12.3 to bring a
+value back -- `cilUserCallRet` = 13).  User calls also show no per-type term of
+any kind: `u_int(1); u_key(1);` and `u_key(1); u_key(1);` both read 430.08,
+exactly `u_int(1);` twice.
+
+**What is still wrong, and is NOT modelled.**  The k-th migratable slot is not a
+constant.  Measured increments, each a difference of two readings in one round:
+
+    return temps  1st ~36   2nd  20.5   3rd  51.2-56.3   4th  35.3
+    plain locals  1st 40.96 2nd  25.6   3rd  51.2        4th  35.8
+
+A constant per-slot cost is ruled out: fitting the 1st, 3rd and 4th int locals
+needs 37.6-39.7 bytes per slot and the 2nd admits at most 35.8, and the intervals
+are disjoint even after chunk quantisation.  So "one slot per distinct type" is
+right in aggregate -- 36 per type reproduces n=1, n=3 (532.48 measured against
+532.11) and n=4 (608.71 against 606.51) -- and misses n=2 by 12-17 bytes, which
+is what leaves `ik`/`ki` reading +12 high after this fix.
+
+It is deliberately left alone.  The same dip, at the same place and the same
+size, appears in PLAIN LOCALS, which this term has nothing to do with, so it is a
+property of the migration frame and not of the return-temp law; a `-16 when
+exactly two` special case would fit one point, contradict nothing, explain
+nothing, and would have to be levied on `localMigCost` as well to be coherent.
+It needs its own round: locals by type at counts 1-6, with the temps held at zero.
+
+**What it moved.**  Over the 341-file corpus (`MANIFEST.tsv`, two trees, each
+row's own mode pragmas, `--norc`, `-P show-inlines`): under the files' own
+pragmas NOTHING changes -- no decision, no emitted byte.  Forcing
+`-P auto-inline`, 3 decisions turn from inline to keep and none the other way,
+and emitted text falls 1697 bytes over 3 files.  Forcing
+`-P auto-inline,merge-vars,shrink-names`, 7 turn to keep and none the other way,
+3558 bytes over 7 files.  (The direction is not guaranteed a priori -- the change
+lowers `D` for a method calling a key/float/vector-returning built-in AND lowers
+`destRetTemps` -- but every move on this corpus is one way.)  All 10 changed
+outputs were driven through `elslsim` world mode (create/script/touch/say/
+region-say/tick) and produced identical traces; one, `Puzzle Test V6.elsl`,
+differs in a channel number derived from `llFrand`, which differs between two
+runs of the SAME binary.
+
+Over the live-SL table the residual goes from mean +4.30 / |8.31| to +2.70 /
+|7.49| on C87's 57 shapes, and from +4.70 / |8.08| to +3.01 / |7.27| on the 71
+shapes this round leaves behind.
 
 ### The moved calls take their temps with them (C80, 2026-08-12)
 

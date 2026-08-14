@@ -55,6 +55,7 @@ const userFns = `g_0(integer a) { llSetText((string)a, <1,1,1>, 1.0); }
 g_1(integer a, integer b) { llSetText((string)a + (string)b, <1,1,1>, 1.0); }
 integer u_int(integer p) { return p + 1; }
 float u_float(integer p) { return (float)p; }
+key u_key(integer p) { return (key)((string)p); }
 u_void(integer p) { llSetText((string)p, <1,1,1>, 1.0); }
 `
 
@@ -205,6 +206,63 @@ var spillCases = []spillCase{
 	{"ret_ui", `u_int(1);`, 368.6, 5.12},
 	{"ret_uf", `u_float(1);`, 368.6, 5.12},
 	{"ret_vL", `integer a; u_void(1);`, 399.4, 5.12},
+
+	// --- the return temp costs the SAME for every type (C88) ----------------
+	// Measured live 2026-08-13 (profile mge, `automate`, sl_bench/bench-mix-*,
+	// bench-mix2-*, bench-mix4-*), the C87 rig unchanged: 100 uncalled copies of
+	// f00, baselined against the same script with the copies removed, so 5.12
+	// bytes per copy of resolution and the helpers cancel.  The baseline read
+	// 4388 in all three rounds, and three shapes were repeated across rounds and
+	// came back byte-identical (bi2/e08 46372, bik/e09 48932, b3t/e10 57636).
+	//
+	// Absolute llGetUsedMemory, one call each of four differently-typed 0-arg
+	// built-ins -- and TWO calls each:
+	//
+	//	one call    llGetFreeMemory 42788   llGetOwner      42788
+	//	            llGetObjectName 42788   llGetTime       42788
+	//	two calls   46372            46372            46372            46372
+	//
+	// Byte-identical, four types, two call counts.  A temp is therefore NOT
+	// priced by localMigCost, which is a LOCAL's table and does vary by type on
+	// this same rig and round: one int local reads 42276 (+40.96/copy over
+	// `llDie();`) and one key local 43300 (+51.20).  Hence cilRetTempCost.
+	//
+	// The rest of the round fixes the coefficients these rows rest on.  Per
+	// copy, over the 4388 baseline: `llDie();` x1/x2/x3 = 337.92/363.52/394.24,
+	// so a void built-in call is 28.2 and the method base 308.9;
+	// `llGetFreeMemory();` x1..x5 = 384.00/419.84/460.80/496.64/537.60, so a
+	// value-returning one is 38.4 (10.2 more, which is cilBuiltinCallRet to the
+	// byte) and the FIRST one carries 35.8-36.7 beyond that -- the temp.
+	//
+	// The temp count is the number of distinct types and nothing else: two
+	// DIFFERENT int-returning built-ins (llGetFreeMemory + llGetUsedMemory)
+	// read 46372, exactly two calls of one; and 2 types cost the same at 2, 3,
+	// 4 and 5 calls (48932 / 52516 / 56100 / 60196, i.e. flat once the extra
+	// calls are taken off).
+	{"c88_bk1", `llGetOwner();`, 384.0, 5.12},
+	{"c88_bs1", `llGetObjectName();`, 384.0, 5.12},
+	{"c88_bf1", `llGetTime();`, 384.0, 5.12},
+	{"c88_bk2", `llGetOwner(); llGetOwner();`, 419.8, 5.12},
+	{"c88_bf2", `llGetTime(); llGetTime();`, 419.8, 5.12},
+	{"c88_bi5", `llGetFreeMemory();llGetFreeMemory();llGetFreeMemory();llGetFreeMemory();llGetFreeMemory();`, 537.6, 5.12},
+	{"c88_bd2", `llGetFreeMemory(); llGetUsedMemory();`, 419.8, 5.12},
+	{"c88_bks", `llGetOwner(); llGetObjectName();`, 445.4, 5.12},
+	{"c88_bsf", `llGetObjectName(); llGetTime();`, 440.3, 5.12},
+
+	// --- call CLASS is purely additive: there is no mix term (C88) ----------
+	// C87 left open a term "keyed on the MIX of call classes", on a reported
+	// +20.5 for a user-int call beside a built-in-int one.  Measured directly,
+	// it is not there: a built-in int call and a user int call in one method
+	// cost the sum of their parts to within one resolution unit, at three
+	// different splits.  (Per copy: 450.56 / 486.40 / 512.00 against 446.50 /
+	// 484.90 / 509.99 predicted from the single-class coefficients above plus a
+	// user value call at 63.5.)  The 2026-08-06 user rows and the C87 ret_* rows
+	// already pinned the user side; these pin the two classes together.
+	{"c88_mi2", `llGetFreeMemory(); u_int(1);`, 450.6, 5.12},
+	{"c88_m21", `llGetFreeMemory(); llGetFreeMemory(); u_int(1);`, 486.4, 5.12},
+	{"c88_m12", `llGetFreeMemory(); u_int(1); u_int(1);`, 512.0, 5.12},
+	{"c88_uik", `u_int(1); u_key(1);`, 430.1, 5.12},
+	{"c88_ukk", `u_key(1); u_key(1);`, 430.1, 5.12},
 }
 
 // listElems is the length of the probe list literals.
@@ -352,6 +410,47 @@ var deltaCases = []deltaCase{
 	{"ret_uv", "ret_ui", "a USER call's returned value takes none"},
 	{"ret_uv", "ret_uf", "and none for a float either"},
 	{"ret_uv", "ret_vL", "positive control: one int local IS resolved, at +46"},
+	// C88: a second DISTINCT built-in return type costs a temp; a second call
+	// of a type already held costs none, and neither does a second built-in.
+	{"c88_bk2", "c88_bks", "a second distinct return type buys a second temp"},
+	{"ret_bi", "c88_bd2", "a second built-in of the SAME type buys no temp"},
+}
+
+// TestCILReturnTempIsTypeIndependent pins C88's finding: the migratable temp a
+// method holds for a value-returning built-in costs the SAME for every return
+// type, so it is priced by cilRetTempCost and not by localMigCost, which is a
+// LOCAL's per-type table.
+//
+// Live, 100 copies each (sl_bench/bench-mix-*, bench-mix2-*): one call of
+// llGetFreeMemory, llGetOwner, llGetObjectName and llGetTime read 42788 -- the
+// same number, four times -- and two calls of each read 46372, likewise.  On
+// the same rig and in the same round a LOCAL does vary by type: one int local
+// 42276, one key local 43300.
+//
+// Before C88 the model charged localMigCost, giving 381/384/380/384 for the
+// four one-call shapes, so this fails against it.
+func TestCILReturnTempIsTypeIndependent(t *testing.T) {
+	for _, group := range [][]string{
+		{`llGetFreeMemory();`, `llGetOwner();`, `llGetObjectName();`, `llGetTime();`},
+		{`llGetFreeMemory(); llGetFreeMemory();`, `llGetOwner(); llGetOwner();`,
+			`llGetObjectName(); llGetObjectName();`, `llGetTime(); llGetTime();`},
+	} {
+		want := modelCost(t, group[0])
+		for _, body := range group[1:] {
+			if got := modelCost(t, body); got != want {
+				t.Errorf("return temp is type-dependent: %q costs %d but %q costs %d;"+
+					" live SL reads them byte-identical", group[0], want, body, got)
+			}
+		}
+	}
+	// ... and the temp is real: dropping the value-returning call for a void
+	// one has to cost a whole slot, whichever type it returned.
+	base := modelCost(t, `llDie();`)
+	for _, body := range []string{`llGetOwner();`, `llGetTime();`} {
+		if d := modelCost(t, body) - base; d < 40 || d > 52 {
+			t.Errorf("%q over llDie(); is %d, want the call's return (~10) plus one temp (~36)", body, d)
+		}
+	}
 }
 
 func TestCILCostDeltaSigns(t *testing.T) {

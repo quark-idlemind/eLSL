@@ -877,7 +877,8 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 	// destRetTemps is the charge for the CIL return temps the copies make this
 	// destination need (C80).  A migrating method holds one migratable temp per
 	// DISTINCT return type among the BUILT-IN calls it makes -- once per method,
-	// not per call site (C60), and nothing at all for a user call (C87).
+	// not per call site (C60), and nothing at all for a user call (C87).  The
+	// slot is cilRetTempCost whatever the type, not localMigCost(t) (C88).
 	// Inlining moves f's calls into the destination, so a built-in return type
 	// that the destination has no call of yet costs it a new temp.
 	//
@@ -902,7 +903,7 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 			if otherRets[t] {
 				continue
 			}
-			charge += localMigCost(t)
+			charge += cilRetTempCost
 		}
 		return charge
 	}

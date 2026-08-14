@@ -638,7 +638,7 @@ default { state_entry() {
 // call of yet costs it one more slot there.  What this asserts:
 //
 //	a destination that already calls a BUILT-IN of that type is NOT charged again
-//	a destination that does not IS charged, once, at the per-type local rate
+//	a destination that does not IS charged, once, at the flat temp rate (C88)
 //	two copies in one destination are charged ONCE between them (per method)
 //	the callee's OWN return type IS charged (C87: the user call it removes was
 //	  never supplying a temp), and a user call among the destination's other
@@ -666,7 +666,7 @@ string hStr(integer p) {
 	// the body's one local (integer).  No parameter temp -- p is read-only and
 	// the argument is a constant.
 	perCopy := localMigCost(STRING) + localMigCost(INTEGER)
-	intTemp := localMigCost(INTEGER)
+	intTemp := cilRetTempCost
 
 	one := charge("hStr", hStr, `llOwnerSay(hStr(1));`)
 	if want := perCopy + intTemp; one != want {
@@ -710,7 +710,7 @@ integer hSame(integer p) {
     return t;
 }`
 	same := charge("hSame", hSame, `llOwnerSay((string)hSame(1));`)
-	if want := 3 * localMigCost(INTEGER); same != want {
+	if want := 2*localMigCost(INTEGER) + cilRetTempCost; same != want {
 		t.Errorf("callee returning the type it calls: got %d, want %d (__result + local + the int temp the moved llGetFreeMemory needs)", same, want)
 	}
 	// ... unless the destination itself calls a built-in of that type, which is
@@ -724,7 +724,7 @@ integer hSame(integer p) {
 	// no temp for the destination to share (C87).
 	sameHasUserInt := charge("hSame", `integer other() { return 1; }`+hSame,
 		`llOwnerSay((string)(hSame(1) + other()));`)
-	if want := 3 * localMigCost(INTEGER); sameHasUserInt != want {
+	if want := 2*localMigCost(INTEGER) + cilRetTempCost; sameHasUserInt != want {
 		t.Errorf("destination's other int-returning call is a USER call: got %d, want %d (no temp to share)", sameHasUserInt, want)
 	}
 	// Void calls bring no temp with them.
@@ -745,14 +745,16 @@ float hTwo(integer p) {
     return (float)t;
 }`
 	twoTypes := charge("hTwo", hTwo, `llOwnerSay((string)hTwo(1));`)
-	if want := localMigCost(FLOAT) + localMigCost(INTEGER) + localMigCost(INTEGER) + localMigCost(LLKEY); twoTypes != want {
+	if want := localMigCost(FLOAT) + localMigCost(INTEGER) + 2*cilRetTempCost; twoTypes != want {
 		t.Errorf("callee calling two return types: got %d, want %d", twoTypes, want)
 	}
 }
 
 // TestCILFunctionCost_ReturnTempPerDistinctType pins the C60 term: a method
 // that makes value-returning calls holds one migratable temp per DISTINCT
-// return type, priced like a local of that type.
+// return type.  The slot is the same size for every type (C88, measured live
+// 2026-08-13): four differently-typed built-ins read byte-identical in world,
+// so it is cilRetTempCost and not the per-type LOCAL table.
 //
 // Measured live 2026-08-12 (64 copies, 8 bytes/copy resolution; the table is in
 // cilcost_spill_test.go).  The two facts a per-call or a per-method charge gets
@@ -780,13 +782,13 @@ func TestCILFunctionCost_ReturnTempPerDistinctType(t *testing.T) {
 	t4 := frame(cost(`llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime();`))
 	consumed := frame(cost(`llOwnerSay((string)llGetFreeMemory());`))
 
-	if want := v1 + localMigCost(INTEGER); i1 != want {
+	if want := v1 + cilRetTempCost; i1 != want {
 		t.Errorf("one int-returning call: frame %d, want %d (one int temp over a void call)", i1, want)
 	}
 	if i4 != i1 {
 		t.Errorf("four calls of one type: frame %d, want %d (the temp is reused)", i4, i1)
 	}
-	if want := v1 + localMigCost(INTEGER) + localMigCost(LLKEY) + localMigCost(STRING) + localMigCost(FLOAT); t4 != want {
+	if want := v1 + 4*cilRetTempCost; t4 != want {
 		t.Errorf("four calls of four types: frame %d, want %d (one temp each)", t4, want)
 	}
 	// Not measured directly -- every C60 probe discarded its result -- but the

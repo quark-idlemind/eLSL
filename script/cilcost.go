@@ -1088,7 +1088,17 @@ func localMigCost(t KeyWord) int {
 const (
 	cilNameBase      = 16  // fixed per-method PE metadata overhead
 	cilMigrationBase = 269 // migration checkpoint base when the method migrates
-	cilParamCost     = 6   // PE Param table row cost per explicit parameter
+
+	// cilRetTempCost is the migratable slot a method holds for each DISTINCT
+	// return type among its BUILT-IN calls (C60/C87).  It is flat: unlike a
+	// local, a return temp costs the same whatever the type (C88, live
+	// 2026-08-13 -- see cilcost_spill_test.go's C88 rows, where one call each of
+	// four differently-typed built-ins read byte-identical).  Fitted at 35.8-36.7
+	// from the same round: the void-call method base is 308.9 per copy, a
+	// value-returning built-in call 38.4 and a void one 28.2.
+	cilRetTempCost = 36
+
+	cilParamCost = 6 // PE Param table row cost per explicit parameter
 
 	// Live parameter access (autobench 2026-08-08, statement-mode marginals
 	// against Agni; see slgo/doc/memory2.md and testdata/autobench-atoms.json).
@@ -1284,12 +1294,20 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 			migLocals += localMigCost(p.GetType())
 		}
 		// A value-returning BUILT-IN call brings its result back into a
-		// migratable temp slot of the result's type, and the method holds ONE
-		// such slot per DISTINCT return type -- not one per call site, and not
-		// one per method (C60, measured live 2026-08-12; the table is in
-		// cilcost_spill_test.go under "the RETURN TEMP").  A user call brings
-		// back no temp at all (C87, measured live 2026-08-13), so ctx.retTypes
-		// holds built-in return types only.
+		// migratable temp slot, and the method holds ONE such slot per DISTINCT
+		// return type -- not one per call site, and not one per method (C60,
+		// measured live 2026-08-12; the table is in cilcost_spill_test.go under
+		// "the RETURN TEMP").  A user call brings back no temp at all (C87,
+		// measured live 2026-08-13), so ctx.retTypes holds built-in return
+		// types only.
+		//
+		// The slot costs the SAME for every return type (C88, measured live
+		// 2026-08-13), which is why this is cilRetTempCost and not
+		// localMigCost(t): localMigCost prices a LOCAL, and locals genuinely do
+		// differ by type -- one int local measures +40.96 on this rig and one
+		// key local +51.20.  A temp does not: one call each of llGetFreeMemory,
+		// llGetOwner, llGetObjectName and llGetTime read BYTE-IDENTICAL at 100
+		// copies (42788 all four), and so did two calls of each (46372).
 		//
 		// The temp does not share the local pool: a method holding int and key
 		// temps still pays full price for an int and a key local added beside
@@ -1300,10 +1318,7 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 		// temp is per distinct type per method, so a second copy in the same
 		// destination needs no second slot; charging it per copy would be the
 		// over-correction this measurement rules out.
-		migTemps := 0
-		for _, t := range ctx.retTypes {
-			migTemps += localMigCost(t)
-		}
+		migTemps := len(ctx.retTypes) * cilRetTempCost
 		migration = cilMigrationBase + migLocals + migTemps
 	}
 
