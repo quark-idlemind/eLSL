@@ -28,6 +28,7 @@ package script_test
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"testing"
 
@@ -90,11 +91,22 @@ var spillCases = []spillCase{
 	{"arg2Flat", `string s; s = llGetObjectName(); llSay(0, s);`, 450.6, 5.1},
 
 	// --- user call: 'this' is live, so even argument 0 spills ---------------
-	{"uArg0Call", `g_0(llGetFreeMemory());`, 465.9, 5.1},
-	{"uArg0Flat", `integer x; x = llGetFreeMemory(); g_0(x);`, 471.0, 5.1},
-	{"uPlain", `g_0(0);`, 368.6, 5.1},
-	{"uArg1Call", `g_1(0, llGetFreeMemory());`, 522.2, 5.1},
-	{"uArg1Flat", `integer x; x = llGetFreeMemory(); g_1(0, x);`, 471.0, 5.1},
+	// RE-MEASURED 2026-08-14 (C90, sl_bench/c90.py).  These five are the only
+	// 2026-08-06 rows whose scripts declared g_0/g_1, and that round subtracted
+	// a bare empty-driver baseline of 3364 rather than the same script with the
+	// copies removed -- so the helpers' own ~900 bytes were spread over the 100
+	// copies and every one of these read ~10 high.  Re-run on the C87/C88/C89
+	// rig, whose baseline carries the identical preamble, they fall by 5.1-10.2
+	// and `g_0(0);` lands byte-identical to `u_void(1);` (ret_uv), which is the
+	// same shape and was measured on the clean rig a week earlier.  The
+	// 2026-08-06 rows WITHOUT helpers need no correction: argCall, argVar,
+	// flat1, flat3, arg2Call, arg2Flat, nested1, void1 and key1 all reproduced
+	// to within 0.05 on the fresh rig.
+	{"uArg0Call", `g_0(llGetFreeMemory());`, 455.68, 5.12},
+	{"uArg0Flat", `integer x; x = llGetFreeMemory(); g_0(x);`, 460.80, 5.12},
+	{"uPlain", `g_0(0);`, 358.40, 5.12},
+	{"uArg1Call", `g_1(0, llGetFreeMemory());`, 512.00, 5.12},
+	{"uArg1Flat", `integer x; x = llGetFreeMemory(); g_1(0, x);`, 465.92, 5.12},
 
 	// --- list literals and the `+` chain RewriteListLiterals produces -------
 	// With no call among the elements the chain is cheaper, which is why the
@@ -301,6 +313,35 @@ var spillCases = []spillCase{
 	{"c89_c0", `llOwnerSay((string)llGetOwner());`, 418.5, 4.45},
 	{"c89_c4", `integer z; llOwnerSay((string)llGetOwner());`, 445.2, 4.45},
 	{"c89_c1", `key k; integer z; llOwnerSay((string)llGetOwner());`, 507.3, 4.65},
+
+	// --- a key slot is 46 and a key declaration 2 code bytes (C90) ----------
+	// Measured live 2026-08-14 (sl_bench/c90.py), the C87/C88/C89 rig: 100
+	// uncalled copies of f00 over a preamble of g_0/g_1/u_int/u_void, baselined
+	// against the same script with the copies removed (b0 = 4900), so 5.12
+	// bytes per copy of resolution and the preamble cancels exactly.
+	//
+	// C90 was filed on six shapes reading 10-18 low, characterised as "a local
+	// beside a CONSUMED built-in return".  That is not the family.  Two of the
+	// six (uArg0Flat, uArg1Flat) were rig artifacts and are corrected above;
+	// the shape that most exactly fits the description, `key k = llGetOwner();
+	// llDie();` (c90_recv below), was already right to 0.8; and shapes with no
+	// consumed return at all -- `key k; llDie();` and `key k;
+	// llOwnerSay((string)k);` -- were just as low.  Every member of the real
+	// family has a KEY LOCAL, and nothing else does.
+	//
+	// The rows below are the boundary: same statement, one type changed.
+	{"c90_kdecl", `key k; llDie();`, 389.12, 5.12},
+	{"c90_kread", `key k; llOwnerSay((string)k);`, 394.24, 5.12},
+	{"c90_iread", `integer x; llOwnerSay((string)x);`, 384.00, 5.12},
+	{"c90_iread3", `integer x; llOwnerSay((string)x);llOwnerSay((string)x);llOwnerSay((string)x);`, 455.68, 5.12},
+	{"c90_ivoid", `integer x; llDie();`, 378.88, 5.12},
+	{"c90_ivoid3", `integer x; llDie();llDie();llDie();`, 440.32, 5.12},
+	{"c90_flat2", `key k = llGetOwner(); llOwnerSay((string)k);llOwnerSay((string)k);`, 481.28, 5.12},
+	{"c90_recv", `key k = llGetOwner(); llDie();`, 435.20, 5.12},
+	{"c90_recvi", `integer x = llGetFreeMemory(); llOwnerSay((string)x);`, 445.44, 5.12},
+	{"c90_recvs", `string s = llGetObjectName(); llOwnerSay(s);`, 440.32, 5.12},
+	{"c90_recvl", `integer x = 7; llOwnerSay((string)x);`, 389.12, 5.12},
+	{"c90_recvu", `integer x = u_int(1); llOwnerSay((string)x);`, 445.44, 5.12},
 }
 
 // listElems is the length of the probe list literals.
@@ -459,6 +500,15 @@ var deltaCases = []deltaCase{
 	{"c89_x2", "c89_x3", "and it does so when one of the two slots is a temp"},
 	{"c89_c0", "c89_c4", "a local beside a consumed temp is a SECOND slot"},
 	{"c89_i3", "c89_i6", "three more slots at the flat rate, no further dip"},
+	// C90: a key local is dearer than the model used to think, and a local that
+	// merely RECEIVES a built-in return is not.  c90_recv is the shape C90 was
+	// filed on the description of; it was already right, and the pair below
+	// shows the difference is the declared TYPE and nothing else.
+	{"c90_ivoid", "c90_kdecl", "a key local costs 10 more than an integer one"},
+	{"c90_iread", "c90_kread", "and still does when the local is read"},
+	{"c90_recvi", "c90_recvl", "an integer local that receives a call, against one that receives a literal"},
+	{"c90_recvi", "c90_recvu", "and against one that receives a USER call's return"},
+	{"c90_kread", "c90_flat2", "one more use of a key local, plus the initialiser"},
 }
 
 // TestCILReturnTempIsTypeIndependent pins C88's finding: the migratable temp a
@@ -810,9 +860,11 @@ var twoSlotCases = []slotCase{
 //     often as right.  Over 6 int slots the model's phase and the world's
 //     differ at k=3, 5 and 7 and agree elsewhere, never by more than 4.
 //   - the per-type rates are a little off in the same round: measured against
-//     the model's own step, a key slot is about 2 dear and a float slot about
-//     3 cheap.  Left alone deliberately -- C89 is the k-th slot, and re-fitting
-//     localMigCost is a different measurement with a wider blast radius.
+//     the model's own step, a float slot is about 3 DEAR (the model over-states
+//     it) over three counts.  C89 recorded this the other way round, and also
+//     recorded the key slot at 2 dear when it was 2 cheap; the key half is
+//     fixed in C90 (see TestCILKeyLocalRate), the float half is three counts of
+//     evidence and is left alone.
 //
 // Neither can produce a 16.  Against the model as C88 left it -- no two-slot
 // term -- 20 of these 32 rows fail, and they are exactly the rows where the
@@ -863,4 +915,106 @@ func TestCILParameterTakesASlot(t *testing.T) {
 		t.Errorf("first local of a no-parameter method: model %d, world %d (+/-%d)",
 			got, want, tol)
 	}
+}
+
+// TestCILKeyIsNotAString pins the first half of C90: the model's "key IS string
+// at runtime, so the cast is free" is false, and the arm that IS free is a
+// string source, which the model used to charge 5 for.
+//
+// Measured live 2026-08-14 (sl_bench/c90v.py) on C89's vernier -- hold the copy
+// count at 120 and swap one more `llOwnerSay(X);` statement into a method that
+// already makes that call, so the call site itself cancels and the step spacing
+// prices the conversion alone.  Every figure bounded to under a byte:
+//
+//	llOwnerSay(s);            string local           28
+//	llOwnerSay((string)s);    ... cast anyway        28   R(m) identical at every m
+//	llOwnerSay((string)k);    key local              36
+//	llOwnerSay(k);            ... cast omitted       36   R(m) identical at every m
+//	llOwnerSay((string)x);    integer local          36
+//	llOwnerSay((string)f);    float local            36
+//
+// Two pairs read byte-identical at all six sampled copy counts, which is what
+// says SL emits the SAME code for the written and the implicit conversion -- so
+// the 8 belongs to the key -> string conversion and not to the syntax.
+//
+// Against the model as C89 left it, the key row and the string-cast row both
+// fail: it charged 0 for (string)key and 5 for (string)string.
+func TestCILKeyIsNotAString(t *testing.T) {
+	// The marginal of one more statement, which is what the vernier measured.
+	marginal := func(decl, arg string) int {
+		t.Helper()
+		one := decl + " llOwnerSay(" + arg + ");"
+		return modelCost(t, one+"llOwnerSay("+arg+");") - modelCost(t, one)
+	}
+	base := marginal(`string s;`, `s`) // 28 in world: the conversion-free case
+	for _, c := range []struct {
+		what      string
+		decl, arg string
+		want, tol int
+	}{
+		{"a key converted to string", `key k;`, `(string)k`, 8, 4},
+		{"an integer converted to string", `integer x;`, `(string)x`, 8, 4},
+		{"a float converted to string", `float f;`, `(string)f`, 8, 4},
+		{"a string 'converted' to string", `string s;`, `(string)s`, 0, 2},
+	} {
+		got := marginal(c.decl, c.arg) - base
+		if got < c.want-c.tol || got > c.want+c.tol {
+			t.Errorf("%s: model %+d over the bare string argument, world %+d (+/-%d)",
+				c.what, got, c.want, c.tol)
+		}
+	}
+}
+
+// TestCILKeyLocalRate pins the second half of C90: a key migratable slot costs
+// 46, not 40, and a `key k;` declaration is 2 code bytes, not 6.
+//
+// The two errors summed to the right per-key total on average, which is why
+// C89's series showed only ~2 per slot -- but they put the body's 4-byte
+// padding bump in the wrong place, and in the phase a one- or two-key method
+// lands in the model came out a full 6 low.  That is the C90 family: argCall,
+// argVar, flat1 and flat3 all hold exactly one key local.
+//
+// The live series is C89's, measured by vernier at eight counts:
+//
+//	k              1   2   3   4   5   6   7   8
+//	key local     54  30  66  46  50  46  50  46     cum 388
+//
+// The cumulative total is the assertion that matters, because the individual
+// marginals carry a +/-4 sawtooth whose phase the model still gets wrong at two
+// of the eight counts (and those two cancel).  Against the model as C89 left it
+// the cumulative is 372 -- 16 short, one whole slot's worth -- so this fails.
+func TestCILKeyLocalRate(t *testing.T) {
+	locals := func(n int) string {
+		s := ""
+		for i := 0; i < n; i++ {
+			s += fmt.Sprintf("key a%d; ", i)
+		}
+		return s + "llDie();"
+	}
+	live := []int{54, 30, 66, 46, 50, 46, 50, 46}
+	cum, want := 0, 0
+	for k := 1; k <= len(live); k++ {
+		got := modelCost(t, locals(k)) - modelCost(t, locals(k-1))
+		cum += got
+		want += live[k-1]
+		if d := got - live[k-1]; d < -4 || d > 4 {
+			t.Errorf("the %d%s key local: model %d, world %d -- outside the 4-byte sawtooth",
+				k, ordinal(k), got, live[k-1])
+		}
+	}
+	if d := cum - want; d < -4 || d > 4 {
+		t.Errorf("eight key locals: model %d, world %d (off by %d)", cum, want, d)
+	}
+}
+
+func ordinal(k int) string {
+	switch {
+	case k == 1:
+		return "st"
+	case k == 2:
+		return "nd"
+	case k == 3:
+		return "rd"
+	}
+	return "th"
 }

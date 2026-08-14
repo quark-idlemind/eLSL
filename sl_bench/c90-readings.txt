@@ -1,0 +1,32 @@
+# C90 round: 100 uncalled copies of f00, shared preamble, b0 = the
+# same script with the copies removed.  qid reading avatar
+b0 4900 guardian
+v1 38692 guardian
+bi 43300 mge
+n1 46884 qi
+kl 43812 mge
+uv 40740 qi
+ac 50468 mge
+av 50468 qi
+f1 49444 guardian
+f3 56612 mge
+u0f 50980 mge
+u1f 51492 mge
+u0c 50468 guardian
+u1c 56100 qi
+up 40740 mge
+a2c 49444 mge
+a2f 49956 guardian
+r1i 49444 mge
+r1s 48932 guardian
+r1l 43812 guardian
+r1u 49444 mge
+r1n 48420 qi
+r1d 44324 mge
+r2u 53028 guardian
+a1i 49444 guardian
+a1l 44324 mge
+u1 43300 guardian
+u3 50468 mge
+d1 42788 qi
+d3 48932 mge

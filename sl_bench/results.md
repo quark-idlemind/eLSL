@@ -1528,3 +1528,68 @@ nine.  The `-a`-less runs are logged with the avatar they landed on in
 
 **Baseline.**  3364 in every run of the round, and 292 + 512k holds for every one
 of the ~800 readings.
+
+---
+
+### Rounds `bench-c90-` and `bench-c90v-`: a key is not a string  (2026-08-14)
+
+C90 asked where the ~16-byte under-charge on `argCall`/`argVar`/`flat1`/`flat3`/
+`uArg0Flat`/`uArg1Flat` comes from, on the description "a local beside a CONSUMED
+built-in return".  Neither half of the description holds.
+
+**Two of the six were a RIG ARTIFACT.**  `sl_bench/c90.py`, 28 shapes on the
+C87/C88/C89 rig -- 100 uncalled copies of `f00` over a fixed preamble, baselined
+against the same script with the copies removed (`b0` = 4900), so 5.12 bytes per
+copy and the preamble cancels.  Every 2026-08-06 row that did NOT declare the
+`g_0`/`g_1` helpers reproduced within 0.05 eight days later:
+
+    argCall 455.68 (was 455.7)   argVar 455.68 (455.7)   flat1  445.44 (445.4)
+    flat3   517.12 (517.1)       arg2Call 445.44 (445.4) arg2Flat 450.56 (450.6)
+    nested1 419.84 (419.8)       void1  337.92 (337.9)   key1   389.12 (389.1)
+
+Every row that DID declare them fell by one or two 5.12 quanta, because that
+round subtracted a bare empty-driver 3364 and spread ~900 bytes of helper over
+100 copies:
+
+    uPlain 358.40 (was 368.6)  uArg0Call 455.68 (465.9)  uArg0Flat 460.80 (471.0)
+    uArg1Call 512.00 (522.2)   uArg1Flat 465.92 (471.0)
+
+`g_0(0);` and `u_void(1);` are the same shape and now read the same number.
+`results.md` had already flagged the spreading; nobody had re-read the rows.
+
+**The real family is the KEY TYPE.**  Same rig, one type changed at a time:
+
+    key k; llDie();                              389.12   model 380   -9.1
+    key k; llOwnerSay((string)k);                394.24   model 380  -14.2
+    integer x; llOwnerSay((string)x);            384.00   model 377   -7.0
+    key k = llGetOwner(); llDie();               435.20   model 436   +0.8
+    integer x = llGetFreeMemory(); llOwnerSay(...) 445.44 model 437   -8.4
+    integer x = 7; llOwnerSay(...)               389.12   model 381   -8.1
+    integer x = u_int(1); llOwnerSay(...)        445.44   model 445   -0.4
+
+The shape that fits C90's description most exactly -- a key local receiving a
+consumed built-in return, never mind the rest -- was already right.
+
+**The vernier round `bench-c90v-`** (`sl_bench/c90v.py`, C89's instrument, ten
+quantities, every one bounded to a single integer):
+
+    36  one more llOwnerSay((string)k);   k a key local
+    36  one more llOwnerSay(k);           the same, cast omitted -- identical at every m
+    36  one more llOwnerSay((string)x);   x an integer local
+    36  one more llOwnerSay((string)f);   f a float local
+    28  one more llOwnerSay(s);           s a string local
+    28  one more llOwnerSay((string)s);   the same, cast written -- identical at every m
+    32  one more bare llDie();
+    54  the FIRST key slot                (C89's k1 = 54, reproduced on a fresh rig)
+    34  a key local as the 2nd slot beside a consumed key temp
+    34  a key local as the 2nd slot beside a read key local
+
+So a key -> string conversion costs 8 exactly like an integer's or a float's, a
+string -> string conversion costs nothing, and writing the cast or leaving it
+implicit makes no difference to what SL emits.  And the key slot is 46 with a
+2-byte declaration, not the model's 40 with a 6-byte one -- which summed right on
+average and put the 4-byte padding bump in the wrong place.
+
+**Avatars.**  All three, roughly evenly: `mge` 97, `qi` 73, `guardian` 42 over the
+vernier and `mge` 14, `guardian` 10, `qi` 6 over the absolutes.  Baseline 3364 for
+a bare script and 4900 with the preamble, in every run.

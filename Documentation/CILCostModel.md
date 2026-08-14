@@ -656,6 +656,10 @@ than the term it did fix and neither able to produce a 16:
     radius -- it feeds `MigLocalBytes` and the whole inline accounting -- and the
     increments cannot separate the migration slot from the declaration's code.
 
+> **The second bullet has its SIGNS BACKWARD**, corrected by C90 below.  Against
+> the model's own step a key slot is about 2 CHEAP (the model under-states it)
+> and a float slot about 3 DEAR.  The key half is what C90 turned out to be.
+
 **And one it could not explain.**  `argCall`/`argVar`/`flat1`/`flat3`/`uArg0Flat`/
 `uArg1Flat` -- a key local beside a CONSUMED key temp, from the 2026-08-06 half of
 the rig -- now read 10 to 18 LOW where they used to read within 7.  Their slot
@@ -665,6 +669,124 @@ same shape (456.2 against 455.7).  So the model has a separate ~16-byte
 under-charge on that family which was cancelling against the missing discount.
 It is not the two-slot term, it is not the rates above, and it wants its own
 round.
+
+> **The family is not what that paragraph says**, and two of its six members are
+> not in it at all.  C90 below.
+
+### A key is not a string, and a key slot costs 46 (C90, 2026-08-14)
+
+C90 was filed on six shapes reading 10 to 18 low, described as "a key local
+beside a CONSUMED key temp".  Neither half of that description survived
+measurement.
+
+**Two of the six were a RIG ARTIFACT, not a model error.**  `uArg0Flat` and
+`uArg1Flat` -- with `uArg0Call`, `uArg1Call` and `uPlain` -- are the only
+2026-08-06 rows whose scripts declared the `g_0`/`g_1` helpers, and that round
+subtracted a bare empty-driver baseline of 3364 instead of the same script with
+the copies removed, so ~900 bytes of helper were spread over 100 copies and every
+one of those five read about 10 high.  `sl_bench/results.md` already flagged this
+("consequently sit a few bytes high"); nobody had gone back and re-read them.
+Re-run on the C87/C88/C89 rig, whose baseline carries the identical preamble:
+
+    shape        2026-08-06   2026-08-14   model
+    uPlain           368.6       358.40      356
+    uArg0Call        465.9       455.68      468
+    uArg0Flat        471.0       460.80      453
+    uArg1Call        522.2       512.00      512
+    uArg1Flat        471.0       465.92      461
+
+`g_0(0);` now lands byte-identical to `u_void(1);` (C87's `ret_uv`, 358.40 on
+this rig), which is the same shape and was measured on a clean baseline a week
+earlier -- the two had differed by 15.3 for no reason anyone had checked.  The
+2026-08-06 rows WITHOUT helpers need no correction at all: `argCall`, `argVar`,
+`flat1`, `flat3`, `arg2Call`, `arg2Flat`, `nested1`, `void1` and `key1` all
+reproduced within 0.05 on the fresh rig, eight days later.
+
+**The other four are real, and the common factor is the KEY TYPE.**  Not the
+consumed return value: `key k = llGetOwner(); llDie();` -- the shape that fits
+C90's description most exactly -- was already right to 0.8, while `key k;
+llDie();` and `key k; llOwnerSay((string)k);`, which consume no return value at
+all, read 9.1 and 14.2 low.  Nor the receiving: an integer local reading a
+built-in's return (`integer x = llGetFreeMemory(); ...`) is right, and so is one
+reading a literal or a USER call's return.  Every low shape has a key local, and
+nothing else does.
+
+There are two separate key errors, and they had been partly cancelling:
+
+**A key migratable slot costs 46, not 40, and a `key k;` declaration is 2 code
+bytes, not 6.**  C89's own key series is the derivation, read one level deeper:
+`cum(k) = 48k + 4 + 2*(k odd)` has a padding bump every SECOND declaration, and
+the body pads to 4, so a key declaration emits 2 code bytes -- `ldnull`, not the
+5-byte `ldstr ""` the model assumed -- leaving 46 for the slot.  The model's 40
+plus 6 summed to the right 46 per key ON AVERAGE, which is why C89 saw only ~2
+per slot, but it put the bump in the wrong place, and in the phase a one- or
+two-key method lands in the two errors stop cancelling and the model comes out a
+full 6 low.  Measured on the vernier, both in the family's own frames:
+
+    the FIRST key slot                          model 48   live 54
+    a key local beside a consumed key temp      model 28   live 34
+
+With both halves right the model reproduces C89's eight-count key series with a
+cumulative 388 against a measured 388, and six of the eight marginals to the byte
+(the two that miss are a +/-4 sawtooth pair and they cancel).
+
+**A key is NOT a string at runtime, and `(string)key` is not free.**  The model
+charged 0 for it -- and 5 for `(string)` on something already a string, which is
+the arm that really is free.  Measured on the vernier, one more `llOwnerSay(X);`
+in a method that already makes that call, so the call site cancels and only the
+conversion is left:
+
+    llOwnerSay(s);          string local          28
+    llOwnerSay((string)s);  ... cast anyway       28    identical at every m
+    llOwnerSay((string)k);  key local             36
+    llOwnerSay(k);          ... cast omitted      36    identical at every m
+    llOwnerSay((string)x);  integer local         36
+    llOwnerSay((string)f);  float local           36
+
+Two of those pairs read byte-identical at all six sampled copy counts, which is
+what says SL emits the SAME code for the written and the implicit conversion.  So
+the 8 belongs to the key -> string conversion and not to the syntax, and a key
+converts exactly like an integer or a float.  `typecastCost`'s free arm moves
+from `LLKEY` to `STRING`.
+
+**Still not modelled, and it is the same 4 the sawtooth is worth.**  The implicit
+form carries no `Typecast` node, so `llOwnerSay(k)` is still charged 0 for its
+conversion where `llOwnerSay((string)k)` is now charged 5.  Both are 36 in world.
+Charging an argument for a conversion its parameter type forces is a change to
+`callCost`, not to this table, and it wants the built-in signature types; it is
+not attempted here.
+
+**What it moved.**  Over the 341-file corpus (`MANIFEST.tsv`, two trees, each
+row's own compile root, `--norc`, `-P show-inlines`): under the files' own
+pragmas NOTHING changes -- no decision, no emitted byte.  (45 files differ in the
+`//:` cost annotations `show-inlines` prints, which is the model reporting its new
+numbers; 12 differ in emitted text, and the same 12 differ between two runs of
+the SAME binary.)  Forcing `-P auto-inline`, ONE decision changes: `SetChain` in
+`AVsitter2/Plugins/AVcontrol_LockMeister/[AV]LockMeister.lsl` turns from keep to
+inline at both its call sites -- the same decision C89 turned the other way --
+and emitted text RISES 299 bytes in that one file.  Forcing
+`-P auto-inline,merge-vars,shrink-names` gives the same one decision and 285
+bytes.  The changed output was driven through `elslsim` world mode on a scenario
+that actually reaches `SetChain` (a driver script raising `link_message` 90045, a
+second object chatting the LMV2 reply on 4294958408, then the 90065 teardown);
+the chat traces are identical up to thread interleaving -- which two runs of the
+UNCHANGED script also permute -- and the saved world state is identical once the
+wall-clock timestamps are masked.
+
+**The residual.**  With the measurements exactly as C89 left them, so that only
+the model moves: over C88's 71 shapes -1.94 / |6.74| -> **-0.93 / |6.07|**, and
+over C89's 82, -2.83 / |6.97| -> **-1.63 / |6.08|**.  With the five corrected
+rows and the twelve new ones in as well, old model against new over the same
+table:
+
+    71 shapes    -1.30 / |6.38|   ->   -0.28 / |5.71|
+    82 shapes    -2.27 / |6.66|   ->   -1.07 / |5.77|
+    94 shapes    -2.87 / |6.72|   ->   -1.49 / |5.83|
+
+Every cut improves in both mean and mean absolute.  The sign is still negative,
+so the model still under-states `RuntimeBytes` slightly and `shouldAutoInline`
+still leans very slightly against inlining; on the 71-shape cut the bias is now
+under a third of a byte.
 
 ### The moved calls take their temps with them (C80, 2026-08-12)
 

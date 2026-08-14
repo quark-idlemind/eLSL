@@ -886,14 +886,32 @@ func (ctx *cilCostCtx) typecastCost(t *Typecast) int {
 			return inner + 5
 		}
 	case STRING:
+		// The free case is a string SOURCE, not a key one (C90, measured live
+		// 2026-08-14 by the C89 vernier -- one more `llOwnerSay(X);` statement
+		// in a method that already makes that call, so the call site itself
+		// cancels and only the conversion is left):
+		//
+		//	llOwnerSay(s);            string local        28
+		//	llOwnerSay((string)s);    ... cast anyway     28   identical, byte for byte
+		//	llOwnerSay((string)k);    key local           36
+		//	llOwnerSay(k);            ... cast omitted    36   identical, byte for byte
+		//	llOwnerSay((string)x);    integer local       36
+		//	llOwnerSay((string)f);    float local         36
+		//
+		// So a key is NOT a string at runtime: converting one costs the same 5
+		// as converting an integer or a float, and writing the cast or leaving
+		// it implicit makes no difference to what SL emits.  What is free is
+		// (string) on something already a string, which this arm used to charge.
+		// (The implicit form is still uncharged here -- llOwnerSay(k) carries no
+		// Typecast node -- so the model reads 4 low on it; see CILCostModel.md.)
 		switch srcType {
-		case LLKEY:
-			return inner // key IS string at runtime: 0 extra bytes
+		case STRING:
+			return inner // already a string: nothing is emitted
 		default:
 			return inner + 5 // call toString variant
 		}
 	case LLKEY:
-		return inner // key IS string: 0 extra bytes
+		return inner // a (key) cast of a string: unmeasured, left at 0
 	case VECTOR:
 		return inner + 5
 	case QUATERNION:
@@ -1048,8 +1066,11 @@ func (ctx *cilCostCtx) varDeclCost(vd *VariableDecl) int {
 			// ldstr "" (5) + stloc.N
 			return 5 + ctx.storeSrc(vd.Source)
 		case LLKEY:
-			// key is string at runtime
-			return 5 + ctx.storeSrc(vd.Source)
+			// ldnull (1) + stloc.N.  NOT the ldstr "" (5) a string gets: C89's
+			// closed form for k key locals, `48k + 4 + 2*(k odd)`, has a 4-byte
+			// body-padding bump every SECOND declaration, which is two code
+			// bytes per declaration and not six (C90).
+			return 1 + ctx.storeSrc(vd.Source)
 		case VECTOR:
 			// ldc.r8 x3 (27) + call CreateVector (5) + stloc.N
 			return 9*3 + 5 + ctx.storeSrc(vd.Source)
@@ -1072,11 +1093,23 @@ func (ctx *cilCostCtx) varDeclCost(vd *VariableDecl) int {
 }
 
 // Migration cost table (per local variable type, when the method has calls).
+//
+// LLKEY was 40 until C90 (2026-08-14).  C89's vernier put the marginal cost of
+// the k-th key local at 54 30 66 46 50 46 50 46 for k = 1..8, whose closed form
+// is `cum(k) = 48k + 4 + 2*(k odd)`: a flat 48 per key, of which 2 are the
+// declaration's code bytes (the `2*(k odd)` is those two bytes hitting the
+// body's 4-byte padding every second declaration).  That leaves 46 for the slot
+// itself.  The model had 40 here and 6 code bytes in varDeclCost, which summed
+// to the right 46-per-key ON AVERAGE but put the padding bump in the wrong
+// place, so a single key local read 6 low in exactly the phase most one- and
+// two-key methods land in -- the whole of the C90 family.  With both halves
+// right the model reproduces C89's key series to a cumulative 388 against a
+// measured 388, and six of the eight marginals to the byte.
 var cilLocalMigCost = map[KeyWord]int{
 	INTEGER:    37,
 	FLOAT:      40,
 	STRING:     36,
-	LLKEY:      40,
+	LLKEY:      46,
 	VECTOR:     40,
 	QUATERNION: 40,
 	LIST:       36,
