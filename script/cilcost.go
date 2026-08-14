@@ -56,13 +56,15 @@ type CILCost struct {
 	// auto-inline break-even charges it per copy (see shouldAutoInline).  Zero
 	// when the function does not migrate (no calls and no loop).
 	MigLocalBytes int
-	// RetTypes is the set of DISTINCT return types of the value-returning calls
-	// the body makes, in first-seen order.  The migrating frame holds one
-	// migratable temp per entry (C60), which is why RuntimeBytes charges
-	// localMigCost for each; it is exported because the temps are a property of
-	// the METHOD the calls sit in, so inlining the body somewhere else makes the
-	// DESTINATION need them (see autoCallerAccounting, C80).  Collected whether
-	// or not the body migrates.
+	// RetTypes is the set of DISTINCT return types of the value-returning
+	// BUILT-IN calls the body makes, in first-seen order.  The migrating frame
+	// holds one migratable temp per entry (C60), which is why RuntimeBytes
+	// charges localMigCost for each; it is exported because the temps are a
+	// property of the METHOD the calls sit in, so inlining the body somewhere
+	// else makes the DESTINATION need them (see autoCallerAccounting, C80).
+	// Collected whether or not the body migrates.
+	//
+	// User calls are NOT in here: their temp measures zero (C87).
 	RetTypes []KeyWord
 }
 
@@ -116,13 +118,33 @@ type cilCostCtx struct {
 	retTypes []KeyWord
 }
 
-// noteReturnType records that the callable makes a call returning type t, so
-// that its frame holds a migratable temp of that type.
+// cilCallIsUser reports whether c calls a user-defined function rather than a
+// built-in library function.  Both resolve to a *Function, but a built-in is a
+// signature only (nil Body) while a user function has a body.
+//
+// An UNRESOLVED call (no Source) counts as a built-in, which is what callCost
+// has always assumed for the call base and keeps the two uses in step.
+func cilCallIsUser(c *Call) bool {
+	if c == nil || c.Source == nil || c.Source.Node == nil {
+		return false
+	}
+	f, ok := c.Source.Node.(*Function)
+	return ok && f.Body != nil
+}
+
+// noteReturnType records that the callable makes a BUILT-IN call returning type
+// t, so that its frame holds a migratable temp of that type.
 //
 // The charge is per DISTINCT TYPE, not per call and not per method: a second
 // call returning the same type reuses the temp, a call returning a different
 // type needs its own (C60, measured live 2026-08-12 -- `llGetFreeMemory()` four
 // times costs one slot, four calls of four different types cost four).
+//
+// A call to a USER function carries NO such temp: measured live 2026-08-13 at
+// 0.0 bytes per method over 96 methods, byte-exact, discarded and consumed alike
+// (C87).  C60 charged both kinds, but every one of its probes was a built-in and
+// its own entry recorded the user-call case as inferred rather than measured.
+// Callers gate on cilCallIsUser before reaching here.
 func (ctx *cilCostCtx) noteReturnType(t KeyWord) {
 	if t == 0 {
 		return // void call: nothing comes back, so nothing is held
@@ -788,12 +810,7 @@ func (ctx *cilCostCtx) callCost(c *Call) int {
 	// built-in library functions are static calls.  Both resolve to a
 	// *Function, but a built-in is a signature only (nil Body) while a user
 	// function has a body.
-	user := false
-	if c.Source != nil && c.Source.Node != nil {
-		if f, ok := c.Source.Node.(*Function); ok && f.Body != nil {
-			user = true
-		}
-	}
+	user := cilCallIsUser(c)
 	base, ret := cilBuiltinCallBase, cilBuiltinCallRet
 	if user {
 		base, ret = cilUserCallBase, cilUserCallRet
@@ -801,12 +818,18 @@ func (ctx *cilCostCtx) callCost(c *Call) int {
 	if c.GetType() == 0 {
 		ret = 0 // void call leaves nothing on the stack
 	}
-	// The returned value lands in a migratable temp of its own type, one per
-	// distinct return type per method; the charge is levied in cilCallableCost's
-	// migration block, not here (a bump to `ret` would be per call, which the
-	// C60 probes rule out).  Noted for EVERY value-returning call, whether the
-	// result is consumed or discarded -- see noteReturnType.
-	ctx.noteReturnType(c.GetType())
+	// A BUILT-IN's returned value lands in a migratable temp of its own type,
+	// one per distinct return type per method; the charge is levied in
+	// cilCallableCost's migration block, not here (a bump to `ret` would be per
+	// call, which the C60 probes rule out).  Noted whether the result is
+	// consumed or discarded.
+	//
+	// A USER call is noted for NOTHING: the temp is measured at exactly zero for
+	// it (C87, 2026-08-13).  The per-call `ret` above is unaffected -- that is
+	// the value coming back onto the evaluation stack, which does happen.
+	if !user {
+		ctx.noteReturnType(c.GetType())
+	}
 	// Nested-call spill: a call inside an argument is a preemption point, and
 	// what it costs is the number of values already on the stack when it is
 	// reached.  LSL evaluates call arguments LEFT TO RIGHT, so argument i is
@@ -1260,13 +1283,17 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 		for _, p := range params {
 			migLocals += localMigCost(p.GetType())
 		}
-		// A value-returning call brings its result back into a migratable temp
-		// slot of the result's type, and the method holds ONE such slot per
-		// DISTINCT return type -- not one per call site, and not one per method
-		// (C60, measured live 2026-08-12; the table is in cilcost_spill_test.go
-		// under "the RETURN TEMP").  The temp does not share the local pool: a
-		// method holding int and key temps still pays full price for an int and
-		// a key local added beside them, so this sums on top of migLocals.
+		// A value-returning BUILT-IN call brings its result back into a
+		// migratable temp slot of the result's type, and the method holds ONE
+		// such slot per DISTINCT return type -- not one per call site, and not
+		// one per method (C60, measured live 2026-08-12; the table is in
+		// cilcost_spill_test.go under "the RETURN TEMP").  A user call brings
+		// back no temp at all (C87, measured live 2026-08-13), so ctx.retTypes
+		// holds built-in return types only.
+		//
+		// The temp does not share the local pool: a method holding int and key
+		// temps still pays full price for an int and a key local added beside
+		// them, so this sums on top of migLocals.
 		//
 		// It is deliberately NOT added to migLocals, which is MigLocalBytes --
 		// the part of the frame an inlined copy re-instantiates PER COPY.  A

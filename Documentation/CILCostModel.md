@@ -235,10 +235,10 @@ assertions.
 
 > **Scope, added 2026-08-13.**  Everything in this section was measured with
 > BUILT-IN callees.  The term is **measured at ZERO for a call to a USER
-> function** -- see "Measured at zero for USER calls" below.  `cilCostCtx.retTypes`
-> still charges both kinds; that forward over-charge is filed separately.  What
-> the measurement settles here is that no pass may CREDIT the term back for a
-> user call, which is what C81 briefly did.
+> function** -- see "Measured at zero for USER calls" below.  Since C87
+> `cilCostCtx.retTypes` collects BUILT-IN callees only, and `callCost` gates
+> `noteReturnType` on `!cilCallIsUser(c)`; read every "value-returning call" in
+> this section as "value-returning built-in call".
 
 After the spill fit the model's residual against world was no longer structural,
 but it was uniformly NEGATIVE on one family of shapes: any method making a
@@ -375,12 +375,58 @@ the `integer _v_3;` local `autoInlineOne` declares, a real LSL variable in the
 emitted text, not a CIL temp.  C81's third item -- charging it only where that
 variable is actually declared -- stands, and rests on nothing measured in world.
 
-**Not fixed here: the forward charge.**  `cilCostCtx.retTypes` still charges the
-term for user calls as well as built-ins, so `RuntimeBytes` over-states any
-method that calls a user function.  Correcting it is a recalibration with its own
-exposure (the residual tables above, `cilcost_calib_test.go`) and is filed
-separately.  The narrow rule this section establishes is: **no pass may credit
-the return temp back for a user call.**
+**The forward charge, fixed in C87 (2026-08-13).**  `cilCostCtx.retTypes` now
+collects the return types of BUILT-IN callees only: `callCost` gates
+`noteReturnType` on `!cilCallIsUser(c)`, the shared predicate it already used to
+pick the call base.  An UNRESOLVED call counts as a built-in, which is what
+`callCost` has always assumed for the base and keeps the two uses in step.  The
+per-call `cilUserCallRet` is untouched -- that is the value arriving on the
+evaluation stack, which does happen; what does not happen is the migratable temp.
+
+`autoCallerAccounting`'s `destRetTemps` inherited the same error twice over, and
+both are corrected with it:
+
+  * `otherRets` -- the types the destination already has a temp of -- is now
+    collected from the destination's BUILT-IN calls only.  A user call among the
+    others holds no temp for the copies to share.
+  * the exemption for **f's own return type is GONE**.  C80 skipped it reasoning
+    that the `f()` calls being inlined away were themselves supplying a temp of
+    that type in the destination.  They were not: `f()` is by construction a user
+    call.  `integer f()` whose body calls `llGetFreeMemory()` leaves its
+    destination holding an integer temp it did not hold before, and the copies
+    now pay for it.
+
+**What it moved.**  On the 341-file corpus (`MANIFEST.tsv`, two trees, `--norc`,
+each row's own mode pragmas): under the files' own pragmas NOTHING changes -- no
+decision, no output byte.  Forcing `-P auto-inline`, 11 decisions turn from
+inline to keep and none the other way, and emitted text falls 5078 bytes over 8
+files.  Forcing `-P auto-inline,merge-vars,shrink-names`, 13 turn to keep and 4
+turn to inline -- each of the 4 in a file that also lost one, i.e. a cascade, not
+a cheaper charge.  All 23 changed outputs were driven through `elslsim` in world
+mode (create/script/touch/chat/tick) and produced identical effect traces.
+
+**And the live-SL table can now see it.**  The 51 shapes C60 was accepted on
+contain NO value-returning user call -- the rig's only user helpers, `g_0`/`g_1`,
+are void -- so the residual over them is byte-for-byte UNCHANGED by this fix
+(mean +4.97, mean absolute 9.01, before and after).  That table could not have
+caught the error and cannot vouch for the correction.  Six rows measured on the
+same instrument were added to close the gap (`sl_bench/bench-slot-*`, 100 copies,
+5.12 bytes/copy resolution, baselined against the same script with the copies
+removed so the helpers cancel):
+
+    ret_bv  llDie();                332.8      ret_bi  llGetFreeMemory();  384.0
+    ret_uv  u_void(1);              353.3      ret_ui  u_int(1);           368.6
+    ret_uf  u_float(1);             368.6      ret_vL  integer a; u_void(1);  399.4
+
+    built-in, void -> int-returning   +51.2   (the return, ~10, AND a temp, ~40)
+    USER,     void -> int-returning   +15.4   (the return, ~13, and nothing else)
+    USER,     void -> float           +15.4   identical to the byte
+    positive control, one int local   +46.1   the rig resolves a slot cleanly
+
+Against those six the old model read `ret_ui` **+36.4** and `ret_uf` **+39.4**
+high -- one temp slot each, to within two bytes -- and every other row to within
+6.4.  The corrected model reads -0.6 on both.  Over all 57 shapes the residual
+goes from mean +5.65 / |9.62| to +4.30 / |8.31|.
 
 ### The moved calls take their temps with them (C80, 2026-08-12)
 
@@ -399,7 +445,14 @@ collects, and `autoCallerAccounting` charges, **once per destination**:
         where the destination makes no call of its own returning t
         and t is not f's own return type
 
-Both exemptions are the same test -- is the temp there anyway? -- applied to the
+> **Superseded in part by C87 (2026-08-13).**  `RetTypes` is now built-in
+> callees only, the destination's own calls are counted the same way, and the
+> SECOND exemption below -- f's own return type -- is GONE.  It rested on the
+> `f()` call supplying a temp of that type in the destination, and a user call
+> supplies none.  The first exemption stands as written, read as "already calls
+> a BUILT-IN returning t".
+
+Both exemptions were the same test -- is the temp there anyway? -- applied to the
 two ways it can be:
 
   * *the destination already calls something returning `t`.*  It holds that temp
@@ -431,7 +484,11 @@ C60 temp would double-charge.
 **Direction.**  `destRetTemps` is a sum of non-negative costs added to
 `slotCharge`, and `credit` is untouched, so on a fixed tree no decision can flip
 keep -> inline: the break-even `n*(C-I) + slotCharge < D + credit` only gets
-stricter.  Over the 341 standalone corpus files (`MANIFEST.tsv`, each compiled in
+stricter.  (That reasoning is about ADDING the term.  C87 narrows both sides at
+once -- it lowers `D` for a method that calls a user function AND raises
+`destRetTemps` by removing an exemption, while shrinking `RetTypes` itself -- so
+no monotonicity is claimed for that change, and the corpus is what settles its
+direction.)  Over the 341 standalone corpus files (`MANIFEST.tsv`, each compiled in
 the tree and with the pragmas its mode column names, `-P show-inlines`):
 
   * under the files' own pragmas, ONE decision changes, from inline to keep --

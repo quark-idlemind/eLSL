@@ -47,8 +47,15 @@ type spillCase struct {
 // methods, which is the whole point: a user call pushes 'this' before its first
 // argument, so argument 0 of a user call spills and argument 0 of a (static)
 // built-in call does not.
+// u_int/u_float/u_void are the C87 round's helpers: the same body but for the
+// return type, so that a shape's only variable is whether the user call it makes
+// brings a value back.  An unused declaration costs f00 nothing, so declaring
+// both helper sets here leaves every earlier row's model figure untouched.
 const userFns = `g_0(integer a) { llSetText((string)a, <1,1,1>, 1.0); }
 g_1(integer a, integer b) { llSetText((string)a + (string)b, <1,1,1>, 1.0); }
+integer u_int(integer p) { return p + 1; }
+float u_float(integer p) { return (float)p; }
+u_void(integer p) { llSetText((string)p, <1,1,1>, 1.0); }
 `
 
 var spillCases = []spillCase{
@@ -163,6 +170,41 @@ var spillCases = []spillCase{
 	{"t4", `llGetFreeMemory(); llGetOwner(); llGetObjectName(); llGetTime();`, 608.0, 8.0},
 	{"iiL", `integer a; integer b; llDie();`, 408.0, 8.0},
 	{"ikL", `integer a; key b; llGetFreeMemory(); llGetOwner();`, 544.0, 8.0},
+
+	// --- the return temp is a BUILT-IN's alone (C87) ------------------------
+	// Measured live 2026-08-13 (profile mge, `automate`, sl_bench/bench-slot-*),
+	// 100 copies of an uncalled f00, so 5.12 bytes per copy of resolution.
+	//
+	// This sub-round is baselined differently from every other row above, and
+	// better: `bench-slot-b0` is the SAME script with the copies removed, so the
+	// helper functions' own cost cancels instead of being spread over N.  (That
+	// spreading is why the 2026-08-06 user-call rows -- whose g_0/g_1 helpers
+	// were never subtracted -- sit a few bytes high.)  Absolute readings:
+	//
+	//	b0 4388 (baseline)  bv 37668  bi 42788  uv 39716  ui 41252  uf 41252  vL 44324
+	//
+	// The whole round in four numbers, per copy:
+	//
+	//	built-in, void -> int-returning   uBI - uBV = 384.00 - 332.80 = +51.2
+	//	USER,     void -> int-returning   uUI - uUV = 368.64 - 353.28 = +15.4
+	//	USER,     void -> float           identical to the int row, to the byte
+	//	positive control, one int local   uVL - uUV = 399.36 - 353.28 = +46.1
+	//
+	// A built-in's value-returning call buys the return itself (~10) AND a
+	// migratable temp (~37-40).  A user call buys the return (~13) and NOTHING
+	// ELSE, while the same rig resolves a real slot at +46.  The four-script
+	// multi-baseline of sl_bench/results.md (96 destination methods, D = 0.0
+	// bytes/method) says the same thing from a different rig shape; this one is
+	// on the same instrument as every row above it.
+	//
+	// Before C87 the model read ret_ui +36.4 and ret_uf +39.4 HIGH -- exactly one
+	// temp slot each -- and every other row here to within 6.4.
+	{"ret_bv", `llDie();`, 332.8, 5.12},
+	{"ret_bi", `llGetFreeMemory();`, 384.0, 5.12},
+	{"ret_uv", `u_void(1);`, 353.3, 5.12},
+	{"ret_ui", `u_int(1);`, 368.6, 5.12},
+	{"ret_uf", `u_float(1);`, 368.6, 5.12},
+	{"ret_vL", `integer a; u_void(1);`, 399.4, 5.12},
 }
 
 // listElems is the length of the probe list literals.
@@ -301,6 +343,15 @@ var deltaCases = []deltaCase{
 	{"one0", "two0", "a second call-bearing statement with nothing live at its call"},
 	{"one10", "both", "a shallower second statement adds structure but no spill"},
 	{"one10", "two10", "a second statement no deeper than the first adds no spill either"},
+	// C87: the return temp is a BUILT-IN's alone.  These three deltas are one
+	// round, one baseline and one variable each, so they are the sharpest
+	// statement of it -- and the last is the round's own positive control,
+	// without which the flat user-call deltas would only show the instrument
+	// cannot see a slot.
+	{"ret_bv", "ret_bi", "a built-in's returned value takes a migratable temp"},
+	{"ret_uv", "ret_ui", "a USER call's returned value takes none"},
+	{"ret_uv", "ret_uf", "and none for a float either"},
+	{"ret_uv", "ret_vL", "positive control: one int local IS resolved, at +46"},
 }
 
 func TestCILCostDeltaSigns(t *testing.T) {

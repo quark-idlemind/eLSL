@@ -637,10 +637,12 @@ default { state_entry() {
 // callee's calls into the destination, so a return type the destination makes no
 // call of yet costs it one more slot there.  What this asserts:
 //
-//	a destination that already calls something of that type is NOT charged again
+//	a destination that already calls a BUILT-IN of that type is NOT charged again
 //	a destination that does not IS charged, once, at the per-type local rate
 //	two copies in one destination are charged ONCE between them (per method)
-//	the callee's OWN return type is not charged (the call being removed had it)
+//	the callee's OWN return type IS charged (C87: the user call it removes was
+//	  never supplying a temp), and a user call among the destination's other
+//	  calls does not cover a type either
 //	a callee whose calls are all void is charged nothing
 func TestAutoInlineDestinationReturnTemps(t *testing.T) {
 	charge := func(name, callee, event string) int {
@@ -696,16 +698,34 @@ string hStr(integer p) {
 	if want := 2 * perCopy; twoHasInt != want {
 		t.Errorf("two copies, destination already has the temp: got %d, want %d", twoHasInt, want)
 	}
-	// The callee's own return type is not charged: the hSame() call the
-	// inlining removes was already holding an integer temp there.
+	// The callee's own return type buys NO exemption (C87).  C80 exempted it,
+	// reasoning that the hSame() call the inlining removes was already holding
+	// an integer temp in the destination; it was not.  A USER call carries no
+	// return temp at all -- 0.0 bytes per method over 96 methods, measured live
+	// 2026-08-13 -- so the destination gains an integer temp here that it did
+	// not have before, and the copies pay for it.
 	hSame := `
 integer hSame(integer p) {
     integer t = p + llGetFreeMemory();
     return t;
 }`
 	same := charge("hSame", hSame, `llOwnerSay((string)hSame(1));`)
-	if want := 2 * localMigCost(INTEGER); same != want {
-		t.Errorf("callee returning the type it calls: got %d, want %d (__result + local, no extra temp)", same, want)
+	if want := 3 * localMigCost(INTEGER); same != want {
+		t.Errorf("callee returning the type it calls: got %d, want %d (__result + local + the int temp the moved llGetFreeMemory needs)", same, want)
+	}
+	// ... unless the destination itself calls a built-in of that type, which is
+	// the only way the temp is there in both worlds.
+	sameHasInt := charge("hSame", hSame, `integer q = llGetFreeMemory();
+    llOwnerSay((string)(hSame(1) + q));`)
+	if want := 2 * localMigCost(INTEGER); sameHasInt != want {
+		t.Errorf("callee's type covered by the destination's own built-in call: got %d, want %d", sameHasInt, want)
+	}
+	// A USER call of that type in the destination does NOT cover it: it holds
+	// no temp for the destination to share (C87).
+	sameHasUserInt := charge("hSame", `integer other() { return 1; }`+hSame,
+		`llOwnerSay((string)(hSame(1) + other()));`)
+	if want := 3 * localMigCost(INTEGER); sameHasUserInt != want {
+		t.Errorf("destination's other int-returning call is a USER call: got %d, want %d (no temp to share)", sameHasUserInt, want)
 	}
 	// Void calls bring no temp with them.
 	hVoid := `
@@ -774,5 +794,64 @@ func TestCILFunctionCost_ReturnTempPerDistinctType(t *testing.T) {
 	// charged there too (see Documentation/CILCostModel.md).
 	if consumed != i1 {
 		t.Errorf("consumed result: frame %d, want %d (a consumed result takes the same temp)", consumed, i1)
+	}
+}
+
+// TestCILFunctionCost_NoReturnTempForUserCall pins C87: the C60 return temp is
+// charged for a BUILT-IN callee only.
+//
+// Measured live 2026-08-13, 96 destination methods per script, absolute
+// llGetUsedMemory over a four-script multi-baseline whose readings all landed on
+// the same 512-byte chunk boundary, so the cancellation is exact:
+//
+//	v1 37668  one void user call each    i1 38692  one int-returning user call
+//	v2 41764  two                        i2 43812  two
+//
+//	D = (i1-v1) - [(i2-i1) - (v2-v1)] = 1024 - (5120-4096) = 0
+//
+// 0.0 bytes per method, where a real slot would have shown 96 x 37 = 3552.  The
+// same for float, and the same whether the result is discarded or consumed.
+// Cross-checked byte-exactly on autobench: `f0();f0();` 398, `f1();f1();` 422,
+// and the MIXED `f0();f1();` 410 -- the exact average, so no second-type term.
+// Positive control on the same rig: `integer x` costs +45, so the instrument
+// separates a 37-45 byte slot cleanly and the null is not insensitivity.
+//
+// C60 inferred the user-call case rather than measuring it, and said so.
+func TestCILFunctionCost_NoReturnTempForUserCall(t *testing.T) {
+	const helpers = `u_void(integer p) { llSetText((string)p, <1,1,1>, 1.0); }
+integer u_int(integer p) { return p + 1; }
+float u_float(integer p) { return (float)p; }
+`
+	frame := func(body string) int {
+		t.Helper()
+		s := cilParseScript(t, helpers+"f() { "+body+" }\ndefault { state_entry() { f(); } }\n")
+		f := cilFindFunction(s, "f")
+		if f == nil {
+			t.Fatal("function f not found")
+		}
+		c := CILFunctionCost(s, f)
+		return c.RuntimeBytes - c.BodySize
+	}
+	v1 := frame(`u_void(1);`)
+	if got := frame(`u_int(1);`); got != v1 {
+		t.Errorf("discarded int-returning user call: frame %d, want %d (no return temp, C87)", got, v1)
+	}
+	if got := frame(`integer x = u_int(1) + 1;`); got != v1+localMigCost(INTEGER) {
+		t.Errorf("consumed int-returning user call: frame %d, want %d (the local only, no return temp)", got, v1+localMigCost(INTEGER))
+	}
+	if got := frame(`u_int(1); u_float(1);`); got != v1 {
+		t.Errorf("two distinct user return types: frame %d, want %d (neither takes a temp)", got, v1)
+	}
+	// A built-in in the same body still takes its temp, and the user calls
+	// beside it add none.
+	b1 := frame(`llGetFreeMemory();`)
+	if got := frame(`llGetFreeMemory(); u_int(1); u_float(1);`); got != b1 {
+		t.Errorf("built-in plus user calls: frame %d, want %d (only the built-in's temp)", got, b1)
+	}
+	// And the exported set the auto-inline accounting reads is built-ins only.
+	s := cilParseScript(t, helpers+"f() { u_int(1); u_float(1); llGetOwner(); }\ndefault { state_entry() { f(); } }\n")
+	rt := CILFunctionCost(s, cilFindFunction(s, "f")).RetTypes
+	if len(rt) != 1 || rt[0] != LLKEY {
+		t.Errorf("RetTypes = %v, want [key] (user callees excluded)", rt)
 	}
 }

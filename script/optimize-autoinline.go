@@ -876,24 +876,30 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 
 	// destRetTemps is the charge for the CIL return temps the copies make this
 	// destination need (C80).  A migrating method holds one migratable temp per
-	// DISTINCT return type among the calls it makes -- once per method, not per
-	// call site (C60).  Inlining moves f's calls into the destination, so a
-	// return type that the destination has no call of yet costs it a new temp.
+	// DISTINCT return type among the BUILT-IN calls it makes -- once per method,
+	// not per call site (C60), and nothing at all for a user call (C87).
+	// Inlining moves f's calls into the destination, so a built-in return type
+	// that the destination has no call of yet costs it a new temp.
 	//
 	// Charged ONCE per destination however many copies land there, because the
 	// temp is per method: two copies of the same body share the destination's
 	// one temp of each type.
 	//
-	// Two types are NOT charged: one the destination already makes a call of
-	// (otherRets -- it holds that temp either way), and f's own return type
-	// (the f() calls being inlined away were themselves supplying a temp of
-	// that type, so the slot is present in both the keep and the inline world).
-	// otherRets is first-order, like the `others` count beside it: a call whose
-	// own function is inlined later could take its type away with it.
+	// A type the destination already makes a BUILT-IN call of is not charged
+	// (otherRets -- it holds that temp either way).  otherRets is first-order,
+	// like the `others` count beside it: a call whose own function is inlined
+	// later could take its type away with it, and a user call among the others
+	// contributes nothing to begin with.
+	//
+	// f's own return type used to be exempt too, on the reasoning that the f()
+	// calls being inlined away were themselves supplying a temp of that type.
+	// C87 measured that temp at zero -- a user call supplies none -- so the
+	// exemption is GONE: `integer f()` whose body calls llGetFreeMemory() leaves
+	// its destination holding an integer temp it did not hold before.
 	destRetTemps := func(otherRets map[KeyWord]bool) int {
 		charge := 0
 		for _, t := range cost.RetTypes {
-			if t == f.Return || otherRets[t] {
+			if otherRets[t] {
 				continue
 			}
 			charge += localMigCost(t)
@@ -916,7 +922,10 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 					sites = append(sites, c)
 				} else {
 					others++
-					if t := c.GetType(); t != 0 {
+					// Only a BUILT-IN call leaves a return temp in this
+					// destination's frame; a user call leaves none (C87), so
+					// one among the others does not spare the copies' temps.
+					if t := c.GetType(); t != 0 && !cilCallIsUser(c) {
 						otherRets[t] = true
 					}
 				}

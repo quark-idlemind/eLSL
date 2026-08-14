@@ -1307,3 +1307,43 @@ keyed on the MIX of call classes; it is not the term the model charges.
 
 Consequence: C81's two credits were reverted on this measurement, and the
 forward charge is filed as C87.  See `Documentation/CILCostModel.md`.
+
+---
+
+### Round `bench-slot-`: the same question on the 51-shape rig  (2026-08-13)
+
+**Same answer, second rig, and this one is the rig the cost model's acceptance
+table is built on.**  `bench-ret-` above answered C87 with 96 destination methods
+and a four-script cancellation.  This round asks it again in the shape
+`script/cilcost_spill_test.go` uses -- 100 copies of an UNCALLED `fNN() { body }`
+-- so the answer lands directly in that table, which had no value-returning user
+call in it at all (its only user helpers, `g_0`/`g_1`, are void).
+
+`bench-slot-b0` is the same script with the copies removed, so the helper
+functions' own cost cancels instead of being spread over N.  That is an
+improvement on the 2026-08-06 rows, whose `g_0`/`g_1` were never subtracted and
+which consequently sit a few bytes high.  Resolution 512/100 = 5.12 per copy.
+
+    absolute llGetUsedMemory      per copy, minus b0
+    b0  4388  (baseline)
+    bv 37668  llDie();                       332.8    built-in, void
+    bi 42788  llGetFreeMemory();             384.0    built-in, int-returning
+    uv 39716  u_void(1);                     353.3    user, void
+    ui 41252  u_int(1);                      368.6    user, int-returning
+    uf 41252  u_float(1);                    368.6    user, float-returning
+    vL 44324  integer a; u_void(1);          399.4    positive control
+
+The round in four numbers:
+
+    built-in, void -> int-returning   +51.2   the return (~10) AND a temp (~40)
+    USER,     void -> int-returning   +15.4   the return (~13) and nothing else
+    USER,     void -> float           +15.4   identical to the byte
+    one integer local, same method    +46.1   the rig DOES resolve a slot
+
+`u_int`, `u_float` and `u_void` are the same body but for the return type, so a
+shape's only variable is whether the user call brings a value back.
+
+Against these six shapes the model as C60 left it read `ret_ui` **+36.4** and
+`ret_uf` **+39.4** high -- one temp slot each, to within two bytes -- and every
+other row to within 6.4.  C87's corrected model reads -0.6 on both.  All six are
+now rows of `spillCases`, with the three deltas above pinned in `deltaCases`.
