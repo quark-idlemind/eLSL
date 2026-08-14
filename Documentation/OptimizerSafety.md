@@ -3110,6 +3110,19 @@ the emitted text.  Any error is reported as
 `internal error: generated code failed to re-parse: ...`, attributed where
 possible to the original source line, and the compile exits 1.
 
+"Where possible" is decided by comparing diagnostics, not by counting them
+(T34).  The attribution re-parse reads the emitted text with `#path`/`#line`
+directives interleaved, which is not the text elslc emitted, so an error only
+that text can produce -- a `#line` inside a newline-delimited `$enum` member
+list, say -- is a statement about the annotation and not about the program.  The
+attributed errors are used only when they REPRODUCE the un-attributed ones: same
+codes, same messages, positions aside.  Otherwise the un-attributed errors stand,
+with an `E7043` note saying the position they carry is a generated-text line.
+The rule replaced an enumeration of the ways the annotation could hurt itself
+(`E6004`/`E6003`), which T34 is the proof was never going to be complete; that
+enumeration survives for the narrower thing this rule cannot see, a rejected
+directive desynchronising every position after it.
+
 #### `--pp` is checked in its own language, and forces the guard on
 
 Every compile that translates emits standard LSL by construction, which is why
@@ -3122,6 +3135,14 @@ user's own `$len` back as an internal error.  Events are deliberately *not*
 adopted there: `adoptEvents` exists because a `$event` declaration cannot appear
 in lowered output, whereas under `--pp` it must, so adopting it would hide the
 fact that the emitter drops it.
+
+Because `--pp` skips Translate, the guard is also the first thing to check the
+INPUT at all, so what it finds may be the user's fault rather than elslc's and
+nothing at that point can tell which.  Under pretty-print the failure is
+therefore reported as `--pp does not type-check its input, so this is a fault in
+your script or in elslc; the emitted text does not compile: ...` instead of
+`internal error` (T24).  Every translating compile checks the input first, so
+there the internal-error wording remains the whole truth.
 
 Pretty-print also **forces the guard on**, which is the one place the opt-in
 rule below does not apply.  `--pp` is an explicit, rare, user-invoked operation

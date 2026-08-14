@@ -260,6 +260,47 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **A failed re-parse no longer names a construct that is correct** (T34).  When
+  `#pragma verify-output` finds the emitted text invalid, it re-emits the program
+  annotated with `#path`/`#line` directives and re-parses that, so the fault can
+  be attributed to the source line that produced it.  Those errors were then
+  preferred over the real ones whenever there were ANY of them -- including when
+  the annotation had broken the text itself.  `$enum` and `$struct` are
+  newline-delimited, so a `#line` directive inside a member list ENDS the list,
+  and a script with a correct `$enum` and one bad call was refused like this:
+
+  ```
+  mis.elsl:4:0 internal error: generated code failed to re-parse:
+                syntax error: unexpected '=', expecting ')'
+  ```
+
+  Line 4 is inside the `$enum`, and the `$enum` is fine; the fault was a call to
+  an undefined function on the last line, which the compiler had already found
+  and then discarded.  The attributed errors are now kept only when they
+  REPRODUCE that failure -- same codes, same messages, positions aside.  When
+  they do not, the real messages are reported with a generated-text position and
+  an `E7043` note saying the position is not a source line.  On the corpus this
+  is 12 of the 341 compiling scripts, every one of them a `--pp` compile that was
+  being told about an `enum` in a header instead of about its own fault.
+
+- **`--pp` no longer blames elslc for a fault in your script** (T24).  `--pp`
+  does not type-check its input -- it does not translate, so the checks Translate
+  runs never see the input -- but it forces the output guard on, and the guard
+  runs those checks over the EMITTED text.  A typo therefore came back as
+  `internal error: generated code failed to re-parse: llGetListLerngth:
+  undefined`, blaming the compiler and inviting a bug report.  Under `--pp` the
+  wording now names both possibilities, because at that point elslc genuinely
+  cannot tell them apart:
+
+  ```
+  --pp does not type-check its input, so this is a fault in your script or in
+  elslc; the emitted text does not compile: llGetListLerngth: undefined
+  ```
+
+  Every other mode is unchanged: a translating compile checks the input before it
+  emits anything, so a re-parse failure there really is an internal error and
+  still says so.
+
 - **The emitter's indenter can see a string literal** (C85).  A nested body is
   indented by rendering it and then prefixing every line of the resulting text,
   and the prefixing split on `\n` and nothing else.  A raw newline inside a

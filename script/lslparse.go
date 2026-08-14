@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 
 	"github.com/quark-idlemind/elsl/script/definitions"
 )
@@ -165,18 +166,20 @@ func (p *LSLParse) verify(r *Result, path string, from *yyLex) {
 	// locate the fault in the *generated* text.  Re-emit the script with a
 	// per-node #path/#line tag and re-parse that so the fault is attributed to
 	// the original source line that produced it; prefer those errors when the
-	// attribution re-parse reproduced the failure.  notes carries the report of
-	// an attribution that failed on its own directives -- see attribute.
-	located, notes := p.locate(path, r.Script, from)
+	// attribution re-parse reproduced the failure, which is what passing errs in
+	// asks it to check.  notes carries the report of an attribution that did not
+	// -- see attribute.
+	located, notes := p.locate(path, r.Script, from, errs)
 	if len(located) > 0 {
 		errs = located
 	}
 
-	// Report each sub-error, tagged so it is obviously an elslc defect
-	// rather than a fault in the user's source.
+	// Report each sub-error under the wording that says whose fault it may be;
+	// see reparseFailurePrefix.
+	prefix := reparseFailurePrefix(from)
 	r.Fatal = true
 	for _, e := range errs {
-		e.Message = "internal error: generated code failed to re-parse: " + e.Message
+		e.Message = prefix + e.Message
 		r.Errors = append(r.Errors, e)
 	}
 	// Last, and never instead of the above: the user's diagnostic comes first.
@@ -190,9 +193,11 @@ func (p *LSLParse) verify(r *Result, path string, from *yyLex) {
 // rather than a position in the generated text.
 //
 // It is only called after reparse has already proven the output invalid, so it
-// never runs on the success path.  If the attribution parse does not reproduce
-// the failure (e.g. it was a standard-only violation the enhanced grammar
-// accepts) it returns no errors and the caller keeps the generated-text ones.
+// never runs on the success path.  failed is that proof -- the errors the plain
+// re-parse produced -- and the attribution is kept only if it REPRODUCES them
+// (see attribute).  If it does not (e.g. the fault was a standard-only violation
+// the enhanced grammar accepts, so the annotated parse sees nothing wrong) it
+// returns no errors and the caller keeps the generated-text ones.
 //
 // It runs the same front end reparse does, for the same reason: a failure
 // reported by a PASS rather than by a grammar action would otherwise never be
@@ -202,12 +207,12 @@ func (p *LSLParse) verify(r *Result, path string, from *yyLex) {
 // The second result is the attribution-failure report; see attribute.  It is
 // never a substitute for the first -- when it is non-empty the first is empty,
 // and the caller keeps the un-attributed errors it already had.
-func (p *LSLParse) locate(path string, s *Script, from *yyLex) (located, notes []Error) {
+func (p *LSLParse) locate(path string, s *Script, from *yyLex, failed []Error) (located, notes []Error) {
 	// FormatAttributed renders s in lineDebug mode (each node tagged with its
 	// origin) under formatMu, restoring the layout globals afterward.
 	lex := newLexer(io.Discard, path, []byte(FormatAttributed(s)), p.Definitions)
 	lex.applyConfig(p)
-	return attribute(lex, from)
+	return attribute(lex, from, failed)
 }
 
 // locate is the yyLex-driven form of LSLParse.locate, for the pre-rename guard
@@ -216,18 +221,20 @@ func (p *LSLParse) locate(path string, s *Script, from *yyLex) (located, notes [
 // of checking there: once ShrinkNames has run, the collision the pre-rename
 // check just found no longer exists in the final tree and could not be located
 // in it at all.
-func (x *yyLex) locate(path string, s *Script) (located, notes []Error) {
+func (x *yyLex) locate(path string, s *Script, failed []Error) (located, notes []Error) {
 	lex := newLexer(io.Discard, path, []byte(FormatAttributed(s)), x.definitions)
 	lex.applyLexConfig(x)
-	return attribute(lex, x)
+	return attribute(lex, x, failed)
 }
 
 // attribute runs the annotated re-parse for either locate.  The directives are
 // honored -- so no "standard" pragma here, which would forbid them.
 //
-// It returns the attributed errors, or -- when the attribution itself failed --
-// no errors and a note saying so.  The two are never both non-empty: an
-// attribution that cannot read its own directives has nothing trustworthy to
+// failed is what the plain re-parse of the same program reported, and the
+// attribution is kept only if it REPRODUCES that -- see unusable.  It returns
+// the attributed errors, or -- when the attribution is not usable -- no errors
+// and a note saying so.  The two are never both non-empty: an attribution that
+// did not find the failure it was called to position has nothing trustworthy to
 // say, and the caller falls back to the un-attributed errors it already holds.
 //
 // # Why a directive complaint discards the whole attribution (T22)
@@ -237,10 +244,10 @@ func (x *yyLex) locate(path string, s *Script) (located, notes []Error) {
 // (selfInflicted).  Left alone it does not merely rank above the user's
 // diagnostic, it ERASES it: the complaint sets lex.fatal, optimize() returns at
 // once on a fatal lexer, and a diagnostic reported by a PASS -- E1037 for an
-// undefined call, say -- is then never produced at all.  verify() prefers any
-// non-empty attribution result, so what reached the user was a complaint about
-// a directive elslc wrote, positioned in generated text, in a file they never
-// created.  That is what [[T22]] is.
+// undefined call, say -- is then never produced at all.  verify() preferred any
+// non-empty attribution result -- it does not any more, which is T34 -- so what
+// reached the user was a complaint about a directive elslc wrote, positioned in
+// generated text, in a file they never created.  That is what [[T22]] is.
 //
 // Discarding is the whole result rather than just the self-inflicted entries
 // because a rejected directive DESYNCHRONISES the mapping it exists to
@@ -250,30 +257,169 @@ func (x *yyLex) locate(path string, s *Script) (located, notes []Error) {
 // runs the same front end over the same program and produces the same ones --
 // so the only thing lost is a position that was already wrong, and the only
 // thing gained is that it is honestly wrong.
-func attribute(lex *yyLex, from *yyLex) (located, notes []Error) {
+func attribute(lex *yyLex, from *yyLex, failed []Error) (located, notes []Error) {
 	lex.pragma("no-optimize")
 	lex.adoptEvents(from)
 
-	// A panic here costs only the attribution: locate returns nil and the
-	// caller reports the generated-text errors it already has.
-	defer func() { _ = recover() }()
-
-	if lex.parse() == 0 && !lex.fatal {
-		lex.optimize()
-	}
-	for _, e := range lex.errors {
-		if !selfInflicted(e) {
-			continue
+	// A panic costs only the attribution: the caller reports the generated-text
+	// errors it already has.  It is one more way the attribution can turn out
+	// unusable, so it is reported the same way and not silently -- the position
+	// the user is about to read is a generated-text line either way, and the
+	// note is the only thing that says so.
+	why := func() (why string) {
+		defer func() {
+			if r := recover(); r != nil {
+				why = fmt.Sprintf("the attribution re-parse panicked: %v", r)
+			}
+		}()
+		if lex.parse() == 0 && !lex.fatal {
+			lex.optimize()
 		}
+		return unusable(failed, lex.errors)
+	}()
+
+	if why != "" {
 		// Reported after the real diagnostic, never in place of it, so the
 		// compiler's own defect is not hidden either -- and so the position
 		// the user is about to read is not mistaken for a source line.
 		return nil, []Error{note(E7043, lex.basePath,
 			"internal error: source attribution failed, so the position "+
 				"reported above is in the generated code and not in your "+
-				"source: %s", e.Message)}
+				"source: %s", why)}
 	}
 	return lex.errors, nil
+}
+
+// unusable reports why the attributed errors `got` may not be shown in place of
+// `failed`, the errors the plain re-parse of the same program produced, or ""
+// when they may.  The string is the body of the E7043 note.
+//
+// # The rule: keep the attribution only when it REPRODUCES the failure (T34)
+//
+// locate() exists to supply a POSITION for a failure the plain re-parse has
+// already found and named.  It is not a second opinion on the program: the
+// annotated text it parses is not the text elslc emitted, it is that text with
+// `#path`/`#line` directives interleaved, so any error it raises that the plain
+// re-parse did not raise is a statement about the ANNOTATION and not about the
+// program.  Such an error must never be shown, and showing it is [[T34]]: a
+// `#line` directive landing inside a newline-delimited `$enum` member list ends
+// the list, and the user was handed `syntax error: unexpected '=', expecting ')'`
+// at a correct line of a correct construct, in place of the undefined call that
+// actually failed.
+//
+// So the test is on the DIAGNOSTICS, not on their count -- the count was all the
+// caller checked, and one error is all it takes.  Two lists reproduce each other
+// when they hold the same codes and the same messages in the same order, ignoring
+// POSITIONS: see sameDiagnostics for why positions are the one thing that may
+// differ, and withoutPositions for the ones that live inside a message.
+//
+// The alternatives are all worse in the same direction, of accepting an
+// attribution that does not describe the failure:
+//
+//   - COUNT alone is what the caller did, and is T34.
+//   - CODES alone lets T34 straight back in for a syntactically invalid emission:
+//     every syntax error carries code 0, so the annotation's own syntax error
+//     matches the emitter's, and the user reads the wrong one of the two.
+//   - A SUBSET relation ("the attribution found at least the plain errors")
+//     accepts an extra diagnostic that only the annotation can produce, which is
+//     T34 with the real error still present but no longer alone or first.
+//   - The other subset ("the plain errors include everything the attribution
+//     found") accepts an attribution that lost one of several failures, and the
+//     user then fixes what they were shown and meets the rest one at a time.
+//
+// Strictness is cheap here and looseness is not.  A rejected attribution costs a
+// POSITION -- the caller keeps the same messages with a generated-text line, and
+// the note says so -- while a wrongly accepted one costs the MESSAGE, which is
+// the thing being read.
+func unusable(failed, got []Error) string {
+	// Belt and braces, and NOT subsumed by the reproduction test below even
+	// though today it always fails that test too (E6003/E6004 set lex.fatal, so
+	// the front end never runs and `got` holds the complaint alone).  The two
+	// check different things: reproduction asks whether the attribution found
+	// the same FAILURE, this asks whether its POSITIONS can be trusted at all,
+	// and a rejected directive desynchronises those for every node after it --
+	// so an attribution that reproduced the failure exactly could still be
+	// pointing at the wrong lines.  See selfInflicted.
+	for _, e := range got {
+		if selfInflicted(e) {
+			return e.Message
+		}
+	}
+	switch {
+	case sameDiagnostics(failed, got):
+		return ""
+	case len(got) == 0:
+		return "the attribution re-parse did not reproduce the failure"
+	}
+	return "the attribution re-parse reported a different failure: " + got[0].Message
+}
+
+// sameDiagnostics reports whether two error lists describe the same faults.
+//
+// POSITIONS are ignored, and they are the only thing ignored: the two re-parses
+// read the same program from two different texts, so a position is exactly what
+// they are expected to disagree about -- it is why one of them exists -- while
+// every other difference means they did not see the same thing.  Nothing else is
+// forgiven, and in particular the ORDER is not: both lists come from the same
+// passes over the same program, so a reordering is one more thing that did not
+// reproduce, and treating it as one costs a position and never a message.
+func sameDiagnostics(a, b []Error) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Code != b[i].Code ||
+			withoutPositions(a[i].Message) != withoutPositions(b[i].Message) {
+			return false
+		}
+	}
+	return true
+}
+
+// messagePosition matches a source position written INTO a diagnostic's text:
+// `file.lsl:12` and `line 12`, the two spellings declaredAt and declaredWhere
+// produce.  Both end in the line number, which is the part that differs between
+// a generated-text position and a source one, so only the number is replaced --
+// `foo:12` and `bar:13` stay distinct, and a message that differs by a NAME is
+// still a message that differs.
+var messagePosition = regexp.MustCompile(`(:|\bline )[0-9]+`)
+
+// withoutPositions returns msg with any source position it quotes reduced to a
+// placeholder, so two renderings of the same diagnostic compare equal.
+//
+// This is not an enumeration of the messages that quote one.  It is the message
+// half of the same rule sameDiagnostics applies to the Error struct: compare
+// what was said, not where.  A redeclaration says "; previously declared at
+// collide.lsl:3" from the generated text and "; previously declared at
+// collide.lsl:5" from the annotated one -- one fault, two positions, and it is
+// the fault that decides whether the attribution is usable.
+func withoutPositions(msg string) string {
+	return messagePosition.ReplaceAllString(msg, "${1}N")
+}
+
+// reparseFailurePrefix is the wording a failed re-parse of the emitted text is
+// reported under, and it says whose fault the failure may be (T24).
+//
+// A translating compile checks the INPUT before it emits anything, so by the
+// time the guard runs, whatever the output does wrong the input did not: the
+// failure is elslc's, and "internal error" is the whole truth.
+//
+// #pragma pretty-print (--pp) does not translate, and therefore does not run the
+// semantic checks Translate runs -- "the trade --pp is asking for" -- but it
+// FORCES this guard on (T21), and the guard runs those same checks over the
+// emitted text.  So under --pp a fault in the user's own script reaches this
+// point for the first time, wearing a prefix that blames the compiler and
+// invites a bug report for a typo.  Measured on the corpus, the diagnosis is
+// right and only the attribution is wrong.  The honest wording names both
+// possibilities, because at this point the compiler genuinely cannot tell them
+// apart: it never checked the input, so it cannot say whether the output is
+// wrong because the input was.
+func reparseFailurePrefix(from *yyLex) string {
+	if from != nil && from.pragmas["pretty-print"] {
+		return "--pp does not type-check its input, so this is a fault in your " +
+			"script or in elslc; the emitted text does not compile: "
+	}
+	return "internal error: generated code failed to re-parse: "
 }
 
 // selfInflicted reports whether e is the lexer complaining about a directive
@@ -286,13 +432,21 @@ func attribute(lex *yyLex, from *yyLex) (located, notes []Error) {
 // writes none of its own.  So the complaints those two arms of cpp() raise can
 // only ever be about text this compiler generated.
 //
-// The set is these two and no more.  Every other diagnostic the attribution
-// re-parse can produce is a statement about the program, which is precisely
-// what locate() was called to report; discarding one of those would re-create
-// T22 pointing the other way, with the compiler eating a real error instead of
-// a real position.  E6021 (unknown directive) is excluded on that rule even
-// though no user text can reach it either -- lineTag cannot emit a directive it
-// does not name.
+// The set is these two and no more, and [[T34]] is why it must not grow: an
+// enumeration of the ways an attribution can hurt itself is never finished, and
+// T34 is the entry that was missing from this one -- a plain syntax error, from
+// a `#line` landing inside a newline-delimited `$enum`, which sails through any
+// list of directive complaints.  What replaced the enumeration is unusable's
+// reproduction test, which does not care HOW the attribution went wrong.  This
+// stays for the narrower thing the reproduction test cannot see: a directive the
+// lexer rejected desynchronises every position after it, so the attribution can
+// be wrong about WHERE while being right about WHAT.
+//
+// E6021 (unknown directive) is excluded even though no user text can reach it
+// either -- lineTag cannot emit a directive it does not name, so it is not
+// something locate() can cause.  Anything else the attribution re-parse says is
+// a statement about the program, which is precisely what locate() was called to
+// report, and unusable is what decides whether to believe it.
 //
 // E6003 cannot fire today: its guard in cpp() is disabled with `&& false`, so
 // an unquoted or empty #path is accepted silently.  It is in the set anyway,
@@ -552,12 +706,13 @@ func (s *Script) verifyGenerated() {
 	if len(errs) == 0 {
 		return
 	}
-	located, notes := x.locate(x.basePath, s)
+	located, notes := x.locate(x.basePath, s, errs)
 	if len(located) > 0 {
 		errs = located
 	}
+	prefix := reparseFailurePrefix(x)
 	for _, e := range errs {
-		e.Message = "internal error: generated code failed to re-parse: " + e.Message
+		e.Message = prefix + e.Message
 		x.errors = append(x.errors, e)
 	}
 	// Last, and never instead of the above; see attribute.

@@ -470,7 +470,10 @@ func TestLocateFaithful(t *testing.T) {
 	if r.Fatal {
 		t.Fatalf("seed parse failed: %v", r.Errors)
 	}
-	errs, notes := p.locate("faith.lsl", r.Script, nil)
+	// No failure to reproduce, because there is no failure: a clean annotated
+	// parse of a clean script must report nothing and must not call that a
+	// failed attribution either.
+	errs, notes := p.locate("faith.lsl", r.Script, nil, nil)
 	if len(errs) != 0 {
 		t.Fatalf("annotated valid code must re-parse cleanly, got: %v", errs)
 	}
@@ -669,10 +672,18 @@ func TestAttributeDiscardsOwnDirectiveErrors(t *testing.T) {
 	}
 	good := FormatAttributed(r.Script)
 
+	// What the plain re-parse of the same generated text reports, which is the
+	// failure the attribution is asked to position -- and, since T34, the thing
+	// it has to reproduce before it is believed.
+	failed := p.reparse("m.lsl", []byte(r.Script.String()), nil)
+	if len(failed) != 1 || failed[0].Code != E1037 {
+		t.Fatalf("want one E1037 from the plain re-parse, got %v", failed)
+	}
+
 	run := func(text string) (located, notes []Error) {
 		lex := newLexer(io.Discard, "m.lsl", []byte(text), p.Definitions)
 		lex.applyConfig(p)
-		return attribute(lex, nil)
+		return attribute(lex, nil, failed)
 	}
 
 	// Arm 1: the directives are sound, so attribution does its job.
@@ -729,5 +740,187 @@ func TestAttributeDiscardsOwnDirectiveErrors(t *testing.T) {
 	if !strings.Contains(notes[0].Message, "attribution failed") ||
 		!strings.Contains(notes[0].Message, "invalid #line line number -2") {
 		t.Fatalf("the note must say what failed and why, got %q", notes[0].Message)
+	}
+	// Which RULE discarded it, and not merely that something did.  T34 added a
+	// second and more general one -- keep the attribution only if it reproduces
+	// the failure -- and this shape trips both, so without this assertion the
+	// test would stay green with selfInflicted deleted, and would then be
+	// pinning T34's fix while claiming to pin T22's.  They are not the same
+	// rule: see unusable for what a rejected directive does to the POSITIONS of
+	// an attribution whose messages are right.
+	if strings.Contains(notes[0].Message, "reported a different failure") {
+		t.Errorf("the directive complaint must be discarded as SELF-INFLICTED, "+
+			"not merely as a non-reproduction: %q", notes[0].Message)
+	}
+
+	// The two rules disagreeing, which is the case the special case is for: an
+	// attribution that reproduces the failure exactly and still may not be used,
+	// because a directive it wrote was rejected and every position after that
+	// one names another node's line.
+	directive := []Error{{Code: E6004, Message: "invalid #line line number -2"}}
+	if !sameDiagnostics(directive, directive) {
+		t.Fatal("a list must reproduce itself, or this case proves nothing")
+	}
+	if why := unusable(directive, directive); why == "" {
+		t.Error("a directive complaint must be discarded even when the attribution " +
+			"reproduced the failure exactly")
+	}
+}
+
+// enumMisattributed is T34's script.  `$enum` is newline-delimited, so a `#line`
+// directive lineTag inserts into its member list ENDS the list, and the
+// attributed re-parse fails on the compiler's own annotation -- at line 3, which
+// is inside an `$enum` that is perfectly correct.  The real fault is the call to
+// llBogusCall on the last line, and it is what the plain re-parse of the emitted
+// text reports.
+//
+// --pp is what puts a `$enum` into emitted text at all (a translating compile
+// lowers it away), and it forces the verify-output guard on, so this is the
+// shape a user meets.
+const enumMisattributed = `$enum (
+    A = 1
+    B
+)
+default { state_entry() { llOwnerSay((string)A); llBogusCall(); } }
+`
+
+// TestAttributionMustReproduceTheFailure is [[T34]]: the attributed re-parse's
+// own error replaced the real diagnostic, because the caller believed any
+// non-empty attribution result.
+//
+// This is [[T22]] a second time -- the attribution pass reporting itself in
+// place of the program -- and it is why T22's fix could not stay an enumeration:
+// the error here is a plain syntax error, not one of the two directive
+// complaints selfInflicted names, so it walked through that filter untouched.
+// What catches it is unusable's rule, which does not care how the attribution
+// went wrong: it is kept only if it REPRODUCES the failure the plain re-parse
+// found.
+//
+// Two arms.  The first is the premise, measured rather than asserted from the
+// source: the annotated text really does fail on its own directive, and really
+// does NOT contain the diagnostic the user needs -- so this test is about the
+// discard and not about a `$enum` that stopped being annotated.  The second is
+// the fix, end to end, through Parse.
+func TestAttributionMustReproduceTheFailure(t *testing.T) {
+	p := New(nil)
+	p.Pragmas = []string{"enhanced", "pretty-print"}
+	var out bytes.Buffer
+	r := p.Parse(&out, "mis.elsl", []byte(enumMisattributed))
+	if r.Script == nil {
+		t.Fatalf("seed parse produced no script: %v", r.Errors)
+	}
+
+	// Arm 1: the premise.  Run what locate() runs, without the discard.
+	lex := newLexer(io.Discard, "mis.elsl", []byte(FormatAttributed(r.Script)), p.Definitions)
+	lex.applyConfig(p)
+	lex.pragma("no-optimize")
+	if lex.parse() == 0 && !lex.fatal {
+		lex.optimize()
+	}
+	var sawEnumBreak bool
+	for _, e := range lex.errors {
+		if e.Code == E1037 {
+			t.Fatalf("the annotated parse reported the real fault after all, so "+
+				"this test proves nothing: %v", lex.errors)
+		}
+		if strings.Contains(e.Message, "unexpected '='") {
+			sawEnumBreak = true
+			if e.Line != 3 {
+				t.Errorf("want the annotation's own error at the $enum member "+
+					"line 3, got line %d (%s)", e.Line, e.Message)
+			}
+		}
+	}
+	if !sawEnumBreak {
+		t.Fatalf("the #line directive no longer breaks the $enum member list, so "+
+			"T34's premise is gone: %v", lex.errors)
+	}
+
+	// Arm 2: the fix.  The user reads the real diagnostic, and the note says the
+	// position it carries is not a source position.
+	if !r.Fatal || len(r.Errors) == 0 {
+		t.Fatalf("the emitted text calls an undefined function and must be refused: %v", r.Errors)
+	}
+	first := r.Errors[0]
+	if first.Code != E1037 || !strings.Contains(first.Message, "llBogusCall: undefined") {
+		t.Fatalf("want the real E1037 first, got %d: %s", first.Code, first.Message)
+	}
+	for _, e := range r.Errors {
+		// The note may QUOTE the annotation's error -- that is its job, and the
+		// compiler's own defect must not be hidden either.  What must not happen
+		// is that error being reported as the program's.
+		if e.Code != E7043 && strings.Contains(e.Message, "unexpected '='") {
+			t.Fatalf("the annotation's own syntax error reached the user: %v", e)
+		}
+	}
+	last := r.Errors[len(r.Errors)-1]
+	if last.Code != E7043 {
+		t.Fatalf("want the E7043 attribution note last, got %d: %s", last.Code, last.Message)
+	}
+	if !strings.Contains(last.Message, "did not reproduce the failure") &&
+		!strings.Contains(last.Message, "reported a different failure") {
+		t.Fatalf("the note must say the attribution was not usable, got %q", last.Message)
+	}
+}
+
+// TestSameDiagnosticsIgnoresPositionsOnly pins the comparison unusable is built
+// from, in both directions.
+//
+// Ignoring positions is not a convenience: the two re-parses read the same
+// program from two different texts, so the position is the one thing they are
+// SUPPOSED to disagree about -- and a position written into the message body by
+// declaredAt disagrees exactly as much as the Line field does.  Refusing those
+// would drop attribution for every redeclaration, which is the class the
+// pre-rename guard exists to catch (TestVerifyPreRenameSeesCollision), and
+// nothing but this comparison stands between that test and a regression to a
+// generated-text line.
+//
+// The other direction is the whole point of the rule: anything that is not a
+// position must still count as a different diagnostic.
+func TestSameDiagnosticsIgnoresPositionsOnly(t *testing.T) {
+	const (
+		at3   = "redeclaration of integer x; previously declared at collide.lsl:3"
+		at5   = "redeclaration of integer x; previously declared at collide.lsl:5"
+		bare3 = "redeclaration of integer x; previously declared at line 3"
+		bare9 = "redeclaration of integer x; previously declared at line 9"
+	)
+	for _, tc := range []struct {
+		name string
+		a, b []Error
+		want bool
+	}{
+		{"identical", []Error{{Code: E1037, Message: "f: undefined"}},
+			[]Error{{Code: E1037, Message: "f: undefined"}}, true},
+		{"position fields differ", []Error{{Code: E1037, Line: 9, Column: 8, Message: "f: undefined"}},
+			[]Error{{Code: E1037, Line: 2, Column: 0, Message: "f: undefined"}}, true},
+		{"position inside the message differs", []Error{{Code: E1043, Message: at3}},
+			[]Error{{Code: E1043, Message: at5}}, true},
+		{"fileless position inside the message differs", []Error{{Code: E1043, Message: bare3}},
+			[]Error{{Code: E1043, Message: bare9}}, true},
+		// T34: same length, and the annotation's syntax error even shares the
+		// code every syntax error carries.  Only the message tells them apart.
+		{"syntax error for a pass error", []Error{{Code: E1037, Message: "llBogusCall: undefined"}},
+			[]Error{{Message: "syntax error: unexpected '=', expecting ')'"}}, false},
+		{"different code", []Error{{Code: E1037, Message: "f: undefined"}},
+			[]Error{{Code: E1005, Message: "f: undefined"}}, false},
+		{"different name at the same position", []Error{{Code: E1043, Message: "redeclaration of integer x; previously declared at a.lsl:3"}},
+			[]Error{{Code: E1043, Message: "redeclaration of integer y; previously declared at b.lsl:3"}}, false},
+		{"attribution found nothing", []Error{{Code: E1037, Message: "f: undefined"}}, nil, false},
+		{"attribution found one more", []Error{{Code: E1037, Message: "f: undefined"}},
+			[]Error{{Code: E1037, Message: "f: undefined"}, {Message: "syntax error: unexpected ')'"}}, false},
+		{"same set, other order", []Error{{Code: E1037, Message: "f: undefined"}, {Code: E1037, Message: "g: undefined"}},
+			[]Error{{Code: E1037, Message: "g: undefined"}, {Code: E1037, Message: "f: undefined"}}, false},
+		{"nothing failed, nothing found", nil, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sameDiagnostics(tc.a, tc.b); got != tc.want {
+				t.Fatalf("sameDiagnostics = %v, want %v\n a: %v\n b: %v", got, tc.want, tc.a, tc.b)
+			}
+			// unusable's verdict follows, and says why when it refuses.
+			why := unusable(tc.a, tc.b)
+			if (why == "") != tc.want {
+				t.Fatalf("unusable = %q, want usable=%v", why, tc.want)
+			}
+		})
 	}
 }

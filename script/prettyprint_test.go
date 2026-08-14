@@ -417,11 +417,92 @@ default {
 	}} {
 		t.Run(tc.name, func(t *testing.T) {
 			out, errs := parse([]string{"pretty-print"}, tc.src)
-			if !strings.Contains(errs, "generated code failed to re-parse") {
+			// The wording is --pp's own (T24); what this test is about is that
+			// the guard RAN and refused.
+			if !strings.Contains(errs, "the emitted text does not compile") {
 				t.Errorf("--pp accepted output it cannot re-parse -- silent corruption at exit 0.\n"+
 					"errors:\n%s\noutput:\n%s", errs, out)
 			}
 		})
+	}
+}
+
+// TestPrettyPrintReparseBlamesNoOne is [[T24]].
+//
+// --pp skips Translate and therefore the semantic checks Translate runs -- the
+// trade --pp asks for -- but it FORCES the output guard on (T21), and that guard
+// runs those same checks over the EMITTED text.  So a fault in the user's own
+// script reaches the user for the first time from the guard, and it used to
+// arrive as `internal error: generated code failed to re-parse: ...`, blaming
+// the compiler and inviting a bug report for a typo.  Measured on the corpus at
+// the time: 2 of 415 scripts, 0 of the 319 that compiled, and the diagnosis was
+// correct every time.
+//
+// The wording must therefore name both possibilities, and the two cases below
+// are one of each -- an input the compiler never checked, and an output the
+// compiler got wrong -- reaching the same site with nothing to tell them apart.
+// A translating compile is the control: it checks the input first, so anything
+// its guard finds IS elslc's, and that wording must not change.
+func TestPrettyPrintReparseBlamesNoOne(t *testing.T) {
+	was := script.ForcedVerifyOutput()
+	script.ForceVerifyOutput(false)
+	defer script.ForceVerifyOutput(was)
+
+	for _, tc := range []struct {
+		name string
+		src  string
+		// what the diagnosis under the prefix must still say
+		says string
+	}{{
+		// The user's fault: a typo'd builtin.  A translating compile reports it
+		// from CheckUndefined; --pp never runs that pass over the input.
+		name: "input fault",
+		src: `default { state_entry() { list L = []; ` +
+			`llOwnerSay((string)llGetListLerngth(L)); } }`,
+		says: "llGetListLerngth: undefined",
+	}, {
+		// elslc's fault: $event is consumed into the lexer's event table and
+		// never emitted, so --pp prints a handler for an event its own output
+		// does not declare.  Same site, same shape, other culprit.
+		name: "elslc fault",
+		src: `$event custom_event(integer n);
+default {
+    state_entry() { llOwnerSay("x"); }
+    custom_event(integer n) { llOwnerSay((string)n); }
+}`,
+		says: "custom_event",
+	}} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, errs := parse([]string{"pretty-print"}, tc.src)
+			if strings.Contains(errs, "internal error: generated code failed to re-parse") {
+				t.Errorf("--pp blamed elslc for something it never checked:\n%s", errs)
+			}
+			for _, want := range []string{
+				"--pp does not type-check its input",
+				"the emitted text does not compile",
+				tc.says,
+			} {
+				if !strings.Contains(errs, want) {
+					t.Errorf("want %q in the diagnostic, got:\n%s", want, errs)
+				}
+			}
+		})
+	}
+
+	// The control.  A translating compile checks the input before it emits, so
+	// its guard can only be reporting elslc's own defect -- and "internal error"
+	// is then the whole truth.  The same typo is refused by the front end long
+	// before the guard, so this asserts the wording is not reached at all rather
+	// than that it changed.
+	_, errs := parse(nil, `default { state_entry() { list L = []; `+
+		`llOwnerSay((string)llGetListLerngth(L)); } }`)
+	if !strings.Contains(errs, "llGetListLerngth: undefined") {
+		t.Fatalf("the typo must still be refused without --pp:\n%s", errs)
+	}
+	if strings.Contains(errs, "--pp does not type-check") ||
+		strings.Contains(errs, "failed to re-parse") {
+		t.Errorf("a translating compile caught this in the front end and must say "+
+			"so plainly, with no re-parse wording at all:\n%s", errs)
 	}
 }
 

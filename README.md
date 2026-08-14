@@ -1800,6 +1800,17 @@ The position is a line in *your* source, not in the generated text: the guard
 re-emits the program annotated with each statement's origin to work out which
 line produced the fault.  Any such message is a bug in elslc.  Please report it.
 
+That attribution is kept only when it reproduces the failure -- the annotated
+re-parse is not the text elslc emitted, and an error only *it* can produce would
+name a construct that is perfectly correct.  When it does not reproduce it, the
+message is unchanged and the position falls back to a line in the generated
+text, with a note saying so:
+
+```
+myscript.lsl:0:0 E7043: internal error: source attribution failed, so the
+position reported above is in the generated code and not in your source: ...
+```
+
 Keep it on permanently by putting `.pragma += verify-output` in your `.elslrc`.
 
 It is **off by default**, and the reason is worth stating.  The guard checks the
@@ -1815,8 +1826,17 @@ the output is the input, reformatted, and the guard is what checks that promise.
 Without it a construct the pretty-printer cannot render is dropped or mangled
 and the compile still reports success, which is worse than any false positive.
 Note the consequence: `--pp` does not type-check its input, so if your script
-has an error the guard will find it in the output and report it as though elslc
-had put it there.
+has an error the guard is where you first meet it -- in the output, where elslc
+cannot tell your fault from its own.  It says so rather than guessing:
+
+```
+myscript.lsl:63:0 E1037: --pp does not type-check its input, so this is a fault
+in your script or in elslc; the emitted text does not compile: llGetListLerngth:
+undefined
+```
+
+Compile the same file without `--pp` to find out which: a fault in your script
+is reported there by the front end, in the ordinary way, at its real position.
 
 What it does and does not tell you:
 
