@@ -233,6 +233,13 @@ assertions.
 
 ### The return temp: one migratable slot per DISTINCT RETURN TYPE (C60, 2026-08-12)
 
+> **Scope, added 2026-08-13.**  Everything in this section was measured with
+> BUILT-IN callees.  The term is **measured at ZERO for a call to a USER
+> function** -- see "Measured at zero for USER calls" below.  `cilCostCtx.retTypes`
+> still charges both kinds; that forward over-charge is filed separately.  What
+> the measurement settles here is that no pass may CREDIT the term back for a
+> user call, which is what C81 briefly did.
+
 After the spill fit the model's residual against world was no longer structural,
 but it was uniformly NEGATIVE on one family of shapes: any method making a
 value-returning call read 13 to 59 bytes low, and the offset did not scale with
@@ -324,6 +331,57 @@ frame the same way) and on `autoCallerAccounting`, which has charged
 `localMigCost(f.Return)` for the result temp of an inlined value-returning user
 function since the 2026-08-08 N-sweep.
 
+**That last inference is WRONG.**  It was tested on 2026-08-13 and the term is
+zero for a user call; see the next section.  The rest of this section stands --
+it is measured, on built-ins.
+
+### Measured at ZERO for USER calls (2026-08-13, refuting C81's credits)
+
+The caveat above -- "the probes used built-ins only" -- was the one part of C60
+that had never been on an instrument.  It has now been, and it does not survive.
+
+A 96-method multi-baseline probe, with an independent `autobench` cross-check:
+
+    (I1 - V1) = 1024      (I2 - I1) = 5120      (V2 - V1) = 4096
+
+    D = 1024 - (5120 - 4096) = 0   over 96 methods = 0.0 bytes per method
+
+**A user-function call that returns a value carries NO per-method migratable
+temp.**  Byte-exact zero; the same whether the result is discarded or consumed,
+and the same for integer and for float.
+
+Independently, on `autobench`: `f0(); f0();` = 398, `f1(); f1();` = 422, and the
+MIXED `f0(); f1();` = 410 -- the exact average of the two.  A per-method term for
+a second distinct return type would have put the mixed shape above the average,
+and it is not above it.
+
+The null is not the instrument failing to resolve a slot.  Positive control on
+the same rig: adding `integer x` to a method costs +45, so it separates a 37-45
+byte slot cleanly.
+
+**What this refutes.**  C81 added two credits to `autoCallerAccounting` on the
+reasoning that a destination stops holding the C60 temp once the `f()` calls that
+supplied it are inlined away: one on the migrating branch (gated on
+`!otherRets[f.Return]`), one on the `fLeaf && others == 0` branch.  Both are
+REVERTED.  Their own gate is what makes the refutation exact: they fired only
+when neither the destination's other calls nor `f`'s body supplied the type --
+that is, only when the destination's sole source of it was the user call `f()`,
+which is precisely the case measured at zero.  And inlining only ever removes
+user calls.  The credits fired exactly where the term does not exist.
+
+`autoCallerAccounting` also charged `localMigCost(f.Return)` per site since the
+2026-08-08 N-sweep, but that is a DIFFERENT object and is unaffected: it pays for
+the `integer _v_3;` local `autoInlineOne` declares, a real LSL variable in the
+emitted text, not a CIL temp.  C81's third item -- charging it only where that
+variable is actually declared -- stands, and rests on nothing measured in world.
+
+**Not fixed here: the forward charge.**  `cilCostCtx.retTypes` still charges the
+term for user calls as well as built-ins, so `RuntimeBytes` over-states any
+method that calls a user function.  Correcting it is a recalibration with its own
+exposure (the residual tables above, `cilcost_calib_test.go`) and is filed
+separately.  The narrow rule this section establishes is: **no pass may credit
+the return temp back for a user call.**
+
 ### The moved calls take their temps with them (C80, 2026-08-12)
 
 C60 charges the temps to the method whose body makes the calls.  Inlining moves
@@ -388,19 +446,82 @@ the tree and with the pragmas its mode column names, `-P show-inlines`):
     rules the latter out.
 
 **Still not modelled, and it points the other way.**  Three destination-side
-effects of the same term remain unaccounted, all of them making inlining look
-DEARER than it is, so they do not cancel the fix and none of them can turn a keep
-into an inline:
+effects of the same term remained unaccounted, all of them making inlining look
+DEARER than it is, so they did not cancel the fix and none of them could turn a
+keep into an inline.  C81 took all three; one of them survived.  See below.
 
-  * when the destination's only call of `f.Return`'s type was `f()` itself, and
-    `f`'s body brings no call of that type back, the destination stops needing
-    that temp -- an uncharged credit of one slot.
-  * the `fLeaf && others == 0` branch credits the destination its migration base
-    and its own local slots when it stops migrating, but not the return temps it
-    also stops holding.
-  * the per-site `__result` charge is levied even where `autoInlineOne` takes the
-    simple substitution path (a single `return expr` body) and declares no
-    `__result` at all.
+### C81 (2026-08-13): one of the three was real
+
+Two of the three were credits for the C60 return temp, and both were **tried and
+REVERTED**: they credited `localMigCost(f.Return)` back to a destination on the
+reasoning that it stops holding the temp its `f()` calls supplied -- once on the
+migrating branch (gated on `!otherRets[f.Return]`) and once on the
+`fLeaf && others == 0` branch, where `MigLocalBytes` had never covered the temps.
+The reasoning was sound given C60 as written; C60 as written was wrong about user
+calls.  The measurement, the numbers and why the credits' own gate made the
+refutation exact are in "Measured at ZERO for USER calls" above.  They are gone
+from `autoCallerAccounting` and the two tests that pinned them
+(`TestAutoInlineStopsHoldingReturnTemp`,
+`TestCILReturnTempGoesWithTheLastCallOfItsType`) are gone with them.
+
+Worth recording as a method note: both credits were shipped for review with the
+verdict "only `llGetUsedMemory` in world can confirm this", the local test
+asserting nothing more than agreement with `cilCallableCost`.  The probe was run
+and it said zero.  Agreement with a cost function is not evidence about the
+world, and labelling it as such is what let the probe happen instead of the term
+quietly compounding.
+
+The third item is not about C60 temps at all, and it stands.  The per-site
+`__result` charge -- the
+`localMigCost(f.Return)` `slotCharge` has levied at every site since the
+2026-08-08 N-sweep -- pays for the `integer _v_3;` local `autoInlineOne`
+declares in the destination's own scope.  `autoInlineOne` has two strategies,
+and only the general one declares it: for a body that is exactly one
+`return expr;`, with no argument temp to prepend, it substitutes the return
+expression where the call stood and declares nothing.  Charging that site was
+charging for a variable the compiler never emits, which is not an approximation
+-- `TestAutoInlineNoResultVarEmitted` reads the emitted text and there is no
+`_v_N` in it.
+
+C80 left it because predicting the strategy couples the accounting to
+`autoInlineOne`'s guards.  The coupling is real, and the measurement says it
+pays: with `-P auto-inline` forced over the 341-file corpus, 305 of the 1035
+value-returning inline expansions take the substitution path.  `siteSimple`
+mirrors those guards, and mirrors them ASYMMETRICALLY -- it tests all of
+`autoInlineOne`'s `needsTemp` conditions, including the float-narrowing and
+field-base ones that `siteSlots` still leaves uncharged, because predicting
+"general" wrongly only keeps the old conservative charge while predicting
+"simple" wrongly would drop a slot that really exists.
+
+**Direction, and what it moved.**  The change only reduces `slotCharge`, so on a
+fixed tree no decision can flip inline -> keep.  Over the 341 compiling corpus
+entries (`MANIFEST.tsv`, `--norc`, each with the pragmas its mode column names),
+measured with the two reverted credits OUT:
+
+  * under the files' own pragmas, NO decision changes and no compiled output
+    changes.  Only two corpus files carry `#pragma auto-inline` at all, both
+    `Magic/Backdrop/HUD Menu Exp*.elsl`, and `findPaletteSize` -- the decision
+    C60 and C80 each moved -- stays kept, on a margin of -33 this term does not
+    touch (its body is not a one-liner).
+  * forcing `-P auto-inline`, 4 decisions turn from keep to inline and NONE turns
+    the other way.  All four are `v2s` -- `return "v" + (string)(v / 1000) + "."
+    + (string)(v % 1000);` -- in the four near-identical `Upgrade Script` files,
+    exactly the one-statement shape this term is about, going -210 -> +106.
+    Forcing `-P auto-inline,merge-vars,shrink-names` moves the same 4.
+  * emitted TEXT grows in those 4 files by 322 bytes each (302 under
+    merge-vars/shrink-names), which is what trading a definition for N copies of
+    a body does and is not the quantity this model predicts.
+
+For the record, the two reverted credits moved 5 further decisions on the same
+corpus -- `Clamp_1` in `Magic Lightboard.elsl` (-3 -> +37 on the migrating-branch
+credit alone) and `sha2int` in the four `Upgrade Script` files (-567 -> +285 on
+74 bytes of credit).  All five are back to keep.
+
+**What is verifiable here.**  Whether `autoInlineOne` declares a `_v_N` is a fact
+about elslc's own output, so this term needs no in-world measurement at all:
+`TestAutoInlineNoResultVarEmitted` compiles both shapes and reads the emitted
+text.  That is the whole difference between this item and the two beside it,
+which rested on a heap-model inference and did not survive the instrument.
 
 ## Marginal vs absolute: what RuntimeBytes deliberately does NOT include
 

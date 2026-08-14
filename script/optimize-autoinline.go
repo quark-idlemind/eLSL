@@ -765,6 +765,13 @@ func (s *Script) shouldAutoInline(f *Function, n int) bool {
 // (the tail-position gate can leave sites uninlined).  Callers whose other
 // calls are to functions that will themselves be inlined are not credited --
 // that would need a fixpoint over the whole candidate set.
+//
+// NOT credited: the C60 return temp a destination might be thought to stop
+// holding once the f() calls that supplied it are gone.  C81 added that credit
+// on both branches and it was REFUTED in world: a USER call that returns a
+// value carries no per-method migratable temp at all (0.0 bytes/method over 96
+// methods), so there is nothing there to give back.  See
+// Documentation/CILCostModel.md, "Measured at zero for USER calls".
 func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, credit int) {
 	fLeaf := !cost.HasCalls && !cost.HasLoop && !changesState(f)
 
@@ -789,10 +796,6 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 	for _, t := range ctx.locals {
 		localSlots += localMigCost(t)
 	}
-	slots := 0
-	if f.Return != 0 {
-		slots += localMigCost(f.Return)
-	}
 	// Parameters add a slot only at sites where the expansion makes an
 	// argument temp.  Mirror the dominant needsTemp conditions from
 	// autoInlineOne per (param, argument) pair below; the two rarer ones
@@ -803,15 +806,68 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 	if f.Body != nil {
 		bodyWrites, bodySECall = autoBodyWriteNames(f.Body)
 	}
+	needsTempCharged := func(p *Variable, arg Expression) bool {
+		return autoHasSideEffect(arg) || autoArgStaleAfterBody(arg, bodyWrites, bodySECall) ||
+			(f.Body != nil && autoParamIsWritten(p, f.Body))
+	}
+	// autoSimpleSubstBody is f's half of "will this site take autoInlineOne's
+	// simple substitution path?"; siteSimple below adds the per-site half.
+	// See siteSlots for why the question is asked at all.
+	simpleRet := autoSimpleSubstBody(f)
+	siteSimple := func(c *Call) bool {
+		if simpleRet == nil {
+			return false
+		}
+		// The float guard autoInlineOne applies to the same body (D46): a
+		// float return that is not already narrow falls through to the general
+		// strategy, whose __result variable restores the narrowing store.
+		if f.Return == FLOAT && !floatSubstSafe(simpleRet.Expr) && !floatConsumerNarrows(c) {
+			return false
+		}
+		// Any argument temp puts a statement in front of the body, so
+		// `len(body.Statements) == 1` fails and the general strategy runs.
+		// ALL of autoInlineOne's needsTemp conditions are tested here, not
+		// just the three that are charged above: over-predicting "general"
+		// only keeps the old charge, while over-predicting "simple" would
+		// drop a slot that really exists.  (autoArgCaptured is not among
+		// them: a one-statement `return' body declares no local, so its
+		// localNames set is empty and it can never fire.)
+		for i, p := range f.Parameters {
+			if i >= len(c.Parameters) {
+				return false // arity mismatch -- keep the conservative charge
+			}
+			arg := c.Parameters[i]
+			if needsTempCharged(p, arg) ||
+				(p.GetType() == FLOAT && !floatSubstSafe(arg)) ||
+				(f.Body != nil && autoParamIsFieldBase(p, f.Body) && autoArgFoldsToLiteral(arg)) {
+				return false
+			}
+		}
+		return true
+	}
+	// siteSlots is the migration cost of the slots one inlined copy adds to its
+	// destination frame at call site c: the __result variable and any argument
+	// temp the expansion makes.
+	//
+	// The __result variable is charged only where autoInlineOne will actually
+	// declare one.  Its simple substitution path -- a body that is exactly one
+	// `return expr;`, with no argument temp to prepend -- replaces the call with
+	// the return expression and declares no `_v_N` at all, so charging it there
+	// is charging for a variable the compiler never emits.  C80 left the charge
+	// unconditional because predicting the strategy couples the accounting to
+	// autoInlineOne's guards; the corpus says the coupling pays, since 305 of the
+	// 1035 value-returning inline sites under a forced `-P auto-inline` take that
+	// path (C81).
 	siteSlots := func(c *Call) int {
-		extra := slots
+		extra := 0
+		if f.Return != 0 && !siteSimple(c) {
+			extra += localMigCost(f.Return)
+		}
 		for i, p := range f.Parameters {
 			if i >= len(c.Parameters) {
 				break
 			}
-			arg := c.Parameters[i]
-			if autoHasSideEffect(arg) || autoArgStaleAfterBody(arg, bodyWrites, bodySECall) ||
-				(f.Body != nil && autoParamIsWritten(p, f.Body)) {
+			if needsTempCharged(p, c.Parameters[i]) {
 				extra += localMigCost(p.GetType())
 			}
 		}
@@ -886,6 +942,10 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 			for _, p := range params {
 				credit += localMigCost(p.GetType())
 			}
+			// Nothing further.  The frame this caller stops saving does hold
+			// C60 return temps that MigLocalBytes never counted -- but with
+			// others == 0 every call it makes is to f, a USER call, and those
+			// were measured to carry no temp (see the function comment).
 			return
 		}
 		// Destination keeps migrating: every copy's slots are charged,
@@ -938,6 +998,34 @@ func (s *Script) autoCallerAccounting(f *Function, cost CILCost) (slotCharge, cr
 func (s *Script) autoDemigrationCredit(f *Function) int {
 	_, credit := s.autoCallerAccounting(f, CILFunctionCost(s, f))
 	return credit
+}
+
+// autoSimpleSubstBody returns the single `return expr;` statement that makes f
+// a candidate for autoInlineOne's simple substitution path, or nil when f's body
+// is not of that shape.
+//
+// It mirrors autoInlineOne's own test -- `returnCount == 1 && len(body.Statements)
+// == 1` on a *Return -- with the two differences that follow from being asked
+// BEFORE the expansion rather than during it:
+//
+//   - autoInlineOne asks it of the CLONED body, after any argument temps have
+//     been prepended.  A prepended temp is what makes len != 1, so the per-site
+//     half of the question ("does any argument need a temp here?") is asked at
+//     the call site, in siteSimple.
+//   - returnCount is not counted separately: a *Return holds an expression, so
+//     a body of one *Return statement contains exactly one return.
+//
+// The remaining guard -- the float-narrowing fall-through -- is also per site,
+// because floatConsumerNarrows depends on what consumes the call.
+func autoSimpleSubstBody(f *Function) *Return {
+	if f == nil || f.Return == 0 || f.Body == nil || len(f.Body.Statements) != 1 {
+		return nil
+	}
+	r, ok := f.Body.Statements[0].(*Return)
+	if !ok || r.Expr == nil {
+		return nil
+	}
+	return r
 }
 
 // autoIsRecursive reports whether f directly calls itself.

@@ -1259,3 +1259,51 @@ with no 5th-slot break.
 slots 0-3, 2 for 4+); params use a flat 2-byte load and contribute migration the
 same as locals when HasCalls.  The estimator matches autobench within the
 measurement margin and lslcomp byte-exactly.
+
+---
+
+### Round `bench-ret-`: does a USER call's return value take a migratable slot?  (2026-08-13)
+
+**No.  Zero bytes, byte-exact.**  The term C60 measured is real for a BUILT-IN
+callee and does not exist for a user function.
+
+Four multi-baseline scripts, 96 destination methods each, absolute
+`llGetUsedMemory`.  `f0()`/`f1()` are textually identical but for the return
+type, so the callee difference is a constant rather than an x96 term:
+
+    bench-ret-v1  37668   96 methods, one void user call each
+    bench-ret-v2  41764   two void user calls
+    bench-ret-i1  38692   one int-returning user call, result discarded
+    bench-ret-i2  43812   two
+    bench-ret-f1  38692   float, one          (empty-script reference: 3364)
+    bench-ret-f2  43812   float, two
+
+The per-call cost cancels, which is the point of the four-script shape -- the
+obvious "one call versus no call" probe is circular, since it needs the very cost
+model under test to subtract the call:
+
+    D = (i1-v1) - [(i2-i1) - (v2-v1)] = 1024 - (5120-4096) = 0
+      = 0.0 bytes per method.  Predicted if real: 96 x 37 = 3552.
+
+Every reading is `292 + 512k`; deltas are exact multiples of 512.
+
+**Cross-check on a second instrument** (`autobench`, byte-exact per copy), which
+agreed with the multi-baseline where they overlap:
+
+    f0();f0();  398      f1();f1();  422      f0();f1();  410  <- exact average
+    f1();f3();  418  <- likewise (int + string)
+
+A per-method term would have put the mixed shapes ABOVE the average.
+
+**Positive control**: adding `integer x` costs +45 (443 vs 398) on the same rig,
+so it resolves a 37-45 byte slot cleanly.  The null is not insensitivity.
+
+**And the law is not "per distinct return type" even for built-ins.**  A second
+distinct type adds ~21, not ~40 (C60's own `ik` row shows the same halving: 408
+measured against the 432 its fit predicts).  Not per distinct callee either --
+`llGetFreeMemory` + `llGetUsedMemory` = 0.  And user-int + builtin-int, the SAME
+type, costs +20.5, which no per-return-type rule can produce.  Something real is
+keyed on the MIX of call classes; it is not the term the model charges.
+
+Consequence: C81's two credits were reverted on this measurement, and the
+forward charge is filed as C87.  See `Documentation/CILCostModel.md`.

@@ -1143,6 +1143,41 @@ literal cost what one costs, so a pass that rewrites a shared literal into two
 different ones -- or that declines to unify two equal ones -- is trading 2 bytes
 per character.
 
+### A charge that names an emitted variable must be predicted asymmetrically (C81)
+
+`autoCallerAccounting`'s per-site `__result` charge pays for a REAL LSL local --
+the `integer _v_3;` `autoInlineOne` declares in the destination's own scope --
+and `autoInlineOne` has two strategies, only one of which declares it.  Charging
+it on the simple substitution path (a body that is exactly one `return expr;`,
+with no argument temp to prepend) was charging for a variable that is never
+emitted; `siteSimple` now predicts the strategy so the charge follows it.
+
+Keep this charge distinct from the C60 CIL return temp, which is a different
+object with a different fate: the temp was measured at ZERO for a call to a user
+function on 2026-08-13, and two C81 credits built on it were reverted.  This one
+survives that measurement untouched, because a `_v_N` is a variable in the
+emitted LSL that anyone can read, not a slot inferred from a heap model.
+
+That is a real coupling: the accounting has to re-test guards that live in
+`autoInlineOne`, and they can drift apart.  The rule that makes drift safe is
+that the prediction is **asymmetric, in the direction of the general strategy**.
+`siteSimple` tests ALL of `autoInlineOne`'s `needsTemp` conditions -- including
+the float-narrowing and field-base ones that `siteSlots` still leaves uncharged
+-- and returns false on anything it cannot decide (an arity mismatch, a body it
+does not recognise).  Wrongly answering "general" only keeps the old, more
+conservative charge and can cost a marginal inline; wrongly answering "simple"
+drops a slot that really exists and can turn a keep into an inline the model
+does not support.  **A new `needsTemp` condition in `autoInlineOne`, or a new
+way for the simple path to be refused, must be mirrored into `siteSimple`; a
+new reason to take the simple path need not be.**
+
+Note also that a `siteSimple` site charges nothing at all, not merely one slot
+less: a one-statement `return' body declares no locals either, so `localSlots`
+is already zero and `shouldAutoInline`'s `C <= I && slotCharge == 0`
+always-inline shortcut becomes reachable for such wrappers.  This is not a
+correctness hazard -- inlining is behaviour-preserving on either answer -- but it
+means an error in `siteSimple` moves more than its own 37 bytes.
+
 ### Substituting a return expression into a for clause is per-element, not per-slot
 
 `autoSubstituteExpr` handles the simple inline strategy: the callee body is a

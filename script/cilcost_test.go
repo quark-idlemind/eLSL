@@ -13,6 +13,7 @@ package script
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -402,6 +403,9 @@ default { state_entry() { llOwnerSay((string)(f1(1) + f2(2))); } }
 	}
 	// f1 and f2 each free the migration base plus one param and one local
 	// slot; state_entry also calls llOwnerSay, so it is not credited.
+	// Nothing is credited for the return temp of the u4() call each frame
+	// stops making: a user call carries none (see TestAutoDemigrationCredit's
+	// second half and Documentation/CILCostModel.md).
 	want := 2 * (cilMigrationBase + 2*localMigCost(INTEGER))
 	if got := s.autoDemigrationCredit(f); got != want {
 		t.Errorf("autoDemigrationCredit(u4): got %d, want %d", got, want)
@@ -411,7 +415,15 @@ default { state_entry() { llOwnerSay((string)(f1(1) + f2(2))); } }
 	}
 
 	// Negative: a caller with any other call keeps migrating, so a helper
-	// whose callers all have other calls earns no credit.
+	// whose callers all have other calls earns no credit at all.
+	//
+	// Zero, not one slot.  C81 credited localMigCost(f.Return) here on the
+	// reasoning that f1 stops holding the C60 return temp its u4() call
+	// supplied.  Refuted in world: a USER call that returns a value carries
+	// no per-method migratable temp (0.0 bytes/method over 96 methods, and
+	// autobench's f0/f1 mix lands on the exact average), so f1 was never
+	// holding one to lose.  C60's own measurements were all built-ins; the
+	// extension to user calls was inferred.  Keep this at 0.
 	src2 := `
 integer u4(integer p) { ` + body + ` }
 integer f1(integer p) { integer x = u4(p) + 5; llOwnerSay("x"); return x * 3; }
@@ -424,6 +436,109 @@ default { state_entry() { llOwnerSay((string)f1(1)); } }
 	}
 	if got := s2.autoDemigrationCredit(f2); got != 0 {
 		t.Errorf("autoDemigrationCredit(u4, caller has other calls): got %d, want 0", got)
+	}
+}
+
+// TestAutoInlineResultTempOnlyWhereDeclared pins the third C81 credit: the
+// per-site __result charge is levied only where autoInlineOne actually declares
+// a `_v_N` local.
+//
+// Its simple substitution path -- a body that is exactly one `return expr;`,
+// with no argument temp to prepend -- replaces the call with the return
+// expression itself and declares nothing.  Charging that site for a variable
+// the compiler never emits is not a modelling approximation, it is a charge for
+// something that is not there; TestAutoInlineNoResultVarEmitted below is the
+// corresponding statement about the emitted text.
+func TestAutoInlineResultTempOnlyWhereDeclared(t *testing.T) {
+	charge := func(name, callee, event string) int {
+		t.Helper()
+		s := cilParseScript(t, callee+"\ndefault { state_entry() {\n"+event+"\n} }\n")
+		f := cilFindFunction(s, name)
+		if f == nil {
+			t.Fatalf("function %s not found", name)
+		}
+		slotCharge, _ := s.autoCallerAccounting(f, CILFunctionCost(s, f))
+		return slotCharge
+	}
+	intTemp := localMigCost(INTEGER)
+
+	// One-statement body, constant argument: substituted in place, no local
+	// of any kind lands in the destination.
+	one := `integer one(integer p) { return p * 3 + 11; }`
+	if got := charge("one", one, `llOwnerSay((string)one(2));`); got != 0 {
+		t.Errorf("simple substitution site: got %d, want 0", got)
+	}
+	// Same body, but the argument has a side effect, so autoInlineOne
+	// prepends a temp declaration -- which makes the body more than one
+	// statement and sends it down the general strategy, __result and all.
+	// (__result plus the argument temp.  No C80 charge: the llGetFreeMemory
+	// call is the destination's own, not one the copy brings in.)
+	if got, want := charge("one", one, `llOwnerSay((string)one(llGetFreeMemory()));`),
+		2*intTemp; got != want {
+		t.Errorf("side-effecting argument: got %d, want %d", got, want)
+	}
+	// Same body shape, but the parameter is written, so it needs a temp at
+	// every site however simple the argument.
+	wr := `integer wr(integer p) { return p++ * 3; }`
+	if got, want := charge("wr", wr, `llOwnerSay((string)wr(2));`), 2*intTemp; got != want {
+		t.Errorf("written parameter: got %d, want %d", got, want)
+	}
+	// Two statements: not the simple path, so the __result is real.  The
+	// body's local is charged beside it.
+	two := `integer two(integer p) { integer t = p * 3; return t + 11; }`
+	if got, want := charge("two", two, `llOwnerSay((string)two(2));`), 2*intTemp; got != want {
+		t.Errorf("two-statement body: got %d, want %d", got, want)
+	}
+	// A float one-liner whose return expression is not already narrow falls
+	// through to the general strategy so the __result restores D46's
+	// narrowing store -- unless the consumer narrows it anyway.
+	fl := `float fl(float p) { return p * 1.5 + 0.25; }`
+	if got, want := charge("fl", fl, `float g = 2.0; llOwnerSay((string)(fl(g) * 3.0));`),
+		localMigCost(FLOAT); got != want {
+		t.Errorf("wide float return: got %d, want %d", got, want)
+	}
+	if got := charge("fl", fl, `float g = 2.0; float h = fl(g); llOwnerSay((string)h);`); got != 0 {
+		t.Errorf("float return stored straight into a float local: got %d, want 0", got)
+	}
+}
+
+// TestAutoInlineNoResultVarEmitted is the evidence behind the third C81 credit,
+// stated about what the compiler EMITS rather than about what it costs: a
+// one-statement `return expr;` callee inlines with no result variable in the
+// output, so the per-site __result charge had nothing to pay for.  A callee that
+// needs the general strategy emits one, which is what the charge is for.
+func TestAutoInlineNoResultVarEmitted(t *testing.T) {
+	compile := func(src string) string {
+		t.Helper()
+		p := New(nil)
+		p.Pragmas = []string{"auto-inline"}
+		var out bytes.Buffer
+		r := p.Parse(&out, "test.lsl", []byte(src))
+		if len(r.Errors) > 0 {
+			t.Fatalf("Parse errors: %v", r.Errors)
+		}
+		if r.Script == nil {
+			t.Fatal("nil script")
+		}
+		return r.Script.String()
+	}
+	// A non-constant argument, so nothing folds the expansion away.
+	simple := compile(`
+integer one(integer p) { return p * 3 + 11; }
+default { state_entry() { integer n = llGetFreeMemory(); llOwnerSay((string)one(n)); } }
+`)
+	if strings.Contains(simple, "_v_") {
+		t.Errorf("simple substitution emitted a result variable:\n%s", simple)
+	}
+	if strings.Contains(simple, "one(") {
+		t.Errorf("one() was not inlined, so the case proves nothing:\n%s", simple)
+	}
+	general := compile(`
+integer two(integer p) { if (p > 3) { return p * 3; } return p + 11; }
+default { state_entry() { integer n = llGetFreeMemory(); llOwnerSay((string)two(n)); } }
+`)
+	if !strings.Contains(general, "_v_") {
+		t.Errorf("general strategy emitted no result variable:\n%s", general)
 	}
 }
 

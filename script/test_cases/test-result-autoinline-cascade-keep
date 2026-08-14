@@ -7,6 +7,14 @@ INPUT:
 	// big() has a large body and no locals/calls (so a small definition cost),
 	// so at 1 copy it would be inlined but at 3 effective copies keeping it as a
 	// function is cheaper.  Before the cascade fix, big() was inlined (3 copies).
+	//
+	// The margin is thin and got thinner: C81 stopped charging a __result
+	// variable the simple substitution path never declares, which is worth 37
+	// bytes here and leaves the keep decision winning by 20 (229 against 249 at
+	// 3 effective copies; at 1 copy it inlines by 146).  If a later model change
+	// spends that 20, resize the body rather than accepting the new output --
+	// once big() inlines at 3 copies too, this case no longer distinguishes a
+	// cascade-aware n from a direct one and is testing nothing.
 	integer big(integer x) {
 	    return (x + 1) * (x + 2) + (x + 3) * (x + 4) + (x + 5) * (x + 6) + (x + 7) * (x + 8)
 	         + (x + 9) * (x + 10) + (x + 11) * (x + 12) + (x + 13) * (x + 14) + (x + 15) * (x + 16);
