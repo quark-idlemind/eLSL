@@ -125,8 +125,9 @@ func (p *LSLParse) Parse(output io.Writer, path string, input []byte) Result {
 // code is standard LSL by construction, so a re-parse failure means elslc
 // miscompiled the input; such failures are surfaced as fatal errors on r so
 // callers report them exactly like any other error.  Under #pragma pretty-print
-// the output is eLSL rather than standard LSL and the re-parse adopts the
-// input's own language instead -- see adoptLanguage.
+// the output is neither -- it is eLSL, and it is not the optimizer's -- so the
+// re-parse adopts the input's own language and drops both pragmas; see
+// adoptLanguage and ppOutput.
 //
 // Verification is skipped when the primary parse already failed (there is no
 // trustworthy output to check).  The re-parse drives the lexer directly rather
@@ -258,7 +259,14 @@ func (x *yyLex) locate(path string, s *Script, failed []Error) (located, notes [
 // so the only thing lost is a position that was already wrong, and the only
 // thing gained is that it is honestly wrong.
 func attribute(lex *yyLex, from *yyLex, failed []Error) (located, notes []Error) {
-	lex.pragma("no-optimize")
+	// The same mode the plain re-parse used, for the same reasons (ppOutput) and
+	// for one more that is this function's alone: an attribution is kept only if
+	// it REPRODUCES that re-parse's diagnostics, so a mode it did not use is a
+	// mode in which it cannot reproduce anything.  Checked here rather than
+	// inherited because the two runs are configured independently.
+	if !ppOutput(from) {
+		lex.pragma("no-optimize")
+	}
 	lex.adoptEvents(from)
 
 	// A panic costs only the attribution: the caller reports the generated-text
@@ -415,7 +423,7 @@ func withoutPositions(msg string) string {
 // apart: it never checked the input, so it cannot say whether the output is
 // wrong because the input was.
 func reparseFailurePrefix(from *yyLex) string {
-	if from != nil && from.pragmas["pretty-print"] {
+	if ppOutput(from) {
 		return "--pp does not type-check its input, so this is a fault in your " +
 			"script or in elslc; the emitted text does not compile: "
 	}
@@ -516,7 +524,9 @@ func (s *Script) VerifyOutput(path string, src []byte) []Error {
 //
 // "As standard LSL" holds for every compile that translates.  The one that does
 // not is #pragma pretty-print, whose output is still eLSL; there the re-parse
-// adopts the originating lexer's language instead -- see adoptLanguage.
+// adopts the originating lexer's language instead -- see adoptLanguage -- and
+// runs the whole pipeline rather than the front end alone, because that text is
+// the user's program and not the optimizer's output -- see ppOutput.
 //
 // The grammar parse alone is NOT enough, and believing it was is what let a
 // script that calls an undefined function ship at exit 0.  A diagnostic reaches
@@ -536,7 +546,8 @@ func (s *Script) VerifyOutput(path string, src []byte) []Error {
 //     is absent, Optimize().  The pragma is set here, so the OPTIMIZER never
 //     runs on optimizer output; the guard checks the emitted program with the
 //     front end, it does not re-run the machinery under test.  Nothing on this
-//     path calls Parse or verify.
+//     path calls Parse or verify.  The one text that is not optimizer output is
+//     --pp's, and it is not checked under the pragma -- see ppOutput.
 //
 //   - No double reporting.  Every diagnostic path sets lex.fatal (yySymType.Errorf,
 //     yyLex.Errorf, yyLex.Error all do), and verify runs only when !r.Fatal --
@@ -572,16 +583,79 @@ func (x *yyLex) reparse(path string, src []byte) []Error {
 	return recheck(lex, x)
 }
 
+// ppOutput reports whether the text being re-checked came out of a #pragma
+// pretty-print compile, i.e. whether it is the user's own program reformatted
+// rather than something elslc lowered.  Three parts of the guard turn on that
+// one question -- which LANGUAGE to judge the text as (recheck ->
+// adoptLanguage), in which OPTIMIZATION MODE to judge it (recheck and
+// attribute), and WHOSE FAULT a failure may be (reparseFailurePrefix) -- and all
+// three want the same answer, so they ask it once, here.
+//
+// # Why --pp output is not re-checked under "no-optimize" (C86)
+//
+// Every other compile hands the guard OPTIMIZER OUTPUT, and there "no-optimize"
+// is not a judgement about the program but a rule about the guard: it must not
+// re-run the machinery it is checking.  --pp emits no optimizer output at all --
+// it returns before Translate -- so that rule has nothing to say about this text,
+// and forcing the pragma on it silently re-checks the user's program in a mode
+// they never asked for and would never compile in.
+//
+// That is not a cosmetic difference of mode.  eLSL has constructs whose lowering
+// lives in the OPTIMIZER, so a program can be valid and yet not compile under
+// --noopt:
+//
+//	$stencil S(float .t, string .n) { integer .f() { return .t && .n; } }
+//	S(A, 300.0, "x");
+//
+// SL's && is integer-only, so both operands need a coercion; LowerBoolBinops
+// supplies the string's and the constant fold supplies the float's, and with the
+// optimizer off the fold does not happen and the front end refuses the program
+// it produced -- "float && integer: invalid type combination".  $error is the
+// same shape more explicitly: it is an assertion the optimizer discharges, so
+// RejectErrorsNoOpt refuses it under the pragma outright (E4006).  In both cases
+// --pp printed its input faithfully, the guard compiled that text in the wrong
+// mode, and the user was told their script does not compile when it does.
+//
+// Two corpus scripts failed --pp that way (m/Vase_Script.lsl,
+// m/Compassette_Scanner.lsl), emitting nothing at all, and both now round-trip
+// byte-identically.  The E2005 arm has no corpus witness under the manifest's
+// include resolution -- it is reachable there only through a $stencil no corpus
+// script includes -- so the test above is its only guard.  Do not read that as
+// "rare": it is one `$stencil` argument away in any script that has one.
+//
+// So --pp's text is checked the way the program it prints will actually be
+// compiled: with the optimizer.  That is also the stronger contract -- "the
+// output compiles the way the input does" rather than "the output compiles with
+// half the pipeline".  It is not free: measured over the 341-script corpus a
+// --pp run costs about 8% more than it did, and 27% more on the largest single
+// script, which is the optimizer's own time on a program the guard now compiles
+// in full.  --pp is the one mode that already accepts a whole extra front end
+// for the guard (T21), and it is rare and explicit.
+//
+// It cannot instead adopt the originating lexer's setting, the way it adopts the
+// language: `pretty-print` implies `no-optimize` in pragma(), so every --pp
+// compile looks like a --noopt one and the flags are indistinguishable by the
+// time the guard runs.
+//
+// The re-check does still terminate, and for the same reason as before: the
+// inner compile's own guard (verifyGenerated) re-checks OPTIMIZER output, whose
+// lexer is not a pretty-printing one -- pragmas are directives and are not
+// emitted, so no --pp text can carry `pretty-print` back in -- and that
+// re-check therefore takes the "no-optimize" arm and stops.
+func ppOutput(from *yyLex) bool {
+	return from != nil && from.pragmas["pretty-print"]
+}
+
 // recheck is the body shared by both reparse entry points; see the comment on
 // LSLParse.reparse for why it runs the front end and not just the parse.
 func recheck(lex *yyLex, from *yyLex) (errs []Error) {
-	if from != nil && from.pragmas["pretty-print"] {
+	if ppOutput(from) {
 		lex.adoptLanguage(from)
 	} else {
 		lex.pragma("standard")
 		lex.adoptEvents(from)
+		lex.pragma("no-optimize")
 	}
-	lex.pragma("no-optimize")
 
 	defer func() {
 		if r := recover(); r != nil {

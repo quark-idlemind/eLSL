@@ -156,6 +156,125 @@ func TestReparsePrettyPrintUsesTheInputsLanguage(t *testing.T) {
 	}
 }
 
+// TestReparsePrettyPrintUsesTheInputsOptimization is the other half of the same
+// idea and is [[C86]]: the language was adopted from the input, the OPTIMIZATION
+// MODE was not.  The re-check forced "no-optimize" on every text it saw, which
+// is a rule about not re-running the optimizer on optimizer output -- and --pp
+// produces no optimizer output at all.  So a program whose lowering the OPTIMIZER
+// performs was printed faithfully, re-checked in a mode it was never compiled
+// in, and refused; eleven corpus scripts failed --pp outright, emitting nothing,
+// while compiling clean.
+//
+// Each case is asserted in three directions, because only the three together say
+// the mode is what changed:
+//
+//   - --pp SUCCEEDS, and its output still contains the construct, so the case is
+//     not vacuous and the printer is not being credited for dropping it.
+//   - the same source under --noopt FAILS with the diagnostic --pp used to
+//     report.  That is the premise, measured rather than asserted: it is what
+//     the forced pragma made the guard ask, and it is still the right answer to
+//     that question.
+//   - the same source compiles clean by DEFAULT.  That is what makes the --noopt
+//     refusal the wrong question to have asked.
+func TestReparsePrettyPrintUsesTheInputsOptimization(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// keep names out of the source so the two spellings cannot drift
+		src, contains, refusal string
+	}{
+		// A constant fold is what makes this legal: SL's && is integer-only, so
+		// both operands need a coercion.  LowerBoolBinops runs under
+		// "no-optimize" and supplies the string's ("x" != ""), nothing there
+		// supplies the float's, and the front end then refuses the tree the
+		// compiler itself produced.  With the optimizer on, 300.0 && ... folds
+		// before any check sees it.
+		{
+			name: "a fold the optimizer performs",
+			src: "$stencil S(float .t, string .n) {\n" +
+				"    integer .f() {\n" +
+				"        if (.t && .n) {\n" +
+				"            return 1;\n" +
+				"        }\n" +
+				"        return 0;\n" +
+				"    }\n" +
+				"}\n" +
+				"S(A, 300.0, \"x\");\n" +
+				"default { state_entry() { llOwnerSay((string)A.f()); } }\n",
+			contains: "$stencil S(",
+			refusal:  "float && integer: invalid type combination",
+		},
+		// The same shape stated outright: $error asserts that the optimizer
+		// elides the call, so RejectErrorsNoOpt refuses it under the pragma
+		// rather than let a raw $error( reach the output.  Under --pp there is
+		// no output to protect -- the text is the input -- and `unused` is
+		// elided by the compile that matters.
+		{
+			name: "an assertion the optimizer discharges",
+			src: "unused() {\n" +
+				"    $error(\"this call must not survive\");\n" +
+				"}\n" +
+				"default { state_entry() { llOwnerSay(\"hi\"); } }\n",
+			contains: "$error(",
+			refusal:  "$error requires optimization",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			pp := New(nil)
+			pp.Pragmas = []string{"enhanced", "pretty-print"}
+			r := pp.Parse(&out, "pp.elsl", []byte(tc.src))
+			if r.Fatal || len(r.Errors) != 0 {
+				t.Fatalf("--pp printed a program that compiles, so the guard must "+
+					"pass it, got: %v", r.Errors)
+			}
+			if emitted := r.Script.String(); !strings.Contains(emitted, tc.contains) {
+				t.Fatalf("--pp did not reproduce %q, so the case is vacuous:\n%s",
+					tc.contains, emitted)
+			}
+
+			// The premise: this IS what a no-optimize compile says, so the guard
+			// was reporting a real answer to the wrong question.
+			no := New(nil)
+			no.Pragmas = []string{"enhanced", "no-optimize"}
+			switch rn := no.Parse(io.Discard, "noopt.elsl", []byte(tc.src)); {
+			case len(rn.Errors) == 0:
+				t.Fatalf("--noopt no longer refuses this, so the test no longer "+
+					"stands for the mode the guard used to force:\n%s", tc.src)
+			case !strings.Contains(rn.Errors[0].Message, tc.refusal):
+				t.Fatalf("--noopt refused this for some other reason, so the case "+
+					"has stopped being about %q: %v", tc.refusal, rn.Errors[0])
+			}
+
+			// And the reason that question was wrong: compiled the way the user
+			// compiles it, the program is fine.
+			def := New(nil)
+			def.Pragmas = []string{"enhanced"}
+			if rd := def.Parse(io.Discard, "def.elsl", []byte(tc.src)); rd.Fatal || len(rd.Errors) != 0 {
+				t.Fatalf("the source must compile by default -- that is what makes "+
+					"the --noopt refusal the wrong question: %v", rd.Errors)
+			}
+		})
+	}
+}
+
+// TestPrettyPrintGuardStillChecksTheProgram is the negative control for the
+// above: dropping "no-optimize" from the --pp re-check must not drop the CHECK.
+// The guard's whole job under --pp is to refuse text that does not compile, and
+// an undefined call is the class it was extended to catch in the first place (a
+// pass reports it, not a grammar action).
+func TestPrettyPrintGuardStillChecksTheProgram(t *testing.T) {
+	p := New(nil)
+	p.Pragmas = []string{"pretty-print"}
+	var out bytes.Buffer
+	r := p.Parse(&out, "bogus.lsl", []byte("default { state_entry() { llBogusCall(1); } }\n"))
+	if !r.Fatal {
+		t.Fatal("an undefined call must still fail the --pp guard")
+	}
+	if len(r.Errors) == 0 || !strings.Contains(r.Errors[0].Message, "llBogusCall: undefined") {
+		t.Fatalf("the guard reported something other than the undefined call: %v", r.Errors)
+	}
+}
+
 // collidingScript compiles a script whose inner block declares an `x` that the
 // enclosing block declares too -- legal, because the inner one is scoped to its
 // braces -- and then UNWRAPS that block by hand, splicing its statements into

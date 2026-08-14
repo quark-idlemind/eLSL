@@ -260,6 +260,21 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **`--pp` no longer refuses a script over a lowering the optimizer performs**
+  (C86).  The guard that checks `--pp` output re-parsed it with `no-optimize`
+  forced on, as it does for every other compile -- where the rule exists so that
+  the optimizer never re-runs on its own output.  `--pp` does not translate, so
+  it produces no optimizer output and the rule bought nothing; what it cost was
+  the eLSL whose lowering IS the optimizer's.  A `$stencil` argument that a
+  constant fold makes well-typed came back as `E2005: float && integer: invalid
+  type combination`, and `$error`, which the optimizer is expected to elide, as
+  `E4006: $error requires optimization`.  Both name real answers to a question
+  the guard should not have asked: the scripts compile cleanly.  `--pp` now
+  re-checks its output the way that program is actually compiled, with the
+  optimizer.  Two of the 341 corpus scripts failed `--pp` outright that way --
+  exit 1, no output at all -- and both now pretty-print and recompile to the
+  same bytes as the source.
+
 - **A failed re-parse no longer names a construct that is correct** (T35).  When
   `#pragma verify-output` finds the emitted text invalid, it re-emits the program
   annotated with `#path`/`#line` directives and re-parses that, so the fault can

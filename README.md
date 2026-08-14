@@ -1838,6 +1838,16 @@ undefined
 Compile the same file without `--pp` to find out which: a fault in your script
 is reported there by the front end, in the ordinary way, at its real position.
 
+The `--pp` re-check compiles the emitted text the way you would compile it --
+with the optimizer.  Every other compile hands the guard the *optimizer's*
+output, which is re-checked with the front end alone so that the optimizer never
+runs on its own output; `--pp` does not translate, so there is no optimizer
+output to protect and that rule does not apply.  It matters because some eLSL is
+lowered by the optimizer rather than by the front end -- a `$stencil` argument
+that a constant fold makes well-typed, or a `$error` the optimizer is expected to
+elide -- so re-checking `--pp` output without it reported `E2005` or `E4006`
+against scripts that compile cleanly.
+
 What it does and does not tell you:
 
 - it answers "is this a legal program", never "is it the same program".  A fold

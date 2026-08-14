@@ -3136,7 +3136,8 @@ A compile can feed its own output back in and check it
 worth knowing exactly what it catches -- **and when it runs at all, because it
 is opt-in.**
 
-The re-parse runs with `standard` and `no-optimize`, and it runs **the parse
+The re-parse runs with `standard` and `no-optimize` (`--pp` is the exception to
+both -- see below), and it runs **the parse
 plus the whole front end**: `Translate()` and the semantic checks Translate
 performs under `no-optimize` -- `CheckUndefined`, `CheckLabels`,
 `CheckReturnTypes`, `CheckReturns`, `SetTypes`, `CheckStates`,
@@ -3170,6 +3171,27 @@ user's own `$len` back as an internal error.  Events are deliberately *not*
 adopted there: `adoptEvents` exists because a `$event` declaration cannot appear
 in lowered output, whereas under `--pp` it must, so adopting it would hide the
 fact that the emitter drops it.
+
+It is checked in its own OPTIMIZATION MODE for the same reason (C86).  The
+`no-optimize` the re-parse forces is not a judgement about the program: it is
+the rule that the guard must not re-run the optimizer on the optimizer's own
+output.  `--pp` emits none -- it returns before Translate -- so the rule has
+nothing to say about that text, and forcing the pragma on it re-checked the
+user's program in a mode they never compiled in.  eLSL has lowerings that live
+in the OPTIMIZER, so that is a difference in what compiles: a `$stencil` whose
+`float` argument only becomes well-typed once the fold has run (`E2005: float &&
+integer`), and `$error`, which `RejectErrorsNoOpt` refuses outright under the
+pragma (`E4006`).  Two corpus scripts failed `--pp` that way while compiling
+clean, emitting nothing at all, so the failure was total rather than cosmetic
+for them; the `E2005` arm has no corpus witness under the manifest's include
+resolution and is pinned only by
+`TestReparsePrettyPrintUsesTheInputsOptimization`.
+Both the plain re-parse and the attribution re-parse take the same arm --
+an attribution is kept only when it REPRODUCES the plain one's diagnostics, so a
+mode the plain one did not use is a mode in which it cannot.  The recursion
+argument still holds: pragmas are directives and are not emitted, so no `--pp`
+text can carry `pretty-print` back in, and the inner compile's own guard takes
+the `no-optimize` arm and stops.
 
 Because `--pp` skips Translate, the guard is also the first thing to check the
 INPUT at all, so what it finds may be the user's fault rather than elslc's and
