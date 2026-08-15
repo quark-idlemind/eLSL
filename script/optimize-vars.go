@@ -136,7 +136,18 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 					// Walk up to the block that is the scope of the variable.
 					// As we walk up check to see if we are referenced and if
 					// so we need to keep this assignment.
-					if p.VariableStatus(uid) == VReferenced {
+					//
+					// The question here is "can anything inside p read what
+					// this assignment stored", and VariableStatus cannot answer
+					// it: it is a SUMMARY that stops at the first touching
+					// statement, so an assignment at the top of a block masks
+					// every read below it.  `if (c) { i = 2; say(i); } else { i
+					// = 4; say(i); } i = 3;` reported VAssigned for the if and
+					// the walk deleted `i = 2` with say(i) live right after it
+					// (C92).  Ask the subtree directly instead; the assignment
+					// itself does not count, and neither does its own RHS,
+					// which goes away with it.
+					if referencesVar(p, uid, t) {
 						return true
 					}
 				}
@@ -162,6 +173,34 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 		}
 		return true
 	})
+}
+
+// referencesVar reports whether uid appears anywhere in n's subtree, ignoring
+// the subtree rooted at skip.
+//
+// This is the precise form of the question VariableStatus only summarizes: that
+// summary stops at the first statement that touches uid and reports ITS status,
+// which is the right answer for "does the code ahead overwrite uid before
+// reading it" and the wrong answer for "is uid read anywhere in here".  Callers
+// deciding whether a store is dead need the second one -- see the C92 comment at
+// the walk in elideAssignments.
+//
+// skip is the assignment under consideration.  Its whole subtree is excluded,
+// RHS included: a read there (as in `i = i + 1`) is consumed by the very store
+// being elided and disappears along with it.
+func referencesVar(n Node, uid UniqueID, skip Node) bool {
+	found := false
+	n.Walk(SelfFirst, nil, func(m Node, _ []Node, _ int) bool {
+		if found || m == skip {
+			return false
+		}
+		if lv, ok := m.(*LValue); ok && lv.Source != nil && lv.Source.Uid == uid {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
 }
 
 func (s *Script) elide(n Node, what string) {

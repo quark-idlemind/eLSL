@@ -1,0 +1,135 @@
+// C92: two ways ElideUnusedAssignments deleted a live store, both from reading
+// VariableStatus -- a SUMMARY that stops at the first statement touching the
+// variable -- as if it were a full liveness answer.
+//
+//  1. A for/while body may run ZERO times, so its "assigned" could not stand for
+//     "the code ahead overwrites this before reading it".
+//  2. An assignment at the top of any nested block masks every read below it, so
+//     the walk up to the declaring block never saw the reads it had to keep the
+//     store for.  Loops (via the back edge) and if/else both hit this.
+//
+// Every case below emitted code that dropped a live assignment before the fix;
+// two of them dropped the `list l =` declaration as well, once the read that
+// kept it went.
+//
+// Found 2026-08-15 in a user script (`for n, id = $egnar(agents)` losing its
+// `id = llList2Key(agents, n);`), reduced to plain LSL here: nothing about it
+// needs the eLSL range forms.
+
+NAME:	a loop-body assignment is live even when a later statement reassigns
+INPUT:
+	#pragma elide-assignments
+	default {
+	    state_entry() {
+	        list l = _new_list(["a", "b"]);
+	        string id;
+	        integer i;
+	        for (i = 0; i < 2; ++i) {
+	            id = llList2String(l, i);
+	            llOwnerSay(id);
+	        }
+	        id = "z";
+	        llOwnerSay(id);
+	    }
+	}
+RESULT:
+	a
+	b
+	z
+
+NAME:	a for body that may not run does not count as an assignment
+INPUT:
+	#pragma elide-assignments
+	default {
+	    state_entry() {
+	        list l = _new_list([]);
+	        string id;
+	        integer i;
+	        id = "owner";
+	        for (i = 0; i < llGetListLength(l); ++i) {
+	            id = llList2String(l, i);
+	        }
+	        llOwnerSay(id);
+	    }
+	}
+RESULT:
+	owner
+
+NAME:	a while body that may not run does not count as an assignment
+INPUT:
+	#pragma elide-assignments
+	default {
+	    state_entry() {
+	        list l = _new_list([]);
+	        string id;
+	        integer i;
+	        id = "owner";
+	        while (i < llGetListLength(l)) {
+	            id = llList2String(l, i);
+	            ++i;
+	        }
+	        llOwnerSay(id);
+	    }
+	}
+RESULT:
+	owner
+
+NAME:	a do-while body repeats, so its first assignment masks nothing
+INPUT:
+	#pragma elide-assignments
+	default {
+	    state_entry() {
+	        list l = _new_list(["a", "b"]);
+	        string id;
+	        integer i;
+	        do {
+	            id = llList2String(l, i);
+	            llOwnerSay(id);
+	            ++i;
+	        } while (i < 2);
+	        id = "z";
+	        llOwnerSay(id);
+	    }
+	}
+RESULT:
+	a
+	b
+	z
+
+NAME:	an if/else that assigns first still reads the value on both arms
+INPUT:
+	#pragma elide-assignments
+	default {
+	    state_entry() {
+	        integer c = _new_integer(1);
+	        integer i;
+	        if (c) {
+	            i = 2;
+	            llOwnerSay((string)i);
+	        } else {
+	            i = 4;
+	            llOwnerSay((string)i);
+	        }
+	        i = 3;
+	        llOwnerSay((string)i);
+	    }
+	}
+RESULT:
+	2
+	3
+
+NAME:	an induction variable set in the for initializer still reports assigned
+INPUT:
+	#pragma elide-assignments
+	default {
+	    state_entry() {
+	        integer i = _new_integer(7);
+	        integer total;
+	        for (i = 0; i < 3; ++i) {
+	            total += i;
+	        }
+	        llOwnerSay((string)total);
+	    }
+	}
+RESULT:
+	3

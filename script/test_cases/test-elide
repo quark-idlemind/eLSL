@@ -111,6 +111,11 @@ OUTPUT:
 		llOwnerSay((string)i); 
 	}
 
+// C92: `i = 2` is NOT dead.  The while body may run zero times, so the read
+// below it can still see the 2 -- this case used to expect `integer i;`, which
+// printed 0 for any j of 0.  The `= 1` initializer really is dead (i = 2
+// follows it unconditionally) and is still dropped, folding the 2 into the
+// declaration.
 NAME:	assignment-7
 INPUT:	foo
 	#pragma elide-assignments
@@ -127,7 +132,7 @@ INPUT:	foo
 OUTPUT:
 	foo() {
 	    integer j;
-	    integer i;
+	    integer i = 2;
 	    while (j) {
 	        i = 1;
 	    }

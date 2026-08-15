@@ -801,6 +801,13 @@ func (d *Do) String() string {
 	}
 	return b.String()
 }
+
+// A do-while body always runs, so unlike For and While it can report its body's
+// status verbatim: "assigned before any read" really does hold by the time the
+// loop is over.  The OTHER half of C92 -- a read the body's own first assignment
+// masks, fed again by the back edge -- is not a question this summary can
+// answer for any construct, and is settled by referencesVar in optimize-vars.go
+// instead.
 func (d *Do) variableStatus(uid UniqueID) VStatus {
 	if s := d.Body.VariableStatus(uid); s != VIgnored {
 		return s
@@ -1252,6 +1259,26 @@ func (f *For) String() string {
 	}
 	return b.String()
 }
+
+// A for or while body is CONDITIONAL: it may run zero times, so it cannot
+// report VAssigned or VPartial the way a straight-line block can.  Returning the
+// body's status verbatim -- what this used to do -- miscompiled this shape under
+// #pragma elide-assignments (C92):
+//
+//	id = llGetOwner();
+//	for (i = 0; i < llGetListLength(l); ++i) { id = llList2Key(l, i); }
+//	say(id);
+//
+// The loop answered VAssigned, so ElideUnusedAssignments read it as "the
+// following statements overwrite id before anyone reads it" and deleted the
+// first assignment.  With an empty list the loop never runs and say() then saw
+// NULL_KEY instead of the owner.
+//
+// Expr1 runs once before the loop and Expr2 runs before the first pass through
+// the body, so their statuses are exact and are still returned verbatim -- an
+// induction variable set in Expr1 still reports VAssigned.  Anything only the
+// body or the increment touches degrades to VReferenced, which is the answer
+// If-without-else has always given for the same "may not run" reason.
 func (f *For) variableStatus(uid UniqueID) VStatus {
 	if s := f.Expr1.VariableStatus(uid); s != VIgnored {
 		return s
@@ -1259,10 +1286,10 @@ func (f *For) variableStatus(uid UniqueID) VStatus {
 	if s := f.Expr2.VariableStatus(uid); s != VIgnored {
 		return s
 	}
-	if s := f.Body.VariableStatus(uid); s != VIgnored {
-		return s
+	if f.Body.VariableStatus(uid) != VIgnored || f.Expr3.VariableStatus(uid) != VIgnored {
+		return VReferenced
 	}
-	return f.Expr3.VariableStatus(uid)
+	return VIgnored
 }
 
 type Function struct {
@@ -4118,9 +4145,17 @@ func (w *While) String() string {
 	}
 	return b.String()
 }
+
+// The condition runs before the first pass through the body, so its status is
+// exact; the body may run zero times, so everything it touches degrades to
+// VReferenced.  See For.variableStatus for the miscompile the old "return the
+// body's status" answer produced (C92).
 func (w *While) variableStatus(uid UniqueID) VStatus {
 	if s := w.Expr.VariableStatus(uid); s != VIgnored {
 		return s
 	}
-	return w.Body.VariableStatus(uid)
+	if w.Body.VariableStatus(uid) != VIgnored {
+		return VReferenced
+	}
+	return VIgnored
 }

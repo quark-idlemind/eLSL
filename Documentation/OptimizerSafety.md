@@ -6037,3 +6037,70 @@ the author wrote with a CR in it.  Pinned by
 `test-getsubstring-literal-safety` and by
 `TestCRInLiteralFoldsThroughEncodeLSLString`, which carries the raw byte a case
 file cannot.
+
+## 34. A liveness pass must not read a `VariableStatus` summary (C92, 2026-08-15)
+
+`VariableStatus` answers one question: **does the code ahead overwrite this
+variable before reading it.**  `Block.variableStatus` stops at the first
+statement that touches the variable and reports that statement's status, which
+is exactly right for that question and useless for the other one a dead-store
+pass asks -- **is this variable read anywhere in here.**
+
+`ElideUnusedAssignments` was asking both with the same call, and deleted live
+stores in three shapes.  A user script lost the `id = llList2Key(agents, n);`
+out of a range loop, so every read of `id` in that loop saw what the NEXT loop
+had left there.
+
+### The masked read
+
+An assignment at the top of a nested block hides every read below it: the
+summary stops AT the assignment and says `VAssigned`.  The walk from the store
+up to the declaring block took that to mean nothing inside wanted the value.
+
+    for (i = 0; i < 3; ++i) { id = llGetOwner(); say(id); }
+    id = llGetKey();                 // dropped `id = llGetOwner()`
+
+    if (c) { i = 2; say(i); } else { i = 4; say(i); }
+    i = 3;                           // dropped `i = 2`
+
+The if/else arm is the one that shows this is not about loops.  `If` combines
+two branch statuses that are each `VAssigned`, so it reports `VAssigned` --
+correct for the overwrite question, silent about the two `say`s.
+
+The fix is to stop summarizing: `referencesVar(p, uid, skip)` walks `p`'s
+subtree and answers whether the variable appears in it at all, excluding the
+assignment under consideration (its RHS goes away with it).
+
+### The loop that may not run
+
+`For` and `While` reported their body's status verbatim, so a loop read as an
+unconditional assignment:
+
+    id = llGetOwner();
+    for (i = 0; i < llGetListLength(l); ++i) { id = llList2Key(l, i); }
+    say(id);                         // dropped `id = llGetOwner()`
+
+With an empty list the loop never runs and `say` saw `NULL_KEY`.  Both now
+degrade anything only the body or the increment touches to `VReferenced` -- the
+answer `If`-without-else has always given for the same reason.  `Expr1` and the
+condition still report exactly, so an induction variable set in the initializer
+is still `VAssigned`.  `Do` is unchanged: its body does run, and the masked-read
+half is `referencesVar`'s job for every construct alike.
+
+### Why this is safe
+
+Both changes are strictly more conservative -- they can only decline an
+elision, never invite one.  The corpus is the check: 341 files compiled with
+`elide-assignments` forced on, byte-identical across the change apart from
+embedded build timestamps.
+
+### What it cost
+
+`test-for-elide-trivial-exprs` used to pin the first of two `for (i = 0; ...)`
+loops losing its initializer, because the second loop reassigns `i`.  The first
+loop's own condition and increment read it, so that was never a liveness
+argument; the output was right only because a fresh local already holds 0.
+Recovering the byte needs a redundant-store rule -- "this stores what the
+variable provably already holds" -- which is a different analysis, and which has
+to account for a store inside a loop being 0 only on the first pass.  It does
+not belong in a liveness pass.

@@ -67,7 +67,14 @@ OUTPUT:
 	    }
 	}
 
-NAME:	for-elide-init-integration-with-elide-assignments
+// C92: this used to expect the FIRST `i = 0` gone, on the grounds that the
+// second loop reassigns i before anyone reads it.  That is not true -- the
+// first loop's own condition and increment read it -- and the output only
+// happened to be right because a fresh local already holds 0.  The pass does
+// not reason about values, so it no longer makes the claim; recovering the byte
+// needs a redundant-store rule ("this stores what the variable provably already
+// holds"), not a liveness one.
+NAME:	for-keep-init-that-its-own-loop-reads
 INPUT:
 	#pragma elide-assignments
 	foo(integer n) {
@@ -81,7 +88,7 @@ INPUT:
 OUTPUT:
 	foo(integer n) {
 	    integer i;
-	    for (; i < n; i++) {
+	    for (i = 0; i < n; i++) {
 	        llOwnerSay("a");
 	    }
 	    for (i = 0; i < n; i++) {
