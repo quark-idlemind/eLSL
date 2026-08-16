@@ -127,11 +127,18 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 		case *Binop:
 			if lv, ok := t.Left.(*LValue); ok && assignment[t.Op] && lv.Source.Uid == uid {
 				p := Node(t)
+				// Set once some construct the assignment sits INSIDE can jump
+				// away from it.  Only the VIgnored arm below consults it; see
+				// there for why.
+				enclosingJump := false
 				for p.Parent() != Node(b) {
 					p = p.Parent()
 					if p == nil {
 						b.yy.Errorf(E7026, "internal error: statement not in the block")
 						return true
+					}
+					if containsJump(p) {
+						enclosingJump = true
 					}
 					// Walk up to the block that is the scope of the variable.
 					// As we walk up check to see if we are referenced and if
@@ -163,6 +170,40 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 						case VAssigned:
 							Replace(t, t.Right)
 							changed = true
+						case VIgnored:
+							// Nothing ahead touches the variable at all, and b
+							// is where it was declared -- a local goes out of
+							// scope at the closing brace and a parameter goes
+							// with the call -- so there is no later reader.
+							// That is at least as strong a reason to drop the
+							// store as VAssigned's "something ahead overwrites
+							// it first"; this arm used to fall through and keep
+							// it, so a trailing `id = llGetKey();` survived to
+							// the end of an event (C93).
+							//
+							// The only way the value is read after this is
+							// control going BACK over the store to a read above
+							// it.  A jump in the statements ahead is already
+							// covered: Jump.variableStatus answers VReferenced
+							// for every variable, so fakeBlock would not be
+							// VIgnored.  What that misses is a jump inside a
+							// construct the store is nested in --
+							//
+							//	@top;
+							//	say(id);
+							//	if (n++ < 2) { id = llGetKey(); jump top; }
+							//
+							// where the statements AFTER the if are innocent
+							// and the jump never appears in fakeBlock.  Hence
+							// enclosingJump, collected on the way up.
+							//
+							// Escaping b entirely is not a path: re-entering it
+							// re-runs the declaration, which re-zeroes, and a
+							// parameter's block is only re-entered by a call.
+							if !enclosingJump {
+								Replace(t, t.Right)
+								changed = true
+							}
 						case VReferenced:
 							return true
 						}
@@ -173,6 +214,30 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 		}
 		return true
 	})
+}
+
+// containsJump reports whether n's subtree carries any jump, which is to say
+// whether control can leave it other than by falling out of the bottom.  A
+// caller reasoning about "what runs after this" needs to know, because with a
+// jump in the way statement order is not execution order.
+//
+// Deliberately coarse: it does not ask where the jump goes, or whether it sits
+// before or after the statement the caller cares about.  The cost of being
+// wrong is a miscompile; the cost of being conservative is one missed elision
+// inside a construct that uses jump, break, continue or $switch.
+func containsJump(n Node) bool {
+	found := false
+	n.Walk(SelfFirst, nil, func(m Node, _ []Node, _ int) bool {
+		if found {
+			return false
+		}
+		if _, ok := m.(*Jump); ok {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
 }
 
 // referencesVar reports whether uid appears anywhere in n's subtree, ignoring

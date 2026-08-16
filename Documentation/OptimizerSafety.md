@@ -6104,3 +6104,65 @@ Recovering the byte needs a redundant-store rule -- "this stores what the
 variable provably already holds" -- which is a different analysis, and which has
 to account for a store inside a loop being 0 only on the first pass.  It does
 not belong in a liveness pass.
+
+## 35. "Nothing ahead reads it" is a reason to drop a store (C93, 2026-08-16)
+
+`elideAssignments` decides from the statements FOLLOWING a store, and handled
+two of the three answers:
+
+    VAssigned   -> something ahead overwrites it first, drop the store
+    VReferenced -> something ahead reads it, keep
+    VIgnored    -> fell through the switch, and kept it
+
+`VIgnored` means nothing ahead touches the variable at all.  The block being
+walked is the one it was DECLARED in -- a local dies at the closing brace, a
+parameter with the call -- so there is no later reader anywhere.  That is a
+stronger reason to drop the store than VAssigned's, not a weaker one, and a
+trailing `id = llGetKey();` survived to the end of an event because of it.  The
+arm now does `Replace(t, t.Right)` like its neighbour, which leaves a
+side-effecting right-hand side standing as a statement and lets a pure one go.
+
+### What the guard has to cover, and what already covered it
+
+The value is still live if control can go BACK over the store to a read above
+it.  There are two shapes, and only one of them needed code.
+
+**A jump in the statements ahead** was already handled, by something easy to
+miss: `Jump.variableStatus` answers `VReferenced` for every variable, on the
+grounds that it has no idea where the jump goes.  So a jump after the store
+makes `fakeBlock` VReferenced and this arm never runs.  The first version of
+this change added a `containsLabel` guard for that case; a debug print on the
+switch showed the status arriving as `VReferenced`, never `VIgnored`, which is
+how the redundancy came to light.  Worth the print: the guard was not only
+unnecessary, it was coarser than the mechanism already there, and would have
+declined the elision in every function that contains a label at all.
+
+**A jump inside a construct the store is nested in** was NOT handled:
+
+    @top;
+    say(id);
+    if (n++ < 2) { id = llGetKey(); jump top; }
+
+The statements after the `if` are innocent, so the jump never appears in
+`fakeBlock`.  `enclosingJump` collects `containsJump(p)` along the walk from the
+store up to the declaring block -- the same walk `referencesVar` already runs --
+and only this arm consults it, so the VAssigned arm keeps its existing reach.
+
+Escaping the block entirely is not a third shape.  Re-entering it re-runs the
+declaration, which re-zeroes (measured, V14), so the stored value is not
+observable; and a parameter's block is only re-entered by a call, which rebinds
+it.
+
+### Why this is safe
+
+`containsJump` is deliberately coarse -- it does not ask where the jump goes or
+whether it precedes the store -- because a wrong answer is a miscompile and a
+conservative one costs a single elision.  The corpus is the check: with
+`elide-assignments` forced on, 28 of 340 scripts change and every change is a
+removal, 936 bytes in total; with default flags all 340 are byte-identical,
+which is the pass being opt-in and nothing outside it having moved.
+
+One removal cascades, and is worth reading as a reminder that these passes
+compose: `Funky Boots/Config` loses a trailing `n = llStringLength(config);`,
+which makes `n` write-once with a constant, which lets propagation fold 64 and
+63 into the loop below it and take the declaration with it.

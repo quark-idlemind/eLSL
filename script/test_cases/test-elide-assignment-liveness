@@ -133,3 +133,88 @@ INPUT:
 	}
 RESULT:
 	3
+
+// C93: the VIgnored arm.  "Nothing ahead touches it" is as good a reason to
+// drop a store as "something ahead overwrites it", and used to be no reason at
+// all -- the switch handled VAssigned and VReferenced and let VIgnored fall
+// through.  The guard is control flow, not scope: a jump can carry the value
+// back to a read above the store.
+
+NAME:	a store nothing reads afterwards is dropped
+INPUT:
+	#pragma elide-assignments
+	default {
+	    state_entry() {
+	        key id;
+	        integer i;
+	        for (i = 0; i < 2; ++i) {
+	            id = llGetOwner();
+	            llOwnerSay((string)(id == llGetOwner()));
+	        }
+	        id = llGetKey();
+	        llOwnerSay("DONE");
+	    }
+	}
+RESULT:
+	1
+	1
+	DONE
+
+NAME:	dropping the store keeps a side-effecting right-hand side
+INPUT:
+	#pragma elide-assignments
+	key impure() {
+	    llOwnerSay("side effect");
+	    return llGetKey();
+	}
+	default {
+	    state_entry() {
+	        key id;
+	        id = impure();
+	        llOwnerSay("DONE");
+	    }
+	}
+RESULT:
+	side effect
+	DONE
+
+NAME:	a jump after the store can carry the value back to a read above it
+INPUT:
+	#pragma elide-assignments
+	default {
+	    state_entry() {
+	        string id;
+	        integer n = _new_integer(0);
+	        @top;
+	        llOwnerSay("saw [" + id + "]");
+	        id = "kept";
+	        ++n;
+	        if (n < 2) jump top;
+	        llOwnerSay("DONE");
+	    }
+	}
+RESULT:
+	saw []
+	saw [kept]
+	DONE
+
+NAME:	the jump is inside the construct the store sits in
+INPUT:
+	#pragma elide-assignments
+	default {
+	    state_entry() {
+	        string id;
+	        integer n = _new_integer(0);
+	        @top;
+	        llOwnerSay("saw [" + id + "]");
+	        if (n++ < 1) {
+	            id = "kept";
+	            jump top;
+	        }
+	        llOwnerSay("DONE");
+	    }
+	}
+RESULT:
+	saw []
+	saw [kept]
+	DONE
