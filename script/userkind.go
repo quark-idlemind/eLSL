@@ -2,8 +2,28 @@ package script
 
 import "fmt"
 
-// userKind names a node the way the author who wrote it would: by the KIND of
-// thing it is, not by the Go type that implements it.
+// userKinder is implemented by every node kind that has a name an LSL author
+// would recognize.
+//
+// It is OPTIONAL, and that is the point: a node that does not implement it
+// falls back to "%T" in userKind, so a node kind added later degrades to
+// TODAY'S message rather than to an empty string or a wrong guess.  What stops
+// the omission from being silent is TestEveryNodeKindIsNamedOrExempt, which
+// makes every new node type land in this file or in that test's exempt list.
+//
+// This was a type switch until 2026-08-16, on the stated grounds that a method
+// "would have to be written for every type at once, and a forgotten one would
+// print nothing at all".  That was never true -- variableStatus in types.go is
+// the same optional-interface shape and has the same fallback -- and the switch
+// had a real cost the methods do not: *Function's name depends on its own
+// state, so a switch has to reach into t.Body from outside, and a lookup table
+// keyed by type cannot express it at all.
+type userKinder interface {
+	userKindName() string
+}
+
+// The names below say the KIND of thing a node is, not the Go type that
+// implements it.
 //
 // Ten user-facing diagnostics used to format a node with "%T" and hand the
 // author "*script.VariableDecl", "*script.Binop", "*script.Function" (U17).
@@ -13,99 +33,88 @@ import "fmt"
 // those are read by whoever is debugging the compiler, and there the Go type is
 // exactly the right answer.
 //
-// The result is an indefinite noun phrase ("a function", "an $init block") so
-// that it drops into "%s: not a variable, is %s" without the call site having
-// to word around it.
-//
-// An unmapped node falls back to "%T", so a node kind added later degrades to
-// TODAY'S message rather than to an empty string or a wrong guess.  That
-// fallback is the reason this is a switch over concrete types and not a method
-// on Node: a method would have to be written for every type at once, and a
-// forgotten one would print nothing at all.
+// Each is an indefinite noun phrase ("a function", "an $init block") so that it
+// drops into "%s: not a variable, is %s" without the call site having to word
+// around it.
+
+// Declarations -- what a name in scope can turn out to be.  These are the ones
+// the "%s: not a variable, is %s" family reaches.
+
+// A Function with no body is a DECLARATION: the built-in table, or a user
+// `$declare`.  Saying "built-in" is the whole answer to "why can I not call my
+// variable llGetTime" -- see the U17 repro.
+func (f *Function) userKindName() string {
+	if f.Body == nil {
+		return "a built-in function"
+	}
+	return "a function"
+}
+
+func (*Variable) userKindName() string             { return "a variable" }
+func (*VariableDecl) userKindName() string         { return "a variable" }
+func (*Const) userKindName() string                { return "a $const" }
+func (*EventDecl) userKindName() string            { return "an event" }
+func (*Event) userKindName() string                { return "an event" }
+func (*State) userKindName() string                { return "a state" }
+func (*Label) userKindName() string                { return "a label" }
+func (*Struct) userKindName() string               { return "a $struct type" }
+func (*StructFieldDecl) userKindName() string      { return "a $struct field" }
+func (*Stencil) userKindName() string              { return "a $stencil" }
+func (*StencilInstantiation) userKindName() string { return "a $stencil instance" }
+func (*StencilFormal) userKindName() string        { return "a $stencil formal" }
+
+// The other things a global list can hold.  E4049 ("... is not allowed in a
+// stencil body") names one of these, and named it by Go type before.
+
+func (*Init) userKindName() string              { return "an $init block" }
+func (*Alias) userKindName() string             { return "an $alias" }
+func (*Enum) userKindName() string              { return "an $enum" }
+func (*IdempotentDecl) userKindName() string    { return "an $idempotent declaration" }
+func (*DeprecatedDecl) userKindName() string    { return "a $deprecated declaration" }
+func (*NoSideEffectDecl) userKindName() string  { return "a $noSideEffect declaration" }
+func (*HasSideEffectDecl) userKindName() string { return "a $hasSideEffect declaration" }
+func (*ReferenceDecl) userKindName() string     { return "a $reference declaration" }
+func (*Used) userKindName() string              { return "a $used declaration" }
+func (*Comment) userKindName() string           { return "a comment" }
+
+// Expressions.  Only the shapes the const-initializer diagnostics (E0008 /
+// E0009) actually meet are named individually; everything else falls to the
+// generic arms in userKind, which is honest rather than wrong -- the sentence
+// those sites build already says WHY the node is refused.
+
+func (*Call) userKindName() string   { return "a function call" }
+func (*LValue) userKindName() string { return "a variable" }
+
+// userKind names n the way the author who wrote it would.  See userKinder.
 func userKind(n Node) string {
-	switch t := n.(type) {
-	case nil:
+	if n == nil {
 		return "nothing"
-
-	// Declarations -- what a name in scope can turn out to be.  These are the
-	// arms the "%s: not a variable, is %s" family reaches.
-	case *Function:
-		// A Function with no body is a DECLARATION: the built-in table, or a
-		// user `$declare`.  Saying "built-in" is the whole answer to "why can
-		// I not call my variable llGetTime" -- see the U17 repro.
-		if t.Body == nil {
-			return "a built-in function"
-		}
-		return "a function"
-	case *Variable, *VariableDecl:
-		return "a variable"
-	case *Const:
-		return "a $const"
-	case *EventDecl, *Event:
-		return "an event"
-	case *State:
-		return "a state"
-	case *Label:
-		return "a label"
-	case *Struct:
-		return "a $struct type"
-	case *StructFieldDecl:
-		return "a $struct field"
-	case *Stencil:
-		return "a $stencil"
-	case *StencilInstantiation:
-		return "a $stencil instance"
-	case *StencilFormal:
-		return "a $stencil formal"
-
-	// The other things a global list can hold.  E4049 ("... is not allowed in
-	// a stencil body") names one of these, and named it by Go type before.
-	case *Init:
-		return "an $init block"
-	case *Alias:
-		return "an $alias"
-	case *Enum:
-		return "an $enum"
-	case *IdempotentDecl:
-		return "an $idempotent declaration"
-	case *DeprecatedDecl:
-		return "a $deprecated declaration"
-	case *NoSideEffectDecl:
-		return "a $noSideEffect declaration"
-	case *HasSideEffectDecl:
-		return "a $hasSideEffect declaration"
-	case *ReferenceDecl:
-		return "a $reference declaration"
-	case *Used:
-		return "a $used declaration"
-	case *Comment:
-		return "a comment"
-
-	// Expressions.  Only the shapes the const-initializer diagnostics
-	// (E0008 / E0009) actually meet are named individually; everything else
-	// falls to the generic arms below, which is honest rather than wrong --
-	// the sentence those sites build already says WHY the node is refused.
-	case *Call:
-		return "a function call"
-	case *LValue:
-		return "a variable"
+	}
+	if uk, ok := n.(userKinder); ok {
+		return uk.userKindName()
 	}
 
-	// An expression the switch did not name can still say what LSL type it
-	// has, which is most of what there is to say about it.  The commonest
-	// shape reaching this in the corpus is a vector whose components are
-	// arithmetic -- `<210.0 / 255.0, 180.0 / 255.0, 140.0 / 255.0>` -- for
-	// which "a vector expression" beats "*script.Vector" without pretending to
-	// know more than it does.
+	// An expression that names no kind can still say what LSL type it has,
+	// which is most of what there is to say about it.  The commonest shape
+	// reaching this in the corpus is a vector whose components are arithmetic
+	// -- `<210.0 / 255.0, 180.0 / 255.0, 140.0 / 255.0>` -- for which "a vector
+	// expression" beats "*script.Vector" without pretending to know more than
+	// it does.
+	//
+	// name is hoisted because KeyWord.String is not free -- the type names come
+	// out of the keyWordName map, and the punctuation arm formats -- and Go
+	// cannot hoist it: nothing tells the compiler the method is pure, and
+	// nothing in the type system requires it to be.
 	if e, ok := n.(Expression); ok {
 		k := e.GetType()
 		if k == 0 {
 			return "an expression"
 		}
+		name := k.String()
 		if isConstant(e) {
-			return article(k.String()) + " " + k.String() + " constant"
+			return article(name) + " " + name + " constant"
 		}
-		return article(k.String()) + " " + k.String() + " expression"
+		return article(name) + " " + name + " expression"
 	}
 	return fmt.Sprintf("%T", n)
 }
