@@ -65,12 +65,42 @@ func (s *Script) ElideDeadInits() {
 			return true
 		}
 
-		if elideDeadInitsBody(body) {
-			changed = true
-			s.needsReparent = true
+		// Every block, not just the top-level one.  The analysis is
+		// block-local -- declIdx, the forward scan and writtenSinceD are all
+		// built from one block's own statements -- so a nested block is the
+		// same problem, and running only the outermost left `string __v;
+		// __v = expr;` split in place wherever an inlined call landed inside
+		// an if, a loop or a lowered switch (S23).
+		//
+		// An outer-block local read by W's RHS is not in the inner block's
+		// declIdx, so isTransportable treats it like a parameter: in scope at
+		// D, which is right, since D is inside the block the outer
+		// declaration encloses.  Writes to it between D and W are still seen,
+		// because absent a jump -- and hasJump above rules those out for the
+		// whole function -- the statements between D and W in this block are
+		// all the code that runs between them.
+		for _, b := range blocksIn(body) {
+			if elideDeadInitsBody(b) {
+				changed = true
+				s.needsReparent = true
+			}
 		}
 		return true
 	})
+}
+
+// blocksIn returns n's block subtree, outermost first: n itself when it is a
+// *Block, then every *Block nested anywhere inside it.  Collected up front
+// because the caller rewrites the Statements slices it hands back.
+func blocksIn(n Node) []*Block {
+	var blocks []*Block
+	n.Walk(SelfFirst, nil, func(inner Node, _ []Node, _ int) bool {
+		if b, ok := inner.(*Block); ok {
+			blocks = append(blocks, b)
+		}
+		return true
+	})
+	return blocks
 }
 
 // elideDeadInitsBody applies dead-init elision to one function/event body.
