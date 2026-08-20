@@ -96,18 +96,19 @@ INPUT:
 	}
 OUTPUT:
 	integer step(integer a) {
-		integer t = a + a;
-		return t + 1;
+	    return (a + a) + 1;
 	}
+
+
 	default {
-		state_entry() {
-			integer i = llGetUnixTime();
-			if (i > 100) {
-				llOwnerSay("big");
-			} else if (step(i)) {
-				llOwnerSay("small");
-			}
-		}
+	    state_entry() {
+	        integer i = llGetUnixTime();
+	        if (i > 100) {
+	            llOwnerSay("big");
+	        } else if (step(i)) {
+	            llOwnerSay("small");
+	        }
+	    }
 	}
 
 // The refusal's advice, pinned: brace the else and the identical inline succeeds.

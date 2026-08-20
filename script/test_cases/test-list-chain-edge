@@ -56,9 +56,8 @@ INPUT:	foo(<1.5, 2.5, 3.5>)
 	}
 OUTPUT:
 	foo(vector v) {
-		list p = (list)(v.x) + v.y;
-		v.x = 0;
-		llOwnerSay(llList2String(p, 0));
+	    v.x = 0;
+	    llOwnerSay(llList2String((list)(v.x) + v.y, 0));
 	}
 
 
@@ -94,9 +93,8 @@ INPUT:	foo(1, 2)
 	}
 OUTPUT:
 	foo(integer x, integer y) {
-	    list p = (list)x + y;
 	    if (x > 0) {
-	        llOwnerSay(llList2String(p, 0));
+	        llOwnerSay(llList2String((list)x + y, 0));
 	    }
 	}
 

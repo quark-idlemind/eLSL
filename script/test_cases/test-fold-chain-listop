@@ -130,8 +130,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer n = 1;
-	        llOwnerSay((string)llList2Integer((list)10 + 20, n));
+	        llOwnerSay((string)llList2Integer((list)10 + 20, 1));
 	    }
 	}
 

@@ -1,0 +1,90 @@
+// S24: a local written once and read once is replaced by its initializer and
+// the declaration dropped.  Every case below is a guard the first version of
+// the pass got wrong or would have got wrong; the RESULT lines are what the
+// unoptimized run produces, so the dual run is the assertion.
+
+NAME:	a write-once read-once local is substituted into its use
+INPUT:
+	#pragma enhanced
+	$inline string tag(int c, string who) {
+	    string s = "A";
+	    if c { s = "B"; }
+	    return s + " " + who;
+	}
+	default {
+	    state_entry() {
+	        llOwnerSay(tag(1, _new_string("bob")));
+	    }
+	}
+RESULT:
+	B bob
+
+NAME:	an input written between the declaration and the use blocks the move
+INPUT:
+	default {
+	    state_entry() {
+	        integer n = _new_integer(1);
+	        integer twice = n * 2;
+	        n = 10;
+	        llOwnerSay((string)twice);
+	    }
+	}
+RESULT:
+	2
+
+// This one is pinned by OUTPUT, not RESULT, and deliberately.  Recomputing a
+// PURE expression every iteration cannot change an answer, so no dual run can
+// see it -- the guard is about work, not correctness.  A first version of this
+// case used a value the loop also wrote, which the "inputs unchanged" check
+// already refuses, so it passed with the loop guard disabled and tested
+// nothing.  Here `base` is untouched by the loop, so the loop guard is the only
+// thing holding the declaration in place.
+NAME:	a use in a loop condition is not worth the recomputation
+INPUT:
+	default {
+	    state_entry() {
+	        integer base = _new_integer(2);
+	        integer i;
+	        integer last = base * 3;
+	        for (i = 0; i < last; ++i) {
+	            llOwnerSay("x");
+	        }
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer base = _new_integer(2);
+	        integer i;
+	        integer last = base + base + base;
+	        for (i = 0; i < last; ++i) {
+	            llOwnerSay("x");
+	        }
+	    }
+	}
+
+NAME:	a value that reads mutable state is not moved past a write to it
+INPUT:
+	default {
+	    state_entry() {
+	        llLinksetDataWrite("k", "first");
+	        string was = llLinksetDataRead("k");
+	        llLinksetDataWrite("k", "second");
+	        llOwnerSay(was);
+	    }
+	}
+RESULT:
+	first
+
+NAME:	a float store narrows, so substituting it away would change the value
+INPUT:
+	default {
+	    state_entry() {
+	        float a = _new_float(0.172969);
+	        float f = a + 48.0;
+	        float r = f / 6.704;
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	7.185706

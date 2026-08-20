@@ -626,6 +626,17 @@ func (s *Script) Optimize() {
 		s.changed = false
 		s.CheckVars()
 	}
+	// After ElideDeadInits, which merges a following store back into the
+	// declaration: that is what turns `string __v; __v = expr;` into the
+	// single-write shape SubstituteSingleUseTemps looks for, so running it
+	// first is what lets an inlined temp inside a nested block be substituted
+	// at all rather than only merged (S23 feeding S24).  It counts its own
+	// Read/Write, so it does not depend on the CheckVars above having run.
+	s.SubstituteSingleUseTemps()
+	if s.changed {
+		s.changed = false
+		s.CheckVars()
+	}
 	s.HoistConstants()
 	s.RewriteListAppends()
 	s.RewriteListLiterals()

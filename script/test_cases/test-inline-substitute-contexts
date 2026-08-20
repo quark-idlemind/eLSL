@@ -160,8 +160,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        string t = "0x";
-	        llOwnerSay("[" + t + "]");
+	        llOwnerSay("[" + ("0x") + "]");
 	    }
 	}
 

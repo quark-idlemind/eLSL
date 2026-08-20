@@ -887,15 +887,8 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        string x = "q";
-	        string r1 = "a" + ("b" + x);
-	        string r2 = "a" + ("bc" + x);
-	        string r3 = "a" + (x + "b");
-	        string r4 = "ab" + x;
-	        string r5 = "ab" + x;
-	        string r6 = "ab" + ("c" + x);
-	        string r7 = "z" + ("ab" + x);
-	        llOwnerSay(r1 + " " + r2 + " " + r3 + " " + r4);
-	        llOwnerSay(r5 + " " + r6 + " " + r7 + " abab");
+	        llOwnerSay(("a" + ("b" + x)) + " " + ("a" + ("bc" + x)) + " " + ("a" + (x + "b")) + " " + ("ab" + x));
+	        llOwnerSay(("ab" + x) + " " + ("ab" + ("c" + x)) + " " + ("z" + ("ab" + x)) + " abab");
 	    }
 	}
 

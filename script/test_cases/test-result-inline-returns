@@ -50,13 +50,12 @@ OUTPUT:
 	integer foo(integer n) {
 	    {
 	        integer __v_00001;
-	        {
-	            integer x = n + 1;
-	            __v_00001 = x;
-	        }
+	        __v_00001 = (n + 1);
 	        return __v_00001;
 	    }
 	}
+
+
 	default {
 	    state_entry() {
 	        llOwnerSay((string)foo(5));

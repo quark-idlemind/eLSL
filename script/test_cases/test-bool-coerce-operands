@@ -38,8 +38,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        string s = "a";
-	        if (s != "") {
+	        if (("a") != "") {
 	            llOwnerSay("y");
 	        }
 	        llOwnerSay("done");
@@ -62,8 +61,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        string s = "a";
-	        if (s != "") {
+	        if (("a") != "") {
 	            llOwnerSay("y");
 	        }
 	        llOwnerSay("done");
@@ -84,8 +82,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        list l = ((list)1);
-	        if (l != []) {
+	        if ((((list)1)) != []) {
 	            llOwnerSay("y");
 	        }
 	        llOwnerSay("done");
@@ -375,14 +372,12 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        string s = "a";
-	        list l = ((list)1);
 	        vector v = <1, 0, 0>;
 	        rotation r = <0, 0, 0, 1>;
-	        if (s == "") {
+	        if (("a") == "") {
 	            llOwnerSay("s");
 	        }
-	        if (l == []) {
+	        if ((((list)1)) == []) {
 	            llOwnerSay("l");
 	        }
 	        if (v == <0, 0, 0>) {

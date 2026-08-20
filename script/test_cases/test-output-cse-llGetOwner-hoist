@@ -13,10 +13,6 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        key __v_00001 = llGetOwner();
-	        key a = __v_00001;
-	        key b = __v_00001;
-	        key c = __v_00001;
-	        key d = __v_00001;
-	        llOwnerSay((string)a + (string)b + (string)c + (string)d);
+	        llOwnerSay((string)__v_00001 + (string)__v_00001 + (string)__v_00001 + (string)__v_00001);
 	    }
 	}

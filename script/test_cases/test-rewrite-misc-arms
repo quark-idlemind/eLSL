@@ -37,8 +37,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer x = 1;
-	        if (!x) {
+	        if (!(1)) {
 	            llOwnerSay("e");
 	        }
 	    }
@@ -87,8 +86,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        string p = "ll";
-	        llOwnerSay((string)llSubStringIndex("hello", p));
+	        llOwnerSay((string)llSubStringIndex("hello", "ll"));
 	    }
 	}
 

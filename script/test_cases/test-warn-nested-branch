@@ -31,8 +31,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer g = 0;
-	        llOwnerSay("done " + (string)g);
+	        llOwnerSay("done " + (string)(0));
 	    }
 	}
 RESULT:

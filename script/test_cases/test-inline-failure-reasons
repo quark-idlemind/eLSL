@@ -61,10 +61,7 @@ OUTPUT:
 	        integer x = llGetUnixTime();
 	        if (x) {
 	            integer __v_00001;
-	            {
-	                integer t = x * 2;
-	                __v_00001 = t + 1;
-	            }
+	            __v_00001 = (x * 2) + 1;
 	            llOwnerSay((string)__v_00001);
 	        }
 	    }

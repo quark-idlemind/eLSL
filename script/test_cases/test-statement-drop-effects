@@ -110,8 +110,7 @@ OUTPUT:
 
 	default {
 	    state_entry() {
-	        integer z = 2;
-	        bump("l") / z;
+	        bump("l") / (2);
 	        100 / bump("r");
 	        llOwnerSay("done " + (string)c);
 	    }

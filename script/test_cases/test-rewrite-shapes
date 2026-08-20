@@ -59,8 +59,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        n = 1;
-	        integer y = (n + 2);
-	        llOwnerSay((string)y);
+	        llOwnerSay((string)(n + 2));
 	    }
 	}
 

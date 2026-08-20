@@ -149,9 +149,7 @@ OUTPUT:
 	    state_entry() {
 	        list a = llParseString2List("x|y|z", (list)"|", []);
 	        list b = [];
-	        integer d = !(a == b);
-	        integer e = a == b;
-	        llOwnerSay((string)d + " " + (string)e);
+	        llOwnerSay((string)(!(a == b)) + " " + (string)(a == b));
 	    }
 	}
 RESULT:

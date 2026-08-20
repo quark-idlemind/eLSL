@@ -292,9 +292,14 @@ INPUT:
 	default { state_entry() { f(5); } }
 OUTPUT:
 	f(integer p) {
-		integer a = p;
-		llOwnerSay((string)a);
+	    llOwnerSay((string)p);
 	}
-	default { state_entry() { f(5); } }
+
+
+	default {
+	    state_entry() {
+	        f(5);
+	    }
+	}
 RESULT:
 	5

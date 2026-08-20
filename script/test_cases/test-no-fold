@@ -82,8 +82,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer i = 5;
-	        if (i > 100) {
+	        if ((5) > 100) {
 	            llOwnerSay("big");
 	        } else {
 	            llOwnerSay("small");
@@ -253,9 +252,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer a = 2;
-	        integer b = 3;
-	        llOwnerSay((string)((a + b) * 2));
+	        llOwnerSay((string)(((2) + (3)) * 2));
 	    }
 	}
 

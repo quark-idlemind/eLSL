@@ -98,7 +98,9 @@ OUTPUT:
 // moved.  `c` is placed so that its corrected index equals q's last-reference
 // index (no merge, correctly) while its stale index would be one past it
 // (merge).  With the fixup removed, `integer c = q + 9;` collapses into
-// `q = q + 9;` and the emitted text differs.
+// `q = q + 9;` and the emitted text differs.  c and z are read TWICE for that
+// reason: read once, SubstituteSingleUseTemps removes the declaration these
+// cases detect the regression by (S24).
 NAME:	removing a synthetic slot renumbers the declarations below it
 INPUT:
 	#pragma merge-vars
@@ -112,13 +114,13 @@ INPUT:
 	        llOwnerSay((string)b);
 	    }
 	    integer c = q + 9;
-	    llOwnerSay((string)c);
+	    llOwnerSay((string)c + "/" + (string)c);
 	}
 	default { state_entry() { myFunc(3, 4); } }
 RESULT:
 	3
 	5
-	13
+	13/13
 OUTPUT:
 	myFunc(integer p, integer q) {
 	    llOwnerSay((string)p);
@@ -130,10 +132,10 @@ OUTPUT:
 	        llOwnerSay((string)p);
 	    }
 	    integer c = q + 9;
-	    llOwnerSay((string)c);
+	    llOwnerSay((string)c + "/" + (string)c);
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        myFunc(3, 4);
@@ -152,23 +154,23 @@ INPUT:
 	    x = _new_integer(5);
 	    llOwnerSay((string)x);
 	    integer z = q + 6;
-	    llOwnerSay((string)z);
+	    llOwnerSay((string)z + "/" + (string)z);
 	}
 	default { state_entry() { myFunc(3, 4); } }
 RESULT:
 	3
 	5
-	10
+	10/10
 OUTPUT:
 	myFunc(integer p, integer q) {
 	    llOwnerSay((string)p);
 	    p = _new_integer(5);
 	    llOwnerSay((string)p);
 	    integer z = q + 6;
-	    llOwnerSay((string)z);
+	    llOwnerSay((string)z + "/" + (string)z);
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        myFunc(3, 4);

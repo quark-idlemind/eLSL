@@ -39,13 +39,14 @@ INPUT:
 	    llOwnerSay((string)a + (string)c);
 	}
 	default { state_entry() { myFunc(1, 2); } }
+// S24 carries this further than ElideDeadInits alone did: a, b and c are each
+// written once and read once, so all three are substituted into the final
+// statement and their declarations go.  The RESULT below is unchanged, which is
+// what says the two outputs are the same program.
 OUTPUT:
 	myFunc(integer p, integer q) {
-	    integer a = p;
 	    llOwnerSay("start");
-	    integer b = q;
-	    integer c = b + 1;
-	    llOwnerSay((string)a + (string)c);
+	    llOwnerSay((string)p + (string)(q + 1));
 	}
 
 

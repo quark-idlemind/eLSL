@@ -22,22 +22,32 @@ OUTPUT:
 	}
 	default { state_entry() { myFunc(); } }
 
+// b is read TWICE on purpose.  The case exists to show that reorder-decls
+// keeps a declaration whose initializer depends on an earlier one, so b has to
+// still be there in the output -- and a b read once is substituted away by
+// SubstituteSingleUseTemps before reorder-decls can demonstrate anything (S24).
 NAME:	init-dependency-kept
 INPUT:
 	#pragma reorder-decls
 	myFunc() {
 		integer a = _new_integer(5);
 		integer b = a + 1;
-		llOwnerSay((string)b);
+		llOwnerSay((string)b + "/" + (string)b);
 	}
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-		integer a = _new_integer(5);
-		integer b = a + 1;
-		llOwnerSay((string)b);
+	    integer a = _new_integer(5);
+	    integer b = a + 1;
+	    llOwnerSay((string)b + "/" + (string)b);
 	}
-	default { state_entry() { myFunc(); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
 
 NAME:	no-pragma
 INPUT:

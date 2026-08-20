@@ -31,17 +31,18 @@ INPUT:	foo(); bar()
 // rejects the implicit form to match SL.)
 OUTPUT:
 	integer foo() {
-		integer i = 1;
-		integer c = foo();
-		integer i1 = i + c;
-		integer i2 = i1 + foo();
-		i += (integer)((string)([]));
-		i += i2;
-		i += 2;
-		return i;
+	    integer i = 1;
+	    integer c = foo();
+	    integer i2 = (i + c) + foo();
+	    i += (integer)((string)([]));
+	    i += i2;
+	    i += 2;
+	    return i;
 	}
+
+
 	integer bar() {
-		return 0;
+	    return 0;
 	}
 
 

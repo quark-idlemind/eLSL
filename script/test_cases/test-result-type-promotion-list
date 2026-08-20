@@ -30,8 +30,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer x = _new_integer(5);
-	        string s = (string)(x + 0.0);
-	        llOwnerSay(s);
+	        llOwnerSay((string)(x + 0.0));
 	    }
 	}
 RESULT:

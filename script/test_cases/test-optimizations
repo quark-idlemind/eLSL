@@ -170,10 +170,7 @@ INPUT:	foo(1)
 	}
 OUTPUT:
 	integer foo(integer x) {
-		integer a = x + x;
-		integer b = x + x + x;
-		integer c = x * 4;
-		return a + b + c;
+	    return (x + x) + (x + x + x) + (x * 4);
 	}
 
 NAME:	multiply-assign by small constants
@@ -207,9 +204,7 @@ INPUT:	foo(1)
 	}
 OUTPUT:
 	integer foo(integer x) {
-		integer a = x + x;
-		integer b = x * 4;
-		return a + b;
+	    return (x + x) + (x * 4);
 	}
 
 NAME:	left shift large constant

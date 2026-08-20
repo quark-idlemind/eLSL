@@ -8,10 +8,15 @@ INPUT:
 	default { state_entry() { myFunc(0); } }
 OUTPUT:
 	myFunc(integer p) {
-		integer a = p;
-		llOwnerSay((string)a);
+	    llOwnerSay((string)p);
 	}
-	default { state_entry() { myFunc(0); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc(0);
+	    }
+	}
 
 NAME:	const-init-overwrite-param
 INPUT:
@@ -23,10 +28,15 @@ INPUT:
 	default { state_entry() { myFunc(0); } }
 OUTPUT:
 	myFunc(integer p) {
-		integer a = p;
-		llOwnerSay((string)a);
+	    llOwnerSay((string)p);
 	}
-	default { state_entry() { myFunc(0); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc(0);
+	    }
+	}
 
 NAME:	non-adjacent-fold
 INPUT:
@@ -39,11 +49,16 @@ INPUT:
 	default { state_entry() { myFunc(0); } }
 OUTPUT:
 	myFunc(integer p) {
-		integer a = p;
-		llOwnerSay("start");
-		llOwnerSay((string)a);
+	    llOwnerSay("start");
+	    llOwnerSay((string)p);
 	}
-	default { state_entry() { myFunc(0); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc(0);
+	    }
+	}
 
 NAME:	motivating-example
 INPUT:
@@ -58,12 +73,16 @@ INPUT:
 	default { state_entry() { myFunc(1, 2); } }
 OUTPUT:
 	myFunc(integer p, integer q) {
-		integer a = p;
-		integer b = q;
-		llOwnerSay((string)a);
-		llOwnerSay((string)b);
+	    llOwnerSay((string)p);
+	    llOwnerSay((string)q);
 	}
-	default { state_entry() { myFunc(1, 2); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc(1, 2);
+	    }
+	}
 
 NAME:	no-fold-read-before-write
 INPUT:

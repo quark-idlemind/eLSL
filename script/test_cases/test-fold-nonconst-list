@@ -43,8 +43,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer a = 3;
-	        llOwnerSay(llList2CSV((list)a));
+	        llOwnerSay(llList2CSV((list)(3)));
 	    }
 	}
 
@@ -239,8 +238,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer a = 3;
-	        list l = (list)a;
+	        list l = (list)(3);
 	        l = l + 1;
 	        llOwnerSay(llList2CSV(l));
 	    }

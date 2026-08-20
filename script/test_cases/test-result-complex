@@ -179,8 +179,7 @@ OUTPUT:
 	        float f = _new_float(3.0);
 	        ++f;
 	        f = f * 2;
-	        integer i = (integer)f;
-	        llOwnerSay((string)i);
+	        llOwnerSay((string)((integer)f));
 	    }
 	}
 RESULT:
@@ -331,12 +330,10 @@ INPUT:
 	}}
 OUTPUT:
 	integer f(integer x) {
-	    integer b = x;
-	    integer c = x;
-	    return b + c;
+	    return x + x;
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        llOwnerSay((string)f(_new_integer(7)));
@@ -443,8 +440,7 @@ OUTPUT:
 	        integer x = _new_integer(2);
 	        integer y = _new_integer(3);
 	        integer z = _new_integer(4);
-	        integer runtime = (x + y) * (z - 1) + 5 - 1;
-	        if (19 == runtime) {
+	        if (19 == ((x + y) * (z - 1) + 5 - 1)) {
 	            llOwnerSay("equal");
 	        } else {
 	            llOwnerSay("different");
@@ -562,11 +558,9 @@ OUTPUT:
 	        integer w = _new_integer(640);
 	        integer h = _new_integer(480);
 	        integer area = w * h;
-	        integer half = area / 2;
-	        string label = (string)w + "x" + (string)h;
-	        llOwnerSay(label);
+	        llOwnerSay((string)w + "x" + (string)h);
 	        llOwnerSay((string)area);
-	        llOwnerSay((string)half);
+	        llOwnerSay((string)(area / 2));
 	    }
 	}
 RESULT:
@@ -664,12 +658,10 @@ INPUT:
 	}}
 OUTPUT:
 	integer process(integer n) {
-	    integer doubled = n + n;
-	    integer tripled = n + n + n;
-	    return doubled + tripled;
+	    return (n + n) + (n + n + n);
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        llOwnerSay((string)process(_new_integer(4)));
@@ -908,8 +900,7 @@ OUTPUT:
 	    state_entry() {
 	        integer n = _new_integer(7);
 	        float f = (float)n * 0.5;
-	        integer half_floor = (integer)f;
-	        llOwnerSay((string)half_floor);
+	        llOwnerSay((string)((integer)f));
 	        llOwnerSay((string)f);
 	    }
 	}
@@ -985,8 +976,7 @@ OUTPUT:
 	    state_entry() {
 	        integer x = _new_integer(6);
 	        integer y = _new_integer(4);
-	        integer result = x * y;
-	        llOwnerSay((string)result);
+	        llOwnerSay((string)(x * y));
 	    }
 	}
 RESULT:
