@@ -288,6 +288,34 @@ default { state_entry() {} }
 	}
 }
 
+// A do-while costs a one-time cilDoTempCost over the matching while, and that
+// charge does not join the C89 two-slot pool (an int local already in the
+// frame does not eat it).  Measured live 2026-08-25.
+func TestDoWhilePaysAOneTimeTemp(t *testing.T) {
+	whileS := cilParseScript(t, "f(){ while (0) {} }\ndefault { state_entry() {} }\n")
+	doS := cilParseScript(t, "f(){ do {} while (0); }\ndefault { state_entry() {} }\n")
+	w := CILFunctionCost(whileS, cilFindFunction(whileS, "f"))
+	d := CILFunctionCost(doS, cilFindFunction(doS, "f"))
+	if !d.HasLoop {
+		t.Fatal("do-while should migrate")
+	}
+	delta := d.RuntimeBytes - w.RuntimeBytes
+	if delta < cilDoTempCost-4 || delta > cilDoTempCost+8 {
+		t.Errorf("do RuntimeBytes %d minus while %d = %d; want about %d",
+			d.RuntimeBytes, w.RuntimeBytes, delta, cilDoTempCost)
+	}
+
+	whileL := cilParseScript(t, "f(){ integer L; while (0) {} }\ndefault { state_entry() {} }\n")
+	doL := cilParseScript(t, "f(){ integer L; do {} while (0); }\ndefault { state_entry() {} }\n")
+	wl := CILFunctionCost(whileL, cilFindFunction(whileL, "f"))
+	dl := CILFunctionCost(doL, cilFindFunction(doL, "f"))
+	deltaL := dl.RuntimeBytes - wl.RuntimeBytes
+	if deltaL < cilDoTempCost-4 || deltaL > cilDoTempCost+8 {
+		t.Errorf("do+local RuntimeBytes %d minus while+local %d = %d; want about %d (not the two-slot price)",
+			dl.RuntimeBytes, wl.RuntimeBytes, deltaL, cilDoTempCost)
+	}
+}
+
 // TestCILFunctionCost_RuntimeBytesFormula verifies the RuntimeBytes formula
 // is applied correctly for a known simple case.
 //

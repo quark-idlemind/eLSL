@@ -131,6 +131,17 @@ const (
 	// script has a .ctor whether or not it has a global to initialise, so that
 	// cost is already inside slScriptBase and charging it again double-counts.
 	slGlobalSectionRefund = cilGlobalSectionBase
+
+	// slLocalCost is one byte per local slot in a user function or event,
+	// charged here rather than in varDeclCost so CILFunctionCost.RuntimeBytes
+	// (the autobench copy-cost that drives auto-inline) stays put.  Four, eight
+	// and forty uninitialised int locals in a non-migrating extra(), sized to
+	// the byte on 2026-08-25, were each 1.00 byte over what BodySize charged;
+	// forty floats agreed and forty strings were 1.10.  A single local is
+	// inside the 4-byte quantum and is not a counterexample.  The +1 is in the
+	// whole-script code half -- likely the locals signature in the PE -- which
+	// is why autobench's four-decl row (RuntimeBytes 47, exact) never saw it.
+	slLocalCost = 1
 )
 
 // What is left over.
@@ -264,7 +275,8 @@ func (s *Script) SLMemory() *SLMemory {
 	m.Overhead = slScriptBase - base +
 		len(m.Imports)*slImportCost +
 		s.slParamCost() +
-		s.slCallArgs()*slCallArgNum/slCallArgDen
+		s.slCallArgs()*slCallArgNum/slCallArgDen +
+		s.slLocalCount()*slLocalCost
 
 	m.Code = m.CIL + m.Overhead
 	m.Blocks = (m.Code + slBlock - 1) / slBlock
@@ -303,6 +315,35 @@ func (s *Script) slCallArgs() int {
 		}
 		return true
 	})
+	return n
+}
+
+// slLocalCount is the number of local slots across every user function and
+// event in s.  Slot assignment matches cilcost's: one slot per distinct
+// *Source of a VariableDecl in the body, parameters excluded.  The count is
+// what slLocalCost is levied on.
+func (s *Script) slLocalCount() int {
+	n := 0
+	if s.Globals != nil {
+		for _, g := range s.Globals.Globals {
+			if f, ok := g.(*Function); ok && !f.IsElided() && f.Body != nil {
+				n += len(buildSlotMapParts(f.Parameters, f.Body).locals)
+			}
+		}
+	}
+	if s.States != nil {
+		for _, st := range s.States.States {
+			if st.Events == nil {
+				continue
+			}
+			for _, e := range st.Events.Events {
+				if e.Body == nil || e.ElidesToNothing() {
+					continue
+				}
+				n += len(buildSlotMapParts(e.Parameters, e.Body).locals)
+			}
+		}
+	}
 	return n
 }
 

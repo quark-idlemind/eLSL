@@ -140,6 +140,22 @@ func TestSLMemoryAgainstLiveReadings(t *testing.T) {
 
 // slParse compiles src the way codesize.Predict does -- standard LSL, no
 // optimization -- and fails the test if it does not compile.
+// Four uninitialised int locals cost 4 bytes of overhead that CILFunctionCost
+// does not charge.  Measured live 2026-08-25 (r4-decl4 vs r0-none).
+func TestSLMemoryChargesOneBytePerLocal(t *testing.T) {
+	none := slParse(t, "f(){}\ndefault { state_entry() { } }\n")
+	four := slParse(t, "f(){ integer a; integer b; integer c; integer d; }\ndefault { state_entry() { } }\n")
+	if d := four.SLMemory().Overhead - none.SLMemory().Overhead; d != 4*slLocalCost {
+		t.Errorf("four locals changed overhead by %d, want %d", d, 4*slLocalCost)
+	}
+	if got := four.slLocalCount(); got != 4 {
+		t.Errorf("slLocalCount = %d, want 4", got)
+	}
+	if got := none.slLocalCount(); got != 0 {
+		t.Errorf("empty f slLocalCount = %d, want 0", got)
+	}
+}
+
 func slParse(t *testing.T, src string) *Script {
 	t.Helper()
 	p := New(nil)

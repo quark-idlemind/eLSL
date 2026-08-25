@@ -94,6 +94,7 @@ type cilCostCtx struct {
 	globalSrcs map[*Source]bool    // set of *Sources for script-level global variables.
 	hasCalls   bool                // set to true when any call is encountered.
 	hasLoop    bool                // set to true when any loop is encountered (loops migrate too).
+	hasDo      bool                // set when the body contains a do-while (one-time cilDoTempCost).
 	locals     []KeyWord           // The ordered list of local variable types for migration cost.
 	// Order matches slot assignment order.
 	inDeclInit bool // true when counting cost inside a VariableDecl.Value.
@@ -1005,14 +1006,17 @@ func (ctx *cilCostCtx) stmtCost(s Statement) int {
 
 	case *While:
 		// LabelTop: condition + brfalse(5) + body + back-edge.  autobench shows
-		// the back-edge region costs cilLoopBack (~31), not a bare br(5): Mono
+		// the back-edge region costs cilLoopBack (~30), not a bare br(5): Mono
 		// inserts a per-iteration event/time-slice checkpoint at every loop.
 		ctx.hasLoop = true
 		return ctx.exprCost(s.Expr) + 5 + ctx.nodeStmtCost(s.Body) + cilLoopBack
 
 	case *Do:
 		// LabelTop: body + condition + conditional back-edge (cilDoBack).
+		// A do-while also holds one migratable temp for the method, paid once
+		// -- see cilDoTempCost.
 		ctx.hasLoop = true
+		ctx.hasDo = true
 		return ctx.nodeStmtCost(s.Body) + ctx.exprCost(s.Expr) + cilDoBack
 
 	case *For:
@@ -1212,12 +1216,29 @@ const (
 	cilUserCallBase    = 48
 	cilUserCallRet     = 13
 
-	// Loop back-edge cost (autobench-calibrated 2026-06-02): the per-iteration
-	// region after a loop body costs far more than a bare br(5) because Mono
-	// inserts an event/time-slice checkpoint at every back-edge.  while/for
-	// pay cilLoopBack; do-while's single bottom test pays cilDoBack.
-	cilLoopBack = 31
-	cilDoBack   = 38
+	// Loop back-edge cost (autobench-calibrated 2026-06-02, then trimmed 1
+	// byte 2026-08-25): the per-iteration region after a loop body costs far
+	// more than a bare br(5) because Mono inserts an event/time-slice
+	// checkpoint at every back-edge.  while/for pay cilLoopBack; do-while's
+	// single bottom test pays cilDoBack.  Forty empty `while (u0 > n) {}`
+	// against one, sized to the byte, were 1.03 bytes a copy over the old 31;
+	// the same shape of `for` and the extra copies of `do` agreed.  The 4-byte
+	// BodySize quantum absorbs a 1-byte CodeSize change on a single loop and
+	// shows it on many, which is why the 2026-06-02 autobench of one loop
+	// could not have seen this.
+	cilLoopBack = 30
+	cilDoBack   = 37
+
+	// cilDoTempCost is what a method holding any do-while pays once, on top
+	// of the per-loop IL.  Measured live 2026-08-25: the first `do {} while
+	// (u0 > 0)` in extra() cost 36 bytes over the matching `while`, and a
+	// 40th do over the first cost only the per-loop 50 (model 51, the same
+	// 1-byte overcharge as while/for).  An int local already in the frame
+	// did not eat it -- still +36 -- so this is not a slot in the C89 pool
+	// and does not take the two-slot discount.  It is per method, not per
+	// loop, which is why sl_bench's statement-marginal do-vs-while of +2
+	// (the IL difference) never saw it.
+	cilDoTempCost = 36
 
 	// cilCallSpill is what ONE live value costs when a call preempts the method
 	// with that value on the evaluation stack: it is spilled to migration-safe
@@ -1411,6 +1432,11 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 		// over-correction this measurement rules out.
 		migTemps := len(ctx.retTypes) * cilRetTempCost
 		migration = cilMigrationBase + migLocals + migTemps
+		// A do-while holds one extra migratable temp for the method, paid
+		// once, not in the C89 slot pool (see cilDoTempCost).
+		if ctx.hasDo {
+			migration += cilDoTempCost
+		}
 
 		// Locals, parameters and return temps occupy ONE pool of migratable
 		// slots, and a frame holding exactly two of them costs 16 less than

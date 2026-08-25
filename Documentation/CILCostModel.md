@@ -66,8 +66,9 @@ the bare call/branch opcode and read ~30-50% low on call/loop-heavy functions):
 | call in an argument or list element | +40 spill **per value already live** |
 | value-op whose **left** operand contains a call | +40 spill (R-to-L eval) |
 | the spill above | charged **once per method**, on its MAXIMUM |
-| `while` / `for` back-edge | 31 (per-iteration checkpoint, not a bare `br`) |
-| `do`-`while` back-edge | 38 |
+| `while` / `for` back-edge | 30 (per-iteration checkpoint, not a bare `br`) |
+| `do`-`while` back-edge | 37 |
+| `do`-`while` one-time temp | 36 (per method, not per loop; not in the two-slot pool) |
 | `-`, `/`, `%` and their op-assigns | +4 over `+` / `*` |
 | `return`ing `if` that has an `else` | +24 (Linden codegen bloat) |
 
@@ -1094,8 +1095,10 @@ land here too.
 
 ## Gaps still on trust (not validated in the 2026-05 round)
 
-- `do`-`while` body internals (the loop back-edge costs `cilLoopBack`=31 /
-  `cilDoBack`=38 were calibrated 2026-06-02; full do-loop bodies remain on trust).
+- `do`-`while` body internals (the loop back-edge costs `cilLoopBack`=30 /
+  `cilDoBack`=37, trimmed 1 byte from the 2026-06-02 autobench on 2026-08-25
+  against 40 empty loops; a method holding any do-while also pays
+  `cilDoTempCost`=36 once).  Full do-loop bodies remain on trust.
 - Value-returning functions inlined via the result-variable path (multi-
   return).
 - Vector / rotation literal construction (`<1,2,3>`, `<1,2,3,4>`).

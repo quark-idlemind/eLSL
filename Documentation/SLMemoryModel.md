@@ -48,6 +48,7 @@ base script.
 | distinct library import | 35 | the assembly's reference to one library function |
 | function parameter | 18 | beyond the 6 `cilParamCost` charges |
 | event parameter | 10 | likewise; a parameterless event costs nothing |
+| local slot | 1 | per local in a user function or event; not in `RuntimeBytes` |
 | call argument | 8/5 | per argument at every call site |
 
 **The script base.**  A bare script measured 2429 bytes above what
@@ -71,6 +72,13 @@ and irrelevant to an absolute prediction.
 zero; eight handlers carrying twelve parameters measured 106 bytes above the
 model.  Eight function parameters of eight different types measured 145, with no
 type dependence visible above the quantum.
+
+**Local slots.**  Four, eight and forty uninitialised integer locals in a
+non-migrating function, sized to the byte on 2026-08-25, were each one byte
+over what `varDeclCost` put in `BodySize`.  Forty floats agreed; forty strings
+were 1.10.  The byte is charged here, not in `CILFunctionCost`, because
+autobench's four-decl copy-cost row is already exact at the `BodySize` figure
+and auto-inline should not see this.
 
 **Call arguments.**  A one-argument call is priced right (nine `llOwnerSay`
 sites at zero); a four-argument call is about six bytes under (forty

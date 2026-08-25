@@ -67,6 +67,43 @@ SL's own compiler, turned out to be wrong.
   `Documentation/BNF.md`, `README.md` and `Documentation/OptimizerSafety.md`
   already did.
 
+### Fixed
+
+- **Four prices in the CIL cost model, each measured to the byte.**  Generated
+  scripts read consistently higher than the model said; pricing constructs one
+  at a time found where:
+
+  | | was | now |
+  |---|---:|---:|
+  | `while` / `for` back-edge | 31 | 30 |
+  | `do`-`while` back-edge | 38 | 37 |
+  | a method holding any `do`-`while` | 0 | **+36 once** |
+  | a local slot (script-level term) | 0 | **+1** |
+
+  The two back-edges were a byte dear.  A single loop could not show it -- the
+  4-byte `BodySize` quantum absorbs a 1-byte change in `CodeSize`, which is why
+  the 2026-06-02 autobench of one loop did not -- but forty of them do.
+
+  A `do`-`while` also makes its method hold one migratable temp, **once per
+  method rather than per loop**, worth 36 bytes.  A statement-marginal
+  measurement of `do` against `while` sees only the 2-byte instruction
+  difference and never this.  It is not in the C89 slot pool: an int local
+  already in the frame does not absorb it, so it takes no two-slot discount.
+
+  A local slot costs one byte the model did not charge -- four, eight and forty
+  of them agree, and so do floats.  It is levied in `script.SLMemory` rather
+  than in `varDeclCost`, because `CILFunctionCost.RuntimeBytes` is autobench's
+  copy cost and drives auto-inline: the calibration row
+  `foo_000(){ integer a; b; c; d; }` is exact at 47 with no margin, and moving
+  it would have made it 51.  Same reasoning as the parameter term.
+
+  Against 383 generated scripts run live, `elslsize` now predicts **137 exactly
+  against 36 before**, and the mean error halves (632 -> 300 bytes on the first
+  corpus).  The heap half stays exact on every one.  `trivial.lsl` and the
+  obfuscated 29K sample still predict their live readings exactly.
+
+  Measured by Grok; reviewed, reproduced and committed here.
+
 ### Added
 
 - **Two list globals naming the same string literal share it; a scalar never
