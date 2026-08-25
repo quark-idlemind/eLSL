@@ -136,33 +136,60 @@ const (
 	// beyond what BodySize charges.  See slLocalFrameCost.
 	slLocalGranule = 4
 
-	// slBodyCost, slStmtNum/slStmtDen and the reduced parameter costs are one
-	// set, measured together by a bisection on 2026-08-25 and only correct
-	// together: two of them point in opposite directions and correcting one
-	// alone moves the whole-script prediction the wrong way.
+	// slBodyCost and slStmtNum/slStmtDen are an EMPIRICAL WHOLE-SCRIPT
+	// CORRECTION, and the names understate how little is known about them.
+	// Read the second half of this comment before touching either.
 	//
-	// Sixteen functions of each shape against a shared zero-function baseline,
-	// every script sized to the byte, gave the per-function residual against
-	// how many statements the body holds:
+	// They were fitted to a bisection on 2026-08-25: sixteen functions of each
+	// shape against a shared zero-function baseline, every script sized to the
+	// byte, giving a per-function residual against the statements in the body
+	// of +0.3 at nought, +49.2 at six and -53.8 at ninety-six.  Rising then
+	// falling is neither a rate nor a constant; two opposing terms fit the
+	// outer two exactly, and that is what these are.
 	//
-	//	0 statements (a real `f(){}`)   +0.3
-	//	6 statements                   +49.2
-	//	96 statements                  -53.8
+	// WHAT THEY ARE NOT.  They are not a per-body or per-statement cost.
+	// Measured per copy with slbench, cilcost prices bodies EXACTLY:
 	//
-	// Rising then falling is neither a rate nor a constant.  Two opposing terms
-	// fit the outer two exactly: a function with ANY body costs slBodyCost, and
-	// each statement is over-charged by slStmtNum/slStmtDen.  The discontinuity
-	// at nought is real -- an EMPTY body pays none of the 56 -- so this is
-	// something a non-empty method's prologue carries.
+	//	f(integer a) { }                             44 measured, 40 modelled
+	//	f(integer a) { a = 1; }                       56, 52
+	//	f(integer a) { a = 1; ... six of them }      116, 112
+	//	f(integer a) { integer x; ... six of them }   56, 52
+	//	a whole generated body, ten statements       521, 522
+	//
+	// Every one within a 4-byte quantum, and the generated body within ONE.
+	// So there is no per-body term to find in a function; something at
+	// WHOLE-SCRIPT scale is missing instead, and it happens to track the
+	// callables and their statements closely enough for these two to stand in
+	// for it.
+	//
+	// They earn their place empirically and only as a pair: over 447 generated
+	// scripts with live readings they take the prediction from 165 exact to 205
+	// and, more to the point, from one-sided (235 low, 48 high) to centred
+	// (143 low, 99 high).  Removing them drops it to 51.  Removing either one
+	// alone is worse than removing both.
+	//
+	// The cost of that: the 44 single-feature probes go from 34 exact to 25,
+	// their median residual from 0 to -111, which is roughly two callables
+	// times slBodyCost -- the clearest sign that the attribution is wrong even
+	// though the arithmetic works.
 	slBodyCost = 56
 	slStmtNum  = 8 // 8/7 of a byte, the measured 1.14
 	slStmtDen  = 7
 )
 
 const (
-	// slFuncParamReduction is what the parameter terms below were over by.  The
-	// +18 came from eight parameters on ONE function; forty-eight parameters
-	// across sixteen functions read 5.3 dear apiece.
+	// slFuncParamReduction trims the parameter terms below, which are ALSO
+	// misattributed and are also kept for what they do rather than for what
+	// they are named.
+	//
+	// A parameter costs exactly six bytes -- cilParamCost, which cilcost
+	// already charges.  Measured per copy with slbench: one parameter of every
+	// one of the seven types costs 52 against a 46-byte no-parameter base, and
+	// eight parameters cost 86 against 38, which is 48 = 8 x 6 whether the
+	// eight are mixed types or all integers.  So there is nothing here for a
+	// per-parameter term to charge, and the +18 these started from -- taken
+	// from eight parameters on ONE function, sized as a whole script -- was
+	// measuring something else that scaled with them.
 	slFuncParamReduction = 5
 )
 
