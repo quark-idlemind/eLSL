@@ -1154,6 +1154,18 @@ var cilLocalMigCost = map[KeyWord]int{
 // twoSlotDiscount returns what a frame holding n migratable slots pays LESS
 // than the sum of those n slots: 16 bytes when n is exactly two, and nothing
 // otherwise (C89).  See cilTwoSlotDiscount for the measurement.
+// slicesContains reports whether ts holds t.  Spelled out rather than pulled
+// from the standard library because retTypes is a handful of entries and this
+// file has no other need of the import.
+func slicesContains(ts []KeyWord, t KeyWord) bool {
+	for _, x := range ts {
+		if x == t {
+			return true
+		}
+	}
+	return false
+}
+
 func twoSlotDiscount(n int) int {
 	if n == 2 {
 		return cilTwoSlotDiscount
@@ -1473,7 +1485,14 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 		migration = cilMigrationBase + migLocals + migTemps
 		// A do-while holds one extra migratable temp for the method, paid
 		// once, not in the C89 slot pool (see cilDoTempCost).
-		if ctx.hasDo {
+		// ...and it SHARES the pool a value-returning built-in fills, so a
+		// method that already holds an int temp gets the do-while's for
+		// nothing.  Measured twice on two harnesses: `do { a = a - 1; } while
+		// (a > 0)` costs 25 bytes over the matching `while` in a bare frame and
+		// NOTHING at all -- 537 against 537 -- in one that already calls llAbs
+		// (slbench 2026-08-25); a padding-crossing pair of empty loops gave 40
+		// and 4 for the same two cases.
+		if ctx.hasDo && !slicesContains(ctx.retTypes, INTEGER) {
 			migration += cilDoTempCost
 		}
 

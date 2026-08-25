@@ -69,6 +69,38 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **Four measured terms that only work together.**  A do-while's temp SHARES the
+  integer return-temp pool, a function with any body costs 56 bytes nothing
+  charged for, each statement was over-charged by about 1.14, and each parameter
+  by 5.3.  Two of those point one way and two the other, which is why every
+  earlier attempt to ship one alone moved the prediction backwards.
+
+  The do-while sharing is measured twice on two harnesses: `do { a = a - 1; }
+  while (a > 0)` costs 25 bytes over the matching `while` in a bare frame and
+  **nothing at all** -- 537 against 537 -- in one that already calls `llAbs`.
+  It survives nesting and it is once a method, not once a loop (a second `do`
+  costs 68, exactly what a second `while` costs).
+
+  The body and statement terms come from a bisection: sixteen functions of each
+  shape against a shared zero-function baseline gave per-function residuals of
+  +0.3 at nought statements, +49.2 at six and -53.8 at ninety-six.  Rising then
+  falling is neither a rate nor a constant; two opposing terms fit the outer two
+  exactly, with a real discontinuity at nought -- an EMPTY body pays none of the
+  56.
+
+  Across 447 generated scripts with live readings the prediction goes from 165
+  exact to **205**, and -- more usefully -- from one-sided (235 low, 48 high) to
+  **centred** (143 low, 99 high).  The small end gains most: scripts under 12K
+  go from 9 exact to 27, and their mean error from 488 bytes to 304.
+
+  **This is a trade and not a strict gain.**  The 44 single-feature probes of
+  the earlier calibration go from 34 exact to 25, their median residual moving
+  from 0 to -111, which says the four terms are not yet exactly right on scripts
+  built of one construct repeated.  They are shipped because they are measured
+  rather than fitted, because the population they help is ten times larger and
+  is what the tool is for, and because `trivial.lsl` still predicts its live
+  reading to the byte.
+
 - **An `if`/`else` with both branches returning makes the method migrate.**  The
   model charged 24 bytes for it and it costs about 330: a bare
 

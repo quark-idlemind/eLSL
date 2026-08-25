@@ -162,9 +162,11 @@ func TestSLMemoryLocalStaircase(t *testing.T) {
 		}
 		return "f(){ " + out + "}\ndefault { state_entry() { } }\n"
 	}
-	none := slParse(t, decls(0)).SLMemory().Overhead
+	// slLocalCost directly, not Overhead: Overhead also carries the body term,
+	// which moves with the statement count and would swamp the staircase.
+	none := slParse(t, decls(0)).slLocalCost()
 	for _, k := range []int{1, 2, 4, 8, 40} {
-		got := slParse(t, decls(k)).SLMemory().Overhead - none
+		got := slParse(t, decls(k)).slLocalCost() - none
 		if want := slLocalFrameCost(k); got != want {
 			t.Errorf("%d locals changed overhead by %d, want %d", k, got, want)
 		}
@@ -181,11 +183,10 @@ func TestSLMemoryLocalStaircase(t *testing.T) {
 		one += fmt.Sprintf("integer v%d; ", i)
 	}
 	tail := "default { state_entry() { } }\n"
-	a := slParse(t, spread+tail).SLMemory().Overhead
-	b := slParse(t, one+"}\n"+tail).SLMemory().Overhead
-	if want := 20 * slLocalFrameCost(2); a-slParse(t, tail).SLMemory().Overhead != want {
-		t.Errorf("twenty two-local frames cost %d, want %d",
-			a-slParse(t, tail).SLMemory().Overhead, want)
+	a := slParse(t, spread+tail).slLocalCost()
+	b := slParse(t, one+"}\n"+tail).slLocalCost()
+	if want := 20 * slLocalFrameCost(2); a != want {
+		t.Errorf("twenty two-local frames cost %d, want %d", a, want)
 	}
 	if a <= b {
 		t.Errorf("twenty small frames cost %d and one big one %d; the staircase "+

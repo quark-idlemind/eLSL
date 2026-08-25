@@ -106,13 +106,13 @@ const (
 	// slFuncParamCost is what a user function's parameter costs beyond the six
 	// bytes cilParamCost charges: measured 145 bytes over eight parameters of
 	// eight different types, with no type dependence visible above the quantum.
-	slFuncParamCost = 18
+	slFuncParamCost = 18 - slFuncParamReduction
 
 	// slEventParamCost is the same for an event handler's parameters: 106 bytes
 	// over twelve.  A PARAMETERLESS event costs nothing at all beyond what the
 	// CIL model charges -- seven of them measured at zero -- so this is a
 	// parameter term and not an event term.
-	slEventParamCost = 10
+	slEventParamCost = 10 - slFuncParamReduction
 
 	// slCallArgNum/slCallArgDen price one argument at a call site, as a
 	// fraction so the arithmetic stays in integers: 8/5 of a byte.
@@ -135,6 +135,35 @@ const (
 	// slLocalGranule is the step of the staircase a frame's local slots cost
 	// beyond what BodySize charges.  See slLocalFrameCost.
 	slLocalGranule = 4
+
+	// slBodyCost, slStmtNum/slStmtDen and the reduced parameter costs are one
+	// set, measured together by a bisection on 2026-08-25 and only correct
+	// together: two of them point in opposite directions and correcting one
+	// alone moves the whole-script prediction the wrong way.
+	//
+	// Sixteen functions of each shape against a shared zero-function baseline,
+	// every script sized to the byte, gave the per-function residual against
+	// how many statements the body holds:
+	//
+	//	0 statements (a real `f(){}`)   +0.3
+	//	6 statements                   +49.2
+	//	96 statements                  -53.8
+	//
+	// Rising then falling is neither a rate nor a constant.  Two opposing terms
+	// fit the outer two exactly: a function with ANY body costs slBodyCost, and
+	// each statement is over-charged by slStmtNum/slStmtDen.  The discontinuity
+	// at nought is real -- an EMPTY body pays none of the 56 -- so this is
+	// something a non-empty method's prologue carries.
+	slBodyCost = 56
+	slStmtNum  = 8 // 8/7 of a byte, the measured 1.14
+	slStmtDen  = 7
+)
+
+const (
+	// slFuncParamReduction is what the parameter terms below were over by.  The
+	// +18 came from eight parameters on ONE function; forty-eight parameters
+	// across sixteen functions read 5.3 dear apiece.
+	slFuncParamReduction = 5
 )
 
 // What is left over.
@@ -269,7 +298,8 @@ func (s *Script) SLMemory() *SLMemory {
 		len(m.Imports)*slImportCost +
 		s.slParamCost() +
 		s.slCallArgs()*slCallArgNum/slCallArgDen +
-		s.slLocalCost()
+		s.slLocalCost() +
+		s.slBodyCost()
 
 	m.Code = m.CIL + m.Overhead
 	m.Blocks = (m.Code + slBlock - 1) / slBlock
@@ -309,6 +339,46 @@ func (s *Script) slCallArgs() int {
 		return true
 	})
 	return n
+}
+
+// slBodyCost is the body term summed over every callable in s: slBodyCost for
+// each one whose body is not empty, less the per-statement over-charge.  See
+// the constants for the measurement the pair comes from.
+func (s *Script) slBodyCost() int {
+	total := 0
+	each := func(body *Block) {
+		n := 0
+		body.Walk(SelfFirst, nil, func(node Node, _ []Node, _ int) bool {
+			if _, ok := node.(*AStatement); ok {
+				n++
+			}
+			return true
+		})
+		if n == 0 {
+			return
+		}
+		total += slBodyCost - n*slStmtNum/slStmtDen
+	}
+	if s.Globals != nil {
+		for _, g := range s.Globals.Globals {
+			if f, ok := g.(*Function); ok && !f.IsElided() && f.Body != nil {
+				each(f.Body)
+			}
+		}
+	}
+	if s.States != nil {
+		for _, st := range s.States.States {
+			if st.Events == nil {
+				continue
+			}
+			for _, e := range st.Events.Events {
+				if e.Body != nil && !e.ElidesToNothing() {
+					each(e.Body)
+				}
+			}
+		}
+	}
+	return total
 }
 
 // slLocalFrameCost is what a frame's k local slots cost in the whole-script
