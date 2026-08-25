@@ -933,3 +933,47 @@ func TestComponentStoreIsAReadModifyWrite(t *testing.T) {
 			d, 40*(cilFieldStoreGlobal-cilFieldStore))
 	}
 }
+
+// An if/else with BOTH branches terminating makes the method migrate, and pays
+// cilReturnElsePenalty on top.  Rows are slbench --extra 4 readings from
+// 2026-08-25; the model was 328 bytes under on the first of them before this.
+func TestReturningIfElseMigrates(t *testing.T) {
+	for _, tt := range []struct {
+		name, fn, code string
+		measured       int
+	}{
+		{"both branches return", "sa",
+			"integer sa(integer a) { if (a > 0) { return a; } else { return 1; } }", 424},
+		{"both return, void", "sc",
+			"sc(integer a) { if (a > 0) { return; } else { return; } }", 407},
+		{"both return, inside a loop", "sb",
+			"integer sb(integer a) { integer i; for (i = 0; i < 2; ++i) " +
+				"{ if (a > 0) { return a; } else { return 1; } } return 0; }", 485},
+		// Neither of these triggers it: the else does not terminate.
+		{"then returns, else assigns", "si",
+			"integer si(integer a) { if (a > 0) { return a; } else { a = 1; } return a; }", 88},
+		{"neither branch returns", "sd",
+			"integer sd(integer a) { if (a > 0) { a = 2; } else { a = 1; } return a; }", 92},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := cilParseScript(t, tt.code+"\ndefault { state_entry() {} }\n")
+			got := CILFunctionCost(s, cilFindFunction(s, tt.fn)).RuntimeBytes
+			// Within 24: the residual on the migrating shapes is about 20 bytes
+			// and is not yet explained, but it was 328 before.
+			if d := got - tt.measured; d < -24 || d > 8 {
+				t.Errorf("model %d against %d measured live (%+d)", got, tt.measured, d)
+			}
+		})
+	}
+
+	// The migration is what makes the cost scale with the frame: three
+	// parameters cost far more than one, which a flat penalty could not do.
+	one := cilParseScript(t, "integer u(integer a) { if (a > 0) { return a; } else { return 1; } }\ndefault { state_entry() {} }\n")
+	three := cilParseScript(t, "integer u(integer a, integer b, integer c) { if (a > 0) { return a; } else { return 1; } }\ndefault { state_entry() {} }\n")
+	d := CILFunctionCost(three, cilFindFunction(three, "u")).RuntimeBytes -
+		CILFunctionCost(one, cilFindFunction(one, "u")).RuntimeBytes
+	if d < 60 {
+		t.Errorf("two more parameters cost %d; measured live at 96, and a frame "+
+			"that did not migrate could not scale like that", d)
+	}
+}

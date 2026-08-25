@@ -69,6 +69,25 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **An `if`/`else` with both branches returning makes the method migrate.**  The
+  model charged 24 bytes for it and it costs about 330: a bare
+
+  ```lsl
+  integer f(integer a) { if (a > 0) { return a; } else { return 1; } }
+  ```
+
+  measures **424 bytes a copy against 96 modelled**.  The gap is not a constant
+  -- three parameters instead of one adds 96 and three locals add 107 -- which
+  is the signature of a migrating frame, and a method that already migrates
+  (one holding a loop) was priced right all along.  So the rule is
+  `migrates = HasCalls || HasLoop || ReturningIfElse`, with the 24 kept on top.
+
+  BOTH branches, which is narrower than the model used to test.  A then that
+  returns beside an else that assigns needs neither term (88 measured, 84
+  modelled) and used to be over-charged.
+
+  Six shapes measured live now agree within 22 bytes where the worst was 328.
+
 - **A component store is a read-modify-write, and cost about a third of what it
   should.**  `v.x = f` fell through the lvalue test in `binopCost` and was
   charged a flat 5 bytes with its base never costed at all.  Measured live: a

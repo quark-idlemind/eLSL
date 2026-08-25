@@ -95,6 +95,7 @@ type cilCostCtx struct {
 	hasCalls   bool                // set to true when any call is encountered.
 	hasLoop    bool                // set to true when any loop is encountered (loops migrate too).
 	hasDo      bool                // set when the body contains a do-while (one-time cilDoTempCost).
+	hasRetElse bool                // set when an if/else has BOTH branches terminating: it migrates.
 	locals     []KeyWord           // The ordered list of local variable types for migration cost.
 	// Order matches slot assignment order.
 	inDeclInit bool // true when counting cost inside a VariableDecl.Value.
@@ -1016,15 +1017,20 @@ func (ctx *cilCostCtx) stmtCost(s Statement) int {
 		cost := ctx.exprCost(s.Expr) + 5 + ctx.nodeStmtCost(s.Body)
 		if s.Else != nil {
 			cost += 5 + ctx.nodeStmtCost(s.Else)
-			// Linden codegen bloat: when the then-branch terminates (returns)
-			// and an else is present, the Linden compiler emits
-			// ~cilReturnElsePenalty extra bytes -- invisible in clean CIL
-			// (lslcomp/monodis), real in llGetUsedMemory.  A closed
-			// if/else-if/.../else chain of returning branches (e.g.
-			// a returning lookup table) pays this at every level; autobench shows
-			// each returning branch followed by an else costs ~24 more, while
-			// the same chain with assigning branches does not.
-			if stmtTerminates(s.Body) {
+			// An if/else whose BOTH branches terminate costs two things the
+			// model would otherwise miss.  It makes the method MIGRATE -- a
+			// bare `integer f(integer a){ if (a>0) { return a; } else { return
+			// 1; } }` measured 424 bytes a copy against 96 modelled, and the
+			// gap scales with the frame's slots (three parameters instead of
+			// one adds 96, three locals add 107), which is the signature of a
+			// migrating frame and not of a constant.  And it costs
+			// cilReturnElsePenalty on top, which is what a method that ALREADY
+			// migrates pays for one: 485 measured against 467 without it.
+			//
+			// BOTH branches, not just the then.  A then that returns beside an
+			// else that assigns needs neither: 88 measured against 84.
+			if stmtTerminates(s.Body) && stmtTerminates(s.Else) {
+				ctx.hasRetElse = true
 				cost += cilReturnElsePenalty
 			}
 		}
@@ -1166,7 +1172,11 @@ func localMigCost(t KeyWord) int {
 }
 
 const (
-	cilNameBase      = 16  // fixed per-method PE metadata overhead
+	cilNameBase = 16 // fixed per-method PE metadata overhead
+	// cilReturnElsePenalty is what an if/else with BOTH branches terminating
+	// costs beyond making the method migrate (see stmtCost *If).
+	cilReturnElsePenalty = 24
+
 	cilMigrationBase = 269 // migration checkpoint base when the method migrates
 
 	// cilRetTempCost is the migratable slot a method holds for each DISTINCT
@@ -1285,10 +1295,6 @@ const (
 	// ~40 (`call*a+b` -> ~80).  Live SL 2026-08-06 puts it at 39.2-44.6 across
 	// six independent points, so 40 stands.
 	cilCallSpill = 40
-
-	// cilReturnElsePenalty is the Linden codegen overhead for an `if` whose
-	// then-branch returns and which has an `else` (see stmtCost *If).
-	cilReturnElsePenalty = 24
 
 	// CILCallOverhead is the per-call-site overhead removed when a user-defined
 	// function is inlined: the call base.  Inlining a call site replaces
@@ -1431,7 +1437,7 @@ func cilCallableCost(params []*Variable, body *Block, nameLen int, globalSrcs ma
 	migration := 0
 	migLocals := 0
 	slots := 0
-	if ctx.hasCalls || ctx.hasLoop {
+	if ctx.hasCalls || ctx.hasLoop || ctx.hasRetElse {
 		for _, t := range ctx.locals {
 			migLocals += localMigCost(t)
 		}

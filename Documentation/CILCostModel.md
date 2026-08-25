@@ -46,7 +46,7 @@ RuntimeBytes = 16 + len(Name) + BodySize + N_params*6
                          + sum(localMig[paramtype])
                          + 36 * (distinct return types of its BUILT-IN calls) : 0)
 BodySize     = (12 + CodeSize + 3) & ~3
-migrates     = HasCalls || HasLoop
+migrates     = HasCalls || HasLoop || ReturningIfElse
 ```
 
 `localMig` per type (applies to locals AND params when it migrates):
@@ -70,7 +70,7 @@ the bare call/branch opcode and read ~30-50% low on call/loop-heavy functions):
 | `do`-`while` back-edge | 37 |
 | `do`-`while` one-time temp | 36 (per method, not per loop; not in the two-slot pool) |
 | `-`, `/`, `%` and their op-assigns | +4 over `+` / `*` |
-| `return`ing `if` that has an `else` | +24 (Linden codegen bloat) |
+| `if`/`else` with BOTH branches returning | migrates, +24 |
 | `v.x = f` on a local vector | 14 (read-modify-write, not a store) |
 | `v.x = f` on a global vector | 22 |
 
