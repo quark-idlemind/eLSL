@@ -105,16 +105,59 @@ that declared no globals, over scripts from 3 to 57 blocks.
 |---|---:|---:|
 | integer, float, key | 4 | 0 |
 | string | 4 | 14 + 2 per UTF-16 code unit of its initialiser |
-| list | 4 | 36 + 17 per element of its initialiser |
+| list | 4 | 36 + its elements, below |
 | vector | 12 | 0 |
 | rotation | 16 | 0 |
+
+### What a list's elements cost
+
+Measured 2026-08-25 on ladders of list length from 0 to 128 elements, one
+element type per ladder.  A list is a backing **array of 4-byte cells** plus one
+object per element that needs one:
+
+    elements = 4*capacity(N) + sum of element boxes + one string per DISTINCT string value
+
+The array is allocated at a **capacity**, not at the length: the next power of
+two at or above N, with a floor of four.  So a list of one integer costs the
+same as a list of four, and the fifth element costs 28 where the fourth cost 12.
+
+A **value-typed** element is boxed at 8 bytes plus whatever the value takes
+inline.  A **string or key** element is already a reference and is not boxed at
+all -- it costs only its cell, and the string it points at is charged once per
+distinct value in that list.
+
+| element | box | so N of them cost |
+|---|---:|---|
+| integer, float | 12 | `4*cap(N) + 12N` |
+| vector | 20 | `4*cap(N) + 20N` |
+| rotation | 24 | `4*cap(N) + 24N` |
+| string, key | 0 | `4*cap(N) +` 14 + 2/char per distinct value |
+
+The string figure is the same one a scalar global string pays.  Sixteen copies
+of one literal cost one string; sixteen distinct literals cost sixteen.  Whether
+two DIFFERENT globals share a literal was not measured, so the interning is per
+list and assumes nothing wider.
+
+**This rule reproduces 128 of 129 live ladder readings exactly.**  The single
+exception reads the same as an empty list where its identically shaped twin does
+not, and came out of a run the grid cut short.
+
+The first version of this model charged a flat 17 bytes an element, fitted to
+the single probe `list g = [1, 2, 3];`.  It was low for every element type and,
+because it was an average, low by 4, 8 or 12 bytes on every SHORT list -- which
+is why 35 of the 128 scripts in the generated corpus (phase three) had a heap
+error, every one of them a script with an initialised list.  With the capacity
+rule the corpus's heap is **exact on all 127 scripts that ran**.
 
 The inline sizes share one slot block handed out in 8-byte granules, which is
 why one integer global and two both cost 8, and four cost 16.  An
 **uninitialised key measures zero object**, so it is a null reference and not an
 empty string -- unlike an uninitialised string, which is a real 14-byte object.
 
-53 probes; the rule reproduces every one of them exactly, mixtures included.
+53 probes for the scalars and 129 ladder points for the lists; the rule
+reproduces all of them, mixtures included, with the one exception noted above.
+Run against 127 randomly generated scripts (phase three) the heap prediction is
+exact on every one.
 
 A **local** variable is code, not heap.  A **string literal** lives in the code
 (the CIL model's user-string heap); an initialised *global* string holds a

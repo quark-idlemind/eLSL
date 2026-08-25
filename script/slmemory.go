@@ -174,11 +174,59 @@ var slGlobalObject = map[KeyWord]int{
 	LIST:   36,
 }
 
-// slListElementCost is what one element of an initialised global list costs on
-// the heap.  Fitted to a single probe -- `list g = [1, 2, 3];` measured 52
-// bytes above the empty list -- so it is an estimate, and it is only reached by
-// a global with a literal initialiser.
-const slListElementCost = 17
+// What an initialised global list's elements cost on the heap.  Measured on
+// ladders of list length from 0 to 128 elements, one element type per ladder,
+// 2026-08-25.  The rule below reproduces 128 of the 129 readings exactly -- the
+// one exception reads the same as an empty list where its identically shaped
+// twin does not, and came out of a run the grid cut short.
+//
+// A list is a backing ARRAY of 4-byte cells plus one object per element that
+// needs one:
+//
+//	elements = 4*capacity(N) + sum over elements of slListElemBox(type)
+//	                         + one string per DISTINCT string value
+//
+// The array is allocated at a CAPACITY rather than at the length, which is why
+// a list of one integer costs the same as a list of four and a fifth element
+// costs 28 where the fourth cost 12.  An average slope hides this and was what
+// the first version of this model used; it read 4, 8 or 12 bytes low on every
+// short list, which was 35 of the 128 scripts in the generated corpus.
+//
+// A value-typed element is boxed at 8 bytes plus whatever the value takes
+// inline -- 12 for an integer or float, 20 for a vector, 24 for a rotation.  A
+// string or key element is ALREADY a reference and is not boxed at all: it
+// costs its cell, and the string it points at is charged once per distinct
+// value in that list.  Sixteen copies of one literal cost one string; sixteen
+// distinct literals cost sixteen.  The string itself is 14 plus two bytes a
+// character, the same figure a scalar global string pays.
+//
+// Whether two DIFFERENT globals share a literal was not measured, so the
+// interning here is per list and assumes nothing wider.
+const slListElemHeader = 8
+
+// slListCapacity is how many cells the backing array holds for a list of n
+// elements: nothing at all when the list is empty, and otherwise the next power
+// of two at or above n, with a floor of four.
+func slListCapacity(n int) int {
+	if n <= 0 {
+		return 0
+	}
+	c := 4
+	for c < n {
+		c *= 2
+	}
+	return c
+}
+
+// slListElemBox is what one element's own object costs, beyond its cell in the
+// array.  A string or a key is a reference already and needs none.
+func slListElemBox(t KeyWord) int {
+	switch t {
+	case STRING, LLKEY:
+		return 0
+	}
+	return slListElemHeader + slGlobalInline[t]
+}
 
 // slRoundUp8 rounds n up to a multiple of eight, the granularity Mono hands out
 // the globals' slot block in.
@@ -324,10 +372,45 @@ func slInitializerHeap(vd *VariableDecl) int {
 		return 2 * units
 	case LIST:
 		if l, ok := vd.Value.(*List); ok {
-			return len(l.Exprs) * slListElementCost
+			// seen is per list, because that is the scope the interning was
+			// measured over.  Whether two different globals share a literal is
+			// not established, so nothing here assumes they do.
+			seen := map[string]bool{}
+			n := 4 * slListCapacity(len(l.Exprs))
+			for _, e := range l.Exprs {
+				t := e.GetType()
+				n += slListElemBox(t)
+				if t != STRING && t != LLKEY {
+					continue
+				}
+				v, ok := slLiteralString(e)
+				if !ok || seen[v] {
+					continue
+				}
+				seen[v] = true
+				n += slGlobalObject[STRING] + 2*slUTF16Len(v)
+			}
+			return n
 		}
 	}
 	return 0
+}
+
+// slLiteralString returns the decoded value of a string or key literal, and
+// whether e was one.  A key literal is a cast of a string, so the cast is
+// looked through; anything else -- a computed expression, which standard LSL
+// cannot have in a global initialiser anyway -- reports false and is charged
+// its cell alone.
+func slLiteralString(e Expression) (string, bool) {
+	switch t := e.(type) {
+	case *StringConstant:
+		return decodeLSLString(t.Val), true
+	case *StringLiteral:
+		return decodeLSLString(t.Val), true
+	case *Typecast:
+		return slLiteralString(t.Value)
+	}
+	return "", false
 }
 
 func slUTF16Len(s string) int {

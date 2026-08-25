@@ -69,6 +69,32 @@ SL's own compiler, turned out to be wrong.
 
 ### Added
 
+- **A global list's heap is modeled exactly.**  A list is a backing array
+  allocated at a CAPACITY -- the next power of two at or above its length,
+  floored at four -- plus one boxed object per value-typed element:
+
+  | element | box | so N of them cost |
+  |---|---:|---|
+  | integer, float | 12 | `4*cap(N) + 12N` |
+  | vector | 20 | `4*cap(N) + 20N` |
+  | rotation | 24 | `4*cap(N) + 24N` |
+  | string, key | 0 | `4*cap(N) +` 14 + 2/char per DISTINCT value |
+
+  A string or key element is already a reference and is not boxed: it costs its
+  cell, and the string once per distinct value in the list -- sixteen copies of
+  one literal cost one string, sixteen distinct literals cost sixteen.
+
+  The capacity is why one integer in a list costs the same as four, and why the
+  fifth costs 28 where the fourth cost 12.  The previous model charged a flat 17
+  an element, fitted to the single probe `list g = [1, 2, 3];`; it was low for
+  every element type and low by 4, 8 or 12 on every short list.
+
+  Measured on ladders of list length from 0 to 128, one element type each: the
+  rule reproduces 128 of 129 live readings exactly.  Run against 127 randomly
+  generated scripts it makes the heap half of the prediction **exact on every
+  one** -- previously 35 of them were wrong.  Every remaining byte of error in
+  `elslsize` is now in the code half.
+
 - **`elslsize` predicts what `llGetUsedMemory()` will report.**  A new command,
   and the `codesize` package behind it, break a script down into the memory each
   global variable, user-defined function and event handler occupies, then add

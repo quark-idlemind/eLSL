@@ -1,6 +1,11 @@
 package script
 
-import "testing"
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"testing"
+)
 
 // The globals-heap rule is the half of a reading that is exact: 53 live probes
 // on 2026-08-25 fitted it with no residual at all, so these are equalities and
@@ -149,3 +154,103 @@ func slParse(t *testing.T, src string) *Script {
 type discard struct{}
 
 func (discard) Write(p []byte) (int, error) { return len(p), nil }
+
+// The list rule, against the ladders measured on 2026-08-25.  A list is a
+// backing array allocated at a CAPACITY -- the next power of two at or above
+// the length, floored at four -- plus one boxed object per value-typed element
+// and one string per distinct string value.
+func TestSLListCapacity(t *testing.T) {
+	for _, tt := range []struct{ n, want int }{
+		{0, 0}, {1, 4}, {2, 4}, {3, 4}, {4, 4},
+		{5, 8}, {8, 8}, {9, 16}, {16, 16}, {17, 32}, {128, 128}, {129, 256},
+	} {
+		if got := slListCapacity(tt.n); got != tt.want {
+			t.Errorf("slListCapacity(%d) = %d, want %d", tt.n, got, tt.want)
+		}
+	}
+}
+
+func TestSLListElementHeap(t *testing.T) {
+	empty := slParse(t, "list g;\ndefault { state_entry() { } }\n").slGlobalHeap()
+	if empty != 44 {
+		t.Fatalf("empty list heap = %d, want 44", empty)
+	}
+	for _, tt := range []struct {
+		name string
+		init string
+		want int // bytes above the empty list
+	}{
+		// One integer and four integers cost the same: the array is allocated
+		// at a capacity of four either way.  This is what a per-element average
+		// cannot express, and it is where the old model was 12 bytes low.
+		{"one integer", "[1]", 16 + 12},
+		{"four integers", "[1, 2, 3, 4]", 16 + 4*12},
+		{"five integers", "[1, 2, 3, 4, 5]", 32 + 5*12},
+		{"four floats", "[1.0, 2.0, 3.0, 4.0]", 16 + 4*12},
+		{"two vectors", "[<1,2,3>, <4,5,6>]", 16 + 2*20},
+		{"two rotations", "[<1,2,3,4>, <5,6,7,8>]", 16 + 2*24},
+		// A string element is not boxed: it costs its cell, and the string
+		// once per distinct value.
+		{"one string", `["abcd"]`, 16 + 14 + 8},
+		{"four of one string", `["abcd", "abcd", "abcd", "abcd"]`, 16 + 14 + 8},
+		{"four distinct strings", `["aaaa", "bbbb", "cccc", "dddd"]`, 16 + 4*(14+8)},
+		{"one long string", `["aaaaaaaaaaaaaaaa"]`, 16 + 14 + 32},
+		{"mixed", `[1, 2.0, <1,2,3>, <1,2,3,4>, "abcd"]`, 32 + 12 + 12 + 20 + 24 + 14 + 8},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			src := "list g = " + tt.init + ";\ndefault { state_entry() { } }\n"
+			got := slParse(t, src).slGlobalHeap() - empty
+			if got != tt.want {
+				t.Errorf("%s cost %d above the empty list, want %d", tt.init, got, tt.want)
+			}
+		})
+	}
+}
+
+// The ladders as whole-heap figures, so a change anywhere in the globals model
+// has to reproduce the live readings and not merely the deltas.  Every row is
+// `list g = [...]` read on Agni on 2026-08-25; the figure is the heap, which
+// for these scripts is the reading modulo 512.
+func TestSLListLaddersAgainstLiveReadings(t *testing.T) {
+	rep := func(n int, elem func(int) string) string {
+		parts := make([]string, n)
+		for i := range parts {
+			parts[i] = elem(i)
+		}
+		return "list g = [" + strings.Join(parts, ", ") + "];\n" +
+			"default { state_entry() { } }\n"
+	}
+	ints := func(i int) string { return strconv.Itoa(i + 1) }
+	vecs := func(i int) string { return fmt.Sprintf("<%d.0, 2.0, 3.0>", i+1) }
+	rots := func(i int) string { return fmt.Sprintf("<%d.0, 2.0, 3.0, 4.0>", i+1) }
+	same := func(int) string { return `"abcd"` }
+	dist := func(i int) string { return fmt.Sprintf(`"s%03d"`, i) }
+	for _, tt := range []struct {
+		name string
+		src  string
+		want int
+	}{
+		// The short end, where the capacity floor shows.
+		{"1 integer", rep(1, ints), 364},
+		{"2 integers", rep(2, ints), 376},
+		{"4 integers", rep(4, ints), 400},
+		{"5 integers", rep(5, ints), 428},
+		{"1 vector", rep(1, vecs), 372},
+		{"1 rotation", rep(1, rots), 376},
+		// And the long end, where the per-element cost dominates.
+		{"128 integers", rep(128, ints), 2384},
+		{"128 vectors", rep(128, vecs), 3408},
+		{"128 rotations", rep(128, rots), 3920},
+		{"128 copies of one string", rep(128, same), 870},
+		{"128 distinct strings", rep(128, dist), 3664},
+		{"16 copies of one string", rep(16, same), 422},
+		{"16 distinct strings", rep(16, dist), 752},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := slBaseHeap + slParse(t, tt.src).slGlobalHeap()
+			if got != tt.want {
+				t.Errorf("heap = %d, measured live at %d", got, tt.want)
+			}
+		})
+	}
+}
