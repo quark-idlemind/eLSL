@@ -71,6 +71,8 @@ the bare call/branch opcode and read ~30-50% low on call/loop-heavy functions):
 | `do`-`while` one-time temp | 36 (per method, not per loop; not in the two-slot pool) |
 | `-`, `/`, `%` and their op-assigns | +4 over `+` / `*` |
 | `return`ing `if` that has an `else` | +24 (Linden codegen bloat) |
+| `v.x = f` on a local vector | 14 (read-modify-write, not a store) |
+| `v.x = f` on a global vector | 22 |
 
 Constants live in `cilcost.go`: `cilMigrationBase`, `cilBuiltinCallBase`/`Ret`,
 `cilUserCallBase`/`Ret`, `cilCallSpill`, `cilLoopBack`, `cilDoBack`,

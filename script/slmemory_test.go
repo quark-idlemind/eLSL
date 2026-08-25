@@ -142,17 +142,54 @@ func TestSLMemoryAgainstLiveReadings(t *testing.T) {
 // optimization -- and fails the test if it does not compile.
 // Four uninitialised int locals cost 4 bytes of overhead that CILFunctionCost
 // does not charge.  Measured live 2026-08-25 (r4-decl4 vs r0-none).
-func TestSLMemoryChargesOneBytePerLocal(t *testing.T) {
-	none := slParse(t, "f(){}\ndefault { state_entry() { } }\n")
-	four := slParse(t, "f(){ integer a; integer b; integer c; integer d; }\ndefault { state_entry() { } }\n")
-	if d := four.SLMemory().Overhead - none.SLMemory().Overhead; d != 4*slLocalCost {
-		t.Errorf("four locals changed overhead by %d, want %d", d, 4*slLocalCost)
+// A frame's local slots cost a 4-byte STAIRCASE beyond what BodySize charges,
+// not a flat byte each: 4*ceil((k-1)/4), the same sawtooth C89 measured.  Rows
+// are byte-exact live readings from 2026-08-25.
+func TestSLMemoryLocalStaircase(t *testing.T) {
+	for _, tt := range []struct{ k, want int }{
+		{0, 0}, {1, 0}, {2, 4}, {3, 4}, {4, 4},
+		{5, 4}, {6, 8}, {8, 8}, {9, 8}, {10, 12}, {40, 40},
+	} {
+		if got := slLocalFrameCost(tt.k); got != tt.want {
+			t.Errorf("slLocalFrameCost(%d) = %d, want %d", tt.k, got, tt.want)
+		}
 	}
-	if got := four.slLocalCount(); got != 4 {
-		t.Errorf("slLocalCount = %d, want 4", got)
+
+	decls := func(k int) string {
+		out := ""
+		for i := 0; i < k; i++ {
+			out += fmt.Sprintf("integer v%d; ", i)
+		}
+		return "f(){ " + out + "}\ndefault { state_entry() { } }\n"
 	}
-	if got := none.slLocalCount(); got != 0 {
-		t.Errorf("empty f slLocalCount = %d, want 0", got)
+	none := slParse(t, decls(0)).SLMemory().Overhead
+	for _, k := range []int{1, 2, 4, 8, 40} {
+		got := slParse(t, decls(k)).SLMemory().Overhead - none
+		if want := slLocalFrameCost(k); got != want {
+			t.Errorf("%d locals changed overhead by %d, want %d", k, got, want)
+		}
+	}
+
+	// The staircase is PER FRAME.  Twenty functions of two locals pay twenty
+	// steps; one function of forty pays one run of the staircase, and they are
+	// not the same number.
+	spread, one := "", "g(){ "
+	for i := 0; i < 20; i++ {
+		spread += fmt.Sprintf("f%d(){ integer a; integer b; }\n", i)
+	}
+	for i := 0; i < 40; i++ {
+		one += fmt.Sprintf("integer v%d; ", i)
+	}
+	tail := "default { state_entry() { } }\n"
+	a := slParse(t, spread+tail).SLMemory().Overhead
+	b := slParse(t, one+"}\n"+tail).SLMemory().Overhead
+	if want := 20 * slLocalFrameCost(2); a-slParse(t, tail).SLMemory().Overhead != want {
+		t.Errorf("twenty two-local frames cost %d, want %d",
+			a-slParse(t, tail).SLMemory().Overhead, want)
+	}
+	if a <= b {
+		t.Errorf("twenty small frames cost %d and one big one %d; the staircase "+
+			"is per frame, so the spread must cost more", a, b)
 	}
 }
 

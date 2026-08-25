@@ -13,6 +13,7 @@ package script
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -900,5 +901,35 @@ float u_float(integer p) { return (float)p; }
 	rt := CILFunctionCost(s, cilFindFunction(s, "f")).RetTypes
 	if len(rt) != 1 || rt[0] != LLKEY {
 		t.Errorf("RetTypes = %v, want [key] (user callees excluded)", rt)
+	}
+}
+
+// A component store is a read-modify-write of the whole vector, not a store,
+// and it used to fall through the *LValue assertion in binopCost and be charged
+// a flat 5 with its base never costed at all.  Forty stores into a local vector
+// measured 512 bytes on 2026-08-25 and forty into a global 1024.
+func TestComponentStoreIsAReadModifyWrite(t *testing.T) {
+	forty := func(globals, localDecl, base string) int {
+		body := ""
+		for i := 0; i < 40; i++ {
+			body += fmt.Sprintf("%s.x = %d.5; ", base, i)
+		}
+		tail := "\ndefault { state_entry() {} }\n"
+		with := cilParseScript(t, globals+"f(){ "+localDecl+body+" }"+tail)
+		without := cilParseScript(t, globals+"f(){ "+localDecl+" }"+tail)
+		return CILFunctionCost(with, cilFindFunction(with, "f")).CodeSize -
+			CILFunctionCost(without, cilFindFunction(without, "f")).CodeSize
+	}
+	local := forty("", "vector v; ", "v")
+	if local < 40*cilFieldStore {
+		t.Errorf("forty local component stores cost %d, want at least %d",
+			local, 40*cilFieldStore)
+	}
+	// A global base costs more, by the same margin a global access costs
+	// anywhere else in this file.
+	global := forty("vector g;\n", "", "g")
+	if d := global - local; d != 40*(cilFieldStoreGlobal-cilFieldStore) {
+		t.Errorf("a global base cost %d more over forty stores, want %d",
+			d, 40*(cilFieldStoreGlobal-cilFieldStore))
 	}
 }

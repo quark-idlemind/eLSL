@@ -427,6 +427,30 @@ func (ctx *cilCostCtx) lvalueCost(lv *LValue) int {
 // result).  Per the exprCost contract the result is left on the stack; the
 // statement-level discard 'pop' is added once by stmtCost and is NOT
 // included here.
+// fieldStoreCost is what storing into ONE COMPONENT of a vector or rotation
+// costs -- `v.x = f` -- where fb is the `.` operator on the left of the store.
+//
+// It is a read-modify-write and not a store: the whole value is loaded, one
+// component replaced, and the whole value written back.  Until 2026-08-25 this
+// fell through the `*LValue` type assertion above and was charged a flat 5,
+// with the base never costed at all.  Forty stores into a LOCAL vector measured
+// 9 bytes each above that, and forty into a GLOBAL 17 -- so the base's own
+// access is in there too, which is why the two differ by the same 8 that
+// separates a global field access from a local slot elsewhere in this file.
+//
+// A component of a PARAMETER is charged as a local: no probe covers it, and the
+// parameter penalties elsewhere are already in exprCost for the base.
+func (ctx *cilCostCtx) fieldStoreCost(fb *Binop) int {
+	base, ok := fb.Left.(*LValue)
+	if !ok || base.Source == nil {
+		return cilFieldStore
+	}
+	if ctx.globalSrcs[base.Source] {
+		return cilFieldStoreGlobal
+	}
+	return cilFieldStore
+}
+
 func (ctx *cilCostCtx) assignStoreCost(lv *LValue) int {
 	if lv.Source == nil {
 		return 4
@@ -657,11 +681,13 @@ func (ctx *cilCostCtx) binopCost(b *Binop) int {
 		// Assignment expression: evaluate rhs, then store.  No spill: the
 		// result is stored directly, not fed to another operator.
 		ec := ctx.exprCost(b.Right)
-		lv, ok := b.Left.(*LValue)
-		if !ok {
-			return ec + 5
+		if lv, ok := b.Left.(*LValue); ok {
+			return ec + ctx.assignStoreCost(lv)
 		}
-		return ec + ctx.assignStoreCost(lv)
+		if fb, ok := b.Left.(*Binop); ok && fb.Op == '.' {
+			return ec + ctx.fieldStoreCost(fb)
+		}
+		return ec + 5
 
 	case '+', '-', '*', '/', '%':
 		// left operand + right operand + operator.  Integer/float +/* are a
@@ -1239,6 +1265,13 @@ const (
 	// loop, which is why sl_bench's statement-marginal do-vs-while of +2
 	// (the IL difference) never saw it.
 	cilDoTempCost = 36
+
+	// cilFieldStore and cilFieldStoreGlobal are what `v.x = f` costs, for a
+	// local and a global base.  A component store is a read-modify-write of
+	// the whole vector, so it is dearer than a plain store; measured live
+	// 2026-08-25 at 9 and 17 bytes above the flat 5 this used to be charged.
+	cilFieldStore       = 14
+	cilFieldStoreGlobal = 22
 
 	// cilCallSpill is what ONE live value costs when a call preempts the method
 	// with that value on the evaluation stack: it is spilled to migration-safe

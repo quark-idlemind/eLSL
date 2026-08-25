@@ -69,6 +69,26 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **A component store is a read-modify-write, and cost about a third of what it
+  should.**  `v.x = f` fell through the lvalue test in `binopCost` and was
+  charged a flat 5 bytes with its base never costed at all.  Measured live: a
+  local vector's component store is **14** bytes and a global's **22**, the same
+  8-byte margin a global access carries everywhere else in the model.
+
+  It is a read-modify-write of the whole vector -- load it, replace one
+  component, write it back -- which is why it is dearer than a plain store.
+
+  On the generated corpus that contains component stores this took the exact
+  predictions from 15 of 127 to **37**, the mean error from 761 bytes to 471,
+  and the worst case from four blocks to two.
+
+- **A frame's local slots cost a staircase, not a rate.**  The whole-script term
+  is `4*ceil((k-1)/4)` per frame -- the same 4-byte sawtooth C89 measured -- and
+  not one byte a local.  The two agree at k = 4, 8 and 40, which is what a
+  ladder measured at those counts reads, and differ by up to three bytes in
+  between; a script may hold fifty frames and most of them are small.  Byte-exact
+  readings: one local costs 0 and two cost 4.
+
 - **Four prices in the CIL cost model, each measured to the byte.**  Generated
   scripts read consistently higher than the model said; pricing constructs one
   at a time found where:

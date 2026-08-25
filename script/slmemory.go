@@ -132,16 +132,9 @@ const (
 	// cost is already inside slScriptBase and charging it again double-counts.
 	slGlobalSectionRefund = cilGlobalSectionBase
 
-	// slLocalCost is one byte per local slot in a user function or event,
-	// charged here rather than in varDeclCost so CILFunctionCost.RuntimeBytes
-	// (the autobench copy-cost that drives auto-inline) stays put.  Four, eight
-	// and forty uninitialised int locals in a non-migrating extra(), sized to
-	// the byte on 2026-08-25, were each 1.00 byte over what BodySize charged;
-	// forty floats agreed and forty strings were 1.10.  A single local is
-	// inside the 4-byte quantum and is not a counterexample.  The +1 is in the
-	// whole-script code half -- likely the locals signature in the PE -- which
-	// is why autobench's four-decl row (RuntimeBytes 47, exact) never saw it.
-	slLocalCost = 1
+	// slLocalGranule is the step of the staircase a frame's local slots cost
+	// beyond what BodySize charges.  See slLocalFrameCost.
+	slLocalGranule = 4
 )
 
 // What is left over.
@@ -276,7 +269,7 @@ func (s *Script) SLMemory() *SLMemory {
 		len(m.Imports)*slImportCost +
 		s.slParamCost() +
 		s.slCallArgs()*slCallArgNum/slCallArgDen +
-		s.slLocalCount()*slLocalCost
+		s.slLocalCost()
 
 	m.Code = m.CIL + m.Overhead
 	m.Blocks = (m.Code + slBlock - 1) / slBlock
@@ -318,16 +311,44 @@ func (s *Script) slCallArgs() int {
 	return n
 }
 
-// slLocalCount is the number of local slots across every user function and
-// event in s.  Slot assignment matches cilcost's: one slot per distinct
-// *Source of a VariableDecl in the body, parameters excluded.  The count is
-// what slLocalCost is levied on.
-func (s *Script) slLocalCount() int {
+// slLocalFrameCost is what a frame's k local slots cost in the whole-script
+// code half, beyond what BodySize already charges for their declarations.
+//
+// It is a STAIRCASE, not a rate: 4*ceil((k-1)/4), which is the same 4-byte
+// sawtooth C89 measured on int locals.  Byte-exact readings on 2026-08-25:
+//
+//	k =  1   0        k =  4   4        k =  8   8        k = 40   40
+//	k =  2   4
+//
+// A flat byte a local is the straight line through that staircase.  It is
+// exact at k = 4, 8 and 40 -- which is why a ladder measured at those counts
+// reads 1.00 a local -- and up to three bytes out in between, which matters
+// because a script may hold fifty frames and most of them are small.
+//
+// Charged here rather than in varDeclCost so CILFunctionCost.RuntimeBytes (the
+// autobench copy cost that drives auto-inline) stays put: the calibration row
+// `foo_000(){ integer a; b; c; d; }` is exact at 47 with no margin.  The cost
+// is in the whole-script code half -- likely the locals signature in the PE --
+// which is why copy-mode autobench never saw it.  slParamCost is the same
+// pattern for the same reason.
+func slLocalFrameCost(k int) int {
+	if k <= 1 {
+		return 0
+	}
+	return slLocalGranule * ((k - 2 + slLocalGranule) / slLocalGranule)
+}
+
+// slLocalCost is the staircase summed over every frame in s.  Slot assignment
+// matches cilcost's: one slot per distinct *Source of a VariableDecl in the
+// body, parameters excluded.  It is PER FRAME -- a script of twenty functions
+// holding three locals each pays twenty steps, not the one a sixty-local frame
+// would.
+func (s *Script) slLocalCost() int {
 	n := 0
 	if s.Globals != nil {
 		for _, g := range s.Globals.Globals {
 			if f, ok := g.(*Function); ok && !f.IsElided() && f.Body != nil {
-				n += len(buildSlotMapParts(f.Parameters, f.Body).locals)
+				n += slLocalFrameCost(len(buildSlotMapParts(f.Parameters, f.Body).locals))
 			}
 		}
 	}
@@ -340,7 +361,7 @@ func (s *Script) slLocalCount() int {
 				if e.Body == nil || e.ElidesToNothing() {
 					continue
 				}
-				n += len(buildSlotMapParts(e.Parameters, e.Body).locals)
+				n += slLocalFrameCost(len(buildSlotMapParts(e.Parameters, e.Body).locals))
 			}
 		}
 	}
