@@ -69,6 +69,38 @@ SL's own compiler, turned out to be wrong.
 
 ### Added
 
+- **`elslsize` predicts a standard-LSL script's code space.**  A new command,
+  and the `codesize` package behind it, break a script down into the space each
+  global variable, user-defined function and event handler occupies once Second
+  Life compiles it, plus a script-wide figure for the string literals.
+
+  ```
+  $ elslsize --summary hud.lsl
+  hud.lsl
+     545  globals
+     459  functions
+     500  events
+      16  strings
+    ----
+    1520  TOTAL
+  ```
+
+  `--sort` orders each section largest first, `--json` emits the breakdown for a
+  script to read, and `-` reads the source from standard input.
+
+  The figures come from the CIL cost model the optimizer already uses to decide
+  whether an inline pays, so this makes it answerable directly rather than only
+  as a side effect of a compile.  The input is parsed as standard LSL with no
+  optimization: what is measured is the program Second Life is handed, not the
+  one elslc could produce from it.
+
+  It counts the compiled script itself -- method bodies, metadata, slots, the
+  migration frame and the string heap.  It does not yet count the heap a script
+  allocates once it runs, the fixed overhead the server compiler wraps around
+  every script, or the 512-byte quantisation `llGetUsedMemory` reports through,
+  so the total reads low against the viewer's number and is at its most
+  trustworthy as a difference between two versions of one script.
+
 - **`--pp` now prints the literal you wrote.**  Pretty-print mode reformats its
   input without translating it, and it used to normalize every literal on the way
   out: `0x80000` came back as `524288`, `.5` as `0.5`, `1e3` as `1000.0`,

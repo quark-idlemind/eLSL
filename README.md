@@ -146,6 +146,7 @@ default {
   - [Reserved Identifier Prefix](#reserved-identifier-prefix)
   - [Function Aliasing](#function-aliasing)
   - [Custom Event Declarations](#custom-event-declarations)
+- [The elslsize Size Predictor](#the-elslsize-size-predictor)
 - [Semantic Checks](#semantic-checks)
 - [Development and Credits](#development-and-credits)
 - [See Also](#see-also)
@@ -169,7 +170,7 @@ make install    # or: install it with `go install`
 ```
 
 The repository and the language are **eLSL**; the commands it builds are
-`elslc` (the compiler), `elslhelper`, `elslimport` and `elslsim`.
+`elslc` (the compiler), `elslhelper`, `elslimport`, `elslsim` and `elslsize`.
 
 ### Basic Usage
 
@@ -3325,6 +3326,67 @@ instantly, 365/366-day year-length change included.  See
 `simulator/Functions.md` for the full implementation-status table and
 `simulator/CLI.md` for the interactive world mode (including the
 `time [TIMESTAMP]` command).
+
+## The elslsize Size Predictor
+
+`elslsize` predicts how much **code space** a **standard LSL** script will
+occupy once Second Life compiles and loads it, and says where that space goes:
+one figure per global variable, per user-defined function and per event
+handler, plus one script-wide figure for the string literals.
+
+```sh
+$ elslsize hud.lsl
+
+Globals:
+   500  global.ctor
+    20  count
+    25  greeting
+  ----
+   545  globals
+
+Functions:
+    55  add
+   404  sayIt
+  ----
+   459  functions
+
+Events:
+   500  default.state_entry
+  ----
+   500  events
+
+    16  strings
+  ----
+  1520  TOTAL
+```
+
+`--sort` orders each section largest first -- the view for finding where the
+space went.  `--summary` keeps only the subtotals.  `--json` emits the same
+breakdown for a script to read.  A path of `-` reads the script from standard
+input, and several files may be given at once; as with the other commands, the
+flags come before the file names.
+
+The figures come from the same CIL cost model the optimizer uses to decide
+whether an inline pays (`script/cilcost.go`, documented in
+[Documentation/CILCostModel.md](Documentation/CILCostModel.md)).  The library
+behind the command is `package codesize`, so anything else in the tree can ask
+the same question without shelling out.
+
+The input must be **standard LSL**: the eLSL extensions are refused rather than
+lowered, and no optimization is applied, so what is measured is the script *as
+written* -- the program Second Life is handed.  Use `elslc --std --pragma
+show-savings` when you want the sizes of the *optimized* program instead.
+
+**What the figure does not include.**  It is the compiled script's own size --
+method bodies, method and field metadata, parameter and local slots, the
+per-method migration frame, and the user-string heap.  It does **not** include
+the heap a script allocates once it runs (the list a global `list` initializer
+builds, strings assembled at run time, the event queue), the fixed overhead the
+Second Life server compiler wraps around every script, or the 512-byte
+quantisation `llGetUsedMemory` reports through.  So the total reads **low**
+against the viewer's number, and is at its most trustworthy as a *difference*:
+two versions of one script differ by very nearly what their totals differ by.
+Later phases will add the missing overheads.
 
 ## Semantic Checks
 

@@ -21,15 +21,16 @@ LDFLAGS := -ldflags "-X github.com/quark-idlemind/elsl/internal/buildinfo.Versio
 	elslhelper elslhelper/install \
 	elslimport elslimport/install \
 	elslsim elslsim/install \
+	elslsize elslsize/install \
 	elslrund elslrund/install
 
 # elslrund is deliberately not in `all'.  It is a module of its own, because
 # it needs gRPC and a checkout of the slgo repository for script.proto and
 # eLSL itself needs neither -- so a plain `make' on a machine without them
 # still builds everything eLSL is.  Ask for elslrund by name.
-all: elslc elslhelper elslimport elslsim
+all: elslc elslhelper elslimport elslsim elslsize
 
-install: elslc/install elslhelper/install elslimport/install elslsim/install
+install: elslc/install elslhelper/install elslimport/install elslsim/install elslsize/install
 elslc:
 	(cd script && make)
 	go build $(LDFLAGS) ./cmd/elslc
@@ -55,6 +56,12 @@ elslsim:
 
 elslsim/install:
 	go install $(LDFLAGS) ./cmd/elslsim
+
+elslsize:
+	go build $(LDFLAGS) ./cmd/elslsize
+
+elslsize/install:
+	go install $(LDFLAGS) ./cmd/elslsize
 
 # Built from its own directory, because it is its own module: `go build
 # ./cmd/elslrund' from here would be building a path this module does not

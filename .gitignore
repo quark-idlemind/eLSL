@@ -25,6 +25,7 @@ README.md.n
 /elslhelper
 /elslimport
 /elslsim
+/elslsize
 r
 samples/basic.lsl
 script/definitions/cmd/cmd
@@ -47,6 +48,8 @@ sl_bench/cilcost-validation/NAMES.tsv
 cmd/elslhelper/elslhelper
 cmd/elslc/elslc
 cmd/elslsim/elslsim
+cmd/elslsize/elslsize
+/elslsize
 cmd/elslrund/elslrund
 simulator/magic
 
