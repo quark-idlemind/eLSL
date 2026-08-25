@@ -254,3 +254,52 @@ func TestSLListLaddersAgainstLiveReadings(t *testing.T) {
 		})
 	}
 }
+
+// Who shares a string literal with whom.  Measured 2026-08-25 over 127
+// generated scripts carrying planted duplicates in all three shapes: only two
+// LISTS naming one literal share the string it points at.
+func TestSLSharedLiteralsAcrossGlobals(t *testing.T) {
+	const lit = `"aaaaaaaaaaaaaaaa"` // sixteen characters: 14 + 32 = 46 a copy
+	const one = 14 + 32
+
+	heap := func(globals string) int {
+		return slParse(t, globals+"default { state_entry() { } }\n").slGlobalHeap()
+	}
+
+	// Two lists naming it: one string between them.
+	twoLists := heap("list a = [" + lit + "];\nlist b = [" + lit + "];\n")
+	twoListsApart := heap("list a = [" + lit + "];\nlist b = [\"zzzzzzzzzzzzzzzz\"];\n")
+	if d := twoListsApart - twoLists; d != one {
+		t.Errorf("two lists sharing a literal saved %d, want %d -- lists intern "+
+			"with each other", d, one)
+	}
+
+	// Two scalars naming it: two strings.  A scalar keeps its own copy.
+	twoScalars := heap("string a = " + lit + ";\nstring b = " + lit + ";\n")
+	twoScalarsApart := heap("string a = " + lit + ";\nstring b = \"zzzzzzzzzzzzzzzz\";\n")
+	if twoScalars != twoScalarsApart {
+		t.Errorf("two scalars sharing a literal cost %d and not sharing cost %d; "+
+			"a scalar never interns", twoScalars, twoScalarsApart)
+	}
+
+	// A scalar and a list naming it: two strings, for the same reason.
+	mixed := heap("string a = " + lit + ";\nlist b = [" + lit + "];\n")
+	mixedApart := heap("string a = " + lit + ";\nlist b = [\"zzzzzzzzzzzzzzzz\"];\n")
+	if mixed != mixedApart {
+		t.Errorf("a scalar and a list sharing a literal cost %d and not sharing "+
+			"cost %d; only lists intern", mixed, mixedApart)
+	}
+
+	// Three lists naming one literal hold one string between them; three lists
+	// naming three literals hold three.  The difference is exactly two strings,
+	// and nothing else about the three scripts differs.
+	threeSame := heap("list a = [" + lit + "];\nlist b = [" + lit + "];\nlist c = [" + lit + "];\n")
+	threeApart := heap(`list a = ["aaaaaaaaaaaaaaaa"];
+list b = ["bbbbbbbbbbbbbbbb"];
+list c = ["cccccccccccccccc"];
+`)
+	if d := threeApart - threeSame; d != 2*one {
+		t.Errorf("three lists sharing one literal saved %d against three distinct, "+
+			"want %d (two strings)", d, 2*one)
+	}
+}

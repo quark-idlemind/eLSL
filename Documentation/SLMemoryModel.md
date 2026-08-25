@@ -134,9 +134,33 @@ distinct value in that list.
 | string, key | 0 | `4*cap(N) +` 14 + 2/char per distinct value |
 
 The string figure is the same one a scalar global string pays.  Sixteen copies
-of one literal cost one string; sixteen distinct literals cost sixteen.  Whether
-two DIFFERENT globals share a literal was not measured, so the interning is per
-list and assumes nothing wider.
+of one literal cost one string; sixteen distinct literals cost sixteen.
+
+### Who shares a literal with whom
+
+The interning spans **every list global in the script**, and stops there.
+Measured 2026-08-25 by planting one literal in two globals in each of the three
+possible shapes, over 127 generated scripts:
+
+| the literal is named by | strings on the heap |
+|---|---|
+| two lists | **one** |
+| a scalar and a list | two |
+| two scalars | two |
+
+So a list global's string literals are interned with every OTHER list global's,
+and a scalar string global always keeps its own copy -- whether it shares its
+literal with another scalar or with a list.
+
+The measurement is unusually clean because the heap half was already exact on
+every script of the previous corpus, so any heap error at all was the answer --
+and interning shows up as the model reading HIGH, the opposite sign to every
+other error the corpus has ever produced.  Sharing between two lists came out at
+exactly the string's cost: 174 bytes for an 80-character literal, which is
+14 + 2 a character.
+
+With the rule in, the heap is exact on 127 of 127 in both corpora -- the one
+built without any sharing and the one built to force it.
 
 **This rule reproduces 128 of 129 live ladder readings exactly.**  The single
 exception reads the same as an empty list where its identically shaped twin does

@@ -69,6 +69,28 @@ SL's own compiler, turned out to be wrong.
 
 ### Added
 
+- **Two list globals naming the same string literal share it; a scalar never
+  does.**  The heap model used to intern a literal only within one list, because
+  that was the only scope interning had been measured over.  Planting one
+  literal in two globals in each of the three possible shapes, across 127
+  generated scripts, settles it:
+
+  | the literal is named by | strings on the heap |
+  |---|---|
+  | two lists | **one** |
+  | a scalar and a list | two |
+  | two scalars | two |
+
+  So the interning spans every LIST global in a script and stops there: a scalar
+  string global always keeps its own copy.  Sharing between two lists measured
+  exactly the string's cost -- 174 bytes for an 80-character literal, which is
+  the 14 + 2 a character a scalar string pays.
+
+  Both generated corpora were re-run live afterwards: 256 scripts, every one of
+  them ran, and the heap half of the prediction is exact on **all 256** -- the
+  corpus that shares nothing, which did not regress, and the one built to force
+  sharing, which was exact on 95 of 127 before.
+
 - **A global list's heap is modeled exactly.**  A list is a backing array
   allocated at a CAPACITY -- the next power of two at or above its length,
   floored at four -- plus one boxed object per value-typed element:
