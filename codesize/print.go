@@ -64,7 +64,15 @@ func (r *Report) Print(w io.Writer, opts PrintOptions) error {
 	}
 	line(r.Strings, "strings")
 	fmt.Fprintf(&b, "  %s\n", rule)
-	line(r.Total, "TOTAL")
+	line(r.Total, "code, by element")
+	line(r.Overhead, "per-script overhead")
+	fmt.Fprintf(&b, "  %s\n", rule)
+	line(r.Code, "code")
+	fmt.Fprintf(&b, "\n")
+	line(r.Blocks*512, fmt.Sprintf("code in %d blocks of 512", r.Blocks))
+	line(r.Heap, fmt.Sprintf("heap (%d base + %d globals)", r.Heap-r.GlobalHeap, r.GlobalHeap))
+	fmt.Fprintf(&b, "  %s\n", rule)
+	line(r.UsedMemory, "llGetUsedMemory")
 
 	_, err := io.WriteString(w, b.String())
 	return err
@@ -88,7 +96,10 @@ func sortedItems(items []Item, bySize bool) []Item {
 // every section shares one column.  Total is the largest by construction, but
 // it is not assumed: a caller may hand back a Report it edited.
 func (r *Report) columnWidth() int {
-	width := len(strconv.Itoa(r.Total))
+	width := len(strconv.Itoa(r.UsedMemory))
+	if n := len(strconv.Itoa(r.Total)); n > width {
+		width = n
+	}
 	for _, items := range [][]Item{r.Globals, r.Functions, r.Events} {
 		if n := len(strconv.Itoa(sumItems(items))); n > width {
 			width = n

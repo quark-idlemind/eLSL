@@ -69,37 +69,58 @@ SL's own compiler, turned out to be wrong.
 
 ### Added
 
-- **`elslsize` predicts a standard-LSL script's code space.**  A new command,
-  and the `codesize` package behind it, break a script down into the space each
-  global variable, user-defined function and event handler occupies once Second
-  Life compiles it, plus a script-wide figure for the string literals.
+- **`elslsize` predicts what `llGetUsedMemory()` will report.**  A new command,
+  and the `codesize` package behind it, break a script down into the memory each
+  global variable, user-defined function and event handler occupies, then add
+  the per-script overhead and the heap to predict the reading itself.
 
   ```
-  $ elslsize --summary hud.lsl
-  hud.lsl
-     545  globals
-     459  functions
-     500  events
-      16  strings
+  $ elslsize trivial.lsl
+  ...
+     514  code, by element
+    2429  per-script overhead
     ----
-    1520  TOTAL
+    2943  code
+
+    3072  code in 6 blocks of 512
+     292  heap (292 base + 0 globals)
+    ----
+    3364  llGetUsedMemory
   ```
 
-  `--sort` orders each section largest first, `--json` emits the breakdown for a
-  script to read, and `-` reads the source from standard input.
+  That script reads 3364 in world.
 
-  The figures come from the CIL cost model the optimizer already uses to decide
-  whether an inline pays, so this makes it answerable directly rather than only
-  as a side effect of a compile.  The input is parsed as standard LSL with no
-  optimization: what is measured is the program Second Life is handed, not the
-  one elslc could produce from it.
+  A reading has two halves and they behave differently:
 
-  It counts the compiled script itself -- method bodies, metadata, slots, the
-  migration frame and the string heap.  It does not yet count the heap a script
-  allocates once it runs, the fixed overhead the server compiler wraps around
-  every script, or the 512-byte quantisation `llGetUsedMemory` reports through,
-  so the total reads low against the viewer's number and is at its most
-  trustworthy as a difference between two versions of one script.
+  ```
+  llGetUsedMemory() = 512 * ceil(code_bytes / 512) + heap_bytes
+  ```
+
+  Code is allocated in 512-byte blocks and the heap the globals occupy is not,
+  which is why one integer global moves a reading by exactly eight bytes and a
+  small function often moves it by nothing at all.
+
+  The element figures come from the CIL cost model the optimizer already uses.
+  What that model never charged for -- because it is calibrated on differences
+  between scripts, and this cancels in every difference -- is about 2429 bytes
+  of per-script assembly, a reference per distinct library function, and small
+  per-parameter and per-call-argument terms.  It also charged a 500-byte global
+  section base the grid does not charge at all.  All of it was measured live
+  with a padding-crossing search that reads a script's compiled size to the byte;
+  [Documentation/SLMemoryModel.md](Documentation/SLMemoryModel.md) has every
+  figure, including the dozen constructs that measured at **zero** and the
+  evaluation-stack spill hypothesis the measurements refuted.
+
+  Against 46 live readings -- 44 probes plus two whole scripts the constants were
+  not fitted to -- the prediction is exact on 36 and one block out on 10, never
+  more.
+
+  `--sort` orders each section largest first, `--summary` keeps the subtotals,
+  `--json` emits the breakdown for a script to read, and `-` reads standard
+  input.
+
+  The heap a script allocates once it RUNS is still not predicted: the answer is
+  the reading at the top of `state_entry`.
 
 - **`--pp` now prints the literal you wrote.**  Pretty-print mode reformats its
   input without translating it, and it used to normalize every literal on the way

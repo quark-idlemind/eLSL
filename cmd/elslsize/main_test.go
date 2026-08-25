@@ -77,7 +77,7 @@ func TestRunPrintsABreakdown(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit = %d (stderr %q), want 0", code, stderr)
 	}
-	for _, want := range []string{"Globals:", "count", "Functions:", "add", "Events:", "default.state_entry", "TOTAL"} {
+	for _, want := range []string{"Globals:", "count", "Functions:", "add", "Events:", "default.state_entry", "llGetUsedMemory"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout missing %q:\n%s", want, stdout)
 		}
@@ -92,7 +92,7 @@ func TestRunReadsStdin(t *testing.T) {
 	if !strings.Contains(stdout, "stdin") {
 		t.Errorf("stdout does not name the source:\n%s", stdout)
 	}
-	if !strings.Contains(stdout, "TOTAL") {
+	if !strings.Contains(stdout, "llGetUsedMemory") {
 		t.Errorf("stdout has no total:\n%s", stdout)
 	}
 }
@@ -111,7 +111,8 @@ func TestRunJSONSingleFileIsAnObject(t *testing.T) {
 			Name  string `json:"name"`
 			Bytes int    `json:"bytes"`
 		} `json:"functions"`
-		Total int `json:"total"`
+		Total      int `json:"total"`
+		UsedMemory int `json:"usedmemory"`
 	}
 	if err := json.Unmarshal([]byte(stdout), &r); err != nil {
 		t.Fatalf("json: %v\n%s", err, stdout)
@@ -121,6 +122,10 @@ func TestRunJSONSingleFileIsAnObject(t *testing.T) {
 	}
 	if r.Total <= 0 {
 		t.Errorf("total = %d, want positive", r.Total)
+	}
+	if r.UsedMemory <= r.Total {
+		t.Errorf("usedmemory = %d, total = %d -- the prediction adds the "+
+			"per-script overhead and the heap", r.UsedMemory, r.Total)
 	}
 }
 
@@ -132,8 +137,8 @@ func TestRunJSONManyFilesIsAnArray(t *testing.T) {
 		t.Fatalf("exit = %d (stderr %q), want 0", code, stderr)
 	}
 	var reports []struct {
-		Path  string `json:"path"`
-		Total int    `json:"total"`
+		Path       string `json:"path"`
+		UsedMemory int    `json:"usedmemory"`
 	}
 	if err := json.Unmarshal([]byte(stdout), &reports); err != nil {
 		t.Fatalf("json: %v\n%s", err, stdout)
@@ -141,8 +146,9 @@ func TestRunJSONManyFilesIsAnArray(t *testing.T) {
 	if len(reports) != 2 {
 		t.Fatalf("got %d reports, want 2:\n%s", len(reports), stdout)
 	}
-	if reports[0].Total != reports[1].Total {
-		t.Errorf("the same script sized %d and %d", reports[0].Total, reports[1].Total)
+	if reports[0].UsedMemory != reports[1].UsedMemory {
+		t.Errorf("the same script predicted %d and %d",
+			reports[0].UsedMemory, reports[1].UsedMemory)
 	}
 }
 
@@ -158,7 +164,7 @@ func TestRunKeepsGoingAfterABadFile(t *testing.T) {
 	if !strings.Contains(stderr, "standard mode") {
 		t.Errorf("stderr = %q, want the eLSL diagnostic", stderr)
 	}
-	if !strings.Contains(stdout, "TOTAL") {
+	if !strings.Contains(stdout, "llGetUsedMemory") {
 		t.Errorf("the good file was not sized:\n%s", stdout)
 	}
 	// The failed file must not leave a blank line standing in for it.

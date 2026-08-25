@@ -1,6 +1,6 @@
-// The elslsize program predicts how much code space a standard-LSL script will
-// take when Second Life compiles and loads it, broken down by global variable,
-// user-defined function and event handler.
+// The elslsize program predicts what llGetUsedMemory() will report for a
+// standard-LSL script, broken down by global variable, user-defined function
+// and event handler.
 //
 // Usage:
 //
@@ -11,16 +11,21 @@
 // Flags:
 //
 //	--sort      order each section largest first instead of by source position
-//	--summary   print only the section subtotals and the total
+//	--summary   print only the section subtotals and the prediction
 //	--json      print the report as JSON instead of as text
 //	--version   print the version and exit
 //
-// The figure is the compiled script's own size -- method bodies, metadata,
-// slots and the string heap.  It does NOT include the heap the script allocates
-// once it runs, the fixed overhead Second Life wraps around every script, or
-// the 512-byte quantisation llGetUsedMemory reports through, so it reads LOW
-// against the viewer's number and is best used to compare two versions of a
-// script rather than as an absolute.  See package codesize.
+// A reading has two halves that behave differently:
+//
+//	llGetUsedMemory() = 512 * ceil(code_bytes / 512) + heap_bytes
+//
+// Code is allocated in 512-byte blocks and the heap the globals occupy is not,
+// which is why one integer global moves a reading by exactly eight bytes and a
+// small function often moves it by nothing.  Both halves are reported.
+//
+// The prediction is for the reading at the top of state_entry.  It does not
+// include the heap a script allocates once it runs.  See package codesize and
+// Documentation/SLMemoryModel.md.
 //
 // The input must be standard LSL: the eLSL extensions are refused rather than
 // lowered, and no optimization is applied, so what is measured is the script as

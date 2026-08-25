@@ -1,42 +1,37 @@
-// Package codesize predicts how much CODE SPACE a standard-LSL script will
-// occupy when Second Life compiles and loads it.
+// Package codesize predicts what llGetUsedMemory() will report for a
+// standard-LSL script, and says where the memory goes: one figure for every
+// global variable, every user-defined function and every event handler, plus
+// the per-script overhead and the heap.
 //
-// The prediction is per element -- one figure for every global variable, every
-// user-defined function and every event handler, plus one script-wide figure
-// for the string literals -- so that a script which is close to the 64 KB limit
-// can be read for where its space actually goes.
+// # A reading has two halves
 //
-// # What is predicted, and what is not
+//	llGetUsedMemory() = 512 * ceil(code_bytes / 512)  +  heap_bytes
 //
-// PREDICTED: the space the compiled script itself takes -- method bodies,
-// method and field metadata, parameter and local slots, the per-method
-// migration frame, and the PE user-string heap.  These come from the CIL cost
-// model in package script (see Documentation/CILCostModel.md), which is the
-// same model the eLSL optimizer uses to decide whether an inline pays.
+// Code is allocated in 512-byte blocks; the heap the globals occupy is not.
+// That is why declaring one integer global moves a reading by exactly eight
+// bytes, and why adding a small function often moves it by nothing at all --
+// the function grows the code, and until the code crosses a block boundary the
+// reading cannot see it.  Both halves are modeled: see script.SLMemory for the
+// constants and Documentation/SLMemoryModel.md for the measurements behind them.
 //
-// NOT PREDICTED, this phase:
+// Report.UsedMemory is the prediction.  Against 46 live readings it is exact on
+// 36 and one block out on 10, never more.  Report.Code is its input and carries
+// a few hundred bytes of unexplained scatter, most of which the block rounding
+// hides -- so quote UsedMemory, not Code.
 //
-//   - The heap a script allocates once it RUNS: list and string values built at
-//     run time, the contents of global lists, the event queue.  A global `list
-//     L = [1,2,3];` is charged here for its field and its initializer CODE, not
-//     for the list object that code builds.
-//   - The fixed overhead the Second Life server compiler injects around every
-//     script -- assembly header, dispatch tables, the .ctor preamble beyond the
-//     globals term the model already carries.
-//   - The 512-byte chunk quantisation llGetUsedMemory reports through.
+// # What is not predicted
 //
-// So a Report's Total is a lower bound on llGetUsedMemory, and it is most
-// trustworthy as a DIFFERENCE: two versions of the same script differ by very
-// nearly what the totals differ by, even though neither total matches the
-// number the viewer shows.  Later phases will add the missing overheads.
+// The heap a script allocates once it RUNS: values built at run time, a list
+// that grows, the event queue.  The prediction is for the reading at the top of
+// state_entry, which is where every calibrating measurement took its own.
 //
 // # Standard LSL only
 //
-// The input is parsed under `#pragma standard`, so the eLSL extensions ($struct,
-// $switch, #include and the rest) are refused rather than silently lowered, and
-// under `#pragma no-optimize`, so what is measured is the script AS WRITTEN --
-// the program Second Life would compile, not the one elslc could produce from
-// it.
+// The input is parsed under `#pragma standard`, so the eLSL extensions
+// ($struct, $switch, #include and the rest) are refused rather than silently
+// lowered, and under `#pragma no-optimize`, so what is measured is the script AS
+// WRITTEN -- the program Second Life would compile, not the one elslc could
+// produce from it.
 package codesize
 
 import (
@@ -98,8 +93,33 @@ type Report struct {
 	// well-defined per-function share of it -- which is exactly why it is
 	// reported as its own line rather than folded into the elements.
 	Strings int `json:"strings"`
-	// Total is the sum of every Item above plus Strings.
+	// Total is the sum of every Item above plus Strings: what the CIL element
+	// model charges, and the whole of what phase one reported.
 	Total int `json:"total"`
+	// Overhead is what the CIL element model does NOT charge and Second Life
+	// does: the assembly the server compiler wraps around every script, the
+	// reference each distinct library function costs, and the per-parameter and
+	// per-call-argument costs the element model reads low on.  See
+	// script.SLMemory for where each term was measured.
+	Overhead int `json:"overhead"`
+	// Code is Total + Overhead: the compiled script's whole size, before the
+	// allocator rounds it up to whole 512-byte blocks.
+	Code int `json:"code"`
+	// Blocks is how many 512-byte blocks the code occupies.  Code is allocated
+	// in blocks and the heap is not, which is why a global moves a reading
+	// immediately and a small leaf function usually moves it by nothing.
+	Blocks int `json:"blocks"`
+	// GlobalHeap is the heap the script's global variables occupy: a slot each,
+	// plus an object for the string- and list-valued ones.
+	GlobalHeap int `json:"globalheap"`
+	// Heap is the whole non-code half of the reading: the 292 bytes every
+	// script carries plus GlobalHeap.
+	Heap int `json:"heap"`
+	// Imports are the distinct library functions the script calls.
+	Imports []string `json:"imports,omitempty"`
+	// UsedMemory is the prediction: 512*Blocks + Heap.  This is the number to
+	// compare against llGetUsedMemory() read at the top of state_entry.
+	UsedMemory int `json:"usedmemory"`
 	// Warnings are the non-fatal diagnostics the compiler raised while reading
 	// the script.  A report is still produced when there are warnings; the
 	// caller decides whether to show them.
@@ -241,6 +261,15 @@ func Predict(path string, src []byte, opts *Options) (*Report, error) {
 		Strings:  cost.UserStrings,
 		Total:    cost.Total,
 		Warnings: result.Warnings,
+	}
+	if m := result.Script.SLMemory(); m != nil {
+		r.Overhead = m.Overhead
+		r.Code = m.Code
+		r.Blocks = m.Blocks
+		r.GlobalHeap = m.GlobalHeap
+		r.Heap = m.Heap
+		r.Imports = m.Imports
+		r.UsedMemory = m.Used
 	}
 	r.Globals = itemsOf(Global, cost.Globals)
 	r.Functions = itemsOf(Function, cost.Functions)

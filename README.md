@@ -3329,36 +3329,33 @@ instantly, 365/366-day year-length change included.  See
 
 ## The elslsize Size Predictor
 
-`elslsize` predicts how much **code space** a **standard LSL** script will
-occupy once Second Life compiles and loads it, and says where that space goes:
-one figure per global variable, per user-defined function and per event
-handler, plus one script-wide figure for the string literals.
+`elslsize` predicts what `llGetUsedMemory()` will report for a **standard LSL**
+script, and says where the memory goes: one figure per global variable, per
+user-defined function and per event handler, then the per-script overhead, the
+block rounding and the heap.
 
 ```sh
-$ elslsize hud.lsl
-
-Globals:
-   500  global.ctor
-    20  count
-    25  greeting
-  ----
-   545  globals
-
-Functions:
-    55  add
-   404  sayIt
-  ----
-   459  functions
+$ elslsize trivial.lsl
 
 Events:
-   500  default.state_entry
+   476  default.state_entry
   ----
-   500  events
+   476  events
 
-    16  strings
+    38  strings
   ----
-  1520  TOTAL
+   514  code, by element
+  2429  per-script overhead
+  ----
+  2943  code
+
+  3072  code in 6 blocks of 512
+   292  heap (292 base + 0 globals)
+  ----
+  3364  llGetUsedMemory
 ```
+
+That script reads **3364** in world.
 
 `--sort` orders each section largest first -- the view for finding where the
 space went.  `--summary` keeps only the subtotals.  `--json` emits the same
@@ -3366,27 +3363,50 @@ breakdown for a script to read.  A path of `-` reads the script from standard
 input, and several files may be given at once; as with the other commands, the
 flags come before the file names.
 
-The figures come from the same CIL cost model the optimizer uses to decide
-whether an inline pays (`script/cilcost.go`, documented in
-[Documentation/CILCostModel.md](Documentation/CILCostModel.md)).  The library
-behind the command is `package codesize`, so anything else in the tree can ask
-the same question without shelling out.
+### Why a reading has two halves
 
-The input must be **standard LSL**: the eLSL extensions are refused rather than
-lowered, and no optimization is applied, so what is measured is the script *as
-written* -- the program Second Life is handed.  Use `elslc --std --pragma
-show-savings` when you want the sizes of the *optimized* program instead.
+```
+llGetUsedMemory() = 512 * ceil(code_bytes / 512)  +  heap_bytes
+```
 
-**What the figure does not include.**  It is the compiled script's own size --
-method bodies, method and field metadata, parameter and local slots, the
-per-method migration frame, and the user-string heap.  It does **not** include
-the heap a script allocates once it runs (the list a global `list` initializer
-builds, strings assembled at run time, the event queue), the fixed overhead the
-Second Life server compiler wraps around every script, or the 512-byte
-quantisation `llGetUsedMemory` reports through.  So the total reads **low**
-against the viewer's number, and is at its most trustworthy as a *difference*:
-two versions of one script differ by very nearly what their totals differ by.
-Later phases will add the missing overheads.
+Code is allocated in 512-byte **blocks**; the heap the globals occupy is not.
+That single fact explains the two things that surprise people about SL script
+memory, and `elslsize` models both halves separately because of it:
+
+- **One integer global moves a reading by exactly 8 bytes.**  It is heap.
+- **A small function often moves a reading by nothing.**  It is code, and until
+  the code crosses a block boundary the reading cannot see it.
+
+### How good it is
+
+Against 46 live readings from Agni -- 44 single-feature probes plus two whole
+scripts the constants were not fitted to -- the prediction is **exact on 36**
+and **one block (512 bytes) out on 10**, in both directions.  It is never out by
+more than one block.
+
+The `llGetUsedMemory` line is the number to trust.  `code` is its input and
+carries a few hundred bytes of unexplained scatter, most of which the block
+rounding hides.  [Documentation/SLMemoryModel.md](Documentation/SLMemoryModel.md)
+records every measurement behind the model, including the dozen constructs that
+measured at **zero** -- the CIL element model already prices them correctly.
+
+### What is still not predicted
+
+The heap a script allocates once it **runs**: values built at run time, a list
+that grows, the event queue.  The prediction is for the reading at the top of
+`state_entry`.  A reading taken later is larger by whatever the script has since
+allocated.
+
+### Standard LSL only
+
+The input is parsed under `#pragma standard` and `#pragma no-optimize`, so the
+eLSL extensions are refused rather than lowered and no optimization is applied:
+what is measured is the script *as written*, the program Second Life is handed.
+Use `elslc --std --pragma show-savings` when you want the sizes of the
+*optimized* program instead.
+
+The library behind the command is `package codesize`; the model itself is
+`script.SLMemory`, alongside the CIL cost model it extends.
 
 ## Semantic Checks
 

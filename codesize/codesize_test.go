@@ -195,7 +195,8 @@ func TestPrint(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := b.String()
-	for _, want := range []string{"test.lsl", "Globals:", "Functions:", "Events:", "add", "globals", "TOTAL"} {
+	for _, want := range []string{"test.lsl", "Globals:", "Functions:", "Events:", "add",
+		"globals", "per-script overhead", "blocks of 512", "llGetUsedMemory"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("Print output missing %q:\n%s", want, out)
 		}
@@ -218,8 +219,9 @@ func TestPrint(t *testing.T) {
 			t.Errorf("figure ends at column %d on %q, want %d:\n%s", end, line, column, out)
 		}
 	}
-	// globals(3) + functions(1) + events(1) + 3 subtotals + strings + total.
-	if want := 10; lines != want {
+	// globals(3) + functions(1) + events(1) + 3 subtotals + strings, then the
+	// five-line prediction: by-element, overhead, code, blocks, heap, reading.
+	if want := 15; lines != want {
 		t.Errorf("printed %d figure lines, want %d:\n%s", lines, want, out)
 	}
 }
@@ -267,10 +269,52 @@ func TestPrintSummaryOnly(t *testing.T) {
 	if strings.Contains(out, "add") || strings.Contains(out, "Globals:") {
 		t.Errorf("summary shows elements:\n%s", out)
 	}
-	for _, want := range []string{"globals", "functions", "events", "strings", "TOTAL"} {
+	for _, want := range []string{"globals", "functions", "events", "strings", "llGetUsedMemory"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("summary missing %q:\n%s", want, out)
 		}
+	}
+}
+
+// The prediction is the block-rounded code plus the heap, and the heap is what
+// makes a global visible in a reading where a small function is not.  Both
+// halves are measured in script.SLMemory; this checks the package hands them
+// back consistently.
+func TestPredictReportsTheUsedMemoryPrediction(t *testing.T) {
+	r := predict(t, sample)
+	if r.Code != r.Total+r.Overhead {
+		t.Errorf("Code = %d, want Total(%d) + Overhead(%d)", r.Code, r.Total, r.Overhead)
+	}
+	if want := (r.Code + 511) / 512; r.Blocks != want {
+		t.Errorf("Blocks = %d, want %d", r.Blocks, want)
+	}
+	if want := r.Blocks*512 + r.Heap; r.UsedMemory != want {
+		t.Errorf("UsedMemory = %d, want %d", r.UsedMemory, want)
+	}
+	if r.Heap <= r.GlobalHeap {
+		t.Errorf("Heap = %d, GlobalHeap = %d -- every script carries a base heap",
+			r.Heap, r.GlobalHeap)
+	}
+	if got := r.Imports; len(got) != 1 || got[0] != "llOwnerSay" {
+		t.Errorf("Imports = %v, want [llOwnerSay]", got)
+	}
+}
+
+// A global moves the prediction by its heap alone -- eight bytes for an integer
+// -- while an unreferenced leaf function moves it by a whole block or by
+// nothing.  This asymmetry is the whole reason the two halves are modeled
+// separately, so it is worth a test that would fail if they were merged.
+func TestPredictGlobalMovesTheReadingAndAFunctionMayNot(t *testing.T) {
+	bare := predict(t, "default { state_entry() { } }")
+	global := predict(t, "integer g;\ndefault { state_entry() { } }")
+	fn := predict(t, "uf() { }\ndefault { state_entry() { } }")
+
+	if d := global.UsedMemory - bare.UsedMemory; d != 8 {
+		t.Errorf("one integer global changed the prediction by %d, want 8", d)
+	}
+	if d := fn.UsedMemory - bare.UsedMemory; d%512 != 0 {
+		t.Errorf("an unreferenced function changed the prediction by %d, "+
+			"which is not a whole number of blocks", d)
 	}
 }
 
