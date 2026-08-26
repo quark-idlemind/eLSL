@@ -189,8 +189,17 @@ arguments are marshalled rather than in the arguments themselves.
 
 ### What measured at zero
 
-Worth recording, because each was a candidate and each is now ruled out.  All
-are within the +/-8 the code quantum and filler parity allow.
+Worth recording, because each was a candidate and each is now ruled out AS A
+WHOLE-SCRIPT OVERHEAD TERM -- that is, the model already charges them through
+`cilcost` and owes nothing further.  All are within the +/-8 the code quantum and
+filler parity allow.
+
+Do not read this list as "these are free".  Several of them are not, and
+byte-exact measurement says so: an extra state carrying one empty `state_entry`
+costs 46 bytes, a second empty event in a state costs 44, and an empty user
+function costs about 35.  What measured at zero is the RESIDUAL after `cilcost`
+has priced them -- and a state ladder of one, two, four and eight confirms it,
+the grid at `4 + 45.6n` against the model's `0 + 46n`.
 
 Empty user functions (1 and 8), parameterless event handlers (1 and 7), extra
 call sites to an already-imported function (9), local variables (8), an extra
