@@ -340,3 +340,26 @@ are small and are described completely above.  The measurement loop is:
 
 The heap half needs no search at all: for any script whose heap is under a
 block, the heap **is** the reading modulo 512.
+
+## 2026-08-26: the globals half is the v3 model, and the calling constants moved
+
+Globals are no longer priced by cilGlobalTypeCost and the .ctor base:
+script/slglobals.go carries the v3 model -- per-declaration slopes in
+quarter-bytes, once-per-script type registrations with their sharing rules,
+NULL_KEY's two-context interning, power-of-two list capacities and the
+data-section layout -- fitted over 394 byte-exact in-world measurements
+spanning 1 to 64 globals (LOCAL/slfuzz/globals-algorithm.md is the full
+derivation).  Both globals corpora now read mean 4-5 bytes, every script
+within one block.
+
+On the functions side, the same campaign's probe rounds moved slImportCost
+to 20 (flat; the name-length shape is refuted), slBodyMigBase to 45 with a
+migration gate (the old 259 double-counted cilMigrationBase), halved the
+signature doubling, and added the measured absolute-layer extras: reference
+returns, the migrating-locals registration (shared, once per script, events
+included), string-to-vector/rotation casts, both-return if/else, the
+expression-list-literal machinery (once per script), and a per-content-
+carrying-function 16.  The whole-corpus scoreboard, before and after, is in
+LOCAL/slfuzz/landing/STATE.md; the headline is 422 of 448 corpus scripts
+within one 512-byte block (was 419), with the probe suites 4-20x tighter
+and the systematic bias gone (-93 to +21).

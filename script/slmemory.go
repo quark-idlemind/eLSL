@@ -133,7 +133,7 @@ const (
 	// under the corrected constants, flat in function count and imports.  The
 	// 35 stays until the statement-level absolute recalibration lands; then
 	// this becomes 20 in the same commit.  R8 has the full account.
-	slImportCost = 35
+	slImportCost = 20
 
 	// slSignatureCost is what one parameter costs in a distinct signature: the
 	// charge is 4 a parameter, levied ONCE per distinct signature however many
@@ -239,8 +239,8 @@ const (
 	// one by a block, and a hand-written script of sixteen functions sharing one
 	// local signature predicted exactly, where counting callables put it a block
 	// high.
-	slBodyMigBase = 259
-	slBodyDouble  = 100
+	slBodyMigBase = 45
+	slBodyDouble  = 50
 )
 
 // A user function RETURNING a vector, rotation or list measures ~28 beyond
@@ -368,33 +368,48 @@ func (s *Script) SLMemory() *SLMemory {
 
 	m := &SLMemory{CIL: cost.Total, Imports: s.slImports()}
 
-	// CILScriptCost charges cilGlobalSectionBase the first time it sees a
-	// global.  The grid does not: a script with one integer global measured 508
-	// bytes BELOW what the model said, which is that base plus the difference
-	// between its 20-byte field cost and the ~12 the grid charges.  The base is
-	// already inside slScriptBase -- every script has a .ctor whether or not it
-	// has a global to initialise -- so charging it again double-counts.
-	base := 0
-	if len(cost.Globals) > 0 {
-		base = slGlobalSectionRefund
+	// The GLOBALS half is the v3 model (slglobals.go): everything a global
+	// declaration adds, code and data together.  What CILScriptCost charged
+	// for globals -- the per-field items, the one-time .ctor base, and the
+	// user-string heap of the initializer literals -- comes back out of the
+	// CIL total, and the v3 figure less the (independently verified) heap
+	// goes into the code half below.  slScriptBase no longer needs the old
+	// cilGlobalSectionBase refund: the charge itself is gone.
+	globalsCIL := 0
+	for _, it := range cost.Globals {
+		globalsCIL += it.RuntimeBytes
 	}
+	if s.Globals != nil {
+		gh := newCILStringHeap()
+		for _, g := range s.Globals.Globals {
+			if vd, ok := g.(*VariableDecl); ok && !vd.IsElided() && vd.Value != nil {
+				gh.add(vd.Value)
+			}
+		}
+		globalsCIL += gh.Bytes
+	}
+	m.CIL -= globalsCIL
+	base := 0
 
 	m.Terms = SLTerms{
 		ScriptBase: slScriptBase - base,
 		Imports:    len(m.Imports) * slImportCost,
 		Signatures: s.slParamCost(),
-		TypeReg:    s.slTypeReg(),
+		TypeReg:    s.slTypeReg(s.slGlobalTypes()),
 		CallArgs:   s.slCallArgs() * slCallArgNum / slCallArgDen,
 		LocalSlots: s.slLocalCost(),
 		Body:       s.slBodyCost(),
 	}
 	t := m.Terms
-	m.Overhead = t.ScriptBase + t.Imports + t.Signatures + t.TypeReg +
+	m.Overhead = s.slAbsExtras() + t.ScriptBase + t.Imports + t.Signatures + t.TypeReg +
 		t.CallArgs + t.LocalSlots + t.Body
 
-	m.Code = m.CIL + m.Overhead
-	m.Blocks = (m.Code + slBlock - 1) / slBlock
 	m.GlobalHeap = s.slGlobalHeap()
+	// The v3 total is code AND data; the data half is the heap model below,
+	// which the mod-512 congruence test verified exactly, so the code half
+	// is the difference.
+	m.Code = m.CIL + m.Overhead + s.SLGlobalsV3() - m.GlobalHeap
+	m.Blocks = (m.Code + slBlock - 1) / slBlock
 	m.Heap = slBaseHeap + m.GlobalHeap
 	m.Used = m.Blocks*slBlock + m.Heap
 	return m
@@ -445,7 +460,7 @@ func slTypeRegCost(t KeyWord) int {
 
 // slTypeReg is the registration summed over the distinct types s mentions in a
 // parameter, a local or global declaration, or a function's return type.
-func (s *Script) slTypeReg() int {
+func (s *Script) slTypeReg(skip map[KeyWord]bool) int {
 	seen := map[KeyWord]bool{}
 	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 		switch v := n.(type) {
@@ -460,6 +475,12 @@ func (s *Script) slTypeReg() int {
 	})
 	total := 0
 	for t := range seen {
+		if skip[t] {
+			// The globals register this type and the v3 globals figure
+			// already pays for it; registration is shared, so charging it
+			// here too would double-count.
+			continue
+		}
 		total += slTypeRegCost(t)
 	}
 	return total
@@ -779,4 +800,156 @@ func slUTF16Len(s string) int {
 		units += n
 	}
 	return units
+}
+
+func (s *Script) slAbsExtras() int {
+	total, mig := 0, 0
+	if s.Globals != nil {
+		for _, g := range s.Globals.Globals {
+			f, ok := g.(*Function)
+			if !ok || f.IsElided() || f.Body == nil {
+				continue
+			}
+			switch f.Return {
+			case VECTOR, QUATERNION, LIST:
+				total += 28
+			}
+			c := CILFunctionCost(s, f)
+			if c.HasCalls || c.HasLoop {
+				for _, t := range buildSlotMapParts(f.Parameters, f.Body).locals {
+					w := 0
+					switch t {
+					case VECTOR, QUATERNION:
+						w = 44
+					case LIST:
+						w = 36
+					case STRING:
+						w = 12
+					}
+					if w > mig {
+						mig = w
+					}
+				}
+			}
+		}
+	}
+	// EVENT bodies carry the same migrating-locals machinery: an added
+	// state_entry holding a call and one vector local measured +59 over the
+	// model while the same body without the local fit (+11), and a second
+	// identical event added only +11 more -- once per script, same pool as
+	// the functions (LOCAL/slfuzz/stmt2/ev).
+	if s.States != nil {
+		for _, state := range s.States.States {
+			if state.Events == nil {
+				continue
+			}
+			for _, e := range state.Events.Events {
+				if e.Body == nil || e.ElidesToNothing() {
+					continue
+				}
+				c := CILEventCost(s, state, e)
+				if c.HasCalls || c.HasLoop {
+					for _, t := range buildSlotMapParts(e.Parameters, e.Body).locals {
+						w := 0
+						switch t {
+						case VECTOR, QUATERNION:
+							w = 44
+						case LIST:
+							w = 36
+						case STRING:
+							w = 12
+						}
+						if w > mig {
+							mig = w
+						}
+					}
+				}
+			}
+		}
+	}
+	total += mig
+	// Expression-position LIST LITERALS cost ONCE PER SCRIPT, not per
+	// literal: bodies holding 1, 2, 4 and 8 of them all read +61..+69 over
+	// the model, split across two functions the same (LOCAL/slfuzz/amp2 LL
+	// ladders), and vector elements add ~32 once.  Global initializer lists
+	// are the v3 model's and do not trigger this.
+	globalLists := map[*List]bool{}
+	if s.Globals != nil {
+		for _, g := range s.Globals.Globals {
+			if vd, ok := g.(*VariableDecl); ok {
+				if lst, ok := vd.Value.(*List); ok {
+					globalLists[lst] = true
+				}
+			}
+		}
+	}
+	xlist, xlistVec := false, false
+	nfnBody := 0
+	if s.Globals != nil {
+		for _, g := range s.Globals.Globals {
+			if f, ok := g.(*Function); ok && !f.IsElided() && f.Body != nil {
+				empty := true
+				f.Body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+					if _, ok := n.(*AStatement); ok {
+						empty = false
+						return false
+					}
+					return true
+				})
+				if !empty {
+					nfnBody++
+				}
+			}
+		}
+	}
+	// Each content-carrying user function costs ~8 the model misses --
+	// identical empty functions fit exactly, 8/16/32 identical one-call
+	// functions read +38/+105/+243 (amp2 FN ladders).
+	total += 16 * nfnBody
+	nArgBI := 0
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch v := n.(type) {
+		case *List:
+			if !globalLists[v] && len(v.Exprs) > 0 {
+				xlist = true
+				for _, e := range v.Exprs {
+					switch slgElemKind(e) {
+					case VECTOR, QUATERNION:
+						xlistVec = true
+					}
+				}
+			}
+		case *Call:
+			if !cilCallIsUser(v) && len(v.Parameters) > 0 {
+				nArgBI++
+			}
+		}
+		return true
+	})
+	if xlist {
+		total += 65
+	}
+	if xlistVec {
+		total += 32
+	}
+	// A builtin call CARRYING arguments is priced ~8 high by the CIL half
+	// (amp2 HA ladders: -6.5 to -13 a call at 32x amplification).
+	_ = nArgBI // measured -8/call at 32x in isolation; does NOT transfer to real bodies
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch v := n.(type) {
+		case *Typecast:
+			if v.Value != nil && v.Value.GetType() == STRING {
+				switch v.Type {
+				case VECTOR, QUATERNION:
+					total += 22
+				}
+			}
+		case *If:
+			if v.Else != nil && stmtTerminates(v.Body) && stmtTerminates(v.Else) {
+				total += 44
+			}
+		}
+		return true
+	})
+	return total
 }

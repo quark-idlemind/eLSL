@@ -86,15 +86,22 @@ func TestSLMemorySplitsBlocksFromHeap(t *testing.T) {
 	}
 }
 
-// The 500-byte global section base CILScriptCost charges is not something the
-// grid charges: a script with one integer global measured 508 bytes BELOW the
-// model.  The refund has to cancel it exactly.
-func TestSLMemoryRefundsTheGlobalSectionBase(t *testing.T) {
+// Globals are priced by the v3 model (slglobals.go), and everything
+// CILScriptCost charges for them -- the per-field items, the 500-byte .ctor
+// base, the initializer literals' string heap -- is removed from the CIL
+// total at the source.  Nothing global-related flows through Overhead at
+// all, so declaring a global must leave it exactly alone; the old test here
+// asserted the -500 refund dance that this replaced.
+func TestSLMemoryGlobalsBypassOverhead(t *testing.T) {
 	none := slParse(t, "default { state_entry() { } }\n").SLMemory()
 	one := slParse(t, "integer g;\ndefault { state_entry() { } }\n").SLMemory()
-	if d := one.Overhead - none.Overhead; d != -slGlobalSectionRefund {
-		t.Errorf("declaring a global changed the overhead by %d, want %d",
-			d, -slGlobalSectionRefund)
+	if d := one.Overhead - none.Overhead; d != 0 {
+		t.Errorf("declaring a global changed the overhead by %d, want 0 -- "+
+			"globals are the v3 model's, not Overhead's", d)
+	}
+	if d := one.CIL - none.CIL; d != 0 {
+		t.Errorf("declaring a global changed the (globals-stripped) CIL total "+
+			"by %d, want 0", d)
 	}
 }
 
