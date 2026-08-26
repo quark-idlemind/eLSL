@@ -13,6 +13,7 @@
 //	--sort      order each section largest first instead of by source position
 //	--summary   print only the section subtotals and the prediction
 //	--json      print the report as JSON instead of as text
+//	--terms     with --json, break the overhead into its parts
 //	--version   print the version and exit
 //
 // A reading has two halves that behave differently:
@@ -51,6 +52,7 @@ type elslsizeFlags struct {
 	Sort      bool          `getopt:"--sort -s order each section largest first"`
 	Summary   bool          `getopt:"--summary print only the section subtotals and the total"`
 	JSON      bool          `getopt:"--json report as JSON"`
+	Terms     bool          `getopt:"--terms with --json, break the overhead into its parts"`
 	DefAge    time.Duration `getopt:"--defage=DURATION how old the cache can get"`
 	DefCache  string        `getopt:"--defcache=PATH location of the definitions cache"`
 	DefSource string        `getopt:"--defsource=URL location of the definitions"`
@@ -113,7 +115,7 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "Failed to load definitions: %v\n", err)
 		return 1
 	}
-	opts := &codesize.Options{Definitions: defs}
+	opts := &codesize.Options{Definitions: defs, Terms: flags.Terms}
 
 	// A file that will not compile costs the run its exit status but not the
 	// remaining files: a caller sizing a directory wants every answer that can

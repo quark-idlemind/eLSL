@@ -120,6 +120,9 @@ type Report struct {
 	// UsedMemory is the prediction: 512*Blocks + Heap.  This is the number to
 	// compare against llGetUsedMemory() read at the top of state_entry.
 	UsedMemory int `json:"usedmemory"`
+	// Terms is Overhead broken into its parts.  Diagnostic only; omitted unless
+	// the caller asks for it.
+	Terms *script.SLTerms `json:"terms,omitempty"`
 	// Warnings are the non-fatal diagnostics the compiler raised while reading
 	// the script.  A report is still produced when there are warnings; the
 	// caller decides whether to show them.
@@ -162,6 +165,10 @@ type Options struct {
 	// Standard LSL has no #define of its own, so this exists for a caller that
 	// drives several predictions over one source with different settings.
 	Defines []script.Define
+
+	// Terms asks for Report.Terms, the Overhead breakdown.  Diagnostic; it
+	// costs nothing to compute but says nothing a caller sizing a script needs.
+	Terms bool
 }
 
 // Errors is the diagnostic list of a compile that failed.  It is returned as
@@ -267,6 +274,10 @@ func Predict(path string, src []byte, opts *Options) (*Report, error) {
 		r.Code = m.Code
 		r.Blocks = m.Blocks
 		r.GlobalHeap = m.GlobalHeap
+		if opts != nil && opts.Terms {
+			t := m.Terms
+			r.Terms = &t
+		}
 		r.Heap = m.Heap
 		r.Imports = m.Imports
 		r.UsedMemory = m.Used

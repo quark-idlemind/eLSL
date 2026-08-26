@@ -67,6 +67,24 @@ type SLMemory struct {
 	Imports []string
 	// Used is the prediction: 512*Blocks + Heap.
 	Used int
+	// Terms is Overhead broken into the pieces that make it up, in the order
+	// they are summed.  Diagnostic only -- nothing reads it to compute a size.
+	// It exists because the way to find a wrong term is to regress the residual
+	// against the terms themselves, not against counts of things in the source:
+	// the source counts are collinear with each other and the terms are not.
+	Terms SLTerms
+}
+
+// SLTerms is the Overhead breakdown.  Every field is bytes and they sum to
+// SLMemory.Overhead.
+type SLTerms struct {
+	ScriptBase int // slScriptBase, less the global-section refund
+	Imports    int // distinct library functions
+	Signatures int // distinct parameter signatures, by width
+	TypeReg    int // distinct list/key/vector/rotation registrations
+	CallArgs   int // arguments over every call site
+	LocalSlots int // the per-frame staircase
+	Body       int // the saturating per-distinct-local-signature term
 }
 
 // The measured constants.  Every one is a live reading from Agni on
@@ -101,6 +119,20 @@ const (
 	// notes it omits.  Measured at 21.7 a name over nine imports and 27.5 over
 	// twenty-four; 35 is where the whole probe set lands best, and anything from
 	// 35 to 45 predicts the same 43 of 44 readings, so the term is not delicate.
+	//
+	// It is the wrong SHAPE, and knowingly so -- see task R8.  Sized to the byte
+	// on 2026-08-26, an import costs a fixed part plus its NAME plus something
+	// for its SIGNATURE: holding call sites at seven and varying only how many
+	// are distinct gives 20.7 an import for no-argument functions and 45.3 for
+	// functions carrying arguments.  35 is not either of those; it is close to
+	// the average of the corpus, whose imports average 14.8 characters and two
+	// or three arguments, which is why it has survived every block-granularity
+	// probe.
+	//
+	// Replacing it with the measured base-plus-name alone makes the model WORSE
+	// -- median byte-exact residual -83 to +137, mean absolute 195 to 269 -- so
+	// the flat figure is also compensating for an under-charge elsewhere.  Both
+	// halves have to be fixed together; R8 has the measurements.
 	slImportCost = 35
 
 	// slSignatureCost is what one parameter costs in a distinct signature: the
@@ -321,13 +353,18 @@ func (s *Script) SLMemory() *SLMemory {
 		base = slGlobalSectionRefund
 	}
 
-	m.Overhead = slScriptBase - base +
-		len(m.Imports)*slImportCost +
-		s.slParamCost() +
-		s.slTypeReg() +
-		s.slCallArgs()*slCallArgNum/slCallArgDen +
-		s.slLocalCost() +
-		s.slBodyCost()
+	m.Terms = SLTerms{
+		ScriptBase: slScriptBase - base,
+		Imports:    len(m.Imports) * slImportCost,
+		Signatures: s.slParamCost(),
+		TypeReg:    s.slTypeReg(),
+		CallArgs:   s.slCallArgs() * slCallArgNum / slCallArgDen,
+		LocalSlots: s.slLocalCost(),
+		Body:       s.slBodyCost(),
+	}
+	t := m.Terms
+	m.Overhead = t.ScriptBase + t.Imports + t.Signatures + t.TypeReg +
+		t.CallArgs + t.LocalSlots + t.Body
 
 	m.Code = m.CIL + m.Overhead
 	m.Blocks = (m.Code + slBlock - 1) / slBlock
