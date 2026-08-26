@@ -168,6 +168,23 @@ func (w *watcher) process(content []byte) {
 		// its own; drop any recorded for an earlier transformed save.
 		w.setDeps(nil)
 	}
+	// The size comment goes on LAST, so it describes the bytes that are about
+	// to be uploaded and not an intermediate form.  A comment costs the
+	// compiled script nothing, so annotating it cannot change what it says.
+	//
+	// Sizing is best-effort: it needs the LSL definitions, which may mean
+	// reading a cache file, and the helper runs with no terminal to complain
+	// to.  A script that will not size is uploaded unannotated rather than not
+	// uploaded -- getting the user's code to the viewer is the job, and the
+	// comment is a convenience on top of it.
+	if w.cfg.Size {
+		if line, err := sizeOf(upload, w.viewer); err != nil {
+			w.log.Printf("size: %v", err)
+			upload = stripSizeComment(upload)
+		} else {
+			upload = withSizeComment(upload, line)
+		}
+	}
 	if err := writeViewer(w.viewer, upload, w.cfg); err != nil {
 		w.log.Printf("write viewer: %v", err)
 		return

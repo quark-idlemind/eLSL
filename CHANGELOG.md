@@ -299,6 +299,29 @@ SL's own compiler, turned out to be wrong.
 
 ### Added
 
+- **`elslhelper --size` writes the script's size into the script.**  One comment
+  line at the top of every upload:
+
+      // size: 29,610 of 65,536 bytes at start (45%, +/- one 512-byte block)
+
+  It is `llGetUsedMemory()` as the script will read it at the top of
+  `state_entry`, so a developer watching a script grow can see the number climb
+  and how much of the 64 KiB is left, without adding a probe and running it.
+
+  The comment costs the script nothing -- Second Life's compiler drops comments
+  before it counts anything -- so it cannot change the number it reports, and
+  there is a test that keeps that true.  It replaces itself rather than stacking,
+  so copying an uploaded script back into the editor is safe.  Sizing is
+  best-effort: a script that will not size is uploaded unannotated rather than
+  not uploaded, because getting the code to the viewer is the job.
+
+  The figure is worth about a block, and says so.  Measured against 448 scripts
+  sized to the byte on the grid, it lands inside one 512-byte block on 437 of
+  them.  It is also the size AT START and not a budget -- the stack and anything
+  allocated at run time come out of the same 64 KiB -- which is why the line says
+  "at start".  Over the limit it says so loudly, because a script that will not
+  fit does not fail to compile; it throws when an allocation is refused.
+
 - **Two list globals naming the same string literal share it; a scalar never
   does.**  The heap model used to intern a literal only within one list, because
   that was the only scope interning had been measured over.  Planting one
