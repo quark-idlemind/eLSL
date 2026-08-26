@@ -148,6 +148,7 @@ func (w *watcher) process(content []byte) {
 	transform := !hasLib(content, magicMarker) && (w.transform || firstLineHasMagic(content, magicMarker))
 
 	upload := content
+	wantSize := w.cfg.Size
 	if transform {
 		out, err := encode(content, name, w.cfg)
 		if err != nil {
@@ -158,11 +159,13 @@ func (w *watcher) process(content []byte) {
 			w.log.Printf("elslc could not run; viewer file left unchanged:\n%s", out)
 			return
 		}
-		// Pull the "//# depend:" lines out for change-watching and keep them
-		// out of the uploaded script.
-		deps, stripped := splitDeps(out)
+		// Pull the "//# " tool lines out: depend lines feed change-watching,
+		// and a show-size marker means the script's own `#pragma show-size`
+		// asked for the size comment.  None of them belong in the upload.
+		deps, pragmaSize, stripped := splitDeps(out)
 		w.setDeps(deps)
 		upload = stripped
+		wantSize = wantSize || pragmaSize
 	} else {
 		// A passthrough upload runs no elslc, so it has no dependencies of
 		// its own; drop any recorded for an earlier transformed save.
@@ -177,7 +180,7 @@ func (w *watcher) process(content []byte) {
 	// to.  A script that will not size is uploaded unannotated rather than not
 	// uploaded -- getting the user's code to the viewer is the job, and the
 	// comment is a convenience on top of it.
-	if w.cfg.Size {
+	if wantSize {
 		if line, err := sizeOf(upload, w.viewer); err != nil {
 			w.log.Printf("size: %v", err)
 			upload = stripSizeComment(upload)

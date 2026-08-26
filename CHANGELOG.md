@@ -67,6 +67,17 @@ SL's own compiler, turned out to be wrong.
   `Documentation/BNF.md`, `README.md` and `Documentation/OptimizerSafety.md`
   already did.
 
+### Added
+
+- **`#pragma show-size`.**  A script can now ask for the predicted-size
+  comment itself: with the pragma set, elslhelper prepends the same
+  `// size: ...` line its `--size` flag adds, for just that script.  The
+  compiler accepts `show-size`/`-show-size` and reports it in
+  `Result.Pragmas`; `elslc --deps` forwards it as a `//# show-size` tool
+  line, and the helper collects and strips it like a depend line.  Only a
+  transformed upload can carry it -- a passthrough save runs no compiler --
+  and the flag still annotates everything.
+
 ### Fixed
 
 - **A global variable's cost is now measured for every type, and vector and

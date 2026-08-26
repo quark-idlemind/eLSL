@@ -430,6 +430,16 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		for _, dep := range r.Includes {
 			fmt.Fprintf(stdout, "//# depend: %s\n", dep)
 		}
+		// The show-size pragma is likewise for the tooling: elslhelper reads
+		// this marker and prepends the predicted-size comment to the upload,
+		// exactly as its --size flag would.  Rides the --deps gate because
+		// both are "//# " tool lines for the same consumer, which strips
+		// every such line before anything reaches the viewer.
+		for _, pr := range r.Pragmas {
+			if pr == "show-size" {
+				fmt.Fprintf(stdout, "//# show-size\n")
+			}
+		}
 	}
 	if flags.Info {
 		fmt.Fprintf(stdout, "//: Number of optimization 1 passes: %d\n", r.Passes1)

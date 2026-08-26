@@ -10,6 +10,7 @@ func TestSplitDeps(t *testing.T) {
 		name     string
 		in       string
 		wantDeps []string
+		wantSize bool
 		wantRest string
 	}{
 		{
@@ -48,11 +49,32 @@ func TestSplitDeps(t *testing.T) {
 			wantDeps: []string{"/a/lib.h"},
 			wantRest: "//##-- Start of original code.  Do not edit.\n// body\n//##-- End of original code.  Do not edit.\ncode\n",
 		},
+		{
+			name:     "show-size marker collected and stripped",
+			in:       "//# depend: /a/lib.h\n//# show-size\ncode\n",
+			wantDeps: []string{"/a/lib.h"},
+			wantSize: true,
+			wantRest: "code\n",
+		},
+		{
+			name:     "show-size alone",
+			in:       "//# show-size\ncode\n",
+			wantSize: true,
+			wantRest: "code\n",
+		},
+		{
+			name:     "wrapped show-size is not a marker",
+			in:       "// //# show-size\ncode\n",
+			wantRest: "// //# show-size\ncode\n",
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			deps, rest := splitDeps([]byte(tt.in))
+			deps, showSize, rest := splitDeps([]byte(tt.in))
 			if !reflect.DeepEqual(deps, tt.wantDeps) {
 				t.Errorf("deps = %v, want %v", deps, tt.wantDeps)
+			}
+			if showSize != tt.wantSize {
+				t.Errorf("showSize = %v, want %v", showSize, tt.wantSize)
 			}
 			if string(rest) != tt.wantRest {
 				t.Errorf("rest = %q, want %q", rest, tt.wantRest)

@@ -2918,6 +2918,12 @@ func (x *yyLex) pragma(pragma string) {
 	case "show-inlines":
 	case "show-refs":
 	case "show-savings":
+	// show-size asks the TOOLING (elslhelper --size does the same job from
+	// the command line) to prepend the predicted-size comment to the script
+	// it sends to the viewer.  The compiler's whole part is to accept it and
+	// report it in Result.Pragmas; elslc forwards it as a "//# show-size"
+	// marker under --deps, and elslhelper acts on it.
+	case "show-size":
 	case "show-source":
 	case "shrink-names":
 	case "standard":
@@ -2942,6 +2948,7 @@ func (x *yyLex) pragma(pragma string) {
 	case "-show-inlines":
 	case "-show-refs":
 	case "-show-savings":
+	case "-show-size":
 	case "-show-source":
 	case "-shrink-names":
 	case "-standard":

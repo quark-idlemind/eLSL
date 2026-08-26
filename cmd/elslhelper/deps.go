@@ -16,14 +16,19 @@ const markerPrefix = "//# "
 // transform pulled in via #include/#import, recorded for change-watching.
 const dependMarker = "//# depend:"
 
+// showSizeMarker is the marker elslc emits when the script carries
+// `#pragma show-size`: the author is asking for the same size comment the
+// --size flag adds, from inside the script.
+const showSizeMarker = "//# show-size"
+
 // splitDeps separates elslc's tool-only "//# " marker lines from the rest of
 // its output.  It returns the paths named by "//# depend:" lines (in emission
 // order) and the output with every marker line removed; all other bytes are
 // preserved verbatim, so a "//##--" fence or a wrapped "// //# ..." source line
 // is left untouched.
-func splitDeps(out []byte) (deps []string, rest []byte) {
+func splitDeps(out []byte) (deps []string, showSize bool, rest []byte) {
 	if !bytes.Contains(out, []byte(markerPrefix)) {
-		return nil, out
+		return nil, false, out
 	}
 	lines := bytes.Split(out, []byte("\n"))
 	kept := lines[:0] // safe: the write cursor never passes the read cursor
@@ -34,9 +39,12 @@ func splitDeps(out []byte) (deps []string, rest []byte) {
 					deps = append(deps, p)
 				}
 			}
+			if string(bytes.TrimSpace(ln)) == showSizeMarker {
+				showSize = true
+			}
 			continue // any "//# " line is tool-only; keep it out of the upload
 		}
 		kept = append(kept, ln)
 	}
-	return deps, bytes.Join(kept, []byte("\n"))
+	return deps, showSize, bytes.Join(kept, []byte("\n"))
 }

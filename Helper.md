@@ -24,7 +24,11 @@ The helper program is called with the pathname.  It should do the following
 
 ## The size comment
 
-With `--size` the helper puts one line at the top of every script it uploads:
+With `--size` the helper puts one line at the top of every script it uploads.
+A script can also ask for it itself with `#pragma show-size`, which annotates
+just that script whether or not the helper runs with the flag (and only takes
+effect on transformed uploads -- a passthrough save runs no compiler to see
+the pragma).  Either way the line looks like:
 
     // size: 29,610 of 65,536 bytes at start (45%, +/- one 512-byte block)
 

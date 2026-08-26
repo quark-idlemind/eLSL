@@ -1751,6 +1751,7 @@ file.
 | `print-tree-post`   | Dump the AST after optimization as a comment             |
 | `show-debug`        | Enable verbose internal debug output                     |
 | `show-savings`      | Add comments showing the savings                         |
+| `show-size`         | Ask elslhelper to prepend the predicted-size comment to the uploaded script, as its `--size` flag does; the compiler only records the request |
 | `show-inline`       | Add comments showing what was inlined                         |
 | `show-elides`       | Add comments listing every eliminated statement or variable |
 | `show-source`       | Add comments showing the source file and line for each output statement |
