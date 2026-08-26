@@ -69,6 +69,40 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **A global variable's cost is now measured for every type, and vector and
+  rotation were high by 14 and 17 apiece.**  `cilGlobalTypeCost` had every scalar
+  type at 20 on the grounds that integer, float, string and key all measured
+  about 19.5, and it said in its own comment that `quaternion` and `list` were
+  estimated rather than measured.
+
+  All seven are measured now, by laddering the number of globals of one type and
+  fitting the SLOPE, so the figure is the marginal cost of one more global rather
+  than an intercept a one-count probe would confuse with the type's
+  once-per-script cost:
+
+  | type | counts measured | was | now |
+  |---|---|---:|---:|
+  | `integer` | 1, 2, 4, 8 | 20 | 16 |
+  | `float` | 1, 4 | 20 | 26 |
+  | `string` | 4, 8 | 20 | 18 |
+  | `key` | 1, 2, 3, 4, 6, 8 | 20 | 24 |
+  | `vector` | 1, 2, 3, 4, 6, 8 | 59 | 45 |
+  | `rotation` | 1, 4, 8 | 73 | 56 |
+  | `list` | 1, 4, 8 | 22 | 20 |
+
+  The scalars are not interchangeable: a `float` field is ten bytes dearer than
+  an `integer` one -- `float g;` is 36 against `integer g;` 24, same slot, same
+  name length -- and `key` is dearer again.
+
+  A vector ladder read as CORRECT at four globals before this, because the slope
+  was 14 too high while the intercept was 48 too low and at n=4 the two cancel.
+  Only fitting a slope separated them; every single-count probe on vector globals
+  taken before this was measuring the sum of two errors.
+
+  Against 448 byte-exact corpus readings the mean absolute error falls from 207
+  to 195 bytes, scripts predicted within 64 bytes rise from 95 to 112, and
+  `sample.lsl` improves from 129 bytes over to 97.  Both anchors stay exact.
+
 - **`elslsize` charged parameters per function; the grid charges them per
   distinct signature.**  The whole-script model added 18 for every function
   parameter and 10 for every event parameter, on top of the six `cilParamCost`

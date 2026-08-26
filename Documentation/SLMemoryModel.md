@@ -144,6 +144,35 @@ from 229 of 447 exact to 253 and their mean absolute error from 261 bytes to 233
 A 28-probe grid over seven types and four parameter counts, sized to the byte,
 has mean residual 5.8 bytes.
 
+**A global's per-type cost is a slope, not a reading.**  `cilGlobalTypeCost` is
+the marginal cost of one more global of that type, fitted from ladders of one to
+eight globals: `integer` 16, `float` 26, `string` 18, `key` 24, `vector` 45,
+`rotation` 56, `list` 20.  The scalars are not interchangeable -- a `float` field
+is ten bytes dearer than an `integer` one.
+
+Measure these by fitting a slope, never by sizing one global.  A vector ladder
+read as correct at four globals under the previous figures because the slope was
+14 too high and the intercept 48 too low, and at n=4 they cancelled exactly.
+
+**What a global still costs that the model does not charge.**  Two things,
+both measured and both deliberately left out:
+
+  - *the symbol name*, a byte a character.  `integer a;` is 24 and
+    `integer aaaaaaaaaaaaaaaaaaaa;` is 44; a function name stretched the same way
+    moves by the same 20, and the model charges that one (`cilNameBase + nameLen`)
+    but not this one.  Adding it makes real scripts WORSE -- `sample.lsl` goes
+    from 97 bytes over to 186, its 89 characters of global names exactly -- because
+    the model already over-charges by about 83 bytes on the median script.  A real
+    cost added on top of an unlocated over-charge is a regression.  Find the
+    over-charge first.
+  - *a once-per-type charge for having a global of that type at all*, over and
+    above `slTypeRegCost`: `string` 20, `list` 28, `key` 38, `rotation` 40,
+    `vector` 47.  These are read off the same ladders' intercepts and they are
+    real, but they DO NOT ADD.  Two types over-charge by one intercept's worth
+    and five types by about two, so the thing saturates and a per-type sum is the
+    wrong shape.  Single-type ladders cannot see this; the mixed-type probes are
+    in `LOCAL/slfuzz/globals-exact.md`.
+
 **Local slots.**  Four, eight and forty uninitialised integer locals in a
 non-migrating function, sized to the byte on 2026-08-25, were each one byte
 over what `varDeclCost` put in `BodySize`.  Forty floats agreed; forty strings

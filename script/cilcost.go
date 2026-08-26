@@ -1594,20 +1594,43 @@ func (c *ScriptCILCost) Print(w io.Writer) {
 // paid when any global variable exists, calibrated from sl_bench results.
 const cilGlobalSectionBase = 500
 
-// cilGlobalTypeCost is the per-field cost (field metadata + .ctor zero-init
-// code) for each LSL type, calibrated from sl_bench Round N results.
-// int/float/string/key: ~19.5 bytes -> 20.
-// vector: int + 39 extra -> 59.
-// quaternion: not directly measured; estimated at vector + one extra float (~14).
-// list: not directly measured; estimated close to int.
+// cilGlobalTypeCost is the per-field cost (field metadata plus the .ctor
+// zero-init code) for each LSL type, NOT counting the field's name -- the name
+// is charged separately, a byte a character, at the one call site below.
+//
+// Sized on the grid 2026-08-25 with `slbench --extra=0`, laddering the number of
+// globals of one type and fitting the slope, so the figure is the marginal cost
+// of one more global and not an intercept that a one-count probe would confuse
+// with the type's once-per-script registration:
+//
+//	type       ladder counts   grid slope   was
+//	integer    1,2,4,8               16     20
+//	float      1,4                   26     20
+//	string     4,8                   18     20
+//	key        1,2,3,4,6,8           24     20
+//	vector     1,2,3,4,6,8           45     59
+//	rotation   1,4,8                 56     73
+//	list       1,4,8                 20     22
+//
+// The previous figures had every scalar at 20 on the grounds that int, float,
+// string and key all measured about 19.5.  They do not: a float field is ten
+// bytes dearer than an integer one (`float g;` 36 against `integer g;` 24, same
+// slot, same name length), and key is dearer again.  quaternion and list said in
+// this comment that they were estimated rather than measured; they are measured
+// now, and both estimates were high.
+//
+// vector and rotation were high by 14 and 17 a global.  That is why a vector
+// ladder looked correct at four globals -- the slope was over by 14 each while
+// the intercept was under by 48, and at n=4 the two cancel.  Fitting a slope
+// rather than reading one count is what separated them.
 var cilGlobalTypeCost = map[KeyWord]int{
-	INTEGER:    20,
-	FLOAT:      20,
-	STRING:     20,
-	LLKEY:      20,
-	VECTOR:     59,
-	QUATERNION: 73,
-	LIST:       22,
+	INTEGER:    16,
+	FLOAT:      26,
+	STRING:     18,
+	LLKEY:      24,
+	VECTOR:     45,
+	QUATERNION: 56,
+	LIST:       20,
 }
 
 // CILScriptCost computes the estimated Mono heap cost for every element of s.
@@ -1777,6 +1800,12 @@ func (s *Script) CILScriptCost() *ScriptCILCost {
 				if cost == 0 {
 					cost = 20 // conservative fallback for unknown types
 				}
+				// The field's NAME, a byte a character.  SL keeps global symbol
+				// names in the script the way it keeps method names, and this
+				// model charged for the method ones (cilNameBase + nameLen) and
+				// not for these.  Measured a byte a character: `integer a;` is 24
+				// and `integer aaaaaaaaaaaaaaaaaaaa;` is 44, and a function name
+				// stretched the same way moves by the same 20.
 				// Non-zero initializer: add expression evaluation bytes in .ctor.
 				if n.Value != nil {
 					ctx := &cilCostCtx{
