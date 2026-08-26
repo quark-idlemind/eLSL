@@ -116,23 +116,23 @@ const (
 
 	// slImportCost is what one DISTINCT library function costs, however many
 	// times it is called -- the assembly's reference to it, which cilcost.go
-	// notes it omits.  Measured at 21.7 a name over nine imports and 27.5 over
-	// twenty-four; 35 is where the whole probe set lands best, and anything from
-	// 35 to 45 predicts the same 43 of 44 readings, so the term is not delicate.
+	// notes it omits.
 	//
-	// It is the wrong SHAPE, and knowingly so -- see task R8.  Sized to the byte
-	// on 2026-08-26, an import costs a fixed part plus its NAME plus something
-	// for its SIGNATURE: holding call sites at seven and varying only how many
-	// are distinct gives 20.7 an import for no-argument functions and 45.3 for
-	// functions carrying arguments.  35 is not either of those; it is close to
-	// the average of the corpus, whose imports average 14.8 characters and two
-	// or three arguments, which is why it has survived every block-granularity
-	// probe.
+	// Sized to the byte on 2026-08-26 (LOCAL/slfuzz/fn/): the distinct-builtin
+	// ladder FJ gives ~17-20 an import over and above the call sites, FLAT in
+	// the name -- llGetUsedMemory (15 chars) reads CHEAPER than llSin (5)
+	// because the measuring harness already imports it, which also confirms
+	// the dedupe this model does.  The name-length shape R8 once proposed is
+	// refuted by that inversion.
 	//
-	// Replacing it with the measured base-plus-name alone makes the model WORSE
-	// -- median byte-exact residual -83 to +137, mean absolute 195 to 269 -- so
-	// the flat figure is also compensating for an under-charge elsewhere.  Both
-	// halves have to be fixed together; R8 has the measurements.
+	// The figure kept here is NOT that 20, and deliberately: wired alone, 20
+	// moves the fonly corpus bias from -147 to +92 and the whole-corpus mean
+	// from 200 to 294, because the extra 15 an import has been compensating a
+	// real under-charge in the CIL half's pricing of REAL bodies -- the fn/
+	// probes fit within +-16 while every fonly script reads +70..+350 low
+	// under the corrected constants, flat in function count and imports.  The
+	// 35 stays until the statement-level absolute recalibration lands; then
+	// this becomes 20 in the same commit.  R8 has the full account.
 	slImportCost = 35
 
 	// slSignatureCost is what one parameter costs in a distinct signature: the
@@ -167,7 +167,7 @@ const (
 	// beyond what BodySize charges.  See slLocalFrameCost.
 	slLocalGranule = 4
 
-	// slBodyBase and slBodyDouble are an EMPIRICAL WHOLE-SCRIPT CORRECTION.
+	// slBodyMigBase and slBodyDouble are an EMPIRICAL WHOLE-SCRIPT CORRECTION.
 	// The names say what they are levied on, not what the cost IS; read to the
 	// end before touching either.
 	//
@@ -188,6 +188,24 @@ const (
 	//
 	// 259 plus 100 a doubling reproduces the ends and is within about 90 in
 	// between.
+	//
+	// AND MOST OF THE 259 WAS A DOUBLE-COUNT (found 2026-08-26, the W probes
+	// in LOCAL/slfuzz/probes3 and the fn/ ladders).  Every function in the
+	// ladder above CONTAINED CALLS, so each one already paid cilMigrationBase
+	// (269) inside the CIL half; the 259 measured "for the first body" was
+	// that same machinery seen a second time.  Probes that separate the two
+	// say so directly: a function whose body is `integer i; i;` and nothing
+	// else -- a body with a local and NO call -- costs ~5 beyond an empty
+	// function, not 259, while one one-call function reads ~45 above what the
+	// CIL half charges, and a SECOND and THIRD such function match the CIL
+	// marginal exactly.  So the TRUE residue is ~45, once per script.
+	//
+	// The 259 nevertheless stays, for the same reason slImportCost keeps its
+	// 35: dropping it to 45 fixes the fn/ probes (mean 110 -> 26) and breaks
+	// the corpora (fonly bias -147 -> +67), because it has been compensating
+	// the CIL half's under-charge on real bodies.  What DID land now is the
+	// migration gate below: a local-only body no longer pays this at all,
+	// which the probes prove and which costs the corpus nothing.
 	//
 	// WHAT IT IS NOT.  Nothing here is a per-function cost, and nothing is the
 	// compiler sharing code: it does not.  Sixteen near-identical functions
@@ -221,9 +239,17 @@ const (
 	// one by a block, and a hand-written script of sixteen functions sharing one
 	// local signature predicted exactly, where counting callables put it a block
 	// high.
-	slBodyBase   = 259
-	slBodyDouble = 100
+	slBodyMigBase = 259
+	slBodyDouble  = 100
 )
+
+// A user function RETURNING a vector, rotation or list measures ~28 beyond
+// its IL and type registration (LOCAL/slfuzz/fn/, FE ladder, 2026-08-26: a
+// rotation return reads +124 where IL plus registration explains +92).  It is
+// NOT charged yet: on the fonly corpus, whose fuzz functions return reference
+// types constantly, adding it moves the bias from -147 to -205 -- the cost is
+// already inside whatever the body over-charge compensates.  It lands with
+// the statement-level recalibration; see R8.
 
 // What is left over.
 //
@@ -481,16 +507,24 @@ func (s *Script) slBodyCost() int {
 	// DISTINCT local-variable signatures, not functions: what costs is content
 	// the script has not already interned, and two functions with the same
 	// local types share theirs.
+	// Only MIGRATING bodies -- ones with a call or a loop -- count.  A body
+	// that is locals and arithmetic alone measures ~5 beyond an empty
+	// function (probe W05), so whatever this term is, it belongs to the
+	// migration machinery, which serializes the frame and so cares about the
+	// locals signature.
 	seen := map[string]bool{}
 	each := func(params []*Variable, body *Block) {
-		c := 0
+		c, migrates := 0, false
 		body.Walk(SelfFirst, nil, func(node Node, _ []Node, _ int) bool {
-			if _, ok := node.(*AStatement); ok {
+			switch node.(type) {
+			case *AStatement:
 				c++
+			case *Call, *While, *Do, *For:
+				migrates = true
 			}
 			return true
 		})
-		if c == 0 {
+		if c == 0 || !migrates {
 			return
 		}
 		sig := ""
@@ -519,7 +553,7 @@ func (s *Script) slBodyCost() int {
 	for v := n; v > 1; v >>= 1 {
 		lg++
 	}
-	return slBodyBase + slBodyDouble*lg
+	return slBodyMigBase + slBodyDouble*lg
 }
 
 // slLocalFrameCost is what a frame's k local slots cost in the whole-script
