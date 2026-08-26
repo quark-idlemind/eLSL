@@ -136,45 +136,57 @@ const (
 	// beyond what BodySize charges.  See slLocalFrameCost.
 	slLocalGranule = 4
 
-	// slBodyCost and slStmtNum/slStmtDen are an EMPIRICAL WHOLE-SCRIPT
-	// CORRECTION, and the names understate how little is known about them.
-	// Read the second half of this comment before touching either.
+	// slBodyBase and slBodyDouble are an EMPIRICAL WHOLE-SCRIPT CORRECTION.
+	// The names say what they are levied on, not what the cost IS; read to the
+	// end before touching either.
 	//
-	// They were fitted to a bisection on 2026-08-25: sixteen functions of each
-	// shape against a shared zero-function baseline, every script sized to the
-	// byte, giving a per-function residual against the statements in the body
-	// of +0.3 at nought, +49.2 at six and -53.8 at ninety-six.  Rising then
-	// falling is neither a rate nor a constant; two opposing terms fit the
-	// outer two exactly, and that is what these are.
+	// A ladder of scripts holding 0, 1, 2, 4, 8, 16 and 32 DISTINCT generated
+	// functions -- content per function held fixed, each script's functions a
+	// genuine prefix of the next -- sized to the byte against the model with
+	// this term removed:
 	//
-	// WHAT THEY ARE NOT.  They are not a per-body or per-statement cost.
-	// Measured per copy with slbench, cilcost prices bodies EXACTLY:
+	//	functions   1     2     4     8    16    32
+	//	over none 259   325   425   469   622   763
+	//	each      259   162   106    59    39    24
 	//
-	//	f(integer a) { }                             44 measured, 40 modelled
-	//	f(integer a) { a = 1; }                       56, 52
-	//	f(integer a) { a = 1; ... six of them }      116, 112
-	//	f(integer a) { integer x; ... six of them }   56, 52
-	//	a whole generated body, ten statements       521, 522
+	// So it SATURATES.  The first function costs 259 and the thirty-second
+	// about 12.  A flat charge a function -- which this used to be -- is wrong
+	// at both ends, and wrong in the direction that matters: it over-charges
+	// exactly the scripts that carry many thin functions, which is 100% of the
+	// corpus's over-predictions by more than a block.
 	//
-	// Every one within a 4-byte quantum, and the generated body within ONE.
-	// So there is no per-body term to find in a function; something at
-	// WHOLE-SCRIPT scale is missing instead, and it happens to track the
-	// callables and their statements closely enough for these two to stand in
-	// for it.
+	// 259 plus 100 a doubling reproduces the ends and is within about 90 in
+	// between.
 	//
-	// They earn their place empirically and only as a pair: over 447 generated
-	// scripts with live readings they take the prediction from 165 exact to 205
-	// and, more to the point, from one-sided (235 low, 48 high) to centred
-	// (143 low, 99 high).  Removing them drops it to 51.  Removing either one
-	// alone is worse than removing both.
+	// WHAT IT IS NOT.  It is not a per-function cost, because identical copies
+	// pay nothing: sixteen CLONES of even a heavy generated body price exactly,
+	// and so do sixteen identical simple ones.  It is not a per-body or
+	// per-parameter cost either -- measured per copy with slbench, cilcost
+	// prices bodies and parameters inside the 4-byte quantum, a whole generated
+	// body within ONE byte.  What actually costs is NEW CONTENT: signatures,
+	// types and library references a script has not already interned, which is
+	// why the ladder saturates as the generator exhausts its vocabulary.
 	//
-	// The cost of that: the 44 single-feature probes go from 34 exact to 25,
-	// their median residual from 0 to -111, which is roughly two callables
-	// times slBodyCost -- the clearest sign that the attribution is wrong even
-	// though the arithmetic works.
-	slBodyCost = 56
-	slStmtNum  = 8 // 8/7 of a byte, the measured 1.14
-	slStmtDen  = 7
+	// Nobody has managed to count that content directly.  Distinct local
+	// signatures grow exactly with the function count here and so cannot
+	// explain the saturation; raw metadata size, #Blob size, and per-distinct
+	// signature and per-local rates are all ruled out with data in
+	// LOCAL/slfuzz/PE-METADATA.md.  The function count is a PROXY that happens
+	// to saturate the same way.
+	//
+	// It is levied on USER FUNCTIONS only.  The ladder varied functions on top
+	// of a script that already had its state_entry, so the first body's cost is
+	// the first FUNCTION's; charging an event would tax every script that has
+	// nothing but state_entry, trivial.lsl included.
+	//
+	// What it buys, over 447 generated scripts with live readings: 205 exact to
+	// 233, and both whole-script anchors exact where the flat charge missed the
+	// 29K one by a block.  What it costs: the 44 single-feature probes go from
+	// 25 exact to 18, because their bodies are forty IDENTICAL statements and
+	// introduce almost no new content -- the same interning that makes clones
+	// free.
+	slBodyBase   = 259
+	slBodyDouble = 100
 )
 
 const (
@@ -372,19 +384,21 @@ func (s *Script) slCallArgs() int {
 // each one whose body is not empty, less the per-statement over-charge.  See
 // the constants for the measurement the pair comes from.
 func (s *Script) slBodyCost() int {
-	total := 0
+	// slBodyCost is the saturating whole-script term: see slBodyBase.  It counts
+	// user functions with a non-empty body and charges a base plus a fixed amount
+	// per doubling.
+	n := 0
 	each := func(body *Block) {
-		n := 0
+		c := 0
 		body.Walk(SelfFirst, nil, func(node Node, _ []Node, _ int) bool {
 			if _, ok := node.(*AStatement); ok {
-				n++
+				c++
 			}
 			return true
 		})
-		if n == 0 {
-			return
+		if c > 0 {
+			n++
 		}
-		total += slBodyCost - n*slStmtNum/slStmtDen
 	}
 	if s.Globals != nil {
 		for _, g := range s.Globals.Globals {
@@ -393,19 +407,19 @@ func (s *Script) slBodyCost() int {
 			}
 		}
 	}
-	if s.States != nil {
-		for _, st := range s.States.States {
-			if st.Events == nil {
-				continue
-			}
-			for _, e := range st.Events.Events {
-				if e.Body != nil && !e.ElidesToNothing() {
-					each(e.Body)
-				}
-			}
-		}
+	// USER FUNCTIONS only.  The ladder this comes from varied the functions on
+	// top of a script that already had its state_entry, so the first body's
+	// cost is the first FUNCTION's, and charging an event handler it would tax
+	// every script that has nothing but state_entry -- trivial.lsl among them,
+	// which predicts its live reading exactly today.
+	if n == 0 {
+		return 0
 	}
-	return total
+	lg := 0
+	for v := n; v > 1; v >>= 1 {
+		lg++
+	}
+	return slBodyBase + slBodyDouble*lg
 }
 
 // slLocalFrameCost is what a frame's k local slots cost in the whole-script

@@ -69,6 +69,33 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **The whole-script body term saturates; it is not a charge per function.**  A
+  ladder of scripts holding 0, 1, 2, 4, 8, 16 and 32 DISTINCT generated
+  functions -- content per function held fixed, each script's functions a prefix
+  of the next -- sized to the byte:
+
+  | functions | 1 | 2 | 4 | 8 | 16 | 32 |
+  |---|---:|---:|---:|---:|---:|---:|
+  | cost | 259 | 325 | 425 | 469 | 622 | 763 |
+  | each | 259 | 162 | 106 | 59 | 39 | 24 |
+
+  The first function costs 259 and the thirty-second about 12.  A flat charge a
+  function is wrong at both ends, and wrong where it matters: it over-charged
+  exactly the scripts carrying many thin functions, which were 100% of the
+  corpus's over-predictions by more than a block.
+
+  It is not a per-function cost -- sixteen CLONES of even a heavy generated body
+  price exactly, and cilcost prices a whole generated body within ONE byte per
+  copy.  What costs is NEW CONTENT the script has not already interned, which is
+  why the ladder saturates as the generator exhausts its vocabulary.  The
+  function count is a proxy that saturates the same way; `slBodyBase` says so.
+
+  Over 447 generated scripts with live readings this takes the prediction from
+  205 exact to **233 (52%)**, halves the worst case from three blocks to two,
+  and leaves it **balanced** -- 113 low against 101 high, from 235 low against
+  48 at the start of the week.  Both whole-script anchors now predict their live
+  readings exactly, where the flat charge missed the 29K one by a block.
+
 - **Four measured terms that only work together.**  A do-while's temp SHARES the
   integer return-temp pool, a function with any body costs 56 bytes nothing
   charged for, each statement was over-charged by about 1.14, and each parameter
