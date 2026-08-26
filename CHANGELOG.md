@@ -69,6 +69,27 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
+- **A parameter costs six bytes, and `elslsize` was charging 24 or 16.**  On top
+  of the six `cilParamCost` the CIL model already charges, the whole-script
+  model added 18 for a function parameter and 10 for an event parameter.  Both
+  are now zero.
+
+  Six is what the grid charges.  Sized per copy, one parameter of each of the
+  seven types costs 52 against a 46-byte parameterless base, and eight
+  parameters cost 86 against 38 -- 48, or six each -- whether the eight are
+  mixed types or all `integer`.
+
+  The 18 came from eight parameters on ONE function sized as a whole script, so
+  it was measuring something that scaled with the function rather than with its
+  parameters.  It survived because it helped the generated corpora.  Four
+  four-parameter functions, laddered at one, two, three, four and sixteen
+  copies, settled it: one live reading of five was exact with the term, four of
+  five without it, and the sixteen-function script went from two blocks out to
+  exact.  The corpora lose eight scripts of 447, the blind spot recorded in
+  `LOCAL/slfuzz/CODE-HALF.md` -- the generator gives nearly every function its
+  own local-type tuple, so "per parameter" and "per function" are the same
+  count in its output and it cannot tell them apart.
+
 - **The whole-script body term counts distinct local signatures, and saturates.**  A
   ladder of scripts holding 0, 1, 2, 4, 8, 16 and 32 DISTINCT generated
   functions -- content per function held fixed, each script's functions a prefix

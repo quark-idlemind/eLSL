@@ -46,8 +46,6 @@ base script.
 | script base | 2429 | the assembly the SL compiler wraps around every script |
 | global section | **-500** | `cilGlobalSectionBase` is spurious; see below |
 | distinct library import | 35 | the assembly's reference to one library function |
-| function parameter | 18 | beyond the 6 `cilParamCost` charges |
-| event parameter | 10 | likewise; a parameterless event costs nothing |
 | local slot | 1 | per local in a user function or event; not in `RuntimeBytes` |
 | call argument | 8/5 | per argument at every call site |
 
@@ -68,10 +66,25 @@ sites measured the same as one.  `cilcost.go` documents omitting this term
 deliberately, on the grounds that it cancels in an optimisation delta -- true,
 and irrelevant to an absolute prediction.
 
-**Parameters, not events.**  Seven parameterless event handlers measured at
-zero; eight handlers carrying twelve parameters measured 106 bytes above the
-model.  Eight function parameters of eight different types measured 145, with no
-type dependence visible above the quantum.
+**A parameter costs six bytes and no more.**  This model used to charge 18 a
+function parameter and 10 an event parameter, on top of the 6 `cilParamCost`
+already in the CIL model.  Both are now zero.
+
+The direct measurement says six.  Sized per copy with `slbench --extra`, one
+parameter of each of the seven types costs 52 against a 46-byte parameterless
+base -- six, for every type -- and eight parameters cost 86 against 38, which is
+48, whether the eight are mixed types or all integers.
+
+The 18 came from eight parameters on a *single* function sized as a whole
+script, so it was measuring something that scaled with the function, not with
+its parameters, and it survived because it helped the generated corpora.  A
+hand-written case settled it: four four-parameter functions, laddered at one,
+two, three, four and sixteen copies, went from one live reading of five exact
+to four of five when the term went to zero, and the sixteen-function case from
+two blocks out to exact.  The generated corpora lose eight scripts of 447 by
+it, which is the blind spot in `LOCAL/slfuzz/CODE-HALF.md`: the generator gives
+nearly every function its own local-type tuple, so it cannot separate "per
+parameter" from "per function".
 
 **Local slots.**  Four, eight and forty uninitialised integer locals in a
 non-migrating function, sized to the byte on 2026-08-25, were each one byte

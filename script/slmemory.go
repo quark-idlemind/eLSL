@@ -103,16 +103,27 @@ const (
 	// 35 to 45 predicts the same 43 of 44 readings, so the term is not delicate.
 	slImportCost = 35
 
-	// slFuncParamCost is what a user function's parameter costs beyond the six
-	// bytes cilParamCost charges: measured 145 bytes over eight parameters of
-	// eight different types, with no type dependence visible above the quantum.
-	slFuncParamCost = 18 - slFuncParamReduction
-
-	// slEventParamCost is the same for an event handler's parameters: 106 bytes
-	// over twelve.  A PARAMETERLESS event costs nothing at all beyond what the
-	// CIL model charges -- seven of them measured at zero -- so this is a
-	// parameter term and not an event term.
-	slEventParamCost = 10 - slFuncParamReduction
+	// slFuncParamCost and slEventParamCost are RETIRED -- zero, kept as named
+	// constants so the reason survives a search for them.
+	//
+	// A parameter costs exactly six bytes, which is cilParamCost and which
+	// cilcost already charges.  Measured per copy with slbench: one parameter
+	// of every one of the seven types costs 52 against a 46-byte no-parameter
+	// base, and eight parameters cost 86 against 38 -- 48 = 8 x 6 -- whether
+	// the eight are mixed types or all integers.
+	//
+	// They started at +18, taken from eight parameters on ONE function sized as
+	// a whole script, which was measuring something else that scaled with them,
+	// and were kept for a while because they helped the generated corpora.  A
+	// hand-written case settled it: four functions of four parameters each, at
+	// one, two, three, four and sixteen functions, went from ONE of five live
+	// readings exact to FOUR of five when these went to zero, the sixteen
+	// -function case from two blocks out to exact.  The corpora lose eight
+	// scripts of 447 by it, which is the blind spot recorded in
+	// LOCAL/slfuzz/CODE-HALF.md: the generator's functions are nearly all
+	// distinct, so it cannot see this.
+	slFuncParamCost  = 0
+	slEventParamCost = 0
 
 	// slCallArgNum/slCallArgDen price one argument at a call site, as a
 	// fraction so the arithmetic stays in integers: 8/5 of a byte.
@@ -192,22 +203,6 @@ const (
 	// high.
 	slBodyBase   = 259
 	slBodyDouble = 100
-)
-
-const (
-	// slFuncParamReduction trims the parameter terms below, which are ALSO
-	// misattributed and are also kept for what they do rather than for what
-	// they are named.
-	//
-	// A parameter costs exactly six bytes -- cilParamCost, which cilcost
-	// already charges.  Measured per copy with slbench: one parameter of every
-	// one of the seven types costs 52 against a 46-byte no-parameter base, and
-	// eight parameters cost 86 against 38, which is 48 = 8 x 6 whether the
-	// eight are mixed types or all integers.  So there is nothing here for a
-	// per-parameter term to charge, and the +18 these started from -- taken
-	// from eight parameters on ONE function, sized as a whole script -- was
-	// measuring something else that scaled with them.
-	slFuncParamReduction = 5
 )
 
 // What is left over.
