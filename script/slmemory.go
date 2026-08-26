@@ -158,21 +158,27 @@ const (
 	// 259 plus 100 a doubling reproduces the ends and is within about 90 in
 	// between.
 	//
-	// WHAT IT IS NOT.  It is not a per-function cost, because identical copies
-	// pay nothing: sixteen CLONES of even a heavy generated body price exactly,
-	// and so do sixteen identical simple ones.  It is not a per-body or
-	// per-parameter cost either -- measured per copy with slbench, cilcost
-	// prices bodies and parameters inside the 4-byte quantum, a whole generated
-	// body within ONE byte.  What actually costs is NEW CONTENT: signatures,
-	// types and library references a script has not already interned, which is
-	// why the ladder saturates as the generator exhausts its vocabulary.
+	// WHAT IT IS NOT.  Nothing here is a per-function cost, and nothing is the
+	// compiler sharing code: it does not.  Sixteen near-identical functions
+	// emit sixteen full method bodies -- lslcomp on such a script produces 18
+	// bodies and 78,915 characters of IL, every one of them present -- and
+	// cilcost charges that IL correctly, a whole generated body within ONE byte
+	// per copy.
 	//
-	// Nobody has managed to count that content directly.  Distinct local
-	// signatures grow exactly with the function count here and so cannot
-	// explain the saturation; raw metadata size, #Blob size, and per-distinct
-	// signature and per-local rates are all ruled out with data in
-	// LOCAL/slfuzz/PE-METADATA.md.  The function count is a PROXY that happens
-	// to saturate the same way.
+	// What does NOT repeat is the METADATA, because the file format holds it
+	// once per distinct content.  Those same sixteen functions emit sixteen
+	// `.locals init` directives that reference ONE signature blob, since their
+	// locals are all `(int32)`.  Sixteen functions with different local types
+	// need sixteen blobs.  That is why a ladder of DISTINCT generated bodies
+	// costs 259, 325, 425, 469, 622, 763 while sixteen CLONES of a heavy body
+	// cost nothing beyond their IL.
+	//
+	// So the count is DISTINCT LOCAL-VARIABLE SIGNATURES, not callables.  It
+	// still saturates in that count, and the saturation is not explained: the
+	// blob itself is a few bytes, so most of the 259 is whatever the runtime
+	// builds from it, and raw metadata size, #Blob size and flat per-signature
+	// and per-local rates are each ruled out with data in
+	// LOCAL/slfuzz/PE-METADATA.md.
 	//
 	// It is levied on USER FUNCTIONS only.  The ladder varied functions on top
 	// of a script that already had its state_entry, so the first body's cost is
@@ -180,11 +186,10 @@ const (
 	// nothing but state_entry, trivial.lsl included.
 	//
 	// What it buys, over 447 generated scripts with live readings: 205 exact to
-	// 233, and both whole-script anchors exact where the flat charge missed the
-	// 29K one by a block.  What it costs: the 44 single-feature probes go from
-	// 25 exact to 18, because their bodies are forty IDENTICAL statements and
-	// introduce almost no new content -- the same interning that makes clones
-	// free.
+	// 232, both whole-script anchors exact where the flat charge missed the 29K
+	// one by a block, and a hand-written script of sixteen functions sharing one
+	// local signature predicted exactly, where counting callables put it a block
+	// high.
 	slBodyBase   = 259
 	slBodyDouble = 100
 )
@@ -387,8 +392,11 @@ func (s *Script) slBodyCost() int {
 	// slBodyCost is the saturating whole-script term: see slBodyBase.  It counts
 	// user functions with a non-empty body and charges a base plus a fixed amount
 	// per doubling.
-	n := 0
-	each := func(body *Block) {
+	// DISTINCT local-variable signatures, not functions: what costs is content
+	// the script has not already interned, and two functions with the same
+	// local types share theirs.
+	seen := map[string]bool{}
+	each := func(params []*Variable, body *Block) {
 		c := 0
 		body.Walk(SelfFirst, nil, func(node Node, _ []Node, _ int) bool {
 			if _, ok := node.(*AStatement); ok {
@@ -396,14 +404,19 @@ func (s *Script) slBodyCost() int {
 			}
 			return true
 		})
-		if c > 0 {
-			n++
+		if c == 0 {
+			return
 		}
+		sig := ""
+		for _, t := range buildSlotMapParts(params, body).locals {
+			sig += t.String() + ","
+		}
+		seen[sig] = true
 	}
 	if s.Globals != nil {
 		for _, g := range s.Globals.Globals {
 			if f, ok := g.(*Function); ok && !f.IsElided() && f.Body != nil {
-				each(f.Body)
+				each(f.Parameters, f.Body)
 			}
 		}
 	}
@@ -412,6 +425,7 @@ func (s *Script) slBodyCost() int {
 	// cost is the first FUNCTION's, and charging an event handler it would tax
 	// every script that has nothing but state_entry -- trivial.lsl among them,
 	// which predicts its live reading exactly today.
+	n := len(seen)
 	if n == 0 {
 		return 0
 	}

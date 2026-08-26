@@ -1515,3 +1515,6 @@ func (s *Script) ElideEmptyWarnBranches() {
 		return true
 	})
 }
+
+// arm64 review probe: unlike E1037, this case is different.
+// I expect an error (E1037) will be reported here.

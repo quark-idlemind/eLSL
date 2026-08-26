@@ -69,7 +69,7 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
-- **The whole-script body term saturates; it is not a charge per function.**  A
+- **The whole-script body term counts distinct local signatures, and saturates.**  A
   ladder of scripts holding 0, 1, 2, 4, 8, 16 and 32 DISTINCT generated
   functions -- content per function held fixed, each script's functions a prefix
   of the next -- sized to the byte:
@@ -84,11 +84,17 @@ SL's own compiler, turned out to be wrong.
   exactly the scripts carrying many thin functions, which were 100% of the
   corpus's over-predictions by more than a block.
 
-  It is not a per-function cost -- sixteen CLONES of even a heavy generated body
-  price exactly, and cilcost prices a whole generated body within ONE byte per
-  copy.  What costs is NEW CONTENT the script has not already interned, which is
-  why the ladder saturates as the generator exhausts its vocabulary.  The
-  function count is a proxy that saturates the same way; `slBodyBase` says so.
+  It is not a per-function cost, and it is not the compiler sharing code -- it
+  does not.  Sixteen near-identical functions emit sixteen full method bodies,
+  and cilcost charges that IL correctly, a whole generated body within ONE byte
+  per copy.  What does not repeat is the METADATA: those sixteen functions emit
+  sixteen `.locals init` directives referencing ONE signature blob when their
+  locals are all `(int32)`, and sixteen blobs when the types differ.  So the
+  count is DISTINCT LOCAL-VARIABLE SIGNATURES.
+
+  That distinction is what a hand-written test case exposed: sixteen functions
+  each holding one `integer` and a long arithmetic expression were predicted a
+  block high by a per-callable count and are predicted exactly by this one.
 
   Over 447 generated scripts with live readings this takes the prediction from
   205 exact to **233 (52%)**, halves the worst case from three blocks to two,
