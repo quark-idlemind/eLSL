@@ -69,26 +69,38 @@ SL's own compiler, turned out to be wrong.
 
 ### Fixed
 
-- **A parameter costs six bytes, and `elslsize` was charging 24 or 16.**  On top
-  of the six `cilParamCost` the CIL model already charges, the whole-script
-  model added 18 for a function parameter and 10 for an event parameter.  Both
-  are now zero.
+- **`elslsize` charged parameters per function; the grid charges them per
+  distinct signature.**  The whole-script model added 18 for every function
+  parameter and 10 for every event parameter, on top of the six `cilParamCost`
+  the CIL model already charges.  It now adds nothing per parameter and 10 once
+  per distinct parameter signature.
 
-  Six is what the grid charges.  Sized per copy, one parameter of each of the
-  seven types costs 52 against a 46-byte parameterless base, and eight
-  parameters cost 86 against 38 -- 48, or six each -- whether the eight are
-  mixed types or all `integer`.
+  Two probes settle it.  Both hold the body at `{ integer i; i; }`, both have
+  four functions of four parameters -- sixteen parameters either way -- and
+  differ only in how many distinct signatures those sixteen make up:
 
-  The 18 came from eight parameters on ONE function sized as a whole script, so
-  it was measuring something that scaled with the function rather than with its
-  parameters.  It survived because it helped the generated corpora.  Four
-  four-parameter functions, laddered at one, two, three, four and sixteen
-  copies, settled it: one live reading of five was exact with the term, four of
-  five without it, and the sixteen-function script went from two blocks out to
-  exact.  The corpora lose eight scripts of 447, the blind spot recorded in
-  `LOCAL/slfuzz/CODE-HALF.md` -- the generator gives nearly every function its
-  own local-type tuple, so "per parameter" and "per function" are the same
-  count in its output and it cannot tell them apart.
+  | probe | signatures | grid |
+  |---|---:|---:|
+  | four functions, all `(integer, integer, integer, integer)` | 1 | 264 |
+  | four functions, four different type orders | 4 | 288 |
+
+  Signature blobs are interned by content, so four functions sharing one cost
+  what one costs.  Charging per parameter over-bills a script whose functions
+  share shapes by the factor of the sharing, and charging nothing leaves it
+  short by one signature per added shape.  A parameterless signature is free --
+  one, two, four and eight parameterless functions size exactly -- because every
+  script already holds `void()`.
+
+  A fourteen-probe set sized to the byte on the grid, spanning one to eight
+  parameters and one to four signatures, has its mean error at 5.0 bytes with
+  this term against 14.9 without it, on a 4-byte code quantum.  Both anchors
+  stay exact: `trivial.lsl` 3364, `sample.lsl` 29610.
+
+  The value is NOT tuned against the generated corpora.  They hold 3252
+  parameter-bearing functions in 2676 distinct signatures -- 1.22 to one -- so a
+  per-signature term there is 82% a per-function term, and their preferred value
+  of 18 to 20 would re-fit the per-function overcharge this replaces.  That is
+  the blind spot recorded in `LOCAL/slfuzz/CODE-HALF.md`.
 
 - **The whole-script body term counts distinct local signatures, and saturates.**  A
   ladder of scripts holding 0, 1, 2, 4, 8, 16 and 32 DISTINCT generated

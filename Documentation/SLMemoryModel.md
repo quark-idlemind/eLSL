@@ -46,6 +46,7 @@ base script.
 | script base | 2429 | the assembly the SL compiler wraps around every script |
 | global section | **-500** | `cilGlobalSectionBase` is spurious; see below |
 | distinct library import | 35 | the assembly's reference to one library function |
+| distinct parameter signature | 10 | once per signature, not once per function |
 | local slot | 1 | per local in a user function or event; not in `RuntimeBytes` |
 | call argument | 8/5 | per argument at every call site |
 
@@ -66,25 +67,50 @@ sites measured the same as one.  `cilcost.go` documents omitting this term
 deliberately, on the grounds that it cancels in an optimisation delta -- true,
 and irrelevant to an absolute prediction.
 
-**A parameter costs six bytes and no more.**  This model used to charge 18 a
-function parameter and 10 an event parameter, on top of the 6 `cilParamCost`
-already in the CIL model.  Both are now zero.
+**Parameters are charged once per distinct signature.**  This model used to
+charge 18 a function parameter and 10 an event parameter, on top of the 6
+`cilParamCost` already in the CIL model, on every function that had them.  It
+now charges nothing per parameter and 10 once per distinct parameter signature.
 
-The direct measurement says six.  Sized per copy with `slbench --extra`, one
-parameter of each of the seven types costs 52 against a 46-byte parameterless
-base -- six, for every type -- and eight parameters cost 86 against 38, which is
-48, whether the eight are mixed types or all integers.
+Two probes settle it.  Both hold the body at `{ integer i; i; }`, both have four
+functions of four parameters -- sixteen parameters either way -- and differ only
+in how many distinct signatures those sixteen make up:
 
-The 18 came from eight parameters on a *single* function sized as a whole
-script, so it was measuring something that scaled with the function, not with
-its parameters, and it survived because it helped the generated corpora.  A
-hand-written case settled it: four four-parameter functions, laddered at one,
-two, three, four and sixteen copies, went from one live reading of five exact
-to four of five when the term went to zero, and the sixteen-function case from
-two blocks out to exact.  The generated corpora lose eight scripts of 447 by
-it, which is the blind spot in `LOCAL/slfuzz/CODE-HALF.md`: the generator gives
-nearly every function its own local-type tuple, so it cannot separate "per
-parameter" from "per function".
+| probe | signatures | grid |
+|---|---:|---:|
+| four functions, all `(integer, integer, integer, integer)` | 1 | 264 |
+| four functions, four different type orders | 4 | 288 |
+
+The twenty-four bytes between them are the three signatures the first script did
+not need.  A signature blob is interned by content, so four functions sharing one
+cost what one costs, and a per-parameter charge over-bills a script whose
+functions share shapes by the factor of the sharing.
+
+A parameterless signature is free: one, two, four and eight parameterless
+functions size exactly, because every script already holds `void()`.
+
+Ten is the value.  A ladder of one, two, three and four distinct four-parameter
+signatures reads 16, 22, 32 and 38 bytes above the rest of the model, a slope of
+7.3; sixteen unique signatures on empty functions were separately measured at 9.5
+each; and 10 is where the fourteen-probe set's mean error bottoms out, at 5.0
+bytes against a 4-byte code quantum.
+
+Do not tune this against the generated corpora.  They hold 3252
+parameter-bearing functions in 2676 distinct signatures -- 1.22 to one -- so a
+per-signature term there is 82% a per-function term, and their preferred value of
+18 to 20 is re-fitting the per-function overcharge this replaced.
+
+The 18 came from eight parameters on a *single* function sized as a whole script,
+so it was measuring something that scaled with the function, not with its
+parameters, and it survived because it helped the generated corpora.
+
+**What is still missing.**  The residual is not flat in the parameter count: one
+signature of one, two, four and eight parameters reads -8, -2, +6 and +18 against
+this term, so a signature's cost grows with its width by roughly two bytes a
+parameter.  It is also sublinear in the number of signatures -- the first costs
+about twice what the fourth does.  That is the same saturation the body term
+shows, and it is recorded unexplained rather than fitted.
+
 
 **Local slots.**  Four, eight and forty uninitialised integer locals in a
 non-migrating function, sized to the byte on 2026-08-25, were each one byte

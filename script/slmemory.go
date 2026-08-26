@@ -103,11 +103,11 @@ const (
 	// 35 to 45 predicts the same 43 of 44 readings, so the term is not delicate.
 	slImportCost = 35
 
-	// slFuncParamCost and slEventParamCost are RETIRED -- zero, kept as named
-	// constants so the reason survives a search for them.
+	// slSignatureCost is what ONE distinct parameter signature costs, however
+	// many functions or events carry it.  See slParamCost for the measurement.
 	//
-	// A parameter costs exactly six bytes, which is cilParamCost and which
-	// cilcost already charges.  Measured per copy with slbench: one parameter
+	// A parameter costs exactly six bytes on a signature the script already
+	// holds, which is cilParamCost and which cilcost already charges.  Measured per copy with slbench: one parameter
 	// of every one of the seven types costs 52 against a 46-byte no-parameter
 	// base, and eight parameters cost 86 against 38 -- 48 = 8 x 6 -- whether
 	// the eight are mixed types or all integers.
@@ -122,8 +122,7 @@ const (
 	// scripts of 447 by it, which is the blind spot recorded in
 	// LOCAL/slfuzz/CODE-HALF.md: the generator's functions are nearly all
 	// distinct, so it cannot see this.
-	slFuncParamCost  = 0
-	slEventParamCost = 0
+	slSignatureCost = 10
 
 	// slCallArgNum/slCallArgDen price one argument at a call site, as a
 	// fraction so the arithmetic stays in integers: 8/5 of a byte.
@@ -489,12 +488,43 @@ func (s *Script) slLocalCost() int {
 }
 
 // slParamCost is the parameter overhead of every function and event in s.
+//
+// It is charged once per DISTINCT parameter signature, not once per parameter
+// and not once per function.  Sized to the byte on the grid on 2026-08-25, with
+// the body `{ integer i; i; }` held fixed and only the signatures varied:
+//
+//	4 functions, 4 params, ONE distinct signature      264
+//	4 functions, 4 params, FOUR distinct signatures    288
+//
+// Same sixteen parameters either way; the twenty-four bytes between them are
+// the three signatures the first script did not need.  A signature blob is
+// interned by content, so four functions sharing one cost what one costs.
+//
+// A parameterless signature is free -- one, two, four and eight parameterless
+// functions all sized exactly -- because every script already has void() in it.
+//
+// This replaces slFuncParamCost=18 and slEventParamCost=10, which charged every
+// parameter of every function.  That was measuring a whole function on a probe
+// that had only one, and it over-charged a script whose functions share shapes
+// by a factor of the sharing.  Zeroing them, which shipped in the commit before
+// this one, went too far the other way: the four-function ladders came back six
+// bytes light per added signature, which is this term.
 func (s *Script) slParamCost() int {
-	total := 0
+	seen := map[string]bool{}
+	note := func(params []*Variable) {
+		if len(params) == 0 {
+			return
+		}
+		sig := ""
+		for _, v := range params {
+			sig += v.Type.String() + ","
+		}
+		seen[sig] = true
+	}
 	if s.Globals != nil {
 		for _, g := range s.Globals.Globals {
 			if f, ok := g.(*Function); ok && !f.IsElided() && f.Body != nil {
-				total += len(f.Parameters) * slFuncParamCost
+				note(f.Parameters)
 			}
 		}
 	}
@@ -507,11 +537,11 @@ func (s *Script) slParamCost() int {
 				if e.Body == nil || e.ElidesToNothing() {
 					continue
 				}
-				total += len(e.Parameters) * slEventParamCost
+				note(e.Parameters)
 			}
 		}
 	}
-	return total
+	return len(seen) * slSignatureCost
 }
 
 // slGlobalHeap is what s's global variables occupy on the heap: one slot each,
