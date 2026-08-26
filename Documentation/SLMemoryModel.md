@@ -46,7 +46,8 @@ base script.
 | script base | 2429 | the assembly the SL compiler wraps around every script |
 | global section | **-500** | `cilGlobalSectionBase` is spurious; see below |
 | distinct library import | 35 | the assembly's reference to one library function |
-| distinct parameter signature | 10 | once per signature, not once per function |
+| parameter in a distinct signature | 4 | once per signature, not once per function |
+| distinct type registration | 32-52 | once per script per `list`/`key`/`vector`/`rotation` |
 | local slot | 1 | per local in a user function or event; not in `RuntimeBytes` |
 | call argument | 8/5 | per argument at every call site |
 
@@ -70,7 +71,8 @@ and irrelevant to an absolute prediction.
 **Parameters are charged once per distinct signature.**  This model used to
 charge 18 a function parameter and 10 an event parameter, on top of the 6
 `cilParamCost` already in the CIL model, on every function that had them.  It
-now charges nothing per parameter and 10 once per distinct parameter signature.
+now charges nothing per parameter of a shape the script already holds, and 4 a
+parameter once per distinct signature.
 
 Two probes settle it.  Both hold the body at `{ integer i; i; }`, both have four
 functions of four parameters -- sixteen parameters either way -- and differ only
@@ -89,11 +91,15 @@ functions share shapes by the factor of the sharing.
 A parameterless signature is free: one, two, four and eight parameterless
 functions size exactly, because every script already holds `void()`.
 
-Ten is the value.  A ladder of one, two, three and four distinct four-parameter
-signatures reads 16, 22, 32 and 38 bytes above the rest of the model, a slope of
-7.3; sixteen unique signatures on empty functions were separately measured at 9.5
-each; and 10 is where the fourteen-probe set's mean error bottoms out, at 5.0
-bytes against a 4-byte code quantum.
+It is the same 264 whether that one shared signature is all `integer`, all
+`float`, or any mix of the two -- composition does not matter, only width and
+count.
+
+Four a parameter, not a flat charge, because the cost grows with the signature's
+width: one function of one, two, four and eight parameters reads -8, -2, +6 and
++18 against a flat 10.  A 28-probe grid over seven types and four parameter
+counts has mean residual 5.8 bytes at 4 a parameter against 12.2 flat.  Charging
+by width also makes the parameterless case fall out for free.
 
 Do not tune this against the generated corpora.  They hold 3252
 parameter-bearing functions in 2676 distinct signatures -- 1.22 to one -- so a
@@ -104,13 +110,39 @@ The 18 came from eight parameters on a *single* function sized as a whole script
 so it was measuring something that scaled with the function, not with its
 parameters, and it survived because it helped the generated corpora.
 
-**What is still missing.**  The residual is not flat in the parameter count: one
-signature of one, two, four and eight parameters reads -8, -2, +6 and +18 against
-this term, so a signature's cost grows with its width by roughly two bytes a
-parameter.  It is also sublinear in the number of signatures -- the first costs
-about twice what the fourth does.  That is the same saturation the body term
-shows, and it is recorded unexplained rather than fitted.
+**What is still missing.**  The cost is sublinear in the NUMBER of signatures --
+one, two, three and four distinct four-parameter signatures read 16, 22, 32 and
+38 above the rest of the model, so the first costs about twice the fourth.  That
+is the same saturation the body term shows, and it is recorded unexplained rather
+than fitted.
 
+
+**A type is registered once per script.**  A script pays the first time it
+mentions `list`, `key`, `vector` or `rotation`, however many parameters, locals
+or globals go on to use it -- the same shape as a library import, and presumably
+the TypeRef the type needs.  One parameter of a four-integer signature swapped
+for each type, body held fixed:
+
+| signature | grid | registration |
+|---|---:|---:|
+| `(integer, integer, integer, integer)` | 80 | baseline |
+| one `string` | 80 | 0 |
+| one `list` | 112 | 32 |
+| one `key` | 128 | 48 |
+| one `vector` | 128 | 48 |
+| one `rotation` | 132 | 52 |
+
+`integer`, `float` and `string` are free because every script already holds them.
+
+It is paid ONCE, and parameters and locals share it.  A second vector parameter
+costs 4 whether it joins the first signature or makes a new one; adding a vector
+parameter to a script that already has a vector local costs 8 -- just the new
+signature -- against 48 for the first vector anywhere.
+
+Adding this, with the signature term charged by width, took the generated corpora
+from 229 of 447 exact to 253 and their mean absolute error from 261 bytes to 233.
+A 28-probe grid over seven types and four parameter counts, sized to the byte,
+has mean residual 5.8 bytes.
 
 **Local slots.**  Four, eight and forty uninitialised integer locals in a
 non-migrating function, sized to the byte on 2026-08-25, were each one byte

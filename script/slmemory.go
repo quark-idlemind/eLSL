@@ -103,26 +103,15 @@ const (
 	// 35 to 45 predicts the same 43 of 44 readings, so the term is not delicate.
 	slImportCost = 35
 
-	// slSignatureCost is what ONE distinct parameter signature costs, however
-	// many functions or events carry it.  See slParamCost for the measurement.
+	// slSignatureCost is what one parameter costs in a distinct signature: the
+	// charge is 4 a parameter, levied ONCE per distinct signature however many
+	// functions or events carry it.  See slParamCost for the measurement.
 	//
-	// A parameter costs exactly six bytes on a signature the script already
-	// holds, which is cilParamCost and which cilcost already charges.  Measured per copy with slbench: one parameter
-	// of every one of the seven types costs 52 against a 46-byte no-parameter
-	// base, and eight parameters cost 86 against 38 -- 48 = 8 x 6 -- whether
-	// the eight are mixed types or all integers.
-	//
-	// They started at +18, taken from eight parameters on ONE function sized as
-	// a whole script, which was measuring something else that scaled with them,
-	// and were kept for a while because they helped the generated corpora.  A
-	// hand-written case settled it: four functions of four parameters each, at
-	// one, two, three, four and sixteen functions, went from ONE of five live
-	// readings exact to FOUR of five when these went to zero, the sixteen
-	// -function case from two blocks out to exact.  The corpora lose eight
-	// scripts of 447 by it, which is the blind spot recorded in
-	// LOCAL/slfuzz/CODE-HALF.md: the generator's functions are nearly all
-	// distinct, so it cannot see this.
-	slSignatureCost = 10
+	// A parameter costs six bytes on a signature the script already holds, which
+	// is cilParamCost and which cilcost already charges.  This is what the FIRST
+	// function of a given shape pays on top, and it is why a parameterless
+	// signature is free without a special case: no parameters, no charge.
+	slSignatureCost = 4
 
 	// slCallArgNum/slCallArgDen price one argument at a call site, as a
 	// fraction so the arithmetic stays in integers: 8/5 of a byte.
@@ -335,6 +324,7 @@ func (s *Script) SLMemory() *SLMemory {
 	m.Overhead = slScriptBase - base +
 		len(m.Imports)*slImportCost +
 		s.slParamCost() +
+		s.slTypeReg() +
 		s.slCallArgs()*slCallArgNum/slCallArgDen +
 		s.slLocalCost() +
 		s.slBodyCost()
@@ -345,6 +335,71 @@ func (s *Script) SLMemory() *SLMemory {
 	m.Heap = slBaseHeap + m.GlobalHeap
 	m.Used = m.Blocks*slBlock + m.Heap
 	return m
+}
+
+// slTypeRegCost is what a script pays the FIRST time it mentions a type,
+// however many parameters, locals or globals go on to use it.  It is the same
+// shape as slImportCost -- a name the assembly has to carry once -- and is
+// presumably the TypeRef or TypeSpec the type needs.
+//
+// Sized to the byte on the grid on 2026-08-25, one parameter of a four-integer
+// signature swapped for each type, body `{ integer i; i; }` held fixed:
+//
+//	integer  float  string      80   the baseline; these are free
+//	list                       112   +32
+//	key                        128   +48
+//	vector                     128   +48
+//	rotation                   132   +52
+//
+// integer, float and string are free because every script already holds them:
+// the harness alone calls llOwnerSay with a string and llGetUsedMemory for an
+// integer.  A script that somehow used none of the three would pay for them
+// too, and this model would be low by that much; no such script exists.
+//
+// ONCE, not once per use, and the registration is shared between parameters and
+// locals.  A second vector parameter costs 4 whether it joins the first
+// signature (132) or makes a new one (204 against 148 for the same two
+// signatures without vectors).  Adding a vector PARAMETER to a script that
+// already has a vector LOCAL costs 8 -- the new signature -- where adding one to
+// a script with no vector at all costs 48.
+//
+// What is NOT covered: a type mentioned only in an expression -- a cast, or the
+// return of a library call whose value is never stored.  The walk below looks at
+// declarations and return types only.  Nothing measured says whether those
+// register the type; a script that casts to vector almost always has a vector
+// somewhere else as well.
+func slTypeRegCost(t KeyWord) int {
+	switch t {
+	case LIST:
+		return 32
+	case LLKEY, VECTOR:
+		return 48
+	case QUATERNION:
+		return 52
+	}
+	return 0
+}
+
+// slTypeReg is the registration summed over the distinct types s mentions in a
+// parameter, a local or global declaration, or a function's return type.
+func (s *Script) slTypeReg() int {
+	seen := map[KeyWord]bool{}
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch v := n.(type) {
+		case *Variable:
+			seen[v.Type] = true
+		case *VariableDecl:
+			seen[v.Type] = true
+		case *Function:
+			seen[v.Return] = true
+		}
+		return true
+	})
+	total := 0
+	for t := range seen {
+		total += slTypeRegCost(t)
+	}
+	return total
 }
 
 // slImports returns the distinct library functions s calls, sorted.
@@ -490,27 +545,34 @@ func (s *Script) slLocalCost() int {
 // slParamCost is the parameter overhead of every function and event in s.
 //
 // It is charged once per DISTINCT parameter signature, not once per parameter
-// and not once per function.  Sized to the byte on the grid on 2026-08-25, with
-// the body `{ integer i; i; }` held fixed and only the signatures varied:
+// and not once per function, at 4 a parameter in that signature.  Sized to the
+// byte on the grid on 2026-08-25, with the body `{ integer i; i; }` held fixed
+// and only the signatures varied:
 //
 //	4 functions, 4 params, ONE distinct signature      264
 //	4 functions, 4 params, FOUR distinct signatures    288
 //
-// Same sixteen parameters either way; the twenty-four bytes between them are
-// the three signatures the first script did not need.  A signature blob is
-// interned by content, so four functions sharing one cost what one costs.
+// Same sixteen parameters either way; the twenty-four bytes between them are the
+// three signatures the first script did not need.  A signature blob is interned
+// by content, so four functions sharing one cost what one costs -- and it is the
+// same 264 whether that shared signature is all integer, all float, or any mix
+// of the two.
 //
-// A parameterless signature is free -- one, two, four and eight parameterless
-// functions all sized exactly -- because every script already has void() in it.
+// Four a parameter rather than a flat charge because the cost grows with the
+// signature's width: one function of one, two, four and eight parameters read
+// -8, -2, +6 and +18 against a flat 10.  A 28-probe grid over seven types and
+// four parameter counts has mean residual 5.8 bytes at 4 a parameter against
+// 12.2 flat, and the generated corpora go from 245 of 447 exact to 253.
+//
+// It also needs no special case for a parameterless signature, which measured
+// free: one, two, four and eight parameterless functions size exactly, because
+// every script already holds void().
 //
 // This replaces slFuncParamCost=18 and slEventParamCost=10, which charged every
-// parameter of every function.  That was measuring a whole function on a probe
-// that had only one, and it over-charged a script whose functions share shapes
-// by a factor of the sharing.  Zeroing them, which shipped in the commit before
-// this one, went too far the other way: the four-function ladders came back six
-// bytes light per added signature, which is this term.
+// parameter of every function and so over-billed a script whose functions share
+// shapes by the factor of the sharing.
 func (s *Script) slParamCost() int {
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	note := func(params []*Variable) {
 		if len(params) == 0 {
 			return
@@ -519,7 +581,7 @@ func (s *Script) slParamCost() int {
 		for _, v := range params {
 			sig += v.Type.String() + ","
 		}
-		seen[sig] = true
+		seen[sig] = len(params)
 	}
 	if s.Globals != nil {
 		for _, g := range s.Globals.Globals {
@@ -541,7 +603,11 @@ func (s *Script) slParamCost() int {
 			}
 		}
 	}
-	return len(seen) * slSignatureCost
+	total := 0
+	for _, n := range seen {
+		total += n * slSignatureCost
+	}
+	return total
 }
 
 // slGlobalHeap is what s's global variables occupy on the heap: one slot each,

@@ -98,9 +98,31 @@ SL's own compiler, turned out to be wrong.
 
   The value is NOT tuned against the generated corpora.  They hold 3252
   parameter-bearing functions in 2676 distinct signatures -- 1.22 to one -- so a
-  per-signature term there is 82% a per-function term, and their preferred value
-  of 18 to 20 would re-fit the per-function overcharge this replaces.  That is
-  the blind spot recorded in `LOCAL/slfuzz/CODE-HALF.md`.
+  per-signature term there is 82% a per-function term, and a value fitted to them
+  would re-fit the per-function overcharge this replaces.  That is the blind spot
+  recorded in `LOCAL/slfuzz/CODE-HALF.md`.
+
+- **A script pays once for each type it mentions, and `elslsize` charged
+  nothing.**  The first `list`, `key`, `vector` or `rotation` anywhere in a
+  script costs 32, 48, 48 and 52 bytes; every later use of that type is
+  ordinary.  It is the same shape as a library import -- a name the assembly
+  carries once -- and `integer`, `float` and `string` are free because every
+  script already holds them.
+
+  One parameter of a four-integer signature swapped for each type, body held
+  fixed, sized to the byte: `string` 80 (the all-integer baseline), `list` 112,
+  `key` 128, `vector` 128, `rotation` 132.  A 28-probe grid over seven types and
+  parameter counts of one, two, four and eight reproduces the same four
+  constants from its slope.
+
+  Paid ONCE, and parameters and locals share it: a second vector parameter costs
+  4 whether it joins the first signature or makes a new one, and adding a vector
+  parameter to a script that already has a vector local costs 8 -- just the new
+  signature -- against 48 for the first vector anywhere.
+
+  Together with charging signatures by width, this takes the generated corpora
+  from 229 of 447 exact to 253 and their mean absolute error from 261 bytes to
+  233.  Both anchors stay exact.
 
 - **The whole-script body term counts distinct local signatures, and saturates.**  A
   ladder of scripts holding 0, 1, 2, 4, 8, 16 and 32 DISTINCT generated
