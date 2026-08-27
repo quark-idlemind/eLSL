@@ -8,7 +8,7 @@ Second Life is stated, it was measured against the live grid, not taken from
 the documentation -- more than once the documentation, and the local copy of
 SL's own compiler, turned out to be wrong.
 
-## Unreleased
+## v0.11.0 -- 2026-08-27
 
 ### Breaking
 
