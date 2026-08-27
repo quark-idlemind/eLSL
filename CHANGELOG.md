@@ -389,10 +389,11 @@ SL's own compiler, turned out to be wrong.
   ```
   $ elslsize trivial.lsl
   ...
-     514  code, by element
-    2429  per-script overhead
+     362  code, by element
+       0  globals, measured
+    2407  per-script overhead
     ----
-    2943  code
+    2769  code
 
     3072  code in 6 blocks of 512
      292  heap (292 base + 0 globals)
@@ -401,6 +402,14 @@ SL's own compiler, turned out to be wrong.
   ```
 
   That script reads 3364 in world.
+
+  A script with globals shows TWO figures for them, and they are different on
+  purpose.  The `Globals:` section itemizes what each declaration costs by the
+  element model -- useful for "which global is expensive" -- but that model was
+  superseded for globals by the whole-declaration one below, so its subtotal is
+  labelled `globals, by element` and does NOT feed the total.  The figure that
+  does is `globals, measured`.  The three lines over the rule always sum to
+  `code`.
 
   A reading has two halves and they behave differently:
 

@@ -102,13 +102,19 @@ func TestPredictBreaksDownEveryElement(t *testing.T) {
 			t.Errorf("%s %s = %d bytes, want positive", it.Kind, it.Name, it.Bytes)
 		}
 	}
-	// "hello" is five UTF-16 code units: 2*5 + 2 in the user-string heap.
-	if r.Strings != 12 {
-		t.Errorf("Strings = %d, want 12", r.Strings)
+	// "hello" is five UTF-16 code units, 2*5 + 2 in the user-string heap -- but
+	// it initializes a GLOBAL, so those 12 bytes are inside GlobalsCode and not
+	// in the element heap.  A literal in a function still lands in Strings; that
+	// is TestPredictInternsRepeatedLiterals, whose scripts declare no globals.
+	if r.Strings != 0 {
+		t.Errorf("Strings = %d, want 0 -- the only literal initializes a global", r.Strings)
 	}
-	sum := r.GlobalBytes() + r.FunctionBytes() + r.EventBytes() + r.Strings
+	// The globals are deliberately absent: their per-element figures are
+	// reported for the itemization but superseded by GlobalsCode, and adding
+	// GlobalBytes() here is exactly the double count this arithmetic avoids.
+	sum := r.FunctionBytes() + r.EventBytes() + r.Strings
 	if r.Total != sum {
-		t.Errorf("Total = %d, want %d (the sum of the parts)", r.Total, sum)
+		t.Errorf("Total = %d, want %d (functions + events + strings)", r.Total, sum)
 	}
 }
 
@@ -220,8 +226,9 @@ func TestPrint(t *testing.T) {
 		}
 	}
 	// globals(3) + functions(1) + events(1) + 3 subtotals + strings, then the
-	// five-line prediction: by-element, overhead, code, blocks, heap, reading.
-	if want := 15; lines != want {
+	// six-line prediction: by-element, globals, overhead, code, blocks, heap,
+	// reading.
+	if want := 16; lines != want {
 		t.Errorf("printed %d figure lines, want %d:\n%s", lines, want, out)
 	}
 }
@@ -280,10 +287,18 @@ func TestPrintSummaryOnly(t *testing.T) {
 // makes a global visible in a reading where a small function is not.  Both
 // halves are measured in script.SLMemory; this checks the package hands them
 // back consistently.
+//
+// The three-way sum is the part that earns its keep.  When the globals moved to
+// the whole-declaration model, Code stopped containing the per-element globals
+// charge but Total still carried it, and the printed column silently stopped
+// adding up -- 8038 + 3125 shown over a rule against a total of 10815.  The
+// assertion is written as the arithmetic the report PRINTS, so a term that
+// leaves one side has to leave the other.
 func TestPredictReportsTheUsedMemoryPrediction(t *testing.T) {
 	r := predict(t, sample)
-	if r.Code != r.Total+r.Overhead {
-		t.Errorf("Code = %d, want Total(%d) + Overhead(%d)", r.Code, r.Total, r.Overhead)
+	if r.Code != r.Total+r.GlobalsCode+r.Overhead {
+		t.Errorf("Code = %d, want Total(%d) + GlobalsCode(%d) + Overhead(%d)",
+			r.Code, r.Total, r.GlobalsCode, r.Overhead)
 	}
 	if want := (r.Code + 511) / 512; r.Blocks != want {
 		t.Errorf("Blocks = %d, want %d", r.Blocks, want)

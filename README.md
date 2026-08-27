@@ -3336,19 +3336,23 @@ user-defined function and per event handler, then the per-script overhead, the
 block rounding and the heap.
 
 ```sh
+$ cat trivial.lsl
+default { state_entry() { llOwnerSay("hi"); } }
+
 $ elslsize trivial.lsl
 
 Events:
-   476  default.state_entry
+   356  default.state_entry
   ----
-   476  events
+   356  events
 
-    38  strings
+     6  strings
   ----
-   514  code, by element
-  2429  per-script overhead
+   362  code, by element
+     0  globals, measured
+  2407  per-script overhead
   ----
-  2943  code
+  2769  code
 
   3072  code in 6 blocks of 512
    292  heap (292 base + 0 globals)
@@ -3357,6 +3361,14 @@ Events:
 ```
 
 That script reads **3364** in world.
+
+A script with globals shows two figures for them, and they answer different
+questions.  The `Globals:` section itemizes what each declaration costs by the
+element model, which is the view for "which global is expensive"; its subtotal
+is labelled `globals, by element` and does **not** feed the total, because the
+element model was superseded for globals by the whole-declaration one.  The
+figure that does feed it is `globals, measured`.  The three lines above the
+rule always sum to `code`.
 
 `--sort` orders each section largest first -- the view for finding where the
 space went.  `--summary` keeps only the subtotals.  `--json` emits the same

@@ -34,21 +34,27 @@ func (r *Report) Print(w io.Writer, opts PrintOptions) error {
 	if r.Path != "" {
 		fmt.Fprintf(&b, "%s\n", r.Path)
 	}
+	// The globals subtotal is labelled apart from the others because it is the
+	// one section that does NOT feed the total below it: the per-element charge
+	// it sums was superseded by the measured whole-declaration figure, which is
+	// what "globals, measured" carries.  Two different numbers for the globals
+	// is the honest report -- the itemization says where the space went, the
+	// measured figure says what it costs -- but only if they are named apart.
 	sections := []struct {
 		title string
+		label string
 		items []Item
 	}{
-		{"Globals", r.Globals},
-		{"Functions", r.Functions},
-		{"Events", r.Events},
+		{"Globals", "globals, by element", r.Globals},
+		{"Functions", "functions", r.Functions},
+		{"Events", "events", r.Events},
 	}
 	for _, s := range sections {
 		if len(s.items) == 0 {
 			continue
 		}
-		label := strings.ToLower(s.title)
 		if opts.SummaryOnly {
-			line(sumItems(s.items), label)
+			line(sumItems(s.items), s.label)
 			continue
 		}
 		fmt.Fprintf(&b, "\n%s:\n", s.title)
@@ -56,7 +62,7 @@ func (r *Report) Print(w io.Writer, opts PrintOptions) error {
 			line(it.Bytes, it.Name)
 		}
 		fmt.Fprintf(&b, "  %s\n", rule)
-		line(sumItems(s.items), label)
+		line(sumItems(s.items), s.label)
 	}
 
 	if !opts.SummaryOnly {
@@ -65,6 +71,7 @@ func (r *Report) Print(w io.Writer, opts PrintOptions) error {
 	line(r.Strings, "strings")
 	fmt.Fprintf(&b, "  %s\n", rule)
 	line(r.Total, "code, by element")
+	line(r.GlobalsCode, "globals, measured")
 	line(r.Overhead, "per-script overhead")
 	fmt.Fprintf(&b, "  %s\n", rule)
 	line(r.Code, "code")

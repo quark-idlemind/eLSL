@@ -87,23 +87,33 @@ type Report struct {
 	Functions []Item `json:"functions,omitempty"`
 	// Events holds one Item per event handler.
 	Events []Item `json:"events,omitempty"`
-	// Strings is the PE user-string heap: the storage for the script's DISTINCT
-	// string literals.  It belongs to no single element because identical
-	// literals in different functions intern to one copy, so there is no
-	// well-defined per-function share of it -- which is exactly why it is
-	// reported as its own line rather than folded into the elements.
+	// Strings is the PE user-string heap the FUNCTIONS and EVENTS share: the
+	// storage for their distinct string literals.  It belongs to no single
+	// element because identical literals in different functions intern to one
+	// copy, so there is no well-defined per-function share of it -- which is
+	// exactly why it is reported as its own line rather than folded into the
+	// elements.  The literals in global initializers are not here; they are
+	// inside GlobalsCode, which supersedes the element charge for globals.
 	Strings int `json:"strings"`
-	// Total is the sum of every Item above plus Strings: what the CIL element
-	// model charges, and the whole of what phase one reported.
+	// Total is the element figure that FEEDS Code: Functions plus Events plus
+	// Strings.  The Globals items are not in it.  Their per-element figures are
+	// still reported, because "which global costs what" is worth seeing, but
+	// they are superseded by GlobalsCode and adding them here would count the
+	// globals twice.
 	Total int `json:"total"`
+	// GlobalsCode is what the globals cost, by the whole-declaration model that
+	// replaced the per-element charge: code only, since the data half of a
+	// global is GlobalHeap and is carried in Heap.  It is the figure that
+	// belongs in the arithmetic; the Globals items are the itemization.
+	GlobalsCode int `json:"globalscode"`
 	// Overhead is what the CIL element model does NOT charge and Second Life
 	// does: the assembly the server compiler wraps around every script, the
 	// reference each distinct library function costs, and the per-parameter and
 	// per-call-argument costs the element model reads low on.  See
 	// script.SLMemory for where each term was measured.
 	Overhead int `json:"overhead"`
-	// Code is Total + Overhead: the compiled script's whole size, before the
-	// allocator rounds it up to whole 512-byte blocks.
+	// Code is Total + GlobalsCode + Overhead: the compiled script's whole size,
+	// before the allocator rounds it up to whole 512-byte blocks.
 	Code int `json:"code"`
 	// Blocks is how many 512-byte blocks the code occupies.  Code is allocated
 	// in blocks and the heap is not, which is why a global moves a reading
@@ -270,6 +280,15 @@ func Predict(path string, src []byte, opts *Options) (*Report, error) {
 		Warnings: result.Warnings,
 	}
 	if m := result.Script.SLMemory(); m != nil {
+		// The globals model supersedes the element charge for globals, so what
+		// is reported as the element figures is what it did NOT replace: the
+		// string heap less the global initializers' literals, and the element
+		// total less the whole globals charge.  Carrying cost.Total here
+		// instead is what made the printed column stop adding up -- it still
+		// held the per-element globals charge that Code no longer contains.
+		r.Strings = cost.UserStrings - m.GlobalStrings
+		r.Total = m.CIL
+		r.GlobalsCode = m.GlobalsCode
 		r.Overhead = m.Overhead
 		r.Code = m.Code
 		r.Blocks = m.Blocks

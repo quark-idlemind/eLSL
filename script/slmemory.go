@@ -44,13 +44,26 @@ import (
 // script's life is larger than this predicts, by whatever the script has since
 // allocated.  The prediction is for the reading at the top of state_entry.
 type SLMemory struct {
-	// CIL is what CILScriptCost charges: the sum of the elements and the
-	// string heap.  It is the phase-one number, kept so the two are comparable.
+	// CIL is what CILScriptCost charges for the elements that model is still
+	// responsible for: the functions, the events, and the part of the string
+	// heap they share.  The GLOBALS are deliberately not in it.  The v3
+	// whole-declaration model (GlobalsCode) supersedes the per-element charge
+	// for those, so that charge is taken back out here rather than counted
+	// twice.
 	CIL int
+	// GlobalStrings is the part of the CIL string heap that belongs to global
+	// initializers.  It leaves CIL with the rest of the globals charge, and is
+	// reported separately so a caller printing a string figure can show the
+	// half that is still the element model's.
+	GlobalStrings int
 	// Overhead is what CILScriptCost does not charge and the grid does.
 	Overhead int
-	// Code is CIL + Overhead: the compiled script's whole size, before the
-	// allocator rounds it up to whole blocks.
+	// GlobalsCode is the code half of the v3 globals model: everything a global
+	// declaration adds to the compiled script, less GlobalHeap, which is the
+	// data half and is carried in Heap instead.
+	GlobalsCode int
+	// Code is CIL + GlobalsCode + Overhead: the compiled script's whole size,
+	// before the allocator rounds it up to whole blocks.
 	Code int
 	// Blocks is ceil(Code / 512), the number of 512-byte blocks the code takes.
 	Blocks int
@@ -387,6 +400,7 @@ func (s *Script) SLMemory() *SLMemory {
 			}
 		}
 		globalsCIL += gh.Bytes
+		m.GlobalStrings = gh.Bytes
 	}
 	m.CIL -= globalsCIL
 	base := 0
@@ -408,7 +422,8 @@ func (s *Script) SLMemory() *SLMemory {
 	// The v3 total is code AND data; the data half is the heap model below,
 	// which the mod-512 congruence test verified exactly, so the code half
 	// is the difference.
-	m.Code = m.CIL + m.Overhead + s.SLGlobalsV3() - m.GlobalHeap
+	m.GlobalsCode = s.SLGlobalsV3() - m.GlobalHeap
+	m.Code = m.CIL + m.GlobalsCode + m.Overhead
 	m.Blocks = (m.Code + slBlock - 1) / slBlock
 	m.Heap = slBaseHeap + m.GlobalHeap
 	m.Used = m.Blocks*slBlock + m.Heap
