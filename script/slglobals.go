@@ -23,17 +23,23 @@ const slgNullKeyUUID = "00000000-0000-0000-0000-000000000000"
 // declaration of that type, i_* its initializer, e_* a list element, f1_*
 // a once-per-script charge for the type being present at all.
 const (
-	slgPInt, slgPFlt, slgPStr, slgPKey, slgPVec, slgPRot, slgPLst = 58, 90, 130, 93, 181, 215, 217
-	slgName                                                       = 4
-	slgIInt, slgIFlt, slgIStr, slgIKey, slgIVec, slgIRot          = 16, -2, 7, -1, -36, -48
-	slgStrCh                                                      = 16
-	slgNeFirst, slgNeList                                         = 139, 17
-	slgEInt, slgEFlt, slgEStr, slgEStrNew, slgEVec, slgEKey       = 108, 128, 37, 79, 198, 44
-	slgNkLit, slgNkBox                                            = 302, 318
-	slgAny                                                        = 2
-	slgOwnRef, slgF1Flt, slgF1Key, slgF1Vec, slgF1Rot, slgF1Lst   = 259, 6, 82, 120, 168, 254
-	slgXRef2, slgXRef3                                            = 56, 57
-	slgH1, slgLoneRot, slgLoneKey, slgDup34, slgKnum              = 30, -60, -28, -71, 27
+	slgPInt, slgPFlt, slgPKey, slgPVec, slgPRot, slgPLst = 58, 90, 93, 181, 215, 217
+	// slgStrObj is the empty-string default object every string global
+	// carries in DATA (its code side is the count law in SLGlobalsV3).
+	slgStrObj = 56
+	// slgPStrFit is the fitted CODE remainder per string used outside the
+	// exact count law's domain (the old slgPStr 130 less the 56 object).
+	slgPStrFit                                                  = 74
+	slgName                                                     = 4
+	slgIInt, slgIFlt, slgIStr, slgIKey, slgIVec, slgIRot        = 16, -2, 7, -1, -36, -48
+	slgStrCh                                                    = 16
+	slgNeFirst, slgNeList                                       = 139, 17
+	slgEInt, slgEFlt, slgEStr, slgEStrNew, slgEVec, slgEKey     = 108, 128, 37, 79, 198, 44
+	slgNkLit, slgNkBox                                          = 302, 318
+	slgAny                                                      = 2
+	slgOwnRef, slgF1Flt, slgF1Key, slgF1Vec, slgF1Rot, slgF1Lst = 259, 6, 82, 120, 168, 254
+	slgXRef2, slgXRef3                                          = 56, 57
+	slgH1, slgLoneRot, slgLoneKey, slgDup34, slgKnum            = 30, -60, -28, -71, 27
 )
 
 // The data-section slot each type occupies (bytes, not quarters), in
@@ -90,6 +96,7 @@ func (s *Script) SLGlobalsV3() int {
 	nAll := 0
 	n := map[KeyWord]int{}
 	neLists := 0
+	nStr := 0
 	nkAnywhere, nkElem := false, false
 	hasVecElem := false
 	texts := map[string]bool{}
@@ -118,7 +125,8 @@ func (s *Script) SLGlobalsV3() int {
 				q += slgIFlt
 			}
 		case STRING:
-			q += slgPStr
+			nStr++
+			q += slgStrObj
 			if sc, ok := vd.Value.(*StringConstant); ok && len(sc.Val) > 0 {
 				q += slgIStr + slgStrCh*len(sc.Val)
 			}
@@ -186,6 +194,34 @@ func (s *Script) SLGlobalsV3() int {
 	}
 	if nAll == 0 {
 		return 0
+	}
+	// The string-count CODE law, measured exactly on ladders to n=18 with
+	// the name bytes held fixed (three name configurations agree to the
+	// byte, LOCAL/ms/VERIFIED.md): 17 a string plus 20 once from n=4 up,
+	// 18n+8 below, and n=5 a genuine ~11-byte dip that survives every
+	// alignment perturbation.  The law is name-free with names at len+1;
+	// the model charges names at len, so each string carries its
+	// terminator byte here.
+	//
+	// GATED to the law's measured domain -- scripts whose globals are all
+	// strings.  Wired unconditionally it makes the user's ladders exact
+	// (mean 0.4) and REGRESSES every mixed corpus by 3-8 (gonly 4.3->7.1,
+	// nolist 4.6->12.1): in mixed contexts the 20-once overlaps shared
+	// structure and the fitted slgPStr figure is nearer the truth.  The
+	// same transfer hazard as every isolated law this campaign measured.
+	if nStr > 0 && nStr == nAll {
+		var lawBytes int
+		switch {
+		case nStr <= 3:
+			lawBytes = 18*nStr + 8
+		case nStr == 5:
+			lawBytes = 94
+		default:
+			lawBytes = 17*nStr + 20
+		}
+		q += 4 * (lawBytes + nStr)
+	} else {
+		q += slgPStrFit * nStr
 	}
 	layout = (layout + 7) &^ 7
 	q += slgAny
