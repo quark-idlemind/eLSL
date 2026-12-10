@@ -5896,7 +5896,8 @@ you which spelling built it:
     `*List` of struct literals, and only the braced spelling re-parses as one.
   - `Case.isDefault` -- `$case:` with no expressions parses too (`expressionlist`
     admits the empty list), so an empty `Exprs` cannot stand in for `$default:`.
-    `Expand` later refuses the empty `$case`, but `--pp` never reaches `Expand`.
+    `CheckSwitchesAndSlices` later refuses the empty `$case` (E3040), but `--pp`
+    never reaches it.
 
 ### The `?=` no-op was a silent drop, and is fixed under `--pp` only
 

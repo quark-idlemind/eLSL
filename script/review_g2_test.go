@@ -540,7 +540,6 @@ func TestReviewG2_16_FloatTimesVectorFolds(t *testing.T) {
 // G2.17: Case.ExpandWith with no expressions.
 
 func TestReviewG2_17_ExpandWithNoExprs(t *testing.T) {
-	t.Skip("CONFIRMED G2.17 (latent): Case{}.ExpandWith(e) panics on c.Exprs[0]; CheckSwitchesAndSlices turns `$case:` into the default first")
 	c := &Case{}
 	if msg := g2Panics(func() { c.ExpandWith(&IntConstant{Val: 1}, E7034) }); msg != "" {
 		t.Errorf("ExpandWith panicked: %s", msg)

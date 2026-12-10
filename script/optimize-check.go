@@ -262,7 +262,15 @@ func (s *Script) BasicChecks() {
 
 		Cases:
 			for _, c := range t.Cases {
-				if len(c.Exprs) == 0 {
+				if !c.isDefault && len(c.Exprs) == 0 {
+					// `$case:` parses (expressionlist admits the empty
+					// list) but names no value.  It used to be taken for
+					// the default arm, silently; Case.isDefault says it is
+					// a different arm, so refuse it.
+					c.yy.Errorf(E3040, "$case with no value; the default arm is written $default:")
+					continue
+				}
+				if c.isDefault {
 					if t.Default != nil {
 						c.yy.Errorf(E3005, "two default cases")
 					}

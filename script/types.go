@@ -543,8 +543,9 @@ type Case struct {
 	// isDefault records that this arm was written `$default:` rather than
 	// `$case ...:`.  An empty Exprs cannot stand in for it: `$case:` with no
 	// expressions parses too (expressionlist admits the empty list), and while
-	// Expand later refuses it, --pp never reaches Expand -- so without this bit
-	// a `$case:` would be re-printed as `$default:`, which is a different arm.
+	// CheckSwitchesAndSlices later refuses it (E3040), --pp never gets there --
+	// so without this bit a `$case:` would be re-printed as `$default:`, which
+	// is a different arm.
 	isDefault bool
 }
 
@@ -559,13 +560,16 @@ func makeSafe(e Expression) Expression {
 }
 
 func (c *Case) ExpandWith(e Expression, code int) Expression {
+	// Checked for both forms: with a switch expression the comparison below
+	// indexes c.Exprs[0] (CodeReview G2.17).  CheckSwitchesAndSlices refuses
+	// an empty `$case:` before Expand runs, so this is a backstop.
+	if len(c.Exprs) == 0 {
+		c.yy.Errorf(-code, "No expressions!")
+		return nil
+	}
 	if e == nil {
 		if len(c.Exprs) == 1 {
 			return c.Exprs[0]
-		}
-		if len(c.Exprs) == 0 {
-			c.yy.Errorf(-code, "No expressions!")
-			return nil
 		}
 		e = makeSafe(c.Exprs[0])
 		for _, expr := range c.Exprs[1:] {

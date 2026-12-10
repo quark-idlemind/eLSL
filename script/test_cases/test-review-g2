@@ -359,3 +359,20 @@ INPUT:
 	default { state_entry() { I.f(); } }
 ERROR:
 	invalid type combination
+
+// Verification extra (d), with G2.17: the Case.isDefault comment says an empty
+// `$case:` is refused, but CheckSwitchesAndSlices took it for the default arm.
+// It is now refused; `$default:` is how the default arm is written.
+NAME:	review G2.17 an empty case is refused, not taken for the default
+INPUT:
+	default { state_entry() {
+	    integer n = llGetStartParameter();
+	    $switch (n) {
+	        $case 1:
+	            llOwnerSay("one");
+	        $case:
+	            llOwnerSay("empty");
+	    }
+	} }
+ERROR:
+	E3040
