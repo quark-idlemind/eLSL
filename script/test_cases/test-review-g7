@@ -144,7 +144,6 @@ RESULT:
 	1.000000, 0.000000
 	1.000000, 0.000000
 	1.000000, 0.000000
-SKIP:	review G7.5 hoist keeps a -0.0 that precedes 14 +0.0
 
 // ... and with -0.0 last the reverse: _K_m0 = -0.0 is hoisted and all
 // fourteen +0.0 literals print as -0.000000.
@@ -186,7 +185,6 @@ RESULT:
 	1.000000, 0.000000
 	1.000000, 0.000000
 	1.000000, -0.000000
-SKIP:	review G7.5 hoist keeps 14 +0.0 that precede a -0.0
 
 // G7.5.2a -- CONFIRMED.  A user global named _K_1p5 collides with the hoisted
 // global: E1043 redeclaration (reported at "$test functions$:2:2").
@@ -229,7 +227,6 @@ RESULT:
 	1.500000
 	1.500000
 	99.000000
-SKIP:	review G7.5 hoist avoids a user global named _K_1p5
 
 // G7.5.2b -- CONFIRMED.  A user local named _K_1p5 captures every hoisted 1.5
 // in its function: g * 1.5 prints 7.000000 (the local) instead of 1.500000.
@@ -275,7 +272,6 @@ RESULT:
 	1.500000
 	1.500000
 	7.000000
-SKIP:	review G7.5 hoist is not captured by a local named _K_1p5
 
 // G7.6.1 -- CONFIRMED.  elideAssignments replaces a compound assignment used as
 // a subexpression by its right operand: (x += 3) becomes 3.  (The review's

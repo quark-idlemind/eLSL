@@ -2,6 +2,7 @@ package script
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 )
@@ -21,6 +22,36 @@ func hoistReplace(t, newNode Node, chain []Node) {
 	newNode.SetParent(directParent)
 	directParent.Replace(t, newNode)
 	reparent(directParent)
+}
+
+// collectScriptNames returns every identifier name declared or referenced
+// anywhere in s (globals, functions, parameters, locals, constants, labels,
+// states), so synthesized names cannot collide with or be captured by any
+// existing binding in the script.
+func collectScriptNames(s *Script) map[string]bool {
+	names := map[string]bool{}
+	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *VariableDecl:
+			names[t.Name] = true
+		case *Variable:
+			names[t.Name] = true
+		case *Function:
+			names[t.Name] = true
+		case *Const:
+			names[t.Name] = true
+		case *LValue:
+			names[t.Name] = true
+		case *Call:
+			names[t.Name] = true
+		case *Label:
+			names[t.Name] = true
+		case *State:
+			names[t.Name] = true
+		}
+		return true
+	})
+	return names
 }
 
 // Thresholds for hoisting repeated constants to global variables.
@@ -74,10 +105,15 @@ func (s *Script) HoistConstants() {
 	}
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
+	if s.Globals == nil {
+		return
+	}
 
 	// --- Phase 1: count occurrences of each constant ---
+	// Key by IEEE-754 bit pattern so +0.0 and -0.0 stay distinct (Go map
+	// equality treats +0.0 == -0.0, which merged them and flipped the sign).
 
-	floatCount := map[float64]int{}
+	floatCount := map[uint64]int{}
 
 	s.Walk(SelfFirst, nil, func(n Node, chain []Node, _ int) bool {
 		// Skip Const definitions, vector/rotation literals -- their component
@@ -87,7 +123,10 @@ func (s *Script) HoistConstants() {
 		}
 		switch t := n.(type) {
 		case *FloatConstant:
-			floatCount[t.Val]++
+			if math.IsNaN(t.Val) || math.IsInf(t.Val, 0) {
+				return true
+			}
+			floatCount[math.Float64bits(t.Val)]++
 		}
 		return true
 	})
@@ -99,32 +138,62 @@ func (s *Script) HoistConstants() {
 		typ      KeyWord
 		intVal   int32
 		floatVal float64
+		bits     uint64
 	}
 
-	var hoisted []hoistedConst
-	floatToName := map[float64]string{}
-
-	for val, cnt := range floatCount {
-		if val >= 0 && cnt < hoistPositiveFloatThreshold {
+	var candidates []hoistedConst
+	replacer := strings.NewReplacer("-", "m", ".", "p", "+", "")
+	for bits, cnt := range floatCount {
+		val := math.Float64frombits(bits)
+		neg := math.Signbit(val)
+		if !neg && cnt < hoistPositiveFloatThreshold {
 			continue
 		}
-		if val < 0 && cnt < hoistNegativeFloatThreshold {
+		if neg && cnt < hoistNegativeFloatThreshold {
 			continue
 		}
 		// Mangle %g into a valid identifier: replace '-' with 'm', '.' with 'p', drop '+'.
-		s := strings.NewReplacer("-", "m", ".", "p", "+", "").Replace(fmt.Sprintf("%g", val))
-		name := "_K_" + s
-		floatToName[val] = name
-		hoisted = append(hoisted, hoistedConst{name: name, typ: FLOAT, floatVal: val})
+		mangled := replacer.Replace(fmt.Sprintf("%g", val))
+		candidates = append(candidates, hoistedConst{
+			name:     "_K_" + mangled,
+			typ:      FLOAT,
+			floatVal: val,
+			bits:     bits,
+		})
 	}
 
-	if len(hoisted) == 0 {
+	if len(candidates) == 0 {
 		return
 	}
 
-	sort.Slice(hoisted, func(i, j int) bool {
-		return hoisted[i].name < hoisted[j].name
+	// Sort deterministically before resolving collisions so suffix numbering
+	// and global declaration order do not depend on Go map iteration order.
+	sort.Slice(candidates, func(i, j int) bool {
+		if candidates[i].name != candidates[j].name {
+			return candidates[i].name < candidates[j].name
+		}
+		return candidates[i].bits < candidates[j].bits
 	})
+
+	usedNames := collectScriptNames(s)
+	floatToName := map[uint64]string{}
+	hoisted := make([]hoistedConst, 0, len(candidates))
+	for _, h := range candidates {
+		name := h.name
+		if usedNames[name] || s.yy.Lookup(name) != nil {
+			for n := 1; ; n++ {
+				cand := fmt.Sprintf("%s_%d", h.name, n)
+				if !usedNames[cand] && s.yy.Lookup(cand) == nil {
+					name = cand
+					break
+				}
+			}
+		}
+		usedNames[name] = true
+		h.name = name
+		floatToName[h.bits] = name
+		hoisted = append(hoisted, h)
+	}
 
 	// --- Phase 3: create global declarations and register in scope ---
 
@@ -166,7 +235,7 @@ func (s *Script) HoistConstants() {
 		}
 		switch t := n.(type) {
 		case *FloatConstant:
-			if name, ok := floatToName[t.Val]; ok {
+			if name, ok := floatToName[math.Float64bits(t.Val)]; ok {
 				src := yy.Lookup(name)
 				hoistReplace(t, &LValue{yy: yy, Type: FLOAT, Name: name, Source: src}, chain)
 			}

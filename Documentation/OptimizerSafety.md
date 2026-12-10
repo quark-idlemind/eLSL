@@ -6257,3 +6257,16 @@ non-constant `val` whenever any element in `exprs` has a side effect.
 In IEEE-754 floating-point arithmetic, `-0.0 + 0.0` produces `+0.0` (observable
 via `(string)x` and `llAtan2(0.0, x)`), whereas `-0.0 - 0.0` stays `-0.0`.
 `mathStmt` therefore restricts `x += 0` elision to `INTEGER` targets.
+
+## 43. HoistConstants bit-pattern keying and collision-free naming (G7.5)
+
+- Go maps treat `+0.0` and `-0.0` as equal keys, so keying `floatCount` and
+  `floatToName` on `float64` merged signed zeros and silently flipped signs in
+  either direction. `HoistConstants` keys both maps on `math.Float64bits(val)`
+  and checks `math.Signbit(val)` for the negative-float threshold, keeping
+  `+0.0` and `-0.0` separate (and skipping non-finite floats).
+- Synthesizing `_K_<mangled>` without checking existing identifiers collides
+  with a user global (E1043 redeclaration) or is silently captured by a local
+  variable of the same name. `HoistConstants` collects all identifier names in
+  the script and appends a numeric suffix (`_1`, `_2`, ...) whenever the
+  default name is already taken.
