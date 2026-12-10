@@ -1646,7 +1646,25 @@ func (n *EventDecl) PrintTree(w io.Writer, name string, depth int) {
 		c.PrintTree(w, aname, depth)
 	}
 }
-func (*EventDecl) Replace(old, new Node) bool { return false }
+func (n *EventDecl) Replace(old, new Node) bool {
+	found := false
+	for i := 0; i < len(n.Parameters); i++ {
+		if n.Parameters[i] == old {
+			found = true
+			if new == nil {
+				n.Parameters = append(n.Parameters[:i], n.Parameters[i+1:]...)
+				i--
+				continue
+			}
+			nn, ok := new.(*Variable)
+			if !ok {
+				return false
+			}
+			n.Parameters[i] = nn
+		}
+	}
+	return found
+}
 func (n *EventDecl) Clone() Node {
 	var sParameters []*Variable
 	for _, x := range n.Parameters {
@@ -4205,6 +4223,27 @@ func (n *Script) Clone() Node {
 			sInits = append(sInits, nilClone(x).(*Init))
 		}
 	}
+	var mStructs map[string]*Struct
+	if n.Structs != nil {
+		mStructs = make(map[string]*Struct, len(n.Structs))
+		for k, v := range n.Structs {
+			mStructs[k] = v
+		}
+	}
+	var mInstances map[string]bool
+	if n.Instances != nil {
+		mInstances = make(map[string]bool, len(n.Instances))
+		for k, v := range n.Instances {
+			mInstances[k] = v
+		}
+	}
+	var mbadStructs map[string]bool
+	if n.badStructs != nil {
+		mbadStructs = make(map[string]bool, len(n.badStructs))
+		for k, v := range n.badStructs {
+			mbadStructs[k] = v
+		}
+	}
 	return &Script{
 		yy:            n.yy,
 		Globals:       vGlobals,
@@ -4213,9 +4252,9 @@ func (n *Script) Clone() Node {
 		Failed:        n.Failed,
 		Elided:        n.Elided,
 		Inits:         sInits,
-		Structs:       n.Structs,
-		Instances:     n.Instances,
-		badStructs:    n.badStructs,
+		Structs:       mStructs,
+		Instances:     mInstances,
+		badStructs:    mbadStructs,
 		changed:       n.changed,
 		needsReparent: n.needsReparent,
 		lexer:         n.lexer,
@@ -4799,7 +4838,37 @@ func (n *Stencil) PrintTree(w io.Writer, name string, depth int) {
 		n.Body.PrintTree(w, "Body", depth)
 	}
 }
-func (*Stencil) Replace(old, new Node) bool { return false }
+func (n *Stencil) Replace(old, new Node) bool {
+	found := false
+	for i := 0; i < len(n.Formals); i++ {
+		if n.Formals[i] == old {
+			found = true
+			if new == nil {
+				n.Formals = append(n.Formals[:i], n.Formals[i+1:]...)
+				i--
+				continue
+			}
+			nn, ok := new.(*StencilFormal)
+			if !ok {
+				return false
+			}
+			n.Formals[i] = nn
+		}
+	}
+	if n.Body == old {
+		found = true
+		if new == nil {
+			n.Body = nil
+		} else {
+			nn, ok := new.(*GlobalList)
+			if !ok {
+				return false
+			}
+			n.Body = nn
+		}
+	}
+	return found
+}
 func (n *Stencil) Clone() Node {
 	var sFormals []*StencilFormal
 	for _, x := range n.Formals {
@@ -4886,7 +4955,22 @@ func (n *StencilFormal) PrintTree(w io.Writer, name string, depth int) {
 		n.Default.PrintTree(w, "Default", depth)
 	}
 }
-func (*StencilFormal) Replace(old, new Node) bool { return false }
+func (n *StencilFormal) Replace(old, new Node) bool {
+	found := false
+	if n.Default == old {
+		found = true
+		if new == nil {
+			n.Default = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Default = nn
+		}
+	}
+	return found
+}
 func (n *StencilFormal) Clone() Node {
 	var vDefault Expression
 	if n.Default != nil {
@@ -4946,7 +5030,22 @@ func (n *StencilInstantiation) PrintTree(w io.Writer, name string, depth int) {
 		n.Args.PrintTree(w, "Args", depth)
 	}
 }
-func (*StencilInstantiation) Replace(old, new Node) bool { return false }
+func (n *StencilInstantiation) Replace(old, new Node) bool {
+	found := false
+	if n.Args == old {
+		found = true
+		if new == nil {
+			n.Args = nil
+		} else {
+			nn, ok := new.(*ExprList)
+			if !ok {
+				return false
+			}
+			n.Args = nn
+		}
+	}
+	return found
+}
 func (n *StencilInstantiation) Clone() Node {
 	var vArgs *ExprList
 	if n.Args != nil {
@@ -5111,7 +5210,25 @@ func (n *Struct) PrintTree(w io.Writer, name string, depth int) {
 		c.PrintTree(w, aname, depth)
 	}
 }
-func (*Struct) Replace(old, new Node) bool { return false }
+func (n *Struct) Replace(old, new Node) bool {
+	found := false
+	for i := 0; i < len(n.Fields); i++ {
+		if n.Fields[i] == old {
+			found = true
+			if new == nil {
+				n.Fields = append(n.Fields[:i], n.Fields[i+1:]...)
+				i--
+				continue
+			}
+			nn, ok := new.(*StructFieldDecl)
+			if !ok {
+				return false
+			}
+			n.Fields[i] = nn
+		}
+	}
+	return found
+}
 func (n *Struct) Clone() Node {
 	var sFields []*StructFieldDecl
 	for _, x := range n.Fields {

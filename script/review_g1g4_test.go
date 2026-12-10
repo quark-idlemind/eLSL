@@ -188,7 +188,6 @@ func TestReviewG1G4_G1_3_GeneratorGaps(t *testing.T) {
 
 	// G1.3.1: a leaf type implementing Skip gets no Skip() check in Walk.
 	t.Run("G1.3.1 leaf Skip honoured by Walk", func(t *testing.T) {
-		t.Skip("CONFIRMED G1.3.1: generated Walk for a leaf Skip type is the one-liner wf(n, chain, LeafNode); latent, no such real type")
 		w := g1g4Func(out, "func (n *LeafSkip) Walk(")
 		if w == "" {
 			w = g1g4Func(out, "func (*LeafSkip) Walk(")
@@ -200,7 +199,6 @@ func TestReviewG1G4_G1_3_GeneratorGaps(t *testing.T) {
 
 	// G1.3.2: Clone copies a map field by reference.
 	t.Run("G1.3.2 Clone deep-copies maps", func(t *testing.T) {
-		t.Skip("CONFIRMED G1.3.2: generated Clone emits `M: n.M` (shared map)")
 		c := g1g4Func(out, "func (n *WithMap) Clone(")
 		if strings.Contains(c, "M: n.M,") || strings.Contains(c, "M:            n.M,") {
 			t.Errorf("WithMap.Clone shares the map:\n%s", c)
@@ -209,7 +207,6 @@ func TestReviewG1G4_G1_3_GeneratorGaps(t *testing.T) {
 
 	// G1.3.3: Compare skips a value slice.
 	t.Run("G1.3.3 Compare covers value slices", func(t *testing.T) {
-		t.Skip("CONFIRMED G1.3.3: generated Compare never mentions a []string field")
 		c := g1g4Func(out, "func (n *WithNames) Compare(")
 		if !strings.Contains(c, "n.Names") {
 			t.Errorf("WithNames.Compare ignores Names:\n%s", c)
@@ -218,7 +215,6 @@ func TestReviewG1G4_G1_3_GeneratorGaps(t *testing.T) {
 
 	// G1.3.4: map-of-slices Walk ranges over the map directly.
 	t.Run("G1.3.4 map-of-slices Walk is ordered", func(t *testing.T) {
-		t.Skip("CONFIRMED G1.3.4: generated Walk is `for _, value := range n.MS` (random order); latent, no real map-of-Node-slice field")
 		w := g1g4Func(out, "func (n *WithMapSlice) Walk(")
 		if strings.Contains(w, "range n.MS {") {
 			t.Errorf("WithMapSlice.Walk iterates the map in Go's random order:\n%s", w)
@@ -227,7 +223,6 @@ func TestReviewG1G4_G1_3_GeneratorGaps(t *testing.T) {
 
 	// G1.3.5: an EmptyWalk type with a Node field gets a no-op Replace.
 	t.Run("G1.3.5 EmptyWalk still gets a real Replace", func(t *testing.T) {
-		t.Skip("CONFIRMED G1.3.5: generated Replace is `return false` for an EmptyWalk type with Node fields")
 		r := g1g4Func(out, "func (*EmptyWithNode) Replace(")
 		if r != "" && strings.Contains(r, "return false }") {
 			t.Errorf("EmptyWithNode.Replace is a no-op:\n%s", r)
@@ -243,7 +238,6 @@ func TestReviewG1G4_G1_3_RealTypesAvoidLatentGaps(t *testing.T) {
 
 // G1.3.2 on the real tree: Script.Clone shares Structs/Instances/badStructs.
 func TestReviewG1G4_G1_3_2_ScriptCloneSharesMaps(t *testing.T) {
-	t.Skip("CONFIRMED G1.3.2: Script.Clone shares its maps; writing the clone's Instances writes the original's (latent: Script.Clone has no caller)")
 	s := &Script{Instances: map[string]bool{}, Structs: map[string]*Struct{}, badStructs: map[string]bool{}}
 	c := s.Clone().(*Script)
 	c.Instances["x"] = true
@@ -257,7 +251,6 @@ func TestReviewG1G4_G1_3_2_ScriptCloneSharesMaps(t *testing.T) {
 // G1.3.5 on the real tree: EventDecl/Struct/Stencil hold Node fields but
 // Replace is a constant false.
 func TestReviewG1G4_G1_3_5_EventDeclReplace(t *testing.T) {
-	t.Skip("CONFIRMED G1.3.5: EventDecl.Replace(param, v) returns false and leaves Parameters unchanged (latent: Walk never descends, so nothing Replaces there)")
 	p, q := &Variable{Name: "a"}, &Variable{Name: "b"}
 	e := &EventDecl{Name: "ev", Parameters: []*Variable{p}}
 	if !e.Replace(p, q) || e.Parameters[0] != q {
