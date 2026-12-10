@@ -6336,6 +6336,24 @@ or `r = ...` ran), and `WarnStateAfterCall` suppressed W9204.
 parent at a time, only passing through `*Block` tails and `*If` `Body`/`Else`
 branches (never `If.Expr` or loop headers).
 
+## 49. Inlining must not let a caller local capture a callee's global reference (G5.21, G6.9.2)
+
+When an inlined function (`$inline` or `#pragma auto-inline`) reads or writes a
+global variable `x` and the call site sits inside a scope where a caller local
+or parameter is also named `x`, splicing the callee body directly into the
+caller caused `x` in the inlined body to resolve to the caller's local instead
+of the global (even under `--noopt`).
+
+`autoInlineOne` now checks `collectShadowedCallerVars(c, f)` for any caller
+local or parameter in scope at `c` whose name matches a global referenced by
+`f.Body`. If any shadowing declaration is `$reference`-pinned (or lacks a
+`Source`), inlining is declined; otherwise, once inlining commits,
+`alphaRenameCallerVars` renames the shadowing caller variable and all of its
+references (`lv.Source == sh.src`, excluding the variable's own initializer so
+`integer x = x + 1;` still reads the outer `x`) to a fresh unique name so the
+spliced global references keep binding to the global.
+
+
 
 
 

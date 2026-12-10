@@ -232,7 +232,6 @@ INPUT:
 	}
 RESULT:
 	7
-SKIP:	review G5.21 $inline body reads the global a caller local shadows
 
 // G5.22.1 CONFIRMED.  `+` evaluates its right operand first, so `(g = -99)`
 // runs before checkG() reads g: correct output "2,-99".  The optimizer hoists

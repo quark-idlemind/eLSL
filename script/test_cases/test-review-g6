@@ -544,7 +544,6 @@ INPUT:
 	}
 RESULT:
 	0
-SKIP:	review G6.9.2 inlined global compared with a shadowing local
 
 // G6.9.2 (assignment form) -- DIFFERENT, same capture: setg(x) expands to a
 // self-assignment of the caller's local in every leg, so the global is never
@@ -564,4 +563,3 @@ INPUT:
 	}
 RESULT:
 	5
-SKIP:	review G6.9.2 inlined global assigned from a shadowing local

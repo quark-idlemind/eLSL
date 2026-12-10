@@ -2028,11 +2028,137 @@ func returnsToJumps(body *Block, yy yySymType) {
 	}
 }
 
+type shadowedCallerVar struct {
+	vd    *VariableDecl
+	param *Variable
+	src   *Source
+}
+
+// collectShadowedCallerVars finds any local variable or parameter in scope at
+// call site c that shadows a global variable referenced by f.Body.  Splicing
+// f.Body into c's scope would otherwise let the caller's local capture the
+// callee's global reference.  Returns the enclosing caller body, the shadowing
+// declarations to alpha-rename, and ok=false if any shadowing declaration
+// cannot be renamed (e.g. $reference-pinned or missing Source).
+func collectShadowedCallerVars(c *Call, f *Function) (*Block, []shadowedCallerVar, bool) {
+	calleeGlobals := map[string]bool{}
+	f.Body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if lv, ok := n.(*LValue); ok && isGlobalVar(lv) {
+			calleeGlobals[lv.Name] = true
+		}
+		return true
+	})
+	if len(calleeGlobals) == 0 {
+		return nil, nil, true
+	}
+
+	var callerBody *Block
+	var callerParams []*Variable
+	var shadowed []shadowedCallerVar
+	seen := map[*Source]bool{}
+
+	for cur := Node(c); cur != nil; cur = cur.Parent() {
+		switch p := cur.Parent().(type) {
+		case *Block:
+			for _, st := range p.Statements {
+				if Node(st) == cur {
+					break
+				}
+				as, ok := st.(*AStatement)
+				if !ok {
+					continue
+				}
+				vd, ok := as.Node.(*VariableDecl)
+				if !ok || !calleeGlobals[vd.Name] {
+					continue
+				}
+				if vd.Source == nil || vd.Source.Referenced {
+					return nil, nil, false
+				}
+				if !seen[vd.Source] {
+					seen[vd.Source] = true
+					shadowed = append(shadowed, shadowedCallerVar{vd: vd, src: vd.Source})
+				}
+			}
+		case *Function:
+			callerBody = p.Body
+			callerParams = p.Parameters
+		case *Event:
+			callerBody = p.Body
+			callerParams = p.Parameters
+		}
+		if callerBody != nil {
+			break
+		}
+	}
+	if callerBody == nil {
+		return nil, nil, true
+	}
+	for _, p := range callerParams {
+		if !calleeGlobals[p.Name] {
+			continue
+		}
+		if p.Source == nil || p.Source.Referenced {
+			return nil, nil, false
+		}
+		if !seen[p.Source] {
+			seen[p.Source] = true
+			shadowed = append(shadowed, shadowedCallerVar{param: p, src: p.Source})
+		}
+	}
+	return callerBody, shadowed, true
+}
+
+// alphaRenameCallerVars renames each shadowing caller local/parameter to a
+// fresh name so spliced references to the shadowed global keep resolving to
+// the global.
+func alphaRenameCallerVars(callerBody *Block, shadowed []shadowedCallerVar, yy yySymType) {
+	for _, sh := range shadowed {
+		oldName := sh.src.Name
+		newName := yy.lex.nextVar() + "_" + oldName
+		if sh.vd != nil {
+			sh.vd.Name = newName
+		}
+		if sh.param != nil {
+			sh.param.Name = newName
+		}
+		sh.src.Name = newName
+		if sh.src.Scope != nil && sh.src.Scope.Identifiers[oldName] == sh.src {
+			delete(sh.src.Scope.Identifiers, oldName)
+			sh.src.Scope.Identifiers[newName] = sh.src
+		}
+		callerBody.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			// Do not rename inside the declaration's own initializer: in LSL,
+			// `integer x = x + 1;` reads the outer x, even though the parser
+			// binds the name before parsing the initializer expression.
+			if sh.vd != nil && n == Node(sh.vd) {
+				return false
+			}
+			if lv, ok := n.(*LValue); ok && lv.Source == sh.src {
+				lv.Name = newName
+			}
+			return true
+		})
+	}
+}
+
 // autoInlineOne inlines function f at call site c.
 // Returns true if inlining was performed.
-func (s *Script) autoInlineOne(c *Call, f *Function) bool {
+func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 	defer s.TraceIn()()
 	yy := c.yy
+
+	callerBody, shadowed, ok := collectShadowedCallerVars(c, f)
+	if !ok {
+		return false
+	}
+	if len(shadowed) > 0 {
+		defer func() {
+			if inlined {
+				alphaRenameCallerVars(callerBody, shadowed, yy)
+			}
+		}()
+	}
 
 	// Clone the function body.
 	body := f.Body.Clone().(*Block)
