@@ -145,7 +145,6 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)Inst.Get()); } }
 ERROR:
 	a local variable cannot be a stencil member: .x
-SKIP:	review G5.18 local named like a stencil member is refused
 
 // G5.19.1 CONFIRMED.  A local $const in a stencil function is lost on stamping:
 // `E1005: K: undefined; in stencil d, instantiated as Inst`.

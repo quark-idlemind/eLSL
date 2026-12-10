@@ -207,6 +207,12 @@ func checkStencil(st *Stencil) (ok bool) {
 	// marked locals, parameters, and labels, reject writes to (const)
 	// formals, and require every marked reference to name a declared
 	// member or formal.
+	topLevel := map[*VariableDecl]bool{}
+	for _, g := range st.Body.Globals {
+		if d, ok := g.(*VariableDecl); ok {
+			topLevel[d] = true
+		}
+	}
 	st.Body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 		switch t := n.(type) {
 		case *Variable:
@@ -214,7 +220,12 @@ func checkStencil(st *Stencil) (ok bool) {
 				bad(&t.yy, E4050, "a function parameter cannot be a stencil member: %s", t.Name)
 			}
 		case *VariableDecl:
-			if strings.HasPrefix(t.Name, ".") && !members[t.Name] {
+			// Ask whether THIS declaration is a top-level member, not whether
+			// its name is one: a local named like an existing member (`.x`
+			// inside a member function beside a top-level `.x`) passed the
+			// name test and was stamped as a disconnected local while `.x`
+			// went on reading the member (CodeReview G5.18).
+			if strings.HasPrefix(t.Name, ".") && !topLevel[t] {
 				bad(&t.yy, E4051, "a local variable cannot be a stencil member: %s", t.Name)
 			}
 		case *Label:
