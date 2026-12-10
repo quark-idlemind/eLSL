@@ -149,7 +149,6 @@ func TestReviewG2_2_3_ContinueIsASideEffect(t *testing.T) {
 // G2.3 / G2.4: comments.go encode/decode.
 
 func TestReviewG2_3_IsEnhancedSeesEncomment(t *testing.T) {
-	t.Skip("CONFIRMED G2.3: IsEnhanced(Encomment(src)) is false -- the banner at offset 0 has no leading newline")
 	src := []byte("default { state_entry() { llOwnerSay(\"x\"); } }\n")
 	if !IsEnhanced(Encomment(src)) {
 		t.Error("IsEnhanced(Encomment(src)) = false, want true")
@@ -160,7 +159,6 @@ func TestReviewG2_3_IsEnhancedSeesEncomment(t *testing.T) {
 }
 
 func TestReviewG2_4_DecodeDataEmptyBody(t *testing.T) {
-	t.Skip("CONFIRMED G2.4: DecodeData panics on ndata[3:0] when stop follows start directly")
 	data := append(append([]byte{}, start[1:]...), stop...)
 	var got []byte
 	var ok bool
@@ -173,7 +171,6 @@ func TestReviewG2_4_DecodeDataEmptyBody(t *testing.T) {
 }
 
 func TestReviewG2_4_DecodeEncommentEmpty(t *testing.T) {
-	t.Skip("CONFIRMED G2.4: DecodeData(Encomment(\"\")) returns ok=false (stop[1:] lacks the leading newline)")
 	got, ok := DecodeData(Encomment(nil))
 	if !ok || len(bytes.TrimSpace(got)) != 0 {
 		t.Errorf("DecodeData(Encomment(\"\")) = (%q, %v), want (empty, true)", got, ok)

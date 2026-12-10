@@ -101,11 +101,18 @@ func DecodeData(data []byte) ([]byte, bool) {
 		}
 		ndata = data[x+len(start):]
 	}
+	if bytes.HasPrefix(ndata, stop[1:]) {
+		return []byte{}, true
+	}
 	y := bytes.Index(ndata, stop)
 	if y < 0 {
 		return data, false
 	}
-	data = bytes.Replace(ndata[3:y], []byte("\n// "), []byte("\n"), -1)
+	body := ndata[:y]
+	if bytes.HasPrefix(body, []byte("// ")) {
+		body = body[3:]
+	}
+	data = bytes.Replace(body, []byte("\n// "), []byte("\n"), -1)
 	if len(data) > 0 && data[len(data)-1] != '\n' {
 		data = append(data, '\n')
 	}
@@ -116,7 +123,7 @@ func DecodeData(data []byte) ([]byte, bool) {
 // IsEnhanced returns true if data either has been encoded by EncodeData or
 // it has a line starting "//@ pre:".
 func IsEnhanced(data []byte) bool {
-	if bytes.Contains(data, start) {
+	if bytes.HasPrefix(data, start[1:]) || bytes.Contains(data, start) {
 		return true
 	}
 	i := bytes.Index(data, myMagic)
