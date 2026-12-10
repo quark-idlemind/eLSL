@@ -18,7 +18,6 @@ INPUT:
 	default { state_entry() { llOwnerSay("ok"); } }
 ERROR:
 	redeclaration
-SKIP:	review G4.1.2 $event after a global of the same name is refused
 
 // G4.1.2 -- CONFIRMED, same defect, function flavour: `foo() {}` then
 // `$event foo();` compiles cleanly.
@@ -29,7 +28,6 @@ INPUT:
 	default { state_entry() { llOwnerSay("ok"); } }
 ERROR:
 	redeclaration
-SKIP:	review G4.1.2 $event after a function of the same name is refused
 
 // G4.1.3 -- CONFIRMED.  A conflicting `$event` redeclaration (E1050) is reported
 // at `$internal events$:1:0` instead of at the user's line 2.
@@ -40,7 +38,6 @@ INPUT:
 	default { state_entry() { llOwnerSay("x"); } }
 ERROR:
 	2:0 E1050
-SKIP:	review G4.1.3 conflicting $event redeclaration reported at the user line
 
 // G4.1.3 -- regression guard (passes): the diagnostic itself is produced.
 NAME:	review G4.1.3 conflicting $event redeclaration is still an error

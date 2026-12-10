@@ -111,6 +111,7 @@ const (
 	E1056 = 1056 // optimize-expand.go  $alias %s = %s: %s is aliased to %s as well%s, so both decl...
 	E1057 = 1057 // scope.go  %s: Second Life provides a function of this name; rename this one
 	E1058 = 1058 // nonfinite.go  __NaN is reserved: it is the global $NaN reads, so declaring it w...
+	E1059 = 1059 // scope.go  redeclaration of %s as event %s%s
 )
 
 // 2xxx  types

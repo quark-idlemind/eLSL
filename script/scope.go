@@ -905,14 +905,24 @@ func (yy *yySymType) makeFunction(kind KeyWord, name string) (f *Function) {
 }
 
 func (x *yyLex) newEvent(name string, params []*Variable) {
-	yy := &yySymType{
+	x.newEventAt(&yySymType{
 		lex:   x,
 		file:  "$internal events$",
 		line:  1,
 		scope: x.scope,
-	}
+	}, name, params)
+}
+
+func (x *yyLex) newEventAt(loc *yySymType, name string, params []*Variable) {
+	yy := *loc
+	yy.lex = x
+	yy.scope = x.scope
 	if src := x.scope.Lookup(name); src != nil {
-		existing := src.Node.(*EventDecl)
+		existing, ok := src.Node.(*EventDecl)
+		if !ok {
+			yy.Errorf(E1059, "redeclaration of %s as event %s%s", src.Name, name, declaredAt(src.Node))
+			return
+		}
 		mismatch := len(existing.Parameters) != len(params)
 		if !mismatch {
 			for i, p := range params {
@@ -928,11 +938,11 @@ func (x *yyLex) newEvent(name string, params []*Variable) {
 		return
 	}
 	e := &EventDecl{
-		yy:         *yy,
+		yy:         yy,
 		Name:       name,
 		Parameters: params,
 	}
-	x.scope.Add(yy, 0, name, e)
+	x.scope.Add(&yy, 0, name, e)
 }
 
 // adoptEvents re-declares in x every event `from` knows and x does not.

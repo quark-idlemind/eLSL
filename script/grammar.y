@@ -953,8 +953,8 @@ event_decl
 		if scopeInStencil(lex.scope) {
 			yyDollar[1].Errorf(E0002, "$event is not allowed in a stencil body")
 		}
-		lex.newEvent($2, nil)
 		lex.popScope()
+		lex.newEventAt(&yyDollar[1], $2, nil)
 	}
 	| EVENT_DECL identifier '(' startscope function_parameters ')' ';'
 	{
@@ -962,8 +962,8 @@ event_decl
 		if scopeInStencil(lex.scope) {
 			yyDollar[1].Errorf(E0003, "$event is not allowed in a stencil body")
 		}
-		lex.newEvent($2, $5.Parameters)
 		lex.popScope()
+		lex.newEventAt(&yyDollar[1], $2, $5.Parameters)
 	}
 	;
 

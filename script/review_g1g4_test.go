@@ -369,7 +369,6 @@ func TestReviewG1G4_G1_5_SideEffectBlankLine(t *testing.T) {
 
 // G4.1.1: `$event foo(integer foo);` must be a diagnostic, not a Go panic.
 func TestReviewG1G4_G4_1_1_EventParamSameNameNoPanic(t *testing.T) {
-	t.Skip("CONFIRMED G4.1.1: panic: interface conversion: script.Expression is *script.Variable, not *script.EventDecl (scope.go newEvent)")
 	var r Result
 	func() {
 		defer func() {

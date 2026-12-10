@@ -2166,8 +2166,8 @@ yydefault:
 			if scopeInStencil(lex.scope) {
 				yyDollar[1].Errorf(E0002, "$event is not allowed in a stencil body")
 			}
-			lex.newEvent(yyDollar[2].sval, nil)
 			lex.popScope()
+			lex.newEventAt(&yyDollar[1], yyDollar[2].sval, nil)
 		}
 	case 53:
 		yyDollar = yyS[yypt-7 : yypt+1]
@@ -2177,8 +2177,8 @@ yydefault:
 			if scopeInStencil(lex.scope) {
 				yyDollar[1].Errorf(E0003, "$event is not allowed in a stencil body")
 			}
-			lex.newEvent(yyDollar[2].sval, yyDollar[5].function.Parameters)
 			lex.popScope()
+			lex.newEventAt(&yyDollar[1], yyDollar[2].sval, yyDollar[5].function.Parameters)
 		}
 	case 54:
 		yyDollar = yyS[yypt-2 : yypt+1]
