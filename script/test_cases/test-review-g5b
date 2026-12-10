@@ -131,7 +131,6 @@ INPUT:
 RESULT:
 	1.000000
 	2.000000
-SKIP:	review G5.17 component of a stencil constant vector formal from outside
 
 // G5.18 CONFIRMED.  A local `integer .y` alone gets E4051, but a local named
 // like an EXISTING top-level member (`.x`) is let through: --noopt emits a

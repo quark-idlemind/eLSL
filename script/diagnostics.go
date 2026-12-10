@@ -68,7 +68,12 @@ const (
 	E1013 = 1013 // optimize-expand-struct.go  %s has no member .%s
 	E1014 = 1014 // optimize-expand-struct.go  %s is a function; it must be called
 	E1015 = 1015 // optimize-expand-struct.go  %s: not a variable, is %s%s
-	E1016 = 1016 // optimize-expand-struct.go  %s: not a variable %v
+	// 1016 is RETIRED and stays retired -- do not reuse it.  It was
+	// "%s: not a variable %v", ResolveFieldRefs' refusal of a component access
+	// on a $const it met as an LValue: a forward-declared $const or a stencil
+	// instance's const formal (`Inst.v.y`).  Both now substitute the value and
+	// resolve the component on it, as a $const declared first always did
+	// (G5.17), so no input reaches it.
 	E1017 = 1017 // optimize-expand-struct.go  %s: not a variable, is %s%s
 	E1018 = 1018 // optimize-expand.go  %s already aliased
 	E1019 = 1019 // optimize-expand.go  $noSideEffect: unknown identifier %s

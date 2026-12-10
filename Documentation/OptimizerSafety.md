@@ -1543,7 +1543,11 @@ both confirmed by probe before the fix:
     exists (the `$const` declaration is consumed).  A late resolver that finds a
     `*Const` must **substitute the value** (`cloneExpr(v.Value)`), reproducing
     what `ExpandConst` does for the backward form, or error where the backward
-    form errors (e.g. `.x` on a const: "not a variable").
+    form errors.  (`.x` on a forward `$const` used to be one of the errors, but
+    the backward `V.x` folds to the component, so the error made behaviour
+    order-dependent; `ResolveFieldRefs` now substitutes the value and resolves
+    the component on it, which also covers a stencil instance's const formal,
+    `Inst.v.x` -- G5.17.)
   - **Function (or any other non-variable):** `GetType()` on a `*Function`
     returns its return type, so a vector-returning function `g` slipped through
     `ResolveFieldRefs`' type dispatch as a component access and `g.x` was
@@ -1555,8 +1559,9 @@ both confirmed by probe before the fix:
 
 The three late-resolution sites are `BasicChecks` (the generic LValue late bind;
 substitutes consts, errors on the rest), `Range.Expand` (substitutes a const
-list into `r.List`, errors on the rest), and `ResolveFieldRefs` (errors on
-anything that is not a variable, matching the backward parse-time errors).
+list into `r.List`, errors on the rest), and `ResolveFieldRefs` (substitutes a
+const and resolves the component on its value, errors on anything else that is
+not a variable, matching the backward parse-time errors).
 `ResolveStructArrayRefs` was never exposed: `structNodeInfo` already rejects
 non-variable nodes.  RESULT + ERROR regressions in
 `test-result-const-forward-ref`, plus ERROR cases in

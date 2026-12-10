@@ -191,7 +191,18 @@ func (s *Script) ResolveFieldRefs() {
 			}
 			return true
 		case *Const:
-			lval.yy.Errorf(E1016, "%s: not a variable %v", lval.Name, v.Value.GetType())
+			// A $const the parser could not substitute: one declared later in
+			// the file, or a stencil instance's const formal (`Inst.v.y`,
+			// which only exists once ExpandStencils has run).  Substitute the
+			// value, as ExpandConst does for one declared first, and resolve
+			// the component on the constant -- the same path `V.y` takes
+			// when V is declared above it (CodeReview G5.17).  The value is
+			// substituted, never the name, so no identifier that is absent
+			// from the output can be emitted.
+			b.Left = cloneExpr(v.Value)
+			b.Left.SetParent(b)
+			s.needsReparent = true
+			resolveConstFieldRef(b, field)
 			return true
 		default:
 			lval.yy.Errorf(E1017, "%s: not a variable, is %s%s", lval.Name, userKind(v), declaredWhere(v))

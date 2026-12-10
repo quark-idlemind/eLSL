@@ -85,15 +85,18 @@ INPUT:
 ERROR:
 	vector element must be x, y, or z
 
-NAME:	forward ref: .x on a $const declared later still errors
+// This used to assert "V: not a variable", but the same `V.x` with V declared
+// ABOVE it folds to the component, and declaration order is not supposed to
+// matter.  ResolveFieldRefs now substitutes the value (CodeReview G5.17).
+NAME:	forward ref: .x on a $const declared later reads the component
 INPUT:
 	float bad() {
-	    return V.x;
+	    return V.y;
 	}
 	$const V = <1.0, 2.0, 3.0>;
-	default { state_entry() { bad(); } }
-ERROR:
-	V: not a variable
+	default { state_entry() { llOwnerSay((string)bad()); } }
+RESULT:
+	2.000000
 
 NAME:	forward ref: .x on a function declared later still errors
 INPUT:
