@@ -313,7 +313,6 @@ func TestReviewG6_15_ContinueBlockYY(t *testing.T) {
 // the stale case is the same tree with the block's parent pointer cleared and
 // needsReparent set, as a pass that edits without reparenting leaves it.
 func TestReviewG6_18_FlattenBlocksStaleParent(t *testing.T) {
-	t.Skip("CONFIRMED G6.18 (latent): FlattenBlocks misses a bare block whose parent pointer is stale despite needsReparent; in the pipeline Optimize1 reparents just before it, so not reachable today")
 	build := func() (*Script, *Block) {
 		s := reviewG6Parse(t, `#pragma no-optimize
 	default { state_entry() { llOwnerSay("a"); { llOwnerSay("b"); } } }`)
