@@ -2752,6 +2752,9 @@ expression
 		// Slice-assignment into a stencil-instance member list/string
 		// (Magic.Items[i] = v); see the read form above.
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf(E5023, "slice operations not allowed in standard mode")
+		}
 		$4.yy = yyDollar[1]
 		$4.Type = yyDollar[1].checkList($1 + "." + $3)
 		$4.LHS = yyDollar[1].newLValue($1 + "." + $3)
@@ -3275,6 +3278,9 @@ unarypostfixexpression
 		// forward-referenced global, the slice's type self-heals from the
 		// resolved LHS after ExpandStencils registers the member.
 		setScope(&yyVAL, yylex, yyDollar)
+		if yylex.(*yyLex).standard() {
+			yyDollar[1].Errorf(E5024, "slice operations not allowed in standard mode")
+		}
 		$4.yy = yyDollar[1]
 		$4.Type = yyDollar[1].checkSlice($1 + "." + $3)
 		$4.LHS = yyDollar[1].newLValue($1 + "." + $3)

@@ -417,4 +417,3 @@ INPUT:
 	default { state_entry() { v.x[0] = 1; } }
 ERROR:
 	slice operations not allowed
-SKIP:	review G3.20 dotted slice assignment under the standard pragma
