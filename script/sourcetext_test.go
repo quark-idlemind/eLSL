@@ -91,11 +91,18 @@ func TestSourceTextRoundTrips(t *testing.T) {
 
 // checkRoundTrip pretty-prints src, re-parses the result, and requires the two
 // trees to hold the same constants in the same order.
+//
+// The constants and the emitted text come from ONE compile.  They used to come
+// from two, and __DATE__ expands to the clock's time to the second, so a second
+// boundary falling between the compiles made the trees differ by a date that
+// the round trip had not changed at all.  One compile pairs the text with the
+// very tree it was printed from, which is what the property is about.
 func checkRoundTrip(t *testing.T, src string) {
 	t.Helper()
 	prags := []string{"enhanced", "escapes", "pretty-print"}
-	before := constants(t, parseTree(t, prags, src))
-	out := emitWith(t, prags, src)
+	tree := compileWith(t, prags, src)
+	before := constants(t, tree)
+	out := tree.String()
 	after := constants(t, parseTree(t, prags, out))
 	if len(before) != len(after) {
 		t.Fatalf("re-parse changed the constant count: %d -> %d\nemitted:\n%s\nbefore: %v\nafter: %v",
@@ -197,6 +204,13 @@ default { state_entry() { llOwnerSay((string)Magic.NewChan() + (string)Wizard.Ne
 // emitWith compiles src with the given pragmas and returns the emitted text.
 func emitWith(t *testing.T, pragmas []string, src string) string {
 	t.Helper()
+	return compileWith(t, pragmas, src).String()
+}
+
+// compileWith compiles src with the given pragmas, failing the test on any
+// error, and returns the tree.
+func compileWith(t *testing.T, pragmas []string, src string) *script.Script {
+	t.Helper()
 	pp := script.New(nil)
 	pp.Pragmas = pragmas
 	var out bytes.Buffer
@@ -207,7 +221,7 @@ func emitWith(t *testing.T, pragmas []string, src string) string {
 	for _, e := range r.Errors {
 		t.Errorf("pragmas %v: %v", pragmas, e)
 	}
-	return r.Script.String()
+	return r.Script
 }
 
 // parseTree compiles src and returns the tree.  Under pretty-print that tree is
