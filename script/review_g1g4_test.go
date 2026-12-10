@@ -411,7 +411,6 @@ func TestReviewG1G4_G4_3_BuiltinFunctionSourceIsRegistered(t *testing.T) {
 
 // G4.4: newLValue for a $const list/string name must carry LIST/STRING.
 func TestReviewG1G4_G4_4_NewLValueConstKind(t *testing.T) {
-	t.Skip("CONFIRMED G4.4: the slice LHS LValue for `$const L = [...]` / `$const S = \"...\"` has Type 0 (no visible miscompile: Slice.GetType self-heals)")
 	s := g1g4MustParse(t, `$const L = [1, 2, 3];
 $const S = "abcdef";
 default { state_entry() { llOwnerSay(llList2CSV(L[1:2])); llOwnerSay(S[1:2]); } }
@@ -438,7 +437,6 @@ default { state_entry() { llOwnerSay(llList2CSV(L[1:2])); llOwnerSay(S[1:2]); } 
 
 // G4.4 second half: newLValue must not panic on a $const whose shape is nil.
 func TestReviewG1G4_G4_4_NewLValueNilConstShape(t *testing.T) {
-	t.Skip("CONFIRMED G4.4: newLValue on a $const with nil Value panics (nil c.GetType()); latent, the grammar never builds one")
 	s := g1g4MustParse(t, "default { state_entry() { llOwnerSay(\"x\"); } }\n", "no-optimize")
 	var yy *yySymType
 	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {

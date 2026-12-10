@@ -107,3 +107,19 @@ INPUT:
 	default { state_entry() { float __NaN = 42.0; llOwnerSay((string)$NaN); } }
 ERROR:
 	is the global $NaN reads
+
+// Verification finding (a): slice-assigning into a $const must report a user
+// diagnostic ("cannot assign to a constant"), not internal error E7040.
+NAME:	review extra-a slice assign to $const list is refused with user diagnostic
+INPUT:
+	$const L = [1, 2, 3];
+	default { state_entry() { L[1] = 5; } }
+ERROR:
+	cannot assign to a constant
+
+NAME:	review extra-a slice assign to $const string is refused with user diagnostic
+INPUT:
+	$const S = "abc";
+	default { state_entry() { S[1] = "x"; } }
+ERROR:
+	cannot assign to a constant

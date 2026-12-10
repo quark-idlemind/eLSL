@@ -194,6 +194,7 @@ const (
 	E3036 = 3036 // scope.go  rotation element must be x, y, z, or s, not %s
 	E3037 = 3037 // grammar.y  a vector literal has three components, a rotation four
 	E3038 = 3038 // optimize-states.go  no states defined; an LSL script must have at least a defa...
+	E3039 = 3039 // types_util.go  %s: cannot assign to a constant
 )
 
 // 4xxx  eLSL features

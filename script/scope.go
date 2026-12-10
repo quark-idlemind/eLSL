@@ -1103,9 +1103,15 @@ func (yy *yySymType) newLValue(name string) (l *LValue) {
 		// the caller can use.
 		switch c := constShape(t).(type) {
 		case *List:
+			kind = LIST
 		case *StringConstant:
+			kind = STRING
 		default:
-			yy.Errorf(E1052, "%s: not a variable %v", name, c.GetType())
+			var ct KeyWord
+			if c != nil {
+				ct = c.GetType()
+			}
+			yy.Errorf(E1052, "%s: not a variable %v", name, ct)
 			return &LValue{yy: *yy, Name: name}
 		}
 	default:

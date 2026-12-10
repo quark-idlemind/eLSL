@@ -1554,6 +1554,9 @@ func (yy *yySymType) checkList(name string) KeyWord {
 		kind = t.Type
 	case *VariableDecl:
 		kind = t.Type
+	case *Const:
+		yy.Errorf(E3039, "%s: cannot assign to a constant", name)
+		return 0
 	}
 	switch kind {
 	case 0:
