@@ -310,7 +310,6 @@ RESULT:
 	1
 	1
 	0
-SKIP:	review G2.14 key equality compares decoded text
 
 // G2.14 control -- string == string, and a $const used in a local
 // expression, are right (StringConstant.Binop decodes).  Live guard.
@@ -338,7 +337,6 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)g + "," + (string)h); } }
 RESULT:
 	1,1
-SKIP:	review G2.14 key and const equality in a global initializer
 
 // G2.14 -- CONFIRMED by the audit pass: a $const used as a stencil formal
 // default goes through constEval and prints 0.
@@ -350,7 +348,6 @@ INPUT:
 	default { state_entry() { I.f(); } }
 RESULT:
 	1
-SKIP:	review G2.14 const string equality as a stencil default
 
 // G2.16 -- CONFIRMED and REACHABLE (corrected after the audit pass; the Go
 // tests call it latent).  ExpandStencils folds stencil defaults and arguments

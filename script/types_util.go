@@ -1290,7 +1290,7 @@ func lslVecComp(lex *yyLex, e Expression) (string, bool) {
 func keyOrStringConst(e Expression) (string, bool) {
 	switch t := e.(type) {
 	case *StringConstant:
-		return t.Val, true
+		return decodeLSLString(t.Val), true
 	case *Typecast:
 		if t.Type == LLKEY || t.Type == STRING {
 			return keyOrStringConst(t.Value)
