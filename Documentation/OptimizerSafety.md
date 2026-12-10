@@ -6353,6 +6353,27 @@ references (`lv.Source == sh.src`, excluding the variable's own initializer so
 `integer x = x + 1;` still reads the outer `x`) to a fresh unique name so the
 spliced global references keep binding to the global.
 
+## 50. Inliner hoisting must check read-after-write and indirect call writes (G5.22, G5.23)
+
+When the inliner hoists a multi-statement body in front of its enclosing
+statement, two data-dependence hazards were previously missed:
+1. Gating the conflict check on `autoBodyObservable(body)` skipped it whenever
+   the inlined body was pure (no writes or side-effecting calls), letting a
+   pure read of a global or caller local be hoisted ahead of an earlier-
+   evaluated sibling that mutates it (e.g. `(string)checkG() + "," + (string)(g = -99)`
+   or `(string)checkX(j) + "," + (string)(++j)`, where `+` evaluates its right
+   operand first).
+2. `autoBodyOutsideWrites` only recorded direct assignments in the body and
+   missed writes performed through a non-inlined side-effecting call (`mut()`),
+   letting `mut()` be hoisted ahead of an earlier-evaluated sibling reading a
+   global (`(string)f() + "," + (string)g`).
+
+`autoHoistConflicts` now checks both directions symmetrically: observable body
+vs side-effecting sibling, body direct writes or side-effecting calls vs
+sibling reads (globals/calls), and sibling direct writes or side-effecting
+calls vs body outside reads (globals/caller locals/calls).
+
+
 
 
 

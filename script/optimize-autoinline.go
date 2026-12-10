@@ -1429,6 +1429,15 @@ func autoBodyWriteNames(body *Block) (writes map[string]bool, seCall bool) {
 	return writes, seCall
 }
 
+// isFieldSelector reports whether lv is the component name on the right of a
+// vector/rotation field access (`v.x`, `r.s`).  Those nodes are stored as
+// *LValue with Source == nil, so variable-reference scans must skip them rather
+// than mistaking `.x` for an unresolved global variable.
+func isFieldSelector(lv *LValue) bool {
+	p, ok := lv.Parent().(*Binop)
+	return ok && p.Op == '.' && Expression(lv) == p.Right
+}
+
 // autoArgStaleAfterBody reports whether substituting argument p at its
 // parameter's use sites could read state the inlined body has already
 // modified.  A real call binds the parameter to the argument's VALUE before
@@ -1447,7 +1456,7 @@ func autoArgStaleAfterBody(p Expression, bodyWrites map[string]bool, bodySECall 
 			return false
 		}
 		lv, ok := n.(*LValue)
-		if !ok {
+		if !ok || isFieldSelector(lv) {
 			return true
 		}
 		if bodyWrites[lv.Name] {
@@ -1530,33 +1539,98 @@ func autoBodyObservable(body *Block) bool {
 	return obs
 }
 
-// autoConflictsBeforeCall reports whether, within its enclosing statement, any
-// subexpression that evaluates BEFORE call c conflicts with hoisting c's body
-// in front of the whole statement.  LSL's evaluation order decides what runs
+// exprReadsGlobalOrCall reports whether e reads any global (or unresolved)
+// variable or makes any call, so that a side-effecting call hoisted ahead of e
+// could alter the value e observes.
+func exprReadsGlobalOrCall(e Expression) bool {
+	found := false
+	e.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if found {
+			return false
+		}
+		switch t := n.(type) {
+		case *Call:
+			found = true
+			return false
+		case *LValue:
+			if !isFieldSelector(t) && (t.Source == nil || isGlobalVar(t)) {
+				found = true
+				return false
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// autoBodyOutsideReads returns variable names referenced by body that are not
+// declared inside body, whether any of those is a global (or unresolved), and
+// whether body contains any call.
+func autoBodyOutsideReads(body *Block) (reads map[string]bool, readsGlobal bool, hasCall bool) {
+	locals := autoBodyLocalNames(body)
+	reads = map[string]bool{}
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		switch t := n.(type) {
+		case *Call:
+			hasCall = true
+		case *LValue:
+			if isFieldSelector(t) {
+				return true
+			}
+			if !locals[t.Name] {
+				reads[t.Name] = true
+				if t.Source == nil || isGlobalVar(t) {
+					readsGlobal = true
+				}
+			}
+		}
+		return true
+	})
+	return reads, readsGlobal, hasCall
+}
+
+// autoHoistConflicts reports whether, within its enclosing statement, any
+// subexpression that evaluates BEFORE call c conflicts with hoisting body in
+// front of the whole statement.  LSL's evaluation order decides what runs
 // first: call arguments left-to-right, binary operands RIGHT-to-left, list
 // elements left-to-right; unrecognized parent shapes are treated
 // conservatively as evaluating earlier.
 //
-// A sibling evaluated before c conflicts if it has a side effect, OR if it
-// merely REFERENCES one of writes -- the names the inlined body assigns that
-// are visible outside it.
-//
-// The read case matters because hoisting moves the body's WRITES ahead of an
-// earlier-evaluated READ, which is just as observable as reordering two
-// writes.  For `llOwnerSay((string)f(j++) + (string)j)` LSL evaluates binary
-// operands right-to-left, so `(string)j` runs BEFORE the call; hoisting the
-// `j++` argument temp above the statement makes it read 4 instead of 1.
-// A nil writes map restores the plain side-effect-only question.
-func autoConflictsBeforeCall(c *Call, writes map[string]bool) bool {
+// A conflict exists in either direction:
+//   - both body and sibling q are observable (reordering effects);
+//   - body writes a variable q reads, or makes a side-effecting call while q
+//     reads a global or makes a call (hoisting moves body's write ahead of q);
+//   - q writes a variable body reads, or makes a side-effecting call while body
+//     reads a global or makes a call (hoisting moves body's read ahead of q).
+func autoHoistConflicts(c *Call, body *Block) bool {
+	obs := autoBodyObservable(body)
+	writes, seCall := autoBodyOutsideWrites(body)
+	reads, readsGlobal, hasCall := autoBodyOutsideReads(body)
+	if !obs && len(writes) == 0 && !seCall && len(reads) == 0 && !hasCall {
+		return false
+	}
 	return conflictsBeforePosition(c, func(q Expression) bool {
-		if autoHasSideEffect(q) {
+		if obs && autoHasSideEffect(q) {
 			return true
 		}
-		if len(writes) == 0 {
-			return false
+		if len(writes) > 0 {
+			for name := range exprNameSet(q) {
+				if writes[name] {
+					return true
+				}
+			}
 		}
-		for name := range exprNameSet(q) {
-			if writes[name] {
+		if seCall && exprReadsGlobalOrCall(q) {
+			return true
+		}
+		if len(reads) > 0 || readsGlobal || hasCall {
+			qWrites, qSECall := exprWriteSet(q)
+			for name := range qWrites {
+				if reads[name] {
+					return true
+				}
+			}
+			if qSECall && (readsGlobal || hasCall) {
 				return true
 			}
 		}
@@ -2525,7 +2599,7 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 	// and the user must hoist.)  An unobservable body -- local writes and
 	// NoSideEffect calls only, including the prepended argument temps --
 	// commutes with anything and may always be hoisted.
-	if autoBodyObservable(body) && autoConflictsBeforeCall(c, autoBodyOutsideWrites(body)) {
+	if autoHoistConflicts(c, body) {
 		return false
 	}
 
@@ -2666,7 +2740,7 @@ func autoInlineVoidForClause(c *Call, body *Block, yy yySymType) bool {
 	// hazard this shape adds: with a comma list (`for (a(), bump(); ...)`) the
 	// hoist moves the body ahead of the elements to its left, and an ExprList
 	// parent is one of the shapes it treats conservatively.
-	if autoBodyObservable(body) && autoConflictsBeforeCall(c, autoBodyOutsideWrites(body)) {
+	if autoHoistConflicts(c, body) {
 		return false
 	}
 	if !autoEnclosingStmtInBlock(c) {
@@ -3073,12 +3147,12 @@ func autoSubstituteExpr(c *Call, parent Node, expr Expression) bool {
 // temp).  Writes to the body's own locals and remapped parameters are private
 // and are omitted.
 //
-// autoConflictsBeforeCall uses this to decide whether some subexpression that
-// LSL evaluates BEFORE the call would see a different value once the body is
-// hoisted in front of the whole statement.
-func autoBodyOutsideWrites(body *Block) map[string]bool {
+// autoBodyOutsideWrites returns the names the inlined body assigns that are
+// visible outside it, and whether the body contains a side-effecting (or
+// unresolved) call that may write any global or world state.
+func autoBodyOutsideWrites(body *Block) (writes map[string]bool, seCall bool) {
 	locals := autoBodyLocalNames(body)
-	writes := map[string]bool{}
+	writes = map[string]bool{}
 	note := func(e Expression) {
 		switch lhs := e.(type) {
 		case *LValue:
@@ -3095,6 +3169,10 @@ func autoBodyOutsideWrites(body *Block) map[string]bool {
 	}
 	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
 		switch t := n.(type) {
+		case *Call:
+			if t.Source == nil || t.Source.SideEffect != NoSideEffect {
+				seCall = true
+			}
 		case *Binop:
 			if assignment[t.Op] {
 				note(t.Left)
@@ -3108,5 +3186,5 @@ func autoBodyOutsideWrites(body *Block) map[string]bool {
 		}
 		return true
 	})
-	return writes
+	return writes, seCall
 }

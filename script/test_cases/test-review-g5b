@@ -250,7 +250,6 @@ INPUT:
 	}
 RESULT:
 	2,-99
-SKIP:	review G5.22 hoisted pure inline body reads a global a right operand writes
 
 // G5.22.2 CONFIRMED.  Same with a local passed as the argument: ++j runs
 // first, checkX(1) = 10, correct "10,1"; the hoisted body sees j = 0 -> "20,1".
@@ -266,7 +265,6 @@ INPUT:
 	}
 RESULT:
 	10,1
-SKIP:	review G5.22 hoisted pure inline body reads a local a right operand writes
 
 // G5.23 CONFIRMED.  f() writes g only through the (not inlined) call mut().
 // `+` evaluates `(string)g` first, so it reads 1: correct "5,1".  The optimizer
@@ -286,7 +284,6 @@ INPUT:
 	}
 RESULT:
 	5,1
-SKIP:	review G5.23 hoisted inline body writes a global through a call
 
 // G5.24.1 CONFIRMED.  Arguments run left to right: a = x = 1, then x++ gives
 // b = 1, so f returns 11.  The optimizer snapshots only b
