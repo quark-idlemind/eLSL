@@ -320,6 +320,9 @@ func (s *Script) Translate() (okay bool) {
 	// only; see CheckAsWritten for what that costs and why the loop keeps its
 	// own full walk.
 	s.CheckAsWritten()
+	if s.lexer.standard() {
+		s.CheckStandardReturns()
+	}
 
 	// CollectInits (above) moved every $init block out of Globals into
 	// s.Inits; CheckInit is what injects them into state_entry.  CheckInit
@@ -384,6 +387,7 @@ func (s *Script) Translate() (okay bool) {
 		s.CheckUndefined()
 		s.CheckReturnTypes()
 		s.CheckReturns()
+		s.TerminateFallThroughFunctions()
 		// $error is an optimizer-dependent assertion (it fires only for a call
 		// that survives dead-code elimination).  With the optimizer off it
 		// cannot work, and CheckErrors -- which consumes the node -- never

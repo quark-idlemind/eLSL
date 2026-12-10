@@ -106,7 +106,6 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)f(0)); } }
 ERROR:
 	missing return statement
-SKIP:	review G5.4 standard mode refuses a while-only return
 
 // G5.4 control -- REFUTED-side guard: a do-while body DOES always run once, so
 // a return in it is a definite return at runtime and must stay accepted.

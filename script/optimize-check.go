@@ -450,15 +450,34 @@ func (s *Script) CheckSources() {
 func (s *Script) CheckReturns() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
+	s.checkReturns(false)
+}
+
+// CheckStandardReturns enforces Second Life's syntactic return check
+// (stmtTerminates, which does not count while/for/do loop bodies or jumps)
+// under #pragma standard.  It runs in Translate on the source as written,
+// before optimizations such as tail-recursion elimination or dead-code
+// elision can rewrite or drop functions.
+func (s *Script) CheckStandardReturns() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.checkReturns(true)
+}
+
+func (s *Script) checkReturns(standard bool) {
 	if s.Globals == nil {
 		return
 	}
 	for _, g := range s.Globals.Globals {
 		f, ok := g.(*Function)
-		if !ok || f.Return == 0 {
+		if !ok || f.Return == 0 || f.Body == nil {
 			continue
 		}
-		if !returns(f.Body) {
+		okRet := returns(f.Body)
+		if standard {
+			okRet = stmtTerminates(f.Body)
+		}
+		if !okRet {
 			f.yy.Errorf(E3006, "%s: missing return statement", f.Name)
 		}
 	}
