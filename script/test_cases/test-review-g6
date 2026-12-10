@@ -24,7 +24,6 @@ INPUT:
 	}
 RESULT:
 	reached
-SKIP:	review G6.1 if(0) label stays reachable
 
 // G6.1 (while form) -- CONFIRMED.  Same defect through the *While arm.
 NAME:	review G6.1 while(0) label stays reachable
@@ -39,7 +38,6 @@ INPUT:
 	}
 RESULT:
 	reached
-SKIP:	review G6.1 while(0) label stays reachable
 
 // G6.1.2 -- CONFIRMED.  hasSideEffect treats a loop whose condition is not a
 // literal true as effect-free, so a call to a function that can spin forever

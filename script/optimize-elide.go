@@ -231,11 +231,14 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 				found = true
 			}
 		}
+		if b.braceless {
+			w.walkUnbracedExit(b)
+		}
 	case *Block:
 		elide := false
 		for i, sn := range t.Statements {
 			markReached(sn)
-			if _, ok := sn.(*Label); ok {
+			if hasUnscopedLabel(sn) {
 				elide = false
 			}
 			if elide {
@@ -296,17 +299,17 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 		// below are unchanged, so which branches are marked reachable (and thus
 		// which functions/states survive elision) is identical to before.
 		t.Expr.Walk(DepthFirst, nil, w.sweep)
-		if !isFalse(t.Expr) {
+		if !isFalse(t.Expr) || hasUnscopedLabel(t.Body) {
 			t.Body.Walk(DepthFirst, nil, w.sweep)
 		}
-		if !isTrue(t.Expr) {
+		if !isTrue(t.Expr) || hasUnscopedLabel(t.Else) {
 			if t.Else != nil {
 				t.Else.Walk(DepthFirst, nil, w.sweep)
 			}
 		}
 	case *Do:
 		t.Expr.Walk(DepthFirst, nil, w.sweep)
-		if !isFalse(t.Expr) {
+		if !isFalse(t.Expr) || hasUnscopedLabel(t.Body) {
 			t.Body.Walk(DepthFirst, nil, w.sweep)
 		}
 	case *For:
@@ -315,7 +318,7 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 		}
 		if t.Expr2 != nil {
 			t.Expr2.Walk(DepthFirst, nil, w.sweep)
-			if isFalse(t.Expr2) {
+			if isFalse(t.Expr2) && !hasUnscopedLabel(t.Body) {
 				break
 			}
 		}
@@ -328,4 +331,76 @@ func (w *walker) sweep(n Node, chain []Node, _ int) bool {
 		t.Expr.Walk(DepthFirst, nil, w.sweep)
 	}
 	return false
+}
+
+// walkUnbracedExit is WalkStates' counterpart to sweepUnbracedExit: when a
+// jump lands inside a braceless body (e.g. `jump L; if (n) @L; after();`),
+// mark enclosing braceless blocks and compound statements reached and walk
+// statements that follow the construct in the enclosing block.
+func (w *walker) walkUnbracedExit(b *Block) {
+	var cur Node = b
+	for {
+		if blk, ok := cur.(*Block); ok {
+			if !blk.braceless {
+				return
+			}
+			markReached(blk)
+		}
+		parent := cur.Parent()
+		if parent == nil {
+			return
+		}
+		switch p := parent.(type) {
+		case *Block:
+			found := false
+			for _, st := range p.Statements {
+				if found {
+					st.Walk(DepthFirst, nil, w.sweep)
+				} else if Node(st) == cur {
+					found = true
+				}
+			}
+			if !p.braceless {
+				return
+			}
+		case *If:
+			markReached(p)
+			if p.Expr != nil {
+				p.Expr.Walk(DepthFirst, nil, w.sweep)
+			}
+		case *While:
+			markReached(p)
+			if p.Expr != nil {
+				p.Expr.Walk(DepthFirst, nil, w.sweep)
+			}
+			if p.Body != nil {
+				p.Body.Walk(DepthFirst, nil, w.sweep)
+			}
+		case *Do:
+			markReached(p)
+			if p.Expr != nil {
+				p.Expr.Walk(DepthFirst, nil, w.sweep)
+			}
+			if p.Body != nil {
+				p.Body.Walk(DepthFirst, nil, w.sweep)
+			}
+		case *For:
+			markReached(p)
+			if p.Expr1 != nil {
+				p.Expr1.Walk(DepthFirst, nil, w.sweep)
+			}
+			if p.Expr2 != nil {
+				p.Expr2.Walk(DepthFirst, nil, w.sweep)
+			}
+			if p.Expr3 != nil {
+				p.Expr3.Walk(DepthFirst, nil, w.sweep)
+			}
+			if p.Body != nil {
+				p.Body.Walk(DepthFirst, nil, w.sweep)
+			}
+		default:
+			return
+		}
+		cur = parent
+	}
 }

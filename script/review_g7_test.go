@@ -86,7 +86,6 @@ default { state_entry() { jump L; llOwnerSay("a"); @L; live(); } }
 // leaving a dangling `jump L;`.  Under the suite's forced verify-output this
 // surfaces as an internal re-parse error; the CLI (no verify-output) exits 0.
 func TestReviewG7_JumpToUnbracedIfLabelOptimized(t *testing.T) {
-	t.Skip("CONFIRMED G7.4.1: Sweep drops `if (n) @L;` and the code after it; optimized output is a dangling `jump L;`")
 	for _, kw := range []string{"if", "while"} {
 		src := fmt.Sprintf(`helper() { llOwnerSay("helper"); }
 default { state_entry() {

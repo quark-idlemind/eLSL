@@ -72,7 +72,7 @@ NAME:	for expression
 INPUT:
 	foo() {
 		for (0) llOwnerSay("");
-		for (1; 0; 2) llOWnerSay("");
+		for (1; 0; 2) llOwnerSay("");
 	}
 	default { state_entry() { foo(); } }
 OUTPUT:

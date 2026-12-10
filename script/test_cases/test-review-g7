@@ -75,7 +75,6 @@ INPUT:
 	}}
 RESULT:
 	helper
-SKIP:	review G7.4 jump to unbraced if-body label keeps following code
 
 NAME:	review G7.4 jump to unbraced while-body label keeps following code
 INPUT:
@@ -89,7 +88,6 @@ INPUT:
 	}}
 RESULT:
 	helper
-SKIP:	review G7.4 jump to unbraced while-body label keeps following code
 
 // G7.4.2 -- CONFIRMED.  The printer always braces a body, so `if (n) @L;` is
 // emitted as `if (n) { @ L; }` even under no-optimize, and elslc's own
@@ -108,7 +106,6 @@ INPUT:
 	}}
 RESULT:
 	after
-SKIP:	review G7.4 noopt prints unbraced if label without braces
 
 // G7.5.1 -- CONFIRMED, both directions.  HoistConstants keys floats by float64,
 // so -0.0 and +0.0 share one map entry.  Go updates a float map key on every

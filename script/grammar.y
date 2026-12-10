@@ -1632,10 +1632,6 @@ statement
 	| FOR '(' expressionlist ';' expression ';' expressionlist ')' one_block_statement
 	{
 		setScope(&yyVAL, yylex, yyDollar)
-		if isFalse($5) {
-			$7.Exprs = nil
-			$9 = &EmptyStatement{yy: yyDollar[9]}
-		}
 		$$ = &For{
 			yy:    yyDollar[1],
 			Expr1: $3,

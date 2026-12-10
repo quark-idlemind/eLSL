@@ -353,11 +353,68 @@ func Sweep(n Node) {
 			for i, s := range b.Statements {
 				if lbl, ok := s.(*Label); ok && lbl.Name == t.Name {
 					SweepBlock(b, i)
+					if b.braceless {
+						sweepUnbracedExit(b)
+					}
 					return
 				}
 			}
 		}
 		t.yy.Errorf(E7024, "Unable to find jump target %s", t.Name)
+	}
+}
+
+// sweepUnbracedExit propagates reachability out of a parser-synthesized
+// braceless block entered via jump (e.g. `jump L; if (n) @L; after();`).
+// It marks each enclosing braceless block and compound statement reached,
+// sweeps header/loop expressions that remain in the emitted code or run on
+// the back edge, and resumes sweeping after the construct in the enclosing
+// non-braceless block.
+func sweepUnbracedExit(b *Block) {
+	var cur Node = b
+	for {
+		if blk, ok := cur.(*Block); ok {
+			if !blk.braceless {
+				return
+			}
+			markReached(blk)
+		}
+		parent := cur.Parent()
+		if parent == nil {
+			return
+		}
+		switch p := parent.(type) {
+		case *Block:
+			for j, st := range p.Statements {
+				if Node(st) == cur {
+					SweepBlock(p, j+1)
+					break
+				}
+			}
+			if !p.braceless {
+				return
+			}
+		case *If:
+			markReached(p)
+			SweepExpr(p.Expr)
+		case *While:
+			markReached(p)
+			SweepExpr(p.Expr)
+			Sweep(p.Body)
+		case *Do:
+			markReached(p)
+			SweepExpr(p.Expr)
+			Sweep(p.Body)
+		case *For:
+			markReached(p)
+			SweepExpr(p.Expr1)
+			SweepExpr(p.Expr2)
+			SweepExpr(p.Expr3)
+			Sweep(p.Body)
+		default:
+			return
+		}
+		cur = parent
 	}
 }
 

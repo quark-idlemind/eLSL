@@ -320,7 +320,50 @@ func getBlock(n Node) *Block {
 		return nil
 	}
 }
+
+// IsBraceless reports whether this *Block was synthesized by the parser for a
+// braceless control-flow body (no user-written braces, so no nested scope).
+func (b *Block) IsBraceless() bool { return b != nil && b.braceless }
+
+// hasUnscopedLabel reports whether n contains a *Label in the same scope as n
+// (i.e. not separated by a user-written braced block).  A jump from the
+// enclosing scope can legally target such a label, so passes must not delete
+// the enclosing construct or wrap it in braces that would introduce a new scope.
+func hasUnscopedLabel(n Node) bool {
+	if n == nil {
+		return false
+	}
+	switch t := n.(type) {
+	case *Label:
+		return true
+	case *Block:
+		if !t.braceless {
+			return false
+		}
+		for _, s := range t.Statements {
+			if hasUnscopedLabel(s) {
+				return true
+			}
+		}
+	case *If:
+		return hasUnscopedLabel(t.Body) || hasUnscopedLabel(t.Else)
+	case *While:
+		return hasUnscopedLabel(t.Body)
+	case *For:
+		return hasUnscopedLabel(t.Body)
+	case *Do:
+		return hasUnscopedLabel(t.Body)
+	}
+	return false
+}
+
 func (b *Block) String() string {
+	// A parser-synthesized braceless body holding an unscoped label (such as
+	// `if (n) @L;`) must NOT be wrapped in braces: braces introduce a nested
+	// scope in SL and break jumps to @L from the enclosing block.
+	if b.braceless && len(b.Statements) == 1 && hasUnscopedLabel(b.Statements[0]) {
+		return fmt.Sprintf("%v", b.Statements[0])
+	}
 	// The brace lines carry this block's own provenance (its enclosing function
 	// and the source line of its "{"), captured before getBlock may unwrap to an
 	// inner block.  This is correct for inlined bodies too: the cloned block

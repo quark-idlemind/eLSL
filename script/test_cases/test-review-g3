@@ -262,7 +262,6 @@ OUTPUT:
 	        }
 	    }
 	}
-SKIP:	review G3.16.1 pretty-print keeps a for loop with a false condition
 
 NAME:	review G3.16.1 no-optimize keeps a for loop with a false condition
 INPUT:
@@ -276,7 +275,6 @@ OUTPUT:
 	        }
 	    }
 	}
-SKIP:	review G3.16.1 no-optimize keeps a for loop with a false condition
 
 // G3.16.2 -- REFUTED as described.  `jump L; for (; 0; ) { @L; ... }` does
 // fail with E3016, but not because the body was discarded: eLSL refuses a jump
@@ -306,7 +304,6 @@ INPUT:
 	default { state_entry() { jump L; for (; 0; ) @L; llOwnerSay("hi"); } }
 RESULT:
 	hi
-SKIP:	review G3.16.2 jump to an unbraced label in a for with a false condition
 
 // G3.16.3 -- CONFIRMED.  Errors in a for(;0;) body or step are never checked:
 // the same body under while (0) reports E2004.
@@ -315,14 +312,12 @@ INPUT:
 	default { state_entry() { for (; 0; ) { integer x = "bad"; } } }
 ERROR:
 	E2004
-SKIP:	review G3.16.3 type error in a for body with a false condition
 
 NAME:	review G3.16.3 undefined call in a for step with a false condition
 INPUT:
 	default { state_entry() { for (; 0; undefinedFn()) { } } }
 ERROR:
 	undefinedFn
-SKIP:	review G3.16.3 undefined call in a for step with a false condition
 
 NAME:	review G3.16.3 control type error in a while body with a false condition
 INPUT:
