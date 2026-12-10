@@ -4833,7 +4833,7 @@ yydefault:
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			for _, e := range yyDollar[2].exprlist.Exprs {
-				if e.GetType() == LIST {
+				if e != nil && e.GetType() == LIST {
 					yyDollar[2].Errorf(E0016, "lists must not contain lists")
 					break
 				}
@@ -4920,6 +4920,7 @@ yydefault:
 					}
 				}
 				yyDollar[1].Errorf(E0017, "invalid type %v in %s.%s\n", lval.Type, yyDollar[1].nanName(yyDollar[1].sval, lval.Source), yyDollar[3].sval)
+				yyVAL.expression = lval
 			case VECTOR:
 				switch yyDollar[3].sval {
 				case "x", "y", "z":
@@ -4975,7 +4976,7 @@ yydefault:
 		}
 	case 293:
 		yyDollar = yyS[yypt-6 : yypt+1]
-//line grammar.y:3532
+//line grammar.y:3533
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			// StructName is left empty and resolved after parsing by
@@ -4990,7 +4991,7 @@ yydefault:
 		}
 	case 294:
 		yyDollar = yyS[yypt-8 : yypt+1]
-//line grammar.y:3545
+//line grammar.y:3546
 		{
 			// arr[i].Field.component -- a vector or rotation COMPONENT of a
 			// struct ARRAY field.  There is nothing ambiguous to resolve here,
@@ -5029,7 +5030,7 @@ yydefault:
 		}
 	case 295:
 		yyDollar = yyS[yypt-5 : yypt+1]
-//line grammar.y:3582
+//line grammar.y:3583
 		{
 			// A.B.C resolves the leftmost pair first: A.B is a stencil-instance
 			// member (one flat identifier), .C is then a vector/rotation
@@ -5052,7 +5053,7 @@ yydefault:
 		}
 	case 296:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:3606
+//line grammar.y:3607
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL = yyDollar[1]
@@ -5060,7 +5061,7 @@ yydefault:
 		}
 	case 297:
 		yyDollar = yyS[yypt-1 : yypt+1]
-//line grammar.y:3612
+//line grammar.y:3613
 		{
 			// A stencil member (".Chan").  The lexer only produces this token
 			// inside a $stencil declaration, so ordinary code never sees it;
@@ -5071,7 +5072,7 @@ yydefault:
 		}
 	case 298:
 		yyDollar = yyS[yypt-2 : yypt+1]
-//line grammar.y:3624
+//line grammar.y:3625
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL = yyDollar[2]
@@ -5079,7 +5080,7 @@ yydefault:
 		}
 	case 299:
 		yyDollar = yyS[yypt-3 : yypt+1]
-//line grammar.y:3630
+//line grammar.y:3631
 		{
 			setScope(&yyVAL, yylex, yyDollar)
 			yyVAL = yyDollar[2]

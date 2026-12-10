@@ -239,7 +239,6 @@ INPUT:
 	default { state_entry() { list L; list M = [L.foo]; llOwnerSay((string)M); } }
 ERROR:
 	E0017
-SKIP:	review G3.15 field of a plain list inside a list literal
 
 NAME:	review G3.15 global field of a plain list inside a list literal
 INPUT:
@@ -248,7 +247,6 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)M); } }
 ERROR:
 	E0017
-SKIP:	review G3.15 global field of a plain list inside a list literal
 
 // G3.16.1 -- CONFIRMED.  for(;0;) loses its step and body at PARSE time, so
 // --pp (which must print its input) and --noopt both print `for (; 0; ) { ; }`.

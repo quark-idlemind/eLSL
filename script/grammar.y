@@ -3385,7 +3385,7 @@ list_initializer
 	{
 		setScope(&yyVAL, yylex, yyDollar)
 		for _, e := range $2.Exprs {
-			if e.GetType() == LIST {
+			if e != nil && e.GetType() == LIST {
 				yyDollar[2].Errorf(E0016, "lists must not contain lists")
 				break
 			}
@@ -3475,6 +3475,7 @@ lvalue
 				}
 			}
 			yyDollar[1].Errorf(E0017, "invalid type %v in %s.%s\n", lval.Type, yyDollar[1].nanName($1, lval.Source), $3)
+			$$ = lval
 		case VECTOR:
 			switch $3 {
 			case "x", "y", "z":
