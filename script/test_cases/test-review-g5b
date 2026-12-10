@@ -375,7 +375,6 @@ INPUT:
 	}
 RESULT:
 	6,99.000000
-SKIP:	review G5.26 single-use temp not moved past v.x = ...
 
 // G5.26.2 CONFIRMED.  The same past `v.x++` (optimized prints 7).
 NAME:	review G5.26 single-use temp not moved past v.x++
@@ -390,7 +389,6 @@ INPUT:
 	}
 RESULT:
 	6,6.000000
-SKIP:	review G5.26 single-use temp not moved past v.x++
 
 // G5.26.3 CONFIRMED.  The same past `v.x += 50.0` (optimized prints 56).
 NAME:	review G5.26 single-use temp not moved past v.x += ...
@@ -405,4 +403,3 @@ INPUT:
 	}
 RESULT:
 	6,55.000000
-SKIP:	review G5.26 single-use temp not moved past v.x += ...

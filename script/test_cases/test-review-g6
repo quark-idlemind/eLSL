@@ -116,7 +116,6 @@ INPUT:
 	}
 RESULT:
 	1.000000,2.000000
-SKIP:	review G6.3.1 local vector component postfix keeps the vector
 
 // G6.3.2 -- CONFIRMED.  Same through FoldGlobalWriteChains: global g elided.
 NAME:	review G6.3.2 global vector component postfix keeps the global
@@ -127,7 +126,6 @@ INPUT:
 RESULT:
 	1.000000,2.000000,1.000000
 	2.000000,2.000000,2.000000
-SKIP:	review G6.3.2 global vector component postfix keeps the global
 
 // G6.3.3 -- CONFIRMED.  tryFoldNonConstList moves [v.x] past `v.x++`.
 NAME:	review G6.3.3 list of a component is not moved past a component increment
@@ -142,7 +140,6 @@ INPUT:
 	}
 RESULT:
 	1.000000,2.000000
-SKIP:	review G6.3.3 list of a component is not moved past a component increment
 
 // G6.3.3 (prefix and decrement forms) -- CONFIRMED.
 NAME:	review G6.3.3 list of a component is not moved past --v.x
@@ -157,7 +154,6 @@ INPUT:
 	}
 RESULT:
 	1.000000,0.000000
-SKIP:	review G6.3.3 list of a component is not moved past --v.x
 
 // G6.4.1 -- CONFIRMED.  tryFoldNonConstList gates only on hasSideEffect, so a
 // state-reading builtin is moved past a state-writing one.

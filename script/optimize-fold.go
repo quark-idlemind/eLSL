@@ -496,8 +496,9 @@ func stmtHasGlobalWritingCall(n Node) bool {
 	return found
 }
 
-// foldStmtWritesUID reports whether stmt contains a write to uid.
-// Used to detect dep modifications between a list declaration and its read.
+// foldStmtWritesUID reports whether stmt contains a write to uid,
+// including vector/rotation component assignments and increments/decrements.
+// Used to detect dep modifications between a declaration and its read.
 func foldStmtWritesUID(stmt Node, uid UniqueID) bool {
 	found := false
 	stmt.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
@@ -507,27 +508,21 @@ func foldStmtWritesUID(stmt Node, uid UniqueID) bool {
 		switch t := n.(type) {
 		case *Binop:
 			if assignment[t.Op] {
-				if lv, ok := t.Left.(*LValue); ok && lv.Source != nil && lv.Source.Uid == uid {
+				if wuid, ok := writeTargetUID(t.Left); ok && wuid == uid {
 					found = true
 					return false
-				}
-				if b, ok := t.Left.(*Binop); ok && b.Op == '.' {
-					if lv, ok2 := b.Left.(*LValue); ok2 && lv.Source != nil && lv.Source.Uid == uid {
-						found = true
-						return false
-					}
 				}
 			}
 		case *Prefix:
 			if t.Op == INC_OP || t.Op == DEC_OP {
-				if lv, ok := t.Right.(*LValue); ok && lv.Source != nil && lv.Source.Uid == uid {
+				if wuid, ok := writeTargetUID(t.Right); ok && wuid == uid {
 					found = true
 					return false
 				}
 			}
 		case *Postfix:
 			if t.Op == INC_OP || t.Op == DEC_OP {
-				if lv, ok := t.Left.(*LValue); ok && lv.Source != nil && lv.Source.Uid == uid {
+				if wuid, ok := writeTargetUID(t.Left); ok && wuid == uid {
 					found = true
 					return false
 				}

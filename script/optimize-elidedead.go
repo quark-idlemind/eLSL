@@ -226,25 +226,50 @@ func elideOneDeadInit(body *Block, declI int, vd *VariableDecl, src *Source, dec
 	return false
 }
 
+// writeTargetUID returns the UniqueID of the variable mutated by a write
+// target expression: either a direct *LValue (`x`) or a vector/rotation
+// component expression (`v.x`).  Used by both collectWriteTargets and
+// foldStmtWritesUID so every write-tracking pass treats component assignments
+// and component increments/decrements uniformly as writes to the base variable.
+func writeTargetUID(expr Expression) (UniqueID, bool) {
+	switch t := unwrapExpr(expr).(type) {
+	case *LValue:
+		if t.Source != nil {
+			return t.Source.Uid, true
+		}
+	case *Binop:
+		if t.Op == '.' {
+			if lv, ok := unwrapExpr(t.Left).(*LValue); ok && lv.Source != nil {
+				return lv.Source.Uid, true
+			}
+		}
+	}
+	return UniqueID{}, false
+}
+
 // collectWriteTargets records all variables written anywhere inside n into
-// the written map.  This covers writes inside nested blocks, loops, etc.
+// the written map.  This covers writes inside nested blocks, loops, etc.,
+// including vector/rotation component writes (`v.x = ...`, `v.x += ...`,
+// `v.x++`, `++v.x`).
 func collectWriteTargets(n Node, written map[UniqueID]bool) {
 	n.Walk(SelfFirst, nil, func(inner Node, _ []Node, _ int) bool {
 		switch t := inner.(type) {
 		case *Binop:
 			if assignment[t.Op] {
-				if lv, ok := t.Left.(*LValue); ok && lv.Source != nil {
-					written[lv.Source.Uid] = true
+				if uid, ok := writeTargetUID(t.Left); ok {
+					written[uid] = true
 				}
 			}
 		case *Postfix:
-			if lv, ok := t.Left.(*LValue); ok && lv.Source != nil {
-				written[lv.Source.Uid] = true
+			if t.Op == INC_OP || t.Op == DEC_OP {
+				if uid, ok := writeTargetUID(t.Left); ok {
+					written[uid] = true
+				}
 			}
 		case *Prefix:
 			if t.Op == INC_OP || t.Op == DEC_OP {
-				if lv, ok := t.Right.(*LValue); ok && lv.Source != nil {
-					written[lv.Source.Uid] = true
+				if uid, ok := writeTargetUID(t.Right); ok {
+					written[uid] = true
 				}
 			}
 		}

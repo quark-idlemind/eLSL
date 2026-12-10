@@ -6166,3 +6166,19 @@ One removal cascades, and is worth reading as a reminder that these passes
 compose: `Funky Boots/Config` loses a trailing `n = llStringLength(config);`,
 which makes `n` write-once with a constant, which lets propagation fold 64 and
 63 into the loop below it and take the declaration with it.
+
+## 36. Vector and rotation component writes mutate the base variable (G5.26, G6.3, G7.2)
+
+In LSL, a vector or rotation component expression (`v.x`) is an assignable
+lvalue: `v.x = e`, `v.x += e`, `v.x++`, and `++v.x` all mutate the base
+variable `v`. Any pass that tracks variable writes -- `collectWriteTargets`
+(used by `ElideDeadInits` and `SubstituteSingleUseTemps`) and
+`foldStmtWritesUID` (used by `FoldWriteChains`, `FoldGlobalWriteChains`, and
+`tryFoldNonConstList`) -- must record `v`'s UID for both direct `*LValue`
+targets and `Binop('.', *LValue, _)` targets across assignments, prefix
+`++`/`--`, and postfix `++`/`--`.
+
+Both helpers now share `writeTargetUID` so they cannot drift. Missing any of
+those shapes either moves a read of `v.x` across a mutation (silent wrong
+value) or elides `v`'s declaration while `v.x++` remains (invalid LSL).
+
