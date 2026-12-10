@@ -510,7 +510,6 @@ default { state_entry() { llOwnerSay("x"); } }
 // G4.6.1: an event handler marked `%` whose body is empty prints as nothing,
 // but slTypeReg still registers its parameter types.
 func TestReviewG1G4_G4_6_1_ElidedEventParamsCounted(t *testing.T) {
-	t.Skip("CONFIRMED G4.6.1 (events only): `%listen(integer c, string n, key id, string m) {}` adds 48 to slTypeReg though it emits nothing; unreachable from codesize (standard mode)")
 	with := g1g4MustParse(t, "default {\n state_entry() { llOwnerSay(\"x\"); }\n %listen(integer c, string n, key id, string m) { }\n}\n", "no-optimize")
 	without := g1g4MustParse(t, "default {\n state_entry() { llOwnerSay(\"x\"); }\n}\n", "no-optimize")
 	if a, b := with.slTypeReg(nil), without.slTypeReg(nil); a != b {
@@ -520,7 +519,6 @@ func TestReviewG1G4_G4_6_1_ElidedEventParamsCounted(t *testing.T) {
 
 // G4.6.1: an unused $const list is walked by slAbsExtras's list-literal scan.
 func TestReviewG1G4_G4_6_1_ConstListCounted(t *testing.T) {
-	t.Skip("CONFIRMED G4.6.1 ($const only): an unused `$const L = [1, 2];` adds 65 to slAbsExtras under eLSL no-optimize; 0 once optimized, and unreachable from codesize (standard mode)")
 	with := g1g4MustParse(t, "$const L = [1, 2];\ndefault { state_entry() { llOwnerSay(\"x\"); } }\n", "no-optimize")
 	without := g1g4MustParse(t, "default { state_entry() { llOwnerSay(\"x\"); } }\n", "no-optimize")
 	if a, b := with.slAbsExtras(), without.slAbsExtras(); a != b {
