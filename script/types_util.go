@@ -583,6 +583,10 @@ func toFloat(e Expression) Expression {
 func globalEval(e Expression) Expression {
 	switch t := e.(type) {
 	case *List:
+		// Evaluate every element before writing any back: a list that fails
+		// part way must be left as it was, not with its earlier elements
+		// already rewritten (G2.7.2).
+		exprs := make([]Expression, len(t.Exprs))
 		for i, v := range t.Exprs {
 			ne := globalEval(v)
 			if ne == nil {
@@ -591,8 +595,9 @@ func globalEval(e Expression) Expression {
 			if _, ok := ne.(*List); ok {
 				return nil
 			}
-			t.Exprs[i] = ne
+			exprs[i] = ne
 		}
+		t.Exprs = exprs
 		return t
 	case *Vector:
 		v := &Vector{
@@ -686,7 +691,13 @@ func globalEval(e Expression) Expression {
 		}
 		return nil
 	case *VariableDecl:
-		return t.Value
+		// A copy: the caller places the result in the tree, and one node may
+		// have only one parent (G2.7.1).  Not evaluated, which is what keeps
+		// a cyclic pair of globals from recursing (G2.7.3).
+		if t.Value == nil {
+			return nil
+		}
+		return t.Value.Clone().(Expression)
 	case *Binop:
 		left := globalEval(t.Left)
 		right := globalEval(t.Right)
@@ -983,7 +994,13 @@ func constEval(e Expression) Expression {
 	case *List:
 		return foldContainer(t.yy, t.Exprs, LIST)
 	case *VariableDecl:
-		return t.Value
+		// A copy: the caller places the result in the tree, and one node may
+		// have only one parent (G2.7.1).  Not evaluated, which is what keeps
+		// a cyclic pair of globals from recursing (G2.7.3).
+		if t.Value == nil {
+			return nil
+		}
+		return t.Value.Clone().(Expression)
 	case *Binop:
 		// Special case: constant vector/quaternion field access, e.g. <1,2,3>.x
 		// The right side is an *LValue field name, not a constant, so handle

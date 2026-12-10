@@ -292,7 +292,6 @@ func TestReviewG2_7_0_GlobalEvalHasNoProductionCaller(t *testing.T) {
 }
 
 func TestReviewG2_7_1_GlobalEvalVariableDeclClones(t *testing.T) {
-	t.Skip("CONFIRMED G2.7.1 (latent, no production caller): globalEval(*VariableDecl) returns the decl's own Value node")
 	lex := g2Lex(t, "integer a = 5;\ndefault { state_entry() { } }\n")
 	var vd *VariableDecl
 	lex.script.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
@@ -310,7 +309,6 @@ func TestReviewG2_7_1_GlobalEvalVariableDeclClones(t *testing.T) {
 }
 
 func TestReviewG2_7_2_GlobalEvalListNoPartialMutation(t *testing.T) {
-	t.Skip("CONFIRMED G2.7.2 (latent, no production caller): a failing *List eval leaves earlier elements rewritten in place")
 	first := &CompoundExpression{Expr: &IntConstant{Val: 1}}
 	l := &List{Exprs: []Expression{first, &Call{Name: "f"}}}
 	if got := globalEval(l); got != nil {
