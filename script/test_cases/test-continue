@@ -188,6 +188,8 @@ OUTPUT:
 	    }
 	}
 
+// foo(0) never returns: i stays 0 < 10 and the body writes nothing, so the
+// loop (and the call) must be kept (CodeReview G2.2.1).
 NAME:	continue with single-statement while body
 INPUT:
 	foo(integer i) {
@@ -196,8 +198,13 @@ INPUT:
 	}
 	default { state_entry() { foo(0); } }
 OUTPUT:
+	foo(integer i) {
+		while (i < 10) {
+		}
+	}
 	default {
 		state_entry() {
+			foo(0);
 		}
 	}
 

@@ -120,7 +120,6 @@ func TestReviewG2_7_4_OpenSliceBoundsAreNeverNil(t *testing.T) {
 // G2.2: hasSideEffect.
 
 func TestReviewG2_2_1_NonConstantLoopIsNotElided(t *testing.T) {
-	t.Skip("CONFIRMED G2.2.1: spin(x){while(x){}} is classed NoSideEffect and the call is deleted")
 	_, out := g2Compile(t, `spin(integer x) { while (x) {} }
 default { state_entry() { spin((integer)llGetObjectName()); llOwnerSay("done"); } }`)
 	if !strings.Contains(out, "while") {

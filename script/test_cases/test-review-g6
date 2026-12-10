@@ -66,7 +66,6 @@ OUTPUT:
 	        llOwnerSay("after");
 	    }
 	}
-SKIP:	review G6.1.2 call to a possibly non-terminating function is kept
 
 // G6.2.1 -- CONFIRMED.  globalConstResolver.eval returns the integer constant
 // for `float b = a;` before foldFloatBoundary narrows it, so `c = b + 1.0`

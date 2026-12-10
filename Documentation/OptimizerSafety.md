@@ -3788,12 +3788,21 @@ product, `v / r` the quaternion quotient).
 deleted and the script ran past a point it could never have reached.  A loop
 whose condition is a constant true -- or, for `for`, absent -- now answers yes.
 
-The rule is deliberately narrow, and the narrowness costs nothing: any loop
-body containing a `break`, `return`, `jump` or a state change already makes
-`hasSideEffect` answer yes on that node alone, so the ONLY loops this newly
-marks are the ones with no way out.  "Constant-true condition" and "provably
-non-terminating" name the same set here.  Widening it to "any loop" would make
-every pure function that happens to contain one impure, for nothing.
+So does a loop whose condition is not constant at all but calls nothing
+(`loopMaySpin`, CodeReview G2.2.1 / G6.1.2).  `spin(integer x) { while (x) { } }`
+was classed pure and `spin(n);` deleted, yet with `x` non-zero it never
+returns.  The argument is the same as for a constant true: any loop body
+containing an assignment, a declaration, a `break`, `return`, `jump` or a
+state change already makes `hasSideEffect` answer yes on that node alone, so
+a loop that reaches this test has a body that writes nothing.  A condition
+that calls nothing reads only variables, which that body cannot change, so it
+is either false on entry (the loop does nothing) or true forever.  A constant
+false condition is still effect-free.
+
+The rule stays narrow on purpose.  A condition that CALLS something may see a
+new value on its next test, so it is not provably infinite and is left to the
+paragraph below.  Widening it to "any loop" would make every pure function
+that happens to contain one impure, for nothing.
 
 **What is deliberately NOT modelled, and why.**  A busy-wait --
 `spin() { while (llGetTime() < 5.0) { } }` -- is still deleted.  It does

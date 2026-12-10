@@ -1643,17 +1643,17 @@ func hasSideEffect(n Node) bool {
 			// Unary -, !, ~, + carry no effect themselves but their operand
 			// can (e.g. -bump()): descend.
 		case *While:
-			if isTrue(t.Expr) {
+			if loopMaySpin(t.Expr) {
 				found = true
 				return false
 			}
 		case *Do:
-			if isTrue(t.Expr) {
+			if loopMaySpin(t.Expr) {
 				found = true
 				return false
 			}
 		case *For:
-			if t.Expr2 == nil || isTrue(t.Expr2) {
+			if loopMaySpin(t.Expr2) {
 				found = true
 				return false
 			}
@@ -1661,6 +1661,28 @@ func hasSideEffect(n Node) bool {
 		return true
 	})
 	return found
+}
+
+// loopMaySpin reports whether a loop with this condition can be provably
+// non-terminating once entered.  hasSideEffect only asks when the loop itself
+// has not already shown an effect, and any effect in the body (an assignment,
+// a declaration, a break, return or jump) is reported on its own, so the body
+// cannot change what the condition reads.  A condition that is absent or a
+// constant true never exits; a constant false never enters.  Any other
+// condition that calls nothing reads only variables the body cannot write, so
+// if it is true on entry it is true forever: `while (x) { }` either does
+// nothing or spins, and deleting it can turn a hang into a script that runs on.
+// A condition that calls something -- the busy-wait `llGetTime() < 5.0` -- may
+// see a different value on the next test, so it is not provably infinite and
+// stays droppable (see Documentation/OptimizerSafety.md section 16).
+func loopMaySpin(cond Expression) bool {
+	if cond == nil || isTrue(cond) {
+		return true
+	}
+	if isFalse(cond) {
+		return false
+	}
+	return !containsCall(cond)
 }
 
 // divMayFault reports whether evaluating this binop can itself stop the
