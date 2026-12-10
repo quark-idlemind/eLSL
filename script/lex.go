@@ -1671,11 +1671,20 @@ func (x *yyLex) getFormatted(lit bool, start int, startData []byte) (whole *toke
 			depth := 1
 			var p part
 			start := x.i - 2
+			startData := x.data
 		loop:
 			for {
 				t := x.nextToken1()
 				if t == nil {
-					errString = fmt.Sprintf("unclosed format string: %q", x.data[start:x.i])
+					var frag []byte
+					if start >= 0 && start <= len(startData) {
+						if len(startData) > 0 && len(x.data) > 0 && &startData[0] == &x.data[0] && x.i >= start && x.i <= len(x.data) {
+							frag = x.data[start:x.i]
+						} else {
+							frag = startData[start:]
+						}
+					}
+					errString = fmt.Sprintf("unclosed format string: %q", frag)
 					return
 				}
 				switch t.kind {

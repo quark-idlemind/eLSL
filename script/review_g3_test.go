@@ -268,7 +268,6 @@ func TestReviewG3_6_2_LineCommentAtEOFInNewlineMode(t *testing.T) {
 // shorter outer buffer must report an error, not panic slicing the wrong
 // buffer.
 func TestReviewG3_7_UnclosedFormatAcrossDefineNoPanic(t *testing.T) {
-	t.Skip(`CONFIRMED G3.7: unclosed %{ in a -D define panics, slice bounds out of range [50:2]`)
 	val := `%"` + strings.Repeat("a", 48) + `%{`
 	_, errs, p := g3Compile(t, "fmt.lsl", "M\n", func(lp *LSLParse) {
 		lp.Defines = []Define{{Name: "M", Value: val}}
@@ -285,7 +284,6 @@ func TestReviewG3_7_UnclosedFormatAcrossDefineNoPanic(t *testing.T) {
 // buffer with an index from the define's buffer, so it quotes text that is
 // not the format string at all.
 func TestReviewG3_7_UnclosedFormatMessageQuotesTheLiteral(t *testing.T) {
-	t.Skip(`CONFIRMED G3.7 (in-file #define): the message slices the outer buffer and quotes "\nM\n"`)
 	src := "#define M %\"" + strings.Repeat("a", 70) + "%{\nM\n"
 	_, errs, p := g3Compile(t, "fmt.lsl", src, nil)
 	if p != nil {
