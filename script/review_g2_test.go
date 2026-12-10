@@ -128,14 +128,12 @@ default { state_entry() { spin((integer)llGetObjectName()); llOwnerSay("done"); 
 }
 
 func TestReviewG2_2_2_UnresolvedCallIsASideEffect(t *testing.T) {
-	t.Skip("CONFIRMED G2.2.2 (latent): hasSideEffect(Call with nil Source) is false; CheckSources errors E7011 before any reachable case")
 	if !hasSideEffect(&Call{Name: "llSay", Parameters: []Expression{&IntConstant{Val: 0}, &StringConstant{Val: "x"}}}) {
 		t.Error("hasSideEffect(unresolved llSay(...)) = false, want true")
 	}
 }
 
 func TestReviewG2_2_3_ContinueIsASideEffect(t *testing.T) {
-	t.Skip("CONFIRMED G2.2.3 (latent): hasSideEffect(*Continue) is false; FixContinues lowers it to *Jump before any optimizer caller")
 	if !hasSideEffect(&Continue{}) {
 		t.Error("hasSideEffect(*Continue) = false, want true (like *Break)")
 	}

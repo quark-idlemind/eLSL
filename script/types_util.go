@@ -1626,7 +1626,12 @@ func sideEffectOf(n Node, unknownIsEffect bool) bool {
 				return false
 			}
 			if t.Source == nil {
-				return true // descend into arguments
+				// A call whose callee is not known cannot be shown to
+				// be pure.  CheckSources refuses an unresolved call, so
+				// this is the conservative answer for a node a pass
+				// built without one, not a verdict on real code (G2.2.2).
+				found = true
+				return false
 			}
 			switch t.Source.SideEffect {
 			case NoSideEffect:
@@ -1636,7 +1641,7 @@ func sideEffectOf(n Node, unknownIsEffect bool) bool {
 				found = true
 			}
 			return !found
-		case *Return, *SwitchState, *Break, *Jump, *IReturn, *Variable, *VariableDecl, *Label:
+		case *Return, *SwitchState, *Break, *Continue, *Jump, *IReturn, *Variable, *VariableDecl, *Label:
 			found = true
 			return false
 		case *Binop:
