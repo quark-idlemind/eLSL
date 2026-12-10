@@ -1858,21 +1858,97 @@ func (x *yyLex) get() (r int) {
 	// blank line right before a directive swallowed that directive's '#' and
 	// the toss ran on past it (dropping a nested #if but honoring its #endif,
 	// which then closed the wrong region).
+	//
+	// A '#' inside a comment is not a directive, here any more than in active
+	// text (CodeReview G3.13): an `#endif` on its own line inside /* */ used to
+	// end the region early.  So block and line comments are skipped, and so
+	// are string and character literals, so that a "/*" or "//" inside one
+	// does not open a comment.  A character literal cannot span a line, so a
+	// stray apostrophe stops at the newline rather than hiding the rest of
+	// the region.
 	atBOL := true
+	var quote int
 	for {
-		switch b := x._get(); b {
-		case 0:
+		b := x._get()
+		if b == 0 {
 			return 0
+		}
+		if quote != 0 {
+			switch {
+			case b == '\\':
+				if x._get() == 0 {
+					return 0
+				}
+			case b == quote:
+				quote = 0
+			case b == '\n' && quote == '\'':
+				quote = 0
+				atBOL = true
+			}
+			continue
+		}
+		switch b {
 		case '\n':
 			atBOL = true
 		case '#':
 			if atBOL {
 				return '#'
 			}
+		case '/':
+			atBOL = false
+			switch x._get() {
+			case 0:
+				return 0
+			case '*':
+				if !x.tossBlockComment() {
+					return 0
+				}
+			case '/':
+				for {
+					c := x._get()
+					if c == 0 {
+						return 0
+					}
+					if c == '\n' {
+						atBOL = true
+						break
+					}
+				}
+			default:
+				x.unget()
+			}
+		case '"', '\'':
+			atBOL = false
+			quote = b
 		default:
 			atBOL = false
 		}
 	}
+}
+
+// tossBlockComment skips the rest of a /* */ comment in an inactive #if
+// region, returning false at the end of the input.
+func (x *yyLex) tossBlockComment() bool {
+	for {
+		switch x._get() {
+		case 0:
+			return false
+		case '*':
+			if x.peekRaw() == '/' {
+				x._get()
+				return true
+			}
+		}
+	}
+}
+
+// peekRaw is peek without the #if toss filter.
+func (x *yyLex) peekRaw() int {
+	b := x._get()
+	if b != 0 {
+		x.unget()
+	}
+	return b
 }
 
 // settle advances past any input frames that have been fully consumed so that
@@ -3094,8 +3170,12 @@ func (x *yyLex) cpp() {
 			x.pragma(pragma)
 		}
 	case "path":
+		// The argument must be a quoted string.  The empty one, `#path ""`,
+		// is allowed: lineTag writes `#path %q` of a node's file, which may be
+		// empty.  An unquoted argument used to clear the file name silently,
+		// the check having been disabled with `&& false` (CodeReview G3.13).
 		name, _ := getQuotedWord(line)
-		if name == "" && false {
+		if name == "" && !bytes.HasPrefix(line, []byte(`""`)) {
 			x.Errorf(E6003, "invalid #path %s", string(line))
 			return
 		}

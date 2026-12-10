@@ -190,7 +190,6 @@ INPUT:
 	default { state_entry() { llOwnerSay("ok"); } }
 ERROR:
 	invalid #path
-SKIP:	review G3.13 unquoted path directive argument
 
 // G3.13 -- CONFIRMED.  In a false branch the scanner does not know about
 // /* */, so an #endif inside a block comment ends the branch.  Outside a false
@@ -206,7 +205,28 @@ INPUT:
 	default { state_entry() { llOwnerSay("ok"); } }
 OUTPUT:
 	default { state_entry() { llOwnerSay("ok"); } }
-SKIP:	review G3.13 endif inside a comment in a false branch
+
+// The toss scanner skips comments, so it must also skip string literals and
+// line comments: a "/*" inside either must not open a block comment and hide
+// the #endif that really ends the region.
+NAME:	review G3.13 block-comment opener inside a string or line comment in a false branch
+INPUT:
+	#ifdef UNDEFINED_NAME
+	string s = "/*";
+	// also /* here
+	integer c = '"';
+	#endif
+	default { state_entry() { llOwnerSay("ok"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("ok"); } }
+
+// `#path ""` stays legal: lineTag writes `#path %q` of a node's file.
+NAME:	review G3.13 empty quoted path directive is accepted
+INPUT:
+	#path ""
+	default { state_entry() { llOwnerSay("ok"); } }
+OUTPUT:
+	default { state_entry() { llOwnerSay("ok"); } }
 
 NAME:	review G3.13 control directive inside a comment in a true branch
 INPUT:
