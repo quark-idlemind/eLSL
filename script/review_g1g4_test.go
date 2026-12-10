@@ -322,7 +322,6 @@ func TestReviewG1G4_G1_4_FakeGenStructInComment(t *testing.T) {
 // Runs a COPY of side-effect.sh in a temp dir over modified COPIES of the two
 // lists.
 func TestReviewG1G4_G1_5_SideEffectBlankLine(t *testing.T) {
-	t.Skip("CONFIRMED G1.5: a blank line in NoSideEffect.txt drops every later function from the output, exit 0")
 	dir := t.TempDir()
 	sh, err := os.ReadFile("side-effect.sh")
 	if err != nil {
