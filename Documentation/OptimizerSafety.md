@@ -941,6 +941,11 @@ INTEGER, STRING, KEY, and LIST, where no NaN-like value exists.  (`v.x ==
 v.y` was probed and is unaffected -- field LValues with *different* names
 never match the same-name check.)
 
+"Compared with itself" means the same VARIABLE, decided by `Source` Uid
+(`sameVariable`), not by name: a global and a local or parameter can share a
+name, and `a == a` or `a = a` between two such variables is not an identity.
+An LValue with no `Source` matches nothing (G6.9.1, G6.9.2).
+
 **E4 -- `x + 0 -> x` / `0 + x -> x` fires for FLOAT and loses -0.0.**
 `-0.0 + 0` normalizes to `+0.0` under IEEE 754; dropping the `+ 0` keeps
 `-0.0`.  SL observably distinguishes the two: `llAtan2(0.0, -0.0)` is `pi`

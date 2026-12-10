@@ -103,7 +103,6 @@ func TestReviewG6_1_3_IfRemovalReportsChange(t *testing.T) {
 // G6.9.1: mathStmt must not dereference a nil Source on `x = x + 1` (the
 // no-elide path does not require lv.Source != nil).
 func TestReviewG6_9_1_NilSourceNoPanic(t *testing.T) {
-	t.Skip("CONFIRMED G6.9.1 (latent): mathStmt panics on `x = x + 1` with nil Sources under noElide; no source-level path found that delivers a nil Source")
 	lv := &LValue{Name: "x", Type: INTEGER}
 	rhs := &Binop{Op: '+', Left: &LValue{Name: "x", Type: INTEGER}, Right: &IntConstant{Val: 1}}
 	n := &Binop{Op: '=', Left: lv, Right: rhs}
@@ -122,7 +121,6 @@ func TestReviewG6_9_1_NilSourceNoPanic(t *testing.T) {
 // G6.9.2: the self-assignment / self-compare folds must compare identity
 // (Source), not just the name.
 func TestReviewG6_9_2_NameOnlyIdentity(t *testing.T) {
-	t.Skip("CONFIRMED G6.9.2 (latent): mathBinop folds `a == a`/`a = a` for two different variables named a; no reachable miscompile found: the review's inline global-vs-local scenario is an inliner capture instead (test-review-g6)")
 	s1 := &Source{Name: "a", Type: INTEGER, Uid: UniqueID{Name: "a"}}
 	s2 := &Source{Name: "a", Type: INTEGER, Uid: UniqueID{Name: "a", Param: true}}
 	for _, op := range []int{EQ, '='} {

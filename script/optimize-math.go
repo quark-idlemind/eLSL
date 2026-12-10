@@ -165,6 +165,15 @@ func isGlobalVar(lv *LValue) bool {
 // noElide mirrors the no-elide pragma; when set, the Read > 0 guard on
 // compound-assignment rewrites is lifted because CheckVars will not elide
 // variables in that mode anyway.
+// sameVariable reports whether two LValues name the same variable.  By
+// Source, not by name: a global and a local or parameter can share a name, and
+// `a = a` or `a == a` between them is not a no-op (G6.9.2).  An LValue with no
+// Source cannot be shown to be the same as anything, and the old Uid test
+// dereferenced it (G6.9.1).
+func sameVariable(a, b *LValue) bool {
+	return a.Source != nil && b.Source != nil && a.Source.Uid == b.Source.Uid
+}
+
 func mathStmt(t *AStatement, noElide bool) bool {
 	switch n := t.Node.(type) {
 	case *Postfix:
@@ -203,7 +212,7 @@ func mathStmt(t *AStatement, noElide bool) bool {
 				return false
 			}
 			if rhs, ok := unwrapExpr(n.Right).(*Binop); ok {
-				if rhslv, ok2 := rhs.Left.(*LValue); ok2 && rhslv.Source.Uid == lv.Source.Uid {
+				if rhslv, ok2 := rhs.Left.(*LValue); ok2 && sameVariable(rhslv, lv) {
 					if ic, ok3 := rhs.Right.(*IntConstant); ok3 && ic.Val == 1 {
 						switch rhs.Op {
 						case '+':
@@ -736,7 +745,7 @@ func mathBinop(t *Binop) bool {
 		// a = a  ->  a  (no-op self-assignment)
 		lr, rok := t.Right.(*LValue)
 		ll, lok := t.Left.(*LValue)
-		if rok && lok && lr.Name == ll.Name {
+		if rok && lok && sameVariable(lr, ll) {
 			Replace(t, t.Left)
 			return true
 		}
@@ -744,7 +753,7 @@ func mathBinop(t *Binop) bool {
 	case EQ:
 		lr, rok := t.Right.(*LValue)
 		ll, lok := t.Left.(*LValue)
-		if rok && lok && lr.Name == ll.Name && selfCompareSafe(ll.GetType()) {
+		if rok && lok && sameVariable(lr, ll) && selfCompareSafe(ll.GetType()) {
 			// a == a  ->  1
 			Replace(t, &IntConstant{parent: lr.parent, yy: lr.yy, Val: 1})
 			return true
@@ -779,7 +788,7 @@ func mathBinop(t *Binop) bool {
 	case NEQ:
 		lr, rok := t.Right.(*LValue)
 		ll, lok := t.Left.(*LValue)
-		if rok && lok && lr.Name == ll.Name && selfCompareSafe(ll.GetType()) {
+		if rok && lok && sameVariable(lr, ll) && selfCompareSafe(ll.GetType()) {
 			// a != a  ->  0
 			Replace(t, &IntConstant{parent: lr.parent, yy: lr.yy, Val: 0})
 			return true
