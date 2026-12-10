@@ -740,13 +740,13 @@ func (s *Script) Optimize() {
 	// which hides every scope collision an over-eager transform can create.
 	// No-op unless the verify-output pragma is set; see verifyGenerated.
 	s.verifyGenerated()
+	s.CheckDeprecated()
 	s.ShrinkNames()
 	// Last, on the final tree: shield any state change SL would refuse in the
 	// position it ended up in, then check what is actually about to be emitted
 	// (see ShieldStateChanges and CheckStates).
 	s.ShieldStateChanges()
 	s.CheckStates()
-	s.CheckDeprecated()
 	s.CheckStateAfterCall()
 	reparent(s)
 	// The fourth coarse check, and the last thing that happens to the tree: the

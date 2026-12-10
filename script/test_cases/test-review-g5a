@@ -73,7 +73,6 @@ WARN:
 RESULT:
 	old: a
 	new: b
-SKIP:	review G5.3 $deprecated still warns under shrink-names
 
 // G5.4 returns() treats while/for as returning -- CONFIRMED.
 // `while (x) { return 1; }` can run zero iterations, so the function can fall
