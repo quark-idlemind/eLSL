@@ -1662,6 +1662,10 @@ func (x *yyLex) getFormatted(lit bool, start int, startData []byte) (whole *toke
 				errString = "unterminated string 2"
 				return
 			}
+			if b == '\n' {
+				x.literalLineEnding(&s, true)
+				continue
+			}
 			s.WriteByte(byte(b))
 		case b == mod && x.peek() == '{': // } make % happy
 			x.get()

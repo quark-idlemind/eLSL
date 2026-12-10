@@ -295,7 +295,6 @@ func TestReviewG3_7_UnclosedFormatMessageQuotesTheLiteral(t *testing.T) {
 // "...": SL drops the backslash and keeps the CR.  The plain string and the
 // formatted string must emit the same text.
 func TestReviewG3_8_FormattedEscapedCR(t *testing.T) {
-	t.Skip(`CONFIRMED G3.8: %"a\<CR>b" emits "a\\nb" where "a\<CR>b" keeps the CR`)
 	plain := "default { state_entry() { llOwnerSay(\"a\\\rb\"); } }\n"
 	formatted := "default { state_entry() { llOwnerSay(%\"a\\\rb\"); } }\n"
 	pOut, pErrs, _ := g3Compile(t, "p.lsl", plain, nil)
