@@ -2340,27 +2340,40 @@ func (x *yyLex) nextToken1() (t *token) {
 
 func (x *yyLex) getHex() *token {
 	var v int
+	digits := 0
 	for {
 		b := x.get()
 		switch {
 		case b == '_':
 			if x.standard() {
 				x.unget()
+				if digits == 0 {
+					return &token{kind: bad, err: "invalid hex literal"}
+				}
 				return &token{kind: integer, i: v}
 			}
 		case b == 0:
+			if digits == 0 {
+				return &token{kind: bad, err: "invalid hex literal"}
+			}
 			return &token{kind: integer, i: v}
 		case b >= '0' && b <= '9':
 			v = clampUint32((v << 4) | int(b-'0'))
+			digits++
 		case b >= 'a' && b <= 'f':
 			v = clampUint32((v << 4) | int(10+b-'a'))
+			digits++
 		case b >= 'A' && b <= 'F':
 			v = clampUint32((v << 4) | int(10+b-'A'))
+			digits++
 		case bTypes[b]&isStarting != 0:
 			return &token{kind: bad, err: fmt.Sprintf("invalid hex digit: %c", b)}
 
 		default:
 			x.unget()
+			if digits == 0 {
+				return &token{kind: bad, err: "invalid hex literal"}
+			}
 			return &token{kind: integer, i: v}
 		}
 	}
@@ -2368,18 +2381,26 @@ func (x *yyLex) getHex() *token {
 
 func (x *yyLex) getOctal() *token {
 	var v int
+	digits := 0
 	for {
 		b := x.get()
 		switch {
 		case b == '_':
 		case b == 0:
+			if digits == 0 {
+				return &token{kind: bad, err: "invalid octal literal"}
+			}
 			return &token{kind: integer, i: v}
 		case b >= '0' && b <= '7':
 			v = clampUint32(v<<3 + int(b-'0'))
+			digits++
 		case b == '8' || b == '9' || bTypes[b]&isStarting != 0:
 			return &token{kind: bad, err: fmt.Sprintf("invalid octal digit: %c", b)}
 		default:
 			x.unget()
+			if digits == 0 {
+				return &token{kind: bad, err: "invalid octal literal"}
+			}
 			return &token{kind: integer, i: v}
 		}
 	}
@@ -2387,20 +2408,29 @@ func (x *yyLex) getOctal() *token {
 
 func (x *yyLex) getBinary() *token {
 	var v int
+	digits := 0
 	for {
 		b := x.get()
 		switch {
 		case b == '_':
 		case b == 0:
+			if digits == 0 {
+				return &token{kind: bad, err: "invalid binary literal"}
+			}
 			return &token{kind: integer, i: v}
 		case b == '0':
 			v = clampUint32(v << 1)
+			digits++
 		case b == '1':
 			v = clampUint32(v<<1 + 1)
+			digits++
 		case b >= '2' && b <= '9' || bTypes[b]&isStarting != 0:
 			return &token{kind: bad, err: fmt.Sprintf("invalid binary digit: %c", b)}
 		default:
 			x.unget()
+			if digits == 0 {
+				return &token{kind: bad, err: "invalid binary literal"}
+			}
 			return &token{kind: integer, i: v}
 		}
 	}
@@ -2511,6 +2541,9 @@ func (x *yyLex) getChar() *token {
 			return &token{kind: bad, err: "unterminated character constant"}
 		case b == squote:
 			v := s.String()
+			if len(v) == 0 {
+				return &token{kind: bad, err: "empty character constant"}
+			}
 			var i int
 			var r rune
 			for i, r = range v {
@@ -2519,6 +2552,22 @@ func (x *yyLex) getChar() *token {
 				}
 			}
 			return &token{kind: integer, i: int(r)}
+		case b == backslash:
+			b = x.get()
+			if b == 0 {
+				return &token{kind: bad, err: "unterminated character constant"}
+			}
+			switch b {
+			case 't':
+				s.WriteByte('\t')
+			case 'n':
+				s.WriteByte('\n')
+			case squote, backslash:
+				s.WriteByte(byte(b))
+			default:
+				s.WriteByte(byte(b))
+			}
+			continue
 		case b == '\n' && x.lastCR() != crNone:
 			// '<CR>' is 13, not 10, and '<CR><LF>' is two characters and
 			// therefore the error below -- the same C56 reading as a string

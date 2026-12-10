@@ -592,7 +592,7 @@ integer newline = '\n';
 integer space   = ' ';
 ```
 
-Escape sequences `\t` and `\n` are recognized.  Character literals are
+Escape sequences `\t`, `\n`, `\'`, and `\\` are recognized.  Character literals are
 compile-time constants and may appear anywhere an integer constant is valid.
 
 ### Function Forward Declarations

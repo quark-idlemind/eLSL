@@ -157,28 +157,24 @@ INPUT:
 	default { state_entry() { integer a = 0x; llOwnerSay((string)a); } }
 ERROR:
 	E9002
-SKIP:	review G3.12 hex prefix with no digits
 
 NAME:	review G3.12 octal prefix with no digits
 INPUT:
 	default { state_entry() { integer a = 0o; llOwnerSay((string)a); } }
 ERROR:
 	E9002
-SKIP:	review G3.12 octal prefix with no digits
 
 NAME:	review G3.12 binary prefix with no digits
 INPUT:
 	default { state_entry() { integer a = 0b; llOwnerSay((string)a); } }
 ERROR:
 	E9002
-SKIP:	review G3.12 binary prefix with no digits
 
 NAME:	review G3.12 empty character literal
 INPUT:
 	default { state_entry() { integer a = ''; llOwnerSay((string)a); } }
 ERROR:
 	E9002
-SKIP:	review G3.12 empty character literal
 
 // G3.12 (escapes) -- CONFIRMED, and worse than described: README.md
 // ("Character Literals") DOCUMENTS '\t' and '\n' as recognised, yet both are
@@ -189,7 +185,6 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)'\t' + " " + (string)'\n' + " " + (string)'\'' + " " + (string)'\\'); } }
 RESULT:
 	9 10 39 92
-SKIP:	review G3.12 character literal escapes
 
 // G3.13 -- CONFIRMED.  `if name == "" && false` disables the #path check, so
 // `#path garbage` silently clears the file name (diagnostics then print
