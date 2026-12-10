@@ -229,11 +229,21 @@ func (s *Script) BasicChecks() {
 					n.YYp().Errorf(E3002, "void expression %v has no value to return", t.Expr)
 				}
 			}
+			// A single-element list read (`return L[i];`) is polymorphic:
+			// ExpandSwitchAndSlice infers its element type from f.Return and
+			// lowers it to llList2<T>(L, i), after which CheckReturnTypes
+			// validates the lowered return.
+			isListElemSlice := false
+			if f != nil && f.Return != 0 {
+				if sl, ok := t.Expr.(*Slice); ok && sl.Value == nil && sl.GetType() == LIST && sl.Start == sl.Stop {
+					isListElemSlice = true
+				}
+			}
 			switch {
 			case e != nil && ret != 0:
 				n.YYp().Errorf(E3003, "event handler %s has a %v return", e.Name, ret)
 			case e != nil:
-			case !checkTypes(f.Return, ret):
+			case !isListElemSlice && !checkTypes(f.Return, ret):
 				n.YYp().Errorf(E3004, "%v %s() has %v return", f.Return, f.Name, ret)
 			}
 		case *Switch:

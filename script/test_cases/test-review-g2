@@ -190,7 +190,6 @@ INPUT:
 RESULT:
 	4
 	x
-SKIP:	review G2.12 list element returned from a typed function
 
 // G2.12.1b -- CONFIRMED.  A slice as a while / do / for CONDITION lowers to
 // llList2List (a non-empty list is TRUE), while the same slice in an if
@@ -217,7 +216,6 @@ RESULT:
 	d2
 	f2
 	if-ok
-SKIP:	review G2.12 list element as a loop condition
 
 // G2.12.3 -- CONFIRMED.  E2019 prints Stop and Start swapped: L[0:1] is
 // reported as "L[1:0]".
@@ -232,7 +230,6 @@ INPUT:
 	}
 ERROR:
 	only a single index value allowed L[0:1]
-SKIP:	review G2.12 E2019 names the range as written
 
 // G2.13 -- CONFIRMED.  --pp (pragma pretty-print) prints a $struct-typed
 // PARAMETER as `list p`, and the verify-output re-parse then fails E0017

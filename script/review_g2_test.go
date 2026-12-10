@@ -424,7 +424,6 @@ func TestReviewG2_9_2_DecodeTestMalformedShorthand(t *testing.T) {
 // G2.12.2: Slice.Expand indexes f.Parameters[i] without a bound check.
 
 func TestReviewG2_12_2_OverArityCallDoesNotPanic(t *testing.T) {
-	t.Skip("CONFIRMED G2.12.2 (latent): Slice.Expand panics on an over-arity call; E2008 stops such a call first")
 	lex := g2Lex(t, "g(integer a) { }\ndefault { state_entry() { list L; g(1, L[0]); } }\n")
 	lex.script.needsReparent = true
 	lex.script.reparentIfNeeded()

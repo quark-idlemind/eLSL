@@ -3043,13 +3043,34 @@ Loop:
 			if me == t.Expr {
 				rtype = INTEGER
 			}
+		case *While:
+			if me == t.Expr {
+				rtype = INTEGER
+			}
+		case *Do:
+			if me == t.Expr {
+				rtype = INTEGER
+			}
+		case *For:
+			if me == t.Expr2 {
+				rtype = INTEGER
+			}
+		case *Return:
+			if me == t.Expr {
+				for p := t.Parent(); p != nil; p = p.Parent() {
+					if f, ok := p.(*Function); ok {
+						rtype = f.Return
+						break
+					}
+				}
+			}
 		case *Call:
 			f := t.GetFunction()
 			if f == nil {
 				break
 			}
 			for i, p := range t.Parameters {
-				if p == me {
+				if p == me && i < len(f.Parameters) {
 					rtype = f.Parameters[i].GetType()
 				}
 			}
@@ -3242,7 +3263,7 @@ func (s *Slice) Expand() Expression {
 		if s.RType == LIST {
 			c.Parameters = append(c.Parameters, dupSliceStop(s))
 		} else if s.Stop != s.Start {
-			s.Stop.YYp().Errorf(E2019, "only a single index value allowed %v[%v:%v]", s.LHS, s.Stop, s.Start)
+			s.Stop.YYp().Errorf(E2019, "only a single index value allowed %v[%v:%v]", s.LHS, s.Start, s.Stop)
 		}
 		return c
 	case left == STRING && right != 0:
