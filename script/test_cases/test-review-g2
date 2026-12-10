@@ -281,7 +281,6 @@ INPUT:
 RESULT:
 	1
 	7,5
-SKIP:	review G2.15 nested assignment keeps a merged parameter live
 
 // G2.14 -- CONFIRMED (both halves; corrected after the audit pass).
 // keyOrStringConst compares the raw escaped text, so (key)"\z" == (key)"z"

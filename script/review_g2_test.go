@@ -449,7 +449,6 @@ func g2LV(uid UniqueID) *LValue {
 }
 
 func TestReviewG2_15_1_HalfEmptyBinopSeesSurvivingOperand(t *testing.T) {
-	t.Skip("CONFIRMED G2.15.1 (latent): Binop with a nil side reports VIgnored even when the other side reads the variable")
 	b := &Binop{Op: '+', Right: g2LV(g2UidX)}
 	if got := b.VariableStatus(g2UidX); got != VReferenced {
 		t.Errorf("Binop{nil + x}.VariableStatus(x) = %v, want VReferenced", got)
@@ -461,7 +460,6 @@ func TestReviewG2_15_1_HalfEmptyBinopSeesSurvivingOperand(t *testing.T) {
 }
 
 func TestReviewG2_15_2_NestedAssignmentIsAssigned(t *testing.T) {
-	t.Skip("CONFIRMED G2.15.2: y = (x = 5) reports VIgnored for x (reachable miscompile under merge-vars, see test-review-g2)")
 	b := &Binop{
 		Op:   '=',
 		Left: g2LV(g2UidY),
@@ -475,7 +473,6 @@ func TestReviewG2_15_2_NestedAssignmentIsAssigned(t *testing.T) {
 }
 
 func TestReviewG2_15_3_NilSourceDoesNotPanic(t *testing.T) {
-	t.Skip("CONFIRMED G2.15.3 (latent): Binop '=' and VariableDecl dereference a nil Source")
 	// The RHS must not read x, or the VReferenced early return hides the deref.
 	b := &Binop{Op: '=', Left: &LValue{Name: "z", Type: INTEGER}, Right: &IntConstant{Val: 5}}
 	if msg := g2Panics(func() { b.VariableStatus(g2UidX) }); msg != "" {
@@ -488,7 +485,6 @@ func TestReviewG2_15_3_NilSourceDoesNotPanic(t *testing.T) {
 }
 
 func TestReviewG2_15_4_CallOverlay(t *testing.T) {
-	t.Skip("CONFIRMED G2.15.4 (latent): Call.variableStatus ignores c.Expr, which String() prints; no pass sets Call.Expr today")
 	c := &Call{Name: "f", Expr: g2LV(g2UidX)}
 	if got := c.VariableStatus(g2UidX); got != VReferenced {
 		t.Errorf("Call{Expr: x}.VariableStatus(x) = %v, want VReferenced", got)
@@ -496,7 +492,6 @@ func TestReviewG2_15_4_CallOverlay(t *testing.T) {
 }
 
 func TestReviewG2_15_5_BlockLooksPastPartial(t *testing.T) {
-	t.Skip("CONFIRMED G2.15.5 (masked): Block returns VPartial and never sees the later read")
 	assign := func(uid UniqueID) Node {
 		return &AStatement{Node: &Binop{Op: '=', Left: g2LV(uid), Right: &IntConstant{Val: 1}}}
 	}

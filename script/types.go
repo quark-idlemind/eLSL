@@ -271,15 +271,21 @@ func (b *Binop) variableStatus(uid UniqueID) (vs VStatus) {
 	if b.Left == nil && b.Right == nil {
 		return VIgnored
 	}
-	if b.Right == nil || b.Left == nil {
-		return VIgnored
+	if b.Left == nil {
+		return b.Right.VariableStatus(uid)
+	}
+	if b.Right == nil {
+		return b.Left.VariableStatus(uid)
 	}
 	left := b.Left.VariableStatus(uid)
 	right := b.Right.VariableStatus(uid)
 	if right == VReferenced {
 		return VReferenced
 	}
-	if lv, ok := b.Left.(*LValue); ok && b.Op == '=' && lv.Source.Uid == uid {
+	if lv, ok := b.Left.(*LValue); ok && b.Op == '=' && lv.Source != nil && lv.Source.Uid == uid {
+		return VAssigned
+	}
+	if right == VAssigned && left != VReferenced {
 		return VAssigned
 	}
 	return left
@@ -394,10 +400,18 @@ func (b *Block) String() string {
 	return buf.String()
 }
 func (b *Block) variableStatus(uid UniqueID) (vs VStatus) {
+	partial := false
 	for _, s := range b.Statements {
-		if ss := s.VariableStatus(uid); ss != VIgnored {
+		switch ss := s.VariableStatus(uid); ss {
+		case VIgnored:
+		case VPartial:
+			partial = true
+		default:
 			return ss
 		}
+	}
+	if partial {
+		return VPartial
 	}
 	return VIgnored
 }
@@ -506,6 +520,9 @@ func (c *Call) String() string {
 	return b.String()
 }
 func (c *Call) variableStatus(uid UniqueID) VStatus {
+	if c.Expr != nil {
+		return c.Expr.VariableStatus(uid)
+	}
 	for n := len(c.Parameters) - 1; n >= 0; n-- {
 		p := c.Parameters[n]
 		switch p.VariableStatus(uid) {
@@ -3922,7 +3939,7 @@ func (v *VariableDecl) String() string {
 }
 func (v *VariableDecl) variableStatus(uid UniqueID) VStatus {
 	// We can ignore our own declaration.
-	if v.Source.Uid == uid {
+	if v.Source != nil && v.Source.Uid == uid {
 		return VIgnored
 	}
 	if v.Value == nil {
