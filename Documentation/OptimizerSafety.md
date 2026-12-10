@@ -6309,4 +6309,16 @@ and removes the now-empty unused global `g`.
   enclosing a reference to the candidate declares a local with the parameter's
   name.
 
+## 47. TailRecursion must not rewrite tail calls under a parameter-shadowing local (G6.16)
+
+Rewriting a tail call `return f(args...)` splices parameter reassignments
+`p = arg;` directly at the call site before jumping to the top of `f`. When an
+enclosing block declares a local with the same name as a parameter `p`, those
+reassignments bind to the shadowing local instead of parameter `p` (leaving the
+parameter unchanged or clobbering the local before a later parameter reads it).
+`tailRecOne` now skips any tail call site where `tailParamShadowed` finds a
+local declaration in an enclosing block ahead of the call matching any
+parameter name of `f`.
+
+
 

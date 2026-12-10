@@ -48,13 +48,13 @@ func (s *Script) tailRecOne(f *Function) bool {
 		switch p := c.Parent().(type) {
 		case *Return:
 			// return f(...): a return's expression is always a tail position.
-			if f.Return != 0 && Node(p.Expr) == Node(c) {
+			if f.Return != 0 && Node(p.Expr) == Node(c) && !tailParamShadowed(p, f) {
 				calls = append(calls, tailCall{p, c})
 			}
 		case *AStatement:
 			// f(...); discarding the result is a tail call only when nothing
 			// runs after it before f returns.
-			if f.Return == 0 && Node(p.Node) == Node(c) && isTailPosition(p, f) {
+			if f.Return == 0 && Node(p.Node) == Node(c) && isTailPosition(p, f) && !tailParamShadowed(p, f) {
 				calls = append(calls, tailCall{p, c})
 			}
 		}
@@ -182,6 +182,40 @@ func isTailPosition(stmt Node, f *Function) bool {
 			return false
 		}
 	}
+}
+
+// tailParamShadowed reports whether any parameter of f is shadowed by a local
+// VariableDecl in scope at stmt.  Rewriting a tail call at stmt emits `p = ...`
+// assignments inside stmt's enclosing block; if a local named p is declared in
+// that block (or an enclosing block) ahead of stmt, the assignment would write
+// the shadowing local instead of parameter p.
+func tailParamShadowed(stmt Statement, f *Function) bool {
+	if len(f.Parameters) == 0 {
+		return false
+	}
+	paramNames := make(map[string]bool, len(f.Parameters))
+	for _, p := range f.Parameters {
+		paramNames[p.Name] = true
+	}
+	for cur := Node(stmt); cur != nil && cur != Node(f); cur = cur.Parent() {
+		blk, ok := cur.Parent().(*Block)
+		if !ok {
+			continue
+		}
+		for _, st := range blk.Statements {
+			if Node(st) == cur {
+				break
+			}
+			as, ok := st.(*AStatement)
+			if !ok {
+				continue
+			}
+			if vd, ok := as.Node.(*VariableDecl); ok && paramNames[vd.Name] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // tailReassign builds the statements that reassign f's parameters to call's

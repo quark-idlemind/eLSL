@@ -475,7 +475,6 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)f(_new_integer(3), 0)); } }
 RESULT:
 	3
-SKIP:	review G6.16.1 tail recursion with a shadowing local
 
 // G6.16.2 -- CONFIRMED.  Argument order sees no dependency on parameter a, so
 // `a = b; b = a;` is emitted inside the shadowing block.
@@ -494,7 +493,6 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)f(_new_integer(3), _new_integer(2))); } }
 RESULT:
 	0
-SKIP:	review G6.16.2 tail recursion swapping through a shadowing local
 
 // G6.17 -- CONFIRMED.  autoInTailPosition accepts a call nested inside the
 // last statement, so W9204 is not issued although llOwnerSay runs after f()
