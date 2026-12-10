@@ -174,7 +174,6 @@ default { state_entry() {
 // bailOnFailure, so the pass that reported a fatal diagnostic does not stop
 // the pipeline itself.
 func TestReviewG5a_ExpandAliasBailsOnItsOwnError(t *testing.T) {
-	t.Skip("CONFIRMED G5.8.3: ExpandAlias returns normally after E1018 (no bailOnFailure); latent, the next pass bails")
 	s := g5aRaw(t, `$alias foo = bar;
 $alias foo = baz;
 bar() { llOwnerSay("bar"); }

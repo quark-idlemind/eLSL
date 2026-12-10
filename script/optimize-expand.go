@@ -147,6 +147,7 @@ func (s *Script) checkAliasCollisions(aliases map[string]string, decls map[strin
 
 func (s *Script) ExpandAlias() {
 	defer s.TraceIn()()
+	defer s.bailOnFailure()
 	s.reparentIfNeeded()
 	aliases := map[string]string{}
 	decls := map[string]*Alias{}
@@ -227,6 +228,12 @@ func (s *Script) ExpandAlias() {
 			t.FuncName = substitute(t.FuncName)
 		case *IdempotentDecl:
 			t.FuncName = substitute(t.FuncName)
+		case *Init:
+			if t.Name != "" {
+				t.Name = substitute(t.Name)
+			}
+		case *Used:
+			t.Name = substitute(t.Name)
 		}
 		return true
 	})

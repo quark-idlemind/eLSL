@@ -229,7 +229,6 @@ INPUT:
 	default { state_entry() { foo(); } }
 RESULT:
 	42
-SKIP:	review G5.8 $init names a function through its $alias
 
 // G5.8.2 $used on an aliased function name -- CONFIRMED.
 // Fails with "E4061: $used(foo): no such user function".
@@ -241,7 +240,6 @@ INPUT:
 RESULT:
 	used
 	bar
-SKIP:	review G5.8 $used names a function through its $alias
 
 // G5.9 $len of a forward-declared list global -- CONFIRMED.
 // ExpandLen runs before BasicChecks binds the forward reference, so the
