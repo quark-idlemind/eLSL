@@ -1,0 +1,502 @@
+// Review verification, slice g5a: CodeReview.md "Group 5: Optimizer Driver &
+// Early / Expansion Passes", the first thirteen findings (G5.1 - G5.13).
+//
+// Every case asserts the behaviour the review says is CORRECT.  A case that
+// fails against current main in the way the review describes is CONFIRMED and
+// parked with SKIP:; a case that passes is a REFUTED claim kept live as a
+// regression guard.  Internal/hygiene sub-claims are in review_g5a_test.go.
+
+// G5.1 orderHoistedInits -- CONFIRMED.
+// Pure `a` reads later side-effecting `b`, and side-effecting `x` sits between
+// them.  The side-effect guard looks only at the forward-referencing
+// initializer (a, which is pure), so the three are topologically reordered and
+// log(2) runs before log(1) with no E3014.  Today: compiles, emits
+// `b = log(2); a = b; x = a + log(1);` (trace "21").
+NAME:	review G5.1 reorder past a side-effecting initializer is refused
+INPUT:
+	string trace;
+	integer log(integer n) { trace += (string)n; return n; }
+	integer a = b;
+	integer x = a + log(1);
+	integer b = log(2);
+	default { state_entry() { llOwnerSay(trace + " " + (string)x); } }
+ERROR:
+	declared later
+SKIP:	review G5.1 reorder past a side-effecting initializer is refused
+
+// G5.2.1 named $init on an $inline function -- CONFIRMED.
+// CheckInit runs after inlineForced has elided f, skips elided functions, and
+// so drops `$init f` although f was called.  Unoptimized leg prints 42;
+// optimized output is `llOwnerSay((string)x);` alone and prints 0.
+NAME:	review G5.2 named $init survives when its function is $inline
+INPUT:
+	integer x;
+	$init f { x = 42; }
+	$inline f() { llOwnerSay((string)x); }
+	default { state_entry() { f(); } }
+RESULT:
+	42
+SKIP:	review G5.2 named $init survives when its function is $inline
+
+// G5.2.2 __init_called synthesized without a collision check -- CONFIRMED.
+// With a re-enterable default state CheckInit declares a global
+// `__init_called`; a user global of the same name makes the compile fail with
+// "$test functions$:2:2 E1043: redeclaration of integer __init_called" -- an
+// error located in no user file, for a name the user is free to use.
+// Expected (by hand): init runs once (n = 1), the user's global keeps 5,
+// default is entered twice.
+NAME:	review G5.2 user global named __init_called does not collide
+INPUT:
+	integer __init_called = 5;
+	integer n;
+	integer entries;
+	$init { n++; }
+	default { state_entry() {
+	    entries++;
+	    if (entries < 2) state other;
+	    llOwnerSay((string)n + " " + (string)__init_called + " " + (string)entries);
+	} }
+	state other { state_entry() { state default; } }
+RESULT:
+	1 5 2
+SKIP:	review G5.2 user global named __init_called does not collide
+
+// G5.3 $deprecated user function under shrink-names -- CONFIRMED.
+// ShrinkNames renames oldWay before CheckDeprecated looks it up by c.Name, so
+// W9202 is silently lost (it is reported without the pragma).
+NAME:	review G5.3 $deprecated still warns under shrink-names
+INPUT:
+	#pragma shrink-names
+	$deprecated(oldWay);
+	oldWay(string m) { llOwnerSay("old: " + m); }
+	newWay(string m) { llOwnerSay("new: " + m); }
+	default { state_entry() { oldWay("a"); newWay("b"); } }
+WARN:
+	W9202: oldWay is deprecated
+RESULT:
+	old: a
+	new: b
+SKIP:	review G5.3 $deprecated still warns under shrink-names
+
+// G5.4 returns() treats while/for as returning -- CONFIRMED.
+// `while (x) { return 1; }` can run zero iterations, so the function can fall
+// off its end.  SL's own syntactic check (modelled by stmtTerminates in
+// cilcost.go) does not count loops, so SL refuses this source; elslc accepts
+// it -- even under --std -- and TerminateFallThroughFunctions quietly appends
+// `return 0;`.  (Whether eLSL, as opposed to --std, SHOULD refuse is a
+// language decision; the --std case is the unambiguous one.)
+NAME:	review G5.4 while body return is not a definite return
+INPUT:
+	integer f(integer x) { while (x) { return 1; } }
+	default { state_entry() { llOwnerSay((string)f(0)); } }
+ERROR:
+	missing return statement
+SKIP:	review G5.4 while body return is not a definite return
+
+// G5.4 (for form) -- CONFIRMED, same mechanism.
+NAME:	review G5.4 for body return is not a definite return
+INPUT:
+	integer g(integer x) { integer i; for (i = 0; i < x; i++) { return 2; } }
+	default { state_entry() { llOwnerSay((string)g(0)); } }
+ERROR:
+	missing return statement
+SKIP:	review G5.4 for body return is not a definite return
+
+// G5.4 (--std form) -- CONFIRMED.  Standard mode must refuse what SL refuses.
+NAME:	review G5.4 standard mode refuses a while-only return
+INPUT:
+	#pragma standard
+	integer f(integer x) { while (x) { return 1; } }
+	default { state_entry() { llOwnerSay((string)f(0)); } }
+ERROR:
+	missing return statement
+SKIP:	review G5.4 standard mode refuses a while-only return
+
+// G5.4 control -- REFUTED-side guard: a do-while body DOES always run once, so
+// a return in it is a definite return at runtime and must stay accepted.
+NAME:	review G5.4 do-while body return stays accepted
+INPUT:
+	integer f(integer x) { do { return 1; } while (x); }
+	default { state_entry() { llOwnerSay((string)f(0)); } }
+RESULT:
+	1
+
+// G5.6 sliceEnclosingStmt, while condition -- CONFIRMED.
+// The side-effecting index temp is hoisted before the whole loop, so next()
+// runs once instead of once per condition evaluation.  The lowering is wrong
+// even under --noopt, so the unoptimized simulator leg is ALSO wrong; the
+// RESULT is derived by hand from LSL semantics (&& does not short-circuit;
+// the condition runs 3 times: next() -> 0, 1, 2, body twice).
+// Today (all legs): "nbb 99, 1, 2, 3, 4".
+NAME:	review G5.6 slice assign in while condition re-evaluates its index
+INPUT:
+	integer n;
+	string trace;
+	integer next() { trace += "n"; return n++; }
+	default { state_entry() {
+	    list L = [0, 1, 2, 3, 4];
+	    integer idx = 0;
+	    while (idx < 2 && (L[next()] = 99) != []) { trace += "b"; idx++; }
+	    llOwnerSay(trace + " " + llList2CSV(L));
+	} }
+RESULT:
+	nbnbn 99, 99, 99, 3, 4
+SKIP:	review G5.6 slice assign in while condition re-evaluates its index
+
+// G5.6 do-while condition -- CONFIRMED.  Hand-derived (see above): body runs
+// first, then the condition, three times.  Today: "nbbb 99, 1, 2, 3, 4" --
+// next() runs before the body has run at all.
+NAME:	review G5.6 slice assign in do-while condition re-evaluates its index
+INPUT:
+	integer n;
+	string trace;
+	integer next() { trace += "n"; return n++; }
+	default { state_entry() {
+	    list L = [0, 1, 2, 3, 4];
+	    integer idx = 0;
+	    do { trace += "b"; idx++; } while (idx < 3 && (L[next()] = 99) != []);
+	    llOwnerSay(trace + " " + llList2CSV(L));
+	} }
+RESULT:
+	bnbnbn 99, 99, 99, 3, 4
+SKIP:	review G5.6 slice assign in do-while condition re-evaluates its index
+
+// G5.6 for post-expression -- CONFIRMED.  Hand-derived: the step runs after
+// each body, twice.  Today: "nbb 7, 1, 2, 3, 4" (next() hoisted above the for).
+NAME:	review G5.6 slice assign in for step re-evaluates its index
+INPUT:
+	integer n;
+	string trace;
+	integer next() { trace += "n"; return n++; }
+	default { state_entry() {
+	    list L = [0, 1, 2, 3, 4];
+	    integer i;
+	    for (i = 0; i < 2; L[next()] = 7) { trace += "b"; i++; }
+	    llOwnerSay(trace + " " + llList2CSV(L));
+	} }
+RESULT:
+	bnbn 7, 7, 2, 3, 4
+SKIP:	review G5.6 slice assign in for step re-evaluates its index
+
+// G5.7.1 single-index string delete -- CONFIRMED.
+// `s[next()] = ""` lowers to llDeleteSubString(s, next(), next()) even under
+// --noopt, so the unoptimized leg is wrong too; RESULT by hand: one call,
+// index 0, deletes "a".  Today: "nn cdef".
+NAME:	review G5.7 single-index string delete evaluates its index once
+INPUT:
+	integer n;
+	string trace;
+	integer next() { trace += "n"; return n++; }
+	default { state_entry() {
+	    string s = "abcdef";
+	    s[next()] = "";
+	    llOwnerSay(trace + " " + s);
+	} }
+RESULT:
+	n bcdef
+SKIP:	review G5.7 single-index string delete evaluates its index once
+
+// G5.7.2 single-index string read -- CONFIRMED.  llGetSubString(s, next(),
+// next()) under --noopt; RESULT by hand: index 1 -> "b".  Today: "nn bc".
+NAME:	review G5.7 single-index string read evaluates its index once
+INPUT:
+	integer n = 1;
+	string trace;
+	integer next() { trace += "n"; return n++; }
+	default { state_entry() {
+	    string s = "abcdef";
+	    string c = s[next()];
+	    llOwnerSay(trace + " " + c);
+	} }
+RESULT:
+	n b
+SKIP:	review G5.7 single-index string read evaluates its index once
+
+// G5.7.2 single-index list read -- CONFIRMED.  llList2List(L, next(), next())
+// under --noopt; RESULT by hand: index 1 -> [11].  Today: "nn 11, 12".
+NAME:	review G5.7 single-index list read evaluates its index once
+INPUT:
+	integer n = 1;
+	string trace;
+	integer next() { trace += "n"; return n++; }
+	default { state_entry() {
+	    list L = [10, 11, 12, 13];
+	    list sub = L[next()];
+	    llOwnerSay(trace + " " + llList2CSV(sub));
+	} }
+RESULT:
+	n 11
+SKIP:	review G5.7 single-index list read evaluates its index once
+
+// G5.8.1 $init on an aliased function name -- CONFIRMED.
+// ExpandAlias rewrites Calls and LValues but not *Init, so CollectInits fails
+// with "E4038: $init for unknown function foo".
+NAME:	review G5.8 $init names a function through its $alias
+INPUT:
+	integer x;
+	$alias foo = bar;
+	$init foo { x = 42; }
+	bar() { llOwnerSay((string)x); }
+	default { state_entry() { foo(); } }
+RESULT:
+	42
+SKIP:	review G5.8 $init names a function through its $alias
+
+// G5.8.2 $used on an aliased function name -- CONFIRMED.
+// Fails with "E4061: $used(foo): no such user function".
+NAME:	review G5.8 $used names a function through its $alias
+INPUT:
+	$alias foo = bar;
+	bar() { llOwnerSay("bar"); }
+	default { state_entry() { if ($used(foo)) llOwnerSay("used"); bar(); } }
+RESULT:
+	used
+	bar
+SKIP:	review G5.8 $used names a function through its $alias
+
+// G5.9 $len of a forward-declared list global -- CONFIRMED.
+// ExpandLen runs before BasicChecks binds the forward reference, so the
+// operand's type is void: "E4037: $len does not support void".
+NAME:	review G5.9 $len of a forward-declared list global
+INPUT:
+	integer lenL() { return $len(L); }
+	list L = [1, 2, 3];
+	default { state_entry() { llOwnerSay((string)lenL()); } }
+RESULT:
+	3
+SKIP:	review G5.9 $len of a forward-declared list global
+
+// G5.9 forward-declared string global -- CONFIRMED, same E4037.
+NAME:	review G5.9 $len of a forward-declared string global
+INPUT:
+	integer lenS() { return $len(S); }
+	string S = "hello";
+	default { state_entry() { llOwnerSay((string)lenS()); } }
+RESULT:
+	5
+SKIP:	review G5.9 $len of a forward-declared string global
+
+// G5.9 forward-declared $struct array global -- CONFIRMED, same E4037.
+NAME:	review G5.9 $len of a forward-declared struct array global
+INPUT:
+	$struct Item {
+	    a integer
+	    b string
+	}
+	integer cnt() { return $len(items); }
+	$struct Item []items;
+	default { state_entry() {
+	    items += $struct Item{a: 1, b: "x"};
+	    items += $struct Item{a: 2, b: "y"};
+	    llOwnerSay((string)cnt());
+	} }
+RESULT:
+	2
+SKIP:	review G5.9 $len of a forward-declared struct array global
+
+// G5.11.1 forward-declared struct array, element read -- CONFIRMED.
+// items[1] emits unscaled llList2List(items, 1, 1) (declared above the use it
+// emits llList2List(items, 1 * 2, 1 * 2 + 1)).  Today: "x" instead of "2, y".
+NAME:	review G5.11 forward struct array element read is scaled
+INPUT:
+	$struct Item {
+	    a integer
+	    b string
+	}
+	list getOne() { return items[1]; }
+	$struct Item []items;
+	default { state_entry() {
+	    items += $struct Item{a: 1, b: "x"};
+	    items += $struct Item{a: 2, b: "y"};
+	    items += $struct Item{a: 3, b: "z"};
+	    llOwnerSay(llList2CSV(getOne()));
+	} }
+RESULT:
+	2, y
+SKIP:	review G5.11 forward struct array element read is scaled
+
+// G5.11.2 forward-declared struct array, element write -- CONFIRMED.
+// Emits llListReplaceList(items, [9, "nine"], 1, 1), corrupting the stride.
+// Today: "1, 9, nine, 2, y, 3, z".
+NAME:	review G5.11 forward struct array element write is scaled
+INPUT:
+	$struct Item {
+	    a integer
+	    b string
+	}
+	setOne() { items[1] = $struct Item{a: 9, b: "nine"}; }
+	$struct Item []items;
+	default { state_entry() {
+	    items += $struct Item{a: 1, b: "x"};
+	    items += $struct Item{a: 2, b: "y"};
+	    items += $struct Item{a: 3, b: "z"};
+	    setOne();
+	    llOwnerSay(llList2CSV(items));
+	} }
+RESULT:
+	1, x, 9, nine, 3, z
+SKIP:	review G5.11 forward struct array element write is scaled
+
+// G5.11.3 forward-declared struct array, range assignment -- CONFIRMED.
+// Backward-declared it is E4023; forward-declared it compiles silently to a
+// raw llListReplaceList(items, [1, 2], 0, 1).
+NAME:	review G5.11 forward struct array range assignment is refused
+INPUT:
+	$struct Item {
+	    a integer
+	    b string
+	}
+	setR() { items[0:1] = [1, 2]; }
+	$struct Item []items;
+	default { state_entry() { setR(); llOwnerSay(llList2CSV(items)); } }
+ERROR:
+	range assignment to a struct array
+SKIP:	review G5.11 forward struct array range assignment is refused
+
+// G5.11.4 forward-declared struct singleton on the RHS -- CONFIRMED.
+// With the array declared above and `proto` below, rhsStructInfo sees
+// proto.Source == nil and reports a false E4024.  (If the ARRAY is also
+// forward-declared there is no E4024; it silently emits the unscaled
+// llListReplaceList(items, (list)7 + "seven", 0, 0) instead -- G5.11.2's bug.)
+NAME:	review G5.11 forward struct singleton assigns to an array element
+INPUT:
+	$struct Item {
+	    a integer
+	    b string
+	}
+	$struct Item []items;
+	setP() { items[0] = proto; }
+	$struct Item proto = {a: 7, b: "seven"};
+	default { state_entry() {
+	    items += $struct Item{a: 1, b: "x"};
+	    setP();
+	    llOwnerSay(llList2CSV(items));
+	} }
+RESULT:
+	7, seven
+SKIP:	review G5.11 forward struct singleton assigns to an array element
+
+// G5.12.1 $find bind into a forward-declared integer global -- CONFIRMED.
+// False "E4029: $find index target must be `integer`, got `void`".
+NAME:	review G5.12 $find bind index target may be a forward global
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	$struct Person []people;
+	f() { gIdx, $_ = $find(people, Age: 25); }
+	integer gIdx;
+	default { state_entry() {
+	    people += $struct Person{ID: "a", Name: "Bob", Age: 30};
+	    people += $struct Person{ID: "b", Name: "Alice", Age: 25};
+	    f();
+	    llOwnerSay((string)gIdx);
+	} }
+RESULT:
+	1
+SKIP:	review G5.12 $find bind index target may be a forward global
+
+// G5.12.2 $find bind into a forward-declared mismatched struct pointer --
+// CONFIRMED.  E4030 is silently bypassed; the script compiles and reads a
+// Person entry through Widget's field layout.
+NAME:	review G5.12 $find bind entry target type checked for forward global
+INPUT:
+	$struct Person {
+	    ID key
+	    Name string
+	    Age integer
+	}
+	$struct Widget {
+	    Code key
+	    Size integer
+	}
+	$struct Person []people;
+	f() {
+	    integer i;
+	    i, gEntry = $find(people, Age: 25);
+	}
+	$struct Widget *gEntry;
+	default { state_entry() {
+	    people += $struct Person{ID: "a", Name: "Bob", Age: 30};
+	    f();
+	    llOwnerSay((string)gEntry.Size);
+	} }
+ERROR:
+	$find entry target must be
+SKIP:	review G5.12 $find bind entry target type checked for forward global
+
+// G5.13 ERROR text: "invalid type combination" is the E2005 wording a plain
+// `float = string` gets; the fix may phrase the struct/$find refusal
+// differently -- adjust then, but keep it specific (it was just "string").
+// Related, not in the review: a struct LITERAL with a mistyped field
+// ($struct P s = {f: 1.0, i: "x"};) is also accepted silently.
+
+// G5.13.1 struct float field assigned a string -- CONFIRMED.
+// lowerStructWrite wraps any non-float RHS in (float), so `s.f = "3.14"`
+// compiles to 3.140000.  The same assignment to a plain float is E2005
+// "float = string: invalid type combination".
+NAME:	review G5.13 struct float field refuses a text value
+INPUT:
+	$struct P {
+	    f float
+	    i integer
+	}
+	default { state_entry() {
+	    $struct P s = {f: 1.0, i: 2};
+	    s.f = "3.14";
+	    llOwnerSay((string)s.f);
+	} }
+ERROR:
+	invalid type combination
+SKIP:	review G5.13 struct float field refuses a text value
+
+// G5.13.2 $find expression with a string for an integer field -- CONFIRMED.
+// lowerStructFind wraps the value in (integer), so "42" becomes (list)42.
+NAME:	review G5.13 $find expression refuses a mistyped field value
+INPUT:
+	$struct P {
+	    id integer
+	    name string
+	}
+	default { state_entry() {
+	    $struct P []arr;
+	    arr += $struct P{id: 42, name: "x"};
+	    list e = $find(arr, id: "42");
+	    llOwnerSay(llList2CSV(e));
+	} }
+ERROR:
+	invalid type combination
+SKIP:	review G5.13 $find expression refuses a mistyped field value
+
+// G5.13.2 $find two-target bind with a string for an integer field --
+// CONFIRMED.  lowerStructFindBind does the same unconditional cast.
+NAME:	review G5.13 $find bind refuses a mistyped field value
+INPUT:
+	$struct P {
+	    id integer
+	    name string
+	}
+	default { state_entry() {
+	    $struct P []arr;
+	    arr += $struct P{id: 42, name: "x"};
+	    integer k;
+	    k, $_ = $find(arr, id: "42");
+	    llOwnerSay((string)k);
+	} }
+ERROR:
+	invalid type combination
+SKIP:	review G5.13 $find bind refuses a mistyped field value
+
+// G5.5.2 -- CONFIRMED and REACHABLE (found by the audit pass; the Go test
+// calls it latent).  checkUndefinedNode renames _ListIndex to llListFindList
+// but leaves Source on _ListIndex, so ShrinkNames does not see a builtin and
+// renames the call to `a(...)` -- an undefined function in the output.
+NAME:	review G5.5.2 _ListIndex survives shrink-names
+INPUT:
+	#pragma shrink-names
+	default { state_entry() { list L = [1, 2, 3]; llOwnerSay((string)_ListIndex(L, $no_fold(2))); } }
+RESULT:
+	1
+SKIP:	review G5.5.2 _ListIndex survives shrink-names

@@ -1,0 +1,112 @@
+// Code-review verification cases for CodeReview.md Group 1 and Group 4 (the
+// slice tagged g1g4).  Each case asserts the behaviour the review says is
+// CORRECT.  A case that fails the way the review describes is CONFIRMED and
+// parked with a named SKIP:; delete the SKIP: line to arm it.  The Go-level
+// findings (generators, Replace, Clone, costs, scope internals, and the
+// G4.1.1 parser panic, which would take down the test binary here) are in
+// review_g1g4_test.go.
+
+// G4.1.2 -- CONFIRMED.  `$event foo();` after `integer foo;` is not reported as
+// a redeclaration: newEvent adds the EventDecl to the throwaway parameter scope
+// and writes eventSources directly.  The script compiles with exit 0; a later
+// USE of foo is then refused as "E1053: foo: not a variable, is an event", at
+// the use, not at the $event.
+NAME:	review G4.1.2 $event after a global of the same name is refused
+INPUT:
+	integer foo;
+	$event foo();
+	default { state_entry() { llOwnerSay("ok"); } }
+ERROR:
+	redeclaration
+SKIP:	review G4.1.2 $event after a global of the same name is refused
+
+// G4.1.2 -- CONFIRMED, same defect, function flavour: `foo() {}` then
+// `$event foo();` compiles cleanly.
+NAME:	review G4.1.2 $event after a function of the same name is refused
+INPUT:
+	foo() { }
+	$event foo();
+	default { state_entry() { llOwnerSay("ok"); } }
+ERROR:
+	redeclaration
+SKIP:	review G4.1.2 $event after a function of the same name is refused
+
+// G4.1.3 -- CONFIRMED.  A conflicting `$event` redeclaration (E1050) is reported
+// at `$internal events$:1:0` instead of at the user's line 2.
+NAME:	review G4.1.3 conflicting $event redeclaration reported at the user line
+INPUT:
+	$event foo(integer a);
+	$event foo(string b);
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	2:0 E1050
+SKIP:	review G4.1.3 conflicting $event redeclaration reported at the user line
+
+// G4.1.3 -- regression guard (passes): the diagnostic itself is produced.
+NAME:	review G4.1.3 conflicting $event redeclaration is still an error
+INPUT:
+	$event foo(integer a);
+	$event foo(string b);
+	default { state_entry() { llOwnerSay("x"); } }
+ERROR:
+	E1050: redeclaration of event foo with different signature
+
+// G4.2.1 -- CONFIRMED.  `for __NaN = $range(...)` in a script that uses $NaN
+// compiles with exit 0 and emits `__NaN = llList2Float(__list__, __i__);`, so
+// every later $NaN reads the list element.  CheckNaNGlobal has no *Range arm.
+// The plain assignment `__NaN = 1.0;` IS refused with E4066.
+NAME:	review G4.2.1 $range target __NaN is refused
+INPUT:
+	default { state_entry() { for __NaN = $range([1.0]) { } llOwnerSay((string)$NaN); } }
+ERROR:
+	__NaN cannot be assigned
+SKIP:	review G4.2.1 $range target __NaN is refused
+
+// G4.2.1 -- CONFIRMED, spelled through the alias itself.
+NAME:	review G4.2.1 $range target $NaN is refused
+INPUT:
+	default { state_entry() { float f; for $NaN = $range([1.0]) { f = $NaN; } llOwnerSay((string)$NaN); } }
+ERROR:
+	__NaN cannot be assigned
+SKIP:	review G4.2.1 $range target $NaN is refused
+
+// G4.2.1 -- CONFIRMED, $egnar.
+NAME:	review G4.2.1 $egnar target __NaN is refused
+INPUT:
+	default { state_entry() { for __NaN = $egnar([1.0]) { } llOwnerSay((string)$NaN); } }
+ERROR:
+	__NaN cannot be assigned
+SKIP:	review G4.2.1 $egnar target __NaN is refused
+
+// G4.2.1 -- CONFIRMED, two-target $range: __NaN as the VALUE target (Range.Target).
+NAME:	review G4.2.1 two-target $range value target __NaN is refused
+INPUT:
+	default { state_entry() { integer i; for i, __NaN = $range([1.0]) { } llOwnerSay((string)$NaN); } }
+ERROR:
+	__NaN cannot be assigned
+SKIP:	review G4.2.1 two-target $range value target __NaN is refused
+
+// G4.2.1 -- REFUTED in part.  The review also names Range.I and the two
+// StructFindBind targets, but those must be integer / list, so a float __NaN
+// there is already refused by the type check (E2013 / E4029).  Live guard.
+NAME:	review G4.2.1 $range index target __NaN is refused by the type check
+INPUT:
+	default { state_entry() { float x; for __NaN, x = $range([1.0]) { } llOwnerSay((string)$NaN); } }
+ERROR:
+	E2013
+
+// G4.2.2 -- CONFIRMED.  A local `$const __NaN = 42.0;` is not refused (a local
+// `float __NaN` is, E1058), and `(string)$NaN` then prints 42.000000.
+NAME:	review G4.2.2 local $const __NaN is refused
+INPUT:
+	default { state_entry() { $const __NaN = 42.0; llOwnerSay((string)$NaN); } }
+ERROR:
+	is the global $NaN reads
+SKIP:	review G4.2.2 local $const __NaN is refused
+
+// G4.2.2 -- regression guard (passes): the VariableDecl arm does work.
+NAME:	review G4.2.2 local float __NaN is refused
+INPUT:
+	default { state_entry() { float __NaN = 42.0; llOwnerSay((string)$NaN); } }
+ERROR:
+	is the global $NaN reads

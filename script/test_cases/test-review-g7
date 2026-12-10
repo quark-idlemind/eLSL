@@ -1,0 +1,493 @@
+// Review G7 (CodeReview.md "### Group 7") verification cases.  Each case asserts
+// the CORRECT behaviour; a CONFIRMED finding is parked with SKIP:.
+
+// G7.2 -- CONFIRMED.  ElideDeadInits ignores component writes (v.x = / ++ / +=)
+// and hoists `a = v.x` into the declaration above the mutation.
+NAME:	review G7.2 component assign is a write for ElideDeadInits
+INPUT:
+	default { state_entry() {
+	  vector v = <$no_fold(1.0), 2, 3>; float a; v.x = 99.0; a = v.x;
+	  llOwnerSay((string)a + (string)v);
+	}}
+RESULT:
+	99.000000<99.00000, 2.00000, 3.00000>
+SKIP:	review G7.2 component assign is a write for ElideDeadInits
+
+NAME:	review G7.2 component increment is a write for ElideDeadInits
+INPUT:
+	default { state_entry() {
+	  vector v = <$no_fold(1.0), 2, 3>; float a; v.x++; a = v.x;
+	  llOwnerSay((string)a + (string)v);
+	}}
+RESULT:
+	2.000000<2.00000, 2.00000, 3.00000>
+SKIP:	review G7.2 component increment is a write for ElideDeadInits
+
+NAME:	review G7.2 component compound assign is a write for ElideDeadInits
+INPUT:
+	default { state_entry() {
+	  vector v = <$no_fold(1.0), 2, 3>; float a; v.x += 5; a = v.x;
+	  llOwnerSay((string)a + (string)v);
+	}}
+RESULT:
+	6.000000<6.00000, 2.00000, 3.00000>
+SKIP:	review G7.2 component compound assign is a write for ElideDeadInits
+
+// G7.3 -- CONFIRMED.  ElideDeadInits hoists a NoSideEffect state-reading builtin
+// (llLinksetDataRead, llGetPos) above the state-mutating call before it.  The
+// simulator models both linkset data and object position.
+NAME:	review G7.3 llLinksetDataRead not hoisted above llLinksetDataWrite
+INPUT:
+	default { state_entry() {
+	  llLinksetDataWrite("k", "OLD");
+	  string s; llLinksetDataWrite("k", "NEW"); s = llLinksetDataRead("k");
+	  llOwnerSay(s);
+	}}
+RESULT:
+	NEW
+SKIP:	review G7.3 llLinksetDataRead not hoisted above llLinksetDataWrite
+
+NAME:	review G7.3 llGetPos not hoisted above llSetPos
+INPUT:
+	default { state_entry() {
+	  vector p; llSetPos(<1, 2, 3>); p = llGetPos();
+	  llOwnerSay((string)p);
+	}}
+RESULT:
+	<1.00000, 2.00000, 3.00000>
+SKIP:	review G7.3 llGetPos not hoisted above llSetPos
+
+// G7.4.1 -- CONFIRMED.  A jump to a label that is the unbraced body of an
+// if/while: the optimized compile deletes `if (n) @L;` and helper(), leaving a
+// dangling `jump L;` (CLI exit 0; the suite's verify-output reports E3016).
+// These RESULT cases trip first on G7.4.2 in the no-optimize leg; the
+// optimized-only check is TestReviewG7_JumpToUnbracedIfLabelOptimized in
+// review_g7_test.go.
+NAME:	review G7.4 jump to unbraced if-body label keeps following code
+INPUT:
+	helper() { llOwnerSay("helper"); }
+	default { state_entry() {
+	  integer n = $no_fold(1);
+	  jump L;
+	  llOwnerSay("skipped");
+	  if (n) @L;
+	  helper();
+	}}
+RESULT:
+	helper
+SKIP:	review G7.4 jump to unbraced if-body label keeps following code
+
+NAME:	review G7.4 jump to unbraced while-body label keeps following code
+INPUT:
+	helper() { llOwnerSay("helper"); }
+	default { state_entry() {
+	  integer n = $no_fold(0);
+	  jump L;
+	  llOwnerSay("skipped");
+	  while (n) @L;
+	  helper();
+	}}
+RESULT:
+	helper
+SKIP:	review G7.4 jump to unbraced while-body label keeps following code
+
+// G7.4.2 -- CONFIRMED.  The printer always braces a body, so `if (n) @L;` is
+// emitted as `if (n) { @ L; }` even under no-optimize, and elslc's own
+// CheckLabels then rejects `jump L;` (E3016, label not in this or an
+// enclosing scope).  Bracing every body is deliberate (bracelesskept_test.go),
+// so the defect is specific to a braceless body that is a label.
+NAME:	review G7.4 noopt prints unbraced if label without braces
+INPUT:
+	#pragma no-optimize
+	default { state_entry() {
+	  integer n = $no_fold(1);
+	  jump L;
+	  llOwnerSay("skipped");
+	  if (n) @L;
+	  llOwnerSay("after");
+	}}
+RESULT:
+	after
+SKIP:	review G7.4 noopt prints unbraced if label without braces
+
+// G7.5.1 -- CONFIRMED, both directions.  HoistConstants keys floats by float64,
+// so -0.0 and +0.0 share one map entry.  Go updates a float map key on every
+// store, so the LAST literal walked names the hoisted global: with -0.0 first
+// the review's direction (-0.0 becomes _K_0 = 0.0) ...
+NAME:	review G7.5 hoist keeps a -0.0 that precedes 14 +0.0
+INPUT:
+	#pragma enhanced hoist
+	float g;
+	default { state_entry() {
+	  g = $no_fold(1.0);
+	  llOwnerSay(llList2CSV([g, -0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	}}
+RESULT:
+	1.000000, -0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+SKIP:	review G7.5 hoist keeps a -0.0 that precedes 14 +0.0
+
+// ... and with -0.0 last the reverse: _K_m0 = -0.0 is hoisted and all
+// fourteen +0.0 literals print as -0.000000.
+NAME:	review G7.5 hoist keeps 14 +0.0 that precede a -0.0
+INPUT:
+	#pragma enhanced hoist
+	float g;
+	default { state_entry() {
+	  g = $no_fold(1.0);
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, 0.0]));
+	  llOwnerSay(llList2CSV([g, -0.0]));
+	}}
+RESULT:
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, 0.000000
+	1.000000, -0.000000
+SKIP:	review G7.5 hoist keeps 14 +0.0 that precede a -0.0
+
+// G7.5.2a -- CONFIRMED.  A user global named _K_1p5 collides with the hoisted
+// global: E1043 redeclaration (reported at "$test functions$:2:2").
+NAME:	review G7.5 hoist avoids a user global named _K_1p5
+INPUT:
+	#pragma enhanced hoist
+	float g;
+	float _K_1p5 = 99.0;
+	default { state_entry() {
+	  g = $no_fold(1.0);
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)_K_1p5);
+	}}
+RESULT:
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	99.000000
+SKIP:	review G7.5 hoist avoids a user global named _K_1p5
+
+// G7.5.2b -- CONFIRMED.  A user local named _K_1p5 captures every hoisted 1.5
+// in its function: g * 1.5 prints 7.000000 (the local) instead of 1.500000.
+NAME:	review G7.5 hoist is not captured by a local named _K_1p5
+INPUT:
+	#pragma enhanced hoist
+	float g;
+	f(integer n) {
+	  float _K_1p5 = (float)n;
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)(g * 1.5));
+	  llOwnerSay((string)_K_1p5);
+	}
+	default { state_entry() {
+	  g = $no_fold(1.0);
+	  f($no_fold(7));
+	}}
+RESULT:
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	1.500000
+	7.000000
+SKIP:	review G7.5 hoist is not captured by a local named _K_1p5
+
+// G7.6.1 -- CONFIRMED.  elideAssignments replaces a compound assignment used as
+// a subexpression by its right operand: (x += 3) becomes 3.  (The review's
+// literal example has n == 0, where "3" happens to be right; n = 10 shows it.)
+NAME:	review G7.6 elide-assignments keeps x += 3 as a subexpression
+INPUT:
+	#pragma elide-assignments
+	default { state_entry() {
+	  integer n = $no_fold(10);
+	  integer x = n; llOwnerSay((string)(x += 3));
+	}}
+RESULT:
+	13
+SKIP:	review G7.6 elide-assignments keeps x += 3 as a subexpression
+
+// G7.6.1 -- CONFIRMED (initializer form).
+NAME:	review G7.6 elide-assignments keeps x += 3 in an initializer
+INPUT:
+	#pragma elide-assignments
+	default { state_entry() {
+	  integer n = $no_fold(10);
+	  integer x = n; integer y = (x += 3); x = 99;
+	  llOwnerSay((string)y + "," + (string)x);
+	}}
+RESULT:
+	13,99
+SKIP:	review G7.6 elide-assignments keeps x += 3 in an initializer
+
+// G7.6.1 -- CONFIRMED (loop form): prints 1 three times.
+NAME:	review G7.6 elide-assignments keeps x += 1 in a loop
+INPUT:
+	#pragma elide-assignments
+	default { state_entry() {
+	  integer i; integer x;
+	  while (i++ < 3) llOwnerSay((string)(x += 1));
+	}}
+RESULT:
+	1
+	2
+	3
+SKIP:	review G7.6 elide-assignments keeps x += 1 in a loop
+
+// G7.6.2 -- CONFIRMED (by OUTPUT).  (k = "abc") is replaced by the bare string
+// "abc", so the list element is a string: TYPE_STRING (3) instead of TYPE_KEY
+// (4).  A RESULT case cannot settle it: elslsim types the VALUE of an
+// assignment expression as its right operand, so even the unoptimized leg
+// prints 3.  The OUTPUT below is what elslc emits WITHOUT the pragma.
+NAME:	review G7.6 elide-assignments keeps the key coercion of k = string
+INPUT:
+	#pragma elide-assignments
+	default { state_entry() {
+	  key k; llOwnerSay((string)llGetListEntryType([(k = "abc")], 0));
+	}}
+OUTPUT:
+	default {
+	    state_entry() {
+	        key k;
+	        llOwnerSay((string)llGetListEntryType((list)(k = "abc"), 0));
+	    }
+	}
+SKIP:	review G7.6 elide-assignments keeps the key coercion of k = string
+
+// G7.6.3 -- CONFIRMED in the simulator's model (assignment value is the stored,
+// float32-narrowed variable; see test-assign-result-type and test-float-wide):
+// (f = (float)n) becomes ((float)n), an exact double, so 16777217 - 16777216
+// gives 1 instead of 0.  Whether in-world Mono narrows the VALUE of an
+// assignment expression (vs. a dup before stloc) is UNVERIFIABLE-HERE.
+NAME:	review G7.6 elide-assignments keeps the float32 narrowing of f = (float)n
+INPUT:
+	#pragma elide-assignments
+	default { state_entry() {
+	  integer n = $no_fold(16777217);
+	  float f; float r = (f = (float)n) - 16777216.0;
+	  llOwnerSay((string)r);
+	}}
+RESULT:
+	0.000000
+SKIP:	review G7.6 elide-assignments keeps the float32 narrowing of f = (float)n
+
+// G7.7 -- CONFIRMED.  An unread global's side-effecting initializer is dropped
+// with the global under default optimization; "init ran" disappears.
+NAME:	review G7.7 unread global keeps its side-effecting initializer
+INPUT:
+	integer side() { llOwnerSay("init ran"); return 1; }
+	integer g = side();
+	default { state_entry() { llOwnerSay("entry"); } }
+RESULT:
+	init ran
+	entry
+SKIP:	review G7.7 unread global keeps its side-effecting initializer
+
+// G7.8.1 -- CONFIRMED.  Phase 2 renames b to the parameter a after a's last
+// use, and the inner `integer a` then captures it: 8,8,8 instead of 8,8,5.
+NAME:	review G7.8 merge-vars does not let an inner local capture a merged var
+INPUT:
+	#pragma merge-vars
+	f(integer a) {
+	  llOwnerSay((string)a);
+	  integer b = $no_fold(5);
+	  llOwnerSay((string)b);
+	  { integer a = $no_fold(7) + 1; llOwnerSay((string)a + "," + (string)a + "," + (string)b); }
+	}
+	default { state_entry() { f($no_fold(1)); } }
+RESULT:
+	1
+	5
+	8,8,5
+SKIP:	review G7.8 merge-vars does not let an inner local capture a merged var
+
+// G7.8.2a -- CONFIRMED.  A user local named __ZZ0 gets a second
+// `integer __ZZ0;` prepended in the same block: invalid LSL (exit 0 from the
+// CLI; the suite's forced verify-output reports the re-parse failure).
+NAME:	review G7.8 merge-vars avoids a user local named __ZZ0
+INPUT:
+	#pragma merge-vars
+	f() {
+	  integer __ZZ0 = llGetStartParameter() + 3;
+	  llOwnerSay((string)__ZZ0 + (string)__ZZ0);
+	  if (llGetStartParameter() == 0) { integer a = llGetStartParameter() + 5; llOwnerSay((string)a + (string)a); }
+	  else { integer b = llGetStartParameter() + 7; llOwnerSay((string)b + (string)b); }
+	}
+	default { state_entry() { f(); } }
+RESULT:
+	33
+	55
+SKIP:	review G7.8 merge-vars avoids a user local named __ZZ0
+
+// G7.8.2b -- CONFIRMED.  A user GLOBAL named __ZZ0 is shadowed by the merged
+// local slot, so the global read in f() prints the slot's value.
+NAME:	review G7.8 merge-vars does not shadow a user global named __ZZ0
+INPUT:
+	#pragma merge-vars
+	integer __ZZ0 = 42;
+	f() {
+	  if (llGetStartParameter() == 0) { integer a = llGetStartParameter() + 5; llOwnerSay((string)a + "," + (string)a + "," + (string)__ZZ0); }
+	  else { integer b = llGetStartParameter() + 7; llOwnerSay((string)b + "," + (string)b + "," + (string)__ZZ0); }
+	}
+	default { state_entry() { __ZZ0 = __ZZ0 + llGetStartParameter(); f(); } }
+RESULT:
+	5,5,42
+SKIP:	review G7.8 merge-vars does not shadow a user global named __ZZ0
+
+// G7.9.1 -- PARTIAL.  Behaviour reproduces (the parameter is dropped, with
+// W9207), but BNF.md 3.9 documents global $reference only as keeping the
+// function from being ELIDED; it promises nothing about its signature, and
+// LSL has no cross-script calls.  Arguably by design.
+NAME:	review G7.9 unused-params keeps the signature of a $reference'd function
+INPUT:
+	#pragma unused-params
+	$reference(f);
+	f(integer a, integer unused) { llOwnerSay((string)a); }
+	default { state_entry() { f(1, 2); } }
+OUTPUT:
+	f(integer a, integer unused) {
+	    llOwnerSay((string)a);
+	}
+	default {
+	    state_entry() {
+	        f(1, 2);
+	    }
+	}
+SKIP:	review G7.9 unused-params keeps the signature of a $reference'd function
+
+// G7.9.2 -- CONFIRMED.  A statement-scope $reference(unused) on the PARAMETER
+// itself -- documented (BNF.md 5.4) as marking it referenced and preventing
+// elision -- does not stop unused-params removing it.
+NAME:	review G7.9 unused-params keeps a $reference'd parameter
+INPUT:
+	#pragma unused-params
+	f(integer a, integer unused) { $reference(unused); llOwnerSay((string)a); }
+	default { state_entry() { f(1, 2); } }
+OUTPUT:
+	f(integer a, integer unused) {
+	    llOwnerSay((string)a);
+	}
+	default {
+	    state_entry() {
+	        f(1, 2);
+	    }
+	}
+SKIP:	review G7.9 unused-params keeps a $reference'd parameter
+
+// G7.1.2 -- LATENT (REFUTED as a live bug).  do-while(0) runs its body once;
+// the inverted isFalse guard in sweep's *Do arm is masked by the DepthFirst
+// walk.  Regression guard (see also review_g7_test.go).
+NAME:	review G7.1 do-while false body and its callee survive
+INPUT:
+	live() { llOwnerSay("live"); }
+	default { state_entry() { do { live(); } while ($no_fold(0)); do live(); while (0); } }
+RESULT:
+	live
+	live
+
+// G7.1.3 -- LATENT (REFUTED as a live bug).  Code reached only through a jump
+// target keeps its callee.
+NAME:	review G7.1 callee after a jump target survives
+INPUT:
+	live() { llOwnerSay("live"); }
+	default { state_entry() {
+	  jump L;
+	  llOwnerSay("skipped");
+	  @L;
+	  live();
+	}}
+RESULT:
+	live
+
