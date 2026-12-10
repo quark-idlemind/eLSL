@@ -1124,27 +1124,22 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 			return nil
 		}
 	}
-	// We only allow addition and mulitplication when the special
-	// is on the right side.
-	switch op {
-	case '+':
-	case '*':
-	default:
+	// The only scalar-on-the-left aggregate operation LSL has is
+	// float * vector (and integer * vector, which IntConstant.Binop forwards
+	// here).  float + vector, float + rotation and float * rotation are not
+	// operations at all; folding them per component turned a type error into
+	// a value wherever a fold ran before BasicChecks -- a stencil default or
+	// argument (CodeReview G2.16).  Decline them, and let the type check say so.
+	if op != '*' {
 		return nil
 	}
-	// float OP vector/rotation folds per component.  A component lands in a
-	// float32 slot of the result aggregate, so each component is computed at
-	// double precision and ALWAYS narrowed -- exactly SL's store semantics
-	// (unlike scalar folds, which must bail when not float32-exact).
+	// float * vector folds per component.  A component lands in a float32
+	// slot of the result vector, so each component is computed at double
+	// precision and ALWAYS narrowed -- exactly SL's store semantics (unlike
+	// scalar folds, which must bail when not float32-exact).
 	comp := func(c Expression) Expression {
 		cv := c.(NumericConstant).Float().Val
-		var r float64
-		if op == '+' {
-			r = f.Val + cv
-		} else {
-			r = f.Val * cv
-		}
-		r = f32Store(r)
+		r := f32Store(f.Val * cv)
 		if nonFiniteAsFloat32(r) {
 			return nil
 		}
@@ -1157,12 +1152,6 @@ func (f *FloatConstant) Binop(op KeyWord, e Expression) Expression {
 			return nil
 		}
 		return &Vector{yy: t.YY(), X: x, Y: y, Z: z}
-	case *Quaternion:
-		x, y, z, sc := comp(t.X), comp(t.Y), comp(t.Z), comp(t.S)
-		if x == nil || y == nil || z == nil || sc == nil {
-			return nil
-		}
-		return &Quaternion{yy: t.YY(), X: x, Y: y, Z: z, S: sc}
 	}
 	return nil
 }

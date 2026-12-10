@@ -166,7 +166,9 @@ func checkStencil(st *Stencil) (ok bool) {
 			bad(&f.yy, E1033, "stencil member %s redeclares the formal of the same name", f.Name)
 		}
 		if f.Default != nil {
-			if v := stencilConstValue(f.Default, f.Type); v == nil {
+			if b := stencilBadBinop(f.Default); b != nil {
+				bad(&b.yy, E4078, "%v %v %v: invalid type combination in the default for stencil formal %s", b.Left.GetType(), b.Op, b.Right.GetType(), f.Name)
+			} else if v := stencilConstValue(f.Default, f.Type); v == nil {
 				if src, isCast := illegalKeyCast(f.Default); isCast {
 					bad(&f.yy, E4067, "default for stencil formal %s casts %v to key; LSL casts to key only from string", f.Name, src)
 				} else if why := stencilFloatFault(f.Default); why != "" {
@@ -277,6 +279,34 @@ func checkStencil(st *Stencil) (ok bool) {
 		return true
 	})
 	return ok
+}
+
+// stencilBadBinop returns the first operator in a stencil default or argument
+// that LSL has no operation for, by the rule BasicChecks applies (allowedOps,
+// less the two eLSL extensions it lowers rather than refuses).  ExpandStencils
+// evaluates these expressions long before BasicChecks runs, and the evaluator
+// is not a type checker: `1.0 + <1, 2, 3>` used to fold to a vector
+// (CodeReview G2.16), and now that it declines, the author should hear what is
+// wrong rather than "must be a compile-time constant".  An operand whose type
+// is not known yet is not judged.
+func stencilBadBinop(e Expression) *Binop {
+	var bad *Binop
+	e.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		b, ok := n.(*Binop)
+		if bad != nil || !ok || b.Left == nil || b.Right == nil || b.Op == '.' || assignment[b.Op] {
+			return true
+		}
+		lt, rt := b.Left.GetType(), b.Right.GetType()
+		if lt == 0 || rt == 0 || allowedOps[[3]KeyWord{b.Op, lt, rt}] != 0 {
+			return true
+		}
+		if stringConcatExtension(b) != nil || boolBinopExtension(b) != nil {
+			return true
+		}
+		bad = b
+		return true
+	})
+	return bad
 }
 
 // stencilConstValue evaluates e to the constant a formal of type typ is
@@ -707,6 +737,10 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 		var v Expression
 		switch {
 		case i < len(args):
+			if b := stencilBadBinop(args[i]); b != nil {
+				b.yy.Errorf(E4079, "%v %v %v: invalid type combination in the stencil argument for %s", b.Left.GetType(), b.Op, b.Right.GetType(), f.Name)
+				return nil
+			}
 			if v = stencilConstValue(args[i], f.Type); v == nil {
 				if src, isCast := illegalKeyCast(args[i]); isCast {
 					args[i].YYp().Errorf(E4068, "stencil argument for %s casts %v to key; LSL casts to key only from string", f.Name, src)

@@ -290,6 +290,8 @@ const (
 	E4075 = 4075 // optimize-expand-struct.go  $find %v field %s: %v: invalid type combination
 	E4076 = 4076 // optimize-expand-struct.go  duplicate field %s in struct %s literal
 	E4077 = 4077 // optimize-stencil.go  stencil formal %s is %v; the %s is %v
+	E4078 = 4078 // optimize-stencil.go  %v %v %v: invalid type combination in the default for stencil formal %s
+	E4079 = 4079 // optimize-stencil.go  %v %v %v: invalid type combination in the stencil argument for %s
 )
 
 // 5xxx  standard-mode restriction

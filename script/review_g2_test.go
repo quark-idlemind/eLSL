@@ -512,7 +512,6 @@ func g2Rot() *Quaternion {
 }
 
 func TestReviewG2_16_InvalidScalarAggregateOpsDoNotFold(t *testing.T) {
-	t.Skip("CONFIRMED G2.16 (latent): float+vector, float+rotation, float*rotation (and int forms) fold; BasicChecks rejects them first")
 	cases := []struct {
 		name string
 		got  Expression

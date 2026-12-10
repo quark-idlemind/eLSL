@@ -352,7 +352,6 @@ INPUT:
 	default { state_entry() { I.f(); } }
 ERROR:
 	invalid type combination
-SKIP:	review G2.16 stencil default float plus vector is refused
 
 NAME:	review G2.16 stencil argument integer plus vector is refused
 INPUT:
@@ -361,4 +360,3 @@ INPUT:
 	default { state_entry() { I.f(); } }
 ERROR:
 	invalid type combination
-SKIP:	review G2.16 stencil argument integer plus vector is refused
