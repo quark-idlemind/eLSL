@@ -57,7 +57,6 @@ INPUT:
 	default { state_entry() { for __NaN = $range([1.0]) { } llOwnerSay((string)$NaN); } }
 ERROR:
 	__NaN cannot be assigned
-SKIP:	review G4.2.1 $range target __NaN is refused
 
 // G4.2.1 -- CONFIRMED, spelled through the alias itself.
 NAME:	review G4.2.1 $range target $NaN is refused
@@ -65,7 +64,6 @@ INPUT:
 	default { state_entry() { float f; for $NaN = $range([1.0]) { f = $NaN; } llOwnerSay((string)$NaN); } }
 ERROR:
 	__NaN cannot be assigned
-SKIP:	review G4.2.1 $range target $NaN is refused
 
 // G4.2.1 -- CONFIRMED, $egnar.
 NAME:	review G4.2.1 $egnar target __NaN is refused
@@ -73,7 +71,6 @@ INPUT:
 	default { state_entry() { for __NaN = $egnar([1.0]) { } llOwnerSay((string)$NaN); } }
 ERROR:
 	__NaN cannot be assigned
-SKIP:	review G4.2.1 $egnar target __NaN is refused
 
 // G4.2.1 -- CONFIRMED, two-target $range: __NaN as the VALUE target (Range.Target).
 NAME:	review G4.2.1 two-target $range value target __NaN is refused
@@ -81,7 +78,6 @@ INPUT:
 	default { state_entry() { integer i; for i, __NaN = $range([1.0]) { } llOwnerSay((string)$NaN); } }
 ERROR:
 	__NaN cannot be assigned
-SKIP:	review G4.2.1 two-target $range value target __NaN is refused
 
 // G4.2.1 -- REFUTED in part.  The review also names Range.I and the two
 // StructFindBind targets, but those must be integer / list, so a float __NaN
@@ -99,7 +95,6 @@ INPUT:
 	default { state_entry() { $const __NaN = 42.0; llOwnerSay((string)$NaN); } }
 ERROR:
 	is the global $NaN reads
-SKIP:	review G4.2.2 local $const __NaN is refused
 
 // G4.2.2 -- regression guard (passes): the VariableDecl arm does work.
 NAME:	review G4.2.2 local float __NaN is refused

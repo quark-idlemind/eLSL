@@ -378,6 +378,19 @@ func (s *Script) CheckNaNGlobal() {
 			if t.Name == nanGlobalName {
 				badDecl(t)
 			}
+		case *Const:
+			// A $const shadows like a local does: `$const __NaN = 42.0;`
+			// made every $NaN in its scope read 42 (CodeReview G4.2.2).
+			if t.Name == nanGlobalName {
+				badDecl(t)
+			}
+		case *Range:
+			// `for __NaN = $range(L)` writes the value target on every pass
+			// (CodeReview G4.2.1).  The index target I must be an integer,
+			// so a float __NaN there is already refused by the type check.
+			if t.Target != nil && named(t.Target) {
+				badWrite(t)
+			}
 		case *Binop:
 			if assignment[t.Op] && t.Left != nil && named(t.Left) {
 				badWrite(t)
