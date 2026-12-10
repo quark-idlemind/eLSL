@@ -42,7 +42,6 @@ func g1g4MustParse(t *testing.T, src string, pragmas ...string) *Script {
 // without panicking.  It caches ln before the loop and neither decrements it
 // nor revisits i, so deleting any element but the last runs off the end.
 func TestReviewG1G4_G1_1_BlockReplaceNilDeletes(t *testing.T) {
-	t.Skip("CONFIRMED G1.1: Block.Replace(mid, nil) panics index out of range [2] with length 2 (latent: no caller passes nil)")
 	a, b, c := &Return{}, &Return{}, &Return{}
 	blk := &Block{Statements: []Statement{a, b, c}}
 	var ok bool
@@ -62,7 +61,6 @@ func TestReviewG1G4_G1_1_BlockReplaceNilDeletes(t *testing.T) {
 // G1.1 corollary: two adjacent matches must both go (the review's "skips the
 // element shifted into index i").
 func TestReviewG1G4_G1_1_BlockReplaceNilAdjacent(t *testing.T) {
-	t.Skip("CONFIRMED G1.1: deleting two adjacent matches panics (same cached-ln defect)")
 	a, b := &Return{}, &Return{}
 	blk := &Block{Statements: []Statement{a, b, b}}
 	func() {
@@ -81,7 +79,6 @@ func TestReviewG1G4_G1_1_BlockReplaceNilAdjacent(t *testing.T) {
 // G1.2: Replace(old, nil) on a single-node field should clear it and report
 // success, consistently with the slice arm's delete.
 func TestReviewG1G4_G1_2_ReplaceElemNilClears(t *testing.T) {
-	t.Skip("CONFIRMED G1.2: Return.Replace(expr, nil) returns false and leaves Expr set (latent: no caller passes nil)")
 	e := &IntConstant{Val: 1}
 	r := &Return{Expr: e}
 	ok := r.Replace(e, nil)

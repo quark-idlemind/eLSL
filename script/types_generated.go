@@ -53,11 +53,15 @@ func (n *AStatement) Replace(old, new Node) bool {
 	found := false
 	if n.Node == old {
 		found = true
-		nn, ok := new.(Node)
-		if !ok {
-			return false
+		if new == nil {
+			n.Node = nil
+		} else {
+			nn, ok := new.(Node)
+			if !ok {
+				return false
+			}
+			n.Node = nn
 		}
-		n.Node = nn
 	}
 	return found
 }
@@ -189,19 +193,27 @@ func (n *Binop) Replace(old, new Node) bool {
 	found := false
 	if n.Left == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Left = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Left = nn
 		}
-		n.Left = nn
 	}
 	if n.Right == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Right = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Right = nn
 		}
-		n.Right = nn
 	}
 	return found
 }
@@ -290,21 +302,19 @@ func (n *Block) PrintTree(w io.Writer, name string, depth int) {
 }
 func (n *Block) Replace(old, new Node) bool {
 	found := false
-	{
-		ln := len(n.Statements)
-		for i := 0; i < ln; i++ {
-			if n.Statements[i] == old {
-				found = true
-				if new == nil {
-					n.Statements = append(n.Statements[:i], n.Statements[i+1:]...)
-					continue
-				}
-				nn, ok := new.(Statement)
-				if !ok {
-					return false
-				}
-				n.Statements[i] = nn
+	for i := 0; i < len(n.Statements); i++ {
+		if n.Statements[i] == old {
+			found = true
+			if new == nil {
+				n.Statements = append(n.Statements[:i], n.Statements[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(Statement)
+			if !ok {
+				return false
+			}
+			n.Statements[i] = nn
 		}
 	}
 	return found
@@ -464,30 +474,32 @@ func (n *Call) PrintTree(w io.Writer, name string, depth int) {
 }
 func (n *Call) Replace(old, new Node) bool {
 	found := false
-	{
-		ln := len(n.Parameters)
-		for i := 0; i < ln; i++ {
-			if n.Parameters[i] == old {
-				found = true
-				if new == nil {
-					n.Parameters = append(n.Parameters[:i], n.Parameters[i+1:]...)
-					continue
-				}
-				nn, ok := new.(Expression)
-				if !ok {
-					return false
-				}
-				n.Parameters[i] = nn
+	for i := 0; i < len(n.Parameters); i++ {
+		if n.Parameters[i] == old {
+			found = true
+			if new == nil {
+				n.Parameters = append(n.Parameters[:i], n.Parameters[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Parameters[i] = nn
 		}
 	}
 	if n.Expr == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Expr = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Expr = nn
 		}
-		n.Expr = nn
 	}
 	return found
 }
@@ -597,30 +609,32 @@ func (n *Case) PrintTree(w io.Writer, name string, depth int) {
 }
 func (n *Case) Replace(old, new Node) bool {
 	found := false
-	{
-		ln := len(n.Exprs)
-		for i := 0; i < ln; i++ {
-			if n.Exprs[i] == old {
-				found = true
-				if new == nil {
-					n.Exprs = append(n.Exprs[:i], n.Exprs[i+1:]...)
-					continue
-				}
-				nn, ok := new.(Expression)
-				if !ok {
-					return false
-				}
-				n.Exprs[i] = nn
+	for i := 0; i < len(n.Exprs); i++ {
+		if n.Exprs[i] == old {
+			found = true
+			if new == nil {
+				n.Exprs = append(n.Exprs[:i], n.Exprs[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Exprs[i] = nn
 		}
 	}
 	if n.Statements == old {
 		found = true
-		nn, ok := new.(*StatementList)
-		if !ok {
-			return false
+		if new == nil {
+			n.Statements = nil
+		} else {
+			nn, ok := new.(*StatementList)
+			if !ok {
+				return false
+			}
+			n.Statements = nn
 		}
-		n.Statements = nn
 	}
 	return found
 }
@@ -768,11 +782,15 @@ func (n *CompoundExpression) Replace(old, new Node) bool {
 	found := false
 	if n.Expr == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Expr = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Expr = nn
 		}
-		n.Expr = nn
 	}
 	return found
 }
@@ -847,11 +865,15 @@ func (n *Const) Replace(old, new Node) bool {
 	found := false
 	if n.Value == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Value = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Value = nn
 		}
-		n.Value = nn
 	}
 	return found
 }
@@ -940,21 +962,19 @@ func (n *Consts) PrintTree(w io.Writer, name string, depth int) {
 }
 func (n *Consts) Replace(old, new Node) bool {
 	found := false
-	{
-		ln := len(n.Consts)
-		for i := 0; i < ln; i++ {
-			if n.Consts[i] == old {
-				found = true
-				if new == nil {
-					n.Consts = append(n.Consts[:i], n.Consts[i+1:]...)
-					continue
-				}
-				nn, ok := new.(*Const)
-				if !ok {
-					return false
-				}
-				n.Consts[i] = nn
+	for i := 0; i < len(n.Consts); i++ {
+		if n.Consts[i] == old {
+			found = true
+			if new == nil {
+				n.Consts = append(n.Consts[:i], n.Consts[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(*Const)
+			if !ok {
+				return false
+			}
+			n.Consts[i] = nn
 		}
 	}
 	return found
@@ -1140,19 +1160,27 @@ func (n *Do) Replace(old, new Node) bool {
 	found := false
 	if n.Expr == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Expr = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Expr = nn
 		}
-		n.Expr = nn
 	}
 	if n.Body == old {
 		found = true
-		nn, ok := new.(Node)
-		if !ok {
-			return false
+		if new == nil {
+			n.Body = nil
+		} else {
+			nn, ok := new.(Node)
+			if !ok {
+				return false
+			}
+			n.Body = nn
 		}
-		n.Body = nn
 	}
 	return found
 }
@@ -1242,11 +1270,15 @@ func (n *ElidedNode) Replace(old, new Node) bool {
 	found := false
 	if n.Node == old {
 		found = true
-		nn, ok := new.(Node)
-		if !ok {
-			return false
+		if new == nil {
+			n.Node = nil
+		} else {
+			nn, ok := new.(Node)
+			if !ok {
+				return false
+			}
+			n.Node = nn
 		}
-		n.Node = nn
 	}
 	return found
 }
@@ -1368,21 +1400,19 @@ func (n *Enum) PrintTree(w io.Writer, name string, depth int) {
 }
 func (n *Enum) Replace(old, new Node) bool {
 	found := false
-	{
-		ln := len(n.Enums)
-		for i := 0; i < ln; i++ {
-			if n.Enums[i] == old {
-				found = true
-				if new == nil {
-					n.Enums = append(n.Enums[:i], n.Enums[i+1:]...)
-					continue
-				}
-				nn, ok := new.(*Const)
-				if !ok {
-					return false
-				}
-				n.Enums[i] = nn
+	for i := 0; i < len(n.Enums); i++ {
+		if n.Enums[i] == old {
+			found = true
+			if new == nil {
+				n.Enums = append(n.Enums[:i], n.Enums[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(*Const)
+			if !ok {
+				return false
+			}
+			n.Enums[i] = nn
 		}
 	}
 	return found
@@ -1483,30 +1513,32 @@ func (n *Event) PrintTree(w io.Writer, name string, depth int) {
 }
 func (n *Event) Replace(old, new Node) bool {
 	found := false
-	{
-		ln := len(n.Parameters)
-		for i := 0; i < ln; i++ {
-			if n.Parameters[i] == old {
-				found = true
-				if new == nil {
-					n.Parameters = append(n.Parameters[:i], n.Parameters[i+1:]...)
-					continue
-				}
-				nn, ok := new.(*Variable)
-				if !ok {
-					return false
-				}
-				n.Parameters[i] = nn
+	for i := 0; i < len(n.Parameters); i++ {
+		if n.Parameters[i] == old {
+			found = true
+			if new == nil {
+				n.Parameters = append(n.Parameters[:i], n.Parameters[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(*Variable)
+			if !ok {
+				return false
+			}
+			n.Parameters[i] = nn
 		}
 	}
 	if n.Body == old {
 		found = true
-		nn, ok := new.(*Block)
-		if !ok {
-			return false
+		if new == nil {
+			n.Body = nil
+		} else {
+			nn, ok := new.(*Block)
+			if !ok {
+				return false
+			}
+			n.Body = nn
 		}
-		n.Body = nn
 	}
 	return found
 }
@@ -1710,21 +1742,19 @@ func (n *Events) PrintTree(w io.Writer, name string, depth int) {
 }
 func (n *Events) Replace(old, new Node) bool {
 	found := false
-	{
-		ln := len(n.Events)
-		for i := 0; i < ln; i++ {
-			if n.Events[i] == old {
-				found = true
-				if new == nil {
-					n.Events = append(n.Events[:i], n.Events[i+1:]...)
-					continue
-				}
-				nn, ok := new.(*Event)
-				if !ok {
-					return false
-				}
-				n.Events[i] = nn
+	for i := 0; i < len(n.Events); i++ {
+		if n.Events[i] == old {
+			found = true
+			if new == nil {
+				n.Events = append(n.Events[:i], n.Events[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(*Event)
+			if !ok {
+				return false
+			}
+			n.Events[i] = nn
 		}
 	}
 	return found
@@ -1819,21 +1849,19 @@ func (n *ExprList) PrintTree(w io.Writer, name string, depth int) {
 }
 func (n *ExprList) Replace(old, new Node) bool {
 	found := false
-	{
-		ln := len(n.Exprs)
-		for i := 0; i < ln; i++ {
-			if n.Exprs[i] == old {
-				found = true
-				if new == nil {
-					n.Exprs = append(n.Exprs[:i], n.Exprs[i+1:]...)
-					continue
-				}
-				nn, ok := new.(Expression)
-				if !ok {
-					return false
-				}
-				n.Exprs[i] = nn
+	for i := 0; i < len(n.Exprs); i++ {
+		if n.Exprs[i] == old {
+			found = true
+			if new == nil {
+				n.Exprs = append(n.Exprs[:i], n.Exprs[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Exprs[i] = nn
 		}
 	}
 	return found
@@ -1983,35 +2011,51 @@ func (n *For) Replace(old, new Node) bool {
 	found := false
 	if n.Expr1 == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Expr1 = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Expr1 = nn
 		}
-		n.Expr1 = nn
 	}
 	if n.Expr2 == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Expr2 = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Expr2 = nn
 		}
-		n.Expr2 = nn
 	}
 	if n.Expr3 == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Expr3 = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Expr3 = nn
 		}
-		n.Expr3 = nn
 	}
 	if n.Body == old {
 		found = true
-		nn, ok := new.(Node)
-		if !ok {
-			return false
+		if new == nil {
+			n.Body = nil
+		} else {
+			nn, ok := new.(Node)
+			if !ok {
+				return false
+			}
+			n.Body = nn
 		}
-		n.Body = nn
 	}
 	return found
 }
@@ -2147,38 +2191,44 @@ func (n *Function) PrintTree(w io.Writer, name string, depth int) {
 }
 func (n *Function) Replace(old, new Node) bool {
 	found := false
-	{
-		ln := len(n.Parameters)
-		for i := 0; i < ln; i++ {
-			if n.Parameters[i] == old {
-				found = true
-				if new == nil {
-					n.Parameters = append(n.Parameters[:i], n.Parameters[i+1:]...)
-					continue
-				}
-				nn, ok := new.(*Variable)
-				if !ok {
-					return false
-				}
-				n.Parameters[i] = nn
+	for i := 0; i < len(n.Parameters); i++ {
+		if n.Parameters[i] == old {
+			found = true
+			if new == nil {
+				n.Parameters = append(n.Parameters[:i], n.Parameters[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(*Variable)
+			if !ok {
+				return false
+			}
+			n.Parameters[i] = nn
 		}
 	}
 	if n.Body == old {
 		found = true
-		nn, ok := new.(*Block)
-		if !ok {
-			return false
+		if new == nil {
+			n.Body = nil
+		} else {
+			nn, ok := new.(*Block)
+			if !ok {
+				return false
+			}
+			n.Body = nn
 		}
-		n.Body = nn
 	}
 	if n.Inits == old {
 		found = true
-		nn, ok := new.(*StatementList)
-		if !ok {
-			return false
+		if new == nil {
+			n.Inits = nil
+		} else {
+			nn, ok := new.(*StatementList)
+			if !ok {
+				return false
+			}
+			n.Inits = nn
 		}
-		n.Inits = nn
 	}
 	return found
 }
@@ -2323,21 +2373,19 @@ func (n *GlobalList) PrintTree(w io.Writer, name string, depth int) {
 }
 func (n *GlobalList) Replace(old, new Node) bool {
 	found := false
-	{
-		ln := len(n.Globals)
-		for i := 0; i < ln; i++ {
-			if n.Globals[i] == old {
-				found = true
-				if new == nil {
-					n.Globals = append(n.Globals[:i], n.Globals[i+1:]...)
-					continue
-				}
-				nn, ok := new.(Node)
-				if !ok {
-					return false
-				}
-				n.Globals[i] = nn
+	for i := 0; i < len(n.Globals); i++ {
+		if n.Globals[i] == old {
+			found = true
+			if new == nil {
+				n.Globals = append(n.Globals[:i], n.Globals[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(Node)
+			if !ok {
+				return false
+			}
+			n.Globals[i] = nn
 		}
 	}
 	return found
@@ -2567,27 +2615,39 @@ func (n *If) Replace(old, new Node) bool {
 	found := false
 	if n.Expr == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Expr = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Expr = nn
 		}
-		n.Expr = nn
 	}
 	if n.Body == old {
 		found = true
-		nn, ok := new.(Node)
-		if !ok {
-			return false
+		if new == nil {
+			n.Body = nil
+		} else {
+			nn, ok := new.(Node)
+			if !ok {
+				return false
+			}
+			n.Body = nn
 		}
-		n.Body = nn
 	}
 	if n.Else == old {
 		found = true
-		nn, ok := new.(Node)
-		if !ok {
-			return false
+		if new == nil {
+			n.Else = nil
+		} else {
+			nn, ok := new.(Node)
+			if !ok {
+				return false
+			}
+			n.Else = nn
 		}
-		n.Else = nn
 	}
 	return found
 }
@@ -2681,11 +2741,15 @@ func (n *Init) Replace(old, new Node) bool {
 	found := false
 	if n.Block == old {
 		found = true
-		nn, ok := new.(*Block)
-		if !ok {
-			return false
+		if new == nil {
+			n.Block = nil
+		} else {
+			nn, ok := new.(*Block)
+			if !ok {
+				return false
+			}
+			n.Block = nn
 		}
-		n.Block = nn
 	}
 	return found
 }
@@ -2870,11 +2934,15 @@ func (n *LValue) Replace(old, new Node) bool {
 	found := false
 	if n.Expr == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Expr = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Expr = nn
 		}
-		n.Expr = nn
 	}
 	return found
 }
@@ -3060,21 +3128,19 @@ func (n *List) PrintTree(w io.Writer, name string, depth int) {
 }
 func (n *List) Replace(old, new Node) bool {
 	found := false
-	{
-		ln := len(n.Exprs)
-		for i := 0; i < ln; i++ {
-			if n.Exprs[i] == old {
-				found = true
-				if new == nil {
-					n.Exprs = append(n.Exprs[:i], n.Exprs[i+1:]...)
-					continue
-				}
-				nn, ok := new.(Expression)
-				if !ok {
-					return false
-				}
-				n.Exprs[i] = nn
+	for i := 0; i < len(n.Exprs); i++ {
+		if n.Exprs[i] == old {
+			found = true
+			if new == nil {
+				n.Exprs = append(n.Exprs[:i], n.Exprs[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Exprs[i] = nn
 		}
 	}
 	return found
@@ -3160,11 +3226,15 @@ func (n *NoFold) Replace(old, new Node) bool {
 	found := false
 	if n.Expr == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Expr = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Expr = nn
 		}
-		n.Expr = nn
 	}
 	return found
 }
@@ -3322,11 +3392,15 @@ func (n *Postfix) Replace(old, new Node) bool {
 	found := false
 	if n.Left == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Left = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Left = nn
 		}
-		n.Left = nn
 	}
 	return found
 }
@@ -3402,11 +3476,15 @@ func (n *Prefix) Replace(old, new Node) bool {
 	found := false
 	if n.Right == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Right = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Right = nn
 		}
-		n.Right = nn
 	}
 	return found
 }
@@ -3500,35 +3578,51 @@ func (n *Quaternion) Replace(old, new Node) bool {
 	found := false
 	if n.X == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.X = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.X = nn
 		}
-		n.X = nn
 	}
 	if n.Y == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Y = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Y = nn
 		}
-		n.Y = nn
 	}
 	if n.Z == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Z = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Z = nn
 		}
-		n.Z = nn
 	}
 	if n.S == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.S = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.S = nn
 		}
-		n.S = nn
 	}
 	return found
 }
@@ -3661,51 +3755,75 @@ func (n *Range) Replace(old, new Node) bool {
 	found := false
 	if n.Target == old {
 		found = true
-		nn, ok := new.(*LValue)
-		if !ok {
-			return false
+		if new == nil {
+			n.Target = nil
+		} else {
+			nn, ok := new.(*LValue)
+			if !ok {
+				return false
+			}
+			n.Target = nn
 		}
-		n.Target = nn
 	}
 	if n.I == old {
 		found = true
-		nn, ok := new.(*LValue)
-		if !ok {
-			return false
+		if new == nil {
+			n.I = nil
+		} else {
+			nn, ok := new.(*LValue)
+			if !ok {
+				return false
+			}
+			n.I = nn
 		}
-		n.I = nn
 	}
 	if n.List == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.List = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.List = nn
 		}
-		n.List = nn
 	}
 	if n.Stride == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Stride = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Stride = nn
 		}
-		n.Stride = nn
 	}
 	if n.Index == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Index = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Index = nn
 		}
-		n.Index = nn
 	}
 	if n.Body == old {
 		found = true
-		nn, ok := new.(*Block)
-		if !ok {
-			return false
+		if new == nil {
+			n.Body = nil
+		} else {
+			nn, ok := new.(*Block)
+			if !ok {
+				return false
+			}
+			n.Body = nn
 		}
-		n.Body = nn
 	}
 	return found
 }
@@ -3885,11 +4003,15 @@ func (n *Return) Replace(old, new Node) bool {
 	found := false
 	if n.Expr == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Expr = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Expr = nn
 		}
-		n.Expr = nn
 	}
 	return found
 }
@@ -4004,52 +4126,56 @@ func (n *Script) Replace(old, new Node) bool {
 	found := false
 	if n.Globals == old {
 		found = true
-		nn, ok := new.(*GlobalList)
-		if !ok {
-			return false
-		}
-		n.Globals = nn
-	}
-	{
-		ln := len(n.GlobalElided)
-		for i := 0; i < ln; i++ {
-			if n.GlobalElided[i] == old {
-				found = true
-				if new == nil {
-					n.GlobalElided = append(n.GlobalElided[:i], n.GlobalElided[i+1:]...)
-					continue
-				}
-				nn, ok := new.(Node)
-				if !ok {
-					return false
-				}
-				n.GlobalElided[i] = nn
+		if new == nil {
+			n.Globals = nil
+		} else {
+			nn, ok := new.(*GlobalList)
+			if !ok {
+				return false
 			}
+			n.Globals = nn
+		}
+	}
+	for i := 0; i < len(n.GlobalElided); i++ {
+		if n.GlobalElided[i] == old {
+			found = true
+			if new == nil {
+				n.GlobalElided = append(n.GlobalElided[:i], n.GlobalElided[i+1:]...)
+				i--
+				continue
+			}
+			nn, ok := new.(Node)
+			if !ok {
+				return false
+			}
+			n.GlobalElided[i] = nn
 		}
 	}
 	if n.States == old {
 		found = true
-		nn, ok := new.(*States)
-		if !ok {
-			return false
-		}
-		n.States = nn
-	}
-	{
-		ln := len(n.Inits)
-		for i := 0; i < ln; i++ {
-			if n.Inits[i] == old {
-				found = true
-				if new == nil {
-					n.Inits = append(n.Inits[:i], n.Inits[i+1:]...)
-					continue
-				}
-				nn, ok := new.(*Init)
-				if !ok {
-					return false
-				}
-				n.Inits[i] = nn
+		if new == nil {
+			n.States = nil
+		} else {
+			nn, ok := new.(*States)
+			if !ok {
+				return false
 			}
+			n.States = nn
+		}
+	}
+	for i := 0; i < len(n.Inits); i++ {
+		if n.Inits[i] == old {
+			found = true
+			if new == nil {
+				n.Inits = append(n.Inits[:i], n.Inits[i+1:]...)
+				i--
+				continue
+			}
+			nn, ok := new.(*Init)
+			if !ok {
+				return false
+			}
+			n.Inits[i] = nn
 		}
 	}
 	return found
@@ -4227,35 +4353,51 @@ func (n *Slice) Replace(old, new Node) bool {
 	found := false
 	if n.LHS == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.LHS = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.LHS = nn
 		}
-		n.LHS = nn
 	}
 	if n.Start == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Start = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Start = nn
 		}
-		n.Start = nn
 	}
 	if n.Stop == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Stop = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Stop = nn
 		}
-		n.Stop = nn
 	}
 	if n.Value == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Value = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Value = nn
 		}
-		n.Value = nn
 	}
 	return found
 }
@@ -4364,11 +4506,15 @@ func (n *State) Replace(old, new Node) bool {
 	found := false
 	if n.Events == old {
 		found = true
-		nn, ok := new.(*Events)
-		if !ok {
-			return false
+		if new == nil {
+			n.Events = nil
+		} else {
+			nn, ok := new.(*Events)
+			if !ok {
+				return false
+			}
+			n.Events = nn
 		}
-		n.Events = nn
 	}
 	return found
 }
@@ -4457,21 +4603,19 @@ func (n *StatementList) PrintTree(w io.Writer, name string, depth int) {
 }
 func (n *StatementList) Replace(old, new Node) bool {
 	found := false
-	{
-		ln := len(n.Statements)
-		for i := 0; i < ln; i++ {
-			if n.Statements[i] == old {
-				found = true
-				if new == nil {
-					n.Statements = append(n.Statements[:i], n.Statements[i+1:]...)
-					continue
-				}
-				nn, ok := new.(Statement)
-				if !ok {
-					return false
-				}
-				n.Statements[i] = nn
+	for i := 0; i < len(n.Statements); i++ {
+		if n.Statements[i] == old {
+			found = true
+			if new == nil {
+				n.Statements = append(n.Statements[:i], n.Statements[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(Statement)
+			if !ok {
+				return false
+			}
+			n.Statements[i] = nn
 		}
 	}
 	return found
@@ -4562,21 +4706,19 @@ func (n *States) PrintTree(w io.Writer, name string, depth int) {
 }
 func (n *States) Replace(old, new Node) bool {
 	found := false
-	{
-		ln := len(n.States)
-		for i := 0; i < ln; i++ {
-			if n.States[i] == old {
-				found = true
-				if new == nil {
-					n.States = append(n.States[:i], n.States[i+1:]...)
-					continue
-				}
-				nn, ok := new.(*State)
-				if !ok {
-					return false
-				}
-				n.States[i] = nn
+	for i := 0; i < len(n.States); i++ {
+		if n.States[i] == old {
+			found = true
+			if new == nil {
+				n.States = append(n.States[:i], n.States[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(*State)
+			if !ok {
+				return false
+			}
+			n.States[i] = nn
 		}
 	}
 	return found
@@ -5114,19 +5256,27 @@ func (n *StructFieldRef) Replace(old, new Node) bool {
 	found := false
 	if n.Var == old {
 		found = true
-		nn, ok := new.(*LValue)
-		if !ok {
-			return false
+		if new == nil {
+			n.Var = nil
+		} else {
+			nn, ok := new.(*LValue)
+			if !ok {
+				return false
+			}
+			n.Var = nn
 		}
-		n.Var = nn
 	}
 	if n.Index == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Index = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Index = nn
 		}
-		n.Index = nn
 	}
 	return found
 }
@@ -5226,19 +5376,27 @@ func (n *StructFind) Replace(old, new Node) bool {
 	found := false
 	if n.Array == old {
 		found = true
-		nn, ok := new.(*LValue)
-		if !ok {
-			return false
+		if new == nil {
+			n.Array = nil
+		} else {
+			nn, ok := new.(*LValue)
+			if !ok {
+				return false
+			}
+			n.Array = nn
 		}
-		n.Array = nn
 	}
 	if n.Value == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Value = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Value = nn
 		}
-		n.Value = nn
 	}
 	return found
 }
@@ -5344,27 +5502,39 @@ func (n *StructFindBind) Replace(old, new Node) bool {
 	found := false
 	if n.IndexTarget == old {
 		found = true
-		nn, ok := new.(*LValue)
-		if !ok {
-			return false
+		if new == nil {
+			n.IndexTarget = nil
+		} else {
+			nn, ok := new.(*LValue)
+			if !ok {
+				return false
+			}
+			n.IndexTarget = nn
 		}
-		n.IndexTarget = nn
 	}
 	if n.EntryTarget == old {
 		found = true
-		nn, ok := new.(*LValue)
-		if !ok {
-			return false
+		if new == nil {
+			n.EntryTarget = nil
+		} else {
+			nn, ok := new.(*LValue)
+			if !ok {
+				return false
+			}
+			n.EntryTarget = nn
 		}
-		n.EntryTarget = nn
 	}
 	if n.Find == old {
 		found = true
-		nn, ok := new.(*StructFind)
-		if !ok {
-			return false
+		if new == nil {
+			n.Find = nil
+		} else {
+			nn, ok := new.(*StructFind)
+			if !ok {
+				return false
+			}
+			n.Find = nn
 		}
-		n.Find = nn
 	}
 	return found
 }
@@ -5488,38 +5658,34 @@ func (n *StructLiteral) PrintTree(w io.Writer, name string, depth int) {
 }
 func (n *StructLiteral) Replace(old, new Node) bool {
 	found := false
-	{
-		ln := len(n.Names)
-		for i := 0; i < ln; i++ {
-			if n.Names[i] == old {
-				found = true
-				if new == nil {
-					n.Names = append(n.Names[:i], n.Names[i+1:]...)
-					continue
-				}
-				nn, ok := new.(*StringConstant)
-				if !ok {
-					return false
-				}
-				n.Names[i] = nn
+	for i := 0; i < len(n.Names); i++ {
+		if n.Names[i] == old {
+			found = true
+			if new == nil {
+				n.Names = append(n.Names[:i], n.Names[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(*StringConstant)
+			if !ok {
+				return false
+			}
+			n.Names[i] = nn
 		}
 	}
-	{
-		ln := len(n.Values)
-		for i := 0; i < ln; i++ {
-			if n.Values[i] == old {
-				found = true
-				if new == nil {
-					n.Values = append(n.Values[:i], n.Values[i+1:]...)
-					continue
-				}
-				nn, ok := new.(Expression)
-				if !ok {
-					return false
-				}
-				n.Values[i] = nn
+	for i := 0; i < len(n.Values); i++ {
+		if n.Values[i] == old {
+			found = true
+			if new == nil {
+				n.Values = append(n.Values[:i], n.Values[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Values[i] = nn
 		}
 	}
 	return found
@@ -5648,38 +5814,44 @@ func (n *Switch) PrintTree(w io.Writer, name string, depth int) {
 }
 func (n *Switch) Replace(old, new Node) bool {
 	found := false
-	{
-		ln := len(n.Cases)
-		for i := 0; i < ln; i++ {
-			if n.Cases[i] == old {
-				found = true
-				if new == nil {
-					n.Cases = append(n.Cases[:i], n.Cases[i+1:]...)
-					continue
-				}
-				nn, ok := new.(*Case)
-				if !ok {
-					return false
-				}
-				n.Cases[i] = nn
+	for i := 0; i < len(n.Cases); i++ {
+		if n.Cases[i] == old {
+			found = true
+			if new == nil {
+				n.Cases = append(n.Cases[:i], n.Cases[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(*Case)
+			if !ok {
+				return false
+			}
+			n.Cases[i] = nn
 		}
 	}
 	if n.Default == old {
 		found = true
-		nn, ok := new.(*Case)
-		if !ok {
-			return false
+		if new == nil {
+			n.Default = nil
+		} else {
+			nn, ok := new.(*Case)
+			if !ok {
+				return false
+			}
+			n.Default = nn
 		}
-		n.Default = nn
 	}
 	if n.Expr == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Expr = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Expr = nn
 		}
-		n.Expr = nn
 	}
 	return found
 }
@@ -5839,11 +6011,15 @@ func (n *Typecast) Replace(old, new Node) bool {
 	found := false
 	if n.Value == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Value = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Value = nn
 		}
-		n.Value = nn
 	}
 	return found
 }
@@ -6047,11 +6223,15 @@ func (n *VariableDecl) Replace(old, new Node) bool {
 	found := false
 	if n.Value == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Value = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Value = nn
 		}
-		n.Value = nn
 	}
 	return found
 }
@@ -6163,27 +6343,39 @@ func (n *Vector) Replace(old, new Node) bool {
 	found := false
 	if n.X == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.X = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.X = nn
 		}
-		n.X = nn
 	}
 	if n.Y == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Y = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Y = nn
 		}
-		n.Y = nn
 	}
 	if n.Z == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Z = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Z = nn
 		}
-		n.Z = nn
 	}
 	return found
 }
@@ -6277,19 +6469,27 @@ func (n *While) Replace(old, new Node) bool {
 	found := false
 	if n.Expr == old {
 		found = true
-		nn, ok := new.(Expression)
-		if !ok {
-			return false
+		if new == nil {
+			n.Expr = nil
+		} else {
+			nn, ok := new.(Expression)
+			if !ok {
+				return false
+			}
+			n.Expr = nn
 		}
-		n.Expr = nn
 	}
 	if n.Body == old {
 		found = true
-		nn, ok := new.(Node)
-		if !ok {
-			return false
+		if new == nil {
+			n.Body = nil
+		} else {
+			nn, ok := new.(Node)
+			if !ok {
+				return false
+			}
+			n.Body = nn
 		}
-		n.Body = nn
 	}
 	return found
 }

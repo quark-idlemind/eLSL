@@ -263,37 +263,47 @@ func hasWalkCount(sf reflect.StructField) bool {
 	return ok && f.Type.Kind() == reflect.Int
 }
 
+// replaceSlice emits the slice arm of Replace.  A nil new DELETES every
+// matching element.  The length is read on every iteration and i steps back
+// over a deletion, because append shifts the next element into index i: a
+// length cached before the loop ran off the end of the shortened slice, and
+// an i that advanced skipped the element shifted into its place (G1.1).
 func replaceSlice(kind, name string) {
 	fmt.Printf(`
-	{
-		ln := len(n.%s)
-		for i := 0; i < ln; i++ {
-			if n.%s[i] == old {
-				found = true
-				if new == nil {
-					n.%s = append(n.%s[:i], n.%s[i+1:]...)
-					continue
-				}
-				nn, ok := new.(%s)
-				if !ok {
-					return false
-				}
-				n.%s[i] = nn
+	for i := 0; i < len(n.%s); i++ {
+		if n.%s[i] == old {
+			found = true
+			if new == nil {
+				n.%s = append(n.%s[:i], n.%s[i+1:]...)
+				i--
+				continue
 			}
+			nn, ok := new.(%s)
+			if !ok {
+				return false
+			}
+			n.%s[i] = nn
 		}
 	}`, name, name, name, name, name, kind, name)
 }
 
+// replaceElem emits the single-node arm of Replace.  A nil new CLEARS the
+// field, consistently with the slice arm's delete; it used to fail the type
+// assertion and report false with the field unchanged (G1.2).
 func replaceElem(kind, name string) {
 	fmt.Printf(`
 	if n.%s == old {
 		found = true
-		nn, ok := new.(%s)
-		if !ok {
-			return false
+		if new == nil {
+			n.%s = nil
+		} else {
+			nn, ok := new.(%s)
+			if !ok {
+				return false
+			}
+			n.%s = nn
 		}
-		n.%s = nn
-	}`, name, kind, name)
+	}`, name, name, kind, name)
 }
 
 func genReplace(sf reflect.StructField) {
