@@ -353,7 +353,6 @@ INPUT:
 RESULT:
 	0.000000,0.000000
 	0.000000,0.000000
-SKIP:	review G6.8 float += 0 normalises negative zero
 
 // G6.8 (x -= 0 / x -= 0.0) -- REFUTED.  -0.0 - 0.0 is -0.0 in IEEE (x - +0 is
 // x for every x, NaN included), so deleting `x -= 0` is exact; the case passes

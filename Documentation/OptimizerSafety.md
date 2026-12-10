@@ -6251,3 +6251,9 @@ slot 0. When `val` is non-constant (for example, a global read `g`) and another
 element of the initializer has side effects (`bump()`), moving `val` ahead of
 `bump()` changes evaluation order. `FoldStructInit` now refuses to fold a
 non-constant `val` whenever any element in `exprs` has a side effect.
+
+## 42. Float `x += 0` is not a no-op (G6.8)
+
+In IEEE-754 floating-point arithmetic, `-0.0 + 0.0` produces `+0.0` (observable
+via `(string)x` and `llAtan2(0.0, x)`), whereas `-0.0 - 0.0` stays `-0.0`.
+`mathStmt` therefore restricts `x += 0` elision to `INTEGER` targets.

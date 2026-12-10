@@ -217,11 +217,10 @@ func mathStmt(t *AStatement, noElide bool) bool {
 				}
 			}
 		case ADD_ASSIGN:
-			// For lists, `list += k` (any integer k) appends k to the list;
-			// it is not an arithmetic increment.  No identity / strength
-			// reduction rule applies.  (+= 1 -> ++x is handled by
-			// reduceIncDecAssign above.)
-			if lv.GetType() == LIST {
+			// For lists, `list += k` appends k; for floats, `-0.0 += 0`
+			// normalizes -0.0 to +0.0 (IEEE-754).  Only integer `+= 0` is a
+			// true no-op.  (+= 1 -> ++x is handled by reduceIncDecAssign above.)
+			if lv.GetType() != INTEGER {
 				return false
 			}
 			if ic, ok2 := n.Right.(*IntConstant); ok2 && ic.Val == 0 {
