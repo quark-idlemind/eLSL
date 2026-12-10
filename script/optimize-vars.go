@@ -722,6 +722,12 @@ func (s *Script) CheckVars() {
 				}
 				return false
 			case *GlobalList:
+				if t.Value != nil && hasSideEffect(t.Value) {
+					// Preserve the side effect so HoistNonConstGlobalInits can
+					// move `g = expr;` into state_entry, where a later CheckVars
+					// pass drops the dead write to `g` while keeping `expr`.
+					return true
+				}
 				for _, g := range parent.Globals {
 					if g != n {
 						continue

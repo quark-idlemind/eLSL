@@ -6284,3 +6284,14 @@ valid when:
    queries), and
 3. for `FLOAT` targets, `floatSubstSafe(rhs)` holds (dropping `(f = (float)n)`
    to `(float)n` loses the float32 store narrowing).
+
+## 45. CheckVars must not drop unread globals with side-effecting initializers (G7.7)
+
+`CheckVars` runs once before `HoistNonConstGlobalInits`. When an unread
+global variable has a side-effecting initializer (e.g. `integer g = side();`),
+the `*GlobalList` arm of `CheckVars` used to elide the declaration outright,
+discarding `side()`. Skipping elision while `t.Value != nil &&
+hasSideEffect(t.Value)` lets `HoistNonConstGlobalInits` hoist `g = side();`
+into `state_entry`, after which the post-hoist `CheckVars` pass keeps `side()`
+and removes the now-empty unused global `g`.
+

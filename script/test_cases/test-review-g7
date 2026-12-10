@@ -356,7 +356,6 @@ INPUT:
 RESULT:
 	init ran
 	entry
-SKIP:	review G7.7 unread global keeps its side-effecting initializer
 
 // G7.8.1 -- CONFIRMED.  Phase 2 renames b to the parameter a after a's last
 // use, and the inner `integer a` then captures it: 8,8,8 instead of 8,8,5.
