@@ -307,6 +307,7 @@ const (
 	E5022 = 5022 // grammar.y  slice operations not allowed in standard mode
 	E5023 = 5023 // grammar.y  slice operations not allowed in standard mode
 	E5024 = 5024 // grammar.y  slice operations not allowed in standard mode
+	E5025 = 5025 // grammar.y  function declaration without a body not allowed in standard mode
 )
 
 // 6xxx  preprocessor / directive

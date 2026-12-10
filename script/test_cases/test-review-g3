@@ -405,7 +405,6 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)foo(1)); } }
 ERROR:
 	not allowed in standard mode
-SKIP:	review G3.19 forward declaration under the standard pragma
 
 // G3.20 (dotted slice) -- CONFIRMED but diagnostic-only.  Under the standard
 // pragma `v.x[0] = 1` is still refused, but as "v__x: undefined" (E1005)

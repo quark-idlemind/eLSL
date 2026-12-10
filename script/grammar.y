@@ -979,6 +979,12 @@ global_function
 	| global_function_decl ';'
 	{
 		lex := setScope(&yyVAL, yylex, yyDollar)
+		// A bodyless declaration is an eLSL extension (README "Function
+		// Forward Declarations"); the internal built-in declarations are
+		// exempt through standard() (CodeReview G3.19).
+		if lex.standard() {
+			yyDollar[1].Errorf(E5025, "function declaration without a body not allowed in standard mode")
+		}
 		yyDollar[1].newFunction($1)
 		lex.popScope()
 		$$ = nil
