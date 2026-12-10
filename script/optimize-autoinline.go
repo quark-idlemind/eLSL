@@ -1,7 +1,6 @@
 package script
 
 import (
-	"fmt"
 	"sort"
 )
 
@@ -2307,27 +2306,19 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 	//     change the semantics of the original single call.
 	remap := map[*Variable]string{}
 
-	// First find all the variables we need to make temporaries for.
+	// First collect the parameters in declaration (left-to-right) order so
+	// nextVar() produces strictly ascending names matching LSL's left-to-right
+	// argument evaluation order.
 	type plist struct {
-		n string
 		v *Variable
 		p Expression
 	}
-	var pls []plist
-
-	for v, p := range params {
-		yy := v.YYp()
-		pls = append(pls, plist{
-			n: fmt.Sprintf("%s_%d_%d", yy.file, yy.line, yy.column),
-			v: v,
-			p: p,
-		})
+	pls := make([]plist, 0, len(f.Parameters))
+	for i, v := range f.Parameters {
+		if i < len(c.Parameters) {
+			pls = append(pls, plist{v: v, p: c.Parameters[i]})
+		}
 	}
-
-	// Sort on the unique name.
-	sort.Slice(pls, func(i, j int) bool {
-		return pls[i].n < pls[j].n
-	})
 
 	// Names of locals declared in the body.  An argument substituted inline at
 	// a parameter use is otherwise captured by a body local of the same name.
@@ -2338,9 +2329,39 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 	// keeps its at-call-time value (pass-by-value snapshot).
 	bodyWrites, bodySECall := autoBodyWriteNames(body)
 
-	// Now process the variables in deterministic order so nextVar will return
-	// the same value.
-	for _, pl := range pls {
+	// State written by any LATER call argument (j > i).  LSL evaluates call
+	// arguments left-to-right, so when a later argument mutates state that an
+	// earlier argument reads (e.g. f(x, x++) or f(g, bump())), the earlier
+	// argument must be snapshotted into a temp before the later argument's
+	// temp initializer runs; otherwise substituting it into the body observes
+	// the post-mutation value.
+	laterWrites := make([]map[string]bool, len(pls))
+	laterSECall := make([]bool, len(pls))
+	if len(pls) > 1 {
+		accWrites := map[string]bool{}
+		accSECall := false
+		for i := len(pls) - 1; i >= 0; i-- {
+			if len(accWrites) > 0 {
+				w := make(map[string]bool, len(accWrites))
+				for k := range accWrites {
+					w[k] = true
+				}
+				laterWrites[i] = w
+			}
+			laterSECall[i] = accSECall
+			pw, pse := exprWriteSet(pls[i].p)
+			for k := range pw {
+				accWrites[k] = true
+			}
+			if pse {
+				accSECall = true
+			}
+		}
+	}
+
+	// Now process the variables in deterministic left-to-right order so
+	// nextVar returns ascending names matching parameter evaluation order.
+	for i, pl := range pls {
 		needsTemp := false
 		switch {
 		case autoHasSideEffect(pl.p):
@@ -2364,6 +2385,13 @@ func (s *Script) autoInlineOne(c *Call, f *Function) (inlined bool) {
 			// call when the argument reads a global).  A real call snapshots
 			// the argument's value before the body runs; substitution at the
 			// use sites would observe the body's writes.
+			needsTemp = true
+		case useCount[pl.v] > 0 && (autoArgStaleAfterBody(pl.p, laterWrites[i], laterSECall[i]) ||
+			(laterSECall[i] && exprReadsGlobalOrCall(pl.p))):
+			// A later call argument writes state that this earlier argument
+			// reads (directly, or via a side-effecting call when this
+			// argument reads a global or makes a call).  Snapshot it in
+			// argument order before the later argument runs.
 			needsTemp = true
 		case autoParamIsWritten(pl.v, body):
 			// LSL is pass-by-value: writes to a parameter must not affect the

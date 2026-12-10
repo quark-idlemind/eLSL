@@ -300,7 +300,6 @@ INPUT:
 	}
 RESULT:
 	11
-SKIP:	review G5.24 earlier pure argument is read before a later x++
 
 // G5.24.2 CONFIRMED.  a = g = 1, then bump() sets g = 9 and gives b = 2: 12.
 // The optimizer emits `__v_00002 = g * 10 + __v_00001_b;` after bump() -> 92.
@@ -318,7 +317,6 @@ INPUT:
 	}
 RESULT:
 	12
-SKIP:	review G5.24 earlier global argument is read before a later call writes it
 
 // G5.25.1 CONFIRMED.  A state change inside a function is DEFERRED (measured
 // in world, see test-state-defer): f() returns, the rest of state_entry runs,

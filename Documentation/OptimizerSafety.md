@@ -6373,6 +6373,20 @@ vs side-effecting sibling, body direct writes or side-effecting calls vs
 sibling reads (globals/calls), and sibling direct writes or side-effecting
 calls vs body outside reads (globals/caller locals/calls).
 
+## 51. Earlier inlined arguments must be snapshotted before later mutating arguments (G5.24)
+
+LSL evaluates call arguments left-to-right.  When `autoInlineOne` gave a
+side-effecting later argument (e.g. `x++` or `bump()` writing global `g`) a
+prepended temp initializer while substituting an earlier pure argument (`x` or
+`g`) directly into the body, the earlier argument was evaluated AFTER the later
+argument's temp initializer and observed the post-mutation value
+(`f(x, x++)` -> `21` instead of `11`; `f(g, bump())` -> `92` instead of `12`).
+
+`autoInlineOne` now collects parameter temps in strict left-to-right
+`f.Parameters` order and snapshots any used argument `i` into a temp whenever a
+later argument `j > i` writes a variable read by argument `i` or makes a
+side-effecting call while argument `i` reads a global or makes a call.
+
 
 
 
