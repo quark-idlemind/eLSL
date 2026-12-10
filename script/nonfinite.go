@@ -310,8 +310,14 @@ func (x *yyLex) nanToken() *token {
 // formatter: it prints what it read.
 func (s *Script) AddNaNGlobal() {
 	defer s.TraceIn()()
-	if s.lexer == nil || s.lexer.nanDecl == nil || s.lexer.nanAdded || s.Globals == nil {
+	if s.lexer == nil || s.lexer.nanDecl == nil || s.lexer.nanAdded {
 		return
+	}
+	// initScope always creates Globals, but a script with none must still
+	// get the declaration: returning here left every $NaN reading a global
+	// that was never declared (G4.7).
+	if s.Globals == nil {
+		s.Globals = &GlobalList{yy: s.yy}
 	}
 	s.lexer.nanAdded = true
 	s.Globals.Globals = append([]Node{s.lexer.nanDecl}, s.Globals.Globals...)

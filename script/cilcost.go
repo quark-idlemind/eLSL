@@ -897,7 +897,13 @@ func (ctx *cilCostCtx) callCost(c *Call) int {
 // typecastCost returns the CIL byte cost for a Typecast expression.
 func (ctx *cilCostCtx) typecastCost(t *Typecast) int {
 	inner := ctx.exprCost(t.Value)
-	srcType := t.Value.GetType()
+	// The parser never builds a cast of nothing, but a pass rewriting one
+	// could leave it; price it as a cast from an unknown type rather than
+	// panic (G4.7).
+	var srcType KeyWord
+	if t.Value != nil {
+		srcType = t.Value.GetType()
+	}
 	switch t.Type {
 	case INTEGER:
 		switch srcType {

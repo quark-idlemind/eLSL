@@ -549,7 +549,6 @@ func TestReviewG1G4_G4_6_2_LoopReturnBodyMigrates(t *testing.T) {
 
 // G4.7: typecastCost on a Typecast with nil Value must not panic.
 func TestReviewG1G4_G4_7_TypecastCostNilValue(t *testing.T) {
-	t.Skip("CONFIRMED G4.7: typecastCost(&Typecast{Value: nil}) panics nil dereference; latent, the parser never builds one")
 	ctx := &cilCostCtx{}
 	defer func() {
 		if r := recover(); r != nil {
@@ -561,7 +560,6 @@ func TestReviewG1G4_G4_7_TypecastCostNilValue(t *testing.T) {
 
 // G4.7: AddNaNGlobal must add the declaration even if Globals is nil.
 func TestReviewG1G4_G4_7_AddNaNGlobalNilGlobals(t *testing.T) {
-	t.Skip("CONFIRMED G4.7: AddNaNGlobal returns silently with Globals == nil, so $NaN would read an undeclared global; latent, initScope always creates Globals")
 	s := g1g4MustParse(t, "default { state_entry() { llOwnerSay((string)$NaN); } }\n", "no-optimize")
 	if s.lexer == nil || s.lexer.nanDecl == nil {
 		t.Fatal("no $NaN declaration recorded")
