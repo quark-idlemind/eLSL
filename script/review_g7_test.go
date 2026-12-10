@@ -41,7 +41,6 @@ func g7WalkReached(t *testing.T, src, callee string) (reached, kept bool) {
 // reached; dead() survives this WalkStates run.  Later folding plus a later
 // WalkStates still removes it end to end.
 func TestReviewG7_WalkStatesPrunesConstantFalseIf(t *testing.T) {
-	t.Skip("CONFIRMED G7.1.1: DepthFirst walk reaches calls inside if (0) arms; WalkStates keeps dead()")
 	src := `dead() { llOwnerSay("dead"); }
 default { state_entry() { if (0) dead(); llOwnerSay("x"); } }
 `

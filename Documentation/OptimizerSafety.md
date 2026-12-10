@@ -6401,3 +6401,40 @@ side-effecting call while argument `i` reads a global or makes a call.
 
 
 
+
+## 52. The reachability sweep walks SelfFirst (G7.1)
+
+`WalkStates`' `sweep` is written as a pre-order walker: its `*If`, `*While`,
+`*For`, `*Block` and `*Jump` arms decide which children can execute and walk
+only those.  It used to be driven `DepthFirst`, which in this tree visits every
+child BEFORE the callback runs on the parent, so every arm ran after its whole
+subtree had already been marked reached.  The guards were traversal no-ops (as
+sections 30 and 31 recorded), and a function called only from `if (0)` or
+`while (0)` was kept until a later fold removed the statement.  The sweep now
+walks `SelfFirst`, so the arms ARE reachability decisions, and what that makes
+them responsible for:
+
+1. **Nothing may be marked before it is walked.**  `sweep` stops at a node
+   that is already reached, so the old pre-marks (the default state, every
+   statement of a block, the enclosing constructs in `walkUnbracedExit`) would
+   now hide their subtrees.  They are gone; `sweep` marks each node itself.
+2. **A `*Call` descends into its arguments** (`return true`) after walking the
+   callee; with `DepthFirst` the arguments had already been visited.
+3. **A `do` body always runs once**, so the `*Do` arm walks it
+   unconditionally (G7.1.2; the old `isFalse` guard there was wrong, masked by
+   the walk order).  A `while` walks its body unless the condition is constant
+   false and the body holds no unscoped label, like `for`.
+4. **A jump into a braceless body sweeps the enclosing constructs whole**
+   (`walkUnbracedExit`).  That over-approximates -- it reaches statements
+   before the label and the other arm of an `if` -- which is the safe direction
+   for a reachability sweep, and it is exactly right for a loop, whose body
+   runs again from the top after the condition is re-tested.
+5. **Unreached statements are replaced through the walk chain**
+   (`elideUnreached`), not `Parent()`, and the walk does not descend into
+   them.  The sweep now leaves whole arms unreached, so this path replaces
+   blocks and statements it never used to, and a stale parent pointer would
+   misdirect the `Replace`.
+
+A visible consequence: the body of `for (i = 0; 0; )`, which the parser
+replaces with an empty statement, is now unreached and prints `{ }` instead of
+`{ ; }`.

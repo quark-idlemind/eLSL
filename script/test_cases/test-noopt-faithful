@@ -1067,11 +1067,11 @@ NAME:	a constant-false for condition still elides its body
 // Expr3 and replaces the body -- and isFalse has no arithmetic *Binop arm, so once
 // doBinop stopped folding, a written `0 * 5` reached that arm as a *Binop and the
 // body survived.  Nothing downstream recovered it: Optimize1 had no *For arm, and
-// WalkStates' `case *For:` isFalse guard cannot help, because the generated
-// For.Walk descends into Body unconditionally in DepthFirst mode -- so the body and
-// the function it calls are already marked reached before the arm runs.  Measured
-// with an instrumented sweep, and visible here: without the pass-side arm this
-// emits the whole body and keeps f.
+// WalkStates' `case *For:` isFalse guard could not help while the sweep walked
+// DepthFirst -- the generated For.Walk descended into Body before the arm ran, so
+// the body and the function it calls were already marked reached.  (The sweep is
+// SelfFirst now, CodeReview G7.1.1, so the guard works too; it is also why the
+// body prints `{ }` rather than `{ ; }`: the unreached empty statement is elided.)
 //
 // Expr1 stays because it runs once before the condition is first tested; Expr3 and
 // the body do not run at all.  That is what the parser does, so the bytes match.
@@ -1089,10 +1089,8 @@ OUTPUT:
 	    state_entry() {
 	        integer i;
 	        for (i = 0; 0; ) {
-	            ;
 	        }
 	        for (; 0; ) {
-	            ;
 	        }
 	    }
 	}
