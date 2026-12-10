@@ -509,7 +509,6 @@ WARN:
 RESULT:
 	ran0
 	two
-SKIP:	review G6.17 W9204 for a state-changing call nested in the last statement
 
 // G6.17 control -- passes: the same call as a statement of its own, followed
 // by code, does warn.

@@ -343,7 +343,6 @@ INPUT:
 RESULT:
 	ran0
 	in two
-SKIP:	review G5.25 state-changing call inside the last statement is not tail position
 
 // G5.25.2 CONFIRMED (the `r = f()` form).  Uninlined, the assignment still
 // runs after f() returns, so r = f() * 0 + 7 = 7 whatever the abandoned value
@@ -358,7 +357,6 @@ INPUT:
 	state two { state_entry() { llOwnerSay((string)r); } }
 RESULT:
 	7
-SKIP:	review G5.25 state-changing call on the right of an assignment is not tail position
 
 // G5.26.1 CONFIRMED.  t is computed from v.x BEFORE v.x = 99.0, so t = 6.
 // SubstituteSingleUseTemps moves `(integer)v.x + 1` past the component write

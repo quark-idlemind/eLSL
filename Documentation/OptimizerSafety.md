@@ -6320,5 +6320,22 @@ parameter unchanged or clobbering the local before a later parameter reads it).
 local declaration in an enclosing block ahead of the call matching any
 parameter name of `f`.
 
+## 48. autoInTailPosition requires a call to be the whole statement (G5.25, G6.17)
+
+`autoInTailPositionSeen` previously jumped straight to the enclosing block
+statement via `autoFindEnclosingStmt`, ignoring everything that executes after
+the call within that statement (outer calls, operators, assignments, or
+`if`/loop conditions). As a result, a state-changing call nested inside the
+last statement of a handler (e.g. `llOwnerSay("ran" + (string)(f() * 0));` or
+`r = f() * 0 + 7;`) was treated as tail-positioned: `AutoInline` hoisted
+`state two;` ahead of the statement (aborting the handler before `llOwnerSay`
+or `r = ...` ran), and `WarnStateAfterCall` suppressed W9204.
+
+`autoInTailPositionSeen` now requires a `*Call` to be the direct child of an
+`*AStatement` (`f();`) or `*Return` (`return f();`), and steps upward one
+parent at a time, only passing through `*Block` tails and `*If` `Body`/`Else`
+branches (never `If.Expr` or loop headers).
+
+
 
 

@@ -2701,50 +2701,82 @@ func autoInTailPosition(n Node) bool { return autoInTailPositionSeen(n, nil) }
 // autoInTailPositionSeen carries the set of labels already visited, so a jump
 // cycle terminates instead of recursing forever.  See jumpReachesBodyEnd.
 func autoInTailPositionSeen(n Node, seen map[string]bool) bool {
-	cur := Node(n)
+	if n == nil {
+		return false
+	}
+	cur := n
+	// A call is only in tail position if it IS the whole statement (`f();` or
+	// `return f();`).  Any surrounding expression, assignment, outer call, or
+	// branch/loop condition still runs after the call returns.
+	if _, isCall := cur.(*Call); isCall {
+		switch p := cur.Parent().(type) {
+		case *AStatement:
+			if Node(p.Node) != cur {
+				return false
+			}
+			cur = p
+		case *Return:
+			if Node(p.Expr) != cur {
+				return false
+			}
+			cur = p
+		default:
+			return false
+		}
+	}
 	for cur != nil {
-		stmt, blk, idx := autoFindEnclosingStmt(cur)
-		if stmt == nil || blk == nil || idx < 0 {
-			return false
-		}
-		// Anything after this statement in the block disqualifies it -- with two
-		// exceptions that are genuinely nothing:
-		//
-		//   - statements that emit no code (the optimizer leaves those behind);
-		//   - a bare `return;`, which just ends the body.  Reaching one means
-		//     nothing further runs anywhere, so the call IS in tail position and
-		//     no enclosing level can change that.  Verified: `f(); return;`
-		//     behaves identically inlined and not, where `f(); llOwnerSay(..);`
-		//     does not.
-		//
-		// `return expr;` is NOT transparent -- the expression still evaluates in
-		// the uninlined form and would be skipped in the inlined one.
-		for _, rest := range blk.Statements[idx+1:] {
-			if stmtIsEmpty(rest) {
-				continue
+		switch p := cur.Parent().(type) {
+		case *Block:
+			idx := -1
+			for i, st := range p.Statements {
+				if Node(st) == cur {
+					idx = i
+					break
+				}
 			}
-			if r, ok := rest.(*Return); ok && r.Expr == nil {
-				return true
+			if idx < 0 {
+				return false
 			}
-			// A `jump` to a label with nothing executable after it is the same
-			// thing as a bare return.  Real code hits this constantly: a
-			// `return;` inside a nested block is lowered to a jump to a shared
-			// exit before inlining runs, so without this the rule never fires
-			// on the idiom it exists for.
-			if j, ok := rest.(*Jump); ok && jumpReachesBodyEnd(j, seen) {
-				return true
+			// Anything after this statement in the block disqualifies it -- with two
+			// exceptions that are genuinely nothing:
+			//
+			//   - statements that emit no code (the optimizer leaves those behind);
+			//   - a bare `return;`, which just ends the body.  Reaching one means
+			//     nothing further runs anywhere, so the call IS in tail position and
+			//     no enclosing level can change that.  Verified: `f(); return;`
+			//     behaves identically inlined and not, where `f(); llOwnerSay(..);`
+			//     does not.
+			//
+			// `return expr;` is NOT transparent -- the expression still evaluates in
+			// the uninlined form and would be skipped in the inlined one.
+			for _, rest := range p.Statements[idx+1:] {
+				if stmtIsEmpty(rest) {
+					continue
+				}
+				if r, ok := rest.(*Return); ok && r.Expr == nil {
+					return true
+				}
+				// A `jump` to a label with nothing executable after it is the same
+				// thing as a bare return.  Real code hits this constantly: a
+				// `return;` inside a nested block is lowered to a jump to a shared
+				// exit before inlining runs, so without this the rule never fires
+				// on the idiom it exists for.
+				if j, ok := rest.(*Jump); ok && jumpReachesBodyEnd(j, seen) {
+					return true
+				}
+				return false
 			}
-			return false
-		}
-		switch blk.Parent().(type) {
+			cur = p
+		case *If:
+			if Node(p.Body) != cur && Node(p.Else) != cur {
+				return false
+			}
+			cur = p
 		case *Function, *Event:
 			return true // reached the top of the body with nothing after
-		case *While, *For, *Do:
-			return false // the loop may come round again
-		case nil:
-			return false
+		default:
+			return false // enclosing loop, switch, or unrecognized parent
 		}
-		cur = blk.Parent()
 	}
 	return false
 }
