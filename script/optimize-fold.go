@@ -332,9 +332,13 @@ func (s *Script) tryFoldNonConstList(src *Source, initVal Expression, stmts []St
 	// Collect UIDs of all variables referenced in initVal so we can watch
 	// for modifications between the declaration and the read site.  A global
 	// dependency can also be written by a CALL the syntactic dep check below
-	// cannot see into, so remember whether any dep is a global.
+	// cannot see into, so remember whether any dep is a global.  A NoSideEffect
+	// call (e.g. llLinksetDataRead, llGetPos) can observe world or global state
+	// modified by any intervening side-effecting statement, so remember whether
+	// initVal contains a call.
 	var depUIDs []UniqueID
 	depHasGlobal := false
+	depHasCall := containsCall(initVal)
 	initVal.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
 		lv, ok := n.(*LValue)
 		if ok && lv.Source != nil {
@@ -360,6 +364,9 @@ func (s *Script) tryFoldNonConstList(src *Source, initVal Expression, stmts []St
 			// Stmt doesn't reference uid directly, but it might write a dep.
 			// Only matters before we find the read.
 			if readAStmt == nil {
+				if depHasCall && stmtHasObservableEffect(stmt) {
+					return false // call in initVal may observe state changed by stmt
+				}
 				if depHasGlobal && stmtHasGlobalWritingCall(stmt) {
 					return false // a call may write a global dep
 				}
@@ -405,9 +412,15 @@ func (s *Script) tryFoldNonConstList(src *Source, initVal Expression, stmts []St
 	}
 
 	// Substitution moves the initializer's evaluation from the declaration
-	// into the read statement.  If that statement also contains a call that
-	// may write a global dep, the dep could be read after the write where it
-	// was originally read before the whole statement.
+	// into the read statement.  If that statement also writes a dependency
+	// directly (e.g. LSL right-to-left evaluation of `L + (x = 99)`) or
+	// contains a call that may write a global dep, the dep could be read
+	// after the write where it was originally read before the whole statement.
+	for _, depUID := range depUIDs {
+		if foldStmtWritesUID(readAStmt, depUID) {
+			return false
+		}
+	}
 	if depHasGlobal && stmtHasGlobalWritingCall(readAStmt) {
 		return false
 	}
@@ -418,14 +431,22 @@ func (s *Script) tryFoldNonConstList(src *Source, initVal Expression, stmts []St
 	// llGetLinkPrimitiveParams call feeding both llList2String(dims, 0) and
 	// llList2String(dims, 1) would become two calls.  Keep the temp instead.
 	reads := 0
+	var readLV *LValue
 	readAStmt.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
 		lv, ok := n.(*LValue)
 		if ok && lv.Source != nil && lv.Source.Uid == uid && !isLValue(lv) {
 			reads++
+			readLV = lv
 		}
 		return true
 	})
 	if reads != 1 {
+		return false
+	}
+	// If initVal contains a call, also ensure readAStmt has no side effect in
+	// any sibling subtree of the read site (which LSL right-to-left evaluation
+	// could execute before the substituted call).
+	if depHasCall && stmtHasNonAncestorSideEffect(readAStmt, readLV) {
 		return false
 	}
 
@@ -462,6 +483,40 @@ func (s *Script) tryFoldNonConstList(src *Source, initVal Expression, stmts []St
 	s.elide(declStmt, "non-const list fold")
 	declStmt.Node = nil
 	return true
+}
+
+// stmtHasNonAncestorSideEffect reports whether stmt contains a side effect in
+// any subtree that is not an ancestor of target.  Used when substituting a
+// call-containing expression at target inside stmt: ancestors of target (such
+// as an enclosing llOwnerSay call) run only after target is evaluated, whereas
+// sibling subtrees may run BEFORE target under LSL's right-to-left evaluation
+// order and mutate world/global state that the substituted call observes.
+func stmtHasNonAncestorSideEffect(stmt Node, target *LValue) bool {
+	if stmt == nil || target == nil {
+		return false
+	}
+	ancestors := map[Node]bool{target: true}
+	for p := target.Parent(); p != nil; p = p.Parent() {
+		ancestors[p] = true
+		if p == stmt {
+			break
+		}
+	}
+	found := false
+	stmt.Walk(SelfFirst, nil, func(inner Node, _ []Node, _ int) bool {
+		if found {
+			return false
+		}
+		if ancestors[inner] {
+			return true
+		}
+		if hasSideEffect(inner) {
+			found = true
+			return false
+		}
+		return false
+	})
+	return found
 }
 
 // stmtHasGlobalWritingCall reports whether n contains a call that may write a

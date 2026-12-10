@@ -164,6 +164,7 @@ func elideOneDeadInit(body *Block, declI int, vd *VariableDecl, src *Source, dec
 	// Scan forward for the first read or write of src.Uid.
 	writtenSinceD := map[UniqueID]bool{}
 	callWroteGlobals := false
+	interveningSideEffect := false
 	for wi := declI + 1; wi < len(body.Statements); wi++ {
 		stmt := body.Statements[wi]
 		switch stmt.VariableStatus(src.Uid) {
@@ -175,6 +176,9 @@ func elideOneDeadInit(body *Block, declI int, vd *VariableDecl, src *Source, dec
 			collectWriteTargets(stmt, writtenSinceD)
 			if !callWroteGlobals && stmtHasGlobalWritingCall(stmt) {
 				callWroteGlobals = true
+			}
+			if !interveningSideEffect && stmtHasObservableEffect(stmt) {
+				interveningSideEffect = true
 			}
 			continue
 
@@ -198,6 +202,12 @@ func elideOneDeadInit(body *Block, declI int, vd *VariableDecl, src *Source, dec
 			// RHS with side effects cannot be moved to an earlier position
 			// (reordering may change observable behaviour).
 			if hasSideEffect(rhs) {
+				return false
+			}
+			// A NoSideEffect call (such as llLinksetDataRead or llGetPos)
+			// can still observe world or global state mutated by an
+			// intervening statement; do not hoist it across one.
+			if interveningSideEffect && containsCall(rhs) {
 				return false
 			}
 			if !isTransportable(rhs, declI, declIdx, writtenSinceD, callWroteGlobals) {
@@ -224,6 +234,19 @@ func elideOneDeadInit(body *Block, declI int, vd *VariableDecl, src *Source, dec
 		}
 	}
 	return false
+}
+
+// stmtHasObservableEffect reports whether stmt may modify state observable by
+// a NoSideEffect call (world state via side-effecting builtins, globals, etc.).
+// A local variable declaration whose initializer is side-effect-free only binds
+// a fresh local and cannot alter state visible to any call.
+func stmtHasObservableEffect(stmt Statement) bool {
+	if as, ok := stmt.(*AStatement); ok {
+		if vd, ok2 := as.Node.(*VariableDecl); ok2 {
+			return vd.Value != nil && hasSideEffect(vd.Value)
+		}
+	}
+	return hasSideEffect(stmt)
 }
 
 // writeTargetUID returns the UniqueID of the variable mutated by a write

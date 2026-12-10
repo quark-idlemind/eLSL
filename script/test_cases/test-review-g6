@@ -169,7 +169,6 @@ INPUT:
 	}
 RESULT:
 	OLD
-SKIP:	review G6.4.1 llLinksetDataRead is not moved past llLinksetDataWrite
 
 // G6.4.1 (user-function variant) -- REFUTED for user functions: a call to a
 // user function that reads a global is NOT moved past a call that writes it
@@ -203,7 +202,6 @@ INPUT:
 	}
 RESULT:
 	5,99
-SKIP:	review G6.4.2 list fold does not cross a write in the reading statement
 
 // G6.5 -- CONFIRMED.  FoldStructInit folds [g] into slot 0 ahead of bump() in
 // slot 1, so g is read before bump() sets it.

@@ -42,7 +42,6 @@ INPUT:
 	}}
 RESULT:
 	NEW
-SKIP:	review G7.3 llLinksetDataRead not hoisted above llLinksetDataWrite
 
 NAME:	review G7.3 llGetPos not hoisted above llSetPos
 INPUT:
@@ -52,7 +51,6 @@ INPUT:
 	}}
 RESULT:
 	<1.00000, 2.00000, 3.00000>
-SKIP:	review G7.3 llGetPos not hoisted above llSetPos
 
 // G7.4.1 -- CONFIRMED.  A jump to a label that is the unbraced body of an
 // if/while: the optimized compile deletes `if (n) @L;` and helper(), leaving a

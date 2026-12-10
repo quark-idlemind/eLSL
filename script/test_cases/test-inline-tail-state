@@ -166,8 +166,9 @@ OUTPUT:
 
 	default {
 	    state_entry() {
-	        integer __v_00001 = llGetUnixTime();
+	        integer __v_00001;
 	        doIt();
+	        __v_00001 = llGetUnixTime();
 	        llOwnerSay((string)__v_00001);
 	    }
 	}

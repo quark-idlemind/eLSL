@@ -6182,3 +6182,22 @@ Both helpers now share `writeTargetUID` so they cannot drift. Missing any of
 those shapes either moves a read of `v.x` across a mutation (silent wrong
 value) or elides `v`'s declaration while `v.x++` remains (invalid LSL).
 
+## 37. NoSideEffect calls still observe world and global state (G6.4, G7.3)
+
+`SideEffect == NoSideEffect` means a call does not *mutate* observable state;
+it does not mean the call is referentially transparent. Builtins such as
+`llLinksetDataRead`, `llGetPos`, and `llGetTime` have `NoSideEffect` yet read
+mutable simulator/world state that any intervening side-effecting statement
+(`llLinksetDataWrite`, `llSetPos`, etc.) can change.
+
+Therefore:
+- `ElideDeadInits` refuses to hoist an assignment RHS containing a call
+  (`containsCall(rhs)`) across any intervening statement with an observable
+  effect (`stmtHasObservableEffect`).
+- `tryFoldNonConstList` refuses to sink an initializer containing a call across
+  any intervening statement with an observable effect, or into a read statement
+  that has a side effect in a non-ancestor subtree of the read site (which LSL
+  right-to-left evaluation could execute before the substituted call).
+- `tryFoldNonConstList` also checks `foldStmtWritesUID(readAStmt, depUID)` for
+  every dependency read by the initializer, because LSL evaluates operands right
+  to left (`(string)L + "," + (string)(x = 99)` writes `x` before reading `L`).
