@@ -625,18 +625,27 @@ func globalEval(e Expression) Expression {
 		if !ok1 {
 			return nil
 		}
-		si, ok2 := t.Start.(*IntConstant)
+		startEval := globalEval(t.Start)
+		if startEval == nil {
+			return nil
+		}
+		si, ok2 := startEval.(*IntConstant)
 		if !ok2 {
 			t.Start.YYp().Errorf(E2023, "indicies must be integers: %v", t.Start)
 			return nil
 		}
-		ei, ok3 := t.Stop.(*IntConstant)
+		stopEval := globalEval(t.Stop)
+		if stopEval == nil {
+			return nil
+		}
+		ei, ok3 := stopEval.(*IntConstant)
 		if !ok3 {
 			t.Stop.YYp().Errorf(E2024, "indicies must be integers: %v", t.Stop)
 			return nil
 		}
 		s, e := si.Val, ei.Val
-		n := int32(len(sc.Val))
+		runes := []rune(decodeLSLString(sc.Val))
+		n := int32(len(runes))
 		if s < 0 {
 			s += n
 		}
@@ -651,7 +660,7 @@ func globalEval(e Expression) Expression {
 			t.yy.Errorf(E2026, "index out of order")
 			return nil
 		}
-		return &StringConstant{yy: t.yy, Val: sc.Val[s : e+1]}
+		return &StringConstant{yy: t.yy, Val: encodeLSLString(string(runes[s : e+1]))}
 	case *CompoundExpression:
 		return globalEval(t.Expr)
 	case *Prefix:
@@ -1106,7 +1115,8 @@ func constEval(e Expression) Expression {
 			return nil
 		}
 		s, e := si.Val, ei.Val
-		n := int32(len(sc.Val))
+		runes := []rune(decodeLSLString(sc.Val))
+		n := int32(len(runes))
 		if s < 0 {
 			s += n
 		}
@@ -1121,7 +1131,7 @@ func constEval(e Expression) Expression {
 			t.yy.Errorf(E2028, "index out of order")
 			return nil
 		}
-		return &StringConstant{yy: t.yy, Val: sc.Val[s : e+1]}
+		return &StringConstant{yy: t.yy, Val: encodeLSLString(string(runes[s : e+1]))}
 	}
 	return nil
 }

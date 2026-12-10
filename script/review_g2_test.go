@@ -68,7 +68,6 @@ func g2Panics(f func()) (msg string) {
 // G2.1 / G2.7.4: string-literal slice folding indexes raw escaped bytes.
 
 func TestReviewG2_1_ConstEvalSliceDecodesEscapes(t *testing.T) {
-	t.Skip("CONFIRMED G2.1: constEval(\"a\\nb\"[2]) folds to \"n\" (raw escaped byte), not \"b\"")
 	lex := g2Lex(t, `default { state_entry() { llOwnerSay("a\nb"[2]); } }`)
 	sl := g2FindSlice(t, lex.script)
 	sl.GetType()
@@ -79,7 +78,6 @@ func TestReviewG2_1_ConstEvalSliceDecodesEscapes(t *testing.T) {
 }
 
 func TestReviewG2_7_4_GlobalEvalSliceDecodesEscapes(t *testing.T) {
-	t.Skip("CONFIRMED G2.7.4: globalEval(\"a\\nb\"[2]) folds to \"n\" (raw escaped byte), not \"b\"")
 	lex := g2Lex(t, `default { state_entry() { llOwnerSay("a\nb"[2]); } }`)
 	sl := g2FindSlice(t, lex.script)
 	sl.GetType()
@@ -90,7 +88,6 @@ func TestReviewG2_7_4_GlobalEvalSliceDecodesEscapes(t *testing.T) {
 }
 
 func TestReviewG2_7_4_GlobalEvalSliceComputedIndex(t *testing.T) {
-	t.Skip("CONFIRMED G2.7.4: globalEval(\"abc\"[1+1]) reports a bogus E2023 instead of evaluating the index")
 	lex := g2Lex(t, `default { state_entry() { llOwnerSay("abc"[1 + 1]); } }`)
 	sl := g2FindSlice(t, lex.script)
 	sl.GetType()

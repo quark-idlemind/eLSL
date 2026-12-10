@@ -27,7 +27,6 @@ RESULT:
 	b
 	1
 	b
-SKIP:	review G2.1 const string slice indexes decoded characters
 
 // G2.1 (control) -- a NON-$const slice of a literal goes through the
 // llGetSubString fold, which decodes correctly.  Passes; regression guard.
