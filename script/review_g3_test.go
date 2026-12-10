@@ -109,7 +109,6 @@ func TestReviewG3_2_3_ConvertFloatExponentOverflow(t *testing.T) {
 // G3.3.2: a float literal whose exponent overflows the accumulator must not
 // silently lex as 1.0.  Either +Inf or a lex error is acceptable.
 func TestReviewG3_3_2_FloatLiteralExponentOverflow(t *testing.T) {
-	t.Skip(`CONFIRMED G3.3.2: literal 1e18446744073709551616 lexes as 1.0 (exponent wraps)`)
 	for _, src := range []string{"1e18446744073709551616", "1.0e18446744073709551617"} {
 		toks, _ := g3Lex(t, src)
 		if len(toks) != 1 {
@@ -131,7 +130,6 @@ func TestReviewG3_3_2_FloatLiteralExponentOverflow(t *testing.T) {
 // assertion is on float64 (what the lexer hands on); a second, separate check
 // reports whether any drift survives rounding to SL's float32.
 func TestReviewG3_3_4_FloatLiteralCorrectlyRounded(t *testing.T) {
-	t.Skip(`CONFIRMED G3.3.4 (float64 only): fractional digits accumulate drift, 0.3 lexes as 0.30000000000000004`)
 	lits := []string{"0.3", "0.7", "1.1", "2.675", "0.123456789", "3.14159265358979323846",
 		"0.000001", "123456.789", "0.1e1", "9.999999", "1.4142135623730951"}
 	var bad64 []string
@@ -158,7 +156,6 @@ func TestReviewG3_3_4_FloatLiteralCorrectlyRounded(t *testing.T) {
 // gives 1.0000005 -- visible in emitted code as "5.960464" for
 // (a - 1.0) * 1e7 instead of "4.768372".
 func TestReviewG3_3_4_FloatLiteralDriftReachesFloat32(t *testing.T) {
-	t.Skip("CONFIRMED G3.3.4: exact float32 midpoints such as 1.000000536441802978515625 lex to the wrong float32")
 	// One lexer over many literals: building a lexer is expensive.
 	var lits []string
 	for i := 0; i < 50000; i++ {

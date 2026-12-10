@@ -2,6 +2,7 @@ package script
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -2402,8 +2403,8 @@ func (x *yyLex) getBinary() *token {
 }
 
 func (x *yyLex) getNumber() *token {
-	var v int      // integer-token value, saturated to 0xFFFFFFFF
-	var fv float64 // true magnitude, used if this turns out to be a float
+	var v int // integer-token value, saturated to 0xFFFFFFFF
+	var buf []byte
 	for {
 		b := x.get()
 		switch {
@@ -2420,16 +2421,17 @@ func (x *yyLex) getNumber() *token {
 			// magnitude to 0xFFFFFFFF (= -1 signed).  Accumulating raw in a Go
 			// int overflowed int64 for a >=19-digit literal and wrapped -- e.g.
 			// 18446744073709551616 (2^64) wrapped to 0, which the consumption-
-			// point clamp then left as 0 instead of -1.  The float magnitude is
-			// tracked separately in fv (which never wraps), so a float's integer
-			// part still keeps its true value across the getFloat transition.
+			// point clamp then left as 0 instead of -1.  The raw decimal digits
+			// are buffered separately for getFloat so float literals parse with
+			// exact IEEE-754 rounding via strconv.ParseFloat.
 			v = clampUint32(v*10 + int(b-'0'))
-			fv = fv*10 + float64(b-'0')
+			buf = append(buf, byte(b))
 		case b == '.':
-			return x.getFloat(fv)
+			buf = append(buf, '.')
+			return x.getFloat(buf)
 		case b == 'e' || b == 'E':
 			x.unget()
-			return x.getFloat(fv)
+			return x.getFloat(buf)
 		case bTypes[b]&isStarting != 0:
 			return &token{kind: bad, err: fmt.Sprintf("invalid digit: %c", b)}
 		default:
@@ -2439,32 +2441,36 @@ func (x *yyLex) getNumber() *token {
 	}
 }
 
-func (x *yyLex) getFloat(v float64) *token {
-	m := 0.1
+func parseFloatToken(buf []byte) *token {
+	f, err := strconv.ParseFloat(string(buf), 64)
+	if err != nil && !errors.Is(err, strconv.ErrRange) {
+		return &token{kind: bad, err: fmt.Sprintf("invalid float literal: %s", string(buf))}
+	}
+	return &token{kind: float, f: f}
+}
+
+func (x *yyLex) getFloat(buf []byte) *token {
 	for {
 		b := x.get()
 		switch {
 		case b == 0:
-			return &token{kind: float, f: v}
+			return parseFloatToken(buf)
 		case b == '_':
 			if x.standard() {
 				x.unget()
-				return &token{kind: float, f: v}
+				return parseFloatToken(buf)
 			}
 		case b >= '0' && b <= '9':
-			v += m * float64(b-'0')
-			m = m * 0.1
+			buf = append(buf, byte(b))
 		case b == 'e' || b == 'E':
-			sign := 1
+			buf = append(buf, 'e')
 			b := x.peek()
 			switch b {
-			case '-':
-				sign = -1
-				x.get()
-			case '+':
+			case '-', '+':
+				buf = append(buf, byte(b))
 				x.get()
 			}
-			var pow int
+			expDigits := 0
 			for {
 				b := x.get()
 				if bTypes[b]&isStarting != 0 {
@@ -2474,16 +2480,20 @@ func (x *yyLex) getFloat(v float64) *token {
 					if b != 0 {
 						x.unget()
 					}
-					return &token{kind: float, f: v * math.Pow10(pow*sign)}
+					if expDigits == 0 {
+						return &token{kind: bad, err: "invalid float exponent"}
+					}
+					return parseFloatToken(buf)
 				}
-				pow = pow*10 + int(b-'0')
+				buf = append(buf, byte(b))
+				expDigits++
 			}
 		case bTypes[b]&isStarting != 0:
 			return &token{kind: bad, err: fmt.Sprintf("invalid digit: %c", b)}
 
 		default:
 			x.unget()
-			return &token{kind: float, f: v}
+			return parseFloatToken(buf)
 		}
 	}
 }

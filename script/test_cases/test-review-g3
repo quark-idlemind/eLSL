@@ -60,7 +60,6 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)0.0e400); } }
 RESULT:
 	0.000000
-SKIP:	review G3.3.1 zero literal with a huge exponent
 
 // G3.3.3 -- CONFIRMED.  An exponent with no digits is accepted and ignored:
 // 1e, 1e+ and 1e- all lex as 1.0.  (Standard LSL's lexer needs a digit after
@@ -71,21 +70,18 @@ INPUT:
 	default { state_entry() { float f = 1e; llOwnerSay((string)f); } }
 ERROR:
 	syntax error
-SKIP:	review G3.3.3 exponent without digits
 
 NAME:	review G3.3.3 signed plus exponent without digits
 INPUT:
 	default { state_entry() { float f = 1e+; llOwnerSay((string)f); } }
 ERROR:
 	syntax error
-SKIP:	review G3.3.3 signed plus exponent without digits
 
 NAME:	review G3.3.3 signed minus exponent without digits
 INPUT:
 	default { state_entry() { float f = 1e-; llOwnerSay((string)f); } }
 ERROR:
 	syntax error
-SKIP:	review G3.3.3 signed minus exponent without digits
 
 // G3.5 -- CONFIRMED, every sub-case.  #path, #line, #repeat, #endrepeat and an
 // unknown directive act inside a false #ifdef branch.
