@@ -423,6 +423,13 @@ func (s *Script) ExpandLen() {
 				return false
 			}
 			p := t.Parameters[0]
+			// A global declared later in the file is still unbound here --
+			// BasicChecks binds forward references, and it runs after this
+			// pass -- so its type read as void and $len refused it with E4037
+			// (CodeReview G5.9).  Bind it from the completed global scope.
+			if lv, ok := p.(*LValue); ok {
+				backfillLValue(lv)
+			}
 			switch p.GetType() {
 			case STRING:
 				switch c := p.(type) {

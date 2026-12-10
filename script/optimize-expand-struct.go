@@ -5,6 +5,29 @@ import (
 	"strings"
 )
 
+// backfillLValue resolves an LValue the parser left unbound because it named
+// a global declared later in the file: it sets Source and, if unset, Type from
+// the declaration the completed global scope now holds.  An LValue that is
+// already bound, or names something other than a variable, is left alone.
+// Passes that run before BasicChecks binds forward references (ExpandLen,
+// ResolveStructArrayRefs) call it on the operands whose type they need.
+func backfillLValue(lv *LValue) {
+	if lv == nil || lv.Source != nil {
+		return
+	}
+	src := lv.yy.Lookup(lv.Name)
+	if src == nil {
+		return
+	}
+	switch src.Node.(type) {
+	case *Variable, *VariableDecl:
+		lv.Source = src
+		if lv.Type == 0 {
+			lv.Type = src.Node.GetType()
+		}
+	}
+}
+
 // ResolveStructArrayRefs fills in the StructName of the struct-array
 // expressions the parser deliberately leaves unresolved: arr[i].field
 // (a StructFieldRef with a non-nil Index) and $find(arr, Field: value)
@@ -40,23 +63,6 @@ func (s *Script) ResolveStructArrayRefs() {
 			lval.Type = src.Node.GetType()
 		}
 		return structName, true
-	}
-
-	backfillLValue := func(lv *LValue) {
-		if lv == nil || lv.Source != nil {
-			return
-		}
-		src := lv.yy.Lookup(lv.Name)
-		if src == nil {
-			return
-		}
-		switch src.Node.(type) {
-		case *Variable, *VariableDecl:
-			lv.Source = src
-			if lv.Type == 0 {
-				lv.Type = src.Node.GetType()
-			}
-		}
 	}
 
 	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {

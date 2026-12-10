@@ -251,7 +251,6 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)lenL()); } }
 RESULT:
 	3
-SKIP:	review G5.9 $len of a forward-declared list global
 
 // G5.9 forward-declared string global -- CONFIRMED, same E4037.
 NAME:	review G5.9 $len of a forward-declared string global
@@ -261,7 +260,6 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)lenS()); } }
 RESULT:
 	5
-SKIP:	review G5.9 $len of a forward-declared string global
 
 // G5.9 forward-declared $struct array global -- CONFIRMED, same E4037.
 NAME:	review G5.9 $len of a forward-declared struct array global
@@ -279,7 +277,6 @@ INPUT:
 	} }
 RESULT:
 	2
-SKIP:	review G5.9 $len of a forward-declared struct array global
 
 // G5.11.1 forward-declared struct array, element read -- CONFIRMED.
 // items[1] emits unscaled llList2List(items, 1, 1) (declared above the use it
