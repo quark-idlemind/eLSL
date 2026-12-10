@@ -240,17 +240,24 @@ func (g *shrinkGen) next() string {
 // shrinkAlphabet defines the character pool: lowercase then uppercase.
 const shrinkAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
-// shrinkIdxToName maps an index to its name in the sequence:
+// shrinkIdxToName maps an index to its name in the bijective base-52 sequence:
 //
-//	0-25   -> a-z
-//	26-51  -> A-Z
-//	52-103 -> aa, ab, ..., aZ
-//	...
+//	0-25    -> a-z
+//	26-51   -> A-Z
+//	52-103  -> aa, ab, ..., aZ
+//	2756-... -> aaa, aab, ...
 func shrinkIdxToName(idx int) string {
 	n := len(shrinkAlphabet)
-	if idx < n {
-		return string(shrinkAlphabet[idx])
+	var buf []byte
+	for {
+		buf = append(buf, shrinkAlphabet[idx%n])
+		if idx < n {
+			break
+		}
+		idx = idx/n - 1
 	}
-	idx -= n
-	return string([]byte{shrinkAlphabet[idx/n], shrinkAlphabet[idx%n]})
+	for i, j := 0, len(buf)-1; i < j; i, j = i+1, j-1 {
+		buf[i], buf[j] = buf[j], buf[i]
+	}
+	return string(buf)
 }

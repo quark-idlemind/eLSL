@@ -113,7 +113,6 @@ default { state_entry() {
 // G7.10 -- CONFIRMED.  shrinkIdxToName handles only 1- and 2-character
 // names; index 2756 (52 + 52*52) indexes shrinkAlphabet[52] and panics.
 func TestReviewG7_ShrinkIdxToNameBeyondTwoChars(t *testing.T) {
-	t.Skip("CONFIRMED G7.10: shrinkIdxToName(2756) panics: index out of range [52] with length 52")
 	seen := map[string]int{}
 	for idx := 0; idx < 2756+52*52*2; idx++ {
 		var name string
@@ -135,7 +134,6 @@ func TestReviewG7_ShrinkIdxToNameBeyondTwoChars(t *testing.T) {
 // G7.10, end to end -- CONFIRMED.  A script with 2,800 globals under
 // #pragma shrink-names crashes the compiler.
 func TestReviewG7_ShrinkNamesManyGlobals(t *testing.T) {
-	t.Skip("CONFIRMED G7.10: shrink-names over 2,800 globals panics in ShrinkNames")
 	const n = 2800
 	var src strings.Builder
 	src.WriteString("#pragma shrink-names\n")
