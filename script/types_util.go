@@ -1701,6 +1701,19 @@ func loopMaySpin(cond Expression) bool {
 	return !containsCall(cond)
 }
 
+// renameCall makes c a call to the builtin name, keeping Source in step with
+// Name.  An optimizer rewrite that only set Name left Source describing the
+// function the author called, so everything that reads Source -- its side-effect
+// class, its signature, whether ShrinkNames may rename it -- answered for the
+// old function (CodeReview G6.1.1, G6.13.1).  The lookup goes through the
+// call's own scope, as CheckSources does; a builtin is always found there.
+func renameCall(c *Call, name string) {
+	c.Name = name
+	if src := c.yy.Lookup(name); src != nil {
+		c.Source = src
+	}
+}
+
 // divMayFault reports whether evaluating this binop can itself stop the
 // script.  `/` and `%` with a zero divisor is a runtime MATH ERROR in SL --
 // for floats as well as integers -- and it is the STOPPING that has to be

@@ -34,7 +34,6 @@ func reviewG6Calls(s *Script, name string) []*Call {
 // G6.1.1: the llLinksetDataWrite(k, "") -> llLinksetDataDelete(k) rewrite (and
 // the Protected one) must leave Call.Source describing the function now called.
 func TestReviewG6_1_1_LinksetDeleteSource(t *testing.T) {
-	t.Skip("CONFIRMED G6.1.1: Optimize1 renames llLinksetDataWrite(Protected) to ...Delete(Protected) but Source still names the Write declaration")
 	s := reviewG6Parse(t, `default {
 	    state_entry() {
 	        llLinksetDataWrite(llGetObjectDesc(), "");
@@ -184,7 +183,6 @@ func TestReviewG6_10_TightenListChainsScalarOperands(t *testing.T) {
 // G6.13.1: llListReplaceList(L, [], i, j) -> llDeleteSubList(L, i, j) must
 // update Call.Source.
 func TestReviewG6_13_1_DeleteSubListSource(t *testing.T) {
-	t.Skip("CONFIRMED G6.13.1: Rewrite renames llListReplaceList to llDeleteSubList but Source still names llListReplaceList")
 	s := reviewG6Parse(t, `default {
 	    state_entry() {
 	        list L = llParseString2List(llGetObjectDesc(), [","], []);

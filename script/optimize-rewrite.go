@@ -86,7 +86,7 @@ func (s *Script) Rewrite() {
 				// (do not trust a --sim divergence on this rewrite).
 				srcElems := flattenListChain(t.Parameters[1])
 				if srcElems != nil && len(srcElems) == 0 {
-					t.Name = "llDeleteSubList"
+					renameCall(t, "llDeleteSubList")
 					t.Parameters[1] = t.Parameters[2]
 					t.Parameters[2] = t.Parameters[3]
 					t.Parameters = t.Parameters[:3]
