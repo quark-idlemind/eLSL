@@ -3852,6 +3852,16 @@ func (v *Variable) GetName() string  { return v.Name }
 func (v *Variable) GetType() KeyWord { return v.Type }
 func (v *Variable) TreeData() string { return fmt.Sprintf(" (%s)", v.Name) }
 func (v *Variable) String() string {
+	// A $struct parameter is a LIST that remembers its struct type only in
+	// StructName, as a struct-backed VariableDecl does, and --pp does not run
+	// the ExpandStructs that makes `list p` correct: printed that way, `p.X`
+	// in the body no longer re-parses (CodeReview G2.13).
+	if v.StructName != "" && ppSourceForm(v) {
+		if v.IsArray {
+			return fmt.Sprintf("$struct %s []%s", v.StructName, v.Name)
+		}
+		return fmt.Sprintf("$struct %s %s", v.StructName, v.Name)
+	}
 	return fmt.Sprintf("%v %v", v.Type, v.Name)
 }
 

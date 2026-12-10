@@ -260,7 +260,6 @@ OUTPUT:
 	        f(q);
 	    }
 	}
-SKIP:	review G2.13 pretty-print keeps a struct-typed parameter
 
 // G2.15.2 -- CONFIRMED, and it is a reachable MISCOMPILE under merge-vars.
 // Binop.variableStatus ignores right == VAssigned, so `y = (p = 5)` reports
