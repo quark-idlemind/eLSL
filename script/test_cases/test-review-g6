@@ -456,7 +456,6 @@ OUTPUT:
 	        llOwnerSay((string)n);
 	    }
 	}
-SKIP:	review G6.14.1 CSE does not hoist out of an if inside a nested block
 
 // G6.16.1 -- CONFIRMED.  The tail call's `n = n` is spliced inside the block
 // where local n shadows parameter n, so parameter n never decreases.  A guard

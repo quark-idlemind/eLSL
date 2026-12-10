@@ -235,7 +235,6 @@ func TestReviewG6_13_2_List2ListReparent(t *testing.T) {
 // G6.14.2: hoistCallGroup must not dereference a nil block scope.  The parse
 // only supplies a yy for the calls; the block is built scope-less by hand.
 func TestReviewG6_14_2_CSENilScope(t *testing.T) {
-	t.Skip("CONFIRMED G6.14.2 (latent): hoistCallGroup panics on a Block whose yy.scope is nil; the G6.15 synthesized block is the only known source and it is not reached (see G6.15)")
 	s := reviewG6Parse(t, `default {
 	    state_entry() {
 	        llOwnerSay((string)llGetOwner());
