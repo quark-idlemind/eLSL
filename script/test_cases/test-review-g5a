@@ -304,7 +304,6 @@ INPUT:
 	} }
 RESULT:
 	2, y
-SKIP:	review G5.11 forward struct array element read is scaled
 
 // G5.11.2 forward-declared struct array, element write -- CONFIRMED.
 // Emits llListReplaceList(items, [9, "nine"], 1, 1), corrupting the stride.
@@ -326,7 +325,6 @@ INPUT:
 	} }
 RESULT:
 	1, x, 9, nine, 3, z
-SKIP:	review G5.11 forward struct array element write is scaled
 
 // G5.11.3 forward-declared struct array, range assignment -- CONFIRMED.
 // Backward-declared it is E4023; forward-declared it compiles silently to a
@@ -342,7 +340,6 @@ INPUT:
 	default { state_entry() { setR(); llOwnerSay(llList2CSV(items)); } }
 ERROR:
 	range assignment to a struct array
-SKIP:	review G5.11 forward struct array range assignment is refused
 
 // G5.11.4 forward-declared struct singleton on the RHS -- CONFIRMED.
 // With the array declared above and `proto` below, rhsStructInfo sees
@@ -365,7 +362,6 @@ INPUT:
 	} }
 RESULT:
 	7, seven
-SKIP:	review G5.11 forward struct singleton assigns to an array element
 
 // G5.12.1 $find bind into a forward-declared integer global -- CONFIRMED.
 // False "E4029: $find index target must be `integer`, got `void`".
@@ -387,7 +383,6 @@ INPUT:
 	} }
 RESULT:
 	1
-SKIP:	review G5.12 $find bind index target may be a forward global
 
 // G5.12.2 $find bind into a forward-declared mismatched struct pointer --
 // CONFIRMED.  E4030 is silently bypassed; the script compiles and reads a
@@ -416,7 +411,6 @@ INPUT:
 	} }
 ERROR:
 	$find entry target must be
-SKIP:	review G5.12 $find bind entry target type checked for forward global
 
 // G5.13 ERROR text: "invalid type combination" is the E2005 wording a plain
 // `float = string` gets; the fix may phrase the struct/$find refusal

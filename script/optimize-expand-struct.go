@@ -42,6 +42,23 @@ func (s *Script) ResolveStructArrayRefs() {
 		return structName, true
 	}
 
+	backfillLValue := func(lv *LValue) {
+		if lv == nil || lv.Source != nil {
+			return
+		}
+		src := lv.yy.Lookup(lv.Name)
+		if src == nil {
+			return
+		}
+		switch src.Node.(type) {
+		case *Variable, *VariableDecl:
+			lv.Source = src
+			if lv.Type == 0 {
+				lv.Type = src.Node.GetType()
+			}
+		}
+	}
+
 	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
 		switch t := n.(type) {
 		case *StructFieldRef:
@@ -58,6 +75,21 @@ func (s *Script) ResolveStructArrayRefs() {
 					t.StructName = name
 				}
 			}
+		case *Slice:
+			// Struct-array slice reads/writes and singleton RHS values may
+			// reference globals declared later in the file; backfill their
+			// LValue sources before ExpandStructs inspects them.
+			if lv, ok := t.LHS.(*LValue); ok {
+				backfillLValue(lv)
+			}
+			if lv, ok := t.Value.(*LValue); ok {
+				backfillLValue(lv)
+			}
+		case *StructFindBind:
+			// IndexTarget and EntryTarget may be forward-declared globals;
+			// backfill them before checkStructFindBindTypes validates them.
+			backfillLValue(t.IndexTarget)
+			backfillLValue(t.EntryTarget)
 		}
 		return true
 	})
@@ -2262,8 +2294,8 @@ func (s *Script) checkStructFindBindTypes() {
 		}
 		if b.EntryTarget != nil {
 			if src := b.EntryTarget.Source; src != nil {
-				if vd, ok := src.Node.(*VariableDecl); ok && vd.StructName != "" && vd.StructName != b.Find.StructName {
-					b.EntryTarget.YYp().Errorf(E4030, "$find entry target must be `$struct %s *` or `list`, got `$struct %s *`", b.Find.StructName, vd.StructName)
+				if structName, _ := structNodeInfo(src.Node); structName != "" && structName != b.Find.StructName {
+					b.EntryTarget.YYp().Errorf(E4030, "$find entry target must be `$struct %s *` or `list`, got `$struct %s *`", b.Find.StructName, structName)
 				}
 			}
 		}
