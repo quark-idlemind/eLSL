@@ -81,7 +81,6 @@ INPUT:
 	}
 RESULT:
 	abcdY
-SKIP:	review G2.10 single negative index string replace
 
 // G2.10.1b -- CONFIRMED.  s[1:] = "X" (README: str[i:j] = s replaces, and
 // str[i:] is i..end) parses with Stop = -1 and lowers to the INSERT form
@@ -102,7 +101,6 @@ INPUT:
 RESULT:
 	aX
 	a
-SKIP:	review G2.10 open-ended string slice replace
 
 // G2.10.2 -- CONFIRMED (in the simulator, which models SL's clamp; the SL
 // fact itself is the project's in-world ground truth, not re-verified here).
@@ -123,7 +121,6 @@ INPUT:
 RESULT:
 	abcYe
 	abZe
-SKIP:	review G2.10 negative index string range replace
 
 // G2.10 control -- positive-index replace works.  Passes; regression guard.
 NAME:	review G2.10 control positive index string replace

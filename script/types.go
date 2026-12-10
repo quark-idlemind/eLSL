@@ -2977,9 +2977,9 @@ func (s *Slice) debugf(format string, v ...interface{}) {
 //     s.Start == s.Stop feeds both llList2List index slots.
 //
 // A list range, a non-list single-index list read (llList2Integer/String/etc.,
-// which takes Start once), a string range delete (s[b:e] = ""), and a string
-// single-position insert (stop == -1) do not duplicate an index.  Used by
-// HoistSliceAssignIndices to decide which index needs a temp.
+// which takes Start once), and a string range delete (s[b:e] = "") do not
+// duplicate an index.  Used by HoistSliceAssignIndices to decide which index
+// needs a temp.
 func (s *Slice) duplicatedAssignIndex() Expression {
 	if s.Value == nil {
 		if s.Start != s.Stop {
@@ -3006,9 +3006,6 @@ func (s *Slice) duplicatedAssignIndex() Expression {
 				return s.Start // single-index delete: Start == Stop used twice
 			}
 			return nil // range delete: each bound appears once
-		}
-		if v, ok := s.Stop.(*IntConstant); ok && v.Val == -1 {
-			return nil // single-position insert: index appears once
 		}
 		return s.Start
 	}
@@ -3259,29 +3256,9 @@ func (s *Slice) Expand() Expression {
 				},
 			}
 		}
-		// We use start:-1 to indicate an insert at position start.
-		// This is a little confusing, but I am not sure what
-		// else to do since s[1:1] is the same as s[1]
-		if v, ok := s.Stop.(*IntConstant); ok && v.Val == -1 {
-			return &Binop{
-				yy:   s.yy,
-				Op:   '=',
-				Left: s.LHS,
-				Right: &Call{
-					yy:     s.yy,
-					Return: STRING,
-					Name:   "llInsertString",
-					Parameters: []Expression{
-						dupForSlot(s.LHS),
-						s.Start,
-						s.Value,
-					},
-				},
-			}
-		}
 		// Now we are replacing part of a string, so we want:
 		//
-		// s = llInsertString(llDeleteSubString(s, b, e), b, value)
+		// s = llInsertString(llDeleteSubString(s, b, e), pos, value)
 		//
 		// b (s.Start) is duplicated.  HoistSliceAssignIndices captures a
 		// side-effecting start index into a temp earlier in Translate (either
@@ -3300,6 +3277,51 @@ func (s *Slice) Expand() Expression {
 			// the VALUE is already safe here -- indexIsSimpleMath
 			// above guarantees the index has no side effects.
 			secondStart = s.Start.Clone().(Expression)
+		}
+		// llInsertString clamps any negative position to 0 rather than
+		// indexing from the end of the string like llDeleteSubString does.
+		// When Start is known non-negative, pass it directly; when known
+		// negative, add llStringLength(s); when dynamic, add
+		// (start < 0) * llStringLength(s) so negative indices resolve from
+		// the end of the original string.
+		insertPos := secondStart
+		mkStrLen := func() *Call {
+			return &Call{
+				yy:         s.yy,
+				Return:     INTEGER,
+				Name:       "llStringLength",
+				Parameters: []Expression{dupForSlot(s.LHS)},
+			}
+		}
+		if ic, ok := constEval(secondStart).(*IntConstant); ok {
+			if ic.Val < 0 {
+				insertPos = &Binop{
+					yy:    s.yy,
+					Op:    '+',
+					Left:  mkStrLen(),
+					Right: secondStart,
+				}
+			}
+		} else {
+			insertPos = &Binop{
+				yy:   s.yy,
+				Op:   '+',
+				Left: secondStart,
+				Right: &Binop{
+					yy: s.yy,
+					Op: '*',
+					Left: &CompoundExpression{
+						yy: s.yy,
+						Expr: &Binop{
+							yy:    s.yy,
+							Op:    '<',
+							Left:  secondStart.Clone().(Expression),
+							Right: &IntConstant{yy: s.yy, Val: 0},
+						},
+					},
+					Right: mkStrLen(),
+				},
+			}
 		}
 		return &Binop{
 			yy:   s.yy,
@@ -3320,7 +3342,7 @@ func (s *Slice) Expand() Expression {
 							dupSliceStop(s),
 						},
 					},
-					secondStart,
+					insertPos,
 					s.Value,
 				},
 			},
