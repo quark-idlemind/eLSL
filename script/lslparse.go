@@ -283,10 +283,19 @@ func attribute(lex *yyLex, from *yyLex, failed []Error) (located, notes []Error)
 	// it REPRODUCES that re-parse's diagnostics, so a mode it did not use is a
 	// mode in which it cannot reproduce anything.  Checked here rather than
 	// inherited because the two runs are configured independently.
-	if !ppOutput(from) {
+	if ppOutput(from) {
+		// Copy the identifier table without "standard" (which forbids the
+		// #path/#line directives FormatAttributed inserts) and do NOT adopt
+		// events, matching recheck so that --pp attribution reproduces the
+		// same diagnostics as the plain re-parse.
+		lex.identifiers = make(map[string]int, len(from.identifiers))
+		for k, v := range from.identifiers {
+			lex.identifiers[k] = v
+		}
+	} else {
 		lex.pragma("no-optimize")
+		lex.adoptEvents(from)
 	}
-	lex.adoptEvents(from)
 
 	// A panic costs only the attribution: the caller reports the generated-text
 	// errors it already has.  It is one more way the attribution can turn out
@@ -534,6 +543,9 @@ func (p *LSLParse) VerifyOutput(path string, src []byte) []Error {
 // being checked -- so this is no harder to call, and it is the same re-parse the
 // internal pre-rename guard makes (verifyGenerated).
 func (s *Script) VerifyOutput(path string, src []byte) []Error {
+	if s == nil || s.lexer == nil {
+		return New(nil).reparse(path, src, nil)
+	}
 	return s.lexer.reparse(path, src)
 }
 

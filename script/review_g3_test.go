@@ -364,7 +364,6 @@ func TestReviewG3_11_UngetRestoresColumnAcrossNewline(t *testing.T) {
 // G3.14.2: Script.VerifyOutput on a nil Script (what Parse returns for a
 // failed compile) or a Script with no lexer must not panic.
 func TestReviewG3_14_2_VerifyOutputNilGuard(t *testing.T) {
-	t.Skip(`CONFIRMED G3.14.2: Script.VerifyOutput nil-derefs on a nil Script or a Script with no lexer`)
 	try := func(name string, s *Script) {
 		defer func() {
 			if r := recover(); r != nil {
@@ -386,7 +385,6 @@ func TestReviewG3_14_2_VerifyOutputNilGuard(t *testing.T) {
 // script with $event shows it.  The assertion is only on the E7043 note; the
 // E1039 itself is the known --pp $event limitation, not this finding.
 func TestReviewG3_14_1_AttributePrettyPrintEvent(t *testing.T) {
-	t.Skip(`CONFIRMED G3.14.1: --pp of any $event script adds a spurious E7043 attribution-failure note`)
 	src := "$event newEvent(integer a);\ndefault {\n    newEvent(integer b) {\n        llOwnerSay((string)b);\n    }\n}\n"
 	_, errs, p := g3Compile(t, "e.lsl", src, func(lp *LSLParse) {
 		lp.Pragmas = []string{"pretty-print"}
