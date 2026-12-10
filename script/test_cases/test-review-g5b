@@ -30,7 +30,6 @@ INPUT:
 	}
 RESULT:
 	7,99
-SKIP:	review G5.14 impure struct-field RHS keeps its write to a sibling field
 
 // G5.15 CONFIRMED.  A struct literal naming the same field twice compiles with
 // exit 0, keeps the last value and deletes side() entirely (--noopt emits

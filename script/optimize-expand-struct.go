@@ -1630,6 +1630,107 @@ func (s *Script) lowerStructRead(ref *StructFieldRef) bool {
 	return true
 }
 
+// rhsMayMutateVar reports whether evaluating rhs can mutate target (either
+// directly via an assignment / ++ / -- / slice write / struct field write on
+// target, or indirectly via a user function call reachable from rhs that writes
+// target when target is a global or unresolved).  Builtins (Function.Body ==
+// nil) cannot mutate user variables, and user functions that never touch target
+// need no temp.  When true, lowering `target.F = rhs` directly to
+// `target = llListReplaceList(target, [rhs], off, off)` would read argument 0
+// (`target`) before `rhs` runs and overwrite `rhs`'s mutations to sibling
+// fields with the stale copy.
+func rhsMayMutateVar(rhs Expression, target *LValue) bool {
+	if rhs == nil || target == nil {
+		return false
+	}
+	targetIsGlobal := target.Source == nil || isGlobalVar(target)
+	targetName := target.Name
+	writesTarget := func(e Expression) bool {
+		switch lhs := e.(type) {
+		case *LValue:
+			return lhs.Name == targetName
+		case *StructFieldRef:
+			return lhs.Var != nil && lhs.Var.Name == targetName
+		case *Binop:
+			if lhs.Op == '.' {
+				if lv, ok := lhs.Left.(*LValue); ok {
+					return lv.Name == targetName
+				}
+			}
+		}
+		return false
+	}
+	visited := map[*Function]bool{}
+	var nodeMutates func(root Node) bool
+	nodeMutates = func(root Node) bool {
+		mayMutate := false
+		root.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			if mayMutate {
+				return false
+			}
+			switch t := n.(type) {
+			case *Call:
+				if targetIsGlobal {
+					src := t.Source
+					if src == nil {
+						src = t.yy.Lookup(t.Name)
+					}
+					if src == nil {
+						mayMutate = true
+						return false
+					}
+					if fn, ok := src.Node.(*Function); ok && fn.Body != nil {
+						if !visited[fn] {
+							visited[fn] = true
+							if nodeMutates(fn.Body) {
+								mayMutate = true
+								return false
+							}
+						}
+					}
+				}
+			case *Binop:
+				if assignment[t.Op] && writesTarget(t.Left) {
+					mayMutate = true
+					return false
+				}
+			case *Postfix:
+				if writesTarget(t.Left) {
+					mayMutate = true
+					return false
+				}
+			case *Prefix:
+				if (t.Op == INC_OP || t.Op == DEC_OP) && writesTarget(t.Right) {
+					mayMutate = true
+					return false
+				}
+			case *Slice:
+				if t.Value != nil {
+					if lv, ok := t.LHS.(*LValue); ok && lv.Name == targetName {
+						mayMutate = true
+						return false
+					}
+				}
+			case *Range:
+				if (t.Target != nil && t.Target.Name == targetName) ||
+					(t.I != nil && t.I.Name == targetName) {
+					mayMutate = true
+					return false
+				}
+			case *StructFindBind:
+				if (t.EntryTarget != nil && t.EntryTarget.Name == targetName) ||
+					(t.IndexTarget != nil && t.IndexTarget.Name == targetName) {
+					mayMutate = true
+					return false
+				}
+			}
+			return true
+		})
+		return mayMutate
+	}
+	return nodeMutates(rhs)
+}
+
 // lowerStructWrite replaces `StructFieldRef = rhs` with
 // `var = llListReplaceList(var, [rhs], offset, offset)`.
 func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
@@ -1673,6 +1774,20 @@ func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
 	if ref.Index != nil && !indexIsSimpleMath(ref.Index) {
 		ref.yy.Errorf(E4021, "struct array index with side effects: hoist `%v` into a local variable before the assignment", ref.Index)
 		return false
+	}
+	// LSL evaluates llListReplaceList's arguments left-to-right, so argument 0
+	// (ref.Var) is snapshotted BEFORE argument 1 ([rhs]) runs.  If evaluating
+	// rhs can mutate ref.Var (e.g. a call writing a sibling field of the same
+	// global struct), hoisting rhs into a local temp before the assignment
+	// runs rhs first so argument 0 reads the updated struct.
+	if rhsMayMutateVar(rhs, ref.Var) && !structCompRepeatsEval(b) && laterCaseTest(b) == nil {
+		if tmpType := rhs.GetType(); tmpType != 0 && tmpType != LIST {
+			if block, anchor := sliceEnclosingStmt(b); block != nil {
+				rsrc := declareTempBefore(block, anchor, b.yy, tmpType, rhs)
+				rhs = &LValue{yy: b.yy, Type: tmpType, Name: rsrc.Name, Source: rsrc}
+				s.needsReparent = true
+			}
+		}
 	}
 	offset := structOffsetExpr(len(st.Fields), idx, ref.Index, b.yy)
 	// One node per slot: the variable is both the assignment target and the
