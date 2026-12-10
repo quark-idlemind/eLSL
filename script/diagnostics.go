@@ -117,6 +117,7 @@ const (
 	E1057 = 1057 // scope.go  %s: Second Life provides a function of this name; rename this one
 	E1058 = 1058 // nonfinite.go  __NaN is reserved: it is the global $NaN reads, so declaring it w...
 	E1059 = 1059 // scope.go  redeclaration of %s as event %s%s
+	E1060 = 1060 // optimize-stencil.go  %s is a stencil instance; it cannot be redeclared
 )
 
 // 2xxx  types
@@ -288,6 +289,7 @@ const (
 	E4074 = 4074 // optimize-expand-struct.go  $find %v field %s: %v: invalid type combination
 	E4075 = 4075 // optimize-expand-struct.go  $find %v field %s: %v: invalid type combination
 	E4076 = 4076 // optimize-expand-struct.go  duplicate field %s in struct %s literal
+	E4077 = 4077 // optimize-stencil.go  stencil formal %s is %v; the %s is %v
 )
 
 // 5xxx  standard-mode restriction

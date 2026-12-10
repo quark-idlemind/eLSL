@@ -96,6 +96,13 @@ func (s *Script) CheckInstanceUses() {
 			if instances[t.Name] {
 				t.yy.Errorf(E1027, "%s is a stencil instance; it cannot be redeclared", t.Name)
 			}
+		case *Const:
+			// A local $const used to shadow the instance name silently
+			// (CodeReview G5.20.1); a global one is refused at the
+			// instantiation (E1036).
+			if instances[t.Name] {
+				t.yy.Errorf(E1060, "%s is a stencil instance; it cannot be redeclared", t.Name)
+			}
 		case *Label:
 			if instances[t.Name] {
 				t.yy.Errorf(E1028, "%s is a stencil instance; it cannot be a label", t.Name)
@@ -167,6 +174,12 @@ func checkStencil(st *Stencil) (ok bool) {
 				} else {
 					bad(&f.yy, E4043, "default for stencil formal %s must be a compile-time constant", f.Name)
 				}
+			} else if stencilCoerce(v, f, &f.yy, E4077, "default") == nil {
+				// The type check used to wait for an instantiation that used
+				// the default (E4060), so a mistyped default compiled cleanly
+				// whenever every instantiation passed an argument or there
+				// was none (CodeReview G5.20.2).
+				ok = false
 			}
 		}
 	}
@@ -560,7 +573,7 @@ func stencilNarrowSlots(elems []Expression, slot KeyWord) []Expression {
 // stencilCoerce adapts a constant argument to the formal's declared type:
 // an integer constant is promoted for a float formal and a string constant
 // is accepted for a key formal; anything else must match exactly.
-func stencilCoerce(v Expression, f *StencilFormal, yy *yySymType, code int) Expression {
+func stencilCoerce(v Expression, f *StencilFormal, yy *yySymType, code int, what string) Expression {
 	t := v.GetType()
 	if t == f.Type {
 		return v
@@ -577,7 +590,7 @@ func stencilCoerce(v Expression, f *StencilFormal, yy *yySymType, code int) Expr
 			return sc
 		}
 	}
-	yy.Errorf(-code, "stencil formal %s is %v; the argument is %v", f.Name, f.Type, t)
+	yy.Errorf(-code, "stencil formal %s is %v; the %s is %v", f.Name, f.Type, what, t)
 	return nil
 }
 
@@ -730,7 +743,7 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 			inst.yy.Errorf(E4059, "missing argument for stencil formal %s of %s", f.Name, st.Name)
 			return nil
 		}
-		if v = stencilCoerce(v, f, &inst.yy, E4060); v == nil {
+		if v = stencilCoerce(v, f, &inst.yy, E4060, "argument"); v == nil {
 			return nil
 		}
 		values[f.Name] = v

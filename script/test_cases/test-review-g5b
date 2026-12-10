@@ -189,7 +189,6 @@ INPUT:
 	default { state_entry() { $const Magic = 99; llOwnerSay((string)Magic); Magic.Go(); } }
 ERROR:
 	Magic is a stencil instance; it cannot be redeclared
-SKIP:	review G5.20 local $const cannot shadow a stencil instance
 
 // G5.20.2 CONFIRMED.  A string default for an integer formal is only caught
 // when an instantiation USES the default (E4060 at d(Magic)); with an explicit
@@ -204,7 +203,6 @@ INPUT:
 	default { state_entry() { Magic.Go(); } }
 ERROR:
 	stencil formal .x is integer
-SKIP:	review G5.20 mistyped stencil formal default refused at definition
 
 // G5.21 CONFIRMED.  The inlined `return x;` reads the caller's local x instead
 // of the global: --noopt emits `x = x;`, the optimized build prints 3 and drops
