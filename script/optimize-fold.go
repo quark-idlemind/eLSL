@@ -1228,6 +1228,22 @@ func (s *Script) FoldStructInit() {
 				if hasSideEffect(exprs[idx]) || hasSideEffect(val) {
 					break
 				}
+				// Moving a non-constant replacement into the initializer list
+				// evaluates it before the statement ended -- if another slot
+				// in the list has side effects (e.g. [0, bump()] followed by
+				// replacing slot 0 with g), folding puts g ahead of bump().
+				if !isConstant(val) {
+					listHasEffect := false
+					for _, e := range exprs {
+						if hasSideEffect(e) {
+							listHasEffect = true
+							break
+						}
+					}
+					if listHasEffect {
+						break
+					}
+				}
 				exprs[idx] = val
 				toElide = append(toElide, nextA)
 			}

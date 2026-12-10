@@ -238,7 +238,6 @@ INPUT:
 	}
 RESULT:
 	99, 2
-SKIP:	review G6.5 FoldStructInit keeps a later side effect first
 
 // G6.6 -- CONFIRMED, and it is not optimizer-only: $inline is expanded under
 // no-optimize too, so BOTH simulator legs print 1.000000.  An integer argument

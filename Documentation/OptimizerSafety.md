@@ -6242,3 +6242,12 @@ type error. Both sites now require `A.GetType() == LIST || B.GetType() == LIST`.
   a narrowing list store/return with an un-narrowed stack value, so folding
   only proceeds for string elements, `*IntConstant` (narrowed by
   `floatSlotConst`), or expressions passing `floatSubstSafe`.
+
+## 41. FoldStructInit must not fold non-constants across side-effecting list elements (G6.5)
+
+Folding `list v = [e0, e1]; v = llListReplaceList(v, [val], 0, 0);` into
+`list v = [val, e1];` moves `val` from after the entire initializer list into
+slot 0. When `val` is non-constant (for example, a global read `g`) and another
+element of the initializer has side effects (`bump()`), moving `val` ahead of
+`bump()` changes evaluation order. `FoldStructInit` now refuses to fold a
+non-constant `val` whenever any element in `exprs` has a side effect.
