@@ -551,7 +551,6 @@ func TestReviewG2_18_1_KeyWordStringBitwiseAssign(t *testing.T) {
 }
 
 func TestReviewG2_18_2_StateChangeHasProvenance(t *testing.T) {
-	t.Skip("CONFIRMED G2.18.2 (minor): `state two;` carries no //# provenance comment; `return;` does")
 	_, out := g2Compile(t, "#pragma enhanced provenance\n"+
 		"default { state_entry() { llOwnerSay(\"a\"); state two; } }\n"+
 		"state two { state_entry() { llOwnerSay(\"b\"); } }\n")

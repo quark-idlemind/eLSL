@@ -6066,8 +6066,9 @@ func (n *SwitchState) PrintTree(w io.Writer, name string, depth int) {
 func (*SwitchState) Replace(old, new Node) bool { return false }
 func (n *SwitchState) Clone() Node {
 	return &SwitchState{
-		yy:   n.yy,
-		Name: n.Name,
+		yy:         n.yy,
+		Provenance: n.Provenance,
+		Name:       n.Name,
 	}
 }
 func (n *SwitchState) Compare(o *SwitchState) (diffs []string) {
@@ -6085,6 +6086,7 @@ func (n *SwitchState) compareNode(o Node) []string {
 	}
 	return []string{fmt.Sprintf("type: %T vs %T", n, o)}
 }
+func (n *SwitchState) ProvComment() string { return n.yy.lex.provComment(n.Provenance) }
 
 func (n *Typecast) YY() yySymType                 { return n.yy }
 func (n *Typecast) YYp() *yySymType               { return &n.yy }

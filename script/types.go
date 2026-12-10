@@ -3797,15 +3797,16 @@ func (s *Switch) String() string {
 }
 
 type SwitchState struct {
-	parent Node
-	yy     yySymType
-	Name   string
+	parent     Node
+	yy         yySymType
+	Provenance []Provenance
+	Name       string
 }
 
 func (*SwitchState) amStatement()       {}
 func (s *SwitchState) TreeData() string { return fmt.Sprintf(" (%s)", s.Name) }
 func (s *SwitchState) String() string {
-	return fmt.Sprintf("state %s;"+layoutOf(s).newline, s.Name)
+	return fmt.Sprintf("state %s;%s"+layoutOf(s).newline, s.Name, s.ProvComment())
 }
 
 type Typecast struct {
