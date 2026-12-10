@@ -28,51 +28,59 @@ func (s *Script) PrintCallTree() {
 		return
 	}
 	var caller string
-	var chain []string
 	calls := map[string][]string{}
+	// walked records the user functions whose bodies have been walked.  A
+	// body's calls are filed under the function's own name, whoever reached
+	// it, so one walk per function is complete and also stops recursion.
+	walked := map[string]bool{}
 
+	// Every call's arguments are walked, however many times the same callee
+	// appears and however deep it is nested: the old walk returned early on
+	// a callee it had already listed for this caller or that was already on
+	// the current call chain, so bar(qux()) after bar(baz()), foo(baz())
+	// inside foo, and myFunc() inside nested llList2String calls were lost
+	// (CodeReview G2.5.1).  A builtin is told apart by having no body, not
+	// by an "ll" prefix, which hid user functions such as llamaCount (G2.5.2).
 	var wf func(n Node, _ []Node, m int) bool
 	wf = func(n Node, _ []Node, m int) bool {
-		switch t := n.(type) {
-		case *Call:
-			isLL := strings.HasPrefix(t.Name, "ll")
-
-			if inList(t.Name, chain) {
-				return false
-			}
-			chain = append(chain, t.Name)
-			defer func() {
-				chain = chain[:len(chain)-1]
-			}()
-			if inList(t.Name, calls[caller]) {
-				return false
-			}
-			if calls[t.Name] == nil && !isLL {
-				calls[t.Name] = []string{}
-			}
-			if !isLL {
-				calls[caller] = append(calls[caller], t.Name)
-			}
-			for _, e := range t.Parameters {
-				e.Walk(SelfFirst, nil, wf)
-			}
-			if t.Expr != nil {
-				t.Expr.Walk(SelfFirst, nil, wf)
-			}
-			ourCaller := caller
-			caller = t.Name
-			if t.Source != nil && t.Source.Node != nil && !isLL {
-				t.Source.Node.Walk(SelfFirst, nil, wf)
-			}
-
-			caller = ourCaller
-			return false
-		default:
+		t, ok := n.(*Call)
+		if !ok {
 			return true
 		}
+		var fn *Function
+		if t.Source != nil {
+			if f, ok := t.Source.Node.(*Function); ok && f.Body != nil {
+				fn = f
+			}
+		}
+		if fn != nil {
+			if calls[t.Name] == nil {
+				calls[t.Name] = []string{}
+			}
+			if !inList(t.Name, calls[caller]) {
+				calls[caller] = append(calls[caller], t.Name)
+			}
+		}
+		for _, e := range t.Parameters {
+			e.Walk(SelfFirst, nil, wf)
+		}
+		if t.Expr != nil {
+			t.Expr.Walk(SelfFirst, nil, wf)
+		}
+		if fn != nil && !walked[t.Name] {
+			walked[t.Name] = true
+			ourCaller := caller
+			caller = t.Name
+			fn.Walk(SelfFirst, nil, wf)
+			caller = ourCaller
+		}
+		return false
 	}
 
 	for _, state := range s.States.States {
+		if state.Events == nil {
+			continue // G2.5.3: the grammar never builds one, but do not trust that here
+		}
 		for _, e := range state.Events.Events {
 			caller = state.Name + "-" + e.Name
 			e.Walk(SelfFirst, nil, wf)

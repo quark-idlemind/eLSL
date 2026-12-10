@@ -235,7 +235,6 @@ func g2Has(list []string, s string) bool {
 }
 
 func TestReviewG2_5_1_CallTreeWalksArgumentsOfRepeatedCalls(t *testing.T) {
-	t.Skip("CONFIRMED G2.5.1: bar(qux()) after bar(baz()), foo(baz()) inside foo, and myFunc() under nested llList2String are dropped")
 	tree := g2CallTree(t, g2CallTreeSrc)
 	se := tree["default-state_entry"]
 	for _, want := range []string{"bar", "baz", "foo", "qux", "myFunc"} {
@@ -251,7 +250,6 @@ func TestReviewG2_5_1_CallTreeWalksArgumentsOfRepeatedCalls(t *testing.T) {
 }
 
 func TestReviewG2_5_2_CallTreeShowsUserFunctionsNamedLL(t *testing.T) {
-	t.Skip("CONFIRMED G2.5.2: user function llamaCount is hidden by the HasPrefix(\"ll\") test")
 	tree := g2CallTree(t, g2CallTreeSrc)
 	if !g2Has(tree["default-state_entry"], "llamaCount") {
 		t.Errorf("default-state_entry missing llamaCount; got %v", tree["default-state_entry"])
@@ -259,7 +257,6 @@ func TestReviewG2_5_2_CallTreeShowsUserFunctionsNamedLL(t *testing.T) {
 }
 
 func TestReviewG2_5_3_CallTreeNilEvents(t *testing.T) {
-	t.Skip("CONFIRMED G2.5.3 (latent): PrintCallTree nil-derefs a State with Events == nil; the grammar never builds one")
 	var out bytes.Buffer
 	r := New(nil).Parse(&out, "g2.lsl", []byte("#pragma no-optimize\ndefault { state_entry() { llOwnerSay(\"x\"); } }\n"))
 	if r.Script == nil {
