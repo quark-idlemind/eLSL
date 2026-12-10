@@ -22,7 +22,6 @@ INPUT:
 	default { state_entry() { llOwnerSay(trace + " " + (string)x); } }
 ERROR:
 	declared later
-SKIP:	review G5.1 reorder past a side-effecting initializer is refused
 
 // G5.2.1 named $init on an $inline function -- CONFIRMED.
 // CheckInit runs after inlineForced has elided f, skips elided functions, and
