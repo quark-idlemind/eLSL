@@ -2555,9 +2555,13 @@ func (r *Range) Expand() Statement {
 
 	list := r.List
 	if _, ok := list.(*LValue); !ok {
+		lt := r.List.GetType()
+		if lt == 0 {
+			lt = LIST
+		}
 		nld := &VariableDecl{
 			yy:    r.yy,
-			Type:  LIST,
+			Type:  lt,
 			Name:  "__list__",
 			Value: r.List,
 		}
@@ -2676,9 +2680,13 @@ func (r *Range) reverseExpand() Statement {
 
 	list := r.List
 	if _, ok := list.(*LValue); !ok {
+		lt := r.List.GetType()
+		if lt == 0 {
+			lt = LIST
+		}
 		nld := &VariableDecl{
 			yy:    r.yy,
-			Type:  LIST,
+			Type:  lt,
 			Name:  "__list__",
 			Value: r.List,
 		}

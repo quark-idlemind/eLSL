@@ -158,7 +158,6 @@ INPUT:
 RESULT:
 	x,y,z,
 	z,y,x,
-SKIP:	review G2.11 range over a string-valued call
 
 // G2.11 control -- the LValue form works.  Passes; regression guard.
 NAME:	review G2.11 control range over a string variable
