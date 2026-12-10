@@ -2962,19 +2962,37 @@ func (s *Slice) debugf(format string, v ...interface{}) {
 }
 
 // duplicatedAssignIndex returns the index expression that Expand() will place
-// into two slots of the lowered assignment (so a side-effecting one would be
-// evaluated twice), or nil if no index is duplicated.  Mirrors the assignment
-// branches of Expand:
-//   - L[i] = v / L[i] = [v]  (single-index list): s.Start is aliased into both
-//     llListReplaceList index slots (s.Start == s.Stop).
-//   - s[b:e] = "x"           (string replace): s.Start feeds both
+// into two slots of the lowered slice (so a side-effecting one would be
+// evaluated twice), or nil if no index is duplicated.  Mirrors all branches of
+// Expand:
+//   - L[i] = v / L[i] = [v]  (single-index list write): s.Start == s.Stop feeds
+//     both llListReplaceList index slots.
+//   - s[i] = ""              (single-index string delete): s.Start == s.Stop
+//     feeds both llDeleteSubString index slots.
+//   - s[b:e] = "x" / s[i] = "x" (string replace): s.Start feeds both
 //     llDeleteSubString and llInsertString.
+//   - s[i]                   (single-index string read): s.Start == s.Stop
+//     feeds both llGetSubString index slots.
+//   - L[i] in list context   (single-index list read, RType == LIST):
+//     s.Start == s.Stop feeds both llList2List index slots.
 //
-// A list range, a string delete (value ""), and a string single-position
-// insert (stop == -1) do not duplicate an index.  Used by
+// A list range, a non-list single-index list read (llList2Integer/String/etc.,
+// which takes Start once), a string range delete (s[b:e] = ""), and a string
+// single-position insert (stop == -1) do not duplicate an index.  Used by
 // HoistSliceAssignIndices to decide which index needs a temp.
 func (s *Slice) duplicatedAssignIndex() Expression {
 	if s.Value == nil {
+		if s.Start != s.Stop {
+			return nil
+		}
+		switch s.GetType() {
+		case STRING:
+			return s.Start
+		case LIST:
+			if s.inferRType(false) == LIST {
+				return s.Start
+			}
+		}
 		return nil
 	}
 	switch s.GetType() {
@@ -2984,7 +3002,10 @@ func (s *Slice) duplicatedAssignIndex() Expression {
 		}
 	case STRING:
 		if v, ok := s.Value.(*StringConstant); ok && v.Val == "" {
-			return nil // straight delete: index appears once
+			if s.Start == s.Stop {
+				return s.Start // single-index delete: Start == Stop used twice
+			}
+			return nil // range delete: each bound appears once
 		}
 		if v, ok := s.Stop.(*IntConstant); ok && v.Val == -1 {
 			return nil // single-position insert: index appears once
@@ -2992,6 +3013,65 @@ func (s *Slice) duplicatedAssignIndex() Expression {
 		return s.Start
 	}
 	return nil
+}
+
+// inferRType walks the parent chain of a slice to determine its expected result
+// type (for list reads, distinguishing llList2List from llList2Integer/etc.).
+// Shared between duplicatedAssignIndex (pre-expansion) and Slice.Expand so both
+// always agree.
+func (s *Slice) inferRType(reportErr bool) KeyWord {
+	if s.Type == 0 {
+		s.Type = s.LHS.GetType()
+	}
+	parent := s.parent
+	var me Node = s
+	var rtype KeyWord
+Loop:
+	for rtype == 0 && parent != nil {
+		switch t := parent.(type) {
+		case *AStatement:
+		case *Block:
+			rtype = s.Type
+			// s.yy.Errorf(E7029, "could not find type of slice")
+			break Loop
+		case *If:
+			if me == t.Expr {
+				rtype = INTEGER
+			}
+		case *Call:
+			f := t.GetFunction()
+			if f == nil {
+				break
+			}
+			for i, p := range t.Parameters {
+				if p == me {
+					rtype = f.Parameters[i].GetType()
+				}
+			}
+		case *Vector, *Quaternion:
+			rtype = FLOAT
+		case *Binop:
+			switch me {
+			case t.Left:
+				rtype = t.Right.GetType()
+			case t.Right:
+				rtype = t.Left.GetType()
+			default:
+				if reportErr {
+					s.yy.Errorf(E7030, "%s", "I am neither right nor left!\n")
+				}
+			}
+		case *Slice:
+			if me == t.Start || me == t.Stop {
+				rtype = INTEGER
+			}
+		case Expression:
+			rtype = t.GetType()
+		}
+		me = parent
+		parent = parent.Parent()
+	}
+	return rtype
 }
 
 // dupSliceStop returns the Stop bound for a lowered slot, copying it when it is
@@ -3013,59 +3093,7 @@ func dupSliceStop(s *Slice) Expression {
 }
 
 func (s *Slice) Expand() Expression {
-	if s.Type == 0 {
-		s.Type = s.LHS.GetType()
-	}
-
-	parent := s.parent
-	var me Node = s
-	if s.Value != nil {
-		s.RType = s.Value.GetType()
-	}
-	s.RType = 0
-Loop:
-	for s.RType == 0 && parent != nil {
-		switch t := parent.(type) {
-		case *AStatement:
-		case *Block:
-			s.RType = s.Type
-			// s.yy.Errorf(E7029, "could not find type of slice")
-			break Loop
-		case *If:
-			if me == t.Expr {
-				s.RType = INTEGER
-			}
-		case *Call:
-			f := t.GetFunction()
-			if f == nil {
-				break
-			}
-			for i, p := range t.Parameters {
-				if p == me {
-					s.RType = f.Parameters[i].GetType()
-				}
-			}
-		case *Vector, *Quaternion:
-			s.RType = FLOAT
-		case *Binop:
-			switch me {
-			case t.Left:
-				s.RType = t.Right.GetType()
-			case t.Right:
-				s.RType = t.Left.GetType()
-			default:
-				s.yy.Errorf(E7030, "%s", "I am neither right nor left!\n")
-			}
-		case *Slice:
-			if me == t.Start || me == t.Stop {
-				s.RType = INTEGER
-			}
-		case Expression:
-			s.RType = t.GetType()
-		}
-		me = parent
-		parent = parent.Parent()
-	}
+	s.RType = s.inferRType(true)
 	if t := s.Start.GetType(); t != INTEGER {
 		s.Start.YYp().Errorf(E2013, "indicies must be integers, not %v (%v)", t, s.Start.YYp().nanExpr(s))
 		return nil
@@ -3097,18 +3125,36 @@ Loop:
 		}
 	}
 
-	// A single-index list slice assignment (L[i] = value) aliases the SAME
-	// index node into both llListReplaceList index slots, so a side-effecting
-	// index would be evaluated twice (L[bump()] = 9 would run bump() twice).
-	// HoistSliceAssignIndices (run earlier in Translate) captures any such
-	// index into a temp, so by now a non-simple-math index only survives when
-	// it could not be hoisted (e.g. not inside a block); error in that case
-	// rather than silently double-evaluate.  A pure simple-math index (i + 1)
-	// is left aliased -- duplicating its evaluation is harmless.
-	if left == LIST && s.Value != nil && s.Start == s.Stop &&
+	// A single-index list slice (write or list-typed read) aliases the SAME
+	// index node into both index slots, so a side-effecting index would be
+	// evaluated twice.  HoistSliceAssignIndices (run earlier in Translate)
+	// captures any such index into a temp, so by now a non-simple-math index
+	// only survives when it could not be hoisted (e.g. not inside a block);
+	// error in that case rather than silently double-evaluate.  A pure
+	// simple-math index (i + 1) is left aliased -- duplicating its evaluation
+	// is harmless.
+	if left == LIST && (s.Value != nil || s.RType == LIST) && s.Start == s.Stop &&
 		!indexIsSimpleMath(s.Start) {
-		s.Start.YYp().Errorf(E2017, "list slice assignment index has potential side effects; hoist it to a temporary variable: %v", s.Start)
+		kind := "list slice index"
+		if s.Value != nil {
+			kind = "list slice assignment index"
+		}
+		s.Start.YYp().Errorf(E2017, "%s has potential side effects; hoist it to a temporary variable: %v", kind, s.Start)
 		return nil
+	}
+	var secondStart Expression
+	if left == STRING {
+		if s.InlineStart {
+			secondStart = inlineIndexAssignVar(s.Start)
+		}
+		if secondStart == nil && s.duplicatedAssignIndex() != nil && !indexIsSimpleMath(s.Start) {
+			kind := "string slice index"
+			if s.Value != nil {
+				kind = "string slice assignment index"
+			}
+			s.Start.YYp().Errorf(E2020, "%s has potential side effects; hoist it to a temporary variable: %v", kind, s.Start)
+			return nil
+		}
 	}
 
 	switch {
@@ -3240,19 +3286,10 @@ Loop:
 		// b (s.Start) is duplicated.  HoistSliceAssignIndices captures a
 		// side-effecting start index into a temp earlier in Translate (either
 		// a statement before anchor, or `(__v = idx)` inline in Start when the
-		// slice lives in a repeating loop header); a non-simple-math index only
-		// reaches here when it could not be hoisted, so error rather than
-		// double-evaluate.  A pure simple-math index is left duplicated --
-		// harmless.
-		var secondStart Expression
-		if s.InlineStart {
-			secondStart = inlineIndexAssignVar(s.Start)
-		}
+		// slice lives in a repeating loop header); any unhoisted non-simple-math
+		// index was already rejected by the E2020 guard above.  A pure
+		// simple-math index is left duplicated -- harmless.
 		if secondStart == nil {
-			if !indexIsSimpleMath(s.Start) {
-				s.Start.YYp().Errorf(E2020, "string slice assignment index has potential side effects; hoist it to a temporary variable: %v", s.Start)
-				return nil
-			}
 			// A CLONE, not the same node again: sharing one Node
 			// between two AST slots means a later pass that rewrites
 			// the expression through Parent() patches only the slot

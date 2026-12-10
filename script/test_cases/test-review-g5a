@@ -188,7 +188,6 @@ INPUT:
 	} }
 RESULT:
 	n bcdef
-SKIP:	review G5.7 single-index string delete evaluates its index once
 
 // G5.7.2 single-index string read -- CONFIRMED.  llGetSubString(s, next(),
 // next()) under --noopt; RESULT by hand: index 1 -> "b".  Today: "nn bc".
@@ -204,7 +203,6 @@ INPUT:
 	} }
 RESULT:
 	n b
-SKIP:	review G5.7 single-index string read evaluates its index once
 
 // G5.7.2 single-index list read -- CONFIRMED.  llList2List(L, next(), next())
 // under --noopt; RESULT by hand: index 1 -> [11].  Today: "nn 11, 12".
@@ -220,7 +218,6 @@ INPUT:
 	} }
 RESULT:
 	n 11
-SKIP:	review G5.7 single-index list read evaluates its index once
 
 // G5.8.1 $init on an aliased function name -- CONFIRMED.
 // ExpandAlias rewrites Calls and LValues but not *Init, so CollectInits fails
