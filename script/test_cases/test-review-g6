@@ -289,7 +289,6 @@ INPUT:
 	}
 RESULT:
 	3:1, 2, 3
-SKIP:	review G6.7 list prepend rotation integer operands
 
 // G6.7 (string a, b) -- CONFIRMED.  The two strings are concatenated.
 NAME:	review G6.7 list prepend rotation string operands
@@ -305,7 +304,6 @@ INPUT:
 	}
 RESULT:
 	3:x, y, 3
-SKIP:	review G6.7 list prepend rotation string operands
 
 // G6.7 (vector a, string b) -- CONFIRMED.  a is cast to string and joined to b.
 NAME:	review G6.7 list prepend rotation vector and string operands
@@ -321,7 +319,6 @@ INPUT:
 	}
 RESULT:
 	3
-SKIP:	review G6.7 list prepend rotation vector and string operands
 
 // G6.7 (vector a, rotation b) -- CONFIRMED.  Valid LSL fails to compile with
 // E2005 vector + rotation.
@@ -338,7 +335,6 @@ INPUT:
 	}
 RESULT:
 	3
-SKIP:	review G6.7 list prepend rotation vector and rotation operands
 
 // G6.8 (x += 0 / x += 0.0) -- CONFIRMED.  mathStmt deletes `x += 0` on a
 // float, so -0.0 is not normalised to +0.0 (visible through (string) and

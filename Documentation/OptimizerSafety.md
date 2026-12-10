@@ -6218,3 +6218,13 @@ Therefore:
   contexts (where `NULL_KEY` is falsy) but also in list-element contexts
   (`[k]`, `(list)k`, `L + k`, `k + L`, `L += k`), where SL records `TYPE_KEY`
   rather than `TYPE_STRING`.
+
+## 39. List `+` left-rotation requires A or B to be a list (G6.7, G6.10)
+
+`mathBinop` and `tightenListChains` left-rotate `A + (B + C)` into
+`(A + B) + C` when the outer and inner `+` both have type `LIST`. That rotation
+is only valid when `A` or `B` already has type `LIST`. When both `A` and `B`
+are non-list scalars (e.g. `1 + (2 + [3])`, `"x" + ("y" + [3])`, or
+`vec + (rot + [3])`), rotating pairs `A + B` as a scalar operation -- turning
+two prepended list elements into integer addition, string concatenation, or a
+type error. Both sites now require `A.GetType() == LIST || B.GetType() == LIST`.

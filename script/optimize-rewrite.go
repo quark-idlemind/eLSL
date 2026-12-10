@@ -447,8 +447,9 @@ func (s *Script) tightenListChains() {
 			if !ok || t.Op != '+' || t.GetType() != LIST {
 				return true
 			}
-			// A + (B + C)  ->  (A + B) + C
-			if inner, ok := t.Right.(*Binop); ok && inner.Op == '+' && inner.GetType() == LIST {
+			// A + (B + C)  ->  (A + B) + C  (only when A or B is LIST; see mathBinop)
+			if inner, ok := t.Right.(*Binop); ok && inner.Op == '+' && inner.GetType() == LIST &&
+				(t.Left.GetType() == LIST || inner.Left.GetType() == LIST) {
 				left := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: inner.Left}
 				changed = Replace(t, &Binop{yy: t.yy, Op: '+', Left: left, Right: inner.Right}) || changed
 				return true

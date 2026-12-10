@@ -141,7 +141,6 @@ func TestReviewG6_9_2_NameOnlyIdentity(t *testing.T) {
 
 // G6.10: tightenListChains must not rotate `scalar + (scalar + list)`.
 func TestReviewG6_10_TightenListChainsScalarOperands(t *testing.T) {
-	t.Skip("CONFIRMED G6.10 (latent): tightenListChains rotates a + (b + [3]) into (a + b) + [3]; unreachable from source today (parens/CompoundExpression block it, mathBinop rotates first)")
 	s := reviewG6Parse(t, `#pragma no-optimize
 	default {
 	    state_entry() {

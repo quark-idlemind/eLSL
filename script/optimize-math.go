@@ -629,7 +629,11 @@ func mathBinop(t *Binop) bool {
 			// Left-rotate right-heavy chains so that any redundant (list)
 			// cast at the start of a sub-chain ends up as the right operand
 			// of an outer + and can be stripped by optimizeTypecast.
-			if inner, ok2 := t.Right.(*Binop); ok2 && inner.Op == '+' && inner.GetType() == LIST {
+			// Only valid when A or B is already a LIST: if both are scalars,
+			// (A + B) becomes scalar addition/concatenation (or a type error
+			// such as vector + rotation) instead of prepending two elements.
+			if inner, ok2 := t.Right.(*Binop); ok2 && inner.Op == '+' && inner.GetType() == LIST &&
+				(t.Left.GetType() == LIST || inner.Left.GetType() == LIST) {
 				newLeft := &Binop{yy: t.yy, Op: '+', Left: t.Left, Right: inner.Left}
 				Replace(t, &Binop{yy: t.yy, Op: '+', Left: newLeft, Right: inner.Right})
 				return true
