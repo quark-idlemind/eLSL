@@ -125,7 +125,24 @@ func (s *Script) elideAssignments(uid UniqueID, b *Block, d Node) {
 	b.Walk(DepthFirst, nil, func(n Node, chain []Node, _ int) bool {
 		switch t := n.(type) {
 		case *Binop:
-			if lv, ok := t.Left.(*LValue); ok && assignment[t.Op] && lv.Source.Uid == uid {
+			if lv, ok := t.Left.(*LValue); ok && assignment[t.Op] && lv.Source != nil && lv.Source.Uid == uid {
+				// When the assignment's result value is consumed (it is not the
+				// whole statement), replacing it with t.Right is only valid when:
+				//   - t.Op == '=' (a compound assignment `x += r` evaluates to
+				//     `x + r`, not `r`),
+				//   - no implicit type coercion is dropped (e.g. `k = "abc"`
+				//     coerces string -> key; `f = n` coerces int -> float), and
+				//   - for FLOAT targets, t.Right is already float32-narrow
+				//     (`floatSubstSafe`), so storing through the float slot does
+				//     not narrow a double-precision expression like `(float)n`.
+				if _, isStmt := t.Parent().(*AStatement); !isStmt {
+					if t.Op != '=' || lv.GetType() != t.Right.GetType() {
+						return true
+					}
+					if lv.GetType() == FLOAT && !floatSubstSafe(t.Right) {
+						return true
+					}
+				}
 				p := Node(t)
 				// Set once some construct the assignment sits INSIDE can jump
 				// away from it.  Only the VIgnored arm below consults it; see

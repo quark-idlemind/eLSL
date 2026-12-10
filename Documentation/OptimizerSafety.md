@@ -6270,3 +6270,17 @@ via `(string)x` and `llAtan2(0.0, x)`), whereas `-0.0 - 0.0` stays `-0.0`.
   variable of the same name. `HoistConstants` collects all identifier names in
   the script and appends a numeric suffix (`_1`, `_2`, ...) whenever the
   default name is already taken.
+
+## 44. elideAssignments must preserve the value of subexpression assignments (G7.6)
+
+`elideAssignments` replaces a dead assignment `lv <op> rhs` with `rhs`. When
+the assignment is a subexpression (its parent is not `*AStatement`), its value
+is consumed by the surrounding expression, so replacing it with `rhs` is only
+valid when:
+1. `<op>` is `'='` (a compound assignment such as `x += 3` evaluates to
+   `x + 3`, not `3`, and in a loop accumulates across iterations),
+2. `lv.GetType() == rhs.GetType()` (dropping `(k = "abc")` to `"abc"` loses
+   the implicit `string -> key` coercion, observable in list-element type
+   queries), and
+3. for `FLOAT` targets, `floatSubstSafe(rhs)` holds (dropping `(f = (float)n)`
+   to `(float)n` loses the float32 store narrowing).

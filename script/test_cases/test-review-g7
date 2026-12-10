@@ -285,7 +285,6 @@ INPUT:
 	}}
 RESULT:
 	13
-SKIP:	review G7.6 elide-assignments keeps x += 3 as a subexpression
 
 // G7.6.1 -- CONFIRMED (initializer form).
 NAME:	review G7.6 elide-assignments keeps x += 3 in an initializer
@@ -298,7 +297,6 @@ INPUT:
 	}}
 RESULT:
 	13,99
-SKIP:	review G7.6 elide-assignments keeps x += 3 in an initializer
 
 // G7.6.1 -- CONFIRMED (loop form): prints 1 three times.
 NAME:	review G7.6 elide-assignments keeps x += 1 in a loop
@@ -312,7 +310,6 @@ RESULT:
 	1
 	2
 	3
-SKIP:	review G7.6 elide-assignments keeps x += 1 in a loop
 
 // G7.6.2 -- CONFIRMED (by OUTPUT).  (k = "abc") is replaced by the bare string
 // "abc", so the list element is a string: TYPE_STRING (3) instead of TYPE_KEY
@@ -332,7 +329,6 @@ OUTPUT:
 	        llOwnerSay((string)llGetListEntryType((list)(k = "abc"), 0));
 	    }
 	}
-SKIP:	review G7.6 elide-assignments keeps the key coercion of k = string
 
 // G7.6.3 -- CONFIRMED in the simulator's model (assignment value is the stored,
 // float32-narrowed variable; see test-assign-result-type and test-float-wide):
@@ -349,7 +345,6 @@ INPUT:
 	}}
 RESULT:
 	0.000000
-SKIP:	review G7.6 elide-assignments keeps the float32 narrowing of f = (float)n
 
 // G7.7 -- CONFIRMED.  An unread global's side-effecting initializer is dropped
 // with the global under default optimization; "init ran" disappears.
