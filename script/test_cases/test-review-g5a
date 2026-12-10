@@ -484,4 +484,3 @@ INPUT:
 	default { state_entry() { list L = [1, 2, 3]; llOwnerSay((string)_ListIndex(L, $no_fold(2))); } }
 RESULT:
 	1
-SKIP:	review G5.5.2 _ListIndex survives shrink-names

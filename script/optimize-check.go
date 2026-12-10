@@ -1245,7 +1245,7 @@ func (s *Script) checkUndefinedNode(n Node, lower bool) bool {
 			pattern := t.Parameters[1]
 			if _, ok := pattern.(*List); !ok {
 				list := &List{
-					parent: t.Parent(),
+					parent: t,
 					yy:     t.YY(),
 					Exprs:  []Expression{pattern},
 				}
@@ -1264,6 +1264,7 @@ func (s *Script) checkUndefinedNode(n Node, lower bool) bool {
 				t.yy.Errorf(E1009, "call of non-function %s", t.Name)
 				return true
 			}
+			t.Source = src
 		}
 		for i, g := range t.Parameters {
 			w := f.Parameters[i]

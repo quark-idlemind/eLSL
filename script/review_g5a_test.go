@@ -52,7 +52,6 @@ func g5aStaleParents(n Node) []string {
 // the needle in a *List whose parent is the call's PARENT rather than the call,
 // and renames the call without moving its Source to llListFindList.
 func TestReviewG5a_ListIndexRewriteParentAndSource(t *testing.T) {
-	t.Skip("CONFIRMED G5.5: synthesized *List parent is the call's parent, and Call.Source still names _ListIndex")
 	s := g5aRaw(t, `default { state_entry() { list L = [1, 2, 3]; llOwnerSay((string)_ListIndex(L, 2)); } }`)
 	if r := g5aRun(s, func() { s.Translate() }); r != nil {
 		t.Fatalf("Translate panicked: %v", r)
