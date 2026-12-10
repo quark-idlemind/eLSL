@@ -85,7 +85,6 @@ INPUT:
 	}
 RESULT:
 	0.000000,0.000000
-SKIP:	review G6.2.1 global float initialised from an integer global narrows
 
 // G6.2.2 -- CONFIRMED.  A key global initialised from a string constant (or a
 // string global) is substituted as a bare string, so it enters a list as
@@ -102,7 +101,28 @@ INPUT:
 	}
 RESULT:
 	4,4
-SKIP:	review G6.2.2 key global keeps its key type in a list
+
+// Verification finding (b): a local key initialized from a string literal
+// must keep TYPE_KEY (4) when propagated into list contexts ([k], (list)k,
+// L + k, L += k).
+NAME:	review G6.2.2 local key keeps its key type in list contexts
+INPUT:
+	default {
+	    state_entry() {
+	        key k = "abc";
+	        list a = [k];
+	        list b = (list)k;
+	        list c = [] + k;
+	        list d;
+	        d += k;
+	        llOwnerSay((string)llGetListEntryType(a, 0) + "," +
+	                   (string)llGetListEntryType(b, 0) + "," +
+	                   (string)llGetListEntryType(c, 0) + "," +
+	                   (string)llGetListEntryType(d, 0));
+	    }
+	}
+RESULT:
+	4,4,4,4
 
 // G6.3.1 -- CONFIRMED.  foldStmtWritesUID misses `v.x++`; FoldWriteChains
 // folds v.y and elides v's declaration, leaving `v.x++` undefined.

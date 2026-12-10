@@ -526,13 +526,35 @@ func isTrue(v Node) (b bool) {
 	}
 }
 
-// replaceKeyAware replaces lv with val. When lv has LLKEY type, val is a
-// StringConstant, and lv is used as a boolean condition, wraps val in a
-// (key) cast so that isFalse/isTrue apply key-specific truthiness (NULL_KEY
-// is falsy) instead of string truthiness (any non-empty string is truthy).
+// isListContext reports whether n is converted directly into a list element
+// (`[n]`, `(list)n`, `L + n`, `n + L`, `L += n`), where LSL preserves the
+// runtime type tag (TYPE_KEY vs TYPE_STRING).
+func isListContext(n Node) bool {
+	for {
+		p := n.Parent()
+		if _, ok := p.(*CompoundExpression); !ok {
+			break
+		}
+		n = p
+	}
+	switch t := n.Parent().(type) {
+	case *List:
+		return true
+	case *Typecast:
+		return t.Type == LIST
+	case *Binop:
+		return (t.Op == '+' || t.Op == ADD_ASSIGN) && t.GetType() == LIST
+	}
+	return false
+}
+
+// replaceKeyAware replaces lv with val. When lv has LLKEY type and val is a
+// StringConstant, wraps val in a (key) cast in contexts where LLKEY and STRING
+// behave differently: boolean conditions (key truthiness treats NULL_KEY as
+// falsy) and list construction (elements carry TYPE_KEY vs TYPE_STRING).
 func replaceKeyAware(lv *LValue, val Expression) bool {
 	if lv.Type == LLKEY {
-		if _, ok := val.(*StringConstant); ok && isBoolContext(lv) {
+		if _, ok := val.(*StringConstant); ok && (isBoolContext(lv) || isListContext(lv)) {
 			return Replace(lv, &Typecast{yy: lv.yy, Type: LLKEY, Value: val})
 		}
 	}

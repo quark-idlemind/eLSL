@@ -148,12 +148,24 @@ func (r *globalConstResolver) value(src *Source) Expression {
 	return v
 }
 
+// coerceGlobalSlot narrows an integer constant stored in a FLOAT global slot
+// to the float32 value SL actually holds there (D46).
+func coerceGlobalSlot(typ KeyWord, val Expression) Expression {
+	if typ == FLOAT {
+		if ic, ok := val.(*IntConstant); ok {
+			return floatSlotConst(ic)
+		}
+	}
+	return val
+}
+
 // eval computes d's constant value on a throwaway copy of its initializer.
 func (r *globalConstResolver) eval(d *VariableDecl) Expression {
 	// Already a literal: this is the value CheckVars propagates today, and
-	// answering with the node itself keeps that path allocation-free.
+	// answering with the node itself keeps that path allocation-free (after
+	// narrowing integer constants stored in a float global slot).
 	if isConstant(d.Value) {
-		return d.Value
+		return coerceGlobalSlot(d.Type, d.Value)
 	}
 	// Nothing to resolve.  Whatever constEval would make of this initializer,
 	// Rewrite makes of it in the tree in the same iteration, so there is no
@@ -169,7 +181,7 @@ func (r *globalConstResolver) eval(d *VariableDecl) Expression {
 	r.substitute(holder)
 	e := holder.Expr
 	if isConstant(e) {
-		return e
+		return coerceGlobalSlot(d.Type, e)
 	}
 	if d.Type == FLOAT {
 		// The store into a float32 slot narrows; see the file comment (D46).
@@ -201,7 +213,7 @@ func (r *globalConstResolver) eval(d *VariableDecl) Expression {
 			return l
 		}
 	}
-	return constEval(e)
+	return coerceGlobalSlot(d.Type, constEval(e))
 }
 
 // mentions reports whether e reads any global the resolver is willing to
@@ -245,6 +257,6 @@ func (r *globalConstResolver) substitute(holder *CompoundExpression) {
 		if v == nil {
 			continue
 		}
-		Replace(lv, v.Clone().(Expression))
+		replaceKeyAware(lv, v.Clone().(Expression))
 	}
 }

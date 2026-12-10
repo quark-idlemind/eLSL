@@ -6201,3 +6201,20 @@ Therefore:
 - `tryFoldNonConstList` also checks `foldStmtWritesUID(readAStmt, depUID)` for
   every dependency read by the initializer, because LSL evaluates operands right
   to left (`(string)L + "," + (string)(x = 99)` writes `x` before reading `L`).
+
+## 38. Float slot narrowing and key element typing in constant propagation (G6.2)
+
+- A `float` global is a float32 slot. `globalConstResolver.eval` must apply
+  `floatSlotConst` whenever a `FLOAT` global's resolved initializer is an
+  `*IntConstant` (whether direct `float b = 16777217;` or chained `float b = a;`
+  or folded `float b = a + 1;`). Returning the un-narrowed `*IntConstant` lets
+  downstream global expressions compute at wider integer/double precision than
+  SL's float32 store preserves.
+- A `key` variable initialized from a string literal or string global carries
+  `LLKEY` type at runtime. When constant propagation (`replaceKeyAware`, called
+  from `CheckVars`, `FoldWriteChains`, `FoldGlobalWriteChains`, and
+  `globalConstResolver.substitute`) substitutes a `*StringConstant` for an
+  `LLKEY` `*LValue`, it must wrap the literal in `(key)` not only in boolean
+  contexts (where `NULL_KEY` is falsy) but also in list-element contexts
+  (`[k]`, `(list)k`, `L + k`, `k + L`, `L += k`), where SL records `TYPE_KEY`
+  rather than `TYPE_STRING`.
