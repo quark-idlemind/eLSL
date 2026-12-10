@@ -282,6 +282,7 @@ const (
 	E4073 = 4073 // optimize-expand-struct.go  %v field %s = %v: invalid type combination
 	E4074 = 4074 // optimize-expand-struct.go  $find %v field %s: %v: invalid type combination
 	E4075 = 4075 // optimize-expand-struct.go  $find %v field %s: %v: invalid type combination
+	E4076 = 4076 // optimize-expand-struct.go  duplicate field %s in struct %s literal
 )
 
 // 5xxx  standard-mode restriction

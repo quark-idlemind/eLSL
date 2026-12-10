@@ -811,6 +811,14 @@ func (s *Script) buildStructList(sl *StructLiteral, isGlobal bool) *List {
 			sl.yy.Errorf(E4015, "struct %s has no field %q", st.Name, name)
 			continue
 		}
+		// A second value for the same field used to overwrite the first,
+		// which then vanished along with any side effect it had
+		// (CodeReview G5.15).  The declaration refuses a duplicate field
+		// name (E1003); so does the literal.
+		if _, dup := supplied[name]; dup {
+			sl.yy.Errorf(E4076, "duplicate field %s in struct %s literal", name, st.Name)
+			continue
+		}
 		supplied[name] = sl.Values[i]
 	}
 

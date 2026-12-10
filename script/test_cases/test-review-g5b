@@ -50,7 +50,6 @@ INPUT:
 	}
 ERROR:
 	duplicate field a
-SKIP:	review G5.15 duplicate field in a struct literal is refused
 
 // G5.16.1 CONFIRMED.  A user function named __find_entry__ is reused as the
 // $find helper: `E2008: __find_entry__ takes 0 parameters, passed 4`.
