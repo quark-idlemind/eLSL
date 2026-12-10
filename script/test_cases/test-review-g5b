@@ -158,7 +158,6 @@ INPUT:
 	default { state_entry() { Inst.Go(); } }
 RESULT:
 	42
-SKIP:	review G5.19 local $const inside a stencil function
 
 // G5.19.2 CONFIRMED.  `$used(.helper)` is not qualified by stampStencil:
 // `E4061: $used(.helper): no such user function`.  (There is no other way to
@@ -175,7 +174,6 @@ INPUT:
 RESULT:
 	used
 	h
-SKIP:	review G5.19 $used of a stencil member function
 
 // G5.20.1 CONFIRMED.  `integer Magic = 99;` gets E1026 (a stencil instance
 // cannot be redeclared), and a global $const Magic gets E1036, but a LOCAL

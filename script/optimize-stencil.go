@@ -830,6 +830,20 @@ func (s *Script) stampStencil(st *Stencil, inst *StencilInstantiation) []Node {
 		case *Variable: // function parameters
 			t.Source = nil
 			t.yy.scope.add(&t.yy, t.Type, t.Name, t, true)
+		case *Const:
+			// A local $const inside a member function.  It lives in a scope
+			// the stamp replaced with a fresh empty one, so without this its
+			// uses resolved to nothing (E1005 "K: undefined"; CodeReview
+			// G5.19.1).  Members were registered above.
+			if !strings.Contains(t.Name, ".") {
+				t.yy.scope.add(&t.yy, CONST, t.Name, t, false)
+			}
+		case *Used:
+			// $used(.helper) names a member function, like a call does
+			// (CodeReview G5.19.2).
+			if strings.HasPrefix(t.Name, ".") {
+				t.Name = inst.Name + t.Name
+			}
 		case *Label:
 			t.Source = t.yy.scope.Add(&t.yy, 0, t.Name, t)
 		}
