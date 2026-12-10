@@ -276,7 +276,6 @@ func g1g4RunTextGen(t *testing.T, gen string, stdin string, args ...string) (str
 }
 
 func TestReviewG1G4_G1_4_TypesGenNoTrailingNewline(t *testing.T) {
-	t.Skip("CONFIRMED G1.4: types --list on input whose last line is `type Foo struct{ A int }` with no newline exits 0 and emits no AllTypes")
 	out, err := g1g4RunTextGen(t, "./generators/types", "package script\n\ntype Foo struct{ A int }", "--list")
 	if err == nil && !strings.Contains(out, "AllTypes") {
 		t.Fatalf("exit 0 with truncated output (no AllTypes):\n%s", out)
@@ -284,7 +283,6 @@ func TestReviewG1G4_G1_4_TypesGenNoTrailingNewline(t *testing.T) {
 }
 
 func TestReviewG1G4_G1_4_TypesGenTruncatedBlock(t *testing.T) {
-	t.Skip("CONFIRMED G1.4: types (full mode) on a struct block closed by `}` at EOF exits 0 and emits no AllTypes")
 	out, err := g1g4RunTextGen(t, "./generators/types", "package script\n\ntype Foo struct {\n\tA int\n}")
 	if err == nil && !strings.Contains(out, "AllTypes") {
 		t.Fatalf("exit 0 with truncated output (no AllTypes):\n%s", out)
@@ -292,7 +290,6 @@ func TestReviewG1G4_G1_4_TypesGenTruncatedBlock(t *testing.T) {
 }
 
 func TestReviewG1G4_G1_4_TypesGenStructInComment(t *testing.T) {
-	t.Skip("CONFIRMED G1.4: `type Kind int // not a struct` lands in AllTypes")
 	out, err := g1g4RunTextGen(t, "./generators/types",
 		"package script\n\ntype Kind int // not a struct\n\ntype Foo struct {\n\tA int\n}\n", "--list")
 	if err != nil {
@@ -304,7 +301,6 @@ func TestReviewG1G4_G1_4_TypesGenStructInComment(t *testing.T) {
 }
 
 func TestReviewG1G4_G1_4_FakeGenNoTrailingNewline(t *testing.T) {
-	t.Skip("CONFIRMED G1.4: fake on input whose last line is a struct type with no newline exits 0 and emits no stubs")
 	out, err := g1g4RunTextGen(t, "./generators/fake", "package script\n\ntype Foo struct{ A int }")
 	if err == nil && !strings.Contains(out, "func (*Foo) Walk") {
 		t.Fatalf("exit 0 with truncated output (no Foo stubs):\n%s", out)
@@ -312,7 +308,6 @@ func TestReviewG1G4_G1_4_FakeGenNoTrailingNewline(t *testing.T) {
 }
 
 func TestReviewG1G4_G1_4_FakeGenStructInComment(t *testing.T) {
-	t.Skip("CONFIRMED G1.4: fake emits Node stubs for `type Kind int // not a struct`")
 	out, err := g1g4RunTextGen(t, "./generators/fake",
 		"package script\n\ntype Kind int // not a struct\n\ntype Foo struct {\n\tA int\n}\n")
 	if err != nil {
