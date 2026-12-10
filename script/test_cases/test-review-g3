@@ -93,7 +93,6 @@ INPUT:
 	default { state_entry() { llOwnerSay("ok"); } }
 OUTPUT:
 	default { state_entry() { llOwnerSay("ok"); } }
-SKIP:	review G3.5 unknown directive in a false branch
 
 NAME:	review G3.5 repeat in a false branch
 INPUT:
@@ -103,7 +102,6 @@ INPUT:
 	default { state_entry() { llOwnerSay("ok"); } }
 OUTPUT:
 	default { state_entry() { llOwnerSay("ok"); } }
-SKIP:	review G3.5 repeat in a false branch
 
 // Not in the review's list of symptoms: a tossed #endrepeat sets repuse with no
 // recording, and the parse then fails with "unexpected $end".
@@ -115,7 +113,6 @@ INPUT:
 	default { state_entry() { llOwnerSay("ok"); } }
 OUTPUT:
 	default { state_entry() { llOwnerSay("ok"); } }
-SKIP:	review G3.5 endrepeat in a false branch
 
 // The error is on line 4; a tossed `#line 999` moves it to 1001.
 NAME:	review G3.5 line directive in a false branch
@@ -126,7 +123,6 @@ INPUT:
 	default { state_entry() { llOwnerSay(1); } }
 ERROR:
 	:4:26 E2003
-SKIP:	review G3.5 line directive in a false branch
 
 // The error must name this case's file; a tossed #path renames it fake.lsl.
 NAME:	review G3.5 path directive in a false branch
@@ -137,7 +133,6 @@ INPUT:
 	default { state_entry() { llOwnerSay(1); } }
 ERROR:
 	review G3.5 path directive in a false branch:4:26 E2003
-SKIP:	review G3.5 path directive in a false branch
 
 // G3.9 -- CONFIRMED for the compiler (--std / #pragma standard accepts
 // [1, 2,]); that SL rejects it is UNVERIFIABLE-HERE (no in-repo record).  The

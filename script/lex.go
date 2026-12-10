@@ -3072,6 +3072,19 @@ func (x *yyLex) pragma(pragma string) {
 func (x *yyLex) cpp() {
 	line := bytes.TrimSpace(x.cppLine())
 	cmd, line := getWord(line)
+	if x.mode&ifToss != 0 {
+		// Inside an inactive #ifdef region only the directives that track
+		// the nesting -- and so decide where the region ends -- are acted on.
+		// Everything else is tossed text like the code around it: #path and
+		// #line used to rename the file and renumber lines, #repeat and
+		// #endrepeat to start a repeat (a lone #endrepeat then broke the
+		// parse), and an unknown directive to report E6021 (CodeReview G3.5).
+		switch string(cmd) {
+		case "ifdef", "ifndef", "else", "endif":
+		default:
+			return
+		}
+	}
 	switch string(cmd) {
 	case "pragma":
 		if x.mode&ifToss != 0 {
