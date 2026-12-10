@@ -320,7 +320,8 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			line:    cand.call.yy.line,
 		}
 		// Same reason: the parent chain is gone once the call is replaced.
-		intoFunction := autoEnclosingIsFunction(cand.call)
+		callerFn := autoEnclosingFunc(cand.call)
+		intoFunction := callerFn != nil
 		// The caller-side terms have to be read BEFORE the splice below:
 		// they are computed from the calls to cand.fn still in the tree,
 		// and inlining is what removes them.
@@ -329,6 +330,27 @@ func (s *Script) inlinePass(forcedOnly bool) (didInline bool) {
 			slotCharge, credit = s.autoCallerAccounting(cand.fn, CILFunctionCost(s, cand.fn))
 		}
 		if s.autoInlineOne(cand.call, cand.fn) {
+			// Preserve named `$init f` blocks when f is inlined: once all calls
+			// to f are inlined, WalkStates elides f and CheckInit would drop
+			// f.Inits.  When f has a single call site inside another function,
+			// attach f.Inits to that caller so reachability stays coupled;
+			// otherwise promote f.Inits to s.Inits so WalkStates keeps its
+			// dependencies live and CheckInit splices it into state_entry.
+			if cand.fn.Inits != nil && len(cand.fn.Inits.Statements) > 0 {
+				if callerFn != nil && callerFn != cand.fn && callCount[cand.fn.Name] == 1 {
+					if callerFn.Inits == nil {
+						callerFn.Inits = &StatementList{yy: cand.fn.Inits.yy}
+					}
+					callerFn.Inits.Statements = append(callerFn.Inits.Statements, cand.fn.Inits.Statements...)
+				} else {
+					for _, st := range cand.fn.Inits.Statements {
+						if blk, ok := st.(*Block); ok {
+							s.Inits = append(s.Inits, &Init{yy: blk.yy, Block: blk})
+						}
+					}
+				}
+				cand.fn.Inits = nil
+			}
 			// U10.  Putting a state change into a FUNCTION changes that
 			// function's contract for its own callers: it now ends there,
 			// yielding the return type's zero value, and whatever followed the
@@ -2841,16 +2863,20 @@ func autoDropForClauseExpr(c *Call) bool {
 // FUNCTION rather than an event handler.  Used for the U10 warning: putting a
 // state change into a function changes that function's contract for its own
 // callers, one level removed from the $inline that caused it.
-func autoEnclosingIsFunction(n Node) bool {
+func autoEnclosingFunc(n Node) *Function {
 	for cur := n.Parent(); cur != nil; cur = cur.Parent() {
-		switch cur.(type) {
+		switch t := cur.(type) {
 		case *Event:
-			return false
+			return nil
 		case *Function:
-			return true
+			return t
 		}
 	}
-	return false
+	return nil
+}
+
+func autoEnclosingIsFunction(n Node) bool {
+	return autoEnclosingFunc(n) != nil
 }
 
 // jumpReachesBodyEnd reports whether jumping to j's label lands somewhere that

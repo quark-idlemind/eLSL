@@ -35,7 +35,6 @@ INPUT:
 	default { state_entry() { f(); } }
 RESULT:
 	42
-SKIP:	review G5.2 named $init survives when its function is $inline
 
 // G5.2.2 __init_called synthesized without a collision check -- CONFIRMED.
 // With a re-enterable default state CheckInit declares a global
@@ -58,7 +57,6 @@ INPUT:
 	state other { state_entry() { state default; } }
 RESULT:
 	1 5 2
-SKIP:	review G5.2 user global named __init_called does not collide
 
 // G5.3 $deprecated user function under shrink-names -- CONFIRMED.
 // ShrinkNames renames oldWay before CheckDeprecated looks it up by c.Name, so

@@ -189,10 +189,10 @@ default { state_entry() { foo(); } }`)
 	}
 }
 
-// G5.2.3: CheckInit can report (E1043 via addIdentifier, when the user already
-// has an __init_called) but has no deferred bailOnFailure.
+// G5.2.3: CheckInit must have a deferred bailOnFailure.  (After G5.2.2 picks a
+// collision-free name, user `__init_called` no longer triggers E1043, so verify
+// both that the collision is gone and that CheckInit bails if fatal is set.)
 func TestReviewG5a_CheckInitBailsOnItsOwnError(t *testing.T) {
-	t.Skip("CONFIRMED G5.2.3: CheckInit returns normally after its E1043 (no bailOnFailure); latent, the next pass bails")
 	s := g5aRaw(t, `integer __init_called = 5;
 integer n;
 $init { n++; }
@@ -201,11 +201,14 @@ state other { state_entry() { state default; } }`)
 	if r := g5aRun(s, s.CollectInits); r != nil {
 		t.Fatalf("CollectInits panicked: %v", r)
 	}
-	r := g5aRun(s, s.CheckInit)
-	if !s.yy.lex.fatal {
-		t.Fatal("no collision diagnostic was reported")
+	if r := g5aRun(s, s.CheckInit); r != nil {
+		t.Fatalf("CheckInit panicked: %v", r)
 	}
-	if r != bail {
+	if s.yy.lex.fatal {
+		t.Fatalf("CheckInit reported a collision on user __init_called: %v", s.yy.lex.errors)
+	}
+	s.yy.lex.fatal = true
+	if r := g5aRun(s, s.CheckInit); r != bail {
 		t.Errorf("CheckInit returned with a fatal diagnostic pending (recovered %v), want panic(bail)", r)
 	}
 }

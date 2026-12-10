@@ -1,6 +1,9 @@
 package script
 
-import "sort"
+import (
+	"fmt"
+	"sort"
+)
 
 // LowerInitReturns gives `return` inside a $init block the only meaning it can
 // have, and refuses the two return-like forms that have none.
@@ -131,6 +134,7 @@ func lowerOneInitReturn(block *Block) {
 
 func (s *Script) CheckInit() {
 	defer s.TraceIn()()
+	defer s.bailOnFailure()
 	if s.Globals == nil {
 		return
 	}
@@ -160,10 +164,15 @@ func (s *Script) CheckInit() {
 	// If we can reenter the default state then we have to make sure the
 	// init functions are only called once.
 	if len(blocks) > 0 && s.defaultReentry() {
+		used := collectScriptNames(s)
+		initFlag := "__init_called"
+		for i := 1; used[initFlag] || s.yy.Lookup(initFlag) != nil; i++ {
+			initFlag = fmt.Sprintf("__init_called_%d", i)
+		}
 		v := &VariableDecl{
 			yy:   s.yy,
 			Type: INTEGER,
-			Name: "__init_called",
+			Name: initFlag,
 		}
 		s.yy.addIdentifier(v.Type, v.Name, v)
 		globals = append(globals, v)
@@ -172,7 +181,7 @@ func (s *Script) CheckInit() {
 			Expr: &Binop{
 				yy:   s.yy,
 				Op:   EQ,
-				Left: s.yy.newLValue("__init_called"),
+				Left: s.yy.newLValue(initFlag),
 				Right: &IntConstant{
 					yy:  s.yy,
 					Val: 0,
@@ -186,7 +195,7 @@ func (s *Script) CheckInit() {
 						Node: &Binop{
 							yy:   s.yy,
 							Op:   '=',
-							Left: s.yy.newLValue("__init_called"),
+							Left: s.yy.newLValue(initFlag),
 							Right: &IntConstant{
 								yy:  s.yy,
 								Val: 1,
