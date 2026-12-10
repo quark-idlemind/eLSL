@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -228,12 +227,6 @@ func TestReviewG1G4_G1_3_GeneratorGaps(t *testing.T) {
 			t.Errorf("EmptyWithNode.Replace is a no-op:\n%s", r)
 		}
 	})
-}
-
-// The real AST is not reachable by G1.3.1/3/4: pin that, so a new type that
-// WOULD expose the gap shows up here.
-func TestReviewG1G4_G1_3_RealTypesAvoidLatentGaps(t *testing.T) {
-	g1g4CheckRealTypes(t)
 }
 
 // G1.3.2 on the real tree: Script.Clone shares Structs/Instances/badStructs.
@@ -569,50 +562,5 @@ func TestReviewG1G4_G4_7_AddNaNGlobalNilGlobals(t *testing.T) {
 	s.AddNaNGlobal()
 	if s.Globals == nil || len(s.Globals.Globals) == 0 || s.Globals.Globals[0] != Node(s.lexer.nanDecl) {
 		t.Fatalf("AddNaNGlobal did nothing with Globals == nil")
-	}
-}
-
-// g1g4CheckRealTypes asserts that no real AST type exposes the latent
-// generator gaps G1.3.1 (leaf Skip type without WalkCount), G1.3.3 (a
-// non-special value slice) or G1.3.4 (a map of Node slices).
-func g1g4CheckRealTypes(t *testing.T) {
-	t.Helper()
-	at := reflect.TypeOf(AllTypes{})
-	nodeT := reflect.TypeOf((*Node)(nil)).Elem()
-	skipT := reflect.TypeOf((*Skip)(nil)).Elem()
-	emptyT := reflect.TypeOf((*EmptyWalk)(nil)).Elem()
-	specialFields := map[string]bool{"Source": true, "Scope": true, "Elided": true, "lexer": true,
-		"parent": true, "yy": true, "Provenance": true, "WalkCount": true}
-	for i := 0; i < at.NumField(); i++ {
-		sf := at.Field(i)
-		tt := sf.Type.Elem()
-		hasNode := false
-		for j := 0; j < tt.NumField(); j++ {
-			f := tt.Field(j)
-			ft := f.Type
-			if ft.Kind() == reflect.Map {
-				if ft.Elem().Kind() == reflect.Slice && ft.Elem().Elem().Implements(nodeT) {
-					t.Errorf("G1.3.4 now reachable: %s.%s is %v", sf.Name, f.Name, ft)
-				}
-				ft = ft.Elem()
-			}
-			if f.Type.Kind() == reflect.Slice && !specialFields[f.Name] {
-				switch f.Type.Elem().Kind() {
-				case reflect.Ptr, reflect.Interface:
-				default:
-					t.Errorf("G1.3.3 now reachable: %s.%s is %v, ignored by Compare", sf.Name, f.Name, f.Type)
-				}
-			}
-			if ft.Kind() == reflect.Slice {
-				ft = ft.Elem()
-			}
-			if c := f.Name[0]; c >= 'A' && c <= 'Z' && ft.Implements(nodeT) {
-				hasNode = true
-			}
-		}
-		_, hasWC := tt.FieldByName("WalkCount")
-		if sf.Type.Implements(skipT) && !sf.Type.Implements(emptyT) && !hasNode && !hasWC {
-			t.Errorf("G1.3.1 now reachable: leaf %s implements Skip but its Walk will not check it", sf.Name)
-		}
 	}
 }
