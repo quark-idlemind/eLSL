@@ -6295,3 +6295,18 @@ hasSideEffect(t.Value)` lets `HoistNonConstGlobalInits` hoist `g = side();`
 into `state_entry`, after which the post-hoist `CheckVars` pass keeps `side()`
 and removes the now-empty unused global `g`.
 
+## 46. MergeVars slot naming hygiene and inner-local capture guard (G7.8)
+
+- Phase 1 previously emitted `__ZZ0`, `__ZZ1`, ... unconditionally, colliding
+  with a user local of the same name (redeclaration error) or shadowing a user
+  global of the same name. `MergeVars` now collects all identifier names in the
+  script via `collectScriptNames` and advances the counter past any name
+  already in use.
+- Phase 2 previously renamed a body-level local (or synthetic slot) to a
+  parameter's name without checking whether any nested block enclosing a use of
+  that variable declares a shadowing local with the parameter's name.
+  `nameShadowedAtUse` rejects the merge whenever the body or any block
+  enclosing a reference to the candidate declares a local with the parameter's
+  name.
+
+

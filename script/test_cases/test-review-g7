@@ -373,7 +373,6 @@ RESULT:
 	1
 	5
 	8,8,5
-SKIP:	review G7.8 merge-vars does not let an inner local capture a merged var
 
 // G7.8.2a -- CONFIRMED.  A user local named __ZZ0 gets a second
 // `integer __ZZ0;` prepended in the same block: invalid LSL (exit 0 from the
@@ -391,7 +390,6 @@ INPUT:
 RESULT:
 	33
 	55
-SKIP:	review G7.8 merge-vars avoids a user local named __ZZ0
 
 // G7.8.2b -- CONFIRMED.  A user GLOBAL named __ZZ0 is shadowed by the merged
 // local slot, so the global read in f() prints the slot's value.
@@ -406,7 +404,6 @@ INPUT:
 	default { state_entry() { __ZZ0 = __ZZ0 + llGetStartParameter(); f(); } }
 RESULT:
 	5,5,42
-SKIP:	review G7.8 merge-vars does not shadow a user global named __ZZ0
 
 // G7.9.1 -- PARTIAL.  Behaviour reproduces (the parameter is dropped, with
 // W9207), but BNF.md 3.9 documents global $reference only as keeping the
