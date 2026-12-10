@@ -199,13 +199,12 @@ func (x *yyLex) initScope() {
 				x.deprecatedUse[name] = use
 			}
 		}
+		// newFunction registers the function and points nf.Source at the
+		// registered Source -- the one every call resolves to.  It used to be
+		// overwritten here with a detached copy (zero Uid, nil Scope), so
+		// fn.Source and call.Source disagreed for every builtin (G4.3).
 		nf := yy.newFunction(yy.makeFunction(str2type[f.Return], name))
 		nf.Parameters = argsToParams(yy, f.Arguments)
-		nf.Source = &Source{
-			Type: str2type[f.Return],
-			Name: name,
-			Node: nf,
-		}
 	}
 	// A replacement elslc cannot resolve is worse than none: it sends the
 	// author to a name that will not compile.  The check has to run after the
@@ -268,11 +267,6 @@ func (x *yyLex) initScope() {
 			Type: v1.Type,
 			Name: v1.Name,
 			Node: v1,
-		}
-		f.Source = &Source{
-			Type: f.Return,
-			Name: f.Name,
-			Node: f,
 		}
 		f.Parameters = []*Variable{v0, v1}
 	}

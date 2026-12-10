@@ -368,7 +368,6 @@ func TestReviewG1G4_G4_1_1_EventParamSameNameNoPanic(t *testing.T) {
 // G4.3: a builtin's Function.Source must be the registered Source -- the one
 // a call resolves to -- not a detached dummy with a zero Uid.
 func TestReviewG1G4_G4_3_BuiltinFunctionSourceIsRegistered(t *testing.T) {
-	t.Skip("CONFIRMED G4.3: llOwnerSay's Function.Source != call.Source (zero Uid, nil Scope); no reader found that is affected")
 	s := g1g4MustParse(t, "default { state_entry() { llOwnerSay(\"x\"); } }\n", "no-optimize")
 	var call *Call
 	s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
