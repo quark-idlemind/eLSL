@@ -6438,3 +6438,23 @@ them responsible for:
 A visible consequence: the body of `for (i = 0; 0; )`, which the parser
 replaces with an empty statement, is now unreached and prints `{ }` instead of
 `{ ; }`.
+
+## 53. Function purity is classified to a fixpoint (G7.N1)
+
+`CheckSideEfects` used to classify user functions in one declaration-order
+pass and never revisit a verdict.  A call to a function still
+`SideEffectUnknown` counts as an effect, so `a() { b(); }` was locked
+`HasSideEffect` whenever `b` was declared after `a`, even when `b` was pure.
+That was a missed optimization, not a miscompile: the error was in the
+conservative direction.
+
+It now iterates.  Each round settles every function whose verdict no longer
+depends on an unclassified callee -- pure when the body has no effect even
+counting unknown calls as effects (`sideEffectOf(body, true)`), impure when it
+has one even counting them as pure (`sideEffectOf(body, false)`).  Neither
+answer can be overturned by a later round: the first already assumes the worst
+of every unknown callee, the second the best.  Whatever is left when a round
+settles nothing calls only itself or others in the same state through bodies
+that are otherwise pure, i.e. it is recursive; a recursion may not end, and an
+unbounded one exhausts the stack, so those stay `HasSideEffect` -- exactly the
+answer the single pass gave them.

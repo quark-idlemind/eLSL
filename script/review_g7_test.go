@@ -171,7 +171,6 @@ func TestReviewG7_ShrinkNamesManyGlobals(t *testing.T) {
 // *Return or *VariableDecl as an effect, so value-returning functions are
 // never pure whatever the order.
 func TestReviewG7_CheckSideEffectsDeclarationOrder(t *testing.T) {
-	t.Skip("CONFIRMED G7.N1: a() calling later-declared pure b() is locked HasSideEffect")
 	src := `a(integer x) { b(x); }
 b(integer x) { x + 1; }
 default { state_entry() { a(llGetStartParameter()); } }

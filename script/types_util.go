@@ -1605,6 +1605,16 @@ func (yy *yySymType) checkList(name string) KeyWord {
 }
 
 func hasSideEffect(n Node) bool {
+	return sideEffectOf(n, true)
+}
+
+// sideEffectOf is hasSideEffect with the treatment of a call to a function
+// whose classification is still SideEffectUnknown made explicit.
+// hasSideEffect counts such a call as an effect, the conservative answer.
+// CheckSideEfects also asks with unknownIsEffect false, to tell a body whose
+// only possible effect is a not-yet-classified callee from one that has an
+// effect of its own.
+func sideEffectOf(n Node, unknownIsEffect bool) bool {
 	if n == nil {
 		return false
 	}
@@ -1618,7 +1628,13 @@ func hasSideEffect(n Node) bool {
 			if t.Source == nil {
 				return true // descend into arguments
 			}
-			found = t.Source.SideEffect != NoSideEffect
+			switch t.Source.SideEffect {
+			case NoSideEffect:
+			case SideEffectUnknown:
+				found = unknownIsEffect
+			default:
+				found = true
+			}
 			return !found
 		case *Return, *SwitchState, *Break, *Jump, *IReturn, *Variable, *VariableDecl, *Label:
 			found = true
