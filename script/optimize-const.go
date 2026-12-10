@@ -534,8 +534,12 @@ func (s *Script) Optimize1() {
 			}
 			// If no aspect of the if statement has a side effect
 			// then we can just remove it.
+			// The removal is a change like any other: without reporting it
+			// the optimize loop could stop one iteration early (G6.1.3).
 			if !hasSideEffect(t.Else) && !hasSideEffect(t.Body) {
-				Replace(t, exprStatement(t.yy, t.Expr))
+				if Replace(t, exprStatement(t.yy, t.Expr)) {
+					changed = true
+				}
 			}
 		case *While:
 			if isFalse(t.Expr) && !hasUnscopedLabel(t.Body) {

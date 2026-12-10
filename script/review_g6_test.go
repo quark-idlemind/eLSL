@@ -56,7 +56,6 @@ func TestReviewG6_1_1_LinksetDeleteSource(t *testing.T) {
 
 // G6.1.3: removing an if whose arms are both effect-free must report a change.
 func TestReviewG6_1_3_IfRemovalReportsChange(t *testing.T) {
-	t.Skip("CONFIRMED G6.1.3 (latent): Optimize1 drops `if (n) {}` without setting changed; no observable output difference found")
 	// Run Optimize1 until it is quiet, then splice in `if (n) {}`: its removal
 	// is then the ONLY change the next call can make.  Observed: the if is
 	// replaced by `n;` and s.changed stays false.
