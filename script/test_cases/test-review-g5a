@@ -138,7 +138,6 @@ INPUT:
 	} }
 RESULT:
 	nbnbn 99, 99, 99, 3, 4
-SKIP:	review G5.6 slice assign in while condition re-evaluates its index
 
 // G5.6 do-while condition -- CONFIRMED.  Hand-derived (see above): body runs
 // first, then the condition, three times.  Today: "nbbb 99, 1, 2, 3, 4" --
@@ -156,7 +155,6 @@ INPUT:
 	} }
 RESULT:
 	bnbnbn 99, 99, 99, 3, 4
-SKIP:	review G5.6 slice assign in do-while condition re-evaluates its index
 
 // G5.6 for post-expression -- CONFIRMED.  Hand-derived: the step runs after
 // each body, twice.  Today: "nbb 7, 1, 2, 3, 4" (next() hoisted above the for).
@@ -173,7 +171,6 @@ INPUT:
 	} }
 RESULT:
 	bnbn 7, 7, 2, 3, 4
-SKIP:	review G5.6 slice assign in for step re-evaluates its index
 
 // G5.7.1 single-index string delete -- CONFIRMED.
 // `s[next()] = ""` lowers to llDeleteSubString(s, next(), next()) even under

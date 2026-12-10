@@ -4277,14 +4277,15 @@ func (n *Slice) Clone() Node {
 		vValue = n.Value.Clone().(Expression)
 	}
 	return &Slice{
-		yy:     n.yy,
-		Type:   n.Type,
-		RType:  n.RType,
-		LHS:    vLHS,
-		Start:  vStart,
-		Stop:   vStop,
-		Value:  vValue,
-		Source: n.Source,
+		yy:          n.yy,
+		Type:        n.Type,
+		RType:       n.RType,
+		LHS:         vLHS,
+		Start:       vStart,
+		Stop:        vStop,
+		Value:       vValue,
+		Source:      n.Source,
+		InlineStart: n.InlineStart,
 	}
 }
 func (n *Slice) Compare(o *Slice) (diffs []string) {
@@ -4305,6 +4306,9 @@ func (n *Slice) Compare(o *Slice) (diffs []string) {
 	}
 	for _, d := range nilCompareNodes(n.Value, o.Value) {
 		diffs = append(diffs, "Value."+d)
+	}
+	if n.InlineStart != o.InlineStart {
+		diffs = append(diffs, fmt.Sprintf("InlineStart: %v != %v", n.InlineStart, o.InlineStart))
 	}
 	if len(diffs) == 0 && n.String() != o.String() {
 		diffs = append(diffs, fmt.Sprintf("(line %d): %q != %q", n.YY().line, n.String(), o.String()))

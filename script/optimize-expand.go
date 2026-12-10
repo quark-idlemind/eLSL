@@ -593,10 +593,11 @@ func (s *Script) HoistSliceAssignIndices() {
 	defer s.TraceIn()()
 	defer s.bailOnFailure()
 	type job struct {
-		block *Block
-		stmt  Statement
-		slice *Slice
-		index Expression
+		block   *Block
+		stmt    Statement
+		slice   *Slice
+		index   Expression
+		repeats bool
 	}
 	var jobs []job
 	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
@@ -621,17 +622,22 @@ func (s *Script) HoistSliceAssignIndices() {
 			// vaguer words.
 			return true
 		}
+		repeats := structCompRepeatsEval(sl)
 		block, stmt := sliceEnclosingStmt(sl)
 		if block == nil {
 			// Cannot find a block to insert into -- leave it; Slice.Expand
 			// keeps the side-effecting index as a loud error fallback.
 			return true
 		}
-		jobs = append(jobs, job{block, stmt, sl, idx})
+		jobs = append(jobs, job{block, stmt, sl, idx, repeats})
 		return true
 	})
 	for _, j := range jobs {
-		hoistSliceIndexTemp(j.block, j.stmt, j.slice, j.index)
+		if j.repeats {
+			hoistSliceIndexInline(j.block, j.stmt, j.slice, j.index)
+		} else {
+			hoistSliceIndexTemp(j.block, j.stmt, j.slice, j.index)
+		}
 	}
 	if len(jobs) > 0 {
 		s.changed = true
@@ -898,6 +904,51 @@ func hoistSliceIndexTemp(block *Block, anchor Statement, sl *Slice, idx Expressi
 	if sl.Stop == idx {
 		sl.Stop = mkIndexLV(sl.yy, src)
 	}
+}
+
+// hoistSliceIndexInline is hoistSliceIndexTemp for a slice inside a repeating
+// loop header (while/do condition, for condition or post clause).  Declaring
+// `integer <tmp> = idx;` before the loop would pin <tmp> to the entry value;
+// instead declare `integer <tmp>;` before the loop and assign `(<tmp> = idx)`
+// in the first (Start) slot, reading `<tmp>` in every later slot.  LSL
+// evaluates call arguments left-to-right, so the Start slot always runs before
+// Stop and before llInsertString's position argument.
+func hoistSliceIndexInline(block *Block, anchor Statement, sl *Slice, idx Expression) {
+	src := declareTempBefore(block, anchor, sl.yy, INTEGER, nil)
+	assign := &CompoundExpression{
+		yy: sl.yy,
+		Expr: &Binop{
+			yy:    sl.yy,
+			Op:    '=',
+			Left:  mkIndexLV(sl.yy, src),
+			Right: idx,
+		},
+	}
+	if sl.Start == idx {
+		sl.Start = assign
+		sl.InlineStart = true
+	}
+	if sl.Stop == idx {
+		sl.Stop = mkIndexLV(sl.yy, src)
+	}
+}
+
+// inlineIndexAssignVar extracts a fresh LValue read of `<tmp>` from the
+// `(<tmp> = idx)` expression constructed by hoistSliceIndexInline.
+func inlineIndexAssignVar(e Expression) *LValue {
+	ce, ok := e.(*CompoundExpression)
+	if !ok {
+		return nil
+	}
+	b, ok := ce.Expr.(*Binop)
+	if !ok || b.Op != '=' {
+		return nil
+	}
+	lv, ok := b.Left.(*LValue)
+	if !ok || lv.Type != INTEGER || lv.Source == nil {
+		return nil
+	}
+	return mkIndexLV(lv.yy, lv.Source)
 }
 
 func (s *Script) ExpandRange() {

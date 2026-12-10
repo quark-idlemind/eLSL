@@ -2925,15 +2925,16 @@ func (s *Script) bytes() []byte {
 }
 
 type Slice struct {
-	parent Node
-	yy     yySymType
-	Type   KeyWord
-	RType  KeyWord
-	LHS    Expression
-	Start  Expression
-	Stop   Expression
-	Value  Expression
-	Source *Source
+	parent      Node
+	yy          yySymType
+	Type        KeyWord
+	RType       KeyWord
+	LHS         Expression
+	Start       Expression
+	Stop        Expression
+	Value       Expression
+	Source      *Source
+	InlineStart bool // true when Start is `(__v = idx)` from hoistSliceIndexInline
 }
 
 func (s *Slice) GetType() KeyWord {
@@ -3237,13 +3238,31 @@ Loop:
 		// s = llInsertString(llDeleteSubString(s, b, e), b, value)
 		//
 		// b (s.Start) is duplicated.  HoistSliceAssignIndices captures a
-		// side-effecting start index into a temp earlier in Translate; a
-		// non-simple-math index only reaches here when it could not be
-		// hoisted, so error rather than double-evaluate.  A pure simple-math
-		// index is left duplicated -- harmless.
-		if !indexIsSimpleMath(s.Start) {
-			s.Start.YYp().Errorf(E2020, "string slice assignment index has potential side effects; hoist it to a temporary variable: %v", s.Start)
-			return nil
+		// side-effecting start index into a temp earlier in Translate (either
+		// a statement before anchor, or `(__v = idx)` inline in Start when the
+		// slice lives in a repeating loop header); a non-simple-math index only
+		// reaches here when it could not be hoisted, so error rather than
+		// double-evaluate.  A pure simple-math index is left duplicated --
+		// harmless.
+		var secondStart Expression
+		if s.InlineStart {
+			secondStart = inlineIndexAssignVar(s.Start)
+		}
+		if secondStart == nil {
+			if !indexIsSimpleMath(s.Start) {
+				s.Start.YYp().Errorf(E2020, "string slice assignment index has potential side effects; hoist it to a temporary variable: %v", s.Start)
+				return nil
+			}
+			// A CLONE, not the same node again: sharing one Node
+			// between two AST slots means a later pass that rewrites
+			// the expression through Parent() patches only the slot
+			// the parent pointer names and leaves the other stale.
+			// That emitted a reference to an index temp in one slot
+			// and the original expression in the other, which SL
+			// rejects ("Name not defined within scope").  Duplicating
+			// the VALUE is already safe here -- indexIsSimpleMath
+			// above guarantees the index has no side effects.
+			secondStart = s.Start.Clone().(Expression)
 		}
 		return &Binop{
 			yy:   s.yy,
@@ -3264,16 +3283,7 @@ Loop:
 							dupSliceStop(s),
 						},
 					},
-					// A CLONE, not the same node again: sharing one Node
-					// between two AST slots means a later pass that rewrites
-					// the expression through Parent() patches only the slot
-					// the parent pointer names and leaves the other stale.
-					// That emitted a reference to an index temp in one slot
-					// and the original expression in the other, which SL
-					// rejects ("Name not defined within scope").  Duplicating
-					// the VALUE is already safe here -- indexIsSimpleMath
-					// above guarantees the index has no side effects.
-					s.Start.Clone().(Expression),
+					secondStart,
 					s.Value,
 				},
 			},
