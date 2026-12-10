@@ -443,7 +443,6 @@ OUTPUT:
 	        f(1, 2);
 	    }
 	}
-SKIP:	review G7.9 unused-params keeps a $reference'd parameter
 
 // G7.1.2 -- LATENT (REFUTED as a live bug).  do-while(0) runs its body once;
 // the inverted isFalse guard in sweep's *Do arm is masked by the DepthFirst
