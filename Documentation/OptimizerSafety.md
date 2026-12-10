@@ -6464,3 +6464,29 @@ settles nothing calls only itself or others in the same state through bodies
 that are otherwise pure, i.e. it is recursive; a recursion may not end, and an
 unbounded one exhausts the stack, so those stay `HasSideEffect` -- exactly the
 answer the single pass gave them.
+
+## 54. Sweep re-sweeps a whole loop body on a jump's back edge (N2)
+
+`Sweep`'s `sweepUnbracedExit` (optimize-sweep.go) is the climb out of a
+braceless body a jump lands in.  Unlike `walkUnbracedExit` it is precise: it
+marks the enclosing braceless blocks and `if`s reached WITHOUT sweeping them,
+because the other arm of an `if` the jump lands in does not run.  That is right
+until the climb meets a loop.  The back edge re-tests the condition and runs the
+whole body again from the top, so everything in the body is reachable -- but
+`Sweep(loop.Body)` stops at the first node already marked, which was the very
+`if` the climb had just marked.  In
+
+	jump L; while (n) if (n-- == 1) helper(); else @L;
+
+`helper()` runs on the second iteration and was deleted.
+
+What makes the fix valid: before sweeping a loop body the climb clears the
+marks it set itself (and no others), so the sweep descends through them as it
+would for a body entered from the top, then sets them again, so a construct the
+re-sweep does not pass through (a statement after a `jump` in a multi-statement
+braceless block) is still kept.  Clearing a mark can only make Sweep visit more,
+never less, and every node it visits is marked before its children are swept,
+so a jump back to the same label finds its `*Jump` already reached and the
+recursion ends.  What would make it invalid: clearing marks set by anything
+other than this climb, which could re-run a sweep the caller relies on having
+finished, or dropping the re-mark.

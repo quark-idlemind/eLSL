@@ -195,6 +195,12 @@ func markReached(n Node) {
 	yy.reached = yy.lex.reachEpoch
 }
 
+// unmarkReached clears n's mark in the current reachEpoch.
+func unmarkReached(n Node) {
+	yy := n.YYp()
+	yy.reached = yy.lex.reachEpoch - 1
+}
+
 // Sweep the script looking for any statements that can never be called.
 // Only do this if we have states.
 func (s *Script) Sweep() {
@@ -370,14 +376,40 @@ func Sweep(n Node) {
 // sweeps header/loop expressions that remain in the emitted code or run on
 // the back edge, and resumes sweeping after the construct in the enclosing
 // non-braceless block.
+//
+// A loop on the way out runs its WHOLE body again on the back edge, not just
+// the part after the label.  Sweep(loop.Body) alone does not do that: the
+// constructs between the label and the loop were marked reached here without
+// being swept, and Sweep stops at a node already marked, so in
+//
+//	jump L; while (n) if (n-- == 1) helper(); else @L;
+//
+// the if was skipped, its then-arm never reached and helper() deleted (N2).
+// So the marks this climb set are cleared before the body is swept, and set
+// again afterwards in case the re-sweep does not pass through all of them.
 func sweepUnbracedExit(b *Block) {
 	var cur Node = b
+	// path holds the constructs this climb marked without sweeping them.
+	var path []Node
+	mark := func(n Node) {
+		markReached(n)
+		path = append(path, n)
+	}
+	resweep := func(body Node) {
+		for _, n := range path {
+			unmarkReached(n)
+		}
+		Sweep(body)
+		for _, n := range path {
+			markReached(n)
+		}
+	}
 	for {
 		if blk, ok := cur.(*Block); ok {
 			if !blk.braceless {
 				return
 			}
-			markReached(blk)
+			mark(blk)
 		}
 		parent := cur.Parent()
 		if parent == nil {
@@ -395,22 +427,22 @@ func sweepUnbracedExit(b *Block) {
 				return
 			}
 		case *If:
-			markReached(p)
+			mark(p)
 			SweepExpr(p.Expr)
 		case *While:
-			markReached(p)
 			SweepExpr(p.Expr)
-			Sweep(p.Body)
+			resweep(p.Body)
+			mark(p)
 		case *Do:
-			markReached(p)
 			SweepExpr(p.Expr)
-			Sweep(p.Body)
+			resweep(p.Body)
+			mark(p)
 		case *For:
-			markReached(p)
 			SweepExpr(p.Expr1)
 			SweepExpr(p.Expr2)
 			SweepExpr(p.Expr3)
-			Sweep(p.Body)
+			resweep(p.Body)
+			mark(p)
 		default:
 			return
 		}

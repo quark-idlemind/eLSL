@@ -469,3 +469,35 @@ INPUT:
 RESULT:
 	live
 
+
+// N2 -- a jump into the else arm of an if that is a braceless loop body.  The
+// back edge runs the whole if again, so the then-arm (helper()) is reachable
+// on the second iteration; Sweep marked the if reached on the way out of the
+// label without sweeping it, then skipped it when it swept the loop body.
+NAME:	review N2 jump into an else arm inside a loop keeps the then arm
+INPUT:
+	helper() { llOwnerSay("helper"); }
+	default { state_entry() {
+	  integer n = llGetStartParameter() + 2;
+	  jump L;
+	  while (n) if (n-- == 1) helper(); else @L;
+	  llOwnerSay("done");
+	}}
+RESULT:
+	helper
+	done
+
+// N2, nested: the label is two loops deep, so both back edges must re-sweep.
+NAME:	review N2 jump into nested braceless loops keeps the then arm
+INPUT:
+	helper() { llOwnerSay("helper"); }
+	default { state_entry() {
+	  integer m = llGetStartParameter() + 1;
+	  integer n = llGetStartParameter() + 2;
+	  jump L;
+	  while (m--) while (n) if (n-- == 1) helper(); else @L;
+	  llOwnerSay("done");
+	}}
+RESULT:
+	helper
+	done
