@@ -82,7 +82,7 @@ const primTemplate = `
 {{end}}{{$check := .Check}}
 _getPrimNames() {
 	integer _gpnN = llGetNumberOfPrims();{{if $check}}
-	missingPrims = _gpnN;{{end}}
+	missingPrims = {{len .Names}};{{end}}
 	integer _gpnP;
 	while (++_gpnP <= _gpnN) {
 		string __gpnName = llGetLinkName(_gpnP);

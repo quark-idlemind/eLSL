@@ -377,7 +377,6 @@ RESULT:
 	Required prim 'a' is missing
 	Required prim 'b' is missing
 	2
-SKIP:	review G3.18 missingPrims counts the requested names
 
 // G3.19 -- CONFIRMED for the compiler (a bodyless declaration is accepted under
 // the standard pragma, and with no definition the emitted script calls a
