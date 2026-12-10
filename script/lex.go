@@ -2819,11 +2819,11 @@ func (x *yyLex) doImport(name string, decode bool) {
 			data, _ = DecodeData(data)
 			needDefine := x.input.imports == 0
 
-			x.input.imports++
 			if needDefine {
 				x.pushImport("import-done", []byte("\n#undef IMPORTED\n"))
 			}
 			x.pushImport(path, data)
+			x.input.imports++
 
 			// If nothing above us is imported then #define
 			// IMPORTED before we include this data and then

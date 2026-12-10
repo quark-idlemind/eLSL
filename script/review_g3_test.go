@@ -199,7 +199,6 @@ func TestReviewG3_3_4_FloatLiteralDriftReachesFloat32(t *testing.T) {
 // G3.4: IMPORTED must be defined for EVERY #import, not just the first one in
 // a file.
 func TestReviewG3_4_ImportedDefinedOnSecondImport(t *testing.T) {
-	t.Skip(`CONFIRMED G3.4: IMPORTED is not defined for the second #import in a file`)
 	dir := t.TempDir()
 	write := func(name, s string) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(s), 0644); err != nil {
