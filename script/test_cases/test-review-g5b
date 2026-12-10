@@ -71,7 +71,6 @@ INPUT:
 	}
 RESULT:
 	1,2;3
-SKIP:	review G5.16 user zero-arg __find_entry__ does not break $find
 
 // G5.16.2 CONFIRMED.  A user function with the helper's exact signature is
 // silently called instead: the emitted code is
@@ -94,7 +93,6 @@ INPUT:
 	}
 RESULT:
 	1,2
-SKIP:	review G5.16 user four-arg __find_entry__ is not silently called by $find
 
 // G5.16.3 CONFIRMED (the "or global" half).  A global VARIABLE named
 // __find_entry__ is not matched by ensureFindEntryHelper's lookup (it only looks
@@ -119,7 +117,6 @@ INPUT:
 	}
 RESULT:
 	1,2;3
-SKIP:	review G5.16 user global __find_entry__ does not collide with the $find helper
 
 // G5.17 CONFIRMED.  `Inst.v` (a stencil const vector formal) is readable from
 // outside, and `.v.x` works inside the body, and `V.y` works for a plain $const

@@ -394,6 +394,7 @@ func (s *Script) ExpandStructs() {
 	// members include nodes that declined WITHOUT reporting precisely so that
 	// lowerStructRead here reports them; one map for both would swallow those.
 	reported := map[Node]bool{}
+	var findEntryHelper *Function
 
 	// lowerOnce runs one lowering attempt on n and reports whether it changed
 	// the tree.  An attempt that reported is not made again.  The error count is
@@ -530,7 +531,7 @@ func (s *Script) ExpandStructs() {
 					if _, ok := t.Parent().(*StructFindBind); ok {
 						return true
 					}
-					if lowerOnce(t, func() bool { return s.lowerStructFind(t) }) {
+					if lowerOnce(t, func() bool { return s.lowerStructFind(t, &findEntryHelper) }) {
 						anyChange = true
 					}
 				case *StructFindBind:
@@ -2083,18 +2084,24 @@ const findEntryHelperName = "__find_entry__"
 // time it is needed.  The helper is a plain LSL function operating on flat
 // lists -- it knows nothing about struct types -- so one instance serves
 // every $find expression in the script regardless of which struct/field is
-// being searched.
-func (s *Script) ensureFindEntryHelper(yy yySymType) *Function {
-	for _, g := range s.Globals.Globals {
-		if f, ok := g.(*Function); ok && f.Name == findEntryHelperName {
-			return f
-		}
+// being searched.  The helper is cached by pointer rather than looked up by
+// name so a user function or global named __find_entry__ is never hijacked
+// or collided with.
+func (s *Script) ensureFindEntryHelper(yy yySymType, cached **Function) *Function {
+	if *cached != nil {
+		return *cached
 	}
 
 	lex := s.lexer
 	root := yy.scope
 	for root.parent != nil {
 		root = root.parent
+	}
+
+	used := collectScriptNames(s)
+	name := findEntryHelperName
+	for i := 1; used[name] || root.Lookup(name) != nil; i++ {
+		name = fmt.Sprintf("%s_%d", findEntryHelperName, i)
 	}
 
 	// Create a new scope, parented at the root, for the helper's parameters
@@ -2184,21 +2191,22 @@ func (s *Script) ensureFindEntryHelper(yy yySymType) *Function {
 
 	f := &Function{
 		yy:         fyy,
-		Name:       findEntryHelperName,
+		Name:       name,
 		Return:     LIST,
 		Parameters: []*Variable{aVar, testVar, startVar, strideVar},
 		Body:       body,
 	}
-	root.Add(&fyy, LIST, findEntryHelperName, f)
+	root.Add(&fyy, LIST, name, f)
 
 	s.Globals.Globals = append(s.Globals.Globals, f)
 	s.needsReparent = true
+	*cached = f
 	return f
 }
 
 // lowerStructFind replaces a $find(arr, Field: value) expression with a call
 // to the shared __find_entry__ helper (see ensureFindEntryHelper).
-func (s *Script) lowerStructFind(f *StructFind) bool {
+func (s *Script) lowerStructFind(f *StructFind, cached **Function) bool {
 	st := s.Structs[f.StructName]
 	if st == nil {
 		if !s.reportedUnknownStruct(f.StructName) {
@@ -2212,12 +2220,13 @@ func (s *Script) lowerStructFind(f *StructFind) bool {
 	}
 	N := len(st.Fields)
 
-	helper := s.ensureFindEntryHelper(f.yy)
+	helper := s.ensureFindEntryHelper(f.yy, cached)
 
 	call := &Call{
 		yy:     f.yy,
 		Return: LIST,
 		Name:   helper.Name,
+		Source: helper.Source,
 		Parameters: []Expression{
 			f.Array,
 			&List{yy: f.yy, Exprs: []Expression{
