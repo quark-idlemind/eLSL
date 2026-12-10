@@ -1866,8 +1866,17 @@ func (s *Script) expandStructCompoundAssign(b *Binop, ref *StructFieldRef) bool 
 		baseOp = '/'
 	case MOD_ASSIGN:
 		baseOp = '%'
+	case AND_ASSIGN:
+		baseOp = '&'
+	case OR_ASSIGN:
+		baseOp = '|'
+	case XOR_ASSIGN:
+		baseOp = '^'
+	case LSHIFT_ASSIGN:
+		baseOp = SHIFT_LEFT
+	case RSHIFT_ASSIGN:
+		baseOp = SHIFT_RIGHT
 	default:
-		// AND_ASSIGN, OR_ASSIGN, etc. are already expanded by the grammar.
 		return false
 	}
 	// The compound expansion duplicates `ref` (including its Index) on both

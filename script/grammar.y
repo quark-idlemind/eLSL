@@ -2825,15 +2825,10 @@ expression
 			yyDollar[2].Errorf(E5012, "&= not allowed in standard mode")
 		}
 		$$ = &Binop{
-			yy:   yyDollar[2],
-			Op:   KeyWord('='),
-			Left: $1,
-			Right: &Binop{
-				yy:    yyDollar[3],
-				Op:    KeyWord('&'),
-				Left:  cloneOperand($1),
-				Right: $3,
-			},
+			yy:    yyDollar[2],
+			Op:    KeyWord(AND_ASSIGN),
+			Left:  $1,
+			Right: $3,
 		}
 	}
 	| lvalue OR_ASSIGN expression
@@ -2843,15 +2838,10 @@ expression
 			yyDollar[2].Errorf(E5013, "|= not allowed in standard mode")
 		}
 		$$ = &Binop{
-			yy:   yyDollar[2],
-			Op:   KeyWord('='),
-			Left: $1,
-			Right: &Binop{
-				Op:    KeyWord('|'),
-				yy:    yyDollar[3],
-				Left:  cloneOperand($1),
-				Right: $3,
-			},
+			yy:    yyDollar[2],
+			Op:    KeyWord(OR_ASSIGN),
+			Left:  $1,
+			Right: $3,
 		}
 	}
 	| lvalue XOR_ASSIGN expression
@@ -2861,15 +2851,10 @@ expression
 			yyDollar[2].Errorf(E5014, "^= not allowed in standard mode")
 		}
 		$$ = &Binop{
-			yy:   yyDollar[2],
-			Op:   KeyWord('='),
-			Left: $1,
-			Right: &Binop{
-				yy:    yyDollar[3],
-				Op:    KeyWord('^'),
-				Left:  cloneOperand($1),
-				Right: $3,
-			},
+			yy:    yyDollar[2],
+			Op:    KeyWord(XOR_ASSIGN),
+			Left:  $1,
+			Right: $3,
 		}
 	}
 	| lvalue LSHIFT_ASSIGN expression
@@ -2879,15 +2864,10 @@ expression
 			yyDollar[2].Errorf(E5015, "<<= not allowed in standard mode")
 		}
 		$$ = &Binop{
-			yy:   yyDollar[2],
-			Op:   KeyWord('='),
-			Left: $1,
-			Right: &Binop{
-				yy:    yyDollar[3],
-				Op:    SHIFT_LEFT,
-				Left:  cloneOperand($1),
-				Right: $3,
-			},
+			yy:    yyDollar[2],
+			Op:    KeyWord(LSHIFT_ASSIGN),
+			Left:  $1,
+			Right: $3,
 		}
 	}
 	| lvalue RSHIFT_ASSIGN expression
@@ -2897,15 +2877,10 @@ expression
 			yyDollar[2].Errorf(E5016, ">>= not allowed in standard mode")
 		}
 		$$ = &Binop{
-			yy:   yyDollar[2],
-			Op:   KeyWord('='),
-			Left: $1,
-			Right: &Binop{
-				yy:    yyDollar[3],
-				Op:    SHIFT_RIGHT,
-				Left:  cloneOperand($1),
-				Right: $3,
-			},
+			yy:    yyDollar[2],
+			Op:    KeyWord(RSHIFT_ASSIGN),
+			Left:  $1,
+			Right: $3,
 		}
 	}
 	| expression EQ expression

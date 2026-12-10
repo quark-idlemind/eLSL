@@ -894,6 +894,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{ADD_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
 	[3]KeyWord{ADD_ASSIGN, STRING, STRING}:         STRING,
 	[3]KeyWord{ADD_ASSIGN, VECTOR, VECTOR}:         VECTOR,
+	[3]KeyWord{AND_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{BOOLEAN_AND, INTEGER, INTEGER}:      INTEGER,
 	[3]KeyWord{BOOLEAN_OR, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{DEC_OP, FLOAT, 0}:                   FLOAT,
@@ -948,6 +949,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{NEQ, STRING, LLKEY}:                 INTEGER,
 	[3]KeyWord{NEQ, STRING, STRING}:                INTEGER,
 	[3]KeyWord{NEQ, VECTOR, VECTOR}:                INTEGER,
+	[3]KeyWord{OR_ASSIGN, INTEGER, INTEGER}:        INTEGER,
 	[3]KeyWord{RSHIFT_ASSIGN, INTEGER, INTEGER}:    INTEGER,
 	[3]KeyWord{SHIFT_LEFT, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{SHIFT_RIGHT, INTEGER, INTEGER}:      INTEGER,
@@ -956,6 +958,7 @@ var allowedOps = map[[3]KeyWord]KeyWord{
 	[3]KeyWord{SUB_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 	[3]KeyWord{SUB_ASSIGN, QUATERNION, QUATERNION}: QUATERNION,
 	[3]KeyWord{SUB_ASSIGN, VECTOR, VECTOR}:         VECTOR,
+	[3]KeyWord{XOR_ASSIGN, INTEGER, INTEGER}:       INTEGER,
 }
 
 // unaryOperandTypes names, for each unary operator, the operand types Second

@@ -2036,6 +2036,12 @@ func (k KeyWord) String() string {
 		return "/="
 	case MOD_ASSIGN:
 		return "%="
+	case AND_ASSIGN:
+		return "&="
+	case OR_ASSIGN:
+		return "|="
+	case XOR_ASSIGN:
+		return "^="
 	case LSHIFT_ASSIGN:
 		return "<<="
 	case RSHIFT_ASSIGN:

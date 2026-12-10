@@ -173,6 +173,7 @@ var assignment = map[KeyWord]bool{
 	MOD_ASSIGN:    true,
 	OR_ASSIGN:     true,
 	AND_ASSIGN:    true,
+	XOR_ASSIGN:    true,
 	RSHIFT_ASSIGN: true,
 	LSHIFT_ASSIGN: true,
 }

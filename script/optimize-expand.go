@@ -1025,6 +1025,48 @@ func (s *Script) ExpandPureAndIf() {
 	s.reparentIfNeeded()
 }
 
+// LowerBitwiseCompoundAssigns rewrites eLSL's bitwise and shift compound
+// assignments (&=, |=, ^=, <<=, >>=) into `lhs = lhs op rhs` after
+// ExpandStructs has handled struct-array field accesses (which hoist any
+// side-effecting index once before expanding).  Keeping them as Binops until
+// here preserves them for --pp and gives struct compound assignments
+// single-evaluation semantics.
+func (s *Script) LowerBitwiseCompoundAssigns() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.Walk(DepthFirst, nil, func(n Node, _ []Node, _ int) bool {
+		b, ok := n.(*Binop)
+		if !ok {
+			return true
+		}
+		var baseOp KeyWord
+		switch b.Op {
+		case AND_ASSIGN:
+			baseOp = '&'
+		case OR_ASSIGN:
+			baseOp = '|'
+		case XOR_ASSIGN:
+			baseOp = '^'
+		case LSHIFT_ASSIGN:
+			baseOp = SHIFT_LEFT
+		case RSHIFT_ASSIGN:
+			baseOp = SHIFT_RIGHT
+		default:
+			return true
+		}
+		b.Op = '='
+		b.Right = &Binop{
+			yy:    b.Right.YY(),
+			Op:    baseOp,
+			Left:  cloneOperand(b.Left),
+			Right: b.Right,
+		}
+		s.changed = true
+		s.needsReparent = true
+		return true
+	})
+}
+
 // structArrayFieldCount returns the number of fields in the struct type backing
 // a struct-array LValue, or 0 if p is not a struct array variable.
 func (s *Script) structArrayFieldCount(p Expression) int {

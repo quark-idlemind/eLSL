@@ -556,7 +556,6 @@ func TestReviewG2_17_ExpandWithNoExprs(t *testing.T) {
 // G2.18: KeyWord.String and SwitchState provenance.
 
 func TestReviewG2_18_1_KeyWordStringBitwiseAssign(t *testing.T) {
-	t.Skip("CONFIRMED G2.18.1 (latent): AND_ASSIGN/OR_ASSIGN/XOR_ASSIGN print as T<n>; the parser lowers them before any print")
 	for k, want := range map[KeyWord]string{AND_ASSIGN: "&=", OR_ASSIGN: "|=", XOR_ASSIGN: "^="} {
 		if got := k.String(); got != want {
 			t.Errorf("KeyWord(%d).String() = %q, want %q", int(k), got, want)

@@ -230,10 +230,11 @@ func (s *Script) Translate() (okay bool) {
 	// in Translate is what makes the refusal fire under --noopt too.
 	s.CheckCharZero()
 	s.ExpandLen()
-	s.ResolveStructArrayRefs() // Resolve parser-deferred arr[i].field / $find targets
-	s.ResolveFieldRefs()       // Resolve parser-deferred var.field (vector/rotation/struct)
-	s.CheckInstanceUses()      // Bare/misused stencil-instance names (after resolution)
-	s.ExpandStructs()          // Lower all $struct declarations and usages
+	s.ResolveStructArrayRefs()      // Resolve parser-deferred arr[i].field / $find targets
+	s.ResolveFieldRefs()            // Resolve parser-deferred var.field (vector/rotation/struct)
+	s.CheckInstanceUses()           // Bare/misused stencil-instance names (after resolution)
+	s.ExpandStructs()               // Lower all $struct declarations and usages
+	s.LowerBitwiseCompoundAssigns() // Lower &=, |=, ^=, <<=, >>= after struct hoisting
 
 	// CollectInits rebuilds Globals.Globals; the new globals slice has
 	// fewer entries but the surviving children's parents are still valid.

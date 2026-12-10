@@ -329,7 +329,6 @@ INPUT:
 	default { state_entry() { arr[f()].V |= 1; llOwnerSay((string)n + ":" + (string)arr[0].V); } }
 RESULT:
 	1:1
-SKIP:	review G3.17 or-assign to a struct array field evaluates the index once
 
 NAME:	review G3.17 control add-assign to a struct array field
 INPUT:
@@ -362,7 +361,6 @@ OUTPUT:
 	        llOwnerSay((string)x);
 	    }
 	}
-SKIP:	review G3.17 pretty-print keeps the bitwise compound assignments
 
 // G3.18 -- CONFIRMED.  missingPrims starts at llGetNumberOfPrims(), not at the
 // number of names asked for.  elslsim's object is one prim named neither "a"
