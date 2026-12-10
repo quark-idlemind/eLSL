@@ -428,7 +428,6 @@ INPUT:
 	} }
 ERROR:
 	invalid type combination
-SKIP:	review G5.13 struct float field refuses a text value
 
 // G5.13.2 $find expression with a string for an integer field -- CONFIRMED.
 // lowerStructFind wraps the value in (integer), so "42" becomes (list)42.
@@ -446,7 +445,6 @@ INPUT:
 	} }
 ERROR:
 	invalid type combination
-SKIP:	review G5.13 $find expression refuses a mistyped field value
 
 // G5.13.2 $find two-target bind with a string for an integer field --
 // CONFIRMED.  lowerStructFindBind does the same unconditional cast.
@@ -465,7 +463,6 @@ INPUT:
 	} }
 ERROR:
 	invalid type combination
-SKIP:	review G5.13 $find bind refuses a mistyped field value
 
 // G5.5.2 -- CONFIRMED and REACHABLE (found by the audit pass; the Go test
 // calls it latent).  checkUndefinedNode renames _ListIndex to llListFindList

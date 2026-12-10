@@ -1770,6 +1770,22 @@ func rhsMayMutateVar(rhs Expression, target *LValue) bool {
 	return nodeMutates(rhs)
 }
 
+// structFieldAccepts reports whether v may be stored in, or searched for in,
+// a field of type ftype: the rule is plain assignment's (allowedOps for `=`),
+// so an integer goes into a float field and a string into a key field, and
+// nothing else crosses types.  The lowerings wrap the value in a cast to the
+// field's type, and an explicit cast converts anything, so without this check
+// `s.f = "3.14"` and `$find(arr, id: "42")` compiled with no diagnostic where
+// the same assignment to a plain variable is E2005 (CodeReview G5.13).  A
+// value whose type is not known yet is left to the later checks.
+func structFieldAccepts(ftype KeyWord, v Expression) bool {
+	vt := v.GetType()
+	if ftype == 0 || vt == 0 {
+		return true
+	}
+	return allowedOps[[3]KeyWord{'=', ftype, vt}] != 0
+}
+
 // lowerStructWrite replaces `StructFieldRef = rhs` with
 // `var = llListReplaceList(var, [rhs], offset, offset)`.
 func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
@@ -1801,6 +1817,10 @@ func (s *Script) lowerStructWrite(b *Binop, ref *StructFieldRef) bool {
 	// match it (see zeroStructFieldExpr), and changing that is a separate
 	// decision with a separate in-world question behind it.
 	rhs := b.Right
+	if !structFieldAccepts(ftype, rhs) {
+		b.yy.Errorf(E4073, "%v field %s = %v: invalid type combination", ftype, ref.Field, rhs.GetType())
+		return false
+	}
 	if ftype == FLOAT && rhs.GetType() != FLOAT {
 		rhs = &Typecast{yy: b.yy, Type: FLOAT, Value: rhs}
 	}
@@ -2265,6 +2285,10 @@ func (s *Script) lowerStructFind(f *StructFind, cached **Function) bool {
 	if !ok {
 		return false
 	}
+	if !structFieldAccepts(fieldType, f.Value) {
+		f.yy.Errorf(E4074, "$find %v field %s: %v: invalid type combination", fieldType, f.Field, f.Value.GetType())
+		return false
+	}
 	N := len(st.Fields)
 
 	helper := s.ensureFindEntryHelper(f.yy, cached)
@@ -2333,6 +2357,10 @@ func (s *Script) lowerStructFindBind(b *StructFindBind) bool {
 	}
 	fieldIdx, fieldType, ok := structFieldInfo(st, find.Field, find.yy, E4032)
 	if !ok {
+		return false
+	}
+	if !structFieldAccepts(fieldType, find.Value) {
+		find.yy.Errorf(E4075, "$find %v field %s: %v: invalid type combination", fieldType, find.Field, find.Value.GetType())
 		return false
 	}
 	N := len(st.Fields)

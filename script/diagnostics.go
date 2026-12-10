@@ -279,6 +279,9 @@ const (
 	E4070 = 4070 // optimize-stencil.go  default for stencil formal %s faults at runtime in SL: %s
 	E4071 = 4071 // optimize-stencil.go  stencil argument for %s faults at runtime in SL: %s
 	E4072 = 4072 // optimize-stencil.go  default for stencil formal %s of %s must be a compile-time c...
+	E4073 = 4073 // optimize-expand-struct.go  %v field %s = %v: invalid type combination
+	E4074 = 4074 // optimize-expand-struct.go  $find %v field %s: %v: invalid type combination
+	E4075 = 4075 // optimize-expand-struct.go  $find %v field %s: %v: invalid type combination
 )
 
 // 5xxx  standard-mode restriction
