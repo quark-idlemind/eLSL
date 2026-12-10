@@ -408,14 +408,12 @@ func TestReviewG2_8_4_NilArgument(t *testing.T) {
 // G2.9: Test.Empty / DecodeTest.
 
 func TestReviewG2_9_1_EmptyConsidersResult(t *testing.T) {
-	t.Skip("CONFIRMED G2.9.1: Test{Result: \"x\"}.Empty() is true")
 	if (&Test{Result: "x"}).Empty() {
 		t.Error("Test with only a Result reports Empty()")
 	}
 }
 
 func TestReviewG2_9_2_DecodeTestMalformedShorthand(t *testing.T) {
-	t.Skip("CONFIRMED G2.9.2: DecodeTest panics on `INPUT: foo)` (line[:-1])")
 	var err error
 	if msg := g2Panics(func() { _, err = DecodeTest([]byte("NAME: x\nINPUT: foo)\n")) }); msg != "" {
 		t.Fatalf("DecodeTest panicked: %s", msg)

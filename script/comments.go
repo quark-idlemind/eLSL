@@ -186,7 +186,7 @@ type Test struct {
 
 // Empty returns true if all the fields are their zero value excluding Name.
 func (t *Test) Empty() bool {
-	return !t.Skip && !t.NoParse && t.Input == "" && t.Output == "" && len(t.Errors) == 0 && len(t.Warns) == 0 && len(t.Comments) == 0 && t.Err == nil
+	return !t.Skip && !t.NoParse && t.Input == "" && t.Output == "" && t.Result == "" && len(t.Errors) == 0 && len(t.Warns) == 0 && len(t.Comments) == 0 && t.Err == nil
 }
 
 // testLines splits a test file into lines, consuming a CRLF as readily as a
@@ -440,6 +440,11 @@ Check:
 				line += "()"
 			}
 			x := strings.Index(line, "(")
+			if x <= 0 {
+				fail("line %d: malformed INPUT: shorthand %q", i+1, line)
+				mode = modeInput
+				break
+			}
 			t.Input = fmt.Sprintf("$hasSideEffect(%s);\n", line[:x])
 			t.trailer = fmt.Sprintf(`
 default {
