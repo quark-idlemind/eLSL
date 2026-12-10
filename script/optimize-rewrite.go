@@ -1530,9 +1530,9 @@ func foldConstSlice(call *Call) bool {
 			}
 		}
 		elem := cList.Exprs[index]
-		if !listFuncFoldOK(call.Name, elem.GetType()) {
+		if !listElemFoldOK(call.Name, elem) {
 			// SL returns a fixed zero/empty value for a type
-			// mismatch, not a converted element; don't fold.
+			// mismatch, or narrows via float32 for llList2Float; don't fold.
 			return false
 		}
 		// Convert when the element type does not match what the function is
@@ -1771,6 +1771,28 @@ func listElemAsReturnType(elem Expression, target KeyWord, yy yySymType) Express
 // (not "5") and llList2Vector(["<1,2,3>"],0) == ZERO_VECTOR (not <1,2,3>).
 // When this returns false, the constant fold must bail (not insert a
 // converting cast) rather than produce SL's fixed zero/empty value.
+// listElemFoldOK extends listFuncFoldOK with the float32 narrowing guard for
+// llList2Float: SL narrows the returned float through a float32 slot, so
+// folding llList2Float([elem], 0) to elem or (float)elem is only sound when
+// elem is already float32-narrow (floatSubstSafe), is a STRING (whose (float)
+// cast parses float32), or is an *IntConstant (which listElemAsReturnType
+// narrows via floatSlotConst).
+func listElemFoldOK(name string, elem Expression) bool {
+	if !listFuncFoldOK(name, elem.GetType()) {
+		return false
+	}
+	if name == "llList2Float" {
+		if elem.GetType() == STRING {
+			return true
+		}
+		if _, ok := elem.(*IntConstant); ok {
+			return true
+		}
+		return floatSubstSafe(elem)
+	}
+	return true
+}
+
 func listFuncFoldOK(name string, elemType KeyWord) bool {
 	switch name {
 	case "llList2String":
@@ -1868,9 +1890,9 @@ func foldChainListOp(call *Call) bool {
 			}
 		}
 		elem := elems[idx].Clone().(Expression)
-		if !listFuncFoldOK(call.Name, elem.GetType()) {
+		if !listElemFoldOK(call.Name, elem) {
 			// SL returns a fixed zero/empty value for a type
-			// mismatch, not a converted element; don't fold.
+			// mismatch, or narrows via float32 for llList2Float; don't fold.
 			return false
 		}
 		// Convert when the element type does not already match what the

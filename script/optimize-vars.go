@@ -501,10 +501,10 @@ func (s *Script) CheckVars() {
 						return true
 					}
 					replacement = cList.Exprs[index].Clone().(Expression)
-					if !listFuncFoldOK(call.Name, replacement.GetType()) {
+					if !listElemFoldOK(call.Name, replacement) {
 						// SL returns a fixed zero/empty value for
-						// a type mismatch, not a converted
-						// element; don't fold.
+						// a type mismatch, or narrows via float32
+						// for llList2Float; don't fold.
 						return true
 					}
 					replacement = listElemAsReturnType(replacement, listFuncElemType(call.Name), cList.yy)

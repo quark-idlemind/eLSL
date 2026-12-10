@@ -256,7 +256,6 @@ INPUT:
 	}
 RESULT:
 	0.000000
-SKIP:	review G6.6 inlined float parameter narrows an integer argument
 
 // G6.6 control -- passes: the same function NOT inlined narrows at the call
 // boundary in the simulator, which is what makes the case above meaningful.
@@ -408,7 +407,6 @@ INPUT:
 	}
 RESULT:
 	0.000000
-SKIP:	review G6.11 llList2Float of an integer element narrows
 
 // G6.11 (wide float element) -- CONFIRMED.  llList2Float([a + 1.0], 0) is
 // rewritten to the un-narrowed a + 1.0.
@@ -422,7 +420,6 @@ INPUT:
 	}
 RESULT:
 	0.000000
-SKIP:	review G6.11 llList2Float of a wide float element narrows
 
 // G6.14.1 -- CONFIRMED (semantically safe today, as the review says).  CSE
 // descends through an unflattened nested block into an `if` and hoists the

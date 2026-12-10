@@ -6228,3 +6228,17 @@ are non-list scalars (e.g. `1 + (2 + [3])`, `"x" + ("y" + [3])`, or
 `vec + (rot + [3])`), rotating pairs `A + B` as a scalar operation -- turning
 two prepended list elements into integer addition, string concatenation, or a
 type error. Both sites now require `A.GetType() == LIST || B.GetType() == LIST`.
+
+## 40. floatSubstSafe requires FLOAT lvalues and guards llList2Float folding (G6.6, G6.11)
+
+- `floatSubstSafe` decides whether an expression can be substituted directly
+  where SL narrows through a float32 slot (an inlined `float` parameter or an
+  `llList2Float` return value). A bare `*LValue` is only already float32-narrow
+  when `t.GetType() == FLOAT`: an `INTEGER` local can hold a 32-bit value
+  above 2^24 (e.g. 16777217) that narrows to 16777216.0 at the float32 boundary
+  but stays exact as `(float)n` on Mono's double-precision stack.
+- `listElemFoldOK` applies the same check before folding `llList2Float`:
+  folding `llList2Float([n], 0)` or `llList2Float([a + 1.0], 0)` would replace
+  a narrowing list store/return with an un-narrowed stack value, so folding
+  only proceeds for string elements, `*IntConstant` (narrowed by
+  `floatSlotConst`), or expressions passing `floatSubstSafe`.

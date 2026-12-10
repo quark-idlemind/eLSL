@@ -64,6 +64,10 @@ OUTPUT:
 	    }
 	}
 
+// After G6.6, an arbitrary runtime integer (such as llGetUnixTime(), which
+// exceeds 2^24) is not floatSubstSafe, so auto-inline captures it in a float
+// temp to preserve call-boundary float32 narrowing (and the float list element
+// type).
 NAME:	inline integer argument into a float parameter keeps the (float) cast
 INPUT:
 	#pragma auto-inline
@@ -84,7 +88,12 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer a = llGetUnixTime();
-	        if (llListFindList(reg, (list)((float)a)) >= 0) {
+	        integer __v_00002;
+	        {
+	            float __v_00001_p = a;
+	            __v_00002 = llListFindList(reg, (list)__v_00001_p);
+	        }
+	        if (__v_00002 >= 0) {
 	            llOwnerSay("hit");
 	        }
 	    }
