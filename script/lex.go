@@ -3148,11 +3148,6 @@ func (x *yyLex) cpp() {
 	}
 }
 
-func convertInt(s string) int {
-	v, _ := convertIntPart(s)
-	return v
-}
-
 // clampUint32 saturates a non-negative accumulated literal value to 0xFFFFFFFF.
 // SL parses an integer literal as a 32-bit value and saturates any magnitude
 // beyond 0xFFFFFFFF (= -1 once reinterpreted signed) instead of wrapping it
@@ -3333,14 +3328,12 @@ func lexFixedFromG7(g7 string, prec int) string {
 	return digits
 }
 
-// convertFloat parses s the way LSL's (float) string cast does.  The sign
-// is handled separately and applied to the whole magnitude at the end --
-// convertIntPart's per-part negation would otherwise make the fractional
-// digits of "-1.5" add to, rather than subtract from, the integer part
-// (yielding -0.5 instead of -1.5).  An exponent suffix ("e"/"E") is
-// recognized whether or not a decimal point precedes it: "1e5" is 100000,
-// not 1 (Report3, sl_bench/verify-float-exp-nodecimal.lsl,
-// sl_bench/verify-float-negfrac.lsl).
+// convertFloat parses s the way LSL's (float) string cast does: skips leading
+// ASCII whitespace, recognizes non-finite prefixes (inf/infinity/nan), optional
+// sign, hex integer prefix (0x/0X), or a decimal prefix with optional exponent
+// (requiring at least one digit after e/E and optional sign).  eLSL-only forms
+// (0b/0o prefixes, '_' separators) are not accepted in runtime string casts,
+// matching elslsim's strtod-based model.
 func convertFloat(s string) float64 {
 	// LSL's runtime (float) cast skips leading ASCII whitespace ("  3.14" ->
 	// 3.14), confirmed live (explore Round 146).
@@ -3348,120 +3341,70 @@ func convertFloat(s string) float64 {
 	if v, ok := nonFiniteFloatValue(s); ok {
 		return v
 	}
+	i := 0
 	neg := false
-	if len(s) > 0 && (s[0] == '+' || s[0] == '-') {
-		neg = s[0] == '-'
-		s = s[1:]
+	if i < len(s) && (s[i] == '+' || s[i] == '-') {
+		neg = s[i] == '-'
+		i++
 	}
-	// Integer part.  SL parses the whole float at double precision (strtod), so
-	// a large integer part must accumulate in float64: routing it through
-	// convertIntPart's int (as before) overflowed int64 for a >=19-digit part
-	// and produced garbage -- (float)"99999999999999999999" wrapped to
-	// ~7.77e18 instead of ~1e20.  A base-prefixed part (0x/0o/0b) still goes
-	// through convertIntPart; those fit an int for any realistic value.
-	var v float64
-	if len(s) > 1 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X' || s[1] == 'o' || s[1] == 'O' || s[1] == 'b' || s[1] == 'B') {
-		var n int
-		n, s = convertIntPart(s)
-		v = float64(n)
-	} else {
-		for len(s) > 0 && ((s[0] >= '0' && s[0] <= '9') || s[0] == '_') {
-			if s[0] != '_' {
-				v = v*10 + float64(s[0]-'0')
+	if i+1 < len(s) && s[i] == '0' && (s[i+1] == 'x' || s[i+1] == 'X') {
+		j := i + 2
+		var v float64
+		for j < len(s) {
+			b := s[j]
+			switch {
+			case b >= '0' && b <= '9':
+				v = v*16 + float64(b-'0')
+			case b >= 'a' && b <= 'f':
+				v = v*16 + float64(10+b-'a')
+			case b >= 'A' && b <= 'F':
+				v = v*16 + float64(10+b-'A')
+			default:
+				goto hexDone
 			}
-			s = s[1:]
+			j++
+		}
+	hexDone:
+		if j > i+2 {
+			if neg {
+				v = -v
+			}
+			return v
+		}
+		// "0x" with no following hex digits falls through to decimal "0".
+	}
+	j := i
+	for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+		j++
+	}
+	if j < len(s) && s[j] == '.' {
+		j++
+		for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+			j++
 		}
 	}
-	if s != "" && s[0] == '.' {
-		m := 0.1
-		s = s[1:]
-		for len(s) > 0 && s[0] >= '0' && s[0] <= '9' {
-			v += m * float64(s[0]-'0')
-			m *= 0.1
-			s = s[1:]
+	if j == i || (j == i+1 && s[i] == '.') {
+		return 0
+	}
+	end := j
+	if j < len(s) && (s[j] == 'e' || s[j] == 'E') {
+		k := j + 1
+		if k < len(s) && (s[k] == '+' || s[k] == '-') {
+			k++
+		}
+		if k < len(s) && s[k] >= '0' && s[k] <= '9' {
+			for k < len(s) && s[k] >= '0' && s[k] <= '9' {
+				k++
+			}
+			end = k
 		}
 	}
-	if len(s) > 0 && (s[0] == 'e' || s[0] == 'E') {
-		v *= math.Pow10(convertInt(s[1:]))
-	}
-	if neg {
-		v = -v
+	v, err := strconv.ParseFloat(s[:end], 64)
+	if err != nil {
+		if ne, ok := err.(*strconv.NumError); ok && ne.Err == strconv.ErrRange {
+			return v
+		}
+		return 0
 	}
 	return v
-}
-
-func convertIntPart(s string) (v int, _ string) {
-	if s == "" {
-		return 0, ""
-	}
-	switch s[0] {
-	case '-':
-		s = s[1:]
-		if s == "" {
-			return 0, ""
-		}
-		defer func() {
-			v = -v
-		}()
-	case '+':
-		s = s[1:]
-	}
-	// A leading '0' may introduce a base prefix (0x / 0o / 0b), but only when
-	// a second character follows.  A bare "0" (e.g. from (float)"0", after the
-	// sign is stripped) has length 1, so guard the s[1] lookahead or it panics
-	// with an index-out-of-range; the lone "0" falls through to the decimal
-	// loop below and parses as zero.
-	if s[0] == '0' && len(s) > 1 {
-		switch s[1] {
-		case 'x', 'X':
-			for i, b := range s[2:] {
-				switch {
-				case b == '_':
-				case b >= '0' && b <= '9':
-					v = (v << 4) | int(b-'0')
-				case b >= 'a' && b <= 'f':
-					v = (v << 4) | int(10+b-'a')
-				case b >= 'A' && b <= 'F':
-					v = (v << 4) | int(10+b-'A')
-				default:
-					return v, s[2+i:]
-				}
-			}
-			return v, ""
-		case 'o', 'O':
-			for i, b := range s[2:] {
-				switch {
-				case b == '_':
-				case b >= '0' && b <= '7':
-					v = v<<3 + int(b-'0')
-				default:
-					return v, s[2+i:]
-				}
-			}
-			return v, ""
-		case 'b', 'B':
-			for i, b := range s[2:] {
-				switch {
-				case b == '_':
-				case b == '0':
-					v <<= 1
-				case b == '1':
-					v = v<<1 + 1
-				default:
-					return v, s[2+i:]
-				}
-			}
-			return v, ""
-		}
-	}
-	for i, b := range s {
-		switch {
-		case b == '_':
-		case b >= '0' && b <= '9':
-			v = v*10 + int(b-'0')
-		default:
-			return v, s[i:]
-		}
-	}
-	return v, ""
 }

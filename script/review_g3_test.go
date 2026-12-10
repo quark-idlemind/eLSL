@@ -63,7 +63,6 @@ func g3Lex(t *testing.T, src string) (toks []*token, x *yyLex) {
 // G3.1: (float)"1e+" -- convertIntPart strips '+' and then indexes s[0] of
 // the now-empty string.
 func TestReviewG3_1_ConvertFloatPlusExponentNoPanic(t *testing.T) {
-	t.Skip(`CONFIRMED G3.1: convertFloat("1e+") panics, index out of range in convertIntPart`)
 	for _, s := range []string{"1e+", "+", "2.5e+"} {
 		func() {
 			defer func() {
@@ -87,7 +86,6 @@ func TestReviewG3_1_ConvertFloatPlusExponentNoPanic(t *testing.T) {
 
 // G3.2.2: (float)"0e999" must be 0, not 0 * Pow10(999) = 0 * Inf = NaN.
 func TestReviewG3_2_2_ConvertFloatZeroTimesHugeExponent(t *testing.T) {
-	t.Skip(`CONFIRMED G3.2.2: convertFloat("0e999") is NaN (0 * Pow10(999))`)
 	for _, s := range []string{"0e999", "0.0e400", "-0e999"} {
 		if got := convertFloat(s); got != 0 || math.IsNaN(got) {
 			t.Errorf("convertFloat(%q) = %v, want 0", s, got)
@@ -98,7 +96,6 @@ func TestReviewG3_2_2_ConvertFloatZeroTimesHugeExponent(t *testing.T) {
 // G3.2.3: an exponent too large for an int must saturate (to +Inf here), not
 // wrap.  2^64+1 wraps to 1 in convertIntPart's int accumulator, giving 10.
 func TestReviewG3_2_3_ConvertFloatExponentOverflow(t *testing.T) {
-	t.Skip(`CONFIRMED G3.2.3: exponent 2^64+1 wraps to 1, so "1e18446744073709551617" folds to 10`)
 	for _, s := range []string{"1e18446744073709551617", "1e99999999999999999999"} {
 		if got := convertFloat(s); !math.IsInf(got, 1) {
 			t.Errorf("convertFloat(%q) = %v, want +Inf", s, got)

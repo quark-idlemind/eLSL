@@ -19,7 +19,6 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)((float)"1e+")); } }
 RESULT:
 	1.000000
-SKIP:	review G3.1 float cast of a string with a bare plus exponent
 
 // G3.2.1 -- CONFIRMED (fold vs elslsim); SL itself UNVERIFIABLE-HERE for _,
 // 0b, 0o.  The fold accepts eLSL-only underscore and 0b/0o prefixes and a
@@ -39,7 +38,6 @@ RESULT:
 	0.000000
 	0.000000
 	1.000000
-SKIP:	review G3.2.1 float cast fold rejects eLSL-only digit forms
 
 // G3.2.2 -- CONFIRMED.  (float)"0e999" folds to 0 * Pow10(999) = NaN.
 NAME:	review G3.2.2 float cast of zero with a huge exponent
@@ -47,7 +45,6 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)((float)"0e999")); } }
 RESULT:
 	0.000000
-SKIP:	review G3.2.2 float cast of zero with a huge exponent
 
 // G3.2.3 -- CONFIRMED.  An exponent past int64 wraps: 2^64+1 becomes 1 and the
 // cast folds to 10.  elslsim (strconv, ErrRange -> Inf) gives Infinity.
@@ -56,7 +53,6 @@ INPUT:
 	default { state_entry() { llOwnerSay((string)((float)"1e18446744073709551617")); } }
 RESULT:
 	Infinity
-SKIP:	review G3.2.3 float cast exponent overflow saturates
 
 // G3.3.1 -- CONFIRMED.  The literal 0.0e400 lexes as 0 * Pow10(400) = NaN.
 NAME:	review G3.3.1 zero literal with a huge exponent
