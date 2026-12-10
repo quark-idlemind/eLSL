@@ -350,7 +350,6 @@ func TestReviewG2_7_3_GlobalEvalCycleTerminates(t *testing.T) {
 // G2.8: AddLLOwnerSayPrefix.
 
 func TestReviewG2_8_1_FailedScriptIsNotMutated(t *testing.T) {
-	t.Skip("CONFIRMED G2.8.1 (minor): on a fatal script the tree is rewritten, then the error is returned")
 	r, _ := g2Compile(t, "default { state_entry() { integer x = \"s\"; llOwnerSay(\"a\"); } }\n")
 	if r.Script == nil || !r.Fatal {
 		t.Fatalf("fixture should be fatal with a tree: fatal=%v script=%v", r.Fatal, r.Script != nil)
@@ -365,7 +364,6 @@ func TestReviewG2_8_1_FailedScriptIsNotMutated(t *testing.T) {
 }
 
 func TestReviewG2_8_3_NilScript(t *testing.T) {
-	t.Skip("CONFIRMED G2.8.3 (latent): (*Script)(nil).AddLLOwnerSayPrefix panics")
 	var s *Script
 	var err error
 	if msg := g2Panics(func() { err = s.AddLLOwnerSayPrefix("P:") }); msg != "" {
@@ -377,7 +375,6 @@ func TestReviewG2_8_3_NilScript(t *testing.T) {
 }
 
 func TestReviewG2_8_4_NilArgument(t *testing.T) {
-	t.Skip("CONFIRMED G2.8.4 (latent, malformed AST only): llOwnerSay(<nil>) panics in arg.GetType()")
 	r, _ := g2Compile(t, "default { state_entry() { llOwnerSay(llGetObjectName()); } }\n")
 	if r.Script == nil || r.Fatal {
 		t.Fatalf("fixture failed: %v", r.Errors)
