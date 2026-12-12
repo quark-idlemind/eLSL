@@ -1,0 +1,317 @@
+// JumpToElse: convert structured forward conditional jumps into `else` blocks
+// (and `if (!c) { B; }` via Rewrite) so jumps and labels disappear, unlocking
+// MergeVars, ElideDeadInits, SubstituteSingleUseTemps, and ReorderDecls.
+
+NAME:	if-body-jump-to-else
+INPUT:
+	integer pick(integer c) {
+		integer r;
+		if (c) {
+			r = 1;
+			jump done;
+		}
+		r = 2;
+		@done;
+		return r;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)pick(1));
+			llOwnerSay((string)pick(0));
+		}
+	}
+OUTPUT:
+	integer pick(integer c) {
+		integer r;
+		if (c) {
+			r = 1;
+		} else {
+			r = 2;
+		}
+		return r;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)pick(1));
+			llOwnerSay((string)pick(0));
+		}
+	}
+RESULT:
+	1
+	2
+
+NAME:	bare-jump-inverts-condition
+INPUT:
+	run(integer c) {
+		if (c) {
+			jump skip;
+		}
+		llOwnerSay("body");
+		@skip;
+		llOwnerSay("after");
+	}
+	default {
+		state_entry() {
+			run(0);
+			run(1);
+		}
+	}
+OUTPUT:
+	run(integer c) {
+		if (!c) {
+			llOwnerSay("body");
+		}
+		llOwnerSay("after");
+	}
+	default {
+		state_entry() {
+			run(0);
+			run(1);
+		}
+	}
+RESULT:
+	body
+	after
+	after
+
+NAME:	chain-of-early-jumps-to-nested-else
+INPUT:
+	integer classify(integer x) {
+		integer r;
+		if (x == 1) {
+			r = 10;
+			jump done;
+		}
+		if (x == 2) {
+			r = 20;
+			jump done;
+		}
+		r = 30;
+		@done;
+		return r;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)classify(1));
+			llOwnerSay((string)classify(2));
+			llOwnerSay((string)classify(3));
+		}
+	}
+OUTPUT:
+	integer classify(integer x) {
+		integer r;
+		if (x == 1) {
+			r = 10;
+		} else {
+			if (x == 2) {
+				r = 20;
+			} else {
+				r = 30;
+			}
+		}
+		return r;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)classify(1));
+			llOwnerSay((string)classify(2));
+			llOwnerSay((string)classify(3));
+		}
+	}
+RESULT:
+	10
+	20
+	30
+
+NAME:	nested-fallthrough-to-outer-label
+INPUT:
+	integer nested(integer a, integer b) {
+		integer r = 0;
+		if (a) {
+			if (b) {
+				r = 1;
+				jump done;
+			}
+			r = 2;
+		} else {
+			r = 3;
+		}
+		@done;
+		return r;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)nested(1, 1));
+			llOwnerSay((string)nested(1, 0));
+			llOwnerSay((string)nested(0, 1));
+		}
+	}
+OUTPUT:
+	integer nested(integer a, integer b) {
+		integer r = 0;
+		if (a) {
+			if (b) {
+				r = 1;
+			} else {
+				r = 2;
+			}
+		} else {
+			r = 3;
+		}
+		return r;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)nested(1, 1));
+			llOwnerSay((string)nested(1, 0));
+			llOwnerSay((string)nested(0, 1));
+		}
+	}
+RESULT:
+	1
+	2
+	3
+
+NAME:	guard-decl-in-between-used-after-label
+// Moving `integer y = 5;` into `else` would put `y` out of scope at `return y;`.
+INPUT:
+	integer scopeKeep(integer c) {
+		if (c) {
+			jump skip;
+		}
+		integer y = 5;
+		llOwnerSay((string)y);
+		@skip;
+		return y;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)scopeKeep(0));
+			llOwnerSay((string)scopeKeep(1));
+		}
+	}
+OUTPUT:
+	integer scopeKeep(integer c) {
+		if (c) {
+			jump skip;
+		}
+		integer y = 5;
+		llOwnerSay((string)y);
+		@ skip;
+		return y;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)scopeKeep(0));
+			llOwnerSay((string)scopeKeep(1));
+		}
+	}
+RESULT:
+	5
+	5
+	0
+
+NAME:	guard-label-inside-between-not-nested
+// `if (b) jump outer` has `@inner` in its between slice, so it is NOT moved
+// into an else block; `if (a) jump inner` has no label in its between slice
+// and safely folds to `if (!a) { ... }`, leaving `@outer` at outer scope.
+INPUT:
+	keepInnerLabel(integer a, integer b) {
+		if (a) {
+			jump inner;
+		}
+		if (b) {
+			jump outer;
+		}
+		llOwnerSay("first");
+		@inner;
+		llOwnerSay("second");
+		@outer;
+		llOwnerSay("end");
+	}
+	default {
+		state_entry() {
+			keepInnerLabel(1, 0);
+			keepInnerLabel(0, 1);
+			keepInnerLabel(0, 0);
+		}
+	}
+OUTPUT:
+	keepInnerLabel(integer a, integer b) {
+		if (!a) {
+			if (b) {
+				jump outer;
+			}
+			llOwnerSay("first");
+		}
+		llOwnerSay("second");
+		@ outer;
+		llOwnerSay("end");
+	}
+	default {
+		state_entry() {
+			keepInnerLabel(1, 0);
+			keepInnerLabel(0, 1);
+			keepInnerLabel(0, 0);
+		}
+	}
+RESULT:
+	second
+	end
+	end
+	first
+	second
+	end
+
+NAME:	unlocks-merge-vars-on-continue-loop
+INPUT:
+	#pragma merge-vars
+	integer sumPairs(integer n) {
+		integer i;
+		integer total;
+		for (i = 0; i < n; i++) {
+			if (i == 2) {
+				$continue;
+			}
+			{
+				integer a = i * 3;
+				total += a * a;
+			}
+			{
+				integer b = i * 5;
+				total += b * b;
+			}
+		}
+		return total;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)sumPairs(5));
+		}
+	}
+OUTPUT:
+	integer sumPairs(integer n) {
+		integer __ZZ0;
+		integer i;
+		integer total;
+		for (i = 0; i < n; ++i) {
+			if (i ^ 2) {
+				{
+					__ZZ0 = i + i + i;
+					total += __ZZ0 * __ZZ0;
+				}
+				{
+					__ZZ0 = i * 5;
+					total += __ZZ0 * __ZZ0;
+				}
+			}
+		}
+		return total;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)sumPairs(5));
+		}
+	}
+RESULT:
+	884

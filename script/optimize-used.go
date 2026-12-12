@@ -225,6 +225,7 @@ func (s *Script) resolveUsedRound() {
 		s.ElideTailReturns()
 		s.ElideDeadLabels()
 		s.UnwrapTerminatingElse()
+		s.JumpToElse()
 		s.Rewrite()
 		s.FoldStructInit()
 	}

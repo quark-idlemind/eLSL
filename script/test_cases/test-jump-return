@@ -116,11 +116,9 @@ INPUT:
 	default { state_entry() { foo(1); } }
 OUTPUT:
 	foo(integer x) {
-	    if (x) {
-	        jump mid;
+	    if (!x) {
+	        llOwnerSay("a");
 	    }
-	    llOwnerSay("a");
-	    @ mid;
 	    llOwnerSay("b");
 	}
 
@@ -133,7 +131,7 @@ OUTPUT:
 
 NAME:	loop-label-kept
 // The label ends a loop body, so reaching it loops back rather than returning;
-// converting the jump to a return would wrongly exit the function.  Left intact.
+// JumpToReturn leaves it intact, and JumpToElse folds it into an inverted if.
 INPUT:
 	integer g;
 	foo() {
@@ -150,11 +148,9 @@ OUTPUT:
 
 	foo() {
 	    while (g) {
-	        if (g) {
-	            jump again;
+	        if (!g) {
+	            llOwnerSay("x");
 	        }
-	        llOwnerSay("x");
-	        @ again;
 	    }
 	}
 

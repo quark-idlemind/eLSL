@@ -553,6 +553,7 @@ func (s *Script) Optimize() {
 		s.ElideTailReturns()
 		s.ElideDeadLabels()
 		s.UnwrapTerminatingElse()
+		s.JumpToElse()
 		s.Rewrite()
 		s.CheckUndefined()
 		s.CheckSideEfects()
@@ -595,6 +596,7 @@ func (s *Script) Optimize() {
 		s.ElideTailReturns()
 		s.ElideDeadLabels()
 		s.UnwrapTerminatingElse()
+		s.JumpToElse()
 		s.Rewrite()
 		s.FoldStructInit()
 		// $init blocks are spliced into state_entry above, AFTER the first

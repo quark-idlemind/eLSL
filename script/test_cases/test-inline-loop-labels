@@ -103,11 +103,9 @@ OUTPUT:
 	            while (i < ((list)1 + 2 + 3 + 4 + 5 != [])) {
 	                integer v = llList2Integer((list)1 + 2 + 3 + 4 + 5, i);
 	                ++i;
-	                if (!(v % 2)) {
-	                    jump L_00002;
+	                if (v % 2) {
+	                    ++n;
 	                }
-	                ++n;
-	                @ L_00002;
 	            }
 	            __v_00001 = n;
 	        }
@@ -119,11 +117,9 @@ OUTPUT:
 	            while (i < ((list)2 + 4 + 6 != [])) {
 	                integer v = llList2Integer((list)2 + 4 + 6, i);
 	                ++i;
-	                if (!(v % 2)) {
-	                    jump L_00004;
+	                if (v % 2) {
+	                    ++n;
 	                }
-	                ++n;
-	                @ L_00004;
 	            }
 	            __v_00002 = n;
 	        }
@@ -223,11 +219,9 @@ OUTPUT:
 	            integer t;
 	            integer i;
 	            for (i = 0; i < ((list)1 + 2 + 3 + 4 + 5 != []); ++i) {
-	                if (!(llList2Integer((list)1 + 2 + 3 + 4 + 5, i) % 2)) {
-	                    jump L_00002;
+	                if (llList2Integer((list)1 + 2 + 3 + 4 + 5, i) % 2) {
+	                    t += llList2Integer((list)1 + 2 + 3 + 4 + 5, i);
 	                }
-	                t += llList2Integer((list)1 + 2 + 3 + 4 + 5, i);
-	                @ L_00002;
 	            }
 	            __v_00001 = t;
 	        }
@@ -237,11 +231,9 @@ OUTPUT:
 	            integer t;
 	            integer i;
 	            for (i = 0; i < ((list)2 + 4 + 7 != []); ++i) {
-	                if (!(llList2Integer((list)2 + 4 + 7, i) % 2)) {
-	                    jump L_00004;
+	                if (llList2Integer((list)2 + 4 + 7, i) % 2) {
+	                    t += llList2Integer((list)2 + 4 + 7, i);
 	                }
-	                t += llList2Integer((list)2 + 4 + 7, i);
-	                @ L_00004;
 	            }
 	            __v_00002 = t;
 	        }
@@ -336,11 +328,9 @@ OUTPUT:
 	            integer c;
 	            do {
 	                ++i;
-	                if (!(i % 2)) {
-	                    jump L_00002;
+	                if (i % 2) {
+	                    ++c;
 	                }
-	                ++c;
-	                @ L_00002;
 	            }
 	            while(i < 5);
 	            __v_00001 = c;
@@ -352,11 +342,9 @@ OUTPUT:
 	            integer c;
 	            do {
 	                ++i;
-	                if (!(i % 2)) {
-	                    jump L_00004;
+	                if (i % 2) {
+	                    ++c;
 	                }
-	                ++c;
-	                @ L_00004;
 	            }
 	            while(i < 1);
 	            __v_00002 = c;

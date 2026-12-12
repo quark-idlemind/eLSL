@@ -29,10 +29,9 @@ OUTPUT:
 	            ++g;
 	            if (g > 5) {
 	                __v_00001 = 1;
-	                jump L_00002;
+	            } else {
+	                __v_00001 = 2;
 	            }
-	            __v_00001 = 2;
-	            @ L_00002;
 	            integer r = __v_00001;
 	            llOwnerSay((string)r);
 	        }
@@ -41,10 +40,9 @@ OUTPUT:
 	            ++g;
 	            if (g > 5) {
 	                __v_00001 = 1;
-	                jump L_00003;
+	            } else {
+	                __v_00001 = 2;
 	            }
-	            __v_00001 = 2;
-	            @ L_00003;
 	            integer r = __v_00001;
 	            llOwnerSay((string)r);
 	        }

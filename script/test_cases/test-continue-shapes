@@ -237,17 +237,15 @@ OUTPUT:
 	    state_entry() {
 	        integer i;
 	        for (i = 0; i < 5; ++i) {
-	            if (!i) {
-	                jump skip;
+	            if (i) {
+	                if (i == 1) {
+	                    jump L_00002;
+	                }
+	                if (i == 4) {
+	                    jump L_00001;
+	                }
+	                llOwnerSay("G" + (string)i);
 	            }
-	            if (i == 1) {
-	                jump L_00002;
-	            }
-	            if (i == 4) {
-	                jump L_00001;
-	            }
-	            llOwnerSay("G" + (string)i);
-	            @ skip;
 	            llOwnerSay("H" + (string)i);
 	            @ L_00002;
 	        }
@@ -292,12 +290,10 @@ OUTPUT:
 	f() {
 	    integer i;
 	    for (i = 0; i < 3; ++i) {
-	        if (i < 2) {
-	            jump L_00001;
+	        if (i >= 2) {
+	            llOwnerSay("i=" + (string)i);
+	            return;
 	        }
-	        llOwnerSay("i=" + (string)i);
-	        return;
-	        @ L_00001;
 	    }
 	}
 

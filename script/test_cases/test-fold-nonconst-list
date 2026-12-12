@@ -83,12 +83,8 @@ INPUT:
 RESULT:
 	3
 
-// A LIVE label between declaration and read.  A label is a join point: a jump may
-// arrive there having bypassed the declaration or a dependency write, so the
-// straight-line dependency analysis no longer holds and the fold must be refused.
-//
-// The label has to be reachable by an actual jump -- a dead label is elided before
-// this runs, and an earlier version of this case folded anyway for that reason.
+// A structured forward jump (`if (c) jump lbl; ... @lbl;`) is eliminated by
+// JumpToElse, unlocking SubstituteSingleUseTemps on a, c, and l.
 NAME:	a list is not inlined across a label that a jump can reach
 INPUT:
 	default {
@@ -105,15 +101,42 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer a = 3;
-	        integer c = 1;
-	        list l = (list)a;
+	        if (!(1)) {
+	            llOwnerSay("mid");
+	        }
+	        llOwnerSay(llList2CSV((list)(3)));
+	    }
+	}
+
+// A genuinely live unstructured label between declaration and read (targeted
+// by a backward jump that JumpToElse cannot remove) still prevents inlining.
+NAME:	a list is not inlined across a live backward-jump label
+INPUT:
+	default {
+	    state_entry() {
+	        integer a = $no_fold(3);
+	        integer c = $no_fold(0);
+	        list l = [a];
+	        @lbl;
+	        llOwnerSay(llList2CSV(l));
 	        if (c) {
+	            a = 9;
 	            jump lbl;
 	        }
-	        llOwnerSay("mid");
+	    }
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = 3;
+	        integer c = 0;
+	        list l = (list)a;
 	        @ lbl;
 	        llOwnerSay(llList2CSV(l));
+	        if (c) {
+	            a = 9;
+	            jump lbl;
+	        }
 	    }
 	}
 

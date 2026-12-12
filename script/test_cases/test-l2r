@@ -92,15 +92,12 @@ OUTPUT:
 	integer b;
 
 	foo() {
-	    if (!a) {
-	        jump L_00001;
+	    if (a) {
+	        if (b) {
+	            llOwnerSay("yes");
+	            return;
+	        }
 	    }
-	    if (!b) {
-	        jump L_00001;
-	    }
-	    llOwnerSay("yes");
-	    return;
-	    @ L_00001;
 	    llOwnerSay("no");
 	}
 
@@ -201,13 +198,11 @@ OUTPUT:
 	integer b;
 
 	foo() {
-	    if (a) {
-	        jump L_00003;
+	    if (!a) {
+	        if (!b) {
+	            jump L_00001;
+	        }
 	    }
-	    if (!b) {
-	        jump L_00001;
-	    }
-	    @ L_00003;
 	    llOwnerSay("yes");
 	    return;
 	    @ L_00001;
@@ -249,13 +244,11 @@ OUTPUT:
 	integer c;
 
 	foo() {
-	    if (!a) {
-	        jump L_00003;
+	    if (a) {
+	        if (b) {
+	            jump L_00002;
+	        }
 	    }
-	    if (b) {
-	        jump L_00002;
-	    }
-	    @ L_00003;
 	    if (!c) {
 	        return;
 	    }
@@ -339,13 +332,11 @@ OUTPUT:
 	    if (a ^ 1) {
 	        return;
 	    }
-	    if (b == 2) {
-	        jump L_00002;
+	    if (b ^ 2) {
+	        if (c ^ 3) {
+	            return;
+	        }
 	    }
-	    if (c ^ 3) {
-	        return;
-	    }
-	    @ L_00002;
 	    llOwnerSay("yes");
 	}
 

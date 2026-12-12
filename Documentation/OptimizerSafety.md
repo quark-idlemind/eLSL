@@ -6639,3 +6639,44 @@ What would make it invalid: right-associating `FLOAT` `+`/`*`, commuting
 call in `left` or reads a local written inside `left`, or commuting when `right`
 may fault (e.g. `10 / z` when `left` prints before the fault).
 (`test-reorder-spills`)
+
+## 59. Converting structured forward conditional jumps to `else` (`JumpToElse`)
+
+`JumpToElse` (`script/optimize-labels.go`) rewrites structured forward
+conditional jumps into `else` blocks:
+
+- `if (c) { A; jump L; } B; @L;` -> `if (c) { A; } else { B; } @L;`
+- `if (c) { jump L; } B; @L;` -> `if (c) ; else { B; } @L;` (which `Rewrite`
+  immediately simplifies to `if (!c) { B; }` for all non-key conditions)
+
+It also fires when `@L` is not directly in the same block `blk`, but
+`fallThrough(blk)` is `@L` (so `B` is the remainder of `blk` after the `if`).
+Once the last jump targeting `@L` is removed, `ElideDeadLabels` reaps `@L`.
+
+Live SL `slbench` confirmed `if/else` has the exact same IL size as `if/jump`
+(`52B vs 52B` on assignments; `80B vs 80B` even when `B` ends in `return`),
+while removing jumps unlocks `MergeVars`, `ElideDeadInits`,
+`SubstituteSingleUseTemps`, and `ReorderDecls` (all of which bail on
+`hasJump(body)`).  On `samples/optimizer-test.lsl` under full-opt, removing all
+4 remaining jumps saves `-271B` (`10727 -> 10456`).
+
+What makes it valid:
+1. **`ifNode.Else == nil` only.** Guaranteed after `UnwrapTerminatingElse`, and
+   every firing strictly deletes a `*Jump` node, so `JumpToElse` and
+   `UnwrapTerminatingElse` are strictly monotone and cannot oscillate.
+2. **No labels moved into nested blocks (`!stmtsHaveLabel(B)`).** Second Life
+   forbids jumping into a nested block; declining whenever `B` contains any
+   `*Label` guarantees no jump target is ever moved to a deeper scope.
+3. **Scope preservation (`!declsUsedIn(B, blk.Statements[k+1:])`).** Moving `B`
+   into `else` narrows the scope of any local declared directly in `B`; refusing
+   when any statement after `@L` references such a local prevents out-of-scope
+   references.
+4. **Loop boundary safety.** `fallThrough(blk)` returns `nil` on any loop
+   ancestor, so a jump out of a loop is never rewritten across a loop boundary.
+5. **Key-condition safety.** Empty-then rewrites emit `if (c) ; else { B; }` and
+   delegate condition negation to `Rewrite`'s `complementCondition`, which
+   preserves `if (k) ; else { B; }` for `KEY` conditions.
+
+What would make it invalid: moving a live `*Label` in `B` into `else` when an
+outer jump targets it, narrowing a local declared in `B` that is referenced
+after `@L`, or crossing a loop boundary. (`test-jump-to-else`)

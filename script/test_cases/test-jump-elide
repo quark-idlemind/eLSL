@@ -116,12 +116,10 @@ INPUT:
 	default { state_entry() { foo(1); } }
 OUTPUT:
 	foo(integer a) {
-	    if (a) {
-	        jump skip;
+	    if (!a) {
+	        llOwnerSay("else");
+	        llOwnerSay("between");
 	    }
-	    llOwnerSay("else");
-	    llOwnerSay("between");
-	    @ skip;
 	    llOwnerSay("after");
 	}
 
