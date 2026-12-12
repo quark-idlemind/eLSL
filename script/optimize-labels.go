@@ -392,6 +392,115 @@ func (s *Script) ElideDeadLabels() {
 	})
 }
 
+// stmtMustTerminate reports whether execution of n unconditionally transfers
+// control away (via return or jump) so control can never fall through to the
+// statement immediately following n.  Unlike returns() in optimize-check.go,
+// loops return false because they may execute zero times or break out; unlike
+// stmtTerminates() in cilcost.go, Jump returns true because a jump never falls
+// through at runtime.
+func stmtMustTerminate(n Node) bool {
+	if n == nil {
+		return false
+	}
+	switch s := n.(type) {
+	case *Return, *IReturn, *Jump:
+		return true
+	case *AStatement:
+		return stmtMustTerminate(s.Node)
+	case *Block:
+		if tail := blockTail(s); tail != nil {
+			return stmtMustTerminate(tail)
+		}
+		return false
+	case *If:
+		return s.Else != nil && stmtMustTerminate(s.Body) && stmtMustTerminate(s.Else)
+	}
+	return false
+}
+
+// UnwrapTerminatingElse removes redundant `else` branches from `if` statements
+// whose `then` branch unconditionally terminates (via return or jump):
+//
+//	if (c) { ...; return x; } else { B }  ->  if (c) { ...; return x; } B
+//
+// In Second Life Mono, an if/else whose branches both terminate triggers method
+// migration (+269B base + per-slot migration state + 24B cilReturnElsePenalty),
+// costing ~372-388B on non-migrating value-returning functions (including every
+// value-returning $switch cascade) and ~18-24B on already-migrating functions.
+// Even when the else branch does not return, dropping `else` removes the
+// unconditional branch at the end of `then` and exposes the else statements to
+// sibling-level passes.
+//
+// Scope safety: when Else is a *Block that declares local variables (or a bare
+// VariableDecl), its braces are preserved so its declarations do not widen into
+// the enclosing scope.  SL Mono accepts a block-wrapped tail statement without
+// triggering migration.
+//
+// Runs after ElideTailReturns so a void function's `if (c) { a(); return; }
+// else { b(); }` has its redundant tail `return;` elided first rather than
+// pinning the `return;` by unwrapping `else`.
+func (s *Script) UnwrapTerminatingElse() {
+	defer s.TraceIn()()
+	defer s.bailOnFailure()
+	s.reparentIfNeeded()
+
+	// Repeat until fixpoint so an `if ... else if ... else ...` cascade
+	// flattens in a single pass call without needing N outer loop iterations.
+	for {
+		var targets []*If
+		s.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+			ifNode, ok := n.(*If)
+			if !ok || ifNode.Else == nil {
+				return true
+			}
+			if stmtMustTerminate(ifNode.Body) {
+				targets = append(targets, ifNode)
+				// Do not descend into ifNode's children in this round:
+				// unwrapping ifNode may move an `else if` into the parent
+				// block so the next round unwraps it directly without a
+				// wrapper block.
+				return false
+			}
+			return true
+		})
+		if len(targets) == 0 {
+			break
+		}
+		for _, ifNode := range targets {
+			if ifNode.Else == nil {
+				continue
+			}
+			elseStmt := ifNode.Else
+			ifNode.Else = nil
+			repl := []Statement{ifNode}
+			switch eb := elseStmt.(type) {
+			case *EmptyStatement, *NoStatement:
+				// Empty else branch: simply drop it.
+			case *Block:
+				if !blockDeclares(eb) {
+					repl = append(repl, eb.Statements...)
+				} else {
+					repl = append(repl, eb)
+				}
+			case *AStatement:
+				if _, isDecl := eb.Node.(*VariableDecl); isDecl {
+					repl = append(repl, &Block{yy: eb.yy, Statements: []Statement{eb}})
+				} else {
+					repl = append(repl, eb)
+				}
+			default:
+				if st, ok := elseStmt.(Statement); ok {
+					repl = append(repl, st)
+				} else {
+					repl = append(repl, &AStatement{yy: elseStmt.YY(), Node: elseStmt})
+				}
+			}
+			spliceStatement(ifNode, repl)
+			s.changed = true
+		}
+	}
+}
+
 // switchSurvived is the panic value FixBreaks' *Switch arm raises.  It is a TYPE
 // rather than the string "There should be no switches" it used to raise, for the
 // reasons breakSurvived gives: nothing in this package recovers it, so it

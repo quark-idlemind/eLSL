@@ -552,6 +552,7 @@ func (s *Script) Optimize() {
 		s.JumpToReturn()
 		s.ElideTailReturns()
 		s.ElideDeadLabels()
+		s.UnwrapTerminatingElse()
 		s.Rewrite()
 		s.CheckUndefined()
 		s.CheckSideEfects()
@@ -593,6 +594,7 @@ func (s *Script) Optimize() {
 		s.FlattenBlocks()
 		s.ElideTailReturns()
 		s.ElideDeadLabels()
+		s.UnwrapTerminatingElse()
 		s.Rewrite()
 		s.FoldStructInit()
 		// $init blocks are spliced into state_entry above, AFTER the first
@@ -681,6 +683,7 @@ func (s *Script) Optimize() {
 	// as unreachable, or one JumpToReturn just emptied -- a Label node visible to
 	// the dead-label scan.
 	s.ElideDeadLabels()
+	s.UnwrapTerminatingElse()
 	s.UnusedParams()
 	// Must follow every elision pass: this deliberately adds UNREACHABLE
 	// returns that satisfy SL's syntactic all-paths-return check, and an

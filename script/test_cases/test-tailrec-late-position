@@ -151,10 +151,9 @@ OUTPUT:
 	    if (n > 3) {
 	        n = n - 2;
 	        jump L_00001;
-	    } else {
-	        --n;
-	        jump L_00001;
 	    }
+	    --n;
+	    jump L_00001;
 	}
 
 

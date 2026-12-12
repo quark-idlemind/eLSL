@@ -6495,3 +6495,42 @@ so a jump back to the same label finds its `*Jump` already reached and the
 recursion ends.  What would make it invalid: clearing marks set by anything
 other than this climb, which could re-run a sweep the caller relies on having
 finished, or dropping the re-mark.
+
+## 55. UnwrapTerminatingElse: dropping `else` after a terminating `then`
+
+When an `if` statement's `then` branch unconditionally transfers control away
+(via `return` or `jump`), control can never fall through from `then` to `else`,
+so `if (c) { ...; return; } else { B }` is semantically identical to
+`if (c) { ...; return; } B` (`UnwrapTerminatingElse` in
+`script/optimize-labels.go`).  In Second Life Mono, an `if/else` whose branches
+both terminate forces method migration (`+269B` base plus per-slot migration
+state and `cilReturnElsePenalty = 24B`), costing `-372B` on a 2-way
+non-migrating `if/else return` (`452 -> 80` bytes) and `-388B` on a 3-way
+value-returning `$switch` cascade (`500 -> 112` bytes), measured live via
+`slbench`.
+
+What makes the transform valid:
+
+1. **Strict must-terminate predicate (`stmtMustTerminate`).** Only `*Return`,
+   `*IReturn`, `*Jump`, a `*Block` whose `blockTail` satisfies
+   `stmtMustTerminate`, and an `*If` with both arms satisfying
+   `stmtMustTerminate` qualify.  Loops (`*While`, `*For`, `*Do`) return `false`
+   because a loop may execute zero times or break out; `*StateChange` returns
+   `false` because SL does not treat it as a syntactic return and may defer it.
+   Checking `blockTail` ensures a label following a return (`return 1; @L; x = 2;`)
+   is not treated as terminating.
+2. **Scope preservation.** When `Else` is a `*Block` that declares local
+   variables (`blockDeclares(eb)`), or a bare `*VariableDecl`, the braces around
+   `Else` are preserved so declarations never widen into the enclosing block and
+   collide with sibling names.  Live SL probe confirmed that a block-wrapped tail
+   return `{ integer y = 2; return y; }` compiles cleanly and remains
+   non-migrating (`64B`).
+3. **Pass ordering with `ElideTailReturns`.** `UnwrapTerminatingElse` runs after
+   `ElideTailReturns` so a void function's `if (c) { a(); return; } else { b(); }`
+   has its redundant tail `return;` removed first rather than pinning it by
+   unwrapping `else`.
+
+What would make it invalid: reusing `returns()` from `optimize-check.go` (which
+treats `while (cond) { return 1; }` as returning even when `cond` is false), or
+splicing an `else` block that declares locals without checking `blockDeclares`.
+(`test-unwrap-else`)

@@ -112,9 +112,8 @@ OUTPUT:
 	foo(integer a) {
 	    if (a) {
 	        jump skip;
-	    } else {
-	        llOwnerSay("else");
 	    }
+	    llOwnerSay("else");
 	    llOwnerSay("between");
 	    @ skip;
 	    llOwnerSay("after");

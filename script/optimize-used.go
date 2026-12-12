@@ -224,6 +224,7 @@ func (s *Script) resolveUsedRound() {
 		s.Optimize1()
 		s.ElideTailReturns()
 		s.ElideDeadLabels()
+		s.UnwrapTerminatingElse()
 		s.Rewrite()
 		s.FoldStructInit()
 	}
