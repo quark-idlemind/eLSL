@@ -6680,3 +6680,56 @@ What makes it valid:
 What would make it invalid: moving a live `*Label` in `B` into `else` when an
 outer jump targets it, narrowing a local declared in `B` that is referenced
 after `@L`, or crossing a loop boundary. (`test-jump-to-else`)
+
+## 60. MergeVars Phase 3: same-block sequential local slot reuse
+
+`MergeVars` (`script/optimize-varmerge.go`, enabled under `#pragma merge-vars`)
+previously only merged locals in disjoint sibling blocks (Phase 1) and
+reused parameter slots (Phase 2, which also returned early in 0-parameter
+functions and events).  Phase 3 (`mergeSameBlockVars`) merges sequential
+non-overlapping locals of the exact same type declared in the SAME `*Block`:
+if local `a` declared at index `i` has no references in `blk.Statements[j+1:]`,
+a later same-type local `b` declared at index `j > i` reuses `a`'s slot:
+
+* `T b = a;` (copy-coalescing, preferred in pass 0): delete declaration `j`
+  and rename all uses of `b` to `a` (zero extra store).
+* `T b = expr;`: replace declaration `j` with `a = expr;` and rename `b -> a`.
+* `T b;` (no initializer): delete declaration `j` if `overwritesBeforeRead`
+  proves `b` is unconditionally overwritten before any read (checking direct
+  `b = rhs` assignments and `for (b = rhs; ...)` initializers; for heap types
+  `list`/`string`, only checking the immediately-following statement so the
+  old heap object in `a` is released promptly); otherwise replace declaration
+  `j` with `a = <zero>;` and rename `b -> a`.
+
+This saves BOTH code space (`~41B` per eliminated migrating local slot;
+`-22,869B` across 90 corpus scripts under `-P merge-vars`, `-23,374B` across
+93 scripts under full-opt, zero regressions) AND runtime heap memory
+(overwriting a dead `list`/`string` local allows Mono GC to reclaim the old
+object before allocating the next one; live SL `slrun` measured `-13,440B`
+peak heap on sequential 400-element lists, `32,448 -> 19,008B`).
+
+What makes it valid:
+1. **Jump-free body (`!hasJump(body)`).** Inherited from `MergeVars`; no
+   control-flow jump can enter the block past `a`'s declaration or jump back
+   to a reference to `a` from after `j`.
+2. **Dead-after-`j` check (`!stmtsRefSource(blk.Statements[j+1:], srcA)`).**
+   `a` has zero `*LValue` references (neither reads nor writes) anywhere after
+   statement `j`, so overwriting `a` at statement `j` (after evaluating
+   `vdB.Value`, which may itself read `a`) cannot affect any subsequent use of
+   `a`.
+3. **Exact type match and non-reference locals.** `vdA.Type == vdB.Type` keeps
+   `string` and `key` strictly separate; `$reference` variables
+   (`src.Referenced`) and structs (`StructName != ""`) are excluded.
+4. **Inner-scope capture guard (`!nameShadowedInChildren`).** Refuses to
+   rename `b -> a` if any nested block enclosing a use of `b` declares a
+   different local named `a`.
+5. **Conservative loop uninit guard (`!(vdA.Value == nil && inLoop)`).**
+   Declines merging into an uninitialized local declared inside a loop body.
+6. **Prompt heap release.** For `list` and `string`, `overwritesBeforeRead`
+   inspects only `blk.Statements[j+1]` so `a = [];` / `a = "";` is emitted
+   rather than keeping a dead heap object alive across intervening statements.
+
+What would make it invalid: merging when `a` is still referenced after `j`,
+allowing `string`/`key` to share a slot, renaming `b -> a` across a nested
+shadowing `a`, or skipping zero-init when `b` may be read before assignment.
+(`test-varmerge-sameblock`)
