@@ -647,6 +647,7 @@ func (s *Script) Optimize() {
 	s.HoistConstants()
 	s.RewriteListAppends()
 	s.RewriteListLiterals()
+	s.ReorderForSpills()
 	s.CheckGlobalConstants()
 	s.CheckReturns()
 	s.Simplify()

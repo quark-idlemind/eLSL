@@ -1352,13 +1352,13 @@ INPUT:
 	}
 OUTPUT:
 	integer n;
-	
+
 	integer bump() {
 	    ++n;
 	    return 1;
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        list L = (list)1 + 2 + 3;
@@ -1366,7 +1366,7 @@ OUTPUT:
 	            integer __v_00001 = bump();
 	            L = llListReplaceList(L, (list)9, __v_00001, __v_00001);
 	        }
-	        llOwnerSay(llDumpList2String(L, ",") + "|" + (string)n);
+	        llOwnerSay(llDumpList2String(L, ",") + ("|" + (string)n));
 	    }
 	}
 RESULT:

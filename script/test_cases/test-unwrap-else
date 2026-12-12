@@ -65,7 +65,7 @@ OUTPUT:
 
 	default {
 	    state_entry() {
-	        llOwnerSay(f(1) + f(2) + f(3));
+	        llOwnerSay(f(1) + (f(2) + f(3)));
 	    }
 	}
 RESULT:
@@ -110,7 +110,7 @@ OUTPUT:
 
 	default {
 	    state_entry() {
-	        llOwnerSay((string)f(1) + "," + (string)f(10) + "," + (string)f(2));
+	        llOwnerSay((string)f(1) + ("," + ((string)f(10) + ("," + (string)f(2)))));
 	    }
 	}
 RESULT:
@@ -230,7 +230,7 @@ OUTPUT:
 
 	default {
 	    state_entry() {
-	        llOwnerSay((string)f(1, 0) + "," + (string)f(1, 1) + "," + (string)f(0, 0));
+	        llOwnerSay((string)f(1, 0) + ("," + ((string)f(1, 1) + ("," + (string)f(0, 0)))));
 	    }
 	}
 RESULT:

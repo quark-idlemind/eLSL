@@ -183,7 +183,7 @@ RESULT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        float c = llFrand(0) + 0.172969;
+	        float c = 0.172969 + llFrand(0);
 	        llOwnerSay((string)llFabs(c + 48));
 	    }
 	}
@@ -205,7 +205,7 @@ RESULT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        float c = llFrand(0) + 0.172969;
+	        float c = 0.172969 + llFrand(0);
 	        float __v_00001 = c + 48;
 	        llOwnerSay((string)(__v_00001 / 6.704));
 	    }
@@ -229,7 +229,7 @@ RESULT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        float c = llFrand(0) + 0.172969;
+	        float c = 0.172969 + llFrand(0);
 	        float r = -(c + 48.0);
 	        llOwnerSay((string)r);
 	    }
@@ -278,7 +278,7 @@ RESULT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        float c = llFrand(0) + 0.172969;
+	        float c = 0.172969 + llFrand(0);
 	        float __v_00001 = c + 48;
 	        llOwnerSay((string)(__v_00001 / 6.704));
 	    }
@@ -303,7 +303,7 @@ RESULT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        float c = llFrand(0) + 0.172969;
+	        float c = 0.172969 + llFrand(0);
 	        llOwnerSay("ok");
 	    }
 	}
@@ -325,7 +325,7 @@ RESULT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        float c = llFrand(0) + 0.172969;
+	        float c = 0.172969 + llFrand(0);
 	        float __v_00001 = c + 48;
 	        if (__v_00001) {
 	            llOwnerSay("yes");
@@ -353,7 +353,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        float c = llFrand(0) - 2.5;
-	        llOwnerSay((string)(llFabs(c) * 3.0));
+	        llOwnerSay((string)(3.0 * llFabs(c)));
 	    }
 	}
 
@@ -418,7 +418,7 @@ RESULT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        float c = llFrand(0) + 1.5;
+	        float c = 1.5 + llFrand(0);
 	        float __v_00001 = c * 2;
 	        llOwnerSay((string)(__v_00001 + 1.0));
 	    }

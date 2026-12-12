@@ -13,16 +13,22 @@ INPUT:
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-		integer __ZZ0;
-		if (_new_integer(1) > 0) {
-			__ZZ0 = _new_integer(5);
-			llOwnerSay((string)__ZZ0);
-		} else {
-			__ZZ0 = _new_integer(7);
-			llOwnerSay((string)__ZZ0);
-		}
+	    integer __ZZ0;
+	    if (0 < _new_integer(1)) {
+	        __ZZ0 = _new_integer(5);
+	        llOwnerSay((string)__ZZ0);
+	    } else {
+	        __ZZ0 = _new_integer(7);
+	        llOwnerSay((string)__ZZ0);
+	    }
 	}
-	default { state_entry() { myFunc(); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
 
 NAME:	nested-no-merge
 INPUT:
@@ -59,7 +65,7 @@ INPUT:
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-	    if (_new_integer(1) > 0) {
+	    if (0 < _new_integer(1)) {
 	        _new_integer(5);
 	    } else {
 	        integer b = _new_integer(7);
@@ -89,15 +95,21 @@ INPUT:
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-		if (_new_integer(1) > 0) {
-			integer a = _new_integer(5);
-			llOwnerSay((string)a);
-		} else {
-			float b = _new_float(7.0);
-			llOwnerSay((string)b);
-		}
+	    if (0 < _new_integer(1)) {
+	        integer a = _new_integer(5);
+	        llOwnerSay((string)a);
+	    } else {
+	        float b = _new_float(7.0);
+	        llOwnerSay((string)b);
+	    }
 	}
-	default { state_entry() { myFunc(); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
 
 NAME:	zero-init-insertion
 INPUT:
@@ -118,18 +130,24 @@ INPUT:
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-		integer __ZZ0;
-		integer result;
-		if (_new_integer(1) > 0) {
-			__ZZ0 = _new_integer(10);
-			result = result + __ZZ0;
-		} else {
-			__ZZ0 = _new_integer(42);
-			result = result + __ZZ0;
-		}
-		llOwnerSay((string)result);
+	    integer __ZZ0;
+	    integer result;
+	    if (0 < _new_integer(1)) {
+	        __ZZ0 = _new_integer(10);
+	        result = result + __ZZ0;
+	    } else {
+	        __ZZ0 = _new_integer(42);
+	        result = result + __ZZ0;
+	    }
+	    llOwnerSay((string)result);
 	}
-	default { state_entry() { myFunc(); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
 
 NAME:	zero-init-insertion-keep
 INPUT:
@@ -150,20 +168,26 @@ INPUT:
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-		integer __ZZ0;
-		integer result;
-		if (_new_integer(1) > 0) {
-			__ZZ0 = 0;
-			__ZZ0 = __ZZ0 + _new_integer(10);
-			result = result + __ZZ0;
-		} else {
-			__ZZ0 = 0;
-			__ZZ0 = __ZZ0 + _new_integer(42);
-			result = result + __ZZ0;
-		}
-		llOwnerSay((string)result);
+	    integer __ZZ0;
+	    integer result;
+	    if (0 < _new_integer(1)) {
+	        __ZZ0 = 0;
+	        __ZZ0 = __ZZ0 + _new_integer(10);
+	        result = result + __ZZ0;
+	    } else {
+	        __ZZ0 = 0;
+	        __ZZ0 = __ZZ0 + _new_integer(42);
+	        result = result + __ZZ0;
+	    }
+	    llOwnerSay((string)result);
 	}
-	default { state_entry() { myFunc(); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
 
 NAME:	zero-init-param-slot
 INPUT:
@@ -203,21 +227,27 @@ INPUT:
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-		integer __ZZ0;
-		integer r;
-		if (_new_integer(1) == 1) {
-			__ZZ0 = _new_integer(10);
-			r = __ZZ0;
-		} else if (_new_integer(1) == 2) {
-			__ZZ0 = _new_integer(20);
-			r = __ZZ0;
-		} else {
-			__ZZ0 = _new_integer(30);
-			r = __ZZ0;
-		}
-		llOwnerSay((string)r);
+	    integer __ZZ0;
+	    integer r;
+	    if (1 == _new_integer(1)) {
+	        __ZZ0 = _new_integer(10);
+	        r = __ZZ0;
+	    } else if (2 == _new_integer(1)) {
+	        __ZZ0 = _new_integer(20);
+	        r = __ZZ0;
+	    } else {
+	        __ZZ0 = _new_integer(30);
+	        r = __ZZ0;
+	    }
+	    llOwnerSay((string)r);
 	}
-	default { state_entry() { myFunc(); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
 
 NAME:	no-pragma
 INPUT:
@@ -233,15 +263,21 @@ INPUT:
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-		if (_new_integer(1) > 0) {
-			integer a = _new_integer(5);
-			llOwnerSay((string)a);
-		} else {
-			integer b = _new_integer(7);
-			llOwnerSay((string)b);
-		}
+	    if (0 < _new_integer(1)) {
+	        integer a = _new_integer(5);
+	        llOwnerSay((string)a);
+	    } else {
+	        integer b = _new_integer(7);
+	        llOwnerSay((string)b);
+	    }
 	}
-	default { state_entry() { myFunc(); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
 
 NAME:	param-slot-reuse-basic
 INPUT:
@@ -312,16 +348,22 @@ INPUT:
 	default { state_entry() { myFunc(1); } }
 OUTPUT:
 	myFunc(integer p) {
-		llOwnerSay((string)p);
-		if (_new_integer(1) > 0) {
-			p = _new_integer(5);
-			llOwnerSay((string)p);
-		} else {
-			p = _new_integer(7);
-			llOwnerSay((string)p);
-		}
+	    llOwnerSay((string)p);
+	    if (0 < _new_integer(1)) {
+	        p = _new_integer(5);
+	        llOwnerSay((string)p);
+	    } else {
+	        p = _new_integer(7);
+	        llOwnerSay((string)p);
+	    }
 	}
-	default { state_entry() { myFunc(1); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc(1);
+	    }
+	}
 
 NAME:	param-sl-no-merge-overlap
 INPUT:
@@ -338,13 +380,19 @@ INPUT:
 	default { state_entry() { myFunc(1); } }
 OUTPUT:
 	myFunc(integer p) {
-		integer __ZZ0;
-		if (_new_integer(1) > 0) {
-			__ZZ0 = _new_integer(5);
-			llOwnerSay((string)(__ZZ0 + p));
-		} else {
-			__ZZ0 = _new_integer(7);
-			llOwnerSay((string)__ZZ0);
-		}
+	    integer __ZZ0;
+	    if (0 < _new_integer(1)) {
+	        __ZZ0 = _new_integer(5);
+	        llOwnerSay((string)(__ZZ0 + p));
+	    } else {
+	        __ZZ0 = _new_integer(7);
+	        llOwnerSay((string)__ZZ0);
+	    }
 	}
-	default { state_entry() { myFunc(1); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc(1);
+	    }
+	}

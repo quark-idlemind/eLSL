@@ -65,7 +65,7 @@ func TestSweepDoesNotElideBlockLocalConst(t *testing.T) {
 	}
 	// Both constants still reached their uses.
 	got := r.Script.String()
-	for _, want := range []string{"return 7;", "+ 3)"} {
+	for _, want := range []string{"return 7;", "(3 +"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("emitted code lost %q:\n%s", want, got)
 		}

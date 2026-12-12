@@ -168,14 +168,7 @@ INPUT:	foo
 		return ((bar() + 1) + 2);
 	}
 OUTPUT:
-	integer bar() {
-	    return 0;
-	}
-	
-	
-	integer foo() {
-	    return (bar() + 3);
-	}
+	integer bar() { return 0; } integer foo() { return (3 + bar()); }
 NAME:	test0059
 INPUT:
 	// Check the eliding of unused variables.

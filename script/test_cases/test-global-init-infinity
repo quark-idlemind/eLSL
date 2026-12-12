@@ -303,7 +303,7 @@ OUTPUT:
 
 	default {
 	    state_entry() {
-	        llOwnerSay((string)A + (string)B + llList2CSV(C) + (string)D + (string)E + (string)F);
+	        llOwnerSay((string)A + ((string)B + (llList2CSV(C) + ((string)D + ((string)E + (string)F)))));
 	    }
 	    touch_start(integer n) {
 	        A = (float)n;

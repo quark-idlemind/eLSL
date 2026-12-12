@@ -85,9 +85,12 @@ INPUT:
 	default { state_entry() { show(3); } }
 OUTPUT:
 	list pts = [10, 11, 20, 21, 30, 31];
+
 	show(integer k) {
-	    llOwnerSay((string)llList2Integer(pts, 2 * (k - 1)) + "," + (string)llList2Integer(pts, 2 * (k - 1) + 1));
+	    llOwnerSay((string)llList2Integer(pts, 2 * (k - 1)) + ("," + (string)llList2Integer(pts, 2 * (k - 1) + 1)));
 	}
+
+
 	default {
 	    state_entry() {
 	        show(3);

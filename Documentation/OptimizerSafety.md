@@ -6591,3 +6591,51 @@ What would make it invalid: applying `~` to a `FLOAT` operand (`f == -1` is a
 float comparison and `~f` is a type error), or applying `x != -1 -> ~x` outside
 a boolean context (where `integer b = (x != -1)` requires `0` or `1`).
 (`test-math-bitnot`)
+
+## 58. Reordering binary expressions to minimize Mono call spills (`ReorderForSpills`)
+
+LSL evaluates binary operators right-to-left (`L op R` evaluates `R` first,
+leaving `R` live on the CIL evaluation stack while `L` runs).  When `L` contains
+a function call, SL Mono allocates a migratable spill local (`~40-46B` per live
+stack depth level) across the call.  `ReorderForSpills`
+(`script/optimize-spill.go`) runs late in `Optimize` (after `Rewrite`,
+`SubstituteSingleUseTemps`, and `RewriteListLiterals`) and performs two
+rewrites:
+
+1. **Right-associating strictly associative call chains**:
+   `((A + B) + C) + D` -> `A + (B + (C + D))` for `STRING` `+` and `INTEGER`
+   `+`, `*`, `&`, `|`, `^` when at least one operand in positions `0..k-3`
+   contains a call.  Live `slbench`: 4-call string concat drops `860 -> 768`
+   (`-92B`).
+2. **Commuting `call op pure` -> `pure op call`**:
+   e.g. `llGetSubString(s, 0, 0) == "+"` -> `"+" == llGetSubString(s, 0, 0)` and
+   `llGetUnixTime() > dead` -> `dead < llGetUnixTime()`.  Live `slbench`:
+   `if (llGetSubString(s, 0, 0) == "+")` drops `608 -> 556` (`-52B`).
+
+What makes it valid:
+- **Phase 1 preserves evaluation order 100% identically.** Both `((A + B) + C) + D`
+  and `A + (B + (C + D))` evaluate `D`, `C`, `B`, `A` in that exact order even
+  when operands have arbitrary side effects.  Only strictly associative,
+  non-faulting `(op, typ)` pairs are included (`STRING` `+` and `INTEGER`
+  `+`/`*`/`&`/`|`/`^`); `FLOAT` (rounding non-associativity), `VECTOR`
+  (float components), and `LIST` (handled by `RewriteListLiterals`) are excluded.
+- **Phase 2 preserves value and observable order.**
+  - Operator commutation rejects `LIST !=` (which returns `len(L) - len(R)`,
+    anti-symmetric rather than symmetric), `STRING +`, `LIST +`, `-`, `/`, `%`,
+    `<<`, `>>`, and verifies `allowedOps[[3]KeyWord{swapped, rt, lt}] == b.GetType()`.
+    `&&` and `||` do not short-circuit in LSL and commute safely once operand
+    order is unobservable.
+  - `canSwapRightPastLeft` requires `!containsCall(right)`,
+    `!hasSideEffect(right)`, `!mayFault(right)`, all `LValue`s in `right`
+    resolved, no global read in `right` when `stmtHasGlobalWritingCall(left)` is
+    true, and no variable read in `right` written by `left`
+    (`foldStmtWritesUID(left, src.Uid)`).
+- Running late after `Rewrite` and `RewriteListLiterals` avoids interfering with
+  left-heavy constant folding and list-chain construction, and makes both phases
+  idempotent on re-compilation.
+
+What would make it invalid: right-associating `FLOAT` `+`/`*`, commuting
+`LIST !=`, commuting `call op pure` when `pure` reads a global mutated by a user
+call in `left` or reads a local written inside `left`, or commuting when `right`
+may fault (e.g. `10 / z` when `left` prints before the fault).
+(`test-reorder-spills`)

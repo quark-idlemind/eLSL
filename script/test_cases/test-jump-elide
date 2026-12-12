@@ -83,14 +83,20 @@ INPUT:
 	default { state_entry() { foo(); } }
 OUTPUT:
 	foo() {
-		while (_new_float(1.0) > 0.5) {
-			llOwnerSay("loop");
-			jump out;
-		}
-		@ out;
-		llOwnerSay("done");
+	    while (0.5 < _new_float(1.0)) {
+	        llOwnerSay("loop");
+	        jump out;
+	    }
+	    @ out;
+	    llOwnerSay("done");
 	}
-	default { state_entry() { foo(); } }
+
+
+	default {
+	    state_entry() {
+	        foo();
+	    }
+	}
 
 NAME:	stmt-between-keep
 // A real statement sits between the if and the label, so the then-arm jump's

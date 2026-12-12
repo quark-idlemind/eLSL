@@ -100,7 +100,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        list raw = (list)1 + 10 + 2 + 20;
-	        llOwnerSay((string)countPt(raw) + "," + (string)countNope(raw));
+	        llOwnerSay((string)countPt(raw) + ("," + (string)countNope(raw)));
 	    }
 	}
 RESULT:

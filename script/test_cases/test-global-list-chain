@@ -197,8 +197,16 @@ INPUT:
 	default { state_entry() { base = [9]; llOwnerSay(llList2CSV(derived) + " / " + llList2CSV(base)); } }
 OUTPUT:
 	list base = [1];
+
 	list derived;
-	default { state_entry() { derived = base + 2; base = (list)9; llOwnerSay(llList2CSV(derived) + " / " + llList2CSV(base)); } }
+
+	default {
+	    state_entry() {
+	        derived = base + 2;
+	        base = (list)9;
+	        llOwnerSay(llList2CSV(derived) + (" / " + llList2CSV(base)));
+	    }
+	}
 RESULT:
 	1, 2 / 9
 

@@ -137,7 +137,7 @@ OUTPUT:
 	_getPrimNames() {
 	    integer p;
 	    while (++p <= llGetNumberOfPrims()) {
-	        if (llGetLinkName(p) == "Glass") {
+	        if ("Glass" == llGetLinkName(p)) {
 	            if (!glass) {
 	                glass = p;
 	            }

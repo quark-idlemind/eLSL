@@ -130,22 +130,28 @@ INPUT:
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-		integer result;
-		integer __ZZ0;
-		if (_new_integer(1) > 0) {
-			__ZZ0 = _new_integer(10);
-			result = __ZZ0;
-			result = _new_integer(result);
-			result = _new_integer(result);
-			result = _new_integer(result);
-			result = _new_integer(result);
-		} else {
-			__ZZ0 = _new_integer(20);
-			result = __ZZ0;
-		}
-		llOwnerSay((string)result);
+	    integer result;
+	    integer __ZZ0;
+	    if (0 < _new_integer(1)) {
+	        __ZZ0 = _new_integer(10);
+	        result = __ZZ0;
+	        result = _new_integer(result);
+	        result = _new_integer(result);
+	        result = _new_integer(result);
+	        result = _new_integer(result);
+	    } else {
+	        __ZZ0 = _new_integer(20);
+	        result = __ZZ0;
+	    }
+	    llOwnerSay((string)result);
 	}
-	default { state_entry() { myFunc(); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
 
 NAME:	merge-then-reorder
 INPUT:
@@ -165,18 +171,24 @@ INPUT:
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-		integer __ZZ0;
-		integer result;
-		if (_new_integer(1) > 0) {
-			__ZZ0 = _new_integer(10);
-			result = result + __ZZ0 + __ZZ0 + __ZZ0;
-		} else {
-			__ZZ0 = _new_integer(20);
-			result = result + __ZZ0;
-		}
-		llOwnerSay((string)result);
+	    integer __ZZ0;
+	    integer result;
+	    if (0 < _new_integer(1)) {
+	        __ZZ0 = _new_integer(10);
+	        result = result + __ZZ0 + __ZZ0 + __ZZ0;
+	    } else {
+	        __ZZ0 = _new_integer(20);
+	        result = result + __ZZ0;
+	    }
+	    llOwnerSay((string)result);
 	}
-	default { state_entry() { myFunc(); } }
+
+
+	default {
+	    state_entry() {
+	        myFunc();
+	    }
+	}
 
 NAME:	side-effect-order-preserved
 INPUT:

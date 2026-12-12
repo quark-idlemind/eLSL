@@ -94,7 +94,7 @@ OUTPUT:
 	        if (!(~a)) {
 	            llOwnerSay("hit");
 	        }
-	        llOwnerSay((string)(!(~a)) + "," + (string)(!(~b)) + "," + (string)(!(~c)) + "," + (string)isNotFound("abc") + "," + (string)isNotFound("xyz"));
+	        llOwnerSay((string)(!(~a)) + ("," + ((string)(!(~b)) + ("," + ((string)(!(~c)) + ("," + ((string)isNotFound("abc") + ("," + (string)isNotFound("xyz")))))))));
 	    }
 	}
 RESULT:

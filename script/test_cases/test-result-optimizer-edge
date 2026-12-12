@@ -551,19 +551,18 @@ INPUT:
 	}}
 OUTPUT:
 	integer G = 0;
-	
+
 	integer bump() {
 	    ++G;
 	    return G;
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
 	        integer i;
-	        for (i = bump(); bump() <= 3; i = bump()) {
+	        for (i = bump(); 3 >= bump(); i = bump()) {
 	        }
-	        
 	        llOwnerSay((string)G);
 	        llOwnerSay((string)i);
 	    }
@@ -1079,16 +1078,16 @@ INPUT:
 	}}
 OUTPUT:
 	integer G = 0;
-	
+
 	integer bump() {
 	    ++G;
 	    return 42;
 	}
-	
-	
+
+
 	default {
 	    state_entry() {
-	        integer x = bump() * 2;
+	        integer x = 2 * bump();
 	        integer y = x + 1;
 	        x = 0;
 	        llOwnerSay((string)G);

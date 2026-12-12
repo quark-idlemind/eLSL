@@ -45,7 +45,7 @@ OUTPUT:
 	        {
 	            integer i;
 	            for (i = 0; i < ((list)1 + 2 + 9 + 4 != []); ++i) {
-	                if (llList2Integer((list)1 + 2 + 9 + 4, i) > 5) {
+	                if (5 < llList2Integer((list)1 + 2 + 9 + 4, i)) {
 	                    jump L_00002;
 	                }
 	            }
@@ -57,7 +57,7 @@ OUTPUT:
 	        {
 	            integer i;
 	            for (i = 0; i < ((list)7 + 1 + 1 + 1 != []); ++i) {
-	                if (llList2Integer((list)7 + 1 + 1 + 1, i) > 5) {
+	                if (5 < llList2Integer((list)7 + 1 + 1 + 1, i)) {
 	                    jump L_00004;
 	                }
 	            }
@@ -278,7 +278,7 @@ OUTPUT:
 	        {
 	            integer i = 0;
 	            while (i < ((list)3 + 4 + 4294967295 + 5 != [])) {
-	                if (llList2Integer((list)3 + 4 + 4294967295 + 5, i) < 0) {
+	                if (0 > llList2Integer((list)3 + 4 + 4294967295 + 5, i)) {
 	                    jump L_00002;
 	                }
 	                ++i;
@@ -291,7 +291,7 @@ OUTPUT:
 	        {
 	            integer i = 0;
 	            while (i < ((list)1 + 2 != [])) {
-	                if (llList2Integer((list)1 + 2, i) < 0) {
+	                if (0 > llList2Integer((list)1 + 2, i)) {
 	                    jump L_00004;
 	                }
 	                ++i;

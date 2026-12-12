@@ -222,11 +222,13 @@ INPUT:
 
 OUTPUT:
 	integer myChannel;
+
 	default {
-		state_entry() {
-			myChannel = (integer)("0x" + llGetSubString(llSHA1String((string)llGetOwner() + "abc"), 0, 7)) + 1; llListen(myChannel, "", "", "");
-		}
-	 }
+	    state_entry() {
+	        myChannel = 1 + (integer)("0x" + llGetSubString(llSHA1String((string)llGetOwner() + "abc"), 0, 7));
+	        llListen(myChannel, "", "", "");
+	    }
+	}
 
 NAME:	unnamed $init runs once across state re-entry (no-optimize + optimized)
 INPUT:

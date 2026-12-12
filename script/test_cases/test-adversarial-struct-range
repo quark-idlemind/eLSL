@@ -76,13 +76,13 @@ OUTPUT:
 	            integer __n__ = (items != []) / 2;
 	            for (idx = 0; idx < __n__; ++idx) {
 	                cur = llList2List(items, idx + idx, (idx + idx) + 1);
-	                if (llList2Integer(cur, 0) == 2) {
+	                if (2 == llList2Integer(cur, 0)) {
 	                    jump L_00002;
 	                }
 	                integer __v_00002;
 	                {
 	                    list __v_00001_it = cur;
-	                    __v_00001_it = llListReplaceList(__v_00001_it, (list)(llList2Integer(__v_00001_it, 1) * 2), 1, 1);
+	                    __v_00001_it = llListReplaceList(__v_00001_it, (list)(2 * llList2Integer(__v_00001_it, 1)), 1, 1);
 	                    __v_00002 = llList2Integer(__v_00001_it, 0) + llList2Integer(__v_00001_it, 1);
 	                }
 	                integer contrib = __v_00002;
@@ -110,7 +110,7 @@ OUTPUT:
 	        list mixed = (list)total + Gcount++ + __v_00003;
 	        llLinksetDataWrite("total", (string)total);
 	        Gcount += (integer)llLinksetDataRead("total");
-	        llOwnerSay((string)total + "|" + llDumpList2String(mixed, ",") + "|" + (string)Gcount);
+	        llOwnerSay((string)total + ("|" + (llDumpList2String(mixed, ",") + ("|" + (string)Gcount))));
 	    }
 	}
 RESULT:

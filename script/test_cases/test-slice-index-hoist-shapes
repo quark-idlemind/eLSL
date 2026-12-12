@@ -186,7 +186,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        list L = (list)1 + 2 + 3;
-	        if (llGetUnixTime() > 0) {
+	        if (0 < llGetUnixTime()) {
 	            llOwnerSay("first");
 	        } else {
 	            integer __v_00001 = bump();

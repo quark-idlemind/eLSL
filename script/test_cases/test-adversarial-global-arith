@@ -79,12 +79,12 @@ OUTPUT:
 	        G1 *= 2;
 	        G2 = G2 * 3;
 	        __v_00001 = G1 + G2;
-	        integer r2 = smallHelper(10) + smallHelper(20) + smallHelper(30);
+	        integer r2 = smallHelper(10) + (smallHelper(20) + smallHelper(30));
 	        History += G1;
 	        History += G2;
 	        History += __v_00001;
 	        llLinksetDataWrite("g1", (string)G1);
-	        if (llLinksetDataRead("mode") == "test") {
+	        if ("test" == llLinksetDataRead("mode")) {
 	            ++G1;
 	        }
 	        integer i = 0;
@@ -95,7 +95,7 @@ OUTPUT:
 	        if (G1 * 2 > 1000) {
 	            History += G1 * 2;
 	        }
-	        llOwnerSay(llDumpList2String(History, ",") + "|" + (string)r2 + "|" + (string)G2);
+	        llOwnerSay(llDumpList2String(History, ",") + ("|" + ((string)r2 + ("|" + (string)G2))));
 	    }
 	}
 RESULT:
