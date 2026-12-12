@@ -175,7 +175,32 @@ func sameVariable(a, b *LValue) bool {
 }
 
 func mathStmt(t *AStatement, noElide bool) bool {
-	switch n := t.Node.(type) {
+	return mathStmtExpr(t.Node, noElide)
+}
+
+// mathForClause applies statement-context strength reductions to a for-loop's
+// init (Expr1) or step (Expr3) clause, whose expression values are discarded
+// just like an AStatement.  Both single expressions and comma-separated
+// ExprLists are handled (e.g. `for (i = 0; i < n; i++)` -> `++i`, saving
+// 7-8 bytes per loop in SL Mono).
+func mathForClause(expr Expression, noElide bool) bool {
+	if expr == nil {
+		return false
+	}
+	if el, ok := expr.(*ExprList); ok {
+		changed := false
+		for _, e := range el.Exprs {
+			if mathStmtExpr(unwrapExpr(e), noElide) {
+				changed = true
+			}
+		}
+		return changed
+	}
+	return mathStmtExpr(unwrapExpr(expr), noElide)
+}
+
+func mathStmtExpr(node Node, noElide bool) bool {
+	switch n := node.(type) {
 	case *Postfix:
 		// x++  ->  ++x  (8 -> 6 bytes)
 		// x--  ->  --x

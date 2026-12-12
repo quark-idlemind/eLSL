@@ -42,6 +42,13 @@ func (s *Script) Rewrite() {
 			if mathStmt(t, noElide) {
 				changed = true
 			}
+		case *For:
+			if mathForClause(t.Expr1, noElide) {
+				changed = true
+			}
+			if mathForClause(t.Expr3, noElide) {
+				changed = true
+			}
 		case *FloatConstant:
 			if mathFloat(t) {
 				changed = true

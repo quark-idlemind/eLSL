@@ -129,7 +129,7 @@ OUTPUT:
 	        integer i = 2;
 	        integer j = 0;
 	        integer k;
-	        for (k = 0; k < i; k++) {
+	        for (k = 0; k < i; ++k) {
 	            llOwnerSay("iter");
 	        }
 	        while (j) {

@@ -40,7 +40,7 @@ OUTPUT:
 	        integer c = llGetUnixTime() < 0;
 	        integer i;
 	        if (a) {
-	            for (i = 0; i < 2; i++) {
+	            for (i = 0; i < 2; ++i) {
 	                if (c) {
 	                    llOwnerSay("x");
 	                }

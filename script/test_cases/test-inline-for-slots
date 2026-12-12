@@ -64,7 +64,7 @@ OUTPUT:
 	default {
 		state_entry() {
 			integer i;
-			for (++g; i < 3; i++) {
+			for (++g; i < 3; ++i) {
 			}
 			llOwnerSay((string)g);
 		}
@@ -107,7 +107,7 @@ OUTPUT:
 	default {
 		state_entry() {
 			integer i;
-			for (i = 0; i < 3; ++g, i++) {
+			for (i = 0; i < 3; ++g, ++i) {
 			}
 			llOwnerSay((string)g);
 		}
@@ -130,7 +130,7 @@ OUTPUT:
 	default {
 		state_entry() {
 			integer i;
-			for (++g, j = 7; i < 3; i++) {
+			for (++g, j = 7; i < 3; ++i) {
 			}
 			llOwnerSay((string)g + " " + (string)j);
 		}
@@ -161,7 +161,7 @@ OUTPUT:
 	default {
 		state_entry() {
 			integer i;
-			for (i = 0; i < 3; i++, ++g) {
+			for (i = 0; i < 3; ++i, ++g) {
 			}
 			llOwnerSay((string)g);
 		}
@@ -199,7 +199,7 @@ OUTPUT:
 	default {
 		state_entry() {
 			integer i;
-			for (i = 0; i < 3; ++g, i++) {
+			for (i = 0; i < 3; ++g, ++i) {
 			}
 			llOwnerSay((string)g);
 		}

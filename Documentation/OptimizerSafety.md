@@ -6534,3 +6534,28 @@ What would make it invalid: reusing `returns()` from `optimize-check.go` (which
 treats `while (cond) { return 1; }` as returning even when `cond` is false), or
 splicing an `else` block that declares locals without checking `blockDeclares`.
 (`test-unwrap-else`)
+
+## 56. Statement-context reductions on `for`-loop init and step clauses
+
+`mathStmt` (`script/optimize-math.go`) previously applied statement-context
+strength reductions (`i++` -> `++i`, `i--` -> `--i`, `i = i + 1` -> `++i`,
+`i *= 2` -> `i += i`, `i += 0` -> no-op) only to `*AStatement` nodes, skipping
+`For.Expr1` (init) and `For.Expr3` (step).  In LSL, both `For.Expr1` and
+`For.Expr3` (and every element of a comma-separated `*ExprList` in either
+clause) evaluate strictly for side effects with their results discarded, just
+like an `*AStatement`.  Live `slbench` measurement: `for (i = 0; i < n; i++)`
+-> `++i` saves `-7` to `-8` bytes per `for` loop (`94 -> 87` additional,
+`360 -> 352` first).
+
+What makes it valid:
+- Only `For.Expr1` and `For.Expr3` are passed to `mathForClause`; `For.Expr2`
+  (the loop condition) is never touched because its value is tested.
+- Each element of an `*ExprList` is rewritten in place with the same
+  `mathStmtExpr` rules and `Read > 0` guards as `*AStatement`.
+- In `Simplify`, individual elements removed from an `*ExprList` must satisfy
+  `!hasSideEffect(e) && !mayFault(e)` so a faulting expression (e.g. `1 / x`)
+  is never dropped.
+
+What would make it invalid: applying `mathForClause` to `For.Expr2` (which would
+turn `i++ < n` into `++i < n`), or dropping an `*ExprList` element without
+checking `!mayFault(e)`. (`test-for-stmt-math`)

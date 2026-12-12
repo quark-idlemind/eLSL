@@ -50,17 +50,35 @@ func (s *Script) Simplify() {
 			// replace it with an empty ExprList so we emit
 			// "for (; cond; incr)" rather than "for (0; cond; incr)".
 			// Same logic applies to the for-increment.
-			if t.Expr1 != nil && !hasSideEffect(t.Expr1) {
-				el, ok := t.Expr1.(*ExprList)
-				if !ok || len(el.Exprs) > 0 {
+			if t.Expr1 != nil {
+				if el, ok := t.Expr1.(*ExprList); ok {
+					w := 0
+					for _, e := range el.Exprs {
+						if !hasSideEffect(e) && !mayFault(e) {
+							continue
+						}
+						el.Exprs[w] = e
+						w++
+					}
+					el.Exprs = el.Exprs[:w]
+				} else if !hasSideEffect(t.Expr1) {
 					empty := &ExprList{yy: t.yy}
 					empty.SetParent(t)
 					t.Expr1 = empty
 				}
 			}
-			if t.Expr3 != nil && !hasSideEffect(t.Expr3) {
-				el, ok := t.Expr3.(*ExprList)
-				if !ok || len(el.Exprs) > 0 {
+			if t.Expr3 != nil {
+				if el, ok := t.Expr3.(*ExprList); ok {
+					w := 0
+					for _, e := range el.Exprs {
+						if !hasSideEffect(e) && !mayFault(e) {
+							continue
+						}
+						el.Exprs[w] = e
+						w++
+					}
+					el.Exprs = el.Exprs[:w]
+				} else if !hasSideEffect(t.Expr3) {
 					empty := &ExprList{yy: t.yy}
 					empty.SetParent(t)
 					t.Expr3 = empty

@@ -98,7 +98,7 @@ OUTPUT:
 	    state_entry() {
 	        integer i;
 	        integer prod = _new_integer(1);
-	        for (i = 1; i <= 4; i++) {
+	        for (i = 1; i <= 4; ++i) {
 	            prod *= i;
 	        }
 	        llOwnerSay((string)prod);

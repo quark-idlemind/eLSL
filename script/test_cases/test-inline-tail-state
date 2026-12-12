@@ -101,7 +101,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer i;
-	        for (i = 0; i < 2; i++) {
+	        for (i = 0; i < 2; ++i) {
 	            doIt();
 	        }
 	    }

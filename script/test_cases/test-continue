@@ -47,7 +47,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer i;
-	        for (i = 0; i < 10; i++) {
+	        for (i = 0; i < 10; ++i) {
 	            if (i == 5) {
 	                jump L_00001;
 	            }
@@ -130,7 +130,7 @@ INPUT:
 OUTPUT:
 	foo() {
 	    integer i;
-	    for (i = 0; i < 10; i++) {
+	    for (i = 0; i < 10; ++i) {
 	        if (i == 3) {
 	            jump L_00001;
 	        }
@@ -219,7 +219,7 @@ INPUT:
 OUTPUT:
 	foo() {
 		integer i;
-		for (i = 0; i < 10; i++) {
+		for (i = 0; i < 10; ++i) {
 		}
 	}
 	default {
@@ -242,7 +242,7 @@ INPUT:
 OUTPUT:
 	foo() {
 	    integer i;
-	    for (i = 0; i < 10; i++) {
+	    for (i = 0; i < 10; ++i) {
 	        if (i == 3) {
 	            jump L_00001;
 	        }

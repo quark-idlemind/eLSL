@@ -9,7 +9,7 @@ INPUT:
 OUTPUT:
 	foo() {
 	    integer i;
-	    for (i = 0; i < 10; i++) {
+	    for (i = 0; i < 10; ++i) {
 	        llOwnerSay("hi");
 	    }
 	}
@@ -76,7 +76,7 @@ INPUT:
 OUTPUT:
 	foo() {
 	    integer i;
-	    for (; i < 10; i++) {
+	    for (; i < 10; ++i) {
 	        llOwnerSay("hi");
 	    }
 	}
@@ -101,7 +101,7 @@ OUTPUT:
 	foo() {
 	    integer i;
 	    integer j;
-	    for (i = 0, j = 10; i < j; i++, j--) {
+	    for (i = 0, j = 10; i < j; ++i, --j) {
 	        llOwnerSay("hi");
 	    }
 	}
@@ -150,8 +150,8 @@ OUTPUT:
 	foo() {
 	    integer i;
 	    integer j;
-	    for (i = 0; i < 3; i++) {
-	        for (j = 0; j < 3; j++) {
+	    for (i = 0; i < 3; ++i) {
+	        for (j = 0; j < 3; ++j) {
 	            llOwnerSay("hi");
 	        }
 	    }
@@ -463,7 +463,7 @@ INPUT:
 OUTPUT:
 	foo() {
 	    integer i;
-	    for (i = 0; i < 10; i++) {
+	    for (i = 0; i < 10; ++i) {
 	        if (i == 5) {
 	            return;
 	        }
