@@ -98,3 +98,23 @@ OUTPUT:
 	        }
 	    }
 	}
+
+// The list case above cannot show the difference: SL narrows a float to
+// float32 when it is stored in a list, cast or not.  Arithmetic can.  Measured
+// in Second Life (Mono) 2026-12-12: with a = 16777217, an inline
+// `(float)a - 16777216.0` is 1.0, but the same value passed through a float
+// parameter is 0.0.  The old inliner substituted `(float)a` for p and gave 1.
+NAME:	inline integer argument into a float parameter narrows before arithmetic
+INPUT:
+	#pragma auto-inline
+	integer over(float p) {
+	    return (integer)(p - 16777216.0);
+	}
+	default {
+	    state_entry() {
+	        integer a = _new_integer(16777217);
+	        llOwnerSay((string)over(a));
+	    }
+	}
+RESULT:
+	0
