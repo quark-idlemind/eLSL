@@ -54,6 +54,8 @@ INPUT:	foo(<1.5, 2.5, 3.5>)
 		v.x = 0;
 		llOwnerSay(llList2String(p, 0));
 	}
+RESULT:
+	1.500000
 OUTPUT:
 	foo(vector v) {
 	    list p = (list)(v.x) + v.y;
