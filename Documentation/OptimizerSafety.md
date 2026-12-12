@@ -6733,3 +6733,45 @@ What would make it invalid: merging when `a` is still referenced after `j`,
 allowing `string`/`key` to share a slot, renaming `b -> a` across a nested
 shadowing `a`, or skipping zero-init when `b` may be read before assignment.
 (`test-varmerge-sameblock`)
+
+## 61. Direct-return fast path in `autoInlineOne`
+
+When inlining a value-returning function `f` at a call site `c` that is
+directly the expression of a `*Return` statement (`return f(args);`),
+`autoInlineOne` previously fell through to the general strategy whenever `f`'s
+body had multiple statements, multiple returns, or prepended parameter temps
+-- declaring a `__result` variable, rewriting every `return e;` into
+`__result = e; jump __end;`, and emitting `@__end; return __result;`.  In
+addition to the `__result` migrating slot (`~41B`) and jumps/label, introducing
+a `jump` caused `MergeVars`, `ElideDeadInits`, `SubstituteSingleUseTemps`, and
+`ReorderDecls` to bail out on the caller.
+
+`autoDirectReturnSite` (`script/optimize-autoinline.go`) detects when
+`c.Parent()` is `*Return` with `ret.Expr == c`, the enclosing `*Function` has
+`callerFn.Return == f.Return`, and `stmtTerminates(body)` holds.  In that
+case `autoInlineOne` replaces `ret` directly with `body` (`*Block`), and
+`siteSlots` / `siteSlotCount` omit the `__result` slot charge from the
+auto-inline break-even model.
+
+Live SL `slbench` measured `100B -> 88B` (`-12B`) on a small non-migrating
+2-branch function, and `elslsize` measured `-58B` on a migrating function in
+`fz125.lsl` (`-41B` migrating slot + store/load + jumps/label).
+
+What makes it valid:
+1. **Exact return type match (`callerFn.Return == f.Return`).** Every
+   `return e;` inside `body` undergoes the exact same implicit return coercion
+   and `float` narrowing in `callerFn` as it did in `f`.
+2. **Syntactic termination (`stmtTerminates(body)`).** Guarantees every path
+   through `body` syntactically returns (never falls off the end of `body`,
+   never leaves a tail `jump` requiring a dummy terminator), so execution after
+   `ret` is unreachable just as before.
+3. **In-place replacement (`ret.Expr == Expression(c)`).** No sub-expression
+   surrounds `c`, so there is no hoisting across sibling expressions and no
+   evaluation-order change.
+4. **Scoped block replacement.** `body` is a `*Block` whose locals and labels
+   were already cloned and uniquely renamed, so replacing `ret` works cleanly
+   both inside a `*Block` and as the bare body of an `if` (`if (c) return f();`).
+
+What would make it invalid: applying when `callerFn.Return != f.Return`, when
+any path in `body` can fall through without returning, or when `c` is only a
+sub-expression of `ret.Expr`. (`test-autoinline-direct-return`)

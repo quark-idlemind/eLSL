@@ -1,0 +1,102 @@
+NAME:	direct-return-multi-branch
+INPUT:
+	$inline integer classify(integer x) {
+		if (x > 0) {
+			return x * 2;
+		}
+		return -x;
+	}
+	integer caller(integer a) {
+		return classify(a);
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)caller(_new_integer(3)));
+			llOwnerSay((string)caller(_new_integer(-4)));
+		}
+	}
+OUTPUT:
+	integer caller(integer a) {
+	    if (a > 0) {
+	        return a * 2;
+	    }
+	    return -a;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)caller(_new_integer(3)));
+	        llOwnerSay((string)caller(_new_integer(4294967292)));
+	    }
+	}
+RESULT:
+	6
+	4
+
+NAME:	direct-return-bare-if
+INPUT:
+	$inline integer step(integer x) {
+		integer t = x + 1;
+		if (t > 5) {
+			return t;
+		}
+		return 5;
+	}
+	integer caller(integer a) {
+		if (a != 0)
+			return step(a);
+		return 0;
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)caller(_new_integer(0)));
+			llOwnerSay((string)caller(_new_integer(2)));
+			llOwnerSay((string)caller(_new_integer(10)));
+		}
+	}
+OUTPUT:
+	integer caller(integer a) {
+	    if (a) {
+	        integer t = a + 1;
+	        if (t > 5) {
+	            return t;
+	        }
+	        return 5;
+	    }
+	    return 0;
+	}
+
+
+	default {
+	    state_entry() {
+	        llOwnerSay((string)caller(_new_integer(0)));
+	        llOwnerSay((string)caller(_new_integer(2)));
+	        llOwnerSay((string)caller(_new_integer(10)));
+	    }
+	}
+RESULT:
+	0
+	5
+	11
+
+NAME:	direct-return-mismatched-type-guard
+INPUT:
+	$inline integer pick(integer x) {
+		if (x > 0) {
+			return 1;
+		}
+		return 2;
+	}
+	float caller(integer a) {
+		return pick(a);
+	}
+	default {
+		state_entry() {
+			llOwnerSay((string)caller(_new_integer(1)));
+			llOwnerSay((string)caller(_new_integer(0)));
+		}
+	}
+RESULT:
+	1.000000
+	2.000000
