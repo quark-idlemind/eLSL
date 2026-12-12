@@ -6559,3 +6559,35 @@ What makes it valid:
 What would make it invalid: applying `mathForClause` to `For.Expr2` (which would
 turn `i++ < n` into `++i < n`), or dropping an `*ExprList` element without
 checking `!mayFault(e)`. (`test-for-stmt-math`)
+
+## 57. Bitwise-NOT reductions for `-1` (`4294967295`) and `0`-on-left symmetry
+
+In 32-bit two's complement, `-1` is all-ones (`0xFFFFFFFF`), so `~x == 0` if
+and only if `x == -1`, and `~x` is non-zero if and only if `x != -1`.  In
+`mathBinop` (`script/optimize-math.go`):
+
+- `x ^ -1` / `-1 ^ x` -> `~x` (all contexts, integer operands): bit-for-bit
+  identical; `-5B/site` live in SL (`38 -> 33` additional).
+- `x != -1` / `-1 != x` -> `~x` (boolean context only, integer operands):
+  `-9B/site` vs `!= -1` (`42 -> 33`), `-5B/site` vs `^ -1`, plus eliminates the
+  `-1` live evaluation-stack spill (`~40B`) when `x` is a call such as
+  `llSubStringIndex(s, t)` or `llListFindList(L, k)`.
+- `x == -1` / `-1 == x` -> `!(~x)` (all contexts, integer operands): `!`
+  produces exact `0` or `1`; `-3B/site` (`39 -> 36`) plus eliminates the `-1`
+  spill when `x` is a call.
+- Mirror `0 == n -> !n`, `0 == llStringLength(s) -> s == ""`,
+  `0 != llStringLength(s) -> s != ""`, `0 < llStringLength(s) -> s != ""`.
+
+What makes it valid:
+- Every `-1` rule checks the non-constant operand's type is strictly `INTEGER`
+  (not `t.GetType() == INTEGER`, which is also true for `float == -1` and
+  `list != -1`).
+- `x != -1 -> ~x` is restricted to `isBoolContext(t)` because `~x` yields
+  arbitrary non-zero integers rather than `1` when `x != -1`.
+- The surviving operand `x` is evaluated once, in the same position; removing
+  the constant `-1` cannot reorder any side effect or fault.
+
+What would make it invalid: applying `~` to a `FLOAT` operand (`f == -1` is a
+float comparison and `~f` is a type error), or applying `x != -1 -> ~x` outside
+a boolean context (where `integer b = (x != -1)` requires `0` or `1`).
+(`test-math-bitnot`)

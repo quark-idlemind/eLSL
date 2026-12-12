@@ -1,0 +1,206 @@
+// Bitwise-NOT reductions for -1 (4294967295) comparisons and XOR, plus
+// 0-on-left comparison symmetry.
+// Live slbench savings:
+//   x != -1 -> ~x     (bool context: -9B vs != -1, -5B vs ^ -1, plus -40B spill on calls)
+//   x == -1 -> !(~x)  (all contexts: -3B vs == -1, plus -40B spill on calls)
+//   x ^ -1  -> ~x     (all contexts: -5B)
+
+NAME:	neq-minus-one-bool-and-value
+// In boolean context `x != -1` reduces to `~x` (including call operands);
+// in value context it must keep `!=` because `~x` is not 0/1-valued.
+INPUT:
+	check(integer x, string s) {
+		if (x != -1) {
+			llOwnerSay("a");
+		}
+		if (-1 != x) {
+			llOwnerSay("b");
+		}
+		if (llSubStringIndex(s, "b") != -1) {
+			llOwnerSay("c");
+		}
+		integer v = (x != -1);
+		llOwnerSay((string)v);
+	}
+	default {
+		state_entry() {
+			check(-1, "abc");
+			check(0, "xyz");
+			check(-2, "b");
+		}
+	}
+OUTPUT:
+	check(integer x, string s) {
+	    if (~x) {
+	        llOwnerSay("a");
+	    }
+	    if (~x) {
+	        llOwnerSay("b");
+	    }
+	    if (~llSubStringIndex(s, "b")) {
+	        llOwnerSay("c");
+	    }
+	    llOwnerSay((string)(x != 4294967295));
+	}
+
+
+	default {
+	    state_entry() {
+	        check(4294967295, "abc");
+	        check(0, "xyz");
+	        check(4294967294, "b");
+	    }
+	}
+RESULT:
+	c
+	0
+	a
+	b
+	1
+	a
+	b
+	c
+	1
+
+NAME:	eq-minus-one-all-contexts
+// `x == -1` and `-1 == x` reduce to `!(~x)` in both boolean and value contexts,
+// because `!` always produces exact 0 or 1.
+INPUT:
+	integer isNotFound(string s) {
+		return llSubStringIndex(s, "z") == -1;
+	}
+	default {
+		state_entry() {
+			integer a = _new_integer(-1);
+			integer b = _new_integer(0);
+			integer c = _new_integer(-2147483648);
+			if (-1 == a) {
+				llOwnerSay("hit");
+			}
+			llOwnerSay((string)(a == -1) + "," + (string)(b == -1) + "," + (string)(c == -1) + "," + (string)isNotFound("abc") + "," + (string)isNotFound("xyz"));
+		}
+	}
+OUTPUT:
+	integer isNotFound(string s) {
+	    return !(~llSubStringIndex(s, "z"));
+	}
+
+
+	default {
+	    state_entry() {
+	        integer a = _new_integer(4294967295);
+	        integer b = _new_integer(0);
+	        integer c = _new_integer(2147483648);
+	        if (!(~a)) {
+	            llOwnerSay("hit");
+	        }
+	        llOwnerSay((string)(!(~a)) + "," + (string)(!(~b)) + "," + (string)(!(~c)) + "," + (string)isNotFound("abc") + "," + (string)isNotFound("xyz"));
+	    }
+	}
+RESULT:
+	hit
+	1,0,0,1,0
+
+NAME:	xor-minus-one-to-bitnot
+// `x ^ -1` and `-1 ^ x` are bit-identical to `~x` for every int32.
+INPUT:
+	default {
+		state_entry() {
+			integer a = _new_integer(0);
+			integer b = _new_integer(-1);
+			integer c = _new_integer(42);
+			llOwnerSay((string)(a ^ -1) + "," + (string)(-1 ^ b) + "," + (string)(c ^ -1));
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        integer a = _new_integer(0);
+	        integer b = _new_integer(4294967295);
+	        integer c = _new_integer(42);
+	        llOwnerSay((string)(~a) + "," + (string)(~b) + "," + (string)(~c));
+	    }
+	}
+RESULT:
+	-1,0,-43
+
+NAME:	float-compare-minus-one-preserved
+// `~` is integer-only; comparing a float against -1 must NOT rewrite to ~f.
+INPUT:
+	default {
+		state_entry() {
+			float f = _new_float(-1.0);
+			if (f == -1) {
+				llOwnerSay("eq");
+			}
+			if (f != -1) {
+				llOwnerSay("neq");
+			}
+		}
+	}
+OUTPUT:
+	default {
+	    state_entry() {
+	        float f = _new_float(((float)-1.0));
+	        if (f == 4294967295) {
+	            llOwnerSay("eq");
+	        }
+	        if (f != 4294967295) {
+	            llOwnerSay("neq");
+	        }
+	    }
+	}
+RESULT:
+	eq
+
+NAME:	zero-on-left-symmetry
+// 0 == n, 0 == llStringLength(s), 0 != llStringLength(s), 0 < llStringLength(s).
+INPUT:
+	check(integer n, string s) {
+		if (0 == n) {
+			llOwnerSay("z");
+		}
+		if (0 == llStringLength(s)) {
+			llOwnerSay("empty");
+		}
+		if (0 != llStringLength(s)) {
+			llOwnerSay("nonempty");
+		}
+		if (0 < llStringLength(s)) {
+			llOwnerSay("pos");
+		}
+	}
+	default {
+		state_entry() {
+			check(0, "");
+			check(2, "hi");
+		}
+	}
+OUTPUT:
+	check(integer n, string s) {
+	    if (!n) {
+	        llOwnerSay("z");
+	    }
+	    if (s == "") {
+	        llOwnerSay("empty");
+	    }
+	    if (s != "") {
+	        llOwnerSay("nonempty");
+	    }
+	    if (s != "") {
+	        llOwnerSay("pos");
+	    }
+	}
+
+
+	default {
+	    state_entry() {
+	        check(0, "");
+	        check(2, "hi");
+	    }
+	}
+RESULT:
+	z
+	empty
+	nonempty
+	pos
