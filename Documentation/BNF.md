@@ -942,10 +942,12 @@ quaternion_lit  ::= '<' expression ',' expression ',' expression ',' expression 
 ### 7.7 List Literals
 
 ```
-list_lit        ::= '[' [ expr_list ] ']'
+list_lit        ::= '[' [ expr_list [ ',' ] ] ']'
 ```
 
-Lists may not contain lists.
+Lists may not contain lists.  A trailing comma before the `]` (`[1, 2,]`) is
+accepted and dropped; it is an eLSL extension -- Second Life refuses it as a
+syntax error -- so standard mode rejects it.
 
 ---
 

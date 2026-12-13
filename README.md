@@ -105,6 +105,7 @@ default {
   - [New Keywords](#new-keywords)
   - [Constants and Enumerations](#constants-and-enumerations)
   - [Multiple Variable Declarations](#multiple-variable-declarations)
+  - [Trailing Comma in a List](#trailing-comma-in-a-list)
   - [Type Shorthands](#type-shorthands)
   - [Numeric Literal Separators](#numeric-literal-separators)
   - [Extended Assignment Operators](#extended-assignment-operators)
@@ -517,6 +518,21 @@ Several variables of the same type may be declared on one line:
 ```
 integer a, b, c;
 ```
+
+### Trailing Comma in a List
+
+A list literal may end in a comma, which is dropped -- handy for one element
+per line:
+
+```
+list colors = [
+    "red",
+    "green",
+];
+```
+
+Second Life refuses the trailing comma as a syntax error, so standard mode does
+too.
 
 ### Type Shorthands
 
