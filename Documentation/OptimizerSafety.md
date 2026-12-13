@@ -6836,3 +6836,41 @@ What would make it invalid: substituting into a binop left operand with a
 non-constant right operand, substituting into a compound assignment `g += x`
 when `vd.Value` mutates `g`, substituting into a conditional branch or loop
 condition, or ignoring `If.LeftToRight`. (`test-substitute-call-temp`)
+
+## 63. Constant vector and quaternion hoisting in `HoistConstants`
+
+`HoistConstants` (`script/optimize-hoist.go`, enabled under `#pragma hoist`)
+previously only hoisted repeated scalar `*FloatConstant` literals (saving
+3-4B/use at thresholds 14/11).  Constant `*Vector` and `*Quaternion` literals
+are far larger in Second Life Mono because each inline occurrence pushes 3 or
+4 `ldc.r4` constants and calls the `LSL_Types.Vector3` / `Quaternion`
+constructor, whereas a global reference is a single `ldsfld`:
+
+* **Vectors** (live SL `slbench`): global `vector g = <1,2,3>;` costs `68B`;
+  each use saves `24-27B` (`<1,2,3>` saves `24B/use`, `<0,0,0>` saves
+  `27B/use`).  Hoisted at `hoistVectorThreshold = 4` (`-28B` to `-40B` at
+  N=4, `-172B` at N=10).
+* **Quaternions** (live SL `slbench`): global `rotation g = <1,2,3,4>;` costs
+  `84B` (`528B` with 1 use, `568B` with 2 uses -> `40B/use`); literal
+  `<1,2,3,4>` costs `76B/use` (`480B` / `556B`).  Each use saves `36B/use`.
+  Hoisted at `hoistQuatThreshold = 3` (`-24B` at N=3, `-60B` at N=4).
+
+What makes it valid:
+1. **Finite constant components only (`extractVecKey`/`extractQuatKey`).**
+   Rejects non-constant components, NaN, and Inf.
+2. **Negative-zero exclusion (`!(val == 0 && math.Signbit(val))`).** Skips
+   vectors/quaternions containing `-0.0` because preserving `-0.0` emits a
+   `(float)-0.0` cast that SL's global-initializer grammar rejects.  Exact
+   integer components emit `*IntConstant` (`hoistCompExpr`) to match
+   `Rewrite`'s canonical form for idempotent recompilation.
+3. **Read-only global, exact float32 value.** Both a literal constructor and
+   a global `vector`/`rotation` store the exact same 32-bit float components
+   and are immutable value types in LSL.
+4. **Global initializers and `$const` skipped (`skipForHoist`).** Never
+   counts or replaces literals inside `$const` or global `*VariableDecl`
+   initializers (including global `list` initializers), where SL requires
+   constant literals rather than variable references.
+
+What would make it invalid: replacing literals inside global variable
+initializers or `$const`, collapsing `-0.0` and `+0.0`, or hoisting NaN/Inf
+components. (`test-hoist-vec-quat`)
