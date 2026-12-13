@@ -1,0 +1,69 @@
+// CheckVars reads Parent() -- Replace climbs through it, and the constant
+// propagation walk classifies each read by its parent -- so it has to repair
+// a tree an earlier pass left dirty before it reads anything.  It did not.
+// ElideDeadInits folds a later store into the declaration as a CLONE of the
+// store's right operand, a clone has no parent pointers, and it leaves the
+// repair to the next reader by setting needsReparent; the CheckVars that runs
+// right after it at the end of Optimize then propagated the now write-once
+// declaration into a read whose parent was nil and the compiler panicked in
+// Replace.  Each case below reaches that path a different way.
+
+// C110 (audit finding E-F6): default options.  The constant-false if leaves
+// `y = -1.5` as the first store after `float y = 0.1;`, ElideDeadInits folds
+// it, and the CheckVars after it propagates y.
+NAME:	E-F6 a write in the else of a constant-false if with a loop compiles
+INPUT:
+	integer i0;
+	default {
+	    state_entry() {
+	        float y = 0.1;
+	        integer l;
+	        if (0) { while (i0 < 1) { } } else { y = -1.5; }
+	        l = (integer)y;
+	        llOwnerSay((string)y + (string)l);
+	    }
+	}
+RESULT:
+	-1.500000-1
+
+// C110 too: the shape of the audit's fuzz repro
+// (repro/E/fuzz-f17-elide-assignments-panic.elsl), which panicked only under
+// elide-assignments.  That pass is what removes the dead compound store in the
+// if, so only with it does `y = -1.5` become the first store ElideDeadInits
+// can fold.  By default the `y += 2.0` stays and the script compiled.
+NAME:	a store that elide-assignments exposes to ElideDeadInits compiles
+INPUT:
+	#pragma elide-assignments
+	integer i0;
+	default {
+	    state_entry() {
+	        float y = 0.1;
+	        list l;
+	        if (i0) { y += 2.0; }
+	        y = -1.5;
+	        l = [(0.5 > y)];
+	        llOwnerSay((string)y + " " + llList2CSV(l));
+	    }
+	}
+RESULT:
+	-1.500000 1
+
+// C112 (audit finding C-F4): auto-inline.  Inlining both calls leaves a
+// temporary declared and then stored, ElideDeadInits folds the store, and the
+// trailing CheckVars propagates the temporary into the inlined argument, an
+// LValue overlay whose parent was nil.  The value is the plain-function value,
+// measured in SL.
+NAME:	C-F4 auto-inline of a call whose argument is a call to a global writer
+INPUT:
+	#pragma auto-inline
+	integer g;
+	integer tr(integer v) { g += v; return v; }
+	integer tw(integer x) { return x + tr(x + 1); }
+	default {
+	    state_entry() {
+	        integer r = tw(tr(5));
+	        llOwnerSay((string)r);
+	    }
+	}
+RESULT:
+	11

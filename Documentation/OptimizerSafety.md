@@ -1412,6 +1412,28 @@ at the `*Slice`: once the bound is copied into two argument slots of the call
 the slice lowers to, nothing tests identity any more, so the second slot gets
 its own node.
 
+### A pass that reads Parent() repairs a dirty tree first
+
+Parent pointers are repaired lazily.  A pass that moves or clones nodes without
+fixing their parents sets `Script.needsReparent`, and the NEXT pass that reads
+`Parent()` -- directly, or through `Replace`, which climbs to the parent to
+patch it -- must call `reparentIfNeeded()` before its first read.  A pass that
+skips the call works on whatever the last writer left: a clone has a nil parent
+(a panic in `Replace`), and a moved node keeps its old one, which is worse --
+`Replace` then patches the node it used to belong to and the live tree is left
+unchanged, a silent miss rather than a crash.
+
+`CheckVars` was such a reader.  `ElideDeadInits` and `SubstituteSingleUseTemps`
+both run right before a `CheckVars` at the end of `Optimize` and both leave the
+tree dirty; `ElideDeadInits` stores a CLONE of the folded store's right operand
+as the declaration's initializer, so the propagation walk met that
+declaration's reads with no parent at all (C110, C112: a default-options
+panic, and two under `elide-assignments` and `auto-inline`).  It now repairs
+first.  A pass that moves a node and does NOT mark the tree dirty has to fix
+the parent itself: CheckVars' own "useless lhs/rhs" arm lifts the kept operand
+into the statement and now sets its parent there.  Regressions:
+`test-checkvars-reparent`.
+
 ### No body may emit two labels of one name, and the passes assume it
 
 A label name is scoped to the whole event or function in SL: two labels of one
