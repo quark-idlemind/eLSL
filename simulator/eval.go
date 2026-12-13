@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/quark-idlemind/elsl/script"
+	"github.com/quark-idlemind/elsl/script/lslmath"
 )
 
 // decodeLSLString turns the raw text of a string literal (which elslc keeps
@@ -618,11 +619,18 @@ func vectorOp(op script.KeyWord, lv, rv Value) Value {
 		}
 	case '/':
 		switch rv.kind {
-		case KFloat:
-			return VectorVal(a[0]/rv.fval, a[1]/rv.fval, a[2]/rv.fval)
-		case KInt:
-			f := float64(rv.ival)
-			return VectorVal(a[0]/f, a[1]/f, a[2]/f)
+		case KFloat, KInt:
+			// SL computes v / f as v * (1/f) with a float32 reciprocal
+			// (A-F3; see lslmath.VectorDivisor), and a zero divisor is a
+			// Math Error, as it is for a float divided by zero (D65).  The
+			// divisor is the narrowed float32 SL holds; whether a NaN
+			// divisor also faults has not been measured, so it does not.
+			f := float32(rv.ToFloat().fval)
+			if f == 0 {
+				panic("Math Error")
+			}
+			r := float64(lslmath.VectorDivisor(f))
+			return VectorVal(a[0]*r, a[1]*r, a[2]*r)
 		case KRotation:
 			// vector / rotation = vector * conjugate
 			return vectorRotate(lv, rotConjugate(rv))

@@ -2243,6 +2243,11 @@ Constant folding also applies to:
   so `-<0,1,2>` folds to a NEGATIVE zero x -- SL prints it `-0.00000` and
   `llAtan2` reads it as negative, so it is a value and not a spelling
 - Compound expressions: `((3 + 4))` -> `7`
+- A vector divided by a scalar, which folds the way SL computes it: as the
+  vector times the float32 reciprocal of the divisor, not component by
+  component.  `<49,0,0> / 7.0` has an x of `7.0000005` in SL, and so does the
+  fold.  A zero divisor is a Math Error in SL and is refused at compile time
+  (E9101).
 
 ### Constant Propagation
 

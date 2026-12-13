@@ -86,6 +86,19 @@ func LLRound(x float32) float32 {
 	return float32(math.Floor(float64(x + 0.5)))
 }
 
+// VectorDivisor is what SL multiplies a vector by to divide it by f: SL
+// computes `v / f` as `v * (1/f)`, with the reciprocal rounded to FLOAT32
+// (A-F3, C96, measured in SL 2026-12-13).  So `<49,0,0> / 7.0` has an x of
+// 7.0000005, not 7.0: 1/7 rounds to 0.14285715, and 49 times that rounds up.
+// The float32 rounding is what the denormal case shows --
+// `<3, 1e-30, 1e30> / 7.346840e-40` is infinite in EVERY component in SL,
+// because 1/7.3e-40 overflows float32 before 1e-30 multiplies it, where a
+// double reciprocal would leave the middle component finite.
+//
+// f is the divisor as SL holds it, already narrowed to float32; a divisor of
+// zero is a Math Error in SL (D65), which is the caller's to raise.
+func VectorDivisor(f float32) float32 { return 1 / f }
+
 // LLFabs is llFabs, which keeps the sign of a zero.
 func LLFabs(x float64) float64 {
 	if x == 0 {

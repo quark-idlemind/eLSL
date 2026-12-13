@@ -207,3 +207,46 @@ INPUT:
 RESULT:
 	1234569.000000
 	12345.630000
+
+// C96
+NAME:	A-F3 a folded vector divided by a constant is v times the reciprocal
+INPUT:
+	default {
+	    state_entry() {
+	        vector a = <49, 0, 0> / 7.0;
+	        vector c = <49, 0, 0> / 7;
+	        llOwnerSay((string)(a.x == 7.0) + (string)(c.x == 7.0));
+	    }
+	}
+RESULT:
+	00
+
+// C96
+NAME:	A-F3 a vector divided by a float at run time is v times the reciprocal
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <$no_fold(49.0), 0, 0>;
+	        float f = $no_fold(7.0);
+	        vector b = v / f;
+	        llOwnerSay((string)(b.x == 7.0));
+	    }
+	}
+RESULT:
+	0
+
+// D65 (the denormal half; the Math Error half is TestVectorDivideByZero
+// in simulator/operator_test.go)
+// `vector / f` is `v * (1/f)` in SL (see A-F3), so a divisor whose reciprocal
+// overflows makes every component infinite, the tiny one included; elslsim
+// divided component-wise and printed <Infinity, 1361129000.00000, Infinity>.
+NAME:	K2 a vector divided by a denormal is infinite in every component
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <$no_fold(3.0), 1e-30, 1e30>;
+	        llOwnerSay((string)(v / 7.346840e-40));
+	    }
+	}
+RESULT:
+	<Infinity, Infinity, Infinity>

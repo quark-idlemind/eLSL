@@ -711,6 +711,24 @@ The remaining fabel-review fixes (Bugs 1, 2, 4, 5, 6, 7, 9, 13-16; fixed
   reciprocal rounds, and the product can differ from the quotient by 1 ulp
   (float32 5/3 vs 5*(1/3.0)).  The rewrite requires math.Frexp frac ==
   +/-0.5 and a float32-exact reciprocal.  (`test-result-recip-div-ulp`)
+  That is the rule for a FLOAT x.  A VECTOR x is different, because SL itself
+  divides a vector by multiplying it by the float32 reciprocal (A-F3, below),
+  so for a vector the rewrite would be exact for any c whose float32
+  reciprocal is finite; the power-of-two restriction is kept for both anyway,
+  which costs size and never correctness.
+
+- **`vector / scalar` is `v * (1/f)` with a float32 reciprocal, in the fold and
+  in elslsim.**  Measured in SL 2026-12-13 (A-F3, C96): `<49,0,0> / 7.0` has an
+  x of 7.0000005, not 7.0 -- 1/7 rounds to float32 0.14285715 and 49 times that
+  rounds up -- and `<3, 1e-30, 1e30> / 7.346840e-40` is `<Infinity, Infinity,
+  Infinity>`, because the reciprocal of the denormal overflows float32 before
+  1e-30 multiplies it (a double reciprocal would leave the middle component at
+  1.36e9).  `Vector.Binop` folds `/` as `foldComponent(c, '*', r)` with
+  `r = lslmath.VectorDivisor(float32(f))`, and elslsim's `vectorOp` computes
+  the same.  A zero divisor is a Math Error in SL (D65): the fold declines it,
+  mathBinop refuses a constant zero divisor at compile time (E9101), and
+  elslsim raises the Math Error at run time (`TestVectorDivideByZero`).  Whether
+  a NaN divisor also faults is not measured; elslsim does not fault on it.
 
 - **A slot-reuse boundary is the last REFERENCE, not the last read.**
   MergeVars phase 2 reused a parameter's slot after its last read; a later

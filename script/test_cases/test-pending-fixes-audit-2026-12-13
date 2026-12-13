@@ -80,33 +80,6 @@
 // The folder divides component-wise, and so does elslsim at run time (kind 2),
 // so the folded case fails on both legs and the run-time case on the
 // simulator alone.
-NAME:	A-F3 a folded vector divided by a constant is v times the reciprocal
-INPUT:
-	default {
-	    state_entry() {
-	        vector a = <49, 0, 0> / 7.0;
-	        vector c = <49, 0, 0> / 7;
-	        llOwnerSay((string)(a.x == 7.0) + (string)(c.x == 7.0));
-	    }
-	}
-RESULT:
-	00
-SKIP:	A-F3 a folded vector divided by a constant is v times the reciprocal
-
-NAME:	A-F3 a vector divided by a float at run time is v times the reciprocal
-INPUT:
-	default {
-	    state_entry() {
-	        vector v = <$no_fold(49.0), 0, 0>;
-	        float f = $no_fold(7.0);
-	        vector b = v / f;
-	        llOwnerSay((string)(b.x == 7.0));
-	    }
-	}
-RESULT:
-	0
-SKIP:	A-F3 a vector divided by a float at run time is v times the reciprocal
-
 // ---------------------------------------------------------------------- A-F4
 //
 // In SL `NaN >= x` and `NaN <= x` are TRUE (and `NaN >= NaN`) -- they behave
@@ -1340,21 +1313,6 @@ RESULT:
 	<2.00000, 4.00000, 6.00000>
 	<3.00000, 6.00000, 9.00000>
 SKIP:	K2 a float or an integer times a vector
-
-// `vector / f` is `v * (1/f)` in SL (see A-F3), so a divisor whose reciprocal
-// overflows makes every component infinite, the tiny one included; elslsim
-// divides component-wise and prints <Infinity, 1361129000.00000, Infinity>.
-NAME:	K2 a vector divided by a denormal is infinite in every component
-INPUT:
-	default {
-	    state_entry() {
-	        vector v = <$no_fold(3.0), 1e-30, 1e30>;
-	        llOwnerSay((string)(v / 7.346840e-40));
-	    }
-	}
-RESULT:
-	<Infinity, Infinity, Infinity>
-SKIP:	K2 a vector divided by a denormal is infinite in every component
 
 // (integer)"0x100000000" and llList2Integer(["0x100000000"], 0) at run time:
 // SL -1 (the fold agrees), elslsim 0.  repro/A/repro-5.elsl.

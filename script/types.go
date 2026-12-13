@@ -9,6 +9,8 @@ import (
 	"math"
 	"path/filepath"
 	"strings"
+
+	"github.com/quark-idlemind/elsl/script/lslmath"
 )
 
 // These are the possible modes to pass to Walk.
@@ -3980,6 +3982,21 @@ func (v *Vector) Binop(op KeyWord, e Expression) Expression {
 		// Quaternion.Binop).
 		if allowedOps[[3]KeyWord{op, VECTOR, t.GetType()}] == 0 {
 			return nil
+		}
+		if op == '/' {
+			// SL divides a vector by multiplying it by the float32
+			// reciprocal (A-F3), not component by component.  The divisor
+			// is the narrowed value of the scalar; a zero one is a Math
+			// Error at run time, which the unfolded form keeps.
+			f := float32(t.(NumericConstant).Float().Val)
+			if f == 0 {
+				return nil
+			}
+			r := &FloatConstant{yy: t.YY(), Val: float64(lslmath.VectorDivisor(f))}
+			return foldedVector(t.YY(),
+				foldComponent(v.X, '*', r),
+				foldComponent(v.Y, '*', r),
+				foldComponent(v.Z, '*', r))
 		}
 		return foldedVector(t.YY(),
 			foldComponent(v.X, op, t),
