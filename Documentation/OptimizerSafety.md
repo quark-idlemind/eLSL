@@ -6874,3 +6874,68 @@ What makes it valid:
 What would make it invalid: replacing literals inside global variable
 initializers or `$const`, collapsing `-0.0` and `+0.0`, or hoisting NaN/Inf
 components. (`test-hoist-vec-quat`)
+
+## 64. Parameter deduplication, local pool sharing, and metadata priority in `ShrinkNames`
+
+`ShrinkNames` (`script/optimize-shrink.go`, enabled under `#pragma shrink-names`)
+previously handed out one globally unique name per `*Source` across the whole
+script.  In-world `slbench --extra=0` measurements (2026-12-12) of what an
+identifier's name costs in SL Mono code:
+
+* **Local variable names**: **0 bytes** (two 20-character locals in a
+  migrating function measure the same 488 B as two 1-character ones).
+* **Global variable names**: **~1 byte/char** (two 20-character globals: +36 B
+  over two 1-character ones); user function names likewise (see
+  `SLMemoryModel.md`).
+* **Parameter names**: **1 byte/char + NUL per DISTINCT name** across the
+  script.  Eight two-parameter functions with sixteen distinct 1-char
+  parameter names measure 476 B; the same functions all using `a`, `b`
+  measure 448 B (-28 B, 2 B per deduplicated name).  A parameter spelled like
+  a global also shares its string (-4 B); one spelled like a user function
+  does not.
+* **Non-default state names**: **2 bytes/char per event handler** in the state
+  (one handler: +36 B, two handlers: +76 B for +19 characters), plus 2
+  bytes/char once if any `state X;` targets it; further transition sites add
+  nothing per character.
+
+`ShrinkNames` now:
+1. Packs parameters per callable (`*Function` / `*Event`) into shared slots
+   `paramSlots[0..maxParams-1]`, giving all callables' `k`-th parameter the
+   same short name.  `test-event-9` (34 events with parameters) measures
+   2484 B -> 2384 B in SL (-100 B).
+2. Packs local variables per callable into shared slots
+   `localSlots[0..maxLocals-1]`, allocated strictly AFTER all
+   metadata-bearing symbols so 0-cost locals never push globals, functions,
+   states, or parameter slots into 2-character names.
+3. When metadata-bearing symbols exceed the available 1-character supply,
+   ranks metadata items by bytes/char weight descending (a state weighs 2 per
+   handler, +2 if targeted; everything else 1) so states keep 1-character
+   names ahead of 1-byte symbols.
+
+What makes it valid:
+1. **Single disjoint generator across namespaces.** Global/function names,
+   state names, `paramSlots`, and `localSlots` are all drawn from the SAME
+   `shrinkGen` (which skips keywords, types, builtins, constants, events,
+   all `@label` names, and all `$reference`-protected names).  Therefore:
+   - No parameter can shadow a global variable, function, state, label, or
+     `$reference`-protected identifier.
+   - No local variable can shadow a parameter, global, function, state,
+     label, or `$reference`-protected identifier.
+   - Within any single function or event, every parameter `*Source` occupies
+     a distinct `paramSlot` index and every local `*Source` (including
+     nested-block locals) occupies a distinct `localSlot` index, so no
+     same-callable collision or shadowing can occur.
+2. **Declaration-site ownership only.** `localDeclOwner` is populated only on
+   declaration nodes (`*Variable`/`*VariableDecl`) inside an enclosing
+   `*Function`/`*Event`, never on `*LValue`/`*Call` references, so globals
+   referenced inside functions are never misclassified as locals.
+3. **Deterministic ordering.** Per-callable sorting by `Uid` then
+   `(Read+Write)` desc / `Name` asc and commutative slot aggregations (`sum`
+   frequency, `min` name) make output independent of Go map iteration order.
+
+What would make it invalid: sharing names between parameters and globals or
+between locals and parameters, reusing a name within the same callable, or
+classifying a global referenced inside a function as a local.
+(`test-shrink-metadata-priority`, `test-shrink-names`,
+`test-shrink-name-supply`, `test-shrink-names-collision`)
+
