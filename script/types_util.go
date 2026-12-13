@@ -1397,13 +1397,13 @@ func constTypecast(t *Typecast) Expression {
 		case INTEGER:
 			return &IntConstant{
 				yy:  t.yy,
-				Val: castStringToInt(e.Val),
+				Val: castStringToInt(decodeLSLString(e.Val)),
 			}
 		case FLOAT:
 			// The runtime (float) string cast yields a float32.
 			return &FloatConstant{
 				yy:  t.yy,
-				Val: f32Store(convertFloat(e.Val)),
+				Val: f32Store(convertFloat(decodeLSLString(e.Val))),
 			}
 		case STRING:
 			return e

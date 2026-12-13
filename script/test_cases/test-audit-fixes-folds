@@ -1,0 +1,103 @@
+// Fixes from the 2026-12-13 differential audit: folds and conversions.
+
+// C94
+NAME:	A-F1 (integer) of a literal string skips a leading newline or tab
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((integer)"\n12"));
+	        llOwnerSay((string)((integer)"\t7"));
+	    }
+	}
+RESULT:
+	12
+	7
+
+// C94
+NAME:	A-F1 (float) of a literal string skips a leading tab or newline
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)"\t2.5"));
+	        llOwnerSay((string)((float)"\n2.5"));
+	    }
+	}
+RESULT:
+	2.500000
+	2.500000
+
+// C99
+NAME:	B-F2 a folded llModPow of zero to the zero is zero
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llModPow(0, 0, 5));
+	    }
+	}
+RESULT:
+	0
+
+// C99
+NAME:	B-F2 llModPow of zero to the zero at run time is zero
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llModPow($no_fold(0), $no_fold(0), $no_fold(5)));
+	    }
+	}
+RESULT:
+	0
+
+// C100
+NAME:	B-F3 a folded llAtan2 of two infinities is NaN
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llAtan2(1e3000, 1e3000));
+	        llOwnerSay((string)llAtan2(1e3000, -1e3000));
+	        llOwnerSay((string)llAtan2(-1e3000, 1e3000));
+	        llOwnerSay((string)llAtan2(-1e3000, -1e3000));
+	    }
+	}
+RESULT:
+	NaN
+	NaN
+	NaN
+	NaN
+
+// C101
+NAME:	B-F4 a folded llPow of minus infinity to minus three is positive zero
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llPow(-1e3000, -3.0));
+	    }
+	}
+RESULT:
+	0.000000
+
+// D66
+NAME:	K2 (integer) and llList2Integer of a hex string past 32 bits at run time
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((integer)$no_fold("0x100000000")));
+	        llOwnerSay((string)llList2Integer([$no_fold("0x100000000")], 0));
+	    }
+	}
+RESULT:
+	-1
+	-1
+
+// C94: the folded string casts skip leading \t or \n, as at run time.
+NAME:	A-F1 hex after leading whitespace is not hex, folded
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((integer)"\n0x10"));
+	        llOwnerSay((string)((integer)"\n-12"));
+	    }
+	}
+RESULT:
+	0
+	-12

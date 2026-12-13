@@ -84,6 +84,9 @@ func LLAtan2(y, x float64) float64 {
 	if y == 0 && (x > 0 || (x == 0 && !math.Signbit(x))) {
 		return 0 // +0 for y = -0, see above
 	}
+	if math.IsInf(y, 0) && math.IsInf(x, 0) {
+		return math.NaN() // SL: NaN for every sign combination (B-F3)
+	}
 	return math.Atan2(y, x)
 }
 
@@ -97,6 +100,9 @@ func LLPow(base, exp float64) float64 {
 	}
 	if base == 0 && exp > 0 {
 		return 0 // +0 for base -0, see above
+	}
+	if math.IsInf(base, -1) && exp < 0 {
+		return 0 // +0, not IEEE's -0 for an odd integer exp (B-F4)
 	}
 	return math.Pow(base, exp)
 }
