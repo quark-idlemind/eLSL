@@ -548,6 +548,14 @@ float   number  = 1_234.567_89;
 The base prefixes are case-insensitive: `0x`/`0X`, `0o`/`0O`, and `0b`/`0B`
 are all accepted.
 
+### Float Literal Suffix
+
+A float literal written as digits, a point and digits may end in `f` or `F`
+(`1.0f`, `2.5F`), as Second Life itself accepts.  The suffix changes nothing:
+the compiler drops it, and `--pp` keeps it.  No other form takes a suffix --
+`1f`, `1.f`, `.5f` and `1e3f` are errors, because SL's treatment of them was not
+measured.
+
 ### Extended Assignment Operators
 
 LSL provides `+=`, `-=`, `*=`, `/=`, and `%=`.  eLSL adds:
@@ -1470,6 +1478,11 @@ plain `string` (see Limitations above).  Populate any struct array you intend
 to `$find` on a `key` field via runtime appends/assignments
 (`arr += $struct T{...}`), not global literal initializers.
 
+A field *assignment* converts like a literal does: `p.Id = s` (string into a
+`key` field) stores a key entry, and `p.Name = k` (key into a `string` field)
+stores a string entry, so `$find` by key finds an element whose `Id` was
+assigned from a string.
+
 ### Keyword spelling
 
 `$struct` is always available.  The bare keyword `struct` is enabled with
@@ -1668,6 +1681,12 @@ concise native syntax:
 | `$keys($data, s, c)`        | `llLinksetDataListKeys(s, c)`                     |
 | `$cap($data)`               | `llLinksetDataAvailable()`                        |
 | `$len($data)`               | `llLinksetDataCountKeys()`                        |
+
+The reads (`$data[k]`, `$data[k, p]`, `$find`, `$keys`, `$cap`, `$len`) are
+primaries: a cast may stand directly in front of one, as in
+`(integer)$data["count"]` or `(integer)$len($data)`.  The writes and deletes
+(`$data[k] = v`, `$delete`, `$deleteFound`) are expressions of their own and
+take no cast.
 
 ### Pattern matching semantics
 

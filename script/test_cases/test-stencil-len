@@ -1,0 +1,76 @@
+
+
+// $len of a stencil instance member -- C116 (audit finding F-F5).
+//
+// `$len(Inst.member)` of a stencil member was refused: `$len(Q.L)` with
+// `list .L` -> `E4037: $len does not support float`, likewise a string
+// member.  `llGetListLength(Q.L)` and `$len(Q.L + [1])` work, and `$len(.L)`
+// works inside the stencil.  The member reference is resolved before $len looks
+// at its type now, so a list, a string and a struct-array member all work.
+NAME:	F-F5 $len of a stencil list member
+INPUT:
+	$stencil Box(integer .w) {
+	    list .L;
+	    string .s = "abc";
+	}
+	Box(Q, 3);
+	default {
+	    state_entry() {
+	        Q.L = [1, 2];
+	        llOwnerSay((string)$len(Q.L));
+	    }
+	}
+RESULT:
+	2
+
+NAME:	F-F5 $len of a stencil string member
+INPUT:
+	$stencil Box(integer .w) {
+	    list .L;
+	    string .s = "abc";
+	}
+	Box(Q, 3);
+	default {
+	    state_entry() {
+	        Q.L = [1, 2];
+	        llOwnerSay((string)$len(Q.s));
+	    }
+	}
+RESULT:
+	3
+
+NAME:	F-F5 $len of a stencil struct-array member counts entries
+INPUT:
+	$struct P {
+	  Name string
+	  N integer
+	}
+	$stencil Box(integer .w) {
+	    $struct P [] .arr;
+	}
+	Box(Q, 3);
+	default {
+	    state_entry() {
+	        Q.arr += $struct P{Name: "a", N: 1};
+	        Q.arr += $struct P{Name: "b", N: 2};
+	        llOwnerSay((string)$len(Q.arr));
+	    }
+	}
+RESULT:
+	2
+
+NAME:	F-F5 $len of a stencil member inside the stencil's own function
+INPUT:
+	$stencil Box(integer .w) {
+	    list .L;
+	    integer .Count() { return $len(.L); }
+	}
+	Box(Q, 3);
+	default {
+	    state_entry() {
+	        Q.L = [1, 2, 3];
+	        llOwnerSay((string)Q.Count());
+	    }
+	}
+RESULT:
+	3

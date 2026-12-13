@@ -379,7 +379,8 @@ func (s *Script) ExpandLen() {
 				// LSL at all; it must fold to exactly what llChar folds to, so
 				// use the same code-point encoding here (string(rune(n)) --
 				// which yields U+FFFD for surrogates and out-of-range values,
-				// matching SL -- and the empty string for 0).
+				// matching SL, and for the noncharacters 0xFFFE and 0xFFFF --
+				// and the empty string for 0).
 				//
 				// It used to pack N's BYTES big-endian instead, so it agreed
 				// with llChar only for N < 128: $char(233) emitted the lone
@@ -388,7 +389,7 @@ func (s *Script) ExpandLen() {
 				// garbage -- where llChar(0x20AC) is the euro sign.
 				var sc string
 				if ic.Val != 0 {
-					sc = string(rune(ic.Val))
+					sc = llCharString(int(ic.Val))
 				}
 				// StringConstant.Val holds the ESCAPED SOURCE FORM -- that is
 				// why the lexer stores \" and \\ rather than raw bytes.  This
@@ -912,6 +913,9 @@ func mkIndexLV(yy yySymType, src *Source) *LValue {
 // its own value.
 func hoistSliceIndexTemp(block *Block, anchor Statement, sl *Slice, idx Expression) {
 	src := declareIndexTemp(block, anchor, sl.yy, idx)
+	if sl.Start == idx && sl.Stop == idx {
+		sl.HoistedIndex = true
+	}
 	if sl.Start == idx {
 		sl.Start = mkIndexLV(sl.yy, src)
 	}
@@ -929,6 +933,9 @@ func hoistSliceIndexTemp(block *Block, anchor Statement, sl *Slice, idx Expressi
 // Stop and before llInsertString's position argument.
 func hoistSliceIndexInline(block *Block, anchor Statement, sl *Slice, idx Expression) {
 	src := declareTempBefore(block, anchor, sl.yy, INTEGER, nil)
+	if sl.Start == idx && sl.Stop == idx {
+		sl.HoistedIndex = true
+	}
 	assign := &CompoundExpression{
 		yy: sl.yy,
 		Expr: &Binop{

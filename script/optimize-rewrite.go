@@ -1460,15 +1460,7 @@ func foldConstCall(call *Call) bool {
 			// SL returns the empty string, not a 1-char NUL string.
 			return foldToString(call, "")
 		}
-		if n == 0xFFFE || n == 0xFFFF {
-			// SL folds these two to U+FFFD, as it does surrogates and
-			// out-of-range values; Go's string(rune(n)) passes them
-			// through, which would have made this fold a miscompile.
-			// Only these two -- U+FDD0 and U+1FFFF come back unchanged
-			// (measured in-world 2026-08-12).
-			return foldToString(call, "�")
-		}
-		return foldToString(call, string(rune(n)))
+		return foldToString(call, llCharString(n))
 	case "llOrd":
 		if len(call.Parameters) != 2 {
 			return false
@@ -1488,6 +1480,22 @@ func foldConstCall(call *Call) bool {
 		return Replace(call, mkInt(call, int32(runes[pos])))
 	}
 	return false
+}
+
+// llCharString is what SL's llChar(n) returns for a nonzero n: the character
+// with code point n, or U+FFFD for a surrogate, a value past U+10FFFF, a
+// negative one, and for the noncharacters 0xFFFE and 0xFFFF.  Go's
+// string(rune(n)) gives U+FFFD for the first three by itself but passes 0xFFFE
+// and 0xFFFF through, which would make the fold a miscompile.  Only those two
+// -- U+FDD0 and U+1FFFF come back unchanged (measured in-world 2026-08-12).
+//
+// llChar's fold and $char's both go through here, so the two cannot disagree
+// (C117).  The caller handles 0, which SL answers with the empty string.
+func llCharString(n int) string {
+	if n == 0xFFFE || n == 0xFFFF {
+		return "\uFFFD"
+	}
+	return string(rune(n))
 }
 
 // foldConstSlice implements the constant-list/string slicing folds

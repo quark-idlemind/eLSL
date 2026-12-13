@@ -1,0 +1,96 @@
+// Struct field assignment converts string and key like a literal -- C114
+// (audit finding F-F3).
+//
+// A struct FIELD ASSIGNMENT used not to convert between string and key; a struct
+// LITERAL does.  All four runs agree with each other; the lowering is what is
+// wrong:
+//
+//     p.Id = s;       string into a key field     stored entry type 3, want 4
+//     p.Name = k;     key into a string field     stored entry type 4, want 3
+//
+// and `$find(arr, Id: k)` then misses an element whose Id was assigned from a
+// string.  The README's caveat covers only global literals.
+NAME:	F-F3 assigning a string to a key field stores a key
+INPUT:
+	$struct P {
+	  Name string
+	  Id key
+	}
+	default {
+	    state_entry() {
+	        string s = $no_fold("a2e76fcd-9360-4f6d-a924-000000000001");
+	        $struct P p;
+	        p.Id = s;
+	        list l = p;
+	        llOwnerSay((string)llGetListEntryType(l, 1));
+	    }
+	}
+RESULT:
+	4
+
+NAME:	F-F3 assigning a key to a string field stores a string
+INPUT:
+	$struct P {
+	  Name string
+	  Id key
+	}
+	default {
+	    state_entry() {
+	        key k = (key)$no_fold("a2e76fcd-9360-4f6d-a924-000000000001");
+	        $struct P p;
+	        p.Name = k;
+	        list l = p;
+	        llOwnerSay((string)llGetListEntryType(l, 0));
+	    }
+	}
+RESULT:
+	3
+
+NAME:	F-F3 $find by key finds a key field that was assigned from a string
+INPUT:
+	$struct P {
+	  Name string
+	  Id key
+	}
+	default {
+	    state_entry() {
+	        string s = $no_fold("a2e76fcd-9360-4f6d-a924-000000000001");
+	        key k = (key)s;
+	        $struct P []arr;
+	        arr += $struct P{ Name: "n", Id: k };
+	        arr[0].Id = s;
+	        integer ix;
+	        $struct P *e;
+	        ix, e = $find(arr, Id: k);
+	        llOwnerSay((string)ix);
+	    }
+	}
+RESULT:
+	0
+
+// The same through an array element, a string literal, and a compound
+// assignment; each stored entry has the field's declared type.
+NAME:	F-F3 key and string field writes through an array element, a literal and +=
+INPUT:
+	$struct P {
+	  Name string
+	  Id key
+	}
+	default {
+	    state_entry() {
+	        key k = (key)$no_fold("a2e76fcd-9360-4f6d-a924-000000000001");
+	        string s = $no_fold("x");
+	        $struct P []arr;
+	        arr += $struct P{ Name: "n", Id: k };
+	        arr[0].Id = "a2e76fcd-9360-4f6d-a924-000000000002";
+	        arr[0].Name = k;
+	        $struct P p;
+	        p.Name += k;
+	        p.Id = s;
+	        list l = arr[0];
+	        list m = p;
+	        llOwnerSay((string)llGetListEntryType(l, 0) + (string)llGetListEntryType(l, 1) + (string)llGetListEntryType(m, 0) + (string)llGetListEntryType(m, 1));
+	    }
+	}
+RESULT:
+	3434
