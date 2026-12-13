@@ -298,68 +298,6 @@ SKIP:	K2 llListSort ascending puts a NaN first
 // elslsim; llAxes2Rot of zero axes and llRotBetween of opposite vectors
 // differ; and llRot2Axis/llRot2Angle differ in the last printed digit.
 // repro/B/repro-7.elsl, repro/B/f3.elsl; the values are measured 2026-12-13.
-NAME:	K2 llRot2Fwd, llRot2Left, llRot2Up and llRot2Axis of a non-unit rotation
-INPUT:
-	default {
-	    state_entry() {
-	        rotation r = <$no_fold(1.0), 2, 3, 4>;
-	        llOwnerSay((string)llRot2Fwd(r));
-	        llOwnerSay((string)llRot2Left(r));
-	        llOwnerSay((string)llRot2Up(r));
-	        llOwnerSay((string)llRot2Axis(r));
-	    }
-	}
-RESULT:
-	<0.13333, 0.93333, -0.33333>
-	<-0.66667, 0.33333, 0.66667>
-	<0.73333, 0.13333, 0.66667>
-	<0.26726, 0.53452, 0.80178>
-SKIP:	K2 llRot2Fwd, llRot2Left, llRot2Up and llRot2Axis of a non-unit rotation
-
-NAME:	K2 llRot2Angle of minus identity and llAngleBetween of a zero rotation
-INPUT:
-	default {
-	    state_entry() {
-	        float z = $no_fold(0.0);
-	        llOwnerSay((string)llRot2Angle(<z, z, z, -1>));
-	        llOwnerSay((string)llAngleBetween(<z, z, z, z>, <z, z, z, 1>));
-	    }
-	}
-RESULT:
-	0.000000
-	0.000000
-SKIP:	K2 llRot2Angle of minus identity and llAngleBetween of a zero rotation
-
-NAME:	K2 llAxes2Rot of zero axes and llRotBetween of opposite vectors
-INPUT:
-	default {
-	    state_entry() {
-	        vector z = <$no_fold(0.0), 0, 0>;
-	        llOwnerSay((string)llAxes2Rot(z, z, z));
-	        llOwnerSay((string)llRotBetween(<0, 0, 1> + z, <0, 0, -1> + z));
-	        llOwnerSay((string)llRotBetween(<0, 1, 0> + z, <0, -1, 0> + z));
-	    }
-	}
-RESULT:
-	<1.00000, 0.00000, 0.00000, 0.00000>
-	<1.00000, 0.00000, 0.00000, 0.00000>
-	<1.00000, 0.00000, 0.00000, 0.00000>
-SKIP:	K2 llAxes2Rot of zero axes and llRotBetween of opposite vectors
-
-NAME:	K2 llRot2Axis and llRot2Angle agree with SL in the last digit
-INPUT:
-	default {
-	    state_entry() {
-	        rotation q = llEuler2Rot(<$no_fold(0.3), 0.5, 0.7>);
-	        vector ax = llRot2Axis(q);
-	        llOwnerSay((string)(ax.z * 1000000.0));
-	        llOwnerSay((string)(llRot2Angle(q) * 1000000.0));
-	    }
-	}
-RESULT:
-	787513.000000
-	958798.400000
-SKIP:	K2 llRot2Axis and llRot2Angle agree with SL in the last digit
 
 // Linkset data return codes: rewriting an existing key with the same value
 // returns 5 (LINKSETDATA_NOUPDATE) in SL and 0 in elslsim, the protected form

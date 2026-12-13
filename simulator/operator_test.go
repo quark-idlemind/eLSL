@@ -3019,12 +3019,12 @@ func TestParseStringKeepNulls_emptySep(t *testing.T) {
 // -- llRot2Angle s < -1 branch ------------------------------------------------
 
 func TestRot2Angle_negClamped(t *testing.T) {
-	// s = -2.0 -> clamped to -1 -> angle = 2*acos(-1) = 2*pi ~ 6.28
+	// s = -2.0 is normalised to <0,0,0,-1>, whose angle is 0 in SL (D72: the
+	// angle is kept in [0, pi], so 2*acos(-1) = 2*pi becomes 2*pi - 2*pi).
 	src := `default { state_entry() {
 		rotation r = <0.0, 0.0, 0.0, -2.0>;
 		float a = llRot2Angle(r);
-		// 2*pi ~ 6.28
-		if (a > 6.0) llOwnerSay("ok");
+		if (a == 0.0) llOwnerSay("ok");
 		else llOwnerSay("bad:" + (string)a);
 	} }`
 	got := runScript(t, src)
