@@ -282,16 +282,6 @@ SKIP:	K2 llListSort ascending puts a NaN first
 // llToUpper of y-diaeresis and micro sign: SL upper-cases the first (U+0178)
 // and leaves the micro sign alone; elslsim maps it to a Greek capital MU.
 // elslc leaves the call for run time, so the compiler is fine.
-NAME:	K2 llToUpper leaves the micro sign alone
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay(llToUpper($no_fold("ÿµ")));
-	    }
-	}
-RESULT:
-	Ÿµ
-SKIP:	K2 llToUpper leaves the micro sign alone
 
 // JSON: llJson2List("") has no elements in SL, one in elslsim;
 // llJsonSetValue("", ["a"], "1") is {"a":1} in SL and invalid in elslsim;

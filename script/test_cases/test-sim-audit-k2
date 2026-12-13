@@ -83,3 +83,14 @@ INPUT:
 	}
 RESULT:
 	1,3,5,7
+
+// D69: llToUpper leaves the micro sign alone (SL case tables: simulator/lsl/casemap.go).
+NAME:	K2 llToUpper leaves the micro sign alone
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llToUpper($no_fold("ÿµ")));
+	    }
+	}
+RESULT:
+	Ÿµ
