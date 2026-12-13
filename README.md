@@ -1061,6 +1061,13 @@ an expression) is a compile error, since its definition is not emitted.
 equally a mutually recursive pair or any longer cycle -- `f` calls `g` calls
 `f`.  The message says which of the two it found.
 
+Every such refusal names its own cause and the rewrite that fits it.  A
+value-returning `$inline` with no `return` statement at all says so -- the
+missing-return error the function would otherwise get, which comes too late for
+a definition that is never emitted.  A call in a position the inliner has no
+rule for, such as inside `$no_fold(...)`, is reported as an unsupported call
+site: assign the call to a variable in a statement of its own and use that.
+
 A `$inline` whose body reduces to a single expression can be expanded anywhere,
 including in a loop condition or a `for` init or post clause -- the expression
 is substituted where the call stood, so it is re-evaluated exactly as the call

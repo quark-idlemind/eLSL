@@ -229,3 +229,22 @@ OUTPUT:
 	        llOwnerSay((string)g);
 	    }
 	}
+
+// A caller local that shadows a global the body reads is normally renamed out
+// of the way; a $reference'd one cannot be, so the inline is refused, and the
+// refusal says that rather than blaming evaluation order (the catch-all used to
+// claim every cause it had no arm for).  The asserted text is disjoint from the
+// NAME.
+NAME:	a pinned local shadowing the callee's global blocks the inline
+INPUT:
+	integer g = 5;
+	$inline integer rd() { return g; }
+	default {
+	    state_entry() {
+	        integer g = $no_fold(1);
+	        $reference(g);
+	        llOwnerSay((string)(rd() + g));
+	    }
+	}
+ERROR:
+	cannot be renamed out of the way because it is $reference'd

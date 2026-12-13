@@ -279,7 +279,9 @@ correct test.  (Written down here because I hit it after writing the rule above.
 
 Skipped cases are useful for a test written against a FILED BUT UNFIXED behaviour --
 it asserts what the compiler should do, is held inert until someone starts the fix,
-and needs only its `SKIP:` line deleted to become live.  See `test-pending-fixes`.
+and needs only its `SKIP:` line deleted to become live.  Park it in the test file for
+its area, with a comment saying what it waits for; when the fix lands, delete the
+`SKIP:` line and say FIXED in that comment.
 
 ### NOPARSE:
 
