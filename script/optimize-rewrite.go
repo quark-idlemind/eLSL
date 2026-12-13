@@ -1160,6 +1160,18 @@ func (s *Script) CheckStandardCoercions() {
 	})
 }
 
+// trigFoldLimit is the size of argument from which llSin, llCos and llTan
+// are not folded.  SL computes them as the x87 fsin, fcos and fptan
+// instructions do, measured 2026-12-13 against the instructions themselves
+// (LOCAL/explore/euler-dataset/probe2/t9.py): an argument of 2^63 or more
+// comes back unchanged (llSin(1e20) is 1e20), and below that the
+// instructions reduce the argument against a 66-bit pi, which stops giving
+// the true sine at about 1e9.  Across 400,000 random arguments the folded
+// value and the instructions' never differed below 1e9; the limit leaves a
+// decade of margin.  lslmath does not model the instructions, so a larger
+// argument is left for SL to evaluate.
+const trigFoldLimit = 1e8
+
 // foldConstCall implements the constant-folding rules previously in
 // OptimizeCalls.  Returns true if the call site was replaced with its
 // computed value.  Only fires when every relevant argument is a
@@ -1219,19 +1231,19 @@ func foldConstCall(call *Call) bool {
 		return replaceFloatFold(call, math.Sqrt(f))
 	case "llSin":
 		f, ok := getConstFloat(call.Parameters[0])
-		if !ok {
+		if !ok || math.Abs(f) >= trigFoldLimit {
 			return false
 		}
 		return replaceFloat32Fold(call, lslmath.LLSin(float32(f)))
 	case "llCos":
 		f, ok := getConstFloat(call.Parameters[0])
-		if !ok {
+		if !ok || math.Abs(f) >= trigFoldLimit {
 			return false
 		}
 		return replaceFloat32Fold(call, lslmath.LLCos(float32(f)))
 	case "llTan":
 		f, ok := getConstFloat(call.Parameters[0])
-		if !ok {
+		if !ok || math.Abs(f) >= trigFoldLimit {
 			return false
 		}
 		return replaceFloat32Fold(call, lslmath.LLTan(float32(f)))

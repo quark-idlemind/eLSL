@@ -46,7 +46,7 @@ Status values:
 | llCollisionSound | Stub | No-op; collisions not modeled (G13) |
 | llCollisionSprite | Stub | No-op; collisions not modeled (G13) |
 | llComputeHash | Implemented | md5/md5_sha1/sha1/sha224/sha256/sha384/sha512 hex; in-world validated |
-| llCos | Implemented | |
+| llCos | Partial | WRONG for an argument of size 1e9 or more: SL computes it as the x87 fcos instruction does, which returns the argument itself from 2^63 (llSin(1e20) is 1e20) and drifts from the true value from about 1e9; the simulator gives the true value. elslc does not fold it for 1e8 or more, so compiled scripts are right in SL. In-world validated below 1e9 |
 | llCreateCharacter | Stub | No-op; no navmesh (G21) |
 | llCreateKeyValue | Implemented | Experience KV store via dataserver; "1" or 0
 XP_ERROR (G22) |
@@ -481,7 +481,7 @@ XP_ERROR (G22) |
 | llSetVelocity | Implemented | Stores the velocity (G18) |
 | llShout | Implemented | 100m broadcast; channel 0 goes to stdout |
 | llSignRSA | Implemented | PKCS#1 v1.5 base64 sig; key passed in PEM; in-world validated |
-| llSin | Implemented | |
+| llSin | Partial | WRONG for an argument of size 1e9 or more: SL computes it as the x87 fsin instruction does, which returns the argument itself from 2^63 (llSin(1e20) is 1e20) and drifts from the true value from about 1e9; the simulator gives the true value. elslc does not fold it for 1e8 or more, so compiled scripts are right in SL. In-world validated below 1e9; llSin(-0.0) is 0.0 |
 | llSitOnLink | Implemented | Seats a present avatar on a link; TRUE on success (G12) |
 | llSitTarget | Implemented | Stores the prim's sit target (G12) |
 | llSleep | Implemented | Advances the virtual clock (real sleep in async world mode) |
@@ -503,7 +503,7 @@ XP_ERROR (G22) |
 | llSubStringIndex | Implemented | |
 | llTakeCamera | Stub | No-op (G16) |
 | llTakeControls | Stub | No-op; no control input source (G16) |
-| llTan | Implemented | |
+| llTan | Partial | WRONG for an argument of size 1e9 or more: SL computes it as the x87 fptan instruction does, which returns the argument itself from 2^63 (llSin(1e20) is 1e20) and drifts from the true value from about 1e9; the simulator gives the true value. elslc does not fold it for 1e8 or more, so compiled scripts are right in SL. In-world validated below 1e9; llTan(-0.0) is 0.0 |
 | llTarget | Implemented | Registers a position target; at_target fired each clock tick (G18) |
 | llTargetOmega | Implemented | Stores PRIM_OMEGA [axis, spinrate, gain]; in-world validated |
 | llTargetRemove | Implemented | Removes a position target (G18) |

@@ -49,7 +49,10 @@ func LLLog10(x float32) float32 {
 // sign, as IEEE says: llAtan2(-1e-38, 1e30) and llPow(-1e-30, 3.0) are -0.0.
 // The rule is about a -0 ARGUMENT only.
 
-// LLSin is llSin.
+// LLSin is llSin for arguments below 2^63 in size.  Beyond that SL, which
+// behaves like the x87 fsin instruction, returns the argument itself, and
+// from about 1e9 on its argument reduction is no longer exact; this does not
+// model either.
 func LLSin(x float32) float32 {
 	if x == 0 {
 		return 0 // +0 for -0, see above
@@ -57,10 +60,10 @@ func LLSin(x float32) float32 {
 	return float32(math.Sin(float64(x)))
 }
 
-// LLCos is llCos.
+// LLCos is llCos, with the same limits as LLSin.
 func LLCos(x float32) float32 { return float32(math.Cos(float64(x))) }
 
-// LLTan is llTan.
+// LLTan is llTan, with the same limits as LLSin.
 func LLTan(x float32) float32 {
 	if x == 0 {
 		return 0 // +0 for -0, see above
