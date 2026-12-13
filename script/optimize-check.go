@@ -173,6 +173,14 @@ func (s *Script) BasicChecks() {
 			}
 			if t.Source == nil {
 				src := t.yy.Lookup(t.Name)
+				// The name in a local's own initializer is resolved before
+				// the local is in scope (C106), so an x in `integer x = x;`
+				// that found no outer x at parse time has nothing to bind
+				// to: SL says "Name not defined within scope".  Looked up
+				// late, the name now finds the declaration it sits in.
+				if src != nil && inOwnDecl(chain, src) {
+					src = nil
+				}
 				if src != nil && src.Node != nil {
 					// Late bind of a forward reference.  Mirror newLValue's
 					// parse-time kind rules: only a variable may bind.  A
@@ -1559,3 +1567,19 @@ func (s *Script) ElideEmptyWarnBranches() {
 
 // arm64 review probe: unlike E1037, this case is different.
 // I expect an error (E1037) will be reported here.
+
+// inOwnDecl reports whether the declaration src names is one of the ancestors
+// in chain -- that is, whether a reference with that chain stands inside the
+// initializer of the very variable it would bind to.
+func inOwnDecl(chain []Node, src *Source) bool {
+	vd, ok := src.Node.(*VariableDecl)
+	if !ok {
+		return false
+	}
+	for _, anc := range chain {
+		if anc == Node(vd) {
+			return true
+		}
+	}
+	return false
+}

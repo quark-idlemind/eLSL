@@ -213,6 +213,18 @@ func (s *Sim) execBlock(b *script.Block, env *Env) {
 
 		if caught {
 			if idx, found := labelIdx[jumpLabel]; found {
+				// The block's own declarations at or after the label are out
+				// of scope again until they re-run: a name there means the
+				// outer variable, and `integer x = x + 1;` re-executed must
+				// read the OUTER x again, not the value its last pass left
+				// in this scope (C106).
+				for _, st := range stmts[idx:] {
+					if d, ok := unwrapStmt(st); ok {
+						if vd, ok := d.(*script.VariableDecl); ok {
+							env.Forget(vd.Name)
+						}
+					}
+				}
 				i = idx // re-execute from label (or enter braceless body at label)
 				if l, ok := unwrapStmt(stmts[idx]); !ok || l == nil {
 					jumpInto = jumpLabel

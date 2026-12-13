@@ -576,6 +576,52 @@ must not.  Note the smallest case is pinned by OUTPUT and deliberately has no
 RESULT: without the guard it compiles to an endless loop, and a regression must
 fail rather than hang.
 
+### The parameter remap rewrites the callee's body, never the caller's arguments (C111)
+
+The same overlay tags meet a second inline of the same callee WITHOUT a cycle
+when one call is an argument of another: `h(P, h(Q, R, 0), nx())`.  The inner
+call is substituted first, leaving `a * 10 + b` whose `a` and `b` are LValues
+tagged with `h`'s parameters.  The outer call then needs temps (a later
+argument has a side effect), and the temp initializers ARE the argument
+expressions -- `integer __v_00002_b = <a * 10 + b>;` -- prepended to the outer
+body.  The remap walk that rebinds `h`'s parameters to this call's temps ran
+over the whole body, temps included, so it matched the inner copy's tags too
+and emitted `integer __v_00002_b = __v_00001_a * 10 + __v_00002_b;`: the inner
+call reading the outer call's temps, and `b` initialised from itself, which SL
+refuses with and without `--noopt`.
+
+Guard: `autoInlineOne` walks only `body.Statements[len(decls):]`, the callee's
+own statements, when it remaps parameters.  An argument is the caller's
+expression, already bound in the caller's terms; nothing the callee's
+parameter list means can apply inside it.  What would break it: prepending the
+temps somewhere other than the front, or building a temp whose initializer is
+not exactly the argument.  Regressions: the three `C-F3` cases in
+`test-inline-arg-effects` ($inline, auto-inline, and a body reading a global).
+
+### Each inlined copy owns its locals (C107)
+
+`Clone` copies a `*VariableDecl`'s and an `*LValue`'s `Source` pointer
+verbatim, so every inlined copy of a callee used to share ONE `Source` per local
+with every other copy and with the callee itself.  Every pass that tracks
+variables keys on the `Source` (or its `Uid`), so the copies aliased: `-P
+merge-vars` merged the second copy's `t` into a `__ZZ` slot and renamed every
+LValue bound to that `Source` -- the first copy's uses included -- while the
+first copy's declaration kept its name: `__ZZ0 = t; integer t = __ZZ0 + 7;
+++__ZZ0;`, 4 for 11.  Read/write counts were the sum over all copies, too, which
+blocked copy propagation inside each one.
+
+Guard: `freshenInlineLocals` (optimize-inline-locals.go), called on the clone
+in `autoInlineOne`, registers each cloned local under a new `Source` in a fresh
+scope minted under the original one (the scope exists only to give the new
+`Source` a distinct `Uid`; no node's `yy.scope` points at it, so a lookup by
+name from inside the copy finds what it found before), and rebinds the clone's
+LValues to it.  Parameters are not freshened: they are rebound to temps or
+substituted by the remap.  What would break it: a pass that clones a body
+holding local declarations some other way -- the same aliasing returns unless
+it freshens too (stamped stencils already do, see `stampStencil`).
+Regression: the `E-F3` case in `test-merge-vars-inline`; the copy propagation
+it unblocked shows in `test-result-autoinline-duplabel`.
+
 ### Inline argument side effects, snapshots, and hoist order (2026-06 review fixes)
 
 Three related `autoInlineOne` invariants, all violated by the original code and
@@ -2303,6 +2349,40 @@ side-effecting init that originally ran after the candidate.  Regressions:
 `test-result-reorder-sep-blocked` (both cases); the earlier
 `test-result-reorder-sep-dep` covers the separated-vs-separated ordering fixed
 in the 2026-06-09 review.
+
+### A local's initializer is bound before the local exists (C106)
+
+In SL `integer x = x + 1;` reads the OUTER x -- a global, a parameter or an
+enclosing block's local -- and with none it is "Name not defined within
+scope".  The grammar used to add the name in a mid-rule action BEFORE parsing
+the initializer, so the initializer's x bound to the local itself.  Every pass
+then reasoned correctly about the wrong program: the global looked unread and
+was deleted, shrink-names emitted `integer l = l + 1;`, auto-inline dropped
+the parameter, merge-vars reused the parameter's slot for `a = a + 1`.  The
+fix is at the root: the `declaration` rule calls `addIdentifier` in its final
+action, after the initializer.  Three places then had to agree with it:
+
+- **Late binding.**  A reference left unbound at parse time is looked up again
+  in `BasicChecks`, and by then the lookup finds the declaration it sits in.
+  `inOwnDecl` refuses that bind, so `integer q = q + 1;` with no outer q is
+  E1005, as in SL.
+- **Simulator.**  Evaluating the initializer before `Define` was already right
+  on the first pass, but a jump back above the declaration re-ran it against
+  the value the previous pass left in the block's scope.  `execBlock` now
+  `Forget`s the block's own declarations at or after the label on a jump, so
+  the names mean the outer variables again until they re-run.
+- **ReorderDecls.**  Its dependency edges are by `Source`, which cannot see
+  NAME capture: hoisting `integer x = x + 1;` above `integer y = x;` (both
+  reading the global x) makes y's x the local.  An initializer that reads an
+  outer variable whose name a header local takes now pins that local below it,
+  and neither is separated -- a separated init runs after the whole header,
+  where every header name is in scope, so `x = x + 1;` would read the local.
+
+The passes that rename or merge locals (shrink-names, merge-vars, auto-inline's
+alpha renaming) work by `Source` and needed nothing once the binding was
+right.  What would break it: any pass that MOVES an initializer below its own
+declaration or below another local of a name it reads, judged only by
+`Source`.  Regressions: `test-scope-initializer`.
 
 ### MergeVars and ReorderDecls run last, and the three constraints that fix it there (T20)
 

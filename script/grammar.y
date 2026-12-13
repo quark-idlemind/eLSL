@@ -2478,14 +2478,18 @@ declaration
 			Type: $1,
 			Name: $2,
 		}
-
-		yyDollar[1].addIdentifier($1, $2, $<variabledecl>$)
 	}
 	'=' expression
 	{
 		yyDollar[3].lex = yyDollar[1].lex
 		setScope(&yyVAL,yylex, yyDollar)
 		$<variabledecl>3.Value = $5
+		// The name enters scope only AFTER its initializer is parsed: in SL
+		// `integer x = x + 1;` reads the OUTER x (a global, a parameter or an
+		// enclosing block's local), and a name with no outer binding is
+		// "Name not defined within scope".  Adding it in the mid-rule action
+		// above bound the initializer's x to the local being declared (C106).
+		yyDollar[1].addIdentifier($1, $2, $<variabledecl>3)
 		$$ = append($$, $<variabledecl>3)
 	}
 	;

@@ -143,112 +143,6 @@
 // leaves `integer p = p + 1;`), and -P merge-vars (reuses a parameter's slot,
 // so SL printed `6 100` for `6 8` -- found in a link_message handler, and
 // reproduced here in a plain function with parameters, the smaller shape).
-NAME:	E-F1 a local initializer reads the global of the same name
-INPUT:
-	integer x = 10;
-	default {
-	    state_entry() {
-	        integer x = x + 1;
-	        llOwnerSay((string)x);
-	    }
-	}
-RESULT:
-	11
-SKIP:	E-F1 a local initializer reads the global of the same name
-
-NAME:	E-F1 an inner local initializer reads the outer local of the same name
-INPUT:
-	default {
-	    state_entry() {
-	        integer x = $no_fold(10);
-	        {
-	            integer x = x * 2;
-	            llOwnerSay((string)x);
-	        }
-	    }
-	}
-RESULT:
-	20
-SKIP:	E-F1 an inner local initializer reads the outer local of the same name
-
-NAME:	E-F1 an inner string initializer reads the outer string of the same name
-INPUT:
-	default {
-	    state_entry() {
-	        string x = $no_fold("abc");
-	        {
-	            string x = x + "d";
-	            llOwnerSay(x);
-	        }
-	    }
-	}
-RESULT:
-	abcd
-SKIP:	E-F1 an inner string initializer reads the outer string of the same name
-
-NAME:	E-F1 shrink-names keeps a shadowing initializer reading the parameter
-INPUT:
-	#pragma shrink-names
-	integer shadowp(integer p) {
-	    {
-	        integer p = p + 1;
-	        p += $no_fold(0);
-	        llOwnerSay("inner " + (string)p);
-	    }
-	    return p;
-	}
-	default {
-	    state_entry() {
-	        llOwnerSay((string)shadowp(10));
-	    }
-	}
-RESULT:
-	inner 11
-	10
-SKIP:	E-F1 shrink-names keeps a shadowing initializer reading the parameter
-
-NAME:	E-F1 auto-inline keeps a shadowing initializer reading the parameter
-INPUT:
-	#pragma auto-inline
-	integer shadowp(integer p) {
-	    {
-	        integer p = p + 1;
-	        p += $no_fold(0);
-	        llOwnerSay("inner " + (string)p);
-	    }
-	    return p;
-	}
-	default {
-	    state_entry() {
-	        llOwnerSay((string)shadowp(10));
-	    }
-	}
-RESULT:
-	inner 11
-	10
-SKIP:	E-F1 auto-inline keeps a shadowing initializer reading the parameter
-
-NAME:	E-F1 merge-vars keeps a shadowing initializer reading the global
-INPUT:
-	#pragma merge-vars
-	integer g = 7;
-	f(integer sender, integer num) {
-	    integer sender2 = sender;
-	    sender = 99;
-	    llOwnerSay((string)sender2 + " " + (string)sender);
-	    integer g = g + 1;
-	    llOwnerSay((string)g);
-	}
-	default {
-	    state_entry() {
-	        f($no_fold(6), $no_fold(5));
-	    }
-	}
-RESULT:
-	6 99
-	8
-SKIP:	E-F1 merge-vars keeps a shadowing initializer reading the global
-
 // ---------------------------------------------------------------------- E-F3
 //
 // -P merge-vars renames an inlined local's USES but not its DECLARATION.
@@ -257,26 +151,6 @@ SKIP:	E-F1 merge-vars keeps a shadowing initializer reading the global
 // the merged slot.  SL and the sim both print 4 for 11.  Needs a caller local
 // and an inline local of the same name, plus a later caller local named like
 // a global the inline body reads.
-NAME:	E-F3 merge-vars renames an inlined local's declaration with its uses
-INPUT:
-	#pragma merge-vars
-	integer a = 7;
-	$inline integer il2(integer p) { integer t = p + a; t += 1; return t; }
-	default {
-	    state_entry() {
-	        integer t = $no_fold(3);
-	        integer r2 = il2(t);
-	        llOwnerSay((string)r2 + " " + (string)t);
-	        integer a = $no_fold(50);
-	        integer r3 = il2(a);
-	        llOwnerSay((string)r3);
-	    }
-	}
-RESULT:
-	11 3
-	58
-SKIP:	E-F3 merge-vars renames an inlined local's declaration with its uses
-
 // ------------------------------------------------------------- E-F5 / F-F1
 //
 // A folded `return` expression is narrowed to float32; SL does NOT narrow a
@@ -316,58 +190,6 @@ SKIP:	E-F3 merge-vars renames an inlined local's declaration with its uses
 // call elsewhere in the same argument list.  The auto-inline and second
 // $inline shapes are repro/C/repro-6.elsl and repro-6i.elsl; their value is
 // the plain-function value, measured in SL.
-NAME:	C-F3 a nested $inline call beside a side-effecting argument
-INPUT:
-	integer N;
-	integer P;
-	integer Q;
-	integer R;
-	integer nx() { return ++N; }
-	$inline integer h(integer a, integer b, integer c) { return a * 10 + b; }
-	default {
-	    state_entry() {
-	        P = $no_fold(1);
-	        Q = $no_fold(2);
-	        R = $no_fold(3);
-	        integer r = h(P, h(Q, R, 0), nx());
-	        llOwnerSay((string)r);
-	    }
-	}
-RESULT:
-	33
-SKIP:	C-F3 a nested $inline call beside a side-effecting argument
-
-NAME:	C-F3 a nested auto-inlined call beside a side-effecting argument
-INPUT:
-	#pragma auto-inline
-	integer g0 = 1;
-	integer g2 = 3;
-	integer f0(integer p0, integer p1, integer p2) { return (1 & p1) + g0; }
-	integer f1() { g2 = 8; return 5; }
-	default {
-	    state_entry() {
-	        llOwnerSay((string)f0(g0, f0(g2, g2, $no_fold(0)), f1()));
-	    }
-	}
-RESULT:
-	1
-SKIP:	C-F3 a nested auto-inlined call beside a side-effecting argument
-
-NAME:	C-F3 a nested $inline call reading a global beside a side-effecting argument
-INPUT:
-	integer g0 = 1;
-	integer g2 = 3;
-	$inline integer f0(integer p0, integer p1, integer p2) { return (1 & p1) + g0; }
-	integer f1() { g2 = 8; return 5; }
-	default {
-	    state_entry() {
-	        llOwnerSay((string)f0(g0, f0(g2, g2, $no_fold(0)), f1()));
-	    }
-	}
-RESULT:
-	1
-SKIP:	C-F3 a nested $inline call reading a global beside a side-effecting argument
-
 // ------------------------------------------- a variable named like a constant
 //
 // A LOCAL named after a builtin constant -- `integer PI = ...;`, also TRUE and
