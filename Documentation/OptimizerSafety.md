@@ -3192,6 +3192,16 @@ whole script **unuploadable** (not merely slower).
 and must run after every elision pass, or the terminator is correctly
 identified as dead and swept back out.
 
+The appended return is sound only because it IS unreachable, and that
+rests on elslc's own check, `returns()` in `optimize-check.go`, having
+refused every function that can really fall off its end (E3006).  So
+`returns()` must never count a construct that can be skipped: a
+`while` or `for` body runs zero times when the condition starts false,
+so it counts only under a constant-true condition, and a loop body
+(`do` included) counts only if no `$break` -- a jump to the loop's own
+label -- leaves it.  Counting every loop body (G5.4) turned
+`while (x) { return 1; }` into a function that silently returned 0.
+
 ## 7. Testing — How to Catch These Bugs Before Merge
 
 ### 7.1 The RESULT test pattern

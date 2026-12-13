@@ -121,6 +121,7 @@ default {
   - [for Loop Simplification](#for-loop-simplification)
   - [$range -- Strided List Iteration](#range----strided-list-iteration)
   - [goto and Labels](#goto-and-labels)
+  - [Missing Returns](#missing-returns)
 - [Inline Functions](#inline-functions)
 - [Initialization Blocks](#initialization-blocks)
 - [String and List Slicing](#string-and-list-slicing)
@@ -917,6 +918,21 @@ enclosing block, never one nested inside a block it is not in.
 Labels the compiler mints for itself (`$break`, `$continue`, inlining) are named
 `L_00001`, `L_00002`, ... and skip any name the script already uses, so writing
 `@L_00001` yourself is safe.
+
+### Missing Returns
+
+A value-returning function that can reach its closing brace is refused with
+`E3006: f: missing return statement`.  elslc asks what can happen at RUNTIME,
+which is a little more generous than Second Life's purely syntactic "Not all
+code paths return a value" check: a function that ends in a `jump` back to an
+earlier label, a `do`-`while` whose body returns, or a `while (TRUE)` / `for`
+loop with a constant-true condition whose body returns is accepted, and elslc
+appends the unreachable `return 0;` (or the type's zero) that SL needs to see.
+A `while` or `for` loop with any other condition can run zero times, so a
+`return` inside it does not count -- `integer f(integer x) { while (x) { return
+1; } }` is refused, as SL refuses it -- and neither does a loop body that can
+`$break` out.  Under `--std` / `#pragma standard` the rule is SL's own and none
+of the extra shapes is accepted.
 
 ### State Changes
 

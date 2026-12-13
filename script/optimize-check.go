@@ -815,16 +815,57 @@ func returns(n Node) bool {
 		return false
 	case *If:
 		return returns(t.Body) && returns(t.Else)
-	case *While:
-		return returns(t.Body)
 	case *Do:
-		return returns(t.Body)
+		// A do-while body runs at least once, so a body that returns returns.
+		return returns(t.Body) && !loopBreaksOut(t.Body, t.Label)
+	case *While:
+		// A while body can run zero times: `while (x) { return 1; }` falls
+		// off the end when x is 0, so a return in the body is a return on
+		// every path only when the condition is a constant true and the body
+		// is therefore entered.  Counting every while (G5.4) let the x form
+		// through, and TerminateFallThroughFunctions then appended a `return
+		// 0;` the author never wrote.  (Second Life refuses both forms -- its
+		// check does not look at loops at all, see stmtTerminates -- and so
+		// does #pragma standard; this is the eLSL rule, which accepts only
+		// what cannot fall off the end at runtime.)
+		return loopCondAlwaysTrue(t.Expr) && returns(t.Body) && !loopBreaksOut(t.Body, t.Label)
+	case *For:
+		// As *While: the body runs only if the condition holds on entry.
+		return loopCondAlwaysTrue(t.Expr2) && returns(t.Body) && !loopBreaksOut(t.Body, t.Label)
 	case *AStatement:
 		return returns(t.Node)
-	case *For:
-		return returns(t.Body)
 	}
 	return false
+}
+
+// loopCondAlwaysTrue reports whether a while or for condition is a constant
+// true, so that the loop body is certain to run.  (LSL has no `for (;;)`: the
+// condition is required.)  A for condition may still be the one-element
+// ExprList the parser builds for a clause.
+func loopCondAlwaysTrue(cond Expression) bool {
+	if el, ok := cond.(*ExprList); ok {
+		return len(el.Exprs) == 1 && isTrue(el.Exprs[0])
+	}
+	return cond != nil && isTrue(cond)
+}
+
+// loopBreaksOut reports whether a loop body can leave the loop without
+// returning: FixBreaks has by now turned each $break into a jump to the loop's
+// Label, and returns() counts any jump as terminating its path -- right for a
+// backward jump, wrong for one that lands just past the loop and so falls off
+// the end of the function.
+func loopBreaksOut(body Node, label string) bool {
+	if label == "" || body == nil {
+		return false
+	}
+	found := false
+	body.Walk(SelfFirst, nil, func(n Node, _ []Node, _ int) bool {
+		if j, ok := n.(*Jump); ok && j.Name == label {
+			found = true
+		}
+		return !found
+	})
+	return found
 }
 
 func checkTypes(dst, src KeyWord) bool {
