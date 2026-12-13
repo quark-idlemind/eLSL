@@ -87,7 +87,7 @@ OUTPUT:
 	        if ("test" == llLinksetDataRead("mode")) {
 	            ++G1;
 	        }
-	        integer i = 0;
+	        integer i;
 	        while (i < 3) {
 	            G2 *= 2;
 	            ++i;

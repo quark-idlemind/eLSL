@@ -47,7 +47,7 @@ OUTPUT:
 	integer readModeTwice() {
 	    string m1 = llLinksetDataRead("mode");
 	    string m2 = llLinksetDataRead("mode");
-	    integer same = 0;
+	    integer same;
 	    if (m1 == m2) {
 	        same = 1;
 	    }
@@ -57,14 +57,14 @@ OUTPUT:
 
 	default {
 	    state_entry() {
-	        vector __v_00001;
+	        vector __v_00001 = <0, 0, 0>;
 	        {
 	            vector p = llGetPos();
 	            vector s = llGetScale();
 	            __v_00001 = p + s;
 	        }
 	        vector v1 = __v_00001;
-	        vector __v_00002;
+	        vector __v_00002 = <0, 0, 0>;
 	        {
 	            vector p = llGetPos();
 	            vector s = llGetScale();

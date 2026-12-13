@@ -1114,11 +1114,14 @@ func (ctx *cilCostCtx) varDeclCost(vd *VariableDecl) int {
 			// bytes per declaration and not six (C90).
 			return 1 + ctx.storeSrc(vd.Source)
 		case VECTOR:
-			// ldc.r8 x3 (27) + call CreateVector (5) + stloc.N
-			return 9*3 + 5 + ctx.storeSrc(vd.Source)
+			// A bare vector local costs MORE than `= <0, 0, 0>`: measured
+			// live 2026-12-12 at +10 a declaration (migrating, non-migrating
+			// and event bodies alike), so the literal's cost plus 10.
+			// CanonicalZeroInits emits the literal for that reason.
+			return 9*3 + 5 + 10 + ctx.storeSrc(vd.Source)
 		case QUATERNION:
-			// ldc.r8 x4 (36) + call CreateQuaternion (5) + stloc.N
-			return 9*4 + 5 + ctx.storeSrc(vd.Source)
+			// Likewise +12 over `= <0, 0, 0, 1>` (measured 2026-12-12).
+			return 9*4 + 5 + 12 + ctx.storeSrc(vd.Source)
 		case LIST:
 			// newobj ArrayList (5) + stloc.N
 			return 5 + ctx.storeSrc(vd.Source)

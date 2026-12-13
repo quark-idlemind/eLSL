@@ -148,7 +148,7 @@ INPUT:
 	}
 OUTPUT:
 	integer nested(integer a, integer b) {
-		integer r = 0;
+		integer r;
 		if (a) {
 			if (b) {
 				r = 1;

@@ -48,8 +48,8 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer i = 0;
-	        integer sum = 0;
+	        integer i;
+	        integer sum;
 	        while (i < 5) {
 	            sum = sum + i;
 	            ++i;
@@ -198,7 +198,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 
 	integer bump() {
 	    ++G;
@@ -356,8 +356,8 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer i = 0;
-	        integer acc = 0;
+	        integer i;
+	        integer acc;
 	        while (i < 8) {
 	            acc = acc | (1 << i);
 	            ++i;
@@ -387,7 +387,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	inc() {
 	    ++G;
@@ -499,7 +499,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        list l = [];
-	        integer i = 0;
+	        integer i;
 	        while (i < 4) {
 	            l += i * i;
 	            ++i;
@@ -788,7 +788,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer i = 1;
-	        integer loop_sum = 0;
+	        integer loop_sum;
 	        while (i <= 5) {
 	            loop_sum += i * i;
 	            ++i;
@@ -817,7 +817,7 @@ INPUT:
 		llOwnerSay((string)G);
 	}}
 OUTPUT:
-	integer G = 0;
+	integer G;
 	
 	integer next() {
 	    ++G;

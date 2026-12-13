@@ -18,7 +18,7 @@ RESULT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer i = 0;
+	        integer i;
 	        @ loop;
 	        llOwnerSay((string)i);
 	        ++i;

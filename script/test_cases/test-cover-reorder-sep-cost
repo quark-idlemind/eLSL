@@ -148,7 +148,7 @@ INPUT:
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-	    vector hi;
+	    vector hi = <0, 0, 0>;
 	    integer lo = _new_integer(1);
 	    hi = <(float)lo, 0, 0>;
 	    llOwnerSay((string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi);
@@ -195,7 +195,7 @@ INPUT:
 	default { state_entry() { myFunc(); } }
 OUTPUT:
 	myFunc() {
-	    rotation hi;
+	    rotation hi = <0, 0, 0, 1>;
 	    integer lo = _new_integer(1);
 	    hi = <(float)lo, 0, 0, 1>;
 	    llOwnerSay((string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi + (string)hi);

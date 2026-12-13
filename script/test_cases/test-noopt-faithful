@@ -1296,7 +1296,7 @@ OUTPUT:
 	default {
 	    state_entry() {
 	        integer a = llGetFreeMemory();
-	        integer x = 0;
+	        integer x;
 	        if (a) {
 	            x = 1;
 	        } else {

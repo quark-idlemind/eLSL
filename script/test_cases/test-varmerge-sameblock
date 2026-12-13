@@ -229,7 +229,7 @@ INPUT:
 OUTPUT:
 	default {
 	    state_entry() {
-	        integer i = 0;
+	        integer i;
 	        while (i < 2) {
 	            integer a;
 	            a += i;

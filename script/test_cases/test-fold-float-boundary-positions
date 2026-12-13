@@ -58,8 +58,8 @@ INPUT:
 	}
 OUTPUT:
 	list gl;
-	vector gv;
-	rotation gr;
+	vector gv = <0, 0, 0>;
+	rotation gr = <0, 0, 0, 1>;
 	default {
 	    state_entry() {
 	        gl = (list)0.3;

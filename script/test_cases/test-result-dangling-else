@@ -32,7 +32,7 @@ INPUT:
 	    }
 	}
 OUTPUT:
-	integer G = 0;
+	integer G;
 
 	default {
 	    state_entry() {

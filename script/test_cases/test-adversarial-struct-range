@@ -64,12 +64,12 @@ INPUT:
 	    }
 	}
 OUTPUT:
-	integer Gcount = 0;
+	integer Gcount;
 
 	default {
 	    state_entry() {
 	        list items = (list)1 + 10 + 2 + 20 + 3 + 30;
-	        integer total = 0;
+	        integer total;
 	        integer idx;
 	        list cur = (list)0 + 0;
 	        {
@@ -98,7 +98,7 @@ OUTPUT:
 	        }
 	        integer __v_00003;
 	        {
-	            integer s = 0;
+	            integer s;
 	            integer i;
 	            for (i = 0; i < ((list)1 + 2 + 3 + 4 != []); i += 2) {
 	                s += llList2Integer((list)1 + 2 + 3 + 4, i + 1);

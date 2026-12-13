@@ -99,7 +99,7 @@ OUTPUT:
 	        integer __v_00001;
 	        {
 	            integer n;
-	            integer i = 0;
+	            integer i;
 	            while (i < ((list)1 + 2 + 3 + 4 + 5 != [])) {
 	                integer v = llList2Integer((list)1 + 2 + 3 + 4 + 5, i);
 	                ++i;
@@ -113,7 +113,7 @@ OUTPUT:
 	        integer __v_00002;
 	        {
 	            integer n;
-	            integer i = 0;
+	            integer i;
 	            while (i < ((list)2 + 4 + 6 != [])) {
 	                integer v = llList2Integer((list)2 + 4 + 6, i);
 	                ++i;
@@ -268,7 +268,7 @@ OUTPUT:
 	    state_entry() {
 	        integer __v_00001;
 	        {
-	            integer i = 0;
+	            integer i;
 	            while (i < ((list)3 + 4 + 4294967295 + 5 != [])) {
 	                if (0 > llList2Integer((list)3 + 4 + 4294967295 + 5, i)) {
 	                    jump L_00002;
@@ -281,7 +281,7 @@ OUTPUT:
 	        llOwnerSay((string)__v_00001);
 	        integer __v_00002;
 	        {
-	            integer i = 0;
+	            integer i;
 	            while (i < ((list)1 + 2 != [])) {
 	                if (0 > llList2Integer((list)1 + 2, i)) {
 	                    jump L_00004;
@@ -324,7 +324,7 @@ OUTPUT:
 	    state_entry() {
 	        integer __v_00001;
 	        {
-	            integer i = 0;
+	            integer i;
 	            integer c;
 	            do {
 	                ++i;
@@ -338,7 +338,7 @@ OUTPUT:
 	        llOwnerSay((string)__v_00001);
 	        integer __v_00002;
 	        {
-	            integer i = 0;
+	            integer i;
 	            integer c;
 	            do {
 	                ++i;

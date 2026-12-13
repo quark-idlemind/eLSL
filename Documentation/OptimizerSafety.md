@@ -6939,3 +6939,46 @@ classifying a global referenced inside a function as a local.
 (`test-shrink-metadata-priority`, `test-shrink-names`,
 `test-shrink-name-supply`, `test-shrink-names-collision`)
 
+
+## 65. Spelling zero-value declarations the cheaper way (`CanonicalZeroInits`)
+
+`CanonicalZeroInits` (`script/optimize-zeroinit.go`) rewrites, on the final
+tree, `integer x = 0;` -> `integer x;`, `vector v;` -> `vector v = <0, 0, 0>;`
+and `rotation r;` -> `rotation r = <0, 0, 0, 1>;`, for globals and locals.
+In-world `slbench` (2026-12-12), code bytes per declaration:
+
+| spelling | local | global |
+|---|---:|---:|
+| `integer x = 0;` over `integer x;` | +4 | +4 |
+| `vector v;` over `= <0, 0, 0>` | +10 | +8 |
+| `rotation r;` over `= <0, 0, 0, 1>` | +12 | +12 |
+| `float f = 0.0;` over `float f;` | 0 | 0 |
+
+The vector and rotation results hold in migrating functions, non-migrating
+functions and event handlers alike.  The local half was missing from the cost
+model (`varDeclCost` priced a bare vector/rotation like the literal) and is
+now charged.
+
+What makes it valid:
+1. **Same value.**  An uninitialized integer is 0, vector ZERO_VECTOR,
+   rotation ZERO_ROTATION.  `<0, 0, 0>` has +0.0 components, the same as the
+   default.  Only an `*IntConstant` of value 0 is dropped, so a `$no_fold(0)`
+   or a call keeps its initializer.
+2. **Same at every re-entry.**  A local declaration is an executable store
+   and re-runs whenever control reaches it, bare or initialized (section 17,
+   measured in SL for both forms).  So a declaration inside a loop or under a
+   backward `jump` still starts at zero on every pass in both spellings.
+3. **Runs last.**  It runs after every rewriting pass, just before
+   `verifyGenerated`.  No pass that treats bare and initialized declarations
+   differently sees the new spelling: `ElideDeadInits`,
+   `SubstituteSingleUseTemps`, `MergeVars`, and `HoistConstants` (which
+   would otherwise count the added `<0, 0, 0>` literals toward its hoisting
+   threshold).
+4. `$struct`-backed and elided declarations are skipped.  `float`, `string`,
+   `list` and `key` are not touched.  A bare `key` is not `NULL_KEY`, and the
+   others measured no difference.
+
+What would make it invalid: dropping a non-constant or side-effecting
+initializer, adding an initializer to a `key`, or running before a pass that
+counts literals or distinguishes bare declarations.
+(`test-zero-init-spelling`)

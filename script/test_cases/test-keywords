@@ -99,7 +99,7 @@ INPUT:
 	    }
 	}
 OUTPUT:
-	integer myvar = 0;
+	integer myvar;
 	
 	default {
 	    state_entry() {

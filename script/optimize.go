@@ -745,6 +745,10 @@ func (s *Script) Optimize() {
 	// handler or fill one, so this tree answers the question as well as the
 	// final one does.  See CheckEmptyStates.
 	s.CheckEmptyStates()
+	// Spelling only, and last among the rewrites so that no pass above sees
+	// the zero-value literals it adds; before verifyGenerated so the guard
+	// checks what it produced.
+	s.CanonicalZeroInits()
 	// Check the program the passes above produced BEFORE any renaming: with
 	// #pragma shrink-names the identifiers are all about to be renamed apart,
 	// which hides every scope collision an over-eager transform can create.

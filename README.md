@@ -3118,6 +3118,26 @@ visible.  Nothing that propagates a write-once constant back to its read sites
 may run after it -- that would undo the hoist -- which is why slot merging's
 follow-up below it recounts variables without checking them.
 
+### Zero-Value Declarations
+
+A declaration that starts at its type's zero value is printed in whichever of
+its two equivalent spellings SL compiles smaller.  SL compiles a bare
+`integer x;` 4 bytes smaller than `integer x = 0;`, but a bare `vector v;` 8-10
+bytes LARGER than `vector v = <0, 0, 0>;`, and a bare `rotation r;` 12 bytes
+larger than `rotation r = <0, 0, 0, 1>;`.  So:
+
+```lsl
+integer x = 0;     // ->  integer x;
+vector v;          // ->  vector v = <0, 0, 0>;
+rotation r;        // ->  rotation r = <0, 0, 0, 1>;
+```
+
+This applies to globals and locals.  A local declaration re-runs every time
+control reaches it, with or without an initializer, so the value is the same
+at every point.  `float`, `string`, `list` and `key` declarations are left as
+written: they measured the same both ways, or (for `key`) the two spellings
+are not the same value.
+
 ### Name Shrinking (opt-in)
 
 With `#pragma shrink-names`, every user-defined identifier (variables,

@@ -50,7 +50,7 @@ INPUT:
 		}
 	}
 OUTPUT:
-	integer g = 0;
+	integer g;
 	integer bump(integer k) {
 		g = g * 10 + k;
 		return g;
