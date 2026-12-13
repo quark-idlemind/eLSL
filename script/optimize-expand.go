@@ -379,7 +379,8 @@ func (s *Script) ExpandLen() {
 				// LSL at all; it must fold to exactly what llChar folds to, so
 				// use the same code-point encoding here (string(rune(n)) --
 				// which yields U+FFFD for surrogates and out-of-range values,
-				// matching SL -- and the empty string for 0).
+				// matching SL, and for the noncharacters 0xFFFE and 0xFFFF --
+				// and the empty string for 0).
 				//
 				// It used to pack N's BYTES big-endian instead, so it agreed
 				// with llChar only for N < 128: $char(233) emitted the lone
@@ -388,7 +389,7 @@ func (s *Script) ExpandLen() {
 				// garbage -- where llChar(0x20AC) is the euro sign.
 				var sc string
 				if ic.Val != 0 {
-					sc = string(rune(ic.Val))
+					sc = llCharString(int(ic.Val))
 				}
 				// StringConstant.Val holds the ESCAPED SOURCE FORM -- that is
 				// why the lexer stores \" and \\ rather than raw bytes.  This

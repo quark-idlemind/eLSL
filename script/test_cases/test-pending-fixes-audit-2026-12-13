@@ -1160,24 +1160,6 @@ RESULT:
 	3
 SKIP:	F-F5 $len of a stencil string member
 
-// ---------------------------------------------------------------------- F-F6
-//
-// `llChar` gives U+FFFD for 0xFFFE and 0xFFFF, folded or at run time (`77+9`
-// in base64); `$char` emits the noncharacters U+FFFE / U+FFFF themselves
-// (`77++`, `77+/`).  The README says `$char` equals `llChar`.
-NAME:	F-F6 $char of a noncharacter gives the replacement character
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay(llStringToBase64($char(0xFFFE)));
-	        llOwnerSay(llStringToBase64($char(0xFFFF)));
-	    }
-	}
-RESULT:
-	77+9
-	77+9
-SKIP:	F-F6 $char of a noncharacter gives the replacement character
-
 // ------------------------------------------- a variable named like a constant
 //
 // A LOCAL named after a builtin constant -- `integer PI = ...;`, also TRUE and
