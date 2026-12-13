@@ -139,8 +139,8 @@ func LLList2List(l List, start, end Integer) List {
 
 // LLList2ListStrided returns the elements of src whose flat index is a multiple
 // of stride and lies within the inclusive range [start, end].  start and end
-// are negative-normalized like LLList2List; a stride < 1 is treated as 1.  When
-// start > end the range is reset to the whole list -- NOT an exclusion union as
+// are negative-normalized like LLList2List; a stride of 0 is treated as 1 and a
+// negative stride as its magnitude.  When start > end the range is reset to the whole list -- NOT an exclusion union as
 // the wiki's prose implies (ground-truthed in-world 2026-06-15:
 // llList2ListStrided([0..6], 5, 1, 1) == [0..6] and (..., 5, 1, 2) ==
 // [0,2,4,6]).  (LSL wiki examples: llList2ListStrided([0..6], 0, -1, 2) ==
@@ -148,6 +148,11 @@ func LLList2List(l List, start, end Integer) List {
 func LLList2ListStrided(src List, start, end, stride Integer) List {
 	n := len(src)
 	step := int(stride)
+	if step < 0 {
+		// A negative stride steps as its magnitude does: stride -2 of seven
+		// elements is 1,3,5,7 (measured 2026-12-13, audit finding K2, D68).
+		step = -step
+	}
 	if step < 1 {
 		step = 1
 	}
