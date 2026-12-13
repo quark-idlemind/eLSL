@@ -397,7 +397,14 @@ func (s *Sim) execStmt(stmt script.Statement, env *Env) {
 			// the nearest function boundary, so an outer function continues too
 			// (probed separately).  This used to fall through and keep
 			// executing the function body, which ran f2 and returned "rvalue".
-			s.pendingState, s.hasPending = n.Name, true
+			//
+			// A change to the state the script is ALREADY IN is ignored: it
+			// does not replace a change a function left pending (measured
+			// 2026-12-13, audit finding K2: `setthree(); settwo();` in state
+			// two still ends in three).  The function is aborted all the same.
+			if n.Name != s.state {
+				s.pendingState, s.hasPending = n.Name, true
+			}
 			panic(returnSignal{})
 		}
 		panic(stateSignal{n.Name})

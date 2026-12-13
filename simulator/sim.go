@@ -35,7 +35,8 @@ type Sim struct {
 	// happens when the handler ends (measured in-world 2026-07-27; divergence
 	// D49).  Executed directly in an EVENT it aborts immediately.  callDepth
 	// tells the two apart, and pendingState carries the deferred switch -- the
-	// LAST one set wins, and an event-level change overrides it.
+	// LAST one set wins, except that a change to the current state is ignored
+	// and leaves a pending one alone; an event-level change overrides it.
 	callDepth    int
 	pendingState string
 	hasPending   bool

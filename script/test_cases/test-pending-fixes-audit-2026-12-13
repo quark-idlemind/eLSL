@@ -218,31 +218,6 @@
 // in and still goes to three; elslsim never switches.  The README's "the LAST
 // one wins" is not true when the last one names the current state.
 // repro/D/repro-2.elsl; the full SL transcript measured 2026-12-13.
-NAME:	K2 a state change to the current state does not cancel a pending one
-INPUT:
-	setthree() { state three; }
-	settwo() { state two; }
-	default { state_entry() { state two; } }
-	state two {
-	    state_entry() {
-	        llOwnerSay("two entry");
-	        setthree();
-	        settwo();
-	        llOwnerSay("two end of handler");
-	    }
-	    state_exit() { llOwnerSay("two exit"); }
-	}
-	state three {
-	    state_entry() {
-	        llOwnerSay("three entry");
-	    }
-	}
-RESULT:
-	two entry
-	two end of handler
-	two exit
-	three entry
-SKIP:	K2 a state change to the current state does not cancel a pending one
 
 // A local whose declaration a jump skipped reads 0 in SL when it is an
 // integer; elslsim panics `undefined variable: k` when the first use is a
