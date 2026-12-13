@@ -248,3 +248,47 @@ INPUT:
 RESULT:
 	787513.000000
 	958798.400000
+
+// D73: rewriting a key with the same value returns NOUPDATE (5).
+NAME:	K2 llLinksetDataWrite of the same value again returns NOUPDATE
+INPUT:
+	default {
+	    state_entry() {
+	        string k = $no_fold("elslK2_a");
+	        llLinksetDataDelete(k);
+	        integer a = llLinksetDataWrite(k, "x");
+	        integer b = llLinksetDataWrite(k, "x");
+	        llLinksetDataDelete(k);
+	        llOwnerSay((string)a + " " + (string)b);
+	    }
+	}
+RESULT:
+	0 5
+
+// D73: the protected form returns NOUPDATE too.
+NAME:	K2 llLinksetDataWriteProtected of the same value again returns NOUPDATE
+INPUT:
+	default {
+	    state_entry() {
+	        string k = $no_fold("elslK2_p");
+	        llLinksetDataWriteProtected(k, "x", "pw");
+	        integer b = llLinksetDataWriteProtected(k, "x", "pw");
+	        llLinksetDataDeleteProtected(k, "pw");
+	        llOwnerSay((string)b);
+	    }
+	}
+RESULT:
+	5
+
+// D73: writing an empty value to a missing key returns NOTFOUND (4).
+NAME:	K2 llLinksetDataWrite of an empty value to a missing key returns NOTFOUND
+INPUT:
+	default {
+	    state_entry() {
+	        string k = $no_fold("elslK2_m");
+	        llLinksetDataDelete(k);
+	        llOwnerSay((string)llLinksetDataWrite(k, ""));
+	    }
+	}
+RESULT:
+	4

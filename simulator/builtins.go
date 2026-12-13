@@ -1957,17 +1957,20 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 			// Empty value -> delete the key.
 			obj.ldMu.Lock()
 			entry, exists := obj.LinksetData[name]
-			if exists {
-				if entry.Pass != "" {
-					obj.ldMu.Unlock()
-					return IntVal(LINKSETDATA_EPROTECTED)
-				}
-				delete(obj.LinksetData, name)
+			if !exists {
+				// Writing "" is a delete, and deleting a key that is not there
+				// is NOTFOUND (4), as for llLinksetDataDelete (measured
+				// 2026-12-13, audit finding K2, D73).
+				obj.ldMu.Unlock()
+				return IntVal(LINKSETDATA_NOTFOUND)
 			}
+			if entry.Pass != "" {
+				obj.ldMu.Unlock()
+				return IntVal(LINKSETDATA_EPROTECTED)
+			}
+			delete(obj.LinksetData, name)
 			obj.ldMu.Unlock()
-			if exists {
-				fireLinksetDataEvent(s, LINKSETDATA_DELETE, name, "")
-			}
+			fireLinksetDataEvent(s, LINKSETDATA_DELETE, name, "")
 			return IntVal(LINKSETDATA_OK)
 		}
 		obj.ldMu.Lock()
@@ -1978,6 +1981,12 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 		if exists && existing.Pass != "" {
 			obj.ldMu.Unlock()
 			return IntVal(LINKSETDATA_EPROTECTED)
+		}
+		if exists && existing.Value == value {
+			// Rewriting a key with the value it already has changes nothing:
+			// NOUPDATE (5), and no linkset_data event (measured 2026-12-13, D73).
+			obj.ldMu.Unlock()
+			return IntVal(LINKSETDATA_NOUPDATE)
 		}
 		// Check space.  For an update, the old value+NUL bytes are freed first.
 		// For a new key, the key name+NUL bytes are also charged.
@@ -2007,13 +2016,13 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 				obj.ldMu.Unlock()
 				return IntVal(LINKSETDATA_EPROTECTED)
 			}
-			if exists {
-				delete(obj.LinksetData, name)
+			if !exists {
+				obj.ldMu.Unlock()
+				return IntVal(LINKSETDATA_NOTFOUND) // as llLinksetDataDeleteProtected
 			}
+			delete(obj.LinksetData, name)
 			obj.ldMu.Unlock()
-			if exists {
-				fireLinksetDataEvent(s, LINKSETDATA_DELETE, name, "")
-			}
+			fireLinksetDataEvent(s, LINKSETDATA_DELETE, name, "")
 			return IntVal(LINKSETDATA_OK)
 		}
 		obj.ldMu.Lock()
@@ -2024,6 +2033,10 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 		if exists && existing.Pass != pass {
 			obj.ldMu.Unlock()
 			return IntVal(LINKSETDATA_EPROTECTED)
+		}
+		if exists && existing.Value == value {
+			obj.ldMu.Unlock()
+			return IntVal(LINKSETDATA_NOUPDATE) // as llLinksetDataWrite (D73)
 		}
 		// Check space.  For an update, the old value+NUL bytes are freed first.
 		// For a new key, the key name+NUL bytes are also charged.
@@ -2039,7 +2052,10 @@ func addLinksetDataBuiltins(m map[string]func(*Sim, []Value) Value) {
 		}
 		obj.LinksetData[name] = LinksetEntry{Value: value, Pass: pass}
 		obj.ldMu.Unlock()
-		fireLinksetDataEvent(s, LINKSETDATA_UPDATE, name, value)
+		// The event of a protected key carries no value: SL delivers
+		// linkset_data(1, name, "") whatever was written (measured
+		// 2026-12-13 with "x" and then "z" under a password).
+		fireLinksetDataEvent(s, LINKSETDATA_UPDATE, name, "")
 		return IntVal(LINKSETDATA_OK)
 	}
 
