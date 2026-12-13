@@ -101,3 +101,47 @@ INPUT:
 RESULT:
 	0
 	-12
+
+// C95
+NAME:	A-F2 (float) of a literal hex-float string
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)"0x1p3"));
+	        llOwnerSay((string)((float)"0x1.8p1"));
+	        llOwnerSay((string)((float)"0x.8"));
+	        llOwnerSay((string)((float)"-0x1p3"));
+	    }
+	}
+RESULT:
+	8.000000
+	3.000000
+	0.500000
+	-8.000000
+
+// C95
+NAME:	A-F2 (float) and llList2Float of a hex-float string at run time
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)$no_fold("0x1p3")));
+	        llOwnerSay((string)llList2Float([$no_fold("0x1.8p1")], 0));
+	    }
+	}
+RESULT:
+	8.000000
+	3.000000
+
+// C95: leading whitespace, then a hex float.  Measured in SL: 8.0 (where
+// (integer)"\n0x10" is 0 -- the integer cast takes hex only at index 0).
+NAME:	A-F2 (float) of a hex-float string after leading whitespace
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)"\n0x1p3"));
+	        llOwnerSay((string)((float)$no_fold("\n0x1p3")));
+	    }
+	}
+RESULT:
+	8.000000
+	8.000000

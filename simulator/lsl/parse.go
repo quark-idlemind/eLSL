@@ -5,6 +5,8 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+
+	"github.com/quark-idlemind/elsl/script/lslmath"
 )
 
 // rangeKeep computes the [lo, hi] (inclusive, possibly empty) span of
@@ -237,8 +239,8 @@ func nonFiniteFloatValue(s string, neg bool) (float32, bool) {
 }
 
 // ParseLSLFloat mimics LSL's (float)"..." cast: skip leading whitespace, an
-// optional sign, then either a 0x-prefixed hex integer (parsed as an integer
-// and converted to float -- (float)"0x1A" == 26.0), "inf"/"infinity"/"nan"
+// optional sign, then either a C hex float ((float)"0x1A" == 26.0,
+// (float)"0x1.8p1" == 3.0; see lslmath.ParseHexFloatPrefix), "inf"/"infinity"/"nan"
 // (case-insensitive, yielding Infinity/NaN), or the longest valid decimal
 // prefix (digits, optional ".digits", optional exponent).  No valid number
 // yields 0.  The result is rounded to float32 (SL's cast is single
@@ -277,22 +279,15 @@ func ParseLSLFloatPrefix(s string) (float32, int, bool) {
 		}
 		return v, i + n, true
 	}
-	if i+1 < len(s) && s[i] == '0' && (s[i+1] == 'x' || s[i+1] == 'X') {
-		j := i + 2
-		for j < len(s) && isHexDigit(s[j]) {
-			j++
+	// A C hex float, "0x1.8p1" (A-F2); a hex integer is its simplest case.
+	if f, n, ok := lslmath.ParseHexFloatPrefix(s[i:], 32); ok {
+		if neg {
+			f = -f
 		}
-		if j > i+2 {
-			n, _ := strconv.ParseInt(s[i+2:j], 16, 64)
-			f := float64(n)
-			if neg {
-				f = -f
-			}
-			return float32(f), j, true
-		}
-		// "0x" with no following hex digits: falls through to decimal
-		// parsing of the leading "0".
+		return float32(f), i + n, true
 	}
+	// "0x" with no following hex digits falls through to decimal parsing of
+	// the leading "0".
 
 	j := i
 	for j < len(s) && s[j] >= '0' && s[j] <= '9' {

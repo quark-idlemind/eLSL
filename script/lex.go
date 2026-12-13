@@ -16,6 +16,7 @@ import (
 
 	lindent "github.com/pborman/indent"
 	"github.com/quark-idlemind/elsl/script/definitions"
+	"github.com/quark-idlemind/elsl/script/lslmath"
 )
 
 // The "enhanced" pragma is shorthand for doing a #pragma on each of these
@@ -3496,7 +3497,8 @@ func lexFixedFromG7(g7 string, prec int) string {
 
 // convertFloat parses s the way LSL's (float) string cast does: skips leading
 // ASCII whitespace, recognizes non-finite prefixes (inf/infinity/nan), optional
-// sign, hex integer prefix (0x/0X), or a decimal prefix with optional exponent
+// sign, a C hex float (0x1.8p1, of which a 0x hex integer is the simplest
+// case; see lslmath.ParseHexFloatPrefix), or a decimal prefix with optional exponent
 // (requiring at least one digit after e/E and optional sign).  eLSL-only forms
 // (0b/0o prefixes, '_' separators) are not accepted in runtime string casts,
 // matching elslsim's strtod-based model.
@@ -3513,31 +3515,13 @@ func convertFloat(s string) float64 {
 		neg = s[i] == '-'
 		i++
 	}
-	if i+1 < len(s) && s[i] == '0' && (s[i+1] == 'x' || s[i+1] == 'X') {
-		j := i + 2
-		var v float64
-		for j < len(s) {
-			b := s[j]
-			switch {
-			case b >= '0' && b <= '9':
-				v = v*16 + float64(b-'0')
-			case b >= 'a' && b <= 'f':
-				v = v*16 + float64(10+b-'a')
-			case b >= 'A' && b <= 'F':
-				v = v*16 + float64(10+b-'A')
-			default:
-				goto hexDone
-			}
-			j++
+	// A C hex float, "0x1.8p1" (A-F2); a hex integer is its simplest case.
+	// "0x" with no following hex digits falls through to decimal "0".
+	if v, _, ok := lslmath.ParseHexFloatPrefix(s[i:], 64); ok {
+		if neg {
+			v = -v
 		}
-	hexDone:
-		if j > i+2 {
-			if neg {
-				v = -v
-			}
-			return v
-		}
-		// "0x" with no following hex digits falls through to decimal "0".
+		return v
 	}
 	j := i
 	for j < len(s) && s[j] >= '0' && s[j] <= '9' {

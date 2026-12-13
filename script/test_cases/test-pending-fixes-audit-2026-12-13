@@ -69,36 +69,6 @@
 // elslsim gives the same wrong answers at run time (kind 2), and so does
 // llList2Float of the same strings, so the folded case fails on both legs;
 // the run-time case pins the simulator half alone.
-NAME:	A-F2 (float) of a literal hex-float string
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay((string)((float)"0x1p3"));
-	        llOwnerSay((string)((float)"0x1.8p1"));
-	        llOwnerSay((string)((float)"0x.8"));
-	        llOwnerSay((string)((float)"-0x1p3"));
-	    }
-	}
-RESULT:
-	8.000000
-	3.000000
-	0.500000
-	-8.000000
-SKIP:	A-F2 (float) of a literal hex-float string
-
-NAME:	A-F2 (float) and llList2Float of a hex-float string at run time
-INPUT:
-	default {
-	    state_entry() {
-	        llOwnerSay((string)((float)$no_fold("0x1p3")));
-	        llOwnerSay((string)llList2Float([$no_fold("0x1.8p1")], 0));
-	    }
-	}
-RESULT:
-	8.000000
-	3.000000
-SKIP:	A-F2 (float) and llList2Float of a hex-float string at run time
-
 // ---------------------------------------------------------------------- A-F3
 //
 // SL computes `vector / float` as `v * (1/f)`, which differs from a
