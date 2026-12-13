@@ -1045,6 +1045,23 @@ clause gets them hoisted and the clause left empty, and the post clause is
 refused with the end of the loop body named as the place the call can go
 instead.
 
+A `float` function's returned value is NOT rounded to single precision in
+Second Life: the caller sees the returned expression's full double-precision
+value (measured -- `float third() { return 1.0 / 3; }` gives
+`third() * 3.0 == 1.0`), while a float variable, parameter, list element or
+vector component does round.  The inliner keeps that difference.  A body that
+is one `return expr;` is substituted as the expression, with any argument
+temporaries declared in front of the statement.  A body that needs statements
+holds its result in a float variable, which rounds, so it is expanded that way
+only where the result is about to be rounded anyway (stored in a float
+variable, passed as an argument, put in a list or vector, cast to `string`) or
+where every returned value is already single precision.  Anywhere else -- `f()
+* 3.0` -- a `$inline` float function whose body needs statements is a compile
+error that says so; store the result in a float variable first, or drop
+`$inline`.  An `auto-inline` candidate in that position is simply left a call.
+An INTEGER returned from a `float` function is converted to single precision,
+as in SL.
+
 A `$inline` in a *global initializer* is expanded there when its body reduces to
 an expression.  One that needs statements is refused: a global initializer is
 not inside any function or event, so there is no block to hold them.  Do the
@@ -2262,6 +2279,11 @@ Constant folding also applies to:
   so `-<0,1,2>` folds to a NEGATIVE zero x -- SL prints it `-0.00000` and
   `llAtan2` reads it as negative, so it is a value and not a spelling
 - Compound expressions: `((3 + 4))` -> `7`
+- A vector divided by a scalar, which folds the way SL computes it: as the
+  vector times the float32 reciprocal of the divisor, not component by
+  component.  `<49,0,0> / 7.0` has an x of `7.0000005` in SL, and so does the
+  fold.  A zero divisor is a Math Error in SL and is refused at compile time
+  (E9101).
 
 ### Constant Propagation
 
@@ -2449,7 +2471,8 @@ matches what Second Life prints at runtime.  SL renders a float through Mono's
 places (5 for a vector/rotation component).  A large-magnitude value is
 therefore rounded -- e.g. `(string)16777217.0` folds to `"16777220.000000"`
 (the float32 value is `16777216`, displayed at 7 significant digits), not
-`"16777216.000000"`.  The `full-float` pragma opts out, emitting the full
+`"16777216.000000"`.  A value exactly halfway at the 7th digit rounds up, away
+from zero, as Mono does: `(string)123456.25` is `"123456.300000"`.  The `full-float` pragma opts out, emitting the full
 unrounded value (`"16777216.0000000"`) for programmers who want the precise
 number rather than SL's lossy display.
 
@@ -2511,9 +2534,11 @@ equality comparison so LSL sees only valid syntax:
 | `!rot`   | `rot == <0,0,0,1>`     |
 
 Negated comparisons (`!(a < b)`) are simplified to their complement
-(`a >= b`).  The four ordered operators are complemented only for INTEGER
-operands: a float can be NaN, and every ordered comparison with a NaN operand is
-false, so `!(n <= 1.0)` is TRUE where `n > 1.0` is false.  `!(a == b)` becomes
+(`a >= b`), for float operands as well as integer ones.  That is exact even
+for a NaN, because Second Life does not compare floats the IEEE way: its
+`a >= b` is `!(a < b)` and its `a <= b` is `!(a > b)`, so with a NaN operand
+`<` and `>` are false and `<=` and `>=` are TRUE (measured; `NaN >= NaN` is
+TRUE too).  The folder and elslsim compare the same way.  `!(a == b)` becomes
 `a != b` for every type but `list`, whose `!=` is a length difference rather
 than a 0/1 value.  Where the complement is refused the `!` is simply kept.
 
@@ -2840,8 +2865,10 @@ infinite argument is a fact about that builtin, and `llPow(1.0, Infinity)` is
 `NaN` in SL where C's `pow()` answers `1.0`.
 
 But an infinity that arrives at a float32 STORE -- a variable initializer or
-assignment, a list element, a vector or rotation component, a call argument, a
-return value -- does fold.  A store is where SL narrows a float, an infinity is
+assignment, a list element, a vector or rotation component, a call argument --
+does fold.  (A `return` is not a store: SL returns a float unrounded, so a
+returned expression folds only when its exact value is a float32, and
+`return 1.0e30 * 1.0e30;` stays as written.)  A store is where SL narrows a float, an infinity is
 one of the values that narrowing produces, and both signs have a literal
 spelling, so the constant that replaces the expression is the value the script
 held anyway:
@@ -2869,7 +2896,10 @@ cannot go, it is refused with a diagnostic naming `$Inf` and `$NaN` (see
 `llFloor`, `llCeil`, `llRound`, and `(integer)` casts of a float saturate to
 `-2147483648` (`INT_MIN`) for NaN or any value outside the 32-bit integer
 range, matching SL's Mono VM (and unlike Go's host-arch-dependent
-out-of-range float->int conversion).
+out-of-range float->int conversion).  `llRound(x)` folds the way SL computes
+it, as `floor(x + 0.5)` with the addition done in float32, which itself
+rounds: `llRound(0.49999997)` is `1` and `llRound(8388609.0)` is `8388610`
+(measured in SL).
 
 `llModPow(base, exponent, modulus)` is folded by treating all three
 arguments as **unsigned 32-bit** integers, matching SL's Mono

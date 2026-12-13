@@ -528,14 +528,13 @@ func TestAutoInlineResultTempOnlyWhereDeclared(t *testing.T) {
 		2*intTemp-cilTwoSlotDiscount; got != want {
 		t.Errorf("two-statement body: got %d, want %d", got, want)
 	}
-	// A float one-liner whose return expression is not already narrow falls
-	// through to the general strategy so the __result restores D46's
-	// narrowing store -- unless the consumer narrows it anyway.
+	// A float one-liner takes the simple path whatever its consumer: SL does
+	// not narrow a returned float (E-F5), so the spliced expression is exact
+	// and there is no __result.  (It used to fall through to the general
+	// strategy, whose __result store was then thought to be the return's.)
 	fl := `float fl(float p) { return p * 1.5 + 0.25; }`
-	// The destination already holds one slot (g), so the __result makes two.
-	if got, want := charge("fl", fl, `float g = 2.0; llOwnerSay((string)(fl(g) * 3.0));`),
-		localMigCost(FLOAT)-cilTwoSlotDiscount; got != want {
-		t.Errorf("wide float return: got %d, want %d", got, want)
+	if got := charge("fl", fl, `float g = 2.0; llOwnerSay((string)(fl(g) * 3.0));`); got != 0 {
+		t.Errorf("wide float return: got %d, want 0", got)
 	}
 	if got := charge("fl", fl, `float g = 2.0; float h = fl(g); llOwnerSay((string)h);`); got != 0 {
 		t.Errorf("float return stored straight into a float local: got %d, want 0", got)

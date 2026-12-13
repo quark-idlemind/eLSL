@@ -3807,6 +3807,78 @@ default {
 	runScriptOpts(t, src, []string{"no-optimize"})
 }
 
+// TestVectorDivideByZero covers vectorOp '/' by a zero float or integer:
+// a Math Error in SL, not <Infinity, ...> (D65, measured 2026-12-13,
+// LOCAL/inworld-tasks/elslc-audit-2026-12-13/repro/A/z3.elsl and z4.elsl).
+// The harness's RESULT cases cannot express a halt, so it is pinned here.
+func TestVectorDivideByZero(t *testing.T) {
+	for _, divisor := range []string{"0.0", "0", "-0.0"} {
+		t.Run(divisor, func(t *testing.T) {
+			defer func() {
+				if r := recover(); r == nil {
+					t.Fatal("expected a Math Error for a vector divided by zero")
+				} else if r != "Math Error" {
+					t.Fatalf("expected Math Error panic, got %v", r)
+				}
+			}()
+			src := `
+#pragma no-optimize
+default {
+    state_entry() {
+        vector v = <1.0, 2.0, 3.0>;
+        float d = ` + divisor + `;
+        v = v / d;
+        llOwnerSay((string)v);
+    }
+}`
+			runScriptOpts(t, src, []string{"no-optimize"})
+		})
+	}
+}
+
+// TestVectorDivideByIntegerZero is TestVectorDivideByZero for an integer
+// divisor.
+func TestVectorDivideByIntegerZero(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("expected a Math Error for a vector divided by integer zero")
+		} else if r != "Math Error" {
+			t.Fatalf("expected Math Error panic, got %v", r)
+		}
+	}()
+	src := `
+#pragma no-optimize
+default {
+    state_entry() {
+        vector v = <1.0, 2.0, 3.0>;
+        integer i = 0;
+        llOwnerSay((string)(v / i));
+    }
+}`
+	runScriptOpts(t, src, []string{"no-optimize"})
+}
+
+// TestVectorDivideByZeroOptimized: the optimizer must not fold a vector
+// divided by a zero it cannot see away; the Math Error still happens.
+func TestVectorDivideByZeroOptimized(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("expected a Math Error for a vector divided by zero")
+		} else if r != "Math Error" {
+			t.Fatalf("expected Math Error panic, got %v", r)
+		}
+	}()
+	src := `
+default {
+    state_entry() {
+        vector v = <1.0, 2.0, 3.0>;
+        v = v / $no_fold(0.0);
+        llOwnerSay("not reached");
+    }
+}`
+	runScriptOpts(t, src, nil)
+}
+
 // -- Cast(INTEGER) and Cast(FLOAT) via explicit typecast (no-optimize) -------
 
 func TestCastIntegerFromFloat(t *testing.T) {

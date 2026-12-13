@@ -240,7 +240,7 @@ INPUT:
 	default { state_entry() { Magic.Go(); } }
 RESULT:
 	<0.333333, 0.000000, 0.000000, 1.000000>, <0.823529, 0.705882, 0.549020>, 0.666667
-	588238.200000
+	588238.300000
 
 NAME:	a $const list of vectors binds a list formal
 // ExpandConst has already substituted the $const's own value node by the time

@@ -16,6 +16,7 @@ import (
 
 	lindent "github.com/pborman/indent"
 	"github.com/quark-idlemind/elsl/script/definitions"
+	"github.com/quark-idlemind/elsl/script/lslmath"
 )
 
 // The "enhanced" pragma is shorthand for doing a #pragma on each of these
@@ -3459,7 +3460,8 @@ func (x *yyLex) float2str(f float64, prec int) string {
 	// (6 for a lone float, 5 for a vector/rotation component).  Round to 7
 	// significant digits first so a large-magnitude value folds to what SL
 	// would print at runtime -- e.g. (string)16777216.0 is "16777220.000000",
-	// not "16777216.000000".
+	// not "16777216.000000".  An exact tie at the 7th digit rounds half up,
+	// not half to even (B-F5); lslmath.FormatG7, which elslsim shares.
 	//
 	// The prec rounding is then applied to the EXACT DECIMAL the G7 step
 	// produced, half away from zero -- Mono rounds the decimal digits
@@ -3470,7 +3472,7 @@ func (x *yyLex) float2str(f float64, prec int) string {
 	// keeps "1e+38" printing as 1 followed by 38 zeros rather than the
 	// float64-exact 999999...568 form.  simulator/lsl's fixedFromG7 carries
 	// the same logic for the runtime.
-	return lexFixedFromG7(strconv.FormatFloat(float64(float32(f)), 'g', 7, 32), prec)
+	return lexFixedFromG7(lslmath.FormatG7(float32(f)), prec)
 }
 
 // lexFixedFromG7 converts a 'g'-format decimal string (the G7 rendering of a
@@ -3517,7 +3519,8 @@ func lexFixedFromG7(g7 string, prec int) string {
 
 // convertFloat parses s the way LSL's (float) string cast does: skips leading
 // ASCII whitespace, recognizes non-finite prefixes (inf/infinity/nan), optional
-// sign, hex integer prefix (0x/0X), or a decimal prefix with optional exponent
+// sign, a C hex float (0x1.8p1, of which a 0x hex integer is the simplest
+// case; see lslmath.ParseHexFloatPrefix), or a decimal prefix with optional exponent
 // (requiring at least one digit after e/E and optional sign).  eLSL-only forms
 // (0b/0o prefixes, '_' separators) are not accepted in runtime string casts,
 // matching elslsim's strtod-based model.
@@ -3534,31 +3537,13 @@ func convertFloat(s string) float64 {
 		neg = s[i] == '-'
 		i++
 	}
-	if i+1 < len(s) && s[i] == '0' && (s[i+1] == 'x' || s[i+1] == 'X') {
-		j := i + 2
-		var v float64
-		for j < len(s) {
-			b := s[j]
-			switch {
-			case b >= '0' && b <= '9':
-				v = v*16 + float64(b-'0')
-			case b >= 'a' && b <= 'f':
-				v = v*16 + float64(10+b-'a')
-			case b >= 'A' && b <= 'F':
-				v = v*16 + float64(10+b-'A')
-			default:
-				goto hexDone
-			}
-			j++
+	// A C hex float, "0x1.8p1" (A-F2); a hex integer is its simplest case.
+	// "0x" with no following hex digits falls through to decimal "0".
+	if v, _, ok := lslmath.ParseHexFloatPrefix(s[i:], 64); ok {
+		if neg {
+			v = -v
 		}
-	hexDone:
-		if j > i+2 {
-			if neg {
-				v = -v
-			}
-			return v
-		}
-		// "0x" with no following hex digits falls through to decimal "0".
+		return v
 	}
 	j := i
 	for j < len(s) && s[j] >= '0' && s[j] <= '9' {

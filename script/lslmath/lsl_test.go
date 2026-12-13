@@ -176,3 +176,46 @@ func TestLLLog10(t *testing.T) {
 		checkF32(t, "LLLog10", LLLog10(c.in), c.want, c.ulp)
 	}
 }
+
+// TestLLRound pins llRound's float32 addition (B-F1, measured in SL
+// 2026-12-13) and its halves-toward-+infinity rule.
+func TestLLRound(t *testing.T) {
+	for _, c := range []struct{ in, want float32 }{
+		{0.49999997, 1},
+		{8388609, 8388610},
+		{16777215, 16777216},
+		{-8388609, -8388608},
+		{16777213, 16777214},
+		{2.5, 3},
+		{-2.5, -2},
+		{-0.5, 0},
+		{1.4, 1},
+	} {
+		if got := LLRound(c.in); got != c.want {
+			t.Errorf("LLRound(%v) = %v, want %v", c.in, got, c.want)
+		}
+	}
+}
+
+// TestFloatLEGE pins SL's <= and >= with a NaN operand (A-F4, measured in SL
+// 2026-12-13): TRUE, where IEEE says false.
+func TestFloatLEGE(t *testing.T) {
+	nan := math.NaN()
+	for _, c := range []struct {
+		a, b   float64
+		le, ge bool
+	}{
+		{nan, 1, true, true},
+		{nan, nan, true, true},
+		{1, 2, true, false},
+		{2, 1, false, true},
+		{1, 1, true, true},
+	} {
+		if got := FloatLE(c.a, c.b); got != c.le {
+			t.Errorf("FloatLE(%v, %v) = %v, want %v", c.a, c.b, got, c.le)
+		}
+		if got := FloatGE(c.a, c.b); got != c.ge {
+			t.Errorf("FloatGE(%v, %v) = %v, want %v", c.a, c.b, got, c.ge)
+		}
+	}
+}

@@ -101,3 +101,241 @@ INPUT:
 RESULT:
 	0
 	-12
+
+// C95
+NAME:	A-F2 (float) of a literal hex-float string
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)"0x1p3"));
+	        llOwnerSay((string)((float)"0x1.8p1"));
+	        llOwnerSay((string)((float)"0x.8"));
+	        llOwnerSay((string)((float)"-0x1p3"));
+	    }
+	}
+RESULT:
+	8.000000
+	3.000000
+	0.500000
+	-8.000000
+
+// C95
+NAME:	A-F2 (float) and llList2Float of a hex-float string at run time
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)$no_fold("0x1p3")));
+	        llOwnerSay((string)llList2Float([$no_fold("0x1.8p1")], 0));
+	    }
+	}
+RESULT:
+	8.000000
+	3.000000
+
+// C95: leading whitespace, then a hex float.  Measured in SL: 8.0 (where
+// (integer)"\n0x10" is 0 -- the integer cast takes hex only at index 0).
+NAME:	A-F2 (float) of a hex-float string after leading whitespace
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)"\n0x1p3"));
+	        llOwnerSay((string)((float)$no_fold("\n0x1p3")));
+	    }
+	}
+RESULT:
+	8.000000
+	8.000000
+
+// C98
+NAME:	B-F1 a folded llRound adds one half in float32
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llRound(0.49999997));
+	        llOwnerSay((string)llRound(8388609.0));
+	        llOwnerSay((string)llRound(16777215.0));
+	        llOwnerSay((string)llRound(-8388609.0));
+	        llOwnerSay((string)llRound(16777213.0));
+	    }
+	}
+RESULT:
+	1
+	8388610
+	16777216
+	-8388608
+	16777214
+
+// C98
+NAME:	B-F1 llRound at run time adds one half in float32
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)llRound($no_fold(0.49999997)));
+	        llOwnerSay((string)llRound($no_fold(8388609.0)));
+	    }
+	}
+RESULT:
+	1
+	8388610
+
+// C102
+NAME:	B-F5 a folded float-to-string rounds an exact tie half up
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)1234568.5);
+	        llOwnerSay((string)123456.25);
+	        llOwnerSay((string)12345.625);
+	        llOwnerSay((string)998750.25);
+	    }
+	}
+RESULT:
+	1234569.000000
+	123456.300000
+	12345.630000
+	998750.300000
+
+// C102
+NAME:	B-F5 float-to-string at run time rounds an exact tie half up
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)$no_fold(1234568.5));
+	        llOwnerSay((string)$no_fold(12345.625));
+	    }
+	}
+RESULT:
+	1234569.000000
+	12345.630000
+
+// C96
+NAME:	A-F3 a folded vector divided by a constant is v times the reciprocal
+INPUT:
+	default {
+	    state_entry() {
+	        vector a = <49, 0, 0> / 7.0;
+	        vector c = <49, 0, 0> / 7;
+	        llOwnerSay((string)(a.x == 7.0) + (string)(c.x == 7.0));
+	    }
+	}
+RESULT:
+	00
+
+// C96
+NAME:	A-F3 a vector divided by a float at run time is v times the reciprocal
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <$no_fold(49.0), 0, 0>;
+	        float f = $no_fold(7.0);
+	        vector b = v / f;
+	        llOwnerSay((string)(b.x == 7.0));
+	    }
+	}
+RESULT:
+	0
+
+// D65 (the denormal half; the Math Error half is TestVectorDivideByZero
+// in simulator/operator_test.go)
+// `vector / f` is `v * (1/f)` in SL (see A-F3), so a divisor whose reciprocal
+// overflows makes every component infinite, the tiny one included; elslsim
+// divided component-wise and printed <Infinity, 1361129000.00000, Infinity>.
+NAME:	K2 a vector divided by a denormal is infinite in every component
+INPUT:
+	default {
+	    state_entry() {
+	        vector v = <$no_fold(3.0), 1e-30, 1e30>;
+	        llOwnerSay((string)(v / 7.346840e-40));
+	    }
+	}
+RESULT:
+	<Infinity, Infinity, Infinity>
+
+// C97
+NAME:	A-F4 a folded NaN compares true under >= and <=
+INPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay((string)((float)"nan" >= 1.0)
+	            + (string)((float)"nan" <= 1.0)
+	            + (string)((float)"nan" >= (float)"nan"));
+	    }
+	}
+RESULT:
+	111
+
+// C97
+NAME:	A-F4 a NaN-valued local propagated as a constant compares true under >=
+INPUT:
+	default {
+	    state_entry() {
+	        float n = (float)"nan";
+	        llOwnerSay((string)(n >= 1.0) + (string)(n <= 1.0));
+	    }
+	}
+RESULT:
+	11
+
+// C97
+NAME:	A-F4 a run-time NaN compares true under >= and <= but not < or >
+INPUT:
+	default {
+	    state_entry() {
+	        float n = llSqrt($no_fold(-1.0));
+	        float one = $no_fold(1.0);
+	        llOwnerSay((string)(n >= one) + (string)(n <= one) + (string)(n >= n)
+	            + (string)(n <= n) + (string)(n < one) + (string)(n > one));
+	    }
+	}
+RESULT:
+	111100
+
+// C109
+NAME:	E-F5 a folded return of one third is not narrowed to float32
+INPUT:
+	float third() { return 1.0 / 3; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(third() * 3.0 == 1.0));
+	    }
+	}
+RESULT:
+	1
+
+// C109
+NAME:	E-F5 a folded return of a sum of tenths is not narrowed to float32
+INPUT:
+	float F1() { return 0.1 + 0.1 + 0.1 + 0.1 + 0.1; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(F1() == 0.5) + (string)(F1() > 0.5));
+	    }
+	}
+RESULT:
+	01
+
+// C109
+NAME:	E-F5 a returned $const is not narrowed to float32
+INPUT:
+	$const THIRD = 1.0 / 3.0;
+	float retc() { return THIRD; }
+	default {
+	    state_entry() {
+	        llOwnerSay((string)(retc() * 3.0 == 1.0));
+	    }
+	}
+RESULT:
+	1
+
+// C109
+NAME:	E-F5 a return computed at run time is not narrowed to float32
+INPUT:
+	float G(float a) { return a + a + a + a + a; }
+	default {
+	    state_entry() {
+	        float a = $no_fold(0.1);
+	        llOwnerSay((string)(G(a) == 0.5) + (string)(G(a) > 0.5));
+	    }
+	}
+RESULT:
+	01

@@ -1,6 +1,10 @@
 package script
 
-import "math"
+import (
+	"math"
+
+	"github.com/quark-idlemind/elsl/script/lslmath"
+)
 
 // OptimizeMath performs arithmetic and comparison expression reductions in a
 // single depth-first pass.  This consolidates all numeric-strength-reduction
@@ -622,9 +626,9 @@ func mathBinop(t *Binop) bool {
 				case '>':
 					r = a > b
 				case LEQ:
-					r = a <= b
+					r = lslmath.FloatLE(a, b) // TRUE with a NaN (A-F4)
 				case GEQ:
-					r = a >= b
+					r = lslmath.FloatGE(a, b)
 				}
 				val := int32(0)
 				if r {

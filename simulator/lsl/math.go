@@ -44,9 +44,8 @@ func LLCeil(f Float) Integer {
 }
 
 func LLRound(f Float) Integer {
-	// LSL rounds halves toward +infinity (floor(f+0.5)), not away from zero:
-	// llRound(2.5)==3 but llRound(-2.5)==-2.
-	return SLFloatToInt(Float(math.Floor(float64(f) + 0.5)))
+	// floor(f + 0.5) with the addition in float32; see lslmath.LLRound.
+	return SLFloatToInt(Float(lslmath.LLRound(float32(f))))
 }
 
 // LLLog matches SL: llLog(x) returns 0 for x <= 0 instead of -Inf/NaN.

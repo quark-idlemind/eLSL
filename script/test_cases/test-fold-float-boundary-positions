@@ -8,8 +8,9 @@
 // general.
 //
 // At a BOUNDARY the fold becomes safe, because the value is about to be stored into
-// a float32 slot anyway: a function's float return, a list element, and a vector or
-// rotation component are each such a slot.  foldFloatBoundary evaluates the
+// a float32 slot anyway: a list element, and a vector or rotation component are
+// each such a slot.  A function's float return is NOT (E-F5, C109): it folds
+// only to a float32-exact value, through foldFloatReturn.  foldFloatBoundary evaluates the
 // expression at double width, applies the f32 store, and replaces it with the
 // narrowed constant -- exactly what SL would have computed.  Rewrite calls it once
 // per boundary kind, and those four call sites were untested.
@@ -21,23 +22,34 @@
 // The values are assigned to GLOBALS so the folded constants stay visible in the
 // output instead of being propagated into the llOwnerSay calls.
 
-NAME:	a float return expression is folded at the f32 boundary
+NAME:	a float return expression folds only to a float32-exact value
+// A return is NOT a narrowing boundary: SL hands the caller the double value
+// (E-F5, C109).  0.1 + 0.2 has no float32 spelling, so it stays as written
+// (it used to fold to 0.3, the narrowed value); 0.5 + 0.25 is exact and folds.
 INPUT:
 	float f() {
 	    return 0.1 + 0.2;
 	}
+	float g() {
+	    return 0.5 + 0.25;
+	}
 	default {
 	    state_entry() {
 	        llOwnerSay((string)f());
+	        llOwnerSay((string)g());
 	    }
 	}
 OUTPUT:
 	float f() {
-	    return 0.3;
+	    return 0.1 + 0.2;
+	}
+	float g() {
+	    return 0.75;
 	}
 	default {
 	    state_entry() {
 	        llOwnerSay((string)f());
+	        llOwnerSay((string)g());
 	    }
 	}
 

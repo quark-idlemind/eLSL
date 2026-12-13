@@ -711,6 +711,24 @@ The remaining fabel-review fixes (Bugs 1, 2, 4, 5, 6, 7, 9, 13-16; fixed
   reciprocal rounds, and the product can differ from the quotient by 1 ulp
   (float32 5/3 vs 5*(1/3.0)).  The rewrite requires math.Frexp frac ==
   +/-0.5 and a float32-exact reciprocal.  (`test-result-recip-div-ulp`)
+  That is the rule for a FLOAT x.  A VECTOR x is different, because SL itself
+  divides a vector by multiplying it by the float32 reciprocal (A-F3, below),
+  so for a vector the rewrite would be exact for any c whose float32
+  reciprocal is finite; the power-of-two restriction is kept for both anyway,
+  which costs size and never correctness.
+
+- **`vector / scalar` is `v * (1/f)` with a float32 reciprocal, in the fold and
+  in elslsim.**  Measured in SL 2026-12-13 (A-F3, C96): `<49,0,0> / 7.0` has an
+  x of 7.0000005, not 7.0 -- 1/7 rounds to float32 0.14285715 and 49 times that
+  rounds up -- and `<3, 1e-30, 1e30> / 7.346840e-40` is `<Infinity, Infinity,
+  Infinity>`, because the reciprocal of the denormal overflows float32 before
+  1e-30 multiplies it (a double reciprocal would leave the middle component at
+  1.36e9).  `Vector.Binop` folds `/` as `foldComponent(c, '*', r)` with
+  `r = lslmath.VectorDivisor(float32(f))`, and elslsim's `vectorOp` computes
+  the same.  A zero divisor is a Math Error in SL (D65): the fold declines it,
+  mathBinop refuses a constant zero divisor at compile time (E9101), and
+  elslsim raises the Math Error at run time (`TestVectorDivideByZero`).  Whether
+  a NaN divisor also faults is not measured; elslsim does not fault on it.
 
 - **A slot-reuse boundary is the last REFERENCE, not the last read.**
   MergeVars phase 2 reused a parameter's slot after its last read; a later
@@ -1499,7 +1517,11 @@ fixed decimal count (`6` for a lone float, `5` for a vector/rotation component
 via `lslVecComp`).  `float2str`/`floatToLSLString` therefore round to 7
 significant digits before formatting: `(string)16777217.0` folds to
 `"16777220.000000"` (the float32 value is `16777216`, shown at 7 sig-figs), not
-`"16777216.000000"`.  Emitting the unrounded value would be a miscompile -- the
+`"16777216.000000"`.  The 7-digit rounding is Mono's, not strconv's: an exact
+tie rounds half UP, away from zero (`(string)1234568.5` is `"1234569.000000"`,
+measured, B-F5), where Go's `FormatFloat` rounds it half to even.  The step is
+`lslmath.FormatG7`, shared with elslsim so that the fold and the run time agree.
+Emitting the unrounded value would be a miscompile -- the
 folded string literal is printed verbatim in-world, so it would differ from the
 runtime `(string)` cast.  Verified against real SL via `automate`; regression
 `test-float-string-precision` (RESULT dual-run for scalar and vector, plus the
@@ -2527,28 +2549,35 @@ initializer, so a `$NaN` read that was a forward reference would report E3014
 against a name the author never wrote.  Regressions:
 `test-nonfinite-constants`.
 
-### Complementing a comparison operator needs a NaN-free and 0/1-valued operator pair (C70)
+### Complementing a comparison operator needs a 0/1-valued operator pair whose truth tables are complements (C70, C97)
 
 `negateComparison` (`optimize-rewrite.go`) answers one question for
 `fixNotPrefix`: which operator makes `(A neg B)` the same as `!(A op B)`, so the
 `!` can be deleted.  Its contract is the same VALUE, not merely the same truth,
 for every A and B the operand types admit -- `fixNotPrefix` fires wherever a `!`
-appears, and `integer d = !(a == b);` is not a condition.  Two operand shapes
-fail it, and both used to be rewritten:
+appears, and `integer d = !(a == b);` is not a condition.
 
-**Ordered comparison with a FLOAT operand.**  IEEE-754 makes every ordered
-comparison involving NaN false, so with `n` NaN both `n <= 1.0` and `n > 1.0`
-are 0 while `!(n <= 1.0)` is 1.  Complementing the operator does not negate the
-expression; it loses the NaN case entirely.  All four of `<`, `<=`, `>`, `>=`
-are affected, and they are now restricted to INTEGER operands, which have no
-NaN.  This is the same rule E3 applies to the `a == a -> 1` self-compare fold,
-and the same reachability argument carries it: NaN arrives from `$NaN`, from
-`llSqrt` of a negative, from `llAsin(2)` and from `llPow(-1.0, 0.5)`.
+**Ordered comparison with a FLOAT operand: exact, NaN included, because SL is
+not IEEE.**  SL's `a >= b` is `!(a < b)` and its `a <= b` is `!(a > b)`.
+Measured in SL 2026-12-13 (A-F4): with `n` a NaN, `n >= 1.0`, `n <= 1.0`,
+`n >= n` and `n <= n` are all 1, and `n < 1.0` and `n > 1.0` are 0 -- where
+IEEE-754 makes all six 0.  So `!(A < B)` IS `A >= B`, by SL's own definition;
+`!(A <= B)` is `!!(A > B)`, which as a 0/1 value is `A > B`; and the same for
+`>` and `>=`.  All four complements are exact for every float, and the rewrite
+applies to them as it does to integers.
 
-INTEGER-only is the widest sound rule available without value-range analysis.
-Allowing a provably-non-NaN operand to stand in for one side does not help: it
-is the OTHER operand being NaN that breaks the identity, so both would have to
-be proven non-NaN, and a comparison of two constants has already folded.
+That reverses C70, which reasoned from IEEE ("every ordered comparison with a
+NaN is false", so `!(n <= 1.0)` is 1 where `n > 1.0` is 0) and restricted the
+four to INTEGER operands.  The reasoning was right for IEEE and the premise was
+wrong for SL; elslsim and the folder compared the IEEE way too, so nothing
+in-house could see it.  Now the folder (`FloatConstant.Binop`, mathBinop's
+wide-comparison fold) and elslsim's `floatFloatOp` all compare through
+`lslmath.FloatLE` / `FloatGE`, and the rule for any rewrite that touches an
+ordered float comparison is: `<` and `>` are false with a NaN, `<=` and `>=`
+are true, `==` is false and `!=` true.  The operand swaps ReorderForSpills makes
+(`a <= b` -> `b >= a`) are exact under it, as under IEEE.  A rewrite that
+derives `<=` or `>=` from `<`, `>` and `==` -- `a < b || a == b` -> `a <= b` --
+is NOT: with a NaN the left side is 0 and the right 1.  None exists today.
 
 **`==` on LIST operands.**  A list `==`/`!=` is not a 0/1 boolean (see that
 entry in section 3): `==` is true-iff-equal-length but `!=` is the length
@@ -2562,16 +2591,18 @@ that costs nothing measurable: the 157 compiling files of the `src.lsl` corpus
 emit byte-identical output before and after.  The `!` it leaves is legal LSL
 without further lowering, because a comparison's result is INTEGER.
 
-`invertEmptyThen` (C47) reaches this through `fixNotPrefix` and inherited the
-defect: an emptied `$warn` then-branch over a float comparison shipped
-`if (n > 1)` and dropped the else arm.  Nothing in that pass needed changing --
-fixing the root fixed both the in-loop and the after-the-loop caller, which is
-the point of having one.  C72 then widened that pass to non-integer conditions
-without widening what arrives here: a non-integer condition is complemented by
-comparing it against its type's zero (`complementCondition`) and never becomes a
-`Prefix`, so `fixNotPrefix` -- and this guard -- still sees only the INTEGER
-conditions it always did.  Regressions: `test-not-compare-nan` (RESULT legs on
-`$NaN`, plus the integer case that pins the rewrite still firing).
+`invertEmptyThen` (C47) reaches this through `fixNotPrefix`: an emptied `$warn`
+then-branch over `n <= 1.0` becomes `if (n > 1) else-arm`, which is exact --
+with `n` a NaN, `n <= 1.0` is TRUE in SL, so the emptied then-branch is the one
+that runs and the else arm does not, and `n > 1` is false.  (Under C70's IEEE
+reading this looked like a dropped else arm; it was the IEEE reading that was
+wrong.)  C72 widened that pass to non-integer conditions without widening what
+arrives here: a non-integer condition is complemented by comparing it against
+its type's zero (`complementCondition`) and never becomes a `Prefix`, so
+`fixNotPrefix` still sees only the INTEGER conditions it always did.
+Regressions: `test-not-compare-nan` (RESULT legs on `$NaN` for all six
+operators under `!` and for the emptied-`$warn` route, plus the integer case),
+and A-F4's cases in `test-audit-fixes-folds`.
 
 ### A dead initializer is retried, and the retry needs every guard the first fold had (C51)
 
@@ -6253,7 +6284,8 @@ type error. Both sites now require `A.GetType() == LIST || B.GetType() == LIST`.
 
 - `floatSubstSafe` decides whether an expression can be substituted directly
   where SL narrows through a float32 slot (an inlined `float` parameter or an
-  `llList2Float` return value). A bare `*LValue` is only already float32-narrow
+  `llList2Float` return value).  A call counts as narrow only when it is a
+  builtin: a user function's float return is not narrowed (section 68). A bare `*LValue` is only already float32-narrow
   when `t.GetType() == FLOAT`: an `INTEGER` local can hold a 32-bit value
   above 2^24 (e.g. 16777217) that narrows to 16777216.0 at the float32 boundary
   but stays exact as `(float)n` on Mono's double-precision stack.
@@ -7060,3 +7092,75 @@ answer.  The folded `-0.0` was checked in world as compiled text, along with
 the other sign-of-zero rules `lslmath` carries for `llSin`, `llTan`,
 `llAtan2` and `llPow`.  This is the same lesson as section 19: the sign of
 zero is a value.  (`test-fold-negative-zero`)
+
+## 68. A returned float is not narrowed (C109, E-F5)
+
+**The fact.**  SL does NOT round a float returned from a user function to
+float32: the caller sees the double the returned expression evaluated to.
+Measured 2026-12-13 (E-F5): `float third() { return 1.0 / 3; }` gives
+`third() * 3.0 == 1.0` TRUE, and `float G(float a) { return a+a+a+a+a; }` with a
+run-time 0.1 gives `G(a) == 0.5` FALSE and `G(a) > 0.5` TRUE -- both only
+possible if the sum reaches the caller unrounded.  An INTEGER returned from a
+`float` function is different: it is converted to float32
+(`float f() { return 16777217; }` gives `f() - 16777216.0 == 0`, verify-d46
+case 18, 2026-07-31).  D46 had listed the return among the float32 stores; the
+other stores it lists (a variable, a parameter, a list element, a vector or
+rotation component, `(string)`) are unaffected.  A BUILTIN's float result is
+still treated as float32; that is the old assumption and is not re-measured.
+
+**What follows, pass by pass.**
+
+- *Folding a return.*  A float literal is float32 in SL, so no literal can
+  carry a double.  `Rewrite`'s `*Return` arm therefore calls `foldFloatReturn`,
+  which folds only to a value whose double IS float32-exact (`0.5 + 0.25` ->
+  `0.75`; `-((float)-1e3000)` -> `1e3000`, since that double is an infinity),
+  and leaves `1.0 / 3`, `0.1 + 0.2` and `1.0e30 * 1.0e30` as written.  Before,
+  it went through `foldFloatBoundary` and narrowed (`return 0.33333334;`).
+- *`floatConsumerNarrows`.*  A `*Return` is no longer a narrowing consumer.
+- *`floatSubstSafe`.*  A call is already float32-narrow only when it is a
+  BUILTIN (`GetFunction()` with no body).  A user call's value can be wide, so
+  storing it rounds: `float x = f(); x * 3.0` is not `f() * 3.0`.  Every user of
+  the predicate is on the conservative side of that change -- the inliner's
+  argument temps, `elideAssignments` keeping an assignment whose value is used,
+  `listElemFoldOK` for `llList2Float` -- and costs at most a temp.
+- *The auto-inliner (`autoInlineOne`, also `$inline`).*
+  - The simple path (a body of one `return expr;`, no argument temps) splices
+    `expr` where the call was.  That is now EXACT for a float function whatever
+    consumes the call, so the D46 guard that sent a non-narrow float return to
+    the general strategy is gone.  The exception is an integer `expr` that is
+    not float32-exact: a real return rounds it and a `(float)` cast does not, so
+    that one goes to the general strategy, whose float `__result` store is the
+    same rounding.
+  - The general strategy holds the result in a `__result` variable, and a float
+    variable is a float32 store.  `autoFloatResultStoreExact` allows it only when
+    the call's consumer narrows anyway (`floatConsumerNarrows`) or every
+    returned float expression is already narrow (`floatSubstSafe`; an integer
+    return is always fine, see above).  Otherwise there is no LSL local that can
+    hold the double, the site is not inlined, and a `$inline` gets E7004 with a
+    reason that says so.
+  - Between the two: a one-`return` body that is not simple only because some
+    arguments need temps takes `autoInlineHoistedArgTemps`.  The temps go in
+    front of the enclosing statement and `expr` replaces the call, so there is
+    no `__result`.  It runs after every check the general strategy makes before
+    moving code in front of a statement (loop condition, braceless body,
+    `autoHoistConflicts` evaluation order, an enclosing block), and the temps are
+    a subset of the body those checks saw.  Each temp was registered in the
+    cloned body's scope, which does not survive; it is removed from that scope
+    and `uid2source` and re-registered in the enclosing block's scope, where it
+    is now declared, and the reads in `expr` are repointed at the new Source.
+    So `CountVars`, `MergeVars`, `ReorderDecls` and `ShrinkNames` see an
+    ordinary local of the block it sits in.  `test-inline-float-return-hoisted`
+    runs the shape under merge-vars, reorder-decls, elide-assignments,
+    shrink-names, unused-params, hoist, auto-inline, verify-output and
+    verify-tree, with a probe that fails if either the argument's narrowing or
+    the result's lack of it is lost.
+- *elslsim.*  `callFunction` returns a float result unrounded and still
+  converts an integer result to float32.
+
+**What would make it invalid.**  A rewrite that turns `float r = e; return r;`
+into `return e;` (or the reverse) for a non-narrow `e`: the first rounds and
+the second does not.  None exists -- `elideAssignments` keeps a consumed
+assignment unless `floatSubstSafe`, and `SubstituteSingleUseTemps` refuses
+float locals outright.  Tail-call elimination is unaffected: it turns the
+recursive call's ARGUMENTS into parameter stores, which round as the call
+would, and leaves the returned expression alone.
