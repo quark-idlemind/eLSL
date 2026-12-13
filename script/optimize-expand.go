@@ -912,6 +912,9 @@ func mkIndexLV(yy yySymType, src *Source) *LValue {
 // its own value.
 func hoistSliceIndexTemp(block *Block, anchor Statement, sl *Slice, idx Expression) {
 	src := declareIndexTemp(block, anchor, sl.yy, idx)
+	if sl.Start == idx && sl.Stop == idx {
+		sl.HoistedIndex = true
+	}
 	if sl.Start == idx {
 		sl.Start = mkIndexLV(sl.yy, src)
 	}
@@ -929,6 +932,9 @@ func hoistSliceIndexTemp(block *Block, anchor Statement, sl *Slice, idx Expressi
 // Stop and before llInsertString's position argument.
 func hoistSliceIndexInline(block *Block, anchor Statement, sl *Slice, idx Expression) {
 	src := declareTempBefore(block, anchor, sl.yy, INTEGER, nil)
+	if sl.Start == idx && sl.Stop == idx {
+		sl.HoistedIndex = true
+	}
 	assign := &CompoundExpression{
 		yy: sl.yy,
 		Expr: &Binop{

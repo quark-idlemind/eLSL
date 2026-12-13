@@ -1014,28 +1014,6 @@ RESULT:
 	11
 SKIP:	C-F4 auto-inline of a call whose argument is a call to a global writer
 
-// ---------------------------------------------------------------------- F-F2
-//
-// A second list slice in a concatenation is refused when its index holds a
-// call -- any call, a pure builtin as much as a user function:
-//
-//     E2019: only a single index value allowed L[__v_00001:__v_00001]
-//
-// The same call in the FIRST slice, in a typed context, or in a string slice
-// is accepted, and the call-free form prints a23.  The message also names a
-// synthesized temporary the user never wrote.
-NAME:	F-F2 a call in the index of a second list element in a concatenation
-INPUT:
-	default {
-	    state_entry() {
-	        list L = [1, 2, 3];
-	        llOwnerSay("a" + L[1] + L[llGetListLength(L) - 1]);
-	    }
-	}
-RESULT:
-	a23
-SKIP:	F-F2 a call in the index of a second list element in a concatenation
-
 // ---------------------------------------------------------------------- F-F3
 //
 // A struct FIELD ASSIGNMENT does not convert between string and key; a struct

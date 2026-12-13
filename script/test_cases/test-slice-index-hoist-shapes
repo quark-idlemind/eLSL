@@ -242,3 +242,43 @@ INPUT:
 	}
 ERROR:
 	4:12 E2017: list slice assignment index has potential side effects
+
+// ------------------------------------------- a call in a second element (C113)
+//
+// `"a" + L[1] + L[f()]`: when the hoist runs, the left operand of the second
+// `+` still holds an unexpanded slice and so looks like a list, which makes
+// the second read look like a list-typed one worth hoisting; Slice.Expand then
+// finds a string context and a scalar read, and used to refuse the split
+// Start/Stop with E2019 and a message naming the synthesized temporary.
+// C113 (audit finding F-F2).
+NAME:	F-F2 a call in the index of a second list element in a concatenation
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [1, 2, 3];
+	        llOwnerSay("a" + L[1] + L[llGetListLength(L) - 1]);
+	    }
+	}
+RESULT:
+	a23
+
+// The same, with the second element in a loop condition and a loop post
+// clause, where the hoist declares the temp before the loop and assigns it
+// inline.
+NAME:	F-F2 a call in a second list element in a loop header
+INPUT:
+	default {
+	    state_entry() {
+	        list L = [1, 2, 3];
+	        integer i;
+	        while (i < 2 && ("a" + L[1] + L[llGetListLength(L) - 1]) != "a23") {
+	            i++;
+	        }
+	        for (i = 0; i < 2; i += (integer)("" + L[$no_fold(1)] + L[llGetListLength(L) - 1]) - 22) {
+	            llOwnerSay("x" + L[i] + L[llGetListLength(L) - 1]);
+	        }
+	    }
+	}
+RESULT:
+	x13
+	x23

@@ -2959,6 +2959,12 @@ type Slice struct {
 	Value       Expression
 	Source      *Source
 	InlineStart bool // true when Start is `(__v = idx)` from hoistSliceIndexInline
+	// HoistedIndex is set when a hoist replaced the one node a single-index
+	// slice held in both Start and Stop by a read of an index temp, so
+	// `Start == Stop` no longer says "one index".  The hoist guesses the
+	// slice's result type before its neighbours are expanded and can guess
+	// a list read where Expand finds a scalar one (`"a" + L[1] + L[f()]`).
+	HoistedIndex bool
 }
 
 func (s *Slice) GetType() KeyWord {
@@ -3278,7 +3284,7 @@ func (s *Slice) Expand() Expression {
 		}
 		if s.RType == LIST {
 			c.Parameters = append(c.Parameters, dupSliceStop(s))
-		} else if s.Stop != s.Start {
+		} else if s.Stop != s.Start && !s.HoistedIndex {
 			s.Stop.YYp().Errorf(E2019, "only a single index value allowed %v[%v:%v]", s.LHS, s.Start, s.Stop)
 		}
 		return c
