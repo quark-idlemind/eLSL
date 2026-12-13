@@ -1210,7 +1210,7 @@ func foldConstCall(call *Call) bool {
 		if !ok {
 			return false
 		}
-		return replaceFloatFold(call, math.Abs(f))
+		return replaceFloatFold(call, lslmath.LLFabs(f))
 	case "llSqrt":
 		f, ok := getConstFloat(call.Parameters[0])
 		if !ok {
@@ -1283,14 +1283,9 @@ func foldConstCall(call *Call) bool {
 		if !ok1 || !ok2 {
 			return false
 		}
-		// SL does not implement IEEE 754 x^0=1 or 1^y=1 for non-finite args.
-		// NaN in either arg propagates; |base|==1 with ±Inf exp -> NaN (D28/D29).
-		// NaN has no writable LSL literal, so bail to source form.
-		if math.IsNaN(base) || math.IsNaN(exp) ||
-			(math.IsInf(exp, 0) && math.Abs(float64(float32(base))) == 1.0) {
-			return false
-		}
-		return replaceFloatFold(call, math.Pow(base, exp))
+		// lslmath.LLPow has SL's non-IEEE cases (D28/D29, and a -0 base);
+		// a NaN or infinite result has no literal, and replaceFloatFold bails.
+		return replaceFloatFold(call, lslmath.LLPow(base, exp))
 	case "llAtan2":
 		if len(call.Parameters) != 2 {
 			return false
@@ -1300,7 +1295,7 @@ func foldConstCall(call *Call) bool {
 		if !ok1 || !ok2 {
 			return false
 		}
-		return replaceFloatFold(call, math.Atan2(y, x))
+		return replaceFloatFold(call, lslmath.LLAtan2(y, x))
 
 	case "llEuler2Rot":
 		// Folded again since 2026-12-13.  The fold was removed on 2026-07-28

@@ -1,0 +1,29 @@
+// A -0.0 argument to llSin, llTan, llAtan2 (as y, with x > 0 or +0.0) and
+// llPow (as the base, with a positive exponent) gives +0.0 in Second Life,
+// where IEEE 754 -- and Go's math package -- give -0.0.  llFabs(-0.0) is -0.0,
+// where IEEE gives +0.0.  llAsin and llSqrt keep -0.0, as IEEE does, and so
+// does a negative result that underflows to zero.  The sign shows through
+// (string): "-0.000000".
+//
+// Measured in SL 2026-12-13: these three lines are what SL printed for this
+// script run raw, and again for the OUTPUT below run as compiled.
+
+NAME:	folds of a -0.0 argument keep SL's sign of zero
+INPUT:
+	default { state_entry() {
+	    llOwnerSay(llList2CSV([llSin(-0.0), llTan(-0.0), llCos(-0.0), llAsin(-0.0), llSqrt(-0.0), llFabs(-0.0), llFabs(-2.5)]));
+	    llOwnerSay(llList2CSV([llAtan2(-0.0, 1.0), llAtan2(-0.0, 1.0e30), llAtan2(-0.0, 0.0), llAtan2(-0.0, -0.0), llAtan2(0.0, -0.0), llAtan2(-0.0, -1.0), llAtan2(-1.0e-38, 1.0e30)]));
+	    llOwnerSay(llList2CSV([llPow(-0.0, 1.0), llPow(-0.0, 3.0), llPow(-0.0, 0.5), llPow(-0.0, 0.0), llPow(-1.0e-30, 3.0), llPow(-0.5, 1001.0), llPow(2.0, 10.0)]));
+	} }
+OUTPUT:
+	default {
+	    state_entry() {
+	        llOwnerSay(llList2CSV((list)0.0 + 0.0 + 1.0 + ((float)-0.0) + ((float)-0.0) + ((float)-0.0) + 2.5));
+	        llOwnerSay(llList2CSV((list)0.0 + 0.0 + 0.0 + ((float)-3.14159274) + 3.14159274 + ((float)-3.14159274) + ((float)-0.0)));
+	        llOwnerSay(llList2CSV((list)0.0 + 0.0 + 0.0 + 1.0 + ((float)-0.0) + ((float)-0.0) + 1024.0));
+	    }
+	}
+RESULT:
+	0.000000, 0.000000, 1.000000, -0.000000, -0.000000, -0.000000, 2.500000
+	0.000000, 0.000000, 0.000000, -3.141593, 3.141593, -3.141593, -0.000000
+	0.000000, 0.000000, 0.000000, 1.000000, -0.000000, -0.000000, 1024.000000

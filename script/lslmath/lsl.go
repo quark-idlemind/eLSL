@@ -34,6 +34,66 @@ func LLLog10(x float32) float32 {
 	return float32(math.Log10(float64(x)))
 }
 
-func LLSin(x float32) float32 { return float32(math.Sin(float64(x))) }
+// Negative zero.  Where IEEE 754 passes a -0 argument through to a -0 result,
+// SL mostly does not, and the sign is observable: (string) prints "-0.000000".
+// Measured in SL 2026-12-13 (LOCAL/explore/euler-dataset/probe2):
+//
+//	llSin(-0.0), llTan(-0.0)            0.0     (IEEE: -0.0)
+//	llAtan2(-0.0, x), x > 0 or +0.0     0.0     (IEEE: -0.0)
+//	llAtan2(-0.0, -0.0)                 -PI     (as IEEE)
+//	llPow(-0.0, y), y > 0, odd y too    0.0     (IEEE: -0.0 for odd integer y)
+//	llFabs(-0.0)                        -0.0    (IEEE: 0.0)
+//	llAsin(-0.0), llSqrt(-0.0)          -0.0    (as IEEE)
+//
+// A result that is -0.0 because a tiny negative value underflowed keeps its
+// sign, as IEEE says: llAtan2(-1e-38, 1e30) and llPow(-1e-30, 3.0) are -0.0.
+// The rule is about a -0 ARGUMENT only.
+
+// LLSin is llSin.
+func LLSin(x float32) float32 {
+	if x == 0 {
+		return 0 // +0 for -0, see above
+	}
+	return float32(math.Sin(float64(x)))
+}
+
+// LLCos is llCos.
 func LLCos(x float32) float32 { return float32(math.Cos(float64(x))) }
-func LLTan(x float32) float32 { return float32(math.Tan(float64(x))) }
+
+// LLTan is llTan.
+func LLTan(x float32) float32 {
+	if x == 0 {
+		return 0 // +0 for -0, see above
+	}
+	return float32(math.Tan(float64(x)))
+}
+
+// LLFabs is llFabs, which keeps the sign of a zero.
+func LLFabs(x float64) float64 {
+	if x == 0 {
+		return x
+	}
+	return math.Abs(x)
+}
+
+// LLAtan2 is llAtan2, in double precision; the caller narrows the result.
+func LLAtan2(y, x float64) float64 {
+	if y == 0 && (x > 0 || (x == 0 && !math.Signbit(x))) {
+		return 0 // +0 for y = -0, see above
+	}
+	return math.Atan2(y, x)
+}
+
+// LLPow is llPow, in double precision; the caller narrows the result.  SL
+// does not implement IEEE 754's "x^0 = 1" or "1^y = 1" for non-finite
+// arguments: NaN in either argument gives NaN, and so does |base| = 1 with an
+// infinite exponent (measured 2026-06-29, D28/D29).
+func LLPow(base, exp float64) float64 {
+	if math.IsNaN(base) || math.IsNaN(exp) || (math.IsInf(exp, 0) && math.Abs(base) == 1) {
+		return math.NaN()
+	}
+	if base == 0 && exp > 0 {
+		return 0 // +0 for base -0, see above
+	}
+	return math.Pow(base, exp)
+}

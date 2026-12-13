@@ -20,7 +20,7 @@ Status values:
 | llApplyImpulse | Stub | No-op; no dynamics (G18) |
 | llApplyRotationalImpulse | Stub | No-op; no dynamics (G18) |
 | llAsin | Implemented | |
-| llAtan2 | Implemented | |
+| llAtan2 | Implemented | llAtan2(-0.0, x) is 0.0 for x > 0 or 0.0, not IEEE's -0.0; in-world validated |
 | llAttachToAvatar | Implemented | Attaches to the PERMISSION_ATTACH grantor at the given point (Category F) |
 | llAttachToAvatarTemp | Implemented | Same as llAttachToAvatar (no temp/persistent distinction) (Category F) |
 | llAvatarOnLinkSitTarget | Implemented | The avatar seated on a link, or NULL_KEY (G12) |
@@ -87,7 +87,7 @@ XP_ERROR (G22) |
 | llEuler2Rot | Implemented | Bit-exact, including huge, infinite and NaN angles; in-world validated |
 | llEvade | Stub | No-op; no navmesh (G21) |
 | llExecCharacterCmd | Stub | No-op; no navmesh (G21) |
-| llFabs | Implemented | |
+| llFabs | Implemented | llFabs(-0.0) is -0.0, as in SL |
 | llFindNotecardTextCount | Implemented | dataserver returns the substring-match line count; not in-world validated (G11) |
 | llFindNotecardTextSync | Implemented | Returns matching line numbers (substring); not in-world validated (G11) |
 | llFleeFrom | Stub | No-op; no navmesh (G21) |
@@ -344,7 +344,7 @@ XP_ERROR (G22) |
 | llPlaySound | Stub | No-op; sound not modeled (G4) |
 | llPlaySoundSlave | Stub | No-op; sound not modeled (G4) |
 | llPointAt | Stub | No-op (deprecated) (G16) |
-| llPow | Implemented | |
+| llPow | Implemented | NaN for a NaN argument, and for a base of 1 or -1 with an infinite exponent; llPow(-0.0, y) is 0.0 for y > 0; in-world validated |
 | llPreloadSound | Stub | No-op; sound not modeled (G4) |
 | llPursue | Stub | No-op; no navmesh (G21) |
 | llPushObject | Stub | No-op; no dynamics (G18) |
