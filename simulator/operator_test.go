@@ -3738,24 +3738,21 @@ default {
 	runScriptOpts(t, src, []string{"no-optimize"})
 }
 
-// D63: INT_MIN / -1 is a Math Error in SL as well (it overflows), where Go's
-// own int32 division would wrap to INT_MIN.
+// D63: INT_MIN / -1 is NOT a Math Error in SL: it wraps to INT_MIN, and
+// INT_MIN % -1 is 0 (measured 2026-12-13 with run-time operands).
 func TestIntMinDividedByMinusOne(t *testing.T) {
-	defer func() {
-		if r := recover(); r != "Math Error" {
-			t.Fatalf("expected a Math Error panic, got %v", r)
-		}
-	}()
 	src := `
 #pragma no-optimize
 default {
     state_entry() {
         integer x = 0x80000000;
         integer y = -1;
-        integer z = x / y;
+        llOwnerSay((string)(x / y) + " " + (string)(x % y));
     }
 }`
-	runScriptOpts(t, src, []string{"no-optimize"})
+	if got := runScriptOpts(t, src, []string{"no-optimize"}); got != "-2147483648 0" {
+		t.Errorf("got %q, want %q", got, "-2147483648 0")
+	}
 }
 
 func TestIntModuloByZero(t *testing.T) {

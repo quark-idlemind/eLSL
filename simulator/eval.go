@@ -2,7 +2,6 @@ package simulator
 
 import (
 	"fmt"
-	"math"
 	"strings"
 
 	"github.com/quark-idlemind/elsl/script"
@@ -475,9 +474,11 @@ func intIntOp(op script.KeyWord, a, b int32) Value {
 	case '*':
 		return IntVal(a * b)
 	case '/':
-		// SL halts the script with "Math Error" for a division by zero and for
-		// INT_MIN / -1 (D63; the conformance notes list both as halts).
-		if b == 0 || (a == math.MinInt32 && b == -1) {
+		// SL halts the script with "Math Error" for a division by zero only.
+		// INT_MIN / -1 wraps to INT_MIN and INT_MIN % -1 is 0, and the script
+		// runs on (measured 2026-12-13); Go's int32 division does the same
+		// without a panic.
+		if b == 0 {
 			panic("Math Error")
 		}
 		return IntVal(a / b)
