@@ -248,20 +248,6 @@ SKIP:	K2 an integer whose declaration was jumped over can be written first
 // There is no case for that: the in-process simulator this harness runs DOES
 // deliver it -- grammar_test.go puts the script in its own prim -- so a
 // RESULT case passes today and cannot pin the command-line gap.)
-NAME:	K2 a timer event is delivered
-INPUT:
-	default {
-	    state_entry() {
-	        llSetTimerEvent(0.2);
-	    }
-	    timer() {
-	        llSetTimerEvent(0.0);
-	        llOwnerSay("tick");
-	    }
-	}
-RESULT:
-	tick
-SKIP:	K2 a timer event is delivered
 
 // `float * vector` and `integer * vector` are valid in SL; elslsim panics
 // `applyArith: unhandled op *`.  repro/A/repro-2.elsl.

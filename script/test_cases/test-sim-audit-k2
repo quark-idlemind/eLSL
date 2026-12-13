@@ -23,3 +23,18 @@ RESULT:
 	two end of handler
 	two exit
 	three entry
+
+// D62: a timer event is delivered (the harness runs the script with DrainTimed).  The command-line half is tested in cmd/elslsim.
+NAME:	K2 a timer event is delivered
+INPUT:
+	default {
+	    state_entry() {
+	        llSetTimerEvent(0.2);
+	    }
+	    timer() {
+	        llSetTimerEvent(0.0);
+	        llOwnerSay("tick");
+	    }
+	}
+RESULT:
+	tick
